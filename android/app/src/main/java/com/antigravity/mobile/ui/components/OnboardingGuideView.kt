@@ -1,5 +1,6 @@
 package com.antigravity.mobile.ui.components
 
+import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import android.content.Intent
 import android.net.Uri
@@ -715,7 +716,7 @@ fun OnboardingGuideView(
                             haptic.light()
                             val intent = Intent(
                                 Intent.ACTION_VIEW,
-                                Uri.parse("https://github.com/GHSaiMo/antigravity-mobile#readme")
+                                Uri.parse(L10n.githubReadmeUrl())
                             )
                             runCatching { context.startActivity(intent) }
                         }

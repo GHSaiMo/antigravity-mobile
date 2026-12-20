@@ -1,26 +1,29 @@
 # Multigravity Documentation Hub / 文档中心 / 文件中心 / ドキュメント一覧 / Dokümantasyon Merkezi
 
 <p align="center">
-  <a href="../README.md">简体中文 README</a> &nbsp;|&nbsp;
+  <a href="../README.md">English README</a> &nbsp;|&nbsp;
+  <a href="../README_ZH.md">简体中文 README</a> &nbsp;|&nbsp;
   <a href="../README_ZH_HANT.md">繁體中文 README</a> &nbsp;|&nbsp;
-  <a href="../README_EN.md">English README</a> &nbsp;|&nbsp;
-  <a href="../README_JA.md">日本語 README</a> &nbsp;|&nbsp;
-  <a href="../README_TR.md">Türkçe README</a> &nbsp;|&nbsp;
-  <a href="../README_VI.md">Tiếng Việt README</a> &nbsp;|&nbsp;
-  <a href="../README_KO.md">한국어 README</a> &nbsp;|&nbsp;
-  <a href="../README_PT_BR.md">Português (BR) README</a> &nbsp;|&nbsp;
-  <a href="../README_RU.md">Русский README</a> &nbsp;|&nbsp;
-  <a href="../README_ES.md">Español README</a> &nbsp;|&nbsp;
-  <a href="../README_DE.md">Deutsch README</a> &nbsp;|&nbsp;
-  <a href="../README_FR.md">Français README</a> &nbsp;|&nbsp;
-  <a href="../README_ID.md">Bahasa Indonesia README</a> &nbsp;|&nbsp;
-  <a href="../README_TH.md">ไทย README</a> &nbsp;|&nbsp;
-  <a href="../README_IT.md">Italiano README</a> &nbsp;|&nbsp;
-  <a href="../README_PL.md">Polski README</a> &nbsp;|&nbsp;
-  <a href="../README_AR.md">العربية README</a> &nbsp;|&nbsp;
-  <a href="../README_UK.md">Українська README</a> &nbsp;|&nbsp;
-  <a href="../README_HE.md">עברית README</a> &nbsp;|&nbsp;
-  <a href="../README_MS.md">Bahasa Melayu README</a>
+  <a href="../README_JA.md">日本語 README</a>
+  <br />
+  <sub>
+    <a href="../README_TR.md">Türkçe README</a> &nbsp;|&nbsp;
+    <a href="../README_VI.md">Tiếng Việt README</a> &nbsp;|&nbsp;
+    <a href="../README_KO.md">한국어 README</a> &nbsp;|&nbsp;
+    <a href="../README_PT_BR.md">Português (BR) README</a> &nbsp;|&nbsp;
+    <a href="../README_RU.md">Русский README</a> &nbsp;|&nbsp;
+    <a href="../README_ES.md">Español README</a> &nbsp;|&nbsp;
+    <a href="../README_DE.md">Deutsch README</a> &nbsp;|&nbsp;
+    <a href="../README_FR.md">Français README</a> &nbsp;|&nbsp;
+    <a href="../README_ID.md">Bahasa Indonesia README</a> &nbsp;|&nbsp;
+    <a href="../README_TH.md">ไทย README</a> &nbsp;|&nbsp;
+    <a href="../README_IT.md">Italiano README</a> &nbsp;|&nbsp;
+    <a href="../README_PL.md">Polski README</a> &nbsp;|&nbsp;
+    <a href="../README_AR.md">العربية README</a> &nbsp;|&nbsp;
+    <a href="../README_UK.md">Українська README</a> &nbsp;|&nbsp;
+    <a href="../README_HE.md">עברית README</a> &nbsp;|&nbsp;
+    <a href="../README_MS.md">Bahasa Melayu README</a>
+  </sub>
 </p>
 
 > Current stable release / 当前稳定版本 / 目前穩定版本 / 現行安定版 / Güncel kararlı sürüm：**`v1.3.0`** (Antigravity `2.36.0` baseline)

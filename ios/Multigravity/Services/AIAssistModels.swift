@@ -783,6 +783,53 @@ public enum AppUILanguage: String, Equatable, Sendable {
         self == .ar || self == .he
     }
 
+    /// Direct URL to the localized GitHub README matching this UI language.
+    /// English defaults to the repository landing README; all other locales open their dedicated `README_<LOCALE>.md`.
+    public var githubReadmeURLString: String {
+        switch self {
+        case .en:
+            return "https://github.com/GHSaiMo/antigravity-mobile#readme"
+        case .zhHans:
+            return "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_ZH.md"
+        case .zhHant:
+            return "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_ZH_HANT.md"
+        case .ja:
+            return "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_JA.md"
+        case .tr:
+            return "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_TR.md"
+        case .vi:
+            return "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_VI.md"
+        case .ko:
+            return "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_KO.md"
+        case .ptBR:
+            return "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_PT_BR.md"
+        case .ru:
+            return "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_RU.md"
+        case .es:
+            return "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_ES.md"
+        case .de:
+            return "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_DE.md"
+        case .fr:
+            return "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_FR.md"
+        case .id:
+            return "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_ID.md"
+        case .th:
+            return "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_TH.md"
+        case .it:
+            return "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_IT.md"
+        case .pl:
+            return "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_PL.md"
+        case .ar:
+            return "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_AR.md"
+        case .uk:
+            return "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_UK.md"
+        case .he:
+            return "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_HE.md"
+        case .ms:
+            return "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_MS.md"
+        }
+    }
+
     /// Returns a `Locale` enforcing Western Arabic numerals (`0-9`) when an RTL locale (`ar` / `he`) is active
     /// while preserving that locale's translations, leaving all 18 LTR locales completely unchanged.
     public static var westernDigitLocale: Locale {

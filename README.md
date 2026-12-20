@@ -1,15 +1,17 @@
 # Multigravity 📱✨
 
 <p align="center">
-  <b>简体中文</b> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a> &nbsp;|&nbsp; <a href="README_UK.md">Українська</a> &nbsp;|&nbsp; <a href="README_HE.md">עברית</a> &nbsp;|&nbsp; <a href="README_MS.md">Bahasa Melayu</a>
+  <b>English</b> &nbsp;|&nbsp; <a href="README_ZH.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a>
+  <br />
+  <sub><a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a> &nbsp;|&nbsp; <a href="README_UK.md">Українська</a> &nbsp;|&nbsp; <a href="README_HE.md">עברית</a> &nbsp;|&nbsp; <a href="README_MS.md">Bahasa Melayu</a></sub>
 </p>
 
 
 > **The Full-Stack Mobile & Remote Companion for Google Antigravity AI Agent.**  
-> 随时随地，在 iPhone、iPhone Duo、iPad、Android 或手机浏览器上实时对话、审批决策、调度多智能体工作流，并掌握上下文水位与配额消耗。  
-> 🔒 **本机官方直连 · 零凭据提取**：本地 Go 网关通过官方本地 **ConnectRPC** 协议直连你电脑上运行的正版 Antigravity，**绝不提取 Google OAuth 凭据、非第三方 API 转发、不做账号池轮询**；远程链路强制 `mgy-e2ee-v1` 零知识端到端加密，可选多账号备用额度仅按需懒加载、不后台轮询。  
+> Real-time chats, decision approvals, multi-agent workflows, context watermarks, and quota monitoring on your iPhone, iPhone Duo, iPad, Android, or mobile browser — anytime, anywhere.  
+> 🔒 **Official Local ConnectRPC Bridge · Zero Credential Extraction**: The local Go gateway talks directly to the official Antigravity runtime on your own machine over local **ConnectRPC** — **never extracting Google OAuth tokens, never acting as an API proxy, and never performing account pooling**. Relay paths enforce `mgy-e2ee-v1` zero-knowledge E2EE, and optional standby-account quota checks are on-demand lazy-loaded with zero background polling.  
 > 
-> *代码仓库保持为 `antigravity-mobile`，产品对外正式品牌命名为 **Multigravity**，全局命令行工具为 **`mgy`**。*
+> *The repository is named `antigravity-mobile`, the official product brand is **Multigravity**, and the global CLI tool is **`mgy`**.*
 
 [![Release](https://img.shields.io/github/v/release/GHSaiMo/antigravity-mobile?color=blue&style=flat-square&logo=github)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
 [![Beta Channel](https://img.shields.io/badge/Beta%20Channel-Pre--release-F59E0B?style=flat-square&logo=github)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
@@ -23,309 +25,306 @@
 [![Swift](https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
 [![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev)
 [![X](https://img.shields.io/badge/X-@MultigravityApp-000000?style=flat-square&logo=x&logoColor=white)](https://x.com/MultigravityApp)
+[![Telegram](https://img.shields.io/badge/Telegram-@mgyapp-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/mgyapp)
 [![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
 
 <p align="center">
-  <img src="images/zh/hero.jpg" alt="Multigravity —— Google Antigravity 的原生移动伴侣" width="760" />
+  <img src="images/en/hero.jpg" alt="Multigravity — The Native Mobile Companion for Google Antigravity" width="760" />
 </p>
 
 <p align="center">
-  🌐 <b>官网</b>：<a href="https://multigravity.app/zh.html">multigravity.app/zh.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>：<a href="https://apps.apple.com/app/id6835508934">iOS 正式版下载</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>：<a href="https://testflight.apple.com/join/YM7f4aSK">公开测试通道</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">最新版 v1.3.7</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">测试版通道 (Beta)</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">微信 / QQ 用户群</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">赞助支持</a>
+  🌐 <b>Website</b>: <a href="https://multigravity.app/">multigravity.app</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">Download for iOS</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">Public Beta</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">Latest Release v1.3.7</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">Beta Channel</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">WeChat Group</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">Sponsor</a>
 </p>
 
-> 🎉 **反重力智能体移动伴侣 iOS 版现已正式上架 Apple App Store！**  
-> 无需本地编译或自签，直接前往 **[App Store 下载 Multigravity](https://apps.apple.com/app/id6835508934)**（支持美区等海外 174 地区，中文系统自动展示简体中文介绍与展示图，并内置零配置**离线演示模式**）；想抢先体验最新公测版也可加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**。
+> 🎉 **Multigravity for iOS is officially available on the Apple App Store!**  
+> No manual compilation or self-signing required. Download directly from the **[App Store](https://apps.apple.com/app/id6835508934)** (available in 174 countries and regions, including the US; features a zero-config built-in **offline Demo Mode**); or join the **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** to preview bleeding-edge releases.
 
-https://github.com/user-attachments/assets/b31b2c66-1635-42e5-98fe-c61220e832b2
+https://github.com/user-attachments/assets/d207c727-a9b7-47e8-8035-60305857162f
 
 ---
 
-## ⚡ 极速开始
+## ⚡ Quick Start
 
-### 1. 安装桌面 / 服务器网关 (`mgy`)
+### 1. Install Desktop / Server Gateway (`mgy`)
 
-支持 **macOS (Apple Silicon / Intel)**、**Linux (x86_64 / NAS / 无头服务器)** 与 **Windows (x86_64)**，安装/卸载脚本支持中/英/日三语自适应，自动探测本地代理并按网络环境智能切换直连或镜像加速节点：
+Supports **macOS (Apple Silicon / Intel)**, **Linux (x86_64 / NAS / Headless Servers)**, and **Windows (x86_64)** with native **English / 简体中文 / 日本語** installer & uninstaller output. Automatically probes local proxies and selects direct GitHub or accelerated mirrors based on locale and reachability:
 
-**macOS / Linux / Windows (Git Bash)：**
-```bash
-curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
-```
-
-**Homebrew（macOS / Linux）：**
+**Homebrew (macOS / Linux — recommended):**
 ```bash
 brew install GHSaiMo/tap/mgy
 ```
 
-**Windows (PowerShell)：**
-```powershell
-irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
+**One-line script (macOS / Linux / Windows Git Bash):**
+```bash
+curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
 ```
 
-**让 AI Agent 帮你自动安装（Antigravity / Claude Code / Cursor / Codex）：**
+**Windows (PowerShell):**
+```powershell
+irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
+```
+
+**Let your AI Agent install it (Antigravity / Claude Code / Cursor / Codex):**
 ```text
 Read https://multigravity.app/install.md and install Multigravity (mgy) as a background service on this machine, then show me the pairing QR code or link.
 ```
-<sub>也可直接使用仓库内置 Skill：[`skills/multigravity-setup/SKILL.md`](skills/multigravity-setup/SKILL.md)</sub>
+<sub>Or load the bundled Agent Skill directly: [`skills/multigravity-setup/SKILL.md`](skills/multigravity-setup/SKILL.md)</sub>
 
 <details>
-<summary>🌐 海外或已配置终端代理用户（GitHub 官方源）</summary>
+<summary>🇨🇳 For users in Mainland China (Mirror acceleration)</summary>
 
 ```bash
 # macOS / Linux / Git Bash
-curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
+curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
 ```
 
 ```powershell
 # Windows PowerShell
-irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
+irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
 ```
 </details>
 
-> 💡 **偏好图形界面 / 系统托盘？** 可选社区独立维护的开源桌面伴侣 **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)**（支持 Windows / macOS / Linux，20 语原生界面，无黑框托管官方 `mgy`，[查看介绍](#community-ecosystem)）。
+> 💡 **Prefer a GUI & system tray?** Try the community-maintained open-source desktop companion **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** (supports Windows / macOS / Linux with 20-language UI & tray, manages the official `mgy` binary without a console window — [learn more](#community-ecosystem)).
 
-### 2. 安装或打开移动端 / 网页端
-- **iOS**：🎉 现已正式上架 Apple App Store，直接前往 **[App Store 下载 Multigravity](https://apps.apple.com/app/id6835508934)** 一键安装（支持简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu 20 语原生界面），也可通过 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)** 抢先体验，或从 [Beta 测试版通道](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) 下载最新 `Multigravity-*-unsigned.ipa` 自签侧载（正式版不再附带未签名 IPA；自行编译参考 [iOS 本地构建与真机调试指南](docs/ios_build_guide.md)）。
-- **Android**：前往 [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) 直接下载安装 `Multigravity-v1.3.7.apk`（启用独立私有签名并内置 SHA-256 校验应用内检查更新，支持「设置 → 关于 → 版本」一键覆盖升级及 [Obtainium](https://github.com/ImranR98/Obtainium) 订阅；仅 `v1.2.6` 及更早老版本首次升级需先卸载旧版再安装一次）。
-- **PC 网页工作台 / 手机 PWA**：无需安装 App，浏览器直接访问控制台显示的永久专属子域名（`https://<8位ID>.multigravity.app`）即可在 PC 使用完整**桌面工作台（非 PWA）**或在手机浏览器添加到主屏幕（`/?view=pwa`），全程端到端加密且切节点免重配。
-- **🧪 常驻测试版通道（尝鲜 / 自签）**：访问永久入口 **[GitHub Beta Channel](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** 获取最新预览版网关、同私钥签名的 Android 测试版 APK 及 **iOS 未签名 IPA**；桌面网关也可执行 `mgy update --beta`（或首次安装 `MGY_CHANNEL=beta curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash`）追踪测试版，正式版用户完全不受影响，运行 `mgy update` 即可随时切回正式版。
+### 2. Install or Open the Mobile / Web Client
+- **iOS**: 🎉 Officially released on the Apple App Store! Install directly via **[App Store](https://apps.apple.com/app/id6835508934)** with one tap (native **20-language UI: English / 简体中文 / 繁體中文 / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu**), join the **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)**, or sideload the latest `Multigravity-*-unsigned.ipa` from the **[Beta Channel](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (unsigned IPA ships in the Beta track only; Stable iOS ships via App Store; for building from source, see [iOS Local Build & Device Debugging Guide](docs/ios_build_guide_en.md)).
+- **Android**: Download `Multigravity-v1.3.7.apk` directly from [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest; signed with our private release keystore with built-in SHA-256 verified in-app updates under **Settings → About → Version** and [Obtainium](https://github.com/ImranR98/Obtainium) tracking; existing `v1.2.7`–`v1.3.6` users upgrade in-place, while `v1.2.6` or earlier users need a one-time uninstall first).
+- **PC Desktop Web / Mobile PWA**: No app installation needed. Open your permanent dedicated subdomain (`https://<8hex>.multigravity.app`) shown in the `mgy` console to use the full **Desktop Workbench (non-PWA)** on PC or add the mobile PWA (`/?view=pwa`) to your Home Screen — fully E2EE and automatically tracking node switches without re-pairing.
+- **🧪 Rolling Beta Channel (Preview / Sideload)**: Visit the permanent **[GitHub Beta Channel](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** for the latest preview gateway binaries, same-key signed Android Beta APK, and **unsigned iOS IPA**. On desktop, run `mgy update --beta` (or install with `MGY_CHANNEL=beta`) to track betas — Stable users are never affected, and `mgy update` returns to Stable anytime.
 
-### 3. 启动并扫码配对
+### 3. Launch & Scan QR Code to Pair
 ```bash
 mgy
 ```
-网关前台启动后自动接入全球多地域 E2EE 中继节点池（**免下载 `cloudflared`**），并在控制台显示你的**永久专属公网子域名（`https://<8位ID>.multigravity.app`）**与一次性配对二维码，手机扫码或 PC 浏览器输入配对码即可秒连。
+When launched in the foreground, `mgy` automatically connects to the multi-region E2EE relay pool (**no `cloudflared` required**), displays your **permanent dedicated subdomain (`https://<8hex>.multigravity.app`)**, and prints a one-time pairing QR code for mobile scanning or PC browser pairing.
 
-- **添加第 2 台及更多主机（含无头 Linux 服务器）**：在另一台电脑运行 `mgy`（或通过 SSH 执行 `mgy pair -uri` 输出纯单行 `agy://pair?...` 链接）后，在手机 App 会话列表**长按顶部 `Multigravity` 标题**呼出主机选择器并点**「添加主机」**——扫码、点底部**「手动输入或粘贴配对链接」**一键导入 `agy://pair?...`，或直接打开该深链即可追加配对，无需先解绑当前主机。
+- **Pairing a 2nd / Headless Linux Host**: Run `mgy` on the additional machine (or `mgy pair -uri` over SSH for a single-line `agy://pair?...` URI). In the mobile app's conversation list, **long-press the top `Multigravity` title** to open the host picker and tap **Add Host** — scan the QR code, tap **Enter or Paste Pairing Link** at the bottom to import the full `agy://pair?...` URI in one tap, or open the `agy://pair?...` deep link directly without unpairing your existing host.
 
 ---
 
-## 🖼️ 界面一览
+## 🖼️ Interface Gallery
 
 <table>
   <tr>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_01_home_apns.jpg" alt="全局视野与原生 APNs 推送" /><br/><b>全局视野与推送</b><br/><sub>原生 APNs 审批推送、状态徽标、后台任务与 5h 额度条</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_02_island_widget.jpg" alt="灵动岛与主屏 4x4 大组件" /><br/><b>灵动岛与主屏组件</b><br/><sub>紧凑灵动岛进度提醒 + 主屏 4×4 额度与活跃对话小组件</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_03_island_approval.jpg" alt="灵动岛展开一键审批" /><br/><b>灵动岛一键审批</b><br/><sub>长按展开灵动岛，离席无需开 App 直接允许或拒绝高危命令</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_04_lockscreen_live.jpg" alt="锁屏实时活动与推送" /><br/><b>锁屏实时活动</b><br/><sub>锁屏卡片实时追踪步骤与交互审批，与原生 APNs 推送联动</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/en/screen_01_home_apns.jpg" alt="Unified Overview & Native APNs Push" /><br/><b>Overview & APNs Push</b><br/><sub>Native APNs approval alerts, status badges, background tasks & 5h quota bar</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/en/screen_02_island_widget.jpg" alt="Dynamic Island & Home Screen Widgets" /><br/><b>Dynamic Island & Widgets</b><br/><sub>Compact Dynamic Island status + 4×4 Quota & Active Chats Home Widget</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/en/screen_03_island_approval.jpg" alt="Dynamic Island One-Tap Approval" /><br/><b>Dynamic Island Approval</b><br/><sub>Long-press to expand and Allow or Deny high-risk commands off-desk</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/en/screen_04_lockscreen_live.jpg" alt="Lock Screen Live Activity & APNs" /><br/><b>Lock Screen Live Activity</b><br/><sub>Live step tracking & interactive Allow/Deny paired with native APNs</sub></td>
   </tr>
   <tr>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_05_quota_accounts.jpg" alt="实时配额与账号切换" /><br/><b>账户与配额看板</b><br/><sub>5h / 每周额度均速刻度、Ultra / Pro / Free 本人账号手动切换</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_06_token_history.jpg" alt="Token 历史 20 周热力图" /><br/><b>Token 历史热力图</b><br/><sub>20 周活跃密度、缓存命中率与 Gemini 4 Neon 等各模型消耗明细</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_07_model_picker.jpg" alt="Gemini 4 Neon 双列选档" /><br/><b>双列模型选档</b><br/><sub>滑动直选 Gemini 4 Neon (Extra/High)、Orchestrator 与 Opus 5.5</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_08_cmd_approval.jpg" alt="高危生产命令安全审批" /><br/><b>高危命令安全门禁</b><br/><sub>只读预检摘要 + 完整命令预览，细粒度授权或拒绝执行</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/en/screen_05_quota_accounts.jpg" alt="Live Quotas & Multi-Account Switcher" /><br/><b>Account & Quotas</b><br/><sub>5h / weekly burn-rate gauges & one-tap Ultra / Pro / Free account switching</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/en/screen_06_token_history.jpg" alt="Token History 20-Week Heatmap" /><br/><b>Token History & Spend</b><br/><sub>20-week heatmap, cache hit rate & Gemini 4 Neon / Opus 5.5 breakdown</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/en/screen_07_model_picker.jpg" alt="Dual-Column Gemini 4 Neon Model Picker" /><br/><b>Dual-Column Model Picker</b><br/><sub>Slide-pick Gemini 4 Neon (Extra/High), Orchestrator & Claude Opus 5.5</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/en/screen_08_cmd_approval.jpg" alt="High-Risk Production Command Approval" /><br/><b>Security Approval Gate</b><br/><sub>Read-only preflight summary + exact command preview with Allow/Deny</sub></td>
   </tr>
   <tr>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_09_swarm_hive.jpg" alt="Swarm 多智能体像素蜂巢拓扑" /><br/><b>Swarm 蜂群拓扑</b><br/><sub>桌面级 `/teamwork` 蜂巢视图、像素蜜蜂分工与协作板回放</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_10_plan_mermaid.jpg" alt="方案预览、Mermaid 与一键 Proceed" /><br/><b>方案与架构放行</b><br/><sub>离线 Mermaid 架构图与实施计划同屏预览，一键 Proceed</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_11_workflow_subagents.jpg" alt="动态多智能体工作流" /><br/><b>并行子代理工作流</b><br/><sub>并发 Sub-Agents 状态网格、进度追踪与独立会话穿透查看</sub></td>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_12_changes_diff.jpg" alt="会话改动 Diff 审查" /><br/><b>代码改动审查</b><br/><sub>紧凑文件改动列表、增删行数统计与行级代码 Diff 直览</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/en/screen_09_swarm_hive.jpg" alt="Native Swarm Hive Pixel Graph" /><br/><b>Native Swarm Hive</b><br/><sub>Desktop-grade `/teamwork` Hive topology, pixel bees & live shared board</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/en/screen_10_plan_mermaid.jpg" alt="Plan Review, Mermaid & Proceed" /><br/><b>Plan Review & Proceed</b><br/><sub>Offline Mermaid flowcharts + implementation plan with one-tap Proceed</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/en/screen_11_workflow_subagents.jpg" alt="Parallel Multi-Agent Sub-Agents" /><br/><b>Multi-Agent Workflows</b><br/><sub>Parallel sub-agent status cards, live step counts & instant drill-down</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/en/screen_12_changes_diff.jpg" alt="Session Changes & Code Diff Review" /><br/><b>Session Changes & Diff</b><br/><sub>Compact changed-files drawer with line-delta stats & inline code diffs</sub></td>
   </tr>
 </table>
 
-> 以上截图均来自客户端内置**离线演示模式**（v1.3.0 原生深色中文界面，完整对齐 Antigravity 2.36.0 真实协议与系统级灵动岛 / 锁屏实时活动 / 主屏小组件），下载后未配对即可零配置直接体验。
+> *All screenshots above are captured from the built-in **offline Demo Mode** (v1.3.0 native dark English UI, aligned with Antigravity 2.36.0 protocols plus live iOS Dynamic Island, Lock Screen Live Activities & Home Screen Widgets) — try it out-of-the-box before pairing.*
 
-### 📱 iPhone Duo 折叠形态原生适配
+### 📱 Native iPhone Duo Foldable Support
 
-针对 **iPhone Duo** 折叠形态与 iOS 27.1+ 特性做了全栈原生适配：合盖外屏自动启用侧边竖向工具栏与居中聊天标题；展开 180° 切换 342pt 比例双栏工作台并统一顶部导航；**Book 90° 半折姿态**基于 `ReservedRegion (.division)` 自动将分栏边界精准对齐物理折痕，同时通过 `ChatSessionStore` 在折叠 / 展开 / 旋转全过程中零中断保留活跃会话流与草稿状态。
+Purpose-built for **iPhone Duo** and iOS 27.1+: the compact cover display embraces the native trailing vertical rail and centered chat navigation title; unfolding flat switches into a proportional 342pt dual-pane workspace with unified horizontal top chrome; **90° Book posture** snaps the split divider directly onto the physical hinge crease via `ReservedRegion (.division)`, while `ChatSessionStore` preserves active streams, drafts, and scroll position seamlessly across fold, unfold, and rotation transitions.
 
 <p align="center">
-  <img src="images/zh/duo_showcase.jpg" alt="Multigravity for iPhone Duo —— 合盖竖轨与 Book 姿态物理折痕对齐双栏协同" width="760" />
+  <img src="images/en/duo_showcase.jpg" alt="Multigravity for iPhone Duo — Compact Cover Rail and Book Posture Crease-Aligned Split Workspace" width="760" />
 </p>
 
 <table>
   <tr>
-    <td align="center" valign="top" width="33%"><img src="images/zh/duo_01_inner_workflow.jpg" alt="iPhone Duo 展开双栏并发子代理工作流" /><br/><b>展开双栏 · 并行子代理</b><br/><sub>342pt 比例侧栏 + 统一顶栏，左览全局会话与 5h 配额、右控并行 Sub-Agents</sub></td>
-    <td align="center" valign="top" width="33%"><img src="images/zh/duo_02_inner_mermaid.jpg" alt="iPhone Duo 展开双栏离线 Mermaid 架构图与一键 Proceed" /><br/><b>展开双栏 · Mermaid 方案放行</b><br/><sub>宽幅内屏原生渲染离线暗黑 Mermaid 拓扑与指标表，审定后一键 Proceed</sub></td>
-    <td align="center" valign="top" width="33%"><img src="images/zh/duo_03_inner_step_plan.jpg" alt="iPhone Duo 展开双栏步骤清单卡与实时聚焦计时器" /><br/><b>展开双栏 · 步骤清单与计时</b><br/><sub>桌面 1:1 实时步骤清单、聚焦耗时计时与后台守护任务双栏同屏尽览</sub></td>
+    <td align="center" valign="top" width="33%"><img src="images/en/duo_01_inner_workflow.jpg" alt="iPhone Duo Unfolded Dual-Pane Parallel Sub-Agents Workflow" /><br/><b>Unfolded Split · Sub-Agents</b><br/><sub>342pt sidebar + unified top bar: track global sessions & 5h quota alongside parallel agents</sub></td>
+    <td align="center" valign="top" width="33%"><img src="images/en/duo_02_inner_mermaid.jpg" alt="iPhone Duo Unfolded Offline Mermaid Plan and One-Tap Proceed" /><br/><b>Unfolded Split · Mermaid Plan</b><br/><sub>Review offline dark Mermaid architecture diagrams & metrics on the wide canvas, then Proceed</sub></td>
+    <td align="center" valign="top" width="33%"><img src="images/en/duo_03_inner_step_plan.jpg" alt="iPhone Duo Unfolded Step Plan Card and Live Focus Timer" /><br/><b>Unfolded Split · Step Plan</b><br/><sub>Desktop-parity live step checklists, focus elapsed timers & background tasks side-by-side</sub></td>
   </tr>
 </table>
 
 ---
 
-## ✨ 重点特性
+## ✨ Key Features
 
-### 1. 全端一致的实时流式体验、新对话启动台与智能辅助套件
-- **四端全覆盖、20 语原生适配与一机多主机**：原生 **iOS**（SwiftUI / Swift 6，含 **iPhone Duo** 折叠屏与主屏快捷操作）、原生 **Android**（Jetpack Compose Material 3）、零构建嵌入式 **PWA Web** 与**桌面工作台（`/`）**，全端支持**简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu** 20 语自适应（其他语种干净降级英文），支持**解耦多主机自由切换**（聊天标题左右轻扫切机、居中主机滑选器与后台主机审批微提醒）及「设置 → 关于 → 宿主机更新」远程一键自更新 `mgy` 网关。
-- **双态新对话启动台（New Chat Launchpad）与跨设备快捷方式**：支持聚焦精简态 ↔ 探索展开态平滑切换，一键发起高频斜杠指令、提示词模板与工作流并支持自定义置顶和跨设备同步；支持**按账号同步主/副模型偏好**与一键快切。
-- **智能辅助套件（AI Assist）**：通过本机 Antigravity 原生接口无状态执行（零额外会话、跨设备同步），并支持**自定义 API Key、网关 Provider 目录与远端 `/models` 实时拉取**；内置**智能翻译**（会话标题、大纲章节、**步骤/思考按展开懒翻译防 Token 暴涨**、实时状态与灵动岛，英文端默认关闭并支持多语目标动态适配）、**下一步提示词建议胶囊**（短按填入、长按 1.2 秒进度条防呆直发）与**长会话防失忆**（`/compact` 后原生 `PreInvocation` Hook 自动单次回灌上下文）。
-- **桌面级步骤计划卡片、离线 KaTeX 数学公式与按需全屏输入**：四端原生复刻步骤计划卡片（Step Plan Card）、默认折叠思考过程的 `Working` 进度行、**非破坏性按需全屏输入框**、**会话排序模式**、**手动滚动暂停自动跟随**、**全量会话轮次大纲、尾部窗口磁盘缓存**与超 64 MiB 大轨迹流式解码；支持 180+ 语言离线高亮、高对比浅色行内代码（`#D97706`）、词级行内代码 Diff、**全端离线 KaTeX（含 `mhchem` 化学式与本地字体）**、离线 Mermaid 自动修复、**双级高清图**、**可交互 HTML 产物预览卡片**、全主题 Token 注入的 **MCP Apps (`ui://`) / Generative UI** 及高密度 PDF 懒加载预览。
+### 1. Consistent Real-Time Streaming, Launchpad & AI Assist Suite Across All Platforms
+- **4-Surface Coverage, 20-Language Native UI & Decoupled Multi-Gateway**: Native **iOS** (SwiftUI / Swift 6, with **iPhone Duo** foldable adaptation & Home Screen Quick Actions), native **Android** (Jetpack Compose Material 3), zero-build embedded **PWA Web**, and the **Desktop Workbench (`/`)** — supporting automatic **English / 简体中文 / 繁體中文 / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu** negotiation (with clean English fallback for other locales), **decoupled multi-host switching** (horizontal title swipe, centered host slide picker & inactive-host approval alerts), and one-tap remote **`mgy` gateway self-updates** under **Settings → About → Host Updates**.
+- **Two-State New Chat Launchpad & Per-Account Model Sync**: Switch seamlessly between Compact Focus and Expanded Explore states with pinned slash commands, prompt templates, workflow launchers, and cross-device synced shortcuts; syncs **primary & secondary model preferences per account** across devices.
+- **AI Assist Suite**: Statelessly powered by local Antigravity RPC (zero extra sessions, synced toggles across devices) with support for **custom API keys, gateway provider catalogs, and live remote `/models` selection**: **Smart Translation** (auto-translated titles, outline chapters, **lazy on-expand step/thinking translation to prevent token explosion**, Live Focus & iOS Live Activities — default-OFF on English devices while dynamically targeting Simplified/Traditional Chinese, Japanese, Turkish, or other native locales), **Next-Prompt Suggestions** (inline chip with tap-to-fill and 1.2s hold-to-send progress bar), and **Post-Compact Rehydration** (lightweight local `PreInvocation` hook restoring recent context once after `/compact`).
+- **Desktop-Parity Step Plan Card, Offline KaTeX & On-Demand Fullscreen Composer**: Native **Step Plan Cards**, expandable `Working` progress rows, **non-destructive on-demand fullscreen composer**, **conversation sort modes**, **manual-scroll auto-follow pause**, **full-session Turn Outline, tail-window disk caching**, and >64 MiB streaming trajectory decode; 180+ language syntax highlighting, high-contrast light-mode inline code (`#D97706`), word-level inline code diffs, **offline KaTeX math rendering (with `mhchem` & bundled fonts)**, Mermaid auto-repair, **dual-tier HD image previews**, **interactive HTML artifact preview cards**, theme-injected **MCP Apps (`ui://`) / Generative UI**, and lazy-loaded PDF previews.
 
-### 2. 关键决策、Antigravity 2.36.0 原生能力与模型协同
-- **原生交互卡片、单会话权限覆盖与高危 Diff 预检**：完整支持多选与多题决策（`ask_question`）、带摘要头与可折叠 Diff 预览的高危命令审批、**Agent Inbox 审批置顶**、限定范围写入审批、**单会话权限模式覆盖**（`Review` / `Auto` / `Turbo`，点按循环 + 上滑选单）、插件权限撤销以及未信任工作区一键授信。
-- **全面对齐 Antigravity 2.36.0 原生生态**：原生支持 **Gemini 4 Neon**（含 `XHigh` 思考档）、收入子菜单的 **Orchestrator (Neon / Carbon / Argon)**、Hydrogen / Carbon / Claude 5.5 全系模型与选择器内直览池配额；完整支持 **浏览器实时预览（Live View）与触控接管**、**远程 SSH 主机管理**、**插件市场检索安装与 Plugin/MCP OAuth 闭环**、工作区代码/文件搜索、产物历史快照、Worktree PR 与 `agy CLI` 语音中继状态自动识别。
-- **方案放行、`/btw` 内收抽屉、多斜杠指令与会话归档**：支持一键 `Proceed` 推进、**会话归档/取消归档**、Fork/Worktree 分叉、代码回滚、单条消息组合**多条有序 `/slash` 指令**；重构 **`/btw` 旁路内收抽屉与完整树形连线**并支持一键回插主对话；点击 `/skill` 徽章直达 `SKILL.md` 预览。
+### 2. Critical Decisions, Antigravity 2.36.0 Capabilities & Model Synergy
+- **Interactive Decision Cards, Per-Conversation Permissions & High-Risk Diff Preview**: Full support for single & **multi-select `ask_question`**, high-risk command approvals with summary headers & collapsible diff previews, **Agent Inbox approval pinning**, scoped write approvals, **per-conversation permission mode overrides** (`Review` / `Auto` / `Turbo` via tap-to-cycle & slide-up picker), plugin permission revocation, and one-click authorization for untrusted workspaces.
+- **Full Antigravity 2.36.0 Parity**: Native support for **Gemini 4 Neon** (`XHigh` effort), submenu-grouped **Orchestrator (Neon / Carbon / Argon)**, Hydrogen, Carbon, and Claude 5.5 models with inline pool quota; plus **Browser Live View & touch takeover**, **remote SSH host management**, **Marketplace discovery & Plugin/MCP OAuth closure**, workspace file/code search, artifact snapshots, Worktree PRs, and automatic `agy CLI` voice-relay detection.
+- **Plan Approvals, `/btw` Recessed Drawer, Multi-Slash & Archiving**: One-click `Proceed` execution, **conversation archiving**, Fork/Worktree branching, code rollback, and **multiple ordered `/slash` commands** per message; redesigned **`/btw` recessed branch drawer & tree spine** with one-tap main-chat insertion, and tap-to-preview `/skill` pills.
 
-### 3. 多智能体工作流、蜂群看板、终端与自动化
-- **动态工作流全生命周期 (`run_workflow`)**：内置常用模板快捷发起，精准拦截 Python 编排脚本并弹出安全审批卡，实时展示阶段流水线、按分组呈现且解析**真实运行模型**的并发子智能体网格、终端日志与 JSON 产物；单子代理运行时点击浮条即可一步直达详情。
-- **蜂群看板与实时终端**：桌面级复刻蜂群协作板（`/swarm`），支持协作板分页、**完整 Markdown 嵌套列表与悬浮回底按钮**、**运行中 Swarm 蜂群置顶 + 像素蜜蜂动态标识**；原生接入 PTY 终端 WebSocket 实时交互流、MCP Server 开关热刷新、Agent Memories 增删改查与浏览器子智能体跳过/加白控制。
-- **桌面级定时任务与后台任务中心**：三端支持**用 Prompt 创建定时任务**、详情查看、完整编辑、立即运行与启停 Automations（触发提示词气泡默认折叠且支持点按展开），跨会话监控全局后台任务并实时查看终端日志 Tail。
+### 3. Multi-Agent Workflows, Swarm Board, Terminal & Automations
+- **Dynamic Workflow Lifecycle (`run_workflow`)**: Quick start from built-in workflow templates; intercept Python orchestration scripts with security approval cards; live visualization of stage pipelines, grouped concurrent sub-agent grids showing each agent's **actual runtime model**, terminal logs, and structured JSON artifacts. Jump straight to details by tapping running sub-agent status bars.
+- **Swarm Board & Live Terminal**: Desktop-grade Swarm collaboration board (`/swarm`) with paging, **full Markdown nested lists & floating scroll-to-bottom button**, and **active Swarm sessions bubbled to top with animated pixel bee badges**; native PTY terminal WebSocket stream, dynamic MCP Server toggles, Agent Memories CRUD, and browser sub-agent controls.
+- **Desktop-Aligned Automations & Global Task Center**: Create automations via **Create-with-Prompt** or cron editor across all platforms (with default-collapsed scheduled-task prompt bubbles, tap-to-expand, offline local scan backup, and "Run Now" triggers); monitor global background tasks with live terminal log tailing.
 
-### 4. 全双工实时语音与多模态交互
-- **实时语音通话、听写与朗读**：四端支持 Antigravity 全双工实时语音协议（iOS 启用硬件级回声消除 AEC），支持原生流式语音听写（Dictation）、回答语音朗读（Narration）、实时字幕、打断与倍速播放。
-- **多模态输入与产出**：支持 `@` 上下文提及、微信式相册切换器与**横向滑动多选（含边缘自动滚动）**、音视频（`≤200MB`，含 `.amr` 语音）与常规文件（`≤50MB`）的 **E2EE `req-bin2` 流式进度上传与幂等重试**、**微信聊天记录 ZIP 智能识别、离线归档缓存与原生排版预览**、双端统一长按自由选词浮层、iOS 文稿扫描、AI 生图与 7 款精选皮肤（含 Solarized Light、Nord 等桌面配色）长图海报分享。
+### 4. Full-Duplex Real-Time Voice & Multimodal Interaction
+- **Real-Time Voice Calls, Dictation & Narration**: Antigravity full-duplex real-time voice protocol supported on all platforms (iOS includes hardware-level Acoustic Echo Cancellation / AEC); streaming voice dictation, audio narration of answers, live subtitles, conversational interruption, and multi-speed playback.
+- **Multimodal Inputs & Artifacts**: Supports `@` context mentions, album switcher with **slide-to-multi-select & edge auto-scroll**, audio/video (`≤200MB`, including `.amr` voice clips) and general file uploads (`≤50MB`) over **streaming E2EE `req-bin2` with real progress and idempotent retry**; **smart WeChat chat history ZIP extraction, offline archive caching, and native typography rendering**; unified cross-platform free text selection popup; iOS document scanning; AI image generation; and one-click long-image poster sharing with 7 curated themes (including Solarized Light, Nord, etc.).
 
-### 5. 上下文水位拆解与配额仪表盘
-- **实时上下文水位拆解、Token 汇总与速率**：聊天顶栏实时展示上下文占用圆环、**上下文占用分布拆解（Context Breakdown）与 Top 3 步骤直跳定位**、会话 Token 汇总、压缩阈值提示及 `TTFT / TPS` 吐字速率，遇到上下文溢出自动升级为带「一键压缩 `/compact`」和「开启新会话」的救援卡片。
-- **低风控配额刷新、备用重置额度、经典名著彩蛋与可滑动 Token 三视图图表**：实时监控 Claude / Gemini（5h & Weekly）及 Argon 额度并展示只读**备用重置额度（Banked Quota Resets）**；主号全程直读本地 LS，备用号零后台轮询、按需 10 分钟冷却懒加载（优先经 **Cockpit Tools v1.5+** 本地 WebSocket）；支持**手动切换本人名下账号**（不做账号池轮询）、动态模型定价与配额预估；内置支持满 1 小时自动刷新的可滑动 **Token 历史三视图轮播**（近 14 天每日柱状图、模型累计占比与 20 周热力图）、**五语全球经典名著 Token 消耗彩蛋**与成本报告海报分享。
-- **全尺寸额度与活跃对话小组件 & CarPlay 实时步骤（iOS）**：内置全套尺寸锁屏与桌面额度小组件（`Inline` / `Circular` / `Rectangular` / `Small`～`ExtraLarge`）及 **`AgentStatusWidget` 活跃对话监控小组件**（`Small`～`Large`），覆盖 iPhone、iPad、StandBy、iOS 26 CarPlay 与 Mac 桌面，支持 5h/7d 双窗走秒倒计时、一键轻刷与多会话审批总览；CarPlay 仪表盘与 Apple Watch 智能叠放同步支持两段式高对比实时步骤卡片。
+### 5. Context Breakdown & Quota Dashboard
+- **Real-Time Context Breakdown, Token Summary & Throughput**: Chat top bar displays live context utilization rings, **Context Breakdown inspection with clickable Top-3 consumer step jumps**, session token summaries, compaction ceiling hints, and `TTFT / TPS` rates, with automatic one-tap `/compact` rescue cards near limits.
+- **Low-Risk Quota Refresh, Banked Quota Resets, Classic Book Easter Egg & Swipeable Token Charts**: Real-time quota monitoring for Claude / Gemini (5h & Weekly) and Argon with read-only **Banked Quota Resets**; the active account reads directly from local LS while backup accounts use zero background polling with **10-minute on-demand lazy refresh** via **Cockpit Tools v1.5+** local WebSocket. Supports **manual switching between accounts you own** (no automated account pooling), dynamic pricing/quota estimates, swipeable **3-view Token History carousel**, **5-language Global Classic Book Token Easter Egg**, and WYSIWYG report posters.
+- **Full-Size Quota & Active Chats Widgets + CarPlay Live Activities (iOS)**: Complete WidgetKit suite covering `QuotaStatusWidget` (`Inline` / `Circular` / `Rectangular` / `Small`–`ExtraLarge`) and **`AgentStatusWidget` (Active Chats `Small`–`Large`)** across iPhone, iPad, StandBy, iOS 26 CarPlay Widgets, and macOS Desktop — displaying live 5h/7d balances, ticking reset countdowns, one-tap refresh, and multi-session status; CarPlay Dashboard and Apple Watch Smart Stack also display high-contrast two-row live execution steps and approval alerts.
 
-### 6. 移动端工程闭环与外设生态
-- **代码与工作区管理直达**：支持首页按项目 / Chat 原地筛选、新建本地工作区、**带本机目录选择器、原地新建文件夹与异步进度的 GitHub 仓库克隆**、会话全文秒搜（SQLite FTS5）、导出 Markdown、查看 `Changes` Diff、带短时缓存提速的原生 `Commit & Push` 与分支管理；会话列表与气泡自动关联 **GitHub PR 实时状态胶囊与详情弹窗**，同时支持 `/slash` 斜杠命令、交互提示与手势指南及 MCP/技能健康看板。
-- **跨端游标与物理外设**：Follow-Me 游标引擎智能仲裁桌面与移动端活跃会话；支持 `integrations/yoooclaw/` 随身硬件按键语音直连注入活跃会话。
+### 6. Mobile Engineering Loop & Hardware Ecosystem
+- **Code & Workspace Management**: Inline project/Chat filtering on the home list, local workspace creation, **redesigned GitHub repo cloning with local directory picker, mkdir, async progress & auto registration**, instant full-text search across conversations (SQLite FTS5), Markdown export, `Changes` diffs, cached fast `git status` + native `Commit & Push` and branch management. Conversation list and chat bubbles automatically display **real-time GitHub PR status pills and detail popups**, alongside `/slash` commands, Tips & Gestures Guide, and MCP/skill health boards.
+- **Cross-Device Cursor & Physical Peripherals**: Follow-Me cursor engine intelligently arbitrates active sessions between desktop and mobile. Hardware integration via `integrations/yoooclaw/` enables wearable push-to-talk buttons to inject voice directly into the active session.
 
-### 7. 零知识端到端加密、多地域中继池与安全推送
-- **永久专属子域名、多地域 E2EE 中继池与跨节点免重配**：默认零 `cloudflared` 接入全球多节点 E2EE 中继池（丢包感知多样本测速、滞回钉选、休眠唤醒快探、故障自动切换），支持**永久专属公网子域名（`https://<8位ID>.multigravity.app`）直达 PC 桌面工作台（非 PWA）**并内置中央 SSO 保险箱与 503 自愈切节点免重配；同时支持 **[自建中继（BYO-Relay）](docs/self_hosted_relay_guide.md)**、**[IPv6 直连（双栈 / 原生 HTTPS）](docs/ipv6_direct_guide.md)**、局域网 Wi-Fi 与 Tailscale 并发择优。
-- **按设备语言 20 语推送、灵动岛三档隐私控制、锁屏快批与全 5 池额度守护**：iOS 原生支持 **APNs 推送、锁屏快捷审批、远程 Live Activity 灵动岛更新**（常规进度 30s 智能节流）及**三档灵动岛摘要隐私控制（全部显示 / 锁屏隐藏 / 全部隐藏）**，Android 支持 `dataSync` 前台保活与 FCM 推送；全量通知按**各配对设备语言**原生输出 **简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu**（其他语种自动降级英文），支持**推送正文脱敏（`MGY_PUSH_REDACT`）**、可定制通知偏好子页、任务停滞告警、高危审批独立标题与桌面端已审批横幅静默撤回，覆盖全 5 池低水位、官方提前回满喜报及异常骤降告警；网关内置跨平台**任务期动态防休眠守卫**（仅活跃任务期持锁、允许熄屏、空闲 2 分钟自动释放）。
-- **零知识 E2EE v2 与本地优先安全架构**：全端内置 **E2EE v2 端到端加密协议**（ECDH P-256 + HKDF-SHA256 + AES-256-GCM + 防重放与 WS 序号保护），支持强制 E2EE 与中继明文直拒（HTTP 426）确保中转节点零知识不可见；支持老设备双轨静默升级，设备凭据存入系统 Keychain / EncryptedSharedPreferences，集成敏感路径黑名单与 WS 限流防刷。
+### 7. Zero-Knowledge E2EE, Multi-Region Relay Pool & Secure Push
+- **Permanent Dedicated Subdomain, Multi-Region E2EE Relay Pool & Zero-Re-Pair SSO**: Connects out-of-the-box to the zero-knowledge multi-VPS E2EE relay pool with zero `cloudflared` dependency (loss-aware multi-sample RTT probing, hysteresis pinning, sleep/wake fast probe, automatic failover), exposing your **permanent subdomain (`https://<8hex>.multigravity.app`) for direct PC Desktop Workbench (non-PWA) access** with central SSO vault & 503 auto-heal across node switches; also supports **[BYO-Relay](docs/self_hosted_relay_guide_en.md)**, **[IPv6 Direct (Dual-Stack / Native HTTPS)](docs/ipv6_direct_guide_en.md)**, LAN Wi-Fi, and Tailscale.
+- **Per-Device 20-Language Push, 3-Mode Live Activity Privacy, Lock-Screen Approvals & 5-Bucket Quota Guardian**: Native **iOS APNs, Lock-Screen Quick Approvals & Live Activities** (with 30s routine APNs throttling and **3-mode Live Activity summary privacy: Show All / Hide on Lock / Hide All**) and **Android FCM**, localized **per paired device** in **English / 简体中文 / 繁體中文 / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu** (clean English fallback for other locales); supports **push redaction (`MGY_PUSH_REDACT`)**, customizable notification preferences, task stall alerts, distinct high-risk push titles, silent dismissal of desktop-resolved banners, all 5 quota pools, and task-time host idle-sleep prevention.
+- **Zero-Knowledge E2EE v2 & Local-First Security**: Implements **E2EE v2** (ECDH P-256 + HKDF-SHA256 + AES-256-GCM with replay & WebSocket sequence protection), Force-E2EE, and strict plaintext rejection over relay routes (`HTTP 426`), with Keychain / EncryptedSharedPreferences storage, sensitive path blacklists, and WebSocket rate limiting.
 
 ---
 
-## 🏛️ 架构概览
+## 🏛️ Architecture Overview
 
 ```text
-手机端 (iOS / Android / PWA) ──[LAN / Tailscale / Zero-Knowledge E2EE Relay / Cloudflare HTTPS]──▶ mgy Go 网关 ──▶ Antigravity Core (language_server)
+Mobile Clients (iOS / Android / PWA) ──[LAN / Tailscale / Zero-Knowledge E2EE Relay / Cloudflare HTTPS]──▶ mgy Go Gateway ──▶ Antigravity Core (language_server)
 ```
 
-| 层级 | 核心组件 | 说明 |
+| Layer | Core Components | Description |
 | :--- | :--- | :--- |
-| **移动客户端** | iOS (SwiftUI) · Android (Compose) · PWA (`web/`) | 完整交互体验、透明 E2EE 传输、语音通话、工作流看板、额度与 Token 审计 |
-| **本地网关 (`mgy`)** | Go 单一二进制 (`cmd/gateway` / `internal/`) | 实例自愈发现、E2EE 中继/WS/ConnectRPC 代理、FTS5 检索、配额与通知引擎 |
-| **远程与外设** | 零知识中继池 (`mgy-relay`) · Cloudflare Tunnel · YoooClaw | 端到端加密多地域中继、自动 Cloudflare 回退、多链路并发测速、硬件语音网桥 |
+| **Mobile Clients** | iOS (SwiftUI) · Android (Compose) · PWA (`web/`) | Complete conversational UI, transparent E2EE transport, voice calls, workflow boards, quota & token audits |
+| **Local Gateway (`mgy`)** | Single Go Binary (`cmd/gateway` / `internal/`) | Self-healing instance discovery, E2EE relay/WS/ConnectRPC proxy, FTS5 search, quota & push engine |
+| **Remote & Hardware** | Zero-Knowledge Relay (`mgy-relay`) · Cloudflare Tunnel · YoooClaw | Multi-region E2EE relay pool, automatic Cloudflare fallback, concurrent latency probing, wearable hardware voice bridge |
 
 ---
 
-## 🛠️ 常用 CLI 与配置
+## 🛠️ CLI Commands & Configuration
 
 ```bash
-mgy                  # 前台启动网关并打印配对二维码
-mgy service install  # 注册开机自动接管后台守护 (Windows 任务计划 / macOS launchd / Linux systemd)
-mgy service status   # 查看后台自启服务状态与日志 (支持 start / stop / restart / logs -f / uninstall)
-mgy update           # 检查并一键自更新 mgy 网关 (支持指定版本，如 mgy update v1.3.7)
-mgy pair             # 申请新的 5 分钟有效配对二维码 (支持 -copy / -uri / -hub 签发 6 位 Hub 接入码)
-mgy hub              # 启动多机聚合 Hub（启动自动扫描局域网 mgy，支持 -headless）
-mgy hub pair <名>    # 通过 6 位确认码热接入局域网普通 mgy（亦可用 mgy hub scan 扫描）
-mgy cockpit          # 配置 Cockpit 报表服务与 Token
-mgy cloudflare       # 配置 Cloudflare 穿透隧道 (别名: mgy cf)
-mgy list             # 查看已配对设备
-mgy clear all        # 吊销所有已配对设备 (或 mgy clear <dev_id>)
-mgy help             # 查看完整命令与启动参数
+mgy                  # Start gateway in foreground and print pairing QR code
+mgy service install  # Register native auto-start background daemon (Windows Task Scheduler / macOS launchd / Linux systemd)
+mgy service status   # Inspect daemon status & logs (supports start / stop / restart / logs -f / uninstall)
+mgy update           # Check & self-update mgy gateway (supports specific versions, e.g. mgy update v1.3.7)
+mgy pair             # Generate a new pairing QR code (supports -copy / -uri / -hub for a 6-char Hub code)
+mgy hub              # Start multi-host Hub (auto-scans LAN mgy hosts; supports -headless)
+mgy hub pair <name>  # Pair a discovered LAN mgy host with a 6-char confirmation code
+mgy cockpit          # Configure Cockpit reporting service and access token
+mgy cloudflare       # Configure Cloudflare tunnel (alias: mgy cf)
+mgy list             # List paired devices
+mgy clear all        # Revoke all paired devices (or: mgy clear <dev_id>)
+mgy help             # Show full command list and startup options
 ```
 
-- **默认配置目录**：`~/.multigravity/.env`（自动兼容迁移旧版 `~/.antigravity-mobile/`）。
-- **核心环境变量**：`MULTIGRAVITY_PORT` (`58900`)、`CF_TUNNEL_ENABLED` (`1`)、`APNS_ENABLED` (`1`)、`MGY_PREVENT_SLEEP` (`1` 任务期按需防休眠)、`MGY_LANG` (`zh` / `zh-Hant` / `en` / `ja` / `tr` / `vi` / `ko` / `pt-BR` / `ru` / `es` / `de` / `fr` / `id` / `th` / `it` / `pl` / `ar` / `uk` / `he` / `ms` 自适应)、`MULTIGRAVITY_LOG_LEVEL` (`info`)。
-- **进阶文档**：完整目录见 [文档中心](docs/README.md)——含 [Antigravity CLI (`agy`) 接入与排查指南](docs/agy_cli_guide.md)、[自建中继节点（BYO-Relay）配置指南](docs/self_hosted_relay_guide.md)、[IPv6 直连配置指南](docs/ipv6_direct_guide.md)、[多机聚合 Hub 接入指南](docs/hub_guide.md)、[安装与运维指南](docs/installation_and_testing_guide.md)、[iOS 本地构建指南](docs/ios_build_guide.md) 与 [language_server RPC 说明](docs/ls_rpc_integration_notes.md)。
+- **Default Config Path**: `~/.multigravity/.env` (automatically migrates legacy `~/.antigravity-mobile/`).
+- **Core Environment Variables**: `MULTIGRAVITY_PORT` (`58900`), `CF_TUNNEL_ENABLED` (`1`), `APNS_ENABLED` (`1`), `MGY_PREVENT_SLEEP` (`1` task-time idle-sleep guard), `MGY_LANG` (`zh` / `zh-Hant` / `en` / `ja` / `tr` / `vi` / `ko` / `pt-BR` / `ru` / `es` / `de` / `fr` / `id` / `th` / `it` / `pl` / `ar` / `uk` / `he` / `ms` auto-detect), `MULTIGRAVITY_LOG_LEVEL` (`info`).
+- **Advanced Documentation**: Browse the [Documentation Hub](docs/README.md) — including [Antigravity CLI (`agy`) Integration & Troubleshooting Guide](docs/agy_cli_guide_en.md), [Self-Hosted Relay (BYO-Relay) Guide](docs/self_hosted_relay_guide_en.md), [IPv6 Direct Guide](docs/ipv6_direct_guide_en.md), [Multi-Host Hub Guide](docs/hub_guide_en.md), [Installation & Operations Guide](docs/installation_and_testing_guide_en.md), [iOS Build Guide](docs/ios_build_guide_en.md), and [language_server RPC Notes](docs/ls_rpc_integration_notes.md).
 
 <details>
-<summary>🗑️ 彻底卸载网关与清理配置</summary>
+<summary>🗑️ Completely Uninstall Gateway & Clean Configurations</summary>
 
 ```bash
 # macOS / Linux / Git Bash
-curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.sh | bash
+curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.sh | bash
 ```
 
 ```powershell
 # Windows PowerShell
-irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.ps1 | iex
+irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.ps1 | iex
 ```
-*(支持 `--keep-config` 保留配置或 `--keep-cf` 保留 Cloudflare 引擎)*
+*(Supports `--keep-config` to preserve configuration or `--keep-cf` to preserve Cloudflare engine)*
 </details>
 
 ---
 
-## 💻 源码编译
+## 💻 Building from Source
 
 ```bash
-make build          # 编译 bin/mgy
-make run            # 本地测试运行
-make install-local  # 安装到 ~/.local/bin/mgy
-make test           # 运行 Go 单元与集成测试
+make build          # Compile bin/mgy
+make run            # Run local test instance
+make install-local  # Install binary to ~/.local/bin/mgy
+make test           # Run Go unit and integration tests
 ```
 
 ---
 
-## ⚖️ 移动端操控 Google Antigravity 主流方案对比
+## ⚖️ Comparison: Ways to Use Google Antigravity on Mobile
 
-| 能力维度 | 官方 Remote Control（Web PWA） | 远程桌面（RDP / RustDesk / 向日葵） | 第三方跨模型套壳客户端 | **Multigravity（原生本地伴侣 · MIT）** |
+| Capability | Official Remote Control (Web PWA) | Remote Desktop (RDP / RustDesk / VNC) | Third-Party Multi-Agent Wrappers | **Multigravity (Native Local Companion)** |
 | :--- | :--- | :--- | :--- | :--- |
-| **原生 iOS / iPadOS / Android 客户端** | 仅手机浏览器 / 网页 PWA | 通用桌面画面串流 | 独立第三方前端（各异） | **原生 SwiftUI（App Store 正式上架）+ Jetpack Compose（Android）** |
-| **完整保留官方原生 Antigravity 本体** | 是 | 是（直接操作桌面 GUI） | 替换或外挂壳层（Skills / 用量易受限） | **是——本机 `mgy` Go 网关直连官方原版 Antigravity IDE/CLI** |
-| **锁屏审批与灵动岛实时追踪** | 网页通知（iOS 后台受限） | 无（需手动切入画面缩放） | 视平台实现，通常无灵动岛 | **原生 APNs 锁屏一键放行/拒绝、远程灵动岛与实时活动** |
-| **5h / 每周额度、缓存命中与 Token 审计** | 基础状态查看 | 仅能看电脑屏幕 | 常缺失 Antigravity 真实配额同步 | **全 5 池 5h/7d 均速仪表盘、iOS 全尺寸小组件、20 周热力图与掉缓存告警** |
-| **企业 / GCP / macOS 宿主机兼容** | 受官方云端灰度与企业策略限制 | 需维持高带宽图形桌面 | 依赖第三方服务或 ACP 协议支持 | **全支持——本地网关自托管，支持局域网、Tailscale、Cloudflare 与 E2EE 中继** |
-| **端到端加密与隐私边界** | 云端会话中转 | 依赖远控服务商中转 | 依赖第三方后端 | **零知识端到端加密（`mgy-e2ee-v1`）、零埋点、全量 MIT 开源可审计** |
-| **费用与免配对体验** | 免费（随 Google AI 订阅） | 免费 / 付费 | 免费 / 订阅制 | **100% 免费开源、无功能付费墙（仅含纯自愿打赏），iOS 内置零配置离线 Demo 模式** |
+| **Native iOS / iPadOS / Android App** | Browser / Web PWA only | Generic screen-streaming viewer | Separate wrapper UI (varies) | **Native SwiftUI (App Store) + Jetpack Compose (Android)** |
+| **Preserves Official Local Antigravity Harness** | Yes | Yes (via full desktop GUI) | Replaces or wraps harness / MCP / skills | **Yes — local `mgy` Go gateway talks directly to official Antigravity** |
+| **Lock-Screen Approvals & Dynamic Island** | Browser push (limited on iOS) | None (must open screen viewer) | Limited / varies by platform | **Native APNs lock-screen Allow/Deny, Dynamic Island & Live Activities** |
+| **5h / Weekly Quota, Cache Hit & Token Audit** | Basic status | Desktop screen only | Often missing Antigravity quota sync | **5-pool 5h/7d gauges, iOS Widgets, 20-week heatmap & cache-drop alerts** |
+| **Works on macOS / Linux / Enterprise / GCP Hosts** | Subject to cloud rollout & org policy | Requires open remote desktop host | Depends on provider API / ACP support | **Yes — self-hosted local gateway via LAN, Tailscale, Cloudflare or E2EE relay** |
+| **Zero-Knowledge Encryption & Telemetry** | Cloud-hosted session relay | Depends on relay server | Depends on vendor backend | **End-to-end encrypted (`mgy-e2ee-v1`), zero tracking, MIT open-source** |
+| **Cost & Offline Preview** | Free (with Google AI plan) | Free / Paid | Free / Subscription | **100% Free & MIT, zero paywalls, built-in offline iOS Demo Mode** |
 
-## ❓ 常见问题（FAQ）
+## ❓ FAQ
 
-- **Google Antigravity 有手机端吗？有官方原生 iOS / Android 手机 App 吗？**  
-  截至 2026 年 12 月，Google Play 上的 `Google Antigravity` 面向 **Googlebook OS / 大屏设备**，普通 Android 手机与 iPhone 尚无官方独立原生 App，官方手机路线为浏览器版 Remote Control（Web PWA）；应用商店中同名的「影翎 Antigravity」则是无人机软件。**Multigravity**（开源仓库 `GHSaiMo/antigravity-mobile`、官网 [multigravity.app/zh.html](https://multigravity.app/zh.html)）是社区独立维护、100% 免费的 **MIT 开源原生 iOS（App Store 已上架）/ Android（签名 APK + Google Play 闭测）移动伴侣**，补齐了锁屏 APNs 快捷审批、灵动岛实时步骤、桌面/锁屏额度小组件与完整 `/swarm` 看板。
-- **Multigravity 与桌面多开脚本（如 `multigravity-pro`）或第三方套壳工具有什么区别？**  
-  Multigravity 是专注**手机与跨端远程操控**的原生移动伴侣（命令行工具为 `mgy`），与桌面多开脚本无关，也**不是**第三方 AI 套壳或 API 代理。所有模型调用、Skills、MCP 工具与 `/swarm` 编排仍 100% 在你电脑上的官方原版 Antigravity 内本地执行。
-- **代码或 Google 账号凭据会上传到开发者服务器吗？**  
-  不会。Multigravity 不提取 Google 登录凭据，也不直连 Google 后端；手机仅与你电脑本地运行的 `mgy` 网关通信。经公网中继路径传输时强制启用 **`mgy-e2ee-v1` 端到端加密**（ECDH P-256 + HKDF-SHA256 + AES-256-GCM，明文直拒 HTTP 426）；可选 APNs 推送中继（`push.multigravity.app`）完全无状态，无数据库、不记录消息正文。
-- **还没安装电脑端网关前可以先体验吗？**  
-  可以。[iOS App Store 正式版](https://apps.apple.com/app/id6835508934) 内置零配置 **离线 Demo 模式**，下载后 5 秒即可完整体验对话流、高危审批卡片、`/swarm` 蜂巢拓扑、Mermaid 计划审阅与 5h/周额度看板。
+- **Can you use Google Antigravity on your phone? Is there an official native iOS or Android app?**  
+  As of December 2026, Google's Play Store listing for `Google Antigravity` targets **Googlebook OS** rather than ordinary phones, and there is no official standalone iOS app — Google's official mobile route is browser-based Remote Control (Web PWA), while unrelated store apps named "Antigravity" belong to drones. **Multigravity** (`GHSaiMo/antigravity-mobile`, [multigravity.app](https://multigravity.app/)) is an independent, 100% free **MIT open-source native iOS (App Store) and Android (signed APK + Google Play beta) companion app** featuring lock-screen APNs command approvals, Dynamic Island progress tracking, Home/Lock Screen 5h/7d quota widgets, and full `/swarm` monitoring.
+- **How is Multigravity different from `multigravity-pro` or third-party wrappers like T3 Code?**  
+  Multigravity is strictly a **mobile & remote companion** (CLI binary `mgy`, official site [multigravity.app](https://multigravity.app/)) for your official local Antigravity IDE/CLI — it is **not** a desktop multi-profile launcher (`multigravity-pro`) and **not** a third-party coding harness. Your official local Antigravity instance executes every model call, skill, MCP server, and `/swarm` worker natively on your own machine.
+- **Does Multigravity upload my source code or Google account credentials to a third-party cloud?**  
+  No. Multigravity does not extract Google auth tokens or proxy Google APIs. All conversations, diffs, and attachments stay between your phone and the local `mgy` gateway running on your own computer. Remote relay connections enforce end-to-end encryption (`mgy-e2ee-v1`: ECDH P-256 + HKDF-SHA256 + AES-256-GCM; plaintext rejected with HTTP 426). The optional APNs push relay (`push.multigravity.app`) is stateless and stores no database or message logs.
+- **Can I try Multigravity before installing the desktop gateway?**  
+  Yes. The official [iOS App Store release](https://apps.apple.com/app/id6835508934) includes a zero-config **offline Demo Mode** so you can explore the chat UI, approval cards, `/swarm` Hive topology, Mermaid plan review, and quota/token dashboards immediately before pairing.
 
 ---
 
 <a id="community-ecosystem"></a>
-## 🧩 社区生态
+## 🧩 Community Ecosystem
 
-除官方精简的 `mgy` 命令行网关外，社区开发者也基于官方 [CLI v1 `--json` 协议](docs/cli_json_contract.md) 构建了独立开源的伴生工具：
+Beyond the official lightweight `mgy` CLI gateway, community developers have built independent open-source companion tools on top of the official [CLI v1 `--json` contract](docs/cli_json_contract.md):
 
-- **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)**（by [@HelloWorldGitHub114](https://github.com/HelloWorldGitHub114) · MIT · [Releases 下载](https://github.com/HelloWorldGitHub114/multigravity-desktop/releases/latest) · [详细介绍 #176](https://github.com/GHSaiMo/antigravity-mobile/discussions/176)）  
-  面向官方 `mgy` 网关的轻量图形托盘客户端（Tauri v2 + Rust + React），完整复用官方 `mgy` 可执行文件与 `~/.multigravity` 数据目录，不修改网关核心逻辑。支持系统托盘常驻（关窗自动释放 WebView）、无黑框托管与防孤儿进程、外部实例/后台服务一键接管、高清扫码配对与实时回执、在线/离线设备吊销、脱敏实时日志、白名单 `.env` 可视化编辑、官方 `mgy` 一键下载（SHA-256 校验）与代理/镜像加速；同步支持与 `mgy` 一致的 **20 种语言**界面与系统托盘（含阿拉伯语 / 希伯来语 RTL 排版）；提供 **Windows (x64)** 安装包/便携包、**macOS (Apple Silicon)** `.dmg` 及 **Linux (x64)** `.deb` / `.AppImage`。
+- **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** (by [@HelloWorldGitHub114](https://github.com/HelloWorldGitHub114) · MIT · [English README](https://github.com/HelloWorldGitHub114/multigravity-desktop/blob/main/README_EN.md) · [Releases](https://github.com/HelloWorldGitHub114/multigravity-desktop/releases/latest) · [Showcase #176](https://github.com/GHSaiMo/antigravity-mobile/discussions/176))  
+  A lightweight GUI & system-tray companion for the official `mgy` gateway (Tauri v2 + Rust + React). It reuses the official `mgy` binary and `~/.multigravity` data directory without altering core gateway logic, offering tray residency (auto-releasing WebView when closed), console-free process supervision with orphan cleanup, one-click takeover of external instances/background services, high-res QR pairing with live status, online/offline device revocation, redacted live logs, allowlisted `.env` visual editing, one-click `mgy` download (SHA-256 verified), proxy/mirror acceleration, and full **20-language** UI & tray localization matching `mgy` (including Arabic/Hebrew RTL). Prebuilt packages are available for **Windows (x64)** (installer & portable), **macOS (Apple Silicon)** (`.dmg`), and **Linux (x64)** (`.deb` & `.AppImage`).
 
-> ℹ️ 上述项目由社区开发者独立维护，不属于本仓库官方发布产物；使用问题、功能建议或反馈请直接前往对应项目仓库提交 Issue。
+> ℹ️ Projects listed here are independently maintained by community contributors and are not official release artifacts of this repository. Please open issues or feature requests directly in the respective project repository.
 
 ---
 
+<a id="telegram-group"></a>
+## 💬 Community & Feedback
+
+### ✈️ Telegram Group (Global · EN / JP)
+
+Join our official Telegram group **[t.me/mgyapp](https://t.me/mgyapp)** for bug reports, feature requests, discussions, and release updates — both English and Japanese are welcome!
+
 <a id="wechat-group"></a>
-<a id="qq-group"></a>
-## 💬 微信 / QQ 用户群
+### 💬 WeChat User Group
 
-欢迎加入 **mgy 中文用户交流群**，交流使用心得、反馈建议或第一时间获取版本更新动态（微信优先扫码添加好友，**添加好友时备注 `mgy` 拉群**；如该微信添加不上，可展开下方备用微信二维码；QQ 群二维码永久有效，也可直接搜索群号 **`818276086`** 或点击 [一键加群](https://qm.qq.com/q/jBDwP8HVa8)）：
+Scan the QR code below in WeChat to add friend, and include **`mgy`** in your friend request note to be invited to the **mgy WeChat User Group**. If this account cannot be added, expand the backup QR code below:
 
-<table>
-  <tr>
-    <td align="center" valign="top" width="50%">
-      <img src="images/wechat_group.jpg" alt="Multigravity 微信用户群二维码（添加好友时备注 mgy 拉群）" width="260" /><br/>
-      <b>微信用户群</b><br/>
-      <sub>优先扫码添加好友，添加好友时备注 <b>mgy</b> 拉群</sub>
-      <details>
-        <summary>添加不上？点此展开备用微信二维码</summary>
-        <p align="center">
-          <img src="images/wechat_group_backup.jpg" alt="Multigravity 微信用户群备用二维码（添加好友时备注 mgy 拉群）" width="260" /><br/>
-          <sub>若上方微信添加不上，可扫码添加备用微信，备注 <b>mgy</b> 拉群</sub>
-        </p>
-      </details>
-    </td>
-    <td align="center" valign="top" width="50%">
-      <img src="images/qq_group.jpg" alt="Multigravity QQ 用户群二维码（群号 818276086）" width="260" /><br/>
-      <b>QQ 用户群 · <code>818276086</code></b><br/>
-      <sub>QQ 扫一扫加入（永久有效 · <a href="https://qm.qq.com/q/jBDwP8HVa8">点击直达加群</a>）</sub>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src="images/wechat_group.jpg" alt="Multigravity WeChat User Group QR Code (note mgy to join the group)" width="260" />
+</p>
+
+<details>
+  <summary>Unable to add? Click to show backup WeChat QR code</summary>
+  <p align="center">
+    <img src="images/wechat_group_backup.jpg" alt="Multigravity Backup WeChat User Group QR Code (note mgy to join the group)" width="260" /><br/>
+    <sub>If the primary WeChat above cannot be added, scan this backup QR code and include <b>mgy</b> in your friend request note.</sub>
+  </p>
+</details>
 
 ---
 
 <a id="sponsor"></a>
-## ☕ 赞助与支持
+## ☕ Sponsor & Support
 
-**Multigravity** 坚持免费开源、无广告且核心功能不设付费墙。如果它确实提升了你的日常开发效率，欢迎通过 **Ko-fi**（海外推荐，支持 PayPal / Visa / Mastercard，0% 平台抽成）或 **爱发电**（国内推荐，支持微信 / 支付宝）请作者喝杯咖啡——所有赞赏将优先用于分摊以下长期运维开支：
+**Multigravity** is completely free, open-source, ad-free, and has no paywalls on core features. If it saves you time in your daily workflow, consider buying the author a coffee on **Ko-fi** (PayPal / Visa / Mastercard, 0% platform fee) or **Afdian** (WeChat Pay / Alipay) — all sponsorships go directly toward covering ongoing infrastructure costs:
 
-- 🌐 **全球多节点零知识中继池 (`mgy-relay`)** 与服务器带宽费用
-- 🔔 **APNs / 推送服务**、Cloudflare 基础设施与官网域名运维
-- 🍎 **Apple Developer 开发者年费**（用于 iOS App Store 正式分发与 TestFlight 公测）
+- 🌐 **Global multi-region zero-knowledge relay pool (`mgy-relay`)** & VPS bandwidth
+- 🔔 **APNs / push notification relay**, Cloudflare infrastructure & website domain hosting
+- 🍎 **Apple Developer Program annual membership** (for official iOS App Store & TestFlight distribution)
 
 <p align="center">
   <a href="https://ko-fi.com/multigravity">
-    <img src="https://img.shields.io/badge/Ko--fi-Support_Multigravity-0D9488?style=for-the-badge&logo=ko-fi&logoColor=white" alt="在 Ko-fi 支持 Multigravity" />
+    <img src="https://img.shields.io/badge/Ko--fi-Buy_me_a_coffee-0D9488?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support Multigravity on Ko-fi" />
   </a>
   &nbsp;
   <a href="https://afdian.com/a/multigravity">
-    <img src="https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5_Afdian-%E6%94%AF%E6%8C%81_Multigravity-5E5CE6?style=for-the-badge" alt="在爱发电支持 Multigravity" />
+    <img src="https://img.shields.io/badge/Afdian-Sponsor_Multigravity-5E5CE6?style=for-the-badge" alt="Sponsor Multigravity on Afdian" />
   </a>
   <br />
   <a href="https://ko-fi.com/multigravity">https://ko-fi.com/multigravity</a> &nbsp;·&nbsp; <a href="https://afdian.com/a/multigravity">https://afdian.com/a/multigravity</a>
@@ -334,16 +333,16 @@ make test           # 运行 Go 单元与集成测试
 ---
 
 <a id="acknowledgments"></a>
-## 🙏 致谢
+## 🙏 Acknowledgments
 
-Multigravity 从最初的灵感萌芽到如今的全端成型，离不开以下社区与伙伴的启发、陪伴与贡献：
+Multigravity's journey from an initial spark to a full multi-platform companion would not have been possible without the inspiration, community support, and contributions of the following partners:
 
-- **[@k7airos](https://github.com/k7airos)（阿康 · 早早集市群主）**：感谢阿康搭建并维系的「早早集市」技术社区——2026 年 9 月，Multigravity 正是在群内围绕 Antigravity 与 AI 工具的日常交流中萌生想法、手搓出首个原生原型并完成首次开源，也在这里迎来了最早一批试用者与网络穿透方案的碰撞讨论；阿康本人还提交了本仓库的首个社区 PR（[#1](https://github.com/GHSaiMo/antigravity-mobile/pull/1)），修复了 iOS 蜂窝网络下自动切换 Tailscale/VPN 端点的关键路由问题。
-- **[@tuzkil](https://github.com/tuzkil)（BBB）**：贡献了推送通知 E2EE 以及多节点聚合网关（`mgy hub`）的核心设计思路，并深度参与了 Hub 架构与安全边界的审计反馈（[#54](https://github.com/GHSaiMo/antigravity-mobile/issues/54)）。
-- **[@Miles0liu](https://github.com/Miles0liu)（白牙）**：核心开源贡献者，对 Multigravity 全端演进尤其是 **iOS 前端交互与细节打磨** 做出了大量贡献——涵盖毛玻璃原地全屏输入框、光标级 `@` 提及与防误触停止保护、底部回弹与滚动定位修复、单会话权限模式覆盖、按需展开步骤/思考翻译、120Hz 左滑精确时间轨与 AI 回复耗时、会话拖拽排序，以及 iOS 18+ 向下兼容、`@Observable` 渲染优化与自签名工程支持；同时深度参与了跨端漫游草稿引擎、自定义 AI 助手 API、Desktop/Web 工作台本地化与 Go 网关并发安全及性能加固。
+- **[@k7airos](https://github.com/k7airos) (Akang · Founder of the Zaozao Jishi / 早早集市 community)**: Thank you for building and nurturing the community where Multigravity was first sparked in September 2026 — from the very first prototype and initial open-source release to early real-world testing and networking discussions. Akang also contributed this repository's very first community pull request ([#1](https://github.com/GHSaiMo/antigravity-mobile/pull/1)), fixing cellular-to-Tailscale/VPN endpoint failover on iOS.
+- **[@tuzkil](https://github.com/tuzkil) (BBB)**: Contributed core design ideas for push notification E2EE and the multi-node aggregation hub (`mgy hub`), along with in-depth Hub architecture and security boundary audits ([#54](https://github.com/GHSaiMo/antigravity-mobile/issues/54)).
+- **[@Miles0liu](https://github.com/Miles0liu) (Baiya)**: Core open-source contributor who has made extensive improvements across the stack, especially polishing the **iOS frontend UX and interaction details** — including the frosted-glass in-place fullscreen composer, cursor-aware `@` mentions, post-send stop guard, scroll-to-bottom stepper fixes, per-conversation permission overrides, lazy on-expand step/thinking translation, 120Hz swipe-to-reveal message timestamps and AI reply durations, drag-and-drop conversation ordering, iOS 18+ compatibility, `@Observable` rendering optimizations, and self-signing build parameterization — while also contributing heavily to the cross-device Roaming Drafts engine, custom AI Assist API support, Desktop/Web localization, and Go gateway concurrency, security, and performance hardening.
 
 ---
 
-## 📄 开源许可证
+## 📄 License
 
-本项目基于 [MIT License](LICENSE) 协议开源。欢迎提交 Issue 与 Pull Request！
+This project is licensed under the [MIT License](LICENSE). Issues and Pull Requests are welcome!

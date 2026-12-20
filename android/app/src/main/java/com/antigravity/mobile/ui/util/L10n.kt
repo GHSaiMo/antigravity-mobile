@@ -1017,6 +1017,33 @@ object L10n {
             translated
         }
     }
+
+    /**
+     * 返回与当前应用语言对应的 GitHub 部署指南 README 链接：
+     * 英文指向仓库默认首页 `#readme`，其余 19 语种直达各自本地化 `README_<LOCALE>.md`。
+     */
+    fun githubReadmeUrl(lang: AppLang = currentLang): String = when (lang) {
+        AppLang.EN -> "https://github.com/GHSaiMo/antigravity-mobile#readme"
+        AppLang.ZH -> "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_ZH.md"
+        AppLang.ZH_HANT -> "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_ZH_HANT.md"
+        AppLang.JA -> "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_JA.md"
+        AppLang.TR -> "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_TR.md"
+        AppLang.VI -> "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_VI.md"
+        AppLang.KO -> "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_KO.md"
+        AppLang.PT_BR -> "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_PT_BR.md"
+        AppLang.RU -> "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_RU.md"
+        AppLang.ES -> "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_ES.md"
+        AppLang.DE -> "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_DE.md"
+        AppLang.FR -> "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_FR.md"
+        AppLang.ID -> "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_ID.md"
+        AppLang.TH -> "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_TH.md"
+        AppLang.IT -> "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_IT.md"
+        AppLang.PL -> "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_PL.md"
+        AppLang.AR -> "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_AR.md"
+        AppLang.UK -> "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_UK.md"
+        AppLang.HE -> "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_HE.md"
+        AppLang.MS -> "https://github.com/GHSaiMo/antigravity-mobile/blob/main/README_MS.md"
+    }
 }
 
 /** 扩展属性：返回跟随系统语言的本地化文本。 */
