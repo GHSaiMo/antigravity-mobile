@@ -9,17 +9,26 @@ struct MathAwareInlineTextView: View {
     let weight: Font.Weight
     let colorScheme: ColorScheme
     let isStreaming: Bool
+    let enableInlineCopyLinks: Bool
 
     @Environment(\.isShareExport) private var isShareExport
     @Environment(\.markdownAvailableWidth) private var markdownAvailableWidth
     @State private var inlineMathImages: [String: RenderedMathFormula] = [:]
 
-    init(text: String, size: CGFloat = 15, weight: Font.Weight = .regular, colorScheme: ColorScheme, isStreaming: Bool = false) {
+    init(
+        text: String,
+        size: CGFloat = 15,
+        weight: Font.Weight = .regular,
+        colorScheme: ColorScheme,
+        isStreaming: Bool = false,
+        enableInlineCopyLinks: Bool = true
+    ) {
         self.text = text
         self.size = size
         self.weight = weight
         self.colorScheme = colorScheme
         self.isStreaming = isStreaming
+        self.enableInlineCopyLinks = enableInlineCopyLinks
     }
 
     private var mayContainInlineCode: Bool {
@@ -51,7 +60,7 @@ struct MathAwareInlineTextView: View {
                     weight: weight,
                     colorScheme: colorScheme,
                     isStreaming: isStreaming,
-                    enableInlineCopyLinks: !isShareExport
+                    enableInlineCopyLinks: enableInlineCopyLinks && !isShareExport
                 )
             )
         } else {
@@ -66,7 +75,7 @@ struct MathAwareInlineTextView: View {
                     colorScheme: colorScheme,
                     inlineMathImages: inlineMathImages,
                     isStreaming: isStreaming,
-                    enableInlineCopyLinks: !isShareExport,
+                    enableInlineCopyLinks: enableInlineCopyLinks && !isShareExport,
                     maxInlineWidth: markdownAvailableWidth
                 )
             )

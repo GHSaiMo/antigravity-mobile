@@ -33,39 +33,43 @@ object MarkdownParser {
         return blockCache.get(normalized)
     }
 
-    fun parse(rawText: String, cacheResult: Boolean = true): List<MarkdownBlock> {
+    fun parse(rawText: String, cacheResult: Boolean = true, isStreaming: Boolean = false): List<MarkdownBlock> {
         if (rawText.isEmpty()) return emptyList()
         val normalized = if (rawText.indexOf('\r') >= 0) {
             rawText.replace("\r\n", "\n").replace('\r', '\n')
         } else {
             rawText
         }
-        blockCache.get(normalized)?.let { return it }
+        if (!isStreaming) {
+            blockCache.get(normalized)?.let { return it }
+        }
 
         if (normalized.length >= 400) {
             val splitOffset = findLastSafeBlankSplit(normalized)
             if (splitOffset in 1 until normalized.length) {
                 val prefix = normalized.substring(0, splitOffset)
-                val prefixBlocks = prefixCache.get(prefix) ?: parseNormalized(prefix, startBlockIdx = 0).also {
+                val prefixBlocks = prefixCache.get(prefix) ?: parseNormalized(prefix, startBlockIdx = 0, isStreaming = false).also {
                     if (prefix.length <= MAX_SINGLE_CACHED_CHARS) {
                         prefixCache.put(prefix, it)
                     }
                 }
-                val tail = normalized.substring(splitOffset)
-                val tailBlocks = parseNormalized(tail, startBlockIdx = prefixBlocks.size)
+                val rawTail = normalized.substring(splitOffset)
+                val effectiveTail = if (isStreaming) stripTrailingIncompleteDetailsStub(rawTail) else rawTail
+                val tailBlocks = parseNormalized(effectiveTail, startBlockIdx = prefixBlocks.size, isStreaming = isStreaming)
                 val combined = ArrayList<MarkdownBlock>(prefixBlocks.size + tailBlocks.size).apply {
                     addAll(prefixBlocks)
                     addAll(tailBlocks)
                 }
-                if (cacheResult && normalized.length <= MAX_SINGLE_CACHED_CHARS) {
+                if (cacheResult && !isStreaming && normalized.length <= MAX_SINGLE_CACHED_CHARS) {
                     blockCache.put(normalized, combined)
                 }
                 return combined
             }
         }
 
-        val parsed = parseNormalized(normalized, startBlockIdx = 0)
-        if (cacheResult && normalized.length <= MAX_SINGLE_CACHED_CHARS) {
+        val effectiveText = if (isStreaming) stripTrailingIncompleteDetailsStub(normalized) else normalized
+        val parsed = parseNormalized(effectiveText, startBlockIdx = 0, isStreaming = isStreaming)
+        if (cacheResult && !isStreaming && normalized.length <= MAX_SINGLE_CACHED_CHARS) {
             blockCache.put(normalized, parsed)
         }
         return parsed
@@ -78,7 +82,8 @@ object MarkdownParser {
 
     /**
      * Finds the character offset immediately after the last top-level blank line (`\n`)
-     * that is NOT inside YAML frontmatter, an open code fence, or an open display math block.
+     * that is NOT inside YAML frontmatter, an open code fence, an open display math block,
+     * or an open HTML `<details>` block.
      */
     internal fun findLastSafeBlankSplit(normalized: String): Int {
         var lastSafeSplit = -1
@@ -86,6 +91,7 @@ object MarkdownParser {
         var openMathClose: String? = null
         var openMathEnvName: String? = null
         var openMathEnvDepth = 0
+        var detailsDepth = 0
         var inFrontmatter = false
         var seenFirstNonBlank = false
 
@@ -96,7 +102,8 @@ object MarkdownParser {
         while (idx < len) {
             val nl = normalized.indexOf('\n', idx)
             val lineEnd = if (nl == -1) len else nl
-            val trimmed = normalized.substring(idx, lineEnd).trim()
+            val lineStr = normalized.substring(idx, lineEnd)
+            val trimmed = lineStr.trim()
             val afterLine = if (nl == -1) len else nl + 1
 
             if (!seenFirstNonBlank) {
@@ -129,7 +136,7 @@ object MarkdownParser {
             }
 
             if (openMathClose != null) {
-                openMathClose = updateOpenDisplayMathToken(normalized.substring(idx, lineEnd), openMathClose)
+                openMathClose = updateOpenDisplayMathToken(lineStr, openMathClose)
                 idx = afterLine
                 continue
             }
@@ -145,7 +152,7 @@ object MarkdownParser {
             }
 
             if (trimmed.isEmpty()) {
-                if (afterLine < len) {
+                if (detailsDepth == 0 && afterLine < len) {
                     lastSafeSplit = afterLine
                 }
                 idx = afterLine
@@ -158,18 +165,32 @@ object MarkdownParser {
                 while (count < trimmed.length && trimmed[count] == fc) count++
                 if (count >= 3) {
                     openFence = fc.toString().repeat(count)
+                    idx = afterLine
+                    continue
                 }
-            } else {
-                openMathClose = updateOpenDisplayMathToken(normalized.substring(idx, lineEnd), null)
-                if (openMathClose == null) {
-                    val openedEnv = com.antigravity.mobile.data.service.LaTeXDocumentConverter.matchTopLevelMathEnvOpen(trimmed)
-                    if (openedEnv != null) {
-                        val delta = com.antigravity.mobile.data.service.LaTeXDocumentConverter.countMathEnvDelta(trimmed, openedEnv)
-                        if (delta > 0) {
-                            openMathEnvName = openedEnv
-                            openMathEnvDepth = delta
-                        }
-                    }
+            }
+
+            openMathClose = updateOpenDisplayMathToken(lineStr, null)
+            if (openMathClose != null) {
+                idx = afterLine
+                continue
+            }
+            val openedEnv = com.antigravity.mobile.data.service.LaTeXDocumentConverter.matchTopLevelMathEnvOpen(trimmed)
+            if (openedEnv != null) {
+                val delta = com.antigravity.mobile.data.service.LaTeXDocumentConverter.countMathEnvDelta(trimmed, openedEnv)
+                if (delta > 0) {
+                    openMathEnvName = openedEnv
+                    openMathEnvDepth = delta
+                }
+                idx = afterLine
+                continue
+            }
+
+            if (detailsDepth > 0 || isDetailsTagStart(trimmed)) {
+                if (detailsDepth == 0 && isDetailsTagStart(trimmed) && !lineStr.contains('>')) {
+                    detailsDepth += 1
+                } else {
+                    detailsDepth = (detailsDepth + detailsDepthDelta(lineStr)).coerceAtLeast(0)
                 }
             }
 
@@ -180,9 +201,9 @@ object MarkdownParser {
         return lastSafeSplit
     }
 
-    private fun parseNormalized(normalized: String, startBlockIdx: Int): List<MarkdownBlock> {
+    private fun parseNormalized(normalized: String, startBlockIdx: Int, isStreaming: Boolean = false): List<MarkdownBlock> {
         val blocks = mutableListOf<MarkdownBlock>()
-        val lines = normalized.lines()
+        val lines = normalized.lines().toMutableList()
         var i = 0
         var blockIdx = startBlockIdx
 
@@ -341,6 +362,29 @@ object MarkdownParser {
                     val headingText = trimmed.substring(level + 1).trim()
                     blocks.add(MarkdownBlock.Heading("block-${blockIdx++}", level, headingText))
                     i++
+                    continue
+                }
+            }
+
+            // 3.5 HTML <details>...</details> Collapsible Block
+            if (isDetailsTagStart(trimmed)) {
+                val parsedDetails = parseDetailsBlock(lines, i, allowUnclosed = isStreaming)
+                if (parsedDetails != null) {
+                    blocks.add(
+                        MarkdownBlock.Details(
+                            id = "block-${blockIdx++}",
+                            summary = parsedDetails.summary,
+                            content = parsedDetails.content,
+                            isOpen = parsedDetails.isOpen,
+                            isClosed = parsedDetails.isClosed
+                        )
+                    )
+                    if (parsedDetails.trailingTextAfterClose.isNotEmpty()) {
+                        lines[parsedDetails.endLineIndex] = parsedDetails.trailingTextAfterClose
+                        i = parsedDetails.endLineIndex
+                    } else {
+                        i = parsedDetails.endLineIndex + 1
+                    }
                     continue
                 }
             }
@@ -557,6 +601,7 @@ object MarkdownParser {
                     com.antigravity.mobile.data.service.LaTeXDocumentConverter.matchTopLevelMathEnvOpen(nTrimmed) != null ||
                     nTrimmed.startsWith("#") ||
                     nTrimmed == "---" || nTrimmed == "***" || nTrimmed == "___" ||
+                    isDetailsTagStart(nTrimmed) ||
                     (nTrimmed.startsWith("|") && nTrimmed.endsWith("|")) ||
                     (nTrimmed.contains("|") && (i + 1 < lines.size) && isTableSeparatorLine(lines[i + 1])) ||
                     isBulletListItem(nTrimmed) ||
@@ -1299,6 +1344,514 @@ object MarkdownParser {
         class PluginCardItem(val pluginId: String, range: IntRange) : ParagraphInlineItem(range)
         class AutomationCardItem(val sidecarId: String, range: IntRange) : ParagraphInlineItem(range)
         class MathBlockItem(val latex: String, range: IntRange) : ParagraphInlineItem(range)
+    }
+
+    // MARK: - HTML <details>...</details> Block Scanner (1:1 mirror of iOS MarkdownDetailsScanner)
+
+    internal data class ParsedDetailsBlock(
+        val summary: String,
+        val content: String,
+        val isOpen: Boolean,
+        val isClosed: Boolean,
+        val endLineIndex: Int,
+        val trailingTextAfterClose: String
+    )
+
+    private sealed class DetailsTagEvent {
+        data class Open(val start: Int, val end: Int, val attributes: String) : DetailsTagEvent()
+        data class Close(val start: Int, val end: Int) : DetailsTagEvent()
+    }
+
+    internal fun isDetailsTagStart(trimmed: String): Boolean {
+        if (!trimmed.regionMatches(0, "<details", 0, 8, ignoreCase = true)) return false
+        val afterName = 8
+        if (afterName == trimmed.length) return true
+        val next = trimmed[afterName]
+        if (next != '>' && next != ' ' && next != '\t') return false
+        val gtIdx = findDetailsClosingAngleBracket(trimmed, afterName)
+        if (gtIdx >= 0) {
+            return !isDetailsSelfClosingBefore(trimmed, gtIdx, afterName)
+        }
+        return true
+    }
+
+    internal fun detailsDepthDelta(line: String): Int {
+        if (!line.contains('<') || !line.contains("details", ignoreCase = true)) return 0
+        var delta = 0
+        for (ev in scanDetailsTagEvents(line, 0)) {
+            when (ev) {
+                is DetailsTagEvent.Open -> delta++
+                is DetailsTagEvent.Close -> delta--
+            }
+        }
+        return delta
+    }
+
+    internal fun isIncompleteDetailsOrSummaryTagStub(trimmed: String): Boolean {
+        if (!trimmed.startsWith('<') || trimmed.contains('>') || trimmed.length !in 3..48) return false
+        val lower = trimmed.lowercase()
+        val prefixes = listOf("<details", "</details", "<summary", "</summary")
+        for (prefix in prefixes) {
+            if (lower == prefix) return true
+            if (lower.startsWith(prefix)) {
+                val ch = lower[prefix.length]
+                if (ch == ' ' || ch == '\t') return true
+            }
+            if (prefix.startsWith(lower) && lower.length >= 4) return true
+        }
+        return false
+    }
+
+    private fun stripTrailingIncompleteDetailsStub(text: String): String {
+        val lastNl = text.lastIndexOf('\n')
+        val lastLine = if (lastNl >= 0) text.substring(lastNl + 1) else text
+        val trimmedLast = lastLine.trim()
+        if (!isIncompleteDetailsOrSummaryTagStub(trimmedLast)) return text
+        // Only strip when not inside an open fenced code block
+        var openFence: String? = null
+        val prefix = if (lastNl >= 0) text.substring(0, lastNl) else ""
+        if (prefix.isNotEmpty()) {
+            for (line in prefix.lines()) {
+                val t = line.trim()
+                if (openFence != null) {
+                    if (t.startsWith(openFence)) openFence = null
+                } else if (t.startsWith("```") || t.startsWith("~~~")) {
+                    val fc = t[0]
+                    var count = 0
+                    while (count < t.length && t[count] == fc) count++
+                    if (count >= 3) openFence = fc.toString().repeat(count)
+                }
+            }
+        }
+        if (openFence != null) return text
+        return if (lastNl >= 0) prefix else ""
+    }
+
+    internal fun parseDetailsBlock(
+        lines: List<String>,
+        startIndex: Int,
+        allowUnclosed: Boolean
+    ): ParsedDetailsBlock? {
+        if (startIndex < 0 || startIndex >= lines.size) return null
+        val firstLine = lines[startIndex]
+        val firstTrimmed = firstLine.trim()
+        if (!isDetailsTagStart(firstTrimmed)) return null
+
+        var openTagStartCol = 0
+        while (openTagStartCol < firstLine.length && (firstLine[openTagStartCol] == ' ' || firstLine[openTagStartCol] == '\t')) {
+            openTagStartCol++
+        }
+        if (!firstLine.regionMatches(openTagStartCol, "<details", 0, 8, ignoreCase = true)) return null
+
+        var openEndLine = startIndex
+        var openEndCol: Int
+        val openAttrBuilder = StringBuilder()
+
+        val sameLineGt = findDetailsClosingAngleBracket(firstLine, openTagStartCol + 8)
+        if (sameLineGt >= 0) {
+            if (isDetailsSelfClosingBefore(firstLine, sameLineGt, openTagStartCol + 8)) return null
+            openAttrBuilder.append(firstLine, openTagStartCol + 8, sameLineGt)
+            openEndCol = sameLineGt + 1
+        } else {
+            openAttrBuilder.append(firstLine, openTagStartCol + 8, firstLine.length)
+            var scanLineIdx = startIndex + 1
+            var quoteState = trailingUnclosedQuote(firstLine, openTagStartCol + 8)
+            var foundGt = false
+            openEndCol = -1
+            while (scanLineIdx < lines.size) {
+                val cur = lines[scanLineIdx]
+                val (gt, nextQuote) = findDetailsClosingAngleBracketWithQuote(cur, 0, quoteState)
+                quoteState = nextQuote
+                if (gt >= 0) {
+                    if (isDetailsSelfClosingBefore(cur, gt, 0)) return null
+                    openAttrBuilder.append('\n').append(cur, 0, gt)
+                    openEndLine = scanLineIdx
+                    openEndCol = gt + 1
+                    foundGt = true
+                    break
+                }
+                openAttrBuilder.append('\n').append(cur)
+                scanLineIdx++
+            }
+            if (!foundGt) return null
+        }
+
+        val isOpen = hasOpenAttribute(openAttrBuilder.toString())
+        var depth = 1
+        val innerSegments = mutableListOf<String>()
+        var closeLineIdx: Int? = null
+        var trailingAfterClose = ""
+
+        val openLine = lines[openEndLine]
+        if (openEndCol < openLine.length) {
+            val tailEvents = scanDetailsTagEvents(openLine, openEndCol)
+            var matchedClose: Pair<Int, Int>? = null
+            for (ev in tailEvents) {
+                when (ev) {
+                    is DetailsTagEvent.Open -> depth++
+                    is DetailsTagEvent.Close -> {
+                        depth--
+                        if (depth == 0) {
+                            matchedClose = ev.start to ev.end
+                            break
+                        }
+                    }
+                }
+            }
+            if (matchedClose != null) {
+                innerSegments.add(openLine.substring(openEndCol, matchedClose.first).trimEnd(' ', '\t'))
+                if (matchedClose.second < openLine.length) {
+                    trailingAfterClose = openLine.substring(matchedClose.second).trim()
+                }
+                closeLineIdx = openEndLine
+            } else {
+                innerSegments.add(openLine.substring(openEndCol))
+            }
+        }
+
+        var curIdx = openEndLine + 1
+        var openFence: String? = null
+        while (closeLineIdx == null && curIdx < lines.size) {
+            val curLine = lines[curIdx]
+            val curTrimmed = curLine.trim()
+            if (openFence != null) {
+                innerSegments.add(curLine)
+                if (curTrimmed.startsWith(openFence)) {
+                    openFence = null
+                }
+                curIdx++
+                continue
+            }
+            if (curTrimmed.startsWith("```") || curTrimmed.startsWith("~~~")) {
+                val fc = curTrimmed[0]
+                var count = 0
+                while (count < curTrimmed.length && curTrimmed[count] == fc) count++
+                if (count >= 3) {
+                    openFence = fc.toString().repeat(count)
+                    innerSegments.add(curLine)
+                    curIdx++
+                    continue
+                }
+            }
+
+            val events = scanDetailsTagEvents(curLine, 0)
+            var matchedClose: Pair<Int, Int>? = null
+            for (ev in events) {
+                when (ev) {
+                    is DetailsTagEvent.Open -> depth++
+                    is DetailsTagEvent.Close -> {
+                        depth--
+                        if (depth == 0) {
+                            matchedClose = ev.start to ev.end
+                            break
+                        }
+                    }
+                }
+            }
+
+            if (matchedClose != null) {
+                if (matchedClose.first > 0) {
+                    val beforeClose = curLine.substring(0, matchedClose.first).trimEnd(' ', '\t')
+                    if (beforeClose.isNotEmpty()) {
+                        innerSegments.add(beforeClose)
+                    }
+                }
+                if (matchedClose.second < curLine.length) {
+                    trailingAfterClose = curLine.substring(matchedClose.second).trim()
+                }
+                closeLineIdx = curIdx
+                break
+            } else {
+                innerSegments.add(curLine)
+            }
+            curIdx++
+        }
+
+        val isClosed = closeLineIdx != null
+        if (!isClosed && !allowUnclosed) return null
+
+        val endLineIndex = closeLineIdx ?: (lines.size - 1)
+        val innerRaw = innerSegments.joinToString("\n")
+        val (summary, body) = extractDetailsSummaryAndBody(innerRaw)
+
+        return ParsedDetailsBlock(
+            summary = summary,
+            content = body,
+            isOpen = isOpen,
+            isClosed = isClosed,
+            endLineIndex = endLineIndex,
+            trailingTextAfterClose = trailingAfterClose
+        )
+    }
+
+    internal fun hasOpenAttribute(attributes: String): Boolean {
+        val n = attributes.length
+        var i = 0
+        while (i < n) {
+            while (i < n && attributes[i].isWhitespace()) i++
+            if (i >= n) break
+            val nameStart = i
+            while (i < n && !attributes[i].isWhitespace() && attributes[i] != '=' && attributes[i] != '/') {
+                i++
+            }
+            val attrName = attributes.substring(nameStart, i).lowercase()
+            if (attrName.isEmpty()) {
+                i++
+                continue
+            }
+            while (i < n && attributes[i].isWhitespace()) i++
+            var attrValue: String? = null
+            if (i < n && attributes[i] == '=') {
+                i++
+                while (i < n && attributes[i].isWhitespace()) i++
+                if (i < n && (attributes[i] == '"' || attributes[i] == '\'')) {
+                    val quote = attributes[i]
+                    i++
+                    val valStart = i
+                    while (i < n && attributes[i] != quote) i++
+                    attrValue = attributes.substring(valStart, i)
+                    if (i < n && attributes[i] == quote) i++
+                } else {
+                    val valStart = i
+                    while (i < n && !attributes[i].isWhitespace()) i++
+                    attrValue = attributes.substring(valStart, i)
+                }
+            }
+            if (attrName == "open") {
+                val rawVal = attrValue ?: return true
+                val normalized = rawVal.trim().lowercase()
+                return normalized != "false" && normalized != "0"
+            }
+        }
+        return false
+    }
+
+    private fun extractDetailsSummaryAndBody(innerRaw: String): Pair<String, String> {
+        val n = innerRaw.length
+        var pos = 0
+        while (pos < n && innerRaw[pos].isWhitespace()) pos++
+        if (pos >= n) return "" to ""
+
+        if (innerRaw.regionMatches(pos, "<summary", 0, 8, ignoreCase = true)) {
+            val afterName = pos + 8
+            val validBoundary = (afterName == n) || innerRaw[afterName] == '>' || innerRaw[afterName].isWhitespace()
+            if (validBoundary) {
+                val gtIdx = findDetailsClosingAngleBracket(innerRaw, afterName)
+                if (gtIdx < 0) return "" to ""
+                if (isDetailsSelfClosingBefore(innerRaw, gtIdx, afterName)) {
+                    val rest = if (gtIdx + 1 < n) innerRaw.substring(gtIdx + 1) else ""
+                    return "" to normalizeDetailsBody(rest)
+                }
+                val summaryStart = gtIdx + 1
+                val closeRange = findSummaryCloseTag(innerRaw, summaryStart)
+                if (closeRange != null) {
+                    val cleanSummary = normalizeDetailsSummaryText(innerRaw.substring(summaryStart, closeRange.first))
+                    val rest = if (closeRange.second < n) innerRaw.substring(closeRange.second) else ""
+                    return cleanSummary to normalizeDetailsBody(rest)
+                } else {
+                    var contentStart = summaryStart
+                    while (contentStart < n && innerRaw[contentStart].isWhitespace()) contentStart++
+                    if (contentStart >= n) return "" to ""
+                    var lineEnd = contentStart
+                    while (lineEnd < n && innerRaw[lineEnd] != '\n' && innerRaw[lineEnd] != '\r') lineEnd++
+                    val partialSummary = normalizeDetailsSummaryText(innerRaw.substring(contentStart, lineEnd))
+                    val rest = if (lineEnd < n) innerRaw.substring(lineEnd) else ""
+                    return partialSummary to normalizeDetailsBody(rest)
+                }
+            }
+        }
+
+        return "" to normalizeDetailsBody(innerRaw)
+    }
+
+    private fun findDetailsClosingAngleBracket(text: String, start: Int): Int {
+        return findDetailsClosingAngleBracketWithQuote(text, start, null).first
+    }
+
+    private fun findDetailsClosingAngleBracketWithQuote(
+        text: String,
+        start: Int,
+        initialQuote: Char?
+    ): Pair<Int, Char?> {
+        var quote = initialQuote
+        var i = start
+        val n = text.length
+        while (i < n) {
+            val ch = text[i]
+            if (quote != null) {
+                if (ch == quote) quote = null
+            } else {
+                if (ch == '"' || ch == '\'') {
+                    quote = ch
+                } else if (ch == '>') {
+                    return i to null
+                }
+            }
+            i++
+        }
+        return -1 to quote
+    }
+
+    private fun trailingUnclosedQuote(text: String, start: Int): Char? {
+        var quote: Char? = null
+        for (i in start until text.length) {
+            val ch = text[i]
+            if (quote != null) {
+                if (ch == quote) quote = null
+            } else if (ch == '"' || ch == '\'') {
+                quote = ch
+            }
+        }
+        return quote
+    }
+
+    private fun isDetailsSelfClosingBefore(text: String, gtIdx: Int, tagStart: Int): Boolean {
+        var k = gtIdx - 1
+        while (k >= tagStart && text[k].isWhitespace()) k--
+        return k >= tagStart && text[k] == '/'
+    }
+
+    private fun scanDetailsTagEvents(line: String, start: Int): List<DetailsTagEvent> {
+        val events = mutableListOf<DetailsTagEvent>()
+        val n = line.length
+        var i = start
+        while (i < n) {
+            val ch = line[i]
+            if (ch == '`') {
+                val tickStart = i
+                while (i < n && line[i] == '`') i++
+                val tickLen = i - tickStart
+                var j = i
+                var closedEnd = -1
+                while (j < n) {
+                    if (line[j] == '`') {
+                        val cStart = j
+                        while (j < n && line[j] == '`') j++
+                        if (j - cStart == tickLen) {
+                            closedEnd = j
+                            break
+                        }
+                    } else {
+                        j++
+                    }
+                }
+                if (closedEnd >= 0) {
+                    i = closedEnd
+                }
+                continue
+            }
+
+            if (ch == '<') {
+                if (line.regionMatches(i, "</details", 0, 9, ignoreCase = true)) {
+                    var k = i + 9
+                    while (k < n && (line[k] == ' ' || line[k] == '\t')) k++
+                    if (k < n && line[k] == '>') {
+                        events.add(DetailsTagEvent.Close(i, k + 1))
+                        i = k + 1
+                        continue
+                    }
+                } else if (line.regionMatches(i, "<details", 0, 8, ignoreCase = true)) {
+                    val afterName = i + 8
+                    if (afterName < n && (line[afterName] == '>' || line[afterName] == ' ' || line[afterName] == '\t')) {
+                        val gt = findDetailsClosingAngleBracket(line, afterName)
+                        if (gt >= 0) {
+                            if (!isDetailsSelfClosingBefore(line, gt, afterName)) {
+                                events.add(DetailsTagEvent.Open(i, gt + 1, line.substring(afterName, gt)))
+                            }
+                            i = gt + 1
+                            continue
+                        }
+                    }
+                }
+            }
+            i++
+        }
+        return events
+    }
+
+    private fun findSummaryCloseTag(text: String, start: Int): Pair<Int, Int>? {
+        val n = text.length
+        var i = start
+        while (i < n) {
+            val ch = text[i]
+            if (ch == '`') {
+                val tickStart = i
+                while (i < n && text[i] == '`') i++
+                val tickLen = i - tickStart
+                var j = i
+                var closedEnd = -1
+                while (j < n) {
+                    if (text[j] == '`') {
+                        val cStart = j
+                        while (j < n && text[j] == '`') j++
+                        if (j - cStart == tickLen) {
+                            closedEnd = j
+                            break
+                        }
+                    } else {
+                        j++
+                    }
+                }
+                if (closedEnd >= 0) {
+                    i = closedEnd
+                }
+                continue
+            }
+            if (ch == '<' && text.regionMatches(i, "</summary", 0, 9, ignoreCase = true)) {
+                var k = i + 9
+                while (k < n && text[k].isWhitespace()) k++
+                if (k < n && text[k] == '>') {
+                    return i to (k + 1)
+                }
+            }
+            i++
+        }
+        return null
+    }
+
+    private fun normalizeDetailsSummaryText(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        if (!trimmed.contains('\n') && !trimmed.contains('\r')) return trimmed
+        return trimmed
+            .replace("\r\n", "\n")
+            .replace('\r', '\n')
+            .split('\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString(" ")
+    }
+
+    private fun normalizeDetailsBody(raw: String): String {
+        if (raw.isEmpty()) return ""
+        if (!raw.contains('\n') && !raw.contains('\r')) return raw.trim()
+        val normalized = if (raw.indexOf('\r') >= 0) raw.replace("\r\n", "\n").replace('\r', '\n') else raw
+        val lines = normalized.split('\n').toMutableList()
+        val startsWithBlankFirstLine = lines.firstOrNull()?.isBlank() == true
+        if (!startsWithBlankFirstLine && lines.isNotEmpty()) {
+            lines[0] = lines[0].trim()
+        }
+        while (lines.isNotEmpty() && lines.first().isBlank()) lines.removeAt(0)
+        while (lines.isNotEmpty() && lines.last().isBlank()) lines.removeAt(lines.lastIndex)
+        if (lines.isEmpty()) return ""
+
+        var minIndent = Int.MAX_VALUE
+        for (line in lines) {
+            if (line.isBlank()) continue
+            var spaces = 0
+            for (ch in line) {
+                if (ch == ' ') spaces++ else break
+            }
+            if (spaces < minIndent) minIndent = spaces
+            if (minIndent == 0) break
+        }
+        if (minIndent > 0 && minIndent != Int.MAX_VALUE) {
+            for (idx in lines.indices) {
+                val line = lines[idx]
+                lines[idx] = if (line.isBlank()) "" else line.drop(minOf(minIndent, line.length))
+            }
+        }
+        return lines.joinToString("\n")
     }
 
     private fun isSlideSeparatorLine(line: String): Pair<Boolean, String?> {

@@ -9,16 +9,16 @@ public enum MarkdownParser {
     )
 
     public static func parse(_ text: String) -> [MarkdownBlock] {
-        parse(text, startBlockIdx: 0)
+        parse(text, startBlockIdx: 0, isStreaming: false)
     }
 
-    public static func parse(_ text: String, startBlockIdx: Int) -> [MarkdownBlock] {
+    public static func parse(_ text: String, startBlockIdx: Int, isStreaming: Bool = false) -> [MarkdownBlock] {
         if text.isEmpty { return [] }
         let normalized = text.contains("\r")
             ? text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
             : text
         var blocks: [MarkdownBlock] = []
-        let lines = normalized.components(separatedBy: "\n")
+        var lines = normalized.components(separatedBy: "\n")
         var i = 0
         var blockIdx = startBlockIdx
         
@@ -230,6 +230,26 @@ public enum MarkdownParser {
                     i += 1
                     continue
                 }
+            }
+
+            // HTML <details>...</details> Collapsible Block
+            if MarkdownDetailsScanner.isDetailsTagStart(trimmed),
+               let parsedDetails = MarkdownDetailsScanner.parseBlock(lines: lines, startIndex: i, allowUnclosed: isStreaming) {
+                blocks.append(.details(
+                    id: "block-\(blockIdx)",
+                    summary: parsedDetails.summary,
+                    content: parsedDetails.content,
+                    isOpen: parsedDetails.isOpen,
+                    isClosed: parsedDetails.isClosed
+                ))
+                blockIdx += 1
+                if !parsedDetails.trailingTextAfterClose.isEmpty {
+                    lines[parsedDetails.endLineIndex] = parsedDetails.trailingTextAfterClose
+                    i = parsedDetails.endLineIndex
+                } else {
+                    i = parsedDetails.endLineIndex + 1
+                }
+                continue
             }
             
             // Table (with or without outer pipes when followed by separator row)
@@ -455,7 +475,7 @@ public enum MarkdownParser {
                     i += 1
                     continue
                 }
-                if nTrimmed.isEmpty || nTrimmed.hasPrefix(">") || nTrimmed.hasPrefix("```") || nTrimmed.hasPrefix("~~~") || nTrimmed.hasPrefix("$$") || nTrimmed.hasPrefix(#"\["#) || LaTeXDocumentConverter.matchTopLevelMathEnvOpen(nTrimmed) != nil || nTrimmed.hasPrefix("#") || nTrimmed == "---" || nTrimmed == "***" || nTrimmed == "___" || (nTrimmed.hasPrefix("|") && nTrimmed.hasSuffix("|")) || (nTrimmed.contains("|") && (i + 1 < lines.count) && isTableSeparatorLine(lines[i + 1])) || isBulletListItem(nTrimmed) || parseOrderedListItem(nTrimmed) != nil || parseStandaloneImage(nTrimmed) != nil || parseStandaloneAgentEmbed(nTrimmed) != nil || parseStandalonePluginCard(nTrimmed) != nil || parseStandaloneAutomationCard(nTrimmed) != nil {
+                if nTrimmed.isEmpty || nTrimmed.hasPrefix(">") || nTrimmed.hasPrefix("```") || nTrimmed.hasPrefix("~~~") || nTrimmed.hasPrefix("$$") || nTrimmed.hasPrefix(#"\["#) || LaTeXDocumentConverter.matchTopLevelMathEnvOpen(nTrimmed) != nil || nTrimmed.hasPrefix("#") || nTrimmed == "---" || nTrimmed == "***" || nTrimmed == "___" || MarkdownDetailsScanner.isDetailsTagStart(nTrimmed) || (nTrimmed.hasPrefix("|") && nTrimmed.hasSuffix("|")) || (nTrimmed.contains("|") && (i + 1 < lines.count) && isTableSeparatorLine(lines[i + 1])) || isBulletListItem(nTrimmed) || parseOrderedListItem(nTrimmed) != nil || parseStandaloneImage(nTrimmed) != nil || parseStandaloneAgentEmbed(nTrimmed) != nil || parseStandalonePluginCard(nTrimmed) != nil || parseStandaloneAutomationCard(nTrimmed) != nil {
                     break
                 }
                 paraLines.append(nextLine)

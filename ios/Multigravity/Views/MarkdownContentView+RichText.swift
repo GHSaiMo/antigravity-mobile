@@ -803,8 +803,13 @@ extension MarkdownContentView {
         pattern: #"<sub\b[^>]*>([\s\S]*?)<\/sub>"#,
         options: [.caseInsensitive]
     )
+    // Orphaned residual <summary>/<details> tag fallback when not parsed as a block-level `.details` node.
     static let htmlSummaryRegex = try? NSRegularExpression(
         pattern: #"<summary\b[^>]*>([\s\S]*?)<\/summary>"#,
+        options: [.caseInsensitive]
+    )
+    static let htmlOrphanSummaryTagRegex = try? NSRegularExpression(
+        pattern: #"<\/?summary\b[^>]*>"#,
         options: [.caseInsensitive]
     )
     static let htmlDetailsTagRegex = try? NSRegularExpression(
@@ -956,6 +961,9 @@ extension MarkdownContentView {
                 }
                 if let regex = htmlSummaryRegex {
                     out = regex.stringByReplacingMatches(in: out, options: [], range: NSRange(location: 0, length: (out as NSString).length), withTemplate: "**▸ $1**\n")
+                }
+                if let regex = htmlOrphanSummaryTagRegex {
+                    out = regex.stringByReplacingMatches(in: out, options: [], range: NSRange(location: 0, length: (out as NSString).length), withTemplate: "")
                 }
                 if let regex = htmlDetailsTagRegex {
                     out = regex.stringByReplacingMatches(in: out, options: [], range: NSRange(location: 0, length: (out as NSString).length), withTemplate: "")

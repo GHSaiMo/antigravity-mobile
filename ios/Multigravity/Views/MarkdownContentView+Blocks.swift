@@ -278,7 +278,8 @@ extension MarkdownContentView {
     }
     
     @ViewBuilder
-    func alertView(type: MarkdownAlertType, content: String, isStreaming: Bool = false) -> some View {
+    func alertView(type: MarkdownAlertType, content: String, scopeId: String = "alert", isStreaming: Bool = false) -> some View {
+        let childScope = markdownDetailsScopePath.isEmpty ? scopeId : "\(markdownDetailsScopePath)/\(scopeId)"
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: type.systemImage)
@@ -292,6 +293,9 @@ extension MarkdownContentView {
                 MarkdownContentView(content: content, isStreaming: isStreaming, onImageTap: onImageTap)
                     .environment(\.markdownAvailableWidth, markdownAvailableWidth.map { max($0 - 22, 160) })
                     .environment(\.markdownAllowLazyBlockStack, false)
+                    .environment(\.markdownDetailsOwnerID, effectiveDetailsOwnerID)
+                    .environment(\.markdownDetailsScopePath, childScope)
+                    .environment(\.markdownDetailsNestingDepth, markdownDetailsNestingDepth)
             }
         }
         .padding(.leading, 12)
@@ -308,12 +312,16 @@ extension MarkdownContentView {
     }
     
     @ViewBuilder
-    func blockquoteView(content: String, isStreaming: Bool = false) -> some View {
+    func blockquoteView(content: String, scopeId: String = "blockquote", isStreaming: Bool = false) -> some View {
+        let childScope = markdownDetailsScopePath.isEmpty ? scopeId : "\(markdownDetailsScopePath)/\(scopeId)"
         VStack(alignment: .leading, spacing: 0) {
             if !content.isEmpty {
                 MarkdownContentView(content: content, isStreaming: isStreaming, onImageTap: onImageTap)
                     .environment(\.markdownAvailableWidth, markdownAvailableWidth.map { max($0 - 22, 160) })
                     .environment(\.markdownAllowLazyBlockStack, false)
+                    .environment(\.markdownDetailsOwnerID, effectiveDetailsOwnerID)
+                    .environment(\.markdownDetailsScopePath, childScope)
+                    .environment(\.markdownDetailsNestingDepth, markdownDetailsNestingDepth)
             }
         }
         .padding(.leading, 12)
@@ -327,6 +335,237 @@ extension MarkdownContentView {
                 .frame(width: 3.5)
         }
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    @ViewBuilder
+    func detailsView(
+        blockId: String,
+        summary: String,
+        content: String,
+        defaultOpen: Bool,
+        bodyScale: CGFloat? = nil,
+        isStreaming: Bool = false
+    ) -> some View {
+        let resolvedScale = bodyScale ?? ((isShareExport ? 1.0 : AppSettings.shared.fontSizeScale.bodyScale) * markdownFontScaleMultiplier)
+        let ownerId = effectiveDetailsOwnerID
+        let childScope = markdownDetailsScopePath.isEmpty ? blockId : "\(markdownDetailsScopePath)/\(blockId)"
+        let stateKey = "\(ownerId)|\(childScope)"
+        MarkdownDetailsBlockView(
+            stateKey: stateKey,
+            childOwnerID: ownerId,
+            childScopePath: childScope,
+            nestingDepth: markdownDetailsNestingDepth,
+            summary: summary,
+            content: content,
+            defaultOpen: defaultOpen,
+            bodyScale: resolvedScale,
+            isStreaming: isStreaming,
+            onImageTap: onImageTap
+        )
+    }
+}
+
+/// Bounded in-memory persistence for `<details>` disclosure state so user toggles survive
+/// long-chat lazy scrolling, row recycling, and streaming-to-completed transitions.
+@MainActor
+final class MarkdownDetailsStateStore {
+    static let shared = MarkdownDetailsStateStore()
+
+    private struct Entry {
+        var expanded: Bool
+        var generation: UInt64
+    }
+
+    private let maxEntries = 512
+    private var generationCounter: UInt64 = 0
+    private var entries: [String: Entry] = [:]
+    private var memoryWarningObserver: NSObjectProtocol?
+
+    private init() {
+        memoryWarningObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.clearAll()
+            }
+        }
+    }
+
+    func state(for key: String) -> Bool? {
+        guard var entry = entries[key] else { return nil }
+        generationCounter &+= 1
+        entry.generation = generationCounter
+        entries[key] = entry
+        return entry.expanded
+    }
+
+    func setState(_ expanded: Bool, for key: String) {
+        if entries[key] == nil && entries.count >= maxEntries,
+           let oldestKey = entries.min(by: { $0.value.generation < $1.value.generation })?.key {
+            entries.removeValue(forKey: oldestKey)
+        }
+        generationCounter &+= 1
+        entries[key] = Entry(expanded: expanded, generation: generationCounter)
+    }
+
+    func clearAll() {
+        entries.removeAll(keepingCapacity: false)
+    }
+}
+
+private struct MarkdownDetailsBlockView: View {
+    private static let maxNestingDepth = 8
+
+    let stateKey: String
+    let childOwnerID: String
+    let childScopePath: String
+    let nestingDepth: Int
+    let summary: String
+    let content: String
+    let defaultOpen: Bool
+    let bodyScale: CGFloat
+    let isStreaming: Bool
+    let onImageTap: ((URL) -> Void)?
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isShareExport) private var isShareExport
+    @Environment(\.markdownAvailableWidth) private var markdownAvailableWidth
+    @State private var isExpanded: Bool
+
+    init(
+        stateKey: String,
+        childOwnerID: String,
+        childScopePath: String,
+        nestingDepth: Int,
+        summary: String,
+        content: String,
+        defaultOpen: Bool,
+        bodyScale: CGFloat,
+        isStreaming: Bool,
+        onImageTap: ((URL) -> Void)?
+    ) {
+        self.stateKey = stateKey
+        self.childOwnerID = childOwnerID
+        self.childScopePath = childScopePath
+        self.nestingDepth = nestingDepth
+        self.summary = summary
+        self.content = content
+        self.defaultOpen = defaultOpen
+        self.bodyScale = bodyScale
+        self.isStreaming = isStreaming
+        self.onImageTap = onImageTap
+        let initial = MarkdownDetailsStateStore.shared.state(for: stateKey) ?? defaultOpen
+        self._isExpanded = State(initialValue: initial)
+    }
+
+    private var effectiveExpanded: Bool {
+        if isShareExport {
+            return MarkdownDetailsStateStore.shared.state(for: stateKey) ?? defaultOpen
+        }
+        return isExpanded
+    }
+
+    private var displaySummary: String {
+        summary.isEmpty ? String(localized: "详情") : summary
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: {
+                guard !isShareExport else { return }
+                let next = !isExpanded
+                MarkdownDetailsStateStore.shared.setState(next, for: stateKey)
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.spring(response: 0.26, dampingFraction: 1.0)) {
+                    isExpanded = next
+                }
+            }) {
+                HStack(alignment: .top, spacing: 8) {
+                    AccordionChevronImage(isExpanded: effectiveExpanded, size: 10, weight: .semibold)
+                        .foregroundColor(.secondary)
+                        .padding(.top, 4.5 * bodyScale)
+                        .animation(.snappy(duration: 0.22, extraBounce: 0), value: effectiveExpanded)
+
+                    MathAwareInlineTextView(
+                        text: displaySummary,
+                        size: 14.5 * bodyScale,
+                        weight: .semibold,
+                        colorScheme: colorScheme,
+                        isStreaming: isStreaming,
+                        enableInlineCopyLinks: false
+                    )
+                    .font(.system(size: 14.5 * bodyScale, weight: .semibold))
+                    .foregroundColor(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .allowsHitTesting(false)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .zIndex(2)
+
+            if !content.isEmpty {
+                if isShareExport {
+                    if effectiveExpanded {
+                        detailsBodyContent
+                    }
+                } else {
+                    AccordionRevealContainer(isExpanded: effectiveExpanded, topSpacing: 0) {
+                        detailsBodyContent
+                    }
+                    .zIndex(1)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(Color.secondary.opacity(0.06))
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(Color.secondary.opacity(0.18), lineWidth: 0.8)
+        )
+        .onChange(of: stateKey) { _, newKey in
+            isExpanded = MarkdownDetailsStateStore.shared.state(for: newKey) ?? defaultOpen
+        }
+        .onChange(of: defaultOpen) { _, newDefault in
+            if MarkdownDetailsStateStore.shared.state(for: stateKey) == nil {
+                isExpanded = newDefault
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var detailsBodyContent: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Divider()
+                .background(Color.secondary.opacity(0.14))
+                .padding(.horizontal, 12)
+
+            Group {
+                if nestingDepth < Self.maxNestingDepth {
+                    MarkdownContentView(content: content, isStreaming: isStreaming, onImageTap: onImageTap)
+                        .environment(\.markdownAvailableWidth, markdownAvailableWidth.map { max($0 - 24, 140) })
+                        .environment(\.markdownAllowLazyBlockStack, false)
+                        .environment(\.markdownDetailsOwnerID, childOwnerID)
+                        .environment(\.markdownDetailsScopePath, childScopePath)
+                        .environment(\.markdownDetailsNestingDepth, nestingDepth + 1)
+                } else {
+                    Text(content)
+                        .font(.system(size: 14 * bodyScale))
+                        .foregroundColor(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 9)
+            .padding(.bottom, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 

@@ -58,6 +58,12 @@ object MarkdownPlainText {
                     if (inner.isEmpty()) "[${block.type.title}]" else "[${block.type.title}]\n$inner"
                 }
                 is MarkdownBlock.Blockquote -> convert(block.content)
+                is MarkdownBlock.Details -> {
+                    val inlineSummary = if (block.summary.isEmpty()) "" else inline(block.summary)
+                    val title = inlineSummary.ifEmpty { "详情".loc }
+                    val inner = convert(block.content)
+                    if (inner.isEmpty()) "▸ $title" else "▸ $title\n$inner"
+                }
                 is MarkdownBlock.Paragraph -> inline(block.text)
                 is MarkdownBlock.Image -> block.alt.takeIf { it.isNotBlank() }
                 is MarkdownBlock.AgentEmbed -> "[交互组件: %s]".loc(block.src.substringAfterLast('/'))

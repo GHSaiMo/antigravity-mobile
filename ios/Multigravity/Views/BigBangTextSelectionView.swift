@@ -157,6 +157,12 @@ nonisolated enum BigBangTokenizer {
                 case .blockquote(_, let content):
                     let clean = MarkdownPlainText.convert(content)
                     if !clean.isEmpty { rawBlocks.append(RawBlock(text: clean, isCode: false, isHeading: false)) }
+                case .details(_, let summary, let content, _, _):
+                    let inlineSummary = summary.isEmpty ? "" : MarkdownPlainText.inline(summary)
+                    let title = inlineSummary.isEmpty ? String(localized: "详情") : inlineSummary
+                    let inner = MarkdownPlainText.convert(content)
+                    let text = inner.isEmpty ? title : "\(title)\n\(inner)"
+                    if !text.isEmpty { rawBlocks.append(RawBlock(text: text, isCode: false, isHeading: false)) }
                 case .alert(_, let type, let content):
                     let inner = MarkdownPlainText.convert(content)
                     let text = inner.isEmpty ? "[\(type.title)]" : "[\(type.title)]\n\(inner)"

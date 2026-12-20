@@ -1,5 +1,6 @@
 package com.antigravity.mobile.ui.components
 
+import com.antigravity.mobile.ui.util.loc
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -251,6 +252,13 @@ object BigBangTokenizer {
                     is MarkdownBlock.Blockquote -> {
                         val clean = MarkdownPlainText.convert(block.content)
                         if (clean.isNotEmpty()) rawBlocks.add(RawBlock(clean, isCode = false, isHeading = false))
+                    }
+                    is MarkdownBlock.Details -> {
+                        val inlineSummary = if (block.summary.isEmpty()) "" else MarkdownPlainText.inline(block.summary)
+                        val title = inlineSummary.ifEmpty { "详情".loc }
+                        val inner = MarkdownPlainText.convert(block.content)
+                        val text = if (inner.isEmpty()) title else "$title\n$inner"
+                        if (text.isNotEmpty()) rawBlocks.add(RawBlock(text, isCode = false, isHeading = false))
                     }
                     is MarkdownBlock.Alert -> {
                         val inner = MarkdownPlainText.convert(block.content)

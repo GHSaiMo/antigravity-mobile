@@ -40,6 +40,11 @@ public enum MarkdownPlainText {
                 parts.append(inner.isEmpty ? "[\(type.title)]" : "[\(type.title)]\n\(inner)")
             case .blockquote(_, let content):
                 parts.append(convert(content))
+            case .details(_, let summary, let content, _, _):
+                let inlineSummary = summary.isEmpty ? "" : inline(summary)
+                let title = inlineSummary.isEmpty ? String(localized: "详情") : inlineSummary
+                let inner = convert(content)
+                parts.append(inner.isEmpty ? "▸ \(title)" : "▸ \(title)\n\(inner)")
             case .paragraph(_, let text):
                 parts.append(inline(text))
             case .image(_, let alt, _):

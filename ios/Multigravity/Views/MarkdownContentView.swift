@@ -25,6 +25,18 @@ private struct MarkdownAllowLazyBlockStackKey: EnvironmentKey {
     static let defaultValue: Bool = false
 }
 
+private struct MarkdownDetailsOwnerIDKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+private struct MarkdownDetailsScopePathKey: EnvironmentKey {
+    static let defaultValue: String = ""
+}
+
+private struct MarkdownDetailsNestingDepthKey: EnvironmentKey {
+    static let defaultValue: Int = 0
+}
+
 extension EnvironmentValues {
     public var currentCascadeId: String? {
         get { self[CurrentCascadeIdKey.self] }
@@ -50,6 +62,21 @@ extension EnvironmentValues {
         get { self[MarkdownAllowLazyBlockStackKey.self] }
         set { self[MarkdownAllowLazyBlockStackKey.self] = newValue }
     }
+
+    var markdownDetailsOwnerID: String? {
+        get { self[MarkdownDetailsOwnerIDKey.self] }
+        set { self[MarkdownDetailsOwnerIDKey.self] = newValue }
+    }
+
+    var markdownDetailsScopePath: String {
+        get { self[MarkdownDetailsScopePathKey.self] }
+        set { self[MarkdownDetailsScopePathKey.self] = newValue }
+    }
+
+    var markdownDetailsNestingDepth: Int {
+        get { self[MarkdownDetailsNestingDepthKey.self] }
+        set { self[MarkdownDetailsNestingDepthKey.self] = newValue }
+    }
 }
 
 public struct MarkdownContentView: View {
@@ -59,16 +86,32 @@ public struct MarkdownContentView: View {
     let blocks: [MarkdownBlock]
     
     @State var internalPreviewImage: IdentifiableImage? = nil
+    @State var fallbackDetailsOwnerID: String = UUID().uuidString
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.isShareExport) var isShareExport
     @Environment(\.shareCardUseNord) var shareCardUseNord
     @Environment(\.shareCardThemeID) var shareCardThemeID
     @Environment(\.currentCascadeId) var currentCascadeId
+    @Environment(\.chatReadingRow) var chatReadingRow
     @Environment(\.markdownAvailableWidth) var markdownAvailableWidth
     @Environment(\.markdownFontScaleMultiplier) var markdownFontScaleMultiplier
     @Environment(\.markdownBlockSpacing) var markdownBlockSpacing
     @Environment(\.markdownAllowLazyBlockStack) var markdownAllowLazyBlockStack
+    @Environment(\.markdownDetailsOwnerID) var markdownDetailsOwnerID
+    @Environment(\.markdownDetailsScopePath) var markdownDetailsScopePath
+    @Environment(\.markdownDetailsNestingDepth) var markdownDetailsNestingDepth
     @Environment(\.openURL) private var parentOpenURL
+
+    var effectiveDetailsOwnerID: String {
+        if let inherited = markdownDetailsOwnerID, !inherited.isEmpty {
+            return inherited
+        }
+        if let rowMsgId = chatReadingRow?.messageId, !rowMsgId.isEmpty {
+            let cascade = currentCascadeId ?? ""
+            return "\(cascade)|\(rowMsgId)"
+        }
+        return fallbackDetailsOwnerID
+    }
 
     private var fontScale: AppSettings.FontSizeScale {
         isShareExport ? .standard : AppSettings.shared.fontSizeScale
@@ -296,11 +339,21 @@ public struct MarkdownContentView: View {
         case .orderedList(_, let startIndex, let items):
             orderedListView(startIndex: startIndex, items: items, bodyScale: bodyScale, isStreaming: isStreamingTail)
             
-        case .alert(_, let type, let alertContent):
-            alertView(type: type, content: alertContent, isStreaming: isStreamingTail)
+        case .alert(let id, let type, let alertContent):
+            alertView(type: type, content: alertContent, scopeId: id, isStreaming: isStreamingTail)
             
-        case .blockquote(_, let quoteContent):
-            blockquoteView(content: quoteContent, isStreaming: isStreamingTail)
+        case .blockquote(let id, let quoteContent):
+            blockquoteView(content: quoteContent, scopeId: id, isStreaming: isStreamingTail)
+
+        case .details(let id, let summary, let detailsContent, let isOpen, _):
+            detailsView(
+                blockId: id,
+                summary: summary,
+                content: detailsContent,
+                defaultOpen: isOpen,
+                bodyScale: bodyScale,
+                isStreaming: isStreamingTail
+            )
             
         case .paragraph(_, let text):
             paragraphView(text: text, size: 15 * bodyScale, isStreaming: isStreamingTail)

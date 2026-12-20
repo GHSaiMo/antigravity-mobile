@@ -230,7 +230,8 @@ internal fun RichTextRenderer(
     colors: AppColors,
     baseFontSize: TextUnit = 15.sp,
     baseFontWeight: FontWeight = FontWeight.Normal,
-    onPlanClick: ((String, String) -> Unit)? = null
+    onPlanClick: ((String, String) -> Unit)? = null,
+    interactive: Boolean = true
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -482,7 +483,7 @@ internal fun RichTextRenderer(
             )
             .registerTextHit(layoutRef)
             .then(
-                if (isExport) {
+                if (isExport || !interactive) {
                     Modifier
                 } else {
                     Modifier.pointerInput(renderData.annotatedString, onLongPress) {
@@ -2334,7 +2335,9 @@ private val HTML_MARK_REGEX = Regex("""<mark\b[^>]*>([\s\S]*?)<\/mark>""", Regex
 private val HTML_UNDERLINE_REGEX = Regex("""<(u|ins)\b[^>]*>([\s\S]*?)<\/\1>""", RegexOption.IGNORE_CASE)
 private val HTML_SUP_REGEX = Regex("""<sup\b[^>]*>([\s\S]*?)<\/sup>""", RegexOption.IGNORE_CASE)
 private val HTML_SUB_REGEX = Regex("""<sub\b[^>]*>([\s\S]*?)<\/sub>""", RegexOption.IGNORE_CASE)
+// Orphaned residual <summary>/<details> tag fallback when not parsed as a block-level MarkdownBlock.Details node.
 private val HTML_SUMMARY_REGEX = Regex("""<summary\b[^>]*>([\s\S]*?)<\/summary>""", RegexOption.IGNORE_CASE)
+private val HTML_ORPHAN_SUMMARY_TAG_REGEX = Regex("""<\/?summary\b[^>]*>""", RegexOption.IGNORE_CASE)
 private val HTML_DETAILS_TAG_REGEX = Regex("""<\/?details\b[^>]*>""", RegexOption.IGNORE_CASE)
 
 /**
@@ -2371,6 +2374,7 @@ internal fun replaceHtmlBreaks(text: String): String {
                 MathSymbolProcessor.cleanMathExpression("_{${m.groupValues[1]}}")
             }
             out = HTML_SUMMARY_REGEX.replace(out, "**▸ $1**\n")
+            out = HTML_ORPHAN_SUMMARY_TAG_REGEX.replace(out, "")
             out = HTML_DETAILS_TAG_REGEX.replace(out, "")
         }
         if (out.contains('&')) {

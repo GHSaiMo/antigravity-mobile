@@ -693,17 +693,31 @@ struct MessageShareCardSheet: View {
     }
 
     private static func preloadMarkdownImages(in content: String, cascadeId: String? = nil) async {
-        let blocks = MarkdownBlockCache.shared.blocks(for: content)
         var urls: [URL] = []
-        for block in blocks {
-            if case .image(_, _, let raw) = block, let url = resolveImageURL(raw, cascadeId: cascadeId) {
-                urls.append(url)
-            }
-        }
+        collectImageURLs(in: content, cascadeId: cascadeId, depth: 0, into: &urls)
         await withTaskGroup(of: Void.self) { group in
             for url in urls {
                 let previewURL = APIClient.shared.previewMediaURL(url, mode: .full)
                 group.addTask { _ = await ImageActions.loadImage(url: previewURL) }
+            }
+        }
+    }
+
+    private static func collectImageURLs(in content: String, cascadeId: String?, depth: Int, into urls: inout [URL]) {
+        guard depth <= 8 else { return }
+        let blocks = MarkdownBlockCache.shared.blocks(for: content)
+        for block in blocks {
+            switch block {
+            case .image(_, _, let raw):
+                if let url = resolveImageURL(raw, cascadeId: cascadeId) {
+                    urls.append(url)
+                }
+            case .details(_, _, let inner, let isOpen, _):
+                if isOpen && !inner.isEmpty {
+                    collectImageURLs(in: inner, cascadeId: cascadeId, depth: depth + 1, into: &urls)
+                }
+            default:
+                break
             }
         }
     }

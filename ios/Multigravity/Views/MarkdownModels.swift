@@ -72,6 +72,7 @@ public enum MarkdownBlock: Identifiable, Equatable {
     case orderedList(id: String, startIndex: Int, items: [String])
     case alert(id: String, type: MarkdownAlertType, content: String)
     case blockquote(id: String, content: String)
+    case details(id: String, summary: String, content: String, isOpen: Bool, isClosed: Bool = true)
     case paragraph(id: String, text: String)
     case image(id: String, alt: String, url: String)
     case agentEmbed(id: String, src: String)
@@ -91,6 +92,7 @@ public enum MarkdownBlock: Identifiable, Equatable {
         case .orderedList(let id, _, _): return id
         case .alert(let id, _, _): return id
         case .blockquote(let id, _): return id
+        case .details(let id, _, _, _, _): return id
         case .paragraph(let id, _): return id
         case .image(let id, _, _): return id
         case .agentEmbed(let id, _): return id
@@ -242,7 +244,7 @@ final class MarkdownBlockCache: @unchecked Sendable {
             rawTail,
             isInsideOpenFenceOrMath: scan.endsInsideOpenFenceOrMath
         )
-        let tailBlocks = MarkdownParser.parse(stabilizedTail, startBlockIdx: prefixBlocks.count)
+        let tailBlocks = MarkdownParser.parse(stabilizedTail, startBlockIdx: prefixBlocks.count, isStreaming: true)
         return prefixBlocks + tailBlocks
     }
 
@@ -385,6 +387,7 @@ final class MarkdownBlockCache: @unchecked Sendable {
         var mathCloseToken = "$$"
         var openMathEnvName: String? = nil
         var openMathEnvDepth = 0
+        var detailsDepth = 0
         var hasCompletedContent = hasCompletedPrefix
         var lastSafeIndex: String.Index? = nil
         var allowSafeSplits = canComputeSafeSplit
@@ -487,14 +490,14 @@ final class MarkdownBlockCache: @unchecked Sendable {
             }
 
             if trimmed.isEmpty {
-                if allowSafeSplits && hasCompletedContent && newlineIdx != nil && afterLine < text.endIndex {
+                if allowSafeSplits && hasCompletedContent && detailsDepth == 0 && newlineIdx != nil && afterLine < text.endIndex {
                     lastSafeIndex = afterLine
                 }
                 lineStart = afterLine
                 continue
             }
 
-            if MarkdownParser.isStyleTagStart(trimmed) {
+            if detailsDepth == 0 && MarkdownParser.isStyleTagStart(trimmed) {
                 if !trimmed.lowercased().contains("</style>") {
                     inStyle = true
                 } else {
@@ -538,6 +541,16 @@ final class MarkdownBlockCache: @unchecked Sendable {
                 continue
             }
 
+            if detailsDepth > 0 || MarkdownDetailsScanner.isDetailsTagStart(trimmed) {
+                let lineString = String(lineSub)
+                if detailsDepth == 0 && MarkdownDetailsScanner.isDetailsTagStart(trimmed) && !lineString.contains(">") {
+                    // Multi-line `<details\n open>` opener or streaming stub — prevent splits inside it while keeping prior splits intact.
+                    detailsDepth += 1
+                } else {
+                    detailsDepth = max(0, detailsDepth + MarkdownDetailsScanner.detailsDepthDelta(in: lineString))
+                }
+            }
+
             hasCompletedContent = true
             lineStart = afterLine
         }
@@ -575,8 +588,8 @@ enum StreamingMarkdownStabilizer {
         let lastLine = String(text[lastLineStart...])
         let trimmedLast = lastLine.trimmingCharacters(in: .whitespaces)
 
-        // 1. 行首仅有未写完的块级语法前缀（尚无正文）：暂隐该半截尾行，避免先出现一段原始 "##"/"-"/"1."/"``"/"--" 再变形跳动
-        if isBareBlockMarkerStub(trimmedLast) {
+        // 1. 行首仅有未写完的块级语法前缀（尚无正文）：暂隐该半截尾行，避免先出现一段原始 "##"/"-"/"1."/"``"/"--"/"<details" 再变形跳动
+        if isBareBlockMarkerStub(trimmedLast) || MarkdownDetailsScanner.isIncompleteDetailsOrSummaryTagStub(trimmedLast) {
             if let nl = lastNewlineIdx {
                 return String(text[..<nl])
             }

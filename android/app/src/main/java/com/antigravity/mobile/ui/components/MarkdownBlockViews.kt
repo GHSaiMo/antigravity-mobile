@@ -8,6 +8,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
 import android.widget.Toast
 import androidx.compose.animation.*
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,6 +25,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.ContentCopy
@@ -34,6 +38,7 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -55,6 +60,7 @@ import com.antigravity.mobile.data.service.startPluginAuthSignIn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
@@ -83,6 +89,37 @@ internal val LocalMarkdownLongPress = compositionLocalOf<(() -> Unit)?> { null }
 internal val LocalInsideSelectionContainer = compositionLocalOf { false }
 internal val LocalMarkdownStreamingTail = compositionLocalOf { false }
 internal val LocalMarkdownAvailableWidthDp = compositionLocalOf<Float?> { null }
+internal val LocalMarkdownDetailsOwnerId = compositionLocalOf<String?> { null }
+internal val LocalMarkdownDetailsScopePath = compositionLocalOf { "" }
+internal val LocalMarkdownDetailsNestingDepth = compositionLocalOf { 0 }
+
+/**
+ * Bounded in-memory LRU persistence for `<details>` disclosure state so user toggles survive
+ * LazyColumn recycling, long-chat scrolling, and streaming-to-completed branch transitions.
+ */
+internal object MarkdownDetailsStateStore {
+    private const val MAX_ENTRIES = 512
+    private val lock = Any()
+    private val storage = object : LinkedHashMap<String, Boolean>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean {
+            return size > MAX_ENTRIES
+        }
+    }
+
+    fun state(key: String): Boolean? = synchronized(lock) { storage[key] }
+
+    fun setState(key: String, expanded: Boolean) {
+        synchronized(lock) {
+            storage[key] = expanded
+        }
+    }
+
+    fun clearAll() {
+        synchronized(lock) {
+            storage.clear()
+        }
+    }
+}
 
 @Composable
 internal fun HeadingBlockView(
@@ -618,10 +655,13 @@ internal fun AlertBlockView(
     content: String,
     colors: AppColors,
     modifier: Modifier = Modifier,
+    scopeId: String = "alert",
     onPlanClick: ((String, String) -> Unit)? = null,
     urlResolver: ((String) -> String)? = null,
     onImageClick: ((String) -> Unit)? = null
 ) {
+    val parentScope = LocalMarkdownDetailsScopePath.current
+    val childScope = if (parentScope.isEmpty()) scopeId else "$parentScope/$scopeId"
     val accentColor = when (type) {
         MarkdownAlertType.NOTE -> Color(0xFF0A84FF)
         MarkdownAlertType.TIP -> Color(0xFF30D158)
@@ -680,12 +720,14 @@ internal fun AlertBlockView(
             }
 
             if (content.isNotEmpty()) {
-                MarkdownContentView(
-                    content = content,
-                    onPlanClick = onPlanClick,
-                    urlResolver = urlResolver,
-                    onImageClick = onImageClick
-                )
+                CompositionLocalProvider(LocalMarkdownDetailsScopePath provides childScope) {
+                    MarkdownContentView(
+                        content = content,
+                        onPlanClick = onPlanClick,
+                        urlResolver = urlResolver,
+                        onImageClick = onImageClick
+                    )
+                }
             }
         }
     }
@@ -696,10 +738,13 @@ internal fun BlockquoteBlockView(
     content: String,
     colors: AppColors,
     modifier: Modifier = Modifier,
+    scopeId: String = "blockquote",
     onPlanClick: ((String, String) -> Unit)? = null,
     urlResolver: ((String) -> String)? = null,
     onImageClick: ((String) -> Unit)? = null
 ) {
+    val parentScope = LocalMarkdownDetailsScopePath.current
+    val childScope = if (parentScope.isEmpty()) scopeId else "$parentScope/$scopeId"
     val barColor = colors.textSecondary.copy(alpha = 0.45f)
     val bgColor = colors.surfaceVariant.copy(alpha = 0.4f)
 
@@ -721,12 +766,187 @@ internal fun BlockquoteBlockView(
             .padding(start = 14.dp, end = 12.dp, top = 8.dp, bottom = 8.dp)
     ) {
         if (content.isNotEmpty()) {
-            MarkdownContentView(
-                content = content,
-                onPlanClick = onPlanClick,
-                urlResolver = urlResolver,
-                onImageClick = onImageClick
-            )
+            CompositionLocalProvider(LocalMarkdownDetailsScopePath provides childScope) {
+                MarkdownContentView(
+                    content = content,
+                    onPlanClick = onPlanClick,
+                    urlResolver = urlResolver,
+                    onImageClick = onImageClick
+                )
+            }
+        }
+    }
+}
+
+private const val MAX_DETAILS_NESTING_DEPTH = 8
+
+@Composable
+internal fun DetailsBlockView(
+    blockId: String,
+    summary: String,
+    content: String,
+    defaultOpen: Boolean,
+    colors: AppColors,
+    modifier: Modifier = Modifier,
+    isStreaming: Boolean = false,
+    onPlanClick: ((String, String) -> Unit)? = null,
+    urlResolver: ((String) -> String)? = null,
+    onImageClick: ((String) -> Unit)? = null
+) {
+    val isExport = LocalShareExport.current
+    val bodyScale = if (isExport) 1.0f else LocalMarkdownBodyScale.current
+    val parentAvailW = LocalMarkdownAvailableWidthDp.current
+    val ownerId = LocalMarkdownDetailsOwnerId.current.orEmpty()
+    val parentScope = LocalMarkdownDetailsScopePath.current
+    val nestingDepth = LocalMarkdownDetailsNestingDepth.current
+    val layoutDirection = LocalLayoutDirection.current
+    val haptic = com.antigravity.mobile.ui.util.rememberHaptic()
+
+    val childScope = if (parentScope.isEmpty()) blockId else "$parentScope/$blockId"
+    val stateKey = "$ownerId|$childScope"
+
+    var expanded by rememberSaveable(stateKey) {
+        mutableStateOf(MarkdownDetailsStateStore.state(stateKey) ?: defaultOpen)
+    }
+    var lastDefaultOpen by remember(stateKey) { mutableStateOf(defaultOpen) }
+    if (lastDefaultOpen != defaultOpen) {
+        lastDefaultOpen = defaultOpen
+        if (MarkdownDetailsStateStore.state(stateKey) == null) {
+            expanded = defaultOpen
+        }
+    }
+
+    val effectiveExpanded = if (isExport) {
+        MarkdownDetailsStateStore.state(stateKey) ?: defaultOpen
+    } else {
+        expanded
+    }
+    val displaySummary = if (summary.isEmpty()) "详情".loc else summary
+    val targetRotation = if (effectiveExpanded) {
+        if (layoutDirection == LayoutDirection.Rtl) -90f else 90f
+    } else {
+        0f
+    }
+    val chevronRotation by animateFloatAsState(
+        targetValue = targetRotation,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
+        label = "detailsChevronRotation"
+    )
+
+    val shape = RoundedCornerShape(8.dp)
+    val childAvailW = parentAvailW?.let { (it - 24f).coerceAtLeast(140f) }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surfaceVariant.copy(alpha = 0.4f))
+            .border(0.8.dp, colors.border, shape)
+    ) {
+        DisableSelection {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (isExport) Modifier
+                        else Modifier.clickable {
+                            val next = !expanded
+                            expanded = next
+                            MarkdownDetailsStateStore.setState(stateKey, next)
+                            haptic.light()
+                        }
+                    )
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = colors.textSecondary,
+                    modifier = Modifier
+                        .padding(top = (2.5f * bodyScale).dp)
+                        .size(16.dp)
+                        .rotate(if (isExport) targetRotation else chevronRotation)
+                )
+                Box(modifier = Modifier.weight(1f)) {
+                    RichTextRenderer(
+                        text = displaySummary,
+                        colors = colors,
+                        baseFontSize = (14.5f * bodyScale).sp,
+                        baseFontWeight = FontWeight.SemiBold,
+                        onPlanClick = null,
+                        interactive = false
+                    )
+                }
+            }
+        }
+
+        if (content.isNotEmpty()) {
+            val renderBody: @Composable () -> Unit = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(
+                        color = colors.border.copy(alpha = colors.border.alpha * 0.75f),
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, top = 9.dp, bottom = 10.dp)
+                    ) {
+                        if (nestingDepth < MAX_DETAILS_NESTING_DEPTH) {
+                            CompositionLocalProvider(
+                                LocalMarkdownAvailableWidthDp provides childAvailW,
+                                LocalMarkdownDetailsScopePath provides childScope,
+                                LocalMarkdownDetailsNestingDepth provides (nestingDepth + 1)
+                            ) {
+                                MarkdownContentView(
+                                    content = content,
+                                    onPlanClick = onPlanClick,
+                                    urlResolver = urlResolver,
+                                    onImageClick = onImageClick,
+                                    isStreaming = isStreaming
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = content,
+                                color = colors.textPrimary,
+                                fontSize = (14f * bodyScale).sp
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (isExport) {
+                if (effectiveExpanded) {
+                    renderBody()
+                }
+            } else {
+                AnimatedVisibility(
+                    visible = effectiveExpanded,
+                    enter = expandVertically(
+                        animationSpec = spring(
+                            dampingRatio = 0.85f,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ) + fadeIn(
+                        animationSpec = spring(dampingRatio = 0.85f)
+                    ),
+                    exit = shrinkVertically(
+                        animationSpec = spring(
+                            dampingRatio = 0.85f,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ) + fadeOut(
+                        animationSpec = spring(dampingRatio = 0.85f)
+                    )
+                ) {
+                    renderBody()
+                }
+            }
         }
     }
 }

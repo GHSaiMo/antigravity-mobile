@@ -10,6 +10,7 @@ import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -81,7 +82,7 @@ fun MarkdownContentView(
     val syncBlocks = remember(content, isStreaming, isExport) {
         when {
             !shouldParseMarkdownAsync(content.length, isExport = isExport, isStreaming = isStreaming) ->
-                MarkdownParser.parse(content, cacheResult = !isStreaming)
+                MarkdownParser.parse(content, cacheResult = !isStreaming, isStreaming = isStreaming)
             else -> MarkdownParser.cachedParse(content)
         }
     }
@@ -124,9 +125,15 @@ fun MarkdownContentView(
 
     val densityPx = LocalDensity.current.density
     var measuredWidthDp by remember { mutableStateOf<Float?>(null) }
+    val inheritedDetailsOwnerId = LocalMarkdownDetailsOwnerId.current
+    val fallbackDetailsOwnerId = rememberSaveable { java.util.UUID.randomUUID().toString() }
+    val effectiveDetailsOwnerId = inheritedDetailsOwnerId ?: fallbackDetailsOwnerId
 
     val body: @Composable () -> Unit = {
-    CompositionLocalProvider(LocalMarkdownAvailableWidthDp provides measuredWidthDp) {
+    CompositionLocalProvider(
+        LocalMarkdownAvailableWidthDp provides measuredWidthDp,
+        LocalMarkdownDetailsOwnerId provides effectiveDetailsOwnerId
+    ) {
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -340,6 +347,7 @@ fun MarkdownContentView(
                         type = block.type,
                         content = block.content,
                         colors = colors,
+                        scopeId = block.id,
                         onPlanClick = onPlanClick,
                         urlResolver = urlResolver,
                         onImageClick = onImageClick
@@ -350,6 +358,21 @@ fun MarkdownContentView(
                     BlockquoteBlockView(
                         content = block.content,
                         colors = colors,
+                        scopeId = block.id,
+                        onPlanClick = onPlanClick,
+                        urlResolver = urlResolver,
+                        onImageClick = onImageClick
+                    )
+                }
+
+                is MarkdownBlock.Details -> {
+                    DetailsBlockView(
+                        blockId = block.id,
+                        summary = block.summary,
+                        content = block.content,
+                        defaultOpen = block.isOpen,
+                        colors = colors,
+                        isStreaming = isTrailingBlock,
                         onPlanClick = onPlanClick,
                         urlResolver = urlResolver,
                         onImageClick = onImageClick

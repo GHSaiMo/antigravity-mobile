@@ -47,6 +47,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
@@ -1191,28 +1192,31 @@ fun MessageBubble(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     if (displayText.isNotBlank()) {
-                        if (allowDirectSelection) {
-                            BlankLongPressHost(onBlankLongPress = { showAgentMenu = true }) {
+                        val detailsOwnerId = "${LocalCurrentCascadeId.current.orEmpty()}|${message.id}"
+                        CompositionLocalProvider(LocalMarkdownDetailsOwnerId provides detailsOwnerId) {
+                            if (allowDirectSelection) {
+                                BlankLongPressHost(onBlankLongPress = { showAgentMenu = true }) {
+                                    MarkdownContentView(
+                                        content = effectiveAgentText,
+                                        onPlanClick = onPlanClick,
+                                        urlResolver = urlResolver,
+                                        onImageClick = { url -> onImageClick?.invoke(url, null) },
+                                        selectable = true,
+                                        onLongPress = null,
+                                        isStreaming = isStreaming
+                                    )
+                                }
+                            } else {
                                 MarkdownContentView(
                                     content = effectiveAgentText,
                                     onPlanClick = onPlanClick,
                                     urlResolver = urlResolver,
                                     onImageClick = { url -> onImageClick?.invoke(url, null) },
-                                    selectable = true,
-                                    onLongPress = null,
+                                    selectable = false,
+                                    onLongPress = { showAgentMenu = true },
                                     isStreaming = isStreaming
                                 )
                             }
-                        } else {
-                            MarkdownContentView(
-                                content = effectiveAgentText,
-                                onPlanClick = onPlanClick,
-                                urlResolver = urlResolver,
-                                onImageClick = { url -> onImageClick?.invoke(url, null) },
-                                selectable = false,
-                                onLongPress = { showAgentMenu = true },
-                                isStreaming = isStreaming
-                            )
                         }
                         InlineGitHubPRPillsSection(
                             content = displayText,

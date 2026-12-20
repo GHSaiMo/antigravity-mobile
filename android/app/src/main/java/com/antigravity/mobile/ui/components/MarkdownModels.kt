@@ -53,6 +53,13 @@ sealed class MarkdownBlock {
         override val id: String,
         val content: String
     ) : MarkdownBlock()
+    data class Details(
+        override val id: String,
+        val summary: String,
+        val content: String,
+        val isOpen: Boolean = false,
+        val isClosed: Boolean = true
+    ) : MarkdownBlock()
     data class Paragraph(override val id: String, val text: String) : MarkdownBlock()
     data class Image(override val id: String, val alt: String, val url: String) : MarkdownBlock()
     data class AgentEmbed(override val id: String, val src: String) : MarkdownBlock()
