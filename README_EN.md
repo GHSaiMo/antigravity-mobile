@@ -291,11 +291,19 @@ Join our official Telegram group **[t.me/mgyapp](https://t.me/mgyapp)** for bug 
 <a id="wechat-group"></a>
 ### 💬 WeChat User Group
 
-Scan the QR code below in WeChat to add friend, and include **`mgy`** in your friend request note to be invited to the **mgy WeChat User Group**:
+Scan the QR code below in WeChat to add friend (**蛤尔9000**, preferred), and include **`mgy`** in your friend request note to be invited to the **mgy WeChat User Group**. If this account cannot be added, expand the backup QR code below to add **小M** instead:
 
 <p align="center">
-  <img src="images/wechat_group.jpg" alt="mgy WeChat Friend QR Code (note mgy to join the group)" width="260" />
+  <img src="images/wechat_group.jpg" alt="mgy WeChat Friend QR Code - 蛤尔9000 (note mgy to join the group)" width="260" />
 </p>
+
+<details>
+  <summary>Unable to add? Click to show backup WeChat QR code (小M)</summary>
+  <p align="center">
+    <img src="images/wechat_group_backup.jpg" alt="mgy Backup WeChat Friend QR Code - 小M (note mgy to join the group)" width="240" /><br/>
+    <sub>If the WeChat account above cannot be added, scan to add <b>小M</b> and include <b>mgy</b> in your friend request note.</sub>
+  </p>
+</details>
 
 ---
 

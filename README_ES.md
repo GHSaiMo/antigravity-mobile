@@ -291,11 +291,19 @@ Además del ligero gateway CLI oficial `mgy`, desarrolladores de la comunidad ha
 <a id="wechat-group"></a>
 ### 💬 Grupo de usuarios en WeChat
 
-Escanea el código QR a continuación en WeChat para agregar como amigo e incluye **`mgy`** en la nota de solicitud para que te inviten al **Grupo de usuarios mgy en WeChat**:
+Escanea primero el código QR a continuación en WeChat para agregar a **蛤尔9000** como amigo e incluye **`mgy`** en la nota de solicitud para que te inviten al **Grupo de usuarios mgy en WeChat**. Si no puedes agregar esta cuenta, despliega el código QR de respaldo abajo para agregar a **小M**:
 
 <p align="center">
-  <img src="images/wechat_group.jpg" alt="Código QR de contacto de WeChat de mgy (indica mgy para unirte al grupo)" width="260" />
+  <img src="images/wechat_group.jpg" alt="Código QR de contacto de WeChat de mgy - 蛤尔9000 (indica mgy para unirte al grupo)" width="260" />
 </p>
+
+<details>
+  <summary>¿No puedes agregar esta cuenta? Mostrar WeChat de respaldo (小M)</summary>
+  <p align="center">
+    <img src="images/wechat_group_backup.jpg" alt="Código QR de WeChat de respaldo de mgy - 小M (indica mgy para unirte al grupo)" width="240" /><br/>
+    <sub>Si no puedes agregar la cuenta anterior, escanea este código para agregar a <b>小M</b> e incluye <b>mgy</b> en la nota de solicitud.</sub>
+  </p>
+</details>
 
 ---
 

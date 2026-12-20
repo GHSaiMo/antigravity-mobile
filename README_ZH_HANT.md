@@ -289,11 +289,19 @@ make test           # 執行 Go 單元與整合測試
 <a id="wechat-group"></a>
 ### 💬 微信用戶群
 
-微信掃碼添加好友，**添加好友時備註 `mgy` 拉群**，加入 **mgy 微信用戶群**：
+優先以微信掃碼添加「蛤尔9000」好友，**添加好友時備註 `mgy` 拉群**，加入 **mgy 微信用戶群**；如該微信無法添加，請展開下方備用 QR Code 改加「小M」微信：
 
 <p align="center">
-  <img src="images/wechat_group.jpg" alt="mgy 微信好友 QR Code（添加好友時備註 mgy 拉群）" width="260" />
+  <img src="images/wechat_group.jpg" alt="mgy 微信好友 QR Code - 蛤尔9000（添加好友時備註 mgy 拉群）" width="260" />
 </p>
+
+<details>
+  <summary>添加不上？點此展開備用微信「小M」</summary>
+  <p align="center">
+    <img src="images/wechat_group_backup.jpg" alt="mgy 備用微信好友 QR Code - 小M（添加好友時備註 mgy 拉群）" width="240" /><br/>
+    <sub>若上方微信無法添加，可掃碼添加「小M」，備註 <b>mgy</b> 拉群</sub>
+  </p>
+</details>
 
 <a id="sponsor"></a>
 ### ☕ 贊助與支持
