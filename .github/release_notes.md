@@ -1,146 +1,157 @@
-# 🚀 Multigravity v1.3.7
+# 🚀 Multigravity v1.3.8
 
-> 🎉 **Multigravity（反重力智能体移动伴侣）`v1.3.7` 正式发布！**  
-> - **Go 网关 / Hub / Relay / Web**：正式版 `v1.3.7` 同步发布至 GitHub Releases、Homebrew Tap 与 WinGet，全面适配 **Antigravity `2.42.0` 与 `agy CLI 1.6.0`**（`cli-server.json` / `server run` / 配置热重载、原生 `/i18n` 词典复用、本地权限管理零云端 RPC、Pro 降级 Free 模型自动回退、无客户端在线后台自动翻译标题 `#184`），新增 **自定义 OpenAI 兼容语音转文字（STT）引擎**、**可配置单文件上传上限**、**Remote Control 可选中继与 `/btw` 通知** 及 **容器/`noexec` 自更新诊断**。  
-> - **Android**：直接下载下方 `Multigravity-v1.3.7.apk`（`versionCode 97`）或在应用内一键覆盖升级，正式上线 **原生桌面小组件（额度监控 + 活跃会话）**、**平板可选桌面工作台（Desktop Workbench `#173`）**、**会话内大纲关键词搜索**、**自定义 STT 听写**、**非白名单本地文件下载/分享**、**行内 KaTeX 自动换行与 L2 缓存后台化/空闲 WebView 回收** 及全 20 语种 RTL 精修。  
-> - **iOS**：`1.3.7 (Build 112)` 已通过审核并在 **[App Store](https://apps.apple.com/app/id6835508934)** 同步上架，带来 **iPad 可选桌面工作台（#173）**、**会话内大纲关键词搜索**、**自定义 STT 引擎**、**可配置上传上限**、**行内 KaTeX / 原生 LaTeX 排版升级**、**非白名单本地文件下载/分享**、**多宿主机大标题快切**、**灵动岛停止按钮高对比红边** 及 20 语种 / RTL 精修。
+> 🎉 **Multigravity（反重力智能体移动伴侣）`v1.3.8` 正式发布！**  
+> - **Go 网关 / Hub / Relay / Web**：正式版 `v1.3.8` 同步发布至 GitHub Releases、Homebrew Tap 与 WinGet，新增 **单对话范围可控访客外链分享（零知识 `#g=` 加密 + 一键撤销）**、**Gemini Live 全端音色切换**、**局域网实时听写预览与双通道 LLM 语音润色（#188）**、**`direct_mt` / `openai_mt` 独立翻译协议与 OpenAI 推理模型 `temperature` 自动省略重试（#190）**、**GPT 扩展思考档位子菜单**、**3 款滑屏 Token 战报分享海报** 及 **`/btw` 未读抑制与一键升格独立会话（#169 / #195）**；修复 **Antigravity `2.42+` Orchestrator HTTP 400**、**本地独立对话移入项目静默失效**、**Windows 远程盘拉取文件阻塞 ~50s（#194）** 与浏览器通知生命周期/桌面额度重置文案本地化，并完成全栈安全审计加固（#191 / #192）。  
+> - **Android**：直接下载下方 `Multigravity-v1.3.8.apk`（`versionCode 100`）或在应用内一键覆盖升级，正式上线 **单对话限时外链分享**、**熄屏后台实时语音通话与「媒体高音质」外放模式（#186）**、**按住说话实时听写预览（#188）**、**3 款可滑屏 Token 分享海报**、**原生 Markdown `<details>` 折叠块**、**GPT 思考档位二级子菜单**、**CAD 蓝图图标与下载取消/重试（#194）** 及全 20 语种 RTL 精修。  
+> - **iOS**：`1.3.8 (Build 116)` 已通过审核并在 **[App Store](https://apps.apple.com/app/id6835508934)** 同步上架，带来 **单对话限时外链分享**、**微信风格零延迟「按住说话」与 Gemini Live 音色选择器**、**3 款滑屏 Token 战报海报**、**原生 Markdown `<details>` 折叠块**、**GPT 思考档位二级子菜单**、**`/btw` 底部与顶栏一键升格独立会话（#195）**、**可选悬浮快捷新建按钮与工作区滑屏切换（#189 / #193）**、**小组件凭据迁移共享 Keychain** 及 **>256 MiB 活跃缓存防误删（#185）**。
 >
-> 🎉 **Multigravity（反重力智慧代理行動伴侶）`v1.3.7` 正式發布！**  
-> - **Go 閘道 / Hub / Relay / Web**：正式版 `v1.3.7` 同步發布至 GitHub Releases、Homebrew Tap 與 WinGet，全面適配 **Antigravity `2.42.0` 與 `agy CLI 1.6.0`**，新增自訂 OpenAI 相容語音轉文字（STT）、可配置單檔上傳上限、無客戶端背景自動翻譯標題（#184）、Remote Control 跨機協同與 `/btw` 通知。  
-> - **Android**：下載下方 `Multigravity-v1.3.7.apk`（`versionCode 97`）一鍵覆蓋升級，正式上線 **原生桌面小工具（額度監控 + 活躍會話）**、**平板可選桌面工作台（#173）**、會話內關鍵字搜尋、行內 KaTeX 排版與記憶體最佳化。  
-> - **iOS**：`1.3.7 (Build 112)` 已過審並於 **[App Store](https://apps.apple.com/app/id6835508934)** 同步上架，帶來 **iPad 可選桌面工作台（#173）**、會話內關鍵字搜尋、自訂 STT、LaTeX 排版升級與 20 語種 / RTL 精修。
+> 🎉 **Multigravity（反重力智慧代理行動伴侶）`v1.3.8` 正式發布！**  
+> - **Go 閘道 / Hub / Relay / Web**：正式版 `v1.3.8` 同步發布至 GitHub Releases、Homebrew Tap 與 WinGet，新增**單對話限時訪客外鏈分享**、**Gemini Live 音色切換**、**按住說話即時聽寫預覽與雙通道語音潤飾（#188）**、**獨立翻譯協議與防提示詞洩漏（#190）**、**3 款滑動 Token 戰報海報** 與 **GPT 思考檔位二級子選單**，修復 Antigravity `2.42+` Orchestrator 400、本地獨立對話移入專案失效與 Windows 中繼拉圖卡頓（#194）。  
+> - **Android & iOS**：`Multigravity-v1.3.8.apk`（`versionCode 100`，含熄屏實時語音與媒體高音質外放 `#186`、原生 `<details>` 摺疊、Token 海報與下載取消／重試）與 **[App Store](https://apps.apple.com/app/id6835508934)** `1.3.8 (Build 116)`（零延遲按住說話、Token 海報、`/btw` 一鍵升格獨立對話 `#195`、共享 Keychain 小工具憑證與 20 語種 RTL 補全）同步上線。
 >
-> 🎉 **Multigravity `v1.3.7` is now live!**  
-> - **Go Gateway / Hub / Relay / Web**: `v1.3.7` ships to GitHub Releases, Homebrew Tap, and WinGet with **full Antigravity `2.42.0` & `agy CLI 1.6.0` parity** (`cli-server.json`, `server run`, settings hot-reload, upstream native `/i18n` catalog reuse, local Desktop & CLI permission management without cloud RPCs, Pro-to-Free stale model fallback, and background auto-translation of PC-created titles `#184`), plus **optional custom OpenAI-compatible STT dictation**, **configurable single-file upload limits**, **opt-in Remote Control relay & `/btw` notifications**, and **container/`noexec` self-update detection**.  
-> - **Android**: Download `Multigravity-v1.3.7.apk` (`versionCode 97`) below or upgrade in-app — featuring **native Home Screen AppWidgets (Quota Monitor & Active Chats)**, **opt-in tablet Desktop Workbench view (#173)**, **in-conversation keyword search**, custom STT dictation, non-allowlisted local file download/share, unified inline KaTeX wrapping with offloaded L2 cache & idle WebView reclamation, and 20-locale/RTL polish.  
-> - **iOS**: `1.3.7 (Build 112)` is approved and rolling out on the **[App Store](https://apps.apple.com/app/id6835508934)** — featuring **opt-in iPad Desktop Workbench view (#173)**, **in-conversation keyword search**, custom STT dictation, configurable upload limits, unified inline KaTeX & native LaTeX block spacing, non-allowlisted local file download/share, multi-host title quick-switch, high-contrast Live Activity Stop button, and 20-locale/RTL polish.
+> 🎉 **Multigravity `v1.3.8` is now live!**  
+> - **Go Gateway / Hub / Relay / Web**: `v1.3.8` ships to GitHub Releases, Homebrew Tap, and WinGet with **scoped single-conversation guest share links (zero-knowledge `#g=` encryption & one-tap revoke)**, **cross-platform Gemini Live voice picker (#186)**, **hold-to-talk live LAN STT preview & dual-channel speech polish (#188)**, **explicit `direct_mt` / `openai_mt` translation protocols & automatic OpenAI `temperature` omission retry (#190)**, **nested GPT extended effort submenu (`None`–`Ultra`)**, **3-style swipeable Token Usage Share Posters**, and **`/btw` unread suppression & promote-to-standalone actions (#169 / #195)** — plus fixes for **Antigravity `2.42+` Orchestrator HTTP 400**, **local standalone move-to-project verification**, **Windows remote-drive `/api/v1/files/raw` blocking (#194)**, browser notification lifetimes & Desktop quota status localization, and full-stack security hardening (#191 / #192).  
+> - **Android**: Download `Multigravity-v1.3.8.apk` (`versionCode 100`) below or upgrade in-app — featuring **scoped guest share links**, **screen-off Live Voice calls & Media Audio speaker mode (#186)**, **hold-to-talk live dictation preview (#188)**, **3-style swipeable Token Posters**, **native collapsible Markdown `<details>` blocks**, **nested GPT effort submenu**, **CAD blueprint icons & download cancel/retry (#194)**, and 20-language RTL polish.  
+> - **iOS**: `1.3.8 (Build 116)` is approved and rolling out on the **[App Store](https://apps.apple.com/app/id6835508934)** — featuring **scoped guest share links**, **zero-latency UIKit hold-to-talk bar & Gemini Live voice picker**, **3-style swipeable Token Posters**, **native collapsible `<details>` blocks**, **nested GPT effort submenu**, **direct `/btw` Promote-to-Standalone footer & menu actions (#195)**, **opt-in Quick New Chat button & swipeable workspace picker (#189 / #193)**, **shared Keychain widget credentials**, and **>256 MiB active cache protection (#185)**.
 >
-> 🎉 **Multigravity `v1.3.7` 正式リリース！**  
-> - **Go ゲートウェイ / Hub / Relay / Web**：**Antigravity `2.42.0`・`agy CLI 1.6.0` 完全対応**（`cli-server.json`・`server run`・設定ホットリロード・ネイティブ `/i18n` 辞書再利用・PC 新規タイトル自動翻訳 `#184`・Pro→Free モデル自動フォールバック）、カスタム OpenAI 互換 STT 音声入力、単一ファイルアップロード上限設定、Remote Control 中継と `/btw` 通知を収録。  
-> - **Android**：`Multigravity-v1.3.7.apk`（`versionCode 97`）でワンタップ更新（**ネイティブホーム画面ウィジェット：クォータ監視＆アクティブ会話**、**タブレット向けデスクトップワークベンチ `#173`**、会話内キーワード検索、KaTeX 折り返し・WebView メモリ最適化）。  
-> - **iOS**：`1.3.7 (Build 112)` が **[App Store](https://apps.apple.com/app/id6835508934)** にて配信開始（**iPad デスクトップワークベンチ `#173`**、会話内検索、カスタム STT、LaTeX レイアウト改善、20 言語・RTL 仕上げ）。
+> 🎉 **Multigravity `v1.3.8` 正式リリース！**  
+> - **Go ゲートウェイ / Hub / Relay / Web**：**単一会話の期間限定ゲスト共有リンク**、**Gemini Live 音声ピッカー（#186）**、**長押し音声入力のリアルタイムプレビュー＆発話仕上げ（#188）**、**`direct_mt` / `openai_mt` 翻訳プロトコル（#190）**、**GPT 拡張推論サブメニュー**、**3 スタイル Token ポスター**、**`/btw` 独立昇格＆未読同期（#169 / #195）** を搭載し、Antigravity `2.42+` Orchestrator 400・ローカル会話移動・Windows リモートドライブ遅延（#194）を修正。  
+> - **Android & iOS**：`Multigravity-v1.3.8.apk`（`versionCode 100`、画面オフ音声通話＆メディア高音質スピーカー `#186`、ネイティブ `<details>` 折りたたみ）と **[App Store](https://apps.apple.com/app/id6835508934)** `1.3.8 (Build 116)`（低遅延長押し入力、Token ポスター、ウィジェット認証情報の共有 Keychain 移行、20 言語 RTL 改善）が同時配信開始。
 >
-> 🎉 **Multigravity `v1.3.7` yayında!**  
-> - **Go Ağ Geçidi / Hub / Relay / Web**: **Antigravity `2.42.0` ve `agy CLI 1.6.0` tam uyumluluğu**, isteğe bağlı özel OpenAI uyumlu STT dikte motoru, yapılandırılabilir tek dosya yükleme sınırı, arka planda PC başlığı çevirisi (`#184`) ve Remote Control `/btw` bildirimleri.  
-> - **Android & iOS**: `Multigravity-v1.3.7.apk` (`versionCode 97`, **Ana Ekran Widget'ları: Kota Monitörü & Aktif Sohbetler** ve tablet masaüstü çalışma alanı `#173`) ile **[App Store](https://apps.apple.com/app/id6835508934)** `1.3.7 (Build 112)` (iPad masaüstü çalışma alanı `#173`, sohbet içi arama, KaTeX iyileştirmeleri ve 20 dil/RTL cilası) yayında.
+> 🎉 **Multigravity `v1.3.8` yayında!**  
+> - **Go Ağ Geçidi / Hub / Relay / Web**: **Tek sohbetlik süreli sıfır-bilgili misafir paylaşım bağlantıları**, **Gemini Live ses seçici (#186)**, **bas-konuş canlı LAN STT önizleme & konuşma düzeltme (#188)**, **özel `direct_mt` / `openai_mt` çeviri protokolleri (#190)**, **GPT düşünme seviyesi alt menüsü**, **3 stilli Token paylaşım posterleri** ve **Antigravity `2.42+` Orchestrator 400 / proje taşıma / Windows dosya gecikmesi (#194)** düzeltmeleri.  
+> - **Android & iOS**: `Multigravity-v1.3.8.apk` (`versionCode 100`, ekran kapalıyken sesli görüşme & Medya Sesi hoparlör modu `#186`, yerel `<details>` blokları) ve **[App Store](https://apps.apple.com/app/id6835508934)** `1.3.8 (Build 116)` (sıfır gecikmeli bas-konuş çubuğu, `/btw` tek dokunuşla yükseltme `#195`, paylaşımlı Keychain widget güvenliği ve 20 dil RTL cilası) yayında.
 
 ---
 
 ## 🇨🇳 简体中文更新说明
 
-> 💡 **Android 升级说明**：`v1.3.7`（`versionCode 97`）沿用自 `v1.2.7` 起启用的独立私有正式签名（SHA-256: `79:D8:15:B5:05:C1:81:44:AE:72:E7:30:38:02:43:A6:5B:FD:C6:3D:5E:13:4E:77:70:EB:3D:90:2D:35:5C:A9`）。当前为 `v1.2.7`～`v1.3.6` 或 `v1.3.7-beta.*` 的用户可直接在 App 内「设置 → 关于 → 版本」一键覆盖升级（测试版用户将自动平滑切回正式版通道）。  
-> 💡 **网关 CLI 升级**：正式版用户运行 `mgy update`（Homebrew 用户 `brew upgrade mgy`，WinGet 用户 `winget upgrade GHSaiMo.Multigravity`）；此前切至 `v1.3.7-beta.*` 的用户运行 `mgy update` 即可无缝切回 `v1.3.7` 正式版。
+> 💡 **Android 升级说明**：`v1.3.8`（`versionCode 100`）沿用自 `v1.2.7` 起启用的独立私有正式签名（SHA-256: `79:D8:15:B5:05:C1:81:44:AE:72:E7:30:38:02:43:A6:5B:FD:C6:3D:5E:13:4E:77:70:EB:3D:90:2D:35:5C:A9`）。当前为 `v1.2.7`～`v1.3.7` 或 `v1.3.8-beta.*` 的用户可直接在 App 内「设置 → 关于 → 版本」一键覆盖升级（测试版用户将自动平滑切回正式版通道）。  
+> 💡 **网关 CLI 升级**：正式版用户运行 `mgy update`（Homebrew 用户 `brew upgrade mgy`，WinGet 用户 `winget upgrade GHSaiMo.Multigravity`）；此前切至 `v1.3.8-beta.*` 的用户运行 `mgy update` 即可无缝切回 `v1.3.8` 正式版。
 
-### 🛰️ Antigravity `2.42.0` & `agy CLI 1.6.0` 全端深度适配
+### 🔗 单对话范围可控访客外链分享（Go / Web / iOS / Android）
 
-- **Antigravity `2.42.0` 协议与桌面 Web 对齐**：全面跟进 Antigravity `2.42.0` 协议变化、桌面网页端与客户端 UI 能力对齐，复用上游原生 `/i18n` 多语词典并提供安全回退。
-- **Antigravity CLI `1.6.0` 完整兼容**：支持 `cli-server.json` 服务发现、`agy server run` 托管模式与配置热重载；本地桌面端与 `agy CLI` 权限管理改为纯本地闭环，不依赖云端 RPC。
-- **Pro 降级 Free 套餐自动模型回退**：检测到账号配额层从 Pro 降级至 Free 时自动切回当前可用模型，避免残留陈旧模型 ID 导致发送报错。
-- **后台自动翻译电脑端新建标题（Fixes #184）**：即使手机端未保持在线连接，网关也会在后台为电脑端新创建的对话自动翻译标题。
-- **上游安全清洗**：清理上游语言服务敏感请求头，移除废弃 CloudCode 死代码与 `mgy-client` 标记。
+- **零知识分段外链与严格安全边界**：新增内存态 fail-closed 访客会话存储，仅授权单个指定对话并按起始消息索引（`fromStepIndex`）硬截断与脱敏更早内容；解密密钥仅存于 URL `#g=` Fragment（AES-256-GCM 零知识传输，不经中继落盘）；支持只读与协作实时切换（只读升协作需宿主二次确认）、访客提问独立排队、宿主审批直达推送、到期 +2h 自动收紧续期与 12h 过期宽限重连。
+- **全端原生分享控制与零存储访客页**：Web 端提供纯内存零 `localStorage` `/share` 访客页；Web / iOS / Android 均在消息菜单「分享长图」下方新增「从此处分享对话」（活跃分享中自动隐藏防重复），配备有效期弹窗、单行倒计时控制栏（一键复制/撤销）、起点分割线与 Auto/Turbo 风险确认门禁。
 
-### 📱 移动端效率大升级：Android 桌面小组件、平板桌面工作台、会话内搜索与自定义 STT
+### 🎙️ 微信风格「按住说话」、双通道语音润色与 Gemini Live 升级（#186 / #188）
 
-- **Android 原生桌面小组件（Home Screen AppWidgets）**：新增 **额度监控（Quota Monitor）** 与 **活跃会话（Active Chats）** 两款原生桌面小组件，在手机主屏即可随时一眼掌握剩余额度与正在运行的任务。
-- **iPad & Android 平板可选桌面工作台视图（#173）**：在宽屏平板上按需开启内置回环代理的桌面工作台视图，完整对齐深浅色主题、语言同步、RTL 布局与自适应顶栏，并加固回环代理客户端 `SocketException` / `Broken pipe` 防护与 HTTP `503` 竞态处理。
-- **会话内关键词搜索（iOS / Android）**：在大纲导航抽屉内新增当前对话关键词检索，长会话中秒定位关键讨论与代码片段。
-- **可选自定义 OpenAI 兼容语音转文字（STT）引擎**：全端（网关 / 桌面 / Web / iOS / Android）支持按需配置自定义 OpenAI 兼容 STT 接口，并在「保存并测试」中清晰格式化上游 `401/403/429/456` JSON 报错。
-- **可配置单文件上传上限 & 非白名单本地文件下载分享**：全端支持自定义单文件上传大小上限；iOS / Android 支持直接下载与分享 `.conf` 等非白名单扩展名本地文件链接。
-- **高频交互打磨**：
-  - 多宿主机场景下点击主界面大标题即可快捷展开宿主机切换菜单（保留 10 连击彩蛋）；
-  - iOS 灵动岛「停止」按钮升级高对比红色描边，提升紧急中断操作辨识度；
-  - Remote Control 新增 `MGY_INCLUDE_REMOTE_CONTROL` 可选中继开关（带僵尸守卫与 Schema 探测）、显示对端宿主机徽章、隔离跨网关摘要防重复告警，并开启 `/btw` 旁路追问完成通知。
+- **微信风格「按住说话」与实时听写预览（感谢 @shenxianmq #188 + 全端拉齐）**：全端支持渐进式「按住说话」听写模式（iOS 采用 UIKit 零延迟触控栏）、局域网实时语音转写流式预览、自定义热词、句末双通道 LLM 语音润色、句尾标点控制与听写安全防护；消除语音切换按钮图标残影并在通话中保持左侧麦克风按钮稳定挂载。
+- **全端 Gemini Live 音色选择器（#186）**：新增 `/gateway/voice/settings` 接口同步本机 `~/.gemini/config/config.json`，支持在 Web、iOS、Android 设置与语音通话卡片即时切换官方音色（`Arlo / Cleo / Finn / Fola / Gero / Lora / Neno / Olin / Tari` 并兼容上游新增音色）。
+- **Android 熄屏后台实时通话与「媒体高音质」外放模式（#186）**：加固 `VoiceCallForegroundService` 与锁屏通知栏控制，支持熄屏/锁屏持续实时对话；新增外放「媒体高音质」模式（搭配播放头回声门控、轻点波形随时打断、连接蓝牙耳机自动回退通话模式）。
 
-### 📐 LaTeX / KaTeX 排版、20 语种 / RTL 精修与全栈稳定性
+### ✨ 视觉与交互效率大升级：Token 战报海报、GPT 子菜单、`<details>` 与 `/btw`（#169 / #189 / #193 / #195）
 
-- **行内 KaTeX 与原生 LaTeX 块级排版统一（iOS / Android）**：统一行内公式渲染、支持超长公式自动换行、归一化公式字号并采用原生块级间距；Android 端加固离屏 WebView 渲染、将 KaTeX L2 磁盘缓存读卸载至后台线程并自动回收空闲 WebView，显著降低长会话内存占用。
-- **容器 / `noexec` 自更新诊断升级**：网关与 Hub 自动识别 Docker 容器、bind-mount 或 `noexec` 挂载导致的自更新受限场景，快速失败并给出准确升级指引；统一 iOS 更新确认弹窗体验。
-- **20 语种 & RTL（阿拉伯语 / 希伯来语）全端全面精修**：
-  - 清除 Web / Android / iOS 残留 CJK 泄漏、未翻译标签与非 CJK 标点，补全网关直连路由、轨迹/记忆/权限及自更新报错的 20 语种本地化；
-  - 修复 iOS / Web RTL 滑动选择器拖拽方向、方向图标、阿拉伯语西式数字、KaTeX 双向隔离、平板/手机胶囊挤压与窄边栏徽章重叠；
-  - 恢复 Web 工作流编辑器与 Tools/Tasks/SSH 面板缺失样式；全端补齐单问题交互卡片 `questions[0]` 选项回退。
-- **更多稳定性加固与架构模块化**：
-  - 保留独立提升后旁路会话的自定义标题与独立态；Android 隔离跳过按钮无障碍文本防第三方跳过软件误触；iOS 防止异常输入触发 Safari 逃逸；网关优雅停机时安全停止防抖刷新定时器；
-  - 完成 Go / iOS / Android / Web 全栈超大源码文件的模块化拆分重构（零行为回归）。
+- **三款可滑屏切换的 Token 战报分享海报（Web / iOS / Android）**：全端新增 3 套视觉风格可左右滑屏切换的 Token 用量海报分享面板，覆盖 20 语种本地化、对齐非中文单位与 IDE/CLI 占比并修复 Android 预览缩放与白边。
+- **GPT 扩展思考档位二级子菜单收敛（Go / Web / iOS / Android）**：将 GPT 模型扩展思考强度（`None` ~ `Ultra`）统一折叠进模型选择器的二级子菜单，大幅精简顶层列表。
+- **原生 Markdown `<details>` 折叠块（iOS / Android）**：手机端原生支持默认收起并点击展开/折叠 Markdown `<details>` 内容块。
+- **`/btw` 旁路追问升格独立会话与未读对齐（#169 / #195）**：侧边追问期间抑制主会话误报未读红点，并在最新 `/btw` 回复底部操作栏、长按菜单与顶栏菜单直接提供一键「转为独立对话」入口（升格后恢复完整已读/未读同步）。
+- **iOS 快捷体验打磨（#189 / #193）**：新增可选可拖拽「快捷新建对话」悬浮钮（默认关闭，可在设置开启）、工作区滑屏选择器与同工作区继承、建议轻点即发与首页项目聚合开关、支持 `conversation://` 跳转链接；修复聊天顶栏标题居中、悬浮毛玻璃 Safari 顶栏与 `WeeklyPaceDetailSheet` 遮挡导航标题问题。
+- **CAD（`.dwg` / `.dxf`）蓝图图标与统一紧凑文件交付面板**：全端新增 CAD 图纸专属蓝图图标识别，重构文件交付弹窗为紧凑统一风格。
+
+### 🛠️ Antigravity `2.42+` 兼容、独立翻译协议与全栈安全加固（#185 / #187 / #190 / #191 / #192 / #194）
+
+- **Antigravity `2.42+` 关键兼容性修复**：
+  - **Orchestrator HTTP 400 修复**：对齐 `2.42+` 新角色配置并跳过已下线执行器枚举；
+  - **本地独立对话「移至项目」防静默失效**：新增迁移结果回读校验、`project_id` 规范化与缓存/摘要流同步，杜绝“前端提示生效、刷新退回原位”。
+- **独立翻译协议（`direct_mt` / `openai_mt`）、推理模型 `temperature` 兼容与「猜你想问」净化（#187 / #190）**：
+  - 引入显式 `direct_mt` 与分类式 `openai_mt` 翻译通道拦截提示词泄漏与占位符损坏；
+  - OpenAI 兼容接口遇到锁定 `temperature` 的推理模型返回 `400/422` 时自动省略 `temperature` 重试并缓存回退；
+  - 「猜你想问」跳过纯翻译专用模型并清洗乱码/泄漏建议。
+- **Windows 文件下载防阻塞、大文件缓存保护与额度稳定性（#185 / #194）**：
+  - Windows 网关通过 `GetDriveTypeW` 跳过 UNC/远程/未挂载盘符消除 `/api/v1/files/raw` 长阻塞，补齐分阶段耗时日志，并为 iOS / Android 下载新增文件名展示、显式「取消」与失败「重试」（#194）；
+  - iOS `DocumentCacheManager` 保护活跃与刚保存的 >256 MiB 大文件免被清理（#185）；保留文件路径字面 `#`、二进制文本预览返回 HTTP `415`、Linux 识别 `antigravity-app` 二进制；
+  - 修复瞬态空额度响应误清额度栏与误锁 5 分钟节流；审批通知按资源指纹精准去重；修复 iOS 灵动岛单波浪号 `~` 误转删除线；优化浏览器通知生命周期/切回标签自动清理及桌面端额度重置文案 20 语本地化。
+- **全栈安全审计、性能与 20 语种/RTL 补全（#191 / #192）**：
+  - iOS 小组件凭据由 App Group JSON 迁移至共享 Keychain 访问组；全方位加固访客外链隔离、TrustLAN / Fake-IP SSRF、E2EE 内存预算与帧边界、Windows 远程路径、Web `agent-embed` 桥接与 iOS/Android 回环代理/WebView 安全边界；
+  - 降低网关空闲 CPU、单调递增 `attentionRev`、macOS LaunchAgent 启用 `Interactive` 进程类型、异步历史同步前校验活跃上游端口，消除跨端音频/下载/切会话竞态并补齐全端 20 语种与 RTL 排版。
 
 ### 📦 全端版本对照
 
-- **桌面/服务端网关 `mgy`**：`1.3.7`（GitHub Releases / Homebrew Tap / WinGet 自动同步）
-- **Android**：`1.3.7`（`versionCode 97`，固定私有正式签名，含原生额度/会话桌面小组件、平板可选桌面工作台、会话内搜索、自定义 STT 与 KaTeX/WebView 内存优化）
-- **iOS**：`1.3.7`（Build `112`，App Store 已过审上架，最低支持 **iOS 17.0+**，含 iPad 可选桌面工作台、会话内搜索、自定义 STT、LaTeX 排版升级与 20 语种 RTL 精修）
-- **Web / PWA**：Service Worker `v210`（20 语种 + 上游原生 `/i18n` 词典复用）
+- **桌面/服务端网关 `mgy`**：`1.3.8`（GitHub Releases / Homebrew Tap / WinGet 自动同步）
+- **Android**：`1.3.8`（`versionCode 100`，固定私有正式签名，含单对话外链分享、熄屏语音与媒体高音质外放、按住说话预览、3 款 Token 海报、原生 `<details>` 与下载取消/重试）
+- **iOS**：`1.3.8`（Build `116`，App Store 已过审上架，最低支持 **iOS 17.0+**，含单对话外链分享、零延迟按住说话、Gemini Live 音色选择器、3 款 Token 海报、原生 `<details>`、`/btw` 快捷升格、共享 Keychain 小组件与 20 语种 RTL 精修）
+- **Web / PWA**：Service Worker `v222`（20 语种 + 零存储 `/share` 访客页 + 浏览器通知生命周期清理）
 
 ---
 
 ## 🇭🇰🇹🇼 繁體中文更新說明
 
-> 💡 **Android 升級說明**：`v1.3.7`（`versionCode 97`）沿用獨立私有正式簽章（SHA-256: `79:D8:15:B5:...35:5C:A9`），舊版或 `v1.3.7-beta.*` 測試版用戶均可於 App 內「設定 → 關於 → 版本」一鍵覆蓋升級。
+> 💡 **Android 升級說明**：`v1.3.8`（`versionCode 100`）沿用獨立私有正式簽章（SHA-256: `79:D8:15:B5:...35:5C:A9`），舊版或 `v1.3.8-beta.*` 測試版用戶均可於 App 內「設定 → 關於 → 版本」一鍵覆蓋升級。
 
-- 🛰️ **Antigravity `2.42.0` & `agy CLI 1.6.0` 完整適配**：支援 `cli-server.json`、`server run`、設定熱重載、原生 `/i18n` 詞典複用、本機權限管理、Pro 降級 Free 自動模型回退與背景自動翻譯電腦端標題（#184）。
-- 📱 **行動端生產力升級**：Android 新增**原生桌面小工具（額度監控 + 活躍會話）**；iPad 與 Android 平板新增**可選桌面工作台（#173）**；iOS/Android 新增**會話內關鍵字搜尋**、**非白名單本機檔案下載分享**，全端支援**自訂 OpenAI 相容 STT** 與**可配置單檔上傳上限**。
-- 📐 **排版、多語與穩定性**：統一 iOS/Android 行內 KaTeX 自動換行與原生 LaTeX 區塊間距並最佳化 Android WebView 記憶體；新增 Remote Control 可選中繼與 `/btw` 通知、容器/`noexec` 自更新診斷，全面精修 20 語種與 RTL 介面。
+- 🔗 **單對話限時訪客外鏈分享**：支援從任意訊息生成零知識 `#g=` 加密外鏈，即時切換唯讀／協作、一鍵續期與撤銷。
+- 🎙️ **語音與聽寫全面升級（#186 / #188）**：新增微信風格「按住說話」（iOS 零延遲觸控列）、區網即時聽寫預覽、句末雙通道語音潤飾與全端 Gemini Live 音色切換；Android 強化熄屏背景語音並新增「媒體高音質」外放模式。
+- ✨ **海報、子選單與互動打磨（#169 / #189 / #193 / #195）**：新增 3 款滑動 Token 戰報海報、GPT 擴展思考檔位二級子選單、iOS/Android 原生 `<details>` 摺疊區塊、`/btw` 最新回覆底部一鍵升格獨立對話與未讀對齊，以及 iOS 可選快捷新建與工作區滑動切換。
+- 🛠️ **相容性與全棧安全加固（#185 / #187 / #190 / #191 / #192 / #194）**：修復 Antigravity `2.42+` Orchestrator 400、本地獨立對話移入專案失效、Windows 遠端磁碟下載阻塞（並新增取消／重試）與 OpenAI `temperature` 400 自動重試；iOS 小工具憑證遷移至共享 Keychain、保護 >256 MiB 活躍快取並補齊 20 語種／RTL 細節。
 
 ---
 
 ## 🇺🇸 English Release Notes
 
-> 💡 **Android Upgrade Note**: `v1.3.7` (`versionCode 97`) uses the same private release signing key introduced in `v1.2.7` (SHA-256: `79:D8:15:B5:05:C1:81:44:AE:72:E7:30:38:02:43:A6:5B:FD:C6:3D:5E:13:4E:77:70:EB:3D:90:2D:35:5C:A9`). Users on `v1.2.7`–`v1.3.6` or `v1.3.7-beta.*` can upgrade seamlessly in-app via **Settings → About → Version** (beta installs return to Stable automatically).  
-> 💡 **Gateway CLI Upgrade**: Run `mgy update` (Homebrew: `brew upgrade mgy`, WinGet: `winget upgrade GHSaiMo.Multigravity`). Beta users can also run `mgy update` to transition seamlessly back to `v1.3.7` Stable.
+> 💡 **Android Upgrade Note**: `v1.3.8` (`versionCode 100`) uses the same private release signing key introduced in `v1.2.7` (SHA-256: `79:D8:15:B5:05:C1:81:44:AE:72:E7:30:38:02:43:A6:5B:FD:C6:3D:5E:13:4E:77:70:EB:3D:90:2D:35:5C:A9`). Users on `v1.2.7`–`v1.3.7` or `v1.3.8-beta.*` can upgrade seamlessly in-app via **Settings → About → Version** (beta installs return to Stable automatically).  
+> 💡 **Gateway CLI Upgrade**: Run `mgy update` (Homebrew: `brew upgrade mgy`, WinGet: `winget upgrade GHSaiMo.Multigravity`). Beta users can also run `mgy update` to transition seamlessly back to `v1.3.8` Stable.
 
-### 🛰️ Full Antigravity `2.42.0` & `agy CLI 1.6.0` Parity
+### 🔗 Single-Conversation Scoped Guest Share Links (Go / Web / iOS / Android)
 
-- **Antigravity `2.42.0` Protocol, Desktop Web & UI Parity**: Updated Gateway and all mobile/Web clients for Antigravity `2.42.0`, reusing upstream native Antigravity `/i18n` catalogs with safe fallback.
-- **Antigravity CLI `1.6.0` Support**: Adapted discovery and runtime management to `cli-server.json`, `agy server run`, and live settings hot-reload; manages local Desktop & `agy CLI` permissions directly without cloud RPC dependencies.
-- **Automatic Pro-to-Free Model Fallback**: Detects tier downgrades and automatically falls back from stale Pro-only models so prompts keep working cleanly.
-- **Background PC Title Auto-Translation (Fixes #184)**: Automatically translates desktop-created conversation titles in the background even when no mobile client is connected.
-- **Upstream Security Hygiene**: Sanitized upstream Language Server headers and removed deprecated CloudCode dead code and `mgy-client` tags.
+- **Zero-Knowledge Scoped Sharing with Fail-Closed Boundaries**: Added an ephemeral fail-closed `GuestShareStore` scoped strictly to a single conversation with hard `fromStepIndex` history slicing/redaction and `#g=` URL-fragment AES-256-GCM encryption keys (never persisted on any relay); supports isolated guest prompt queuing, direct host approval push, live read-only/collaborate switching (with elevated host confirmation), auto-strict +2h renewal, and a 12h expiry reconnect grace window.
+- **Native Host Controls & Zero-Storage Guest Web View**: Added an in-memory `/share` guest web view (zero `localStorage`) alongside native **"Share conversation from here"** controls across Web, iOS, and Android (hidden while already actively shared) with TTL modal, compact live countdown bar (Copy/Revoke), start-anchor divider, and Auto/Turbo risk confirmation gate.
 
-### 📱 Mobile Productivity Upgrades: Android Widgets, Tablet Desktop Workbench, In-Chat Search & Custom STT
+### 🎙️ Hold-to-Talk Dictation, Dual-Channel Speech Polish & Gemini Live Upgrades (#186 / #188)
 
-- **Native Android Home Screen AppWidgets**: Added **Quota Monitor** and **Active Chats** native Android AppWidgets so you can check remaining quotas and active coding tasks right from your Home Screen.
-- **Opt-In Tablet Desktop Workbench View (iPad & Android Tablets, #173)**: Switch on demand to the full Desktop Workbench via a local loopback proxy with dark/light theme parity, locale sync, RTL support, adaptive embed bar, and hardened `SocketException` / HTTP `503` recovery.
-- **In-Conversation Keyword Search (iOS & Android)**: Search messages by keyword directly inside the Outline Navigator sheet to jump straight to relevant turns in long sessions.
-- **Optional Custom OpenAI-Compatible STT Dictation**: Configure a custom OpenAI-compatible speech-to-text endpoint across Gateway, Desktop, Web, iOS, and Android, with clean HTTP `401/403/429/456` JSON error formatting in **Save & Test**.
-- **Configurable Upload Limit & Non-Allowlisted Local File Download/Share**: Customize the single-file upload limit across all clients; iOS and Android now support downloading and sharing non-allowlisted local file links such as `.conf`.
-- **Everyday Ergonomics & Remote Control**:
-  - Tap the large multi-host header title on mobile to open the host switcher dropdown (preserving the 10-tap easter egg);
-  - Added a crisp high-contrast red border to the iOS Live Activity Stop button;
-  - Added `MGY_INCLUDE_REMOTE_CONTROL` opt-in relay switch with zombie guard and schema probe, peer host badges, deduplicated cross-gateway alerts, and `/btw` side-question completion notifications.
+- **WeChat-Style Hold-to-Talk & Live LAN STT Preview (thanks @shenxianmq, #188)**: Added progressive hold-to-talk dictation across all clients (zero-latency UIKit touch bar on iOS), live LAN STT streaming preview, custom hotwords, end-of-utterance dual-channel LLM speech refinement, trailing punctuation controls, and dictation safety guards; eliminated voice toggle icon ghosting and kept the left mic button stably mounted during live voice calls.
+- **Cross-Platform Gemini Live Voice Picker (#186)**: Added `/gateway/voice/settings` synced with local `~/.gemini/config/config.json` so Web, iOS, and Android users can switch Gemini Live voices (`Arlo`, `Cleo`, `Finn`, `Fola`, `Gero`, `Lora`, `Neno`, `Olin`, `Tari`, plus future upstream voices) directly from Settings or the live voice card.
+- **Android Screen-Off Live Calls & Media Speaker Audio Mode (#186)**: Hardened `VoiceCallForegroundService` and lock-screen controls for uninterrupted screen-off calls, and added **Media Audio** speaker playback with playback-head echo gating (tap waveform to interrupt, automatic Bluetooth headset fallback).
 
-### 📐 LaTeX / KaTeX Rendering, 20-Locale & RTL Polish, and Full-Stack Hardening
+### ✨ Visual & Productivity Upgrades: Token Posters, GPT Submenu, `<details>` & `/btw` (#169 / #189 / #193 / #195)
 
-- **Unified Inline KaTeX & Native LaTeX Block Spacing (iOS & Android)**: Unified inline math rendering with long-formula wrapping, normalized sizing, and native block spacing; hardened Android offscreen WebView rendering, offloaded KaTeX L2 disk cache reads off the main thread, and added idle WebView reclamation.
-- **Container / Bind-Mount / `noexec` Self-Update Diagnostics**: Automatically detects environments where in-place binary self-update is restricted and surfaces actionable guidance, plus unified the iOS update confirmation dialog.
-- **Comprehensive 20-Locale & RTL (Arabic / Hebrew) Polish**:
-  - Eliminated remaining CJK leaks, untranslated labels, and non-CJK punctuation across Web, iOS, and Android, and localized direct proxy, trajectory/memory/permission, and self-update errors across all 20 languages;
-  - Fixed RTL slide-picker dragging, directional icons, Arabic Western digits, KaTeX bidi isolation, tablet/phone pill crushing, narrow-sidebar badge overlap, missing Web Workflows/Tools/Tasks/SSH CSS, and single-question `questions[0]` fallback across all clients.
-- **Reliability & Codebase Modularization**:
-  - Preserved custom titles and standalone state on promoted `/btw` conversations; isolated Android skip-button accessibility text from third-party ad-skippers; prevented iOS monkey/edge inputs from escaping into Safari; guarded debounced cache flushes and stopped timers cleanly on Gateway shutdown;
-  - Completed full-stack modular refactoring of oversized Go, iOS, Android, and Web source files with zero behavioral regressions.
+- **3-Style Swipeable Token Usage Share Posters (Web / iOS / Android)**: Added a 3-style swipeable Token Poster share sheet across all clients in 20 languages with aligned non-Chinese token units, IDE/CLI ratio display, sealed opaque backgrounds, and Android preview scaling fixes.
+- **Nested GPT Extended Effort Submenu (Go / Web / iOS / Android)**: Folded extended GPT reasoning effort tiers (`None` through `Ultra`) into a clean submenu inside the model picker across all four clients.
+- **Native Collapsible Markdown `<details>` Blocks (iOS / Android)**: Native tap-to-expand/collapse Markdown `<details>` rendering directly inside mobile chat bubbles.
+- **`/btw` Promote-to-Standalone & Unread Alignment (#169 / #195)**: Suppressed false unread badges on `/btw` side questions, added direct **Promote to Standalone** actions on the latest `/btw` reply footer plus context/toolbar menus across Web, iOS, and Android, and restored full unread sync after promotion.
+- **iOS Ergonomics & File UI Polish (#189 / #193)**: Added an opt-in draggable Quick New Chat button (off by default), swipeable workspace picker with same-workspace inheritance, tap-to-send suggestion & home project-aggregation toggles, `conversation://` link support, floating glass Safari header, centered chat title, and `WeeklyPaceDetailSheet` overlap fix; added CAD (`.dwg`/`.dxf`) blueprint icons and unified compact file delivery sheets across all clients.
+
+### 🛠️ Antigravity `2.42+` Compatibility, Explicit Translation Channels & Full-Stack Hardening (#185 / #187 / #190 / #191 / #192 / #194)
+
+- **Antigravity `2.42+` Compatibility Fixes**:
+  - **Orchestrator HTTP 400 Fix**: Aligned with Antigravity `2.42+` orchestrator roles and skipped retired byID executors;
+  - **Local Standalone Move-to-Project Verification**: Verifies conversation-to-project moves after upstream execution and rejects silent local no-ops, with normalized `project_id` and cache/summary stream sync.
+- **Explicit Translation Channels (`direct_mt` / `openai_mt`), OpenAI `temperature` Retry & Next-Prompt Guards (#187 / #190)**:
+  - Added explicit `direct_mt` and categorized `openai_mt` translation channels that block prompt leaks and placeholder corruption;
+  - Automatically omits `temperature` and caches fallback when OpenAI-compatible reasoning models reject `temperature` with HTTP `400/422`;
+  - Skipped translation-only models in Next-Prompt suggestions and sanitized garbled/leaked outputs.
+- **Windows Remote-Drive Unblocking, >256 MiB Cache Protection & Quota/Notification Polish (#185 / #194)**:
+  - Skipped Windows UNC/remote/unmounted drives via `GetDriveTypeW` during `/api/v1/files/raw` checks (eliminating ~50s blocks), added stage timing diagnostics, and wired filename display plus explicit Cancel/Retry into iOS & Android downloads (#194);
+  - Protected active and recently saved >256 MiB iOS cached files from premature eviction (#185); preserved literal `#` file paths, returned HTTP `415` on binary text previews, and added Linux `antigravity-app` binary detection;
+  - Preserved valid quota state across transient empty responses, fingerprinted approval notifications by resource, escaped single tildes in iOS Live Activity, added browser notification auto-dismiss/tab-focus cleanup, and localized Desktop Web quota reset status labels across all 20 languages.
+- **Full-Stack Security Audit, Performance & 20-Language RTL Polish (#191 / #192)**:
+  - Migrated iOS widget credentials from App Group JSON to a shared Keychain access group; hardened guest share isolation, TrustLAN & Fake-IP SSRF checks, E2EE memory budgets/framing, Windows remote paths, Web `agent-embed` bridge, and iOS/Android loopback proxy/WebView boundaries;
+  - Reduced idle gateway CPU, added monotonic `attentionRev`, `Interactive` macOS LaunchAgent scheduling, active-port verification before async historical sync, audio/download/switch race fixes, and complete 20-language RTL refinements.
 
 ### 📦 Version Alignment
 
-- **Gateway `mgy`**: `1.3.7` (auto-synced to Homebrew Tap & WinGet)
-- **Android**: `1.3.7` (`versionCode 97`, private release signing key, native Quota/Chats Home Screen AppWidgets, opt-in tablet Desktop Workbench, in-chat search, custom STT, KaTeX/WebView memory optimization)
-- **iOS**: `1.3.7` (Build `112`, approved & rolling out on App Store, **iOS 17.0+**, opt-in iPad Desktop Workbench, in-chat search, custom STT, LaTeX upgrades, 20-locale/RTL polish)
-- **Web / PWA**: Service Worker `v210` (20 languages + upstream native `/i18n` catalog reuse)
+- **Gateway `mgy`**: `1.3.8` (auto-synced to Homebrew Tap & WinGet)
+- **Android**: `1.3.8` (`versionCode 100`, private release signing key, scoped guest share links, screen-off Live Voice & Media Audio speaker mode, hold-to-talk preview, 3-style Token Posters, native `<details>`, download cancel/retry)
+- **iOS**: `1.3.8` (Build `116`, approved & rolling out on App Store, **iOS 17.0+**, scoped guest share links, zero-latency hold-to-talk bar, Gemini Live voice picker, 3-style Token Posters, native `<details>`, `/btw` quick promote, shared Keychain widgets, 20-locale RTL polish)
+- **Web / PWA**: Service Worker `v222` (20 languages + zero-storage `/share` guest page + browser notification lifecycle cleanup)
 
 ---
 
 ## 🇯🇵 日本語リリースノート
 
-> 💡 **Android アップグレードのご案内**：`v1.3.7`（`versionCode 97`）は `v1.2.7` と同一のプライベート署名を使用しています。アプリ内「設定 → バージョン情報」からワンタップで上書き更新できます（ベータ版からは自動で正式版チャネルへ復帰します）。
+> 💡 **Android アップグレードのご案内**：`v1.3.8`（`versionCode 100`）は `v1.2.7` と同一のプライベート署名を使用しています。アプリ内「設定 → バージョン情報」からワンタップで上書き更新できます（ベータ版からは自動で正式版チャネルへ復帰します）。
 
-- 🛰️ **Antigravity `2.42.0`・`agy CLI 1.6.0` 完全対応**：`cli-server.json`・`server run`・設定ホットリロード・ネイティブ `/i18n` 辞書再利用・クラウド RPC 不要のローカル権限管理・Pro→Free 自動モデルフォールバック・PC 新規タイトルのバックグラウンド自動翻訳（#184）を実装。
-- 📱 **モバイル生産性向上**：Android に**ネイティブホーム画面ウィジェット（クォータ監視・アクティブ会話）**を追加。iPad・Android タブレットで**デスクトップワークベンチ（#173）**をオンデマンド利用可能にし、会話内キーワード検索、カスタム OpenAI 互換 STT、アップロード上限設定、`.conf` 等のローカルファイル保存/共有に対応。
-- 📐 **数式レンダリング・20 言語/RTL 仕上げ・安定性**：iOS/Android のインライン KaTeX 自動折り返しと LaTeX レイアウトを統一し、Android の L2 キャッシュ非同期化・アイドル WebView 回収を実施。Remote Control 中継と `/btw` 通知、コンテナ/`noexec` 自己更新診断、全 20 言語および RTL の表示崩れ修正を収録。
+- 🔗 **単一会話の期間限定ゲスト共有リンク**：任意のメッセージからゼロ知識 `#g=` 暗号化リンクを発行し、閲覧専用／共同編集のリアルタイム切替・延長・ワンタップ取り消しに対応。
+- 🎙️ **音声入力＆Gemini Live 強化（#186 / #188）**：WeChat スタイルの長押し音声入力（iOS 低遅延 UIKit バー）、LAN STT リアルタイムプレビュー、発話後仕上げ、全端末 Gemini Live 音声ピッカーを搭載。Android では画面オフ音声通話とメディア高音質スピーカーモードに対応。
+- ✨ **3 スタイル Token ポスター・GPT サブメニュー・`<details>`・`/btw`（#169 / #189 / #193 / #195）**：全 20 言語 3 デザインの Token 共有ポスター、GPT 拡張推論（None–Ultra）サブメニュー、ネイティブ Markdown `<details>` 折りたたみ、最新 `/btw` 返信からの独立会話昇格と未読同期、iOS オプション新規チャットボタン＆ワークスペース切替を追加。
+- 🛠️ **Antigravity `2.42+` 対応＆全層セキュリティ強化（#185 / #187 / #190 / #191 / #192 / #194）**：Orchestrator 400・ローカル会話移動・Windows リモートドライブ遅延（キャンセル/再試行追加）・OpenAI `temperature` 自動省略リトライを修正し、iOS ウィジェット認証情報の共有 Keychain 移行、256 MiB 超アクティブキャッシュ保護、ブラウザ通知自動整理および全 20 言語 RTL 仕上げを実施。
 
 ---
 
 ## 🇹🇷 Türkçe Sürüm Notları
 
-> 💡 **Android Güncelleme Notu**: `v1.3.7` (`versionCode 97`), `v1.2.7` ile aynı özel release imzasını kullanır; **Ayarlar → Hakkında → Sürüm** üzerinden tek dokunuşla güncellenebilir.
+> 💡 **Android Güncelleme Notu**: `v1.3.8` (`versionCode 100`), `v1.2.7` ile aynı özel release imzasını kullanır; **Ayarlar → Hakkında → Sürüm** üzerinden tek dokunuşla güncellenebilir.
 
-- 🛰️ **Antigravity `2.42.0` & `agy CLI 1.6.0` Tam Uyumluluğu**: `cli-server.json`, `server run`, canlı ayar yeniden yükleme, yerel izin yönetimi, Pro→Free model yedeği ve istemcisiz arka plan PC başlık çevirisi (`#184`).
-- 📱 **Mobil Üretkenlik**: Android için **yerel Ana Ekran Widget'ları (Kota Monitörü & Aktif Sohbetler)**, iPad ve Android tabletler için isteğe bağlı **Masaüstü Çalışma Alanı (`#173`)**, sohbet içi anahtar kelime arama, özel OpenAI uyumlu STT dikte ve yapılandırılabilir dosya yükleme sınırı.
-- 📐 **LaTeX, 20 Dil / RTL & Kararlılık**: Birleştirilmiş satır içi KaTeX kaydırma ve Android WebView bellek iyileştirmeleri, Remote Control `/btw` bildirimleri, konteyner/`noexec` kendi kendini güncelleme tanılama ve kapsamlı 20 dil/RTL arayüz cilası.
+- 🔗 **Tek Sohbetlik Süreli Misafir Paylaşım Bağlantıları**: Seçili mesajdan başlayan, `#g=` sıfır bilgili şifreli, salt okunur/ortak çalışma geçişli ve tek dokunuşla iptal edilebilir bağlantılar.
+- 🎙️ **Bas-Konuş Dikte & Gemini Live Ses Seçici (#186 / #188)**: iOS sıfır gecikmeli bas-konuş çubuğu, canlı LAN STT önizleme, çift kanallı konuşma düzeltme, tüm istemcilerde Gemini Live ses seçici ve Android ekran kapalı görüşme / Medya Sesi hoparlör modu.
+- ✨ **3 Stilli Token Posterleri, GPT Alt Menüsü & `/btw` (#169 / #189 / #193 / #195)**: 20 dilde kaydırılabilir 3 Token paylaşım posteri, GPT düşünme seviyeleri (`None`–`Ultra`) alt menüsü, yerel Markdown `<details>` blokları ve en son `/btw` yanıtında tek dokunuşla bağımsız sohbete yükseltme.
+- 🛠️ **Antigravity `2.42+` Uyumluluğu & Tam Yığın Güvenlik (#185 / #187 / #190 / #191 / #192 / #194)**: Orchestrator 400, yerel proje taşıma doğrulaması, Windows uzak sürücü dosya gecikmesi (iptal/yeniden deneme ile) ve OpenAI `temperature` otomatik yeniden deneme düzeltmeleri; iOS paylaşımlı Keychain widget güvenliği, >256 MiB önbellek koruması ve 20 dil RTL cilası.
