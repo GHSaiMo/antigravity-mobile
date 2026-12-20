@@ -32,7 +32,8 @@
   - **原生 `<details>` 折叠块**：iOS 与 Android 原生支持渲染可点击展开/收起的 Markdown `<details>` 折叠内容；
   - **下载体验与 Windows 远程盘防阻塞（#194）**：避免 `/api/v1/files/raw` 在 Windows 远程挂载盘阻塞，为 iOS / Android 文件下载新增取消与重试能力；
   - **iOS 快捷新建与工作区切换（#189, #193）**：新增可选可拖拽「快捷新建对话」悬浮钮（默认关闭，可在设置开启）、工作区滑屏选择器与同工作区会话继承、建议轻点即发与首页项目聚合开关、支持 `conversation://` 跳转链接；修复聊天顶栏标题居中、`WeeklyPaceDetailSheet` 遮挡导航标题与活跃分享时隐藏重复「从此处分享」菜单项。
-- **全栈安全加固、稳定性与性能优化（Go / Web / iOS / Android，#191, #192）**：
+- **网关与全栈安全加固、稳定性及 Antigravity 2.42+ 项目移动修复（Go / Web / iOS / Android，#191, #192）**：
+  - **Antigravity 2.42+ 对话移至项目防静默失效**：修复上游 2.42+ 本地独立对话移入项目时可能出现静默未生效的问题，新增迁移结果回读校验、`project_id` 规范化处理与缓存/摘要流同步，杜绝“前端看似移入成功、刷新后退回原位”的假成功现象；
   - **网关性能与历史同步守卫（#191, #192）**：加固快照缓存、单调递增 `attentionRev`、跳过无效广播，macOS LaunchAgent 改用 `Interactive` 进程类型；异步历史轨迹同步前校验活跃上游端口并消除令牌轮换/重连竞态；
   - **全端深度安全审计修复**：iOS 小组件凭据从 App Group JSON 迁移至共享 Keychain 访问组；加固访客外链隔离、TrustLAN / Fake-IP SSRF 校验、E2EE 预算与帧边界、Windows 远程路径、Web `agent-embed` 桥接与 iOS/Android 回环代理/WebView 安全，消除音频/下载/切会话竞态并移除 iOS 主线程 I/O。
 - **全端 20 语种本地化与 RTL 排版补齐（Go / Web / iOS / Android）**：
@@ -78,7 +79,8 @@
   - **Native `<details>` Collapsible Blocks**: Added native collapsible Markdown `<details>` rendering on iOS and Android;
   - **Windows Remote-Drive Guard & Mobile Download Controls (#194)**: Avoided Windows remote-drive blocking on `/api/v1/files/raw` and added cancel/retry controls to mobile file downloads;
   - **iOS Quick New Chat & Workspace Picker (#189, #193)**: Added an opt-in draggable Quick New Chat button (off by default), swipeable workspace picker with same-workspace inheritance, tap-to-send suggestion & home project-aggregation toggles, `conversation://` link support, centered chat title fixes, `WeeklyPaceDetailSheet` title-overlap fix, and hiding "Share from here" while already actively shared.
-- **Full-Stack Security Hardening, Stability & Performance Upgrades (Go / Web / iOS / Android, #191, #192)**:
+- **Full-Stack Security Hardening, Stability & Antigravity 2.42+ Project-Move Verification (Go / Web / iOS / Android, #191, #192)**:
+  - **Antigravity 2.42+ Project-Move Verification**: Verifies conversation-to-project moves after upstream execution and rejects silent local no-ops on Antigravity 2.42+, with normalized `project_id` handling and cache/stream summary synchronization;
   - **Gateway & Sync Reliability (#191, #192)**: Hardened snapshot caching, monotonic `attentionRev`, no-op broadcast skipping, `Interactive` macOS LaunchAgent scheduling, active-port verification before async historical sync, and token-rotation/TOCTOU guards;
   - **Deep Security & Performance Audit Fixes**: Migrated iOS widget secrets from App Group JSON to a shared Keychain access group; hardened guest share isolation, TrustLAN & Fake-IP SSRF guards, E2EE budgets/framing, Windows remote paths, Web `agent-embed` bridge, and iOS/Android loopback proxy/WebView boundaries; fixed audio/download/switch races and removed main-thread I/O on iOS.
 - **Complete 20-Language Localization & RTL Polish (Go / Web / iOS / Android)**:
