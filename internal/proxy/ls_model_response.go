@@ -1121,16 +1121,16 @@ func (p *Proxy) TestTranslationConnectionForLang(ctx context.Context, reqHost st
 		}
 		base := machineBaseURL(routed.mode, routed.base, routed.key)
 		if routed.mode == engineDeepLX && base == "" {
-			return "", info, fmt.Errorf("DeepLX requires a Base URL")
+			return "", info, errors.New(deepLXRequiresBaseURLError(lang))
 		}
 		if routed.mode == engineDeepL && routed.key == "" {
-			return "", info, fmt.Errorf("DeepL requires an API key")
+			return "", info, errors.New(deepLRequiresAPIKeyError(lang))
 		}
 		if routed.mode == engineOpenAIMT && base == "" {
-			return "", info, fmt.Errorf("OpenAI-Compatible MT requires a Base URL")
+			return "", info, errors.New(openAIMTRequiresBaseURLError(lang))
 		}
 		if routed.mode == engineOpenAIMT && strings.TrimSpace(routed.model) == "" {
-			return "", info, fmt.Errorf("OpenAI-Compatible MT requires a Model ID")
+			return "", info, errors.New(openAIMTRequiresModelIDError(lang))
 		}
 		if err := p.validateAIAssistBaseURL(base, reqHost, lang); err != nil {
 			return "", info, err
@@ -1142,7 +1142,7 @@ func (p *Proxy) TestTranslationConnectionForLang(ctx context.Context, reqHost st
 		}
 		results, err := p.translateMachine(withAIAssistBypassRateLimit(ctx), routed, target, []string{"Hello world"})
 		if err == nil && results[0] == "" {
-			err = fmt.Errorf("No translation returned")
+			err = errors.New(noTranslationReturnedError(lang))
 		}
 		return results[0], info, err
 	}

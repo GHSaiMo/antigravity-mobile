@@ -431,6 +431,9 @@
       #mgy-desktop-quota-card.is-collapsed #mgy-desktop-quota-chevron {
         transform: rotate(-90deg);
       }
+      [dir="rtl"] #mgy-desktop-quota-card.is-collapsed #mgy-desktop-quota-chevron {
+        transform: rotate(90deg);
+      }
       #mgy-desktop-quota-title {
         flex: 0 0 auto;
         white-space: nowrap;
@@ -438,7 +441,7 @@
       #mgy-desktop-quota-summary {
         display: inline-flex;
         align-items: center;
-        margin-left: auto;
+        margin-inline-start: auto;
         min-width: 0;
         white-space: nowrap;
         overflow: hidden;
@@ -452,7 +455,11 @@
         pointer-events: none;
         transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1), transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
       }
-      #mgy-desktop-quota-card.is-collapsed #mgy-desktop-quota-summary.has-data {
+      [dir="rtl"] #mgy-desktop-quota-summary {
+        transform: translateX(-4px);
+      }
+      #mgy-desktop-quota-card.is-collapsed #mgy-desktop-quota-summary.has-data,
+      [dir="rtl"] #mgy-desktop-quota-card.is-collapsed #mgy-desktop-quota-summary.has-data {
         opacity: 1;
         transform: translateX(0);
       }
@@ -553,7 +560,7 @@
       .mgy-dock-qval {
         flex: 0 0 auto;
         min-width: 28px;
-        text-align: right;
+        text-align: end;
         font-variant-numeric: tabular-nums;
         font-size: 10.5px;
         font-weight: 580;
@@ -584,7 +591,7 @@
         font-weight: 500;
         line-height: 1.25;
         cursor: pointer;
-        text-align: left;
+        text-align: start;
         transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1), color 160ms cubic-bezier(0.22, 1, 0.36, 1), transform 200ms cubic-bezier(0.34, 1.32, 0.64, 1);
       }
       #mgy-desktop-ai-btn:hover {

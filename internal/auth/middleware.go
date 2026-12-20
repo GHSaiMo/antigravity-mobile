@@ -585,7 +585,7 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 					_ = json.NewEncoder(w).Encode(map[string]any{
 						"error":   "share_expired",
 						"status":  GuestShareStatusExpired,
-						"message": "Share paused after timeout; ask the host to tap Renew in Multigravity.",
+						"message": GuestShareExpiredMessage(resolveAuthRequestLang(r)),
 					})
 					return
 				}

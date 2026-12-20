@@ -1946,7 +1946,11 @@ func (h *AuthHandler) HandleWSTicket(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("X-Mgy-Error", "share_expired")
 			w.WriteHeader(http.StatusGone)
-			json.NewEncoder(w).Encode(map[string]string{"error": "share_expired", "status": GuestShareStatusExpired})
+			json.NewEncoder(w).Encode(map[string]string{
+				"error":   "share_expired",
+				"status":  GuestShareStatusExpired,
+				"message": GuestShareExpiredMessage(resolveAuthRequestLang(r)),
+			})
 			return
 		}
 		if e2eeDevID != "" && sh.GuestDeviceID != e2eeDevID {

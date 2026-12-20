@@ -920,14 +920,14 @@
     tabSettings: "الإعدادات والمحرك",
     tabLogs: "سجل الترجمة",
     secToggles: "خيارات الترجمة والمساعدة",
-    tTitle: "ترجمة العناوين الجديدة تلقائياً",
+    tTitle: "ترجمة العناوين الجديدة تلقائيًا",
     tTitleSub: "يترجم عناوين المحادثات الإنجليزية الجديدة في الخلفية (تبقى المحادثات السابقة دون تغيير).",
     tStepPlan: "ترجمة خطة الخطوات مباشرة",
-    tStepPlanSub: "يترجم تلقائياً خطوات قائمة التحقق الإنجليزية داخل عرض المحادثة.",
+    tStepPlanSub: "يترجم تلقائيًا خطوات قائمة التحقق الإنجليزية داخل عرض المحادثة.",
     tFocus: "ترجمة الحالة / التركيز مباشرة",
-    tFocusSub: "يترجم نص حالة نشاط الوكيل لحظياً.",
+    tFocusSub: "يترجم نص حالة نشاط الوكيل لحظيًا.",
     tDetail: "ترجمة التفكير وملخصات الأدوات عند الطلب",
-    tDetailSub: "يترجم كتل التفكير عند توسيعها فقط وعناوين مجموعات الأدوات. لا تتم ترجمة مخرجات الأدوات تلقائياً أبداً.",
+    tDetailSub: "يترجم كتل التفكير عند توسيعها فقط وعناوين مجموعات الأدوات. لا تتم ترجمة مخرجات الأدوات تلقائيًا أبدًا.",
     tChapter: "ترجمة عناوين فصول المخطط",
     tChapterSub: "ينشئ ويترجم عناوين الأقسام في لوحة مخطط المحادثة.",
     tSwarm: "ترجمة لوحة Swarm",
@@ -937,14 +937,14 @@
     tNextPrompt: "اقتراحات الموجّه التالي",
     tNextPromptSub: "يعرض اقتراحات متابعة مولّدة بالذكاء الاصطناعي فوق مربع الإدخال بعد انتهاء الدورة.",
     tRehydrate: "استعادة السياق بعد /compact",
-    tRehydrateSub: "يثبّت Hook محلياً خفيفاً (PreInvocation) يستعيد مرة واحدة الأهداف الأخيرة والملفات المعدّلة والمهام المفتوحة بعد /compact.",
+    tRehydrateSub: "يثبّت Hook محليًا خفيفًا (PreInvocation) يستعيد مرة واحدة الأهداف الأخيرة والملفات المعدّلة والمهام المفتوحة بعد /compact.",
     tLang: "لغة الترجمة المستهدفة",
     secEngine: "قنوات الاستدلال (الترجمة والموجّه التالي)",
     engineTabTranslate: "محرك الترجمة",
     engineTabNextPrompt: "محرك الموجّه التالي",
     optInheritTranslate: "اتّباع محرك الترجمة",
     provider: "المزود",
-    builtinNotice: "ملاحظة: يستدعي Antigravity المدمج نموذجاً خفيفاً عبر GetModelResponse RPC المحلي في language_server ويستهلك قدراً يسيراً من حصة اشتراك Antigravity. إذا أردت الحفاظ على الحصة، اختر محرك استدلال/ترجمة مخصصاً (متوافق مع OpenAI أو Gemini أو Anthropic).",
+    builtinNotice: "ملاحظة: يستدعي Antigravity المدمج نموذجًا خفيفًا عبر GetModelResponse RPC المحلي في language_server ويستهلك قدرًا يسيرًا من حصة اشتراك Antigravity. إذا أردت الحفاظ على الحصة، اختر محرك استدلال/ترجمة مخصصًا (متوافق مع OpenAI أو Gemini أو Anthropic).",
     presets: "إعدادات سريعة",
     baseUrl: "Base URL",
     apiKey: "مفتاح API",
@@ -965,7 +965,7 @@
     logsRefresh: "تحديث",
     logsClear: "مسح السجل",
     logsEmpty: "لم يتم تسجيل أي سجلات ترجمة حتى الآن.",
-    logsNote: "يسجل العميل والوحدة المُشغِّلة والمزود/النموذج وزمن الاستجابة وCache Hit والأخطاء ومقتطفات الأصل -> الترجمة (لا يتم تسجيل مفاتيح API أبداً).",
+    logsNote: "يسجل العميل والوحدة المُشغِّلة والمزود/النموذج وزمن الاستجابة وCache Hit والأخطاء ومقتطفات الأصل ← الترجمة (لا يتم تسجيل مفاتيح API أبدًا).",
     pillTranslate: "ترجمة",
     pillTranslating: "جارٍ الترجمة...",
     pillOriginal: "الأصل",
@@ -976,10 +976,10 @@
     targetLangPrefix: "الهدف: ",
     noTranslationReturned: "لم تُرجع أي ترجمة — انتقل إلى تبويب السجل لعرض التفاصيل.",
     loadingLogs: "جارٍ تحميل السجل...",
-    logMetaTr: (tr, req, cacheHits) => `${tr}/${req} ${arPlural(tr, "مترجم", "مترجم", "مترجمان", "مترجمة", "مترجماً", "مترجم")}` + (cacheHits ? ` (${cacheHits} Cache Hit)` : ""),
+    logMetaTr: (tr, req, cacheHits) => `${tr}/${req} ${arPlural(tr, "مترجم", "مترجم", "مترجمان", "مترجمة", "مترجمًا", "مترجم")}` + (cacheHits ? ` (${cacheHits} Cache Hit)` : ""),
     hookReady: "Hook جاهز",
     hookPending: "Hook غير نشط",
-    peekTip: "انقر نقراً مزدوجاً للتبديل بين الأصل / الترجمة"
+    peekTip: "انقر نقرًا مزدوجًا للتبديل بين الأصل / الترجمة"
   } : IS_UK ? {
     btnLabel: "ШІ-переклад",
     modalTitle: "ШІ-помічник і журнал перекладів",
@@ -1097,7 +1097,7 @@
     logsRefresh: "רענן",
     logsClear: "נקה יומן",
     logsEmpty: "טרם נרשמו יומני תרגום.",
-    logsNote: "מתעד לקוח, מודול מפעיל, ספק/מודל, השהיה, פגיעות מטמון, שגיאות ודוגמאות מקור -> תרגום (לעולם אינו שומר מפתחות API).",
+    logsNote: "מתעד לקוח, מודול מפעיל, ספק/מודל, השהיה, פגיעות מטמון, שגיאות ודוגמאות מקור ← תרגום (לעולם אינו שומר מפתחות API).",
     pillTranslate: "תרגם",
     pillTranslating: "מתרגם...",
     pillOriginal: "מקור",
@@ -1419,7 +1419,7 @@
       "既定では Antigravity ネイティブ音声入力を使用します。カスタム STT に切り替えるとローカル SenseVoice / whisper.cpp や /v1/audio/transcriptions 経由で文字起こしできます（Opus 等でも利用可能・Google へ自動フォールバックしません）。",
       "Varsayılan olarak Antigravity yerel dikte kullanılır. Özel STT ile yerel SenseVoice / whisper.cpp veya /v1/audio/transcriptions kullanabilirsiniz (Opus dahil tüm modellerle çalışır; gizlice Google'a düşmez).",
       "Mặc định dùng đọc chính tả gốc của Antigravity. Chuyển sang STT tùy chỉnh để nối tới SenseVoice / whisper.cpp cục bộ hoặc /v1/audio/transcriptions (dùng được cho Opus và mọi mô hình; không tự chuyển về Google).",
-      "기본값은 Antigravity 기본 음성 입력입니다. 사용자 지정 STT로 전환하면 로컬 SenseVoice / whisper.cpp 또는 /v1/audio/transcriptions로 바로 텍스트 변환할 수 있어요(Opus 포함 모든 모델 지원, Google 자동 폴백 없음).",
+      "기본값은 Antigravity 기본 음성 입력입니다. 사용자 지정 STT로 전환하면 로컬 SenseVoice / whisper.cpp 또는 /v1/audio/transcriptions로 바로 텍스트 변환할 수 있습니다(Opus 포함 모든 모델 지원, Google 자동 폴백 없음).",
       "Usa o ditado nativo do Antigravity por padrão. Alterne para STT personalizado para usar SenseVoice / whisper.cpp local ou /v1/audio/transcriptions (funciona com Opus e qualquer modelo; sem fallback silencioso para o Google).",
       "По умолчанию используется встроенная диктовка Antigravity. Переключите на свой STT для локального SenseVoice / whisper.cpp или /v1/audio/transcriptions (работает с Opus и любыми моделями; без скрытого отката на Google).",
       "Usa el dictado nativo de Antigravity por defecto. Cambia a STT personalizado para conectar SenseVoice / whisper.cpp local o /v1/audio/transcriptions (compatible con Opus y cualquier modelo; sin fallback silencioso a Google).",
@@ -1429,7 +1429,7 @@
       "ค่าเริ่มต้นใช้การพิมพ์ด้วยเสียงในตัวของ Antigravity สลับเป็น STT กำหนดเองเพื่อต่อกับ SenseVoice / whisper.cpp ในเครื่องหรือ /v1/audio/transcriptions (ใช้ได้กับ Opus และทุกโมเดล ไม่สลับกลับไป Google อัตโนมัติ)",
       "Usa la dettatura nativa di Antigravity per impostazione predefinita. Passa a STT personalizzato per SenseVoice / whisper.cpp locale o /v1/audio/transcriptions (compatibile con Opus e ogni modello; nessun fallback silenzioso su Google).",
       "Domyślnie używa natywnego dyktowania Antigravity. Przełącz na własny STT, aby podłączyć lokalny SenseVoice / whisper.cpp lub /v1/audio/transcriptions (działa z Opus i każdym modelem; bez cichego powrotu do Google).",
-      "يستخدم الإملاء الأصلي لـ Antigravity افتراضياً. بدّل إلى STT مخصص للاتصال بـ SenseVoice / whisper.cpp المحلي أو /v1/audio/transcriptions (يعمل مع Opus وأي نموذج دون رجوع صامت إلى Google).",
+      "يستخدم الإملاء الأصلي لـ Antigravity افتراضيًا. بدّل إلى STT مخصص للاتصال بـ SenseVoice / whisper.cpp المحلي أو /v1/audio/transcriptions (يعمل مع Opus وأي نموذج دون رجوع صامت إلى Google).",
       "Типово використовується вбудоване диктування Antigravity. Перемкніть на власний STT для локального SenseVoice / whisper.cpp або /v1/audio/transcriptions (працює з Opus і будь-якими моделями; без прихованого повернення до Google).",
       "משתמש בהכתבה המקורית של Antigravity כברירת מחדל. עבור ל-STT מותאם לחיבור SenseVoice / whisper.cpp מקומי או /v1/audio/transcriptions (עובד עם Opus וכל מודל; ללא חזרה שקטה ל-Google).",
       "Menggunakan imlak asli Antigravity secara lalai. Tukar kepada STT tersuai untuk SenseVoice / whisper.cpp tempatan atau /v1/audio/transcriptions (serasi dengan Opus & sebarang model; tiada sandaran senyap ke Google)."
@@ -1440,7 +1440,7 @@
       "Idioma (opcional, vazio = automático)", "Язык (необяз., пусто = авто)", "Idioma (opcional, vacío = auto)",
       "Sprache (optional, leer = Auto)", "Langue (optionnel, vide = auto)", "Bahasa (opsional, kosong = otomatis)",
       "ภาษา (ไม่บังคับ ว่างไว้ = อัตโนมัติ)", "Lingua (opzionale, vuoto = auto)", "Język (opcjonalnie, puste = auto)",
-      "اللغة (اختياري، اتركه فارغاً للتلقائي)", "Мова (необов'язково, порожньо = авто)", "שפה (אופציונלי, ריק = אוטומטי)",
+      "اللغة (اختياري، اتركه فارغًا للتلقائي)", "Мова (необов'язково, порожньо = авто)", "שפה (אופציונלי, ריק = אוטומטי)",
       "Bahasa (pilihan, kosong = automatik)"
     ),
     optionalTag: pick20STT(
@@ -1449,7 +1449,7 @@
       "Opcional (vazio para local)", "Необяз. (для локального пусто)", "Opcional (vacío en local)",
       "Optional (lokal leer lassen)", "Optionnel (vide en local)", "Opsional (kosong untuk lokal)",
       "ไม่บังคับ (เครื่องท้องถิ่นเว้นว่างได้)", "Opzionale (vuoto in locale)", "Opcjonalne (puste lokalnie)",
-      "اختياري (اتركه فارغاً للمحلي)", "Необов'язково (локально порожньо)", "אופציונלי (ריק למקומי)",
+      "اختياري (اتركه فارغًا للمحلي)", "Необов'язково (локально порожньо)", "אופציונלי (ריק למקומי)",
       "Pilihan (kosong untuk tempatan)"
     ),
     testBtn: pick20STT(
@@ -1457,7 +1457,7 @@
       "Lưu & kiểm tra STT", "저장 및 STT 테스트", "Salvar e testar STT", "Сохранить и проверить STT",
       "Guardar y probar STT", "Speichern & STT testen", "Enregistrer et tester STT", "Simpan & Uji STT",
       "บันทึกและทดสอบ STT", "Salva e testa STT", "Zapisz i przetestuj STT", "حفظ واختبار STT",
-      "Зберегти й перевірити STT", "שמור ובדוק STT", "Simpan & Uji STT"
+      "Зберегти й перевірити STT", "שמירה ובדיקת STT", "Simpan & Uji STT"
     )
   };
 

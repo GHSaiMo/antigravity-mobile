@@ -919,3 +919,46 @@ func TestHandleDesktopIndexAppEmbedContracts(t *testing.T) {
 		t.Fatal("desktopTextInterceptorJS(zh) missing Search settings translation")
 	}
 }
+
+func TestDesktopAIAssist_20LangAndRTLFixes(t *testing.T) {
+	js := desktopAIAssistScriptRaw
+	for _, want := range []string{
+		`"API für maschinelle Übersetzung"`,
+		`"API للترجمة الآلية"`,
+		`"تهيئة المحرك الرئيسي لمساعد AI ←"`,
+		`"הגדרת המנוע הראשי של עוזר AI ←"`,
+		`"בדיקת מנוע ראשי"`,
+		`필요가 없습니다.`,
+		`미설정 상태입니다.`,
+		`변환할 수 있습니다`,
+		`نصًا خامًا`,
+		`افتراضيًا`,
+		`مزودًا مستقلًا`,
+		`"API ที่เข้ากันได้กับ OpenAI"`,
+		`inset-inline-start:2px;`,
+		`[dir="rtl"] .mgy-ai-switch[aria-checked="true"] .mgy-ai-switch-thumb`,
+		`margin-inline-start: auto;`,
+		`[dir="rtl"] #mgy-desktop-quota-card.is-collapsed #mgy-desktop-quota-chevron`,
+		`border-inline-start:1px solid`,
+		`if (IS_RTL) containerEl.setAttribute("dir", "rtl");`,
+		`${IS_RTL ? "←" : "→"}`,
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("desktop_ai_assist missing expected l10n/RTL fix %q", want)
+		}
+	}
+	for _, forbidden := range []string{
+		`"Maschinelle Übersetzungs-API"`,
+		`"واجهة برمجة الترجمة الآلية"`,
+		`"تهيئة المحرك الرئيسي لمساعد AI →"`,
+		`"הגדרת המנוע הראשי של עוזר AI →"`,
+		`필요가 없어요.`,
+		`미설정 상태예요.`,
+		`"API ที่รองรับ OpenAI"`,
+		`اً`,
+	} {
+		if strings.Contains(js, forbidden) {
+			t.Errorf("desktop_ai_assist still contains forbidden l10n/RTL string %q", forbidden)
+		}
+	}
+}

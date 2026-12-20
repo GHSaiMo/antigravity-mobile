@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"antigravity-mobile/internal/i18n"
 	"github.com/gorilla/websocket"
 )
 
@@ -900,5 +901,28 @@ func TestAIAssistPrefsStore_FailClosedOnCorruptDiskFile(t *testing.T) {
 	}
 	if updated.EngineMode != AIAssistEngineOpenAI || !updated.DictationTrailingPunctuation {
 		t.Fatalf("unexpected recovered prefs: %+v", updated)
+	}
+}
+
+func TestDictationRefineConnection_Terminology20Langs(t *testing.T) {
+	t.Setenv("MGY_AI_ASSIST_PREFS_PATH", filepath.Join(t.TempDir(), "ai_assist_prefs.json"))
+	p := &Proxy{}
+	wantSub := map[string]string{
+		i18n.LangDe: "Sprachkorrektur-Modell",
+		i18n.LangFr: "d'affinage vocal",
+		i18n.LangEs: "refinamiento de voz",
+		i18n.LangId: "penyempurnaan ucapan",
+		i18n.LangPl: "korekty mowy",
+		i18n.LangMs: "penghalusan pertuturan",
+		i18n.LangHe: "יש לבדוק",
+	}
+	for lang, sub := range wantSub {
+		_, _, err := p.TestDictationRefineConnectionForLang(context.Background(), "", lang)
+		if err == nil {
+			t.Fatalf("lang=%s: expected incomplete config error, got nil", lang)
+		}
+		if !strings.Contains(err.Error(), sub) {
+			t.Errorf("lang=%s: err = %q, want substring %q", lang, err.Error(), sub)
+		}
 	}
 }

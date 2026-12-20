@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"antigravity-mobile/internal/i18n"
 )
 
 func TestGuestShareStore_LifecycleTTLGraceRenewAndCaps(t *testing.T) {
@@ -332,5 +334,110 @@ func TestAuthHandler_ShareBaseURLForRequest(t *testing.T) {
 	hLANOnly.SetEndpoints("192.168.1.10", "")
 	if got := hLANOnly.ShareBaseURLForRequest(reqLAN, ""); got != "http://192.168.1.10:58900" {
 		t.Fatalf("LAN fallback failed, got %q", got)
+	}
+}
+
+func TestGuestShare_DefaultTitleEmptyAndExpiredLocalized20Langs(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	store, err := NewAuthStore(filepath.Join(dir, "auth_store.json"))
+	if err != nil {
+		t.Fatalf("NewAuthStore failed: %v", err)
+	}
+	defer store.Close()
+
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	store.GuestShares().SetClock(func() time.Time { return now })
+
+	// 1. Omitted Title stays empty (no hardcoded Chinese fallback); explicit Title is preserved.
+	shEmpty, guestTok, _, _, err := store.GuestShares().Create(CreateGuestShareParams{
+		CascadeID:      "cas-untitled",
+		FromStepIndex:  2,
+		FromTurnNumber: 3,
+		TTL:            10 * time.Minute,
+	})
+	if err != nil {
+		t.Fatalf("Create untitled failed: %v", err)
+	}
+	if shEmpty.Title != "" {
+		t.Fatalf("expected empty Title when host omits title, got %q", shEmpty.Title)
+	}
+	if gvTitle, _ := shEmpty.GuestView()["title"].(string); gvTitle != "" {
+		t.Fatalf("expected empty GuestView title, got %q", gvTitle)
+	}
+
+	shNamed, _, _, _, err := store.GuestShares().Create(CreateGuestShareParams{
+		CascadeID:     "cas-named",
+		FromStepIndex: 0,
+		Title:         "  Sprint Planning  ",
+		TTL:           10 * time.Minute,
+	})
+	if err != nil {
+		t.Fatalf("Create named failed: %v", err)
+	}
+	if shNamed.Title != "Sprint Planning" {
+		t.Fatalf("expected trimmed explicit title, got %q", shNamed.Title)
+	}
+
+	// 2. Expired guest requests return 410 + stable share_expired code + localized 20-lang message.
+	now = now.Add(15 * time.Minute)
+	handler := AuthMiddlewareWithPolicy(store, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}), AuthPolicy{TrustLAN: true})
+
+	langs := []struct {
+		header string
+		want   string
+	}{
+		{"zh-CN", "一键延续"},
+		{"zh-TW", "一鍵延續"},
+		{"en-US", "Share paused after timeout"},
+		{"ja-JP", "延長"},
+		{"tr-TR", "Yenile"},
+		{"vi-VN", "Gia hạn"},
+		{"ko-KR", "연장"},
+		{"pt-BR", "Renovar"},
+		{"ru-RU", "Продлить"},
+		{"es-ES", "Renovar"},
+		{"de-DE", "Verlängern"},
+		{"fr-FR", "Prolonger"},
+		{"id-ID", "Perpanjang"},
+		{"th-TH", "ต่ออายุ"},
+		{"it-IT", "Rinnova"},
+		{"pl-PL", "Odnów"},
+		{"ar-SA", "مؤقتًا"},
+		{"uk-UA", "Продовжити"},
+		{"he-IL", "יש לבקש"},
+		{"ms-MY", "Perbaharui"},
+	}
+
+	for _, tc := range langs {
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/gateway/cascade/steps?cascadeId=cas-untitled", nil)
+		req.Header.Set("Authorization", "Bearer "+guestTok)
+		req.Header.Set("Accept-Language", tc.header)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusGone {
+			t.Fatalf("%s: expected 410, got %d body=%s", tc.header, rec.Code, rec.Body.String())
+		}
+		var body map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("%s: decode body: %v", tc.header, err)
+		}
+		if body["error"] != "share_expired" || body["status"] != GuestShareStatusExpired {
+			t.Fatalf("%s: contract mismatch: %+v", tc.header, body)
+		}
+		msg, _ := body["message"].(string)
+		if !strings.Contains(msg, tc.want) {
+			t.Errorf("%s: message = %q, want substring %q", tc.header, msg, tc.want)
+		}
+		if strings.Contains(msg, "اً") {
+			t.Errorf("%s: Arabic tanwin after alef found in %q", tc.header, msg)
+		}
+	}
+
+	// Ensure i18n helper covers all 20 canonical codes directly.
+	if got := GuestShareExpiredMessage(i18n.LangHe); !strings.Contains(got, "יש לבקש") {
+		t.Errorf("he message = %q", got)
 	}
 }

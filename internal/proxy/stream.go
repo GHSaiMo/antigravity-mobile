@@ -998,7 +998,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 				}
 				liveShare = fresh
 			}
-			ApplyGuestShareToStreamPayload(&payload, liveShare)
+			ApplyGuestShareToStreamPayloadForLang(&payload, liveShare, resolveRequestUILang(r))
 			payload.GuestShare = p.toGuestShareStreamMeta(r, liveShare, false)
 			stepLightHashesWindow = nil
 			stepHashesWindow = nil

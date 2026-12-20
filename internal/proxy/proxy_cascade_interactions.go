@@ -939,12 +939,18 @@ func (p *Proxy) HandleCascadeInteraction(w http.ResponseWriter, r *http.Request)
 	if errStatus, errMsg, allowed := p.ValidateGuestInteractionRequest(r, &req, port, token); !allowed {
 		if errStatus == http.StatusGone {
 			w.Header().Set("X-Mgy-Error", "share_expired")
+			writeJSONStatus(w, http.StatusGone, map[string]any{
+				"error":   "share_expired",
+				"status":  auth.GuestShareStatusExpired,
+				"message": auth.GuestShareExpiredMessage(resolveRequestUILang(r)),
+			})
+			return
 		}
 		writeJSONError(w, errMsg, errStatus)
 		return
 	}
 	if sh, isGuest := auth.GuestShareFromContext(r.Context()); isGuest && sh != nil && reqType != "ask_question" {
-		writeJSONError(w, "only ask_question interactions are permitted for guests; tool approvals belong exclusively to the host App", http.StatusForbidden)
+		writeJSONError(w, guestAskQuestionOnlyMessage(resolveRequestUILang(r)), http.StatusForbidden)
 		return
 	}
 

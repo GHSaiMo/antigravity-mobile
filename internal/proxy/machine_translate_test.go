@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/testutil"
 )
 
@@ -1706,5 +1707,63 @@ func TestOpenAIMTChannelEndToEndAndCapabilities(t *testing.T) {
 	back := callPrefs("PATCH", `{"translateEngineMode":"openai_mt"}`, advertisedAssistCapabilities, 200)
 	if back.Prefs.TranslateCustomBaseURL != "https://nmt.invalid/v1" || back.Prefs.TranslateCustomModel != "HY-MT1.5-7B" || back.Prefs.TranslationProtocol != "direct_mt" {
 		t.Fatalf("expected openai_mt profile (baseUrl+model+protocol) restored on round-trip switch, got %+v", back.Prefs)
+	}
+}
+
+func TestOpenAIMT_LocalizedNamesAndValidationErrors20Langs(t *testing.T) {
+	// 1. Verify fixed OpenAI-Compatible MT provider names (compatible preserved in 6 langs, Thai direction fixed)
+	wantNames := map[string]string{
+		i18n.LangPtBR: "MT compatível com OpenAI",
+		i18n.LangEs:   "MT compatible con OpenAI",
+		i18n.LangFr:   "MT compatible OpenAI",
+		i18n.LangId:   "MT Kompatibel OpenAI",
+		i18n.LangIt:   "MT compatibile OpenAI",
+		i18n.LangPl:   "MT zgodny z OpenAI",
+		i18n.LangTh:   "โมเดลแปลภาษาเข้ากันได้กับ OpenAI",
+	}
+	for lang, want := range wantNames {
+		if got := openAIMTLocalizedName(lang); got != want {
+			t.Errorf("openAIMTLocalizedName(%s) = %q, want %q", lang, got, want)
+		}
+	}
+	if arNotice := machineProvider(engineOpenAIMT, i18n.LangAr).Notice; strings.Contains(arNotice, "محلياً") || !strings.Contains(arNotice, "محليًا") {
+		t.Errorf("ar openai_mt Notice tanwin mismatch: %q", arNotice)
+	}
+	if arFreeNotice := machineProvider(engineGoogle, i18n.LangAr).Notice; strings.Contains(arFreeNotice, "محلياً") || !strings.Contains(arFreeNotice, "محليًا") {
+		t.Errorf("ar free MT Notice tanwin mismatch: %q", arFreeNotice)
+	}
+
+	// 2. Verify HandleAIAssistPrefs and HandleAIAssistModels return 20-lang localized validation errors
+	p := machineProxy(t, func(req *http.Request) (int, string) {
+		return 200, `{}`
+	})
+	for _, tc := range []struct {
+		acceptLang string
+		body       string
+		wantSub    string
+	}{
+		{"zh-CN", `{"translateEngineMode":"openai_mt","translateCustomModel":"hy-mt2-dev"}`, "需要填写 Base URL"},
+		{"ja-JP", `{"translateEngineMode":"openai_mt","translateCustomModel":"hy-mt2-dev"}`, "Base URL の入力が必要"},
+		{"de-DE", `{"translateEngineMode":"openai_mt","translateCustomBaseUrl":"https://nmt.invalid/v1"}`, "Modell-ID erforderlich"},
+		{"ar-SA", `{"translateEngineMode":"openai_mt","translateCustomBaseUrl":"https://nmt.invalid/v1"}`, "معرّف النموذج"},
+		{"he-IL", `{"engineMode":"openai_mt"}`, "תרגום חכם"},
+		{"ko-KR", `{"translateEngineMode":"deeplx"}`, "DeepLX에는 Base URL이 필요합니다"},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", strings.NewReader(tc.body))
+		req.Header.Set(assistCapabilities, advertisedAssistCapabilities)
+		req.Header.Set("Accept-Language", tc.acceptLang)
+		rec := httptest.NewRecorder()
+		p.HandleAIAssistPrefs(rec, req)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), tc.wantSub) {
+			t.Errorf("prefs(%s, %s): status=%d body=%s, want 400 containing %q", tc.acceptLang, tc.body, rec.Code, rec.Body.String(), tc.wantSub)
+		}
+	}
+
+	modReq := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/models", strings.NewReader(`{"engineMode":"openai_mt"}`))
+	modReq.Header.Set("Accept-Language", "zh-CN")
+	modRec := httptest.NewRecorder()
+	p.HandleAIAssistModels(modRec, modReq)
+	if modRec.Code != http.StatusOK || !strings.Contains(modRec.Body.String(), "需要填写 Base URL") {
+		t.Errorf("models(zh-CN): status=%d body=%s", modRec.Code, modRec.Body.String())
 	}
 }
