@@ -295,17 +295,25 @@ data class ModelOption(
 )
 
 enum class ModelEffortRank(val rank: Int, val displayLabel: String, val shortLabel: String) {
-    LOW(0, "Low", "Low"),
-    MEDIUM(1, "Medium", "Med"),
-    HIGH(2, "High", "High"),
-    EXTRA(3, "XHigh", "XHigh");
+    NONE(0, "None", "None"),
+    MINIMAL(1, "Minimal", "Min"),
+    LOW(2, "Low", "Low"),
+    MEDIUM(3, "Medium", "Med"),
+    HIGH(4, "High", "High"),
+    EXTRA(5, "XHigh", "XHigh"),
+    MAX(6, "Max", "Max"),
+    ULTRA(7, "Ultra", "Ultra");
 
     companion object {
         fun parsePure(raw: String): ModelEffortRank? = when (raw.trim().lowercase()) {
+            "ultra" -> ULTRA
+            "max" -> MAX
             "xhigh", "extra", "extra high", "extra-high" -> EXTRA
             "high" -> HIGH
             "medium", "med" -> MEDIUM
             "low" -> LOW
+            "minimal", "min" -> MINIMAL
+            "none" -> NONE
             else -> null
         }
 
@@ -313,10 +321,14 @@ enum class ModelEffortRank(val rank: Int, val displayLabel: String, val shortLab
             parsePure(raw)?.let { return it }
             val lower = raw.trim().lowercase()
             return when {
+                lower.endsWith("-ultra") -> ULTRA
+                lower.endsWith("-max") -> MAX
                 lower.endsWith("-xhigh") || lower.endsWith("-extra-high") || lower.endsWith("-extra") -> EXTRA
                 lower.endsWith("-high") -> HIGH
                 lower.endsWith("-medium") -> MEDIUM
                 lower.endsWith("-low") -> LOW
+                lower.endsWith("-minimal") -> MINIMAL
+                lower.endsWith("-none") -> NONE
                 else -> null
             }
         }
@@ -330,12 +342,17 @@ enum class ModelEffortRank(val rank: Int, val displayLabel: String, val shortLab
             val candidates = listOf(
                 "extra high" to EXTRA,
                 "extra-high" to EXTRA,
+                "minimal" to MINIMAL,
+                "medium" to MEDIUM,
                 "xhigh" to EXTRA,
                 "extra" to EXTRA,
-                "medium" to MEDIUM,
-                "med" to MEDIUM,
+                "ultra" to ULTRA,
                 "high" to HIGH,
-                "low" to LOW
+                "none" to NONE,
+                "low" to LOW,
+                "max" to MAX,
+                "med" to MEDIUM,
+                "min" to MINIMAL
             )
             val separators = setOf(' ', '\t', ',', '-', '·', '/', '|', ':', '–', '—')
             for ((suffix, rank) in candidates) {
@@ -378,9 +395,9 @@ data class ModelFamily(
     val variants: List<ModelVariant>
 ) {
     val hasEffortVariants: Boolean
-        get() = variants.size > 1 && variants.all { it.effortRank != null }
+        get() = variants.size > 1 && variants.count { it.effortRank != null } >= 2
 
-    /** Matches desktop order: Low (top) -> Medium -> High -> Extra (bottom). */
+    /** Matches desktop order: None -> Minimal -> Low -> Medium -> High -> XHigh -> Max -> Ultra (unknown suffixes stably last). */
     val variantsTopToBottom: List<ModelVariant>
         get() = if (!hasEffortVariants && !(variants.size > 1 && variants.any { it.effortRank != null })) {
             variants
@@ -395,6 +412,8 @@ data class ModelFamily(
                 return ordered.firstOrNull { it.effortRank == ModelEffortRank.HIGH }
                     ?: ordered.firstOrNull { it.effortRank == ModelEffortRank.MEDIUM }
                     ?: ordered.firstOrNull { it.effortRank == ModelEffortRank.EXTRA }
+                    ?: ordered.firstOrNull { it.effortRank == ModelEffortRank.MAX }
+                    ?: ordered.firstOrNull { it.effortRank == ModelEffortRank.ULTRA }
                     ?: ordered.firstOrNull()
             }
             return ordered.firstOrNull { it.effortRank == ModelEffortRank.MEDIUM }
@@ -579,7 +598,7 @@ object ModelDefaults {
             tokens.removeAt(tokens.lastIndex)
             qualifier = "XHigh"
         } else {
-            val qualifiers = setOf("high", "medium", "low", "xhigh", "extra", "thinking")
+            val qualifiers = setOf("ultra", "max", "xhigh", "extra", "high", "medium", "low", "minimal", "none", "thinking")
             if (tokens.size > 1 && tokens.last().lowercase() in qualifiers) {
                 val q = tokens.removeAt(tokens.lastIndex).lowercase()
                 qualifier = if (q == "xhigh" || q == "extra") "XHigh" else q.replaceFirstChar { it.uppercase() }
@@ -760,8 +779,7 @@ object ModelDefaults {
             val (modelName, effort) = parseOrchestratorName(trimmed)
             val base = if (modelName.isEmpty()) "Orch" else "Orch $modelName"
             if (effort != null) {
-                val shortEffort = if (effort == ModelEffortRank.MEDIUM) "Med" else effort.displayLabel
-                return "$base · $shortEffort"
+                return "$base · ${effort.shortLabel}"
             }
             return base
         }
@@ -777,9 +795,15 @@ object ModelDefaults {
                 baseLower.startsWith("orchestrator") -> base = "Orch"
             }
             when (variant.lowercase()) {
-                "medium" -> variant = "Med"
+                "none" -> variant = "None"
+                "minimal", "min" -> variant = "Min"
+                "low" -> variant = "Low"
+                "medium", "med" -> variant = "Med"
+                "high" -> variant = "High"
                 "thinking" -> variant = "Think"
                 "xhigh", "extra", "extra high", "extra-high" -> variant = "XHigh"
+                "max" -> variant = "Max"
+                "ultra" -> variant = "Ultra"
             }
             return "$base · $variant"
         }
@@ -929,10 +953,13 @@ object ModelDefaults {
 
     private fun btwLightweightRank(idLower: String, nameLower: String): Int {
         val s = "$idLower $nameLower"
-        val isLow = idLower.endsWith("-low") || nameLower.contains("(low)")
+        val isLow = idLower.endsWith("-low") || idLower.endsWith("-minimal") || idLower.endsWith("-none") ||
+            nameLower.contains("(low)") || nameLower.contains("(minimal)") || nameLower.contains("(none)")
         val isMedium = idLower.endsWith("-medium") || nameLower.contains("(medium)")
         val isHigh = idLower.endsWith("-high") || idLower.endsWith("-xhigh") ||
-            nameLower.contains("(high)") || nameLower.contains("(extra")
+            idLower.endsWith("-max") || idLower.endsWith("-ultra") ||
+            nameLower.contains("(high)") || nameLower.contains("(extra") ||
+            nameLower.contains("(max)") || nameLower.contains("(ultra)")
         val isFlash = s.contains("flash")
         val isCarbon = s.contains("carbon")
         val isNeon = s.contains("neon")
@@ -962,7 +989,7 @@ object ModelDefaults {
             return full.substring(0, openParen).trim().lowercase()
         }
         var id = option.id.trim().lowercase()
-        for (suffix in listOf("-xhigh", "-extra-high", "-high", "-medium", "-low")) {
+        for (suffix in listOf("-ultra", "-max", "-xhigh", "-extra-high", "-high", "-medium", "-low", "-minimal", "-none")) {
             if (id.endsWith(suffix)) {
                 id = id.removeSuffix(suffix)
                 break
@@ -1106,11 +1133,15 @@ object ModelDefaults {
         if (!lower.startsWith(prefix)) return null
         val rest = lower.removePrefix(prefix)
         val suffixes = listOf(
+            "-ultra" to "ultra",
+            "-max" to "max",
             "-extra-high" to "xhigh",
             "-xhigh" to "xhigh",
             "-high" to "high",
             "-medium" to "medium",
-            "-low" to "low"
+            "-low" to "low",
+            "-minimal" to "minimal",
+            "-none" to "none"
         )
         var basePart = ""
         var normEffort = ""
@@ -1132,11 +1163,15 @@ object ModelDefaults {
     private fun splitModelBaseAndEffort(id: String): Pair<String, String> {
         val lower = id.trim().lowercase()
         val suffixes = listOf(
+            "-ultra" to "ultra",
+            "-max" to "max",
             "-extra-high" to "xhigh",
             "-xhigh" to "xhigh",
             "-high" to "high",
             "-medium" to "medium",
-            "-low" to "low"
+            "-low" to "low",
+            "-minimal" to "minimal",
+            "-none" to "none"
         )
         for ((suffix, norm) in suffixes) {
             if (lower.endsWith(suffix) && lower.length > suffix.length) {
@@ -1147,11 +1182,15 @@ object ModelDefaults {
     }
 
     private fun effortFallbackOrder(effort: String): List<String> = when (effort.lowercase()) {
-        "xhigh" -> listOf("high", "medium", "low")
-        "high" -> listOf("medium", "xhigh", "low")
-        "medium" -> listOf("high", "low", "xhigh")
-        "low" -> listOf("medium", "high", "xhigh")
-        else -> listOf("high", "medium", "xhigh", "low")
+        "ultra" -> listOf("max", "xhigh", "high", "medium", "low", "minimal", "none")
+        "max" -> listOf("xhigh", "high", "ultra", "medium", "low", "minimal", "none")
+        "xhigh" -> listOf("high", "max", "medium", "ultra", "low", "minimal", "none")
+        "high" -> listOf("medium", "xhigh", "max", "low", "ultra", "minimal", "none")
+        "medium" -> listOf("high", "low", "xhigh", "minimal", "max", "ultra", "none")
+        "low" -> listOf("medium", "minimal", "high", "none", "xhigh", "max", "ultra")
+        "minimal" -> listOf("low", "none", "medium", "high", "xhigh", "max", "ultra")
+        "none" -> listOf("minimal", "low", "medium", "high", "xhigh", "max", "ultra")
+        else -> listOf("high", "medium", "xhigh", "max", "ultra", "low", "minimal", "none")
     }
 
     /**

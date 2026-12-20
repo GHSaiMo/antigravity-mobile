@@ -111,12 +111,27 @@ function normalizeDisplayName(raw) {
     .replace(/(\(|[\s,\-·/|:]\s*)(xhigh|extra(?:[\s\-]+high)?)\)/gi, "$1XHigh)");
 }
 
+const EFFORT_RANK_NONE = 0;
+const EFFORT_RANK_MINIMAL = 1;
+const EFFORT_RANK_LOW = 2;
+const EFFORT_RANK_MEDIUM = 3;
+const EFFORT_RANK_HIGH = 4;
+const EFFORT_RANK_XHIGH = 5;
+const EFFORT_RANK_MAX = 6;
+const EFFORT_RANK_ULTRA = 7;
+const EFFORT_DISPLAY_LABELS = ["None", "Minimal", "Low", "Medium", "High", "XHigh", "Max", "Ultra"];
+const EFFORT_SHORT_LABELS = ["None", "Min", "Low", "Med", "High", "XHigh", "Max", "Ultra"];
+
 function parsePureEffortRank(raw) {
   const s = String(raw || "").trim().toLowerCase();
-  if (s === "xhigh" || s === "extra" || s === "extra high" || s === "extra-high") return 3;
-  if (s === "high") return 2;
-  if (s === "medium" || s === "med") return 1;
-  if (s === "low") return 0;
+  if (s === "ultra") return EFFORT_RANK_ULTRA;
+  if (s === "max") return EFFORT_RANK_MAX;
+  if (s === "xhigh" || s === "extra" || s === "extra high" || s === "extra-high") return EFFORT_RANK_XHIGH;
+  if (s === "high") return EFFORT_RANK_HIGH;
+  if (s === "medium" || s === "med") return EFFORT_RANK_MEDIUM;
+  if (s === "low") return EFFORT_RANK_LOW;
+  if (s === "minimal" || s === "min") return EFFORT_RANK_MINIMAL;
+  if (s === "none") return EFFORT_RANK_NONE;
   return -1;
 }
 
@@ -125,7 +140,7 @@ function extractTrailingEffort(raw) {
   if (!trimmed) return null;
   const pure = parsePureEffortRank(trimmed);
   if (pure >= 0) return { base: "", rank: pure };
-  const m = trimmed.match(/^(.*?)[\s,\-·/|:–—]+(extra[\s\-]+high|xhigh|extra|medium|med|high|low)$/i);
+  const m = trimmed.match(/^(.*?)[\s,\-·/|:–—]+(extra[\s\-]+high|xhigh|extra|ultra|max|medium|med|high|low|minimal|min|none)$/i);
   if (!m) return null;
   const rank = parsePureEffortRank(m[2]);
   if (rank < 0) return null;
@@ -216,7 +231,7 @@ function formatModelIDAsDisplayName(id) {
     tokens.pop();
     qualifier = "XHigh";
   } else {
-    const qualifiers = new Set(["xhigh", "extra", "high", "medium", "low", "thinking"]);
+    const qualifiers = new Set(["ultra", "max", "xhigh", "extra", "high", "medium", "low", "minimal", "none", "thinking"]);
     if (tokens.length > 1 && qualifiers.has(tokens[tokens.length - 1].toLowerCase())) {
       const q = tokens.pop().toLowerCase();
       qualifier = (q === "xhigh" || q === "extra") ? "XHigh" : (q.charAt(0).toUpperCase() + q.slice(1));
@@ -268,9 +283,8 @@ function formatFullNameToCompact(full) {
   if (/^orchestrator\b/i.test(trimmed)) {
     const { modelName, effortRank } = parseOrchestratorName(trimmed);
     const base = modelName ? `Orch ${modelName}` : "Orch";
-    if (effortRank >= 0) {
-      const shortEffort = ["Low", "Med", "High", "XHigh"][effortRank];
-      return `${base} · ${shortEffort}`;
+    if (effortRank >= 0 && EFFORT_SHORT_LABELS[effortRank]) {
+      return `${base} · ${EFFORT_SHORT_LABELS[effortRank]}`;
     }
     return base;
   }
@@ -285,8 +299,12 @@ function formatFullNameToCompact(full) {
     else if (bl.startsWith("orchestrator")) base = "Orch";
     const vl = variant.toLowerCase();
     if (vl === "medium") variant = "Med";
+    else if (vl === "minimal" || vl === "min") variant = "Min";
+    else if (vl === "none") variant = "None";
     else if (vl === "thinking") variant = "Think";
     else if (vl === "xhigh" || vl === "extra" || vl === "extra high" || vl === "extra-high") variant = "XHigh";
+    else if (vl === "max") variant = "Max";
+    else if (vl === "ultra") variant = "Ultra";
     return `${base} · ${variant}`;
   }
   let base = trimmed;
@@ -362,10 +380,13 @@ function allSortedModelOptions() {
 
 function btwLightweightModelRank(idLower, nameLower) {
   const s = `${idLower} ${nameLower}`;
-  const isLow = idLower.endsWith("-low") || nameLower.includes("(low)");
+  const isLow = idLower.endsWith("-low") || idLower.endsWith("-minimal") || idLower.endsWith("-none")
+    || nameLower.includes("(low)") || nameLower.includes("(minimal)") || nameLower.includes("(none)");
   const isMedium = idLower.endsWith("-medium") || nameLower.includes("(medium)");
   const isHigh = idLower.endsWith("-high") || idLower.endsWith("-xhigh")
-    || nameLower.includes("(high)") || nameLower.includes("(extra");
+    || idLower.endsWith("-max") || idLower.endsWith("-ultra")
+    || nameLower.includes("(high)") || nameLower.includes("(extra")
+    || nameLower.includes("(max)") || nameLower.includes("(ultra)");
   const isFlash = s.includes("flash");
   const isCarbon = s.includes("carbon");
   const isNeon = s.includes("neon");
@@ -397,7 +418,7 @@ function btwBaseModelFamilyKey(opt) {
   return String(opt.id || "")
     .trim()
     .toLowerCase()
-    .replace(/-(xhigh|extra-high|high|medium|low)$/, "");
+    .replace(/-(ultra|max|xhigh|extra-high|high|medium|low|minimal|none)$/, "");
 }
 
 function btwQuickLightModelOptions(excludingModelId, limit = 3) {
@@ -435,16 +456,20 @@ function parseEffortRank(labelOrId) {
   const pure = parsePureEffortRank(labelOrId);
   if (pure >= 0) return pure;
   const s = String(labelOrId || "").trim().toLowerCase();
-  if (s.endsWith("-xhigh") || s.endsWith("-extra-high") || s.endsWith("-extra")) return 3;
-  if (s.endsWith("-high")) return 2;
-  if (s.endsWith("-medium")) return 1;
-  if (s.endsWith("-low")) return 0;
+  if (s.endsWith("-ultra")) return EFFORT_RANK_ULTRA;
+  if (s.endsWith("-max")) return EFFORT_RANK_MAX;
+  if (s.endsWith("-xhigh") || s.endsWith("-extra-high") || s.endsWith("-extra")) return EFFORT_RANK_XHIGH;
+  if (s.endsWith("-high")) return EFFORT_RANK_HIGH;
+  if (s.endsWith("-medium")) return EFFORT_RANK_MEDIUM;
+  if (s.endsWith("-low")) return EFFORT_RANK_LOW;
+  if (s.endsWith("-minimal")) return EFFORT_RANK_MINIMAL;
+  if (s.endsWith("-none")) return EFFORT_RANK_NONE;
   return -1;
 }
 
 function effortDisplayLabel(label, id) {
   const r = parseEffortRank(label) >= 0 ? parseEffortRank(label) : parseEffortRank(id);
-  return ["Low", "Medium", "High", "XHigh"][r] || label;
+  return EFFORT_DISPLAY_LABELS[r] || label;
 }
 
 function modelEffortRank(id) {
@@ -478,8 +503,8 @@ function buildModelFamilies() {
     if (prov === "orchestrator") {
       const { modelName, effortRank } = parseOrchestratorName(fullName, opt.id);
       familyName = modelName ? `Orchestrator (${modelName})` : "Orchestrator";
-      if (effortRank >= 0) {
-        variantLabel = ["Low", "Medium", "High", "XHigh"][effortRank];
+      if (effortRank >= 0 && EFFORT_DISPLAY_LABELS[effortRank]) {
+        variantLabel = EFFORT_DISPLAY_LABELS[effortRank];
       }
     } else {
       const m = fullName.match(/^(.+?)\s*\(([^)]+)\)$/);
@@ -499,20 +524,23 @@ function buildModelFamilies() {
   const families = order.map((k) => {
     const fam = map.get(k);
     const variantRank = (v) => (parseEffortRank(v.label) >= 0 ? parseEffortRank(v.label) : parseEffortRank(v.id));
-    const hasEffort = fam.variants.length > 1 && fam.variants.every((v) => variantRank(v) >= 0);
-    const hasAnyEffort = fam.variants.length > 1 && fam.variants.some((v) => variantRank(v) >= 0);
+    const recognizedEffortCount = fam.variants.filter((v) => variantRank(v) >= 0).length;
+    const hasEffort = fam.variants.length > 1 && recognizedEffortCount >= 2;
+    const hasAnyEffort = fam.variants.length > 1 && recognizedEffortCount > 0;
     const ordered = hasAnyEffort
       ? [...fam.variants].sort((a, b) => {
           const ra = variantRank(a) >= 0 ? variantRank(a) : Number.MAX_SAFE_INTEGER;
           const rb = variantRank(b) >= 0 ? variantRank(b) : Number.MAX_SAFE_INTEGER;
-          return ra - rb; // Low -> Medium -> High -> Extra
+          return ra - rb; // None -> Minimal -> Low -> Medium -> High -> XHigh -> Max -> Ultra
         })
       : fam.variants;
-    const medIdx = ordered.findIndex((v) => variantRank(v) === 1);
-    const highIdx = ordered.findIndex((v) => variantRank(v) === 2);
-    const extraIdx = ordered.findIndex((v) => variantRank(v) === 3);
+    const medIdx = ordered.findIndex((v) => variantRank(v) === EFFORT_RANK_MEDIUM);
+    const highIdx = ordered.findIndex((v) => variantRank(v) === EFFORT_RANK_HIGH);
+    const extraIdx = ordered.findIndex((v) => variantRank(v) === EFFORT_RANK_XHIGH);
+    const maxIdx = ordered.findIndex((v) => variantRank(v) === EFFORT_RANK_MAX);
+    const ultraIdx = ordered.findIndex((v) => variantRank(v) === EFFORT_RANK_ULTRA);
     const defaultIdx = fam.provider === "orchestrator"
-      ? (highIdx >= 0 ? highIdx : (medIdx >= 0 ? medIdx : (extraIdx >= 0 ? extraIdx : 0)))
+      ? (highIdx >= 0 ? highIdx : (medIdx >= 0 ? medIdx : (extraIdx >= 0 ? extraIdx : (maxIdx >= 0 ? maxIdx : (ultraIdx >= 0 ? ultraIdx : 0)))))
       : (medIdx >= 0 ? medIdx : (highIdx >= 0 ? highIdx : 0));
     return {
       ...fam,
@@ -601,7 +629,7 @@ function modelWriteStateValueFor(id) {
   if (m && !m.enum && (m.provider === "orchestrator" || modelProviderKind(trimmed) === "orchestrator")) {
     return m.id;
   }
-  if (/^gemini-pro-orchestrator-.+-(low|medium|high|xhigh|extra-high)$/i.test(trimmed)) {
+  if (/^gemini-pro-orchestrator-.+-(none|minimal|low|medium|high|xhigh|extra-high|max|ultra)$/i.test(trimmed)) {
     return trimmed;
   }
   return modelEnumFor(trimmed);
@@ -624,11 +652,15 @@ function resolvedPlannerModelIdFromOrchestrator(id) {
   if (!lower.startsWith(prefix)) return "";
   const rest = lower.slice(prefix.length);
   const suffixes = [
+    ["-ultra", "ultra"],
+    ["-max", "max"],
     ["-extra-high", "xhigh"],
     ["-xhigh", "xhigh"],
     ["-high", "high"],
     ["-medium", "medium"],
-    ["-low", "low"]
+    ["-low", "low"],
+    ["-minimal", "minimal"],
+    ["-none", "none"]
   ];
   for (const [suffix, norm] of suffixes) {
     if (rest.endsWith(suffix) && rest.length > suffix.length) {
@@ -648,11 +680,15 @@ function resolvedPlannerModelIdFromOrchestrator(id) {
 function splitModelBaseAndEffortWeb(id) {
   const lower = String(id || "").trim().toLowerCase();
   const suffixes = [
+    ["-ultra", "ultra"],
+    ["-max", "max"],
     ["-extra-high", "xhigh"],
     ["-xhigh", "xhigh"],
     ["-high", "high"],
     ["-medium", "medium"],
-    ["-low", "low"]
+    ["-low", "low"],
+    ["-minimal", "minimal"],
+    ["-none", "none"]
   ];
   for (const [suffix, norm] of suffixes) {
     if (lower.endsWith(suffix) && lower.length > suffix.length) {
@@ -664,11 +700,15 @@ function splitModelBaseAndEffortWeb(id) {
 
 function effortFallbackOrderWeb(effort) {
   switch (String(effort || "").toLowerCase()) {
-    case "xhigh": return ["high", "medium", "low"];
-    case "high": return ["medium", "xhigh", "low"];
-    case "medium": return ["high", "low", "xhigh"];
-    case "low": return ["medium", "high", "xhigh"];
-    default: return ["high", "medium", "xhigh", "low"];
+    case "ultra": return ["max", "xhigh", "high", "medium", "low", "minimal", "none"];
+    case "max": return ["xhigh", "high", "ultra", "medium", "low", "minimal", "none"];
+    case "xhigh": return ["high", "max", "medium", "ultra", "low", "minimal", "none"];
+    case "high": return ["medium", "xhigh", "max", "low", "ultra", "minimal", "none"];
+    case "medium": return ["high", "low", "xhigh", "minimal", "max", "ultra", "none"];
+    case "low": return ["medium", "minimal", "high", "none", "xhigh", "max", "ultra"];
+    case "minimal": return ["low", "none", "medium", "high", "xhigh", "max", "ultra"];
+    case "none": return ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+    default: return ["high", "medium", "xhigh", "max", "ultra", "low", "minimal", "none"];
   }
 }
 
@@ -1272,7 +1312,7 @@ function renderWebModelPicker() {
     }).join("");
     const rightLeft = Math.min(leftX + leftW + colGap, window.innerWidth - rightW - hMargin);
     rightCardHtml = `
-      <div class="mp-card mp-right mp-card-prov-${provSafe}" style="left:${rightLeft}px; bottom:${bottomY}px;">
+      <div class="mp-card mp-right mp-card-prov-${provSafe}" style="left:${rightLeft}px; bottom:${bottomY}px; max-height:${maxHeight}px;">
         ${rightVariantsHtml}
       </div>
     `;

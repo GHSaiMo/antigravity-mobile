@@ -1653,6 +1653,32 @@ struct ChatExpandedComposerOverlay: View {
                 VStack(spacing: 6) {
                     ForEach(filteredFamilies) { family in
                         let isActiveFamily = family.variants.contains(where: { $0.id == viewModel.activeModel })
+                        let effortPills = HStack(spacing: 5) {
+                            ForEach(family.variantsTopToBottom) { variant in
+                                let isSelected = variant.id == viewModel.activeModel
+                                let pillLabel = Self.localizedVariantShortLabel(variant)
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    withAnimation(.easeInOut(duration: 0.15)) {
+                                        viewModel.selectModel(variant.id)
+                                        showModelFilterPanel = false
+                                    }
+                                } label: {
+                                    Text(pillLabel)
+                                        .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
+                                        .foregroundStyle(isSelected ? Color.white : Color.secondary)
+                                        .lineLimit(1)
+                                        .fixedSize()
+                                        .padding(.horizontal, 8.5)
+                                        .padding(.vertical, 4)
+                                        .background(
+                                            isSelected ? Color.indigo : Color.primary.opacity(0.07),
+                                            in: Capsule()
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
                         HStack(spacing: 8) {
                             Text(family.name)
                                 .font(.system(size: 13, weight: isActiveFamily ? .semibold : .medium))
@@ -1661,29 +1687,12 @@ struct ChatExpandedComposerOverlay: View {
 
                             Spacer(minLength: 4)
 
-                            HStack(spacing: 5) {
-                                ForEach(family.variants) { variant in
-                                    let isSelected = variant.id == viewModel.activeModel
-                                    let pillLabel = Self.localizedVariantShortLabel(variant)
-                                    Button {
-                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                        withAnimation(.easeInOut(duration: 0.15)) {
-                                            viewModel.selectModel(variant.id)
-                                            showModelFilterPanel = false
-                                        }
-                                    } label: {
-                                        Text(pillLabel)
-                                            .font(.system(size: 11.5, weight: isSelected ? .semibold : .medium))
-                                            .foregroundStyle(isSelected ? Color.white : Color.secondary)
-                                            .padding(.horizontal, 8.5)
-                                            .padding(.vertical, 4)
-                                            .background(
-                                                isSelected ? Color.indigo : Color.primary.opacity(0.07),
-                                                in: Capsule()
-                                            )
-                                    }
-                                    .buttonStyle(.plain)
+                            ViewThatFits(in: .horizontal) {
+                                effortPills
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    effortPills
                                 }
+                                .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                         .padding(.horizontal, 11)
@@ -1705,15 +1714,7 @@ struct ChatExpandedComposerOverlay: View {
     private static func localizedVariantShortLabel(_ variant: ModelVariant) -> String {
         let lang = AppUILanguage.current
         if let rank = variant.effortRank {
-            if !lang.usesIdeographicComma {
-                return rank.shortLabel
-            }
-            switch rank {
-            case .low: return "低"
-            case .medium: return "中"
-            case .high: return "高"
-            case .extra: return lang == .zhHant ? "極高" : (lang == .ja ? "最高" : "极高")
-            }
+            return rank.shortLabel
         }
         let raw = variant.label.trimmingCharacters(in: .whitespacesAndNewlines)
         if raw.isEmpty || raw.lowercased() == "default" {

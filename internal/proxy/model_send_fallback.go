@@ -337,16 +337,24 @@ func orchestratorFamilyToRegularHint(family, effort string) (hintID, provider st
 
 func effortFallbackOrder(requested string) []string {
 	switch strings.ToLower(strings.TrimSpace(requested)) {
+	case "ultra":
+		return []string{"max", "xhigh", "high", "medium", "low", "minimal", "none"}
+	case "max":
+		return []string{"xhigh", "high", "ultra", "medium", "low", "minimal", "none"}
 	case "xhigh", "extra-high", "extra":
-		return []string{"high", "medium", "low"}
+		return []string{"high", "max", "medium", "ultra", "low", "minimal", "none"}
 	case "high":
-		return []string{"medium", "xhigh", "low"}
+		return []string{"medium", "xhigh", "max", "low", "ultra", "minimal", "none"}
 	case "medium", "med":
-		return []string{"high", "low", "xhigh"}
+		return []string{"high", "low", "xhigh", "minimal", "max", "ultra", "none"}
 	case "low":
-		return []string{"medium", "high", "xhigh"}
+		return []string{"medium", "minimal", "high", "none", "xhigh", "max", "ultra"}
+	case "minimal", "min":
+		return []string{"low", "none", "medium", "high", "xhigh", "max", "ultra"}
+	case "none":
+		return []string{"minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
 	default:
-		return []string{"high", "medium", "xhigh", "low"}
+		return []string{"high", "medium", "xhigh", "max", "ultra", "low", "minimal", "none"}
 	}
 }
 
@@ -356,6 +364,8 @@ func normalizeEffortToken(eff string) string {
 		return "xhigh"
 	case "med":
 		return "medium"
+	case "min":
+		return "minimal"
 	default:
 		return strings.ToLower(strings.TrimSpace(eff))
 	}

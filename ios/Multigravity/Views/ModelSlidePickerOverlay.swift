@@ -68,7 +68,7 @@ public final class ModelSlidePickerState {
 
             if !family.hasEffortVariants && family.variants.count > 1 && kind != .orchestrator {
                 // Multi-variant non-effort family (non-Orchestrator): flatten into direct level-1 rows
-                for (vIndex, variant) in family.variants.enumerated() {
+                for (vIndex, variant) in family.variantsTopToBottom.enumerated() {
                     let displayTitle = variant.rawName.trimmingCharacters(in: .whitespacesAndNewlines)
                     builtRows.append(
                         ModelPickerRow(
@@ -220,15 +220,33 @@ public final class ModelSlidePickerState {
         return min(max(leftCardRect.minY + leftRowHeight / 2, rawY), leftCardRect.maxY - leftRowHeight / 2)
     }
 
+    private var availableRightHeight: CGFloat {
+        if containerSize.height > Layout.topSafeMargin + 6 + 60 {
+            return containerSize.height - Layout.topSafeMargin - 6
+        }
+        return 420
+    }
+
+    public func rightContentNeedsScroll(for rowIndex: Int) -> Bool {
+        guard rows.indices.contains(rowIndex), rows[rowIndex].hasSubmenu else { return false }
+        let count = rows[rowIndex].variantsTopToBottom.count
+        guard count > 1 else { return false }
+        let naturalHeight = CGFloat(count) * rightRowHeight
+            + CGFloat(max(0, count - 1)) * rightRowSpacing
+            + Layout.cardPadding * 2
+        return naturalHeight > availableRightHeight + 1
+    }
+
     public func rightCardRect(for rowIndex: Int) -> CGRect? {
         guard rows.indices.contains(rowIndex), rows[rowIndex].hasSubmenu else { return nil }
         let row = rows[rowIndex]
         let count = row.variantsTopToBottom.count
         guard count > 1 else { return nil }
 
-        let height = CGFloat(count) * rightRowHeight
+        let naturalHeight = CGFloat(count) * rightRowHeight
             + CGFloat(max(0, count - 1)) * rightRowSpacing
             + Layout.cardPadding * 2
+        let height = min(naturalHeight, availableRightHeight)
         let anchorIdx = min(max(0, row.defaultVariantIndex), count - 1)
         let anchorOffset = Layout.cardPadding + CGFloat(anchorIdx) * (rightRowHeight + rightRowSpacing) + rightRowHeight / 2
         let rawMinY = leftRowCenterY(at: rowIndex) - anchorOffset
@@ -545,12 +563,12 @@ public struct ModelSlidePickerOverlay: View {
                         )
                     )
 
-                // Effort column: Thinking intensity Low -> Medium -> High -> Extra (top to bottom)
+                // Effort column: Thinking intensity None..Ultra (top to bottom)
                 if let hoveredIdx = state.hoveredRowIndex,
                    state.rows.indices.contains(hoveredIdx),
                    let rightRect = state.rightCardRect(for: hoveredIdx) {
                     let row = state.rows[hoveredIdx]
-                    rightColumnCard(for: row, rowIndex: hoveredIdx, width: rightRect.width)
+                    rightColumnCard(for: row, rowIndex: hoveredIdx, size: rightRect.size)
                         .environment(\.layoutDirection, layoutDirection)
                         .position(x: rightRect.midX, y: rightRect.midY)
                         .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: isRTL ? .trailing : .leading)))
@@ -684,9 +702,10 @@ public struct ModelSlidePickerOverlay: View {
     }
 
     @ViewBuilder
-    private func rightColumnCard(for row: ModelPickerRow, rowIndex: Int, width: CGFloat) -> some View {
+    private func rightColumnCard(for row: ModelPickerRow, rowIndex: Int, size: CGSize) -> some View {
         let rowColor = accentColor(for: row.providerKind)
-        VStack(alignment: .leading, spacing: state.rightRowSpacing) {
+        let needsScroll = state.rightContentNeedsScroll(for: rowIndex)
+        let content = VStack(alignment: .leading, spacing: state.rightRowSpacing) {
             ForEach(Array(row.variantsTopToBottom.enumerated()), id: \.element.id) { vIdx, variant in
                 let isHovered = state.hoveredRowIndex == rowIndex && state.hoveredVariantIndex == vIdx
                 let isCurrentActive = variant.id.caseInsensitiveCompare(state.activeModelID) == .orderedSame
@@ -702,6 +721,7 @@ public struct ModelSlidePickerOverlay: View {
                             .font(.system(size: 13.5, weight: (isHovered || isCurrentActive) ? .semibold : .medium))
                             .foregroundColor(rowColor)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                         Spacer(minLength: 2)
                         if isCurrentActive {
                             Image(systemName: "checkmark")
@@ -723,7 +743,18 @@ public struct ModelSlidePickerOverlay: View {
             }
         }
         .padding(ModelSlidePickerState.Layout.cardPadding)
-        .frame(width: width)
+
+        Group {
+            if needsScroll {
+                ScrollView(.vertical, showsIndicators: false) {
+                    content
+                }
+                .frame(width: size.width, height: size.height)
+            } else {
+                content
+                    .frame(width: size.width)
+            }
+        }
         .background(cardSurface(tint: rowColor))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(

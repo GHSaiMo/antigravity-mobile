@@ -3468,3 +3468,161 @@ test("Custom OpenAI-compatible STT dictation engine: Web/Desktop UI contracts an
   assert.match(initSrc, /dictationRefineEnabled/);
   assert.match(initSrc, /"dictation_refine"/);
 });
+
+test("Model effort folding: GPT Max/Ultra/Minimal/None fold into ordered submenu with unknown-suffix guardrail", () => {
+  const coreSource = fs.readFileSync(path.join(__dirname, "js", "core.js"), "utf8");
+  const modelsSource = fs.readFileSync(path.join(__dirname, "js", "models.js"), "utf8");
+  const elements = new Map();
+  const makeEl = (id) => {
+    const el = {
+      id,
+      className: "",
+      textContent: "",
+      title: "",
+      innerHTML: "",
+      value: "",
+      classList: {
+        _set: new Set(["hidden"]),
+        add(c) { this._set.add(c); },
+        remove(c) { this._set.delete(c); },
+        toggle(c, on) { if (on) this._set.add(c); else this._set.delete(c); },
+        contains(c) { return this._set.has(c); },
+      },
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+      addEventListener() {},
+      getBoundingClientRect() { return { left: 24, top: 640, width: 120, height: 32 }; },
+    };
+    elements.set(id, el);
+    return el;
+  };
+  const modelBtn = makeEl("btn-model-switch");
+  const modelText = makeEl("model-switch-text");
+  const overlay = makeEl("model-picker-overlay");
+
+  const sandbox = {
+    console,
+    Math,
+    Date,
+    Set,
+    Map,
+    JSON,
+    URL,
+    Promise,
+    setTimeout,
+    clearTimeout,
+    setInterval() { return 1; },
+    clearInterval() {},
+    addEventListener() {},
+    removeEventListener() {},
+    innerWidth: 390,
+    innerHeight: 844,
+    localStorage: {
+      _m: new Map(),
+      getItem(k) { return this._m.get(k) ?? null; },
+      setItem(k, v) { this._m.set(k, String(v)); },
+      removeItem(k) { this._m.delete(k); },
+    },
+    document: {
+      visibilityState: "visible",
+      getElementById(id) { return elements.get(id) || null; },
+      addEventListener() {},
+    },
+    navigator: { userAgent: "" },
+    escapeHtml(s) { return String(s || ""); },
+    t(s) { return s; },
+    activeModel: "gpt-6.3-astra-ultra",
+    activeCascadeId: "",
+    activeDraftSession: null,
+    hasUserManuallySelectedModel: false,
+    hasResolvedSessionModel: false,
+    fetch: async () => ({ ok: true, json: async () => ({}) }),
+  };
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(coreSource, sandbox, { filename: "web/js/core.js" });
+  vm.runInContext(modelsSource, sandbox, { filename: "web/js/models.js" });
+
+  sandbox.applyModelCatalog({
+    live: true,
+    models: [
+      { id: "gpt-6.3-astra-medium", name: "GPT-6.3-Astra (Medium)", provider: "other" },
+      { id: "gpt-6.3-astra-low", name: "GPT-6.3-Astra (Low)", provider: "other" },
+      { id: "gpt-6.3-astra-high", name: "GPT-6.3-Astra (High)", provider: "other" },
+      { id: "gpt-6.3-astra-xhigh", name: "GPT-6.3-Astra (XHigh)", provider: "other" },
+      { id: "gpt-6.3-astra-max", name: "GPT-6.3-Astra (Max)", provider: "other" },
+      { id: "gpt-6.3-astra-ultra", name: "GPT-6.3-Astra (Ultra)", provider: "other" },
+      { id: "gpt-6.3-astra-minimal", name: "GPT-6.3-Astra (Minimal)", provider: "other" },
+      { id: "gpt-6.3-astra-none", name: "GPT-6.3-Astra (None)", provider: "other" },
+      // Mixed family with an unrecognized future suffix still folds via >=2 guardrail
+      { id: "gpt-6.1-terra-high", name: "GPT-6.1 Terra (High)", provider: "other" },
+      { id: "gpt-6.1-terra-low", name: "GPT-6.1 Terra (Low)", provider: "other" },
+      { id: "gpt-6.1-terra-super", name: "GPT-6.1 Terra (Super)", provider: "other" },
+      // Non-effort multi-variant family stays flat
+      { id: "claude-opus-4-6", name: "Claude Opus 4.6", provider: "claude" },
+      { id: "claude-opus-4-6-thinking", name: "Claude Opus 4.6 (Thinking)", provider: "claude" },
+    ],
+    defaults: { claude: "claude-opus-4-6-thinking" },
+  }, { fromCache: false, adoptRemote: false });
+
+  const families = sandbox.buildModelFamilies();
+  const astra = families.find((f) => f.name === "GPT-6.3-Astra");
+  assert.ok(astra, "expected GPT-6.3-Astra family");
+  assert.equal(astra.hasEffortVariants, true);
+  assert.deepEqual(
+    Array.from(astra.variantsTopToBottom, (v) => v.id),
+    [
+      "gpt-6.3-astra-none",
+      "gpt-6.3-astra-minimal",
+      "gpt-6.3-astra-low",
+      "gpt-6.3-astra-medium",
+      "gpt-6.3-astra-high",
+      "gpt-6.3-astra-xhigh",
+      "gpt-6.3-astra-max",
+      "gpt-6.3-astra-ultra",
+    ]
+  );
+  assert.equal(astra.variantsTopToBottom[astra.defaultVariantIndex].id, "gpt-6.3-astra-medium");
+
+  const terra = families.find((f) => f.name === "GPT-6.1 Terra");
+  assert.ok(terra, "expected GPT-6.1 Terra family");
+  assert.equal(terra.hasEffortVariants, true, "family with >=2 known efforts and unknown suffix must fold");
+  assert.deepEqual(
+    Array.from(terra.variantsTopToBottom, (v) => v.id),
+    ["gpt-6.1-terra-low", "gpt-6.1-terra-high", "gpt-6.1-terra-super"]
+  );
+
+  const claude46 = families.find((f) => f.name === "Claude Opus 4.6");
+  assert.ok(claude46, "expected Claude Opus 4.6 family");
+  assert.equal(claude46.hasEffortVariants, false, "non-effort family must remain flat");
+
+  assert.equal(sandbox.compactModelDisplayName("gpt-6.3-astra-ultra"), "GPT-6.3-Astra · Ultra");
+  assert.equal(sandbox.compactModelDisplayName("gpt-6.3-astra-max"), "GPT-6.3-Astra · Max");
+  assert.equal(sandbox.compactModelDisplayName("gpt-6.3-astra-minimal"), "GPT-6.3-Astra · Min");
+  assert.equal(sandbox.compactModelDisplayName("gpt-6.3-astra-none"), "GPT-6.3-Astra · None");
+
+  // Plan B chip shimmer: only XHigh carries chip-xhigh; Ultra/Max keep standard border
+  vm.runInContext('activeModel = "gpt-6.3-astra-xhigh";', sandbox);
+  sandbox.updateModelSwitchUI();
+  assert.match(modelBtn.className, /\bchip-xhigh\b/);
+  vm.runInContext('activeModel = "gpt-6.3-astra-ultra";', sandbox);
+  sandbox.updateModelSwitchUI();
+  assert.doesNotMatch(modelBtn.className, /\bchip-xhigh\b/);
+  assert.equal(modelText.textContent, "GPT-6.3-Astra · Ultra");
+
+  // Right submenu carries max-height for overflow scrolling on short screens
+  sandbox.openWebModelPicker(modelBtn);
+  assert.match(overlay.innerHTML, /class="mp-card mp-right [^"]*" style="[^"]*max-height:\d+px;/);
+
+  // Same-family downgrade from unavailable Ultra -> Max
+  sandbox.applyModelCatalog({
+    live: true,
+    models: [
+      { id: "gpt-6.3-astra-max", name: "GPT-6.3-Astra (Max)", provider: "other" },
+      { id: "gpt-6.3-astra-high", name: "GPT-6.3-Astra (High)", provider: "other" },
+    ],
+    defaults: {},
+  }, { fromCache: false, adoptRemote: false });
+  assert.equal(sandbox.validatedActiveModel("gpt-6.3-astra-ultra", "gpt-6.3-astra-high"), "gpt-6.3-astra-max");
+});

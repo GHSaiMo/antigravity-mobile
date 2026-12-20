@@ -438,6 +438,10 @@ func prettifyModelSlug(slug string) string {
 	if len(filtered) >= 2 {
 		last := strings.ToLower(filtered[len(filtered)-1])
 		switch last {
+		case "none":
+			suffix = "None"
+		case "minimal":
+			suffix = "Minimal"
 		case "low":
 			suffix = "Low"
 		case "medium":
@@ -446,6 +450,10 @@ func prettifyModelSlug(slug string) string {
 			suffix = "High"
 		case "xhigh", "extra":
 			suffix = "XHigh"
+		case "max":
+			suffix = "Max"
+		case "ultra":
+			suffix = "Ultra"
 		case "thinking":
 			suffix = "Thinking"
 		}

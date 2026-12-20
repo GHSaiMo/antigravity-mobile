@@ -139,7 +139,7 @@ class ModelSlidePickerState {
             val isFirstInGroup = prevProvider != null && prevProvider != kind
 
             if (!family.hasEffortVariants && family.variants.size > 1 && kind != "orchestrator") {
-                family.variants.forEachIndexed { vIndex, variant ->
+                family.variantsTopToBottom.forEachIndexed { vIndex, variant ->
                     val rawTitle = variant.rawName.trim().ifEmpty { family.name }
                     val displayTitle = ModelDefaults.formatSlidePickerTitle(rawTitle)
                     builtRows.add(
@@ -277,6 +277,28 @@ class ModelSlidePickerState {
         rawY.coerceIn(leftRect.top + rowH / 2f, leftRect.bottom - rowH / 2f)
     }
 
+    private fun availableRightHeightPx(density: Density): Float = with(density) {
+        val topSafe = Layout.topSafeMargin.toPx()
+        val bottomMargin = 6.dp.toPx()
+        val containerH = containerSize.height.toFloat()
+        if (containerH > topSafe + bottomMargin + 60.dp.toPx()) {
+            return@with containerH - topSafe - bottomMargin
+        }
+        420.dp.toPx()
+    }
+
+    fun rightContentNeedsScroll(rowIndex: Int, density: Density): Boolean = with(density) {
+        val row = rows.getOrNull(rowIndex) ?: return@with false
+        if (!row.hasSubmenu) return@with false
+        val count = row.variantsTopToBottom.size
+        if (count <= 1) return@with false
+        val pad = Layout.cardPadding.toPx()
+        val rowH = Layout.defaultRowHeight.toPx()
+        val rowS = Layout.defaultRowSpacing.toPx()
+        val naturalHeight = count * rowH + max(0, count - 1) * rowS + pad * 2f
+        naturalHeight > availableRightHeightPx(density) + 1f
+    }
+
     fun rightCardRectPx(rowIndex: Int, leftRect: Rect, density: Density): Rect? = with(density) {
         val row = rows.getOrNull(rowIndex) ?: return@with null
         if (!row.hasSubmenu) return@with null
@@ -286,7 +308,9 @@ class ModelSlidePickerState {
         val pad = Layout.cardPadding.toPx()
         val rowH = Layout.defaultRowHeight.toPx()
         val rowS = Layout.defaultRowSpacing.toPx()
-        val height = count * rowH + max(0, count - 1) * rowS + pad * 2f
+        val naturalHeight = count * rowH + max(0, count - 1) * rowS + pad * 2f
+        val avail = availableRightHeightPx(density)
+        val height = min(naturalHeight, avail)
         val anchorIdx = row.defaultVariantIndex.coerceIn(0, count - 1)
         val anchorOffset = pad + anchorIdx * (rowH + rowS) + rowH / 2f
         val rawMinY = leftRowCenterYPx(rowIndex, leftRect, density) - anchorOffset
@@ -644,13 +668,19 @@ fun ModelSlidePickerOverlay(
                 }
             }
 
-            // Right column: Thinking effort tiers Low -> Medium -> High -> Extra (top-to-bottom), default Medium aligned
+            // Right column: Thinking effort tiers (None..Ultra, top-to-bottom), default Medium aligned
             if (hoveredIdx != null && hoveredIdx in state.rows.indices && rightRect != null) {
                 val row = state.rows[hoveredIdx]
                 val rowColor = providerAccentColor(row.providerKind)
+                val rightNeedsScroll = state.rightContentNeedsScroll(hoveredIdx, density)
+                val rightColumnModifier = if (rightNeedsScroll) {
+                    Modifier.verticalScroll(rememberScrollState())
+                } else {
+                    Modifier
+                }
                 ModelPickerCardSurface(
                     widthDp = ModelSlidePickerState.Layout.rightCardWidth,
-                    maxHeightDp = null,
+                    maxHeightDp = if (rightNeedsScroll) with(density) { rightRect.height.toDp() } else null,
                     accentColor = rowColor,
                     baseSurfaceColor = colors.surface,
                     borderColor = rowColor.copy(alpha = 0.35f),
@@ -659,6 +689,7 @@ fun ModelSlidePickerOverlay(
                     }
                 ) {
                     Column(
+                        modifier = rightColumnModifier,
                         verticalArrangement = Arrangement.spacedBy(ModelSlidePickerState.Layout.defaultRowSpacing)
                     ) {
                         row.variantsTopToBottom.forEachIndexed { vIdx, variant ->

@@ -294,7 +294,7 @@ func canonicalPricingKey(raw string) string {
 	}
 	lower = strings.Trim(lower, "-")
 	// Strip trailing effort suffixes
-	for _, suf := range []string{"-xhigh", "-extra", "-high", "-medium", "-low", "-thinking", "-tiered", "-preview"} {
+	for _, suf := range []string{"-ultra", "-max", "-xhigh", "-extra", "-high", "-medium", "-low", "-minimal", "-none", "-thinking", "-tiered", "-preview"} {
 		if strings.HasSuffix(lower, suf) && len(lower) > len(suf)+3 {
 			lower = strings.TrimSuffix(lower, suf)
 		}

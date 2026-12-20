@@ -632,3 +632,18 @@ func TestIsModelUnavailableErrorText(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveSendableModel_UltraAndMaxEffortDowngrade(t *testing.T) {
+	resetLiveModels(t)
+	seedLiveModelsForSendTest(t, map[string]upstreamModel{
+		"gpt-6.3-astra-ultra": {DisplayName: "GPT-6.3-Astra (Ultra)", Model: "MODEL_GPT_63_ASTRA_ULTRA", ModelProvider: "MODEL_PROVIDER_OPENAI", Recommended: true, TagTitle: "Unavailable"},
+		"gpt-6.3-astra-max":   {DisplayName: "GPT-6.3-Astra (Max)", Model: "MODEL_GPT_63_ASTRA_MAX", ModelProvider: "MODEL_PROVIDER_OPENAI", Recommended: true},
+		"gpt-6.3-astra-xhigh": {DisplayName: "GPT-6.3-Astra (XHigh)", Model: "MODEL_GPT_63_ASTRA_XHIGH", ModelProvider: "MODEL_PROVIDER_OPENAI", Recommended: true},
+		"gpt-6.3-astra-high":  {DisplayName: "GPT-6.3-Astra (High)", Model: "MODEL_GPT_63_ASTRA_HIGH", ModelProvider: "MODEL_PROVIDER_OPENAI", Recommended: true},
+	}, []string{"gpt-6.3-astra-ultra", "gpt-6.3-astra-max", "gpt-6.3-astra-xhigh", "gpt-6.3-astra-high"}, "gpt-6.3-astra-high", nil)
+
+	got := liveModels.resolveSendableModel("gpt-6.3-astra-ultra")
+	if !got.Downgraded || got.CanonicalName != "gpt-6.3-astra-max" || got.Enum != "MODEL_GPT_63_ASTRA_MAX" {
+		t.Fatalf("ultra fallback = %+v, want gpt-6.3-astra-max", got)
+	}
+}

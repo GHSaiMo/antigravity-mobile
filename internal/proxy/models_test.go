@@ -2002,3 +2002,58 @@ func TestHandleSendUserCascadeMessage_PlanExecuteAnnotationRetryOn503(t *testing
 		}
 	}
 }
+
+func TestExtendedEffortTiers_MaxUltraMinimalNone(t *testing.T) {
+	// 1. splitModelBaseAndEffort + effortOrderScore + effortDisplayLabelFromSuffix
+	cases := []struct {
+		id         string
+		wantBase   string
+		wantSuffix string
+		wantLabel  string
+		wantScore  int
+	}{
+		{"gpt-6.3-astra-none", "gpt-6.3-astra", "none", "None", 0},
+		{"gpt-6.3-astra-minimal", "gpt-6.3-astra", "minimal", "Minimal", 1},
+		{"gpt-6.3-astra-low", "gpt-6.3-astra", "low", "Low", 2},
+		{"gpt-6.3-astra-medium", "gpt-6.3-astra", "medium", "Medium", 3},
+		{"gpt-6.3-astra-high", "gpt-6.3-astra", "high", "High", 4},
+		{"gpt-6.3-astra-xhigh", "gpt-6.3-astra", "xhigh", "XHigh", 5},
+		{"gpt-6.3-astra-max", "gpt-6.3-astra", "max", "Max", 6},
+		{"gpt-6.3-astra-ultra", "gpt-6.3-astra", "ultra", "Ultra", 7},
+	}
+	for _, tc := range cases {
+		base, suf := splitModelBaseAndEffort(tc.id)
+		if base != tc.wantBase || suf != tc.wantSuffix {
+			t.Errorf("splitModelBaseAndEffort(%q) = (%q, %q), want (%q, %q)", tc.id, base, suf, tc.wantBase, tc.wantSuffix)
+		}
+		if got := effortDisplayLabelFromSuffix(suf); got != tc.wantLabel {
+			t.Errorf("effortDisplayLabelFromSuffix(%q) = %q, want %q", suf, got, tc.wantLabel)
+		}
+		if got := effortOrderScore(suf); got != tc.wantScore {
+			t.Errorf("effortOrderScore(%q) = %d, want %d", suf, got, tc.wantScore)
+		}
+	}
+
+	// 2. effortOf descending sort order (Ultra -> Max -> XHigh -> High -> Medium -> Low -> Minimal -> None)
+	names := []string{
+		"GPT-6.3-Astra (Ultra)",
+		"GPT-6.3-Astra (Max)",
+		"GPT-6.3-Astra (XHigh)",
+		"GPT-6.3-Astra (High)",
+		"GPT-6.3-Astra (Medium)",
+		"GPT-6.3-Astra (Low)",
+		"GPT-6.3-Astra (Minimal)",
+		"GPT-6.3-Astra (None)",
+	}
+	for i := 1; i < len(names); i++ {
+		if !(effortOf(names[i-1]) < effortOf(names[i])) {
+			t.Errorf("expected effortOf(%q)=%d < effortOf(%q)=%d", names[i-1], effortOf(names[i-1]), names[i], effortOf(names[i]))
+		}
+	}
+	if !isHighEffortOption(ModelOption{ID: "gpt-6.3-astra-high", Name: "GPT-6.3-Astra (High)"}) {
+		t.Errorf("isHighEffortOption(High) must be true")
+	}
+	if isHighEffortOption(ModelOption{ID: "gpt-6.3-astra-max", Name: "GPT-6.3-Astra (Max)"}) {
+		t.Errorf("isHighEffortOption(Max) must be false")
+	}
+}

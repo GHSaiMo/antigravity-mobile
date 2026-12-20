@@ -253,9 +253,20 @@ func legacyRank(id string) int {
 var (
 	versionRe             = regexp.MustCompile(`\d+(?:\.\d+)*`)
 	extraHighSuffixRe     = regexp.MustCompile(`(?i)(\(|[\s,\-·/|:]\s*)(xhigh|extra(?:[\s\-]+high)?)\)`)
-	effortTokenInParen    = regexp.MustCompile(`(?i)(?:^|[\s,\-·/|:(])(extra[\s\-]+high|xhigh|extra|high|medium|med|low)\s*\)$`)
-	trailingEffortIDRe    = regexp.MustCompile(`(?i)-(low|medium|high|xhigh|extra-high|max)$`)
-	trailingParenEffortRe = regexp.MustCompile(`(?i)\s*\((extra[\s\-]+high|xhigh|extra|high|medium|med|low)\)\s*$`)
+	effortTokenInParen    = regexp.MustCompile(`(?i)(?:^|[\s,\-·/|:(])(ultra|max|extra[\s\-]+high|xhigh|extra|high|medium|med|low|minimal|min|none)\s*\)$`)
+	trailingEffortIDRe    = regexp.MustCompile(`(?i)-(none|minimal|low|medium|high|xhigh|extra-high|max|ultra)$`)
+	trailingParenEffortRe = regexp.MustCompile(`(?i)\s*\((ultra|max|extra[\s\-]+high|xhigh|extra|high|medium|med|low|minimal|min|none)\)\s*$`)
+)
+
+const (
+	effortDescUltra   = 0
+	effortDescMax     = 1
+	effortDescXHigh   = 2
+	effortDescHigh    = 3
+	effortDescMedium  = 4
+	effortDescLow     = 5
+	effortDescMinimal = 6
+	effortDescNone    = 7
 )
 
 // versionKey extracts the numeric version from a display name ("Gemini 3.8 Flash (High)" -> [3 8]).
@@ -276,21 +287,29 @@ func effortOf(name string) int {
 	lower := strings.ToLower(strings.TrimSpace(name))
 	if m := effortTokenInParen.FindStringSubmatch(lower); len(m) == 2 {
 		switch strings.ToLower(strings.TrimSpace(m[1])) {
+		case "ultra":
+			return effortDescUltra
+		case "max":
+			return effortDescMax
 		case "xhigh", "extra", "extra high", "extra-high":
-			return 0
+			return effortDescXHigh
 		case "high":
-			return 1
+			return effortDescHigh
 		case "medium", "med":
-			return 2
+			return effortDescMedium
 		case "low":
-			return 3
+			return effortDescLow
+		case "minimal", "min":
+			return effortDescMinimal
+		case "none":
+			return effortDescNone
 		}
 	}
-	return 3
+	return effortDescLow
 }
 
 func isHighEffortOption(opt ModelOption) bool {
-	if effortOf(opt.Name) == 1 {
+	if effortOf(opt.Name) == effortDescHigh {
 		return true
 	}
 	lowerID := strings.ToLower(strings.TrimSpace(opt.ID))
@@ -1255,16 +1274,22 @@ func splitModelBaseAndEffort(id string) (base, effortSuffix string) {
 
 func effortOrderScore(suffix string) int {
 	switch strings.ToLower(strings.TrimSpace(suffix)) {
-	case "low":
+	case "none":
 		return 0
-	case "medium":
+	case "minimal", "min":
 		return 1
-	case "high":
+	case "low":
 		return 2
-	case "xhigh", "extra-high":
+	case "medium":
 		return 3
-	case "max":
+	case "high":
 		return 4
+	case "xhigh", "extra-high":
+		return 5
+	case "max":
+		return 6
+	case "ultra":
+		return 7
 	default:
 		return -1
 	}
@@ -1272,6 +1297,10 @@ func effortOrderScore(suffix string) int {
 
 func effortDisplayLabelFromSuffix(suffix string) string {
 	switch strings.ToLower(strings.TrimSpace(suffix)) {
+	case "none":
+		return "None"
+	case "minimal", "min":
+		return "Minimal"
 	case "low":
 		return "Low"
 	case "medium":
@@ -1281,7 +1310,9 @@ func effortDisplayLabelFromSuffix(suffix string) string {
 	case "xhigh", "extra-high":
 		return "XHigh"
 	case "max":
-		return "XHigh"
+		return "Max"
+	case "ultra":
+		return "Ultra"
 	default:
 		return ""
 	}

@@ -786,7 +786,8 @@ function updateModelSwitchUI() {
   const kind = typeof modelProviderKind === "function" ? modelProviderKind(activeModel) : "gemini";
   const label = typeof compactModelDisplayName === "function" ? compactModelDisplayName(activeModel) : modelProviderLabel(activeModel);
   const name = modelDisplayName(activeModel);
-  const isXHigh = typeof modelEffortRank === "function" && modelEffortRank(activeModel) === 3;
+  const xhighRank = typeof EFFORT_RANK_XHIGH === "number" ? EFFORT_RANK_XHIGH : 5;
+  const isXHigh = typeof modelEffortRank === "function" && modelEffortRank(activeModel) === xhighRank;
   const activeQuotaPct = typeof activeModelQuotaPercent === "function" ? activeModelQuotaPercent(activeModel) : null;
   const isLowQuota = activeQuotaPct !== null && activeQuotaPct <= 20;
   const chipClass = kind === "claude" ? "chip-claude" : (kind === "orchestrator" ? "chip-orchestrator" : (kind === "other" ? "chip-other" : "chip-gemini"));
