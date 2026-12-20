@@ -1423,13 +1423,20 @@ test("PHASE2-SEC-02: E2EEWebSocket caller onopen/onmessage exception never downg
   const consoleErrs = [];
   env.sandbox.console = { ...console, error: (...a) => consoleErrs.push(a.join(" ")) };
 
+  const waitFor = async (predicate, timeoutMs = 1000) => {
+    const deadline = Date.now() + timeoutMs;
+    while (!predicate() && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+  };
+
   const ws = new env.sandbox.WebSocket("wss://r-seqtest.example.com/gateway/cascade/stream");
   ws.onopen = () => { throw new Error("caller open crash"); };
   ws.onmessage = () => { throw new Error("caller message crash"); };
 
   const rawWs = env.nativeWsCalls[0];
   rawWs.dispatchEvent(new Event("open"));
-  await new Promise((r) => setTimeout(r, 25));
+  await waitFor(() => ws.readyState === 1 && consoleErrs.some((s) => s.includes("onopen error")));
   assert.equal(ws.readyState, 1, "caller onopen error must not close E2EE WS");
   assert.equal(rawWs.closedWith, undefined);
 
@@ -1446,7 +1453,7 @@ test("PHASE2-SEC-02: E2EEWebSocket caller onopen/onmessage exception never downg
   wire.set(iv, 0);
   wire.set(ct, 12);
   rawWs.dispatchEvent(new MessageEvent("message", { data: wire.buffer }));
-  await new Promise((r) => setTimeout(r, 25));
+  await waitFor(() => consoleErrs.some((s) => s.includes("onmessage error")));
 
   assert.equal(ws.readyState, 1, "caller onmessage exception must not close E2EE WS with 1008");
   assert.equal(rawWs.closedWith, undefined);
