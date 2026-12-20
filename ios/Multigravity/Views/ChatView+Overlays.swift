@@ -91,6 +91,7 @@ extension ChatView {
         let suppressForVoiceTip = showVoiceTroubleshootBubble && !voiceCall.isInCall
         if !suppressForVoiceTip {
             let deliverables = isOverviewHubExpanded ? Self.extractOverviewDeliverables(from: viewModel.messages) : []
+            let sidecarLinks = isOverviewHubExpanded ? SidecarURLBuilder.extractOverviewSidecarLinks(from: viewModel.messages) : []
             ChatActivityFloatingHubView(
                 isExpanded: $isOverviewHubExpanded,
                 showCollapsedPill: AppSettings.shared.taskAssistMode == .floatingPill,
@@ -101,6 +102,7 @@ extension ChatView {
                 subagents: viewModel.subagents,
                 sideQuestions: viewModel.sideQuestions,
                 deliverables: deliverables,
+                sidecarLinks: sidecarLinks,
                 isSwarmActive: viewModel.isSwarmActive,
                 swarmWorkingCount: viewModel.swarmBrief?.workingCount ?? 0,
                 swarmTotalCount: viewModel.swarmBrief?.totalMembers ?? 0,
@@ -153,6 +155,19 @@ extension ChatView {
                     isOverviewHubExpanded = false
                     if let url = URL(string: uri) {
                         _ = handleURLTap(url)
+                    }
+                },
+                onOpenSidecarLink: { item in
+                    isOverviewHubExpanded = false
+                    let isLight = SidecarURLBuilder.currentEffectiveLightTheme()
+                    if let launch = SidecarURLBuilder.buildLaunch(
+                        from: item.urlString,
+                        title: item.label,
+                        cascadeId: viewModel.cascadeId,
+                        isDraft: viewModel.isDraftConversation,
+                        isLightTheme: isLight
+                    ) {
+                        activeSidecarLaunch = launch
                     }
                 },
                 onSelectPermissionMode: { mode in
@@ -592,93 +607,30 @@ extension ChatView {
         // 0. Native Sidecar UI links (sidecar://<id>/...)
         if url.scheme?.lowercased() == "sidecar" {
             let sidecarId = (url.host ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            if ["dashboard", "automations", "sidecars", "schedule", "schedules"].contains(sidecarId.lowercased()) {
+            let lowerSidecarId = sidecarId.lowercased()
+            if ["dashboard", "automations", "sidecars", "schedule", "schedules"].contains(lowerSidecarId) {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 mcpSkillsInitialTabOverride = .automations
                 showMcpSkillsSheet = true
                 return .handled
             }
-            if !sidecarId.isEmpty, let gwURL = AppSettings.shared.gatewayURL {
-                let relPath = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-                let lowerSidecarId = sidecarId.lowercased()
-                if lowerSidecarId == "swarm" || lowerSidecarId == "swarm_board" {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    showSwarmSheet = true
-                    return .handled
-                }
-                let isValidSidecarId = sidecarId != "."
-                    && sidecarId != ".."
-                    && sidecarId.allSatisfy { ch in
-                        ch.isASCII && (ch.isLetter || ch.isNumber || ch == "." || ch == "_" || ch == "-")
-                    }
-                guard isValidSidecarId else {
-                    return .handled
-                }
-                let relSegments = relPath.isEmpty ? [] : relPath.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-                let hasUnsafeSegment = relSegments.contains { seg in
-                    seg.isEmpty || seg == "." || seg == ".." || seg.contains("\\") || seg.contains("\0")
-                }
-                guard !hasUnsafeSegment else {
-                    return .handled
-                }
-                let baseTarget = gwURL.appendingPathComponent("gateway/sidecar-ui/\(sidecarId)")
-                var target = baseTarget
-                for seg in relSegments {
-                    target = target.appendingPathComponent(seg)
-                }
-                let baseStdPath = baseTarget.standardized.path
-                let targetStdPath = target.standardized.path
-                guard targetStdPath == baseStdPath || targetStdPath.hasPrefix(baseStdPath + "/") else {
-                    return .handled
-                }
-                if let srcComps = URLComponents(url: url, resolvingAgainstBaseURL: false),
-                   var comps = URLComponents(url: target, resolvingAgainstBaseURL: false) {
-                    if let query = srcComps.percentEncodedQuery, !query.isEmpty {
-                        comps.percentEncodedQuery = query
-                    }
-                    if let fragment = srcComps.percentEncodedFragment, !fragment.isEmpty {
-                        comps.percentEncodedFragment = fragment
-                    }
-                    if let full = comps.url { target = full }
-                }
-                let effectiveLight: Bool = {
-                    if let cs = AppSettings.shared.colorScheme {
-                        return cs == .light
-                    }
-                    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-                    let activeScene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
-                    let windowStyle = (activeScene?.windows.first(where: \.isKeyWindow) ?? activeScene?.windows.first)?.traitCollection.userInterfaceStyle
-                    let resolvedStyle = (windowStyle != nil && windowStyle != .unspecified)
-                        ? windowStyle!
-                        : UITraitCollection.current.userInterfaceStyle
-                    return resolvedStyle == .light
-                }()
-                let mgyTheme = effectiveLight ? "light" : "dark"
-                let trimmedCascadeId = viewModel.cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
-                let mgyCascade: String? = (!viewModel.isDraftConversation && !trimmedCascadeId.isEmpty) ? trimmedCascadeId : nil
+            if lowerSidecarId == "swarm" || lowerSidecarId == "swarm_board" {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                Task { @MainActor in
-                    let ticket = try? await APIClient.shared.fetchWSTicket(baseURL: gwURL)
-                    var finalTarget = target
-                    if var comps = URLComponents(url: target, resolvingAgainstBaseURL: false) {
-                        var items = comps.queryItems ?? []
-                        items.removeAll { ["ticket", "mgy_cascade", "mgy_theme"].contains($0.name.lowercased()) }
-                        if let mgyCascade {
-                            items.append(URLQueryItem(name: "mgy_cascade", value: mgyCascade))
-                        }
-                        items.append(URLQueryItem(name: "mgy_theme", value: mgyTheme))
-                        if let ticket, !ticket.isEmpty {
-                            items.append(URLQueryItem(name: "ticket", value: ticket))
-                        }
-                        comps.queryItems = items
-                        if let resolvedURL = comps.url {
-                            finalTarget = resolvedURL
-                        }
-                    }
-                    viewModel.openInAppBrowser(url: finalTarget)
-                }
+                showSwarmSheet = true
                 return .handled
             }
+            let isLight = SidecarURLBuilder.currentEffectiveLightTheme()
+            if AppSettings.shared.gatewayURL != nil,
+               let launch = SidecarURLBuilder.buildLaunch(
+                from: url.absoluteString,
+                cascadeId: viewModel.cascadeId,
+                isDraft: viewModel.isDraftConversation,
+                isLightTheme: isLight
+               ) {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                activeSidecarLaunch = launch
+            }
+            return .handled
         }
         
         // 0.5 External Web URLs: route BEFORE local file/markdown extension checks so web URLs

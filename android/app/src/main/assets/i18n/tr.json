@@ -3525,5 +3525,11 @@
   "附件图片": "Ekli Görsel",
   "Agent 图片": "Agent Görseli",
   "附件预览": "Ek Önizleme",
-  "打开 PR": "PR'ı Aç"
+  "打开 PR": "PR'ı Aç",
+  "插件面板": "Eklenti Panelleri",
+  "插件面板加载失败": "Eklenti paneli yüklenemedi",
+  "无法启动本地通道": "Yerel tünel başlatılamadı",
+  "后退": "Geri",
+  "前进": "İleri",
+  "在浏览器中打开": "Tarayıcıda Aç"
 }

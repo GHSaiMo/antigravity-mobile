@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Difference
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Movie
@@ -168,6 +169,8 @@ fun ChatActivityFloatingHub(
     sideQuestions: List<SideQuestionCardItem>,
     pendingInteraction: PendingInteraction?,
     deliverables: List<ArtifactItem>,
+    sidecarLinks: List<OverviewSidecarLinkItem> = emptyList(),
+    onOpenSidecarLink: (OverviewSidecarLinkItem) -> Unit = {},
     isSwarmActive: Boolean,
     swarmWorkingCount: Int,
     swarmTotalCount: Int,
@@ -214,6 +217,7 @@ fun ChatActivityFloatingHub(
     var isSubagentsCollapsed by remember(cascadeId) { mutableStateOf(false) }
     var isSideQuestionsCollapsed by remember(cascadeId) { mutableStateOf(false) }
     var isDeliverablesCollapsed by remember(cascadeId) { mutableStateOf(false) }
+    var isSidecarPanelsCollapsed by remember(cascadeId) { mutableStateOf(false) }
     var expandedCommandIds by remember(cascadeId) { mutableStateOf(setOf<String>()) }
     var activeTerminalTaskId by remember(cascadeId) { mutableStateOf<String?>(null) }
     var liveTerminalTitle by remember(cascadeId) { mutableStateOf<String?>(null) }
@@ -835,6 +839,74 @@ fun ChatActivityFloatingHub(
                                     tint = colors.textMuted,
                                     modifier = Modifier.size(15.dp)
                                 )
+                            }
+                        }
+
+                        // 4.5. Plugin Sidecar Panels Section (插件面板)
+                        if (sidecarLinks.isNotEmpty()) {
+                            HorizontalDivider(thickness = 0.5.dp, color = colors.separator.copy(alpha = 0.4f))
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                HubCollapsibleSectionHeader(
+                                    title = "插件面板".loc,
+                                    count = sidecarLinks.size,
+                                    isCollapsed = isSidecarPanelsCollapsed,
+                                    onToggle = { isSidecarPanelsCollapsed = !isSidecarPanelsCollapsed }
+                                )
+                                if (!isSidecarPanelsCollapsed) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        sidecarLinks.forEach { item ->
+                                            val displayTitle = resolvedLabel(item.label)
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable {
+                                                        haptic.light()
+                                                        onOpenSidecarLink(item)
+                                                    }
+                                                    .padding(vertical = 4.5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Public,
+                                                    contentDescription = null,
+                                                    tint = colors.accentIndigo,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = displayTitle,
+                                                        color = colors.textPrimary,
+                                                        fontSize = 12.5.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = item.displayPath,
+                                                        color = colors.textMuted,
+                                                        fontSize = 10.5.sp,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                    contentDescription = null,
+                                                    tint = colors.textMuted,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
 

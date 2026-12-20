@@ -1172,9 +1172,17 @@
               }).join("") +
               `</div>`
             : "";
-          body.innerHTML = updatesHtml + providersHtml + grantsHtml + `<div class="p3-section-header" style="margin-bottom:6px;"><span>已安装插件 (${list.length})</span></div><div class="p3-list">` + (list.map((pl) => {
+          body.innerHTML = updatesHtml + providersHtml + grantsHtml + `<div class="p3-section-header" style="margin-bottom:6px;"><span>已安装插件 (${list.length})</span></div><div class="p3-list">` + (list.map((pl, idx) => {
             const pid = pl.id || pl.name || "";
             const hasUpd = Boolean(pl.updateAvailableVersion);
+            const webSidecarId = typeof pl.webUiSidecarId === "string" ? pl.webUiSidecarId.trim() : "";
+            const canOpenWebBoard = Boolean(
+              webSidecarId &&
+              pl.installed !== false &&
+              pl.enabled !== false &&
+              !pl.needsReview &&
+              !pl.blockedByOrgPolicy
+            );
             return `
             <div class="p3-row">
               <div class="p3-row-main">
@@ -1182,6 +1190,7 @@
                 <div class="p3-row-sub">${escapeHtml(pl.description || pl.version || "")}</div>
               </div>
               <div class="p3-row-actions">
+                ${canOpenWebBoard ? `<button type="button" class="p3-mini-btn primary" data-plugin-open-board="${idx}">${escapeHtml(tr("打开看板"))}</button>` : ""}
                 ${pl.needsReview
                   ? `<span class="p3-badge" style="background:rgba(245,158,11,0.16);color:#f59e0b;">${escapeHtml(tr("待审核"))}</span>`
                   : pl.blockedByOrgPolicy
@@ -1315,6 +1324,15 @@
                 return;
               }
               this.renderToolsTab(false);
+            });
+          });
+          body.querySelectorAll("[data-plugin-open-board]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const pl = list[Number(btn.getAttribute("data-plugin-open-board"))];
+              const sid = pl && typeof pl.webUiSidecarId === "string" ? pl.webUiSidecarId.trim() : "";
+              if (!sid) return;
+              this.closeToolsBoard?.();
+              this.openSidecarUri(`sidecar://${sid}/`, pl.webUiLabel || pl.name || sid);
             });
           });
           body.querySelectorAll("[data-plugin-del]").forEach((btn) => {

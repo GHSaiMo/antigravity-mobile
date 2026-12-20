@@ -1918,7 +1918,9 @@ data class CascadePluginItem(
     val authReason: String? = null,
     val accounts: List<String> = emptyList(),
     val updateAvailableVersion: String? = null,
-    val updateCatalogId: String? = null
+    val updateCatalogId: String? = null,
+    val webUiSidecarId: String? = null,
+    val webUiLabel: String? = null
 ) {
     val effectiveId: String get() = id.ifBlank { name }
 }

@@ -590,3 +590,154 @@ func TestHandleGetPluginsEnrichesAuthStatusFromProvidersAndMcpStates(t *testing.
 		t.Errorf("disabled MCP server must not mark linear as needs_auth: %+v", ln)
 	}
 }
+
+func TestHandleGetPluginsExposesLiveWebUISidecars(t *testing.T) {
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetAllPlugins"):
+			_, _ = w.Write([]byte(`{
+				"plugins": [
+					{
+						"name": "swarm",
+						"displayName": "Swarm",
+						"path": "file:///builtin/plugins/swarm",
+						"isBuiltin": true,
+						"sidecars": [{"sidecarId": "swarm/swarm_board"}]
+					},
+					{
+						"name": "openmotion",
+						"displayName": "OpenMotion Studio",
+						"path": "file:///plugins/openmotion",
+						"enabled": true,
+						"sidecars": [{"sidecarId": "openmotion/studio"}, {"sidecarId": "openmotion/secondary"}]
+					},
+					{
+						"name": "quant-desk",
+						"displayName": "Quant Desk",
+						"path": "file:///plugins/quant-desk",
+						"sidecars": [{"sidecarId": "quant-desk"}]
+					},
+					{
+						"name": "stopped-ui",
+						"displayName": "Stopped UI",
+						"path": "file:///plugins/stopped-ui",
+						"sidecars": [{"sidecarId": "stopped-ui/panel"}]
+					},
+					{
+						"name": "blocked-ui",
+						"displayName": "Blocked UI",
+						"path": "file:///plugins/blocked-ui",
+						"sidecars": [{"sidecarId": "blocked-ui/panel"}]
+					},
+					{
+						"name": "evil-ui",
+						"displayName": "Evil UI",
+						"path": "file:///plugins/evil-ui",
+						"enabled": true,
+						"sidecars": [{"sidecarId": "../escape"}, {"sidecarId": "evil-remote/panel"}]
+					}
+				],
+				"orgPolicy": {
+					"blockedPlugins": ["blocked-ui"]
+				}
+			}`))
+		case strings.HasSuffix(r.URL.Path, "/GetSidecars"):
+			_, _ = w.Write([]byte(`{
+				"sidecars": [
+					{
+						"sidecarId": "swarm/swarm_board",
+						"status": "SIDECAR_STATUS_RUNNING",
+						"pluginPath": "file:///builtin/plugins/swarm",
+						"webPort": 41001,
+						"userConfig": {"enabled": true}
+					},
+					{
+						"sidecarId": "openmotion/studio",
+						"displayName": "OpenMotion 剪辑台",
+						"status": "SIDECAR_STATUS_RUNNING",
+						"pluginPath": "file:///plugins/openmotion",
+						"webPort": 41002,
+						"userConfig": {"enabled": true}
+					},
+					{
+						"sidecarId": "openmotion/secondary",
+						"displayName": "Secondary Panel",
+						"status": "SIDECAR_STATUS_RUNNING",
+						"pluginPath": "file:///plugins/openmotion",
+						"webPort": 41003,
+						"userConfig": {"enabled": true}
+					},
+					{
+						"sidecarId": "quant-desk",
+						"name": "Quant Panel",
+						"status": "READY",
+						"pluginPath": "file:///plugins/quant-desk",
+						"baseUrl": "http://127.0.0.1:41004"
+					},
+					{
+						"sidecarId": "stopped-ui/panel",
+						"status": "SIDECAR_STATUS_STOPPED",
+						"pluginPath": "file:///plugins/stopped-ui",
+						"webPort": 41005
+					},
+					{
+						"sidecarId": "blocked-ui/panel",
+						"status": "SIDECAR_STATUS_RUNNING",
+						"pluginPath": "file:///plugins/blocked-ui",
+						"webPort": 41006
+					},
+					{
+						"sidecarId": "../escape",
+						"status": "SIDECAR_STATUS_RUNNING",
+						"pluginPath": "file:///plugins/evil-ui",
+						"webPort": 41007
+					},
+					{
+						"sidecarId": "evil-remote/panel",
+						"status": "SIDECAR_STATUS_RUNNING",
+						"pluginPath": "file:///plugins/evil-ui",
+						"baseUrl": "https://evil.example.com:41008"
+					}
+				]
+			}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/gateway/plugins", nil)
+	rec := httptest.NewRecorder()
+	p.HandleGetPlugins(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected HTTP 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var resp PluginListResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal failed: %v", err)
+	}
+	byID := make(map[string]PluginItem, len(resp.Plugins))
+	for _, pl := range resp.Plugins {
+		byID[pl.ID] = pl
+	}
+
+	if got := byID["swarm"].WebUISidecarID; got != "" {
+		t.Errorf("built-in swarm must not expose webUiSidecarId, got %q", got)
+	}
+	if om := byID["openmotion"]; om.WebUISidecarID != "openmotion/studio" || om.WebUILabel != "OpenMotion 剪辑台" {
+		t.Errorf("openmotion web UI sidecar mismatch: %+v", om)
+	}
+	if qd := byID["quant-desk"]; qd.WebUISidecarID != "quant-desk" || qd.WebUILabel != "Quant Panel" {
+		t.Errorf("quant-desk web UI sidecar mismatch: %+v", qd)
+	}
+	if st := byID["stopped-ui"]; st.WebUISidecarID != "" {
+		t.Errorf("stopped sidecar must not expose webUiSidecarId: %+v", st)
+	}
+	if bl := byID["blocked-ui"]; bl.WebUISidecarID != "" {
+		t.Errorf("org-blocked plugin must not expose webUiSidecarId: %+v", bl)
+	}
+	if ev := byID["evil-ui"]; ev.WebUISidecarID != "" {
+		t.Errorf("traversal or non-loopback sidecar must not expose webUiSidecarId: %+v", ev)
+	}
+}

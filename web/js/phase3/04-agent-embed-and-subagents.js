@@ -324,71 +324,79 @@
       });
     },
 
+    openSidecarUri(rawUri, displayTitle) {
+      const raw = String(rawUri || "").trim();
+      if (!/^sidecar:\/\//i.test(raw)) return false;
+      const rest = raw.replace(/^sidecar:\/\//i, "").replace(/^\/+/, "");
+      const sepIdx = rest.search(/[/?#]/);
+      const sid = sepIdx >= 0 ? rest.slice(0, sepIdx) : rest;
+      const sub = sepIdx >= 0 ? (rest[sepIdx] === "/" ? rest.slice(sepIdx) : "/" + rest.slice(sepIdx)) : "/";
+      if (!sid || sid === "." || sid === ".." || !/^[A-Za-z0-9_.-]+$/.test(sid)) return false;
+      const lowerSid = sid.toLowerCase();
+      if (lowerSid === "swarm" || lowerSid === "swarm_board") {
+        if (typeof SwarmManager !== "undefined" && SwarmManager.toggleSwarmModal) {
+          SwarmManager.toggleSwarmModal(true);
+          return true;
+        }
+      }
+      if (/^(dashboard|automations|sidecars|schedule|schedules)$/i.test(sid)) {
+        this._selectedAutomationId = null;
+        this.openToolsBoard("automations");
+        return true;
+      }
+      // Normalize subpath and block any '..' path traversal escaping /gateway/sidecar-ui/<sid>/
+      let decodedSub = sub;
+      try { decodedSub = decodeURIComponent(sub); } catch (_) {}
+      if (/(?:^|[\\/])\.\.(?:[\\/]|$|[?#])/.test(sub) || /(?:^|[\\/])\.\.(?:[\\/]|$|[?#])/.test(decodedSub)) {
+        return false;
+      }
+      let normSub;
+      try {
+        normSub = new URL(sub.startsWith("/") ? sub : "/" + sub, "https://sidecar.invalid");
+      } catch (_) {
+        return false;
+      }
+      for (const k of Array.from(normSub.searchParams.keys())) {
+        const lk = k.toLowerCase();
+        if (lk === "mgy_cascade" || lk === "mgy_theme" || lk === "ticket") {
+          normSub.searchParams.delete(k);
+        }
+      }
+      const rawCid = typeof activeCascadeId === "string" ? activeCascadeId.trim() : "";
+      const isDraftCid = !rawCid || rawCid.startsWith("local_draft_") || rawCid.startsWith("draft_");
+      const cid = !isDraftCid &&
+        !(typeof this.isDraftConversation === "function" && this.isDraftConversation()) &&
+        !(typeof this.isDraftSession === "function" && this.isDraftSession())
+        ? rawCid
+        : "";
+      if (cid) {
+        normSub.searchParams.set("mgy_cascade", cid);
+      }
+      const themeAttr = document.documentElement && typeof document.documentElement.getAttribute === "function"
+        ? document.documentElement.getAttribute("data-theme")
+        : null;
+      const isLight = themeAttr === "light" || (!themeAttr && typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: light)").matches);
+      normSub.searchParams.set("mgy_theme", isLight ? "light" : "dark");
+      const basePrefix = `/gateway/sidecar-ui/${encodeURIComponent(sid)}/`;
+      const targetUrl = `/gateway/sidecar-ui/${encodeURIComponent(sid)}${normSub.pathname}${normSub.search}${normSub.hash}`;
+      try {
+        const checkUrl = new URL(targetUrl, location.origin);
+        if (!checkUrl.pathname.startsWith(basePrefix)) return false;
+      } catch (_) {
+        return false;
+      }
+      const sheetTitle = typeof displayTitle === "string" && displayTitle.trim() ? displayTitle.trim() : sid;
+      this.openSidecarSheet(sheetTitle, targetUrl);
+      return true;
+    },
+
     bindSidecarLinks() {
       document.addEventListener("click", (e) => {
         const link = e.target.closest('a[href^="sidecar://"]');
         if (!link) return;
         e.preventDefault();
         const raw = link.getAttribute("href") || "";
-        const rest = raw.replace(/^sidecar:\/\//i, "").replace(/^\/+/, "");
-        const sepIdx = rest.search(/[/?#]/);
-        const sid = sepIdx >= 0 ? rest.slice(0, sepIdx) : rest;
-        const sub = sepIdx >= 0 ? (rest[sepIdx] === "/" ? rest.slice(sepIdx) : "/" + rest.slice(sepIdx)) : "/";
-        if (!sid || sid === "." || sid === ".." || !/^[A-Za-z0-9_.-]+$/.test(sid)) return;
-        const lowerSid = sid.toLowerCase();
-        if (lowerSid === "swarm" || lowerSid === "swarm_board") {
-          if (typeof SwarmManager !== "undefined" && SwarmManager.toggleSwarmModal) {
-            SwarmManager.toggleSwarmModal(true);
-            return;
-          }
-        }
-        if (/^(dashboard|automations|sidecars|schedule|schedules)$/i.test(sid)) {
-          this._selectedAutomationId = null;
-          this.openToolsBoard("automations");
-          return;
-        }
-        // Normalize subpath and block any '..' path traversal escaping /gateway/sidecar-ui/<sid>/
-        let decodedSub = sub;
-        try { decodedSub = decodeURIComponent(sub); } catch (_) {}
-        if (/(?:^|[\\/])\.\.(?:[\\/]|$|[?#])/.test(sub) || /(?:^|[\\/])\.\.(?:[\\/]|$|[?#])/.test(decodedSub)) {
-          return;
-        }
-        let normSub;
-        try {
-          normSub = new URL(sub.startsWith("/") ? sub : "/" + sub, "https://sidecar.invalid");
-        } catch (_) {
-          return;
-        }
-        for (const k of Array.from(normSub.searchParams.keys())) {
-          const lk = k.toLowerCase();
-          if (lk === "mgy_cascade" || lk === "mgy_theme" || lk === "ticket") {
-            normSub.searchParams.delete(k);
-          }
-        }
-        const rawCid = typeof activeCascadeId === "string" ? activeCascadeId.trim() : "";
-        const isDraftCid = !rawCid || rawCid.startsWith("local_draft_") || rawCid.startsWith("draft_");
-        const cid = !isDraftCid &&
-          !(typeof this.isDraftConversation === "function" && this.isDraftConversation()) &&
-          !(typeof this.isDraftSession === "function" && this.isDraftSession())
-          ? rawCid
-          : "";
-        if (cid) {
-          normSub.searchParams.set("mgy_cascade", cid);
-        }
-        const themeAttr = document.documentElement && typeof document.documentElement.getAttribute === "function"
-          ? document.documentElement.getAttribute("data-theme")
-          : null;
-        const isLight = themeAttr === "light" || (!themeAttr && typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: light)").matches);
-        normSub.searchParams.set("mgy_theme", isLight ? "light" : "dark");
-        const basePrefix = `/gateway/sidecar-ui/${encodeURIComponent(sid)}/`;
-        const targetUrl = `/gateway/sidecar-ui/${encodeURIComponent(sid)}${normSub.pathname}${normSub.search}${normSub.hash}`;
-        try {
-          const checkUrl = new URL(targetUrl, location.origin);
-          if (!checkUrl.pathname.startsWith(basePrefix)) return;
-        } catch (_) {
-          return;
-        }
-        this.openSidecarSheet(sid, targetUrl);
+        this.openSidecarUri(raw);
       });
     },
 

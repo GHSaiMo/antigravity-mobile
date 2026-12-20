@@ -1455,6 +1455,9 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                     val overviewDeliverables = remember(uiState.messages, isOverviewHubExpanded) {
                         if (isOverviewHubExpanded) extractOverviewDeliverables(uiState.messages) else emptyList()
                     }
+                    val overviewSidecarLinks = remember(uiState.messages, isOverviewHubExpanded) {
+                        if (isOverviewHubExpanded) SidecarUrlHelper.extractOverviewSidecarLinks(uiState.messages) else emptyList()
+                    }
                     ChatActivityFloatingHub(
                         isExpanded = isOverviewHubExpanded,
                         onExpandedChange = { expanded ->
@@ -1470,6 +1473,11 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                         sideQuestions = uiState.sideQuestions,
                         pendingInteraction = uiState.pendingInteraction,
                         deliverables = overviewDeliverables,
+                        sidecarLinks = overviewSidecarLinks,
+                        onOpenSidecarLink = { item ->
+                            isOverviewHubExpanded = false
+                            handleFileOrLinkClick(item.url, item.label)
+                        },
                         isSwarmActive = uiState.swarmBrief?.active == true,
                         swarmWorkingCount = uiState.swarmBrief?.workingCount ?: 0,
                         swarmTotalCount = uiState.swarmBrief?.totalMembers ?: 0,

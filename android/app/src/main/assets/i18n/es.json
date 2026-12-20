@@ -3525,5 +3525,11 @@
   "附件图片": "Imagen adjunta",
   "Agent 图片": "Imagen del Agent",
   "附件预览": "Vista previa del adjunto",
-  "打开 PR": "Abrir PR"
+  "打开 PR": "Abrir PR",
+  "插件面板": "Paneles de complementos",
+  "插件面板加载失败": "No se pudo cargar el panel del complemento",
+  "无法启动本地通道": "No se pudo iniciar el canal local",
+  "后退": "Atrás",
+  "前进": "Adelante",
+  "在浏览器中打开": "Abrir en el navegador"
 }

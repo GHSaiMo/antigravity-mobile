@@ -3525,5 +3525,11 @@
   "附件图片": "Załączony obraz",
   "Agent 图片": "Obraz agenta",
   "附件预览": "Podgląd załącznika",
-  "打开 PR": "Otwórz PR"
+  "打开 PR": "Otwórz PR",
+  "插件面板": "Panele wtyczek",
+  "插件面板加载失败": "Nie udało się załadować panelu wtyczki",
+  "无法启动本地通道": "Nie można uruchomić lokalnego kanału",
+  "后退": "Wstecz",
+  "前进": "Dalej",
+  "在浏览器中打开": "Otwórz w przeglądarce"
 }

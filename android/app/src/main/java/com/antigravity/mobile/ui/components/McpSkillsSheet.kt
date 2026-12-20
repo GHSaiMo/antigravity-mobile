@@ -142,6 +142,7 @@ fun McpSkillsSheet(
     var expandedTools by expandedToolsState
     val viewingSkillState = remember { mutableStateOf<SkillInfo?>(null) }
     var viewingSkill by viewingSkillState
+    var activeSidecarLaunch by remember { mutableStateOf<SidecarPanelLaunch?>(null) }
     val installingPluginIds = remember { mutableStateListOf<String>() }
     val managingAutomationNames = remember { mutableStateListOf<String>() }
 
@@ -431,6 +432,7 @@ fun McpSkillsSheet(
         onSelectConversation = onSelectConversation,
         onTasksChanged = onTasksChanged,
         onOpenSwarm = onOpenSwarm,
+        onOpenSidecarPanel = { launch -> activeSidecarLaunch = launch },
         onCreateAutomationWithPrompt = onCreateAutomationWithPrompt,
         loadDataAction = ::loadData,
         fetchTaskLogAction = ::fetchTaskLog,
@@ -700,4 +702,11 @@ fun McpSkillsSheet(
 }
 
     sheetHost.McpSkillsSheetDialogs()
+    activeSidecarLaunch?.let { launch ->
+        SidecarBrowserDialog(
+            launch = launch,
+            apiClient = apiClient,
+            onDismiss = { activeSidecarLaunch = null }
+        )
+    }
 }

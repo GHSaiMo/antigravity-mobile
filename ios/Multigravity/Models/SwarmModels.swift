@@ -447,11 +447,13 @@ public struct CascadePluginItem: Codable, Sendable, Identifiable, Equatable {
     public let accounts: [String]
     public let updateAvailableVersion: String?
     public let updateCatalogId: String?
+    public let webUiSidecarId: String?
+    public let webUiLabel: String?
 
     enum CodingKeys: String, CodingKey {
         case id, catalogId, name, description, version, enabled, installed, blockedByOrgPolicy, needsReview, hasHooks, hooksJson
         case kind, icon, authStatus, authAction, authPlugin, authProvider, authMcpServer, authReason, accounts
-        case updateAvailableVersion, updateCatalogId
+        case updateAvailableVersion, updateCatalogId, webUiSidecarId, webUiLabel
     }
 
     public init(from decoder: Decoder) throws {
@@ -480,6 +482,8 @@ public struct CascadePluginItem: Codable, Sendable, Identifiable, Equatable {
         self.accounts = try c.decodeIfPresent([String].self, forKey: .accounts) ?? []
         self.updateAvailableVersion = try c.decodeIfPresent(String.self, forKey: .updateAvailableVersion)
         self.updateCatalogId = try c.decodeIfPresent(String.self, forKey: .updateCatalogId)
+        self.webUiSidecarId = try c.decodeIfPresent(String.self, forKey: .webUiSidecarId)
+        self.webUiLabel = try c.decodeIfPresent(String.self, forKey: .webUiLabel)
     }
 }
 

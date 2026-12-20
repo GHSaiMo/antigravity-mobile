@@ -1,5 +1,7 @@
 package com.antigravity.mobile.data.service
 
+import com.antigravity.mobile.data.model.GatewayMessageItem
+import com.antigravity.mobile.ui.components.SidecarUrlHelper
 import com.antigravity.mobile.ui.screen.buildAndroidDesktopEmbedFallbackJS
 import com.antigravity.mobile.ui.screen.isWorkbenchSubresourceAllowed
 import com.antigravity.mobile.ui.util.L10n
@@ -19,7 +21,8 @@ class DesktopWorkbenchLoopbackProxyTest {
         val secret = DesktopWorkbenchLoopbackProxy.generateSecretHex()
         assertEquals(64, secret.length)
         assertTrue(DesktopWorkbenchLoopbackProxy.constantTimeEquals(secret, secret))
-        assertFalse(DesktopWorkbenchLoopbackProxy.constantTimeEquals(secret, secret.dropLast(1) + "0"))
+        val mutatedLastChar = if (secret.endsWith("0")) "1" else "0"
+        assertFalse(DesktopWorkbenchLoopbackProxy.constantTimeEquals(secret, secret.dropLast(1) + mutatedLastChar))
         assertFalse(DesktopWorkbenchLoopbackProxy.constantTimeEquals("", ""))
         assertFalse(DesktopWorkbenchLoopbackProxy.constantTimeEquals(null, secret))
 
@@ -177,5 +180,149 @@ class DesktopWorkbenchLoopbackProxyTest {
         assertFalse(isWorkbenchSubresourceAllowed("intent"))
         assertFalse(isWorkbenchSubresourceAllowed("javascript"))
         assertFalse(isWorkbenchSubresourceAllowed("agy"))
+    }
+
+    @Test
+    fun sidecarLoopbackScope_blocksEscapeAndAdminRoutes() {
+        val scope = "/gateway/sidecar-ui/openmotion"
+        assertTrue(DesktopWorkbenchLoopbackProxy.isPathAllowedByScope("/gateway/sidecar-ui/openmotion", scope))
+        assertTrue(DesktopWorkbenchLoopbackProxy.isPathAllowedByScope("/gateway/sidecar-ui/openmotion/", scope))
+        assertTrue(DesktopWorkbenchLoopbackProxy.isPathAllowedByScope("/gateway/sidecar-ui/openmotion/studio/app.js?v=1", scope))
+
+        val blocked = listOf(
+            "/gateway/sidecar-ui/openmotion2/index.html",
+            "/gateway/sidecar-ui/other/panel",
+            "/gateway/plugins",
+            "/gateway/status",
+            "/",
+            "/gateway/sidecar-ui/openmotion/../other/secret",
+            "/gateway/sidecar-ui/openmotion/%2e%2e/other",
+            "/gateway/sidecar-ui/openmotion/%2E%2E/other",
+            "/gateway/sidecar-ui/openmotion/a%2fb",
+            "/gateway/sidecar-ui/openmotion//double",
+            "/gateway/sidecar-ui/openmotion\\evil",
+            "/gateway/sidecar-ui/openmotion\r\nX-Test: 1"
+        )
+        for (bad in blocked) {
+            assertFalse("Expected scope rejection for '$bad'", DesktopWorkbenchLoopbackProxy.isPathAllowedByScope(bad, scope))
+            assertNull("Expected bootstrap target rejection for '$bad'", DesktopWorkbenchLoopbackProxy.sanitizeScopedBootstrapTarget(bad, scope))
+        }
+
+        assertEquals(
+            "/gateway/sidecar-ui/openmotion/studio?project=1",
+            DesktopWorkbenchLoopbackProxy.sanitizeScopedBootstrapTarget("/gateway/sidecar-ui/openmotion/studio?project=1", scope)
+        )
+
+        val stripped = DesktopWorkbenchLoopbackProxy.stripLoopbackCookie(
+            "__mgy_loopback_sid=secret; plugin_pref=dark",
+            injectDesktopCookies = false
+        )
+        assertEquals("plugin_pref=dark", stripped)
+        assertFalse(stripped.contains("agy_view_mode"))
+        assertFalse(stripped.contains("mgy_app_embed"))
+    }
+
+    @Test
+    fun sidecarRpcMuxFramingAndHeaderFilter_matchGatewayProtocol() {
+        assertTrue(DesktopWorkbenchLoopbackProxy.isSidecarEventStreamRequest("GET", "/gateway/sidecar-ui/demo/events", "text/event-stream"))
+        assertFalse(DesktopWorkbenchLoopbackProxy.isSidecarEventStreamRequest("POST", "/gateway/sidecar-ui/demo/events", "text/event-stream"))
+        assertFalse(DesktopWorkbenchLoopbackProxy.isSidecarEventStreamRequest("GET", "/gateway/events", "text/event-stream"))
+        assertFalse(DesktopWorkbenchLoopbackProxy.isSidecarEventStreamRequest("GET", "/gateway/sidecar-ui/demo/app.js", "application/javascript"))
+
+        val filtered = DesktopWorkbenchLoopbackProxy.filterRpcMuxSidecarHeaders(
+            mapOf(
+                "accept" to listOf("text/event-stream"),
+                "last-event-id" to listOf("42"),
+                "cookie" to listOf("secret=1"),
+                "authorization" to listOf("Bearer bad"),
+                "x-sidecar-token" to listOf("tok"),
+                "x-codeium-csrf-token" to listOf("csrf"),
+                "x-mgy-spoof" to listOf("1"),
+                "cf-access-jwt-assertion" to listOf("jwt")
+            )
+        )
+        assertEquals(mapOf("accept" to "text/event-stream", "last-event-id" to "42"), filtered)
+
+        val openFrame = DesktopWorkbenchLoopbackProxy.encodeRpcMuxOpenFrame(
+            streamId = 1,
+            method = "GET",
+            path = "/gateway/sidecar-ui/demo/events?tab=1",
+            headers = filtered
+        )
+        assertEquals(1.toByte(), openFrame[0])
+        val sid = ((openFrame[1].toInt() and 0xFF) shl 24) or
+            ((openFrame[2].toInt() and 0xFF) shl 16) or
+            ((openFrame[3].toInt() and 0xFF) shl 8) or
+            (openFrame[4].toInt() and 0xFF)
+        assertEquals(1, sid)
+        val metaLen = ((openFrame[5].toInt() and 0xFF) shl 24) or
+            ((openFrame[6].toInt() and 0xFF) shl 16) or
+            ((openFrame[7].toInt() and 0xFF) shl 8) or
+            (openFrame[8].toInt() and 0xFF)
+        assertEquals(openFrame.size - 9, metaLen)
+        val metaJson = String(openFrame, 9, metaLen, Charsets.UTF_8)
+        assertTrue(metaJson.contains("\"method\":\"GET\""))
+        assertTrue(metaJson.contains("/gateway/sidecar-ui/demo/events?tab=1"))
+
+        val cancelFrame = DesktopWorkbenchLoopbackProxy.encodeRpcMuxCancelFrame(1)
+        assertEquals(5, cancelFrame.size)
+        assertEquals(3.toByte(), cancelFrame[0])
+        assertEquals(1.toByte(), cancelFrame[4])
+    }
+
+    @Test
+    fun sidecarUrlHelper_extractsNewestUniqueAgentLinksAndSanitizesLaunch() {
+        val messages = listOf(
+            GatewayMessageItem(
+                id = "u1",
+                type = "user",
+                role = "user",
+                text = "ignore user link [Fake](sidecar://user-plugin/home)"
+            ),
+            GatewayMessageItem(
+                id = "a1",
+                type = "agent",
+                role = "assistant",
+                text = """
+                    Early panel: [OpenMotion 旧版](sidecar://openmotion/studio?project=v1)
+                    Built-in ignored: [Swarm](sidecar://swarm/board) and [Auto](sidecar://automations)
+                    Code fence ignored:
+                    ```markdown
+                    [CodeFence](sidecar://code-plugin/view)
+                    ```
+                    Inline ignored: `[Inline](sidecar://inline-plugin/view)`
+                    Traversal ignored: [Bad](sidecar://../escape)
+                """.trimIndent()
+            ),
+            GatewayMessageItem(
+                id = "a2",
+                type = "agent",
+                role = "assistant",
+                text = "Updated panels: [OpenMotion 剪辑台](sidecar://openmotion/studio?project=v2) and [量化看板](sidecar://quant-desk/runs/42?tab=equity)"
+            )
+        )
+
+        val extracted = SidecarUrlHelper.extractOverviewSidecarLinks(messages)
+        assertEquals(2, extracted.size)
+        assertEquals("quant-desk", extracted[0].sidecarId)
+        assertEquals("量化看板", extracted[0].label)
+        assertEquals("quant-desk/runs/42", extracted[0].displayPath)
+        assertEquals("openmotion", extracted[1].sidecarId)
+        assertEquals("OpenMotion 剪辑台", extracted[1].label)
+        assertEquals("sidecar://openmotion/studio?project=v2", extracted[1].url)
+
+        val launch = SidecarUrlHelper.buildLaunch(
+            rawSidecarUrl = "sidecar://openmotion/studio?project=v2&ticket=spoof&mgy_cascade=evil&mgy_theme=light#timeline",
+            title = "OpenMotion 剪辑台",
+            cascadeId = "cas-real",
+            isDraft = false,
+            isDarkTheme = true
+        )
+        assertNotNull(launch)
+        assertEquals("openmotion", launch!!.scopeSegment)
+        assertEquals(
+            "/gateway/sidecar-ui/openmotion/studio?project=v2&mgy_cascade=cas-real&mgy_theme=dark#timeline",
+            launch.relativeTargetPath
+        )
     }
 }

@@ -3525,5 +3525,11 @@
   "附件图片": "Attached Image",
   "Agent 图片": "Agent Image",
   "附件预览": "Attachment Preview",
-  "打开 PR": "Open PR"
+  "打开 PR": "Open PR",
+  "插件面板": "Plugin Panels",
+  "插件面板加载失败": "Failed to load plugin panel",
+  "无法启动本地通道": "Unable to start local tunnel",
+  "后退": "Back",
+  "前进": "Forward",
+  "在浏览器中打开": "Open in Browser"
 }

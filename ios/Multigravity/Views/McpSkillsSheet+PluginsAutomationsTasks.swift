@@ -252,6 +252,36 @@ extension McpSkillsSheet {
                                 .buttonStyle(.borderedProminent)
                                 .fixedSize(horizontal: true, vertical: false)
                                 .layoutPriority(1)
+                            } else if plugin.enabled,
+                                      !plugin.blockedByOrgPolicy,
+                                      !plugin.needsReview,
+                                      let webSidecarId = plugin.webUiSidecarId?.trimmingCharacters(in: .whitespacesAndNewlines),
+                                      !webSidecarId.isEmpty {
+                                Button(action: {
+                                    let isLight = SidecarURLBuilder.currentEffectiveLightTheme()
+                                    let cid = currentConversationId?.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    let isDraft = cid == nil || cid!.isEmpty || cid!.hasPrefix("local_draft_") || cid!.hasPrefix("draft_")
+                                    let displayTitle = (plugin.webUiLabel?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+                                        ? plugin.webUiLabel!
+                                        : plugin.name
+                                    if let launch = SidecarURLBuilder.buildLaunch(
+                                        sidecarId: webSidecarId,
+                                        title: displayTitle,
+                                        cascadeId: cid,
+                                        isDraft: isDraft,
+                                        isLightTheme: isLight
+                                    ) {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        activeSidecarLaunch = launch
+                                    }
+                                }) {
+                                    Text("打开看板")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .lineLimit(1)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .layoutPriority(1)
                             }
                         }
 

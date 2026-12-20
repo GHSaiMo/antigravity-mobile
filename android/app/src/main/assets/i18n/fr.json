@@ -3525,5 +3525,11 @@
   "附件图片": "Image jointe",
   "Agent 图片": "Image de l'Agent",
   "附件预览": "Aperçu de la pièce jointe",
-  "打开 PR": "Ouvrir la PR"
+  "打开 PR": "Ouvrir la PR",
+  "插件面板": "Panneaux d'extensions",
+  "插件面板加载失败": "Échec du chargement du panneau d'extension",
+  "无法启动本地通道": "Impossible de démarrer le canal local",
+  "后退": "Précédent",
+  "前进": "Suivant",
+  "在浏览器中打开": "Ouvrir dans le navigateur"
 }

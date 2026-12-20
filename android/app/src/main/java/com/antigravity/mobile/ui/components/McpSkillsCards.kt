@@ -937,6 +937,7 @@ internal fun McpPluginCard(
     isInstalling: Boolean,
     onInstall: () -> Unit,
     onOpenSwarm: (() -> Unit)? = null,
+    onOpenWebPanel: (() -> Unit)? = null,
     onUninstall: (() -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
@@ -1034,10 +1035,11 @@ internal fun McpPluginCard(
                         Text("安装".loc, fontSize = 11.5.sp, maxLines = 1, softWrap = false)
                     }
                 }
-            } else if (onOpenSwarm != null) {
+            } else if (onOpenSwarm != null || onOpenWebPanel != null) {
+                val openAction = onOpenSwarm ?: onOpenWebPanel!!
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button(
-                        onClick = onOpenSwarm,
+                        onClick = openAction,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         modifier = Modifier.heightIn(min = 28.dp)
                     ) {

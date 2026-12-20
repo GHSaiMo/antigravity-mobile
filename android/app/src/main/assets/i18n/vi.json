@@ -3525,5 +3525,11 @@
   "附件图片": "Ảnh đính kèm",
   "Agent 图片": "Ảnh từ Agent",
   "附件预览": "Xem trước tệp đính kèm",
-  "打开 PR": "Mở PR"
+  "打开 PR": "Mở PR",
+  "插件面板": "Bảng tiện ích",
+  "插件面板加载失败": "Không thể tải bảng tiện ích",
+  "无法启动本地通道": "Không thể khởi động kênh cục bộ",
+  "后退": "Quay lại",
+  "前进": "Tiến tới",
+  "在浏览器中打开": "Mở trong trình duyệt"
 }

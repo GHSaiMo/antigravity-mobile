@@ -79,6 +79,7 @@ internal class McpSkillsSheetHost(
     val onSelectConversation: ((cascadeId: String, title: String) -> Unit)?,
     val onTasksChanged: ((List<GlobalBackgroundTaskItem>) -> Unit)?,
     val onOpenSwarm: (() -> Unit)?,
+    val onOpenSidecarPanel: ((SidecarPanelLaunch) -> Unit)?,
     val onCreateAutomationWithPrompt: (() -> Unit)?,
     val loadDataAction: () -> Unit,
     val fetchTaskLogAction: (GlobalBackgroundTaskItem) -> Unit,
@@ -796,6 +797,30 @@ internal fun BoxScope.McpSkillsPluginsTabContent(host: McpSkillsSheetHost) = wit
                             {
                                 onDismiss()
                                 onOpenSwarm()
+                            }
+                        } else null,
+                        onOpenWebPanel = if (!isSwarmPlugin &&
+                            plugin.installed &&
+                            plugin.enabled &&
+                            !plugin.blockedByOrgPolicy &&
+                            !plugin.needsReview &&
+                            !plugin.webUiSidecarId.isNullOrBlank() &&
+                            onOpenSidecarPanel != null
+                        ) {
+                            {
+                                val cid = currentConversationId?.trim()
+                                val isDraft = cid.isNullOrBlank() || cid.startsWith("local_draft_") || cid.startsWith("draft_")
+                                val launch = SidecarUrlHelper.buildLaunchForSidecarId(
+                                    sidecarId = plugin.webUiSidecarId.trim(),
+                                    title = plugin.webUiLabel?.trim()?.takeIf { it.isNotEmpty() } ?: plugin.name,
+                                    cascadeId = cid,
+                                    isDraft = isDraft,
+                                    isDarkTheme = colors.isDark
+                                )
+                                if (launch != null) {
+                                    haptic.light()
+                                    onOpenSidecarPanel(launch)
+                                }
                             }
                         } else null,
                         onUninstall = if (plugin.installed) {

@@ -419,6 +419,7 @@ fun ChatScreen(
     var mcpSkillsInitialTabOverride by mcpSkillsInitialTabOverrideState
     val showSwarmSheetState = remember { mutableStateOf(false) }
     var showSwarmSheet by showSwarmSheetState
+    var activeSidecarLaunch by remember { mutableStateOf<SidecarPanelLaunch?>(null) }
     val showContextAuditSheetState = remember { mutableStateOf(false) }
     var showContextAuditSheet by showContextAuditSheetState
     val showErrorTroubleshootSheetState = remember { mutableStateOf(false) }
@@ -1887,26 +1888,17 @@ fun ChatScreen(
                 showMcpSkillsSheet = true
             } else if (rest.isNotEmpty()) {
                 val base = viewModel.apiClient.currentBaseUrl?.trimEnd('/').orEmpty()
-                val mgyCascade = effectiveCascadeId.trim().takeIf { it.isNotEmpty() && !isDraftCascadeId(it) }
-                val mgyTheme = if (colors.isDark) "dark" else "light"
-                val safeUnauthed = com.antigravity.mobile.ui.components.buildSafeSidecarGatewayUrl(
-                    base,
-                    clean,
-                    mgyCascade = mgyCascade,
-                    mgyTheme = mgyTheme
-                )
-                if (safeUnauthed != null) {
-                    haptic.light()
-                    coroutineScope.launch {
-                        val ticket = viewModel.apiClient.getWsTicket().getOrNull()
-                        val authedUrl = com.antigravity.mobile.ui.components.buildSafeSidecarGatewayUrl(
-                            base,
-                            clean,
-                            ticket = ticket,
-                            mgyCascade = mgyCascade,
-                            mgyTheme = mgyTheme
-                        ) ?: safeUnauthed
-                        com.antigravity.mobile.ui.util.InAppBrowserUtils.openUrl(context, authedUrl)
+                if (base.isNotEmpty()) {
+                    val launch = SidecarUrlHelper.buildLaunch(
+                        rawSidecarUrl = clean,
+                        title = title.takeIf { it.isNotBlank() },
+                        cascadeId = effectiveCascadeId,
+                        isDraft = isDraftCascadeId(effectiveCascadeId),
+                        isDarkTheme = colors.isDark
+                    )
+                    if (launch != null) {
+                        haptic.light()
+                        activeSidecarLaunch = launch
                     }
                 }
             }
@@ -2190,6 +2182,13 @@ fun ChatScreen(
     }
 
     ChatScreenModalsAndOverlays(uiHost)
+    activeSidecarLaunch?.let { launch ->
+        SidecarBrowserDialog(
+            launch = launch,
+            apiClient = viewModel.apiClient,
+            onDismiss = { activeSidecarLaunch = null }
+        )
+    }
     }
     }
 }

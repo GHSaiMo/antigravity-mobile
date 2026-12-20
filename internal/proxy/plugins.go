@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -36,6 +37,8 @@ type PluginItem struct {
 	Accounts               []string `json:"accounts,omitempty"`
 	UpdateAvailableVersion string   `json:"updateAvailableVersion,omitempty"`
 	UpdateCatalogID        string   `json:"updateCatalogId,omitempty"`
+	WebUISidecarID         string   `json:"webUiSidecarId,omitempty"`
+	WebUILabel             string   `json:"webUiLabel,omitempty"`
 }
 
 // PluginUpdateItem represents an available Marketplace upgrade for an installed plugin (Antigravity 2.41+).
@@ -150,13 +153,15 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Query GetSidecars first (or concurrently) to resolve runtime enabled/running state
-	// for sidecar-backed builtin/global plugins such as swarm.
+	// and live Web UI sidecar entrypoints for sidecar-backed plugins.
 	type sidecarState struct {
-		sidecarID  string
-		pluginPath string
-		status     string
-		enabled    bool
-		hasEnabled bool
+		sidecarID    string
+		displayName  string
+		pluginPath   string
+		status       string
+		enabled      bool
+		hasEnabled   bool
+		hasLiveWebUI bool
 	}
 	fetchUpstreamJSON := func(method string) ([]byte, bool) {
 		u := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/"+method)
@@ -229,25 +234,35 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 	if okSc {
 		var rawSc struct {
 			Sidecars []struct {
-				SidecarID  string `json:"sidecarId"`
-				Status     string `json:"status"`
-				PluginPath string `json:"pluginPath"`
-				UserConfig *struct {
+				SidecarID   string `json:"sidecarId"`
+				ID          string `json:"id"`
+				Name        string `json:"name"`
+				DisplayName string `json:"displayName"`
+				Status      string `json:"status"`
+				PluginPath  string `json:"pluginPath"`
+				WebPort     int    `json:"webPort"`
+				WebUIPort   int    `json:"webUiPort"`
+				BaseURL     string `json:"baseUrl"`
+				WebUIURL    string `json:"webUiUrl"`
+				UserConfig  *struct {
 					Enabled *bool `json:"enabled"`
 				} `json:"userConfig"`
 			} `json:"sidecars"`
 		}
 		if json.Unmarshal(scBody, &rawSc) == nil {
 			for _, sc := range rawSc.Sidecars {
+				sid := strings.TrimSpace(firstNonEmpty(sc.SidecarID, sc.ID))
 				st := sidecarState{
-					sidecarID:  strings.TrimSpace(sc.SidecarID),
-					pluginPath: strings.TrimSpace(sc.PluginPath),
-					status:     strings.TrimSpace(sc.Status),
+					sidecarID:   sid,
+					displayName: strings.TrimSpace(firstNonEmpty(sc.DisplayName, sc.Name)),
+					pluginPath:  strings.TrimSpace(sc.PluginPath),
+					status:      strings.TrimSpace(sc.Status),
 				}
 				if sc.UserConfig != nil && sc.UserConfig.Enabled != nil {
 					st.hasEnabled = true
 					st.enabled = *sc.UserConfig.Enabled
 				}
+				st.hasLiveWebUI = isLiveWebUISidecar(sid, st.status, st.hasEnabled, st.enabled, sc.WebPort, sc.WebUIPort, sc.BaseURL, sc.WebUIURL)
 				sidecars = append(sidecars, st)
 			}
 		}
@@ -336,39 +351,40 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 
+				// Match sidecars belonging to this plugin to resolve both implicit enabled state
+				// and any live Web UI sidecar entrypoint.
+				var matchedSidecars []sidecarState
+				if len(sidecars) > 0 {
+					pluginSidecarIDs := make(map[string]bool, len(pl.Sidecars))
+					for _, ps := range pl.Sidecars {
+						if trimmed := strings.TrimSpace(ps.SidecarID); trimmed != "" {
+							pluginSidecarIDs[trimmed] = true
+						}
+					}
+					for _, sc := range sidecars {
+						matches := pluginSidecarIDs[sc.sidecarID] ||
+							(pl.Path != "" && sc.pluginPath == pl.Path) ||
+							(pl.Name != "" && (sc.sidecarID == pl.Name || strings.HasPrefix(sc.sidecarID, pl.Name+"/")))
+						if matches {
+							matchedSidecars = append(matchedSidecars, sc)
+						}
+					}
+				}
+
 				// Determine enabled state: GetAllPlugins omits "enabled" when active
 				// and exposes sidecar runtime/userConfig state via GetSidecars.
 				enabled := !pl.Disabled
 				if !pl.Disabled && pl.Enabled != nil {
 					enabled = *pl.Enabled
-				} else if !pl.Disabled && len(sidecars) > 0 {
-					pluginSidecarIDs := make(map[string]bool, len(pl.Sidecars))
-					for _, ps := range pl.Sidecars {
-						if ps.SidecarID != "" {
-							pluginSidecarIDs[ps.SidecarID] = true
-						}
-					}
-					matchedAny := false
+				} else if !pl.Disabled && len(matchedSidecars) > 0 {
 					anyActive := false
-					for _, sc := range sidecars {
-						matches := pluginSidecarIDs[sc.sidecarID] ||
-							(pl.Path != "" && sc.pluginPath == pl.Path) ||
-							(pl.Name != "" && strings.HasPrefix(sc.sidecarID, pl.Name+"/"))
-						if !matches {
-							continue
-						}
-						matchedAny = true
-						if (sc.hasEnabled && sc.enabled) ||
-							sc.status == "SIDECAR_STATUS_RUNNING" ||
-							sc.status == "RUNNING" ||
-							sc.status == "READY" {
+					for _, sc := range matchedSidecars {
+						if (sc.hasEnabled && sc.enabled) || isActiveSidecarStatus(sc.status) {
 							anyActive = true
 							break
 						}
 					}
-					if matchedAny {
-						enabled = anyActive
-					}
+					enabled = anyActive
 				}
 
 				needsReview := pl.Disabled && pl.UserConfig != nil && pl.UserConfig.DisabledForReview
@@ -389,6 +405,28 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 					enabled = false
 				}
 
+				// Expose first running Web UI sidecar for non-swarm enabled plugins so mobile/web
+				// clients can generalize the Plugins tab "Open Board" button without extra RPCs.
+				var webUISidecarID, webUILabel string
+				isSwarmPlugin := strings.EqualFold(pid, "swarm") || strings.EqualFold(strings.TrimSpace(pl.Name), "swarm")
+				if enabled && !blockedByOrg && !needsReview && !isSwarmPlugin {
+					for _, sc := range matchedSidecars {
+						if !sc.hasLiveWebUI {
+							continue
+						}
+						firstSeg := sc.sidecarID
+						if slash := strings.IndexByte(firstSeg, '/'); slash >= 0 {
+							firstSeg = firstSeg[:slash]
+						}
+						if strings.EqualFold(firstSeg, "swarm") || strings.EqualFold(firstSeg, "swarm_board") {
+							continue
+						}
+						webUISidecarID = sc.sidecarID
+						webUILabel = sc.displayName
+						break
+					}
+				}
+
 				resp.Plugins = append(resp.Plugins, PluginItem{
 					ID:                 pid,
 					CatalogID:          catalogID,
@@ -402,6 +440,8 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 					HooksJSON:          hooksJSON,
 					BlockedByOrgPolicy: blockedByOrg,
 					Kind:               kind,
+					WebUISidecarID:     webUISidecarID,
+					WebUILabel:         webUILabel,
 				})
 				pluginExtraKeys = append(pluginExtraKeys, buildPluginKeySet(pid, catalogID, pl.Name, displayName, pl.Path))
 			}
@@ -1203,4 +1243,69 @@ func (p *Proxy) HandleDismissPluginUpdates(w http.ResponseWriter, r *http.Reques
 		"ok":  true,
 		"ids": ids,
 	})
+}
+
+func isActiveSidecarStatus(status string) bool {
+	switch strings.ToUpper(strings.TrimSpace(status)) {
+	case "SIDECAR_STATUS_RUNNING", "RUNNING", "READY", "SIDECAR_STATUS_READY":
+		return true
+	default:
+		return false
+	}
+}
+
+func isSafeWebUISidecarID(id string) bool {
+	if id == "" || len(id) > 128 || strings.HasPrefix(id, "/") || strings.HasSuffix(id, "/") {
+		return false
+	}
+	if strings.ContainsAny(id, "\\\r\n\x00?#@") || strings.Contains(id, "//") {
+		return false
+	}
+	segs := strings.Split(id, "/")
+	for i, seg := range segs {
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+		if i == 0 && strings.HasPrefix(seg, ".") {
+			return false
+		}
+		for _, ch := range seg {
+			isValid := (ch >= 'a' && ch <= 'z') ||
+				(ch >= 'A' && ch <= 'Z') ||
+				(ch >= '0' && ch <= '9') ||
+				ch == '.' || ch == '_' || ch == '-'
+			if !isValid {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func isLiveWebUISidecar(
+	sidecarID, status string,
+	hasEnabled, enabled bool,
+	webPort, webUIPort int,
+	baseURL, webUIURL string,
+) bool {
+	if !isSafeWebUISidecarID(sidecarID) {
+		return false
+	}
+	if hasEnabled && !enabled {
+		return false
+	}
+	if trimmedStatus := strings.TrimSpace(status); trimmedStatus != "" && !isActiveSidecarStatus(trimmedStatus) {
+		return false
+	}
+	if (webPort >= 1 && webPort <= 65535) || (webUIPort >= 1 && webUIPort <= 65535) {
+		return true
+	}
+	if rawURL := strings.TrimSpace(firstNonEmpty(baseURL, webUIURL)); rawURL != "" {
+		if u, err := url.Parse(rawURL); err == nil &&
+			(strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https")) &&
+			isLoopbackHost(u.Hostname()) {
+			return true
+		}
+	}
+	return false
 }

@@ -63,13 +63,26 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
 
     private let resolveUpstreamEndpoints: @Sendable () async -> (primary: URL?, fallbackCloud: URL?)
     private let onDesktopStatusObserved: (@Sendable (String) -> Void)?
+    private let allowedPathPrefix: String?
+    private let injectDesktopCookies: Bool
 
     public init(
         resolveUpstreamEndpoints: @escaping @Sendable () async -> (primary: URL?, fallbackCloud: URL?),
-        onDesktopStatusObserved: (@Sendable (String) -> Void)? = nil
+        onDesktopStatusObserved: (@Sendable (String) -> Void)? = nil,
+        allowedPathPrefix: String? = nil,
+        injectDesktopCookies: Bool = true
     ) {
         self.resolveUpstreamEndpoints = resolveUpstreamEndpoints
         self.onDesktopStatusObserved = onDesktopStatusObserved
+        let cleanPrefix = allowedPathPrefix?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if let cleanPrefix, !cleanPrefix.isEmpty {
+            self.allowedPathPrefix = "/\(cleanPrefix)"
+        } else {
+            self.allowedPathPrefix = nil
+        }
+        self.injectDesktopCookies = injectDesktopCookies
     }
 
     public var currentPort: UInt16 {
@@ -114,6 +127,24 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
         comps.queryItems = [
             URLQueryItem(name: "s", value: secret),
             URLQueryItem(name: "target", value: targetPath)
+        ]
+        return comps.url
+    }
+
+    public func bootstrapURL(targetPath: String) -> URL? {
+        let (port, secret) = stateLock.withLock { ($0.isRunning ? $0.port : UInt16(0), $0.secret) }
+        guard port > 0 else { return nil }
+        guard let safeTarget = Self.sanitizeScopedBootstrapTarget(targetPath, allowedPrefix: allowedPathPrefix) else {
+            return nil
+        }
+        var comps = URLComponents()
+        comps.scheme = "http"
+        comps.host = "127.0.0.1"
+        comps.port = Int(port)
+        comps.path = Self.bootstrapPath
+        comps.queryItems = [
+            URLQueryItem(name: "s", value: secret),
+            URLQueryItem(name: "target", value: safeTarget)
         ]
         return comps.url
     }
@@ -361,6 +392,11 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
                 return
             }
 
+            guard Self.isPathAllowedByScope(req.path, allowedPrefix: allowedPathPrefix) else {
+                await sendSimpleResponse(conn, status: 403, reason: "Forbidden", body: "Path out of scope")
+                return
+            }
+
             let isWS = req.firstHeader("upgrade")?.caseInsensitiveCompare("websocket") == .orderedSame
                 && (req.firstHeader("connection")?.lowercased().contains("upgrade") == true)
             if isWS {
@@ -370,6 +406,13 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
                 }
                 await handleWebSocketProxy(req: req, reader: reader, conn: conn)
                 return
+            }
+
+            if Self.isSidecarEventStreamRequest(method: req.method, path: req.path, acceptHeader: req.firstHeader("accept")) {
+                let handled = await handleSidecarSSEViaRPCMux(req: req, reader: reader, conn: conn)
+                if handled {
+                    return
+                }
             }
 
             let keepAlive = await handleHTTPForward(req: req, conn: conn)
@@ -385,13 +428,26 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
             await sendSimpleResponse(conn, status: 403, reason: "Forbidden", body: "Invalid bootstrap token")
             return
         }
-        let target = Self.sanitizeBootstrapTarget(queryItems["target"])
-        let head =
+        let target: String
+        if let allowedPathPrefix {
+            guard let scoped = Self.sanitizeScopedBootstrapTarget(queryItems["target"], allowedPrefix: allowedPathPrefix) else {
+                await sendSimpleResponse(conn, status: 403, reason: "Forbidden", body: "Invalid bootstrap target")
+                return
+            }
+            target = scoped
+        } else {
+            target = Self.sanitizeBootstrapTarget(queryItems["target"])
+        }
+        var head =
             "HTTP/1.1 302 Found\r\n" +
             "Location: \(target)\r\n" +
-            "Set-Cookie: \(Self.sessionCookieName)=\(secret); Path=/; HttpOnly; SameSite=Strict\r\n" +
-            "Set-Cookie: agy_view_mode=desktop; Path=/; SameSite=Lax\r\n" +
-            "Set-Cookie: mgy_app_embed=1; Path=/; SameSite=Lax\r\n" +
+            "Set-Cookie: \(Self.sessionCookieName)=\(secret); Path=/; HttpOnly; SameSite=Strict\r\n"
+        if injectDesktopCookies {
+            head +=
+                "Set-Cookie: agy_view_mode=desktop; Path=/; SameSite=Lax\r\n" +
+                "Set-Cookie: mgy_app_embed=1; Path=/; SameSite=Lax\r\n"
+        }
+        head +=
             "Cache-Control: no-store\r\n" +
             "Content-Length: 0\r\n" +
             "Connection: close\r\n\r\n"
@@ -422,7 +478,13 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
                     urlReq.addValue(v, forHTTPHeaderField: k)
                 }
             }
-            urlReq.setValue(Self.stripLoopbackCookieAndEnsureDesktop(req.firstHeader("cookie")), forHTTPHeaderField: "Cookie")
+            let forwardedCookie = Self.stripLoopbackCookie(
+                req.firstHeader("cookie"),
+                injectDesktopCookies: self.injectDesktopCookies
+            )
+            if !forwardedCookie.isEmpty {
+                urlReq.setValue(forwardedCookie, forHTTPHeaderField: "Cookie")
+            }
             if let token = KeychainHelper.shared.read(key: .deviceToken)?.trimmingCharacters(in: .whitespacesAndNewlines),
                !token.isEmpty {
                 urlReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -567,7 +629,13 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
             guard let wsURL = Self.buildUpstreamWSURL(base: base, rawTarget: req.rawTarget) else { return nil }
             var wsReq = URLRequest(url: wsURL)
             wsReq.timeoutInterval = 15
-            wsReq.setValue(Self.stripLoopbackCookieAndEnsureDesktop(req.firstHeader("cookie")), forHTTPHeaderField: "Cookie")
+            let forwardedCookie = Self.stripLoopbackCookie(
+                req.firstHeader("cookie"),
+                injectDesktopCookies: self.injectDesktopCookies
+            )
+            if !forwardedCookie.isEmpty {
+                wsReq.setValue(forwardedCookie, forHTTPHeaderField: "Cookie")
+            }
             wsReq.setValue(DeviceTitleTargetLanguage.current().bcp47Tag, forHTTPHeaderField: "Accept-Language")
             if let token = KeychainHelper.shared.read(key: .deviceToken)?.trimmingCharacters(in: .whitespacesAndNewlines),
                !token.isEmpty {
@@ -739,6 +807,241 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
         }
         closedLock.withLock { $0 = true }
         upstreamPump.cancel()
+    }
+
+    // MARK: - Sidecar SSE Streaming over /gateway/rpc-mux
+
+    private static let rpcMuxOpen: UInt8 = 1
+    private static let rpcMuxCancel: UInt8 = 3
+    private static let rpcMuxHead: UInt8 = 4
+    private static let rpcMuxChunk: UInt8 = 5
+    private static let rpcMuxEnd: UInt8 = 6
+    private static let rpcMuxErr: UInt8 = 7
+
+    private func handleSidecarSSEViaRPCMux(
+        req: ParsedHTTPRequest,
+        reader: ConnectionReader,
+        conn: NWConnection
+    ) async -> Bool {
+        let endpoints = await resolveUpstreamEndpoints()
+        guard let primaryBase = endpoints.primary else {
+            return false
+        }
+
+        let queryParams = Self.parseQueryParams(req.rawQuery)
+        let nodeKey = queryParams["mgy_node"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var muxPath = "/gateway/rpc-mux"
+        if !nodeKey.isEmpty, let encNode = nodeKey.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            muxPath += "?mgy_node=\(encNode)"
+        }
+
+        let tryOpenMux: (URL) async -> GatewayWebSocketTask? = { base in
+            guard let wsURL = Self.buildUpstreamWSURL(base: base, rawTarget: muxPath) else { return nil }
+            var wsReq = URLRequest(url: wsURL)
+            wsReq.timeoutInterval = 15
+            wsReq.setValue(DeviceTitleTargetLanguage.current().bcp47Tag, forHTTPHeaderField: "Accept-Language")
+            if let token = KeychainHelper.shared.read(key: .deviceToken)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !token.isEmpty {
+                wsReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            }
+
+            let box = OSAllocatedUnfairLock<GatewayWebSocketTask?>(initialState: nil)
+            let ok: Bool = await withCheckedContinuation { cont in
+                let settled = OSAllocatedUnfairLock(initialState: false)
+                let finish: @Sendable (Bool) -> Void = { result in
+                    let should = settled.withLock { done -> Bool in
+                        if done { return false }
+                        done = true
+                        return true
+                    }
+                    if should { cont.resume(returning: result) }
+                }
+                let task = GatewayWebSocketTask(
+                    request: wsReq,
+                    requestTimeout: 15,
+                    resourceTimeout: 600,
+                    waitsForConnectivity: false,
+                    onOpen: { finish(true) },
+                    onClose: { finish(false) },
+                    onFail: { _ in finish(false) }
+                )
+                box.withLock { $0 = task }
+                task.resume()
+                self.connectionQueue.asyncAfter(deadline: .now() + 15.0) {
+                    finish(false)
+                }
+            }
+            guard ok, let task = box.withLock({ $0 }) else {
+                box.withLock({ $0 })?.cancel()
+                return nil
+            }
+            return task
+        }
+
+        var usedBase = primaryBase
+        var upstreamMux = await tryOpenMux(primaryBase)
+        if upstreamMux == nil,
+           let fallback = endpoints.fallbackCloud,
+           fallback != primaryBase,
+           NetworkTransport.isLanOnlyHost(primaryBase.host ?? "") {
+            upstreamMux = await tryOpenMux(fallback)
+            if upstreamMux != nil {
+                usedBase = fallback
+            }
+        }
+        guard let wsTask = upstreamMux else {
+            return false
+        }
+
+        let wsID = ObjectIdentifier(wsTask)
+        stateLock.withLock { $0.activeWebSockets[wsID] = wsTask }
+        defer {
+            wsTask.cancel()
+            stateLock.withLock { _ = $0.activeWebSockets.removeValue(forKey: wsID) }
+        }
+
+        let streamID: UInt32 = 1
+        let safeHeaders = Self.filterRPCMuxSidecarHeaders(req.headers)
+        guard let openFrame = Self.encodeRPCMuxOpenFrame(
+            streamID: streamID,
+            method: "GET",
+            path: req.rawTarget,
+            headers: safeHeaders
+        ) else {
+            return false
+        }
+
+        let sentOpen: Bool = await withCheckedContinuation { cont in
+            wsTask.send(.data(openFrame)) { err in
+                cont.resume(returning: err == nil)
+            }
+        }
+        guard sentOpen else { return false }
+
+        let cancelledLock = OSAllocatedUnfairLock(initialState: false)
+        // Watch local socket EOF/close so WebView EventSource.close() cancels upstream sidecar stream promptly.
+        let localWatch = Task.detached(priority: .utility) {
+            while !cancelledLock.withLock({ $0 }) {
+                do {
+                    let chunk = try await reader.readChunk()
+                    if chunk.isEmpty { break }
+                } catch {
+                    break
+                }
+            }
+            let shouldCancel = cancelledLock.withLock { done -> Bool in
+                if done { return false }
+                done = true
+                return true
+            }
+            if shouldCancel {
+                wsTask.send(.data(Self.encodeRPCMuxCancelFrame(streamID: streamID))) { _ in }
+                wsTask.cancel()
+            }
+        }
+        defer {
+            cancelledLock.withLock { $0 = true }
+            localWatch.cancel()
+        }
+
+        var headWritten = false
+        while !cancelledLock.withLock({ $0 }) && stateLock.withLock({ $0.isRunning }) {
+            let result: Result<GatewayWebSocketTask.Message, any Error> = await withCheckedContinuation { cont in
+                wsTask.receive { res in
+                    cont.resume(returning: res)
+                }
+            }
+            let payloadData: Data
+            switch result {
+            case .success(.data(let d)):
+                payloadData = d
+            case .success(.string):
+                continue
+            case .failure:
+                if headWritten {
+                    try? await sendAll(conn, Data("0\r\n\r\n".utf8))
+                }
+                return headWritten
+            }
+            guard payloadData.count >= 5 else { continue }
+            let frameType = payloadData[0]
+            let frameStreamID = (UInt32(payloadData[1]) << 24)
+                | (UInt32(payloadData[2]) << 16)
+                | (UInt32(payloadData[3]) << 8)
+                | UInt32(payloadData[4])
+            guard frameStreamID == streamID else { continue }
+            let body = payloadData.subdata(in: 5..<payloadData.count)
+
+            switch frameType {
+            case Self.rpcMuxHead:
+                guard let obj = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+                    return headWritten
+                }
+                let status = (obj["status"] as? Int) ?? 200
+                let rawHeaders = (obj["headers"] as? [String: Any]) ?? [:]
+                var head = "HTTP/1.1 \(status) \(Self.reasonPhrase(for: status))\r\n"
+                var hasContentType = false
+                for (rawName, rawVal) in rawHeaders {
+                    guard Self.isValidHTTPHeaderName(rawName) else { continue }
+                    let lower = rawName.lowercased()
+                    if Self.hopByHopResponseHeaders.contains(lower) || lower == "set-cookie" {
+                        continue
+                    }
+                    if lower == "content-type" { hasContentType = true }
+                    let val = Self.sanitizeHTTPHeaderValue(String(describing: rawVal))
+                    if lower == "location" {
+                        let rewritten = Self.rewriteRedirectLocation(val, upstreamBase: usedBase)
+                        if !rewritten.isEmpty {
+                            head += "Location: \(rewritten)\r\n"
+                        }
+                        continue
+                    }
+                    head += "\(rawName): \(val)\r\n"
+                }
+                if !hasContentType {
+                    head += "Content-Type: text/event-stream; charset=utf-8\r\n"
+                }
+                head += "Transfer-Encoding: chunked\r\n"
+                head += "Cache-Control: no-cache\r\n"
+                head += "Connection: close\r\n\r\n"
+                do {
+                    try await sendAll(conn, Data(head.utf8))
+                    headWritten = true
+                } catch {
+                    return true
+                }
+
+            case Self.rpcMuxChunk:
+                guard headWritten, !body.isEmpty else { continue }
+                var chunk = Data("\(String(body.count, radix: 16))\r\n".utf8)
+                chunk.append(body)
+                chunk.append(Data("\r\n".utf8))
+                do {
+                    try await sendAll(conn, chunk)
+                } catch {
+                    return true
+                }
+
+            case Self.rpcMuxEnd:
+                if headWritten {
+                    try? await sendAll(conn, Data("0\r\n\r\n".utf8))
+                    return true
+                }
+                return false
+
+            case Self.rpcMuxErr:
+                if headWritten {
+                    try? await sendAll(conn, Data("0\r\n\r\n".utf8))
+                    return true
+                }
+                // Upstream rpc-mux rejected before headers (e.g. older gateway) -> allow fallback to HTTP forward.
+                return false
+
+            default:
+                continue
+            }
+        }
+        return headWritten
     }
 
     // MARK: - HTTP Parsing & Wire Helpers
@@ -969,6 +1272,10 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
     }
 
     static func stripLoopbackCookieAndEnsureDesktop(_ cookieHeader: String?) -> String {
+        stripLoopbackCookie(cookieHeader, injectDesktopCookies: true)
+    }
+
+    static func stripLoopbackCookie(_ cookieHeader: String?, injectDesktopCookies: Bool) -> String {
         var kept: [String] = []
         var hasViewMode = false
         var hasEmbed = false
@@ -978,12 +1285,12 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
                 if trimmed.isEmpty { continue }
                 let key = trimmed.firstIndex(of: "=").map { String(trimmed[..<$0]).trimmingCharacters(in: .whitespaces) } ?? trimmed
                 if key == sessionCookieName { continue }
-                if key == "agy_view_mode" {
+                if injectDesktopCookies && key == "agy_view_mode" {
                     kept.append("agy_view_mode=desktop")
                     hasViewMode = true
                     continue
                 }
-                if key == "mgy_app_embed" {
+                if injectDesktopCookies && key == "mgy_app_embed" {
                     kept.append("mgy_app_embed=1")
                     hasEmbed = true
                     continue
@@ -991,9 +1298,106 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
                 kept.append(trimmed)
             }
         }
-        if !hasViewMode { kept.append("agy_view_mode=desktop") }
-        if !hasEmbed { kept.append("mgy_app_embed=1") }
+        if injectDesktopCookies {
+            if !hasViewMode { kept.append("agy_view_mode=desktop") }
+            if !hasEmbed { kept.append("mgy_app_embed=1") }
+        }
         return kept.joined(separator: "; ")
+    }
+
+    static func isPathAllowedByScope(_ rawPath: String, allowedPrefix: String?) -> Bool {
+        guard let allowedPrefix, !allowedPrefix.isEmpty else { return true }
+        let pathOnly: String = {
+            if let qIdx = rawPath.firstIndex(where: { $0 == "?" || $0 == "#" }) {
+                return String(rawPath[..<qIdx])
+            }
+            return rawPath
+        }()
+        if pathOnly.isEmpty || !pathOnly.hasPrefix("/") || pathOnly.hasPrefix("//") || pathOnly.contains("//") {
+            return false
+        }
+        if pathOnly.contains("\\") || pathOnly.contains("\r") || pathOnly.contains("\n") || pathOnly.contains("\0") {
+            return false
+        }
+        let lower = pathOnly.lowercased()
+        if lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c") || lower.contains("%00") {
+            return false
+        }
+        let segments = pathOnly.split(separator: "/", omittingEmptySubsequences: false)
+        for seg in segments {
+            if seg == ".." || seg == "." {
+                return false
+            }
+        }
+        let normalizedPrefix = "/" + allowedPrefix.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        return pathOnly == normalizedPrefix || pathOnly.hasPrefix(normalizedPrefix + "/")
+    }
+
+    static func sanitizeScopedBootstrapTarget(_ raw: String?, allowedPrefix: String?) -> String? {
+        let t = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if t.isEmpty || !t.hasPrefix("/") || t.hasPrefix("//") || t.contains("\r") || t.contains("\n") || t.contains("\0") || t.contains("\\") {
+            return nil
+        }
+        guard isPathAllowedByScope(t, allowedPrefix: allowedPrefix) else {
+            return nil
+        }
+        return t
+    }
+
+    static func isSidecarEventStreamRequest(method: String, path: String, acceptHeader: String?) -> Bool {
+        guard method.uppercased() == "GET",
+              path.hasPrefix("/gateway/sidecar-ui/"),
+              let acceptHeader else {
+            return false
+        }
+        return acceptHeader.lowercased().contains("text/event-stream")
+    }
+
+    static func filterRPCMuxSidecarHeaders(_ headers: [String: [String]]) -> [String: String] {
+        var out: [String: String] = [:]
+        for (rawKey, values) in headers {
+            let lk = rawKey.lowercased()
+            if lk == "host" || lk == "cookie" || lk == "authorization" ||
+                lk == "accept-encoding" || lk == "content-length" ||
+                lk == "connection" || lk == "upgrade" ||
+                lk == "x-sidecar-token" || lk == "x-codeium-csrf-token" ||
+                lk.hasPrefix("x-mgy-") || lk.hasPrefix("x-antigravity-") ||
+                lk.hasPrefix("x-forwarded-") || lk.hasPrefix("cf-") {
+                continue
+            }
+            let joined = values.map { sanitizeHTTPHeaderValue($0) }.filter { !$0.isEmpty }.joined(separator: ", ")
+            if !joined.isEmpty {
+                out[rawKey] = joined
+            }
+        }
+        return out
+    }
+
+    static func encodeRPCMuxOpenFrame(streamID: UInt32, method: String, path: String, headers: [String: String]) -> Data? {
+        let metaObj: [String: Any] = [
+            "method": method,
+            "path": path,
+            "headers": headers
+        ]
+        guard let metaJSON = try? JSONSerialization.data(withJSONObject: metaObj) else {
+            return nil
+        }
+        var out = Data(capacity: 9 + metaJSON.count)
+        out.append(rpcMuxOpen)
+        var beID = streamID.bigEndian
+        withUnsafeBytes(of: &beID) { out.append(contentsOf: $0) }
+        var beLen = UInt32(metaJSON.count).bigEndian
+        withUnsafeBytes(of: &beLen) { out.append(contentsOf: $0) }
+        out.append(metaJSON)
+        return out
+    }
+
+    static func encodeRPCMuxCancelFrame(streamID: UInt32) -> Data {
+        var out = Data(capacity: 5)
+        out.append(rpcMuxCancel)
+        var beID = streamID.bigEndian
+        withUnsafeBytes(of: &beID) { out.append(contentsOf: $0) }
+        return out
     }
 
     private static let setCookieSplitRegex: NSRegularExpression? = try? NSRegularExpression(

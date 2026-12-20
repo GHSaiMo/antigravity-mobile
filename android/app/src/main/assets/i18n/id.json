@@ -3525,5 +3525,11 @@
   "附件图片": "Gambar Terlampir",
   "Agent 图片": "Gambar Agent",
   "附件预览": "Pratinjau Lampiran",
-  "打开 PR": "Buka PR"
+  "打开 PR": "Buka PR",
+  "插件面板": "Panel Plugin",
+  "插件面板加载失败": "Gagal memuat panel plugin",
+  "无法启动本地通道": "Tidak dapat memulai kanal lokal",
+  "后退": "Kembali",
+  "前进": "Maju",
+  "在浏览器中打开": "Buka di Browser"
 }

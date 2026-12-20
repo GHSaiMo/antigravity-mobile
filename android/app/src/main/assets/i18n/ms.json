@@ -3525,5 +3525,11 @@
   "附件图片": "Imej Dilampirkan",
   "Agent 图片": "Imej Ejen",
   "附件预览": "Pratonton Lampiran",
-  "打开 PR": "Buka PR"
+  "打开 PR": "Buka PR",
+  "插件面板": "Panel Pemalam",
+  "插件面板加载失败": "Gagal memuatkan panel pemalam",
+  "无法启动本地通道": "Tidak dapat memulakan saluran setempat",
+  "后退": "Undur",
+  "前进": "Maju",
+  "在浏览器中打开": "Buka dalam Pelayar"
 }

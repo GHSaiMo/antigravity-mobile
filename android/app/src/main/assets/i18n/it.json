@@ -3525,5 +3525,11 @@
   "附件图片": "Immagine allegata",
   "Agent 图片": "Immagine Agent",
   "附件预览": "Anteprima allegato",
-  "打开 PR": "Apri PR"
+  "打开 PR": "Apri PR",
+  "插件面板": "Pannelli plugin",
+  "插件面板加载失败": "Impossibile caricare il pannello del plugin",
+  "无法启动本地通道": "Impossibile avviare il canale locale",
+  "后退": "Indietro",
+  "前进": "Avanti",
+  "在浏览器中打开": "Apri nel browser"
 }

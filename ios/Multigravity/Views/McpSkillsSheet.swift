@@ -26,6 +26,7 @@ public struct McpSkillsSheet: View {
     @State var expandedErrorServerNames: Set<String> = []
     @State var expandedToolIds: Set<String> = []
     @State var viewingSkill: SkillInfo? = nil
+    @State var activeSidecarLaunch: SidecarPanelLaunch? = nil
     @State var installingPluginIds: Set<String> = []
     @State var managingAutomationNames: Set<String> = []
     
@@ -188,6 +189,11 @@ public struct McpSkillsSheet: View {
                         .font(.system(size: 14))
                         .foregroundColor(.secondary)
                 }
+            }
+            .sheet(item: $activeSidecarLaunch) { launch in
+                SidecarBrowserSheet(launch: launch)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
             }
             .sheet(item: $viewingSkill) { skill in
                 skillDetailSheet(skill)
