@@ -162,6 +162,14 @@ class WidgetSnapshotModelsTest {
                 lastModifiedTime = "2026-12-18T09:00:00Z"
             ),
             ConversationItem(
+                id = "side-q-ignored",
+                title = "Should be ignored (side question)",
+                status = ConversationStatus.IDLE,
+                isSideQuestion = true,
+                isUnread = true,
+                lastModifiedTime = "2026-12-18T09:05:00Z"
+            ),
+            ConversationItem(
                 id = "unread-1",
                 title = "Unread summary",
                 status = ConversationStatus.IDLE,

@@ -914,7 +914,7 @@ fun ConversationCard(
                             softWrap = false
                         )
                     }
-                    val hasPrimarySide = conversation.isWorking || conversation.status.needsAction || conversation.status.isError || conversation.status.isCancelled || conversation.isUnread
+                    val hasPrimarySide = conversation.isWorking || conversation.status.needsAction || conversation.status.isError || conversation.status.isCancelled
                     if (hasPrimarySide) {
                         if (hasDraft || conversation.isDraft) {
                             DraftBadge()
@@ -926,8 +926,6 @@ fun ConversationCard(
                                 isWorking = conversation.isWorking,
                                 actionKind = conversation.actionKind
                             )
-                        } else if (conversation.isUnread) {
-                            UnreadDot(modifier = Modifier.size(14.dp))
                         }
                     } else if (hasDraft || conversation.isDraft) {
                         DraftBadge()
@@ -1017,7 +1015,7 @@ fun ConversationCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    val hasPrimarySideStandalone = conversation.isWorking || conversation.status.needsAction || conversation.status.isError || conversation.status.isCancelled || conversation.isUnread
+                    val hasPrimarySideStandalone = conversation.isWorking || conversation.status.needsAction || conversation.status.isError || conversation.status.isCancelled
                     if (hasPrimarySideStandalone) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1033,8 +1031,6 @@ fun ConversationCard(
                                     isWorking = conversation.isWorking,
                                     actionKind = conversation.actionKind
                                 )
-                            } else if (conversation.isUnread) {
-                                UnreadDot()
                             }
                         }
                     } else if (hasDraft || conversation.isDraft) {

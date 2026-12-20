@@ -646,7 +646,7 @@ class GatewayProfileStore private constructor(
         var unreadCount = 0
         var totalActive = 0
         for (item in conversations) {
-            if (item.isSubagent || item.isArchived || item.isDraft) continue
+            if (item.isSubagent || item.isSideQuestion || item.isArchived || item.isDraft) continue
             totalActive++
             when {
                 item.status == ConversationStatus.ACTION -> actionCount++

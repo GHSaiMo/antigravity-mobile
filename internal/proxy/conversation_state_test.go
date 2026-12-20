@@ -315,3 +315,186 @@ func TestGetAllCascadeTrajectories_IOSDateGEUnreadShieldAndCacheIsolation(t *tes
 		t.Fatalf("WidgetKit expected isUnread=true, got %+v", sumWidget["conv-unread"])
 	}
 }
+
+func TestSideQuestionUnreadSuppressedAndRestoredOnPromote(t *testing.T) {
+	now := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	recent := now.Add(-5 * time.Minute).Format(time.RFC3339)
+	olderView := now.Add(-30 * time.Minute).Format(time.RFC3339)
+
+	// 1. Active side question with no view time, newer mod time, or legacy markedAsUnread=true -> never unread
+	for _, tc := range []struct {
+		name string
+		sum  map[string]interface{}
+	}{
+		{
+			name: "unviewed_recent_side_question",
+			sum: map[string]interface{}{
+				"status":           "CASCADE_RUN_STATUS_IDLE",
+				"stepCount":        4,
+				"lastModifiedTime": recent,
+				"isSideQuestion":   true,
+			},
+		},
+		{
+			name: "older_view_time_side_question",
+			sum: map[string]interface{}{
+				"status":           "CASCADE_RUN_STATUS_IDLE",
+				"stepCount":        4,
+				"lastModifiedTime": recent,
+				"isSideQuestion":   true,
+				"annotations":      map[string]interface{}{"lastUserViewTime": olderView},
+			},
+		},
+		{
+			name: "legacy_marked_unread_side_question",
+			sum: map[string]interface{}{
+				"status":           "CASCADE_RUN_STATUS_IDLE",
+				"stepCount":        4,
+				"lastModifiedTime": recent,
+				"isSideQuestion":   true,
+				"annotations":      map[string]interface{}{"markedAsUnread": true},
+			},
+		},
+	} {
+		st := ComputeCanonicalSummaryState(tc.sum, 0, now)
+		if !st.IsSideQuestion {
+			t.Fatalf("%s: expected IsSideQuestion=true, got %+v", tc.name, st)
+		}
+		if st.IsUnread || st.TriageBucket != TriageBucketCompleted || st.ActiveTier != -1 {
+			t.Fatalf("%s: side question must not be unread/pending/tier3: %+v", tc.name, st)
+		}
+		if isSummaryLikelyUnread(tc.sum, "CASCADE_RUN_STATUS_IDLE") {
+			t.Fatalf("%s: isSummaryLikelyUnread must be false for side question", tc.name)
+		}
+	}
+
+	// 2. Active side questions still retain RUNNING / ACTION / ERROR statuses & tiers
+	stSideRunning := ComputeCanonicalSummaryState(map[string]interface{}{
+		"status":           "CASCADE_RUN_STATUS_RUNNING",
+		"stepCount":        3,
+		"lastModifiedTime": recent,
+		"isSideQuestion":   true,
+	}, 0, now)
+	if stSideRunning.ResolvedStatus != ResolvedStatusRunning || !stSideRunning.IsWorking || stSideRunning.ActiveTier != 1 || stSideRunning.IsUnread {
+		t.Fatalf("running side question state mismatch: %+v", stSideRunning)
+	}
+
+	stSideAction := ComputeCanonicalSummaryState(map[string]interface{}{
+		"status":           "CASCADE_RUN_STATUS_WAITING_FOR_USER",
+		"needsInput":       true,
+		"actionKind":       ActionKindApproval,
+		"stepCount":        3,
+		"lastModifiedTime": recent,
+		"isSideQuestion":   true,
+	}, 0, now)
+	if stSideAction.ResolvedStatus != ResolvedStatusAction || stSideAction.TriageBucket != TriageBucketPending || stSideAction.ActiveTier != 0 || stSideAction.IsUnread {
+		t.Fatalf("action side question state mismatch: %+v", stSideAction)
+	}
+
+	stSideError := ComputeCanonicalSummaryState(map[string]interface{}{
+		"status":           "CASCADE_RUN_STATUS_ERROR",
+		"hasError":         true,
+		"stepCount":        3,
+		"lastModifiedTime": recent,
+		"isSideQuestion":   true,
+	}, 0, now)
+	if stSideError.ResolvedStatus != ResolvedStatusError || stSideError.TriageBucket != TriageBucketError || stSideError.ActiveTier != 2 || stSideError.IsUnread {
+		t.Fatalf("error side question state mismatch: %+v", stSideError)
+	}
+
+	// 3. Promoted standalone conversation (even if upstream still carries SIDE_QUESTION trajectoryType)
+	// has isSideQuestion cleared and resumes normal unread semantics.
+	stPromoted := ComputeCanonicalSummaryState(map[string]interface{}{
+		"status":           "CASCADE_RUN_STATUS_IDLE",
+		"trajectoryType":   "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION",
+		"stepCount":        5,
+		"lastModifiedTime": recent,
+	}, 0, now)
+	if stPromoted.IsSideQuestion || !stPromoted.IsUnread || stPromoted.TriageBucket != TriageBucketPending || stPromoted.ActiveTier != 3 {
+		t.Fatalf("promoted standalone conversation must restore unread semantics: %+v", stPromoted)
+	}
+
+	// 4. Prewarm classifier skips idle unviewed side question even on raw upstream trajectoryType,
+	// while keeping running side question eligible.
+	rawIdleSide := json.RawMessage(`{"status":"CASCADE_RUN_STATUS_IDLE","trajectoryType":"CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION","stepCount":4,"lastModifiedTime":"` + time.Now().UTC().Add(-2*time.Minute).Format(time.RFC3339) + `"}`)
+	if _, ok := classifyPrewarmCandidate("side-idle-prewarm", rawIdleSide); ok {
+		t.Fatalf("idle unviewed side question must not enter unread prewarm tier")
+	}
+	rawRunningSide := json.RawMessage(`{"status":"CASCADE_RUN_STATUS_RUNNING","trajectoryType":"CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION","stepCount":4,"lastModifiedTime":"` + time.Now().UTC().Add(-2*time.Minute).Format(time.RFC3339) + `"}`)
+	if cand, ok := classifyPrewarmCandidate("side-running-prewarm", rawRunningSide); !ok || cand.priority != 4 {
+		t.Fatalf("running side question must remain prewarm-eligible at priority 4, got ok=%v cand=%+v", ok, cand)
+	}
+
+	// 5. End-to-end GetAllCascadeTrajectories: active side question gets isUnread=false and clears
+	// legacy markedAsUnread=true, while promoted standalone session restores isUnread=true.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	forkLineageMu.Lock()
+	forkLineageCache = nil
+	forkLineagePath = ""
+	forkLineageMu.Unlock()
+	t.Cleanup(func() {
+		forkLineageMu.Lock()
+		forkLineageCache = nil
+		forkLineagePath = ""
+		forkLineageMu.Unlock()
+	})
+	modRecent := time.Now().UTC().Add(-3 * time.Minute).Format(time.RFC3339)
+	const sideID = "side-unread-e2e"
+	const promotedID = "promoted-unread-e2e"
+	recordPromotedForkLineage(promotedID, "old-ephemeral-side", "parent-main", "Parent Main", false)
+
+	p, cleanup := newMockArchivedUpstreamProxy(t, map[string]map[string]interface{}{
+		sideID: {
+			"summary":          "Side Question Unread Check",
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"trajectoryType":   "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION",
+			"stepCount":        4,
+			"lastModifiedTime": modRecent,
+			"annotations": map[string]interface{}{
+				"title":          "Side Question Unread Check",
+				"markedAsUnread": true,
+			},
+		},
+		promotedID: {
+			"summary":          "Promoted Standalone Check",
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"trajectoryType":   "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION",
+			"stepCount":        6,
+			"lastModifiedTime": modRecent,
+		},
+	})
+	defer cleanup()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Client-Type", "ios")
+	rec := httptest.NewRecorder()
+	p.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GetAllCascadeTrajectories status = %d, want 200", rec.Code)
+	}
+	var env struct {
+		TrajectorySummaries map[string]map[string]any `json:"trajectorySummaries"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+		t.Fatal(err)
+	}
+	sideEntry := env.TrajectorySummaries[sideID]
+	if sideEntry == nil || sideEntry["isSideQuestion"] != true {
+		t.Fatalf("expected active side question entry, got %+v", sideEntry)
+	}
+	if sideEntry["isUnread"] != false {
+		t.Fatalf("active side question must emit isUnread=false, got %+v", sideEntry)
+	}
+	if ann, _ := sideEntry["annotations"].(map[string]any); ann != nil && ann["markedAsUnread"] == true {
+		t.Fatalf("active side question must clear legacy markedAsUnread=true in outbound response, got %+v", ann)
+	}
+	promotedEntry := env.TrajectorySummaries[promotedID]
+	if promotedEntry == nil || promotedEntry["isSideQuestion"] == true {
+		t.Fatalf("promoted standalone entry must not be flagged isSideQuestion=true, got %+v", promotedEntry)
+	}
+	if promotedEntry["isUnread"] != true {
+		t.Fatalf("promoted standalone entry must restore isUnread=true, got %+v", promotedEntry)
+	}
+}

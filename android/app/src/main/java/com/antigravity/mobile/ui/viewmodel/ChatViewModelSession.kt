@@ -804,8 +804,10 @@ internal fun ChatViewModel.initSession(
 
     apiClient.notifySessionFocus(cascadeId)
 
-    viewModelScope.launch {
-        apiClient.markConversationAsRead(cascadeId)
+    if (_uiState.value.branchOrigin?.isSideQuestion != true) {
+        viewModelScope.launch {
+            apiClient.markConversationAsRead(cascadeId)
+        }
     }
 
     // Hydrate cold disk cache on Dispatchers.IO first, then fetch latest messages via HTTP

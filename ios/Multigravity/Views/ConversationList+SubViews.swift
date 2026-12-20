@@ -178,7 +178,7 @@ struct RowActions: ViewModifier {
                         )
                     }
                 }
-                if let onToggleUnread {
+                if !item.isSideQuestion, let onToggleUnread {
                     Button {
                         onToggleUnread()
                     } label: {

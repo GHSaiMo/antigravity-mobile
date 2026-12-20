@@ -399,7 +399,7 @@ internal suspend fun ApiClient.fetchLegacySummarySnapshotImpl(
             var runningCount = 0
             var totalActive = 0
             for ((_, s) in map) {
-                if (s.isSubagent || s.annotations?.archived == true) continue
+                if (s.isSubagent || s.isSideQuestion == true || s.annotations?.archived == true) continue
                 totalActive++
                 val st = s.status?.uppercase().orEmpty()
                 if (st.contains("WAITING") || st.contains("ACTION")) {

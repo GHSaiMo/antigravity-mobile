@@ -45,6 +45,7 @@ type CanonicalConversationState struct {
 	IsUnread       bool
 	IsArchived     bool
 	IsSubagent     bool
+	IsSideQuestion bool
 	TriageBucket   string
 	ActiveTier     int // 0=ACTION, 1=RUNNING, 2=ERROR, 3=UNREAD, 4=QUEUED, -1=inactive/skip
 	QueuedCount    int
@@ -217,6 +218,7 @@ func ComputeCanonicalSummaryState(s map[string]interface{}, queuedCount int, now
 
 	isArchived := isSummaryArchivedMap(s)
 	isSubagent := isSummarySubagentMap(s)
+	isSideQuestion := summaryBool(s, "isSideQuestion")
 
 	rawStatus, _ := s["status"].(string)
 	st := strings.ToUpper(strings.TrimSpace(rawStatus))
@@ -294,13 +296,14 @@ func ComputeCanonicalSummaryState(s map[string]interface{}, queuedCount int, now
 	}
 
 	// Canonical unread rule:
-	// - Never unread when archived, subagent, ACTION, RUNNING, or ERROR.
+	// - Never unread when archived, subagent, side question (Antigravity Desktop does not track
+	//   side-question read timestamps), ACTION, RUNNING, or ERROR.
 	// - Explicit markedAsUnread == true -> unread.
 	// - If lastUserViewTime exists -> unread iff lastModifiedTime > lastUserViewTime.
 	// - If lastUserViewTime is absent (never opened) -> unread ONLY if stepCount > 0 AND
 	//   lastModifiedTime is within UnreadColdStartWindow (14 days) so legacy history stays calm.
 	isUnread := false
-	if !isArchived && !isSubagent &&
+	if !isArchived && !isSubagent && !isSideQuestion &&
 		resolvedStatus != ResolvedStatusAction &&
 		resolvedStatus != ResolvedStatusRunning &&
 		resolvedStatus != ResolvedStatusError {
@@ -377,6 +380,7 @@ func ComputeCanonicalSummaryState(s map[string]interface{}, queuedCount int, now
 		IsUnread:       isUnread,
 		IsArchived:     isArchived,
 		IsSubagent:     isSubagent,
+		IsSideQuestion: isSideQuestion,
 		TriageBucket:   triageBucket,
 		ActiveTier:     activeTier,
 		QueuedCount:    queuedCount,

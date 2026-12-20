@@ -59,6 +59,9 @@ func classifyPrewarmCandidate(id string, raw json.RawMessage) (prewarmCandidate,
 	if err := json.Unmarshal(raw, &s); err != nil || s == nil {
 		return prewarmCandidate{}, false
 	}
+	if _, hasSide := s["isSideQuestion"]; !hasSide && isSideQuestionTrajectoryMap(s, id) {
+		s["isSideQuestion"] = true
+	}
 	cs := ComputeCanonicalSummaryState(s, summaryInt(s, "queuedCount"), time.Now())
 	if cs.IsArchived || cs.IsSubagent || cs.ActiveTier < 0 {
 		return prewarmCandidate{}, false

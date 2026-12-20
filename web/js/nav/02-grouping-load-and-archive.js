@@ -1252,8 +1252,9 @@ function arrangeConversationBranchTree(items) {
 
 function isConversationUnread(item) {
   if (!item) return false;
+  if (item.isSideQuestion) return false;
   if (isConversationNeedsAction(item) || isConversationRunning(item) || isConversationError(item)) return false;
-  if (!item.isSideQuestion && item.annotations?.archived) return false;
+  if (item.annotations?.archived) return false;
   if (item.isSubagent) return false;
   if (item.annotations?.markedAsUnread) return true;
 
@@ -1278,6 +1279,7 @@ function isConversationUnread(item) {
 
 async function setConversationUnread(cascadeId, unread) {
   if (!cascadeId) return;
+  if (currentTrajectories?.[cascadeId]?.isSideQuestion) return;
   if (!unread) {
     await markConversationAsRead(cascadeId);
     renderConversationList(currentTrajectories || {}, { forceReorder: false });
@@ -1315,6 +1317,13 @@ async function markConversationAsRead(cascadeId, opts) {
   if (!cascadeId || cascadeId.startsWith("draft_")) return;
   const force = Boolean(opts && opts.force);
   const traj = currentTrajectories && currentTrajectories[cascadeId];
+  if (traj?.isSideQuestion) {
+    traj.isUnread = false;
+    if (traj.annotations?.markedAsUnread) {
+      traj.annotations.markedAsUnread = false;
+    }
+    return;
+  }
   const lastModKey = String(traj?.lastModifiedTime || "");
   const lastModMs = lastModKey ? new Date(lastModKey).getTime() : 0;
   const serverViewMs = traj?.annotations?.lastUserViewTime

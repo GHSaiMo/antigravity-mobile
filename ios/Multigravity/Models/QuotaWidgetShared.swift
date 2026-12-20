@@ -872,6 +872,7 @@ nonisolated private struct TrajectoryWireSummary: Decodable, Sendable {
     let resolvedStatus: String?
     let isWorking: Bool?
     let isUnread: Bool?
+    let isSideQuestion: Bool?
 
     var isSubagent: Bool {
         if let parent = parentConversationId?.trimmingCharacters(in: .whitespacesAndNewlines), !parent.isEmpty {
@@ -1765,7 +1766,7 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         let untitled = String(localized: "未命名会话")
 
         for (id, summary) in summaries {
-            if summary.isSubagent || summary.annotations?.archived == true {
+            if summary.isSubagent || summary.isSideQuestion == true || summary.annotations?.archived == true {
                 continue
             }
 
@@ -1967,7 +1968,7 @@ nonisolated public final class QuotaWidgetStore: Sendable {
 
         let mapped: [AgentWidgetConversationItem] = items.compactMap { item in
             let isDraft = item.id.hasPrefix("local_draft_") || item.id.hasPrefix("draft_") || item.draftProject != nil
-            guard !item.isSubagent, !item.isArchived, !isDraft else { return nil }
+            guard !item.isSubagent, !item.isSideQuestion, !item.isArchived, !isDraft else { return nil }
             let mappedStatus: AgentWidgetConversationStatus
             switch item.status {
             case .action: mappedStatus = .action

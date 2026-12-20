@@ -1704,7 +1704,19 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		if s == nil {
 			continue
 		}
-		ApplyCanonicalStateToSummaryMap(s, p.GetSummaryQueuedCount(cid), canonicalNow)
+		cs := ApplyCanonicalStateToSummaryMap(s, p.GetSummaryQueuedCount(cid), canonicalNow)
+		if cs.IsSideQuestion {
+			// Side questions do not track read/unread state on Antigravity Desktop; clear any
+			// legacy markedAsUnread=true on the outbound copy so older clients stay aligned too.
+			if ann, ok := s["annotations"].(map[string]interface{}); ok && ann != nil && ann["markedAsUnread"] == true {
+				cpAnn := make(map[string]interface{}, len(ann))
+				for k, v := range ann {
+					cpAnn[k] = v
+				}
+				cpAnn["markedAsUnread"] = false
+				s["annotations"] = cpAnn
+			}
+		}
 	}
 
 	if isWidgetLite {

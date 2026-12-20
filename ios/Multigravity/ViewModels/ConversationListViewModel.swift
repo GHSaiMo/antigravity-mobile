@@ -960,7 +960,7 @@ public final class ConversationListViewModel {
                                 createdAt: existing.createdAt,
                                 lastModified: existing.lastModified,
                                 isSubagent: existing.isSubagent,
-                                isUnread: existing.isUnread,
+                                isUnread: false,
                                 draftProject: existing.draftProject,
                                 parentConversationId: existing.parentConversationId,
                                 nestingDepth: existing.nestingDepth,

@@ -1277,6 +1277,8 @@ extension ChatView {
         guard !cid.isEmpty,
               !viewModel.isDraftConversation,
               !viewModel.isSubagentSession,
+              !viewModel.isSideQuestionSession,
+              !(initialConversation?.id == cid && initialConversation?.isSideQuestion == true),
               !viewModel.isActivelyRunning else { return }
         let lastMod = CacheManager.shared.loadConversations().first(where: { $0.id == cid })?.lastModified
             ?? initialConversation?.lastModified

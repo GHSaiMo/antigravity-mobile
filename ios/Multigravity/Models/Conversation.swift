@@ -405,12 +405,12 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.isCloud = try container.decodeIfPresent(Bool.self, forKey: .isCloud) ?? false
         self.createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
         self.lastModified = try container.decodeIfPresent(Date.self, forKey: .lastModified)
+        let decodedSideQuestion = try container.decodeIfPresent(Bool.self, forKey: .isSideQuestion) ?? false
         self.isSubagent = try container.decodeIfPresent(Bool.self, forKey: .isSubagent) ?? false
-        self.isUnread = try container.decodeIfPresent(Bool.self, forKey: .isUnread) ?? false
+        self.isUnread = decodedSideQuestion ? false : (try container.decodeIfPresent(Bool.self, forKey: .isUnread) ?? false)
         self.draftProject = try container.decodeIfPresent(ProjectItem.self, forKey: .draftProject)
         self.parentConversationId = try container.decodeIfPresent(String.self, forKey: .parentConversationId)
         self.nestingDepth = try container.decodeIfPresent(Int.self, forKey: .nestingDepth) ?? 0
-        let decodedSideQuestion = try container.decodeIfPresent(Bool.self, forKey: .isSideQuestion) ?? false
         self.isPinned = decodedSideQuestion ? false : (try container.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false)
         self.isArchived = decodedSideQuestion ? false : (try container.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false)
         self.isStarred = try container.decodeIfPresent(Bool.self, forKey: .isStarred) ?? false
@@ -431,8 +431,12 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.interactionDismissed = try container.decodeIfPresent(Bool.self, forKey: .interactionDismissed) ?? false
         self.proceedDismissed = try container.decodeIfPresent(Bool.self, forKey: .proceedDismissed) ?? false
         self.actionKind = try container.decodeIfPresent(String.self, forKey: .actionKind)
-        self.queuedCount = try container.decodeIfPresent(Int.self, forKey: .queuedCount) ?? 0
-        self.activeTier = try container.decodeIfPresent(Int.self, forKey: .activeTier) ?? -1
+        let decodedQueuedCount = try container.decodeIfPresent(Int.self, forKey: .queuedCount) ?? 0
+        self.queuedCount = decodedQueuedCount
+        let decodedActiveTier = try container.decodeIfPresent(Int.self, forKey: .activeTier) ?? -1
+        self.activeTier = (decodedSideQuestion && decodedActiveTier == 3)
+            ? (decodedQueuedCount > 0 ? 4 : -1)
+            : decodedActiveTier
     }
     
     public func encode(to encoder: Encoder) throws {
@@ -662,7 +666,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             createdAt: self.createdAt,
             lastModified: self.lastModified,
             isSubagent: self.isSubagent,
-            isUnread: (self.isArchived || self.isWorking || self.status.needsAction || self.status.isError) ? false : unread,
+            isUnread: (self.isSideQuestion || self.isArchived || self.isWorking || self.status.needsAction || self.status.isError) ? false : unread,
             draftProject: self.draftProject,
             parentConversationId: self.parentConversationId,
             nestingDepth: self.nestingDepth,
@@ -1007,9 +1011,10 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         let effectiveArchived = isSideQ ? false : (summary.annotations?.archived == true)
         
         // Canonical unread calculation (aligned with Go gateway + 14-day cold-start window):
+        // Side questions never display unread state (aligned with Antigravity Desktop semantics).
         let isWorkingNow = self.status.isRunning || self.hasRunningTasks || self.hasRunningSubagents || self.swarmWorkingCount > 0
         var unread = false
-        if !isWorkingNow && self.status != .action && self.status != .error && !effectiveArchived && !self.isSubagent {
+        if !isSideQ && !isWorkingNow && self.status != .action && self.status != .error && !effectiveArchived && !self.isSubagent {
             let localViewDate = CacheManager.shared.getLastViewDate(for: id)
             if summary.annotations?.markedAsUnread == true {
                 unread = true
@@ -1039,7 +1044,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             }
         }
         self.isUnread = unread
-        if let tier = summary.activeTier {
+        if let tier = summary.activeTier, !(isSideQ && tier == 3) {
             self.activeTier = tier
         } else if effectiveArchived || self.isSubagent {
             self.activeTier = -1
@@ -1132,7 +1137,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.createdAt = createdAt
         self.lastModified = lastModified
         self.isSubagent = isSubagent
-        self.isUnread = isUnread
+        self.isUnread = isSideQuestion ? false : isUnread
         self.draftProject = draftProject
         self.parentConversationId = parentConversationId
         self.nestingDepth = nestingDepth
@@ -1157,7 +1162,9 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.proceedDismissed = proceedDismissed
         self.actionKind = actionKind
         self.queuedCount = queuedCount
-        self.activeTier = activeTier
+        self.activeTier = (isSideQuestion && activeTier == 3)
+            ? (queuedCount > 0 ? 4 : -1)
+            : activeTier
         self.repoName = repoName
         self.environmentKind = environmentKind
         self.environmentName = environmentName

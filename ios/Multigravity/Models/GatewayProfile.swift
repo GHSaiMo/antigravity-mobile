@@ -1055,7 +1055,7 @@ public final class GatewayProfileStore {
         var runningCount = 0
         var unreadCount = 0
         var totalActive = 0
-        for item in conversations where !item.isSubagent && !item.isArchived && !item.isDraft {
+        for item in conversations where !item.isSubagent && !item.isSideQuestion && !item.isArchived && !item.isDraft {
             totalActive += 1
             if item.status.needsAction {
                 actionCount += 1
@@ -1265,7 +1265,7 @@ public final class GatewayProfileStore {
         var unread = 0
         var total = 0
         for (_, s) in summaries {
-            if s.isSubagent || s.annotations?.archived == true { continue }
+            if s.isSubagent || s.isSideQuestion == true || s.annotations?.archived == true { continue }
             total += 1
             if s.resolvedStatus?.uppercased() == "ACTION" || s.needsInput == true {
                 action += 1

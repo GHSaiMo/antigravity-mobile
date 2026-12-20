@@ -78,6 +78,9 @@ function loadNavSortingHelpers({ nowMs = 1_796_430_000_000 } = {}) {
     sortConversationsWithBranches: sandbox.sortConversationsWithBranches,
     applyConversationReorderBuffer: sandbox.applyConversationReorderBuffer,
     isConversationRunning: sandbox.isConversationRunning,
+    isConversationUnread: sandbox.isConversationUnread,
+    getConversationActiveTier: sandbox.getConversationActiveTier,
+    getBranchAggregateStatus: sandbox.getBranchAggregateStatus,
     groupConversationsForSorting: sandbox.groupConversationsForSorting,
   };
 }
@@ -193,4 +196,56 @@ test("creation sort does not bubble running side branch above newer creation", (
 
   const sorted = sortConversationsWithBranches(items, { sortOrder: "created" });
   assert.deepEqual(Array.from(sorted, (it) => it.id), ["newer-main", "older-parent", "running-btw"]);
+});
+
+test("side questions never show unread state, keep active statuses, and restore unread after promotion", () => {
+  const { isConversationUnread, getConversationActiveTier, getBranchAggregateStatus } = loadNavSortingHelpers();
+
+  const sideIdleUnviewed = {
+    id: "side-idle",
+    status: "CASCADE_RUN_STATUS_IDLE",
+    stepCount: 4,
+    isSideQuestion: true,
+    isUnread: true,
+    activeTier: 3,
+    lastModifiedTime: "2026-12-05T00:45:00Z",
+    annotations: { markedAsUnread: true },
+  };
+  assert.equal(isConversationUnread(sideIdleUnviewed), false);
+  assert.equal(getConversationActiveTier(sideIdleUnviewed), -1);
+  assert.equal(getBranchAggregateStatus([sideIdleUnviewed]), "none");
+
+  const sideRunning = {
+    id: "side-run",
+    status: "CASCADE_RUN_STATUS_RUNNING",
+    stepCount: 4,
+    isSideQuestion: true,
+    lastModifiedTime: "2026-12-05T00:45:00Z",
+  };
+  assert.equal(isConversationUnread(sideRunning), false);
+  assert.equal(getConversationActiveTier(sideRunning), 1);
+  assert.equal(getBranchAggregateStatus([sideIdleUnviewed, sideRunning]), "working");
+
+  const sideAction = {
+    id: "side-act",
+    status: "CASCADE_RUN_STATUS_IDLE",
+    needsInput: true,
+    stepCount: 4,
+    isSideQuestion: true,
+    lastModifiedTime: "2026-12-05T00:45:00Z",
+  };
+  assert.equal(getConversationActiveTier(sideAction), 0);
+  assert.equal(getBranchAggregateStatus([sideIdleUnviewed, sideAction]), "action");
+
+  const promotedStandalone = {
+    id: "promoted-main",
+    status: "CASCADE_RUN_STATUS_IDLE",
+    stepCount: 5,
+    isSideQuestion: false,
+    branchParentId: "parent-1",
+    forkStepIndex: -1,
+    lastModifiedTime: "2026-12-05T00:45:00Z",
+  };
+  assert.equal(isConversationUnread(promotedStandalone), true);
+  assert.equal(getConversationActiveTier(promotedStandalone), 3);
 });

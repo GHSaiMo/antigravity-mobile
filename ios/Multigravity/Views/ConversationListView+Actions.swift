@@ -48,7 +48,7 @@ extension ConversationListView {
                 onArchive: item.isSideQuestion ? nil : {
                     presentRowConfirmation(.archive(item))
                 },
-                onToggleUnread: (!item.isDraft && !item.isArchived && !item.status.needsAction && !item.status.isError && !item.isWorking) ? {
+                onToggleUnread: (!item.isDraft && !item.isSideQuestion && !item.isArchived && !item.status.needsAction && !item.status.isError && !item.isWorking) ? {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     let targetUnread = !item.isUnread
                     Task { await viewModel.setConversationUnread(for: item, unread: targetUnread) }

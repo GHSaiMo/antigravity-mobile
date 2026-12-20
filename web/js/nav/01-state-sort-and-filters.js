@@ -1149,7 +1149,7 @@ function isConversationCancelled(item) {
 
 function getConversationActiveTier(item) {
   if (!item || item.isSubagent || (!item.isSideQuestion && item.annotations?.archived)) return -1;
-  if (typeof item.activeTier === "number") return item.activeTier;
+  if (typeof item.activeTier === "number" && !(item.isSideQuestion && item.activeTier === 3)) return item.activeTier;
   if (isConversationNeedsAction(item)) return 0;
   if (isConversationRunning(item)) return 1;
   if (isConversationError(item)) return 2;

@@ -855,6 +855,7 @@ public struct ConversationListView: View {
                 if let url = AppSettings.shared.gatewayURL {
                     APIClient.shared.notifySessionFocus(cascadeId: item.id, baseURL: url)
                 }
+                guard !item.isSideQuestion else { return }
                 Task {
                     if let url = AppSettings.shared.gatewayURL {
                         await APIClient.shared.markConversationAsRead(

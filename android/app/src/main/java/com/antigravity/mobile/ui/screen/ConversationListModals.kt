@@ -770,7 +770,7 @@ internal fun ConversationListModalHost.ConversationListModals() {
                             Text(if (item.isArchived) "取消归档".loc else "归档会话".loc, fontSize = 14.5.sp, color = colors.textPrimary)
                         }
                     }
-                    if (!item.isDraft && !item.isArchived && !item.status.needsAction && !item.status.isError && !item.isWorking) {
+                    if (!item.isDraft && !item.isSideQuestion && !item.isArchived && !item.status.needsAction && !item.status.isError && !item.isWorking) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

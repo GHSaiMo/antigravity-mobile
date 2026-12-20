@@ -1068,7 +1068,7 @@ extension ConversationListViewModel {
 
     @MainActor
     public func setConversationUnread(for item: ConversationItem, unread: Bool) async {
-        guard !item.isDraft, !item.isArchived, let url = settings.serverURL else { return }
+        guard !item.isDraft, !item.isSideQuestion, !item.isArchived, let url = settings.serverURL else { return }
         if let idx = conversations.firstIndex(where: { $0.id == item.id }) {
             conversations[idx] = conversations[idx].withUnread(unread)
         }

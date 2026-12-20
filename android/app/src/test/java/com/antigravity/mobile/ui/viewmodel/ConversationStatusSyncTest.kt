@@ -3,6 +3,7 @@ package com.antigravity.mobile.ui.viewmodel
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import com.antigravity.mobile.data.model.Annotations
 import com.antigravity.mobile.data.model.ConversationItem
 import com.antigravity.mobile.data.model.ConversationStatus
 import com.antigravity.mobile.data.model.GatewayRuntimeState
@@ -10,6 +11,7 @@ import com.antigravity.mobile.data.model.PendingInteraction
 import com.antigravity.mobile.data.model.RunningTaskItem
 import com.antigravity.mobile.data.model.SubagentItem
 import com.antigravity.mobile.data.model.SwarmBrief
+import com.antigravity.mobile.data.model.TrajectorySummary
 import com.antigravity.mobile.data.service.ApiClient
 import com.antigravity.mobile.data.service.DraftSyncManager
 import com.antigravity.mobile.data.service.JsonConfig
@@ -218,6 +220,87 @@ class ConversationStatusSyncTest {
         assertTrue("Active side question should keep isSideQuestion while branchOrigin is still unloaded", merged.isSideQuestion)
         assertEquals("parent-1", merged.branchParentId)
         assertEquals(4, merged.forkStepIndex)
+    }
+
+    @Test
+    fun `side questions suppress unread state and restore unread after promotion to standalone`() {
+        val recentIso = java.time.Instant.now().minusSeconds(120).toString()
+
+        val sideUnviewed = ConversationItem.fromSummary(
+            id = "side-q-unread",
+            summary = TrajectorySummary(
+                summary = "Side Q",
+                status = "CASCADE_RUN_STATUS_IDLE",
+                stepCount = 4,
+                lastModifiedTime = recentIso,
+                isSideQuestion = true,
+                isUnread = true,
+                annotations = Annotations(markedAsUnread = true)
+            )
+        )
+        assertTrue(sideUnviewed.isSideQuestion)
+        assertFalse("Side questions must never show unread state", sideUnviewed.isUnread)
+        assertEquals(-1, sideUnviewed.activeTier)
+
+        val sideRunning = ConversationItem.fromSummary(
+            id = "side-q-running",
+            summary = TrajectorySummary(
+                summary = "Side Running",
+                status = "CASCADE_RUN_STATUS_RUNNING",
+                stepCount = 4,
+                lastModifiedTime = recentIso,
+                isSideQuestion = true
+            )
+        )
+        assertTrue(sideRunning.isWorking)
+        assertFalse(sideRunning.isUnread)
+        assertEquals(1, sideRunning.activeTier)
+
+        val promotedStandalone = ConversationItem.fromSummary(
+            id = "promoted-standalone",
+            summary = TrajectorySummary(
+                summary = "Promoted Chat",
+                status = "CASCADE_RUN_STATUS_IDLE",
+                stepCount = 5,
+                lastModifiedTime = recentIso,
+                isSideQuestion = false,
+                branchParentId = "parent-1",
+                forkStepIndex = -1
+            )
+        )
+        assertFalse(promotedStandalone.isSideQuestion)
+        assertTrue("Promoted standalone conversation must restore unread state", promotedStandalone.isUnread)
+        assertEquals(3, promotedStandalone.activeTier)
+
+        val mergedSideKeepUnreadOff = mergeUpsertedConversation(
+            old = sideUnviewed,
+            item = ConversationItem(
+                id = sideUnviewed.id,
+                title = "Side Q",
+                status = ConversationStatus.IDLE,
+                isUnread = true,
+                isSideQuestion = false,
+                branchParentId = null,
+                forkStepIndex = null
+            )
+        )
+        assertTrue(mergedSideKeepUnreadOff.isSideQuestion)
+        assertFalse("Merged active side question must keep isUnread=false", mergedSideKeepUnreadOff.isUnread)
+
+        val mergedPromotedUnread = mergeUpsertedConversation(
+            old = sideUnviewed,
+            item = ConversationItem(
+                id = sideUnviewed.id,
+                title = "Promoted Chat",
+                status = ConversationStatus.IDLE,
+                isUnread = true,
+                isSideQuestion = false,
+                branchParentId = "parent-1",
+                forkStepIndex = -1
+            )
+        )
+        assertFalse(mergedPromotedUnread.isSideQuestion)
+        assertTrue("Promoted standalone merge must keep isUnread=true", mergedPromotedUnread.isUnread)
     }
 
     @Test

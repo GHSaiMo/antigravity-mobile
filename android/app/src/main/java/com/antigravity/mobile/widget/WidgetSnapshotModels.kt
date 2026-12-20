@@ -356,7 +356,7 @@ object WidgetSnapshotBuilder {
         nowEpochMs: Long = System.currentTimeMillis(),
         maxItems: Int = MAX_WIDGET_CONVERSATIONS
     ): AgentConversationsWidgetSnapshot {
-        val visible = items.filter { !it.isArchived && !it.isSubagent && !it.isDraft }
+        val visible = items.filter { !it.isArchived && !it.isSubagent && !it.isSideQuestion && !it.isDraft }
         var actionCount = 0
         var runningCount = 0
         var errorCount = 0
@@ -412,7 +412,7 @@ object WidgetSnapshotBuilder {
         item.status.needsAction -> AgentWidgetConversationStatus.ACTION
         item.isWorking -> AgentWidgetConversationStatus.RUNNING
         item.status.isError -> AgentWidgetConversationStatus.ERROR
-        item.isUnread -> AgentWidgetConversationStatus.UNREAD
+        !item.isSideQuestion && item.isUnread -> AgentWidgetConversationStatus.UNREAD
         item.status == ConversationStatus.CANCELLED -> AgentWidgetConversationStatus.CANCELLED
         else -> AgentWidgetConversationStatus.IDLE
     }

@@ -545,6 +545,7 @@ class ChatViewModel(
 
     fun markLocallyViewedNow(cascadeId: String, forceUpstream: Boolean = false) {
         if (cascadeId.isBlank() || cascadeId.startsWith("local_draft_") || cascadeId.startsWith("draft_")) return
+        if (_uiState.value.cascadeId == cascadeId && _uiState.value.branchOrigin?.isSideQuestion == true) return
         val modStr = currentLastModifiedTime
         val modTime = modStr?.let { ConversationItem.parseIsoDate(it) } ?: 0L
         val nowMs = System.currentTimeMillis()

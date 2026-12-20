@@ -178,6 +178,7 @@ internal fun ConversationListViewModel.reloadFromCacheImpl() {
             try {
                 val list = apiClient.json.decodeFromString<List<ConversationItem>>(cached)
                 list.filter { !it.isDraft && !it.isSubagent && !deletedCascadeIds.contains(it.id) && !prefs.isDeletedConversation(it.id) }
+                    .map { if (it.isSideQuestion && it.isUnread) it.copy(isUnread = false) else it }
             } catch (e: Exception) {
                 emptyList()
             }
@@ -208,6 +209,7 @@ internal fun ConversationListViewModel.reloadFromCacheAsyncImpl() {
                     try {
                         apiClient.json.decodeFromString<List<ConversationItem>>(cached)
                             .filter { !it.isDraft && !it.isSubagent && !prefs.isDeletedConversation(it.id) }
+                            .map { if (it.isSideQuestion && it.isUnread) it.copy(isUnread = false) else it }
                     } catch (_: Exception) {
                         emptyList()
                     }
@@ -822,7 +824,7 @@ internal fun ConversationListViewModel.decodeInitialConversationsOffMain(
                     !it.isSubagent &&
                     !deletedSnapshot.contains(it.id) &&
                     !prefs.isDeletedConversation(it.id)
-            }
+            }.map { if (it.isSideQuestion && it.isUnread) it.copy(isUnread = false) else it }
         } catch (e: Exception) {
             Log.w("ConvListVM", "Failed to decode cached conversations: ${e.message}")
             emptyList()
@@ -864,6 +866,7 @@ internal fun ConversationListViewModel.decodeAndApplyInitialConversations(cached
     val serverItems = try {
         val list = apiClient.json.decodeFromString<List<ConversationItem>>(cachedJson)
         list.filter { !it.isDraft && !it.isSubagent && !deletedCascadeIds.contains(it.id) && !prefs.isDeletedConversation(it.id) }
+            .map { if (it.isSideQuestion && it.isUnread) it.copy(isUnread = false) else it }
     } catch (e: Exception) {
         Log.w("ConvListVM", "Failed to decode cached conversations: ${e.message}")
         emptyList()
@@ -881,6 +884,7 @@ internal fun ConversationListViewModel.readInitialConversationsFromDisk(): List<
         try {
             val list = apiClient.json.decodeFromString<List<ConversationItem>>(cached)
             list.filter { !it.isDraft && !it.isSubagent && !prefs.isDeletedConversation(it.id) }
+                .map { if (it.isSideQuestion && it.isUnread) it.copy(isUnread = false) else it }
         } catch (e: Exception) {
             Log.w("ConvListVM", "Failed to decode cached conversations: ${e.message}")
             emptyList()

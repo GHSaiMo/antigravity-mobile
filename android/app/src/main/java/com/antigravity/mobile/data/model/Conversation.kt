@@ -343,7 +343,7 @@ data class ConversationItem(
             status.needsAction -> 0
             isWorking -> 1
             status.isError -> 2
-            isUnread -> 3
+            !isSideQuestion && isUnread -> 3
             queuedCount > 0 -> 4
             else -> -1
         }
@@ -462,10 +462,11 @@ data class ConversationItem(
             val effectiveArchived = !isSideQ && summary.annotations?.archived == true
             val effectivePinned = !isSideQ && isPinned
 
-            // Canonical unread calculation (14-day cold-start guard + local viewTime merge)
+            // Canonical unread calculation (14-day cold-start guard + local viewTime merge).
+            // Side questions never display unread state (aligned with Antigravity Desktop semantics).
             val isWorkingResolved = summary.isWorking == true || status == ConversationStatus.RUNNING || hasRunningTasks || hasRunningSubagents || swarmWorkingCount > 0
             var unread = false
-            if (status != ConversationStatus.RUNNING && status != ConversationStatus.ACTION && status != ConversationStatus.ERROR && !isWorkingResolved && !effectiveArchived && !summary.isSubagent) {
+            if (!isSideQ && status != ConversationStatus.RUNNING && status != ConversationStatus.ACTION && status != ConversationStatus.ERROR && !isWorkingResolved && !effectiveArchived && !summary.isSubagent) {
                 val explicitUnread = summary.annotations?.markedAsUnread == true
                 if (explicitUnread) {
                     unread = true

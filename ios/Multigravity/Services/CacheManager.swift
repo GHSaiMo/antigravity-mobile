@@ -860,6 +860,12 @@ public final class CacheManager: @unchecked Sendable {
     
     public func markConversationAsUnread(cascadeId: String) {
         lock.lock()
+        if let items = memConversations,
+           let existing = items.first(where: { $0.id == cascadeId }),
+           existing.isSideQuestion {
+            lock.unlock()
+            return
+        }
         memLastViewDates[cascadeId] = .missing
         UserDefaults.standard.removeObject(forKey: defaultsKey("ag_last_view_\(cascadeId)"))
         if var items = memConversations, let idx = items.firstIndex(where: { $0.id == cascadeId }) {

@@ -714,7 +714,7 @@ func ApplySummaryEnrichmentToMap(s map[string]interface{}, entry SummaryEnrichme
 // isSummaryLikelyUnread mirrors client unread calculation so background error probing prioritizes
 // unread conversations across all folders (preventing unread errored sessions from showing a blue dot).
 func isSummaryLikelyUnread(s map[string]interface{}, rawStatus string) bool {
-	if s == nil || isSummaryArchived(s) {
+	if s == nil || isSummaryArchived(s) || summaryBool(s, "isSideQuestion") {
 		return false
 	}
 	if rawStatus == "CASCADE_RUN_STATUS_RUNNING" || s["needsInput"] == true || s["hasError"] == true {

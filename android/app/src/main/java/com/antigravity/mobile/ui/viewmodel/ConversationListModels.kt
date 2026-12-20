@@ -602,7 +602,7 @@ internal fun mergeUpsertedConversation(old: ConversationItem, item: Conversation
         workspaceName = if (item.workspaceName.isNotBlank() && item.workspaceName != "Chat") item.workspaceName else old.workspaceName,
         isScheduledTask = if (item.workspaceName.isNotBlank() && item.workspaceName != "Chat") (item.isScheduledTask || (item.workspaceName == old.workspaceName && old.isScheduledTask)) else old.isScheduledTask,
         lastModifiedTime = old.lastModifiedTime,
-        isUnread = item.isUnread,
+        isUnread = if (mergedIsSideQuestion) false else item.isUnread,
         hasRunningTasks = mergedHasRunningTasks,
         hasRunningSubagents = mergedHasRunningSubagents,
         hasSwarm = mergedHasSwarm,

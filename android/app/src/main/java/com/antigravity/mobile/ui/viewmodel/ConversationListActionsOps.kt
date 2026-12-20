@@ -93,6 +93,16 @@ internal fun ConversationListViewModel.notifySessionFocusImpl(cascadeId: String)
 internal fun ConversationListViewModel.markConversationAsReadImpl(cascadeId: String) {
     if (cascadeId.startsWith("local_draft_")) return
     val target = rawConversations.find { it.id == cascadeId }
+    if (target?.isSideQuestion == true) {
+        if (target.isUnread) {
+            rawConversations = rawConversations.map { item ->
+                if (item.id == cascadeId) item.copy(isUnread = false) else item
+            }
+            persistConversationsToCache(rawConversations)
+            applyFilter()
+        }
+        return
+    }
     val modTime = target?.lastModifiedTime?.let { ConversationItem.parseIsoDate(it) } ?: 0L
     val viewTime = maxOf(System.currentTimeMillis(), modTime + 1000L)
     prefs.setLastViewTime(cascadeId, viewTime)
@@ -110,6 +120,8 @@ internal fun ConversationListViewModel.markConversationAsReadImpl(cascadeId: Str
 
 internal fun ConversationListViewModel.setConversationUnreadImpl(cascadeId: String, unread: Boolean) {
     if (cascadeId.startsWith("local_draft_")) return
+    val target = rawConversations.find { it.id == cascadeId }
+    if (target?.isSideQuestion == true) return
     if (!unread) {
         markConversationAsRead(cascadeId)
         return
