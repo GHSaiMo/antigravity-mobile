@@ -625,47 +625,56 @@ func (p *Proxy) callDictationRefineLLM(ctx context.Context, refineCfg customDict
 		maxTokens = 2048
 	}
 
-	payload := map[string]interface{}{
-		"model":       refineCfg.Model,
-		"temperature": 0.1,
-		"max_tokens":  maxTokens,
-		"messages": []map[string]string{
-			{"role": "system", "content": sysPrompt},
-			{"role": "user", "content": userContent},
-		},
-	}
-	bodyBytes, err := json.Marshal(payload)
-	if err != nil {
-		return "", err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	if refineCfg.APIKey != "" {
-		req.Header.Set("Authorization", "Bearer "+refineCfg.APIKey)
+	fbKey := thinkingFallbackCacheKey(DictationRefineKeySlot, refineCfg.BaseURL, refineCfg.Model)
+	msgs := []map[string]string{
+		{"role": "system", "content": sysPrompt},
+		{"role": "user", "content": userContent},
 	}
 
-	resp, err := p.aiAssistHTTPClient().Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
+	var respBytes []byte
+	for attempt := 0; attempt < maxOpenAIChatFallbackAttempts; attempt++ {
+		payload := map[string]interface{}{
+			"model":    refineCfg.Model,
+			"messages": msgs,
+		}
+		paramAttempt := applyOpenAIChatParams(payload, fbKey, refineCfg.BaseURL, refineCfg.Model, maxTokens, 0.1)
+		bodyBytes, err := json.Marshal(payload)
+		if err != nil {
+			return "", err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
+		if err != nil {
+			return "", err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json")
+		if refineCfg.APIKey != "" {
+			req.Header.Set("Authorization", "Bearer "+refineCfg.APIKey)
+		}
 
-	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
-	if err != nil {
-		return "", err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		detail := extractSTTErrorDetail(respBytes, resp.StatusCode)
-		return "", fmt.Errorf("Refine HTTP %d: %s", resp.StatusCode, detail)
+		resp, err := p.aiAssistHTTPClient().Do(req)
+		if err != nil {
+			return "", err
+		}
+		respBytes, err = io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+		_ = resp.Body.Close()
+		if err != nil {
+			return "", err
+		}
+		if attempt+1 < maxOpenAIChatFallbackAttempts &&
+			paramAttempt.handleRetry(resp.StatusCode, isOpenAITemperatureRejectionResponse(respBytes)) {
+			continue
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			detail := extractSTTErrorDetail(respBytes, resp.StatusCode)
+			return "", fmt.Errorf("Refine HTTP %d: %s", resp.StatusCode, detail)
+		}
+		break
 	}
 	var parsed struct {
 		Choices []struct {
 			Message struct {
-				Content string `json:"content"`
+				Content json.RawMessage `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
 	}
@@ -675,7 +684,7 @@ func (p *Proxy) callDictationRefineLLM(ctx context.Context, refineCfg customDict
 	if len(parsed.Choices) == 0 {
 		return "", errors.New("empty refine choices")
 	}
-	out := cleanRefinedDictationOutput(parsed.Choices[0].Message.Content)
+	out := cleanRefinedDictationOutput(extractOpenAIMessageText(parsed.Choices[0].Message.Content))
 	if out == "" {
 		return "", errors.New("empty refined text")
 	}

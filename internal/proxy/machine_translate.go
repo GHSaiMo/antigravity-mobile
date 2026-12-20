@@ -76,6 +76,16 @@ func (status machineStatus) Error() string {
 	return fmt.Sprintf("translation provider HTTP %d", status)
 }
 
+type openAIHTTPError struct {
+	statusCode          int
+	snippet             string
+	temperatureRejected bool
+}
+
+func (e *openAIHTTPError) Error() string {
+	return fmt.Sprintf("OpenAI API HTTP %d: %s", e.statusCode, e.snippet)
+}
+
 func (state *machineOrigin) coolDown(until time.Time) {
 	state.mu.Lock()
 	defer state.mu.Unlock()
@@ -195,7 +205,12 @@ func (req machineRequest) send(ctx context.Context, endpoint string, payload any
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		if req.mode == engineOpenAIMT {
 			errRaw, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
-			return fmt.Errorf("OpenAI API HTTP %d: %s", resp.StatusCode, truncateHTTPErrorSnippet(errRaw, req.key))
+			snippet := truncateHTTPErrorSnippet(errRaw, req.key)
+			return &openAIHTTPError{
+				statusCode:          resp.StatusCode,
+				snippet:             snippet,
+				temperatureRejected: isOpenAITemperatureRejectionResponse(errRaw) || isOpenAITemperatureUnsupportedError(snippet),
+			}
 		}
 		return machineStatus(resp.StatusCode)
 	}
@@ -496,7 +511,6 @@ func (req machineRequest) openAIMTBatch(ctx context.Context, texts []string) ([]
 				}
 				src := texts[idx]
 				userContent := buildOpenAIMTUserContent(src, req.target, langName, proto)
-				maxTokens := desiredAIAssistMaxTokens(src, isReasoning)
 
 				var parsed struct {
 					Choices []struct {
@@ -506,33 +520,23 @@ func (req machineRequest) openAIMTBatch(ctx context.Context, texts []string) ([]
 					} `json:"choices"`
 				}
 				var callErr error
-				for attempt := 0; attempt < 2; attempt++ {
-					fbLevel := getThinkingFallbackLevel(fbKey)
+				for attempt := 0; attempt < maxOpenAIChatFallbackAttempts; attempt++ {
+					maxTokens := desiredAIAssistMaxTokens(src, isReasoning || shouldOmitOpenAITemperature(fbKey))
 					payload := map[string]any{
 						"model": req.model,
 						"messages": []map[string]string{
 							{"role": "user", "content": userContent},
 						},
 					}
-					if isReasoning {
-						payload["max_completion_tokens"] = maxTokens
-					} else {
-						payload["temperature"] = 0.2
-						payload["max_tokens"] = maxTokens
-					}
-					attachedThinking := applyOpenAIThinkingDisable(payload, req.base, req.model, fbLevel)
+					paramAttempt := applyOpenAIChatParams(payload, fbKey, req.base, req.model, maxTokens, 0.2)
 					parsed.Choices = nil
 					callErr = req.send(ctx, endpoint, payload, &parsed)
-					if callErr != nil && attachedThinking && attempt == 0 &&
-						(strings.Contains(callErr.Error(), "HTTP 400:") || strings.Contains(callErr.Error(), "HTTP 422:")) {
-						nextLevel := 2
-						if isOpenAIMinimalEffortModel(req.model) && fbLevel == 0 {
-							nextLevel = 1
+					if callErr != nil && attempt+1 < maxOpenAIChatFallbackAttempts {
+						var httpErr *openAIHTTPError
+						if errors.As(callErr, &httpErr) &&
+							paramAttempt.handleRetry(httpErr.statusCode, httpErr.temperatureRejected) {
+							continue
 						}
-						if nextLevel > getThinkingFallbackLevel(fbKey) {
-							customThinkingParamFallback.Store(fbKey, nextLevel)
-						}
-						continue
 					}
 					break
 				}

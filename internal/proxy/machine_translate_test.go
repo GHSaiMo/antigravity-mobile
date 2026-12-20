@@ -1767,3 +1767,84 @@ func TestOpenAIMT_LocalizedNamesAndValidationErrors20Langs(t *testing.T) {
 		t.Errorf("models(zh-CN): status=%d body=%s", modRec.Code, modRec.Body.String())
 	}
 }
+
+func TestMachineOpenAIMT_TemperatureLockedFallbackAndCache(t *testing.T) {
+	// 1. Standard OpenAI-compatible MT endpoint rejecting temperature=0.2 with HTTP 400
+	//    strips temperature, retries, and caches omission by mode|host|modelID.
+	const base = "https://mt-temp-locked.invalid/v1"
+	const model = "kimi-k2.5-mt"
+	fbKey := thinkingFallbackCacheKey(engineOpenAIMT, base, model)
+	t.Cleanup(func() {
+		customTemperatureOmitFallback.Delete(fbKey)
+		customThinkingParamFallback.Delete(fbKey)
+	})
+
+	var mu sync.Mutex
+	var tempSeen []bool
+	p := machineProxy(t, func(req *http.Request) (int, string) {
+		var body map[string]any
+		_ = json.NewDecoder(req.Body).Decode(&body)
+		_, hasTemp := body["temperature"]
+		mu.Lock()
+		tempSeen = append(tempSeen, hasTemp)
+		mu.Unlock()
+		if hasTemp {
+			return http.StatusBadRequest, `{"error":{"message":"invalid temperature: only 1 is allowed for this model","type":"invalid_request_error"}}`
+		}
+		return http.StatusOK, `{"choices":[{"message":{"content":"你好世界"}}]}`
+	})
+	snap := translationSnapshot{mode: engineOpenAIMT, base: base, model: model, key: "sk-mt-test"}
+	got1, err := p.translateMachine(t.Context(), snap, "zh-Hans", []string{"Hello world"})
+	if err != nil || !slices.Equal(got1, []string{"你好世界"}) {
+		t.Fatalf("first translateMachine failed: got=%v err=%v", got1, err)
+	}
+	got2, err := p.translateMachine(t.Context(), snap, "zh-Hans", []string{"Hello again"})
+	if err != nil || !slices.Equal(got2, []string{"你好世界"}) {
+		t.Fatalf("second translateMachine failed: got=%v err=%v", got2, err)
+	}
+	mu.Lock()
+	gotTemps := append([]bool(nil), tempSeen...)
+	mu.Unlock()
+	if !slices.Equal(gotTemps, []bool{true, false, false}) {
+		t.Fatalf("expected openai_mt temperature sequence [true false false], got %v", gotTemps)
+	}
+
+	// 2. Coexistence of temperature (via JSON param field) + thinking fallback on SiliconFlow MT.
+	const sfBase = "https://api.siliconflow.cn/v1"
+	const sfModel = "moonshotai/kimi-k2.5-mt-both"
+	sfKey := thinkingFallbackCacheKey(engineOpenAIMT, sfBase, sfModel)
+	t.Cleanup(func() {
+		customTemperatureOmitFallback.Delete(sfKey)
+		customThinkingParamFallback.Delete(sfKey)
+	})
+	var hits atomic.Int32
+	p2 := machineProxy(t, func(req *http.Request) (int, string) {
+		hits.Add(1)
+		var body map[string]any
+		_ = json.NewDecoder(req.Body).Decode(&body)
+		_, hasTemp := body["temperature"]
+		_, hasThinking := body["enable_thinking"]
+		if hasTemp {
+			return http.StatusBadRequest, `{"error":{"message":"only 1 is allowed for this model","param":"temperature"}}`
+		}
+		if hasThinking {
+			return http.StatusUnprocessableEntity, `{"error":{"message":"unknown parameter: enable_thinking"}}`
+		}
+		return http.StatusOK, `{"choices":[{"message":{"content":"测试通过"}}]}`
+	})
+	snapSF := translationSnapshot{mode: engineOpenAIMT, base: sfBase, model: sfModel, key: "sk-sf-mt"}
+	outSF, err := p2.translateMachine(t.Context(), snapSF, "zh-Hans", []string{"Check logs"})
+	if err != nil || !slices.Equal(outSF, []string{"测试通过"}) {
+		t.Fatalf("SF translateMachine failed: out=%v err=%v", outSF, err)
+	}
+	if hits.Load() != 3 {
+		t.Fatalf("expected 3 attempts (temp->thinking->ok), got %d", hits.Load())
+	}
+	// Cached call should take exactly 1 hit.
+	if outSF2, err := p2.translateMachine(t.Context(), snapSF, "zh-Hans", []string{"Check again"}); err != nil || !slices.Equal(outSF2, []string{"测试通过"}) {
+		t.Fatalf("SF cached translateMachine failed: out=%v err=%v", outSF2, err)
+	}
+	if hits.Load() != 4 {
+		t.Fatalf("expected 1 cached hit (total 4), got %d", hits.Load())
+	}
+}
