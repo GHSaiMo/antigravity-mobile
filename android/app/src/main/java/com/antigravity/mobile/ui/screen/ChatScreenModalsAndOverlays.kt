@@ -1230,7 +1230,7 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
                                             if (img.bitmap != null) {
                                                 Image(
                                                     bitmap = img.bitmap.asImageBitmap(),
-                                                    contentDescription = "Attachment preview",
+                                                    contentDescription = "附件预览".loc,
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier
                                                         .size(52.dp)
@@ -1249,7 +1249,7 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
                                                         .data(previewData)
                                                         .crossfade(true)
                                                         .build(),
-                                                    contentDescription = "Attachment preview",
+                                                    contentDescription = "附件预览".loc,
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier
                                                         .size(52.dp)

@@ -93,9 +93,9 @@ data class GuestShareState(
         val m = (rem % 3600) / 60
         val s = rem % 60
         return if (h > 0) {
-            String.format("%d:%02d", h, m)
+            String.format(java.util.Locale.US, "%d:%02d", h, m)
         } else {
-            String.format("%d:%02d", m, s)
+            String.format(java.util.Locale.US, "%d:%02d", m, s)
         }
     }
 

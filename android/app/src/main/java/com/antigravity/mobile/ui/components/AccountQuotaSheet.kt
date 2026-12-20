@@ -265,7 +265,7 @@ fun AccountQuotaSheet(
                     ) {
                         Icon(
                             imageVector = if (isMasked) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            contentDescription = "Toggle Mask",
+                            contentDescription = "切换隐私掩码".loc,
                             tint = if (isMasked) colors.accentBlue else colors.textSecondary,
                             modifier = Modifier.size(19.dp)
                         )

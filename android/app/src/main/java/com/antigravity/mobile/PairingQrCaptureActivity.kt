@@ -42,16 +42,23 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
@@ -121,6 +128,21 @@ class PairingQrCaptureActivity : ComponentActivity() {
         }
 
         setContent {
+            val localeTags = LocalConfiguration.current.locales.toLanguageTags()
+            val currentLangPref by L10n.currentLangFlow.collectAsState()
+            val appLang = remember(localeTags, currentLangPref) { L10n.currentLang }
+            val layoutDirection = if (L10n.isRtl(appLang)) LayoutDirection.Rtl else LayoutDirection.Ltr
+            LaunchedEffect(layoutDirection) {
+                val targetDir = if (layoutDirection == LayoutDirection.Rtl) {
+                    View.LAYOUT_DIRECTION_RTL
+                } else {
+                    View.LAYOUT_DIRECTION_LTR
+                }
+                if (window.decorView.layoutDirection != targetDir) {
+                    window.decorView.layoutDirection = targetDir
+                }
+            }
+            CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
             AntigravityTheme(themeMode = "dark") {
                 PairingQrScannerOverlay(
                     barcodeView = barcodeView,
@@ -149,6 +171,7 @@ class PairingQrCaptureActivity : ComponentActivity() {
                         }
                     }
                 )
+            }
             }
         }
     }

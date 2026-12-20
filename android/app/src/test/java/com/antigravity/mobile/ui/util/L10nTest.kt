@@ -2803,6 +2803,196 @@ class L10nTest {
                     assertFalse("CJK leak in $pref days -> $daysText", cjkRegex.containsMatchIn(daysText))
                 }
             }
+
+            // Plural forms for "%d 天" (Token Poster active days)
+            L10n.setLanguagePreference("en")
+            assertEquals("1 day", "%d 天".loc(1))
+            assertEquals("5 days", "%d 天".loc(5))
+            L10n.setLanguagePreference("ar")
+            assertEquals("0 أيام", "%d 天".loc(0))
+            assertEquals("يوم واحد", "%d 天".loc(1))
+            assertEquals("يومان", "%d 天".loc(2))
+            assertEquals("5 أيام", "%d 天".loc(5))
+            assertEquals("14 يومًا", "%d 天".loc(14))
+            assertEquals("100 يوم", "%d 天".loc(100))
+            L10n.setLanguagePreference("he")
+            assertEquals("יום 1", "%d 天".loc(1))
+            assertEquals("יומיים", "%d 天".loc(2))
+            assertEquals("5 ימים", "%d 天".loc(5))
+            L10n.setLanguagePreference("ru")
+            assertEquals("1 день", "%d 天".loc(1))
+            assertEquals("2 дня", "%d 天".loc(2))
+            assertEquals("12 дней", "%d 天".loc(12))
+            L10n.setLanguagePreference("uk")
+            assertEquals("1 день", "%d 天".loc(1))
+            assertEquals("2 дні", "%d 天".loc(2))
+            assertEquals("12 днів", "%d 天".loc(12))
+            assertEquals("21 день", "%d 天".loc(21))
+            L10n.setLanguagePreference("pl")
+            assertEquals("1 dzień", "%d 天".loc(1))
+            assertEquals("2 dni", "%d 天".loc(2))
+        } finally {
+            Locale.setDefault(prevLocale)
+            L10n.setLanguagePreference("system")
+        }
+    }
+
+    @Test
+    fun testGuestShareAndRtlLocalizationAll20Locales() {
+        val prevLocale = Locale.getDefault()
+        val guestShareKeys = listOf(
+            "从此处分享对话",
+            "创建对话分享链接",
+            "仅从此轮及之后内容对访客可见",
+            "授权有效期",
+            "30 分钟",
+            "1 小时",
+            "2 小时 · 默认",
+            "AI 仍会记得本会话前文",
+            "访客界面不会展示此消息之前的记录，但对话模型上下文仍包含更早轮次；如前文含敏感密钥或私密信息，请勿直接分享。",
+            "默认进入「请求审批」模式",
+            "外链采用端到端加密，Agent 执行本地命令或改文件必须由你的手机审批；到期自动暂停，可一键延续 +2 小时或随时撤销。",
+            "创建并复制链接",
+            "已到期暂停",
+            "一键延续 +2h",
+            "仅围观",
+            "围观",
+            "审批协作",
+            "Auto协作",
+            "Turbo协作",
+            "审批",
+            "已到期暂停 · 等待延续",
+            "访客仅围观",
+            "访客可见",
+            "当前处于高权限 · 确认恢复协作？",
+            "分享中开启 Turbo 风险确认",
+            "分享中切换 Auto 风险确认",
+            "Turbo（全自动无沙箱）",
+            "Auto（智能自动）",
+            "• 访客发出的指令可能触发 Agent 不经审批直接执行本机终端命令或修改工作区外文件。",
+            "• 访客发出的指令可能触发 Agent 在沙箱内自动读写文件或执行常规命令，无需逐条手机审批。",
+            "• 请确保你完全信任该分享链接的持有者，并在旁实时关注协作过程；随时可在顶部栏切回「仅围观」或一键撤销。",
+            "• 到期后若点击「一键延续」，权限将自动安全回落为「请求审批」。",
+            "切回请求审批",
+            "保持请求审批",
+            "信任对方，继续协作",
+            "信任对方，开 Turbo",
+            "信任对方，切 Auto",
+            "已创建分享链接（仅限同局域网访问）",
+            "已创建并复制分享链接",
+            "已切回请求审批并恢复协作",
+            "已切换为仅围观模式",
+            "已恢复访客协作模式",
+            "已延续 +2 小时，权限已自动回落为「请求审批」",
+            "已延续 +2 小时，原链接继续有效",
+            "已撤销外链，访客访问立即终止",
+            "当前电脑端网关版本暂不支持单对话分享，请升级 mgy 网关",
+            "精修 Base URL",
+            "切换隐私掩码",
+            "SVG 预览",
+            "图片预览",
+            "附件图片",
+            "Agent 图片",
+            "附件预览",
+            "打开 PR"
+        )
+        val cjkRegex = Regex("[\\u4E00-\\u9FFF]")
+        val easternArabicDigits = Regex("[\\u0660-\\u0669\\u06F0-\\u06F9]")
+        val prefs = listOf(
+            "zh", "zh-Hant", "en", "ja", "ko", "tr", "vi", "pt-BR", "ru", "es",
+            "de", "fr", "id", "th", "it", "pl", "ar", "uk", "he", "ms"
+        )
+        try {
+            for (pref in prefs) {
+                L10n.setLanguagePreference(pref)
+                for (key in guestShareKeys) {
+                    val v = key.loc
+                    assertTrue("Blank key '$key' in $pref", v.isNotBlank())
+                    if (pref != "zh" && pref != "zh-Hant" && pref != "ja") {
+                        assertFalse("CJK leak in $pref/$key -> $v", cjkRegex.containsMatchIn(v))
+                    }
+                    if (pref == "ar" || pref == "he") {
+                        assertFalse("Eastern Arabic digits in $pref/$key -> $v", easternArabicDigits.containsMatchIn(v))
+                    }
+                }
+                val turnVisible = "仅从第 %d 轮起对访客可见".loc(3)
+                assertTrue("Turn number missing in $pref -> $turnVisible", turnVisible.contains("3"))
+                val divLabel = "从第 %d 轮起 · %s".loc(2, "访客可见".loc)
+                assertTrue("Turn number missing in $pref divider -> $divLabel", divLabel.contains("2"))
+                val errFmt = "创建分享失败: %s".loc("502")
+                assertTrue("Error arg missing in $pref -> $errFmt", errFmt.contains("502"))
+            }
+
+            // Countdown must stay Western digits even under Arabic default locale
+            Locale.setDefault(Locale.forLanguageTag("ar-EG"))
+            val state = com.antigravity.mobile.data.model.GuestShareState(remainingSeconds = 3665)
+            val countdown = state.formattedCountdown(state.receivedAtMs)
+            assertEquals("1:01", countdown)
+
+            // RTL directional phrasing checks
+            L10n.setLanguagePreference("ar")
+            assertFalse("ar hold-to-talk hint must not say 'left' (يسار)", "在输入框左侧显示微信式语音切换键，切换后按住长条零延迟说话；键盘态自动隐藏框内重叠语音入口。".loc.contains("يسار"))
+            assertFalse("ar floating hub hint must not say 'top-right'", "在聊天正文右上角悬浮显示运行状态胶囊，点击展开概览浮层，释放底部阅读空间。".loc.contains("العلوية اليمنى"))
+            L10n.setLanguagePreference("he")
+            assertFalse("he hold-to-talk hint must not say 'left' (משמאל)", "在输入框左侧显示微信式语音切换键，切换后按住长条零延迟说话；键盘态自动隐藏框内重叠语音入口。".loc.contains("משמאל"))
+
+            // Malay terminology check (no Pengemaskinian / Runtuhkan)
+            L10n.setLanguagePreference("ms")
+            assertTrue("ms speech polish should use Penghalusan", "LLM 口语精修（可选）".loc.contains("Penghalusan"))
+            assertEquals("Kuncupkan", "收起".loc)
+            assertEquals("Akses istimewa", "提权执行".loc)
+
+            // Cross-platform linguistic & terminology regressions
+            L10n.setLanguagePreference("es")
+            assertEquals("Comprimido %s", "%s 压缩包".loc)
+            L10n.setLanguagePreference("pt-BR")
+            assertEquals("Compactado %s", "%s 压缩包".loc)
+            assertEquals("Painel offline", "座舱离线".loc)
+            assertEquals("Auto em sandbox", "离席沙箱放行".loc)
+            L10n.setLanguagePreference("zh-Hant")
+            assertEquals("螢幕關閉通話中", "息屏通话中".loc)
+            L10n.setLanguagePreference("ja")
+            assertEquals("ボイス", "语音音色".loc)
+            L10n.setLanguagePreference("ko")
+            assertEquals("음성", "语音音色".loc)
+            L10n.setLanguagePreference("vi")
+            assertEquals("Ánh Trăng", "月面晴光".loc)
+            assertEquals("Nhảy Lên Trăng", "月面跃迁".loc)
+            assertEquals("Tập lệnh Shell", "终端脚本".loc)
+            assertEquals("Gateway Linux", "Linux 网关".loc)
+            L10n.setLanguagePreference("pl")
+            assertEquals("Puść: tekst · W górę: anuluj", "松开 转文字 · 上滑取消".loc)
+            L10n.setLanguagePreference("de")
+            assertEquals("LLM-Sprachkorrektur (Optional)", "LLM 口语精修（可选）".loc)
+            assertEquals("Korrektur-Base-URL", "精修 Base URL".loc)
+            assertEquals("2 Std. · Standard", "2 小时 · 默认".loc)
+            L10n.setLanguagePreference("he")
+            assertEquals("כיווץ", "收起".loc)
+            assertEquals("שיתוף פוסטר טוקנים", "分享 Token 海报".loc)
+            L10n.setLanguagePreference("ar")
+            assertFalse("ar top overview badge hint must not say top-right", "将运行中任务与子代理状态融入顶栏右上角概览徽标，正文零遮挡，点击展开概览浮层。".loc.contains("أعلى اليمين"))
+            L10n.setLanguagePreference("id")
+            assertEquals("Kokpit Offline", "座舱离线".loc)
+            assertEquals("Edit Alur Kerja", "编辑 Workflow".loc)
+
+            // openai_mt provider name retains "compatible" across ES/FR/IT/PT-BR/PL/ID/TH
+            val mtSpec = com.antigravity.mobile.data.service.AIAssistProviderSpec(id = "openai_mt")
+            L10n.setLanguagePreference("es")
+            assertEquals("MT compatible con OpenAI", com.antigravity.mobile.data.service.AIAssistCache.localizedProviderName(mtSpec))
+            L10n.setLanguagePreference("pt-BR")
+            assertEquals("MT compatível com OpenAI", com.antigravity.mobile.data.service.AIAssistCache.localizedProviderName(mtSpec))
+            L10n.setLanguagePreference("fr")
+            assertEquals("MT compatible OpenAI", com.antigravity.mobile.data.service.AIAssistCache.localizedProviderName(mtSpec))
+            L10n.setLanguagePreference("it")
+            assertEquals("MT compatibile OpenAI", com.antigravity.mobile.data.service.AIAssistCache.localizedProviderName(mtSpec))
+            L10n.setLanguagePreference("pl")
+            assertEquals("MT zgodny z OpenAI", com.antigravity.mobile.data.service.AIAssistCache.localizedProviderName(mtSpec))
+            L10n.setLanguagePreference("id")
+            assertEquals("MT Kompatibel OpenAI", com.antigravity.mobile.data.service.AIAssistCache.localizedProviderName(mtSpec))
+            L10n.setLanguagePreference("th")
+            assertEquals("โมเดลแปลภาษาเข้ากันได้กับ OpenAI", com.antigravity.mobile.data.service.AIAssistCache.localizedProviderName(mtSpec))
+            val openaiSpec = com.antigravity.mobile.data.service.AIAssistProviderSpec(id = "openai")
+            assertEquals("API เข้ากันได้กับ OpenAI", com.antigravity.mobile.data.service.AIAssistCache.localizedProviderName(openaiSpec))
         } finally {
             Locale.setDefault(prevLocale)
             L10n.setLanguagePreference("system")

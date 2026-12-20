@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.SubdirectoryArrowLeft
+import androidx.compose.material.icons.filled.SubdirectoryArrowRight
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.filled.Videocam
@@ -544,7 +545,7 @@ fun MessageBubble(
                             if (item.bitmap != null) {
                                 Image(
                                     bitmap = item.bitmap.asImageBitmap(),
-                                    contentDescription = "Attached image",
+                                    contentDescription = "附件图片".loc,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -576,7 +577,7 @@ fun MessageBubble(
                                         .memoryCacheKey(bubbleKey)
                                         .crossfade(fallbackThumb == null)
                                         .build(),
-                                    contentDescription = "Attached image",
+                                    contentDescription = "附件图片".loc,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 ) {
@@ -587,7 +588,7 @@ fun MessageBubble(
                                             if (thumb != null) {
                                                 Image(
                                                     bitmap = thumb.asImageBitmap(),
-                                                    contentDescription = "Attached image",
+                                                    contentDescription = "附件图片".loc,
                                                     contentScale = ContentScale.Crop,
                                                     modifier = Modifier.fillMaxSize()
                                                 )
@@ -602,7 +603,7 @@ fun MessageBubble(
                                         .size(256)
                                         .crossfade(true)
                                         .build(),
-                                    contentDescription = "Attached image",
+                                    contentDescription = "附件图片".loc,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -1262,7 +1263,7 @@ fun MessageBubble(
                                 ) {
                                     SubcomposeAsyncImage(
                                         model = imageRequest,
-                                        contentDescription = "Agent image",
+                                        contentDescription = "Agent 图片".loc,
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()
                                     )
@@ -1280,7 +1281,13 @@ fun MessageBubble(
                             if (onInsertToParentClick != null) {
                                 DropdownMenuItem(
                                     text = { Text("插入主对话".loc) },
-                                    leadingIcon = { Icon(Icons.Default.SubdirectoryArrowLeft, contentDescription = "插入主对话".loc) },
+                                    leadingIcon = {
+                                        val isRtlInsert = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+                                        Icon(
+                                            if (isRtlInsert) Icons.Default.SubdirectoryArrowRight else Icons.Default.SubdirectoryArrowLeft,
+                                            contentDescription = "插入主对话".loc
+                                        )
+                                    },
                                     onClick = {
                                         showAgentMenu = false
                                         val plain = MarkdownPlainText.convert(effectiveAgentText)
@@ -1399,8 +1406,9 @@ fun MessageBubble(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            val isRtlInsertBtn = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
                             Icon(
-                                imageVector = Icons.Default.SubdirectoryArrowLeft,
+                                imageVector = if (isRtlInsertBtn) Icons.Default.SubdirectoryArrowRight else Icons.Default.SubdirectoryArrowLeft,
                                 contentDescription = null,
                                 tint = colors.accentIndigo,
                                 modifier = Modifier.size(13.dp)

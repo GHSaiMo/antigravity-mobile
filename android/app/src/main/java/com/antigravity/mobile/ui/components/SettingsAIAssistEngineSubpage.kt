@@ -561,7 +561,7 @@ internal fun AIAssistEngineSubpageContent(
             ) {
                 val categoryTitles = mapOf(
                     "machine_free" to t20("免费机翻", "免費機翻", "Free Machine Translation", "無料機械翻訳", "Ücretsiz Makine Çevirisi", "Dịch máy miễn phí", "무료 기계 번역", "Tradução Automática Gratuita", "Бесплатный машинный перевод", "Traducción automática gratuita", "Kostenlose maschinelle Übersetzung", "Traduction automatique gratuite", "Terjemahan Mesin Gratis", "แปลภาษาด้วยเครื่องฟรี", "Traduzione automatica gratuita", "Darmowe tłumaczenie maszynowe", "ترجمة آلية مجانية", "Безкоштовний машинний переклад", "תרגום מכונה חינמי", "Terjemahan Mesin Percuma"),
-                    "machine_api" to t20("机器翻译 API", "機器翻譯 API", "Machine Translation API", "機械翻訳 API", "Makine Çevirisi API", "API dịch máy", "기계 번역 API", "API de Tradução Automática", "API машинного перевода", "API de traducción automática", "Maschinelle Übersetzungs-API", "API de traduction automatique", "API Terjemahan Mesin", "API แปลภาษาด้วยเครื่อง", "API di traduzione automatica", "API tłumaczenia maszynowego", "واجهة برمجة الترجمة الآلية", "API машинного перекладу", "API לתרגום מכונה", "API Terjemahan Mesin"),
+                    "machine_api" to t20("机器翻译 API", "機器翻譯 API", "Machine Translation API", "機械翻訳 API", "Makine Çevirisi API", "API dịch máy", "기계 번역 API", "API de Tradução Automática", "API машинного перевода", "API de traducción automática", "API für maschinelle Übersetzung", "API de traduction automatique", "API Terjemahan Mesin", "API แปลภาษาด้วยเครื่อง", "API di traduzione automatica", "API tłumaczenia maszynowego", "API للترجمة الآلية", "API машинного перекладу", "API לתרגום מכונה", "API Terjemahan Mesin"),
                     "dedicated_mt" to t20("专用翻译模型", "專用翻譯模型", "Dedicated Translation Models", "専用翻訳モデル", "Özel Çeviri Modelleri", "Mô hình dịch chuyên dụng", "전용 번역 모델", "Modelos Dedicados de Tradução", "Специализированные модели перевода", "Modelos dedicados de traducción", "Dedizierte Übersetzungsmodelle", "Modèles de traduction dédiés", "Model Terjemahan Khusus", "โมเดลแปลภาษาเฉพาะทาง", "Modelli di traduzione dedicati", "Dedykowane modele tłumaczenia", "نماذج ترجمة مخصصة", "Спеціалізовані моделі перекладу", "מודלי תרגום ייעודיים", "Model Terjemahan Khusus"),
                     "llm" to t20("通用大模型", "通用大模型", "General LLMs", "汎用 LLM", "Genel Büyük Dil Modelleri", "Mô hình ngôn ngữ lớn", "범용 LLM", "LLMs Gerais", "Универсальные LLM", "LLM generales", "Allgemeine LLMs", "LLM généraux", "LLM Umum", "LLM ทั่วไป", "LLM generici", "Ogólne modele LLM", "نماذج لغوية عامة", "Універсальні LLM", "מודלי שפה כלליים", "LLM Umum")
                 )
@@ -690,10 +690,12 @@ internal fun AIAssistEngineSubpageContent(
                         },
                         color = colors.textPrimary,
                         fontSize = 13.sp,
+                        lineHeight = 16.sp,
                         fontWeight = FontWeight.Medium,
-                        maxLines = 1,
+                        textAlign = TextAlign.End,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 180.dp)
+                        modifier = Modifier.widthIn(max = 220.dp)
                     )
                 }
             }
@@ -1169,7 +1171,7 @@ internal fun AIAssistEngineSubpageContent(
                                                 "Pilihan untuk titik akhir tempatan"
                                             )
                                         }
-                                        else -> currentProvider.keyPlaceholder.ifBlank { "sk-..." }
+                                        else -> "\u2066${currentProvider.keyPlaceholder.ifBlank { "sk-..." }}\u2069"
                                     }
                                     Text(
                                         text = keyHint,
@@ -1530,7 +1532,7 @@ internal fun AIAssistEngineSubpageContent(
                                     "อัตโนมัติจะส่งข้อความตรงสำหรับ hy-mt2-* จีน/อังกฤษ และใช้พรอมต์สั้นสำหรับโมเดล/ภาษาอื่น โดยปกป้องโค้ดและตัวแทนข้อความในเครื่องเสมอ",
                                     "Automatico usa testo grezzo per hy-mt2-* zh/en e prompt minimo per altri modelli e lingue; codice e segnaposto sono sempre protetti localmente.",
                                     "Tryb auto wysyła czysty tekst dla hy-mt2-* (zh/en) i minimalny prompt dla innych modeli i języków; kod i znaczniki są zawsze chronione lokalnie.",
-                                    "الوضع التلقائي يرسل نصاً خاماً لـ hy-mt2-* (الصينية/الإنجليزية) وتوجيهاً مختصراً للبقية، مع حماية الشيفرة والعناصر النائبة محلياً دائماً.",
+                                    "الوضع التلقائي يرسل نصًا خامًا لـ hy-mt2-* (الصينية/الإنجليزية) وتوجيهًا مختصرًا للبقية، مع حماية الشيفرة والعناصر النائبة محليًا دائمًا.",
                                     "«Авто» надсилає чистий текст для hy-mt2-* (zh/en) і короткий промпт для решти моделей та мов; код і заповнювачі завжди захищені локально.",
                                     "מצב אוטומטי שולח טקסט גולמי ל-hy-mt2-* (סינית/אנגלית) והנחיה מינימלית לשאר המודלים והשפות; קוד וממלאי מקום תמיד מוגנים מקומית.",
                                     "Automatik menggunakan teks mentah untuk hy-mt2-* zh/en dan prom minimum untuk model/bahasa lain; kod dan pemegang tempat sentiasa dilindungi setempat."
@@ -2589,7 +2591,7 @@ internal fun VoiceDictationEngineSubpageContent(
                                                 "Disimpan secara tempatan; biarkan kosong untuk hos yang sama"
                                             )
                                             keyOptional -> "选填".loc
-                                            else -> "sk-..."
+                                            else -> "\u2066sk-...\u2069"
                                         }
                                         Text(
                                             text = keyHint,
@@ -2808,7 +2810,10 @@ internal fun VoiceDictationEngineSubpageContent(
                                     Text(
                                         text = "当前复用引擎".loc,
                                         color = colors.textSecondary,
-                                        fontSize = 12.5.sp
+                                        fontSize = 12.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
                                     )
                                     Text(
                                         text = status.dictationRefineDisplayName.ifBlank {
@@ -2865,7 +2870,7 @@ internal fun VoiceDictationEngineSubpageContent(
 
                                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
-                                        text = "Refine Base URL",
+                                        text = "精修 Base URL".loc,
                                         color = colors.textPrimary,
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.Medium
@@ -2965,7 +2970,10 @@ internal fun VoiceDictationEngineSubpageContent(
                                             text = "精修 API Key".loc,
                                             color = colors.textPrimary,
                                             fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.Medium
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
                                         )
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -3015,7 +3023,7 @@ internal fun VoiceDictationEngineSubpageContent(
                                         Box(modifier = Modifier.weight(1f)) {
                                             if (draftRefineApiKey.isEmpty()) {
                                                 Text(
-                                                    text = if (refineKeyOptional) "选填".loc else "sk-...",
+                                                    text = if (refineKeyOptional) "选填".loc else "\u2066sk-...\u2069",
                                                     color = colors.textMuted,
                                                     fontSize = 13.sp
                                                 )
@@ -3199,19 +3207,20 @@ internal fun VoiceDictationEngineSubpageContent(
                             },
                             enabled = isPaired && !isBusy,
                             shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                             modifier = Modifier
-                                .weight(0.8f)
+                                .weight(0.95f)
                                 .heightIn(min = 46.dp)
                         ) {
                             Text(
                                 text = t20("仅保存", "僅儲存", "Save", "保存のみ", "Kaydet", "Lưu", "저장", "Salvar", "Сохранить", "Guardar", "Speichern", "Enregistrer", "Simpan", "บันทึก", "Salva", "Zapisz", "حفظ", "Зберегти", "שמירה", "Simpan"),
                                 color = colors.textPrimary,
-                                fontSize = 14.sp,
+                                fontSize = 13.5.sp,
+                                lineHeight = 16.sp,
                                 fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
                             )
                         }
                         Button(
@@ -3226,9 +3235,9 @@ internal fun VoiceDictationEngineSubpageContent(
                                 contentColor = Color.White
                             ),
                             shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                             modifier = Modifier
-                                .weight(1.6f)
+                                .weight(1.45f)
                                 .heightIn(min = 46.dp)
                         ) {
                             if (isBusy) {
@@ -3241,11 +3250,12 @@ internal fun VoiceDictationEngineSubpageContent(
                             }
                             Text(
                                 text = if (isCustomDraft) "保存并测试 STT".loc else "保存并测试口语精修".loc,
-                                fontSize = 14.sp,
+                                fontSize = 13.5.sp,
+                                lineHeight = 16.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
                             )
                         }
                     }

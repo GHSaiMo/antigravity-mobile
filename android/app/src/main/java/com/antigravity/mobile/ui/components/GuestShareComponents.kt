@@ -6,15 +6,18 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -48,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +62,7 @@ import com.antigravity.mobile.data.model.GuestShareCreatePrompt
 import com.antigravity.mobile.data.model.GuestShareElevatedRiskPrompt
 import com.antigravity.mobile.data.model.GuestShareState
 import com.antigravity.mobile.ui.theme.AntigravityTheme
+import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import kotlinx.coroutines.delay
 
@@ -129,190 +134,312 @@ fun GuestShareControlBar(
     }
 
     com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.12f) {
+        val textMeasurer = rememberTextMeasurer()
+        val density = androidx.compose.ui.platform.LocalDensity.current
+
         Surface(
             modifier = modifier
                 .fillMaxWidth()
-                .height(42.dp),
+                .heightIn(min = 42.dp),
             shape = RoundedCornerShape(12.dp),
             color = barBg,
             border = BorderStroke(0.8.dp, barBorder)
         ) {
-            Row(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
+                val availPx = with(density) { maxWidth.toPx() }
                 if (expired) {
-                    // Expired state: "已到期暂停" + Indigo "一键延续 +2h" + equal-sized "撤销"
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Schedule,
-                            contentDescription = null,
-                            tint = amberColor,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "已到期暂停".loc,
-                            color = amberColor,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    val expiredLabel = "已到期暂停".loc
+                    val renewLabel = "一键延续 +2h".loc
+                    val revokeLabel = "撤销".loc
+                    val expiredWidthPx = textMeasurer.measure(
+                        expiredLabel,
+                        TextStyle(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    ).size.width + with(density) { 24.dp.toPx() }
+                    val renewWidthPx = textMeasurer.measure(
+                        renewLabel,
+                        TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    ).size.width + with(density) { 36.dp.toPx() }
+                    val revokeWidthPx = textMeasurer.measure(
+                        revokeLabel,
+                        TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    ).size.width + with(density) { 18.dp.toPx() }
+                    val useTwoRows = (expiredWidthPx + renewWidthPx + revokeWidthPx + with(density) { 14.dp.toPx() }) > availPx
 
-                    // Primary one-tap renew button
-                    Surface(
-                        onClick = { if (!isBusy) onRenew() },
-                        shape = RoundedCornerShape(8.dp),
-                        color = colors.accentIndigo,
-                        enabled = !isBusy
-                    ) {
+                    @Composable
+                    fun ExpiredTitle(mod: Modifier = Modifier) {
                         Row(
-                            modifier = Modifier
-                                .height(28.dp)
-                                .padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = mod
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Refresh,
+                                imageVector = Icons.Default.Schedule,
                                 contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(13.dp)
+                                tint = amberColor,
+                                modifier = Modifier.size(14.dp)
                             )
                             Text(
-                                text = "一键延续 +2h".loc,
-                                color = Color.White,
+                                text = expiredLabel,
+                                color = amberColor,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
-                                softWrap = false
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    // Equal-sized Revoke pill
-                    ShareActionPill(
-                        label = "撤销".loc,
-                        tint = redColor,
-                        bg = redColor.copy(alpha = if (colors.isDark) 0.18f else 0.13f),
-                        border = redColor.copy(alpha = 0.34f),
-                        enabled = !isBusy,
-                        onClick = onRevoke
-                    )
+                    @Composable
+                    fun ExpiredActions() {
+                        Surface(
+                            onClick = { if (!isBusy) onRenew() },
+                            shape = RoundedCornerShape(8.dp),
+                            color = colors.accentIndigo,
+                            enabled = !isBusy
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .height(28.dp)
+                                    .padding(horizontal = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = renewLabel,
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        ShareActionPill(
+                            label = revokeLabel,
+                            tint = redColor,
+                            bg = redColor.copy(alpha = if (colors.isDark) 0.18f else 0.13f),
+                            border = redColor.copy(alpha = 0.34f),
+                            enabled = !isBusy,
+                            onClick = onRevoke
+                        )
+                    }
+
+                    if (useTwoRows) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ExpiredTitle(Modifier.fillMaxWidth())
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ExpiredActions()
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            ExpiredTitle(Modifier.weight(1f))
+                            ExpiredActions()
+                        }
+                    }
                 } else {
                     // Active state: live mode/permission segmented switch + countdown + equal-sized "复制链接" & "撤销"
-                    Row(
-                        modifier = Modifier
-                            .height(28.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.surface.copy(alpha = if (colors.isDark) 0.52f else 0.72f))
-                            .border(0.6.dp, colors.border.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                            .padding(2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        // Left tab: Collaborate + persistent live permission mode (审批协作 / Auto协作 / Turbo协作, or dimmed 审批/Auto/Turbo in read-only)
-                        val collabSelected = !isReadOnly
-                        val leftLabel = if (collabSelected) share.activeCollaborateLabel else share.compactPermissionLabel
-                        Row(
-                            modifier = Modifier
-                                .height(24.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (collabSelected) permTint else Color.Transparent)
-                                .clickable(enabled = !isBusy && !collabSelected) {
-                                    onSwitchMode("collaborate")
-                                }
-                                .padding(horizontal = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Icon(
-                                imageVector = permIcon,
-                                contentDescription = null,
-                                tint = if (collabSelected) Color.White else permTint.copy(alpha = 0.85f),
-                                modifier = Modifier.size(11.5.dp)
-                            )
-                            Text(
-                                text = leftLabel,
-                                color = if (collabSelected) Color.White else colors.textSecondary,
-                                fontSize = 11.sp,
-                                fontWeight = if (collabSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
+                    val collabSelected = !isReadOnly
+                    val leftLabel = if (collabSelected) share.activeCollaborateLabel else share.compactPermissionLabel
+                    val roSelected = isReadOnly
+                    val rightLabel = if (roSelected) "仅围观".loc else "围观".loc
+                    val countdownText = "\u2066${share.formattedCountdown(nowMs)}\u2069"
+                    val copyLabel = "复制链接".loc
+                    val revokeLabel = "撤销".loc
 
-                        // Right tab: Read-Only ("围观" when dimmed, "仅围观" when active)
-                        val roSelected = isReadOnly
+                    val leftW = textMeasurer.measure(
+                        leftLabel,
+                        TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                    ).size.width + with(density) { 27.dp.toPx() }
+                    val rightW = textMeasurer.measure(
+                        rightLabel,
+                        TextStyle(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                    ).size.width + with(density) { 27.dp.toPx() }
+                    val countdownW = textMeasurer.measure(
+                        countdownText,
+                        TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    ).size.width + with(density) { 6.dp.toPx() }
+                    val copyW = textMeasurer.measure(
+                        copyLabel,
+                        TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    ).size.width + with(density) { 18.dp.toPx() }
+                    val revokeW = textMeasurer.measure(
+                        revokeLabel,
+                        TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    ).size.width + with(density) { 18.dp.toPx() }
+                    val totalOneRowPx = leftW + rightW + countdownW + copyW + revokeW + with(density) { 24.dp.toPx() }
+                    val useTwoRows = totalOneRowPx > availPx
+
+                    @Composable
+                    fun SegmentedModeSwitch(mod: Modifier = Modifier) {
                         Row(
-                            modifier = Modifier
-                                .height(24.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (roSelected) tealColor else Color.Transparent)
-                                .clickable(enabled = !isBusy && !roSelected) {
-                                    onSwitchMode("readonly")
-                                }
-                                .padding(horizontal = 7.dp),
+                            modifier = mod
+                                .height(28.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.surface.copy(alpha = if (colors.isDark) 0.52f else 0.72f))
+                                .border(0.6.dp, colors.border.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                .padding(2.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Visibility,
-                                contentDescription = null,
-                                tint = if (roSelected) Color.White else colors.textSecondary,
-                                modifier = Modifier.size(11.5.dp)
-                            )
-                            Text(
-                                text = if (roSelected) "仅围观".loc else "围观".loc,
-                                color = if (roSelected) Color.White else colors.textSecondary,
-                                fontSize = 11.sp,
-                                fontWeight = if (roSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .height(24.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (collabSelected) permTint else Color.Transparent)
+                                    .clickable(enabled = !isBusy && !collabSelected) {
+                                        onSwitchMode("collaborate")
+                                    }
+                                    .padding(horizontal = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = permIcon,
+                                    contentDescription = null,
+                                    tint = if (collabSelected) Color.White else permTint.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(11.5.dp)
+                                )
+                                Text(
+                                    text = leftLabel,
+                                    color = if (collabSelected) Color.White else colors.textSecondary,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (collabSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .height(24.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (roSelected) tealColor else Color.Transparent)
+                                    .clickable(enabled = !isBusy && !roSelected) {
+                                        onSwitchMode("readonly")
+                                    }
+                                    .padding(horizontal = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Visibility,
+                                    contentDescription = null,
+                                    tint = if (roSelected) Color.White else colors.textSecondary,
+                                    modifier = Modifier.size(11.5.dp)
+                                )
+                                Text(
+                                    text = rightLabel,
+                                    color = if (roSelected) Color.White else colors.textSecondary,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = if (roSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
 
-                    // Live countdown
-                    Text(
-                        text = share.formattedCountdown(nowMs),
-                        color = colors.textSecondary,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        softWrap = false,
-                        style = TextStyle(fontFeatureSettings = "tnum")
-                    )
+                    @Composable
+                    fun CountdownLabel() {
+                        Text(
+                            text = countdownText,
+                            color = colors.textSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
+                    }
 
-                    Spacer(modifier = Modifier.weight(1f))
+                    @Composable
+                    fun ActionButtons() {
+                        ShareActionPill(
+                            label = copyLabel,
+                            tint = colors.accentIndigo,
+                            bg = colors.accentIndigo.copy(alpha = if (colors.isDark) 0.22f else 0.14f),
+                            border = colors.accentIndigo.copy(alpha = 0.36f),
+                            enabled = !isBusy && !share.shareUrl.isNullOrBlank(),
+                            onClick = onCopyLink
+                        )
+                        ShareActionPill(
+                            label = revokeLabel,
+                            tint = redColor,
+                            bg = redColor.copy(alpha = if (colors.isDark) 0.18f else 0.13f),
+                            border = redColor.copy(alpha = 0.34f),
+                            enabled = !isBusy,
+                            onClick = onRevoke
+                        )
+                    }
 
-                    // Equal-sized "复制链接" button (matches "撤销" height/typography)
-                    ShareActionPill(
-                        label = "复制链接".loc,
-                        tint = colors.accentIndigo,
-                        bg = colors.accentIndigo.copy(alpha = if (colors.isDark) 0.22f else 0.14f),
-                        border = colors.accentIndigo.copy(alpha = 0.36f),
-                        enabled = !isBusy && !share.shareUrl.isNullOrBlank(),
-                        onClick = onCopyLink
-                    )
-
-                    // Equal-sized "撤销" button
-                    ShareActionPill(
-                        label = "撤销".loc,
-                        tint = redColor,
-                        bg = redColor.copy(alpha = if (colors.isDark) 0.18f else 0.13f),
-                        border = redColor.copy(alpha = 0.34f),
-                        enabled = !isBusy,
-                        onClick = onRevoke
-                    )
+                    if (useTwoRows) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                SegmentedModeSwitch(
+                                    Modifier
+                                        .weight(1f, fill = false)
+                                        .padding(end = 8.dp)
+                                )
+                                CountdownLabel()
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)
+                            ) {
+                                ActionButtons()
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                SegmentedModeSwitch(Modifier.weight(1f, fill = false))
+                                CountdownLabel()
+                            }
+                            ActionButtons()
+                        }
+                    }
                 }
             }
         }
@@ -326,6 +453,7 @@ private fun ShareActionPill(
     bg: Color,
     border: Color,
     enabled: Boolean,
+    maxWidth: androidx.compose.ui.unit.Dp = androidx.compose.ui.unit.Dp.Unspecified,
     onClick: () -> Unit
 ) {
     Surface(
@@ -338,16 +466,17 @@ private fun ShareActionPill(
         Box(
             modifier = Modifier
                 .height(28.dp)
-                .padding(horizontal = 9.dp),
+                .then(if (maxWidth != androidx.compose.ui.unit.Dp.Unspecified) Modifier.widthIn(max = maxWidth) else Modifier)
+                .padding(horizontal = 8.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = label,
                 color = if (enabled) tint else tint.copy(alpha = 0.45f),
-                fontSize = 11.5.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
-                softWrap = false
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -384,6 +513,7 @@ fun GuestShareStartDivider(
             color = tint.copy(alpha = 0.28f)
         )
         Surface(
+            modifier = Modifier.widthIn(max = 280.dp),
             shape = CircleShape,
             color = tint.copy(alpha = if (colors.isDark) 0.15f else 0.10f),
             border = BorderStroke(0.7.dp, tint.copy(alpha = 0.32f))
@@ -405,7 +535,7 @@ fun GuestShareStartDivider(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    softWrap = false
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -432,11 +562,12 @@ fun GuestShareCreateDialog(
     val colors = AntigravityTheme.colors
     val amberColor = if (colors.isDark) ShareAmberDark else ShareAmberLight
     var selectedTtl by remember(prompt) { mutableIntStateOf(7200) }
-    val ttlOptions = remember {
+    val currentLang = L10n.currentLang
+    val ttlOptions = remember(currentLang) {
         listOf(
-            1800 to "30 分钟".loc,
-            3600 to "1 小时".loc,
-            7200 to "2 小时 · 默认".loc
+            Triple(1800, "30 分钟".loc, 0.85f),
+            Triple(3600, "1 小时".loc, 0.85f),
+            Triple(7200, "2 小时 · 默认".loc, 1.30f)
         )
     }
 
@@ -503,8 +634,13 @@ fun GuestShareCreateDialog(
                         color = colors.surfaceVariant.copy(alpha = 0.55f),
                         border = BorderStroke(0.6.dp, colors.border.copy(alpha = 0.4f))
                     ) {
+                        val quotedPreview = when (currentLang) {
+                            L10n.AppLang.ZH, L10n.AppLang.ZH_HANT, L10n.AppLang.JA -> "「${prompt.messagePreview}」"
+                            L10n.AppLang.FR, L10n.AppLang.RU, L10n.AppLang.UK, L10n.AppLang.AR -> "«${prompt.messagePreview}»"
+                            else -> "“${prompt.messagePreview}”"
+                        }
                         Text(
-                            text = "「${prompt.messagePreview}」",
+                            text = quotedPreview,
                             color = colors.textSecondary,
                             fontSize = 12.sp,
                             maxLines = 2,
@@ -528,11 +664,11 @@ fun GuestShareCreateDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        ttlOptions.forEach { (sec, label) ->
+                        ttlOptions.forEach { (sec, label, chipWeight) ->
                             val selected = selectedTtl == sec
                             Surface(
                                 onClick = { selectedTtl = sec },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(chipWeight),
                                 shape = RoundedCornerShape(10.dp),
                                 color = if (selected) {
                                     colors.accentIndigo.copy(alpha = if (colors.isDark) 0.24f else 0.14f)
@@ -546,17 +682,18 @@ fun GuestShareCreateDialog(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .height(38.dp)
-                                        .padding(horizontal = 4.dp),
+                                        .heightIn(min = 38.dp)
+                                        .padding(horizontal = 6.dp, vertical = 6.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = label,
                                         color = if (selected) colors.accentIndigo else colors.textPrimary,
-                                        fontSize = 12.sp,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 14.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        maxLines = 1,
-                                        softWrap = false,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
                                         textAlign = TextAlign.Center
                                     )
                                 }
@@ -651,16 +788,21 @@ fun GuestShareCreateDialog(
                         enabled = !isBusy,
                         modifier = Modifier
                             .weight(1f)
-                            .height(42.dp),
+                            .heightIn(min = 42.dp),
                         shape = RoundedCornerShape(12.dp),
                         color = colors.surfaceVariant.copy(alpha = 0.7f)
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(
                                 text = "取消".loc,
                                 color = colors.textPrimary,
                                 fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -669,13 +811,13 @@ fun GuestShareCreateDialog(
                         enabled = !isBusy,
                         modifier = Modifier
                             .weight(1.45f)
-                            .height(42.dp),
+                            .heightIn(min = 42.dp),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colors.accentIndigo,
                             contentColor = Color.White
                         ),
-                        contentPadding = PaddingValues(horizontal = 12.dp)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.ContentCopy,
@@ -685,10 +827,12 @@ fun GuestShareCreateDialog(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "创建并复制链接".loc,
-                            fontSize = 13.5.sp,
+                            fontSize = 13.sp,
+                            lineHeight = 15.sp,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
@@ -821,7 +965,7 @@ fun GuestShareRiskConfirmDialog(
                         enabled = !isBusy,
                         modifier = Modifier
                             .weight(1f)
-                            .height(42.dp),
+                            .heightIn(min = 42.dp),
                         shape = RoundedCornerShape(12.dp),
                         color = if (prompt.isFromReadOnlyResume) {
                             colors.accentIndigo.copy(alpha = if (colors.isDark) 0.20f else 0.12f)
@@ -832,14 +976,19 @@ fun GuestShareRiskConfirmDialog(
                             BorderStroke(0.8.dp, colors.accentIndigo.copy(alpha = 0.4f))
                         } else null
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(
                                 text = if (prompt.isFromReadOnlyResume) "切回请求审批".loc else "保持请求审批".loc,
                                 color = if (prompt.isFromReadOnlyResume) colors.accentIndigo else colors.textPrimary,
-                                fontSize = 13.sp,
+                                fontSize = 12.5.sp,
+                                lineHeight = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
@@ -849,13 +998,13 @@ fun GuestShareRiskConfirmDialog(
                         enabled = !isBusy,
                         modifier = Modifier
                             .weight(1.25f)
-                            .height(42.dp),
+                            .heightIn(min = 42.dp),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = accent,
                             contentColor = Color.White
                         ),
-                        contentPadding = PaddingValues(horizontal = 10.dp)
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                     ) {
                         Text(
                             text = when {
@@ -863,10 +1012,12 @@ fun GuestShareRiskConfirmDialog(
                                 prompt.isTurbo -> "信任对方，开 Turbo".loc
                                 else -> "信任对方，切 Auto".loc
                             },
-                            fontSize = 13.sp,
+                            fontSize = 12.5.sp,
+                            lineHeight = 15.sp,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
                         )
                     }
                 }

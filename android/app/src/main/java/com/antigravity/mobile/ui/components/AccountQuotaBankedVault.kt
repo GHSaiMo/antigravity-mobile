@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -524,22 +525,24 @@ internal fun BankedResetsVaultSection(
                                 .border(2.dp, Color.White.copy(alpha = 0.42f), CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Row(verticalAlignment = Alignment.Bottom) {
-                                Text(
-                                    text = "100",
-                                    color = Color.White,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    style = CompactTextStyle
-                                )
-                                Text(
-                                    text = "%",
-                                    color = Color.White,
-                                    fontSize = 8.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    style = CompactTextStyle,
-                                    modifier = Modifier.padding(bottom = 1.dp)
-                                )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Row(verticalAlignment = Alignment.Bottom) {
+                                    Text(
+                                        text = "100",
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        style = CompactTextStyle
+                                    )
+                                    Text(
+                                        text = "%",
+                                        color = Color.White,
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        style = CompactTextStyle,
+                                        modifier = Modifier.padding(bottom = 1.dp)
+                                    )
+                                }
                             }
                         }
 

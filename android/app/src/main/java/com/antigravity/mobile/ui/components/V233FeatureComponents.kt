@@ -608,6 +608,7 @@ fun BranchOriginBanner(
                 if (origin.parentCascadeId.isNotBlank()) {
                     Row(
                         modifier = Modifier
+                            .weight(1f, fill = false)
                             .clip(RoundedCornerShape(999.dp))
                             .background(colors.surfaceVariant)
                             .clickable(onClick = onReturnToParent)
@@ -615,8 +616,9 @@ fun BranchOriginBanner(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
+                        val isRtlBack = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
                         Icon(
-                            imageVector = Icons.Default.SubdirectoryArrowLeft,
+                            imageVector = if (isRtlBack) Icons.Default.SubdirectoryArrowRight else Icons.Default.SubdirectoryArrowLeft,
                             contentDescription = null,
                             tint = colors.textPrimary,
                             modifier = Modifier.size(12.dp)
@@ -627,7 +629,7 @@ fun BranchOriginBanner(
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
-                            softWrap = false
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -636,6 +638,7 @@ fun BranchOriginBanner(
                     val promoteDisabled = isRunning || isPromoting
                     Row(
                         modifier = Modifier
+                            .weight(1f, fill = false)
                             .alpha(if (promoteDisabled) 0.45f else 1f)
                             .clip(RoundedCornerShape(999.dp))
                             .background(colors.accentIndigo)
@@ -664,7 +667,7 @@ fun BranchOriginBanner(
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
-                            softWrap = false
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -693,8 +696,9 @@ fun BranchOriginBanner(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
+                        val isRtlBackOrig = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
                         Icon(
-                            imageVector = Icons.Default.SubdirectoryArrowLeft,
+                            imageVector = if (isRtlBackOrig) Icons.Default.SubdirectoryArrowRight else Icons.Default.SubdirectoryArrowLeft,
                             contentDescription = null,
                             tint = colors.textPrimary,
                             modifier = Modifier.size(12.dp)
@@ -705,7 +709,7 @@ fun BranchOriginBanner(
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
-                            softWrap = false
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

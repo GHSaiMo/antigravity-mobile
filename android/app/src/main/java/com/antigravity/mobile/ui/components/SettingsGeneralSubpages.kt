@@ -784,7 +784,8 @@ internal fun InputInteractionSubpageContent(prefs: PreferencesManager) {
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
-                                    softWrap = false
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 150.dp)
                                 )
                                 Icon(
                                     Icons.Default.UnfoldMore,
@@ -1482,14 +1483,14 @@ internal fun AgentPermissionsSubpageContent(
         PermOpt(
             id = "auto",
             title = "智能自动 (沙箱)".loc,
-            subtitle = t20Perm("在终端沙箱保护下自动推进", "在終端機沙盒保護下自動推進", "Proceed automatically inside terminal sandbox", "ターミナルサンドボックス内で自動進行", "Terminal sanal alanı içinde otomatik ilerle", "Tự động tiến hành trong Sandbox terminal", "터미널 샌드박스 내에서 자동 진행", "Prosseguir automaticamente dentro do sandbox do terminal", "Автоматическое выполнение внутри песочницы терминала", "Avanzar automáticamente dentro del sandbox del terminal", "Automatisch in der Terminal-Sandbox fortfahren", "Avancer automatiquement dans le bac à sable terminal", "Lanjut otomatis di dalam sandbox terminal", "ทำงานอัตโนมัติภายในแซนด์บ็อกซ์ของเทอร์มินัล", "Procedi automaticamente nella sandbox del terminale", "Kontynuuj automatycznie w sandboxie terminala", "المتابعة تلقائياً داخل Sandbox الطرفية", "Автоматичне виконання всередині пісочниці термінала", "המשך אוטומטי בתוך ה-Sandbox של הטרמינל", "Teruskan secara automatik dalam kotak pasir terminal"),
+            subtitle = t20Perm("在终端沙箱保护下自动推进", "在終端機沙盒保護下自動推進", "Proceed automatically inside terminal sandbox", "ターミナルサンドボックス内で自動進行", "Terminal sanal alanı içinde otomatik ilerle", "Tự động tiến hành trong Sandbox terminal", "터미널 샌드박스 내에서 자동 진행", "Prosseguir automaticamente dentro do sandbox do terminal", "Автоматическое выполнение внутри песочницы терминала", "Avanzar automáticamente dentro del sandbox del terminal", "Automatisch in der Terminal-Sandbox fortfahren", "Avancer automatiquement dans le bac à sable terminal", "Lanjut otomatis di dalam sandbox terminal", "ทำงานอัตโนมัติภายในแซนด์บ็อกซ์ของเทอร์มินัล", "Procedi automaticamente nella sandbox del terminale", "Kontynuuj automatycznie w sandboxie terminala", "المتابعة تلقائيًا داخل Sandbox الطرفية", "Автоматичне виконання всередині пісочниці термінала", "המשך אוטומטי בתוך ה-Sandbox של הטרמינל", "Teruskan secara automatik dalam kotak pasir terminal"),
             icon = Icons.Default.AutoAwesome,
             tint = colors.accentIndigo
         ),
         PermOpt(
             id = "turbo",
             title = "全自动 (无沙箱)".loc,
-            subtitle = t20Perm("关闭终端沙箱并自动放行命令与跨区写入", "關閉終端機沙盒並自動放行指令與跨區寫入", "Disable sandbox; auto-run commands & external writes", "サンドボックスを無効化し、コマンドと範囲外書込を自動許可", "Sanal alanı kapat; komutlara ve dış yazmalara izin ver", "Tắt Sandbox; tự chạy lệnh và ghi ngoài Workspace", "샌드박스 해제; 명령 및 외부 쓰기 자동 허용", "Desativar sandbox; executar comandos e escritas externas automaticamente", "Без песочницы; автозапуск команд и внешняя запись", "Sin sandbox; ejecuta comandos y escrituras externas automáticamente", "Sandbox aus; Befehle & externe Schreibzugriffe automatisch", "Désactiver le bac à sable ; commandes et écritures externes auto", "Nonaktifkan sandbox; jalankan perintah & tulis eksternal otomatis", "ปิดแซนด์บ็อกซ์ รันคำสั่งและเขียนนอกเวิร์กสเปซอัตโนมัติ", "Disattiva sandbox; esegui automaticamente comandi e scritture esterne", "Wyłącz sandbox; automatycznie uruchamiaj polecenia i zapisy zewnętrzne", "تعطيل Sandbox؛ تشغيل الأوامر والكتابة الخارجية تلقائياً", "Без пісочниці; автозапуск команд і зовнішній запис", "השבתת Sandbox; הרצה אוטומטית של פקודות וכתיבה חיצונית", "Nyahaktifkan kotak pasir; jalankan perintah & tulisan luaran secara automatik"),
+            subtitle = t20Perm("关闭终端沙箱并自动放行命令与跨区写入", "關閉終端機沙盒並自動放行指令與跨區寫入", "Disable sandbox; auto-run commands & external writes", "サンドボックスを無効化し、コマンドと範囲外書込を自動許可", "Sanal alanı kapat; komutlara ve dış yazmalara izin ver", "Tắt Sandbox; tự chạy lệnh và ghi ngoài Workspace", "샌드박스 해제; 명령 및 외부 쓰기 자동 허용", "Desativar sandbox; executar comandos e escritas externas automaticamente", "Без песочницы; автозапуск команд и внешняя запись", "Sin sandbox; ejecuta comandos y escrituras externas automáticamente", "Sandbox aus; Befehle & externe Schreibzugriffe automatisch", "Désactiver le bac à sable ; commandes et écritures externes auto", "Nonaktifkan sandbox; jalankan perintah & tulis eksternal otomatis", "ปิดแซนด์บ็อกซ์ รันคำสั่งและเขียนนอกเวิร์กสเปซอัตโนมัติ", "Disattiva sandbox; esegui automaticamente comandi e scritture esterne", "Wyłącz sandbox; automatycznie uruchamiaj polecenia i zapisy zewnętrzne", "تعطيل Sandbox؛ تشغيل الأوامر والكتابة الخارجية تلقائيًا", "Без пісочниці; автозапуск команд і зовнішній запис", "השבתת Sandbox; הרצה אוטומטית של פקודות וכתיבה חיצונית", "Nyahaktifkan kotak pasir; jalankan perintah & tulisan luaran secara automatik"),
             icon = Icons.Default.Bolt,
             tint = colors.accentOrange
         )
@@ -1512,7 +1513,7 @@ internal fun AgentPermissionsSubpageContent(
                 "個別設定がないデスクトップ上の全会話に適用されます。会話内で右上のツールボタンを長押しすると、その会話だけの権限を個別に変更できます。",
                 "Özel izin atanmamış tüm masaüstü sohbetlere uygulanır. Tek bir sohbeti ayrı ayarlamak için sohbet içindeki sağ üst araçlar düğmesine uzun basın.",
                 "Áp dụng cho mọi phiên trên máy tính chưa cài đặt riêng. Nhấn giữ nút công cụ góc trên phải trong cuộc trò chuyện để chỉnh riêng.",
-                "개별 설정이 없는 모든 데스크톱 대화에 적용돼요. 대화 화면 우측 상단 도구 버튼을 길게 눌러 개별 조정할 수 있어요.",
+                "개별 설정이 없는 모든 데스크톱 대화에 적용됩니다. 대화 화면 우측 상단 도구 버튼을 길게 눌러 개별 조정할 수 있습니다.",
                 "Aplica-se a todas as conversas no desktop sem substituição individual. Segure o botão de ferramentas no canto superior direito de qualquer conversa para ajustar individualmente.",
                 "Применяется ко всем чатам на компьютере без отдельной настройки. Удерживайте кнопку инструментов в правом верхнем углу чата для индивидуальной настройки.",
                 "Se aplica a todas las conversaciones de escritorio sin ajuste individual. Mantén presionado el botón de herramientas arriba a la derecha dentro de un chat para cambiarlo.",
@@ -1522,7 +1523,7 @@ internal fun AgentPermissionsSubpageContent(
                 "ใช้กับการสนทนาบนเดสก์ท็อปทั้งหมดที่ไม่ได้ตั้งค่าแยก กดค้างที่ปุ่มเครื่องมือมุมขวาบนในแชทเพื่อปรับสิทธิ์เฉพาะแชทนั้น",
                 "Si applica a tutte le chat desktop senza eccezione individuale. Tieni premuto il pulsante strumenti in alto a destra in una chat per regolarla singolarmente.",
                 "Dotyczy wszystkich czatów na komputerze bez indywidualnych ustawień. Przytrzymaj przycisk narzędzi w prawym górnym rogu czatu, aby zmienić go osobno.",
-                "يُطبَّق على جميع محادثات الحاسوب دون تجاوز فردي. اضغط مطولاً على زر الأدوات في الزاوية العلوية داخل أي محادثة لضبطها على حدة.",
+                "يُطبَّق على جميع محادثات الحاسوب دون تجاوز فردي. اضغط مطولًا على زر الأدوات في الزاوية العلوية داخل أي محادثة لضبطها على حدة.",
                 "Застосовується до всіх чатів на комп’ютері без окремого налаштування. Утримуйте кнопку інструментів у верхньому правому куті чату, щоб змінити права окремо.",
                 "חל על כל השיחות במחשב ללא הגדרה פרטנית. לחיצה ארוכה על כפתור הכלים בפינה העליונה בכל שיחה תאפשר התאמה אישית.",
                 "Terpakai kepada semua sembang desktop tanpa tetapan individu. Tekan lama butang alat di penjuru atas kanan dalam mana-mana sembang untuk melarasnya secara berasingan."

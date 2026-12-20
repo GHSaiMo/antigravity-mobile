@@ -381,7 +381,7 @@ private fun SvgDocumentViewer(file: File, colors: AppColors) {
     ) {
         SubcomposeAsyncImage(
             model = svgRequest,
-            contentDescription = "SVG Preview",
+            contentDescription = "SVG 预览".loc,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Fit,
             loading = {
@@ -433,7 +433,7 @@ private fun ImageDocumentViewer(file: File, colors: AppColors) {
     ) {
         SubcomposeAsyncImage(
             model = imageRequest,
-            contentDescription = "Image Preview",
+            contentDescription = "图片预览".loc,
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Fit,
             loading = {
@@ -2402,7 +2402,7 @@ private fun CompactFileDeliverySheetContent(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = shownName,
+                    text = "\u2066$shownName\u2069",
                     color = colors.textPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -2419,21 +2419,25 @@ private fun CompactFileDeliverySheetContent(
                         color = presentation.accentColor,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     Text(text = "·", color = colors.textMuted, fontSize = 12.sp)
                     Text(
-                        text = sizeStr,
+                        text = "\u2066$sizeStr\u2069",
                         color = colors.textSecondary,
                         fontSize = 12.sp,
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false
                     )
                     Text(text = "·", color = colors.textMuted, fontSize = 12.sp)
                     Text(
                         text = "已就绪".loc,
                         color = colors.accentGreen,
                         fontSize = 12.sp,
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -2451,6 +2455,7 @@ private fun CompactFileDeliverySheetContent(
         Spacer(modifier = Modifier.height(16.dp))
 
         // Primary CTA: One-tap Forward / Share
+        val primaryCtaLabel = if (hasWeChat) "一键转发到微信".loc else "一键转发 / 分享原文件".loc
         Button(
             onClick = {
                 haptic.medium()
@@ -2463,7 +2468,7 @@ private fun CompactFileDeliverySheetContent(
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
+                .heightIn(min = 50.dp)
         ) {
             Icon(
                 imageVector = Icons.Default.Share,
@@ -2472,10 +2477,12 @@ private fun CompactFileDeliverySheetContent(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = if (hasWeChat) "一键转发到微信".loc else "一键转发 / 分享原文件".loc,
-                fontSize = 15.sp,
+                text = primaryCtaLabel,
+                fontSize = if (primaryCtaLabel.length > 26) 13.5.sp else 15.sp,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
             )
         }
 
@@ -2497,10 +2504,10 @@ private fun CompactFileDeliverySheetContent(
                     containerColor = colors.surfaceVariant.copy(alpha = 0.45f),
                     contentColor = colors.textPrimary
                 ),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .height(44.dp)
+                    .heightIn(min = 44.dp)
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.OpenInNew,
@@ -2510,9 +2517,11 @@ private fun CompactFileDeliverySheetContent(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "第三方应用打开".loc,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    fontSize = 12.5.sp,
+                    lineHeight = 15.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
                 )
             }
 
@@ -2529,10 +2538,10 @@ private fun CompactFileDeliverySheetContent(
                     containerColor = colors.surfaceVariant.copy(alpha = 0.45f),
                     contentColor = colors.textPrimary
                 ),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .height(44.dp)
+                    .heightIn(min = 44.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.FileDownload,
@@ -2542,9 +2551,11 @@ private fun CompactFileDeliverySheetContent(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "保存到下载".loc,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    fontSize = 12.5.sp,
+                    lineHeight = 15.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
                 )
             }
         }
@@ -2648,7 +2659,7 @@ private fun OfficeDocumentFallback(
                 contentColor = if (onRetry != null) colors.textPrimary else Color.White
             ),
             shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth(0.78f).height(46.dp)
+            modifier = Modifier.fillMaxWidth(0.78f).heightIn(min = 46.dp)
         ) {
             Icon(
                 imageVector = Icons.Default.Share,
@@ -2659,7 +2670,10 @@ private fun OfficeDocumentFallback(
             Text(
                 text = if (hasWeChat) "一键转发到微信".loc else "一键转发 / 分享原文件".loc,
                 fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
             )
         }
 
@@ -2676,8 +2690,8 @@ private fun OfficeDocumentFallback(
                 },
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(0.7.dp, colors.border),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                modifier = Modifier.weight(1f)
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 44.dp)
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.OpenInNew,
@@ -2685,7 +2699,14 @@ private fun OfficeDocumentFallback(
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(modifier = Modifier.width(5.dp))
-                Text(text = "第三方应用打开".loc, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = "第三方应用打开".loc,
+                    fontSize = 12.sp,
+                    lineHeight = 14.5.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
             }
 
             OutlinedButton(
@@ -2697,8 +2718,8 @@ private fun OfficeDocumentFallback(
                 },
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(0.7.dp, colors.border),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                modifier = Modifier.weight(1f)
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f).heightIn(min = 44.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.FileDownload,
@@ -2706,7 +2727,14 @@ private fun OfficeDocumentFallback(
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(modifier = Modifier.width(5.dp))
-                Text(text = "保存到下载".loc, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = "保存到下载".loc,
+                    fontSize = 12.sp,
+                    lineHeight = 14.5.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }

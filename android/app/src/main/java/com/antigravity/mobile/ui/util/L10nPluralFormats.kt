@@ -33,7 +33,8 @@ internal object L10nPluralFormats {
         "%d 个问题" to "%d question",
         "推送 %d 个未推送的提交" to "Push %d unpushed commit",
         "%d 项卡住" to "%d stuck",
-        "%1\$d 项等待 @%2\$s" to "%1\$d waiting on @%2\$s"
+        "%1\$d 项等待 @%2\$s" to "%1\$d waiting on @%2\$s",
+        "%d 天" to "%d day"
     )
 
     val ptBRSingularFormats: Map<String, String> = mapOf(
@@ -68,7 +69,8 @@ internal object L10nPluralFormats {
         "%d 个问题" to "%d pergunta",
         "推送 %d 个未推送的提交" to "Enviar %d commit pendente",
         "%d 项卡住" to "%d travada",
-        "%1\$d 项等待 @%2\$s" to "%1\$d aguardando @%2\$s"
+        "%1\$d 项等待 @%2\$s" to "%1\$d aguardando @%2\$s",
+        "%d 天" to "%d dia"
     )
 
     val ruOneFormats: Map<String, String> = mapOf(
@@ -103,7 +105,8 @@ internal object L10nPluralFormats {
         "%d 个问题" to "%d вопрос",
         "推送 %d 个未推送的提交" to "Отправить %d коммит",
         "%d 项卡住" to "%d застряла",
-        "%1\$d 项等待 @%2\$s" to "%1\$d ждёт @%2\$s"
+        "%1\$d 项等待 @%2\$s" to "%1\$d ждёт @%2\$s",
+        "%d 天" to "%d день"
     )
 
     val ruFewFormats: Map<String, String> = mapOf(
@@ -138,7 +141,8 @@ internal object L10nPluralFormats {
         "%d 个问题" to "%d вопроса",
         "推送 %d 个未推送的提交" to "Отправить %d коммита",
         "%d 项卡住" to "%d застряли",
-        "%1\$d 项等待 @%2\$s" to "%1\$d ждут @%2\$s"
+        "%1\$d 项等待 @%2\$s" to "%1\$d ждут @%2\$s",
+        "%d 天" to "%d дня"
     )
 
     val esSingularFormats: Map<String, String> = mapOf(
@@ -173,7 +177,8 @@ internal object L10nPluralFormats {
         "%d 个问题" to "%d pregunta",
         "推送 %d 个未推送的提交" to "Hacer push de %d commit pendiente",
         "%d 项卡住" to "%d atascada",
-        "%1\$d 项等待 @%2\$s" to "%1\$d esperando a @%2\$s"
+        "%1\$d 项等待 @%2\$s" to "%1\$d esperando a @%2\$s",
+        "%d 天" to "%d día"
     )
 
     val deSingularFormats: Map<String, String> = mapOf(
@@ -209,7 +214,8 @@ internal object L10nPluralFormats {
         "推送 %d 个未推送的提交" to "%d lokalen Commit pushen",
         "%d 后台" to "%d Task",
         "%d 项卡住" to "%d blockiert",
-        "%1\$d 项等待 @%2\$s" to "%1\$d wartet auf @%2\$s"
+        "%1\$d 项等待 @%2\$s" to "%1\$d wartet auf @%2\$s",
+        "%d 天" to "%d Tag"
     )
 
     val frSingularFormats: Map<String, String> = mapOf(
@@ -245,7 +251,8 @@ internal object L10nPluralFormats {
         "推送 %d 个未推送的提交" to "Pousser %d commit non envoyé",
         "%d 后台" to "%d tâche",
         "%d 项卡住" to "%d bloquée",
-        "%1\$d 项等待 @%2\$s" to "%1\$d en attente de @%2\$s"
+        "%1\$d 项等待 @%2\$s" to "%1\$d en attente de @%2\$s",
+        "%d 天" to "%d jour"
     )
 
     val itSingularFormats: Map<String, String> = mapOf(
@@ -281,7 +288,8 @@ internal object L10nPluralFormats {
         "推送 %d 个未推送的提交" to "Invia %d commit locale",
         "%d 后台" to "%d in bg",
         "%d 项卡住" to "%d bloccato",
-        "%1\$d 项等待 @%2\$s" to "%1\$d in attesa di @%2\$s"
+        "%1\$d 项等待 @%2\$s" to "%1\$d in attesa di @%2\$s",
+        "%d 天" to "%d giorno"
     )
 
     val plOneFormats: Map<String, String> = mapOf(
@@ -317,7 +325,8 @@ internal object L10nPluralFormats {
         "推送 %d 个未推送的提交" to "Wypchnij %d niewysłany commit",
         "%d 后台" to "%d w tle",
         "%d 项卡住" to "%d zablokowany",
-        "%1\$d 项等待 @%2\$s" to "%1\$d czeka na @%2\$s"
+        "%1\$d 项等待 @%2\$s" to "%1\$d czeka na @%2\$s",
+        "%d 天" to "%d dzień"
     )
 
     val plFewFormats: Map<String, String> = mapOf(
@@ -353,7 +362,8 @@ internal object L10nPluralFormats {
         "推送 %d 个未推送的提交" to "Wypchnij %d niewysłane commity",
         "%d 后台" to "%d w tle",
         "%d 项卡住" to "%d zablokowane",
-        "%1\$d 项等待 @%2\$s" to "%1\$d czekają na @%2\$s"
+        "%1\$d 项等待 @%2\$s" to "%1\$d czekają na @%2\$s",
+        "%d 天" to "%d dni"
     )
 
     val arZeroFormats: Map<String, String> = mapOf(
@@ -389,7 +399,8 @@ internal object L10nPluralFormats {
         "推送 %d 个未推送的提交" to "Push لـ 0 Commit محلية",
         "%d 后台" to "0 في الخلفية",
         "%d 项卡住" to "0 متوقفة",
-        "%1\$d 项等待 @%2\$s" to "0 بانتظار @%2\$s"
+        "%1\$d 项等待 @%2\$s" to "0 بانتظار @%2\$s",
+        "%d 天" to "0 أيام"
     )
 
     val arOneFormats: Map<String, String> = mapOf(
@@ -425,7 +436,8 @@ internal object L10nPluralFormats {
         "推送 %d 个未推送的提交" to "Push لـ Commit محلي واحد",
         "%d 后台" to "%d في الخلفية",
         "%d 项卡住" to "عنصر واحد متوقف",
-        "%1\$d 项等待 @%2\$s" to "عنصر واحد بانتظار @%2\$s"
+        "%1\$d 项等待 @%2\$s" to "عنصر واحد بانتظار @%2\$s",
+        "%d 天" to "يوم واحد"
     )
 
     val arTwoFormats: Map<String, String> = mapOf(
@@ -461,7 +473,8 @@ internal object L10nPluralFormats {
         "推送 %d 个未推送的提交" to "Push لـ 2 Commit محليين",
         "%d 后台" to "%d في الخلفية",
         "%d 项卡住" to "عنصران متوقفان",
-        "%1\$d 项等待 @%2\$s" to "عنصران بانتظار @%2\$s"
+        "%1\$d 项等待 @%2\$s" to "عنصران بانتظار @%2\$s",
+        "%d 天" to "يومان"
     )
 
     val arFewFormats: Map<String, String> = mapOf(
@@ -497,7 +510,8 @@ internal object L10nPluralFormats {
         "推送 %d 个未推送的提交" to "Push لـ %d Commit محلية",
         "%d 后台" to "%d في الخلفية",
         "%d 项卡住" to "%d عناصر متوقفة",
-        "%1\$d 项等待 @%2\$s" to "%1\$d عناصر بانتظار @%2\$s"
+        "%1\$d 项等待 @%2\$s" to "%1\$d عناصر بانتظار @%2\$s",
+        "%d 天" to "%d أيام"
     )
 
     val arManyFormats: Map<String, String> = mapOf(
@@ -533,7 +547,8 @@ internal object L10nPluralFormats {
         "推送 %d 个未推送的提交" to "Push لـ %d Commit محلياً",
         "%d 后台" to "%d في الخلفية",
         "%d 项卡住" to "%d عنصراً متوقفاً",
-        "%1\$d 项等待 @%2\$s" to "%1\$d عنصراً بانتظار @%2\$s"
+        "%1\$d 项等待 @%2\$s" to "%1\$d عنصراً بانتظار @%2\$s",
+        "%d 天" to "%d يومًا"
     )
 
     val arOtherFormats: Map<String, String> = mapOf(
@@ -569,7 +584,8 @@ internal object L10nPluralFormats {
         "推送 %d 个未推送的提交" to "Push لـ %d Commit محلي",
         "%d 后台" to "%d في الخلفية",
         "%d 项卡住" to "%d عنصر متوقف",
-        "%1\$d 项等待 @%2\$s" to "%1\$d عنصر بانتظار @%2\$s"
+        "%1\$d 项等待 @%2\$s" to "%1\$d عنصر بانتظار @%2\$s",
+        "%d 天" to "%d يوم"
     )
 
     val ukOneFormats: Map<String, String> = mapOf(
@@ -605,7 +621,8 @@ internal object L10nPluralFormats {
         "推送 %d 个未推送的提交" to "Надіслати %d коміт",
         "%d 后台" to "%d у фоні",
         "%d 项卡住" to "%d зависло",
-        "%1\$d 项等待 @%2\$s" to "%1\$d чекає на @%2\$s"
+        "%1\$d 项等待 @%2\$s" to "%1\$d чекає на @%2\$s",
+        "%d 天" to "%d день"
     )
 
     val ukFewFormats: Map<String, String> = mapOf(
@@ -641,7 +658,8 @@ internal object L10nPluralFormats {
         "推送 %d 个未推送的提交" to "Надіслати %d коміти",
         "%d 后台" to "%d у фоні",
         "%d 项卡住" to "%d зависли",
-        "%1\$d 项等待 @%2\$s" to "%1\$d чекають на @%2\$s"
+        "%1\$d 项等待 @%2\$s" to "%1\$d чекають на @%2\$s",
+        "%d 天" to "%d дні"
     )
 
     val heOneFormats: Map<String, String> = mapOf(
@@ -677,12 +695,14 @@ internal object L10nPluralFormats {
         "推送 %d 个未推送的提交" to "דחיפת commit אחד מקומי",
         "%d 后台" to "%d ברקע",
         "%d 项卡住" to "פריט אחד תקוע",
-        "%1\$d 项等待 @%2\$s" to "פריט אחד ממתין ל-@%2\$s"
+        "%1\$d 项等待 @%2\$s" to "פריט אחד ממתין ל-@%2\$s",
+        "%d 天" to "יום 1"
     )
 
     val heTwoFormats: Map<String, String> = mapOf(
         "执行遇到错误 (已重试 %d 次)" to "שגיאת ביצוע (נוסה שוב פעמיים)",
-        "每 %d 小时" to "כל שעתיים"
+        "每 %d 小时" to "כל שעתיים",
+        "%d 天" to "יומיים"
     )
 
 }

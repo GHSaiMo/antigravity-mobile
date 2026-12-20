@@ -365,6 +365,16 @@ class MainActivity : ComponentActivity() {
             val currentLangPref by L10n.currentLangFlow.collectAsState()
             val appLang = remember(localeTags, currentLangPref) { L10n.currentLang }
             val layoutDirection = if (L10n.isRtl(appLang)) LayoutDirection.Rtl else LayoutDirection.Ltr
+            LaunchedEffect(layoutDirection) {
+                val targetDir = if (layoutDirection == LayoutDirection.Rtl) {
+                    android.view.View.LAYOUT_DIRECTION_RTL
+                } else {
+                    android.view.View.LAYOUT_DIRECTION_LTR
+                }
+                if (window.decorView.layoutDirection != targetDir) {
+                    window.decorView.layoutDirection = targetDir
+                }
+            }
             CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
             AntigravityTheme(themeMode = themeMode) {
                 val navController = rememberNavController()

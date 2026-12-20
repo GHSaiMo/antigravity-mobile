@@ -573,7 +573,7 @@ private fun PullRequestsSection(prs: List<GitPullRequestItem>) {
                 if (pr.url.isNotBlank()) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                        contentDescription = "Open PR",
+                        contentDescription = "打开 PR".loc,
                         tint = colors.textMuted,
                         modifier = Modifier.size(15.dp)
                     )

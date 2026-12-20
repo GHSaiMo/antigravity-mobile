@@ -8,9 +8,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -180,9 +182,7 @@ internal data class TokenPosterSnapshot(
             val (num, unit) = formatHeroTokens(s.totalTokens, lang)
 
             val days = s.activeDays.coerceAtLeast(0)
-            val activeDaysText = sanitizeWesternDigits(
-                if (days == 1) "1 天".loc else "%d 天".loc(days)
-            )
+            val activeDaysText = sanitizeWesternDigits("%d 天".loc(days))
 
             val nonZeroDays = history.dailyMatrix.filter { it.total > 0L }
             val peakRecord = nonZeroDays.maxWithOrNull(
@@ -299,11 +299,11 @@ internal data class TokenPosterSnapshot(
 
         private fun compactPosterCurrency(primaryText: String, numeric: Double): String {
             if (abs(numeric) < 100.0) return primaryText
-            val dotIdx = primaryText.lastIndexOf('.')
-            if (dotIdx > 0) {
-                val frac = primaryText.substring(dotIdx + 1)
+            val sepIdx = maxOf(primaryText.lastIndexOf('.'), primaryText.lastIndexOf(','))
+            if (sepIdx > 0) {
+                val frac = primaryText.substring(sepIdx + 1)
                 if (frac.length <= 2 && frac.all { it.isDigit() }) {
-                    return primaryText.substring(0, dotIdx)
+                    return primaryText.substring(0, sepIdx)
                 }
             }
             return primaryText
@@ -336,7 +336,12 @@ internal fun TokenPosterCard(
     style: TokenPosterStyle,
     modifier: Modifier = Modifier
 ) {
-    val noPad = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+    // Keep font padding enabled for Thai/Vietnamese so tall tone marks and stacked diacritics never clip.
+    val noPad = if (L10n.isThai || L10n.isVietnamese) {
+        TextStyle.Default
+    } else {
+        TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+    }
     val contentLayoutDir = if (L10n.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
 
     CompositionLocalProvider(LocalLayoutDirection provides contentLayoutDir) {
@@ -495,7 +500,7 @@ internal fun TokenPosterCard(
                             .background(style.dividerColor)
                     )
                     PosterStatCell(
-                        value = snapshot.apiCostText,
+                        value = if (L10n.isRtl) "\u2066${snapshot.apiCostText}\u2069" else snapshot.apiCostText,
                         label = "API 折算".loc,
                         style = style,
                         noPad = noPad,
@@ -564,14 +569,14 @@ internal fun TokenPosterCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 22.dp, end = 22.dp, bottom = 14.dp),
+                            .padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "IDE ${snapshot.desktopPct}% · CLI ${snapshot.cliPct}%  /  ${snapshot.dateRangeText}  /  multigravity.app",
+                            text = "IDE ${snapshot.desktopPct}% · CLI ${snapshot.cliPct}% / ${snapshot.dateRangeText} / multigravity.app",
                             color = style.subtleInk,
-                            fontSize = 8.5.sp,
+                            fontSize = 8.sp,
                             fontWeight = FontWeight.Medium,
                             fontFamily = FontFamily.Monospace,
                             style = noPad,
@@ -624,10 +629,11 @@ private fun PosterStatCell(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        val labelFontSize = if (label.length > 15) 9.sp else 10.sp
         Text(
             text = label,
             color = style.mutedInk,
-            fontSize = 10.sp,
+            fontSize = labelFontSize,
             fontWeight = FontWeight.Medium,
             fontFamily = FontFamily.Default,
             style = noPad,
@@ -852,7 +858,9 @@ fun TokenPosterShareSheet(
                         )
                     ) {
                         Row(
-                            modifier = Modifier.padding(4.dp),
+                            modifier = Modifier
+                                .horizontalScroll(rememberScrollState())
+                                .padding(4.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -868,7 +876,7 @@ fun TokenPosterShareSheet(
                                         .clickable {
                                             scope.launch { pagerState.animateScrollToPage(idx) }
                                         }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {

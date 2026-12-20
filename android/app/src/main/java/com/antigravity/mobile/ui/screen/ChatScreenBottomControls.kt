@@ -785,7 +785,7 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                         if (img.bitmap != null) {
                                             Image(
                                                 bitmap = img.bitmap.asImageBitmap(),
-                                                contentDescription = "Attachment preview",
+                                                contentDescription = "附件预览".loc,
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier
                                                     .size(52.dp)
@@ -804,7 +804,7 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                                     .data(previewData)
                                                     .crossfade(true)
                                                     .build(),
-                                                contentDescription = "Attachment preview",
+                                                contentDescription = "附件预览".loc,
                                                 contentScale = ContentScale.Crop,
                                                 modifier = Modifier
                                                     .size(52.dp)
@@ -1336,7 +1336,11 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                             Text(
                                                 text = barLabel,
                                                 color = barFg,
-                                                fontSize = 15.sp,
+                                                fontSize = when {
+                                                    barLabel.length > 26 -> 12.5.sp
+                                                    barLabel.length > 18 -> 13.5.sp
+                                                    else -> 15.sp
+                                                },
                                                 fontWeight = FontWeight.SemiBold,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
