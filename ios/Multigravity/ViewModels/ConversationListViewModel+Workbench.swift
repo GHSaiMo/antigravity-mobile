@@ -241,8 +241,9 @@ extension ConversationListViewModel {
         saveCustomFolderOrder()
     }
 
-    func anchorAndRegisterVisibleFolders(from items: [ConversationItem]) {
-        guard !items.isEmpty else { return }
+    @discardableResult
+    func anchorAndRegisterVisibleFolders(from items: [ConversationItem]) -> Bool {
+        guard !items.isEmpty else { return false }
         var earliestByFolder: [String: Date] = [:]
         var seenOrder: [String] = []
         for item in items where !item.isSubagent && !item.isSideQuestion && !item.isArchived {
@@ -256,7 +257,7 @@ extension ConversationListViewModel {
                 seenOrder.append(fid)
             }
         }
-        guard !seenOrder.isEmpty else { return }
+        guard !seenOrder.isEmpty else { return false }
 
         if !folderOrderAnchored {
             let savedSet = Set(customFolderOrder)
@@ -266,6 +267,7 @@ extension ConversationListViewModel {
             customFolderOrder = customFolderOrder + remaining
             folderOrderAnchored = true
             saveCustomFolderOrder()
+            return true
         } else {
             let savedSet = Set(customFolderOrder)
             let brandNew = seenOrder
@@ -274,7 +276,9 @@ extension ConversationListViewModel {
             if !brandNew.isEmpty {
                 customFolderOrder = brandNew + customFolderOrder
                 saveCustomFolderOrder()
+                return true
             }
+            return false
         }
     }
 

@@ -1049,8 +1049,9 @@ public final class GatewayProfileStore {
 
     // MARK: - Live & Inactive Host Summaries
 
-    public func updateActiveSummary(from conversations: [ConversationItem]) {
-        guard let aid = activeProfileId else { return }
+    @discardableResult
+    public func updateActiveSummary(from conversations: [ConversationItem]) -> Bool {
+        guard let aid = activeProfileId else { return false }
         var actionCount = 0
         var runningCount = 0
         var unreadCount = 0
@@ -1075,7 +1076,7 @@ public final class GatewayProfileStore {
            existing.isReachable == true,
            existing.isRefreshing == false,
            existing.gatewayName == resolvedName {
-            return
+            return false
         }
         summaries[aid] = GatewaySummarySnapshot(
             profileId: aid,
@@ -1088,6 +1089,7 @@ public final class GatewayProfileStore {
             gatewayName: resolvedName,
             updatedAt: Date()
         )
+        return true
     }
 
     public func refreshInactiveSummaries(force: Bool = false, minInterval: TimeInterval = 45.0) {

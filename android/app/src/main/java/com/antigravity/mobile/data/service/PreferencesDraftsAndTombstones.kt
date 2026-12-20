@@ -249,8 +249,8 @@ internal fun PreferencesManager.hasDraftImpl(cascadeId: String): Boolean {
 // MARK: - Draft file attachments (documents / archives / source files)
 internal fun PreferencesManager.draftFilesKey(cascadeId: String) = scopedKey("draft_files_" + sanitizeDraftDirKey(cascadeId))
 
-internal fun PreferencesManager.draftFilesBaseDir(): java.io.File {
-    val ns = CacheManager.sanitizeStorageNamespace(currentNamespace())
+internal fun PreferencesManager.draftFilesBaseDir(namespace: String = currentNamespace()): java.io.File {
+    val ns = CacheManager.sanitizeStorageNamespace(namespace)
     return if (ns.isEmpty()) {
         java.io.File(appContext.filesDir, "draft_files")
     } else {
@@ -445,9 +445,9 @@ internal fun PreferencesManager.clearDraftFilesImpl(cascadeId: String) {
     updateDraftFileIndexKey(ns, safeKey, false)
     try {
         prefs.edit().remove(draftFilesKey(cascadeId)).apply()
-        val baseDir = draftFilesBaseDir()
         draftImageDiskExecutor.execute {
             try {
+                val baseDir = draftFilesBaseDir(ns)
                 CacheManager.resolveContainedChild(baseDir, safeKey)?.deleteRecursively()
             } catch (_: Exception) {}
         }

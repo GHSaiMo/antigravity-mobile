@@ -111,11 +111,12 @@ internal fun MarkdownVideoPreviewCard(
 
     LaunchedEffect(url) {
         isLoadingPoster = true
-        val appCacheDir = context.applicationContext.cacheDir
-        val appFilesDir = context.applicationContext.filesDir
+        val appContext = context.applicationContext
         val retrieved = try {
             withTimeoutOrNull(VIDEO_POSTER_RETRIEVE_TIMEOUT_MS) {
                 withContext(Dispatchers.IO) {
+                    val appCacheDir = appContext.cacheDir
+                    val appFilesDir = appContext.filesDir
                     var retriever: MediaMetadataRetriever? = null
                     try {
                         retriever = MediaMetadataRetriever()

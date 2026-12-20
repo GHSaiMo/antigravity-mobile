@@ -264,10 +264,10 @@ internal fun ChatViewModel.downloadAndPreviewDocument(
             _uiState.value.cascadeId == cascadeId
 
     documentDownloadJob = viewModelScope.launch {
-        val appCacheDir = prefs?.appCacheDir()
-        val appFilesDir = prefs?.appFilesDir()
         val localExisting = withContext(Dispatchers.IO) {
             runCatching {
+                val appCacheDir = prefs?.appCacheDir()
+                val appFilesDir = prefs?.appFilesDir()
                 if (appCacheDir == null && appFilesDir == null) return@runCatching null
                 val localCandidate = when {
                     targetUri.startsWith("file://") -> File(targetUri.removePrefix("file://").substringBefore('?'))

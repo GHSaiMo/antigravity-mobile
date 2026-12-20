@@ -1464,6 +1464,9 @@ nonisolated public final class QuotaWidgetStore: Sendable {
     private let configIOLock = NSLock()
     private let lastConversationsReloadLock = OSAllocatedUnfairLock<Date?>(initialState: nil)
     private let containerBackupExcludedLock = OSAllocatedUnfairLock<Bool>(initialState: false)
+    private let quotaPublishGenerationLock = OSAllocatedUnfairLock<UInt64>(initialState: 0)
+    private let conversationsPublishGenerationLock = OSAllocatedUnfairLock<UInt64>(initialState: 0)
+    private let widgetPublishQueue = DispatchQueue(label: "com.multigravity.widget_snapshot_publish", qos: .utility)
     private static let clockSkewOffsetsLock = OSAllocatedUnfairLock<[String: Int64]>(initialState: [:])
 
     private convenience init() {
@@ -2623,66 +2626,81 @@ nonisolated public final class QuotaWidgetStore: Sendable {
             isEmailMasked: isEmailMasked,
             syncedAt: Date()
         )
-        saveSnapshot(snap)
-        reloadWidgetTimelines()
+        let generation = quotaPublishGenerationLock.withLock { gen -> UInt64 in
+            gen &+= 1
+            return gen
+        }
+        widgetPublishQueue.async {
+            guard self.quotaPublishGenerationLock.withLock({ $0 }) == generation else { return }
+            self.saveSnapshot(snap)
+            self.reloadWidgetTimelines()
+        }
     }
 
-    /// Converts live main-app `ConversationItem` list into a shared widget snapshot.
-    /// Avoids excessive WidgetKit timeline reloads when status & top items have not changed.
+    /// Converts live main-app `ConversationItem` list into a shared widget snapshot on a background serial queue.
+    /// Avoids main-thread App Group / disk I/O and excessive WidgetKit timeline reloads when unchanged.
     public func publishConversationsFromApp(items: [ConversationItem], isDemo: Bool) {
-        if isDemo {
-            let demo = AgentConversationsWidgetSnapshot.demoPlaceholder()
-            saveConversationsSnapshot(demo)
-            reloadWidgetTimelines()
-            return
+        let generation = conversationsPublishGenerationLock.withLock { gen -> UInt64 in
+            gen &+= 1
+            return gen
         }
-
-        let mapped: [AgentWidgetConversationItem] = items.compactMap { item in
-            let isDraft = item.id.hasPrefix("local_draft_") || item.id.hasPrefix("draft_") || item.draftProject != nil
-            guard !item.isSubagent, !item.isSideQuestion, !item.isArchived, !isDraft else { return nil }
-            let mappedStatus: AgentWidgetConversationStatus
-            switch item.status {
-            case .action: mappedStatus = .action
-            case .running: mappedStatus = .running
-            case .error: mappedStatus = .error
-            case .idle, .cancelled: mappedStatus = .idle
-            case .unknown: mappedStatus = .unknown
+        widgetPublishQueue.async {
+            guard self.conversationsPublishGenerationLock.withLock({ $0 }) == generation else { return }
+            if isDemo {
+                let demo = AgentConversationsWidgetSnapshot.demoPlaceholder()
+                self.saveConversationsSnapshot(demo)
+                self.reloadWidgetTimelines()
+                return
             }
-            return AgentWidgetConversationItem(
-                id: item.id,
-                title: item.title,
-                workspaceName: item.workspaceName,
-                isScheduledTask: item.isScheduledTask,
-                status: mappedStatus,
-                stepCount: item.stepCount,
-                lastModified: item.lastModified,
-                isUnread: item.isUnread,
-                hasRunningTasks: item.hasRunningTasks,
-                isPinned: item.isPinned
-            )
-        }
 
-        let now = Date()
-        let nextSnap = Self.finalizeConversationsSnapshot(mapped, isDemo: false, now: now)
-        let prev = loadConversationsSnapshot()
-        let structurallyUnchanged = prev.map { $0.isStructurallyEqual(to: nextSnap) } ?? false
-
-        saveConversationsSnapshot(nextSnap)
-
-        let shouldReload = lastConversationsReloadLock.withLock { lastReload -> Bool in
-            let elapsed = lastReload.map { now.timeIntervalSince($0) } ?? .greatestFiniteMagnitude
-            if !structurallyUnchanged && elapsed >= 6 {
-                lastReload = now
-                return true
+            let mapped: [AgentWidgetConversationItem] = items.compactMap { item in
+                let isDraft = item.id.hasPrefix("local_draft_") || item.id.hasPrefix("draft_") || item.draftProject != nil
+                guard !item.isSubagent, !item.isSideQuestion, !item.isArchived, !isDraft else { return nil }
+                let mappedStatus: AgentWidgetConversationStatus
+                switch item.status {
+                case .action: mappedStatus = .action
+                case .running: mappedStatus = .running
+                case .error: mappedStatus = .error
+                case .idle, .cancelled: mappedStatus = .idle
+                case .unknown: mappedStatus = .unknown
+                }
+                return AgentWidgetConversationItem(
+                    id: item.id,
+                    title: item.title,
+                    workspaceName: item.workspaceName,
+                    isScheduledTask: item.isScheduledTask,
+                    status: mappedStatus,
+                    stepCount: item.stepCount,
+                    lastModified: item.lastModified,
+                    isUnread: item.isUnread,
+                    hasRunningTasks: item.hasRunningTasks,
+                    isPinned: item.isPinned
+                )
             }
-            if elapsed >= 120 {
-                lastReload = now
-                return true
+
+            guard self.conversationsPublishGenerationLock.withLock({ $0 }) == generation else { return }
+            let now = Date()
+            let nextSnap = Self.finalizeConversationsSnapshot(mapped, isDemo: false, now: now)
+            let prev = self.loadConversationsSnapshot()
+            let structurallyUnchanged = prev.map { $0.isStructurallyEqual(to: nextSnap) } ?? false
+
+            self.saveConversationsSnapshot(nextSnap)
+
+            let shouldReload = self.lastConversationsReloadLock.withLock { lastReload -> Bool in
+                let elapsed = lastReload.map { now.timeIntervalSince($0) } ?? .greatestFiniteMagnitude
+                if !structurallyUnchanged && elapsed >= 6 {
+                    lastReload = now
+                    return true
+                }
+                if elapsed >= 120 {
+                    lastReload = now
+                    return true
+                }
+                return false
             }
-            return false
-        }
-        if shouldReload {
-            reloadWidgetTimelines()
+            if shouldReload {
+                self.reloadWidgetTimelines()
+            }
         }
     }
     #endif

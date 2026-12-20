@@ -964,10 +964,8 @@ class ChatViewModel(
 
     fun deleteLocalDraftSession(cascadeId: String) {
         draftSyncManager?.deleteDraftRemotely(cascadeId, reason = "deleted", force = false)
+        // PreferencesManager.deleteLocalDraftSession already clears text, images, and files.
         prefs?.deleteLocalDraftSession(cascadeId)
-        prefs?.clearDraftText(cascadeId)
-        prefs?.clearDraftImages(cascadeId)
-        prefs?.clearDraftFiles(cascadeId)
         if (_uiState.value.cascadeId == cascadeId) {
             currentDraftProject = null
         }

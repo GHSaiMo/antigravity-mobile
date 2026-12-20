@@ -381,8 +381,11 @@ extension ConversationListViewModel {
         }
         if anyChanged && !conversations.isEmpty {
             markReorderedNow()
-            withAnimation(.snappy) {
-                conversations = sortItems(conversations)
+            // Avoid splitting animated + non-animated transactions in the same frame after mutating
+            // order/folder `@Observable` properties above.
+            let sorted = sortItems(conversations)
+            if conversations != sorted {
+                conversations = sorted
             }
         }
     }

@@ -219,14 +219,14 @@ extension ConversationListViewModel {
                 )
             )
         )
-        anchorAndRegisterVisibleFolders(from: nonDraft)
+        if anchorAndRegisterVisibleFolders(from: nonDraft) { didMutateAuxiliaryState = true }
+        if GatewayProfileStore.shared.updateActiveSummary(from: nonDraft) { didMutateAuxiliaryState = true }
         let sorted = sortItems(drafts + nonDraft)
         let buffered = applyReorderBuffer(sorted: sorted, forceReorder: false)
         // Avoid mixing `withAnimation` with non-animated auxiliary `@Observable` writes in the same frame.
         updateConversationsWithAnimation(buffered, allowAnimation: !didMutateAuxiliaryState)
         lastNetworkFetchCommitAt = CACurrentMediaTime()
         cacheManager.saveConversations(nonDraft)
-        GatewayProfileStore.shared.updateActiveSummary(from: nonDraft)
         ActivityManager.shared.syncWithConversations(nonDraft)
         QuotaWidgetStore.shared.publishConversationsFromApp(items: nonDraft, isDemo: settings.isDemoMode)
         scheduleActiveTasksAutoPrefetch(from: nonDraft)
@@ -730,19 +730,19 @@ extension ConversationListViewModel {
                     )
                 )
             )
-            anchorAndRegisterVisibleFolders(from: nonDraftEnriched)
+            if anchorAndRegisterVisibleFolders(from: nonDraftEnriched) { didMutateAuxiliaryState = true }
+            if GatewayProfileStore.shared.updateActiveSummary(from: nonDraftEnriched) { didMutateAuxiliaryState = true }
             cacheManager.reconcilePinnedConversations(from: nonDraftEnriched)
             let sorted = sortItems(drafts + nonDraftEnriched)
             let all = applyReorderBuffer(sorted: sorted, forceReorder: !isBackgroundPoll || bypassETag)
             let wasLoading = self.isLoading
             if self.isLoading { self.isLoading = false }
-            // Keep `conversations` in the same non-animated transaction when loading/sync flags also changed
+            // Keep `conversations` in the same non-animated transaction when loading/sync/summary flags also changed
             // so `ConversationListView`'s NavigationStack never processes split animated + non-animated passes.
             updateConversationsWithAnimation(all, allowAnimation: !didMutateAuxiliaryState && !wasLoading)
             lastNetworkFetchCommitAt = CACurrentMediaTime()
             cacheManager.saveConversations(nonDraftEnriched)
             cacheManager.prewarmSessions(for: all.prefix(15).map(\.id))
-            GatewayProfileStore.shared.updateActiveSummary(from: nonDraftEnriched)
             ActivityManager.shared.syncWithConversations(nonDraftEnriched)
             QuotaWidgetStore.shared.publishConversationsFromApp(items: nonDraftEnriched, isDemo: settings.isDemoMode)
             scheduleActiveTasksAutoPrefetch(from: nonDraftEnriched)
@@ -822,16 +822,9 @@ extension ConversationListViewModel {
                         )
                     )
                     anchorAndRegisterVisibleFolders(from: nonDraftEnriched)
+                    GatewayProfileStore.shared.updateActiveSummary(from: nonDraftEnriched)
                     let all = drafts + nonDraftEnriched
                     let buffered = applyReorderBuffer(sorted: sortItems(all), forceReorder: !isBackgroundPoll || bypassETag)
-                    updateConversationsWithAnimation(buffered)
-                    lastNetworkFetchCommitAt = CACurrentMediaTime()
-                    cacheManager.saveConversations(nonDraftEnriched)
-                    cacheManager.prewarmSessions(for: all.prefix(15).map(\.id))
-                    GatewayProfileStore.shared.updateActiveSummary(from: nonDraftEnriched)
-                    ActivityManager.shared.syncWithConversations(nonDraftEnriched)
-                    QuotaWidgetStore.shared.publishConversationsFromApp(items: nonDraftEnriched, isDemo: settings.isDemoMode)
-                    scheduleActiveTasksAutoPrefetch(from: nonDraftEnriched)
                     self.isLoading = false
                     let wasRetryVisible = self.isSyncingLive || self.isRetryingSync || self.syncWarningMessage != nil
                     self.isSyncingLive = false
@@ -844,6 +837,14 @@ extension ConversationListViewModel {
                         self.clearSyncWarning()
                         self.triggerJustSyncedPillIfNeeded(wasVisible: wasRetryVisible)
                     }
+                    // Keep failover retry commits in a single non-animated transaction alongside loading/sync flag updates.
+                    updateConversationsWithAnimation(buffered, allowAnimation: false)
+                    lastNetworkFetchCommitAt = CACurrentMediaTime()
+                    cacheManager.saveConversations(nonDraftEnriched)
+                    cacheManager.prewarmSessions(for: all.prefix(15).map(\.id))
+                    ActivityManager.shared.syncWithConversations(nonDraftEnriched)
+                    QuotaWidgetStore.shared.publishConversationsFromApp(items: nonDraftEnriched, isDemo: settings.isDemoMode)
+                    scheduleActiveTasksAutoPrefetch(from: nonDraftEnriched)
                     self.lastNotifiedRouteURL = self.normalizedCurrentRouteURL()
                     self.eventsClient.reconnect(onlyIfStarted: true)
                     self.refreshAuxiliaryHomeData(baseURL: retryURL)
@@ -887,10 +888,11 @@ extension ConversationListViewModel {
     }
 
     @MainActor
-    public func updateGlobalBackgroundTasks(_ tasks: [GlobalBackgroundTaskItem]) {
+    public func updateGlobalBackgroundTasks(_ tasks: [GlobalBackgroundTaskItem], allowAnimation: Bool = true) {
+        guard self.globalBackgroundTasks != tasks else { return }
         let wasEmpty = self.globalBackgroundTasks.isEmpty
         let isNowEmpty = tasks.isEmpty
-        if wasEmpty != isNowEmpty {
+        if allowAnimation && wasEmpty != isNowEmpty {
             withAnimation(.spring(response: 0.42, dampingFraction: 0.72)) {
                 self.globalBackgroundTasks = tasks
             }
@@ -905,7 +907,9 @@ extension ConversationListViewModel {
         let startEpoch = GatewayRuntimeState.shared.epoch
         if let tasks = try? await apiClient.fetchGlobalBackgroundTasks(baseURL: url),
            GatewayRuntimeState.shared.epoch == startEpoch {
-            updateGlobalBackgroundTasks(tasks)
+            // Avoid starting a `withAnimation` transaction during concurrent `refreshAuxiliaryHomeData`
+            // alongside non-animated `fetchQuotas()` writes inside `ConversationListView`'s `NavigationStack`.
+            updateGlobalBackgroundTasks(tasks, allowAnimation: false)
         }
     }
     
