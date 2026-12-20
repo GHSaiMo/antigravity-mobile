@@ -1276,18 +1276,109 @@ html[dir="rtl"] .wf-switch input:checked + .wf-switch-slider::before {
 }
 
 html[dir="rtl"] #settings-language-select,
-html[dir="rtl"] #settings-font-size-scale {
+html[dir="rtl"] #settings-font-size-scale,
+html[dir="rtl"] .settings-select-inline,
+html[dir="rtl"] .ai-engine-select,
+html[dir="rtl"] .ios-cell select.ai-engine-select {
+  direction: rtl;
   text-align: left !important;
   text-align-last: left;
 }
 
 html[dir="rtl"] .quota-qf-item,
 html[dir="rtl"] .slash-item,
-html[dir="rtl"] .model-picker-overlay .mp-row {
+html[dir="rtl"] .model-picker-overlay .mp-row,
+html[dir="rtl"] .ios-markdown-table th,
+html[dir="rtl"] .ios-markdown-table td,
+html[dir="rtl"] .interaction-option-btn,
+html[dir="rtl"] .perm-option-row,
+html[dir="rtl"] .content-hit-card,
+html[dir="rtl"] .subagent-card,
+html[dir="rtl"] .subagents-open,
+html[dir="rtl"] .audit-consumer-row,
+html[dir="rtl"] .wf-card,
+html[dir="rtl"] .wf-slash-picker-row,
+html[dir="rtl"] .p3-pop-item,
+html[dir="rtl"] .suggest-chip-main,
+html[dir="rtl"] .p3-mention-item,
+html[dir="rtl"] .user-file-card,
+html[dir="rtl"] .wechat-dropdown button,
+html[dir="rtl"] .conv-branch-toggle-btn,
+html[dir="rtl"] .btw-branch-list-item,
+html[dir="rtl"] .p4-hit-card,
+html[dir="rtl"] .launchpad-config-entry,
+html[dir="rtl"] .launchpad-card,
+html[dir="rtl"] .lp-candidate-row,
+html[dir="rtl"] .ai-models-item,
+html[dir="rtl"] .err-diag-checklist,
+html[dir="rtl"] .err-diag-probe,
+html[dir="rtl"] .err-diag-launch-feedback,
+html[dir="rtl"] .push-ch-row-main {
   text-align: right;
 }
 
-html[dir="rtl"] .slash-item-check {
+html[dir="rtl"] .ios-markdown-table th:not(:last-child),
+html[dir="rtl"] .ios-markdown-table td:not(:last-child) {
+  border-right: none;
+  border-left: 0.5px solid var(--ios-separator-subtle);
+}
+
+html[dir="rtl"] .ios-alert-btn.save {
+  border-left: none;
+  border-right: 0.5px solid var(--ios-separator);
+}
+
+html[dir="rtl"] .perm-option-check {
+  margin-left: 0;
+  margin-right: 8px;
+}
+
+html[dir="rtl"] .compact-subcell {
+  padding-left: 16px !important;
+  padding-right: 28px !important;
+}
+
+html[dir="rtl"] .voice-call-summary-points {
+  padding-left: 0;
+  padding-right: 14px;
+}
+
+html[dir="rtl"] .inspector-row > :last-child,
+html[dir="rtl"] .audit-cat-pct {
+  text-align: left;
+}
+
+html[dir="rtl"] .mgy-discovery-tip .tip-chevron {
+  display: inline-block;
+  margin-left: 0;
+  margin-right: 1px;
+  transform: scaleX(-1);
+}
+
+html[dir="rtl"] .conv-swarm-bee,
+html[dir="rtl"] .conv-branch-tag,
+html[dir="rtl"] .roaming-draft-pencil-icon {
+  margin-right: 0;
+  margin-left: 5px;
+}
+
+html[dir="rtl"] .conv-cloud-icon.is-title-trailing,
+html[dir="rtl"] .conv-card-ignore-btn,
+html[dir="rtl"] .p3-discard-btn,
+html[dir="rtl"] .p3-ws-note-badge,
+html[dir="rtl"] .token-model-speed,
+html[dir="rtl"] .err-hop-ms {
+  margin-left: 0;
+  margin-right: 6px;
+}
+
+html[dir="rtl"] .slash-item-check,
+html[dir="rtl"] .swarm-member-actions,
+html[dir="rtl"] .wf-section-hint,
+html[dir="rtl"] .p3-step-dur,
+html[dir="rtl"] .step-tr-pill,
+html[dir="rtl"] .swarm-replay-step-label,
+html[dir="rtl"] .swarm-replay-time {
   margin-left: 0;
   margin-right: auto;
 }
@@ -1415,13 +1506,25 @@ html[dir="rtl"] .conv-meta .ws-name {
   unicode-bidi: plaintext;
 }
 
-/* Keep non-quota status bars and Arabic search/metadata rows flowing naturally RTL */
+/* Keep non-quota status bars, localized dropdowns, and Arabic/Hebrew search/prompt inputs flowing naturally RTL */
 html[dir="rtl"] #global-tasks-bar,
 html[dir="rtl"] #global-tasks-bar .global-tasks-capsule,
 html[dir="rtl"] #settings-search-input,
+html[dir="rtl"] select.ai-engine-input,
 html[dir="rtl"] .p3-auto-card .p3-row-sub.monospaced {
   direction: rtl;
   text-align: right;
+}
+
+html[dir="rtl"] select.ai-engine-input {
+  background-position: left 11px center;
+}
+
+html[dir="rtl"] #settings-ai-stt-prompt-input,
+html[dir="rtl"] #settings-ai-stt-refine-prompt-input {
+  direction: rtl;
+  unicode-bidi: plaintext;
+  text-align: start;
 }
 
 html[dir="rtl"] .global-tasks-icon {
@@ -1436,7 +1539,13 @@ html[dir="rtl"] .p3-row .p3-row-sub.monospaced {
 html[dir="rtl"] #push-ch-web-base-url::placeholder,
 html[dir="rtl"] #push-ch-icon-url::placeholder,
 html[dir="rtl"] #push-ch-enc-key::placeholder,
-html[dir="rtl"] #input-pairing-code::placeholder {
+html[dir="rtl"] #input-pairing-code::placeholder,
+html[dir="rtl"] #settings-ai-stt-lang-input::placeholder,
+html[dir="rtl"] #settings-ai-stt-prompt-input::placeholder,
+html[dir="rtl"] #settings-ai-stt-refine-prompt-input::placeholder,
+html[dir="rtl"] #settings-ai-api-key::placeholder,
+html[dir="rtl"] #settings-ai-stt-api-key::placeholder,
+html[dir="rtl"] #settings-ai-stt-refine-api-key::placeholder {
   direction: rtl;
   unicode-bidi: plaintext;
   text-align: right;
@@ -1486,8 +1595,25 @@ html[dir="rtl"] .desktop-thinking-body p,
 html[dir="rtl"] .desktop-thinking-body li,
 html[dir="rtl"] .swarm-msg-text p,
 html[dir="rtl"] .swarm-msg-text li,
-html[dir="rtl"] .swarm-member-activity {
+html[dir="rtl"] .swarm-member-activity,
+html[dir="rtl"] .queued-item-text,
+html[dir="rtl"] #settings-ai-model-name,
+html[dir="rtl"] #settings-smart-translate-engine-name,
+html[dir="rtl"] #settings-ai-stt-active-name {
   unicode-bidi: plaintext;
+}
+
+/* Tall script (Thai & Vietnamese) vertical diacritic headroom on tight buttons and pills */
+html[lang="th"] button,
+html[lang="th"] .pill,
+html[lang="th"] .badge,
+html[lang="th"] .chip-pill,
+html[lang="th"] .cell-label,
+html[lang="vi"] button,
+html[lang="vi"] .pill,
+html[lang="vi"] .badge,
+html[lang="vi"] .chip-pill {
+  line-height: 1.38;
 }
 
 

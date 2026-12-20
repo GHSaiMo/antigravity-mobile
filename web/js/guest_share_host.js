@@ -27,11 +27,15 @@
     style.id = "mgy-guest-share-styles";
     style.textContent = `
       .mgy-share-bar {
-        display: flex; align-items: center; gap: 6px;
-        margin: 6px 12px 2px; padding: 6px 9px; border-radius: 13px;
+        display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+        margin: calc(var(--navbar-height, 56px) + var(--safe-top, 0px) + 6px) 12px 2px;
+        padding: 6px 9px; border-radius: 13px;
         background: var(--bg-secondary, rgba(28, 30, 38, 0.92));
         border: 1px solid rgba(94, 92, 230, 0.42);
-        flex-shrink: 0; z-index: 6;
+        flex-shrink: 0; z-index: 6; max-width: calc(100% - 24px);
+      }
+      #view-chat:has(> .mgy-share-bar:not(.hidden)) .messages-container {
+        padding-top: 10px;
       }
       .mgy-share-bar.is-auto { border-color: rgba(245, 158, 11, 0.50); }
       .mgy-share-bar.is-turbo { border-color: rgba(239, 68, 68, 0.55); }
@@ -39,12 +43,14 @@
       .mgy-share-bar.is-exp { border-color: rgba(245, 158, 11, 0.50); }
       .mgy-share-seg {
         display: inline-flex; align-items: center; gap: 2px; padding: 2px;
-        border-radius: 9px; background: rgba(128, 128, 128, 0.14); flex-shrink: 0;
+        border-radius: 9px; background: rgba(128, 128, 128, 0.14);
+        flex-shrink: 1; min-width: 0; max-width: 100%;
       }
       .mgy-share-seg-btn {
         border: none; background: transparent; color: var(--text-secondary, #9ca3af);
-        font-size: 12px; font-weight: 500; padding: 4px 8px; border-radius: 7px;
-        cursor: pointer; white-space: nowrap; line-height: 1.2;
+        font-size: 12px; font-weight: 500; padding: 4px 7px; border-radius: 7px;
+        cursor: pointer; white-space: nowrap; line-height: 1.25;
+        overflow: hidden; text-overflow: ellipsis; max-width: 168px;
       }
       .mgy-share-seg-btn.active-approval { background: #5e5ce6; color: #ffffff; font-weight: 600; }
       .mgy-share-seg-btn.active-auto { background: #d97706; color: #ffffff; font-weight: 600; }
@@ -52,7 +58,7 @@
       .mgy-share-seg-btn.active-ro { background: #0d9488; color: #ffffff; font-weight: 600; }
       .mgy-share-ttl {
         font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text-secondary, #9ca3af);
-        white-space: nowrap; padding: 0 2px;
+        white-space: nowrap; padding: 0 2px; direction: ltr; unicode-bidi: isolate; flex-shrink: 0;
       }
       .mgy-share-exp-pill {
         font-size: 12px; font-weight: 600; padding: 5px 9px; border-radius: 9px;
@@ -61,8 +67,8 @@
       }
       .mgy-share-spacer { flex: 1; min-width: 2px; }
       .mgy-share-act-btn {
-        height: 30px; padding: 0 10px; border-radius: 9px;
-        font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+        min-height: 30px; padding: 4px 9px; border-radius: 9px;
+        font-size: 12px; font-weight: 600; line-height: 1.2; cursor: pointer; white-space: nowrap; flex-shrink: 0;
         display: inline-flex; align-items: center; justify-content: center;
       }
       .mgy-share-btn-copy {
@@ -75,13 +81,13 @@
         background: rgba(239, 68, 68, 0.18); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.40);
       }
       .mgy-share-anchor-divider {
-        display: flex; align-items: center; gap: 8px; margin: 10px 14px 6px;
+        display: flex; align-items: center; gap: 8px; margin: 10px 14px 6px; max-width: calc(100% - 28px);
       }
-      .mgy-share-anchor-line { flex: 1; height: 1px; background: rgba(94, 92, 230, 0.34); }
+      .mgy-share-anchor-line { flex: 1; min-width: 12px; height: 1px; background: rgba(94, 92, 230, 0.34); }
       .mgy-share-anchor-pill {
         font-size: 11px; font-weight: 500; padding: 3px 10px; border-radius: 999px;
         background: rgba(94, 92, 230, 0.14); color: #8b98ff; border: 1px solid rgba(94, 92, 230, 0.34);
-        white-space: nowrap;
+        max-width: 82%; text-align: center; line-height: 1.35;
       }
       .mgy-share-anchor-divider.is-ro .mgy-share-anchor-line { background: rgba(20, 184, 166, 0.34); }
       .mgy-share-anchor-divider.is-ro .mgy-share-anchor-pill { background: rgba(20, 184, 166, 0.14); color: #2dd4bf; border-color: rgba(20, 184, 166, 0.34); }
@@ -97,14 +103,16 @@
         width: 100%; max-width: 368px; border-radius: 20px; padding: 18px;
         background: var(--bg-secondary, #1c1e26); color: var(--text-primary, #f3f4f6);
         border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
-        display: flex; flex-direction: column; gap: 14px;
+        display: flex; flex-direction: column; gap: 14px; text-align: start;
       }
       .mgy-share-modal h3 { margin: 0; font-size: 16.5px; font-weight: 700; }
       .mgy-share-modal-sub { font-size: 12.5px; color: var(--text-secondary, #9ca3af); margin-top: 2px; }
-      .mgy-share-dur-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+      .mgy-share-dur-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
       .mgy-share-dur-btn {
-        height: 36px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.12);
-        background: rgba(255, 255, 255, 0.06); color: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
+        min-height: 36px; height: auto; padding: 6px 6px; border-radius: 10px;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        background: rgba(255, 255, 255, 0.06); color: inherit;
+        font-size: 12px; font-weight: 500; line-height: 1.25; cursor: pointer;
       }
       .mgy-share-dur-btn.selected { background: #5e5ce6; border-color: #818cf8; color: #ffffff; font-weight: 600; }
       .mgy-share-notice-box {
@@ -114,9 +122,10 @@
       }
       .mgy-share-notice-warn { color: #fbbf24; font-weight: 600; }
       .mgy-share-notice-muted { color: var(--text-secondary, #9ca3af); }
-      .mgy-share-modal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .mgy-share-modal-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
       .mgy-share-modal-btn {
-        height: 42px; border-radius: 12px; border: none; font-size: 14px; font-weight: 600; cursor: pointer;
+        min-height: 42px; height: auto; padding: 8px 10px; border-radius: 12px; border: none;
+        font-size: 13.5px; font-weight: 600; line-height: 1.25; cursor: pointer;
       }
       .mgy-share-modal-btn.cancel { background: rgba(255, 255, 255, 0.10); color: inherit; }
       .mgy-share-modal-btn.primary { background: #5e5ce6; color: #ffffff; }
@@ -259,7 +268,8 @@
     if (isExp) {
       stopCountdownLoop();
     }
-    const barSig = `${activeCid}|${sh.shareId}|${sh.status}|${sh.mode}|${perm}|${sh.fromStepIndex}`;
+    const activeLang = window.I18n?.getLanguage?.() || "zh-CN";
+    const barSig = `${activeLang}|${activeCid}|${sh.shareId}|${sh.status}|${sh.mode}|${perm}|${sh.fromStepIndex}`;
     if (barSig === lastBarRenderSig && !bar.classList.contains("hidden")) {
       const ttlEl = document.getElementById("mgy-share-ttl");
       if (ttlEl) ttlEl.textContent = formatTTL(sh.remainingSeconds);
@@ -282,7 +292,7 @@
     } else {
       const leftLabel = isRo
         ? (perm === "turbo" ? "⚡ Turbo" : perm === "auto" ? "✨ Auto" : "🛡️ " + tr("审批"))
-        : (perm === "turbo" ? "⚡ Turbo" + tr("协作") : perm === "auto" ? "✨ Auto" + tr("协作") : "🛡️ " + tr("审批协作"));
+        : (perm === "turbo" ? "⚡ " + tr("Turbo 协作") : perm === "auto" ? "✨ " + tr("Auto 协作") : "🛡️ " + tr("审批协作"));
       const leftCls = isRo ? "" : (perm === "turbo" ? " active-turbo" : perm === "auto" ? " active-auto" : " active-approval");
       const rightLabel = isRo ? "👁 " + tr("仅围观") : tr("围观");
       const rightCls = isRo ? " active-ro" : "";
@@ -479,7 +489,7 @@
           <div class="mgy-share-modal-sub">${esc(subText)}</div>
         </div>
         <div>
-          <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 10px;font-size:12px;margin-bottom:8px;">
             <strong>${esc(tr("授权有效时长"))}</strong>
             <span class="mgy-share-notice-muted">${esc(tr("到期自动暂停 · 可一键延续"))}</span>
           </div>
@@ -620,4 +630,11 @@
     },
     syncAnchorDivider,
   };
+
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener("mgy:languagechange", () => {
+      lastBarRenderSig = "";
+      renderBar();
+    });
+  }
 })();

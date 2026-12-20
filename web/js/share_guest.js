@@ -3,6 +3,7 @@
 
   const enc = new TextEncoder();
   const dec = new TextDecoder();
+  const tr = (s) => (typeof window.t === "function" ? window.t(s) : s);
   const HEADER_DEVICE_ID = "X-Mgy-E2EE-Device";
   const HEADER_ACCEPT_ENC = "X-Mgy-E2EE-Enc";
   const HEADER_CAPS = "X-Mgy-E2EE-Caps";
@@ -317,17 +318,17 @@
       }
       const li = line.match(/^\s*[-*•]\s+(.*)$/);
       if (li) {
-        if (!inList) { out.push("<ul>"); inList = true; }
-        out.push(`<li>${inlineMd(li[1])}</li>`);
+        if (!inList) { out.push('<ul dir="auto">'); inList = true; }
+        out.push(`<li dir="auto">${inlineMd(li[1])}</li>`);
         continue;
       }
       if (inList) { out.push("</ul>"); inList = false; }
       if (!line.trim()) continue;
       const h = line.match(/^(#{1,4})\s+(.*)$/);
       if (h) {
-        out.push(`<p><strong>${inlineMd(h[2])}</strong></p>`);
+        out.push(`<p dir="auto"><strong>${inlineMd(h[2])}</strong></p>`);
       } else {
-        out.push(`<p>${inlineMd(line)}</p>`);
+        out.push(`<p dir="auto">${inlineMd(line)}</p>`);
       }
     }
     if (inList) out.push("</ul>");
@@ -363,28 +364,28 @@
     const st = shareState.status || "active";
     const mode = shareState.mode || "collaborate";
     const perm = shareState.permission_mode || shareState.permissionMode || "strict";
-    elTitle.textContent = shareState.title || "共享对话";
+    elTitle.textContent = shareState.title || tr("共享对话");
     if (st === "expired") {
       elDot.className = "dot exp";
       elMode.className = "pill exp";
-      elMode.textContent = "已暂停";
+      elMode.textContent = tr("已暂停");
       elTTL.textContent = "00:00";
-      elSub.textContent = "授权已到期暂停 · 等待会话主延续";
+      elSub.textContent = tr("授权已到期暂停 · 等待会话主延续");
       return;
     }
     if (st === "revoked") {
       elDot.className = "dot rev";
       elMode.className = "pill rev";
-      elMode.textContent = "已撤销";
+      elMode.textContent = tr("已撤销");
       elTTL.textContent = "--:--";
-      elSub.textContent = "分享链接已永久失效";
+      elSub.textContent = tr("分享链接已永久失效");
       return;
     }
     const isRo = mode === "readonly";
     elDot.className = "dot" + (isRo ? " ro" : "");
     elMode.className = "pill" + (isRo ? " ro" : (perm === "auto" || perm === "turbo" ? " auto" : ""));
-    elMode.textContent = isRo ? "仅围观" : (perm === "turbo" ? "Turbo协作" : (perm === "auto" ? "Auto协作" : "审批协作"));
-    elSub.textContent = isRo ? "实时同步中 · 当前仅可查看" : "端到端加密 · 审批操作由机主 App 确认";
+    elMode.textContent = isRo ? tr("仅围观") : (perm === "turbo" ? tr("Turbo 协作") : (perm === "auto" ? tr("Auto 协作") : tr("审批协作")));
+    elSub.textContent = isRo ? tr("实时同步中 · 当前仅可查看") : tr("端到端加密 · 审批操作由机主 App 确认");
     elTTL.textContent = formatTTL(shareState.remaining_seconds ?? shareState.remainingSeconds ?? 0);
   }
 
@@ -395,7 +396,9 @@
     elClipNote.classList.remove("hidden");
     if (shareState && (shareState.from_turn_number || shareState.fromTurnNumber)) {
       const tn = shareState.from_turn_number || shareState.fromTurnNumber;
-      elClipNote.textContent = `此对话从机主选定的第 ${tn} 轮起共享 · 更早历史已在服务端隐藏`;
+      elClipNote.textContent = tr("此对话从机主选定的第 %d 轮起共享 · 更早历史已在服务端隐藏").replace("%d", String(tn));
+    } else {
+      elClipNote.textContent = tr("此对话从机主选定轮次起共享 · 更早历史已在服务端隐藏");
     }
 
     const nearBottom = elMessages.scrollHeight - elMessages.scrollTop - elMessages.clientHeight < 90;
@@ -406,20 +409,35 @@
       } else if (m.type === "agent") {
         html.push(`<div class="row agent"><div class="bubble">${renderSimpleMarkdown(m.text || m.content || "")}</div></div>`);
       } else if (m.type === "tools") {
-        const label = m.focusText || (m.toolCount ? `执行了 ${m.toolCount} 项工具步骤` : "正在处理中…");
+        const label = m.focusText || (m.toolCount ? tr("执行了 %d 项工具步骤").replace("%d", String(m.toolCount)) : tr("正在处理中…"));
         html.push(`<div class="tool-chip">⚙️ ${escHtml(label)}</div>`);
       } else if (m.type === "error") {
-        html.push(`<div class="tool-chip">⚠️ ${escHtml(m.text || "执行出现异常")}</div>`);
+        html.push(`<div class="tool-chip">⚠️ ${escHtml(m.text || tr("执行出现异常"))}</div>`);
       }
     }
     if (isCascadeRunning) {
-      html.push(`<div class="tool-chip">● AI 正在思考与回复中…</div>`);
+      html.push(`<div class="tool-chip">● ${escHtml(tr("AI 正在思考与回复中…"))}</div>`);
     }
     elMessages.innerHTML = html.join("");
     if (nearBottom) {
       elMessages.scrollTop = elMessages.scrollHeight;
     }
     renderBottomControls();
+  }
+
+  function formatQueuedCount(count) {
+    const n = Math.max(0, Number(count) || 0);
+    const lang = window.I18n?.getLanguage?.() || "";
+    if (lang === "ar") {
+      if (n === 1) return "رسالة واحدة";
+      if (n === 2) return "رسالتان";
+      const mod100 = n % 100;
+      return mod100 >= 3 && mod100 <= 10 ? `${n} رسائل` : `${n} رسالة`;
+    }
+    if (lang === "he") {
+      return n === 1 ? "הודעה אחת" : `${n} הודעות`;
+    }
+    return tr("%d 条").replace("%d", String(n));
   }
 
   function renderBottomControls() {
@@ -431,8 +449,9 @@
 
     if (lastQueued && lastQueued.length > 0 && !isRo) {
       elQueueBanner.classList.remove("hidden");
-      elQueueText.textContent = "排队等待合并：" + (lastQueued[lastQueued.length - 1].text || "");
-      elQueueCount.textContent = `${lastQueued.length} 条`;
+      const preview = lastQueued[lastQueued.length - 1].text || "";
+      elQueueText.textContent = tr("排队等待合并：") + (preview ? `\u2068${preview}\u2069` : "");
+      elQueueCount.textContent = formatQueuedCount(lastQueued.length);
     } else {
       elQueueBanner.classList.add("hidden");
     }
@@ -445,6 +464,7 @@
       let sig = "";
       try {
         sig = JSON.stringify({
+          lang: window.I18n?.getLanguage?.() || "",
           tid: lastPending.trajectoryId || "",
           si: lastPending.stepIndex,
           t: lastPending.title || "",
@@ -469,20 +489,20 @@
 
     elComposerWrap.classList.toggle("hidden", isRo);
     elRoBanner.classList.toggle("hidden", !isRo);
-    elHint.textContent = isCascadeRunning ? "AI 正在回复，此时发送将自动进入排队队列" : "AI 回复中发消息会自动排队不打断";
+    elHint.textContent = isCascadeRunning ? tr("AI 正在回复，此时发送将自动进入排队队列") : tr("AI 回复中发消息会自动排队不打断");
   }
 
   function renderQuestionCard(pi) {
     const qList = Array.isArray(pi.questions) && pi.questions.length > 0
       ? pi.questions
-      : [{ title: pi.title || "AI 提问", options: pi.options || [], isMultiSelect: Boolean(pi.isMultiSelect), hasWriteIn: Boolean(pi.hasWriteIn) }];
+      : [{ title: pi.title || tr("AI 提问"), options: pi.options || [], isMultiSelect: Boolean(pi.isMultiSelect), hasWriteIn: Boolean(pi.hasWriteIn) }];
     const q0 = qList[0];
     const selected = new Set();
     elQCard.innerHTML = "";
 
     const titleEl = document.createElement("div");
     titleEl.className = "q-title";
-    titleEl.textContent = q0.title || pi.title || "请选择";
+    titleEl.textContent = q0.title || pi.title || tr("请选择");
     elQCard.appendChild(titleEl);
 
     const optBtns = [];
@@ -512,18 +532,18 @@
     if (q0.hasWriteIn || (q0.options || []).length === 0) {
       writeInput = document.createElement("input");
       writeInput.className = "q-write";
-      writeInput.placeholder = pi.writeInPlaceholder || "补充你的想法…";
+      writeInput.placeholder = pi.writeInPlaceholder || tr("补充你的想法…");
       elQCard.appendChild(writeInput);
     }
 
     const submitBtn = document.createElement("button");
     submitBtn.type = "button";
     submitBtn.className = "btn-primary";
-    submitBtn.textContent = "提交回答";
+    submitBtn.textContent = tr("提交回答");
     submitBtn.addEventListener("click", async () => {
       const writeVal = writeInput ? writeInput.value.trim() : "";
       if (selected.size === 0 && !writeVal) {
-        showToast("请先选择选项或填写回答");
+        showToast(tr("请先选择选项或填写回答"));
         return;
       }
       submitBtn.disabled = true;
@@ -545,17 +565,17 @@
           }),
         });
         if (res.status >= 200 && res.status < 300) {
-          showToast("已提交回答");
+          showToast(tr("已提交回答"));
           lastPending = null;
           renderBottomControls();
         } else if (res.status === 410) {
           enterExpiredState();
         } else {
-          showToast((res.json && res.json.error) || "提交失败");
+          showToast((res.json && res.json.error) || tr("提交失败"));
           submitBtn.disabled = false;
         }
       } catch (_) {
-        showToast("网络异常，请重试");
+        showToast(tr("网络异常，请重试"));
         submitBtn.disabled = false;
       }
     });
@@ -585,9 +605,9 @@
     setCenterState(
       "exp",
       "⏱",
-      "分享授权已到期暂停",
-      "本次分享已到达有效时间自动暂停。请提醒会话主在 App 顶部点击「一键延续 +2h」，延续后本页面将自动重连，无需重发链接。",
-      "等待会话主延续权限中…（自动检测重连）"
+      tr("分享授权已到期暂停"),
+      tr("本次分享已到达有效时间自动暂停。请提醒会话主在 App 顶部点击「一键延续 +2h」，延续后本页面将自动重连，无需重发链接。"),
+      tr("等待会话主延续权限中…（自动检测重连）")
     );
     startRenewPoller();
   }
@@ -602,8 +622,8 @@
     setCenterState(
       "rev",
       "🔒",
-      "分享已撤销或失效",
-      "会话主已撤销本次外链分享（或已超过宽限时间）。连接已断开，本页临时密钥已从内存清除。",
+      tr("分享已撤销或失效"),
+      tr("会话主已撤销本次外链分享（或已超过宽限时间）。连接已断开，本页临时密钥已从内存清除。"),
       ""
     );
   }
@@ -629,7 +649,7 @@
           shareState = res.json;
           if (shareState.status === "active") {
             stopRenewPoller();
-            showToast("会话主已延续权限，正在重连…");
+            showToast(tr("会话主已延续权限，正在重连…"));
             updateHeader();
             connectStream();
           }
@@ -811,7 +831,7 @@
     const text = (elInput.value || "").trim();
     if (!text) return;
     if (text.length > 4000) {
-      showToast("单条消息最多 4000 字");
+      showToast(tr("单条消息最多 4000 字"));
       return;
     }
     elSend.disabled = true;
@@ -826,7 +846,7 @@
         if (res.json) {
           shareState.guest_turn_count = res.json.guest_turn_count ?? shareState.guest_turn_count;
           if (res.json.queued) {
-            showToast("AI 正在回复，消息已自动排队合并");
+            showToast(tr("AI 正在回复，消息已自动排队合并"));
           }
         }
         renderBottomControls();
@@ -835,10 +855,10 @@
       } else if (res.status === 401) {
         enterRevokedState();
       } else {
-        showToast((res.json && (res.json.message || res.json.error)) || "发送失败");
+        showToast((res.json && (res.json.message || res.json.error)) || tr("发送失败"));
       }
     } catch (_) {
-      showToast("发送失败，请检查网络");
+      showToast(tr("发送失败，请检查网络"));
     } finally {
       elSend.disabled = false;
     }
@@ -856,11 +876,34 @@
     elInput.style.height = Math.min(elInput.scrollHeight, 120) + "px";
   });
 
+  function syncStaticGuestI18n() {
+    if (typeof document !== "undefined") {
+      document.title = tr("Multigravity · 共享对话");
+      if (window.I18n && typeof window.I18n.translateDOM === "function") {
+        window.I18n.translateDOM(document, true);
+      }
+    }
+    if (shareState) {
+      updateHeader();
+      if (!elMessages.classList.contains("hidden")) {
+        renderMessages();
+      }
+    }
+  }
+
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener("mgy:languagechange", syncStaticGuestI18n);
+  }
+
   async function bootstrap() {
+    if (window.I18n && typeof window.I18n.ready === "function") {
+      try { await window.I18n.ready(); } catch (_) {}
+      syncStaticGuestI18n();
+    }
     const hash = window.location.hash || "";
     const m = hash.match(/[#&]g=([^&]+)/);
     if (!m || !m[1]) {
-      setCenterState("rev", "🔗", "分享链接无效或缺少密钥", "请确认完整复制了会话主发来的分享链接（含 #g= 密钥片段）。", "");
+      setCenterState("rev", "🔗", tr("分享链接无效或缺少密钥"), tr("请确认完整复制了会话主发来的分享链接（含 #g= 密钥片段）。"), "");
       return;
     }
     // Scrub fragment immediately from URL bar & browser history.
@@ -872,11 +915,11 @@
     try {
       parsed = JSON.parse(dec.decode(b64UrlDecode(m[1])));
     } catch (_) {
-      setCenterState("rev", "🔗", "无法解析分享密钥", "链接可能已被截断，请联系会话主重新发送。", "");
+      setCenterState("rev", "🔗", tr("无法解析分享密钥"), tr("链接可能已被截断，请联系会话主重新发送。"), "");
       return;
     }
     if (!parsed || !parsed.d || !parsed.t || !parsed.k) {
-      setCenterState("rev", "🔗", "分享链接格式不完整", "请联系会话主重新复制完整分享链接。", "");
+      setCenterState("rev", "🔗", tr("分享链接格式不完整"), tr("请联系会话主重新复制完整分享链接。"), "");
       return;
     }
 
@@ -890,11 +933,11 @@
         }
       } catch (_) {}
       if (!useE2EE || !aesKey) {
-        setCenterState("rev", "🔒", "端到端密钥无效", "分享链接中的端到端加密密钥无效或已损坏，无法建立安全连接。", "");
+        setCenterState("rev", "🔒", tr("端到端密钥无效"), tr("分享链接中的端到端加密密钥无效或已损坏，无法建立安全连接。"), "");
         return;
       }
     } else if (isGuestRelayOrigin()) {
-      setCenterState("rev", "🔒", "浏览器不支持端到端加密", "当前浏览器上下文缺少 WebCrypto 安全能力，无法在公网中继上安全打开分享链接。", "");
+      setCenterState("rev", "🔒", tr("浏览器不支持端到端加密"), tr("当前浏览器上下文缺少 WebCrypto 安全能力，无法在公网中继上安全打开分享链接。"), "");
       return;
     }
 

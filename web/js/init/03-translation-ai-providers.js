@@ -492,7 +492,7 @@
       return "Anthropic Claude API";
     }
     if (id === "openai_mt") {
-      return p4AI("OpenAI 兼容翻译模型", "OpenAI 相容翻譯模型", "OpenAI-Compatible MT", "OpenAI 互換翻訳モデル", "OpenAI Uyumlu Çeviri Modeli", "Mô hình dịch tương thích OpenAI", "OpenAI 호환 번역 모델", "Modelo de Tradução OpenAI", "OpenAI-совместимый переводчик", "Modelo de traducción OpenAI", "OpenAI-kompatibles Übersetzungsmodell", "Modèle de traduction OpenAI", "Model Terjemahan OpenAI", "โมเดลแปลภาษาที่รองรับ OpenAI", "Modello di traduzione OpenAI", "Model tłumaczenia OpenAI", "نموذج ترجمة متوافق مع OpenAI", "OpenAI-сумісний перекладач", "מודל תרגום תואם OpenAI", "Model Terjemahan Serasi OpenAI");
+      return p4AI("OpenAI 兼容翻译模型", "OpenAI 相容翻譯模型", "OpenAI-Compatible MT", "OpenAI 互換翻訳モデル", "OpenAI Uyumlu Çeviri Modeli", "Mô hình dịch tương thích OpenAI", "OpenAI 호환 번역 모델", "MT compatível com OpenAI", "OpenAI-совместимый переводчик", "MT compatible con OpenAI", "OpenAI-kompatibles Übersetzungsmodell", "MT compatible OpenAI", "MT Kompatibel OpenAI", "โมเดลแปลภาษาเข้ากันได้กับ OpenAI", "MT compatibile OpenAI", "MT zgodny z OpenAI", "نموذج ترجمة متوافق مع OpenAI", "OpenAI-сумісний перекладач", "מודל תרגום תואם OpenAI", "Model Terjemahan Serasi OpenAI");
     }
     return spec?.name || id;
   }
@@ -1628,7 +1628,7 @@
             "メインの AI アシストエンジンに追従中ですが未設定です。上からメインエンジンを設定するか、専用プロバイダーを選択してください。",
             "Ana AI Yardım motoru henüz yapılandırılmadı. Yapılandırmak veya ayrı bir çeviri kanalı seçmek için yukarı dokunun.",
             "Động cơ chính Trợ lý AI chưa được cấu hình. Nhấn ở trên để cấu hình hoặc chọn kênh dịch độc lập.",
-            "AI 어시스트 기본 엔진이 아직 미설정 상태예요. 위를 눌러 기본 엔진을 설정하거나 전용 번역 채널을 선택하세요.",
+            "AI 어시스트 기본 엔진이 아직 설정되지 않았습니다. 위를 탭해 기본 엔진을 설정하거나 전용 번역 채널을 선택하십시오.",
             "O motor principal do Assistente de IA ainda não está configurado. Toque acima para configurá-lo ou escolher um canal dedicado.",
             "Основной движок ИИ-ассистента ещё не настроен. Нажмите выше, чтобы настроить его или выбрать отдельный канал перевода.",
             "El motor principal del Asistente IA aún no está configurado. Toca arriba para configurarlo o elegir un canal propio.",

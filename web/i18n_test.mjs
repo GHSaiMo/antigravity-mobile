@@ -1211,3 +1211,79 @@ test("Web PWA i18n QA regression: missing error toasts, workflows aria-labels, a
   const phase4Src = fs.readFileSync(path.join(__dirname, "js", "phase4.js"), "utf8");
   assert.ok(phase4Src.includes('String(v).replace(/^v/i, "")'), "phase4.js host updates must strip leading v before formatting version");
 });
+
+test("post-v1.3.7 20-language localization, Guest Share RTL/i18n, Token Poster canvas RTL/plurals, and linguistic fixes", () => {
+  const shareHtml = fs.readFileSync(path.join(__dirname, "share.html"), "utf8");
+  const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const shareGuestSrc = fs.readFileSync(path.join(__dirname, "js", "share_guest.js"), "utf8");
+  const guestHostSrc = fs.readFileSync(path.join(__dirname, "js", "guest_share_host.js"), "utf8");
+  const shareCardSrc = fs.readFileSync(path.join(__dirname, "js", "shared", "share_card.js"), "utf8");
+  const rtlCss = readBundledAsset(path.join(__dirname, "style.css"));
+
+  // 1. share.html loads boot.js & i18n.js matching index.html versions and uses logical CSS for RTL
+  const indexBootVer = (indexHtml.match(/\/js\/boot\.js\?v=(\d+)/) || [])[1];
+  const indexI18nVer = (indexHtml.match(/\/js\/i18n\.js\?v=(\d+)/) || [])[1];
+  assert.ok(shareHtml.includes(`/js/boot.js?v=${indexBootVer}`), "share.html must load matching boot.js version");
+  assert.ok(shareHtml.includes(`/js/i18n.js?v=${indexI18nVer}`), "share.html must load matching i18n.js version");
+  assert.ok(shareHtml.includes("border-start-end-radius: 6px;"), "share.html user bubble must use logical border-start-end-radius");
+  assert.ok(shareHtml.includes("border-start-start-radius: 6px;"), "share.html agent bubble must use logical border-start-start-radius");
+  assert.ok(shareHtml.includes('html[dir="rtl"]'), "share.html must include RTL font & line-height rules");
+  assert.equal(/border-top-(?:left|right)-radius/.test(shareHtml), false, "share.html must not use physical bubble corner radius");
+
+  // 2. share_guest.js awaits I18n.ready() and translates dynamic UI strings
+  assert.ok(shareGuestSrc.includes("window.I18n.ready"), "share_guest.js must await I18n.ready()");
+  assert.ok(shareGuestSrc.includes('tr("Turbo 协作")'), "share_guest.js must localize Turbo 协作");
+  assert.ok(shareGuestSrc.includes('tr("审批协作")'), "share_guest.js must localize 审批协作");
+  assert.ok(shareGuestSrc.includes('tr("已撤销")'), "share_guest.js must localize 已撤销");
+
+  // 3. guest_share_host.js fixes Turbo/Auto concatenation, navbar offset, languagechange listener
+  assert.ok(guestHostSrc.includes('"⚡ " + tr("Turbo 协作")'), "guest_share_host.js must not concatenate Turbo without space");
+  assert.ok(guestHostSrc.includes('var(--navbar-height'), "guest_share_host.js share bar must offset below navbar");
+  assert.ok(guestHostSrc.includes('mgy:languagechange'), "guest_share_host.js must re-render share bar on language switch");
+
+  // 4. share_card.js handles Hebrew plural, Arabic tanwin before alef, and RTL ctx.direction
+  assert.ok(shareCardSrc.includes("hebrewPlural"), "share_card.js must handle Hebrew dual/plural active days");
+  assert.ok(shareCardSrc.includes("يومًا"), "share_card.js must use standard Arabic tanwin before alef (يومًا)");
+  assert.ok(shareCardSrc.includes('ctx.direction = isRTL'), "share_card.js must set ctx.direction for RTL canvas text");
+
+  // 5. All Guest Share Host & Guest keys exist across all 19 packs with zero CJK leaks
+  const requiredGuestShareKeys = [
+    "从此分享",
+    "从此处分享对话",
+    "仅对外展示第 %d 轮及后续内容",
+    "审批协作",
+    "Turbo 协作",
+    "Auto 协作",
+    "仅围观",
+    "围观",
+    "一键延续 +2h",
+    "创建并复制链接",
+    "Multigravity · 共享对话",
+    "已撤销",
+    "此对话从机主选定的第 %d 轮起共享 · 更早历史已在服务端隐藏",
+    "执行了 %d 项工具步骤",
+    "%d 条",
+    "提交回答",
+  ];
+  for (const lang of PACK_LANGS) {
+    const pack = readPackJson(lang);
+    for (const k of requiredGuestShareKeys) {
+      const v = pack.dict[k];
+      assert.equal(typeof v, "string", `${lang}.json must define ${k}`);
+      assert.notEqual(v.trim(), "", `${lang}.json[${k}] must not be empty`);
+      if (lang !== "zh-Hant" && lang !== "ja") {
+        assert.equal(/[\u4e00-\u9fff]/.test(v), false, `${lang}.json[${k}] must not leak CJK: ${v}`);
+      }
+    }
+  }
+
+  // 6. Linguistic & RTL regression checks from 20-lang audit
+  assert.equal(readPackJson("ms").dict["LLM 口语精修（可选）"], "Penghalusan Pertuturan LLM (Pilihan)");
+  assert.equal(readPackJson("ms").dict["收起"], "Kuncupkan");
+  assert.equal(readPackJson("vi").dict["月面晴光"], "Ánh Trăng");
+  assert.equal(readPackJson("he").dict["短按编辑 · 左滑删除"], "הקשה לעריכה · החלקה למחיקה");
+  assert.equal(readPackJson("ja").dict["语音音色"], "ボイス");
+  assert.equal(readPackJson("ko").dict["语音音色"], "음성");
+  assert.ok(rtlCss.includes('html[dir="rtl"] select.ai-engine-input'), "style.css must restore RTL direction for localized select.ai-engine-input");
+  assert.ok(rtlCss.includes("inset-inline-end: 0;"), "voice-name-popover must use logical inset-inline-end");
+});

@@ -601,11 +601,11 @@
       ctx.stroke();
 
       ctx.fillStyle = skin.secondary;
-      ctx.font = `500 12px ${FONT_SANS}`;
+      fitFont(ctx, k.label, 500, 12, 9.5, FONT_SANS, kpiW - 24);
       ctx.fillText(k.label, kx + 14, y + 16);
 
       ctx.fillStyle = k.accent ? skin.accent : skin.text;
-      ctx.font = `700 22px ${FONT_MONO}`;
+      fitFont(ctx, k.val, 700, 22, 14, FONT_MONO, kpiW - 24);
       ctx.fillText(k.val, kx + 14, y + 44);
     });
     y += 112;
@@ -807,15 +807,17 @@
         max-width: 440px;
       }
       .mgy-poster-head {
-        display: grid; grid-template-columns: 40px 1fr 40px; align-items: center;
-        padding: 10px 12px;
+        display: grid; grid-template-columns: 34px minmax(0, 1fr) 34px; align-items: center;
+        gap: 4px;
+        padding: 10px 8px;
         border-bottom: 0.5px solid var(--ios-separator-subtle, rgba(255,255,255,0.1));
       }
       .mgy-poster-head .mgy-share-title {
-        text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        text-align: center; font-size: clamp(12.5px, 3.6vw, 15.5px);
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       }
       .mgy-poster-icon-btn {
-        width: 36px; height: 36px; border-radius: 10px; border: none; background: none;
+        width: 34px; height: 34px; border-radius: 10px; border: none; background: none;
         color: var(--ios-blue, #0a84ff); cursor: pointer;
         display: inline-flex; align-items: center; justify-content: center;
         transition: background-color .15s ease, transform .12s ease;
@@ -833,21 +835,21 @@
         display: block; -webkit-user-drag: none;
       }
       .mgy-poster-switcher-bar {
-        display: flex; justify-content: center; padding: 10px 14px 14px;
+        display: flex; justify-content: center; padding: 10px 10px 14px;
         border-top: 0.5px solid var(--ios-separator-subtle, rgba(255,255,255,0.08));
       }
       .mgy-poster-switcher-pill {
-        display: inline-flex; align-items: center; gap: 4px; padding: 4px;
-        border-radius: 999px;
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 3px; padding: 4px;
+        border-radius: 20px;
         background: var(--ios-surface-elevated, rgba(128,128,128,0.16));
         border: 0.75px solid var(--ios-separator, rgba(128,128,128,0.28));
-        max-width: 100%; overflow-x: auto; scrollbar-width: none;
+        max-width: 100%;
       }
-      .mgy-poster-switcher-pill::-webkit-scrollbar { display: none; }
       .mgy-poster-style-btn {
-        flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px;
-        padding: 7px 12px; border-radius: 999px; border: none; background: transparent;
-        color: var(--ios-secondary-label, #9ca3af); font-size: 13px; font-weight: 500;
+        flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+        padding: 5px 10px; border-radius: 999px; border: none; background: transparent;
+        color: var(--ios-secondary-label, #9ca3af); font-size: 12px; font-weight: 500;
+        line-height: 1.3; white-space: nowrap;
         cursor: pointer; transition: background-color .15s ease, color .15s ease;
       }
       .mgy-poster-style-btn.active {
@@ -899,7 +901,7 @@
             : ""
         }
         <div class="mgy-share-preview-wrap" id="mgy-share-preview-wrap">
-          <img id="mgy-share-preview-img" alt="Share Card Preview" />
+          <img id="mgy-share-preview-img" alt="${tr("分享长图卡片")}" />
         </div>
         <div class="mgy-share-actions">
           <button type="button" class="mgy-share-btn" id="mgy-share-copy">${tr("复制图片")}</button>
@@ -1147,7 +1149,12 @@
     const n = Math.max(0, Math.round(Number(days) || 0));
     if (lang === "ar" && typeof window.I18n?.arabicPlural === "function") {
       return sanitizeWesternDigits(
-        window.I18n.arabicPlural(n, `${n} يوم`, "يوم واحد", "يومان", `${n} أيام`, `${n} يوماً`, `${n} يوم`)
+        window.I18n.arabicPlural(n, `${n} يوم`, "يوم واحد", "يومان", `${n} أيام`, `${n} يومًا`, `${n} يوم`)
+      );
+    }
+    if (lang === "he" && typeof window.I18n?.hebrewPlural === "function") {
+      return sanitizeWesternDigits(
+        window.I18n.hebrewPlural(n, "יום 1", "יומיים", `${n} ימים`)
       );
     }
     if (lang === "uk" && typeof window.I18n?.ukrainianPlural === "function") {
@@ -1314,7 +1321,8 @@
       ctx.drawImage(heroImg, 0, H - drawH, drawW, drawH);
     }
 
-    // 1. Header Row (Brand Mark + Multigravity + Year Badge)
+    // 1. Header Row (Brand Mark + Multigravity + Year Badge — always LTR brand lockup)
+    ctx.direction = "ltr";
     const padX = 22;
     const headY = 29;
     if (typeof Path2D === "function") {
@@ -1399,9 +1407,9 @@
 
     // 4. 3-Column Metrics Row
     const stats = [
-      { value: snap.activeDaysText, label: tr("活跃天数") },
-      { value: snap.peakDateText, label: tr("用量峰值") },
-      { value: snap.apiCostText, label: tr("API 折算") },
+      { value: snap.activeDaysText, label: tr("活跃天数"), ltrValue: false },
+      { value: snap.peakDateText, label: tr("用量峰值"), ltrValue: false },
+      { value: snap.apiCostText, label: tr("API 折算"), ltrValue: true },
     ];
     const orderedStats = isRTL ? stats.slice().reverse() : stats;
     const statAreaW = W - 36;
@@ -1410,12 +1418,14 @@
       const cx = 18 + colW * (idx + 0.5);
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
+      ctx.direction = isRTL && !st.ltrValue ? "rtl" : "ltr";
       ctx.fillStyle = style.ink;
-      fitFont(ctx, st.value, 700, 16.5, 11.5, FONT_SANS, colW - 10);
+      fitFont(ctx, st.value, 700, 16.5, 11, FONT_SANS, colW - 12);
       ctx.fillText(st.value, cx, 136);
 
+      ctx.direction = isRTL ? "rtl" : "ltr";
       ctx.fillStyle = style.muted;
-      fitFont(ctx, st.label, 500, 10, 8.5, FONT_SANS, colW - 8);
+      fitFont(ctx, st.label, 500, 10, 7.8, FONT_SANS, colW - 10);
       ctx.fillText(st.label, cx, 154);
 
       if (idx < 2) {
@@ -1423,6 +1433,7 @@
         ctx.fillRect(18 + colW * (idx + 1), 132, 1, 24);
       }
     });
+    ctx.direction = "ltr";
 
     // 5. Model Pill (Middle Dot `·`)
     const pillText = `${snap.topModelName} · Antigravity`;
@@ -1605,7 +1616,9 @@
         const dx = e.changedTouches[0].clientX - swipeStartX;
         const dy = e.changedTouches[0].clientY - swipeStartY;
         if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
-          setIndex(dx < 0 ? currentIndex + 1 : currentIndex - 1);
+          const rtl = Boolean(window.I18n?.isRTL?.());
+          const delta = rtl ? (dx > 0 ? 1 : -1) : (dx < 0 ? 1 : -1);
+          setIndex(currentIndex + delta);
         }
       },
       { passive: true }
@@ -1616,8 +1629,9 @@
         document.removeEventListener("keydown", onKeyDown);
         return;
       }
-      if (e.key === "ArrowRight") setIndex(currentIndex + 1);
-      else if (e.key === "ArrowLeft") setIndex(currentIndex - 1);
+      const rtl = Boolean(window.I18n?.isRTL?.());
+      if (e.key === "ArrowRight") setIndex(currentIndex + (rtl ? -1 : 1));
+      else if (e.key === "ArrowLeft") setIndex(currentIndex + (rtl ? 1 : -1));
     };
     document.addEventListener("keydown", onKeyDown);
 
