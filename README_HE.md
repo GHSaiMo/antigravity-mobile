@@ -292,17 +292,17 @@ make test           # הרצת בדיקות יחידה ואינטגרציה ב-G
 <a id="wechat-group"></a>
 ### 💬 קבוצת משתמשי WeChat
 
-סרקו תחילה את קוד ה-QR הראשי למטה ב-WeChat כדי להוסיף את **蛤尔9000**, וציינו **`mgy`** בהערת בקשת החברות כדי לקבל הזמנה אל **קבוצת משתמשי WeChat של mgy**. אם לא ניתן להוסיף חשבון זה, פתחו את קוד ה-QR החלופי למטה כדי להוסיף את **小M**:
+סרקו תחילה את קוד ה-QR הראשי למטה ב-WeChat כדי להוסיף כחבר, וציינו **`mgy`** בהערת בקשת החברות כדי לקבל הזמנה אל **קבוצת משתמשי WeChat של mgy**. אם לא ניתן להוסיף חשבון זה, פתחו את קוד ה-QR החלופי למטה:
 
 <p align="center">
-  <img src="images/wechat_group.jpg" alt="קוד QR להוספת חבר ב-WeChat עבור mgy - 蛤尔9000 (ציינו mgy להצטרפות לקבוצה)" width="260" />
+  <img src="images/wechat_group.jpg" alt="קוד QR לקבוצת משתמשי WeChat של Multigravity (ציינו mgy להצטרפות לקבוצה)" width="260" />
 </p>
 
 <details>
-  <summary>לא מצליחים להוסיף? הצגת קוד QR חלופי ב-WeChat (小M)</summary>
+  <summary>לא מצליחים להוסיף? הצגת קוד QR חלופי ב-WeChat</summary>
   <p align="center">
-    <img src="images/wechat_group_backup.jpg" alt="קוד QR חלופי ב-WeChat עבור mgy - 小M (ציינו mgy להצטרפות לקבוצה)" width="240" /><br/>
-    <sub>אם לא ניתן להוסיף את החשבון למעלה, סרקו כדי להוסיף את <b>小M</b> וציינו <b>mgy</b> בהערת הבקשה.</sub>
+    <img src="images/wechat_group_backup.jpg" alt="קוד QR חלופי ב-WeChat עבור Multigravity (ציינו mgy להצטרפות לקבוצה)" width="260" /><br/>
+    <sub>אם לא ניתן להוסיף את החשבון למעלה, סרקו קוד QR חלופי זה וציינו <b>mgy</b> בהערת הבקשה.</sub>
   </p>
 </details>
 

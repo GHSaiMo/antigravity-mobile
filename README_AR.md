@@ -292,17 +292,17 @@ make test           # تشغيل اختبارات الوحدة والتكامل 
 <a id="wechat-group"></a>
 ### 💬 مجموعة مستخدمي WeChat
 
-امسح رمز QR الأساسي أدناه عبر WeChat لإضافة **蛤尔9000** أولاً، واكتب **`mgy`** في ملاحظة طلب الصداقة لدعوتك إلى **مجموعة مستخدمي WeChat لتطبيق mgy**. وإذا تعذّرت إضافة هذا الحساب، افتح رمز QR الاحتياطي أدناه لإضافة **小M**:
+امسح رمز QR الأساسي أدناه عبر WeChat لإضافة الصديق، واكتب **`mgy`** في ملاحظة طلب الصداقة لدعوتك إلى **مجموعة مستخدمي WeChat لتطبيق mgy**. وإذا تعذّرت إضافة هذا الحساب، افتح رمز QR الاحتياطي أدناه:
 
 <p align="center">
-  <img src="images/wechat_group.jpg" alt="رمز QR لإضافة صديق WeChat لتطبيق mgy - 蛤尔9000 (اكتب mgy للانضمام إلى المجموعة)" width="260" />
+  <img src="images/wechat_group.jpg" alt="رمز QR لمجموعة مستخدمي WeChat لتطبيق Multigravity (اكتب mgy للانضمام إلى المجموعة)" width="260" />
 </p>
 
 <details>
-  <summary>تعذّرت الإضافة؟ اعرض رمز QR الاحتياطي لحساب WeChat (小M)</summary>
+  <summary>تعذّرت الإضافة؟ اعرض رمز QR الاحتياطي لـ WeChat</summary>
   <p align="center">
-    <img src="images/wechat_group_backup.jpg" alt="رمز QR الاحتياطي لحساب WeChat لتطبيق mgy - 小M (اكتب mgy للانضمام إلى المجموعة)" width="240" /><br/>
-    <sub>إذا تعذّرت إضافة الحساب أعلاه، امسح هذا الرمز لإضافة <b>小M</b> واكتب <b>mgy</b> في ملاحظة الطلب.</sub>
+    <img src="images/wechat_group_backup.jpg" alt="رمز QR الاحتياطي لـ WeChat لتطبيق Multigravity (اكتب mgy للانضمام إلى المجموعة)" width="260" /><br/>
+    <sub>إذا تعذّرت إضافة الحساب أعلاه، امسح رمز QR الاحتياطي هذا واكتب <b>mgy</b> في ملاحظة الطلب.</sub>
   </p>
 </details>
 

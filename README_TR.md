@@ -291,17 +291,17 @@ Hata bildirimleri, özellik istekleri, tartışmalar ve sürüm duyuruları içi
 <a id="wechat-group"></a>
 ### 💬 WeChat Kullanıcı Grubu
 
-**mgy WeChat Kullanıcı Grubuna** davet edilmek için önce aşağıdaki QR kodu WeChat ile tarayıp **蛤尔9000** hesabını ekleyin ve istek notuna **`mgy`** yazın. Bu hesap eklenemezse aşağıdaki yedek QR kodu açarak **小M** hesabını ekleyin:
+**mgy WeChat Kullanıcı Grubuna** davet edilmek için önce aşağıdaki QR kodu WeChat ile tarayıp arkadaş ekleyin ve istek notuna **`mgy`** yazın. Bu hesap eklenemezse aşağıdaki yedek QR kodu açın:
 
 <p align="center">
-  <img src="images/wechat_group.jpg" alt="mgy WeChat Arkadaş QR Kodu - 蛤尔9000 (gruba katılmak için mgy yazın)" width="260" />
+  <img src="images/wechat_group.jpg" alt="Multigravity WeChat Kullanıcı Grubu QR Kodu (gruba katılmak için mgy yazın)" width="260" />
 </p>
 
 <details>
-  <summary>Eklenemiyor mu? Yedek WeChat (小M) QR kodunu göster</summary>
+  <summary>Eklenemiyor mu? Yedek WeChat QR kodunu göster</summary>
   <p align="center">
-    <img src="images/wechat_group_backup.jpg" alt="mgy Yedek WeChat Arkadaş QR Kodu - 小M (gruba katılmak için mgy yazın)" width="240" /><br/>
-    <sub>Yukarıdaki hesap eklenemezse <b>小M</b> hesabını eklemek için tarayın ve istek notuna <b>mgy</b> yazın.</sub>
+    <img src="images/wechat_group_backup.jpg" alt="Multigravity Yedek WeChat QR Kodu (gruba katılmak için mgy yazın)" width="260" /><br/>
+    <sub>Yukarıdaki hesap eklenemezse bu yedek QR kodu tarayın ve istek notuna <b>mgy</b> yazın.</sub>
   </p>
 </details>
 
