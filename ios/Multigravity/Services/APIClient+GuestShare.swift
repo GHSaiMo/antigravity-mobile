@@ -230,7 +230,9 @@ final class DemoGuestShareStore {
             cascadeId: cascadeId,
             fromStepIndex: fromStepIndex,
             fromTurnNumber: fromTurnNumber,
-            title: fromTurnNumber > 0 ? "共享对话 · 第 \(fromTurnNumber) 轮起" : "共享对话",
+            title: fromTurnNumber > 0
+                ? String(localized: "共享对话 · 第 \(fromTurnNumber) 轮起", locale: AppUILanguage.westernDigitLocale)
+                : String(localized: "共享对话"),
             mode: "collaborate",
             status: "active",
             permissionMode: "strict",

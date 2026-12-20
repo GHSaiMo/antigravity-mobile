@@ -92,6 +92,7 @@ public struct SafariWebViewSheet: View {
                     Image(systemName: "arrow.up.right.square.fill")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.indigo)
+                        .flipsForRightToLeftLayoutDirection(true)
                     Text(String(localized: "默认浏览器"))
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(.primary)

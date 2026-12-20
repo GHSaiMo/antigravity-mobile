@@ -1506,6 +1506,7 @@ struct SwarmGraphTabView: View {
                             Text("进入子会话")
                             Image(systemName: "arrow.up.right")
                                 .font(.system(size: 9.5, weight: .semibold))
+                                .flipsForRightToLeftLayoutDirection(true)
                         }
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(SwarmTheme.accent)

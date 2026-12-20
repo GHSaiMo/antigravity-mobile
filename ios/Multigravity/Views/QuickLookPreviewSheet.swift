@@ -1067,16 +1067,7 @@ private struct QuickLookPlainTextPreviewView: View {
     @State private var isLoading: Bool = true
 
     private var truncatedCaption: String {
-        switch AppUILanguage.current {
-        case .zhHans:
-            return "文件较大，仅展示前 512 KB 预览；存储到“文件”或分享将导出完整原文件。"
-        case .zhHant:
-            return "檔案較大，僅顯示前 512 KB 預覽；儲存到「檔案」或分享將匯出完整原檔。"
-        case .ja:
-            return "ファイルが大きいため先頭 512 KB のみ表示しています。保存・共有時は完全な元ファイルが出力されます。"
-        default:
-            return "Showing first 512 KB preview. Save to Files or Share exports the full original file."
-        }
+        String(localized: "文件较大，仅展示前 512 KB 预览；存储到“文件”或分享将导出完整原文件。")
     }
 
     var body: some View {
@@ -1232,7 +1223,7 @@ private struct QuickLookUnsupportedFileView: View {
               bytes >= 0 else {
             return nil
         }
-        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        return AppUILanguage.formatByteCount(bytes)
     }
 
     private var formatAccentColor: Color {
@@ -1337,7 +1328,7 @@ private struct QuickLookUnsupportedFileView: View {
             HStack(alignment: .center, spacing: 12) {
                 fileIconBadge
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(title)
+                    Text("\u{2066}\(title)\u{2069}")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(.primary)
                         .lineLimit(3)
@@ -1347,6 +1338,7 @@ private struct QuickLookUnsupportedFileView: View {
                             .font(.system(size: 12, weight: .medium))
                             .foregroundColor(formatAccentColor)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                         if let sizeText = formattedFileSize {
                             Text("·")
                                 .font(.system(size: 12))
@@ -1355,6 +1347,8 @@ private struct QuickLookUnsupportedFileView: View {
                                 .font(.system(size: 12))
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.75)
+                                .environment(\.layoutDirection, .leftToRight)
                         }
                         Text("·")
                             .font(.system(size: 12))
@@ -1363,6 +1357,7 @@ private struct QuickLookUnsupportedFileView: View {
                             .font(.system(size: 12))
                             .foregroundColor(.green)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
                 }
                 Spacer(minLength: 0)
@@ -1386,7 +1381,10 @@ private struct QuickLookUnsupportedFileView: View {
                 Button(action: onShare) {
                     Label(String(localized: "一键转发 / 分享原文件"), systemImage: "square.and.arrow.up")
                         .font(.system(size: 15, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.76)
                         .foregroundColor(.white)
+                        .padding(.horizontal, 12)
                         .frame(maxWidth: .infinity)
                         .frame(height: 50)
                         .background(
@@ -1399,7 +1397,10 @@ private struct QuickLookUnsupportedFileView: View {
                 Button(action: onSaveToFiles) {
                     Label(String(localized: "存储到“文件”"), systemImage: "square.and.arrow.down")
                         .font(.system(size: 14, weight: .medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.76)
                         .foregroundColor(.primary)
+                        .padding(.horizontal, 12)
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
                         .background(

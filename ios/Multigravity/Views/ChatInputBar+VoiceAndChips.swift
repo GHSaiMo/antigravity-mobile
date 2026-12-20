@@ -675,6 +675,8 @@ private struct WeChatHoldToTalkBarRepresentable: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WeChatHoldToTalkControlView {
         let view = WeChatHoldToTalkControlView()
+        let semantic: UISemanticContentAttribute = context.environment.layoutDirection == .rightToLeft ? .forceRightToLeft : .forceLeftToRight
+        view.semanticContentAttribute = semantic
         view.configure(
             cornerRadius: cornerRadius,
             autoSendOnRelease: autoSendOnRelease,
@@ -690,6 +692,10 @@ private struct WeChatHoldToTalkBarRepresentable: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: WeChatHoldToTalkControlView, context: Context) {
+        let semantic: UISemanticContentAttribute = context.environment.layoutDirection == .rightToLeft ? .forceRightToLeft : .forceLeftToRight
+        if uiView.semanticContentAttribute != semantic {
+            uiView.semanticContentAttribute = semantic
+        }
         uiView.configure(
             cornerRadius: cornerRadius,
             autoSendOnRelease: autoSendOnRelease,
@@ -780,7 +786,7 @@ private final class WeChatHoldToTalkControlView: UIView {
         titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         titleLabel.numberOfLines = 1
         titleLabel.adjustsFontSizeToFitWidth = true
-        titleLabel.minimumScaleFactor = 0.85
+        titleLabel.minimumScaleFactor = 0.68
         titleLabel.isUserInteractionEnabled = false
 
         contentStack.addArrangedSubview(spinner)
@@ -1212,6 +1218,7 @@ struct DictationActiveBar: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(.red)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 Spacer(minLength: 0)
             } else if isFinalizingOnly {
                 ProgressView()
@@ -1221,6 +1228,7 @@ struct DictationActiveBar: View {
                     .font(.system(size: 12, weight: .medium))
                     .foregroundColor(.secondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 Spacer(minLength: 0)
             } else if isHold {
                 waveformBars(levels: Array(levels.suffix(10)), barWidth: 2.5, spacing: 2, maxHeight: 16)

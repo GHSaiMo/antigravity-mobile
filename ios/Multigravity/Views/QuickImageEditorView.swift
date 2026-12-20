@@ -318,6 +318,7 @@ struct QuickImageEditorView: View {
                     Image(systemName: "arrow.uturn.backward")
                         .font(.system(size: 14.5, weight: .semibold))
                         .foregroundStyle(canUndo ? p.toolbarIconActive : p.toolbarIconDisabled)
+                        .flipsForRightToLeftLayoutDirection(true)
                         .frame(width: 34, height: 34)
                         .contentShape(Rectangle())
                 }
@@ -331,6 +332,7 @@ struct QuickImageEditorView: View {
                     Image(systemName: "arrow.uturn.forward")
                         .font(.system(size: 14.5, weight: .semibold))
                         .foregroundStyle(canRedo ? p.toolbarIconActive : p.toolbarIconDisabled)
+                        .flipsForRightToLeftLayoutDirection(true)
                         .frame(width: 34, height: 34)
                         .contentShape(Rectangle())
                 }

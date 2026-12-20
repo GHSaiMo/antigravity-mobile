@@ -479,6 +479,7 @@ public struct GitCommitSheet: View {
                     Image(systemName: "arrow.up.right.square")
                         .font(.system(size: 13))
                         .foregroundColor(.secondary)
+                        .flipsForRightToLeftLayoutDirection(true)
                 }
             }
         }
@@ -529,6 +530,7 @@ public struct GitCommitSheet: View {
                     Image(systemName: "arrow.uturn.backward.circle")
                         .font(.system(size: 15))
                         .foregroundColor(.red.opacity(0.8))
+                        .flipsForRightToLeftLayoutDirection(true)
                 }
                 .buttonStyle(.plain)
                 .disabled(isMutatingGit)

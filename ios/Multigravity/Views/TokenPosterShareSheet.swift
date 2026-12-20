@@ -464,7 +464,7 @@ public struct TokenPosterCardView: View {
             statDivider
             statCell(value: snapshot.peakDateText, label: String(localized: "用量峰值"))
             statDivider
-            statCell(value: snapshot.apiCostText, label: String(localized: "API 折算"))
+            statCell(value: snapshot.apiCostText, label: String(localized: "API 折算"), forceLTRValue: true)
         }
     }
 
@@ -474,18 +474,19 @@ public struct TokenPosterCardView: View {
             .frame(width: 1, height: 24)
     }
 
-    private func statCell(value: String, label: String) -> some View {
+    private func statCell(value: String, label: String, forceLTRValue: Bool = false) -> some View {
         VStack(spacing: 3) {
-            Text(value)
+            Text(forceLTRValue ? "\u{2066}\(value)\u{2069}" : value)
                 .font(.system(size: 16.5, weight: .bold))
                 .foregroundColor(style.primaryInk)
                 .lineLimit(1)
                 .minimumScaleFactor(0.68)
+                .environment(\.layoutDirection, forceLTRValue ? .leftToRight : (AppSettings.shared.isRTLLanguage ? .rightToLeft : .leftToRight))
             Text(label)
                 .font(.system(size: 10, weight: .medium))
                 .foregroundColor(style.mutedInk)
                 .lineLimit(1)
-                .minimumScaleFactor(0.75)
+                .minimumScaleFactor(0.70)
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 4)
@@ -644,7 +645,7 @@ public struct TokenPosterShareSheet: View {
 
     private var styleSwitcherBar: some View {
         GlassEffectContainerCompat(spacing: 8) {
-            HStack(spacing: 4) {
+            HStack(spacing: 3) {
                 ForEach(TokenPosterStyle.allCases) { style in
                     let isSelected = selectedStyle == style
                     Button {
@@ -653,17 +654,18 @@ public struct TokenPosterShareSheet: View {
                             selectedStyle = style
                         }
                     } label: {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 4.5) {
                             Circle()
                                 .fill(style.swatchColor)
-                                .frame(width: 7, height: 7)
+                                .frame(width: 6, height: 6)
                             Text(style.displayTitle)
-                                .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                                .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
                                 .foregroundColor(isSelected ? .primary : .secondary)
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.75)
+                                .minimumScaleFactor(0.60)
+                                .allowsTightening(true)
                         }
-                        .padding(.horizontal, 12)
+                        .padding(.horizontal, 8)
                         .frame(height: 36)
                         .background(
                             Capsule()
@@ -675,7 +677,7 @@ public struct TokenPosterShareSheet: View {
             }
             .padding(4)
             .mgyGlassCapsule()
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 12)
             .padding(.bottom, 10)
             .padding(.top, 4)
         }

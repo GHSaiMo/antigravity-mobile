@@ -901,6 +901,7 @@ public struct SettingsSheet: View {
                             Image(systemName: "arrow.up.right.square")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
+                                .flipsForRightToLeftLayoutDirection(true)
                         }
                     }
                     .accessibilityIdentifier("mgy_external_link_community")
@@ -923,6 +924,7 @@ public struct SettingsSheet: View {
                             Image(systemName: "arrow.up.right.square")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
+                                .flipsForRightToLeftLayoutDirection(true)
                         }
                     }
                     .accessibilityIdentifier("mgy_external_link_github")

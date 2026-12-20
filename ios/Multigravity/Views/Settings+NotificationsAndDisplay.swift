@@ -1018,6 +1018,7 @@ struct QuickNewChatTargetSettingsView: View {
                                             .foregroundStyle(.secondary)
                                             .lineLimit(1)
                                             .truncationMode(.head)
+                                            .environment(\.layoutDirection, .leftToRight)
                                     }
                                 }
 
@@ -1371,6 +1372,8 @@ struct InputInteractionSettingsView: View {
                                     Text(settings.voiceName)
                                         .font(.subheadline.weight(.medium))
                                         .foregroundStyle(Color.indigo)
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
                                     Image(systemName: "chevron.up.chevron.down")
                                         .font(.system(size: 11, weight: .semibold))
                                         .foregroundStyle(.secondary)

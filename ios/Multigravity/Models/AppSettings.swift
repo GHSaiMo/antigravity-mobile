@@ -1187,23 +1187,21 @@ public final class AppSettings {
         }
     }
 
-    /// Whether the active app UI language is RTL (Arabic `ar` or Hebrew `he`; all 18 LTR languages return `false`).
+    /// Whether the active native iOS UI language is RTL (Arabic `ar` or Hebrew `he`; all 18 LTR languages return `false`).
+    /// Always follows the active native `Bundle.main` localization (`AppUILanguage.current`) rather than the
+    /// cross-device Web/Android roaming `appLanguage` preference so native UI strings and layout direction never mismatch.
     public var isRTLLanguage: Bool {
-        if appLanguage == "ar" || appLanguage == "he" { return true }
-        if appLanguage == "system" { return AppUILanguage.current.isRTL }
-        return false
+        AppUILanguage.current.isRTL
     }
 
     /// Locale enforcing Western ASCII digits (`0-9`) when an RTL locale (`ar` / `he`) is active
     /// while preserving that locale's translations; returns `nil` for all 18 LTR languages.
     public var rtlWesternDigitsLocale: Locale? {
-        if appLanguage == "ar" || (appLanguage == "system" && AppUILanguage.current == .ar) {
-            return Locale(identifier: "ar-u-nu-latn")
+        switch AppUILanguage.current {
+        case .ar: return Locale(identifier: "ar-u-nu-latn")
+        case .he: return Locale(identifier: "he-u-nu-latn")
+        default: return nil
         }
-        if appLanguage == "he" || (appLanguage == "system" && AppUILanguage.current == .he) {
-            return Locale(identifier: "he-u-nu-latn")
-        }
-        return nil
     }
 
     /// 外观主题模式："system"（跟随系统）、"light"（浅色）、"dark"（深色）

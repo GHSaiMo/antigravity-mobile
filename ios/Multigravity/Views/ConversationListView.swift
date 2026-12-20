@@ -428,8 +428,10 @@ public struct ConversationListView: View {
                     maxWidth: maxBubbleW,
                     onDismiss: dismissHomeDiscoveryTooltips
                 )
+                .environment(\.layoutDirection, settings.isRTLLanguage ? .rightToLeft : .leftToRight)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .offset(x: anchorX, y: bubbleY)
+                .environment(\.layoutDirection, .leftToRight)
                 .transition(.asymmetric(
                     insertion: .scale(scale: 0.88, anchor: .bottomLeading).combined(with: .opacity),
                     removal: .opacity

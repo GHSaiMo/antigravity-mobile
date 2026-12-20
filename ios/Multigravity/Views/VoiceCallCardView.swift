@@ -83,6 +83,8 @@ public struct VoiceCallCardView: View {
                         .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
                         .foregroundColor(.primary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.78)
+                        .environment(\.layoutDirection, .leftToRight)
                 }
                 .frame(minWidth: 56, alignment: .leading)
 
@@ -107,6 +109,7 @@ public struct VoiceCallCardView: View {
                         Text(formatSpeed(voiceCall.playbackSpeed))
                             .font(.system(size: 11, weight: .bold, design: .rounded))
                             .foregroundColor(.primary)
+                            .environment(\.layoutDirection, .leftToRight)
                             .padding(.horizontal, 7)
                             .frame(height: 28)
                             .background(Color(uiColor: .tertiarySystemFill))

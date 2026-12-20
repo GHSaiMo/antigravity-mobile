@@ -223,9 +223,11 @@ struct AIAssistEngineSettingsView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Text(selectedProviderTitle)
+                                .font(.subheadline)
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.82)
+                                .minimumScaleFactor(0.68)
+                                .allowsTightening(true)
                             Image(systemName: "chevron.up.chevron.down")
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundColor(.secondary.opacity(0.75))
@@ -243,8 +245,9 @@ struct AIAssistEngineSettingsView: View {
                     Text(activeEffectiveModelText)
                         .font(.subheadline)
                         .foregroundColor(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.82)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.80)
+                        .allowsTightening(true)
                         .multilineTextAlignment(.trailing)
                 }
 
@@ -471,6 +474,7 @@ struct AIAssistEngineSettingsView: View {
                                     .font(.system(size: 14, design: .monospaced))
                                     .textInputAutocapitalization(.never)
                                     .autocorrectionDisabled()
+                                    .environment(\.layoutDirection, .leftToRight)
                                     .onChange(of: draftApiKey) { _, _ in
                                         manager.clearTestFeedback()
                                     }
@@ -508,6 +512,7 @@ struct AIAssistEngineSettingsView: View {
                                     .keyboardType(.URL)
                                     .textInputAutocapitalization(.never)
                                     .autocorrectionDisabled()
+                                    .environment(\.layoutDirection, .leftToRight)
                                     .onChange(of: draftBaseURL) { _, _ in
                                         manager.clearTestFeedback()
                                         if manager.remoteModelsSlotKey != currentSlotKey {
@@ -523,7 +528,7 @@ struct AIAssistEngineSettingsView: View {
                                 HStack(spacing: 6) {
                                     Text(
                                         isTranslationTarget && selectedEngineMode == .openaiMT
-                                            ? "Model ID · \(String(localized: "必填"))"
+                                            ? "\(String(localized: "模型 ID")) · \(String(localized: "必填"))"
                                             : String(localized: "模型 ID")
                                     )
                                         .font(.caption)
@@ -580,6 +585,7 @@ struct AIAssistEngineSettingsView: View {
                                     .font(.system(size: 14, design: .monospaced))
                                     .textInputAutocapitalization(.never)
                                     .autocorrectionDisabled()
+                                    .environment(\.layoutDirection, .leftToRight)
                                     .onChange(of: draftModel) { _, _ in
                                         manager.clearTestFeedback()
                                     }
@@ -690,8 +696,9 @@ struct AIAssistEngineSettingsView: View {
                 Text(String(localized: "仅保存"))
                     .font(.system(size: 14, weight: .semibold))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.82)
-                    .frame(maxWidth: .infinity)
+                    .minimumScaleFactor(0.75)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 6)
             }
             .buttonStyle(.bordered)
@@ -711,7 +718,8 @@ struct AIAssistEngineSettingsView: View {
                     Text(String(localized: "保存并测试"))
                         .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.82)
+                        .minimumScaleFactor(0.68)
+                        .allowsTightening(true)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
@@ -1083,9 +1091,11 @@ struct VoiceDictationEngineSettingsView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Text(selectedModeTitle)
+                                .font(.subheadline)
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.82)
+                                .minimumScaleFactor(0.68)
+                                .allowsTightening(true)
                             Image(systemName: "chevron.up.chevron.down")
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundColor(.secondary.opacity(0.75))
@@ -1198,6 +1208,7 @@ struct VoiceDictationEngineSettingsView: View {
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                            .environment(\.layoutDirection, .leftToRight)
                             .onChange(of: draftBaseURL) { _, _ in
                                 manager.clearTestFeedback()
                             }
@@ -1212,6 +1223,7 @@ struct VoiceDictationEngineSettingsView: View {
                             .font(.system(size: 13.5, design: .monospaced))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                            .environment(\.layoutDirection, .leftToRight)
                             .onChange(of: draftModel) { _, _ in
                                 manager.clearTestFeedback()
                             }
@@ -1299,6 +1311,7 @@ struct VoiceDictationEngineSettingsView: View {
                             .font(.system(size: 14, design: .monospaced))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                            .environment(\.layoutDirection, .leftToRight)
                             .onChange(of: draftApiKey) { _, _ in
                                 manager.clearTestFeedback()
                             }
@@ -1333,8 +1346,9 @@ struct VoiceDictationEngineSettingsView: View {
                             Text(String(localized: "仅保存"))
                                 .font(.system(size: 14, weight: .semibold))
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.82)
-                                .frame(maxWidth: .infinity)
+                                .minimumScaleFactor(0.75)
+                                .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
                         }
                         .buttonStyle(.bordered)
@@ -1354,7 +1368,8 @@ struct VoiceDictationEngineSettingsView: View {
                                 Text(String(localized: "保存并测试 STT"))
                                     .font(.system(size: 14, weight: .semibold))
                                     .lineLimit(1)
-                                    .minimumScaleFactor(0.82)
+                                    .minimumScaleFactor(0.66)
+                                    .allowsTightening(true)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)
@@ -1417,6 +1432,9 @@ struct VoiceDictationEngineSettingsView: View {
                     HStack(spacing: 8) {
                         Text(String(localized: "精修模型通道"))
                             .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .allowsTightening(true)
+                            .layoutPriority(1)
                         Spacer(minLength: 8)
                         Menu {
                             Button {
@@ -1441,6 +1459,8 @@ struct VoiceDictationEngineSettingsView: View {
                             HStack(spacing: 4) {
                                 Text(isCustomRefineMode ? String(localized: "独立模型") : String(localized: "复用 AI Assist"))
                                     .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
                                 Image(systemName: "chevron.up.chevron.down")
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundColor(.secondary.opacity(0.75))
@@ -1499,7 +1519,7 @@ struct VoiceDictationEngineSettingsView: View {
                         }
 
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Refine Base URL")
+                            Text(String(localized: "精修 Base URL"))
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                             TextField("https://api.deepseek.com/v1", text: $draftRefineBaseURL)
@@ -1507,6 +1527,7 @@ struct VoiceDictationEngineSettingsView: View {
                                 .keyboardType(.URL)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
+                                .environment(\.layoutDirection, .leftToRight)
                         }
                         .padding(.vertical, 2)
 
@@ -1518,6 +1539,7 @@ struct VoiceDictationEngineSettingsView: View {
                                 .font(.system(size: 13.5, design: .monospaced))
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
+                                .environment(\.layoutDirection, .leftToRight)
                         }
                         .padding(.vertical, 2)
 
@@ -1575,6 +1597,7 @@ struct VoiceDictationEngineSettingsView: View {
                                 .font(.system(size: 14, design: .monospaced))
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
+                                .environment(\.layoutDirection, .leftToRight)
 
                                 Button {
                                     revealRefineApiKey.toggle()
@@ -1597,7 +1620,7 @@ struct VoiceDictationEngineSettingsView: View {
                             Text(String(localized: "仅保存"))
                                 .font(.system(size: 14, weight: .semibold))
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.82)
+                                .minimumScaleFactor(0.75)
                                 .fixedSize(horizontal: true, vertical: false)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 6)
@@ -1619,7 +1642,8 @@ struct VoiceDictationEngineSettingsView: View {
                                 Text(String(localized: "保存并测试口语精修"))
                                     .font(.system(size: 14, weight: .semibold))
                                     .lineLimit(1)
-                                    .minimumScaleFactor(0.82)
+                                    .minimumScaleFactor(0.66)
+                                    .allowsTightening(true)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 6)

@@ -307,6 +307,7 @@ struct PrivacyPolicySheet: View {
                             Image(systemName: "arrow.up.right.square")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
+                                .flipsForRightToLeftLayoutDirection(true)
                         }
                     }
                     .accessibilityIdentifier("mgy_external_link_privacy_policy")

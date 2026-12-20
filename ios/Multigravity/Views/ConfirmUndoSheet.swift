@@ -34,6 +34,7 @@ public struct ConfirmUndoSheet: View {
                             Image(systemName: "arrow.uturn.backward.circle.fill")
                                 .font(.system(size: 24))
                                 .foregroundColor(.orange)
+                                .flipsForRightToLeftLayoutDirection(true)
                             
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("确定要撤回到该消息吗？")

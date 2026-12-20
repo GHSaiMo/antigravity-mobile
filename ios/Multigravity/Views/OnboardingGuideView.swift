@@ -388,6 +388,7 @@ public struct OnboardingGuideView: View {
                             Spacer()
                             Image(systemName: "arrow.up.right")
                                 .font(.system(size: 11.5))
+                                .flipsForRightToLeftLayoutDirection(true)
                         }
                         .foregroundColor(.blue)
                         .padding(.horizontal, 14)

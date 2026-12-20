@@ -55,142 +55,60 @@ public struct GuestShareControlBar: View {
                 return Color.indigo
             }()
 
-            HStack(spacing: 6) {
+            Group {
                 if expired {
-                    HStack(spacing: 5) {
-                        Image(systemName: "clock.badge.exclamationmark")
-                            .font(.system(size: 12, weight: .semibold))
-                        Text("已到期暂停")
-                            .font(.system(size: 12, weight: .semibold))
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .foregroundStyle(Color.orange)
-                    .padding(.horizontal, 9)
-                    .frame(height: 30)
-                    .background(Color.orange.opacity(0.16), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .stroke(Color.orange.opacity(0.36), lineWidth: 0.6)
-                    )
-
-                    Spacer(minLength: 4)
-
-                    Button {
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        onRenew()
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrow.clockwise")
-                                .font(.system(size: 11.5, weight: .bold))
-                            Text("一键延续 +2h")
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) {
+                            expiredBadge(fixed: true)
+                            Spacer(minLength: 4)
+                            renewButton(fixed: true)
+                            revokeButton(fixed: true)
                         }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 11)
-                        .frame(height: 30)
-                        .background(Color.indigo, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        HStack(spacing: 5) {
+                            expiredBadge(fixed: false)
+                            Spacer(minLength: 2)
+                            renewButton(fixed: false)
+                            revokeButton(fixed: false)
+                        }
+                        VStack(spacing: 6) {
+                            HStack(spacing: 6) {
+                                expiredBadge(fixed: false)
+                                Spacer(minLength: 4)
+                            }
+                            HStack(spacing: 6) {
+                                renewButton(fixed: false, fullWidth: true)
+                                revokeButton(fixed: false, fullWidth: true)
+                            }
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .disabled(isBusy)
-
-                    revokeButton
                 } else {
-                    // Left segmented capsule: ALWAYS surfaces current Agent permission + Collaborate/ReadOnly switch
-                    HStack(spacing: 2) {
-                        Button {
-                            if isRO {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                onSelectCollaborate()
-                            }
-                        } label: {
-                            HStack(spacing: 3.5) {
-                                Image(systemName: permIcon(perm))
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                Text(isRO ? permShortLabel(perm) : permCollabLabel(perm))
-                                    .font(.system(size: 12, weight: isRO ? .medium : .semibold))
-                                    .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
-                            }
-                            .foregroundStyle(isRO ? Color.secondary : .white)
-                            .padding(.horizontal, 8)
-                            .frame(height: 26)
-                            .background(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(isRO ? Color.clear : permActiveFill(perm))
-                            )
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) {
+                            modeSegmentedControl(isRO: isRO, perm: perm, fixed: true)
+                            countdownLabel(at: context.date)
+                            Spacer(minLength: 2)
+                            copyLinkButton(fixed: true)
+                            revokeButton(fixed: true)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(isBusy)
-
-                        Button {
-                            if !isRO {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                onSelectReadOnly()
-                            }
-                        } label: {
-                            HStack(spacing: 3) {
-                                if isRO {
-                                    Image(systemName: "eye.fill")
-                                        .font(.system(size: 10.5, weight: .semibold))
-                                }
-                                Text(isRO ? "仅围观" : "围观")
-                                    .font(.system(size: 12, weight: isRO ? .semibold : .medium))
-                                    .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
-                            }
-                            .foregroundStyle(isRO ? .white : Color.secondary)
-                            .padding(.horizontal, 8)
-                            .frame(height: 26)
-                            .background(
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(isRO ? Color.teal : Color.clear)
-                            )
+                        HStack(spacing: 4) {
+                            modeSegmentedControl(isRO: isRO, perm: perm, fixed: false)
+                            countdownLabel(at: context.date)
+                            Spacer(minLength: 2)
+                            copyLinkButton(fixed: false)
+                            revokeButton(fixed: false)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(isBusy)
+                        VStack(spacing: 6) {
+                            HStack(spacing: 6) {
+                                modeSegmentedControl(isRO: isRO, perm: perm, fixed: false)
+                                Spacer(minLength: 4)
+                                countdownLabel(at: context.date)
+                            }
+                            HStack(spacing: 6) {
+                                copyLinkButton(fixed: false, fullWidth: true)
+                                revokeButton(fixed: false, fullWidth: true)
+                            }
+                        }
                     }
-                    .padding(2)
-                    .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-
-                    Text(verbatim: share.formattedCountdown(at: context.date))
-                        .font(.system(size: 12, weight: .medium).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-
-                    Spacer(minLength: 2)
-
-                    // Equal-size sibling Copy Link button matching Revoke
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        onCopyLink()
-                        copiedRecently = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                            copiedRecently = false
-                        }
-                    } label: {
-                        Text(copiedRecently ? "✓ 已复制" : "复制链接")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(copiedRecently ? Color.green : Color.indigo)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .padding(.horizontal, 9.5)
-                            .frame(height: 30)
-                            .background(
-                                (copiedRecently ? Color.green : Color.indigo).opacity(0.20),
-                                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .stroke((copiedRecently ? Color.green : Color.indigo).opacity(0.45), lineWidth: 0.6)
-                            )
-                    }
-                    .buttonStyle(.plain)
-
-                    revokeButton
                 }
             }
             .padding(.horizontal, 9)
@@ -203,7 +121,150 @@ public struct GuestShareControlBar: View {
         }
     }
 
-    private var revokeButton: some View {
+    private func expiredBadge(fixed: Bool) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: "clock.badge.exclamationmark")
+                .font(.system(size: 12, weight: .semibold))
+            Text("已到期暂停")
+                .font(.system(size: 12, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .fixedSize(horizontal: fixed, vertical: false)
+        }
+        .foregroundStyle(Color.orange)
+        .padding(.horizontal, 9)
+        .frame(height: 30)
+        .background(Color.orange.opacity(0.16), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .stroke(Color.orange.opacity(0.36), lineWidth: 0.6)
+        )
+    }
+
+    private func renewButton(fixed: Bool, fullWidth: Bool = false) -> some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            onRenew()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 11.5, weight: .bold))
+                Text("一键延续 +2h")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .fixedSize(horizontal: fixed, vertical: false)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: fullWidth ? .infinity : nil)
+            .frame(height: 30)
+            .background(Color.indigo, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(isBusy)
+    }
+
+    private func modeSegmentedControl(isRO: Bool, perm: String, fixed: Bool) -> some View {
+        HStack(spacing: 2) {
+            Button {
+                if isRO {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    onSelectCollaborate()
+                }
+            } label: {
+                HStack(spacing: 3.5) {
+                    Image(systemName: permIcon(perm))
+                        .font(.system(size: 10.5, weight: .semibold))
+                    Text(isRO ? permShortLabel(perm) : permCollabLabel(perm))
+                        .font(.system(size: 12, weight: isRO ? .medium : .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.76)
+                        .fixedSize(horizontal: fixed, vertical: false)
+                }
+                .foregroundStyle(isRO ? Color.secondary : .white)
+                .padding(.horizontal, fixed ? 8 : 6.5)
+                .frame(height: 26)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(isRO ? Color.clear : permActiveFill(perm))
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(isBusy)
+
+            Button {
+                if !isRO {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    onSelectReadOnly()
+                }
+            } label: {
+                HStack(spacing: 3) {
+                    if isRO {
+                        Image(systemName: "eye.fill")
+                            .font(.system(size: 10.5, weight: .semibold))
+                    }
+                    Text(isRO ? "仅围观" : "围观")
+                        .font(.system(size: 12, weight: isRO ? .semibold : .medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.76)
+                        .fixedSize(horizontal: fixed, vertical: false)
+                }
+                .foregroundStyle(isRO ? .white : Color.secondary)
+                .padding(.horizontal, fixed ? 8 : 6.5)
+                .frame(height: 26)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(isRO ? Color.teal : Color.clear)
+                )
+            }
+            .buttonStyle(.plain)
+            .disabled(isBusy)
+        }
+        .padding(2)
+        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+
+    private func countdownLabel(at date: Date) -> some View {
+        Text(verbatim: share.formattedCountdown(at: date))
+            .font(.system(size: 12, weight: .medium).monospacedDigit())
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private func copyLinkButton(fixed: Bool, fullWidth: Bool = false) -> some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            onCopyLink()
+            copiedRecently = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                copiedRecently = false
+            }
+        } label: {
+            Text(copiedRecently ? "✓ 已复制" : "复制链接")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(copiedRecently ? Color.green : Color.indigo)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .fixedSize(horizontal: fixed, vertical: false)
+                .padding(.horizontal, fixed ? 9.5 : 7.5)
+                .frame(maxWidth: fullWidth ? .infinity : nil)
+                .frame(height: 30)
+                .background(
+                    (copiedRecently ? Color.green : Color.indigo).opacity(0.20),
+                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .stroke((copiedRecently ? Color.green : Color.indigo).opacity(0.45), lineWidth: 0.6)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func revokeButton(fixed: Bool, fullWidth: Bool = false) -> some View {
         Button {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             onRevoke()
@@ -212,8 +273,10 @@ public struct GuestShareControlBar: View {
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(Color.red)
                 .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 9.5)
+                .minimumScaleFactor(0.75)
+                .fixedSize(horizontal: fixed, vertical: false)
+                .padding(.horizontal, fixed ? 9.5 : 7.5)
+                .frame(maxWidth: fullWidth ? .infinity : nil)
                 .frame(height: 30)
                 .background(Color.red.opacity(0.16), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .overlay(
@@ -301,21 +364,22 @@ public struct GuestShareStartDivider: View {
 
     public var body: some View {
         HStack(spacing: 8) {
-            Rectangle().fill(tint.opacity(0.32)).frame(height: 0.8)
+            Rectangle().fill(tint.opacity(0.32)).frame(minWidth: 10, maxHeight: 0.8)
             HStack(spacing: 5) {
                 Image(systemName: iconName)
                     .font(.system(size: 10, weight: .semibold))
                 Text(text)
                     .font(.system(size: 11, weight: .medium))
                     .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .minimumScaleFactor(0.72)
             }
             .foregroundStyle(tint)
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .background(tint.opacity(0.13), in: Capsule())
             .overlay(Capsule().stroke(tint.opacity(0.32), lineWidth: 0.6))
-            Rectangle().fill(tint.opacity(0.32)).frame(height: 0.8)
+            .layoutPriority(1)
+            Rectangle().fill(tint.opacity(0.32)).frame(minWidth: 10, maxHeight: 0.8)
         }
         .padding(.horizontal, 14)
         .padding(.top, 10)
@@ -363,26 +427,43 @@ public struct GuestShareCreateModal: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("从此处分享对话")
                             .font(.system(size: 17, weight: .bold))
+                            .fixedSize(horizontal: false, vertical: true)
                         if prompt.fromTurnNumber > 0 {
-                            Text("仅对外展示第 \(prompt.fromTurnNumber) 轮及后续内容")
+                            Text(String(localized: "仅对外展示第 \(prompt.fromTurnNumber) 轮及后续内容", locale: AppUILanguage.westernDigitLocale))
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         } else {
                             Text("仅对外展示所选消息及后续内容")
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("授权有效时长")
-                            .font(.system(size: 13, weight: .semibold))
-                        Spacer()
-                        Text("到期自动暂停 · 可一键延续")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.secondary)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            Text("授权有效时长")
+                                .font(.system(size: 13, weight: .semibold))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                            Spacer(minLength: 6)
+                            Text("到期自动暂停 · 可一键延续")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("授权有效时长")
+                                .font(.system(size: 13, weight: .semibold))
+                            Text("到期自动暂停 · 可一键延续")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     HStack(spacing: 8) {
                         durationButton("30 分钟", seconds: 1800)
@@ -438,6 +519,10 @@ public struct GuestShareCreateModal: View {
                     } label: {
                         Text("取消")
                             .font(.system(size: 15, weight: .medium))
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.76)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 8)
                             .frame(maxWidth: .infinity)
                             .frame(height: 44)
                             .background(Color.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -455,8 +540,12 @@ public struct GuestShareCreateModal: View {
                             }
                             Text("创建并复制链接")
                                 .font(.system(size: 15, weight: .semibold))
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.76)
+                                .multilineTextAlignment(.center)
                         }
                         .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
                         .background(Color.indigo, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -487,7 +576,9 @@ public struct GuestShareCreateModal: View {
                 .font(.system(size: 12.5, weight: selected ? .semibold : .medium))
                 .foregroundStyle(selected ? .white : .primary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.85)
+                .minimumScaleFactor(0.62)
+                .allowsTightening(true)
+                .padding(.horizontal, 4)
                 .frame(maxWidth: .infinity)
                 .frame(height: 36)
                 .background(
@@ -542,9 +633,11 @@ public struct GuestShareRiskConfirmModal: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(isTurbo ? "高危警告 · 分享中开启「Turbo」？" : "公网分享中 · 切为「智能自动」？")
                             .font(.system(size: 16.5, weight: .bold))
+                            .fixedSize(horizontal: false, vertical: true)
                         Text(prompt.isReenablingCollaborate ? "恢复协作前的高权限二次确认" : "外链权限提权二次风险确认")
                             .font(.system(size: 12))
                             .foregroundStyle(accent)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
 
@@ -590,6 +683,10 @@ public struct GuestShareRiskConfirmModal: View {
                     } label: {
                         Text(prompt.isReenablingCollaborate ? "切回请求审批" : "保持请求审批")
                             .font(.system(size: 14.5, weight: .semibold))
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.74)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 8)
                             .frame(maxWidth: .infinity)
                             .frame(height: 44)
                             .background(Color.primary.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -603,6 +700,10 @@ public struct GuestShareRiskConfirmModal: View {
                         Text(isTurbo ? "知晓风险，开 Turbo" : "信任对方，切 Auto")
                             .font(.system(size: 14.5, weight: .semibold))
                             .foregroundStyle(.white)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.74)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 8)
                             .frame(maxWidth: .infinity)
                             .frame(height: 44)
                             .background(accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
