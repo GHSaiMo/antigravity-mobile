@@ -200,6 +200,22 @@ func (h *reactiveSummariesHub) IsLive() bool {
 	return h.live
 }
 
+func (h *reactiveSummariesHub) IsLocalCascade(id string) bool {
+	if id == "" {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.entriesByBackend == nil {
+		return false
+	}
+	if localMap := h.entriesByBackend[backendTypeLocal]; localMap != nil {
+		_, ok := localMap[id]
+		return ok
+	}
+	return false
+}
+
 func (h *reactiveSummariesHub) IsCloudCascade(id string) bool {
 	if id == "" {
 		return false

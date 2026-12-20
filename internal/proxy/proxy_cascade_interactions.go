@@ -592,6 +592,7 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 			Archived         *bool   `json:"archived,omitempty"`
 			Starred          *bool   `json:"starred,omitempty"`
 			ProjectID             *string `json:"projectId,omitempty"`
+			ProjectIDSnake        *string `json:"project_id,omitempty"`
 			PermissionPreset      *string `json:"permissionPreset,omitempty"`
 			PermissionPresetSnake *string `json:"permission_preset,omitempty"`
 		} `json:"annotations"`
@@ -674,11 +675,6 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 			p.invalidateAllTrajectories()
 		}
 
-		if payload.Annotations.ProjectID != nil {
-			p.invalidateProjectsListCache()
-			p.invalidateAllTrajectories()
-		}
-
 		var pendingPermPreset *string
 		if rawPermPreset != nil {
 			v := strings.TrimSpace(*rawPermPreset)
@@ -686,7 +682,40 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 		}
 
 		var effectiveReadViewTime time.Time
+		isTitleMutation := title != "" && title != "未命名会话"
 		isReadStateMutation := payload.Annotations.MarkedAsUnread != nil || strings.TrimSpace(payload.Annotations.LastUserViewTime) != ""
+		isProjectIDMutation := false
+		var canonicalProjectID string
+		rawProjectIDPtr := payload.Annotations.ProjectID
+		if rawProjectIDPtr == nil {
+			rawProjectIDPtr = payload.Annotations.ProjectIDSnake
+		}
+		if rawProjectIDPtr != nil {
+			rawPID := strings.TrimSpace(*rawProjectIDPtr)
+			if rawPID != "" {
+				isProjectIDMutation = true
+				canonicalProjectID, _ = normalizeMoveTargetProjectID(rawPID, false)
+			} else {
+				// Treat empty projectId:"" as a standalone move only when annotations carries no other keys.
+				var rawObj map[string]interface{}
+				if json.Unmarshal(bodyBytes, &rawObj) == nil && rawObj != nil {
+					if annObj, ok := rawObj["annotations"].(map[string]interface{}); ok && len(annObj) == 1 {
+						isProjectIDMutation = true
+						canonicalProjectID = outsideOfProjectID
+						if _, hasSnake := annObj["project_id"]; hasSnake && payload.Annotations.ProjectID == nil {
+							annObj["project_id"] = canonicalProjectID
+						} else {
+							annObj["projectId"] = canonicalProjectID
+						}
+						if rewritten, merr := json.Marshal(rawObj); merr == nil {
+							bodyBytes = rewritten
+						}
+						normalized := canonicalProjectID
+						payload.Annotations.ProjectID = &normalized
+					}
+				}
+			}
+		}
 		if strings.TrimSpace(payload.Annotations.LastUserViewTime) != "" &&
 			(payload.Annotations.MarkedAsUnread == nil || !*payload.Annotations.MarkedAsUnread) {
 			reqViewT, parseErr := parseTime(payload.Annotations.LastUserViewTime)
@@ -745,8 +774,7 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 		fwdReq.URL.RawPath = ""
 		fwdReq.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 		fwdReq.ContentLength = int64(len(bodyBytes))
-		isTitleMutation := title != "" && title != "未命名会话"
-		if pendingPermPreset != nil || isReadStateMutation || isTitleMutation {
+		if pendingPermPreset != nil || isReadStateMutation || isTitleMutation || isProjectIDMutation {
 			rw := newBufferedResponseWriter()
 			defer rw.release()
 			rp.ServeHTTP(rw, fwdReq)
@@ -790,8 +818,36 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 						invalidateAnnotationCache(cid)
 					}
 				}
+				if isProjectIDMutation {
+					p.invalidateProjectsCache()
+					p.invalidateAllTrajectories()
+					verifyState, localNotApplied := p.verifyProjectMoveBatchApplied(r.Context(), activeIDs, canonicalProjectID)
+					if verifyState == projectMoveNotApplied {
+						uiLang := resolveRequestUILang(r)
+						msg := localizedMoveProjectNotAppliedMsg(uiLang)
+						if localNotApplied {
+							msg = localizedLocalMoveProjectUnsupportedMsg(uiLang)
+						}
+						writeJSONStatus(w, http.StatusNotImplemented, map[string]interface{}{
+							"code":        "unimplemented",
+							"ok":          false,
+							"unsupported": true,
+							"message":     msg,
+							"error":       msg,
+						})
+						return
+					}
+					for _, cid := range activeIDs {
+						if cid == "" {
+							continue
+						}
+						MarkCascadeMutated(cid, 4*time.Second)
+						invalidateAnnotationCache(cid)
+						p.notifyStreamTouch(cid)
+					}
+				}
 				p.invalidateAllTrajectories()
-				if isReadStateMutation || isTitleMutation {
+				if isReadStateMutation || isTitleMutation || isProjectIDMutation {
 					p.notifyEnrichedListChanged()
 				}
 			}

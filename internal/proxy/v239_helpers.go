@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/i18n"
 )
 
 // ForkLineageRecord persists the parent conversation metadata for forked sessions
@@ -380,6 +381,264 @@ func extractTerminalStreamTitle(frameBody []byte) string {
 //   - GET|POST /gateway/remote/plugins (ListRemotePlugins / SetDefaultRemotePlugin / DisconnectRemotePlugin)
 // ---------------------------------------------------------------------------
 
+const outsideOfProjectID = "outside-of-project"
+
+type projectMoveVerifyState int
+
+const (
+	projectMoveVerified projectMoveVerifyState = iota
+	projectMoveNotApplied
+	projectMoveUnverifiable
+)
+
+// normalizeMoveTargetProjectID normalizes a target project ID for move-to-project operations,
+// aligning standalone requests ("", "outside-of-project", or standalone=true) to the canonical
+// Antigravity "outside-of-project" sentinel used by effectiveSummaryProjectID and trajectory enrichment.
+func normalizeMoveTargetProjectID(projectID string, standalone bool) (canonical string, isStandalone bool) {
+	pid := strings.TrimSpace(projectID)
+	if standalone || pid == "" || pid == outsideOfProjectID {
+		return outsideOfProjectID, true
+	}
+	return pid, false
+}
+
+func summaryHasNonCloudLocalWorkspace(sum upstreamTrajectorySummaryItem) bool {
+	if sum.TrajectoryMetadata != nil {
+		for _, u := range sum.TrajectoryMetadata.WorkspaceUris {
+			if strings.TrimSpace(u) != "" && !isCloudSandboxHomeURI(u) {
+				return true
+			}
+		}
+	}
+	for _, w := range sum.Workspaces {
+		if strings.TrimSpace(w.WorkspaceFolderAbsoluteUri) != "" && !isCloudSandboxHomeURI(w.WorkspaceFolderAbsoluteUri) {
+			return true
+		}
+	}
+	return false
+}
+
+// summaryMatchesTargetProjectID checks whether a fresh upstream trajectory summary reflects the
+// requested target projectId (or standalone "outside-of-project") using the same precedence as
+// effectiveSummaryProjectID and enrichRawTrajectoriesEntries.
+func summaryMatchesTargetProjectID(sum upstreamTrajectorySummaryItem, canonicalTargetPID string) bool {
+	canonicalTargetPID, wantStandalone := normalizeMoveTargetProjectID(canonicalTargetPID, false)
+	effPID, explicitOutside := effectiveSummaryProjectID(sum)
+	if wantStandalone {
+		if explicitOutside {
+			return true
+		}
+		if effPID != "" {
+			return false
+		}
+		return !summaryHasNonCloudLocalWorkspace(sum)
+	}
+	return !explicitOutside && effPID == canonicalTargetPID
+}
+
+func localizedLocalMoveProjectUnsupportedMsg(uiLang string) string {
+	return i18n.T20For(uiLang,
+		"当前 Antigravity 版本不支持将本地会话移至其他项目（仅云端会话支持调整归属项目）",
+		"目前 Antigravity 版本不支援將本機工作階段移至其他專案（僅雲端工作階段支援調整歸屬專案）",
+		"This Antigravity version does not support moving local conversations between projects (only cloud conversations can be moved).",
+		"現在の Antigravity バージョンではローカル会話を別プロジェクトへ移動できません（クラウド会話のみ対応）。",
+		"Bu Antigravity sürümü yerel sohbetlerin projeler arasında taşınmasını desteklemiyor (yalnızca bulut sohbetleri taşınabilir).",
+		"Phiên bản Antigravity hiện tại không hỗ trợ chuyển cuộc trò chuyện cục bộ sang dự án khác (chỉ hỗ trợ phiên đám mây).",
+		"현재 Antigravity 버전에서는 로컬 대화를 다른 프로젝트로 이동할 수 없습니다(클라우드 대화만 지원).",
+		"Esta versão do Antigravity não suporta mover conversas locais entre projetos (apenas conversas na nuvem).",
+		"Текущая версия Antigravity не поддерживает перенос локальных чатов между проектами (поддерживаются только облачные чаты).",
+		"Esta versión de Antigravity no admite mover conversaciones locales entre proyectos (solo conversaciones en la nube).",
+		"Diese Antigravity-Version unterstützt das Verschieben lokaler Unterhaltungen zwischen Projekten nicht (nur Cloud-Unterhaltungen).",
+		"Cette version d'Antigravity ne prend pas en charge le déplacement des conversations locales entre projets (uniquement les conversations cloud).",
+		"Versi Antigravity ini tidak mendukung pemindahan percakapan lokal antar proyek (hanya percakapan cloud).",
+		"Antigravity เวอร์ชันนี้ไม่รองรับการย้ายการสนทนาในเครื่องไปยังโปรเจกต์อื่น (รองรับเฉพาะการสนทนาบนคลาวด์)",
+		"Questa versione di Antigravity non supporta lo spostamento delle conversazioni locali tra progetti (solo conversazioni cloud).",
+		"Ta wersja Antigravity nie obsługuje przenoszenia lokalnych rozmów między projektami (obsługiwane są tylko rozmowy w chmurze).",
+		"لا يدعم إصدار Antigravity الحالي نقل المحادثات المحلية بين المشاريع (تتوفر هذه الميزة للمحادثات السحابية فقط).",
+		"Поточна версія Antigravity не підтримує переміщення локальних розмов між проєктами (підтримуються лише хмарні розмови).",
+		"גרסה זו של Antigravity אינה תומכת בהעברת שיחות מקומיות בין פרויקטים (נתמך עבור שיחות ענן בלבד).",
+		"Versi Antigravity ini tidak menyokong pemindahan perbualan setempat antara projek (hanya perbualan awan disokong).",
+	)
+}
+
+func localizedMoveProjectNotAppliedMsg(uiLang string) string {
+	return i18n.T20For(uiLang,
+		"上游未生效该会话的项目归属变更，当前版本可能不支持移动此类会话",
+		"上游未生效該工作階段的專案歸屬變更，目前版本可能不支援移動此類工作階段",
+		"Upstream did not apply the project change for this conversation; this host version may not support moving it.",
+		"プロジェクト移動がホスト側で反映されませんでした。現在のバージョンではこの会話の移動に対応していない可能性があります。",
+		"Proje değişikliği üst sunucu tarafından uygulanmadı; bu sürüm bu sohbetin taşınmasını desteklemiyor olabilir.",
+		"Máy chủ không áp dụng thay đổi dự án cho cuộc trò chuyện này; phiên bản hiện tại có thể không hỗ trợ di chuyển.",
+		"상위 호스트에서 프로젝트 이동이 반영되지 않았습니다. 현재 버전에서는 이 대화의 이동을 지원하지 않을 수 있습니다.",
+		"O host não aplicou a alteração de projeto para esta conversa; esta versão pode não suportar movê-la.",
+		"Изменение проекта не применилось на хосте; возможно, текущая версия не поддерживает перенос этого чата.",
+		"El host no aplicó el cambio de proyecto para esta conversación; es posible que esta versión no permita moverla.",
+		"Die Projektänderung wurde vom Host nicht übernommen; diese Version unterstützt das Verschieben möglicherweise nicht.",
+		"L'hôte n'a pas appliqué le changement de projet pour cette conversation ; cette version ne prend peut-être pas en charge ce déplacement.",
+		"Perubahan proyek tidak diterapkan oleh host; versi ini mungkin tidak mendukung pemindahan percakapan tersebut.",
+		"โฮสต์ไม่ได้บันทึกการเปลี่ยนโปรเจกต์ของการสนทนานี้ เวอร์ชันนี้อาจไม่รองรับการย้าย",
+		"L'host non ha applicato la modifica del progetto per questa conversazione; questa versione potrebbe non supportare lo spostamento.",
+		"Host nie zastosował zmiany projektu dla tej rozmowy; ta wersja może nie obsługiwać jej przenoszenia.",
+		"لم يطبّق المضيف تغيير المشروع لهذه المحادثة؛ قد لا يدعم هذا الإصدار نقلها.",
+		"Хост не застосував зміну проєкту для цієї розмови; можливо, ця версія не підтримує її переміщення.",
+		"המארח לא החיל את שינוי הפרויקט עבור שיחה זו; ייתכן שגרסה זו אינה תומכת בהעברתה.",
+		"Hos tidak menggunakan perubahan projek untuk perbualan ini; versi ini mungkin tidak menyokong pemindahannya.",
+	)
+}
+
+func (p *Proxy) hasLocalConversationBacking(cid string) bool {
+	if p == nil || cid == "" || !cascadeIDRe.MatchString(cid) {
+		return false
+	}
+	for _, base := range p.antigravityHomeCandidates() {
+		if hasBackingConversationFileOnDisk(filepath.Join(base, "conversations"), cid) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *Proxy) fetchFreshUpstreamTrajectorySummaries(ctx context.Context, port int, token string) (map[string]json.RawMessage, error) {
+	if p == nil || port <= 0 {
+		return nil, fmt.Errorf("upstream unavailable")
+	}
+	qctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	body, err := p.fetchAllTrajectoriesUpstream(qctx, port, token)
+	if err != nil {
+		return nil, err
+	}
+	var env struct {
+		TrajectorySummaries map[string]json.RawMessage `json:"trajectorySummaries"`
+	}
+	if err := json.Unmarshal(body, &env); err != nil {
+		return nil, err
+	}
+	return env.TrajectorySummaries, nil
+}
+
+func (p *Proxy) isKnownLocalCascade(ctx context.Context, cid string) bool {
+	if p == nil || cid == "" {
+		return false
+	}
+	if p.IsCloudCascade(cid) || p.IsRemoteControlCascade(cid) {
+		return false
+	}
+	if p.summariesHub.IsLocalCascade(cid) {
+		return true
+	}
+	if raw := p.LookupSummaryRaw(cid); len(raw) > 0 && !summaryJSONHasCloudFlag(raw) {
+		return true
+	}
+	if p.hasLocalConversationBacking(cid) {
+		return true
+	}
+	if port, token := p.ActiveUpstream(); port > 0 {
+		if summaries, err := p.fetchFreshUpstreamTrajectorySummaries(ctx, port, token); err == nil {
+			if raw, ok := summaries[cid]; ok && !summaryJSONHasCloudFlag(raw) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// verifyProjectMoveBatchApplied checks fresh upstream summaries (and local disk annotations) after a
+// 200 OK project-move RPC so Antigravity 2.42.0's silent stripping of annotations.project_id on local
+// conversations is caught rather than reported as success.
+func (p *Proxy) verifyProjectMoveBatchApplied(ctx context.Context, cascadeIDs []string, canonicalTargetPID string) (state projectMoveVerifyState, localNotApplied bool) {
+	if p == nil || len(cascadeIDs) == 0 {
+		return projectMoveUnverifiable, false
+	}
+	seen := make(map[string]bool, len(cascadeIDs))
+	uniqueIDs := make([]string, 0, len(cascadeIDs))
+	for _, id := range cascadeIDs {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		uniqueIDs = append(uniqueIDs, id)
+		invalidateAnnotationCache(id)
+	}
+	if len(uniqueIDs) == 0 {
+		return projectMoveUnverifiable, false
+	}
+
+	var freshSummaries map[string]json.RawMessage
+	var gatErr error
+	if port, token := p.ActiveUpstream(); port > 0 {
+		freshSummaries, gatErr = p.fetchFreshUpstreamTrajectorySummaries(ctx, port, token)
+	} else {
+		gatErr = fmt.Errorf("upstream unavailable")
+	}
+
+	annDirs := p.antigravityHomeCandidates()
+	anyVerified := false
+
+	for _, cid := range uniqueIDs {
+		isCloud := p.IsCloudCascade(cid)
+		isRC := !isCloud && p.IsRemoteControlCascade(cid)
+
+		if gatErr == nil && freshSummaries != nil {
+			if rawSum, ok := freshSummaries[cid]; ok {
+				if summaryJSONHasCloudFlag(rawSum) {
+					isCloud = true
+				}
+				var sum upstreamTrajectorySummaryItem
+				if json.Unmarshal(rawSum, &sum) == nil {
+					if summaryMatchesTargetProjectID(sum, canonicalTargetPID) {
+						anyVerified = true
+						continue
+					}
+					if !isCloud && !isRC {
+						annFields := readAnnotationFieldsInDirs(annDirs, cid)
+						if annFields.projectID != "" && annFields.projectID == canonicalTargetPID {
+							anyVerified = true
+							continue
+						}
+					}
+					return projectMoveNotApplied, !isCloud && !isRC
+				}
+			}
+		}
+
+		// Cloud / Remote Control summaries are delivered asynchronously via JetboxSubscribeToSummaries
+		// and do not appear in local GetAllCascadeTrajectories.
+		if isCloud || isRC {
+			if rawHub := p.summariesHub.LookupRaw(cid); len(rawHub) > 0 {
+				var sum upstreamTrajectorySummaryItem
+				if json.Unmarshal(rawHub, &sum) == nil && summaryMatchesTargetProjectID(sum, canonicalTargetPID) {
+					anyVerified = true
+				}
+			}
+			continue
+		}
+
+		annFields := readAnnotationFieldsInDirs(annDirs, cid)
+		if annFields.projectID != "" && annFields.projectID == canonicalTargetPID {
+			anyVerified = true
+			continue
+		}
+
+		if p.hasLocalConversationBacking(cid) {
+			if rawHub := p.summariesHub.LookupRaw(cid); len(rawHub) > 0 {
+				var sum upstreamTrajectorySummaryItem
+				if json.Unmarshal(rawHub, &sum) == nil && summaryMatchesTargetProjectID(sum, canonicalTargetPID) {
+					anyVerified = true
+					continue
+				}
+			}
+			return projectMoveNotApplied, true
+		}
+	}
+
+	if anyVerified {
+		return projectMoveVerified, false
+	}
+	return projectMoveUnverifiable, false
+}
+
 // HandleRemoteMoveProject serves POST /gateway/remote/move-project.
 func (p *Proxy) HandleRemoteMoveProject(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -405,88 +664,112 @@ func (p *Proxy) HandleRemoteMoveProject(w http.ResponseWriter, r *http.Request) 
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 
-	targetProjectID := strings.TrimSpace(req.ProjectID)
-	if req.Standalone {
-		targetProjectID = ""
-	} else if createName := strings.TrimSpace(req.CreateProjectName); createName != "" {
-		if known, present := p.hasUpstreamLSRPC("CreateProject"); known && !present {
-			writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": false, "unsupported": true})
-			return
-		}
-		cBody, cStatus, cErr := p.callUpstreamRPC(ctx, "CreateProject", map[string]interface{}{
-			"displayName": createName,
-			"name":        createName,
-		})
-		if cErr != nil {
-			writeRPCError(w, cStatus, cErr.Error())
-			return
-		}
-		if isUnimplementedRPCResponse(cStatus, cBody) {
-			writeJSONStatus(w, http.StatusOK, map[string]interface{}{
-				"ok":          false,
-				"unsupported": true,
-				"message":     extractConnectErrorMessage(cBody, "cloud project creation is unavailable on this host"),
+	rawProjectID := strings.TrimSpace(req.ProjectID)
+	if !req.Standalone && rawProjectID != "" && rawProjectID != outsideOfProjectID && strings.ContainsAny(rawProjectID, "\r\n\x00/\\") {
+		writeRPCError(w, http.StatusBadRequest, "invalid projectId")
+		return
+	}
+
+	targetProjectID := rawProjectID
+	if !req.Standalone {
+		if createName := strings.TrimSpace(req.CreateProjectName); createName != "" {
+			if known, present := p.hasUpstreamLSRPC("CreateProject"); known && !present {
+				writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": false, "unsupported": true})
+				return
+			}
+			cBody, cStatus, cErr := p.callUpstreamRPC(ctx, "CreateProject", map[string]interface{}{
+				"displayName": createName,
+				"name":        createName,
 			})
-			return
-		}
-		if cStatus != http.StatusOK {
-			writeRPCError(w, cStatus, extractConnectErrorMessage(cBody, strings.TrimSpace(string(cBody))))
-			return
-		}
-		var created map[string]interface{}
-		if json.Unmarshal(cBody, &created) == nil && created != nil {
-			if pid, ok := created["projectId"].(string); ok && strings.TrimSpace(pid) != "" {
-				targetProjectID = strings.TrimSpace(pid)
-			} else if pid, ok := created["id"].(string); ok && strings.TrimSpace(pid) != "" {
-				targetProjectID = strings.TrimSpace(pid)
-			} else if proj, ok := created["project"].(map[string]interface{}); ok {
-				if pid, ok := proj["id"].(string); ok && strings.TrimSpace(pid) != "" {
+			if cErr != nil {
+				writeRPCError(w, cStatus, cErr.Error())
+				return
+			}
+			if isUnimplementedRPCResponse(cStatus, cBody) {
+				writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+					"ok":          false,
+					"unsupported": true,
+					"message":     extractConnectErrorMessage(cBody, "cloud project creation is unavailable on this host"),
+				})
+				return
+			}
+			if cStatus != http.StatusOK {
+				writeRPCError(w, cStatus, extractConnectErrorMessage(cBody, strings.TrimSpace(string(cBody))))
+				return
+			}
+			targetProjectID = ""
+			var created map[string]interface{}
+			if json.Unmarshal(cBody, &created) == nil && created != nil {
+				if pid, ok := created["projectId"].(string); ok && strings.TrimSpace(pid) != "" {
 					targetProjectID = strings.TrimSpace(pid)
-				} else if pid, ok := proj["projectId"].(string); ok && strings.TrimSpace(pid) != "" {
+				} else if pid, ok := created["id"].(string); ok && strings.TrimSpace(pid) != "" {
 					targetProjectID = strings.TrimSpace(pid)
+				} else if proj, ok := created["project"].(map[string]interface{}); ok {
+					if pid, ok := proj["id"].(string); ok && strings.TrimSpace(pid) != "" {
+						targetProjectID = strings.TrimSpace(pid)
+					} else if pid, ok := proj["projectId"].(string); ok && strings.TrimSpace(pid) != "" {
+						targetProjectID = strings.TrimSpace(pid)
+					}
 				}
+			}
+			if targetProjectID == "" {
+				writeRPCError(w, http.StatusBadGateway, "upstream CreateProject did not return a projectId")
+				return
 			}
 		}
 	}
 
-	// Primary path: UpdateAgentRemoteSession for cloud/remote sessions.
+	canonicalTargetPID, isStandalone := normalizeMoveTargetProjectID(targetProjectID, req.Standalone)
+
+	// Primary path (Antigravity 2.40–2.42+): UpdateConversationAnnotations with annotations.projectId
+	// (cloudproxy.configPatch persists projectId for cloud sessions; UpdateAgentRemoteSession in 2.42
+	// is for multiplayer remote agent sessions and does not carry a projectId field).
 	var body []byte
 	var status int
 	var err error
-	usedMethod := "UpdateAgentRemoteSession"
-	if known, present := p.hasUpstreamLSRPC("UpdateAgentRemoteSession"); !known || present {
-		body, status, err = p.callUpstreamRPC(ctx, "UpdateAgentRemoteSession", map[string]interface{}{
-			"sessionId":      cid,
-			"conversationId": cid,
-			"cascadeId":      cid,
-			"projectId":      targetProjectID,
-			"standalone":     req.Standalone,
-		})
-	} else {
-		status = http.StatusNotImplemented
-	}
-
-	// Graceful fallback to UpdateConversationAnnotations if remote session RPC is unimplemented locally.
-	if err == nil && isUnimplementedRPCResponse(status, body) {
-		usedMethod = "UpdateConversationAnnotations"
+	usedMethod := "UpdateConversationAnnotations"
+	if known, present := p.hasUpstreamLSRPC("UpdateConversationAnnotations"); !known || present {
 		annPayload := map[string]interface{}{
 			"cascadeIds":       []string{cid},
 			"mergeAnnotations": true,
 			"annotations": map[string]interface{}{
-				"projectId": targetProjectID,
+				"projectId": canonicalTargetPID,
 			},
 		}
 		body, status, err = p.callUpstreamRPC(ctx, "UpdateConversationAnnotations", annPayload)
+	} else {
+		status = http.StatusNotImplemented
+	}
+
+	// Legacy fallback to UpdateAgentRemoteSession ONLY for non-local sessions when
+	// UpdateConversationAnnotations is absent/unimplemented (e.g. legacy 2.39 remote backends).
+	if err == nil && (status == http.StatusNotFound || isUnimplementedRPCResponse(status, body)) && !p.isKnownLocalCascade(ctx, cid) {
+		if known, present := p.hasUpstreamLSRPC("UpdateAgentRemoteSession"); !known || present {
+			usedMethod = "UpdateAgentRemoteSession"
+			remoteTargetPID := canonicalTargetPID
+			if isStandalone {
+				remoteTargetPID = ""
+			}
+			body, status, err = p.callUpstreamRPC(ctx, "UpdateAgentRemoteSession", map[string]interface{}{
+				"sessionId":      cid,
+				"conversationId": cid,
+				"cascadeId":      cid,
+				"projectId":      remoteTargetPID,
+				"standalone":     isStandalone,
+			})
+		}
 	}
 	if err != nil {
 		writeRPCError(w, status, err.Error())
 		return
 	}
-	if isUnimplementedRPCResponse(status, body) {
+	if isUnimplementedRPCResponse(status, body) || (status == http.StatusNotFound && usedMethod == "UpdateConversationAnnotations") {
+		msg := extractConnectErrorMessage(body, "move to project is unsupported on this Antigravity version")
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 			"ok":          false,
 			"unsupported": true,
-			"message":     extractConnectErrorMessage(body, "move to project is unsupported on this Antigravity version"),
+			"message":     msg,
+			"error":       msg,
 		})
 		return
 	}
@@ -497,14 +780,41 @@ func (p *Proxy) HandleRemoteMoveProject(w http.ResponseWriter, r *http.Request) 
 
 	p.invalidateAllTrajectories()
 	p.invalidateProjectsCache()
+
+	verifyState, localNotApplied := p.verifyProjectMoveBatchApplied(ctx, []string{cid}, canonicalTargetPID)
+	if verifyState == projectMoveNotApplied {
+		uiLang := resolveRequestUILang(r)
+		reason := "project_move_not_applied"
+		msg := localizedMoveProjectNotAppliedMsg(uiLang)
+		if localNotApplied {
+			reason = "local_move_unsupported"
+			msg = localizedLocalMoveProjectUnsupportedMsg(uiLang)
+		}
+		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+			"ok":          false,
+			"unsupported": true,
+			"cascadeId":   cid,
+			"projectId":   canonicalTargetPID,
+			"standalone":  isStandalone,
+			"method":      usedMethod,
+			"reason":      reason,
+			"message":     msg,
+			"error":       msg,
+		})
+		return
+	}
+
+	MarkCascadeMutated(cid, 4*time.Second)
 	p.notifyStreamTouch(cid)
+	p.notifyEnrichedListChanged()
 
 	writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 		"ok":         true,
 		"cascadeId":  cid,
-		"projectId":  targetProjectID,
-		"standalone": req.Standalone || targetProjectID == "",
+		"projectId":  canonicalTargetPID,
+		"standalone": isStandalone,
 		"method":     usedMethod,
+		"verified":   verifyState == projectMoveVerified,
 	})
 }
 

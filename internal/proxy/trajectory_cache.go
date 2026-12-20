@@ -102,6 +102,7 @@ type annotationFieldsCacheEntry struct {
 	lastUserViewTime    time.Time
 	hasMarkedAsUnread   bool
 	markedAsUnread      bool
+	projectID           string
 	fetchedAt           time.Time
 }
 
@@ -1159,6 +1160,9 @@ func readAnnotationFieldsInDirs(candidates []string, cascadeID string) annotatio
 				parsed.hasMarkedAsUnread = true
 				parsed.markedAsUnread = spans[len(spans)-1].val == "true"
 			}
+			if pid, ok := findPbtxtTopLevelStringField(s, "project_id"); ok {
+				parsed.projectID = strings.TrimSpace(pid)
+			}
 		}
 	}
 
@@ -1391,6 +1395,101 @@ func findPbtxtTopLevelFields(s, fieldName string, valPredicate func(string) bool
 		i++
 	}
 	return spans
+}
+
+// findPbtxtTopLevelStringField returns the last top-level quoted string value for `fieldName: "..."`
+// while ignoring nested blocks, quoted literals, and '#' comments.
+func findPbtxtTopLevelStringField(s, fieldName string) (string, bool) {
+	n := len(s)
+	depth := 0
+	var lastVal string
+	found := false
+	for i := 0; i < n; {
+		c := s[i]
+		if c == '"' || c == '\'' {
+			quote := c
+			i++
+			for i < n {
+				if s[i] == '\\' {
+					i += 2
+					continue
+				}
+				if s[i] == quote {
+					i++
+					break
+				}
+				i++
+			}
+			continue
+		}
+		if c == '#' {
+			for i < n && s[i] != '\n' {
+				i++
+			}
+			continue
+		}
+		switch c {
+		case '{', '[', '<':
+			depth++
+			i++
+			continue
+		case '}', ']', '>':
+			if depth > 0 {
+				depth--
+			}
+			i++
+			continue
+		}
+		if depth == 0 && isPbtxtIdentByte(c) {
+			identStart := i
+			for i < n && isPbtxtIdentByte(s[i]) {
+				i++
+			}
+			if s[identStart:i] != fieldName {
+				continue
+			}
+			j := i
+			for j < n && (s[j] == ' ' || s[j] == '\t') {
+				j++
+			}
+			if j >= n || s[j] != ':' {
+				continue
+			}
+			j++
+			for j < n && isPbtxtSpace(s[j]) {
+				j++
+			}
+			if j >= n || (s[j] != '"' && s[j] != '\'') {
+				i = j
+				continue
+			}
+			quote := s[j]
+			j++
+			valStart := j
+			closed := false
+			for j < n {
+				if s[j] == '\\' {
+					j += 2
+					continue
+				}
+				if s[j] == quote {
+					closed = true
+					break
+				}
+				j++
+			}
+			if closed {
+				lastVal = unquotePbtxtString(s[valStart:j])
+				found = true
+				i = j + 1
+			} else {
+				i = j
+			}
+			continue
+		}
+		i++
+	}
+	return lastVal, found
 }
 
 func replacePbtxtTopLevelField(s, fieldName string, valPredicate func(string) bool, replacement string) (string, bool) {

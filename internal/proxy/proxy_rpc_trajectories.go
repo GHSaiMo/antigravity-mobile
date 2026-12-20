@@ -604,10 +604,10 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 					h.i64(0)
 					h.u8(0)
 				}
-				// Always fold disk .pbtxt title into the per-ID signature (not only when !cs.hasTitle)
-				// so a Desktop rename written to annotations/<id>.pbtxt always invalidates perIDCache
-				// even when the upstream summary already had an auto-generated summary string.
+				// Always fold disk .pbtxt title and project_id into the per-ID signature
+				// so local annotation updates written to annotations/<id>.pbtxt always invalidate perIDCache.
 				h.str(annFields.title)
+				h.str(annFields.projectID)
 			}
 			if cs.permissionPreset == "" {
 				h.str(annFields.permissionPreset)
@@ -1080,27 +1080,6 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			}
 		}
 
-		meta, _ := s["trajectoryMetadata"].(map[string]interface{})
-		curPID, _ := meta["projectId"].(string)
-		annPID := ""
-		if annMap, ok := s["annotations"].(map[string]interface{}); ok {
-			if rawAnnPID, ok := annMap["projectId"].(string); ok {
-				annPID = strings.TrimSpace(rawAnnPID)
-			}
-		}
-		if annPID != "" {
-			curPID = annPID
-			if meta == nil {
-				meta = make(map[string]interface{})
-			}
-			meta["projectId"] = annPID
-			s["trajectoryMetadata"] = meta
-		}
-		var sourceMeta map[string]interface{}
-		if meta != nil {
-			sourceMeta, _ = meta["sourceMetadata"].(map[string]interface{})
-		}
-		wsURIs := extractSummaryWorkspaceURIsFast(s)
 		isCloud := isCloudSummaryMap(s) || p.IsCloudCascade(id)
 		if isCloud {
 			s["cloud"] = true
@@ -1115,6 +1094,37 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 				s["remoteControlHost"] = rcHost
 			}
 		}
+
+		meta, _ := s["trajectoryMetadata"].(map[string]interface{})
+		curPID, _ := meta["projectId"].(string)
+		annPID := ""
+		if annMap, ok := s["annotations"].(map[string]interface{}); ok {
+			if rawAnnPID, ok := annMap["projectId"].(string); ok {
+				annPID = strings.TrimSpace(rawAnnPID)
+			}
+		}
+		if annPID == "" && !isCloud && !isRC && annFields.projectID != "" {
+			annPID = annFields.projectID
+			annMap, _ := s["annotations"].(map[string]interface{})
+			if annMap == nil {
+				annMap = make(map[string]interface{})
+			}
+			annMap["projectId"] = annPID
+			s["annotations"] = annMap
+		}
+		if annPID != "" {
+			curPID = annPID
+			if meta == nil {
+				meta = make(map[string]interface{})
+			}
+			meta["projectId"] = annPID
+			s["trajectoryMetadata"] = meta
+		}
+		var sourceMeta map[string]interface{}
+		if meta != nil {
+			sourceMeta, _ = meta["sourceMetadata"].(map[string]interface{})
+		}
+		wsURIs := extractSummaryWorkspaceURIsFast(s)
 
 		// When a conversation was explicitly moved via annotations.projectId (Antigravity 2.40.0),
 		// honor the target project or outside-of-project instead of letting stale workspaceUris pull it back.

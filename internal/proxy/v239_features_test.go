@@ -1290,3 +1290,442 @@ func TestStandalonePromotedSideTrajectoryPreservesTitleAndAllowsRename(t *testin
 		t.Fatalf("expected 0 active side questions on parent for known standalone child, got %+v", sides)
 	}
 }
+
+func TestMoveProject_AGY242LocalStandaloneSilentNoOp(t *testing.T) {
+	testutil.TempHome(t)
+	const cid = "local-standalone-242"
+
+	var remoteSessionCalls int
+	var annCalls int
+	var lastAnnProjectID string
+
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/UpdateAgentRemoteSession"):
+			// Simulate a 200 no-op trap that previously prevented fallback to UpdateConversationAnnotations.
+			remoteSessionCalls++
+			_, _ = w.Write([]byte(`{}`))
+		case strings.HasSuffix(r.URL.Path, "/UpdateConversationAnnotations"):
+			annCalls++
+			var body struct {
+				Annotations struct {
+					ProjectID string `json:"projectId"`
+				} `json:"annotations"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			lastAnnProjectID = body.Annotations.ProjectID
+			// Antigravity 2.42.0 cortex.applyAnnotationUpdates unconditionally clears ProjectId = nil
+			// for local conversations and still responds with 200 OK {}.
+			_, _ = w.Write([]byte(`{}`))
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			_, _ = w.Write([]byte(`{"trajectorySummaries":{"` + cid + `":{"summary":"Standalone Local Chat","status":"CASCADE_RUN_STATUS_IDLE","trajectoryMetadata":{"projectId":"outside-of-project"}}}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	methods := loadRPCBaseline(t)
+	p.compat.setWithMethods("pid|2.42.0", evaluateCompatibility(methods, "2.42.0"), methods)
+
+	// 1. POST /gateway/remote/move-project must skip UpdateAgentRemoteSession, call UpdateConversationAnnotations,
+	// detect via fresh summary verification that the move did not persist, and return ok:false + unsupported:true.
+	reqMove := httptest.NewRequest(http.MethodPost, "/gateway/remote/move-project", strings.NewReader(`{"cascadeId":"`+cid+`","projectId":"proj-target-1"}`))
+	reqMove.Header.Set("Accept-Language", "zh-CN")
+	recMove := httptest.NewRecorder()
+	p.HandleRemoteMoveProject(recMove, reqMove)
+
+	if remoteSessionCalls != 0 {
+		t.Fatalf("expected UpdateAgentRemoteSession not to be called for local conversation, got %d calls", remoteSessionCalls)
+	}
+	if annCalls != 1 || lastAnnProjectID != "proj-target-1" {
+		t.Fatalf("expected 1 UpdateConversationAnnotations call with projectId=proj-target-1, got calls=%d projectId=%q", annCalls, lastAnnProjectID)
+	}
+	var moveResp map[string]interface{}
+	if err := json.Unmarshal(recMove.Body.Bytes(), &moveResp); err != nil {
+		t.Fatalf("decode move-project response: %v body=%s", err, recMove.Body.String())
+	}
+	if moveResp["ok"] != false || moveResp["unsupported"] != true || moveResp["reason"] != "local_move_unsupported" {
+		t.Fatalf("expected ok=false unsupported=true reason=local_move_unsupported, got %+v", moveResp)
+	}
+	if msg, _ := moveResp["message"].(string); !strings.Contains(msg, "本地会话") {
+		t.Fatalf("expected localized zh message explaining local move limitation, got %q", msg)
+	}
+
+	// 2. Direct ConnectRPC POST /api/.../UpdateConversationAnnotations (used by iOS, Android, and Web long-press)
+	// must also detect the AGY 2.42.0 silent drop and fail with HTTP 501 instead of returning 200 OK.
+	reqRPC := httptest.NewRequest(
+		http.MethodPost,
+		"/api/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations",
+		strings.NewReader(`{"cascadeIds":["`+cid+`"],"annotations":{"projectId":"proj-target-1"},"mergeAnnotations":true}`),
+	)
+	reqRPC.Header.Set("Accept-Language", "en-US")
+	recRPC := httptest.NewRecorder()
+	p.ServeHTTP(recRPC, reqRPC)
+
+	if recRPC.Code != http.StatusNotImplemented {
+		t.Fatalf("expected HTTP 501 when AGY 2.42.0 silently drops local annotations.projectId, got %d body=%s", recRPC.Code, recRPC.Body.String())
+	}
+	var rpcErr map[string]interface{}
+	if err := json.Unmarshal(recRPC.Body.Bytes(), &rpcErr); err != nil {
+		t.Fatalf("decode RPC error response: %v body=%s", err, recRPC.Body.String())
+	}
+	if rpcErr["code"] != "unimplemented" || rpcErr["ok"] != false || rpcErr["unsupported"] != true {
+		t.Fatalf("unexpected RPC error payload: %+v", rpcErr)
+	}
+	if msg, _ := rpcErr["message"].(string); !strings.Contains(strings.ToLower(msg), "local conversations") {
+		t.Fatalf("expected localized en message explaining local move limitation, got %q", msg)
+	}
+}
+
+func TestMoveProject_StandaloneSentinelAlignmentAndWorkspaceBoundSilentNoOp(t *testing.T) {
+	testutil.TempHome(t)
+	const cidInProj = "local-in-project-1"
+	const cidWsOnly = "local-ws-only-1"
+
+	var receivedProjectIDs []string
+
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/UpdateConversationAnnotations"):
+			var body struct {
+				Annotations struct {
+					ProjectID *string `json:"projectId"`
+				} `json:"annotations"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body.Annotations.ProjectID != nil {
+				receivedProjectIDs = append(receivedProjectIDs, *body.Annotations.ProjectID)
+			}
+			// Silent no-op (AGY 2.42.0 local behavior).
+			_, _ = w.Write([]byte(`{}`))
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			_, _ = w.Write([]byte(`{"trajectorySummaries":{
+				"` + cidInProj + `":{"summary":"In Project","status":"CASCADE_RUN_STATUS_IDLE","trajectoryMetadata":{"projectId":"proj-alpha","workspaceUris":["file:///tmp/alpha"]}},
+				"` + cidWsOnly + `":{"summary":"Workspace Bound","status":"CASCADE_RUN_STATUS_IDLE","trajectoryMetadata":{"workspaceUris":["file:///tmp/beta"]}}
+			}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	// 1. HandleRemoteMoveProject with standalone:true must send "outside-of-project" (not "") and catch no-op.
+	rec1 := httptest.NewRecorder()
+	p.HandleRemoteMoveProject(rec1, httptest.NewRequest(http.MethodPost, "/gateway/remote/move-project", strings.NewReader(`{"cascadeId":"`+cidInProj+`","standalone":true}`)))
+	if len(receivedProjectIDs) != 1 || receivedProjectIDs[0] != "outside-of-project" {
+		t.Fatalf("expected standalone move to send projectId=%q, got %v", "outside-of-project", receivedProjectIDs)
+	}
+	if !strings.Contains(rec1.Body.String(), `"ok":false`) || !strings.Contains(rec1.Body.String(), `"unsupported":true`) {
+		t.Fatalf("expected silent no-op on local project->standalone move to return ok:false unsupported:true, got %s", rec1.Body.String())
+	}
+
+	// 2. Pure UpdateConversationAnnotations with empty projectId:"" on workspace-bound local chat
+	// must normalize to "outside-of-project" and fail with 501 when upstream drops it.
+	rec2 := httptest.NewRecorder()
+	p.ServeHTTP(rec2, httptest.NewRequest(
+		http.MethodPost,
+		"/api/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations",
+		strings.NewReader(`{"cascadeIds":["`+cidWsOnly+`"],"annotations":{"projectId":""},"mergeAnnotations":true}`),
+	))
+	if len(receivedProjectIDs) != 2 || receivedProjectIDs[1] != "outside-of-project" {
+		t.Fatalf("expected pure empty projectId to normalize to %q, got %v", "outside-of-project", receivedProjectIDs)
+	}
+	if rec2.Code != http.StatusNotImplemented {
+		t.Fatalf("expected HTTP 501 when workspace-bound local chat fails to move outside-of-project, got %d body=%s", rec2.Code, rec2.Body.String())
+	}
+}
+
+func TestMoveProject_VerifiedPersistenceCloudDiskAndEdgeCases(t *testing.T) {
+	t.Run("local_persisted_in_upstream_summary_succeeds_and_verifies", func(t *testing.T) {
+		testutil.TempHome(t)
+		const cid = "local-supported-1"
+		curAnnPID := ""
+		remoteSessionCalls := 0
+
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/UpdateAgentRemoteSession"):
+				remoteSessionCalls++
+				_, _ = w.Write([]byte(`{}`))
+			case strings.HasSuffix(r.URL.Path, "/UpdateConversationAnnotations"):
+				var body struct {
+					Annotations struct {
+						ProjectID string `json:"projectId"`
+					} `json:"annotations"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				curAnnPID = body.Annotations.ProjectID
+				_, _ = w.Write([]byte(`{}`))
+			case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+				annJSON := `{}`
+				if curAnnPID != "" {
+					annJSON = `{"projectId":"` + curAnnPID + `"}`
+				}
+				_, _ = w.Write([]byte(`{"trajectorySummaries":{"` + cid + `":{"summary":"Movable Local","status":"CASCADE_RUN_STATUS_IDLE","annotations":` + annJSON + `,"trajectoryMetadata":{"projectId":"outside-of-project"}}}}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+
+		// Move standalone -> proj-beta
+		rec1 := httptest.NewRecorder()
+		p.HandleRemoteMoveProject(rec1, httptest.NewRequest(http.MethodPost, "/gateway/remote/move-project", strings.NewReader(`{"cascadeId":"`+cid+`","projectId":"proj-beta"}`)))
+		if remoteSessionCalls != 0 {
+			t.Fatalf("expected 0 UpdateAgentRemoteSession calls, got %d", remoteSessionCalls)
+		}
+		if rec1.Code != http.StatusOK || !strings.Contains(rec1.Body.String(), `"ok":true`) || !strings.Contains(rec1.Body.String(), `"verified":true`) {
+			t.Fatalf("expected verified ok:true, got %d body=%s", rec1.Code, rec1.Body.String())
+		}
+
+		// Move proj-beta -> standalone ("outside-of-project")
+		rec2 := httptest.NewRecorder()
+		p.HandleRemoteMoveProject(rec2, httptest.NewRequest(http.MethodPost, "/gateway/remote/move-project", strings.NewReader(`{"cascadeId":"`+cid+`","standalone":true}`)))
+		if rec2.Code != http.StatusOK || !strings.Contains(rec2.Body.String(), `"ok":true`) || !strings.Contains(rec2.Body.String(), `"projectId":"outside-of-project"`) || !strings.Contains(rec2.Body.String(), `"verified":true`) {
+			t.Fatalf("expected verified standalone ok:true, got %d body=%s", rec2.Code, rec2.Body.String())
+		}
+
+		// Direct UpdateConversationAnnotations RPC also succeeds when upstream persists the move.
+		rec3 := httptest.NewRecorder()
+		p.ServeHTTP(rec3, httptest.NewRequest(
+			http.MethodPost,
+			"/api/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations",
+			strings.NewReader(`{"cascadeIds":["`+cid+`"],"annotations":{"projectId":"proj-gamma"},"mergeAnnotations":true}`),
+		))
+		if rec3.Code != http.StatusOK {
+			t.Fatalf("expected HTTP 200 when upstream persists annotations.projectId, got %d body=%s", rec3.Code, rec3.Body.String())
+		}
+	})
+
+	t.Run("disk_pbtxt_project_id_parsed_verified_and_backfilled", func(t *testing.T) {
+		tmpHome := testutil.TempHome(t)
+		agDir := filepath.Join(tmpHome, ".gemini", "antigravity")
+		t.Setenv("ANTIGRAVITY_APP_DATA_DIR", agDir)
+		const cid = "local-disk-pbtxt-1"
+
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/UpdateConversationAnnotations"):
+				annPath := filepath.Join(agDir, "annotations", cid+".pbtxt")
+				if err := os.MkdirAll(filepath.Dir(annPath), 0o700); err != nil {
+					t.Fatalf("mkdir annotations: %v", err)
+				}
+				// Include a comment and nested block to verify top-level parser ignores them.
+				content := "# project_id: \"ignored-comment\"\nnested { project_id: \"ignored-nested\" }\ntitle: \"Disk Backfill\"\nproject_id: \"proj-disk-9\"\n"
+				if err := os.WriteFile(annPath, []byte(content), 0o600); err != nil {
+					t.Fatalf("write pbtxt: %v", err)
+				}
+				_, _ = w.Write([]byte(`{}`))
+			case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+				_, _ = w.Write([]byte(`{"trajectorySummaries":{"` + cid + `":{"summary":"Disk Backfill","status":"CASCADE_RUN_STATUS_IDLE","trajectoryMetadata":{"projectId":"outside-of-project"}}}}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+
+		rec := httptest.NewRecorder()
+		p.HandleRemoteMoveProject(rec, httptest.NewRequest(http.MethodPost, "/gateway/remote/move-project", strings.NewReader(`{"cascadeId":"`+cid+`","projectId":"proj-disk-9"}`)))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok":true`) || !strings.Contains(rec.Body.String(), `"verified":true`) {
+			t.Fatalf("expected disk .pbtxt project_id to verify move, got %d body=%s", rec.Code, rec.Body.String())
+		}
+
+		// Enriched trajectory list must backfill annotations.projectId from disk .pbtxt.
+		listRec := httptest.NewRecorder()
+		p.ServeHTTP(listRec, httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader(`{}`)))
+		if listRec.Code != http.StatusOK {
+			t.Fatalf("GetAllCascadeTrajectories failed: %d %s", listRec.Code, listRec.Body.String())
+		}
+		var listResp struct {
+			TrajectorySummaries map[string]struct {
+				Annotations struct {
+					ProjectID string `json:"projectId"`
+				} `json:"annotations"`
+				TrajectoryMetadata struct {
+					ProjectID string `json:"projectId"`
+				} `json:"trajectoryMetadata"`
+			} `json:"trajectorySummaries"`
+		}
+		if err := json.Unmarshal(listRec.Body.Bytes(), &listResp); err != nil {
+			t.Fatalf("decode GetAllCascadeTrajectories: %v", err)
+		}
+		got := listResp.TrajectorySummaries[cid]
+		if got.Annotations.ProjectID != "proj-disk-9" || got.TrajectoryMetadata.ProjectID != "proj-disk-9" {
+			t.Fatalf("expected disk project_id backfill proj-disk-9, got ann=%q meta=%q", got.Annotations.ProjectID, got.TrajectoryMetadata.ProjectID)
+		}
+	})
+
+	t.Run("cloud_conversation_move_succeeds_without_local_gat_entry", func(t *testing.T) {
+		testutil.TempHome(t)
+		const cid = "cloud-conv-242"
+		var sentPID string
+		var remoteSessionCalls int
+
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/UpdateAgentRemoteSession"):
+				remoteSessionCalls++
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"code":"invalid_argument","message":"agent_id is required"}`))
+			case strings.HasSuffix(r.URL.Path, "/UpdateConversationAnnotations"):
+				var body struct {
+					Annotations struct {
+						ProjectID string `json:"projectId"`
+					} `json:"annotations"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				sentPID = body.Annotations.ProjectID
+				_, _ = w.Write([]byte(`{}`))
+			case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+				// Real Antigravity GetAllCascadeTrajectories returns only local chats, not cloud chats.
+				_, _ = w.Write([]byte(`{"trajectorySummaries":{}}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		p.NoteCloudCascade(cid, backendTypeRemoteAICode)
+
+		rec := httptest.NewRecorder()
+		p.HandleRemoteMoveProject(rec, httptest.NewRequest(http.MethodPost, "/gateway/remote/move-project", strings.NewReader(`{"cascadeId":"`+cid+`","projectId":"cloud-proj-7"}`)))
+		if remoteSessionCalls != 0 {
+			t.Fatalf("expected cloud move to use UpdateConversationAnnotations first, got %d UpdateAgentRemoteSession calls", remoteSessionCalls)
+		}
+		if rec.Code != http.StatusOK || sentPID != "cloud-proj-7" || !strings.Contains(rec.Body.String(), `"ok":true`) {
+			t.Fatalf("expected cloud move ok:true with sentPID=cloud-proj-7, got %d sent=%q body=%s", rec.Code, sentPID, rec.Body.String())
+		}
+
+		// Cloud move to standalone sends outside-of-project and succeeds.
+		recStand := httptest.NewRecorder()
+		p.HandleRemoteMoveProject(recStand, httptest.NewRequest(http.MethodPost, "/gateway/remote/move-project", strings.NewReader(`{"cascadeId":"`+cid+`","standalone":true}`)))
+		if recStand.Code != http.StatusOK || sentPID != "outside-of-project" || !strings.Contains(recStand.Body.String(), `"ok":true`) {
+			t.Fatalf("expected cloud standalone move ok:true with outside-of-project, got %d sent=%q body=%s", recStand.Code, sentPID, recStand.Body.String())
+		}
+	})
+
+	t.Run("mixed_rename_with_empty_projectId_is_not_treated_as_failed_move", func(t *testing.T) {
+		testutil.TempHome(t)
+		const cid = "local-rename-mixed-1"
+
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/UpdateConversationAnnotations"):
+				_, _ = w.Write([]byte(`{}`))
+			case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+				_, _ = w.Write([]byte(`{"trajectorySummaries":{"` + cid + `":{"summary":"Renamed","status":"CASCADE_RUN_STATUS_IDLE","trajectoryMetadata":{"projectId":"proj-keep"}}}}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+
+		rec := httptest.NewRecorder()
+		p.ServeHTTP(rec, httptest.NewRequest(
+			http.MethodPost,
+			"/api/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations",
+			strings.NewReader(`{"cascadeIds":["`+cid+`"],"annotations":{"title":"Renamed","projectId":""},"mergeAnnotations":false}`),
+		))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("mixed rename with empty projectId should not be rejected, got %d body=%s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("local_unimplemented_annotations_does_not_fallback_to_remote_session", func(t *testing.T) {
+		tmpHome := testutil.TempHome(t)
+		agDir := filepath.Join(tmpHome, ".gemini", "antigravity")
+		t.Setenv("ANTIGRAVITY_APP_DATA_DIR", agDir)
+		const cid = "local-disk-only-1"
+		convPath := filepath.Join(agDir, "conversations", cid+".db")
+		if err := os.MkdirAll(filepath.Dir(convPath), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(convPath, []byte("sqlite"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		remoteSessionCalls := 0
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/UpdateConversationAnnotations"):
+				w.WriteHeader(http.StatusNotImplemented)
+				_, _ = w.Write([]byte(`{"code":"unimplemented","message":"not supported"}`))
+			case strings.HasSuffix(r.URL.Path, "/UpdateAgentRemoteSession"):
+				remoteSessionCalls++
+				_, _ = w.Write([]byte(`{"ok":true}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+
+		rec := httptest.NewRecorder()
+		p.HandleRemoteMoveProject(rec, httptest.NewRequest(http.MethodPost, "/gateway/remote/move-project", strings.NewReader(`{"cascadeId":"`+cid+`","projectId":"proj-1"}`)))
+		if remoteSessionCalls != 0 {
+			t.Fatalf("known local conversation must not fall back to UpdateAgentRemoteSession, got %d calls", remoteSessionCalls)
+		}
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok":false`) || !strings.Contains(rec.Body.String(), `"unsupported":true`) {
+			t.Fatalf("expected graceful unsupported response, got %d body=%s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("create_project_without_id_fails_instead_of_moving_standalone", func(t *testing.T) {
+		testutil.TempHome(t)
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if strings.HasSuffix(r.URL.Path, "/CreateProject") {
+				_, _ = w.Write([]byte(`{}`))
+				return
+			}
+			http.NotFound(w, r)
+		})
+		rec := httptest.NewRecorder()
+		p.HandleRemoteMoveProject(rec, httptest.NewRequest(http.MethodPost, "/gateway/remote/move-project", strings.NewReader(`{"cascadeId":"c-create-1","createProjectName":"New Cloud Proj"}`)))
+		if rec.Code != http.StatusBadGateway {
+			t.Fatalf("expected 502 when CreateProject returns no id, got %d body=%s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("cold_local_conversation_on_disk_catches_silent_drop", func(t *testing.T) {
+		tmpHome := testutil.TempHome(t)
+		agDir := filepath.Join(tmpHome, ".gemini", "antigravity")
+		t.Setenv("ANTIGRAVITY_APP_DATA_DIR", agDir)
+		const cid = "local-cold-disk-1"
+		convPath := filepath.Join(agDir, "conversations", cid+".db")
+		if err := os.MkdirAll(filepath.Dir(convPath), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(convPath, []byte("sqlite"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/UpdateConversationAnnotations"):
+				// Silent 200 OK without writing project_id to .pbtxt
+				_, _ = w.Write([]byte(`{}`))
+			case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+				// Cold conversation not loaded in RAM list
+				_, _ = w.Write([]byte(`{"trajectorySummaries":{}}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+
+		recMove := httptest.NewRecorder()
+		p.HandleRemoteMoveProject(recMove, httptest.NewRequest(http.MethodPost, "/gateway/remote/move-project", strings.NewReader(`{"cascadeId":"`+cid+`","projectId":"proj-target-2"}`)))
+		if !strings.Contains(recMove.Body.String(), `"ok":false`) || !strings.Contains(recMove.Body.String(), `"local_move_unsupported"`) {
+			t.Fatalf("expected cold local conversation silent drop to report local_move_unsupported, got %s", recMove.Body.String())
+		}
+
+		recRPC := httptest.NewRecorder()
+		p.ServeHTTP(recRPC, httptest.NewRequest(
+			http.MethodPost,
+			"/api/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations",
+			strings.NewReader(`{"cascadeIds":["`+cid+`"],"annotations":{"projectId":"proj-target-2"},"mergeAnnotations":true}`),
+		))
+		if recRPC.Code != http.StatusNotImplemented {
+			t.Fatalf("expected HTTP 501 for cold local conversation silent drop, got %d body=%s", recRPC.Code, recRPC.Body.String())
+		}
+	})
+}
