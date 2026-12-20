@@ -1348,7 +1348,18 @@ func isSingleNodeAIAssistPrefsPatch(rawKeys map[string]json.RawMessage) bool {
 			strings.EqualFold(k, "nextPromptEngineMode"),
 			strings.EqualFold(k, "nextPromptCustomBaseUrl"),
 			strings.EqualFold(k, "nextPromptCustomModel"),
-			strings.EqualFold(k, "nextPromptCustomApiKey"):
+			strings.EqualFold(k, "nextPromptCustomApiKey"),
+			strings.EqualFold(k, "dictationEngineMode"),
+			strings.EqualFold(k, "dictationBaseUrl"),
+			strings.EqualFold(k, "dictationModel"),
+			strings.EqualFold(k, "dictationLanguage"),
+			strings.EqualFold(k, "dictationApiKey"),
+			strings.EqualFold(k, "dictationPrompt"),
+			strings.EqualFold(k, "dictationRefineEnabled"),
+			strings.EqualFold(k, "dictationRefineEngineMode"),
+			strings.EqualFold(k, "dictationRefineBaseUrl"),
+			strings.EqualFold(k, "dictationRefineModel"),
+			strings.EqualFold(k, "dictationRefineApiKey"):
 			trimmed := bytes.TrimSpace(v)
 			if len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
 				return true

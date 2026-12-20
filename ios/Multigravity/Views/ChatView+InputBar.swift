@@ -297,6 +297,7 @@ extension ChatView {
                 initialText: viewModel.inputText,
                 triggerSource: source,
                 isHoldToTalk: isHoldToTalk,
+                readCurrentText: { viewModel.inputText },
                 onTranscriptUpdate: { fullText in
                     viewModel.inputText = fullText
                 },

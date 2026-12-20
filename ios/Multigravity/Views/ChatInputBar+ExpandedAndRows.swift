@@ -769,13 +769,16 @@ struct ChatClassicInputTextAndSendRow: View {
                                 dictationManager.cancel()
                             } else if settings.dictationHoldToTalkAutoSend {
                                 Task {
-                                    let finalText = await dictationManager.stopAndFlush(timeoutSeconds: 15.0)
-                                    let trimmed = finalText.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    if dictationManager.didReceiveTranscriptInSession && !trimmed.isEmpty {
+                                    let result = await dictationManager.stopAndFlushResult(timeoutSeconds: 15.0)
+                                    let trimmed = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    if result.canAutoSend {
                                         viewModel.inputText = trimmed
                                         suppressDraftTextBox = false
                                         stayInTextEditor = false
                                         onSend()
+                                    } else if !trimmed.isEmpty {
+                                        suppressDraftTextBox = false
+                                        stayInTextEditor = true
                                     }
                                 }
                             } else {
@@ -1043,13 +1046,16 @@ struct ChatFloatingInputTextRow: View {
                                 dictationManager.cancel()
                             } else if settings.dictationHoldToTalkAutoSend {
                                 Task {
-                                    let finalText = await dictationManager.stopAndFlush(timeoutSeconds: 15.0)
-                                    let trimmed = finalText.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    if dictationManager.didReceiveTranscriptInSession && !trimmed.isEmpty {
+                                    let result = await dictationManager.stopAndFlushResult(timeoutSeconds: 15.0)
+                                    let trimmed = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    if result.canAutoSend {
                                         viewModel.inputText = trimmed
                                         suppressDraftTextBox = false
                                         stayInTextEditor = false
                                         onSend()
+                                    } else if !trimmed.isEmpty {
+                                        suppressDraftTextBox = false
+                                        stayInTextEditor = true
                                     }
                                 }
                             } else {

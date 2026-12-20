@@ -885,6 +885,7 @@
         dictationRefineModel: typeof data.prefs.dictationRefineModel === "string"
           ? data.prefs.dictationRefineModel
           : "",
+        dictationTrailingPunctuation: Boolean(data.prefs.dictationTrailingPunctuation),
       };
     }
     aiAssistState.engineSchemaVersion = Number(data.engineSchemaVersion) || 1;

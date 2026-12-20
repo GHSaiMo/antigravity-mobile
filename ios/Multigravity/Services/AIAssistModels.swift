@@ -153,6 +153,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
     public var dictationRefineEngineMode: String?
     public var dictationRefineBaseUrl: String?
     public var dictationRefineModel: String?
+    public var dictationTrailingPunctuation: Bool
 
     public static let defaultValue = AIAssistPrefsPayload(
         titleTranslateEnabled: false,
@@ -186,7 +187,8 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         dictationRefineEnabled: false,
         dictationRefineEngineMode: nil,
         dictationRefineBaseUrl: nil,
-        dictationRefineModel: nil
+        dictationRefineModel: nil,
+        dictationTrailingPunctuation: false
     )
 
     public init(
@@ -221,7 +223,8 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         dictationRefineEnabled: Bool? = false,
         dictationRefineEngineMode: String? = nil,
         dictationRefineBaseUrl: String? = nil,
-        dictationRefineModel: String? = nil
+        dictationRefineModel: String? = nil,
+        dictationTrailingPunctuation: Bool = false
     ) {
         self.titleTranslateEnabled = titleTranslateEnabled
         self.titleTranslateLang = titleTranslateLang
@@ -255,6 +258,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.dictationRefineEngineMode = dictationRefineEngineMode
         self.dictationRefineBaseUrl = dictationRefineBaseUrl
         self.dictationRefineModel = dictationRefineModel
+        self.dictationTrailingPunctuation = dictationTrailingPunctuation
     }
 
     enum CodingKeys: String, CodingKey {
@@ -268,6 +272,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         case nextPromptEngineMode, nextPromptCustomBaseUrl, nextPromptCustomModel
         case dictationEngineMode, dictationBaseUrl, dictationModel, dictationLanguage
         case dictationPrompt, dictationRefineEnabled, dictationRefineEngineMode, dictationRefineBaseUrl, dictationRefineModel
+        case dictationTrailingPunctuation
     }
 
     public init(from decoder: Decoder) throws {
@@ -304,6 +309,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.dictationRefineEngineMode = try c.decodeIfPresent(String.self, forKey: .dictationRefineEngineMode)
         self.dictationRefineBaseUrl = try c.decodeIfPresent(String.self, forKey: .dictationRefineBaseUrl)
         self.dictationRefineModel = try c.decodeIfPresent(String.self, forKey: .dictationRefineModel)
+        self.dictationTrailingPunctuation = try c.decodeIfPresent(Bool.self, forKey: .dictationTrailingPunctuation) ?? false
     }
 
     public var isCustomDictationRefineMode: Bool {

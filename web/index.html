@@ -1559,6 +1559,17 @@
             </div>
             <div id="settings-ai-stt-refine-footer" class="settings-note" style="margin: 8px 4px 12px;" data-i18n-skip="1">原生听写与自定义 STT 均可使用。开启后，松手定稿时对整段语音统一精修一次（去口癖、补标点、按热词纠偏）；关闭时零额外延迟，超时或报错会自动无损回退原转写。</div>
 
+            <div class="quota-section-header" style="margin: 12px 4px 6px;">末尾标点</div>
+            <div class="ios-grouped-section compact-subpanel">
+              <label class="ios-cell between compact-subcell-page" for="settings-ai-stt-trailing-punctuation" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label">保留末尾标点</span>
+                  <span class="compact-subdesc">默认关闭：自动去掉识别结果末尾的标点；继续说话接续上一句时，若前文末尾无标点会自动补齐。</span>
+                </div>
+                <input type="checkbox" id="settings-ai-stt-trailing-punctuation" class="ios-switch-input" />
+              </label>
+            </div>
+
             <div id="ai-stt-test-banner" class="ai-engine-test-banner hidden" role="status" data-i18n-skip="1"></div>
           </div>
           <div id="settings-sub-permissions" class="hidden">

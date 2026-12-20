@@ -866,6 +866,13 @@ extension AIAssistManager {
         await patchPrefs(optimistic: next, previous: prev, body: ["postCompactRehydrateEnabled": enabled])
     }
 
+    public func setDictationTrailingPunctuation(_ enabled: Bool) async {
+        let prev = prefs
+        var next = prefs
+        next.dictationTrailingPunctuation = enabled
+        await patchPrefs(optimistic: next, previous: prev, body: ["dictationTrailingPunctuation": enabled])
+    }
+
     public func setPostCompactRehydrateScope(_ scope: String, paths: [String]) async {
         let normalized = (scope == "include" || scope == "exclude") ? scope : "all"
         if !isFlushingRehydrateScope {

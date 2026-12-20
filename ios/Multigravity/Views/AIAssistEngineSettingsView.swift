@@ -1644,6 +1644,24 @@ struct VoiceDictationEngineSettingsView: View {
                     }
                 }
             }
+
+            Section(
+                header: Text(String(localized: "末尾标点")),
+                footer: Text(String(localized: "默认关闭：自动去掉识别结果末尾的标点；若继续说话接续上一句，检测到前文末尾无标点时会自动补齐。"))
+            ) {
+                Toggle(
+                    String(localized: "保留末尾标点"),
+                    isOn: Binding(
+                        get: { manager.prefs.dictationTrailingPunctuation },
+                        set: { newVal in
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            Task { await manager.setDictationTrailingPunctuation(newVal) }
+                        }
+                    )
+                )
+                .tint(.indigo)
+                .disabled(settings.isDemoMode)
+            }
         }
         .navigationTitle(String(localized: "语音识别引擎"))
         .navigationBarTitleDisplayMode(.inline)

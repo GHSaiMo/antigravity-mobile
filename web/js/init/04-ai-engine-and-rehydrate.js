@@ -1164,6 +1164,11 @@
       refineFooter.textContent = t("原生听写与自定义 STT 均可使用。开启后，松手定稿时对整段语音统一精修一次（去口癖、补标点、按热词纠偏）；关闭时零额外延迟，超时或报错会自动无损回退原转写。");
     }
 
+    const trailingPunctToggle = document.getElementById("settings-ai-stt-trailing-punctuation");
+    if (trailingPunctToggle) {
+      trailingPunctToggle.checked = Boolean(aiAssistState.prefs.dictationTrailingPunctuation);
+    }
+
     const banner = document.getElementById("ai-stt-test-banner");
     if (banner) {
       if (draft.feedbackMsg) {
@@ -1250,6 +1255,9 @@
     },
     isVoiceSummaryTranslateActive() {
       return isVoiceSummaryTranslateActiveWeb();
+    },
+    isDictationTrailingPunctuationEnabled() {
+      return Boolean(aiAssistState.prefs.dictationTrailingPunctuation);
     },
     getCachedVoiceSummary(rawText) {
       return getCachedVoiceSummaryWeb(rawText);

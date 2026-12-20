@@ -729,6 +729,7 @@
       dictationRefineEngineMode: "",
       dictationRefineBaseUrl: "",
       dictationRefineModel: "",
+      dictationTrailingPunctuation: false,
     },
     engineSchemaVersion: 2,
     modelName: "",
