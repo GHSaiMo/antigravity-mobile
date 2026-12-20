@@ -628,10 +628,19 @@ extension ChatView {
                                 viewModel.cancelDocumentDownload()
                             }
 
-                        VStack(spacing: 12) {
+                        VStack(spacing: 10) {
                             Text("正在下载文件")
                                 .font(.system(size: 14, weight: .medium))
                                 .foregroundColor(.primary)
+
+                            if !viewModel.downloadingDocumentName.isEmpty {
+                                Text(viewModel.downloadingDocumentName)
+                                    .font(.system(size: 12))
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .frame(maxWidth: 200)
+                            }
 
                             ZStack {
                                 if viewModel.downloadBytesTotal > 0 {
@@ -645,7 +654,19 @@ extension ChatView {
                                         .tint(.accentColor)
                                 }
                             }
-                            .frame(width: 150, height: 4)
+                            .frame(width: 170, height: 4)
+                            .padding(.top, 2)
+
+                            Button {
+                                viewModel.cancelDocumentDownload()
+                            } label: {
+                                Text("取消")
+                                    .font(.system(size: 13.5, weight: .medium))
+                                    .foregroundColor(.secondary)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 5)
+                            }
+                            .buttonStyle(.plain)
                         }
                         .padding(.horizontal, 24)
                         .padding(.vertical, 16)

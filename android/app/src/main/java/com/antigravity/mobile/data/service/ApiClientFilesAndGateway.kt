@@ -111,7 +111,10 @@ internal suspend fun ApiClient.downloadFileConditionalImpl(
             }
             .build()
 
-        val call = client.newCall(request)
+        // Use a dedicated 60s read/write timeout (aligned with iOS) rather than the default 30s
+        // API client so slow relay/E2EE file fetches are not cut off prematurely while genuine
+        // stalls still surface a clear timeout error promptly.
+        val call = clientWithTimeoutSeconds(60L).newCall(request)
         val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
             if (cause != null) {
                 try {

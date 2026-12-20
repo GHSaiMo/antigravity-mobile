@@ -99,6 +99,12 @@ enum class MessageDeliveryStatus {
     CONFIRMING
 }
 
+data class FailedDocumentDownload(
+    val uri: String,
+    val fileName: String,
+    val displayTitle: String
+)
+
 data class ChatUiState(
     val cascadeId: String = "",
     val title: String = "会话详情".loc,
@@ -151,6 +157,7 @@ data class ChatUiState(
     val isDownloadingDocument: Boolean = false,
     val downloadingDocumentName: String = "",
     val downloadProgress: Float = 0f,
+    val failedDocumentDownload: FailedDocumentDownload? = null,
     val previewDocumentFile: java.io.File? = null,
     val previewDocumentTitle: String = "",
     val weChatArchiveItem: WeChatArchiveSessionItem? = null,
@@ -1076,7 +1083,24 @@ class ChatViewModel(
         documentDownloadJob?.cancel()
         documentDownloadJob = null
         _documentDownloadProgress.value = 0f
-        _uiState.value = _uiState.value.copy(isDownloadingDocument = false, downloadProgress = 0f)
+        _uiState.value = _uiState.value.copy(
+            isDownloadingDocument = false,
+            downloadProgress = 0f,
+            failedDocumentDownload = null
+        )
+    }
+
+    fun retryFailedDocumentDownload() {
+        val failed = _uiState.value.failedDocumentDownload ?: return
+        _uiState.value = _uiState.value.copy(
+            errorMessage = null,
+            failedDocumentDownload = null
+        )
+        downloadAndPreviewDocument(
+            uri = failed.uri,
+            fileName = failed.fileName,
+            displayTitle = failed.displayTitle
+        )
     }
 
     // MARK: - Revert / Undo Operations
@@ -1107,7 +1131,10 @@ class ChatViewModel(
     }
 
     fun clearError() {
-        _uiState.value = _uiState.value.copy(errorMessage = null)
+        _uiState.value = _uiState.value.copy(
+            errorMessage = null,
+            failedDocumentDownload = null
+        )
     }
 
     suspend fun runLinkProbe(): List<com.antigravity.mobile.data.service.DiagnosticHopResult> {

@@ -801,11 +801,18 @@ public final class ChatViewModel {
     }
     public var isSending: Bool = false
     public var viewingMarkdownFile: MarkdownFileViewerData? = nil
+    public struct FailedDocumentDownload: Equatable, Sendable {
+        public let uri: String
+        public let fileName: String
+        public let isHTML: Bool
+    }
+
     public var isDownloadingDocument: Bool = false
     public var downloadingDocumentName: String = ""
     public var downloadProgress: Double = 0.0
     public var downloadBytesWritten: Int64 = 0
     public var downloadBytesTotal: Int64 = 0
+    public var failedDocumentDownload: FailedDocumentDownload? = nil
     var documentDownloadTask: Task<Void, Never>? = nil
     var activeDocumentDownloadID: UUID? = nil
     public var quickLookURL: URL? = nil

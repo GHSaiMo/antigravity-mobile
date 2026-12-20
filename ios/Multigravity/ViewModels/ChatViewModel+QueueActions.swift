@@ -1130,6 +1130,10 @@ extension ChatViewModel {
         documentDownloadTask?.cancel()
         documentDownloadTask = nil
         activeDocumentDownloadID = nil
+        if failedDocumentDownload != nil {
+            failedDocumentDownload = nil
+            errorMessage = nil
+        }
         
         // 0. Fast-path: Only open a local file directly if it is a regular file strictly contained
         // inside trusted app-owned preview/staging directories (prevents untrusted chat links from
@@ -1227,6 +1231,7 @@ extension ChatViewModel {
                 guard !Task.isCancelled, self.activeDocumentDownloadID == downloadID else { return }
                 self.activeDocumentDownloadID = nil
                 self.documentDownloadTask = nil
+                self.failedDocumentDownload = nil
                 revealOverlayTask?.cancel()
                 
                 withAnimation(.easeInOut(duration: 0.15)) {
@@ -1246,6 +1251,7 @@ extension ChatViewModel {
                 self.documentDownloadTask = nil
                 revealOverlayTask?.cancel()
                 self.isDownloadingDocument = false
+                self.failedDocumentDownload = FailedDocumentDownload(uri: uri, fileName: fileName, isHTML: isHTML)
                 self.errorMessage = String(localized: "下载文档失败: \(error.localizedDescription)")
             }
         }
@@ -1256,9 +1262,18 @@ extension ChatViewModel {
         activeDocumentDownloadID = nil
         documentDownloadTask?.cancel()
         documentDownloadTask = nil
+        failedDocumentDownload = nil
         withAnimation(.easeInOut(duration: 0.15)) {
             self.isDownloadingDocument = false
         }
+    }
+
+    @MainActor
+    public func retryFailedDocumentDownload() {
+        guard let failed = failedDocumentDownload else { return }
+        failedDocumentDownload = nil
+        errorMessage = nil
+        downloadAndPreviewDocument(uri: failed.uri, fileName: failed.fileName, isHTML: failed.isHTML)
     }
     
     @MainActor

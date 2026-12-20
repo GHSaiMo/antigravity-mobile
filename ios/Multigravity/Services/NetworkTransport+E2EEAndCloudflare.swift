@@ -810,7 +810,9 @@ nonisolated extension NetworkTransport {
 
         let errSnippet = Self.readBoundedFilePrefix(at: latest.fileURL, maxBytes: 4096) ?? Data()
         let classification = Self.isOuterRelayRetryableStatus(latest.outerStatus, data: errSnippet)
-        guard classification.retryable, !Task.isCancelled, GatewayRuntimeState.shared.epoch == reqEpoch else {
+        // HTTP 524 already waited for Cloudflare's full origin timeout (~100s); surface immediately
+        // so the user sees the timeout + retry UI instead of hanging through another full timeout window.
+        guard classification.retryable, latest.outerStatus != 524, !Task.isCancelled, GatewayRuntimeState.shared.epoch == reqEpoch else {
             transferredFile = true
             return (latest.fileURL, latest.response)
         }

@@ -249,6 +249,9 @@ func geminiFileStampsMatch(stamps []geminiFileStamp) bool {
 
 func codeWorkspaceStampsMatch(stamps []codeWorkspaceStamp) bool {
 	for _, want := range stamps {
+		if isWindowsNetworkOrRemotePath(want.requestedPath) {
+			continue
+		}
 		curResolved := evalSymlinksExistingPrefix(want.requestedPath)
 		curAllowed := isSafeCodeWorkspaceTargetPath(curResolved)
 		if curResolved != want.resolvedPath || curAllowed != want.allowed {
@@ -584,7 +587,7 @@ func loadGeminiConfigSnapshot() *geminiConfigSnapshot {
 			return
 		}
 		p := uriToPath(norm)
-		if p == "" || seenAutoRoots[p] {
+		if p == "" || seenAutoRoots[p] || isWindowsNetworkOrRemotePath(p) {
 			return
 		}
 		seenAutoRoots[p] = true
@@ -941,13 +944,15 @@ func fetchAutoWorkspaceRootsFromWorkspaceStorage() []string {
 		}
 		if rawFolder := strings.TrimSpace(wsObj.Folder); rawFolder != "" && !isRemoteURI(rawFolder) {
 			if norm := normalizeURI(rawFolder); norm != "" && !isRemoteURI(norm) {
-				addRoot(uriToPath(norm))
+				if folderPath := uriToPath(norm); !isWindowsNetworkOrRemotePath(folderPath) {
+					addRoot(folderPath)
+				}
 			}
 		}
 		if rawWS := strings.TrimSpace(wsObj.Workspace); rawWS != "" && !isRemoteURI(rawWS) {
 			if norm := normalizeURI(rawWS); norm != "" && !isRemoteURI(norm) {
 				wsPath := strings.TrimSpace(uriToPath(norm))
-				if wsPath != "" && !strings.ContainsRune(wsPath, 0) && filepath.IsAbs(wsPath) && strings.HasSuffix(strings.ToLower(wsPath), ".code-workspace") {
+				if wsPath != "" && !strings.ContainsRune(wsPath, 0) && filepath.IsAbs(wsPath) && !isWindowsNetworkOrRemotePath(wsPath) && strings.HasSuffix(strings.ToLower(wsPath), ".code-workspace") {
 					cleanWS := filepath.Clean(wsPath)
 					resolvedWS := evalSymlinksExistingPrefix(cleanWS)
 					allowed := isSafeCodeWorkspaceTargetPath(resolvedWS)
@@ -1016,7 +1021,7 @@ func expandWorkspaceRootCandidates(raw string) []string {
 		p = uriToPath(p)
 	}
 	p = strings.TrimSpace(p)
-	if p == "" {
+	if p == "" || isWindowsNetworkOrRemotePath(p) {
 		return nil
 	}
 	if strings.HasSuffix(strings.ToLower(p), ".code-workspace") {
@@ -1086,6 +1091,9 @@ func extractCodeWorkspaceFolderPaths(wsFilePath string) []string {
 		return nil
 	}
 	cleanWS := filepath.Clean(p)
+	if isWindowsNetworkOrRemotePath(cleanWS) {
+		return nil
+	}
 	resolvedWS := evalSymlinksExistingPrefix(cleanWS)
 	if !isSafeCodeWorkspaceTargetPath(resolvedWS) {
 		return nil

@@ -7,6 +7,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -332,5 +333,38 @@ class AttachmentRelayAndE2eeTest {
             assertEquals("m4a", files[0].ext)
             assertEquals("42 KB", files[0].sizeLabel)
         }
+    }
+
+    @Test
+    fun routeFailover_doesNotChainSecondTimeoutOnRawFileReadTimeout() {
+        val rawFileReq = Request.Builder()
+            .url("https://r-2b6ce1ef.hk1.multigravity.app/api/v1/files/raw?uri=final_step_6.png")
+            .get()
+            .build()
+        val normalGetReq = Request.Builder()
+            .url("https://r-2b6ce1ef.hk1.multigravity.app/api/v1/gateway/status")
+            .get()
+            .build()
+
+        val readTimeout = java.net.SocketTimeoutException("timeout")
+        val connectTimeout = java.net.SocketTimeoutException("failed to connect to r-2b6ce1ef.hk1.multigravity.app")
+        val connectErr = java.net.ConnectException("Connection refused")
+
+        assertFalse(
+            "Raw file read timeout must surface immediately instead of chaining failover",
+            RouteFailoverInterceptor.canSafelyFailover(rawFileReq, readTimeout)
+        )
+        assertTrue(
+            "Raw file connect timeout may still fail over immediately",
+            RouteFailoverInterceptor.canSafelyFailover(rawFileReq, connectTimeout)
+        )
+        assertTrue(
+            "Raw file ConnectException may still fail over immediately",
+            RouteFailoverInterceptor.canSafelyFailover(rawFileReq, connectErr)
+        )
+        assertTrue(
+            "Short GET API requests keep read-timeout failover",
+            RouteFailoverInterceptor.canSafelyFailover(normalGetReq, readTimeout)
+        )
     }
 }

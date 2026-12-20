@@ -277,6 +277,9 @@ internal fun ColumnScope.ChatScreenBottomControls(
                             rawError = inlineErr,
                             onTapTroubleshoot = { showErrorTroubleshootSheet = true },
                             onDismiss = { viewModel.clearError() },
+                            onRetry = if (uiState.failedDocumentDownload != null) {
+                                { viewModel.retryFailedDocumentDownload() }
+                            } else null,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }

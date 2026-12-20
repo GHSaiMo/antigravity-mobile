@@ -478,7 +478,8 @@ fun ChatErrorBanner(
     rawError: String,
     onTapTroubleshoot: () -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
     val guide = remember(rawError) { ErrorDiagnostics.diagnose(rawError) }
@@ -521,6 +522,18 @@ fun ChatErrorBanner(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+        if (onRetry != null) {
+            Text(
+                text = "重试".loc,
+                color = colors.accentIndigo,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onRetry)
+                    .padding(horizontal = 6.dp, vertical = 3.dp)
+            )
         }
         if (isActionable) {
             Text(

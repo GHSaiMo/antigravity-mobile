@@ -20,13 +20,21 @@ public struct MarkdownViewerSheet: View {
     @State private var isShowingDocumentPicker: Bool = false
     @State private var toastSuccessMessage: String? = nil
     @State private var toastErrorMessage: String? = nil
+    @State private var toastErrorNonce: Int = 0
     @State private var previewQuickLookURL: URL? = nil
     @State private var previewQuickLookTitle: String = ""
     @State private var previewHTMLURL: URL? = nil
     @State private var previewHTMLTitle: String = ""
+    private struct FailedLinkedFileDownload {
+        let uri: String
+        let fileName: String
+        let isHTML: Bool
+    }
+
     @State private var isDownloadingLinkedFile: Bool = false
     @State private var downloadingLinkedFileName: String = ""
     @State private var linkedFileDownloadTask: Task<Void, Never>? = nil
+    @State private var failedLinkedFileDownload: FailedLinkedFileDownload? = nil
     @State private var artifactSnapshots: [ArtifactSnapshotItem] = []
     @State private var selectedSnapshot: ArtifactSnapshotItem? = nil
     @State private var showSnapshotsSheet: Bool = false
@@ -445,6 +453,31 @@ public struct MarkdownViewerSheet: View {
                         .font(.system(size: 14, weight: .medium))
                         .foregroundColor(.primary)
                         .multilineTextAlignment(.center)
+                    if let failed = failedLinkedFileDownload {
+                        HStack(spacing: 16) {
+                            Button {
+                                toastErrorMessage = nil
+                                failedLinkedFileDownload = nil
+                            } label: {
+                                Text("取消")
+                                    .font(.system(size: 13.5, weight: .medium))
+                                    .foregroundColor(.secondary)
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                toastErrorMessage = nil
+                                failedLinkedFileDownload = nil
+                                downloadAndPresentLinkedFile(uri: failed.uri, fileName: failed.fileName, isHTML: failed.isHTML)
+                            } label: {
+                                Text("重试")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundColor(.indigo)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.top, 2)
+                    }
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 20)
@@ -457,25 +490,43 @@ public struct MarkdownViewerSheet: View {
                 .shadow(color: Color.black.opacity(0.18), radius: 20, x: 0, y: 8)
                 .transition(.scale(scale: 0.85).combined(with: .opacity))
             } else if isDownloadingLinkedFile {
-                VStack(spacing: 12) {
-                    ProgressView()
-                        .scaleEffect(1.1)
-                    Text(downloadingLinkedFileName.isEmpty ? String(localized: "正在下载文件") : downloadingLinkedFileName)
-                        .font(.system(size: 13.5, weight: .medium))
-                        .foregroundColor(.primary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.center)
+                ZStack {
+                    Color.black.opacity(0.12)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            cancelLinkedFileDownload()
+                        }
+
+                    VStack(spacing: 12) {
+                        ProgressView()
+                            .scaleEffect(1.1)
+                        Text(downloadingLinkedFileName.isEmpty ? String(localized: "正在下载文件") : downloadingLinkedFileName)
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundColor(.primary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.center)
+                        Button {
+                            cancelLinkedFileDownload()
+                        } label: {
+                            Text("取消")
+                                .font(.system(size: 13.5, weight: .medium))
+                                .foregroundColor(.secondary)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 4)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 20)
+                    .background(.ultraThinMaterial)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(Color.primary.opacity(0.08), lineWidth: 0.8)
+                    )
+                    .shadow(color: Color.black.opacity(0.18), radius: 20, x: 0, y: 8)
                 }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 20)
-                .background(.ultraThinMaterial)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color.primary.opacity(0.08), lineWidth: 0.8)
-                )
-                .shadow(color: Color.black.opacity(0.18), radius: 20, x: 0, y: 8)
-                .transition(.scale(scale: 0.9).combined(with: .opacity))
+                .transition(.opacity)
             }
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.78), value: toastSuccessMessage)
@@ -562,15 +613,13 @@ public struct MarkdownViewerSheet: View {
         })
         .onChange(of: data.uri) { _, _ in
             pendingExternalLink = nil
-            linkedFileDownloadTask?.cancel()
-            linkedFileDownloadTask = nil
-            isDownloadingLinkedFile = false
+            cancelLinkedFileDownload()
+            failedLinkedFileDownload = nil
         }
         .onDisappear {
             pendingExternalLink = nil
-            linkedFileDownloadTask?.cancel()
-            linkedFileDownloadTask = nil
-            isDownloadingLinkedFile = false
+            cancelLinkedFileDownload()
+            failedLinkedFileDownload = nil
         }
         .externalLinkActionDialog(
             pending: $pendingExternalLink,
@@ -626,18 +675,29 @@ public struct MarkdownViewerSheet: View {
         }
     }
 
-    private func showErrorToast(_ msg: String) {
+    private func showErrorToast(_ msg: String, duration: TimeInterval = 3.0) {
+        toastErrorNonce += 1
+        let nonce = toastErrorNonce
         toastErrorMessage = msg
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
-            if toastErrorMessage == msg {
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
+            if toastErrorNonce == nonce && toastErrorMessage == msg {
                 toastErrorMessage = nil
+                failedLinkedFileDownload = nil
             }
         }
+    }
+
+    private func cancelLinkedFileDownload() {
+        linkedFileDownloadTask?.cancel()
+        linkedFileDownloadTask = nil
+        isDownloadingLinkedFile = false
     }
 
     private func downloadAndPresentLinkedFile(uri: String, fileName: String, isHTML: Bool) {
         linkedFileDownloadTask?.cancel()
         linkedFileDownloadTask = nil
+        failedLinkedFileDownload = nil
+        toastErrorMessage = nil
 
         guard let baseURL = AppSettings.shared.serverURL ?? AppSettings.shared.gatewayURL else {
             if let cached = DocumentCacheManager.shared.getCachedDocument(for: uri, fileName: fileName, cascadeId: cascadeId) {
@@ -671,6 +731,7 @@ public struct MarkdownViewerSheet: View {
                     revalidateCache: true
                 )
                 guard !Task.isCancelled else { return }
+                failedLinkedFileDownload = nil
                 if isHTML {
                     previewHTMLTitle = resolvedName
                     previewHTMLURL = localURL
@@ -680,7 +741,8 @@ public struct MarkdownViewerSheet: View {
                 }
             } catch {
                 guard !Task.isCancelled else { return }
-                showErrorToast(String(localized: "下载文档失败: \(error.localizedDescription)"))
+                failedLinkedFileDownload = FailedLinkedFileDownload(uri: uri, fileName: fileName, isHTML: isHTML)
+                showErrorToast(String(localized: "下载文档失败: \(error.localizedDescription)"), duration: 6.0)
             }
         }
     }

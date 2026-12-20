@@ -595,8 +595,13 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
             rawError = uiState.errorMessage.orEmpty(),
             onDismiss = { showErrorTroubleshootSheet = false },
             onRetry = {
-                viewModel.clearError()
-                viewModel.retryLoadMessages()
+                if (uiState.failedDocumentDownload != null) {
+                    showErrorTroubleshootSheet = false
+                    viewModel.retryFailedDocumentDownload()
+                } else {
+                    viewModel.clearError()
+                    viewModel.retryLoadMessages()
+                }
             },
             onStartNewSession = {
                 viewModel.clearError()

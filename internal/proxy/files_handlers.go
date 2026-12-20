@@ -379,6 +379,7 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	cloudStartedAt := time.Now()
 	if p != nil && p.isCloudCascadeForFileRequest(r.Context(), cascadeID) && !isLocalInboxAttachmentURI(uri) {
 		rawTarget := uri
 		if rawTarget == "" {
@@ -387,7 +388,9 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 		p.serveCloudFileRaw(w, r, rawTarget, cascadeID, fileLabel, relay, startedAt)
 		return
 	}
+	cloudElapsed := time.Since(cloudStartedAt)
 
+	resolveStartedAt := time.Now()
 	filePath, err := p.resolveFilePathForRequest(r.Context(), uri, cascadeID)
 	if err != nil {
 		if errors.Is(err, errAccessRestricted) {
@@ -410,7 +413,9 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "access to file is restricted", http.StatusForbidden)
 		return
 	}
+	resolveElapsed := time.Since(resolveStartedAt)
 
+	openStartedAt := time.Now()
 	f, err := openRegularNoFollow(filePath)
 	if err != nil {
 		slog.Warn("[Files] raw open failed", "file", fileLabel, "status", http.StatusNotFound, "relay", relay, "ms", time.Since(startedAt).Milliseconds())
@@ -439,6 +444,7 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not a regular file", http.StatusBadRequest)
 		return
 	}
+	openElapsed := time.Since(openStartedAt)
 
 	fileName := filepath.Base(filePath)
 	ext := strings.ToLower(filepath.Ext(filePath))
@@ -448,6 +454,7 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 	// Dual-tier mobile preview transcode: ?preview=thumb (bubble ~40-90KB) or ?preview=1 (viewer ~150-450KB).
 	// Transcoded JPEG previews are small enough to bypass raw download/preview ceilings; any fallback
 	// to raw passthrough still goes through enforceRawFileTransferLimits below.
+	previewStartedAt := time.Now()
 	if previewMode := parseImagePreviewMode(q.Get("preview")); previewMode != imagePreviewNone && isTranscodablePreviewExt(ext) {
 		previewETag := buildFileRawETag(filePath, fi, previewMode)
 		if ifNoneMatchMatches(r.Header.Get("If-None-Match"), previewETag) {
@@ -466,6 +473,7 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = f.Seek(0, io.SeekStart)
 	}
+	previewElapsed := time.Since(previewStartedAt)
 
 	if enforceRawFileTransferLimits(w, r, fi.Size(), forceDownload, true) {
 		slog.Warn("[Files] raw rejected by transfer limit", "file", fileLabel, "bytes", fi.Size(), "relay", relay, "download", forceDownload, "ms", time.Since(startedAt).Milliseconds())
@@ -485,9 +493,21 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-cache")
 	}
 
+	serveStartedAt := time.Now()
 	http.ServeContent(w, r, fileName, fi.ModTime(), f)
+	serveElapsed := time.Since(serveStartedAt)
 	if elapsed := time.Since(startedAt); elapsed >= slowFileTransferThreshold {
-		slog.Warn("[Files] raw slow", "file", fileLabel, "bytes", fi.Size(), "relay", relay, "ms", elapsed.Milliseconds())
+		slog.Warn("[Files] raw slow",
+			"file", fileLabel,
+			"bytes", fi.Size(),
+			"relay", relay,
+			"ms", elapsed.Milliseconds(),
+			"cloud_ms", cloudElapsed.Milliseconds(),
+			"resolve_ms", resolveElapsed.Milliseconds(),
+			"open_ms", openElapsed.Milliseconds(),
+			"preview_ms", previewElapsed.Milliseconds(),
+			"serve_ms", serveElapsed.Milliseconds(),
+		)
 	}
 }
 

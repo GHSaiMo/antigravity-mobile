@@ -277,6 +277,7 @@ internal fun ChatViewModel.downloadAndPreviewDocument(
                 it.copy(
                     isDownloadingDocument = false,
                     downloadProgress = 0f,
+                    failedDocumentDownload = null,
                     previewDocumentFile = localExisting,
                     previewDocumentTitle = resolvedTitle.ifEmpty { localExisting.name }
                 )
@@ -306,6 +307,7 @@ internal fun ChatViewModel.downloadAndPreviewDocument(
                 it.copy(
                     isDownloadingDocument = false,
                     downloadProgress = 0f,
+                    failedDocumentDownload = FailedDocumentDownload(uri = uri, fileName = fileName, displayTitle = displayTitle),
                     errorMessage = "下载文档失败: %s".loc(err.message.orEmpty())
                 )
             }
@@ -318,7 +320,9 @@ internal fun ChatViewModel.downloadAndPreviewDocument(
             it.copy(
                 isDownloadingDocument = cachedEntry == null,
                 downloadingDocumentName = resolvedTitle,
-                downloadProgress = 0f
+                downloadProgress = 0f,
+                failedDocumentDownload = null,
+                errorMessage = if (it.failedDocumentDownload != null) null else it.errorMessage
             )
         }
 
@@ -412,6 +416,7 @@ internal fun ChatViewModel.downloadAndPreviewDocument(
                 it.copy(
                     isDownloadingDocument = false,
                     downloadProgress = 0f,
+                    failedDocumentDownload = null,
                     previewDocumentFile = previewFile,
                     previewDocumentTitle = resolvedTitle
                 )
@@ -435,6 +440,7 @@ internal fun ChatViewModel.downloadAndPreviewDocument(
                     it.copy(
                         isDownloadingDocument = false,
                         downloadProgress = 0f,
+                        failedDocumentDownload = null,
                         previewDocumentFile = fallbackFile,
                         previewDocumentTitle = resolvedTitle
                     )
@@ -444,6 +450,7 @@ internal fun ChatViewModel.downloadAndPreviewDocument(
                     it.copy(
                         isDownloadingDocument = false,
                         downloadProgress = 0f,
+                        failedDocumentDownload = FailedDocumentDownload(uri = uri, fileName = fileName, displayTitle = displayTitle),
                         errorMessage = "下载文档失败: %s".loc(err.message.orEmpty())
                     )
                 }

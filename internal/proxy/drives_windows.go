@@ -14,11 +14,14 @@ var (
 	procGetDriveTypeW    = modKernel32Drives.NewProc("GetDriveTypeW")
 )
 
-const (
-	winDriveRemovable = 2
-	winDriveFixed     = 3
-	winDriveRAMDisk   = 6
-)
+func defaultWindowsDriveType(root string) uint32 {
+	rootPtr, err := syscall.UTF16PtrFromString(root)
+	if err != nil {
+		return 0
+	}
+	dtype, _, _ := procGetDriveTypeW.Call(uintptr(unsafe.Pointer(rootPtr)))
+	return uint32(dtype)
+}
 
 // defaultListWindowsNonSystemDrives returns accessible Windows non-system drive roots
 // (e.g. ["D:\\", "E:\\"]) for local fixed disks, RAM disks, and ready removable drives
@@ -43,11 +46,7 @@ func defaultListWindowsNonSystemDrives(home string) []string {
 			continue
 		}
 		root := string([]byte{letter, ':', '\\'})
-		rootPtr, err := syscall.UTF16PtrFromString(root)
-		if err != nil {
-			continue
-		}
-		dtype, _, _ := procGetDriveTypeW.Call(uintptr(unsafe.Pointer(rootPtr)))
+		dtype := defaultWindowsDriveType(root)
 		switch dtype {
 		case winDriveFixed, winDriveRAMDisk:
 			drives = append(drives, root)

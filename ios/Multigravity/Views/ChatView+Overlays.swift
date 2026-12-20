@@ -491,8 +491,23 @@ extension ChatView {
                 }
                 .buttonStyle(.plain)
 
+                if viewModel.failedDocumentDownload != nil {
+                    Button {
+                        viewModel.retryFailedDocumentDownload()
+                    } label: {
+                        Text("重试")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.indigo)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .fixedSize()
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 Button(action: {
                     viewModel.errorMessage = nil
+                    viewModel.failedDocumentDownload = nil
                 }) {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundColor(.secondary)

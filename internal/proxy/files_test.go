@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -2290,5 +2292,172 @@ func TestHandleFileContent_StatusCodesAndLiteralHashPaths(t *testing.T) {
 	}
 	if got := diagnosticFileLabel("file:///Users/a/1#厂房/1#说明.md#L10-L20"); got != "1#说明.md" {
 		t.Errorf("diagnosticFileLabel literal # + #L10-L20 = %q", got)
+	}
+}
+
+func TestIsWindowsNetworkOrRemotePathForOS(t *testing.T) {
+	mockDriveType := func(root string) uint32 {
+		switch strings.ToUpper(root) {
+		case `C:\`, `D:\`:
+			return winDriveFixed
+		case `R:\`:
+			return winDriveRAMDisk
+		case `Z:\`:
+			return winDriveRemote
+		case `E:\`:
+			return winDriveCDROM
+		case `Y:\`:
+			return winDriveNoRootDir
+		default:
+			return 0
+		}
+	}
+
+	cases := []struct {
+		name string
+		goos string
+		path string
+		want bool
+	}{
+		{"win UNC server", "windows", `\\nas\share\repo`, true},
+		{"win WSL localhost", "windows", `\\wsl.localhost\Ubuntu\home\dev`, true},
+		{"win forward UNC", "windows", `//192.168.50.39/vol1/app`, true},
+		{"win mapped network drive", "windows", `Z:\work\proj`, true},
+		{"win mapped network lowercase leading slash", "windows", `/z:/work/proj`, true},
+		{"win optical drive", "windows", `E:\media`, true},
+		{"win disconnected drive", "windows", `Y:\offline`, true},
+		{"win local fixed drive", "windows", `D:\Projects\demo`, false},
+		{"win local system drive", "windows", `C:\Users\alice\img.png`, false},
+		{"win ram disk", "windows", `R:\scratch`, false},
+		{"darwin ignores UNC helper", "darwin", `\\nas\share\repo`, false},
+		{"linux ignores mapped drive helper", "linux", `Z:\work\proj`, false},
+	}
+
+	for _, tc := range cases {
+		if got := isWindowsNetworkOrRemotePathForOS(tc.goos, tc.path, mockDriveType); got != tc.want {
+			t.Errorf("%s: isWindowsNetworkOrRemotePathForOS(%q, %q) = %v, want %v", tc.name, tc.goos, tc.path, got, tc.want)
+		}
+	}
+}
+
+func TestIsSafeReadableFilePath_FastPathSkipsWorkspaceScan(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("ALLOWED_WORKSPACE_ROOTS", "")
+	t.Setenv("MULTIGRAVITY_ALLOWED_WORKSPACE_ROOTS", "")
+
+	var scanCalls atomic.Int32
+	origDrivesFn := listWindowsNonSystemDrivesFn
+	listWindowsNonSystemDrivesFn = func(string) []string {
+		scanCalls.Add(1)
+		return nil
+	}
+	t.Cleanup(func() {
+		listWindowsNonSystemDrivesFn = origDrivesFn
+		resetWorkspaceRootsForTest()
+	})
+	resetWorkspaceRootsForTest()
+
+	imgPath := filepath.Join(home, ".gemini", "antigravity", "brain", "casc-1", "final_step_6.png")
+	if err := os.MkdirAll(filepath.Dir(imgPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(imgPath, []byte("png"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if !IsSafeReadableFilePath(imgPath) {
+		t.Fatalf("expected %q to be readable via fast path", imgPath)
+	}
+	if !IsSafeFilePath(imgPath) {
+		t.Fatalf("expected %q to be allowed workspace path via fast path", imgPath)
+	}
+	if got := scanCalls.Load(); got != 0 {
+		t.Fatalf("expected fast base path to skip full workspace root scan, got %d scan calls", got)
+	}
+
+	// Sensitive paths under $HOME must still be rejected immediately without scanning workspaces.
+	if IsSafeReadableFilePath(filepath.Join(home, ".ssh", "id_rsa")) {
+		t.Fatalf("expected ~/.ssh/id_rsa to remain blocked")
+	}
+	if got := scanCalls.Load(); got != 0 {
+		t.Fatalf("expected sensitive path rejection to skip workspace scan, got %d scan calls", got)
+	}
+
+	// Explicit ALLOWED_WORKSPACE_ROOTS must bypass the fast path and stay strictly enforced.
+	allowedSub := filepath.Join(home, "AllowedOnly")
+	if err := os.MkdirAll(allowedSub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ALLOWED_WORKSPACE_ROOTS", allowedSub)
+	resetWorkspaceRootsForTest()
+	if IsSafeReadableFilePath(filepath.Join(home, "Desktop", "outside.png")) {
+		t.Fatalf("expected path outside explicit ALLOWED_WORKSPACE_ROOTS to be blocked")
+	}
+	if !IsSafeReadableFilePath(filepath.Join(allowedSub, "inside.png")) {
+		t.Fatalf("expected path inside explicit ALLOWED_WORKSPACE_ROOTS to be allowed")
+	}
+}
+
+func TestAllowedWorkspaceRoots_SingleflightAndSlowNegCache(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("ALLOWED_WORKSPACE_ROOTS", "")
+	t.Setenv("MULTIGRAVITY_ALLOWED_WORKSPACE_ROOTS", "")
+
+	var calls atomic.Int32
+	gate := make(chan struct{})
+	started := make(chan struct{}, 1)
+	origDrivesFn := listWindowsNonSystemDrivesFn
+	listWindowsNonSystemDrivesFn = func(string) []string {
+		if calls.Add(1) == 1 {
+			started <- struct{}{}
+			<-gate
+		}
+		return nil
+	}
+	t.Cleanup(func() {
+		listWindowsNonSystemDrivesFn = origDrivesFn
+		resetWorkspaceRootsForTest()
+	})
+	resetWorkspaceRootsForTest()
+
+	const workers = 6
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for i := 0; i < workers; i++ {
+		go func() {
+			defer wg.Done()
+			roots := AllowedWorkspaceRoots()
+			if len(roots) == 0 {
+				t.Errorf("expected non-empty AllowedWorkspaceRoots")
+			}
+		}()
+	}
+	<-started
+	time.Sleep(20 * time.Millisecond)
+	close(gate)
+	wg.Wait()
+
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("expected singleflight to coalesce concurrent AllowedWorkspaceRoots rebuilds into 1 call, got %d", got)
+	}
+
+	// Verify slow-failure negative cache suppresses repeated probes and clears on reset.
+	slowKey := filepath.Join(home, "nonexistent-slow-mount")
+	now := time.Now()
+	recordSlowAutoWorkspaceRootFailure(slowKey, 50*time.Millisecond, now)
+	if isSlowAutoWorkspaceRootNegativeCached(slowKey, now) {
+		t.Fatalf("fast failure (<%v) must not enter negative cache", slowAutoWorkspaceRootDelay)
+	}
+	recordSlowAutoWorkspaceRootFailure(slowKey, slowAutoWorkspaceRootDelay+10*time.Millisecond, now)
+	if !isSlowAutoWorkspaceRootNegativeCached(slowKey, now.Add(time.Second)) {
+		t.Fatalf("slow failure (>=%v) must enter negative cache", slowAutoWorkspaceRootDelay)
+	}
+	resetWorkspaceRootsForTest()
+	if isSlowAutoWorkspaceRootNegativeCached(slowKey, now.Add(time.Second)) {
+		t.Fatalf("resetWorkspaceRootsForTest must clear slow failure negative cache")
 	}
 }

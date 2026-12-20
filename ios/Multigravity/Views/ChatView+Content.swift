@@ -119,11 +119,17 @@ extension ChatView {
                 ErrorTroubleshootSheet(
                     rawError: err,
                     onRetry: {
-                        viewModel.errorMessage = nil
-                        Task { await viewModel.loadMessages() }
+                        if viewModel.failedDocumentDownload != nil {
+                            showErrorTroubleshootSheet = false
+                            viewModel.retryFailedDocumentDownload()
+                        } else {
+                            viewModel.errorMessage = nil
+                            Task { await viewModel.loadMessages() }
+                        }
                     },
                     onStartNewSession: {
                         viewModel.errorMessage = nil
+                        viewModel.failedDocumentDownload = nil
                         NotificationCenter.default.post(
                             name: .startNewSessionForWorkspace,
                             object: viewModel.workspaceName

@@ -48,21 +48,8 @@ class RouteFailoverInterceptor(
     private val prefs: PreferencesManager,
     private val connectionManager: ConnectionManager?
 ) : okhttp3.Interceptor {
-    private fun canSafelyFailover(request: Request, error: IOException): Boolean {
-        if (request.body?.isOneShot() == true) {
-            return false
-        }
-        val method = request.method.uppercase()
-        if (method == "GET" || method == "HEAD") {
-            return true
-        }
-        // For state-mutating requests (POST/PUT/PATCH/DELETE), only failover on pre-transmission
-        // connection establishment errors — never on read SocketTimeoutException after payload dispatch.
-        return error is java.net.ConnectException ||
-            error is java.net.UnknownHostException ||
-            error is java.net.NoRouteToHostException ||
-            (error is java.net.SocketTimeoutException && error.message?.contains("connect", ignoreCase = true) == true)
-    }
+    private fun canSafelyFailover(request: Request, error: IOException): Boolean =
+        Companion.canSafelyFailover(request, error)
 
     private fun isSafeReadRequest(request: Request): Boolean {
         if (request.body?.isOneShot() == true) return false
@@ -106,6 +93,31 @@ class RouteFailoverInterceptor(
     }
 
     companion object {
+        internal fun canSafelyFailover(request: Request, error: IOException): Boolean {
+            if (request.body?.isOneShot() == true) {
+                return false
+            }
+            val isConnectTimeout = error is java.net.SocketTimeoutException &&
+                error.message?.contains("connect", ignoreCase = true) == true
+            val isReadTimeout = error is java.net.SocketTimeoutException && !isConnectTimeout
+            // A file download that already exhausted its full read timeout should surface the timeout
+            // immediately so the user can retry or cancel, rather than chaining another full timeout
+            // window across relay failover nodes behind the "Downloading..." dialog.
+            if (isReadTimeout && request.url.encodedPath.endsWith("/api/v1/files/raw")) {
+                return false
+            }
+            val method = request.method.uppercase()
+            if (method == "GET" || method == "HEAD") {
+                return true
+            }
+            // For state-mutating requests (POST/PUT/PATCH/DELETE), only failover on pre-transmission
+            // connection establishment errors — never on read SocketTimeoutException after payload dispatch.
+            return error is java.net.ConnectException ||
+                error is java.net.UnknownHostException ||
+                error is java.net.NoRouteToHostException ||
+                isConnectTimeout
+        }
+
         /**
          * Determines whether cleartext outer `X-Antigravity-Cloud-URL` / `X-Antigravity-Lan-URL`
          * response headers may be consumed outside `E2eeTransportInterceptor`.
