@@ -25,9 +25,19 @@
     blinkFlip: false,
     baseTitle: document.title || "Multigravity",
     osNotifs: new Map(), // cascadeId -> Notification
+    allOsNotifs: new Set(), // every active OS Notification (including cascade-less alerts)
     dedupMap: new Map(), // key -> ts
     styleInjected: false,
   };
+
+  const TOAST_TTL_MS = { done: 8000, error: 12000, action: 20000 };
+  const OS_NOTIF_TTL_MS = { done: 8000, error: 12000 };
+
+  function clearTimerSafe(id) {
+    if (id && typeof clearTimeout === "function") {
+      try { clearTimeout(id); } catch (_) {}
+    }
+  }
 
   function ensureStyles() {
     if (state.styleInjected || document.getElementById("mgy-browser-alerts-style")) {
@@ -201,10 +211,70 @@
     }, 1100);
   }
 
+  function closeOSNotification(n, cascadeId) {
+    if (!n) return;
+    clearTimerSafe(n._mgyAutoCloseTimer);
+    n._mgyAutoCloseTimer = 0;
+    state.allOsNotifs.delete(n);
+    const key = cascadeId || n._mgyCid || "";
+    if (key && state.osNotifs.get(key) === n) {
+      state.osNotifs.delete(key);
+    }
+    try { n.close(); } catch (_) {}
+  }
+
+  function closeAllOSNotifications() {
+    Array.from(state.allOsNotifs).forEach((n) => closeOSNotification(n, n._mgyCid));
+    state.osNotifs.forEach((n, cid) => closeOSNotification(n, cid));
+    state.osNotifs.clear();
+    state.allOsNotifs.clear();
+  }
+
+  function getCurrentHashCascadeId() {
+    const hash = String((typeof window !== "undefined" && window.location && window.location.hash) || "");
+    if (!hash.startsWith("#c=")) return "";
+    return decodeURIComponent(hash.slice(3).split("&")[0] || "").trim();
+  }
+
+  function dismissAlertsForCascade(cascadeId) {
+    if (!cascadeId) return;
+    if (state.osNotifs.has(cascadeId)) {
+      closeOSNotification(state.osNotifs.get(cascadeId), cascadeId);
+    }
+    const stack = document.getElementById("mgy-web-alert-stack");
+    if (!stack) return;
+    stack.querySelectorAll(`[data-alert-cid="${CSS.escape(cascadeId)}"]`).forEach((el) => {
+      if (typeof el._mgyDismiss === "function") el._mgyDismiss();
+      else el.remove();
+    });
+    syncClearBar(stack);
+  }
+
+  function onTabBecameActive() {
+    stopTitleBlink();
+    closeAllOSNotifications();
+    const activeHashCid = getCurrentHashCascadeId();
+    if (activeHashCid) {
+      dismissAlertsForCascade(activeHashCid);
+    }
+    const stack = document.getElementById("mgy-web-alert-stack");
+    if (stack) {
+      stack.querySelectorAll(".mgy-alert-toast").forEach((el) => {
+        if (typeof el._mgyArmAutoDismiss === "function") {
+          el._mgyArmAutoDismiss();
+        }
+      });
+    }
+  }
+
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") stopTitleBlink();
+    if (document.visibilityState === "visible") onTabBecameActive();
   });
-  window.addEventListener("focus", stopTitleBlink);
+  window.addEventListener("focus", onTabBecameActive);
+  window.addEventListener("hashchange", () => {
+    const cid = getCurrentHashCascadeId();
+    if (cid) dismissAlertsForCascade(cid);
+  });
 
   function stripLeadingEmoji(str) {
     return String(str || "").replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F\u200D\s]+/u, "").trim();
@@ -219,12 +289,13 @@
   function clearAllToasts() {
     const stack = document.getElementById("mgy-web-alert-stack");
     if (stack) {
-      stack.querySelectorAll(".mgy-alert-toast, .mgy-alert-clear-bar").forEach((el) => el.remove());
+      stack.querySelectorAll(".mgy-alert-toast").forEach((el) => {
+        if (typeof el._mgyClearTimer === "function") el._mgyClearTimer();
+        el.remove();
+      });
+      stack.querySelectorAll(".mgy-alert-clear-bar").forEach((el) => el.remove());
     }
-    state.osNotifs.forEach((n) => {
-      try { n.close(); } catch (_) {}
-    });
-    state.osNotifs.clear();
+    closeAllOSNotifications();
     stopTitleBlink();
   }
 
@@ -263,7 +334,10 @@
       document.body.appendChild(stack);
     }
     const existing = cascadeId ? stack.querySelector(`[data-alert-cid="${CSS.escape(cascadeId)}"]`) : null;
-    if (existing) existing.remove();
+    if (existing) {
+      if (typeof existing._mgyClearTimer === "function") existing._mgyClearTimer();
+      existing.remove();
+    }
 
     const heading = headingForKind(kind);
     const convTitle = String(meta?.conversationTitle || meta?.title || "").trim();
@@ -289,14 +363,54 @@
       </div>
       <button type="button" class="mgy-alert-close" aria-label="${_esc(_t("关闭"))}">×</button>
     `;
+
+    const ttlMs = TOAST_TTL_MS[safeKind] || TOAST_TTL_MS.done;
+    let dismissTimer = 0;
+    let remainingMs = ttlMs;
+    let timerStartedAt = 0;
+    let hovered = false;
+
+    const clearAutoTimer = () => {
+      clearTimerSafe(dismissTimer);
+      dismissTimer = 0;
+      timerStartedAt = 0;
+    };
+
     const dismiss = () => {
+      clearAutoTimer();
       card.remove();
       syncClearBar(stack);
       if (cascadeId && state.osNotifs.has(cascadeId)) {
-        try { state.osNotifs.get(cascadeId).close(); } catch (_) {}
-        state.osNotifs.delete(cascadeId);
+        closeOSNotification(state.osNotifs.get(cascadeId), cascadeId);
       }
     };
+
+    const armAutoDismiss = () => {
+      if (!card.isConnected || hovered || dismissTimer || document.visibilityState !== "visible") return;
+      timerStartedAt = Date.now();
+      dismissTimer = setTimeout(() => {
+        dismissTimer = 0;
+        if (card.isConnected) dismiss();
+      }, Math.max(1500, remainingMs));
+    };
+
+    card._mgyClearTimer = clearAutoTimer;
+    card._mgyDismiss = dismiss;
+    card._mgyArmAutoDismiss = armAutoDismiss;
+
+    card.addEventListener("mouseenter", () => {
+      hovered = true;
+      if (dismissTimer) {
+        const elapsed = timerStartedAt ? (Date.now() - timerStartedAt) : 0;
+        remainingMs = Math.max(2500, remainingMs - elapsed);
+        clearAutoTimer();
+      }
+    });
+    card.addEventListener("mouseleave", () => {
+      hovered = false;
+      armAutoDismiss();
+    });
+
     card.querySelector(".mgy-alert-close")?.addEventListener("click", (e) => {
       e.stopPropagation();
       dismiss();
@@ -315,22 +429,24 @@
     }
     const cards = Array.from(stack.querySelectorAll(".mgy-alert-toast"));
     while (cards.length > 8) {
-      cards.pop()?.remove();
+      const oldest = cards.pop();
+      if (oldest) {
+        if (typeof oldest._mgyClearTimer === "function") oldest._mgyClearTimer();
+        oldest.remove();
+      }
     }
     syncClearBar(stack);
-    if (kind === "done") {
-      setTimeout(() => {
-        if (card.isConnected) {
-          card.remove();
-          syncClearBar(stack);
-        }
-      }, 15000);
+    if (document.visibilityState === "visible") {
+      armAutoDismiss();
     }
   }
 
   function fireOSNotification(kind, cascadeId, meta) {
     if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
     try {
+      if (cascadeId && state.osNotifs.has(cascadeId)) {
+        closeOSNotification(state.osNotifs.get(cascadeId), cascadeId);
+      }
       const heading = headingForKind(kind);
       const convTitle = String(meta?.conversationTitle || meta?.title || "").trim();
       const ws = String(meta?.workspaceName || "").trim();
@@ -343,13 +459,30 @@
         tag: cascadeId ? `mgy-${cascadeId}` : undefined,
         requireInteraction: kind === "action",
       });
+      n._mgyCid = cascadeId || "";
+      state.allOsNotifs.add(n);
       if (cascadeId) state.osNotifs.set(cascadeId, n);
+      const osTtl = OS_NOTIF_TTL_MS[kind];
+      if (osTtl) {
+        n._mgyAutoCloseTimer = setTimeout(() => closeOSNotification(n, cascadeId), osTtl);
+      }
+      n.onclose = () => {
+        clearTimerSafe(n._mgyAutoCloseTimer);
+        n._mgyAutoCloseTimer = 0;
+        state.allOsNotifs.delete(n);
+        if (cascadeId && state.osNotifs.get(cascadeId) === n) {
+          state.osNotifs.delete(cascadeId);
+        }
+      };
       n.onclick = () => {
         window.focus();
-        if (cascadeId && typeof window.selectCascadeConversation === "function") {
-          window.selectCascadeConversation(cascadeId);
+        if (cascadeId) {
+          dismissAlertsForCascade(cascadeId);
+          if (typeof window.selectCascadeConversation === "function") {
+            window.selectCascadeConversation(cascadeId);
+          }
         }
-        n.close();
+        closeOSNotification(n, cascadeId);
       };
     } catch (_) {}
   }

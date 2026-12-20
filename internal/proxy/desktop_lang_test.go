@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"unicode"
 
@@ -960,5 +961,62 @@ func TestDesktopAIAssist_20LangAndRTLFixes(t *testing.T) {
 		if strings.Contains(js, forbidden) {
 			t.Errorf("desktop_ai_assist still contains forbidden l10n/RTL string %q", forbidden)
 		}
+	}
+}
+
+func TestProxyRetrieveUserQuotaSummaryHonorsMgyLangAfterCookieSanitization(t *testing.T) {
+	prev := i18n.GetLang()
+	i18n.SetLang(i18n.LangZh)
+	defer i18n.SetLang(prev)
+
+	const quotaBody = `{"response":{"groups":[{"displayName":"Gemini Models","buckets":[{"displayName":"Weekly Limit Remaining","description":"You have used 20% of your weekly quota. It will fully refresh in 3 days."}]}]}}`
+
+	var (
+		mu             sync.Mutex
+		upstreamCookie string
+	)
+	p := newContractMockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/RetrieveUserQuotaSummary") {
+			mu.Lock()
+			upstreamCookie = r.Header.Get("Cookie")
+			mu.Unlock()
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(quotaBody))
+	})
+
+	// 1. Explicit mgy_lang=en cookie must override Accept-Language: zh-CN even though sanitizeUpstreamProxyHeaders strips mgy_lang upstream.
+	reqEn := httptest.NewRequest(http.MethodPost, "/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary", strings.NewReader(`{}`))
+	reqEn.Header.Set("Content-Type", "application/json")
+	reqEn.Header.Set("Accept-Language", "zh-CN,zh;q=0.9")
+	reqEn.AddCookie(&http.Cookie{Name: "mgy_lang", Value: "en"})
+	reqEn.AddCookie(&http.Cookie{Name: "csrfToken", Value: "native-ok"})
+	recEn := httptest.NewRecorder()
+	p.ServeHTTP(recEn, reqEn)
+	if recEn.Code != http.StatusOK {
+		t.Fatalf("en quota status=%d body=%s", recEn.Code, recEn.Body.String())
+	}
+	mu.Lock()
+	gotCookie := upstreamCookie
+	mu.Unlock()
+	if strings.Contains(gotCookie, "mgy_lang") || !strings.Contains(gotCookie, "csrfToken=native-ok") {
+		t.Fatalf("upstream Cookie must strip mgy_lang while keeping native csrfToken, got %q", gotCookie)
+	}
+	if body := recEn.Body.String(); !strings.Contains(body, "Gemini Models") || !strings.Contains(body, "Weekly Limit Remaining") || containsHan([]byte(body)) {
+		t.Fatalf("mgy_lang=en quota response must stay English with zero Han characters, got: %s", body)
+	}
+
+	// 2. Explicit mgy_lang=ru cookie must localize to Russian (not Chinese from Accept-Language: zh-CN).
+	reqRu := httptest.NewRequest(http.MethodPost, "/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary", strings.NewReader(`{}`))
+	reqRu.Header.Set("Content-Type", "application/json")
+	reqRu.Header.Set("Accept-Language", "zh-CN,zh;q=0.9")
+	reqRu.AddCookie(&http.Cookie{Name: "mgy_lang", Value: "ru"})
+	recRu := httptest.NewRecorder()
+	p.ServeHTTP(recRu, reqRu)
+	if recRu.Code != http.StatusOK {
+		t.Fatalf("ru quota status=%d body=%s", recRu.Code, recRu.Body.String())
+	}
+	if body := recRu.Body.String(); containsHan([]byte(body)) || !strings.Contains(body, "Модели Gemini") {
+		t.Fatalf("mgy_lang=ru quota response must localize to Russian with zero Han characters, got: %s", body)
 	}
 }

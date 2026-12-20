@@ -59,7 +59,10 @@
     if (!bk || typeof bk.remaining_percent !== "number") return "";
     const pct = Math.max(0, Math.min(100, Math.round(bk.remaining_percent)));
     const col = pctColor(pct, false);
-    const cd = fmtCountdown(bk.reset_time) || bk.reset_friendly || "";
+    const resetTs = bk.reset_time ? Date.parse(bk.reset_time) : NaN;
+    const cd = fmtCountdown(bk.reset_time)
+      || (Number.isFinite(resetTs) && resetTs <= serverNow() ? formatResetFriendlyLabel("已就绪") : "")
+      || formatResetFriendlyLabel(bk.reset_friendly);
     const tokHint = bk.est_total_tokens > 0
       ? `${fmtTok(bk.est_remaining_tokens)} / ${fmtTok(bk.est_total_tokens)} tok`
       : "";
@@ -69,9 +72,9 @@
         <div style="flex:1 1 auto;height:3.5px;border-radius:999px;background:color-mix(in srgb,var(--mgy-ink) 9%,transparent);overflow:hidden;">
           <div style="height:100%;width:${pct}%;background:${col};border-radius:999px;transition:width 420ms cubic-bezier(0.22,1,0.36,1);"></div>
         </div>
-        <span style="flex:0 0 36px;text-align:right;font-weight:580;font-size:11.5px;color:${pct <= 15 ? "var(--mgy-red)" : "var(--mgy-ink)"};">${pct}%</span>
+        <span style="flex:0 0 36px;text-align:end;font-weight:580;font-size:11.5px;color:${pct <= 15 ? "var(--mgy-red)" : "var(--mgy-ink)"};">${pct}%</span>
         ${tokHint ? `<span style="flex:0 0 auto;font-size:11px;color:var(--mgy-ink-3);">${esc(tokHint)}</span>` : ""}
-        ${cd ? `<span style="flex:0 0 60px;text-align:right;font-size:11px;color:var(--mgy-ink-3);opacity:0.8;">${esc(cd)}</span>` : ""}
+        ${cd ? `<span style="flex:0 0 auto;min-width:60px;text-align:end;white-space:nowrap;font-size:11px;color:var(--mgy-ink-3);opacity:0.8;">${esc(cd)}</span>` : ""}
       </div>
     `;
   }

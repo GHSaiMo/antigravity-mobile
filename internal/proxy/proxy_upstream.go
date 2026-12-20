@@ -896,6 +896,8 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 	rp.Director = func(req *http.Request) {
 		originalDirector(req)
 		req.Host = fmt.Sprintf("127.0.0.1:%d", port)
+		// Preserve resolved UI language (including mgy_lang cookie) before stripping gateway cookies.
+		withResolvedDesktopLang(req, ResolveDesktopLang(req))
 		sanitizeUpstreamProxyHeaders(req, upstreamOrigin)
 		req.Header.Set("x-codeium-csrf-token", token)
 		if req.Header.Get("Connect-Protocol-Version") == "" {

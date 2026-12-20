@@ -1018,6 +1018,8 @@
       mountInNativeGeneralSettings();
       if (location.pathname !== lastPath) {
         lastPath = location.pathname;
+        const activeCid = getActiveCascadeId();
+        if (activeCid) dismissNotificationsForCascade(activeCid);
         lastMetaPollAt = Date.now();
         fetchActiveSessionMeta(true);
         sidebarStatusState.lastViewSig = "";

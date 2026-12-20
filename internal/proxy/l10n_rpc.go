@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"io"
 	"net/http"
@@ -1299,12 +1300,33 @@ func LocalizeRPCResponse(path string, body []byte) []byte {
 
 const maxL10nRPCBodyBytes = 1 << 20
 
+type rpcDesktopLangCtxKey struct{}
+
+// withResolvedDesktopLang stashes the pre-sanitized desktop UI language onto req's context
+// before sanitizeUpstreamProxyHeaders strips gateway cookies (such as mgy_lang) so that
+// ReverseProxy.ModifyResponse can still honor explicit user language preferences.
+func withResolvedDesktopLang(req *http.Request, lang string) {
+	if req == nil || lang == "" {
+		return
+	}
+	*req = *req.WithContext(context.WithValue(req.Context(), rpcDesktopLangCtxKey{}, lang))
+}
+
+func resolvedDesktopLangFromRequest(req *http.Request) string {
+	if req != nil {
+		if lang, ok := req.Context().Value(rpcDesktopLangCtxKey{}).(string); ok && lang != "" {
+			return lang
+		}
+	}
+	return ResolveDesktopLang(req)
+}
+
 // localizeRPCResponse rewrites resp.Body in place with translated display strings matching the request language.
 func localizeRPCResponse(resp *http.Response) error {
 	if resp == nil || resp.Body == nil {
 		return nil
 	}
-	lang := ResolveDesktopLang(resp.Request)
+	lang := resolvedDesktopLangFromRequest(resp.Request)
 	if !isLocalizedRPCLang(lang) {
 		return nil
 	}
