@@ -291,11 +291,19 @@ make test           # รันชุดทดสอบ Unit และ Integrati
 <a id="wechat-group"></a>
 ### 💬 กลุ่มผู้ใช้ WeChat
 
-สแกน QR Code ด้านล่างด้วย WeChat เพื่อเพิ่มเพื่อน และระบุ **`mgy`** ในข้อความขอเป็นเพื่อน เพื่อรับคำเชิญเข้าสู่ **กลุ่มผู้ใช้ WeChat ของ mgy**:
+สแกน QR Code หลักด้านล่างด้วย WeChat เพื่อเพิ่มเพื่อน **蛤尔9000** ก่อน และระบุ **`mgy`** ในข้อความขอเป็นเพื่อน เพื่อรับคำเชิญเข้าสู่ **กลุ่มผู้ใช้ WeChat ของ mgy** หากไม่สามารถเพิ่มบัญชีนี้ได้ ให้เปิด QR Code สำรองด้านล่างเพื่อเพิ่ม **小M** แทน:
 
 <p align="center">
-  <img src="images/wechat_group.jpg" alt="QR Code เพิ่มเพื่อน WeChat ของ mgy (ระบุ mgy เพื่อเข้ากลุ่ม)" width="260" />
+  <img src="images/wechat_group.jpg" alt="QR Code เพิ่มเพื่อน WeChat ของ mgy - 蛤尔9000 (ระบุ mgy เพื่อเข้ากลุ่ม)" width="260" />
 </p>
+
+<details>
+  <summary>เพิ่มเพื่อนไม่ได้? คลิกเพื่อดู WeChat สำรอง (小M)</summary>
+  <p align="center">
+    <img src="images/wechat_group_backup.jpg" alt="QR Code WeChat สำรองของ mgy - 小M (ระบุ mgy เพื่อเข้ากลุ่ม)" width="240" /><br/>
+    <sub>หากไม่สามารถเพิ่มบัญชี WeChat ด้านบนได้ ให้สแกนเพื่อเพิ่ม <b>小M</b> และระบุ <b>mgy</b> ในข้อความขอเป็นเพื่อน</sub>
+  </p>
+</details>
 
 ---
 

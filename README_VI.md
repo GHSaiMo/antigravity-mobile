@@ -291,11 +291,19 @@ Tham gia nhóm Telegram chính thức **[t.me/mgyapp](https://t.me/mgyapp)** đ�
 <a id="wechat-group"></a>
 ### 💬 Nhóm người dùng WeChat
 
-Quét mã QR bên dưới bằng WeChat để kết bạn và ghi chú **`mgy`** khi gửi lời mời kết bạn để được mời vào **Nhóm người dùng WeChat mgy**:
+Ưu tiên quét mã QR bên dưới bằng WeChat để kết bạn với **蛤尔9000** và ghi chú **`mgy`** khi gửi lời mời để được mời vào **Nhóm người dùng WeChat mgy**. Nếu không thể kết bạn tài khoản này, hãy mở mã QR dự phòng bên dưới để kết bạn với **小M**:
 
 <p align="center">
-  <img src="images/wechat_group.jpg" alt="Mã QR kết bạn WeChat mgy (ghi chú mgy để vào nhóm)" width="260" />
+  <img src="images/wechat_group.jpg" alt="Mã QR kết bạn WeChat mgy - 蛤尔9000 (ghi chú mgy để vào nhóm)" width="260" />
 </p>
+
+<details>
+  <summary>Không thể kết bạn? Xem mã QR WeChat dự phòng (小M)</summary>
+  <p align="center">
+    <img src="images/wechat_group_backup.jpg" alt="Mã QR WeChat dự phòng mgy - 小M (ghi chú mgy để vào nhóm)" width="240" /><br/>
+    <sub>Nếu không thể kết bạn tài khoản phía trên, hãy quét để thêm <b>小M</b> và ghi chú <b>mgy</b> khi gửi lời mời.</sub>
+  </p>
+</details>
 
 ---
 

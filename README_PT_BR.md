@@ -291,11 +291,19 @@ Entre no nosso grupo oficial do Telegram **[t.me/mgyapp](https://t.me/mgyapp)** 
 <a id="wechat-group"></a>
 ### 💬 Grupo de Usuários WeChat
 
-Escaneie o QR Code abaixo no WeChat para adicionar como amigo e informe **`mgy`** na mensagem de solicitação para ser convidado ao **Grupo WeChat de usuários mgy**:
+Escaneie primeiro o QR Code abaixo no WeChat para adicionar **蛤尔9000** como amigo e informe **`mgy`** na mensagem de solicitação para ser convidado ao **Grupo WeChat de usuários mgy**. Se não conseguir adicionar esta conta, expanda o QR Code alternativo abaixo para adicionar **小M**:
 
 <p align="center">
-  <img src="images/wechat_group.jpg" alt="QR Code de contato WeChat mgy (informe mgy para entrar no grupo)" width="260" />
+  <img src="images/wechat_group.jpg" alt="QR Code de contato WeChat mgy - 蛤尔9000 (informe mgy para entrar no grupo)" width="260" />
 </p>
+
+<details>
+  <summary>Não conseguiu adicionar? Ver WeChat alternativo (小M)</summary>
+  <p align="center">
+    <img src="images/wechat_group_backup.jpg" alt="QR Code alternativo de WeChat mgy - 小M (informe mgy para entrar no grupo)" width="240" /><br/>
+    <sub>Se a conta acima não puder ser adicionada, escaneie para adicionar <b>小M</b> e informe <b>mgy</b> na solicitação.</sub>
+  </p>
+</details>
 
 ---
 

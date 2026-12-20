@@ -291,11 +291,19 @@ make test           # Go 단위 및 통합 테스트 실행
 <a id="wechat-group"></a>
 ### 💬 WeChat 사용자 그룹
 
-WeChat에서 아래 QR 코드를 스캔해 친구를 추가하고, **친구 요청 메모에 `mgy`를 입력**하면 **mgy WeChat 사용자 그룹**으로 초대해 드립니다:
+먼저 WeChat에서 아래 QR 코드를 스캔해 **蛤尔9000**을 친구로 추가하고, **친구 요청 메모에 `mgy`를 입력**하면 **mgy WeChat 사용자 그룹**으로 초대해 드립니다. 이 계정을 추가할 수 없는 경우 아래 예비 QR 코드를 펼쳐 **小M**을 추가해 주세요:
 
 <p align="center">
-  <img src="images/wechat_group.jpg" alt="mgy WeChat 친구 추가 QR 코드 (mgy 메모 시 그룹 초대)" width="260" />
+  <img src="images/wechat_group.jpg" alt="mgy WeChat 친구 추가 QR 코드 - 蛤尔9000 (mgy 메모 시 그룹 초대)" width="260" />
 </p>
+
+<details>
+  <summary>추가할 수 없나요? 예비 WeChat(小M) QR 코드 보기</summary>
+  <p align="center">
+    <img src="images/wechat_group_backup.jpg" alt="mgy 예비 WeChat 친구 추가 QR 코드 - 小M (mgy 메모 시 그룹 초대)" width="240" /><br/>
+    <sub>위 WeChat 계정을 추가할 수 없으면 <b>小M</b>을 스캔해 친구 추가 시 <b>mgy</b>를 메모로 입력해 주세요.</sub>
+  </p>
+</details>
 
 ---
 
