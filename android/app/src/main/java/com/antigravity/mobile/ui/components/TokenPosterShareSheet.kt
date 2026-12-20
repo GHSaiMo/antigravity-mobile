@@ -38,11 +38,12 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
@@ -348,6 +349,7 @@ internal fun TokenPosterCard(
         Box(
             modifier = modifier
                 .size(width = TOKEN_POSTER_DESIGN_WIDTH, height = TOKEN_POSTER_DESIGN_HEIGHT)
+                .clipToBounds()
                 .background(style.bgColor)
         ) {
             // Full-bleed bottom lunar horizon illustration for Style 02 (月面晴光)
@@ -797,8 +799,7 @@ fun TokenPosterShareSheet(
                         availW.value / TOKEN_POSTER_DESIGN_WIDTH.value,
                         min(availH.value / TOKEN_POSTER_DESIGN_HEIGHT.value, 1.08f)
                     )
-                    val renderedW = TOKEN_POSTER_DESIGN_WIDTH * scale
-                    val renderedH = TOKEN_POSTER_DESIGN_HEIGHT * scale
+                    val cardShape = RoundedCornerShape(20.dp)
 
                     HorizontalPager(
                         state = pagerState,
@@ -811,25 +812,37 @@ fun TokenPosterShareSheet(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(width = renderedW, height = renderedH)
                                     .shadow(
                                         elevation = 16.dp,
-                                        shape = RoundedCornerShape(20.dp),
+                                        shape = cardShape,
                                         ambientColor = Color.Black.copy(alpha = 0.45f),
                                         spotColor = Color.Black.copy(alpha = 0.45f)
                                     )
-                                    .clip(RoundedCornerShape(20.dp))
+                                    .clip(cardShape)
+                                    .background(style.bgColor, cardShape)
                                     .border(
                                         width = 0.75.dp,
                                         color = if (style.isLightTheme) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.10f),
-                                        shape = RoundedCornerShape(20.dp)
-                                    ),
-                                contentAlignment = Alignment.Center
+                                        shape = cardShape
+                                    )
                             ) {
+                                // Measure TokenPosterCard at its exact unscaled 380x475dp design size, then
+                                // scale to the rounded preview bounds so narrow screens (<412dp) never clamp
+                                // and double-scale the card inside the shadowed rounded frame.
                                 Box(
-                                    modifier = Modifier.graphicsLayer {
-                                        scaleX = scale
-                                        scaleY = scale
+                                    modifier = Modifier.layout { measurable, _ ->
+                                        val designW = TOKEN_POSTER_DESIGN_WIDTH.roundToPx()
+                                        val designH = TOKEN_POSTER_DESIGN_HEIGHT.roundToPx()
+                                        val placeable = measurable.measure(Constraints.fixed(designW, designH))
+                                        val outW = (designW * scale).roundToInt().coerceAtLeast(1)
+                                        val outH = (designH * scale).roundToInt().coerceAtLeast(1)
+                                        layout(outW, outH) {
+                                            placeable.placeWithLayer(0, 0) {
+                                                scaleX = outW.toFloat() / designW.toFloat()
+                                                scaleY = outH.toFloat() / designH.toFloat()
+                                                transformOrigin = TransformOrigin(0f, 0f)
+                                            }
+                                        }
                                     }
                                 ) {
                                     TokenPosterCard(snapshot = snapshot, style = style)
