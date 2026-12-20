@@ -651,15 +651,60 @@ public nonisolated final class E2EECrypto: Sendable {
             }
         }
 
+        let sanitizedHeaders: [String: String]? = headerFields.map { rawHeaders in
+            var clean: [String: String] = [:]
+            clean.reserveCapacity(rawHeaders.count)
+            for (rawName, rawValue) in rawHeaders {
+                guard Self.isValidHTTPHeaderToken(rawName) else { continue }
+                clean[rawName] = Self.stripHeaderControlChars(rawValue)
+            }
+            return clean
+        }
+
         guard let httpResp = HTTPURLResponse(
             url: originalURL,
             statusCode: statusCode,
             httpVersion: "HTTP/1.1",
-            headerFields: headerFields
+            headerFields: sanitizedHeaders
         ) else {
             throw E2EEError.invalidEnvelope
         }
         return (bodyData, httpResp)
+    }
+
+    private static func isValidHTTPHeaderToken(_ name: String) -> Bool {
+        guard !name.isEmpty else { return false }
+        for scalar in name.unicodeScalars {
+            guard scalar.isASCII else { return false }
+            let c = scalar.value
+            if (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A) {
+                continue
+            }
+            switch c {
+            case 0x21, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2A, 0x2B, 0x2D, 0x2E,
+                 0x5E, 0x5F, 0x60, 0x7C, 0x7E:
+                continue
+            default:
+                return false
+            }
+        }
+        return true
+    }
+
+    private static func stripHeaderControlChars(_ value: String) -> String {
+        guard value.unicodeScalars.contains(where: { ($0.value < 0x20 && $0.value != 0x09) || $0.value == 0x7F }) else {
+            return value
+        }
+        var out = String.UnicodeScalarView()
+        out.reserveCapacity(value.unicodeScalars.count)
+        for scalar in value.unicodeScalars {
+            let v = scalar.value
+            if (v < 0x20 && v != 0x09) || v == 0x7F {
+                continue
+            }
+            out.append(scalar)
+        }
+        return String(out)
     }
 
     // MARK: - Encrypted Pairing Helpers

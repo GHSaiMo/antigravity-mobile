@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Pure offline LaTeX math/document classifier and lightweight `.tex`/`.latex` -> Markdown+KaTeX
 /// converter, 1:1 aligned with Web (`web/js/media.js`) and Android (`LaTeXDocumentConverter.kt`).
@@ -292,8 +293,19 @@ public enum LaTeXDocumentConverter: Sendable {
         return nil
     }
 
+    private static let dynamicRegexCache = OSAllocatedUnfairLock<[String: NSRegularExpression]>(initialState: [:])
+
+    private static func cachedRegex(pattern: String) -> NSRegularExpression? {
+        if let existing = dynamicRegexCache.withLock({ $0[pattern] }) {
+            return existing
+        }
+        guard let compiled = try? NSRegularExpression(pattern: pattern) else { return nil }
+        dynamicRegexCache.withLock { $0[pattern] = compiled }
+        return compiled
+    }
+
     private static func replaceLatexCommandOneArg(_ str: String, cmdPattern: String, formatter: (String) -> String) -> String {
-        guard let re = try? NSRegularExpression(pattern: #"\\(?:"# + cmdPattern + #")\*?(?:\[[^\]]*\])?\s*\{"#) else {
+        guard let re = cachedRegex(pattern: #"\\(?:"# + cmdPattern + #")\*?(?:\[[^\]]*\])?\s*\{"#) else {
             return str
         }
         let ns = str as NSString
@@ -371,7 +383,7 @@ public enum LaTeXDocumentConverter: Sendable {
     }
 
     private static func extractLatexHeaderField(_ preamble: String, cmdName: String) -> String {
-        guard let re = try? NSRegularExpression(pattern: #"\\"# + cmdName + #"(?:\[[^\]]*\])?\s*\{"#) else {
+        guard let re = cachedRegex(pattern: #"\\"# + cmdName + #"(?:\[[^\]]*\])?\s*\{"#) else {
             return ""
         }
         let ns = preamble as NSString
@@ -403,7 +415,7 @@ public enum LaTeXDocumentConverter: Sendable {
     }
 
     private static func convertListEnv(_ src: String, envName: String) -> String {
-        guard let re = try? NSRegularExpression(pattern: #"\\begin\{"# + envName + #"\}(?:\[[^\]]*\])?([\s\S]*?)\\end\{"# + envName + #"\}"#),
+        guard let re = cachedRegex(pattern: #"\\begin\{"# + envName + #"\}(?:\[[^\]]*\])?([\s\S]*?)\\end\{"# + envName + #"\}"#),
               let itemRe = itemSplitRegex else {
             return src
         }

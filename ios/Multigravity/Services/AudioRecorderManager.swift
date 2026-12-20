@@ -23,6 +23,7 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
     
     public var isRecording: Bool = false
     public var isPaused: Bool = false
+    public var isRecordingOrStarting: Bool { isRecording || isStartingRecording }
     public var duration: TimeInterval = 0
     public var soundLevels: [CGFloat] = Array(repeating: 0.12, count: 16)
     
@@ -61,6 +62,23 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
             }
         }
         #endif
+        NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] note in
+            let typeRaw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            MainActor.assumeIsolated {
+                self?.handleAudioSessionInterruption(typeRaw: typeRaw)
+            }
+        }
+    }
+
+    private func handleAudioSessionInterruption(typeRaw: UInt?) {
+        guard let typeRaw, let type = AVAudioSession.InterruptionType(rawValue: typeRaw) else { return }
+        if type == .began {
+            pauseForBackgroundIfNeeded()
+        }
     }
 
     private func pauseForBackgroundIfNeeded() {
@@ -74,6 +92,8 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
             duration = max(duration, recorder.currentTime)
             recorder.pause()
         }
+        timer?.invalidate()
+        timer = nil
         isPaused = true
         ActivityManager.shared.updateRecordingActivity(isPaused: true, pausedDuration: duration)
     }
@@ -96,7 +116,10 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
         let session = AVAudioSession.sharedInstance()
         let handlePermission: @Sendable (Bool) -> Void = { [weak self] allowed in
             DispatchQueue.main.async {
-                guard let self, self.startGeneration == gen else { return }
+                guard let self, self.startGeneration == gen else {
+                    completion(allowed)
+                    return
+                }
                 if allowed {
                     self.beginRecording(generation: gen)
                     completion(true)

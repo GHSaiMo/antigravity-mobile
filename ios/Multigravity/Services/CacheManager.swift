@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import os
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -960,27 +961,32 @@ public final class CacheManager: @unchecked Sendable {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                final class BackgroundTaskBox: @unchecked Sendable {
-                    var id: UIBackgroundTaskIdentifier = .invalid
-                }
-                let box = BackgroundTaskBox()
-                box.id = UIApplication.shared.beginBackgroundTask(withName: "MultigravityCacheFlush") {
-                    MainActor.assumeIsolated {
-                        if box.id != .invalid {
-                            UIApplication.shared.endBackgroundTask(box.id)
-                            box.id = .invalid
-                        }
+                let bgBox = OSAllocatedUnfairLock<UIBackgroundTaskIdentifier>(initialState: .invalid)
+                let endLockedTask: @Sendable () -> Void = {
+                    let idToEnd = bgBox.withLock { current -> UIBackgroundTaskIdentifier in
+                        let prev = current
+                        current = .invalid
+                        return prev
                     }
-                }
-                self.flushPendingSessionWrites {
-                    DispatchQueue.main.async {
+                    guard idToEnd != .invalid else { return }
+                    if Thread.isMainThread {
                         MainActor.assumeIsolated {
-                            if box.id != .invalid {
-                                UIApplication.shared.endBackgroundTask(box.id)
-                                box.id = .invalid
+                            UIApplication.shared.endBackgroundTask(idToEnd)
+                        }
+                    } else {
+                        DispatchQueue.main.async {
+                            MainActor.assumeIsolated {
+                                UIApplication.shared.endBackgroundTask(idToEnd)
                             }
                         }
                     }
+                }
+                let taskId = UIApplication.shared.beginBackgroundTask(withName: "MultigravityCacheFlush") {
+                    endLockedTask()
+                }
+                bgBox.withLock { $0 = taskId }
+                self.flushPendingSessionWrites {
+                    endLockedTask()
                 }
             }
         }
@@ -1123,21 +1129,89 @@ public final class CacheManager: @unchecked Sendable {
     }
     
     // MARK: - Conversations List Cache
-    
-    public func healConversationTitleIfNeeded(_ item: ConversationItem) -> ConversationItem {
-        let t = item.title.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
-        guard t.isEmpty || t == "未命名会话" else { return item }
-        if let session = loadSession(for: item.id) {
-            if let st = session.title?.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines), !st.isEmpty && st != "未命名会话" {
-                return item.withTitle(st)
-            } else if let firstUserMsg = session.messages.first(where: { $0.isUser }),
-                      let prompt = firstUserMsg.content.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).components(separatedBy: CharacterSet.newlines).first(where: { !$0.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty }) {
-                let trimmed = prompt.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
-                let derived = String(trimmed.prefix(36))
-                if !derived.isEmpty {
-                    return item.withTitle(derived)
+
+    private func deriveTitleFromSession(_ session: CachedChatSession) -> String? {
+        if let st = session.title?.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines), !st.isEmpty && st != "未命名会话" {
+            return st
+        } else if let firstUserMsg = session.messages.first(where: { $0.isUser }),
+                  let prompt = firstUserMsg.content.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).components(separatedBy: CharacterSet.newlines).first(where: { !$0.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty }) {
+            let trimmed = prompt.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
+            let derived = String(trimmed.prefix(36))
+            if !derived.isEmpty {
+                return derived
+            }
+        }
+        return nil
+    }
+
+    private func healConversationTitleFromSession(_ item: ConversationItem, session: CachedChatSession) -> ConversationItem {
+        if let derived = deriveTitleFromSession(session) {
+            return item.withTitle(derived)
+        }
+        return item
+    }
+
+    private func loadMemoryCachedSessionLocked(for cascadeId: String) -> CachedChatSession? {
+        if let pending = pendingSessionWrites[cascadeId] {
+            return pending
+        }
+        return memSessions[cascadeId]
+    }
+
+    private func scheduleAsyncTitleHealingOnIOQueue(cascadeIDs: [String], targetNS: String) {
+        guard !cascadeIDs.isEmpty else { return }
+        ioQueue.async { [weak self] in
+            guard let self else { return }
+            var healedTitles: [String: String] = [:]
+            for id in cascadeIDs {
+                self.lock.lock()
+                let stillSameNS = (self.storageNamespace == targetNS)
+                self.lock.unlock()
+                guard stillSameNS else { return }
+                guard let session = self.loadSession(for: id),
+                      let derived = self.deriveTitleFromSession(session) else { continue }
+                healedTitles[id] = derived
+            }
+            guard !healedTitles.isEmpty else { return }
+            self.lock.lock()
+            guard self.storageNamespace == targetNS, var current = self.memConversations else {
+                self.lock.unlock()
+                return
+            }
+            var changed = false
+            for idx in current.indices {
+                let t = current[idx].title.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
+                if (t.isEmpty || t == "未命名会话"), let newTitle = healedTitles[current[idx].id] {
+                    current[idx] = current[idx].withTitle(newTitle)
+                    changed = true
                 }
             }
+            if changed {
+                self.memConversations = current
+                let fileURL = self.directory(forNamespace: targetNS).appendingPathComponent("conversations.json")
+                self.lock.unlock()
+                if let cleanData = try? Self.deterministicEncoder.encode(current) {
+                    self.writeDataIfChangedOnIOQueue(cleanData, to: fileURL)
+                }
+            } else {
+                self.lock.unlock()
+            }
+        }
+    }
+    
+    public func healConversationTitleIfNeeded(_ item: ConversationItem, allowDiskRead: Bool = !Thread.isMainThread) -> ConversationItem {
+        let t = item.title.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
+        guard t.isEmpty || t == "未命名会话" else { return item }
+        let session: CachedChatSession?
+        if allowDiskRead {
+            session = loadSession(for: item.id)
+        } else {
+            lock.lock()
+            session = loadMemoryCachedSessionLocked(for: item.id)
+            lock.unlock()
+        }
+        if let session {
+            return healConversationTitleFromSession(item, session: session)
         }
         return item
     }
@@ -1199,14 +1273,27 @@ public final class CacheManager: @unchecked Sendable {
     
     public func loadConversations() -> [ConversationItem] {
         let deletedIDs = deletedConversationIDsSnapshot()
+        let allowDiskHeal = !Thread.isMainThread
         lock.lock()
+        let targetNS = storageNamespace
         if let mem = memConversations {
-            let filtered = mem.filter { !$0.isSubagent && !$0.isDraft && !deletedIDs.contains($0.id) }.map { healConversationTitleIfNeeded($0) }
+            var unhealedIDs: [String] = []
+            let filtered = mem.filter { !$0.isSubagent && !$0.isDraft && !deletedIDs.contains($0.id) }.map { item -> ConversationItem in
+                let t = item.title.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
+                guard t.isEmpty || t == "未命名会话" else { return item }
+                if let session = loadMemoryCachedSessionLocked(for: item.id) {
+                    return healConversationTitleFromSession(item, session: session)
+                }
+                unhealedIDs.append(item.id)
+                return item
+            }
             memConversations = filtered
             lock.unlock()
+            if !unhealedIDs.isEmpty {
+                scheduleAsyncTitleHealingOnIOQueue(cascadeIDs: unhealedIDs, targetNS: targetNS)
+            }
             return filtered
         }
-        let targetNS = storageNamespace
         let fileURL = directory(forNamespace: targetNS).appendingPathComponent("conversations.json")
         lock.unlock()
         
@@ -1216,10 +1303,16 @@ public final class CacheManager: @unchecked Sendable {
         }
         
         var hasChanges = false
+        var unhealedIDs: [String] = []
         let filtered = items.filter { !$0.isSubagent && !$0.isDraft && !deletedIDs.contains($0.id) }.map { item -> ConversationItem in
-            let healed = healConversationTitleIfNeeded(item)
+            let healed = healConversationTitleIfNeeded(item, allowDiskRead: allowDiskHeal)
             if healed.title != item.title {
                 hasChanges = true
+            } else if !allowDiskHeal {
+                let t = healed.title.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
+                if t.isEmpty || t == "未命名会话" {
+                    unhealedIDs.append(healed.id)
+                }
             }
             return healed
         }
@@ -1232,6 +1325,9 @@ public final class CacheManager: @unchecked Sendable {
             memConversations = filtered
         }
         lock.unlock()
+        if !unhealedIDs.isEmpty {
+            scheduleAsyncTitleHealingOnIOQueue(cascadeIDs: unhealedIDs, targetNS: targetNS)
+        }
         
         // If legacy subagents/drafts were pruned or titles were healed, rewrite clean data to disk asynchronously
         if hasChanges {

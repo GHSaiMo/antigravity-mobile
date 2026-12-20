@@ -229,6 +229,7 @@ public final class DraftFileUploadManager {
     }
 
     private var activeTasks: [Key: Task<Void, Never>] = [:]
+    private var activeTaskIDs: [Key: UUID] = [:]
     private var liveProgress: [Key: Double] = [:]
     private var liveStates: [Key: UploadState] = [:]
 
@@ -247,24 +248,40 @@ public final class DraftFileUploadManager {
         return copy
     }
 
-    public func registerTask(draftKey: String, fileId: String, initialState: UploadState, task: Task<Void, Never>) {
+    public func registerTask(
+        draftKey: String,
+        fileId: String,
+        taskID: UUID = UUID(),
+        initialState: UploadState,
+        task: Task<Void, Never>
+    ) {
         let k = Key(draftKey: draftKey, fileId: fileId)
         activeTasks[k]?.cancel()
         activeTasks[k] = task
+        activeTaskIDs[k] = taskID
         liveStates[k] = initialState
         liveProgress[k] = 0
     }
 
-    public func updateLiveProgress(draftKey: String, fileId: String, state: UploadState, progress: Double) {
+    public func updateLiveProgress(
+        draftKey: String,
+        fileId: String,
+        taskID: UUID? = nil,
+        state: UploadState,
+        progress: Double
+    ) {
         let k = Key(draftKey: draftKey, fileId: fileId)
+        if let taskID, activeTaskIDs[k] != taskID { return }
         liveStates[k] = state
         liveProgress[k] = max(liveProgress[k] ?? 0, progress)
         postUpdate(draftKey: draftKey, fileId: fileId, state: state, progress: liveProgress[k] ?? progress)
     }
 
-    public func finishTask(draftKey: String, fileId: String) {
+    public func finishTask(draftKey: String, fileId: String, taskID: UUID? = nil) {
         let k = Key(draftKey: draftKey, fileId: fileId)
+        if let taskID, activeTaskIDs[k] != taskID { return }
         activeTasks[k] = nil
+        activeTaskIDs[k] = nil
         liveStates[k] = nil
         liveProgress[k] = nil
     }
@@ -273,6 +290,7 @@ public final class DraftFileUploadManager {
         let k = Key(draftKey: draftKey, fileId: fileId)
         activeTasks[k]?.cancel()
         activeTasks[k] = nil
+        activeTaskIDs[k] = nil
         liveStates[k] = nil
         liveProgress[k] = nil
     }
@@ -282,6 +300,7 @@ public final class DraftFileUploadManager {
         for k in matching {
             activeTasks[k]?.cancel()
             activeTasks[k] = nil
+            activeTaskIDs[k] = nil
             liveStates[k] = nil
             liveProgress[k] = nil
         }
@@ -292,6 +311,7 @@ public final class DraftFileUploadManager {
             task.cancel()
         }
         activeTasks.removeAll()
+        activeTaskIDs.removeAll()
         liveStates.removeAll()
         liveProgress.removeAll()
     }

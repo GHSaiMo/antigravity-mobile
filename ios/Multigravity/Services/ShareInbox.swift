@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Observation
 
@@ -368,21 +369,6 @@ public final class ShareInbox {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
 
-            let preSize = ((try? fm.attributesOfItem(atPath: url.path))?[.size] as? NSNumber)?.int64Value ?? -1
-            if preSize > preCap {
-                if Self.isInsideAppDocumentsInbox(url) { try? fm.removeItem(at: url) }
-                let mb = preCap / 1024 / 1024
-                added.append(SharedFile(
-                    id: UUID().uuidString,
-                    name: name,
-                    size: preSize,
-                    url: url,
-                    isImage: isImage,
-                    rejectReason: String(localized: "文件超过 \(mb)MB：\(name)", locale: AppUILanguage.westernDigitLocale)
-                ))
-                continue
-            }
-
             let dir = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
             let target = dir.appendingPathComponent(name)
@@ -390,10 +376,29 @@ public final class ShareInbox {
                 try? fm.removeItem(at: dir)
                 continue
             }
-            do {
-                try fm.copyItem(at: url, to: target)
+
+            let copyOutcome = Self.copyValidatedRegularFile(from: url, to: target, maxBytes: preCap)
+            // The app's Documents/Inbox copy is ours to delete; anything else (in-place Files/iCloud access) must be left alone.
+            if Self.isInsideAppDocumentsInbox(url) { try? fm.removeItem(at: url) }
+
+            let size: Int64
+            switch copyOutcome {
+            case .copied(let bytesWritten):
                 try? fm.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: target.path)
-            } catch {
+                size = bytesWritten
+            case .oversized(let reportedBytes):
+                try? fm.removeItem(at: dir)
+                let mb = preCap / 1024 / 1024
+                added.append(SharedFile(
+                    id: UUID().uuidString,
+                    name: name,
+                    size: reportedBytes,
+                    url: url,
+                    isImage: isImage,
+                    rejectReason: String(localized: "文件超过 \(mb)MB：\(name)", locale: AppUILanguage.westernDigitLocale)
+                ))
+                continue
+            case .rejected:
                 try? fm.removeItem(at: dir)
                 added.append(SharedFile(
                     id: UUID().uuidString,
@@ -406,10 +411,6 @@ public final class ShareInbox {
                 continue
             }
 
-            // The app's Documents/Inbox copy is ours to delete; anything else (in-place Files/iCloud access) must be left alone.
-            if Self.isInsideAppDocumentsInbox(url) { try? fm.removeItem(at: url) }
-
-            let size = ((try? fm.attributesOfItem(atPath: target.path))?[.size] as? NSNumber)?.int64Value ?? 0
             let reason: String? = {
                 if size <= 0 { return String(localized: "文件为空：\(name)") }
                 if isImage {
@@ -432,6 +433,94 @@ public final class ShareInbox {
         }
 
         return added
+    }
+
+    private enum RegularFileCopyOutcome {
+        case copied(Int64)
+        case oversized(Int64)
+        case rejected
+    }
+
+    /// Opens `sourceURL` without following a final-component symlink (`O_NOFOLLOW`), verifies via `fstat`
+    /// that the opened descriptor is a regular file (`S_IFREG`), and stream-copies up to `maxBytes` into
+    /// a newly created regular file at `targetURL`. Rejects symlinks, directories, FIFOs, and sockets.
+    private static func copyValidatedRegularFile(
+        from sourceURL: URL,
+        to targetURL: URL,
+        maxBytes: Int64
+    ) -> RegularFileCopyOutcome {
+        guard sourceURL.isFileURL else { return .rejected }
+        var lst = stat()
+        if lstat(sourceURL.path, &lst) == 0 {
+            guard (lst.st_mode & S_IFMT) == S_IFREG else {
+                return .rejected
+            }
+            let preSize = Int64(lst.st_size)
+            if preSize > maxBytes {
+                return .oversized(preSize)
+            }
+        }
+
+        let readFD = open(sourceURL.path, O_RDONLY | O_NOFOLLOW)
+        guard readFD >= 0 else { return .rejected }
+        defer { close(readFD) }
+
+        var st = stat()
+        guard fstat(readFD, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else {
+            return .rejected
+        }
+        let reportedSize = Int64(st.st_size)
+        if reportedSize > maxBytes {
+            return .oversized(reportedSize)
+        }
+
+        let writeFD = open(targetURL.path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, mode_t(0o600))
+        guard writeFD >= 0 else { return .rejected }
+
+        let chunkSize = 256 * 1024
+        let buffer = UnsafeMutablePointer<UInt8>.allocate(capacity: chunkSize)
+        defer { buffer.deallocate() }
+
+        var totalWritten: Int64 = 0
+        var ioFailed = false
+        var oversized = false
+
+        readLoop: while true {
+            let n = read(readFD, buffer, chunkSize)
+            if n == 0 { break }
+            if n < 0 {
+                if errno == EINTR { continue }
+                ioFailed = true
+                break
+            }
+            totalWritten += Int64(n)
+            if totalWritten > maxBytes {
+                oversized = true
+                break
+            }
+            var offset = 0
+            while offset < n {
+                let w = write(writeFD, buffer.advanced(by: offset), n - offset)
+                if w < 0 {
+                    if errno == EINTR { continue }
+                    ioFailed = true
+                    break readLoop
+                }
+                offset += w
+            }
+        }
+        if close(writeFD) != 0 {
+            ioFailed = true
+        }
+        if oversized {
+            try? FileManager.default.removeItem(at: targetURL)
+            return .oversized(totalWritten)
+        }
+        if ioFailed {
+            try? FileManager.default.removeItem(at: targetURL)
+            return .rejected
+        }
+        return .copied(totalWritten)
     }
 
     /// Returns `true` only when `url` is a private copy inside this app's `Documents/Inbox` directory

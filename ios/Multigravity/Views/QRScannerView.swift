@@ -391,10 +391,33 @@ struct QRCameraRepresentable: UIViewControllerRepresentable {
     }
 }
 
+private final class CaptureSessionRunner: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "com.multigravity.qrscanner.session", qos: .userInitiated)
+    private var shouldBeRunning = false
+    let session: AVCaptureSession
+
+    init(session: AVCaptureSession) {
+        self.session = session
+    }
+
+    func setRunning(_ running: Bool) {
+        queue.async {
+            self.shouldBeRunning = running
+            if running {
+                if !self.session.isRunning {
+                    self.session.startRunning()
+                }
+            } else if self.session.isRunning {
+                self.session.stopRunning()
+            }
+        }
+    }
+}
+
 final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
     var onCodeDetected: ((String) -> Void)?
     
-    private var captureSession: AVCaptureSession?
+    private var sessionRunner: CaptureSessionRunner?
     private var previewLayer: AVCaptureVideoPreviewLayer?
     private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
     private var rotationObservation: NSKeyValueObservation?
@@ -411,6 +434,7 @@ final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputOb
 
     deinit {
         rotationObservation?.invalidate()
+        sessionRunner?.setRunning(false)
     }
     
     override func viewDidLoad() {
@@ -429,25 +453,18 @@ final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputOb
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         hasDetectedCode = false
-        if let session = captureSession, !session.isRunning {
-            DispatchQueue.global(qos: .userInitiated).async {
-                session.startRunning()
-            }
-        }
+        sessionRunner?.setRunning(true)
     }
     
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        if let session = captureSession, session.isRunning {
-            DispatchQueue.global(qos: .userInitiated).async {
-                session.stopRunning()
-            }
-        }
+        sessionRunner?.setRunning(false)
     }
     
     private func setupCaptureSession() {
         let session = AVCaptureSession()
-        captureSession = session
+        let runner = CaptureSessionRunner(session: session)
+        sessionRunner = runner
         
         guard let device = AVCaptureDevice.default(for: .video) else { return }
         guard let input = try? AVCaptureDeviceInput(device: device) else { return }
@@ -477,9 +494,7 @@ final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputOb
             }
         }
         
-        DispatchQueue.global(qos: .userInitiated).async {
-            session.startRunning()
-        }
+        runner.setRunning(true)
     }
 
     private func applyPreviewRotation(_ angle: CGFloat) {

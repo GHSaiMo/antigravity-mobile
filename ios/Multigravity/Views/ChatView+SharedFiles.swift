@@ -48,14 +48,19 @@ extension ChatView {
         }
 
         let docs = shared.filter { !$0.isImage }
+        let images = shared.filter { $0.isImage }
         if !docs.isEmpty {
             // Hydrate any previously persisted draft files before appending so new shares don't overwrite them.
             viewModel.restoreDraftFiles()
-            viewModel.addFiles(from: docs.map(\.url))
+            viewModel.addFiles(from: docs.map(\.url)) { _ in
+                for file in docs {
+                    try? FileManager.default.removeItem(at: file.url.deletingLastPathComponent())
+                }
+            }
         }
 
         var compressed: [Data] = []
-        for file in shared where file.isImage {
+        for file in images {
             if let image = UIImage(contentsOfFile: file.url.path), let data = compressAndResizeImage(image) {
                 compressed.append(data)
             }
@@ -71,8 +76,7 @@ extension ChatView {
             viewModel.appendDraftImages(compressed)
         }
 
-        // addFiles copies synchronously, so the staged copies are no longer needed.
-        for file in shared {
+        for file in images {
             try? FileManager.default.removeItem(at: file.url.deletingLastPathComponent())
         }
     }

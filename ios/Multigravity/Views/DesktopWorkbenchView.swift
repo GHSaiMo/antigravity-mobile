@@ -344,11 +344,17 @@ final class DesktopWorkbenchController: NSObject {
 
 extension DesktopWorkbenchController: WKScriptMessageHandler {
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        let isTrustedOwnMainFrame = message.frameInfo.isMainFrame
+            && (message.frameInfo.request.url.flatMap { proxy?.isOwnOrigin($0) } == true)
         if message.name == MGYWebViewClipboardBridge.handlerName {
-            MGYWebViewClipboardBridge.handleScriptMessage(message)
+            MGYWebViewClipboardBridge.handleScriptMessage(
+                message,
+                allowVerifiedOrigin: isTrustedOwnMainFrame
+            )
             return
         }
         guard message.name == "mgyAppBridge",
+              isTrustedOwnMainFrame,
               let body = message.body as? [String: Any],
               let action = body["action"] as? String else {
             return
@@ -375,7 +381,7 @@ extension DesktopWorkbenchController: WKNavigationDelegate, WKUIDelegate {
         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
     ) {
         guard let url = navigationAction.request.url else {
-            decisionHandler(.allow)
+            decisionHandler(.cancel)
             return
         }
         if proxy?.isOwnOrigin(url) == true {
@@ -398,8 +404,18 @@ extension DesktopWorkbenchController: WKNavigationDelegate, WKUIDelegate {
                 return
             }
         }
-        if scheme == "about" || scheme == "blob" || scheme == "data" {
-            decisionHandler(.allow)
+        let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+        if scheme == "about" {
+            let lowerAbs = url.absoluteString.lowercased()
+            if !isMainFrame || lowerAbs == "about:blank" || lowerAbs == "about:srcdoc" {
+                decisionHandler(.allow)
+                return
+            }
+            decisionHandler(.cancel)
+            return
+        }
+        if scheme == "blob" || scheme == "data" {
+            decisionHandler(isMainFrame ? .cancel : .allow)
             return
         }
         decisionHandler(.cancel)

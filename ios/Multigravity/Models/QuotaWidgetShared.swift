@@ -939,6 +939,8 @@ nonisolated public final class QuotaWidgetStore: Sendable {
     public static let shared = QuotaWidgetStore()
 
     private let lastConversationsReloadLock = OSAllocatedUnfairLock<Date?>(initialState: nil)
+    private static let containerBackupExcludedLock = OSAllocatedUnfairLock<Bool>(initialState: false)
+    private static let clockSkewOffsetsLock = OSAllocatedUnfairLock<[String: Int64]>(initialState: [:])
 
     private init() {}
 
@@ -993,11 +995,25 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         try? mutableURL.setResourceValues(values)
     }
 
+    /// Marks the App Group container directory as excluded from iCloud/iTunes backup before writing
+    /// files so atomic temporary files inherit backup exclusion from creation.
+    private static func ensureParentDirectoryExcludedFromBackup(for fileURL: URL) {
+        let shouldMark = containerBackupExcludedLock.withLock { marked -> Bool in
+            if marked { return false }
+            marked = true
+            return true
+        }
+        if shouldMark {
+            markExcludedFromBackup(fileURL.deletingLastPathComponent())
+        }
+    }
+
     public func saveSnapshot(_ snapshot: QuotaWidgetSnapshot) {
         guard let url = snapshotURL else { return }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(snapshot) else { return }
+        Self.ensureParentDirectoryExcludedFromBackup(for: url)
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         Self.markExcludedFromBackup(url)
     }
@@ -1024,6 +1040,7 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(snapshot) else { return }
+        Self.ensureParentDirectoryExcludedFromBackup(for: url)
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         Self.markExcludedFromBackup(url)
     }
@@ -1050,6 +1067,7 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(config) else { return }
+        Self.ensureParentDirectoryExcludedFromBackup(for: url)
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         Self.markExcludedFromBackup(url)
     }
@@ -1405,6 +1423,19 @@ nonisolated public final class QuotaWidgetStore: Sendable {
             return UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         }
 
+        func parseClockSkewServerTsMs(statusCode: Int, data: Data) -> Int64? {
+            guard statusCode == 401,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let errCode = obj["error"] as? String,
+                  errCode == "e2ee_replay_clock_skew" else {
+                return nil
+            }
+            if let ts = obj["server_ts_ms"] as? Int64 { return ts }
+            if let ts = obj["server_ts_ms"] as? Int { return Int64(ts) }
+            if let ts = obj["server_ts_ms"] as? Double { return Int64(ts) }
+            return nil
+        }
+
         func sendEncrypted(deviceID: String, key: Data) async -> Data? {
             struct InnerReq: Encodable {
                 let m: String
@@ -1419,45 +1450,65 @@ nonisolated public final class QuotaWidgetStore: Sendable {
                 let b: String?
             }
             let normalizedPath = path.hasPrefix("/") ? path : "/\(path)"
-            let inner = InnerReq(
-                m: method,
-                p: normalizedPath,
-                h: headers.isEmpty ? nil : headers,
-                b: body.flatMap { $0.isEmpty ? nil : $0.base64EncodedString() },
-                ts: Int64((Date().timeIntervalSince1970 * 1000.0).rounded()),
-                id: generateWidgetRequestID()
-            )
-            guard let plain = try? JSONEncoder().encode(inner),
-                  let sealed = try? AES.GCM.seal(
-                      plain,
-                      using: SymmetricKey(data: key),
-                      authenticating: Data("mgy-e2ee-v1:\(deviceID):c2s".utf8)
-                  ),
-                  let combined = sealed.combined else {
-                return nil
-            }
             let rpcURL = baseURL.appendingPathComponent("api/v1/e2ee/rpc")
-            var req = URLRequest(url: rpcURL)
-            req.httpMethod = "POST"
-            req.timeoutInterval = 2.8
-            req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-            req.setValue(deviceID, forHTTPHeaderField: "X-Mgy-E2EE-Device")
-            req.setValue("bin2,flate", forHTTPHeaderField: "X-Mgy-E2EE-Enc")
-            if let cf = cfAccessPair {
-                req.setValue(cf.clientId, forHTTPHeaderField: "CF-Access-Client-Id")
-                req.setValue(cf.clientSecret, forHTTPHeaderField: "CF-Access-Client-Secret")
-            }
-            req.httpBody = combined
+            let symKey = SymmetricKey(data: key)
+            let c2sAAD = Data("mgy-e2ee-v1:\(deviceID):c2s".utf8)
+            let s2cAAD = Data("mgy-e2ee-v1:\(deviceID):s2c".utf8)
 
-            guard let (encResp, resp) = try? await session.data(for: req),
-                  let http = resp as? HTTPURLResponse,
-                  http.statusCode == 200,
+            var encResp = Data()
+            var succeeded = false
+            for attempt in 0..<2 {
+                let offsetMs = Self.clockSkewOffsetsLock.withLock { $0[host] ?? 0 }
+                let nowMs = Int64((Date().timeIntervalSince1970 * 1000.0).rounded())
+                let inner = InnerReq(
+                    m: method,
+                    p: normalizedPath,
+                    h: headers.isEmpty ? nil : headers,
+                    b: body.flatMap { $0.isEmpty ? nil : $0.base64EncodedString() },
+                    ts: nowMs + offsetMs,
+                    id: generateWidgetRequestID()
+                )
+                guard let plain = try? JSONEncoder().encode(inner),
+                      let sealed = try? AES.GCM.seal(plain, using: symKey, authenticating: c2sAAD),
+                      let combined = sealed.combined else {
+                    return nil
+                }
+                var req = URLRequest(url: rpcURL)
+                req.httpMethod = "POST"
+                req.timeoutInterval = 2.8
+                req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+                req.setValue(deviceID, forHTTPHeaderField: "X-Mgy-E2EE-Device")
+                req.setValue("bin2,flate", forHTTPHeaderField: "X-Mgy-E2EE-Enc")
+                if let cf = cfAccessPair {
+                    req.setValue(cf.clientId, forHTTPHeaderField: "CF-Access-Client-Id")
+                    req.setValue(cf.clientSecret, forHTTPHeaderField: "CF-Access-Client-Secret")
+                }
+                req.httpBody = combined
+
+                guard let (respData, resp) = try? await session.data(for: req),
+                      let http = resp as? HTTPURLResponse else {
+                    return nil
+                }
+                if attempt == 0, let serverTsMs = parseClockSkewServerTsMs(statusCode: http.statusCode, data: respData) {
+                    let localMs = Int64((Date().timeIntervalSince1970 * 1000.0).rounded())
+                    Self.clockSkewOffsetsLock.withLock { $0[host] = serverTsMs - localMs }
+                    continue
+                }
+                guard http.statusCode == 200 else {
+                    return nil
+                }
+                encResp = respData
+                succeeded = true
+                break
+            }
+
+            guard succeeded,
                   encResp.count >= 28,
                   let box = try? AES.GCM.SealedBox(combined: encResp),
                   let respPlain = try? AES.GCM.open(
                       box,
-                      using: SymmetricKey(data: key),
-                      authenticating: Data("mgy-e2ee-v1:\(deviceID):s2c".utf8)
+                      using: symKey,
+                      authenticating: s2cAAD
                   ),
                   let firstByte = respPlain.first else {
                 return nil

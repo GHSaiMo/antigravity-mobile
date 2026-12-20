@@ -141,13 +141,14 @@ extension ChatView {
     func handlePickedVideoURLs(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        viewModel.addFiles(from: urls)
-        for url in urls {
-            let parent = url.deletingLastPathComponent()
-            if parent.deletingLastPathComponent().lastPathComponent == "mgy-picked-videos" {
-                try? FileManager.default.removeItem(at: parent)
-            } else {
-                try? FileManager.default.removeItem(at: url)
+        viewModel.addFiles(from: urls) { _ in
+            for url in urls {
+                let parent = url.deletingLastPathComponent()
+                if parent.deletingLastPathComponent().lastPathComponent == "mgy-picked-videos" {
+                    try? FileManager.default.removeItem(at: parent)
+                } else {
+                    try? FileManager.default.removeItem(at: url)
+                }
             }
         }
     }

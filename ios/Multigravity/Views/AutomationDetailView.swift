@@ -1679,7 +1679,7 @@ enum AutomationSlugHelper {
 }
 
 enum AutomationDataSourceExtractor {
-    private static let patterns: [(regex: String, label: String)] = [
+    private static let compiledPatterns: [(regex: NSRegularExpression, label: String)] = [
         (#"\bgcalendar\b|calendar"#, "Calendar"),
         (#"\bgmail\b"#, "Gmail"),
         (#"\bgchat\b|google chat"#, "Chat"),
@@ -1687,14 +1687,17 @@ enum AutomationDataSourceExtractor {
         (#"\bgdrive\b|google drive"#, "Drive"),
         (#"\bgsheets\b"#, "Sheets"),
         (#"\bgh\s+|github"#, "GitHub")
-    ]
+    ].compactMap { pattern, label in
+        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
+        return (re, label)
+    }
 
     static func extract(prompt: String, accessGrants: [String]) -> (sources: [String], readOnly: Bool) {
         let corpus = ([prompt] + accessGrants).joined(separator: "\n")
+        let fullRange = NSRange(corpus.startIndex..., in: corpus)
         var found: [String] = []
-        for entry in patterns {
-            if let re = try? NSRegularExpression(pattern: entry.regex, options: [.caseInsensitive]),
-               re.firstMatch(in: corpus, range: NSRange(corpus.startIndex..., in: corpus)) != nil {
+        for entry in compiledPatterns {
+            if entry.regex.firstMatch(in: corpus, range: fullRange) != nil {
                 found.append(entry.label)
             }
         }

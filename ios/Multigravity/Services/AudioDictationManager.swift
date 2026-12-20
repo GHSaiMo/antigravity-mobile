@@ -563,24 +563,14 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
             st.intendedGeneration = 0
             st.hasEngine = false
         }
-        let q = queue
-        let engine = audioEngine
-        let wasActive = isSessionActive
-        self.activeContext = nil
-        self.activeHWFormatSignature = ""
-        self.audioEngine = nil
-        self.isSessionActive = false
-        q.async {
-            if let engine {
-                engine.inputNode.removeTap(onBus: 0)
-                engine.stop()
-            }
-            if wasActive {
-                let session = AVAudioSession.sharedInstance()
-                if session.category == .playAndRecord && session.mode == .measurement {
-                    try? session.setActive(false, options: .notifyOthersOnDeactivation)
-                }
-            }
+        // Strongly capture `self` for this single cleanup closure so all queue-owned fields
+        // (`activeContext`, `activeHWFormatSignature`, `audioEngine`, `isSessionActive`) and
+        // AVAudioEngine/AVAudioSession teardown execute strictly on `queue` with zero data race.
+        queue.async {
+            self.activeContext = nil
+            self.activeHWFormatSignature = ""
+            self.teardownEngineOnQueue()
+            self.deactivateSessionIfOwnedOnQueue()
         }
     }
 

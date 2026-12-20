@@ -232,12 +232,21 @@ extension ChatViewModel {
                 self.interactionDismissed = incomingInteractionDismissed
             }
         }
-        let existingClientMaxStep = self.messages.compactMap { self.extractStepIndex(from: $0) }.max() ?? -1
         if !self.messages.isEmpty {
+            var existingClientMaxStep = -1
+            for msg in self.messages {
+                if let idx = self.extractStepIndex(from: msg), idx > existingClientMaxStep {
+                    existingClientMaxStep = idx
+                }
+            }
             if let rawMessages = payload.messages {
-                let incomingMaxStep = rawMessages.compactMap {
-                    $0.stepIndex ?? ($0.id.hasPrefix("step-") ? Int($0.id.dropFirst(5)) : nil)
-                }.max() ?? -1
+                var incomingMaxStep = -1
+                for item in rawMessages {
+                    let step = item.stepIndex ?? (item.id.hasPrefix("step-") ? Int(item.id.dropFirst(5)) : nil)
+                    if let step, step > incomingMaxStep {
+                        incomingMaxStep = step
+                    }
+                }
                 if self.shouldIgnoreStaleStepRegression(
                     incomingMaxStep: incomingMaxStep,
                     clientMaxStep: existingClientMaxStep
@@ -786,7 +795,12 @@ extension ChatViewModel {
             isError: isStreamError
         )
         
-        let toCache = self.messages.filter { $0.id != self.pendingOptimisticMessageId && !$0.id.hasPrefix("optimistic-") }
+        let isAllKnownServerTailFastPath = didUseTailFastPath
+            && self.pendingOptimisticMessageId == nil
+            && self.knownServerMessageIds.count == self.messages.count
+        let toCache: [ChatMessage] = isAllKnownServerTailFastPath
+            ? self.messages
+            : self.messages.filter { $0.id != self.pendingOptimisticMessageId && !$0.id.hasPrefix("optimistic-") }
         cacheManager.saveSession(CachedChatSession(
             cascadeId: cascadeId,
             status: statusString,
@@ -819,7 +833,7 @@ extension ChatViewModel {
             sideQuestions: self.sideQuestions.isEmpty ? nil : self.sideQuestions,
             historyEpoch: self.historyEpoch
         ))
-        if self.pendingOptimisticMessageId == nil && !(didUseTailFastPath && self.knownServerMessageIds.count == toCache.count) {
+        if self.pendingOptimisticMessageId == nil && !isAllKnownServerTailFastPath && !(didUseTailFastPath && self.knownServerMessageIds.count == toCache.count) {
             self.knownServerMessageIds = Set(toCache.map(\.id))
         }
         

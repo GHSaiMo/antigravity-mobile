@@ -2172,10 +2172,12 @@ enum MGYWebViewClipboardBridge {
         )
     }
 
-    static func handleScriptMessage(_ message: WKScriptMessage) {
+    static func handleScriptMessage(_ message: WKScriptMessage, allowVerifiedOrigin: Bool = false) {
         guard message.name == handlerName, message.frameInfo.isMainFrame else { return }
-        let scheme = message.frameInfo.request.url?.scheme?.lowercased() ?? ""
-        guard scheme.isEmpty || scheme == "about" || scheme == "file" else { return }
+        if !allowVerifiedOrigin {
+            let scheme = message.frameInfo.request.url?.scheme?.lowercased() ?? ""
+            guard scheme.isEmpty || scheme == "about" || scheme == "file" else { return }
+        }
         let text: String?
         if let dict = message.body as? [String: Any], let value = dict["text"] as? String {
             text = value
@@ -2294,8 +2296,8 @@ enum MGYWebViewClipboardBridge {
         alert.addAction(UIAlertAction(title: String(localized: "取消"), style: .cancel) { _ in
             once.resolve(nil)
         })
-        alert.addAction(UIAlertAction(title: String(localized: "确定"), style: .default) { _ in
-            once.resolve(alert.textFields?.first?.text ?? "")
+        alert.addAction(UIAlertAction(title: String(localized: "确定"), style: .default) { [weak alert] _ in
+            once.resolve(alert?.textFields?.first?.text ?? "")
         })
         presenter.present(alert, animated: true)
     }

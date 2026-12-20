@@ -34,6 +34,7 @@ public struct MarkdownViewerSheet: View {
     @State private var isDownloadingLinkedFile: Bool = false
     @State private var downloadingLinkedFileName: String = ""
     @State private var linkedFileDownloadTask: Task<Void, Never>? = nil
+    @State private var activeLinkedFileDownloadID: UUID? = nil
     @State private var failedLinkedFileDownload: FailedLinkedFileDownload? = nil
     @State private var artifactSnapshots: [ArtifactSnapshotItem] = []
     @State private var selectedSnapshot: ArtifactSnapshotItem? = nil
@@ -688,12 +689,14 @@ public struct MarkdownViewerSheet: View {
     }
 
     private func cancelLinkedFileDownload() {
+        activeLinkedFileDownloadID = nil
         linkedFileDownloadTask?.cancel()
         linkedFileDownloadTask = nil
         isDownloadingLinkedFile = false
     }
 
     private func downloadAndPresentLinkedFile(uri: String, fileName: String, isHTML: Bool) {
+        activeLinkedFileDownloadID = nil
         linkedFileDownloadTask?.cancel()
         linkedFileDownloadTask = nil
         failedLinkedFileDownload = nil
@@ -715,13 +718,18 @@ public struct MarkdownViewerSheet: View {
             return
         }
 
+        let downloadID = UUID()
+        activeLinkedFileDownloadID = downloadID
         downloadingLinkedFileName = fileName
         isDownloadingLinkedFile = true
         let cid = cascadeId
         linkedFileDownloadTask = Task { @MainActor in
             defer {
-                isDownloadingLinkedFile = false
-                linkedFileDownloadTask = nil
+                if activeLinkedFileDownloadID == downloadID {
+                    activeLinkedFileDownloadID = nil
+                    isDownloadingLinkedFile = false
+                    linkedFileDownloadTask = nil
+                }
             }
             do {
                 let (localURL, resolvedName) = try await APIClient.shared.downloadFile(
@@ -730,7 +738,7 @@ public struct MarkdownViewerSheet: View {
                     baseURL: baseURL,
                     revalidateCache: true
                 )
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, activeLinkedFileDownloadID == downloadID else { return }
                 failedLinkedFileDownload = nil
                 if isHTML {
                     previewHTMLTitle = resolvedName
@@ -740,7 +748,7 @@ public struct MarkdownViewerSheet: View {
                     previewQuickLookURL = localURL
                 }
             } catch {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, activeLinkedFileDownloadID == downloadID else { return }
                 failedLinkedFileDownload = FailedLinkedFileDownload(uri: uri, fileName: fileName, isHTML: isHTML)
                 showErrorToast(String(localized: "下载文档失败: \(error.localizedDescription)"), duration: 6.0)
             }

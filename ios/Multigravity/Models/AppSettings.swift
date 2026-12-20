@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 import SwiftUI
 import UIKit
 
@@ -2184,8 +2185,7 @@ public final class AppSettings {
             KeychainHelper.shared.clearLegacy()
         }
         Self.purgeTransientRenderingCaches(includeSessions: true)
-        QuotaWidgetStore.shared.clearAll()
-        QuotaWidgetStore.shared.reloadWidgetTimelines()
+        clearWidgetStoreSerialized(reloadWidget: true)
     }
 
     /// Unpairs ONLY the currently active gateway profile; if another profile remains, smoothly switches to it
@@ -2196,8 +2196,7 @@ public final class AppSettings {
         if isDemoMode {
             clearActiveEndpointDefaults()
             Self.purgeTransientRenderingCaches(includeSessions: true)
-            QuotaWidgetStore.shared.clearAll()
-            QuotaWidgetStore.shared.reloadWidgetTimelines()
+            clearWidgetStoreSerialized(reloadWidget: true)
             return false
         }
         let store = GatewayProfileStore.shared
@@ -2212,8 +2211,7 @@ public final class AppSettings {
         }
         clearActiveEndpointDefaults()
         Self.purgeTransientRenderingCaches(includeSessions: true)
-        QuotaWidgetStore.shared.clearAll()
-        QuotaWidgetStore.shared.reloadWidgetTimelines()
+        clearWidgetStoreSerialized(reloadWidget: true)
         return false
     }
 
@@ -2301,7 +2299,12 @@ public final class AppSettings {
             isPaired: isPaired
         )
         let demoMode = isDemoMode
+        let syncGeneration = Self.widgetSyncGenerationLock.withLock { gen -> UInt64 in
+            gen &+= 1
+            return gen
+        }
         Self.widgetSyncQueue.async {
+            guard Self.widgetSyncGenerationLock.withLock({ $0 }) == syncGeneration else { return }
             QuotaWidgetStore.shared.saveConfig(config)
             if demoMode {
                 let now = Date()
@@ -2314,6 +2317,20 @@ public final class AppSettings {
         }
     }
 
+    private func clearWidgetStoreSerialized(reloadWidget: Bool = true) {
+        _ = Self.widgetSyncGenerationLock.withLock { gen -> UInt64 in
+            gen &+= 1
+            return gen
+        }
+        Self.widgetSyncQueue.async {
+            QuotaWidgetStore.shared.clearAll()
+            if reloadWidget {
+                QuotaWidgetStore.shared.reloadWidgetTimelines()
+            }
+        }
+    }
+
+    private static let widgetSyncGenerationLock = OSAllocatedUnfairLock<UInt64>(initialState: 0)
     private static let widgetSyncQueue = DispatchQueue(label: "com.multigravity.widget_config_sync", qos: .utility)
     
     public init() {

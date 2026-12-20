@@ -483,9 +483,10 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
         var head = "HTTP/1.1 \(http.statusCode) \(Self.reasonPhrase(for: http.statusCode))\r\n"
         for (rawKey, rawVal) in http.allHeaderFields {
             let name = String(describing: rawKey)
+            guard Self.isValidHTTPHeaderName(name) else { continue }
             let lower = name.lowercased()
             if Self.hopByHopResponseHeaders.contains(lower) { continue }
-            let val = String(describing: rawVal)
+            let val = Self.sanitizeHTTPHeaderValue(String(describing: rawVal))
             if lower == "set-cookie" {
                 for single in Self.splitSetCookieHeader(val) {
                     if let clean = Self.sanitizeSetCookieForLoopback(single) {
@@ -495,15 +496,20 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
                 continue
             }
             if lower == "location" {
-                head += "Location: \(Self.rewriteRedirectLocation(val, upstreamBase: usedBase))\r\n"
+                let rewritten = Self.rewriteRedirectLocation(val, upstreamBase: usedBase)
+                if !rewritten.isEmpty {
+                    head += "Location: \(rewritten)\r\n"
+                }
                 continue
             }
             if lower == "content-security-policy" {
-                let cleaned = val.replacingOccurrences(
-                    of: "upgrade-insecure-requests;?",
-                    with: "",
-                    options: [.regularExpression, .caseInsensitive]
-                ).trimmingCharacters(in: .whitespacesAndNewlines)
+                let cleaned = Self.sanitizeHTTPHeaderValue(
+                    val.replacingOccurrences(
+                        of: "upgrade-insecure-requests;?",
+                        with: "",
+                        options: [.regularExpression, .caseInsensitive]
+                    ).trimmingCharacters(in: .whitespacesAndNewlines)
+                )
                 if !cleaned.isEmpty {
                     head += "\(name): \(cleaned)\r\n"
                 }
@@ -990,11 +996,52 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
         return kept.joined(separator: "; ")
     }
 
+    private static let setCookieSplitRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: "(?<!(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)),\\s*(?=[A-Za-z0-9_.-]+=)",
+        options: []
+    )
+
+    /// Validates an HTTP header field name against RFC 7230 `token` (`1*tchar`) to prevent
+    /// CRLF injection / HTTP response splitting when serializing upstream headers onto the loopback socket.
+    static func isValidHTTPHeaderName(_ name: String) -> Bool {
+        guard !name.isEmpty else { return false }
+        for scalar in name.unicodeScalars {
+            guard scalar.isASCII else { return false }
+            let c = scalar.value
+            let isAlphaNum = (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A)
+            if isAlphaNum { continue }
+            switch c {
+            case 0x21, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2A, 0x2B, 0x2D, 0x2E,
+                 0x5E, 0x5F, 0x60, 0x7C, 0x7E: // ! # $ % & ' * + - . ^ _ ` | ~
+                continue
+            default:
+                return false
+            }
+        }
+        return true
+    }
+
+    /// Strips CR, LF, NUL, and non-HTAB ASCII control characters from an HTTP header field value.
+    static func sanitizeHTTPHeaderValue(_ value: String) -> String {
+        guard value.unicodeScalars.contains(where: { ($0.value < 0x20 && $0.value != 0x09) || $0.value == 0x7F }) else {
+            return value
+        }
+        var out = String.UnicodeScalarView()
+        out.reserveCapacity(value.unicodeScalars.count)
+        for scalar in value.unicodeScalars {
+            let v = scalar.value
+            if (v < 0x20 && v != 0x09) || v == 0x7F {
+                continue
+            }
+            out.append(scalar)
+        }
+        return String(out)
+    }
+
     static func splitSetCookieHeader(_ raw: String) -> [String] {
         // HTTPURLResponse coalesces multiple Set-Cookie headers with ", ", while Expires contains ", " (e.g. "Thu, 01 Jan ...").
         // Split only on commas not immediately preceded by a 3-letter weekday abbreviation.
-        let pattern = "(?<!(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)),\\s*(?=[A-Za-z0-9_.-]+=)"
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else {
+        guard let regex = Self.setCookieSplitRegex else {
             return [raw]
         }
         let ns = raw as NSString
@@ -1013,7 +1060,7 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
     }
 
     static func sanitizeSetCookieForLoopback(_ rawSetCookie: String) -> String? {
-        let trimmed = rawSetCookie.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = Self.sanitizeHTTPHeaderValue(rawSetCookie).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let parts = trimmed.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard let first = parts.first, let eq = first.firstIndex(of: "=") else { return nil }
@@ -1037,7 +1084,7 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
     }
 
     static func rewriteRedirectLocation(_ location: String, upstreamBase: URL) -> String {
-        let clean = location.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clean = Self.sanitizeHTTPHeaderValue(location).trimmingCharacters(in: .whitespacesAndNewlines)
         if clean.isEmpty || (clean.hasPrefix("/") && !clean.hasPrefix("//")) { return clean }
         guard let locURL = URL(string: clean),
               locURL.scheme?.lowercased() == upstreamBase.scheme?.lowercased(),
@@ -1050,7 +1097,7 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
         let path = locURL.path.isEmpty ? "/" : locURL.path
         let query = locURL.query.map { "?\($0)" } ?? ""
         let frag = locURL.fragment.map { "#\($0)" } ?? ""
-        return "\(path)\(query)\(frag)"
+        return Self.sanitizeHTTPHeaderValue("\(path)\(query)\(frag)")
     }
 
     static func parseQueryParams(_ rawQuery: String?) -> [String: String] {

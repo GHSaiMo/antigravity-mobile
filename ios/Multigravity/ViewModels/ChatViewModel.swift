@@ -371,6 +371,8 @@ public final class ChatViewModel {
         draftSaveTask?.cancel()
         draftRestoreTask?.cancel()
         postSendSyncTask?.cancel()
+        postTurnRefreshTask?.cancel()
+        documentDownloadTask?.cancel()
         if let box = activeBackgroundTaskBox {
             let pendingId = box.withLock { current -> UIBackgroundTaskIdentifier in
                 let prev = current
@@ -813,8 +815,8 @@ public final class ChatViewModel {
     public var downloadBytesWritten: Int64 = 0
     public var downloadBytesTotal: Int64 = 0
     public var failedDocumentDownload: FailedDocumentDownload? = nil
-    var documentDownloadTask: Task<Void, Never>? = nil
-    var activeDocumentDownloadID: UUID? = nil
+    @ObservationIgnored nonisolated(unsafe) var documentDownloadTask: Task<Void, Never>? = nil
+    @ObservationIgnored var activeDocumentDownloadID: UUID? = nil
     public var quickLookURL: URL? = nil
     public var quickLookTitle: String = ""
     public var htmlPreviewURL: URL? = nil
@@ -871,6 +873,7 @@ public final class ChatViewModel {
     public var isPostSendStopGuarded: Bool = false
     @ObservationIgnored var postSendStopGuardTask: Task<Void, Never>? = nil
     @ObservationIgnored nonisolated(unsafe) var postSendSyncTask: Task<Void, Never>? = nil
+    @ObservationIgnored nonisolated(unsafe) var postTurnRefreshTask: Task<Void, Never>? = nil
     @ObservationIgnored var mentionSearchTask: Task<Void, Never>? = nil
 
     @MainActor

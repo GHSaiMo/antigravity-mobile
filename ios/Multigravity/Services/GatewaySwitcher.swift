@@ -54,9 +54,12 @@ public final class GatewaySwitcher {
         }
         CacheManager.shared.flushPendingSessionWrites()
 
-        // 3. Tear down active transport / voice / endpoint probing state.
+        // 3. Tear down active transport / voice / audio recorder / endpoint probing state.
         if VoiceCallManager.shared.isInCall {
             VoiceCallManager.shared.endCall()
+        }
+        if AudioRecorderManager.shared.isRecordingOrStarting {
+            AudioRecorderManager.shared.cancelRecording()
         }
         ConnectionManager.shared.resetForGatewaySwitch()
 

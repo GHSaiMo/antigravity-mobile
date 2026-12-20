@@ -487,7 +487,11 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
                         deliver(.failure(URLError(.networkConnectionLost)))
                         return
                     case .ping, .pong, .cont:
-                        self?.receive(completionHandler: completionHandler)
+                        if let self {
+                            self.receive(completionHandler: completionHandler)
+                        } else {
+                            deliver(.failure(URLError(.cancelled)))
+                        }
                         return
                     @unknown default:
                         break
@@ -497,8 +501,10 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
                     deliver(.success(.data(data)))
                 } else if isComplete {
                     deliver(.failure(URLError(.networkConnectionLost)))
+                } else if let self {
+                    self.receive(completionHandler: completionHandler)
                 } else {
-                    self?.receive(completionHandler: completionHandler)
+                    deliver(.failure(URLError(.cancelled)))
                 }
             }
         case .failed(let error):

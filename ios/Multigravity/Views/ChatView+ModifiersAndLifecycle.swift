@@ -807,10 +807,11 @@ extension ChatView {
     func checkPendingLiveRecording() {
         if let pending = audioRecorder.pendingLiveRecording, pending.cascadeId == viewModel.draftKey {
             audioRecorder.pendingLiveRecording = nil
-            viewModel.addFiles(from: [pending.url])
-            viewModel.saveCurrentDraft()
-            if pending.sendImmediately {
-                sendRecordedAudioWhenReady()
+            viewModel.addFiles(from: [pending.url]) { didAdd in
+                viewModel.saveCurrentDraft()
+                if pending.sendImmediately && didAdd {
+                    sendRecordedAudioWhenReady()
+                }
             }
         }
     }
@@ -844,10 +845,11 @@ extension ChatView {
         
         audioRecorder.pendingLiveRecording = nil
         let sendImmediately = userInfo["sendImmediately"] as? Bool ?? false
-        viewModel.addFiles(from: [fileURL])
-        viewModel.saveCurrentDraft()
-        if sendImmediately {
-            sendRecordedAudioWhenReady()
+        viewModel.addFiles(from: [fileURL]) { didAdd in
+            viewModel.saveCurrentDraft()
+            if sendImmediately && didAdd {
+                sendRecordedAudioWhenReady()
+            }
         }
     }
 

@@ -1189,18 +1189,24 @@ extension ChatViewModel {
         // revalidation opens directly without flashing a progress overlay.
         self.isDownloadingDocument = (cachedEntry == nil)
         
-        documentDownloadTask = Task { [weak self] in
-            guard let self else { return }
-            let revealOverlayTask: Task<Void, Never>? = cachedEntry == nil ? nil : Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 250_000_000)
-                guard !Task.isCancelled, let self, self.activeDocumentDownloadID == downloadID else { return }
-                if !self.isDownloadingDocument {
-                    self.isDownloadingDocument = true
-                }
+        let startEpoch = GatewayRuntimeState.shared.epoch
+        let targetCascadeId = self.cascadeId
+        let client = self.apiClient
+        let revealOverlayTask: Task<Void, Never>? = cachedEntry == nil ? nil : Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled,
+                  GatewayRuntimeState.shared.epoch == startEpoch,
+                  let self,
+                  self.activeDocumentDownloadID == downloadID else { return }
+            if !self.isDownloadingDocument {
+                self.isDownloadingDocument = true
             }
+        }
+
+        documentDownloadTask = Task { [weak self] in
             defer {
                 revealOverlayTask?.cancel()
-                if self.activeDocumentDownloadID == downloadID {
+                if let self, self.activeDocumentDownloadID == downloadID {
                     self.activeDocumentDownloadID = nil
                     self.documentDownloadTask = nil
                     self.isDownloadingDocument = false
@@ -1208,14 +1214,16 @@ extension ChatViewModel {
             }
 
             do {
-                let (localURL, resolvedName) = try await apiClient.downloadFile(
+                let (localURL, resolvedName) = try await client.downloadFile(
                     uri: uri,
-                    cascadeId: self.cascadeId,
+                    cascadeId: targetCascadeId,
                     baseURL: url,
                     revalidateCache: true
                 ) { [weak self] progress, written, total in
                     Task { @MainActor [weak self] in
-                        guard let self, self.activeDocumentDownloadID == downloadID else { return }
+                        guard GatewayRuntimeState.shared.epoch == startEpoch,
+                              let self,
+                              self.activeDocumentDownloadID == downloadID else { return }
                         if !self.isDownloadingDocument && written > 0 {
                             self.isDownloadingDocument = true
                         }
@@ -1228,7 +1236,10 @@ extension ChatViewModel {
                     }
                 }
                 
-                guard !Task.isCancelled, self.activeDocumentDownloadID == downloadID else { return }
+                guard !Task.isCancelled,
+                      GatewayRuntimeState.shared.epoch == startEpoch,
+                      let self,
+                      self.activeDocumentDownloadID == downloadID else { return }
                 self.activeDocumentDownloadID = nil
                 self.documentDownloadTask = nil
                 self.failedDocumentDownload = nil
@@ -1246,7 +1257,10 @@ extension ChatViewModel {
                     self.quickLookURL = localURL
                 }
             } catch {
-                guard !Task.isCancelled, self.activeDocumentDownloadID == downloadID else { return }
+                guard !Task.isCancelled,
+                      GatewayRuntimeState.shared.epoch == startEpoch,
+                      let self,
+                      self.activeDocumentDownloadID == downloadID else { return }
                 self.activeDocumentDownloadID = nil
                 self.documentDownloadTask = nil
                 revealOverlayTask?.cancel()
@@ -1300,14 +1314,18 @@ extension ChatViewModel {
     
     @MainActor
     public func checkAndRefreshTitle() async {
-        guard !cascadeId.isEmpty, let url = settings.serverURL else { return }
+        let targetCascadeId = self.cascadeId
+        guard !targetCascadeId.isEmpty, let url = settings.serverURL else { return }
+        let startEpoch = GatewayRuntimeState.shared.epoch
         do {
-            if let title = try await apiClient.fetchConversationTitle(cascadeId: cascadeId, baseURL: url),
+            if let title = try await apiClient.fetchConversationTitle(cascadeId: targetCascadeId, baseURL: url),
+               GatewayRuntimeState.shared.epoch == startEpoch,
+               self.cascadeId == targetCascadeId,
                !title.isEmpty, title != "未命名会话", title != self.currentTitle {
                 withAnimation(.easeInOut(duration: 0.25)) {
                     self.currentTitle = title
                 }
-                self.cacheManager.updateConversationTitle(cascadeId: self.cascadeId, newTitle: title)
+                self.cacheManager.updateConversationTitle(cascadeId: targetCascadeId, newTitle: title)
                 self.syncLiveActivity()
             }
         } catch {

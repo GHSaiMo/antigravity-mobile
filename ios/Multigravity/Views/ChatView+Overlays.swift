@@ -381,20 +381,23 @@ extension ChatView {
                 },
                 onDone: {
                     if let fileURL = audioRecorder.stopRecording() {
-                        viewModel.addFiles(from: [fileURL])
-                        viewModel.saveCurrentDraft()
+                        viewModel.addFiles(from: [fileURL]) { _ in
+                            viewModel.saveCurrentDraft()
+                        }
                     }
                 },
                 onSend: {
                     if let fileURL = audioRecorder.stopRecording() {
-                        viewModel.addFiles(from: [fileURL])
-                        viewModel.saveCurrentDraft()
-                        Task {
-                            for _ in 0..<100 {
-                                if viewModel.selectedFiles.allSatisfy({ $0.isUploaded }) { break }
-                                try? await Task.sleep(nanoseconds: 100_000_000)
+                        viewModel.addFiles(from: [fileURL]) { didAdd in
+                            viewModel.saveCurrentDraft()
+                            guard didAdd else { return }
+                            Task {
+                                for _ in 0..<100 {
+                                    if viewModel.selectedFiles.allSatisfy({ $0.isUploaded }) { break }
+                                    try? await Task.sleep(nanoseconds: 100_000_000)
+                                }
+                                handleSend()
                             }
-                            handleSend()
                         }
                     }
                 }

@@ -734,14 +734,29 @@ extension ChatViewModel {
             
             if !self.isRunning && previouslyRunning {
                 // Agent just finished turn; schedule post-turn title verification tasks
-                Task { [weak self] in
+                let refreshEpoch = startEpoch
+                let refreshCascadeId = targetCascadeId
+                postTurnRefreshTask?.cancel()
+                postTurnRefreshTask = Task { [weak self] in
                     try? await Task.sleep(nanoseconds: 1_200_000_000)
-                    guard let self else { return }
+                    guard !Task.isCancelled,
+                          GatewayRuntimeState.shared.epoch == refreshEpoch,
+                          let self,
+                          self.cascadeId == refreshCascadeId else { return }
                     await self.loadMessages(isBackgroundPoll: true)
+                    guard !Task.isCancelled,
+                          GatewayRuntimeState.shared.epoch == refreshEpoch,
+                          self.cascadeId == refreshCascadeId else { return }
                     await self.checkAndRefreshTitle()
                     
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    guard !Task.isCancelled,
+                          GatewayRuntimeState.shared.epoch == refreshEpoch,
+                          self.cascadeId == refreshCascadeId else { return }
                     await self.loadMessages(isBackgroundPoll: true)
+                    guard !Task.isCancelled,
+                          GatewayRuntimeState.shared.epoch == refreshEpoch,
+                          self.cascadeId == refreshCascadeId else { return }
                     await self.checkAndRefreshTitle()
                 }
             }

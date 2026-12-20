@@ -1404,15 +1404,16 @@ public nonisolated enum ErrorDiagnostics {
 
     // MARK: - Helpers
 
+    private static let httpStatusRegexes: [NSRegularExpression] = [
+        #"(?i)\bHTTP\s+(\d{3})\b"#,
+        #"\((\d{3})\)"#,
+        #"(?i)status(?:Code)?[=:\s]+(\d{3})"#
+    ].compactMap { try? NSRegularExpression(pattern: $0) }
+
     private static func extractHTTPStatusCode(from text: String) -> Int? {
-        let patterns = [
-            #"(?i)\bHTTP\s+(\d{3})\b"#,
-            #"\((\d{3})\)"#,
-            #"(?i)status(?:Code)?[=:\s]+(\d{3})"#
-        ]
-        for pattern in patterns {
-            if let regex = try? NSRegularExpression(pattern: pattern),
-               let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+        let fullRange = NSRange(text.startIndex..., in: text)
+        for regex in httpStatusRegexes {
+            if let match = regex.firstMatch(in: text, range: fullRange),
                match.numberOfRanges > 1,
                let range = Range(match.range(at: 1), in: text),
                let code = Int(text[range]),
@@ -1836,20 +1837,22 @@ public enum LinkDiagnosticRunner {
         }
     }
 
+    private static let reportSanitizeRules: [(regex: NSRegularExpression, replacement: String)] = [
+        ("(?i)(Bearer\\s+)[A-Za-z0-9._~+/=-]+", "$1[REDACTED]"),
+        ("(?i)((?:Authorization|X-Mgy-Token|X-Mgy-E2EE-Device|CF-Access-Client-Id|CF-Access-Client-Secret)\\s*:\\s*)[^\\r\\n]+", "$1[REDACTED]"),
+        ("(?i)([?&]|\\b)(token|t|pk|secret|key|auth|csrf|password|authorization)=([^&\\s,;]+)", "$1$2=[REDACTED]"),
+        ("(?i)\\br-[a-f0-9]{6,}\\.", "r-[REDACTED].")
+    ].compactMap { pattern, replacement in
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        return (regex, replacement)
+    }
+
     private static func sanitizeForReport(_ input: String) -> String {
         guard !input.isEmpty else { return input }
         var out = input
-        let patterns: [(String, String)] = [
-            ("(?i)(Bearer\\s+)[A-Za-z0-9._~+/=-]+", "$1[REDACTED]"),
-            ("(?i)((?:Authorization|X-Mgy-Token|X-Mgy-E2EE-Device|CF-Access-Client-Id|CF-Access-Client-Secret)\\s*:\\s*)[^\\r\\n]+", "$1[REDACTED]"),
-            ("(?i)([?&]|\\b)(token|t|pk|secret|key|auth|csrf|password|authorization)=([^&\\s,;]+)", "$1$2=[REDACTED]"),
-            ("(?i)\\br-[a-f0-9]{6,}\\.", "r-[REDACTED].")
-        ]
-        for (pattern, replacement) in patterns {
-            if let regex = try? NSRegularExpression(pattern: pattern) {
-                let range = NSRange(out.startIndex..<out.endIndex, in: out)
-                out = regex.stringByReplacingMatches(in: out, options: [], range: range, withTemplate: replacement)
-            }
+        for (regex, replacement) in reportSanitizeRules {
+            let range = NSRange(out.startIndex..<out.endIndex, in: out)
+            out = regex.stringByReplacingMatches(in: out, options: [], range: range, withTemplate: replacement)
         }
         return out
     }

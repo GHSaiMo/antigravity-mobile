@@ -215,6 +215,14 @@ extension ChatViewModel {
     @MainActor
     public func disconnectStream() {
         endBackgroundGraceTask()
+        postTurnRefreshTask?.cancel()
+        postTurnRefreshTask = nil
+        activeDocumentDownloadID = nil
+        documentDownloadTask?.cancel()
+        documentDownloadTask = nil
+        if isDownloadingDocument {
+            isDownloadingDocument = false
+        }
         streamFrameFence.reset()
         streamClient.disconnect(intentional: true)
         stopPollingFallback()
