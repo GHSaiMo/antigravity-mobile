@@ -17,6 +17,13 @@ nonisolated public enum QuotaWidgetConstants {
         }
         return "group.com.ghsaimo.antigravity"
     }()
+    public static let bundleIDBase: String = resolveBundleIDBase(
+        bundleIdentifier: Bundle.main.bundleIdentifier,
+        appGroupID: appGroupID
+    )
+    public static let sharedKeychainGroupSuffix = ".widget-shared"
+    public static let sharedKeychainService = "com.multigravity.widget.secrets"
+    public static let sharedKeychainAccount = "endpoint_secrets_v1"
     public static let widgetKind = "QuotaStatusWidget"
     public static let agentWidgetKind = "AgentStatusWidget"
     public static let deepLinkURL = URL(string: "antigravity://quota")!
@@ -32,6 +39,34 @@ nonisolated public enum QuotaWidgetConstants {
     public static let liveActivityShowApprovalButtonsFileName = "live_activity_show_approval_buttons.txt"
     public static let appThemeModeKey = "antigravity.app_theme_mode"
     public static let appThemeModeFileName = "app_theme_mode.txt"
+
+    /// Derives `APP_BUNDLE_ID_BASE` from the runtime bundle identifier (stripping `.ActivityExtension` / `.ShareExtension`),
+    /// falling back to `MGYAppGroupIdentifier` (without the `group.` prefix) so open-source forks and CLI test harnesses
+    /// resolve identically without hardcoding a Team ID or fork-specific bundle ID.
+    public static func resolveBundleIDBase(bundleIdentifier: String?, appGroupID: String) -> String {
+        if let raw = bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !raw.isEmpty,
+           !raw.contains("$(") {
+            var candidate = raw
+            for suffix in [".ActivityExtension", ".ShareExtension"] {
+                if candidate.hasSuffix(suffix) {
+                    candidate = String(candidate.dropLast(suffix.count))
+                    break
+                }
+            }
+            if !candidate.isEmpty {
+                return candidate
+            }
+        }
+        let trimmedGroup = appGroupID.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedGroup.hasPrefix("group."), !trimmedGroup.contains("$(") {
+            let stripped = String(trimmedGroup.dropFirst("group.".count))
+            if !stripped.isEmpty {
+                return stripped
+            }
+        }
+        return "com.ghsaimo.antigravity"
+    }
 
     public static func cascadeDeepLinkURL(id: String) -> URL {
         let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
@@ -789,6 +824,487 @@ nonisolated public struct QuotaWidgetEndpointConfig: Codable, Sendable {
         isPaired = try c.decodeIfPresent(Bool.self, forKey: .isPaired) ?? false
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
     }
+
+    public var extractedSecrets: QuotaWidgetSecrets {
+        QuotaWidgetSecrets(
+            deviceToken: deviceToken,
+            e2eeKeyB64: e2eeKeyB64,
+            cfAccessClientId: cfAccessClientId,
+            cfAccessClientSecret: cfAccessClientSecret
+        ).normalized
+    }
+
+    public func replacingSecrets(_ secrets: QuotaWidgetSecrets) -> QuotaWidgetEndpointConfig {
+        QuotaWidgetEndpointConfig(
+            candidateBaseURLs: candidateBaseURLs,
+            deviceToken: secrets.deviceToken,
+            deviceID: deviceID,
+            e2eeKeyB64: secrets.e2eeKeyB64,
+            e2eeRequiredHosts: e2eeRequiredHosts,
+            cfAccessOrigin: cfAccessOrigin,
+            cfAccessClientId: secrets.cfAccessClientId,
+            cfAccessClientSecret: secrets.cfAccessClientSecret,
+            preferClaude: preferClaude,
+            selectedBucketRaw: selectedBucketRaw,
+            paceCursorEnabled: paceCursorEnabled,
+            isEmailMasked: isEmailMasked,
+            isDemoMode: isDemoMode,
+            isPaired: isPaired,
+            updatedAt: updatedAt
+        )
+    }
+
+    public func scrubbingSecrets() -> QuotaWidgetEndpointConfig {
+        replacingSecrets(QuotaWidgetSecrets())
+    }
+}
+
+// MARK: - Shared Widget Keychain Secrets (Isolated from ShareExtension)
+
+nonisolated public struct QuotaWidgetSecrets: Codable, Equatable, Sendable {
+    public let deviceToken: String?
+    public let e2eeKeyB64: String?
+    public let cfAccessClientId: String?
+    public let cfAccessClientSecret: String?
+
+    public init(
+        deviceToken: String? = nil,
+        e2eeKeyB64: String? = nil,
+        cfAccessClientId: String? = nil,
+        cfAccessClientSecret: String? = nil
+    ) {
+        self.deviceToken = deviceToken
+        self.e2eeKeyB64 = e2eeKeyB64
+        self.cfAccessClientId = cfAccessClientId
+        self.cfAccessClientSecret = cfAccessClientSecret
+    }
+
+    public static func nonEmpty(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : value
+    }
+
+    public var normalized: QuotaWidgetSecrets {
+        QuotaWidgetSecrets(
+            deviceToken: Self.nonEmpty(deviceToken),
+            e2eeKeyB64: Self.nonEmpty(e2eeKeyB64),
+            cfAccessClientId: Self.nonEmpty(cfAccessClientId),
+            cfAccessClientSecret: Self.nonEmpty(cfAccessClientSecret)
+        )
+    }
+
+    public var isEmpty: Bool {
+        let n = normalized
+        return n.deviceToken == nil
+            && n.e2eeKeyB64 == nil
+            && n.cfAccessClientId == nil
+            && n.cfAccessClientSecret == nil
+    }
+}
+
+nonisolated public enum QuotaWidgetSecretReadResult: Equatable, Sendable {
+    case found(QuotaWidgetSecrets)
+    case notFound
+    case missingEntitlement
+    case transientFailure(OSStatus)
+}
+
+nonisolated public enum QuotaWidgetSecretWriteResult: Equatable, Sendable {
+    case success
+    case missingEntitlement
+    case transientFailure(OSStatus)
+}
+
+nonisolated public protocol QuotaWidgetSecretStore: Sendable {
+    func loadSecrets() -> QuotaWidgetSecretReadResult
+    func saveSecrets(_ secrets: QuotaWidgetSecrets) -> QuotaWidgetSecretWriteResult
+    func deleteSecrets() -> QuotaWidgetSecretWriteResult
+}
+
+/// Stores the 4 widget credentials (`deviceToken`, `e2eeKeyB64`, `cfAccessClientId`, `cfAccessClientSecret`)
+/// in a shared Keychain access group (`<AppIdentifierPrefix><APP_BUNDLE_ID_BASE>.widget-shared`) accessible
+/// only to `Multigravity` and `ActivityExtension`, keeping them isolated from `ShareExtension`.
+/// Resolves `<AppIdentifierPrefix>` dynamically via the Keychain attribute API with zero hardcoded Team IDs.
+nonisolated public final class KeychainQuotaWidgetSecretStore: QuotaWidgetSecretStore, Sendable {
+    public static let shared = KeychainQuotaWidgetSecretStore()
+
+    private static let logger = Logger(
+        subsystem: QuotaWidgetConstants.bundleIDBase,
+        category: "QuotaWidgetKeychain"
+    )
+    private static let prefixProbeService = "com.multigravity.keychain.prefix_probe"
+
+    private let serviceName: String
+    private let accountName: String
+    private let bundleIDBase: String
+    private let bundleIdentifier: String?
+    private let ioLock = NSLock()
+    private let cachedPrefixLock = OSAllocatedUnfairLock<String?>(initialState: nil)
+    private let loggedMissingEntitlementLock = OSAllocatedUnfairLock<Bool>(initialState: false)
+
+    public init(
+        serviceName: String = QuotaWidgetConstants.sharedKeychainService,
+        accountName: String = QuotaWidgetConstants.sharedKeychainAccount,
+        bundleIDBase: String = QuotaWidgetConstants.bundleIDBase,
+        bundleIdentifier: String? = Bundle.main.bundleIdentifier
+    ) {
+        self.serviceName = serviceName
+        self.accountName = accountName
+        self.bundleIDBase = bundleIDBase
+        self.bundleIdentifier = bundleIdentifier
+    }
+
+    private enum PrefixResolution: Sendable {
+        case resolved(String)
+        case missingEntitlement
+        case transientFailure(OSStatus)
+    }
+
+    /// Extracts `<AppIdentifierPrefix>` (including trailing `.`, or `""` on ad-hoc builds without a team prefix)
+    /// from a Keychain `kSecAttrAccessGroup` attribute string without hardcoding any Team ID.
+    public static func extractAppIdentifierPrefix(
+        fromAccessGroup rawAccessGroup: String,
+        bundleIdentifier: String?,
+        bundleIDBase: String
+    ) -> String? {
+        let accessGroup = rawAccessGroup.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !accessGroup.isEmpty else { return nil }
+
+        if let bid = bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines), !bid.isEmpty {
+            if accessGroup == bid {
+                return ""
+            }
+            let dotBid = "." + bid
+            if accessGroup.hasSuffix(dotBid) {
+                let prefix = String(accessGroup.dropLast(bid.count))
+                if prefix.count >= 2, prefix.hasSuffix(".") {
+                    return prefix
+                }
+            }
+        }
+
+        let sharedNoPrefix = bundleIDBase + QuotaWidgetConstants.sharedKeychainGroupSuffix
+        if accessGroup == sharedNoPrefix {
+            return ""
+        }
+        if accessGroup.hasSuffix("." + sharedNoPrefix) {
+            let prefix = String(accessGroup.dropLast(sharedNoPrefix.count))
+            if prefix.count >= 2, prefix.hasSuffix(".") {
+                return prefix
+            }
+        }
+
+        if accessGroup == bundleIDBase || accessGroup.hasPrefix(bundleIDBase + ".") {
+            return ""
+        }
+        if accessGroup.hasSuffix("." + bundleIDBase) {
+            let prefix = String(accessGroup.dropLast(bundleIDBase.count))
+            if prefix.count >= 2, prefix.hasSuffix(".") {
+                return prefix
+            }
+        }
+
+        // Generic fallback for standard 10-character Apple Team / App ID prefixes (`<TEAMID>.<reverse-dns>`).
+        if let dotIdx = accessGroup.firstIndex(of: ".") {
+            let team = accessGroup[..<dotIdx]
+            let rest = accessGroup[accessGroup.index(after: dotIdx)...]
+            if team.count == 10,
+               team.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
+               rest.contains(".") {
+                return String(team) + "."
+            }
+        }
+
+        return nil
+    }
+
+    private func baseDataProtectionQuery(_ extra: [String: Any]) -> [String: Any] {
+        var query = extra
+        #if os(macOS)
+        // On macOS (e.g. unsigned `swiftc` test binaries), opt into the Data Protection keychain so unsigned
+        // processes fail cleanly with `errSecMissingEntitlement` (-34018) instead of touching the login keychain.
+        query[kSecUseDataProtectionKeychain as String] = true
+        #endif
+        return query
+    }
+
+    private func resolveSharedAccessGroupLocked() -> PrefixResolution {
+        if let cachedPrefix = cachedPrefixLock.withLock({ $0 }) {
+            return .resolved(cachedPrefix + bundleIDBase + QuotaWidgetConstants.sharedKeychainGroupSuffix)
+        }
+
+        let probeAccount = "app_identifier_prefix_probe.\(bundleIdentifier ?? bundleIDBase)"
+        let lookupQuery = baseDataProtectionQuery([
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Self.prefixProbeService,
+            kSecAttrAccount as String: probeAccount,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ])
+        let deleteProbeQuery = baseDataProtectionQuery([
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Self.prefixProbeService,
+            kSecAttrAccount as String: probeAccount
+        ])
+
+        var lookupResult: AnyObject?
+        let lookupStatus = SecItemCopyMatching(lookupQuery as CFDictionary, &lookupResult)
+
+        if lookupStatus == errSecSuccess {
+            if let attrs = lookupResult as? [String: Any],
+               let group = attrs[kSecAttrAccessGroup as String] as? String,
+               let prefix = Self.extractAppIdentifierPrefix(
+                   fromAccessGroup: group,
+                   bundleIdentifier: bundleIdentifier,
+                   bundleIDBase: bundleIDBase
+               ) {
+                cachedPrefixLock.withLock { $0 = prefix }
+                return .resolved(prefix + bundleIDBase + QuotaWidgetConstants.sharedKeychainGroupSuffix)
+            }
+            return .missingEntitlement
+        }
+
+        if lookupStatus == errSecMissingEntitlement {
+            return .missingEntitlement
+        }
+
+        if lookupStatus != errSecItemNotFound {
+            return .transientFailure(lookupStatus)
+        }
+
+        // Probe item does not exist yet in this target's default (first) access group; insert an empty marker
+        // so iOS stamps `kSecAttrAccessGroup` with `<AppIdentifierPrefix><PRODUCT_BUNDLE_IDENTIFIER>`.
+        let addQuery = baseDataProtectionQuery([
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Self.prefixProbeService,
+            kSecAttrAccount as String: probeAccount,
+            kSecValueData as String: Data(),
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            kSecReturnAttributes as String: true
+        ])
+
+        var addResult: AnyObject?
+        let addStatus = SecItemAdd(addQuery as CFDictionary, &addResult)
+
+        if addStatus == errSecSuccess {
+            if let attrs = addResult as? [String: Any],
+               let group = attrs[kSecAttrAccessGroup as String] as? String {
+                if let prefix = Self.extractAppIdentifierPrefix(
+                    fromAccessGroup: group,
+                    bundleIdentifier: bundleIdentifier,
+                    bundleIDBase: bundleIDBase
+                ) {
+                    cachedPrefixLock.withLock { $0 = prefix }
+                    return .resolved(prefix + bundleIDBase + QuotaWidgetConstants.sharedKeychainGroupSuffix)
+                }
+                _ = SecItemDelete(deleteProbeQuery as CFDictionary)
+                return .missingEntitlement
+            }
+            var retryResult: AnyObject?
+            let retryStatus = SecItemCopyMatching(lookupQuery as CFDictionary, &retryResult)
+            if retryStatus == errSecSuccess,
+               let attrs = retryResult as? [String: Any],
+               let group = attrs[kSecAttrAccessGroup as String] as? String {
+                if let prefix = Self.extractAppIdentifierPrefix(
+                    fromAccessGroup: group,
+                    bundleIdentifier: bundleIdentifier,
+                    bundleIDBase: bundleIDBase
+                ) {
+                    cachedPrefixLock.withLock { $0 = prefix }
+                    return .resolved(prefix + bundleIDBase + QuotaWidgetConstants.sharedKeychainGroupSuffix)
+                }
+                _ = SecItemDelete(deleteProbeQuery as CFDictionary)
+                return .missingEntitlement
+            }
+            if retryStatus == errSecSuccess {
+                _ = SecItemDelete(deleteProbeQuery as CFDictionary)
+                return .missingEntitlement
+            }
+            return retryStatus == errSecMissingEntitlement ? .missingEntitlement : .transientFailure(retryStatus)
+        }
+
+        if addStatus == errSecDuplicateItem {
+            var retryResult: AnyObject?
+            let retryStatus = SecItemCopyMatching(lookupQuery as CFDictionary, &retryResult)
+            if retryStatus == errSecSuccess,
+               let attrs = retryResult as? [String: Any],
+               let group = attrs[kSecAttrAccessGroup as String] as? String,
+               let prefix = Self.extractAppIdentifierPrefix(
+                   fromAccessGroup: group,
+                   bundleIdentifier: bundleIdentifier,
+                   bundleIDBase: bundleIDBase
+               ) {
+                cachedPrefixLock.withLock { $0 = prefix }
+                return .resolved(prefix + bundleIDBase + QuotaWidgetConstants.sharedKeychainGroupSuffix)
+            }
+            if retryStatus == errSecSuccess {
+                return .missingEntitlement
+            }
+            return retryStatus == errSecMissingEntitlement ? .missingEntitlement : .transientFailure(retryStatus)
+        }
+
+        if addStatus == errSecMissingEntitlement {
+            return .missingEntitlement
+        }
+
+        return .transientFailure(addStatus)
+    }
+
+    public func loadSecrets() -> QuotaWidgetSecretReadResult {
+        ioLock.lock()
+        defer { ioLock.unlock() }
+
+        let accessGroup: String
+        switch resolveSharedAccessGroupLocked() {
+        case .resolved(let group):
+            accessGroup = group
+        case .missingEntitlement:
+            logMissingEntitlementOnce(operation: "load")
+            return .missingEntitlement
+        case .transientFailure(let status):
+            Self.logger.warning("Shared widget keychain prefix probe failed during load (OSStatus=\(status, privacy: .public))")
+            return .transientFailure(status)
+        }
+
+        let query = baseDataProtectionQuery([
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: serviceName,
+            kSecAttrAccount as String: accountName,
+            kSecAttrAccessGroup as String: accessGroup,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne
+        ])
+
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecSuccess {
+            if let data = result as? Data,
+               let decoded = try? JSONDecoder().decode(QuotaWidgetSecrets.self, from: data) {
+                return .found(decoded.normalized)
+            }
+            Self.logger.error("Failed to decode shared widget keychain secrets payload")
+            return .transientFailure(errSecDecode)
+        }
+        if status == errSecItemNotFound {
+            return .notFound
+        }
+        if status == errSecMissingEntitlement {
+            logMissingEntitlementOnce(operation: "load")
+            return .missingEntitlement
+        }
+        Self.logger.warning("Shared widget keychain load failed (OSStatus=\(status, privacy: .public))")
+        return .transientFailure(status)
+    }
+
+    public func saveSecrets(_ secrets: QuotaWidgetSecrets) -> QuotaWidgetSecretWriteResult {
+        let normalized = secrets.normalized
+        guard !normalized.isEmpty else {
+            return deleteSecrets()
+        }
+        guard let data = try? JSONEncoder().encode(normalized) else {
+            return .transientFailure(errSecParam)
+        }
+
+        ioLock.lock()
+        defer { ioLock.unlock() }
+
+        let accessGroup: String
+        switch resolveSharedAccessGroupLocked() {
+        case .resolved(let group):
+            accessGroup = group
+        case .missingEntitlement:
+            logMissingEntitlementOnce(operation: "save")
+            return .missingEntitlement
+        case .transientFailure(let status):
+            Self.logger.warning("Shared widget keychain prefix probe failed during save (OSStatus=\(status, privacy: .public))")
+            return .transientFailure(status)
+        }
+
+        let query = baseDataProtectionQuery([
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: serviceName,
+            kSecAttrAccount as String: accountName,
+            kSecAttrAccessGroup as String: accessGroup
+        ])
+        let attributesToUpdate: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+
+        let updateStatus = SecItemUpdate(query as CFDictionary, attributesToUpdate as CFDictionary)
+        if updateStatus == errSecSuccess {
+            return .success
+        }
+        if updateStatus == errSecItemNotFound {
+            var insertQuery = query
+            insertQuery[kSecValueData as String] = data
+            insertQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            let addStatus = SecItemAdd(insertQuery as CFDictionary, nil)
+            if addStatus == errSecSuccess {
+                return .success
+            }
+            if addStatus == errSecDuplicateItem {
+                let retryStatus = SecItemUpdate(query as CFDictionary, attributesToUpdate as CFDictionary)
+                return classifyWriteStatus(retryStatus, operation: "save")
+            }
+            return classifyWriteStatus(addStatus, operation: "save")
+        }
+        // Never delete existing shared credentials on transient lock/interaction/entitlement errors.
+        return classifyWriteStatus(updateStatus, operation: "save")
+    }
+
+    public func deleteSecrets() -> QuotaWidgetSecretWriteResult {
+        ioLock.lock()
+        defer { ioLock.unlock() }
+
+        let accessGroup: String
+        switch resolveSharedAccessGroupLocked() {
+        case .resolved(let group):
+            accessGroup = group
+        case .missingEntitlement:
+            logMissingEntitlementOnce(operation: "delete")
+            return .missingEntitlement
+        case .transientFailure(let status):
+            Self.logger.warning("Shared widget keychain prefix probe failed during delete (OSStatus=\(status, privacy: .public))")
+            return .transientFailure(status)
+        }
+
+        let query = baseDataProtectionQuery([
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: serviceName,
+            kSecAttrAccount as String: accountName,
+            kSecAttrAccessGroup as String: accessGroup
+        ])
+        let status = SecItemDelete(query as CFDictionary)
+        if status == errSecSuccess || status == errSecItemNotFound {
+            return .success
+        }
+        return classifyWriteStatus(status, operation: "delete")
+    }
+
+    private func classifyWriteStatus(_ status: OSStatus, operation: String) -> QuotaWidgetSecretWriteResult {
+        if status == errSecSuccess {
+            return .success
+        }
+        if status == errSecMissingEntitlement {
+            logMissingEntitlementOnce(operation: operation)
+            return .missingEntitlement
+        }
+        Self.logger.warning("Shared widget keychain \(operation, privacy: .public) failed (OSStatus=\(status, privacy: .public))")
+        return .transientFailure(status)
+    }
+
+    private func logMissingEntitlementOnce(operation: String) {
+        let shouldLog = loggedMissingEntitlementLock.withLock { logged -> Bool in
+            if logged { return false }
+            logged = true
+            return true
+        }
+        if shouldLog {
+            Self.logger.warning("Shared widget keychain \(operation, privacy: .public) unavailable (errSecMissingEntitlement -34018); verify keychain-access-groups entitlement on signed builds.")
+        }
+    }
 }
 
 // MARK: - Lightweight Wire DTOs (decoded by both Main App and ActivityExtension)
@@ -938,14 +1454,37 @@ nonisolated private struct TrajectoryWireMetadata: Decodable, Sendable {
 nonisolated public final class QuotaWidgetStore: Sendable {
     public static let shared = QuotaWidgetStore()
 
+    private static let logger = Logger(
+        subsystem: QuotaWidgetConstants.bundleIDBase,
+        category: "QuotaWidgetStore"
+    )
+
+    private let containerURLProvider: @Sendable () -> URL?
+    private let secretStore: any QuotaWidgetSecretStore
+    private let configIOLock = NSLock()
     private let lastConversationsReloadLock = OSAllocatedUnfairLock<Date?>(initialState: nil)
-    private static let containerBackupExcludedLock = OSAllocatedUnfairLock<Bool>(initialState: false)
+    private let containerBackupExcludedLock = OSAllocatedUnfairLock<Bool>(initialState: false)
     private static let clockSkewOffsetsLock = OSAllocatedUnfairLock<[String: Int64]>(initialState: [:])
 
-    private init() {}
+    private convenience init() {
+        self.init(
+            containerURLProvider: {
+                FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: QuotaWidgetConstants.appGroupID)
+            },
+            secretStore: KeychainQuotaWidgetSecretStore.shared
+        )
+    }
+
+    public init(
+        containerURLProvider: @escaping @Sendable () -> URL?,
+        secretStore: any QuotaWidgetSecretStore
+    ) {
+        self.containerURLProvider = containerURLProvider
+        self.secretStore = secretStore
+    }
 
     private var containerURL: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: QuotaWidgetConstants.appGroupID)
+        containerURLProvider()
     }
 
     private var snapshotURL: URL? {
@@ -997,14 +1536,14 @@ nonisolated public final class QuotaWidgetStore: Sendable {
 
     /// Marks the App Group container directory as excluded from iCloud/iTunes backup before writing
     /// files so atomic temporary files inherit backup exclusion from creation.
-    private static func ensureParentDirectoryExcludedFromBackup(for fileURL: URL) {
+    private func ensureParentDirectoryExcludedFromBackup(for fileURL: URL) {
         let shouldMark = containerBackupExcludedLock.withLock { marked -> Bool in
             if marked { return false }
             marked = true
             return true
         }
         if shouldMark {
-            markExcludedFromBackup(fileURL.deletingLastPathComponent())
+            Self.markExcludedFromBackup(fileURL.deletingLastPathComponent())
         }
     }
 
@@ -1013,7 +1552,7 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(snapshot) else { return }
-        Self.ensureParentDirectoryExcludedFromBackup(for: url)
+        ensureParentDirectoryExcludedFromBackup(for: url)
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         Self.markExcludedFromBackup(url)
     }
@@ -1040,7 +1579,7 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(snapshot) else { return }
-        Self.ensureParentDirectoryExcludedFromBackup(for: url)
+        ensureParentDirectoryExcludedFromBackup(for: url)
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         Self.markExcludedFromBackup(url)
     }
@@ -1052,7 +1591,7 @@ nonisolated public final class QuotaWidgetStore: Sendable {
 
     // MARK: Endpoint Config Persistence
 
-    public func loadConfig() -> QuotaWidgetEndpointConfig? {
+    private func loadRawDiskConfigLocked() -> QuotaWidgetEndpointConfig? {
         guard let url = configURL,
               let data = try? Data(contentsOf: url) else {
             return nil
@@ -1062,17 +1601,98 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         return try? decoder.decode(QuotaWidgetEndpointConfig.self, from: data)
     }
 
+    public func loadConfig() -> QuotaWidgetEndpointConfig? {
+        configIOLock.lock()
+        defer { configIOLock.unlock() }
+
+        guard let diskConfig = loadRawDiskConfigLocked() else {
+            return nil
+        }
+
+        let keychainSecrets: QuotaWidgetSecrets?
+        switch secretStore.loadSecrets() {
+        case .found(let secrets):
+            keychainSecrets = secrets
+        case .notFound, .missingEntitlement, .transientFailure:
+            keychainSecrets = nil
+        }
+
+        let mergedSecrets = QuotaWidgetSecrets(
+            deviceToken: QuotaWidgetSecrets.nonEmpty(keychainSecrets?.deviceToken)
+                ?? QuotaWidgetSecrets.nonEmpty(diskConfig.deviceToken),
+            e2eeKeyB64: QuotaWidgetSecrets.nonEmpty(keychainSecrets?.e2eeKeyB64)
+                ?? QuotaWidgetSecrets.nonEmpty(diskConfig.e2eeKeyB64),
+            cfAccessClientId: QuotaWidgetSecrets.nonEmpty(keychainSecrets?.cfAccessClientId)
+                ?? QuotaWidgetSecrets.nonEmpty(diskConfig.cfAccessClientId),
+            cfAccessClientSecret: QuotaWidgetSecrets.nonEmpty(keychainSecrets?.cfAccessClientSecret)
+                ?? QuotaWidgetSecrets.nonEmpty(diskConfig.cfAccessClientSecret)
+        )
+        return diskConfig.replacingSecrets(mergedSecrets)
+    }
+
     public func saveConfig(_ config: QuotaWidgetEndpointConfig) {
+        configIOLock.lock()
+        defer { configIOLock.unlock() }
+
         guard let url = configURL else { return }
+
+        let secrets = config.extractedSecrets
+        let configToWrite: QuotaWidgetEndpointConfig
+
+        if secrets.isEmpty {
+            let deleteResult = secretStore.deleteSecrets()
+            switch deleteResult {
+            case .success:
+                break
+            case .missingEntitlement:
+                Self.logger.warning("Shared widget keychain delete skipped (missing entitlement); writing scrubbed config.")
+            case .transientFailure(let status):
+                Self.logger.warning("Shared widget keychain delete failed transiently (OSStatus=\(status, privacy: .public)); writing scrubbed config.")
+            }
+            configToWrite = config.scrubbingSecrets()
+        } else {
+            let writeResult = secretStore.saveSecrets(secrets)
+            switch writeResult {
+            case .success:
+                configToWrite = config.scrubbingSecrets()
+            case .missingEntitlement:
+                // Unsigned / CLI environments without keychain-access-groups entitlement:
+                // retain credentials in JSON so unsigned dev/test harnesses do not silently drop them.
+                Self.logger.warning("Shared widget keychain save unavailable (missing entitlement); retaining credentials in widget config JSON for unsigned environment.")
+                configToWrite = config
+            case .transientFailure(let status):
+                // Signed build hit a transient Keychain error (e.g. errSecInteractionNotAllowed before first unlock):
+                // 1) Existing Keychain secrets remain intact (never deleted/poisoned).
+                // 2) Do NOT leak new plaintext secrets onto disk if disk is already scrubbed/new.
+                // 3) Preserve any unmigrated legacy disk secrets until Keychain write succeeds.
+                Self.logger.warning("Shared widget keychain save failed transiently (OSStatus=\(status, privacy: .public)); preserving existing secret storage state without writing new plaintext secrets to disk.")
+                let existingDiskSecrets = loadRawDiskConfigLocked()?.extractedSecrets ?? QuotaWidgetSecrets()
+                configToWrite = config.replacingSecrets(existingDiskSecrets)
+            }
+        }
+
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(config) else { return }
-        Self.ensureParentDirectoryExcludedFromBackup(for: url)
+        guard let data = try? encoder.encode(configToWrite) else { return }
+        ensureParentDirectoryExcludedFromBackup(for: url)
         try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         Self.markExcludedFromBackup(url)
     }
 
     public func clearAll() {
+        configIOLock.lock()
+        defer { configIOLock.unlock() }
+
+        let deleteResult = secretStore.deleteSecrets()
+        switch deleteResult {
+        case .success:
+            break
+        case .missingEntitlement:
+            Self.logger.warning("Shared widget keychain clear skipped (missing entitlement).")
+        case .transientFailure(let status):
+            Self.logger.warning("Shared widget keychain clear failed (OSStatus=\(status, privacy: .public)).")
+        }
+
         clearSnapshot()
         clearConversationsSnapshot()
         if let url = configURL {
