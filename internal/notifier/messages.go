@@ -997,3 +997,109 @@ func msgRedactedCIRunBodyFor(lang, conclusion string) string {
 		"Aliran kerja GitHub Actions yang dipantau selesai. Buka Multigravity untuk hasil.",
 	)
 }
+
+func msgTitleAutoCompactSuggestedFor(lang string) string {
+	return i18n.T20For(
+		i18n.ResolveLang(lang),
+		"🗜️ 建议压缩上下文",
+		"🗜️ 建議壓縮上下文",
+		"🗜️ Context Compact Recommended",
+		"🗜️ コンテキスト圧縮のおすすめ",
+		"🗜️ Bağlam Sıkıştırma Önerisi",
+		"🗜️ Gợi ý nén ngữ cảnh",
+		"🗜️ 컨텍스트 압축 권장",
+		"🗜️ Recomendação de compactação",
+		"🗜️ Рекомендуется сжать контекст",
+		"🗜️ Se recomienda compactar el contexto",
+		"🗜️ Kontext-Komprimierung empfohlen",
+		"🗜️ Compression du contexte recommandée",
+		"🗜️ Disarankan padatkan konteks",
+		"🗜️ แนะนำให้บีบอัดบริบท",
+		"🗜️ Compattazione contesto consigliata",
+		"🗜️ Zalecana kompaktacja kontekstu",
+		"🗜️ يُنصح بضغط السياق",
+		"🗜️ Рекомендується стиснути контекст",
+		"🗜️ מומלץ לדחוס את ההקשר",
+		"🗜️ Cadangan pemadatan konteks",
+	)
+}
+
+func msgBodyAutoCompactThresholdFor(lang string, pct int, tokensText string) string {
+	return i18n.Sprintf20For(
+		i18n.ResolveLang(lang),
+		"上下文已达 %d%%（%s），轻点下方按钮即可一键压缩节省额度。",
+		"上下文已達 %d%%（%s），輕點下方按鈕即可一鍵壓縮節省額度。",
+		"Context reached %d%% (%s). Tap Compact Now to save quota.",
+		"コンテキストが %d%%（%s）に達しました。タップしてすぐ圧縮し枠を節約できます。",
+		"Bağlam %%%d (%s) seviyesine ulaştı. Kota tasarrufu için Şimdi Sıkıştır'a dokunun.",
+		"Ngữ cảnh đã đạt %d%% (%s). Chạm Nén ngay để tiết kiệm hạn mức.",
+		"컨텍스트가 %d%%(%s)에 도달했습니다. 지금 압축을 눌러 할당량을 절약하세요.",
+		"O contexto atingiu %d%% (%s). Toque em Compactar agora para economizar cota.",
+		"Контекст достиг %d%% (%s). Нажмите «Сжать сейчас», чтобы сэкономить квоту.",
+		"El contexto alcanzó %d%% (%s). Toca Compactar ahora para ahorrar cuota.",
+		"Kontext hat %d%% (%s) erreicht. Tippe auf Jetzt komprimieren, um Kontingent zu sparen.",
+		"Le contexte atteint %d%% (%s). Appuyez sur Compacter maintenant pour économiser le quota.",
+		"Konteks mencapai %d%% (%s). Ketuk Padatkan sekarang untuk menghemat kuota.",
+		"บริบทถึง %d%% (%s) แล้ว แตะบีบอัดตอนนี้เพื่อประหยัดโควตา",
+		"Il contesto ha raggiunto il %d%% (%s). Tocca Compatta ora per risparmiare quota.",
+		"Kontekst osiągnął %d%% (%s). Kliknij Kompaktuj teraz, aby oszczędzić limit.",
+		"وصل السياق إلى %d%% (%s). اضغط «ضغط الآن» لتوفير الحصة.",
+		"Контекст досяг %d%% (%s). Натисніть «Стиснути зараз», щоб заощадити квоту.",
+		"ההקשר הגיע ל-%d%% (%s). הקישו «דחוס עכשיו» כדי לחסוך מכסה.",
+		"Konteks mencecah %d%% (%s). Ketik Padatkan sekarang untuk menjimatkan kuota.",
+		pct, tokensText,
+	)
+}
+
+func msgBodyAutoCompactIdleFor(lang string, tokensText string, idleMinutes int) string {
+	return i18n.Sprintf20For(
+		i18n.ResolveLang(lang),
+		"上下文已达 %s 且闲置满 %d 分钟（缓存已冷），建议先压缩再继续以省额度。",
+		"上下文已達 %s 且閒置滿 %d 分鐘（快取已冷），建議先壓縮再繼續以省額度。",
+		"Context is %s and idle for %dm (cache cold). Compact before resuming to save quota.",
+		"コンテキストが %s で %d 分間アイドル（キャッシュ冷却済）。再開前の圧縮をおすすめします。",
+		"Bağlam %s ve %d dk boşta (önbellek soğudu). Kota için devam etmeden önce sıkıştırın.",
+		"Ngữ cảnh đạt %s và rảnh %d phút (cache đã nguội). Nên nén trước khi tiếp tục.",
+		"컨텍스트가 %s이며 %d분간 유휴(캐시 만료) 상태입니다. 재개 전 압축을 권장합니다.",
+		"Contexto em %s e inativo há %d min (cache frio). Compacte antes de retomar.",
+		"Контекст %s, простой %d мин (кэш остыл). Рекомендуется сжать перед продолжением.",
+		"Contexto en %s e inactivo %d min (caché fría). Compacta antes de continuar.",
+		"Kontext bei %s und %d Min. inaktiv (Cache kalt). Vor dem Fortsetzen komprimieren.",
+		"Contexte à %s, inactif %d min (cache froid). Compactez avant de reprendre.",
+		"Konteks %s dan diam %d mnt (cache dingin). Padatkan sebelum melanjutkan.",
+		"บริบทอยู่ที่ %s และว่าง %d นาที (แคชเย็นแล้ว) แนะนำให้บีบอัดก่อนทำต่อ",
+		"Contesto a %s e inattivo da %d min (cache fredda). Compatta prima di riprendere.",
+		"Kontekst ma %s i jest bezczynny od %d min (zimna pamięć). Skompaktuj przed wznowieniem.",
+		"السياق %s وخامل منذ %d دقيقة (الذاكرة باردة). يُنصح بالضغط قبل المتابعة.",
+		"Контекст %s і бездіяльний %d хв (кеш охолов). Стисніть перед продовженням.",
+		"ההקשר ב-%s ולא פעיל %d דק׳ (מטמון קר). מומלץ לדחוס לפני המשך.",
+		"Konteks %s dan melahu %d min (cache sejuk). Padatkan sebelum menyambung.",
+		tokensText, idleMinutes,
+	)
+}
+
+func msgRedactedAutoCompactBodyFor(lang string) string {
+	return i18n.T20For(
+		i18n.ResolveLang(lang),
+		"有会话达到自动压缩阈值，轻点即可一键压缩上下文。",
+		"有會話達到自動壓縮閾值，輕點即可一鍵壓縮上下文。",
+		"A session reached your auto-compact threshold. Tap to compact context.",
+		"自動圧縮のしきい値に達したセッションがあります。タップして圧縮できます。",
+		"Bir oturum otomatik sıkıştırma eşiğine ulaştı. Sıkıştırmak için dokunun.",
+		"Một phiên đã đạt ngưỡng tự động nén. Chạm để nén ngữ cảnh.",
+		"세션이 자동 압축 기준에 도달했습니다. 눌러서 컨텍스트를 압축하세요.",
+		"Uma sessão atingiu o limite de compactação automática. Toque para compactar.",
+		"Сессия достигла порога автосжатия. Нажмите, чтобы сжать контекст.",
+		"Una sesión alcanzó el umbral de compactación automática. Toca para compactar.",
+		"Eine Sitzung hat die Auto-Komprimierungsschwelle erreicht. Zum Komprimieren tippen.",
+		"Une session a atteint le seuil de compression auto. Appuyez pour compacter.",
+		"Sebuah sesi mencapai ambang pemadatan otomatis. Ketuk untuk memadatkan.",
+		"มีเซสชันถึงเกณฑ์บีบอัดอัตโนมัติ แตะเพื่อบีบอัดบริบท",
+		"Una sessione ha raggiunto la soglia di compattazione automatica. Tocca per compattare.",
+		"Sesja osiągnęła próg autokompaktacji. Kliknij, aby skompaktować kontekst.",
+		"وصلت جلسة إلى حد الضغط التلقائي. اضغط لضغط السياق.",
+		"Сесія досягла порога автостискання. Натисніть, щоб стиснути контекст.",
+		"שיחה הגיעה לסף הדחיסה האוטומטית. הקישו לדחיסת ההקשר.",
+		"Satu sesi mencapai ambang pemadatan automatik. Ketik untuk memadatkan konteks.",
+	)
+}

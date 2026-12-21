@@ -1231,6 +1231,7 @@ class ApiClient(
     suspend fun dispatchManagedQueue(cascadeId: String, scope: String, itemId: String? = null, clientMessageId: String? = null, dispatchClientMessageId: String? = null) : Result<ManagedQueueDispatchResult?> = dispatchManagedQueueImpl(cascadeId, scope, itemId, clientMessageId, dispatchClientMessageId)
     suspend fun deleteAgentMessage(cascadeId: String, messageId: String, supersedesClientMessageId: String? = null) : Result<Unit> = deleteAgentMessageImpl(cascadeId, messageId, supersedesClientMessageId)
     suspend fun cancelInvocation(cascadeId: String, killBackgroundTasks: Boolean? = null) : Result<Unit> = cancelInvocationImpl(cascadeId, killBackgroundTasks)
+    suspend fun triggerAutoCompact(cascadeId: String, source: String = "android_notif_compact") : Result<Unit> = triggerAutoCompactImpl(cascadeId, source)
     suspend fun stopSubagent(conversationId: String) : Result<Unit> = stopSubagentImpl(conversationId)
     suspend fun stopTask(cascadeId: String, taskId: String, stepIndex: Int = 0) : Result<Unit> = stopTaskImpl(cascadeId, taskId, stepIndex)
     suspend fun submitInteraction(cascadeId: String, trajectoryId: String = "", stepIndex: Int = 0, type: String = "", optionId: String? = null, scope: Int = 1, allow: Boolean = true, writeInResponse: String = "", skipped: Boolean = false, target: String? = null, questionResponses: List<QuestionResponse>? = null, expectedStepIndex: Int? = null, source: String? = null) : Result<Unit> = submitInteractionImpl(cascadeId, trajectoryId, stepIndex, type, optionId, scope, allow, writeInResponse, skipped, target, questionResponses, expectedStepIndex, source)
@@ -1291,6 +1292,7 @@ class ApiClient(
     suspend fun dismissProceed(cascadeId: String, totalSteps: Int = 0) : Result<Unit> = dismissProceedImpl(cascadeId, totalSteps)
     suspend fun dismissProceed(cascadeId: String, totalSteps: Int = 0, context: GatewayRequestContext) : Result<Unit> = dismissProceedImpl(cascadeId, totalSteps, context)
     suspend fun cancelInvocation(cascadeId: String, killBackgroundTasks: Boolean? = null, context: GatewayRequestContext) : Result<Unit> = cancelInvocationImpl(cascadeId, killBackgroundTasks, context)
+    suspend fun triggerAutoCompact(cascadeId: String, source: String = "android_notif_compact", context: GatewayRequestContext) : Result<Unit> = triggerAutoCompactImpl(cascadeId, source, context)
     // endregion
 
     // region Delegates -> ApiClientAttachmentsAndDrafts.kt

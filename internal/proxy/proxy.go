@@ -217,8 +217,9 @@ type Proxy struct {
 	desktopRemoteUpdate        desktopRemoteUpdateState
 	desktopRemoteUpdateCheckFn func(ctx context.Context, curVer string, force bool) (string, error)
 
-	slashCache slashCommandCache
-	compat     compatState
+	slashCache  slashCommandCache
+	compat      compatState
+	autoCompact autoCompactTracker
 
 	// allTrajectories shares one GetAllCascadeTrajectories response across Watcher, list polls and lookups.
 	allTrajectories allTrajectoriesSnapshot
@@ -1208,6 +1209,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case r.URL.Path == "/gateway/ai-assist/logs":
 		p.HandleAIAssistLogs(w, r)
+		return
+	case r.URL.Path == "/gateway/auto-compact/trigger":
+		p.HandleAutoCompactTrigger(w, r)
 		return
 	case r.URL.Path == "/gateway/conversation-order":
 		p.HandleConversationOrder(w, r)

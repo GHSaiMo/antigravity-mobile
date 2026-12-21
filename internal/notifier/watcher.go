@@ -43,6 +43,7 @@ type sessionTrackingState struct {
 	lastProgressAt        time.Time
 	lastProgressSig       string
 	lastUpdated           time.Time
+	idleSince             time.Time
 }
 
 // Watcher continuously monitors Antigravity sessions in the background
@@ -61,9 +62,11 @@ type Watcher struct {
 	cacheGuardInterval time.Duration
 	stallThreshold     time.Duration
 	stallBgThreshold   time.Duration
-	swarmIdleGrace     time.Duration
-	softBgHoldTTL      time.Duration
-	nowFunc            func() time.Time
+	swarmIdleGrace          time.Duration
+	softBgHoldTTL           time.Duration
+	autoCompactEvalInterval time.Duration
+	lastAutoCompactEvalAt   time.Time
+	nowFunc                 func() time.Time
 }
 
 func (w *Watcher) now() time.Time {
@@ -788,7 +791,8 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 			(prevPendingSince.IsZero() || now.Sub(prevPendingSince) <= pendingApprovalPollTTL || status != prevStatus || steps != prevSteps)
 
 		hasVoice := proxy.IsVoiceCallActive(id)
-		needsDetail := (hasAlert || hasLive || hasCacheAudit || hasVoice) &&
+		hasAutoCompactInFlight := w.proxy.IsAutoCompactInFlight(id)
+		needsDetail := (hasAlert || hasLive || hasCacheAudit || hasVoice || hasAutoCompactInFlight) &&
 			(status == "CASCADE_RUN_STATUS_RUNNING" ||
 				(prevStatus == "CASCADE_RUN_STATUS_RUNNING" && status != "CASCADE_RUN_STATUS_RUNNING") ||
 				wasWaitingBg ||
@@ -801,12 +805,18 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 		if !needsDetail {
 			if status == "CASCADE_RUN_STATUS_RUNNING" || hasSubagent {
 				runningCount++
+				prev.idleSince = time.Time{}
+			} else if prev.idleSince.IsZero() || prevStatus == "CASCADE_RUN_STATUS_RUNNING" || prevSteps != steps {
+				prev.idleSince = now
 			}
 			if status != "CASCADE_RUN_STATUS_RUNNING" && hasSubagent {
 				prev.waitingForBackground = true
 			}
 			if !exists || prevStatus != status || prevSteps != steps || status == "CASCADE_RUN_STATUS_RUNNING" || hasSubagent {
 				prev.lastUpdated = now
+			}
+			if (status == "CASCADE_RUN_STATUS_RUNNING" || prevSteps != steps) && !hasAutoCompactInFlight {
+				w.proxy.ObserveAutoCompactUserProgress(id, steps)
 			}
 			prev.lastStatus = status
 			prev.lastSteps = steps
@@ -1042,6 +1052,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 				runningCount = 1
 			}
 		}
+		w.evaluateAutoCompact(now, summaries, runningSubagents, swarmStates, archivedIDs, sideQuestionIDs)
 		return runningCount
 	}
 
@@ -1200,7 +1211,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 					}
 				}
 				setPending(curPendingKey)
-				if hasLive {
+				if hasLive && !w.proxy.IsAutoCompactInFlight(id) {
 					w.dispatchLiveUpdate(details)
 				}
 				if hasActiveInteraction(details) {
@@ -1463,7 +1474,9 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 					nextWaitingBg = false
 					nextWasWaitingSwarm = false
 					nextSwarmIdleSince = time.Time{}
-					if !isChild {
+					if w.proxy.IsAutoCompactInFlight(id) {
+						_, _ = w.proxy.CompleteAutoCompactInFlight(id, details, w.proxy.FetchContextMeter(id), true, now)
+					} else if !isChild {
 						cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
 						w.emitVoiceTaskReport(cid, "failed", dTitle, title, proxy.ExtractVoiceCompletionSummary(details), totalSteps, fmt.Sprintf("failed:%d", totalSteps))
 						if hasAlert && !w.dispatchAlert(func() {
@@ -1507,7 +1520,9 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						nextWaitingBg = false
 						nextWasWaitingSwarm = false
 						nextSwarmIdleSince = time.Time{}
-						if !isChild {
+						if w.proxy.IsAutoCompactInFlight(id) {
+							_, _ = w.proxy.CompleteAutoCompactInFlight(id, details, w.proxy.FetchContextMeter(id), false, now)
+						} else if !isChild {
 							cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
 							w.emitVoiceTaskReport(cid, "completed", dTitle, title, proxy.ExtractVoiceCompletionSummary(details), totalSteps, fmt.Sprintf("completed:%d", totalSteps))
 							if hasAlert && !w.dispatchAlert(func() {
@@ -1612,7 +1627,9 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						dismissKey := job.prevPendingApprovalKey
 						setPending("")
 						clearApprovalRetry()
-						if !isChild {
+						if w.proxy.IsAutoCompactInFlight(id) {
+							_, _ = w.proxy.CompleteAutoCompactInFlight(id, details, w.proxy.FetchContextMeter(id), true, now)
+						} else if !isChild {
 							cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
 							w.emitVoiceTaskReport(cid, "failed", dTitle, title, proxy.ExtractVoiceCompletionSummary(details), totalSteps, fmt.Sprintf("failed:%d", totalSteps))
 							if hasAlert && !w.dispatchAlert(func() {
@@ -1636,7 +1653,9 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						dismissKey := job.prevPendingApprovalKey
 						setPending("")
 						clearApprovalRetry()
-						if !isChild {
+						if w.proxy.IsAutoCompactInFlight(id) {
+							_, _ = w.proxy.CompleteAutoCompactInFlight(id, details, w.proxy.FetchContextMeter(id), false, now)
+						} else if !isChild {
 							cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
 							w.emitVoiceTaskReport(cid, "completed", dTitle, title, proxy.ExtractVoiceCompletionSummary(details), totalSteps, fmt.Sprintf("completed:%d", totalSteps))
 							if hasAlert && !w.dispatchAlert(func() {
@@ -1972,6 +1991,19 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 		prev.lastCacheGuardCheckAt = nextCacheGuardCheckAt
 		prev.lastProgressAt = nextProgressAt
 		prev.lastProgressSig = nextProgressSig
+		if status == "CASCADE_RUN_STATUS_RUNNING" || nextWaitingBg {
+			prev.idleSince = time.Time{}
+			if !w.proxy.IsAutoCompactInFlight(id) {
+				w.proxy.ObserveAutoCompactUserProgress(id, steps)
+			}
+		} else {
+			if prev.idleSince.IsZero() || prev.lastStatus == "CASCADE_RUN_STATUS_RUNNING" || prev.waitingForBackground != nextWaitingBg || prev.lastSteps != steps {
+				prev.idleSince = now
+			}
+			if prev.lastSteps != steps && !w.proxy.IsAutoCompactInFlight(id) {
+				w.proxy.ObserveAutoCompactUserProgress(id, steps)
+			}
+		}
 		prev.lastStatus = status
 		prev.lastSteps = steps
 		if title != "" && title != MsgUntitledSession {
@@ -1997,6 +2029,8 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 			runningCount = 1
 		}
 	}
+
+	w.evaluateAutoCompact(now, summaries, runningSubagents, swarmStates, archivedIDs, sideQuestionIDs)
 
 	return runningCount
 }

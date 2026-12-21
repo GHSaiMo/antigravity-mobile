@@ -403,12 +403,14 @@ public final class PushNotificationManager: NSObject {
     public static let categoryActionReview = "antigravity_action_review"
     public static let categoryActionQuestion = "antigravity_action_question"
     public static let categoryProceed = "antigravity_proceed"
+    public static let categoryAutoCompact = "antigravity_auto_compact"
     public static let categoryComplete = "antigravity_complete"
     public static let categoryError = "antigravity_error"
     public static let actionApproveId = "MULTIGRAVITY_APPROVE"
     public static let actionDenyId = "MULTIGRAVITY_DENY"
     public static let actionReviewId = "MULTIGRAVITY_REVIEW"
     public static let actionReplyQuestionId = "MULTIGRAVITY_REPLY_QUESTION"
+    public static let actionCompactNowId = "MULTIGRAVITY_COMPACT_NOW"
 
     public func configureDelegate() {
         UNUserNotificationCenter.current().delegate = self
@@ -486,6 +488,17 @@ public final class PushNotificationManager: NSObject {
             intentIdentifiers: [],
             options: []
         )
+        let compactNowAction = UNNotificationAction(
+            identifier: Self.actionCompactNowId,
+            title: String(localized: "立即压缩"),
+            options: [.authenticationRequired]
+        )
+        let autoCompactCategory = UNNotificationCategory(
+            identifier: Self.categoryAutoCompact,
+            actions: [compactNowAction],
+            intentIdentifiers: [],
+            options: []
+        )
 
         UNUserNotificationCenter.current().setNotificationCategories([
             standardApprovalCategory,
@@ -493,6 +506,7 @@ public final class PushNotificationManager: NSObject {
             reviewOnlyApprovalCategory,
             questionCategory,
             proceedCategory,
+            autoCompactCategory,
         ])
     }
 
@@ -1327,6 +1341,25 @@ public final class PushNotificationManager: NSObject {
         defer { endBgTaskOnce() }
 
         let api = APIClient()
+        if actionIdentifier == Self.actionCompactNowId {
+            do {
+                try await api.triggerAutoCompact(
+                    cascadeId: cid,
+                    source: "ios_notif_compact",
+                    context: targetCtx
+                )
+            } catch {
+                print("[APNs] Quick compact action failed for \(cid): \(error.localizedDescription)")
+                await postLocalQuickActionNotice(
+                    cascadeId: cid,
+                    gatewayId: targetCtx.gatewayId ?? targetCtx.profileId,
+                    title: String(localized: "压缩上下文失败"),
+                    body: String(localized: "请打开 App 确认当前会话状态"),
+                    categoryIdentifier: Self.categoryComplete
+                )
+            }
+            return
+        }
         do {
             let snap = try await api.fetchMessages(cascadeId: cid, limit: 5, context: targetCtx)
             if actionIdentifier == Self.actionApproveId {
@@ -1659,7 +1692,7 @@ extension PushNotificationManager: UNUserNotificationCenterDelegate {
         let actionId = response.actionIdentifier
         let gwId = Self.extractGatewayId(from: content.userInfo)
         let expectedStepIndex = Self.extractExpectedStepIndex(from: content.userInfo)
-        if (actionId == Self.actionApproveId || actionId == Self.actionDenyId || actionId == Self.actionReplyQuestionId),
+        if (actionId == Self.actionApproveId || actionId == Self.actionDenyId || actionId == Self.actionReplyQuestionId || actionId == Self.actionCompactNowId),
            let cid = Self.extractCascadeId(from: content.userInfo) {
             let replyText = (response as? UNTextInputNotificationResponse)?.userText
             DispatchQueue.main.async {

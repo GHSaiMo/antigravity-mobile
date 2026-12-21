@@ -134,6 +134,7 @@ class AntigravityMessagingService : FirebaseMessagingService() {
         val interactionType = data["interactionType"]?.trim()?.lowercase().orEmpty()
         val isHighRiskApproval = lowerCat == "antigravity_action_high"
         val isQuickReplyQuestion = isQuickReplyQuestionCategory(lowerCat)
+        val isAutoCompactSuggestion = isAutoCompactSuggestionCategory(lowerCat)
         val isReviewOnlyApproval = !isQuickReplyQuestion && isReviewOnlyNotificationCategory(lowerCat, interactionType)
         val isStandardApproval = !isReviewOnlyApproval && !isQuickReplyQuestion &&
             (lowerCat == "antigravity_action" || lowerCat == "antigravity_proceed")
@@ -268,6 +269,19 @@ class AntigravityMessagingService : FirebaseMessagingService() {
                         )
                     )
                 )
+            } else if (isAutoCompactSuggestion) {
+                builder.addAction(
+                    NotificationActionReceiver.buildAuthenticatedAction(
+                        title = "立即压缩".loc,
+                        pendingIntent = NotificationActionReceiver.buildPendingIntent(
+                            applicationContext,
+                            NotificationActionReceiver.ACTION_COMPACT_NOW,
+                            cascadeId,
+                            alertNotifId = notifId,
+                            gatewayId = gatewayId
+                        )
+                    )
+                )
             }
         }
 
@@ -298,6 +312,10 @@ class AntigravityMessagingService : FirebaseMessagingService() {
          */
         internal fun isQuickReplyQuestionCategory(category: String?): Boolean {
             return category?.trim()?.equals("antigravity_action_question", ignoreCase = true) == true
+        }
+
+        internal fun isAutoCompactSuggestionCategory(category: String?): Boolean {
+            return category?.trim()?.equals("antigravity_auto_compact", ignoreCase = true) == true
         }
 
         /**

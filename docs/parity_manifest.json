@@ -322,6 +322,14 @@
       "ios": "supported",
       "android": "supported"
     },
+    "/gateway/auto-compact/trigger": {
+      "category": "ai_assist",
+      "desktop_web": "exempt",
+      "web_pwa": "exempt",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Authenticated mobile push notification quick-action trigger; Desktop and Web PWA users trigger /compact directly or via automatic watcher dispatch."
+    },
     "/gateway/artifacts/snapshots": {
       "category": "artifacts",
       "desktop_web": "native_upstream",

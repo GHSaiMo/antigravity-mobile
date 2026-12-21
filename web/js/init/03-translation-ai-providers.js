@@ -851,6 +851,27 @@
         postCompactRehydratePaths: Array.isArray(data.prefs.postCompactRehydratePaths)
           ? data.prefs.postCompactRehydratePaths
           : [],
+        autoCompactMode: typeof data.prefs.autoCompactMode === "string" && data.prefs.autoCompactMode.trim()
+          ? data.prefs.autoCompactMode.trim().toLowerCase()
+          : "off",
+        autoCompactThresholdPercent: Number.isFinite(Number(data.prefs.autoCompactThresholdPercent)) && Number(data.prefs.autoCompactThresholdPercent) > 0
+          ? Number(data.prefs.autoCompactThresholdPercent)
+          : 75,
+        autoCompactThresholdTokens: data.prefs.autoCompactThresholdTokens === 0
+          ? 0
+          : (Number.isFinite(Number(data.prefs.autoCompactThresholdTokens)) && Number(data.prefs.autoCompactThresholdTokens) > 0
+            ? Number(data.prefs.autoCompactThresholdTokens)
+            : 200000),
+        autoCompactSettleSec: Number.isFinite(Number(data.prefs.autoCompactSettleSec)) && Number(data.prefs.autoCompactSettleSec) > 0
+          ? Number(data.prefs.autoCompactSettleSec)
+          : 90,
+        autoCompactIdleEnabled: Boolean(data.prefs.autoCompactIdleEnabled),
+        autoCompactIdleMinutes: Number.isFinite(Number(data.prefs.autoCompactIdleMinutes)) && Number(data.prefs.autoCompactIdleMinutes) > 0
+          ? Number(data.prefs.autoCompactIdleMinutes)
+          : 15,
+        autoCompactIdleMinTokens: Number.isFinite(Number(data.prefs.autoCompactIdleMinTokens)) && Number(data.prefs.autoCompactIdleMinTokens) > 0
+          ? Number(data.prefs.autoCompactIdleMinTokens)
+          : 120000,
         translateEngineMode: typeof data.prefs.translateEngineMode === "string"
           ? data.prefs.translateEngineMode
           : "",
@@ -1016,10 +1037,14 @@
     if (summaryEl) {
       const nextOn = Boolean(p.nextPromptEnabled);
       const rehydrateOn = Boolean(p.postCompactRehydrateEnabled);
-      const count = [nextOn, rehydrateOn].filter(Boolean).length;
+      const autoCompactMode = String(p.autoCompactMode || "off").trim().toLowerCase();
+      const autoCompactOn = autoCompactMode === "notify" || autoCompactMode === "auto";
+      const count = [nextOn, autoCompactOn, rehydrateOn].filter(Boolean).length;
       let label = p4("已关闭", "已關閉", "Off", "オフ", "Kapalı", "Tắt", "꺼짐", "Desativado", "Выкл.", "Desactivado", "Aus", "Désactivé", "Nonaktif", "ปิด", "Spento", "Wył.", "متوقف", "Вимк.", "כבוי", "Dimatikan");
       if (count >= 2) {
         label = p4(`已开启 ${count} 项`, `已開啟 ${count} 項`, `${count} Enabled`, `${count} 件有効`, `${count} Etkin`, `Đã bật ${count} mục`, `${count}개 켜짐`, `${count} ativos`, `Вкл.: ${count}`, `${count} activados`, `${count} aktiv`, `${count} activés`, `${count} aktif`, `เปิด ${count} รายการ`, `${count} attive`, `Wł.: ${count}`, `مفعّل: ${count}`, `Увімк.: ${count}`, `פעילים: ${count}`, `${count} didayakan`);
+      } else if (autoCompactOn) {
+        label = p4("自动压缩", "自動壓縮", "Auto-Compact", "自動圧縮", "Oto Sıkıştır", "Tự động nén", "자동 압축", "Auto-compactar", "Автосжатие", "Autocompactar", "Auto-Komprim.", "Auto-compacter", "Padat Otomatis", "บีบอัดอัตโนมัติ", "Auto-compatta", "Autokompakt.", "ضغط تلقائي", "Автостискання", "דחיסה אוטומטית", "Auto-Padat");
       } else if (nextOn) {
         label = p4("提示词建议", "提示詞建議", "Prompt Suggestions", "プロンプト提案", "İstem Önerileri", "Gợi ý prompt", "프롬프트 추천", "Sugestões de prompt", "Подсказки промптов", "Sugerencias de prompt", "Prompt-Vorschläge", "Suggestions de prompt", "Saran prompt", "แนะนำพรอมต์", "Suggerimenti prompt", "Podpowiedzi promptów", "اقتراحات الأوامر", "Підказки промптів", "הצעות לפרומפטים", "Cadangan Prom");
       } else if (rehydrateOn) {
@@ -1477,6 +1502,7 @@
       }
     }
 
+    renderAutoCompactWeb(p);
     renderRehydrateScopeWeb(p);
 
     const modelEl = document.getElementById("settings-ai-model-name");

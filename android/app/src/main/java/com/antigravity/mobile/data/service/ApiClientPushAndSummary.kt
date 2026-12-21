@@ -645,6 +645,38 @@ internal suspend fun ApiClient.cancelInvocationImpl(
     Result.failure(lastErr ?: RuntimeException("cancelInvocation failed"))
 }
 
+internal suspend fun ApiClient.triggerAutoCompactImpl(
+    cascadeId: String,
+    source: String = "android_notif_compact",
+    context: GatewayRequestContext
+) : Result<Unit> = withContext(Dispatchers.IO) {
+    val candidates = candidateUrlsFor(context)
+    if (candidates.isEmpty()) return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+    val payload = buildJsonObject {
+        put("cascadeId", cascadeId)
+        if (source.isNotBlank()) put("source", source)
+    }.toString()
+    var lastErr: Exception? = null
+    for (base in candidates) {
+        try {
+            val req = buildContextRequest("$base/gateway/auto-compact/trigger", context)
+                .post(payload.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).await().use { resp ->
+                if (resp.isSuccessful) return@withContext Result.success(Unit)
+                val err = RuntimeException("HTTP ${resp.code}")
+                lastErr = err
+                if (resp.code in 400..499) return@withContext Result.failure(err)
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            lastErr = e
+        }
+    }
+    Result.failure(lastErr ?: RuntimeException("triggerAutoCompact failed"))
+}
+
 /**
  * Exchanges the device token for a short-lived one-time ticket via POST /api/v1/auth/ws-ticket.
  */

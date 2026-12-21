@@ -392,6 +392,31 @@ class NotificationActionReceiver : BroadcastReceiver() {
                             AntigravityMessagingService.dismissAlertNotification(appContext, cascadeId, gatewayId)
                             liveMgr.endActivity(cascadeId = cascadeId, finalStatus = "CANCELLED")
                         }
+                        ACTION_COMPACT_NOW -> {
+                            val res = if (targetCtx != null) {
+                                apiClient.triggerAutoCompact(cascadeId, source = "android_notif_compact", context = targetCtx)
+                            } else {
+                                apiClient.triggerAutoCompact(cascadeId, source = "android_notif_compact")
+                            }
+                            if (res.isFailure) {
+                                val fallbackLink = AntigravityMessagingService.appendGatewayQueryParam(
+                                    "antigravity://cascade/$cascadeId",
+                                    gatewayId
+                                )
+                                liveMgr.notifyAlert(
+                                    title = "压缩上下文失败".loc,
+                                    body = "请打开 App 确认当前会话状态".loc,
+                                    deeplink = fallbackLink,
+                                    isAction = false,
+                                    cascadeId = cascadeId,
+                                    isHighRisk = false,
+                                    soundCategory = AlertSoundCategory.COMPLETE,
+                                    gatewayId = gatewayId
+                                )
+                            } else {
+                                AntigravityMessagingService.dismissAlertNotification(appContext, cascadeId, gatewayId)
+                            }
+                        }
                         ACTION_REPLY_QUESTION -> {
                             val replyText = RemoteInput.getResultsFromIntent(intent)
                                 ?.getCharSequence(KEY_TEXT_REPLY)
@@ -612,6 +637,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_REJECT = "com.antigravity.mobile.ACTION_REJECT_AGENT"
         const val ACTION_STOP = "com.antigravity.mobile.ACTION_STOP_AGENT"
         const val ACTION_REPLY_QUESTION = "com.antigravity.mobile.ACTION_REPLY_QUESTION"
+        const val ACTION_COMPACT_NOW = "com.antigravity.mobile.ACTION_COMPACT_NOW"
         const val KEY_TEXT_REPLY = "key_text_reply"
         const val EXTRA_CASCADE_ID = "extra_cascade_id"
         const val EXTRA_ALERT_NOTIFICATION_ID = "extra_alert_notification_id"

@@ -866,6 +866,51 @@ extension AIAssistManager {
         await patchPrefs(optimistic: next, previous: prev, body: ["postCompactRehydrateEnabled": enabled])
     }
 
+    public func updateAutoCompactPrefs(
+        mode: String? = nil,
+        thresholdPercent: Int? = nil,
+        thresholdTokens: Int64? = nil,
+        settleSec: Int? = nil,
+        idleEnabled: Bool? = nil,
+        idleMinutes: Int? = nil,
+        idleMinTokens: Int64? = nil
+    ) async {
+        let prev = prefs
+        var next = prefs
+        var body: [String: Any] = [:]
+        if let mode {
+            let norm = (mode == "notify" || mode == "auto") ? mode : "off"
+            next.autoCompactMode = norm
+            body["autoCompactMode"] = norm
+        }
+        if let thresholdPercent {
+            next.autoCompactThresholdPercent = thresholdPercent
+            body["autoCompactThresholdPercent"] = thresholdPercent
+        }
+        if let thresholdTokens {
+            next.autoCompactThresholdTokens = thresholdTokens
+            body["autoCompactThresholdTokens"] = thresholdTokens
+        }
+        if let settleSec {
+            next.autoCompactSettleSec = settleSec
+            body["autoCompactSettleSec"] = settleSec
+        }
+        if let idleEnabled {
+            next.autoCompactIdleEnabled = idleEnabled
+            body["autoCompactIdleEnabled"] = idleEnabled
+        }
+        if let idleMinutes {
+            next.autoCompactIdleMinutes = idleMinutes
+            body["autoCompactIdleMinutes"] = idleMinutes
+        }
+        if let idleMinTokens {
+            next.autoCompactIdleMinTokens = idleMinTokens
+            body["autoCompactIdleMinTokens"] = idleMinTokens
+        }
+        guard !body.isEmpty else { return }
+        await patchPrefs(optimistic: next, previous: prev, body: body)
+    }
+
     public func setDictationTrailingPunctuation(_ enabled: Bool) async {
         let prev = prefs
         var next = prefs

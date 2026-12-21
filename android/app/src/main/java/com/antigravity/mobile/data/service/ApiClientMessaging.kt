@@ -769,6 +769,34 @@ internal suspend fun ApiClient.stopTaskImpl(
     }
 }
 
+internal suspend fun ApiClient.triggerAutoCompactImpl(
+    cascadeId: String,
+    source: String = "android_notif_compact"
+) : Result<Unit> = withContext(Dispatchers.IO) {
+    val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+    val url = "$baseUrl/gateway/auto-compact/trigger"
+    val payload = buildJsonObject {
+        put("cascadeId", cascadeId)
+        if (source.isNotBlank()) put("source", source)
+    }.toString()
+    try {
+        val req = buildAuthorizedRequest(url)
+            .post(payload.toRequestBody(jsonMediaType))
+            .build()
+        client.newCall(req).await().use { response ->
+            if (response.isSuccessful) {
+                Result.success(Unit)
+            } else {
+                Result.failure(RuntimeException(formatHttpError(response, "压缩上下文失败".loc)))
+            }
+        }
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+}
+
 /**
  * Submit user interaction response (e.g. command approval, permission, ask_question)
  */

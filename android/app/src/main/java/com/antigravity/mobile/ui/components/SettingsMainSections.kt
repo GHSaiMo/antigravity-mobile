@@ -1334,10 +1334,12 @@ internal fun MainSettingsContent(
                 }
                 val aiSummary = run {
                     val nextOn = aiAssistStatus.prefs.nextPromptEnabled
+                    val autoCompactOn = aiAssistStatus.prefs.isAutoCompactActive
                     val rehydrateOn = aiAssistStatus.prefs.postCompactRehydrateEnabled
-                    val enabledCount = listOf(nextOn, rehydrateOn).count { it }
+                    val enabledCount = listOf(nextOn, autoCompactOn, rehydrateOn).count { it }
                     when {
                         enabledCount >= 2 -> enabledCountLabel(enabledCount)
+                        autoCompactOn -> "自动压缩".loc
                         nextOn -> when (L10n.currentLang) {
                             L10n.AppLang.EN -> "Prompt Suggestions"
                             L10n.AppLang.JA -> "プロンプト提案"

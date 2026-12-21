@@ -566,10 +566,14 @@ public final class AIAssistManager {
 
     public var assistSummaryText: String {
         let nextOn = prefs.nextPromptEnabled
+        let autoCompactOn = prefs.isAutoCompactActive
         let rehydrateOn = prefs.postCompactRehydrateEnabled
-        let count = [nextOn, rehydrateOn].filter { $0 }.count
+        let count = [nextOn, autoCompactOn, rehydrateOn].filter { $0 }.count
         if count >= 2 {
             return String(localized: "已开启 \(count) 项", locale: AppUILanguage.westernDigitLocale)
+        }
+        if autoCompactOn {
+            return String(localized: "自动压缩")
         }
         if nextOn {
             return String(localized: "提示词建议")

@@ -2143,6 +2143,80 @@ func (n *Notifier) sendCacheMissPush(cascadeID, title string, streak int, missTo
 	return nil
 }
 
+// NotifyAutoCompactSuggested sends a gentle actionable notification when Auto-Compact is
+// configured in "notify" mode and a session meets the high-watermark or cold-cache idle rule.
+func (n *Notifier) NotifyAutoCompactSuggested(cascadeID, title string, usedTokens, maxTokens int64, percentage float64, reason string, idleMinutes int, totalSteps int) error {
+	cascadeID = strings.TrimSpace(cascadeID)
+	if !n.IsEnabled() || cascadeID == "" || proxy.IsCascadeMuted(cascadeID) {
+		return nil
+	}
+
+	dedupKey := fmt.Sprintf("auto_compact:%s:%d:%s", cascadeID, totalSteps, reason)
+	if !n.dedup.TryNotify(dedupKey, proxy.AutoCompactSessionCooldown) {
+		return nil
+	}
+
+	compactTokens := formatCompactTokens(usedTokens)
+	pctInt := int(percentage + 0.5)
+	if pctInt <= 0 && maxTokens > 0 && usedTokens > 0 {
+		pctInt = int(float64(usedTokens)/float64(maxTokens)*100.0 + 0.5)
+	}
+	if pctInt > 100 {
+		pctInt = 100
+	}
+	cleanSessionTitle := SanitizePushText(title)
+	redacted := n.Redacted()
+	buildCompactCopy := func(lang string) (string, string) {
+		nt := msgTitleAutoCompactSuggestedFor(lang)
+		if redacted {
+			return nt, msgRedactedAutoCompactBodyFor(lang)
+		}
+		var nb string
+		if reason == proxy.AutoCompactReasonIdle {
+			if idleMinutes < 1 {
+				idleMinutes = proxy.DefaultAutoCompactIdleMinutes
+			}
+			nb = msgBodyAutoCompactIdleFor(lang, compactTokens, idleMinutes)
+		} else {
+			nb = msgBodyAutoCompactThresholdFor(lang, pctInt, compactTokens)
+		}
+		if cleanSessionTitle != "" && cleanSessionTitle != MsgUntitledSession {
+			nb = formatSessionPrefixFor(lang, truncateString(cleanSessionTitle, 60), nb)
+		}
+		return nt, nb
+	}
+	notifTitle, notifBody := buildCompactCopy("")
+	sessionName := ""
+	if cleanSessionTitle != "" && cleanSessionTitle != MsgUntitledSession {
+		sessionName = truncateString(cleanSessionTitle, 80)
+	}
+
+	payload := PushPayload{
+		Title:     notifTitle,
+		Body:      notifBody,
+		Icon:      n.cfg.IconURL,
+		Group:     n.cfg.Group,
+		URL:       fmt.Sprintf("antigravity://cascade/%s", cascadeID),
+		Level:     "active",
+		Sound:     n.cfg.SoundComplete,
+		Category:  "antigravity_auto_compact",
+		CascadeID: cascadeID,
+		Meta: sanitizePushMeta(&PushMeta{
+			EventType:    "auto_compact",
+			SessionTitle: sessionName,
+			ActionLabel:  reason,
+			TotalSteps:   totalSteps,
+		}, redacted),
+		Localize: buildCompactCopy,
+	}
+
+	if err := n.sendToAll(context.Background(), payload); err != nil {
+		n.dedup.Remove(dedupKey)
+		return err
+	}
+	return nil
+}
+
 // NotifyStallAlert sends a deduplicated alert when a running session has produced no step,
 // text, thinking, or plan progress for an extended period.
 func (n *Notifier) NotifyStallAlert(cascadeID, title string, stalledMinutes, totalSteps int) error {

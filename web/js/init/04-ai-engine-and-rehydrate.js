@@ -1547,6 +1547,125 @@
   document.getElementById("settings-ai-rehydrate")?.addEventListener("change", (e) => {
     window.AIAssist.patch({ postCompactRehydrateEnabled: Boolean(e.target.checked) });
   });
+  const AUTO_COMPACT_PRESETS_WEB = {
+    saver: { pct: 60, tokens: 150000 },
+    balanced: { pct: 75, tokens: 200000 },
+    long: { pct: 85, tokens: 350000 },
+  };
+  let autoCompactForceCustomWeb = false;
+  function resolveAutoCompactPresetWeb(pct, tokens) {
+    if (autoCompactForceCustomWeb) return "custom";
+    for (const [key, val] of Object.entries(AUTO_COMPACT_PRESETS_WEB)) {
+      if (Number(pct) === val.pct && Number(tokens) === val.tokens) return key;
+    }
+    return "custom";
+  }
+  function renderAutoCompactWeb(p) {
+    const modeSel = document.getElementById("settings-ai-auto-compact-mode");
+    const panel = document.getElementById("settings-ai-auto-compact-panel");
+    const presetSel = document.getElementById("settings-ai-auto-compact-preset");
+    const customWrap = document.getElementById("settings-ai-auto-compact-custom-wrap");
+    const pctSel = document.getElementById("settings-ai-auto-compact-pct");
+    const tokSel = document.getElementById("settings-ai-auto-compact-tokens");
+    const settleSel = document.getElementById("settings-ai-auto-compact-settle");
+    const idleChk = document.getElementById("settings-ai-auto-compact-idle-enabled");
+    const idleWrap = document.getElementById("settings-ai-auto-compact-idle-wrap");
+    const idleMinsSel = document.getElementById("settings-ai-auto-compact-idle-mins");
+    const idleTokSel = document.getElementById("settings-ai-auto-compact-idle-tokens");
+    const rehydrateHint = document.getElementById("settings-ai-auto-compact-rehydrate-hint");
+    if (!modeSel || !panel) return;
+    const rawMode = String(p?.autoCompactMode || "off").trim().toLowerCase();
+    const mode = rawMode === "notify" || rawMode === "auto" ? rawMode : "off";
+    modeSel.value = mode;
+    panel.classList.toggle("hidden", mode === "off");
+
+    const pct = Number.isFinite(Number(p?.autoCompactThresholdPercent)) && Number(p.autoCompactThresholdPercent) > 0
+      ? Number(p.autoCompactThresholdPercent)
+      : 75;
+    const tokens = p?.autoCompactThresholdTokens === 0
+      ? 0
+      : (Number.isFinite(Number(p?.autoCompactThresholdTokens)) && Number(p.autoCompactThresholdTokens) > 0
+        ? Number(p.autoCompactThresholdTokens)
+        : 200000);
+    const preset = resolveAutoCompactPresetWeb(pct, tokens);
+    if (presetSel) presetSel.value = preset;
+    if (customWrap) customWrap.classList.toggle("hidden", preset !== "custom");
+    if (pctSel) pctSel.value = String(pct);
+    if (tokSel) tokSel.value = String(tokens);
+
+    const settleSec = Number.isFinite(Number(p?.autoCompactSettleSec)) && Number(p.autoCompactSettleSec) > 0
+      ? Number(p.autoCompactSettleSec)
+      : 90;
+    if (settleSel) settleSel.value = String(settleSec);
+
+    const idleOn = Boolean(p?.autoCompactIdleEnabled);
+    if (idleChk) idleChk.checked = idleOn;
+    if (idleWrap) idleWrap.classList.toggle("hidden", !idleOn);
+    if (idleMinsSel) {
+      const m = Number.isFinite(Number(p?.autoCompactIdleMinutes)) && Number(p.autoCompactIdleMinutes) > 0 ? Number(p.autoCompactIdleMinutes) : 15;
+      idleMinsSel.value = String(m);
+    }
+    if (idleTokSel) {
+      const it = Number.isFinite(Number(p?.autoCompactIdleMinTokens)) && Number(p.autoCompactIdleMinTokens) > 0 ? Number(p.autoCompactIdleMinTokens) : 120000;
+      idleTokSel.value = String(it);
+    }
+    if (rehydrateHint) {
+      rehydrateHint.classList.toggle("hidden", mode === "off" || Boolean(p?.postCompactRehydrateEnabled));
+    }
+  }
+  document.getElementById("settings-ai-auto-compact-mode")?.addEventListener("change", (e) => {
+    const mode = String(e.target.value || "off").trim().toLowerCase();
+    window.AIAssist.patch({ autoCompactMode: mode });
+  });
+  document.getElementById("settings-ai-auto-compact-preset")?.addEventListener("change", (e) => {
+    const preset = String(e.target.value || "balanced").trim().toLowerCase();
+    if (preset === "custom") {
+      autoCompactForceCustomWeb = true;
+      renderAutoCompactWeb(aiAssistState.prefs);
+      return;
+    }
+    autoCompactForceCustomWeb = false;
+    const cfg = AUTO_COMPACT_PRESETS_WEB[preset];
+    if (cfg) {
+      window.AIAssist.patch({
+        autoCompactThresholdPercent: cfg.pct,
+        autoCompactThresholdTokens: cfg.tokens,
+      });
+    }
+  });
+  document.getElementById("settings-ai-auto-compact-pct")?.addEventListener("change", (e) => {
+    const val = parseInt(e.target.value, 10);
+    if (Number.isFinite(val) && val >= 50 && val <= 90) {
+      window.AIAssist.patch({ autoCompactThresholdPercent: val });
+    }
+  });
+  document.getElementById("settings-ai-auto-compact-tokens")?.addEventListener("change", (e) => {
+    const val = parseInt(e.target.value, 10);
+    if (Number.isFinite(val) && val >= 0) {
+      window.AIAssist.patch({ autoCompactThresholdTokens: val });
+    }
+  });
+  document.getElementById("settings-ai-auto-compact-settle")?.addEventListener("change", (e) => {
+    const val = parseInt(e.target.value, 10);
+    if (Number.isFinite(val) && val >= 60 && val <= 300) {
+      window.AIAssist.patch({ autoCompactSettleSec: val });
+    }
+  });
+  document.getElementById("settings-ai-auto-compact-idle-enabled")?.addEventListener("change", (e) => {
+    window.AIAssist.patch({ autoCompactIdleEnabled: Boolean(e.target.checked) });
+  });
+  document.getElementById("settings-ai-auto-compact-idle-mins")?.addEventListener("change", (e) => {
+    const val = parseInt(e.target.value, 10);
+    if (Number.isFinite(val) && val >= 10 && val <= 60) {
+      window.AIAssist.patch({ autoCompactIdleMinutes: val });
+    }
+  });
+  document.getElementById("settings-ai-auto-compact-idle-tokens")?.addEventListener("change", (e) => {
+    const val = parseInt(e.target.value, 10);
+    if (Number.isFinite(val) && val >= 50000 && val <= 500000) {
+      window.AIAssist.patch({ autoCompactIdleMinTokens: val });
+    }
+  });
   document.getElementById("settings-ai-rehydrate-scope")?.addEventListener("change", (e) => {
     const scope = String(e.target.value || "all").trim().toLowerCase();
     const paths = Array.isArray(aiAssistState.prefs.postCompactRehydratePaths)
@@ -1676,7 +1795,8 @@
     const list = document.getElementById("settings-ai-rehydrate-projects-list");
     if (!scopeRow || !scopeSel || !wrap || !list) return;
 
-    const enabled = Boolean(p?.postCompactRehydrateEnabled);
+    const acMode = String(p?.autoCompactMode || "off").trim().toLowerCase();
+    const enabled = Boolean(p?.postCompactRehydrateEnabled) || acMode === "notify" || acMode === "auto";
     scopeRow.classList.toggle("hidden", !enabled);
     const rawScope = String(p?.postCompactRehydrateScope || "").trim().toLowerCase();
     const scope = rawScope === "include" || rawScope === "exclude" ? rawScope : "all";

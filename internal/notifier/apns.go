@@ -781,7 +781,7 @@ func resolveAlertSound(target APNsAlertTarget, payload PushPayload) string {
 		if raw == "" {
 			raw = "alarm"
 		}
-	case "antigravity_complete":
+	case "antigravity_complete", "antigravity_auto_compact":
 		raw = target.SoundComplete
 		if raw == "" {
 			raw = payload.Sound

@@ -17,6 +17,18 @@ struct AIAssistSettingsView: View {
         }
     }
 
+    private var autoCompactSummary: String {
+        let mode = manager.prefs.normalizedAutoCompactMode
+        guard mode != "off" else { return String(localized: "关闭") }
+        let modeLabel = mode == "notify" ? String(localized: "仅推送提醒") : String(localized: "自动压缩")
+        let pct = manager.prefs.effectiveAutoCompactThresholdPercent
+        let tok = manager.prefs.effectiveAutoCompactThresholdTokens
+        if tok > 0 {
+            return "\(modeLabel) · \(pct)% / \(tok / 1000)K"
+        }
+        return "\(modeLabel) · \(pct)%"
+    }
+
     var body: some View {
         Form {
             // MARK: - 1. 下一步提示词建议 (全语种可见)
@@ -68,6 +80,25 @@ struct AIAssistSettingsView: View {
                         : String(localized: "开启后由网关向本机 ~/.gemini/config/hooks.json 注册轻量级 PreInvocation Hook，零额外依赖、仅在压缩后触发。")
                 )
             ) {
+                NavigationLink {
+                    AutoCompactSettingsView()
+                } label: {
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(String(localized: "自动压缩上下文"))
+                            Text(String(localized: "上下文达阈值或闲置缓存冷却后自动提醒或压缩，共享下方项目范围"))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Text(autoCompactSummary)
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .disabled(settings.isDemoMode)
+
                 Toggle(isOn: Binding(
                     get: { manager.prefs.postCompactRehydrateEnabled },
                     set: { newVal in
@@ -84,7 +115,7 @@ struct AIAssistSettingsView: View {
                 }
                 .disabled(settings.isDemoMode)
 
-                if manager.prefs.postCompactRehydrateEnabled {
+                if manager.prefs.postCompactRehydrateEnabled || manager.prefs.isAutoCompactActive {
                     NavigationLink {
                         RehydrateScopeSettingsView()
                     } label: {
@@ -1030,6 +1061,170 @@ struct SmartTranslationSettingsView: View {
             return String(localized: "当前独立翻译通道尚未配置有效 API Key，请点进上方补全凭据或切换为跟随智能辅助引擎。")
         }
         return String(localized: "当前智能翻译已独立指定推理通道，与「智能辅助」主引擎互不影响。")
+    }
+}
+
+struct AutoCompactSettingsView: View {
+    @State private var manager = AIAssistManager.shared
+    @State private var settings = AppSettings.shared
+    @State private var forceCustomPreset = false
+
+    private var currentMode: String {
+        manager.prefs.normalizedAutoCompactMode
+    }
+
+    private var currentPreset: String {
+        if forceCustomPreset { return "custom" }
+        let pct = manager.prefs.effectiveAutoCompactThresholdPercent
+        let tok = manager.prefs.effectiveAutoCompactThresholdTokens
+        if pct == 60 && tok == 150000 { return "saver" }
+        if pct == 75 && tok == 200000 { return "balanced" }
+        if pct == 85 && tok == 350000 { return "long" }
+        return "custom"
+    }
+
+    var body: some View {
+        Form {
+            Section(
+                header: Text(String(localized: "运行模式")),
+                footer: Text(String(localized: "开启后仅对新活跃会话生效；运行中、待审批或有排队消息时自动跳过，并共享「压缩后回灌」的生效范围。"))
+            ) {
+                Picker(String(localized: "自动压缩上下文"), selection: Binding(
+                    get: { currentMode },
+                    set: { newVal in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        Task { await manager.updateAutoCompactPrefs(mode: newVal) }
+                    }
+                )) {
+                    Text(String(localized: "关闭")).tag("off")
+                    Text(String(localized: "仅推送提醒")).tag("notify")
+                    Text(String(localized: "自动压缩")).tag("auto")
+                }
+                .disabled(settings.isDemoMode)
+            }
+
+            if currentMode != "off" {
+                Section(header: Text(String(localized: "高水位触发"))) {
+                    Picker(String(localized: "触发预设"), selection: Binding(
+                        get: { currentPreset },
+                        set: { newPreset in
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            switch newPreset {
+                            case "saver":
+                                forceCustomPreset = false
+                                Task { await manager.updateAutoCompactPrefs(thresholdPercent: 60, thresholdTokens: 150000) }
+                            case "balanced":
+                                forceCustomPreset = false
+                                Task { await manager.updateAutoCompactPrefs(thresholdPercent: 75, thresholdTokens: 200000) }
+                            case "long":
+                                forceCustomPreset = false
+                                Task { await manager.updateAutoCompactPrefs(thresholdPercent: 85, thresholdTokens: 350000) }
+                            default:
+                                forceCustomPreset = true
+                            }
+                        }
+                    )) {
+                        Text(String(localized: "省额度 (60% / 150K)")).tag("saver")
+                        Text(String(localized: "均衡推荐 (75% / 200K)")).tag("balanced")
+                        Text(String(localized: "长上下文 (85% / 350K)")).tag("long")
+                        Text(String(localized: "自定义")).tag("custom")
+                    }
+                    .disabled(settings.isDemoMode)
+
+                    if currentPreset == "custom" {
+                        Picker(String(localized: "占比上限"), selection: Binding(
+                            get: { manager.prefs.effectiveAutoCompactThresholdPercent },
+                            set: { newVal in
+                                Task { await manager.updateAutoCompactPrefs(thresholdPercent: newVal) }
+                            }
+                        )) {
+                            ForEach([50, 55, 60, 65, 70, 75, 80, 85, 90], id: \.self) { pct in
+                                Text("\(pct)%").tag(pct)
+                            }
+                        }
+                        .disabled(settings.isDemoMode)
+
+                        Picker(String(localized: "Token 封顶"), selection: Binding(
+                            get: { manager.prefs.effectiveAutoCompactThresholdTokens },
+                            set: { newVal in
+                                Task { await manager.updateAutoCompactPrefs(thresholdTokens: newVal) }
+                            }
+                        )) {
+                            Text(String(localized: "不限")).tag(Int64(0))
+                            ForEach([Int64(120000), 150000, 200000, 300000, 400000, 500000], id: \.self) { tok in
+                                Text("\(tok / 1000)K").tag(tok)
+                            }
+                        }
+                        .disabled(settings.isDemoMode)
+                    }
+
+                    Picker(String(localized: "回合后静置等待"), selection: Binding(
+                        get: { manager.prefs.effectiveAutoCompactSettleSec },
+                        set: { newVal in
+                            Task { await manager.updateAutoCompactPrefs(settleSec: newVal) }
+                        }
+                    )) {
+                        Text(String(localized: "60 秒")).tag(60)
+                        Text(String(localized: "90 秒（推荐）")).tag(90)
+                        Text(String(localized: "180 秒")).tag(180)
+                    }
+                    .disabled(settings.isDemoMode)
+                }
+
+                Section(
+                    header: Text(String(localized: "闲置冷缓存预压缩")),
+                    footer: Group {
+                        if !manager.prefs.postCompactRehydrateEnabled {
+                            Text(String(localized: "建议同时开启下方「压缩后自动回灌上下文」，压缩后自动保留目标与关键文件脉络。"))
+                        }
+                    }
+                ) {
+                    Toggle(isOn: Binding(
+                        get: { manager.prefs.effectiveAutoCompactIdleEnabled },
+                        set: { newVal in
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            Task { await manager.updateAutoCompactPrefs(idleEnabled: newVal) }
+                        }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(String(localized: "闲置冷缓存预压缩"))
+                            Text(String(localized: "高上下文离开超过热缓存窗时预先压缩，省冷缓存重算"))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    .disabled(settings.isDemoMode)
+
+                    if manager.prefs.effectiveAutoCompactIdleEnabled {
+                        Picker(String(localized: "闲置时长"), selection: Binding(
+                            get: { manager.prefs.effectiveAutoCompactIdleMinutes },
+                            set: { newVal in
+                                Task { await manager.updateAutoCompactPrefs(idleMinutes: newVal) }
+                            }
+                        )) {
+                            Text(String(localized: "10 分钟")).tag(10)
+                            Text(String(localized: "15 分钟")).tag(15)
+                            Text(String(localized: "30 分钟")).tag(30)
+                        }
+                        .disabled(settings.isDemoMode)
+
+                        Picker(String(localized: "最低上下文"), selection: Binding(
+                            get: { manager.prefs.effectiveAutoCompactIdleMinTokens },
+                            set: { newVal in
+                                Task { await manager.updateAutoCompactPrefs(idleMinTokens: newVal) }
+                            }
+                        )) {
+                            Text("100K").tag(Int64(100000))
+                            Text("120K").tag(Int64(120000))
+                            Text("150K").tag(Int64(150000))
+                        }
+                        .disabled(settings.isDemoMode)
+                    }
+                }
+            }
+        }
+        .navigationTitle(String(localized: "自动压缩上下文"))
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

@@ -134,6 +134,13 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
     public var postCompactRehydrateEnabled: Bool
     public var postCompactRehydrateScope: String?
     public var postCompactRehydratePaths: [String]?
+    public var autoCompactMode: String?
+    public var autoCompactThresholdPercent: Int?
+    public var autoCompactThresholdTokens: Int64?
+    public var autoCompactSettleSec: Int?
+    public var autoCompactIdleEnabled: Bool?
+    public var autoCompactIdleMinutes: Int?
+    public var autoCompactIdleMinTokens: Int64?
     public var engineMode: String?
     public var customBaseUrl: String?
     public var customModel: String?
@@ -169,6 +176,13 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         postCompactRehydrateEnabled: false,
         postCompactRehydrateScope: nil,
         postCompactRehydratePaths: nil,
+        autoCompactMode: "off",
+        autoCompactThresholdPercent: 75,
+        autoCompactThresholdTokens: 200000,
+        autoCompactSettleSec: 90,
+        autoCompactIdleEnabled: false,
+        autoCompactIdleMinutes: 15,
+        autoCompactIdleMinTokens: 120000,
         engineMode: nil,
         customBaseUrl: nil,
         customModel: nil,
@@ -205,6 +219,13 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         postCompactRehydrateEnabled: Bool = false,
         postCompactRehydrateScope: String? = nil,
         postCompactRehydratePaths: [String]? = nil,
+        autoCompactMode: String? = "off",
+        autoCompactThresholdPercent: Int? = 75,
+        autoCompactThresholdTokens: Int64? = 200000,
+        autoCompactSettleSec: Int? = 90,
+        autoCompactIdleEnabled: Bool? = false,
+        autoCompactIdleMinutes: Int? = 15,
+        autoCompactIdleMinTokens: Int64? = 120000,
         engineMode: String? = nil,
         customBaseUrl: String? = nil,
         customModel: String? = nil,
@@ -239,6 +260,13 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.postCompactRehydrateEnabled = postCompactRehydrateEnabled
         self.postCompactRehydrateScope = postCompactRehydrateScope
         self.postCompactRehydratePaths = postCompactRehydratePaths
+        self.autoCompactMode = autoCompactMode
+        self.autoCompactThresholdPercent = autoCompactThresholdPercent
+        self.autoCompactThresholdTokens = autoCompactThresholdTokens
+        self.autoCompactSettleSec = autoCompactSettleSec
+        self.autoCompactIdleEnabled = autoCompactIdleEnabled
+        self.autoCompactIdleMinutes = autoCompactIdleMinutes
+        self.autoCompactIdleMinTokens = autoCompactIdleMinTokens
         self.engineMode = engineMode
         self.customBaseUrl = customBaseUrl
         self.customModel = customModel
@@ -267,6 +295,8 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         case stepPlanTranslateEnabled, focusTranslateEnabled, stepDetailTranslateEnabled, swarmTranslateEnabled, voiceSummaryTranslateEnabled
         case nextPromptEnabled, postCompactRehydrateEnabled
         case postCompactRehydrateScope, postCompactRehydratePaths
+        case autoCompactMode, autoCompactThresholdPercent, autoCompactThresholdTokens
+        case autoCompactSettleSec, autoCompactIdleEnabled, autoCompactIdleMinutes, autoCompactIdleMinTokens
         case engineMode, customBaseUrl, customModel
         case translateEngineMode, translateCustomBaseUrl, translateCustomModel, translationProtocol
         case nextPromptEngineMode, nextPromptCustomBaseUrl, nextPromptCustomModel
@@ -290,6 +320,13 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.postCompactRehydrateEnabled = try c.decodeIfPresent(Bool.self, forKey: .postCompactRehydrateEnabled) ?? false
         self.postCompactRehydrateScope = try c.decodeIfPresent(String.self, forKey: .postCompactRehydrateScope)
         self.postCompactRehydratePaths = try c.decodeIfPresent([String].self, forKey: .postCompactRehydratePaths)
+        self.autoCompactMode = try c.decodeIfPresent(String.self, forKey: .autoCompactMode)
+        self.autoCompactThresholdPercent = try c.decodeIfPresent(Int.self, forKey: .autoCompactThresholdPercent)
+        self.autoCompactThresholdTokens = try c.decodeIfPresent(Int64.self, forKey: .autoCompactThresholdTokens)
+        self.autoCompactSettleSec = try c.decodeIfPresent(Int.self, forKey: .autoCompactSettleSec)
+        self.autoCompactIdleEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoCompactIdleEnabled)
+        self.autoCompactIdleMinutes = try c.decodeIfPresent(Int.self, forKey: .autoCompactIdleMinutes)
+        self.autoCompactIdleMinTokens = try c.decodeIfPresent(Int64.self, forKey: .autoCompactIdleMinTokens)
         self.engineMode = try c.decodeIfPresent(String.self, forKey: .engineMode)
         self.customBaseUrl = try c.decodeIfPresent(String.self, forKey: .customBaseUrl)
         self.customModel = try c.decodeIfPresent(String.self, forKey: .customModel)
@@ -335,6 +372,47 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
 
     public var rehydrateScopePaths: [String] {
         postCompactRehydratePaths ?? []
+    }
+
+    public var normalizedAutoCompactMode: String {
+        switch (autoCompactMode ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "notify": return "notify"
+        case "auto": return "auto"
+        default: return "off"
+        }
+    }
+
+    public var isAutoCompactActive: Bool {
+        normalizedAutoCompactMode != "off"
+    }
+
+    public var effectiveAutoCompactThresholdPercent: Int {
+        let v = autoCompactThresholdPercent ?? 75
+        return v > 0 ? min(max(v, 50), 90) : 75
+    }
+
+    public var effectiveAutoCompactThresholdTokens: Int64 {
+        guard let v = autoCompactThresholdTokens else { return 200000 }
+        return v <= 0 ? 0 : min(max(v, 50000), 1_000_000)
+    }
+
+    public var effectiveAutoCompactSettleSec: Int {
+        let v = autoCompactSettleSec ?? 90
+        return v > 0 ? min(max(v, 60), 300) : 90
+    }
+
+    public var effectiveAutoCompactIdleEnabled: Bool {
+        autoCompactIdleEnabled ?? false
+    }
+
+    public var effectiveAutoCompactIdleMinutes: Int {
+        let v = autoCompactIdleMinutes ?? 15
+        return v > 0 ? min(max(v, 10), 60) : 15
+    }
+
+    public var effectiveAutoCompactIdleMinTokens: Int64 {
+        let v = autoCompactIdleMinTokens ?? 120000
+        return v > 0 ? min(max(v, 50000), 500000) : 120000
     }
 
     public var resolvedEngineMode: AIAssistEngineMode {

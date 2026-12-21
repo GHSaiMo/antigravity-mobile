@@ -61,6 +61,16 @@ type AIAssistPrefs struct {
 	PostCompactRehydrateScope    string   `json:"postCompactRehydrateScope,omitempty"` // ""/"all", "include", "exclude"
 	PostCompactRehydratePaths    []string `json:"postCompactRehydratePaths,omitempty"` // normalized absolute workspace root paths
 
+	// Auto-Compact (threshold / cold-cache idle compaction, sharing PostCompactRehydrate project scope).
+	AutoCompactMode             string `json:"autoCompactMode,omitempty"`             // ""/"off", "notify", "auto"
+	AutoCompactEnabledAt        string `json:"autoCompactEnabledAt,omitempty"`        // RFC3339 watermark; only conversations active after enabling are eligible
+	AutoCompactThresholdPercent int    `json:"autoCompactThresholdPercent,omitempty"` // 50..90 (default 75)
+	AutoCompactThresholdTokens  int64  `json:"autoCompactThresholdTokens"`            // 0 = disabled, otherwise 50000..1000000 (default 200000)
+	AutoCompactSettleSec        int    `json:"autoCompactSettleSec,omitempty"`        // 60..300 (default 90)
+	AutoCompactIdleEnabled      bool   `json:"autoCompactIdleEnabled,omitempty"`      // default false
+	AutoCompactIdleMinutes      int    `json:"autoCompactIdleMinutes,omitempty"`      // 10..60 (default 15)
+	AutoCompactIdleMinTokens    int64  `json:"autoCompactIdleMinTokens,omitempty"`    // 50000..500000 (default 120000)
+
 	// Primary AI Assist engine (drives Next-Prompt suggestions and general AI Assist; Smart Translation follows this by default).
 	EngineMode          string `json:"engineMode,omitempty"`          // ""/"openai" (default custom API), "gemini", "anthropic", or explicit "builtin"
 	CustomBaseURL       string `json:"customBaseUrl,omitempty"`       // Optional custom endpoint URL
@@ -105,6 +115,14 @@ type AIAssistPrefsPatch struct {
 	PostCompactRehydrateEnabled  *bool     `json:"postCompactRehydrateEnabled,omitempty"`
 	PostCompactRehydrateScope    *string   `json:"postCompactRehydrateScope,omitempty"`
 	PostCompactRehydratePaths    *[]string `json:"postCompactRehydratePaths,omitempty"`
+
+	AutoCompactMode             *string `json:"autoCompactMode,omitempty"`
+	AutoCompactThresholdPercent *int    `json:"autoCompactThresholdPercent,omitempty"`
+	AutoCompactThresholdTokens  *int64  `json:"autoCompactThresholdTokens,omitempty"`
+	AutoCompactSettleSec        *int    `json:"autoCompactSettleSec,omitempty"`
+	AutoCompactIdleEnabled      *bool   `json:"autoCompactIdleEnabled,omitempty"`
+	AutoCompactIdleMinutes      *int    `json:"autoCompactIdleMinutes,omitempty"`
+	AutoCompactIdleMinTokens    *int64  `json:"autoCompactIdleMinTokens,omitempty"`
 
 	EngineMode          *string `json:"engineMode,omitempty"`
 	CustomBaseURL       *string `json:"customBaseUrl,omitempty"`
@@ -442,6 +460,13 @@ func defaultAIAssistPrefs() AIAssistPrefs {
 		VoiceSummaryTranslateEnabled: envBoolDefaultFalse("MGY_AI_VOICE_SUMMARY_TRANSLATE"),
 		NextPromptEnabled:            envBoolDefaultFalse("MGY_AI_NEXT_PROMPT"),
 		PostCompactRehydrateEnabled:  envBoolDefaultFalse("MGY_POST_COMPACT_REHYDRATE"),
+		AutoCompactMode:              AutoCompactModeOff,
+		AutoCompactThresholdPercent:  DefaultAutoCompactThresholdPercent,
+		AutoCompactThresholdTokens:   DefaultAutoCompactThresholdTokens,
+		AutoCompactSettleSec:         DefaultAutoCompactSettleSec,
+		AutoCompactIdleEnabled:       false,
+		AutoCompactIdleMinutes:       DefaultAutoCompactIdleMinutes,
+		AutoCompactIdleMinTokens:     DefaultAutoCompactIdleMinTokens,
 		EngineMode:                   mode,
 		CustomBaseURL:                strings.TrimSpace(os.Getenv("MGY_AI_ASSIST_BASE_URL")),
 		CustomModel:                  strings.TrimSpace(os.Getenv("MGY_AI_ASSIST_MODEL")),
@@ -683,6 +708,7 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 		EngineSchemaVersion int `json:"engineSchemaVersion,omitempty"`
 		AIAssistPrefsPatch
 		TitleTranslateEnabledAt    string                           `json:"titleTranslateEnabledAt,omitempty"`
+		AutoCompactEnabledAt       string                           `json:"autoCompactEnabledAt,omitempty"`
 		CustomAPIKeys              map[string]string                `json:"customApiKeys,omitempty"`
 		ProviderProfiles           map[string]AIAssistEngineProfile `json:"providerProfiles,omitempty"`
 		TranslateProviderProfiles  map[string]AIAssistEngineProfile `json:"translateProviderProfiles,omitempty"`
@@ -887,6 +913,18 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 	} else {
 		s.prefs.TitleTranslateEnabledAt = ""
 	}
+	if NormalizeAutoCompactMode(s.prefs.AutoCompactMode) != AutoCompactModeOff {
+		if _, ok := parseSummaryTimestamp(disk.AutoCompactEnabledAt); ok {
+			s.prefs.AutoCompactEnabledAt = strings.TrimSpace(disk.AutoCompactEnabledAt)
+		} else {
+			// Backfill a "now" watermark so previously dormant conversations are never auto-compacted on upgrade.
+			s.prefs.AutoCompactEnabledAt = time.Now().UTC().Format(time.RFC3339Nano)
+			needsMigrationSave = true
+		}
+	} else {
+		s.prefs.AutoCompactMode = AutoCompactModeOff
+		s.prefs.AutoCompactEnabledAt = ""
+	}
 	if needsMigrationSave {
 		_ = s.saveLocked()
 	}
@@ -944,6 +982,27 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, profile
 	}
 	if patch.PostCompactRehydratePaths != nil {
 		dst.PostCompactRehydratePaths = sanitizeRehydrateProjectPaths(*patch.PostCompactRehydratePaths)
+	}
+	if patch.AutoCompactMode != nil {
+		dst.AutoCompactMode = NormalizeAutoCompactMode(*patch.AutoCompactMode)
+	}
+	if patch.AutoCompactThresholdPercent != nil {
+		dst.AutoCompactThresholdPercent = clampAutoCompactThresholdPercent(*patch.AutoCompactThresholdPercent)
+	}
+	if patch.AutoCompactThresholdTokens != nil {
+		dst.AutoCompactThresholdTokens = clampAutoCompactThresholdTokens(*patch.AutoCompactThresholdTokens)
+	}
+	if patch.AutoCompactSettleSec != nil {
+		dst.AutoCompactSettleSec = clampAutoCompactSettleSec(*patch.AutoCompactSettleSec)
+	}
+	if patch.AutoCompactIdleEnabled != nil {
+		dst.AutoCompactIdleEnabled = *patch.AutoCompactIdleEnabled
+	}
+	if patch.AutoCompactIdleMinutes != nil {
+		dst.AutoCompactIdleMinutes = clampAutoCompactIdleMinutes(*patch.AutoCompactIdleMinutes)
+	}
+	if patch.AutoCompactIdleMinTokens != nil {
+		dst.AutoCompactIdleMinTokens = clampAutoCompactIdleMinTokens(*patch.AutoCompactIdleMinTokens)
 	}
 
 	enginePatchTouched := patch.EngineMode != nil || patch.CustomBaseURL != nil || patch.CustomModel != nil || patch.CustomAPIKey != nil
@@ -1477,6 +1536,7 @@ func (s *aiAssistPrefsStore) UpdateGuardedLevel(patch AIAssistPrefsPatch, guard 
 	prevEnvSuppressed := s.envKeySuppressed
 
 	wasEnabled := s.prefs.TitleTranslateEnabled
+	wasAutoCompactActive := NormalizeAutoCompactMode(s.prefs.AutoCompactMode) != AutoCompactModeOff
 	applyAIAssistPrefsPatch(&s.prefs, s.customAPIKeys, &aiAssistProfileMaps{
 		provider:          s.providerProfiles,
 		translateProvider: s.translateProviderProfiles,
@@ -1489,6 +1549,14 @@ func (s *aiAssistPrefsStore) UpdateGuardedLevel(patch AIAssistPrefsPatch, guard 
 		}
 	} else {
 		s.prefs.TitleTranslateEnabledAt = ""
+	}
+	if NormalizeAutoCompactMode(s.prefs.AutoCompactMode) != AutoCompactModeOff {
+		if !wasAutoCompactActive || strings.TrimSpace(s.prefs.AutoCompactEnabledAt) == "" {
+			s.prefs.AutoCompactEnabledAt = time.Now().UTC().Format(time.RFC3339Nano)
+		}
+	} else {
+		s.prefs.AutoCompactMode = AutoCompactModeOff
+		s.prefs.AutoCompactEnabledAt = ""
 	}
 	if err := s.saveLocked(); err != nil {
 		s.prefs = prevPrefs

@@ -131,6 +131,51 @@ extension APIClient {
         throw lastError
     }
 
+    public func triggerAutoCompact(
+        cascadeId: String,
+        source: String? = "ios_notif_compact",
+        context: GatewayRequestContext
+    ) async throws {
+        let candidates = context.candidateURLs(
+            isCellular: !NetworkStatus.shared.isDirectWifi,
+            allowVpnLan: NetworkStatus.shared.isVpnActive
+        )
+        guard !candidates.isEmpty else {
+            throw APIError.networkError("No gateway endpoint available")
+        }
+
+        struct CompactReq: Encodable {
+            let cascadeId: String
+            let source: String?
+        }
+        let bodyData = try Self.sharedEncoder.encode(CompactReq(cascadeId: cascadeId, source: source))
+        var lastError: Error = APIError.networkError("Auto-compact trigger failed")
+        for baseURL in candidates {
+            var req = URLRequest(url: baseURL.appendingPathComponent("gateway/auto-compact/trigger"))
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = bodyData
+            req.timeoutInterval = NetworkTransport.isLanOnlyHost(baseURL.host ?? "") ? 5.0 : 15.0
+
+            do {
+                let (data, resp) = try await transport.send(request: req, context: context)
+                if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) {
+                    return
+                }
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                let msg = String(data: data, encoding: .utf8) ?? "HTTP \(code)"
+                lastError = APIError.serverError(statusCode: code, message: msg)
+                // Do not retry 4xx (e.g. 409 busy) across alternate URLs for the same gateway.
+                if (400...499).contains(code) {
+                    throw lastError
+                }
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError
+    }
+
     public func proceedArtifact(
         cascadeId: String,
         artifactUri: String,

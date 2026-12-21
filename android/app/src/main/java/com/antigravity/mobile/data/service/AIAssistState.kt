@@ -43,6 +43,13 @@ data class AIAssistPrefsPayload(
     val voiceSummaryTranslateEnabled: Boolean = false,
     val nextPromptEnabled: Boolean = false,
     val postCompactRehydrateEnabled: Boolean = false,
+    val autoCompactMode: String = "off",
+    val autoCompactThresholdPercent: Int = 75,
+    val autoCompactThresholdTokens: Long = 200000L,
+    val autoCompactSettleSec: Int = 90,
+    val autoCompactIdleEnabled: Boolean = false,
+    val autoCompactIdleMinutes: Int = 15,
+    val autoCompactIdleMinTokens: Long = 120000L,
     val engineMode: String = "",
     val customBaseUrl: String = "",
     val customModel: String = "",
@@ -80,6 +87,31 @@ data class AIAssistPrefsPayload(
 
     val isCustomDictationRefineMode: Boolean
         get() = dictationRefineEngineMode.trim().lowercase(Locale.ROOT) == "custom"
+
+    val normalizedAutoCompactMode: String
+        get() = when (autoCompactMode.trim().lowercase(Locale.ROOT)) {
+            "notify" -> "notify"
+            "auto" -> "auto"
+            else -> "off"
+        }
+
+    val isAutoCompactActive: Boolean
+        get() = normalizedAutoCompactMode != "off"
+
+    val effectiveAutoCompactThresholdPercent: Int
+        get() = if (autoCompactThresholdPercent > 0) autoCompactThresholdPercent.coerceIn(50, 90) else 75
+
+    val effectiveAutoCompactThresholdTokens: Long
+        get() = if (autoCompactThresholdTokens <= 0L) 0L else autoCompactThresholdTokens.coerceIn(50000L, 1_000_000L)
+
+    val effectiveAutoCompactSettleSec: Int
+        get() = if (autoCompactSettleSec > 0) autoCompactSettleSec.coerceIn(60, 300) else 90
+
+    val effectiveAutoCompactIdleMinutes: Int
+        get() = if (autoCompactIdleMinutes > 0) autoCompactIdleMinutes.coerceIn(10, 60) else 15
+
+    val effectiveAutoCompactIdleMinTokens: Long
+        get() = if (autoCompactIdleMinTokens > 0L) autoCompactIdleMinTokens.coerceIn(50000L, 500000L) else 120000L
 }
 
 @Serializable

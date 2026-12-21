@@ -145,6 +145,7 @@ internal fun AIAssistSubpageContent(
     val haptic = rememberHaptic()
     val scope = rememberCoroutineScope()
     var showHooksDialog by remember { mutableStateOf(false) }
+    var showAutoCompactDialog by remember { mutableStateOf(false) }
     var hooksCount by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(isPaired) {
         if (isPaired && !DemoGateway.isEnabled) {
@@ -368,6 +369,61 @@ internal fun AIAssistSubpageContent(
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
+                val acSummary = run {
+                    val mode = prefs.normalizedAutoCompactMode
+                    if (mode == "off") {
+                        "关闭".loc
+                    } else {
+                        val modeLabel = if (mode == "notify") "仅推送提醒".loc else "自动压缩".loc
+                        val pct = prefs.effectiveAutoCompactThresholdPercent
+                        val tok = prefs.effectiveAutoCompactThresholdTokens
+                        if (tok > 0L) "$modeLabel · $pct% / ${tok / 1000L}K" else "$modeLabel · $pct%"
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = isPaired && !DemoGateway.isEnabled) {
+                            haptic.light()
+                            showAutoCompactDialog = true
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = "自动压缩上下文".loc,
+                            color = colors.textPrimary,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "上下文达阈值或闲置缓存冷却后自动提醒或压缩，共享下方项目范围".loc,
+                            color = colors.textMuted,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = acSummary,
+                            color = colors.textSecondary,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
                 CompactSubpageToggleRow(
                     title = when (L10n.currentLang) {
                         L10n.AppLang.EN -> "Auto-Rehydrate After Compact"
@@ -492,6 +548,13 @@ internal fun AIAssistSubpageContent(
                     }
                 }
             }
+        }
+        if (showAutoCompactDialog) {
+            AutoCompactSettingsDialog(
+                prefs = prefs,
+                onDismiss = { showAutoCompactDialog = false },
+                onPatch = { optimistic, patch -> applyPatch(optimistic, patch) }
+            )
         }
 
         // Primary Inference Engine Navigation Entry (drives Next-Prompt; Smart Translation follows by default)
@@ -1767,5 +1830,279 @@ internal fun AIAssistLogsSubpageContent(
             }
         }
     }
+}
+
+@Composable
+private fun AutoCompactChipRow(
+    options: List<Pair<String, String>>,
+    selectedKey: String,
+    onSelect: (String) -> Unit
+) {
+    val colors = AntigravityTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        options.forEach { (key, label) ->
+            val selected = key == selectedKey
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (selected) colors.accentBlue.copy(alpha = 0.16f) else colors.surfaceVariant)
+                    .border(
+                        width = if (selected) 1.dp else 0.5.dp,
+                        color = if (selected) colors.accentBlue else colors.border,
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    .clickable { onSelect(key) }
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            ) {
+                Text(
+                    text = label,
+                    color = if (selected) colors.accentBlue else colors.textPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AutoCompactSettingsDialog(
+    prefs: com.antigravity.mobile.data.service.AIAssistPrefsPayload,
+    onDismiss: () -> Unit,
+    onPatch: (com.antigravity.mobile.data.service.AIAssistPrefsPayload, kotlinx.serialization.json.JsonObject) -> Unit
+) {
+    val colors = AntigravityTheme.colors
+    val haptic = rememberHaptic()
+    var forceCustom by remember { mutableStateOf(false) }
+
+    val mode = prefs.normalizedAutoCompactMode
+    val pct = prefs.effectiveAutoCompactThresholdPercent
+    val tok = prefs.effectiveAutoCompactThresholdTokens
+    val settle = prefs.effectiveAutoCompactSettleSec
+    val idleOn = prefs.autoCompactIdleEnabled
+    val idleMins = prefs.effectiveAutoCompactIdleMinutes
+    val idleTok = prefs.effectiveAutoCompactIdleMinTokens
+
+    val activePreset = when {
+        forceCustom -> "custom"
+        pct == 60 && tok == 150000L -> "saver"
+        pct == 75 && tok == 200000L -> "balanced"
+        pct == 85 && tok == 350000L -> "long"
+        else -> "custom"
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        title = {
+            Text(
+                text = "自动压缩上下文".loc,
+                color = colors.textPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(text = "运行模式".loc, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                AutoCompactChipRow(
+                    options = listOf(
+                        "off" to "关闭".loc,
+                        "notify" to "仅推送提醒".loc,
+                        "auto" to "自动压缩".loc
+                    ),
+                    selectedKey = mode,
+                    onSelect = { nextMode ->
+                        haptic.light()
+                        onPatch(
+                            prefs.copy(autoCompactMode = nextMode),
+                            buildJsonObject { put("autoCompactMode", nextMode) }
+                        )
+                    }
+                )
+
+                if (mode != "off") {
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                    Text(text = "触发预设".loc, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    AutoCompactChipRow(
+                        options = listOf(
+                            "saver" to "省额度 (60% / 150K)".loc,
+                            "balanced" to "均衡推荐 (75% / 200K)".loc,
+                            "long" to "长上下文 (85% / 350K)".loc,
+                            "custom" to "自定义".loc
+                        ),
+                        selectedKey = activePreset,
+                        onSelect = { preset ->
+                            haptic.light()
+                            when (preset) {
+                                "saver" -> {
+                                    forceCustom = false
+                                    onPatch(
+                                        prefs.copy(autoCompactThresholdPercent = 60, autoCompactThresholdTokens = 150000L),
+                                        buildJsonObject { put("autoCompactThresholdPercent", 60); put("autoCompactThresholdTokens", 150000L) }
+                                    )
+                                }
+                                "balanced" -> {
+                                    forceCustom = false
+                                    onPatch(
+                                        prefs.copy(autoCompactThresholdPercent = 75, autoCompactThresholdTokens = 200000L),
+                                        buildJsonObject { put("autoCompactThresholdPercent", 75); put("autoCompactThresholdTokens", 200000L) }
+                                    )
+                                }
+                                "long" -> {
+                                    forceCustom = false
+                                    onPatch(
+                                        prefs.copy(autoCompactThresholdPercent = 85, autoCompactThresholdTokens = 350000L),
+                                        buildJsonObject { put("autoCompactThresholdPercent", 85); put("autoCompactThresholdTokens", 350000L) }
+                                    )
+                                }
+                                else -> forceCustom = true
+                            }
+                        }
+                    )
+
+                    if (activePreset == "custom") {
+                        Text(text = "占比上限".loc, color = colors.textSecondary, fontSize = 12.sp)
+                        AutoCompactChipRow(
+                            options = listOf(50, 55, 60, 65, 70, 75, 80, 85, 90).map { it.toString() to "$it%" },
+                            selectedKey = pct.toString(),
+                            onSelect = { raw ->
+                                val v = raw.toIntOrNull() ?: return@AutoCompactChipRow
+                                haptic.light()
+                                onPatch(
+                                    prefs.copy(autoCompactThresholdPercent = v),
+                                    buildJsonObject { put("autoCompactThresholdPercent", v) }
+                                )
+                            }
+                        )
+                        Text(text = "Token 封顶".loc, color = colors.textSecondary, fontSize = 12.sp)
+                        AutoCompactChipRow(
+                            options = listOf(
+                                "0" to "不限".loc,
+                                "120000" to "120K",
+                                "150000" to "150K",
+                                "200000" to "200K",
+                                "300000" to "300K",
+                                "400000" to "400K",
+                                "500000" to "500K"
+                            ),
+                            selectedKey = tok.toString(),
+                            onSelect = { raw ->
+                                val v = raw.toLongOrNull() ?: return@AutoCompactChipRow
+                                haptic.light()
+                                onPatch(
+                                    prefs.copy(autoCompactThresholdTokens = v),
+                                    buildJsonObject { put("autoCompactThresholdTokens", v) }
+                                )
+                            }
+                        )
+                    }
+
+                    Text(text = "回合后静置等待".loc, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    AutoCompactChipRow(
+                        options = listOf(
+                            "60" to "60 秒".loc,
+                            "90" to "90 秒（推荐）".loc,
+                            "180" to "180 秒".loc
+                        ),
+                        selectedKey = settle.toString(),
+                        onSelect = { raw ->
+                            val v = raw.toIntOrNull() ?: return@AutoCompactChipRow
+                            haptic.light()
+                            onPatch(
+                                prefs.copy(autoCompactSettleSec = v),
+                                buildJsonObject { put("autoCompactSettleSec", v) }
+                            )
+                        }
+                    )
+
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(text = "闲置冷缓存预压缩".loc, color = colors.textPrimary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                            Text(text = "高上下文离开超过热缓存窗时预先压缩，省冷缓存重算".loc, color = colors.textMuted, fontSize = 11.sp)
+                        }
+                        Switch(
+                            checked = idleOn,
+                            onCheckedChange = { enabled ->
+                                haptic.light()
+                                onPatch(
+                                    prefs.copy(autoCompactIdleEnabled = enabled),
+                                    buildJsonObject { put("autoCompactIdleEnabled", enabled) }
+                                )
+                            }
+                        )
+                    }
+
+                    if (idleOn) {
+                        Text(text = "闲置时长".loc, color = colors.textSecondary, fontSize = 12.sp)
+                        AutoCompactChipRow(
+                            options = listOf(
+                                "10" to "10 分钟".loc,
+                                "15" to "15 分钟".loc,
+                                "30" to "30 分钟".loc
+                            ),
+                            selectedKey = idleMins.toString(),
+                            onSelect = { raw ->
+                                val v = raw.toIntOrNull() ?: return@AutoCompactChipRow
+                                haptic.light()
+                                onPatch(
+                                    prefs.copy(autoCompactIdleMinutes = v),
+                                    buildJsonObject { put("autoCompactIdleMinutes", v) }
+                                )
+                            }
+                        )
+                        Text(text = "最低上下文".loc, color = colors.textSecondary, fontSize = 12.sp)
+                        AutoCompactChipRow(
+                            options = listOf("100000" to "100K", "120000" to "120K", "150000" to "150K"),
+                            selectedKey = idleTok.toString(),
+                            onSelect = { raw ->
+                                val v = raw.toLongOrNull() ?: return@AutoCompactChipRow
+                                haptic.light()
+                                onPatch(
+                                    prefs.copy(autoCompactIdleMinTokens = v),
+                                    buildJsonObject { put("autoCompactIdleMinTokens", v) }
+                                )
+                            }
+                        )
+                    }
+
+                    if (!prefs.postCompactRehydrateEnabled) {
+                        Text(
+                            text = "建议同时开启下方「压缩后自动回灌上下文」，压缩后自动保留目标与关键文件脉络。".loc,
+                            color = colors.accentOrange,
+                            fontSize = 11.5.sp
+                        )
+                    }
+                }
+
+                Text(
+                    text = "开启后仅对新活跃会话生效；运行中、待审批或有排队消息时自动跳过，并共享「压缩后回灌」的生效范围。".loc,
+                    color = colors.textMuted,
+                    fontSize = 11.sp
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("完成".loc, color = colors.accentBlue, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    )
 }
 
