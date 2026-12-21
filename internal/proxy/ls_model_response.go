@@ -235,6 +235,67 @@ func isBlockedMetadataHost(host string) bool {
 	}
 }
 
+func isFakeIPv4(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	ip4 := ip.To4()
+	return ip4 != nil && ip4[0] == 198 && (ip4[1] == 18 || ip4[1] == 19)
+}
+
+func isProxyFakeIPv6ULA(ip net.IP) bool {
+	if ip == nil || ip.To4() != nil {
+		return false
+	}
+	ip16 := ip.To16()
+	return ip16 != nil && (ip16[0]&0xfe) == 0xfc
+}
+
+func isReservedInvalidHost(host string) bool {
+	h := normalizeAIAssistHost(host)
+	return h == "invalid" || strings.HasSuffix(h, ".invalid")
+}
+
+// allowResolvedAIAssistFakeIP reports whether a valid non-metadata hostname resolved via local
+// DNS to RFC 2544 / TUN Fake-IP (198.18.0.0/15) may proceed.
+//
+// Default (unset / "https" / "auto"): allows HTTPS hostnames (strict TLS CA + SNI validation and
+// disabled redirects prevent plain-HTTP cloud IMDS and local self-signed SSRF) while keeping plain
+// HTTP hostnames and all literal 198.18.0.0/15 IP URLs fail-closed.
+// MGY_AI_ASSIST_ALLOW_FAKE_IP overrides:
+//   - "1" / "true" / "yes" / "on" / "all": allow both HTTPS and HTTP hostname-resolved Fake-IP.
+//   - "0" / "false" / "no" / "off" / "none": block all 198.18.0.0/15 addresses fail-closed.
+func allowResolvedAIAssistFakeIP(scheme string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("MGY_AI_ASSIST_ALLOW_FAKE_IP"))) {
+	case "1", "true", "yes", "on", "all":
+		return true
+	case "0", "false", "no", "off", "none":
+		return false
+	default:
+		return strings.EqualFold(strings.TrimSpace(scheme), "https")
+	}
+}
+
+// isResolvedProxyFakeIPSet reports whether ips represent a TUN Fake-IP resolver answer:
+// at least one IPv4 in 198.18.0.0/15, with every address in 198.18.0.0/15 or IPv6 ULA fc00::/7.
+func isResolvedProxyFakeIPSet(ips []net.IPAddr) bool {
+	if len(ips) == 0 {
+		return false
+	}
+	hasV4Fake := false
+	for _, ipa := range ips {
+		if isFakeIPv4(ipa.IP) {
+			hasV4Fake = true
+			continue
+		}
+		if isProxyFakeIPv6ULA(ipa.IP) {
+			continue
+		}
+		return false
+	}
+	return hasV4Fake
+}
+
 func isBlockedAIAssistIP(ip net.IP) bool {
 	if ip == nil {
 		return false
@@ -244,8 +305,8 @@ func isBlockedAIAssistIP(ip net.IP) bool {
 		if ip4[0] == 169 && ip4[1] == 254 {
 			return true
 		}
-		// Reject RFC 2544 benchmark / TUN proxy Fake-IP (198.18.0.0/15) so unresolvable
-		// hosts intercepted by local TUN resolvers fail closed instead of looking routable.
+		// Block RFC 2544 benchmark / TUN proxy Fake-IP (198.18.0.0/15) by default (always blocked
+		// for literal IP URLs; hostname-resolved Fake-IP is gated via allowResolvedAIAssistFakeIP).
 		if ip4[0] == 198 && (ip4[1] == 18 || ip4[1] == 19) {
 			return true
 		}
@@ -323,10 +384,31 @@ func defaultPortForScheme(scheme string) int {
 	return 80
 }
 
+type aiAssistReqSchemeKey struct{}
+
+func withAIAssistReqScheme(ctx context.Context, scheme string) context.Context {
+	return context.WithValue(ctx, aiAssistReqSchemeKey{}, strings.ToLower(strings.TrimSpace(scheme)))
+}
+
+func aiAssistReqSchemeFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	v, _ := ctx.Value(aiAssistReqSchemeKey{}).(string)
+	return v
+}
+
 func checkAIAssistResolvedIPs(ips []net.IPAddr, port int, isProtectedPort func(int) bool) error {
+	return checkAIAssistResolvedIPsWithPolicy(ips, port, isProtectedPort, false)
+}
+
+func checkAIAssistResolvedIPsWithPolicy(ips []net.IPAddr, port int, isProtectedPort func(int) bool, allowFakeIP bool) error {
 	for _, ipa := range ips {
 		ip := ipa.IP
 		if isBlockedAIAssistIP(ip) {
+			if allowFakeIP && isFakeIPv4(ip) {
+				continue
+			}
 			return fmt.Errorf("access to blocked IP address %s is forbidden", ip.String())
 		}
 		if ip.IsLoopback() && isProtectedPort != nil && isProtectedPort(port) {
@@ -341,6 +423,62 @@ type guardedAIAssistRoundTripper struct {
 	dialer          *net.Dialer
 	isProtectedPort func(int) bool
 	proxyFunc       func(*http.Request) (*url.URL, error)
+	lookupIP        func(ctx context.Context, host string) ([]net.IPAddr, error)
+	dialContext     func(ctx context.Context, network, addr string) (net.Conn, error)
+}
+
+func (rt *guardedAIAssistRoundTripper) resolveIPs(ctx context.Context, host string) ([]net.IPAddr, error) {
+	if rt != nil && rt.lookupIP != nil {
+		return rt.lookupIP(ctx, host)
+	}
+	return net.DefaultResolver.LookupIPAddr(ctx, host)
+}
+
+func (rt *guardedAIAssistRoundTripper) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	if rt != nil && rt.dialContext != nil {
+		return rt.dialContext(ctx, network, addr)
+	}
+	return rt.dialer.DialContext(ctx, network, addr)
+}
+
+func (rt *guardedAIAssistRoundTripper) roundTripDirect(req *http.Request) (*http.Response, error) {
+	return rt.directTransport.RoundTrip(req.WithContext(withAIAssistReqScheme(req.Context(), req.URL.Scheme)))
+}
+
+func (rt *guardedAIAssistRoundTripper) newProxyTransport(proxyURL *url.URL, reqScheme, origHostname string) *http.Transport {
+	tr := &http.Transport{
+		Proxy:             http.ProxyURL(proxyURL),
+		DisableKeepAlives: true,
+	}
+	if strings.EqualFold(reqScheme, "https") {
+		tlsCfg := &tls.Config{
+			ServerName: origHostname,
+			MinVersion: tls.VersionTLS12,
+		}
+		if rt != nil && rt.directTransport != nil && rt.directTransport.TLSClientConfig != nil && rt.directTransport.TLSClientConfig.RootCAs != nil {
+			tlsCfg.RootCAs = rt.directTransport.TLSClientConfig.RootCAs
+		}
+		tr.TLSClientConfig = tlsCfg
+	}
+	if strings.EqualFold(proxyURL.Scheme, "https") {
+		proxyHost := proxyURL.Hostname()
+		tr.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			rawConn, dErr := rt.dial(ctx, network, addr)
+			if dErr != nil {
+				return nil, dErr
+			}
+			tlsConn := tls.Client(rawConn, &tls.Config{
+				ServerName: proxyHost,
+				MinVersion: tls.VersionTLS12,
+			})
+			if hErr := tlsConn.HandshakeContext(ctx); hErr != nil {
+				_ = rawConn.Close()
+				return nil, hErr
+			}
+			return tlsConn, nil
+		}
+	}
+	return tr
 }
 
 func orderIPsV4First(ips []net.IPAddr) []net.IPAddr {
@@ -360,7 +498,12 @@ func newGuardedAIAssistClient(isProtectedPort func(int) bool) *http.Client {
 		Timeout:   10 * time.Second,
 		KeepAlive: 30 * time.Second,
 	}
-	directTr := &http.Transport{
+	rt := &guardedAIAssistRoundTripper{
+		dialer:          dialer,
+		isProtectedPort: isProtectedPort,
+		proxyFunc:       http.ProxyFromEnvironment,
+	}
+	rt.directTransport = &http.Transport{
 		Proxy: nil,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			host, portStr, err := net.SplitHostPort(addr)
@@ -375,14 +518,19 @@ func newGuardedAIAssistClient(isProtectedPort func(int) bool) *http.Client {
 			if isBlockedMetadataHost(normHost) {
 				return nil, fmt.Errorf("access to cloud metadata host %q is forbidden", normHost)
 			}
+			if isReservedInvalidHost(normHost) {
+				return nil, fmt.Errorf("access to reserved invalid host %q is forbidden", normHost)
+			}
 			if isNonCanonicalNumericIPv4Host(normHost) {
 				return nil, fmt.Errorf("non-canonical numeric IP host %q is forbidden", normHost)
 			}
 			var ips []net.IPAddr
+			isLiteral := false
 			if ip, ok := parseAIAssistIP(normHost); ok {
+				isLiteral = true
 				ips = []net.IPAddr{{IP: ip}}
 			} else {
-				resolved, lookupErr := net.DefaultResolver.LookupIPAddr(ctx, normHost)
+				resolved, lookupErr := rt.resolveIPs(ctx, normHost)
 				if lookupErr != nil {
 					return nil, lookupErr
 				}
@@ -391,13 +539,14 @@ func newGuardedAIAssistClient(isProtectedPort func(int) bool) *http.Client {
 				}
 				ips = resolved
 			}
-			if chkErr := checkAIAssistResolvedIPs(ips, port, isProtectedPort); chkErr != nil {
+			allowFakeIP := !isLiteral && allowResolvedAIAssistFakeIP(aiAssistReqSchemeFromContext(ctx))
+			if chkErr := checkAIAssistResolvedIPsWithPolicy(ips, port, isProtectedPort, allowFakeIP); chkErr != nil {
 				return nil, chkErr
 			}
 			// Pin dial strictly to the already-validated IP literal(s) to prevent DNS rebinding.
 			var lastErr error
 			for _, ipa := range orderIPsV4First(ips) {
-				conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ipa.IP.String(), portStr))
+				conn, dialErr := rt.dial(ctx, network, net.JoinHostPort(ipa.IP.String(), portStr))
 				if dialErr == nil {
 					return conn, nil
 				}
@@ -416,12 +565,7 @@ func newGuardedAIAssistClient(isProtectedPort func(int) bool) *http.Client {
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
-		Transport: &guardedAIAssistRoundTripper{
-			directTransport: directTr,
-			dialer:          dialer,
-			isProtectedPort: isProtectedPort,
-			proxyFunc:       http.ProxyFromEnvironment,
-		},
+		Transport: rt,
 	}
 }
 
@@ -433,6 +577,9 @@ func (rt *guardedAIAssistRoundTripper) RoundTrip(req *http.Request) (*http.Respo
 	host := normalizeAIAssistHost(origHostname)
 	if isBlockedMetadataHost(host) {
 		return nil, fmt.Errorf("access to cloud metadata host %q is forbidden", host)
+	}
+	if isReservedInvalidHost(host) {
+		return nil, fmt.Errorf("access to reserved invalid host %q is forbidden", host)
 	}
 	port := defaultPortForScheme(req.URL.Scheme)
 	if portStr := req.URL.Port(); portStr != "" {
@@ -451,17 +598,17 @@ func (rt *guardedAIAssistRoundTripper) RoundTrip(req *http.Request) (*http.Respo
 			if rt.isProtectedPort != nil && rt.isProtectedPort(port) {
 				return nil, fmt.Errorf("access to protected internal service port %d is forbidden", port)
 			}
-			return rt.directTransport.RoundTrip(req)
+			return rt.roundTripDirect(req)
 		}
 		if ip.IsPrivate() {
-			return rt.directTransport.RoundTrip(req)
+			return rt.roundTripDirect(req)
 		}
 	}
 	if isLoopbackAIAssistHost(host) {
 		if rt.isProtectedPort != nil && rt.isProtectedPort(port) {
 			return nil, fmt.Errorf("access to protected internal service port %d is forbidden", port)
 		}
-		return rt.directTransport.RoundTrip(req)
+		return rt.roundTripDirect(req)
 	}
 
 	pfn := rt.proxyFunc
@@ -473,17 +620,22 @@ func (rt *guardedAIAssistRoundTripper) RoundTrip(req *http.Request) (*http.Respo
 		return nil, err
 	}
 	if proxyURL == nil {
-		return rt.directTransport.RoundTrip(req)
+		return rt.roundTripDirect(req)
 	}
 
 	// Resolve locally once and pin the validated IP literal when forwarding through HTTP_PROXY/HTTPS_PROXY
 	// so the upstream proxy never re-resolves DNS (eliminating TTL=0 DNS-rebinding & split-horizon bypasses).
+	// Exception: when local DNS returns TUN Fake-IP (198.18.0.0/15, optionally paired with IPv6 ULA fc00::/7)
+	// for an allowed hostname, hand off the original hostname to the explicit proxy instead of pinning a
+	// local synthetic Fake-IP that an upstream proxy cannot route.
 	var ips []net.IPAddr
+	isLiteral := false
 	if ip, ok := parseAIAssistIP(host); ok {
+		isLiteral = true
 		ips = []net.IPAddr{{IP: ip}}
 	} else {
 		lookupCtx, cancel := context.WithTimeout(req.Context(), 3*time.Second)
-		resolved, lookupErr := net.DefaultResolver.LookupIPAddr(lookupCtx, host)
+		resolved, lookupErr := rt.resolveIPs(lookupCtx, host)
 		cancel()
 		if lookupErr != nil || len(resolved) == 0 {
 			if lookupErr != nil {
@@ -493,22 +645,38 @@ func (rt *guardedAIAssistRoundTripper) RoundTrip(req *http.Request) (*http.Respo
 		}
 		ips = resolved
 	}
-	if chkErr := checkAIAssistResolvedIPs(ips, port, rt.isProtectedPort); chkErr != nil {
+	allowFakeIP := !isLiteral && allowResolvedAIAssistFakeIP(req.URL.Scheme)
+	if chkErr := checkAIAssistResolvedIPsWithPolicy(ips, port, rt.isProtectedPort, allowFakeIP); chkErr != nil {
 		return nil, chkErr
 	}
-	for _, ipa := range ips {
-		if ipa.IP.IsLoopback() || ipa.IP.IsPrivate() {
-			// Bypass upstream proxy for loopback/private targets so directTransport dials the validated IP.
-			return rt.directTransport.RoundTrip(req)
-		}
-	}
 
-	portStr := strconv.Itoa(port)
 	origHostHeader := req.Host
 	if origHostHeader == "" {
 		origHostHeader = req.URL.Host
 	}
-	ordered := orderIPsV4First(ips)
+	if allowFakeIP && isResolvedProxyFakeIPSet(ips) {
+		fwdReq := req.Clone(req.Context())
+		fwdReq.Host = origHostHeader
+		tr := rt.newProxyTransport(proxyURL, req.URL.Scheme, origHostname)
+		return tr.RoundTrip(fwdReq)
+	}
+
+	for _, ipa := range ips {
+		if ipa.IP.IsLoopback() || ipa.IP.IsPrivate() {
+			// Bypass upstream proxy for loopback/private targets so directTransport dials the validated IP.
+			return rt.roundTripDirect(req)
+		}
+	}
+
+	portStr := strconv.Itoa(port)
+	var pinnable []net.IPAddr
+	for _, ipa := range ips {
+		if isFakeIPv4(ipa.IP) {
+			continue
+		}
+		pinnable = append(pinnable, ipa)
+	}
+	ordered := orderIPsV4First(pinnable)
 	var lastErr error
 	for idx, ipa := range ordered {
 		if req.Context().Err() != nil {
@@ -535,34 +703,7 @@ func (rt *guardedAIAssistRoundTripper) RoundTrip(req *http.Request) (*http.Respo
 			pinnedReq.URL.Opaque = "//" + pinnedHostPort + escapedPath
 		}
 
-		tr := &http.Transport{
-			Proxy:             http.ProxyURL(proxyURL),
-			DisableKeepAlives: true,
-		}
-		if strings.EqualFold(req.URL.Scheme, "https") {
-			tr.TLSClientConfig = &tls.Config{
-				ServerName: origHostname,
-				MinVersion: tls.VersionTLS12,
-			}
-		}
-		if strings.EqualFold(proxyURL.Scheme, "https") {
-			proxyHost := proxyURL.Hostname()
-			tr.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-				rawConn, dErr := rt.dialer.DialContext(ctx, network, addr)
-				if dErr != nil {
-					return nil, dErr
-				}
-				tlsConn := tls.Client(rawConn, &tls.Config{
-					ServerName: proxyHost,
-					MinVersion: tls.VersionTLS12,
-				})
-				if hErr := tlsConn.HandshakeContext(ctx); hErr != nil {
-					_ = rawConn.Close()
-					return nil, hErr
-				}
-				return tlsConn, nil
-			}
-		}
+		tr := rt.newProxyTransport(proxyURL, req.URL.Scheme, origHostname)
 		resp, rErr := tr.RoundTrip(pinnedReq)
 		if rErr == nil {
 			return resp, nil
