@@ -294,6 +294,8 @@ const MESSAGE_ACTION_IGNORE = "a, button, summary, details, input, textarea, sel
 function messageRowText(row) {
   const scheduledBody = row.querySelector(".scheduled-task-body");
   if (scheduledBody) return (scheduledBody.textContent || "").trim();
+  const userText = row.querySelector(".user-message-text");
+  if (userText) return (userText.innerText || userText.textContent || "").trim();
   const body = row.querySelector(".agent-message-body") || row.querySelector(".bubble");
   return body ? body.innerText.trim() : "";
 }
@@ -504,6 +506,33 @@ function initMessageActions() {
       return;
     }
 
+    const longPromptToggle = e.target.closest?.('[data-action="toggle-long-prompt"]');
+    if (longPromptToggle) {
+      e.preventDefault();
+      e.stopPropagation();
+      const longBubble = longPromptToggle.closest(".long-prompt-bubble");
+      if (longBubble) {
+        const expanded = longBubble.classList.toggle("expanded");
+        longBubble.setAttribute("aria-expanded", expanded ? "true" : "false");
+        longPromptToggle.setAttribute("aria-expanded", expanded ? "true" : "false");
+        const trFn = typeof t === "function" ? t : (s) => s;
+        longPromptToggle.setAttribute("aria-label", expanded ? trFn("折叠提示词") : trFn("展开提示词"));
+        const labelEl = longPromptToggle.querySelector(".long-prompt-toggle-label");
+        if (labelEl) {
+          labelEl.textContent = expanded ? trFn("收起") : trFn("展开全文");
+        }
+        if (typeof triggerHaptic === "function") triggerHaptic("light");
+        if (!expanded && typeof longBubble.getBoundingClientRect === "function" && typeof stream.getBoundingClientRect === "function") {
+          const bRect = longBubble.getBoundingClientRect();
+          const sRect = stream.getBoundingClientRect();
+          if (bRect.top < sRect.top) {
+            longBubble.scrollIntoView?.({ block: "nearest" });
+          }
+        }
+      }
+      return;
+    }
+
     const bubble = e.target.closest(".bubble");
     if (!bubble) {
       closeMessageActions();
@@ -547,6 +576,12 @@ function initMessageActions() {
 
   stream.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" && e.key !== " ") return;
+    const longPromptToggle = e.target.closest?.('[data-action="toggle-long-prompt"]');
+    if (longPromptToggle) {
+      e.preventDefault();
+      longPromptToggle.click();
+      return;
+    }
     const bubble = e.target.closest?.(".scheduled-task-bubble, .voice-call-bubble");
     if (!bubble) return;
     e.preventDefault();

@@ -332,6 +332,7 @@ function renderMessages(steps, isRunning = false, options = null) {
             const wasOpen = existingEl.querySelector(":scope > details")?.open ?? existingEl.querySelector("details")?.open;
             const wasScheduledExpanded = existingEl.querySelector(".scheduled-task-bubble")?.classList.contains("expanded") === true;
             const wasVoiceExpanded = existingEl.querySelector(".voice-call-bubble")?.classList.contains("expanded") === true;
+            const wasLongPromptExpanded = existingEl.querySelector(".long-prompt-bubble")?.classList.contains("expanded") === true;
             const openKeys = new Set();
             const prevStepKeys = new Set();
             existingEl.querySelectorAll("details[data-step-key], [data-step-key]").forEach(d => {
@@ -365,6 +366,22 @@ function renderMessages(steps, isRunning = false, options = null) {
                 newVoice.classList.add("expanded");
                 newVoice.setAttribute("aria-expanded", "true");
                 window.AIAssist?.hydrateVoiceCallBubble?.(newVoice);
+              }
+            }
+            if (wasLongPromptExpanded) {
+              const newLongPrompt = existingEl.querySelector(".long-prompt-bubble");
+              if (newLongPrompt) {
+                newLongPrompt.classList.add("expanded");
+                newLongPrompt.setAttribute("aria-expanded", "true");
+                const toggleBtn = newLongPrompt.querySelector('[data-action="toggle-long-prompt"]');
+                if (toggleBtn) {
+                  toggleBtn.setAttribute("aria-expanded", "true");
+                  toggleBtn.setAttribute("aria-label", typeof t === "function" ? t("折叠提示词") : "折叠提示词");
+                }
+                const labelEl = newLongPrompt.querySelector(".long-prompt-toggle-label");
+                if (labelEl) {
+                  labelEl.textContent = typeof t === "function" ? t("收起") : "收起";
+                }
               }
             }
             if (wasOpen) {

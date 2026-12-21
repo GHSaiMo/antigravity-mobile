@@ -3491,7 +3491,10 @@
     "仅放行高危审批": "High-Risk Approvals Only",
     "放行所有待审批": "All Approvals & Questions",
     "全部静默": "Mute All",
-    "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Supports overnight windows (e.g. 23:00–08:00); follows your device timezone automatically while keeping silent control sync intact."
+    "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Supports overnight windows (e.g. 23:00–08:00); follows your device timezone automatically while keeping silent control sync intact.",
+    "展开全文": "Show more",
+    "长提示词": "Long Prompt",
+    "{lines} 行 · {chars} 字": "{lines} lines · {chars} chars"
   },
   "rules": [
     [

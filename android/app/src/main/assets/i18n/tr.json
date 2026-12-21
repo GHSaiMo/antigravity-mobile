@@ -3591,5 +3591,8 @@
   "仅放行高危审批": "Yalnızca Yüksek Riskli Onaylar",
   "放行所有待审批": "Tüm Onaylar ve Sorular",
   "全部静默": "Tümünü Sessize Al",
-  "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Gece yarısını aşan aralıkları destekler (örn. 23:00–08:00); cihaz saat dilimini otomatik kullanır, sessiz senkronizasyonu etkilemez."
+  "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Gece yarısını aşan aralıkları destekler (örn. 23:00–08:00); cihaz saat dilimini otomatik kullanır, sessiz senkronizasyonu etkilemez.",
+  "展开全文": "Tümünü göster",
+  "长提示词": "Uzun İstem",
+  "%1$d 行 · %2$s 字": "%1$d satır · %2$s karakter"
 }

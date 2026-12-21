@@ -10,6 +10,10 @@ extension MessageBubbleView {
         let parsed = AttachmentRules.parseBlock(message.content)
         let isVoiceMessage = message.voiceChat != nil || VoiceTranscriptCleaner.isVoiceMessage(body: parsed.body, files: parsed.files)
         let isScheduledTaskMessage = !isVoiceMessage && (isScheduledTaskPrompt || message.isScheduledTask == true) && !parsed.body.isEmpty
+        let longPromptMeta = (!isVoiceMessage && !isScheduledTaskMessage && !parsed.body.isEmpty)
+            ? LongUserPromptPolicy.analyze(parsed.body)
+            : nil
+        let isCollapsibleLongPrompt = !isShareExport && (longPromptMeta?.shouldCollapse == true)
         let attachmentItems = userAttachmentItems
 
         return HStack(alignment: .bottom, spacing: 6) {
@@ -83,32 +87,142 @@ extension MessageBubbleView {
             } else if !parsed.body.isEmpty || !(message.quotes?.isEmpty ?? true) {
                 let scale = bodyScale
                 let messageQuotes = message.quotes ?? []
-                VStack(alignment: .leading, spacing: 8) {
-                    if !messageQuotes.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            ForEach(messageQuotes) { q in
-                                UserBubbleQuotedTextCard(quote: q, scale: scale)
+                if isCollapsibleLongPrompt, let meta = longPromptMeta {
+                    let stickyTitle = meta.stickyTitle.isEmpty ? String(localized: "长提示词") : meta.stickyTitle
+                    VStack(alignment: .leading, spacing: 0) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            if !messageQuotes.isEmpty {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    ForEach(messageQuotes) { q in
+                                        UserBubbleQuotedTextCard(quote: q, scale: scale)
+                                    }
+                                }
+                            }
+                            if !parsed.body.isEmpty {
+                                if isLongPromptExpanded {
+                                    SlashCommandTextRenderer.render(
+                                        text: parsed.body,
+                                        mentions: message.slashCommands ?? [],
+                                        iconColor: .white.withAlphaComponent(0.85),
+                                        iconSize: 15 * scale,
+                                        enableSkillLinks: true
+                                    )
+                                    .font(.system(size: 15.5 * scale))
+                                    .foregroundColor(.white)
+                                    .tint(.white)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                } else {
+                                    ZStack(alignment: .bottom) {
+                                        SlashCommandTextRenderer.render(
+                                            text: parsed.body,
+                                            mentions: message.slashCommands ?? [],
+                                            iconColor: .white.withAlphaComponent(0.85),
+                                            iconSize: 15 * scale,
+                                            enableSkillLinks: true
+                                        )
+                                        .font(.system(size: 15.5 * scale))
+                                        .foregroundColor(.white)
+                                        .tint(.white)
+                                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                                        .frame(maxHeight: 136 * scale, alignment: .top)
+                                        .clipped()
+
+                                        LinearGradient(
+                                            stops: [
+                                                .init(color: Color.indigo.opacity(0.0), location: 0.0),
+                                                .init(color: Color.indigo.opacity(0.72), location: 0.58),
+                                                .init(color: Color.indigo, location: 1.0)
+                                            ],
+                                            startPoint: .top,
+                                            endPoint: .bottom
+                                        )
+                                        .frame(height: 44 * scale)
+                                        .allowsHitTesting(false)
+                                    }
+                                }
                             }
                         }
+                        .padding(.horizontal, 14)
+                        .padding(.top, 10)
+                        .padding(.bottom, isLongPromptExpanded ? 10 : 4)
+
+                        Rectangle()
+                            .fill(Color.white.opacity(0.16))
+                            .frame(height: 0.5)
+                            .padding(.horizontal, 14)
+
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
+                                isLongPromptExpanded.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(String(localized: "\(meta.lineCount) 行 · \(meta.formattedCharCount) 字", locale: AppUILanguage.westernDigitLocale))
+                                    .font(.system(size: 11.5 * scale, weight: .medium).monospacedDigit())
+                                    .foregroundColor(.white.opacity(0.76))
+                                    .lineLimit(1)
+                                Spacer(minLength: 8)
+                                HStack(spacing: 3.5) {
+                                    Text(isLongPromptExpanded ? String(localized: "收起") : String(localized: "展开全文"))
+                                        .font(.system(size: 12 * scale, weight: .semibold))
+                                    Image(systemName: isLongPromptExpanded ? "chevron.up" : "chevron.down")
+                                        .font(.system(size: 10 * scale, weight: .bold))
+                                }
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 3.5)
+                                .background(Color.white.opacity(0.18), in: Capsule())
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8.5)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("mgy.longPromptToggleButton")
+                        .accessibilityLabel(isLongPromptExpanded ? String(localized: "折叠提示词") : String(localized: "展开提示词"))
                     }
-                    if !parsed.body.isEmpty {
-                        SlashCommandTextRenderer.render(
-                            text: parsed.body,
-                            mentions: message.slashCommands ?? [],
-                            iconColor: .white.withAlphaComponent(0.85),
-                            iconSize: 15 * scale,
-                            enableSkillLinks: true
-                        )
-                        .font(.system(size: 15.5 * scale))
-                        .foregroundColor(.white)
-                        .tint(.white)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .background(Color.indigo)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .chatStickyCollapsible(
+                        id: "user-long-prompt-\(message.id)",
+                        title: stickyTitle,
+                        scrollAnchorID: message.id,
+                        depth: 0,
+                        isExpanded: isLongPromptExpanded
+                    ) {
+                        withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
+                            isLongPromptExpanded = false
+                        }
                     }
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !messageQuotes.isEmpty {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ForEach(messageQuotes) { q in
+                                    UserBubbleQuotedTextCard(quote: q, scale: scale)
+                                }
+                            }
+                        }
+                        if !parsed.body.isEmpty {
+                            SlashCommandTextRenderer.render(
+                                text: parsed.body,
+                                mentions: message.slashCommands ?? [],
+                                iconColor: .white.withAlphaComponent(0.85),
+                                iconSize: 15 * scale,
+                                enableSkillLinks: true
+                            )
+                            .font(.system(size: 15.5 * scale))
+                            .foregroundColor(.white)
+                            .tint(.white)
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(Color.indigo)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(Color.indigo)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
         }
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -123,6 +237,17 @@ extension MessageBubbleView {
                         Label(
                             isScheduledPromptExpanded ? String(localized: "折叠提示词") : String(localized: "展开提示词"),
                             systemImage: isScheduledPromptExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+                        )
+                    }
+                } else if isCollapsibleLongPrompt {
+                    Button {
+                        withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
+                            isLongPromptExpanded.toggle()
+                        }
+                    } label: {
+                        Label(
+                            isLongPromptExpanded ? String(localized: "折叠提示词") : String(localized: "展开提示词"),
+                            systemImage: isLongPromptExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
                         )
                     }
                 }

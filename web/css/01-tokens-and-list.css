@@ -1175,6 +1175,120 @@ html[lang="ko"] {
   display: block;
 }
 
+/* 超长用户提示词气泡：默认 6 行渐隐折叠，点击底栏原地展开，展开态底栏吸底可随时收起 */
+.message-row.user .bubble.long-prompt-bubble {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.long-prompt-top-extras {
+  padding: 10px 14px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.long-prompt-body-wrap {
+  position: relative;
+  padding: 10px 14px 4px;
+  max-height: 138px;
+  overflow: hidden;
+}
+
+.long-prompt-body-wrap.has-top-extras {
+  padding-top: 8px;
+}
+
+.long-prompt-bubble.expanded .long-prompt-body-wrap {
+  max-height: none;
+  overflow: visible;
+  padding-bottom: 10px;
+}
+
+.long-prompt-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 44px;
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    color-mix(in srgb, var(--user-bubble-bg) 74%, transparent) 58%,
+    var(--user-bubble-bg) 100%
+  );
+}
+
+.long-prompt-bubble.expanded .long-prompt-fade {
+  display: none;
+}
+
+.long-prompt-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8.5px 14px;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.16);
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  background: var(--user-bubble-bg);
+  border-radius: 0 0 18px 18px;
+}
+
+.long-prompt-bubble.expanded .long-prompt-footer {
+  order: -1;
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  border-top: none;
+  border-bottom: 0.5px solid rgba(255, 255, 255, 0.18);
+  border-radius: 18px 18px 0 0;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
+}
+
+.long-prompt-meta {
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.76);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.long-prompt-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3.5px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  color: var(--user-bubble-text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease;
+}
+
+.long-prompt-footer:hover .long-prompt-toggle-pill {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.long-prompt-chevron {
+  flex-shrink: 0;
+  transition: transform 0.2s ease;
+}
+
+.long-prompt-bubble.expanded .long-prompt-chevron {
+  transform: rotate(180deg);
+}
+
 /* 方案 A: 紧凑语音通话气泡（折叠单行摘要 + 原地展开多轮语音转录） */
 .message-row.user .bubble.voice-call-bubble {
   cursor: pointer;

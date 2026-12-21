@@ -976,6 +976,75 @@ function buildActiveFocusRowHtml(focusText, startedAt, thinkingHtml, stepItemsHt
   `;
 }
 
+// Shared deterministic long-user-prompt threshold and metadata extractor.
+// Mirrors iOS (`LongUserPromptPolicy.swift`) and Android (`LongUserPromptPolicy.kt`).
+function analyzeLongUserPromptWeb(text) {
+  const MIN_LINES_TO_COLLAPSE = 9;
+  const MIN_CHARS_TO_COLLAPSE = 360;
+  const NARROW_UNITS_PER_LINE = 36;
+  const trimmed = String(text || "").trim();
+  if (!trimmed) {
+    return {
+      shouldCollapse: false,
+      lineCount: 0,
+      estimatedVisualLines: 0,
+      charCount: 0,
+      formattedCharCount: "0",
+      stickyTitle: "",
+    };
+  }
+  const normalized = trimmed.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const lines = normalized.split("\n");
+  const lineCount = Math.max(1, lines.length);
+  let charCount = 0;
+  let estimatedVisualLines = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    let units = 0;
+    for (const ch of line) {
+      const cp = ch.codePointAt(0) || 0;
+      units += cp >= 0x2E80 ? 2 : 1;
+      charCount += 1;
+    }
+    if (i < lines.length - 1) charCount += 1;
+    estimatedVisualLines += units <= 0 ? 1 : Math.max(1, Math.ceil(units / NARROW_UNITS_PER_LINE));
+  }
+  const shouldCollapse =
+    lineCount >= MIN_LINES_TO_COLLAPSE ||
+    estimatedVisualLines >= MIN_LINES_TO_COLLAPSE ||
+    charCount >= MIN_CHARS_TO_COLLAPSE;
+  const formattedCharCount = charCount >= 1000 ? `${(charCount / 1000).toFixed(1)}k` : String(charCount);
+  let stickyTitle = "";
+  for (const raw of lines) {
+    let cleaned = raw.trim();
+    if (!cleaned) continue;
+    cleaned = cleaned.replace(/^[#\-*>\s]+/, "").replace(/\*\*/g, "").replace(/__/g, "").replace(/`/g, "").trim();
+    if (cleaned) {
+      stickyTitle = cleaned.length > 64 ? `${cleaned.slice(0, 64)}…` : cleaned;
+      break;
+    }
+  }
+  return {
+    shouldCollapse,
+    lineCount,
+    estimatedVisualLines,
+    charCount,
+    formattedCharCount,
+    stickyTitle,
+  };
+}
+
+if (typeof window !== "undefined") {
+  window.analyzeLongUserPromptWeb = analyzeLongUserPromptWeb;
+}
+
+function buildLongUserPromptMetaLabelWeb(meta) {
+  const tpl = typeof t === "function" ? t("{lines} 行 · {chars} 字") : "{lines} 行 · {chars} 字";
+  return tpl
+    .replace("{lines}", String(meta.lineCount))
+    .replace("{chars}", String(meta.formattedCharCount));
+}
+
 function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
   if (item.type === "step_plan") {
     return buildStepPlanCardHtml(item.stepPlan, isActivePlan, isRunning);
@@ -1128,12 +1197,40 @@ function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
     const quotesHtml = (Array.isArray(item.quotes) && item.quotes.length > 0 && typeof window.buildUserQuotesHtml === "function")
       ? window.buildUserQuotesHtml(item.quotes)
       : "";
-    const bubbleInner = `${imagesHtml}${quotesHtml}${renderedUserText ? `<div class="user-message-text" data-i18n-skip="1">${renderedUserText}</div>` : ""}`;
+    const longPromptMeta = parsedUser.body ? analyzeLongUserPromptWeb(parsedUser.body) : null;
+    const isCollapsibleLongPrompt = Boolean(longPromptMeta && longPromptMeta.shouldCollapse && renderedUserText);
+    let bubbleHtml = "";
+    if (isCollapsibleLongPrompt) {
+      const metaLabel = buildLongUserPromptMetaLabelWeb(longPromptMeta);
+      const expandLabel = typeof t === "function" ? t("展开全文") : "展开全文";
+      const expandAria = typeof t === "function" ? t("展开提示词") : "展开提示词";
+      const chevronSvg = '<svg class="long-prompt-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>';
+      const topExtrasHtml = (imagesHtml || quotesHtml)
+        ? `<div class="long-prompt-top-extras">${imagesHtml}${quotesHtml}</div>`
+        : "";
+      bubbleHtml =
+        `<div class="bubble long-prompt-bubble" data-long-prompt="1" aria-expanded="false">` +
+          `${topExtrasHtml}` +
+          `<div class="long-prompt-body-wrap${topExtrasHtml ? " has-top-extras" : ""}">` +
+            `<div class="user-message-text" data-i18n-skip="1">${renderedUserText}</div>` +
+            `<div class="long-prompt-fade" aria-hidden="true"></div>` +
+          `</div>` +
+          `<div class="long-prompt-footer" data-action="toggle-long-prompt" role="button" tabindex="0" aria-expanded="false" aria-label="${escapeHtml(expandAria)}">` +
+            `<span class="long-prompt-meta" data-i18n-skip="1">${escapeHtml(metaLabel)}</span>` +
+            `<span class="long-prompt-toggle-pill">` +
+              `<span class="long-prompt-toggle-label" data-i18n-skip="1">${escapeHtml(expandLabel)}</span>` +
+              `${chevronSvg}` +
+            `</span>` +
+          `</div>` +
+        `</div>`;
+    } else {
+      const bubbleInner = `${imagesHtml}${quotesHtml}${renderedUserText ? `<div class="user-message-text" data-i18n-skip="1">${renderedUserText}</div>` : ""}`;
+      bubbleHtml = bubbleInner ? `<div class="bubble">${bubbleInner}</div>` : "";
+    }
     if (!filesHtml) {
-      const colHtml = `<div class="bubble-col"><div class="user-bubble-row">${deliveryHtml}<div class="bubble">${bubbleInner}</div></div>${actionsHtml}</div>`;
+      const colHtml = `<div class="bubble-col"><div class="user-bubble-row">${deliveryHtml}${bubbleHtml || '<div class="bubble"></div>'}</div>${actionsHtml}</div>`;
       return `${dividerHtml}<div class="msg-swipe-stage"><div class="msg-swipe-content">${colHtml}</div>${railHtml}</div>`;
     }
-    const bubbleHtml = bubbleInner ? `<div class="bubble">${bubbleInner}</div>` : "";
     const colHtml = `<div class="bubble-col user-bubble-stack"><div class="user-bubble-row">${deliveryHtml}<div class="user-bubble-stack-inner">${filesHtml}${bubbleHtml}</div></div>${actionsHtml}</div>`;
     return `${dividerHtml}<div class="msg-swipe-stage"><div class="msg-swipe-content">${colHtml}</div>${railHtml}</div>`;
   }

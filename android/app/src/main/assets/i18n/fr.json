@@ -3591,5 +3591,8 @@
   "仅放行高危审批": "Approbations critiques uniquement",
   "放行所有待审批": "Toutes approbations et questions",
   "全部静默": "Tout couper",
-  "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Prend en charge les plages nocturnes (ex. 23:00–08:00) ; suit le fuseau de l'appareil sans bloquer les synchronisations silencieuses."
+  "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Prend en charge les plages nocturnes (ex. 23:00–08:00) ; suit le fuseau de l'appareil sans bloquer les synchronisations silencieuses.",
+  "展开全文": "Afficher plus",
+  "长提示词": "Prompt long",
+  "%1$d 行 · %2$s 字": "%1$d lignes · %2$s car."
 }

@@ -3491,7 +3491,10 @@
     "仅放行高危审批": "Kelulusan Risiko Tinggi Sahaja",
     "放行所有待审批": "Semua Kelulusan & Soalan",
     "全部静默": "Redam Semua",
-    "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Menyokong tempoh merentasi tengah malam (cth. 23:00–08:00); mengikut zon masa peranti secara automatik tanpa menjejaskan penyegerakan senyap."
+    "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Menyokong tempoh merentasi tengah malam (cth. 23:00–08:00); mengikut zon masa peranti secara automatik tanpa menjejaskan penyegerakan senyap.",
+    "展开全文": "Tunjuk lagi",
+    "长提示词": "Prompt panjang",
+    "{lines} 行 · {chars} 字": "{lines} baris · {chars} aksara"
   },
   "rules": [
     [

@@ -3491,7 +3491,10 @@
     "仅放行高危审批": "Chỉ cho phép duyệt rủi ro cao",
     "放行所有待审批": "Tất cả yêu cầu duyệt & câu hỏi",
     "全部静默": "Tắt toàn bộ",
-    "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Hỗ trợ khung giờ qua đêm (vd. 23:00–08:00); tự áp dụng theo múi giờ thiết bị và không ảnh hưởng đồng bộ ngầm."
+    "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Hỗ trợ khung giờ qua đêm (vd. 23:00–08:00); tự áp dụng theo múi giờ thiết bị và không ảnh hưởng đồng bộ ngầm.",
+    "展开全文": "Xem thêm",
+    "长提示词": "Lời nhắc dài",
+    "{lines} 行 · {chars} 字": "{lines} dòng · {chars} ký tự"
   },
   "rules": [
     [

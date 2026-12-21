@@ -3491,7 +3491,10 @@
     "仅放行高危审批": "Hanya Persetujuan Risiko Tinggi",
     "放行所有待审批": "Semua Persetujuan & Pertanyaan",
     "全部静默": "Senyapkan Semua",
-    "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Mendukung jadwal lewat tengah malam (mis. 23:00–08:00); mengikuti zona waktu perangkat otomatis tanpa mengganggu sinkronisasi senyap."
+    "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Mendukung jadwal lewat tengah malam (mis. 23:00–08:00); mengikuti zona waktu perangkat otomatis tanpa mengganggu sinkronisasi senyap.",
+    "展开全文": "Lihat selengkapnya",
+    "长提示词": "Prompt panjang",
+    "{lines} 行 · {chars} 字": "{lines} baris · {chars} karakter"
   },
   "rules": [
     [

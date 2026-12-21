@@ -3591,5 +3591,8 @@
   "仅放行高危审批": "Tylko zgody wysokiego ryzyka",
   "放行所有待审批": "Wszystkie zgody i pytania",
   "全部静默": "Wycisz wszystko",
-  "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Obsługuje okna nocne (np. 23:00–08:00); automatycznie używa strefy czasowej urządzenia, nie blokując cichej synchronizacji."
+  "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Obsługuje okna nocne (np. 23:00–08:00); automatycznie używa strefy czasowej urządzenia, nie blokując cichej synchronizacji.",
+  "展开全文": "Pokaż więcej",
+  "长提示词": "Długi prompt",
+  "%1$d 行 · %2$s 字": "%1$d linii · %2$s znaków"
 }

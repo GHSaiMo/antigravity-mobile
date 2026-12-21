@@ -3491,7 +3491,10 @@
     "仅放行高危审批": "Solo aprobaciones de alto riesgo",
     "放行所有待审批": "Todas las aprobaciones y preguntas",
     "全部静默": "Silenciar todo",
-    "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Admite horarios nocturnos (p. ej., 23:00–08:00); sigue la zona horaria del dispositivo sin afectar los mensajes silenciosos de control."
+    "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Admite horarios nocturnos (p. ej., 23:00–08:00); sigue la zona horaria del dispositivo sin afectar los mensajes silenciosos de control.",
+    "展开全文": "Mostrar más",
+    "长提示词": "Prompt largo",
+    "{lines} 行 · {chars} 字": "{lines} líneas · {chars} caracteres"
   },
   "rules": [
     [

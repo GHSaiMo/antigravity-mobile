@@ -3591,5 +3591,8 @@
   "仅放行高危审批": "Nur Hochrisiko-Freigaben",
   "放行所有待审批": "Alle Freigaben & Fragen",
   "全部静默": "Alle stummschalten",
-  "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Unterstützt Zeiträume über Mitternacht (z. B. 23:00–08:00); nutzt automatisch die Geräte-Zeitzone ohne stille Synchronisierung zu stören."
+  "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Unterstützt Zeiträume über Mitternacht (z. B. 23:00–08:00); nutzt automatisch die Geräte-Zeitzone ohne stille Synchronisierung zu stören.",
+  "展开全文": "Mehr anzeigen",
+  "长提示词": "Langer Prompt",
+  "%1$d 行 · %2$s 字": "%1$d Zeilen · %2$s Zeichen"
 }

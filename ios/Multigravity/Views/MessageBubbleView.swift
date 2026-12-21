@@ -65,6 +65,7 @@ public struct MessageBubbleView: View {
     let onShareFromHere: ((ChatMessage) -> Void)?
     @State var isThinkingExpanded: Bool = false
     @State var isScheduledPromptExpanded: Bool = false
+    @State var isLongPromptExpanded: Bool = false
     @State var translatedInlineThinking: String? = nil
     @State var showOriginalInlineThinking: Bool = false
     
