@@ -248,20 +248,20 @@ make test           # Go のユニットテストおよび結合テストを実�
 
 ## ⚖️ Google Antigravity をスマホから操作する主な方法の比較
 
-| 機能・特徴 | 公式 Remote Control（Web / PWA） | リモートデスクトップ（RDP / RustDesk） | サードパーティ製ラッパー | **Multigravity（ネイティブ・ローカルコンパニオン）** |
+| 比較項目 | 公式 Antigravity Mobile ＆ Web | リモートデスクトップ (RDP / RustDesk / VNC) | サードパーティ製ラッパー | **Multigravity（ネイティブ・ローカル伴走 · MIT）** |
 | :--- | :--- | :--- | :--- | :--- |
-| **ネイティブ iOS / iPadOS / Android アプリ** | モバイルブラウザ / Web PWA のみ | 汎用画面ストリーミング | 独自フロントエンド（ツール依存） | **ネイティブ SwiftUI（App Store 正式版）+ Jetpack Compose（Android）** |
-| **純正ローカル Antigravity 本体を維持** | はい | はい（デスクトップ画面経由） | ハーネスや MCP / Skills を置換・ラップ | **はい — ローカル Go ゲートウェイ `mgy` が純正 Antigravity と直接連携** |
-| **ロック画面承認 & Dynamic Island** | Web 通知（iOS バックグラウンド制約あり） | なし（画面を開いて操作が必要） | 限定的 / プラットフォーム依存 | **ネイティブ APNs ロック画面承認・Dynamic Island・ライブアクティビティ対応** |
-| **5時間 / 週間クォータ & キャッシュ監査** | 基本ステータスのみ | PC 画面のみ | Antigravity クォータ同期が非対応な場合あり | **全 5 プール 5h/7d ゲージ・iOS ウィジェット・20 週ヒートマップ・キャッシュ低下警告** |
-| **macOS / Linux / 企業 / GCP 環境対応** | 段階ロールアウト・組織ポリシー依存 | 画面共有ホスト常時稼働が必要 | 外部 API / ACP 対応に依存 | **全面対応 — LAN / Tailscale / Cloudflare / E2EE リレーでセルフホスト直結** |
-| **ゼロ知識暗号化 & テレメトリ** | クラウド中継 | リモートデスクトップ中継に依存 | ベンダーのバックエンドに依存 | **エンドツーエンド暗号化（`mgy-e2ee-v1`）・追跡ゼロ・MIT オープンソース** |
-| **料金 & 事前お試し** | 無料（Google AI プラン付帯） | 無料 / 有料 | 無料 / サブスクリプション | **完全無料・MIT・機能課金なし（任意チップのみ）・オフライン Demo モード内蔵** |
+| **対応 OS・端末・提供地域** | iOS 26+ / Android 14+ 必須（Android Wi-Fi タブレット非対応）；EEA・英国・スイス・Gemini Enterprise 非対応 | 汎用画面ストリーミング | 独自ラッパー UI（製品により異なる） | **iOS 17+ / iPad / iPhone Duo（App Store）、Android 8.0+（スマホ・タブレット・署名済み APK）＆ Web；EEA/英国/Enterprise 含む全世界で利用可** |
+| **表示言語と AI アシスト** | 英語 UI のみ | デスクトップ画面のミラーリング | ベンダーにより異なる | **UI・通知とも 20 言語ネイティブ対応（日本語含む）＋ AI 遅延翻訳・次プロンプト提案を内蔵** |
+| **ロック画面承認 ＆ Dynamic Island** | 要約伏字の通常通知のみ；Dynamic Island・ライブアクティビティ・ウィジェット非対応 | なし（画面ビューアを開く必要あり） | 限定的・Dynamic Island 非対応が多い | **純正 APNs ロック画面ワンタップ承認、Dynamic Island リアルタイム進捗、ライブアクティビティ ＆ CarPlay/Watch** |
+| **5h / 週間クォータ・キャッシュ・複数アカウント** | 5h/週間ウィジェット・トークンヒートマップ・アカウント切替なし | デスクトップ画面のみ | Antigravity 実クォータ同期が欠けがち | **全 5 プール 5h/7d 計器、iOS/Android ホーム＆ロック画面ウィジェット、20 週ヒートマップ、コンテキスト内訳 ＆ 複数アカウント手動切替** |
+| **パワーユーザー向けワークベンチ** | PTY ターミナル、Git Commit/Push、Fork/ロールバック、双方向 Live Voice、`/btw`、動画・音声・ZIP 添付は非対応 | フルデスクトップ GUI（スマホではピンチ操作） | ハーネス・MCP・スキルを置換またはラップ | **PTY ターミナル、Git Commit & Push、ロールバック/Fork、全二重音声通話、`/btw` ドロワー、Automations、200MB 動画/ZIP ＆ `/swarm` Hive** |
+| **アーキテクチャ・クラウド vs ローカル・プライバシー** | クローズドソースの Google クラウド中継＆WebRTC；PC オフで動くクラウド Remote Agents が強み（Workspace は既定オフ） | グラフィックセッション維持と中継サーバー依存 | 外部ベンダー API・バックエンド依存 | **ローカル優先 ConnectRPC（macOS/Linux/NAS/Windows）＋ゼロ知識 E2EE（`mgy-e2ee-v1`）、LAN/Tailscale/IPv6/自前リレー ＆ Hub** |
+| **ライセンス・料金・オフライン試用** | 無料（Google アカウント要）；クローズドソース | 無料 / 有料 | 無料 / サブスクリプション | **100% 無料・MIT オープンソース・テレメトリゼロ・ペアリング不要の 5 秒オフラインデモ内蔵** |
 
 ## ❓ よくある質問（FAQ）
 
-- **Google Antigravity にネイティブの iOS / Android アプリはありますか？**  
-  Google 公式が提供しているのは Web ベースの Remote Control（PWA）です。**Multigravity**（リポジトリ `GHSaiMo/antigravity-mobile`、公式サイト [multigravity.app/ja.html](https://multigravity.app/ja.html)）は、ネイティブ UI、ロック画面からの APNs ワンタップ承認、Dynamic Island 進捗表示、ホーム／ロック画面クォータウィジェット、`/swarm` 監視を求める開発者向けに作られた **MIT オープンソースのネイティブ iOS / Android コンパニオンアプリ**です。
+- **Google 公式の Antigravity Mobile アプリが登場しましたが、Multigravity を選ぶ理由（併用メリット）は？**  
+  Google は 2026 年 12 月に公式ネイティブアプリ **Antigravity Mobile**（`iOS 26+` / `Android 14+`）を公開しました。PC を閉じたまま Google クラウド上の **Remote Agents** を使う用途では公式アプリが最適です。一方 **Multigravity**（`GHSaiMo/antigravity-mobile`、[multigravity.app/ja.html](https://multigravity.app/ja.html)）は公式と競合せず併用できる **100% 無料・MIT オープンソースのローカル優先パワーユーザー向けワークベンチ** で、次のニーズを埋めます：**EEA・英国・スイス、Gemini Enterprise、またはリモート制御が無効な Workspace 環境**での利用、**iOS 17〜25・Android 8〜13・Android タブレット・Google Play 非依存の署名済み APK**、**日本語を含む 20 言語ネイティブ UI と AI 自動翻訳**、**Dynamic Island ワンタップ承認・ロック画面ライブアクティビティ・iOS/Android 5h/週間クォータウィジェット・20 週ヒートマップ・アカウント切替**、モバイル完結の **PTY ターミナル・Git Commit & Push・ロールバック・全二重音声・`/btw`・200MB 動画/ZIP 添付**、そして **MIT 監査可能なゼロ知識 E2EE（LAN/Tailscale/IPv6/自前リレー）**。*（なお、ストア上の同名「Antigravity」ドローンアプリは別製品です。）*
 - **デスクトップ向けマルチプロファイルツール（`multigravity-pro`）やサードパーティ製ラッパーとは何が違いますか？**  
   Multigravity は純正ローカル Antigravity IDE / CLI 専用の**モバイル＆リモートコンパニオン**（CLI バイナリ `mgy`）であり、デスクトップ複数起動スクリプトや外部 API ラッパーではありません。すべてのモデル推論・Skills・MCP・`/swarm` はお使いの PC 上の純正 Antigravity 内でそのまま実行されます。
 - **ソースコードや Google 認証情報が開発者サーバーに送信されることはありますか？**  

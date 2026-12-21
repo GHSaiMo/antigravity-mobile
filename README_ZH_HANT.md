@@ -248,20 +248,20 @@ make test           # 執行 Go 單元與整合測試
 
 ## ⚖️ 行動端操控 Google Antigravity 主流方案比較
 
-| 能力維度 | 官方 Remote Control（Web PWA） | 遠端桌面（RDP / RustDesk / VNC） | 第三方跨模型套殼用戶端 | **Multigravity（原生本機伴侶 · MIT）** |
+| 能力維度 | 官方 Antigravity Mobile 與 Web | 遠端桌面（RDP / RustDesk / VNC） | 第三方跨模型套殼用戶端 | **Multigravity（原生本機伴侶 · MIT）** |
 | :--- | :--- | :--- | :--- | :--- |
-| **原生 iOS / iPadOS / Android App** | 僅手機瀏覽器 / 網頁 PWA | 通用桌面畫面串流 | 獨立第三方前端（各異） | **原生 SwiftUI（App Store 正式上架）+ Jetpack Compose（Android）** |
-| **完整保留官方原生 Antigravity 本體** | 是 | 是（直接操作桌面 GUI） | 替換或外掛殼層（Skills / 用量易受限） | **是——本機 `mgy` Go 閘道直連官方原版 Antigravity IDE/CLI** |
-| **鎖定螢幕審批與動態島即時追蹤** | 網頁通知（iOS 背景受限） | 無（需手動切入畫面縮放） | 視平台而定，通常無動態島 | **原生 APNs 鎖定螢幕一鍵允許／拒絕、遠端動態島與即時活動** |
-| **5h / 每週額度、快取命中與 Token 稽核** | 基本狀態檢視 | 僅能看電腦螢幕 | 常缺失 Antigravity 真實額度同步 | **全 5 池 5h/7d 均速儀表板、iOS 全尺寸小工具、20 週熱力圖與掉快取告警** |
-| **企業 / GCP / macOS 宿主持久相容** | 受官方雲端灰度與企業策略限制 | 需維持高頻寬圖形桌面 | 依賴第三方服務或 ACP 協定支援 | **全支援——本機閘道自託管，支援區網、Tailscale、IPv6 與 E2EE 中繼** |
-| **端對端加密與隱私邊界** | 雲端工作階段中轉 | 依賴遠控服務商中轉 | 依賴第三方後端 | **零知識端對端加密（`mgy-e2ee-v1`）、零埋點、全量 MIT 開源可稽核** |
-| **費用與免配對體驗** | 免費（隨 Google AI 訂閱） | 免費 / 付費 | 免費 / 訂閱制 | **100% 免費開源、無功能付費牆（僅含純自願打賞），iOS 內建零設定離線 Demo 模式** |
+| **系統版本、裝置與地區支援** | 強制 iOS 26+ / Android 14+（不支援 Android 平板）；不含歐盟 EEA、英國、瑞士與 Gemini Enterprise | 通用桌面畫面串流 | 獨立第三方前端（各異） | **iOS 17+ / iPad / iPhone Duo（App Store）、Android 8.0+（手機/平板/直裝簽章 APK）與 Web；全球含歐英瑞及企業/NAS 皆可用** |
+| **介面語言與智慧輔助** | 純英文介面 | 僅鏡像電腦桌面 | 視廠商而定 | **全端與推播原生 20 種語言（含繁簡中文）+ 內建 AI 延遲翻譯與下一步提示詞建議** |
+| **鎖定畫面審批與系統級整合** | 脫敏一般推播；無動態島、無即時動態、無主畫面小工具 | 無（需切入畫面縮放） | 視平台實作，通常無動態島 | **原生 APNs 鎖定畫面一鍵允許/拒絕、遠端動態島即時步驟、即時動態與 CarPlay/Watch** |
+| **5h / 7 天額度、快取與多帳號** | 無 5h/每週額度儀表板與小工具、無熱力圖、不支援多帳號切換 | 僅能看電腦螢幕 | 常缺少 Antigravity 真實配額同步 | **全 5 池 5h/7d 均速儀表板、iOS/Android 桌面小工具、20 週熱力圖、上下文拆解與本人多帳號快切** |
+| **重度行動工作台能力** | 明確不支援 PTY 終端機、Git Commit/Push、Fork/回滾、雙向即時語音、`/btw` 支線與影音/壓縮檔上傳 | 完整桌面 GUI（手機縮放操作繁瑣） | 替換或外掛殼層（Skills / 用量易受限） | **原生 PTY 終端機、Git Commit & Push、程式碼回滾/Fork、全雙工語音、`/btw` 抽屜、排程自動化、200MB 影音/ZIP 與 `/swarm` 蜂巢** |
+| **架構、雲端/本機與隱私** | 閉源 Google 雲端中繼與 WebRTC；獨家優勢為免開電腦的雲端 Remote Agents（Workspace 遠端預設關閉） | 需維持高頻寬圖形桌面與遠控中繼 | 依賴第三方服務或外部後端 | **本機優先 ConnectRPC（macOS/Linux/NAS/Windows）+ 零知識 E2EE（`mgy-e2ee-v1`），支援區網/Tailscale/IPv6/自建中繼與 Hub** |
+| **開源授權、費用與離線試用** | 免費（需 Google 帳號）；閉源 | 免費 / 付費 | 免費 / 訂閱制 | **100% 免費 MIT 開源、零遙測、無付費牆，內建 5 秒零設定離線 Demo 模式** |
 
 ## ❓ 常見問題（FAQ）
 
-- **Google Antigravity 有原生 iOS / Android 手機 App 嗎？**  
-  Google 官方目前提供網頁版 Remote Control（PWA），尚未推出獨立原生 App。**Multigravity**（開源倉庫 `GHSaiMo/antigravity-mobile`、官網 [multigravity.app](https://multigravity.app/)）是社群獨立維護的 **MIT 開源原生 iOS / Android 行動伴侶**，專為希望獲得原生流暢度、鎖定螢幕 APNs 快捷審批、動態島即時步驟、桌面／鎖定螢幕額度小工具與完整 `/swarm` 看板的開發者打造。
+- **Google 已推出官方 Antigravity 手機 App，為什麼選擇 Multigravity（或如何搭配使用）？**  
+  Google 已於 2026 年 12 月推出官方原生 **Antigravity Mobile**（`iOS 26+` / `Android 14+`），若你的主要需求是電腦關機後在 Google 雲端沙盒執行 **Remote Agents**，官方 App 是極佳入口。**Multigravity**（開源專案 `GHSaiMo/antigravity-mobile`、官網 [multigravity.app/zh-hant.html](https://multigravity.app/zh-hant.html)）與其完全互補、零衝突，定位為 **100% 免費 MIT 開源、本機優先的全功能行動工作台**，特別適合以下場景：**歐盟 EEA / 英國 / 瑞士、Gemini Enterprise 或未開啟遠端權限的 Workspace 帳號**；**iOS 17–25、Android 8–13、Android 平板或免 Google Play 直裝簽章 APK**；需要**繁體中文等 20 語原生介面與 AI 自動翻譯**；需要**動態島一鍵審批、鎖定畫面即時動態、iOS/Android 5h/7 天額度小工具、20 週熱力圖與多帳號快切**；需要手機端 **PTY 終端機、Git Commit & Push、程式碼回滾、全雙工語音、`/btw` 支線與 200MB 影音/ZIP 上傳**；以及偏好 **MIT 開源可稽核與區網/Tailscale/IPv6/自建中繼零知識 E2EE** 的開發者。*（註：商店中同名的「Antigravity」為無人機軟體，與兩者均無關。）*
 - **Multigravity 與桌面多開腳本（如 `multigravity-pro`）或第三方套殼工具有何區別？**  
   Multigravity 是專注**手機與跨端遠端操控**的原生行動伴侶（命令列工具為 `mgy`），與桌面多開腳本無關，也**不是**第三方 AI 套殼或 API 代理。所有模型呼叫、Skills、MCP 工具與 `/swarm` 編排仍 100% 在你電腦上的官方原版 Antigravity 內本機執行。
 - **程式碼或 Google 帳號憑證會上傳到開發者伺服器嗎？**  
