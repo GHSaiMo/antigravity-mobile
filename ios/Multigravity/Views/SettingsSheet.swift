@@ -156,6 +156,21 @@ public struct SettingsSheet: View {
                         }
                     }
 
+                    if WatchPairingBridge.shared.isSupported {
+                        NavigationLink {
+                            WatchPairingSheetView()
+                        } label: {
+                            HStack(spacing: 8) {
+                                Label("Apple Watch", systemImage: "applewatch")
+                                    .foregroundColor(.primary)
+                                Spacer()
+                                Text(WatchPairingBridge.shared.isWatchPaired ? String(localized: "独立配对") : String(localized: "未配对"))
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                    }
+
                     if settings.isPaired {
                         Button(role: .destructive, action: {
                             showUnpairAlert = true

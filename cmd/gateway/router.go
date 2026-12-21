@@ -434,10 +434,18 @@ func buildRouterWithOptions(
 			}
 		}
 
-		// iOS APNs native push & Live Activity registration path
-		if platform == "ios" || (platform != "android" && (tokenType == "alert" || tokenType == "live_activity_start" || tokenType == "live_activity_update" || tokenType == "preferences")) {
+		// Apple APNs native push & Live Activity registration path (iOS + standalone watchOS)
+		if platform == "ios" || platform == "watchos" || (platform != "android" && (tokenType == "alert" || tokenType == "live_activity_start" || tokenType == "live_activity_update" || tokenType == "preferences")) {
+			apnsPlatform := "ios"
+			if platform == "watchos" {
+				apnsPlatform = "watchos"
+			}
 			if deviceID == "" {
-				deviceID = "ios-default"
+				if apnsPlatform == "watchos" {
+					deviceID = "watchos-default"
+				} else {
+					deviceID = "ios-default"
+				}
 			}
 
 			sink, _ := p.NotificationSink().(*notifier.Notifier)
@@ -453,14 +461,14 @@ func buildRouterWithOptions(
 			var err error
 			switch tokenType {
 			case "alert":
-				err = store.UpsertAlertToken(deviceID, "ios", pushToken, req.APNSEnv, req.NotificationsEnabled, req.LiveActivitiesEnabled)
+				err = store.UpsertAlertToken(deviceID, apnsPlatform, pushToken, req.APNSEnv, req.NotificationsEnabled, req.LiveActivitiesEnabled)
 				if err == nil && (req.SoundComplete != "" || req.SoundAction != "" || req.SoundError != "") {
 					err = store.UpdateSoundPreferences(deviceID, req.SoundComplete, req.SoundAction, req.SoundError)
 				}
 			case "live_activity_start":
-				err = store.UpsertLiveActivityStartToken(deviceID, "ios", pushToken, req.APNSEnv, req.LiveActivitiesEnabled)
+				err = store.UpsertLiveActivityStartToken(deviceID, apnsPlatform, pushToken, req.APNSEnv, req.LiveActivitiesEnabled)
 			case "live_activity_update":
-				err = store.UpsertLiveActivityToken(deviceID, "ios", req.CascadeID, pushToken, req.APNSEnv)
+				err = store.UpsertLiveActivityToken(deviceID, apnsPlatform, req.CascadeID, pushToken, req.APNSEnv)
 			case "preferences":
 				err = store.UpdatePreferences(deviceID, req.NotificationsEnabled, req.LiveActivitiesEnabled)
 				if err == nil && (req.SoundComplete != "" || req.SoundAction != "" || req.SoundError != "") {
@@ -481,11 +489,11 @@ func buildRouterWithOptions(
 				_ = store.UpdateGatewayLabel(deviceID, req.ShowGatewayLabel, req.GatewayLabel)
 			}
 
-			slog.Info(fmt.Sprintf("[PushToken] 📱 Registered iOS %s token (%s)", tokenType, config.RedactFCMKey(pushToken)),
+			slog.Info(fmt.Sprintf("[PushToken] 📱 Registered %s %s token (%s)", apnsPlatform, tokenType, config.RedactFCMKey(pushToken)),
 				"device_id", deviceID, "env", req.APNSEnv)
 			writeJSON(w, http.StatusOK, map[string]any{
 				"status":     "ok",
-				"platform":   "ios",
+				"platform":   apnsPlatform,
 				"token_type": tokenType,
 				"device_id":  deviceID,
 			})

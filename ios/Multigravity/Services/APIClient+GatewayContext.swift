@@ -287,4 +287,66 @@ extension APIClient {
             }
         }
     }
+
+    /// Sends a lightweight text follow-up prompt using an explicit `GatewayRequestContext`
+    /// (used by Lock Screen / Apple Watch completion notification Quick Reply without disturbing foreground host).
+    public func sendQuickReplyMessage(
+        cascadeId: String,
+        text: String,
+        model: String? = nil,
+        cascadeConfigRaw: String? = nil,
+        context: GatewayRequestContext
+    ) async throws {
+        let candidates = context.candidateURLs(
+            isCellular: !NetworkStatus.shared.isDirectWifi,
+            allowVpnLan: NetworkStatus.shared.isVpnActive
+        )
+        guard !candidates.isEmpty else {
+            throw APIError.networkError("No gateway endpoint available")
+        }
+
+        let payload = SendUserCascadeMessageRequest(
+            cascadeId: cascadeId,
+            text: text,
+            model: model,
+            images: nil,
+            media: nil,
+            deliveryStrategy: nil,
+            cascadeConfigRaw: cascadeConfigRaw,
+            attachments: nil,
+            mediaAttachmentIds: nil,
+            slashCommands: nil,
+            contextItems: nil,
+            draftScopeKey: nil
+        )
+        let bodyData = try Self.sharedEncoder.encode(payload)
+        let clientMessageId = "notif-\(UUID().uuidString.lowercased())"
+
+        var lastError: Error = APIError.networkError("Quick reply failed")
+        for baseURL in candidates {
+            let endpoint = baseURL.appendingPathComponent("api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage")
+            var req = URLRequest(url: endpoint)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue("1", forHTTPHeaderField: "Connect-Protocol-Version")
+            req.setValue(clientMessageId, forHTTPHeaderField: "X-Client-Message-Id")
+            if let m = model?.trimmingCharacters(in: .whitespacesAndNewlines), !m.isEmpty {
+                req.setValue(m, forHTTPHeaderField: "X-Antigravity-Model")
+            }
+            req.httpBody = bodyData
+            req.timeoutInterval = NetworkTransport.isLanOnlyHost(baseURL.host ?? "") ? 4.0 : 15.0
+
+            do {
+                let (data, resp) = try await transport.send(request: req, context: context)
+                if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) {
+                    return
+                }
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                lastError = APIError.serverError(statusCode: code, message: String(data: data, encoding: .utf8) ?? "HTTP \(code)")
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError
+    }
 }

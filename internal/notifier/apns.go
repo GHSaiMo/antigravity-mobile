@@ -26,6 +26,7 @@ var errAPNsTokenUnregistered = errors.New("apns push token unregistered")
 type APNsRelayAlertRequest struct {
 	DeviceToken       string `json:"device_token"`
 	Env               string `json:"env"` // "production" | "sandbox"
+	TopicSuffix       string `json:"topic_suffix,omitempty"` // "" (iOS) | ".watchkitapp" (watchOS)
 	Title             string `json:"title"`
 	Subtitle          string `json:"subtitle,omitempty"`
 	Body              string `json:"body"`
@@ -43,6 +44,7 @@ type APNsRelayAlertRequest struct {
 type APNsRelayBackgroundRequest struct {
 	DeviceToken string `json:"device_token"`
 	Env         string `json:"env"` // "production" | "sandbox"
+	TopicSuffix string `json:"topic_suffix,omitempty"` // "" (iOS) | ".watchkitapp" (watchOS)
 	Action      string `json:"action"`
 	CascadeID   string `json:"cascade_id,omitempty"`
 	GatewayID   string `json:"gateway_id,omitempty"`
@@ -325,6 +327,7 @@ func (c *APNsRelayClient) Send(ctx context.Context, payload PushPayload) error {
 			req := APNsRelayAlertRequest{
 				DeviceToken:       t.Token,
 				Env:               t.Env,
+				TopicSuffix:       t.TopicSuffix,
 				Title:             targetTitle,
 				Subtitle:          targetSubtitle,
 				Body:              targetBody,
@@ -412,6 +415,7 @@ func (c *APNsRelayClient) sendBackground(ctx context.Context, targets []APNsAler
 			req := APNsRelayBackgroundRequest{
 				DeviceToken: t.Token,
 				Env:         t.Env,
+				TopicSuffix: t.TopicSuffix,
 				Action:      action,
 				CascadeID:   cascadeID,
 				GatewayID:   strings.TrimSpace(payload.GatewayID),

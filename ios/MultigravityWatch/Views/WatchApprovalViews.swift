@@ -1,0 +1,375 @@
+import SwiftUI
+import WatchKit
+
+// MARK: - Screen 03: Standard Approval View
+
+/// Standard non-high-risk approval prompt with TOCTOU step-index guard.
+struct WatchStandardApprovalView: View {
+    let cascadeId: String
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var model = WatchAppModel.shared
+    @State private var detail: WatchConversationDetail?
+    @State private var isSubmitting = false
+
+    private var resolvedDetail: WatchConversationDetail {
+        detail ?? model.detailsByCascade[cascadeId] ?? WatchDemoData.detail(for: cascadeId)
+    }
+
+    private var stepIndex: Int {
+        resolvedDetail.pendingInteraction?.stepIndex ?? resolvedDetail.stepCount
+    }
+
+    private var actionTitle: String {
+        resolvedDetail.pendingInteraction?.title ?? String(localized: "运行终端命令")
+    }
+
+    private var commandText: String {
+        resolvedDetail.pendingInteraction?.commandOrTarget ?? resolvedDetail.latestAgentText
+    }
+
+    private var hostName: String {
+        let raw = model.activeProfile?.displayName ?? model.snapshot.hostName
+        return raw == String(localized: "直连主机") ? String(localized: "开发主机") : raw
+    }
+
+    var body: some View {
+        ZStack {
+            WatchBackdrop(accent: MgyWatchColors.indigo, strength: 0.22)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 7) {
+                    WatchTopHeader(
+                        title: String(localized: "执行审批"),
+                        icon: "terminal.fill",
+                        iconColor: MgyWatchColors.indigoBright
+                    )
+
+                    HStack(spacing: 4) {
+                        Text("\(hostName) ·")
+                            .foregroundStyle(MgyWatchColors.muted)
+                        Text("第 \(stepIndex) 步")
+                            .foregroundStyle(MgyWatchColors.indigoBright)
+                            .fontWeight(.bold)
+                        Spacer(minLength: 0)
+                    }
+                    .font(.system(size: 11.5))
+                    .padding(.horizontal, 2)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(actionTitle)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(MgyWatchColors.muted)
+                            .lineLimit(1)
+                        Text(commandText)
+                            .font(.system(size: 12, weight: .medium, design: .monospaced))
+                            .foregroundStyle(.white)
+                            .lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .fill(MgyWatchColors.surface)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                    .strokeBorder(MgyWatchColors.surfaceBorder, lineWidth: 0.9)
+                            )
+                    )
+
+                    Button {
+                        guard !isSubmitting else { return }
+                        if model.forcedScreenArg != nil { return }
+                        isSubmitting = true
+                        Task {
+                            let ok = await model.submitApproval(cascadeId: cascadeId, allow: true)
+                            isSubmitting = false
+                            if ok { dismiss() }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            if isSubmitting {
+                                ProgressView()
+                                    .tint(.white)
+                                    .scaleEffect(0.75)
+                            } else {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: 12.5, weight: .bold))
+                            }
+                            Text("允许本次执行")
+                                .font(.system(size: 12.5, weight: .bold))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(Capsule().fill(MgyWatchColors.indigo))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isSubmitting)
+
+                    HStack(spacing: 6) {
+                        Button {
+                            guard !isSubmitting else { return }
+                            if model.forcedScreenArg != nil { return }
+                            isSubmitting = true
+                            Task {
+                                let ok = await model.submitApproval(cascadeId: cascadeId, allow: false)
+                                isSubmitting = false
+                                if ok { dismiss() }
+                            }
+                        } label: {
+                            Text("拒绝")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(MgyWatchColors.redLight)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 7.5)
+                                .background(
+                                    Capsule()
+                                        .fill(MgyWatchColors.red.opacity(0.20))
+                                        .overlay(Capsule().strokeBorder(MgyWatchColors.red.opacity(0.48), lineWidth: 0.9))
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isSubmitting)
+
+                        Button {
+                            if model.forcedScreenArg == nil {
+                                dismiss()
+                            }
+                        } label: {
+                            Text("稍后")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Color.white.opacity(0.86))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 7.5)
+                                .background(Capsule().fill(MgyWatchColors.surfaceElevated))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 6)
+            }
+        }
+        .task {
+            if model.forcedScreenArg == nil {
+                detail = await model.loadDetail(cascadeId: cascadeId)
+            }
+        }
+    }
+}
+
+// MARK: - Screen 04: High-Risk 2-Step Approval View
+
+/// Destructive / high-risk command approval with 10s auto-relocking 2-step confirmation.
+/// Uses restrained warm amber glass styling (no heavy solid red fill) and offers phone handoff.
+struct WatchHighRiskApprovalView: View {
+    let cascadeId: String
+    let initialArmed: Bool
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var model = WatchAppModel.shared
+    @State private var detail: WatchConversationDetail?
+    @State private var isArmed: Bool
+    @State private var isSubmitting = false
+    @State private var relockTask: Task<Void, Never>?
+
+    init(cascadeId: String, initialArmed: Bool = false) {
+        self.cascadeId = cascadeId
+        self.initialArmed = initialArmed
+        self._isArmed = State(initialValue: initialArmed)
+    }
+
+    private var resolvedDetail: WatchConversationDetail {
+        detail ?? model.detailsByCascade[cascadeId] ?? WatchDemoData.detail(for: cascadeId)
+    }
+
+    private var actionTitle: String {
+        resolvedDetail.pendingInteraction?.title ?? String(localized: "高危终端操作")
+    }
+
+    private var commandText: String {
+        resolvedDetail.pendingInteraction?.commandOrTarget ?? resolvedDetail.latestAgentText
+    }
+
+    var body: some View {
+        ZStack {
+            WatchBackdrop(accent: MgyWatchColors.orange, strength: 0.24)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6.5) {
+                    WatchTopHeader(
+                        title: String(localized: "高危操作"),
+                        icon: "exclamationmark.shield.fill",
+                        iconColor: MgyWatchColors.orange
+                    )
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 4) {
+                            Text(actionTitle)
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Spacer(minLength: 2)
+                            Text("高危")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(MgyWatchColors.orange)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(MgyWatchColors.orange.opacity(0.22)))
+                        }
+                        Text(commandText)
+                            .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(Color.white.opacity(0.92))
+                            .lineLimit(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 7.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .fill(MgyWatchColors.surface)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                    .strokeBorder(MgyWatchColors.orange.opacity(0.58), lineWidth: 1.0)
+                            )
+                    )
+
+                    HStack(spacing: 5) {
+                        Image(systemName: isArmed ? "hand.tap.fill" : "lock.shield.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(MgyWatchColors.orange)
+                        Text(isArmed ? String(localized: "已预解锁 · 防误触二步确认") : String(localized: "轻点下方预解锁 · 防误触确认"))
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.white.opacity(0.76))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                    .padding(.horizontal, 2)
+
+                    Button {
+                        handlePrimaryTap()
+                    } label: {
+                        HStack(spacing: 5.5) {
+                            if isSubmitting {
+                                ProgressView()
+                                    .tint(.white)
+                                    .scaleEffect(0.75)
+                            } else {
+                                Image(systemName: isArmed ? "lock.open.fill" : "lock.fill")
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .foregroundStyle(MgyWatchColors.orange)
+                            }
+                            Text(isArmed ? String(localized: "再次点击执行 (2/2)") : String(localized: "轻点预解锁 (1/2)"))
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundStyle(.white)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(
+                            Capsule()
+                                .fill(isArmed ? MgyWatchColors.orange.opacity(0.24) : MgyWatchColors.surfaceElevated)
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(
+                                            isArmed ? MgyWatchColors.orange.opacity(0.85) : MgyWatchColors.orange.opacity(0.45),
+                                            lineWidth: isArmed ? 1.2 : 0.9
+                                        )
+                                )
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isSubmitting)
+
+                    HStack(spacing: 6) {
+                        Button {
+                            guard !isSubmitting else { return }
+                            if model.forcedScreenArg != nil { return }
+                            relockTask?.cancel()
+                            isSubmitting = true
+                            Task {
+                                let ok = await model.submitApproval(cascadeId: cascadeId, allow: false)
+                                isSubmitting = false
+                                if ok { dismiss() }
+                            }
+                        } label: {
+                            Text("拒绝")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(MgyWatchColors.redLight)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 7.5)
+                                .background(Capsule().fill(MgyWatchColors.surface))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isSubmitting)
+
+                        Button {
+                            if model.forcedScreenArg == nil {
+                                model.openCascadeOnPhone(cascadeId: cascadeId)
+                            }
+                        } label: {
+                            HStack(spacing: 3.5) {
+                                Image(systemName: "iphone")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                Text("手机核验")
+                                    .font(.system(size: 11.5, weight: .bold))
+                            }
+                            .foregroundStyle(MgyWatchColors.indigoBright)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 7.5)
+                            .background(
+                                Capsule()
+                                    .fill(MgyWatchColors.indigo.opacity(0.18))
+                                    .overlay(Capsule().strokeBorder(MgyWatchColors.indigo.opacity(0.45), lineWidth: 0.8))
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 6)
+            }
+        }
+        .task {
+            if model.forcedScreenArg == nil {
+                detail = await model.loadDetail(cascadeId: cascadeId)
+            }
+        }
+        .onDisappear {
+            relockTask?.cancel()
+        }
+    }
+
+    private func handlePrimaryTap() {
+        guard !isSubmitting else { return }
+        if model.forcedScreenArg != nil { return }
+        if !isArmed {
+            WKInterfaceDevice.current().play(.directionUp)
+            withAnimation(.easeInOut(duration: 0.18)) {
+                isArmed = true
+            }
+            relockTask?.cancel()
+            relockTask = Task {
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                if !Task.isCancelled {
+                    await MainActor.run {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            isArmed = false
+                        }
+                    }
+                }
+            }
+        } else {
+            relockTask?.cancel()
+            isSubmitting = true
+            Task {
+                let ok = await model.submitApproval(cascadeId: cascadeId, allow: true)
+                isSubmitting = false
+                if ok { dismiss() }
+            }
+        }
+    }
+}

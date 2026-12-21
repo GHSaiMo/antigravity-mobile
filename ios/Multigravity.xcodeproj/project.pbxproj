@@ -10,6 +10,8 @@
 		37BD0595305AC47600524822 /* ZLPhotoBrowser in Frameworks */ = {isa = PBXBuildFile; productRef = 3756FEAB2F42C01000EDA5E9 /* ZLPhotoBrowser */; };
 		A10000012F42C01000EDA5E9 /* ActivityExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A10000022F42C01000EDA5E9 /* ActivityExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		B20000012F42C01000EDA5E9 /* ShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B20000022F42C01000EDA5E9 /* ShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C30000012F42C01000EDA5E9 /* MultigravityWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = C30000022F42C01000EDA5E9 /* MultigravityWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D40000012F42C01000EDA5E9 /* MultigravityWatchWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D40000022F42C01000EDA5E9 /* MultigravityWatchWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -27,6 +29,20 @@
 			remoteGlobalIDString = B20000042F42C01000EDA5E9;
 			remoteInfo = ShareExtension;
 		};
+		C30000032F42C01000EDA5E9 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 3756FE0C2F42C00F00EDA5E9 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C30000042F42C01000EDA5E9;
+			remoteInfo = MultigravityWatch;
+		};
+		D40000032F42C01000EDA5E9 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 3756FE0C2F42C00F00EDA5E9 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D40000042F42C01000EDA5E9;
+			remoteInfo = MultigravityWatchWidgets;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -42,12 +58,36 @@
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C30000052F42C01000EDA5E9 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				C30000012F42C01000EDA5E9 /* MultigravityWatch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D40000052F42C01000EDA5E9 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				D40000012F42C01000EDA5E9 /* MultigravityWatchWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		3756FE142F42C01000EDA5E9 /* Multigravity.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Multigravity.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000022F42C01000EDA5E9 /* ActivityExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ActivityExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		B20000022F42C01000EDA5E9 /* ShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		C30000022F42C01000EDA5E9 /* MultigravityWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MultigravityWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D40000022F42C01000EDA5E9 /* MultigravityWatchWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MultigravityWatchWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -64,6 +104,16 @@
 		B20000062F42C01000EDA5E9 /* ShareExtension */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = ShareExtension;
+			sourceTree = "<group>";
+		};
+		C30000062F42C01000EDA5E9 /* MultigravityWatch */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = MultigravityWatch;
+			sourceTree = "<group>";
+		};
+		D40000062F42C01000EDA5E9 /* MultigravityWatchWidgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = MultigravityWatchWidgets;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -91,6 +141,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C30000072F42C01000EDA5E9 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D40000072F42C01000EDA5E9 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -100,6 +164,8 @@
 				3756FE162F42C01000EDA5E9 /* Multigravity */,
 				A10000062F42C01000EDA5E9 /* ActivityExtension */,
 				B20000062F42C01000EDA5E9 /* ShareExtension */,
+				C30000062F42C01000EDA5E9 /* MultigravityWatch */,
+				D40000062F42C01000EDA5E9 /* MultigravityWatchWidgets */,
 				3756FE152F42C01000EDA5E9 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -110,6 +176,8 @@
 				3756FE142F42C01000EDA5E9 /* Multigravity.app */,
 				A10000022F42C01000EDA5E9 /* ActivityExtension.appex */,
 				B20000022F42C01000EDA5E9 /* ShareExtension.appex */,
+				C30000022F42C01000EDA5E9 /* MultigravityWatch.app */,
+				D40000022F42C01000EDA5E9 /* MultigravityWatchWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -125,12 +193,14 @@
 				3756FE112F42C01000EDA5E9 /* Frameworks */,
 				3756FE122F42C01000EDA5E9 /* Resources */,
 				A10000052F42C01000EDA5E9 /* Embed Foundation Extensions */,
+				C30000052F42C01000EDA5E9 /* Embed Watch Content */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				A10000082F42C01000EDA5E9 /* PBXTargetDependency */,
 				B20000082F42C01000EDA5E9 /* PBXTargetDependency */,
+				C30000082F42C01000EDA5E9 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				3756FE162F42C01000EDA5E9 /* Multigravity */,
@@ -187,6 +257,52 @@
 			productReference = B20000022F42C01000EDA5E9 /* ShareExtension.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		C30000042F42C01000EDA5E9 /* MultigravityWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C30000092F42C01000EDA5E9 /* Build configuration list for PBXNativeTarget "MultigravityWatch" */;
+			buildPhases = (
+				C300000A2F42C01000EDA5E9 /* Sources */,
+				C30000072F42C01000EDA5E9 /* Frameworks */,
+				C300000B2F42C01000EDA5E9 /* Resources */,
+				D40000052F42C01000EDA5E9 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				D40000082F42C01000EDA5E9 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				C30000062F42C01000EDA5E9 /* MultigravityWatch */,
+			);
+			name = MultigravityWatch;
+			packageProductDependencies = (
+			);
+			productName = MultigravityWatch;
+			productReference = C30000022F42C01000EDA5E9 /* MultigravityWatch.app */;
+			productType = "com.apple.product-type.application";
+		};
+		D40000042F42C01000EDA5E9 /* MultigravityWatchWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D40000092F42C01000EDA5E9 /* Build configuration list for PBXNativeTarget "MultigravityWatchWidgets" */;
+			buildPhases = (
+				D400000A2F42C01000EDA5E9 /* Sources */,
+				D40000072F42C01000EDA5E9 /* Frameworks */,
+				D400000B2F42C01000EDA5E9 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				D40000062F42C01000EDA5E9 /* MultigravityWatchWidgets */,
+			);
+			name = MultigravityWatchWidgets;
+			packageProductDependencies = (
+			);
+			productName = MultigravityWatchWidgets;
+			productReference = D40000022F42C01000EDA5E9 /* MultigravityWatchWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -205,6 +321,12 @@
 					};
 					B20000042F42C01000EDA5E9 = {
 						CreatedOnToolsVersion = 26.2;
+					};
+					C30000042F42C01000EDA5E9 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					D40000042F42C01000EDA5E9 = {
+						CreatedOnToolsVersion = 27.2;
 					};
 				};
 			};
@@ -247,6 +369,8 @@
 				3756FE132F42C01000EDA5E9 /* Multigravity */,
 				A10000042F42C01000EDA5E9 /* ActivityExtension */,
 				B20000042F42C01000EDA5E9 /* ShareExtension */,
+				C30000042F42C01000EDA5E9 /* MultigravityWatch */,
+				D40000042F42C01000EDA5E9 /* MultigravityWatchWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -267,6 +391,20 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		B200000B2F42C01000EDA5E9 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C300000B2F42C01000EDA5E9 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D400000B2F42C01000EDA5E9 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -297,6 +435,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C300000A2F42C01000EDA5E9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D400000A2F42C01000EDA5E9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -309,6 +461,16 @@
 			isa = PBXTargetDependency;
 			target = B20000042F42C01000EDA5E9 /* ShareExtension */;
 			targetProxy = B20000032F42C01000EDA5E9 /* PBXContainerItemProxy */;
+		};
+		C30000082F42C01000EDA5E9 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C30000042F42C01000EDA5E9 /* MultigravityWatch */;
+			targetProxy = C30000032F42C01000EDA5E9 /* PBXContainerItemProxy */;
+		};
+		D40000082F42C01000EDA5E9 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D40000042F42C01000EDA5E9 /* MultigravityWatchWidgets */;
+			targetProxy = D40000032F42C01000EDA5E9 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -631,6 +793,146 @@
 			};
 			name = Release;
 		};
+		C300000C2F42C01000EDA5E9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = MultigravityWatch/MultigravityWatch.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 118;
+				DEVELOPMENT_TEAM = 7ZW5X4CFNP;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "MultigravityWatch-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.3.9;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID_BASE).watchkitapp";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG WATCH_APP $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 11.0;
+			};
+			name = Debug;
+		};
+		C300000D2F42C01000EDA5E9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = MultigravityWatch/MultigravityWatch.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 118;
+				DEVELOPMENT_TEAM = 7ZW5X4CFNP;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "MultigravityWatch-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.3.9;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID_BASE).watchkitapp";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "WATCH_APP $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 11.0;
+			};
+			name = Release;
+		};
+		D400000C2F42C01000EDA5E9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = MultigravityWatchWidgets/MultigravityWatchWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 118;
+				DEVELOPMENT_TEAM = 7ZW5X4CFNP;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "MultigravityWatchWidgets-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.3.9;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID_BASE).watchkitapp.widgets";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG WATCH_WIDGET_EXTENSION $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 11.0;
+			};
+			name = Debug;
+		};
+		D400000D2F42C01000EDA5E9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = MultigravityWatchWidgets/MultigravityWatchWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 118;
+				DEVELOPMENT_TEAM = 7ZW5X4CFNP;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "MultigravityWatchWidgets-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.3.9;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(APP_BUNDLE_ID_BASE).watchkitapp.widgets";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "WATCH_WIDGET_EXTENSION $(inherited)";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 11.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -666,6 +968,24 @@
 			buildConfigurations = (
 				B200000C2F42C01000EDA5E9 /* Debug */,
 				B200000D2F42C01000EDA5E9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C30000092F42C01000EDA5E9 /* Build configuration list for PBXNativeTarget "MultigravityWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C300000C2F42C01000EDA5E9 /* Debug */,
+				C300000D2F42C01000EDA5E9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D40000092F42C01000EDA5E9 /* Build configuration list for PBXNativeTarget "MultigravityWatchWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D400000C2F42C01000EDA5E9 /* Debug */,
+				D400000D2F42C01000EDA5E9 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -25,7 +25,7 @@ const (
 // PushDeviceRecord persists APNs/FCM push tokens and preferences for a paired mobile device.
 type PushDeviceRecord struct {
 	DeviceID              string            `json:"device_id"`
-	Platform              string            `json:"platform"` // "ios" | "android"
+	Platform              string            `json:"platform"` // "ios" | "watchos" | "android"
 	APNSDeviceToken       string            `json:"apns_device_token,omitempty"`
 	APNSEnv               string            `json:"apns_env,omitempty"` // "production" | "sandbox"
 	FCMDeviceToken        string            `json:"fcm_device_token,omitempty"`
@@ -45,9 +45,11 @@ type PushDeviceRecord struct {
 	UpdatedAt             time.Time         `json:"updated_at"`
 }
 
-// APNsAlertTarget identifies a registered iOS device eligible for standard APNs alert notifications.
+// APNsAlertTarget identifies a registered Apple device (iOS or watchOS) eligible for standard APNs alert notifications.
 type APNsAlertTarget struct {
 	DeviceID         string
+	Platform         string
+	TopicSuffix      string // "" for iOS main app, ".watchkitapp" for standalone watchOS app
 	Token            string
 	Env              string
 	SoundComplete    string
@@ -57,6 +59,13 @@ type APNsAlertTarget struct {
 	RawLocale        string
 	ShowGatewayLabel bool
 	GatewayLabel     string
+}
+
+func apnsTopicSuffixForPlatform(platform string) string {
+	if strings.EqualFold(strings.TrimSpace(platform), "watchos") {
+		return ".watchkitapp"
+	}
+	return ""
 }
 
 // FCMAlertTarget identifies a registered Android device eligible for FCM push notifications.
@@ -163,6 +172,9 @@ func (s *PushDeviceStore) getOrCreateLocked(deviceID, platform, apnsEnv string) 
 		}
 		s.devices[deviceID] = rec
 	} else {
+		if normalizedPlatform := strings.ToLower(strings.TrimSpace(platform)); normalizedPlatform != "" {
+			rec.Platform = normalizedPlatform
+		}
 		if strings.TrimSpace(apnsEnv) != "" {
 			rec.APNSEnv = normalizeAPNSEnv(apnsEnv)
 		}
@@ -689,7 +701,7 @@ func (s *PushDeviceStore) ClearAll() {
 	_ = s.saveLocked()
 }
 
-// ListAlertTargets returns all iOS devices with an active alert device token and notifications enabled.
+// ListAlertTargets returns all Apple devices (iOS and watchOS) with an active alert device token and notifications enabled.
 func (s *PushDeviceStore) ListAlertTargets() []APNsAlertTarget {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -698,6 +710,8 @@ func (s *PushDeviceStore) ListAlertTargets() []APNsAlertTarget {
 		if rec.NotificationsEnabled && rec.APNSDeviceToken != "" {
 			out = append(out, APNsAlertTarget{
 				DeviceID:         rec.DeviceID,
+				Platform:         rec.Platform,
+				TopicSuffix:      apnsTopicSuffixForPlatform(rec.Platform),
 				Token:            rec.APNSDeviceToken,
 				Env:              normalizeAPNSEnv(rec.APNSEnv),
 				SoundComplete:    rec.SoundComplete,

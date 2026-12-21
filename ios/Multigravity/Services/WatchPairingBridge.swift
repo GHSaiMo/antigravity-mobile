@@ -1,0 +1,232 @@
+import Foundation
+import Observation
+#if canImport(WatchConnectivity)
+import WatchConnectivity
+#endif
+
+/// Bridges Apple Watch independent pairing handoff and Watch -> iPhone review deep links
+/// via WatchConnectivity without ever consuming the desktop pairing code on the iPhone.
+@Observable
+@MainActor
+public final class WatchPairingBridge: NSObject {
+    public static let shared = WatchPairingBridge()
+
+    public enum TransferState: Equatable, Sendable {
+        case idle
+        case sending
+        case queuedForWatch(hostLabel: String)
+        case pairedOnWatch(hostLabel: String, deviceId: String)
+        case failed(String)
+    }
+
+    public private(set) var isSupported: Bool = false
+    public private(set) var isWatchPaired: Bool = false
+    public private(set) var isWatchAppInstalled: Bool = false
+    public private(set) var isReachable: Bool = false
+    public private(set) var transferState: TransferState = .idle
+    public private(set) var lastWatchDeviceId: String? = nil
+    public private(set) var lastWatchHostName: String? = nil
+
+    private var didActivate = false
+
+    private override init() {
+        super.init()
+        #if canImport(WatchConnectivity) && os(iOS)
+        self.isSupported = WCSession.isSupported()
+        #endif
+    }
+
+    public func activate() {
+        #if canImport(WatchConnectivity) && os(iOS)
+        guard WCSession.isSupported() else { return }
+        self.isSupported = true
+        let session = WCSession.default
+        session.delegate = self
+        if !didActivate || session.activationState == .notActivated {
+            didActivate = true
+            session.activate()
+        }
+        refreshSessionState(session)
+        #endif
+    }
+
+    /// Hands off a desktop `mgy pair` QR payload to the paired Apple Watch WITHOUT consuming
+    /// the one-time code on iPhone. The Watch independently generates its own ECDH P-256 keypair
+    /// and completes `POST /api/v1/e2ee/pair` (`platform="watchos"`).
+    public func handoffPairingToWatch(_ info: PairingInfo) {
+        #if canImport(WatchConnectivity) && os(iOS)
+        guard WCSession.isSupported() else {
+            transferState = .failed(String(localized: "当前设备不支持 Apple Watch 连接"))
+            return
+        }
+        activate()
+        let session = WCSession.default
+        refreshSessionState(session)
+
+        guard session.isPaired else {
+            transferState = .failed(String(localized: "未检测到已配对的 Apple Watch"))
+            return
+        }
+
+        var payload: [String: Any] = [
+            "type": "watch_pair_handoff",
+            "host": info.host,
+            "port": info.port,
+            "code": info.code,
+            "ssl": info.ssl,
+            "sentAtMs": Int64((Date().timeIntervalSince1970 * 1000.0).rounded())
+        ]
+        if let lanHost = info.lanHost, !lanHost.isEmpty { payload["lanHost"] = lanHost }
+        if let lanPort = info.lanPort { payload["lanPort"] = lanPort }
+        if let ddnsHost = info.ddnsHost, !ddnsHost.isEmpty { payload["ddnsHost"] = ddnsHost }
+        if let relayHost = info.relayHost, !relayHost.isEmpty { payload["relayHost"] = relayHost }
+        if let os = info.os, !os.isEmpty { payload["os"] = os }
+        if let platform = info.platform, !platform.isEmpty { payload["platform"] = platform }
+        if let pk = info.e2eePubKey, !pk.isEmpty { payload["e2eePubKey"] = pk }
+        if let cfId = info.cfAccessClientId, !cfId.isEmpty { payload["cfAccessClientId"] = cfId }
+        if let cfSecret = info.cfAccessClientSecret, !cfSecret.isEmpty { payload["cfAccessClientSecret"] = cfSecret }
+
+        let hostLabel = info.gatewayDisplayName
+        transferState = .sending
+
+        // Always enqueue reliable background delivery so even a sleeping Watch receives the ticket.
+        session.transferUserInfo(payload)
+
+        if session.isReachable {
+            session.sendMessage(payload, replyHandler: { reply in
+                let status = (reply["status"] as? String) ?? ""
+                let devId = (reply["deviceId"] as? String) ?? ""
+                let gwName = (reply["gatewayName"] as? String) ?? hostLabel
+                let errMsg = (reply["error"] as? String) ?? ""
+                Task { @MainActor in
+                    if status == "ok" && !devId.isEmpty {
+                        self.lastWatchDeviceId = devId
+                        self.lastWatchHostName = gwName
+                        self.transferState = .pairedOnWatch(hostLabel: gwName, deviceId: devId)
+                    } else if status == "error" && !errMsg.isEmpty {
+                        self.transferState = .failed(errMsg)
+                    } else {
+                        self.transferState = .queuedForWatch(hostLabel: hostLabel)
+                    }
+                }
+            }, errorHandler: { _ in
+                Task { @MainActor in
+                    // Background `transferUserInfo` is already queued as reliable fallback.
+                    self.transferState = .queuedForWatch(hostLabel: hostLabel)
+                }
+            })
+        } else {
+            transferState = .queuedForWatch(hostLabel: hostLabel)
+        }
+        #else
+        transferState = .failed(String(localized: "当前设备不支持 Apple Watch 连接"))
+        #endif
+    }
+
+    public func resetTransferState() {
+        transferState = .idle
+    }
+
+    #if canImport(WatchConnectivity) && os(iOS)
+    private func refreshSessionState(_ session: WCSession) {
+        self.isWatchPaired = session.isPaired
+        self.isWatchAppInstalled = session.isWatchAppInstalled
+        self.isReachable = session.isReachable
+    }
+
+    private func handleIncomingWatchPayload(_ payload: [String: Any]) {
+        guard let type = payload["type"] as? String else { return }
+        switch type {
+        case "watch_pair_ack":
+            let status = (payload["status"] as? String) ?? ""
+            let devId = (payload["deviceId"] as? String) ?? ""
+            let hostName = (payload["gatewayName"] as? String) ?? String(localized: "开发主机")
+            let errMsg = (payload["error"] as? String) ?? ""
+            if status == "ok" && !devId.isEmpty {
+                self.lastWatchDeviceId = devId
+                self.lastWatchHostName = hostName
+                self.transferState = .pairedOnWatch(hostLabel: hostName, deviceId: devId)
+            } else if !errMsg.isEmpty {
+                self.transferState = .failed(errMsg)
+            }
+        case "open_cascade":
+            if let cid = (payload["cascadeId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !cid.isEmpty {
+                let gwId = (payload["gatewayId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                PushNotificationManager.shared.route(.cascade(cascadeId: cid, gatewayId: gwId?.isEmpty == true ? nil : gwId))
+            }
+        default:
+            break
+        }
+    }
+    #endif
+}
+
+#if canImport(WatchConnectivity) && os(iOS)
+extension WatchPairingBridge: WCSessionDelegate {
+    nonisolated public func session(
+        _ session: WCSession,
+        activationDidCompleteWith activationState: WCSessionActivationState,
+        error: Error?
+    ) {
+        let paired = session.isPaired
+        let installed = session.isWatchAppInstalled
+        let reachable = session.isReachable
+        Task { @MainActor in
+            self.isWatchPaired = paired
+            self.isWatchAppInstalled = installed
+            self.isReachable = reachable
+        }
+    }
+
+    nonisolated public func sessionDidBecomeInactive(_ session: WCSession) {}
+
+    nonisolated public func sessionDidDeactivate(_ session: WCSession) {
+        session.activate()
+    }
+
+    nonisolated public func sessionWatchStateDidChange(_ session: WCSession) {
+        let paired = session.isPaired
+        let installed = session.isWatchAppInstalled
+        let reachable = session.isReachable
+        Task { @MainActor in
+            self.isWatchPaired = paired
+            self.isWatchAppInstalled = installed
+            self.isReachable = reachable
+        }
+    }
+
+    nonisolated public func sessionReachabilityDidChange(_ session: WCSession) {
+        let reachable = session.isReachable
+        Task { @MainActor in
+            self.isReachable = reachable
+        }
+    }
+
+    nonisolated public func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        nonisolated(unsafe) let copy = message
+        Task { @MainActor in
+            self.handleIncomingWatchPayload(copy)
+        }
+    }
+
+    nonisolated public func session(
+        _ session: WCSession,
+        didReceiveMessage message: [String: Any],
+        replyHandler: @escaping ([String: Any]) -> Void
+    ) {
+        nonisolated(unsafe) let copy = message
+        Task { @MainActor in
+            self.handleIncomingWatchPayload(copy)
+        }
+        replyHandler(["status": "ok"])
+    }
+
+    nonisolated public func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        nonisolated(unsafe) let copy = userInfo
+        Task { @MainActor in
+            self.handleIncomingWatchPayload(copy)
+        }
+    }
+}
+#endif

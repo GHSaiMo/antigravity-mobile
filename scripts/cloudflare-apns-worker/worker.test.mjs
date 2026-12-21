@@ -795,3 +795,64 @@ test("IPv6 /64 normalization shares IP rate-limit bucket across /128 siblings", 
     Date.now = origNow;
   }
 });
+
+test("watchOS topic_suffix whitelist allows .watchkitapp and rejects arbitrary topics", async () => {
+  const env = makeTestAPNsEnv();
+  const origFetch = globalThis.fetch;
+  const seenTopics = [];
+
+  globalThis.fetch = async (_url, init) => {
+    seenTopics.push(init?.headers?.["apns-topic"]);
+    return new Response("", { status: 200, headers: { "apns-id": `w-${seenTopics.length}` } });
+  };
+
+  try {
+    const watchAlert = await worker.fetch(new Request("https://push.multigravity.app/v1/push/alert", {
+      method: "POST",
+      headers: { "content-type": "application/json", "CF-Connecting-IP": "198.51.100.81" },
+      body: JSON.stringify({
+        device_token: hexToken("aa11"),
+        env: "production",
+        topic_suffix: ".watchkitapp",
+        title: "Watch Approval",
+        body: "Allow command",
+      }),
+    }), env);
+    assert.equal(watchAlert.status, 200);
+
+    const watchBg = await worker.fetch(new Request("https://push.multigravity.app/v1/push/background", {
+      method: "POST",
+      headers: { "content-type": "application/json", "CF-Connecting-IP": "198.51.100.82" },
+      body: JSON.stringify({
+        device_token: hexToken("bb22"),
+        env: "production",
+        topic_suffix: ".watchkitapp",
+        action: "dismiss_approval",
+        cascade_id: "c-watch",
+      }),
+    }), env);
+    assert.equal(watchBg.status, 200);
+
+    for (const bad of [".evil", "com.other.app", ".voip"]) {
+      const rejected = await worker.fetch(new Request("https://push.multigravity.app/v1/push/alert", {
+        method: "POST",
+        headers: { "content-type": "application/json", "CF-Connecting-IP": "198.51.100.83" },
+        body: JSON.stringify({
+          device_token: hexToken("cc33"),
+          env: "production",
+          topic_suffix: bad,
+          title: "Bad",
+          body: "Topic",
+        }),
+      }), env);
+      assert.equal(rejected.status, 400);
+    }
+
+    assert.deepEqual(seenTopics, [
+      "com.ghsaimo.antigravity.watchkitapp",
+      "com.ghsaimo.antigravity.watchkitapp",
+    ]);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

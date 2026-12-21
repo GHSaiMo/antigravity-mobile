@@ -243,6 +243,7 @@ public final class MultigravityAppDelegate: NSObject, UIApplicationDelegate {
         ConnectionManager.shared.ensureStarted()
         PushNotificationManager.shared.configureDelegate()
         ActivityManager.shared.startRemoteTokenObservers()
+        WatchPairingBridge.shared.activate()
         return true
     }
 
@@ -454,6 +455,7 @@ public final class PushNotificationManager: NSObject {
     public static let actionDenyId = "MULTIGRAVITY_DENY"
     public static let actionReviewId = "MULTIGRAVITY_REVIEW"
     public static let actionReplyQuestionId = "MULTIGRAVITY_REPLY_QUESTION"
+    nonisolated public static let actionQuickReplyId = "MULTIGRAVITY_QUICK_REPLY"
     public static let actionCompactNowId = "MULTIGRAVITY_COMPACT_NOW"
 
     public func configureDelegate() {
@@ -543,6 +545,19 @@ public final class PushNotificationManager: NSObject {
             intentIdentifiers: [],
             options: []
         )
+        let quickReplyAction = UNTextInputNotificationAction(
+            identifier: Self.actionQuickReplyId,
+            title: String(localized: "快捷回复"),
+            options: [.authenticationRequired],
+            textInputButtonTitle: String(localized: "发送"),
+            textInputPlaceholder: String(localized: "输入后续指令...")
+        )
+        let completeCategory = UNNotificationCategory(
+            identifier: Self.categoryComplete,
+            actions: [quickReplyAction],
+            intentIdentifiers: [],
+            options: []
+        )
 
         UNUserNotificationCenter.current().setNotificationCategories([
             standardApprovalCategory,
@@ -551,6 +566,7 @@ public final class PushNotificationManager: NSObject {
             questionCategory,
             proceedCategory,
             autoCompactCategory,
+            completeCategory,
         ])
     }
 
@@ -1652,11 +1668,26 @@ public final class PushNotificationManager: NSObject {
                 )
                 AppReviewManager.shared.recordBackgroundDelight(.remoteQuickApproval, cascadeId: cid)
                 await clearDeliveredNotificationsAsync(for: cid, approvalOnly: true)
+            } else if actionIdentifier == Self.actionQuickReplyId {
+                let trimmedReply = (replyText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmedReply.isEmpty else {
+                    route(.cascade(cascadeId: cid, gatewayId: gatewayId))
+                    return
+                }
+                try await api.sendQuickReplyMessage(
+                    cascadeId: cid,
+                    text: trimmedReply,
+                    model: snap.activeModel,
+                    cascadeConfigRaw: snap.cascadeConfigRaw,
+                    context: targetCtx
+                )
+                AppReviewManager.shared.recordBackgroundDelight(.remoteQuickApproval, cascadeId: cid)
+                await clearDeliveredNotificationsAsync(for: cid, approvalOnly: false)
             }
         } catch {
             print("[APNs] Quick approval action \(actionIdentifier) failed for \(cid): \(error.localizedDescription)")
             AppReviewManager.shared.recordFriction()
-            let isReply = (actionIdentifier == Self.actionReplyQuestionId)
+            let isReply = (actionIdentifier == Self.actionReplyQuestionId || actionIdentifier == Self.actionQuickReplyId)
             await postLocalQuickActionNotice(
                 cascadeId: cid,
                 gatewayId: targetCtx.gatewayId ?? targetCtx.profileId,
@@ -1769,7 +1800,7 @@ extension PushNotificationManager: UNUserNotificationCenterDelegate {
         let actionId = response.actionIdentifier
         let gwId = Self.extractGatewayId(from: content.userInfo)
         let expectedStepIndex = Self.extractExpectedStepIndex(from: content.userInfo)
-        if (actionId == Self.actionApproveId || actionId == Self.actionDenyId || actionId == Self.actionReplyQuestionId || actionId == Self.actionCompactNowId),
+        if (actionId == Self.actionApproveId || actionId == Self.actionDenyId || actionId == Self.actionReplyQuestionId || actionId == Self.actionQuickReplyId || actionId == Self.actionCompactNowId),
            let cid = Self.extractCascadeId(from: content.userInfo) {
             let replyText = (response as? UNTextInputNotificationResponse)?.userText
             DispatchQueue.main.async {

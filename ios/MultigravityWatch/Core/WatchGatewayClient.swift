@@ -1,0 +1,792 @@
+import CryptoKit
+import Foundation
+import Network
+import WatchKit
+
+nonisolated public enum WatchGatewayError: Error, LocalizedError, Sendable {
+    case notPaired
+    case invalidEndpoint
+    case serverError(Int, String)
+    case pairingFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .notPaired: return String(localized: "尚未配对电脑主机")
+        case .invalidEndpoint: return String(localized: "无可用主机连接地址")
+        case .serverError(let code, let msg): return msg.isEmpty ? "HTTP \(code)" : msg
+        case .pairingFailed(let msg): return msg
+        }
+    }
+}
+
+/// Standalone Apple Watch networking client supporting direct 5G Cellular, Wi-Fi, and LAN
+/// communication with the host gateway via zero-knowledge `mgy-e2ee-v1`.
+nonisolated public final class WatchGatewayClient: Sendable {
+    public static let shared = WatchGatewayClient()
+
+    private let session: URLSession
+
+    private init() {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 10.0
+        cfg.timeoutIntervalForResource = 20.0
+        cfg.waitsForConnectivity = false
+        self.session = URLSession(configuration: cfg)
+    }
+
+    public static func isLocalOrPrivateHost(_ host: String) -> Bool {
+        let h = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if h == "localhost" || h == "127.0.0.1" || h == "::1" || h.hasSuffix(".local") {
+            return true
+        }
+        if h.hasPrefix("10.") || h.hasPrefix("192.168.") || h.hasPrefix("100.") {
+            return true
+        }
+        if h.hasPrefix("172.") {
+            let parts = h.split(separator: ".")
+            if parts.count >= 2, let second = Int(parts[1]), (16...31).contains(second) {
+                return true
+            }
+        }
+        return false
+    }
+
+    // MARK: - Independent Watch ECDH P-256 Pairing
+
+    public func pairIndependently(ticket: WatchPairingTicket) async throws -> WatchGatewayProfile {
+        let candidates = ticket.candidateBaseURLs
+        guard !candidates.isEmpty else {
+            throw WatchGatewayError.invalidEndpoint
+        }
+
+        let watchName = await MainActor.run { WKInterfaceDevice.current().name }
+        let deviceKey = "watch-\(UUID().uuidString.prefix(12).lowercased())"
+
+        struct PairReqBody: Encodable {
+            let pairing_code: String
+            let device_name: String
+            let platform: String
+            let device_key: String
+            let e2ee_client_pub: String
+        }
+
+        struct PairRespBody: Decodable {
+            let device_id: String
+            let device_token: String
+            let gateway_id: String?
+            let gateway_name: String?
+            let platform: String?
+            let os: String?
+            let e2ee_gateway_pub: String?
+            let e2ee_salt: String?
+        }
+
+        var lastError: Error = WatchGatewayError.pairingFailed(String(localized: "无法连接主机完成握手"))
+
+        for cand in candidates {
+            guard let baseURL = URL(string: cand), let host = baseURL.host else { continue }
+            let isPrivate = Self.isLocalOrPrivateHost(host)
+            let useEncryptedPair = !isPrivate && (ticket.e2eePubKey?.isEmpty == false)
+            let pairPath = useEncryptedPair ? "/api/v1/e2ee/pair" : "/api/v1/auth/pair"
+            guard let endpointURL = URL(string: "\(cand)\(pairPath)") else { continue }
+
+            let (ephemPriv, clientPubB64) = WatchE2EECrypto.generateEphemeralKeyPair()
+            let reqPayload = PairReqBody(
+                pairing_code: ticket.code,
+                device_name: watchName.isEmpty ? "Apple Watch" : watchName,
+                platform: "watchos",
+                device_key: deviceKey,
+                e2ee_client_pub: clientPubB64
+            )
+            let rawReqBody = try JSONEncoder().encode(reqPayload)
+
+            var req = URLRequest(url: endpointURL)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.timeoutInterval = isPrivate ? 3.0 : 9.0
+            if let cfId = ticket.cfAccessClientId, let cfSec = ticket.cfAccessClientSecret,
+               !cfId.isEmpty, !cfSec.isEmpty {
+                req.setValue(cfId, forHTTPHeaderField: "CF-Access-Client-Id")
+                req.setValue(cfSec, forHTTPHeaderField: "CF-Access-Client-Secret")
+            }
+
+            var activePriv = ephemPriv
+            var activeClientPub = clientPubB64
+            if useEncryptedPair, let gwPub = ticket.e2eePubKey {
+                let enc = try WatchE2EECrypto.shared.encryptPairRequest(pairBody: rawReqBody, gatewayPubB64: gwPub)
+                activePriv = enc.privateKey
+                activeClientPub = enc.clientPubB64
+                req.httpBody = enc.envelopeBody
+            } else {
+                req.httpBody = rawReqBody
+            }
+
+            do {
+                let (rawData, resp) = try await session.data(for: req)
+                guard let http = resp as? HTTPURLResponse else { continue }
+                let effectiveStatus: Int
+                let payloadData: Data
+                if useEncryptedPair, http.statusCode == 200, let gwPub = ticket.e2eePubKey {
+                    let dec = try WatchE2EECrypto.shared.decryptPairResponse(
+                        outerData: rawData,
+                        privateKey: activePriv,
+                        clientPubB64: activeClientPub,
+                        gatewayPubB64: gwPub
+                    )
+                    effectiveStatus = dec.status
+                    payloadData = dec.body
+                } else {
+                    effectiveStatus = http.statusCode
+                    payloadData = rawData
+                }
+
+                guard effectiveStatus == 200 else {
+                    let msg = (try? JSONSerialization.jsonObject(with: payloadData) as? [String: Any])?["error"] as? String
+                        ?? "HTTP \(effectiveStatus)"
+                    lastError = WatchGatewayError.pairingFailed(msg)
+                    if effectiveStatus == 401 {
+                        // Code invalid/expired: stop retrying other endpoints.
+                        throw lastError
+                    }
+                    continue
+                }
+
+                let decoded = try JSONDecoder().decode(PairRespBody.self, from: payloadData)
+                var derivedKeyB64: String? = nil
+                if let gwPub = decoded.e2ee_gateway_pub, !gwPub.isEmpty,
+                   let saltB64 = decoded.e2ee_salt, !saltB64.isEmpty,
+                   let salt = WatchE2EECrypto.decodeBase64Flexible(saltB64), !salt.isEmpty {
+                    let shared = try WatchE2EECrypto.sharedSecret(privateKey: activePriv, peerPubB64: gwPub)
+                    let devKey = WatchE2EECrypto.deriveDeviceKey(sharedSecret: shared, salt: salt, deviceID: decoded.device_id)
+                    derivedKeyB64 = WatchE2EECrypto.base64URLEncode(devKey)
+                }
+                if useEncryptedPair && derivedKeyB64 == nil {
+                    throw WatchGatewayError.pairingFailed("E2EE key derivation failed")
+                }
+
+                let relayClean = ticket.relayHost.map { $0.contains("://") ? $0 : "https://\($0)" }
+                let lanClean = ticket.lanHost.map { WatchPairingTicket.formatURL(host: $0, port: ticket.lanPort ?? 58900, ssl: false) }
+                let ddnsClean = ticket.ddnsHost.map { $0.contains("://") ? $0 : "https://\($0)" }
+                var requiredHosts: [String] = []
+                if let rHost = relayClean.flatMap({ URL(string: $0)?.host?.lowercased() }), !rHost.isEmpty {
+                    requiredHosts.append(rHost)
+                }
+                if !isPrivate && host.lowercased().hasPrefix("r-") && !requiredHosts.contains(host.lowercased()) {
+                    requiredHosts.append(host.lowercased())
+                }
+
+                let profileId = decoded.gateway_id?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                    ? decoded.gateway_id!
+                    : UUID().uuidString
+                let resolvedName = decoded.gateway_name?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                    ? decoded.gateway_name!
+                    : ticket.hostDisplayName
+                let cfOrigin: String? = (ticket.cfAccessClientId != nil && ticket.cfAccessClientSecret != nil)
+                    ? "https://\(host):\(baseURL.port ?? 443)"
+                    : nil
+
+                let profile = WatchGatewayProfile(
+                    id: profileId,
+                    gatewayId: decoded.gateway_id,
+                    displayName: resolvedName,
+                    deviceId: decoded.device_id,
+                    primaryURL: cand,
+                    lanURL: lanClean,
+                    relayURL: relayClean,
+                    ddnsURL: ddnsClean,
+                    e2eeRequiredHosts: requiredHosts,
+                    cfAccessOrigin: cfOrigin,
+                    pairedAt: Date()
+                )
+
+                let store = WatchSharedStore.shared
+                _ = store.saveSecret(decoded.device_token, key: .deviceToken, profileId: profile.id)
+                if let keyB64 = derivedKeyB64 {
+                    _ = store.saveSecret(keyB64, key: .e2eeKey, profileId: profile.id)
+                }
+                if let cfId = ticket.cfAccessClientId, let cfSec = ticket.cfAccessClientSecret {
+                    _ = store.saveSecret(cfId, key: .cfAccessClientId, profileId: profile.id)
+                    _ = store.saveSecret(cfSec, key: .cfAccessClientSecret, profileId: profile.id)
+                }
+
+                var (_, existing) = store.loadProfiles()
+                existing.removeAll { $0.id == profile.id }
+                existing.insert(profile, at: 0)
+                store.saveProfiles(activeId: profile.id, profiles: existing)
+                store.saveDemoModeEnabled(false)
+                return profile
+            } catch {
+                lastError = error
+            }
+        }
+
+        throw lastError
+    }
+
+    // MARK: - Authenticated E2EE / Direct Transport
+
+    private func send(
+        profile: WatchGatewayProfile,
+        method: String,
+        pathWithQuery: String,
+        extraHeaders: [String: String] = [:],
+        body: Data? = nil,
+        timeout: TimeInterval = 8.0
+    ) async throws -> (data: Data, latencyMs: Int, usedURL: URL) {
+        let store = WatchSharedStore.shared
+        let token = store.readSecret(key: .deviceToken, profileId: profile.id)
+        let e2eeKey = store.readSecret(key: .e2eeKey, profileId: profile.id)
+            .flatMap { WatchE2EECrypto.decodeBase64Flexible($0) }
+            .flatMap { $0.count == 32 ? $0 : nil }
+        let cfId = store.readSecret(key: .cfAccessClientId, profileId: profile.id)
+        let cfSec = store.readSecret(key: .cfAccessClientSecret, profileId: profile.id)
+
+        let candidates = profile.candidateURLs(preferCellular: true)
+        guard !candidates.isEmpty else { throw WatchGatewayError.invalidEndpoint }
+
+        var headers = extraHeaders
+        if let token, !token.isEmpty {
+            headers["Authorization"] = "Bearer \(token)"
+            headers["x-device-token"] = token
+        }
+
+        var lastError: Error = WatchGatewayError.invalidEndpoint
+
+        for baseURL in candidates {
+            guard let host = baseURL.host else { continue }
+            let isPrivate = Self.isLocalOrPrivateHost(host)
+            let requiresE2EE = (baseURL.scheme?.lowercased() == "https") && !isPrivate &&
+                (host.lowercased().hasPrefix("r-") || profile.e2eeRequiredHosts.contains(host.lowercased()))
+            let start = Date()
+
+            do {
+                if requiresE2EE {
+                    guard let key = e2eeKey else {
+                        lastError = WatchE2EEError.invalidKey
+                        continue
+                    }
+                    let rpcURL = baseURL.appendingPathComponent("api/v1/e2ee/rpc")
+                    for attempt in 0..<2 {
+                        let sealed = try WatchE2EECrypto.shared.sealRPC(
+                            method: method,
+                            pathWithQuery: pathWithQuery,
+                            headers: headers,
+                            body: body,
+                            host: host,
+                            deviceID: profile.deviceId,
+                            key: key
+                        )
+                        var req = URLRequest(url: rpcURL)
+                        req.httpMethod = "POST"
+                        req.timeoutInterval = timeout
+                        req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+                        req.setValue(profile.deviceId, forHTTPHeaderField: WatchE2EECrypto.deviceHeader)
+                        req.setValue(WatchE2EECrypto.supportedEncValue, forHTTPHeaderField: WatchE2EECrypto.acceptEncHeader)
+                        if let cfId, let cfSec, !cfId.isEmpty, !cfSec.isEmpty {
+                            req.setValue(cfId, forHTTPHeaderField: "CF-Access-Client-Id")
+                            req.setValue(cfSec, forHTTPHeaderField: "CF-Access-Client-Secret")
+                        }
+                        req.httpBody = sealed
+
+                        let (respData, resp) = try await session.data(for: req)
+                        guard let http = resp as? HTTPURLResponse else { continue }
+                        if attempt == 0, let serverTs = WatchE2EECrypto.parseClockSkewServerTsMs(statusCode: http.statusCode, data: respData) {
+                            WatchE2EECrypto.shared.recordClockSkew(host: host, serverTsMs: serverTs)
+                            continue
+                        }
+                        guard http.statusCode == 200 else {
+                            throw WatchGatewayError.serverError(http.statusCode, String(data: respData, encoding: .utf8) ?? "")
+                        }
+                        let opened = try WatchE2EECrypto.shared.openRPCResponse(encData: respData, deviceID: profile.deviceId, key: key)
+                        guard (200...299).contains(opened.status) else {
+                            throw WatchGatewayError.serverError(opened.status, String(data: opened.body, encoding: .utf8) ?? "")
+                        }
+                        let ms = max(1, Int(Date().timeIntervalSince(start) * 1000))
+                        return (opened.body, ms, baseURL)
+                    }
+                } else {
+                    let cleanPath = pathWithQuery.hasPrefix("/") ? String(pathWithQuery.dropFirst()) : pathWithQuery
+                    guard let fullURL = URL(string: cleanPath, relativeTo: baseURL) else { continue }
+                    var req = URLRequest(url: fullURL)
+                    req.httpMethod = method
+                    req.timeoutInterval = isPrivate ? min(timeout, 3.0) : timeout
+                    for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+                    if let cfId, let cfSec, !cfId.isEmpty, !cfSec.isEmpty {
+                        req.setValue(cfId, forHTTPHeaderField: "CF-Access-Client-Id")
+                        req.setValue(cfSec, forHTTPHeaderField: "CF-Access-Client-Secret")
+                    }
+                    req.httpBody = body
+
+                    let (respData, resp) = try await session.data(for: req)
+                    guard let http = resp as? HTTPURLResponse else { continue }
+                    guard (200...299).contains(http.statusCode) else {
+                        throw WatchGatewayError.serverError(http.statusCode, String(data: respData, encoding: .utf8) ?? "")
+                    }
+                    let ms = max(1, Int(Date().timeIntervalSince(start) * 1000))
+                    return (respData, ms, baseURL)
+                }
+            } catch {
+                lastError = error
+            }
+        }
+        throw lastError
+    }
+
+    // MARK: - High-Level Gateway Operations
+
+    public func fetchDashboard(profile: WatchGatewayProfile, connectionLabel: String) async throws -> WatchDashboardSnapshot {
+        async let convTask = fetchConversations(profile: profile)
+        async let quotaTask = fetchQuotaSummary(profile: profile)
+
+        let (conversations, latencyMs) = try await convTask
+        let quota = try? await quotaTask
+
+        let snapshot = WatchDashboardSnapshot(
+            hostName: profile.displayName,
+            connectionLabel: connectionLabel,
+            latencyMs: latencyMs,
+            isOnline: true,
+            geminiShort: quota?.geminiShort ?? WatchQuotaBucket(remainingPercent: 100, resetText: "--", pacePosition: 0.5),
+            geminiWeeklyPercent: quota?.geminiWeekly ?? 100,
+            claudeShort: quota?.claudeShort ?? WatchQuotaBucket(remainingPercent: 100, resetText: "--", pacePosition: 0.5),
+            claudeWeeklyPercent: quota?.claudeWeekly ?? 100,
+            conversations: conversations,
+            syncedAt: Date()
+        )
+        WatchSharedStore.shared.saveSnapshot(snapshot, reloadWidgets: true)
+        return snapshot
+    }
+
+    public func fetchConversations(profile: WatchGatewayProfile) async throws -> ([WatchConversationSummary], Int) {
+        let (data, latencyMs, _) = try await send(
+            profile: profile,
+            method: "POST",
+            pathWithQuery: "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories",
+            extraHeaders: [
+                "Content-Type": "application/json",
+                "Connect-Protocol-Version": "1",
+                "X-Exclude-Archived": "1"
+            ],
+            body: Data("{}".utf8)
+        )
+        let parsed = Self.decodeConversationList(from: data)
+        return (parsed, latencyMs)
+    }
+
+    public func fetchConversationDetail(profile: WatchGatewayProfile, cascadeId: String) async throws -> WatchConversationDetail {
+        let encodedId = cascadeId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? cascadeId
+        let (data, _, _) = try await send(
+            profile: profile,
+            method: "GET",
+            pathWithQuery: "/gateway/cascade/messages?cascadeId=\(encodedId)&limit=8"
+        )
+        return Self.decodeConversationDetail(cascadeId: cascadeId, from: data)
+    }
+
+    public func submitInteraction(
+        profile: WatchGatewayProfile,
+        cascadeId: String,
+        interaction: WatchPendingInteraction,
+        allow: Bool,
+        writeInResponse: String = ""
+    ) async throws {
+        let chosenOpt: WatchInteractionOption?
+        if !writeInResponse.isEmpty {
+            chosenOpt = nil
+        } else if allow {
+            chosenOpt = interaction.options.first(where: { $0.isDeny != true && $0.id != "5" && $0.id != "__write_in__" }) ?? interaction.options.first
+        } else {
+            chosenOpt = interaction.options.first(where: { $0.isDeny == true || $0.id == "5" })
+        }
+
+        var payload: [String: Any] = [
+            "cascadeId": cascadeId,
+            "trajectoryId": interaction.trajectoryId,
+            "stepIndex": interaction.stepIndex,
+            "expectedStepIndex": interaction.stepIndex,
+            "type": interaction.type,
+            "optionId": !writeInResponse.isEmpty ? "__write_in__" : (chosenOpt?.id ?? (allow ? (interaction.defaultOptionId ?? "1") : "")),
+            "scope": chosenOpt?.scope ?? 1,
+            "allow": allow,
+            "writeInResponse": writeInResponse,
+            "skipped": !allow && chosenOpt == nil && writeInResponse.isEmpty
+        ]
+        if let target = interaction.target { payload["target"] = target }
+        if !writeInResponse.isEmpty && interaction.isSingleQuestion {
+            payload["questionResponses"] = [[
+                "questionIndex": 0,
+                "selectedOptionIds": [] as [String],
+                "writeInResponse": writeInResponse,
+                "skipped": false
+            ]]
+        }
+
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        _ = try await send(
+            profile: profile,
+            method: "POST",
+            pathWithQuery: "/gateway/cascade/interaction",
+            extraHeaders: [
+                "Content-Type": "application/json",
+                "X-Mgy-Interaction-Source": allow ? "watchos_approve" : "watchos_reject"
+            ],
+            body: body
+        )
+    }
+
+    public func proceedArtifact(profile: WatchGatewayProfile, cascadeId: String, artifactUri: String?, model: String?) async throws {
+        var payload: [String: Any] = [
+            "cascadeId": cascadeId,
+            "artifactUri": (artifactUri?.isEmpty == false) ? artifactUri! : "implementation_plan.md"
+        ]
+        if let model, !model.isEmpty { payload["model"] = model }
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        _ = try await send(
+            profile: profile,
+            method: "POST",
+            pathWithQuery: "/gateway/cascade/proceed",
+            extraHeaders: ["Content-Type": "application/json"],
+            body: body
+        )
+    }
+
+    public func cancelTask(profile: WatchGatewayProfile, cascadeId: String) async throws {
+        let body = try JSONSerialization.data(withJSONObject: [
+            "cascadeId": cascadeId,
+            "killBackgroundTasks": true
+        ])
+        _ = try await send(
+            profile: profile,
+            method: "POST",
+            pathWithQuery: "/api/exa.language_server_pb.LanguageServerService/CancelCascadeInvocation",
+            extraHeaders: [
+                "Content-Type": "application/json",
+                "Connect-Protocol-Version": "1"
+            ],
+            body: body
+        )
+    }
+
+    public func sendMessage(
+        profile: WatchGatewayProfile,
+        cascadeId: String,
+        text: String,
+        model: String? = nil,
+        cascadeConfigRaw: String? = nil
+    ) async throws {
+        var payload: [String: Any] = [
+            "cascadeId": cascadeId,
+            "text": text
+        ]
+        if let model, !model.isEmpty { payload["model"] = model }
+        if let cfg = cascadeConfigRaw, !cfg.isEmpty { payload["cascadeConfigRaw"] = cfg }
+        let body = try JSONSerialization.data(withJSONObject: payload)
+        var hdrs: [String: String] = [
+            "Content-Type": "application/json",
+            "Connect-Protocol-Version": "1",
+            "X-Client-Message-Id": "watch-\(UUID().uuidString.lowercased())"
+        ]
+        if let model, !model.isEmpty { hdrs["X-Antigravity-Model"] = model }
+        _ = try await send(
+            profile: profile,
+            method: "POST",
+            pathWithQuery: "/api/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage",
+            extraHeaders: hdrs,
+            body: body,
+            timeout: 15.0
+        )
+    }
+
+    public func createCascade(profile: WatchGatewayProfile, workspaceUri: String, prompt: String) async throws -> String {
+        let body = try JSONSerialization.data(withJSONObject: [
+            "workspaceUri": workspaceUri,
+            "prompt": prompt
+        ])
+        let (data, _, _) = try await send(
+            profile: profile,
+            method: "POST",
+            pathWithQuery: "/gateway/cascade/new",
+            extraHeaders: [
+                "Content-Type": "application/json",
+                "X-Client-Message-Id": "watch-\(UUID().uuidString.lowercased())"
+            ],
+            body: body,
+            timeout: 15.0
+        )
+        let obj = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        guard let cid = obj["cascadeId"] as? String, !cid.isEmpty else {
+            throw WatchGatewayError.serverError(500, (obj["error"] as? String) ?? "Failed to create session")
+        }
+        return cid
+    }
+
+    public func fetchWorkspaces(profile: WatchGatewayProfile) async throws -> [WatchWorkspaceItem] {
+        let (data, _, _) = try await send(
+            profile: profile,
+            method: "GET",
+            pathWithQuery: "/gateway/projects"
+        )
+        guard let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
+        return arr.compactMap { item in
+            let uri = (item["uri"] as? String) ?? (item["path"] as? String) ?? ""
+            guard !uri.isEmpty else { return nil }
+            let rawName = (item["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let fallbackName = URL(string: uri)?.lastPathComponent ?? uri
+            return WatchWorkspaceItem(
+                id: uri,
+                name: (rawName?.isEmpty == false) ? rawName! : fallbackName,
+                uri: uri,
+                hostName: profile.displayName
+            )
+        }
+    }
+
+    public func registerWatchAPNsToken(
+        profile: WatchGatewayProfile,
+        tokenHex: String,
+        apnsEnv: String,
+        notificationsEnabled: Bool
+    ) async {
+        let payload: [String: Any] = [
+            "platform": "watchos",
+            "token_type": "alert",
+            "token": tokenHex,
+            "apns_env": apnsEnv,
+            "device_id": profile.deviceId,
+            "notifications_enabled": notificationsEnabled,
+            "live_activities_enabled": false,
+            "lang": Locale.preferredLanguages.first ?? "zh-Hans",
+            "gateway_label": profile.displayName
+        ]
+        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return }
+        _ = try? await send(
+            profile: profile,
+            method: "POST",
+            pathWithQuery: "/api/v1/device/push-token",
+            extraHeaders: ["Content-Type": "application/json"],
+            body: body,
+            timeout: 6.0
+        )
+    }
+
+    public func unpair(profile: WatchGatewayProfile) async {
+        let body = (try? JSONSerialization.data(withJSONObject: ["device_id": profile.deviceId])) ?? Data("{}".utf8)
+        _ = try? await send(
+            profile: profile,
+            method: "DELETE",
+            pathWithQuery: "/api/v1/device/push-token?device_id=\(profile.deviceId)",
+            timeout: 4.0
+        )
+        _ = try? await send(
+            profile: profile,
+            method: "POST",
+            pathWithQuery: "/api/v1/auth/unpair",
+            extraHeaders: ["Content-Type": "application/json"],
+            body: body,
+            timeout: 4.0
+        )
+        WatchSharedStore.shared.clearSecrets(profileId: profile.id)
+    }
+
+    // MARK: - Quota & Response Decoders
+
+    private struct QuotaSummary {
+        let geminiShort: WatchQuotaBucket
+        let geminiWeekly: Int
+        let claudeShort: WatchQuotaBucket
+        let claudeWeekly: Int
+    }
+
+    private func fetchQuotaSummary(profile: WatchGatewayProfile) async throws -> QuotaSummary {
+        let (data, _, _) = try await send(
+            profile: profile,
+            method: "GET",
+            pathWithQuery: "/api/v1/cockpit/quotas"
+        )
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw WatchGatewayError.serverError(500, "Invalid quota payload")
+        }
+
+        let accounts = (root["accounts"] as? [[String: Any]]) ?? []
+        let active = accounts.first(where: { ($0["is_current"] as? Bool) == true }) ?? accounts.first ?? root
+        let models = (active["models"] as? [[String: Any]]) ?? (root["models"] as? [[String: Any]]) ?? []
+
+        func extractBucket(isClaude: Bool) -> (WatchQuotaBucket, Int) {
+            var shortPct: Double = 100
+            var shortReset = "--"
+            var weeklyPct: Double = 100
+            var foundShort = false
+            var foundWeekly = false
+
+            for m in models {
+                let name = ((m["model_name"] as? String) ?? (m["name"] as? String) ?? "").lowercased()
+                let matches = isClaude ? name.contains("claude") : (name.contains("gemini") || !name.contains("claude"))
+                guard matches else { continue }
+                let pct = (m["remaining_percent"] as? Double)
+                    ?? (m["remainingPercent"] as? Double)
+                    ?? (m["percentage"] as? Double)
+                    ?? 100.0
+                let window = ((m["window"] as? String) ?? (m["quota_window"] as? String) ?? "").lowercased()
+                let resetStr = (m["reset_time_friendly"] as? String)
+                    ?? (m["resetFriendly"] as? String)
+                    ?? (m["reset_in"] as? String)
+                    ?? "--"
+                if window.contains("week") || window.contains("7d") {
+                    if !foundWeekly || pct < weeklyPct { weeklyPct = pct; foundWeekly = true }
+                } else {
+                    if !foundShort || pct < shortPct { shortPct = pct; shortReset = resetStr; foundShort = true }
+                }
+            }
+            if !foundWeekly { weeklyPct = shortPct }
+            return (WatchQuotaBucket(remainingPercent: shortPct, resetText: shortReset, pacePosition: 0.78), Int(weeklyPct.rounded()))
+        }
+
+        let (gShort, gWeek) = extractBucket(isClaude: false)
+        let (cShort, cWeek) = extractBucket(isClaude: true)
+        return QuotaSummary(geminiShort: gShort, geminiWeekly: gWeek, claudeShort: cShort, claudeWeekly: cWeek)
+    }
+
+    private static func decodeConversationList(from data: Data) -> [WatchConversationSummary] {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let summaries = root["trajectorySummaries"] as? [String: [String: Any]] else {
+            return []
+        }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let isoBasic = ISO8601DateFormatter()
+
+        var out: [WatchConversationSummary] = []
+        for (id, s) in summaries {
+            if (s["isSubagent"] as? Bool) == true { continue }
+            let ann = s["annotations"] as? [String: Any]
+            let title = ((ann?["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty)
+                ?? ((s["summary"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty)
+                ?? String(localized: "未命名对话")
+            let rawStatus = ((s["status"] as? String) ?? "").uppercased()
+            let stepCount = (s["stepCount"] as? Int) ?? (s["totalSteps"] as? Int) ?? 0
+            let pendingCount = (s["pendingInteractionCount"] as? Int) ?? 0
+            let needsAction = rawStatus.contains("WAITING") || rawStatus.contains("ACTION") || pendingCount > 0 || (s["canProceed"] as? Bool) == true
+            let isRunning = rawStatus.contains("RUNNING") || rawStatus.contains("WORKING")
+            let isFailed = rawStatus.contains("ERROR") || rawStatus.contains("FAIL")
+            let isCancelled = rawStatus.contains("CANCEL")
+            let status: String = needsAction ? "WAITING_APPROVAL" : (isRunning ? "RUNNING" : (isFailed ? "FAILED" : (isCancelled ? "CANCELLED" : "COMPLETED")))
+            let runningTaskCount = (s["runningTaskCount"] as? Int) ?? 0
+            let activeCmd = s["activeTaskCommand"] as? String
+            let risk = ((s["pendingRiskLevel"] as? String) ?? "").lowercased() == "high"
+            let pendingSummary = s["pendingSummary"] as? String
+            let pendingCmd = s["pendingCommand"] as? String
+
+            let dateStr = (s["lastModifiedTime"] as? String) ?? (s["createdTime"] as? String) ?? ""
+            let updated = iso.date(from: dateStr) ?? isoBasic.date(from: dateStr) ?? Date.distantPast
+
+            out.append(WatchConversationSummary(
+                id: id,
+                title: title,
+                status: status,
+                stepCount: stepCount,
+                hasPendingAction: needsAction,
+                isHighRisk: risk,
+                pendingSummary: pendingSummary,
+                pendingCommand: pendingCmd,
+                runningTaskCount: runningTaskCount,
+                activeTaskCommand: activeCmd,
+                lastUpdated: updated
+            ))
+        }
+        return out.sorted { a, b in
+            if a.hasPendingAction != b.hasPendingAction { return a.hasPendingAction }
+            if a.isRunning != b.isRunning { return a.isRunning }
+            return a.lastUpdated > b.lastUpdated
+        }
+    }
+
+    private static func decodeConversationDetail(cascadeId: String, from data: Data) -> WatchConversationDetail {
+        let root = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        let title = ((root["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty) ?? String(localized: "当前对话")
+        let rawStatus = ((root["status"] as? String) ?? "COMPLETED").uppercased()
+        let totalSteps = (root["totalSteps"] as? Int) ?? 0
+        let durationStr = (root["duration"] as? String) ?? "00:00"
+        let canProceed = (root["canProceed"] as? Bool) ?? false
+        let proceedUri = root["proceedArtifactUri"] as? String
+        let activeModel = root["activeModel"] as? String
+        let cascadeConfigRaw = root["cascadeConfigRaw"] as? String
+
+        var pending: WatchPendingInteraction? = nil
+        if let pi = root["pendingInteraction"] as? [String: Any] {
+            let preview = pi["approvalPreview"] as? [String: Any]
+            let rawOpts = (pi["options"] as? [[String: Any]]) ?? []
+            let opts: [WatchInteractionOption] = rawOpts.compactMap { o in
+                guard let oid = o["id"] as? String else { return nil }
+                return WatchInteractionOption(
+                    id: oid,
+                    label: (o["label"] as? String) ?? oid,
+                    scope: o["scope"] as? Int,
+                    isDeny: o["isDeny"] as? Bool
+                )
+            }
+            let questions = (pi["questions"] as? [[String: Any]]) ?? []
+            let kind = (pi["type"] as? String) ?? "permission"
+            let cmdOrTarget = ((preview?["command"] as? String)?.nonEmpty)
+                ?? ((pi["target"] as? String)?.nonEmpty)
+                ?? ((pi["description"] as? String)?.nonEmpty)
+                ?? ((pi["title"] as? String)?.nonEmpty)
+                ?? ""
+            pending = WatchPendingInteraction(
+                trajectoryId: (pi["trajectoryId"] as? String) ?? "",
+                stepIndex: (pi["stepIndex"] as? Int) ?? 0,
+                type: kind,
+                title: ((pi["title"] as? String)?.nonEmpty) ?? String(localized: "需要确认"),
+                commandOrTarget: cmdOrTarget,
+                riskLevel: (preview?["riskLevel"] as? String) ?? (pi["riskLevel"] as? String),
+                defaultOptionId: pi["defaultOptionId"] as? String,
+                options: opts,
+                target: pi["target"] as? String,
+                isSingleQuestion: kind.lowercased() == "ask_question" && questions.count <= 1
+            )
+        }
+
+        let msgs = (root["messages"] as? [[String: Any]]) ?? []
+        let latestAgentText = msgs.last(where: { (($0["type"] as? String) ?? "").lowercased() != "user" })
+            .flatMap { ($0["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+
+        var steps: [WatchStepItem] = []
+        if let runningTasks = root["runningTasks"] as? [[String: Any]] {
+            for (idx, t) in runningTasks.prefix(3).enumerated() {
+                let cmd = ((t["command"] as? String)?.nonEmpty) ?? ((t["title"] as? String)?.nonEmpty) ?? String(localized: "后台任务")
+                let isWaiting = (t["isWaiting"] as? Bool) ?? false
+                steps.append(WatchStepItem(id: "task-\(idx)", kind: isWaiting ? "queued" : "running", text: cmd))
+            }
+        }
+        if steps.isEmpty {
+            for (idx, m) in msgs.suffix(3).enumerated() {
+                let txt = ((m["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty)
+                    ?? ((m["toolNames"] as? [String])?.first)
+                    ?? String(localized: "执行步骤")
+                steps.append(WatchStepItem(id: "msg-\(idx)", kind: idx == msgs.suffix(3).count - 1 && rawStatus.contains("RUNNING") ? "running" : "done", text: String(txt.prefix(48))))
+            }
+        }
+
+        let normStatus: String = pending != nil ? "WAITING_APPROVAL" : (rawStatus.contains("RUNNING") ? "RUNNING" : "COMPLETED")
+        return WatchConversationDetail(
+            cascadeId: cascadeId,
+            title: title,
+            status: normStatus,
+            stepCount: totalSteps,
+            elapsedText: durationStr,
+            latestAgentText: latestAgentText,
+            pendingInteraction: pending,
+            canProceed: canProceed,
+            proceedArtifactUri: proceedUri,
+            activeModel: activeModel,
+            cascadeConfigRaw: cascadeConfigRaw,
+            recentSteps: steps
+        )
+    }
+}
+
+private extension String {
+    nonisolated var nonEmpty: String? {
+        let t = trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? nil : t
+    }
+}

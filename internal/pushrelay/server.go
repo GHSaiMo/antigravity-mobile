@@ -329,6 +329,17 @@ func isSafePushTargetURL(raw string) bool {
 	return safeAppSchemeRe.MatchString(u)
 }
 
+func resolveAPNsTopic(bundleID, rawSuffix string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(rawSuffix)) {
+	case "":
+		return bundleID, true
+	case ".watchkitapp":
+		return bundleID + ".watchkitapp", true
+	default:
+		return "", false
+	}
+}
+
 func (s *Server) handleAPNsAlert(w http.ResponseWriter, r *http.Request, rawBody []byte, clientIP string) {
 	if s.apns == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": "apns relay not configured"}, nil)
@@ -338,6 +349,7 @@ func (s *Server) handleAPNsAlert(w http.ResponseWriter, r *http.Request, rawBody
 	var body struct {
 		DeviceToken       string `json:"device_token"`
 		Env               string `json:"env"`
+		TopicSuffix       string `json:"topic_suffix"`
 		Title             string `json:"title"`
 		Subtitle          string `json:"subtitle"`
 		Body              string `json:"body"`
@@ -359,6 +371,11 @@ func (s *Server) handleAPNsAlert(w http.ResponseWriter, r *http.Request, rawBody
 	deviceToken := strings.ToLower(strings.TrimSpace(body.DeviceToken))
 	if !hexTokenRe.MatchString(deviceToken) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid device_token"}, nil)
+		return
+	}
+	apnsTopic, ok := resolveAPNsTopic(s.apns.bundleID, body.TopicSuffix)
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "disallowed topic_suffix"}, nil)
 		return
 	}
 	collapseID := strings.TrimSpace(body.CollapseID)
@@ -447,7 +464,7 @@ func (s *Server) handleAPNsAlert(w http.ResponseWriter, r *http.Request, rawBody
 	apnsEnv := normalizeAPNsEnv(body.Env)
 	extraHeaders := map[string]string{
 		"apns-push-type":  "alert",
-		"apns-topic":      s.apns.bundleID,
+		"apns-topic":      apnsTopic,
 		"apns-priority":   "10",
 		"apns-expiration": strconv.FormatInt(s.nowFunc().Unix()+apnsTTLAlertSec, 10),
 	}
@@ -470,6 +487,7 @@ func (s *Server) handleAPNsBackground(w http.ResponseWriter, r *http.Request, ra
 	var body struct {
 		DeviceToken string `json:"device_token"`
 		Env         string `json:"env"`
+		TopicSuffix string `json:"topic_suffix"`
 		Action      string `json:"action"`
 		CascadeID   string `json:"cascade_id"`
 		GatewayID   string `json:"gateway_id"`
@@ -483,6 +501,11 @@ func (s *Server) handleAPNsBackground(w http.ResponseWriter, r *http.Request, ra
 	deviceToken := strings.ToLower(strings.TrimSpace(body.DeviceToken))
 	if !hexTokenRe.MatchString(deviceToken) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid device_token"}, nil)
+		return
+	}
+	apnsTopic, ok := resolveAPNsTopic(s.apns.bundleID, body.TopicSuffix)
+	if !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "disallowed topic_suffix"}, nil)
 		return
 	}
 	action := strings.TrimSpace(body.Action)
@@ -561,7 +584,7 @@ func (s *Server) handleAPNsBackground(w http.ResponseWriter, r *http.Request, ra
 
 	extraHeaders := map[string]string{
 		"apns-push-type":  "background",
-		"apns-topic":      s.apns.bundleID,
+		"apns-topic":      apnsTopic,
 		"apns-priority":   "5",
 		"apns-expiration": strconv.FormatInt(s.nowFunc().Unix()+apnsTTLBackgroundSec, 10),
 	}

@@ -552,6 +552,13 @@ export default {
   },
 };
 
+function resolveAPNsTopic(bundleId, rawSuffix) {
+  const suffix = String(rawSuffix || "").trim().toLowerCase();
+  if (suffix === "") return bundleId;
+  if (suffix === ".watchkitapp") return `${bundleId}.watchkitapp`;
+  return null;
+}
+
 async function handleAlertPush(body, env, clientIP) {
   const apnsEnv = normalizeAPNsEnv(body.env);
   const cfg = readAPNsConfig(env);
@@ -641,10 +648,15 @@ async function handleAlertPush(body, env, clientIP) {
     return jsonResponse({ ok: false, error: "apns payload exceeds 4KB limit" }, 400);
   }
 
+  const apnsTopic = resolveAPNsTopic(cfg.bundleId, body.topic_suffix);
+  if (!apnsTopic) {
+    return jsonResponse({ ok: false, error: "disallowed topic_suffix" }, 400);
+  }
+
   const nowSec = Math.floor(Date.now() / 1000);
   const extraHeaders = {
     "apns-push-type": "alert",
-    "apns-topic": cfg.bundleId,
+    "apns-topic": apnsTopic,
     "apns-priority": "10",
     "apns-expiration": String(nowSec + APNS_TTL_ALERT_SEC),
   };
@@ -735,10 +747,15 @@ async function handleBackgroundPush(body, env, clientIP) {
     return jsonResponse({ ok: false, error: "apns payload exceeds 4KB limit" }, 400);
   }
 
+  const apnsTopic = resolveAPNsTopic(cfg.bundleId, body.topic_suffix);
+  if (!apnsTopic) {
+    return jsonResponse({ ok: false, error: "disallowed topic_suffix" }, 400);
+  }
+
   const nowSec = Math.floor(Date.now() / 1000);
   const extraHeaders = {
     "apns-push-type": "background",
-    "apns-topic": cfg.bundleId,
+    "apns-topic": apnsTopic,
     "apns-priority": "5",
     "apns-expiration": String(nowSec + APNS_TTL_BACKGROUND_SEC),
   };
