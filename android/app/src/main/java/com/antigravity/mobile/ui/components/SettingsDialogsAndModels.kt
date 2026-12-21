@@ -71,6 +71,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -428,137 +429,170 @@ internal fun AppUpdateDialog(
             }
         },
         text = {
+            val isRtlStatus = LocalLayoutDirection.current == LayoutDirection.Rtl
+            val hasStatusFooter = state is AppUpdateState.Downloading ||
+                state is AppUpdateState.NeedsInstallPermission ||
+                state is AppUpdateState.ReadyToInstall ||
+                state is AppUpdateState.Error
+            val notesScrollState = rememberScrollState()
+
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 280.dp)
-                    .verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (formattedNotes.isNotBlank()) {
-                    Text(
-                        text = formattedNotes,
-                        color = colors.textSecondary,
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .heightIn(max = 280.dp)
+                            .verticalScroll(notesScrollState)
+                    ) {
+                        Text(
+                            text = formattedNotes,
+                            color = colors.textSecondary,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            style = LocalTextStyle.current.copy(
+                                textDirection = TextDirection.Content
+                            )
+                        )
+                    }
                 }
 
-                when (state) {
-                    is AppUpdateState.Downloading -> {
-                        val progress = if (!state.selectingChannel && state.downloadedBytes > 0L && state.totalBytes > 0L) {
-                            (state.downloadedBytes.toFloat() / state.totalBytes.toFloat()).coerceIn(0f, 1f)
-                        } else {
-                            null
-                        }
-                        if (progress != null) {
-                            LinearProgressIndicator(
-                                progress = { progress },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(4.dp)),
-                                color = colors.accentIndigo,
-                                trackColor = colors.border
-                            )
-                        } else {
-                            LinearProgressIndicator(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(4.dp)),
-                                color = colors.accentIndigo,
-                                trackColor = colors.border
-                            )
-                        }
-                        val statusText = if (state.selectingChannel && state.downloadedBytes <= 0L) {
-                            "正在选择最快通道…".loc
-                        } else {
-                            val mbUnit = when {
-                                L10n.isRu() || L10n.isUk() -> "МБ"
-                                L10n.isFr() -> "Mo"
-                                else -> "MB"
-                            }
-                            val kbPerSec = when {
-                                L10n.isRu() || L10n.isUk() -> "КБ/с"
-                                L10n.isFr() -> "Ko/s"
-                                else -> "KB/s"
-                            }
-                            val mbPerSec = when {
-                                L10n.isRu() || L10n.isUk() -> "МБ/с"
-                                L10n.isFr() -> "Mo/s"
-                                else -> "MB/s"
-                            }
-                            val dlMb = "${L10n.formatDecimal(state.downloadedBytes / (1024.0 * 1024.0), 1)} $mbUnit"
-                            val totalMb = if (state.totalBytes > 0L) {
-                                " / ${L10n.formatDecimal(state.totalBytes / (1024.0 * 1024.0), 1)} $mbUnit"
-                            } else {
-                                ""
-                            }
-                            val speedSuffix = when {
-                                state.speedBytesPerSec >= 1024L * 1024L ->
-                                    " · ${L10n.formatDecimal(state.speedBytesPerSec / (1024.0 * 1024.0), 1)} $mbPerSec"
-                                state.speedBytesPerSec >= 1024L ->
-                                    " · ${state.speedBytesPerSec / 1024L} $kbPerSec"
-                                else -> ""
-                            }
-                            val channelLabel = if (state.usingMirror) "国内镜像".loc else "GitHub"
-                            "${"正在下载".loc} ($channelLabel) · $dlMb$totalMb$speedSuffix"
-                        }
-                        Text(
-                            text = statusText,
-                            color = colors.textMuted,
-                            fontSize = 12.sp
+                if (hasStatusFooter) {
+                    if (formattedNotes.isNotBlank()) {
+                        HorizontalDivider(
+                            color = colors.separator.copy(alpha = 0.5f),
+                            thickness = 0.5.dp
                         )
                     }
-                    is AppUpdateState.NeedsInstallPermission -> {
-                        Text(
-                            text = "安装包已校验完成。请先在系统设置中开启「允许来自此来源的应用」，返回后点击继续安装。".loc,
-                            color = colors.accentIndigo,
-                            fontSize = 12.5.sp,
-                            lineHeight = 18.sp
-                        )
-                        if (state.signatureDiffers) {
-                            Text(
-                                text = "提示：新版已启用独立安全签名。若系统提示安装冲突，请先卸载旧版再安装，扫码即可重新配对。".loc,
-                                color = colors.textMuted,
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp
-                            )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        when (state) {
+                            is AppUpdateState.Downloading -> {
+                                val progress = if (!state.selectingChannel && state.downloadedBytes > 0L && state.totalBytes > 0L) {
+                                    (state.downloadedBytes.toFloat() / state.totalBytes.toFloat()).coerceIn(0f, 1f)
+                                } else {
+                                    null
+                                }
+                                if (progress != null) {
+                                    LinearProgressIndicator(
+                                        progress = { progress },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(4.dp)),
+                                        color = colors.accentIndigo,
+                                        trackColor = colors.border
+                                    )
+                                } else {
+                                    LinearProgressIndicator(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(4.dp)),
+                                        color = colors.accentIndigo,
+                                        trackColor = colors.border
+                                    )
+                                }
+                                val statusText = if (state.selectingChannel && state.downloadedBytes <= 0L) {
+                                    "正在选择最快通道…".loc
+                                } else {
+                                    val mbUnit = when {
+                                        L10n.isRu() || L10n.isUk() -> "МБ"
+                                        L10n.isFr() -> "Mo"
+                                        else -> "MB"
+                                    }
+                                    val kbPerSec = when {
+                                        L10n.isRu() || L10n.isUk() -> "КБ/с"
+                                        L10n.isFr() -> "Ko/s"
+                                        else -> "KB/s"
+                                    }
+                                    val mbPerSec = when {
+                                        L10n.isRu() || L10n.isUk() -> "МБ/с"
+                                        L10n.isFr() -> "Mo/s"
+                                        else -> "MB/s"
+                                    }
+                                    val dlMb = "${L10n.formatDecimal(state.downloadedBytes / (1024.0 * 1024.0), 1)} $mbUnit"
+                                    val totalMb = if (state.totalBytes > 0L) {
+                                        " / ${L10n.formatDecimal(state.totalBytes / (1024.0 * 1024.0), 1)} $mbUnit"
+                                    } else {
+                                        ""
+                                    }
+                                    val speedSuffix = when {
+                                        state.speedBytesPerSec >= 1024L * 1024L ->
+                                            " · ${L10n.formatDecimal(state.speedBytesPerSec / (1024.0 * 1024.0), 1)} $mbPerSec"
+                                        state.speedBytesPerSec >= 1024L ->
+                                            " · ${state.speedBytesPerSec / 1024L} $kbPerSec"
+                                        else -> ""
+                                    }
+                                    val channelLabel = if (state.usingMirror) "国内镜像".loc else "GitHub"
+                                    val metrics = "$dlMb$totalMb$speedSuffix"
+                                    val renderedMetrics = if (isRtlStatus) "\u2066$metrics\u2069" else metrics
+                                    "${"正在下载".loc} ($channelLabel) · $renderedMetrics"
+                                }
+                                Text(
+                                    text = statusText,
+                                    color = colors.textMuted,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp
+                                )
+                            }
+                            is AppUpdateState.NeedsInstallPermission -> {
+                                Text(
+                                    text = "安装包已校验完成。请先在系统设置中开启「允许来自此来源的应用」，返回后点击继续安装。".loc,
+                                    color = colors.accentIndigo,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 18.sp
+                                )
+                                if (state.signatureDiffers) {
+                                    Text(
+                                        text = "提示：新版已启用独立安全签名。若系统提示安装冲突，请先卸载旧版再安装，扫码即可重新配对。".loc,
+                                        color = colors.textMuted,
+                                        fontSize = 12.sp,
+                                        lineHeight = 17.sp
+                                    )
+                                }
+                            }
+                            is AppUpdateState.ReadyToInstall -> {
+                                Text(
+                                    text = "安装包已下载并完成完整性校验，点击下方按钮拉起系统安装。".loc,
+                                    color = colors.accentIndigo,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 18.sp
+                                )
+                                if (state.signatureDiffers) {
+                                    Text(
+                                        text = "提示：新版已启用独立安全签名。若系统提示安装冲突，请先卸载旧版再安装，扫码即可重新配对。".loc,
+                                        color = colors.textMuted,
+                                        fontSize = 12.sp,
+                                        lineHeight = 17.sp
+                                    )
+                                }
+                            }
+                            is AppUpdateState.Error -> {
+                                Text(
+                                    text = state.message,
+                                    color = colors.accentRed,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 18.sp
+                                )
+                                if (release.releasePageUrl.isNotBlank()) {
+                                    Text(
+                                        text = "在浏览器打开 GitHub Releases ›".loc,
+                                        color = colors.accentIndigo,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.clickable { onOpenInBrowser(release.releasePageUrl) }
+                                    )
+                                }
+                            }
+                            else -> Unit
                         }
                     }
-                    is AppUpdateState.ReadyToInstall -> {
-                        Text(
-                            text = "安装包已下载并完成完整性校验，点击下方按钮拉起系统安装。".loc,
-                            color = colors.accentIndigo,
-                            fontSize = 12.5.sp,
-                            lineHeight = 18.sp
-                        )
-                        if (state.signatureDiffers) {
-                            Text(
-                                text = "提示：新版已启用独立安全签名。若系统提示安装冲突，请先卸载旧版再安装，扫码即可重新配对。".loc,
-                                color = colors.textMuted,
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp
-                            )
-                        }
-                    }
-                    is AppUpdateState.Error -> {
-                        Text(
-                            text = state.message,
-                            color = colors.accentRed,
-                            fontSize = 12.5.sp,
-                            lineHeight = 18.sp
-                        )
-                        if (release.releasePageUrl.isNotBlank()) {
-                            Text(
-                                text = "在浏览器打开 GitHub Releases ›".loc,
-                                color = colors.accentIndigo,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.clickable { onOpenInBrowser(release.releasePageUrl) }
-                            )
-                        }
-                    }
-                    else -> Unit
                 }
             }
         },
