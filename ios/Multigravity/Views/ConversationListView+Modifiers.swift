@@ -34,7 +34,7 @@ extension ConversationListView {
                     pendingAddGatewayAfterSettings = true
                 },
                 onUpstreamLaunched: {
-                    Task { await viewModel.fetchConversations(isBackgroundPoll: false) }
+                    Task { await viewModel.fetchConversations(isBackgroundPoll: false, bypassETag: true) }
                 }
             )
             .presentationDragIndicator(.visible)
@@ -107,6 +107,28 @@ extension ConversationListView {
             )
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showSyncWarningTroubleshootSheet, onDismiss: {
+            syncWarningTroubleshootError = nil
+            if pendingOpenSettingsAfterSyncTroubleshoot {
+                pendingOpenSettingsAfterSyncTroubleshoot = false
+                showSettings = true
+            }
+        }) {
+            let resolvedRawErr = syncWarningTroubleshootError ?? viewModel.syncWarningRawError ?? ""
+            if !resolvedRawErr.isEmpty {
+                ErrorTroubleshootSheet(
+                    rawError: resolvedRawErr,
+                    onRetry: {
+                        Task { await viewModel.retrySync() }
+                    },
+                    onOpenSettings: {
+                        pendingOpenSettingsAfterSyncTroubleshoot = true
+                    }
+                )
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
         }
         .alert("重命名会话", isPresented: $showRenameAlert) {
             TextField("输入新标题", text: $renameText)
@@ -554,6 +576,15 @@ extension ConversationListView {
         }
         .onChange(of: settings.selectedQuotaBucket) { _, _ in
             viewModel.publishQuotaToWidget()
+        }
+        .onChange(of: viewModel.syncRetryFailureFeedback) { _, feedback in
+            guard let feedback else { return }
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            showCopyToast(
+                String(localized: "刷新失败：\(feedback.detail)"),
+                isWarning: true,
+                durationNs: 2_600_000_000
+            )
         }
         .sheet(isPresented: $shareInbox.showSheet, onDismiss: {
             if let item = pendingShareItem {

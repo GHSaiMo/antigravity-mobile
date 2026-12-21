@@ -244,10 +244,24 @@ public final class ConversationListViewModel {
     /// Briefly true (~1.1s) after a visible syncing/cached indicator completes cleanly (green "已同步" pill).
     public var showJustSyncedPill: Bool = false
     @ObservationIgnored var justSyncedDismissTask: Task<Void, Never>? = nil
+    public struct SyncRetryFailureFeedback: Equatable, Sendable {
+        public let id: UInt64
+        public let detail: String
+    }
+
     public var errorMessage: String? = nil
     /// Non-blocking calm notice shown when a refresh could not complete or Hub reports slow nodes
     /// while cached conversations are already on screen.
     public var syncWarningMessage: String? = nil
+    /// Concise localized failure reason displayed underneath `syncWarningMessage` for cached fallbacks.
+    public var syncWarningDetail: String? = nil
+    /// Raw diagnostic error string backing `ErrorTroubleshootSheet` when tapping the cached sync banner.
+    public var syncWarningRawError: String? = nil
+    /// Compact `HH:mm:ss` timestamp of the latest cached sync failure so retries visibly update.
+    public var syncWarningUpdatedAtText: String? = nil
+    /// Monotonic event emitted when an explicit user refresh (`retrySync` / `pullToRefresh`) fails while cached.
+    public var syncRetryFailureFeedback: SyncRetryFailureFeedback? = nil
+    @ObservationIgnored var syncRetryFailureFeedbackSeq: UInt64 = 0
     public var syncWarningCanLaunchUpstream: Bool = false
     public var syncWarningLaunchTarget: String? = nil
     public var isLaunchingUpstreamFromSyncWarning: Bool = false
@@ -263,6 +277,9 @@ public final class ConversationListViewModel {
         syncWarningLaunchTask?.cancel()
         syncWarningLaunchTask = nil
         syncWarningMessage = nil
+        syncWarningDetail = nil
+        syncWarningRawError = nil
+        syncWarningUpdatedAtText = nil
         syncWarningCanLaunchUpstream = false
         syncWarningLaunchTarget = nil
         isLaunchingUpstreamFromSyncWarning = false
@@ -283,13 +300,38 @@ public final class ConversationListViewModel {
     }
 
     @MainActor
-    func handleCachedSyncFailure(error: Error, startEpoch: UInt64) {
+    func handleCachedSyncFailure(error: Error, startEpoch: UInt64, isUserInitiated: Bool = false) {
+        let rawError = error.localizedDescription
+        let guide = ErrorDiagnostics.diagnose(message: rawError, action: "fetchConversations")
+        let explicitStatusCode: Int? = {
+            if case let APIError.serverError(code, _) = error {
+                return code
+            }
+            return nil
+        }()
+        let detail = ConversationListSyncPolicy.formatCachedSyncFailureDetail(
+            rawError: rawError,
+            guideTitle: guide.title,
+            isGenericCategory: guide.category == .generic,
+            statusCode: explicitStatusCode
+        )
         self.syncWarningMessage = String(localized: "已显示缓存")
+        self.syncWarningDetail = detail.isEmpty ? nil : detail
+        let trimmedRaw = rawError.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.syncWarningRawError = trimmedRaw.isEmpty ? nil : trimmedRaw
+        self.syncWarningUpdatedAtText = ConversationListSyncPolicy.formatFailureClockTime(Date())
+        if isUserInitiated {
+            syncRetryFailureFeedbackSeq &+= 1
+            let feedbackDetail = detail.isEmpty ? guide.title : detail
+            self.syncRetryFailureFeedback = SyncRetryFailureFeedback(
+                id: syncRetryFailureFeedbackSeq,
+                detail: feedbackDetail
+            )
+        }
         guard settings.isPaired, !settings.isDemoMode else {
             resetSyncWarningLaunchOnly()
             return
         }
-        let guide = ErrorDiagnostics.diagnose(message: error.localizedDescription, action: "fetchConversations")
         let reason = (guide.upstreamReason ?? "").lowercased()
         let isLaunchableReason = guide.category == .upstreamNotConnected && (reason.isEmpty || reason == "antigravity_not_running")
         guard isLaunchableReason else {
@@ -311,7 +353,8 @@ public final class ConversationListViewModel {
             guard GatewayRuntimeState.shared.epoch == startEpoch, self.syncWarningMessage != nil else { return }
             if cap.alreadyConnected {
                 self.clearSyncWarning()
-                await self.fetchConversations(isBackgroundPoll: false)
+                self.conversationsListETag = nil
+                await self.fetchConversations(isBackgroundPoll: false, bypassETag: true)
             } else if cap.canLaunch {
                 self.syncWarningCanLaunchUpstream = true
                 self.syncWarningLaunchTarget = cap.target ?? self.syncWarningLaunchTarget
@@ -345,7 +388,7 @@ public final class ConversationListViewModel {
                 self.clearSyncWarning()
                 self.eventsClient.reconnect(onlyIfStarted: true)
                 self.conversationsListETag = nil
-                await self.fetchConversations(isBackgroundPoll: false)
+                await self.fetchConversations(isBackgroundPoll: false, bypassETag: true)
             case .failed(let msg), .timedOut(let msg):
                 self.isLaunchingUpstreamFromSyncWarning = false
                 self.syncWarningLaunchStatusText = nil
@@ -368,8 +411,7 @@ public final class ConversationListViewModel {
         }
     }
     @ObservationIgnored var conversationsListETag: String? = nil
-    @ObservationIgnored var conversationsFetchSeq: UInt64 = 0
-    @ObservationIgnored var lastAppliedFetchSeq: UInt64 = 0
+    @ObservationIgnored var fetchCoordinator = ConversationListFetchCoordinator()
     @ObservationIgnored var lastNetworkFetchCommitAt: CFTimeInterval = 0
     
     public var quotaResponse: CockpitQuotaResponse? = nil

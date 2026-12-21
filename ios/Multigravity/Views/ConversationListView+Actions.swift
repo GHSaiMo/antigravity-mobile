@@ -84,6 +84,7 @@ extension ConversationListView {
         showSettings
             || showAccountQuota
             || showBackgroundTasksSheet
+            || showSyncWarningTroubleshootSheet
             || showNewConversation
             || showQRScanner
             || showManualInput
@@ -125,6 +126,12 @@ extension ConversationListView {
         if showSettings { showSettings = false; hadModal = true }
         if !excludingQuota && showAccountQuota { showAccountQuota = false; hadModal = true }
         if showBackgroundTasksSheet { showBackgroundTasksSheet = false; hadModal = true }
+        if showSyncWarningTroubleshootSheet {
+            pendingOpenSettingsAfterSyncTroubleshoot = false
+            syncWarningTroubleshootError = nil
+            showSyncWarningTroubleshootSheet = false
+            hadModal = true
+        }
         if !excludingNewConversation && showNewConversation {
             pendingCreatedConversation = nil
             showNewConversation = false

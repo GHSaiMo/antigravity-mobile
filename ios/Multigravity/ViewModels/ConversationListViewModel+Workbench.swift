@@ -1160,7 +1160,10 @@ extension ConversationListViewModel {
             eventsClient.reconnectIfStale()
         }
 
-        await fetchConversations(isBackgroundPoll: !conversations.isEmpty)
+        await fetchConversations(
+            isBackgroundPoll: !conversations.isEmpty,
+            bypassETag: syncWarningMessage != nil
+        )
         Task {
             await RoamingDraftSyncManager.shared.pullIncrementalIfPaired()
         }
@@ -1171,7 +1174,9 @@ extension ConversationListViewModel {
         guard settings.isPaired else { return }
         ConnectionManager.shared.ensureStarted()
         if !settings.isDemoMode {
-            let isLinkUnhealthy = !eventsClient.isConnected || eventsClient.linkState() != .connected
+            let isLinkUnhealthy = !eventsClient.isConnected
+                || eventsClient.linkState() != .connected
+                || syncWarningMessage != nil
             let switchedToLan = await ConnectionManager.shared.probeLanFastIfNeeded(
                 force: isLinkUnhealthy,
                 timeout: 0.65
@@ -1193,7 +1198,14 @@ extension ConversationListViewModel {
                 eventsClient.reconnectIfStale()
             }
         }
-        await fetchConversations(isBackgroundPoll: false)
+        // Manual pull-to-refresh always bypasses ETag so the user gets a guaranteed fresh snapshot.
+        conversationsListETag = nil
+        await fetchConversationsInternal(
+            isBackgroundPoll: false,
+            bypassETag: true,
+            isUserInitiated: true,
+            retryToken: nil
+        )
         Task {
             await RoamingDraftSyncManager.shared.pullIncrementalIfPaired(force: true)
         }

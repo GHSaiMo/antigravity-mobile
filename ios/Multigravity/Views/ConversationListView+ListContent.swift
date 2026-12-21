@@ -360,6 +360,8 @@ extension ConversationListView {
 
                 if let syncWarn = viewModel.syncWarningMessage, !syncWarn.isEmpty {
                     let showSyncLaunch = viewModel.syncWarningCanLaunchUpstream || viewModel.isLaunchingUpstreamFromSyncWarning
+                    let detailText = viewModel.syncWarningDetail?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    let canTroubleshoot = !(viewModel.syncWarningRawError ?? "").isEmpty
                     let launchTitle: String = {
                         if viewModel.isLaunchingUpstreamFromSyncWarning {
                             return viewModel.syncWarningLaunchStatusText
@@ -371,15 +373,39 @@ extension ConversationListView {
                             ? String(localized: "启动电脑端 Antigravity CLI")
                             : String(localized: "启动电脑端 Antigravity")
                     }()
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 8) {
-                            Image(systemName: "icloud.and.arrow.down")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                            Text(syncWarn)
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(.primary)
-                                .lineLimit(2)
+                            let headerContent = HStack(spacing: 6) {
+                                Image(systemName: "icloud.and.arrow.down")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(canTroubleshoot ? Color.orange : Color.secondary)
+                                Text(syncWarn)
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(2)
+                                if canTroubleshoot, let updatedAtText = viewModel.syncWarningUpdatedAtText, !updatedAtText.isEmpty {
+                                    Text(updatedAtText)
+                                        .font(.system(size: 11, weight: .regular))
+                                        .monospacedDigit()
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .fixedSize()
+                                        .contentTransition(.numericText())
+                                }
+                            }
+                            if canTroubleshoot {
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    syncWarningTroubleshootError = viewModel.syncWarningRawError
+                                    showSyncWarningTroubleshootSheet = true
+                                } label: {
+                                    headerContent
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            } else {
+                                headerContent
+                            }
                             Spacer(minLength: 4)
                             if !showSyncLaunch {
                                 Button {
@@ -409,6 +435,34 @@ extension ConversationListView {
                                     .foregroundStyle(.secondary)
                             }
                             .buttonStyle(.plain)
+                        }
+
+                        if !detailText.isEmpty || canTroubleshoot {
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                syncWarningTroubleshootError = viewModel.syncWarningRawError
+                                showSyncWarningTroubleshootSheet = true
+                            } label: {
+                                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                    if !detailText.isEmpty {
+                                        Text(detailText)
+                                            .font(.system(size: 11.5))
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(2)
+                                            .multilineTextAlignment(.leading)
+                                    }
+                                    Spacer(minLength: 4)
+                                    if canTroubleshoot {
+                                        Text(String(localized: "排查 ›"))
+                                            .font(.system(size: 11.5, weight: .semibold))
+                                            .foregroundStyle(.indigo)
+                                            .fixedSize()
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!canTroubleshoot)
                         }
 
                         if showSyncLaunch {

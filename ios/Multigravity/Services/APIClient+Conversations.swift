@@ -78,6 +78,11 @@ extension APIClient {
         do {
             (data, response) = try await transport.send(request: request)
         } catch {
+            if error is CancellationError || Task.isCancelled
+                || (error as? URLError)?.code == .cancelled
+                || ((error as NSError).domain == NSURLErrorDomain && (error as NSError).code == NSURLErrorCancelled) {
+                throw CancellationError()
+            }
             DiagnosticLogStore.shared.recordError(tag: "RPC", message: "GetAllCascadeTrajectories transport failed", error: error)
             throw APIError.networkError(error.localizedDescription)
         }

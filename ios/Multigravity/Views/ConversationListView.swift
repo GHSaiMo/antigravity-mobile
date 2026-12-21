@@ -35,6 +35,9 @@ public struct ConversationListView: View {
     @State var accountQuotaInitialTab = 0
     @State var showBackgroundTasksSheet = false
     @State var showArchivedModalSheet = false
+    @State var showSyncWarningTroubleshootSheet = false
+    @State var syncWarningTroubleshootError: String? = nil
+    @State var pendingOpenSettingsAfterSyncTroubleshoot = false
     @State var navigationPath: [ConversationItem] = []
     @State var shareInbox = ShareInbox.shared
     @State var pendingShareItem: ConversationItem? = nil
@@ -83,6 +86,7 @@ public struct ConversationListView: View {
     @State var showGatewayRemoveAlert = false
     @State var pendingAddGatewayAfterSettings = false
     @State var copyToastMessage: String? = nil
+    @State var copyToastIsWarning: Bool = false
     @State var copyToastTask: Task<Void, Never>? = nil
     @State var isExportingDiagnosticLogs: Bool = false
     @State var workspaceDrawer = WorkspaceDrawerController()
@@ -104,9 +108,10 @@ public struct ConversationListView: View {
         _ = SwipeActionAdjuster.activateOnce
     }
 
-    func showCopyToast(_ message: String, durationNs: UInt64 = 1_800_000_000) {
+    func showCopyToast(_ message: String, isWarning: Bool = false, durationNs: UInt64 = 1_800_000_000) {
         copyToastTask?.cancel()
         withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+            copyToastIsWarning = isWarning
             copyToastMessage = message
         }
         copyToastTask = Task {
@@ -115,6 +120,7 @@ public struct ConversationListView: View {
             await MainActor.run {
                 withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
                     copyToastMessage = nil
+                    copyToastIsWarning = false
                 }
             }
         }
@@ -365,22 +371,24 @@ public struct ConversationListView: View {
             if let toastText = copyToastMessage, gatewaySwitcher.switchBannerText == nil {
                 VStack {
                     HStack(spacing: 6) {
-                        Image(systemName: "checkmark.circle.fill")
+                        Image(systemName: copyToastIsWarning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(.green)
+                            .foregroundColor(copyToastIsWarning ? .orange : .green)
                         Text(toastText)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(.primary)
-                            .lineLimit(1)
+                            .lineLimit(copyToastIsWarning ? 2 : 1)
+                            .multilineTextAlignment(.leading)
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .background(.ultraThinMaterial, in: Capsule())
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .overlay(
-                        Capsule()
-                            .stroke(Color.primary.opacity(0.12), lineWidth: 0.8)
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(copyToastIsWarning ? Color.orange.opacity(0.28) : Color.primary.opacity(0.12), lineWidth: 0.8)
                     )
                     .shadow(color: Color.black.opacity(0.12), radius: 10, x: 0, y: 4)
+                    .padding(.horizontal, 16)
                     .padding(.top, 10)
                     Spacer()
                 }

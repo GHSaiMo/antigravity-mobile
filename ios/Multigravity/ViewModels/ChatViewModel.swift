@@ -1040,12 +1040,33 @@ public final class ChatViewModel {
     @ObservationIgnored var deferredCachedPillTask: Task<Void, Never>? = nil
 
     static func isCancellationError(_ error: Error) -> Bool {
-        if Task.isCancelled || error is CancellationError { return true }
-        if let urlErr = error as? URLError, urlErr.code == .cancelled { return true }
-        let nsErr = error as NSError
-        if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled { return true }
-        let desc = error.localizedDescription.lowercased()
-        return desc.contains("cancelled") || desc.contains("canceled") || desc.contains("已取消")
+        let isURLCancelled: Bool = {
+            if let urlErr = error as? URLError, urlErr.code == .cancelled { return true }
+            let nsErr = error as NSError
+            return nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled
+        }()
+        let isServerOrAppError: Bool
+        let rawNetworkMsg: String?
+        if let apiError = error as? APIError {
+            switch apiError {
+            case .networkError(let msg):
+                isServerOrAppError = false
+                rawNetworkMsg = msg
+            case .serverError, .upstreamNotConnected, .decodingError, .invalidURL:
+                isServerOrAppError = true
+                rawNetworkMsg = nil
+            }
+        } else {
+            isServerOrAppError = false
+            rawNetworkMsg = error.localizedDescription
+        }
+        return ConversationListSyncPolicy.isLocalCancellation(
+            taskCancelled: Task.isCancelled,
+            isCancellationErrorType: error is CancellationError,
+            isURLCancelledError: isURLCancelled,
+            isServerOrApplicationError: isServerOrAppError,
+            rawNetworkMessage: rawNetworkMsg
+        )
     }
 
     @MainActor

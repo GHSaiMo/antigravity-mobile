@@ -207,8 +207,10 @@ extension ConversationListViewModel {
         conversationsListETag = nil
         if syncWarningMessage != nil { clearSyncWarning(); didMutateAuxiliaryState = true }
         if errorMessage != nil { errorMessage = nil; didMutateAuxiliaryState = true }
-        if isSyncingLive { isSyncingLive = false; didMutateAuxiliaryState = true }
-        if isRetryingSync { isRetryingSync = false; didMutateAuxiliaryState = true }
+        if isSyncingLive && !fetchCoordinator.hasActiveFetch && !fetchCoordinator.isManualRetryActive {
+            isSyncingLive = false
+            didMutateAuxiliaryState = true
+        }
         let drafts = cacheManager.loadLocalDraftConversations()
         let draftIDs = Set(drafts.map(\.id))
         let nonDraft = applyMuteOverrides(
@@ -467,8 +469,7 @@ extension ConversationListViewModel {
 
         conversations = []
         conversationsListETag = nil
-        conversationsFetchSeq = 0
-        lastAppliedFetchSeq = 0
+        fetchCoordinator.reset()
         lastNetworkFetchCommitAt = 0
         serverArchivedCount = nil
         archivedPageItems = []
@@ -502,6 +503,9 @@ extension ConversationListViewModel {
 
         errorMessage = nil
         isLoading = false
+        isSyncingLive = false
+        isRetryingSync = false
+        syncRetryFailureFeedback = nil
         quotaResponse = nil
         tokenHistory = nil
         TokenHistoryCache.shared.clear()
@@ -554,13 +558,39 @@ extension ConversationListViewModel {
 
     @MainActor
     public func retrySync() async {
-        guard !isRetryingSync else { return }
+        guard settings.isPaired else { return }
+        guard let retryToken = fetchCoordinator.beginManualRetry() else { return }
         isRetryingSync = true
         isSyncingLive = true
-        defer { isRetryingSync = false }
-        _ = await ConnectionManager.shared.probeEndpoints()
+        let startEpoch = GatewayRuntimeState.shared.epoch
+        defer {
+            let end = fetchCoordinator.endManualRetry(token: retryToken)
+            if end.shouldClearRetrying {
+                isRetryingSync = false
+            }
+            if end.shouldClearSyncingLive {
+                isSyncingLive = false
+            }
+        }
+        if !settings.isDemoMode {
+            let before = normalizedCurrentRouteURL()
+            _ = await ConnectionManager.shared.probeEndpoints()
+            guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
+            let after = normalizedCurrentRouteURL()
+            if after != before {
+                lastNotifiedRouteURL = after
+                eventsClient.reconnect(onlyIfStarted: true)
+            } else {
+                eventsClient.reconnectIfStale()
+            }
+        }
         conversationsListETag = nil
-        await fetchConversations(isBackgroundPoll: false)
+        await fetchConversationsInternal(
+            isBackgroundPoll: false,
+            bypassETag: true,
+            isUserInitiated: true,
+            retryToken: retryToken
+        )
     }
 
     @MainActor
@@ -586,6 +616,21 @@ extension ConversationListViewModel {
 
     @MainActor
     public func fetchConversations(isBackgroundPoll: Bool = false, bypassETag: Bool = false) async {
+        await fetchConversationsInternal(
+            isBackgroundPoll: isBackgroundPoll,
+            bypassETag: bypassETag,
+            isUserInitiated: false,
+            retryToken: nil
+        )
+    }
+
+    @MainActor
+    func fetchConversationsInternal(
+        isBackgroundPoll: Bool = false,
+        bypassETag: Bool = false,
+        isUserInitiated: Bool = false,
+        retryToken: UInt64? = nil
+    ) async {
         if conversations.isEmpty {
             let drafts = cacheManager.loadLocalDraftConversations()
             let cached = cacheManager.loadConversations().filter { !$0.isSubagent && !$0.isDraft }
@@ -604,6 +649,12 @@ extension ConversationListViewModel {
         guard let url = settings.serverURL else {
             if conversations.isEmpty {
                 self.errorMessage = String(localized: "请在设置中配置有效的服务器地址")
+            } else if isUserInitiated {
+                self.handleCachedSyncFailure(
+                    error: APIError.invalidURL,
+                    startEpoch: GatewayRuntimeState.shared.epoch,
+                    isUserInitiated: true
+                )
             }
             return
         }
@@ -632,8 +683,7 @@ extension ConversationListViewModel {
         }
         
         let startEpoch = GatewayRuntimeState.shared.epoch
-        conversationsFetchSeq &+= 1
-        let fetchSeq = conversationsFetchSeq
+        let fetchSeq = fetchCoordinator.beginFetch()
         let fetchStartedAt = Date()
         let shouldSyncAuxPrefs = !isBackgroundPoll
             || Date().timeIntervalSince(lastAuxPrefsSyncAt) >= Self.backgroundAuxSyncMinInterval
@@ -645,33 +695,50 @@ extension ConversationListViewModel {
                     await self?.syncConversationOrderPrefsFromGateway(baseURL: url)
                 }
             }
+            let ifNoneMatch = ConversationListSyncPolicy.resolvedIfNoneMatch(
+                currentETag: conversationsListETag,
+                bypassETag: bypassETag,
+                hasCachedConversations: !conversations.isEmpty
+            )
             let fetchResult = try await apiClient.fetchConversationsConditional(
                 baseURL: url,
-                ifNoneMatch: (bypassETag || conversations.isEmpty) ? nil : conversationsListETag,
+                ifNoneMatch: ifNoneMatch,
                 excludeArchived: !settings.isDemoMode
             )
             guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
-            guard fetchSeq >= lastAppliedFetchSeq else { return }
+            let isNotModified: Bool = {
+                if case .notModified = fetchResult { return true }
+                return false
+            }()
+            let decision = fetchCoordinator.completeSuccess(
+                seq: fetchSeq,
+                isNotModified: isNotModified,
+                retryToken: retryToken
+            )
+            guard decision.shouldApply else {
+                if decision.shouldClearSyncingLive && self.isSyncingLive { self.isSyncingLive = false }
+                if decision.shouldClearRetrying && self.isRetryingSync { self.isRetryingSync = false }
+                if decision.shouldClearLoading && self.isLoading { self.isLoading = false }
+                return
+            }
             var didMutateAuxiliaryState = false
             let wasSyncVisible = self.isSyncingLive || self.isRetryingSync || self.syncWarningMessage != nil
-            if self.isSyncingLive { self.isSyncingLive = false; didMutateAuxiliaryState = true }
-            if self.isRetryingSync { self.isRetryingSync = false; didMutateAuxiliaryState = true }
+            if decision.shouldClearSyncingLive && self.isSyncingLive { self.isSyncingLive = false; didMutateAuxiliaryState = true }
+            if decision.shouldClearRetrying && self.isRetryingSync { self.isRetryingSync = false; didMutateAuxiliaryState = true }
             let items: [ConversationItem]
             switch fetchResult {
             case .notModified(let etag, let archivedCount):
-                lastAppliedFetchSeq = fetchSeq
                 if let etag { conversationsListETag = etag }
                 if let archivedCount, self.serverArchivedCount != archivedCount { self.serverArchivedCount = archivedCount }
                 if self.syncWarningMessage != nil { self.clearSyncWarning() }
                 if self.errorMessage != nil { self.errorMessage = nil }
-                if self.isLoading { self.isLoading = false }
+                if decision.shouldClearLoading && self.isLoading { self.isLoading = false }
                 self.triggerJustSyncedPillIfNeeded(wasVisible: wasSyncVisible)
                 if shouldSyncAuxPrefs {
                     refreshAuxiliaryHomeData(baseURL: settings.serverURL ?? url)
                 }
                 return
             case .loaded(let loadedItems, let etag, let partialNodes, let archivedCount):
-                lastAppliedFetchSeq = fetchSeq
                 conversationsListETag = etag
                 if let archivedCount {
                     if self.serverArchivedCount != archivedCount {
@@ -689,6 +756,9 @@ extension ConversationListViewModel {
                 if !partialNodes.isEmpty {
                     let msg = String(localized: "部分节点响应较慢（\(partialNodes.joined(separator: ", "))），列表可能不完整")
                     self.resetSyncWarningLaunchOnly()
+                    if self.syncWarningDetail != nil { self.syncWarningDetail = nil; didMutateAuxiliaryState = true }
+                    if self.syncWarningRawError != nil { self.syncWarningRawError = nil; didMutateAuxiliaryState = true }
+                    if self.syncWarningUpdatedAtText != nil { self.syncWarningUpdatedAtText = nil; didMutateAuxiliaryState = true }
                     if self.syncWarningMessage != msg { self.syncWarningMessage = msg; didMutateAuxiliaryState = true }
                 } else {
                     if self.syncWarningMessage != nil { self.clearSyncWarning(); didMutateAuxiliaryState = true }
@@ -736,7 +806,7 @@ extension ConversationListViewModel {
             let sorted = sortItems(drafts + nonDraftEnriched)
             let all = applyReorderBuffer(sorted: sorted, forceReorder: !isBackgroundPoll || bypassETag)
             let wasLoading = self.isLoading
-            if self.isLoading { self.isLoading = false }
+            if decision.shouldClearLoading && self.isLoading { self.isLoading = false }
             // Keep `conversations` in the same non-animated transaction when loading/sync/summary flags also changed
             // so `ConversationListView`'s NavigationStack never processes split animated + non-animated passes.
             updateConversationsWithAnimation(all, allowAnimation: !didMutateAuxiliaryState && !wasLoading)
@@ -753,9 +823,20 @@ extension ConversationListViewModel {
             }
         } catch {
             guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
-            // Auto-failover: if current endpoint failed, probe candidate endpoints and retry once with alternative
-            if let elected = await ConnectionManager.shared.probeEndpoints(),
+            if ChatViewModel.isCancellationError(error) {
+                let decision = fetchCoordinator.completeCancellation(seq: fetchSeq, retryToken: retryToken)
+                if decision.shouldClearLoading { self.isLoading = false }
+                if decision.shouldClearSyncingLive { self.isSyncingLive = false }
+                if decision.shouldClearRetrying { self.isRetryingSync = false }
+                return
+            }
+            var effectiveError: Error = error
+            // Auto-failover: if current endpoint failed for the latest fetch, probe candidate endpoints and retry once
+            if !settings.isDemoMode,
+               fetchCoordinator.shouldAttemptFailover(seq: fetchSeq),
+               let elected = await ConnectionManager.shared.probeEndpoints(),
                GatewayRuntimeState.shared.epoch == startEpoch,
+               fetchCoordinator.shouldAttemptFailover(seq: fetchSeq),
                let retryURL = URL(string: elected), retryURL != url {
                 do {
                     let retryStartedAt = Date()
@@ -765,8 +846,21 @@ extension ConversationListViewModel {
                         excludeArchived: !settings.isDemoMode
                     )
                     guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
-                    guard fetchSeq >= lastAppliedFetchSeq else { return }
-                    lastAppliedFetchSeq = fetchSeq
+                    let retryIsNotModified: Bool = {
+                        if case .notModified = retryResult { return true }
+                        return false
+                    }()
+                    let decision = fetchCoordinator.completeSuccess(
+                        seq: fetchSeq,
+                        isNotModified: retryIsNotModified,
+                        retryToken: retryToken
+                    )
+                    guard decision.shouldApply else {
+                        if decision.shouldClearSyncingLive && self.isSyncingLive { self.isSyncingLive = false }
+                        if decision.shouldClearRetrying && self.isRetryingSync { self.isRetryingSync = false }
+                        if decision.shouldClearLoading && self.isLoading { self.isLoading = false }
+                        return
+                    }
                     let items: [ConversationItem]
                     var retryPartialNodes: [String] = []
                     switch retryResult {
@@ -825,13 +919,16 @@ extension ConversationListViewModel {
                     GatewayProfileStore.shared.updateActiveSummary(from: nonDraftEnriched)
                     let all = drafts + nonDraftEnriched
                     let buffered = applyReorderBuffer(sorted: sortItems(all), forceReorder: !isBackgroundPoll || bypassETag)
-                    self.isLoading = false
                     let wasRetryVisible = self.isSyncingLive || self.isRetryingSync || self.syncWarningMessage != nil
-                    self.isSyncingLive = false
-                    self.isRetryingSync = false
+                    if decision.shouldClearLoading { self.isLoading = false }
+                    if decision.shouldClearSyncingLive { self.isSyncingLive = false }
+                    if decision.shouldClearRetrying { self.isRetryingSync = false }
                     self.errorMessage = nil
                     if !retryPartialNodes.isEmpty {
                         self.resetSyncWarningLaunchOnly()
+                        self.syncWarningDetail = nil
+                        self.syncWarningRawError = nil
+                        self.syncWarningUpdatedAtText = nil
                         self.syncWarningMessage = String(localized: "部分节点响应较慢（\(retryPartialNodes.joined(separator: ", "))），列表可能不完整")
                     } else {
                         self.clearSyncWarning()
@@ -850,24 +947,36 @@ extension ConversationListViewModel {
                     self.refreshAuxiliaryHomeData(baseURL: retryURL)
                     return
                 } catch {
-                    // Fallthrough to standard error handling
+                    effectiveError = error
                 }
             }
             guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
-            if ChatViewModel.isCancellationError(error) {
-                self.isLoading = false
-                self.isSyncingLive = false
-                self.isRetryingSync = false
+            if ChatViewModel.isCancellationError(effectiveError) {
+                let decision = fetchCoordinator.completeCancellation(seq: fetchSeq, retryToken: retryToken)
+                if decision.shouldClearLoading { self.isLoading = false }
+                if decision.shouldClearSyncingLive { self.isSyncingLive = false }
+                if decision.shouldClearRetrying { self.isRetryingSync = false }
                 return
             }
-            if conversations.isEmpty {
-                self.errorMessage = error.localizedDescription
-            } else {
-                self.handleCachedSyncFailure(error: error, startEpoch: startEpoch)
+            let decision = fetchCoordinator.completeFailure(
+                seq: fetchSeq,
+                isBackgroundPoll: isBackgroundPoll,
+                retryToken: retryToken
+            )
+            if decision.shouldSurfaceFailure {
+                if conversations.isEmpty {
+                    self.errorMessage = effectiveError.localizedDescription
+                } else {
+                    self.handleCachedSyncFailure(
+                        error: effectiveError,
+                        startEpoch: startEpoch,
+                        isUserInitiated: isUserInitiated
+                    )
+                }
             }
-            self.isLoading = false
-            self.isSyncingLive = false
-            self.isRetryingSync = false
+            if decision.shouldClearLoading { self.isLoading = false }
+            if decision.shouldClearSyncingLive { self.isSyncingLive = false }
+            if decision.shouldClearRetrying { self.isRetryingSync = false }
             return
         }
         
