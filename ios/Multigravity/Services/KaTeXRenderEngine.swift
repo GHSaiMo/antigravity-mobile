@@ -54,14 +54,14 @@ private final class RenderedMathCacheEntry: NSObject {
 /// cache hits decode synchronously on the first frame after app relaunch or memory pressure.
 private final class KaTeXDiskCache: @unchecked Sendable {
     private static let magic: [UInt8] = [0x4D, 0x47, 0x59, 0x4B] // "MGYK"
-    private static let formatVersion: UInt8 = 2
+    private static let formatVersion: UInt8 = 3
     private static let headerSize = 24
     private static let maxDiskBytes: Int64 = 32 * 1024 * 1024 // 32 MB ceiling
     private static let maxDiskFiles = 900
     private static let pruneInterval = 32
 
     private let directoryURL: URL?
-    private let legacyV1URL: URL?
+    private let legacyURLs: [URL]
     private let ioQueue = DispatchQueue(label: "com.multigravity.katex.diskcache", qos: .utility)
     private let indexLock = NSLock()
     private var knownHashes: Set<String> = []
@@ -72,18 +72,21 @@ private final class KaTeXDiskCache: @unchecked Sendable {
         let fm = FileManager.default
         if let cachesDir = fm.urls(for: .cachesDirectory, in: .userDomainMask).first {
             let root = cachesDir.appendingPathComponent("KaTeXFormulaCache", isDirectory: true)
-            let dir = root.appendingPathComponent("v2", isDirectory: true)
+            let dir = root.appendingPathComponent("v3", isDirectory: true)
             self.directoryURL = dir
-            self.legacyV1URL = root.appendingPathComponent("v1", isDirectory: true)
+            self.legacyURLs = [
+                root.appendingPathComponent("v1", isDirectory: true),
+                root.appendingPathComponent("v2", isDirectory: true)
+            ]
             ioQueue.async { [weak self] in
-                if let old = self?.legacyV1URL, FileManager.default.fileExists(atPath: old.path) {
+                for old in self?.legacyURLs ?? [] where FileManager.default.fileExists(atPath: old.path) {
                     try? FileManager.default.removeItem(at: old)
                 }
                 self?.loadIndexAndPruneIfNeeded()
             }
         } else {
             self.directoryURL = nil
-            self.legacyV1URL = nil
+            self.legacyURLs = []
             self.indexLoaded = true
         }
     }
@@ -331,7 +334,7 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
 
     nonisolated private let diskCache = KaTeXDiskCache()
 
-    private static let defaultStageSize = CGSize(width: 1200, height: 480)
+    private static let defaultStageSize = CGSize(width: 1200, height: 960)
     private static let idleTeardownNanoseconds: UInt64 = 45_000_000_000 // 45s foreground keep-alive
     private static let batchCoalesceNanoseconds: UInt64 = 6_000_000 // 6ms micro-batch window
     private static let maxBatchJobs = 16
@@ -792,7 +795,7 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
                 wv.frame = CGRect(x: 0, y: 0, width: requiredW, height: requiredH)
                 hostContainer?.frame = CGRect(x: 0, y: 0, width: requiredW, height: requiredH)
                 wv.layoutIfNeeded()
-                try? await Task.sleep(nanoseconds: 16_000_000)
+                _ = try? await wv.callAsyncJavaScript("return await window.waitForPaint();", arguments: [:], in: nil, contentWorld: .page)
             }
             wv.scrollView.contentOffset = .zero
 
@@ -803,29 +806,36 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
 
             let snapResult: (slicedCGs: [(Int, CGImage?)], snapScale: CGFloat)?
             if let batchSnap = try? await wv.takeSnapshot(configuration: snapConfig),
-               let batchCG = batchSnap.cgImage {
+               let batchCG = batchSnap.cgImage,
+               batchCG.width > 0, batchCG.height > 0 {
                 let snapScale = batchSnap.scale
                 let scaleX = CGFloat(batchCG.width) / snapW
                 let scaleY = CGFloat(batchCG.height) / snapH
-                let rectsSnapshot = validRects
+                let expectedHeightPx = snapH * scaleX
+                let aspectValid = abs(CGFloat(batchCG.height) - expectedHeightPx) <= max(4.0, scaleX * 2.0)
+                if aspectValid {
+                    let rectsSnapshot = validRects
 
-                let slicedCGs: [(Int, CGImage?)] = await Task.detached(priority: .userInitiated) {
-                    rectsSnapshot.map { r in
-                        autoreleasepool {
-                            let px = max(0, floor(r.left * scaleX))
-                            let py = max(0, floor(r.top * scaleY))
-                            let pw = min(CGFloat(batchCG.width) - px, ceil(r.width * scaleX))
-                            let ph = min(CGFloat(batchCG.height) - py, ceil(r.height * scaleY))
-                            guard pw >= 2, ph >= 2,
-                                  let cropped = batchCG.cropping(to: CGRect(x: px, y: py, width: pw, height: ph)),
-                                  let masked = Self.extractTemplateAlphaMaskCG(fromWhiteBgCG: cropped) else {
-                                return (r.index, nil)
+                    let slicedCGs: [(Int, CGImage?)] = await Task.detached(priority: .userInitiated) {
+                        rectsSnapshot.map { r in
+                            autoreleasepool {
+                                let px = max(0, floor(r.left * scaleX))
+                                let py = max(0, floor(r.top * scaleY))
+                                let pw = min(CGFloat(batchCG.width) - px, ceil(r.width * scaleX))
+                                let ph = min(CGFloat(batchCG.height) - py, ceil(r.height * scaleY))
+                                guard pw >= 2, ph >= 2,
+                                      let cropped = batchCG.cropping(to: CGRect(x: px, y: py, width: pw, height: ph)),
+                                      let masked = Self.extractTemplateAlphaMaskCG(fromWhiteBgCG: cropped) else {
+                                    return (r.index, nil)
+                                }
+                                return (r.index, masked)
                             }
-                            return (r.index, masked)
                         }
-                    }
-                }.value
-                snapResult = (slicedCGs, snapScale)
+                    }.value
+                    snapResult = (slicedCGs, snapScale)
+                } else {
+                    snapResult = nil
+                }
             } else {
                 snapResult = nil
             }
@@ -915,7 +925,7 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
             wv.frame = CGRect(x: 0, y: 0, width: requiredW, height: requiredH)
             hostContainer?.frame = CGRect(x: 0, y: 0, width: requiredW, height: requiredH)
             wv.layoutIfNeeded()
-            try? await Task.sleep(nanoseconds: 16_000_000)
+            _ = try? await wv.callAsyncJavaScript("return await window.waitForPaint();", arguments: [:], in: nil, contentWorld: .page)
         }
         wv.scrollView.contentOffset = .zero
 
@@ -1313,6 +1323,15 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
             });
           }
         }
+
+        window.waitForPaint = async function() {
+          await new Promise(function(resolve) {
+            requestAnimationFrame(function() {
+              requestAnimationFrame(resolve);
+            });
+          });
+          return true;
+        };
 
         window.setStageBg = async function(bgHex) {
           document.documentElement.style.background = bgHex || '#FFFFFF';
