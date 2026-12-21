@@ -21,6 +21,7 @@ import (
 
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/securefile"
 )
 
 const (
@@ -642,9 +643,6 @@ func (s *aiAssistPrefsStore) saveLocked() error {
 	if s.path == "" {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
-		return err
-	}
 	s.pruneSlotProfilesLocked()
 	var keysCopy map[string]string
 	if len(s.customAPIKeys) > 0 {
@@ -669,7 +667,7 @@ func (s *aiAssistPrefsStore) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomicSync(s.path, append(data, '\n'), 0o600)
+	return securefile.WriteFileAtomic(s.path, append(data, '\n'))
 }
 
 func (s *aiAssistPrefsStore) ensureLoadedLocked() {
@@ -703,6 +701,9 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 		slog.Warn("[AIAssist] Failed to read ai_assist_prefs.json; keeping defaults in memory and blocking writes until resolved", "path", wantPath, "err", err)
 		s.loadErr = fmt.Errorf("failed to read ai_assist_prefs.json: %w", err)
 		return
+	}
+	if err := securefile.Restrict(wantPath); err != nil && !os.IsNotExist(err) {
+		slog.Warn("[AIAssist] Failed to enforce private permissions on ai_assist_prefs.json", "path", wantPath, "err", err)
 	}
 	var disk struct {
 		EngineSchemaVersion int `json:"engineSchemaVersion,omitempty"`
