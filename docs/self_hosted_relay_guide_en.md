@@ -57,9 +57,60 @@ Your Computer (mgy gateway) ──▶ Local Antigravity IDE / CLI
 
 ## 2. Part 1: Set Up Your Relay Server (VPS)
 
-### 2.1 Build the `mgy-relay` Static Binary
+### 2.0 Quick Start with Pre-Built Docker Image (Recommended)
 
-GitHub Releases currently prebuild only the desktop gateway (`mgy`), so build `mgy-relay` from source as a standalone static Go binary (~7 MB, zero runtime dependencies). You can cross-compile on your local computer and upload it to your VPS, or build directly on the VPS:
+Official multi-architecture images (`linux/amd64`, `linux/arm64`) are published to GitHub Container Registry on every release:
+
+- **Image**: `ghcr.io/ghsaimo/mgy-relay` (`:latest`, `:vX.Y.Z`, `:X.Y` for stable; `:beta` for pre-releases)
+- **Container defaults**: minimal non-root `scratch` image (`65532:65532`), built-in `HEALTHCHECK` (`mgy-relay healthcheck`), plain HTTP listener on `:8443` (ready to sit behind Caddy / Nginx / Traefik).
+
+1. Generate a 256-bit signing secret:
+   ```bash
+   openssl rand -hex 32
+   ```
+
+2. Create a `docker-compose.yml`:
+   ```yaml
+   services:
+     mgy-relay:
+       image: ghcr.io/ghsaimo/mgy-relay:latest
+       container_name: mgy-relay
+       restart: unless-stopped
+       ports:
+         # Expose on loopback when terminating TLS with Caddy / Nginx / Traefik on the host
+         - "127.0.0.1:8443:8443"
+       environment:
+         # Replace with the 64-char hex secret generated above
+         MGY_RELAY_SIGNING_SECRET: "replace_with_your_64_hex_secret"
+         # Control hostname (must differ from your tunnel hostname)
+         MGY_RELAY_CONTROL_HOSTS: "ctl.example.com"
+         # Allowed tunnel domain suffix (MUST override default .jiuge.space; empty allows any non-reserved domain)
+         MGY_RELAY_ALLOWED_SUFFIXES: ".example.com"
+         # Optional: to terminate TLS directly without a reverse proxy, mount certs and set:
+         # MGY_RELAY_TLS_CERT: "/certs/fullchain.pem"
+         # MGY_RELAY_TLS_KEY: "/certs/privkey.pem"
+         # (and map "443:8443" in ports)
+   ```
+
+3. Start the relay and mint an offline gateway token (no Cloudflare Worker needed):
+   ```bash
+   docker compose up -d
+
+   docker compose run --rm mgy-relay token \
+     --domain dev.example.com \
+     --endpoint wss://ctl.example.com/_mgy_tunnel
+   ```
+
+4. Configure HTTPS via Caddy / Nginx pointing to `127.0.0.1:8443` (see [Section 2.3](#23-configure-https-choose-one)), verify with `curl -s https://ctl.example.com/healthz`, and continue to [Part 2](#3-part-2-configure-the-desktop-gateway-mgy).
+   - **Upgrading later**: `docker compose pull && docker compose up -d`
+
+> Prefer running a bare-metal `systemd` binary without Docker? Follow Sections **2.1 – 2.6** below.
+
+---
+
+### 2.1 Build the `mgy-relay` Static Binary (Without Docker)
+
+If you prefer a bare-metal deployment without Docker, build `mgy-relay` from source as a standalone static Go binary (~7 MB, zero runtime dependencies). You can cross-compile on your local computer and upload it to your VPS, or build directly on the VPS:
 
 ```bash
 git clone https://github.com/GHSaiMo/antigravity-mobile.git

@@ -1,0 +1,52 @@
+# syntax=docker/dockerfile:1
+
+FROM --platform=$BUILDPLATFORM golang:1.26-bookworm AS builder
+
+ARG TARGETOS=linux
+ARG TARGETARCH
+ARG VERSION=
+
+WORKDIR /src
+
+# Download Go modules first for optimal Docker layer caching.
+COPY go.mod go.sum ./
+RUN go mod download
+
+# Copy only the Go packages needed to compile cmd/relay.
+COPY cmd/relay ./cmd/relay
+COPY internal/relay ./internal/relay
+COPY internal/pushrelay ./internal/pushrelay
+
+RUN CGO_ENABLED=0 GOOS="${TARGETOS:-linux}" GOARCH="${TARGETARCH:-$(go env GOARCH)}" \
+    go build -trimpath \
+    -ldflags="-s -w -X 'main.BuildVersion=${VERSION}'" \
+    -o /out/mgy-relay ./cmd/relay && \
+    printf 'nonroot:x:65532:65532:nonroot:/:/sbin/nologin\n' > /out/passwd
+
+FROM scratch
+
+LABEL org.opencontainers.image.title="mgy-relay" \
+      org.opencontainers.image.description="Multigravity Zero-Knowledge E2EE Reverse Relay" \
+      org.opencontainers.image.url="https://multigravity.app" \
+      org.opencontainers.image.source="https://github.com/GHSaiMo/antigravity-mobile" \
+      org.opencontainers.image.licenses="MIT"
+
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=builder /out/passwd /etc/passwd
+COPY --from=builder /out/mgy-relay /mgy-relay
+
+# Container-friendly defaults: unprivileged plain-HTTP listener behind Caddy/Nginx/Traefik.
+# Mount TLS certs and set MGY_RELAY_TLS_CERT / MGY_RELAY_TLS_KEY to enable native TLS.
+ENV MGY_RELAY_LISTEN=":8443" \
+    MGY_RELAY_TLS_CERT="" \
+    MGY_RELAY_TLS_KEY="" \
+    GOMEMLIMIT="450MiB"
+
+EXPOSE 8443
+
+USER 65532:65532
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+    CMD ["/mgy-relay", "healthcheck"]
+
+ENTRYPOINT ["/mgy-relay"]

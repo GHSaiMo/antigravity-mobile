@@ -57,9 +57,59 @@
 
 ## 2. 第一部分：配置自己的中继服务器（VPS）
 
-### 2.1 编译 `mgy-relay` 单文件二进制
+### 2.0 使用官方预构建 Docker 镜像快速部署（推荐）
 
-目前 GitHub Release 仅预打包了电脑端 `mgy`，中继服务端 `mgy-relay` 需要从源码编译（Go 静态编译，产物约 7 MB，零外部依赖）。你可以在**自己电脑上交叉编译后上传到 VPS**，也可以直接在 VPS 上编译：
+每次发版均会自动构建并推送多架构（`linux/amd64`、`linux/arm64`）官方镜像至 GitHub Container Registry，免去手工配置 Go 环境编译，后续升级只需一条命令：
+
+- **镜像地址**：`ghcr.io/ghsaimo/mgy-relay`（正式版标签 `:latest`、`:vX.Y.Z`、`:X.Y`；测试版标签 `:beta`）
+- **容器默认配置**：极简无 Root `scratch` 镜像（UID `65532`），内置 `HEALTHCHECK`（`mgy-relay healthcheck`），默认纯 HTTP 监听 `:8443`（开箱对接 Caddy / Nginx / Traefik 反代）。
+
+1. 生成一把 256-bit 随机签名密钥：
+   ```bash
+   openssl rand -hex 32
+   ```
+
+2. 新建 `docker-compose.yml`：
+   ```yaml
+   services:
+     mgy-relay:
+       image: ghcr.io/ghsaimo/mgy-relay:latest
+       container_name: mgy-relay
+       restart: unless-stopped
+       ports:
+         # 由宿主机 Caddy / Nginx / Traefik 终止 HTTPS 时，仅绑定本机回环即可
+         - "127.0.0.1:8443:8443"
+       environment:
+         # 替换为上面生成的 64 位随机十六进制密钥
+         MGY_RELAY_SIGNING_SECRET: "替换成你的64位随机密钥"
+         # 控制域名（与隧道域名必须不同）
+         MGY_RELAY_CONTROL_HOSTS: "ctl.example.com"
+         # 允许接入的隧道域名后缀（务必覆盖默认值 .jiuge.space；留空允许任意非保留域名）
+         MGY_RELAY_ALLOWED_SUFFIXES: ".example.com"
+         # 可选：若不经过反代、由容器直接终止 TLS，可挂载证书并取消下面注释（同时将端口改为 "443:8443"）：
+         # MGY_RELAY_TLS_CERT: "/certs/fullchain.pem"
+         # MGY_RELAY_TLS_KEY: "/certs/privkey.pem"
+   ```
+
+3. 启动服务并直接用容器签发离线网关 Token（免 Worker）：
+   ```bash
+   docker compose up -d
+
+   docker compose run --rm mgy-relay token \
+     --domain dev.example.com \
+     --endpoint wss://ctl.example.com/_mgy_tunnel
+   ```
+
+4. 参考下方 [第 2.3 节](#23-配置-https二选一) 配置 Caddy / Nginx 反代指向 `127.0.0.1:8443`，用 `curl -s https://ctl.example.com/healthz` 确认返回正常后，即可直接跳至 [第二部分](#3-第二部分配置电脑端网关mgy) 配置电脑端。
+   - **后续一键升级**：`docker compose pull && docker compose up -d`
+
+> 如果偏好不使用 Docker、在宿主机直接用 `systemd` 跑单二进制，请按下方 **2.1 – 2.6 节**操作。
+
+---
+
+### 2.1 编译 `mgy-relay` 单文件二进制（非 Docker 裸机部署）
+
+如果不使用 Docker，也可以从源码编译中继服务端 `mgy-relay`（Go 静态编译，产物约 7 MB，零外部依赖）。你可以在**自己电脑上交叉编译后上传到 VPS**，也可以直接在 VPS 上编译：
 
 ```bash
 git clone https://github.com/GHSaiMo/antigravity-mobile.git

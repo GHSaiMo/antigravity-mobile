@@ -23,6 +23,9 @@ import (
 	"antigravity-mobile/internal/relay"
 )
 
+// BuildVersion is optionally injected at build time via -ldflags "-X main.BuildVersion=...".
+var BuildVersion = ""
+
 func main() {
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
@@ -32,15 +35,25 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "healthcheck":
+			if err := runHealthcheckCmd(os.Args[2:], os.Stdout, os.Stderr); err != nil {
+				fmt.Fprintf(os.Stderr, "healthcheck failed: %v\n", err)
+				os.Exit(1)
+			}
+			return
+		case "version", "-v", "--version":
+			printVersion(os.Stdout)
+			return
 		case "help", "-h", "--help":
 			printUsage(os.Stdout)
 			return
 		}
 	}
 
+	defaultCert, defaultKey := resolveTLSPathsFromEnv()
 	listenAddr := flag.String("listen", envOrDefault("MGY_RELAY_LISTEN", ":443"), "HTTPS listen address")
-	tlsCert := flag.String("tls-cert", envOrDefault("MGY_RELAY_TLS_CERT", "/etc/mgy-relay/origin.crt"), "TLS certificate path (empty for plain HTTP)")
-	tlsKey := flag.String("tls-key", envOrDefault("MGY_RELAY_TLS_KEY", "/etc/mgy-relay/origin.key"), "TLS private key path")
+	tlsCert := flag.String("tls-cert", defaultCert, "TLS certificate path (empty for plain HTTP)")
+	tlsKey := flag.String("tls-key", defaultKey, "TLS private key path")
 	controlHosts := flag.String("control-hosts", envOrDefault("MGY_RELAY_CONTROL_HOSTS", "relay.jiuge.space"), "Comma-separated control hostnames")
 	allowedSuffixes := flag.String("allowed-suffixes", envOrDefaultAllowEmpty("MGY_RELAY_ALLOWED_SUFFIXES", ".jiuge.space"), "Comma-separated allowed tunnel domain suffixes (empty allows any non-reserved domain)")
 	reservedHosts := flag.String("reserved-hosts", strings.TrimSpace(os.Getenv("MGY_RELAY_RESERVED_HOSTS")), "Comma-separated additional reserved hostnames forbidden as user tunnels")
@@ -241,15 +254,27 @@ func main() {
 	logger.Info("mgy-relay stopped cleanly")
 }
 
+func printVersion(w io.Writer) {
+	if v := strings.TrimSpace(BuildVersion); v != "" {
+		fmt.Fprintf(w, "mgy-relay %s (relay-protocol %s)\n", v, relay.RelayVersion)
+		return
+	}
+	fmt.Fprintf(w, "mgy-relay %s\n", relay.RelayVersion)
+}
+
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, `mgy-relay - Multigravity Zero-Knowledge E2EE Reverse Relay
 
 Usage:
   mgy-relay [server flags]
   mgy-relay token --domain <host> [--secret <secret>] [--endpoint <wss-url>] [--json]
+  mgy-relay healthcheck [--url <http(s)-url>] [--timeout <duration>]
+  mgy-relay version
 
 Subcommands:
   token (sign-token)  Issue an offline signed mgyr1 token for BYO-Relay self-hosting (no Worker needed)
+  healthcheck         Probe local /healthz endpoint (for Docker/orchestrator HEALTHCHECK)
+  version             Print relay build and protocol version
 
 Server Flags:
   -listen            HTTPS/HTTP listen address (default ":443", env: MGY_RELAY_LISTEN)
@@ -371,6 +396,94 @@ func runTokenCmd(args []string, stdout, stderr io.Writer) error {
 	fmt.Fprintf(stderr, "MGY_CUSTOM_RELAY_ENDPOINT=%s\n", ep)
 	fmt.Fprintf(stderr, "MGY_CUSTOM_RELAY_TOKEN=%s\n", tok)
 	fmt.Fprintf(stderr, "MGY_CUSTOM_RELAY_PUBLIC_URL=%s\n", publicURL)
+	return nil
+}
+
+func resolveTLSPathsFromEnv() (string, string) {
+	return envOrDefaultAllowEmpty("MGY_RELAY_TLS_CERT", "/etc/mgy-relay/origin.crt"),
+		envOrDefaultAllowEmpty("MGY_RELAY_TLS_KEY", "/etc/mgy-relay/origin.key")
+}
+
+func defaultHealthcheckURL(listenAddr string, useTLS bool) (string, error) {
+	addr := strings.TrimSpace(listenAddr)
+	if addr == "" {
+		addr = ":443"
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "", fmt.Errorf("invalid listen address %q: %w", addr, err)
+	}
+	if port == "" {
+		return "", fmt.Errorf("listen address %q missing port", addr)
+	}
+	probeHost := strings.TrimSpace(host)
+	switch probeHost {
+	case "", "0.0.0.0", "*", "::":
+		probeHost = "127.0.0.1"
+	}
+	scheme := "http"
+	if useTLS {
+		scheme = "https"
+	}
+	return fmt.Sprintf("%s://%s/healthz", scheme, net.JoinHostPort(probeHost, port)), nil
+}
+
+func runHealthcheckCmd(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("healthcheck", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	targetURL := fs.String("url", "", "Optional explicit /healthz URL to probe")
+	timeout := fs.Duration("timeout", 3*time.Second, "Healthcheck request timeout")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	probeURL := strings.TrimSpace(*targetURL)
+	autoDerived := false
+	if probeURL == "" {
+		certPath, keyPath := resolveTLSPathsFromEnv()
+		useTLS := certPath != "" && keyPath != ""
+		var err error
+		probeURL, err = defaultHealthcheckURL(envOrDefault("MGY_RELAY_LISTEN", ":443"), useTLS)
+		if err != nil {
+			return err
+		}
+		autoDerived = true
+	}
+
+	tr := &http.Transport{
+		Proxy: nil,
+	}
+	if strings.HasPrefix(strings.ToLower(probeURL), "https://") && autoDerived {
+		// Local container healthcheck connects to loopback/IP while the server certificate covers public hostnames.
+		tr.TLSClientConfig = &tls.Config{
+			MinVersion:         tls.VersionTLS12,
+			InsecureSkipVerify: true, //nolint:gosec // loopback self-probe only
+		}
+	}
+	defer tr.CloseIdleConnections()
+
+	client := &http.Client{
+		Timeout:   *timeout,
+		Transport: tr,
+	}
+	resp, err := client.Get(probeURL)
+	if err != nil {
+		return fmt.Errorf("GET %s: %w", probeURL, err)
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("GET %s returned HTTP %d: %s", probeURL, resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var payload struct {
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil || payload.Status != "ok" {
+		return fmt.Errorf("GET %s returned unexpected payload: %s", probeURL, strings.TrimSpace(string(body)))
+	}
+	fmt.Fprintf(stdout, "ok (%s)\n", probeURL)
 	return nil
 }
 

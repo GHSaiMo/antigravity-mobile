@@ -57,9 +57,59 @@ Bilgisayarınız (mgy gateway) ──▶ Yerel Antigravity IDE / CLI
 
 ## 2. Bölüm 1: Relay Sunucunuzu (VPS) Kurun
 
-### 2.1 `mgy-relay` Statik İkili Dosyasını Derleyin
+### 2.0 Önceden Derlenmiş Docker İmajı ile Hızlı Başlangıç (Önerilen)
 
-GitHub Releases şu anda yalnızca masaüstü gateway'ini (`mgy`) önceden derlenmiş sunar; bu yüzden `mgy-relay`'i kaynak koddan bağımsız statik bir Go ikilisi olarak derleyin (~7 MB, sıfır çalışma zamanı bağımlılığı). Yerel bilgisayarınızda çapraz derleyip VPS'inize yükleyebilir veya doğrudan VPS üzerinde derleyebilirsiniz:
+Her sürümde çoklu mimari (`linux/amd64`, `linux/arm64`) resmi Docker imajları GitHub Container Registry üzerinde yayımlanır:
+
+- **İmaj**: `ghcr.io/ghsaimo/mgy-relay` (kararlı sürümler için `:latest`, `:vX.Y.Z`, `:X.Y`; ön sürümler için `:beta`)
+- **Konteyner varsayılanları**: minimal root-olmayan `scratch` imajı (`65532:65532`), yerleşik `HEALTHCHECK` (`mgy-relay healthcheck`), Caddy / Nginx / Traefik arkasında doğrudan kullanıma hazır `:8443` düz HTTP dinleyicisi.
+
+1. 256 bitlik rastgele bir imzalama sırrı üretin:
+   ```bash
+   openssl rand -hex 32
+   ```
+
+2. Bir `docker-compose.yml` dosyası oluşturun:
+   ```yaml
+   services:
+     mgy-relay:
+       image: ghcr.io/ghsaimo/mgy-relay:latest
+       container_name: mgy-relay
+       restart: unless-stopped
+       ports:
+         # TLS sonlandırmayı sunucudaki Caddy / Nginx / Traefik ile yapıyorsanız yalnızca loopback'e bağlayın
+         - "127.0.0.1:8443:8443"
+       environment:
+         # Yukarıda üretilen 64 karakterli hex sırrı buraya yazın
+         MGY_RELAY_SIGNING_SECRET: "replace_with_your_64_hex_secret"
+         # Kontrol alan adı (tünel alan adınızdan farklı olmalıdır)
+         MGY_RELAY_CONTROL_HOSTS: "ctl.example.com"
+         # İzin verilen tünel alan adı soneki (varsayılan .jiuge.space değerini MUTLAKA değiştirin; ayrılmamış tüm alan adlarına izin vermek için boş bırakın)
+         MGY_RELAY_ALLOWED_SUFFIXES: ".example.com"
+         # İsteğe bağlı: ters proxy olmadan doğrudan TLS sonlandırmak için sertifikaları bağlayıp bunları ayarlayın (ve ports olarak "443:8443" kullanın):
+         # MGY_RELAY_TLS_CERT: "/certs/fullchain.pem"
+         # MGY_RELAY_TLS_KEY: "/certs/privkey.pem"
+   ```
+
+3. Relay'i başlatın ve çevrimdışı gateway token'ı üretin (Cloudflare Worker gerekmez):
+   ```bash
+   docker compose up -d
+
+   docker compose run --rm mgy-relay token \
+     --domain dev.example.com \
+     --endpoint wss://ctl.example.com/_mgy_tunnel
+   ```
+
+4. [Bölüm 2.3](#23-https-yapılandırması-birini-seçin)'teki gibi Caddy / Nginx ters proxy'sini `127.0.0.1:8443` adresine yönlendirin, `curl -s https://ctl.example.com/healthz` ile doğrulayın ve [Bölüm 2](#3-bölüm-2-masaüstü-gatewayini-mgy-yapılandırın)'ye geçin.
+   - **Sonradan güncelleme**: `docker compose pull && docker compose up -d`
+
+> Docker kullanmadan `systemd` ile tek ikili dosya çalıştırmayı tercih ediyorsanız aşağıdaki **2.1 – 2.6** bölümlerini izleyin.
+
+---
+
+### 2.1 `mgy-relay` Statik İkili Dosyasını Derleyin (Docker Olmadan)
+
+Docker kullanmadan doğrudan sunucu kurulumunu tercih ediyorsanız `mgy-relay`'i kaynak koddan bağımsız statik bir Go ikilisi olarak derleyin (~7 MB, sıfır çalışma zamanı bağımlılığı). Yerel bilgisayarınızda çapraz derleyip VPS'inize yükleyebilir veya doğrudan VPS üzerinde derleyebilirsiniz:
 
 ```bash
 git clone https://github.com/GHSaiMo/antigravity-mobile.git

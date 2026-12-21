@@ -738,3 +738,92 @@ jobs:
           fi
           chmod +x scripts/update-winget-pkgs.sh
           ./scripts/update-winget-pkgs.sh "$TAG_NAME" release-checksums/checksums.txt
+
+  # ============================================================================
+  # 7. 构建并推送 mgy-relay 多架构 Docker 镜像至 GHCR (linux/amd64 & linux/arm64)
+  # ============================================================================
+  publish-relay-image:
+    name: Publish mgy-relay Docker Image (GHCR)
+    needs: [resolve-meta, publish-release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Resolve GHCR Image Tags & OCI Labels
+        id: docker-meta
+        env:
+          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_FULL: ${{ github.repository }}
+          GIT_SHA: ${{ github.sha }}
+          VERSION_TAG: ${{ needs.resolve-meta.outputs.version_tag }}
+          VERSION_NUM: ${{ needs.resolve-meta.outputs.version_num }}
+          IS_PRERELEASE: ${{ needs.resolve-meta.outputs.is_prerelease }}
+        run: |
+          set -euo pipefail
+          OWNER_LC="$(printf '%s' "$REPO_OWNER" | tr '[:upper:]' '[:lower:]')"
+          IMAGE="ghcr.io/${OWNER_LC}/mgy-relay"
+          CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+          TAGS=(
+            "${IMAGE}:${VERSION_TAG}"
+            "${IMAGE}:${VERSION_NUM}"
+          )
+
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            # Rolling pre-release builds never overwrite :latest or stable minor tags.
+            TAGS+=("${IMAGE}:beta")
+          else
+            MAJOR_MINOR="$(printf '%s' "$VERSION_NUM" | sed -nE 's/^([0-9]+\.[0-9]+)\.[0-9]+$/\1/p')"
+            if [ -n "$MAJOR_MINOR" ]; then
+              TAGS+=("${IMAGE}:${MAJOR_MINOR}")
+            fi
+            TAGS+=("${IMAGE}:latest")
+          fi
+
+          {
+            echo "image=${IMAGE}"
+            echo "tags<<EOF"
+            printf '%s\n' "${TAGS[@]}"
+            echo "EOF"
+            echo "labels<<EOF"
+            echo "org.opencontainers.image.title=mgy-relay"
+            echo "org.opencontainers.image.description=Multigravity Zero-Knowledge E2EE Reverse Relay"
+            echo "org.opencontainers.image.url=https://multigravity.app"
+            echo "org.opencontainers.image.source=https://github.com/${REPO_FULL}"
+            echo "org.opencontainers.image.version=${VERSION_NUM}"
+            echo "org.opencontainers.image.revision=${GIT_SHA}"
+            echo "org.opencontainers.image.created=${CREATED}"
+            echo "org.opencontainers.image.licenses=MIT"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "✅ Resolved GHCR tags for ${VERSION_TAG} (prerelease=${IS_PRERELEASE}):"
+          printf '  - %s\n' "${TAGS[@]}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and Push Multi-Arch mgy-relay Image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile.relay
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.docker-meta.outputs.tags }}
+          labels: ${{ steps.docker-meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ needs.resolve-meta.outputs.version_num }}
+          cache-from: type=gha,scope=mgy-relay
+          cache-to: type=gha,mode=max,scope=mgy-relay

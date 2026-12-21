@@ -1,0 +1,37 @@
+# VCS, CI, and local secrets (never ship into Docker build context)
+.git
+.github
+.env
+.env.*
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+
+# Private docs, agent instructions, and non-relay assets
+AGENTS.md
+private-docs/
+ios/
+android/
+images/
+design/
+docs/
+web/
+skills/
+integrations/
+tests/
+scripts/
+
+# Local build outputs and logs
+bin/
+dist/
+build/
+logs/
+gateway
+*.apk
+*.ipa
+*.tar.gz
+*.zip
+*.log
+README*.md

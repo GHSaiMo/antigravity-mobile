@@ -20,6 +20,7 @@ jobs:
       android: ${{ steps.filter.outputs.android }}
       ios: ${{ steps.filter.outputs.ios }}
       go_windows: ${{ steps.filter.outputs.go_windows }}
+      relay_docker: ${{ steps.filter.outputs.relay_docker }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -39,6 +40,7 @@ jobs:
             echo "android=$1" >> "$GITHUB_OUTPUT"
             echo "ios=$1" >> "$GITHUB_OUTPUT"
             echo "go_windows=$1" >> "$GITHUB_OUTPUT"
+            echo "relay_docker=$1" >> "$GITHUB_OUTPUT"
           }
 
           CHANGED=""
@@ -85,6 +87,7 @@ jobs:
           ANDROID=false
           IOS=false
           GO_WINDOWS=false
+          RELAY_DOCKER=false
 
           if grep -Eq '^(android/|\.github/workflows/ci\.yml$)' <<< "$CHANGED"; then
             ANDROID=true
@@ -95,11 +98,15 @@ jobs:
           if grep -Eq '^(cmd/|internal/|web/|go\.(mod|sum)$|\.gitattributes$|\.github/workflows/ci\.yml$)' <<< "$CHANGED"; then
             GO_WINDOWS=true
           fi
+          if grep -Eq '^(Dockerfile\.relay$|\.dockerignore$|cmd/relay/|internal/relay/|internal/pushrelay/|go\.(mod|sum)$|\.github/workflows/ci\.yml$)' <<< "$CHANGED"; then
+            RELAY_DOCKER=true
+          fi
 
           echo "android=${ANDROID}" >> "$GITHUB_OUTPUT"
           echo "ios=${IOS}" >> "$GITHUB_OUTPUT"
           echo "go_windows=${GO_WINDOWS}" >> "$GITHUB_OUTPUT"
-          echo "Decision -> android=${ANDROID}, ios=${IOS}, go_windows=${GO_WINDOWS}"
+          echo "relay_docker=${RELAY_DOCKER}" >> "$GITHUB_OUTPUT"
+          echo "Decision -> android=${ANDROID}, ios=${IOS}, go_windows=${GO_WINDOWS}, relay_docker=${RELAY_DOCKER}"
 
   build:
     runs-on: ubuntu-latest
@@ -240,3 +247,78 @@ jobs:
             -scheme Multigravity \
             -destination 'generic/platform=iOS' \
             build CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
+
+  relay-docker:
+    needs: [changes]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Skip mgy-relay Docker build (no relay/Docker changes)
+        if: needs.changes.outputs.relay_docker != 'true'
+        run: echo "No relay or Dockerfile.relay files changed; skipping Docker verification."
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: needs.changes.outputs.relay_docker == 'true'
+
+      - name: Set up Docker Buildx
+        if: needs.changes.outputs.relay_docker == 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Verify multi-arch Dockerfile.relay build (amd64 & arm64, no push)
+        if: needs.changes.outputs.relay_docker == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile.relay
+          platforms: linux/amd64,linux/arm64
+          push: false
+          build-args: |
+            VERSION=0.0.0-ci
+          cache-from: type=gha,scope=mgy-relay-ci
+          cache-to: type=gha,mode=max,scope=mgy-relay-ci
+
+      - name: Load linux/amd64 image for runtime smoke test
+        if: needs.changes.outputs.relay_docker == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Dockerfile.relay
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: mgy-relay:ci-test
+          build-args: |
+            VERSION=0.0.0-ci
+          cache-from: type=gha,scope=mgy-relay-ci
+
+      - name: Smoke test mgy-relay container (version, token, plain-HTTP healthcheck)
+        if: needs.changes.outputs.relay_docker == 'true'
+        run: |
+          set -euo pipefail
+          VER_OUT="$(docker run --rm mgy-relay:ci-test version)"
+          echo "version: ${VER_OUT}"
+          grep -Fq "0.0.0-ci" <<< "$VER_OUT"
+
+          TOK_OUT="$(docker run --rm mgy-relay:ci-test token \
+            --domain dev.example.com \
+            --secret ci-test-secret-0123456789 \
+            --endpoint wss://ctl.example.com/_mgy_tunnel \
+            --json)"
+          grep -Fq '"token": "mgyr1.' <<< "$TOK_OUT"
+
+          CID="$(docker run -d --rm \
+            -e MGY_RELAY_SIGNING_SECRET=ci-test-secret-0123456789 \
+            -e MGY_RELAY_CONTROL_HOSTS=ctl.example.com \
+            -e MGY_RELAY_ALLOWED_SUFFIXES=.example.com \
+            mgy-relay:ci-test)"
+          trap 'docker rm -f "$CID" >/dev/null 2>&1 || true' EXIT
+
+          for i in $(seq 1 15); do
+            if docker exec "$CID" /mgy-relay healthcheck; then
+              echo "✅ Container healthcheck passed"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          docker logs "$CID" || true
+          echo "❌ Container healthcheck did not become ready in time" >&2
+          exit 1

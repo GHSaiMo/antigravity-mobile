@@ -57,9 +57,59 @@ Multigravity の外出先リモート通信を**すべてご自身のサーバ�
 
 ## 2. パート 1：自前リレーサーバー（VPS）の構築
 
-### 2.1 `mgy-relay` 単体バイナリをビルドする
+### 2.0 公式ビルド済み Docker イメージでクイックスタート（おすすめ）
 
-現在 GitHub Releases で配布されているバイナリは PC 向け `mgy` のみのため、リレー本体 `mgy-relay` はソースから静的ビルドします（約 7 MB、外部依存なし）。手元の PC でクロスコンパイルして VPS に転送しても、VPS 上で直接ビルドしても構いません：
+リリースごとにマルチアーキテクチャ（`linux/amd64`、`linux/arm64`）の公式イメージが GitHub Container Registry へ公開されます。Go 環境の構築やソースビルドは不要で、アップデートも 1 コマンドで完了します：
+
+- **イメージ**：`ghcr.io/ghsaimo/mgy-relay`（安定版 `:latest` / `:vX.Y.Z` / `:X.Y`、プレリリース `:beta`）
+- **コンテナ既定設定**：極小非 root `scratch` イメージ（UID `65532`）、`HEALTHCHECK` 内蔵（`mgy-relay healthcheck`）、Caddy / Nginx / Traefik の背後でそのまま動く平文 HTTP `:8443` 待ち受け。
+
+1. 256-bit のランダムな署名シークレットを生成します：
+   ```bash
+   openssl rand -hex 32
+   ```
+
+2. `docker-compose.yml` を作成します：
+   ```yaml
+   services:
+     mgy-relay:
+       image: ghcr.io/ghsaimo/mgy-relay:latest
+       container_name: mgy-relay
+       restart: unless-stopped
+       ports:
+         # ホストの Caddy / Nginx / Traefik で TLS 終端する場合はループバックのみ公開
+         - "127.0.0.1:8443:8443"
+       environment:
+         # 上で生成した 64 文字の 16 進シークレットに置き換えてください
+         MGY_RELAY_SIGNING_SECRET: "replace_with_your_64_hex_secret"
+         # 制御ドメイン（トンネルドメインとは別にする）
+         MGY_RELAY_CONTROL_HOSTS: "ctl.example.com"
+         # 許可するトンネルドメインのサフィックス（デフォルト .jiuge.space を必ず上書き；空で非予約ドメイン全般を許可）
+         MGY_RELAY_ALLOWED_SUFFIXES: ".example.com"
+         # 任意：リバースプロキシを使わず直接 TLS 終端する場合は証明書をマウントし以下を設定（ports は "443:8443"）：
+         # MGY_RELAY_TLS_CERT: "/certs/fullchain.pem"
+         # MGY_RELAY_TLS_KEY: "/certs/privkey.pem"
+   ```
+
+3. リレーを起動し、コンテナからオフラインゲートウェイトークンを発行します（Worker 不要）：
+   ```bash
+   docker compose up -d
+
+   docker compose run --rm mgy-relay token \
+     --domain dev.example.com \
+     --endpoint wss://ctl.example.com/_mgy_tunnel
+   ```
+
+4. [2.3 節](#23-https-の設定どちらか一方を選択) を参考に Caddy / Nginx から `127.0.0.1:8443` へ転送するよう設定し、`curl -s https://ctl.example.com/healthz` で疎通確認できたら [パート 2](#3-パート-2pc-側ゲートウェイmgyの設定) へ進んでください。
+   - **アップデート**：`docker compose pull && docker compose up -d`
+
+> Docker を使わず `systemd` で単体バイナリを運用したい場合は、以下の **2.1 ～ 2.6 節**を進めてください。
+
+---
+
+### 2.1 `mgy-relay` 単体バイナリをビルドする（Docker なし）
+
+Docker を使わずにベアメタルで運用したい場合は、リレー本体 `mgy-relay` をソースから静的ビルドします（約 7 MB、外部依存なし）。手元の PC でクロスコンパイルして VPS に転送しても、VPS 上で直接ビルドしても構いません：
 
 ```bash
 git clone https://github.com/GHSaiMo/antigravity-mobile.git

@@ -57,9 +57,59 @@
 
 ## 2. 第一部分：設定自己的中繼伺服器（VPS）
 
-### 2.1 編譯 `mgy-relay` 單一執行檔
+### 2.0 使用官方預先建置 Docker 映像快速部署（推薦）
 
-目前 GitHub Release 僅預先打包電腦端 `mgy`，中繼伺服端 `mgy-relay` 需從原始碼編譯（Go 靜態編譯約 7 MB，零外部依賴）。你可在**本機交叉編譯後上傳至 VPS**，或直接在 VPS 上編譯：
+每次發版皆會自動建置並推送多架構（`linux/amd64`、`linux/arm64`）官方映像至 GitHub Container Registry，免除手動建置 Go 環境編譯，後續升級也只需一行指令：
+
+- **映像位址**：`ghcr.io/ghsaimo/mgy-relay`（正式版標籤 `:latest`、`:vX.Y.Z`、`:X.Y`；測試版標籤 `:beta`）
+- **容器預設配置**：極簡無 Root `scratch` 映像（UID `65532`），內建 `HEALTHCHECK`（`mgy-relay healthcheck`），預設純 HTTP 監聽 `:8443`（開箱銜接 Caddy / Nginx / Traefik 反向代理）。
+
+1. 產生一組 256-bit 隨機簽章密鑰：
+   ```bash
+   openssl rand -hex 32
+   ```
+
+2. 建立 `docker-compose.yml`：
+   ```yaml
+   services:
+     mgy-relay:
+       image: ghcr.io/ghsaimo/mgy-relay:latest
+       container_name: mgy-relay
+       restart: unless-stopped
+       ports:
+         # 由主機 Caddy / Nginx / Traefik 終止 HTTPS 時，僅綁定本機迴路即可
+         - "127.0.0.1:8443:8443"
+       environment:
+         # 替換為上面產生的 64 位隨機十六進位密鑰
+         MGY_RELAY_SIGNING_SECRET: "替換成你的64位隨機密鑰"
+         # 控制網域（必須與隧道網域不同）
+         MGY_RELAY_CONTROL_HOSTS: "ctl.example.com"
+         # 允許接入的隧道網域後綴（務必覆蓋預設值 .jiuge.space；留空則允許任意非保留網域）
+         MGY_RELAY_ALLOWED_SUFFIXES: ".example.com"
+         # 選填：若不經反代而由容器直接終止 TLS，可掛載憑證並啟用下方設定（並將 ports 改為 "443:8443"）：
+         # MGY_RELAY_TLS_CERT: "/certs/fullchain.pem"
+         # MGY_RELAY_TLS_KEY: "/certs/privkey.pem"
+   ```
+
+3. 啟動服務並直接透過容器簽發離線閘道 Token（免 Worker）：
+   ```bash
+   docker compose up -d
+
+   docker compose run --rm mgy-relay token \
+     --domain dev.example.com \
+     --endpoint wss://ctl.example.com/_mgy_tunnel
+   ```
+
+4. 參考下方 [第 2.3 節](#23-設定-https二選一) 設定 Caddy / Nginx 反向代理指向 `127.0.0.1:8443`，以 `curl -s https://ctl.example.com/healthz` 確認就緒後，即可直接跳至 [第二部分](#3-第二部分設定電腦端閘道mgy)。
+   - **後續一鍵升級**：`docker compose pull && docker compose up -d`
+
+> 若偏好不使用 Docker、直接在主機以 `systemd` 執行單一執行檔，請依下方 **2.1 – 2.6 節**操作。
+
+---
+
+### 2.1 編譯 `mgy-relay` 單一執行檔（非 Docker 裸機部署）
+
+若不使用 Docker，亦可從原始碼編譯中繼伺服端 `mgy-relay`（Go 靜態編譯約 7 MB，零外部依賴）。你可在**本機交叉編譯後上傳至 VPS**，或直接在 VPS 上編譯：
 
 ```bash
 git clone https://github.com/GHSaiMo/antigravity-mobile.git

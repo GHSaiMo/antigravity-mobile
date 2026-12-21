@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -183,5 +184,163 @@ func TestHostDispatchResetsDeadlinesAfterPush(t *testing.T) {
 
 	if len(rwBody.readDeadlines) < 2 || rwBody.readDeadlines[len(rwBody.readDeadlines)-1].IsZero() {
 		t.Fatalf("expected body-bearing read deadline to stay bounded for drain, got %v", rwBody.readDeadlines)
+	}
+}
+
+func TestResolveTLSPathsFromEnv(t *testing.T) {
+	t.Run("unset keeps legacy defaults", func(t *testing.T) {
+		t.Setenv("MGY_RELAY_TLS_CERT", "")
+		t.Setenv("MGY_RELAY_TLS_KEY", "")
+		// t.Setenv sets the key; unset explicitly so LookupEnv returns false.
+		if err := unsetEnvForTest(t, "MGY_RELAY_TLS_CERT"); err != nil {
+			t.Fatal(err)
+		}
+		if err := unsetEnvForTest(t, "MGY_RELAY_TLS_KEY"); err != nil {
+			t.Fatal(err)
+		}
+		cert, key := resolveTLSPathsFromEnv()
+		if cert != "/etc/mgy-relay/origin.crt" || key != "/etc/mgy-relay/origin.key" {
+			t.Fatalf("unset defaults = (%q, %q), want (/etc/mgy-relay/origin.crt, /etc/mgy-relay/origin.key)", cert, key)
+		}
+	})
+
+	t.Run("explicit empty disables TLS for reverse proxy plain HTTP", func(t *testing.T) {
+		t.Setenv("MGY_RELAY_TLS_CERT", "")
+		t.Setenv("MGY_RELAY_TLS_KEY", "")
+		cert, key := resolveTLSPathsFromEnv()
+		if cert != "" || key != "" {
+			t.Fatalf("explicit empty = (%q, %q), want empty strings", cert, key)
+		}
+		_, useTLS, err := buildServerTLSConfig(cert, key, "", "", nil)
+		if err != nil {
+			t.Fatalf("buildServerTLSConfig failed: %v", err)
+		}
+		if useTLS {
+			t.Fatal("expected useTLS=false when MGY_RELAY_TLS_CERT/KEY are explicitly empty")
+		}
+	})
+
+	t.Run("custom paths preserved", func(t *testing.T) {
+		t.Setenv("MGY_RELAY_TLS_CERT", " /certs/fullchain.pem ")
+		t.Setenv("MGY_RELAY_TLS_KEY", " /certs/privkey.pem ")
+		cert, key := resolveTLSPathsFromEnv()
+		if cert != "/certs/fullchain.pem" || key != "/certs/privkey.pem" {
+			t.Fatalf("custom = (%q, %q)", cert, key)
+		}
+	})
+}
+
+func unsetEnvForTest(t *testing.T, key string) error {
+	t.Helper()
+	t.Setenv(key, "")
+	return os.Unsetenv(key)
+}
+
+func TestDefaultHealthcheckURL(t *testing.T) {
+	cases := []struct {
+		listen  string
+		useTLS  bool
+		want    string
+		wantErr bool
+	}{
+		{":8443", false, "http://127.0.0.1:8443/healthz", false},
+		{"0.0.0.0:8443", false, "http://127.0.0.1:8443/healthz", false},
+		{"127.0.0.1:9000", false, "http://127.0.0.1:9000/healthz", false},
+		{"[::]:8443", false, "http://127.0.0.1:8443/healthz", false},
+		{"[::1]:8443", false, "http://[::1]:8443/healthz", false},
+		{":443", true, "https://127.0.0.1:443/healthz", false},
+		{"", true, "https://127.0.0.1:443/healthz", false},
+		{"not-a-hostport", false, "", true},
+	}
+	for _, tc := range cases {
+		got, err := defaultHealthcheckURL(tc.listen, tc.useTLS)
+		if tc.wantErr {
+			if err == nil {
+				t.Errorf("defaultHealthcheckURL(%q, %v) succeeded (%q), want error", tc.listen, tc.useTLS, got)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("defaultHealthcheckURL(%q, %v) error = %v", tc.listen, tc.useTLS, err)
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("defaultHealthcheckURL(%q, %v) = %q, want %q", tc.listen, tc.useTLS, got, tc.want)
+		}
+	}
+}
+
+func TestRunHealthcheckCmd(t *testing.T) {
+	t.Run("healthy plain HTTP via env listen", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/healthz" {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"status":"ok","service":"mgy-relay"}`))
+		}))
+		defer srv.Close()
+
+		t.Setenv("MGY_RELAY_LISTEN", srv.Listener.Addr().String())
+		t.Setenv("MGY_RELAY_TLS_CERT", "")
+		t.Setenv("MGY_RELAY_TLS_KEY", "")
+
+		var out, errBuf bytes.Buffer
+		if err := runHealthcheckCmd(nil, &out, &errBuf); err != nil {
+			t.Fatalf("runHealthcheckCmd failed: %v", err)
+		}
+		if !strings.Contains(out.String(), "ok") {
+			t.Fatalf("unexpected stdout: %q", out.String())
+		}
+	})
+
+	t.Run("healthy self-signed TLS via env listen", func(t *testing.T) {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"status":"ok"}`))
+		}))
+		defer srv.Close()
+
+		t.Setenv("MGY_RELAY_LISTEN", srv.Listener.Addr().String())
+		t.Setenv("MGY_RELAY_TLS_CERT", "/dummy/cert.pem")
+		t.Setenv("MGY_RELAY_TLS_KEY", "/dummy/key.pem")
+
+		var out, errBuf bytes.Buffer
+		if err := runHealthcheckCmd(nil, &out, &errBuf); err != nil {
+			t.Fatalf("runHealthcheckCmd TLS failed: %v", err)
+		}
+	})
+
+	t.Run("unhealthy non-200 fails", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"status":"degraded"}`))
+		}))
+		defer srv.Close()
+
+		var out, errBuf bytes.Buffer
+		if err := runHealthcheckCmd([]string{"--url", srv.URL + "/healthz"}, &out, &errBuf); err == nil {
+			t.Fatal("expected error for HTTP 503")
+		}
+	})
+}
+
+func TestPrintVersion(t *testing.T) {
+	orig := BuildVersion
+	t.Cleanup(func() { BuildVersion = orig })
+
+	BuildVersion = ""
+	var buf bytes.Buffer
+	printVersion(&buf)
+	if !strings.Contains(buf.String(), relay.RelayVersion) {
+		t.Fatalf("default version output = %q, want %q", buf.String(), relay.RelayVersion)
+	}
+
+	buf.Reset()
+	BuildVersion = "1.3.9"
+	printVersion(&buf)
+	if !strings.Contains(buf.String(), "1.3.9") || !strings.Contains(buf.String(), relay.RelayVersion) {
+		t.Fatalf("injected version output = %q", buf.String())
 	}
 }
