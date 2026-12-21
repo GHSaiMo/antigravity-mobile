@@ -1727,6 +1727,7 @@ func (p *Proxy) writeUpstreamConversationTitle(ctx context.Context, cascadeID, t
 		return fmt.Errorf("UpdateConversationAnnotations HTTP %d: %s", status, strings.TrimSpace(string(raw)))
 	}
 	setCachedCascadeTitle(cascadeID, title)
+	p.SuppressDesktopFocus(AntiReflectionDuration)
 	writeAnnotationTitleInDir(p.resolveAntigravityHomeDir(), cascadeID, title)
 	if port, _ := p.ActiveUpstream(); port > 0 {
 		p.summariesHub.PatchEntryTitle(port, cascadeID, title)

@@ -3804,6 +3804,229 @@ func TestTitleTranslator_BackgroundWatcherSnapshotFallback(t *testing.T) {
 	}
 }
 
+func TestIsDesktopDiskTitleUserEdit(t *testing.T) {
+	longSummary := "Investigating Very Long Conversation Summary Title That Exceeds Thirty Six Runes For Mobile Sidebar"
+	cases := []struct {
+		name            string
+		diskTitle       string
+		upstreamSummary string
+		want            bool
+	}{
+		{
+			name:            "auto-persisted title matches upstream summary",
+			diskTitle:       "Check Issue 184",
+			upstreamSummary: "Check Issue 184",
+			want:            false,
+		},
+		{
+			name:            "disk title matches sanitized upstream summary",
+			diskTitle:       SanitizeTitle(longSummary),
+			upstreamSummary: longSummary,
+			want:            false,
+		},
+		{
+			name:            "disk title is auto-truncated prefix of upstream summary",
+			diskTitle:       "Investigating Very Long Conversation...",
+			upstreamSummary: longSummary,
+			want:            false,
+		},
+		{
+			name:            "disk pbtxt arrives before upstream summary",
+			diskTitle:       "Check Issue 184",
+			upstreamSummary: "",
+			want:            false,
+		},
+		{
+			name:            "placeholder disk title is ignored",
+			diskTitle:       "Untitled",
+			upstreamSummary: "Check Issue 184",
+			want:            false,
+		},
+		{
+			name:            "placeholder upstream summary does not trigger user edit",
+			diskTitle:       "Check Issue 184",
+			upstreamSummary: "New Chat",
+			want:            false,
+		},
+		{
+			name:            "manual desktop rename diverges from upstream summary",
+			diskTitle:       "My Custom English Title",
+			upstreamSummary: "Auto Generated Summary",
+			want:            true,
+		},
+		{
+			name:            "manual desktop rename to another English title",
+			diskTitle:       "Issue 184 Followup",
+			upstreamSummary: "Check Issue 184",
+			want:            true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isDesktopDiskTitleUserEdit(tc.diskTitle, tc.upstreamSummary); got != tc.want {
+				t.Fatalf("isDesktopDiskTitleUserEdit(%q, %q) = %v, want %v", tc.diskTitle, tc.upstreamSummary, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTitleTranslator_DesktopWatcherAutoPersistedPbtxtDoesNotBlockAutoTranslate(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	home := testutil.TempHome(t)
+	ClearNewestAnnotationCache()
+
+	oldDebounce := titleTranslateDebounce
+	titleTranslateDebounce = 140 * time.Millisecond
+	t.Cleanup(func() { titleTranslateDebounce = oldDebounce })
+
+	annDir := filepath.Join(home, ".gemini", "antigravity", "annotations")
+	if err := os.MkdirAll(annDir, 0o700); err != nil {
+		t.Fatalf("mkdir annotations: %v", err)
+	}
+
+	const (
+		autoCID      = "conv-ag242-auto"
+		diskFirstCID = "conv-ag242-disk-first"
+		renamedCID   = "conv-ag242-desktop-renamed"
+	)
+	t.Cleanup(func() {
+		for _, cid := range []string{autoCID, diskFirstCID, renamedCID} {
+			invalidateAnnotationCache(cid)
+			setCachedCascadeTitle(cid, "")
+		}
+	})
+
+	p := NewProxy(inspector.NewInspector(time.Second))
+	t.Cleanup(p.Shutdown)
+
+	enableReq := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs",
+		strings.NewReader(`{"engineMode":"builtin","titleTranslateEnabled":true,"titleTranslateLang":"zh-Hans","titleTranslateLangName":"Simplified Chinese"}`))
+	enableRec := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(enableRec, enableReq)
+	if enableRec.Code != http.StatusOK {
+		t.Fatalf("enable prefs status = %d: %s", enableRec.Code, enableRec.Body.String())
+	}
+
+	var mu sync.Mutex
+	written := map[string]string{}
+	writeCh := make(chan string, 8)
+	p.titleWriteHook = func(ctx context.Context, cascadeID, title string) error {
+		mu.Lock()
+		written[cascadeID] = title
+		mu.Unlock()
+		writeCh <- cascadeID
+		return nil
+	}
+
+	translateMap := map[string]string{
+		"Check Issue 184":          "检查 Issue 184",
+		"Debug Windows Title Sync": "调试 Windows 标题同步",
+	}
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		if idx := strings.Index(prompt, "Input JSON:\n"); idx >= 0 {
+			var items []struct {
+				ID    string `json:"id"`
+				Title string `json:"title"`
+			}
+			if err := json.Unmarshal([]byte(strings.TrimSpace(prompt[idx+len("Input JSON:\n"):])), &items); err == nil {
+				out := make(map[string]string, len(items))
+				for _, it := range items {
+					if tr, ok := translateMap[it.Title]; ok {
+						out[it.ID] = tr
+					} else {
+						out[it.ID] = "误翻标题"
+					}
+				}
+				b, _ := json.Marshal(out)
+				return string(b), nil
+			}
+		}
+		for src, tr := range translateMap {
+			if strings.Contains(prompt, src) {
+				return tr, nil
+			}
+		}
+		return "误翻标题", nil
+	}
+
+	// Start real Desktop annotations watcher polling much faster than titleTranslateDebounce
+	// so scanPass() is guaranteed to observe every .pbtxt write BEFORE debounce fires.
+	watchCtx, watchCancel := context.WithCancel(context.Background())
+	defer watchCancel()
+	go p.startDesktopFocusWatcherWithInterval(watchCtx, 15*time.Millisecond)
+	time.Sleep(45 * time.Millisecond)
+
+	futureStr := time.Now().Add(5 * time.Second).UTC().Format(time.RFC3339Nano)
+
+	// Scenario B setup: Desktop writes auto-generated .pbtxt slightly BEFORE Jetbox summary arrives.
+	diskFirstPath := filepath.Join(annDir, diskFirstCID+".pbtxt")
+	if err := os.WriteFile(diskFirstPath, []byte("title:\"Debug Windows Title Sync\" last_user_view_time:{seconds:1797838851 nanos:0}\n"), 0o600); err != nil {
+		t.Fatalf("write disk-first pbtxt: %v", err)
+	}
+	time.Sleep(45 * time.Millisecond) // Let watcher scan diskFirstCID while LookupSummaryRaw is empty.
+
+	// Scenario A & C setup: Jetbox delivers summaries for autoCID, diskFirstCID, and renamedCID.
+	p.applyReactiveSummaryUpdates(41234, "tok", map[string]json.RawMessage{
+		autoCID:      json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_RUNNING","summary":"Check Issue 184","annotations":{"title":"Check Issue 184"},"createdTime":%q,"lastModifiedTime":%q}`, futureStr, futureStr)),
+		diskFirstCID: json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Debug Windows Title Sync","annotations":{"title":"Debug Windows Title Sync"},"createdTime":%q,"lastModifiedTime":%q}`, futureStr, futureStr)),
+		renamedCID:   json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Auto Generated Summary","createdTime":%q,"lastModifiedTime":%q}`, futureStr, futureStr)),
+	}, false)
+
+	// Inside the 140ms debounce window:
+	// 1. Antigravity 2.42+ auto-persists title:"Check Issue 184" + last_user_view_time to autoCID.pbtxt.
+	autoPath := filepath.Join(annDir, autoCID+".pbtxt")
+	if err := os.WriteFile(autoPath, []byte("title:\"Check Issue 184\" last_user_view_time:{seconds:1797838851 nanos:570000000} marked_as_unread:false\n"), 0o600); err != nil {
+		t.Fatalf("write auto pbtxt: %v", err)
+	}
+	// 2. User genuinely manually renames renamedCID on Desktop to a different English title.
+	renamedPath := filepath.Join(annDir, renamedCID+".pbtxt")
+	if err := os.WriteFile(renamedPath, []byte("title:\"My Custom English Name\" last_user_view_time:{seconds:1797838852 nanos:0}\n"), 0o600); err != nil {
+		t.Fatalf("write renamed pbtxt: %v", err)
+	}
+	// Bump view timestamp on autoCID again inside the debounce window to verify view-only updates never poison handled.
+	time.Sleep(35 * time.Millisecond)
+	if err := os.WriteFile(autoPath, []byte("title:\"Check Issue 184\" last_user_view_time:{seconds:1797838859 nanos:123000000} marked_as_unread:false\n"), 0o600); err != nil {
+		t.Fatalf("update auto pbtxt view time: %v", err)
+	}
+
+	gotIDs := map[string]bool{}
+	deadline := time.After(3 * time.Second)
+	for len(gotIDs) < 2 {
+		select {
+		case cid := <-writeCh:
+			gotIDs[cid] = true
+		case <-deadline:
+			mu.Lock()
+			t.Fatalf("timed out waiting for auto-translations; written=%+v", written)
+			mu.Unlock()
+		}
+	}
+
+	// Give any stray timers a moment to settle and also verify subsequent client list fetch
+	// never overwrites renamedCID.
+	p.MaybeAutoTranslateSummaries(map[string]map[string]interface{}{
+		renamedCID: {
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"summary":          "Auto Generated Summary",
+			"createdTime":      futureStr,
+			"lastModifiedTime": futureStr,
+		},
+	})
+	time.Sleep(200 * time.Millisecond)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if written[autoCID] != "检查 Issue 184" {
+		t.Fatalf("expected %s translated to %q, got %+v", autoCID, "检查 Issue 184", written)
+	}
+	if written[diskFirstCID] != "调试 Windows 标题同步" {
+		t.Fatalf("expected %s translated to %q, got %+v", diskFirstCID, "调试 Windows 标题同步", written)
+	}
+	if _, overwritten := written[renamedCID]; overwritten {
+		t.Fatalf("expected manual Desktop rename %s NOT to be overwritten, got %+v", renamedCID, written)
+	}
+}
+
 func TestAIAssistSaveAndTest_Readable429AndAuthErrors(t *testing.T) {
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
 	t.Setenv("MGY_ALLOW_LOCALHOST_AI_ASSIST", "1")
