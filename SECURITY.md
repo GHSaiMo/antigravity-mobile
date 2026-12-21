@@ -175,7 +175,7 @@ Implemented across Go (`internal/e2ee/`), iOS (`CryptoKit`), Android (`JCA`), an
 
 ### 3.1 Gateway Host (`~/.multigravity/`, directory mode `0700`)
 
-Sensitive gateway state is isolated under `~/.multigravity/` (or `MULTIGRAVITY_DATA_DIR`). Most secret files are written atomically via `internal/securefile.WriteFileAtomic`, which enforces:
+Sensitive gateway state is isolated under `~/.multigravity/` (or `MULTIGRAVITY_DATA_DIR`). Secret files managed by `mgy` are written atomically via `internal/securefile.WriteFileAtomic`, which enforces:
 - **Unix (macOS / Linux)**: Mode `0600` on the temp file prior to writing secret bytes, `O_NOFOLLOW` symlink refusal, `fsync`, and atomic `rename`.
 - **Windows**: Protected, non-inherited NTFS DACL (`SetNamedSecurityInfoW`) granting read/write access solely to the current user SID, rejecting symlinks fail-closed.
 
@@ -190,7 +190,7 @@ Sensitive gateway state is isolated under `~/.multigravity/` (or `MULTIGRAVITY_D
 | `hub_nodes.json` / `hub_links.json` / `hub_node.json` | Hub cluster secret & per-node `nodeToken` values | `securefile` (0600 / current-user DACL). |
 | `push_channels.json` / `apns_tokens.json` | External webhook/Bark tokens & anonymous APNs/FCM push tokens | `securefile` (0600 / current-user DACL). |
 | `.env` | Optional user secrets (`MGY_CUSTOM_RELAY_TOKEN`, `APNS_RELAY_AUTH_TOKEN`, webhooks) | `securefile` when written by `mgy` (0600 / current-user DACL). |
-| `ai_assist_prefs.json` | User-configured LLM, translation, and STT API keys (`customApiKeys`) | Stored as plaintext JSON on disk (atomic write with `0600` on Unix via `writeFileAtomicSync`; note: currently does not apply the Windows custom non-inherited DACL helper used by `securefile`). Keys are **never returned in cleartext** by API endpoints (masked previews only). |
+| `ai_assist_prefs.json` | User-configured LLM, translation, and STT API keys (`customApiKeys`) | `securefile` (0600 / current-user DACL; existing files tightened on load via `securefile.Restrict`). Stored as plaintext JSON on disk; keys are **never returned in cleartext** by API endpoints (masked previews only). |
 
 > **At-Rest Encryption Note**: Gateway files under `~/.multigravity/` are **not** additionally encrypted with a separate application master passphrase or OS keyring so the daemon (`mgy service`) can restart unattended. Confidentiality at rest on the host relies on **OS user-account isolation + Full Disk Encryption** (FileVault on macOS, BitLocker on Windows, LUKS on Linux).
 
