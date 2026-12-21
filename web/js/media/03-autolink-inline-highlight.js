@@ -1,3 +1,15 @@
+const BARE_WEB_URL_STOP_CHARS = new Set([
+  "<", ">", "\"", "'", "`",
+  "\uE010", "\uE011", "\uE014", "\uE015", "\uE020", "\uE021",
+  "（", "）", "【", "】", "「", "」", "『", "』", "《", "》",
+  "，", "。", "；", "：", "、", "！", "？", "“", "”", "‘", "’"
+]);
+const BARE_WEB_URL_TRAILING_PUNCT = new Set([
+  ".", ",", ";", ":", "!", "?", "'", "\"", "*", "~",
+  "。", "，", "；", "：", "、", "！", "？", "”", "’",
+  "）", "】", "」", "』", "》"
+]);
+
 function autoLinkBareLocalPathsInHtml(html, stashHtmlBlock, cleanWxText) {
   const matchRootLen = (str, idx) => {
     if (idx > 0) {
@@ -24,18 +36,6 @@ function autoLinkBareLocalPathsInHtml(html, stashHtmlBlock, cleanWxText) {
     }
     return 0;
   };
-
-  const BARE_WEB_URL_STOP_CHARS = new Set([
-    "<", ">", "\"", "'", "`",
-    "\uE010", "\uE011", "\uE014", "\uE015", "\uE020", "\uE021",
-    "（", "）", "【", "】", "「", "」", "『", "』", "《", "》",
-    "，", "。", "；", "：", "、", "！", "？", "“", "”", "‘", "’"
-  ]);
-  const BARE_WEB_URL_TRAILING_PUNCT = new Set([
-    ".", ",", ";", ":", "!", "?", "'", "\"", "*", "~",
-    "。", "，", "；", "：", "、", "！", "？", "”", "’",
-    "）", "】", "」", "』", "》"
-  ]);
 
   const trimBareWebUrl = (raw) => {
     let end = raw.length;
@@ -347,6 +347,21 @@ const INLINE_HTML_ENTITY_MAP = Object.assign(Object.create(null), {
 
 const INLINE_HTML_ENTITY_RE = /&(#?\w+);/g;
 
+const MD_LINK_BLOCKED_LOCAL_EXTS = new Set([
+  "go", "py", "pyw", "js", "mjs", "cjs", "ts", "mts", "cts", "jsx", "tsx",
+  "kt", "kts", "swift", "java", "c", "h", "cpp", "cc", "cxx", "hpp", "hxx",
+  "cs", "rs", "rb", "php", "sh", "bash", "zsh", "fish", "csh", "tcsh", "ksh", "command",
+  "bat", "cmd", "ps1", "psm1", "psd1", "vbs", "vbe", "wsf", "wsh", "hta",
+  "awk", "sed", "pl", "pm", "scpt", "applescript",
+  "dart", "vue", "svelte", "lua", "scala", "clj", "hs", "ex", "exs", "erl", "hrl", "zig", "nim", "sol", "proto", "sql", "gradle", "diff", "patch",
+  "exe", "msi", "msp", "dll", "so", "dylib", "com", "scr", "pif", "lnk", "reg",
+  "app", "pkg", "dmg", "jar", "war", "apk", "pem", "p12", "pfx", "jks", "keystore", "kdbx", "ppk"
+]);
+const MD_LINK_INLINE_PREVIEW_EXTS = new Set([
+  "pdf", "mp4", "mov", "m4v", "webm", "avi", "mkv", "3gp",
+  "mp3", "m4a", "wav", "aac", "flac", "ogg", "oga", "opus", "amr", "caf", "wma"
+]);
+
 function renderInlineMarkdown(text) {
   if (!text) return "";
   const cleanWxText = (s) => (typeof stripWeChatDisplayPrefix === "function" ? stripWeChatDisplayPrefix(s) : s);
@@ -475,20 +490,6 @@ function renderInlineMarkdown(text) {
   }
 
   // 4. Markdown links with file icon support (only allow safe URL protocols)
-  const MD_LINK_BLOCKED_LOCAL_EXTS = new Set([
-    "go", "py", "pyw", "js", "mjs", "cjs", "ts", "mts", "cts", "jsx", "tsx",
-    "kt", "kts", "swift", "java", "c", "h", "cpp", "cc", "cxx", "hpp", "hxx",
-    "cs", "rs", "rb", "php", "sh", "bash", "zsh", "fish", "csh", "tcsh", "ksh", "command",
-    "bat", "cmd", "ps1", "psm1", "psd1", "vbs", "vbe", "wsf", "wsh", "hta",
-    "awk", "sed", "pl", "pm", "scpt", "applescript",
-    "dart", "vue", "svelte", "lua", "scala", "clj", "hs", "ex", "exs", "erl", "hrl", "zig", "nim", "sol", "proto", "sql", "gradle", "diff", "patch",
-    "exe", "msi", "msp", "dll", "so", "dylib", "com", "scr", "pif", "lnk", "reg",
-    "app", "pkg", "dmg", "jar", "war", "apk", "pem", "p12", "pfx", "jks", "keystore", "kdbx", "ppk"
-  ]);
-  const MD_LINK_INLINE_PREVIEW_EXTS = new Set([
-    "pdf", "mp4", "mov", "m4v", "webm", "avi", "mkv", "3gp",
-    "mp3", "m4a", "wav", "aac", "flac", "ogg", "oga", "opus", "amr", "caf", "wma"
-  ]);
   if (html.includes("[") && html.includes("](")) {
     html = html.replace(/!\[|\[([^\]]+)\]\(([^)]+)\)/g, (match, linkText, url) => {
       if (linkText === undefined) return match;

@@ -47,7 +47,7 @@ function buildStreamingCorpus() {
   return { chunks, thinkingChunks };
 }
 
-test("[bench] #11.3 i18n.js 1,000 non-CJK lookups stay sub-millisecond with CJK-gate + 2048 LRU", async () => {
+test("[bench] #11.3 i18n.js 1,000 non-CJK lookups prune CJK rules and hit 2048 LRU deterministically", async () => {
   const i18nSource = readWebFile("js/i18n.js");
   const enPack = JSON.parse(readWebFile("i18n/en.json"));
   const storage = new Map([["antigravity_language", "en"]]);
@@ -55,7 +55,6 @@ test("[bench] #11.3 i18n.js 1,000 non-CJK lookups stay sub-millisecond with CJK-
   const sandbox = {
     console,
     Date,
-    RegExp,
     Set,
     Map,
     Array,
@@ -148,16 +147,84 @@ test("[bench] #11.3 i18n.js 1,000 non-CJK lookups stay sub-millisecond with CJK-
   const coldSpeedup = naiveMs / Math.max(coldMs, 0.001);
   const warmSpeedup = naiveMs / Math.max(warmMs, 0.001);
 
+  // Deterministic workload-reduction invariants (100% immune to shared CI runner CPU jitter).
+  // Instrument sandbox RegExp.prototype.test on a fresh 1,000-string batch to prove CJK-gate
+  // pruning, zero-regex warm LRU hits, and bounded 2048-entry LRU eviction.
+  const regexStats = vm.runInContext(`(() => {
+    const cjkCharRe = /[\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff]/;
+    const unicodeEscRe = /\\\\u[0-9a-f]{4}/i;
+    const origTest = RegExp.prototype.test;
+    const stats = { total: 0, cjkGate: 0, cjkRules: 0, nonCjkRules: 0 };
+    RegExp.prototype.test = function (str) {
+      stats.total++;
+      const src = this.source;
+      if (src === "[\\\\u3400-\\\\u4dbf\\\\u4e00-\\\\u9fff\\\\uf900-\\\\ufaff]") {
+        stats.cjkGate++;
+      } else if (origTest.call(cjkCharRe, src) && !src.includes("|") && !origTest.call(unicodeEscRe, src)) {
+        stats.cjkRules++;
+      } else {
+        stats.nonCjkRules++;
+      }
+      return origTest.call(this, str);
+    };
+    const reset = () => { stats.total = 0; stats.cjkGate = 0; stats.cjkRules = 0; stats.nonCjkRules = 0; };
+    const snap = () => ({ ...stats });
+    const restore = () => { RegExp.prototype.test = origTest; };
+    return { reset, snap, restore };
+  })()`, sandbox);
+
+  let coldStats;
+  let warmStats;
+  let evictedStats;
+  try {
+    const freshNonCjk = Array.from({ length: 1000 }, (_, i) => `deterministic/non_cjk_probe_${i}.ts:${200 + i}`);
+    regexStats.reset();
+    for (let i = 0; i < freshNonCjk.length; i++) {
+      assert.equal(sandbox.I18n.t(freshNonCjk[i]), freshNonCjk[i]);
+    }
+    coldStats = regexStats.snap();
+
+    regexStats.reset();
+    for (let i = 0; i < freshNonCjk.length; i++) {
+      assert.equal(sandbox.I18n.t(freshNonCjk[i]), freshNonCjk[i]);
+    }
+    warmStats = regexStats.snap();
+
+    // Fill >2048 distinct keys to force LRU eviction of freshNonCjk[0]
+    for (let i = 0; i < 2100; i++) {
+      sandbox.I18n.t(`lru-evict-filler-${i}`);
+    }
+    regexStats.reset();
+    assert.equal(sandbox.I18n.t(freshNonCjk[0]), freshNonCjk[0]);
+    evictedStats = regexStats.snap();
+  } finally {
+    regexStats.restore();
+  }
+
+  const naiveRuleTests = 1000 * allCompiledRules.length;
+  const workReduction = naiveRuleTests / Math.max(coldStats.nonCjkRules, 1);
+
   console.log(
-    `[bench] #11.3 i18n 1000 non-CJK lookups: cold=${coldMs.toFixed(3)}ms (${(coldMs).toFixed(3)}µs/op, ${coldSpeedup.toFixed(1)}x vs naive), ` +
-    `warmLRU=${warmMs.toFixed(3)}ms (${(warmMs).toFixed(3)}µs/op, ${warmSpeedup.toFixed(1)}x vs naive), ` +
-    `naiveAllRules=${naiveMs.toFixed(3)}ms (${allCompiledRules.length} rules)`
+    `[bench] #11.3 i18n 1000 non-CJK lookups: cold=${coldMs.toFixed(3)}ms (${coldSpeedup.toFixed(1)}x wall), ` +
+    `warmLRU=${warmMs.toFixed(3)}ms (${warmSpeedup.toFixed(1)}x wall), ` +
+    `naiveAllRules=${naiveMs.toFixed(3)}ms (${allCompiledRules.length} rules), ` +
+    `regexWork=${coldStats.nonCjkRules}/${naiveRuleTests} (${workReduction.toFixed(1)}x deterministic reduction, warmRegex=${warmStats.total})`
   );
 
-  // Conservative upper bounds so slower CI runners never flake while guaranteeing massive speedup
-  assert.ok(warmMs < 5, `warm 1,000 LRU lookups should stay sub-ms (got ${warmMs.toFixed(3)}ms)`);
-  assert.ok(coldMs < 25, `cold 1,000 CJK-gated lookups should stay fast (got ${coldMs.toFixed(3)}ms)`);
-  assert.ok(coldSpeedup > 5, `CJK-gated lookup must beat naive scan by >5x (got ${coldSpeedup.toFixed(1)}x)`);
+  // Deterministic algorithmic invariants (never flake on noisy CI runners)
+  assert.equal(coldStats.cjkRules, 0, `CJK-only regex rules must never run for non-CJK inputs (ran ${coldStats.cjkRules} times)`);
+  assert.equal(coldStats.cjkGate, 1000, `CJK gate must run once per cold non-CJK string (got ${coldStats.cjkGate})`);
+  assert.ok(
+    workReduction >= 20,
+    `CJK-gate rule partitioning must cut rule regex evaluations by >=20x (got ${workReduction.toFixed(1)}x: ${coldStats.nonCjkRules} vs ${naiveRuleTests})`
+  );
+  assert.equal(warmStats.total, 0, `warm 1,000 LRU lookups must execute zero regex tests (got ${warmStats.total})`);
+  assert.equal(evictedStats.cjkGate, 1, "entries evicted past 2048-item LRU cap must re-run CJK gate on re-lookup");
+  assert.equal(evictedStats.cjkRules, 0, "re-lookup after LRU eviction must still skip all CJK-only regex rules");
+
+  // Generous catastrophe guards only (catch accidental O(N^2) hangs without CI timing flakes)
+  assert.ok(warmMs < 500, `warm 1,000 LRU lookups hit catastrophic slowdown (${warmMs.toFixed(3)}ms)`);
+  assert.ok(coldMs < 2000, `cold 1,000 CJK-gated lookups hit catastrophic slowdown (${coldMs.toFixed(3)}ms)`);
 });
 
 test("[bench] #11.1/#39 delta=2 wire payload reduction across 60-chunk / 25KB stream (messages + steps.plannerResponse + UTF-16 emoji)", () => {
@@ -485,8 +552,15 @@ test("[bench] #11.1 append-only .agent-md-prefix streaming patch preserves exist
   );
 });
 
-test("[bench] #11.12 renderInlineMarkdown fast-path speed on 5,000 plain prose & table cells", () => {
+test("[bench] #11.12 renderInlineMarkdown fast-path skips heavy link/entity/emphasis work on 5,000 plain cells", () => {
   const mediaSrc = readWebFile("js/media.js");
+  let setAllocations = 0;
+  class CountingSet extends Set {
+    constructor(...args) {
+      super(...args);
+      setAllocations++;
+    }
+  }
   const mediaCtx = {
     window: { location: { origin: "http://localhost:8080" }, matchMedia: () => ({ matches: false }) },
     location: { origin: "http://localhost:8080", host: "localhost:8080" },
@@ -497,7 +571,7 @@ test("[bench] #11.12 renderInlineMarkdown fast-path speed on 5,000 plain prose &
     console,
     setTimeout: () => 0,
     Map,
-    Set,
+    Set: CountingSet,
     Object,
     Array,
     String,
@@ -509,7 +583,8 @@ test("[bench] #11.12 renderInlineMarkdown fast-path speed on 5,000 plain prose &
     decodeURIComponent,
     encodeURIComponent,
   };
-  vm.runInNewContext(mediaSrc, mediaCtx, { filename: "web/js/media.js#inline-bench" });
+  vm.createContext(mediaCtx);
+  vm.runInContext(mediaSrc, mediaCtx, { filename: "web/js/media.js#inline-bench" });
 
   // Functional parity check before benchmarking
   assert.equal(mediaCtx.renderInlineMarkdown("Plain prose latency 12.4ms"), "Plain prose latency 12.4ms");
@@ -535,6 +610,7 @@ test("[bench] #11.12 renderInlineMarkdown fast-path speed on 5,000 plain prose &
   }
 
   const N = 5000;
+  setAllocations = 0;
   const t0 = performance.now();
   for (let i = 0; i < N; i++) {
     const inp = cells[i % cells.length];
@@ -544,12 +620,34 @@ test("[bench] #11.12 renderInlineMarkdown fast-path speed on 5,000 plain prose &
   const elapsedMs = performance.now() - t0;
   const usPerOp = (elapsedMs * 1000) / N;
 
+  // Deterministic fast-path check: plain prose cell without markdown syntax must skip
+  // markdown emphasis/entity/link regex passes and allocate zero per-call Sets.
+  const replaceCount = vm.runInContext(`(() => {
+    const origReplace = String.prototype.replace;
+    let count = 0;
+    String.prototype.replace = function (...args) {
+      count++;
+      return origReplace.apply(this, args);
+    };
+    try {
+      const out = renderInlineMarkdown("Zero allocations on steady-state hit");
+      if (out !== "Zero allocations on steady-state hit") throw new Error("unexpected mutation: " + out);
+      return count;
+    } finally {
+      String.prototype.replace = origReplace;
+    }
+  })()`, mediaCtx);
+
   console.log(
     `[bench] #11.12 renderInlineMarkdown fast-path (${N} plain prose/table cells): ` +
-    `total=${elapsedMs.toFixed(2)}ms (${usPerOp.toFixed(2)}µs/cell)`
+    `total=${elapsedMs.toFixed(2)}ms (${usPerOp.toFixed(2)}µs/cell), setAllocs=${setAllocations}, plainCellReplaces=${replaceCount}`
   );
 
-  assert.ok(elapsedMs < 100, `5,000 plain renderInlineMarkdown calls should stay fast (got ${elapsedMs.toFixed(2)}ms)`);
+  // Deterministic structural/fast-path invariants (immune to CI CPU noise)
+  assert.equal(setAllocations, 0, `renderInlineMarkdown must not allocate per-call Sets on plain cells (got ${setAllocations})`);
+  assert.ok(replaceCount <= 5, `plain prose cell should stay on fast path with <=5 String.replace calls (got ${replaceCount})`);
+  // Generous catastrophe guard only
+  assert.ok(elapsedMs < 2000, `5,000 plain renderInlineMarkdown calls hit catastrophic slowdown (${elapsedMs.toFixed(2)}ms)`);
 });
 
 test("[bench] #11.2/#11.6 sw.js incremental precache & mgy-media-cache-v1 preservation + clearWebCache() E2EE/draft protection", async () => {

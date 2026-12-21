@@ -708,7 +708,7 @@
     if (dict && Object.prototype.hasOwnProperty.call(dict, text)) {
       return dict[text];
     }
-    if (dict && Object.prototype.hasOwnProperty.call(dict, trimmed)) {
+    if (trimmed !== text && dict && Object.prototype.hasOwnProperty.call(dict, trimmed)) {
       const repl = dict[trimmed];
       return text.replace(trimmed, () => repl);
     }
