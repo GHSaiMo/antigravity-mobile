@@ -522,6 +522,7 @@ test("#11.5 updateChatControls preserves workspace text on null wsUri, dirty-che
     dataset: {},
     title: "",
     attrs: new Map(),
+    classList: makeClassList([]),
     get className() { return _sendClass; },
     set className(v) { sendClassWrites++; _sendClass = v; },
     removeAttribute(k) { this.attrs.delete(k); },

@@ -22,6 +22,7 @@ const CLAUDE_ENUM_TOKENS = ["m26", "m35", "m400", "m401", "m402", "m403", "m404"
 const ORCHESTRATOR_ENUM_TOKENS = ["m537", "m667", "m681"];
 const MODEL_FALLBACK_ORDER = [
   "gemini-4-neon-low", "gemini-4-neon-medium", "gemini-4-neon-high", "gemini-4-neon-xhigh",
+  "gemini-helium-low", "gemini-helium-medium", "gemini-helium-high", "gemini-helium-xhigh",
   "gemini-4-carbon-low", "gemini-4-carbon-medium", "gemini-4-carbon-high",
   "gemini-4-argon-low", "gemini-4-argon-medium", "gemini-4-argon-high",
   "gemini-4-hydrogen-low", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh",
@@ -37,6 +38,11 @@ const MODEL_STATIC_NAMES = {
   "gemini-4-neon-medium": "Gemini 4 Neon (Medium)",
   "gemini-4-neon-low": "Gemini 4 Neon (Low)",
   "gemini-4-neon": "Gemini 4 Neon",
+  "gemini-helium-xhigh": "Gemini Helium (XHigh)",
+  "gemini-helium-high": "Gemini Helium (High)",
+  "gemini-helium-medium": "Gemini Helium (Medium)",
+  "gemini-helium-low": "Gemini Helium (Low)",
+  "gemini-helium": "Gemini Helium",
   "gemini-4-hydrogen-xhigh": "Gemini 4 Hydrogen (XHigh)",
   "gemini-4-hydrogen-high": "Gemini 4 Hydrogen (High)",
   "gemini-4-hydrogen-medium": "Gemini 4 Hydrogen (Medium)",
@@ -65,8 +71,10 @@ const MODEL_STATIC_NAMES = {
   "orchestrator-neon": "Orchestrator (Neon)",
   "gemini-pro-orchestrator": "Orchestrator (Carbon)",
   "gemini-pro-orchestrator-argon": "Orchestrator (Argon)",
+  "gemini-pro-orchestrator-helium": "Orchestrator (Helium)",
   "orchestrator-carbon": "Orchestrator (Carbon)",
   "orchestrator-argon": "Orchestrator (Argon)",
+  "orchestrator-helium": "Orchestrator (Helium)",
   "gemini-flash-worker-agy": "Gemini 4 Hydrogen (Orchestrator)",
   "gpt-oss-120b-medium": "GPT-OSS 120B (Medium)",
 };
@@ -389,18 +397,19 @@ function btwLightweightModelRank(idLower, nameLower) {
     || nameLower.includes("(max)") || nameLower.includes("(ultra)");
   const isFlash = s.includes("flash");
   const isCarbon = s.includes("carbon");
+  const isHelium = s.includes("helium");
   const isNeon = s.includes("neon");
   const isSonnet = s.includes("sonnet");
   const isOpus = s.includes("opus");
   const isHydrogen = s.includes("hydrogen");
 
-  if (s.includes("flash-lite") || s.includes("haiku") || (isFlash && isLow) || (isCarbon && isLow)) {
+  if (s.includes("flash-lite") || s.includes("haiku") || (isFlash && isLow) || (isCarbon && isLow) || (isHelium && isLow)) {
     return 0;
   }
   if ((isFlash && !isHigh) || (isNeon && isLow) || (isSonnet && isLow)) {
     return 1;
   }
-  if ((isCarbon && isMedium) || isFlash || (isLow && !isOpus && !isHydrogen)) {
+  if ((isCarbon && isMedium) || (isHelium && isMedium) || isFlash || (isLow && !isOpus && !isHydrogen)) {
     return 2;
   }
   if ((isNeon && isMedium) || (isSonnet && isMedium) || (isOpus && isLow) || (isHydrogen && isLow)) {
@@ -648,6 +657,7 @@ function resolvedPlannerModelIdFromOrchestrator(id) {
   if (lower === "gemini-pro-orchestrator-neon" || lower === "orchestrator-neon") return "gemini-4-neon-high";
   if (lower === "gemini-pro-orchestrator" || lower === "gemini-pro-coordinator" || lower === "orchestrator-carbon") return "gemini-4-carbon-high";
   if (lower === "gemini-pro-orchestrator-argon" || lower === "orchestrator-argon") return "gemini-4-argon-high";
+  if (lower === "gemini-pro-orchestrator-helium" || lower === "orchestrator-helium") return "gemini-helium-high";
   const prefix = "gemini-pro-orchestrator-";
   if (!lower.startsWith(prefix)) return "";
   const rest = lower.slice(prefix.length);
@@ -667,6 +677,9 @@ function resolvedPlannerModelIdFromOrchestrator(id) {
       const basePart = rest.slice(0, -suffix.length);
       if (["neon", "carbon", "argon", "hydrogen"].includes(basePart)) {
         return `gemini-4-${basePart}-${norm}`;
+      }
+      if (basePart === "helium") {
+        return `gemini-helium-${norm}`;
       }
       if (["opus-5-5", "sonnet-5-5"].includes(basePart)) {
         return `claude-${basePart}-${norm}`;

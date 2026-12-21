@@ -730,7 +730,7 @@ test("[regression] cd454245 + Phase 2 merge parity (asset versions, lazy loader,
   assert.deepEqual(lazyVersioned.filter((u) => idxVersioned.includes(u)), [], "lazy scripts must stay off index.html cold-start critical path");
 
   // Verify cd454245 in-sheet edit-and-resend + 16-currency FX coexist cleanly with lazy loading
-  assert.match(actionsJs, /const forceImmediate = Boolean\(opts\?\.forceImmediate\);/);
+  assert.match(actionsJs, /const deliveryOverride = opts\?\.forceImmediate/);
   assert.match(msgmenuJs, /await window\.ensureLazyFeature\("revert_sheet"\);/);
   assert.match(msgmenuJs, /userRowEditableText\(row\)/);
   assert.match(msgmenuJs, /kind:\s*msgKind,\s*hasMediaOrFiles/);

@@ -95,3 +95,45 @@ func TestSendDedupConsidersMediaImages(t *testing.T) {
 		t.Fatalf("an immediate repeat of the same image must be deduplicated, got %d sends", len(rec.bodies))
 	}
 }
+
+func TestSendStripsBlankTextItemsForMediaOnly(t *testing.T) {
+	p, rec := newSendTestProxy(t)
+
+	// Legacy Android <= 1.3.8 pure-image payload carries items=[{"text":""}] and text="".
+	sendJSON(t, p, `{"cascadeId":"c-media-only","items":[{"text":""}],"text":"","media":[{"inlineData":"QUFBQQ==","mimeType":"image/jpeg"}]}`)
+	if len(rec.bodies) != 1 {
+		t.Fatalf("expected 1 upstream send, got %d", len(rec.bodies))
+	}
+	got := rec.bodies[0]
+	items, ok := got["items"].([]any)
+	if !ok || len(items) != 0 {
+		t.Fatalf("pure-media send must normalize blank text item to empty items[], got %#v", got["items"])
+	}
+	if _, hasText := got["text"]; hasText {
+		t.Errorf("pure-media send must strip empty top-level text field, got %#v", got["text"])
+	}
+	if media, ok := got["media"].([]any); !ok || len(media) != 1 {
+		t.Errorf("pure-media send must preserve media[], got %#v", got["media"])
+	}
+
+	// A second different pure-image send with empty items[] must NOT be collapsed by dedup.
+	sendJSON(t, p, `{"cascadeId":"c-media-only","items":[],"media":[{"inlineData":"QkJCQg==","mimeType":"image/jpeg"}]}`)
+	if len(rec.bodies) != 2 {
+		t.Fatalf("second distinct pure-media image must not be deduplicated, got %d sends", len(rec.bodies))
+	}
+	// An immediate repeat of the second pure-image send MUST be deduplicated.
+	sendJSON(t, p, `{"cascadeId":"c-media-only","items":[],"media":[{"inlineData":"QkJCQg==","mimeType":"image/jpeg"}]}`)
+	if len(rec.bodies) != 2 {
+		t.Fatalf("immediate repeat of pure-media image must be deduplicated, got %d sends", len(rec.bodies))
+	}
+
+	// Real text alongside media must remain untouched.
+	sendJSON(t, p, `{"cascadeId":"c-media-text","items":[{"text":"explain this screenshot"}],"media":[{"inlineData":"Q0NDQw==","mimeType":"image/jpeg"}]}`)
+	if len(rec.bodies) != 3 {
+		t.Fatalf("expected 3rd upstream send, got %d", len(rec.bodies))
+	}
+	textItems, _ := rec.bodies[2]["items"].([]any)
+	if len(textItems) != 1 || textItems[0].(map[string]any)["text"] != "explain this screenshot" {
+		t.Fatalf("media with real text must keep text item intact, got %#v", rec.bodies[2]["items"])
+	}
+}

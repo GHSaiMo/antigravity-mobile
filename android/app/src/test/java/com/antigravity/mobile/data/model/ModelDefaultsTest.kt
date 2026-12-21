@@ -430,4 +430,53 @@ class ModelDefaultsTest {
             ModelDefaults.validatedActive("gpt-6-3-astra-ultra", "gpt-6-3-astra-high", downgradeCatalog)
         )
     }
+
+    @Test
+    fun geminiHeliumDisplayCompactOrchestratorAndBtwParity() {
+        assertEquals("Gemini Helium (XHigh)", ModelDefaults.displayName("gemini-helium-xhigh"))
+        assertEquals("Gemini Helium (High)", ModelDefaults.displayName("gemini-helium-high"))
+        assertEquals("Gemini Helium (Medium)", ModelDefaults.displayName("gemini-helium-medium"))
+        assertEquals("Gemini Helium (Low)", ModelDefaults.displayName("gemini-helium-low"))
+        assertEquals("Gemini Helium", ModelDefaults.displayName("gemini-helium"))
+        assertEquals("Helium · XHigh", ModelDefaults.compactDisplayName("gemini-helium-xhigh"))
+        assertEquals("Helium · High", ModelDefaults.compactDisplayName("gemini-helium-high"))
+        assertEquals("Helium · Med", ModelDefaults.compactDisplayName("gemini-helium-medium"))
+        assertEquals("Helium · Low", ModelDefaults.compactDisplayName("gemini-helium-low"))
+        assertEquals("Helium", ModelDefaults.formatSlidePickerTitle("Gemini Helium"))
+        assertEquals("Orch Helium", ModelDefaults.compactDisplayName("gemini-pro-orchestrator-helium"))
+
+        val heliumCatalog = ModelsResponse(
+            models = listOf(
+                ModelOption(id = "gemini-helium-low", name = "Gemini Helium (Low)", provider = "gemini"),
+                ModelOption(id = "gemini-helium-medium", name = "Gemini Helium (Medium)", provider = "gemini"),
+                ModelOption(id = "gemini-helium-high", name = "Gemini Helium (High)", provider = "gemini")
+            ),
+            defaults = mapOf("gemini" to "gemini-helium-high"),
+            live = true
+        )
+        assertEquals(
+            "gemini-helium-medium",
+            ModelDefaults.validatedActive("gemini-pro-orchestrator-helium-medium", "gemini-helium-high", heliumCatalog)
+        )
+        assertEquals(
+            "gemini-helium-high",
+            ModelDefaults.validatedActive("gemini-pro-orchestrator-helium", "gemini-helium-medium", heliumCatalog)
+        )
+
+        val quickFromHigh = ModelDefaults.btwQuickLightModels(
+            options = heliumCatalog.models,
+            excludingModelId = "gemini-helium-high",
+            limit = 3
+        )
+        assertEquals(listOf("gemini-helium-low"), quickFromHigh.map { it.id })
+
+        val mediumOnlyCatalog = listOf(
+            ModelOption(id = "gemini-helium-medium", name = "Gemini Helium (Medium)", provider = "gemini"),
+            ModelOption(id = "gemini-helium-high", name = "Gemini Helium (High)", provider = "gemini")
+        )
+        assertEquals(
+            listOf("gemini-helium-medium"),
+            ModelDefaults.btwQuickLightModels(mediumOnlyCatalog, excludingModelId = "gemini-helium-high", limit = 3).map { it.id }
+        )
+    }
 }

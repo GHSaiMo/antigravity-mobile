@@ -575,6 +575,11 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 			}
 		}
 
+		// Pure-media prompt normalization (Antigravity CLI 1.6.1 parity):
+		// Older mobile clients (e.g. Android <= 1.3.8) send items=[{"text":""}] alongside media[]/images[]
+		// when sending images without text. Strip blank-only text items so upstream receives clean items=[].
+		blankMediaItemsStripped := stripBlankTextItemsForMediaOnly(rawMap)
+
 		// Normalize and validate `@` contextItems into native TextOrScopeItem items[] BEFORE
 		// slash-command expansion so client-supplied contextItems can never smuggle forged
 		// slashCommand entries or sensitive local file paths past validation.
@@ -718,7 +723,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		_, hasCfgRaw := rawMap["cascadeConfigRaw"]
 		_, hasCascadeCfg := rawMap["cascadeConfig"]
 		_, hasText := rawMap["text"]
-		needsModification := targetModel != "" || hasModel || hasCfgRaw || hasCascadeCfg || hasText || attachmentsApplied || slashApplied || clientIDApplied || imagesDropped || contextItemsApplied || cloudDraftHydrated || cloudDraftStripped || draftScopeKeyStripped
+		needsModification := targetModel != "" || hasModel || hasCfgRaw || hasCascadeCfg || hasText || attachmentsApplied || slashApplied || clientIDApplied || imagesDropped || contextItemsApplied || cloudDraftHydrated || cloudDraftStripped || draftScopeKeyStripped || blankMediaItemsStripped
 
 		if !needsModification {
 			// No changes required — forward original bytes as-is.
@@ -1141,4 +1146,45 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		safePreview = logx.SanitizeDiagnosticLine(strings.ReplaceAll(strings.ReplaceAll(safePreview, "\n", " "), "\r", " "))
 		slog.Warn("⚠️  [Proxy] SendUserCascadeMessage upstream error", "status", rw.statusCode, "bodyLen", len(respBody), "bodyPreview", safePreview)
 	}
+}
+
+// stripBlankTextItemsForMediaOnly normalizes pure-media prompts from older mobile clients
+// (e.g. Android <= 1.3.8) that emit items=[{"text":""}] (and/or empty "text":"") alongside
+// non-empty media[]/images[]. Upstream Antigravity / AGY CLI 1.6.1 expects clean items=[]
+// for media-only turns.
+func stripBlankTextItemsForMediaOnly(rawMap map[string]interface{}) bool {
+	hasMedia := false
+	if media, ok := rawMap["media"].([]interface{}); ok && len(media) > 0 {
+		hasMedia = true
+	} else if images, ok := rawMap["images"].([]interface{}); ok && len(images) > 0 {
+		hasMedia = true
+	}
+	if !hasMedia {
+		return false
+	}
+	modified := false
+	if items, ok := rawMap["items"].([]interface{}); ok && len(items) > 0 {
+		allBlankText := true
+		for _, it := range items {
+			m, ok := it.(map[string]interface{})
+			if !ok || len(m) != 1 {
+				allBlankText = false
+				break
+			}
+			txt, ok := m["text"].(string)
+			if !ok || strings.TrimSpace(txt) != "" {
+				allBlankText = false
+				break
+			}
+		}
+		if allBlankText {
+			rawMap["items"] = []interface{}{}
+			modified = true
+		}
+	}
+	if txt, ok := rawMap["text"].(string); ok && strings.TrimSpace(txt) == "" {
+		delete(rawMap, "text")
+		modified = true
+	}
+	return modified
 }

@@ -210,27 +210,10 @@ internal suspend fun ApiClient.sendMessageImpl(
     val payload = buildJsonObject {
         put("cascadeId", cascadeId)
         cleanScope?.let { put("draftScopeKey", it) }
-        putJsonArray("items") {
-            cleanSlashes.forEachIndexed { idx, cmd ->
-                if (idx > 0) {
-                    addJsonObject { put("text", " ") }
-                }
-                addJsonObject {
-                    putJsonObject("item") {
-                        putJsonObject("slashCommand") {
-                            putJsonObject("info") { put("name", cmd) }
-                        }
-                    }
-                }
-            }
-            // 带命令时文本前补一个空格，让服务端生成的显示文本是 "/cmd1 /cmd2 内容"；只有命令没有文本时不带文本条目
-            if (cleanSlashes.isEmpty() || text.isNotEmpty()) {
-                addJsonObject {
-                    put("text", if (cleanSlashes.isEmpty()) text else " $text")
-                }
-            }
+        put("items", buildSendMessageItems(text, cleanSlashes))
+        if (text.isNotEmpty()) {
+            put("text", text)
         }
-        put("text", text)
         if (images.isNotEmpty()) {
             // Only media[] is stored by language_server (and read by the model); sending the
             // legacy images[] copy as well would double the upload.
@@ -1061,6 +1044,28 @@ internal suspend fun ApiClient.markConversationAsReadImpl(
  * Note: Image authentication is handled via Authorization Header (configured in Coil ImageLoader)
  * avoiding deprecated query tokens.
  */
+
+internal fun buildSendMessageItems(text: String, cleanSlashes: List<String>): JsonArray = buildJsonArray {
+    cleanSlashes.forEachIndexed { idx, cmd ->
+        if (idx > 0) {
+            addJsonObject { put("text", " ") }
+        }
+        addJsonObject {
+            putJsonObject("item") {
+                putJsonObject("slashCommand") {
+                    putJsonObject("info") { put("name", cmd) }
+                }
+            }
+        }
+    }
+    // 带命令时文本前补一个空格，让服务端生成的显示文本是 "/cmd1 /cmd2 内容"；
+    // 纯图片/无文本或纯命令消息不生成空 {"text":""} 条目（与 iOS/Web 及 AGY CLI 1.6.1 一致）
+    if (text.isNotEmpty()) {
+        addJsonObject {
+            put("text", if (cleanSlashes.isEmpty()) text else " $text")
+        }
+    }
+}
 
 internal fun ApiClient.resolveMediaURLImpl(
     raw: String,

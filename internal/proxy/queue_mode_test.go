@@ -281,6 +281,15 @@ func TestMergedDispatchMultiAssetAttributionAndConsolidation(t *testing.T) {
 	if !strings.Contains(txt[headerPos:], attPdfLine) || !strings.Contains(txt[headerPos:], attVidLine) {
 		t.Fatalf("consolidated attachment block missing files: %q", txt[headerPos:])
 	}
+	if mergedItems, ok := merged["items"].([]interface{}); ok {
+		for _, it := range mergedItems {
+			if m, ok := it.(map[string]interface{}); ok && len(m) == 1 {
+				if tVal, isStr := m["text"].(string); isStr && tVal == "" {
+					t.Fatalf("merged items must not carry stray empty text entry: %#v", mergedItems)
+				}
+			}
+		}
+	}
 }
 
 func TestManagedQueueFIFOGuardrailPreventsLineJumping(t *testing.T) {

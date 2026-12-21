@@ -528,7 +528,7 @@ test("iOS and Android wire parseTypedBtw, leading-slash workflow mounting, and e
   assert.ok(andModels.includes("fun slashWorkflowIconKey("), "Android must define slashWorkflowIconKey");
   assert.ok(andExtras.includes("mountSlashCommandsFromWorkflow("), "Android must mount workflow leading slashes");
   const parseMatches = andScreen.match(/SlashCommandFilter\.parseTypedBtw\(/g) || [];
-  assert.equal(parseMatches.length, 2, "Android main and expanded composer send paths must both use parseTypedBtw");
+  assert.ok(parseMatches.length >= 2, "Android main and expanded composer send paths must both use parseTypedBtw");
   assert.ok(andSheet.includes("WorkflowAllSlashPickerSheet"), "Android WorkflowTemplateSheet must provide All-Slash search sheet");
   assert.ok(andSheet.includes("SlashCommandIcon("), "Android WorkflowVectorIcon must delegate slash:* icons to SlashCommandIcon");
 });

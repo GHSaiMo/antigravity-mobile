@@ -1507,18 +1507,23 @@ func stripAttachmentBlockFromItems(items []interface{}) ([]interface{}, []string
 			out = append(out, rawIt)
 			continue
 		}
-		if t, hasText := m["text"].(string); hasText && hasAttachmentHeader(t) {
-			body, lines := splitAttachmentBlockFromText(t)
-			extractedLines = append(extractedLines, lines...)
-			if strings.TrimSpace(body) != "" {
-				cp := make(map[string]interface{}, len(m))
-				for k, v := range m {
-					cp[k] = v
+		if t, hasText := m["text"].(string); hasText {
+			if hasAttachmentHeader(t) {
+				body, lines := splitAttachmentBlockFromText(t)
+				extractedLines = append(extractedLines, lines...)
+				if strings.TrimSpace(body) != "" {
+					cp := make(map[string]interface{}, len(m))
+					for k, v := range m {
+						cp[k] = v
+					}
+					cp["text"] = body
+					out = append(out, cp)
 				}
-				cp["text"] = body
-				out = append(out, cp)
+				continue
 			}
-			continue
+			if len(m) == 1 && strings.TrimSpace(t) == "" {
+				continue
+			}
 		}
 		out = append(out, m)
 	}

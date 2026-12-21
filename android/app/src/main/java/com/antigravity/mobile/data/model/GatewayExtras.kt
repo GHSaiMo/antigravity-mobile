@@ -506,6 +506,11 @@ object ModelDefaults {
         "gemini-4-neon-medium" to "Gemini 4 Neon (Medium)",
         "gemini-4-neon-low" to "Gemini 4 Neon (Low)",
         "gemini-4-neon" to "Gemini 4 Neon",
+        "gemini-helium-xhigh" to "Gemini Helium (XHigh)",
+        "gemini-helium-high" to "Gemini Helium (High)",
+        "gemini-helium-medium" to "Gemini Helium (Medium)",
+        "gemini-helium-low" to "Gemini Helium (Low)",
+        "gemini-helium" to "Gemini Helium",
         "gemini-4-carbon-high" to "Gemini 4 Carbon (High)",
         "gemini-4-carbon-medium" to "Gemini 4 Carbon (Medium)",
         "gemini-4-carbon-low" to "Gemini 4 Carbon (Low)",
@@ -534,8 +539,10 @@ object ModelDefaults {
         "orchestrator-neon" to "Orchestrator (Neon)",
         "gemini-pro-orchestrator" to "Orchestrator (Carbon)",
         "gemini-pro-orchestrator-argon" to "Orchestrator (Argon)",
+        "gemini-pro-orchestrator-helium" to "Orchestrator (Helium)",
         "orchestrator-carbon" to "Orchestrator (Carbon)",
         "orchestrator-argon" to "Orchestrator (Argon)",
+        "orchestrator-helium" to "Orchestrator (Helium)",
         "gemini-flash-worker-agy" to "Gemini 4 Hydrogen (Orchestrator)",
         "gpt-oss-120b-medium" to "GPT-OSS 120B (Medium)"
     )
@@ -547,6 +554,11 @@ object ModelDefaults {
         "gemini-4-neon-medium" to "Neon · Med",
         "gemini-4-neon-low" to "Neon · Low",
         "gemini-4-neon" to "Neon",
+        "gemini-helium-xhigh" to "Helium · XHigh",
+        "gemini-helium-high" to "Helium · High",
+        "gemini-helium-medium" to "Helium · Med",
+        "gemini-helium-low" to "Helium · Low",
+        "gemini-helium" to "Helium",
         "gemini-4-carbon-high" to "Carbon · High",
         "gemini-4-carbon-medium" to "Carbon · Med",
         "gemini-4-carbon-low" to "Carbon · Low",
@@ -575,8 +587,10 @@ object ModelDefaults {
         "orchestrator-neon" to "Orch Neon",
         "gemini-pro-orchestrator" to "Orch Carbon",
         "gemini-pro-orchestrator-argon" to "Orch Argon",
+        "gemini-pro-orchestrator-helium" to "Orch Helium",
         "orchestrator-carbon" to "Orch Carbon",
         "orchestrator-argon" to "Orch Argon",
+        "orchestrator-helium" to "Orch Helium",
         "gpt-oss-120b-medium" to "GPT-OSS · Med"
     )
 
@@ -845,6 +859,7 @@ object ModelDefaults {
 
     private val FALLBACK_FAMILY_ORDER = listOf(
         "gemini-4-neon-low", "gemini-4-neon-medium", "gemini-4-neon-high", "gemini-4-neon-xhigh",
+        "gemini-helium-low", "gemini-helium-medium", "gemini-helium-high", "gemini-helium-xhigh",
         "gemini-4-carbon-low", "gemini-4-carbon-medium", "gemini-4-carbon-high",
         "gemini-4-argon-low", "gemini-4-argon-medium", "gemini-4-argon-high",
         "gemini-4-hydrogen-low", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh",
@@ -962,18 +977,19 @@ object ModelDefaults {
             nameLower.contains("(max)") || nameLower.contains("(ultra)")
         val isFlash = s.contains("flash")
         val isCarbon = s.contains("carbon")
+        val isHelium = s.contains("helium")
         val isNeon = s.contains("neon")
         val isSonnet = s.contains("sonnet")
         val isOpus = s.contains("opus")
         val isHydrogen = s.contains("hydrogen")
 
-        if (s.contains("flash-lite") || s.contains("haiku") || (isFlash && isLow) || (isCarbon && isLow)) {
+        if (s.contains("flash-lite") || s.contains("haiku") || (isFlash && isLow) || (isCarbon && isLow) || (isHelium && isLow)) {
             return 0
         }
         if ((isFlash && !isHigh) || (isNeon && isLow) || (isSonnet && isLow)) {
             return 1
         }
-        if ((isCarbon && isMedium) || isFlash || (isLow && !isOpus && !isHydrogen)) {
+        if ((isCarbon && isMedium) || (isHelium && isMedium) || isFlash || (isLow && !isOpus && !isHydrogen)) {
             return 2
         }
         if ((isNeon && isMedium) || (isSonnet && isMedium) || (isOpus && isLow) || (isHydrogen && isLow)) {
@@ -1128,6 +1144,7 @@ object ModelDefaults {
             "gemini-pro-orchestrator-neon", "orchestrator-neon" -> return "gemini-4-neon-high"
             "gemini-pro-orchestrator", "gemini-pro-coordinator", "orchestrator-carbon" -> return "gemini-4-carbon-high"
             "gemini-pro-orchestrator-argon", "orchestrator-argon" -> return "gemini-4-argon-high"
+            "gemini-pro-orchestrator-helium", "orchestrator-helium" -> return "gemini-helium-high"
         }
         val prefix = "gemini-pro-orchestrator-"
         if (!lower.startsWith(prefix)) return null
@@ -1155,6 +1172,7 @@ object ModelDefaults {
         if (basePart.isEmpty() || normEffort.isEmpty()) return null
         return when (basePart) {
             "neon", "carbon", "argon", "hydrogen" -> "gemini-4-$basePart-$normEffort"
+            "helium" -> "gemini-helium-$normEffort"
             "opus-5-5", "sonnet-5-5" -> "claude-$basePart-$normEffort"
             else -> null
         }

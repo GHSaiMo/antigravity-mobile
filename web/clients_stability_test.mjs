@@ -2861,8 +2861,8 @@ test("Desktop-synced message delivery strategy: hides merge-queue toggle when im
   assert.match(chatSrc, /LocalQueueManager\.setDeliveryStrategy\(info\.deliveryStrategy\)/);
 
   // 4. actions.js skips local queue in immediate mode and sends explicit deliveryStrategy: 1 (NEXT_INVOCATION) when busy
-  assert.match(actionsSrc, /const shouldQueue = \(forceImmediate \|\| isImmediateStrategy\) \? false :/);
-  assert.match(actionsSrc, /if \(forceImmediate \|\| \(isImmediateStrategy && \(isRunning \|\| hasActiveBgWork \|\| hasExistingQueue\)\)\) \{\s*payload\.deliveryStrategy = 1;/);
+  assert.match(actionsSrc, /const shouldQueue = deliveryOverride === "immediate"\s*\?\s*false\s*:/);
+  assert.match(actionsSrc, /if \(deliveryOverride === "immediate" \|\| \(isImmediateStrategy && isBusyOrQueued\)\) \{\s*payload\.deliveryStrategy = 1;/);
 });
 
 test("Cloud conversations availability refresh: TTL retry, disconnected no-lockout, openNewSheet force refresh, and account switch refresh", async () => {
@@ -3625,4 +3625,43 @@ test("Model effort folding: GPT Max/Ultra/Minimal/None fold into ordered submenu
     defaults: {},
   }, { fromCache: false, adoptRemote: false });
   assert.equal(sandbox.validatedActiveModel("gpt-6.3-astra-ultra", "gpt-6.3-astra-high"), "gpt-6.3-astra-max");
+});
+
+test("models.js supports Gemini Helium display, compact name, orchestrator planner resolution, and /btw quick light ranking", () => {
+  const modelsSrc = readBundledAsset(path.join(__dirname, "js", "models.js"));
+  const sandbox = {
+    console,
+    localStorage: { getItem: () => null, setItem: () => {} },
+    t: (s) => s,
+    activeModel: "gemini-helium-high",
+    activeCascadeId: "",
+    activeDraftSession: null,
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(modelsSrc, sandbox, { filename: "web/js/models.js" });
+
+  assert.equal(sandbox.modelDisplayName("gemini-helium-xhigh"), "Gemini Helium (XHigh)");
+  assert.equal(sandbox.modelDisplayName("gemini-helium-high"), "Gemini Helium (High)");
+  assert.equal(sandbox.modelDisplayName("gemini-helium-medium"), "Gemini Helium (Medium)");
+  assert.equal(sandbox.modelDisplayName("gemini-helium-low"), "Gemini Helium (Low)");
+  assert.equal(sandbox.compactModelDisplayName("gemini-helium-xhigh"), "Helium · XHigh");
+  assert.equal(sandbox.compactModelDisplayName("gemini-helium-medium"), "Helium · Med");
+  assert.equal(sandbox.compactModelDisplayName("gemini-pro-orchestrator-helium"), "Orch Helium");
+  assert.equal(sandbox.resolvedPlannerModelIdFromOrchestrator("gemini-pro-orchestrator-helium-medium"), "gemini-helium-medium");
+  assert.equal(sandbox.resolvedPlannerModelIdFromOrchestrator("gemini-pro-orchestrator-helium"), "gemini-helium-high");
+
+  vm.runInContext(`
+    modelCatalog.live = true;
+    modelCatalog.models = [
+      { id: "gemini-helium-medium", name: "Gemini Helium (Medium)", provider: "gemini" },
+      { id: "gemini-helium-high", name: "Gemini Helium (High)", provider: "gemini" },
+      { id: "gemini-4-neon-high", name: "Gemini 4 Neon (High)", provider: "gemini" }
+    ];
+    modelCatalog.defaults = { gemini: "gemini-helium-high" };
+  `, sandbox);
+  assert.equal(sandbox.validatedActiveModel("gemini-pro-orchestrator-helium-medium", "gemini-helium-high"), "gemini-helium-medium");
+  assert.deepEqual(
+    Array.from(sandbox.btwQuickLightModelOptions("gemini-helium-high", 3), (m) => m.id),
+    ["gemini-helium-medium"]
+  );
 });

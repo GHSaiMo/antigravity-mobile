@@ -439,6 +439,8 @@ public enum ModelDefaultsLogic {
             return "gemini-4-carbon-high"
         case "gemini-pro-orchestrator-argon", "orchestrator-argon":
             return "gemini-4-argon-high"
+        case "gemini-pro-orchestrator-helium", "orchestrator-helium":
+            return "gemini-helium-high"
         default:
             break
         }
@@ -467,6 +469,8 @@ public enum ModelDefaultsLogic {
         switch basePart {
         case "neon", "carbon", "argon", "hydrogen":
             return "gemini-4-\(basePart)-\(normEffort)"
+        case "helium":
+            return "gemini-helium-\(normEffort)"
         case "opus-5-5", "sonnet-5-5":
             return "claude-\(basePart)-\(normEffort)"
         default:
@@ -493,6 +497,11 @@ public enum ModelDefaultsLogic {
         "gemini-4-neon-medium": "Gemini 4 Neon (Medium)",
         "gemini-4-neon-low": "Gemini 4 Neon (Low)",
         "gemini-4-neon": "Gemini 4 Neon",
+        "gemini-helium-xhigh": "Gemini Helium (XHigh)",
+        "gemini-helium-high": "Gemini Helium (High)",
+        "gemini-helium-medium": "Gemini Helium (Medium)",
+        "gemini-helium-low": "Gemini Helium (Low)",
+        "gemini-helium": "Gemini Helium",
         "gemini-4-carbon-high": "Gemini 4 Carbon (High)",
         "gemini-4-carbon-medium": "Gemini 4 Carbon (Medium)",
         "gemini-4-carbon-low": "Gemini 4 Carbon (Low)",
@@ -521,8 +530,10 @@ public enum ModelDefaultsLogic {
         "orchestrator-neon": "Orchestrator (Neon)",
         "gemini-pro-orchestrator": "Orchestrator (Carbon)",
         "gemini-pro-orchestrator-argon": "Orchestrator (Argon)",
+        "gemini-pro-orchestrator-helium": "Orchestrator (Helium)",
         "orchestrator-carbon": "Orchestrator (Carbon)",
         "orchestrator-argon": "Orchestrator (Argon)",
+        "orchestrator-helium": "Orchestrator (Helium)",
         "gemini-flash-worker-agy": "Gemini 4 Hydrogen (Orchestrator)",
         "gpt-oss-120b-medium": "GPT-OSS 120B (Medium)",
     ]
@@ -534,6 +545,11 @@ public enum ModelDefaultsLogic {
         "gemini-4-neon-medium": "Neon · Med",
         "gemini-4-neon-low": "Neon · Low",
         "gemini-4-neon": "Neon",
+        "gemini-helium-xhigh": "Helium · XHigh",
+        "gemini-helium-high": "Helium · High",
+        "gemini-helium-medium": "Helium · Med",
+        "gemini-helium-low": "Helium · Low",
+        "gemini-helium": "Helium",
         "gemini-4-carbon-high": "Carbon · High",
         "gemini-4-carbon-medium": "Carbon · Med",
         "gemini-4-carbon-low": "Carbon · Low",
@@ -562,8 +578,10 @@ public enum ModelDefaultsLogic {
         "orchestrator-neon": "Orch Neon",
         "gemini-pro-orchestrator": "Orch Carbon",
         "gemini-pro-orchestrator-argon": "Orch Argon",
+        "gemini-pro-orchestrator-helium": "Orch Helium",
         "orchestrator-carbon": "Orch Carbon",
         "orchestrator-argon": "Orch Argon",
+        "orchestrator-helium": "Orch Helium",
         "gpt-oss-120b-medium": "GPT-OSS · Med",
     ]
 
@@ -896,6 +914,7 @@ public enum ModelDefaultsLogic {
 
     private static let fallbackFamilyOrder: [String] = [
         "gemini-4-neon-low", "gemini-4-neon-medium", "gemini-4-neon-high", "gemini-4-neon-xhigh",
+        "gemini-helium-low", "gemini-helium-medium", "gemini-helium-high", "gemini-helium-xhigh",
         "gemini-4-carbon-low", "gemini-4-carbon-medium", "gemini-4-carbon-high",
         "gemini-4-argon-low", "gemini-4-argon-medium", "gemini-4-argon-high",
         "gemini-4-hydrogen-low", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-high", "gemini-4-hydrogen-xhigh",
@@ -1109,18 +1128,19 @@ public enum ModelDefaultsLogic {
             || nameLower.contains("(max)") || nameLower.contains("(ultra)")
         let isFlash = s.contains("flash")
         let isCarbon = s.contains("carbon")
+        let isHelium = s.contains("helium")
         let isNeon = s.contains("neon")
         let isSonnet = s.contains("sonnet")
         let isOpus = s.contains("opus")
         let isHydrogen = s.contains("hydrogen")
 
-        if s.contains("flash-lite") || s.contains("haiku") || (isFlash && isLow) || (isCarbon && isLow) {
+        if s.contains("flash-lite") || s.contains("haiku") || (isFlash && isLow) || (isCarbon && isLow) || (isHelium && isLow) {
             return 0
         }
         if (isFlash && !isHigh) || (isNeon && isLow) || (isSonnet && isLow) {
             return 1
         }
-        if (isCarbon && isMedium) || isFlash || (isLow && !isOpus && !isHydrogen) {
+        if (isCarbon && isMedium) || (isHelium && isMedium) || isFlash || (isLow && !isOpus && !isHydrogen) {
             return 2
         }
         if (isNeon && isMedium) || (isSonnet && isMedium) || (isOpus && isLow) || (isHydrogen && isLow) {
