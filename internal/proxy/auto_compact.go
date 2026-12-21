@@ -214,8 +214,10 @@ func fileURIOrPathToLocalPath(raw string) string {
 		if decoded, err := url.PathUnescape(p); err == nil {
 			p = decoded
 		}
-		// Handle Windows drive URI like file:///C:/repo -> C:\repo (or C:/repo)
-		if len(p) >= 3 && p[0] == '/' && ((p[1] >= 'A' && p[1] <= 'Z') || (p[1] >= 'a' && p[1] <= 'z')) && p[2] == ':' {
+		// Handle both standard 3-slash (file:///C:/repo) and legacy 2-slash (file://C:/repo) Windows drive URIs.
+		if len(u.Host) == 2 && isWindowsDriveLetter(u.Host[0]) && u.Host[1] == ':' {
+			p = u.Host + p
+		} else if len(p) >= 3 && p[0] == '/' && isWindowsDriveLetter(p[1]) && p[2] == ':' {
 			p = p[1:]
 		}
 		if runtime.GOOS == "windows" {

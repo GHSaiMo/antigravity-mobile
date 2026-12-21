@@ -275,7 +275,7 @@ func TestMatchesAutoCompactScopeSharedWithRehydrate(t *testing.T) {
 	summary := map[string]interface{}{
 		"workspaces": []interface{}{
 			map[string]interface{}{
-				"workspaceFolderAbsoluteUri": "file://" + filepath.ToSlash(wsDir),
+				"workspaceFolderAbsoluteUri": localPathToFileURI(wsDir),
 			},
 		},
 	}
@@ -291,6 +291,18 @@ func TestMatchesAutoCompactScopeSharedWithRehydrate(t *testing.T) {
 	cfgExclude := AutoCompactConfig{Scope: RehydrateScopeExclude, ScopePaths: []string{wsDir}}
 	if MatchesAutoCompactScope(cfgExclude, summary) {
 		t.Fatalf("expected exclude scope to reject %s", wsDir)
+	}
+
+	// Verify both standard 3-slash and legacy 2-slash Windows drive URIs decode with their drive letter intact.
+	for _, rawURI := range []string{
+		"file:///C:/Users/alice/repo",
+		"file:///C%3A/Users/alice/repo",
+		"file://C:/Users/alice/repo",
+	} {
+		got := filepath.ToSlash(fileURIOrPathToLocalPath(rawURI))
+		if got != "C:/Users/alice/repo" {
+			t.Fatalf("fileURIOrPathToLocalPath(%q) = %q, want %q", rawURI, got, "C:/Users/alice/repo")
+		}
 	}
 }
 
