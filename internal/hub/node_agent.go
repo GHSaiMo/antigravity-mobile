@@ -652,9 +652,10 @@ func (s *nodePushRelaySender) Send(ctx context.Context, payload notifier.PushPay
 		Level:     payload.Level,
 		Sound:     payload.Sound,
 		Category:  payload.Category,
-		Silent:    payload.Silent,
-		Action:    payload.Action,
-		Meta:      payload.Meta.Clone(),
+		Silent:                payload.Silent,
+		Action:                payload.Action,
+		DeliveredTargetHashes: notifier.SanitizeTargetHashes(payload.SkipTargetHashes),
+		Meta:                  payload.Meta.Clone(),
 	}
 	if payload.Localize != nil {
 		ev.Localized = make(map[string][2]string, 20)

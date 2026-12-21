@@ -5,6 +5,145 @@
 let currentContextMeter = null;
 let currentContextIsRunning = false;
 let currentContextHasPending = false;
+let auditSheetTickTimer = null;
+
+function getPromptCacheWarmStateWeb(meter, isRunning = false, nowMs = Date.now(), windowSec = 300) {
+  if (!meter || isRunning || (Number(meter.usedTokens) || 0) <= 0 || windowSec <= 0) return null;
+  const raw = String(meter.lastModelCallAt || meter.lastActivityAt || "").trim();
+  if (!raw) return null;
+  const ts = Date.parse(raw);
+  if (Number.isNaN(ts)) return null;
+  const elapsedSec = Math.max(0, Math.floor((nowMs - ts) / 1000));
+  const remainingSec = windowSec - elapsedSec;
+  if (remainingSec > 60) return { kind: "warm", remainingSec };
+  if (remainingSec > 0) return { kind: "cooling", remainingSec };
+  return { kind: "cooled", elapsedSec };
+}
+
+function formatPromptCacheWarmLabelWeb(state) {
+  if (!state) return "";
+  const lang = getDesktopUiLangWeb();
+  const fmtCountdown = (sec) => {
+    const c = Math.max(0, sec);
+    return `${Math.floor(c / 60)}:${String(c % 60).padStart(2, "0")}`;
+  };
+  const fmtElapsed = (sec) => {
+    const mins = Math.max(1, Math.floor(sec / 60));
+    const h = Math.floor(mins / 60);
+    const rem = mins % 60;
+    const base = mins < 60 ? `${mins}m` : (rem === 0 ? `${h}h` : `${h}h ${rem}m`);
+    switch (lang) {
+      case "zh-Hant": return `${base} 前`;
+      case "ja": return `${base}前`;
+      case "ko": return `${base} 전`;
+      case "tr": return `${base} önce`;
+      case "vi": return `${base} trước`;
+      case "pt-BR": return `há ${base}`;
+      case "ru": return `${base} назад`;
+      case "es": return `hace ${base}`;
+      case "de": return `vor ${base}`;
+      case "fr": return `il y a ${base}`;
+      case "id": return `${base} lalu`;
+      case "th": return `${base} ที่แล้ว`;
+      case "it": return `${base} fa`;
+      case "pl": return `${base} temu`;
+      case "ar": return `منذ ${base}`;
+      case "uk": return `${base} тому`;
+      case "he": return `לפני ${base}`;
+      case "ms": return `${base} lalu`;
+      case "en": return `${base} ago`;
+      default: return `${base} 前`;
+    }
+  };
+  if (state.kind === "warm") {
+    const t = fmtCountdown(state.remainingSec);
+    switch (lang) {
+      case "en": return `⚡ Cache warm · ${t} left`;
+      case "zh-Hant": return `⚡ 快取溫熱 · 剩餘 ${t}`;
+      case "ja": return `⚡ キャッシュ温存 · 残り ${t}`;
+      case "ko": return `⚡ 캐시 유지 · ${t} 남음`;
+      case "tr": return `⚡ Önbellek sıcak · ${t}`;
+      case "vi": return `⚡ Cache ấm · còn ${t}`;
+      case "pt-BR": return `⚡ Cache ativo · ${t}`;
+      case "ru": return `⚡ Кэш тёплый · ${t}`;
+      case "es": return `⚡ Caché activa · ${t}`;
+      case "de": return `⚡ Cache warm · ${t}`;
+      case "fr": return `⚡ Cache chaud · ${t}`;
+      case "id": return `⚡ Cache hangat · ${t}`;
+      case "th": return `⚡ แคชอุ่น · เหลือ ${t}`;
+      case "it": return `⚡ Cache attiva · ${t}`;
+      case "pl": return `⚡ Cache ciepły · ${t}`;
+      case "ar": return `⚡ Cache نشط · ${t}`;
+      case "uk": return `⚡ Кеш теплий · ${t}`;
+      case "he": return `⚡ מטמון חם · ${t}`;
+      case "ms": return `⚡ Cache hangat · ${t}`;
+      default: return `⚡ 缓存温热 · 剩余 ${t}`;
+    }
+  }
+  if (state.kind === "cooling") {
+    const t = fmtCountdown(state.remainingSec);
+    switch (lang) {
+      case "en": return `⏳ Cooling soon · ${t}`;
+      case "zh-Hant": return `⏳ 即將冷卻 · 剩餘 ${t}`;
+      case "ja": return `⏳ まもなく失効 · ${t}`;
+      case "ko": return `⏳ 곧 만료 · ${t}`;
+      case "tr": return `⏳ Yakında soğuyacak · ${t}`;
+      case "vi": return `⏳ Sắp hết hạn · ${t}`;
+      case "pt-BR": return `⏳ Expirando · ${t}`;
+      case "ru": return `⏳ Скоро остынет · ${t}`;
+      case "es": return `⏳ Por expirar · ${t}`;
+      case "de": return `⏳ Kühlt ab · ${t}`;
+      case "fr": return `⏳ Expire bientôt · ${t}`;
+      case "id": return `⏳ Segera dingin · ${t}`;
+      case "th": return `⏳ ใกล้หมดอายุ · ${t}`;
+      case "it": return `⏳ In scadenza · ${t}`;
+      case "pl": return `⏳ Zaraz wygaśnie · ${t}`;
+      case "ar": return `⏳ يبرد قريبًا · ${t}`;
+      case "uk": return `⏳ Скоро охолоне · ${t}`;
+      case "he": return `⏳ עומד לפוג · ${t}`;
+      case "ms": return `⏳ Hampir tamat · ${t}`;
+      default: return `⏳ 即将冷却 · 剩余 ${t}`;
+    }
+  }
+  const e = fmtElapsed(state.elapsedSec);
+  switch (lang) {
+    case "en": return `❄ Cache cooled · ${e}`;
+    case "zh-Hant": return `❄ 快取已冷卻 · ${e}`;
+    case "ja": return `❄ キャッシュ失効 · ${e}`;
+    case "ko": return `❄ 캐시 만료 · ${e}`;
+    case "tr": return `❄ Önbellek soğudu · ${e}`;
+    case "vi": return `❄ Cache đã nguội · ${e}`;
+    case "pt-BR": return `❄ Cache expirado · ${e}`;
+    case "ru": return `❄ Кэш остыл · ${e}`;
+    case "es": return `❄ Caché fría · ${e}`;
+    case "de": return `❄ Cache kalt · ${e}`;
+    case "fr": return `❄ Cache froid · ${e}`;
+    case "id": return `❄ Cache dingin · ${e}`;
+    case "th": return `❄ แคชหมดอายุ · ${e}`;
+    case "it": return `❄ Cache scaduta · ${e}`;
+    case "pl": return `❄ Cache wygasł · ${e}`;
+    case "ar": return `❄ انتهت Cache · ${e}`;
+    case "uk": return `❄ Кеш охолов · ${e}`;
+    case "he": return `❄ מטמון קר · ${e}`;
+    case "ms": return `❄ Cache sejuk · ${e}`;
+    default: return `❄ 缓存已冷却 · ${e}`;
+  }
+}
+
+function updateAuditCacheTTLPillWeb(meter) {
+  const pill = document.getElementById("audit-cache-ttl-pill");
+  if (!pill) return;
+  const warm = getPromptCacheWarmStateWeb(meter, currentContextIsRunning);
+  if (!warm) {
+    pill.textContent = "";
+    pill.classList.add("hidden");
+    pill.classList.remove("is-warm", "is-cooling", "is-cooled");
+    return;
+  }
+  pill.textContent = formatPromptCacheWarmLabelWeb(warm);
+  pill.classList.remove("hidden", "is-warm", "is-cooling", "is-cooled");
+  pill.classList.add(warm.kind === "warm" ? "is-warm" : (warm.kind === "cooling" ? "is-cooling" : "is-cooled"));
+}
 
 function formatCompactTokensWeb(n) {
   const num = Number(n) || 0;
@@ -569,6 +708,7 @@ function renderAuditSheetContent(meter) {
   }
   if (outEl) outEl.textContent = fmtMeterInt(meter.outputTokens || 0);
   if (thinkEl) thinkEl.textContent = fmtMeterInt(meter.thinkingTokens || 0);
+  updateAuditCacheTTLPillWeb(meter);
 
   const sessionSection = document.getElementById("audit-session-section");
   if (sessionSection) {
@@ -838,9 +978,23 @@ function openAuditSheet() {
     renderAuditSheetContent(currentContextMeter);
   }
   sheet.classList.remove("hidden");
+  if (auditSheetTickTimer) clearInterval(auditSheetTickTimer);
+  auditSheetTickTimer = setInterval(() => {
+    const el = document.getElementById("sheet-audit");
+    if (!el || el.classList.contains("hidden")) {
+      clearInterval(auditSheetTickTimer);
+      auditSheetTickTimer = null;
+      return;
+    }
+    if (currentContextMeter) updateAuditCacheTTLPillWeb(currentContextMeter);
+  }, 1000);
 }
 
 function closeAuditSheet() {
+  if (auditSheetTickTimer) {
+    clearInterval(auditSheetTickTimer);
+    auditSheetTickTimer = null;
+  }
   const sheet = document.getElementById("sheet-audit");
   if (sheet) sheet.classList.add("hidden");
 }

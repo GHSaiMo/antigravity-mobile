@@ -47,6 +47,7 @@ data class ContextMeterItem(
     val requestedModel: String? = null,
     val responseModel: String? = null,
     val lastActivityAt: String? = null,
+    val lastModelCallAt: String? = null,
     val sessionSteps: Int = 0,
     val sessionInputTokens: Long = 0,
     val sessionOutputTokens: Long = 0,
@@ -146,4 +147,32 @@ data class ContextMeterItem(
         hasPendingInteraction: Boolean,
         nowMillis: Long = System.currentTimeMillis()
     ): Boolean = isCacheMissStreak() || staleIdleMinutes(isRunning, hasPendingInteraction, nowMillis) != null
+
+    /**
+     * Computes live 5-minute prompt cache warm/TTL state from the last model call (or activity) timestamp.
+     */
+    fun promptCacheWarmState(
+        isRunning: Boolean,
+        nowMillis: Long = System.currentTimeMillis(),
+        windowSeconds: Int = 300
+    ): PromptCacheWarmState? {
+        if (isRunning || usedTokens <= 0L || windowSeconds <= 0) return null
+        val raw = lastModelCallAt?.trim()?.takeIf { it.isNotEmpty() }
+            ?: lastActivityAt?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return null
+        val lastMillis = runCatching { Instant.parse(raw).toEpochMilli() }.getOrNull() ?: return null
+        val elapsedSec = ((nowMillis - lastMillis) / 1000L).coerceAtLeast(0L).toInt()
+        val remainingSec = windowSeconds - elapsedSec
+        return when {
+            remainingSec > 60 -> PromptCacheWarmState.Warm(remainingSec)
+            remainingSec > 0 -> PromptCacheWarmState.Cooling(remainingSec)
+            else -> PromptCacheWarmState.Cooled(elapsedSec)
+        }
+    }
+}
+
+sealed class PromptCacheWarmState {
+    data class Warm(val remainingSeconds: Int) : PromptCacheWarmState()
+    data class Cooling(val remainingSeconds: Int) : PromptCacheWarmState()
+    data class Cooled(val elapsedSeconds: Int) : PromptCacheWarmState()
 }

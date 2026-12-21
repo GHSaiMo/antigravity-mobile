@@ -244,6 +244,33 @@
   color: var(--ios-green, #34c759);
   background: rgba(52, 199, 89, 0.14);
 }
+.audit-cache-ttl-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.audit-cache-ttl-pill.is-warm {
+  color: var(--ios-green, #22c55e);
+  background: rgba(34, 197, 94, 0.13);
+}
+.audit-cache-ttl-pill.is-cooling {
+  color: var(--ios-orange, #f59e0b);
+  background: rgba(245, 158, 11, 0.14);
+}
+.audit-cache-ttl-pill.is-cooled {
+  color: var(--ios-text-secondary, #8e8e93);
+  background: var(--ios-tertiary-fill, rgba(120, 120, 128, 0.12));
+}
+.audit-cache-ttl-pill.hidden {
+  display: none;
+}
 .audit-breakdown-details {
   background: var(--ios-secondary-system-grouped-background, rgba(120, 120, 128, 0.08));
   border-radius: 12px;

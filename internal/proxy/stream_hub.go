@@ -600,9 +600,10 @@ func (s *cascadeStreamSlot) run() {
 		}
 		if baseMeta != nil || !firstFetch {
 			details.ContextMeter = applyTrajectoryContextEnrichmentForLang(
-				withLastActivityAt(
+				withActivityTimestamps(
 					baseMeta,
 					extractLastActivityAt(rawResp.Trajectory.Steps),
+					extractLastModelCallAt(rawResp.Trajectory.Steps),
 				),
 				rawResp.Trajectory.Steps,
 				details.AllMessages,

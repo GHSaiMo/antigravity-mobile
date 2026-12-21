@@ -767,11 +767,27 @@ func (d *WebhookDispatcher) Send(ctx context.Context, payload PushPayload) error
 		return nil
 	}
 
+	var skipSet map[string]struct{}
+	if !payload.Silent {
+		skipSet = targetHashSet(payload.SkipTargetHashes)
+	}
 	var matched []PushChannel
+	skipped := 0
 	for _, ch := range channels {
-		if matchesChannelEvents(ch, payload) {
-			matched = append(matched, ch)
+		if !matchesChannelEvents(ch, payload) {
+			continue
 		}
+		if len(skipSet) > 0 {
+			if _, skip := skipSet[HashWebhookChannelTarget(ch)]; skip {
+				skipped++
+				continue
+			}
+		}
+		matched = append(matched, ch)
+	}
+	if skipped > 0 {
+		slog.Info("[WebhookPush] ⏭️ Skipped duplicate Hub webhook channels already delivered directly by node",
+			"skipped", skipped, "remaining", len(matched), "cascade_id", shortID(payload.CascadeID))
 	}
 	if len(matched) == 0 {
 		return nil
@@ -800,6 +816,8 @@ func (d *WebhookDispatcher) Send(ctx context.Context, payload PushPayload) error
 					"err", sanitized,
 				)
 				errCh <- errors.New(sanitized)
+			} else if !payload.Silent {
+				recordDeliveredTarget(ctx, HashWebhookChannelTarget(channel))
 			}
 		}(ch)
 	}
@@ -915,6 +933,7 @@ func matchesChannelEvents(ch PushChannel, payload PushPayload) bool {
 					strings.EqualFold(ev, "antigravity_action") ||
 					strings.EqualFold(ev, "antigravity_action_high") ||
 					strings.EqualFold(ev, "antigravity_action_review") ||
+					strings.EqualFold(ev, "antigravity_action_question") ||
 					strings.EqualFold(ev, "antigravity_proceed") {
 					return true
 				}
@@ -949,7 +968,7 @@ func eventGroupForPayload(payload PushPayload) string {
 
 func eventGroupForCategory(category string) string {
 	switch strings.ToLower(strings.TrimSpace(category)) {
-	case "antigravity_action", "antigravity_action_high", "antigravity_action_review":
+	case "antigravity_action", "antigravity_action_high", "antigravity_action_review", "antigravity_action_question":
 		return "action"
 	case "antigravity_proceed":
 		return "proceed"

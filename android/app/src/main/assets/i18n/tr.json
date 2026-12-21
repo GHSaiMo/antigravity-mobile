@@ -3551,5 +3551,8 @@
   "已开启通知": "Bildirim Açık",
   "开启通知": "Bildirimleri Aç",
   "CI 设置": "CI Ayarları",
-  "切换 Job": "İşi Değiştir"
+  "切换 Job": "İşi Değiştir",
+  "输入回复内容...": "Yanıtınızı yazın...",
+  "已回复，继续执行中...": "Yanıtlandı, devam ediliyor...",
+  "锁屏回复失败": "Kilit Ekranı Yanıtı Başarısız"
 }

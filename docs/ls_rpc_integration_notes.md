@@ -126,7 +126,7 @@
 - 发送：`items[]` 里放一个 `ContextScopeItem`：`{"item":{"slashCommand":{"info":{...}}}}`（协议里 `TextOrScopeItem = {text | item}`，`ContextScopeItem.slash_command → SlashCommandScopeItem{info, argument_values}`）。
   实测 language_server 会把它记进会话，**显示文本自动生成为 `/name 用户输入`**，模型确实收到了 `modelFacingText`（回复了技能名）。
   文本条目前补一个空格，显示文本就是 `/plan 内容` 而不是 `/plan内容`。服务端对未知 JSON 字段是静默忽略的，所以字段名只能靠协议描述 + 真实发送验证。
-- 网关 `GET /gateway/slash-commands`（`internal/proxy/slash_commands.go`）：缓存 2 分钟；**隐藏桌面端专用的命令**（schedule / automation / browser / generative_ui / ui-extension / plugin / migrate-workflows / agy-customizations / antigravity-guide），
+- 网关 `GET /gateway/slash-commands`（`internal/proxy/slash_commands.go`）：缓存 2 分钟；**隐藏桌面端专用的命令**（schedule / browser / ui-extension / plugin / migrate-workflows / agy-customizations / antigravity-guide / conversations / feedback；`automation` 与 `generative_ui` 已开放给移动端），
   真实环境下可见 10 项（6 个系统命令 + 4 个技能）。发送时网关把客户端只传的 `{"info":{"name":"plan"}}` 替换成权威 info（含 `modelFacingText`），
   所以客户端轻量、也无法伪造注入文本；未知命令返回 400 且不会到达 language_server；命令名参与重复消息去重，避免「同样文字、不同命令」被误吞。
 - 附件块只并入文本条目，不再塞进 `items[0]`（那是命令条目，`text` 与 `item` 互斥）。

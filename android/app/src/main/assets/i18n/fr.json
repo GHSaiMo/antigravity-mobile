@@ -3551,5 +3551,8 @@
   "已开启通知": "Notifications activées",
   "开启通知": "M'avertir",
   "CI 设置": "Paramètres CI",
-  "切换 Job": "Changer de job"
+  "切换 Job": "Changer de job",
+  "输入回复内容...": "Saisir votre réponse...",
+  "已回复，继续执行中...": "Répondu, poursuite en cours...",
+  "锁屏回复失败": "Échec de la réponse sur l'écran verrouillé"
 }

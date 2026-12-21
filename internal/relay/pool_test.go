@@ -1122,3 +1122,31 @@ func TestShouldMigrateIdle_FallbackTierRules(t *testing.T) {
 		t.Fatalf("must not escape healthy fallback onto severely lossy (1/3) direct node")
 	}
 }
+
+func TestShouldMigrateUnderSevereCongestion(t *testing.T) {
+	congested := nodeProbeResult{node: NodeConfig{ID: "hk3-direct", Priority: 10}, rtt: 780 * time.Millisecond, successes: 3, attempts: 3, ok: true}
+	mildSlow := nodeProbeResult{node: NodeConfig{ID: "hk3-direct", Priority: 10}, rtt: 480 * time.Millisecond, successes: 3, attempts: 3, ok: true}
+	severeLoss := nodeProbeResult{node: NodeConfig{ID: "hk3-direct", Priority: 10}, rtt: 1150 * time.Millisecond, successes: 1, attempts: 3, ok: true}
+	cleanFast := nodeProbeResult{node: NodeConfig{ID: "hk2-direct", Priority: 10}, rtt: 95 * time.Millisecond, successes: 3, attempts: 3, ok: true}
+	lossyFast := nodeProbeResult{node: NodeConfig{ID: "hk2-direct", Priority: 10}, rtt: 180 * time.Millisecond, successes: 2, attempts: 3, ok: true}
+	cfFallback := nodeProbeResult{node: NodeConfig{ID: "lax-cf", Priority: 999}, rtt: 20 * time.Millisecond, successes: 3, attempts: 3, ok: true}
+
+	if !shouldMigrateUnderSevereCongestion(congested, cleanFast) {
+		t.Fatalf("expected active-stream escape from 780ms congested node to 95ms zero-loss peer")
+	}
+	if shouldMigrateUnderSevereCongestion(mildSlow, cleanFast) {
+		t.Fatalf("must not preempt active streams for mild 480ms RTT")
+	}
+	if shouldMigrateUnderSevereCongestion(congested, lossyFast) {
+		t.Fatalf("must not preempt active streams onto a lossy peer when current node has 3/3 probes")
+	}
+	if !shouldMigrateUnderSevereCongestion(severeLoss, lossyFast) {
+		t.Fatalf("expected active-stream escape from severe loss (1/3) to healthier (2/3) peer")
+	}
+	if shouldMigrateUnderSevereCongestion(congested, cfFallback) {
+		t.Fatalf("must not preempt active streams from congested 3/3 direct node onto emergency fallback")
+	}
+	if !shouldMigrateUnderSevereCongestion(cfFallback, cleanFast) {
+		t.Fatalf("expected emergency fallback to migrate back to zero-loss primary direct node even while busy")
+	}
+}

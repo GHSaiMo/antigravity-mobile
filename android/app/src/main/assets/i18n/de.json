@@ -3551,5 +3551,8 @@
   "已开启通知": "Benachrichtigungen an",
   "开启通知": "Benachrichtigen",
   "CI 设置": "CI-Einstellungen",
-  "切换 Job": "Job wechseln"
+  "切换 Job": "Job wechseln",
+  "输入回复内容...": "Antwort eingeben...",
+  "已回复，继续执行中...": "Beantwortet, fahre fort...",
+  "锁屏回复失败": "Antwort vom Sperrbildschirm fehlgeschlagen"
 }

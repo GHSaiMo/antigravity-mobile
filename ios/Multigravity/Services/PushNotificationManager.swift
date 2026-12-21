@@ -342,7 +342,7 @@ public final class PushNotificationManager: NSObject {
             return .success
         case "antigravity_error", "task_stall_alert":
             return .error
-        case "antigravity_action", "antigravity_action_high", "antigravity_action_review", "antigravity_proceed":
+        case "antigravity_action", "antigravity_action_high", "antigravity_action_review", "antigravity_action_question", "antigravity_proceed":
             return .warning
         default:
             return nil
@@ -401,12 +401,14 @@ public final class PushNotificationManager: NSObject {
     public static let categoryAction = "antigravity_action"
     public static let categoryActionHigh = "antigravity_action_high"
     public static let categoryActionReview = "antigravity_action_review"
+    public static let categoryActionQuestion = "antigravity_action_question"
     public static let categoryProceed = "antigravity_proceed"
     public static let categoryComplete = "antigravity_complete"
     public static let categoryError = "antigravity_error"
     public static let actionApproveId = "MULTIGRAVITY_APPROVE"
     public static let actionDenyId = "MULTIGRAVITY_DENY"
     public static let actionReviewId = "MULTIGRAVITY_REVIEW"
+    public static let actionReplyQuestionId = "MULTIGRAVITY_REPLY_QUESTION"
 
     public func configureDelegate() {
         UNUserNotificationCenter.current().delegate = self
@@ -464,6 +466,20 @@ public final class PushNotificationManager: NSObject {
             intentIdentifiers: [],
             options: []
         )
+        // Single-question AskQuestion allows authenticated lock-screen quick text reply alongside "Review in App".
+        let replyQuestionAction = UNTextInputNotificationAction(
+            identifier: Self.actionReplyQuestionId,
+            title: String(localized: "回复"),
+            options: [.authenticationRequired],
+            textInputButtonTitle: String(localized: "发送"),
+            textInputPlaceholder: String(localized: "输入回复内容...")
+        )
+        let questionCategory = UNNotificationCategory(
+            identifier: Self.categoryActionQuestion,
+            actions: [replyQuestionAction, reviewAction],
+            intentIdentifiers: [],
+            options: []
+        )
         let proceedCategory = UNNotificationCategory(
             identifier: Self.categoryProceed,
             actions: [proceedAction, viewPlanAction],
@@ -475,6 +491,7 @@ public final class PushNotificationManager: NSObject {
             standardApprovalCategory,
             highRiskApprovalCategory,
             reviewOnlyApprovalCategory,
+            questionCategory,
             proceedCategory,
         ])
     }
@@ -825,6 +842,7 @@ public final class PushNotificationManager: NSObject {
                 guard lower == Self.categoryAction
                     || lower == Self.categoryActionHigh
                     || lower == Self.categoryActionReview
+                    || lower == Self.categoryActionQuestion
                     || lower == Self.categoryProceed else {
                     return nil
                 }
@@ -1267,7 +1285,8 @@ public final class PushNotificationManager: NSObject {
         actionIdentifier: String,
         cascadeId: String,
         gatewayId: String? = nil,
-        expectedStepIndex: Int? = nil
+        expectedStepIndex: Int? = nil,
+        replyText: String? = nil
     ) async {
         let cid = cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cid.isEmpty else { return }
@@ -1466,16 +1485,74 @@ public final class PushNotificationManager: NSObject {
                     )
                 }
                 await clearDeliveredNotificationsAsync(for: cid, approvalOnly: true)
+            } else if actionIdentifier == Self.actionReplyQuestionId {
+                let trimmedReply = (replyText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmedReply.isEmpty else {
+                    route(.cascade(cascadeId: cid, gatewayId: gatewayId))
+                    return
+                }
+                guard let interaction = snap.pendingInteraction else {
+                    await clearDeliveredNotificationsAsync(for: cid, approvalOnly: true)
+                    return
+                }
+                // Guard against TOCTOU step drift between push dispatch and lock-screen reply submit.
+                if let expected = expectedStepIndex, interaction.stepIndex != expected {
+                    await clearDeliveredNotificationsAsync(for: cid, approvalOnly: true)
+                    await postLocalQuickActionNotice(
+                        cascadeId: cid,
+                        gatewayId: targetCtx.gatewayId ?? targetCtx.profileId,
+                        expectedStepIndex: interaction.stepIndex,
+                        title: String(localized: "⚠️ Antigravity 需要审批"),
+                        body: String(localized: "审批内容已更新，请重新确认"),
+                        categoryIdentifier: Self.categoryActionReview
+                    )
+                    return
+                }
+                let kind = interaction.type.lowercased()
+                let questionCount = interaction.questions?.count ?? 0
+                guard kind == "ask_question", questionCount <= 1 else {
+                    await postLocalQuickActionNotice(
+                        cascadeId: cid,
+                        gatewayId: targetCtx.gatewayId ?? targetCtx.profileId,
+                        expectedStepIndex: interaction.stepIndex,
+                        title: String(localized: "⚠️ Antigravity 需要审批"),
+                        body: String(localized: "请打开 App 查看完整详情并确认"),
+                        categoryIdentifier: Self.categoryActionReview
+                    )
+                    return
+                }
+                let responses: [QuestionResponse]? = questionCount == 1
+                    ? [QuestionResponse(questionIndex: 0, selectedOptionIds: [], writeInResponse: trimmedReply, skipped: false)]
+                    : nil
+                try await api.submitInteraction(
+                    cascadeId: cid,
+                    trajectoryId: interaction.trajectoryId,
+                    stepIndex: interaction.stepIndex,
+                    expectedStepIndex: expectedStepIndex,
+                    type: interaction.type,
+                    optionId: "__write_in__",
+                    scope: 1,
+                    allow: true,
+                    writeInResponse: trimmedReply,
+                    skipped: false,
+                    target: interaction.target,
+                    questionResponses: responses,
+                    source: "ios_notif_reply",
+                    context: targetCtx
+                )
+                AppReviewManager.shared.recordBackgroundDelight(.remoteQuickApproval, cascadeId: cid)
+                await clearDeliveredNotificationsAsync(for: cid, approvalOnly: true)
             }
         } catch {
             print("[APNs] Quick approval action \(actionIdentifier) failed for \(cid): \(error.localizedDescription)")
             AppReviewManager.shared.recordFriction()
+            let isReply = (actionIdentifier == Self.actionReplyQuestionId)
             await postLocalQuickActionNotice(
                 cascadeId: cid,
                 gatewayId: targetCtx.gatewayId ?? targetCtx.profileId,
-                title: String(localized: "锁屏审批失败"),
+                title: isReply ? String(localized: "锁屏回复失败") : String(localized: "锁屏审批失败"),
                 body: String(localized: "请打开 App 确认当前操作"),
-                categoryIdentifier: Self.categoryActionHigh
+                categoryIdentifier: isReply ? Self.categoryActionReview : Self.categoryActionHigh
             )
         }
     }
@@ -1582,15 +1659,17 @@ extension PushNotificationManager: UNUserNotificationCenterDelegate {
         let actionId = response.actionIdentifier
         let gwId = Self.extractGatewayId(from: content.userInfo)
         let expectedStepIndex = Self.extractExpectedStepIndex(from: content.userInfo)
-        if (actionId == Self.actionApproveId || actionId == Self.actionDenyId),
+        if (actionId == Self.actionApproveId || actionId == Self.actionDenyId || actionId == Self.actionReplyQuestionId),
            let cid = Self.extractCascadeId(from: content.userInfo) {
+            let replyText = (response as? UNTextInputNotificationResponse)?.userText
             DispatchQueue.main.async {
                 Task { @MainActor in
                     await PushNotificationManager.shared.handleQuickAction(
                         actionIdentifier: actionId,
                         cascadeId: cid,
                         gatewayId: gwId,
-                        expectedStepIndex: expectedStepIndex
+                        expectedStepIndex: expectedStepIndex,
+                        replyText: replyText
                     )
                     completionHandler()
                 }

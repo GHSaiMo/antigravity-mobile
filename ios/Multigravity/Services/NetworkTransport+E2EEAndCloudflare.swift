@@ -119,6 +119,9 @@ nonisolated extension NetworkTransport {
                   GatewayRuntimeState.shared.epoch == reqEpoch,
                   Self.isRetryableTransportError(error),
                   Self.isIdempotentForTransientRetry(req) else {
+                if !Task.isCancelled && Self.isRetryableTransportError(error) {
+                    Task { @MainActor in ConnectionManager.shared.recordTransportFailure(for: originalURL, reqEpoch: reqEpoch) }
+                }
                 throw error
             }
             if let lanRes = await tryLanFastFallback(for: req, reqEpoch: reqEpoch) {
@@ -134,11 +137,19 @@ nonisolated extension NetworkTransport {
             guard GatewayRuntimeState.shared.epoch == reqEpoch else {
                 throw CancellationError()
             }
-            let retried = try await sendOverE2EEOnce(req, preferCellular: preferCellular, reqEpoch: reqEpoch)
-            return (retried.data, retried.response)
+            do {
+                let retried = try await sendOverE2EEOnce(req, preferCellular: preferCellular, reqEpoch: reqEpoch)
+                return (retried.data, retried.response)
+            } catch {
+                if !Task.isCancelled && Self.isRetryableTransportError(error) {
+                    Task { @MainActor in ConnectionManager.shared.recordTransportFailure(for: originalURL, reqEpoch: reqEpoch) }
+                }
+                throw error
+            }
         }
 
         guard let outerStatus = firstResult.outerStatus, outerStatus != 200 else {
+            Task { @MainActor in ConnectionManager.shared.recordTransportSuccess(for: originalURL, reqEpoch: reqEpoch) }
             return (firstResult.data, firstResult.response)
         }
 

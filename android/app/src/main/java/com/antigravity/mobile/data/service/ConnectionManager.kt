@@ -218,6 +218,125 @@ class ConnectionManager(private val context: Context) {
     private var vpnNetworkCallback: ConnectivityManager.NetworkCallback? = null
     private val routeChangeListeners = java.util.concurrent.CopyOnWriteArrayList<(String) -> Unit>()
 
+    private val routeMemoryLock = Any()
+    private val routeMemoryPrefs by lazy {
+        context.applicationContext.getSharedPreferences("mgy_route_memory_v1", Context.MODE_PRIVATE)
+    }
+    private val transportFailureLock = Any()
+    private var consecutiveTransportFailureOrigin: String? = null
+    private var consecutiveTransportFailureEpoch: Long = 0L
+    private var consecutiveTransportFailureCount: Int = 0
+    private var lastTransportFailureAtMs: Long = 0L
+    private var lastFailureFailoverAtMs: Long = 0L
+
+    fun currentNetworkBucketKey(): String {
+        return if (isDirectWifi) {
+            if (isVpnActive) "wifi+vpn" else "wifi"
+        } else {
+            if (isVpnActive) "cellular+vpn" else "cellular"
+        }
+    }
+
+    private fun networkMemoryKey(gatewayId: String?, bucket: String = currentNetworkBucketKey()): String {
+        val gw = gatewayId?.trim()?.takeIf { it.isNotEmpty() }
+            ?: GatewayProfileStore.sharedOrNull()?.activeProfile?.gatewayId?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "default"
+        return "$gw|$bucket"
+    }
+
+    fun preferredEndpointForCurrentNetwork(gatewayId: String? = null): String? {
+        val key = networkMemoryKey(gatewayId)
+        return synchronized(routeMemoryLock) {
+            routeMemoryPrefs.getString(key, null)?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
+        }
+    }
+
+    fun rememberPreferredEndpoint(urlString: String, gatewayId: String? = null) {
+        val clean = urlString.trim().trimEnd('/')
+        if (clean.isBlank()) return
+        val key = networkMemoryKey(gatewayId)
+        synchronized(routeMemoryLock) {
+            if (routeMemoryPrefs.getString(key, null) == clean) return
+            val all = routeMemoryPrefs.all
+            val editor = routeMemoryPrefs.edit()
+            if (all.size >= MAX_REMEMBERED_NETWORK_ENDPOINTS) {
+                all.keys.sorted().firstOrNull { it != key }?.let { editor.remove(it) }
+            }
+            editor.putString(key, clean).apply()
+        }
+    }
+
+    fun invalidatePreferredEndpointForCurrentNetwork(gatewayId: String? = null) {
+        val key = networkMemoryKey(gatewayId)
+        synchronized(routeMemoryLock) {
+            if (routeMemoryPrefs.contains(key)) {
+                routeMemoryPrefs.edit().remove(key).apply()
+            }
+        }
+    }
+
+    fun recordTransportSuccess(urlString: String?, reqEpoch: Long = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch) {
+        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != reqEpoch) return
+        val origin = normalizedEndpointKey(urlString) ?: return
+        synchronized(transportFailureLock) {
+            if (consecutiveTransportFailureOrigin == origin) {
+                consecutiveTransportFailureCount = 0
+                lastTransportFailureAtMs = 0L
+            }
+        }
+        val clean = urlString?.trim()?.trimEnd('/') ?: return
+        if (!isLanHost(extractHost(clean)) || canProbeLan) {
+            rememberPreferredEndpoint(clean)
+        }
+    }
+
+    fun recordTransportFailure(
+        urlString: String?,
+        prefs: PreferencesManager,
+        reqEpoch: Long = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+    ) {
+        if (!prefs.isPaired() || prefs.isDemoMode || DemoGateway.isEnabled || !isConnectedToNetwork) return
+        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != reqEpoch) return
+        val origin = normalizedEndpointKey(urlString) ?: return
+        val now = System.currentTimeMillis()
+        var triggerFailover = false
+        synchronized(transportFailureLock) {
+            if (consecutiveTransportFailureEpoch != reqEpoch ||
+                consecutiveTransportFailureOrigin != origin ||
+                (now - lastTransportFailureAtMs) > CONSECUTIVE_FAILURE_WINDOW_MS
+            ) {
+                consecutiveTransportFailureEpoch = reqEpoch
+                consecutiveTransportFailureOrigin = origin
+                consecutiveTransportFailureCount = 1
+            } else {
+                consecutiveTransportFailureCount++
+            }
+            lastTransportFailureAtMs = now
+            if (consecutiveTransportFailureCount >= CONSECUTIVE_FAILURE_THRESHOLD &&
+                (now - lastFailureFailoverAtMs) >= FAILURE_FAILOVER_COOLDOWN_MS
+            ) {
+                consecutiveTransportFailureCount = 0
+                lastFailureFailoverAtMs = now
+                triggerFailover = true
+            }
+        }
+        if (triggerFailover) {
+            invalidatePreferredEndpointForCurrentNetwork()
+            DiagnosticLogStore.record(
+                tag = "Route",
+                message = "Consecutive transport failures on ${extractHost(urlString ?: origin)}; triggering adaptive reprobe [${currentNetworkBucketKey()}]",
+                level = "WARN"
+            )
+            val scope = monitoringScope ?: migrationScope
+            scope.launch(Dispatchers.IO) {
+                evictAllConnectionPools()
+                try {
+                    probeEndpoints(prefs, forceLanProbe = isDirectWifi)
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
     fun addOnRouteChangedListener(listener: (String) -> Unit) {
         if (!routeChangeListeners.contains(listener)) {
             routeChangeListeners.add(listener)
@@ -289,6 +408,12 @@ class ConnectionManager(private val context: Context) {
     fun noteForegroundResume() {
         lastFailedLanProbeAtMs = 0L
         lastLanEndpointHealAtMs = 0L
+        synchronized(transportFailureLock) {
+            consecutiveTransportFailureOrigin = null
+            consecutiveTransportFailureCount = 0
+            lastTransportFailureAtMs = 0L
+            lastFailureFailoverAtMs = 0L
+        }
         opportunisticLanConsecutiveMisses = 0
     }
 
@@ -358,6 +483,12 @@ class ConnectionManager(private val context: Context) {
         oldMigration?.job?.cancel()
         lastFailedLanProbeAtMs = 0L
         lastLanEndpointHealAtMs = 0L
+        synchronized(transportFailureLock) {
+            consecutiveTransportFailureOrigin = null
+            consecutiveTransportFailureCount = 0
+            lastTransportFailureAtMs = 0L
+            lastFailureFailoverAtMs = 0L
+        }
         opportunisticLanConsecutiveMisses = 0
         clearVerifiedLanEndpoint()
         _endpointStatuses.value = emptyMap()
@@ -1085,6 +1216,12 @@ class ConnectionManager(private val context: Context) {
     fun noteLanUrlHealedAndPromoteIfEligible(prefs: PreferencesManager) {
         lastFailedLanProbeAtMs = 0L
         lastLanEndpointHealAtMs = 0L
+        synchronized(transportFailureLock) {
+            consecutiveTransportFailureOrigin = null
+            consecutiveTransportFailureCount = 0
+            lastTransportFailureAtMs = 0L
+            lastFailureFailoverAtMs = 0L
+        }
         opportunisticLanConsecutiveMisses = 0
         if (!isAppForeground || !isDirectWifi || _isProbing.value) return
         val scope = monitoringScope ?: return
@@ -1579,24 +1716,44 @@ class ConnectionManager(private val context: Context) {
                 }
             }
 
-            // 2. 自定义（已配置且在线）
-            if (selected == null && custom != null) {
-                if (reachable.any { isSameEndpoint(it.urlString, custom) }) {
-                    selected = custom
+            // 2 & 3. 公网通道（自定义 vs 主域名）：优先复用当前网络记忆的最优端点，除非备选明显更快（快 >=150ms 且 <60% 延迟）
+            val reachableCustom = custom?.let { ep -> reachable.firstOrNull { isSameEndpoint(it.urlString, ep) } }
+            val reachableCloud = effectiveCloud?.let { ep ->
+                val cloudIsLan = isLanHost(extractHost(ep))
+                if (!cloudIsLan || canProbeLanOnlyHost) {
+                    reachable.firstOrNull { isSameEndpoint(it.urlString, ep) }
+                } else {
+                    null
                 }
             }
-
-            // 3. 主域名（最终兜底）
-            if (selected == null && effectiveCloud != null) {
-                val cloudIsLan = isLanHost(extractHost(effectiveCloud))
-                if (!cloudIsLan || canProbeLanOnlyHost) {
-                    selected = reachable.firstOrNull { isSameEndpoint(it.urlString, effectiveCloud) }?.urlString ?: effectiveCloud
+            if (selected == null) {
+                if (reachableCustom != null && reachableCloud != null) {
+                    val remembered = preferredEndpointForCurrentNetwork(expectedGwId)
+                    val prefersCloud = remembered != null && isSameEndpoint(remembered, reachableCloud.urlString)
+                    val baseChoice = if (prefersCloud) reachableCloud else reachableCustom
+                    val altChoice = if (prefersCloud) reachableCustom else reachableCloud
+                    val altDramaticallyFaster = altChoice.latencyMs > 0L &&
+                        (baseChoice.latencyMs - altChoice.latencyMs) >= 150L &&
+                        altChoice.latencyMs.toDouble() < baseChoice.latencyMs.toDouble() * 0.60
+                    selected = if (altDramaticallyFaster) altChoice.urlString else baseChoice.urlString
+                } else if (reachableCustom != null) {
+                    selected = reachableCustom.urlString
+                } else if (reachableCloud != null) {
+                    selected = reachableCloud.urlString
+                } else if (effectiveCloud != null) {
+                    val cloudIsLan = isLanHost(extractHost(effectiveCloud))
+                    if (!cloudIsLan || canProbeLanOnlyHost) {
+                        selected = effectiveCloud
+                    }
                 }
             }
 
             if (selected != null) {
                 if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) {
                     return@withContext null
+                }
+                if (reachable.any { isSameEndpoint(it.urlString, selected) }) {
+                    rememberPreferredEndpoint(selected, expectedGwId)
                 }
                 val oldBase = prefs.gatewayBaseUrl
                 prefs.gatewayBaseUrl = selected
@@ -1701,6 +1858,10 @@ class ConnectionManager(private val context: Context) {
         internal const val OPPORTUNISTIC_LAN_BASE_INTERVAL_MS = 90_000L
         internal const val OPPORTUNISTIC_LAN_STEP_INTERVAL_MS = 15_000L
         internal const val OPPORTUNISTIC_LAN_MAX_INTERVAL_MS = 120_000L
+        private const val MAX_REMEMBERED_NETWORK_ENDPOINTS = 16
+        private const val CONSECUTIVE_FAILURE_WINDOW_MS = 30_000L
+        private const val CONSECUTIVE_FAILURE_THRESHOLD = 2
+        private const val FAILURE_FAILOVER_COOLDOWN_MS = 15_000L
 
         internal fun isTunnelInterfaceName(name: String): Boolean {
             val clean = name.trim().lowercase()

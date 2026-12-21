@@ -3551,5 +3551,8 @@
   "已开启通知": "Đã bật thông báo",
   "开启通知": "Bật thông báo",
   "CI 设置": "Cài đặt CI",
-  "切换 Job": "Đổi Job"
+  "切换 Job": "Đổi Job",
+  "输入回复内容...": "Nhập nội dung trả lời...",
+  "已回复，继续执行中...": "Đã trả lời, đang tiếp tục...",
+  "锁屏回复失败": "Trả lời từ màn hình khóa thất bại"
 }

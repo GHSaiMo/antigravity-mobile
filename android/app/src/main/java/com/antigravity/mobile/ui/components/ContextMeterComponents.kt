@@ -42,7 +42,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.data.model.ContextMeterItem
+import com.antigravity.mobile.data.model.PromptCacheWarmState
 import com.antigravity.mobile.ui.theme.AntigravityTheme
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 @Composable
@@ -211,6 +213,15 @@ fun ContextAuditSheet(
     } else {
         colors.textPrimary
     }
+
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
+    val cacheWarmState = meter.promptCacheWarmState(isRunning = isRunning, nowMillis = nowMillis)
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -386,12 +397,60 @@ fun ContextAuditSheet(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "最近一步 Token 构成".loc,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textSecondary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "最近一步 Token 构成".loc,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textSecondary
+                    )
+                    cacheWarmState?.let { warm ->
+                        val (icon, tint, bg) = when (warm) {
+                            is PromptCacheWarmState.Warm -> Triple(
+                                Icons.Default.Bolt,
+                                colors.accentGreen,
+                                colors.accentGreen.copy(alpha = 0.13f)
+                            )
+                            is PromptCacheWarmState.Cooling -> Triple(
+                                Icons.Default.Bolt,
+                                colors.accentOrange,
+                                colors.accentOrange.copy(alpha = 0.13f)
+                            )
+                            is PromptCacheWarmState.Cooled -> Triple(
+                                Icons.Default.AcUnit,
+                                colors.textMuted,
+                                colors.surfaceVariant
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(bg)
+                                .padding(horizontal = 7.dp, vertical = 2.5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = formatPromptCacheWarmLabel(warm),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = FontFamily.Monospace,
+                                color = tint,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -1397,5 +1456,117 @@ fun CompactChevronsIcon(
             color = tint,
             style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
+    }
+}
+
+private fun formatPromptCacheWarmLabel(state: PromptCacheWarmState): String {
+    fun fmtCountdown(sec: Int): String {
+        val c = sec.coerceAtLeast(0)
+        return String.format(Locale.US, "%d:%02d", c / 60, c % 60)
+    }
+    fun fmtElapsed(sec: Int): String {
+        val mins = (sec / 60).coerceAtLeast(1)
+        val h = mins / 60
+        val rem = mins % 60
+        val base = if (mins < 60) "${mins}m" else if (rem == 0) "${h}h" else "${h}h ${rem}m"
+        return when (L10n.currentLang) {
+            L10n.AppLang.ZH_HANT -> "$base 前"
+            L10n.AppLang.JA -> "${base}前"
+            L10n.AppLang.KO -> "$base 전"
+            L10n.AppLang.TR -> "$base önce"
+            L10n.AppLang.VI -> "$base trước"
+            L10n.AppLang.PT_BR -> "há $base"
+            L10n.AppLang.RU -> "$base назад"
+            L10n.AppLang.ES -> "hace $base"
+            L10n.AppLang.DE -> "vor $base"
+            L10n.AppLang.FR -> "il y a $base"
+            L10n.AppLang.ID -> "$base lalu"
+            L10n.AppLang.TH -> "$base ที่แล้ว"
+            L10n.AppLang.IT -> "$base fa"
+            L10n.AppLang.PL -> "$base temu"
+            L10n.AppLang.AR -> "منذ $base"
+            L10n.AppLang.UK -> "$base тому"
+            L10n.AppLang.HE -> "לפני $base"
+            L10n.AppLang.MS -> "$base lalu"
+            L10n.AppLang.EN -> "$base ago"
+            L10n.AppLang.ZH -> "$base 前"
+        }
+    }
+    return when (state) {
+        is PromptCacheWarmState.Warm -> {
+            val t = fmtCountdown(state.remainingSeconds)
+            when (L10n.currentLang) {
+                L10n.AppLang.EN -> "Cache warm · $t left"
+                L10n.AppLang.ZH_HANT -> "快取溫熱 · 剩餘 $t"
+                L10n.AppLang.JA -> "キャッシュ温存 · 残り $t"
+                L10n.AppLang.KO -> "캐시 유지 · $t 남음"
+                L10n.AppLang.TR -> "Önbellek sıcak · $t"
+                L10n.AppLang.VI -> "Cache ấm · còn $t"
+                L10n.AppLang.PT_BR -> "Cache ativo · $t"
+                L10n.AppLang.RU -> "Кэш тёплый · $t"
+                L10n.AppLang.ES -> "Caché activa · $t"
+                L10n.AppLang.DE -> "Cache warm · $t"
+                L10n.AppLang.FR -> "Cache chaud · $t"
+                L10n.AppLang.ID -> "Cache hangat · $t"
+                L10n.AppLang.TH -> "แคชอุ่น · เหลือ $t"
+                L10n.AppLang.IT -> "Cache attiva · $t"
+                L10n.AppLang.PL -> "Cache ciepły · $t"
+                L10n.AppLang.AR -> "Cache نشط · $t"
+                L10n.AppLang.UK -> "Кеш теплий · $t"
+                L10n.AppLang.HE -> "מטמון חם · $t"
+                L10n.AppLang.MS -> "Cache hangat · $t"
+                L10n.AppLang.ZH -> "缓存温热 · 剩余 $t"
+            }
+        }
+        is PromptCacheWarmState.Cooling -> {
+            val t = fmtCountdown(state.remainingSeconds)
+            when (L10n.currentLang) {
+                L10n.AppLang.EN -> "Cooling soon · $t"
+                L10n.AppLang.ZH_HANT -> "即將冷卻 · 剩餘 $t"
+                L10n.AppLang.JA -> "まもなく失効 · $t"
+                L10n.AppLang.KO -> "곧 만료 · $t"
+                L10n.AppLang.TR -> "Yakında soğuyacak · $t"
+                L10n.AppLang.VI -> "Sắp hết hạn · $t"
+                L10n.AppLang.PT_BR -> "Expirando · $t"
+                L10n.AppLang.RU -> "Скоро остынет · $t"
+                L10n.AppLang.ES -> "Por expirar · $t"
+                L10n.AppLang.DE -> "Kühlt ab · $t"
+                L10n.AppLang.FR -> "Expire bientôt · $t"
+                L10n.AppLang.ID -> "Segera dingin · $t"
+                L10n.AppLang.TH -> "ใกล้หมดอายุ · $t"
+                L10n.AppLang.IT -> "In scadenza · $t"
+                L10n.AppLang.PL -> "Zaraz wygaśnie · $t"
+                L10n.AppLang.AR -> "يبرد قريبًا · $t"
+                L10n.AppLang.UK -> "Скоро охолоне · $t"
+                L10n.AppLang.HE -> "עומד לפוג · $t"
+                L10n.AppLang.MS -> "Hampir tamat · $t"
+                L10n.AppLang.ZH -> "即将冷却 · 剩余 $t"
+            }
+        }
+        is PromptCacheWarmState.Cooled -> {
+            val e = fmtElapsed(state.elapsedSeconds)
+            when (L10n.currentLang) {
+                L10n.AppLang.EN -> "Cache cooled · $e"
+                L10n.AppLang.ZH_HANT -> "快取已冷卻 · $e"
+                L10n.AppLang.JA -> "キャッシュ失効 · $e"
+                L10n.AppLang.KO -> "캐시 만료 · $e"
+                L10n.AppLang.TR -> "Önbellek soğudu · $e"
+                L10n.AppLang.VI -> "Cache đã nguội · $e"
+                L10n.AppLang.PT_BR -> "Cache expirado · $e"
+                L10n.AppLang.RU -> "Кэш остыл · $e"
+                L10n.AppLang.ES -> "Caché fría · $e"
+                L10n.AppLang.DE -> "Cache kalt · $e"
+                L10n.AppLang.FR -> "Cache froid · $e"
+                L10n.AppLang.ID -> "Cache dingin · $e"
+                L10n.AppLang.TH -> "แคชหมดอายุ · $e"
+                L10n.AppLang.IT -> "Cache scaduta · $e"
+                L10n.AppLang.PL -> "Cache wygasł · $e"
+                L10n.AppLang.AR -> "انتهت Cache · $e"
+                L10n.AppLang.UK -> "Кеш охолов · $e"
+                L10n.AppLang.HE -> "מטמון קר · $e"
+                L10n.AppLang.MS -> "Cache sejuk · $e"
+                L10n.AppLang.ZH -> "缓存已冷却 · $e"
+            }
+        }
     }
 }

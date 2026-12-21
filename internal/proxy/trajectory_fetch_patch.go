@@ -1451,18 +1451,40 @@ func (p *Proxy) FetchContextMeter(cascadeID string) *ContextMeterItem {
 // extractLastActivityAt finds the most recent valid RFC3339 timestamp across trajectory steps.
 func extractLastActivityAt(steps []TrajectoryStep) string {
 	for i := len(steps) - 1; i >= 0; i-- {
-		m := steps[i].Metadata
-		for _, raw := range []string{m.CompletedAt, m.StartedAt, m.CreatedAt} {
-			s := strings.TrimSpace(raw)
-			if s == "" {
-				continue
-			}
-			if ts, err := time.Parse(time.RFC3339Nano, s); err == nil {
-				return ts.UTC().Format(time.RFC3339)
-			}
-			if ts, err := time.Parse(time.RFC3339, s); err == nil {
-				return ts.UTC().Format(time.RFC3339)
-			}
+		if ts := extractStepTimestamp(steps[i]); ts != "" {
+			return ts
+		}
+	}
+	return ""
+}
+
+// extractLastModelCallAt finds the most recent valid RFC3339 timestamp from a step that
+// actually invoked a model (PlannerResponse), falling back to extractLastActivityAt when
+// step metadata is absent. Used by clients to compute the 5-minute prompt cache warm TTL.
+func extractLastModelCallAt(steps []TrajectoryStep) string {
+	for i := len(steps) - 1; i >= 0; i-- {
+		if steps[i].PlannerResponse == nil {
+			continue
+		}
+		if ts := extractStepTimestamp(steps[i]); ts != "" {
+			return ts
+		}
+	}
+	return extractLastActivityAt(steps)
+}
+
+func extractStepTimestamp(step TrajectoryStep) string {
+	m := step.Metadata
+	for _, raw := range []string{m.CompletedAt, m.StartedAt, m.CreatedAt} {
+		s := strings.TrimSpace(raw)
+		if s == "" {
+			continue
+		}
+		if ts, err := time.Parse(time.RFC3339Nano, s); err == nil {
+			return ts.UTC().Format(time.RFC3339)
+		}
+		if ts, err := time.Parse(time.RFC3339, s); err == nil {
+			return ts.UTC().Format(time.RFC3339)
 		}
 	}
 	return ""
@@ -1470,11 +1492,21 @@ func extractLastActivityAt(steps []TrajectoryStep) string {
 
 // withLastActivityAt returns a shallow copy of cm annotated with lastActivityAt so cached entries stay race-free.
 func withLastActivityAt(cm *ContextMeterItem, lastActivityAt string) *ContextMeterItem {
-	if cm == nil || lastActivityAt == "" {
+	return withActivityTimestamps(cm, lastActivityAt, "")
+}
+
+// withActivityTimestamps returns a shallow copy of cm annotated with lastActivityAt and lastModelCallAt.
+func withActivityTimestamps(cm *ContextMeterItem, lastActivityAt, lastModelCallAt string) *ContextMeterItem {
+	if cm == nil || (lastActivityAt == "" && lastModelCallAt == "") {
 		return cm
 	}
 	cp := *cm
-	cp.LastActivityAt = lastActivityAt
+	if lastActivityAt != "" {
+		cp.LastActivityAt = lastActivityAt
+	}
+	if lastModelCallAt != "" {
+		cp.LastModelCallAt = lastModelCallAt
+	}
 	return &cp
 }
 

@@ -305,6 +305,28 @@ func (f *FCMClient) Send(ctx context.Context, payload PushPayload) error {
 		return fmt.Errorf("fcm device token not configured")
 	}
 
+	if !payload.Silent {
+		if skipSet := targetHashSet(payload.SkipTargetHashes); len(skipSet) > 0 {
+			filtered := make([]FCMAlertTarget, 0, len(targets))
+			skipped := 0
+			for _, t := range targets {
+				if _, skip := skipSet[HashPushTarget("fcm", t.Token)]; skip {
+					skipped++
+					continue
+				}
+				filtered = append(filtered, t)
+			}
+			if skipped > 0 {
+				slog.Info("[FCM] ⏭️ Skipped duplicate Hub push for devices already delivered directly by node",
+					"skipped", skipped, "remaining", len(filtered), "cascade_id", shortID(payload.CascadeID))
+			}
+			targets = filtered
+			if len(targets) == 0 {
+				return nil
+			}
+		}
+	}
+
 	dispatchOne := func(t FCMAlertTarget) error {
 		if relayMode {
 			return f.sendOneRelay(ctx, store, t, payload)
@@ -538,6 +560,9 @@ func (f *FCMClient) sendOneRelay(
 	}
 	if !parsed.OK {
 		return fmt.Errorf("fcm relay rejected (%d %s)", parsed.Status, parsed.Reason)
+	}
+	if !payload.Silent {
+		recordDeliveredTarget(ctx, HashPushTarget("fcm", deviceToken))
 	}
 	slog.Info(fmt.Sprintf("[FCM] 🚀 推送成功: %s", logLabel))
 	return nil
@@ -898,6 +923,9 @@ func (f *FCMClient) sendOne(
 			return nil
 		}
 
+		if !payload.Silent {
+			recordDeliveredTarget(ctx, HashPushTarget("fcm", deviceToken))
+		}
 		slog.Info(fmt.Sprintf("[FCM] 🚀 推送成功: %s", logLabel))
 		return nil
 	}
@@ -954,7 +982,7 @@ type resolvedFCMSound struct {
 // configurable notification sound groups ("complete", "action", "error"), mirroring apns.go.
 func classifyFCMSoundGroup(payload PushPayload) string {
 	switch strings.ToLower(strings.TrimSpace(payload.Category)) {
-	case "antigravity_action", "antigravity_action_high", "antigravity_action_review", "antigravity_proceed":
+	case "antigravity_action", "antigravity_action_high", "antigravity_action_review", "antigravity_action_question", "antigravity_proceed":
 		return fcmGroupAction
 	case "antigravity_error", "antigravity_stall", "cockpit_alert", "task_stall_alert", "cache_miss_alert":
 		return fcmGroupError

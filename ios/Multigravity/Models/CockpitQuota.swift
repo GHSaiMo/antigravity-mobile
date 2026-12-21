@@ -1234,6 +1234,7 @@ public struct ContextMeterItem: Codable, Sendable, Equatable {
     public let requestedModel: String?
     public let responseModel: String?
     public let lastActivityAt: String?
+    public let lastModelCallAt: String?
     public let sessionSteps: Int?
     public let sessionInputTokens: Int64?
     public let sessionOutputTokens: Int64?
@@ -1283,6 +1284,7 @@ public struct ContextMeterItem: Codable, Sendable, Equatable {
         requestedModel: String? = nil,
         responseModel: String? = nil,
         lastActivityAt: String? = nil,
+        lastModelCallAt: String? = nil,
         sessionSteps: Int? = nil,
         sessionInputTokens: Int64? = nil,
         sessionOutputTokens: Int64? = nil,
@@ -1331,6 +1333,7 @@ public struct ContextMeterItem: Codable, Sendable, Equatable {
         self.requestedModel = requestedModel
         self.responseModel = responseModel
         self.lastActivityAt = lastActivityAt
+        self.lastModelCallAt = lastModelCallAt
         self.sessionSteps = sessionSteps
         self.sessionInputTokens = sessionInputTokens
         self.sessionOutputTokens = sessionOutputTokens
@@ -1429,6 +1432,32 @@ public struct ContextMeterItem: Codable, Sendable, Equatable {
               let lastDate = Self.parseISO8601Date(raw) else { return nil }
         let minutes = Int(now.timeIntervalSince(lastDate) / 60.0)
         return minutes >= 15 ? minutes : nil
+    }
+
+    public enum PromptCacheWarmState: Equatable, Sendable {
+        case warm(remainingSeconds: Int)
+        case cooling(remainingSeconds: Int)
+        case cooled(elapsedSeconds: Int)
+    }
+
+    /// Computes live 5-minute prompt cache warm/TTL state from the last model call (or activity) timestamp.
+    public func promptCacheWarmState(
+        isRunning: Bool,
+        now: Date = Date(),
+        windowSeconds: Int = 300
+    ) -> PromptCacheWarmState? {
+        guard !isRunning, usedTokens > 0, windowSeconds > 0 else { return nil }
+        let raw = (lastModelCallAt?.isEmpty == false ? lastModelCallAt : lastActivityAt)
+        guard let raw, !raw.isEmpty, let lastDate = Self.parseISO8601Date(raw) else { return nil }
+        let elapsed = max(0, Int(now.timeIntervalSince(lastDate)))
+        let remaining = windowSeconds - elapsed
+        if remaining > 60 {
+            return .warm(remainingSeconds: remaining)
+        } else if remaining > 0 {
+            return .cooling(remainingSeconds: remaining)
+        } else {
+            return .cooled(elapsedSeconds: elapsed)
+        }
     }
 
     public func hasCacheWarning(

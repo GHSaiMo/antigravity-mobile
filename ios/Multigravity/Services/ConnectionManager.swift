@@ -169,10 +169,120 @@ public final class ConnectionManager {
     private static let opportunisticLanBaseInterval: TimeInterval = 90.0
     private static let opportunisticLanStepInterval: TimeInterval = 15.0
     private static let opportunisticLanMaxInterval: TimeInterval = 120.0
+    private static let preferredEndpointsDefaultsKey = "mgy_preferred_endpoints_by_network_v1"
+    private static let maxRememberedNetworkEndpoints = 16
+    private static let consecutiveFailureWindow: TimeInterval = 30.0
+    private static let consecutiveFailureThreshold = 2
+    private static let failureFailoverCooldown: TimeInterval = 15.0
     private var foregroundVpnRefreshTask: Task<Void, Never>? = nil
+    private var preferredEndpointsByNetwork: [String: String] = [:]
+    private var consecutiveTransportFailureOrigin: String? = nil
+    private var consecutiveTransportFailureEpoch: UInt64 = 0
+    private var consecutiveTransportFailureCount: Int = 0
+    private var lastTransportFailureDate: Date? = nil
+    private var lastFailureFailoverDate: Date? = nil
     
     private init() {
+        if let saved = UserDefaults.standard.dictionary(forKey: Self.preferredEndpointsDefaultsKey) as? [String: String] {
+            preferredEndpointsByNetwork = saved
+        }
         startMonitoring()
+    }
+
+    public var currentNetworkBucketKey: String {
+        if isDirectWifi {
+            return isVpnActive ? "wifi+vpn" : "wifi"
+        }
+        return isVpnActive ? "cellular+vpn" : "cellular"
+    }
+
+    private func networkMemoryKey(gatewayId: String?, bucket: String? = nil) -> String {
+        let gw = (gatewayId ?? GatewayRuntimeState.shared.activeGatewayId ?? "default")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveGw = gw.isEmpty ? "default" : gw
+        return "\(effectiveGw)|\(bucket ?? currentNetworkBucketKey)"
+    }
+
+    public func preferredEndpointForCurrentNetwork(gatewayId: String? = nil) -> String? {
+        preferredEndpointsByNetwork[networkMemoryKey(gatewayId: gatewayId)]
+    }
+
+    public func rememberPreferredEndpoint(_ urlString: String, gatewayId: String? = nil) {
+        let clean = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard !clean.isEmpty else { return }
+        let key = networkMemoryKey(gatewayId: gatewayId)
+        if preferredEndpointsByNetwork[key] == clean { return }
+        preferredEndpointsByNetwork[key] = clean
+        if preferredEndpointsByNetwork.count > Self.maxRememberedNetworkEndpoints,
+           let oldestKey = preferredEndpointsByNetwork.keys.sorted().first(where: { $0 != key }) {
+            preferredEndpointsByNetwork.removeValue(forKey: oldestKey)
+        }
+        UserDefaults.standard.set(preferredEndpointsByNetwork, forKey: Self.preferredEndpointsDefaultsKey)
+    }
+
+    public func invalidatePreferredEndpointForCurrentNetwork(gatewayId: String? = nil) {
+        let key = networkMemoryKey(gatewayId: gatewayId)
+        if preferredEndpointsByNetwork.removeValue(forKey: key) != nil {
+            UserDefaults.standard.set(preferredEndpointsByNetwork, forKey: Self.preferredEndpointsDefaultsKey)
+        }
+    }
+
+    /// Resets consecutive transport failure tracking when an endpoint answers cleanly.
+    public func recordTransportSuccess(for url: URL?, reqEpoch: UInt64 = GatewayRuntimeState.shared.epoch) {
+        guard GatewayRuntimeState.shared.epoch == reqEpoch else { return }
+        guard let origin = Self.normalizedEndpointKey(url?.absoluteString) else { return }
+        if consecutiveTransportFailureOrigin == origin {
+            consecutiveTransportFailureCount = 0
+            lastTransportFailureDate = nil
+        }
+        if let raw = url?.absoluteString,
+           let scheme = url?.scheme,
+           let host = url?.host {
+            let base = url?.port.map { "\(scheme)://\(host):\($0)" } ?? "\(scheme)://\(host)"
+            if !NetworkTransport.isLanOnlyHost(raw) || isDirectWifi || isVpnActive {
+                rememberPreferredEndpoint(base)
+            }
+        }
+    }
+
+    /// Tracks consecutive transport drops/timeouts on the active endpoint and triggers an automatic
+    /// single-flight route reprobe after 2 consecutive failures within 30s (subject to a 15s cooldown).
+    public func recordTransportFailure(for url: URL?, reqEpoch: UInt64 = GatewayRuntimeState.shared.epoch) {
+        let settings = AppSettings.shared
+        guard settings.isPaired, !settings.isDemoMode, isConnectedToNetwork else { return }
+        guard GatewayRuntimeState.shared.epoch == reqEpoch else { return }
+        guard let origin = Self.normalizedEndpointKey(url?.absoluteString) else { return }
+        let now = Date()
+        if consecutiveTransportFailureEpoch != reqEpoch ||
+            consecutiveTransportFailureOrigin != origin ||
+            (lastTransportFailureDate.map { now.timeIntervalSince($0) > Self.consecutiveFailureWindow } ?? true) {
+            consecutiveTransportFailureEpoch = reqEpoch
+            consecutiveTransportFailureOrigin = origin
+            consecutiveTransportFailureCount = 1
+        } else {
+            consecutiveTransportFailureCount += 1
+        }
+        lastTransportFailureDate = now
+
+        guard consecutiveTransportFailureCount >= Self.consecutiveFailureThreshold else { return }
+        if let lastFailover = lastFailureFailoverDate,
+           now.timeIntervalSince(lastFailover) < Self.failureFailoverCooldown {
+            return
+        }
+        consecutiveTransportFailureCount = 0
+        lastFailureFailoverDate = now
+        invalidatePreferredEndpointForCurrentNetwork()
+        DiagnosticLogStore.shared.record(
+            tag: "Route",
+            message: "Consecutive transport failures on \(NetworkTransport.extractHost(from: url?.absoluteString ?? origin)); triggering adaptive reprobe [\(currentNetworkBucketKey)]",
+            level: "WARN"
+        )
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            await AcceleratedConnectionPool.shared.evictAll()
+            _ = await self.probeEndpoints(forceLanProbe: self.isDirectWifi)
+        }
     }
 
     /// Explicitly initializes the singleton and ensures `NWPathMonitor` is running from app launch.
@@ -231,6 +341,10 @@ public final class ConnectionManager {
         lastLanEndpointHealAttemptDate = nil
         opportunisticLanConsecutiveMisses = 0
         clearVerifiedLanEndpointState()
+        consecutiveTransportFailureOrigin = nil
+        consecutiveTransportFailureCount = 0
+        lastTransportFailureDate = nil
+        lastFailureFailoverDate = nil
         isProbing = false
         if isAppForeground {
             startOpportunisticLanProbeLoop()
@@ -728,7 +842,11 @@ public final class ConnectionManager {
         isProbing = true
         defer {
             if activeProbeGeneration == probeGen {
-                isProbing = false
+                consecutiveTransportFailureOrigin = nil
+        consecutiveTransportFailureCount = 0
+        lastTransportFailureDate = nil
+        lastFailureFailoverDate = nil
+        isProbing = false
                 lastProbeDate = Date()
             }
         }
@@ -928,18 +1046,43 @@ public final class ConnectionManager {
             }
         }
         
-        // 2. Custom (if configured and reachable; LAN-only hosts allowed on Wi-Fi or verified VPN)
-        if selected == nil, let custom = custom, !custom.isEmpty, let cleanCustom = Self.normalizedEndpointKey(custom) {
-            if reachable.contains(where: { Self.normalizedEndpointKey($0.urlString) == cleanCustom }) {
-                selected = custom
-            }
+        // 2 & 3. Public endpoints (Custom vs Primary Cloud):
+        // Honor the remembered endpoint for this network bucket unless the peer is dramatically faster
+        // (>=150ms faster and <60% latency); otherwise fall back to Custom -> Primary Cloud.
+        let reachableCustom = custom.flatMap { ep -> EndpointHealthStatus? in
+            guard !ep.isEmpty, let key = Self.normalizedEndpointKey(ep) else { return nil }
+            return reachable.first(where: { Self.normalizedEndpointKey($0.urlString) == key })
         }
-        
-        // 3. Primary Cloud (Cloudflare / E2EE relay HTTPS - ultimate fallback)
-        if selected == nil, let cloud = settings.primaryCloudURL?.trimmingCharacters(in: .whitespacesAndNewlines), !cloud.isEmpty {
+        let reachableCloud: EndpointHealthStatus? = {
+            guard let cloud = settings.primaryCloudURL?.trimmingCharacters(in: .whitespacesAndNewlines), !cloud.isEmpty else {
+                return nil
+            }
             let isLan = NetworkTransport.isLanOnlyHost(cloud)
-            if (!isLan || canProbeLanOnlyHost), let cleanCloud = Self.normalizedEndpointKey(cloud) {
-                selected = reachable.first(where: { Self.normalizedEndpointKey($0.urlString) == cleanCloud })?.urlString ?? cloud
+            guard !isLan || canProbeLanOnlyHost, let cleanCloud = Self.normalizedEndpointKey(cloud) else {
+                return nil
+            }
+            return reachable.first(where: { Self.normalizedEndpointKey($0.urlString) == cleanCloud })
+        }()
+
+        if selected == nil {
+            if let rc = reachableCustom, let rcloud = reachableCloud {
+                let rememberedKey = Self.normalizedEndpointKey(preferredEndpointForCurrentNetwork(gatewayId: expectedGwId))
+                let prefersCloud = (rememberedKey != nil && rememberedKey == Self.normalizedEndpointKey(rcloud.urlString))
+                let baseChoice = prefersCloud ? rcloud : rc
+                let altChoice = prefersCloud ? rc : rcloud
+                let altDramaticallyFaster = altChoice.latencyMs > 0 &&
+                    baseChoice.latencyMs - altChoice.latencyMs >= 150.0 &&
+                    altChoice.latencyMs < baseChoice.latencyMs * 0.60
+                selected = altDramaticallyFaster ? altChoice.urlString : baseChoice.urlString
+            } else if let rc = reachableCustom {
+                selected = rc.urlString
+            } else if let rcloud = reachableCloud {
+                selected = rcloud.urlString
+            } else if let cloud = settings.primaryCloudURL?.trimmingCharacters(in: .whitespacesAndNewlines), !cloud.isEmpty {
+                let isLan = NetworkTransport.isLanOnlyHost(cloud)
+                if !isLan || canProbeLanOnlyHost {
+                    selected = cloud
+                }
             }
         }
         
@@ -947,11 +1090,14 @@ public final class ConnectionManager {
             guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == startEpoch else {
                 return settings.activeServerURL
             }
+            if reachable.contains(where: { Self.normalizedEndpointKey($0.urlString) == Self.normalizedEndpointKey(best) }) {
+                rememberPreferredEndpoint(best, gatewayId: expectedGwId)
+            }
             let prev = settings.activeServerURL
             settings.activeServerURL = best
             if Self.normalizedEndpointKey(prev) != Self.normalizedEndpointKey(best) {
                 await AcceleratedConnectionPool.shared.evictAll()
-                DiagnosticLogStore.shared.record(tag: "Route", message: "Elected endpoint: \(NetworkTransport.extractHost(from: best)) (reachable=\(reachable.count)/\(endpointsToTest.count))")
+                DiagnosticLogStore.shared.record(tag: "Route", message: "Elected endpoint: \(NetworkTransport.extractHost(from: best)) [\(currentNetworkBucketKey)] (reachable=\(reachable.count)/\(endpointsToTest.count))")
             }
             return best
         }

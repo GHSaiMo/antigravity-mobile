@@ -26,10 +26,13 @@ const (
 	defaultConnsPerNode          = 3
 	maxConnsPerNode              = 4
 	defaultRefreshInterval       = 6 * time.Hour
-	defaultReprobeInterval       = 45 * time.Minute
-	defaultHealthPingInterval    = 2 * time.Minute
+	defaultReprobeInterval       = 20 * time.Minute
+	defaultHealthPingInterval    = 1 * time.Minute
 	defaultDegradedPingThreshold = 450 * time.Millisecond
 	defaultDegradedCooldown      = 10 * time.Minute
+	defaultDegradedBusyCooldown  = 2 * time.Minute
+	severeCongestionMinRTT       = 600 * time.Millisecond
+	severeCongestionMinDelta     = 150 * time.Millisecond
 	probeSamplesPerNode          = 3
 	probeAttemptTimeout          = 2000 * time.Millisecond
 	probeSingleLossPenalty       = 100 * time.Millisecond
@@ -809,17 +812,49 @@ func shouldMigrateIdle(cur, best nodeProbeResult, degraded bool) bool {
 	return cur.rtt-best.rtt >= 50*time.Millisecond && float64(best.rtt) < float64(cur.rtt)*0.6
 }
 
-func (p *PoolProvider) evaluateAndMigrateIdle(ctx context.Context, nodes []NodeConfig, curNode NodeConfig, reason string, degraded bool) {
-	if len(nodes) <= 1 || p.totalNumStreams() != 0 {
-		return
+// shouldMigrateUnderSevereCongestion decides whether runtime evening-peak congestion is bad
+// enough to migrate even while long-lived client SSE/WebSocket streams keep totalNumStreams() > 0.
+// Mobile and Web clients transparently re-lock onto the new active node via RelayPoolResolver.
+func shouldMigrateUnderSevereCongestion(cur, best nodeProbeResult) bool {
+	if !best.ok || best.node.ID == cur.node.ID {
+		return false
+	}
+	// Never preempt active streams onto an emergency fallback node unless the active direct node is down/severely lossy.
+	if !isFallbackNode(cur.node) && isFallbackNode(best.node) && cur.ok && !cur.severeLoss() {
+		return false
+	}
+	// Promptly escape an emergency fallback node once a clean primary direct node is healthy.
+	if isFallbackNode(cur.node) && !isFallbackNode(best.node) && best.ok && !best.hadLoss() {
+		return true
+	}
+	if !cur.ok {
+		return true
+	}
+	if cur.severeLoss() && !best.severeLoss() {
+		return true
+	}
+	// Sustained severe RTT (>=600ms) while a zero-loss peer is >=150ms and >45% faster.
+	return !best.hadLoss() &&
+		cur.rtt >= severeCongestionMinRTT &&
+		cur.rtt-best.rtt >= severeCongestionMinDelta &&
+		float64(best.rtt) < float64(cur.rtt)*0.55
+}
+
+func (p *PoolProvider) evaluateAndMigrateIdle(ctx context.Context, nodes []NodeConfig, curNode NodeConfig, reason string, degraded bool) bool {
+	if len(nodes) <= 1 {
+		return false
+	}
+	busyAtStart := p.totalNumStreams() != 0
+	if busyAtStart && !degraded {
+		return false
 	}
 	results := p.probeAllNodes(ctx, nodes)
 	if len(results) == 0 || !results[0].ok {
-		return
+		return false
 	}
 	best := results[0]
 	if best.node.ID == curNode.ID {
-		return
+		return false
 	}
 	var curRes nodeProbeResult
 	foundCur := false
@@ -839,19 +874,31 @@ func (p *PoolProvider) evaluateAndMigrateIdle(ctx context.Context, nodes []NodeC
 			curRes = p.probeNode(ctx, curNode, len(results))
 		}
 	}
-	// Re-check stream count right before closing sessions so we never interrupt newly opened streams.
-	if p.totalNumStreams() != 0 {
-		return
+	// Re-check stream count right before closing sessions: idle migration uses hysteresis,
+	// whereas active-stream migration requires severe congestion so healthy SSE sessions aren't churned.
+	busyNow := p.totalNumStreams() != 0
+	var migrate bool
+	if busyNow {
+		migrate = degraded && shouldMigrateUnderSevereCongestion(curRes, best)
+	} else {
+		migrate = shouldMigrateIdle(curRes, best, degraded)
 	}
-	if shouldMigrateIdle(curRes, best, degraded) {
-		p.logger.Info("🚀 [RelayPool] 发现更优节点，空闲时无感切换",
+	if migrate {
+		msg := "🚀 [RelayPool] 发现更优节点，空闲时无感切换"
+		if busyNow {
+			msg = "🚀 [RelayPool] 检测到严重拥堵/丢包，主动切换至更优节点"
+		}
+		p.logger.Info(msg,
 			"reason", reason,
+			"busy_streams", busyNow,
 			"escape_fallback", isFallbackNode(curNode) && !isFallbackNode(best.node),
 			"from", curNode.ID, "from_ms", curRes.rtt.Milliseconds(), "from_ok", fmt.Sprintf("%d/%d", curRes.successes, curRes.attempts),
 			"to", best.node.ID, "to_ms", best.rtt.Milliseconds(), "to_ok", fmt.Sprintf("%d/%d", best.successes, best.attempts))
 		p.setActiveNode(best.node, best.rtt)
 		p.closeAllSessions()
+		return true
 	}
+	return false
 }
 
 func (p *PoolProvider) refreshLoop(ctx context.Context) {
@@ -917,6 +964,7 @@ func (p *PoolProvider) reprobeLoop(ctx context.Context) {
 	ticker := time.NewTicker(p.reprobeInterval)
 	defer ticker.Stop()
 	var lastDegradedProbe time.Time
+	degradedCooldown := defaultDegradedCooldown
 	for {
 		degraded := false
 		reason := "periodic_reprobe"
@@ -925,7 +973,7 @@ func (p *PoolProvider) reprobeLoop(ctx context.Context) {
 			return
 		case <-ticker.C:
 		case <-p.degradeCh:
-			if !lastDegradedProbe.IsZero() && time.Since(lastDegradedProbe) < defaultDegradedCooldown {
+			if !lastDegradedProbe.IsZero() && time.Since(lastDegradedProbe) < degradedCooldown {
 				continue
 			}
 			lastDegradedProbe = time.Now()
@@ -938,7 +986,15 @@ func (p *PoolProvider) reprobeLoop(ctx context.Context) {
 		curNode := p.activeNode
 		p.mu.RUnlock()
 
-		p.evaluateAndMigrateIdle(ctx, nodesSnap, curNode, reason, degraded)
+		migrated := p.evaluateAndMigrateIdle(ctx, nodesSnap, curNode, reason, degraded)
+		if degraded {
+			if migrated || p.totalNumStreams() == 0 {
+				degradedCooldown = defaultDegradedCooldown
+			} else {
+				// Active streams prevented mild-congestion migration; retry sooner once congestion worsens or clears to idle.
+				degradedCooldown = defaultDegradedBusyCooldown
+			}
+		}
 	}
 }
 

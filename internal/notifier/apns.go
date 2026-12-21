@@ -227,6 +227,26 @@ func (c *APNsRelayClient) Send(ctx context.Context, payload PushPayload) error {
 		return c.sendBackground(ctx, targets, payload, cascadeID)
 	}
 
+	if skipSet := targetHashSet(payload.SkipTargetHashes); len(skipSet) > 0 {
+		filtered := make([]APNsAlertTarget, 0, len(targets))
+		skipped := 0
+		for _, t := range targets {
+			if _, skip := skipSet[HashPushTarget("apns", t.Token)]; skip {
+				skipped++
+				continue
+			}
+			filtered = append(filtered, t)
+		}
+		if skipped > 0 {
+			slog.Info("[APNs] ⏭️ Skipped duplicate Hub push for devices already delivered directly by node",
+				"skipped", skipped, "remaining", len(filtered), "cascade_id", shortID(cascadeID))
+		}
+		targets = filtered
+		if len(targets) == 0 {
+			return nil
+		}
+	}
+
 	interruption := "active"
 	if strings.EqualFold(payload.Level, "timeSensitive") || strings.EqualFold(payload.Level, "time-sensitive") {
 		interruption = "time-sensitive"
@@ -331,6 +351,7 @@ func (c *APNsRelayClient) Send(ctx context.Context, payload PushPayload) error {
 				errCh <- fmt.Errorf("apns alert rejected (%d %s)", resp.Status, resp.Reason)
 				return
 			}
+			recordDeliveredTarget(ctx, HashPushTarget("apns", t.Token))
 			slog.Info(fmt.Sprintf("[APNs] 🚀 推送成功: %s", targetTitle), "device_id", t.DeviceID, "env", t.Env)
 		}(target)
 	}
@@ -752,7 +773,7 @@ func extractCascadeIDFromURL(rawURL string) string {
 func resolveAlertSound(target APNsAlertTarget, payload PushPayload) string {
 	var raw string
 	switch payload.Category {
-	case "antigravity_action", "antigravity_action_high", "antigravity_action_review", "antigravity_proceed":
+	case "antigravity_action", "antigravity_action_high", "antigravity_action_review", "antigravity_action_question", "antigravity_proceed":
 		raw = target.SoundAction
 		if raw == "" {
 			raw = payload.Sound

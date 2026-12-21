@@ -159,9 +159,10 @@ type NodeEventPayload struct {
 	Level     string               `json:"level,omitempty"`
 	Sound     string               `json:"sound,omitempty"`
 	Category  string               `json:"category,omitempty"`
-	Silent    bool                 `json:"silent,omitempty"`
-	Action    string               `json:"action,omitempty"`
-	Meta      *notifier.PushMeta   `json:"meta,omitempty"`
+	Silent                bool                 `json:"silent,omitempty"`
+	Action                string               `json:"action,omitempty"`
+	DeliveredTargetHashes []string             `json:"delivered_target_hashes,omitempty"`
+	Meta                  *notifier.PushMeta   `json:"meta,omitempty"`
 	Localized map[string][2]string `json:"localized,omitempty"` // lang -> [title, body]
 
 	// Live Activity fields (when Type == "live_activity" or "live_activity_end")

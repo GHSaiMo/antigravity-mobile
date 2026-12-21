@@ -142,7 +142,7 @@ data class NotificationSoundOption(
             val isTimeSensitive = lvl == "timesensitive" || lvl == "time-sensitive"
 
             when (cat) {
-                "antigravity_action", "antigravity_action_high", "antigravity_action_review", "antigravity_proceed" ->
+                "antigravity_action", "antigravity_action_high", "antigravity_action_review", "antigravity_action_question", "antigravity_proceed" ->
                     return AlertSoundCategory.ACTION
                 "antigravity_complete" ->
                     return AlertSoundCategory.COMPLETE

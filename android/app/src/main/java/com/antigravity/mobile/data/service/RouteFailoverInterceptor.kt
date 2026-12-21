@@ -260,6 +260,7 @@ class RouteFailoverInterceptor(
 
         if (response != null) {
             if (response.code < 500) {
+                connectionManager?.recordTransportSuccess(originOf(originalUrl), reqEpoch)
                 if (GatewayRuntimeState.epoch == reqEpoch &&
                     shouldConsumeOuterAdvertisedHeaders(request, response)
                 ) {
@@ -327,10 +328,16 @@ class RouteFailoverInterceptor(
                     }
                 }
             }
+            if (response.code == 502 || response.code == 503 || response.code == 530) {
+                if (!isGatewayUpstreamUnavailableResponse(response)) {
+                    connectionManager?.recordTransportFailure(originOf(originalUrl), prefs, reqEpoch)
+                }
+            }
             return response
         }
 
         val e = initialError!!
+        connectionManager?.recordTransportFailure(originOf(originalUrl), prefs, reqEpoch)
         if (GatewayRuntimeState.epoch != reqEpoch || !canSafelyFailover(request, e)) {
             throw e
         }

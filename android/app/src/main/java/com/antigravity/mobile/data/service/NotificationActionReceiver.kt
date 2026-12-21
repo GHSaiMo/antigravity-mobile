@@ -10,6 +10,8 @@ import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
+import com.antigravity.mobile.data.model.QuestionResponse
 import com.antigravity.mobile.ui.util.loc
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -390,6 +392,131 @@ class NotificationActionReceiver : BroadcastReceiver() {
                             AntigravityMessagingService.dismissAlertNotification(appContext, cascadeId, gatewayId)
                             liveMgr.endActivity(cascadeId = cascadeId, finalStatus = "CANCELLED")
                         }
+                        ACTION_REPLY_QUESTION -> {
+                            val replyText = RemoteInput.getResultsFromIntent(intent)
+                                ?.getCharSequence(KEY_TEXT_REPLY)
+                                ?.toString()
+                                ?.trim()
+                                .orEmpty()
+                            if (replyText.isEmpty()) {
+                                return@withTimeout
+                            }
+                            val snap = (if (targetCtx != null) {
+                                apiClient.fetchMessages(cascadeId, limit = 5, context = targetCtx)
+                            } else {
+                                apiClient.fetchMessages(cascadeId, limit = 5)
+                            }).getOrNull() ?: return@withTimeout
+                            val interaction = snap.pendingInteraction
+                            if (interaction == null) {
+                                AntigravityMessagingService.dismissAlertNotification(appContext, cascadeId, gatewayId)
+                                return@withTimeout
+                            }
+                            if (isExpectedStepMismatch(expectedStepIndex, interaction.stepIndex)) {
+                                notifyStepChangedReviewRequired(
+                                    liveMgr = liveMgr,
+                                    title = snap.title.orEmpty(),
+                                    cascadeId = cascadeId,
+                                    gatewayId = gatewayId,
+                                    totalSteps = snap.totalSteps,
+                                    actualStepIndex = interaction.stepIndex
+                                )
+                                return@withTimeout
+                            }
+                            val questionCount = interaction.questions?.size ?: 0
+                            if (!canQuickReplyAskQuestion(interaction.type, questionCount)) {
+                                val reviewLink = AntigravityMessagingService.appendGatewayQueryParam(
+                                    "antigravity://cascade/$cascadeId?action=review&step=${interaction.stepIndex}",
+                                    gatewayId
+                                )
+                                liveMgr.notifyAlert(
+                                    title = "⚠️ Antigravity 需要审批".loc,
+                                    body = "请打开 App 查看完整详情并确认".loc,
+                                    deeplink = reviewLink,
+                                    isAction = true,
+                                    cascadeId = cascadeId,
+                                    isHighRisk = false,
+                                    soundCategory = AlertSoundCategory.ACTION,
+                                    expectedStepIndex = interaction.stepIndex,
+                                    gatewayId = gatewayId
+                                )
+                                return@withTimeout
+                            }
+                            val responses = if (questionCount == 1) {
+                                listOf(
+                                    QuestionResponse(
+                                        questionIndex = 0,
+                                        selectedOptionIds = emptyList(),
+                                        writeInResponse = replyText,
+                                        skipped = false
+                                    )
+                                )
+                            } else {
+                                null
+                            }
+                            val submitRes = if (targetCtx != null) {
+                                apiClient.submitInteraction(
+                                    cascadeId = cascadeId,
+                                    trajectoryId = interaction.trajectoryId,
+                                    stepIndex = interaction.stepIndex,
+                                    type = interaction.type,
+                                    optionId = "__write_in__",
+                                    scope = 1,
+                                    allow = true,
+                                    writeInResponse = replyText,
+                                    skipped = false,
+                                    target = interaction.target,
+                                    questionResponses = responses,
+                                    expectedStepIndex = expectedStepIndex,
+                                    source = "android_notif_reply",
+                                    context = targetCtx
+                                )
+                            } else {
+                                apiClient.submitInteraction(
+                                    cascadeId = cascadeId,
+                                    trajectoryId = interaction.trajectoryId,
+                                    stepIndex = interaction.stepIndex,
+                                    type = interaction.type,
+                                    optionId = "__write_in__",
+                                    scope = 1,
+                                    allow = true,
+                                    writeInResponse = replyText,
+                                    skipped = false,
+                                    target = interaction.target,
+                                    questionResponses = responses,
+                                    expectedStepIndex = expectedStepIndex,
+                                    source = "android_notif_reply"
+                                )
+                            }
+                            if (submitRes.isSuccess) {
+                                AntigravityMessagingService.dismissAlertNotification(appContext, cascadeId, gatewayId)
+                                liveMgr.startOrUpdateActivity(
+                                    title = snap.title.orEmpty(),
+                                    cascadeId = cascadeId,
+                                    status = "RUNNING",
+                                    stepCount = snap.totalSteps.coerceAtLeast(1),
+                                    latestAction = "已回复，继续执行中...".loc,
+                                    hasPendingAction = false,
+                                    isOptimisticStart = false,
+                                    baselineStepCount = snap.totalSteps
+                                )
+                            } else {
+                                val reviewLink = AntigravityMessagingService.appendGatewayQueryParam(
+                                    "antigravity://cascade/$cascadeId?action=review&step=${interaction.stepIndex}",
+                                    gatewayId
+                                )
+                                liveMgr.notifyAlert(
+                                    title = "锁屏回复失败".loc,
+                                    body = "请打开 App 确认当前操作".loc,
+                                    deeplink = reviewLink,
+                                    isAction = true,
+                                    cascadeId = cascadeId,
+                                    isHighRisk = false,
+                                    soundCategory = AlertSoundCategory.ACTION,
+                                    expectedStepIndex = interaction.stepIndex,
+                                    gatewayId = gatewayId
+                                )
+                            }
+                        }
                     }
                 }
             } catch (te: TimeoutCancellationException) {
@@ -484,11 +611,21 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_APPROVE = "com.antigravity.mobile.ACTION_APPROVE_AGENT"
         const val ACTION_REJECT = "com.antigravity.mobile.ACTION_REJECT_AGENT"
         const val ACTION_STOP = "com.antigravity.mobile.ACTION_STOP_AGENT"
+        const val ACTION_REPLY_QUESTION = "com.antigravity.mobile.ACTION_REPLY_QUESTION"
+        const val KEY_TEXT_REPLY = "key_text_reply"
         const val EXTRA_CASCADE_ID = "extra_cascade_id"
         const val EXTRA_ALERT_NOTIFICATION_ID = "extra_alert_notification_id"
         const val EXTRA_GATEWAY_ID = "extra_gateway_id"
         const val EXTRA_EXPECTED_STEP_INDEX = "extra_expected_step_index"
         const val UNSET_STEP_INDEX = -1
+
+        /**
+         * Returns true when a pending interaction is a single-question `ask_question` that can
+         * safely accept a free-text reply from a notification RemoteInput action.
+         */
+        internal fun canQuickReplyAskQuestion(kind: String?, questionCount: Int): Boolean {
+            return kind?.trim()?.equals("ask_question", ignoreCase = true) == true && questionCount <= 1
+        }
 
         /**
          * Returns true when a pending interaction requires in-app review (multi-choice questions,
@@ -561,6 +698,40 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 builder.setAuthenticationRequired(requireAuthentication)
             }
             return builder.build()
+        }
+
+        fun buildMutableReplyPendingIntent(
+            context: Context,
+            cascadeId: String,
+            alertNotifId: Int = 0,
+            gatewayId: String? = null,
+            expectedStepIndex: Int? = null
+        ): PendingIntent {
+            val intent = Intent(context, NotificationActionReceiver::class.java).apply {
+                this.action = ACTION_REPLY_QUESTION
+                putExtra(EXTRA_CASCADE_ID, cascadeId)
+                if (alertNotifId != 0) {
+                    putExtra(EXTRA_ALERT_NOTIFICATION_ID, alertNotifId)
+                }
+                if (!gatewayId.isNullOrBlank()) {
+                    putExtra(EXTRA_GATEWAY_ID, gatewayId)
+                }
+                if (expectedStepIndex != null && expectedStepIndex >= 0) {
+                    putExtra(EXTRA_EXPECTED_STEP_INDEX, expectedStepIndex)
+                }
+            }
+            val requestCode = "${gatewayId.orEmpty()}:$cascadeId:$ACTION_REPLY_QUESTION:$alertNotifId".hashCode() and 0x7FFFFFFF
+            val mutabilityFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_MUTABLE
+            } else {
+                0
+            }
+            return PendingIntent.getBroadcast(
+                context,
+                requestCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or mutabilityFlag
+            )
         }
 
         fun buildPendingIntent(

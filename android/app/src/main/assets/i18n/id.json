@@ -3551,5 +3551,8 @@
   "已开启通知": "Notifikasi Aktif",
   "开启通知": "Aktifkan Notifikasi",
   "CI 设置": "Pengaturan CI",
-  "切换 Job": "Ganti Job"
+  "切换 Job": "Ganti Job",
+  "输入回复内容...": "Ketik balasan Anda...",
+  "已回复，继续执行中...": "Dibalas, melanjutkan...",
+  "锁屏回复失败": "Balasan Layar Kunci Gagal"
 }

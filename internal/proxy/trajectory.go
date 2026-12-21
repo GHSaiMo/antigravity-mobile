@@ -663,9 +663,10 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		p.TryDispatchManagedQueueAsync(cascadeID, &details)
 	}
 	details.ContextMeter = applyTrajectoryContextEnrichmentForLang(
-		withLastActivityAt(
+		withActivityTimestamps(
 			p.fetchUpstreamGeneratorMetadataContext(r.Context(), cascadeID, port, token),
 			lastActivityAt,
+			extractLastModelCallAt(rawResp.Trajectory.Steps),
 		),
 		rawResp.Trajectory.Steps,
 		details.AllMessages,

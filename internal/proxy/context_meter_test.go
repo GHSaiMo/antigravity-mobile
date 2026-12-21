@@ -251,6 +251,21 @@ func TestExtractLastActivityAtAndImmutableCopy(t *testing.T) {
 	if annotated == nil || annotated.LastActivityAt != got {
 		t.Fatalf("expected annotated copy with LastActivityAt=%q, got %+v", got, annotated)
 	}
+
+	var sModel, sTool TrajectoryStep
+	sModel.PlannerResponse = &TrajectoryPlannerResponse{Response: "done"}
+	sModel.Metadata.CompletedAt = "2026-11-24T02:10:00Z"
+	sTool.Metadata.CompletedAt = "2026-11-24T02:15:30Z"
+	if gotModel := extractLastModelCallAt([]TrajectoryStep{s1, sModel, sTool}); gotModel != "2026-11-24T02:10:00Z" {
+		t.Fatalf("expected last model call timestamp 2026-11-24T02:10:00Z, got %q", gotModel)
+	}
+	if fallbackModel := extractLastModelCallAt([]TrajectoryStep{s1, sTool}); fallbackModel != "2026-11-24T02:15:30Z" {
+		t.Fatalf("expected fallback to last activity timestamp, got %q", fallbackModel)
+	}
+	both := withActivityTimestamps(orig, "2026-11-24T02:15:30Z", "2026-11-24T02:10:00Z")
+	if both.LastActivityAt != "2026-11-24T02:15:30Z" || both.LastModelCallAt != "2026-11-24T02:10:00Z" || orig.LastModelCallAt != "" {
+		t.Fatalf("unexpected withActivityTimestamps result: both=%+v orig=%+v", both, orig)
+	}
 }
 
 func TestSanitizeContextMeterForClientShadowVsLive(t *testing.T) {

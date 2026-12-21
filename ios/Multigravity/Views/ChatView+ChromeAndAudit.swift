@@ -440,6 +440,65 @@ struct ContextAuditSheetView: View {
         return String(localized: "\(hours) 小时 \(rem) 分钟", locale: AppUILanguage.westernDigitLocale)
     }
 
+    private static func formatCountdown(_ seconds: Int) -> String {
+        let clamped = max(0, seconds)
+        return String(format: "%d:%02d", clamped / 60, clamped % 60)
+    }
+
+    private static func formatCooledElapsed(_ seconds: Int) -> String {
+        let mins = max(1, seconds / 60)
+        if mins < 60 {
+            return String(localized: "\(mins)m 前", locale: AppUILanguage.westernDigitLocale)
+        }
+        let h = mins / 60
+        let rem = mins % 60
+        if rem == 0 {
+            return String(localized: "\(h)h 前", locale: AppUILanguage.westernDigitLocale)
+        }
+        return String(localized: "\(h)h \(rem)m 前", locale: AppUILanguage.westernDigitLocale)
+    }
+
+    @ViewBuilder
+    private func cacheWarmPill(now: Date) -> some View {
+        if let state = meter.promptCacheWarmState(isRunning: isRunning, now: now) {
+            let (icon, label, tint): (String, String, Color) = {
+                switch state {
+                case .warm(let rem):
+                    return (
+                        "flame.fill",
+                        String(localized: "缓存温热 · 剩余 \(Self.formatCountdown(rem))", locale: AppUILanguage.westernDigitLocale),
+                        .green
+                    )
+                case .cooling(let rem):
+                    return (
+                        "flame",
+                        String(localized: "即将冷却 · 剩余 \(Self.formatCountdown(rem))", locale: AppUILanguage.westernDigitLocale),
+                        .orange
+                    )
+                case .cooled(let elapsed):
+                    return (
+                        "snowflake",
+                        String(localized: "缓存已冷却 · \(Self.formatCooledElapsed(elapsed))", locale: AppUILanguage.westernDigitLocale),
+                        .secondary
+                    )
+                }
+            }()
+            HStack(spacing: 3) {
+                Image(systemName: icon)
+                    .font(.system(size: 9.5, weight: .semibold))
+                Text(label)
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
+            .foregroundColor(tint)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background(tint == .secondary ? Color(uiColor: .tertiarySystemFill) : tint.opacity(0.13))
+            .clipShape(Capsule())
+        }
+    }
+
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 16) {
@@ -501,9 +560,15 @@ struct ContextAuditSheetView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("最近一步 Token 构成")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.secondary)
+                    HStack(spacing: 6) {
+                        Text("最近一步 Token 构成")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(.secondary)
+                        Spacer(minLength: 4)
+                        TimelineView(.periodic(from: .now, by: 1.0)) { timeline in
+                            cacheWarmPill(now: timeline.date)
+                        }
+                    }
                     HStack {
                         auditCell(String(localized: "Input"), AccountQuotaSheet.formatTokensCompact(meter.inputTokens ?? 0))
                         Spacer()

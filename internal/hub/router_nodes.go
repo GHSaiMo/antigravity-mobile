@@ -513,9 +513,10 @@ func (h *Hub) dispatchNodeEvent(node NodeConfig, ev NodeEventPayload) {
 				Category:    ev.Category,
 				CascadeID:   ev.CascadeID,
 				GatewayName: nodeName,
-				Silent:      ev.Silent,
-				Action:      ev.Action,
-				Meta:        ev.Meta.Clone(),
+				Silent:           ev.Silent,
+				Action:           ev.Action,
+				SkipTargetHashes: notifier.SanitizeTargetHashes(ev.DeliveredTargetHashes),
+				Meta:             ev.Meta.Clone(),
 				Localize:    localizeFn,
 			}
 			go func() {

@@ -441,6 +441,7 @@ type ContextMeterItem struct {
 	RequestedModel         string                   `json:"requestedModel,omitempty"`
 	ResponseModel          string                   `json:"responseModel,omitempty"`
 	LastActivityAt         string                   `json:"lastActivityAt,omitempty"`
+	LastModelCallAt        string                   `json:"lastModelCallAt,omitempty"`
 	SessionSteps               int                      `json:"sessionSteps,omitempty"`
 	SessionInputTokens         int64                    `json:"sessionInputTokens,omitempty"`
 	SessionOutputTokens        int64                    `json:"sessionOutputTokens,omitempty"`

@@ -200,7 +200,7 @@ func (p *StreamUpdatePayload) FingerprintWithStepLightHashes(stepLightHashes []u
 	}
 	cmKey := "none"
 	if p.ContextMeter != nil {
-		cmKey = fmt.Sprintf("%d:%d:%d:%.1f:%d:%s:%s:%s:%s:%s:%d:%d:%t:%d",
+		cmKey = fmt.Sprintf("%d:%d:%d:%.1f:%d:%s:%s:%s:%s:%s:%s:%d:%d:%t:%d",
 			p.ContextMeter.UsedTokens,
 			p.ContextMeter.OutputTokens,
 			p.ContextMeter.CacheReadTokens,
@@ -211,6 +211,7 @@ func (p *StreamUpdatePayload) FingerprintWithStepLightHashes(stepLightHashes []u
 			p.ContextMeter.RequestedModel,
 			p.ContextMeter.ResponseModel,
 			p.ContextMeter.LastActivityAt,
+			p.ContextMeter.LastModelCallAt,
 			p.ContextMeter.SessionSteps,
 			p.ContextMeter.SessionTotalTokens,
 			p.ContextMeter.Compacted,

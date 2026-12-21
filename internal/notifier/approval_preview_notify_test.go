@@ -107,8 +107,8 @@ func TestNotifyAction_NonHighRiskKeepsStandardTitle(t *testing.T) {
 	if sent[1].Title != MsgTitleQuestion {
 		t.Fatalf("ask_question title = %q, want %q", sent[1].Title, MsgTitleQuestion)
 	}
-	if sent[1].Category != "antigravity_action_review" {
-		t.Fatalf("ask_question category = %q, want antigravity_action_review", sent[1].Category)
+	if sent[1].Category != "antigravity_action_question" {
+		t.Fatalf("single ask_question category = %q, want antigravity_action_question", sent[1].Category)
 	}
 }
 
@@ -121,17 +121,32 @@ func TestNotifyAction_InAppReviewInteractionsUseReviewCategoryAndKeepActionRouti
 	n := NewNotifierWithSender(config.NotificationConfig{Enabled: true}, sender)
 
 	cases := []struct {
-		name string
-		pi   *proxy.PendingInteraction
+		name     string
+		pi       *proxy.PendingInteraction
+		wantCat  string
 	}{
 		{
-			name: "ask_question",
+			name: "ask_question_single_quick_reply",
 			pi: &proxy.PendingInteraction{
 				Type:      "ask_question",
 				Title:     "Which deployment strategy?",
 				StepIndex: 1,
 				Questions: []proxy.InteractionQuestion{{Question: "Which deployment strategy?"}},
 			},
+			wantCat: "antigravity_action_question",
+		},
+		{
+			name: "ask_question_multi_review_only",
+			pi: &proxy.PendingInteraction{
+				Type:      "ask_question",
+				Title:     "Multiple questions",
+				StepIndex: 5,
+				Questions: []proxy.InteractionQuestion{
+					{Question: "Q1"},
+					{Question: "Q2"},
+				},
+			},
+			wantCat: "antigravity_action_review",
 		},
 		{
 			name: "workflow_approval",
@@ -140,6 +155,7 @@ func TestNotifyAction_InAppReviewInteractionsUseReviewCategoryAndKeepActionRouti
 				Title:     "Run fan-out workflow",
 				StepIndex: 2,
 			},
+			wantCat: "antigravity_action_review",
 		},
 		{
 			name: "elicitation",
@@ -148,6 +164,7 @@ func TestNotifyAction_InAppReviewInteractionsUseReviewCategoryAndKeepActionRouti
 				Title:     "Provide MCP form input",
 				StepIndex: 3,
 			},
+			wantCat: "antigravity_action_review",
 		},
 		{
 			name: "questions_fallback_without_type",
@@ -157,6 +174,7 @@ func TestNotifyAction_InAppReviewInteractionsUseReviewCategoryAndKeepActionRouti
 				StepIndex: 4,
 				Questions: []proxy.InteractionQuestion{{Question: "Choose option"}},
 			},
+			wantCat: "antigravity_action_review",
 		},
 	}
 
@@ -172,8 +190,8 @@ func TestNotifyAction_InAppReviewInteractionsUseReviewCategoryAndKeepActionRouti
 	}
 	for i, tc := range cases {
 		p := sent[i]
-		if p.Category != "antigravity_action_review" {
-			t.Errorf("%s: Category = %q, want antigravity_action_review", tc.name, p.Category)
+		if p.Category != tc.wantCat {
+			t.Errorf("%s: Category = %q, want %q", tc.name, p.Category, tc.wantCat)
 		}
 		if !isApprovalPushCategory(p.Category) {
 			t.Errorf("%s: isApprovalPushCategory(%q) = false, want true", tc.name, p.Category)

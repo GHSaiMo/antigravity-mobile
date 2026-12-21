@@ -36,7 +36,6 @@ const (
 var hiddenSlashCommands = map[string]bool{
 	"schedule":           true, // 会话内临时定时器，非长期定时任务
 	"browser":            true, // 需要桌面端 Chrome
-	"generative_ui":      true, // 生成内联 HTML 控件，手机端无法渲染
 	"ui-extension":       true,
 	"plugin":             true,
 	"migrate-workflows":  true,
