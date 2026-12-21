@@ -284,3 +284,446 @@ func TestHandleGitHubActionsRuns_ETagAndWatchNotification(t *testing.T) {
 		t.Fatalf("expected deduped single notification, got %d", dupCount)
 	}
 }
+
+func makeTempGitHubRepo(t *testing.T, branch, headSHA, remoteURL string) string {
+	t.Helper()
+	tmp := t.TempDir()
+	gitDir := filepath.Join(tmp, ".git")
+	if err := os.MkdirAll(filepath.Join(gitDir, "refs", "heads"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/"+branch+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gitDir, "refs", "heads", branch), []byte(headSHA+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gitDir, "config"), []byte("[remote \"origin\"]\n\turl = "+remoteURL+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return tmp
+}
+
+func TestDetectCascadeCISignals_PlainTextRunIDAndSummaryFallback(t *testing.T) {
+	repoDir := makeTempGitHubRepo(t, "main", "c014628933f9117b773f545eb31371de7526fac3", "git@github.com:GHSaiMo/antigravity-mobile.git")
+	now := time.Now().UTC()
+
+	// 1. Plain-text backticked Run ID + summary cache fallback when details.WorkspaceURI is empty.
+	p := &Proxy{}
+	p.allTrajectories.entries = map[string]json.RawMessage{
+		"casc-plain-1": json.RawMessage(`{"workspaces":[{"workspaceFolderAbsoluteUri":` + jsonStringLiteral(localPathToFileURI(repoDir)) + `}]}`),
+	}
+	details := &TrajectoryDetails{
+		CascadeID:    "casc-plain-1",
+		WorkspaceURI: "", // intentionally omitted to exercise LookupSummaryRaw fallback
+		AllMessages: []CascadeMessageItem{
+			{
+				ID:        "msg-9",
+				Type:      "agent",
+				Text:      "CI 核对中：正在后台跟进 GitHub Actions Run `50919372324`（含新增的 `relay-docker` 双架构编译与容器冒烟测试），跑完后会同步结果。",
+				Timestamp: now.Format(time.RFC3339),
+			},
+		},
+	}
+	sig := p.detectCascadeCISignals(details)
+	if sig.Owner != "GHSaiMo" || sig.Repo != "antigravity-mobile" || sig.HeadSHA != "c014628933f9117b773f545eb31371de7526fac3" {
+		t.Fatalf("expected summary fallback to populate repo meta, got %+v", sig)
+	}
+	if len(sig.ExplicitRefs) != 1 || sig.ExplicitRefs[0].RunID != 50919372324 || sig.ExplicitRefs[0].Owner != "GHSaiMo" {
+		t.Fatalf("expected plain-text Actions Run ID 50919372324 to be extracted, got %+v", sig.ExplicitRefs)
+	}
+
+	// 2. Cross-repo URL must NOT be duplicated onto the local workspace repo by plain-text extractor.
+	detailsCross := &TrajectoryDetails{
+		CascadeID:    "casc-plain-2",
+		WorkspaceURI: localPathToFileURI(repoDir),
+		AllMessages: []CascadeMessageItem{
+			{
+				ID:        "msg-10",
+				Type:      "agent",
+				Text:      "GitHub Actions Run `50919372324` at https://github.com/other-org/other-repo/actions/runs/50919372324",
+				Timestamp: now.Format(time.RFC3339),
+			},
+		},
+	}
+	sigCross := p.detectCascadeCISignals(detailsCross)
+	if len(sigCross.ExplicitRefs) != 1 || sigCross.ExplicitRefs[0].Owner != "other-org" || sigCross.ExplicitRefs[0].Repo != "other-repo" {
+		t.Fatalf("expected cross-repo URL to take precedence without duplicating onto local repo, got %+v", sigCross.ExplicitRefs)
+	}
+
+	// 3. When WorkspaceURI and summary cache are both empty, gh run watch / plain Run ID populate PendingRunIDs
+	// and materialize cleanly once repo metadata is resolved.
+	pEmpty := &Proxy{}
+	detailsNoWS := &TrajectoryDetails{
+		CascadeID: "casc-no-ws",
+		RunningTasks: []RunningTaskItem{
+			{CommandLine: "gh run watch 50919372324 --exit-status", StartedAt: now.Format(time.RFC3339)},
+		},
+	}
+	sigNoWS := pEmpty.detectCascadeCISignals(detailsNoWS)
+	if len(sigNoWS.PendingRunIDs) != 1 || sigNoWS.PendingRunIDs[0].RunID != 50919372324 {
+		t.Fatalf("expected pending run ID 50919372324 when repo unknown, got %+v", sigNoWS.PendingRunIDs)
+	}
+	sigNoWS.Host = "github.com"
+	sigNoWS.Owner = "GHSaiMo"
+	sigNoWS.Repo = "antigravity-mobile"
+	materializePendingCIRunIDs(&sigNoWS)
+	if len(sigNoWS.ExplicitRefs) != 1 || sigNoWS.ExplicitRefs[0].RunID != 50919372324 || len(sigNoWS.PendingRunIDs) != 0 {
+		t.Fatalf("expected materialized explicit ref 50919372324, got refs=%+v pending=%+v", sigNoWS.ExplicitRefs, sigNoWS.PendingRunIDs)
+	}
+}
+
+func jsonStringLiteral(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+func TestCachedCIRunsForCascade_PostPushRetryRecoversDelayedRun(t *testing.T) {
+	repoDir := makeTempGitHubRepo(t, "main", "c014628933f9117b773f545eb31371de7526fac3", "git@github.com:GHSaiMo/antigravity-mobile.git")
+	var listCalls atomic.Int32
+
+	ghSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/repos/GHSaiMo/antigravity-mobile/actions/runs":
+			call := listCalls.Add(1)
+			// Simulate GitHub Actions lag: first probe returns empty (for head_sha + branch + unfiltered),
+			// subsequent retry probe returns the newly spawned queued run.
+			if r.URL.Query().Get("head_sha") == "c014628933f9117b773f545eb31371de7526fac3" && call >= 4 {
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"workflow_runs": []map[string]interface{}{
+						{
+							"id":            50919372324,
+							"name":          "CI",
+							"display_title": "feat(relay,ci): add multi-arch GHCR Docker image",
+							"head_branch":   "main",
+							"head_sha":      "c014628933f9117b773f545eb31371de7526fac3",
+							"status":        "queued",
+							"html_url":      "https://github.com/GHSaiMo/antigravity-mobile/actions/runs/50919372324",
+							"created_at":    time.Now().UTC().Format(time.RFC3339),
+						},
+					},
+				})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"workflow_runs": []interface{}{}})
+		case r.URL.Path == "/repos/GHSaiMo/antigravity-mobile/actions/runs/50919372324/jobs":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"jobs": []interface{}{}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ghSrv.Close()
+
+	p := &Proxy{queueStopCh: make(chan struct{})}
+	defer close(p.queueStopCh)
+	p.ciActions.apiBaseOverride = ghSrv.URL
+	p.ciActions.tokenOverride = "test-token"
+	p.ciActions.httpClientOverride = ghSrv.Client()
+	p.ciActions.retryDelaysOverride = []time.Duration{15 * time.Millisecond, 25 * time.Millisecond}
+
+	touchCh, cleanupTouch := p.registerStreamTouchListener("casc-delayed-ci")
+	defer cleanupTouch()
+
+	now := time.Now().UTC()
+	details := &TrajectoryDetails{
+		CascadeID:    "casc-delayed-ci",
+		WorkspaceURI: localPathToFileURI(repoDir),
+		Steps: []TrajectoryStep{
+			{
+				Type:   "CORTEX_STEP_TYPE_RUN_COMMAND",
+				Status: "CORTEX_STEP_STATUS_DONE",
+				RunCommand: &TrajectoryRunCommand{
+					CommandLine: "git commit -m 'feat' && git push origin main",
+				},
+			},
+		},
+	}
+	details.Steps[0].Metadata.CompletedAt = now.Format(time.RFC3339)
+
+	// Trigger once (simulating stream frame right after git push), then stay completely idle.
+	if initial := p.cachedCIRunsForCascade(details); len(initial) != 0 {
+		t.Fatalf("expected cold cache to return empty synchronously, got %d", len(initial))
+	}
+
+	// Wait for staggered retry to discover the run and wake the idle stream via notifyStreamTouch.
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case <-touchCh:
+			if sig := p.ciRunsSignature("casc-delayed-ci"); sig != "" {
+				runs := p.cachedCIRunsForCascade(details)
+				if len(runs) != 1 || runs[0].RunID != 50919372324 {
+					t.Fatalf("expected run 50919372324 after retry, got %+v", runs)
+				}
+				return
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for delayed CI run to load via post-push retry (listCalls=%d)", listCalls.Load())
+		}
+	}
+}
+
+func TestCachedCIRunsForCascade_SignalChangeBypassesEmptyCacheTTL(t *testing.T) {
+	repoDir := makeTempGitHubRepo(t, "main", "c014628933f9117b773f545eb31371de7526fac3", "git@github.com:GHSaiMo/antigravity-mobile.git")
+
+	ghSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/repos/GHSaiMo/antigravity-mobile/actions/runs":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"workflow_runs": []interface{}{}})
+		case "/repos/GHSaiMo/antigravity-mobile/actions/runs/50919372324":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"id":          50919372324,
+				"name":        "CI",
+				"head_branch": "main",
+				"status":      "in_progress",
+				"html_url":    "https://github.com/GHSaiMo/antigravity-mobile/actions/runs/50919372324",
+			})
+		case "/repos/GHSaiMo/antigravity-mobile/actions/runs/50919372324/jobs":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"jobs": []interface{}{}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ghSrv.Close()
+
+	p := &Proxy{queueStopCh: make(chan struct{})}
+	defer close(p.queueStopCh)
+	p.ciActions.apiBaseOverride = ghSrv.URL
+	p.ciActions.tokenOverride = "test-token"
+	p.ciActions.httpClientOverride = ghSrv.Client()
+	// Use a long retry delay so only signal-change invalidation can trigger the immediate fetch.
+	p.ciActions.retryDelaysOverride = []time.Duration{10 * time.Second}
+
+	touchCh, cleanupTouch := p.registerStreamTouchListener("casc-sig-change")
+	defer cleanupTouch()
+
+	now := time.Now().UTC()
+	detailsBefore := &TrajectoryDetails{
+		CascadeID:    "casc-sig-change",
+		WorkspaceURI: localPathToFileURI(repoDir),
+		Steps: []TrajectoryStep{
+			{
+				Type:       "CORTEX_STEP_TYPE_RUN_COMMAND",
+				Status:     "CORTEX_STEP_STATUS_DONE",
+				RunCommand: &TrajectoryRunCommand{CommandLine: "git push origin main"},
+			},
+		},
+	}
+	detailsBefore.Steps[0].Metadata.CompletedAt = now.Format(time.RFC3339)
+
+	// Populate empty cache entry (simulating fresh 15s TTL after initial push miss).
+	_ = p.resolveCIRunsForSignalsWithStatus(context.Background(), "casc-sig-change", p.detectCascadeCISignals(detailsBefore), "", false)
+
+	// Immediately afterward (well within 15s TTL), Agent outputs plain-text Run ID 50919372324.
+	detailsAfter := *detailsBefore
+	detailsAfter.AllMessages = []CascadeMessageItem{
+		{
+			ID:        "msg-after",
+			Type:      "agent",
+			Text:      "CI 核对中：正在后台跟进 GitHub Actions Run `50919372324`",
+			Timestamp: now.Add(2 * time.Second).Format(time.RFC3339),
+		},
+	}
+	_ = p.cachedCIRunsForCascade(&detailsAfter)
+
+	select {
+	case <-touchCh:
+		runs := p.cachedCIRunsForCascade(&detailsAfter)
+		if len(runs) != 1 || runs[0].RunID != 50919372324 {
+			t.Fatalf("expected signal change to bypass 15s empty TTL and load run 50919372324, got %+v", runs)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for signal-change cache invalidation to load run 50919372324")
+	}
+}
+
+func TestResolveCIRuns_ErrorPreservesExistingCache(t *testing.T) {
+	var failMode atomic.Bool
+	ghSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if failMode.Load() {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/repos/GHSaiMo/antigravity-mobile/actions/runs/99002":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"id":          99002,
+				"name":        "CI",
+				"head_branch": "main",
+				"status":      "in_progress",
+				"html_url":    "https://github.com/GHSaiMo/antigravity-mobile/actions/runs/99002",
+			})
+		case "/repos/GHSaiMo/antigravity-mobile/actions/runs/99002/jobs":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"jobs": []interface{}{}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ghSrv.Close()
+
+	p := &Proxy{queueStopCh: make(chan struct{})}
+	defer close(p.queueStopCh)
+	p.ciActions.apiBaseOverride = ghSrv.URL
+	p.ciActions.tokenOverride = "test-token"
+	p.ciActions.httpClientOverride = ghSrv.Client()
+
+	sig := detectedCascadeCISignals{
+		ExplicitRefs: []CIRunRef{{Host: "github.com", Owner: "GHSaiMo", Repo: "antigravity-mobile", RunID: 99002}},
+	}
+	res1 := p.resolveCIRunsForSignalsWithStatus(context.Background(), "casc-keep-cache", sig, "", true)
+	if len(res1.runs) != 1 || res1.hadError {
+		t.Fatalf("expected initial fetch to succeed with 1 run, got runs=%d err=%v", len(res1.runs), res1.hadError)
+	}
+
+	// Simulate transient GitHub 502 error on forced refresh (without etag fallback).
+	p.ciActions.mu.Lock()
+	p.ciActions.etagCache = nil
+	p.ciActions.mu.Unlock()
+	failMode.Store(true)
+
+	res2 := p.resolveCIRunsForSignalsWithStatus(context.Background(), "casc-keep-cache", sig, "", true)
+	if !res2.hadError {
+		t.Fatalf("expected hadError=true on 502 response")
+	}
+
+	p.ciActions.mu.Lock()
+	cached := cloneCIRunItems(p.ciActions.cascadeCache["casc-keep-cache"].Runs)
+	p.ciActions.mu.Unlock()
+	if len(cached) != 1 || cached[0].RunID != 99002 {
+		t.Fatalf("expected existing cached CI run to be preserved on API error, got %+v", cached)
+	}
+}
+
+func TestResolveGitHubAuthToken_ShortNegativeCacheTTL(t *testing.T) {
+	t.Setenv("MGY_GITHUB_TOKEN", "")
+	t.Setenv("GITHUB_TOKEN", "")
+	t.Setenv("MGY_DISABLE_GH_CLI", "")
+
+	baseNow := time.Date(2026, 12, 22, 7, 0, 0, 0, time.UTC)
+	curNow := baseNow
+	p := &Proxy{}
+	p.ciActions.nowFn = func() time.Time { return curNow }
+	p.ciActions.tokenCache = map[string]struct {
+		token     string
+		fetchedAt time.Time
+	}{
+		"cached-ok.example.com": {token: "gho_cached_ok", fetchedAt: baseNow},
+		"cached-empty.example":  {token: "", fetchedAt: baseNow},
+	}
+
+	// Within 15s, both positive and negative entries are served from cache.
+	curNow = baseNow.Add(10 * time.Second)
+	if got := p.resolveGitHubAuthToken(context.Background(), "cached-ok.example.com"); got != "gho_cached_ok" {
+		t.Fatalf("expected positive cached token at +10s, got %q", got)
+	}
+	if got := p.resolveGitHubAuthToken(context.Background(), "cached-empty.example"); got != "" {
+		t.Fatalf("expected negative cached empty token at +10s, got %q", got)
+	}
+
+	// After 20s (>15s negative TTL, <10m positive TTL), positive stays cached while empty is eligible for refresh.
+	curNow = baseNow.Add(20 * time.Second)
+	if got := p.resolveGitHubAuthToken(context.Background(), "cached-ok.example.com"); got != "gho_cached_ok" {
+		t.Fatalf("expected positive cached token to remain valid at +20s, got %q", got)
+	}
+	// Verify negative entry TTL expired by checking tokenCache timestamp gets updated (or attempted) when called.
+	p.ciActions.mu.Lock()
+	p.ciActions.tokenCache["cached-empty.example"] = struct {
+		token     string
+		fetchedAt time.Time
+	}{token: "", fetchedAt: baseNow}
+	p.ciActions.mu.Unlock()
+	_ = p.resolveGitHubAuthToken(context.Background(), "cached-empty.example")
+	p.ciActions.mu.Lock()
+	refreshedAt := p.ciActions.tokenCache["cached-empty.example"].fetchedAt
+	p.ciActions.mu.Unlock()
+	if lookupGHBinary() != "" && !refreshedAt.Equal(curNow) {
+		t.Fatalf("expected negative cache entry to expire after %v and re-probe gh, fetchedAt=%v curNow=%v", ciTokenNegativeCacheTTL, refreshedAt, curNow)
+	}
+}
+
+func TestCachedCIRunsForCascade_InflightSignalCoalescing(t *testing.T) {
+	repoDir := makeTempGitHubRepo(t, "main", "c014628933f9117b773f545eb31371de7526fac3", "git@github.com:GHSaiMo/antigravity-mobile.git")
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var firstOnce sync.Once
+
+	ghSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/repos/GHSaiMo/antigravity-mobile/actions/runs":
+			firstOnce.Do(func() {
+				close(firstStarted)
+				<-releaseFirst
+			})
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"workflow_runs": []interface{}{}})
+		case "/repos/GHSaiMo/antigravity-mobile/actions/runs/50919372324":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"id":          50919372324,
+				"name":        "CI",
+				"head_branch": "main",
+				"status":      "queued",
+				"html_url":    "https://github.com/GHSaiMo/antigravity-mobile/actions/runs/50919372324",
+			})
+		case "/repos/GHSaiMo/antigravity-mobile/actions/runs/50919372324/jobs":
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"jobs": []interface{}{}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ghSrv.Close()
+
+	p := &Proxy{queueStopCh: make(chan struct{})}
+	defer close(p.queueStopCh)
+	p.ciActions.apiBaseOverride = ghSrv.URL
+	p.ciActions.tokenOverride = "test-token"
+	p.ciActions.httpClientOverride = ghSrv.Client()
+	p.ciActions.retryDelaysOverride = []time.Duration{10 * time.Second}
+
+	touchCh, cleanupTouch := p.registerStreamTouchListener("casc-coalesce")
+	defer cleanupTouch()
+
+	now := time.Now().UTC()
+	details1 := &TrajectoryDetails{
+		CascadeID:    "casc-coalesce",
+		WorkspaceURI: localPathToFileURI(repoDir),
+		Steps: []TrajectoryStep{
+			{
+				Type:       "CORTEX_STEP_TYPE_RUN_COMMAND",
+				Status:     "CORTEX_STEP_STATUS_DONE",
+				RunCommand: &TrajectoryRunCommand{CommandLine: "git push origin main"},
+			},
+		},
+	}
+	details1.Steps[0].Metadata.CompletedAt = now.Format(time.RFC3339)
+
+	// Start first inflight probe (blocked in mock server).
+	_ = p.cachedCIRunsForCascade(details1)
+	select {
+	case <-firstStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for first probe to start")
+	}
+
+	// While first probe is still inflight, a new signal (`gh run watch 50919372324`) arrives.
+	details2 := *details1
+	details2.RunningTasks = []RunningTaskItem{
+		{CommandLine: "gh run watch 50919372324", StartedAt: now.Add(time.Second).Format(time.RFC3339)},
+	}
+	_ = p.cachedCIRunsForCascade(&details2)
+
+	// Release first probe; the goroutine must drain the queued pending signal immediately.
+	close(releaseFirst)
+
+	select {
+	case <-touchCh:
+		runs := p.cachedCIRunsForCascade(&details2)
+		if len(runs) != 1 || runs[0].RunID != 50919372324 {
+			t.Fatalf("expected coalesced pending signal to resolve run 50919372324, got %+v", runs)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for coalesced pending signal to notify stream")
+	}
+}

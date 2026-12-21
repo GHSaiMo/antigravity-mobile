@@ -150,6 +150,7 @@ func isActiveCIStatus(status string) bool {
 
 var (
 	reGitHubActionsRunURL = regexp.MustCompile(`https?://([A-Za-z0-9.-]+)/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/actions/runs/(\d+)(?:/[^\s)\]` + "`" + `"'<>]*)?`)
+	rePlainActionsRunID   = regexp.MustCompile(`(?i)\b(?:github\s+actions\s+run|actions\s+run|workflow\s+run)\s*(?:id\s*)?(?::|：|#)?\s*` + "`?" + `(\d{7,15})\b`)
 	reGHRunCommandID      = regexp.MustCompile(`\bgh\s+run\s+(?:watch|view|rerun|cancel)\b[^\n;|&]*?\b(\d{6,15})\b`)
 	reGitPushCmd          = regexp.MustCompile(`(?i)\bgit\b(?:\s+-C\s+\S+)?\s+push\b`)
 	reGitPushExplicitRef  = regexp.MustCompile(`(?i)\bgit\b(?:\s+-C\s+\S+)?\s+push\b[^\n;|&]*?\s+origin\s+(?:refs/tags/|refs/heads/)?([A-Za-z0-9._/\-]+)`)
@@ -185,7 +186,7 @@ func ParseGitHubActionsRunURL(raw string) (CIRunRef, bool) {
 	return ref, true
 }
 
-func extractActionsRunURLsFromText(text string, anchorMsgID string, anchorStep *int, out *[]CIRunRef, seen map[string]bool) {
+func extractActionsRunURLsFromText(text string, anchorMsgID string, anchorStep *int, out *[]CIRunRef, seen map[string]bool, seenRunIDs map[int64]bool) {
 	if text == "" || !strings.Contains(text, "/actions/runs/") {
 		return
 	}
@@ -209,6 +210,9 @@ func extractActionsRunURLsFromText(text string, anchorMsgID string, anchorStep *
 		if !isValidCIRunRef(ref) {
 			continue
 		}
+		if seenRunIDs != nil {
+			seenRunIDs[runID] = true
+		}
 		k := ref.key()
 		if seen[k] {
 			continue
@@ -218,18 +222,144 @@ func extractActionsRunURLsFromText(text string, anchorMsgID string, anchorStep *
 	}
 }
 
+func addRunIDForCascadeSignal(
+	runID int64,
+	anchorMsgID string,
+	anchorStep *int,
+	sig *detectedCascadeCISignals,
+	seenRefs map[string]bool,
+	seenRunIDs map[int64]bool,
+) {
+	if runID <= 0 || sig == nil {
+		return
+	}
+	if seenRunIDs != nil {
+		if seenRunIDs[runID] {
+			return
+		}
+		seenRunIDs[runID] = true
+	}
+	if sig.Owner != "" && sig.Repo != "" {
+		ref := CIRunRef{
+			Host:            firstNonEmpty(sig.Host, "github.com"),
+			Owner:           sig.Owner,
+			Repo:            sig.Repo,
+			RunID:           runID,
+			AnchorMessageID: anchorMsgID,
+			AnchorStepIndex: anchorStep,
+		}
+		if isValidCIRunRef(ref) && !seenRefs[ref.key()] {
+			seenRefs[ref.key()] = true
+			sig.ExplicitRefs = append(sig.ExplicitRefs, ref)
+		}
+		return
+	}
+	sig.PendingRunIDs = append(sig.PendingRunIDs, pendingCIRunID{
+		RunID:           runID,
+		AnchorMessageID: anchorMsgID,
+		AnchorStepIndex: anchorStep,
+	})
+}
+
+func extractPlainActionsRunIDsFromText(
+	text string,
+	anchorMsgID string,
+	anchorStep *int,
+	sig *detectedCascadeCISignals,
+	seenRefs map[string]bool,
+	seenRunIDs map[int64]bool,
+) {
+	if text == "" || !strings.Contains(strings.ToLower(text), "run") {
+		return
+	}
+	matches := rePlainActionsRunID.FindAllStringSubmatch(text, 8)
+	for _, m := range matches {
+		if len(m) < 2 {
+			continue
+		}
+		runID, err := strconv.ParseInt(m[1], 10, 64)
+		if err != nil || runID <= 0 {
+			continue
+		}
+		addRunIDForCascadeSignal(runID, anchorMsgID, anchorStep, sig, seenRefs, seenRunIDs)
+	}
+}
+
+func materializePendingCIRunIDs(sig *detectedCascadeCISignals) {
+	if sig == nil || sig.Owner == "" || sig.Repo == "" || len(sig.PendingRunIDs) == 0 {
+		return
+	}
+	seenRefs := make(map[string]bool, len(sig.ExplicitRefs)+len(sig.PendingRunIDs))
+	for _, ref := range sig.ExplicitRefs {
+		seenRefs[ref.key()] = true
+	}
+	for _, pending := range sig.PendingRunIDs {
+		if len(sig.ExplicitRefs) >= ciMaxRunsPerCascade {
+			break
+		}
+		ref := CIRunRef{
+			Host:            firstNonEmpty(sig.Host, "github.com"),
+			Owner:           sig.Owner,
+			Repo:            sig.Repo,
+			RunID:           pending.RunID,
+			AnchorMessageID: pending.AnchorMessageID,
+			AnchorStepIndex: pending.AnchorStepIndex,
+		}
+		if isValidCIRunRef(ref) && !seenRefs[ref.key()] {
+			seenRefs[ref.key()] = true
+			sig.ExplicitRefs = append(sig.ExplicitRefs, ref)
+		}
+	}
+	sig.PendingRunIDs = nil
+}
+
+func ciSignalsFingerprint(sig detectedCascadeCISignals) string {
+	h := newFNV64()
+	h.str(sig.Host)
+	h.str(sig.Owner)
+	h.str(sig.Repo)
+	h.str(sig.Branch)
+	h.str(sig.HeadSHA)
+	h.flag(sig.HasPushOrCI)
+	if !sig.PushAt.IsZero() {
+		h.i64(sig.PushAt.Unix())
+	} else {
+		h.i64(0)
+	}
+	h.num(len(sig.ExplicitRefs))
+	for _, ref := range sig.ExplicitRefs {
+		h.str(ref.key())
+	}
+	h.num(len(sig.PendingRunIDs))
+	for _, p := range sig.PendingRunIDs {
+		h.i64(p.RunID)
+	}
+	h.num(len(sig.PushRefs))
+	for _, pr := range sig.PushRefs {
+		h.str(pr)
+	}
+	return fmt.Sprintf("%x", uint64(h))
+}
+
+type pendingCIRunID struct {
+	RunID           int64
+	AnchorMessageID string
+	AnchorStepIndex *int
+}
+
 type detectedCascadeCISignals struct {
-	ExplicitRefs []CIRunRef
-	HasPushOrCI  bool
-	PushSource   string // "command" | "git_push" | ""
-	PushRefs     []string
-	PushAt       time.Time
-	RepoRoot     string
-	Host         string
-	Owner        string
-	Repo         string
-	Branch       string
-	HeadSHA      string
+	ExplicitRefs  []CIRunRef
+	PendingRunIDs []pendingCIRunID
+	HasPushOrCI   bool
+	PushSource    string // "command" | "git_push" | ""
+	PushRefs      []string
+	PushAt        time.Time
+	RepoRoot      string
+	Host          string
+	Owner         string
+	Repo          string
+	Branch        string
+	HeadSHA       string
 }
 
 type ciPushSignalEntry struct {
@@ -255,7 +385,19 @@ type ciCachedRunEntry struct {
 
 type ciCascadeRunsCacheEntry struct {
 	Runs      []CIRunItem
+	SignalFP  string
 	FetchedAt time.Time
+}
+
+type ciPendingWarm struct {
+	sig   detectedCascadeCISignals
+	sigFP string
+}
+
+type ciInflightEntry struct {
+	startedAt time.Time
+	sigFP     string
+	pending   *ciPendingWarm
 }
 
 type ciWatchEntry struct {
@@ -278,6 +420,11 @@ type ciRepoMetaFastEntry struct {
 	FetchedAt time.Time
 }
 
+type ciErrorBackoffEntry struct {
+	until time.Time
+	sigFP string
+}
+
 type githubActionsState struct {
 	mu sync.Mutex
 
@@ -289,7 +436,9 @@ type githubActionsState struct {
 	watches         map[string]*ciWatchEntry // key: ref.key() + "|" + cascadeID
 	autoWatchRepos  map[string]bool          // key: ciRepoKey
 	notifiedKeys    map[string]time.Time     // dedup key -> sentAt
-	inflightCascade map[string]time.Time
+	inflightCascade map[string]*ciInflightEntry
+	errorBackoff    map[string]ciErrorBackoffEntry
+	retryProbes     map[string]time.Time // key: cascadeID + "|" + sigFP -> startedAt
 	repoMetaCache   map[string]ciRepoMetaFastEntry
 	tokenCache      map[string]struct {
 		token     string
@@ -300,10 +449,11 @@ type githubActionsState struct {
 	watcherRunning bool
 
 	// Test hooks (nil in production)
-	httpClientOverride *http.Client
-	apiBaseOverride    string
-	tokenOverride      string
-	nowFn              func() time.Time
+	httpClientOverride  *http.Client
+	apiBaseOverride     string
+	tokenOverride       string
+	nowFn               func() time.Time
+	retryDelaysOverride []time.Duration
 }
 
 const (
@@ -311,6 +461,10 @@ const (
 	ciCompletedCacheTTL       = 60 * time.Second
 	ciWorkspaceProbeCacheTTL  = 18 * time.Second
 	ciTokenCacheTTL           = 10 * time.Minute
+	ciTokenNegativeCacheTTL   = 15 * time.Second
+	ciAsyncWarmTimeout        = 12 * time.Second
+	ciPostPushRetryWindow     = 2 * time.Minute
+	ciRetryDedupTTL           = 5 * time.Minute
 	ciMaxCacheEntries         = 256
 	ciMaxWatches              = 32
 	ciWatchMaxLifetime        = 4 * time.Hour
@@ -318,6 +472,11 @@ const (
 	ciPushFreshWindow         = 6 * time.Hour
 	ciWorkspaceCompletedGrace = 10 * time.Minute
 	ciMaxRunsPerCascade       = 3
+)
+
+var (
+	ciDefaultPostSignalRetryDelays = []time.Duration{3 * time.Second, 5 * time.Second, 8 * time.Second, 12 * time.Second}
+	ciDefaultErrorRetryDelays      = []time.Duration{4 * time.Second, 8 * time.Second}
 )
 
 func (p *Proxy) ciNow() time.Time {
@@ -569,24 +728,97 @@ func (p *Proxy) RecordCascadeGitPush(cascadeID, repoRoot string) {
 			Branch:      branch,
 			HeadSHA:     sha,
 		}
-		for _, delay := range []time.Duration{2 * time.Second, 5 * time.Second, 8 * time.Second} {
+		if branch != "" {
+			sig.PushRefs = []string{branch}
+		}
+		delays := p.ciRetryDelays([]time.Duration{2 * time.Second, 5 * time.Second, 8 * time.Second, 12 * time.Second})
+		for _, delay := range delays {
+			timer := time.NewTimer(delay)
 			select {
-			case <-time.After(delay):
+			case <-timer.C:
 			case <-p.queueStopCh:
+				timer.Stop()
 				return
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-			runs := p.resolveCIRunsForSignals(ctx, cid, sig, true)
+			ctx, cancel := context.WithTimeout(context.Background(), ciAsyncWarmTimeout)
+			res := p.resolveCIRunsForSignalsWithStatus(ctx, cid, sig, "", true)
 			cancel()
-			if len(runs) > 0 {
+			if len(res.runs) > 0 {
 				p.notifyStreamTouch(cid)
-				if anyActiveCIRuns(runs) {
+				if anyActiveCIRuns(res.runs) {
 					p.ensureCIWatcherLoop()
 				}
 				return
 			}
 		}
 	})
+}
+
+func (p *Proxy) ciRetryDelays(defaults []time.Duration) []time.Duration {
+	if p != nil && len(p.ciActions.retryDelaysOverride) > 0 {
+		return p.ciActions.retryDelaysOverride
+	}
+	return defaults
+}
+
+func (p *Proxy) tryPopulateRepoMetaFromWorkspaceURI(wsURI string, sig *detectedCascadeCISignals) bool {
+	ws := strings.TrimSpace(wsURI)
+	if ws == "" || sig == nil {
+		return false
+	}
+	dir, err := fileURIToLocalPath(ws)
+	if err != nil || dir == "" {
+		return false
+	}
+	root, _ := findGitRepoRootFast(dir)
+	if root == "" {
+		return false
+	}
+	h, o, r, br, sha, ok := p.resolveRepoMetaFast(root)
+	if !ok {
+		return false
+	}
+	sig.RepoRoot = root
+	sig.Host = h
+	sig.Owner = o
+	sig.Repo = r
+	sig.Branch = br
+	sig.HeadSHA = sha
+	return true
+}
+
+func (p *Proxy) tryPopulateRepoMetaFromSummaryCache(cascadeID string, sig *detectedCascadeCISignals) bool {
+	if p == nil || cascadeID == "" || sig == nil {
+		return false
+	}
+	rawSummary := p.LookupSummaryRaw(cascadeID)
+	if len(rawSummary) == 0 {
+		return false
+	}
+	var entry struct {
+		Workspaces []struct {
+			URI string `json:"workspaceFolderAbsoluteUri"`
+		} `json:"workspaces"`
+		TrajectoryMetadata *struct {
+			WorkspaceUris []string `json:"workspaceUris"`
+		} `json:"trajectoryMetadata"`
+	}
+	if err := json.Unmarshal(rawSummary, &entry); err != nil {
+		return false
+	}
+	for _, w := range entry.Workspaces {
+		if p.tryPopulateRepoMetaFromWorkspaceURI(w.URI, sig) {
+			return true
+		}
+	}
+	if entry.TrajectoryMetadata != nil {
+		for _, u := range entry.TrajectoryMetadata.WorkspaceUris {
+			if p.tryPopulateRepoMetaFromWorkspaceURI(u, sig) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func parseTimestampBestEffort(raw string) time.Time {
@@ -609,10 +841,11 @@ func (p *Proxy) detectCascadeCISignals(details *TrajectoryDetails) detectedCasca
 	}
 	now := p.ciNow()
 	seenRefs := make(map[string]bool)
+	seenRunIDs := make(map[int64]bool)
 	seenPushRefs := make(map[string]bool)
 	addPushRef := func(r string) {
 		r = strings.TrimSpace(strings.Trim(r, `"'`))
-		if r == "" || strings.HasPrefix(r, "-") || seenPushRefs[r] {
+		if r == "" || strings.HasPrefix(r, "-") || strings.EqualFold(r, "HEAD") || seenPushRefs[r] {
 			return
 		}
 		seenPushRefs[r] = true
@@ -620,19 +853,8 @@ func (p *Proxy) detectCascadeCISignals(details *TrajectoryDetails) detectedCasca
 	}
 
 	// Resolve workspace GitHub repo metadata first (zero subprocess cost).
-	if ws := strings.TrimSpace(details.WorkspaceURI); ws != "" {
-		if dir, err := fileURIToLocalPath(ws); err == nil && dir != "" {
-			if root, _ := findGitRepoRootFast(dir); root != "" {
-				if h, o, r, br, sha, ok := p.resolveRepoMetaFast(root); ok {
-					sig.RepoRoot = root
-					sig.Host = h
-					sig.Owner = o
-					sig.Repo = r
-					sig.Branch = br
-					sig.HeadSHA = sha
-				}
-			}
-		}
+	if !p.tryPopulateRepoMetaFromWorkspaceURI(details.WorkspaceURI, &sig) && details.CascadeID != "" {
+		p.tryPopulateRepoMetaFromSummaryCache(details.CascadeID, &sig)
 	}
 
 	// Signal 3: Recent native gateway git push / commit+push / PR on this cascade.
@@ -655,16 +877,18 @@ func (p *Proxy) detectCascadeCISignals(details *TrajectoryDetails) detectedCasca
 	}
 	p.ciActions.mu.Unlock()
 
-	// Signal 1: Explicit GitHub Actions URLs in recent messages (scan last 40 messages).
+	// Signal 1: Explicit GitHub Actions URLs & plain Actions Run IDs in recent messages (scan last 40 messages).
 	msgStart := 0
 	if len(details.AllMessages) > 40 {
 		msgStart = len(details.AllMessages) - 40
 	}
 	for i := len(details.AllMessages) - 1; i >= msgStart; i-- {
 		m := &details.AllMessages[i]
-		extractActionsRunURLsFromText(m.Text, m.ID, m.StepIndex, &sig.ExplicitRefs, seenRefs)
+		extractActionsRunURLsFromText(m.Text, m.ID, m.StepIndex, &sig.ExplicitRefs, seenRefs, seenRunIDs)
+		extractPlainActionsRunIDsFromText(m.Text, m.ID, m.StepIndex, &sig, seenRefs, seenRunIDs)
 		if m.Content != "" && m.Content != m.Text {
-			extractActionsRunURLsFromText(m.Content, m.ID, m.StepIndex, &sig.ExplicitRefs, seenRefs)
+			extractActionsRunURLsFromText(m.Content, m.ID, m.StepIndex, &sig.ExplicitRefs, seenRefs, seenRunIDs)
+			extractPlainActionsRunIDsFromText(m.Content, m.ID, m.StepIndex, &sig, seenRefs, seenRunIDs)
 		}
 		for j := range m.ToolDetails {
 			td := &m.ToolDetails[j]
@@ -675,11 +899,13 @@ func (p *Proxy) detectCascadeCISignals(details *TrajectoryDetails) detectedCasca
 			} else {
 				stepPtr = m.StepIndex
 			}
-			extractActionsRunURLsFromText(td.Command, m.ID, stepPtr, &sig.ExplicitRefs, seenRefs)
-			extractActionsRunURLsFromText(td.Output, m.ID, stepPtr, &sig.ExplicitRefs, seenRefs)
-			extractActionsRunURLsFromText(td.Markdown, m.ID, stepPtr, &sig.ExplicitRefs, seenRefs)
+			extractActionsRunURLsFromText(td.Command, m.ID, stepPtr, &sig.ExplicitRefs, seenRefs, seenRunIDs)
+			extractActionsRunURLsFromText(td.Output, m.ID, stepPtr, &sig.ExplicitRefs, seenRefs, seenRunIDs)
+			extractActionsRunURLsFromText(td.Markdown, m.ID, stepPtr, &sig.ExplicitRefs, seenRefs, seenRunIDs)
+			extractPlainActionsRunIDsFromText(td.Output, m.ID, stepPtr, &sig, seenRefs, seenRunIDs)
+			extractPlainActionsRunIDsFromText(td.Markdown, m.ID, stepPtr, &sig, seenRefs, seenRunIDs)
 			if td.Command != "" {
-				inspectCommandForCISignal(td.Command, td.Status, parseTimestampBestEffort(m.Timestamp), now, &sig, seenRefs, addPushRef)
+				inspectCommandForCISignal(td.Command, td.Status, parseTimestampBestEffort(m.Timestamp), now, &sig, seenRefs, seenRunIDs, addPushRef)
 			}
 		}
 	}
@@ -698,30 +924,39 @@ func (p *Proxy) detectCascadeCISignals(details *TrajectoryDetails) detectedCasca
 				cmdLine = strings.TrimSpace(st.RunCommand.ProposedCommandLine)
 			}
 			ts := parseTimestampBestEffort(firstNonEmpty(st.Metadata.CompletedAt, st.Metadata.StartedAt, st.Metadata.CreatedAt))
-			inspectCommandForCISignal(cmdLine, st.Status, ts, now, &sig, seenRefs, addPushRef)
+			inspectCommandForCISignal(cmdLine, st.Status, ts, now, &sig, seenRefs, seenRunIDs, addPushRef)
 			if st.RunCommand.CombinedOutput != nil {
-				extractActionsRunURLsFromText(st.RunCommand.CombinedOutput.Full, "", &idx, &sig.ExplicitRefs, seenRefs)
-				extractActionsRunURLsFromText(st.RunCommand.CombinedOutput.Truncated, "", &idx, &sig.ExplicitRefs, seenRefs)
+				extractActionsRunURLsFromText(st.RunCommand.CombinedOutput.Full, "", &idx, &sig.ExplicitRefs, seenRefs, seenRunIDs)
+				extractActionsRunURLsFromText(st.RunCommand.CombinedOutput.Truncated, "", &idx, &sig.ExplicitRefs, seenRefs, seenRunIDs)
+				extractPlainActionsRunIDsFromText(st.RunCommand.CombinedOutput.Full, "", &idx, &sig, seenRefs, seenRunIDs)
+				extractPlainActionsRunIDsFromText(st.RunCommand.CombinedOutput.Truncated, "", &idx, &sig, seenRefs, seenRunIDs)
 			}
 			if st.RunCommand.StdoutOutput != nil {
-				extractActionsRunURLsFromText(st.RunCommand.StdoutOutput.Full, "", &idx, &sig.ExplicitRefs, seenRefs)
-				extractActionsRunURLsFromText(st.RunCommand.StdoutOutput.Truncated, "", &idx, &sig.ExplicitRefs, seenRefs)
+				extractActionsRunURLsFromText(st.RunCommand.StdoutOutput.Full, "", &idx, &sig.ExplicitRefs, seenRefs, seenRunIDs)
+				extractActionsRunURLsFromText(st.RunCommand.StdoutOutput.Truncated, "", &idx, &sig.ExplicitRefs, seenRefs, seenRunIDs)
+				extractPlainActionsRunIDsFromText(st.RunCommand.StdoutOutput.Full, "", &idx, &sig, seenRefs, seenRunIDs)
+				extractPlainActionsRunIDsFromText(st.RunCommand.StdoutOutput.Truncated, "", &idx, &sig, seenRefs, seenRunIDs)
 			}
-			extractActionsRunURLsFromText(st.RunCommand.StdoutBuffer, "", &idx, &sig.ExplicitRefs, seenRefs)
+			extractActionsRunURLsFromText(st.RunCommand.StdoutBuffer, "", &idx, &sig.ExplicitRefs, seenRefs, seenRunIDs)
+			extractPlainActionsRunIDsFromText(st.RunCommand.StdoutBuffer, "", &idx, &sig, seenRefs, seenRunIDs)
 		}
 		if st.SystemMessage != nil {
-			extractActionsRunURLsFromText(st.SystemMessage.Content, "", &idx, &sig.ExplicitRefs, seenRefs)
+			extractActionsRunURLsFromText(st.SystemMessage.Content, "", &idx, &sig.ExplicitRefs, seenRefs, seenRunIDs)
+			extractPlainActionsRunIDsFromText(st.SystemMessage.Content, "", &idx, &sig, seenRefs, seenRunIDs)
 		}
 	}
 
 	// Also check currently running background tasks (e.g. `gh run watch` / `git push`).
 	for _, rt := range details.RunningTasks {
 		ts := parseTimestampBestEffort(rt.StartedAt)
-		inspectCommandForCISignal(rt.CommandLine, "running", ts, now, &sig, seenRefs, addPushRef)
+		inspectCommandForCISignal(rt.CommandLine, "running", ts, now, &sig, seenRefs, seenRunIDs, addPushRef)
 	}
 
 	if len(sig.ExplicitRefs) > ciMaxRunsPerCascade {
 		sig.ExplicitRefs = sig.ExplicitRefs[:ciMaxRunsPerCascade]
+	}
+	if len(sig.PendingRunIDs) > ciMaxRunsPerCascade {
+		sig.PendingRunIDs = sig.PendingRunIDs[:ciMaxRunsPerCascade]
 	}
 	return sig
 }
@@ -733,21 +968,17 @@ func inspectCommandForCISignal(
 	now time.Time,
 	sig *detectedCascadeCISignals,
 	seenRefs map[string]bool,
+	seenRunIDs map[int64]bool,
 	addPushRef func(string),
 ) {
 	if cmdLine == "" {
 		return
 	}
-	// Explicit `gh run watch/view <id>` resolves directly against workspace owner/repo.
-	if sig.Owner != "" && sig.Repo != "" {
-		if m := reGHRunCommandID.FindStringSubmatch(cmdLine); len(m) == 2 {
-			if id, err := strconv.ParseInt(m[1], 10, 64); err == nil && id > 0 {
-				ref := CIRunRef{Host: firstNonEmpty(sig.Host, "github.com"), Owner: sig.Owner, Repo: sig.Repo, RunID: id}
-				if isValidCIRunRef(ref) && !seenRefs[ref.key()] {
-					seenRefs[ref.key()] = true
-					sig.ExplicitRefs = append(sig.ExplicitRefs, ref)
-				}
-			}
+	// Explicit `gh run watch/view <id>` resolves directly against workspace owner/repo
+	// (or queues as PendingRunIDs if workspace repo metadata needs async fallback).
+	if m := reGHRunCommandID.FindStringSubmatch(cmdLine); len(m) == 2 {
+		if id, err := strconv.ParseInt(m[1], 10, 64); err == nil && id > 0 {
+			addRunIDForCascadeSignal(id, "", nil, sig, seenRefs, seenRunIDs)
 		}
 	}
 
@@ -804,6 +1035,18 @@ func (p *Proxy) githubAPIBase(host string) string {
 	return "https://" + h + "/api/v3"
 }
 
+func lookupGHBinary() string {
+	if p, err := exec.LookPath("gh"); err == nil && p != "" {
+		return p
+	}
+	for _, cand := range []string{"/opt/homebrew/bin/gh", "/usr/local/bin/gh"} {
+		if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
+			return cand
+		}
+	}
+	return ""
+}
+
 func (p *Proxy) resolveGitHubAuthToken(ctx context.Context, host string) string {
 	if p != nil && p.ciActions.tokenOverride != "" {
 		return p.ciActions.tokenOverride
@@ -824,23 +1067,30 @@ func (p *Proxy) resolveGitHubAuthToken(ctx context.Context, host string) string 
 	now := p.ciNow()
 	p.ciActions.mu.Lock()
 	if p.ciActions.tokenCache != nil {
-		if e, ok := p.ciActions.tokenCache[h]; ok && now.Sub(e.fetchedAt) < ciTokenCacheTTL {
-			p.ciActions.mu.Unlock()
-			return e.token
+		if e, ok := p.ciActions.tokenCache[h]; ok {
+			ttl := ciTokenCacheTTL
+			if e.token == "" {
+				ttl = ciTokenNegativeCacheTTL
+			}
+			if now.Sub(e.fetchedAt) < ttl {
+				p.ciActions.mu.Unlock()
+				return e.token
+			}
 		}
 	}
 	p.ciActions.mu.Unlock()
 
-	if _, err := exec.LookPath("gh"); err != nil {
+	ghBin := lookupGHBinary()
+	if ghBin == "" {
 		return ""
 	}
-	cmdCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	cmdCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	args := []string{"auth", "token"}
 	if h != "github.com" {
 		args = append(args, "--hostname", h)
 	}
-	out, err := procutil.HideWindow(exec.CommandContext(cmdCtx, "gh", args...)).Output()
+	out, err := procutil.HideWindow(exec.CommandContext(cmdCtx, ghBin, args...)).Output()
 	tok := ""
 	if err == nil {
 		tok = strings.TrimSpace(string(out))
@@ -1295,13 +1545,29 @@ func (p *Proxy) decorateCIRunWatchState(cascadeID string, item *CIRunItem) {
 	p.ciActions.mu.Unlock()
 }
 
+type ciResolveOutcome struct {
+	runs       []CIRunItem
+	hadError   bool
+	anySuccess bool
+}
+
 func (p *Proxy) resolveCIRunsForSignals(ctx context.Context, cascadeID string, sig detectedCascadeCISignals, forceRefresh bool) []CIRunItem {
+	return p.resolveCIRunsForSignalsWithStatus(ctx, cascadeID, sig, "", forceRefresh).runs
+}
+
+func (p *Proxy) resolveCIRunsForSignalsWithStatus(ctx context.Context, cascadeID string, sig detectedCascadeCISignals, cacheSigFP string, forceRefresh bool) ciResolveOutcome {
 	if isGitHubActionsDisabled() {
-		return nil
+		return ciResolveOutcome{}
 	}
 	now := p.ciNow()
+	sigFP := cacheSigFP
+	if sigFP == "" {
+		sigFP = ciSignalsFingerprint(sig)
+	}
 	resultsByKey := make(map[string]CIRunItem)
 	order := make([]string, 0, ciMaxRunsPerCascade)
+	anyError := false
+	anySuccess := false
 	addRun := func(item CIRunItem) {
 		ref := CIRunRef{Host: item.Host, Owner: item.Owner, Repo: item.Repo, RunID: item.RunID}
 		k := ref.key()
@@ -1318,88 +1584,162 @@ func (p *Proxy) resolveCIRunsForSignals(ctx context.Context, cascadeID string, s
 		order = append(order, k)
 	}
 
-	// 1. Resolve explicit Actions run URLs / `gh run` IDs first.
-	for _, ref := range sig.ExplicitRefs {
-		if ctx.Err() != nil {
-			break
+	// 1. Resolve explicit Actions run URLs / `gh run` / plain-text Run IDs first (concurrently when >1).
+	if len(sig.ExplicitRefs) == 1 {
+		if ctx.Err() == nil {
+			item, err := p.fetchSingleCIRun(ctx, sig.ExplicitRefs[0], forceRefresh)
+			if err != nil {
+				anyError = true
+			} else {
+				anySuccess = true
+				item.Source = "url"
+				addRun(item)
+			}
+		} else {
+			anyError = true
 		}
-		item, err := p.fetchSingleCIRun(ctx, ref, forceRefresh)
-		if err != nil {
-			continue
+	} else if len(sig.ExplicitRefs) > 1 {
+		type explicitRes struct {
+			item CIRunItem
+			err  error
 		}
-		item.Source = "url"
-		addRun(item)
+		fetched := make([]explicitRes, len(sig.ExplicitRefs))
+		var wg sync.WaitGroup
+		for i, ref := range sig.ExplicitRefs {
+			wg.Add(1)
+			go func(idx int, r CIRunRef) {
+				defer wg.Done()
+				if ctx.Err() != nil {
+					fetched[idx].err = ctx.Err()
+					return
+				}
+				fetched[idx].item, fetched[idx].err = p.fetchSingleCIRun(ctx, r, forceRefresh)
+			}(i, ref)
+		}
+		wg.Wait()
+		for _, r := range fetched {
+			if r.err != nil {
+				anyError = true
+				continue
+			}
+			anySuccess = true
+			r.item.Source = "url"
+			addRun(r.item)
+		}
 	}
 
 	// 2. Auto-detect via workspace repo (push/tag command, gateway git push, or active HEAD CI).
-	if sig.Owner != "" && sig.Repo != "" && ctx.Err() == nil {
-		var rawRuns []ghWorkflowRunPayload
-		if sig.HeadSHA != "" {
-			if list, err := p.fetchRepoRecentWorkflowRuns(ctx, sig.Host, sig.Owner, sig.Repo, sig.HeadSHA, "", forceRefresh); err == nil {
-				rawRuns = list
-			}
-		}
-		// If a push/tag targeted a specific ref (e.g. a tag) and head_sha query was empty, also check recent runs by branch/unfiltered.
-		if len(rawRuns) == 0 && sig.HasPushOrCI {
-			branchFilter := ""
-			if len(sig.PushRefs) > 0 {
-				branchFilter = sig.PushRefs[0]
-			} else if sig.Branch != "" {
-				branchFilter = sig.Branch
-			}
-			if list, err := p.fetchRepoRecentWorkflowRuns(ctx, sig.Host, sig.Owner, sig.Repo, "", branchFilter, forceRefresh); err == nil {
-				rawRuns = list
-			}
-			if len(rawRuns) == 0 && branchFilter != "" {
-				if list, err := p.fetchRepoRecentWorkflowRuns(ctx, sig.Host, sig.Owner, sig.Repo, "", "", forceRefresh); err == nil {
+	if sig.Owner != "" && sig.Repo != "" && len(order) < ciMaxRunsPerCascade {
+		if ctx.Err() != nil {
+			anyError = true
+		} else {
+			var rawRuns []ghWorkflowRunPayload
+			if sig.HeadSHA != "" {
+				if list, err := p.fetchRepoRecentWorkflowRuns(ctx, sig.Host, sig.Owner, sig.Repo, sig.HeadSHA, "", forceRefresh); err == nil {
+					anySuccess = true
 					rawRuns = list
+				} else {
+					anyError = true
 				}
 			}
-		}
-
-		for _, rr := range rawRuns {
-			if len(order) >= ciMaxRunsPerCascade {
-				break
+			// If a push/tag targeted a specific ref (e.g. a tag) and head_sha query was empty, also check recent runs by branch/unfiltered.
+			if len(rawRuns) == 0 && sig.HasPushOrCI && ctx.Err() == nil {
+				branchFilter := ""
+				if len(sig.PushRefs) > 0 {
+					branchFilter = sig.PushRefs[0]
+				} else if sig.Branch != "" {
+					branchFilter = sig.Branch
+				}
+				if list, err := p.fetchRepoRecentWorkflowRuns(ctx, sig.Host, sig.Owner, sig.Repo, "", branchFilter, forceRefresh); err == nil {
+					anySuccess = true
+					rawRuns = list
+				} else {
+					anyError = true
+				}
+				if len(rawRuns) == 0 && branchFilter != "" && ctx.Err() == nil {
+					if list, err := p.fetchRepoRecentWorkflowRuns(ctx, sig.Host, sig.Owner, sig.Repo, "", "", forceRefresh); err == nil {
+						anySuccess = true
+						rawRuns = list
+					} else {
+						anyError = true
+					}
+				}
 			}
-			active := isActiveCIStatus(rr.Status)
-			if !sig.HasPushOrCI {
-				// Signal 4 (no push/tag/CI command in this chat): only surface actively running runs,
-				// or runs that were recently watched/active in this chat within the grace window.
-				if !active {
-					ref := CIRunRef{Host: sig.Host, Owner: sig.Owner, Repo: sig.Repo, RunID: rr.ID}
-					if !p.wasRecentlyActiveForCascade(cascadeID, ref.key(), now) {
+
+			// Filter candidates first (capped at remaining slots), then fetch /jobs concurrently.
+			type jobCandidate struct {
+				rr     ghWorkflowRunPayload
+				ref    CIRunRef
+				active bool
+				jobs   ghWorkflowJobsPayload
+			}
+			remainingSlots := ciMaxRunsPerCascade - len(order)
+			candidates := make([]jobCandidate, 0, remainingSlots)
+			seenCand := make(map[string]bool, remainingSlots)
+			for _, rr := range rawRuns {
+				if len(candidates) >= remainingSlots {
+					break
+				}
+				active := isActiveCIStatus(rr.Status)
+				if !sig.HasPushOrCI {
+					// Signal 4 (no push/tag/CI command in this chat): only surface actively running runs,
+					// or runs that were recently watched/active in this chat within the grace window.
+					if !active {
+						ref := CIRunRef{Host: sig.Host, Owner: sig.Owner, Repo: sig.Repo, RunID: rr.ID}
+						if !p.wasRecentlyActiveForCascade(cascadeID, ref.key(), now) {
+							continue
+						}
+					}
+				} else if !active && !sig.PushAt.IsZero() {
+					// Filter out ancient runs older than the push window when matching push/tag signal.
+					runCreated := parseTimestampBestEffort(firstNonEmpty(rr.RunStartedAt, rr.CreatedAt, rr.UpdatedAt))
+					if !runCreated.IsZero() && runCreated.Before(sig.PushAt.Add(-2*time.Minute)) {
 						continue
 					}
 				}
-			} else if !active && !sig.PushAt.IsZero() {
-				// Filter out ancient runs older than the push window when matching push/tag signal.
-				runCreated := parseTimestampBestEffort(firstNonEmpty(rr.RunStartedAt, rr.CreatedAt, rr.UpdatedAt))
-				if !runCreated.IsZero() && runCreated.Before(sig.PushAt.Add(-2*time.Minute)) {
+				ref := CIRunRef{Host: firstNonEmpty(sig.Host, "github.com"), Owner: sig.Owner, Repo: sig.Repo, RunID: rr.ID}
+				rk := ref.key()
+				if _, dup := resultsByKey[rk]; dup || seenCand[rk] {
 					continue
 				}
+				seenCand[rk] = true
+				candidates = append(candidates, jobCandidate{rr: rr, ref: ref, active: active})
 			}
-			ref := CIRunRef{Host: firstNonEmpty(sig.Host, "github.com"), Owner: sig.Owner, Repo: sig.Repo, RunID: rr.ID}
-			if _, dup := resultsByKey[ref.key()]; dup {
-				continue
+
+			if len(candidates) > 0 {
+				var wg sync.WaitGroup
+				for i := range candidates {
+					wg.Add(1)
+					go func(idx int) {
+						defer wg.Done()
+						c := &candidates[idx]
+						if ctx.Err() != nil {
+							return
+						}
+						jobsTTL := ciRunningCacheTTL
+						if !c.active {
+							jobsTTL = ciCompletedCacheTTL
+						}
+						base := p.githubAPIBase(c.ref.normalizedHost())
+						jobsURL := fmt.Sprintf("%s/repos/%s/%s/actions/runs/%d/jobs?per_page=100", base, url.PathEscape(c.ref.Owner), url.PathEscape(c.ref.Repo), c.rr.ID)
+						if jobsBody, jErr := p.fetchGitHubJSONWithETag(ctx, jobsURL, c.ref.normalizedHost(), jobsTTL, forceRefresh); jErr == nil {
+							_ = json.Unmarshal(jobsBody, &c.jobs)
+						}
+					}(i)
+				}
+				wg.Wait()
+
+				for i := range candidates {
+					c := &candidates[i]
+					item := buildCIRunItem(c.ref.normalizedHost(), c.ref.Owner, c.ref.Repo, c.rr, &c.jobs)
+					if sig.HasPushOrCI {
+						item.Source = firstNonEmpty(sig.PushSource, "command")
+					} else {
+						item.Source = "workspace_active"
+					}
+					addRun(item)
+				}
 			}
-			// Fetch jobs for this run so segmented steps bar & current step are populated.
-			jobsTTL := ciRunningCacheTTL
-			if !active {
-				jobsTTL = ciCompletedCacheTTL
-			}
-			base := p.githubAPIBase(ref.normalizedHost())
-			jobsURL := fmt.Sprintf("%s/repos/%s/%s/actions/runs/%d/jobs?per_page=100", base, url.PathEscape(ref.Owner), url.PathEscape(ref.Repo), rr.ID)
-			var rawJobs ghWorkflowJobsPayload
-			if jobsBody, jErr := p.fetchGitHubJSONWithETag(ctx, jobsURL, ref.normalizedHost(), jobsTTL, forceRefresh); jErr == nil {
-				_ = json.Unmarshal(jobsBody, &rawJobs)
-			}
-			item := buildCIRunItem(ref.normalizedHost(), ref.Owner, ref.Repo, rr, &rawJobs)
-			if sig.HasPushOrCI {
-				item.Source = firstNonEmpty(sig.PushSource, "command")
-			} else {
-				item.Source = "workspace_active"
-			}
-			addRun(item)
 		}
 	}
 
@@ -1420,9 +1760,17 @@ func (p *Proxy) resolveCIRunsForSignals(ctx context.Context, cascadeID string, s
 		out = out[:ciMaxRunsPerCascade]
 	}
 
-	// Update cascade cache and register active runs for live stream polling / auto-watch.
-	p.storeCascadeCIRuns(cascadeID, out, now)
-	return out
+	// Only overwrite cascade cache when we found runs OR GitHub definitively responded without errors.
+	// On transient timeout/network/API errors with empty results, preserve any existing cached cards
+	// and avoid stamping a fresh empty cache entry that would block prompt recovery.
+	if len(out) > 0 || !anyError {
+		p.storeCascadeCIRuns(cascadeID, out, sigFP, now)
+	}
+	return ciResolveOutcome{
+		runs:       out,
+		hadError:   anyError,
+		anySuccess: anySuccess,
+	}
 }
 
 func (p *Proxy) wasRecentlyActiveForCascade(cascadeID, refKey string, now time.Time) bool {
@@ -1444,7 +1792,7 @@ func (p *Proxy) wasRecentlyActiveForCascade(cascadeID, refKey string, now time.T
 	return isActiveCIStatus(w.LastStatus)
 }
 
-func (p *Proxy) storeCascadeCIRuns(cascadeID string, runs []CIRunItem, now time.Time) {
+func (p *Proxy) storeCascadeCIRuns(cascadeID string, runs []CIRunItem, sigFP string, now time.Time) {
 	if cascadeID == "" {
 		return
 	}
@@ -1462,6 +1810,7 @@ func (p *Proxy) storeCascadeCIRuns(cascadeID string, runs []CIRunItem, now time.
 	}
 	p.ciActions.cascadeCache[cascadeID] = ciCascadeRunsCacheEntry{
 		Runs:      cloneCIRunItems(runs),
+		SignalFP:  sigFP,
 		FetchedAt: now,
 	}
 	if p.ciActions.watches == nil {
@@ -1502,15 +1851,114 @@ func (p *Proxy) storeCascadeCIRuns(cascadeID string, runs []CIRunItem, now time.
 	}
 }
 
+func (p *Proxy) hydrateCISignalsRepoFallback(ctx context.Context, cascadeID string, sig *detectedCascadeCISignals) {
+	if p == nil || cascadeID == "" || sig == nil || sig.Owner != "" {
+		return
+	}
+	if !sig.HasPushOrCI && len(sig.PendingRunIDs) == 0 {
+		return
+	}
+	port, token := p.ActiveUpstream()
+	if port <= 0 {
+		return
+	}
+	repoRoot, err := p.resolveCascadeRepo(ctx, cascadeID, port, token)
+	if err != nil || repoRoot == "" {
+		return
+	}
+	if h, o, repo, br, sha, ok := p.resolveRepoMetaFast(repoRoot); ok {
+		sig.RepoRoot = repoRoot
+		sig.Host = h
+		sig.Owner = o
+		sig.Repo = repo
+		sig.Branch = br
+		sig.HeadSHA = sha
+		materializePendingCIRunIDs(sig)
+	}
+}
+
+func (p *Proxy) scheduleCIRetryProbe(cid, sigFP string, sig detectedCascadeCISignals, defaultDelays []time.Duration, allowWhenBackgrounded bool) {
+	if p == nil || cid == "" || isGitHubActionsDisabled() {
+		return
+	}
+	now := p.ciNow()
+	retryKey := cid + "|" + sigFP
+	p.ciActions.mu.Lock()
+	if p.ciActions.retryProbes == nil {
+		p.ciActions.retryProbes = make(map[string]time.Time)
+	}
+	if len(p.ciActions.retryProbes) >= ciMaxCacheEntries {
+		for k, ts := range p.ciActions.retryProbes {
+			if now.Sub(ts) > ciRetryDedupTTL {
+				delete(p.ciActions.retryProbes, k)
+			}
+		}
+	}
+	if prev, ok := p.ciActions.retryProbes[retryKey]; ok && now.Sub(prev) < ciRetryDedupTTL {
+		p.ciActions.mu.Unlock()
+		return
+	}
+	p.ciActions.retryProbes[retryKey] = now
+	p.ciActions.mu.Unlock()
+
+	delays := p.ciRetryDelays(defaultDelays)
+	if len(delays) == 0 {
+		return
+	}
+	safeGo("ci.retryProbe", func() {
+		for _, delay := range delays {
+			timer := time.NewTimer(delay)
+			select {
+			case <-timer.C:
+			case <-p.queueStopCh:
+				timer.Stop()
+				return
+			}
+
+			// Stop early if another path already populated runs or a newer signal superseded this retry.
+			p.ciActions.mu.Lock()
+			if ce, ok := p.ciActions.cascadeCache[cid]; ok {
+				if len(ce.Runs) > 0 || (ce.SignalFP != "" && ce.SignalFP != sigFP) {
+					p.ciActions.mu.Unlock()
+					return
+				}
+			}
+			p.ciActions.mu.Unlock()
+
+			if !allowWhenBackgrounded && !p.hasStreamSubscribers(cid) {
+				return
+			}
+
+			ctx, cancel := context.WithTimeout(context.Background(), ciAsyncWarmTimeout)
+			probeSig := sig
+			p.hydrateCISignalsRepoFallback(ctx, cid, &probeSig)
+			res := p.resolveCIRunsForSignalsWithStatus(ctx, cid, probeSig, sigFP, true)
+			cancel()
+
+			if len(res.runs) > 0 {
+				p.ciActions.mu.Lock()
+				delete(p.ciActions.errorBackoff, cid)
+				p.ciActions.mu.Unlock()
+				p.notifyStreamTouch(cid)
+				if anyActiveCIRuns(res.runs) {
+					p.ensureCIWatcherLoop()
+				}
+				return
+			}
+		}
+	})
+}
+
 // cachedCIRunsForCascade returns currently cached CI runs synchronously (zero latency)
-// and triggers an asynchronous background refresh when signals exist and cache is stale.
+// and triggers an asynchronous background refresh when signals exist and cache is stale or signals changed.
 func (p *Proxy) cachedCIRunsForCascade(details *TrajectoryDetails) []CIRunItem {
 	if p == nil || details == nil || details.CascadeID == "" || isGitHubActionsDisabled() {
 		return nil
 	}
 	cid := details.CascadeID
 	sig := p.detectCascadeCISignals(details)
-	hasAnyProbe := len(sig.ExplicitRefs) > 0 || sig.HasPushOrCI || (sig.Owner != "" && sig.Repo != "")
+	hasAnyProbe := len(sig.ExplicitRefs) > 0 || len(sig.PendingRunIDs) > 0 || sig.HasPushOrCI || (sig.Owner != "" && sig.Repo != "")
+	sigFP := ciSignalsFingerprint(sig)
 
 	now := p.ciNow()
 	p.ciActions.mu.Lock()
@@ -1522,37 +1970,122 @@ func (p *Proxy) cachedCIRunsForCascade(details *TrajectoryDetails) []CIRunItem {
 	ttl := ciWorkspaceProbeCacheTTL
 	if anyActiveCIRuns(cached) {
 		ttl = ciRunningCacheTTL
-	} else if len(sig.ExplicitRefs) > 0 || sig.HasPushOrCI {
+	} else if len(sig.ExplicitRefs) > 0 || len(sig.PendingRunIDs) > 0 || sig.HasPushOrCI {
 		ttl = 15 * time.Second
 	}
-	stale := !hasCache || now.Sub(entry.FetchedAt) >= ttl
-	alreadyInflight := false
-	if p.ciActions.inflightCascade != nil {
-		if started, ok := p.ciActions.inflightCascade[cid]; ok && now.Sub(started) < 10*time.Second {
-			alreadyInflight = true
+	signalChanged := !hasCache || entry.SignalFP != sigFP
+	stale := signalChanged || now.Sub(entry.FetchedAt) >= ttl
+	inErrBackoff := false
+	if p.ciActions.errorBackoff != nil {
+		if eb, ok := p.ciActions.errorBackoff[cid]; ok && now.Before(eb.until) && eb.sigFP == sigFP {
+			inErrBackoff = true
 		}
 	}
-	if hasAnyProbe && stale && !alreadyInflight {
-		if p.ciActions.inflightCascade == nil {
-			p.ciActions.inflightCascade = make(map[string]time.Time)
-		}
-		p.ciActions.inflightCascade[cid] = now
-		p.ciActions.mu.Unlock()
 
-		safeGo("ci.asyncWarmCascade", func() {
-			defer func() {
-				p.ciActions.mu.Lock()
-				delete(p.ciActions.inflightCascade, cid)
-				p.ciActions.mu.Unlock()
-			}()
-			ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-			defer cancel()
-			prevFP := ciRunsSliceFingerprint(cached)
-			fresh := p.resolveCIRunsForSignals(ctx, cid, sig, false)
-			if ciRunsSliceFingerprint(fresh) != prevFP {
-				p.notifyStreamTouch(cid)
+	if hasAnyProbe && stale && !inErrBackoff {
+		if p.ciActions.inflightCascade == nil {
+			p.ciActions.inflightCascade = make(map[string]*ciInflightEntry)
+		}
+		if inf, ok := p.ciActions.inflightCascade[cid]; ok && now.Sub(inf.startedAt) < 15*time.Second {
+			// If a newer signal arrived while a previous probe is inflight (e.g. `gh run watch <id>`
+			// appeared seconds after `git push`), queue it so the running goroutine drains it immediately.
+			if sigFP != inf.sigFP && (inf.pending == nil || inf.pending.sigFP != sigFP) {
+				inf.pending = &ciPendingWarm{sig: sig, sigFP: sigFP}
 			}
-		})
+			p.ciActions.mu.Unlock()
+		} else {
+			p.ciActions.inflightCascade[cid] = &ciInflightEntry{
+				startedAt: now,
+				sigFP:     sigFP,
+			}
+			p.ciActions.mu.Unlock()
+
+			initSig := sig
+			initSigFP := sigFP
+			initForce := signalChanged && hasCache
+			safeGo("ci.asyncWarmCascade", func() {
+				curSig := initSig
+				curSigFP := initSigFP
+				curForce := initForce
+				defer func() {
+					p.ciActions.mu.Lock()
+					delete(p.ciActions.inflightCascade, cid)
+					p.ciActions.mu.Unlock()
+				}()
+
+				for iter := 0; iter < 3; iter++ {
+					p.ciActions.mu.Lock()
+					prevRuns := cloneCIRunItems(p.ciActions.cascadeCache[cid].Runs)
+					p.ciActions.mu.Unlock()
+					prevFP := ciRunsSliceFingerprint(prevRuns)
+
+					ctx, cancel := context.WithTimeout(context.Background(), ciAsyncWarmTimeout)
+					probeSig := curSig
+					p.hydrateCISignalsRepoFallback(ctx, cid, &probeSig)
+					res := p.resolveCIRunsForSignalsWithStatus(ctx, cid, probeSig, curSigFP, curForce)
+					cancel()
+
+					if len(res.runs) > 0 || !res.hadError {
+						p.ciActions.mu.Lock()
+						delete(p.ciActions.errorBackoff, cid)
+						p.ciActions.mu.Unlock()
+						if ciRunsSliceFingerprint(res.runs) != prevFP {
+							p.notifyStreamTouch(cid)
+						}
+					} else {
+						p.ciActions.mu.Lock()
+						if p.ciActions.errorBackoff == nil {
+							p.ciActions.errorBackoff = make(map[string]ciErrorBackoffEntry)
+						}
+						if len(p.ciActions.errorBackoff) >= ciMaxCacheEntries {
+							nowB := p.ciNow()
+							for k, v := range p.ciActions.errorBackoff {
+								if nowB.After(v.until) {
+									delete(p.ciActions.errorBackoff, k)
+								}
+							}
+						}
+						p.ciActions.errorBackoff[cid] = ciErrorBackoffEntry{
+							until: p.ciNow().Add(4 * time.Second),
+							sigFP: curSigFP,
+						}
+						p.ciActions.mu.Unlock()
+					}
+
+					// Check if a newer signal arrived while we were probing.
+					p.ciActions.mu.Lock()
+					var next *ciPendingWarm
+					if inf := p.ciActions.inflightCascade[cid]; inf != nil && inf.pending != nil {
+						next = inf.pending
+						inf.pending = nil
+						inf.sigFP = next.sigFP
+						inf.startedAt = p.ciNow()
+					}
+					p.ciActions.mu.Unlock()
+					if next != nil {
+						curSig = next.sig
+						curSigFP = next.sigFP
+						curForce = true
+						continue
+					}
+
+					// If probe returned empty, break the idle-stream deadlock with bounded staggered retries
+					// when a recent push/CI command, explicit Run ID, or transient API error occurred.
+					if len(res.runs) == 0 {
+						nowAfter := p.ciNow()
+						hasExplicit := len(curSig.ExplicitRefs) > 0 || len(curSig.PendingRunIDs) > 0
+						recentPush := curSig.HasPushOrCI && (curSig.PushAt.IsZero() || nowAfter.Sub(curSig.PushAt) <= ciPostPushRetryWindow)
+						if hasExplicit || recentPush {
+							allowBG := !curSig.PushAt.IsZero() || hasExplicit
+							p.scheduleCIRetryProbe(cid, curSigFP, curSig, ciDefaultPostSignalRetryDelays, allowBG)
+						} else if res.hadError && p.hasStreamSubscribers(cid) {
+							p.scheduleCIRetryProbe(cid, curSigFP, curSig, ciDefaultErrorRetryDelays, false)
+						}
+					}
+					return
+				}
+			})
+		}
 	} else {
 		p.ciActions.mu.Unlock()
 	}
@@ -1860,6 +2393,7 @@ func (p *Proxy) HandleGitHubActionsRuns(w http.ResponseWriter, r *http.Request) 
 						sig.ExplicitRefs = append(sig.ExplicitRefs, ref)
 					}
 				}
+				sig.PendingRunIDs = append(sig.PendingRunIDs, convSig.PendingRunIDs...)
 				sig.HasPushOrCI = sig.HasPushOrCI || convSig.HasPushOrCI
 				if sig.PushSource == "" {
 					sig.PushSource = convSig.PushSource
@@ -1890,6 +2424,7 @@ func (p *Proxy) HandleGitHubActionsRuns(w http.ResponseWriter, r *http.Request) 
 					}
 				}
 			}
+			materializePendingCIRunIDs(&sig)
 		}
 	}
 
@@ -1898,8 +2433,16 @@ func (p *Proxy) HandleGitHubActionsRuns(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	runs := p.resolveCIRunsForSignals(ctx, cid, sig, req.Refresh)
-	if cid != "" && req.Refresh {
+	res := p.resolveCIRunsForSignalsWithStatus(ctx, cid, sig, "", req.Refresh)
+	runs := res.runs
+	if len(runs) == 0 && res.hadError && cid != "" {
+		p.ciActions.mu.Lock()
+		if ce, ok := p.ciActions.cascadeCache[cid]; ok && len(ce.Runs) > 0 {
+			runs = cloneCIRunItems(ce.Runs)
+		}
+		p.ciActions.mu.Unlock()
+	}
+	if cid != "" && req.Refresh && (len(runs) > 0 || !res.hadError) {
 		p.notifyStreamTouch(cid)
 	}
 	if runs == nil {
