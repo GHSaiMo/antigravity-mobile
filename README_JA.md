@@ -39,7 +39,7 @@
 > 🎉 **Multigravity for iOS が Apple App Store にて正式公開されました！**  
 > 手動ビルドや自己署名は不要です。**[App Store から Multigravity をダウンロード](https://apps.apple.com/app/id6835508934)** してすぐに使い始められます（日本・米国を含む世界 174 の国と地域で配信中。設定不要ですぐ試せる**オフラインデモモード**を内蔵）。最新の先行ビルドを試したい方は **[TestFlight パブリックベータ](https://testflight.apple.com/join/YM7f4aSK)** にも参加できます。
 
-https://github.com/user-attachments/assets/649c924d-a0c7-4b40-a6a9-6a8e907acc8e
+https://github.com/user-attachments/assets/6b28a2e4-6e12-4282-a2e7-f5a1bb96b1e0
 
 ---
 

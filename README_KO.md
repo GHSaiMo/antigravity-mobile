@@ -39,7 +39,7 @@
 > 🎉 **iOS용 Multigravity가 Apple App Store에 정식 출시되었습니다!**  
 > 수동 빌드나 자체 서명 없이 **[App Store](https://apps.apple.com/app/id6835508934)**에서 바로 다운로드할 수 있으며(미국·한국 포함 174개 국가 및 지역 지원, 별도 설정 없이 체험 가능한 **오프라인 데모 모드** 내장), 최신 기능을 먼저 써보려면 **[TestFlight 공개 베타](https://testflight.apple.com/join/YM7f4aSK)**에 참여하세요.
 
-https://github.com/user-attachments/assets/ab09e3aa-1ad9-440c-a48e-39688584d47c
+https://github.com/user-attachments/assets/575a40d2-853c-4a61-86c7-2919594180aa
 
 ---
 

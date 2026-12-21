@@ -39,7 +39,7 @@
 > 🎉 **O Multigravity para iOS já está disponível oficialmente na Apple App Store!**  
 > Sem compilação manual nem autoassinatura. Baixe diretamente na **[App Store](https://apps.apple.com/app/id6835508934)** (disponível em 174 países e regiões, incluindo Brasil e EUA; traz **Modo Demo offline** pronto para uso sem configuração) ou participe do **[TestFlight Beta Público](https://testflight.apple.com/join/YM7f4aSK)** para testar as novidades antes.
 
-https://github.com/user-attachments/assets/1997f754-fcd4-4a0f-ae5c-6e9f049afc50
+https://github.com/user-attachments/assets/bc966d95-10a8-4a71-8518-36816f0f801f
 
 ---
 

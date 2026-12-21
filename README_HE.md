@@ -39,7 +39,7 @@
 > 🎉 **Multigravity ל-iOS זמין כעת רשמית ב-Apple App Store!**  
 > ללא צורך בקומפילציה ידנית או חתימה עצמית. הורידו ישירות מ-**[App Store](https://apps.apple.com/app/id6835508934)** (זמין ב-174 מדינות ואזורים, כולל ישראל וארה"ב; כולל **מצב הדגמה (Demo Mode) לא מקוון** מובנה ללא הגדרות) או הצטרפו ל-**[בטא הציבורית ב-TestFlight](https://testflight.apple.com/join/YM7f4aSK)** כדי להתנסות מוקדם בגרסאות החדשות ביותר.
 
-https://github.com/user-attachments/assets/083ae3a1-d658-4a4c-988c-d40e2bbcf928
+https://github.com/user-attachments/assets/5b66cbb8-7a22-4fb6-ad16-b488a597e0f3
 
 ---
 

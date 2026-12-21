@@ -39,7 +39,7 @@
 > 🎉 **Multigravity cho iOS đã chính thức lên kệ Apple App Store!**  
 > Không cần tự biên dịch hay tự ký ứng dụng. Tải trực tiếp từ **[App Store](https://apps.apple.com/app/id6835508934)** (khả dụng tại 174 quốc gia và vùng lãnh thổ bao gồm Mỹ & Việt Nam; tích hợp sẵn **Chế độ Demo ngoại tuyến** không cần thiết lập); hoặc tham gia **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** để trải nghiệm sớm các bản dựng mới nhất.
 
-https://github.com/user-attachments/assets/3aac99fc-f03f-4d1b-acc5-d8e252c7ce6b
+https://github.com/user-attachments/assets/fd2f8abb-2e07-4434-9896-4ad378228c4d
 
 ---
 

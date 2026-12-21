@@ -39,7 +39,7 @@
 > 🎉 **تطبيق Multigravity لنظام iOS متوفر رسمياً الآن على Apple App Store!**  
 > دون الحاجة لأي بناء يدوي أو توقيع محلي. نزّله مباشرةً من **[App Store](https://apps.apple.com/app/id6835508934)** (متوفر في 174 دولة ومنطقة، بما في ذلك السعودية والإمارات ومصر والولايات المتحدة، ويضم **وضع العرض التجريبي دون اتصال (Demo Mode)** جاهزاً فور الفتح دون إعداد)؛ أو انضم إلى **[النسخة التجريبية العامة على TestFlight](https://testflight.apple.com/join/YM7f4aSK)** لتجربة أحدث المزايا مبكراً.
 
-https://github.com/user-attachments/assets/24868ad7-de8a-4b6e-8879-a0ef206a6bed
+https://github.com/user-attachments/assets/3ee11dec-3603-4859-8c7d-d3bf8142a728
 
 ---
 
