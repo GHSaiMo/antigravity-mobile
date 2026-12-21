@@ -3494,7 +3494,12 @@
     "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Supporta fasce notturne (es. 23:00–08:00); segue automaticamente il fuso orario del dispositivo senza bloccare le sincronizzazioni silenziose.",
     "展开全文": "Mostra tutto",
     "长提示词": "Prompt lungo",
-    "{lines} 行 · {chars} 字": "{lines} righe · {chars} caratteri"
+    "{lines} 行 · {chars} 字": "{lines} righe · {chars} caratteri",
+    "端到端加密触发临时保护": "Protezione temporanea E2EE attivata",
+    "电脑端网关在 1 分钟内收到过多无法解密的加密请求，已临时暂停该链路约 60 秒（非模型额度受限）。": "Il gateway del computer ha ricevuto troppe richieste E2EE non decifrabili in 1 minuto e ha sospeso temporaneamente questo collegamento per circa 60 secondi (non è un limite di quota del modello).",
+    "先暂停手动重试，等待约 60 秒冷却窗口自动解除后再试": "Sospendi i tentativi manuali e attendi circa 60 secondi la fine del periodo di attesa",
+    "检查电脑端是否重置过网关配置、移除了当前设备，或存在旧密钥未同步": "Verifica se la configurazione del gateway è stata reimpostata, se questo dispositivo è stato rimosso o se una vecchia chiave non è sincronizzata",
+    "若冷却后仍持续报错，请在电脑终端运行 mgy pair 生成新二维码并重新扫码配对": "Se l'errore persiste dopo l'attesa, esegui mgy pair sul computer e scansiona il nuovo codice QR per ripetere l'abbinamento"
   },
   "rules": [
     [

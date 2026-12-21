@@ -1,5 +1,5 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v223";
+const CACHE_NAME = "antigravity-mobile-v224";
 const ASSETS = [
   "/index.html",
   "/style.css?v=132",
@@ -13,9 +13,9 @@ const ASSETS = [
   "/js/vendor/katex/fonts/KaTeX_AMS-Regular.woff2",
   "/js/vendor/katex/fonts/KaTeX_Size1-Regular.woff2",
   "/js/vendor/katex/fonts/KaTeX_Size2-Regular.woff2",
-  "/js/boot.js?v=29",
+  "/js/boot.js?v=30",
   "/js/embed_sandbox.html?v=3",
-  "/js/i18n.js?v=71",
+  "/js/i18n.js?v=72",
   "/js/shared/mgy_dialog.js?v=5",
   "/js/shared/text_interactions.js?v=3",
   "/js/shared/browser_alerts.js?v=7",
@@ -29,12 +29,12 @@ const ASSETS = [
   "/js/shared/hub_devices.js?v=8",
   "/js/shared/ui_prefs_sync.js?v=14",
   "/js/shared/drafts_sync.js?v=7",
-  "/js/e2ee.js?v=17",
-  "/js/error_diagnostics.js?v=14",
+  "/js/e2ee.js?v=18",
+  "/js/error_diagnostics.js?v=15",
   "/js/core.js?v=79",
-  "/js/nav.js?v=93",
+  "/js/nav.js?v=94",
   "/js/wechat_archive.js?v=4",
-  "/js/chat.js?v=89",
+  "/js/chat.js?v=90",
   "/js/actions.js?v=73",
   "/js/media.js?v=62",
   "/js/cockpit.js?v=68",
@@ -124,6 +124,7 @@ let swCredsLoadPromise = null;
 let swAesKey = null;
 let swAesKeyB64 = null;
 let swClockOffsetMs = 0;
+const swDecryptRateLimitUntilByDevice = new Map();
 
 let swDbPromise = null;
 
@@ -289,6 +290,26 @@ async function fetchViaRelayE2EE(request, url, retriedClockSkew = false) {
     }
     return fetch(request);
   }
+  const devKey = String(creds.deviceId || "").trim();
+  if (devKey) {
+    const until = swDecryptRateLimitUntilByDevice.get(devKey) || 0;
+    if (until > Date.now()) {
+      const retryAfter = Math.min(Math.max(Math.ceil((until - Date.now()) / 1000), 1), 120);
+      return new Response(JSON.stringify({ error: "e2ee_decrypt_rate_limited" }), {
+        status: 429,
+        statusText: "Too Many Requests",
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Mgy-Error": "e2ee_decrypt_rate_limited",
+          "Retry-After": String(retryAfter),
+        },
+      });
+    }
+    if (until > 0) {
+      swDecryptRateLimitUntilByDevice.delete(devKey);
+    }
+  }
   const method = String(request.method || "GET").toUpperCase();
   const headersObj = {};
   let hasAuthHeader = false;
@@ -333,6 +354,24 @@ async function fetchViaRelayE2EE(request, url, retriedClockSkew = false) {
     body: frame,
   });
   if (outerResp.status !== 200) {
+    if (outerResp.status === 429) {
+      let errCode = String(outerResp.headers?.get?.("X-Mgy-Error") || "").trim().toLowerCase();
+      if (!errCode) {
+        try {
+          const errJson = await outerResp.clone().json();
+          errCode = String(errJson?.error || "").trim().toLowerCase();
+        } catch (_) {}
+      }
+      if (errCode === "e2ee_decrypt_rate_limited" && devKey) {
+        const rawRa = parseInt(String(outerResp.headers?.get?.("Retry-After") || "").trim(), 10);
+        const sec = Math.min(Math.max(Number.isFinite(rawRa) && rawRa > 0 ? rawRa : 60, 1), 120);
+        const until = Date.now() + sec * 1000;
+        const prev = swDecryptRateLimitUntilByDevice.get(devKey) || 0;
+        if (until > prev) {
+          swDecryptRateLimitUntilByDevice.set(devKey, until);
+        }
+      }
+    }
     if (outerResp.status === 401) {
       let isClockSkew = false;
       try {
@@ -448,6 +487,7 @@ self.addEventListener("message", (event) => {
   swCredsLoaded = true;
   swAesKey = null;
   swAesKeyB64 = null;
+  swDecryptRateLimitUntilByDevice.clear();
   const tasks = [idbSetCreds(swCredsCache)];
   if (typeof data.forceE2EE === "boolean") {
     swForceE2EE = data.forceE2EE;

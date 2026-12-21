@@ -3594,5 +3594,10 @@
   "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Unterstützt Zeiträume über Mitternacht (z. B. 23:00–08:00); nutzt automatisch die Geräte-Zeitzone ohne stille Synchronisierung zu stören.",
   "展开全文": "Mehr anzeigen",
   "长提示词": "Langer Prompt",
-  "%1$d 行 · %2$s 字": "%1$d Zeilen · %2$s Zeichen"
+  "%1$d 行 · %2$s 字": "%1$d Zeilen · %2$s Zeichen",
+  "端到端加密触发临时保护": "Temporärer E2EE-Schutz ausgelöst",
+  "电脑端网关在 1 分钟内收到过多无法解密的加密请求，已临时暂停该链路约 60 秒（非模型额度受限）。": "Das Computer-Gateway hat innerhalb von 1 Minute zu viele nicht entschlüsselbare E2EE-Anfragen erhalten und diese Verbindung etwa 60 Sekunden pausiert (kein Modellkontingent-Limit).",
+  "先暂停手动重试，等待约 60 秒冷却窗口自动解除后再试": "Manuelle Wiederholungen pausieren und etwa 60 Sekunden warten, bis die Abkühlphase abgelaufen ist",
+  "检查电脑端是否重置过网关配置、移除了当前设备，或存在旧密钥未同步": "Prüfen, ob die Gateway-Konfiguration zurückgesetzt, dieses Gerät entfernt oder ein alter Schlüssel nicht synchronisiert wurde",
+  "若冷却后仍持续报错，请在电脑终端运行 mgy pair 生成新二维码并重新扫码配对": "Wenn der Fehler danach fortbesteht, mgy pair am Computer ausführen und den neuen QR-Code zum erneuten Koppeln scannen"
 }

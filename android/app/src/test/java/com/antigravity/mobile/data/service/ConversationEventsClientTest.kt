@@ -610,6 +610,82 @@ class ConversationEventsClientTest {
         )
     }
 
+    @Test
+    fun wsClose1008E2eeOpenDecryptFailedStopsReconnectLoopWithoutRouteProbe() {
+        val prefs = PreferencesManager(FakeAppContext(tempFolder.newFolder("ws-1008-stop")))
+        val probeCount = AtomicInteger(0)
+        val openAttempts = AtomicInteger(0)
+        val client = ConversationEventsClient(
+            prefs = prefs,
+            baseUrlProvider = { "https://r-deadbeef.tw2.multigravity.app" },
+            onRelayUnavailable = { probeCount.incrementAndGet() },
+            handshakeTimeoutMs = 5_000L,
+            initialHelloTimeoutMs = 5_000L,
+            heartbeatSilenceTimeoutMs = 10_000L,
+            watchdogCheckIntervalMs = 15L,
+            healthyReconnectDelayMs = 15L,
+            failureReconnectBaseDelayMs = 15L,
+            socketOpener = { _, request, _, listener ->
+                openAttempts.incrementAndGet()
+                FakeWebSocket(request, listener).also { ws ->
+                    ws.emitOpen()
+                    ws.emitClosed(1008, "e2ee_open_decrypt_failed")
+                }
+            }
+        )
+        try {
+            client.start()
+            assertTrue("Client should stop after 1008 e2ee_open_decrypt_failed", waitUntil { !client.snapshot.value.started })
+            Thread.sleep(80L)
+            assertEquals("Must not reconnect in a tight loop on 1008 e2ee_open_decrypt_failed", 1, openAttempts.get())
+            assertEquals("Must not trigger relay route probes on E2EE decrypt mismatch", 0, probeCount.get())
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun wsUpgrade429DecryptRateLimitedRespectsRetryAfterAndSkipsRouteProbe() {
+        val prefs = PreferencesManager(FakeAppContext(tempFolder.newFolder("ws-429-backoff")))
+        val probeCount = AtomicInteger(0)
+        val openAttempts = AtomicInteger(0)
+        val client = ConversationEventsClient(
+            prefs = prefs,
+            baseUrlProvider = { "https://r-deadbeef.tw2.multigravity.app" },
+            onRelayUnavailable = { probeCount.incrementAndGet() },
+            handshakeTimeoutMs = 5_000L,
+            initialHelloTimeoutMs = 5_000L,
+            heartbeatSilenceTimeoutMs = 10_000L,
+            watchdogCheckIntervalMs = 15L,
+            healthyReconnectDelayMs = 15L,
+            failureReconnectBaseDelayMs = 15L,
+            socketOpener = { _, request, _, listener ->
+                openAttempts.incrementAndGet()
+                FakeWebSocket(request, listener).also { ws ->
+                    val resp = Response.Builder()
+                        .request(request.newBuilder().url("https://r-deadbeef.tw2.multigravity.app/api/v1/e2ee/ws").build())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(429)
+                        .message("Too Many Requests")
+                        .header("X-Mgy-Error", "e2ee_decrypt_rate_limited")
+                        .header("Retry-After", "2")
+                        .build()
+                    ws.emitFailure(java.io.IOException("HTTP 429"), resp)
+                }
+            }
+        )
+        try {
+            client.start()
+            assertTrue(waitUntil { openAttempts.get() == 1 })
+            // Normal failureReconnectBaseDelayMs is 15ms, so after 250ms a non-respecting client would have looped many times.
+            Thread.sleep(250L)
+            assertEquals("Client must pause during Retry-After: 2s cooldown instead of reconnecting", 1, openAttempts.get())
+            assertEquals("429 e2ee_decrypt_rate_limited must not fire onRelayUnavailable route probe", 0, probeCount.get())
+        } finally {
+            client.close()
+        }
+    }
+
     private fun waitUntil(timeoutMs: Long = 2_000L, predicate: () -> Boolean): Boolean {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
@@ -646,6 +722,11 @@ class ConversationEventsClientTest {
         fun emitClosed(code: Int, reason: String) {
             closed.set(true)
             listener.onClosed(this, code, reason)
+        }
+
+        fun emitFailure(error: Throwable, response: Response? = null) {
+            closed.set(true)
+            listener.onFailure(this, error, response)
         }
 
         override fun request(): Request = req

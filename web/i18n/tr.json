@@ -3494,7 +3494,12 @@
     "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Gece yarısını aşan aralıkları destekler (örn. 23:00–08:00); cihaz saat dilimini otomatik kullanır, sessiz senkronizasyonu etkilemez.",
     "展开全文": "Tümünü göster",
     "长提示词": "Uzun İstem",
-    "{lines} 行 · {chars} 字": "{lines} satır · {chars} karakter"
+    "{lines} 行 · {chars} 字": "{lines} satır · {chars} karakter",
+    "端到端加密触发临时保护": "E2EE geçici koruması tetiklendi",
+    "电脑端网关在 1 分钟内收到过多无法解密的加密请求，已临时暂停该链路约 60 秒（非模型额度受限）。": "Bilgisayar ağ geçidi 1 dakika içinde çözülemeyen çok fazla şifreli istek aldı ve bu bağlantıyı yaklaşık 60 saniye geçici olarak duraklattı (model kota sınırı değildir).",
+    "先暂停手动重试，等待约 60 秒冷却窗口自动解除后再试": "Manuel yeniden denemeyi durdurun ve bekleme süresinin bitmesi için yaklaşık 60 saniye bekleyin",
+    "检查电脑端是否重置过网关配置、移除了当前设备，或存在旧密钥未同步": "Bilgisayarda ağ geçidi yapılandırmasının sıfırlanıp sıfırlanmadığını, bu cihazın kaldırılıp kaldırılmadığını veya eski anahtar uyumsuzluğunu kontrol edin",
+    "若冷却后仍持续报错，请在电脑终端运行 mgy pair 生成新二维码并重新扫码配对": "Bekleme süresi sonrası hata sürerse bilgisayar terminalinde mgy pair çalıştırıp yeni QR kodunu tarayarak yeniden eşleştirin"
   },
   "rules": [
     [

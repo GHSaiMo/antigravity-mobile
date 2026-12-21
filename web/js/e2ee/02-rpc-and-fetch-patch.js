@@ -122,6 +122,10 @@
   }
 
   async function executeEncryptedRPC(parsedUrl, reqNorm, creds, retriedClockSkew) {
+    const activeCooldownMs = remainingDecryptRateLimitMs(creds.deviceId);
+    if (activeCooldownMs > 0) {
+      return buildSyntheticDecryptRateLimitResponse(activeCooldownMs);
+    }
     const method = reqNorm.method || "GET";
     const pathWithQuery = (parsedUrl.pathname || "/") + (parsedUrl.search || "");
     const headersObj = {};
@@ -215,6 +219,18 @@
             autoHealOnOffline();
           }
         } catch (_) {}
+      }
+      if (outerResp.status === 429) {
+        let errCode = String(outerResp.headers?.get?.("X-Mgy-Error") || "").trim().toLowerCase();
+        if (!errCode) {
+          try {
+            const errJson = await outerResp.clone().json();
+            errCode = String(errJson?.error || "").trim().toLowerCase();
+          } catch (_) {}
+        }
+        if (errCode === "e2ee_decrypt_rate_limited") {
+          recordDecryptRateLimit(creds.deviceId, parseRetryAfterSeconds(outerResp, 60));
+        }
       }
       if (outerResp.status === 401) {
         if (!retriedClockSkew) {
@@ -637,10 +653,16 @@
       });
 
       this._raw.addEventListener("close", (ev) => {
-        if (ev && typeof ev.reason === "string" && ev.reason.startsWith("e2ee_replay_clock_skew:")) {
-          const parsedTs = parseInt(ev.reason.slice("e2ee_replay_clock_skew:".length), 10);
+        const closeReason = ev && typeof ev.reason === "string" ? ev.reason.trim() : "";
+        if (closeReason.startsWith("e2ee_replay_clock_skew:")) {
+          const parsedTs = parseInt(closeReason.slice("e2ee_replay_clock_skew:".length), 10);
           if (Number.isFinite(parsedTs) && parsedTs > 0) {
             clockOffsetMs = parsedTs - Date.now();
+          }
+        } else if (ev && ev.code === 1008 && WS_E2EE_REVOKE_CLOSE_REASONS.has(closeReason.toLowerCase())) {
+          const curCreds = getStoredCreds();
+          if (curCreds && curCreds.deviceId === creds.deviceId && curCreds.keyB64 === creds.keyB64) {
+            clearStoredCreds();
           }
         }
         this.readyState = NativeWebSocket.CLOSED;
@@ -727,7 +749,7 @@
   E2EEWebSocket.CLOSED = NativeWebSocket.CLOSED;
 
   class FailClosedE2EEWebSocket extends EventTarget {
-    constructor(url) {
+    constructor(url, closeCode = 4401, closeReason = "e2ee_unauthenticated") {
       super();
       this.url = String(url || "");
       this.readyState = NativeWebSocket.CLOSED;
@@ -747,8 +769,8 @@
         } catch (_) {}
         try {
           const closeEv = typeof CloseEvent === "function"
-            ? new CloseEvent("close", { code: 4401, reason: "e2ee_unauthenticated", wasClean: false })
-            : Object.assign(new Event("close"), { code: 4401, reason: "e2ee_unauthenticated", wasClean: false });
+            ? new CloseEvent("close", { code: closeCode, reason: closeReason, wasClean: false })
+            : Object.assign(new Event("close"), { code: closeCode, reason: closeReason, wasClean: false });
           if (typeof this.onclose === "function") this.onclose(closeEv);
           this.dispatchEvent(closeEv);
         } catch (_) {}
@@ -776,6 +798,11 @@
     ) {
       const creds = getStoredCreds();
       if (creds) {
+        const activeCooldownMs = remainingDecryptRateLimitMs(creds.deviceId);
+        if (activeCooldownMs > 0) {
+          const retryAfterSec = Math.min(Math.max(Math.ceil(activeCooldownMs / 1000), 1), 120);
+          return new FailClosedE2EEWebSocket(url, 4429, `e2ee_decrypt_rate_limited:${retryAfterSec}`);
+        }
         return new E2EEWebSocket(url, protocols);
       }
       return new FailClosedE2EEWebSocket(url);

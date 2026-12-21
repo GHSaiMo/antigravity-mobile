@@ -109,6 +109,7 @@ object E2eeCrypto {
     private val binaryRequestHosts = ConcurrentHashMap.newKeySet<String>()
     private val wsSeqHosts = ConcurrentHashMap.newKeySet<String>()
     private val clockOffsetsMs = ConcurrentHashMap<String, Long>()
+    private val decryptRateLimitUntilMs = ConcurrentHashMap<String, Long>()
     private val upgradeInFlight = AtomicBoolean(false)
     private val lastUpgradeAttemptMs = AtomicLong(0L)
 
@@ -136,6 +137,7 @@ object E2eeCrypto {
         binaryRequestHosts.clear()
         wsSeqHosts.clear()
         clockOffsetsMs.clear()
+        decryptRateLimitUntilMs.clear()
         lastUpgradeAttemptMs.set(0L)
     }
 
@@ -224,6 +226,95 @@ object E2eeCrypto {
         } catch (_: Exception) {
             null
         }
+    }
+
+    private val wsE2eeAuthCloseReasons = setOf(
+        "e2ee_open_decrypt_failed",
+        "e2ee_decrypt_failed",
+        "device_revoked",
+        "devices_cleared",
+        "invalid_auth",
+        "missing_auth"
+    )
+
+    fun isWsE2eeAuthCloseReason(code: Int, reason: String?): Boolean {
+        if (code == 4001 || code == 4003) return true
+        if (code != 1008) return false
+        val normalized = reason?.trim()?.lowercase().orEmpty()
+        return normalized.isNotEmpty() && normalized in wsE2eeAuthCloseReasons
+    }
+
+    fun parseRetryAfterSeconds(rawHeader: String?, defaultSeconds: Long = 60L): Long {
+        val parsed = rawHeader?.trim()?.toLongOrNull()
+        val effective = if (parsed != null && parsed > 0L) parsed else defaultSeconds
+        return effective.coerceIn(1L, 120L)
+    }
+
+    fun isDecryptRateLimitedResponse(
+        statusCode: Int,
+        mgyErrorHeader: String?,
+        bodySnippet: String?
+    ): Boolean {
+        if (statusCode != 429) return false
+        if (mgyErrorHeader?.trim().equals("e2ee_decrypt_rate_limited", ignoreCase = true)) {
+            return true
+        }
+        return bodySnippet?.contains("e2ee_decrypt_rate_limited", ignoreCase = true) == true
+    }
+
+    private fun decryptRateLimitKey(host: String, deviceId: String): String {
+        val cleanHost = ConnectionManager.extractHost(host)
+        val cleanDev = deviceId.trim()
+        return "$cleanHost|$cleanDev"
+    }
+
+    fun recordDecryptRateLimit(
+        host: String,
+        deviceId: String,
+        retryAfterSeconds: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ): Long {
+        val cleanSec = retryAfterSeconds.coerceIn(1L, 120L)
+        val key = decryptRateLimitKey(host, deviceId)
+        if (key == "|") return cleanSec
+        val untilMs = nowMs + cleanSec * 1000L
+        decryptRateLimitUntilMs.merge(key, untilMs) { oldVal, newVal -> maxOf(oldVal, newVal) }
+        return cleanSec
+    }
+
+    fun remainingDecryptRateLimitMs(
+        host: String,
+        deviceId: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): Long {
+        val key = decryptRateLimitKey(host, deviceId)
+        val until = decryptRateLimitUntilMs[key] ?: return 0L
+        val rem = until - nowMs
+        if (rem <= 0L) {
+            decryptRateLimitUntilMs.remove(key, until)
+            return 0L
+        }
+        return rem
+    }
+
+    fun clearDecryptRateLimits() {
+        decryptRateLimitUntilMs.clear()
+    }
+
+    internal fun buildSyntheticDecryptRateLimitResponse(request: Request, remainingMs: Long): Response {
+        val retryAfterSec = ((remainingMs + 999L) / 1000L).coerceIn(1L, 120L)
+        val bodyBytes = """{"error":"e2ee_decrypt_rate_limited"}""".toByteArray(Charsets.UTF_8)
+        return Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(429)
+            .message("Too Many Requests")
+            .header("Content-Type", "application/json; charset=utf-8")
+            .header("Cache-Control", "no-store")
+            .header("X-Mgy-Error", "e2ee_decrypt_rate_limited")
+            .header("Retry-After", retryAfterSec.toString())
+            .body(bodyBytes.toResponseBody("application/json; charset=utf-8".toMediaType()))
+            .build()
     }
 
     fun isRelayHost(host: String): Boolean {
@@ -396,6 +487,7 @@ object E2eeCrypto {
             val shared = sharedSecret(privateKey, gatewayPubB64)
             val devKey = deriveDeviceKey(shared, salt, deviceId)
             prefs.e2eeKeyB64 = base64UrlEncode(devKey)
+            clearDecryptRateLimits()
             true
         } catch (e: Exception) {
             Log.w(TAG, "deriveAndSaveDeviceKey failed: ${e.message}")
@@ -495,8 +587,8 @@ object E2eeCrypto {
                     return
                 }
 
+                prefs.deviceId = deviceId
                 if (deriveAndSaveDeviceKey(kp.private, gwPub, saltB64, deviceId, prefs)) {
-                    prefs.deviceId = deviceId
                     if (!targetProfileId.isNullOrBlank()) {
                         prefs.writeProfileCredentials(
                             profileId = targetProfileId,
@@ -672,13 +764,23 @@ class E2eeTransportInterceptor(
         reqEpoch: Long = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch,
         retriedClockSkew: Boolean = false
     ): Response {
+        val url = original.url
+        if (explicitCtx == null &&
+            (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != reqEpoch ||
+                com.antigravity.mobile.data.model.GatewayRuntimeState.isOriginOwnedByInactiveProfile(url.toString()))
+        ) {
+            throw IOException("Gateway switched during E2EE request")
+        }
         val deviceId = (explicitCtx?.deviceId ?: prefs.deviceId)?.trim()?.takeIf { it.isNotEmpty() }
             ?: throw IOException("E2EE device_id missing")
         val key = (explicitCtx?.e2eeKey ?: E2eeCrypto.decodeDeviceKey(prefs))
             ?: throw IOException("E2EE device key missing")
         val tokenForAuth = (explicitCtx?.deviceToken ?: prefs.deviceToken)?.trim()?.takeIf { it.isNotEmpty() }
 
-        val url = original.url
+        val remainingCooldownMs = E2eeCrypto.remainingDecryptRateLimitMs(url.host, deviceId)
+        if (remainingCooldownMs > 0L) {
+            return E2eeCrypto.buildSyntheticDecryptRateLimitResponse(original, remainingCooldownMs)
+        }
         val pathWithQuery = buildString {
             append(url.encodedPath.ifEmpty { "/" })
             val q = url.encodedQuery
@@ -902,6 +1004,22 @@ class E2eeTransportInterceptor(
                         reqEpoch = reqEpoch,
                         retriedClockSkew = retriedClockSkew
                     )
+                }
+            }
+            if (outerResp.code == 429) {
+                val errHdr = outerResp.header("X-Mgy-Error")
+                val snippet = if (errHdr.isNullOrBlank()) {
+                    try {
+                        outerResp.peekBody(256).string()
+                    } catch (_: Exception) {
+                        ""
+                    }
+                } else {
+                    ""
+                }
+                if (E2eeCrypto.isDecryptRateLimitedResponse(429, errHdr, snippet)) {
+                    val retrySec = E2eeCrypto.parseRetryAfterSeconds(outerResp.header("Retry-After"))
+                    E2eeCrypto.recordDecryptRateLimit(url.host, deviceId, retrySec)
                 }
             }
             return outerResp
@@ -1345,6 +1463,17 @@ object E2eeWebSocketHelper {
                 IOException("E2EE key missing; refusing plaintext WebSocket to relay host ${url.host}")
             )
 
+        val remainingCooldownMs = E2eeCrypto.remainingDecryptRateLimitMs(url.host, deviceId)
+        if (remainingCooldownMs > 0L) {
+            return failClosedWebSocket(
+                client,
+                request,
+                listener,
+                IOException("HTTP 429 e2ee_decrypt_rate_limited"),
+                E2eeCrypto.buildSyntheticDecryptRateLimitResponse(request, remainingCooldownMs)
+            )
+        }
+
         val innerPath = buildString {
             append(url.encodedPath.ifEmpty { "/" })
             val q = url.encodedQuery
@@ -1470,6 +1599,22 @@ object E2eeWebSocketHelper {
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 wrapper.attachDelegate(webSocket)
+                if (response?.code == 429) {
+                    val errHdr = response.header("X-Mgy-Error")
+                    val snippet = if (errHdr.isNullOrBlank()) {
+                        try {
+                            response.peekBody(256).string()
+                        } catch (_: Exception) {
+                            ""
+                        }
+                    } else {
+                        ""
+                    }
+                    if (E2eeCrypto.isDecryptRateLimitedResponse(429, errHdr, snippet)) {
+                        val retrySec = E2eeCrypto.parseRetryAfterSeconds(response.header("Retry-After"))
+                        E2eeCrypto.recordDecryptRateLimit(url.host, deviceId, retrySec)
+                    }
+                }
                 listener.onFailure(wrapper, t, response)
             }
         })
@@ -1481,7 +1626,8 @@ object E2eeWebSocketHelper {
         client: OkHttpClient,
         request: Request,
         listener: WebSocketListener,
-        error: IOException
+        error: IOException,
+        response: Response? = null
     ): WebSocket {
         val failed = object : WebSocket {
             override fun request(): Request = request
@@ -1493,10 +1639,10 @@ object E2eeWebSocketHelper {
         }
         try {
             client.dispatcher.executorService.execute {
-                listener.onFailure(failed, error, null)
+                listener.onFailure(failed, error, response)
             }
         } catch (_: Exception) {
-            listener.onFailure(failed, error, null)
+            listener.onFailure(failed, error, response)
         }
         return failed
     }

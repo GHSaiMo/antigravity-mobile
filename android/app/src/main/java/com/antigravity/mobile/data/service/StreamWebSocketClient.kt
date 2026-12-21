@@ -410,6 +410,28 @@ class StreamWebSocketClient(
                     _connectionStatus.value = ConnectionStatus.FAILED
                     return
                 }
+                if (httpCode == 429) {
+                    val errHdr = response?.header("X-Mgy-Error")
+                    val snippet = if (errHdr.isNullOrBlank()) {
+                        try {
+                            response?.peekBody(256)?.string().orEmpty()
+                        } catch (_: Exception) {
+                            ""
+                        }
+                    } else {
+                        ""
+                    }
+                    if (E2eeCrypto.isDecryptRateLimitedResponse(429, errHdr, snippet)) {
+                        val retrySec = E2eeCrypto.parseRetryAfterSeconds(response?.header("Retry-After"))
+                        synchronized(stateLock) {
+                            if (gen != connectionGeneration) return
+                            openedAtMs = 0L
+                        }
+                        _connectionStatus.value = ConnectionStatus.FAILED
+                        scheduleReconnect(minDelayMs = retrySec * 1000L)
+                        return
+                    }
+                }
                 if (httpCode == 426 && E2eeCrypto.isReady(prefs)) {
                     E2eeCrypto.markHostRequiresE2ee(hostPart)
                     GatewayProfileStore.sharedOrNull()?.markActiveE2eeHost(hostPart)
@@ -449,7 +471,7 @@ class StreamWebSocketClient(
                 watchdogToCancel?.cancel()
                 liveStreamLastFrameMs.remove(cascadeId)
                 Log.d("StreamWS", "WebSocket closed: $code - $reason")
-                if (code == 4001 || code == 4003) {
+                if (E2eeCrypto.isWsE2eeAuthCloseReason(code, reason)) {
                     synchronized(stateLock) {
                         if (gen != connectionGeneration) return
                         isIntentionallyClosed = true
@@ -510,14 +532,14 @@ class StreamWebSocketClient(
         }
     }
 
-    private fun scheduleReconnect(immediate: Boolean = false) {
+    private fun scheduleReconnect(immediate: Boolean = false, minDelayMs: Long = 0L) {
         val delayMs: Long
         val scheduledAttempt: Int
         synchronized(stateLock) {
             if (isClosed || isIntentionallyClosed || activeCascadeId == null) return
             if (reconnectJob?.isActive == true) return
 
-            delayMs = if (immediate) {
+            val computedDelayMs = if (immediate) {
                 350L
             } else {
                 val attempt = reconnectAttempt
@@ -531,6 +553,7 @@ class StreamWebSocketClient(
                 reconnectAttempt++
                 (baseDelayMs * jitterFactor).toLong().coerceAtLeast(350L)
             }
+            delayMs = maxOf(computedDelayMs, minDelayMs)
             scheduledAttempt = reconnectAttempt
 
             reconnectJob = scope.launch {

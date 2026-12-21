@@ -467156,6 +467156,631 @@
           }
         }
       }
+    },
+    "端到端加密触发临时保护": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端到端加密触发临时保护"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E2EE temporary protection triggered"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E2EE暗号化の一時保護が作動しました"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端對端加密觸發暫時保護"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E2EE geçici koruması tetiklendi"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã kích hoạt bảo vệ tạm thời E2EE"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E2EE 임시 보호가 작동했습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proteção temporária de E2EE ativada"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сработала временная защита E2EE"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protección temporal E2EE activada"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Temporärer E2EE-Schutz ausgelöst"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protection temporaire E2EE déclenchée"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perlindungan sementara E2EE aktif"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เปิดใช้การป้องกันชั่วคราวของ E2EE"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protezione temporanea E2EE attivata"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Włączono tymczasową ochronę E2EE"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تم تفعيل الحماية المؤقتة للتشفير الطرفي"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Активовано тимчасовий захист E2EE"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הופעלה הגנה זמנית של E2EE"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perlindungan sementara E2EE diaktifkan"
+          }
+        }
+      }
+    },
+    "电脑端网关在 1 分钟内收到过多无法解密的加密请求，已临时暂停该链路约 60 秒（非模型额度受限）。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电脑端网关在 1 分钟内收到过多无法解密的加密请求，已临时暂停该链路约 60 秒（非模型额度受限）。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The computer gateway received too many undecryptable E2EE requests within 1 minute and temporarily paused this link for about 60 seconds (not a model quota limit)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC側ゲートウェイが1分以内に復号できない暗号化リクエストを多数受信したため、この回線を約60秒間一時停止しています（モデルのクォータ制限ではありません）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "電腦端閘道在 1 分鐘內收到過多無法解密的加密請求，已暫時暫停該連線約 60 秒（非模型額度受限）。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilgisayar ağ geçidi 1 dakika içinde çözülemeyen çok fazla şifreli istek aldı ve bu bağlantıyı yaklaşık 60 saniye geçici olarak duraklattı (model kota sınırı değildir)."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway trên máy tính nhận quá nhiều yêu cầu mã hóa không giải mã được trong 1 phút nên đã tạm dừng kết nối khoảng 60 giây (không phải hết hạn mức mô hình)."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴퓨터 게이트웨이가 1분 내에 복호화할 수 없는 암호화 요청을 너무 많이 받아 이 연결을 약 60초간 일시 중지했습니다(모델 할당량 제한 아님)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O gateway do computador recebeu muitas solicitações E2EE indecifráveis em 1 minuto e pausou este link por cerca de 60 segundos (não é limite de cota do modelo)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шлюз на компьютере получил слишком много нерасшифрованных E2EE-запросов за 1 минуту и временно приостановил канал примерно на 60 секунд (это не лимит квоты модели)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La puerta de enlace del equipo recibió demasiadas solicitudes E2EE indescifrables en 1 minuto y pausó temporalmente este enlace unos 60 segundos (no es un límite de cuota del modelo)."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Computer-Gateway hat innerhalb von 1 Minute zu viele nicht entschlüsselbare E2EE-Anfragen erhalten und diese Verbindung etwa 60 Sekunden pausiert (kein Modellkontingent-Limit)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La passerelle de l'ordinateur a reçu trop de requêtes E2EE indéchiffrables en 1 minute et a mis ce lien en pause environ 60 secondes (ce n'est pas une limite de quota du modèle)."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway komputer menerima terlalu banyak permintaan E2EE yang gagal didekripsi dalam 1 menit dan menjeda tautan ini sekitar 60 detik (bukan batas kuota model)."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เกตเวย์บนคอมพิวเตอร์ได้รับคำขอ E2EE ที่ถอดรหัสไม่ได้มากเกินไปภายใน 1 นาที จึงหยุดพักการเชื่อมต่อนี้ชั่วคราวประมาณ 60 วินาที (ไม่ใช่การจำกัดโควตาโมเดล)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il gateway del computer ha ricevuto troppe richieste E2EE non decifrabili in 1 minuto e ha sospeso temporaneamente questo collegamento per circa 60 secondi (non è un limite di quota del modello)."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bramka na komputerze otrzymała zbyt wiele nieodszyfrowanych żądań E2EE w ciągu 1 minuty i tymczasowo wstrzymała połączenie na około 60 sekund (to nie jest limit puli modelu)."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تلقّت بوابة الكمبيوتر عدداً كبيراً من طلبات E2EE غير القابلة لفك التشفير خلال 1 دقيقة، فأوقفت هذا الاتصال مؤقتاً لمدة 60 ثانية تقريباً (ليس حداً لحصة النموذج)."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шлюз на комп'ютері отримав забагато запитів E2EE, які не вдалося розшифрувати за 1 хвилину, і тимчасово призупинив цей канал приблизно на 60 секунд (це не ліміт квоти моделі)."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "השער במחשב קיבל יותר מדי בקשות E2EE שלא ניתנות לפענוח תוך 1 דקה והשהה זמנית את החיבור לכ-60 שניות (לא מגבלת מכסת מודל)."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get laluan komputer menerima terlalu banyak permintaan E2EE yang gagal dinyahsulit dalam 1 minit dan menjeda pautan ini selama kira-kira 60 saat (bukan had kuota model)."
+          }
+        }
+      }
+    },
+    "先暂停手动重试，等待约 60 秒冷却窗口自动解除后再试": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先暂停手动重试，等待约 60 秒冷却窗口自动解除后再试"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause manual retries and wait about 60 seconds for the cooldown window to clear"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手動の再試行を止め、約60秒のクールダウン解除を待ってから再試行してください"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先暫停手動重試，等待約 60 秒冷卻視窗自動解除後再試"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manuel yeniden denemeyi durdurun ve bekleme süresinin bitmesi için yaklaşık 60 saniye bekleyin"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tạm dừng thử lại thủ công và đợi khoảng 60 giây để hết thời gian chờ rồi thử lại"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "수동 재시도를 잠시 멈추고 약 60초 후 쿨다운이 해제되면 다시 시도하세요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause as tentativas manuais e aguarde cerca de 60 segundos até o período de espera terminar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приостановите ручные повторы и подождите около 60 секунд до окончания паузы"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detén los reintentos manuales y espera unos 60 segundos a que finalice la pausa"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manuelle Wiederholungen pausieren und etwa 60 Sekunden warten, bis die Abkühlphase abgelaufen ist"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interrompez les essais manuels et attendez environ 60 secondes la fin du délai de pause"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hentikan coba ulang manual dan tunggu sekitar 60 detik hingga masa jeda berakhir"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "หยุดลองใหม่ด้วยตนเองก่อน และรอประมาณ 60 วินาทีให้ช่วงพักสิ้นสุดลงแล้วจึงลองอีกครั้ง"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sospendi i tentativi manuali e attendi circa 60 secondi la fine del periodo di attesa"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wstrzymaj ręczne ponawianie i poczekaj około 60 sekund na zakończenie przerwy"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "توقف مؤقتاً عن إعادة المحاولة يدوياً وانتظر نحو 60 ثانية حتى تنتهي فترة التهدئة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Призупиніть ручні повторні спроби й зачекайте близько 60 секунд до завершення паузи"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עצור ניסיונות חוזרים ידניים והמתן כ-60 שניות לסיום חלון ההמתנה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hentikan cubaan semula manual dan tunggu kira-kira 60 saat sehingga tempoh bertenang tamat"
+          }
+        }
+      }
+    },
+    "检查电脑端是否重置过网关配置、移除了当前设备，或存在旧密钥未同步": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查电脑端是否重置过网关配置、移除了当前设备，或存在旧密钥未同步"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check whether the gateway config was reset, this device was removed, or an old key is out of sync"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC側でゲートウェイ設定のリセット、この端末の削除、または古い鍵の不一致が起きていないか確認してください"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "檢查電腦端是否重設過閘道設定、移除了目前裝置，或存在舊金鑰未同步"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilgisayarda ağ geçidi yapılandırmasının sıfırlanıp sıfırlanmadığını, bu cihazın kaldırılıp kaldırılmadığını veya eski anahtar uyumsuzluğunu kontrol edin"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểm tra xem máy tính có đặt lại cấu hình gateway, xóa thiết bị này hoặc lệch khóa cũ hay không"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴퓨터에서 게이트웨이 설정이 초기화되었거나 현재 기기가 제거되었는지, 또는 이전 키가 불일치하는지 확인하세요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifique se a configuração do gateway foi redefinida, se este dispositivo foi removido ou se há chave antiga dessincronizada"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверьте, не сбрасывались ли настройки шлюза на компьютере, не удалено ли это устройство и не устарел ли ключ"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprueba si se restableció la configuración de la puerta de enlace, se eliminó este dispositivo o hay una clave desincronizada"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfen, ob die Gateway-Konfiguration zurückgesetzt, dieses Gerät entfernt oder ein alter Schlüssel nicht synchronisiert wurde"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez si la configuration de la passerelle a été réinitialisée, si cet appareil a été supprimé ou si une ancienne clé est désynchronisée"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Periksa apakah konfigurasi gateway direset, perangkat ini dihapus, atau kunci lama tidak sinkron"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตรวจสอบว่ามีการรีเซ็ตการตั้งค่าเกตเวย์ ลบอุปกรณ์นี้ หรือมีคีย์เก่าที่ไม่ตรงกันบนคอมพิวเตอร์หรือไม่"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifica se la configurazione del gateway è stata reimpostata, se questo dispositivo è stato rimosso o se una vecchia chiave non è sincronizzata"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprawdź, czy konfiguracja bramki nie została zresetowana, czy to urządzenie nie zostało usunięte albo czy stary klucz nie jest rozsynchronizowany"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تحقق مما إذا كانت إعدادات البوابة قد أُعيد ضبطها أو أُزيل هذا الجهاز أو وُجد مفتاح قديم غير متزامن"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перевірте, чи не скидалися налаштування шлюзу на комп'ютері, чи не видалено цей пристрій і чи не розсинхронізовано старий ключ"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בדוק אם הגדרות השער במחשב אופסו, אם המכשיר הוסר או אם יש מפתח ישן שאינו מסונכרן"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semak sama ada konfigurasi get laluan telah ditetapkan semula, peranti ini telah dialih keluar atau kunci lama tidak selaras"
+          }
+        }
+      }
+    },
+    "若冷却后仍持续报错，请在电脑终端运行 mgy pair 生成新二维码并重新扫码配对": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若冷却后仍持续报错，请在电脑终端运行 mgy pair 生成新二维码并重新扫码配对"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If the error persists after cooldown, run mgy pair on your computer and scan the new QR code to re-pair"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クールダウン後もエラーが続く場合は、PCのターミナルで mgy pair を実行し、新しいQRコードで再ペアリングしてください"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若冷卻後仍持續報錯，請在電腦終端機執行 mgy pair 產生新 QR Code 並重新掃碼配對"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bekleme süresi sonrası hata sürerse bilgisayar terminalinde mgy pair çalıştırıp yeni QR kodunu tarayarak yeniden eşleştirin"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nếu vẫn lỗi sau thời gian chờ, hãy chạy mgy pair trên máy tính và quét mã QR mới để ghép nối lại"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "쿨다운 후에도 오류가 계속되면 컴퓨터 터미널에서 mgy pair를 실행해 새 QR 코드로 다시 페어링하세요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se o erro continuar após a espera, execute mgy pair no computador e escaneie o novo QR code para parear novamente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если ошибка сохраняется после паузы, выполните mgy pair на компьютере и отсканируйте новый QR-код для повторного сопряжения"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si el error persiste tras la pausa, ejecuta mgy pair en tu equipo y escanea el nuevo código QR para volver a vincular"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn der Fehler danach fortbesteht, mgy pair am Computer ausführen und den neuen QR-Code zum erneuten Koppeln scannen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si l'erreur persiste après la pause, exécutez mgy pair sur l'ordinateur et scannez le nouveau code QR pour réassocier l'appareil"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jika error berlanjut setelah masa jeda, jalankan mgy pair di komputer lalu pindai kode QR baru untuk memasangkan ulang"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "หากยังพบข้อผิดพลาดหลังครบช่วงพัก ให้รัน mgy pair บนคอมพิวเตอร์แล้วสแกนคิวอาร์โค้ดใหม่เพื่อจับคู่อีกครั้ง"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se l'errore persiste dopo l'attesa, esegui mgy pair sul computer e scansiona il nuovo codice QR per ripetere l'abbinamento"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jeśli błąd utrzymuje się po przerwie, uruchom mgy pair na komputerze i zeskanuj nowy kod QR, aby ponownie sparować"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إذا استمر الخطأ بعد انتهاء فترة التهدئة، شغّل mgy pair على الكمبيوتر وامسح رمز QR الجديد لإعادة الاقتران"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Якщо помилка не зникне після паузи, виконайте mgy pair на комп'ютері та відскануйте новий QR-код для повторного сполучення"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אם השגיאה נמשכת לאחר ההמתנה, הרץ mgy pair במחשב וסרוק את קוד ה-QR החדש לשיוך מחדש"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jika ralat berterusan selepas tempoh bertenang, jalankan mgy pair di komputer dan imbas kod QR baharu untuk berpasangan semula"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

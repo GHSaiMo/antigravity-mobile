@@ -309,6 +309,7 @@ public final class StreamWebSocketClient {
         }
 
         let attemptAuthRejected = OSAllocatedUnfairLock(initialState: false)
+        let attemptRateLimitDelay = OSAllocatedUnfairLock<TimeInterval>(initialState: 0)
         let task = GatewayWebSocketTask(
             request: request,
             requestTimeout: 15,
@@ -321,6 +322,7 @@ public final class StreamWebSocketClient {
             },
             onClose: { [weak self] in
                 let rejected = attemptAuthRejected.withLock { $0 }
+                let retryAfter = attemptRateLimitDelay.withLock { $0 }
                 Task { @MainActor [weak self] in
                     guard let self, self.connectionGeneration == gen, !self.isIntentionallyClosed else { return }
                     if rejected {
@@ -328,11 +330,12 @@ public final class StreamWebSocketClient {
                         return
                     }
                     print("[StreamWS] Stream connection closed by peer")
-                    self.handleConnectionLoss()
+                    self.handleConnectionLoss(minDelay: retryAfter)
                 }
             },
             onFail: { [weak self] error in
                 let rejected = attemptAuthRejected.withLock { $0 }
+                let retryAfter = attemptRateLimitDelay.withLock { $0 }
                 Task { @MainActor [weak self] in
                     guard let self, self.connectionGeneration == gen, !self.isIntentionallyClosed else { return }
                     let errDesc = error.localizedDescription
@@ -341,7 +344,7 @@ public final class StreamWebSocketClient {
                         self.handleAuthRejection()
                         return
                     }
-                    self.handleConnectionLoss()
+                    self.handleConnectionLoss(minDelay: retryAfter)
                 }
             },
             onAuthRejected: { [weak self] in
@@ -356,6 +359,9 @@ public final class StreamWebSocketClient {
                     guard let self, self.connectionGeneration == gen, !self.isIntentionallyClosed else { return }
                     await ConnectionManager.shared.probeEndpoints()
                 }
+            },
+            onRateLimited: { retryDelay in
+                attemptRateLimitDelay.withLock { $0 = max($0, retryDelay) }
             }
         )
         self.wsTask = task
@@ -515,7 +521,7 @@ public final class StreamWebSocketClient {
         cleanupCurrentSocket()
     }
 
-    private func handleConnectionLoss() {
+    private func handleConnectionLoss(minDelay: TimeInterval = 0) {
         // Bump generation immediately so simultaneous receive/onFail/onClose callbacks from the same
         // socket drop cannot re-enter handleConnectionLoss() and double-increment reconnectAttempt.
         connectionGeneration &+= 1
@@ -537,7 +543,7 @@ public final class StreamWebSocketClient {
             guard let self, !Task.isCancelled, self.connectionGeneration == gen, !self.isIntentionallyClosed else { return }
             self.reconnectAttempt += 1
             let baseDelay = min(2.5 * pow(2.0, Double(min(self.reconnectAttempt - 1, 5))), 60.0)
-            let delay = baseDelay * Double.random(in: 0.75...1.25)
+            let delay = max(baseDelay * Double.random(in: 0.75...1.25), minDelay)
             let delayNano = UInt64(delay * 1_000_000_000)
             try? await Task.sleep(nanoseconds: delayNano)
             guard !Task.isCancelled, self.connectionGeneration == gen, !self.isIntentionallyClosed else { return }

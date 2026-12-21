@@ -295,9 +295,13 @@ object ErrorDiagnostics {
         "e2ee_replay_invalid_id",
         "e2ee_replay_clock_skew",
         "e2ee_decrypt_failed",
+        "e2ee_open_decrypt_failed",
+        "e2ee_decrypt_rate_limited",
+        "e2ee_rpc_busy",
+        "ws_handshake_busy",
+        "pair_rate_limited",
         "unknown_e2ee_device",
         "e2ee_required",
-        "cf_access_rejected",
         "invalid_auth"
     )
 
@@ -354,6 +358,11 @@ object ErrorDiagnostics {
         "e2ee_replay_invalid_id",
         "e2ee_replay_clock_skew",
         "e2ee_decrypt_failed",
+        "e2ee_open_decrypt_failed",
+        "e2ee_decrypt_rate_limited",
+        "e2ee_rpc_busy",
+        "ws_handshake_busy",
+        "pair_rate_limited",
         "unknown_e2ee_device",
         "e2ee_required",
         "payload_too_large",
@@ -1115,6 +1124,7 @@ object ErrorDiagnostics {
         if (statusCode == 401 || statusCode == 403 ||
             code == "upstream_auth_expired" ||
             code == "e2ee_decrypt_failed" ||
+            code == "e2ee_open_decrypt_failed" ||
             code == "unknown_e2ee_device" ||
             code == "invalid_auth" ||
             lower.contains("unauthorized") ||
@@ -1327,6 +1337,28 @@ object ErrorDiagnostics {
             )
         }
 
+        // 10e. E2EE decrypt failure temporary protection (HTTP 429 e2ee_decrypt_rate_limited)
+        // Must run BEFORE generic HTTP 429 model rate-limit branch so users never mistake it for model quota exhaustion.
+        if (code == "e2ee_decrypt_rate_limited" ||
+            lower.contains("e2ee_decrypt_rate_limited")
+        ) {
+            return FriendlyErrorGuide(
+                category = ErrorCategory.RATE_LIMITED,
+                severity = ErrorSeverity.WARNING,
+                title = "端到端加密触发临时保护".loc,
+                summary = "电脑端网关在 1 分钟内收到过多无法解密的加密请求，已临时暂停该链路约 60 秒（非模型额度受限）。".loc,
+                checks = listOf(
+                    "先暂停手动重试，等待约 60 秒冷却窗口自动解除后再试".loc,
+                    "检查电脑端是否重置过网关配置、移除了当前设备，或存在旧密钥未同步".loc,
+                    "若冷却后仍持续报错，请在电脑终端运行 mgy pair 生成新二维码并重新扫码配对".loc
+                ),
+                primaryAction = ErrorSuggestedAction.OPEN_SETTINGS,
+                secondaryAction = ErrorSuggestedAction.RETRY,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = true
+            )
+        }
+
         // 11. Rate limited / tunnel busy (429)
         if (statusCode == 429 ||
             code == "upstream_rate_limited" ||
@@ -1334,6 +1366,8 @@ object ErrorDiagnostics {
             code == "tunnel_ip_busy" ||
             code == "tunnel_rate_limited" ||
             code == "tunnel_quota_exceeded" ||
+            code == "e2ee_rpc_busy" ||
+            code == "ws_handshake_busy" ||
             lower.contains("resource has been exhausted") ||
             lower.contains("rate limit") ||
             lower.contains("quota exceeded")
@@ -1354,7 +1388,11 @@ object ErrorDiagnostics {
                     showsLinkDiagnostics = true
                 )
             }
-            val isTunnelBusy = code == "tunnel_busy" || code == "tunnel_ip_busy" || code == "tunnel_rate_limited"
+            val isTunnelBusy = code == "tunnel_busy" ||
+                code == "tunnel_ip_busy" ||
+                code == "tunnel_rate_limited" ||
+                code == "e2ee_rpc_busy" ||
+                code == "ws_handshake_busy"
             return FriendlyErrorGuide(
                 category = ErrorCategory.RATE_LIMITED,
                 severity = ErrorSeverity.WARNING,
@@ -1875,10 +1913,21 @@ object ErrorDiagnostics {
             "Device pairing is valid (do NOT re-pair or run `mgy clear`). Check `mgy version` and update via `mgy update` (fixes Windows `file:///X:/` drive path handling).",
             "Inspect `mgy service logs` for `[Files] denied` to see the exact blocked path, and confirm it sits inside `\$HOME`, a registered workspace, temp dir, or `ALLOWED_WORKSPACE_ROOTS` (and is not a sensitive secret/config path)."
         )
-        ErrorCategory.ROLLING_LIMIT_5H, ErrorCategory.RATE_LIMITED, ErrorCategory.UPSTREAM_OVERLOADED -> listOf(
-            "Inspect `mgy service logs` to distinguish rolling 5-hour quota limits, upstream model rate-limit, enterprise policy block, or relay anti-abuse throttling.",
-            "Advise waiting for the 5-hour window reset, switching model/account, or checking upstream policy instead of changing gateway pairing config."
-        )
+        ErrorCategory.ROLLING_LIMIT_5H, ErrorCategory.RATE_LIMITED, ErrorCategory.UPSTREAM_OVERLOADED -> {
+            if (guide.category == ErrorCategory.RATE_LIMITED &&
+                guide.technicalDetail.contains("e2ee_decrypt_rate_limited", ignoreCase = true)
+            ) {
+                listOf(
+                    "This HTTP 429 is the gateway's E2EE decryption failure protection (`e2ee_decrypt_rate_limited`, triggered after repeated undecryptable requests within 1 minute), NOT an upstream model quota or rate limit.",
+                    "Pause retries for ~60 seconds until the cooldown window clears, then inspect `mgy list` and `mgy service logs` for E2EE decrypt errors. Do NOT run `mgy clear` without confirmation; if the gateway was reset or keys are out of sync, guide re-pairing via `mgy pair`."
+                )
+            } else {
+                listOf(
+                    "Inspect `mgy service logs` to distinguish rolling 5-hour quota limits, upstream model rate-limit, enterprise policy block, or relay anti-abuse throttling.",
+                    "Advise waiting for the 5-hour window reset, switching model/account, or checking upstream policy instead of changing gateway pairing config."
+                )
+            }
+        }
         ErrorCategory.API_KEY_ERROR -> listOf(
             "The user configured a personal Gemini API key (BYOK). Inspect the exact Gemini Developer API error message returned upstream.",
             "Verify API key validity and billing/quota status in Google AI Studio; do NOT tell the user to re-pair the gateway."

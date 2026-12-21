@@ -20,6 +20,12 @@ nonisolated extension NetworkTransport {
             throw CancellationError()
         }
         let wrapped = try E2EECrypto.shared.wrapHTTPRequestDetailed(req, forceLegacyJSON: forceLegacyJSON)
+        let hostForLimit = originalURL.host ?? ""
+        let remainingCooldown = E2EECrypto.shared.remainingDecryptRateLimit(host: hostForLimit, deviceID: wrapped.deviceID)
+        if remainingCooldown > 0 {
+            let (synthData, synthHTTP) = E2EECrypto.shared.makeSyntheticDecryptRateLimitResponse(url: originalURL, remainingSeconds: remainingCooldown)
+            return (synthData, decorateResponse(synthHTTP, url: originalURL, data: synthData, forcedCellular: preferCellular, trustedByE2EE: false, authenticatedRequest: false, fromOuterE2EELayer: true, requestEpoch: reqEpoch), 429)
+        }
         var outerReq = wrapped.outerRequest
         CloudflareAccessAuth.applyHeaders(to: &outerReq)
         let (outerData, outerResp, usedCellular) = try await sendRaw(outerReq, preferCellular: preferCellular)
@@ -27,6 +33,10 @@ nonisolated extension NetworkTransport {
             return (outerData, decorateResponse(outerResp, url: originalURL, data: outerData, forcedCellular: usedCellular, trustedByE2EE: false, authenticatedRequest: false, fromOuterE2EELayer: true, requestEpoch: reqEpoch), nil)
         }
         if outerHTTP.statusCode != 200 {
+            if outerHTTP.statusCode == 429 && E2EECrypto.isDecryptRateLimitedResponse(statusCode: 429, response: outerHTTP, data: outerData) {
+                let retrySec = E2EECrypto.parseRetryAfterSeconds(from: outerHTTP)
+                E2EECrypto.shared.recordDecryptRateLimit(host: hostForLimit, deviceID: wrapped.deviceID, retryAfterSeconds: retrySec)
+            }
             if !retriedClockSkew,
                GatewayRuntimeState.shared.epoch == reqEpoch,
                let serverTs = E2EECrypto.parseClockSkewServerTimestamp(statusCode: outerHTTP.statusCode, data: outerData) {
@@ -254,6 +264,13 @@ nonisolated extension NetworkTransport {
         )
         defer { try? FileManager.default.removeItem(at: wrapped.tempFileURL) }
 
+        let hostForLimit = originalURL.host ?? ""
+        let remainingUploadCooldown = E2EECrypto.shared.remainingDecryptRateLimit(host: hostForLimit, deviceID: wrapped.deviceID)
+        if remainingUploadCooldown > 0 {
+            let (synthData, synthHTTP) = E2EECrypto.shared.makeSyntheticDecryptRateLimitResponse(url: originalURL, remainingSeconds: remainingUploadCooldown)
+            return (synthData, decorateResponse(synthHTTP, url: originalURL, data: synthData, trustedByE2EE: false, authenticatedRequest: false, fromOuterE2EELayer: true, requestEpoch: reqEpoch))
+        }
+
         func attempt(_ outerReq: URLRequest) async throws -> (data: Data, response: URLResponse, outerStatus: Int?) {
             var preparedOuter = outerReq
             CloudflareAccessAuth.applyHeaders(to: &preparedOuter)
@@ -262,6 +279,10 @@ nonisolated extension NetworkTransport {
                 return (outerData, decorateResponse(outerResp, url: originalURL, data: outerData, trustedByE2EE: false, authenticatedRequest: false, fromOuterE2EELayer: true, requestEpoch: reqEpoch), nil)
             }
             if outerHTTP.statusCode != 200 {
+                if outerHTTP.statusCode == 429 && E2EECrypto.isDecryptRateLimitedResponse(statusCode: 429, response: outerHTTP, data: outerData) {
+                    let retrySec = E2EECrypto.parseRetryAfterSeconds(from: outerHTTP)
+                    E2EECrypto.shared.recordDecryptRateLimit(host: hostForLimit, deviceID: wrapped.deviceID, retryAfterSeconds: retrySec)
+                }
                 return (outerData, decorateResponse(outerHTTP, url: originalURL, data: outerData, trustedByE2EE: false, authenticatedRequest: false, fromOuterE2EELayer: true, requestEpoch: reqEpoch), outerHTTP.statusCode)
             }
             if GatewayRuntimeState.shared.epoch == reqEpoch {
@@ -580,6 +601,11 @@ nonisolated extension NetworkTransport {
                 context: context,
                 forceLegacyJSON: forceLegacyJSON
             )
+            let hostForLimit = originalURL.host ?? ""
+            let remainingCtxCooldown = E2EECrypto.shared.remainingDecryptRateLimit(host: hostForLimit, deviceID: wrapped.deviceID)
+            if remainingCtxCooldown > 0 {
+                return E2EECrypto.shared.makeSyntheticDecryptRateLimitResponse(url: originalURL, remainingSeconds: remainingCtxCooldown)
+            }
             var outerReq = wrapped.outerRequest
             CloudflareAccessAuth.applyHeaders(to: &outerReq, context: context)
             let (outerData, outerResp, _) = try await sendRaw(outerReq, preferCellular: preferCellular)
@@ -587,6 +613,10 @@ nonisolated extension NetworkTransport {
                 return (outerData, outerResp)
             }
             if outerHTTP.statusCode != 200 {
+                if outerHTTP.statusCode == 429 && E2EECrypto.isDecryptRateLimitedResponse(statusCode: 429, response: outerHTTP, data: outerData) {
+                    let retrySec = E2EECrypto.parseRetryAfterSeconds(from: outerHTTP)
+                    E2EECrypto.shared.recordDecryptRateLimit(host: hostForLimit, deviceID: wrapped.deviceID, retryAfterSeconds: retrySec)
+                }
                 if !retriedClockSkew,
                    let serverTs = E2EECrypto.parseClockSkewServerTimestamp(statusCode: outerHTTP.statusCode, data: outerData) {
                     E2EECrypto.shared.recordClockSkew(host: originalURL.host ?? "", serverTsMs: serverTs)
@@ -758,11 +788,24 @@ nonisolated extension NetworkTransport {
             throw CancellationError()
         }
         let (rawOuterReq, deviceID, key) = try E2EECrypto.shared.wrapHTTPRequest(req)
+        let hostForLimit = originalURL.host ?? ""
+        let remainingDlCooldown = E2EECrypto.shared.remainingDecryptRateLimit(host: hostForLimit, deviceID: deviceID)
+        if remainingDlCooldown > 0 {
+            let (synthData, synthHTTP) = E2EECrypto.shared.makeSyntheticDecryptRateLimitResponse(url: originalURL, remainingSeconds: remainingDlCooldown)
+            let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try synthData.write(to: tempURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            let decorated = (decorateResponse(synthHTTP, url: originalURL, data: synthData, trustedByE2EE: false, authenticatedRequest: false, fromOuterE2EELayer: true, requestEpoch: reqEpoch) as? HTTPURLResponse) ?? synthHTTP
+            return (tempURL, decorated, 429)
+        }
         var outerReq = rawOuterReq
         CloudflareAccessAuth.applyHeaders(to: &outerReq)
         let (tempEncURL, outerHTTP) = try await downloadViaURLSession(outerReq, onProgress: onProgress)
         if outerHTTP.statusCode != 200 {
             let errPreview = Self.readBoundedFilePrefix(at: tempEncURL, maxBytes: 2048)
+            if outerHTTP.statusCode == 429 && E2EECrypto.isDecryptRateLimitedResponse(statusCode: 429, response: outerHTTP, data: errPreview) {
+                let retrySec = E2EECrypto.parseRetryAfterSeconds(from: outerHTTP)
+                E2EECrypto.shared.recordDecryptRateLimit(host: hostForLimit, deviceID: deviceID, retryAfterSeconds: retrySec)
+            }
             if outerHTTP.statusCode == 401 && !retriedClockSkew && GatewayRuntimeState.shared.epoch == reqEpoch,
                let errData = errPreview,
                let serverTs = E2EECrypto.parseClockSkewServerTimestamp(statusCode: 401, data: errData) {

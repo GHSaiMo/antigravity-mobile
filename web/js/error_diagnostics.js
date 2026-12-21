@@ -30,6 +30,11 @@
     "e2ee_replay_invalid_id",
     "e2ee_replay_clock_skew",
     "e2ee_decrypt_failed",
+    "e2ee_open_decrypt_failed",
+    "e2ee_decrypt_rate_limited",
+    "e2ee_rpc_busy",
+    "ws_handshake_busy",
+    "pair_rate_limited",
     "unknown_e2ee_device",
     "e2ee_required",
     "payload_too_large",
@@ -433,6 +438,7 @@
       sc === 403 ||
       code === "upstream_auth_expired" ||
       code === "e2ee_decrypt_failed" ||
+      code === "e2ee_open_decrypt_failed" ||
       code === "unknown_e2ee_device" ||
       code === "invalid_auth" ||
       lower.includes("unauthorized") ||
@@ -677,6 +683,28 @@
       };
     }
 
+    // E2EE decrypt failure temporary protection (HTTP 429 e2ee_decrypt_rate_limited):
+    // must precede the generic HTTP 429 model rate-limit branch.
+    if (
+      code === "e2ee_decrypt_rate_limited" ||
+      lower.includes("e2ee_decrypt_rate_limited")
+    ) {
+      return {
+        category: "rate_limited",
+        severity: "warning",
+        title: tr("端到端加密触发临时保护"),
+        summary: tr("电脑端网关在 1 分钟内收到过多无法解密的加密请求，已临时暂停该链路约 60 秒（非模型额度受限）。"),
+        checks: [
+          tr("先暂停手动重试，等待约 60 秒冷却窗口自动解除后再试"),
+          tr("检查电脑端是否重置过网关配置、移除了当前设备，或存在旧密钥未同步"),
+          tr("若冷却后仍持续报错，请在电脑终端运行 mgy pair 生成新二维码并重新扫码配对")
+        ],
+        primaryAction: "dismiss",
+        technicalDetail: techDetail,
+        showsLinkDiagnostics: true
+      };
+    }
+
     if (
       sc === 429 ||
       code === "upstream_rate_limited" ||
@@ -684,6 +712,8 @@
       code === "tunnel_ip_busy" ||
       code === "tunnel_rate_limited" ||
       code === "tunnel_quota_exceeded" ||
+      code === "e2ee_rpc_busy" ||
+      code === "ws_handshake_busy" ||
       lower.includes("resource has been exhausted") ||
       lower.includes("rate limit") ||
       lower.includes("quota exceeded")
@@ -703,7 +733,12 @@
           showsLinkDiagnostics: true
         };
       }
-      const isBusy = code === "tunnel_busy" || code === "tunnel_ip_busy" || code === "tunnel_rate_limited";
+      const isBusy =
+        code === "tunnel_busy" ||
+        code === "tunnel_ip_busy" ||
+        code === "tunnel_rate_limited" ||
+        code === "e2ee_rpc_busy" ||
+        code === "ws_handshake_busy";
       return {
         category: "rate_limited",
         severity: "warning",
@@ -1277,6 +1312,12 @@
       ];
     }
     if (cat === "rate_limited" || cat === "upstream_overloaded" || cat === "policy_blocked") {
+      if (cat === "rate_limited" && String(guide?.technicalDetail || "").toLowerCase().includes("e2ee_decrypt_rate_limited")) {
+        return [
+          "This HTTP 429 is the gateway's E2EE decryption failure protection (`e2ee_decrypt_rate_limited`, triggered after repeated undecryptable requests within 1 minute), NOT an upstream model quota or rate limit.",
+          "Pause retries for ~60 seconds until the cooldown window clears, then inspect `mgy list` and `mgy service logs` for E2EE decrypt errors. Do NOT run `mgy clear` without confirmation; if the gateway was reset or keys are out of sync, guide re-pairing via `mgy pair`."
+        ];
+      }
       return [
         "Inspect `mgy service logs` to distinguish upstream model quota/rate-limit, enterprise policy block, or relay anti-abuse throttling.",
         "Advise waiting, switching model/account, or checking upstream policy instead of changing gateway pairing config."

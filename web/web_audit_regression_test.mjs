@@ -2554,3 +2554,110 @@ test("PHASE2-BUG-05/07/10/11/12: nested <details>, narration fallback, guest_sha
   assert.equal(uploadSignals[0].aborted, true, "removing an uploading attachment must abort its in-flight fetch");
   assert.equal(coreToasts.length, 0, "user-cancelled upload abort must not show error toast");
 });
+
+test("E2EE decrypt rate-limit respects Retry-After cooldown across RPC + WS and 1008 e2ee_open_decrypt_failed clears stale creds", async () => {
+  const e2eeSrc = readWeb("js", "e2ee.js");
+  const rawKey = webcrypto.getRandomValues(new Uint8Array(32));
+  const keyB64 = Buffer.from(rawKey).toString("base64");
+  const storage = new Map([
+    ["agy_e2ee_device_id", "dev-rl"],
+    ["agy_e2ee_key_b64", keyB64],
+    ["agy_e2ee_bearer", "tok-rl"],
+  ]);
+  const sessionStore = new Map();
+  let rpcNetworkCalls = 0;
+  let wsNetworkDials = 0;
+  const wsInstances = [];
+
+  class MockNativeWS extends EventTarget {
+    constructor(url) {
+      super();
+      wsNetworkDials++;
+      this.url = url;
+      this.readyState = 0;
+      wsInstances.push(this);
+    }
+    send() {}
+    close() { this.readyState = 3; }
+  }
+  MockNativeWS.CONNECTING = 0;
+  MockNativeWS.OPEN = 1;
+  MockNativeWS.CLOSING = 2;
+  MockNativeWS.CLOSED = 3;
+
+  class MockCloseEvent extends Event {
+    constructor(type, init = {}) {
+      super(type);
+      Object.assign(this, init);
+    }
+  }
+
+  const sandbox = {
+    console, URL, URLSearchParams, Request, Response, Headers, Blob, Uint8Array, ArrayBuffer, DataView,
+    TextEncoder, TextDecoder, ReadableStream, Event, EventTarget, MessageEvent, CloseEvent: MockCloseEvent, Promise, Map, Set,
+    setTimeout, clearTimeout,
+    atob: (s) => Buffer.from(s, "base64").toString("binary"),
+    btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+    crypto: webcrypto,
+    location: new URL("https://r-deadbeef.tw2.multigravity.app/"),
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    },
+    sessionStorage: {
+      getItem: (k) => (sessionStore.has(k) ? sessionStore.get(k) : null),
+      setItem: (k, v) => sessionStore.set(k, String(v)),
+      removeItem: (k) => sessionStore.delete(k),
+    },
+    navigator: { language: "en-US" },
+    document: { cookie: "" },
+    WebSocket: MockNativeWS,
+    fetch: async (input) => {
+      if (input === "/api/v1/e2ee/rpc") {
+        rpcNetworkCalls++;
+        return new Response(JSON.stringify({ error: "e2ee_decrypt_rate_limited" }), {
+          status: 429,
+          headers: {
+            "Content-Type": "application/json",
+            "X-Mgy-Error": "e2ee_decrypt_rate_limited",
+            "Retry-After": "45",
+          },
+        });
+      }
+      return new Response("ok", { status: 200 });
+    },
+  };
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(e2eeSrc, sandbox, { filename: "web/js/e2ee.js#decrypt-rl" });
+
+  // 1. First RPC hits network, gets 429 e2ee_decrypt_rate_limited (Retry-After: 45)
+  const r1 = await sandbox.fetch("/gateway/status");
+  assert.equal(r1.status, 429);
+  assert.equal(rpcNetworkCalls, 1);
+
+  // 2. Immediate second RPC MUST fail fast locally with synthetic 429 without hitting network
+  const r2 = await sandbox.fetch("/gateway/status");
+  assert.equal(r2.status, 429);
+  assert.equal(r2.headers.get("X-Mgy-Error"), "e2ee_decrypt_rate_limited");
+  assert.ok(parseInt(r2.headers.get("Retry-After"), 10) >= 1);
+  assert.equal(rpcNetworkCalls, 1, "RPC during active Retry-After cooldown must not hit network");
+
+  // 3. Opening a WebSocket during active cooldown must fail locally with 4429 e2ee_decrypt_rate_limited:<sec> without dialing network
+  const wsCooldown = new sandbox.WebSocket("wss://r-deadbeef.tw2.multigravity.app/gateway/events");
+  const cooldownClose = await new Promise((resolve) => { wsCooldown.onclose = resolve; });
+  assert.equal(cooldownClose.code, 4429);
+  assert.match(cooldownClose.reason, /^e2ee_decrypt_rate_limited:\d+$/);
+  assert.equal(wsNetworkDials, 0, "WS during active decrypt cooldown must not open network socket");
+
+  // 4. Rotating to a fresh deviceId bypasses old cooldown; server closing 1008 e2ee_open_decrypt_failed clears stored creds
+  storage.set("agy_e2ee_device_id", "dev-fresh");
+  const wsFresh = new sandbox.WebSocket("wss://r-deadbeef.tw2.multigravity.app/gateway/events");
+  assert.equal(wsNetworkDials, 1);
+  const rawSock = wsInstances[0];
+  rawSock.dispatchEvent(new MockCloseEvent("close", { code: 1008, reason: "e2ee_open_decrypt_failed", wasClean: true }));
+  assert.equal(storage.has("agy_e2ee_device_id"), false, "1008 e2ee_open_decrypt_failed must clear stale stored creds");
+  assert.equal(wsFresh.readyState, MockNativeWS.CLOSED);
+});

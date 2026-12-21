@@ -367,4 +367,47 @@ class AttachmentRelayAndE2eeTest {
             RouteFailoverInterceptor.canSafelyFailover(normalGetReq, readTimeout)
         )
     }
+
+    @Test
+    fun e2eeCrypto_tracksDecryptRateLimitCooldownAndWsAuthCloseReasons() {
+        E2eeCrypto.clearDecryptRateLimits()
+        try {
+            assertEquals(60L, E2eeCrypto.parseRetryAfterSeconds(null))
+            assertEquals(60L, E2eeCrypto.parseRetryAfterSeconds("invalid"))
+            assertEquals(42L, E2eeCrypto.parseRetryAfterSeconds("42"))
+            assertEquals(120L, E2eeCrypto.parseRetryAfterSeconds("999"))
+
+            assertTrue(E2eeCrypto.isDecryptRateLimitedResponse(429, "e2ee_decrypt_rate_limited", null))
+            assertTrue(E2eeCrypto.isDecryptRateLimitedResponse(429, null, """{"error":"e2ee_decrypt_rate_limited"}"""))
+            assertFalse(E2eeCrypto.isDecryptRateLimitedResponse(429, "tunnel_busy", null))
+            assertFalse(E2eeCrypto.isDecryptRateLimitedResponse(401, "e2ee_decrypt_rate_limited", null))
+
+            assertTrue(E2eeCrypto.isWsE2eeAuthCloseReason(1008, "e2ee_open_decrypt_failed"))
+            assertTrue(E2eeCrypto.isWsE2eeAuthCloseReason(1008, "e2ee_decrypt_failed"))
+            assertTrue(E2eeCrypto.isWsE2eeAuthCloseReason(1008, "device_revoked"))
+            assertTrue(E2eeCrypto.isWsE2eeAuthCloseReason(4001, ""))
+            assertFalse(E2eeCrypto.isWsE2eeAuthCloseReason(1008, "e2ee_replay_clock_skew:1700000000000"))
+            assertFalse(E2eeCrypto.isWsE2eeAuthCloseReason(1000, "e2ee_open_decrypt_failed"))
+
+            val t0 = 1_000_000L
+            E2eeCrypto.recordDecryptRateLimit("r-deadbeef.tw2.multigravity.app", "dev-1", 45L, nowMs = t0)
+            assertEquals(45_000L, E2eeCrypto.remainingDecryptRateLimitMs("r-deadbeef.tw2.multigravity.app", "dev-1", nowMs = t0))
+            assertEquals(15_000L, E2eeCrypto.remainingDecryptRateLimitMs("r-deadbeef.tw2.multigravity.app", "dev-1", nowMs = t0 + 30_000L))
+            assertEquals(0L, E2eeCrypto.remainingDecryptRateLimitMs("r-deadbeef.tw2.multigravity.app", "dev-2", nowMs = t0))
+            assertEquals(0L, E2eeCrypto.remainingDecryptRateLimitMs("r-deadbeef.tw2.multigravity.app", "dev-1", nowMs = t0 + 45_000L))
+
+            val synthReq = Request.Builder().url("https://r-deadbeef.tw2.multigravity.app/api/v1/conversations").build()
+            val synthResp = E2eeCrypto.buildSyntheticDecryptRateLimitResponse(synthReq, 24_200L)
+            assertEquals(429, synthResp.code)
+            assertEquals("e2ee_decrypt_rate_limited", synthResp.header("X-Mgy-Error"))
+            assertEquals("25", synthResp.header("Retry-After"))
+            synthResp.close()
+
+            E2eeCrypto.recordDecryptRateLimit("r-deadbeef.tw2.multigravity.app", "dev-1", 60L, nowMs = t0)
+            E2eeCrypto.resetForGatewaySwitch(emptyList())
+            assertEquals(0L, E2eeCrypto.remainingDecryptRateLimitMs("r-deadbeef.tw2.multigravity.app", "dev-1", nowMs = t0))
+        } finally {
+            E2eeCrypto.clearDecryptRateLimits()
+        }
+    }
 }

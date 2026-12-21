@@ -124,6 +124,69 @@
   const sidecarMuxClients = new Map();
   const SS_SERVER_CAPS = "mgy_e2ee_server_caps";
   let clockOffsetMs = 0;
+  const decryptRateLimitUntilByDevice = new Map();
+
+  function parseRetryAfterSeconds(resp, defaultSec = 60) {
+    try {
+      const raw = resp && resp.headers && typeof resp.headers.get === "function"
+        ? String(resp.headers.get("Retry-After") || "").trim()
+        : "";
+      const parsed = parseInt(raw, 10);
+      const effective = Number.isFinite(parsed) && parsed > 0 ? parsed : defaultSec;
+      return Math.min(Math.max(effective, 1), 120);
+    } catch (_) {
+      return Math.min(Math.max(defaultSec, 1), 120);
+    }
+  }
+
+  function recordDecryptRateLimit(deviceId, retryAfterSec) {
+    const dev = String(deviceId || "").trim();
+    if (!dev) return;
+    const sec = Math.min(Math.max(Number(retryAfterSec) || 60, 1), 120);
+    const until = Date.now() + sec * 1000;
+    const prev = decryptRateLimitUntilByDevice.get(dev) || 0;
+    if (until > prev) {
+      decryptRateLimitUntilByDevice.set(dev, until);
+    }
+  }
+
+  function remainingDecryptRateLimitMs(deviceId) {
+    const dev = String(deviceId || "").trim();
+    if (!dev) return 0;
+    const until = decryptRateLimitUntilByDevice.get(dev) || 0;
+    if (!until) return 0;
+    const rem = until - Date.now();
+    if (rem <= 0) {
+      decryptRateLimitUntilByDevice.delete(dev);
+      return 0;
+    }
+    return rem;
+  }
+
+  function clearDecryptRateLimits() {
+    decryptRateLimitUntilByDevice.clear();
+  }
+
+  function buildSyntheticDecryptRateLimitResponse(remainingMs) {
+    const retryAfter = Math.min(Math.max(Math.ceil((Number(remainingMs) || 1000) / 1000), 1), 120);
+    return new Response(JSON.stringify({ error: "e2ee_decrypt_rate_limited" }), {
+      status: 429,
+      statusText: "Too Many Requests",
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Mgy-Error": "e2ee_decrypt_rate_limited",
+        "Retry-After": String(retryAfter),
+      },
+    });
+  }
+
+  const WS_E2EE_REVOKE_CLOSE_REASONS = new Set([
+    "e2ee_open_decrypt_failed",
+    "device_revoked",
+    "devices_cleared",
+    "invalid_auth",
+  ]);
 
   function persistServerCaps() {
     try {
@@ -471,6 +534,7 @@
       }
       cachedAesKey = null;
       cachedAesKeyB64 = null;
+      clearDecryptRateLimits();
     } catch (_) {}
     syncCredsToSW();
   }
@@ -506,6 +570,7 @@
       sessionStorage.removeItem(SS_PORTAL_SYNC_TRIED);
       cachedAesKey = null;
       cachedAesKeyB64 = null;
+      clearDecryptRateLimits();
     } catch (_) {}
     closeAllSidecarMuxClients();
     syncCredsToSW(true);

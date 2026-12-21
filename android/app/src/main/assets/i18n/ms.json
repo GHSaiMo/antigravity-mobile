@@ -3594,5 +3594,10 @@
   "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Menyokong tempoh merentasi tengah malam (cth. 23:00–08:00); mengikut zon masa peranti secara automatik tanpa menjejaskan penyegerakan senyap.",
   "展开全文": "Tunjuk lagi",
   "长提示词": "Prompt panjang",
-  "%1$d 行 · %2$s 字": "%1$d baris · %2$s aksara"
+  "%1$d 行 · %2$s 字": "%1$d baris · %2$s aksara",
+  "端到端加密触发临时保护": "Perlindungan sementara E2EE diaktifkan",
+  "电脑端网关在 1 分钟内收到过多无法解密的加密请求，已临时暂停该链路约 60 秒（非模型额度受限）。": "Get laluan komputer menerima terlalu banyak permintaan E2EE yang gagal dinyahsulit dalam 1 minit dan menjeda pautan ini selama kira-kira 60 saat (bukan had kuota model).",
+  "先暂停手动重试，等待约 60 秒冷却窗口自动解除后再试": "Hentikan cubaan semula manual dan tunggu kira-kira 60 saat sehingga tempoh bertenang tamat",
+  "检查电脑端是否重置过网关配置、移除了当前设备，或存在旧密钥未同步": "Semak sama ada konfigurasi get laluan telah ditetapkan semula, peranti ini telah dialih keluar atau kunci lama tidak selaras",
+  "若冷却后仍持续报错，请在电脑终端运行 mgy pair 生成新二维码并重新扫码配对": "Jika ralat berterusan selepas tempoh bertenang, jalankan mgy pair di komputer dan imbas kod QR baharu untuk berpasangan semula"
 }

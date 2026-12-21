@@ -52,6 +52,8 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
     private let onFail: (@Sendable (any Error) -> Void)?
     private let onAuthRejected: (@Sendable () -> Void)?
     private let onRelayUnavailable: (@Sendable () -> Void)?
+    private let onRateLimited: (@Sendable (TimeInterval) -> Void)?
+    private let initialRateLimitDelay: TimeInterval?
     private let originalHost: String?
 
     private struct State {
@@ -71,13 +73,15 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
         onClose: (@Sendable () -> Void)? = nil,
         onFail: (@Sendable (any Error) -> Void)? = nil,
         onAuthRejected: (@Sendable () -> Void)? = nil,
-        onRelayUnavailable: (@Sendable () -> Void)? = nil
+        onRelayUnavailable: (@Sendable () -> Void)? = nil,
+        onRateLimited: (@Sendable (TimeInterval) -> Void)? = nil
     ) {
         self.onOpen = onOpen
         self.onClose = onClose
         self.onFail = onFail
         self.onAuthRejected = onAuthRejected
         self.onRelayUnavailable = onRelayUnavailable
+        self.onRateLimited = onRateLimited
         self.originalHost = request.url?.host
 
         var effectiveRequest = request
@@ -86,11 +90,13 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
         if let rawURL = request.url {
             if rawURL.user != nil || rawURL.password != nil {
                 self.e2eeConfig = nil
+                self.initialRateLimitDelay = nil
                 self.engine = .failed(URLError(.badURL))
                 return
             }
             if GatewayRuntimeState.shared.isOriginOwnedByInactiveProfile(rawURL) {
                 self.e2eeConfig = nil
+                self.initialRateLimitDelay = nil
                 self.engine = .failed(CancellationError())
                 return
             }
@@ -98,6 +104,7 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
             let rawHost = rawURL.host ?? ""
             if (rawScheme == "ws" || rawScheme == "http") && !NetworkTransport.isLocalOrPrivateHost(rawHost) {
                 self.e2eeConfig = nil
+                self.initialRateLimitDelay = nil
                 self.engine = .failed(URLError(.appTransportSecurityRequiresSecureConnection))
                 return
             }
@@ -107,7 +114,15 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
                       let key = E2EECrypto.shared.currentDeviceKey,
                       !rawHost.isEmpty else {
                     self.e2eeConfig = nil
+                    self.initialRateLimitDelay = nil
                     self.engine = .failed(E2EEError.missingCredentials)
+                    return
+                }
+                let remainingCooldown = E2EECrypto.shared.remainingDecryptRateLimit(host: rawHost, deviceID: deviceID)
+                if remainingCooldown > 0 {
+                    self.e2eeConfig = nil
+                    self.initialRateLimitDelay = remainingCooldown
+                    self.engine = .failed(URLError(.resourceUnavailable))
                     return
                 }
                 let rawComps = URLComponents(url: rawURL, resolvingAgainstBaseURL: true)
@@ -135,6 +150,7 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
                 outerComps.queryItems = [URLQueryItem(name: "d", value: deviceID)]
                 guard let outerURL = outerComps.url else {
                     self.e2eeConfig = nil
+                    self.initialRateLimitDelay = nil
                     self.engine = .failed(E2EEError.encryptionFailed)
                     return
                 }
@@ -148,6 +164,7 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
             }
         }
         self.e2eeConfig = resolvedE2EE
+        self.initialRateLimitDelay = nil
 
         if let rawURL = effectiveRequest.url, NetworkTransport.requiresCleartextWebSocketATSBypass(rawURL) {
             var comps = URLComponents(url: rawURL, resolvingAgainstBaseURL: true)
@@ -275,7 +292,11 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
         case .nwConnection(let connection):
             connection.start(queue: DispatchQueue.global(qos: .userInitiated))
         case .failed(let error):
+            let retryDelay = initialRateLimitDelay
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                if let retryDelay, retryDelay > 0 {
+                    self?.onRateLimited?(retryDelay)
+                }
                 self?.notifySessionFailed(error)
             }
         }
@@ -657,6 +678,13 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
         }
         if statusCode == 401 || statusCode == 403 {
             onAuthRejected?()
+        } else if statusCode == 429,
+                  E2EECrypto.isDecryptRateLimitedResponse(statusCode: 429, response: httpResp, data: nil) {
+            let retrySec = E2EECrypto.parseRetryAfterSeconds(from: httpResp)
+            if let cfg = e2eeConfig {
+                E2EECrypto.shared.recordDecryptRateLimit(host: cfg.host, deviceID: cfg.deviceID, retryAfterSeconds: retrySec)
+            }
+            onRateLimited?(TimeInterval(retrySec))
         } else if statusCode == 426, let host = originalHost, !host.isEmpty, E2EECrypto.shared.isReady {
             E2EECrypto.shared.markHostRequiresE2EE(host)
         } else if statusCode == 502 || statusCode == 503 || statusCode == 530 {
@@ -754,14 +782,14 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
 
         func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
             let owner = lookupOwner(for: webSocketTask)
-            if let reason,
-               let text = String(data: reason, encoding: .utf8),
+            let reasonText = reason.flatMap { String(data: $0, encoding: .utf8) }
+            if let text = reasonText,
                text.hasPrefix("e2ee_replay_clock_skew:"),
                let serverTs = Int64(text.dropFirst("e2ee_replay_clock_skew:".count)),
                let host = owner?.originalHost, !host.isEmpty {
                 E2EECrypto.shared.recordClockSkew(host: host, serverTsMs: serverTs)
             }
-            if closeCode.rawValue == 4001 || closeCode.rawValue == 4003 {
+            if E2EECrypto.isWebSocketE2EEAuthClose(closeCode: closeCode.rawValue, reason: reasonText) {
                 owner?.notifyAuthRejected()
             }
             owner?.notifySessionClosed()

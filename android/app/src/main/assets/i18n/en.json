@@ -3594,5 +3594,10 @@
   "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Supports overnight windows (e.g. 23:00–08:00); follows your device timezone automatically while keeping silent control sync intact.",
   "展开全文": "Show more",
   "长提示词": "Long Prompt",
-  "%1$d 行 · %2$s 字": "%1$d lines · %2$s chars"
+  "%1$d 行 · %2$s 字": "%1$d lines · %2$s chars",
+  "端到端加密触发临时保护": "E2EE temporary protection triggered",
+  "电脑端网关在 1 分钟内收到过多无法解密的加密请求，已临时暂停该链路约 60 秒（非模型额度受限）。": "The computer gateway received too many undecryptable E2EE requests within 1 minute and temporarily paused this link for about 60 seconds (not a model quota limit).",
+  "先暂停手动重试，等待约 60 秒冷却窗口自动解除后再试": "Pause manual retries and wait about 60 seconds for the cooldown window to clear",
+  "检查电脑端是否重置过网关配置、移除了当前设备，或存在旧密钥未同步": "Check whether the gateway config was reset, this device was removed, or an old key is out of sync",
+  "若冷却后仍持续报错，请在电脑终端运行 mgy pair 生成新二维码并重新扫码配对": "If the error persists after cooldown, run mgy pair on your computer and scan the new QR code to re-pair"
 }

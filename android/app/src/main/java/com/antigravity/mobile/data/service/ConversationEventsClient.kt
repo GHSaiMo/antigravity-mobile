@@ -288,7 +288,8 @@ class ConversationEventsClient(
             var attempt = 0
             while (isActive) {
                 val attemptNotifiedRouteProbe = java.util.concurrent.atomic.AtomicBoolean(false)
-                when (connectOnce(attemptNotifiedRouteProbe)) {
+                val attemptRetryAfterMs = java.util.concurrent.atomic.AtomicLong(0L)
+                when (connectOnce(attemptNotifiedRouteProbe, attemptRetryAfterMs)) {
                     SessionOutcome.AUTH_REJECTED -> {
                         stop()
                         break
@@ -304,7 +305,8 @@ class ConversationEventsClient(
                             onRelayUnavailable?.invoke()
                         }
                         val baseMs = (failureReconnectBaseDelayMs * (1 shl (attempt - 1).coerceAtLeast(0))).coerceAtMost(60_000L)
-                        val delayMs = (baseMs * (0.75 + Random.nextDouble() * 0.50)).toLong().coerceAtLeast(10L)
+                        val backoffMs = (baseMs * (0.75 + Random.nextDouble() * 0.50)).toLong().coerceAtLeast(10L)
+                        val delayMs = maxOf(backoffMs, attemptRetryAfterMs.get())
                         delay(delayMs)
                     }
                 }
@@ -338,7 +340,10 @@ class ConversationEventsClient(
     internal fun isScopeActiveForTest(): Boolean = scope.isActive
 
     /** Runs one socket until it closes or a foreground watchdog aborts a half-open zombie link. */
-    private suspend fun connectOnce(attemptNotifiedRouteProbe: java.util.concurrent.atomic.AtomicBoolean): SessionOutcome {
+    private suspend fun connectOnce(
+        attemptNotifiedRouteProbe: java.util.concurrent.atomic.AtomicBoolean,
+        attemptRetryAfterMs: java.util.concurrent.atomic.AtomicLong
+    ): SessionOutcome {
         val base = baseUrlProvider()?.trimEnd('/') ?: return SessionOutcome.FAILED_OR_PREMATURE
         val scheme = if (base.startsWith("https://", ignoreCase = true)) "wss" else "ws"
         val hostPart = base.substringAfter("://")
@@ -487,7 +492,7 @@ class ConversationEventsClient(
                     done.complete(SessionOutcome.FAILED_OR_PREMATURE)
                     return
                 }
-                if (code == 4001 || code == 4003) {
+                if (E2eeCrypto.isWsE2eeAuthCloseReason(code, reason)) {
                     done.complete(SessionOutcome.AUTH_REJECTED)
                     return
                 }
@@ -533,6 +538,25 @@ class ConversationEventsClient(
                 if (httpCode == 401 || httpCode == 403) {
                     done.complete(SessionOutcome.AUTH_REJECTED)
                     return
+                }
+                if (httpCode == 429) {
+                    val errHdr = response?.header("X-Mgy-Error")
+                    val snippet = if (errHdr.isNullOrBlank()) {
+                        try {
+                            response?.peekBody(256)?.string().orEmpty()
+                        } catch (_: Exception) {
+                            ""
+                        }
+                    } else {
+                        ""
+                    }
+                    if (E2eeCrypto.isDecryptRateLimitedResponse(429, errHdr, snippet)) {
+                        val retrySec = E2eeCrypto.parseRetryAfterSeconds(response?.header("Retry-After"))
+                        attemptRetryAfterMs.set(retrySec * 1000L)
+                        attemptNotifiedRouteProbe.set(true)
+                        done.complete(SessionOutcome.FAILED_OR_PREMATURE)
+                        return
+                    }
                 }
                 if (httpCode == 426 && E2eeCrypto.isReady(prefs)) {
                     val targetHost = cleanHost.ifEmpty { hostPart }

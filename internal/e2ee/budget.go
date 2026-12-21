@@ -240,8 +240,15 @@ func (l *boundedWindowLimiter) allow(key string, limit int) bool {
 
 // isBlocked returns true if the key has already reached or exceeded limit failures in the active window.
 func (l *boundedWindowLimiter) isBlocked(key string, limit int) bool {
+	blocked, _ := l.blockedRetryAfter(key, limit)
+	return blocked
+}
+
+// blockedRetryAfter reports whether key is currently blocked and, if so, how many whole seconds
+// (clamped to [1, ceil(window)]) remain before the active failure window expires.
+func (l *boundedWindowLimiter) blockedRetryAfter(key string, limit int) (bool, int) {
 	if limit <= 0 {
-		return false
+		return false, 0
 	}
 	now := time.Now()
 	l.mu.Lock()
@@ -249,13 +256,28 @@ func (l *boundedWindowLimiter) isBlocked(key string, limit int) bool {
 
 	b, ok := l.buckets[key]
 	if !ok {
-		return false
+		return false, 0
 	}
-	if now.Sub(b.windowStart) > l.window {
+	elapsed := now.Sub(b.windowStart)
+	if elapsed > l.window {
 		delete(l.buckets, key)
-		return false
+		return false, 0
 	}
-	return b.count >= limit
+	if b.count < limit {
+		return false, 0
+	}
+	rem := l.window - elapsed
+	secs := int((rem + time.Second - 1) / time.Second)
+	maxSecs := int((l.window + time.Second - 1) / time.Second)
+	if maxSecs < 1 {
+		maxSecs = 1
+	}
+	if secs < 1 {
+		secs = 1
+	} else if secs > maxSecs {
+		secs = maxSecs
+	}
+	return true, secs
 }
 
 // recordFailure records one failure event for key within the current window.
@@ -407,15 +429,24 @@ func (h *Handler) decryptFailKey(r *http.Request, deviceID string) string {
 }
 
 func (h *Handler) allowDecryptAttempt(r *http.Request, deviceID string) bool {
+	allowed, _ := h.allowDecryptAttemptWithRetryAfter(r, deviceID)
+	return allowed
+}
+
+func (h *Handler) allowDecryptAttemptWithRetryAfter(r *http.Request, deviceID string) (bool, int) {
 	h.initBudgets()
 	limit := h.DecryptFailLimitPerMin
 	if limit == 0 {
 		limit = defaultDecryptFailLimitPerMin
 	}
 	if limit < 0 {
-		return true
+		return true, 0
 	}
-	return !h.decryptFailLimiter.isBlocked(h.decryptFailKey(r, deviceID), limit)
+	blocked, retryAfterSec := h.decryptFailLimiter.blockedRetryAfter(h.decryptFailKey(r, deviceID), limit)
+	if blocked {
+		return false, retryAfterSec
+	}
+	return true, 0
 }
 
 func (h *Handler) recordDecryptFailure(r *http.Request, deviceID string) {

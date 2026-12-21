@@ -57,6 +57,7 @@ public final class ConversationEventsClient {
     private var currentReceivedValidFrame = false
     private var currentAuthRejected = false
     private var currentAttemptNotifiedRouteProbe = false
+    private var currentRetryAfterDelay: TimeInterval = 0
     private var baseURLProvider: (() -> URL?)?
     private var lastRev: Int64 = 0
     private var lastRevHost: String?
@@ -139,6 +140,7 @@ public final class ConversationEventsClient {
                 self.currentReceivedValidFrame = false
                 self.currentAuthRejected = false
                 self.currentAttemptNotifiedRouteProbe = false
+                self.currentRetryAfterDelay = 0
                 let opened = await self.connectOnce(generation: gen)
                 guard !Task.isCancelled, self.generation == gen else { return }
                 if self.currentAuthRejected {
@@ -155,7 +157,7 @@ public final class ConversationEventsClient {
                     self.onNeedRouteProbe?()
                 }
                 let baseDelay: Double = wasHealthy ? 1.0 : min(2.5 * pow(2.0, Double(max(self.attempt - 1, 0))), 60.0)
-                let delay = baseDelay * Double.random(in: 0.75...1.25)
+                let delay = max(baseDelay * Double.random(in: 0.75...1.25), self.currentRetryAfterDelay)
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             }
         }
@@ -174,6 +176,7 @@ public final class ConversationEventsClient {
         currentReceivedValidFrame = false
         currentAuthRejected = false
         currentAttemptNotifiedRouteProbe = false
+        currentRetryAfterDelay = 0
         tearDown()
         setConnected(false)
         pending?() // resumes the suspended connectOnce so its task can exit
@@ -276,6 +279,7 @@ public final class ConversationEventsClient {
                 var opened = false
                 var finished = false
                 let attemptAuthRejected = OSAllocatedUnfairLock(initialState: false)
+                let attemptRateLimitDelay = OSAllocatedUnfairLock<TimeInterval>(initialState: 0)
                 let continuationBox = OSAllocatedUnfairLock<CheckedContinuation<Bool, Never>?>(initialState: continuation)
                 let resumeOnce: @Sendable (Bool) -> Void = { value in
                     let pending = continuationBox.withLock { slot -> CheckedContinuation<Bool, Never>? in
@@ -296,9 +300,14 @@ public final class ConversationEventsClient {
                     guard !finished else { return }
                     finished = true
                     let rejected = attemptAuthRejected.withLock { $0 }
+                    let retryAfter = attemptRateLimitDelay.withLock { $0 }
                     if let self, self.generation == gen {
                         if rejected {
                             self.currentAuthRejected = true
+                        }
+                        if retryAfter > 0 {
+                            self.currentRetryAfterDelay = max(self.currentRetryAfterDelay, retryAfter)
+                            self.currentAttemptNotifiedRouteProbe = true
                         }
                         self.finishCurrent = nil
                         self.pendingContinuationCleanup.withLock { $0 = nil }
@@ -364,6 +373,14 @@ public final class ConversationEventsClient {
                         Task { @MainActor [weak self] in
                             guard let self, self.generation == gen else { return }
                             self.onNeedRouteProbe?()
+                        }
+                    },
+                    onRateLimited: { [weak self] retryDelay in
+                        attemptRateLimitDelay.withLock { $0 = max($0, retryDelay) }
+                        Task { @MainActor [weak self] in
+                            guard let self, self.generation == gen else { return }
+                            self.currentRetryAfterDelay = max(self.currentRetryAfterDelay, retryDelay)
+                            self.currentAttemptNotifiedRouteProbe = true
                         }
                     }
                 )

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -418,5 +419,153 @@ func TestHandleRPC_LookupAEADOutgoingLargeBudgetAndWSBufferPool(t *testing.T) {
 	gotBody := plainResp[5+metaLen:]
 	if !bytes.Equal(gotBody, largeBody) {
 		t.Fatalf("decrypted binary response body mismatch: got %d bytes, want %d bytes", len(gotBody), len(largeBody))
+	}
+}
+
+func TestHandleWS_BenignPreFrame0DisconnectDoesNotTripDecryptRateLimit(t *testing.T) {
+	key := make([]byte, KeySize)
+	for i := range key {
+		key[i] = byte(i + 41)
+	}
+	const devID = "dev-ws-benign-close"
+
+	inner := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+		conn, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		for {
+			mt, data, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			if err := conn.WriteMessage(mt, data); err != nil {
+				return
+			}
+		}
+	}))
+	defer inner.Close()
+
+	h := &Handler{
+		LookupKey: func(id string) ([]byte, bool) {
+			if id == devID {
+				return key, true
+			}
+			return nil, false
+		},
+		LocalWSAddr:            func() string { return strings.TrimPrefix(inner.URL, "http://") },
+		DecryptFailLimitPerMin: 3,
+	}
+
+	outerSrv := httptest.NewServer(http.HandlerFunc(h.HandleWS))
+	defer outerSrv.Close()
+	wsURL := "ws" + strings.TrimPrefix(outerSrv.URL, "http") + "/api/v1/e2ee/ws?d=" + devID
+
+	// 1. Repeat benign client disconnects (both clean close 1000 and abrupt TCP drop) before Frame 0
+	// well past DecryptFailLimitPerMin (3). None of these carry bad ciphertext and must NOT lock out the device.
+	for i := 0; i < 6; i++ {
+		c, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+		if err != nil {
+			t.Fatalf("benign dial %d failed unexpectedly: %v", i+1, err)
+		}
+		if i%2 == 0 {
+			_ = c.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, "switching chat"), time.Now().Add(time.Second))
+		}
+		_ = c.Close()
+	}
+	// Give HandleWS goroutines a moment to finish observing EOF/close.
+	time.Sleep(50 * time.Millisecond)
+
+	// 2. Subsequent legitimate WS dial + Frame 0 MUST succeed (not HTTP 429 e2ee_decrypt_rate_limited).
+	goodConn, resp, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		status := 0
+		if resp != nil {
+			status = resp.StatusCode
+		}
+		t.Fatalf("expected healthy dial after benign pre-Frame-0 disconnects, got status=%d err=%v", status, err)
+	}
+	defer goodConn.Close()
+	openRaw, _ := json.Marshal(WSOpenFrame{Path: "/gateway/events"})
+	frame0, err := Encrypt(key, openRaw, FrameAAD(devID, "ws-open"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := goodConn.WriteMessage(websocket.BinaryMessage, frame0); err != nil {
+		t.Fatal(err)
+	}
+	plain := append([]byte{byte(websocket.TextMessage)}, []byte("alive")...)
+	enc, err := Encrypt(key, plain, FrameAAD(devID, "ws-c2s"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := goodConn.WriteMessage(websocket.BinaryMessage, enc); err != nil {
+		t.Fatal(err)
+	}
+	_ = goodConn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, gotEnc, err := goodConn.ReadMessage()
+	if err != nil {
+		t.Fatalf("expected echo on healthy WS, got %v", err)
+	}
+	gotPlain, err := Decrypt(key, gotEnc, FrameAAD(devID, "ws-s2c"))
+	if err != nil || string(gotPlain[1:]) != "alive" {
+		t.Fatalf("unexpected echo: %q err=%v", string(gotPlain), err)
+	}
+}
+
+func TestHandleRPC_DecryptRateLimitReturnsRemainingRetryAfter(t *testing.T) {
+	key := make([]byte, KeySize)
+	for i := range key {
+		key[i] = byte(i + 53)
+	}
+	const devID = "dev-rpc-retry-after"
+
+	h := &Handler{
+		LookupKey: func(id string) ([]byte, bool) {
+			if id == devID {
+				return key, true
+			}
+			return nil, false
+		},
+		InnerHandler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}),
+		DecryptFailLimitPerMin: 2,
+	}
+
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/e2ee/rpc", bytes.NewReader([]byte("bad-cipher-1234567890")))
+		req.RemoteAddr = "203.0.113.77:9000"
+		req.Header.Set(HeaderDeviceID, devID)
+		rr := httptest.NewRecorder()
+		h.HandleRPC(rr, req)
+		if rr.Code != http.StatusUnauthorized {
+			t.Fatalf("fail %d: got %d, want 401", i+1, rr.Code)
+		}
+	}
+
+	// Simulate 35 seconds already elapsed inside the 60-second failure window.
+	h.decryptFailLimiter.mu.Lock()
+	for _, b := range h.decryptFailLimiter.buckets {
+		b.windowStart = time.Now().Add(-35 * time.Second)
+	}
+	h.decryptFailLimiter.mu.Unlock()
+
+	reqBlocked := httptest.NewRequest(http.MethodPost, "/api/v1/e2ee/rpc", bytes.NewReader([]byte("bad-cipher-1234567890")))
+	reqBlocked.RemoteAddr = "203.0.113.77:9001"
+	reqBlocked.Header.Set(HeaderDeviceID, devID)
+	rrBlocked := httptest.NewRecorder()
+	h.HandleRPC(rrBlocked, reqBlocked)
+	if rrBlocked.Code != http.StatusTooManyRequests {
+		t.Fatalf("got %d, want 429", rrBlocked.Code)
+	}
+	if gotErr := rrBlocked.Header().Get("X-Mgy-Error"); gotErr != "e2ee_decrypt_rate_limited" {
+		t.Fatalf("X-Mgy-Error = %q, want e2ee_decrypt_rate_limited", gotErr)
+	}
+	retrySec, err := strconv.Atoi(rrBlocked.Header().Get("Retry-After"))
+	if err != nil || retrySec < 20 || retrySec > 26 {
+		t.Fatalf("Retry-After = %q (parsed=%d err=%v), want remaining ~25s (20..26)", rrBlocked.Header().Get("Retry-After"), retrySec, err)
 	}
 }

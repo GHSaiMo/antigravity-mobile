@@ -1238,8 +1238,21 @@ async function connectStreamWs(cascadeId, opts = {}) {
     ws.onclose = (ev) => {
       if (activeWs !== ws) return;
       activeWs = null;
-      if (ev && ev.code === 4401) {
-        // Explicit E2EE unauthenticated fail-closed: stop any polling/reconnect timers.
+      const closeReason = String(ev?.reason || "").trim().toLowerCase();
+      const isAuthStop =
+        ev &&
+        (ev.code === 4401 ||
+          ev.code === 4001 ||
+          ev.code === 4003 ||
+          (ev.code === 1008 &&
+            (closeReason === "e2ee_open_decrypt_failed" ||
+              closeReason === "e2ee_decrypt_failed" ||
+              closeReason === "device_revoked" ||
+              closeReason === "devices_cleared" ||
+              closeReason === "invalid_auth" ||
+              closeReason === "missing_auth")));
+      if (isAuthStop) {
+        // Explicit E2EE unauthenticated / key-mismatch fail-closed: stop any polling/reconnect timers.
         if (pollTimer) {
           clearInterval(pollTimer);
           pollTimer = null;
@@ -1251,8 +1264,20 @@ async function connectStreamWs(cascadeId, opts = {}) {
         return;
       }
       if (activeCascadeId === cascadeId) {
-        fallbackToHttpPolling(cascadeId);
-        const delay = Math.min(1000 * Math.pow(1.5, wsReconnectAttempts), 15000);
+        let minDelayMs = 0;
+        const isDecryptRateLimited =
+          ev && ev.code === 4429 && closeReason.startsWith("e2ee_decrypt_rate_limited:");
+        if (isDecryptRateLimited) {
+          const parsedSec = parseInt(closeReason.slice("e2ee_decrypt_rate_limited:".length), 10);
+          minDelayMs = Math.min(Math.max(Number.isFinite(parsedSec) && parsedSec > 0 ? parsedSec : 60, 1), 120) * 1000;
+          if (pollTimer) {
+            clearInterval(pollTimer);
+            pollTimer = null;
+          }
+        } else {
+          fallbackToHttpPolling(cascadeId);
+        }
+        const delay = Math.max(Math.min(1000 * Math.pow(1.5, wsReconnectAttempts), 15000), minDelayMs);
         wsReconnectAttempts++;
         if (wsReconnectTimer) {
           clearTimeout(wsReconnectTimer);

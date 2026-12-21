@@ -619,4 +619,51 @@ class ErrorDiagnosticsTest {
             L10n.setLanguagePreference(prevPref)
         }
     }
+
+    @Test
+    fun `e2ee_decrypt_rate_limited 429 never maps to model quota and shows E2EE temporary protection across locales`() {
+        val prevPref = L10n.getLanguagePreference()
+        try {
+            L10n.setLanguagePreference("zh-Hans")
+            val resp = fakeResponse(429, """{"error":"e2ee_decrypt_rate_limited"}""", "e2ee_decrypt_rate_limited")
+            val formatted = ErrorDiagnostics.formatHttpResponseError(resp)
+            assertTrue("Formatted banner should show E2EE protection title, got: $formatted", formatted.contains("端到端加密触发临时保护"))
+            assertFalse("Formatted banner must never blame model quota: $formatted", formatted.contains("模型额度受限"))
+
+            val guide = ErrorDiagnostics.diagnose(formatted)
+            assertEquals(ErrorCategory.RATE_LIMITED, guide.category)
+            assertEquals(ErrorSeverity.WARNING, guide.severity)
+            assertEquals("端到端加密触发临时保护", guide.title)
+            assertTrue(guide.summary.contains("非模型额度受限"))
+            assertEquals(ErrorSuggestedAction.OPEN_SETTINGS, guide.primaryAction)
+            assertEquals(ErrorSuggestedAction.RETRY, guide.secondaryAction)
+            assertTrue(guide.showsLinkDiagnostics)
+            assertTrue(guide.checks.any { it.contains("60 秒") })
+            assertTrue(guide.checks.any { it.contains("mgy pair") })
+
+            val report = ErrorDiagnostics.formatReport(guide, emptyList())
+            assertTrue(report.contains("NOT an upstream model quota"))
+            assertTrue(report.contains("mgy pair"))
+            assertFalse(report.contains("instead of changing gateway pairing config"))
+
+            L10n.setLanguagePreference("en")
+            val enGuide = ErrorDiagnostics.diagnose(429, "e2ee_decrypt_rate_limited", "e2ee_decrypt_rate_limited")
+            assertEquals("E2EE temporary protection triggered", enGuide.title)
+            assertTrue(enGuide.summary.contains("not a model quota limit", ignoreCase = true))
+            assertTrue(enGuide.checks.any { it.contains("mgy pair") })
+
+            // e2ee_open_decrypt_failed maps to AUTH_EXPIRED
+            val openFailGuide = ErrorDiagnostics.diagnose(1008, "e2ee_open_decrypt_failed", "e2ee_open_decrypt_failed")
+            assertEquals(ErrorCategory.AUTH_EXPIRED, openFailGuide.category)
+
+            // e2ee_rpc_busy and ws_handshake_busy map to transient channel busy rather than model quota
+            for (busyCode in listOf("e2ee_rpc_busy", "ws_handshake_busy")) {
+                val busyGuide = ErrorDiagnostics.diagnose(429, busyCode, busyCode)
+                assertEquals(ErrorCategory.RATE_LIMITED, busyGuide.category)
+                assertEquals("Relay channel busy", busyGuide.title)
+            }
+        } finally {
+            L10n.setLanguagePreference(prevPref)
+        }
+    }
 }

@@ -749,8 +749,8 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 		writeE2EEError(w, http.StatusUnauthorized, "unknown_e2ee_device")
 		return
 	}
-	if !h.allowDecryptAttempt(r, deviceID) {
-		w.Header().Set("Retry-After", "60")
+	if allowed, retryAfterSec := h.allowDecryptAttemptWithRetryAfter(r, deviceID); !allowed {
+		w.Header().Set("Retry-After", strconv.Itoa(retryAfterSec))
 		writeE2EEError(w, http.StatusTooManyRequests, "e2ee_decrypt_rate_limited")
 		return
 	}
