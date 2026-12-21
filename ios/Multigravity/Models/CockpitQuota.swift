@@ -663,9 +663,14 @@ public struct CockpitQuotaBucket: Codable, Sendable {
         pattern: #"(?:<)?(\d+)\s*([dhm])\b"#
     )
     private nonisolated static let paceDateLock = NSLock()
+    private nonisolated(unsafe) static let paceIsoFracFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
     private nonisolated(unsafe) static let paceIsoFormatter: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
-        f.formatOptions = [.withFullDate, .withTime, .withColonSeparatorInTime]
+        f.formatOptions = [.withInternetDateTime]
         return f
     }()
     private nonisolated static let paceFallbackFormatter: DateFormatter = {
@@ -678,11 +683,13 @@ public struct CockpitQuotaBucket: Codable, Sendable {
 
     public func calculateWeeklyPace(totalWindowHours: Double = 168.0) -> WeeklyPaceInfo? {
         guard let rt = resetTime?.trimmingCharacters(in: .whitespacesAndNewlines), !rt.isEmpty else { return nil }
-        let cleanRt = rt.components(separatedBy: ".").first ?? rt
         Self.paceDateLock.lock()
-        let parsedDate = Self.paceIsoFormatter.date(from: cleanRt)
-            ?? Self.paceIsoFormatter.date(from: cleanRt + "Z")
-            ?? Self.paceFallbackFormatter.date(from: cleanRt)
+        let parsedDate: Date? = {
+            if let d = Self.paceIsoFracFormatter.date(from: rt) { return d }
+            if let d = Self.paceIsoFormatter.date(from: rt) { return d }
+            let cleanRt = rt.components(separatedBy: ".").first ?? rt
+            return Self.paceFallbackFormatter.date(from: cleanRt)
+        }()
         Self.paceDateLock.unlock()
         if let date = parsedDate {
             return evaluatePace(date: date, totalWindowHours: totalWindowHours)
