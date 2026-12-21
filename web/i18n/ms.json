@@ -3444,7 +3444,22 @@
     "立即发送（长按或 Ctrl/⌘+Enter 加入队列）": "Hantar segera (tekan lama atau Ctrl/⌘+Enter untuk masuk barisan)",
     "加入待发送队列（长按或 Ctrl/⌘+Enter 立即发送）": "Tambah ke barisan hantar (tekan lama atau Ctrl/⌘+Enter untuk hantar segera)",
     "立即发送（长按或 Ctrl/⌘+Shift+Enter 加入队列）": "Hantar segera (tekan lama atau Ctrl/⌘+Shift+Enter untuk masuk barisan)",
-    "加入待发送队列（长按或 Ctrl/⌘+Shift+Enter 立即发送）": "Tambah ke barisan hantar (tekan lama atau Ctrl/⌘+Shift+Enter untuk hantar segera)"
+    "加入待发送队列（长按或 Ctrl/⌘+Shift+Enter 立即发送）": "Tambah ke barisan hantar (tekan lama atau Ctrl/⌘+Shift+Enter untuk hantar segera)",
+    "{n} 秒": "{n} saat",
+    "{m} 分 {s} 秒": "{m} min {s} saat",
+    "{m} 分": "{m} min",
+    "{h} 小时 {m} 分": "{h} jam {m} min",
+    "排队中": "Dalam giliran",
+    "已通过": "Lulus",
+    "已结束 {done}/{total} 个步骤": "{done}/{total} langkah selesai",
+    "本仓库新 CI 自动通知": "Notifikasi automatik CI baharu dalam repo ini",
+    "在 GitHub 打开": "Buka di GitHub",
+    "隐藏此卡片": "Sembunyikan kad ini",
+    "查看失败日志": "Lihat Log Kegagalan",
+    "已开启通知": "Notifikasi Hidup",
+    "开启通知": "Hidupkan Notifikasi",
+    "CI 设置": "Tetapan CI",
+    "切换 Job": "Tukar Job"
   },
   "rules": [
     [

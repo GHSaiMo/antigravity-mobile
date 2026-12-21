@@ -1529,6 +1529,8 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 			path == "/gateway/git/branches" ||
 			path == "/gateway/git/checkout" ||
 			path == "/gateway/git/discard" ||
+			path == "/gateway/github/actions/runs" ||
+			path == "/gateway/github/actions/watch" ||
 			path == "/gateway/search/code" ||
 			path == "/gateway/search/files" ||
 			path == "/gateway/hooks" ||

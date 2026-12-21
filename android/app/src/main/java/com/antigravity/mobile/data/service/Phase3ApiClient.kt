@@ -842,6 +842,43 @@ suspend fun ApiClient.fetchGitHubPullRequests(urls: List<String>): Result<List<G
     }
 }
 
+suspend fun ApiClient.fetchGitHubActionsRuns(
+    cascadeId: String,
+    urls: List<String> = emptyList(),
+    refresh: Boolean = false
+): Result<List<CIRunItem>> {
+    val payload = buildJsonObject {
+        put("cascadeId", cascadeId)
+        put("refresh", refresh)
+        if (urls.isNotEmpty()) {
+            putJsonArray("urls") { urls.forEach { add(JsonPrimitive(it)) } }
+        }
+    }
+    return p3PostJson("/gateway/github/actions/runs", payload).mapCatching { body ->
+        json.decodeFromString<GitHubActionsRunsResponse>(body).runs
+    }
+}
+
+suspend fun ApiClient.toggleGitHubActionsWatch(
+    run: CIRunItem,
+    cascadeId: String,
+    enabled: Boolean? = null,
+    autoWatchRepo: Boolean? = null
+): Result<GitHubActionsWatchResponse> {
+    val payload = buildJsonObject {
+        put("host", run.normalizedHost)
+        put("owner", run.owner)
+        put("repo", run.repo)
+        put("runId", run.runId)
+        put("cascadeId", cascadeId)
+        if (enabled != null) put("enabled", enabled)
+        if (autoWatchRepo != null) put("autoWatchRepo", autoWatchRepo)
+    }
+    return p3PostJson("/gateway/github/actions/watch", payload).mapCatching { body ->
+        json.decodeFromString<GitHubActionsWatchResponse>(body)
+    }
+}
+
 suspend fun ApiClient.startBtwSideQuestion(
     parentCascadeId: String,
     question: String,

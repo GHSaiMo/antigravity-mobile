@@ -695,6 +695,58 @@ extension APIClient {
         return res.pullRequests ?? []
     }
 
+    // MARK: - GitHub Actions CI Runs & Watch Subscription
+
+    public func fetchGitHubActionsRuns(
+        cascadeId: String,
+        urls: [String] = [],
+        refresh: Bool = false,
+        baseURL: URL
+    ) async throws -> [CIRunItem] {
+        var payload: [String: JSONValue] = [
+            "cascadeId": .string(cascadeId),
+            "refresh": .bool(refresh)
+        ]
+        if !urls.isEmpty {
+            payload["urls"] = .array(urls.map { .string($0) })
+        }
+        let res: GitHubActionsRunsResponse = try await p3PostJSON(
+            path: "gateway/github/actions/runs",
+            payload: payload,
+            baseURL: baseURL,
+            timeout: 12
+        )
+        return res.runs ?? []
+    }
+
+    public func toggleGitHubActionsWatch(
+        run: CIRunItem,
+        cascadeId: String,
+        enabled: Bool? = nil,
+        autoWatchRepo: Bool? = nil,
+        baseURL: URL
+    ) async throws -> GitHubActionsWatchResponse {
+        var payload: [String: JSONValue] = [
+            "host": .string(run.normalizedHost),
+            "owner": .string(run.owner),
+            "repo": .string(run.repo),
+            "runId": .int(Int(run.runId)),
+            "cascadeId": .string(cascadeId)
+        ]
+        if let enabled {
+            payload["enabled"] = .bool(enabled)
+        }
+        if let autoWatchRepo {
+            payload["autoWatchRepo"] = .bool(autoWatchRepo)
+        }
+        return try await p3PostJSON(
+            path: "gateway/github/actions/watch",
+            payload: payload,
+            baseURL: baseURL,
+            timeout: 10
+        )
+    }
+
     // MARK: - /btw Side Questions
 
     private struct BtwStartRequest: Encodable {

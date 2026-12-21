@@ -882,6 +882,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		LiveTextTranslations:    liveTranslations,
 		IsScheduledTask:         details.IsScheduledTask,
 		IsCloud:                 p.IsCloudCascade(cascadeID),
+		CIRuns:                  p.cachedCIRunsForCascade(&details),
 	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

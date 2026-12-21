@@ -589,6 +589,7 @@ type CascadeMessagesResponse struct {
 	LiveTextTranslations map[string]string      `json:"liveTextTranslations,omitempty"`
 	IsScheduledTask      bool                   `json:"isScheduledTask,omitempty"`
 	IsCloud              bool                   `json:"isCloud,omitempty"`
+	CIRuns               []CIRunItem            `json:"ciRuns,omitempty"`
 }
 
 type TrajectoryMediaItem struct {

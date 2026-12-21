@@ -474,6 +474,10 @@ extension ChatViewModel {
             if self.sideQuestions != incomingSides {
                 self.sideQuestions = incomingSides
             }
+            let incomingCIRuns = result.ciRuns ?? []
+            if self.ciRuns != incomingCIRuns {
+                self.ciRuns = incomingCIRuns
+            }
             
             if let outline = result.turnOutline {
                 if self.turnOutline != outline {

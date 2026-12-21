@@ -345,6 +345,10 @@ extension ChatViewModel {
         if self.sideQuestions != incomingSides {
             self.sideQuestions = incomingSides
         }
+        let incomingCIRuns = payload.ciRuns ?? []
+        if self.ciRuns != incomingCIRuns {
+            self.ciRuns = incomingCIRuns
+        }
         
         if let title = payload.title?.trimmingCharacters(in: .whitespacesAndNewlines),
            !title.isEmpty, title != "未命名会话" {

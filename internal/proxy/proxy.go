@@ -386,6 +386,7 @@ type Proxy struct {
 	builtinPrimaryRejected atomic.Bool
 	lsModelResponseHook    func(ctx context.Context, prompt, modelEnum string) (string, error)
 	titleWriteHook         func(ctx context.Context, cascadeID, title string) error
+	ciActions              githubActionsState
 }
 
 const activeUserStatusTTL = 30 * time.Second
@@ -1178,6 +1179,12 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case r.URL.Path == "/gateway/github/pull-requests":
 		p.HandleGitHubPullRequests(w, r)
+		return
+	case r.URL.Path == "/gateway/github/actions/runs":
+		p.HandleGitHubActionsRuns(w, r)
+		return
+	case r.URL.Path == "/gateway/github/actions/watch":
+		p.HandleGitHubActionsWatch(w, r)
 		return
 	case r.URL.Path == "/gateway/btw/start",
 		r.URL.Path == "/gateway/btw/reply",

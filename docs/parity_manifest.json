@@ -797,6 +797,22 @@
       "android": "supported",
       "note": "Desktop Web has native Git panel."
     },
+    "/gateway/github/actions/runs": {
+      "category": "git",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Inline GitHub Actions CI live progress cards for mobile and Web PWA; Desktop Web relies on native IDE/terminal workflows."
+    },
+    "/gateway/github/actions/watch": {
+      "category": "git",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Background CI run completion notification subscription for mobile and Web PWA push channels."
+    },
     "/gateway/github/pull-requests": {
       "category": "git",
       "desktop_web": "native_upstream",

@@ -1209,6 +1209,7 @@ async function connectStreamWs(cascadeId, opts = {}) {
         }
 
         RunningTasksManager.syncFromServer(data.runningTasks);
+        if (window.CIRunsManager?.syncFromServer) window.CIRunsManager.syncFromServer(cascadeId, data.ciRuns || []);
         SubagentManager.sync(data);
         if (LocalQueueManager.queue.length > 0) LocalQueueManager.render();
         if (typeof SwarmManager !== "undefined") SwarmManager.sync(data);
@@ -1417,6 +1418,7 @@ async function loadChat(cascadeId, isBackgroundPoll = false) {
               LocalQueueManager.syncFromServer(null, info.messages);
             }
             RunningTasksManager.syncFromServer(info.runningTasks);
+            if (window.CIRunsManager?.syncFromServer) window.CIRunsManager.syncFromServer(cascadeId, info.ciRuns || []);
             SubagentManager.sync(info);
             if (window.Phase3?.syncStreamData) window.Phase3.syncStreamData(info);
             window.V233?.syncBranchState?.(cascadeId, info);

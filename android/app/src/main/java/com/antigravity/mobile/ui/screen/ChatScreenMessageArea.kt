@@ -231,6 +231,7 @@ import com.antigravity.mobile.ui.viewmodel.setConversationPermissionMode
 import com.antigravity.mobile.ui.viewmodel.setPermissionPreset
 import com.antigravity.mobile.ui.components.BranchOriginBanner
 import com.antigravity.mobile.ui.components.BranchForkDivider
+import com.antigravity.mobile.ui.components.CIWorkflowCard
 import com.antigravity.mobile.ui.components.DraftConflictBanner
 import com.antigravity.mobile.ui.components.GuestShareControlBar
 import com.antigravity.mobile.ui.components.GuestShareStartDivider
@@ -1112,6 +1113,25 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                                 bodyScale = com.antigravity.mobile.data.service.PreferencesManager.bodyScaleFactor(fontSizeScaleSetting)
                                             )
                                         }
+                                    }
+                                }
+
+                                // Inline GitHub Actions CI Progress Cards
+                                val visibleCIRuns = uiState.ciRuns.filter { it.stableKey !in uiState.hiddenCIRunKeys }
+                                if (visibleCIRuns.isNotEmpty()) {
+                                    items(
+                                        items = visibleCIRuns,
+                                        key = { "ci_run_${it.stableKey}" },
+                                        contentType = { "ci_workflow_card" }
+                                    ) { ciRun ->
+                                        CIWorkflowCard(
+                                            run = ciRun,
+                                            onRefresh = { viewModel.refreshCIRun(ciRun) },
+                                            onToggleWatch = { enabled -> viewModel.toggleCIWatch(ciRun, enabled = enabled) },
+                                            onToggleAutoWatchRepo = { autoWatch -> viewModel.toggleCIWatch(ciRun, autoWatchRepo = autoWatch) },
+                                            onHide = { viewModel.hideCIRun(ciRun) },
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                                        )
                                     }
                                 }
 

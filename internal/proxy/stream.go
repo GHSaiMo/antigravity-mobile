@@ -100,6 +100,7 @@ type StreamUpdatePayload struct {
 	IsScheduledTask         bool                   `json:"isScheduledTask,omitempty"`
 	IsCloud                 bool                   `json:"isCloud,omitempty"`
 	GuestShare              *GuestShareStreamMeta  `json:"guestShare,omitempty"`
+	CIRuns                  []CIRunItem            `json:"ciRuns,omitempty"`
 
 	// Delta framing, only set for clients that connect with delta=1 (see streamDeltaState).
 	Delta      bool     `json:"delta,omitempty"`
@@ -253,6 +254,9 @@ func (p *StreamUpdatePayload) FingerprintWithStepLightHashes(stepLightHashes []u
 			p.GuestShare.GuestTurnCount,
 			p.GuestShare.ActiveConns,
 		)
+	}
+	if len(p.CIRuns) > 0 {
+		tpKey += "|ci:" + ciRunsSliceFingerprint(p.CIRuns)
 	}
 	if len(p.Steps) == 0 {
 		return fmt.Sprintf("%s:%t:%s:%t:%t:%t:%t:%t:%d:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s", p.Status, p.HasError, msgsKey, p.CanProceed, p.ProceedDismissed, p.ErrorDismissed, p.InteractionDismissed, p.AttentionDismissed, p.AttentionRev, piKey, queuedKey, tasksKey, p.ActiveModel, p.DesktopActiveModel, p.Title, swarmKey, cmKey, sugKey, tpKey)
@@ -914,6 +918,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			ActivePlan:              details.ActivePlan,
 			IsScheduledTask:         details.IsScheduledTask,
 			IsCloud:                 snap.isCloud,
+			CIRuns:                  p.cachedCIRunsForCascade(details),
 		}
 
 		stepsOffsetShifted := false

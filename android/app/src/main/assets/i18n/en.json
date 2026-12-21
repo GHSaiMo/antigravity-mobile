@@ -3536,5 +3536,20 @@
   "快捷操作：运行中长按发送键可直接加入队列，无需修改此设置": "Shortcut: Long-press Send while running to add to queue without changing this setting",
   "加入队列，长按立即发送": "Add to queue, long-press to send immediately",
   "立即发送，长按加入队列": "Send immediately, long-press to add to queue",
-  "加入队列": "Add to Queue"
+  "加入队列": "Add to Queue",
+  "{n} 秒": "{n}s",
+  "{m} 分 {s} 秒": "{m}m {s}s",
+  "{m} 分": "{m}m",
+  "{h} 小时 {m} 分": "{h}h {m}m",
+  "排队中": "Queued",
+  "已通过": "Passed",
+  "已结束 {done}/{total} 个步骤": "{done}/{total} steps done",
+  "本仓库新 CI 自动通知": "Auto-notify new CI in this repo",
+  "在 GitHub 打开": "Open on GitHub",
+  "隐藏此卡片": "Hide this card",
+  "查看失败日志": "View Failure Logs",
+  "已开启通知": "Notifications On",
+  "开启通知": "Notify Me",
+  "CI 设置": "CI Settings",
+  "切换 Job": "Switch Job"
 }

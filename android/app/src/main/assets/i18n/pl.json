@@ -3536,5 +3536,20 @@
   "快捷操作：运行中长按发送键可直接加入队列，无需修改此设置": "Skrót: Przytrzymaj Wyślij podczas działania, aby dodać do kolejki bez zmiany tego ustawienia",
   "加入队列，长按立即发送": "Dodaj do kolejki, przytrzymaj, aby wysłać od razu",
   "立即发送，长按加入队列": "Wyślij od razu, przytrzymaj, aby dodać do kolejki",
-  "加入队列": "Dodaj do kolejki"
+  "加入队列": "Dodaj do kolejki",
+  "{n} 秒": "{n} s",
+  "{m} 分 {s} 秒": "{m} min {s} s",
+  "{m} 分": "{m} min",
+  "{h} 小时 {m} 分": "{h} godz. {m} min",
+  "排队中": "W kolejce",
+  "已通过": "Zaliczono",
+  "已结束 {done}/{total} 个步骤": "Ukończono {done}/{total} kroków",
+  "本仓库新 CI 自动通知": "Automatycznie powiadamiaj o nowych CI w tym repo",
+  "在 GitHub 打开": "Otwórz na GitHubie",
+  "隐藏此卡片": "Ukryj tę kartę",
+  "查看失败日志": "Zobacz logi błędu",
+  "已开启通知": "Powiadomienia wł.",
+  "开启通知": "Powiadom mnie",
+  "CI 设置": "Ustawienia CI",
+  "切换 Job": "Zmień zadanie"
 }

@@ -19,6 +19,8 @@ import com.antigravity.mobile.data.service.LiveActivityNotificationManager
 import com.antigravity.mobile.data.service.PreferencesManager
 import com.antigravity.mobile.data.service.RemoteDraftUpdate
 import com.antigravity.mobile.data.service.StreamWebSocketClient
+import com.antigravity.mobile.data.service.fetchGitHubActionsRuns
+import com.antigravity.mobile.data.service.toggleGitHubActionsWatch
 import com.antigravity.mobile.ui.components.ImageViewerData
 import com.antigravity.mobile.ui.components.ImageViewerItem
 import kotlinx.coroutines.Dispatchers
@@ -211,6 +213,8 @@ data class ChatUiState(
     val isUpdatingTrust: Boolean = false,
     val branchOrigin: SideQuestionOrigin? = null,
     val sideQuestions: List<SideQuestionCardItem> = emptyList(),
+    val ciRuns: List<CIRunItem> = emptyList(),
+    val hiddenCIRunKeys: Set<String> = emptySet(),
     val isStartingBtw: Boolean = false,
     val isPromotingSideQuestion: Boolean = false,
     val isScheduledTask: Boolean = false,
@@ -1149,6 +1153,58 @@ class ChatViewModel(
         onStatusUpdate: (String) -> Unit
     ): com.antigravity.mobile.data.service.UpstreamLaunchOutcome {
         return apiClient.launchUpstreamAndWait(targetHint, onStatusUpdate)
+    }
+
+    suspend fun refreshCIRun(run: CIRunItem) {
+        val cid = _uiState.value.cascadeId
+        if (cid.isBlank() || cid.startsWith("local_draft_") || cid.startsWith("draft_")) return
+        val urls = run.url.takeIf { it.isNotBlank() }?.let { listOf(it) } ?: emptyList()
+        apiClient.fetchGitHubActionsRuns(cascadeId = cid, urls = urls, refresh = true).onSuccess { runs ->
+            if (_uiState.value.cascadeId != cid || runs.isEmpty()) return@onSuccess
+            _uiState.update { state ->
+                val byKey = runs.associateBy { it.stableKey }
+                val existingKeys = state.ciRuns.map { it.stableKey }.toSet()
+                val merged = state.ciRuns.map { existing -> byKey[existing.stableKey] ?: existing } +
+                    runs.filter { it.stableKey !in existingKeys }
+                state.copy(ciRuns = merged)
+            }
+        }
+    }
+
+    suspend fun toggleCIWatch(run: CIRunItem, enabled: Boolean? = null, autoWatchRepo: Boolean? = null) {
+        val cid = _uiState.value.cascadeId
+        if (cid.isBlank() || cid.startsWith("local_draft_") || cid.startsWith("draft_")) return
+        apiClient.toggleGitHubActionsWatch(
+            run = run,
+            cascadeId = cid,
+            enabled = enabled,
+            autoWatchRepo = autoWatchRepo
+        ).onSuccess { resp ->
+            if (_uiState.value.cascadeId != cid) return@onSuccess
+            _uiState.update { state ->
+                val updated = state.ciRuns.map { item ->
+                    var next = item
+                    if (item.stableKey == run.stableKey && resp.watching != null) {
+                        next = next.copy(watching = resp.watching)
+                    }
+                    if (resp.autoWatchRepo != null &&
+                        item.normalizedHost == run.normalizedHost &&
+                        item.owner.equals(run.owner, ignoreCase = true) &&
+                        item.repo.equals(run.repo, ignoreCase = true)
+                    ) {
+                        next = next.copy(autoWatchRepo = resp.autoWatchRepo)
+                    }
+                    next
+                }
+                state.copy(ciRuns = updated)
+            }
+        }
+    }
+
+    fun hideCIRun(run: CIRunItem) {
+        _uiState.update { state ->
+            state.copy(hiddenCIRunKeys = state.hiddenCIRunKeys + run.stableKey)
+        }
     }
 
     override fun onCleared() {

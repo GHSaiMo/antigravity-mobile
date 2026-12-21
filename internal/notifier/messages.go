@@ -865,3 +865,135 @@ func msgRedactedLiveActivityHighRiskFor(lang string) string {
 		"Kelulusan berisiko tinggi diperlukan",
 	)
 }
+
+func msgTitleCIRunSuccessFor(lang string) string {
+	return i18n.T20For(i18n.ResolveLang(lang),
+		"✅ GitHub CI 已通过",
+		"✅ GitHub CI 已通過",
+		"✅ GitHub CI Passed",
+		"✅ GitHub CI が成功しました",
+		"✅ GitHub CI Başarılı",
+		"✅ GitHub CI đã thành công",
+		"✅ GitHub CI 통과",
+		"✅ GitHub CI aprovado",
+		"✅ GitHub CI пройден",
+		"✅ GitHub CI superado",
+		"✅ GitHub CI erfolgreich",
+		"✅ GitHub CI réussi",
+		"✅ GitHub CI Berhasil",
+		"✅ GitHub CI ผ่านแล้ว",
+		"✅ GitHub CI superato",
+		"✅ GitHub CI zakończony sukcesem",
+		"✅ نجح GitHub CI",
+		"✅ GitHub CI успішно пройдено",
+		"✅ GitHub CI עבר בהצלחה",
+		"✅ GitHub CI Berjaya",
+	)
+}
+
+func msgTitleCIRunFailedFor(lang string) string {
+	return i18n.T20For(i18n.ResolveLang(lang),
+		"❌ GitHub CI 执行失败",
+		"❌ GitHub CI 執行失敗",
+		"❌ GitHub CI Failed",
+		"❌ GitHub CI が失敗しました",
+		"❌ GitHub CI Başarısız",
+		"❌ GitHub CI thất bại",
+		"❌ GitHub CI 실패",
+		"❌ Falha no GitHub CI",
+		"❌ Ошибка GitHub CI",
+		"❌ Error en GitHub CI",
+		"❌ GitHub CI fehlgeschlagen",
+		"❌ Échec de GitHub CI",
+		"❌ GitHub CI Gagal",
+		"❌ GitHub CI ล้มเหลว",
+		"❌ GitHub CI non riuscito",
+		"❌ GitHub CI nie powiódł się",
+		"❌ فشل GitHub CI",
+		"❌ Помилка GitHub CI",
+		"❌ GitHub CI נכשל",
+		"❌ GitHub CI Gagal",
+	)
+}
+
+func msgTitleCIRunCompletedFor(lang string) string {
+	return i18n.T20For(i18n.ResolveLang(lang),
+		"ℹ️ GitHub CI 已结束",
+		"ℹ️ GitHub CI 已結束",
+		"ℹ️ GitHub CI Finished",
+		"ℹ️ GitHub CI が終了しました",
+		"ℹ️ GitHub CI Tamamlandı",
+		"ℹ️ GitHub CI đã kết thúc",
+		"ℹ️ GitHub CI 종료",
+		"ℹ️ GitHub CI finalizado",
+		"ℹ️ GitHub CI завершён",
+		"ℹ️ GitHub CI finalizado",
+		"ℹ️ GitHub CI beendet",
+		"ℹ️ GitHub CI terminé",
+		"ℹ️ GitHub CI Selesai",
+		"ℹ️ GitHub CI สิ้นสุดแล้ว",
+		"ℹ️ GitHub CI terminato",
+		"ℹ️ GitHub CI zakończony",
+		"ℹ️ انتهى GitHub CI",
+		"ℹ️ GitHub CI завершено",
+		"ℹ️ GitHub CI הסתיים",
+		"ℹ️ GitHub CI Selesai",
+	)
+}
+
+func msgBodyCIRunFor(lang, workflow, repo, branch, detail string) string {
+	summary := fmt.Sprintf("%s (%s · %s)", workflow, repo, branch)
+	if detail != "" {
+		summary = fmt.Sprintf("%s — %s", summary, detail)
+	}
+	return summary
+}
+
+func msgRedactedCIRunBodyFor(lang, conclusion string) string {
+	if conclusion == "failure" || conclusion == "timed_out" {
+		return i18n.T20For(i18n.ResolveLang(lang),
+			"您订阅的 GitHub Actions 构建失败，请打开 Multigravity 查看日志。",
+			"您訂閱的 GitHub Actions 建置失敗，請開啟 Multigravity 查看日誌。",
+			"Your watched GitHub Actions workflow failed. Open Multigravity to inspect.",
+			"監視中の GitHub Actions ワークフローが失敗しました。Multigravity で確認してください。",
+			"Takip ettiğiniz GitHub Actions iş akışı başarısız oldu. İncelemek için Multigravity'yi açın.",
+			"Quy trình GitHub Actions bạn theo dõi đã thất bại. Mở Multigravity để xem chi tiết.",
+			"구독 중인 GitHub Actions 워크플로가 실패했습니다. Multigravity에서 확인하세요.",
+			"O workflow do GitHub Actions monitorado falhou. Abra o Multigravity para ver.",
+			"Отслеживаемый workflow GitHub Actions завершился с ошибкой. Откройте Multigravity.",
+			"El flujo de GitHub Actions que sigues falló. Abre Multigravity para revisarlo.",
+			"Dein beobachteter GitHub-Actions-Workflow ist fehlgeschlagen. Öffne Multigravity.",
+			"Le workflow GitHub Actions suivi a échoué. Ouvrez Multigravity pour vérifier.",
+			"Workflow GitHub Actions yang dipantau gagal. Buka Multigravity untuk memeriksa.",
+			"เวิร์กโฟลว์ GitHub Actions ที่ติดตามล้มเหลว เปิด Multigravity เพื่อตรวจสอบ",
+			"Il workflow GitHub Actions monitorato non è riuscito. Apri Multigravity.",
+			"Obserwowany workflow GitHub Actions nie powiódł się. Otwórz Multigravity.",
+			"فشل سير عمل GitHub Actions المتابع. افتح Multigravity للمعاينة.",
+			"Відстежуваний workflow GitHub Actions завершився помилкою. Відкрийте Multigravity.",
+			"תהליך ה-GitHub Actions במעקב נכשל. פתח את Multigravity לבדיקה.",
+			"Aliran kerja GitHub Actions yang dipantau gagal. Buka Multigravity untuk semakan.",
+		)
+	}
+	return i18n.T20For(i18n.ResolveLang(lang),
+		"您订阅的 GitHub Actions 构建已完成，请打开 Multigravity 查看结果。",
+		"您訂閱的 GitHub Actions 建置已完成，請開啟 Multigravity 查看結果。",
+		"Your watched GitHub Actions workflow finished. Open Multigravity to inspect.",
+		"監視中の GitHub Actions ワークフローが完了しました。Multigravity で確認してください。",
+		"Takip ettiğiniz GitHub Actions iş akışı tamamlandı. İncelemek için Multigravity'yi açın.",
+		"Quy trình GitHub Actions bạn theo dõi đã hoàn tất. Mở Multigravity để xem kết quả.",
+		"구독 중인 GitHub Actions 워크플로가 완료되었습니다. Multigravity에서 확인하세요.",
+		"O workflow do GitHub Actions monitorado foi concluído. Abra o Multigravity.",
+		"Отслеживаемый workflow GitHub Actions завершён. Откройте Multigravity.",
+		"El flujo de GitHub Actions que sigues finalizó. Abre Multigravity para verlo.",
+		"Dein beobachteter GitHub-Actions-Workflow wurde abgeschlossen. Öffne Multigravity.",
+		"Le workflow GitHub Actions suivi est terminé. Ouvrez Multigravity.",
+		"Workflow GitHub Actions yang dipantau telah selesai. Buka Multigravity.",
+		"เวิร์กโฟลว์ GitHub Actions ที่ติดตามเสร็จสิ้นแล้ว เปิด Multigravity เพื่อดูผลลัพธ์",
+		"Il workflow GitHub Actions monitorato è terminato. Apri Multigravity.",
+		"Obserwowany workflow GitHub Actions został zakończony. Otwórz Multigravity.",
+		"اكتمل سير عمل GitHub Actions المتابع. افتح Multigravity للاطلاع.",
+		"Відстежуваний workflow GitHub Actions завершено. Відкрийте Multigravity.",
+		"תהליך ה-GitHub Actions במעקב הושלם. פתח את Multigravity לצפייה.",
+		"Aliran kerja GitHub Actions yang dipantau selesai. Buka Multigravity untuk hasil.",
+	)
+}

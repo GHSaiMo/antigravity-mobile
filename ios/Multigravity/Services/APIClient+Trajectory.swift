@@ -144,7 +144,8 @@ extension APIClient {
             activePlan: decoded.activePlan,
             branchOrigin: decoded.branchOrigin,
             sideQuestions: decoded.sideQuestions,
-            isScheduledTask: decoded.isScheduledTask
+            isScheduledTask: decoded.isScheduledTask,
+            ciRuns: decoded.ciRuns
         )
     }
 

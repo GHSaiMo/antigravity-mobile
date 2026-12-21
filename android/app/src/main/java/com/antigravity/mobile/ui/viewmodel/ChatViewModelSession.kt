@@ -996,6 +996,7 @@ internal fun ChatViewModel.initSession(
                         activePlan = payload.activePlan,
                         branchOrigin = payload.branchOrigin ?: if (payload.totalSteps > 0 || mergedMsgs.isNotEmpty()) null else _uiState.value.branchOrigin,
                         sideQuestions = payload.sideQuestions.orEmpty(),
+                        ciRuns = payload.ciRuns.orEmpty(),
                         isScheduledTask = payload.isScheduledTask || _uiState.value.isScheduledTask
                     )
 
@@ -1499,6 +1500,7 @@ internal fun ChatViewModel.ensureWebSocketObserving() {
                     activePlan = payload.activePlan,
                     branchOrigin = payload.branchOrigin ?: if (payload.totalSteps > 0 || msgs.isNotEmpty()) null else _uiState.value.branchOrigin,
                     sideQuestions = payload.sideQuestions.orEmpty(),
+                    ciRuns = payload.ciRuns.orEmpty(),
                     isScheduledTask = payload.isScheduledTask || _uiState.value.isScheduledTask
                 )
                 if (wasSyncVisible) {
@@ -1659,6 +1661,7 @@ internal fun ChatViewModel.refresh(onComplete: (() -> Unit)? = null) {
                             activePlan = payload.activePlan,
                             branchOrigin = payload.branchOrigin ?: if (payload.totalSteps > 0 || msgs.isNotEmpty()) null else _uiState.value.branchOrigin,
                             sideQuestions = payload.sideQuestions.orEmpty(),
+                            ciRuns = payload.ciRuns.orEmpty(),
                             isScheduledTask = payload.isScheduledTask || _uiState.value.isScheduledTask
                         )
                         if (wasSyncVisible) {

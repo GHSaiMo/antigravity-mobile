@@ -185,6 +185,7 @@ function renderMessages(steps, isRunning = false, options = null) {
     // Incremental diffing for live streaming updates within the same active session
     const currentChildIds = new Set(items.map(it => it.id));
     currentChildIds.add("agent-thinking-indicator");
+    currentChildIds.add("mgy-ci-runs-container");
     currentChildIds.add("mgy-share-anchor-divider");
     if (hasEarlierBanner) currentChildIds.add("load-earlier-steps-banner");
 
@@ -400,8 +401,9 @@ function renderMessages(steps, isRunning = false, options = null) {
         }
 
         const expectedAtI = streamEl.children[i + childIdxOffset];
+        const ciAnchor = document.getElementById("mgy-ci-runs-container");
         const indicator = document.getElementById("agent-thinking-indicator");
-        const refNode = expectedAtI || indicator || null;
+        const refNode = expectedAtI || ciAnchor || indicator || null;
         streamEl.insertBefore(newEl, refNode);
         hasDOMChanges = true;
         changedEls.push(newEl);
@@ -432,6 +434,7 @@ function renderMessages(steps, isRunning = false, options = null) {
     }
   }
   syncFocusElapsedTimers();
+  if (window.CIRunsManager?.mountInStream) window.CIRunsManager.mountInStream(streamEl);
 
   // Hydrate Mermaid, <agent-embed> & PR pills only within changed nodes (not the whole streamEl)
   if (hasDOMChanges || isSessionSwitch) {

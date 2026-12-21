@@ -3444,7 +3444,22 @@
     "立即发送（长按或 Ctrl/⌘+Enter 加入队列）": "Sofort senden (gedrückt halten oder Ctrl/⌘+Enter für Warteschlange)",
     "加入待发送队列（长按或 Ctrl/⌘+Enter 立即发送）": "Zur Warteschlange hinzufügen (gedrückt halten oder Ctrl/⌘+Enter zum sofortigen Senden)",
     "立即发送（长按或 Ctrl/⌘+Shift+Enter 加入队列）": "Sofort senden (gedrückt halten oder Ctrl/⌘+Shift+Enter für Warteschlange)",
-    "加入待发送队列（长按或 Ctrl/⌘+Shift+Enter 立即发送）": "Zur Warteschlange hinzufügen (gedrückt halten oder Ctrl/⌘+Shift+Enter zum sofortigen Senden)"
+    "加入待发送队列（长按或 Ctrl/⌘+Shift+Enter 立即发送）": "Zur Warteschlange hinzufügen (gedrückt halten oder Ctrl/⌘+Shift+Enter zum sofortigen Senden)",
+    "{n} 秒": "{n} Sek.",
+    "{m} 分 {s} 秒": "{m} Min. {s} Sek.",
+    "{m} 分": "{m} Min.",
+    "{h} 小时 {m} 分": "{h} Std. {m} Min.",
+    "排队中": "In Warteschlange",
+    "已通过": "Bestanden",
+    "已结束 {done}/{total} 个步骤": "{done}/{total} Schritte fertig",
+    "本仓库新 CI 自动通知": "Neue CI-Läufe in diesem Repo automatisch melden",
+    "在 GitHub 打开": "Auf GitHub öffnen",
+    "隐藏此卡片": "Diese Karte ausblenden",
+    "查看失败日志": "Fehlerprotokoll anzeigen",
+    "已开启通知": "Benachrichtigungen an",
+    "开启通知": "Benachrichtigen",
+    "CI 设置": "CI-Einstellungen",
+    "切换 Job": "Job wechseln"
   },
   "rules": [
     [

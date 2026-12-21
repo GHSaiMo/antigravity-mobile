@@ -3536,5 +3536,20 @@
   "快捷操作：运行中长按发送键可直接加入队列，无需修改此设置": "Phím tắt: Nhấn giữ nút Gửi khi đang chạy để thêm vào hàng đợi mà không cần đổi cài đặt này",
   "加入队列，长按立即发送": "Thêm vào hàng đợi, nhấn giữ để gửi ngay",
   "立即发送，长按加入队列": "Gửi ngay, nhấn giữ để thêm vào hàng đợi",
-  "加入队列": "Thêm vào hàng đợi"
+  "加入队列": "Thêm vào hàng đợi",
+  "{n} 秒": "{n} giây",
+  "{m} 分 {s} 秒": "{m} phút {s} giây",
+  "{m} 分": "{m} phút",
+  "{h} 小时 {m} 分": "{h} giờ {m} phút",
+  "排队中": "Đang chờ",
+  "已通过": "Đã đạt",
+  "已结束 {done}/{total} 个步骤": "Đã xong {done}/{total} bước",
+  "本仓库新 CI 自动通知": "Tự động thông báo CI mới của repo này",
+  "在 GitHub 打开": "Mở trên GitHub",
+  "隐藏此卡片": "Ẩn thẻ này",
+  "查看失败日志": "Xem nhật ký lỗi",
+  "已开启通知": "Đã bật thông báo",
+  "开启通知": "Bật thông báo",
+  "CI 设置": "Cài đặt CI",
+  "切换 Job": "Đổi Job"
 }

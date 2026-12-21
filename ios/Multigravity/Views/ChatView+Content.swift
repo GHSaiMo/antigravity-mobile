@@ -1104,6 +1104,37 @@ extension ChatView {
                 .id("LIVE_VOICE_CALL_BUBBLE")
             }
             
+            if window.atEnd {
+                let visibleCIRuns = viewModel.ciRuns.filter { !viewModel.hiddenCIRunKeys.contains($0.id) }
+                if !visibleCIRuns.isEmpty {
+                    VStack(spacing: 10) {
+                        ForEach(visibleCIRuns) { ciRun in
+                            CIWorkflowCardView(
+                                run: ciRun,
+                                onRefresh: {
+                                    await viewModel.refreshCIRun(ciRun)
+                                },
+                                onToggleWatch: { enabled in
+                                    await viewModel.toggleCIWatch(ciRun, enabled: enabled)
+                                },
+                                onToggleAutoWatchRepo: { autoWatch in
+                                    await viewModel.toggleCIWatch(ciRun, autoWatchRepo: autoWatch)
+                                },
+                                onHide: {
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        viewModel.hideCIRun(ciRun)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.top, 4)
+                    .padding(.bottom, 4)
+                    .id("CI_WORKFLOW_RUNS")
+                }
+            }
+
             if let thinking = window.thinking {
                 MessageTimestampSwipeOffsetContainer(
                     revealState: scrollHUD.timestampReveal,

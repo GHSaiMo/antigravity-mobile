@@ -864,6 +864,68 @@ public final class ChatViewModel {
     public var btwEntries: [BtwSideQuestionEntry] = []
     public var branchOrigin: SideQuestionOrigin? = nil
     public var sideQuestions: [SideQuestionCardItem] = []
+    public var ciRuns: [CIRunItem] = []
+    public var hiddenCIRunKeys: Set<String> = []
+
+    @MainActor
+    public func refreshCIRun(_ run: CIRunItem) async {
+        guard let baseURL = AppSettings.shared.gatewayURL else { return }
+        if let updated = try? await APIClient.shared.fetchGitHubActionsRuns(
+            cascadeId: cascadeId,
+            urls: run.url.isEmpty ? [] : [run.url],
+            refresh: true,
+            baseURL: baseURL
+        ) {
+            self.ciRuns = updated
+        }
+    }
+
+    @MainActor
+    public func toggleCIWatch(_ run: CIRunItem, enabled: Bool? = nil, autoWatchRepo: Bool? = nil) async {
+        guard let baseURL = AppSettings.shared.gatewayURL else { return }
+        if let res = try? await APIClient.shared.toggleGitHubActionsWatch(
+            run: run,
+            cascadeId: cascadeId,
+            enabled: enabled,
+            autoWatchRepo: autoWatchRepo,
+            baseURL: baseURL
+        ) {
+            self.ciRuns = self.ciRuns.map { item in
+                guard item.id == run.id else { return item }
+                return CIRunItem(
+                    host: item.host,
+                    owner: item.owner,
+                    repo: item.repo,
+                    runId: item.runId,
+                    runAttempt: item.runAttempt,
+                    workflowName: item.workflowName,
+                    displayTitle: item.displayTitle,
+                    event: item.event,
+                    headBranch: item.headBranch,
+                    headSha: item.headSha,
+                    url: item.url,
+                    status: item.status,
+                    conclusion: item.conclusion,
+                    startedAt: item.startedAt,
+                    updatedAt: item.updatedAt,
+                    primaryJobIndex: item.primaryJobIndex,
+                    completedJobs: item.completedJobs,
+                    totalJobs: item.totalJobs,
+                    jobs: item.jobs,
+                    watching: res.watching ?? item.watching,
+                    autoWatchRepo: res.autoWatchRepo ?? item.autoWatchRepo,
+                    source: item.source,
+                    anchorMessageId: item.anchorMessageId,
+                    anchorStepIndex: item.anchorStepIndex
+                )
+            }
+        }
+    }
+
+    @MainActor
+    public func hideCIRun(_ run: CIRunItem) {
+        hiddenCIRunKeys.insert(run.id)
+    }
     public var isStartingBtw: Bool = false
     public var isPromotingSideQuestion: Bool = false
     public var isSideQuestionSession: Bool { branchOrigin?.isSideQuestion == true }

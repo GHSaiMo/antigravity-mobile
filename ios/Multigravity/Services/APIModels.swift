@@ -312,6 +312,7 @@ public nonisolated struct PaginatedMessagesResponse: Codable, Sendable {
     public let branchOrigin: SideQuestionOrigin?
     public let sideQuestions: [SideQuestionCardItem]?
     public let isScheduledTask: Bool?
+    public let ciRuns: [CIRunItem]?
     
     public nonisolated struct GatewayMessageItem: Codable, Sendable {
         public let id: String
@@ -619,4 +620,5 @@ public nonisolated struct FetchMessagesResult: Sendable {
     public let branchOrigin: SideQuestionOrigin?
     public let sideQuestions: [SideQuestionCardItem]?
     public let isScheduledTask: Bool?
+    public var ciRuns: [CIRunItem]? = nil
 }

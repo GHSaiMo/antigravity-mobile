@@ -1329,6 +1329,7 @@ func (p *Proxy) HandleWorktreePR(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.Unmarshal(body, &up)
 	invalidateGitStatusCache(repoRoot)
+	p.RecordCascadeGitPush(cid, repoRoot)
 	writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 		"ok":    true,
 		"prUrl": strings.TrimSpace(up.PrURL),

@@ -3536,5 +3536,20 @@
   "快捷操作：运行中长按发送键可直接加入队列，无需修改此设置": "Pintasan: Tekan lama tombol Kirim saat berjalan untuk masuk ke antrean tanpa mengubah pengaturan ini",
   "加入队列，长按立即发送": "Masukkan ke antrean, tekan lama untuk kirim langsung",
   "立即发送，长按加入队列": "Kirim langsung, tekan lama untuk masuk antrean",
-  "加入队列": "Masukkan ke antrean"
+  "加入队列": "Masukkan ke antrean",
+  "{n} 秒": "{n} dtk",
+  "{m} 分 {s} 秒": "{m} mnt {s} dtk",
+  "{m} 分": "{m} mnt",
+  "{h} 小时 {m} 分": "{h} jam {m} mnt",
+  "排队中": "Antre",
+  "已通过": "Lulus",
+  "已结束 {done}/{total} 个步骤": "{done}/{total} langkah selesai",
+  "本仓库新 CI 自动通知": "Notifikasi otomatis CI baru di repo ini",
+  "在 GitHub 打开": "Buka di GitHub",
+  "隐藏此卡片": "Sembunyikan kartu ini",
+  "查看失败日志": "Lihat Log Gagal",
+  "已开启通知": "Notifikasi Aktif",
+  "开启通知": "Aktifkan Notifikasi",
+  "CI 设置": "Pengaturan CI",
+  "切换 Job": "Ganti Job"
 }

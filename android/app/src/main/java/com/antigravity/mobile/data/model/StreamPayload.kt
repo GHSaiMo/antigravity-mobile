@@ -118,6 +118,87 @@ data class QuotedTextItem(
     val displayLabel: String? = null
 )
 
+@androidx.compose.runtime.Immutable
+@Serializable
+data class CIStepItem(
+    val number: Int = 0,
+    val name: String = "",
+    val status: String = "queued",
+    val conclusion: String? = null,
+    val startedAt: String? = null,
+    val completedAt: String? = null
+)
+
+@androidx.compose.runtime.Immutable
+@Serializable
+data class CIJobItem(
+    val id: Long = 0L,
+    val name: String = "",
+    val status: String = "queued",
+    val conclusion: String? = null,
+    val url: String? = null,
+    val startedAt: String? = null,
+    val completedAt: String? = null,
+    val completedSteps: Int = 0,
+    val totalSteps: Int = 0,
+    val currentStep: String? = null,
+    val steps: List<CIStepItem> = emptyList()
+)
+
+@androidx.compose.runtime.Immutable
+@Serializable
+data class CIRunItem(
+    val host: String? = null,
+    val owner: String = "",
+    val repo: String = "",
+    val runId: Long = 0L,
+    val runAttempt: Int = 0,
+    val workflowName: String = "",
+    val displayTitle: String? = null,
+    val event: String? = null,
+    val headBranch: String = "",
+    val headSha: String? = null,
+    val url: String = "",
+    val status: String = "",
+    val conclusion: String? = null,
+    val startedAt: String? = null,
+    val updatedAt: String? = null,
+    val primaryJobIndex: Int = 0,
+    val completedJobs: Int = 0,
+    val totalJobs: Int = 0,
+    val jobs: List<CIJobItem> = emptyList(),
+    val watching: Boolean = false,
+    val autoWatchRepo: Boolean = false,
+    val source: String? = null,
+    val anchorMessageId: String? = null,
+    val anchorStepIndex: Int? = null
+) {
+    val normalizedHost: String
+        get() = host?.trim()?.lowercase()?.ifEmpty { "github.com" } ?: "github.com"
+
+    val stableKey: String
+        get() = "$normalizedHost/${owner.lowercase()}/${repo.lowercase()}#$runId"
+
+    val isActive: Boolean
+        get() = status.lowercase() in setOf("queued", "in_progress", "waiting", "requested", "pending")
+
+    val isFailed: Boolean
+        get() = !isActive && conclusion?.lowercase() in setOf("failure", "timed_out")
+}
+
+@Serializable
+data class GitHubActionsRunsResponse(
+    val runs: List<CIRunItem> = emptyList()
+)
+
+@Serializable
+data class GitHubActionsWatchResponse(
+    val ok: Boolean = false,
+    val watching: Boolean? = null,
+    val autoWatchRepo: Boolean? = null,
+    val runId: Long = 0L
+)
+
 @Serializable
 data class GatewayMessageItem(
     val id: String = "",
@@ -444,6 +525,7 @@ data class StreamUpdatePayload(
     val activePlan: StepPlanItem? = null,
     val branchOrigin: SideQuestionOrigin? = null,
     val sideQuestions: List<SideQuestionCardItem>? = null,
+    val ciRuns: List<CIRunItem>? = null,
     val isScheduledTask: Boolean = false,
     val progressStage: String? = null,
     val progressPercent: Int? = null,

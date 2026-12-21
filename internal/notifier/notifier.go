@@ -2301,6 +2301,115 @@ func (n *Notifier) runTrajectoryActionWorker() {
 	}
 }
 
+// OnCIRunCompleted implements proxy.CIRunAlertSink to notify all registered channels
+// when a user-watched GitHub Actions workflow run finishes.
+func (n *Notifier) OnCIRunCompleted(cascadeID string, run proxy.CIRunItem) {
+	if n == nil {
+		return
+	}
+	if err := n.NotifyCIRunCompleted(cascadeID, run); err != nil {
+		slog.Warn("[Notifier] NotifyCIRunCompleted failed", "run_id", run.RunID, "err", err)
+	}
+}
+
+// NotifyCIRunCompleted sends a completion/failure alert for a watched GitHub Actions run.
+func (n *Notifier) NotifyCIRunCompleted(cascadeID string, run proxy.CIRunItem) error {
+	if n == nil || !n.IsEnabled() {
+		return nil
+	}
+	if cascadeID != "" && proxy.IsCascadeMuted(cascadeID) {
+		return nil
+	}
+
+	att := run.RunAttempt
+	if att <= 0 {
+		att = 1
+	}
+	conc := strings.ToLower(strings.TrimSpace(run.Conclusion))
+	dedupKey := fmt.Sprintf("ci:%s/%s#%d:%d:%s", strings.ToLower(run.Owner), strings.ToLower(run.Repo), run.RunID, att, conc)
+	if !n.dedup.TryNotify(dedupKey, 2*time.Hour) {
+		return nil
+	}
+
+	isFailure := conc == "failure" || conc == "timed_out"
+	isSuccess := conc == "success"
+	redacted := n.Redacted()
+
+	wfName := SanitizePushText(strings.TrimSpace(run.WorkflowName))
+	if wfName == "" {
+		wfName = "GitHub Actions"
+	}
+	repoLabel := SanitizePushText(strings.TrimSpace(run.Owner + "/" + run.Repo))
+	branchLabel := SanitizePushText(strings.TrimSpace(run.HeadBranch))
+	detail := ""
+	if run.PrimaryJobIndex >= 0 && run.PrimaryJobIndex < len(run.Jobs) {
+		pj := run.Jobs[run.PrimaryJobIndex]
+		if isFailure && pj.CurrentStep != "" {
+			detail = fmt.Sprintf("%s · %s", SanitizePushText(pj.Name), SanitizePushText(pj.CurrentStep))
+		} else if pj.TotalSteps > 0 {
+			detail = fmt.Sprintf("%s (%d/%d)", SanitizePushText(pj.Name), pj.CompletedSteps, pj.TotalSteps)
+		}
+	}
+
+	buildCopy := func(lang string) (string, string) {
+		var title string
+		switch {
+		case isSuccess:
+			title = msgTitleCIRunSuccessFor(lang)
+		case isFailure:
+			title = msgTitleCIRunFailedFor(lang)
+		default:
+			title = msgTitleCIRunCompletedFor(lang)
+		}
+		if redacted {
+			return title, msgRedactedCIRunBodyFor(lang, conc)
+		}
+		return title, msgBodyCIRunFor(lang, wfName, repoLabel, branchLabel, detail)
+	}
+	notifTitle, notifBody := buildCopy("")
+
+	level := "active"
+	sound := n.cfg.SoundComplete
+	category := "antigravity_complete"
+	eventType := "ci_complete"
+	if isFailure {
+		level = "timeSensitive"
+		sound = "failure"
+		category = "antigravity_error"
+		eventType = "ci_failed"
+	}
+	targetURL := strings.TrimSpace(run.URL)
+	if cascadeID != "" {
+		targetURL = fmt.Sprintf("antigravity://cascade/%s", cascadeID)
+	}
+
+	payload := PushPayload{
+		Title:     notifTitle,
+		Body:      notifBody,
+		Icon:      n.cfg.IconURL,
+		Group:     n.cfg.Group,
+		URL:       targetURL,
+		Level:     level,
+		Sound:     sound,
+		Category:  category,
+		CascadeID: cascadeID,
+		Meta: sanitizePushMeta(&PushMeta{
+			EventType:       eventType,
+			SessionTitle:    truncateString(wfName, 80),
+			ActionLabel:     conc,
+			CommandOrTarget: truncateString(repoLabel+" · "+branchLabel, 120),
+			TotalSteps:      run.TotalJobs,
+		}, redacted),
+		Localize: buildCopy,
+	}
+
+	if err := n.sendToAll(context.Background(), payload); err != nil {
+		n.dedup.Remove(dedupKey)
+		return err
+	}
+	return nil
+}
+
 // OnCascadeAlertCleared implements proxy.CascadeAlertClearSink to immediately dismiss
 // delivered approval banners and end active Live Activities when a conversation is archived
 // or its plan-proceed reminder is explicitly dismissed.

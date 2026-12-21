@@ -1131,6 +1131,7 @@ func (p *Proxy) HandleGitCommit(w http.ResponseWriter, r *http.Request) {
 			res.Output = strings.TrimSpace(res.Output + "\n" + out)
 			invalidateGitStatusCache(repo)
 			invalidateGitPRCache(repo)
+			p.RecordCascadeGitPush(cascadeID, repo)
 		}
 	}
 	writeGitJSON(w, res)
@@ -1155,6 +1156,7 @@ func (p *Proxy) HandleGitPush(w http.ResponseWriter, r *http.Request) {
 	}
 	invalidateGitStatusCache(repo)
 	invalidateGitPRCache(repo)
+	p.RecordCascadeGitPush(cascadeID, repo)
 	writeGitJSON(w, GitCommitResponse{Pushed: true, Output: out})
 }
 

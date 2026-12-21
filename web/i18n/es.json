@@ -3444,7 +3444,22 @@
     "立即发送（长按或 Ctrl/⌘+Enter 加入队列）": "Enviar al instante (mantén pulsado o Ctrl/⌘+Enter para poner en cola)",
     "加入待发送队列（长按或 Ctrl/⌘+Enter 立即发送）": "Agregar a la cola de envío (mantén pulsado o Ctrl/⌘+Enter para enviar al instante)",
     "立即发送（长按或 Ctrl/⌘+Shift+Enter 加入队列）": "Enviar al instante (mantén pulsado o Ctrl/⌘+Shift+Enter para poner en cola)",
-    "加入待发送队列（长按或 Ctrl/⌘+Shift+Enter 立即发送）": "Agregar a la cola de envío (mantén pulsado o Ctrl/⌘+Shift+Enter para enviar al instante)"
+    "加入待发送队列（长按或 Ctrl/⌘+Shift+Enter 立即发送）": "Agregar a la cola de envío (mantén pulsado o Ctrl/⌘+Shift+Enter para enviar al instante)",
+    "{n} 秒": "{n} s",
+    "{m} 分 {s} 秒": "{m} min {s} s",
+    "{m} 分": "{m} min",
+    "{h} 小时 {m} 分": "{h} h {m} min",
+    "排队中": "En cola",
+    "已通过": "Superado",
+    "已结束 {done}/{total} 个步骤": "{done}/{total} pasos completados",
+    "本仓库新 CI 自动通知": "Notificar nuevos CI en este repo",
+    "在 GitHub 打开": "Abrir en GitHub",
+    "隐藏此卡片": "Ocultar esta tarjeta",
+    "查看失败日志": "Ver registros de error",
+    "已开启通知": "Notificaciones activas",
+    "开启通知": "Activar avisos",
+    "CI 设置": "Ajustes de CI",
+    "切换 Job": "Cambiar Job"
   },
   "rules": [
     [
