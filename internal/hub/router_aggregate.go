@@ -189,6 +189,11 @@ func (h *Hub) handleAggregatedStatus(w http.ResponseWriter, r *http.Request, loc
 			out.LaunchState = ""
 		}
 	}
+	// Multi-node / headless / dual-upstream aggregated status never advertises unscoped remote stop
+	// so clients cannot accidentally quit Antigravity on an unintended host or upstream.
+	out.CanStopUpstream = false
+	out.StopTarget = ""
+	out.StopState = ""
 	if hasSummary || wantSummary {
 		out.Summary = aggSummary
 	}

@@ -1933,11 +1933,34 @@ public enum UpstreamLaunchOutcome: Sendable, Equatable {
     case cancelled
 }
 
+public enum UpstreamStopOutcome: Sendable {
+    case stopped
+    case failed(String)
+    case timedOut(String)
+    case cancelled
+}
+
 public enum UpstreamLaunchRunner {
     public struct CapabilityResult: Sendable {
         public let canLaunch: Bool
         public let target: String?
         public let alreadyConnected: Bool
+        public let canStop: Bool
+        public let stopTarget: String?
+
+        public init(
+            canLaunch: Bool,
+            target: String?,
+            alreadyConnected: Bool,
+            canStop: Bool = false,
+            stopTarget: String? = nil
+        ) {
+            self.canLaunch = canLaunch
+            self.target = target
+            self.alreadyConnected = alreadyConnected
+            self.canStop = canStop
+            self.stopTarget = stopTarget
+        }
     }
 
     @MainActor
@@ -1948,7 +1971,13 @@ public enum UpstreamLaunchRunner {
         do {
             let status = try await APIClient.shared.testConnection(baseURL: activeURL)
             if status.status == "connected" || status.upstream?.is_healthy == true {
-                return CapabilityResult(canLaunch: false, target: nil, alreadyConnected: true)
+                return CapabilityResult(
+                    canLaunch: false,
+                    target: nil,
+                    alreadyConnected: true,
+                    canStop: status.canStopUpstream == true,
+                    stopTarget: status.stopTarget
+                )
             }
             let reason = (status.upstreamReason ?? "").lowercased()
             let allow = (status.canLaunchUpstream == true) && (reason.isEmpty || reason == "antigravity_not_running")
@@ -2023,5 +2052,57 @@ public enum UpstreamLaunchRunner {
             return .timedOut(String(localized: "电脑端可能停留在登录页或弹窗确认，请在电脑确认后点击重试"))
         }
         return .timedOut(String(localized: "等待电脑端启动超时，请确认电脑端已打开 Antigravity 后点击重试"))
+    }
+
+    @MainActor
+    public static func stopAndWait(
+        targetHint: String?,
+        onStatusUpdate: @escaping @MainActor (String) -> Void
+    ) async -> UpstreamStopOutcome {
+        guard let activeURL = AppSettings.shared.serverURL else {
+            return .failed(String(localized: "尚未配置有效的网关地址，请先扫码配对或在设置中填写"))
+        }
+        let startEpoch = GatewayRuntimeState.shared.epoch
+
+        let initialMsg = (targetHint == "cli")
+            ? String(localized: "正在退出电脑端 Antigravity CLI...")
+            : String(localized: "正在退出电脑端 Antigravity...")
+        onStatusUpdate(initialMsg)
+
+        do {
+            let resp = try await APIClient.shared.stopUpstream(baseURL: activeURL)
+            if Task.isCancelled || GatewayRuntimeState.shared.epoch != startEpoch { return .cancelled }
+            if !resp.ok {
+                let msg = (resp.message?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+                    ? resp.message!
+                    : String(localized: "退出电脑端 Antigravity 失败，请检查电脑状态后重试")
+                if resp.code == "stop_timed_out" {
+                    return .timedOut(msg)
+                }
+                return .failed(msg)
+            }
+            if resp.status == "stopped" || resp.status == "already_stopped" {
+                return .stopped
+            }
+        } catch {
+            if Task.isCancelled || GatewayRuntimeState.shared.epoch != startEpoch { return .cancelled }
+            return .failed(error.localizedDescription)
+        }
+
+        // Singleflight 202 "stopping": poll /gateway/status until disconnected.
+        let deadline = Date().addingTimeInterval(12.0)
+        while Date() < deadline {
+            if Task.isCancelled || GatewayRuntimeState.shared.epoch != startEpoch { return .cancelled }
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            if Task.isCancelled || GatewayRuntimeState.shared.epoch != startEpoch { return .cancelled }
+
+            if let st = try? await APIClient.shared.testConnection(baseURL: activeURL) {
+                if Task.isCancelled || GatewayRuntimeState.shared.epoch != startEpoch { return .cancelled }
+                if st.status != "connected" && st.upstream?.is_healthy != true {
+                    return .stopped
+                }
+            }
+        }
+        return .timedOut(String(localized: "等待电脑端退出超时，请检查电脑端是否有未保存文件或确认弹窗"))
     }
 }

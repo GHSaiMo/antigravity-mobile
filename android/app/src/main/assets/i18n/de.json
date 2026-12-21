@@ -3599,5 +3599,14 @@
   "电脑端网关在 1 分钟内收到过多无法解密的加密请求，已临时暂停该链路约 60 秒（非模型额度受限）。": "Das Computer-Gateway hat innerhalb von 1 Minute zu viele nicht entschlüsselbare E2EE-Anfragen erhalten und diese Verbindung etwa 60 Sekunden pausiert (kein Modellkontingent-Limit).",
   "先暂停手动重试，等待约 60 秒冷却窗口自动解除后再试": "Manuelle Wiederholungen pausieren und etwa 60 Sekunden warten, bis die Abkühlphase abgelaufen ist",
   "检查电脑端是否重置过网关配置、移除了当前设备，或存在旧密钥未同步": "Prüfen, ob die Gateway-Konfiguration zurückgesetzt, dieses Gerät entfernt oder ein alter Schlüssel nicht synchronisiert wurde",
-  "若冷却后仍持续报错，请在电脑终端运行 mgy pair 生成新二维码并重新扫码配对": "Wenn der Fehler danach fortbesteht, mgy pair am Computer ausführen und den neuen QR-Code zum erneuten Koppeln scannen"
+  "若冷却后仍持续报错，请在电脑终端运行 mgy pair 生成新二维码并重新扫码配对": "Wenn der Fehler danach fortbesteht, mgy pair am Computer ausführen und den neuen QR-Code zum erneuten Koppeln scannen",
+  "退出电脑端 Antigravity": "Antigravity auf PC beenden",
+  "退出电脑端 Antigravity CLI": "Antigravity CLI stoppen",
+  "正在退出电脑端 Antigravity...": "Antigravity auf PC wird beendet...",
+  "正在退出电脑端 Antigravity CLI...": "Antigravity CLI wird gestoppt...",
+  "确认退出": "Beenden",
+  "确定要退出电脑端 Antigravity 吗？网关会保持运行，如存在运行中的 Agent 任务或未保存弹窗将自动中止退出以保护数据。": "Antigravity auf deinem Computer beenden? Das Gateway bleibt aktiv. Das Beenden wird abgebrochen, wenn Agent-Aufgaben laufen oder ungespeicherte Dialoge offen sind.",
+  "确定要停止电脑端 Antigravity CLI 吗？网关会保持运行，稍后可随时重新启动。": "Antigravity CLI auf deinem Computer stoppen? Das Gateway bleibt aktiv und du kannst es jederzeit wieder starten.",
+  "退出电脑端 Antigravity 失败，请检查电脑状态后重试": "Antigravity konnte auf dem PC nicht beendet werden. Prüfe deinen Computer und versuche es erneut.",
+  "等待电脑端退出超时，请检查电脑端是否有未保存文件或确认弹窗": "Zeitüberschreitung beim Warten auf das Beenden von Antigravity. Bitte prüfe deinen Computer auf ungespeicherte Dateien oder Dialoge."
 }

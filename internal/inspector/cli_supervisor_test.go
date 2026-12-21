@@ -844,4 +844,136 @@ func TestCLISupervisorRestartManaged(t *testing.T) {
 	}
 }
 
+func TestCLISupervisorPauseManagedAndWakeup(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
+	t.Setenv("MGY_PREFER_TARGET", "cli")
+	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MGY_EXCLUDE_HEADLESS", "")
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "")
+
+	oldOverride := daemonDirOverride
+	daemonDirOverride = filepath.Join(tmpHome, "empty-daemon")
+	defer func() { daemonDirOverride = oldOverride }()
+
+	var (
+		mu      sync.Mutex
+		starts  int
+		tokens  = map[int]string{}
+		firstP  = newFakeManagedProc(8301, "")
+		secondP = newFakeManagedProc(8302, "")
+		firstUp atomic.Bool
+		secUp   atomic.Bool
+	)
+
+	insp := NewInspector(5 * time.Second)
+	insp.forceScanCooldown = 0
+	insp.findCandidatesFn = func(context.Context) processScanResult {
+		return processScanResult{}
+	}
+	insp.findPortsFn = func(_ context.Context, pid int) ([]int, error) {
+		switch pid {
+		case 8301:
+			if firstUp.Load() {
+				return []int{58301}, nil
+			}
+		case 8302:
+			if secUp.Load() {
+				return []int{58302}, nil
+			}
+		}
+		return nil, nil
+	}
+	insp.verifyPortFn = func(port int, token string) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		switch port {
+		case 58301:
+			return firstUp.Load() && tokens[8301] != "" && token == tokens[8301]
+		case 58302:
+			return secUp.Load() && tokens[8302] != "" && token == tokens[8302]
+		default:
+			return false
+		}
+	}
+
+	sup := NewCLISupervisor(CLISupervisorConfig{
+		PreferCLI: true,
+		Inspector: insp,
+	})
+	sup.backoffSteps = []time.Duration{20 * time.Millisecond}
+	sup.standbyTick = 25 * time.Millisecond
+	sup.probeDelays = []time.Duration{15 * time.Millisecond, 30 * time.Millisecond}
+	sup.resolveBinaryFn = func(string) (string, error) { return "/mock/bin/agy", nil }
+	sup.cliLockPIDFn = func() int { return 0 }
+	sup.startProcessFn = func(_ string, tok string) (cliManagedProcess, error) {
+		mu.Lock()
+		starts++
+		n := starts
+		mu.Unlock()
+		if n == 1 {
+			mu.Lock()
+			tokens[8301] = tok
+			mu.Unlock()
+			firstUp.Store(true)
+			return firstP, nil
+		}
+		mu.Lock()
+		tokens[8302] = tok
+		mu.Unlock()
+		secUp.Store(true)
+		return secondP, nil
+	}
+
+	insp.SetManagedCandidateProvider(sup.ManagedCandidate)
+	sup.Start(context.Background())
+	defer sup.Stop()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if st := sup.Status(); st.State == CLISupervisorRunning && st.PID == 8301 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if st := sup.Status(); st.State != CLISupervisorRunning || st.PID != 8301 {
+		t.Fatalf("expected running PID 8301 before PauseManaged, got %+v", st)
+	}
+
+	// PauseManaged stops the running child and prevents auto-restart across multiple ticks.
+	firstUp.Store(false)
+	stopped, err := sup.PauseManaged(context.Background())
+	if err != nil || !stopped {
+		t.Fatalf("PauseManaged() = (%v, %v), want (true, nil)", stopped, err)
+	}
+	if firstP.stopped.Load() != 1 {
+		t.Fatalf("expected PID 8301 stopped once, got %d", firstP.stopped.Load())
+	}
+	time.Sleep(120 * time.Millisecond)
+	mu.Lock()
+	startsWhilePaused := starts
+	mu.Unlock()
+	if startsWhilePaused != 1 {
+		t.Fatalf("CLISupervisor auto-restarted while paused: starts=%d, want 1", startsWhilePaused)
+	}
+	if st := sup.Status(); st.State != CLISupervisorPaused || st.PID != 0 {
+		t.Fatalf("expected CLISupervisorPaused with PID 0, got %+v", st)
+	}
+
+	// Wakeup resumes supervision and starts PID 8302.
+	sup.Wakeup()
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if st := sup.Status(); st.State == CLISupervisorRunning && st.PID == 8302 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if st := sup.Status(); st.State != CLISupervisorRunning || st.PID != 8302 {
+		t.Fatalf("expected running PID 8302 after Wakeup, got %+v", st)
+	}
+}
+
+
 

@@ -3499,7 +3499,16 @@
     "电脑端网关在 1 分钟内收到过多无法解密的加密请求，已临时暂停该链路约 60 秒（非模型额度受限）。": "Bilgisayar ağ geçidi 1 dakika içinde çözülemeyen çok fazla şifreli istek aldı ve bu bağlantıyı yaklaşık 60 saniye geçici olarak duraklattı (model kota sınırı değildir).",
     "先暂停手动重试，等待约 60 秒冷却窗口自动解除后再试": "Manuel yeniden denemeyi durdurun ve bekleme süresinin bitmesi için yaklaşık 60 saniye bekleyin",
     "检查电脑端是否重置过网关配置、移除了当前设备，或存在旧密钥未同步": "Bilgisayarda ağ geçidi yapılandırmasının sıfırlanıp sıfırlanmadığını, bu cihazın kaldırılıp kaldırılmadığını veya eski anahtar uyumsuzluğunu kontrol edin",
-    "若冷却后仍持续报错，请在电脑终端运行 mgy pair 生成新二维码并重新扫码配对": "Bekleme süresi sonrası hata sürerse bilgisayar terminalinde mgy pair çalıştırıp yeni QR kodunu tarayarak yeniden eşleştirin"
+    "若冷却后仍持续报错，请在电脑终端运行 mgy pair 生成新二维码并重新扫码配对": "Bekleme süresi sonrası hata sürerse bilgisayar terminalinde mgy pair çalıştırıp yeni QR kodunu tarayarak yeniden eşleştirin",
+    "退出电脑端 Antigravity": "PC'de Antigravity'yi Kapat",
+    "退出电脑端 Antigravity CLI": "Antigravity CLI'yi Durdur",
+    "正在退出电脑端 Antigravity...": "PC'de Antigravity kapatılıyor...",
+    "正在退出电脑端 Antigravity CLI...": "Antigravity CLI durduruluyor...",
+    "确认退出": "Kapat",
+    "确定要退出电脑端 Antigravity 吗？网关会保持运行，如存在运行中的 Agent 任务或未保存弹窗将自动中止退出以保护数据。": "Bilgisayarınızda Antigravity kapatılsın mı? Ağ geçidi çalışmaya devam eder. Çalışan Agent görevleri veya kaydedilmemiş pencereler varsa veri koruması için kapatma iptal edilir.",
+    "确定要停止电脑端 Antigravity CLI 吗？网关会保持运行，稍后可随时重新启动。": "Bilgisayarınızda Antigravity CLI durdurulsun mu? Ağ geçidi çalışmaya devam eder ve istediğiniz zaman yeniden başlatabilirsiniz.",
+    "退出电脑端 Antigravity 失败，请检查电脑状态后重试": "PC'de Antigravity kapatılamadı. Bilgisayarınızı kontrol edip tekrar deneyin.",
+    "等待电脑端退出超时，请检查电脑端是否有未保存文件或确认弹窗": "Antigravity kapanması beklenirken zaman aşımına uğradı. Bilgisayarınızda kaydedilmemiş dosya veya onay penceresi olup olmadığını kontrol edin."
   },
   "rules": [
     [

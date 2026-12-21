@@ -1332,6 +1332,14 @@
       "android": "supported",
       "note": "Remote/auto Antigravity upstream launch on error recovery (added in v1.3.1)."
     },
+    "/gateway/upstream/stop": {
+      "category": "gateway",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Opt-in (MGY_ALLOW_REMOTE_STOP=1) graceful remote quit of Antigravity Desktop / managed CLI from Settings (Issue #203)."
+    },
     "/gateway/voice/settings": {
       "category": "voice",
       "desktop_web": "native_upstream",

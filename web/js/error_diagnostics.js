@@ -1598,6 +1598,66 @@
     };
   }
 
+  async function stopUpstreamAndWait(opts = {}) {
+    const target = String(opts?.targetHint || "").trim().toLowerCase();
+    const onStatus = typeof opts?.onStatus === "function" ? opts.onStatus : () => {};
+    const isCancelled = typeof opts?.isCancelled === "function" ? opts.isCancelled : () => false;
+
+    onStatus(target === "cli" ? tr("正在退出电脑端 Antigravity CLI...") : tr("正在退出电脑端 Antigravity..."));
+
+    try {
+      const resp = await fetch("/gateway/upstream/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+        _mgySkipGlobal401: true
+      });
+      if (isCancelled()) return { ok: false, cancelled: true };
+      const data = await resp.json().catch(() => ({}));
+      const ok = typeof data?.ok === "boolean" ? data.ok : resp.ok;
+      if (!ok) {
+        return {
+          ok: false,
+          code: data?.code || "",
+          timedOut: data?.code === "stop_timed_out",
+          message: data?.message || tr("退出电脑端 Antigravity 失败，请检查电脑状态后重试")
+        };
+      }
+      if (data?.status === "stopped" || data?.status === "already_stopped") {
+        return { ok: true, status: data.status, message: data?.message || "" };
+      }
+    } catch (e) {
+      if (isCancelled()) return { ok: false, cancelled: true };
+      return {
+        ok: false,
+        message: e?.message || tr("退出电脑端 Antigravity 失败，请检查电脑状态后重试")
+      };
+    }
+
+    // Singleflight 202 "stopping": poll /gateway/status until disconnected.
+    const deadline = Date.now() + 12000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 1200));
+      if (isCancelled()) return { ok: false, cancelled: true };
+      try {
+        const stResp = await fetch("/gateway/status", { cache: "no-store", _mgySkipGlobal401: true });
+        if (!stResp.ok) continue;
+        const st = await stResp.json();
+        if (isCancelled()) return { ok: false, cancelled: true };
+        if (st?.status !== "connected" && !st?.upstream?.is_healthy) {
+          return { ok: true, status: "stopped" };
+        }
+      } catch (_) {}
+    }
+
+    if (isCancelled()) return { ok: false, cancelled: true };
+    return {
+      ok: false,
+      timedOut: true,
+      message: tr("等待电脑端退出超时，请检查电脑端是否有未保存文件或确认弹窗")
+    };
+  }
+
   async function probeAndUpgradeLaunchButton(uid) {
     const entry = _stateStore.get(uid);
     const actionsEl = document.getElementById(`${uid}-actions`);
@@ -1949,6 +2009,7 @@
     launchUpstreamFromState,
     probeUpstreamLaunchCapability,
     launchUpstreamAndWait,
+    stopUpstreamAndWait,
     launchLabelForTarget,
     toggleTech,
     copyStateReport,

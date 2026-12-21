@@ -903,7 +903,14 @@ internal suspend fun ApiClient.probeUpstreamLaunchCapabilityImpl() : UpstreamLau
             val status = obj["status"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
             val upstreamHealthy = obj["upstream"]?.jsonObject?.get("is_healthy")?.jsonPrimitive?.booleanOrNull == true
             if (status == "connected" || upstreamHealthy) {
-                return@withContext UpstreamLaunchCapability(canLaunch = false, alreadyConnected = true)
+                val canStop = obj["can_stop_upstream"]?.jsonPrimitive?.booleanOrNull == true
+                val stopTarget = obj["stop_target"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()?.ifEmpty { null }
+                return@withContext UpstreamLaunchCapability(
+                    canLaunch = false,
+                    alreadyConnected = true,
+                    canStop = canStop,
+                    stopTarget = stopTarget
+                )
             }
             val reason = obj["upstream_reason"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
             val canLaunch = obj["can_launch_upstream"]?.jsonPrimitive?.booleanOrNull == true &&
@@ -1017,6 +1024,88 @@ internal suspend fun ApiClient.launchUpstreamAndWaitImpl(
     } else {
         UpstreamLaunchOutcome.TimedOut("等待电脑端启动超时，请确认电脑端已打开 Antigravity 后点击重试".loc)
     }
+}
+
+/**
+ * Sends POST /gateway/upstream/stop (graceful quit only, never force-kill) and waits for clean exit.
+ */
+internal suspend fun ApiClient.stopUpstreamAndWaitImpl(
+    targetHint: String?,
+    onStatusUpdate: (String) -> Unit
+): UpstreamStopOutcome = withContext(Dispatchers.IO) {
+    val baseUrl = currentBaseUrl?.trim()?.trimEnd('/')
+    if (baseUrl.isNullOrBlank()) {
+        return@withContext UpstreamStopOutcome.Failed("尚未配置有效的网关地址，请先扫码配对或在设置中填写".loc)
+    }
+
+    val initialMsg = if (targetHint == "cli") {
+        "正在退出电脑端 Antigravity CLI...".loc
+    } else {
+        "正在退出电脑端 Antigravity...".loc
+    }
+    withContext(Dispatchers.Main.immediate) { onStatusUpdate(initialMsg) }
+
+    val stopClient = this@stopUpstreamAndWaitImpl.read24sClient
+    try {
+        val req = buildAuthorizedRequest("$baseUrl/gateway/upstream/stop")
+            .post("{}".toRequestBody(jsonMediaType))
+            .build()
+        stopClient.newCall(req).await().use { resp ->
+            val bodyStr = resp.body?.string().orEmpty()
+            val obj = try {
+                if (bodyStr.isNotBlank()) json.parseToJsonElement(bodyStr).jsonObject else null
+            } catch (_: Exception) {
+                null
+            }
+            val ok = obj?.get("ok")?.jsonPrimitive?.booleanOrNull ?: resp.isSuccessful
+            val status = obj?.get("status")?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+            val code = obj?.get("code")?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+            val msg = obj?.get("message")?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            if (!ok) {
+                val fallback = msg.ifBlank { "退出电脑端 Antigravity 失败，请检查电脑状态后重试".loc }
+                return@withContext if (code == "stop_timed_out") {
+                    UpstreamStopOutcome.TimedOut(fallback)
+                } else {
+                    UpstreamStopOutcome.Failed(fallback)
+                }
+            }
+            if (status == "stopped" || status == "already_stopped") {
+                return@withContext UpstreamStopOutcome.Stopped
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        return@withContext UpstreamStopOutcome.Failed(
+            e.message?.takeIf { it.isNotBlank() } ?: "退出电脑端 Antigravity 失败，请检查电脑状态后重试".loc
+        )
+    }
+
+    // Singleflight 202 "stopping": poll /gateway/status until disconnected.
+    val pollClient = probe5sClient
+    val deadline = System.currentTimeMillis() + 12_000L
+    while (System.currentTimeMillis() < deadline) {
+        ensureActive()
+        delay(1_200L)
+        ensureActive()
+        try {
+            val statusReq = buildAuthorizedRequest("$baseUrl/gateway/status").get().build()
+            pollClient.newCall(statusReq).await().use { resp ->
+                if (!resp.isSuccessful) return@use
+                val body = resp.body?.string().orEmpty()
+                val obj = json.parseToJsonElement(body).jsonObject
+                val status = obj["status"]?.jsonPrimitive?.contentOrNull?.trim()?.lowercase().orEmpty()
+                val healthy = obj["upstream"]?.jsonObject?.get("is_healthy")?.jsonPrimitive?.booleanOrNull == true
+                if (status != "connected" && !healthy) {
+                    return@withContext UpstreamStopOutcome.Stopped
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+    UpstreamStopOutcome.TimedOut("等待电脑端退出超时，请检查电脑端是否有未保存文件或确认弹窗".loc)
 }
 
 /**

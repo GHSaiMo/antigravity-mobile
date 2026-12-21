@@ -168,6 +168,13 @@ struct NetworkDiagnosticsSettingsView: View {
     @State private var launchStatusText: String? = nil
     @State private var launchErrorText: String? = nil
     @State private var launchTask: Task<Void, Never>?
+    @State private var canStopUpstream = false
+    @State private var stopTarget: String? = nil
+    @State private var isStoppingUpstream = false
+    @State private var stopStatusText: String? = nil
+    @State private var stopErrorText: String? = nil
+    @State private var stopTask: Task<Void, Never>?
+    @State private var showStopConfirm = false
     @State private var launchProbeTick = 0
     @State private var nowDate = Date()
 
@@ -492,6 +499,57 @@ struct NetworkDiagnosticsSettingsView: View {
                         }
                     }
 
+                    if (linkMonitor?.desktopState == "ok" || isStoppingUpstream) && (canStopUpstream || isStoppingUpstream) {
+                        let stopLabel: String = {
+                            if isStoppingUpstream {
+                                return stopStatusText
+                                    ?? (stopTarget == "cli"
+                                        ? String(localized: "正在退出电脑端 Antigravity CLI...")
+                                        : String(localized: "正在退出电脑端 Antigravity..."))
+                            }
+                            return stopTarget == "cli"
+                                ? String(localized: "退出电脑端 Antigravity CLI")
+                                : String(localized: "退出电脑端 Antigravity")
+                        }()
+                        Button(role: .destructive) {
+                            showStopConfirm = true
+                        } label: {
+                            HStack(spacing: 6) {
+                                Spacer()
+                                if isStoppingUpstream {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                    Text(stopLabel)
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                } else {
+                                    Image(systemName: "power")
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                    Text(stopLabel)
+                                        .fontWeight(.semibold)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                            }
+                            .foregroundColor(isStoppingUpstream ? .secondary : .red)
+                        }
+                        .disabled(isStoppingUpstream)
+
+                        if let err = stopErrorText, !err.isEmpty {
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 13))
+                                    .foregroundColor(.orange)
+                                    .padding(.top, 2)
+                                Text(err)
+                                    .font(.system(size: 12.5))
+                                    .foregroundColor(.primary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+
                     Button {
                         triggerReconnectAndProbe()
                     } label: {
@@ -711,11 +769,32 @@ struct NetworkDiagnosticsSettingsView: View {
             fixedWebCopyTask = nil
             launchTask?.cancel()
             launchTask = nil
+            stopTask?.cancel()
+            stopTask = nil
+        }
+        .alert(
+            stopTarget == "cli"
+                ? String(localized: "退出电脑端 Antigravity CLI")
+                : String(localized: "退出电脑端 Antigravity"),
+            isPresented: $showStopConfirm
+        ) {
+            Button(String(localized: "取消"), role: .cancel) {}
+            Button(String(localized: "确认退出"), role: .destructive) {
+                triggerStopUpstream()
+            }
+        } message: {
+            Text(
+                stopTarget == "cli"
+                    ? String(localized: "确定要停止电脑端 Antigravity CLI 吗？网关会保持运行，稍后可随时重新启动。")
+                    : String(localized: "确定要退出电脑端 Antigravity 吗？网关会保持运行，如存在运行中的 Agent 任务或未保存弹窗将自动中止退出以保护数据。")
+            )
         }
         .task(id: "\(settings.isPaired)|\(settings.isDemoMode)|\(settings.serverURL?.absoluteString ?? "")|\(linkMonitor?.desktopState ?? "")|\(launchProbeTick)") {
             guard settings.isPaired, !settings.isDemoMode else {
                 canLaunchUpstream = false
                 launchTarget = nil
+                canStopUpstream = false
+                stopTarget = nil
                 return
             }
             if linkMonitor?.desktopState == "ok" {
@@ -730,7 +809,16 @@ struct NetworkDiagnosticsSettingsView: View {
                 if wasLaunching {
                     onUpstreamLaunched?()
                 }
+                let cap = await UpstreamLaunchRunner.probeCapability()
+                guard !Task.isCancelled else { return }
+                canStopUpstream = cap.canStop
+                stopTarget = cap.stopTarget
                 return
+            }
+            canStopUpstream = false
+            stopTarget = nil
+            if !isStoppingUpstream {
+                stopErrorText = nil
             }
             let cap = await UpstreamLaunchRunner.probeCapability()
             guard !Task.isCancelled else { return }
@@ -738,9 +826,13 @@ struct NetworkDiagnosticsSettingsView: View {
                 canLaunchUpstream = false
                 launchTarget = nil
                 launchErrorText = nil
+                canStopUpstream = cap.canStop
+                stopTarget = cap.stopTarget
             } else {
                 canLaunchUpstream = cap.canLaunch
                 launchTarget = cap.target
+                canStopUpstream = false
+                stopTarget = nil
             }
         }
         .task {
@@ -799,6 +891,37 @@ struct NetworkDiagnosticsSettingsView: View {
                 onUpstreamLaunched?()
             case .failed(let msg), .timedOut(let msg):
                 launchErrorText = msg
+            case .cancelled:
+                break
+            }
+        }
+    }
+
+    private func triggerStopUpstream() {
+        guard !isStoppingUpstream else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        isStoppingUpstream = true
+        stopStatusText = nil
+        stopErrorText = nil
+        let targetHint = stopTarget
+        stopTask?.cancel()
+        stopTask = Task { @MainActor in
+            let outcome = await UpstreamLaunchRunner.stopAndWait(targetHint: targetHint) { msg in
+                stopStatusText = msg
+            }
+            guard !Task.isCancelled else { return }
+            isStoppingUpstream = false
+            stopStatusText = nil
+            switch outcome {
+            case .stopped:
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                canStopUpstream = false
+                stopTarget = nil
+                stopErrorText = nil
+                linkMonitor?.reconnect()
+                launchProbeTick += 1
+            case .failed(let msg), .timedOut(let msg):
+                stopErrorText = msg
             case .cancelled:
                 break
             }

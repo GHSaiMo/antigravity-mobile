@@ -3499,7 +3499,16 @@
     "电脑端网关在 1 分钟内收到过多无法解密的加密请求，已临时暂停该链路约 60 秒（非模型额度受限）。": "Get laluan komputer menerima terlalu banyak permintaan E2EE yang gagal dinyahsulit dalam 1 minit dan menjeda pautan ini selama kira-kira 60 saat (bukan had kuota model).",
     "先暂停手动重试，等待约 60 秒冷却窗口自动解除后再试": "Hentikan cubaan semula manual dan tunggu kira-kira 60 saat sehingga tempoh bertenang tamat",
     "检查电脑端是否重置过网关配置、移除了当前设备，或存在旧密钥未同步": "Semak sama ada konfigurasi get laluan telah ditetapkan semula, peranti ini telah dialih keluar atau kunci lama tidak selaras",
-    "若冷却后仍持续报错，请在电脑终端运行 mgy pair 生成新二维码并重新扫码配对": "Jika ralat berterusan selepas tempoh bertenang, jalankan mgy pair di komputer dan imbas kod QR baharu untuk berpasangan semula"
+    "若冷却后仍持续报错，请在电脑终端运行 mgy pair 生成新二维码并重新扫码配对": "Jika ralat berterusan selepas tempoh bertenang, jalankan mgy pair di komputer dan imbas kod QR baharu untuk berpasangan semula",
+    "退出电脑端 Antigravity": "Tutup Antigravity di PC",
+    "退出电脑端 Antigravity CLI": "Hentikan Antigravity CLI",
+    "正在退出电脑端 Antigravity...": "Menutup Antigravity di PC...",
+    "正在退出电脑端 Antigravity CLI...": "Menghentikan Antigravity CLI...",
+    "确认退出": "Tutup",
+    "确定要退出电脑端 Antigravity 吗？网关会保持运行，如存在运行中的 Agent 任务或未保存弹窗将自动中止退出以保护数据。": "Tutup Antigravity pada komputer anda? Get laluan akan terus berjalan. Penutupan akan dibatalkan jika terdapat tugasan Agent aktif atau gesaan belum disimpan.",
+    "确定要停止电脑端 Antigravity CLI 吗？网关会保持运行，稍后可随时重新启动。": "Hentikan Antigravity CLI pada komputer anda? Get laluan akan terus berjalan dan anda boleh memulakannya semula bila-bila masa.",
+    "退出电脑端 Antigravity 失败，请检查电脑状态后重试": "Gagal menutup Antigravity di PC. Semak komputer anda dan cuba lagi.",
+    "等待电脑端退出超时，请检查电脑端是否有未保存文件或确认弹窗": "Tamat masa menunggu Antigravity ditutup. Sila semak komputer anda untuk fail belum disimpan atau dialog pengesahan."
   },
   "rules": [
     [

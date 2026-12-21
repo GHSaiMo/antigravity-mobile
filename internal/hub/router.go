@@ -1417,6 +1417,9 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 		case path == "/gateway/diagnostics/logs" || path == "/gateway/diagnostics/client-reports":
 			h.handleHubDiagnosticsLogs(w, r, local)
 			return
+		case path == "/gateway/upstream/stop":
+			h.handleHubUpstreamStop(w, r, local)
+			return
 		}
 
 		// 3. Unified Hub WebSocket event stream (/gateway/events)
@@ -1686,6 +1689,56 @@ func (h *Hub) handleHubDiagnosticsLogs(w http.ResponseWriter, r *http.Request, l
 		return
 	}
 	local.ServeHTTP(w, r)
+}
+
+// handleHubUpstreamStop routes POST /gateway/upstream/stop safely in Hub mode:
+//   - Explicit ?node=<id> (or ?mgy_node=<id>) targets that exact node (or local when "local").
+//   - Single-node non-headless Hub passes straight through to local.
+//   - Multi-node or headless Hub without an explicit target node fails closed (409 hub_node_required)
+//     so an unscoped request can never accidentally quit Antigravity on an arbitrary host.
+func (h *Hub) handleHubUpstreamStop(w http.ResponseWriter, r *http.Request, local http.Handler) {
+	targetNodeID := firstNonEmpty(r.URL.Query().Get("node"), r.URL.Query().Get(nodeURIQueryParam))
+	if targetNodeID != "" {
+		if strings.EqualFold(targetNodeID, LocalNodeID) {
+			if h.opts.Headless || local == nil {
+				writeJSON(w, http.StatusConflict, proxy.UpstreamStopResponse{
+					OK:      false,
+					Code:    "headless_hub",
+					Error:   "headless_hub",
+					Message: "This gateway is running in headless Hub mode with no local Antigravity instance to quit.",
+				})
+				return
+			}
+			local.ServeHTTP(w, r)
+			return
+		}
+		node, ok := h.lookupNode(targetNodeID)
+		if !ok || !node.Enabled {
+			writeJSONError(w, http.StatusServiceUnavailable, fmt.Sprintf("node %s unavailable", targetNodeID))
+			return
+		}
+		h.forwardHTTPToNode(w, r, node, "", nil, nil, nil)
+		return
+	}
+	if !h.opts.Headless && len(h.enabledRemoteNodes()) == 0 && local != nil {
+		local.ServeHTTP(w, r)
+		return
+	}
+	if h.opts.Headless {
+		writeJSON(w, http.StatusConflict, proxy.UpstreamStopResponse{
+			OK:      false,
+			Code:    "headless_hub",
+			Error:   "headless_hub",
+			Message: "This gateway is running in headless Hub mode with no local Antigravity instance to quit.",
+		})
+		return
+	}
+	writeJSON(w, http.StatusConflict, proxy.UpstreamStopResponse{
+		OK:      false,
+		Code:    "hub_node_required",
+		Error:   "hub_node_required",
+		Message: "Multi-host Hub mode requires an explicit target node (?node=<id>) before remotely quitting Antigravity.",
+	})
 }
 
 func (h *Hub) handleAggregatedCascadeMute(w http.ResponseWriter, r *http.Request, local http.Handler) {

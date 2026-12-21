@@ -467781,6 +467781,1122 @@
           }
         }
       }
+    },
+    "退出电脑端 Antigravity": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出电脑端 Antigravity"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "結束電腦端 Antigravity"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit Antigravity on PC"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC の Antigravity を終了"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC'de Antigravity'yi Kapat"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thoát Antigravity trên máy tính"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC의 Antigravity 종료"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encerrar Antigravity no PC"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрыть Antigravity на ПК"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerrar Antigravity en PC"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity auf PC beenden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitter Antigravity sur PC"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutup Antigravity di PC"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ปิด Antigravity บนคอมพิวเตอร์"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esci da Antigravity su PC"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zamknij Antigravity na PC"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إنهاء Antigravity على الحاسوب"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрити Antigravity на ПК"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סגור את Antigravity במחשב"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutup Antigravity di PC"
+          }
+        }
+      }
+    },
+    "退出电脑端 Antigravity CLI": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出电脑端 Antigravity CLI"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止電腦端 Antigravity CLI"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop Antigravity CLI"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity CLI を停止"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity CLI'yi Durdur"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dừng Antigravity CLI"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity CLI 중지"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar Antigravity CLI"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановить Antigravity CLI"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detener Antigravity CLI"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity CLI stoppen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêter Antigravity CLI"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hentikan Antigravity CLI"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "หยุด Antigravity CLI"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arresta Antigravity CLI"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zatrzymaj Antigravity CLI"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إيقاف Antigravity CLI"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зупинити Antigravity CLI"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עצור את Antigravity CLI"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hentikan Antigravity CLI"
+          }
+        }
+      }
+    },
+    "正在退出电脑端 Antigravity...": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在退出电脑端 Antigravity..."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在結束電腦端 Antigravity..."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitting Antigravity on PC..."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC の Antigravity を終了しています..."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC'de Antigravity kapatılıyor..."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang thoát Antigravity trên máy tính..."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC의 Antigravity를 종료하는 중..."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encerrando Antigravity no PC..."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрытие Antigravity на ПК..."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerrando Antigravity en PC..."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity auf PC wird beendet..."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fermeture d'Antigravity sur PC..."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menutup Antigravity di PC..."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "กำลังปิด Antigravity บนคอมพิวเตอร์..."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiusura di Antigravity su PC..."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zamykanie Antigravity na PC..."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جارٍ إنهاء Antigravity على الحاسوب..."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закриття Antigravity на ПК..."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סוגר את Antigravity במחשב..."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menutup Antigravity di PC..."
+          }
+        }
+      }
+    },
+    "正在退出电脑端 Antigravity CLI...": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在退出电脑端 Antigravity CLI..."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在停止電腦端 Antigravity CLI..."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopping Antigravity CLI..."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity CLI を停止しています..."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity CLI durduruluyor..."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang dừng Antigravity CLI..."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity CLI를 중지하는 중..."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parando Antigravity CLI..."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановка Antigravity CLI..."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deteniendo Antigravity CLI..."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity CLI wird gestoppt..."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêt d'Antigravity CLI..."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menghentikan Antigravity CLI..."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "กำลังหยุด Antigravity CLI..."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arresto di Antigravity CLI..."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zatrzymywanie Antigravity CLI..."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جارٍ إيقاف Antigravity CLI..."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зупинка Antigravity CLI..."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עוצר את Antigravity CLI..."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menghentikan Antigravity CLI..."
+          }
+        }
+      }
+    },
+    "确认退出": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确认退出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確認結束"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "終了する"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kapat"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thoát"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "종료"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encerrar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрыть"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerrar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beenden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitter"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutup"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ปิดแอป"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esci"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zamknij"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إنهاء"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрити"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סגור"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutup"
+          }
+        }
+      }
+    },
+    "确定要退出电脑端 Antigravity 吗？网关会保持运行，如存在运行中的 Agent 任务或未保存弹窗将自动中止退出以保护数据。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确定要退出电脑端 Antigravity 吗？网关会保持运行，如存在运行中的 Agent 任务或未保存弹窗将自动中止退出以保护数据。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確定要結束電腦端 Antigravity 嗎？閘道會保持執行，若存在進行中的 Agent 任務或未儲存彈窗將自動中止結束以保護資料。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit Antigravity on your computer? The gateway will stay running. Quitting will be canceled if Agent tasks are running or unsaved prompts appear."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC の Antigravity を終了しますか？ゲートウェイは稼働を維持します。実行中の Agent タスクや未保存ダイアログがある場合はデータ保護のため終了を中止します。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilgisayarınızda Antigravity kapatılsın mı? Ağ geçidi çalışmaya devam eder. Çalışan Agent görevleri veya kaydedilmemiş pencereler varsa veri koruması için kapatma iptal edilir."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thoát Antigravity trên máy tính? Gateway sẽ tiếp tục chạy. Quá trình thoát sẽ tự hủy nếu có tác vụ Agent đang chạy hoặc hộp thoại chưa lưu."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴퓨터의 Antigravity를 종료할까요? 게이트웨이는 계속 실행됩니다. 실행 중인 Agent 작업이나 저장되지 않은 창이 있으면 데이터 보호를 위해 종료가 중단됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Encerrar o Antigravity no computador? O gateway continuará em execução. O encerramento será cancelado se houver tarefas do Agent em andamento ou prompts não salvos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрыть Antigravity на компьютере? Шлюз продолжит работу. Закрытие будет отменено, если есть активные задачи Agent или несохранённые диалоги."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Cerrar Antigravity en tu computadora? El gateway seguirá activo. El cierre se cancelará si hay tareas de Agent en curso o avisos sin guardar."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity auf deinem Computer beenden? Das Gateway bleibt aktiv. Das Beenden wird abgebrochen, wenn Agent-Aufgaben laufen oder ungespeicherte Dialoge offen sind."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitter Antigravity sur votre ordinateur ? La passerelle restera active. La fermeture sera annulée si des tâches Agent sont en cours ou si des fichiers ne sont pas enregistrés."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutup Antigravity di komputer Anda? Gateway akan tetap berjalan. Penutupan dibatalkan jika ada tugas Agent aktif atau dialog belum disimpan."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ปิด Antigravity บนคอมพิวเตอร์ของคุณหรือไม่? เกตเวย์จะยังคงทำงานอยู่ และจะยกเลิกการปิดหากมีงาน Agent กำลังทำงานหรือมีไฟล์ที่ยังไม่บันทึก"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiudere Antigravity sul computer? Il gateway resterà attivo. La chiusura verrà annullata se sono in corso attività Agent o compaiono avvisi non salvati."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zamknąć Antigravity na komputerze? Gateway pozostanie uruchomiony. Zamykanie zostanie przerwane, jeśli trwają zadania Agent lub pojawią się niezapisane okna."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هل تريد إنهاء Antigravity على حاسوبك؟ ستبقى البوابة قيد التشغيل، وسيتم إلغاء الإنهاء تلقائياً إذا كانت هناك مهام Agent نشطة أو تغييرات غير محفوظة."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрити Antigravity на комп'ютері? Шлюз продовжить роботу. Закриття буде скасовано, якщо виконуються завдання Agent або є незбережені діалоги."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לסגור את Antigravity במחשב שלך? השער יישאר פעיל. הסגירה תבוטל אם יש משימות Agent פעילות או שינויים שלא נשמרו."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutup Antigravity pada komputer anda? Get laluan akan terus berjalan. Penutupan akan dibatalkan jika terdapat tugasan Agent aktif atau gesaan belum disimpan."
+          }
+        }
+      }
+    },
+    "确定要停止电脑端 Antigravity CLI 吗？网关会保持运行，稍后可随时重新启动。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确定要停止电脑端 Antigravity CLI 吗？网关会保持运行，稍后可随时重新启动。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "確定要停止電腦端 Antigravity CLI 嗎？閘道會保持執行，稍後可隨時重新啟動。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop Antigravity CLI on your computer? The gateway will stay running and you can start it again anytime."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC の Antigravity CLI を停止しますか？ゲートウェイは稼働を維持し、あとからいつでも再起動できます。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilgisayarınızda Antigravity CLI durdurulsun mu? Ağ geçidi çalışmaya devam eder ve istediğiniz zaman yeniden başlatabilirsiniz."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dừng Antigravity CLI trên máy tính? Gateway sẽ tiếp tục chạy và bạn có thể khởi chạy lại bất cứ lúc nào."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴퓨터의 Antigravity CLI를 중지할까요? 게이트웨이는 계속 실행되며 언제든 다시 시작할 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar o Antigravity CLI no computador? O gateway continuará em execução e você poderá iniciá-lo novamente a qualquer momento."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановить Antigravity CLI на компьютере? Шлюз продолжит работу, и вы сможете запустить его снова в любое время."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Detener Antigravity CLI en tu computadora? El gateway seguirá activo y podrás iniciarlo de nuevo en cualquier momento."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity CLI auf deinem Computer stoppen? Das Gateway bleibt aktiv und du kannst es jederzeit wieder starten."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêter Antigravity CLI sur votre ordinateur ? La passerelle restera active et vous pourrez le relancer à tout moment."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hentikan Antigravity CLI di komputer Anda? Gateway akan tetap berjalan dan Anda dapat memulainya kembali kapan saja."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "หยุด Antigravity CLI บนคอมพิวเตอร์ของคุณหรือไม่? เกตเวย์จะยังคงทำงานอยู่และคุณสามารถเปิดใหม่ได้ทุกเมื่อ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrestare Antigravity CLI sul computer? Il gateway resterà attivo e potrai riavviarlo in qualsiasi momento."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zatrzymać Antigravity CLI na komputerze? Gateway pozostanie uruchomiony i możesz uruchomić go ponownie w dowolnym momencie."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هل تريد إيقاف Antigravity CLI على حاسوبك؟ ستبقى البوابة قيد التشغيل ويمكنك إعادة تشغيله في أي وقت."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зупинити Antigravity CLI на комп'ютері? Шлюз продовжить роботу, і ви зможете запустити його знову будь-коли."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לעצור את Antigravity CLI במחשב שלך? השער יישאר פעיל ותוכל להפעיל אותו שוב בכל עת."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hentikan Antigravity CLI pada komputer anda? Get laluan akan terus berjalan dan anda boleh memulakannya semula bila-bila masa."
+          }
+        }
+      }
+    },
+    "退出电脑端 Antigravity 失败，请检查电脑状态后重试": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出电脑端 Antigravity 失败，请检查电脑状态后重试"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "結束電腦端 Antigravity 失敗，請檢查電腦狀態後重試"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to quit Antigravity on PC. Check your computer and try again."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC の Antigravity の終了に失敗しました。PC の状態を確認して再試行してください。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC'de Antigravity kapatılamadı. Bilgisayarınızı kontrol edip tekrar deneyin."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể thoát Antigravity trên máy tính. Vui lòng kiểm tra máy tính và thử lại."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC의 Antigravity를 종료하지 못했습니다. 컴퓨터 상태를 확인한 후 다시 시도하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falha ao encerrar o Antigravity no PC. Verifique o computador e tente novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось закрыть Antigravity на ПК. Проверьте компьютер и повторите попытку."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo cerrar Antigravity en PC. Revisa tu computadora e inténtalo de nuevo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity konnte auf dem PC nicht beendet werden. Prüfe deinen Computer und versuche es erneut."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de quitter Antigravity sur PC. Vérifiez votre ordinateur et réessayez."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gagal menutup Antigravity di PC. Periksa komputer Anda lalu coba lagi."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ปิด Antigravity บนคอมพิวเตอร์ไม่สำเร็จ กรุณาตรวจสอบคอมพิวเตอร์แล้วลองใหม่"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile chiudere Antigravity su PC. Controlla il computer e riprova."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie udało się zamknąć Antigravity na PC. Sprawdź komputer i spróbuj ponownie."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر إنهاء Antigravity على الحاسوب. تحقق من حاسوبك وحاول مجدداً."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не вдалося закрити Antigravity на ПК. Перевірте комп'ютер і спробуйте ще раз."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סגירת Antigravity במחשב נכשלה. בדוק את המחשב ונסה שוב."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gagal menutup Antigravity di PC. Semak komputer anda dan cuba lagi."
+          }
+        }
+      }
+    },
+    "等待电脑端退出超时，请检查电脑端是否有未保存文件或确认弹窗": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待电脑端退出超时，请检查电脑端是否有未保存文件或确认弹窗"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "等待電腦端結束逾時，請檢查電腦端是否有未儲存檔案或確認彈窗"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Timed out waiting for Antigravity to quit. Please check your computer for unsaved files or confirmation dialogs."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC 側の終了待機がタイムアウトしました。未保存ファイルや確認ダイアログがないか PC でご確認ください。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity kapanması beklenirken zaman aşımına uğradı. Bilgisayarınızda kaydedilmemiş dosya veya onay penceresi olup olmadığını kontrol edin."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hết thời gian chờ Antigravity thoát. Vui lòng kiểm tra máy tính xem có tệp chưa lưu hoặc hộp thoại xác nhận không."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity 종료 대기 시간이 초과되었습니다. 컴퓨터에 저장되지 않은 파일이나 확인 창이 있는지 확인해 주세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tempo esgotado aguardando o Antigravity fechar. Verifique no computador se há arquivos não salvos ou caixas de confirmação."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Превышено время ожидания закрытия Antigravity. Проверьте компьютер на наличие несохранённых файлов или диалогов подтверждения."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se agotó el tiempo de espera para cerrar Antigravity. Revisa si hay archivos sin guardar o cuadros de confirmación en tu computadora."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeitüberschreitung beim Warten auf das Beenden von Antigravity. Bitte prüfe deinen Computer auf ungespeicherte Dateien oder Dialoge."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Délai dépassé en attendant la fermeture d'Antigravity. Vérifiez votre ordinateur pour tout fichier non enregistré ou boîte de confirmation."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waktu tunggu penutupan Antigravity habis. Periksa komputer Anda untuk file belum disimpan atau dialog konfirmasi."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "หมดเวลารอให้ Antigravity ปิด กรุณาตรวจสอบว่ามีไฟล์ที่ยังไม่บันทึกหรือหน้าต่างยืนยันบนคอมพิวเตอร์หรือไม่"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tempo scaduto in attesa della chiusura di Antigravity. Controlla sul computer eventuali file non salvati o finestre di conferma."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przekroczono czas oczekiwania na zamknięcie Antigravity. Sprawdź na komputerze niezapisane pliki lub okna potwierdzenia."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "انتهت مهلة انتظار إغلاق Antigravity. يرجى التحقق من وجود ملفات غير محفوظة أو نوافذ تأكيد على حاسوبك."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вичерпано час очікування закриття Antigravity. Перевірте комп'ютер на наявність незбережених файлів або діалогів підтвердження."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תם הזמן להמתנה לסגירת Antigravity. בדוק במחשב אם יש קבצים שלא נשמרו או חלונות אישור."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tamat masa menunggu Antigravity ditutup. Sila semak komputer anda untuk fail belum disimpan atau dialog pengesahan."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

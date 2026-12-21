@@ -37,10 +37,17 @@ type UpstreamCLIReloader interface {
 	RestartManaged() bool
 }
 
-// UpstreamLaunchConfig configures remote/auto upstream launch behavior on Proxy.
+// UpstreamCLIStopper is optionally implemented by *inspector.CLISupervisor to gracefully stop
+// and pause a mgy-managed Antigravity CLI process so it does not auto-restart after remote stop.
+type UpstreamCLIStopper interface {
+	PauseManaged(ctx context.Context) (stoppedManaged bool, err error)
+}
+
+// UpstreamLaunchConfig configures remote/auto upstream launch and graceful stop behavior on Proxy.
 type UpstreamLaunchConfig struct {
 	Headless           bool
 	AllowRemoteLaunch  *bool
+	AllowRemoteStop    *bool
 	AutoLaunchMode     string
 	CLISupervisor      UpstreamCLIWaker
 	DesktopProxyLoader func() inspector.DesktopLaunchOptions
@@ -67,22 +74,28 @@ type UpstreamLaunchResponse struct {
 }
 
 type upstreamLaunchState struct {
-	mu          sync.Mutex
-	cfg         UpstreamLaunchConfig
-	inFlight    bool
-	lastLaunch  time.Time
-	lastTarget  string
-	probeCancel context.CancelFunc
+	mu              sync.Mutex
+	cfg             UpstreamLaunchConfig
+	inFlight        bool
+	stopInFlight    bool
+	stopTarget      string
+	manuallyStopped bool
+	lastLaunch      time.Time
+	lastTarget      string
+	probeCancel     context.CancelFunc
 
 	cachedCap   inspector.DesktopLaunchCapability
 	cachedCapAt time.Time
 
-	cooldown        time.Duration
-	launchingWindow time.Duration
-	probeDelays     []time.Duration
-	probeDesktopFn  func() inspector.DesktopLaunchCapability
-	launchDesktopFn func(opts inspector.DesktopLaunchOptions) error
-	nowFn           func() time.Time
+	cooldown          time.Duration
+	launchingWindow   time.Duration
+	probeDelays       []time.Duration
+	probeDesktopFn    func() inspector.DesktopLaunchCapability
+	launchDesktopFn   func(opts inspector.DesktopLaunchOptions) error
+	probeStopCapFn    func(fresh bool) inspector.DesktopStopCapability
+	stopDesktopFn     func(ctx context.Context, opts inspector.DesktopStopOptions) error
+	stopExternalCLIFn func(ctx context.Context, pid int, waitTimeout time.Duration) error
+	nowFn             func() time.Time
 }
 
 func isNilUpstreamCLIWaker(w UpstreamCLIWaker) bool {
@@ -419,6 +432,9 @@ func (p *Proxy) onUpstreamConnectedResetLaunch() {
 	p.upstreamLaunch.probeCancel = nil
 	p.upstreamLaunch.inFlight = false
 	p.upstreamLaunch.lastLaunch = time.Time{}
+	if !p.upstreamLaunch.stopInFlight {
+		p.upstreamLaunch.manuallyStopped = false
+	}
 	p.upstreamLaunch.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -1033,6 +1049,17 @@ func (p *Proxy) HandleUpstreamLaunch(w http.ResponseWriter, r *http.Request) {
 	// Singleflight & cooldown guard.
 	p.upstreamLaunch.mu.Lock()
 	now := p.upstreamLaunchNow()
+	if p.upstreamLaunch.stopInFlight {
+		p.upstreamLaunch.mu.Unlock()
+		writeJSONStatus(w, http.StatusConflict, UpstreamLaunchResponse{
+			OK:      false,
+			Code:    "stopping_in_progress",
+			Error:   "stopping_in_progress",
+			Target:  capInfo.Target,
+			Message: formatUpstreamStopStatusMessage(uiLang, "stopping", capInfo.Target),
+		})
+		return
+	}
 	if p.upstreamLaunch.inFlight {
 		target := p.upstreamLaunch.lastTarget
 		if target == "" {
@@ -1075,6 +1102,7 @@ func (p *Proxy) HandleUpstreamLaunch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.upstreamLaunch.inFlight = true
+	p.upstreamLaunch.manuallyStopped = false
 	p.upstreamLaunch.lastTarget = capInfo.Target
 	cliSup := p.upstreamLaunch.cfg.CLISupervisor
 	p.upstreamLaunch.mu.Unlock()
@@ -1194,7 +1222,7 @@ func (p *Proxy) tryAutoLaunchUpstream(mode string) {
 
 	p.upstreamLaunch.mu.Lock()
 	now := p.upstreamLaunchNow()
-	if p.upstreamLaunch.inFlight {
+	if p.upstreamLaunch.inFlight || p.upstreamLaunch.stopInFlight || p.upstreamLaunch.manuallyStopped {
 		p.upstreamLaunch.mu.Unlock()
 		return
 	}
@@ -1204,6 +1232,7 @@ func (p *Proxy) tryAutoLaunchUpstream(mode string) {
 		return
 	}
 	p.upstreamLaunch.inFlight = true
+	p.upstreamLaunch.manuallyStopped = false
 	p.upstreamLaunch.lastTarget = capInfo.Target
 	cliSup := p.upstreamLaunch.cfg.CLISupervisor
 	p.upstreamLaunch.mu.Unlock()

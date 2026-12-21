@@ -234,6 +234,25 @@ func TestGetUpstreamLaunchConfig(t *testing.T) {
 	if got := GetDesktopAppPath(); got != "/Applications/Antigravity.app" {
 		t.Fatalf("GetDesktopAppPath() = %q", got)
 	}
+
+	// MGY_ALLOW_REMOTE_STOP defaults to false (opt-in).
+	t.Setenv("MGY_ALLOW_REMOTE_STOP", "")
+	t.Setenv("MULTIGRAVITY_ALLOW_REMOTE_STOP", "")
+	if GetAllowRemoteStop() {
+		t.Fatalf("expected default GetAllowRemoteStop() = false")
+	}
+	t.Setenv("MULTIGRAVITY_ALLOW_REMOTE_STOP", "1")
+	if !GetAllowRemoteStop() {
+		t.Fatalf("expected MULTIGRAVITY_ALLOW_REMOTE_STOP=1 to enable remote stop")
+	}
+	t.Setenv("MGY_ALLOW_REMOTE_STOP", "false")
+	if GetAllowRemoteStop() {
+		t.Fatalf("expected MGY_ALLOW_REMOTE_STOP=false precedence")
+	}
+	t.Setenv("MGY_ALLOW_REMOTE_STOP", "yes")
+	if !GetAllowRemoteStop() {
+		t.Fatalf("expected MGY_ALLOW_REMOTE_STOP=yes to enable remote stop")
+	}
 }
 
 func TestGetDualUpstream(t *testing.T) {

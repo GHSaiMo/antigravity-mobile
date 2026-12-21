@@ -27,6 +27,7 @@ const (
 	CLISupervisorStarting      CLISupervisorState = "starting"
 	CLISupervisorRunning       CLISupervisorState = "running"
 	CLISupervisorBinaryMissing CLISupervisorState = "binary_missing"
+	CLISupervisorPaused        CLISupervisorState = "paused"
 	CLISupervisorStopped       CLISupervisorState = "stopped"
 )
 
@@ -192,6 +193,7 @@ type CLISupervisor struct {
 	externalConflictPIDs []int
 	activeProc           cliManagedProcess
 	loggedMiss           bool
+	paused               bool
 
 	startOnce sync.Once
 	stopOnce  sync.Once
@@ -199,6 +201,7 @@ type CLISupervisor struct {
 	doneCh    chan struct{}
 	wakeupCh  chan struct{}
 	reloadCh  chan struct{}
+	pauseCh   chan struct{}
 
 	// Optional test seams (nil in production).
 	resolveBinaryFn   func(explicit string) (string, error)
@@ -223,6 +226,7 @@ func NewCLISupervisor(cfg CLISupervisorConfig) *CLISupervisor {
 		doneCh:            make(chan struct{}),
 		wakeupCh:          make(chan struct{}, 1),
 		reloadCh:          make(chan struct{}, 1),
+		pauseCh:           make(chan struct{}, 1),
 		probeDelays:       []time.Duration{250 * time.Millisecond, 600 * time.Millisecond, 1200 * time.Millisecond, 2200 * time.Millisecond, 3800 * time.Millisecond},
 		backoffSteps:      []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second, 60 * time.Second},
 		stableWindow:      30 * time.Second,
@@ -342,13 +346,93 @@ func (s *CLISupervisor) Stop() {
 	})
 }
 
-// Wakeup immediately wakes the supervision loop from standby, backoff, or missing-binary sleep
-// so an on-demand launch request can start the managed CLI without waiting for the next tick.
+// Wakeup immediately wakes the supervision loop from paused, standby, backoff, or missing-binary
+// sleep so an on-demand launch request can start the managed CLI without waiting for the next tick.
 func (s *CLISupervisor) Wakeup() {
 	if s == nil {
 		return
 	}
+	s.mu.Lock()
+	s.paused = false
+	if s.state == CLISupervisorPaused {
+		s.state = CLISupervisorIdle
+	}
+	s.mu.Unlock()
+	select {
+	case <-s.pauseCh:
+	default:
+	}
 	s.notifyWakeup()
+}
+
+// PauseManaged stops any currently running mgy-managed CLI child process and parks the supervision
+// loop in CLISupervisorPaused so it will not auto-restart the CLI until Wakeup() is called.
+// Returns (true, nil) when a managed CLI child was running and has been stopped, or (false, nil)
+// when no managed CLI process was active (e.g. standby/idle while Desktop was running; the
+// supervisor still enters paused state to avoid auto-spawning a fallback CLI right after Desktop quits).
+func (s *CLISupervisor) PauseManaged(ctx context.Context) (bool, error) {
+	if s == nil {
+		return false, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	s.mu.Lock()
+	s.paused = true
+	started := s.cancel != nil
+	alreadyStopped := s.state == CLISupervisorStopped
+	hadManaged := s.activeProc != nil || s.state == CLISupervisorRunning || s.state == CLISupervisorStarting
+	if !started && !alreadyStopped {
+		s.state = CLISupervisorPaused
+	}
+	s.mu.Unlock()
+
+	if !started || alreadyStopped {
+		return false, nil
+	}
+
+	select {
+	case s.pauseCh <- struct{}{}:
+	default:
+	}
+	s.notifyWakeup()
+
+	if !hadManaged {
+		return false, nil
+	}
+
+	waitTimeout := s.stopTimeout + 2*time.Second
+	if waitTimeout < 4*time.Second {
+		waitTimeout = 4 * time.Second
+	}
+	deadline := time.NewTimer(waitTimeout)
+	defer deadline.Stop()
+	ticker := time.NewTicker(40 * time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		s.mu.Lock()
+		done := s.activeProc == nil && (s.state == CLISupervisorPaused || s.state == CLISupervisorStopped)
+		s.mu.Unlock()
+		if done {
+			s.forceScanInspector()
+			return true, nil
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-deadline.C:
+			return false, ErrDesktopStopTimedOut
+		case <-ticker.C:
+		}
+	}
+}
+
+func (s *CLISupervisor) isPaused() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.paused
 }
 
 // RestartManaged gracefully restarts the currently running mgy-managed CLI child process
@@ -573,6 +657,22 @@ func (s *CLISupervisor) runLoop(ctx context.Context) {
 			return
 		}
 
+		if s.isPaused() {
+			s.mu.Lock()
+			if s.paused {
+				s.state = CLISupervisorPaused
+				s.lastErr = ""
+				s.externalConflictPIDs = nil
+			}
+			s.mu.Unlock()
+			select {
+			case <-ctx.Done():
+				return
+			case <-s.wakeupCh:
+				continue
+			}
+		}
+
 		if skipExistingCheck {
 			skipExistingCheck = false
 		} else if s.hasSuitableExistingUpstream() {
@@ -662,6 +762,12 @@ func (s *CLISupervisor) runLoop(ctx context.Context) {
 		pid := proc.PID()
 		startedAt := time.Now()
 		s.mu.Lock()
+		if s.paused {
+			s.mu.Unlock()
+			_ = proc.Stop(s.stopTimeout)
+			failCount = 0
+			continue
+		}
 		s.state = CLISupervisorRunning
 		s.activePID = pid
 		s.activeToken = token
@@ -706,6 +812,25 @@ func (s *CLISupervisor) runLoop(ctx context.Context) {
 			s.clearActiveProcess(proc)
 			slog.Info("[CLI-Supervisor] 🛑 已停止托管 Antigravity CLI 子进程", "pid", pid)
 			return
+		case <-s.pauseCh:
+			cancelProbe()
+			slog.Info("[CLI-Supervisor] ⏸️ 收到远程停止指令，正在优雅停止并暂停托管 Antigravity CLI", "pid", pid)
+			_ = proc.Stop(s.stopTimeout)
+			waitTimer := time.NewTimer(500 * time.Millisecond)
+			select {
+			case <-waitCh:
+			case <-waitTimer.C:
+				slog.Warn("[CLI-Supervisor] Timed out waiting for child Wait() after PauseManaged Stop", "pid", pid)
+			}
+			waitTimer.Stop()
+			s.clearActiveProcess(proc)
+			s.mu.Lock()
+			if s.paused {
+				s.state = CLISupervisorPaused
+			}
+			s.mu.Unlock()
+			failCount = 0
+			continue
 		case <-s.reloadCh:
 			cancelProbe()
 			slog.Info("[CLI-Supervisor] 🔄 正在重启托管 Antigravity CLI 子进程以加载最新配置", "pid", pid)

@@ -435,6 +435,51 @@ test("Issue #173: probeUpstreamLaunchCapability and launchUpstreamAndWait handle
   const resDenied = await ED.launchUpstreamAndWait({ targetHint: "desktop" });
   assert.equal(resDenied.ok, false);
   assert.match(resDenied.message, /权限隔离/);
+
+  // 6. stopUpstreamAndWait: graceful stop success
+  const stopStatuses = [];
+  mockFetchImpl = async (url, init) => {
+    if (url === "/gateway/upstream/stop" && init?.method === "POST") {
+      return { ok: true, json: async () => ({ ok: true, status: "stopped", target: "desktop", message: "Antigravity quit cleanly" }) };
+    }
+    throw new Error(`unexpected fetch ${url}`);
+  };
+  const stopOk = await ED.stopUpstreamAndWait({
+    targetHint: "desktop",
+    onStatus: (s) => stopStatuses.push(s),
+  });
+  assert.equal(stopOk.ok, true);
+  assert.equal(stopOk.status, "stopped");
+  assert.equal(stopStatuses[0], "正在退出电脑端 Antigravity...");
+
+  // 7. stopUpstreamAndWait: blocked by active tasks (409)
+  mockFetchImpl = async (url, init) => {
+    if (url === "/gateway/upstream/stop" && init?.method === "POST") {
+      return { ok: false, json: async () => ({ ok: false, code: "active_tasks_running", message: "Blocked quitting because 1 task is running" }) };
+    }
+    throw new Error(`unexpected fetch ${url}`);
+  };
+  const stopBusy = await ED.stopUpstreamAndWait({ targetHint: "desktop" });
+  assert.equal(stopBusy.ok, false);
+  assert.equal(stopBusy.code, "active_tasks_running");
+  assert.match(stopBusy.message, /1 task/);
+
+  // 8. stopUpstreamAndWait: singleflight 202 stopping polls until disconnected
+  let stopPolls = 0;
+  mockFetchImpl = async (url, init) => {
+    if (url === "/gateway/upstream/stop" && init?.method === "POST") {
+      return { ok: true, json: async () => ({ ok: true, status: "stopping", target: "cli" }) };
+    }
+    stopPolls += 1;
+    if (stopPolls === 1) {
+      return { ok: true, json: async () => ({ status: "connected", upstream: { is_healthy: true } }) };
+    }
+    return { ok: true, json: async () => ({ status: "disconnected", upstream_reason: "antigravity_not_running" }) };
+  };
+  const stopPolled = await ED.stopUpstreamAndWait({ targetHint: "cli" });
+  assert.equal(stopPolled.ok, true);
+  assert.equal(stopPolled.status, "stopped");
+  assert.equal(stopPolls, 2);
 });
 
 test("429 e2ee_decrypt_rate_limited returns dedicated E2EE protection guide (never model quota), e2ee_open_decrypt_failed maps to auth_expired, and e2ee_rpc_busy/ws_handshake_busy map to channel busy", () => {

@@ -1330,6 +1330,25 @@ func GetAllowRemoteLaunch() bool {
 	return true
 }
 
+// GetAllowRemoteStop reports whether paired clients may trigger POST /gateway/upstream/stop
+// to gracefully quit the local Antigravity Desktop / CLI upstream. Defaults to false (opt-in);
+// set MGY_ALLOW_REMOTE_STOP=1 (or true/yes/on) to enable remote graceful stopping.
+func GetAllowRemoteStop() bool {
+	for _, key := range []string{"MGY_ALLOW_REMOTE_STOP", "MULTIGRAVITY_ALLOW_REMOTE_STOP"} {
+		raw := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
+		if raw == "" {
+			continue
+		}
+		switch raw {
+		case "0", "false", "no", "off":
+			return false
+		case "1", "true", "yes", "on":
+			return true
+		}
+	}
+	return false
+}
+
 // GetAutoLaunchUpstream returns the opt-in automatic upstream launch policy when an active
 // client RPC encounters antigravity_not_running. Returns "desktop", "cli", or "off" (default).
 // Controlled via MGY_AUTO_LAUNCH_UPSTREAM or MULTIGRAVITY_AUTO_LAUNCH_UPSTREAM.

@@ -1227,6 +1227,7 @@ class ApiClient(
     suspend fun runLinkDiagnosticProbe() : List<DiagnosticHopResult> = runLinkDiagnosticProbeImpl()
     suspend fun probeUpstreamLaunchCapability() : UpstreamLaunchCapability = probeUpstreamLaunchCapabilityImpl()
     suspend fun launchUpstreamAndWait(targetHint: String?, onStatusUpdate: (String) -> Unit) : UpstreamLaunchOutcome = launchUpstreamAndWaitImpl(targetHint, onStatusUpdate)
+    suspend fun stopUpstreamAndWait(targetHint: String?, onStatusUpdate: (String) -> Unit) : UpstreamStopOutcome = stopUpstreamAndWaitImpl(targetHint, onStatusUpdate)
     suspend fun fetchGatewayDiagnosticLogs(lines: Int = 120) : GatewayDiagnosticLogsResult = fetchGatewayDiagnosticLogsImpl(lines)
     suspend fun uploadClientDiagnosticReports(reports: List<ClientDiagnosticReport>) : Boolean = uploadClientDiagnosticReportsImpl(reports)
     // endregion

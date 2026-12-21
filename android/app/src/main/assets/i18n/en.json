@@ -3599,5 +3599,14 @@
   "电脑端网关在 1 分钟内收到过多无法解密的加密请求，已临时暂停该链路约 60 秒（非模型额度受限）。": "The computer gateway received too many undecryptable E2EE requests within 1 minute and temporarily paused this link for about 60 seconds (not a model quota limit).",
   "先暂停手动重试，等待约 60 秒冷却窗口自动解除后再试": "Pause manual retries and wait about 60 seconds for the cooldown window to clear",
   "检查电脑端是否重置过网关配置、移除了当前设备，或存在旧密钥未同步": "Check whether the gateway config was reset, this device was removed, or an old key is out of sync",
-  "若冷却后仍持续报错，请在电脑终端运行 mgy pair 生成新二维码并重新扫码配对": "If the error persists after cooldown, run mgy pair on your computer and scan the new QR code to re-pair"
+  "若冷却后仍持续报错，请在电脑终端运行 mgy pair 生成新二维码并重新扫码配对": "If the error persists after cooldown, run mgy pair on your computer and scan the new QR code to re-pair",
+  "退出电脑端 Antigravity": "Quit Antigravity on PC",
+  "退出电脑端 Antigravity CLI": "Stop Antigravity CLI",
+  "正在退出电脑端 Antigravity...": "Quitting Antigravity on PC...",
+  "正在退出电脑端 Antigravity CLI...": "Stopping Antigravity CLI...",
+  "确认退出": "Quit",
+  "确定要退出电脑端 Antigravity 吗？网关会保持运行，如存在运行中的 Agent 任务或未保存弹窗将自动中止退出以保护数据。": "Quit Antigravity on your computer? The gateway will stay running. Quitting will be canceled if Agent tasks are running or unsaved prompts appear.",
+  "确定要停止电脑端 Antigravity CLI 吗？网关会保持运行，稍后可随时重新启动。": "Stop Antigravity CLI on your computer? The gateway will stay running and you can start it again anytime.",
+  "退出电脑端 Antigravity 失败，请检查电脑状态后重试": "Failed to quit Antigravity on PC. Check your computer and try again.",
+  "等待电脑端退出超时，请检查电脑端是否有未保存文件或确认弹窗": "Timed out waiting for Antigravity to quit. Please check your computer for unsaved files or confirmation dialogs."
 }

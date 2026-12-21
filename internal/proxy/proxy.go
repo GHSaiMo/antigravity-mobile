@@ -61,6 +61,9 @@ type GatewayStatus struct {
 	CanLaunchUpstream     bool                    `json:"can_launch_upstream,omitempty"`
 	LaunchTarget          string                  `json:"launch_target,omitempty"`
 	LaunchState           string                  `json:"launch_state,omitempty"`
+	CanStopUpstream       bool                    `json:"can_stop_upstream,omitempty"`
+	StopTarget            string                  `json:"stop_target,omitempty"`
+	StopState             string                  `json:"stop_state,omitempty"`
 	ActiveStreamCascadeID string                  `json:"active_stream_cascade_id,omitempty"`
 	ActiveStreamTitle     string                  `json:"active_stream_title,omitempty"`
 	Timestamp             time.Time               `json:"timestamp"`
@@ -907,6 +910,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p.HandleUpstreamLaunch(w, r)
 		return
 	}
+	if r.URL.Path == "/gateway/upstream/stop" {
+		p.HandleUpstreamStop(w, r)
+		return
+	}
 	if r.URL.Path == "/gateway/cascade/messages" {
 		p.handleCascadeMessages(w, r)
 		return
@@ -1515,8 +1522,19 @@ func (p *Proxy) buildStatusPayload(r *http.Request) GatewayStatus {
 	canLaunchUpstream := false
 	launchTarget := ""
 	launchState := ""
+	canStopUpstream := false
+	stopTarget := ""
+	stopState := ""
 	if cur != nil && cur.IsHealthy {
 		status = "connected"
+		stopCap := p.inspectUpstreamStopCapability(cur, true)
+		if stopCap.CanStop {
+			canStopUpstream = true
+			stopTarget = stopCap.Target
+			if stopCap.State != "" && stopCap.State != "idle" {
+				stopState = stopCap.State
+			}
+		}
 	} else {
 		upstreamReason = p.upstreamFailureReason()
 		capInfo := p.inspectUpstreamLaunchCapability(true)
@@ -1563,6 +1581,9 @@ func (p *Proxy) buildStatusPayload(r *http.Request) GatewayStatus {
 		CanLaunchUpstream:     canLaunchUpstream,
 		LaunchTarget:          launchTarget,
 		LaunchState:           launchState,
+		CanStopUpstream:       canStopUpstream,
+		StopTarget:            stopTarget,
+		StopState:             stopState,
 		ActiveStreamCascadeID: activeID,
 		ActiveStreamTitle:     activeTitle,
 		Timestamp:             time.Now(),

@@ -1770,23 +1770,55 @@ async function rpc(method, body = {}, extraHeaders = {}, options = {}) {
 }
 
 let settingsUpstreamLaunching = false;
+let settingsUpstreamStopping = false;
 
 function updateSettingsUpstreamLaunchUI(data) {
   const launchBtn = document.getElementById("btn-launch-upstream-settings");
+  const stopBtn = document.getElementById("btn-stop-upstream-settings");
   const feedbackEl = document.getElementById("settings-launch-feedback");
-  if (!launchBtn) return;
+  if (!launchBtn && !stopBtn) return;
   const _t = (s) => (typeof t === "function" ? t(s) : s);
 
   if (data && (data.status === "connected" || data.upstream?.is_healthy)) {
-    launchBtn.classList.add("hidden");
-    launchBtn.disabled = false;
-    launchBtn.dataset.launchTarget = "";
-    if (feedbackEl) {
+    if (launchBtn) {
+      launchBtn.classList.add("hidden");
+      launchBtn.disabled = false;
+      launchBtn.dataset.launchTarget = "";
+    }
+    if (stopBtn) {
+      const canStop = Boolean(data.can_stop_upstream);
+      const stopTarget = String(data.stop_target || "").trim().toLowerCase();
+      if (canStop || settingsUpstreamStopping) {
+        stopBtn.classList.remove("hidden");
+        if (stopTarget) stopBtn.dataset.stopTarget = stopTarget;
+        if (!settingsUpstreamStopping) {
+          stopBtn.disabled = false;
+          const label = stopTarget === "cli"
+            ? _t("退出电脑端 Antigravity CLI")
+            : _t("退出电脑端 Antigravity");
+          const span = stopBtn.querySelector("span");
+          if (span) span.textContent = label;
+          else stopBtn.textContent = label;
+        }
+      } else {
+        stopBtn.classList.add("hidden");
+        stopBtn.disabled = false;
+        stopBtn.dataset.stopTarget = "";
+      }
+    }
+    if (feedbackEl && !settingsUpstreamStopping && (!stopBtn || stopBtn.classList.contains("hidden"))) {
       feedbackEl.textContent = "";
       feedbackEl.classList.add("hidden");
     }
     return;
   }
+
+  if (stopBtn && !settingsUpstreamStopping) {
+    stopBtn.classList.add("hidden");
+    stopBtn.disabled = false;
+    stopBtn.dataset.stopTarget = "";
+  }
+  if (!launchBtn) return;
 
   const reason = String(data?.upstream_reason || "").trim().toLowerCase();
   const canLaunch = Boolean(data?.can_launch_upstream) && (!reason || reason === "antigravity_not_running");
@@ -1805,9 +1837,80 @@ function updateSettingsUpstreamLaunchUI(data) {
   } else {
     launchBtn.classList.add("hidden");
     launchBtn.dataset.launchTarget = "";
-    if (feedbackEl) {
+    if (feedbackEl && !settingsUpstreamStopping) {
       feedbackEl.textContent = "";
       feedbackEl.classList.add("hidden");
+    }
+  }
+}
+
+async function stopUpstreamFromSettings() {
+  const stopBtn = document.getElementById("btn-stop-upstream-settings");
+  const feedbackEl = document.getElementById("settings-launch-feedback");
+  if (!stopBtn || settingsUpstreamStopping || stopBtn.disabled) return;
+  const _t = (s) => (typeof t === "function" ? t(s) : s);
+  const target = String(stopBtn.dataset.stopTarget || "").trim().toLowerCase();
+  const origLabel = target === "cli" ? _t("退出电脑端 Antigravity CLI") : _t("退出电脑端 Antigravity");
+  const confirmMsg = target === "cli"
+    ? _t("确定要停止电脑端 Antigravity CLI 吗？网关会保持运行，稍后可随时重新启动。")
+    : _t("确定要退出电脑端 Antigravity 吗？网关会保持运行，如存在运行中的 Agent 任务或未保存弹窗将自动中止退出以保护数据。");
+
+  const confirmed = window.MgyDialog?.confirm
+    ? await window.MgyDialog.confirm(confirmMsg, {
+        title: origLabel,
+        confirmText: _t("确认退出"),
+        destructive: true
+      })
+    : false;
+  if (!confirmed) return;
+
+  const setLabel = (msg) => {
+    const span = stopBtn.querySelector("span");
+    if (span) span.textContent = msg;
+    else stopBtn.textContent = msg;
+  };
+
+  settingsUpstreamStopping = true;
+  stopBtn.disabled = true;
+  if (feedbackEl) {
+    feedbackEl.textContent = "";
+    feedbackEl.classList.add("hidden");
+  }
+
+  try {
+    const runner = window.ErrorDiagnostics?.stopUpstreamAndWait;
+    const result = typeof runner === "function"
+      ? await runner({
+          targetHint: target,
+          onStatus: (msg) => setLabel(msg)
+        })
+      : { ok: false, message: _t("退出电脑端 Antigravity 失败，请检查电脑状态后重试") };
+
+    settingsUpstreamStopping = false;
+    stopBtn.disabled = false;
+
+    if (result?.ok) {
+      stopBtn.classList.add("hidden");
+      setLabel(origLabel);
+      if (feedbackEl) {
+        feedbackEl.textContent = "";
+        feedbackEl.classList.add("hidden");
+      }
+      await checkGatewayStatus();
+      return;
+    }
+    setLabel(origLabel);
+    if (feedbackEl && !result?.cancelled) {
+      feedbackEl.textContent = result?.message || _t("退出电脑端 Antigravity 失败，请检查电脑状态后重试");
+      feedbackEl.classList.remove("hidden");
+    }
+  } catch (err) {
+    settingsUpstreamStopping = false;
+    stopBtn.disabled = false;
+    setLabel(origLabel);
+    if (feedbackEl) {
+      feedbackEl.textContent = err?.message || _t("退出电脑端 Antigravity 失败，请检查电脑状态后重试");
+      feedbackEl.classList.remove("hidden");
     }
   }
 }

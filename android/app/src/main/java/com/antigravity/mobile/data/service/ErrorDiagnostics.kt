@@ -66,13 +66,21 @@ data class FriendlyErrorGuide(
 data class UpstreamLaunchCapability(
     val canLaunch: Boolean,
     val target: String? = null,
-    val alreadyConnected: Boolean = false
+    val alreadyConnected: Boolean = false,
+    val canStop: Boolean = false,
+    val stopTarget: String? = null
 )
 
 sealed class UpstreamLaunchOutcome {
     data object Connected : UpstreamLaunchOutcome()
     data class Failed(val message: String) : UpstreamLaunchOutcome()
     data class TimedOut(val message: String) : UpstreamLaunchOutcome()
+}
+
+sealed class UpstreamStopOutcome {
+    data object Stopped : UpstreamStopOutcome()
+    data class Failed(val message: String) : UpstreamStopOutcome()
+    data class TimedOut(val message: String) : UpstreamStopOutcome()
 }
 
 enum class DiagnosticHopStatus {

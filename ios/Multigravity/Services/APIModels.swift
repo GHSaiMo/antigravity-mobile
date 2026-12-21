@@ -194,6 +194,9 @@ public nonisolated struct GatewayStatusResponse: Codable, Sendable {
     public let canLaunchUpstream: Bool?
     public let launchTarget: String?
     public let launchState: String?
+    public let canStopUpstream: Bool?
+    public let stopTarget: String?
+    public let stopState: String?
     public var usedInterface: String?
     public var connectionDescription: String?
     public var unifiedCursor: UnifiedCursorInfo?
@@ -211,6 +214,9 @@ public nonisolated struct GatewayStatusResponse: Codable, Sendable {
         case canLaunchUpstream = "can_launch_upstream"
         case launchTarget = "launch_target"
         case launchState = "launch_state"
+        case canStopUpstream = "can_stop_upstream"
+        case stopTarget = "stop_target"
+        case stopState = "stop_state"
         case usedInterface
         case connectionDescription
         case unifiedCursor = "unified_cursor"
@@ -258,6 +264,26 @@ public nonisolated struct UpstreamLaunchResponse: Codable, Sendable {
         case error
         case message
         case cooldownRemainingSec = "cooldown_remaining_sec"
+    }
+}
+
+public nonisolated struct UpstreamStopResponse: Codable, Sendable {
+    public let ok: Bool
+    public let status: String?
+    public let target: String?
+    public let code: String?
+    public let error: String?
+    public let message: String?
+    public let activeTaskCount: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case ok
+        case status
+        case target
+        case code
+        case error
+        case message
+        case activeTaskCount = "active_task_count"
     }
 }
 

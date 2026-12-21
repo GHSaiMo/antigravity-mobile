@@ -129,5 +129,36 @@ extension APIClient {
         let rawMsg = String(data: data.prefix(256), encoding: .utf8) ?? "HTTP \(httpResp.statusCode)"
         throw APIError.serverError(statusCode: httpResp.statusCode, message: rawMsg)
     }
+
+    /// Triggers POST /gateway/upstream/stop to gracefully quit Antigravity Desktop (or pause managed CLI) on the host.
+    public func stopUpstream(baseURL: URL) async throws -> UpstreamStopResponse {
+        let endpoint = baseURL.appendingPathComponent("gateway/upstream/stop")
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 18.0
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = "{}".data(using: .utf8)
+
+        let (data, response) = try await transport.send(request: request)
+        guard let httpResp = response as? HTTPURLResponse else {
+            throw APIError.networkError("Invalid response type")
+        }
+        if let decoded = try? JSONDecoder().decode(UpstreamStopResponse.self, from: data) {
+            return decoded
+        }
+        if (200...299).contains(httpResp.statusCode) {
+            return UpstreamStopResponse(
+                ok: true,
+                status: "stopped",
+                target: nil,
+                code: nil,
+                error: nil,
+                message: nil,
+                activeTaskCount: nil
+            )
+        }
+        let rawMsg = String(data: data.prefix(256), encoding: .utf8) ?? "HTTP \(httpResp.statusCode)"
+        throw APIError.serverError(statusCode: httpResp.statusCode, message: rawMsg)
+    }
     
 }
