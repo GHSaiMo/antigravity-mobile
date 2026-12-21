@@ -334,7 +334,8 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
 
     nonisolated private let diskCache = KaTeXDiskCache()
 
-    private static let defaultStageSize = CGSize(width: 1200, height: 960)
+    private static let defaultStageSize = CGSize(width: 1200, height: 480)
+    private static let batchStageSize = CGSize(width: 1200, height: 960)
     private static let idleTeardownNanoseconds: UInt64 = 45_000_000_000 // 45s foreground keep-alive
     private static let batchCoalesceNanoseconds: UInt64 = 6_000_000 // 6ms micro-batch window
     private static let maxBatchJobs = 16
@@ -614,8 +615,18 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
                     }
                 }
             }
+            self.shrinkStageToDefaultIfNeeded()
             self.isProcessingQueue = false
             self.scheduleIdleTeardown()
+        }
+    }
+
+    private func shrinkStageToDefaultIfNeeded() {
+        guard let wv = webView else { return }
+        if wv.frame.width > Self.defaultStageSize.width || wv.frame.height > Self.defaultStageSize.height {
+            let compactRect = CGRect(origin: .zero, size: Self.defaultStageSize)
+            wv.frame = compactRect
+            hostContainer?.frame = compactRect
         }
     }
 
@@ -715,6 +726,16 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
         }
         attachToHostWindowIfNeeded(wv)
 
+        // Pre-expand to the batch stage height BEFORE renderBatch lays out formulas so
+        // normal batches (snapH <= 920) never trigger a mid-batch WebView resize race.
+        if wv.frame.width < Self.batchStageSize.width || wv.frame.height < Self.batchStageSize.height {
+            let batchRect = CGRect(origin: .zero, size: Self.batchStageSize)
+            wv.frame = batchRect
+            hostContainer?.frame = batchRect
+            wv.layoutIfNeeded()
+            _ = try? await wv.callAsyncJavaScript("return await window.waitForPaint();", arguments: [:], in: nil, contentWorld: .page)
+        }
+
         let jsItems: [[String: Any]] = jobs.map { job in
             [
                 "latex": job.latex,
@@ -789,8 +810,8 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
             let snapW = min(max(batchRight, validRects.map { $0.left + $0.width }.max() ?? 1), 1600)
             let snapH = min(max(batchBottom, validRects.map { $0.top + $0.height }.max() ?? 1), 920)
 
-            let requiredW = max(Self.defaultStageSize.width, snapW + 32)
-            let requiredH = max(Self.defaultStageSize.height, snapH + 32)
+            let requiredW = max(Self.batchStageSize.width, snapW + 32)
+            let requiredH = max(Self.batchStageSize.height, snapH + 32)
             if wv.frame.width < requiredW || wv.frame.height < requiredH {
                 wv.frame = CGRect(x: 0, y: 0, width: requiredW, height: requiredH)
                 hostContainer?.frame = CGRect(x: 0, y: 0, width: requiredW, height: requiredH)
@@ -863,10 +884,10 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
                 }
             }
 
-            if wv.frame.width > Self.defaultStageSize.width || wv.frame.height > Self.defaultStageSize.height {
-                let compactRect = CGRect(origin: .zero, size: Self.defaultStageSize)
-                wv.frame = compactRect
-                hostContainer?.frame = compactRect
+            if wv.frame.width > Self.batchStageSize.width || wv.frame.height > Self.batchStageSize.height {
+                let batchRect = CGRect(origin: .zero, size: Self.batchStageSize)
+                wv.frame = batchRect
+                hostContainer?.frame = batchRect
             }
         }
 

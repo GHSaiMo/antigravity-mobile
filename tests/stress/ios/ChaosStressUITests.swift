@@ -28,6 +28,11 @@ final class ChaosStressUITests: XCTestCase {
         ProcessInfo.processInfo.environment["CHAOS_TRACE_FILE"] ?? "/tmp/mgy-ios-monkey-trace.log"
     }
 
+    private var phaseFilePath: String? {
+        let v = ProcessInfo.processInfo.environment["CHAOS_PHASE_FILE"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (v?.isEmpty == false) ? v : nil
+    }
+
     private var tsanLogPrefix: String? {
         let v = ProcessInfo.processInfo.environment["CHAOS_TSAN_LOG_PREFIX"]?.trimmingCharacters(in: .whitespacesAndNewlines)
         return (v?.isEmpty == false) ? v : nil
@@ -60,7 +65,13 @@ final class ChaosStressUITests: XCTestCase {
         }
     }
 
+    private func markPhase(_ phase: String) {
+        guard let phaseFilePath else { return }
+        try? (phase + "\n").write(toFile: phaseFilePath, atomically: true, encoding: .utf8)
+    }
+
     override func tearDownWithError() throws {
+        markPhase("tearDown")
         if !activeMonkeyTraceLines.isEmpty {
             try? activeMonkeyTraceLines.joined(separator: "\n").write(toFile: traceFilePath, atomically: true, encoding: .utf8)
         }
@@ -192,6 +203,7 @@ final class ChaosStressUITests: XCTestCase {
     // MARK: - Test 1: Baseline + Empty State Resilience
 
     func test01_BaselineAndEmptyState() {
+        markPhase("test01_baseline_launch")
         chaosPost("/_chaos/reset")
         launchPaired(reset: true)
         assertAlive("baseline launch + auto-pair")
@@ -199,6 +211,7 @@ final class ChaosStressUITests: XCTestCase {
         // Open first visible conversation cell/button if present, scroll, and return
         let firstCell = app.cells.firstMatch
         if firstCell.waitForExistence(timeout: 5) && firstCell.isHittable {
+            markPhase("test01_baseline_chat")
             firstCell.tap()
             Thread.sleep(forTimeInterval: 1.0)
             app.swipeUp()
@@ -208,6 +221,7 @@ final class ChaosStressUITests: XCTestCase {
         }
 
         // Switch to empty_state (0 workspaces, 0 conversations)
+        markPhase("test01_empty_state")
         chaosPost("/_chaos/scenario", body: ["scenario": "empty_state", "seed": Int(monkeySeed)])
         pullToRefresh()
         Thread.sleep(forTimeInterval: 1.0)
@@ -219,11 +233,13 @@ final class ChaosStressUITests: XCTestCase {
     // MARK: - Test 2: Giant Scale (260 Chats + 110KB Torture Markdown/KaTeX/RTL)
 
     func test02_GiantScaleAndTorturePayload() {
+        markPhase("test02_giant_scale_launch")
         chaosPost("/_chaos/scenario", body: ["scenario": "giant_scale", "seed": Int(monkeySeed)])
         launchPaired(reset: false)
         assertAlive("giant_scale launch")
 
         // Hammer conversation list scrolling across 260 sessions
+        markPhase("test02_giant_scale_list_scroll")
         for _ in 0..<5 {
             app.swipeUp(velocity: .fast)
         }
@@ -233,6 +249,7 @@ final class ChaosStressUITests: XCTestCase {
         assertAlive("giant_scale list fast scroll")
 
         // Open the 110KB torture conversation (pinned at top)
+        markPhase("test02_giant_scale_torture_open")
         let tortureText = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "110KB Torture")).firstMatch
         if tortureText.waitForExistence(timeout: 4) && tortureText.isHittable {
             tortureText.tap()
@@ -242,6 +259,7 @@ final class ChaosStressUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2.0)
 
         // Rapidly scroll the 160-turn / 110KB message stream
+        markPhase("test02_giant_scale_torture_scroll")
         for i in 0..<8 {
             if i % 2 == 0 {
                 app.swipeDown(velocity: .fast)
@@ -252,12 +270,14 @@ final class ChaosStressUITests: XCTestCase {
         assertAlive("giant_scale 110KB torture scroll")
 
         // Rapid back & re-entry stress
+        markPhase("test02_giant_scale_back")
         tapBackIfPresent()
         assertAlive("giant_scale back navigation")
 
         // Adversarial search input stress if search field is accessible
         let searchField = app.searchFields.firstMatch
         if searchField.exists && searchField.isHittable {
+            markPhase("test02_giant_scale_search")
             searchField.tap()
             for q in ["Stress", "<script>alert(1)</script>", "超长中文🚀", ""] {
                 searchField.typeText(q)
@@ -274,11 +294,13 @@ final class ChaosStressUITests: XCTestCase {
     // MARK: - Test 3: Stream Storm + Network Chaos + Background/Foreground + Rotation
 
     func test03_StreamStormNetworkChaosAndLifecycle() {
+        markPhase("test03_stream_storm_launch")
         chaosPost("/_chaos/scenario", body: ["scenario": "stream_storm", "seed": Int(monkeySeed)])
         launchPaired(reset: false)
         assertAlive("stream_storm launch")
 
         // Open first conversation during 25Hz delta + out-of-order stream storm and hammer mid-stream switching
+        markPhase("test03_stream_storm_switch")
         for idx in 0..<3 {
             let cell = app.cells.element(boundBy: idx)
             if cell.waitForExistence(timeout: 3) && cell.isHittable {
@@ -300,6 +322,7 @@ final class ChaosStressUITests: XCTestCase {
         assertAlive("stream_storm active stream")
 
         // Inject full network chaos (25% 502/503/429, 8% truncated JSON, WS drops)
+        markPhase("test03_network_chaos")
         chaosPost("/_chaos/scenario", body: ["scenario": "network_chaos", "seed": Int(monkeySeed)])
         chaosPost("/_chaos/trigger", body: ["action": "drop_all_ws"])
         chaosPost("/_chaos/trigger", body: ["action": "broadcast_draft_conflict", "cascadeId": "chaos-conv-1"])
@@ -308,6 +331,7 @@ final class ChaosStressUITests: XCTestCase {
         assertAlive("network_chaos active")
 
         // Background / foreground cycling (tests RoamingDraftSyncManager background flush + ConnectionManager reconnect)
+        markPhase("test03_bg_fg")
         for cycle in 1...3 {
             XCUIDevice.shared.press(.home)
             Thread.sleep(forTimeInterval: 1.2)
@@ -319,6 +343,7 @@ final class ChaosStressUITests: XCTestCase {
         }
 
         // Orientation churn
+        markPhase("test03_orientation_churn")
         XCUIDevice.shared.orientation = .landscapeLeft
         Thread.sleep(forTimeInterval: 0.7)
         app.swipeUp()
@@ -417,6 +442,7 @@ final class ChaosStressUITests: XCTestCase {
     // MARK: - Test 4: Deterministic Seeded UI Monkey
 
     func test04_DeterministicSeedMonkey() {
+        markPhase("test04_monkey_launch")
         chaosPost("/_chaos/scenario", body: ["scenario": "search_torture", "seed": Int(monkeySeed)])
         launchPaired(reset: false)
         assertAlive("monkey launch")
@@ -436,6 +462,7 @@ final class ChaosStressUITests: XCTestCase {
         ]
 
         for step in 1...monkeySteps {
+            markPhase("test04_monkey_step\(step)")
             dismissSystemAlertsIfAny()
             ensureAppForeground()
             assertAlive("monkey pre-step \(step)")

@@ -213,17 +213,19 @@ touch "$REMOTE_OUT/.crash_marker"
 xcrun simctl spawn "$SIM_ID" log stream --style compact --predicate 'process == "Multigravity"' > "$REMOTE_OUT/sim_app.log" 2>&1 &
 SIMLOG_PID=$!
 
-# Background RSS memory sampler for Multigravity process on Simulator
+# Background RSS memory sampler for Multigravity process on Simulator (tagged with active XCTest phase)
+: > "$REMOTE_OUT/current_phase.txt"
 (
-  echo "ts_sec,rss_mb" > "$REMOTE_OUT/memory_samples.csv"
+  echo "ts_sec,rss_mb,phase" > "$REMOTE_OUT/memory_samples.csv"
   t0=$(date +%s)
   while true; do
     pid="$(pgrep -x Multigravity | head -1 || true)"
     if [[ -n "$pid" ]]; then
       rss_kb="$(ps -o rss= -p "$pid" 2>/dev/null | tr -d ' ' || echo 0)"
       rss_mb="$(awk "BEGIN{printf \"%.2f\", ${rss_kb:-0}/1024}")"
+      phase="$(tr -cd 'A-Za-z0-9_.:-' < "$REMOTE_OUT/current_phase.txt" 2>/dev/null || true)"
       now=$(date +%s)
-      echo "$((now - t0)),$rss_mb" >> "$REMOTE_OUT/memory_samples.csv"
+      echo "$((now - t0)),$rss_mb,${phase:-unknown}" >> "$REMOTE_OUT/memory_samples.csv"
     fi
     sleep 2
   done
@@ -242,6 +244,7 @@ TEST_RUNNER_CHAOS_CODE="CHAOS-000000" \
 TEST_RUNNER_CHAOS_SEED="$SEED" \
 TEST_RUNNER_CHAOS_MONKEY_STEPS="$MONKEY_STEPS" \
 TEST_RUNNER_CHAOS_TRACE_FILE="$REMOTE_OUT/monkey_trace.log" \
+TEST_RUNNER_CHAOS_PHASE_FILE="$REMOTE_OUT/current_phase.txt" \
 TEST_RUNNER_CHAOS_TSAN_LOG_PREFIX="$TSAN_LOG_PREFIX" \
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
   -project "$REMOTE_SRC/tests/stress/ios/MultigravityChaosTests.xcodeproj" \
@@ -289,8 +292,8 @@ fi
 TESTS_PASSED="$(grep -c "Test Case '.*' passed" "$REMOTE_OUT/uitest.log" 2>/dev/null || true)"
 TESTS_FAILED="$(grep -c "Test Case '.*' failed" "$REMOTE_OUT/uitest.log" 2>/dev/null || true)"
 
-# Compute memory min/peak/last
-MEM_SUMMARY="$(awk -F, 'NR>1 && $2+0>0 { if(s==""){s=$2} if($2+0>p){p=$2} e=$2; n++ } END { printf "{\"samples\":%d,\"startMB\":%.2f,\"peakMB\":%.2f,\"endMB\":%.2f}", n+0, s+0, p+0, e+0 }' "$REMOTE_OUT/memory_samples.csv")"
+# Compute memory min/peak/last plus timestamp & XCTest phase at peak RSS
+MEM_SUMMARY="$(awk -F, 'NR>1 && $2+0>0 { if(s==""){s=$2} if($2+0>p){p=$2; pt=$1; pp=($3!=""?$3:"unknown")} e=$2; n++ } END { printf "{\"samples\":%d,\"startMB\":%.2f,\"peakMB\":%.2f,\"endMB\":%.2f,\"peakAtSec\":%d,\"peakPhase\":\"%s\"}", n+0, s+0, p+0, e+0, pt+0, (pp!=""?pp:"unknown") }' "$REMOTE_OUT/memory_samples.csv")"
 
 cat > "$REMOTE_OUT/ios_chaos_report.json" <<JSON
 {
