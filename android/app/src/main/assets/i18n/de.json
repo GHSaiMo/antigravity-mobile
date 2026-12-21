@@ -3581,5 +3581,15 @@
   "开启后仅对新活跃会话生效；运行中、待审批或有排队消息时自动跳过，并共享「压缩后回灌」的生效范围。": "Gilt nur für nach Aktivierung aktive Sitzungen; überspringt laufende, genehmigungspflichtige oder wartende Sitzungen und teilt den Wiederherstellungs-Bereich.",
   "立即压缩": "Jetzt komprimieren",
   "压缩上下文失败": "Komprimierung fehlgeschlagen",
-  "请打开 App 确认当前会话状态": "Öffne die App, um den Sitzungsstatus zu prüfen"
+  "请打开 App 确认当前会话状态": "Öffne die App, um den Sitzungsstatus zu prüfen",
+  "夜间免打扰": "Ruhezeiten",
+  "夜间免打扰时段": "Ruhezeitraum",
+  "指定时段内静音推送（同时覆盖 App 与外部推送渠道）": "Schaltet Push-Hinweise in diesem Zeitraum stumm (App & externe Kanäle)",
+  "开始时间": "Startzeit",
+  "结束时间": "Endzeit",
+  "免打扰期间放行": "In Ruhezeit zulassen",
+  "仅放行高危审批": "Nur Hochrisiko-Freigaben",
+  "放行所有待审批": "Alle Freigaben & Fragen",
+  "全部静默": "Alle stummschalten",
+  "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Unterstützt Zeiträume über Mitternacht (z. B. 23:00–08:00); nutzt automatisch die Geräte-Zeitzone ohne stille Synchronisierung zu stören."
 }

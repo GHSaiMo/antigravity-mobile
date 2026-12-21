@@ -3481,7 +3481,17 @@
     "10 分钟": "10 dk",
     "15 分钟": "15 dk",
     "最低上下文": "En Az Bağlam",
-    "建议同时开启下方「压缩后自动回灌上下文」，压缩后自动保留目标与关键文件脉络。": "İpucu: Sıkıştırma sonrası bağlamı korumak için aşağıdaki Yenileme seçeneğini de açın."
+    "建议同时开启下方「压缩后自动回灌上下文」，压缩后自动保留目标与关键文件脉络。": "İpucu: Sıkıştırma sonrası bağlamı korumak için aşağıdaki Yenileme seçeneğini de açın.",
+    "夜间免打扰": "Sessiz Saatler",
+    "夜间免打扰时段": "Sessiz Saat Aralığı",
+    "指定时段内静音推送（同时覆盖 App 与外部推送渠道）": "Bu aralıkta bildirimleri sessize alır (Uygulama ve harici kanallar dahil)",
+    "开始时间": "Başlangıç Saati",
+    "结束时间": "Bitiş Saati",
+    "免打扰期间放行": "Sessiz Saatlerde İzin Ver",
+    "仅放行高危审批": "Yalnızca Yüksek Riskli Onaylar",
+    "放行所有待审批": "Tüm Onaylar ve Sorular",
+    "全部静默": "Tümünü Sessize Al",
+    "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Gece yarısını aşan aralıkları destekler (örn. 23:00–08:00); cihaz saat dilimini otomatik kullanır, sessiz senkronizasyonu etkilemez."
   },
   "rules": [
     [

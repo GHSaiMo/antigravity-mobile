@@ -702,8 +702,10 @@ internal fun NotificationAlertsSubpageContent(
     onToggle: (String, Boolean) -> Unit,
     onUpdateDesktopIdle: (Int) -> Unit,
     onOpenDesktopApprovalStrategy: () -> Unit,
+    onUpdateQuietHours: (enabled: Boolean?, start: String?, end: String?, allow: String?) -> Unit,
     onOpenExternalPushChannels: () -> Unit
 ) {
+    val context = LocalContext.current
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
     val stallMins = if (alertPrefs.stallMinutes > 0) alertPrefs.stallMinutes else 8
@@ -721,6 +723,7 @@ internal fun NotificationAlertsSubpageContent(
         }
     }
     var showDesktopIdleMenu by remember { mutableStateOf(false) }
+    var showQuietAllowMenu by remember { mutableStateOf(false) }
 
     fun t20(
         zh: String,
@@ -1422,6 +1425,191 @@ internal fun NotificationAlertsSubpageContent(
                                     onToggle("desktop_active_mute_approvals", it)
                                 }
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (isDemo || alertPrefs.supportsQuietHours) {
+            val qhStart = alertPrefs.quietHoursStart.ifBlank { "23:00" }
+            val qhEnd = alertPrefs.quietHoursEnd.ifBlank { "08:00" }
+            val qhAllow = when (alertPrefs.quietHoursAllow.trim().lowercase()) {
+                "approvals" -> "approvals"
+                "none" -> "none"
+                else -> "high_risk_only"
+            }
+            fun openTimePicker(currentClock: String, fallbackH: Int, fallbackM: Int, onPicked: (String) -> Unit) {
+                val parts = currentClock.split(":")
+                val h = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: fallbackH
+                val m = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: fallbackM
+                android.app.TimePickerDialog(
+                    context,
+                    { _, pickedH, pickedM ->
+                        val formatted = String.format(java.util.Locale.US, "%02d:%02d", pickedH, pickedM)
+                        onPicked(formatted)
+                    },
+                    h,
+                    m,
+                    true
+                ).show()
+            }
+            val allowLabel: (String) -> String = { key ->
+                when (key) {
+                    "approvals" -> "放行所有待审批".loc
+                    "none" -> "全部静默".loc
+                    else -> "仅放行高危审批".loc
+                }
+            }
+            SettingsSection(
+                title = "夜间免打扰".loc,
+                footer = "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。".loc
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surface)
+                        .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                ) {
+                    CompactSubpageToggleRow(
+                        title = "夜间免打扰时段".loc,
+                        subtitle = "指定时段内静音推送（同时覆盖 App 与外部推送渠道）".loc,
+                        checked = alertPrefs.quietHoursEnabled,
+                        enabled = true,
+                        onCheckedChange = { enabled ->
+                            haptic.light()
+                            onUpdateQuietHours(enabled, null, null, null)
+                        }
+                    )
+                    if (alertPrefs.quietHoursEnabled) {
+                        HorizontalDivider(
+                            color = colors.separator.copy(alpha = 0.35f),
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(start = 16.dp)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    haptic.light()
+                                    openTimePicker(qhStart, 23, 0) { picked ->
+                                        onUpdateQuietHours(null, picked, null, null)
+                                    }
+                                }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "开始时间".loc,
+                                color = colors.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = qhStart,
+                                color = colors.accentBlue,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        HorizontalDivider(
+                            color = colors.separator.copy(alpha = 0.35f),
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(start = 16.dp)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    haptic.light()
+                                    openTimePicker(qhEnd, 8, 0) { picked ->
+                                        onUpdateQuietHours(null, null, picked, null)
+                                    }
+                                }
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "结束时间".loc,
+                                color = colors.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = qhEnd,
+                                color = colors.accentBlue,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        HorizontalDivider(
+                            color = colors.separator.copy(alpha = 0.35f),
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(start = 16.dp)
+                        )
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        haptic.light()
+                                        showQuietAllowMenu = true
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "免打扰期间放行".loc,
+                                    color = colors.textPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = allowLabel(qhAllow),
+                                        color = colors.accentBlue,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        softWrap = false
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.UnfoldMore,
+                                        contentDescription = null,
+                                        tint = colors.accentBlue,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = showQuietAllowMenu,
+                                onDismissRequest = { showQuietAllowMenu = false }
+                            ) {
+                                listOf("high_risk_only", "approvals", "none").forEach { key ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = allowLabel(key),
+                                                color = if (key == qhAllow) colors.accentBlue else colors.textPrimary,
+                                                fontWeight = if (key == qhAllow) FontWeight.SemiBold else FontWeight.Normal
+                                            )
+                                        },
+                                        onClick = {
+                                            showQuietAllowMenu = false
+                                            haptic.light()
+                                            onUpdateQuietHours(null, null, null, key)
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }

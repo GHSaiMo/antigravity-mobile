@@ -978,6 +978,45 @@ fun SettingsSheet(
                                             onOpenDesktopApprovalStrategy = {
                                                 openSubpage(SettingsSubpage.DESKTOP_APPROVAL_STRATEGY)
                                             },
+                                            onUpdateQuietHours = { enabled, start, end, allow ->
+                                                val prev = alertPrefs
+                                                val tzId = java.util.TimeZone.getDefault().id.orEmpty()
+                                                val includeTz = tzId.isNotBlank() && (enabled == true || start != null || end != null)
+                                                alertPrefs = prev.copy(
+                                                    quietHoursEnabled = enabled ?: prev.quietHoursEnabled,
+                                                    quietHoursStart = start ?: prev.quietHoursStart,
+                                                    quietHoursEnd = end ?: prev.quietHoursEnd,
+                                                    quietHoursAllow = allow ?: prev.quietHoursAllow,
+                                                    quietHoursTZ = if (includeTz) tzId else prev.quietHoursTZ
+                                                )
+                                                alertPrefsError = null
+                                                if (prefs.isPaired() && !DemoGateway.isEnabled) {
+                                                    val fields = buildMap<String, JsonPrimitive> {
+                                                        if (enabled != null) put("quiet_hours_enabled", JsonPrimitive(enabled))
+                                                        if (start != null) put("quiet_hours_start", JsonPrimitive(start))
+                                                        if (end != null) put("quiet_hours_end", JsonPrimitive(end))
+                                                        if (allow != null) put("quiet_hours_allow", JsonPrimitive(allow))
+                                                        if (includeTz) put("quiet_hours_tz", JsonPrimitive(tzId))
+                                                    }
+                                                    if (fields.isNotEmpty()) {
+                                                        sheetScope.launch {
+                                                            val res = ApiClient.defaultInstance?.updateAlertPreferences(fields)
+                                                            if (res != null && res.isSuccess) {
+                                                                val decoded = res.getOrThrow()
+                                                                if (!decoded.supportsQuietHours) {
+                                                                    alertPrefs = prev
+                                                                    alertPrefsError = alertPrefUnsupportedGatewayError()
+                                                                } else {
+                                                                    alertPrefs = decoded
+                                                                }
+                                                            } else {
+                                                                alertPrefs = prev
+                                                                alertPrefsError = alertPrefSyncFailedError()
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            },
                                             onOpenExternalPushChannels = {
                                                 pushChannelsStatusBanner = null
                                                 openSubpage(SettingsSubpage.EXTERNAL_PUSH_CHANNELS)

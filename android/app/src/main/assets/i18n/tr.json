@@ -3581,5 +3581,15 @@
   "开启后仅对新活跃会话生效；运行中、待审批或有排队消息时自动跳过，并共享「压缩后回灌」的生效范围。": "Yalnızca etkinleştirildikten sonra aktif olan oturumlar için geçerlidir; çalışan, onay bekleyen veya kuyruklu oturumları atlar ve Yenileme proje kapsamını paylaşır.",
   "立即压缩": "Şimdi Sıkıştır",
   "压缩上下文失败": "Sıkıştırma Başarısız",
-  "请打开 App 确认当前会话状态": "Oturum durumunu kontrol etmek için uygulamayı açın"
+  "请打开 App 确认当前会话状态": "Oturum durumunu kontrol etmek için uygulamayı açın",
+  "夜间免打扰": "Sessiz Saatler",
+  "夜间免打扰时段": "Sessiz Saat Aralığı",
+  "指定时段内静音推送（同时覆盖 App 与外部推送渠道）": "Bu aralıkta bildirimleri sessize alır (Uygulama ve harici kanallar dahil)",
+  "开始时间": "Başlangıç Saati",
+  "结束时间": "Bitiş Saati",
+  "免打扰期间放行": "Sessiz Saatlerde İzin Ver",
+  "仅放行高危审批": "Yalnızca Yüksek Riskli Onaylar",
+  "放行所有待审批": "Tüm Onaylar ve Sorular",
+  "全部静默": "Tümünü Sessize Al",
+  "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Gece yarısını aşan aralıkları destekler (örn. 23:00–08:00); cihaz saat dilimini otomatik kullanır, sessiz senkronizasyonu etkilemez."
 }

@@ -3581,5 +3581,15 @@
   "开启后仅对新活跃会话生效；运行中、待审批或有排队消息时自动跳过，并共享「压缩后回灌」的生效范围。": "Applies only to conversations active after enabling; automatically skips running, approval-pending, or queued sessions, and shares Rehydrate's project scope.",
   "立即压缩": "Compact Now",
   "压缩上下文失败": "Compact Failed",
-  "请打开 App 确认当前会话状态": "Open the app to check the session status"
+  "请打开 App 确认当前会话状态": "Open the app to check the session status",
+  "夜间免打扰": "Quiet Hours",
+  "夜间免打扰时段": "Quiet Hours Schedule",
+  "指定时段内静音推送（同时覆盖 App 与外部推送渠道）": "Silence pushes during this window (covers both App and external channels)",
+  "开始时间": "Start Time",
+  "结束时间": "End Time",
+  "免打扰期间放行": "Allow During Quiet Hours",
+  "仅放行高危审批": "High-Risk Approvals Only",
+  "放行所有待审批": "All Approvals & Questions",
+  "全部静默": "Mute All",
+  "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Supports overnight windows (e.g. 23:00–08:00); follows your device timezone automatically while keeping silent control sync intact."
 }

@@ -520,8 +520,22 @@
     quota_bonus_reset: true,
     quota_anomaly: true,
     stall_minutes: 8,
+    quiet_hours_enabled: false,
+    quiet_hours_start: "23:00",
+    quiet_hours_end: "08:00",
+    quiet_hours_allow: "high_risk_only",
+    quiet_hours_tz: "",
   };
   let muteAppPushSupported = false;
+  let quietHoursSupported = false;
+
+  const detectLocalTimeZone = () => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    } catch (_) {
+      return "";
+    }
+  };
 
   const syncAlertPrefsUI = (errorText = "") => {
     const p4 = (zhHans, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de, fr, id, th, it, pl, ar, uk, he, ms) => window.I18n?.pick
@@ -547,6 +561,28 @@
     }
     if (muteAppInput) {
       muteAppInput.checked = currentAlertPrefs.mute_app_push_when_external_active === true;
+    }
+    const qhWrap = document.getElementById("settings-alert-quiet-hours-wrap");
+    const qhChk = document.getElementById("settings-alert-quiet-hours-enabled");
+    const qhPanel = document.getElementById("settings-alert-quiet-hours-panel");
+    const qhStart = document.getElementById("settings-alert-quiet-hours-start");
+    const qhEnd = document.getElementById("settings-alert-quiet-hours-end");
+    const qhAllow = document.getElementById("settings-alert-quiet-hours-allow");
+    if (qhWrap) {
+      qhWrap.classList.toggle("hidden", !quietHoursSupported);
+    }
+    const qhOn = currentAlertPrefs.quiet_hours_enabled === true;
+    if (qhChk) qhChk.checked = qhOn;
+    if (qhPanel) qhPanel.classList.toggle("hidden", !qhOn);
+    if (qhStart && typeof currentAlertPrefs.quiet_hours_start === "string" && currentAlertPrefs.quiet_hours_start) {
+      qhStart.value = currentAlertPrefs.quiet_hours_start;
+    }
+    if (qhEnd && typeof currentAlertPrefs.quiet_hours_end === "string" && currentAlertPrefs.quiet_hours_end) {
+      qhEnd.value = currentAlertPrefs.quiet_hours_end;
+    }
+    if (qhAllow) {
+      const rawAllow = String(currentAlertPrefs.quiet_hours_allow || "high_risk_only").trim().toLowerCase();
+      qhAllow.value = (rawAllow === "approvals" || rawAllow === "none") ? rawAllow : "high_risk_only";
     }
     for (const k of visibleAlertKeys) {
       if (currentAlertPrefs[k] !== false) enabled++;
@@ -649,6 +685,7 @@
           const data = await resp.json();
           if (data && typeof data === "object") {
             muteAppPushSupported = typeof data.mute_app_push_when_external_active === "boolean";
+            quietHoursSupported = typeof data.quiet_hours_enabled === "boolean";
             currentAlertPrefs = { ...currentAlertPrefs, ...data };
             if (!muteAppPushSupported) {
               delete currentAlertPrefs.mute_app_push_when_external_active;
@@ -662,15 +699,16 @@
         window.PushChannels?.refresh?.();
       }
     },
-    async update(key, value) {
+    async updateFields(fields) {
+      if (!fields || typeof fields !== "object") return;
       const prev = { ...currentAlertPrefs };
-      currentAlertPrefs[key] = Boolean(value);
+      currentAlertPrefs = { ...currentAlertPrefs, ...fields };
       syncAlertPrefsUI();
       try {
         const resp = await fetch("/api/v1/push/preferences", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ [key]: Boolean(value) }),
+          body: JSON.stringify(fields),
         });
         if (!resp || !resp.ok) {
           currentAlertPrefs = prev;
@@ -685,6 +723,9 @@
           if (typeof data.mute_app_push_when_external_active === "boolean") {
             muteAppPushSupported = true;
           }
+          if (typeof data.quiet_hours_enabled === "boolean") {
+            quietHoursSupported = true;
+          }
           currentAlertPrefs = { ...currentAlertPrefs, ...data };
         }
         syncAlertPrefsUI();
@@ -693,6 +734,9 @@
         syncAlertPrefsUI(typeof t === "function" ? t("同步失败，请检查网关连接") : "同步失败，请检查网关连接");
       }
     },
+    async update(key, value) {
+      return this.updateFields({ [key]: Boolean(value) });
+    },
   };
 
   document.querySelectorAll("#settings-sub-alerts input[data-alert-key]").forEach((input) => {
@@ -700,6 +744,37 @@
       const key = e.target.getAttribute("data-alert-key");
       if (key) window.PushAlertPrefs.update(key, e.target.checked);
     });
+  });
+  document.getElementById("settings-alert-quiet-hours-enabled")?.addEventListener("change", (e) => {
+    const enabled = Boolean(e.target.checked);
+    const patch = { quiet_hours_enabled: enabled };
+    if (enabled) {
+      const tz = detectLocalTimeZone();
+      if (tz) patch.quiet_hours_tz = tz;
+    }
+    window.PushAlertPrefs.updateFields(patch);
+  });
+  document.getElementById("settings-alert-quiet-hours-start")?.addEventListener("change", (e) => {
+    const v = String(e.target.value || "").trim();
+    if (/^\d{2}:\d{2}$/.test(v)) {
+      const patch = { quiet_hours_start: v };
+      const tz = detectLocalTimeZone();
+      if (tz) patch.quiet_hours_tz = tz;
+      window.PushAlertPrefs.updateFields(patch);
+    }
+  });
+  document.getElementById("settings-alert-quiet-hours-end")?.addEventListener("change", (e) => {
+    const v = String(e.target.value || "").trim();
+    if (/^\d{2}:\d{2}$/.test(v)) {
+      const patch = { quiet_hours_end: v };
+      const tz = detectLocalTimeZone();
+      if (tz) patch.quiet_hours_tz = tz;
+      window.PushAlertPrefs.updateFields(patch);
+    }
+  });
+  document.getElementById("settings-alert-quiet-hours-allow")?.addEventListener("change", (e) => {
+    const v = String(e.target.value || "high_risk_only").trim().toLowerCase();
+    window.PushAlertPrefs.updateFields({ quiet_hours_allow: v });
   });
   syncAlertPrefsUI();
   // Deferred until Settings opens (openSettingsSheet calls PushAlertPrefs.refresh()) to avoid a cold-boot RTT.

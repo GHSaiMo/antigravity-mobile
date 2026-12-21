@@ -1183,6 +1183,37 @@
               </label>
             </div>
             <div id="settings-alerts-footer" class="settings-note" style="margin: 6px 4px 14px;">浏览器通知为本机独立设置；任务与额度提醒开关及其他漫游界面偏好经由本机网关实时同步至多端。</div>
+            <div id="settings-alert-quiet-hours-wrap" class="hidden">
+              <div class="quota-section-header" style="margin: 14px 4px 6px;">夜间免打扰</div>
+              <div class="ios-grouped-section compact-subpanel">
+                <label class="ios-cell between compact-subcell-page" for="settings-alert-quiet-hours-enabled" style="cursor: pointer;">
+                  <div class="compact-subtext">
+                    <span class="cell-label">夜间免打扰时段</span>
+                    <span class="compact-subdesc">指定时段内静音推送（同时覆盖 App 与外部推送渠道）</span>
+                  </div>
+                  <input type="checkbox" id="settings-alert-quiet-hours-enabled" class="ios-switch-input" />
+                </label>
+                <div id="settings-alert-quiet-hours-panel" class="hidden">
+                  <div class="ios-cell between">
+                    <span id="settings-alert-quiet-hours-start-label" class="cell-label">开始时间</span>
+                    <input type="time" id="settings-alert-quiet-hours-start" class="ai-engine-select" value="23:00" aria-labelledby="settings-alert-quiet-hours-start-label" style="width: auto; min-width: 108px;" />
+                  </div>
+                  <div class="ios-cell between">
+                    <span id="settings-alert-quiet-hours-end-label" class="cell-label">结束时间</span>
+                    <input type="time" id="settings-alert-quiet-hours-end" class="ai-engine-select" value="08:00" aria-labelledby="settings-alert-quiet-hours-end-label" style="width: auto; min-width: 108px;" />
+                  </div>
+                  <div class="ios-cell between">
+                    <span id="settings-alert-quiet-hours-allow-label" class="cell-label">免打扰期间放行</span>
+                    <select id="settings-alert-quiet-hours-allow" class="ai-engine-select" aria-labelledby="settings-alert-quiet-hours-allow-label">
+                      <option value="high_risk_only">仅放行高危审批</option>
+                      <option value="approvals">放行所有待审批</option>
+                      <option value="none">全部静默</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <div class="settings-note" style="margin: 6px 4px 14px;">支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。</div>
+            </div>
             <div class="quota-section-header push-ch-section-header" style="margin: 14px 4px 6px;">
               <span data-i18n="外部推送渠道">外部推送渠道</span>
               <span id="push-channels-enabled-badge" class="push-ch-enabled-badge hidden" data-i18n-skip="1"></span>

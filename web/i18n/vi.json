@@ -3481,7 +3481,17 @@
     "10 分钟": "10 phút",
     "15 分钟": "15 phút",
     "最低上下文": "Ngữ cảnh tối thiểu",
-    "建议同时开启下方「压缩后自动回灌上下文」，压缩后自动保留目标与关键文件脉络。": "Mẹo: bật thêm Nạp lại ngữ cảnh bên dưới để giữ mục tiêu và tệp quan trọng sau khi nén."
+    "建议同时开启下方「压缩后自动回灌上下文」，压缩后自动保留目标与关键文件脉络。": "Mẹo: bật thêm Nạp lại ngữ cảnh bên dưới để giữ mục tiêu và tệp quan trọng sau khi nén.",
+    "夜间免打扰": "Giờ yên tĩnh",
+    "夜间免打扰时段": "Khung giờ yên tĩnh",
+    "指定时段内静音推送（同时覆盖 App 与外部推送渠道）": "Tắt thông báo trong khung giờ này (áp dụng cho cả App và kênh ngoài)",
+    "开始时间": "Giờ bắt đầu",
+    "结束时间": "Giờ kết thúc",
+    "免打扰期间放行": "Cho phép trong giờ yên tĩnh",
+    "仅放行高危审批": "Chỉ cho phép duyệt rủi ro cao",
+    "放行所有待审批": "Tất cả yêu cầu duyệt & câu hỏi",
+    "全部静默": "Tắt toàn bộ",
+    "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Hỗ trợ khung giờ qua đêm (vd. 23:00–08:00); tự áp dụng theo múi giờ thiết bị và không ảnh hưởng đồng bộ ngầm."
   },
   "rules": [
     [

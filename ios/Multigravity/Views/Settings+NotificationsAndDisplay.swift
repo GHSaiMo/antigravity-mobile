@@ -39,6 +39,32 @@ struct NotificationAlertsSettingsView: View {
         settings.isDemoMode || pushManager.alertPreferences.supportsDesktopApprovalDelay
     }
 
+    private func quietHoursDateBinding(
+        get rawClock: @escaping () -> String,
+        fallbackHour: Int,
+        fallbackMinute: Int,
+        onCommit: @escaping (String) -> Void
+    ) -> Binding<Date> {
+        Binding(
+            get: {
+                let parts = rawClock().split(separator: ":")
+                let h = (parts.count == 2 ? Int(parts[0]) : nil) ?? fallbackHour
+                let m = (parts.count == 2 ? Int(parts[1]) : nil) ?? fallbackMinute
+                var comps = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+                comps.hour = min(max(h, 0), 23)
+                comps.minute = min(max(m, 0), 59)
+                return Calendar.current.date(from: comps) ?? Date()
+            },
+            set: { newDate in
+                let comps = Calendar.current.dateComponents([.hour, .minute], from: newDate)
+                let h = min(max(comps.hour ?? fallbackHour, 0), 23)
+                let m = min(max(comps.minute ?? fallbackMinute, 0), 59)
+                let formatted = String(format: "%02d:%02d", locale: Locale(identifier: "en_US_POSIX"), h, m)
+                onCommit(formatted)
+            }
+        )
+    }
+
     private var currentApprovalStrategySummary: String {
         if !pushManager.alertPreferences.desktopActiveMuteApprovals {
             return String(localized: "立即提醒")
@@ -214,6 +240,71 @@ struct NotificationAlertsSettingsView: View {
                                 key: "desktop_active_mute_approvals",
                                 isOn: pushManager.alertPreferences.desktopActiveMuteApprovals
                             )
+                        }
+                    }
+                }
+            }
+
+            if settings.isDemoMode || pushManager.alertPreferences.supportsQuietHours {
+                Section(
+                    header: Text(String(localized: "夜间免打扰")),
+                    footer: Text(String(localized: "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。"))
+                ) {
+                    Toggle(isOn: Binding(
+                        get: { pushManager.alertPreferences.quietHoursEnabled },
+                        set: { newVal in
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            Task { await pushManager.updateQuietHours(enabled: newVal) }
+                        }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(String(localized: "夜间免打扰时段"))
+                            Text(String(localized: "指定时段内静音推送（同时覆盖 App 与外部推送渠道）"))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+
+                    if pushManager.alertPreferences.quietHoursEnabled {
+                        DatePicker(
+                            String(localized: "开始时间"),
+                            selection: quietHoursDateBinding(
+                                get: { pushManager.alertPreferences.quietHoursStart },
+                                fallbackHour: 23,
+                                fallbackMinute: 0,
+                                onCommit: { formatted in
+                                    Task { await pushManager.updateQuietHours(start: formatted) }
+                                }
+                            ),
+                            displayedComponents: .hourAndMinute
+                        )
+
+                        DatePicker(
+                            String(localized: "结束时间"),
+                            selection: quietHoursDateBinding(
+                                get: { pushManager.alertPreferences.quietHoursEnd },
+                                fallbackHour: 8,
+                                fallbackMinute: 0,
+                                onCommit: { formatted in
+                                    Task { await pushManager.updateQuietHours(end: formatted) }
+                                }
+                            ),
+                            displayedComponents: .hourAndMinute
+                        )
+
+                        Picker(
+                            String(localized: "免打扰期间放行"),
+                            selection: Binding(
+                                get: { pushManager.alertPreferences.quietHoursAllow },
+                                set: { newVal in
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    Task { await pushManager.updateQuietHours(allow: newVal) }
+                                }
+                            )
+                        ) {
+                            Text(String(localized: "仅放行高危审批")).tag("high_risk_only")
+                            Text(String(localized: "放行所有待审批")).tag("approvals")
+                            Text(String(localized: "全部静默")).tag("none")
                         }
                     }
                 }

@@ -1093,9 +1093,15 @@ class ApiClient(
         @kotlinx.serialization.SerialName("desktop_presence_supported") val desktopPresenceSupported: Boolean? = null,
         @kotlinx.serialization.SerialName("desktop_foreground_supported") val desktopForegroundSupported: Boolean? = null,
         @kotlinx.serialization.SerialName("mute_app_push_when_external_active") val muteAppPushWhenExternalActive: Boolean = false,
+        @kotlinx.serialization.SerialName("quiet_hours_enabled") val quietHoursEnabled: Boolean = false,
+        @kotlinx.serialization.SerialName("quiet_hours_start") val quietHoursStart: String = "23:00",
+        @kotlinx.serialization.SerialName("quiet_hours_end") val quietHoursEnd: String = "08:00",
+        @kotlinx.serialization.SerialName("quiet_hours_allow") val quietHoursAllow: String = "high_risk_only",
+        @kotlinx.serialization.SerialName("quiet_hours_tz") val quietHoursTZ: String = "",
         @kotlinx.serialization.Transient val supportsDesktopActiveMute: Boolean = false,
         @kotlinx.serialization.Transient val supportsDesktopApprovalDelay: Boolean = false,
-        @kotlinx.serialization.Transient val supportsMuteAppPushWhenExternalActive: Boolean = false
+        @kotlinx.serialization.Transient val supportsMuteAppPushWhenExternalActive: Boolean = false,
+        @kotlinx.serialization.Transient val supportsQuietHours: Boolean = false
     ) {
         companion object {
             internal fun decodeFromJson(bodyStr: String, json: Json = JsonConfig.instance): AlertPreferencesPayload {
@@ -1104,10 +1110,19 @@ class ApiClient(
                 val hasMute = "desktop_active_mute" in obj
                 val hasDelay = "desktop_approval_delay_seconds" in obj
                 val hasExternalMute = "mute_app_push_when_external_active" in obj
+                val hasQuietHours = "quiet_hours_enabled" in obj
                 return base.copy(
                     supportsDesktopActiveMute = hasMute,
                     supportsDesktopApprovalDelay = hasDelay,
                     supportsMuteAppPushWhenExternalActive = hasExternalMute,
+                    supportsQuietHours = hasQuietHours,
+                    quietHoursStart = base.quietHoursStart.ifBlank { "23:00" },
+                    quietHoursEnd = base.quietHoursEnd.ifBlank { "08:00" },
+                    quietHoursAllow = when (base.quietHoursAllow.trim().lowercase()) {
+                        "approvals" -> "approvals"
+                        "none" -> "none"
+                        else -> "high_risk_only"
+                    },
                     desktopPresenceSupported = base.desktopPresenceSupported ?: hasMute,
                     desktopForegroundSupported = base.desktopForegroundSupported ?: hasDelay
                 )

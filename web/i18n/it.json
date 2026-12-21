@@ -3481,7 +3481,17 @@
     "10 分钟": "10 min",
     "15 分钟": "15 min",
     "最低上下文": "Contesto minimo",
-    "建议同时开启下方「压缩后自动回灌上下文」，压缩后自动保留目标与关键文件脉络。": "Suggerimento: attiva anche il Ripristino contesto qui sotto per conservare i dettagli."
+    "建议同时开启下方「压缩后自动回灌上下文」，压缩后自动保留目标与关键文件脉络。": "Suggerimento: attiva anche il Ripristino contesto qui sotto per conservare i dettagli.",
+    "夜间免打扰": "Ore di quiete",
+    "夜间免打扰时段": "Fascia silenziosa",
+    "指定时段内静音推送（同时覆盖 App 与外部推送渠道）": "Silenzia le notifiche in questa fascia (copre App e canali esterni)",
+    "开始时间": "Ora di inizio",
+    "结束时间": "Ora di fine",
+    "免打扰期间放行": "Consenti nelle ore di quiete",
+    "仅放行高危审批": "Solo approvazioni ad alto rischio",
+    "放行所有待审批": "Tutte le approvazioni e domande",
+    "全部静默": "Silenzia tutto",
+    "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Supporta fasce notturne (es. 23:00–08:00); segue automaticamente il fuso orario del dispositivo senza bloccare le sincronizzazioni silenziose."
   },
   "rules": [
     [

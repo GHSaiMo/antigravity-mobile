@@ -623,6 +623,11 @@ func buildRouterWithOptions(
 			"desktop_active_mute_approvals", updated.DesktopActiveMuteApprovals,
 			"desktop_approval_delay_seconds", updated.DesktopApprovalDelaySeconds,
 			"mute_app_push_when_external_active", updated.MuteAppPushWhenExternalActive,
+			"quiet_hours_enabled", updated.QuietHoursEnabled,
+			"quiet_hours_start", updated.QuietHoursStart,
+			"quiet_hours_end", updated.QuietHoursEnd,
+			"quiet_hours_allow", updated.QuietHoursAllow,
+			"quiet_hours_tz", updated.QuietHoursTZ,
 			"desktop_presence_supported", supported,
 			"desktop_foreground_supported", fgSupported,
 		)

@@ -3581,5 +3581,15 @@
   "开启后仅对新活跃会话生效；运行中、待审批或有排队消息时自动跳过，并共享「压缩后回灌」的生效范围。": "Chỉ áp dụng cho phiên hoạt động sau khi bật; tự bỏ qua phiên đang chạy, chờ duyệt hoặc có tin chờ, và dùng chung phạm vi dự án của Nạp lại ngữ cảnh.",
   "立即压缩": "Nén ngay",
   "压缩上下文失败": "Nén ngữ cảnh thất bại",
-  "请打开 App 确认当前会话状态": "Hãy mở ứng dụng để kiểm tra trạng thái phiên"
+  "请打开 App 确认当前会话状态": "Hãy mở ứng dụng để kiểm tra trạng thái phiên",
+  "夜间免打扰": "Giờ yên tĩnh",
+  "夜间免打扰时段": "Khung giờ yên tĩnh",
+  "指定时段内静音推送（同时覆盖 App 与外部推送渠道）": "Tắt thông báo trong khung giờ này (áp dụng cho cả App và kênh ngoài)",
+  "开始时间": "Giờ bắt đầu",
+  "结束时间": "Giờ kết thúc",
+  "免打扰期间放行": "Cho phép trong giờ yên tĩnh",
+  "仅放行高危审批": "Chỉ cho phép duyệt rủi ro cao",
+  "放行所有待审批": "Tất cả yêu cầu duyệt & câu hỏi",
+  "全部静默": "Tắt toàn bộ",
+  "支持跨午夜时段（如 23:00 至 08:00）；自动按当前设备时区生效，审批消除等静默控制消息不受影响。": "Hỗ trợ khung giờ qua đêm (vd. 23:00–08:00); tự áp dụng theo múi giờ thiết bị và không ảnh hưởng đồng bộ ngầm."
 }

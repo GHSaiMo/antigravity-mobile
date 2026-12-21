@@ -36,21 +36,31 @@ type AlertPreferences struct {
 	DesktopPresenceSupported      *bool  `json:"desktop_presence_supported,omitempty"`
 	DesktopForegroundSupported    *bool  `json:"desktop_foreground_supported,omitempty"`
 	MuteAppPushWhenExternalActive bool   `json:"mute_app_push_when_external_active"`
+	QuietHoursEnabled             bool   `json:"quiet_hours_enabled"`
+	QuietHoursStart               string `json:"quiet_hours_start"`
+	QuietHoursEnd                 string `json:"quiet_hours_end"`
+	QuietHoursAllow               string `json:"quiet_hours_allow"`
+	QuietHoursTZ                  string `json:"quiet_hours_tz,omitempty"`
 }
 
 // AlertPreferencesPatch supports partial updates from mobile/web settings clients.
 type AlertPreferencesPatch struct {
-	TaskCompletion                *bool `json:"task_completion,omitempty"`
-	TaskStall                     *bool `json:"task_stall,omitempty"`
-	CacheMiss                     *bool `json:"cache_miss,omitempty"`
-	QuotaLow                      *bool `json:"quota_low,omitempty"`
-	QuotaBonusReset               *bool `json:"quota_bonus_reset,omitempty"`
-	QuotaAnomaly                  *bool `json:"quota_anomaly,omitempty"`
-	DesktopActiveMute             *bool `json:"desktop_active_mute,omitempty"`
-	DesktopIdleSeconds            *int  `json:"desktop_idle_seconds,omitempty"`
-	DesktopActiveMuteApprovals    *bool `json:"desktop_active_mute_approvals,omitempty"`
-	DesktopApprovalDelaySeconds   *int  `json:"desktop_approval_delay_seconds,omitempty"`
-	MuteAppPushWhenExternalActive *bool `json:"mute_app_push_when_external_active,omitempty"`
+	TaskCompletion                *bool   `json:"task_completion,omitempty"`
+	TaskStall                     *bool   `json:"task_stall,omitempty"`
+	CacheMiss                     *bool   `json:"cache_miss,omitempty"`
+	QuotaLow                      *bool   `json:"quota_low,omitempty"`
+	QuotaBonusReset               *bool   `json:"quota_bonus_reset,omitempty"`
+	QuotaAnomaly                  *bool   `json:"quota_anomaly,omitempty"`
+	DesktopActiveMute             *bool   `json:"desktop_active_mute,omitempty"`
+	DesktopIdleSeconds            *int    `json:"desktop_idle_seconds,omitempty"`
+	DesktopActiveMuteApprovals    *bool   `json:"desktop_active_mute_approvals,omitempty"`
+	DesktopApprovalDelaySeconds   *int    `json:"desktop_approval_delay_seconds,omitempty"`
+	MuteAppPushWhenExternalActive *bool   `json:"mute_app_push_when_external_active,omitempty"`
+	QuietHoursEnabled             *bool   `json:"quiet_hours_enabled,omitempty"`
+	QuietHoursStart               *string `json:"quiet_hours_start,omitempty"`
+	QuietHoursEnd                 *string `json:"quiet_hours_end,omitempty"`
+	QuietHoursAllow               *string `json:"quiet_hours_allow,omitempty"`
+	QuietHoursTZ                  *string `json:"quiet_hours_tz,omitempty"`
 }
 
 // DefaultStallAlertMinutes reads STALL_ALERT_MINUTES (default 8; <=0 disables).
@@ -146,6 +156,11 @@ func DefaultAlertPreferences() AlertPreferences {
 		DesktopActiveMuteApprovals:    envBoolDefaultFalse("MGY_DESKTOP_ACTIVE_MUTE_APPROVALS"),
 		DesktopApprovalDelaySeconds:   DefaultDesktopApprovalDelaySeconds(),
 		MuteAppPushWhenExternalActive: envBoolDefaultFalse("MGY_MUTE_APP_PUSH_WHEN_EXTERNAL_ACTIVE"),
+		QuietHoursEnabled:             envBoolDefaultFalse("MGY_QUIET_HOURS_ENABLED"),
+		QuietHoursStart:               DefaultQuietHoursStart,
+		QuietHoursEnd:                 DefaultQuietHoursEnd,
+		QuietHoursAllow:               QuietHoursAllowHighRisk,
+		QuietHoursTZ:                  "",
 	}
 }
 
@@ -216,6 +231,32 @@ func applyAlertPreferencesPatch(dst *AlertPreferences, p AlertPreferencesPatch) 
 	if p.MuteAppPushWhenExternalActive != nil {
 		dst.MuteAppPushWhenExternalActive = *p.MuteAppPushWhenExternalActive
 	}
+	if p.QuietHoursEnabled != nil {
+		dst.QuietHoursEnabled = *p.QuietHoursEnabled
+	}
+	if p.QuietHoursStart != nil {
+		if _, canon, ok := ParseQuietHoursClock(*p.QuietHoursStart); ok {
+			dst.QuietHoursStart = canon
+		}
+	}
+	if p.QuietHoursEnd != nil {
+		if _, canon, ok := ParseQuietHoursClock(*p.QuietHoursEnd); ok {
+			dst.QuietHoursEnd = canon
+		}
+	}
+	if p.QuietHoursAllow != nil {
+		dst.QuietHoursAllow = NormalizeQuietHoursAllow(*p.QuietHoursAllow)
+	}
+	if p.QuietHoursTZ != nil {
+		dst.QuietHoursTZ = SanitizeQuietHoursTZ(*p.QuietHoursTZ)
+	}
+	if strings.TrimSpace(dst.QuietHoursStart) == "" {
+		dst.QuietHoursStart = DefaultQuietHoursStart
+	}
+	if strings.TrimSpace(dst.QuietHoursEnd) == "" {
+		dst.QuietHoursEnd = DefaultQuietHoursEnd
+	}
+	dst.QuietHoursAllow = NormalizeQuietHoursAllow(dst.QuietHoursAllow)
 }
 
 // Get returns a snapshot of current preferences including the active stall alert threshold in minutes.
@@ -257,6 +298,11 @@ func (s *AlertPreferencesStore) Update(patch AlertPreferencesPatch) (AlertPrefer
 		DesktopActiveMuteApprovals:    next.DesktopActiveMuteApprovals,
 		DesktopApprovalDelaySeconds:   clampDesktopApprovalDelaySeconds(next.DesktopApprovalDelaySeconds),
 		MuteAppPushWhenExternalActive: next.MuteAppPushWhenExternalActive,
+		QuietHoursEnabled:             next.QuietHoursEnabled,
+		QuietHoursStart:               next.QuietHoursStart,
+		QuietHoursEnd:                 next.QuietHoursEnd,
+		QuietHoursAllow:               NormalizeQuietHoursAllow(next.QuietHoursAllow),
+		QuietHoursTZ:                  SanitizeQuietHoursTZ(next.QuietHoursTZ),
 	}
 	raw, err := json.MarshalIndent(diskPayload, "", "  ")
 	if err != nil {

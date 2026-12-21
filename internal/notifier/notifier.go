@@ -1150,7 +1150,8 @@ func (n *Notifier) dispatchSideChannelsOnly(ctx context.Context, payload PushPay
 func (n *Notifier) sendToAllWithOptions(ctx context.Context, payload PushPayload, opts sendDispatchOptions) error {
 	payload, mobileSenders, relaySender, webSink, appPushMuted := n.preparePayloadForDispatch(payload)
 
-	if !opts.skipSideChannels {
+	quietSuppressed, quietReason := n.shouldSuppressForQuietHours(payload)
+	if !opts.skipSideChannels && !quietSuppressed {
 		emitWebAlertIfNeeded(webSink, payload)
 	}
 
@@ -1169,11 +1170,18 @@ func (n *Notifier) sendToAllWithOptions(ctx context.Context, payload PushPayload
 		return fmt.Errorf("no notification senders configured")
 	}
 
-	// Only suppress direct mobile push senders (APNs/FCM) when desktop is active;
-	// keep Hub relay forwarding intact so upstream Hub web sinks and cluster policies still receive events.
+	// Only suppress direct mobile/external push senders when Quiet Hours or desktop-active mute applies;
+	// keep Hub relay forwarding intact so upstream Hub web sinks and cluster policies still evaluate centrally.
 	localSenders := make([]NotificationSender, 0, len(mobileSenders))
 	if len(mobileSenders) > 0 {
-		if !opts.skipDesktopMute {
+		if quietSuppressed {
+			slog.Info(
+				"[Notifier] 🌙 Quiet hours active; suppressed push",
+				"category", payload.Category,
+				"reason", quietReason,
+				"cascade_id", shortID(payload.CascadeID),
+			)
+		} else if !opts.skipDesktopMute {
 			if suppressed, idle, thresholdSec := n.shouldSuppressForDesktopActive(payload, opts.forwardedFromNode); suppressed {
 				slog.Info(
 					"[Notifier] 🔇 Desktop active; suppressed mobile push",

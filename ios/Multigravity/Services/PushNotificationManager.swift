@@ -26,6 +26,12 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
     public var desktopForegroundSupported: Bool
     public var muteAppPushWhenExternalActive: Bool
     public var supportsMuteAppPushWhenExternalActive: Bool
+    public var quietHoursEnabled: Bool
+    public var quietHoursStart: String
+    public var quietHoursEnd: String
+    public var quietHoursAllow: String
+    public var quietHoursTZ: String
+    public var supportsQuietHours: Bool
 
     public static let defaultValue = GatewayAlertPreferences(
         taskCompletion: true,
@@ -45,7 +51,13 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         desktopPresenceSupported: true,
         desktopForegroundSupported: true,
         muteAppPushWhenExternalActive: false,
-        supportsMuteAppPushWhenExternalActive: false
+        supportsMuteAppPushWhenExternalActive: false,
+        quietHoursEnabled: false,
+        quietHoursStart: "23:00",
+        quietHoursEnd: "08:00",
+        quietHoursAllow: "high_risk_only",
+        quietHoursTZ: "",
+        supportsQuietHours: true
     )
 
     public var isCacheMissLive: Bool {
@@ -103,6 +115,11 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         case desktopPresenceSupported = "desktop_presence_supported"
         case desktopForegroundSupported = "desktop_foreground_supported"
         case muteAppPushWhenExternalActive = "mute_app_push_when_external_active"
+        case quietHoursEnabled = "quiet_hours_enabled"
+        case quietHoursStart = "quiet_hours_start"
+        case quietHoursEnd = "quiet_hours_end"
+        case quietHoursAllow = "quiet_hours_allow"
+        case quietHoursTZ = "quiet_hours_tz"
     }
 
     public init(
@@ -123,7 +140,13 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         desktopPresenceSupported: Bool = true,
         desktopForegroundSupported: Bool = true,
         muteAppPushWhenExternalActive: Bool = false,
-        supportsMuteAppPushWhenExternalActive: Bool = false
+        supportsMuteAppPushWhenExternalActive: Bool = false,
+        quietHoursEnabled: Bool = false,
+        quietHoursStart: String = "23:00",
+        quietHoursEnd: String = "08:00",
+        quietHoursAllow: String = "high_risk_only",
+        quietHoursTZ: String = "",
+        supportsQuietHours: Bool = true
     ) {
         self.taskCompletion = taskCompletion
         self.taskStall = taskStall
@@ -143,6 +166,12 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         self.desktopForegroundSupported = desktopForegroundSupported
         self.muteAppPushWhenExternalActive = muteAppPushWhenExternalActive
         self.supportsMuteAppPushWhenExternalActive = supportsMuteAppPushWhenExternalActive
+        self.quietHoursEnabled = quietHoursEnabled
+        self.quietHoursStart = quietHoursStart
+        self.quietHoursEnd = quietHoursEnd
+        self.quietHoursAllow = quietHoursAllow
+        self.quietHoursTZ = quietHoursTZ
+        self.supportsQuietHours = supportsQuietHours
     }
 
     public init(from decoder: Decoder) throws {
@@ -158,9 +187,11 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         let hasDesktopMuteKey = c.contains(.desktopActiveMute)
         let hasDesktopApprovalDelayKey = c.contains(.desktopApprovalDelaySeconds)
         let hasMuteAppPushWhenExternalActiveKey = c.contains(.muteAppPushWhenExternalActive)
+        let hasQuietHoursKey = c.contains(.quietHoursEnabled)
         self.supportsDesktopActiveMute = hasDesktopMuteKey
         self.supportsDesktopApprovalDelay = hasDesktopApprovalDelayKey
         self.supportsMuteAppPushWhenExternalActive = hasMuteAppPushWhenExternalActiveKey
+        self.supportsQuietHours = hasQuietHoursKey
         self.desktopActiveMute = try c.decodeIfPresent(Bool.self, forKey: .desktopActiveMute) ?? false
         self.desktopIdleSeconds = try c.decodeIfPresent(Int.self, forKey: .desktopIdleSeconds) ?? 60
         self.desktopActiveMuteApprovals = try c.decodeIfPresent(Bool.self, forKey: .desktopActiveMuteApprovals) ?? false
@@ -168,6 +199,14 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         self.desktopPresenceSupported = try c.decodeIfPresent(Bool.self, forKey: .desktopPresenceSupported) ?? hasDesktopMuteKey
         self.desktopForegroundSupported = try c.decodeIfPresent(Bool.self, forKey: .desktopForegroundSupported) ?? hasDesktopApprovalDelayKey
         self.muteAppPushWhenExternalActive = try c.decodeIfPresent(Bool.self, forKey: .muteAppPushWhenExternalActive) ?? false
+        self.quietHoursEnabled = try c.decodeIfPresent(Bool.self, forKey: .quietHoursEnabled) ?? false
+        let rawStart = (try c.decodeIfPresent(String.self, forKey: .quietHoursStart) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        self.quietHoursStart = rawStart.isEmpty ? "23:00" : rawStart
+        let rawEnd = (try c.decodeIfPresent(String.self, forKey: .quietHoursEnd) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        self.quietHoursEnd = rawEnd.isEmpty ? "08:00" : rawEnd
+        let rawAllow = (try c.decodeIfPresent(String.self, forKey: .quietHoursAllow) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        self.quietHoursAllow = (rawAllow == "approvals" || rawAllow == "none") ? rawAllow : "high_risk_only"
+        self.quietHoursTZ = try c.decodeIfPresent(String.self, forKey: .quietHoursTZ) ?? ""
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -187,6 +226,11 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         try c.encode(desktopPresenceSupported, forKey: .desktopPresenceSupported)
         try c.encode(desktopForegroundSupported, forKey: .desktopForegroundSupported)
         try c.encode(muteAppPushWhenExternalActive, forKey: .muteAppPushWhenExternalActive)
+        try c.encode(quietHoursEnabled, forKey: .quietHoursEnabled)
+        try c.encode(quietHoursStart, forKey: .quietHoursStart)
+        try c.encode(quietHoursEnd, forKey: .quietHoursEnd)
+        try c.encode(quietHoursAllow, forKey: .quietHoursAllow)
+        try c.encode(quietHoursTZ, forKey: .quietHoursTZ)
     }
 }
 
@@ -1088,6 +1132,33 @@ public final class PushNotificationManager: NSObject {
         }
     }
 
+    public func updateQuietHours(
+        enabled: Bool? = nil,
+        start: String? = nil,
+        end: String? = nil,
+        allow: String? = nil
+    ) async {
+        var fields: [String: Any] = [:]
+        if let enabled { fields["quiet_hours_enabled"] = enabled }
+        if let start { fields["quiet_hours_start"] = start }
+        if let end { fields["quiet_hours_end"] = end }
+        if let allow { fields["quiet_hours_allow"] = allow }
+        let tz = TimeZone.current.identifier
+        if !tz.isEmpty && (enabled == true || start != nil || end != nil) {
+            fields["quiet_hours_tz"] = tz
+        }
+        guard !fields.isEmpty else { return }
+        await postAlertPreferenceFields(fields) { prefs in
+            if let enabled { prefs.quietHoursEnabled = enabled }
+            if let start { prefs.quietHoursStart = start }
+            if let end { prefs.quietHoursEnd = end }
+            if let allow { prefs.quietHoursAllow = allow }
+            if let tzVal = fields["quiet_hours_tz"] as? String {
+                prefs.quietHoursTZ = tzVal
+            }
+        }
+    }
+
     private func postAlertPreferenceFields(
         _ fields: [String: Any],
         apply: (inout GatewayAlertPreferences) -> Void
@@ -1119,6 +1190,7 @@ public final class PushNotificationManager: NSObject {
                     let hasDesktopKey = fields.keys.contains { $0.hasPrefix("desktop_") }
                     let hasDelayKey = fields["desktop_approval_delay_seconds"] != nil
                     let hasMuteExternalKey = fields["mute_app_push_when_external_active"] != nil
+                    let hasQuietHoursKey = fields.keys.contains { $0.hasPrefix("quiet_hours_") }
                     if hasDesktopKey && !decoded.supportsDesktopActiveMute {
                         self.alertPreferences = previous
                         self.alertPreferencesSyncError = String(localized: "当前网关版本暂不支持此选项，请升级网关")
@@ -1130,6 +1202,11 @@ public final class PushNotificationManager: NSObject {
                         return
                     }
                     if hasMuteExternalKey && !decoded.supportsMuteAppPushWhenExternalActive {
+                        self.alertPreferences = previous
+                        self.alertPreferencesSyncError = String(localized: "当前网关版本暂不支持此选项，请升级网关")
+                        return
+                    }
+                    if hasQuietHoursKey && !decoded.supportsQuietHours {
                         self.alertPreferences = previous
                         self.alertPreferencesSyncError = String(localized: "当前网关版本暂不支持此选项，请升级网关")
                         return
