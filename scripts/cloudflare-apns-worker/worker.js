@@ -568,7 +568,7 @@ async function handleAlertPush(body, env, clientIP) {
 
   const deviceToken = String(body.device_token || "").trim().toLowerCase();
   if (!HEX_TOKEN_RE.test(deviceToken)) {
-    return jsonResponse({ ok: false, error: "invalid device_token" }, 400);
+    return jsonResponse({ ok: false, status: 400, error: "invalid device_token", reason: "BadDeviceToken", source: "relay", unregistered: true }, 400);
   }
   const alertCollapseId = body.collapse_id ? String(body.collapse_id).trim() : "";
   if (alertCollapseId && !SAFE_COLLAPSE_KEY_RE.test(alertCollapseId)) {
@@ -680,7 +680,7 @@ async function handleBackgroundPush(body, env, clientIP) {
 
   const deviceToken = String(body.device_token || "").trim().toLowerCase();
   if (!HEX_TOKEN_RE.test(deviceToken)) {
-    return jsonResponse({ ok: false, error: "invalid device_token" }, 400);
+    return jsonResponse({ ok: false, status: 400, error: "invalid device_token", reason: "BadDeviceToken", source: "relay", unregistered: true }, 400);
   }
 
   const action = String(body.action || "").trim();
@@ -779,7 +779,7 @@ async function handleLiveActivityPush(body, env, clientIP) {
 
   const pushToken = String(body.push_token || "").trim().toLowerCase();
   if (!HEX_TOKEN_RE.test(pushToken)) {
-    return jsonResponse({ ok: false, error: "invalid push_token" }, 400);
+    return jsonResponse({ ok: false, status: 400, error: "invalid push_token", reason: "BadDeviceToken", source: "relay", unregistered: true }, 400);
   }
 
   const event = String(body.event || "").trim().toLowerCase();
@@ -926,7 +926,7 @@ async function handleFCMPush(body, env, clientIP) {
 
   const deviceToken = String(body.device_token || "").trim();
   if (!FCM_TOKEN_RE.test(deviceToken)) {
-    return jsonResponse({ ok: false, error: "invalid device_token" }, 400);
+    return jsonResponse({ ok: false, status: 400, error: "invalid device_token", reason: "INVALID_ARGUMENT", source: "relay", unregistered: true }, 400);
   }
 
   if (!body.data || typeof body.data !== "object" || Array.isArray(body.data)) {

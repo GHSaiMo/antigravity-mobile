@@ -20,21 +20,22 @@ import (
 )
 
 const (
-	liveActivityStartDelay            = 15 * time.Second
-	liveActivityMaxStartDelay         = 120 * time.Second
-	liveActivityMinRoutineInterval    = 60 * time.Second
-	liveActivityRoutineIntervalMedium = 180 * time.Second
-	liveActivityRoutineIntervalLong   = 300 * time.Second
-	liveActivityMediumBackoffAfter    = 2 * time.Minute
-	liveActivityLongBackoffAfter      = 5 * time.Minute
-	liveActivityFailBaseBackoff       = 15 * time.Second
-	liveActivityFailMaxBackoff        = 5 * time.Minute
-	liveActivityClientErrBaseBackoff  = 2 * time.Minute
-	liveActivityClientErrMaxBackoff   = 30 * time.Minute
-	liveActivityStaleTTL              = 30 * time.Minute
-	liveActivityEndDismissDelaySec    = 15
-	maxLiveActivityCoalesceWorkers    = 4
-	maxLiveActivitySendConcurrency    = 8
+	liveActivityStartDelay             = 15 * time.Second
+	liveActivityMaxStartDelay          = 120 * time.Second
+	liveActivityMinRoutineInterval     = 60 * time.Second
+	liveActivityRoutineIntervalMedium  = 180 * time.Second
+	liveActivityRoutineIntervalLong    = 300 * time.Second
+	liveActivityMediumBackoffAfter     = 2 * time.Minute
+	liveActivityLongBackoffAfter       = 5 * time.Minute
+	liveActivityFailBaseBackoff        = 15 * time.Second
+	liveActivityFailMaxBackoff         = 5 * time.Minute
+	liveActivityClientErrBaseBackoff   = 2 * time.Minute
+	liveActivityClientErrMaxBackoff    = 30 * time.Minute
+	liveActivityStaleTTL               = 30 * time.Minute
+	liveActivityEndDismissDelaySec     = 15
+	liveActivityEndMaxTransientRetries = 3
+	maxLiveActivityCoalesceWorkers     = 4
+	maxLiveActivitySendConcurrency     = 8
 	// MaxLiveActivityCards caps concurrent Live Activity cards (WAITING_APPROVAL > most recently active).
 	MaxLiveActivityCards  = 3
 	liveActivityMemberTTL = 90 * time.Second
@@ -177,6 +178,8 @@ type LiveActivityDispatcher struct {
 	tracks                  map[string]*liveActivityTrack  // cascadeID -> tracking state
 	endedAt                 map[string]time.Time           // cascadeID -> recent EndSession timestamp
 	endSeq                  map[string]uint64              // cascadeID -> monotonic EndSession/eviction counter
+	endRetryAfter           map[string]time.Time           // "deviceID\x00cascadeID" -> earliest retry timestamp after transient end failure
+	endFailCount            map[string]int                 // "deviceID\x00cascadeID" -> consecutive transient end failure count
 	cascadeStripes          [64]sync.Mutex                 // fixed striped locks for per-cascade send serialization
 	members                 map[string]*liveActivityMember // cascades admitted to hold a card (cap MaxLiveActivityCards)
 	coalesceMu              sync.Mutex
@@ -390,6 +393,8 @@ func NewLiveActivityDispatcher(client *APNsRelayClient, enabled bool) *LiveActiv
 		tracks:           make(map[string]*liveActivityTrack),
 		endedAt:          make(map[string]time.Time),
 		endSeq:           make(map[string]uint64),
+		endRetryAfter:    make(map[string]time.Time),
+		endFailCount:     make(map[string]int),
 		members:          make(map[string]*liveActivityMember),
 		pendingLatest:    make(map[string]*proxy.TrajectoryDetails),
 		coalesceInFlight: make(map[string]bool),
@@ -1542,6 +1547,14 @@ func (d *LiveActivityDispatcher) sendEndWithDismissDelay(ctx context.Context, ca
 			HasPendingAction:  false,
 			LastUpdated:       float64(now.Unix()),
 		}
+		endKey := target.DeviceID + "\x00" + cascadeID
+		d.mu.Lock()
+		if until, ok := d.endRetryAfter[endKey]; ok && now.Before(until) {
+			d.mu.Unlock()
+			return
+		}
+		d.mu.Unlock()
+
 		req := APNsLiveActivityRequest{
 			Event:         "end",
 			Priority:      10,
@@ -1551,15 +1564,71 @@ func (d *LiveActivityDispatcher) sendEndWithDismissDelay(ctx context.Context, ca
 			ContentState:  finalState,
 		}
 		if err := d.client.SendLiveActivity(ctx, target, req); err != nil {
-			if !errors.Is(err, errAPNsTokenUnregistered) {
-				slog.Warn("[APNs] Live Activity end push failed",
+			if errors.Is(err, errAPNsTokenUnregistered) {
+				d.mu.Lock()
+				delete(d.endRetryAfter, endKey)
+				delete(d.endFailCount, endKey)
+				d.mu.Unlock()
+				return
+			}
+			var rej *apnsRejectedError
+			if errors.As(err, &rej) && rej.IsNonRateLimitClientError() {
+				// Deterministic 4xx (e.g. invalid push_token / collapse_id / payload) will never
+				// succeed on retry; evict the stale activity token immediately so watcher ticks
+				// cannot loop every 5 seconds forever.
+				slog.Warn("[APNs] Live Activity end push permanently rejected; clearing stale token",
 					"device_id", target.DeviceID,
 					"cascade_id", shortID(cascadeID),
 					"err", err,
 				)
+				d.client.Store().RemoveLiveActivityToken(target.DeviceID, cascadeID)
+				d.mu.Lock()
+				delete(d.endRetryAfter, endKey)
+				delete(d.endFailCount, endKey)
+				d.mu.Unlock()
+				return
 			}
+			d.mu.Lock()
+			if d.endFailCount == nil {
+				d.endFailCount = make(map[string]int)
+			}
+			if d.endRetryAfter == nil {
+				d.endRetryAfter = make(map[string]time.Time)
+			}
+			fc := d.endFailCount[endKey] + 1
+			if fc >= liveActivityEndMaxTransientRetries {
+				delete(d.endFailCount, endKey)
+				delete(d.endRetryAfter, endKey)
+				d.mu.Unlock()
+				slog.Warn("[APNs] Live Activity end push exhausted retries; clearing stale token",
+					"device_id", target.DeviceID,
+					"cascade_id", shortID(cascadeID),
+					"attempts", fc,
+					"err", err,
+				)
+				d.client.Store().RemoveLiveActivityToken(target.DeviceID, cascadeID)
+				return
+			}
+			d.endFailCount[endKey] = fc
+			backoff := liveActivityFailBaseBackoff * time.Duration(1<<(fc-1))
+			if backoff > liveActivityFailMaxBackoff {
+				backoff = liveActivityFailMaxBackoff
+			}
+			d.endRetryAfter[endKey] = now.Add(backoff)
+			d.mu.Unlock()
+			slog.Warn("[APNs] Live Activity end push failed; backing off retry",
+				"device_id", target.DeviceID,
+				"cascade_id", shortID(cascadeID),
+				"attempt", fc,
+				"retry_after", backoff.String(),
+				"err", err,
+			)
 		} else {
 			d.client.Store().RemoveLiveActivityToken(target.DeviceID, cascadeID)
+			d.mu.Lock()
+			delete(d.endRetryAfter, endKey)
+			delete(d.endFailCount, endKey)
+			d.mu.Unlock()
 		}
 	}
 
@@ -1613,18 +1682,45 @@ func (d *LiveActivityDispatcher) CleanupStaleTracks(maxAge time.Duration) {
 			delete(d.desktopMuteLoggedAt, cid)
 		}
 	}
+	for k, until := range d.endRetryAfter {
+		if now.Sub(until) > maxAge {
+			delete(d.endRetryAfter, k)
+			delete(d.endFailCount, k)
+		}
+	}
 }
 
-func liveActivityCollapseID(cascadeID string) string {
-	clean := strings.TrimSpace(cascadeID)
+func sanitizeAPNsCollapseID(prefix, raw string) string {
+	clean := strings.TrimSpace(raw)
 	if clean == "" {
 		return ""
 	}
-	id := "la-" + clean
-	if len(id) > 64 {
-		return id[:64]
+	var b strings.Builder
+	maxLen := len(prefix) + len(clean)
+	if maxLen > 64 {
+		maxLen = 64
 	}
-	return id
+	b.Grow(maxLen)
+	b.WriteString(prefix)
+	for i := 0; i < len(clean) && b.Len() < 64; i++ {
+		c := clean[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == ':' || c == '-' {
+			b.WriteByte(c)
+		}
+	}
+	if b.Len() <= len(prefix) {
+		sum := sha256.Sum256([]byte(clean))
+		out := prefix + hex.EncodeToString(sum[:16])
+		if len(out) > 64 {
+			return out[:64]
+		}
+		return out
+	}
+	return b.String()
+}
+
+func liveActivityCollapseID(cascadeID string) string {
+	return sanitizeAPNsCollapseID("la-", cascadeID)
 }
 
 func hashContentState(s LiveActivityContentState) string {

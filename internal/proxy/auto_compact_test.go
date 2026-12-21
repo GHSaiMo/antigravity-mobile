@@ -349,7 +349,7 @@ func TestTriggerAutoCompactAndHTTPHandlerAndCircuitBreaker(t *testing.T) {
 
 	p := NewProxy(inspector.NewInspector(10 * time.Second))
 	p.SetTestUpstream(srv.Listener.Addr().(*net.TCPAddr).Port, "test-token")
-	now := time.Date(2026, 12, 21, 15, 0, 0, 0, time.UTC)
+	now := time.Now().UTC()
 
 	// 1. Trigger automatic /compact and verify payload + in-flight tracking + concurrency guard.
 	res, err := p.TriggerAutoCompact(context.Background(), "cid-ac-1", AutoCompactTriggerOpts{

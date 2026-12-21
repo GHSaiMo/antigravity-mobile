@@ -25,7 +25,7 @@ var errAPNsTokenUnregistered = errors.New("apns push token unregistered")
 // APNsRelayAlertRequest is the JSON contract accepted by /v1/push/alert on the Cloudflare APNs relay.
 type APNsRelayAlertRequest struct {
 	DeviceToken       string `json:"device_token"`
-	Env               string `json:"env"` // "production" | "sandbox"
+	Env               string `json:"env"`                    // "production" | "sandbox"
 	TopicSuffix       string `json:"topic_suffix,omitempty"` // "" (iOS) | ".watchkitapp" (watchOS)
 	Title             string `json:"title"`
 	Subtitle          string `json:"subtitle,omitempty"`
@@ -43,7 +43,7 @@ type APNsRelayAlertRequest struct {
 // APNsRelayBackgroundRequest is the JSON contract accepted by /v1/push/background on the Cloudflare APNs relay.
 type APNsRelayBackgroundRequest struct {
 	DeviceToken string `json:"device_token"`
-	Env         string `json:"env"` // "production" | "sandbox"
+	Env         string `json:"env"`                    // "production" | "sandbox"
 	TopicSuffix string `json:"topic_suffix,omitempty"` // "" (iOS) | ".watchkitapp" (watchOS)
 	Action      string `json:"action"`
 	CascadeID   string `json:"cascade_id,omitempty"`
@@ -258,15 +258,9 @@ func (c *APNsRelayClient) Send(ctx context.Context, payload PushPayload) error {
 
 	collapseID := ""
 	if cascadeID != "" {
-		collapseID = "cascade-" + cascadeID
-		if len(collapseID) > 64 {
-			collapseID = collapseID[:64]
-		}
+		collapseID = sanitizeAPNsCollapseID("cascade-", cascadeID)
 	} else if payload.Category == "quota_alert" && strings.TrimSpace(payload.GatewayID) != "" {
-		collapseID = "quota-" + strings.TrimSpace(payload.GatewayID)
-		if len(collapseID) > 64 {
-			collapseID = collapseID[:64]
-		}
+		collapseID = sanitizeAPNsCollapseID("quota-", payload.GatewayID)
 	}
 
 	cleanTitle := truncateString(SanitizePushText(payload.Title), 80)
@@ -386,10 +380,7 @@ func (c *APNsRelayClient) sendBackground(ctx context.Context, targets []APNsAler
 
 	collapseID := ""
 	if cascadeID != "" {
-		collapseID = "dismiss-" + cascadeID
-		if len(collapseID) > 64 {
-			collapseID = collapseID[:64]
-		}
+		collapseID = sanitizeAPNsCollapseID("dismiss-", cascadeID)
 	}
 
 	var (

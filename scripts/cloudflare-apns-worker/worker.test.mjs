@@ -856,3 +856,21 @@ test("watchOS topic_suffix whitelist allows .watchkitapp and rejects arbitrary t
     globalThis.fetch = origFetch;
   }
 });
+
+test("invalid push_token / device_token returns 400 with unregistered=true for legacy gateway eviction", async () => {
+  const env = makeTestAPNsEnv();
+  const res = await worker.fetch(new Request("https://push.multigravity.app/v1/push/live-activity", {
+    method: "POST",
+    headers: { "content-type": "application/json", "CF-Connecting-IP": "198.51.100.84" },
+    body: JSON.stringify({
+      push_token: "not-a-valid-hex-token",
+      event: "end",
+      content_state: { status: "COMPLETED" },
+    }),
+  }), env);
+  assert.equal(res.status, 400);
+  const body = await res.json();
+  assert.equal(body.ok, false);
+  assert.equal(body.unregistered, true);
+  assert.equal(body.reason, "BadDeviceToken");
+});

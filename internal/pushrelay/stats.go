@@ -1,7 +1,10 @@
 package pushrelay
 
 import (
+	"fmt"
 	"net/http"
+	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -51,6 +54,9 @@ type pushStatsSnapshot struct {
 	Coalesced200    int64
 	RateLimited429  int64
 	Err4xx          int64
+	Err4xxLocal     int64
+	Err4xxUpstream  int64
+	Err4xxTop       string
 	Err5xx          int64
 	APNsUpstream    int64
 	APNsAvgMs       int64
@@ -71,6 +77,8 @@ type pushStatsCollector struct {
 	coalesced200   atomic.Int64
 	rateLimited429 atomic.Int64
 	err4xx         atomic.Int64
+	err4xxLocal    atomic.Int64
+	err4xxUpstream atomic.Int64
 	err5xx         atomic.Int64
 
 	apnsUpstreamCount atomic.Int64
@@ -85,15 +93,95 @@ type pushStatsCollector struct {
 
 	mu            sync.Mutex
 	windowStarted time.Time
+	err4xxReasons map[string]int64
 }
+
+const maxErr4xxReasonKeys = 32
 
 func newPushStatsCollector(now time.Time) *pushStatsCollector {
 	return &pushStatsCollector{
 		windowStarted: now,
+		err4xxReasons: make(map[string]int64),
 	}
 }
 
-func (c *pushStatsCollector) recordRequest(kind pushRouteKind, status int, coalesced bool) {
+func sanitizeStatReason(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "unknown"
+	}
+	var b strings.Builder
+	limit := len(raw)
+	if limit > 36 {
+		limit = 36
+	}
+	b.Grow(limit)
+	for i := 0; i < len(raw) && b.Len() < 36; i++ {
+		c := raw[i]
+		switch {
+		case (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.':
+			b.WriteByte(c)
+		case c == ' ' || c == ':' || c == '/':
+			b.WriteByte('_')
+		}
+	}
+	out := strings.Trim(b.String(), "_")
+	if out == "" {
+		return "unknown"
+	}
+	return out
+}
+
+func (c *pushStatsCollector) record4xxReason(origin, reason string) {
+	if origin != "apns" && origin != "fcm" {
+		origin = "local"
+	}
+	key := origin + ":" + sanitizeStatReason(reason)
+	c.mu.Lock()
+	if c.err4xxReasons == nil {
+		c.err4xxReasons = make(map[string]int64)
+	}
+	if _, ok := c.err4xxReasons[key]; !ok && len(c.err4xxReasons) >= maxErr4xxReasonKeys {
+		key = origin + ":other"
+	}
+	c.err4xxReasons[key]++
+	c.mu.Unlock()
+}
+
+func formatTop4xxReasons(reasons map[string]int64, limit int) string {
+	if len(reasons) == 0 || limit <= 0 {
+		return ""
+	}
+	type kv struct {
+		k string
+		v int64
+	}
+	items := make([]kv, 0, len(reasons))
+	for k, v := range reasons {
+		if v > 0 {
+			items = append(items, kv{k: k, v: v})
+		}
+	}
+	if len(items) == 0 {
+		return ""
+	}
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].v != items[j].v {
+			return items[i].v > items[j].v
+		}
+		return items[i].k < items[j].k
+	})
+	if len(items) > limit {
+		items = items[:limit]
+	}
+	parts := make([]string, len(items))
+	for i, it := range items {
+		parts[i] = fmt.Sprintf("%s:%d", it.k, it.v)
+	}
+	return strings.Join(parts, ",")
+}
+
+func (c *pushStatsCollector) recordRequest(kind pushRouteKind, status int, coalesced bool, errOrigin, errReason string) {
 	if c == nil || kind == pushRouteUnknown {
 		return
 	}
@@ -120,6 +208,12 @@ func (c *pushStatsCollector) recordRequest(kind pushRouteKind, status int, coale
 		c.rateLimited429.Add(1)
 	case status >= 400 && status < 500:
 		c.err4xx.Add(1)
+		if errOrigin == "apns" || errOrigin == "fcm" {
+			c.err4xxUpstream.Add(1)
+		} else {
+			c.err4xxLocal.Add(1)
+		}
+		c.record4xxReason(errOrigin, errReason)
 	case status >= 500:
 		c.err5xx.Add(1)
 	}
@@ -164,6 +258,8 @@ func (c *pushStatsCollector) swapWindow(now time.Time) pushStatsSnapshot {
 		window = 0
 	}
 	c.windowStarted = now
+	prevReasons := c.err4xxReasons
+	c.err4xxReasons = make(map[string]int64)
 	c.mu.Unlock()
 
 	apnsAlert := c.apnsAlert.Swap(0)
@@ -198,6 +294,9 @@ func (c *pushStatsCollector) swapWindow(now time.Time) pushStatsSnapshot {
 		Coalesced200:    c.coalesced200.Swap(0),
 		RateLimited429:  c.rateLimited429.Swap(0),
 		Err4xx:          c.err4xx.Swap(0),
+		Err4xxLocal:     c.err4xxLocal.Swap(0),
+		Err4xxUpstream:  c.err4xxUpstream.Swap(0),
+		Err4xxTop:       formatTop4xxReasons(prevReasons, 5),
 		Err5xx:          c.err5xx.Swap(0),
 		APNsUpstream:    apnsUpCount,
 		APNsAvgMs:       apnsAvg,
@@ -224,6 +323,8 @@ func (s *Server) logStatsSnapshot(snap pushStatsSnapshot, reason string) {
 		"coalesced_200", snap.Coalesced200,
 		"rate_limited_429", snap.RateLimited429,
 		"err_4xx", snap.Err4xx,
+		"err_4xx_local", snap.Err4xxLocal,
+		"err_4xx_upstream", snap.Err4xxUpstream,
 		"err_5xx", snap.Err5xx,
 		"apns_upstream", snap.APNsUpstream,
 		"apns_avg_ms", snap.APNsAvgMs,
@@ -235,6 +336,9 @@ func (s *Server) logStatsSnapshot(snap pushStatsSnapshot, reason string) {
 	}
 	if s.nodeName != "" {
 		args = append([]any{"node", s.nodeName}, args...)
+	}
+	if snap.Err4xxTop != "" {
+		args = append(args, "err_4xx_top", snap.Err4xxTop)
 	}
 	if reason != "" {
 		args = append(args, "reason", reason)
@@ -295,6 +399,8 @@ type pushResponseTracker struct {
 	http.ResponseWriter
 	status    int
 	coalesced bool
+	errOrigin string
+	errReason string
 }
 
 func (t *pushResponseTracker) WriteHeader(code int) {
@@ -318,5 +424,12 @@ func (t *pushResponseTracker) Unwrap() http.ResponseWriter {
 func markResponseCoalesced(w http.ResponseWriter) {
 	if t, ok := w.(*pushResponseTracker); ok {
 		t.coalesced = true
+	}
+}
+
+func markResponseErrorReason(w http.ResponseWriter, origin, reason string) {
+	if t, ok := w.(*pushResponseTracker); ok {
+		t.errOrigin = origin
+		t.errReason = reason
 	}
 }

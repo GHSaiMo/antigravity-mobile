@@ -342,13 +342,13 @@ func TestServer_APNsAlertBackgroundLiveActivityAndCoalescing(t *testing.T) {
 
 func TestServer_FCMv1DataOnlyOAuthCaching401RefreshAndUnregistered(t *testing.T) {
 	var (
-		oauthCalls atomic.Int32
-		fcmCalls   atomic.Int32
+		oauthCalls  atomic.Int32
+		fcmCalls    atomic.Int32
 		failNext401 atomic.Bool
 		returnUnreg atomic.Bool
-		mu         sync.Mutex
-		lastFCMReq map[string]any
-		lastAuth   string
+		mu          sync.Mutex
+		lastFCMReq  map[string]any
+		lastAuth    string
 	)
 
 	var saPub *rsa.PublicKey
@@ -766,8 +766,17 @@ func TestServer_PeriodicPushStatsSummary(t *testing.T) {
 	if snap.Total != 7 || snap.APNsAlert != 3 || snap.APNsBackground != 2 || snap.APNsLiveAct != 1 || snap.FCM != 1 {
 		t.Fatalf("unexpected route counts: %+v", snap)
 	}
-	if snap.OK2xx != 4 || snap.Coalesced200 != 1 || snap.Err4xx != 1 || snap.Err5xx != 1 || snap.RateLimited429 != 0 {
+	if snap.OK2xx != 4 || snap.Coalesced200 != 1 || snap.Err4xx != 1 || snap.Err4xxLocal != 1 || snap.Err4xxUpstream != 0 || snap.Err5xx != 1 || snap.RateLimited429 != 0 {
 		t.Fatalf("unexpected outcome counts: %+v", snap)
+	}
+	if snap.Err4xxTop != "local:invalid_device_token:1" {
+		t.Fatalf("err_4xx_top = %q, want %q", snap.Err4xxTop, "local:invalid_device_token:1")
+	}
+	logMu.Lock()
+	snapLog := logBuf.String()
+	logMu.Unlock()
+	if !strings.Contains(snapLog, "err_4xx_local=1") || !strings.Contains(snapLog, "err_4xx_upstream=0") || !strings.Contains(snapLog, "err_4xx_top=local:invalid_device_token:1") {
+		t.Fatalf("expected 4xx breakdown fields in stats log, got:\n%s", snapLog)
 	}
 	if snap.APNsUpstream != 4 || snap.FCMUpstream != 1 || snap.APNsAvgMs < 10 || snap.FCMMaxMs < 20 {
 		t.Fatalf("unexpected upstream metrics: %+v", snap)
@@ -776,10 +785,27 @@ func TestServer_PeriodicPushStatsSummary(t *testing.T) {
 		t.Fatalf("uptime_total = %d, want 7", snap.UptimeTotalReqs)
 	}
 
-	// Second flush immediately after should see an empty window while preserving uptime_total.
+	// Verify malformed token responses mark unregistered=true so legacy gateways evict corrupted tokens immediately.
+	badTokRec := httptest.NewRecorder()
+	badTokReq := httptest.NewRequest(http.MethodPost, "/v1/push/live-activity", bytes.NewReader([]byte(`{"push_token":"not-hex","event":"end","content_state":{"status":"COMPLETED"}}`)))
+	badTokReq.RemoteAddr = "127.0.0.1:43001"
+	srv2.ServeHTTP(badTokRec, badTokReq)
+	if badTokRec.Code != http.StatusBadRequest {
+		t.Fatalf("bad push_token status = %d, want 400", badTokRec.Code)
+	}
+	var badTokBody map[string]any
+	if err := json.Unmarshal(badTokRec.Body.Bytes(), &badTokBody); err != nil {
+		t.Fatalf("unmarshal bad push_token response: %v", err)
+	}
+	if badTokBody["unregistered"] != true || badTokBody["reason"] != "BadDeviceToken" {
+		t.Fatalf("expected unregistered=true reason=BadDeviceToken on invalid push_token, got %+v", badTokBody)
+	}
+
+	// Flush the badTokRec window and ensure subsequent immediate flush is empty while preserving uptime_total.
+	_ = srv2.FlushStats(false, "drain")
 	snap2 := srv2.FlushStats(true, "shutdown")
-	if snap2.Total != 0 || snap2.UptimeTotalReqs != 7 {
-		t.Fatalf("expected reset window and preserved uptime_total=7, got %+v", snap2)
+	if snap2.Total != 0 || snap2.UptimeTotalReqs != 8 {
+		t.Fatalf("expected reset window and preserved uptime_total=8, got %+v", snap2)
 	}
 }
 
