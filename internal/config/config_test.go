@@ -767,7 +767,7 @@ func TestPushRelayFallbackAndFCMDefaults(t *testing.T) {
 	}
 
 	// 3. Explicit PUSH_RELAY_FALLBACK_URL=off disables fallback even on official primary; FCM_ENABLED=0 marks FCMDisabled.
-	t.Setenv("APNS_RELAY_URL", "https://push.jiuge.space")
+	t.Setenv("APNS_RELAY_URL", "https://push.multigravity.app")
 	t.Setenv("PUSH_RELAY_FALLBACK_URL", "off")
 	t.Setenv("FCM_ENABLED", "0")
 	cfgOff := GetNotificationConfig()

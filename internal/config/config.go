@@ -559,7 +559,7 @@ func parseEnvFile(filename string, loadedValues map[string]string) {
 // that is eligible for automatic failover to DefaultPushRelayFallbackURL.
 func isOfficialPushRelayURL(u string) bool {
 	norm := strings.ToLower(strings.TrimRight(strings.TrimSpace(u), "/"))
-	return norm == "https://push.multigravity.app" || norm == "https://push.jiuge.space"
+	return norm == "https://push.multigravity.app"
 }
 
 func resolvePushRelayFallbackURL(primaryURL string, envKeys ...string) string {

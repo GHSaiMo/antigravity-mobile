@@ -101,7 +101,7 @@ func TestHostDispatchAndSNICertSelection(t *testing.T) {
 		_, _ = w.Write([]byte("push"))
 	})
 
-	h := newHostDispatchHandler(relayHandler, pushHandler, []string{"push.multigravity.app", "PUSH.JIUGE.SPACE."})
+	h := newHostDispatchHandler(relayHandler, pushHandler, []string{"push.multigravity.app", "PUSH-ALT.EXAMPLE.COM."})
 
 	for _, tc := range []struct {
 		host string
@@ -109,7 +109,7 @@ func TestHostDispatchAndSNICertSelection(t *testing.T) {
 	}{
 		{"push.multigravity.app", "push"},
 		{"push.multigravity.app:443", "push"},
-		{"push.jiuge.space", "push"},
+		{"push-alt.example.com", "push"},
 		{"usw1.multigravity.app", "relay"},
 		{"abc12345.usw1.multigravity.app:443", "relay"},
 	} {
@@ -124,7 +124,7 @@ func TestHostDispatchAndSNICertSelection(t *testing.T) {
 
 	defaultCert := &tls.Certificate{Certificate: [][]byte{[]byte("default-cert")}}
 	pushCert := &tls.Certificate{Certificate: [][]byte{[]byte("push-cert")}}
-	tlsCfg := buildSNITLSConfig(defaultCert, pushCert, []string{"push.multigravity.app", "push.jiuge.space"})
+	tlsCfg := buildSNITLSConfig(defaultCert, pushCert, []string{"push.multigravity.app", "push-alt.example.com"})
 
 	gotPush, err := tlsCfg.GetCertificate(&tls.ClientHelloInfo{ServerName: "PUSH.MULTIGRAVITY.APP."})
 	if err != nil || gotPush != pushCert {
