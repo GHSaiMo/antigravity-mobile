@@ -302,13 +302,19 @@ struct WatchQuotaGatewayView: View {
         if !model.snapshot.isOnline {
             return String(localized: "离线")
         }
-        let shortTransport = model.snapshot.connectionLabel
-            .replacingOccurrences(of: "直连", with: "")
-            .trimmingCharacters(in: .whitespaces)
+        let raw = model.snapshot.connectionLabel
+        let shortTransport: String
+        if raw == String(localized: "5G 直连") {
+            shortTransport = "5G"
+        } else if raw == String(localized: "Wi-Fi 直连") {
+            shortTransport = "Wi-Fi"
+        } else {
+            shortTransport = raw
+        }
         if let ms = model.snapshot.latencyMs {
             return "\(shortTransport.isEmpty ? "5G" : shortTransport) · \(ms)ms"
         }
-        return model.snapshot.connectionLabel
+        return raw
     }
 
     var body: some View {
@@ -553,10 +559,10 @@ struct WatchSessionDetailView: View {
 
     private var statusBadge: (text: String, color: Color) {
         switch resolvedDetail.status.uppercased() {
-        case "RUNNING": return ("Working", MgyWatchColors.green)
+        case "RUNNING": return (String(localized: "运行中"), MgyWatchColors.green)
         case "WAITING_APPROVAL": return (String(localized: "待审批"), MgyWatchColors.orange)
         case "FAILED", "CANCELLED": return (String(localized: "已停止"), MgyWatchColors.red)
-        default: return ("Done", MgyWatchColors.indigoBright)
+        default: return (String(localized: "已完成"), MgyWatchColors.indigoBright)
         }
     }
 
@@ -800,7 +806,7 @@ struct WatchComplicationsPreviewView: View {
                                 Text("\(pendingCount)")
                                     .font(.system(size: 14, weight: .bold, design: .rounded))
                                     .foregroundStyle(.white)
-                                Text(pendingCount > 0 ? "待批" : "清空")
+                                Text(pendingCount > 0 ? String(localized: "待批") : String(localized: "清空"))
                                     .font(.system(size: 9.5, weight: .bold))
                                     .foregroundStyle(pendingCount > 0 ? MgyWatchColors.orange : MgyWatchColors.green)
                             }

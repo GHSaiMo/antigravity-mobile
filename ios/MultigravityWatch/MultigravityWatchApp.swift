@@ -75,7 +75,7 @@ struct MultigravityWatchApp: App {
         case "05_quick_reply":
             WatchQuickReplyView(cascadeId: "demo-done-1")
         case "06_voice_prompt":
-            WatchVoicePromptView(initialDraft: "帮我检查最近 5 个提交有没有改动 E2EE 握手逻辑")
+            WatchVoicePromptView(initialDraft: String(localized: "帮我检查最近 5 个提交有没有改动 E2EE 握手逻辑"))
         case "07_quota_gateway":
             WatchQuotaGatewayView()
         case "08_session_detail":

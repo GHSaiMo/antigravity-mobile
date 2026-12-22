@@ -174,7 +174,7 @@ struct WatchPendingComplicationView: View {
                     Text("\(count)")
                         .font(.system(size: 16, weight: .bold, design: .rounded))
                         .foregroundStyle(count > 0 ? WatchWidgetColors.orange : .white)
-                    Text(count > 0 ? "待批" : "清空")
+                    Text(count > 0 ? String(localized: "待批") : String(localized: "清空"))
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(tint)
                 }
@@ -187,12 +187,12 @@ struct WatchPendingComplicationView: View {
                 .foregroundStyle(tint)
                 .widgetCurvesContent()
                 .widgetLabel {
-                    Text(count > 0 ? "待审批" : "无待批")
+                    Text(count > 0 ? String(localized: "待审批") : String(localized: "无待批"))
                 }
                 .widgetURL(URL(string: "multigravity-watch://pending"))
 
         default:
-            Text(count > 0 ? "\(count) 项待审批" : "全部已处理")
+            Text(count > 0 ? String(localized: "\(count) 项待审批") : String(localized: "全部已处理"))
                 .widgetURL(URL(string: "multigravity-watch://pending"))
         }
     }
