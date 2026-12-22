@@ -3519,7 +3519,15 @@
     "个活跃标签": "active tabs",
     "保留电脑端登录态与扩展 · 远程视图接管": "Keep desktop cookies & extensions · Remote takeover",
     "接管": "Take Over",
-    "请输入有效的白名单开发端口（如 3000、5173、8080）": "Enter a valid allowlisted dev port (e.g. 3000, 5173, 8080)"
+    "请输入有效的白名单开发端口（如 3000、5173、8080）": "Enter a valid allowlisted dev port (e.g. 3000, 5173, 8080)",
+    "选择网页元素": "Select Page Element",
+    "轻点网页任意元素选中，仍可正常滑动": "Tap any element to select; scrolling still works",
+    "父级": "Parent",
+    "添加到对话": "Add to Chat",
+    "复制元素": "Copy Element",
+    "已添加网页元素到对话": "Added page element to chat",
+    "已复制网页元素信息": "Copied page element details",
+    "退出": "Exit"
   },
   "rules": [
     [

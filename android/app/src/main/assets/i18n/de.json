@@ -3622,5 +3622,13 @@
   "保留电脑端登录态与扩展 · 远程视图接管": "Behält Desktop-Logins & Erweiterungen · Fernsteuerung",
   "接管": "Öffnen",
   "请输入有效的白名单开发端口（如 3000、5173、8080）": "Gültigen freigegebenen Dev-Port eingeben (z. B. 3000, 5173, 8080)",
-  "打开": "Öffnen"
+  "打开": "Öffnen",
+  "选择网页元素": "Seitenelement auswählen",
+  "轻点网页任意元素选中，仍可正常滑动": "Element antippen zum Auswählen; Scrollen bleibt möglich",
+  "父级": "Eltern",
+  "添加到对话": "Zum Chat hinzufügen",
+  "复制元素": "Element kopieren",
+  "已添加网页元素到对话": "Seitenelement zum Chat hinzugefügt",
+  "已复制网页元素信息": "Elementdetails kopiert",
+  "退出": "Beenden"
 }

@@ -1529,6 +1529,504 @@
       return true;
     },
 
+    _elPicker: {
+      active: false,
+      isDevPreview: false,
+      port: 0,
+      selectedEl: null,
+      selectedInfo: null,
+      cleanup: null,
+    },
+
+    _formatDevPreviewElementQuote(info) {
+      if (!info) return "";
+      const port = this._elPicker.port || info.port || "";
+      const cleanPath = info.pagePath && info.pagePath !== "" ? info.pagePath : "/";
+      const hostLine = cleanPath === "/" ? `localhost:${port}` : `localhost:${port}${cleanPath}`;
+      const lines = [];
+      if (info.viewportWidth > 0 && info.viewportHeight > 0) {
+        lines.push(`[网页元素] ${hostLine} (${info.viewportWidth}×${info.viewportHeight})`);
+      } else {
+        lines.push(`[网页元素] ${hostLine}`);
+      }
+      const sizePart = info.width > 0 || info.height > 0 ? ` (${info.width}×${info.height})` : "";
+      lines.push(`元素: ${info.summary}${sizePart}`);
+      if (info.component) lines.push(`组件: ${info.component}`);
+      if (info.selector) lines.push(`选择器: ${info.selector}`);
+      if (info.domPath && info.domPath !== info.selector) lines.push(`路径: ${info.domPath}`);
+      if (info.text) lines.push(`文本: ${info.text}`);
+      if (info.styles) lines.push(`样式: ${info.styles}`);
+      if (info.html) lines.push(`HTML: ${info.html}`);
+      return lines.join("\n");
+    },
+
+    _renderDevPreviewPickerBar() {
+      const bar = document.getElementById("p3-el-picker-bar");
+      const btn = document.getElementById("btn-dev-preview-pick");
+      const _t = (s) => (typeof t === "function" ? t(s) : s);
+      if (btn) {
+        btn.classList?.toggle("hidden", !this._elPicker.isDevPreview);
+        btn.classList?.toggle("active", Boolean(this._elPicker.active));
+      }
+      if (!bar) return;
+      if (!this._elPicker.isDevPreview || !this._elPicker.active) {
+        bar.classList?.add("hidden");
+        bar.innerHTML = "";
+        return;
+      }
+      bar.classList?.remove("hidden");
+      const info = this._elPicker.selectedInfo;
+      if (!info) {
+        bar.innerHTML = `
+          <div class="p3-el-picker-idle">
+            <span class="p3-el-picker-dot"></span>
+            <span class="p3-el-picker-hint">${escapeHtml(_t("轻点网页任意元素选中，仍可正常滑动"))}</span>
+            <button type="button" class="p3-el-picker-exit" id="p3-el-picker-exit">${escapeHtml(_t("退出"))}</button>
+          </div>`;
+        document.getElementById("p3-el-picker-exit")?.addEventListener("click", () => this.setDevPreviewElementPickerActive(false));
+        return;
+      }
+      const canQuote = typeof this.addQuote === "function";
+      const sizeText = info.width > 0 || info.height > 0 ? `${info.width}×${info.height}` : "";
+      bar.innerHTML = `
+        <div class="p3-el-picker-head">
+          <span class="p3-el-picker-dot"></span>
+          <span class="p3-el-picker-summary monospaced">${escapeHtml(info.summary)}</span>
+          ${sizeText ? `<span class="p3-el-picker-size monospaced">${escapeHtml(sizeText)}</span>` : ""}
+          ${info.component ? `<span class="p3-el-picker-comp monospaced">${escapeHtml(info.component)}</span>` : ""}
+          <button type="button" class="p3-el-picker-clear" id="p3-el-picker-clear" aria-label="${escapeHtml(_t("关闭"))}">✕</button>
+        </div>
+        ${info.selector ? `<div class="p3-el-picker-selector monospaced">${escapeHtml(info.selector)}</div>` : ""}
+        <div class="p3-el-picker-actions">
+          <button type="button" class="p3-el-picker-parent" id="p3-el-picker-parent" ${info.canSelectParent ? "" : "disabled"}>↑ ${escapeHtml(_t("父级"))}</button>
+          <button type="button" class="p3-el-picker-add" id="p3-el-picker-add">${escapeHtml(_t(canQuote ? "添加到对话" : "复制元素"))}</button>
+        </div>`;
+      document.getElementById("p3-el-picker-clear")?.addEventListener("click", () => {
+        this._elPicker.selectedEl = null;
+        this._elPicker.selectedInfo = null;
+        this._elPicker.hideOverlay?.();
+        this._renderDevPreviewPickerBar();
+      });
+      document.getElementById("p3-el-picker-parent")?.addEventListener("click", () => {
+        this._elPicker.selectParent?.();
+      });
+      document.getElementById("p3-el-picker-add")?.addEventListener("click", () => {
+        const quote = this._formatDevPreviewElementQuote(info);
+        if (!quote) return;
+        if (typeof this.addQuote === "function") {
+          this.addQuote(quote);
+          this.closeSidecarSheet();
+          if (typeof this.closeToolsBoard === "function") this.closeToolsBoard();
+          document.getElementById("chat-input")?.focus?.();
+          showToast?.(_t("已添加网页元素到对话"));
+        } else if (navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(quote).catch(() => {});
+          showToast?.(_t("已复制网页元素信息"));
+          this.setDevPreviewElementPickerActive(false);
+        }
+      });
+    },
+
+    _detachDevPreviewPickerFromFrame() {
+      if (typeof this._elPicker.cleanup === "function") {
+        try { this._elPicker.cleanup(); } catch (_) {}
+      }
+      this._elPicker.cleanup = null;
+      this._elPicker.selectParent = null;
+      this._elPicker.hideOverlay = null;
+      this._elPicker.selectedEl = null;
+      this._elPicker.selectedInfo = null;
+    },
+
+    _attachDevPreviewPickerToFrame() {
+      this._detachDevPreviewPickerFromFrame();
+      const frame = document.getElementById("sidecar-web-frame");
+      if (!frame) return;
+      let doc, win;
+      try {
+        doc = frame.contentDocument;
+        win = frame.contentWindow;
+      } catch (_) {
+        return;
+      }
+      if (!doc || !win) return;
+
+      const OVERLAY_ATTR = "data-mgy-el-picker";
+      const SENSITIVE_RE = /pass(word|wd)|secret|token|otp|cvv|cvc|credit|card/i;
+      let boxEl = null;
+      let labelEl = null;
+      let touchStartX = 0;
+      let touchStartY = 0;
+      let touchMoved = false;
+      let suppressClickUntil = 0;
+
+      const ensureOverlay = () => {
+        const host = doc.documentElement || doc.body;
+        if (!host) return;
+        if (!boxEl || !boxEl.isConnected) {
+          boxEl = doc.createElement("div");
+          boxEl.setAttribute(OVERLAY_ATTR, "1");
+          boxEl.style.cssText = "position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #6366F1;background:rgba(99,102,241,0.14);border-radius:4px;box-sizing:border-box;display:none;transition:all 80ms ease-out;";
+          host.appendChild(boxEl);
+        }
+        if (!labelEl || !labelEl.isConnected) {
+          labelEl = doc.createElement("div");
+          labelEl.setAttribute(OVERLAY_ATTR, "1");
+          labelEl.style.cssText = "position:fixed;pointer-events:none;z-index:2147483647;background:#4F46E5;color:#FFFFFF;font:600 11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;padding:3px 7px;border-radius:6px;white-space:nowrap;max-width:85vw;overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 12px rgba(0,0,0,0.28);display:none;";
+          host.appendChild(labelEl);
+        }
+      };
+
+      const hideOverlay = () => {
+        if (boxEl) boxEl.style.display = "none";
+        if (labelEl) labelEl.style.display = "none";
+      };
+
+      const isOwnOverlay = (el) => Boolean(el && el.nodeType === 1 && (el.getAttribute(OVERLAY_ATTR) === "1" || el.closest?.(`[${OVERLAY_ATTR}="1"]`)));
+
+      const deepElementFromPoint = (x, y) => {
+        let root = doc;
+        let el = null;
+        for (let depth = 0; depth < 12; depth++) {
+          const hit = root.elementFromPoint ? root.elementFromPoint(x, y) : null;
+          if (!hit || hit === el || isOwnOverlay(hit)) break;
+          el = hit;
+          if (el.shadowRoot && el.shadowRoot.elementFromPoint) root = el.shadowRoot;
+          else break;
+        }
+        return el;
+      };
+
+      const cleanClasses = (el) => {
+        const out = [];
+        if (!el || !el.classList) return out;
+        for (let i = 0; i < el.classList.length && out.length < 3; i++) {
+          const c = el.classList[i];
+          if (c && c.length <= 40 && !/^mgy-/.test(c)) out.push(c);
+        }
+        return out;
+      };
+
+      const shortLabel = (el) => {
+        if (!el || el.nodeType !== 1) return "";
+        const tag = el.tagName.toLowerCase();
+        if (el.id) return `${tag}#${el.id.slice(0, 32)}`;
+        const cls = cleanClasses(el);
+        return cls.length ? `${tag}.${cls.slice(0, 2).join(".")}` : tag;
+      };
+
+      const cssEsc = (v) => (typeof win.CSS !== "undefined" && typeof win.CSS.escape === "function" ? win.CSS.escape(v) : String(v).replace(/([^a-zA-Z0-9_-])/g, "\\$1"));
+
+      const buildSelector = (el) => {
+        if (!el || el.nodeType !== 1) return "";
+        if (el.id) {
+          const idSel = "#" + cssEsc(el.id);
+          try { if (doc.querySelectorAll(idSel).length === 1) return idSel; } catch (_) {}
+        }
+        const testId = el.getAttribute?.("data-testid") || el.getAttribute?.("data-test-id");
+        if (testId) {
+          const tSel = `[data-testid="${String(testId).replace(/"/g, '\\"')}"]`;
+          try { if (doc.querySelectorAll(tSel).length === 1) return tSel; } catch (_) {}
+        }
+        const parts = [];
+        let cur = el;
+        let steps = 0;
+        while (cur && cur.nodeType === 1 && cur !== doc.body && cur !== doc.documentElement && steps < 5) {
+          const tag = cur.tagName.toLowerCase();
+          if (cur.id) {
+            parts.unshift(`${tag}#${cssEsc(cur.id)}`);
+            break;
+          }
+          let seg = tag;
+          const cls = cleanClasses(cur);
+          if (cls.length) seg += "." + cls.slice(0, 2).map(cssEsc).join(".");
+          const parent = cur.parentElement;
+          if (parent) {
+            let same = 0;
+            let idx = 0;
+            for (let i = 0; i < parent.children.length; i++) {
+              if (parent.children[i].tagName === cur.tagName) {
+                same++;
+                if (parent.children[i] === cur) idx = same;
+              }
+            }
+            if (same > 1 && idx > 0) seg += `:nth-of-type(${idx})`;
+          }
+          parts.unshift(seg);
+          cur = parent;
+          steps++;
+        }
+        return parts.join(" > ");
+      };
+
+      const buildDomPath = (el) => {
+        const parts = [];
+        let cur = el;
+        let steps = 0;
+        while (cur && cur.nodeType === 1 && cur !== doc.documentElement && steps < 5) {
+          parts.unshift(shortLabel(cur));
+          cur = cur.parentElement;
+          steps++;
+        }
+        return parts.join(" > ");
+      };
+
+      const detectComponent = (el) => {
+        try {
+          const astroFile = el.getAttribute?.("data-astro-source-file") || el.getAttribute?.("data-source") || el.getAttribute?.("data-component");
+          if (astroFile) {
+            const loc = el.getAttribute?.("data-astro-source-loc") || "";
+            return loc ? `${astroFile}:${loc}` : astroFile;
+          }
+          if (el.__svelte_meta?.loc) {
+            const sl = el.__svelte_meta.loc;
+            return `${sl.file || "Svelte"}${sl.line ? `:${sl.line}` : ""}`;
+          }
+          const vc = el.__vueParentComponent;
+          if (vc?.type) {
+            const vn = vc.type.name || vc.type.__name || "";
+            const vf = vc.type.__file || "";
+            if (vn && vf) return `${vn} (${vf})`;
+            if (vf || vn) return vf || vn;
+          }
+          for (const k of Object.keys(el)) {
+            if (k.startsWith("__reactFiber$") || k.startsWith("__reactInternalInstance$")) {
+              let fiber = el[k];
+              let guard = 0;
+              let name = "";
+              let src = null;
+              while (fiber && guard < 20) {
+                if (!src && fiber._debugSource?.fileName) src = fiber._debugSource;
+                if (!name && fiber.type && typeof fiber.type !== "string") {
+                  const fn = fiber.type.displayName || fiber.type.name || "";
+                  if (fn && !/^(Fragment|Provider|Consumer|Suspense|ForwardRef|Memo)$/i.test(fn)) name = fn;
+                }
+                if (name && src) break;
+                fiber = fiber._debugOwner || fiber.return;
+                guard++;
+              }
+              if (src) {
+                const shortFile = String(src.fileName).replace(/^.*?\/(src|app|pages|components)\//, "$1/");
+                const locStr = `${shortFile}${src.lineNumber ? `:${src.lineNumber}` : ""}`;
+                return name ? `${name} (${locStr})` : locStr;
+              }
+              if (name) return name;
+              break;
+            }
+          }
+        } catch (_) {}
+        return "";
+      };
+
+      const isSensitive = (el) => {
+        if (!el || el.nodeType !== 1) return false;
+        const tag = el.tagName.toLowerCase();
+        if (tag === "input" || tag === "textarea") {
+          if (String(el.getAttribute("type") || "").toLowerCase() === "password") return true;
+          const meta = [el.getAttribute("name"), el.id, el.getAttribute("autocomplete"), el.getAttribute("aria-label")].join(" ");
+          if (SENSITIVE_RE.test(meta)) return true;
+        }
+        return false;
+      };
+
+      const extractText = (el) => {
+        if (!el || el.nodeType !== 1) return "";
+        if (isSensitive(el)) return "[redacted]";
+        const raw = String(el.innerText || el.textContent || el.getAttribute("aria-label") || el.getAttribute("placeholder") || el.getAttribute("alt") || "").replace(/\s+/g, " ").trim();
+        return raw.length > 140 ? raw.slice(0, 140) + "…" : raw;
+      };
+
+      const extractHtml = (el) => {
+        if (!el || el.nodeType !== 1) return "";
+        try {
+          const clone = el.cloneNode(true);
+          if (isSensitive(clone)) {
+            clone.removeAttribute("value");
+            if ("value" in clone) clone.value = "";
+          }
+          const inputs = clone.querySelectorAll ? clone.querySelectorAll("input,textarea") : [];
+          for (const inp of inputs) {
+            if (isSensitive(inp)) {
+              inp.removeAttribute("value");
+              inp.setAttribute("value", "[redacted]");
+            }
+          }
+          const s = String(clone.outerHTML || "").replace(/\s+/g, " ").trim();
+          return s.length > 500 ? s.slice(0, 500) + "…" : s;
+        } catch (_) {
+          return "";
+        }
+      };
+
+      const extractStyles = (el) => {
+        try {
+          const cs = win.getComputedStyle(el);
+          if (!cs) return "";
+          const pairs = [];
+          if (cs.display) pairs.push(`display: ${cs.display}`);
+          if (cs.fontSize) pairs.push(`font-size: ${cs.fontSize}`);
+          if (cs.color) pairs.push(`color: ${cs.color}`);
+          if (cs.backgroundColor && cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent") {
+            pairs.push(`background: ${cs.backgroundColor}`);
+          }
+          if (cs.padding && cs.padding !== "0px") pairs.push(`padding: ${cs.padding}`);
+          if (cs.borderRadius && cs.borderRadius !== "0px") pairs.push(`border-radius: ${cs.borderRadius}`);
+          return pairs.join("; ");
+        } catch (_) {
+          return "";
+        }
+      };
+
+      const virtualPagePath = () => {
+        try {
+          const lp = win.location?.pathname || "/";
+          const m = lp.match(/^\/gateway\/dev-preview\/\d+(\/.*)?$/);
+          const vp = m ? (m[1] || "/") : (lp === "srcdoc" ? "/" : lp);
+          return vp + (win.location?.search || "");
+        } catch (_) {
+          return "/";
+        }
+      };
+
+      const getParentCandidate = (el) => {
+        if (!el) return null;
+        if (el.parentElement && el.parentElement !== doc.body && el.parentElement !== doc.documentElement) {
+          return el.parentElement;
+        }
+        const rn = el.getRootNode?.();
+        if (rn?.host && rn.host !== doc.body && rn.host !== doc.documentElement) return rn.host;
+        return null;
+      };
+
+      const updateOverlay = () => {
+        const el = this._elPicker.selectedEl;
+        if (!this._elPicker.active || !el || !el.isConnected) {
+          hideOverlay();
+          return;
+        }
+        ensureOverlay();
+        const r = el.getBoundingClientRect();
+        boxEl.style.display = "block";
+        boxEl.style.left = `${Math.max(0, r.left)}px`;
+        boxEl.style.top = `${Math.max(0, r.top)}px`;
+        boxEl.style.width = `${Math.max(4, r.width)}px`;
+        boxEl.style.height = `${Math.max(4, r.height)}px`;
+        labelEl.textContent = `${shortLabel(el)} · ${Math.round(r.width)}×${Math.round(r.height)}`;
+        labelEl.style.display = "block";
+        let topPos = r.top - 26;
+        if (topPos < 6) topPos = Math.min((win.innerHeight || 600) - 28, r.bottom + 6);
+        labelEl.style.left = `${Math.max(6, Math.min((win.innerWidth || 360) - 160, r.left))}px`;
+        labelEl.style.top = `${Math.max(6, topPos)}px`;
+      };
+
+      const selectElement = (el) => {
+        if (!el || !el.isConnected || el === doc.body || el === doc.documentElement) {
+          this._elPicker.selectedEl = null;
+          this._elPicker.selectedInfo = null;
+          hideOverlay();
+          this._renderDevPreviewPickerBar();
+          return;
+        }
+        this._elPicker.selectedEl = el;
+        updateOverlay();
+        const r = el.getBoundingClientRect();
+        this._elPicker.selectedInfo = {
+          summary: shortLabel(el),
+          tag: el.tagName.toLowerCase(),
+          selector: buildSelector(el),
+          domPath: buildDomPath(el),
+          component: detectComponent(el),
+          pagePath: virtualPagePath(),
+          width: Math.round(r.width),
+          height: Math.round(r.height),
+          viewportWidth: Math.round(win.innerWidth || 0),
+          viewportHeight: Math.round(win.innerHeight || 0),
+          text: extractText(el),
+          styles: extractStyles(el),
+          html: extractHtml(el),
+          canSelectParent: Boolean(getParentCandidate(el)),
+        };
+        this._renderDevPreviewPickerBar();
+      };
+
+      const onTouchStart = (e) => {
+        if (!this._elPicker.active || !e.touches || e.touches.length !== 1) return;
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+        touchMoved = false;
+      };
+      const onTouchMove = (e) => {
+        if (!this._elPicker.active || !e.touches || e.touches.length !== 1) return;
+        if (Math.abs(e.touches[0].clientX - touchStartX) > 8 || Math.abs(e.touches[0].clientY - touchStartY) > 8) {
+          touchMoved = true;
+        }
+      };
+      const onTouchEnd = (e) => {
+        if (!this._elPicker.active || touchMoved || !e.changedTouches || e.changedTouches.length !== 1) return;
+        const tp = e.changedTouches[0];
+        if (Math.abs(tp.clientX - touchStartX) > 8 || Math.abs(tp.clientY - touchStartY) > 8) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation?.();
+        suppressClickUntil = Date.now() + 450;
+        const hit = deepElementFromPoint(tp.clientX, tp.clientY);
+        if (hit) selectElement(hit);
+      };
+      const onClickCapture = (e) => {
+        if (!this._elPicker.active) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation?.();
+        if (Date.now() < suppressClickUntil) return;
+        const hit = deepElementFromPoint(e.clientX, e.clientY);
+        if (hit) selectElement(hit);
+      };
+      const onScrollOrResize = () => {
+        if (this._elPicker.active && this._elPicker.selectedEl) updateOverlay();
+      };
+
+      ensureOverlay();
+      doc.addEventListener("touchstart", onTouchStart, { capture: true, passive: true });
+      doc.addEventListener("touchmove", onTouchMove, { capture: true, passive: true });
+      doc.addEventListener("touchend", onTouchEnd, { capture: true, passive: false });
+      doc.addEventListener("click", onClickCapture, true);
+      win.addEventListener("scroll", onScrollOrResize, true);
+      win.addEventListener("resize", onScrollOrResize, true);
+
+      this._elPicker.hideOverlay = hideOverlay;
+      this._elPicker.selectParent = () => {
+        const parent = getParentCandidate(this._elPicker.selectedEl);
+        if (parent) selectElement(parent);
+      };
+      this._elPicker.cleanup = () => {
+        try {
+          doc.removeEventListener("touchstart", onTouchStart, true);
+          doc.removeEventListener("touchmove", onTouchMove, true);
+          doc.removeEventListener("touchend", onTouchEnd, true);
+          doc.removeEventListener("click", onClickCapture, true);
+          win.removeEventListener("scroll", onScrollOrResize, true);
+          win.removeEventListener("resize", onScrollOrResize, true);
+          boxEl?.remove?.();
+          labelEl?.remove?.();
+        } catch (_) {}
+      };
+    },
+
+    setDevPreviewElementPickerActive(active) {
+      const next = Boolean(active) && Boolean(this._elPicker.isDevPreview);
+      this._elPicker.active = next;
+      if (next) {
+        this._attachDevPreviewPickerToFrame();
+      } else {
+        this._detachDevPreviewPickerFromFrame();
+      }
+      this._renderDevPreviewPickerBar();
+    },
+
+    toggleDevPreviewElementPicker() {
+      this.setDevPreviewElementPickerActive(!this._elPicker.active);
+    },
+
     openSidecarSheet(title, url) {
       const rawUrl = String(url || "").trim();
       const rawPathPart = rawUrl.split(/[?#]/)[0];
@@ -1547,6 +2045,14 @@
       } catch (_) {}
       if (!safeUrl) return;
       this.ensureOverlays();
+      const isDevPreview = safeUrl.startsWith("/gateway/dev-preview/");
+      const portMatch = safeUrl.match(/^\/gateway\/dev-preview\/(\d+)/);
+      this._detachDevPreviewPickerFromFrame();
+      this._elPicker.active = false;
+      this._elPicker.isDevPreview = isDevPreview;
+      this._elPicker.port = portMatch ? Number(portMatch[1]) : 0;
+      this._renderDevPreviewPickerBar();
+
       const sc = document.getElementById("sheet-sidecar-web");
       const ttl = document.getElementById("sidecar-web-title");
       const frame = document.getElementById("sidecar-web-frame");
@@ -1554,7 +2060,7 @@
       sc?.classList.remove("hidden");
       if (frame) {
         const isRelay = Boolean(window.__MGY_E2EE__ && typeof window.__MGY_E2EE__.isRelayOrigin === "function" && window.__MGY_E2EE__.isRelayOrigin());
-        if (isRelay && safeUrl.startsWith("/gateway/dev-preview/")) {
+        if (isRelay && isDevPreview) {
           if (typeof frame.removeAttribute === "function") frame.removeAttribute("src");
           frame.srcdoc = `<!doctype html><html><body style="margin:0;background:#0b0e14;color:#94a3b8;font-family:-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;">Loading…</body></html>`;
           fetch(safeUrl, { headers: { Accept: "text/html,*/*;q=0.8" } })
@@ -1579,6 +2085,11 @@
     },
 
     closeSidecarSheet() {
+      this._detachDevPreviewPickerFromFrame();
+      this._elPicker.active = false;
+      this._elPicker.isDevPreview = false;
+      this._elPicker.port = 0;
+      this._renderDevPreviewPickerBar();
       const sc = document.getElementById("sheet-sidecar-web");
       const frame = document.getElementById("sidecar-web-frame");
       if (frame) {

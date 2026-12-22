@@ -712,17 +712,30 @@
           <div class="ios-sheet-card p3-sidecar-card">
             <div class="sheet-grabber"></div>
             <div class="sheet-header">
-              <div style="width:48px"></div>
+              <div class="p3-sidecar-header-left">
+                <button id="btn-dev-preview-pick" class="sheet-header-btn p3-el-pick-btn hidden" type="button" title="${escapeHtml(typeof t === "function" ? t("选择网页元素") : "选择网页元素")}" aria-label="${escapeHtml(typeof t === "function" ? t("选择网页元素") : "选择网页元素")}">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
+                </button>
+              </div>
               <h2 class="sheet-title" id="sidecar-web-title">Sidecar 界面</h2>
               <button id="btn-sidecar-web-close" class="sheet-header-btn primary" type="button">关闭</button>
             </div>
-            <iframe id="sidecar-web-frame" class="p3-sidecar-frame" src="about:blank"></iframe>
+            <div class="p3-sidecar-frame-wrap">
+              <iframe id="sidecar-web-frame" class="p3-sidecar-frame" src="about:blank"></iframe>
+              <div id="p3-el-picker-bar" class="p3-el-picker-bar hidden"></div>
+            </div>
           </div>`;
         document.body.appendChild(sc);
         sc.addEventListener("click", (e) => {
           if (e.target === sc) this.closeSidecarSheet();
         });
         document.getElementById("btn-sidecar-web-close")?.addEventListener("click", () => this.closeSidecarSheet());
+        document.getElementById("btn-dev-preview-pick")?.addEventListener("click", () => this.toggleDevPreviewElementPicker());
+        document.getElementById("sidecar-web-frame")?.addEventListener("load", () => {
+          if (this._elPicker?.active && this._elPicker?.isDevPreview) {
+            this._attachDevPreviewPickerToFrame();
+          }
+        });
       }
       if (!document.getElementById("sheet-subagent-detail")) {
         const sd = document.createElement("div");

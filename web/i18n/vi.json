@@ -3519,7 +3519,15 @@
     "个活跃标签": "tab đang mở",
     "保留电脑端登录态与扩展 · 远程视图接管": "Giữ phiên đăng nhập máy tính · Điều khiển từ xa",
     "接管": "Tiếp quản",
-    "请输入有效的白名单开发端口（如 3000、5173、8080）": "Nhập cổng dev hợp lệ trong danh sách cho phép (vd: 3000, 5173, 8080)"
+    "请输入有效的白名单开发端口（如 3000、5173、8080）": "Nhập cổng dev hợp lệ trong danh sách cho phép (vd: 3000, 5173, 8080)",
+    "选择网页元素": "Chọn phần tử trang",
+    "轻点网页任意元素选中，仍可正常滑动": "Chạm vào phần tử bất kỳ để chọn; vẫn cuộn trang bình thường",
+    "父级": "Phần tử cha",
+    "添加到对话": "Thêm vào trò chuyện",
+    "复制元素": "Sao chép phần tử",
+    "已添加网页元素到对话": "Đã thêm phần tử trang vào trò chuyện",
+    "已复制网页元素信息": "Đã sao chép thông tin phần tử trang",
+    "退出": "Thoát"
   },
   "rules": [
     [

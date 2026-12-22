@@ -365,6 +365,9 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
                 mcpSkillsInitialTabOverride = null
                 onCreateAutomationWithPrompt()
             },
+            onAddElementQuote = { snippet ->
+                viewModel.addQuote(snippet)
+            },
             onDismiss = {
                 showMcpSkillsSheet = false
                 mcpSkillsInitialTabOverride = null

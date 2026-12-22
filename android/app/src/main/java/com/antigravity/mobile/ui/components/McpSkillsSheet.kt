@@ -93,6 +93,7 @@ fun McpSkillsSheet(
     onTasksChanged: ((List<GlobalBackgroundTaskItem>) -> Unit)? = null,
     onOpenSwarm: (() -> Unit)? = null,
     onCreateAutomationWithPrompt: (() -> Unit)? = null,
+    onAddElementQuote: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -753,7 +754,14 @@ fun McpSkillsSheet(
         SidecarBrowserDialog(
             launch = launch,
             apiClient = apiClient,
-            onDismiss = { activeSidecarLaunch = null }
+            onDismiss = { activeSidecarLaunch = null },
+            onAddElementQuote = onAddElementQuote?.let { cb ->
+                { snippet ->
+                    activeSidecarLaunch = null
+                    onDismiss()
+                    cb(snippet)
+                }
+            }
         )
     }
     if (showHostBrowserDialog) {

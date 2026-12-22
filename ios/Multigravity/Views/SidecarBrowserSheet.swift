@@ -869,6 +869,490 @@ public enum DevPreviewURLBuilder {
     }
 }
 
+public struct DevPreviewSelectedElement: Equatable, Sendable {
+    public let summary: String
+    public let tag: String
+    public let selector: String
+    public let domPath: String
+    public let component: String
+    public let pagePath: String
+    public let width: Int
+    public let height: Int
+    public let viewportWidth: Int
+    public let viewportHeight: Int
+    public let text: String
+    public let styles: String
+    public let html: String
+    public let canSelectParent: Bool
+
+    public func formattedQuote(port: Int) -> String {
+        let cleanPath = pagePath.isEmpty ? "/" : pagePath
+        let hostLine = cleanPath == "/" ? "localhost:\(port)" : "localhost:\(port)\(cleanPath)"
+        var lines: [String] = []
+        if viewportWidth > 0 && viewportHeight > 0 {
+            lines.append("[网页元素] \(hostLine) (\(viewportWidth)×\(viewportHeight))")
+        } else {
+            lines.append("[网页元素] \(hostLine)")
+        }
+        let sizePart = (width > 0 || height > 0) ? " (\(width)×\(height))" : ""
+        lines.append("元素: \(summary)\(sizePart)")
+        if !component.isEmpty {
+            lines.append("组件: \(component)")
+        }
+        if !selector.isEmpty {
+            lines.append("选择器: \(selector)")
+        }
+        if !domPath.isEmpty && domPath != selector {
+            lines.append("路径: \(domPath)")
+        }
+        if !text.isEmpty {
+            lines.append("文本: \(text)")
+        }
+        if !styles.isEmpty {
+            lines.append("样式: \(styles)")
+        }
+        if !html.isEmpty {
+            lines.append("HTML: \(html)")
+        }
+        return lines.joined(separator: "\n")
+    }
+}
+
+private enum DevPreviewElementPickerScript {
+    static let handlerName = "mgyDevPreviewPicker"
+
+    /// Self-contained, zero-dependency DOM element picker engine for local dev-preview WebViews.
+    /// Preserves smooth touch scrolling (only intercepts taps with finger travel <= 8px),
+    /// pierces open Shadow DOM, redacts password/token inputs, extracts React/Vue/Astro/Svelte
+    /// dev component source hints, and supports stepping up to parent elements.
+    static let installJS = #"""
+    (function(){
+      if (window.__MGY_EL_PICKER__) return;
+      var OVERLAY_ATTR = 'data-mgy-el-picker';
+      var SENSITIVE_RE = /pass(word|wd)|secret|token|otp|cvv|cvc|credit|card/i;
+      var active = false;
+      var selectedEl = null;
+      var boxEl = null;
+      var labelEl = null;
+      var touchStartX = 0, touchStartY = 0, touchMoved = false, suppressClickUntil = 0;
+
+      function ensureOverlay() {
+        if (!boxEl || !boxEl.isConnected) {
+          boxEl = document.createElement('div');
+          boxEl.setAttribute(OVERLAY_ATTR, '1');
+          boxEl.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #6366F1;background:rgba(99,102,241,0.14);border-radius:4px;box-sizing:border-box;display:none;transition:all 80ms ease-out;';
+          (document.documentElement || document.body).appendChild(boxEl);
+        }
+        if (!labelEl || !labelEl.isConnected) {
+          labelEl = document.createElement('div');
+          labelEl.setAttribute(OVERLAY_ATTR, '1');
+          labelEl.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;background:#4F46E5;color:#FFFFFF;font:600 11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;padding:3px 7px;border-radius:6px;white-space:nowrap;max-width:85vw;overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 12px rgba(0,0,0,0.28);display:none;';
+          (document.documentElement || document.body).appendChild(labelEl);
+        }
+      }
+
+      function hideOverlay() {
+        if (boxEl) boxEl.style.display = 'none';
+        if (labelEl) labelEl.style.display = 'none';
+      }
+
+      function isOwnOverlay(el) {
+        return !!(el && el.nodeType === 1 && (el.getAttribute(OVERLAY_ATTR) === '1' || (el.closest && el.closest('[' + OVERLAY_ATTR + '="1"]'))));
+      }
+
+      function deepElementFromPoint(x, y) {
+        var root = document;
+        var el = null;
+        for (var depth = 0; depth < 12; depth++) {
+          var hit = root.elementFromPoint ? root.elementFromPoint(x, y) : null;
+          if (!hit || hit === el) break;
+          if (isOwnOverlay(hit)) break;
+          el = hit;
+          if (el.shadowRoot && el.shadowRoot.elementFromPoint) {
+            root = el.shadowRoot;
+          } else {
+            break;
+          }
+        }
+        return el;
+      }
+
+      function cleanClassList(el) {
+        if (!el || !el.classList) return [];
+        var out = [];
+        for (var i = 0; i < el.classList.length && out.length < 3; i++) {
+          var c = el.classList[i];
+          if (c && c.length <= 40 && !/^mgy-/.test(c)) out.push(c);
+        }
+        return out;
+      }
+
+      function shortLabel(el) {
+        if (!el || el.nodeType !== 1) return '';
+        var tag = el.tagName.toLowerCase();
+        if (el.id) return tag + '#' + el.id.slice(0, 32);
+        var cls = cleanClassList(el);
+        if (cls.length) return tag + '.' + cls.slice(0, 2).join('.');
+        return tag;
+      }
+
+      function cssEscapeSafe(v) {
+        if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(v);
+        return String(v).replace(/([^a-zA-Z0-9_-])/g, '\\$1');
+      }
+
+      function buildSelector(el) {
+        if (!el || el.nodeType !== 1) return '';
+        if (el.id) {
+          var idSel = '#' + cssEscapeSafe(el.id);
+          try { if (document.querySelectorAll(idSel).length === 1) return idSel; } catch (_) {}
+        }
+        var testId = el.getAttribute && (el.getAttribute('data-testid') || el.getAttribute('data-test-id'));
+        if (testId) {
+          var tSel = '[data-testid="' + String(testId).replace(/"/g, '\\"') + '"]';
+          try { if (document.querySelectorAll(tSel).length === 1) return tSel; } catch (_) {}
+        }
+        var parts = [];
+        var cur = el;
+        var steps = 0;
+        while (cur && cur.nodeType === 1 && cur !== document.body && cur !== document.documentElement && steps < 5) {
+          var tag = cur.tagName.toLowerCase();
+          if (cur.id) {
+            parts.unshift(tag + '#' + cssEscapeSafe(cur.id));
+            break;
+          }
+          var seg = tag;
+          var cls = cleanClassList(cur);
+          if (cls.length) {
+            seg += '.' + cls.slice(0, 2).map(cssEscapeSafe).join('.');
+          }
+          var parent = cur.parentElement;
+          if (parent) {
+            var same = 0, idx = 0;
+            for (var i = 0; i < parent.children.length; i++) {
+              if (parent.children[i].tagName === cur.tagName) {
+                same++;
+                if (parent.children[i] === cur) idx = same;
+              }
+            }
+            if (same > 1 && idx > 0) seg += ':nth-of-type(' + idx + ')';
+          }
+          parts.unshift(seg);
+          cur = parent;
+          steps++;
+        }
+        return parts.join(' > ');
+      }
+
+      function buildDomPath(el) {
+        var parts = [];
+        var cur = el;
+        var steps = 0;
+        while (cur && cur.nodeType === 1 && cur !== document.documentElement && steps < 5) {
+          parts.unshift(shortLabel(cur));
+          cur = cur.parentElement;
+          steps++;
+        }
+        return parts.join(' > ');
+      }
+
+      function detectComponentHint(el) {
+        try {
+          var astroFile = el.getAttribute && (el.getAttribute('data-astro-source-file') || el.getAttribute('data-source') || el.getAttribute('data-component'));
+          if (astroFile) {
+            var loc = el.getAttribute('data-astro-source-loc') || '';
+            return loc ? (astroFile + ':' + loc) : astroFile;
+          }
+          if (el.__svelte_meta && el.__svelte_meta.loc) {
+            var sl = el.__svelte_meta.loc;
+            return (sl.file || 'Svelte') + (sl.line ? (':' + sl.line) : '');
+          }
+          var vueComp = el.__vueParentComponent;
+          if (vueComp && vueComp.type) {
+            var vName = vueComp.type.name || vueComp.type.__name || '';
+            var vFile = vueComp.type.__file || '';
+            if (vName && vFile) return vName + ' (' + vFile + ')';
+            if (vFile) return vFile;
+            if (vName) return vName;
+          }
+          var keys = Object.keys(el);
+          for (var i = 0; i < keys.length; i++) {
+            var k = keys[i];
+            if (k.indexOf('__reactFiber$') === 0 || k.indexOf('__reactInternalInstance$') === 0) {
+              var fiber = el[k];
+              var guard = 0;
+              var name = '';
+              var src = null;
+              while (fiber && guard < 20) {
+                if (!src && fiber._debugSource && fiber._debugSource.fileName) {
+                  src = fiber._debugSource;
+                }
+                if (!name && fiber.type && typeof fiber.type !== 'string') {
+                  var fn = fiber.type.displayName || fiber.type.name || '';
+                  if (fn && !/^(Fragment|Provider|Consumer|Suspense|ForwardRef|Memo)$/i.test(fn)) {
+                    name = fn;
+                  }
+                }
+                if (name && src) break;
+                fiber = fiber._debugOwner || fiber.return;
+                guard++;
+              }
+              if (src) {
+                var shortFile = String(src.fileName).replace(/^.*?\/(src|app|pages|components)\//, '$1/');
+                var locStr = shortFile + (src.lineNumber ? (':' + src.lineNumber) : '');
+                return name ? (name + ' (' + locStr + ')') : locStr;
+              }
+              if (name) return name;
+              break;
+            }
+          }
+        } catch (_) {}
+        return '';
+      }
+
+      function isSensitiveInput(el) {
+        if (!el || el.nodeType !== 1) return false;
+        var tag = el.tagName.toLowerCase();
+        if (tag === 'input' || tag === 'textarea') {
+          var typ = String(el.getAttribute('type') || '').toLowerCase();
+          if (typ === 'password') return true;
+          var meta = [el.getAttribute('name'), el.id, el.getAttribute('autocomplete'), el.getAttribute('aria-label')].join(' ');
+          if (SENSITIVE_RE.test(meta)) return true;
+        }
+        return false;
+      }
+
+      function extractText(el) {
+        if (!el || el.nodeType !== 1) return '';
+        if (isSensitiveInput(el)) return '[redacted]';
+        var raw = (el.innerText || el.textContent || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('alt') || '').replace(/\s+/g, ' ').trim();
+        return raw.length > 140 ? (raw.slice(0, 140) + '…') : raw;
+      }
+
+      function extractOuterHTML(el) {
+        if (!el || el.nodeType !== 1) return '';
+        try {
+          var clone = el.cloneNode(true);
+          var inputs = clone.querySelectorAll ? clone.querySelectorAll('input,textarea') : [];
+          if (isSensitiveInput(clone)) {
+            clone.removeAttribute('value');
+            if ('value' in clone) clone.value = '';
+          }
+          for (var i = 0; i < inputs.length; i++) {
+            if (isSensitiveInput(inputs[i])) {
+              inputs[i].removeAttribute('value');
+              inputs[i].setAttribute('value', '[redacted]');
+            }
+          }
+          var s = String(clone.outerHTML || '').replace(/\s+/g, ' ').trim();
+          return s.length > 500 ? (s.slice(0, 500) + '…') : s;
+        } catch (_) {
+          return '';
+        }
+      }
+
+      function extractStyles(el) {
+        try {
+          var cs = window.getComputedStyle(el);
+          if (!cs) return '';
+          var pairs = [];
+          if (cs.display) pairs.push('display: ' + cs.display);
+          if (cs.fontSize) pairs.push('font-size: ' + cs.fontSize);
+          if (cs.color) pairs.push('color: ' + cs.color);
+          if (cs.backgroundColor && cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent') {
+            pairs.push('background: ' + cs.backgroundColor);
+          }
+          if (cs.padding && cs.padding !== '0px') pairs.push('padding: ' + cs.padding);
+          if (cs.borderRadius && cs.borderRadius !== '0px') pairs.push('border-radius: ' + cs.borderRadius);
+          return pairs.join('; ');
+        } catch (_) {
+          return '';
+        }
+      }
+
+      function virtualPagePath() {
+        var lp = location.pathname || '/';
+        var m = lp.match(/^\/gateway\/dev-preview\/\d+(\/.*)?$/);
+        var vp = m ? (m[1] || '/') : lp;
+        return vp + (location.search || '');
+      }
+
+      function getParentCandidate(el) {
+        if (!el) return null;
+        if (el.parentElement && el.parentElement !== document.body && el.parentElement !== document.documentElement) {
+          return el.parentElement;
+        }
+        var rn = el.getRootNode ? el.getRootNode() : null;
+        if (rn && rn.host && rn.host !== document.body && rn.host !== document.documentElement) {
+          return rn.host;
+        }
+        return null;
+      }
+
+      function updateOverlayPosition() {
+        if (!active || !selectedEl || !selectedEl.isConnected) {
+          hideOverlay();
+          return;
+        }
+        ensureOverlay();
+        var r = selectedEl.getBoundingClientRect();
+        boxEl.style.display = 'block';
+        boxEl.style.left = Math.max(0, r.left) + 'px';
+        boxEl.style.top = Math.max(0, r.top) + 'px';
+        boxEl.style.width = Math.max(4, r.width) + 'px';
+        boxEl.style.height = Math.max(4, r.height) + 'px';
+
+        labelEl.textContent = shortLabel(selectedEl) + ' · ' + Math.round(r.width) + '×' + Math.round(r.height);
+        labelEl.style.display = 'block';
+        var topPos = r.top - 26;
+        if (topPos < 6) topPos = Math.min(window.innerHeight - 28, r.bottom + 6);
+        labelEl.style.left = Math.max(6, Math.min(window.innerWidth - 160, r.left)) + 'px';
+        labelEl.style.top = Math.max(6, topPos) + 'px';
+      }
+
+      function emitSelection(el) {
+        if (!el || !el.isConnected || el === document.body || el === document.documentElement) {
+          selectedEl = null;
+          hideOverlay();
+          postToHost({ event: 'cleared' });
+          return;
+        }
+        selectedEl = el;
+        updateOverlayPosition();
+        var r = el.getBoundingClientRect();
+        var payload = {
+          event: 'selected',
+          summary: shortLabel(el),
+          tag: el.tagName.toLowerCase(),
+          selector: buildSelector(el),
+          domPath: buildDomPath(el),
+          component: detectComponentHint(el),
+          pagePath: virtualPagePath(),
+          width: Math.round(r.width),
+          height: Math.round(r.height),
+          viewportWidth: Math.round(window.innerWidth || 0),
+          viewportHeight: Math.round(window.innerHeight || 0),
+          text: extractText(el),
+          styles: extractStyles(el),
+          html: extractOuterHTML(el),
+          canSelectParent: !!getParentCandidate(el)
+        };
+        postToHost(payload);
+      }
+
+      function postToHost(payload) {
+        try {
+          if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mgyDevPreviewPicker) {
+            window.webkit.messageHandlers.mgyDevPreviewPicker.postMessage(payload);
+          }
+        } catch (_) {}
+      }
+
+      function onTouchStart(e) {
+        if (!active || !e.touches || e.touches.length !== 1) return;
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+        touchMoved = false;
+      }
+
+      function onTouchMove(e) {
+        if (!active || !e.touches || e.touches.length !== 1) return;
+        var dx = e.touches[0].clientX - touchStartX;
+        var dy = e.touches[0].clientY - touchStartY;
+        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) touchMoved = true;
+      }
+
+      function onTouchEnd(e) {
+        if (!active || touchMoved) return;
+        if (!e.changedTouches || e.changedTouches.length !== 1) return;
+        var t = e.changedTouches[0];
+        var dx = t.clientX - touchStartX;
+        var dy = t.clientY - touchStartY;
+        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        suppressClickUntil = Date.now() + 450;
+        var hit = deepElementFromPoint(t.clientX, t.clientY);
+        if (hit) emitSelection(hit);
+      }
+
+      function onClickCapture(e) {
+        if (!active) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        if (Date.now() < suppressClickUntil) return;
+        var hit = deepElementFromPoint(e.clientX, e.clientY);
+        if (hit) emitSelection(hit);
+      }
+
+      function onScrollOrResize() {
+        if (active && selectedEl) updateOverlayPosition();
+      }
+
+      function attachListeners() {
+        document.addEventListener('touchstart', onTouchStart, { capture: true, passive: true });
+        document.addEventListener('touchmove', onTouchMove, { capture: true, passive: true });
+        document.addEventListener('touchend', onTouchEnd, { capture: true, passive: false });
+        document.addEventListener('click', onClickCapture, true);
+        window.addEventListener('scroll', onScrollOrResize, true);
+        window.addEventListener('resize', onScrollOrResize, true);
+      }
+
+      function detachListeners() {
+        document.removeEventListener('touchstart', onTouchStart, true);
+        document.removeEventListener('touchmove', onTouchMove, true);
+        document.removeEventListener('touchend', onTouchEnd, true);
+        document.removeEventListener('click', onClickCapture, true);
+        window.removeEventListener('scroll', onScrollOrResize, true);
+        window.removeEventListener('resize', onScrollOrResize, true);
+      }
+
+      window.__MGY_EL_PICKER__ = {
+        setActive: function(flag) {
+          var next = !!flag;
+          if (next === active) return;
+          active = next;
+          if (active) {
+            ensureOverlay();
+            attachListeners();
+          } else {
+            detachListeners();
+            selectedEl = null;
+            hideOverlay();
+          }
+        },
+        selectParent: function() {
+          if (!active || !selectedEl) return;
+          var parent = getParentCandidate(selectedEl);
+          if (parent) emitSelection(parent);
+        },
+        clearSelection: function() {
+          selectedEl = null;
+          hideOverlay();
+        }
+      };
+    })();
+    """#
+}
+
+private final class WeakDevPreviewScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var controller: DevPreviewBrowserController?
+
+    init(controller: DevPreviewBrowserController) {
+        self.controller = controller
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == DevPreviewElementPickerScript.handlerName,
+              let dict = message.body as? [String: Any] else { return }
+        Task { @MainActor [weak self] in
+            self?.controller?.handleElementPickerMessage(dict)
+        }
+    }
+}
+
 @MainActor
 @Observable
 private final class DevPreviewBrowserController: NSObject {
@@ -880,6 +1364,8 @@ private final class DevPreviewBrowserController: NSObject {
     var isLoading: Bool = true
     var estimatedProgress: Double = 0.0
     var errorMessage: String? = nil
+    var isElementPickerActive: Bool = false
+    var selectedElement: DevPreviewSelectedElement? = nil
 
     private var proxy: DesktopWorkbenchLoopbackProxy?
     private weak var webView: WKWebView?
@@ -1001,9 +1487,73 @@ private final class DevPreviewBrowserController: NSObject {
         }
     }
 
+    func toggleElementPicker() {
+        setElementPickerActive(!isElementPickerActive)
+    }
+
+    func setElementPickerActive(_ active: Bool) {
+        isElementPickerActive = active
+        if !active {
+            selectedElement = nil
+        }
+        syncElementPickerStateToWebView()
+    }
+
+    func selectParentElement() {
+        guard isElementPickerActive, let wv = webView else { return }
+        wv.evaluateJavaScript("window.__MGY_EL_PICKER__ && window.__MGY_EL_PICKER__.selectParent();", completionHandler: nil)
+    }
+
+    func clearSelectedElement() {
+        selectedElement = nil
+        webView?.evaluateJavaScript("window.__MGY_EL_PICKER__ && window.__MGY_EL_PICKER__.clearSelection();", completionHandler: nil)
+    }
+
+    func syncElementPickerStateToWebView() {
+        guard let wv = webView else { return }
+        let flag = isElementPickerActive ? "true" : "false"
+        let js = "\(DevPreviewElementPickerScript.installJS)\nwindow.__MGY_EL_PICKER__ && window.__MGY_EL_PICKER__.setActive(\(flag));"
+        wv.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    func handleElementPickerMessage(_ dict: [String: Any]) {
+        guard isElementPickerActive else { return }
+        let event = (dict["event"] as? String) ?? ""
+        if event == "cleared" {
+            selectedElement = nil
+            return
+        }
+        guard event == "selected" else { return }
+        let summary = ((dict["summary"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !summary.isEmpty else { return }
+        let intVal: (String) -> Int = { key in
+            if let n = dict[key] as? Int { return n }
+            if let d = dict[key] as? Double { return Int(d.rounded()) }
+            return 0
+        }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        selectedElement = DevPreviewSelectedElement(
+            summary: summary,
+            tag: (dict["tag"] as? String) ?? "",
+            selector: (dict["selector"] as? String) ?? "",
+            domPath: (dict["domPath"] as? String) ?? "",
+            component: (dict["component"] as? String) ?? "",
+            pagePath: (dict["pagePath"] as? String) ?? "/",
+            width: intVal("width"),
+            height: intVal("height"),
+            viewportWidth: intVal("viewportWidth"),
+            viewportHeight: intVal("viewportHeight"),
+            text: (dict["text"] as? String) ?? "",
+            styles: (dict["styles"] as? String) ?? "",
+            html: (dict["html"] as? String) ?? "",
+            canSelectParent: (dict["canSelectParent"] as? Bool) ?? false
+        )
+    }
+
     func stop() {
         isStopped = true
         observations.removeAll()
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: DevPreviewElementPickerScript.handlerName)
         webView?.stopLoading()
         webView?.navigationDelegate = nil
         webView?.uiDelegate = nil
@@ -1090,6 +1640,7 @@ extension DevPreviewBrowserController: WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         errorMessage = nil
+        selectedElement = nil
         if let url = webView.url, isOwnOrigin(url) {
             recordVisitedOwnURL(url)
         }
@@ -1099,6 +1650,9 @@ extension DevPreviewBrowserController: WKNavigationDelegate, WKUIDelegate {
         isLoading = false
         if let url = webView.url, isOwnOrigin(url) {
             recordVisitedOwnURL(url)
+        }
+        if isElementPickerActive {
+            syncElementPickerStateToWebView()
         }
     }
 
@@ -1127,6 +1681,10 @@ private struct DevPreviewWebViewRepresentable: UIViewRepresentable {
         config.websiteDataStore = .nonPersistent()
         config.allowsInlineMediaPlayback = true
         config.defaultWebpagePreferences.allowsContentJavaScript = true
+        config.userContentController.add(
+            WeakDevPreviewScriptMessageHandler(controller: controller),
+            name: DevPreviewElementPickerScript.handlerName
+        )
 
         let wv = WKWebView(frame: .zero, configuration: config)
         wv.navigationDelegate = controller
@@ -1146,9 +1704,14 @@ public struct DevPreviewSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var controller: DevPreviewBrowserController
+    private let onAddElementQuote: ((String) -> Void)?
 
-    public init(launch: DevPreviewLaunch) {
+    public init(
+        launch: DevPreviewLaunch,
+        onAddElementQuote: ((String) -> Void)? = nil
+    ) {
         self._controller = State(initialValue: DevPreviewBrowserController(launch: launch))
+        self.onAddElementQuote = onAddElementQuote
     }
 
     public var body: some View {
@@ -1160,9 +1723,14 @@ public struct DevPreviewSheet: View {
                         .tint(.indigo)
                 }
 
-                ZStack {
+                ZStack(alignment: .bottom) {
                     DevPreviewWebViewRepresentable(controller: controller)
                         .ignoresSafeArea(edges: .bottom)
+
+                    if controller.isElementPickerActive && controller.errorMessage == nil {
+                        elementPickerBottomBar
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
 
                     if let err = controller.errorMessage {
                         VStack(spacing: 12) {
@@ -1190,6 +1758,8 @@ public struct DevPreviewSheet: View {
                         .background(Color(uiColor: .systemBackground).opacity(0.94))
                     }
                 }
+                .animation(.spring(response: 0.26, dampingFraction: 0.88), value: controller.isElementPickerActive)
+                .animation(.spring(response: 0.24, dampingFraction: 0.88), value: controller.selectedElement)
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1231,7 +1801,24 @@ public struct DevPreviewSheet: View {
                 }
 
                 ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            controller.toggleElementPicker()
+                        } label: {
+                            Image(systemName: "scope")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundColor(controller.isElementPickerActive ? .indigo : .primary)
+                                .padding(5)
+                                .background(
+                                    controller.isElementPickerActive
+                                        ? Color.indigo.opacity(0.16)
+                                        : Color.clear
+                                )
+                                .clipShape(Circle())
+                        }
+                        .accessibilityLabel(String(localized: "选择网页元素"))
+
                         Button { controller.reload() } label: {
                             Image(systemName: "arrow.clockwise")
                                 .font(.system(size: 13.5, weight: .semibold))
@@ -1261,5 +1848,134 @@ public struct DevPreviewSheet: View {
         .onDisappear {
             controller.stop()
         }
+    }
+
+    @ViewBuilder
+    private var elementPickerBottomBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let el = controller.selectedElement {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(Color.indigo)
+                        .frame(width: 7, height: 7)
+                    Text(el.summary)
+                        .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                    if el.width > 0 || el.height > 0 {
+                        Text("\(el.width)×\(el.height)")
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundColor(.secondary)
+                    }
+                    if !el.component.isEmpty {
+                        Text(el.component)
+                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            .foregroundColor(.teal)
+                            .lineLimit(1)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(Color.teal.opacity(0.14))
+                            .clipShape(Capsule())
+                    }
+                    Spacer(minLength: 4)
+                    Button {
+                        controller.clearSelectedElement()
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 16))
+                            .foregroundColor(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if !el.selector.isEmpty {
+                    Text(el.selector)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+
+                HStack(spacing: 8) {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        controller.selectParentElement()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.up")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(String(localized: "父级"))
+                                .font(.system(size: 12.5, weight: .semibold))
+                        }
+                        .foregroundColor(el.canSelectParent ? .primary : .secondary.opacity(0.5))
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        .background(Color(uiColor: .tertiarySystemBackground))
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!el.canSelectParent)
+
+                    Spacer(minLength: 4)
+
+                    Button {
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        let quote = el.formattedQuote(port: controller.launch.port)
+                        if let onAddElementQuote {
+                            controller.stop()
+                            dismiss()
+                            onAddElementQuote(quote)
+                        } else {
+                            UIPasteboard.general.string = quote
+                            CopiedHUD.show(String(localized: "已复制网页元素信息"))
+                            controller.setElementPickerActive(false)
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: onAddElementQuote != nil ? "plus.bubble.fill" : "doc.on.doc")
+                                .font(.system(size: 12, weight: .semibold))
+                            Text(onAddElementQuote != nil ? String(localized: "添加到对话") : String(localized: "复制元素"))
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7.5)
+                        .background(Color.indigo)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "scope")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.indigo)
+                    Text(String(localized: "轻点网页任意元素选中，仍可正常滑动"))
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Button {
+                        controller.setElementPickerActive(false)
+                    } label: {
+                        Text(String(localized: "退出"))
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .background(.ultraThinMaterial)
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.indigo.opacity(0.28), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .shadow(color: Color.black.opacity(0.22), radius: 12, x: 0, y: 4)
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
     }
 }

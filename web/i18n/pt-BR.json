@@ -3519,7 +3519,15 @@
     "个活跃标签": "abas ativas",
     "保留电脑端登录态与扩展 · 远程视图接管": "Mantém login e extensões do PC · Controle remoto",
     "接管": "Assumir",
-    "请输入有效的白名单开发端口（如 3000、5173、8080）": "Informe uma porta dev permitida (ex: 3000, 5173, 8080)"
+    "请输入有效的白名单开发端口（如 3000、5173、8080）": "Informe uma porta dev permitida (ex: 3000, 5173, 8080)",
+    "选择网页元素": "Selecionar elemento da página",
+    "轻点网页任意元素选中，仍可正常滑动": "Toque em qualquer elemento para selecionar; a rolagem continua ativa",
+    "父级": "Pai",
+    "添加到对话": "Adicionar ao chat",
+    "复制元素": "Copiar elemento",
+    "已添加网页元素到对话": "Elemento da página adicionado ao chat",
+    "已复制网页元素信息": "Detalhes do elemento copiados",
+    "退出": "Sair"
   },
   "rules": [
     [

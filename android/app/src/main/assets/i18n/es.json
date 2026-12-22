@@ -3622,5 +3622,13 @@
   "保留电脑端登录态与扩展 · 远程视图接管": "Conserva sesión y extensiones del PC · Control remoto",
   "接管": "Controlar",
   "请输入有效的白名单开发端口（如 3000、5173、8080）": "Introduce un puerto dev permitido (ej. 3000, 5173, 8080)",
-  "打开": "Abrir"
+  "打开": "Abrir",
+  "选择网页元素": "Seleccionar elemento de la página",
+  "轻点网页任意元素选中，仍可正常滑动": "Toca cualquier elemento para seleccionarlo; el desplazamiento sigue activo",
+  "父级": "Padre",
+  "添加到对话": "Agregar al chat",
+  "复制元素": "Copiar elemento",
+  "已添加网页元素到对话": "Elemento de la página agregado al chat",
+  "已复制网页元素信息": "Información del elemento copiada",
+  "退出": "Salir"
 }

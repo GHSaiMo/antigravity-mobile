@@ -3622,5 +3622,13 @@
   "保留电脑端登录态与扩展 · 远程视图接管": "Kekalkan log masuk & sambungan PC · Kawalan jauh",
   "接管": "Ambil Alih",
   "请输入有效的白名单开发端口（如 3000、5173、8080）": "Masukkan port dev dibenarkan yang sah (cth. 3000, 5173, 8080)",
-  "打开": "Buka"
+  "打开": "Buka",
+  "选择网页元素": "Pilih Elemen Halaman",
+  "轻点网页任意元素选中，仍可正常滑动": "Ketik mana-mana elemen untuk memilih; penatalan masih berfungsi",
+  "父级": "Induk",
+  "添加到对话": "Tambah ke Sembang",
+  "复制元素": "Salin Elemen",
+  "已添加网页元素到对话": "Elemen halaman ditambah ke sembang",
+  "已复制网页元素信息": "Maklumat elemen halaman disalin",
+  "退出": "Keluar"
 }

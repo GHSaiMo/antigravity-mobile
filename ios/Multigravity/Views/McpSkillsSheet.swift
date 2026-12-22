@@ -87,6 +87,7 @@ public struct McpSkillsSheet: View {
     let onSelectConversation: ((String) -> Void)?
     let onTasksChanged: (([GlobalBackgroundTaskItem]) -> Void)?
     let onOpenSwarm: (() -> Void)?
+    let onAddElementQuote: ((String) -> Void)?
     
     public enum Tab: String, CaseIterable, Identifiable {
         case mcp = "MCP"
@@ -103,7 +104,8 @@ public struct McpSkillsSheet: View {
         hasActiveSwarm: Bool = false,
         onSelectConversation: ((String) -> Void)? = nil,
         onTasksChanged: (([GlobalBackgroundTaskItem]) -> Void)? = nil,
-        onOpenSwarm: (() -> Void)? = nil
+        onOpenSwarm: (() -> Void)? = nil,
+        onAddElementQuote: ((String) -> Void)? = nil
     ) {
         self._selectedTab = State(initialValue: initialTab)
         self._mcpServers = State(initialValue: CacheManager.shared.loadMcpServers())
@@ -113,6 +115,7 @@ public struct McpSkillsSheet: View {
         self.onSelectConversation = onSelectConversation
         self.onTasksChanged = onTasksChanged
         self.onOpenSwarm = onOpenSwarm
+        self.onAddElementQuote = onAddElementQuote
     }
     
     public var body: some View {
@@ -204,7 +207,16 @@ public struct McpSkillsSheet: View {
                     .presentationDragIndicator(.visible)
             }
             .sheet(item: $activeDevPreviewLaunch) { launch in
-                DevPreviewSheet(launch: launch)
+                DevPreviewSheet(
+                    launch: launch,
+                    onAddElementQuote: onAddElementQuote.map { callback in
+                        { snippet in
+                            activeDevPreviewLaunch = nil
+                            dismiss()
+                            callback(snippet)
+                        }
+                    }
+                )
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             }

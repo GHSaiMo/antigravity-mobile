@@ -3622,5 +3622,13 @@
   "保留电脑端登录态与扩展 · 远程视图接管": "Masaüstü oturumlarını koru · Uzaktan kontrol",
   "接管": "Devral",
   "请输入有效的白名单开发端口（如 3000、5173、8080）": "Geçerli bir izinli geliştirme portu girin (ör. 3000, 5173, 8080)",
-  "打开": "Aç"
+  "打开": "Aç",
+  "选择网页元素": "Sayfa Öğesi Seç",
+  "轻点网页任意元素选中，仍可正常滑动": "Seçmek için öğeye dokunun; kaydırma çalışmaya devam eder",
+  "父级": "Üst öğe",
+  "添加到对话": "Sohbete Ekle",
+  "复制元素": "Öğeyi Kopyala",
+  "已添加网页元素到对话": "Sayfa öğesi sohbete eklendi",
+  "已复制网页元素信息": "Sayfa öğesi bilgileri kopyalandı",
+  "退出": "Çık"
 }

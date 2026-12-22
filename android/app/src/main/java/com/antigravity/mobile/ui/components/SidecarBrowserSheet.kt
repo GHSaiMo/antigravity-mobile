@@ -2,11 +2,17 @@ package com.antigravity.mobile.ui.components
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -16,15 +22,28 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.AddComment
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.FilterCenterFocus
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
@@ -33,8 +52,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import org.json.JSONObject
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -370,12 +391,454 @@ private fun isSidecarSubresourceAllowed(scheme: String?): Boolean {
     }
 }
 
+data class DevPreviewSelectedElement(
+    val summary: String,
+    val tag: String,
+    val selector: String,
+    val domPath: String,
+    val component: String,
+    val pagePath: String,
+    val width: Int,
+    val height: Int,
+    val viewportWidth: Int,
+    val viewportHeight: Int,
+    val text: String,
+    val styles: String,
+    val html: String,
+    val canSelectParent: Boolean
+) {
+    fun formattedQuote(portLabel: String): String {
+        val cleanPath = pagePath.ifBlank { "/" }
+        val hostLine = if (cleanPath == "/") "localhost:$portLabel" else "localhost:$portLabel$cleanPath"
+        val lines = mutableListOf<String>()
+        if (viewportWidth > 0 && viewportHeight > 0) {
+            lines.add("[网页元素] $hostLine (${viewportWidth}×${viewportHeight})")
+        } else {
+            lines.add("[网页元素] $hostLine")
+        }
+        val sizePart = if (width > 0 || height > 0) " (${width}×${height})" else ""
+        lines.add("元素: $summary$sizePart")
+        if (component.isNotBlank()) lines.add("组件: $component")
+        if (selector.isNotBlank()) lines.add("选择器: $selector")
+        if (domPath.isNotBlank() && domPath != selector) lines.add("路径: $domPath")
+        if (text.isNotBlank()) lines.add("文本: $text")
+        if (styles.isNotBlank()) lines.add("样式: $styles")
+        if (html.isNotBlank()) lines.add("HTML: $html")
+        return lines.joinToString("\n")
+    }
+}
+
+private object DevPreviewElementPickerJs {
+    const val BRIDGE_NAME = "MgyDevPreviewPicker"
+
+    val INSTALL_SCRIPT: String = """
+        (function(){
+          if (window.__MGY_EL_PICKER__) return;
+          var OVERLAY_ATTR = 'data-mgy-el-picker';
+          var SENSITIVE_RE = /pass(word|wd)|secret|token|otp|cvv|cvc|credit|card/i;
+          var active = false;
+          var selectedEl = null;
+          var boxEl = null;
+          var labelEl = null;
+          var touchStartX = 0, touchStartY = 0, touchMoved = false, suppressClickUntil = 0;
+
+          function ensureOverlay() {
+            if (!boxEl || !boxEl.isConnected) {
+              boxEl = document.createElement('div');
+              boxEl.setAttribute(OVERLAY_ATTR, '1');
+              boxEl.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #6366F1;background:rgba(99,102,241,0.14);border-radius:4px;box-sizing:border-box;display:none;transition:all 80ms ease-out;';
+              (document.documentElement || document.body).appendChild(boxEl);
+            }
+            if (!labelEl || !labelEl.isConnected) {
+              labelEl = document.createElement('div');
+              labelEl.setAttribute(OVERLAY_ATTR, '1');
+              labelEl.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;background:#4F46E5;color:#FFFFFF;font:600 11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;padding:3px 7px;border-radius:6px;white-space:nowrap;max-width:85vw;overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 12px rgba(0,0,0,0.28);display:none;';
+              (document.documentElement || document.body).appendChild(labelEl);
+            }
+          }
+
+          function hideOverlay() {
+            if (boxEl) boxEl.style.display = 'none';
+            if (labelEl) labelEl.style.display = 'none';
+          }
+
+          function isOwnOverlay(el) {
+            return !!(el && el.nodeType === 1 && (el.getAttribute(OVERLAY_ATTR) === '1' || (el.closest && el.closest('[' + OVERLAY_ATTR + '="1"]'))));
+          }
+
+          function deepElementFromPoint(x, y) {
+            var root = document;
+            var el = null;
+            for (var depth = 0; depth < 12; depth++) {
+              var hit = root.elementFromPoint ? root.elementFromPoint(x, y) : null;
+              if (!hit || hit === el) break;
+              if (isOwnOverlay(hit)) break;
+              el = hit;
+              if (el.shadowRoot && el.shadowRoot.elementFromPoint) {
+                root = el.shadowRoot;
+              } else {
+                break;
+              }
+            }
+            return el;
+          }
+
+          function cleanClassList(el) {
+            if (!el || !el.classList) return [];
+            var out = [];
+            for (var i = 0; i < el.classList.length && out.length < 3; i++) {
+              var c = el.classList[i];
+              if (c && c.length <= 40 && !/^mgy-/.test(c)) out.push(c);
+            }
+            return out;
+          }
+
+          function shortLabel(el) {
+            if (!el || el.nodeType !== 1) return '';
+            var tag = el.tagName.toLowerCase();
+            if (el.id) return tag + '#' + el.id.slice(0, 32);
+            var cls = cleanClassList(el);
+            if (cls.length) return tag + '.' + cls.slice(0, 2).join('.');
+            return tag;
+          }
+
+          function cssEscapeSafe(v) {
+            if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(v);
+            return String(v).replace(/([^a-zA-Z0-9_-])/g, '\\' + '$1');
+          }
+
+          function buildSelector(el) {
+            if (!el || el.nodeType !== 1) return '';
+            if (el.id) {
+              var idSel = '#' + cssEscapeSafe(el.id);
+              try { if (document.querySelectorAll(idSel).length === 1) return idSel; } catch (_) {}
+            }
+            var testId = el.getAttribute && (el.getAttribute('data-testid') || el.getAttribute('data-test-id'));
+            if (testId) {
+              var tSel = '[data-testid="' + String(testId).replace(/"/g, '\\"') + '"]';
+              try { if (document.querySelectorAll(tSel).length === 1) return tSel; } catch (_) {}
+            }
+            var parts = [];
+            var cur = el;
+            var steps = 0;
+            while (cur && cur.nodeType === 1 && cur !== document.body && cur !== document.documentElement && steps < 5) {
+              var tag = cur.tagName.toLowerCase();
+              if (cur.id) {
+                parts.unshift(tag + '#' + cssEscapeSafe(cur.id));
+                break;
+              }
+              var seg = tag;
+              var cls = cleanClassList(cur);
+              if (cls.length) seg += '.' + cls.slice(0, 2).map(cssEscapeSafe).join('.');
+              var parent = cur.parentElement;
+              if (parent) {
+                var same = 0, idx = 0;
+                for (var i = 0; i < parent.children.length; i++) {
+                  if (parent.children[i].tagName === cur.tagName) {
+                    same++;
+                    if (parent.children[i] === cur) idx = same;
+                  }
+                }
+                if (same > 1 && idx > 0) seg += ':nth-of-type(' + idx + ')';
+              }
+              parts.unshift(seg);
+              cur = parent;
+              steps++;
+            }
+            return parts.join(' > ');
+          }
+
+          function buildDomPath(el) {
+            var parts = [];
+            var cur = el;
+            var steps = 0;
+            while (cur && cur.nodeType === 1 && cur !== document.documentElement && steps < 5) {
+              parts.unshift(shortLabel(cur));
+              cur = cur.parentElement;
+              steps++;
+            }
+            return parts.join(' > ');
+          }
+
+          function detectComponentHint(el) {
+            try {
+              var astroFile = el.getAttribute && (el.getAttribute('data-astro-source-file') || el.getAttribute('data-source') || el.getAttribute('data-component'));
+              if (astroFile) {
+                var loc = el.getAttribute('data-astro-source-loc') || '';
+                return loc ? (astroFile + ':' + loc) : astroFile;
+              }
+              if (el.__svelte_meta && el.__svelte_meta.loc) {
+                var sl = el.__svelte_meta.loc;
+                return (sl.file || 'Svelte') + (sl.line ? (':' + sl.line) : '');
+              }
+              var vueComp = el.__vueParentComponent;
+              if (vueComp && vueComp.type) {
+                var vName = vueComp.type.name || vueComp.type.__name || '';
+                var vFile = vueComp.type.__file || '';
+                if (vName && vFile) return vName + ' (' + vFile + ')';
+                if (vFile) return vFile;
+                if (vName) return vName;
+              }
+              var keys = Object.keys(el);
+              for (var i = 0; i < keys.length; i++) {
+                var k = keys[i];
+                if (k.indexOf('__reactFiber') === 0 || k.indexOf('__reactInternalInstance') === 0) {
+                  var fiber = el[k];
+                  var guard = 0, name = '', src = null;
+                  while (fiber && guard < 20) {
+                    if (!src && fiber._debugSource && fiber._debugSource.fileName) src = fiber._debugSource;
+                    if (!name && fiber.type && typeof fiber.type !== 'string') {
+                      var fn = fiber.type.displayName || fiber.type.name || '';
+                      if (fn && !/^(Fragment|Provider|Consumer|Suspense|ForwardRef|Memo)$/i.test(fn)) name = fn;
+                    }
+                    if (name && src) break;
+                    fiber = fiber._debugOwner || fiber.return;
+                    guard++;
+                  }
+                  if (src) {
+                    var shortFile = String(src.fileName).replace(/^.*?\/(src|app|pages|components)\//, '$1/');
+                    var locStr = shortFile + (src.lineNumber ? (':' + src.lineNumber) : '');
+                    return name ? (name + ' (' + locStr + ')') : locStr;
+                  }
+                  if (name) return name;
+                  break;
+                }
+              }
+            } catch (_) {}
+            return '';
+          }
+
+          function isSensitiveInput(el) {
+            if (!el || el.nodeType !== 1) return false;
+            var tag = el.tagName.toLowerCase();
+            if (tag === 'input' || tag === 'textarea') {
+              var typ = String(el.getAttribute('type') || '').toLowerCase();
+              if (typ === 'password') return true;
+              var meta = [el.getAttribute('name'), el.id, el.getAttribute('autocomplete'), el.getAttribute('aria-label')].join(' ');
+              if (SENSITIVE_RE.test(meta)) return true;
+            }
+            return false;
+          }
+
+          function extractText(el) {
+            if (!el || el.nodeType !== 1) return '';
+            if (isSensitiveInput(el)) return '[redacted]';
+            var raw = (el.innerText || el.textContent || el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.getAttribute('alt') || '').replace(/\s+/g, ' ').trim();
+            return raw.length > 140 ? (raw.slice(0, 140) + '…') : raw;
+          }
+
+          function extractOuterHTML(el) {
+            if (!el || el.nodeType !== 1) return '';
+            try {
+              var clone = el.cloneNode(true);
+              var inputs = clone.querySelectorAll ? clone.querySelectorAll('input,textarea') : [];
+              if (isSensitiveInput(clone)) {
+                clone.removeAttribute('value');
+                if ('value' in clone) clone.value = '';
+              }
+              for (var i = 0; i < inputs.length; i++) {
+                if (isSensitiveInput(inputs[i])) {
+                  inputs[i].removeAttribute('value');
+                  inputs[i].setAttribute('value', '[redacted]');
+                }
+              }
+              var s = String(clone.outerHTML || '').replace(/\s+/g, ' ').trim();
+              return s.length > 500 ? (s.slice(0, 500) + '…') : s;
+            } catch (_) {
+              return '';
+            }
+          }
+
+          function extractStyles(el) {
+            try {
+              var cs = window.getComputedStyle(el);
+              if (!cs) return '';
+              var pairs = [];
+              if (cs.display) pairs.push('display: ' + cs.display);
+              if (cs.fontSize) pairs.push('font-size: ' + cs.fontSize);
+              if (cs.color) pairs.push('color: ' + cs.color);
+              if (cs.backgroundColor && cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent') {
+                pairs.push('background: ' + cs.backgroundColor);
+              }
+              if (cs.padding && cs.padding !== '0px') pairs.push('padding: ' + cs.padding);
+              if (cs.borderRadius && cs.borderRadius !== '0px') pairs.push('border-radius: ' + cs.borderRadius);
+              return pairs.join('; ');
+            } catch (_) {
+              return '';
+            }
+          }
+
+          function virtualPagePath() {
+            var lp = location.pathname || '/';
+            var m = lp.match(/^\/gateway\/dev-preview\/\d+(\/.*)?$/);
+            var vp = m ? (m[1] || '/') : lp;
+            return vp + (location.search || '');
+          }
+
+          function getParentCandidate(el) {
+            if (!el) return null;
+            if (el.parentElement && el.parentElement !== document.body && el.parentElement !== document.documentElement) {
+              return el.parentElement;
+            }
+            var rn = el.getRootNode ? el.getRootNode() : null;
+            if (rn && rn.host && rn.host !== document.body && rn.host !== document.documentElement) {
+              return rn.host;
+            }
+            return null;
+          }
+
+          function updateOverlayPosition() {
+            if (!active || !selectedEl || !selectedEl.isConnected) {
+              hideOverlay();
+              return;
+            }
+            ensureOverlay();
+            var r = selectedEl.getBoundingClientRect();
+            boxEl.style.display = 'block';
+            boxEl.style.left = Math.max(0, r.left) + 'px';
+            boxEl.style.top = Math.max(0, r.top) + 'px';
+            boxEl.style.width = Math.max(4, r.width) + 'px';
+            boxEl.style.height = Math.max(4, r.height) + 'px';
+
+            labelEl.textContent = shortLabel(selectedEl) + ' · ' + Math.round(r.width) + '×' + Math.round(r.height);
+            labelEl.style.display = 'block';
+            var topPos = r.top - 26;
+            if (topPos < 6) topPos = Math.min(window.innerHeight - 28, r.bottom + 6);
+            labelEl.style.left = Math.max(6, Math.min(window.innerWidth - 160, r.left)) + 'px';
+            labelEl.style.top = Math.max(6, topPos) + 'px';
+          }
+
+          function postToHost(payload) {
+            try {
+              if (window.MgyDevPreviewPicker && typeof window.MgyDevPreviewPicker.onElementEvent === 'function') {
+                window.MgyDevPreviewPicker.onElementEvent(JSON.stringify(payload));
+              }
+            } catch (_) {}
+          }
+
+          function emitSelection(el) {
+            if (!el || !el.isConnected || el === document.body || el === document.documentElement) {
+              selectedEl = null;
+              hideOverlay();
+              postToHost({ event: 'cleared' });
+              return;
+            }
+            selectedEl = el;
+            updateOverlayPosition();
+            var r = el.getBoundingClientRect();
+            postToHost({
+              event: 'selected',
+              summary: shortLabel(el),
+              tag: el.tagName.toLowerCase(),
+              selector: buildSelector(el),
+              domPath: buildDomPath(el),
+              component: detectComponentHint(el),
+              pagePath: virtualPagePath(),
+              width: Math.round(r.width),
+              height: Math.round(r.height),
+              viewportWidth: Math.round(window.innerWidth || 0),
+              viewportHeight: Math.round(window.innerHeight || 0),
+              text: extractText(el),
+              styles: extractStyles(el),
+              html: extractOuterHTML(el),
+              canSelectParent: !!getParentCandidate(el)
+            });
+          }
+
+          function onTouchStart(e) {
+            if (!active || !e.touches || e.touches.length !== 1) return;
+            touchStartX = e.touches[0].clientX;
+            touchStartY = e.touches[0].clientY;
+            touchMoved = false;
+          }
+
+          function onTouchMove(e) {
+            if (!active || !e.touches || e.touches.length !== 1) return;
+            if (Math.abs(e.touches[0].clientX - touchStartX) > 8 || Math.abs(e.touches[0].clientY - touchStartY) > 8) {
+              touchMoved = true;
+            }
+          }
+
+          function onTouchEnd(e) {
+            if (!active || touchMoved) return;
+            if (!e.changedTouches || e.changedTouches.length !== 1) return;
+            var t = e.changedTouches[0];
+            if (Math.abs(t.clientX - touchStartX) > 8 || Math.abs(t.clientY - touchStartY) > 8) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+            suppressClickUntil = Date.now() + 450;
+            var hit = deepElementFromPoint(t.clientX, t.clientY);
+            if (hit) emitSelection(hit);
+          }
+
+          function onClickCapture(e) {
+            if (!active) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+            if (Date.now() < suppressClickUntil) return;
+            var hit = deepElementFromPoint(e.clientX, e.clientY);
+            if (hit) emitSelection(hit);
+          }
+
+          function onScrollOrResize() {
+            if (active && selectedEl) updateOverlayPosition();
+          }
+
+          function attachListeners() {
+            document.addEventListener('touchstart', onTouchStart, { capture: true, passive: true });
+            document.addEventListener('touchmove', onTouchMove, { capture: true, passive: true });
+            document.addEventListener('touchend', onTouchEnd, { capture: true, passive: false });
+            document.addEventListener('click', onClickCapture, true);
+            window.addEventListener('scroll', onScrollOrResize, true);
+            window.addEventListener('resize', onScrollOrResize, true);
+          }
+
+          function detachListeners() {
+            document.removeEventListener('touchstart', onTouchStart, true);
+            document.removeEventListener('touchmove', onTouchMove, true);
+            document.removeEventListener('touchend', onTouchEnd, true);
+            document.removeEventListener('click', onClickCapture, true);
+            window.removeEventListener('scroll', onScrollOrResize, true);
+            window.removeEventListener('resize', onScrollOrResize, true);
+          }
+
+          window.__MGY_EL_PICKER__ = {
+            setActive: function(flag) {
+              var next = !!flag;
+              if (next === active) return;
+              active = next;
+              if (active) {
+                ensureOverlay();
+                attachListeners();
+              } else {
+                detachListeners();
+                selectedEl = null;
+                hideOverlay();
+              }
+            },
+            selectParent: function() {
+              if (!active || !selectedEl) return;
+              var parent = getParentCandidate(selectedEl);
+              if (parent) emitSelection(parent);
+            },
+            clearSelection: function() {
+              selectedEl = null;
+              hideOverlay();
+            }
+          };
+        })();
+    """.trimIndent()
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun SidecarBrowserDialog(
     launch: SidecarPanelLaunch,
     apiClient: ApiClient,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onAddElementQuote: ((String) -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
     val context = LocalContext.current
@@ -406,6 +869,54 @@ fun SidecarBrowserDialog(
     var bootstrapUrlToLoad by remember(launch) { mutableStateOf<String?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var pendingFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+    var isElementPickerActive by remember(launch) { mutableStateOf(false) }
+    var selectedElement by remember(launch) { mutableStateOf<DevPreviewSelectedElement?>(null) }
+    val isPickerActiveRef = rememberUpdatedState(isElementPickerActive)
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+
+    fun syncPickerToWebView(active: Boolean, targetWv: WebView? = webViewRef) {
+        if (!launch.isDevPreview || targetWv == null) return
+        val script = "${DevPreviewElementPickerJs.INSTALL_SCRIPT}\nwindow.__MGY_EL_PICKER__ && window.__MGY_EL_PICKER__.setActive(${if (active) "true" else "false"});"
+        targetWv.evaluateJavascript(script, null)
+    }
+
+    val pickerBridge = remember(launch) {
+        object {
+            @JavascriptInterface
+            fun onElementEvent(jsonStr: String) {
+                mainHandler.post {
+                    if (!isPickerActiveRef.value) return@post
+                    runCatching {
+                        val obj = JSONObject(jsonStr)
+                        when (obj.optString("event")) {
+                            "cleared" -> selectedElement = null
+                            "selected" -> {
+                                val summary = obj.optString("summary").trim().take(80)
+                                if (summary.isNotEmpty()) {
+                                    selectedElement = DevPreviewSelectedElement(
+                                        summary = summary,
+                                        tag = obj.optString("tag").take(32),
+                                        selector = obj.optString("selector").take(240),
+                                        domPath = obj.optString("domPath").take(240),
+                                        component = obj.optString("component").take(140),
+                                        pagePath = obj.optString("pagePath", "/").take(160),
+                                        width = obj.optInt("width", 0),
+                                        height = obj.optInt("height", 0),
+                                        viewportWidth = obj.optInt("viewportWidth", 0),
+                                        viewportHeight = obj.optInt("viewportHeight", 0),
+                                        text = obj.optString("text").take(160),
+                                        styles = obj.optString("styles").take(320),
+                                        html = obj.optString("html").take(540),
+                                        canSelectParent = obj.optBoolean("canSelectParent", false)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -456,6 +967,9 @@ fun SidecarBrowserDialog(
             pendingFileCallback?.onReceiveValue(null)
             pendingFileCallback = null
             runCatching {
+                if (launch.isDevPreview) {
+                    webViewRef?.removeJavascriptInterface(DevPreviewElementPickerJs.BRIDGE_NAME)
+                }
                 webViewRef?.stopLoading()
                 webViewRef?.destroy()
             }
@@ -549,6 +1063,31 @@ fun SidecarBrowserDialog(
                                 fontFamily = FontFamily.Monospace,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (launch.isDevPreview) {
+                        IconButton(
+                            onClick = {
+                                val next = !isElementPickerActive
+                                isElementPickerActive = next
+                                if (!next) selectedElement = null
+                                syncPickerToWebView(next)
+                            },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isElementPickerActive) colors.accentIndigo.copy(alpha = 0.18f)
+                                    else Color.Transparent
+                                )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FilterCenterFocus,
+                                contentDescription = "选择网页元素".loc,
+                                tint = if (isElementPickerActive) colors.accentIndigo else colors.textPrimary,
+                                modifier = Modifier.size(19.dp)
                             )
                         }
                     }
@@ -667,6 +1206,9 @@ fun SidecarBrowserDialog(
                                 cacheMode = WebSettings.LOAD_DEFAULT
                             }
 
+                            if (launch.isDevPreview) {
+                                wv.addJavascriptInterface(pickerBridge, DevPreviewElementPickerJs.BRIDGE_NAME)
+                            }
                             wv.webChromeClient = object : WebChromeClient() {
                                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                     progress = newProgress / 100f
@@ -739,6 +1281,7 @@ fun SidecarBrowserDialog(
                                     super.onPageStarted(view, url, favicon)
                                     isLoading = true
                                     errorMessage = null
+                                    selectedElement = null
                                     canGoBack = view?.canGoBack() == true
                                     canGoForward = view?.canGoForward() == true
                                 }
@@ -759,6 +1302,9 @@ fun SidecarBrowserDialog(
                                                 lastRelativeTarget = rel
                                             }
                                         }
+                                    }
+                                    if (launch.isDevPreview && isPickerActiveRef.value) {
+                                        syncPickerToWebView(true, view)
                                     }
                                 }
 
@@ -793,6 +1339,210 @@ fun SidecarBrowserDialog(
                             wv
                         }
                     )
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = launch.isDevPreview && isElementPickerActive && errorMessage == null,
+                        enter = slideInVertically { it } + fadeIn(),
+                        exit = slideOutVertically { it } + fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = colors.surface.copy(alpha = 0.96f),
+                            border = BorderStroke(1.dp, colors.accentIndigo.copy(alpha = 0.32f)),
+                            shadowElevation = 8.dp
+                        ) {
+                            val el = selectedElement
+                            if (el != null) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(colors.accentIndigo)
+                                        )
+                                        Text(
+                                            text = el.summary,
+                                            color = colors.textPrimary,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFamily = FontFamily.Monospace,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (el.width > 0 || el.height > 0) {
+                                            Text(
+                                                text = "${el.width}×${el.height}",
+                                                color = colors.textSecondary,
+                                                fontSize = 10.5.sp,
+                                                fontFamily = FontFamily.Monospace
+                                            )
+                                        }
+                                        if (el.component.isNotBlank()) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = Color(0xFF14B8A6).copy(alpha = 0.14f)
+                                            ) {
+                                                Text(
+                                                    text = el.component,
+                                                    color = Color(0xFF14B8A6),
+                                                    fontSize = 10.5.sp,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.weight(1f))
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "关闭".loc,
+                                            tint = colors.textSecondary,
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .clickable {
+                                                    selectedElement = null
+                                                    webViewRef?.evaluateJavascript("window.__MGY_EL_PICKER__ && window.__MGY_EL_PICKER__.clearSelection();", null)
+                                                }
+                                        )
+                                    }
+                                    if (el.selector.isNotBlank()) {
+                                        Text(
+                                            text = el.selector,
+                                            color = colors.textSecondary,
+                                            fontSize = 11.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = colors.surfaceVariant,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable(enabled = el.canSelectParent) {
+                                                    webViewRef?.evaluateJavascript("window.__MGY_EL_PICKER__ && window.__MGY_EL_PICKER__.selectParent();", null)
+                                                }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.ArrowUpward,
+                                                    contentDescription = null,
+                                                    tint = if (el.canSelectParent) colors.textPrimary else colors.textMuted.copy(alpha = 0.5f),
+                                                    modifier = Modifier.size(13.dp)
+                                                )
+                                                Text(
+                                                    text = "父级".loc,
+                                                    color = if (el.canSelectParent) colors.textPrimary else colors.textMuted.copy(alpha = 0.5f),
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.weight(1f))
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = colors.accentIndigo,
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable {
+                                                    val quote = el.formattedQuote(launch.scopeSegment)
+                                                    if (onAddElementQuote != null) {
+                                                        onAddElementQuote(quote)
+                                                        Toast.makeText(context, "已添加网页元素到对话".loc, Toast.LENGTH_SHORT).show()
+                                                        onDismiss()
+                                                    } else {
+                                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                        cm?.setPrimaryClip(ClipData.newPlainText("Web Element", quote))
+                                                        Toast.makeText(context, "已复制网页元素信息".loc, Toast.LENGTH_SHORT).show()
+                                                        isElementPickerActive = false
+                                                        selectedElement = null
+                                                        syncPickerToWebView(false)
+                                                    }
+                                                }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (onAddElementQuote != null) Icons.Default.AddComment else Icons.Default.ContentCopy,
+                                                    contentDescription = null,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Text(
+                                                    text = if (onAddElementQuote != null) "添加到对话".loc else "复制元素".loc,
+                                                    color = Color.White,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.FilterCenterFocus,
+                                        contentDescription = null,
+                                        tint = colors.accentIndigo,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "轻点网页任意元素选中，仍可正常滑动".loc,
+                                        color = colors.textPrimary,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = "退出".loc,
+                                        color = colors.textSecondary,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier
+                                            .clickable {
+                                                isElementPickerActive = false
+                                                selectedElement = null
+                                                syncPickerToWebView(false)
+                                            }
+                                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     errorMessage?.let { err ->
                         Column(

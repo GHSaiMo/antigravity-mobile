@@ -2197,7 +2197,10 @@ fun ChatScreen(
         SidecarBrowserDialog(
             launch = launch,
             apiClient = viewModel.apiClient,
-            onDismiss = { activeSidecarLaunch = null }
+            onDismiss = { activeSidecarLaunch = null },
+            onAddElementQuote = { snippet ->
+                viewModel.addQuote(snippet)
+            }
         )
     }
     }

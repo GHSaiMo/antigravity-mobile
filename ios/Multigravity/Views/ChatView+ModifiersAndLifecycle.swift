@@ -581,6 +581,14 @@ extension ChatView {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                             showSwarmSheet = true
                         }
+                    },
+                    onAddElementQuote: { snippet in
+                        preserveScrollOnReturn = true
+                        viewModel.addQuote(snippet)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.28) {
+                            viewModel.focusInputTrigger &+= 1
+                        }
+                        CopiedHUD.show(String(localized: "已添加网页元素到对话"))
                     }
                 )
                 .presentationDetents([.large])
@@ -605,7 +613,17 @@ extension ChatView {
                     .presentationDragIndicator(.visible)
             }
             .sheet(item: $activeDevPreviewLaunch) { launch in
-                DevPreviewSheet(launch: launch)
+                DevPreviewSheet(
+                    launch: launch,
+                    onAddElementQuote: { snippet in
+                        preserveScrollOnReturn = true
+                        viewModel.addQuote(snippet)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                            viewModel.focusInputTrigger &+= 1
+                        }
+                        CopiedHUD.show(String(localized: "已添加网页元素到对话"))
+                    }
+                )
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             }
