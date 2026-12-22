@@ -814,7 +814,7 @@ async function handleLiveActivityPush(body, env, clientIP) {
     return jsonResponse({ ok: false, error: "invalid collapse_id" }, 400);
   }
 
-  if (!body.content_state || typeof body.content_state !== "object") {
+  if (!body.content_state || typeof body.content_state !== "object" || Array.isArray(body.content_state)) {
     return jsonResponse({ ok: false, error: "content_state object is required" }, 400);
   }
 
@@ -831,7 +831,7 @@ async function handleLiveActivityPush(body, env, clientIP) {
 
   if (event === "start") {
     const attributesType = String(body.attributes_type || "").trim();
-    if (!attributesType || !body.attributes || typeof body.attributes !== "object") {
+    if (!attributesType || !body.attributes || typeof body.attributes !== "object" || Array.isArray(body.attributes)) {
       return jsonResponse({ ok: false, error: "start event requires attributes_type and attributes" }, 400);
     }
     aps["attributes-type"] = attributesType;

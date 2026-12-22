@@ -401,9 +401,13 @@ func (h *Hub) handleHubQueueMode(w http.ResponseWriter, r *http.Request, local h
 	// Fan-out global enabled flag to all remote nodes when toggled.
 	if req.Enabled != nil {
 		if togglePayload, merr := json.Marshal(map[string]any{"enabled": *req.Enabled}); merr == nil {
+			parentCtx := h.rootCtx
+			if parentCtx == nil {
+				parentCtx = context.Background()
+			}
 			for _, node := range h.filteredRemoteNodes() {
 				go func(n NodeConfig) {
-					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					ctx, cancel := context.WithTimeout(parentCtx, 5*time.Second)
 					defer cancel()
 					_, _, _, _ = h.doNodeRequest(ctx, h.listClient, n, http.MethodPut, "/gateway/queue-mode", "", togglePayload, "application/json")
 				}(node)

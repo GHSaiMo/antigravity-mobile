@@ -1191,8 +1191,8 @@ func (s *Server) newTunnelGroupWithQuota(claims *TokenClaims, quota *sidQuotaSta
 				return
 			}
 			if errors.Is(err, errTunnelQuotaExceeded) {
-				if g.quota != nil {
-					rw.Header().Set("Retry-After", strconv.Itoa(g.quota.retryAfterSeconds(time.Now())))
+				if sec := g.quotaRetryAfterSeconds(time.Now()); sec > 0 {
+					rw.Header().Set("Retry-After", strconv.Itoa(sec))
 				}
 				writeRelayJSON(rw, http.StatusTooManyRequests, map[string]string{
 					"error": "tunnel_quota_exceeded",
@@ -1223,6 +1223,31 @@ func (s *Server) newTunnelGroupWithQuota(claims *TokenClaims, quota *sidQuotaSta
 	}
 
 	return g
+}
+
+func (g *tunnelGroup) quotaRetryAfterSeconds(now time.Time) int {
+	if g == nil {
+		return 0
+	}
+	retryAfter := 0
+	if g.quota != nil && g.quota.isHardCapped(now) {
+		if sec := g.quota.retryAfterSeconds(now); sec > retryAfter {
+			retryAfter = sec
+		}
+	}
+	if ipq := g.ipQuota.Load(); ipq != nil && ipq.isHardCapped(now) {
+		if sec := ipq.retryAfterSeconds(now); sec > retryAfter {
+			retryAfter = sec
+		}
+	}
+	if retryAfter <= 0 {
+		if g.quota != nil {
+			retryAfter = g.quota.retryAfterSeconds(now)
+		} else if ipq := g.ipQuota.Load(); ipq != nil {
+			retryAfter = ipq.retryAfterSeconds(now)
+		}
+	}
+	return retryAfter
 }
 
 func (s *Server) handlePublicProxy(w http.ResponseWriter, r *http.Request, host string) {

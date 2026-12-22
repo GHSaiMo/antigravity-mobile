@@ -563,7 +563,14 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 	totalArchivedCount := 0
 
 	// Batch all cascade/workspace/project indexing across all sources under ONE indexMu.Lock().
+	// Precompute activeNodes and per-node prefix flags outside indexMu so store.mu is never acquired under indexMu.
 	activeNodes := h.activeNodeSetSnapshot()
+	prefixNode := make(map[string]bool, len(results))
+	for _, res := range results {
+		if res.ok {
+			prefixNode[res.nodeID] = h.shouldPrefixNode(res.nodeID)
+		}
+	}
 	h.indexMu.Lock()
 	for _, res := range results {
 		if !res.ok {
@@ -572,6 +579,7 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 		if res.archivedCount != nil {
 			totalArchivedCount += *res.archivedCount
 		}
+		shouldPrefix := prefixNode[res.nodeID]
 		for cid, summary := range res.summaries {
 			if summary == nil {
 				continue
@@ -593,7 +601,7 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 				}
 			}
 
-			if h.shouldPrefixNode(res.nodeID) {
+			if shouldPrefix {
 				curWS, _ := summary["workspaceName"].(string)
 				summary["workspaceName"] = prefixWorkspaceWithNode(res.nodeName, curWS)
 			}
@@ -970,17 +978,24 @@ func (h *Hub) handleAggregatedArchivedConversations(w http.ResponseWriter, r *ht
 	items := make([]mergedArchivedItem, 0, perNodeLimit)
 	totalAcrossNodes := 0
 	seen := make(map[string]bool)
+	activeNodes := h.activeNodeSetSnapshot()
+	prefixNode := make(map[string]bool, len(results))
+	for _, res := range results {
+		prefixNode[res.nodeID] = h.shouldPrefixNode(res.nodeID)
+	}
+	h.indexMu.Lock()
 	for _, res := range results {
 		totalAcrossNodes += res.total
+		shouldPrefix := prefixNode[res.nodeID]
 		for cid, summary := range res.summaries {
 			if summary == nil || seen[cid] {
 				continue
 			}
-			if !h.indexCascade(cid, res.nodeID) {
+			if !h.indexCascadeLocked(cid, res.nodeID, activeNodes) {
 				continue
 			}
 			seen[cid] = true
-			if h.shouldPrefixNode(res.nodeID) {
+			if shouldPrefix {
 				curWS, _ := summary["workspaceName"].(string)
 				summary["workspaceName"] = prefixWorkspaceWithNode(res.nodeName, curWS)
 			}
@@ -998,6 +1013,16 @@ func (h *Hub) handleAggregatedArchivedConversations(w http.ResponseWriter, r *ht
 			}
 			items = append(items, mergedArchivedItem{id: cid, summary: summary, sortTS: ts})
 		}
+	}
+	h.indexMu.Unlock()
+	if len(seen) > 0 {
+		h.probeMu.Lock()
+		if len(h.probeNeg) > 0 {
+			for cid := range seen {
+				delete(h.probeNeg, strings.TrimSpace(cid))
+			}
+		}
+		h.probeMu.Unlock()
 	}
 
 	sort.Slice(items, func(i, j int) bool {

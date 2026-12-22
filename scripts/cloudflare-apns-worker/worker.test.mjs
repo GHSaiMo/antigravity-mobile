@@ -874,3 +874,32 @@ test("invalid push_token / device_token returns 400 with unregistered=true for l
   assert.equal(body.unregistered, true);
   assert.equal(body.reason, "BadDeviceToken");
 });
+
+test("live-activity rejects array content_state and array attributes with 400", async () => {
+  const env = makeTestAPNsEnv();
+  const tok = hexToken("ef01");
+
+  const r1 = await worker.fetch(new Request("https://push.multigravity.app/v1/push/live-activity", {
+    method: "POST",
+    headers: { "content-type": "application/json", "CF-Connecting-IP": "198.51.100.85" },
+    body: JSON.stringify({
+      push_token: tok,
+      event: "update",
+      content_state: ["not", "an", "object"],
+    }),
+  }), env);
+  assert.equal(r1.status, 400);
+
+  const r2 = await worker.fetch(new Request("https://push.multigravity.app/v1/push/live-activity", {
+    method: "POST",
+    headers: { "content-type": "application/json", "CF-Connecting-IP": "198.51.100.86" },
+    body: JSON.stringify({
+      push_token: tok,
+      event: "start",
+      attributes_type: "TaskAttributes",
+      attributes: ["invalid"],
+      content_state: { status: "RUNNING" },
+    }),
+  }), env);
+  assert.equal(r2.status, 400);
+});

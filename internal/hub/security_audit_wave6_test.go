@@ -107,3 +107,85 @@ func TestHubWrapHandler_GuestShareCannotBypassIsolationWithHubForwardedHeader(t 
 		t.Fatalf("headless local handler hits = %d, want 1", got)
 	}
 }
+
+func TestHandleAggregatedArchivedConversations_BatchIndexesAndClearsNegativeProbes(t *testing.T) {
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{
+			"trajectorySummaries": {
+				"cid-arch-remote": {
+					"summary": "Remote archived task",
+					"workspaceName": "RepoR",
+					"lastModifiedTime": "2026-12-20T10:00:00Z",
+					"annotations": {"archived": true}
+				}
+			},
+			"total": 1,
+			"hasMore": false,
+			"nextOffset": 1
+		}`))
+	}))
+	defer remote.Close()
+
+	h, err := NewHub(Options{
+		HubID:            "hub-arch-batch",
+		HubName:          "ArchBatchHub",
+		Headless:         false,
+		DataDir:          t.TempDir(),
+		DisableDiscovery: true,
+		StaticNodes:      []string{"RemoteArch=" + remote.URL + "|tok-arch"},
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+
+	// Pre-seed negative probe cache entries for both local and remote archived cascades.
+	curRev := h.events.currentRev()
+	h.recordNegativeProbe("cid-arch-local", curRev)
+	h.recordNegativeProbe("cid-arch-remote", curRev)
+
+	local := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{
+			"trajectorySummaries": {
+				"cid-arch-local": {
+					"summary": "Local archived task",
+					"workspaceName": "RepoL",
+					"lastModifiedTime": "2026-12-21T10:00:00Z",
+					"annotations": {"archived": true}
+				}
+			},
+			"total": 1,
+			"hasMore": false,
+			"nextOffset": 1
+		}`))
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/gateway/conversations/archived?limit=20&offset=0", nil)
+	ctx := context.WithValue(req.Context(), auth.DeviceContextKey, &auth.PairedDevice{
+		DeviceID: "admin-local",
+		Platform: "local",
+	})
+	rr := httptest.NewRecorder()
+	h.WrapHandler(local).ServeHTTP(rr, req.WithContext(ctx))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("archived aggregation status = %d body=%s, want 200", rr.Code, rr.Body.String())
+	}
+
+	if owner, ok := h.lookupCascadeNode("cid-arch-local"); !ok || owner != LocalNodeID {
+		t.Fatalf("cid-arch-local owner = (%q, %v), want (%q, true)", owner, ok, LocalNodeID)
+	}
+	nodes := h.store.ListNodes()
+	if len(nodes) != 1 {
+		t.Fatalf("expected 1 remote node, got %d", len(nodes))
+	}
+	if owner, ok := h.lookupCascadeNode("cid-arch-remote"); !ok || owner != nodes[0].ID {
+		t.Fatalf("cid-arch-remote owner = (%q, %v), want (%q, true)", owner, ok, nodes[0].ID)
+	}
+	if h.isCascadeNegativelyCached("cid-arch-local") || h.isCascadeNegativelyCached("cid-arch-remote") {
+		t.Fatalf("expected negative probe entries to be cleared after archived indexing")
+	}
+}

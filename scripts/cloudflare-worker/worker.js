@@ -1206,9 +1206,13 @@ async function buildRelayV1Response(cfg, shortId, ownerHash, region) {
   const ohPrefix = ownerHash.slice(0, 32);
 
   const signTasks = [];
+  let primaryBaseDomain = "";
   for (const node of ordered) {
     const secret = node.signingSecret || cfg.relaySigningSecret;
     if (!secret) continue;
+    if (!primaryBaseDomain) {
+      primaryBaseDomain = node.baseDomain;
+    }
     const subdomain = `${node.subdomainPrefix}${shortId}.${node.baseDomain}`;
     signTasks.push(
       signRelayV1Token(secret, {
@@ -1242,7 +1246,7 @@ async function buildRelayV1Response(cfg, shortId, ownerHash, region) {
     mode: "relay_v1",
     region,
     relay_endpoint: primary.endpoint,
-    zone_domain: ordered[0].baseDomain,
+    zone_domain: primaryBaseDomain || ordered[0].baseDomain,
     tunnel_id: `relay-${shortId}`,
     tunnel_name: `mgy-${shortId}`,
     subdomain: primary.subdomain,
@@ -1348,7 +1352,11 @@ async function setTunnelConfigurations(accountId, tunnelId, subdomain, targetPor
       }),
     }
   );
-  return res.json();
+  try {
+    return await res.json();
+  } catch {
+    return { success: false, errors: [{ message: `Tunnel config HTTP ${res.status}` }] };
+  }
 }
 
 async function syncTunnelDns(zoneId, tunnelId, subdomain, headers) {
@@ -1391,7 +1399,13 @@ async function syncTunnelDns(zoneId, tunnelId, subdomain, headers) {
           }),
         }
       );
-      const updateData = await updateRes.json();
+      let updateData = null;
+      try {
+        updateData = await updateRes.json();
+      } catch (_) {}
+      if (!updateRes.ok && (!updateData || updateData.success !== false)) {
+        return parseDnsMutationResult({ success: false, errors: [{ message: `DNS update HTTP ${updateRes.status}` }] });
+      }
       return parseDnsMutationResult(updateData);
     }
 
@@ -1409,7 +1423,13 @@ async function syncTunnelDns(zoneId, tunnelId, subdomain, headers) {
         }),
       }
     );
-    const createData = await createRes.json();
+    let createData = null;
+    try {
+      createData = await createRes.json();
+    } catch (_) {}
+    if (!createRes.ok && (!createData || createData.success !== false)) {
+      return parseDnsMutationResult({ success: false, errors: [{ message: `DNS create HTTP ${createRes.status}` }] });
+    }
     return parseDnsMutationResult(createData);
   } catch (e) {
     return { ok: false, quotaExceeded: false, errors: [{ message: e.message }] };
@@ -1540,8 +1560,11 @@ async function cleanupStaleTunnels(env) {
         `https://api.cloudflare.com/client/v4/zones/${zone.zoneId}/dns_records?type=CNAME&per_page=100&page=${dnsPage}`,
         { headers: cfg.headers }
       );
-      const data = await res.json();
-      if (!data.success || !Array.isArray(data.result) || data.result.length === 0) {
+      let data = null;
+      try {
+        data = await res.json();
+      } catch (_) {}
+      if (!res.ok || !data || !data.success || !Array.isArray(data.result) || data.result.length === 0) {
         break;
       }
       for (const rec of data.result) {
@@ -1582,8 +1605,11 @@ async function deleteDnsByNameAndTunnel(zoneId, subdomain, tunnelId, headers, de
       `https://api.cloudflare.com/client/v4/zones/${zoneId}/dns_records?type=CNAME&name=${encodeURIComponent(subdomain)}`,
       { headers }
     );
-    const data = await res.json();
-    if (!data.success || !Array.isArray(data.result)) return;
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (_) {}
+    if (!res.ok || !data || !data.success || !Array.isArray(data.result)) return;
     const expectedTarget = `${tunnelId}.cfargotunnel.com`.toLowerCase();
     for (const rec of data.result) {
       if (String(rec.content || "").toLowerCase() === expectedTarget) {
@@ -1611,8 +1637,11 @@ async function deleteTunnelSafe(accountId, tunnelId, headers) {
       `https://api.cloudflare.com/client/v4/accounts/${accountId}/cfd_tunnel/${tunnelId}`,
       { method: "DELETE", headers }
     );
-    const delData = await delRes.json();
-    return Boolean(delData && delData.success);
+    let delData = null;
+    try {
+      delData = await delRes.json();
+    } catch (_) {}
+    return Boolean(delRes.ok && delData && delData.success);
   } catch (e) {
     console.error("Failed to delete tunnel:", tunnelId, e);
     return false;
