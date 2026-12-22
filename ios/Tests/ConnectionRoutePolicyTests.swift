@@ -39,6 +39,8 @@ enum ConnectionRoutePolicyTests {
         testDualPrivateDirectElectsLowestLatencyRegardlessOfSlotOrder()
         testDualPrivateDirectTieHysteresisOnlyWhenRemembered()
         testFastWifiLanDoesNotDowngradeFasterActivePrivateCustom()
+        testVPNDetectionRejectsSystemUtunAndCarrierIPSecFalsePositives()
+        testVPNDetectionRecognizesRealFullAndSplitTunnelVPNs()
         print("ConnectionRoutePolicyTests passed")
     }
 
@@ -492,5 +494,81 @@ enum ConnectionRoutePolicyTests {
             ),
             "LAN must always promote over non-private public custom"
         )
+    }
+
+    static func testVPNDetectionRejectsSystemUtunAndCarrierIPSecFalsePositives() {
+        // 1. Apple Watch CompanionProxy (terminusd) / iCloud / IDS utuns with fe80:: or generic fdxx:: ULA,
+        //    plus carrier VoLTE/VoWiFi ipsec0/ipsec1 — none on NWPath and no explicit VPN proxy config.
+        let systemOnly = ConnectionRoutePolicy.evaluateActiveVPNState(
+            interfaces: [
+                .init(name: "utun0", ipv6Addresses: ["fe80::1"]),
+                .init(name: "utun2", ipv6Addresses: ["fd12:3456:789a::1"]),
+                .init(name: "ipsec0", ipv4Addresses: ["10.88.1.2"], ipv6Addresses: ["2408:8207::1"]),
+                .init(name: "ipsec1", ipv4Addresses: ["100.64.10.5"]),
+            ],
+            scopedProxyHasExplicitConfig: [
+                "ipsec0": false,
+                "utun3": false, // stale scoped key without a live routable address
+            ],
+            pathOtherInterfaceNames: []
+        )
+        assertFalse(systemOnly.active, "system utun ULA and carrier VoWiFi ipsec interfaces must not trigger Wi-Fi (VPN)")
+        assertEqual(systemOnly.activeInterfaceNames, [], "no active VPN interfaces should be reported")
+
+        // 2. Even if an Apple system utun appears in __SCOPED__ with only a generic ULA (non-Tailscale, no IPv4, no proxy).
+        let scopedSystemULA = ConnectionRoutePolicy.evaluateActiveVPNState(
+            interfaces: [
+                .init(name: "utun1", ipv6Addresses: ["fdab:cdef:1234::2"]),
+            ],
+            scopedProxyHasExplicitConfig: ["utun1": false],
+            pathOtherInterfaceNames: []
+        )
+        assertFalse(scopedSystemULA.active, "generic non-Tailscale ULA-only utun without IPv4/proxy/NWPath must not trigger VPN")
+    }
+
+    static func testVPNDetectionRecognizesRealFullAndSplitTunnelVPNs() {
+        // 1. Split-tunnel Tailscale (IPv4 100.64.x.x + fd7a:115c:a1e0::, in __SCOPED__, NOT on default NWPath).
+        let tailscaleSplit = ConnectionRoutePolicy.evaluateActiveVPNState(
+            interfaces: [
+                .init(name: "utun0", ipv6Addresses: ["fe80::1"]),
+                .init(name: "utun4", ipv4Addresses: ["100.64.12.34"], ipv6Addresses: ["fd7a:115c:a1e0::1"]),
+            ],
+            scopedProxyHasExplicitConfig: ["utun4": false],
+            pathOtherInterfaceNames: []
+        )
+        assertTrue(tailscaleSplit.active, "split-tunnel Tailscale on scoped utun with 100.64/10 must be detected")
+        assertEqual(tailscaleSplit.activeInterfaceNames, ["utun4"], "Tailscale utun4 should be reported")
+
+        // 2. IPv6-only split-tunnel Tailscale (fd7a:115c:a1e0::/48 in __SCOPED__).
+        let tailscaleV6Only = ConnectionRoutePolicy.evaluateActiveVPNState(
+            interfaces: [
+                .init(name: "utun5", ipv6Addresses: ["fd7a:115c:a1e0::2"]),
+            ],
+            scopedProxyHasExplicitConfig: ["utun5": false],
+            pathOtherInterfaceNames: []
+        )
+        assertTrue(tailscaleV6Only.active, "IPv6-only Tailscale ULA in __SCOPED__ must be detected")
+
+        // 3. Full-tunnel proxy VPN (Shadowrocket/Surge/Stash/Clash: 198.18.0.1 in __SCOPED__ + NWPath .other).
+        let proxyVpn = ConnectionRoutePolicy.evaluateActiveVPNState(
+            interfaces: [
+                .init(name: "utun7", ipv4Addresses: ["198.18.0.1"]),
+            ],
+            scopedProxyHasExplicitConfig: ["utun7": true],
+            pathOtherInterfaceNames: ["utun7"]
+        )
+        assertTrue(proxyVpn.active, "proxy TUN VPN must be detected")
+        assertEqual(proxyVpn.activeInterfaceNames, ["utun7"], "proxy TUN utun7 should be reported")
+
+        // 4. Real system IKEv2/IPsec VPN routed on NWPath .other.
+        let systemIKEv2 = ConnectionRoutePolicy.evaluateActiveVPNState(
+            interfaces: [
+                .init(name: "ipsec0", ipv4Addresses: ["10.200.0.2"]),
+            ],
+            scopedProxyHasExplicitConfig: ["ipsec0": false],
+            pathOtherInterfaceNames: ["ipsec0"]
+        )
+        assertTrue(systemIKEv2.active, "user IKEv2/IPsec VPN routed via NWPath .other must be detected")
+        assertEqual(systemIKEv2.activeInterfaceNames, ["ipsec0"], "IKEv2 ipsec0 should be reported")
     }
 }

@@ -344,4 +344,167 @@ public nonisolated enum ConnectionRoutePolicy {
         }
         return (activeMs + directTieHysteresisMs) <= lanLatencyMs
     }
+
+    // MARK: - Active VPN Tunnel Classification (False-Positive Resistant)
+
+    public nonisolated struct VPNInterfaceSnapshot: Sendable, Equatable {
+        public let name: String
+        public let ipv4Addresses: [String]
+        public let ipv6Addresses: [String]
+
+        public init(name: String, ipv4Addresses: [String] = [], ipv6Addresses: [String] = []) {
+            self.name = name
+            self.ipv4Addresses = ipv4Addresses
+            self.ipv6Addresses = ipv6Addresses
+        }
+    }
+
+    public nonisolated struct VPNDetectionResult: Sendable, Equatable {
+        public let active: Bool
+        public let signature: String
+        public let activeInterfaceNames: [String]
+
+        public init(active: Bool, signature: String, activeInterfaceNames: [String]) {
+            self.active = active
+            self.signature = signature
+            self.activeInterfaceNames = activeInterfaceNames
+        }
+    }
+
+    public static let vpnTunnelPrefixes: [String] = ["utun", "ipsec", "ppp", "tun", "tap", "wg", "zt"]
+
+    public static func isVPNTunnelInterfaceName(_ rawName: String) -> Bool {
+        let lower = rawName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !lower.isEmpty else { return false }
+        return vpnTunnelPrefixes.contains(where: { lower.hasPrefix($0) })
+    }
+
+    /// Accepts routable IPv6 addresses assigned to VPN tunnels: ULA (`fc00::/7`, including Tailscale
+    /// `fd7a:115c:a1e0::/48` and Headscale custom ULA ranges) and Global Unicast (`2000::/3`), while
+    /// rejecting idle iOS system `utun` link-local (`fe80::/10`), loopback (`::1`), and multicast (`ff00::/8`).
+    public static func isValidTunnelIPv6(_ raw: String) -> Bool {
+        let noZone = raw.split(separator: "%", maxSplits: 1).first.map(String.init)?.lowercased() ?? ""
+        guard !noZone.isEmpty, noZone != "::", noZone != "::1", noZone.contains(":") else { return false }
+        guard let firstGroup = noZone.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).first,
+              !firstGroup.isEmpty, firstGroup.count <= 4,
+              let firstHextet = UInt16(firstGroup, radix: 16) else {
+            return false
+        }
+        // Reject link-local fe80::/10 and multicast ff00::/8.
+        if (firstHextet & 0xFFC0) == 0xFE80 || (firstHextet & 0xFF00) == 0xFF00 {
+            return false
+        }
+        // Accept ULA fc00::/7 or Global Unicast 2000::/3.
+        return (firstHextet & 0xFE00) == 0xFC00 || (firstHextet & 0xE000) == 0x2000
+    }
+
+    /// Distinguishes Global Unicast IPv6 (`2000::/3`) or Tailscale's fixed CGNAT ULA prefix (`fd7a:115c:a1e0::/48`)
+    /// from generic Apple system ULA (`fdxx::`) addresses used by CompanionProxy/Apple Watch (`terminusd`) and IDS.
+    public static func isRoutableOrTailscaleTunnelIPv6(_ raw: String) -> Bool {
+        guard isValidTunnelIPv6(raw) else { return false }
+        let noZone = raw.split(separator: "%", maxSplits: 1).first.map(String.init)?.lowercased() ?? ""
+        if noZone.hasPrefix("fd7a:115c:a1e0:") {
+            return true
+        }
+        guard let firstGroup = noZone.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).first,
+              let firstHextet = UInt16(firstGroup, radix: 16) else {
+            return false
+        }
+        return (firstHextet & 0xE000) == 0x2000
+    }
+
+    /// Evaluates whether a real user VPN tunnel is active by cross-checking live `getifaddrs` tunnel
+    /// interfaces against `CFNetworkCopySystemProxySettings()["__SCOPED__"]` and `NWPath`'s active `.other`
+    /// interfaces.
+    ///
+    /// Why intersection instead of union:
+    /// - iOS permanently spawns system `utun*` interfaces (Apple Watch `terminusd` / CompanionProxy,
+    ///   iCloud/IDS, Continuity) with `fe80::` or generic `fdxx::` ULA addresses that are NOT in `__SCOPED__`
+    ///   and NOT on the active `NWPath`.
+    /// - Carrier VoLTE / VoWiFi (Wi-Fi Calling) brings up `ipsec0` (and `ipsec1` on dual-SIM) with
+    ///   carrier-assigned IPv4/IPv6 addresses and can even appear in `__SCOPED__`, yet never appears on
+    ///   the app's default `NWPath` nor carries user proxy settings.
+    /// - Real user VPNs on iOS:
+    ///   * Full-tunnel VPNs (Shadowrocket, Surge, Stash, Clash, WARP, WireGuard, system IKEv2/L2TP)
+    ///     appear in `NWPath` `.other` interfaces AND have live `getifaddrs` addresses.
+    ///   * Split-tunnel `NEPacketTunnelProvider` VPNs (Tailscale Subnet Router, split WireGuard/OpenVPN)
+    ///     register their `utun*` in `__SCOPED__` AND hold a live IPv4 (or Tailscale/global IPv6) on that
+    ///     exact same `utun*` interface.
+    public static func evaluateActiveVPNState(
+        interfaces: [VPNInterfaceSnapshot],
+        scopedProxyHasExplicitConfig: [String: Bool],
+        pathOtherInterfaceNames: Set<String>
+    ) -> VPNDetectionResult {
+        let normalizedScoped: [String: Bool] = Dictionary(
+            scopedProxyHasExplicitConfig.map { ($0.key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), $0.value) },
+            uniquingKeysWith: { $0 || $1 }
+        )
+        let normalizedPathOther = Set(
+            pathOtherInterfaceNames.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        )
+
+        var entries = Set<String>()
+        var activeNames = Set<String>()
+
+        for iface in interfaces {
+            let name = iface.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard isVPNTunnelInterfaceName(name) else { continue }
+
+            let validV4 = iface.ipv4Addresses.filter { ip in
+                !ip.isEmpty && ip != "0.0.0.0" && !ip.hasPrefix("127.") && !ip.hasPrefix("169.254.")
+            }
+            let validV6 = iface.ipv6Addresses.filter { isValidTunnelIPv6($0) }
+            guard !validV4.isEmpty || !validV6.isEmpty else { continue }
+
+            let inPathOther = normalizedPathOther.contains(name)
+            let scopedExplicitProxy = normalizedScoped[name]
+            let inScoped = (scopedExplicitProxy != nil)
+            let hasExplicitProxy = (scopedExplicitProxy == true)
+
+            let isActiveVPN: Bool
+            if inPathOther {
+                // System NWPath explicitly routes traffic over this active tunnel interface.
+                isActiveVPN = true
+            } else if name.hasPrefix("ipsec") {
+                // Carrier VoLTE / VoWiFi (ipsec0/ipsec1) and Apple Watch terminusd IKEv2 tunnels are
+                // never on NWPath and never carry explicit proxy rules; require either NWPath or proxy config.
+                isActiveVPN = hasExplicitProxy
+            } else if name.hasPrefix("utun") {
+                // Split-tunnel NEPacketTunnelProvider (e.g. Tailscale/WireGuard): must exist in BOTH
+                // getifaddrs and __SCOPED__, and carry either a routable IPv4, explicit proxy config,
+                // or a Tailscale/Global IPv6 (excluding generic system ULA-only utuns).
+                let hasQualifyingAddress = !validV4.isEmpty
+                    || hasExplicitProxy
+                    || validV6.contains(where: { isRoutableOrTailscaleTunnelIPv6($0) })
+                isActiveVPN = inScoped && hasQualifyingAddress
+            } else {
+                // Explicit non-Apple tunnel prefixes (ppp, tun, tap, wg, zt): require __SCOPED__ confirmation.
+                isActiveVPN = inScoped
+            }
+
+            guard isActiveVPN else { continue }
+            activeNames.insert(name)
+            for ip in validV4 {
+                entries.insert("\(name)=\(ip)")
+            }
+            for ip in validV6 {
+                entries.insert("\(name)=\(ip.lowercased())")
+            }
+            if inScoped {
+                entries.insert("scoped:\(name)")
+            }
+            if inPathOther {
+                entries.insert("path:\(name)")
+            }
+        }
+
+        if activeNames.isEmpty {
+            return VPNDetectionResult(active: false, signature: "", activeInterfaceNames: [])
+        }
+        return VPNDetectionResult(
+            active: true,
+            signature: entries.sorted().joined(separator: ","),
+            activeInterfaceNames: activeNames.sorted()
+        )
+    }
 }

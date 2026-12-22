@@ -383,10 +383,11 @@ public final class ConnectionManager {
         lastFailedLanProbeDate = nil
         lastLanEndpointHealAttemptDate = nil
         opportunisticLanConsecutiveMisses = 0
+        let pathOtherNames = Self.extractOtherInterfaceNames(from: pathMonitor.currentPath)
         foregroundVpnRefreshTask?.cancel()
         foregroundVpnRefreshTask = Task { @MainActor [weak self] in
             let vpnState = await Task.detached(priority: .utility) {
-                ConnectionManager.detectActiveVPNState()
+                ConnectionManager.detectActiveVPNState(pathOtherInterfaceNames: pathOtherNames)
             }.value
             guard let self, !Task.isCancelled else { return }
             self.foregroundVpnRefreshTask = nil
@@ -484,28 +485,41 @@ public final class ConnectionManager {
     /// `fd7a:115c:a1e0::/48` and Headscale custom ULA ranges) and Global Unicast (`2000::/3`), while
     /// rejecting idle iOS system `utun` link-local (`fe80::/10`), loopback (`::1`), and multicast (`ff00::/8`).
     nonisolated internal static func isValidTunnelIPv6(_ raw: String) -> Bool {
-        let noZone = raw.split(separator: "%", maxSplits: 1).first.map(String.init)?.lowercased() ?? ""
-        guard !noZone.isEmpty, noZone != "::", noZone != "::1", noZone.contains(":") else { return false }
-        guard let firstGroup = noZone.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).first,
-              !firstGroup.isEmpty, firstGroup.count <= 4,
-              let firstHextet = UInt16(firstGroup, radix: 16) else {
-            return false
-        }
-        // Reject link-local fe80::/10 and multicast ff00::/8.
-        if (firstHextet & 0xFFC0) == 0xFE80 || (firstHextet & 0xFF00) == 0xFF00 {
-            return false
-        }
-        // Accept ULA fc00::/7 or Global Unicast 2000::/3.
-        return (firstHextet & 0xFE00) == 0xFC00 || (firstHextet & 0xE000) == 0x2000
+        ConnectionRoutePolicy.isValidTunnelIPv6(raw)
     }
 
-    /// Detects active VPN tunnel interfaces (Tailscale, WireGuard, ZeroTier, OpenVPN, Clash/Surge TUN, etc.)
-    /// via POSIX `getifaddrs` plus `CFNetworkCopySystemProxySettings()["__SCOPED__"]` cross-check.
-    /// Filters out idle iOS system `utun` interfaces that only hold `fe80::` link-local addresses and do not
-    /// appear in `__SCOPED__`.
-    nonisolated public static func detectActiveVPNState() -> (active: Bool, signature: String) {
-        let tunnelPrefixes = ["utun", "ipsec", "ppp", "tun", "tap", "wg", "zt"]
-        var entries = Set<String>()
+    nonisolated internal static func extractOtherInterfaceNames(from path: NWPath?) -> Set<String> {
+        guard let path, path.status == .satisfied else { return [] }
+        return Set(
+            path.availableInterfaces
+                .filter { $0.type == .other }
+                .map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty }
+        )
+    }
+
+    nonisolated private static func scopedEntryHasExplicitProxy(_ raw: Any) -> Bool {
+        guard let dict = raw as? [String: Any] else { return false }
+        let keys = ["HTTPEnable", "HTTPSEnable", "SOCKSEnable", "ProxyAutoConfigEnable"]
+        for key in keys {
+            if let num = dict[key] as? NSNumber, num.intValue != 0 {
+                return true
+            }
+            if let flag = dict[key] as? Bool, flag {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Detects active user VPN tunnel interfaces (Tailscale, WireGuard, ZeroTier, OpenVPN, Clash/Surge/Shadowrocket
+    /// TUN, system IKEv2/L2TP) by intersecting live `getifaddrs` addresses with `CFNetworkCopySystemProxySettings()["__SCOPED__"]`
+    /// and `NWPath` `.other` interfaces. Excludes carrier VoLTE/VoWiFi `ipsec*` and Apple system `utun*` daemons.
+    nonisolated public static func detectActiveVPNState(
+        pathOtherInterfaceNames: Set<String> = []
+    ) -> (active: Bool, signature: String) {
+        var v4ByName: [String: [String]] = [:]
+        var v6ByName: [String: [String]] = [:]
 
         var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
         if getifaddrs(&ifaddrPtr) == 0, let firstAddr = ifaddrPtr {
@@ -527,7 +541,7 @@ public final class ConnectionManager {
                 }
 
                 let name = String(cString: namePtr).lowercased()
-                guard tunnelPrefixes.contains(where: { name.hasPrefix($0) }) else {
+                guard ConnectionRoutePolicy.isVPNTunnelInterfaceName(name) else {
                     continue
                 }
 
@@ -540,7 +554,7 @@ public final class ConnectionManager {
                     if inet_ntop(AF_INET, &addr, &buf, socklen_t(INET_ADDRSTRLEN)) != nil {
                         let ip = String(cString: buf)
                         if !ip.isEmpty && ip != "0.0.0.0" && !ip.hasPrefix("127.") && !ip.hasPrefix("169.254.") {
-                            entries.insert("\(name)=\(ip)")
+                            v4ByName[name, default: []].append(ip)
                         }
                     }
                 } else if family == AF_INET6 {
@@ -551,28 +565,38 @@ public final class ConnectionManager {
                     if inet_ntop(AF_INET6, &addr6, &buf, socklen_t(INET6_ADDRSTRLEN)) != nil {
                         let ip = String(cString: buf).lowercased()
                         if isValidTunnelIPv6(ip) {
-                            entries.insert("\(name)=\(ip)")
+                            v6ByName[name, default: []].append(ip)
                         }
                     }
                 }
             }
         }
 
-        // Cross-check active scoped VPN interfaces registered by NEPacketTunnelProvider / system VPNs.
+        var scopedProxyHasExplicitConfig: [String: Bool] = [:]
         if let proxySettings = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any],
            let scoped = proxySettings["__SCOPED__"] as? [String: Any] {
-            for key in scoped.keys {
+            for (key, value) in scoped {
                 let low = key.lowercased()
-                if tunnelPrefixes.contains(where: { low.hasPrefix($0) }) {
-                    entries.insert("scoped:\(low)")
+                if ConnectionRoutePolicy.isVPNTunnelInterfaceName(low) {
+                    scopedProxyHasExplicitConfig[low] = scopedEntryHasExplicitProxy(value)
                 }
             }
         }
 
-        if entries.isEmpty {
-            return (false, "")
+        let allNames = Set(v4ByName.keys).union(v6ByName.keys)
+        let snapshots = allNames.map { name in
+            ConnectionRoutePolicy.VPNInterfaceSnapshot(
+                name: name,
+                ipv4Addresses: v4ByName[name] ?? [],
+                ipv6Addresses: v6ByName[name] ?? []
+            )
         }
-        return (true, entries.sorted().joined(separator: ","))
+        let result = ConnectionRoutePolicy.evaluateActiveVPNState(
+            interfaces: snapshots,
+            scopedProxyHasExplicitConfig: scopedProxyHasExplicitConfig,
+            pathOtherInterfaceNames: pathOtherInterfaceNames
+        )
+        return (result.active, result.signature)
     }
 
     private func failoverActiveLanRouteIfNeeded() {
@@ -598,13 +622,15 @@ public final class ConnectionManager {
     /// whose split-tunnel subnet route change may not trigger a fresh default-gateway NWPath update).
     @discardableResult
     public func refreshVpnStateIfChanged() -> Bool {
-        applyDetectedVPNState(Self.detectActiveVPNState())
+        let pathOtherNames = Self.extractOtherInterfaceNames(from: pathMonitor.currentPath)
+        return applyDetectedVPNState(Self.detectActiveVPNState(pathOtherInterfaceNames: pathOtherNames))
     }
 
     @discardableResult
     private func refreshVpnStateIfChangedOffMain() async -> Bool {
+        let pathOtherNames = Self.extractOtherInterfaceNames(from: pathMonitor.currentPath)
         let vpnState = await Task.detached(priority: .utility) {
-            ConnectionManager.detectActiveVPNState()
+            ConnectionManager.detectActiveVPNState(pathOtherInterfaceNames: pathOtherNames)
         }.value
         return applyDetectedVPNState(vpnState)
     }
@@ -645,7 +671,8 @@ public final class ConnectionManager {
             // Only fall back to `isExpensive` when neither Wi-Fi nor Ethernet is active (e.g. cellular VPN
             // wrapped as `.other`), so Low Data Mode Wi-Fi / travel-router hotspots are never misclassified as cellular.
             let currentCellular = path.usesInterfaceType(.cellular) || (!currentWifi && path.isExpensive)
-            let vpnState = Self.detectActiveVPNState()
+            let pathOtherNames = Self.extractOtherInterfaceNames(from: path)
+            let vpnState = Self.detectActiveVPNState(pathOtherInterfaceNames: pathOtherNames)
             let gatewaySig = path.gateways.map(\.debugDescription).sorted().joined(separator: ",")
             
             NetworkStatus.shared.isConnected = isSatisfied
@@ -726,7 +753,7 @@ public final class ConnectionManager {
         pathMonitor.start(queue: monitorQueue)
         
         let initialPath = pathMonitor.currentPath
-        let initialVpn = Self.detectActiveVPNState()
+        let initialVpn = Self.detectActiveVPNState(pathOtherInterfaceNames: Self.extractOtherInterfaceNames(from: initialPath))
         NetworkStatus.shared.isVpnActive = initialVpn.active
         self.isVpnActive = initialVpn.active
         self.lastVpnSignature = initialVpn.signature
