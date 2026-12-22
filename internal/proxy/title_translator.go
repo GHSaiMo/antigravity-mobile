@@ -28,7 +28,10 @@ const (
 	maxTitleTranslatorFailBackoffs = 2048
 )
 
-var titleTranslateDebounce = 2 * time.Second
+var (
+	titleTranslateDebounce = 2 * time.Second
+	errTitleTargetNotFound = errors.New("title target trajectory not found")
+)
 
 type titleCandidate struct {
 	CascadeID    string
@@ -1578,6 +1581,7 @@ func (p *Proxy) translateAndApplyCandidatesWithSnapshot(ctx context.Context, can
 	}
 
 	var samples []TranslationLogSample
+	skippedNotFound := 0
 	for i, c := range candidates {
 		if !snap.current(p) {
 			return translated, failed, context.Canceled
@@ -1595,6 +1599,13 @@ func (p *Proxy) translateAndApplyCandidatesWithSnapshot(ctx context.Context, can
 		}
 		applied, err := p.applyTranslatedTitle(ctx, c, newTitle, targetLang, snap)
 		if err != nil {
+			if errors.Is(err, errTitleTargetNotFound) {
+				if snap.current(p) {
+					p.markTitleHandled(c.CascadeID)
+				}
+				skippedNotFound++
+				continue
+			}
 			if !errors.Is(err, context.Canceled) && snap.current(p) {
 				p.markTitleBackoff(c.CascadeID)
 			}
@@ -1648,7 +1659,8 @@ func (p *Proxy) translateAndApplyCandidatesWithSnapshot(ctx context.Context, can
 	})
 	slog.Info("[TitleTranslate] Auto-translate batch processed",
 		"model", primaryModel.ID, "target_lang", targetLang,
-		"candidates", len(candidates), "translated", translated, "failed", failed, "retried", len(retryIndices))
+		"candidates", len(candidates), "translated", translated, "failed", failed,
+		"skipped_not_found", skippedNotFound, "retried", len(retryIndices))
 	return translated, failed, firstErr
 }
 
@@ -1658,6 +1670,25 @@ func (p *Proxy) markTitleBackoff(cascadeID string) {
 	ts.ensureInitLocked()
 	ts.setFailBackoffLocked(cascadeID, time.Now().Add(titleTranslateFailBackoff))
 	ts.mu.Unlock()
+}
+
+func (p *Proxy) markTitleHandled(cascadeID string) {
+	ts := &p.titleTranslator
+	ts.mu.Lock()
+	ts.ensureInitLocked()
+	ts.markHandledLocked(cascadeID)
+	delete(ts.failBackoff, cascadeID)
+	ts.mu.Unlock()
+}
+
+func isTitleTargetNotFoundResponse(statusCode int, body []byte) bool {
+	if statusCode < 400 {
+		return false
+	}
+	if isUpstreamNotFoundResponse(statusCode, body) {
+		return true
+	}
+	return strings.Contains(strings.ToLower(string(body)), "not found on disk")
 }
 
 func (p *Proxy) applyTranslatedTitle(ctx context.Context, cand titleCandidate, translatedTitle, targetLang string, snap translationSnapshot) (bool, error) {
@@ -1724,6 +1755,9 @@ func (p *Proxy) writeUpstreamConversationTitle(ctx context.Context, cascadeID, t
 		return err
 	}
 	if status >= 400 {
+		if isTitleTargetNotFoundResponse(status, raw) {
+			return fmt.Errorf("%w: UpdateConversationAnnotations HTTP %d: %s", errTitleTargetNotFound, status, strings.TrimSpace(string(raw)))
+		}
 		return fmt.Errorf("UpdateConversationAnnotations HTTP %d: %s", status, strings.TrimSpace(string(raw)))
 	}
 	setCachedCascadeTitle(cascadeID, title)
