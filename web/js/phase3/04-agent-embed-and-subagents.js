@@ -1555,7 +1555,7 @@
       if (frame) {
         const isRelay = Boolean(window.__MGY_E2EE__ && typeof window.__MGY_E2EE__.isRelayOrigin === "function" && window.__MGY_E2EE__.isRelayOrigin());
         if (isRelay && safeUrl.startsWith("/gateway/dev-preview/")) {
-          frame.removeAttribute("src");
+          if (typeof frame.removeAttribute === "function") frame.removeAttribute("src");
           frame.srcdoc = `<!doctype html><html><body style="margin:0;background:#0b0e14;color:#94a3b8;font-family:-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;">Loading…</body></html>`;
           fetch(safeUrl, { headers: { Accept: "text/html,*/*;q=0.8" } })
             .then(async (res) => {
@@ -1572,7 +1572,7 @@
               frame.srcdoc = `<!doctype html><html><body style="margin:0;padding:24px;background:#0b0e14;color:#f8fafc;font-family:-apple-system,sans-serif;"><h3>Preview Error</h3><p style="color:#94a3b8;">${escapeHtml(err?.message || "Failed to load")}</p></body></html>`;
             });
         } else {
-          frame.removeAttribute("srcdoc");
+          if (typeof frame.removeAttribute === "function") frame.removeAttribute("srcdoc");
           frame.src = safeUrl;
         }
       }
@@ -1582,7 +1582,7 @@
       const sc = document.getElementById("sheet-sidecar-web");
       const frame = document.getElementById("sidecar-web-frame");
       if (frame) {
-        frame.removeAttribute("srcdoc");
+        if (typeof frame.removeAttribute === "function") frame.removeAttribute("srcdoc");
         frame.src = "about:blank";
       }
       sc?.classList.add("hidden");
