@@ -1,64 +1,57 @@
-> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.9-beta.3`**
+> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.3.9-beta.4`**
 >
 > - **永久测试通道地址**：[`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)（仅面向尝鲜与验证用户，**不会推送给正式版用户**；`mgy update`、正式版 Android 应用内检查更新、Homebrew 与 WinGet 均自动跳过测试版）。
-> - **桌面网关更新至 `v1.3.9-beta.3`**：
+> - **桌面网关更新至 `v1.3.9-beta.4`**：
 >   - 已安装用户：`mgy update --beta`（后续发布 `v1.3.9` 正式版后运行 `mgy update` 即可无缝升回正式版）
 >   - 首次一键安装（macOS / Linux）：`MGY_CHANNEL=beta curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash`
 >   - 首次一键安装（Windows PowerShell）：`$env:MGY_CHANNEL="beta"; irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex`
-> - **自建中继 Docker 镜像（`mgy-relay` 测试通道）**：`ghcr.io/ghsaimo/mgy-relay:beta`（或 `:v1.3.9-beta.3`，多架构 `linux/amd64` + `linux/arm64`，与正式版 `:latest` 完全隔离）。
-> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.9-beta.3.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=103`；测试版自动追踪滚动 Beta，正式版发布后平滑切回正式版）。
-> - **iOS / watchOS 测试与自签安装**（`1.3.9 Build 130`）：
->   - **推荐**：加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（带完整 iOS/watchOS APNs 推送、20 语种 Apple Watch 独立端与灵动岛）；
->   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.9-beta.3-unsigned.ipa`（自签包不含官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。
+> - **自建中继 Docker 镜像（`mgy-relay` 测试通道）**：`ghcr.io/ghsaimo/mgy-relay:beta`（或 `:v1.3.9-beta.4`，多架构 `linux/amd64` + `linux/arm64`，与正式版 `:latest` 完全隔离）。
+> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.9-beta.4.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=104`；测试版自动追踪滚动 Beta，正式版发布后平滑切回正式版）。
+> - **iOS / watchOS 测试与自签安装**（`1.3.9 Build 131`）：
+>   - **推荐**：加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（含零配对 iPhone 伴侣模式、20 语种 Apple Watch 独立端、完整 APNs 推送与灵动岛）；
+>   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.9-beta.4-unsigned.ipa`（自签包不含官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。
 
 ---
 
 ## 🇨🇳 简体中文更新说明
 
-### ✨ `v1.3.9-beta.3` 新增功能与核心升级
+### ✨ `v1.3.9-beta.4` 新增功能与核心升级
 
-- **Localhost 开发预览反向代理与网页元素拾取器（Go / Web / iOS / Android）**：
-  - 网关新增本机开发服务反向代理，支持在手机端直接预览电脑 `localhost` Web 项目；
-  - 开发预览内置 **Web 元素拾取器（Element Picker）**，点选页面 DOM 元素即可一键引用回对话上下文，同步新增 Tasks 标签页控制与 `/browser` 斜杠命令快捷复制。
-- **原生跨段文本自由选中与「引用 / 侧边追问」工具栏（iOS / Android）**：
-  - **iOS**：将 AI 气泡内连续标题、段落与嵌套列表合并为统一 TextKit 1 选中视图，支持零抖动跨段拖拽划词、精确字形命中判定、精简三项浮动菜单（**复制 / 引用 / 侧边追问**）与空白处原生右键菜单（并改用纯 SwiftUI 预览，彻底消除超长滚动气泡离线 `_UITextTiledLayer` 空白瓦片），同时优化换行行内代码胶囊与长文件名防孤立圆点；
-  - **Android**：在原生文本选择工具栏中新增 **引用（Quote）** 与 **侧边追问（Side Question）** 快捷入口，并修复行内 `FocusRequester` 过早触发导致的崩溃。
-- **Antigravity 品牌「M」彩虹弹簧下拉刷新动效（iOS / Android / Web）**：
-  - 全端上线 Antigravity 品牌「M」下拉刷新动效，支持绑定垂直位移的 7 色彩虹弹簧幻影、边缘毛玻璃渐隐、快甩绽放、反重力轻盈离场与 iOS 大标题叠加层，并修复连续快速下拉死锁。
-- **原生有道智云文本翻译 API 支持与机器翻译加固（Go / Web / iOS / Android，Refs #205）**：
-  - 新增有道智云 v3 文本翻译通道（SHA256 签名、`/api` 双并发与 `/v2/api` 批量模式、20 语种映射、411/412 冷却与双密钥脱敏），并在桌面弹窗、Web PWA、iOS 与 Android 统一提供 `AppKey` + `AppSecret` 双栏直配界面；
-  - 透出脱敏后的机器翻译错误详情、加固 Fake-IP / 代理路由，并在上游返回 `404 not_found` 时永久跳过自动标题翻译。
-- **安装包下载支持、64×64 文件图标统一与 Apple Watch 全 20 语种本地化（Go / Web / iOS / watchOS / Android）**：
-  - 支持常见安装包文件下载、对齐裸本地路径白名单、全端统一 64×64 文件类型图标并严格隔离 Android Play 渠道 APK 安装策略；
-  - 完成 iOS Apple Watch 设置页、`MultigravityWatch` 独立表端与 `MultigravityWatchWidgets` 表盘复杂功能的全 20 语种本地化。
+- **Apple Watch 零配对 iPhone 伴侣模式、盲转配对与入口收纳（iOS / watchOS / Go）**：
+  - 新增 **零配对 iPhone 伴侣模式（Zero-Pairing Companion Mode）** 与盲转配对代理（`WatchCompanionProxy`），无需重复扫码即可直接依托已配对 iPhone 体验 Apple Watch 审批、回复与额度查看，同时支持一键切换独立手表直连；
+  - 将 Apple Watch 管理入口规整收纳至「设置 → 已配对主机（Paired Hosts）」下，并加固手表配对交接、E2EE 传输与错误提示，同步降低 Windows ICS 虚拟网段 LAN IP 优先级。
+- **7 款可自定义用户消息气泡配色方案（iOS / Android / Web，Closes #206）**：
+  - 全端在「设置 → 聊天界面」新增 7 套严格校准、自动适配深浅模式的零洋红用户消息气泡配色（经典靛蓝 / 柔和灰 / 静谧蓝 / 雾冰蓝 / 松柏青 / 深松石 / 暖沙色），带内联微缩色块预览，折叠底栏、引用卡、语音气泡、定时任务气泡与斜杠图标均完整适配浅底深字对比度，覆盖全部 20 语种。
+- **统一 SF Symbols Style-C 文件图标与行内对齐（iOS / Android / Web）**：
+  - 全端文件类型图标统一升级为 SF Symbols Style-C 矢量风格并优化行内图文基线对齐。
 
-### 🐛 `v1.3.9-beta.3` 稳定性、选路与传输修复
+### 🐛 `v1.3.9-beta.4` 稳定性、推送与网络修复
 
-- **多直连极速选路、固定 LAN 防覆写与待机原因诊断（iOS / Android）**：
-  - 防止固定 LAN 地址被意外覆写，支持在多条直连通道（如局域网与 Tailscale 子网路由）间自动优选最快路线，并在网络诊断页清晰展示各通道待机原因。
-- **网关重启防额度冻结（Go / Web / iOS / Android）**：
-  - 引入单调递增 `account_epoch` 与客户端重定基线机制，彻底解决网关重启后手机端额度状态冻结不刷新的问题。
-- **中继大流分片写入与 E2EE HTTP/2 错误保留（Go / Android）**：
-  - 对大体积中继流写入实施分片发送、在 EOF 时清理 POST 读超时并完整保留 E2EE HTTP/2 传输层错误信息。
-- **访客外链完整历史流式加载与 CI 卡片时间轴锚定（Go / Web / iOS / Android）**：
-  - 访客外链分享从起点完整流式加载历史对话，不再受 15 条截断限制；
-  - GitHub Actions CI 进度卡片按时间顺序精准锚定在对话时间轴中，并修复 iOS 展开菜单导致列表滚回顶部的问题；
-  - 加固 Web Sidecar 面板 `frame.removeAttribute` 空值保护、替换脆弱墙钟性能断言为确定性校验，并修复 `release.yml` 跳过 `build-ios` 误连带跳过下游任务的问题。
+- **修复重命名触发双数据目录僵尸自驱逐（Go，Fixes #207）**：
+  - 修复 Antigravity 双数据目录环境下对话重命名被误判自驱逐的问题，避免会话意外从列表中消失。
+- **修复卡住的 `RUNNING` 摘要导致推送漏报与 iOS 前台通知误抑制（Go / iOS）**：
+  - 同时间戳/步数下优先以非 `RUNNING` 终态覆盖卡住的运行摘要并停止透传陈旧后台任务计数；Watcher 采信权威轨迹状态并立即愈合摘要缓存；
+  - iOS `willPresent` 严格校验 `UIApplication.applicationState == .active`，消除非活跃态前台横幅误抑制。
+- **消除 iOS 误报 `Wi-Fi / 蜂窝 (VPN)` 检测（iOS）**：
+  - 过滤系统内部 `utun` 与运营商 `ipsec` 接口，消除普通网络被误判为 VPN 路由桶的问题。
+- **Cloudflare Workers CPU 优化与 20 语种文档完善**：
+  - 优化 `mgy-tunnel` 与 `mgy-apns-relay` Worker CPU 占用以适配 Cloudflare Workers Free 10ms 上限，并完善 20 语种 README 核心差异化说明。
 
-### 📋 包含 `v1.3.9-beta.1` ~ `beta.2` 已引入的累计更新（较 `v1.3.8` 正式版）
+### 📋 包含 `v1.3.9-beta.1` ~ `beta.3` 已引入的累计更新（较 `v1.3.8` 正式版）
 
-- **原生独立 Apple Watch（watchOS）伴侣端、WidgetKit 表盘复杂功能与 watchOS APNs 推送（#200）**；
-- **可选「远程优雅停止 Antigravity」控制（#203）**、**官方多架构 `mgy-relay` GHCR Docker 镜像（#204）** 与 **网关级「免打扰时段（Quiet Hours）」**；
-- **超长用户提问 6 行折叠与吸顶收起**、**E2EE 解密限流精准区分与 `Retry-After` 退避**、**HTTPS_PROXY Fake-IP 放行（#202）** 与 **KaTeX 渲染修复（#199）**；
-- **Auto-Compact 阈值自动压缩与冷缓存空闲预压缩**、**内联 GitHub Actions CI 实时进度卡片与完成推送**、**解锁 `/generative_ui`**、**锁屏直接回复单问题 AskQuestion**、**5 分钟 Prompt Cache 倒计时**、**发送按钮长按三态投递覆盖**、**原生 E2EE 回环 Sidecar 浏览器** 与 **Gemini Helium 四端适配**。
+- **Localhost 前端开发预览与网页元素拾取器**、**iOS 跨段自由划词与精简三项菜单（复制 / 引用 / 侧边追问）**、**Android 原生选字栏引用/侧边追问**；
+- **原生有道智云文本翻译 API 支持（#205）**、**安装包直接下载**、**Antigravity 品牌「M」彩虹弹簧下拉刷新**、**多直连延迟择优与固定 LAN 防覆写**、**网关重启额度防冻结**、**大视频 E2EE 分块下载修复** 与 **访客外链完整历史流式加载**；
+- **原生独立 Apple Watch 伴侣端、WidgetKit 表盘复杂功能、20 语种本地化与 watchOS APNs 推送（#200）**；
+- **可选远程优雅停止 Antigravity（#203）**、**官方多架构 `mgy-relay` GHCR Docker 镜像（#204）**、**网关级免打扰时段（Quiet Hours）**、**超长提问 6 行折叠**、**E2EE 解密限流独立诊断** 与 **HTTPS_PROXY Fake-IP 放行（#202）**；
+- **Auto-Compact 阈值自动压缩**、**内联 GitHub Actions CI 进度卡片**、**解锁 `/generative_ui`**、**锁屏直接回复 AskQuestion**、**5 分钟 Prompt Cache 倒计时**、**发送按钮长按三态投递** 与 **Gemini Helium 四端适配**。
 
 ### 📦 全端版本对照
 
-- **桌面/服务端网关 `mgy`**：`1.3.9-beta.3`
-- **自建中继镜像 `mgy-relay`**：`ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.3.9-beta.3`（`linux/amd64` + `linux/arm64`）
-- **Android**：`1.3.9-beta.3`（`versionCode 103`）
-- **iOS / watchOS**：`1.3.9`（Build `130`，`MGYReleaseVersion = 1.3.9-beta.3`，最低支持 iOS 17.0 / watchOS 11.0）
-- **Web / PWA**：Service Worker `v233`
+- **桌面/服务端网关 `mgy`**：`1.3.9-beta.4`
+- **自建中继镜像 `mgy-relay`**：`ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.3.9-beta.4`（`linux/amd64` + `linux/arm64`）
+- **Android**：`1.3.9-beta.4`（`versionCode 104`）
+- **iOS / watchOS**：`1.3.9`（Build `131`，`MGYReleaseVersion = 1.3.9-beta.4`，最低支持 iOS 17.0 / watchOS 11.0）
+- **Web / PWA**：Service Worker `v235`
 
 ---
 
@@ -66,51 +59,43 @@
 
 > - **Permanent Beta Channel**: [`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) — completely isolated from Stable (`/releases/latest`, Homebrew, WinGet, and stable in-app updaters).
 > - **Gateway CLI**: run `mgy update --beta` (run `mgy update` once `v1.3.9` Stable ships to return seamlessly to Stable).
-> - **Self-Hosted Relay Docker Image**: `ghcr.io/ghsaimo/mgy-relay:beta` (or `:v1.3.9-beta.3`, multi-arch `linux/amd64` + `linux/arm64`, isolated from `:latest`).
-> - **Android**: install `Multigravity-v1.3.9-beta.3.apk` below (same private release signing key, `versionCode=103`; beta builds auto-track rolling betas in-app and return to Stable automatically).
-> - **iOS / watchOS (`1.3.9 Build 130`)**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** (includes 20-language standalone Apple Watch app & watchOS APNs), or sideload `Multigravity-v1.3.9-beta.3-unsigned.ipa` below.
+> - **Self-Hosted Relay Docker Image**: `ghcr.io/ghsaimo/mgy-relay:beta` (or `:v1.3.9-beta.4`, multi-arch `linux/amd64` + `linux/arm64`, isolated from `:latest`).
+> - **Android**: install `Multigravity-v1.3.9-beta.4.apk` below (same private release signing key, `versionCode=104`; beta builds auto-track rolling betas in-app and return to Stable automatically).
+> - **iOS / watchOS (`1.3.9 Build 131`)**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** (includes zero-pairing iPhone companion mode, 20-language watchOS app & APNs), or sideload `Multigravity-v1.3.9-beta.4-unsigned.ipa` below.
 
-### ✨ Highlights New in `v1.3.9-beta.3`
+### ✨ Highlights New in `v1.3.9-beta.4`
 
-- **Localhost Dev-Preview Reverse Proxy & Web Element Picker (Go / Web / iOS / Android)**:
-  - Reverse-proxies local `localhost` dev servers through the gateway for live mobile web previews;
-  - Adds an interactive **Web Element Picker** inside dev preview to tap and quote DOM elements directly into chat, plus Tasks tab controls and `/browser` slash command copy.
-- **Native Cross-Paragraph Text Selection & Quote / Side Question Toolbar (iOS / Android)**:
-  - **iOS**: Coalesces contiguous headings, paragraphs, and nested lists in AI bubbles into a single TextKit 1 selectable view with zero height jitter, exact glyph ink hit-testing, a streamlined 3-action floating edit menu (**Copy / Quote / Side Question**), native blank-area `.contextMenu` with pure-SwiftUI preview (eliminating blank offscreen `_UITextTiledLayer` tiles on tall scrolled bubbles), and tightened wrapped inline code pills;
-  - **Android**: Adds **Quote** and **Side Question** (`/btw`) actions directly into the native text selection toolbar and defers inline `FocusRequester` until `BasicTextField` mounts to prevent crashes.
-- **Antigravity Brand "M" Rainbow Spring Pull-to-Refresh (iOS / Android / Web)**:
-  - Introduces the Antigravity brand "M" pull-to-refresh animation bound directly to vertical offset with 7-color spectral phantoms, frosted-edge collapse fade, fast-flick bloom, weightless anti-gravity exit, iOS large-title overlay, and consecutive rapid-pull deadlock prevention.
-- **Native Youdao Cloud Text Translation API & Proxy Hardening (Go / Web / iOS / Android, Refs #205)**:
-  - Adds the Youdao Cloud v3 text translation provider (SHA256 signing, `/api` concurrent & `/v2/api` batch modes, 20-locale target mapping, 411/412 cooldown, dual-secret redaction) with dual-input (`AppKey` + `AppSecret`) config UI across Desktop modal, Web PWA, iOS, and Android;
-  - Surfaces redacted machine-translate errors, hardens Fake-IP/proxy routing, and permanently skips auto-title translation on upstream `404 not_found`.
-- **Installer Downloads, Unified 64×64 File Icons & 20-Language Apple Watch Localization (Go / Web / iOS / watchOS / Android)**:
-  - Enables installer downloads, aligns the bare local path allowlist, unifies 64×64 file icons across clients, and isolates Android Play APK installation policy;
-  - Completes 20-language localization across iOS Apple Watch settings, the standalone `MultigravityWatch` app, and `MultigravityWatchWidgets` complications.
+- **Apple Watch Zero-Pairing iPhone Companion Mode, Blind Pair Proxy & Settings Cleanup (iOS / watchOS / Go)**:
+  - Adds **Zero-Pairing iPhone Companion Mode** and `WatchCompanionProxy` so Apple Watch works out of the box via a paired iPhone without re-scanning QR codes, while preserving standalone direct mode;
+  - Moves the Apple Watch entry cleanly under **Settings → Paired Hosts**, hardens Watch pairing handoff, E2EE transport, and error reporting, and deprioritizes Windows ICS LAN IPs in gateway discovery.
+- **7 Customizable User Message Bubble Color Presets (iOS / Android / Web, Closes #206)**:
+  - Adds 7 calibrated, zero-magenta user bubble presets with automatic light/dark adaptation (**Classic Indigo**, **Soft Gray**, **Calm Blue**, **Mist Blue**, **Pine Sage**, **Deep Teal**, **Warm Sand**) under **Settings → Chat Interface** with inline bubble swatches, full sub-element contrast adaptation, and 20-language localization.
+- **Unified SF Symbols Style-C File Icons & Inline Alignment (iOS / Android / Web)**:
+  - Standardizes file icons across all clients to crisp SF Symbols Style-C vectors with improved inline baseline alignment.
 
-### 🐛 Stability, Routing & Transport Fixes in `v1.3.9-beta.3`
+### 🐛 Stability, Push & Network Fixes in `v1.3.9-beta.4`
 
-- **Fastest Multi-Direct Route Election, Pinned LAN Protection & Standby Diagnostics (iOS / Android)**:
-  - Prevents pinned LAN addresses from being overwritten, automatically elects the fastest multi-direct route (e.g., LAN vs. Tailscale subnet router), and reports clear standby reasons in network diagnostics.
-- **Prevent Quota Freeze Across Gateway Restarts (Go / Web / iOS / Android)**:
-  - Introduces a monotonic `account_epoch` with client re-baselining so quota tracking stays fresh across gateway restarts.
-- **Relay Stream Chunking & E2EE HTTP/2 Error Fidelity (Go / Android)**:
-  - Chunks large relay stream writes, clears POST read deadlines on EOF, and preserves E2EE HTTP/2 transport errors.
-- **Full Guest-Share History & Chronological CI Card Anchoring (Go / Web / iOS / Android)**:
-  - Streams full shared history from the anchor without 15-message truncation;
-  - Anchors GitHub Actions CI cards chronologically in chat timelines and prevents iOS menu scroll resets;
-  - Guards `frame.removeAttribute` in Web sidecar sheets, replaces flaky wall-clock perf assertions with deterministic invariants, and prevents skipped `build-ios` from skipping downstream release jobs.
+- **Prevent Rename-Triggered Zombie Self-Eviction Across Dual Data Dirs (Go, Fixes #207)**:
+  - Fixes false self-eviction when renaming conversations across dual Antigravity data directories.
+- **Reconcile Stuck `RUNNING` Summaries & Guard iOS Foreground Notification Suppression (Go / iOS)**:
+  - Promotes authoritative terminal status over stuck `RUNNING` summaries at equal timestamp/step count, heals summary cache immediately in the Watcher, and requires `UIApplication.applicationState == .active` before suppressing iOS foreground notification banners.
+- **Eliminate False-Positive iOS `(VPN)` Network Detection (iOS)**:
+  - Filters system `utun` and carrier `ipsec` interfaces so normal Wi-Fi/Cellular networks are no longer misclassified into VPN buckets.
+- **Cloudflare Workers CPU Reduction & 20-Language Docs**:
+  - Reduces `mgy-tunnel` and `mgy-apns-relay` CPU usage to fit within the Cloudflare Workers Free 10ms CPU budget, and refreshes 20-language README docs.
 
-### 📋 Cumulative `v1.3.9-beta.1` – `beta.2` Changes Included (Since `v1.3.8` Stable)
+### 📋 Cumulative `v1.3.9-beta.1` – `beta.3` Changes Included (Since `v1.3.8` Stable)
 
-- **Native standalone watchOS companion app, WidgetKit complications & watchOS APNs routing (#200)**;
-- **Opt-in graceful remote Antigravity stop (#203)**, **official multi-arch `mgy-relay` GHCR Docker image (#204)**, and **gateway-level Quiet Hours**;
-- **6-line collapsible long user prompts**, **distinct `e2ee_decrypt_rate_limited` diagnostics with `Retry-After` cooldown**, **HTTPS Fake-IP proxy fix (#202)**, and **KaTeX rendering fix (#199)**;
-- **Auto-Compact threshold & cold-cache idle pre-compaction**, **inline GitHub Actions CI progress cards**, **unlocked `/generative_ui`**, **lock-screen AskQuestion quick reply**, **5-min Prompt Cache countdown**, **long-press 3-state send delivery override**, **native E2EE loopback Sidecar browser**, and **Gemini Helium parity**.
+- **Localhost dev-preview proxy & Web Element Picker**, **iOS cross-paragraph inline text selection with 3-action menu**, and **Android Quote / Side Question text toolbar**;
+- **Native Youdao Cloud translation API (#205)**, **installer downloads**, **Antigravity brand "M" rainbow spring pull-to-refresh**, **fastest multi-direct route election & pinned LAN protection**, **quota anti-freeze across gateway restarts**, **chunked relay stream writes**, and **full guest-share history streaming**;
+- **Native standalone watchOS companion app, WidgetKit complications, 20-language localization & watchOS APNs (#200)**;
+- **Opt-in graceful remote Antigravity stop (#203)**, **official multi-arch `mgy-relay` GHCR Docker image (#204)**, **gateway-level Quiet Hours**, **6-line collapsible long prompts**, **`e2ee_decrypt_rate_limited` diagnostics**, and **HTTPS Fake-IP proxy fix (#202)**;
+- **Auto-Compact threshold & idle pre-compaction**, **inline GitHub Actions CI progress cards**, **`/generative_ui`**, **lock-screen AskQuestion quick reply**, **5-min Prompt Cache countdown**, **3-state send delivery override**, and **Gemini Helium parity**.
 
 ### 📦 Version Alignment
 
-- **Gateway `mgy`**: `1.3.9-beta.3`
-- **Self-Hosted Relay Image**: `ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.3.9-beta.3` (`linux/amd64` + `linux/arm64`)
-- **Android**: `1.3.9-beta.3` (`versionCode 103`)
-- **iOS / watchOS**: `1.3.9` (Build `130`, `MGYReleaseVersion = 1.3.9-beta.3`, iOS 17.0+ / watchOS 11.0+)
-- **Web / PWA**: Service Worker `v233`
+- **Gateway `mgy`**: `1.3.9-beta.4`
+- **Self-Hosted Relay Image**: `ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.3.9-beta.4` (`linux/amd64` + `linux/arm64`)
+- **Android**: `1.3.9-beta.4` (`versionCode 104`)
+- **iOS / watchOS**: `1.3.9` (Build `131`, `MGYReleaseVersion = 1.3.9-beta.4`, iOS 17.0+ / watchOS 11.0+)
+- **Web / PWA**: Service Worker `v235`
