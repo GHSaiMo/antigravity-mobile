@@ -866,3 +866,87 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 var _ io.ReadCloser = (*trackingReadCloser)(nil)
+
+func TestUTF16LenFastPathParity(t *testing.T) {
+	refUTF16Len := func(s string) int {
+		n := 0
+		for _, r := range s {
+			if r > 0xFFFF {
+				n += 2
+			} else {
+				n++
+			}
+		}
+		return n
+	}
+
+	cases := []string{
+		"",
+		"hello world",
+		strings.Repeat("func foo(x int) int { return x + 1 }\n", 100),
+		"你好世界",
+		"ASCII prefix 🔋🚀🎉 mixed with 中文 and emoji 👨‍👩‍👧‍👦!",
+		string([]byte{0xff, 'a', 0xfe, 0x80, 'b', 0xe4, 0xb8, 'c'}),
+		strings.Repeat("a", 255) + "中" + strings.Repeat("b", 100),
+	}
+	for _, s := range cases {
+		if got, want := utf16Len(s), refUTF16Len(s); got != want {
+			t.Errorf("utf16Len(%q) = %d, want %d", s, got, want)
+		}
+	}
+}
+
+func TestFingerprintLiveTranslationsOrderIndependentAndLowAlloc(t *testing.T) {
+	p1 := makeBenchmarkStreamPayload(60, 4)
+	p1.LiveTextTranslations = map[string]string{
+		"focus:1": "正在编译测试",
+		"plan:2":  "验证边界条件",
+		"step:3":  "执行回归检查",
+	}
+	p2 := makeBenchmarkStreamPayload(60, 4)
+	p2.LiveTextTranslations = map[string]string{
+		"step:3":  "执行回归检查",
+		"focus:1": "正在编译测试",
+		"plan:2":  "验证边界条件",
+	}
+	light := computeStepLightHashesIncremental(p1.Steps, nil, 0)
+	fp1 := p1.FingerprintWithStepLightHashes(light)
+	fp2 := p2.FingerprintWithStepLightHashes(light)
+	if fp1 != fp2 {
+		t.Fatalf("expected identical fingerprints for equal LiveTextTranslations maps:\n fp1=%s\n fp2=%s", fp1, fp2)
+	}
+	p2.LiveTextTranslations["plan:2"] = "已修改翻译"
+	if p2.FingerprintWithStepLightHashes(light) == fp1 {
+		t.Fatalf("expected LiveTextTranslations value change to change fingerprint")
+	}
+
+	// Verify FingerprintWithStepLightHashes allocates at most 1 heap object (the returned string)
+	// for typical payloads with precomputed light hashes.
+	plain := makeBenchmarkStreamPayload(500, 15)
+	plainLight := computeStepLightHashesIncremental(plain.Steps, nil, 0)
+	allocs := testing.AllocsPerRun(50, func() {
+		_ = plain.FingerprintWithStepLightHashes(plainLight)
+	})
+	if allocs > 1 {
+		t.Fatalf("expected FingerprintWithStepLightHashes <= 1 alloc/op, got %.1f", allocs)
+	}
+}
+
+func BenchmarkUTF16Len_ASCII4KB(b *testing.B) {
+	s := strings.Repeat("func handleStream(w http.ResponseWriter, r *http.Request) { return }\n", 60)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = utf16Len(s)
+	}
+}
+
+func BenchmarkUTF16Len_MixedUTF8(b *testing.B) {
+	s := strings.Repeat("Hello 世界 🚀 func test() { return 42 }\n", 80)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = utf16Len(s)
+	}
+}
+

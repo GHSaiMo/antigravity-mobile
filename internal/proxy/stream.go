@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -115,32 +114,181 @@ func (p *StreamUpdatePayload) Fingerprint() string {
 
 // FingerprintWithStepLightHashes computes the same signature as Fingerprint() while reusing
 // precomputed per-step light digests (e.g. from trajCache.stepLightHashes) when len(stepLightHashes) == len(p.Steps),
-// avoiding O(N) step struct walks on every WebSocket frame.
+// avoiding O(N) step struct walks on every WebSocket frame and building the fingerprint into a single stack buffer.
 func (p *StreamUpdatePayload) FingerprintWithStepLightHashes(stepLightHashes []uint64) string {
-	piKey := "none"
-	if p.PendingInteraction != nil {
-		piKey = fmt.Sprintf("%s:%d:%s", p.PendingInteraction.Type, p.PendingInteraction.StepIndex, p.PendingInteraction.DefaultOptionID)
-	}
-	queuedKey := fmt.Sprintf("%s:%t:%s:%d", p.DeliveryStrategy, p.ManagedQueueEnabled, p.QueueMode, len(p.QueuedMessages))
-	if len(p.QueuedMessages) > 0 {
-		var qb strings.Builder
-		qb.WriteString(queuedKey)
-		for _, qm := range p.QueuedMessages {
-			qb.WriteString(";")
-			qb.WriteString(qm.ID)
-			qb.WriteString(":")
-			qb.WriteString(fmt.Sprintf("%d:%d", len(qm.Text), len(qm.Media)))
+	var stackBuf [512]byte
+	b := stackBuf[:0]
+
+	b = append(b, p.Status...)
+	b = append(b, ':')
+	b = strconv.AppendBool(b, p.HasError)
+
+	var (
+		hasSteps    = len(p.Steps) > 0
+		contentHash uint64
+		stepsHash   uint64
+	)
+	if hasSteps {
+		last := &p.Steps[len(p.Steps)-1]
+		lastLen := 0
+		if last.PlannerResponse != nil {
+			lastLen += len(last.PlannerResponse.Response) + len(last.PlannerResponse.Thinking)
+			for i := range last.PlannerResponse.ToolCalls {
+				tc := &last.PlannerResponse.ToolCalls[i]
+				lastLen += len(tc.Name) + len(tc.ArgumentsJson) + 1
+			}
 		}
-		queuedKey = qb.String()
-	}
-	tasksKey := fmt.Sprintf("%d", len(p.RunningTasks))
-	if len(p.RunningTasks) > 0 {
-		var tb strings.Builder
-		fmt.Fprintf(&tb, "%d", len(p.RunningTasks))
-		for _, rt := range p.RunningTasks {
-			fmt.Fprintf(&tb, ";%s:%d:%s", rt.ID, rt.StepIndex, rt.ToolSummary)
+		if last.Content != "" {
+			lastLen += len(last.Content)
 		}
-		tasksKey = tb.String()
+		if last.ToolCall != nil {
+			lastLen += len(last.ToolCall.Name) + len(last.ToolCall.ToolSummary) + len(last.ToolCall.ArgumentsJson)
+		}
+		if last.ErrorMessage != nil {
+			lastLen += len(last.ErrorMessage.Error.ShortError) + len(last.ErrorMessage.Error.UserErrorMessage)
+		}
+		// Length alone misses same-length rewrites of the tail step, so also fold in a content hash.
+		if last.PlannerResponse != nil {
+			h := newFNV64()
+			h.str(last.PlannerResponse.Response)
+			h.str(last.PlannerResponse.Thinking)
+			h.str(last.Content)
+			if len(last.PlannerResponse.ToolCalls) > 0 {
+				h.num(len(last.PlannerResponse.ToolCalls))
+				for i := range last.PlannerResponse.ToolCalls {
+					tc := &last.PlannerResponse.ToolCalls[i]
+					h.str(tc.ID)
+					h.str(tc.Name)
+					h.num(len(tc.ArgumentsJson))
+				}
+			}
+			contentHash = uint64(h)
+		} else {
+			contentHash = hashStrings(last.Content)
+		}
+		if len(stepLightHashes) == len(p.Steps) {
+			stepsHash = combineStepLightHashes(stepLightHashes)
+		} else {
+			stepsHash = hashStepsLightSummary(p.Steps)
+		}
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(p.TotalSteps), 10)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(p.StepsOffset), 10)
+		b = append(b, ':')
+		b = strconv.AppendBool(b, p.HasMoreSteps)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(p.TotalTools), 10)
+		b = append(b, ':')
+		b = append(b, last.Type...)
+		b = append(b, ':')
+		b = append(b, last.Status...)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(lastLen), 10)
+	}
+
+	// msgsKey
+	b = append(b, ':')
+	b = strconv.AppendInt(b, int64(p.TotalMessages), 10)
+	b = append(b, ':')
+	b = strconv.AppendInt(b, int64(len(p.TurnOutline)), 10)
+	b = append(b, ':')
+	b = strconv.AppendBool(b, p.IsScheduledTask)
+	if len(p.Messages) > 0 {
+		lastMsg := &p.Messages[len(p.Messages)-1]
+		mh := newFNV64()
+		mh.flag(p.IsScheduledTask)
+		mh.i64(int64(hashMessageItem(lastMsg)))
+		for i := range p.Messages {
+			m := &p.Messages[i]
+			if m.IsScheduledTask {
+				mh.str(m.ID)
+				mh.u8(1)
+			}
+			if m.StepPlan != nil {
+				mh.str(m.ID)
+				hashStepPlanItem(&mh, m.StepPlan)
+			}
+			if m.Workflow != nil {
+				mh.str(m.ID)
+				hashWorkflowItem(&mh, m.Workflow)
+			}
+			if m.Subagent != nil {
+				mh.str(m.ID)
+				hashSubagentItem(&mh, m.Subagent)
+			}
+			if m.VoiceChat != nil {
+				mh.str(m.ID)
+				hashVoiceChatItem(&mh, m.VoiceChat)
+			}
+		}
+		for i := range p.TurnOutline {
+			mh.str(p.TurnOutline[i].Timestamp)
+		}
+		b = append(b, ':')
+		b = append(b, lastMsg.ID...)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(len(lastMsg.Text)), 10)
+		b = append(b, ':')
+		b = strconv.AppendUint(b, uint64(mh), 16)
+	}
+
+	// Attention / proceed flags
+	b = append(b, ':')
+	b = strconv.AppendBool(b, p.CanProceed)
+	b = append(b, ':')
+	b = strconv.AppendBool(b, p.ProceedDismissed)
+	b = append(b, ':')
+	b = strconv.AppendBool(b, p.ErrorDismissed)
+	b = append(b, ':')
+	b = strconv.AppendBool(b, p.InteractionDismissed)
+	b = append(b, ':')
+	b = strconv.AppendBool(b, p.AttentionDismissed)
+	b = append(b, ':')
+	b = strconv.AppendInt(b, p.AttentionRev, 10)
+
+	// piKey
+	b = append(b, ':')
+	if p.PendingInteraction == nil {
+		b = append(b, "none"...)
+	} else {
+		b = append(b, p.PendingInteraction.Type...)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(p.PendingInteraction.StepIndex), 10)
+		b = append(b, ':')
+		b = append(b, p.PendingInteraction.DefaultOptionID...)
+	}
+
+	// queuedKey
+	b = append(b, ':')
+	b = append(b, p.DeliveryStrategy...)
+	b = append(b, ':')
+	b = strconv.AppendBool(b, p.ManagedQueueEnabled)
+	b = append(b, ':')
+	b = append(b, p.QueueMode...)
+	b = append(b, ':')
+	b = strconv.AppendInt(b, int64(len(p.QueuedMessages)), 10)
+	for i := range p.QueuedMessages {
+		qm := &p.QueuedMessages[i]
+		b = append(b, ';')
+		b = append(b, qm.ID...)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(len(qm.Text)), 10)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(len(qm.Media)), 10)
+	}
+
+	// tasksKey
+	b = append(b, ':')
+	b = strconv.AppendInt(b, int64(len(p.RunningTasks)), 10)
+	for i := range p.RunningTasks {
+		rt := &p.RunningTasks[i]
+		b = append(b, ';')
+		b = append(b, rt.ID...)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(rt.StepIndex), 10)
+		b = append(b, ':')
+		b = append(b, rt.ToolSummary...)
 	}
 	if len(p.Subagents) > 0 {
 		sh := newFNV64()
@@ -148,83 +296,120 @@ func (p *StreamUpdatePayload) FingerprintWithStepLightHashes(stepLightHashes []u
 		for i := range p.Subagents {
 			hashSubagentItem(&sh, &p.Subagents[i])
 		}
-		tasksKey = fmt.Sprintf("%s|sa:%x", tasksKey, uint64(sh))
+		b = append(b, "|sa:"...)
+		b = strconv.AppendUint(b, uint64(sh), 16)
 	}
-	if len(p.SideQuestions) > 0 {
-		var sb strings.Builder
-		sb.WriteString(tasksKey)
-		for _, sq := range p.SideQuestions {
-			fmt.Fprintf(&sb, "|sq:%s:%s:%d:%s:%d", sq.CascadeID, sq.Status, sq.ForkStepIndex, sq.AnchorMessageID, len(sq.AnswerPreview))
-		}
-		tasksKey = sb.String()
+	for i := range p.SideQuestions {
+		sq := &p.SideQuestions[i]
+		b = append(b, "|sq:"...)
+		b = append(b, sq.CascadeID...)
+		b = append(b, ':')
+		b = append(b, sq.Status...)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(sq.ForkStepIndex), 10)
+		b = append(b, ':')
+		b = append(b, sq.AnchorMessageID...)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(len(sq.AnswerPreview)), 10)
 	}
 	if p.BranchOrigin != nil {
-		tasksKey += fmt.Sprintf("|bo:%s:%s:%d:%t", p.BranchOrigin.ParentCascadeID, p.BranchOrigin.ParentTitle, p.BranchOrigin.ForkStepIndex, p.BranchOrigin.IsSideQuestion)
+		b = append(b, "|bo:"...)
+		b = append(b, p.BranchOrigin.ParentCascadeID...)
+		b = append(b, ':')
+		b = append(b, p.BranchOrigin.ParentTitle...)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(p.BranchOrigin.ForkStepIndex), 10)
+		b = append(b, ':')
+		b = strconv.AppendBool(b, p.BranchOrigin.IsSideQuestion)
 	}
-	msgsKey := fmt.Sprintf("%d:%d:%t", p.TotalMessages, len(p.TurnOutline), p.IsScheduledTask)
-	if len(p.Messages) > 0 {
-		lastMsg := p.Messages[len(p.Messages)-1]
-		mh := newFNV64()
-		mh.flag(p.IsScheduledTask)
-		mh.i64(int64(hashMessageItem(&lastMsg)))
-		for i := range p.Messages {
-			if p.Messages[i].IsScheduledTask {
-				mh.str(p.Messages[i].ID)
-				mh.u8(1)
-			}
-			if p.Messages[i].StepPlan != nil {
-				mh.str(p.Messages[i].ID)
-				hashStepPlanItem(&mh, p.Messages[i].StepPlan)
-			}
-			if p.Messages[i].Workflow != nil {
-				mh.str(p.Messages[i].ID)
-				hashWorkflowItem(&mh, p.Messages[i].Workflow)
-			}
-			if p.Messages[i].Subagent != nil {
-				mh.str(p.Messages[i].ID)
-				hashSubagentItem(&mh, p.Messages[i].Subagent)
-			}
-			if p.Messages[i].VoiceChat != nil {
-				mh.str(p.Messages[i].ID)
-				hashVoiceChatItem(&mh, p.Messages[i].VoiceChat)
-			}
-		}
-		for i := range p.TurnOutline {
-			mh.str(p.TurnOutline[i].Timestamp)
-		}
-		msgsKey = fmt.Sprintf("%d:%d:%t:%s:%d:%x", p.TotalMessages, len(p.TurnOutline), p.IsScheduledTask, lastMsg.ID, len(lastMsg.Text), uint64(mh))
-	}
-	swarmKey := "none"
+
+	// Models and title
+	b = append(b, ':')
+	b = append(b, p.ActiveModel...)
+	b = append(b, ':')
+	b = append(b, p.DesktopActiveModel...)
+	b = append(b, ':')
+	b = append(b, p.Title...)
+
+	// swarmKey
+	b = append(b, ':')
 	if p.Swarm != nil && p.Swarm.Active {
-		swarmKey = fmt.Sprintf("%s:%d:%d:%d:%d:%s", p.Swarm.CoordinatorID, p.Swarm.WorkingCount, p.Swarm.TotalMembers, p.Swarm.LatestSeq, p.Swarm.AttentionCount, p.Swarm.Phase)
+		b = append(b, p.Swarm.CoordinatorID...)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(p.Swarm.WorkingCount), 10)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(p.Swarm.TotalMembers), 10)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(p.Swarm.LatestSeq), 10)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(p.Swarm.AttentionCount), 10)
+		b = append(b, ':')
+		b = append(b, p.Swarm.Phase...)
+	} else {
+		b = append(b, "none"...)
 	}
-	cmKey := "none"
-	if p.ContextMeter != nil {
-		cmKey = fmt.Sprintf("%d:%d:%d:%.1f:%d:%s:%s:%s:%s:%s:%s:%d:%d:%t:%d",
-			p.ContextMeter.UsedTokens,
-			p.ContextMeter.OutputTokens,
-			p.ContextMeter.CacheReadTokens,
-			p.ContextMeter.TokensPerSecond,
-			p.ContextMeter.CacheMissStreak,
-			p.ContextMeter.CacheStatus,
-			p.ContextMeter.ModelName,
-			p.ContextMeter.RequestedModel,
-			p.ContextMeter.ResponseModel,
-			p.ContextMeter.LastActivityAt,
-			p.ContextMeter.LastModelCallAt,
-			p.ContextMeter.SessionSteps,
-			p.ContextMeter.SessionTotalTokens,
-			p.ContextMeter.Compacted,
-			p.ContextMeter.CheckpointCount,
-		)
+
+	// cmKey
+	b = append(b, ':')
+	if cm := p.ContextMeter; cm != nil {
+		b = strconv.AppendInt(b, cm.UsedTokens, 10)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, cm.OutputTokens, 10)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, cm.CacheReadTokens, 10)
+		b = append(b, ':')
+		b = strconv.AppendFloat(b, cm.TokensPerSecond, 'f', 1, 64)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(cm.CacheMissStreak), 10)
+		b = append(b, ':')
+		b = append(b, cm.CacheStatus...)
+		b = append(b, ':')
+		b = append(b, cm.ModelName...)
+		b = append(b, ':')
+		b = append(b, cm.RequestedModel...)
+		b = append(b, ':')
+		b = append(b, cm.ResponseModel...)
+		b = append(b, ':')
+		b = append(b, cm.LastActivityAt...)
+		b = append(b, ':')
+		b = append(b, cm.LastModelCallAt...)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(cm.SessionSteps), 10)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, cm.SessionTotalTokens, 10)
+		b = append(b, ':')
+		b = strconv.AppendBool(b, cm.Compacted)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(cm.CheckpointCount), 10)
+	} else {
+		b = append(b, "none"...)
 	}
 	if p.SubagentModel != "" {
-		cmKey += "|sam:" + p.SubagentModel
+		b = append(b, "|sam:"...)
+		b = append(b, p.SubagentModel...)
 	}
-	sugKey := fmt.Sprintf("%d:%s:%s", len(p.SuggestedResponses), p.SuggestedResponseSource, strings.Join(p.SuggestedResponses, "|"))
-	tpKey := ""
+
+	// sugKey
+	b = append(b, ':')
+	b = strconv.AppendInt(b, int64(len(p.SuggestedResponses)), 10)
+	b = append(b, ':')
+	b = append(b, p.SuggestedResponseSource...)
+	b = append(b, ':')
+	for i, sr := range p.SuggestedResponses {
+		if i > 0 {
+			b = append(b, '|')
+		}
+		b = append(b, sr...)
+	}
+
+	// tpKey
+	b = append(b, ':')
 	if p.TaskProgress != nil {
-		tpKey = p.TaskProgress.TaskName + ":" + p.TaskProgress.TaskStatus + ":" + p.TaskProgress.TaskSummary
+		b = append(b, p.TaskProgress.TaskName...)
+		b = append(b, ':')
+		b = append(b, p.TaskProgress.TaskStatus...)
+		b = append(b, ':')
+		b = append(b, p.TaskProgress.TaskSummary...)
 	}
 	if p.ActiveFocus != "" || p.ActiveFocusStarted != "" || p.ActivePlan != nil || len(p.LiveTextTranslations) > 0 {
 		ph := newFNV64()
@@ -232,79 +417,51 @@ func (p *StreamUpdatePayload) FingerprintWithStepLightHashes(stepLightHashes []u
 		ph.str(p.ActiveFocusStarted)
 		hashStepPlanItem(&ph, p.ActivePlan)
 		if len(p.LiveTextTranslations) > 0 {
-			keys := make([]string, 0, len(p.LiveTextTranslations))
-			for k := range p.LiveTextTranslations {
-				keys = append(keys, k)
+			// Order-independent commutative mixing avoids allocating & sorting a key slice per frame.
+			var xorSum, addSum uint64
+			for k, v := range p.LiveTextTranslations {
+				eh := newFNV64()
+				eh.str(k)
+				eh.str(v)
+				ev := uint64(eh)
+				xorSum ^= ev
+				addSum += ev
 			}
-			sort.Strings(keys)
-			ph.num(len(keys))
-			for _, k := range keys {
-				ph.str(k)
-				ph.str(p.LiveTextTranslations[k])
-			}
+			ph.num(len(p.LiveTextTranslations))
+			ph.i64(int64(xorSum))
+			ph.i64(int64(addSum))
 		}
-		tpKey += fmt.Sprintf("|%x", uint64(ph))
+		b = append(b, '|')
+		b = strconv.AppendUint(b, uint64(ph), 16)
 	}
 	if p.GuestShare != nil {
-		tpKey += fmt.Sprintf("|gs:%s:%s:%s:%s:%d:%d:%d",
-			p.GuestShare.ShareID,
-			p.GuestShare.Status,
-			p.GuestShare.Mode,
-			p.GuestShare.PermissionMode,
-			p.GuestShare.FromStepIndex,
-			p.GuestShare.GuestTurnCount,
-			p.GuestShare.ActiveConns,
-		)
+		b = append(b, "|gs:"...)
+		b = append(b, p.GuestShare.ShareID...)
+		b = append(b, ':')
+		b = append(b, p.GuestShare.Status...)
+		b = append(b, ':')
+		b = append(b, p.GuestShare.Mode...)
+		b = append(b, ':')
+		b = append(b, p.GuestShare.PermissionMode...)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(p.GuestShare.FromStepIndex), 10)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(p.GuestShare.GuestTurnCount), 10)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(p.GuestShare.ActiveConns), 10)
 	}
 	if len(p.CIRuns) > 0 {
-		tpKey += "|ci:" + ciRunsSliceFingerprint(p.CIRuns)
+		b = append(b, "|ci:"...)
+		b = append(b, ciRunsSliceFingerprint(p.CIRuns)...)
 	}
-	if len(p.Steps) == 0 {
-		return fmt.Sprintf("%s:%t:%s:%t:%t:%t:%t:%t:%d:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s", p.Status, p.HasError, msgsKey, p.CanProceed, p.ProceedDismissed, p.ErrorDismissed, p.InteractionDismissed, p.AttentionDismissed, p.AttentionRev, piKey, queuedKey, tasksKey, p.ActiveModel, p.DesktopActiveModel, p.Title, swarmKey, cmKey, sugKey, tpKey)
+
+	if hasSteps {
+		b = append(b, ':')
+		b = strconv.AppendUint(b, contentHash, 16)
+		b = append(b, ':')
+		b = strconv.AppendUint(b, stepsHash, 16)
 	}
-	last := p.Steps[len(p.Steps)-1]
-	lastLen := 0
-	if last.PlannerResponse != nil {
-		lastLen += len(last.PlannerResponse.Response) + len(last.PlannerResponse.Thinking)
-		for _, tc := range last.PlannerResponse.ToolCalls {
-			lastLen += len(tc.Name) + len(tc.ArgumentsJson) + 1
-		}
-	}
-	if last.Content != "" {
-		lastLen += len(last.Content)
-	}
-	if last.ToolCall != nil {
-		lastLen += len(last.ToolCall.Name) + len(last.ToolCall.ToolSummary) + len(last.ToolCall.ArgumentsJson)
-	}
-	if last.ErrorMessage != nil {
-		lastLen += len(last.ErrorMessage.Error.ShortError) + len(last.ErrorMessage.Error.UserErrorMessage)
-	}
-	// Length alone misses same-length rewrites of the tail step, so also fold in a content hash.
-	var contentHash uint64
-	if last.PlannerResponse != nil {
-		h := newFNV64()
-		h.str(last.PlannerResponse.Response)
-		h.str(last.PlannerResponse.Thinking)
-		h.str(last.Content)
-		if len(last.PlannerResponse.ToolCalls) > 0 {
-			h.num(len(last.PlannerResponse.ToolCalls))
-			for _, tc := range last.PlannerResponse.ToolCalls {
-				h.str(tc.ID)
-				h.str(tc.Name)
-				h.num(len(tc.ArgumentsJson))
-			}
-		}
-		contentHash = uint64(h)
-	} else {
-		contentHash = hashStrings(last.Content)
-	}
-	var stepsHash uint64
-	if len(stepLightHashes) == len(p.Steps) {
-		stepsHash = combineStepLightHashes(stepLightHashes)
-	} else {
-		stepsHash = hashStepsLightSummary(p.Steps)
-	}
-	return fmt.Sprintf("%s:%t:%d:%d:%t:%d:%s:%s:%d:%s:%t:%t:%t:%t:%t:%d:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%x:%x", p.Status, p.HasError, p.TotalSteps, p.StepsOffset, p.HasMoreSteps, p.TotalTools, last.Type, last.Status, lastLen, msgsKey, p.CanProceed, p.ProceedDismissed, p.ErrorDismissed, p.InteractionDismissed, p.AttentionDismissed, p.AttentionRev, piKey, queuedKey, tasksKey, p.ActiveModel, p.DesktopActiveModel, p.Title, swarmKey, cmKey, sugKey, tpKey, contentHash, stepsHash)
+	return string(b)
 }
 
 // hashStepLight computes a fast, allocation-free, position-independent per-step light digest
@@ -390,14 +547,19 @@ func hashStepLight(s *TrajectoryStep) uint64 {
 	return uint64(h)
 }
 
+const stepLightMixMul uint64 = 0x9e3779b97f4a7c15
+
+func mixStepLightDigest(acc uint64, idx int, stepHash uint64) uint64 {
+	acc ^= stepHash + stepLightMixMul + uint64(idx)*fnvPrime64 + (acc << 6) + (acc >> 2)
+	return acc * fnvPrime64
+}
+
 func combineStepLightHashes(hashes []uint64) uint64 {
-	h := newFNV64()
-	h.num(len(hashes))
+	acc := (fnvOffset64 ^ uint64(len(hashes))) * fnvPrime64
 	for i, v := range hashes {
-		h.num(i)
-		h.i64(int64(v))
+		acc = mixStepLightDigest(acc, i, v)
 	}
-	return uint64(h)
+	return acc
 }
 
 func computeStepHashesIncremental(steps []TrajectoryStep, prevHashes []uint64, reusePrefix int) []uint64 {
@@ -480,13 +642,11 @@ func cachedStepHashesForTrajectory(raw *upstreamTrajectoryResp) []uint64 {
 // (index + type + status + interaction presence + output/content lengths) so mutations in
 // earlier steps[0..n-2] (parallel tools, background tasks, subagent calls) are always detected.
 func hashStepsLightSummary(steps []TrajectoryStep) uint64 {
-	h := newFNV64()
-	h.num(len(steps))
+	acc := (fnvOffset64 ^ uint64(len(steps))) * fnvPrime64
 	for i := range steps {
-		h.num(i)
-		h.i64(int64(hashStepLight(&steps[i])))
+		acc = mixStepLightDigest(acc, i, hashStepLight(&steps[i]))
 	}
-	return uint64(h)
+	return acc
 }
 
 // rawTrajectorySignature computes a lightweight fingerprint of the raw upstream response
@@ -509,28 +669,44 @@ func rawTrajectorySignature(raw *upstreamTrajectoryResp) string {
 	lastPamID := ""
 	lastPamLen := 0
 	if pamCount > 0 {
-		lastPam := raw.PendingAgentMessages[pamCount-1]
+		lastPam := &raw.PendingAgentMessages[pamCount-1]
 		lastPamID = lastPam.ID
 		lastPamLen = len(lastPam.Content)
 	}
 
+	var stackBuf [256]byte
+	b := stackBuf[:0]
 	if n == 0 {
-		return fmt.Sprintf("%s:%d:%s:%d:%s:%d", raw.Status, n, title, pamCount, lastPamID, lastPamLen)
+		b = append(b, raw.Status...)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, 0, 10)
+		b = append(b, ':')
+		b = append(b, title...)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(pamCount), 10)
+		b = append(b, ':')
+		b = append(b, lastPamID...)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(lastPamLen), 10)
+		return string(b)
 	}
 
-	var allStepsHash uint64
+	var cachedLightHashes []uint64
 	if cid := raw.Trajectory.CascadeID; cid != "" {
 		defaultTrajCache.trajCacheMu.RLock()
 		if cached, ok := defaultTrajCache.trajCache[cid]; ok && cached != nil && cached.data == raw && len(cached.stepLightHashes) == n {
-			allStepsHash = combineStepLightHashes(cached.stepLightHashes)
+			cachedLightHashes = cached.stepLightHashes
 		}
 		defaultTrajCache.trajCacheMu.RUnlock()
 	}
-	if allStepsHash == 0 {
+	var allStepsHash uint64
+	if len(cachedLightHashes) == n {
+		allStepsHash = combineStepLightHashes(cachedLightHashes)
+	} else {
 		allStepsHash = hashStepsLightSummary(steps)
 	}
-	last := steps[n-1]
-	hasPI := (last.RequestedInteraction != nil)
+	last := &steps[n-1]
+	hasPI := last.RequestedInteraction != nil
 
 	var contentHash uint64
 	if last.PlannerResponse != nil {
@@ -540,7 +716,8 @@ func rawTrajectorySignature(raw *upstreamTrajectoryResp) string {
 		h.str(last.Content)
 		if len(last.PlannerResponse.ToolCalls) > 0 {
 			h.num(len(last.PlannerResponse.ToolCalls))
-			for _, tc := range last.PlannerResponse.ToolCalls {
+			for i := range last.PlannerResponse.ToolCalls {
+				tc := &last.PlannerResponse.ToolCalls[i]
 				h.str(tc.ID)
 				h.str(tc.Name)
 				h.num(len(tc.ArgumentsJson))
@@ -553,8 +730,28 @@ func rawTrajectorySignature(raw *upstreamTrajectoryResp) string {
 	} else {
 		contentHash = hashStrings(last.Content)
 	}
-	return fmt.Sprintf("%s:%d:%s:%s:%x:%t:%s:%d:%s:%d:%x",
-		raw.Status, n, last.Type, last.Status, allStepsHash, hasPI, title, pamCount, lastPamID, lastPamLen, contentHash)
+	b = append(b, raw.Status...)
+	b = append(b, ':')
+	b = strconv.AppendInt(b, int64(n), 10)
+	b = append(b, ':')
+	b = append(b, last.Type...)
+	b = append(b, ':')
+	b = append(b, last.Status...)
+	b = append(b, ':')
+	b = strconv.AppendUint(b, allStepsHash, 16)
+	b = append(b, ':')
+	b = strconv.AppendBool(b, hasPI)
+	b = append(b, ':')
+	b = append(b, title...)
+	b = append(b, ':')
+	b = strconv.AppendInt(b, int64(pamCount), 10)
+	b = append(b, ':')
+	b = append(b, lastPamID...)
+	b = append(b, ':')
+	b = strconv.AppendInt(b, int64(lastPamLen), 10)
+	b = append(b, ':')
+	b = strconv.AppendUint(b, contentHash, 16)
+	return string(b)
 }
 
 // HandleCascadeStream serves a WebSocket connection for continuous real-time trajectory updates.
