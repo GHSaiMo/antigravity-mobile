@@ -270,6 +270,13 @@ extension MessageBubbleView {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
 
+        let previewMaxWidth: CGFloat = {
+            if let avail = markdownAvailableWidth, avail.isFinite, avail > 0 {
+                return avail + 28
+            }
+            return min(520, max(240, UIScreen.main.bounds.width - 72))
+        }()
+
         return coreBubble
             .background(
                 Color(uiColor: .secondarySystemBackground)
@@ -376,7 +383,65 @@ extension MessageBubbleView {
                         }
                     }
                 }
+            } preview: {
+                // Render a clean pure-SwiftUI-Text preview (`inlineSelectionEnabled = false`) on demand
+                // so tall bubbles whose top scrolled offscreen never exhibit blank `_UITextTiledLayer` tiles.
+                agentContextMenuPreview(maxWidth: previewMaxWidth)
+                    .environment(\.colorScheme, colorScheme)
             }
+    }
+
+    @ViewBuilder
+    private func agentContextMenuPreview(maxWidth: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let think = message.thinking?.trimmingCharacters(in: .whitespacesAndNewlines), !think.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: "brain.head.profile")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.indigo)
+                    Text(
+                        DesktopToolSummaryFormatter.shortThinkingDuration(message.thinkingDuration)
+                            .map { String(localized: "已深度思考 · \($0)") }
+                            ?? String(localized: "已深度思考")
+                    )
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundColor(.secondary)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color.indigo.opacity(0.08))
+                .clipShape(Capsule())
+            }
+
+            if !message.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                MarkdownContentView(content: displayedAgentContent, isStreaming: false)
+                    .environment(\.inlineSelectionEnabled, false)
+                    .environment(\.markdownAvailableWidth, max(120, maxWidth - 28))
+            }
+
+            if fallbackAgentImageURLs.count == 1, let url = URL(string: fallbackAgentImageURLs[0]) {
+                agentAsyncImageBubble(for: url, gallery: fallbackAgentGalleryItems, index: 0)
+            } else if fallbackAgentImageURLs.count > 1 {
+                agentMultiImageRow
+            }
+
+            if !message.artifacts.isEmpty {
+                VStack(spacing: 8) {
+                    ForEach(message.artifacts, id: \.uri) { artifact in
+                        ArtifactPreviewCardView(artifact: artifact)
+                    }
+                }
+                .padding(.top, 2)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: maxWidth, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxHeight: 420, alignment: .topLeading)
+        .clipped()
+        .background(Color(uiColor: .secondarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
     
     /// Image URLs attached to the agent message that are not already rendered

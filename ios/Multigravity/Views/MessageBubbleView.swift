@@ -38,6 +38,8 @@ public struct MessageBubbleView: View {
     @Environment(\.openURL) var openURL
     @Environment(\.isShareExport) var isShareExport
     @Environment(\.currentCascadeId) var currentCascadeId
+    @Environment(\.colorScheme) var colorScheme
+    @Environment(\.markdownAvailableWidth) var markdownAvailableWidth
     public let message: ChatMessage
     public let isActiveToolBatch: Bool
     public let isActivePlan: Bool
