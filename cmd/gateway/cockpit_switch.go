@@ -296,6 +296,32 @@ func classifyCockpitSwitchError(uiLang string, err error) (status int, code stri
 			"Selepas dilancarkan semula, Antigravity masih log masuk ke akaun sebelumnya. Keluar sepenuhnya daripada Antigravity dan semua proses latar belakang pada komputer anda, kemudian cuba lagi.",
 		)
 
+	case errors.Is(err, cockpit.ErrSwitchReauthRequired):
+		backendName := cockpit.ActiveAccountBackendDisplayName()
+		return http.StatusConflict, "ACCOUNT_REAUTH_REQUIRED", strings.ReplaceAll(i18n.T20For(
+			uiLang,
+			"切号重启后电脑端 Antigravity 停留在登录页，需要在电脑上确认登录（或在 Cockpit Tools 中重新授权该账号）后重试",
+			"切號重啟後電腦端 Antigravity 停留在登入頁，需要在電腦上確認登入（或在 Cockpit Tools 中重新授權該帳號）後重試",
+			"Antigravity opened on the sign-in screen after switching accounts. Sign in on your computer (or re-authorize this account in Cockpit Tools) and retry.",
+			"アカウント切替後の再起動で Antigravity がログイン画面のままになっています。PC でサインインを確認するか、Cockpit Tools で該当アカウントを再認証してから再試行してください。",
+			"Hesap değiştirme sonrasında Antigravity oturum açma ekranında kaldı. Bilgisayarınızda oturum açmayı onaylayın (veya bu hesabı Cockpit Tools içinde yeniden yetkilendirin) ve tekrar deneyin.",
+			"Sau khi chuyển tài khoản, Antigravity dừng ở màn hình đăng nhập. Hãy xác nhận đăng nhập trên máy tính (hoặc cấp quyền lại cho tài khoản này trong Cockpit Tools) rồi thử lại.",
+			"계정 전환 후 재시작된 Antigravity가 로그인 화면에 머물러 있습니다. 컴퓨터에서 로그인을 완료하거나 Cockpit Tools에서 해당 계정을 다시 인증한 뒤 재시도해 주세요.",
+			"O Antigravity abriu na tela de login após a troca de conta. Confirme o login no computador (ou reautorize esta conta no Cockpit Tools) e tente novamente.",
+			"После переключения аккаунта Antigravity открылся на экране входа. Подтвердите вход на компьютере (или повторно авторизуйте этот аккаунт в Cockpit Tools) и повторите попытку.",
+			"Antigravity se abrió en la pantalla de inicio de sesión tras cambiar de cuenta. Inicia sesión en tu equipo (o vuelve a autorizar esta cuenta en Cockpit Tools) y reintenta.",
+			"Antigravity wurde nach dem Kontowechsel auf dem Anmeldebildschirm geöffnet. Melde dich auf deinem Computer an (oder autorisiere das Konto in Cockpit Tools erneut) und versuche es wieder.",
+			"Antigravity s'est ouvert sur l'écran de connexion après le changement de compte. Connectez-vous sur votre ordinateur (ou réautorisez ce compte dans Cockpit Tools) puis réessayez.",
+			"Antigravity terbuka di layar masuk setelah beralih akun. Konfirmasi masuk di komputer Anda (atau otorisasi ulang akun ini di Cockpit Tools) lalu coba lagi.",
+			"Antigravity เปิดขึ้นที่หน้าลงชื่อเข้าใช้หลังจากสลับบัญชี กรุณายืนยันการลงชื่อเข้าใช้บนคอมพิวเตอร์ของคุณ (หรืออนุญาตบัญชีนี้ใหม่ใน Cockpit Tools) แล้วลองอีกครั้ง",
+			"Antigravity si è aperto nella schermata di accesso dopo il cambio account. Conferma l'accesso sul computer (o riautorizza questo account in Cockpit Tools) e riprova.",
+			"Po przełączeniu konta Antigravity otworzyło się na ekranie logowania. Potwierdź logowanie na komputerze (lub ponownie autoryzuj to konto w Cockpit Tools) i spróbuj ponownie.",
+			"فُتح Antigravity على شاشة تسجيل الدخول بعد تبديل الحساب. سجّل الدخول على حاسوبك (أو أعد تفويض هذا الحساب في Cockpit Tools) ثم أعد المحاولة.",
+			"Після перемикання облікового запису Antigravity відкрився на екрані входу. Підтвердьте вхід на комп'ютері (або повторно авторизуйте цей обліковий запис у Cockpit Tools) і повторіть спробу.",
+			"Antigravity נפתח במסך ההתחברות לאחר החלפת החשבון. התחבר במחשב שלך (או אשר מחדש חשבון זה ב-Cockpit Tools) ונסה שוב.",
+			"Antigravity dibuka pada skrin log masuk selepas menukar akaun. Sahkan log masuk pada komputer anda (atau beri kebenaran semula untuk akaun ini dalam Cockpit Tools) kemudian cuba lagi.",
+		), "Cockpit Tools", backendName)
+
 	case errors.Is(err, cockpit.ErrSwitchKeychainWriteFailed):
 		return http.StatusInternalServerError, "KEYCHAIN_WRITE_FAILED", i18n.T20For(
 			uiLang,

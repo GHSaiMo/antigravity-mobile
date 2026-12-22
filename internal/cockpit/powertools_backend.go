@@ -294,6 +294,12 @@ func switchAccountViaPowerTools(accountID string) error {
 
 	live, waitErr := waitLiveUserEmailFn(30 * time.Second)
 	if waitErr != nil {
+		if errors.Is(waitErr, ErrSwitchReauthRequired) || errors.Is(waitErr, ErrNoSignedInUser) {
+			invalidateLanguageServerCache()
+			BumpAccountEpoch()
+			InvalidateQuotaCache()
+			return fmt.Errorf("%w: Antigravity relaunched unauthenticated for %s", ErrSwitchReauthRequired, logx.MaskEmail(target.Email))
+		}
 		slog.Warn("[PowerTools] GetUserStatus timed out after relaunch; live account verification pending", "want", logx.MaskEmail(target.Email), "err", waitErr)
 		invalidateLanguageServerCache()
 		BumpAccountEpoch()

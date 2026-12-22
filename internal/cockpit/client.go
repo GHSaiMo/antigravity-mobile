@@ -82,12 +82,17 @@ type accountsWithTokensPayload struct {
 }
 
 type cockpitAccountToken struct {
-	ID           string `json:"id"`
-	Email        string `json:"email"`
-	AccessToken  string `json:"access_token"`
-	RefreshToken string `json:"refresh_token"`
-	ExpiresAt    int64  `json:"expires_at"`
-	IsGCPToS     *bool  `json:"is_gcp_tos,omitempty"`
+	ID             string   `json:"id"`
+	Email          string   `json:"email"`
+	AccessToken    string   `json:"access_token"`
+	RefreshToken   string   `json:"refresh_token"`
+	IDToken        string   `json:"id_token,omitempty"`
+	ExpiresAt      int64    `json:"expires_at"`
+	IsGCPToS       *bool    `json:"is_gcp_tos,omitempty"`
+	OAuthClientKey string   `json:"oauth_client_key,omitempty"`
+	GrantedScopes  []string `json:"granted_scopes,omitempty"`
+	Scope          string   `json:"scope,omitempty"`
+	Unified        bool     `json:"unified,omitempty"`
 }
 
 // ReadRawCockpitServerInfo reads server.json directly without performing port probing or recursion.
@@ -403,6 +408,7 @@ func fetchAccountOAuth(accountID string) (*parsedOAuth, error) {
 		if freshTok.IsGCPToS != nil {
 			isGCP = *freshTok.IsGCPToS
 		}
+		authMeta := classifyCockpitTokenAuth(freshTok.OAuthClientKey, freshTok.IDToken, freshTok.IsGCPToS, freshTok.GrantedScopes, false)
 		return &parsedOAuth{
 			AccessToken:  freshTok.AccessToken,
 			RefreshToken: freshTok.RefreshToken,
@@ -411,6 +417,9 @@ func fetchAccountOAuth(accountID string) (*parsedOAuth, error) {
 			Expiry:       exp,
 			ExpiresIn:    freshTok.ExpiresIn,
 			IsGCPToS:     &isGCP,
+			AuthMethod:   authMeta.AuthMethod,
+			Scope:        authMeta.Scope,
+			Unified:      authMeta.Unified,
 		}, nil
 	}
 
@@ -472,12 +481,21 @@ func fetchAccountOAuth(accountID string) (*parsedOAuth, error) {
 				v := *acc.IsGCPToS
 				isGCP = &v
 			}
+			scopes := acc.GrantedScopes
+			if len(scopes) == 0 && strings.TrimSpace(acc.Scope) != "" {
+				scopes = strings.Fields(acc.Scope)
+			}
+			authMeta := classifyCockpitTokenAuth(acc.OAuthClientKey, acc.IDToken, isGCP, scopes, acc.Unified)
 			return &parsedOAuth{
 				AccessToken:  acc.AccessToken,
 				RefreshToken: acc.RefreshToken,
+				IDToken:      acc.IDToken,
 				Email:        strings.ToLower(strings.TrimSpace(acc.Email)),
 				Expiry:       exp,
 				IsGCPToS:     isGCP,
+				AuthMethod:   authMeta.AuthMethod,
+				Scope:        authMeta.Scope,
+				Unified:      authMeta.Unified,
 			}, nil
 		}
 		return nil, fmt.Errorf("account %s not in cockpit token list", accountID)

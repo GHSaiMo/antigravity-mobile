@@ -38,15 +38,17 @@ type EncryptedAccountEnvelope struct {
 
 // CockpitTokenData holds OAuth token information for an account.
 type CockpitTokenData struct {
-	AccessToken     string `json:"access_token"`
-	RefreshToken    string `json:"refresh_token"`
-	IDToken         string `json:"id_token,omitempty"`
-	ExpiryTimestamp int64  `json:"expiry_timestamp"`
-	ExpiresIn       int64  `json:"expires_in,omitempty"`
-	TokenType       string `json:"token_type,omitempty"`
-	OAuthClientKey  string `json:"oauth_client_key,omitempty"`
-	IsGCPToS        *bool  `json:"is_gcp_tos,omitempty"`
-	ProjectID       string `json:"project_id,omitempty"`
+	AccessToken     string   `json:"access_token"`
+	RefreshToken    string   `json:"refresh_token"`
+	IDToken         string   `json:"id_token,omitempty"`
+	ExpiryTimestamp int64    `json:"expiry_timestamp"`
+	ExpiresIn       int64    `json:"expires_in,omitempty"`
+	TokenType       string   `json:"token_type,omitempty"`
+	OAuthClientKey  string   `json:"oauth_client_key,omitempty"`
+	IsGCPToS        *bool    `json:"is_gcp_tos,omitempty"`
+	ProjectID       string   `json:"project_id,omitempty"`
+	GrantedScopes   []string `json:"granted_scopes,omitempty"`
+	SessionID       string   `json:"session_id,omitempty"`
 }
 
 // CockpitAccountDetail represents the full decrypted account document stored in ~/.antigravity_cockpit/accounts/<id>.json.

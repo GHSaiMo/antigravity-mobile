@@ -206,12 +206,13 @@ func extractPowerToolsCredentialMetaDepth(raw []byte, depth int, outerEmail stri
 		}
 	}
 
-	var accessToken, refreshToken string
+	var accessToken, refreshToken, tokenScope string
 	var expiry time.Time
 	var expiresIn int64
 	if tokenMap != nil {
 		accessToken, _ = tokenMap["access_token"].(string)
 		refreshToken, _ = tokenMap["refresh_token"].(string)
+		tokenScope, _ = tokenMap["scope"].(string)
 		if expStr, ok := tokenMap["expiry"].(string); ok {
 			expiry = parseFlexibleExpiry(expStr)
 		}
@@ -228,6 +229,7 @@ func extractPowerToolsCredentialMetaDepth(raw []byte, depth int, outerEmail stri
 
 	refreshHash := powerToolsRefreshHash(refreshToken)
 	unified, _ := parsed["unified"].(bool)
+	authMethod, _ := parsed["auth_method"].(string)
 
 	var oauth *parsedOAuth
 	if strings.TrimSpace(accessToken) != "" || strings.TrimSpace(refreshToken) != "" {
@@ -254,6 +256,8 @@ func extractPowerToolsCredentialMetaDepth(raw []byte, depth int, outerEmail stri
 			Email:        email,
 			Expiry:       exp,
 			ExpiresIn:    expiresIn,
+			AuthMethod:   strings.TrimSpace(authMethod),
+			Scope:        strings.TrimSpace(tokenScope),
 			Unified:      unified,
 		}
 	}
@@ -548,12 +552,10 @@ func deleteLinuxSecretTool(service, username string) error {
 	return fmt.Errorf("secret-tool clear failed (exit %d)", res.ExitCode)
 }
 
-// clearWindowsCredentialUserScope removes <userData>/credential-user-scope on Windows when it is
-// a regular file, matching agy-powertools' relaunch-worker cleanup to avoid stale user scope caches.
-func clearWindowsCredentialUserScope() {
-	if runtime.GOOS != "windows" {
-		return
-	}
+// clearAntigravityCredentialUserScope removes <userData>/credential-user-scope across all OSes
+// when it is a regular file, matching agy-powertools and Cockpit Tools cleanup to avoid stale
+// user scope caches after switching accounts (Antigravity 2.41+ writes this file on macOS too).
+func clearAntigravityCredentialUserScope() {
 	for _, dir := range antigravityUserDataDirs() {
 		scopePath := filepath.Join(dir, "credential-user-scope")
 		fi, err := os.Lstat(scopePath)
@@ -562,6 +564,11 @@ func clearWindowsCredentialUserScope() {
 		}
 		_ = os.Remove(scopePath)
 	}
+}
+
+// clearWindowsCredentialUserScope is retained as a helper alias delegating to cross-platform cleanup.
+func clearWindowsCredentialUserScope() {
+	clearAntigravityCredentialUserScope()
 }
 
 // clearStandaloneJetskiOAuthFile removes ~/.gemini/jetski-standalone-oauth-token if it is a

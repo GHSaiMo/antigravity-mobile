@@ -203,46 +203,86 @@ func TestBuildGeminiKeychainSecretIncludesEmailAndCapsWindowsSize(t *testing.T) 
 	tok := &parsedOAuth{
 		AccessToken:  "ya29.test-access",
 		RefreshToken: "1//test-refresh",
+		IDToken:      "eyJhbGciOiJSUzI1NiJ9.eyJlbWFpbCI6InVzZXJAZXhhbXBsZS5jb20ifQ.sig",
 		Email:        "User@Example.com",
 		Expiry:       time.Now().Add(45 * time.Minute),
+		AuthMethod:   "consumer",
 	}
 
-	secret, err := buildGeminiKeychainSecret(tok, windowsCredMaxBlobSize)
+	// macOS uses go-keyring's macOS-only base64 envelope prefix.
+	darwinSecret, err := buildGeminiKeychainSecretForOS("darwin", tok, 0)
 	if err != nil {
-		t.Fatalf("buildGeminiKeychainSecret() error = %v", err)
+		t.Fatalf("buildGeminiKeychainSecretForOS(darwin) error = %v", err)
 	}
-	if !strings.HasPrefix(secret, "go-keyring-base64:") {
-		t.Fatalf("missing go-keyring-base64 prefix: %q", secret)
+	if !strings.HasPrefix(darwinSecret, "go-keyring-base64:") {
+		t.Fatalf("darwin missing go-keyring-base64 prefix: %q", darwinSecret)
 	}
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(secret, "go-keyring-base64:"))
+	rawDarwin, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(darwinSecret, "go-keyring-base64:"))
 	if err != nil {
-		t.Fatalf("base64 decode: %v", err)
+		t.Fatalf("darwin base64 decode: %v", err)
 	}
 	var doc map[string]any
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatalf("json unmarshal: %v", err)
+	if err := json.Unmarshal(rawDarwin, &doc); err != nil {
+		t.Fatalf("darwin json unmarshal: %v", err)
 	}
-	if doc["id_token_email"] != "user@example.com" {
-		t.Fatalf("id_token_email = %v, want user@example.com", doc["id_token_email"])
-	}
-	if doc["auth_method"] != "consumer" {
-		t.Fatalf("auth_method = %v, want consumer", doc["auth_method"])
-	}
-	tokObj, _ := doc["token"].(map[string]any)
-	if tokObj == nil || tokObj["access_token"] != "ya29.test-access" || tokObj["refresh_token"] != "1//test-refresh" {
-		t.Fatalf("unexpected token object: %+v", tokObj)
-	}
-	if expIn, _ := tokObj["expires_in"].(float64); expIn <= 0 {
-		t.Fatalf("expected positive expires_in, got %v", tokObj["expires_in"])
+	if doc["id_token_email"] != "user@example.com" || doc["auth_method"] != "consumer" || doc["id_token"] != tok.IDToken {
+		t.Fatalf("unexpected darwin doc: %+v", doc)
 	}
 
-	// Verify Windows 2560-byte cap triggers graceful trimming of optional fields when token is near ceiling.
-	tightSecret, err := buildGeminiKeychainSecret(tok, len(secret)-10)
-	if err != nil {
-		t.Fatalf("buildGeminiKeychainSecret(tight) error = %v", err)
+	// Windows and Linux MUST emit raw UTF-8 JSON without "go-keyring-base64:", because
+	// zalando/go-keyring's keyring_windows.go and keyring_linux.go return stored strings verbatim.
+	for _, goos := range []string{"windows", "linux"} {
+		maxBytes := 0
+		if goos == "windows" {
+			maxBytes = windowsCredMaxBlobSize
+		}
+		secret, err := buildGeminiKeychainSecretForOS(goos, tok, maxBytes)
+		if err != nil {
+			t.Fatalf("buildGeminiKeychainSecretForOS(%s) error = %v", goos, err)
+		}
+		if strings.HasPrefix(secret, "go-keyring-base64:") {
+			t.Fatalf("%s secret must NOT carry macOS-only go-keyring-base64 prefix: %q", goos, secret)
+		}
+		var osDoc map[string]any
+		if err := json.Unmarshal([]byte(secret), &osDoc); err != nil {
+			t.Fatalf("%s secret is not valid raw JSON: %v (%q)", goos, err, secret)
+		}
+		if osDoc["id_token_email"] != "user@example.com" {
+			t.Fatalf("%s id_token_email = %v, want user@example.com", goos, osDoc["id_token_email"])
+		}
+		if osDoc["auth_method"] != "consumer" {
+			t.Fatalf("%s auth_method = %v, want consumer", goos, osDoc["auth_method"])
+		}
+		tokObj, _ := osDoc["token"].(map[string]any)
+		if tokObj == nil || tokObj["access_token"] != "ya29.test-access" || tokObj["refresh_token"] != "1//test-refresh" {
+			t.Fatalf("%s unexpected token object: %+v", goos, tokObj)
+		}
+		if expIn, _ := tokObj["expires_in"].(float64); expIn <= 0 {
+			t.Fatalf("%s expected positive expires_in, got %v", goos, tokObj["expires_in"])
+		}
 	}
-	if len(tightSecret) >= len(secret) {
-		t.Fatalf("expected tight secret (%d bytes) to be shorter than full secret (%d bytes)", len(tightSecret), len(secret))
+
+	// Verify Windows 2560-byte cap triggers graceful trimming (id_token first, then expires_in, then id_token_email).
+	winFull, err := buildGeminiKeychainSecretForOS("windows", tok, windowsCredMaxBlobSize)
+	if err != nil {
+		t.Fatalf("buildGeminiKeychainSecretForOS(windows) error = %v", err)
+	}
+	tightSecret, err := buildGeminiKeychainSecretForOS("windows", tok, len(winFull)-10)
+	if err != nil {
+		t.Fatalf("buildGeminiKeychainSecretForOS(windows tight) error = %v", err)
+	}
+	if len(tightSecret) >= len(winFull) {
+		t.Fatalf("expected tight secret (%d bytes) to be shorter than full secret (%d bytes)", len(tightSecret), len(winFull))
+	}
+	var trimmedDoc map[string]any
+	if err := json.Unmarshal([]byte(tightSecret), &trimmedDoc); err != nil {
+		t.Fatalf("trimmed windows secret is not valid JSON: %v", err)
+	}
+	if _, hasIDToken := trimmedDoc["id_token"]; hasIDToken {
+		t.Fatalf("expected oversized id_token to be trimmed first, got %+v", trimmedDoc)
+	}
+	if trimmedDoc["id_token_email"] != "user@example.com" {
+		t.Fatalf("expected id_token_email to be preserved after trimming id_token, got %+v", trimmedDoc)
 	}
 }
 

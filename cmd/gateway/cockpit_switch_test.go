@@ -93,6 +93,14 @@ func TestClassifyCockpitSwitchError(t *testing.T) {
 			wantSubEN:  "previous account",
 		},
 		{
+			name:       "reauth_required",
+			err:        fmt.Errorf("apply: %w: %s", cockpit.ErrSwitchReauthRequired, secretLeak),
+			wantStatus: http.StatusConflict,
+			wantCode:   "ACCOUNT_REAUTH_REQUIRED",
+			wantSubZH:  "停留在登录页",
+			wantSubEN:  "sign-in screen",
+		},
+		{
 			name:       "keychain_failed",
 			err:        fmt.Errorf("apply: %w: %s", cockpit.ErrSwitchKeychainWriteFailed, secretLeak),
 			wantStatus: http.StatusInternalServerError,

@@ -1,6 +1,7 @@
 package cockpit
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -78,5 +79,111 @@ func TestEnsureFreshToken_MockRefresh(t *testing.T) {
 	}
 	if result.IDToken != "new-id-token" {
 		t.Fatalf("unexpected ID token: %s", result.IDToken)
+	}
+}
+
+func makeTestJWTWithAud(email, aud string) string {
+	hdr := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
+	payloadBytes, _ := json.Marshal(map[string]any{"email": email, "aud": aud, "exp": time.Now().Add(time.Hour).Unix()})
+	pld := base64.RawURLEncoding.EncodeToString(payloadBytes)
+	return hdr + "." + pld + ".sig"
+}
+
+func TestClassifyCockpitTokenAuth(t *testing.T) {
+	consumerID, _ := getGoogleOAuthCredentials()
+	cloudID, _ := getGoogleCloudOAuthCredentials()
+	boolTrue := true
+	boolFalse := false
+
+	t.Run("legacy_personal_consumer", func(t *testing.T) {
+		meta := classifyCockpitTokenAuth("", makeTestJWTWithAud("a@example.com", consumerID), &boolFalse, nil, false)
+		if meta.UseCloudClient || meta.Unified || meta.AuthMethod != "consumer" {
+			t.Fatalf("unexpected meta: %+v", meta)
+		}
+	})
+
+	t.Run("unified_via_flexible_api_scope", func(t *testing.T) {
+		meta := classifyCockpitTokenAuth("", makeTestJWTWithAud("u@example.com", cloudID), &boolFalse, []string{antigravityUnifiedScope}, false)
+		if !meta.UseCloudClient || !meta.Unified || meta.AuthMethod != "consumer" || meta.Scope != antigravityUnifiedScope {
+			t.Fatalf("unexpected meta: %+v", meta)
+		}
+	})
+
+	t.Run("unified_via_cloud_id_token_non_gcp", func(t *testing.T) {
+		meta := classifyCockpitTokenAuth("", makeTestJWTWithAud("u@example.com", cloudID), nil, nil, false)
+		if !meta.UseCloudClient || !meta.Unified || meta.AuthMethod != "consumer" || meta.Scope != antigravityUnifiedScope {
+			t.Fatalf("unexpected meta: %+v", meta)
+		}
+	})
+
+	t.Run("unified_via_oauth_client_key", func(t *testing.T) {
+		meta := classifyCockpitTokenAuth("unified", "", nil, nil, false)
+		if !meta.UseCloudClient || !meta.Unified || meta.AuthMethod != "consumer" || meta.Scope != antigravityUnifiedScope {
+			t.Fatalf("unexpected meta: %+v", meta)
+		}
+	})
+
+	t.Run("business_legacy_gcp_tos", func(t *testing.T) {
+		meta := classifyCockpitTokenAuth("business", makeTestJWTWithAud("corp@example.com", cloudID), &boolTrue, nil, false)
+		if !meta.UseCloudClient || meta.Unified || meta.AuthMethod != "business" {
+			t.Fatalf("unexpected meta: %+v", meta)
+		}
+	})
+
+	t.Run("unified_business_gcp_tos_with_flexible_scope", func(t *testing.T) {
+		meta := classifyCockpitTokenAuth("unified", makeTestJWTWithAud("corp@example.com", cloudID), &boolTrue, []string{antigravityUnifiedScope}, false)
+		if !meta.UseCloudClient || !meta.Unified || meta.AuthMethod != "business" || meta.Scope != antigravityUnifiedScope {
+			t.Fatalf("unexpected meta: %+v", meta)
+		}
+	})
+
+	t.Run("conflict_guard_consumer_id_token_overrides_unified_key", func(t *testing.T) {
+		meta := classifyCockpitTokenAuth("unified", makeTestJWTWithAud("p@example.com", consumerID), nil, nil, true)
+		if meta.UseCloudClient || meta.Unified || meta.AuthMethod != "consumer" {
+			t.Fatalf("expected consumer id_token to block unified routing, got %+v", meta)
+		}
+	})
+}
+
+func TestEnsureFreshToken_UsesCloudClientForUnifiedAccount(t *testing.T) {
+	expectedCloudID, expectedCloudSecret := getGoogleCloudOAuthCredentials()
+	var gotClientID, gotClientSecret string
+
+	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		gotClientID = r.FormValue("client_id")
+		gotClientSecret = r.FormValue("client_secret")
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(GoogleTokenResponse{
+			AccessToken: "new-unified-access",
+			ExpiresIn:   3600,
+			TokenType:   "Bearer",
+			Scope:       antigravityUnifiedScope,
+		})
+	}))
+	defer mockServer.Close()
+
+	origURL := googleOAuthTokenURL
+	googleOAuthTokenURL = mockServer.URL
+	defer func() { googleOAuthTokenURL = origURL }()
+
+	tok := &CockpitTokenData{
+		AccessToken:     "expired-unified",
+		RefreshToken:    "1//unified-refresh",
+		OAuthClientKey:  "unified",
+		ExpiryTimestamp: time.Now().Unix() - 100,
+	}
+	res, refreshed, err := EnsureFreshToken(tok)
+	if err != nil {
+		t.Fatalf("EnsureFreshToken(unified) failed: %v", err)
+	}
+	if !refreshed {
+		t.Fatalf("expected refreshed=true")
+	}
+	if gotClientID != expectedCloudID || gotClientSecret != expectedCloudSecret {
+		t.Fatalf("used wrong OAuth client (%q), want cloud client %q", gotClientID, expectedCloudID)
+	}
+	if len(res.GrantedScopes) != 1 || res.GrantedScopes[0] != antigravityUnifiedScope {
+		t.Fatalf("expected GrantedScopes=%q, got %v", antigravityUnifiedScope, res.GrantedScopes)
 	}
 }

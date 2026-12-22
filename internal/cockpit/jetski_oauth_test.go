@@ -901,8 +901,15 @@ func TestWriteGeminiKeychainOAuthForOS_ClearsUnifiedSlotAndFlags(t *testing.T) {
 		if wroteTarget != "gemini:antigravity" || wroteUser != "antigravity" {
 			t.Fatalf("wrote target/user = (%q, %q), want (gemini:antigravity, antigravity)", wroteTarget, wroteUser)
 		}
-		if !strings.HasPrefix(string(wroteBlob), "go-keyring-base64:") || len(wroteBlob) > windowsCredMaxBlobSize {
-			t.Fatalf("unexpected windows credential blob len=%d", len(wroteBlob))
+		if strings.HasPrefix(string(wroteBlob), "go-keyring-base64:") || len(wroteBlob) > windowsCredMaxBlobSize {
+			t.Fatalf("windows credential blob must be raw JSON <= %dB (no go-keyring-base64 prefix), got len=%d preview=%q", windowsCredMaxBlobSize, len(wroteBlob), string(wroteBlob[:min(len(wroteBlob), 32)]))
+		}
+		var winDoc map[string]any
+		if err := json.Unmarshal(wroteBlob, &winDoc); err != nil {
+			t.Fatalf("windows credential blob is not valid raw JSON: %v", err)
+		}
+		if winDoc["auth_method"] != "consumer" || winDoc["id_token_email"] != "target@example.com" {
+			t.Fatalf("unexpected windows credential JSON: %+v", winDoc)
 		}
 		if len(deletedTargets) != 1 || deletedTargets[0] != "gemini:antigravity-unified" {
 			t.Fatalf("deletedTargets = %v, want [gemini:antigravity-unified]", deletedTargets)
@@ -962,8 +969,12 @@ func TestWriteGeminiKeychainOAuthForOS_ClearsUnifiedSlotAndFlags(t *testing.T) {
 			return "", errors.New("not found")
 		}
 		var calls []string
-		linuxSecretToolExecFn = func(_ time.Duration, _, name string, args ...string) macKeychainCmdResult {
+		var storedStdins []string
+		linuxSecretToolExecFn = func(_ time.Duration, stdin, name string, args ...string) macKeychainCmdResult {
 			calls = append(calls, name+" "+strings.Join(args, " "))
+			if len(args) > 0 && args[0] == "store" {
+				storedStdins = append(storedStdins, stdin)
+			}
 			return macKeychainCmdResult{ExitCode: 0}
 		}
 
@@ -975,6 +986,15 @@ func TestWriteGeminiKeychainOAuthForOS_ClearsUnifiedSlotAndFlags(t *testing.T) {
 			!strings.Contains(joined, "secret-tool clear service gemini username antigravity-unified") ||
 			!strings.Contains(joined, "secret-tool clear service gemini account antigravity-unified") {
 			t.Fatalf("unexpected secret-tool calls:\n%s", joined)
+		}
+		for _, payload := range storedStdins {
+			if strings.HasPrefix(payload, "go-keyring-base64:") {
+				t.Fatalf("linux secret-tool payload must be raw JSON (no macOS base64 prefix), got %q", payload)
+			}
+			var doc map[string]any
+			if err := json.Unmarshal([]byte(payload), &doc); err != nil {
+				t.Fatalf("linux secret-tool payload invalid JSON: %v", err)
+			}
 		}
 		for _, p := range unifiedFiles {
 			if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
@@ -1057,4 +1077,238 @@ func TestWriteJetskiOAuthFile_UnifiedWritesUnifiedSlotFiles(t *testing.T) {
 			t.Fatalf("expected unified session flag %s: %v", flag, err)
 		}
 	}
+}
+
+func TestWriteGeminiKeychainOAuthForOS_UnifiedSlotWritesAndMarksFlag(t *testing.T) {
+	tok := &parsedOAuth{
+		AccessToken:  "ya29.unified-access",
+		RefreshToken: "1//unified-refresh",
+		Email:        "unified@example.com",
+		Expiry:       time.Now().Add(45 * time.Minute),
+		AuthMethod:   "consumer",
+		Scope:        antigravityUnifiedScope,
+		Unified:      true,
+	}
+
+	t.Run("windows_writes_raw_json_to_unified_slot_and_marks_flag", func(t *testing.T) {
+		tmp := t.TempDir()
+		t.Setenv("HOME", tmp)
+		t.Setenv("USERPROFILE", tmp)
+
+		origWrite := winCredWriteFn
+		origDelete := winCredDeleteFn
+		t.Cleanup(func() {
+			winCredWriteFn = origWrite
+			winCredDeleteFn = origDelete
+		})
+
+		var wroteTarget, wroteUser string
+		var wroteBlob []byte
+		var deletedTargets []string
+		winCredWriteFn = func(target, user string, blob []byte) error {
+			wroteTarget = target
+			wroteUser = user
+			wroteBlob = append([]byte(nil), blob...)
+			return nil
+		}
+		winCredDeleteFn = func(target string) error {
+			deletedTargets = append(deletedTargets, target)
+			return nil
+		}
+
+		if err := writeGeminiKeychainOAuthForOS("windows", tok); err != nil {
+			t.Fatalf("writeGeminiKeychainOAuthForOS(windows, unified) failed: %v", err)
+		}
+		if wroteTarget != "gemini:antigravity-unified" || wroteUser != "antigravity-unified" {
+			t.Fatalf("wrote target/user = (%q, %q), want (gemini:antigravity-unified, antigravity-unified)", wroteTarget, wroteUser)
+		}
+		if len(deletedTargets) != 0 {
+			t.Fatalf("did not expect deletions on unified write, got %v", deletedTargets)
+		}
+		if strings.HasPrefix(string(wroteBlob), "go-keyring-base64:") {
+			t.Fatalf("windows unified blob must be raw JSON, got %q", string(wroteBlob))
+		}
+		var doc map[string]any
+		if err := json.Unmarshal(wroteBlob, &doc); err != nil {
+			t.Fatalf("windows unified blob invalid JSON: %v", err)
+		}
+		if doc["unified"] != true || doc["auth_method"] != "consumer" || doc["id_token_email"] != "unified@example.com" {
+			t.Fatalf("unexpected unified doc: %+v", doc)
+		}
+		tokObj, _ := doc["token"].(map[string]any)
+		if tokObj == nil || tokObj["scope"] != antigravityUnifiedScope {
+			t.Fatalf("expected scope=%q in unified token, got %+v", antigravityUnifiedScope, tokObj)
+		}
+		if _, err := os.Stat(filepath.Join(tmp, ".gemini", "antigravity-unified-session")); err != nil {
+			t.Fatalf("expected unified session flag file: %v", err)
+		}
+	})
+
+	t.Run("windows_unified_flag_failure_rolls_back_credential", func(t *testing.T) {
+		tmp := t.TempDir()
+		t.Setenv("HOME", tmp)
+		t.Setenv("USERPROFILE", tmp)
+		// Block flag creation by placing a directory at ~/.gemini/antigravity-unified-session.
+		if err := os.MkdirAll(filepath.Join(tmp, ".gemini", "antigravity-unified-session"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+
+		origWrite := winCredWriteFn
+		origDelete := winCredDeleteFn
+		t.Cleanup(func() {
+			winCredWriteFn = origWrite
+			winCredDeleteFn = origDelete
+		})
+
+		var rolledBack []string
+		winCredWriteFn = func(string, string, []byte) error { return nil }
+		winCredDeleteFn = func(target string) error {
+			rolledBack = append(rolledBack, target)
+			return nil
+		}
+
+		if err := writeGeminiKeychainOAuthForOS("windows", tok); err == nil {
+			t.Fatal("expected error when unified session flag cannot be created")
+		}
+		if len(rolledBack) != 1 || rolledBack[0] != "gemini:antigravity-unified" {
+			t.Fatalf("expected rollback delete of gemini:antigravity-unified, got %v", rolledBack)
+		}
+	})
+
+	t.Run("darwin_writes_base64_to_unified_slot_and_marks_flag", func(t *testing.T) {
+		tmp := t.TempDir()
+		t.Setenv("HOME", tmp)
+		t.Setenv("USERPROFILE", tmp)
+
+		origExec := macKeychainExecFn
+		t.Cleanup(func() { macKeychainExecFn = origExec })
+
+		var sawWriteUnified bool
+		macKeychainExecFn = func(_ time.Duration, stdin, name string, args ...string) macKeychainCmdResult {
+			if name == macKeychainSecurityBin && len(args) == 1 && args[0] == "-i" && strings.Contains(stdin, `-s "gemini" -a "antigravity-unified"`) {
+				sawWriteUnified = true
+				return macKeychainCmdResult{ExitCode: 0}
+			}
+			t.Fatalf("unexpected macOS keychain command: %s %v stdin=%q", name, args, stdin)
+			return macKeychainCmdResult{ExitCode: 1}
+		}
+
+		if err := writeGeminiKeychainOAuthForOS("darwin", tok); err != nil {
+			t.Fatalf("writeGeminiKeychainOAuthForOS(darwin, unified) failed: %v", err)
+		}
+		if !sawWriteUnified {
+			t.Fatal("expected write to gemini/antigravity-unified on darwin")
+		}
+		if _, err := os.Stat(filepath.Join(tmp, ".gemini", "antigravity-unified-session")); err != nil {
+			t.Fatalf("expected unified session flag file: %v", err)
+		}
+	})
+}
+
+func TestWaitLiveUserEmail_DetectsSignedOutReauthRequired(t *testing.T) {
+	origQuery := queryLiveUserEmailFn
+	origDiscover := discoverProcessLSCandidatesFn
+	origWindow := reauthConfirmWindow
+	origInterval := waitLiveUserPollInterval
+	t.Cleanup(func() {
+		queryLiveUserEmailFn = origQuery
+		discoverProcessLSCandidatesFn = origDiscover
+		reauthConfirmWindow = origWindow
+		waitLiveUserPollInterval = origInterval
+		invalidateLanguageServerCache()
+	})
+
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
+	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MGY_STRICT_DATA_DIR", "")
+	t.Setenv("MGY_PROFILE", "")
+
+	reauthConfirmWindow = 30 * time.Millisecond
+	waitLiveUserPollInterval = 10 * time.Millisecond
+
+	t.Run("persistent_signed_out_returns_ErrSwitchReauthRequired_even_with_bad_sibling_port", func(t *testing.T) {
+		invalidateLanguageServerCache()
+		discoverProcessLSCandidatesFn = func() ([]lsEndpointCandidate, error) {
+			return []lsEndpointCandidate{
+				{Port: 51001, CSRF: "ok-csrf"},
+				{Port: 51002, CSRF: "ok-csrf"},
+			}, nil
+		}
+		queryLiveUserEmailFn = func(port int, _ string) (string, error) {
+			if port == 51001 {
+				return "", ErrNoSignedInUser
+			}
+			return "", errors.New("tls: first record does not look like a TLS handshake")
+		}
+
+		_, err := waitLiveUserEmail(300 * time.Millisecond)
+		if !errors.Is(err, ErrSwitchReauthRequired) {
+			t.Fatalf("waitLiveUserEmail() err = %v, want ErrSwitchReauthRequired", err)
+		}
+	})
+
+	t.Run("transient_signed_out_during_boot_recovers_to_email", func(t *testing.T) {
+		invalidateLanguageServerCache()
+		reauthConfirmWindow = 120 * time.Millisecond
+		discoverProcessLSCandidatesFn = func() ([]lsEndpointCandidate, error) {
+			return []lsEndpointCandidate{{Port: 51003, CSRF: "ok-csrf"}}, nil
+		}
+		polls := 0
+		queryLiveUserEmailFn = func(int, string) (string, error) {
+			polls++
+			if polls <= 2 {
+				return "", ErrNoSignedInUser
+			}
+			return "recovered@example.com", nil
+		}
+
+		email, err := waitLiveUserEmail(300 * time.Millisecond)
+		if err != nil {
+			t.Fatalf("waitLiveUserEmail() unexpected err = %v", err)
+		}
+		if email != "recovered@example.com" {
+			t.Fatalf("waitLiveUserEmail() = %q, want recovered@example.com", email)
+		}
+	})
+
+	t.Run("applyJetskiOAuthAndRelaunch_propagates_ErrSwitchReauthRequired", func(t *testing.T) {
+		origFetch := fetchAccountOAuthFn
+		origQuit := quitBeforeRelaunchFn
+		origWrite := writeGeminiKeychainFn
+		origLaunch := launchAntigravityFn
+		origWait := waitLiveUserEmailFn
+		origSettle := relaunchSettleDelay
+		t.Cleanup(func() {
+			fetchAccountOAuthFn = origFetch
+			quitBeforeRelaunchFn = origQuit
+			writeGeminiKeychainFn = origWrite
+			launchAntigravityFn = origLaunch
+			waitLiveUserEmailFn = origWait
+			relaunchSettleDelay = origSettle
+		})
+
+		relaunchSettleDelay = 0
+		fetchAccountOAuthFn = func(string) (*parsedOAuth, error) {
+			return &parsedOAuth{
+				AccessToken:  "ya29.test",
+				RefreshToken: "1//test",
+				Email:        "target@example.com",
+				Expiry:       time.Now().Add(time.Hour),
+			}, nil
+		}
+		quitBeforeRelaunchFn = func() error { return nil }
+		writeGeminiKeychainFn = func(*parsedOAuth) error { return nil }
+		launchAntigravityFn = func() error { return nil }
+		waitLiveUserEmailFn = func(time.Duration) (string, error) {
+			return "", ErrSwitchReauthRequired
+		}
+
+		err := applyJetskiOAuthAndRelaunch("target@example.com")
+		if !errors.Is(err, ErrSwitchReauthRequired) {
+			t.Fatalf("applyJetskiOAuthAndRelaunch() err = %v, want ErrSwitchReauthRequired", err)
+		}
+	})
 }
