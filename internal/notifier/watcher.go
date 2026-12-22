@@ -1978,7 +1978,8 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 		}
 
 		w.mu.Lock()
-		if !job.existed || prev.lastStatus != status || prev.lastSteps != steps || status == "CASCADE_RUN_STATUS_RUNNING" || nextWaitingBg || prev.waitingForBackground != nextWaitingBg {
+		prevWaitingBg := prev.waitingForBackground
+		if !job.existed || prev.lastStatus != status || prev.lastSteps != steps || status == "CASCADE_RUN_STATUS_RUNNING" || nextWaitingBg || prevWaitingBg != nextWaitingBg {
 			prev.lastUpdated = now
 		}
 		prev.waitingForBackground = nextWaitingBg
@@ -2012,7 +2013,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 				w.proxy.ObserveAutoCompactUserProgress(id, steps)
 			}
 		} else {
-			if prev.idleSince.IsZero() || prev.lastStatus == "CASCADE_RUN_STATUS_RUNNING" || prev.waitingForBackground != nextWaitingBg || prev.lastSteps != steps {
+			if prev.idleSince.IsZero() || prev.lastStatus == "CASCADE_RUN_STATUS_RUNNING" || prevWaitingBg != nextWaitingBg || prev.lastSteps != steps {
 				prev.idleSince = now
 			}
 			if prev.lastSteps != steps && !w.proxy.IsAutoCompactInFlight(id) {

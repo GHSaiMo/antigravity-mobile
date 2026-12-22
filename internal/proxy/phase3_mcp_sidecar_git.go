@@ -1009,6 +1009,10 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid sidecar port", http.StatusBadRequest)
 			return
 		}
+		if p.isProtectedLocalPortForRequest(targetPort, r) {
+			http.Error(w, "Forbidden sidecar target port", http.StatusForbidden)
+			return
+		}
 		matchedID := p.resolveSidecarIDByPort(r.Context(), targetPort)
 		if matchedID == "" {
 			http.Error(w, "Sidecar web UI not running or not found", http.StatusBadGateway)
@@ -1027,6 +1031,18 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 	targetBase, matchedID, rest, hasTrailingSlash := p.resolveSidecarUITarget(r.Context(), trimmed)
 	if targetBase == nil || matchedID == "" {
 		http.Error(w, "Sidecar web UI not running or not found", http.StatusBadGateway)
+		return
+	}
+	targetPort := 0
+	if ps := targetBase.Port(); ps != "" {
+		targetPort, _ = strconv.Atoi(ps)
+	} else if strings.EqualFold(targetBase.Scheme, "https") {
+		targetPort = 443
+	} else {
+		targetPort = 80
+	}
+	if p.isProtectedLocalPortForRequest(targetPort, r) {
+		http.Error(w, "Forbidden sidecar target port", http.StatusForbidden)
 		return
 	}
 
@@ -2005,9 +2021,12 @@ func (p *Proxy) HandleGitExtra(w http.ResponseWriter, r *http.Request) {
 			args = []string{"-C", repoRoot, "switch", "--", branch}
 		}
 		cmd := procutil.HideWindow(exec.CommandContext(ctx, "git", args...))
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			writeRPCError(w, http.StatusBadRequest, firstNonEmpty(strings.TrimSpace(string(out)), err.Error()))
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+		outBuf := &limitedBuffer{max: gitMaxOutput}
+		cmd.Stdout = outBuf
+		cmd.Stderr = outBuf
+		if err := cmd.Run(); err != nil {
+			writeRPCError(w, http.StatusBadRequest, firstNonEmpty(strings.TrimSpace(outBuf.buf.String()), err.Error()))
 			return
 		}
 		invalidateGitStatusCache(repoRoot)
@@ -2052,10 +2071,13 @@ func (p *Proxy) HandleGitExtra(w http.ResponseWriter, r *http.Request) {
 
 func gitListBranches(ctx context.Context, repoRoot string) ([]string, string, error) {
 	cmd := procutil.HideWindow(exec.CommandContext(ctx, "git", "-C", repoRoot, "branch", "--format=%(HEAD)|%(refname:short)"))
-	out, err := cmd.Output()
-	if err != nil {
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	outBuf := &limitedBuffer{max: 1 << 20}
+	cmd.Stdout = outBuf
+	if err := cmd.Run(); err != nil {
 		return nil, "", err
 	}
+	out := outBuf.buf.Bytes()
 	var branches []string
 	var current string
 	for _, line := range strings.Split(string(out), "\n") {
@@ -2180,10 +2202,13 @@ func gitPathsExistInHead(ctx context.Context, realRoot string, relPaths []string
 	}
 	args := append([]string{"-C", realRoot, "ls-tree", "-z", "-r", "--name-only", "HEAD", "--"}, relPaths...)
 	cmd := procutil.HideWindow(exec.CommandContext(ctx, "git", args...))
-	out, err := cmd.Output()
-	if err != nil {
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	outBuf := &limitedBuffer{max: 4 << 20}
+	cmd.Stdout = outBuf
+	if err := cmd.Run(); err != nil {
 		return present
 	}
+	out := outBuf.buf.Bytes()
 	for _, p := range strings.Split(string(out), "\x00") {
 		if p != "" {
 			present[filepath.ToSlash(p)] = true
@@ -2201,7 +2226,11 @@ func gitDiscardPaths(ctx context.Context, repoRoot string, paths []string) error
 
 	// Parse porcelain -z status (preserving exact filenames and R/C origPath pairs).
 	stCmd := procutil.HideWindow(exec.CommandContext(ctx, "git", "-C", realRoot, "status", "--porcelain=v1", "-uall", "-z"))
-	stOut, stErr := stCmd.Output()
+	stCmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	stBuf := &limitedBuffer{max: 4 << 20}
+	stCmd.Stdout = stBuf
+	stErr := stCmd.Run()
+	stOut := stBuf.buf.Bytes()
 	statusParsed := stErr == nil
 	var statusByPath map[string]gitPorcelainEntry
 	if statusParsed {
@@ -2334,8 +2363,12 @@ func gitDiscardPaths(ctx context.Context, repoRoot string, paths []string) error
 			rmArgs = append(rmArgs, item.rel)
 		}
 		cmd := procutil.HideWindow(exec.CommandContext(ctx, "git", rmArgs...))
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("%s: %w", strings.TrimSpace(string(out)), err)
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+		outBuf := &limitedBuffer{max: gitMaxOutput}
+		cmd.Stdout = outBuf
+		cmd.Stderr = outBuf
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("%s: %w", strings.TrimSpace(outBuf.buf.String()), err)
 		}
 		for _, item := range stagedRemove {
 			if rmErr := removeUntrackedWithinRepo(realRoot, item.abs); rmErr != nil {
@@ -2348,8 +2381,12 @@ func gitDiscardPaths(ctx context.Context, repoRoot string, paths []string) error
 	if len(restoreFromHead) > 0 {
 		args := append([]string{"-C", realRoot, "checkout", "HEAD", "--"}, restoreFromHead...)
 		cmd := procutil.HideWindow(exec.CommandContext(ctx, "git", args...))
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return fmt.Errorf("%s: %w", strings.TrimSpace(string(out)), err)
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+		outBuf := &limitedBuffer{max: gitMaxOutput}
+		cmd.Stdout = outBuf
+		cmd.Stderr = outBuf
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("%s: %w", strings.TrimSpace(outBuf.buf.String()), err)
 		}
 	}
 	return nil

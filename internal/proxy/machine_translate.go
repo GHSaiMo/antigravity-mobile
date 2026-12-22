@@ -215,6 +215,7 @@ func (req machineRequest) send(ctx context.Context, endpoint string, payload any
 				temperatureRejected: isOpenAITemperatureRejectionResponse(errRaw) || isOpenAITemperatureUnsupportedError(snippet),
 			}
 		}
+		_, _ = io.CopyN(io.Discard, resp.Body, 4096)
 		return machineStatus(resp.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))

@@ -278,6 +278,9 @@ func (p *Proxy) HandleRPCMux(w http.ResponseWriter, r *http.Request) {
 	_ = conn.SetCompressionLevel(flate.BestSpeed)
 	defer p.trackWSConnForDevice(conn, deviceID)()
 	defer conn.Close()
+	if deviceID != "" && !p.isDeviceValid(deviceID) {
+		return
+	}
 	conn.SetReadLimit(muxMaxFrame)
 
 	mc := &muxConn{conn: conn}
@@ -458,6 +461,7 @@ func (p *Proxy) HandleRPCMux(w http.ResponseWriter, r *http.Request) {
 				if req.Header.Get("Accept-Language") == "" && wsAcceptLang != "" {
 					req.Header.Set("Accept-Language", wsAcceptLang)
 				}
+				req.Host = r.Host
 				req.RemoteAddr = r.RemoteAddr
 				abortWedgedWS := func() {
 					cancelAll()

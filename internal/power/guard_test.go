@@ -149,6 +149,31 @@ func TestGuardWatchContextAndCloseReleaseImmediately(t *testing.T) {
 	}
 }
 
+func TestGuardWatchContextExitsOnCloseWithoutContextCancel(t *testing.T) {
+	runtime.GC()
+	baseGoroutines := runtime.NumGoroutine()
+
+	const count = 24
+	for i := 0; i < count; i++ {
+		fb := &fakeBackend{available: true}
+		g := NewGuard(fb, 10*time.Second)
+		g.WatchContext(context.Background())
+		g.Close()
+		// WatchContext called after Close must also be a no-op and not spawn a goroutine.
+		g.WatchContext(context.Background())
+	}
+
+	deadline := time.Now().Add(1 * time.Second)
+	for time.Now().Before(deadline) {
+		runtime.Gosched()
+		if runtime.NumGoroutine() <= baseGoroutines+4 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("WatchContext leaked goroutines after Close(): base=%d now=%d", baseGoroutines, runtime.NumGoroutine())
+}
+
 func TestGuardUnavailableBackendIsNoop(t *testing.T) {
 	fb := &fakeBackend{available: false}
 	g := NewGuard(fb, 20*time.Millisecond)

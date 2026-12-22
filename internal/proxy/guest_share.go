@@ -964,6 +964,252 @@ func guestMessageEffectiveStepIndex(m CascadeMessageItem) (int, bool) {
 	return 0, false
 }
 
+// sanitizeGuestTrajectorySteps returns a freshly allocated slice of TrajectoryStep values
+// safe for guest share responses (/gateway/cascade/steps and non-messages-only /gateway/cascade/stream).
+// It never mutates the caller's slice (which may be shared with trajCache across host and guest sessions).
+func sanitizeGuestTrajectorySteps(steps []TrajectoryStep, sh *auth.GuestShare) []TrajectoryStep {
+	if len(steps) == 0 {
+		return []TrajectoryStep{}
+	}
+	allowPendingAskQ := sh != nil && sh.Status == auth.GuestShareStatusActive && sh.Mode == auth.GuestShareModeCollaborate
+	out := make([]TrajectoryStep, len(steps))
+	for i := range steps {
+		src := &steps[i]
+		dst := TrajectoryStep{
+			Type:   src.Type,
+			Status: src.Status,
+		}
+		// Keep only non-identifying timestamps; drop GeneratorModel, ToolSummary, ToolAction, ToolCall, SourceTrajectoryStepInfo.
+		dst.Metadata.CreatedAt = src.Metadata.CreatedAt
+		dst.Metadata.StartedAt = src.Metadata.StartedAt
+		dst.Metadata.CompletedAt = src.Metadata.CompletedAt
+
+		switch src.Type {
+		case "CORTEX_STEP_TYPE_USER_INPUT",
+			"CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+			"CORTEX_STEP_TYPE_ERROR_MESSAGE",
+			"CORTEX_STEP_TYPE_NOTIFY_USER":
+			dst.Content = src.Content
+		}
+
+		if src.UserInput != nil {
+			ui := &TrajectoryUserInput{
+				UserResponse: src.UserInput.UserResponse,
+			}
+			for _, it := range src.UserInput.Items {
+				// Preserve plain text fragments only; strip structured slash commands, file/dir URIs,
+				// conversation refs, links, and host textBlock quotes.
+				if it.Text != "" {
+					ui.Items = append(ui.Items, struct {
+						Text string `json:"text"`
+						Item *struct {
+							SlashCommand *struct {
+								Info *struct {
+									Name           string `json:"name"`
+									Type           string `json:"type,omitempty"`
+									Icon           string `json:"icon,omitempty"`
+									DefinitionPath string `json:"definitionPath,omitempty"`
+								} `json:"info"`
+							} `json:"slashCommand"`
+							Conversation *struct {
+								ID    string `json:"id"`
+								Title string `json:"title,omitempty"`
+							} `json:"conversation,omitempty"`
+							Link *struct {
+								URL          string `json:"url"`
+								Title        string `json:"title,omitempty"`
+								DisplayLabel string `json:"displayLabel,omitempty"`
+							} `json:"link,omitempty"`
+							File *struct {
+								AbsoluteURI string `json:"absoluteUri,omitempty"`
+							} `json:"file,omitempty"`
+							Directory *struct {
+								AbsoluteURI string `json:"absoluteUri,omitempty"`
+							} `json:"directory,omitempty"`
+							TextBlock *struct {
+								Content       string `json:"content,omitempty"`
+								Label         string `json:"label,omitempty"`
+								DisplayLabel  string `json:"displayLabel,omitempty"`
+								FileLineRange *struct {
+									AbsoluteURI string `json:"absoluteUri,omitempty"`
+									StartLine   int    `json:"startLine,omitempty"`
+									EndLine     int    `json:"endLine,omitempty"`
+								} `json:"fileLineRange,omitempty"`
+							} `json:"textBlock,omitempty"`
+						} `json:"item,omitempty"`
+					}{Text: it.Text})
+				}
+			}
+			dst.UserInput = ui
+		}
+
+		if src.PlannerResponse != nil {
+			// Retain only visible assistant reply text; scrub Thinking, RawThinking, ThinkingDuration, ToolCalls.
+			dst.PlannerResponse = &TrajectoryPlannerResponse{
+				Response: src.PlannerResponse.Response,
+			}
+		}
+
+		if src.NotifyUser != nil && src.NotifyUser.NotificationContent != "" {
+			// Retain visible notification prose only; scrub host ReviewAbsoluteUris and blocking flags.
+			dst.NotifyUser = &struct {
+				NotificationContent string   `json:"notificationContent,omitempty"`
+				ReviewAbsoluteUris  []string `json:"reviewAbsoluteUris,omitempty"`
+				IsBlocking          bool     `json:"isBlocking,omitempty"`
+				ShouldAutoProceed   bool     `json:"shouldAutoProceed,omitempty"`
+			}{
+				NotificationContent: src.NotifyUser.NotificationContent,
+			}
+		}
+
+		if allowPendingAskQ && src.RequestedInteraction != nil && src.RequestedInteraction.AskQuestion != nil {
+			aqCopy := *src.RequestedInteraction.AskQuestion
+			if len(aqCopy.Questions) > 0 {
+				qs := make([]struct {
+					Question      string `json:"question"`
+					IsMultiSelect bool   `json:"isMultiSelect"`
+					Options       []struct {
+						ID   string `json:"id"`
+						Text string `json:"text"`
+					} `json:"options"`
+				}, len(aqCopy.Questions))
+				for qi, q := range aqCopy.Questions {
+					qs[qi] = q
+					if len(q.Options) > 0 {
+						qs[qi].Options = append([]struct {
+							ID   string `json:"id"`
+							Text string `json:"text"`
+						}(nil), q.Options...)
+					}
+				}
+				aqCopy.Questions = qs
+			}
+			dst.RequestedInteraction = &struct {
+				Permission *struct {
+					Resource struct {
+						Action string `json:"action"`
+						Target string `json:"target"`
+					} `json:"resource"`
+					ActionDescription       string   `json:"actionDescription"`
+					ApprovalScopeFilter     []string `json:"approvalScopeFilter,omitempty"`
+					PersistSuggestionType   string   `json:"persistSuggestionType,omitempty"`
+					SuggestedPersistPattern string   `json:"suggestedPersistPattern,omitempty"`
+				} `json:"permission"`
+				AskQuestion *struct {
+					Questions []struct {
+						Question      string `json:"question"`
+						IsMultiSelect bool   `json:"isMultiSelect"`
+						Options       []struct {
+							ID   string `json:"id"`
+							Text string `json:"text"`
+						} `json:"options"`
+					} `json:"questions"`
+				} `json:"askQuestion"`
+				RunCommand *struct {
+					CommandLine string `json:"commandLine"`
+				} `json:"runCommand"`
+				FilePermission *struct {
+					AbsolutePathURI string `json:"absolutePathUri"`
+				} `json:"filePermission"`
+				ApprovalInteraction *struct {
+					Title       string `json:"title,omitempty"`
+					Description string `json:"description,omitempty"`
+					Confirm     bool   `json:"confirm,omitempty"`
+				} `json:"approvalInteraction,omitempty"`
+				Mcp *struct {
+					Confirm bool `json:"confirm,omitempty"`
+				} `json:"mcp,omitempty"`
+				Elicitation *struct {
+					ServerName          string `json:"serverName,omitempty"`
+					Mode                string `json:"mode,omitempty"`
+					Message             string `json:"message,omitempty"`
+					RequestedSchemaJSON string `json:"requestedSchemaJson,omitempty"`
+					URL                 string `json:"url,omitempty"`
+				} `json:"elicitation,omitempty"`
+			}{
+				AskQuestion: &aqCopy,
+			}
+		}
+
+		if src.AskQuestion != nil {
+			aqCopy := *src.AskQuestion
+			if len(aqCopy.Questions) > 0 {
+				qs := make([]struct {
+					Question          string `json:"question"`
+					IsMultiSelect     bool   `json:"isMultiSelect,omitempty"`
+					Options           []struct {
+						ID   string `json:"id"`
+						Text string `json:"text"`
+					} `json:"options,omitempty"`
+					SelectedOptionIDs []string `json:"selectedOptionIds,omitempty"`
+					WriteInResponse   string   `json:"writeInResponse,omitempty"`
+				}, len(aqCopy.Questions))
+				for qi, q := range aqCopy.Questions {
+					qs[qi] = q
+					if len(q.Options) > 0 {
+						qs[qi].Options = append([]struct {
+							ID   string `json:"id"`
+							Text string `json:"text"`
+						}(nil), q.Options...)
+					}
+					if len(q.SelectedOptionIDs) > 0 {
+						qs[qi].SelectedOptionIDs = append([]string(nil), q.SelectedOptionIDs...)
+					}
+				}
+				aqCopy.Questions = qs
+			}
+			dst.AskQuestion = &aqCopy
+		}
+
+		if len(src.CompletedInteractions) > 0 {
+			for _, ci := range src.CompletedInteractions {
+				if (ci.Request == nil || ci.Request.AskQuestion == nil) &&
+					(ci.Response == nil || ci.Response.AskQuestion == nil) {
+					continue
+				}
+				dst.CompletedInteractions = append(dst.CompletedInteractions, ci)
+			}
+		}
+
+		if src.ErrorMessage != nil {
+			em := &struct {
+				Error struct {
+					UserErrorMessage  string `json:"userErrorMessage"`
+					ModelErrorMessage string `json:"modelErrorMessage"`
+					ShortError        string `json:"shortError"`
+					FullError         string `json:"fullError"`
+					ErrorCode         int    `json:"errorCode"`
+					ErrorID           string `json:"errorId"`
+					IsBenign          bool   `json:"isBenign"`
+				} `json:"error"`
+				ShouldShowUser  bool `json:"shouldShowUser"`
+				ShouldShowModel bool `json:"shouldShowModel"`
+			}{
+				ShouldShowUser: src.ErrorMessage.ShouldShowUser,
+			}
+			em.Error.UserErrorMessage = src.ErrorMessage.Error.UserErrorMessage
+			em.Error.ShortError = src.ErrorMessage.Error.ShortError
+			em.Error.ErrorCode = src.ErrorMessage.Error.ErrorCode
+			em.Error.IsBenign = src.ErrorMessage.Error.IsBenign
+			dst.ErrorMessage = em
+		}
+
+		if src.Error != nil {
+			dst.Error = &struct {
+				UserErrorMessage string `json:"userErrorMessage,omitempty"`
+				ShortError       string `json:"shortError"`
+				FullError        string `json:"fullError"`
+			}{
+				UserErrorMessage: src.Error.UserErrorMessage,
+				ShortError:       src.Error.ShortError,
+			}
+		}
+
+		out[i] = dst
+	}
+	return out
+}
+
 // ApplyGuestShareToStreamPayload enforces server-side FromStepIndex hard slicing,
 // host metadata scrubbing, and PendingInteraction sanitization for guest WebSocket streams.
 func ApplyGuestShareToStreamPayload(payload *StreamUpdatePayload, sh *auth.GuestShare) {
@@ -981,7 +1227,10 @@ func ApplyGuestShareToStreamPayloadForLang(payload *StreamUpdatePayload, sh *aut
 		fromStep = 0
 	}
 
-	// 1. Hard-clip Steps so earlier history NEVER leaves the gateway.
+	// 1. Hard-clip Steps so earlier history NEVER leaves the gateway, and scrub all host-private
+	// step internals (commands, tool calls/args, thinking traces, code actions, file URIs, screenshots,
+	// subagents, checkpoints, system messages, and host approval details) into a fresh slice without
+	// mutating the shared trajectory cache.
 	if len(payload.Steps) > 0 {
 		baseOff := payload.StepsOffset
 		if baseOff < fromStep {
@@ -990,9 +1239,11 @@ func ApplyGuestShareToStreamPayloadForLang(payload *StreamUpdatePayload, sh *aut
 				payload.Steps = []TrajectoryStep{}
 				payload.StepsOffset = payload.TotalSteps
 			} else {
-				payload.Steps = payload.Steps[drop:]
+				payload.Steps = sanitizeGuestTrajectorySteps(payload.Steps[drop:], sh)
 				payload.StepsOffset = fromStep
 			}
+		} else {
+			payload.Steps = sanitizeGuestTrajectorySteps(payload.Steps, sh)
 		}
 	}
 	if payload.StepsOffset <= fromStep {

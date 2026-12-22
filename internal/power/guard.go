@@ -35,6 +35,7 @@ type Guard struct {
 	held         bool
 	active       bool
 	closed       bool
+	closedCh     chan struct{}
 	releaseTimer *time.Timer
 	timerGen     uint64
 	lastErrLog   time.Time
@@ -148,14 +149,29 @@ func (g *Guard) onReleaseTimer(gen uint64) {
 	slog.Info("[Power] 💤 任务已空闲，已释放防休眠锁", "backend", g.backend.Name())
 }
 
-// WatchContext automatically releases any held assertion when ctx is canceled.
+// WatchContext automatically releases any held assertion when ctx is canceled,
+// and exits promptly if Close is called first.
 func (g *Guard) WatchContext(ctx context.Context) {
 	if g == nil || ctx == nil {
 		return
 	}
+	g.mu.Lock()
+	if g.closed {
+		g.mu.Unlock()
+		return
+	}
+	if g.closedCh == nil {
+		g.closedCh = make(chan struct{})
+	}
+	closedCh := g.closedCh
+	g.mu.Unlock()
+
 	go func() {
-		<-ctx.Done()
-		g.Close()
+		select {
+		case <-ctx.Done():
+			g.Close()
+		case <-closedCh:
+		}
 	}()
 }
 
@@ -171,6 +187,10 @@ func (g *Guard) Close() {
 		return
 	}
 	g.closed = true
+	if g.closedCh != nil {
+		close(g.closedCh)
+		g.closedCh = nil
+	}
 	g.active = false
 	g.timerGen++
 	if g.releaseTimer != nil {

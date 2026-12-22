@@ -810,6 +810,12 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 					var emitErr error
 					switch {
 					case wantRetryFrames:
+						retryDesktopModel := snap.desktopModel
+						retryDesktopModelName := snap.desktopModelName
+						if isGuest {
+							retryDesktopModel = ""
+							retryDesktopModelName = ""
+						}
 						emitErr = emitJSON(StreamUpdatePayload{
 							Type:                   "retry",
 							Rev:                    connStreamRev,
@@ -817,8 +823,8 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 							Title:                  streamTitle,
 							Status:                 "CASCADE_RUN_STATUS_IDLE",
 							Error:                  safeErr,
-							DesktopActiveModel:     snap.desktopModel,
-							DesktopActiveModelName: snap.desktopModelName,
+							DesktopActiveModel:     retryDesktopModel,
+							DesktopActiveModelName: retryDesktopModelName,
 						})
 					case resumedFromRev:
 						emitErr = emitJSON(StreamUpdatePayload{
@@ -1123,13 +1129,27 @@ func (p *Proxy) HandleCascadeSteps(w http.ResponseWriter, r *http.Request) {
 
 	guestShare, isGuest := auth.GuestShareFromContext(r.Context())
 	minStep := 0
+	var liveGuestShare *auth.GuestShare
 	if isGuest && guestShare != nil {
 		if guestShare.CascadeID != cascadeID {
 			writeJSONError(w, "forbidden: cascadeId outside guest share scope", http.StatusForbidden)
 			return
 		}
-		if guestShare.FromStepIndex > 0 {
-			minStep = guestShare.FromStepIndex
+		liveGuestShare = guestShare
+		if st := p.GuestShares(); st != nil {
+			fresh, exists := st.GetByID(guestShare.ShareID)
+			if !exists || fresh == nil {
+				writeJSONError(w, auth.ErrGuestShareNotFound.Error(), http.StatusUnauthorized)
+				return
+			}
+			if fresh.Status != auth.GuestShareStatusActive {
+				writeJSONError(w, auth.ErrGuestShareExpired.Error(), http.StatusGone)
+				return
+			}
+			liveGuestShare = fresh
+		}
+		if liveGuestShare.FromStepIndex > 0 {
+			minStep = liveGuestShare.FromStepIndex
 		}
 	}
 
@@ -1170,7 +1190,7 @@ func (p *Proxy) HandleCascadeSteps(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, ErrUpstreamCascadeNotFound) {
 			statusCode = http.StatusNotFound
 		}
-		errBytes, _ := json.Marshal(map[string]string{"error": err.Error()})
+		errBytes, _ := json.Marshal(map[string]string{"error": sanitizeStreamErrorForClient(err)})
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if statusCode == http.StatusNotFound {
 			w.Header().Set(HeaderMgyError, ErrCodeUpstreamNotFound)
@@ -1212,7 +1232,9 @@ func (p *Proxy) HandleCascadeSteps(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sliced := allSteps[start:end]
-	if sliced == nil {
+	if isGuest && liveGuestShare != nil {
+		sliced = sanitizeGuestTrajectorySteps(sliced, liveGuestShare)
+	} else if sliced == nil {
 		sliced = []TrajectoryStep{}
 	}
 	respBytes, err := json.Marshal(CascadeStepsResponse{

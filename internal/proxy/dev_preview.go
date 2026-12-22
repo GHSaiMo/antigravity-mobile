@@ -175,6 +175,17 @@ func devPreviewAllowedSummary() string {
 	return strings.Join(parts, ", ")
 }
 
+func (p *Proxy) isProtectedLocalPortForRequest(port int, r *http.Request) bool {
+	reqHost := ""
+	if r != nil {
+		reqHost = r.Host
+		if addr, ok := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr); ok && addr != nil && addr.Port > 0 && addr.Port == port {
+			return true
+		}
+	}
+	return p.isProtectedLocalPort(port, reqHost)
+}
+
 func (p *Proxy) isDevPreviewPortAllowed(port int, r *http.Request) bool {
 	if port < 1024 || port > 65535 {
 		return false
@@ -182,19 +193,10 @@ func (p *Proxy) isDevPreviewPortAllowed(port int, r *http.Request) bool {
 	if devPreviewBlockedPorts[port] {
 		return false
 	}
-	// Never allow proxying back into Antigravity's own language_server upstream port.
-	if p != nil {
-		if upstreamPort, _ := p.ActiveUpstream(); upstreamPort > 0 && port == upstreamPort {
-			return false
-		}
-	}
-	// Never allow proxying back into the gateway's own listening port on loopback.
-	if r != nil && r.Host != "" {
-		if host, portStr, err := net.SplitHostPort(r.Host); err == nil && isLoopbackHost(host) {
-			if selfPort, pErr := strconv.Atoi(portStr); pErr == nil && selfPort == port {
-				return false
-			}
-		}
+	// Never allow proxying back into the gateway's own listening ports (HTTP/TLS, LAN,
+	// Relay/Tunnel, or RPC-Mux) or any active/sibling Antigravity language_server port.
+	if p.isProtectedLocalPortForRequest(port, r) {
+		return false
 	}
 	ranges, _ := effectiveDevPreviewRanges()
 	for _, rg := range ranges {

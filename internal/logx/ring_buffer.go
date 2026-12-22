@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"unicode/utf8"
 )
 
 const (
@@ -17,12 +18,13 @@ const (
 // RingBuffer is a thread-safe in-memory circular line buffer implementing io.Writer.
 // It captures recent gateway log lines even when running in foreground mode without -log-file.
 type RingBuffer struct {
-	mu      sync.Mutex
-	lines   []string
-	cap     int
-	next    int
-	count   int
-	partial strings.Builder
+	mu               sync.Mutex
+	lines            []string
+	cap              int
+	next             int
+	count            int
+	partial          strings.Builder
+	partialTruncated bool
 }
 
 // NewRingBuffer creates an in-memory log ring buffer holding up to capacity lines.
@@ -52,35 +54,43 @@ func (rb *RingBuffer) Write(p []byte) (int, error) {
 	rb.mu.Lock()
 	defer rb.mu.Unlock()
 
+	const partialCap = MaxRingLineBytes + utf8.UTFMax
 	remBytes := p
 	for len(remBytes) > 0 {
 		idx := bytes.IndexByte(remBytes, '\n')
 		if idx < 0 {
-			if rb.partial.Len() < MaxRingLineBytes {
-				rem := MaxRingLineBytes - rb.partial.Len()
+			if rb.partial.Len() < partialCap {
+				rem := partialCap - rb.partial.Len()
 				if len(remBytes) > rem {
 					rb.partial.Write(remBytes[:rem])
+					rb.partialTruncated = true
 				} else {
 					rb.partial.Write(remBytes)
 				}
+			} else {
+				rb.partialTruncated = true
 			}
 			break
 		}
 		chunk := remBytes[:idx]
 		remBytes = remBytes[idx+1:]
-		if rb.partial.Len() > 0 {
-			rem := MaxRingLineBytes - rb.partial.Len()
+		if rb.partial.Len() > 0 || rb.partialTruncated {
+			rem := partialCap - rb.partial.Len()
 			if rem > 0 {
 				if len(chunk) > rem {
 					rb.partial.Write(chunk[:rem])
+					rb.partialTruncated = true
 				} else {
 					rb.partial.Write(chunk)
 				}
+			} else if len(chunk) > 0 {
+				rb.partialTruncated = true
 			}
-			rb.appendLocked(rb.partial.String())
+			rb.appendLocked(rb.partial.String(), rb.partialTruncated)
 			rb.partial.Reset()
+			rb.partialTruncated = false
 		} else {
-			rb.appendLocked(string(chunk))
+			rb.appendLocked(string(chunk), false)
 		}
 	}
 	return len(p), nil
@@ -95,47 +105,79 @@ func (rb *RingBuffer) WriteString(s string) (int, error) {
 	rb.mu.Lock()
 	defer rb.mu.Unlock()
 
+	const partialCap = MaxRingLineBytes + utf8.UTFMax
 	origLen := len(s)
 	for len(s) > 0 {
 		idx := strings.IndexByte(s, '\n')
 		if idx < 0 {
-			if rb.partial.Len() < MaxRingLineBytes {
-				rem := MaxRingLineBytes - rb.partial.Len()
+			if rb.partial.Len() < partialCap {
+				rem := partialCap - rb.partial.Len()
 				if len(s) > rem {
 					rb.partial.WriteString(s[:rem])
+					rb.partialTruncated = true
 				} else {
 					rb.partial.WriteString(s)
 				}
+			} else {
+				rb.partialTruncated = true
 			}
 			break
 		}
 		chunk := s[:idx]
 		s = s[idx+1:]
-		if rb.partial.Len() > 0 {
-			rem := MaxRingLineBytes - rb.partial.Len()
+		if rb.partial.Len() > 0 || rb.partialTruncated {
+			rem := partialCap - rb.partial.Len()
 			if rem > 0 {
 				if len(chunk) > rem {
 					rb.partial.WriteString(chunk[:rem])
+					rb.partialTruncated = true
 				} else {
 					rb.partial.WriteString(chunk)
 				}
+			} else if len(chunk) > 0 {
+				rb.partialTruncated = true
 			}
-			rb.appendLocked(rb.partial.String())
+			rb.appendLocked(rb.partial.String(), rb.partialTruncated)
 			rb.partial.Reset()
+			rb.partialTruncated = false
 		} else {
-			rb.appendLocked(chunk)
+			rb.appendLocked(chunk, false)
 		}
 	}
 	return origLen, nil
 }
 
-func (rb *RingBuffer) appendLocked(raw string) {
+// trimUTF8PrefixLen returns the largest byte index <= maxBytes that does not split a valid UTF-8 rune.
+func trimUTF8PrefixLen(s string, maxBytes int) int {
+	if maxBytes <= 0 {
+		return 0
+	}
+	if len(s) <= maxBytes {
+		return len(s)
+	}
+	cut := maxBytes
+	minCut := maxBytes - (utf8.UTFMax - 1)
+	if minCut < 0 {
+		minCut = 0
+	}
+	for cut > minCut && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	if !utf8.RuneStart(s[cut]) {
+		return maxBytes
+	}
+	return cut
+}
+
+func (rb *RingBuffer) appendLocked(raw string, truncated bool) {
 	line := strings.TrimRight(raw, "\r")
 	if strings.TrimSpace(line) == "" {
 		return
 	}
 	if len(line) > MaxRingLineBytes {
-		line = line[:MaxRingLineBytes] + "…"
+		line = line[:trimUTF8PrefixLen(line, MaxRingLineBytes)] + "…"
+	} else if truncated {
+		line += "…"
 	}
 	rb.lines[rb.next] = line
 	rb.next = (rb.next + 1) % rb.cap
@@ -154,6 +196,7 @@ func (rb *RingBuffer) Reset() {
 	rb.next = 0
 	rb.count = 0
 	rb.partial.Reset()
+	rb.partialTruncated = false
 }
 
 // RecentLines returns up to limit most recent raw lines in chronological order,

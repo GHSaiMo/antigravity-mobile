@@ -6,6 +6,7 @@ import (
 	"log"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestRingBufferWrapAndOrder(t *testing.T) {
@@ -44,6 +45,43 @@ func TestRingBufferPartialWriteAndTruncation(t *testing.T) {
 	}
 	if len(lines[1]) > MaxRingLineBytes+4 {
 		t.Fatalf("expected truncated line <= %d bytes, got %d", MaxRingLineBytes+4, len(lines[1]))
+	}
+}
+
+func TestRingBufferUTF8SafeTruncation(t *testing.T) {
+	rb := NewRingBuffer(10)
+
+	// 1. Single Write with 3-byte CJK runes crossing MaxRingLineBytes (1024 % 3 == 1).
+	cjkLine := strings.Repeat("汉", 400) + "\n"
+	_, _ = rb.Write([]byte(cjkLine))
+
+	// 2. Single WriteString with 4-byte emoji preceded by 1 ASCII byte so an emoji straddles byte 1024.
+	emojiLine := "a" + strings.Repeat("🔋", 300) + "\n"
+	_, _ = rb.WriteString(emojiLine)
+
+	// 3. Split partial Write right across the 1024-byte CJK boundary.
+	prefix := strings.Repeat("a", MaxRingLineBytes-1) // 1023 ASCII bytes
+	_, _ = rb.Write([]byte(prefix))
+	_, _ = rb.Write([]byte("汉字结尾很长\n"))
+
+	// 4. Split partial WriteString exceeding MaxRingLineBytes in chunk 1 and finishing in chunk 2.
+	_, _ = rb.WriteString("x" + strings.Repeat("中", 400))
+	_, _ = rb.WriteString("extra\n")
+
+	lines, total := rb.RecentLines(10)
+	if total != 4 || len(lines) != 4 {
+		t.Fatalf("expected 4 lines, got total=%d len=%d", total, len(lines))
+	}
+	for i, line := range lines {
+		if !utf8.ValidString(line) {
+			t.Errorf("line %d contains invalid UTF-8 after truncation: %x", i, []byte(line))
+		}
+		if !strings.HasSuffix(line, "…") {
+			t.Errorf("line %d expected ellipsis suffix, got tail %q", i, line[max(0, len(line)-12):])
+		}
+		if len(line) > MaxRingLineBytes+len("…") {
+			t.Errorf("line %d exceeded max byte cap: len=%d > %d", i, len(line), MaxRingLineBytes+len("…"))
+		}
 	}
 }
 

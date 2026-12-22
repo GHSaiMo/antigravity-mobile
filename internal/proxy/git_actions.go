@@ -105,11 +105,14 @@ func invalidateGitStatusCache(repoRoot string) {
 	invalidateGitRepoRootFastCache()
 }
 
+// gitStatusFn is a test seam allowing singleflight panic-cleanup verification.
+var gitStatusFn = gitStatus
+
 // gitStatusCached reuses recent git status checks for large repos and deduplicates concurrent refreshes.
 func gitStatusCached(ctx context.Context, repoRoot string, forceRefresh bool) (*GitStatusResponse, error) {
 	key := filepath.Clean(strings.TrimSpace(repoRoot))
 	if key == "" {
-		return gitStatus(ctx, repoRoot)
+		return gitStatusFn(ctx, repoRoot)
 	}
 	now := time.Now()
 	gitStatusCacheMu.Lock()
@@ -135,19 +138,31 @@ func gitStatusCached(ctx context.Context, repoRoot string, forceRefresh bool) (*
 	gitStatusCalls[key] = inflight
 	gitStatusCacheMu.Unlock()
 
-	res, err := gitStatus(ctx, key)
+	var (
+		res       *GitStatusResponse
+		err       error
+		completed bool
+	)
+	defer func() {
+		gitStatusCacheMu.Lock()
+		if !completed {
+			inflight.err = errors.New("git status aborted unexpectedly")
+		} else {
+			if err == nil && res != nil {
+				putGitStatusCacheLocked(key, *res, time.Now())
+			}
+			inflight.res = res
+			inflight.err = err
+		}
+		if gitStatusCalls[key] == inflight {
+			delete(gitStatusCalls, key)
+		}
+		close(inflight.done)
+		gitStatusCacheMu.Unlock()
+	}()
 
-	gitStatusCacheMu.Lock()
-	if err == nil && res != nil {
-		putGitStatusCacheLocked(key, *res, time.Now())
-	}
-	if gitStatusCalls[key] == inflight {
-		delete(gitStatusCalls, key)
-	}
-	inflight.res = res
-	inflight.err = err
-	close(inflight.done)
-	gitStatusCacheMu.Unlock()
+	res, err = gitStatusFn(ctx, key)
+	completed = true
 
 	if err != nil {
 		return nil, err
