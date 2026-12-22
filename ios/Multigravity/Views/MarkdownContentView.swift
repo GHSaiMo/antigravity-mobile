@@ -100,6 +100,7 @@ public struct MarkdownContentView: View {
     @Environment(\.markdownDetailsOwnerID) var markdownDetailsOwnerID
     @Environment(\.markdownDetailsScopePath) var markdownDetailsScopePath
     @Environment(\.markdownDetailsNestingDepth) var markdownDetailsNestingDepth
+    @Environment(\.inlineSelectionEnabled) var inlineSelectionEnabled
     @Environment(\.openURL) private var parentOpenURL
 
     var effectiveDetailsOwnerID: String {
@@ -159,25 +160,129 @@ public struct MarkdownContentView: View {
         }
     }
 
+    private enum CoalescedRenderUnit: Identifiable {
+        case single(MarkdownBlock)
+        case coalescedText(id: String, segments: [CoalescedMarkdownSegment])
+
+        var id: String {
+            switch self {
+            case .single(let block): return block.id
+            case .coalescedText(let id, _): return id
+            }
+        }
+    }
+
+    private static func coalesceTextBlocks(_ blocks: [MarkdownBlock], bodyScale: CGFloat) -> [CoalescedRenderUnit] {
+        var units: [CoalescedRenderUnit] = []
+        var segmentBuffer: [CoalescedMarkdownSegment] = []
+        var firstBufferedBlockID: String? = nil
+
+        func flushBuffer() {
+            if !segmentBuffer.isEmpty {
+                let runID = "coalesced|\(firstBufferedBlockID ?? "run")|\(units.count)"
+                units.append(.coalescedText(id: runID, segments: segmentBuffer))
+                segmentBuffer.removeAll(keepingCapacity: true)
+                firstBufferedBlockID = nil
+            }
+        }
+
+        for block in blocks {
+            switch block {
+            case .heading(let id, let level, let text):
+                if firstBufferedBlockID == nil { firstBufferedBlockID = id }
+                segmentBuffer.append(.heading(level: level, text: text))
+
+            case .paragraph(let id, let text):
+                let cleanText = MarkdownContentView.replaceHtmlBreaks(in: text)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let planSegs = MarkdownContentView.parsePlanSegments(cleanText)
+                if planSegs.count <= 1 && planSegs.first?.isPlanButton != true {
+                    if firstBufferedBlockID == nil { firstBufferedBlockID = id }
+                    segmentBuffer.append(.paragraph(text: cleanText))
+                } else {
+                    flushBuffer()
+                    units.append(.single(block))
+                }
+
+            case .list(let id, let items, let indents):
+                if let merged = Self.tryBuildAllPlainBulletListItems(items: items, indents: indents, bodyScale: bodyScale) {
+                    if firstBufferedBlockID == nil { firstBufferedBlockID = id }
+                    segmentBuffer.append(.list(items: merged))
+                } else {
+                    flushBuffer()
+                    units.append(.single(block))
+                }
+
+            case .orderedList(let id, let startIndex, let items):
+                if let merged = Self.tryBuildAllPlainOrderedListItems(startIndex: startIndex, items: items, bodyScale: bodyScale) {
+                    if firstBufferedBlockID == nil { firstBufferedBlockID = id }
+                    segmentBuffer.append(.list(items: merged))
+                } else {
+                    flushBuffer()
+                    units.append(.single(block))
+                }
+
+            default:
+                flushBuffer()
+                units.append(.single(block))
+            }
+        }
+        flushBuffer()
+        return units
+    }
+
     @ViewBuilder
     private func renderAllBlocks(bodyScale: CGFloat, codeScale: CGFloat, lastBlockID: String?) -> some View {
-        ForEach(blocks) { block in
-            let isTailStreaming = (lastBlockID != nil && block.id == lastBlockID)
-            EquatableMarkdownBlock(
-                block: block,
-                isStreamingTail: isTailStreaming,
-                bodyScale: bodyScale,
-                codeScale: codeScale,
-                colorScheme: colorScheme,
-                isShareExport: isShareExport,
-                shareCardUseNord: shareCardUseNord,
-                shareCardThemeID: shareCardThemeID,
-                currentCascadeId: currentCascadeId,
-                markdownAvailableWidth: markdownAvailableWidth
-            ) {
-                renderBlock(block, isStreamingTail: isTailStreaming, bodyScale: bodyScale, codeScale: codeScale)
+        if inlineSelectionEnabled && !isStreaming && !isShareExport && !shouldUseLazyBlockStack {
+            let units = Self.coalesceTextBlocks(blocks, bodyScale: bodyScale)
+            ForEach(units) { unit in
+                switch unit {
+                case .coalescedText(_, let segments):
+                    MathAwareCoalescedTextView(
+                        segments: segments,
+                        bodyScale: bodyScale,
+                        blockSpacing: markdownBlockSpacing,
+                        colorScheme: colorScheme
+                    )
+                case .single(let block):
+                    EquatableMarkdownBlock(
+                        block: block,
+                        isStreamingTail: false,
+                        bodyScale: bodyScale,
+                        codeScale: codeScale,
+                        colorScheme: colorScheme,
+                        isShareExport: isShareExport,
+                        shareCardUseNord: shareCardUseNord,
+                        shareCardThemeID: shareCardThemeID,
+                        currentCascadeId: currentCascadeId,
+                        markdownAvailableWidth: markdownAvailableWidth,
+                        inlineSelectionEnabled: inlineSelectionEnabled
+                    ) {
+                        renderBlock(block, isStreamingTail: false, bodyScale: bodyScale, codeScale: codeScale)
+                    }
+                    .equatable()
+                }
             }
-            .equatable()
+        } else {
+            ForEach(blocks) { block in
+                let isTailStreaming = (lastBlockID != nil && block.id == lastBlockID)
+                EquatableMarkdownBlock(
+                    block: block,
+                    isStreamingTail: isTailStreaming,
+                    bodyScale: bodyScale,
+                    codeScale: codeScale,
+                    colorScheme: colorScheme,
+                    isShareExport: isShareExport,
+                    shareCardUseNord: shareCardUseNord,
+                    shareCardThemeID: shareCardThemeID,
+                    currentCascadeId: currentCascadeId,
+                    markdownAvailableWidth: markdownAvailableWidth,
+                    inlineSelectionEnabled: inlineSelectionEnabled
+                ) {
+                    renderBlock(block, isStreamingTail: isTailStreaming, bodyScale: bodyScale, codeScale: codeScale)
+                }
+                .equatable()
+            }
         }
     }
 
@@ -427,6 +532,7 @@ private struct EquatableMarkdownBlock<Content: View>: View, Equatable {
     let shareCardThemeID: String?
     let currentCascadeId: String?
     let markdownAvailableWidth: CGFloat?
+    let inlineSelectionEnabled: Bool
     @ViewBuilder let content: () -> Content
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -440,6 +546,7 @@ private struct EquatableMarkdownBlock<Content: View>: View, Equatable {
             && lhs.shareCardThemeID == rhs.shareCardThemeID
             && lhs.currentCascadeId == rhs.currentCascadeId
             && lhs.markdownAvailableWidth == rhs.markdownAvailableWidth
+            && lhs.inlineSelectionEnabled == rhs.inlineSelectionEnabled
     }
 
     var body: some View {

@@ -7,18 +7,24 @@ struct MathAwareInlineTextView: View {
     let text: String
     let size: CGFloat
     let weight: Font.Weight
+    let lineSpacing: CGFloat
     let colorScheme: ColorScheme
     let isStreaming: Bool
     let enableInlineCopyLinks: Bool
 
     @Environment(\.isShareExport) private var isShareExport
     @Environment(\.markdownAvailableWidth) private var markdownAvailableWidth
+    @Environment(\.inlineSelectionEnabled) private var inlineSelectionEnabled
+    @Environment(\.inlineSelectionQuoteAction) private var inlineSelectionQuoteAction
+    @Environment(\.inlineSelectionSideQuestionAction) private var inlineSelectionSideQuestionAction
+    @Environment(\.openURL) private var openURL
     @State private var inlineMathImages: [String: RenderedMathFormula] = [:]
 
     init(
         text: String,
         size: CGFloat = 15,
         weight: Font.Weight = .regular,
+        lineSpacing: CGFloat = 3,
         colorScheme: ColorScheme,
         isStreaming: Bool = false,
         enableInlineCopyLinks: Bool = true
@@ -26,6 +32,7 @@ struct MathAwareInlineTextView: View {
         self.text = text
         self.size = size
         self.weight = weight
+        self.lineSpacing = lineSpacing
         self.colorScheme = colorScheme
         self.isStreaming = isStreaming
         self.enableInlineCopyLinks = enableInlineCopyLinks
@@ -50,35 +57,73 @@ struct MathAwareInlineTextView: View {
         }
     }
 
+    private var shouldUseInlineSelectableTextView: Bool {
+        inlineSelectionEnabled && !isStreaming && !isShareExport
+    }
+
     var body: some View {
         let complexFormulas = MathSymbolProcessor.complexInlineFormulas(in: text)
         if complexFormulas.isEmpty {
-            renderStyledText(
-                MarkdownContentView.renderRichText(
-                    text,
+            if shouldUseInlineSelectableTextView {
+                InlineSelectableMarkdownTextView(
+                    text: text,
                     size: size,
                     weight: weight,
+                    lineSpacing: lineSpacing,
                     colorScheme: colorScheme,
-                    isStreaming: isStreaming,
-                    enableInlineCopyLinks: enableInlineCopyLinks && !isShareExport
+                    inlineMathImages: [:],
+                    enableInlineCopyLinks: enableInlineCopyLinks,
+                    maxInlineWidth: markdownAvailableWidth,
+                    onQuote: inlineSelectionQuoteAction,
+                    onSideQuestion: inlineSelectionSideQuestionAction,
+                    openURL: openURL
                 )
-            )
+            } else {
+                renderStyledText(
+                    MarkdownContentView.renderRichText(
+                        text,
+                        size: size,
+                        weight: weight,
+                        colorScheme: colorScheme,
+                        isStreaming: isStreaming,
+                        enableInlineCopyLinks: enableInlineCopyLinks && !isShareExport
+                    )
+                )
+            }
         } else {
             let isDark = (colorScheme == .dark)
             let mathFontSize = size
             let taskKey = "\(text)|\(mathFontSize)|\(isDark)|\(isStreaming)"
-            renderStyledText(
-                MarkdownContentView.renderRichText(
-                    text,
-                    size: size,
-                    weight: weight,
-                    colorScheme: colorScheme,
-                    inlineMathImages: inlineMathImages,
-                    isStreaming: isStreaming,
-                    enableInlineCopyLinks: enableInlineCopyLinks && !isShareExport,
-                    maxInlineWidth: markdownAvailableWidth
-                )
-            )
+            Group {
+                if shouldUseInlineSelectableTextView {
+                    InlineSelectableMarkdownTextView(
+                        text: text,
+                        size: size,
+                        weight: weight,
+                        lineSpacing: lineSpacing,
+                        colorScheme: colorScheme,
+                        inlineMathImages: inlineMathImages,
+                        enableInlineCopyLinks: enableInlineCopyLinks,
+                        maxInlineWidth: markdownAvailableWidth,
+                        onQuote: inlineSelectionQuoteAction,
+                        onSideQuestion: inlineSelectionSideQuestionAction,
+                        openURL: openURL
+                    )
+                } else {
+                    renderStyledText(
+                        MarkdownContentView.renderRichText(
+                            text,
+                            size: size,
+                            weight: weight,
+                            colorScheme: colorScheme,
+                            inlineMathImages: inlineMathImages,
+                            isStreaming: isStreaming,
+                            enableInlineCopyLinks: enableInlineCopyLinks && !isShareExport,
+                            maxInlineWidth: markdownAvailableWidth
+                        )
+                    )
+                }
+            }
             .task(id: taskKey) {
                 if isShareExport { return }
                 var updated = inlineMathImages

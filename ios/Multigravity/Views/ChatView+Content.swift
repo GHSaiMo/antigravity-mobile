@@ -1281,6 +1281,23 @@ extension ChatView {
                 preserveScrollOnReturn = true
                 bubbleTextSelectionPresentation = presentation
             },
+            onQuoteSelection: { snippet in
+                preserveScrollOnReturn = true
+                viewModel.addQuote(snippet)
+                if viewModel.pendingInteraction == nil {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                        isInputFocused = true
+                    }
+                }
+            },
+            onSideQuestionSelection: { stepIdx, snippet in
+                preserveScrollOnReturn = true
+                btwSheetPresentation = BtwSheetPresentation(
+                    anchorStepIndex: stepIdx,
+                    anchorPreview: snippet,
+                    selectedQuote: snippet
+                )
+            },
             activeGuestShare: (message.isUser && viewModel.activeGuestShare?.fromStepIndex == message.effectiveStepIndex)
                 ? viewModel.activeGuestShare
                 : nil,
@@ -1960,6 +1977,8 @@ private struct EquatableMessageRow: View, Equatable {
     let onPreviewVideo: (DraftVideoPreviewItem) -> Void
     let onPresentShareCard: (BubbleShareCardPresentation) -> Void
     let onPresentTextSelection: (BubbleTextSelectionPresentation) -> Void
+    let onQuoteSelection: (String) -> Void
+    let onSideQuestionSelection: (Int?, String) -> Void
     let activeGuestShare: GuestShareState?
     let liveSharePermissionMode: String
     let canShareFromHere: Bool
@@ -2017,6 +2036,8 @@ private struct EquatableMessageRow: View, Equatable {
                 onPreviewVideo: onPreviewVideo,
                 onPresentShareCard: onPresentShareCard,
                 onPresentTextSelection: onPresentTextSelection,
+                onQuoteSelection: onQuoteSelection,
+                onSideQuestionSelection: onSideQuestionSelection,
                 onShareFromHere: canShareFromHere ? onShareFromHere : nil
             )
         }

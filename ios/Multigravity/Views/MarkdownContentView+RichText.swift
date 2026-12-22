@@ -433,7 +433,24 @@ extension MarkdownContentView {
         return combined
     }
     
-    public static func renderRichText(
+    enum RichInlineOverlayOp {
+        case icon(name: String, at: AttributedString.Index)
+        case mathImage(formula: RenderedMathFormula, range: Range<AttributedString.Index>)
+
+        var sortIndex: AttributedString.Index {
+            switch self {
+            case .icon(_, let idx): return idx
+            case .mathImage(_, let range): return range.lowerBound
+            }
+        }
+    }
+
+    struct PreparedRichAttributedData {
+        let attr: AttributedString
+        let overlays: [RichInlineOverlayOp]
+    }
+
+    static func prepareRichAttributedData(
         _ rawText: String,
         size: CGFloat = 15,
         weight: Font.Weight = .regular,
@@ -442,7 +459,7 @@ extension MarkdownContentView {
         isStreaming: Bool = false,
         enableInlineCopyLinks: Bool = true,
         maxInlineWidth: CGFloat? = nil
-    ) -> Text {
+    ) -> PreparedRichAttributedData {
         let hasInlineMathDelimiters = rawText.contains("$") || rawText.contains(#"\("#) || rawText.contains(#"\["#)
         let canUsePreparedCache = inlineMathImages.isEmpty && !hasInlineMathDelimiters
         let preparedKey: RichTextPreparedCache.Key? = canUsePreparedCache
@@ -457,7 +474,8 @@ extension MarkdownContentView {
         if let key = preparedKey,
            let cached = RichTextPreparedCache.shared.get(key, isStreaming: isStreaming),
            (!enableInlineCopyLinks || InlineCopyActionRegistry.shared.allInternalCopyLinksAlive(in: cached.attr)) {
-            return buildText(from: cached.attr, icons: cached.icons, size: size)
+            let overlays = cached.icons.map { RichInlineOverlayOp.icon(name: $0.name, at: $0.index) }
+            return PreparedRichAttributedData(attr: cached.attr, overlays: overlays)
         }
 
         struct ExtractedInlineMath {
@@ -594,19 +612,7 @@ extension MarkdownContentView {
             inlineMathCopyFallbacks: inlineMathCopyFallbacks
         )
         
-        enum InlineOverlayOp {
-            case icon(name: String, at: AttributedString.Index)
-            case mathImage(formula: RenderedMathFormula, range: Range<AttributedString.Index>)
-            
-            var sortIndex: AttributedString.Index {
-                switch self {
-                case .icon(_, let idx): return idx
-                case .mathImage(_, let range): return range.lowerBound
-                }
-            }
-        }
-        
-        var overlayOps: [InlineOverlayOp] = []
+        var overlayOps: [RichInlineOverlayOp] = []
         
         if !extractedMath.isEmpty {
             let isDark = (colorScheme == .dark)
@@ -708,14 +714,39 @@ extension MarkdownContentView {
                 return nil
             }.sorted { $0.index < $1.index }
             RichTextPreparedCache.shared.set(key, value: .init(attr: attr, icons: iconList), isStreaming: isStreaming)
-            return buildText(from: attr, icons: iconList, size: size)
+            let sortedOps = iconList.map { RichInlineOverlayOp.icon(name: $0.name, at: $0.index) }
+            return PreparedRichAttributedData(attr: attr, overlays: sortedOps)
         }
 
+        overlayOps.sort { $0.sortIndex < $1.sortIndex }
+        return PreparedRichAttributedData(attr: attr, overlays: overlayOps)
+    }
+
+    public static func renderRichText(
+        _ rawText: String,
+        size: CGFloat = 15,
+        weight: Font.Weight = .regular,
+        colorScheme: ColorScheme? = nil,
+        inlineMathImages: [String: RenderedMathFormula] = [:],
+        isStreaming: Bool = false,
+        enableInlineCopyLinks: Bool = true,
+        maxInlineWidth: CGFloat? = nil
+    ) -> Text {
+        let prepared = prepareRichAttributedData(
+            rawText,
+            size: size,
+            weight: weight,
+            colorScheme: colorScheme,
+            inlineMathImages: inlineMathImages,
+            isStreaming: isStreaming,
+            enableInlineCopyLinks: enableInlineCopyLinks,
+            maxInlineWidth: maxInlineWidth
+        )
+        let attr = prepared.attr
+        let overlayOps = prepared.overlays
         if overlayOps.isEmpty {
             return buildText(from: attr, icons: [], size: size)
         }
-        
-        overlayOps.sort { $0.sortIndex < $1.sortIndex }
         
         var combined = Text("")
         var nextSpanID = 1
