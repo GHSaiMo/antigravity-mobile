@@ -613,12 +613,14 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
     let state: ListEdgeJumpState
     let workbenchPinState: WorkbenchChromePinState
     let workbenchRowIndex: Int?
+    var onPullRefresh: (() async -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
             state: state,
             workbenchPinState: workbenchPinState,
-            workbenchRowIndex: workbenchRowIndex
+            workbenchRowIndex: workbenchRowIndex,
+            onPullRefresh: onPullRefresh
         )
     }
 
@@ -635,8 +637,10 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
         context.coordinator.state = state
         context.coordinator.workbenchPinState = workbenchPinState
         context.coordinator.workbenchRowIndex = workbenchRowIndex
+        context.coordinator.updatePullRefreshHandler(onPullRefresh)
         uiView.coordinator = context.coordinator
         uiView.scheduleAttachIfNeeded()
+        context.coordinator.ensureRefreshControlInstalledIfAttached()
         if rowIndexChanged {
             context.coordinator.scheduleRecomputePinStateIfAttached()
         }
@@ -731,6 +735,8 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
         var state: ListEdgeJumpState
         var workbenchPinState: WorkbenchChromePinState
         var workbenchRowIndex: Int?
+        private var onPullRefresh: (() async -> Void)?
+        private var refreshControl: AntigravityRefreshControl?
         private weak var scrollView: UIScrollView?
         private weak var observedNavBar: UINavigationBar?
         private var contentOffsetObs: NSKeyValueObservation?
@@ -741,10 +747,50 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
         private var lastPinned: Bool = false
         private let recomputeCoalescer = NextFrameCoalescer()
 
-        init(state: ListEdgeJumpState, workbenchPinState: WorkbenchChromePinState, workbenchRowIndex: Int?) {
+        init(
+            state: ListEdgeJumpState,
+            workbenchPinState: WorkbenchChromePinState,
+            workbenchRowIndex: Int?,
+            onPullRefresh: (() async -> Void)?
+        ) {
             self.state = state
             self.workbenchPinState = workbenchPinState
             self.workbenchRowIndex = workbenchRowIndex
+            self.onPullRefresh = onPullRefresh
+        }
+
+        func updatePullRefreshHandler(_ handler: (() async -> Void)?) {
+            onPullRefresh = handler
+            refreshControl?.onRefresh = handler
+        }
+
+        func ensureRefreshControlInstalledIfAttached() {
+            guard let sv = scrollView, sv.window != nil else { return }
+            installRefreshControlIfNeeded(on: sv)
+        }
+
+        private func installRefreshControlIfNeeded(on sv: UIScrollView) {
+            guard let handler = onPullRefresh else {
+                if let rc = refreshControl {
+                    rc.cancelAndReset()
+                    if sv.refreshControl === rc {
+                        sv.refreshControl = nil
+                    }
+                    refreshControl = nil
+                }
+                return
+            }
+            let rc: AntigravityRefreshControl
+            if let existing = refreshControl {
+                rc = existing
+            } else {
+                rc = AntigravityRefreshControl()
+                refreshControl = rc
+            }
+            rc.onRefresh = handler
+            if sv.refreshControl !== rc {
+                sv.refreshControl = rc
+            }
         }
 
         func scheduleRecomputePinStateIfAttached() {
@@ -771,12 +817,14 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
 
         func attach(to sv: UIScrollView) {
             if scrollView === sv {
+                installRefreshControlIfNeeded(on: sv)
                 attachNavBarIfNeeded(for: sv)
                 emitMetrics(from: sv)
                 return
             }
             detach()
             scrollView = sv
+            installRefreshControlIfNeeded(on: sv)
             contentOffsetObs = sv.observe(\.contentOffset, options: [.new]) { [weak self] scrollView, _ in
                 guard Thread.isMainThread else { return }
                 MainActor.assumeIsolated {
@@ -815,6 +863,13 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
 
         func detach() {
             recomputeCoalescer.cancel()
+            if let rc = refreshControl {
+                rc.cancelAndReset()
+                if scrollView?.refreshControl === rc {
+                    scrollView?.refreshControl = nil
+                }
+                refreshControl = nil
+            }
             contentOffsetObs?.invalidate()
             contentSizeObs?.invalidate()
             boundsObs?.invalidate()
@@ -833,9 +888,20 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
         private func emitMetrics(from sv: UIScrollView) {
             let visibleH = sv.bounds.height
             guard visibleH > 1 else { return }
+            installRefreshControlIfNeeded(on: sv)
             let minY = -sv.adjustedContentInset.top
             let maxY = max(minY, sv.contentSize.height + sv.adjustedContentInset.bottom - visibleH)
             let rawY = sv.contentOffset.y
+
+            if let rc = refreshControl {
+                let pullDistance: CGFloat
+                if rc.isRefreshing {
+                    pullDistance = max(rc.bounds.height, max(0, minY - rawY))
+                } else {
+                    pullDistance = max(0, minY - rawY)
+                }
+                rc.updatePullDistance(pullDistance)
+            }
 
             updateWorkbenchPinState(for: sv, rawY: rawY, minY: minY)
 
@@ -854,6 +920,13 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
         }
 
         private func updateWorkbenchPinState(for sv: UIScrollView, rawY: CGFloat, minY: CGFloat) {
+            if refreshControl?.isRefreshing == true {
+                if lastPinned {
+                    lastPinned = false
+                    workbenchPinState.update(isPinned: false)
+                }
+                return
+            }
             guard let rowIndex = workbenchRowIndex else {
                 if lastPinned {
                     lastPinned = false

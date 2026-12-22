@@ -773,29 +773,18 @@ fun ConversationListScreen(
             .background(colors.background)
             .onSizeChanged { gatewayPickerState.containerSize = it }
     ) {
-        // Content Area with PullToRefresh and Bottom Floating Search Bar
-        PullToRefreshBox(
+        // Content Area with Antigravity M PullToRefresh and Bottom Floating Search Bar
+        AntigravityPullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = {
                 refreshTriggerToken++
                 viewModel.refresh()
             },
-            modifier = Modifier
-                .fillMaxSize()
-                .clipToBounds(),
             state = pullRefreshState,
-            indicator = {
-                MgyPullToRefreshIndicator(
-                    state = pullRefreshState,
-                    isRefreshing = isRefreshing,
-                    refreshTriggerToken = refreshTriggerToken,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = topBarHeight),
-                    containerColor = colors.surface,
-                    color = colors.accentIndigo
-                )
-            }
+            refreshTriggerToken = refreshTriggerToken,
+            topBarHeight = topBarHeight,
+            isDark = colors.isDark,
+            modifier = Modifier.fillMaxSize()
         ) {
             when (val state = uiState) {
                 is ConversationListUiState.Loading -> {

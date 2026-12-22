@@ -907,14 +907,14 @@ extension ConversationListView {
             }
         }
         .animation(.spring(response: 0.34, dampingFraction: 0.86), value: viewModel.selectedWorkspaceFilter)
-        .refreshable {
-            await viewModel.pullToRefresh()
-        }
         .background(
             ListScrollMetricsBridge(
                 state: listEdgeJumpState,
                 workbenchPinState: workbenchChromePinState,
-                workbenchRowIndex: workbenchChromeRowIndex
+                workbenchRowIndex: workbenchChromeRowIndex,
+                onPullRefresh: {
+                    await viewModel.pullToRefresh()
+                }
             )
         )
         .safeAreaInset(edge: .bottom, spacing: 0) {
