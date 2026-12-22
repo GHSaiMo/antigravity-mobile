@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -434,6 +435,7 @@ func (p *Proxy) HandleShares(w http.ResponseWriter, r *http.Request) {
 		if req.FromTurnCamel != nil {
 			fromTurn = *req.FromTurnCamel
 		}
+		fromTurn = p.resolveGuestShareTurnNumber(r.Context(), cid, fromStep, fromTurn)
 		ttlSec := req.TTLSeconds
 		if req.TTLCamel != nil {
 			ttlSec = *req.TTLCamel
@@ -892,6 +894,76 @@ func (p *Proxy) ValidateGuestInteractionRequest(r *http.Request, req *Interactio
 	return 0, "", true
 }
 
+// resolveGuestShareTurnNumber resolves the true 1-based conversation turn number for fromStep
+// from the full upstream trajectory outline so host clients that only loaded a recent message
+// window never misreport a later turn as Turn 1.
+func (p *Proxy) resolveGuestShareTurnNumber(ctx context.Context, cascadeID string, fromStep, fallbackTurn int) int {
+	if p == nil || strings.TrimSpace(cascadeID) == "" || fromStep < 0 {
+		return fallbackTurn
+	}
+	port, token := p.ActiveUpstream()
+	if port <= 0 {
+		return fallbackTurn
+	}
+	callCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	rawResp, err := p.fetchUpstreamTrajectoryWithMaxAgeContext(callCtx, cascadeID, port, token, 5*time.Second)
+	if err != nil || rawResp == nil {
+		return fallbackTurn
+	}
+	details := p.ParseTrajectoryDetailsCached(rawResp)
+	if len(details.TurnOutline) == 0 {
+		return fallbackTurn
+	}
+	for _, t := range details.TurnOutline {
+		if t.StartStepIndex != nil && *t.StartStepIndex == fromStep && t.TurnIndex > 0 {
+			return t.TurnIndex
+		}
+	}
+	for _, t := range details.TurnOutline {
+		if t.StartStepIndex != nil && t.EndStepIndex != nil &&
+			fromStep >= *t.StartStepIndex && fromStep <= *t.EndStepIndex && t.TurnIndex > 0 {
+			return t.TurnIndex
+		}
+	}
+	if first := details.TurnOutline[0]; first.StartStepIndex != nil && fromStep <= *first.StartStepIndex && first.TurnIndex > 0 {
+		return first.TurnIndex
+	}
+	return fallbackTurn
+}
+
+// guestMessageEffectiveStepIndex returns the earliest trajectory step index attributable to m.
+// Used for fail-closed guest share slicing so step-less items (tools, errors, step plans)
+// never leak from before FromStepIndex.
+func guestMessageEffectiveStepIndex(m CascadeMessageItem) (int, bool) {
+	if m.StepIndex != nil && *m.StepIndex >= 0 {
+		return *m.StepIndex, true
+	}
+	if m.StepPlan != nil && m.StepPlan.AnchorStepIndex >= 0 {
+		return m.StepPlan.AnchorStepIndex, true
+	}
+	minStep := -1
+	for _, td := range m.ToolDetails {
+		if td.StepIndex >= 0 && (minStep < 0 || td.StepIndex < minStep) {
+			minStep = td.StepIndex
+		}
+	}
+	for _, tb := range m.ThinkingBlocks {
+		if tb.StepIndex >= 0 && (minStep < 0 || tb.StepIndex < minStep) {
+			minStep = tb.StepIndex
+		}
+	}
+	if minStep >= 0 {
+		return minStep, true
+	}
+	if strings.HasPrefix(m.ID, "step-") {
+		if n, err := strconv.Atoi(strings.TrimPrefix(m.ID, "step-")); err == nil && n >= 0 {
+			return n, true
+		}
+	}
+	return 0, false
+}
+
 // ApplyGuestShareToStreamPayload enforces server-side FromStepIndex hard slicing,
 // host metadata scrubbing, and PendingInteraction sanitization for guest WebSocket streams.
 func ApplyGuestShareToStreamPayload(payload *StreamUpdatePayload, sh *auth.GuestShare) {
@@ -927,16 +999,51 @@ func ApplyGuestShareToStreamPayloadForLang(payload *StreamUpdatePayload, sh *aut
 		payload.HasMoreSteps = false
 	}
 
-	// 2. Hard-clip Messages by StepIndex >= fromStep.
+	// 2. Hard-clip Messages fail-closed by effective step index >= fromStep and scrub heavy/host-private fields.
 	if len(payload.Messages) > 0 {
 		filtered := make([]CascadeMessageItem, 0, len(payload.Messages))
+		passedAnchor := fromStep == 0
 		for _, m := range payload.Messages {
-			if m.StepIndex != nil && *m.StepIndex < fromStep {
+			stepIdx, hasStep := guestMessageEffectiveStepIndex(m)
+			if hasStep {
+				if stepIdx < fromStep {
+					continue
+				}
+				passedAnchor = true
+			} else if strings.HasPrefix(m.ID, "pending-imm-") {
+				if payload.TotalSteps > 0 && fromStep > payload.TotalSteps {
+					continue
+				}
+				passedAnchor = true
+			} else if !passedAnchor {
 				continue
 			}
-			// Strip slash commands / local attachment URIs / host quotes from guest view.
+			// Drop host-internal cards that guest UI never renders and whose metadata is scrubbed.
+			if m.Type == "subagent" || m.Type == "workflow" || m.Type == "step_plan" {
+				continue
+			}
+			// Strip slash commands, local attachment URIs, host quotes, thinking traces, and raw tool details.
+			if m.Text == "" && m.Content != "" {
+				m.Text = m.Content
+			}
+			m.Content = ""
 			m.SlashCommands = nil
 			m.Artifacts = nil
+			m.Quotes = nil
+			m.Media = nil
+			m.ImageURLs = nil
+			m.ToolNames = nil
+			m.ToolDetails = nil
+			m.Thinking = ""
+			m.ThinkingDuration = ""
+			m.ThinkingBlocks = nil
+			m.Model = ""
+			m.ModelName = ""
+			m.Subagent = nil
+			m.Workflow = nil
+			m.StepPlan = nil
+			m.VoiceChat = nil
+			m.ClientMessageID = ""
 			filtered = append(filtered, m)
 		}
 		payload.Messages = filtered
@@ -946,13 +1053,25 @@ func ApplyGuestShareToStreamPayloadForLang(payload *StreamUpdatePayload, sh *aut
 	payload.NextOffset = 0
 	payload.IsFullSnapshot = true
 
-	// 3. Hard-clip TurnOutline by StartStepIndex / EndStepIndex >= fromStep.
+	// 3. Hard-clip TurnOutline fail-closed by StartStepIndex / EndStepIndex >= fromStep.
 	if len(payload.TurnOutline) > 0 {
 		turns := make([]TurnOutlineItem, 0, len(payload.TurnOutline))
+		passedTurnAnchor := fromStep == 0
 		for _, t := range payload.TurnOutline {
-			if t.StartStepIndex != nil && *t.StartStepIndex < fromStep {
+			if t.StartStepIndex != nil {
+				if *t.StartStepIndex < fromStep {
+					continue
+				}
+				passedTurnAnchor = true
+			} else if t.EndStepIndex != nil {
+				if *t.EndStepIndex < fromStep {
+					continue
+				}
+				passedTurnAnchor = true
+			} else if !passedTurnAnchor {
 				continue
 			}
+			t.Artifacts = nil
 			turns = append(turns, t)
 		}
 		payload.TurnOutline = turns
@@ -989,7 +1108,7 @@ func ApplyGuestShareToStreamPayloadForLang(payload *StreamUpdatePayload, sh *aut
 		}
 	}
 
-	// 6. Scrub host private metadata (real title, workspace path, models, context, swarm, subagents).
+	// 6. Scrub host private metadata (real title, workspace path, models, context, swarm, subagents, CI).
 	payload.Title = sh.Title
 	payload.WorkspaceURI = ""
 	payload.CascadeConfigRaw = ""
@@ -1014,6 +1133,8 @@ func ApplyGuestShareToStreamPayloadForLang(payload *StreamUpdatePayload, sh *aut
 	payload.SuggestedResponseSource = ""
 	payload.TaskProgress = nil
 	payload.ActivePlan = nil
+	payload.LiveTextTranslations = nil
+	payload.CIRuns = nil
 	payload.IsScheduledTask = false
 }
 

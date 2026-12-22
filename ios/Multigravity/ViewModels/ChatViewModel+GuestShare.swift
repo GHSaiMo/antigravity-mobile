@@ -19,8 +19,12 @@ extension ChatViewModel {
     public func presentGuestShareCreatePrompt(for message: ChatMessage) {
         guard canShareFromMessage else { return }
         let stepIndex = max(0, message.effectiveStepIndex ?? 0)
+        let outlineTurn = turnOutline.first(where: {
+            $0.firstMessageId == message.id || $0.startStepIndex == stepIndex
+        })?.turnIndex ?? 0
         let userMessages = messages.filter { $0.isUser }
-        let turnNum = (userMessages.firstIndex(where: { $0.id == message.id }).map { $0 + 1 }) ?? 0
+        let fallbackTurn = (userMessages.firstIndex(where: { $0.id == message.id }).map { $0 + 1 }) ?? 0
+        let turnNum = outlineTurn > 0 ? outlineTurn : fallbackTurn
         guestShareCreatePrompt = GuestShareCreatePrompt(
             cascadeId: cascadeId,
             fromStepIndex: stepIndex,

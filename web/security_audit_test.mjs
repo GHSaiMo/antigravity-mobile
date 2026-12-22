@@ -1678,3 +1678,154 @@ test("PHASE2-SEC-03: share_guest.js fails closed on relay origins without WebCry
   assert.equal(fetchCallsB.length, 0, "share_guest.js must fail closed when key length != 32");
   assert.match(elemsB.get("state-title").textContent, /密钥无效/);
 });
+
+test("GUEST-SHARE-HISTORY: share_guest.js renders >15 messages from Turn 1, preserves scroll on unchanged frames, and ignores noop keepalives", async () => {
+  const shareGuestSrc = fs.readFileSync(path.join(__dirname, "js", "share_guest.js"), "utf8");
+  const elems = new Map();
+  let htmlWriteCount = 0;
+  const makeEl = (id) => {
+    const classes = new Set();
+    const el = {
+      id,
+      className: "",
+      textContent: "",
+      value: "",
+      disabled: false,
+      style: {},
+      scrollTop: 0,
+      scrollHeight: 0,
+      clientHeight: 400,
+      children: [],
+      classList: {
+        add: (...c) => c.forEach((x) => classes.add(x)),
+        remove: (...c) => c.forEach((x) => classes.delete(x)),
+        toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c))),
+        contains: (c) => classes.has(c),
+      },
+      addEventListener: () => {},
+      appendChild: (ch) => { el.children.push(ch); return ch; },
+      _html: "",
+      get innerHTML() { return this._html; },
+      set innerHTML(v) {
+        if (id === "messages-list") htmlWriteCount += 1;
+        this._html = String(v);
+        this.scrollHeight = Math.max(400, this._html.length);
+        this.children.length = 0;
+      },
+    };
+    return el;
+  };
+  const getEl = (id) => { if (!elems.has(id)) elems.set(id, makeEl(id)); return elems.get(id); };
+
+  let wsInstance = null;
+  class MockWebSocket {
+    constructor(url) {
+      this.url = url;
+      this.readyState = 1;
+      wsInstance = this;
+    }
+    send() {}
+    close() { this.readyState = 3; }
+  }
+  MockWebSocket.OPEN = 1;
+
+  const payloadB64 = Buffer.from(JSON.stringify({
+    d: "guest_1234",
+    t: "mgyg_testtoken",
+    k: Buffer.alloc(32, 9).toString("base64url"),
+  })).toString("base64url");
+
+  const ctx = {
+    document: { getElementById: getEl, createElement: (tag) => makeEl(tag), title: "" },
+    location: { protocol: "http:", hostname: "127.0.0.1", host: "127.0.0.1:58900", pathname: "/share", search: "", hash: `#g=${payloadB64}` },
+    history: { replaceState: () => {} },
+    crypto: { getRandomValues: (a) => webcrypto.getRandomValues(a) }, // LAN plaintext WS path for direct frame injection
+    fetch: async (url) => {
+      if (url === "/gateway/guest/state") {
+        return new Response(JSON.stringify({
+          share_id: "sh-1",
+          cascade_id: "cid-long",
+          from_step_index: 0,
+          from_turn_number: 1,
+          mode: "readonly",
+          status: "active",
+          remaining_seconds: 7200,
+        }), { status: 200 });
+      }
+      if (url === "/api/v1/auth/ws-ticket") {
+        return new Response(JSON.stringify({ ticket: "tk-1" }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    },
+    WebSocket: MockWebSocket,
+    TextEncoder,
+    TextDecoder,
+    Uint8Array,
+    DataView,
+    Blob,
+    Response,
+    Array,
+    Object,
+    Set,
+    String,
+    Number,
+    Boolean,
+    JSON,
+    Math,
+    Date,
+    Promise,
+    Error,
+    atob: (s) => Buffer.from(s, "base64").toString("binary"),
+    btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    console,
+  };
+  ctx.window = ctx;
+  vm.runInNewContext(shareGuestSrc, ctx, { filename: "web/js/share_guest.js#history" });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(wsInstance && typeof wsInstance.onmessage === "function", "expected guest WebSocket to connect");
+
+  const msgs = [];
+  for (let i = 1; i <= 22; i++) {
+    msgs.push({ id: `step-${i}`, type: i % 2 === 1 ? "user" : "agent", text: `turn-msg-${i}` });
+  }
+  wsInstance.onmessage({
+    data: JSON.stringify({
+      type: "init",
+      cascadeId: "cid-long",
+      status: "CASCADE_RUN_STATUS_RUNNING",
+      messages: msgs,
+      pendingInteraction: { type: "host_approval_wait", stepIndex: 22, title: "Waiting" },
+      guestShare: { shareId: "sh-1", cascadeId: "cid-long", fromStepIndex: 0, fromTurnNumber: 1, mode: "readonly", status: "active", remainingSeconds: 7190 },
+    }),
+  });
+  const msgEl = elems.get("messages-list");
+  assert.ok(msgEl.innerHTML.includes("turn-msg-1"), "Turn 1 message must be rendered");
+  assert.ok(msgEl.innerHTML.includes("turn-msg-22"), "Latest message must be rendered");
+  assert.equal(htmlWriteCount, 1);
+  assert.equal(elems.get("wait-banner").classList.contains("hidden"), false);
+
+  // Guest scrolls up to Turn 1; metadata-only update must NOT clobber DOM or jump scrollTop.
+  msgEl.scrollTop = 0;
+  wsInstance.onmessage({
+    data: JSON.stringify({
+      type: "update",
+      cascadeId: "cid-long",
+      status: "CASCADE_RUN_STATUS_RUNNING",
+      messages: msgs,
+      pendingInteraction: { type: "host_approval_wait", stepIndex: 22, title: "Waiting" },
+      guestShare: { shareId: "sh-1", cascadeId: "cid-long", fromStepIndex: 0, fromTurnNumber: 1, mode: "collaborate", status: "active", remainingSeconds: 7180 },
+    }),
+  });
+  assert.equal(htmlWriteCount, 1, "unchanged messages HTML must not rewrite innerHTML");
+  assert.equal(msgEl.scrollTop, 0, "scroll position at Turn 1 must stay preserved");
+
+  // Running noop keepalive frame must not clear active wait banner.
+  wsInstance.onmessage({
+    data: JSON.stringify({ type: "noop", cascadeId: "cid-long", status: "CASCADE_RUN_STATUS_RUNNING" }),
+  });
+  assert.equal(elems.get("wait-banner").classList.contains("hidden"), false, "noop keepalive must preserve pendingInteraction banner");
+});

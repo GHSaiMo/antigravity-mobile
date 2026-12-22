@@ -58,6 +58,7 @@
   let clockOffsetMs = 0;
   let toastTimer = null;
   let lastRenderedQuestionSig = "";
+  let lastRenderedMessagesHTML = "";
   const guestServerCaps = new Set();
 
   function parseGuestStrictIPv4(h) {
@@ -343,6 +344,7 @@
   }
 
   function setCenterState(kind, icon, title, desc, pillText) {
+    lastRenderedMessagesHTML = "";
     elMessages.classList.add("hidden");
     elBottom.classList.add("hidden");
     elClipNote.classList.add("hidden");
@@ -401,7 +403,6 @@
       elClipNote.textContent = tr("此对话从机主选定轮次起共享 · 更早历史已在服务端隐藏");
     }
 
-    const nearBottom = elMessages.scrollHeight - elMessages.scrollTop - elMessages.clientHeight < 90;
     const html = [];
     for (const m of lastMessages) {
       if (m.type === "user") {
@@ -418,9 +419,14 @@
     if (isCascadeRunning) {
       html.push(`<div class="tool-chip">● ${escHtml(tr("AI 正在思考与回复中…"))}</div>`);
     }
-    elMessages.innerHTML = html.join("");
-    if (nearBottom) {
-      elMessages.scrollTop = elMessages.scrollHeight;
+    const nextHTML = html.join("");
+    if (nextHTML !== lastRenderedMessagesHTML) {
+      const nearBottom = !lastRenderedMessagesHTML || (elMessages.scrollHeight - elMessages.scrollTop - elMessages.clientHeight < 90);
+      lastRenderedMessagesHTML = nextHTML;
+      elMessages.innerHTML = nextHTML;
+      if (nearBottom) {
+        elMessages.scrollTop = elMessages.scrollHeight;
+      }
     }
     renderBottomControls();
   }
@@ -767,6 +773,7 @@
 
   function handleStreamFrame(frame) {
     if (!frame || typeof frame !== "object") return;
+    if (frame.type === "noop" || frame.type === "progress") return;
     if (frame.type === "guest_state") {
       if (frame.status === "expired") { enterExpiredState(); return; }
       if (frame.status === "revoked") { enterRevokedState(); return; }

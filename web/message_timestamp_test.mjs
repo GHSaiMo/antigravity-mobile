@@ -882,3 +882,78 @@ test("Web user message actions hide guest-share button while conversation has an
   sandbox.GuestShareHost.onStreamUpdate({ cascadeId: "cid-share-gate" });
   assert.equal(guestShareBtn.classList.contains("hidden"), false);
 });
+
+test("MgyTurnOutline.getTurnNumberForStep resolves true turn number for windowed DOM guest-share creation", async () => {
+  const outlineSource = fs.readFileSync(path.join(repoRoot, "web/js/shared/turn_outline.js"), "utf8");
+  const msgmenuSource = fs.readFileSync(path.join(repoRoot, "web/js/msgmenu.js"), "utf8");
+
+  const makeClassList = (initial = []) => {
+    const s = new Set(initial);
+    return {
+      add: (...c) => c.forEach((x) => s.add(x)),
+      remove: (...c) => c.forEach((x) => s.delete(x)),
+      toggle: (c, force) => (force === undefined ? (s.has(c) ? s.delete(c) : s.add(c)) : (force ? s.add(c) : s.delete(c))),
+      contains: (c) => s.has(c),
+    };
+  };
+
+  let clickHandler = null;
+  const userRow = {
+    classList: makeClassList(["message-row", "user"]),
+    getAttribute: (k) => (k === "data-step-index" ? "15" : null),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  const guestShareBtn = {
+    getAttribute: (k) => (k === "data-msg-action" ? "guest-share" : null),
+    closest: (sel) => (sel === ".message-row" ? userRow : null),
+  };
+  const streamEl = {
+    dataset: { turnOutlineDrivenByChat: "1" },
+    addEventListener: (ev, fn) => { if (ev === "click") clickHandler = fn; },
+    querySelectorAll: (sel) => (sel === ".message-row.user" ? [userRow] : []),
+  };
+  const openedArgs = [];
+
+  const sandbox = {
+    console,
+    setTimeout,
+    clearTimeout,
+    requestAnimationFrame: (fn) => fn(),
+    activeCascadeId: "cid-windowed",
+    t: (s) => s,
+    GuestShareHost: {
+      hasActiveShare: () => false,
+      openCreateModal: (...args) => openedArgs.push(args),
+    },
+    document: {
+      readyState: "complete",
+      head: { appendChild: () => {} },
+      body: { appendChild: () => {} },
+      createElement: () => ({ id: "", textContent: "", style: {}, classList: makeClassList() }),
+      getElementById: (id) => (id === "messages-stream" ? streamEl : null),
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+    },
+    window: null,
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(outlineSource, sandbox, { filename: "web/js/shared/turn_outline.js" });
+  vm.runInContext(msgmenuSource, sandbox, { filename: "web/js/msgmenu.js" });
+  sandbox.initMessageActions();
+
+  // Simulate Go TurnOutlineItem JSON shape for a 10-turn conversation where DOM only loaded step 15 (Turn 6).
+  sandbox.MgyTurnOutline.update("cid-windowed", [
+    { turnIndex: 1, startStepIndex: 0, promptSummary: "Turn 1" },
+    { turnIndex: 6, startStepIndex: 15, promptSummary: "Turn 6" },
+  ]);
+  assert.equal(sandbox.MgyTurnOutline.getTurnNumberForStep("cid-windowed", 15), 6);
+
+  await clickHandler({
+    target: {
+      closest: (sel) => (sel === ".msg-action-btn" ? guestShareBtn : null),
+    },
+  });
+  assert.deepEqual(openedArgs, [["cid-windowed", 15, 6]]);
+});

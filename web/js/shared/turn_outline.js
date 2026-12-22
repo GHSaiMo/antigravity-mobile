@@ -107,11 +107,11 @@
       ? rawOutline
       : (Array.isArray(rawOutline.turns) ? rawOutline.turns : []);
     return arr.map((item, idx) => ({
-      turnNumber: Number(item.turnNumber || item.turn_number || idx + 1),
-      stepIndex: Number(item.stepIndex ?? item.step_index ?? -1),
-      prompt: String(item.prompt || item.summary || item.title || item.userText || "").trim() || `Turn #${idx + 1}`,
+      turnNumber: Number(item.turnNumber || item.turn_number || item.turnIndex || idx + 1),
+      stepIndex: Number(item.stepIndex ?? item.step_index ?? item.startStepIndex ?? -1),
+      prompt: String(item.prompt || item.promptSummary || item.summary || item.title || item.userText || "").trim() || `Turn #${idx + 1}`,
       model: String(item.model || item.modelName || "").trim(),
-      toolCount: Number(item.toolCount || item.tool_count || 0),
+      toolCount: Number(item.toolCount || item.tool_count || item.totalTools || 0),
       timestamp: String(item.timestamp || item.createdAt || item.created_at || "").trim(),
     }));
   }
@@ -509,7 +509,18 @@
     }
   }
 
-  window.MgyTurnOutline = { init, update, reset, syncFromVisibleUserRow, open: openSheet, openSheet, closeSheet };
+  function getTurnNumberForStep(cascadeId, stepIndex) {
+    if (!cascadeId || state.cascadeId !== cascadeId) return 0;
+    const si = Number(stepIndex);
+    if (!Number.isFinite(si) || si < 0) return 0;
+    if (state.turnIdxByStep.has(si)) {
+      const turn = state.turns[state.turnIdxByStep.get(si)];
+      if (turn && turn.turnNumber > 0) return turn.turnNumber;
+    }
+    return 0;
+  }
+
+  window.MgyTurnOutline = { init, update, reset, syncFromVisibleUserRow, getTurnNumberForStep, open: openSheet, openSheet, closeSheet };
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init);
   } else {

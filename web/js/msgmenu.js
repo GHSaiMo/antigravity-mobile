@@ -471,8 +471,9 @@ function initMessageActions() {
           return;
         }
         const stepIdx = parseInt(row.getAttribute("data-step-index") || "0", 10) || 0;
+        const outlineTurn = window.MgyTurnOutline?.getTurnNumberForStep?.(activeCascadeId, stepIdx) || 0;
         const userRows = Array.from(stream.querySelectorAll(".message-row.user"));
-        const turnNum = Math.max(1, userRows.indexOf(row) + 1);
+        const turnNum = outlineTurn > 0 ? outlineTurn : Math.max(1, userRows.indexOf(row) + 1);
         closeMessageActions();
         window.GuestShareHost?.openCreateModal?.(activeCascadeId, stepIdx, turnNum);
       } else if (action === "fork" && row) {

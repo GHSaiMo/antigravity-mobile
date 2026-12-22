@@ -857,13 +857,23 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 		lastStatus = details.Status
 
 		totalMsgs := len(details.AllMessages)
-		streamLimit := 15
-		streamStart := totalMsgs - streamLimit
-		if streamStart < 0 {
-			streamStart = 0
+		var slicedMessages []CascadeMessageItem
+		streamStart := 0
+		hasMore := false
+		if isGuest && guestShare != nil {
+			// Guest share clients render the entire shared slice from FromStepIndex onward
+			// directly from the WebSocket stream without /gateway/cascade/messages pagination.
+			// Never pre-truncate to the host's 15-message tail before guest anchor clipping.
+			slicedMessages = details.AllMessages
+		} else {
+			streamLimit := 15
+			streamStart = totalMsgs - streamLimit
+			if streamStart < 0 {
+				streamStart = 0
+			}
+			slicedMessages = details.AllMessages[streamStart:totalMsgs]
+			hasMore = streamStart > 0
 		}
-		slicedMessages := details.AllMessages[streamStart:totalMsgs]
-		hasMore := streamStart > 0
 
 		payload := StreamUpdatePayload{
 			Type:                    "update",

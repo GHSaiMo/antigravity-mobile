@@ -44,16 +44,20 @@ internal fun ChatViewModel.presentGuestShareCreatePrompt(message: GatewayMessage
     if (!cur.canShareFromMessage) return
     val cid = cur.cascadeId.trim()
 
-    val stepIdx = message.effectiveStepIndex ?: 0
+    val stepIdx = (message.effectiveStepIndex ?: 0).coerceAtLeast(0)
+    val outlineTurn = cur.turnOutline.firstOrNull {
+        it.firstMessageId == message.id || it.startStepIndex == stepIdx
+    }?.turnIndex ?: 0
     val userMessages = cur.messages.filter { it.isUser }
     val matchIdx = userMessages.indexOfFirst { it.id == message.id }
-    val turnNum = if (matchIdx >= 0) matchIdx + 1 else 0
+    val fallbackTurn = if (matchIdx >= 0) matchIdx + 1 else 0
+    val turnNum = if (outlineTurn > 0) outlineTurn else fallbackTurn
     val preview = message.text.trim().replace("\n", " ").take(80)
 
     _uiState.value = cur.copy(
         guestShareCreatePrompt = GuestShareCreatePrompt(
             cascadeId = cid,
-            fromStepIndex = stepIdx.coerceAtLeast(0),
+            fromStepIndex = stepIdx,
             fromTurnNumber = turnNum,
             messagePreview = preview
         )
