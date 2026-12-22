@@ -186,7 +186,15 @@ func ParseGitHubActionsRunURL(raw string) (CIRunRef, bool) {
 	return ref, true
 }
 
-func extractActionsRunURLsFromText(text string, anchorMsgID string, anchorStep *int, out *[]CIRunRef, seen map[string]bool, seenRunIDs map[int64]bool) {
+func cloneIntPtr(p *int) *int {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func extractActionsRunURLsFromText(text string, anchorMsgID string, anchorStep *int, out *[]CIRunRef, seenIdx map[string]int, seenRunIDs map[int64]bool) {
 	if text == "" || !strings.Contains(text, "/actions/runs/") {
 		return
 	}
@@ -205,7 +213,7 @@ func extractActionsRunURLsFromText(text string, anchorMsgID string, anchorStep *
 			Repo:            m[3],
 			RunID:           runID,
 			AnchorMessageID: anchorMsgID,
-			AnchorStepIndex: anchorStep,
+			AnchorStepIndex: cloneIntPtr(anchorStep),
 		}
 		if !isValidCIRunRef(ref) {
 			continue
@@ -214,10 +222,20 @@ func extractActionsRunURLsFromText(text string, anchorMsgID string, anchorStep *
 			seenRunIDs[runID] = true
 		}
 		k := ref.key()
-		if seen[k] {
+		if idx, exists := seenIdx[k]; exists {
+			// Scanning backwards (newest -> oldest): refine anchor to the earliest mention in the
+			// scanned window so re-quoting a run URL in a later turn never pulls the card downward.
+			if idx >= 0 && idx < len(*out) {
+				if anchorMsgID != "" {
+					(*out)[idx].AnchorMessageID = anchorMsgID
+					(*out)[idx].AnchorStepIndex = cloneIntPtr(anchorStep)
+				} else if (*out)[idx].AnchorMessageID == "" && anchorStep != nil {
+					(*out)[idx].AnchorStepIndex = cloneIntPtr(anchorStep)
+				}
+			}
 			continue
 		}
-		seen[k] = true
+		seenIdx[k] = len(*out)
 		*out = append(*out, ref)
 	}
 }
@@ -227,16 +245,41 @@ func addRunIDForCascadeSignal(
 	anchorMsgID string,
 	anchorStep *int,
 	sig *detectedCascadeCISignals,
-	seenRefs map[string]bool,
+	seenRefIdx map[string]int,
 	seenRunIDs map[int64]bool,
 ) {
 	if runID <= 0 || sig == nil {
 		return
 	}
-	if seenRunIDs != nil {
-		if seenRunIDs[runID] {
-			return
+	if seenRunIDs != nil && seenRunIDs[runID] {
+		// Refine existing anchor when scanning backwards (newest -> oldest) finds an earlier mention.
+		if anchorMsgID != "" || anchorStep != nil {
+			for i := range sig.ExplicitRefs {
+				if sig.ExplicitRefs[i].RunID == runID {
+					if anchorMsgID != "" {
+						sig.ExplicitRefs[i].AnchorMessageID = anchorMsgID
+						sig.ExplicitRefs[i].AnchorStepIndex = cloneIntPtr(anchorStep)
+					} else if sig.ExplicitRefs[i].AnchorMessageID == "" && anchorStep != nil {
+						sig.ExplicitRefs[i].AnchorStepIndex = cloneIntPtr(anchorStep)
+					}
+					return
+				}
+			}
+			for i := range sig.PendingRunIDs {
+				if sig.PendingRunIDs[i].RunID == runID {
+					if anchorMsgID != "" {
+						sig.PendingRunIDs[i].AnchorMessageID = anchorMsgID
+						sig.PendingRunIDs[i].AnchorStepIndex = cloneIntPtr(anchorStep)
+					} else if sig.PendingRunIDs[i].AnchorMessageID == "" && anchorStep != nil {
+						sig.PendingRunIDs[i].AnchorStepIndex = cloneIntPtr(anchorStep)
+					}
+					return
+				}
+			}
 		}
+		return
+	}
+	if seenRunIDs != nil {
 		seenRunIDs[runID] = true
 	}
 	if sig.Owner != "" && sig.Repo != "" {
@@ -246,18 +289,28 @@ func addRunIDForCascadeSignal(
 			Repo:            sig.Repo,
 			RunID:           runID,
 			AnchorMessageID: anchorMsgID,
-			AnchorStepIndex: anchorStep,
+			AnchorStepIndex: cloneIntPtr(anchorStep),
 		}
-		if isValidCIRunRef(ref) && !seenRefs[ref.key()] {
-			seenRefs[ref.key()] = true
-			sig.ExplicitRefs = append(sig.ExplicitRefs, ref)
+		if isValidCIRunRef(ref) {
+			k := ref.key()
+			if idx, exists := seenRefIdx[k]; exists {
+				if anchorMsgID != "" {
+					sig.ExplicitRefs[idx].AnchorMessageID = anchorMsgID
+					sig.ExplicitRefs[idx].AnchorStepIndex = cloneIntPtr(anchorStep)
+				} else if sig.ExplicitRefs[idx].AnchorMessageID == "" && anchorStep != nil {
+					sig.ExplicitRefs[idx].AnchorStepIndex = cloneIntPtr(anchorStep)
+				}
+			} else {
+				seenRefIdx[k] = len(sig.ExplicitRefs)
+				sig.ExplicitRefs = append(sig.ExplicitRefs, ref)
+			}
 		}
 		return
 	}
 	sig.PendingRunIDs = append(sig.PendingRunIDs, pendingCIRunID{
 		RunID:           runID,
 		AnchorMessageID: anchorMsgID,
-		AnchorStepIndex: anchorStep,
+		AnchorStepIndex: cloneIntPtr(anchorStep),
 	})
 }
 
@@ -266,7 +319,7 @@ func extractPlainActionsRunIDsFromText(
 	anchorMsgID string,
 	anchorStep *int,
 	sig *detectedCascadeCISignals,
-	seenRefs map[string]bool,
+	seenRefIdx map[string]int,
 	seenRunIDs map[int64]bool,
 ) {
 	if text == "" || !strings.Contains(strings.ToLower(text), "run") {
@@ -281,7 +334,7 @@ func extractPlainActionsRunIDsFromText(
 		if err != nil || runID <= 0 {
 			continue
 		}
-		addRunIDForCascadeSignal(runID, anchorMsgID, anchorStep, sig, seenRefs, seenRunIDs)
+		addRunIDForCascadeSignal(runID, anchorMsgID, anchorStep, sig, seenRefIdx, seenRunIDs)
 	}
 }
 
@@ -347,6 +400,13 @@ type pendingCIRunID struct {
 	AnchorStepIndex *int
 }
 
+type ciPushCommandEvent struct {
+	AnchorMessageID string
+	AnchorStepIndex *int
+	Timestamp       time.Time
+	Refs            []string
+}
+
 type detectedCascadeCISignals struct {
 	ExplicitRefs  []CIRunRef
 	PendingRunIDs []pendingCIRunID
@@ -354,6 +414,7 @@ type detectedCascadeCISignals struct {
 	PushSource    string // "command" | "git_push" | ""
 	PushRefs      []string
 	PushAt        time.Time
+	PushEvents    []ciPushCommandEvent
 	RepoRoot      string
 	Host          string
 	Owner         string
@@ -840,7 +901,7 @@ func (p *Proxy) detectCascadeCISignals(details *TrajectoryDetails) detectedCasca
 		return sig
 	}
 	now := p.ciNow()
-	seenRefs := make(map[string]bool)
+	seenRefIdx := make(map[string]int)
 	seenRunIDs := make(map[int64]bool)
 	seenPushRefs := make(map[string]bool)
 	addPushRef := func(r string) {
@@ -884,28 +945,30 @@ func (p *Proxy) detectCascadeCISignals(details *TrajectoryDetails) detectedCasca
 	}
 	for i := len(details.AllMessages) - 1; i >= msgStart; i-- {
 		m := &details.AllMessages[i]
-		extractActionsRunURLsFromText(m.Text, m.ID, m.StepIndex, &sig.ExplicitRefs, seenRefs, seenRunIDs)
-		extractPlainActionsRunIDsFromText(m.Text, m.ID, m.StepIndex, &sig, seenRefs, seenRunIDs)
+		msgStepPtr := effectiveMessageStepIndexPtr(m)
+		msgTime := messageTimelineTimestamp(m)
+		extractActionsRunURLsFromText(m.Text, m.ID, msgStepPtr, &sig.ExplicitRefs, seenRefIdx, seenRunIDs)
+		extractPlainActionsRunIDsFromText(m.Text, m.ID, msgStepPtr, &sig, seenRefIdx, seenRunIDs)
 		if m.Content != "" && m.Content != m.Text {
-			extractActionsRunURLsFromText(m.Content, m.ID, m.StepIndex, &sig.ExplicitRefs, seenRefs, seenRunIDs)
-			extractPlainActionsRunIDsFromText(m.Content, m.ID, m.StepIndex, &sig, seenRefs, seenRunIDs)
+			extractActionsRunURLsFromText(m.Content, m.ID, msgStepPtr, &sig.ExplicitRefs, seenRefIdx, seenRunIDs)
+			extractPlainActionsRunIDsFromText(m.Content, m.ID, msgStepPtr, &sig, seenRefIdx, seenRunIDs)
 		}
-		for j := range m.ToolDetails {
+		for j := len(m.ToolDetails) - 1; j >= 0; j-- {
 			td := &m.ToolDetails[j]
 			stepIdx := td.StepIndex
 			var stepPtr *int
 			if stepIdx > 0 {
 				stepPtr = &stepIdx
 			} else {
-				stepPtr = m.StepIndex
+				stepPtr = msgStepPtr
 			}
-			extractActionsRunURLsFromText(td.Command, m.ID, stepPtr, &sig.ExplicitRefs, seenRefs, seenRunIDs)
-			extractActionsRunURLsFromText(td.Output, m.ID, stepPtr, &sig.ExplicitRefs, seenRefs, seenRunIDs)
-			extractActionsRunURLsFromText(td.Markdown, m.ID, stepPtr, &sig.ExplicitRefs, seenRefs, seenRunIDs)
-			extractPlainActionsRunIDsFromText(td.Output, m.ID, stepPtr, &sig, seenRefs, seenRunIDs)
-			extractPlainActionsRunIDsFromText(td.Markdown, m.ID, stepPtr, &sig, seenRefs, seenRunIDs)
+			extractActionsRunURLsFromText(td.Command, m.ID, stepPtr, &sig.ExplicitRefs, seenRefIdx, seenRunIDs)
+			extractActionsRunURLsFromText(td.Output, m.ID, stepPtr, &sig.ExplicitRefs, seenRefIdx, seenRunIDs)
+			extractActionsRunURLsFromText(td.Markdown, m.ID, stepPtr, &sig.ExplicitRefs, seenRefIdx, seenRunIDs)
+			extractPlainActionsRunIDsFromText(td.Output, m.ID, stepPtr, &sig, seenRefIdx, seenRunIDs)
+			extractPlainActionsRunIDsFromText(td.Markdown, m.ID, stepPtr, &sig, seenRefIdx, seenRunIDs)
 			if td.Command != "" {
-				inspectCommandForCISignal(td.Command, td.Status, parseTimestampBestEffort(m.Timestamp), now, &sig, seenRefs, seenRunIDs, addPushRef)
+				inspectCommandForCISignal(td.Command, td.Status, msgTime, now, m.ID, stepPtr, &sig, seenRefIdx, seenRunIDs, addPushRef)
 			}
 		}
 	}
@@ -924,32 +987,32 @@ func (p *Proxy) detectCascadeCISignals(details *TrajectoryDetails) detectedCasca
 				cmdLine = strings.TrimSpace(st.RunCommand.ProposedCommandLine)
 			}
 			ts := parseTimestampBestEffort(firstNonEmpty(st.Metadata.CompletedAt, st.Metadata.StartedAt, st.Metadata.CreatedAt))
-			inspectCommandForCISignal(cmdLine, st.Status, ts, now, &sig, seenRefs, seenRunIDs, addPushRef)
+			inspectCommandForCISignal(cmdLine, st.Status, ts, now, "", &idx, &sig, seenRefIdx, seenRunIDs, addPushRef)
 			if st.RunCommand.CombinedOutput != nil {
-				extractActionsRunURLsFromText(st.RunCommand.CombinedOutput.Full, "", &idx, &sig.ExplicitRefs, seenRefs, seenRunIDs)
-				extractActionsRunURLsFromText(st.RunCommand.CombinedOutput.Truncated, "", &idx, &sig.ExplicitRefs, seenRefs, seenRunIDs)
-				extractPlainActionsRunIDsFromText(st.RunCommand.CombinedOutput.Full, "", &idx, &sig, seenRefs, seenRunIDs)
-				extractPlainActionsRunIDsFromText(st.RunCommand.CombinedOutput.Truncated, "", &idx, &sig, seenRefs, seenRunIDs)
+				extractActionsRunURLsFromText(st.RunCommand.CombinedOutput.Full, "", &idx, &sig.ExplicitRefs, seenRefIdx, seenRunIDs)
+				extractActionsRunURLsFromText(st.RunCommand.CombinedOutput.Truncated, "", &idx, &sig.ExplicitRefs, seenRefIdx, seenRunIDs)
+				extractPlainActionsRunIDsFromText(st.RunCommand.CombinedOutput.Full, "", &idx, &sig, seenRefIdx, seenRunIDs)
+				extractPlainActionsRunIDsFromText(st.RunCommand.CombinedOutput.Truncated, "", &idx, &sig, seenRefIdx, seenRunIDs)
 			}
 			if st.RunCommand.StdoutOutput != nil {
-				extractActionsRunURLsFromText(st.RunCommand.StdoutOutput.Full, "", &idx, &sig.ExplicitRefs, seenRefs, seenRunIDs)
-				extractActionsRunURLsFromText(st.RunCommand.StdoutOutput.Truncated, "", &idx, &sig.ExplicitRefs, seenRefs, seenRunIDs)
-				extractPlainActionsRunIDsFromText(st.RunCommand.StdoutOutput.Full, "", &idx, &sig, seenRefs, seenRunIDs)
-				extractPlainActionsRunIDsFromText(st.RunCommand.StdoutOutput.Truncated, "", &idx, &sig, seenRefs, seenRunIDs)
+				extractActionsRunURLsFromText(st.RunCommand.StdoutOutput.Full, "", &idx, &sig.ExplicitRefs, seenRefIdx, seenRunIDs)
+				extractActionsRunURLsFromText(st.RunCommand.StdoutOutput.Truncated, "", &idx, &sig.ExplicitRefs, seenRefIdx, seenRunIDs)
+				extractPlainActionsRunIDsFromText(st.RunCommand.StdoutOutput.Full, "", &idx, &sig, seenRefIdx, seenRunIDs)
+				extractPlainActionsRunIDsFromText(st.RunCommand.StdoutOutput.Truncated, "", &idx, &sig, seenRefIdx, seenRunIDs)
 			}
-			extractActionsRunURLsFromText(st.RunCommand.StdoutBuffer, "", &idx, &sig.ExplicitRefs, seenRefs, seenRunIDs)
-			extractPlainActionsRunIDsFromText(st.RunCommand.StdoutBuffer, "", &idx, &sig, seenRefs, seenRunIDs)
+			extractActionsRunURLsFromText(st.RunCommand.StdoutBuffer, "", &idx, &sig.ExplicitRefs, seenRefIdx, seenRunIDs)
+			extractPlainActionsRunIDsFromText(st.RunCommand.StdoutBuffer, "", &idx, &sig, seenRefIdx, seenRunIDs)
 		}
 		if st.SystemMessage != nil {
-			extractActionsRunURLsFromText(st.SystemMessage.Content, "", &idx, &sig.ExplicitRefs, seenRefs, seenRunIDs)
-			extractPlainActionsRunIDsFromText(st.SystemMessage.Content, "", &idx, &sig, seenRefs, seenRunIDs)
+			extractActionsRunURLsFromText(st.SystemMessage.Content, "", &idx, &sig.ExplicitRefs, seenRefIdx, seenRunIDs)
+			extractPlainActionsRunIDsFromText(st.SystemMessage.Content, "", &idx, &sig, seenRefIdx, seenRunIDs)
 		}
 	}
 
 	// Also check currently running background tasks (e.g. `gh run watch` / `git push`).
 	for _, rt := range details.RunningTasks {
 		ts := parseTimestampBestEffort(rt.StartedAt)
-		inspectCommandForCISignal(rt.CommandLine, "running", ts, now, &sig, seenRefs, seenRunIDs, addPushRef)
+		inspectCommandForCISignal(rt.CommandLine, "running", ts, now, "", nil, &sig, seenRefIdx, seenRunIDs, addPushRef)
 	}
 
 	if len(sig.ExplicitRefs) > ciMaxRunsPerCascade {
@@ -966,8 +1029,10 @@ func inspectCommandForCISignal(
 	status string,
 	stepTime time.Time,
 	now time.Time,
+	anchorMsgID string,
+	anchorStep *int,
 	sig *detectedCascadeCISignals,
-	seenRefs map[string]bool,
+	seenRefIdx map[string]int,
 	seenRunIDs map[int64]bool,
 	addPushRef func(string),
 ) {
@@ -978,7 +1043,7 @@ func inspectCommandForCISignal(
 	// (or queues as PendingRunIDs if workspace repo metadata needs async fallback).
 	if m := reGHRunCommandID.FindStringSubmatch(cmdLine); len(m) == 2 {
 		if id, err := strconv.ParseInt(m[1], 10, 64); err == nil && id > 0 {
-			addRunIDForCascadeSignal(id, "", nil, sig, seenRefs, seenRunIDs)
+			addRunIDForCascadeSignal(id, anchorMsgID, anchorStep, sig, seenRefIdx, seenRunIDs)
 		}
 	}
 
@@ -1007,16 +1072,28 @@ func inspectCommandForCISignal(
 	if stepTime.After(sig.PushAt) {
 		sig.PushAt = stepTime
 	}
+	var cmdRefs []string
 	if m := reGitPushExplicitRef.FindStringSubmatch(cmdLine); len(m) == 2 {
 		addPushRef(m[1])
+		cmdRefs = append(cmdRefs, m[1])
 	}
 	if isTag {
 		addPushRef(tagMatch[1])
+		cmdRefs = append(cmdRefs, tagMatch[1])
 	}
 	for _, tm := range reReleaseTagFlag.FindAllStringSubmatch(cmdLine, 3) {
 		if len(tm) == 2 {
 			addPushRef(tm[1])
+			cmdRefs = append(cmdRefs, tm[1])
 		}
+	}
+	if anchorMsgID != "" || anchorStep != nil {
+		sig.PushEvents = append(sig.PushEvents, ciPushCommandEvent{
+			AnchorMessageID: anchorMsgID,
+			AnchorStepIndex: cloneIntPtr(anchorStep),
+			Timestamp:       stepTime,
+			Refs:            cmdRefs,
+		})
 	}
 }
 
@@ -1449,6 +1526,8 @@ func (p *Proxy) fetchSingleCIRun(ctx context.Context, ref CIRunRef, forceRefresh
 				}
 				if now.Sub(e.FetchedAt) < ttl {
 					cp := cloneCIRunItem(e.Run)
+					cp.AnchorMessageID = ref.AnchorMessageID
+					cp.AnchorStepIndex = cloneIntPtr(ref.AnchorStepIndex)
 					p.ciActions.mu.Unlock()
 					return cp, nil
 				}
@@ -1480,7 +1559,7 @@ func (p *Proxy) fetchSingleCIRun(ctx context.Context, ref CIRunRef, forceRefresh
 
 	item := buildCIRunItem(ref.normalizedHost(), ref.Owner, ref.Repo, rawRun, &rawJobs)
 	item.AnchorMessageID = ref.AnchorMessageID
-	item.AnchorStepIndex = ref.AnchorStepIndex
+	item.AnchorStepIndex = cloneIntPtr(ref.AnchorStepIndex)
 
 	p.ciActions.mu.Lock()
 	if p.ciActions.runCache == nil {
@@ -1734,6 +1813,10 @@ func (p *Proxy) resolveCIRunsForSignalsWithStatus(ctx context.Context, cascadeID
 					item := buildCIRunItem(c.ref.normalizedHost(), c.ref.Owner, c.ref.Repo, c.rr, &c.jobs)
 					if sig.HasPushOrCI {
 						item.Source = firstNonEmpty(sig.PushSource, "command")
+						if pe, matched := matchPushEventForCIRun(&item, sig.PushEvents); matched {
+							item.AnchorMessageID = pe.AnchorMessageID
+							item.AnchorStepIndex = cloneIntPtr(pe.AnchorStepIndex)
+						}
 					} else {
 						item.Source = "workspace_active"
 					}
@@ -1805,6 +1888,27 @@ func (p *Proxy) storeCascadeCIRuns(cascadeID string, runs []CIRunItem, sigFP str
 		for k, v := range p.ciActions.cascadeCache {
 			if now.Sub(v.FetchedAt) > 15*time.Minute {
 				delete(p.ciActions.cascadeCache, k)
+			}
+		}
+	}
+	// Preserve previously resolved timeline anchors when refreshing runs in the same cascade,
+	// so runner start latency or re-polls never shift an already-placed CI card.
+	if prev, ok := p.ciActions.cascadeCache[cascadeID]; ok && len(prev.Runs) > 0 {
+		prevAnchors := make(map[string]CIRunItem, len(prev.Runs))
+		for _, pr := range prev.Runs {
+			if pr.AnchorMessageID != "" || pr.AnchorStepIndex != nil {
+				pk := (CIRunRef{Host: pr.Host, Owner: pr.Owner, Repo: pr.Repo, RunID: pr.RunID}).key()
+				prevAnchors[pk] = pr
+			}
+		}
+		for i := range runs {
+			if runs[i].AnchorMessageID != "" || runs[i].AnchorStepIndex != nil {
+				continue
+			}
+			rk := (CIRunRef{Host: runs[i].Host, Owner: runs[i].Owner, Repo: runs[i].Repo, RunID: runs[i].RunID}).key()
+			if pr, exists := prevAnchors[rk]; exists {
+				runs[i].AnchorMessageID = pr.AnchorMessageID
+				runs[i].AnchorStepIndex = cloneIntPtr(pr.AnchorStepIndex)
 			}
 		}
 	}
@@ -2090,11 +2194,195 @@ func (p *Proxy) cachedCIRunsForCascade(details *TrajectoryDetails) []CIRunItem {
 		p.ciActions.mu.Unlock()
 	}
 
-	// Re-apply latest watching flag in case user toggled watch since cache entry was stored.
+	// Re-apply latest watching flag in case user toggled watch since cache entry was stored,
+	// and ensure every card has a deterministic conversation timeline anchor.
 	for i := range cached {
 		p.decorateCIRunWatchState(cid, &cached[i])
 	}
+	resolveCIRunTimelineAnchors(details, &sig, cached)
 	return cached
+}
+
+func effectiveMessageStepIndexPtr(m *CascadeMessageItem) *int {
+	if m == nil {
+		return nil
+	}
+	if m.StepIndex != nil {
+		v := *m.StepIndex
+		return &v
+	}
+	bestToolStep := -1
+	for i := range m.ToolDetails {
+		if m.ToolDetails[i].StepIndex > bestToolStep {
+			bestToolStep = m.ToolDetails[i].StepIndex
+		}
+	}
+	if bestToolStep >= 0 {
+		return &bestToolStep
+	}
+	if m.StepPlan != nil && m.StepPlan.AnchorStepIndex >= 0 {
+		v := m.StepPlan.AnchorStepIndex
+		return &v
+	}
+	return nil
+}
+
+func messageTimelineTimestamp(m *CascadeMessageItem) time.Time {
+	if m == nil {
+		return time.Time{}
+	}
+	if m.Type == "tools" {
+		return parseTimestampBestEffort(firstNonEmpty(m.StartedAt, m.Timestamp))
+	}
+	return parseTimestampBestEffort(firstNonEmpty(m.Timestamp, m.StartedAt))
+}
+
+func matchPushEventForCIRun(run *CIRunItem, events []ciPushCommandEvent) (ciPushCommandEvent, bool) {
+	if run == nil || len(events) == 0 {
+		return ciPushCommandEvent{}, false
+	}
+	runTime := parseTimestampBestEffort(firstNonEmpty(run.StartedAt, run.UpdatedAt))
+	branch := strings.TrimSpace(run.HeadBranch)
+	bestIdx := -1
+	bestScore := int64(1 << 62)
+	for i, ev := range events {
+		refMatched := false
+		if branch != "" {
+			for _, r := range ev.Refs {
+				if strings.EqualFold(strings.TrimSpace(r), branch) {
+					refMatched = true
+					break
+				}
+			}
+		}
+		if !runTime.IsZero() && !ev.Timestamp.IsZero() {
+			delta := runTime.Sub(ev.Timestamp)
+			// Allow up to 20s local/GitHub clock skew before push and up to 3m queue delay after push.
+			if delta < -20*time.Second || delta > 3*time.Minute {
+				continue
+			}
+			absSec := int64(delta.Abs().Seconds())
+			score := absSec
+			if !refMatched {
+				score += 1000
+			}
+			if score < bestScore {
+				bestScore = score
+				bestIdx = i
+			}
+		} else if refMatched && bestIdx < 0 {
+			bestIdx = i
+		}
+	}
+	if bestIdx >= 0 {
+		return events[bestIdx], true
+	}
+	return ciPushCommandEvent{}, false
+}
+
+// resolveCIRunTimelineAnchors maps each CIRunItem onto a stable anchor message/step in
+// details.AllMessages using (1) explicit URL/command anchor, (2) matching push command event,
+// or (3) chronological startedAt timestamp placement so newer turns render below earlier CI cards.
+func resolveCIRunTimelineAnchors(details *TrajectoryDetails, sig *detectedCascadeCISignals, runs []CIRunItem) {
+	if details == nil || len(details.AllMessages) == 0 || len(runs) == 0 {
+		return
+	}
+	msgByID := make(map[string]*CascadeMessageItem, len(details.AllMessages))
+	msgTimes := make([]time.Time, len(details.AllMessages))
+	msgSteps := make([]*int, len(details.AllMessages))
+	for i := range details.AllMessages {
+		m := &details.AllMessages[i]
+		if m.ID != "" {
+			msgByID[m.ID] = m
+		}
+		msgTimes[i] = messageTimelineTimestamp(m)
+		msgSteps[i] = effectiveMessageStepIndexPtr(m)
+	}
+
+	resolveByStep := func(targetStep int) (*CascadeMessageItem, *int) {
+		// Exact match against message StepIndex or ToolDetails stepIndex first.
+		for i := range details.AllMessages {
+			m := &details.AllMessages[i]
+			if m.StepIndex != nil && *m.StepIndex == targetStep {
+				return m, msgSteps[i]
+			}
+			for j := range m.ToolDetails {
+				if m.ToolDetails[j].StepIndex == targetStep {
+					return m, msgSteps[i]
+				}
+			}
+		}
+		// Otherwise pick the latest message at or before targetStep.
+		for i := len(details.AllMessages) - 1; i >= 0; i-- {
+			if msgSteps[i] != nil && *msgSteps[i] <= targetStep {
+				return &details.AllMessages[i], msgSteps[i]
+			}
+		}
+		return nil, nil
+	}
+
+	for i := range runs {
+		r := &runs[i]
+		// 1. Existing AnchorMessageID present in conversation.
+		if r.AnchorMessageID != "" {
+			if m, ok := msgByID[r.AnchorMessageID]; ok {
+				if r.AnchorStepIndex == nil {
+					r.AnchorStepIndex = cloneIntPtr(effectiveMessageStepIndexPtr(m))
+				}
+				continue
+			}
+		}
+		// 2. Existing AnchorStepIndex resolved onto a conversation message.
+		if r.AnchorStepIndex != nil {
+			if m, stepPtr := resolveByStep(*r.AnchorStepIndex); m != nil {
+				r.AnchorMessageID = m.ID
+				if stepPtr != nil {
+					r.AnchorStepIndex = cloneIntPtr(stepPtr)
+				}
+				continue
+			}
+		}
+		// 3. Causal push command event match (immune to minor Mac/GitHub clock skew).
+		if sig != nil && len(sig.PushEvents) > 0 && r.Source == "command" {
+			if pe, matched := matchPushEventForCIRun(r, sig.PushEvents); matched {
+				if pe.AnchorMessageID != "" {
+					if m, ok := msgByID[pe.AnchorMessageID]; ok {
+						r.AnchorMessageID = m.ID
+						if pe.AnchorStepIndex != nil {
+							r.AnchorStepIndex = cloneIntPtr(pe.AnchorStepIndex)
+						} else {
+							r.AnchorStepIndex = cloneIntPtr(effectiveMessageStepIndexPtr(m))
+						}
+						continue
+					}
+				}
+				if pe.AnchorStepIndex != nil {
+					if m, stepPtr := resolveByStep(*pe.AnchorStepIndex); m != nil {
+						r.AnchorMessageID = m.ID
+						if stepPtr != nil {
+							r.AnchorStepIndex = cloneIntPtr(stepPtr)
+						}
+						continue
+					}
+				}
+			}
+		}
+		// 4. Chronological timestamp match (last message with timestamp <= run.StartedAt).
+		runTime := parseTimestampBestEffort(firstNonEmpty(r.StartedAt, r.UpdatedAt))
+		if runTime.IsZero() {
+			continue
+		}
+		matchedIdx := -1
+		for idx, mt := range msgTimes {
+			if !mt.IsZero() && !mt.After(runTime) {
+				matchedIdx = idx
+			}
+		}
+		if matchedIdx >= 0 {
+			r.AnchorMessageID = details.AllMessages[matchedIdx].ID
+			r.AnchorStepIndex = cloneIntPtr(msgSteps[matchedIdx])
+		}
+	}
 }
 
 // ciRunsSignature returns a fast, allocation-light fingerprint of the currently cached CI runs
@@ -2358,26 +2646,33 @@ func (p *Proxy) HandleGitHubActionsRuns(w http.ResponseWriter, r *http.Request) 
 	defer cancel()
 
 	var sig detectedCascadeCISignals
-	seenRefs := make(map[string]bool)
+	seenRefIdx := make(map[string]int)
 
 	// Add explicit refs / URLs from request body.
 	for _, ref := range req.Refs {
 		ref.Host = ref.normalizedHost()
 		ref.Owner = strings.TrimSpace(ref.Owner)
 		ref.Repo = strings.TrimSpace(ref.Repo)
-		if isValidCIRunRef(ref) && !seenRefs[ref.key()] {
-			seenRefs[ref.key()] = true
-			sig.ExplicitRefs = append(sig.ExplicitRefs, ref)
+		if isValidCIRunRef(ref) {
+			k := ref.key()
+			if _, exists := seenRefIdx[k]; !exists {
+				seenRefIdx[k] = len(sig.ExplicitRefs)
+				sig.ExplicitRefs = append(sig.ExplicitRefs, ref)
+			}
 		}
 	}
 	for _, rawURL := range req.URLs {
-		if ref, ok := ParseGitHubActionsRunURL(rawURL); ok && !seenRefs[ref.key()] {
-			seenRefs[ref.key()] = true
-			sig.ExplicitRefs = append(sig.ExplicitRefs, ref)
+		if ref, ok := ParseGitHubActionsRunURL(rawURL); ok {
+			k := ref.key()
+			if _, exists := seenRefIdx[k]; !exists {
+				seenRefIdx[k] = len(sig.ExplicitRefs)
+				sig.ExplicitRefs = append(sig.ExplicitRefs, ref)
+			}
 		}
 	}
 
 	// If cascadeId is provided, enrich with conversation signals & workspace GitHub repo.
+	var loadedDetails *TrajectoryDetails
 	if cid != "" {
 		port, token := p.ActiveUpstream()
 		if port > 0 {
@@ -2386,14 +2681,24 @@ func (p *Proxy) HandleGitHubActionsRuns(w http.ResponseWriter, r *http.Request) 
 				if details.CascadeID == "" {
 					details.CascadeID = cid
 				}
-				convSig := p.detectCascadeCISignals(&details)
+				loadedDetails = &details
+				convSig := p.detectCascadeCISignals(loadedDetails)
 				for _, ref := range convSig.ExplicitRefs {
-					if !seenRefs[ref.key()] {
-						seenRefs[ref.key()] = true
+					k := ref.key()
+					if idx, exists := seenRefIdx[k]; exists {
+						if sig.ExplicitRefs[idx].AnchorMessageID == "" && ref.AnchorMessageID != "" {
+							sig.ExplicitRefs[idx].AnchorMessageID = ref.AnchorMessageID
+						}
+						if sig.ExplicitRefs[idx].AnchorStepIndex == nil && ref.AnchorStepIndex != nil {
+							sig.ExplicitRefs[idx].AnchorStepIndex = cloneIntPtr(ref.AnchorStepIndex)
+						}
+					} else {
+						seenRefIdx[k] = len(sig.ExplicitRefs)
 						sig.ExplicitRefs = append(sig.ExplicitRefs, ref)
 					}
 				}
 				sig.PendingRunIDs = append(sig.PendingRunIDs, convSig.PendingRunIDs...)
+				sig.PushEvents = append(sig.PushEvents, convSig.PushEvents...)
 				sig.HasPushOrCI = sig.HasPushOrCI || convSig.HasPushOrCI
 				if sig.PushSource == "" {
 					sig.PushSource = convSig.PushSource
@@ -2442,6 +2747,7 @@ func (p *Proxy) HandleGitHubActionsRuns(w http.ResponseWriter, r *http.Request) 
 		}
 		p.ciActions.mu.Unlock()
 	}
+	resolveCIRunTimelineAnchors(loadedDetails, &sig, runs)
 	if cid != "" && req.Refresh && (len(runs) > 0 || !res.hadError) {
 		p.notifyStreamTouch(cid)
 	}
@@ -2651,6 +2957,12 @@ func hashCIRunItem(h *fnv64, r *CIRunItem) {
 	h.flag(r.AutoWatchRepo)
 	h.str(r.Source)
 	h.str(r.AnchorMessageID)
+	if r.AnchorStepIndex != nil {
+		h.u8(1)
+		h.num(*r.AnchorStepIndex)
+	} else {
+		h.u8(0)
+	}
 	h.num(len(r.Jobs))
 	for i := range r.Jobs {
 		j := &r.Jobs[i]

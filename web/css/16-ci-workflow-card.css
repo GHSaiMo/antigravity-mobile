@@ -11,6 +11,25 @@
   padding: 4px 0 6px;
 }
 
+.message-row.has-ci-inline {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.message-row.has-ci-inline.user:not(.has-time-stage) {
+  padding-left: 0;
+}
+
+.message-row.has-ci-menu-open {
+  position: relative;
+  z-index: 50;
+  contain: none;
+}
+
+.ci-runs-inline {
+  margin-top: 8px;
+}
+
 .ci-card {
   position: relative;
   background: var(--ios-card-bg, #ffffff);

@@ -896,6 +896,7 @@ extension ChatView {
         let highlightedId = highlightedTurnMessageId
         let branchOrigin = viewModel.branchOrigin
         let sideQuestionsMap = viewModel.cachedSideQuestionsByAnchorMessageId()
+        let ciPlacement = viewModel.cachedCIRunsTimelinePlacement()
 
         // 仅活跃的 /btw 旁路分支按时间顺序折叠共享前文；普通分叉或从旁路提升为独立会话后直接展示完整对话（对齐桌面客户端）。
         let collapsesSharedPrefix = branchOrigin?.isSideQuestion == true && (branchOrigin?.forkStepIndex ?? -1) >= 0
@@ -967,6 +968,9 @@ extension ChatView {
                     if window.atStart && viewModel.hasMore && !viewModel.messages.contains(where: { $0.id == "step-0" || $0.effectiveStepIndex == 0 }) {
                         loadOlderMessagesButton(proxy: proxy)
                     }
+                    if window.atStart && !ciPlacement.leadingRuns.isEmpty {
+                        leadingCIRunsSection(ciPlacement.leadingRuns)
+                    }
                     let sharedTSMap = viewModel.cachedTimestampDecorations(for: sharedPrefixMessages, sliceKey: "shared")
                     ForEach(sharedPrefixMessages.filter { window.contains($0.id) }, id: \.stableRenderId) { message in
                         let tsInfo = sharedTSMap[message.id]
@@ -979,6 +983,7 @@ extension ChatView {
                             firstUserMessageId: firstUserMessageId,
                             canRevert: false,
                             attachedSideQuestions: [],
+                            attachedCIRuns: ciPlacement.byMessageId[message.id] ?? [],
                             canInsertToParent: false,
                             timeDividerText: tsInfo?.divider,
                             previousTimestamp: tsInfo?.prevTimestamp,
@@ -1017,6 +1022,7 @@ extension ChatView {
                         firstUserMessageId: firstUserMessageId,
                         canRevert: canRevert,
                         attachedSideQuestions: sideQuestionsMap[message.id] ?? [],
+                        attachedCIRuns: ciPlacement.byMessageId[message.id] ?? [],
                         canInsertToParent: message.isAgent && !origin.parentCascadeId.isEmpty,
                         canPromoteToStandalone: isLatestPromoteTarget,
                         isPromoteDisabled: isLatestPromoteTarget && isSidePromoteDisabled,
@@ -1029,6 +1035,9 @@ extension ChatView {
             } else {
                 if window.atStart && viewModel.hasMore && !viewModel.messages.contains(where: { $0.id == "step-0" || $0.effectiveStepIndex == 0 }) {
                     loadOlderMessagesButton(proxy: proxy)
+                }
+                if window.atStart && !ciPlacement.leadingRuns.isEmpty {
+                    leadingCIRunsSection(ciPlacement.leadingRuns)
                 }
                 
                 if viewModel.messages.isEmpty && liveVoicePending == nil {
@@ -1059,12 +1068,18 @@ extension ChatView {
                 let messageTSMap = viewModel.cachedTimestampDecorations(for: viewModel.messages, sliceKey: "main")
                 ForEach(window.rows, id: \.stableRenderId) { message in
                     if let groupedSubs = subagentGrouping.groupByHeadId[message.id] {
-                        MessageTimestampSwipeOffsetContainer(
-                            revealState: scrollHUD.timestampReveal,
-                            offsetFactor: 1.0,
-                            content: SubagentGroupInlineCardView(items: groupedSubs)
-                                .padding(.horizontal, 12)
-                        )
+                        let attachedCIs = ciPlacement.byMessageId[message.id] ?? []
+                        VStack(alignment: .leading, spacing: 2) {
+                            MessageTimestampSwipeOffsetContainer(
+                                revealState: scrollHUD.timestampReveal,
+                                offsetFactor: 1.0,
+                                content: SubagentGroupInlineCardView(items: groupedSubs)
+                                    .padding(.horizontal, 12)
+                            )
+                            if !attachedCIs.isEmpty {
+                                inlineCIRunsSection(attachedCIs)
+                            }
+                        }
                             .background(
                                 ChatRowFrameProbe(messageId: message.id, scrollHUD: scrollHUD) { span in
                                     handlePendingAnchorSpan(span, for: message.id)
@@ -1081,6 +1096,7 @@ extension ChatView {
                             firstUserMessageId: firstUserMessageId,
                             canRevert: canRevert,
                             attachedSideQuestions: sideQuestionsMap[message.id] ?? [],
+                            attachedCIRuns: ciPlacement.byMessageId[message.id] ?? [],
                             canInsertToParent: false,
                             timeDividerText: tsInfo?.divider,
                             previousTimestamp: tsInfo?.prevTimestamp,
@@ -1102,37 +1118,6 @@ extension ChatView {
                 }
                 .padding(.horizontal, 12)
                 .id("LIVE_VOICE_CALL_BUBBLE")
-            }
-            
-            if window.atEnd {
-                let visibleCIRuns = viewModel.ciRuns.filter { !viewModel.hiddenCIRunKeys.contains($0.id) }
-                if !visibleCIRuns.isEmpty {
-                    VStack(spacing: 10) {
-                        ForEach(visibleCIRuns) { ciRun in
-                            CIWorkflowCardView(
-                                run: ciRun,
-                                onRefresh: {
-                                    await viewModel.refreshCIRun(ciRun)
-                                },
-                                onToggleWatch: { enabled in
-                                    await viewModel.toggleCIWatch(ciRun, enabled: enabled)
-                                },
-                                onToggleAutoWatchRepo: { autoWatch in
-                                    await viewModel.toggleCIWatch(ciRun, autoWatchRepo: autoWatch)
-                                },
-                                onHide: {
-                                    withAnimation(.easeInOut(duration: 0.2)) {
-                                        viewModel.hideCIRun(ciRun)
-                                    }
-                                }
-                            )
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.top, 4)
-                    .padding(.bottom, 4)
-                    .id("CI_WORKFLOW_RUNS")
-                }
             }
 
             if let thinking = window.thinking {
@@ -1165,6 +1150,48 @@ extension ChatView {
     }
 
     @ViewBuilder
+    private func leadingCIRunsSection(_ runs: [CIRunItem]) -> some View {
+        inlineCIRunsSection(runs)
+            .id("CI_WORKFLOW_RUNS_LEADING")
+    }
+
+    @ViewBuilder
+    private func inlineCIRunsSection(_ runs: [CIRunItem]) -> some View {
+        VStack(spacing: 10) {
+            ForEach(runs) { ciRun in
+                MessageTimestampSwipeRow(
+                    revealState: scrollHUD.timestampReveal,
+                    offsetFactor: 1.0,
+                    timeText: MessageTimestampFormatter.railTimeLabel(for: ciRun.startedAt ?? ciRun.updatedAt),
+                    durationText: nil
+                ) {
+                    CIWorkflowCardView(
+                        run: ciRun,
+                        onRefresh: {
+                            await viewModel.refreshCIRun(ciRun)
+                        },
+                        onToggleWatch: { enabled in
+                            await viewModel.toggleCIWatch(ciRun, enabled: enabled)
+                        },
+                        onToggleAutoWatchRepo: { autoWatch in
+                            await viewModel.toggleCIWatch(ciRun, autoWatchRepo: autoWatch)
+                        },
+                        onHide: {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                viewModel.hideCIRun(ciRun)
+                            }
+                        }
+                    )
+                    .equatable()
+                    .padding(.horizontal, 14)
+                }
+            }
+        }
+        .padding(.top, 6)
+        .padding(.bottom, 2)
+    }
+
+    @ViewBuilder
     func messageRow(
         message: ChatMessage,
         isLast: Bool,
@@ -1174,6 +1201,7 @@ extension ChatView {
         firstUserMessageId: String?,
         canRevert: Bool,
         attachedSideQuestions: [SideQuestionCardItem],
+        attachedCIRuns: [CIRunItem] = [],
         canInsertToParent: Bool,
         canPromoteToStandalone: Bool = false,
         isPromoteDisabled: Bool = false,
@@ -1191,6 +1219,7 @@ extension ChatView {
             isHighlighted: isHighlighted,
             canRevert: canRevert,
             attachedSideQuestions: attachedSideQuestions,
+            attachedCIRuns: attachedCIRuns,
             canInsertToParent: canInsertToParent,
             canPromoteToStandalone: canPromoteToStandalone,
             isPromoteDisabled: isPromoteDisabled,
@@ -1257,7 +1286,15 @@ extension ChatView {
                 : nil,
             liveSharePermissionMode: viewModel.effectiveConversationPermissionMode,
             canShareFromHere: viewModel.canShareFromMessage,
-            onShareFromHere: { msg in viewModel.presentGuestShareCreatePrompt(for: msg) }
+            onShareFromHere: { msg in viewModel.presentGuestShareCreatePrompt(for: msg) },
+            onRefreshCIRun: { ciRun in await viewModel.refreshCIRun(ciRun) },
+            onToggleCIWatch: { ciRun, enabled in await viewModel.toggleCIWatch(ciRun, enabled: enabled) },
+            onToggleCIAutoWatchRepo: { ciRun, autoWatch in await viewModel.toggleCIWatch(ciRun, autoWatchRepo: autoWatch) },
+            onHideCIRun: { ciRun in
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    viewModel.hideCIRun(ciRun)
+                }
+            }
         )
         .equatable()
         .environment(\.chatReadingRow, ChatReadingRow(messageId: message.id, hud: scrollHUD))
@@ -1897,6 +1934,7 @@ private struct EquatableMessageRow: View, Equatable {
     let isHighlighted: Bool
     let canRevert: Bool
     let attachedSideQuestions: [SideQuestionCardItem]
+    let attachedCIRuns: [CIRunItem]
     let canInsertToParent: Bool
     let canPromoteToStandalone: Bool
     let isPromoteDisabled: Bool
@@ -1926,6 +1964,10 @@ private struct EquatableMessageRow: View, Equatable {
     let liveSharePermissionMode: String
     let canShareFromHere: Bool
     let onShareFromHere: (ChatMessage) -> Void
+    let onRefreshCIRun: (CIRunItem) async -> Void
+    let onToggleCIWatch: (CIRunItem, Bool) async -> Void
+    let onToggleCIAutoWatchRepo: (CIRunItem, Bool) async -> Void
+    let onHideCIRun: (CIRunItem) -> Void
 
     static func == (lhs: EquatableMessageRow, rhs: EquatableMessageRow) -> Bool {
         lhs.message == rhs.message
@@ -1936,6 +1978,7 @@ private struct EquatableMessageRow: View, Equatable {
             && lhs.isHighlighted == rhs.isHighlighted
             && lhs.canRevert == rhs.canRevert
             && lhs.attachedSideQuestions == rhs.attachedSideQuestions
+            && lhs.attachedCIRuns == rhs.attachedCIRuns
             && lhs.canInsertToParent == rhs.canInsertToParent
             && lhs.canPromoteToStandalone == rhs.canPromoteToStandalone
             && lhs.isPromoteDisabled == rhs.isPromoteDisabled
@@ -2028,6 +2071,30 @@ private struct EquatableMessageRow: View, Equatable {
                 } else {
                     bubble(message, false)
                 }
+            }
+            if !attachedCIRuns.isEmpty {
+                VStack(spacing: 10) {
+                    ForEach(attachedCIRuns) { ciRun in
+                        MessageTimestampSwipeRow(
+                            revealState: scrollHUD.timestampReveal,
+                            offsetFactor: 1.0,
+                            timeText: MessageTimestampFormatter.railTimeLabel(for: ciRun.startedAt ?? ciRun.updatedAt),
+                            durationText: nil
+                        ) {
+                            CIWorkflowCardView(
+                                run: ciRun,
+                                onRefresh: { await onRefreshCIRun(ciRun) },
+                                onToggleWatch: { enabled in await onToggleCIWatch(ciRun, enabled) },
+                                onToggleAutoWatchRepo: { autoWatch in await onToggleCIAutoWatchRepo(ciRun, autoWatch) },
+                                onHide: { onHideCIRun(ciRun) }
+                            )
+                            .equatable()
+                            .padding(.horizontal, 14)
+                        }
+                    }
+                }
+                .padding(.top, 6)
+                .padding(.bottom, 2)
             }
             if !attachedSideQuestions.isEmpty {
                 MessageTimestampSwipeOffsetContainer(

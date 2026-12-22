@@ -136,11 +136,23 @@ public final class ChatViewModel {
         public let prevTimestamp: String?
     }
 
+    public struct CIRunTimelinePlacement: Equatable {
+        public var leadingRuns: [CIRunItem] = []
+        public var byMessageId: [String: [CIRunItem]] = [:]
+    }
+
     @ObservationIgnored var _cachedSubagentGroupingRev: UInt64 = .max
     @ObservationIgnored var _cachedSubagentGrouping: (groupByHeadId: [String: [SubagentItem]], absorbedIds: Set<String>) = ([:], [])
     @ObservationIgnored var _cachedSideQuestionsRev: UInt64 = .max
     @ObservationIgnored var _cachedSideQuestionsInput: [SideQuestionCardItem] = []
     @ObservationIgnored var _cachedSideQuestionsMap: [String: [SideQuestionCardItem]] = [:]
+    @ObservationIgnored var _cachedCIRunsRev: UInt64 = .max
+    @ObservationIgnored var _cachedCIRunsInput: [CIRunItem] = []
+    @ObservationIgnored var _cachedCIRunsHidden: Set<String> = []
+    @ObservationIgnored var _cachedCIRunsHasMore: Bool = false
+    @ObservationIgnored var _cachedCIRunsIsSideBranch: Bool = false
+    @ObservationIgnored var _cachedCIRunsPlacement: CIRunTimelinePlacement = CIRunTimelinePlacement()
+    @ObservationIgnored var _firstSeenCIRunAnchorById: [String: String] = [:]
     @ObservationIgnored var _cachedTimestampDecorationsBySlice: [String: (key: String, map: [String: MessageTimestampDecoration])] = [:]
 
     static func computeStructuralSignature(for messages: [ChatMessage]) -> Int {
@@ -150,6 +162,7 @@ public final class ChatViewModel {
             hasher.combine(msg.id)
             hasher.combine(msg.effectiveStepIndex)
             hasher.combine(msg.timestamp)
+            hasher.combine(msg.startedAt)
             switch msg.sender {
             case .user: hasher.combine(1)
             case .agent: hasher.combine(2)
@@ -228,6 +241,146 @@ public final class ChatViewModel {
         _cachedSideQuestionsInput = sideQuestions
         _cachedSideQuestionsMap = map
         return map
+    }
+
+    private static func timelineEpoch(for message: ChatMessage) -> Double? {
+        let raw = message.isToolBatch
+            ? (message.startedAt ?? message.timestamp)
+            : (message.timestamp ?? message.startedAt)
+        return MessageTimestampFormatter.parseDate(raw)?.timeIntervalSinceReferenceDate
+    }
+
+    private static func compareCIRunsChronologically(_ lhs: CIRunItem, _ rhs: CIRunItem) -> Bool {
+        let ta = MessageTimestampFormatter.parseDate(lhs.startedAt ?? lhs.updatedAt)?.timeIntervalSinceReferenceDate
+        let tb = MessageTimestampFormatter.parseDate(rhs.startedAt ?? rhs.updatedAt)?.timeIntervalSinceReferenceDate
+        if let ta, let tb, abs(ta - tb) > 0.001 {
+            return ta < tb
+        }
+        return lhs.runId < rhs.runId
+    }
+
+    func cachedCIRunsTimelinePlacement() -> CIRunTimelinePlacement {
+        let isSideBranch = branchOrigin?.isSideQuestion == true
+        let visibleRuns = ciRuns.filter { !hiddenCIRunKeys.contains($0.id) }
+        guard !visibleRuns.isEmpty, !messages.isEmpty else {
+            return CIRunTimelinePlacement()
+        }
+        if _cachedCIRunsRev == structuralMessagesRevision
+            && _cachedCIRunsInput == ciRuns
+            && _cachedCIRunsHidden == hiddenCIRunKeys
+            && _cachedCIRunsHasMore == hasMore
+            && _cachedCIRunsIsSideBranch == isSideBranch {
+            return _cachedCIRunsPlacement
+        }
+
+        // Map any absorbed consecutive-subagent message ID onto its visible group head row.
+        var visibleIdForMessageId: [String: String] = [:]
+        if !isSideBranch {
+            let grouping = cachedConsecutiveSubagentGrouping()
+            if !grouping.absorbedIds.isEmpty {
+                var currentHeadId: String? = nil
+                for msg in messages {
+                    if grouping.groupByHeadId[msg.id] != nil {
+                        currentHeadId = msg.id
+                    } else if grouping.absorbedIds.contains(msg.id), let headId = currentHeadId {
+                        visibleIdForMessageId[msg.id] = headId
+                    } else {
+                        currentHeadId = nil
+                    }
+                }
+            }
+        }
+        let resolveVisibleId: (String) -> String = { rawId in
+            visibleIdForMessageId[rawId] ?? rawId
+        }
+
+        let loadedIds = Set(messages.map(\.id))
+        let messageSteps: [Int?] = messages.map { msg in
+            if let si = msg.effectiveStepIndex { return si }
+            if let maxToolStep = msg.toolDetails?.compactMap(\.stepIndex).max() { return maxToolStep }
+            if let planStep = msg.stepPlan?.anchorStepIndex { return planStep }
+            return nil
+        }
+        let firstLoadedStep = messageSteps.compactMap { $0 }.min() ?? 0
+        let messageEpochs: [Double?] = messages.map(Self.timelineEpoch(for:))
+        let hasAnyMessageEpoch = messageEpochs.contains { $0 != nil }
+
+        var leading: [CIRunItem] = []
+        var byMessage: [String: [CIRunItem]] = [:]
+
+        for run in visibleRuns {
+            // 1. Explicit anchorMessageId present in loaded messages.
+            if let anchorId = run.anchorMessageId, !anchorId.isEmpty, loadedIds.contains(anchorId) {
+                byMessage[resolveVisibleId(anchorId), default: []].append(run)
+                continue
+            }
+            // 2. Explicit anchorStepIndex matched onto loaded messages.
+            if let anchorStep = run.anchorStepIndex {
+                if anchorStep >= firstLoadedStep {
+                    var matchedId: String? = nil
+                    for (idx, msg) in messages.enumerated() {
+                        if msg.effectiveStepIndex == anchorStep
+                            || (msg.toolDetails?.contains(where: { $0.stepIndex == anchorStep }) == true) {
+                            matchedId = msg.id
+                            break
+                        }
+                        if let ms = messageSteps[idx], ms <= anchorStep {
+                            matchedId = msg.id
+                        }
+                    }
+                    if let matchedId {
+                        byMessage[resolveVisibleId(matchedId), default: []].append(run)
+                        continue
+                    }
+                } else {
+                    if !hasMore || run.isActive {
+                        leading.append(run)
+                    }
+                    continue
+                }
+            }
+            // 3. Chronological placement by run.startedAt (or updatedAt) against message timestamps.
+            if hasAnyMessageEpoch,
+               let runEpoch = MessageTimestampFormatter.parseDate(run.startedAt ?? run.updatedAt)?.timeIntervalSinceReferenceDate {
+                var matchedId: String? = nil
+                for (idx, epoch) in messageEpochs.enumerated() {
+                    if let epoch, epoch <= runEpoch {
+                        matchedId = messages[idx].id
+                    }
+                }
+                if let matchedId {
+                    byMessage[resolveVisibleId(matchedId), default: []].append(run)
+                    continue
+                }
+                // Run started before the earliest timestamped message in the loaded slice.
+                if !hasMore || run.isActive {
+                    leading.append(run)
+                }
+                continue
+            }
+            // 4. Fallback when neither explicit anchor nor timestamps exist: pin to the message
+            //    that was at the tail when this CI card first appeared so newer bubbles render below it.
+            if let stickyId = _firstSeenCIRunAnchorById[run.id], loadedIds.contains(stickyId) {
+                byMessage[resolveVisibleId(stickyId), default: []].append(run)
+            } else if let lastId = messages.last?.id {
+                _firstSeenCIRunAnchorById[run.id] = lastId
+                byMessage[resolveVisibleId(lastId), default: []].append(run)
+            }
+        }
+
+        leading.sort(by: Self.compareCIRunsChronologically)
+        for key in byMessage.keys {
+            byMessage[key]?.sort(by: Self.compareCIRunsChronologically)
+        }
+
+        let placement = CIRunTimelinePlacement(leadingRuns: leading, byMessageId: byMessage)
+        _cachedCIRunsRev = structuralMessagesRevision
+        _cachedCIRunsInput = ciRuns
+        _cachedCIRunsHidden = hiddenCIRunKeys
+        _cachedCIRunsHasMore = hasMore
+        _cachedCIRunsIsSideBranch = isSideBranch
+        _cachedCIRunsPlacement = placement
+        return placement
     }
 
     func cachedTimestampDecorations(for slice: [ChatMessage], sliceKey: String) -> [String: MessageTimestampDecoration] {

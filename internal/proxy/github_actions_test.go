@@ -727,3 +727,153 @@ func TestCachedCIRunsForCascade_InflightSignalCoalescing(t *testing.T) {
 		t.Fatalf("timed out waiting for coalesced pending signal to notify stream")
 	}
 }
+
+func TestResolveCIRunTimelineAnchors_ChronologicalAndEarliestMention(t *testing.T) {
+	intPtr := func(v int) *int { return &v }
+	repoDir := makeTempGitHubRepo(t, "main", "c014628933f9117b773f545eb31371de7526fac3", "git@github.com:GHSaiMo/antigravity-mobile.git")
+	base := time.Date(2026, 12, 22, 0, 20, 0, 0, time.UTC)
+
+	details := &TrajectoryDetails{
+		CascadeID:    "casc-timeline-1",
+		WorkspaceURI: localPathToFileURI(repoDir),
+		AllMessages: []CascadeMessageItem{
+			{
+				ID:        "step-10",
+				Type:      "user",
+				StepIndex: intPtr(10),
+				Text:      "发一下 beta2",
+				Timestamp: base.Add(5 * time.Minute).Format(time.RFC3339), // 00:25
+			},
+			{
+				ID:        "tools-11",
+				Type:      "tools",
+				StartedAt: base.Add(6 * time.Minute).Format(time.RFC3339), // 00:26
+				ToolDetails: []ToolDetailItem{
+					{
+						StepIndex: 11,
+						Command:   "git tag v1.3.9-beta.2 && git push origin v1.3.9-beta.2",
+						Status:    "done",
+					},
+					{
+						StepIndex: 12,
+						Command:   "gh run watch 50910001",
+						Status:    "done",
+					},
+				},
+			},
+			{
+				ID:        "step-13",
+				Type:      "agent",
+				StepIndex: intPtr(13),
+				Text:      "已验证 GHCR HTTP 200，构建链接 https://github.com/GHSaiMo/antigravity-mobile/actions/runs/50910001",
+				Timestamp: base.Add(16 * time.Minute).Format(time.RFC3339), // 00:36
+			},
+			{
+				ID:        "step-14",
+				Type:      "user",
+				StepIndex: intPtr(14),
+				Text:      "看下 issue 和 pr 哪些可以让对方在 beta2 里验收的（对应 runs/50910001）",
+				Timestamp: base.Add(17 * time.Minute).Format(time.RFC3339), // 00:37
+			},
+			{
+				ID:        "tools-15",
+				Type:      "tools",
+				StartedAt: base.Add(18 * time.Minute).Format(time.RFC3339), // 00:38
+				ToolDetails: []ToolDetailItem{
+					{StepIndex: 15, Command: "gh issue list", Status: "running"},
+				},
+			},
+		},
+	}
+
+	p := &Proxy{}
+	p.ciActions.nowFn = func() time.Time { return base.Add(18 * time.Minute) }
+
+	// 1. Explicit gh run watch + later URL re-quote must anchor to the earliest mention (tools-11 / step 12),
+	//    never pulled down to step-14 or tools-15.
+	sig := p.detectCascadeCISignals(details)
+	if len(sig.ExplicitRefs) != 1 {
+		t.Fatalf("expected 1 explicit ref, got %+v", sig.ExplicitRefs)
+	}
+	if sig.ExplicitRefs[0].RunID != 50910001 || sig.ExplicitRefs[0].AnchorMessageID != "tools-11" {
+		t.Fatalf("expected run 50910001 anchored to earliest mention tools-11, got %+v", sig.ExplicitRefs[0])
+	}
+	if sig.ExplicitRefs[0].AnchorStepIndex == nil || *sig.ExplicitRefs[0].AnchorStepIndex != 12 {
+		t.Fatalf("expected run 50910001 anchorStepIndex=12, got %+v", sig.ExplicitRefs[0].AnchorStepIndex)
+	}
+
+	// 2. Resolve anchors for three runs:
+	//    - runA (command push with 5s clock skew before tools-11) -> tools-11
+	//    - runB (workspace_active started at 00:36:30 between step-13 and step-14) -> step-13
+	//    - runC (workspace_active started at 00:10 before step-10) -> stays empty (leading slot)
+	runs := []CIRunItem{
+		{
+			Owner:      "GHSaiMo",
+			Repo:       "antigravity-mobile",
+			RunID:      50910002,
+			HeadBranch: "v1.3.9-beta.2",
+			Source:     "command",
+			StartedAt:  base.Add(6*time.Minute - 5*time.Second).Format(time.RFC3339), // 00:25:55 (clock skew)
+		},
+		{
+			Owner:      "GHSaiMo",
+			Repo:       "antigravity-mobile",
+			RunID:      50910003,
+			HeadBranch: "main",
+			Source:     "workspace_active",
+			StartedAt:  base.Add(16*time.Minute + 30*time.Second).Format(time.RFC3339), // 00:36:30
+		},
+		{
+			Owner:      "GHSaiMo",
+			Repo:       "antigravity-mobile",
+			RunID:      50910004,
+			HeadBranch: "main",
+			Source:     "workspace_active",
+			StartedAt:  base.Add(-10 * time.Minute).Format(time.RFC3339), // 00:10 (before first message)
+		},
+	}
+	resolveCIRunTimelineAnchors(details, &sig, runs)
+
+	if runs[0].AnchorMessageID != "tools-11" {
+		t.Fatalf("expected push-triggered runA to anchor to tools-11 despite clock skew, got %q", runs[0].AnchorMessageID)
+	}
+	if runs[1].AnchorMessageID != "step-13" || runs[1].AnchorStepIndex == nil || *runs[1].AnchorStepIndex != 13 {
+		t.Fatalf("expected 00:36:30 runB to anchor to step-13 (before 00:37 step-14), got msg=%q step=%v", runs[1].AnchorMessageID, runs[1].AnchorStepIndex)
+	}
+	if runs[2].AnchorMessageID != "" {
+		t.Fatalf("expected pre-conversation runC to stay unanchored for leading slot, got %q", runs[2].AnchorMessageID)
+	}
+}
+
+func TestFetchSingleCIRun_CacheDoesNotLeakCrossCascadeAnchor(t *testing.T) {
+	p := &Proxy{}
+	now := time.Date(2026, 12, 22, 1, 0, 0, 0, time.UTC)
+	p.ciActions.nowFn = func() time.Time { return now }
+	stepA := 7
+	refA := CIRunRef{Host: "github.com", Owner: "GHSaiMo", Repo: "antigravity-mobile", RunID: 77701, AnchorMessageID: "step-7", AnchorStepIndex: &stepA}
+	p.ciActions.runCache = map[string]ciCachedRunEntry{
+		refA.key(): {
+			Run: CIRunItem{
+				Host:            "github.com",
+				Owner:           "GHSaiMo",
+				Repo:            "antigravity-mobile",
+				RunID:           77701,
+				Status:          "completed",
+				Conclusion:      "success",
+				AnchorMessageID: "step-7",
+				AnchorStepIndex: &stepA,
+			},
+			FetchedAt: now,
+		},
+	}
+
+	stepB := 22
+	refB := CIRunRef{Host: "github.com", Owner: "GHSaiMo", Repo: "antigravity-mobile", RunID: 77701, AnchorMessageID: "step-22", AnchorStepIndex: &stepB}
+	got, err := p.fetchSingleCIRun(context.Background(), refB, false)
+	if err != nil {
+		t.Fatalf("expected cache hit, got error: %v", err)
+	}
+	if got.AnchorMessageID != "step-22" || got.AnchorStepIndex == nil || *got.AnchorStepIndex != 22 {
+		t.Fatalf("expected refB anchor (step-22 / 22), got msg=%q step=%v", got.AnchorMessageID, got.AnchorStepIndex)
+	}
+}

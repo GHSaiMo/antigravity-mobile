@@ -85,6 +85,7 @@
     selectedJobByKey: new Map(),
     hiddenKeys: new Set(),
     refreshingKeys: new Set(),
+    firstSeenAnchorByKey: new Map(),
     openMenuKey: "",
     timerId: null,
   };
@@ -299,9 +300,9 @@
     const hasRunning = state.runs.some((r) => isActiveStatus(r.status));
     if (hasRunning && !state.timerId) {
       state.timerId = setInterval(() => {
-        const container = document.getElementById("mgy-ci-runs-container");
-        if (!container) return;
-        container.querySelectorAll(".ci-elapsed-wrap[data-ci-start]").forEach((el) => {
+        const streamEl = document.getElementById("messages-stream");
+        if (!streamEl) return;
+        streamEl.querySelectorAll(".ci-elapsed-wrap[data-ci-start]").forEach((el) => {
           const endRaw = el.getAttribute("data-ci-end");
           if (endRaw) return;
           const startRaw = el.getAttribute("data-ci-start");
@@ -419,28 +420,48 @@
     });
   }
 
-  function mountInStream(streamElOverride) {
-    const streamEl = streamElOverride || document.getElementById("messages-stream");
-    if (!streamEl) return;
-    const visibleRuns = state.runs.filter((r) => !state.hiddenKeys.has(runKey(r)));
-    let container = document.getElementById("mgy-ci-runs-container");
-    if (visibleRuns.length === 0) {
-      if (container) container.remove();
+  function compareRunsChronologically(a, b) {
+    const ta = Date.parse(a?.startedAt || a?.updatedAt || "");
+    const tb = Date.parse(b?.startedAt || b?.updatedAt || "");
+    if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) {
+      return ta - tb;
+    }
+    return Number(a?.runId || 0) - Number(b?.runId || 0);
+  }
+
+  function buildRunsRenderSig(runs) {
+    return runs.map((r) => {
+      const key = runKey(r);
+      const selIdx = state.selectedJobByKey.has(key) ? state.selectedJobByKey.get(key) : (r.primaryJobIndex || 0);
+      const jobsSig = Array.isArray(r.jobs)
+        ? r.jobs.map((j) => `${j.id}:${j.status}:${j.conclusion || ""}:${j.completedSteps || 0}/${j.totalSteps || 0}:${j.currentStep || ""}`).join(",")
+        : "";
+      return [
+        key,
+        r.status || "",
+        r.conclusion || "",
+        r.updatedAt || "",
+        r.completedJobs || 0,
+        r.totalJobs || 0,
+        r.watching ? 1 : 0,
+        r.autoWatchRepo ? 1 : 0,
+        selIdx,
+        state.expandedKeys.has(key) ? 1 : 0,
+        state.openMenuKey === key ? 1 : 0,
+        state.refreshingKeys.has(key) ? 1 : 0,
+        jobsSig,
+      ].join("|");
+    }).join("||");
+  }
+
+  function syncContainerRuns(container, runs) {
+    bindEvents(container);
+    const sig = buildRunsRenderSig(runs);
+    if (container.getAttribute("data-ci-sig") === sig) {
       return;
     }
-    if (!container) {
-      container = document.createElement("div");
-      container.id = "mgy-ci-runs-container";
-      container.className = "ci-runs-section";
-      bindEvents(container);
-    }
-    container.innerHTML = visibleRuns.map(renderCardHtml).join("");
-    const indicator = document.getElementById("agent-thinking-indicator");
-    if (indicator && indicator.parentNode === streamEl) {
-      streamEl.insertBefore(container, indicator);
-    } else if (container.parentNode !== streamEl || streamEl.lastElementChild !== container) {
-      streamEl.appendChild(container);
-    }
+    container.setAttribute("data-ci-sig", sig);
+    container.innerHTML = runs.map(renderCardHtml).join("");
     // Center selected job pill smoothly when expanded
     container.querySelectorAll(".ci-jobs-strip .ci-job-pill.is-selected").forEach((pill) => {
       if (typeof pill.scrollIntoView === "function") {
@@ -449,11 +470,218 @@
     });
   }
 
+  function removeAllCIContainers(streamEl) {
+    if (!streamEl) return;
+    const legacy = document.getElementById("mgy-ci-runs-container");
+    if (legacy) legacy.remove();
+    const leading = document.getElementById("mgy-ci-runs-leading");
+    if (leading) leading.remove();
+    streamEl.querySelectorAll(":scope > .message-row").forEach((row) => {
+      const inline = row.querySelector(":scope > .ci-runs-inline");
+      if (inline) inline.remove();
+      row.classList.remove("has-ci-inline", "has-ci-menu-open");
+    });
+  }
+
+  function mountInStream(streamElOverride) {
+    const streamEl = streamElOverride || document.getElementById("messages-stream");
+    if (!streamEl) return;
+    const visibleRuns = state.runs.filter((r) => !state.hiddenKeys.has(runKey(r)));
+    if (visibleRuns.length === 0) {
+      removeAllCIContainers(streamEl);
+      return;
+    }
+
+    const rows = Array.from(streamEl.children).filter(
+      (el) => el.classList && el.classList.contains("message-row") && el.id !== "agent-thinking-indicator"
+    );
+
+    // Fallback when no message rows exist yet (e.g., empty/loading stream).
+    if (rows.length === 0) {
+      const leading = document.getElementById("mgy-ci-runs-leading");
+      if (leading) leading.remove();
+      let container = document.getElementById("mgy-ci-runs-container");
+      if (!container) {
+        container = document.createElement("div");
+        container.id = "mgy-ci-runs-container";
+        container.className = "ci-runs-section";
+      }
+      const sorted = [...visibleRuns].sort(compareRunsChronologically);
+      syncContainerRuns(container, sorted);
+      const indicator = document.getElementById("agent-thinking-indicator");
+      if (indicator && indicator.parentNode === streamEl) {
+        streamEl.insertBefore(container, indicator);
+      } else if (container.parentNode !== streamEl || streamEl.lastElementChild !== container) {
+        streamEl.appendChild(container);
+      }
+      return;
+    }
+
+    const legacy = document.getElementById("mgy-ci-runs-container");
+    if (legacy) legacy.remove();
+
+    const hasMore = Boolean(streamEl.querySelector(":scope > #load-earlier-steps-banner"));
+    const rowById = new Map();
+    const rowSteps = [];
+    const rowTimes = [];
+    let firstLoadedStep = Infinity;
+    let hasAnyRowTime = false;
+
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (row.id) rowById.set(row.id, row);
+      const rawStep = row.getAttribute("data-step-index");
+      const stepNum = rawStep !== null && rawStep !== "" && Number.isFinite(Number(rawStep)) ? Number(rawStep) : null;
+      rowSteps.push(stepNum);
+      if (stepNum !== null && stepNum < firstLoadedStep) firstLoadedStep = stepNum;
+      const rawTs = row.getAttribute("data-ts");
+      const tsMs = rawTs ? Date.parse(rawTs) : NaN;
+      if (Number.isFinite(tsMs)) {
+        rowTimes.push(tsMs);
+        hasAnyRowTime = true;
+      } else {
+        rowTimes.push(NaN);
+      }
+    }
+    if (!Number.isFinite(firstLoadedStep)) firstLoadedStep = 0;
+
+    const resolveRowByStep = (targetStep) => {
+      let fallback = null;
+      for (let i = 0; i < rows.length; i++) {
+        const rs = rowSteps[i];
+        if (rs === null) continue;
+        if (rs === targetStep) return rows[i];
+        if (rs < targetStep) fallback = rows[i];
+      }
+      return fallback;
+    };
+
+    const leadingRuns = [];
+    const byRowId = new Map();
+    const pushToRow = (row, run) => {
+      if (!row || !row.id) return;
+      if (!byRowId.has(row.id)) byRowId.set(row.id, []);
+      byRowId.get(row.id).push(run);
+    };
+
+    for (const run of visibleRuns) {
+      const key = runKey(run);
+      const anchorId = String(run.anchorMessageId || "").trim();
+      if (anchorId) {
+        if (rowById.has(anchorId)) {
+          pushToRow(rowById.get(anchorId), run);
+          continue;
+        }
+        if (anchorId.startsWith("step-")) {
+          const parsedStep = Number(anchorId.slice(5));
+          if (Number.isFinite(parsedStep)) {
+            if (parsedStep >= firstLoadedStep) {
+              const matched = resolveRowByStep(parsedStep);
+              if (matched) {
+                pushToRow(matched, run);
+                continue;
+              }
+            } else {
+              if (!hasMore || isActiveStatus(run.status)) leadingRuns.push(run);
+              continue;
+            }
+          }
+        }
+      }
+
+      if (run.anchorStepIndex !== undefined && run.anchorStepIndex !== null && Number.isFinite(Number(run.anchorStepIndex))) {
+        const anchorStep = Number(run.anchorStepIndex);
+        if (anchorStep >= firstLoadedStep) {
+          const matched = resolveRowByStep(anchorStep);
+          if (matched) {
+            pushToRow(matched, run);
+            continue;
+          }
+        } else {
+          if (!hasMore || isActiveStatus(run.status)) leadingRuns.push(run);
+          continue;
+        }
+      }
+
+      const runMs = Date.parse(run.startedAt || run.updatedAt || "");
+      if (hasAnyRowTime && Number.isFinite(runMs)) {
+        let matched = null;
+        for (let i = 0; i < rows.length; i++) {
+          if (Number.isFinite(rowTimes[i]) && rowTimes[i] <= runMs) {
+            matched = rows[i];
+          }
+        }
+        if (matched) {
+          pushToRow(matched, run);
+          continue;
+        }
+        if (!hasMore || isActiveStatus(run.status)) {
+          leadingRuns.push(run);
+        }
+        continue;
+      }
+
+      // Sticky first-seen fallback when neither anchor nor timestamps are available.
+      const stickyId = state.firstSeenAnchorByKey.get(key);
+      if (stickyId && rowById.has(stickyId)) {
+        pushToRow(rowById.get(stickyId), run);
+      } else {
+        const lastRow = rows[rows.length - 1];
+        if (lastRow && lastRow.id) {
+          state.firstSeenAnchorByKey.set(key, lastRow.id);
+          pushToRow(lastRow, run);
+        }
+      }
+    }
+
+    // Leading CI runs (chronologically before the first loaded message).
+    let leadingEl = document.getElementById("mgy-ci-runs-leading");
+    if (leadingRuns.length > 0) {
+      leadingRuns.sort(compareRunsChronologically);
+      if (!leadingEl) {
+        leadingEl = document.createElement("div");
+        leadingEl.id = "mgy-ci-runs-leading";
+        leadingEl.className = "ci-runs-section";
+      }
+      syncContainerRuns(leadingEl, leadingRuns);
+      const firstRow = rows[0];
+      if (leadingEl.parentNode !== streamEl || leadingEl.nextElementSibling !== firstRow) {
+        streamEl.insertBefore(leadingEl, firstRow);
+      }
+    } else if (leadingEl) {
+      leadingEl.remove();
+    }
+
+    // Inline CI runs anchored inside each message row.
+    for (const row of rows) {
+      const attached = byRowId.get(row.id) || [];
+      let inline = row.querySelector(":scope > .ci-runs-inline");
+      if (attached.length === 0) {
+        if (inline) inline.remove();
+        row.classList.remove("has-ci-inline", "has-ci-menu-open");
+        continue;
+      }
+      attached.sort(compareRunsChronologically);
+      if (!inline) {
+        inline = document.createElement("div");
+        inline.className = "ci-runs-section ci-runs-inline";
+        const btwCards = row.querySelector(":scope > .btw-inline-cards");
+        if (btwCards) row.insertBefore(inline, btwCards);
+        else row.appendChild(inline);
+      }
+      row.classList.add("has-ci-inline");
+      const hasOpenMenu = attached.some((r) => runKey(r) === state.openMenuKey);
+      row.classList.toggle("has-ci-menu-open", hasOpenMenu);
+      syncContainerRuns(inline, attached);
+    }
+  }
+
   function syncFromServer(cascadeId, ciRuns) {
     const cid = String(cascadeId || "");
     if (cid !== state.cascadeId) {
       state.cascadeId = cid;
       state.openMenuKey = "";
+      state.firstSeenAnchorByKey.clear();
     }
     if (Array.isArray(ciRuns)) {
       state.runs = ciRuns;
@@ -480,9 +708,9 @@
       state.cascadeId = "";
       state.runs = [];
       state.openMenuKey = "";
+      state.firstSeenAnchorByKey.clear();
       ensureLiveTimer();
-      const el = document.getElementById("mgy-ci-runs-container");
-      if (el) el.remove();
+      removeAllCIContainers(document.getElementById("messages-stream"));
     },
   };
 })();

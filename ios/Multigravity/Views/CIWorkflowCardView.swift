@@ -172,7 +172,8 @@ private enum CITimeFormatter {
         if step.status.lowercased() == "in_progress" {
             return String(localized: "运行中")
         }
-        guard let s = parse(step.startedAt), let e = parse(step.completedAt), e >= s else { return nil }
+        guard let s = parse(step.startedAt), let e = parse(step.completedAt),
+              e.timeIntervalSinceReferenceDate >= s.timeIntervalSinceReferenceDate else { return nil }
         let sec = max(0, Int(e.timeIntervalSince(s).rounded()))
         if sec < 60 { return "\(sec)s" }
         return "\(sec / 60)m \(sec % 60)s"
@@ -284,9 +285,96 @@ private struct CISegmentedStepBar: View {
     }
 }
 
+// MARK: - Isolated Equatable Gear Menu (prevents SwiftUI Menu scroll reset on parent updates)
+
+private struct CIWorkflowGearMenu: View, Equatable {
+    struct JobOption: Equatable, Identifiable {
+        let id: Int64
+        let index: Int
+        let name: String
+        let completedSteps: Int
+        let totalSteps: Int
+    }
+
+    let runId: String
+    let runURL: String
+    let autoWatchRepo: Bool
+    let selectedJobIndex: Int
+    let jobs: [JobOption]
+    let hasToggleAutoWatch: Bool
+    let hasHide: Bool
+    let onSelectJob: (Int) -> Void
+    let onToggleAutoWatchRepo: (Bool) -> Void
+    let onOpenURL: (URL) -> Void
+    let onHide: () -> Void
+
+    static func == (lhs: CIWorkflowGearMenu, rhs: CIWorkflowGearMenu) -> Bool {
+        lhs.runId == rhs.runId
+            && lhs.runURL == rhs.runURL
+            && lhs.autoWatchRepo == rhs.autoWatchRepo
+            && lhs.selectedJobIndex == rhs.selectedJobIndex
+            && lhs.jobs == rhs.jobs
+            && lhs.hasToggleAutoWatch == rhs.hasToggleAutoWatch
+            && lhs.hasHide == rhs.hasHide
+    }
+
+    var body: some View {
+        Menu {
+            if jobs.count > 1 {
+                Menu {
+                    ForEach(jobs) { job in
+                        Button {
+                            onSelectJob(job.index)
+                        } label: {
+                            Label(
+                                "\(job.name) (\(job.completedSteps)/\(job.totalSteps))",
+                                systemImage: job.index == selectedJobIndex ? "checkmark" : "circle"
+                            )
+                        }
+                    }
+                } label: {
+                    Label(String(localized: "切换 Job"), systemImage: "square.stack")
+                }
+            }
+            if hasToggleAutoWatch {
+                Button {
+                    onToggleAutoWatchRepo(!autoWatchRepo)
+                } label: {
+                    Label(
+                        String(localized: "本仓库新 CI 自动通知"),
+                        systemImage: autoWatchRepo ? "checkmark.circle.fill" : "bell.badge"
+                    )
+                }
+            }
+            if let u = URL(string: runURL), (u.scheme == "https" || u.scheme == "http") {
+                Button {
+                    onOpenURL(u)
+                } label: {
+                    Label(String(localized: "在 GitHub 打开"), systemImage: "safari")
+                }
+            }
+            if hasHide {
+                Divider()
+                Button(role: .destructive) {
+                    onHide()
+                } label: {
+                    Label(String(localized: "隐藏此卡片"), systemImage: "eye.slash")
+                }
+            }
+        } label: {
+            Image(systemName: "gearshape")
+                .font(.system(size: 17, weight: .regular))
+                .foregroundStyle(Color(uiColor: .secondaryLabel))
+                .frame(width: 28, height: 28, alignment: .center)
+                .contentShape(Rectangle())
+        }
+        .tint(Color(uiColor: .secondaryLabel))
+    }
+}
+
 // MARK: - Main CI Workflow Progress Card
 
-public struct CIWorkflowCardView: View {
+public struct CIWorkflowCardView: View, Equatable {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openURL) private var openURL
 
@@ -295,6 +383,14 @@ public struct CIWorkflowCardView: View {
     public var onToggleWatch: ((Bool) async -> Void)? = nil
     public var onToggleAutoWatchRepo: ((Bool) async -> Void)? = nil
     public var onHide: (() -> Void)? = nil
+
+    public static func == (lhs: CIWorkflowCardView, rhs: CIWorkflowCardView) -> Bool {
+        lhs.run == rhs.run
+            && (lhs.onRefresh != nil) == (rhs.onRefresh != nil)
+            && (lhs.onToggleWatch != nil) == (rhs.onToggleWatch != nil)
+            && (lhs.onToggleAutoWatchRepo != nil) == (rhs.onToggleAutoWatchRepo != nil)
+            && (lhs.onHide != nil) == (rhs.onHide != nil)
+    }
 
     @State private var selectedJobIndex: Int
     @State private var userSelectedJob: Bool = false
@@ -453,57 +549,41 @@ public struct CIWorkflowCardView: View {
 
             Spacer(minLength: 8)
 
-            Menu {
-                if jobs.count > 1 {
-                    Section(String(localized: "切换 Job")) {
-                        ForEach(Array(jobs.enumerated()), id: \.element.id) { idx, job in
-                            Button {
-                                withAnimation(.easeInOut(duration: 0.18)) {
-                                    userSelectedJob = true
-                                    selectedJobIndex = idx
-                                }
-                            } label: {
-                                Label(
-                                    "\(job.name) (\(job.completedSteps)/\(job.totalSteps))",
-                                    systemImage: idx == selectedJobIndex ? "checkmark" : "circle"
-                                )
-                            }
-                        }
+            CIWorkflowGearMenu(
+                runId: run.id,
+                runURL: run.url,
+                autoWatchRepo: run.autoWatchRepo ?? false,
+                selectedJobIndex: selectedJobIndex,
+                jobs: jobs.enumerated().map { idx, job in
+                    CIWorkflowGearMenu.JobOption(
+                        id: job.id,
+                        index: idx,
+                        name: job.name,
+                        completedSteps: job.completedSteps,
+                        totalSteps: job.totalSteps
+                    )
+                },
+                hasToggleAutoWatch: onToggleAutoWatchRepo != nil,
+                hasHide: onHide != nil,
+                onSelectJob: { idx in
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        userSelectedJob = true
+                        selectedJobIndex = idx
                     }
-                }
-                if let onToggleAutoWatchRepo {
-                    Button {
-                        let next = !(run.autoWatchRepo ?? false)
+                },
+                onToggleAutoWatchRepo: { next in
+                    if let onToggleAutoWatchRepo {
                         Task { await onToggleAutoWatchRepo(next) }
-                    } label: {
-                        Label(
-                            String(localized: "本仓库新 CI 自动通知"),
-                            systemImage: (run.autoWatchRepo ?? false) ? "checkmark.circle.fill" : "bell.badge"
-                        )
                     }
+                },
+                onOpenURL: { u in
+                    openURL(u)
+                },
+                onHide: {
+                    onHide?()
                 }
-                if let u = URL(string: run.url), (u.scheme == "https" || u.scheme == "http") {
-                    Button {
-                        openURL(u)
-                    } label: {
-                        Label(String(localized: "在 GitHub 打开"), systemImage: "safari")
-                    }
-                }
-                if let onHide {
-                    Divider()
-                    Button(role: .destructive) {
-                        onHide()
-                    } label: {
-                        Label(String(localized: "隐藏此卡片"), systemImage: "eye.slash")
-                    }
-                }
-            } label: {
-                Image(systemName: "gearshape")
-                    .font(.system(size: 17, weight: .regular))
-                    .foregroundStyle(Color(uiColor: .secondaryLabel))
-                    .frame(width: 28, height: 28, alignment: .center)
-            }
-            .tint(Color(uiColor: .secondaryLabel))
+            )
+            .equatable()
         }
     }
 
@@ -554,7 +634,8 @@ public struct CIWorkflowCardView: View {
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
                         }
-                    } else if let startDate, let endDate, endDate >= startDate {
+                    } else if let startDate, let endDate,
+                              endDate.timeIntervalSinceReferenceDate >= startDate.timeIntervalSinceReferenceDate {
                         let elapsed = CITimeFormatter.formatElapsed(seconds: Int(endDate.timeIntervalSince(startDate)))
                         Text("\(stepsDonePrefix) · \(elapsed)")
                             .font(.system(size: 12.5, weight: .regular).monospacedDigit())

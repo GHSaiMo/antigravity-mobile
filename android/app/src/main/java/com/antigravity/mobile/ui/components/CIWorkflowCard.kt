@@ -390,24 +390,6 @@ fun CIWorkflowCard(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false }
                     ) {
-                        if (run.jobs.size > 1) {
-                            run.jobs.forEachIndexed { idx, job ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = "${if (idx == selectedJobIndex) "✓ " else ""}${job.name} (${job.completedSteps}/${job.totalSteps})",
-                                            fontSize = 13.sp
-                                        )
-                                    },
-                                    onClick = {
-                                        userSelectedJob = true
-                                        selectedJobIndex = idx
-                                        menuExpanded = false
-                                    }
-                                )
-                            }
-                            HorizontalDivider()
-                        }
                         DropdownMenuItem(
                             text = {
                                 Text(
@@ -436,6 +418,24 @@ fun CIWorkflowCard(
                                 onHide()
                             }
                         )
+                        if (run.jobs.size > 1) {
+                            HorizontalDivider()
+                            run.jobs.forEachIndexed { idx, job ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "${if (idx == selectedJobIndex) "✓ " else ""}${job.name} (${job.completedSteps}/${job.totalSteps})",
+                                            fontSize = 13.sp
+                                        )
+                                    },
+                                    onClick = {
+                                        userSelectedJob = true
+                                        selectedJobIndex = idx
+                                        menuExpanded = false
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }

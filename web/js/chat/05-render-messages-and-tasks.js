@@ -162,6 +162,8 @@ function renderMessages(steps, isRunning = false, options = null) {
       newEl.className = rowClass;
       newEl.setAttribute("data-fp", fp);
       if (item.index !== undefined) newEl.setAttribute("data-step-index", String(item.index));
+      const itemTs = item.type === "tools" ? (item.startedAt || item.timestamp || "") : (item.timestamp || item.startedAt || "");
+      if (itemTs) newEl.setAttribute("data-ts", itemTs);
       const itemHtml = generateItemHtml(item, isRunning, isLastItem, isActivePlan);
       newEl.innerHTML = itemHtml;
       if (itemHtml.includes("agent-embed-card")) {
@@ -185,6 +187,7 @@ function renderMessages(steps, isRunning = false, options = null) {
     // Incremental diffing for live streaming updates within the same active session
     const currentChildIds = new Set(items.map(it => it.id));
     currentChildIds.add("agent-thinking-indicator");
+    currentChildIds.add("mgy-ci-runs-leading");
     currentChildIds.add("mgy-ci-runs-container");
     currentChildIds.add("mgy-share-anchor-divider");
     if (hasEarlierBanner) currentChildIds.add("load-earlier-steps-banner");
@@ -203,7 +206,10 @@ function renderMessages(steps, isRunning = false, options = null) {
     let childIdxOffset = hasEarlierBanner && streamEl.firstElementChild?.id === "load-earlier-steps-banner" ? 1 : 0;
 
     for (let i = 0; i < items.length; i++) {
-      while (streamEl.children[i + childIdxOffset]?.id === "mgy-share-anchor-divider") {
+      while (
+        streamEl.children[i + childIdxOffset]?.id === "mgy-share-anchor-divider" ||
+        streamEl.children[i + childIdxOffset]?.id === "mgy-ci-runs-leading"
+      ) {
         childIdxOffset++;
       }
       const item = items[i];
@@ -239,6 +245,8 @@ function renderMessages(steps, isRunning = false, options = null) {
           hasDOMChanges = true;
         }
         if (item.index !== undefined) existingEl.setAttribute("data-step-index", String(item.index));
+        const existingItemTs = item.type === "tools" ? (item.startedAt || item.timestamp || "") : (item.timestamp || item.startedAt || "");
+        if (existingItemTs) existingEl.setAttribute("data-ts", existingItemTs);
         if (existingEl.getAttribute("data-fp") !== fp) {
           existingEl.setAttribute("data-fp", fp);
           existingEl.className = rowClass;
@@ -411,6 +419,8 @@ function renderMessages(steps, isRunning = false, options = null) {
         newEl.className = preserveScrollOnPrepend ? rowClass : (rowClass + " message-entering");
         newEl.setAttribute("data-fp", fp);
         if (item.index !== undefined) newEl.setAttribute("data-step-index", String(item.index));
+        const newItemTs = item.type === "tools" ? (item.startedAt || item.timestamp || "") : (item.timestamp || item.startedAt || "");
+        if (newItemTs) newEl.setAttribute("data-ts", newItemTs);
         const newHtml = generateItemHtml(item, isRunning, isLastItem, isActivePlan);
         newEl.innerHTML = newHtml;
         if (newHtml.includes("agent-embed-card")) {
