@@ -927,8 +927,10 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
                     }
 
                     let slotH: CGFloat
-                    if rc.isActiveCycle {
-                        slotH = max(effectivePull, largeTitleGap > 24 ? largeTitleGap : 0, 68)
+                    if rc.isActiveCycle && (!rc.isCompleting || rc.isRefreshing) {
+                        slotH = max(effectivePull, largeTitleGap > 24 ? largeTitleGap : 0, 62)
+                    } else if rc.isCompleting {
+                        slotH = max(effectivePull, largeTitleGap)
                     } else if effectivePull > 1.0 {
                         slotH = max(effectivePull, largeTitleGap)
                     } else {

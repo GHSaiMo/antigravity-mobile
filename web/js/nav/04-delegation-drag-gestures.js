@@ -1205,21 +1205,21 @@ function initPullToRefresh() {
   const M_ASPECT = 1.6370;
   const BASE_H = 22.0;
   const BASE_W = BASE_H * M_ASPECT;
-  const TRIGGER_PX = 84;
-  const HOLD_HEIGHT_PX = 72;
-  const CONVERGE_SEC = 0.56;
-  const MIN_ACTIVE_MS = 840;
+  const TRIGGER_PX = 76;
+  const HOLD_HEIGHT_PX = 76;
+  const CONVERGE_SEC = 0.54;
+  const MIN_ACTIVE_MS = 880;
   const EXIT_SEC = 0.36;
 
   // 7 whisper-light translucent rainbow spring coils (Red closest -> Indigo-Violet topmost; zero magenta)
   const COILS = [
-    { emergeStart: 0.08, emergeEnd: 0.34, coilFrac: 0.15, scale: 0.97, pullStiffness: 290, reboundDelay: 0.072, maxAlpha: 0.42 },
-    { emergeStart: 0.14, emergeEnd: 0.44, coilFrac: 0.29, scale: 0.93, pullStiffness: 265, reboundDelay: 0.060, maxAlpha: 0.36 },
-    { emergeStart: 0.20, emergeEnd: 0.54, coilFrac: 0.43, scale: 0.89, pullStiffness: 240, reboundDelay: 0.048, maxAlpha: 0.31 },
-    { emergeStart: 0.26, emergeEnd: 0.64, coilFrac: 0.57, scale: 0.85, pullStiffness: 218, reboundDelay: 0.036, maxAlpha: 0.26 },
-    { emergeStart: 0.32, emergeEnd: 0.74, coilFrac: 0.71, scale: 0.81, pullStiffness: 198, reboundDelay: 0.024, maxAlpha: 0.21 },
-    { emergeStart: 0.38, emergeEnd: 0.84, coilFrac: 0.85, scale: 0.77, pullStiffness: 180, reboundDelay: 0.012, maxAlpha: 0.17 },
-    { emergeStart: 0.44, emergeEnd: 0.94, coilFrac: 1.00, scale: 0.73, pullStiffness: 164, reboundDelay: 0.000, maxAlpha: 0.13 },
+    { emergeStart: 0.06, emergeEnd: 0.30, coilFrac: 0.15, scale: 0.97, pullStiffness: 380, reboundDelay: 0.072, maxAlpha: 0.42 },
+    { emergeStart: 0.12, emergeEnd: 0.40, coilFrac: 0.29, scale: 0.93, pullStiffness: 350, reboundDelay: 0.060, maxAlpha: 0.36 },
+    { emergeStart: 0.18, emergeEnd: 0.50, coilFrac: 0.43, scale: 0.89, pullStiffness: 320, reboundDelay: 0.048, maxAlpha: 0.31 },
+    { emergeStart: 0.24, emergeEnd: 0.60, coilFrac: 0.57, scale: 0.85, pullStiffness: 292, reboundDelay: 0.036, maxAlpha: 0.26 },
+    { emergeStart: 0.30, emergeEnd: 0.70, coilFrac: 0.71, scale: 0.81, pullStiffness: 266, reboundDelay: 0.024, maxAlpha: 0.21 },
+    { emergeStart: 0.36, emergeEnd: 0.80, coilFrac: 0.85, scale: 0.77, pullStiffness: 242, reboundDelay: 0.012, maxAlpha: 0.17 },
+    { emergeStart: 0.42, emergeEnd: 0.90, coilFrac: 1.00, scale: 0.73, pullStiffness: 220, reboundDelay: 0.000, maxAlpha: 0.13 },
   ];
 
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -1235,6 +1235,9 @@ function initPullToRefresh() {
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   let startY = 0;
+  let lastTouchY = 0;
+  let lastTouchMs = 0;
+  let releaseVelocityY = 0;
   let isPulling = false;
   let pullDistance = 0;
   let didFireThresholdHaptic = false;
@@ -1247,28 +1250,31 @@ function initPullToRefresh() {
   let viewWidth = 360;
   let currentHeight = 0;
   let mainReleaseCenterY = 48;
+  let bloomExpandSec = 0;
+  let bloomTargetSpan = 56;
 
   const coilLift = new Float64Array(COILS.length);
   const coilVel = new Float64Array(COILS.length);
   const coilActive = new Uint8Array(COILS.length);
 
   function resetSprings() {
+    bloomExpandSec = 0;
     coilLift.fill(0);
     coilVel.fill(0);
     coilActive.fill(0);
   }
 
   function computePullMainCenterY(slotH, p) {
-    const reveal = smoothstep(0.05, 0.30, p);
+    const reveal = smoothstep(0.05, 0.28, p);
     const mainScale = lerp(0.84, 1.0, reveal);
     const mH = BASE_H * mainScale;
-    const bottomMargin = Math.min(14, slotH * 0.18);
-    return Math.max(mH * 0.5 + 4, slotH - bottomMargin - mH * 0.5);
+    const bottomMargin = Math.min(16, Math.max(8, slotH * 0.22));
+    return slotH - bottomMargin - mH * 0.5;
   }
 
   function computePullSpringSpan(mainCenterY, p) {
     const headroom = Math.max(0, mainCenterY - (BASE_H * 0.42 + 6));
-    const rawSpan = headroom * smoothstep(0.05, 0.88, p) * 0.92;
+    const rawSpan = headroom * smoothstep(0.04, 0.84, p) * 0.90;
     return rawSpan <= 108 ? rawSpan : 108 + (1 - Math.exp(-(rawSpan - 108) / 48)) * 46;
   }
 
@@ -1277,7 +1283,7 @@ function initPullToRefresh() {
     const targetSpan = computePullSpringSpan(mainY, p);
     const substeps = dt > 1 / 90 ? 2 : 1;
     const subDt = dt / substeps;
-    const zeta = 0.58;
+    const zeta = 0.56;
     let allSettled = true;
 
     for (let i = 0; i < COILS.length; i++) {
@@ -1309,13 +1315,37 @@ function initPullToRefresh() {
   function stepConvergeSprings(dt, elapsedSec) {
     const substeps = dt > 1 / 90 ? 2 : 1;
     const subDt = dt / substeps;
-    const stiffness = 340;
+
+    if (elapsedSec < bloomExpandSec) {
+      // Beat 1 (Fast Flick Only): Coils swiftly bloom open upward into full rainbow fan.
+      const stiffness = 440;
+      const zeta = 0.66;
+      const damping = 2 * zeta * Math.sqrt(stiffness);
+      for (let i = 0; i < COILS.length; i++) {
+        if (!coilActive[i]) continue;
+        const target = bloomTargetSpan * COILS[i].coilFrac;
+        let x = coilLift[i];
+        let v = coilVel[i];
+        for (let s = 0; s < substeps; s++) {
+          const a = stiffness * (target - x) - damping * v;
+          v += a * subDt;
+          x += v * subDt;
+        }
+        coilLift[i] = x;
+        coilVel[i] = v;
+      }
+      return;
+    }
+
+    // Beat 2: Underdamped elastic rebound snapping top-down into the solid brand M.
+    const reboundElapsed = elapsedSec - bloomExpandSec;
+    const stiffness = 350;
     const zeta = 0.42;
     const damping = 2 * zeta * Math.sqrt(stiffness);
 
     for (let i = 0; i < COILS.length; i++) {
       const spec = COILS[i];
-      if (!coilActive[i] || elapsedSec < spec.reboundDelay) continue;
+      if (!coilActive[i] || reboundElapsed < spec.reboundDelay) continue;
       let x = coilLift[i];
       let v = coilVel[i];
       for (let s = 0; s < substeps; s++) {
@@ -1361,6 +1391,15 @@ function initPullToRefresh() {
     }
   }
 
+  function setMainFrostBlur(amount) {
+    if (!mMainEl) return;
+    if (amount > 0.04) {
+      mMainEl.style.filter = `blur(${(amount * 2.2).toFixed(2)}px)`;
+    } else if (mMainEl.style.filter) {
+      mMainEl.style.filter = "";
+    }
+  }
+
   function renderFrame(nowMs) {
     if (!svgEl || phase === "idle") return;
     const h = Math.max(currentHeight, phase === "pulling" ? pullDistance : HOLD_HEIGHT_PX);
@@ -1369,11 +1408,14 @@ function initPullToRefresh() {
     svgEl.setAttribute("viewBox", `0 0 ${w.toFixed(0)} ${h.toFixed(1)}`);
 
     const cx = w * 0.5;
+    const collapseAlpha = phase === "pulling" ? smoothstep(6, 26, h) : smoothstep(8, 34, h);
+    const collapseFrost = 1 - smoothstep(10, 40, h);
 
     if (prefersReducedMotion()) {
       hidePhantoms();
       if (ringEl) ringEl.setAttribute("opacity", "0");
       setShimmer(null);
+      setMainFrostBlur(0);
       let alpha = 0;
       if (phase === "pulling") {
         alpha = smoothstep(0.15, 0.85, pullDistance / TRIGGER_PX);
@@ -1391,9 +1433,9 @@ function initPullToRefresh() {
       if (ringEl) ringEl.setAttribute("opacity", "0");
       setShimmer(null);
 
-      const reveal = smoothstep(0.05, 0.30, p);
+      const reveal = smoothstep(0.05, 0.28, p);
       const mainScale = lerp(0.84, 1.0, reveal);
-      const mainAlpha = smoothstep(0.05, 0.24, p);
+      const mainAlpha = smoothstep(0.05, 0.22, p) * collapseAlpha;
       const mainCenterY = computePullMainCenterY(h, p);
       const armedBoost = p >= 1.0 ? 1.06 : 1.0;
 
@@ -1402,62 +1444,79 @@ function initPullToRefresh() {
         const k = smoothstep(spec.emergeStart, spec.emergeEnd, p);
         const lift = coilLift[i];
         const py = mainCenterY - lift;
-        if ((k > 0.01 || Math.abs(lift) > 0.8) && lift > -4 && py > 4 && py < h - 2) {
+        if ((k > 0.01 || Math.abs(lift) > 0.8) && lift > -4 && py > 2 && py < h - 2) {
           const stretchRatio = clamp((lift - spec.coilFrac * 42) / 95, 0, 1);
           const s = lerp(0.98, spec.scale, easeOutCubic(Math.max(k, clamp(lift / 40, 0, 1))));
           const sx = s * (1 - stretchRatio * 0.045);
           const sy = s * (1 + stretchRatio * 0.055);
-          const alpha = Math.min(0.56, Math.max(k, clamp(lift / 18, 0, 1)) * spec.maxAlpha * armedBoost);
+          const alpha = Math.min(0.56, Math.max(k, clamp(lift / 18, 0, 1)) * spec.maxAlpha * armedBoost) * collapseAlpha;
           setGroupTransform(phantomEls[i], cx, py, sx, sy, alpha);
         } else if (phantomEls[i]) {
           phantomEls[i].setAttribute("opacity", "0");
         }
       }
+      const topEdgeFrost = 1 - smoothstep(4, 28, mainCenterY);
+      setMainFrostBlur(Math.max(collapseFrost * 0.55, topEdgeFrost * 0.75));
       setGroupTransform(mMainEl, cx, mainCenterY, mainScale, mainScale, mainAlpha);
     } else if (phase === "converging") {
       const elapsed = Math.max(0, (nowMs - phaseStartMs) / 1000);
-      const t = clamp(elapsed / CONVERGE_SEC, 0, 1);
+      const isBlooming = elapsed < bloomExpandSec;
+      const reboundElapsed = Math.max(0, elapsed - bloomExpandSec);
+      const t = clamp(reboundElapsed / CONVERGE_SEC, 0, 1);
 
+      const lowMainY = Math.max(BASE_H * 0.5 + 4, h - 12 - BASE_H * 0.5);
       const settleMainY = h * 0.50;
-      const startMainY = clamp(mainReleaseCenterY, BASE_H * 0.5 + 4, Math.max(BASE_H * 0.5 + 4, h - BASE_H * 0.5 - 6));
-      const baseMainY = lerp(startMainY, settleMainY, easeOutCubic(clamp(t / 0.55, 0, 1)));
+      const startMainY = clamp(mainReleaseCenterY, BASE_H * 0.5 + 4, lowMainY);
+      const baseMainY = isBlooming
+        ? lerp(startMainY, lowMainY, easeOutCubic(clamp(elapsed / Math.max(bloomExpandSec, 0.01), 0, 1)))
+        : lerp(lowMainY, settleMainY, easeOutCubic(clamp(t / 0.55, 0, 1)));
 
-      const impactT = clamp((t - 0.18) / 0.68, 0, 1);
+      const impactT = isBlooming ? 0 : clamp((t - 0.18) / 0.68, 0, 1);
       const bounceWave = Math.sin(impactT * 2.5 * Math.PI) * Math.exp(-impactT * 3.2);
       const mainScaleX = 1 + bounceWave * 0.115;
       const mainScaleY = 1 - bounceWave * 0.095;
       const mainCenterY = baseMainY + bounceWave * 4.0;
 
+      const bloomVis = isBlooming ? smoothstep(0, 0.35, clamp(elapsed / Math.max(bloomExpandSec, 0.01), 0, 1)) : 1;
       for (let i = 0; i < COILS.length; i++) {
         const spec = COILS[i];
-        const localElapsed = Math.max(0, elapsed - spec.reboundDelay);
-        const localT = clamp(localElapsed / (CONVERGE_SEC - spec.reboundDelay), 0, 1);
-        if (coilActive[i] && localT < 0.96) {
+        const localRebound = Math.max(0, reboundElapsed - spec.reboundDelay);
+        const localT = clamp(localRebound / (CONVERGE_SEC - spec.reboundDelay), 0, 1);
+        if (coilActive[i] && (isBlooming || localT < 0.96)) {
           const lift = coilLift[i];
           const py = mainCenterY - lift;
           const proximity = clamp(Math.abs(lift) / Math.max(18, spec.coilFrac * 70), 0, 1);
           const s = lerp(1.0, spec.scale, proximity);
-          const boost = 1 + Math.sin(clamp(localT / 0.55, 0, 1) * Math.PI) * 0.16;
-          const fade = 1 - smoothstep(0.52, 0.94, localT);
-          const alpha = Math.min(0.56, spec.maxAlpha * boost * fade);
-          setGroupTransform(phantomEls[i], cx, py, s, s, alpha);
+          const bloomStretch = isBlooming ? clamp(lift / 90, 0, 1) : 0;
+          const sx = s * (1 - bloomStretch * 0.04);
+          const sy = s * (1 + bloomStretch * 0.05);
+          let alpha;
+          if (isBlooming) {
+            alpha = Math.min(0.56, spec.maxAlpha * 1.06 * Math.max(bloomVis, clamp(lift / 16, 0, 1)));
+          } else {
+            const boost = 1 + Math.sin(clamp(localT / 0.55, 0, 1) * Math.PI) * 0.16;
+            const fade = 1 - smoothstep(0.52, 0.94, localT);
+            alpha = Math.min(0.56, spec.maxAlpha * boost * fade);
+          }
+          setGroupTransform(phantomEls[i], cx, py, sx, sy, alpha * collapseAlpha);
         } else if (phantomEls[i]) {
           phantomEls[i].setAttribute("opacity", "0");
         }
       }
 
-      const ringU = clamp((t - 0.26) / 0.56, 0, 1);
+      const ringU = isBlooming ? 0 : clamp((t - 0.26) / 0.56, 0, 1);
       if (ringU > 0.01 && ringU < 0.99) {
         const grow = easeOutCubic(ringU);
         const fade = Math.sin(ringU * Math.PI) * (1 - ringU * 0.30);
         if (ringPathEl) ringPathEl.setAttribute("stroke", "url(#ptr-brand-ring-grad)");
-        setGroupTransform(ringEl, cx, mainCenterY, 1.03 + grow * 0.46, 1.03 + grow * 0.44, fade * 0.62);
+        setGroupTransform(ringEl, cx, mainCenterY, 1.03 + grow * 0.46, 1.03 + grow * 0.44, fade * 0.62 * collapseAlpha);
       } else if (ringEl) {
         ringEl.setAttribute("opacity", "0");
       }
 
-      setShimmer(t > 0.28 && t < 0.72 ? clamp((t - 0.28) / 0.44, 0, 1) : null);
-      setGroupTransform(mMainEl, cx, mainCenterY, mainScaleX, mainScaleY, 1);
+      setShimmer(!isBlooming && t > 0.28 && t < 0.72 ? clamp((t - 0.28) / 0.44, 0, 1) : null);
+      setMainFrostBlur(collapseFrost * 0.5);
+      setGroupTransform(mMainEl, cx, mainCenterY, mainScaleX, mainScaleY, collapseAlpha);
     } else if (phase === "refreshing") {
       const hoverAge = Math.max(0, (nowMs - phaseStartMs) / 1000);
       const baseCY = h * 0.50;
@@ -1467,6 +1526,7 @@ function initPullToRefresh() {
 
       hidePhantoms();
       setShimmer(null);
+      setMainFrostBlur(collapseFrost * 0.5);
 
       const cyc = (hoverAge % 1.35) / 1.35;
       if (cyc < 0.72) {
@@ -1474,14 +1534,14 @@ function initPullToRefresh() {
         const grow = easeOutCubic(eu);
         const fade = Math.sin(eu * Math.PI) * (1 - eu * 0.42);
         if (ringPathEl) ringPathEl.removeAttribute("stroke");
-        setGroupTransform(ringEl, cx, mCenterY, 1.04 + grow * 0.38, 1.04 + grow * 0.36, fade * 0.24);
+        setGroupTransform(ringEl, cx, mCenterY, 1.04 + grow * 0.38, 1.04 + grow * 0.36, fade * 0.24 * collapseAlpha);
       } else if (ringEl) {
         ringEl.setAttribute("opacity", "0");
       }
 
-      setGroupTransform(mMainEl, cx, mCenterY, 1 + breathW * 0.026, 1 + breathW * 0.028, 1);
+      setGroupTransform(mMainEl, cx, mCenterY, 1 + breathW * 0.026, 1 + breathW * 0.028, collapseAlpha);
     } else if (phase === "completing") {
-      // Stage 4: Plan B — Prism Shimmer + Weightless Lift-Off (zero wave)
+      // Stage 4: Plan B — Prism Shimmer + Weightless Lift-Off into Frosted Top Mist
       const elapsed = Math.max(0, (nowMs - phaseStartMs) / 1000);
       const t = clamp(elapsed / EXIT_SEC, 0, 1);
       const baseCY = h * 0.50;
@@ -1490,25 +1550,27 @@ function initPullToRefresh() {
 
       const shimmerU = clamp(t / 0.54, 0, 1);
       const pop = Math.sin(clamp(t / 0.50, 0, 1) * Math.PI);
-      const liftT = clamp((t - 0.34) / 0.66, 0, 1);
+      const liftT = clamp((t - 0.30) / 0.70, 0, 1);
       const lift = liftT * liftT;
 
-      const sx = 1 + pop * 0.075 - lift * 0.14;
-      const sy = 1 + pop * 0.075 - lift * 0.10;
-      const mCenterY = baseCY - pop * 2.5 - lift * 18;
-      const mAlpha = 1 - smoothstep(0.56, 0.98, t);
+      const sx = 1 + pop * 0.075 - lift * 0.10;
+      const sy = 1 + pop * 0.075 - lift * 0.08;
+      const mCenterY = baseCY - pop * 2.5 - lift * 24;
+      const mAlpha = (1 - smoothstep(0.46, 0.95, t)) * collapseAlpha;
+      const frostAmt = Math.max(collapseFrost, smoothstep(0.28, 0.92, t));
 
       const eu = clamp((t - 0.08) / 0.78, 0, 1);
       if (eu > 0 && eu < 1) {
         const grow = easeOutCubic(eu);
         const fade = Math.sin(eu * Math.PI) * (1 - eu * 0.35);
         if (ringPathEl) ringPathEl.removeAttribute("stroke");
-        setGroupTransform(ringEl, cx, mCenterY, 1.05 + grow * 0.42, 1.05 + grow * 0.40, fade * 0.42);
+        setGroupTransform(ringEl, cx, mCenterY, 1.05 + grow * 0.42, 1.05 + grow * 0.40, fade * 0.40 * collapseAlpha);
       } else if (ringEl) {
         ringEl.setAttribute("opacity", "0");
       }
 
       setShimmer(shimmerU > 0.01 && shimmerU < 0.99 ? shimmerU : null);
+      setMainFrostBlur(frostAmt);
       setGroupTransform(mMainEl, cx, mCenterY, sx, sy, mAlpha);
     }
   }
@@ -1537,7 +1599,7 @@ function initPullToRefresh() {
       } else if (phase === "converging") {
         const elapsedSec = Math.max(0, (now - phaseStartMs) / 1000);
         stepConvergeSprings(dt, elapsedSec);
-        if (elapsedSec >= CONVERGE_SEC) {
+        if (elapsedSec >= bloomExpandSec + CONVERGE_SEC) {
           resetSprings();
           phase = "refreshing";
           phaseStartMs = now;
@@ -1576,6 +1638,7 @@ function initPullToRefresh() {
     hidePhantoms();
     if (ringEl) ringEl.setAttribute("opacity", "0");
     setShimmer(null);
+    setMainFrostBlur(0);
     if (mMainEl) mMainEl.setAttribute("opacity", "0");
   }
 
@@ -1591,6 +1654,9 @@ function initPullToRefresh() {
     }
     if (listEl.scrollTop <= 0) {
       startY = e.touches[0].clientY;
+      lastTouchY = startY;
+      lastTouchMs = performance.now();
+      releaseVelocityY = 0;
       isPulling = true;
       pullDistance = 0;
       didFireThresholdHaptic = false;
@@ -1603,7 +1669,12 @@ function initPullToRefresh() {
 
   listEl.addEventListener("touchmove", (e) => {
     if (!isPulling) return;
+    const nowMs = performance.now();
     const currentY = e.touches[0].clientY;
+    const dtSec = Math.max(0.008, (nowMs - lastTouchMs) / 1000);
+    releaseVelocityY = (currentY - lastTouchY) / dtSec;
+    lastTouchY = currentY;
+    lastTouchMs = nowMs;
     const dy = currentY - startY;
 
     if (dy > 0 && listEl.scrollTop <= 0) {
@@ -1625,7 +1696,7 @@ function initPullToRefresh() {
       }
 
       if (prefersReducedMotion()) {
-        renderFrame(performance.now());
+        renderFrame(nowMs);
       } else {
         startLoop();
       }
@@ -1645,20 +1716,42 @@ function initPullToRefresh() {
     isPulling = false;
     refreshBar.classList.remove("pulling");
 
-    if (pullDistance >= TRIGGER_PX) {
+    const isFastDownwardFlick = pullDistance >= 46 && releaseVelocityY >= 380;
+    releaseVelocityY = 0;
+
+    if (pullDistance >= TRIGGER_PX || isFastDownwardFlick) {
       const startMs = performance.now();
       const releaseP = clamp(pullDistance / TRIGGER_PX, 0.85, 2.4);
-      mainReleaseCenterY = computePullMainCenterY(Math.max(pullDistance, HOLD_HEIGHT_PX), releaseP);
-      const span = computePullSpringSpan(mainReleaseCenterY, releaseP);
-      for (let i = 0; i < COILS.length; i++) {
-        const spec = COILS[i];
-        const k = smoothstep(spec.emergeStart, spec.emergeEnd, releaseP);
-        if (!coilActive[i] || coilLift[i] < 1) {
-          coilLift[i] = span * spec.coilFrac * easeOutCubic(k);
-          coilVel[i] = 0;
+      const slotH = Math.max(pullDistance, HOLD_HEIGHT_PX);
+      mainReleaseCenterY = computePullMainCenterY(slotH, releaseP);
+
+      const currentTopLift = coilLift[COILS.length - 1] || 0;
+      const deficit = clamp((46 - currentTopLift) / 46, 0, 1);
+      if (!prefersReducedMotion() && deficit > 0.14) {
+        bloomExpandSec = 0.22 + deficit * 0.08;
+        const lowMainY = Math.max(BASE_H * 0.5 + 4, slotH - 10 - BASE_H * 0.5);
+        bloomTargetSpan = Math.min(Math.max(48, lowMainY - 4), 72);
+        for (let i = 0; i < COILS.length; i++) {
+          coilActive[i] = 1;
+          const desired = bloomTargetSpan * COILS[i].coilFrac;
+          const gap = Math.max(0, desired - coilLift[i]);
+          coilVel[i] = Math.max(coilVel[i], gap * 7.8);
         }
-        coilActive[i] = k > 0.01 ? 1 : 0;
+      } else {
+        bloomExpandSec = 0;
+        const span = computePullSpringSpan(mainReleaseCenterY, releaseP);
+        for (let i = 0; i < COILS.length; i++) {
+          const spec = COILS[i];
+          const k = smoothstep(spec.emergeStart, spec.emergeEnd, releaseP);
+          if (!coilActive[i] || coilLift[i] < 1) {
+            coilLift[i] = span * spec.coilFrac * easeOutCubic(k);
+            coilVel[i] = 0;
+          }
+          coilActive[i] = k > 0.01 ? 1 : 0;
+        }
       }
+
+      const requiredActiveMs = Math.max(MIN_ACTIVE_MS, Math.round(bloomExpandSec * 1000) + 800);
       phaseStartMs = startMs;
       currentHeight = HOLD_HEIGHT_PX;
       phase = prefersReducedMotion() ? "refreshing" : "converging";
@@ -1676,8 +1769,8 @@ function initPullToRefresh() {
         await loadConversations();
       } finally {
         const elapsed = performance.now() - startMs;
-        if (elapsed < MIN_ACTIVE_MS) {
-          await new Promise((resolve) => setTimeout(resolve, MIN_ACTIVE_MS - elapsed));
+        if (elapsed < requiredActiveMs) {
+          await new Promise((resolve) => setTimeout(resolve, requiredActiveMs - elapsed));
         }
         phaseStartMs = performance.now();
         phase = "completing";

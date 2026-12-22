@@ -35,6 +35,7 @@ final class AntigravityRefreshControl: UIRefreshControl {
     private var settleTask: Task<Void, Never>?
     private var lastPullDistance: CGFloat = 0
     private var lastSlotHeight: CGFloat = 0
+    private var lastReleaseVelocityY: CGFloat = 0
     private var isUserDragging = false
     private var pendingRefreshOnRelease = false
     private var needsEndRefreshingAfterDrag = false
@@ -42,15 +43,19 @@ final class AntigravityRefreshControl: UIRefreshControl {
     private var didFireThresholdHaptic = false
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
-    /// Pull distance (pt) mapped to progress = 1.0 (armed threshold).
-    private let pullThreshold: CGFloat = 90
-    /// Minimum visible duration for elastic rebound + hover so fast LAN refreshes feel fluid.
-    private let minActiveDuration: CFTimeInterval = 0.84
+    /// Pull distance (pt) mapped to progress = 1.0 (armed threshold; tuned for both slow pulls & quick flicks).
+    private let pullThreshold: CGFloat = 80
+    /// Minimum visible duration for fast-flick bloom + elastic rebound + hover.
+    private let minActiveDuration: CFTimeInterval = 0.88
     /// Plan B Prism Shimmer Lift-Off beat before calling `super.endRefreshing()`.
     private let exitDuration: CFTimeInterval = 0.36
 
     var isActiveCycle: Bool {
         overlayCanvas.isActiveCycle
+    }
+
+    var isCompleting: Bool {
+        overlayCanvas.isCompleting
     }
 
     var isHoldingRefresh: Bool {
@@ -182,9 +187,19 @@ final class AntigravityRefreshControl: UIRefreshControl {
         lastSlotHeight = clampedSlotH
 
         if slotFrame.width > 10 && clampedSlotH > 1 {
-            if overlayCanvas.frame != slotFrame {
-                overlayCanvas.frame = slotFrame
+            // Keep top frosted fade corridor clear of the status bar / Dynamic Island on every device.
+            let maxSafeBleed = max(0, slotFrame.minY - 64.0)
+            let topBleed = min(AntigravityPullRefreshCanvasView.topBleedHeight, maxSafeBleed)
+            let expandedFrame = CGRect(
+                x: slotFrame.minX,
+                y: slotFrame.minY - topBleed,
+                width: slotFrame.width,
+                height: clampedSlotH + topBleed
+            )
+            if overlayCanvas.frame != expandedFrame {
+                overlayCanvas.frame = expandedFrame
             }
+            overlayCanvas.updateTopBleed(topBleed)
         }
 
         // If the user starts pulling again while the previous exit is still winding down,
@@ -278,6 +293,7 @@ final class AntigravityRefreshControl: UIRefreshControl {
         case .changed:
             isUserDragging = true
         case .ended, .cancelled, .failed:
+            lastReleaseVelocityY = trackedScrollView.map { gesture.velocity(in: $0).y } ?? 0
             isUserDragging = false
             handleDragEnded()
         default:
@@ -305,11 +321,20 @@ final class AntigravityRefreshControl: UIRefreshControl {
             return
         }
 
-        // User pulled past our spring threshold (90pt) and lifted their finger before UIKit's ~130pt trigger.
-        if lastPullDistance >= pullThreshold {
+        // User pulled past our spring threshold (80pt) or executed a deliberate brisk downward flick
+        // at the top of the list (>= 48pt rubber-band pull with strong downward release velocity).
+        let isFastDownwardFlick = lastPullDistance >= 48 && lastReleaseVelocityY >= 420
+        lastReleaseVelocityY = 0
+        if lastPullDistance >= pullThreshold || isFastDownwardFlick {
             needsEndRefreshingAfterDrag = false
             if !isRefreshing {
                 super.beginRefreshing()
+            }
+            if let sv = trackedScrollView {
+                let targetY = -sv.adjustedContentInset.top
+                if sv.contentOffset.y > targetY + 2 {
+                    sv.setContentOffset(CGPoint(x: sv.contentOffset.x, y: targetY), animated: true)
+                }
             }
             startConvergeAndRefresh()
             return
@@ -380,10 +405,11 @@ final class AntigravityRefreshControl: UIRefreshControl {
 
         let startTime = CACurrentMediaTime()
         let initialProgress = max(1.0, lastPullDistance / pullThreshold)
-        overlayCanvas.beginElasticRebound(
+        let bloomExtraSec = overlayCanvas.beginElasticRebound(
             fromPullProgress: initialProgress,
             currentSlotHeight: max(lastSlotHeight, lastPullDistance, 72)
         )
+        let requiredActiveDuration = max(self.minActiveDuration, bloomExtraSec + 0.80)
 
         let action = onRefresh
         refreshTask = Task { @MainActor [weak self] in
@@ -393,8 +419,8 @@ final class AntigravityRefreshControl: UIRefreshControl {
             guard let self, !Task.isCancelled else { return }
 
             let elapsed = CACurrentMediaTime() - startTime
-            if elapsed < self.minActiveDuration {
-                let remainingNs = UInt64((self.minActiveDuration - elapsed) * 1_000_000_000)
+            if elapsed < requiredActiveDuration {
+                let remainingNs = UInt64((requiredActiveDuration - elapsed) * 1_000_000_000)
                 try? await Task.sleep(nanoseconds: remainingNs)
             }
             guard !Task.isCancelled else { return }
@@ -475,6 +501,11 @@ private final class AntigravityPullRefreshCanvasView: UIView {
         }
     }
 
+    static let topBleedHeight: CGFloat = 36.0
+
+    private let featherMaskLayer = CAGradientLayer()
+    private var topBleed: CGFloat = topBleedHeight
+
     private var phase: Phase = .idle
     private var slotHeight: CGFloat = 0
     private var pullProgress: CGFloat = 0
@@ -486,13 +517,18 @@ private final class AntigravityPullRefreshCanvasView: UIView {
     private var lastTickTime: CFTimeInterval = 0
     private nonisolated(unsafe) var displayLink: CADisplayLink?
 
+    /// Fast-flick "bloom-out before rebound" beat: non-zero when user flicked quickly and released
+    /// before the 7 rainbow coils had time to stretch open.
+    private var bloomExpandDuration: CFTimeInterval = 0
+    private var bloomTargetSpan: CGFloat = 66.0
+
     /// Live per-coil spring physics state (vertical lift above `mainCenterY` in pt, and velocity in pt/s).
     private var coilLift: [CGFloat] = Array(repeating: 0, count: 7)
     private var coilVel: [CGFloat] = Array(repeating: 0, count: 7)
     private var coilActive: [Bool] = Array(repeating: false, count: 7)
     private var mainReleaseCenterY: CGFloat = 44
 
-    private let convergeDuration: CFTimeInterval = 0.56
+    private let reboundDuration: CFTimeInterval = 0.54
     private static let unitMPath: CGPath = AntigravityMVector.makeUnitPath()
     private static let mAspectRatio: CGFloat = 1.6370
     private static let baseMHeight: CGFloat = 22.0
@@ -502,50 +538,50 @@ private final class AntigravityPullRefreshCanvasView: UIView {
     private static let rainbowCoils: [RainbowSpringCoil] = [
         // 1 (closest): Coral Red
         RainbowSpringCoil(
-            emergeStart: 0.08, emergeEnd: 0.34, coilFrac: 0.15, scale: 0.97, lineWidth: 0.92,
-            pullStiffness: 290, reboundDelay: 0.072,
+            emergeStart: 0.06, emergeEnd: 0.30, coilFrac: 0.15, scale: 0.97, lineWidth: 0.92,
+            pullStiffness: 380, reboundDelay: 0.072,
             lightRGB: (0.902, 0.282, 0.310), darkRGB: (1.000, 0.388, 0.420),
             lightAlpha: 0.40, darkAlpha: 0.44
         ),
         // 2: Warm Orange
         RainbowSpringCoil(
-            emergeStart: 0.14, emergeEnd: 0.44, coilFrac: 0.29, scale: 0.93, lineWidth: 0.86,
-            pullStiffness: 265, reboundDelay: 0.060,
+            emergeStart: 0.12, emergeEnd: 0.40, coilFrac: 0.29, scale: 0.93, lineWidth: 0.86,
+            pullStiffness: 350, reboundDelay: 0.060,
             lightRGB: (0.918, 0.463, 0.133), darkRGB: (1.000, 0.588, 0.259),
             lightAlpha: 0.34, darkAlpha: 0.38
         ),
         // 3: Solar Gold Yellow
         RainbowSpringCoil(
-            emergeStart: 0.20, emergeEnd: 0.54, coilFrac: 0.43, scale: 0.89, lineWidth: 0.81,
-            pullStiffness: 240, reboundDelay: 0.048,
+            emergeStart: 0.18, emergeEnd: 0.50, coilFrac: 0.43, scale: 0.89, lineWidth: 0.81,
+            pullStiffness: 320, reboundDelay: 0.048,
             lightRGB: (0.839, 0.608, 0.024), darkRGB: (0.984, 0.827, 0.302),
             lightAlpha: 0.29, darkAlpha: 0.33
         ),
         // 4: Emerald Green
         RainbowSpringCoil(
-            emergeStart: 0.26, emergeEnd: 0.64, coilFrac: 0.57, scale: 0.85, lineWidth: 0.76,
-            pullStiffness: 218, reboundDelay: 0.036,
+            emergeStart: 0.24, emergeEnd: 0.60, coilFrac: 0.57, scale: 0.85, lineWidth: 0.76,
+            pullStiffness: 292, reboundDelay: 0.036,
             lightRGB: (0.071, 0.659, 0.424), darkRGB: (0.165, 0.878, 0.588),
             lightAlpha: 0.24, darkAlpha: 0.28
         ),
         // 5: Teal Cyan
         RainbowSpringCoil(
-            emergeStart: 0.32, emergeEnd: 0.74, coilFrac: 0.71, scale: 0.81, lineWidth: 0.70,
-            pullStiffness: 198, reboundDelay: 0.024,
+            emergeStart: 0.30, emergeEnd: 0.70, coilFrac: 0.71, scale: 0.81, lineWidth: 0.70,
+            pullStiffness: 266, reboundDelay: 0.024,
             lightRGB: (0.031, 0.620, 0.722), darkRGB: (0.141, 0.831, 0.933),
             lightAlpha: 0.20, darkAlpha: 0.23
         ),
         // 6: Sky Blue
         RainbowSpringCoil(
-            emergeStart: 0.38, emergeEnd: 0.84, coilFrac: 0.85, scale: 0.77, lineWidth: 0.65,
-            pullStiffness: 180, reboundDelay: 0.012,
+            emergeStart: 0.36, emergeEnd: 0.80, coilFrac: 0.85, scale: 0.77, lineWidth: 0.65,
+            pullStiffness: 242, reboundDelay: 0.012,
             lightRGB: (0.145, 0.482, 0.910), darkRGB: (0.298, 0.639, 1.000),
             lightAlpha: 0.16, darkAlpha: 0.19
         ),
         // 7 (topmost): Indigo-Violet (restrained cool indigo, zero magenta; recoils first on release)
         RainbowSpringCoil(
-            emergeStart: 0.44, emergeEnd: 0.94, coilFrac: 1.00, scale: 0.73, lineWidth: 0.60,
-            pullStiffness: 164, reboundDelay: 0.000,
+            emergeStart: 0.42, emergeEnd: 0.90, coilFrac: 1.00, scale: 0.73, lineWidth: 0.60,
+            pullStiffness: 220, reboundDelay: 0.000,
             lightRGB: (0.357, 0.361, 0.902), darkRGB: (0.506, 0.514, 0.980),
             lightAlpha: 0.12, darkAlpha: 0.15
         ),
@@ -576,6 +612,7 @@ private final class AntigravityPullRefreshCanvasView: UIView {
         super.init(frame: frame)
         isOpaque = false
         contentMode = .redraw
+        configureFeatherMask()
     }
 
     required init?(coder: NSCoder) {
@@ -584,6 +621,63 @@ private final class AntigravityPullRefreshCanvasView: UIView {
 
     deinit {
         displayLink?.invalidate()
+    }
+
+    private func configureFeatherMask() {
+        featherMaskLayer.startPoint = CGPoint(x: 0.5, y: 0.0)
+        featherMaskLayer.endPoint = CGPoint(x: 0.5, y: 1.0)
+        // Smooth cosine S-curve frosted-glass top dissolve across the top bleed corridor + gentle bottom cushion.
+        featherMaskLayer.colors = [
+            UIColor.black.withAlphaComponent(0.00).cgColor,
+            UIColor.black.withAlphaComponent(0.06).cgColor,
+            UIColor.black.withAlphaComponent(0.25).cgColor,
+            UIColor.black.withAlphaComponent(0.62).cgColor,
+            UIColor.black.withAlphaComponent(0.90).cgColor,
+            UIColor.black.withAlphaComponent(1.00).cgColor,
+            UIColor.black.withAlphaComponent(1.00).cgColor,
+            UIColor.black.withAlphaComponent(0.45).cgColor,
+            UIColor.black.withAlphaComponent(0.00).cgColor,
+        ]
+        layer.mask = featherMaskLayer
+    }
+
+    func updateTopBleed(_ bleed: CGFloat) {
+        let clamped = max(0, bleed)
+        if abs(topBleed - clamped) > 0.25 {
+            topBleed = clamped
+            updateFeatherMaskLayout()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        updateFeatherMaskLayout()
+    }
+
+    private func updateFeatherMaskLayout() {
+        let h = max(bounds.height, 1.0)
+        // Top frosted-glass feather spans `topBleed + 6pt` so anything gliding above `slotTop` dissolves into mist.
+        let topEnd = min(0.62, (topBleed + 6.0) / h)
+        // Gentle bottom cushion right above Large Title (only softens extreme overshoot; M stays clear above it).
+        let botFeather = min(8.0, max(0, h - topBleed) * 0.22)
+        let botStart = max(topEnd + 0.02, 1.0 - botFeather / h)
+        let botMid = botStart + (1.0 - botStart) * 0.52
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        featherMaskLayer.frame = bounds
+        featherMaskLayer.locations = [
+            0.0,
+            NSNumber(value: Double(topEnd * 0.20)),
+            NSNumber(value: Double(topEnd * 0.42)),
+            NSNumber(value: Double(topEnd * 0.66)),
+            NSNumber(value: Double(topEnd * 0.86)),
+            NSNumber(value: Double(topEnd)),
+            NSNumber(value: Double(botStart)),
+            NSNumber(value: Double(botMid)),
+            1.0,
+        ]
+        CATransaction.commit()
     }
 
     func updatePulling(slotHeight: CGFloat, progress: CGFloat, isDragging: Bool) {
@@ -612,28 +706,53 @@ private final class AntigravityPullRefreshCanvasView: UIView {
     }
 
     func updateLiveSlotHeight(_ height: CGFloat) {
-        slotHeight = max(height, 56)
+        slotHeight = max(height, 16)
         if phase != .idle {
             setNeedsDisplay()
         }
     }
 
-    func beginElasticRebound(fromPullProgress progress: CGFloat, currentSlotHeight: CGFloat) {
+    /// Starts the release choreography. If the user flicked down quickly and released before the
+    /// 7-color spring had time to unfold, inserts a snappy inertial bloom-out beat (`~0.18..0.24s`)
+    /// so the spring visibly stretches open before snapping back into unity.
+    /// Returns the inserted `bloomExpandDuration` so the refresh minimum hold covers the full beat.
+    @discardableResult
+    func beginElasticRebound(fromPullProgress progress: CGFloat, currentSlotHeight: CGFloat) -> CFTimeInterval {
         let now = CACurrentMediaTime()
         convergeStartProgress = min(2.4, max(0.85, progress))
         slotHeight = max(currentSlotHeight, 64)
         let pullMainY = computePullMainCenterY(slotH: slotHeight, progress: convergeStartProgress)
         mainReleaseCenterY = pullMainY
 
-        // Ensure coils start from their true live stretched position (or analytical target if invoked abruptly).
-        let span = computePullSpringSpan(slotH: slotHeight, mainCenterY: pullMainY, progress: convergeStartProgress)
-        for (i, spec) in Self.rainbowCoils.enumerated() {
-            let k = Self.smoothstep(spec.emergeStart, spec.emergeEnd, convergeStartProgress)
-            if !coilActive[i] || coilLift[i] < 1.0 {
-                coilLift[i] = span * spec.coilFrac * Self.easeOutCubic(k)
-                coilVel[i] = 0
+        let currentTopLift = coilLift.last ?? 0
+        let minFullBloomLift: CGFloat = 46.0
+        let deficit = Self.clamp((minFullBloomLift - currentTopLift) / minFullBloomLift, 0, 1)
+
+        if !UIAccessibility.isReduceMotionEnabled && deficit > 0.14 {
+            // Fast downward flick: spring didn't finish unfolding yet — launch a crisp bloom-out beat
+            // with ~150ms expansion + ~110ms apex hang-time so all 7 rainbow coils visibly fan open first!
+            bloomExpandDuration = 0.22 + CFTimeInterval(deficit) * 0.08
+            let lowMainY = topBleed + max(Self.baseMHeight * 0.5 + 4.0, slotHeight - 10.0 - Self.baseMHeight * 0.5)
+            bloomTargetSpan = min(max(52.0, lowMainY - (topBleed * 0.48)), 76.0)
+            for (i, spec) in Self.rainbowCoils.enumerated() {
+                coilActive[i] = true
+                let desired = bloomTargetSpan * spec.coilFrac
+                let gap = max(0, desired - coilLift[i])
+                // Inject lively upward spring impulse proportional to coil distance so it fans open swiftly.
+                coilVel[i] = max(coilVel[i], gap * 7.8)
             }
-            coilActive[i] = k > 0.01
+        } else {
+            // Slow / deliberate long pull: coils are already stretched wide — snap right into elastic rebound!
+            bloomExpandDuration = 0
+            let span = computePullSpringSpan(slotH: slotHeight, mainCenterY: pullMainY, progress: convergeStartProgress)
+            for (i, spec) in Self.rainbowCoils.enumerated() {
+                let k = Self.smoothstep(spec.emergeStart, spec.emergeEnd, convergeStartProgress)
+                if !coilActive[i] || coilLift[i] < 1.0 {
+                    coilLift[i] = span * spec.coilFrac * Self.easeOutCubic(k)
+                    coilVel[i] = 0
+                }
+                coilActive[i] = k > 0.01
+            }
         }
 
         phaseStartTime = now
@@ -643,6 +762,7 @@ private final class AntigravityPullRefreshCanvasView: UIView {
         isHidden = false
         startDisplayLink()
         setNeedsDisplay()
+        return bloomExpandDuration
     }
 
     func beginLiftOffExit(duration: CFTimeInterval) {
@@ -663,6 +783,7 @@ private final class AntigravityPullRefreshCanvasView: UIView {
         slotHeight = 0
         pullProgress = 0
         isDragging = false
+        bloomExpandDuration = 0
         for i in 0..<Self.rainbowCoils.count {
             coilLift[i] = 0
             coilVel[i] = 0
@@ -708,9 +829,10 @@ private final class AntigravityPullRefreshCanvasView: UIView {
         case .converging:
             let elapsed = now - phaseStartTime
             stepConvergeSprings(dt: CGFloat(dt), elapsed: elapsed)
-            if elapsed >= convergeDuration {
+            if elapsed >= bloomExpandDuration + reboundDuration {
                 phase = .refreshing
                 phaseStartTime = now
+                bloomExpandDuration = 0
                 for i in 0..<Self.rainbowCoils.count {
                     coilLift[i] = 0
                     coilVel[i] = 0
@@ -734,17 +856,19 @@ private final class AntigravityPullRefreshCanvasView: UIView {
     // MARK: - Damped Spring Integrators
 
     private func computePullMainCenterY(slotH: CGFloat, progress: CGFloat) -> CGFloat {
-        let reveal = Self.smoothstep(0.05, 0.30, progress)
+        let reveal = Self.smoothstep(0.05, 0.28, progress)
         let mainScale = Self.lerp(0.84, 1.0, reveal)
         let mH = Self.baseMHeight * mainScale
-        let bottomMargin = min(14.0, slotH * 0.18)
-        return max(mH * 0.5 + 4.0, slotH - bottomMargin - mH * 0.5)
+        // Stay anchored clear above `Multigravity` so when the page rebounds upward (`slotH` shrinks),
+        // the brand M glides smoothly UP into the `topBleed` frosted feather mist instead of getting clipped at the bottom.
+        let bottomMargin = min(16.0, max(8.0, slotH * 0.22))
+        return topBleed + slotH - bottomMargin - mH * 0.5
     }
 
     private func computePullSpringSpan(slotH: CGFloat, mainCenterY: CGFloat, progress: CGFloat) -> CGFloat {
-        let headroom = max(0, mainCenterY - (Self.baseMHeight * 0.42 + 6.0))
-        let rawSpan = headroom * Self.smoothstep(0.05, 0.88, progress) * 0.92
-        // Soft rubber-band ceiling above 108pt so extreme 220pt+ pulls stay balanced and airy.
+        // Headroom extends gently up toward the frosted top edge (`topBleed * 0.45`).
+        let headroom = max(0, mainCenterY - (topBleed * 0.45 + Self.baseMHeight * 0.42))
+        let rawSpan = headroom * Self.smoothstep(0.04, 0.84, progress) * 0.90
         if rawSpan <= 108.0 {
             return rawSpan
         }
@@ -752,13 +876,14 @@ private final class AntigravityPullRefreshCanvasView: UIView {
     }
 
     private func stepPullSprings(dt: CGFloat) -> Bool {
-        let h = max(bounds.height, slotHeight)
+        let liveSlotH = max(0, bounds.height - topBleed)
+        let h = max(liveSlotH, slotHeight)
         let mainY = computePullMainCenterY(slotH: h, progress: pullProgress)
         let targetSpan = computePullSpringSpan(slotH: h, mainCenterY: mainY, progress: pullProgress)
 
         let substeps = dt > (1.0 / 90.0) ? 2 : 1
         let subDt = dt / CGFloat(substeps)
-        let zeta: CGFloat = 0.58 // Distinctly springy underdamped pull feel
+        let zeta: CGFloat = 0.56 // Lively underdamped pull spring feel
 
         var allSettled = true
         for (i, spec) in Self.rainbowCoils.enumerated() {
@@ -791,12 +916,36 @@ private final class AntigravityPullRefreshCanvasView: UIView {
     private func stepConvergeSprings(dt: CGFloat, elapsed: CFTimeInterval) {
         let substeps = dt > (1.0 / 90.0) ? 2 : 1
         let subDt = dt / CGFloat(substeps)
-        let stiffness: CGFloat = 340.0
-        let zeta: CGFloat = 0.42 // Crisp underdamped elastic rebound overshoot
+
+        if elapsed < bloomExpandDuration {
+            // Beat 1 (Fast Flick Only): Spring coils rapidly bloom open upward to full rainbow fan!
+            let stiffness: CGFloat = 440.0
+            let zeta: CGFloat = 0.66
+            let damping = 2.0 * zeta * sqrt(stiffness)
+            for (i, spec) in Self.rainbowCoils.enumerated() {
+                guard coilActive[i] else { continue }
+                let target = bloomTargetSpan * spec.coilFrac
+                var x = coilLift[i]
+                var v = coilVel[i]
+                for _ in 0..<substeps {
+                    let a = stiffness * (target - x) - damping * v
+                    v += a * subDt
+                    x += v * subDt
+                }
+                coilLift[i] = x
+                coilVel[i] = v
+            }
+            return
+        }
+
+        // Beat 2: Underdamped elastic rebound snapping top-down into the solid brand M!
+        let reboundElapsed = elapsed - bloomExpandDuration
+        let stiffness: CGFloat = 350.0
+        let zeta: CGFloat = 0.42
         let damping = 2.0 * zeta * sqrt(stiffness)
 
         for (i, spec) in Self.rainbowCoils.enumerated() {
-            guard coilActive[i], elapsed >= spec.reboundDelay else { continue }
+            guard coilActive[i], reboundElapsed >= spec.reboundDelay else { continue }
             var x = coilLift[i]
             var v = coilVel[i]
             for _ in 0..<substeps {
@@ -809,7 +958,7 @@ private final class AntigravityPullRefreshCanvasView: UIView {
         }
     }
 
-    // MARK: - CoreGraphics Drawing (Zero Horizontal Wave Line)
+    // MARK: - CoreGraphics Drawing (Zero Wave + Frosted-Edge Feathered Dissolve)
 
     override func draw(_ rect: CGRect) {
         guard phase != .idle, bounds.width > 10, bounds.height > 4 else { return }
@@ -819,18 +968,25 @@ private final class AntigravityPullRefreshCanvasView: UIView {
         let reduceMotion = UIAccessibility.isReduceMotionEnabled
 
         let width = bounds.width
-        let height = bounds.height
+        let totalH = bounds.height
+        let visibleSlotH = max(0, totalH - topBleed)
         let centerX = width * 0.5
 
         let baseH = Self.baseMHeight
         let baseW = baseH * Self.mAspectRatio
 
+        // Smooth collapse dissolve whenever the slot shrinks tightly so the logo never pops or clips abruptly.
+        let collapseAlpha: CGFloat = (phase == .pulling)
+            ? Self.smoothstep(4.0, 26.0, visibleSlotH)
+            : Self.smoothstep(6.0, 34.0, visibleSlotH)
+        let collapseFrost: CGFloat = 1.0 - Self.smoothstep(10.0, 42.0, visibleSlotH)
+
         if reduceMotion {
             drawReduceMotion(
                 ctx: ctx,
                 centerX: centerX,
-                visibleTop: 0,
-                visibleH: height,
+                visibleTop: topBleed,
+                visibleH: max(visibleSlotH, 1),
                 baseW: baseW,
                 baseH: baseH
             )
@@ -842,13 +998,13 @@ private final class AntigravityPullRefreshCanvasView: UIView {
             return
 
         case .pulling:
+            guard collapseAlpha > 0.01 else { return }
             let p = pullProgress
-            let reveal = Self.smoothstep(0.05, 0.30, p)
+            let reveal = Self.smoothstep(0.05, 0.28, p)
             let mainScale = Self.lerp(0.84, 1.0, reveal)
-            let mainAlpha = Self.smoothstep(0.05, 0.24, p)
-            let mainCenterY = computePullMainCenterY(slotH: height, progress: p)
+            let mainAlpha = Self.smoothstep(0.05, 0.22, p) * collapseAlpha
+            let mainCenterY = computePullMainCenterY(slotH: visibleSlotH, progress: p)
 
-            // Draw 7 rainbow spring coils back-to-front (topmost Indigo-Violet -> bottommost Red).
             let armedBoost: CGFloat = p >= 1.0 ? 1.06 : 1.0
             for i in stride(from: Self.rainbowCoils.count - 1, through: 0, by: -1) {
                 let spec = Self.rainbowCoils[i]
@@ -856,7 +1012,7 @@ private final class AntigravityPullRefreshCanvasView: UIView {
                 let lift = coilLift[i]
                 guard (k > 0.01 || abs(lift) > 0.8), lift > -4.0 else { continue }
                 let py = mainCenterY - lift
-                guard py > 4.0 && py < height - 2.0 else { continue }
+                guard py > 2.0 && py < totalH - 2.0 else { continue }
 
                 let stretchRatio = Self.clamp((lift - spec.coilFrac * 42.0) / 95.0, 0, 1)
                 let s = Self.lerp(0.98, spec.scale, Self.easeOutCubic(max(k, Self.clamp(lift / 40.0, 0, 1))))
@@ -864,7 +1020,7 @@ private final class AntigravityPullRefreshCanvasView: UIView {
                 let sy = s * (1.0 + stretchRatio * 0.055)
                 let rgb = isDark ? spec.darkRGB : spec.lightRGB
                 let maxA = (isDark ? spec.darkAlpha : spec.lightAlpha) * armedBoost
-                let alpha = min(0.56, max(k, Self.clamp(lift / 18.0, 0, 1)) * maxA)
+                let alpha = min(0.56, max(k, Self.clamp(lift / 18.0, 0, 1)) * maxA) * collapseAlpha
 
                 drawColoredOutline(
                     ctx: ctx,
@@ -878,63 +1034,84 @@ private final class AntigravityPullRefreshCanvasView: UIView {
             }
 
             if mainAlpha > 0.01 {
+                let topEdgeFrost = 1.0 - Self.smoothstep(topBleed - 2.0, topBleed + 28.0, mainCenterY)
                 drawBrandM(
                     ctx: ctx,
                     center: CGPoint(x: centerX, y: mainCenterY),
                     width: baseW * mainScale,
                     height: baseH * mainScale,
-                    alpha: mainAlpha
+                    alpha: mainAlpha,
+                    frostBlur: max(collapseFrost * 0.65, topEdgeFrost * 0.85)
                 )
             }
 
         case .converging:
             let elapsed = max(0, nowTime - phaseStartTime)
-            let t = Self.clamp(CGFloat(elapsed / convergeDuration), 0, 1)
+            let isBlooming = elapsed < bloomExpandDuration
+            let reboundElapsed = max(0, elapsed - bloomExpandDuration)
+            let t = Self.clamp(CGFloat(reboundElapsed / reboundDuration), 0, 1)
 
-            // Main M glides smoothly from its release position into centered hover height,
-            // receiving an underdamped squash-and-bounce impulse right as the rainbow coils slam home.
-            let settleMainY = height * 0.50
-            let clampedStartY = min(max(mainReleaseCenterY, baseH * 0.5 + 4.0), max(baseH * 0.5 + 4.0, height - baseH * 0.5 - 6.0))
-            let baseMainY = Self.lerp(clampedStartY, settleMainY, Self.easeOutCubic(Self.clamp(t / 0.55, 0, 1)))
+            // During fast-flick bloom-out, hold main M lower so the 7 rainbow coils have generous sky to unfurl.
+            let lowMainY = topBleed + max(baseH * 0.5 + 4.0, visibleSlotH - 10.0 - baseH * 0.5)
+            let settleMainY = topBleed + visibleSlotH * 0.50
+            let clampedStartY = min(max(mainReleaseCenterY, topBleed + baseH * 0.5 + 2.0), lowMainY)
+            let baseMainY: CGFloat
+            if isBlooming {
+                let bu = Self.clamp(CGFloat(elapsed / max(bloomExpandDuration, 0.01)), 0, 1)
+                baseMainY = Self.lerp(clampedStartY, lowMainY, Self.easeOutCubic(bu))
+            } else {
+                baseMainY = Self.lerp(lowMainY, settleMainY, Self.easeOutCubic(Self.clamp(t / 0.55, 0, 1)))
+            }
 
-            let impactT = Self.clamp((t - 0.18) / 0.68, 0, 1)
+            let impactT = isBlooming ? 0 : Self.clamp((t - 0.18) / 0.68, 0, 1)
             let bounceWave = sin(impactT * 2.5 * .pi) * exp(-impactT * 3.2)
             let mainScaleX = 1.0 + bounceWave * 0.115
             let mainScaleY = 1.0 - bounceWave * 0.095
             let mainCenterY = baseMainY + bounceWave * 4.0
 
-            // Draw live underdamped recoiling rainbow coils snapping into & slightly bouncing through the main M.
+            // Draw live blooming or underdamped-recoiling rainbow coils.
+            let bloomVisibility = isBlooming
+                ? Self.smoothstep(0.0, 0.35, CGFloat(elapsed / max(bloomExpandDuration, 0.01)))
+                : 1.0
             for i in stride(from: Self.rainbowCoils.count - 1, through: 0, by: -1) {
                 let spec = Self.rainbowCoils[i]
                 guard coilActive[i] else { continue }
-                let localElapsed = max(0, elapsed - spec.reboundDelay)
-                let localT = Self.clamp(CGFloat(localElapsed / (convergeDuration - spec.reboundDelay)), 0, 1)
-                guard localT < 0.96 else { continue }
+                let localRebound = max(0, reboundElapsed - spec.reboundDelay)
+                let localT = Self.clamp(CGFloat(localRebound / (reboundDuration - spec.reboundDelay)), 0, 1)
+                guard isBlooming || localT < 0.96 else { continue }
 
                 let lift = coilLift[i]
                 let py = mainCenterY - lift
                 let proximity = Self.clamp(abs(lift) / max(18.0, spec.coilFrac * 70.0), 0, 1)
                 let s = Self.lerp(1.0, spec.scale, proximity)
+                let bloomStretch = isBlooming ? Self.clamp(lift / 90.0, 0, 1) : 0
+                let sx = s * (1.0 - bloomStretch * 0.04)
+                let sy = s * (1.0 + bloomStretch * 0.05)
                 let rgb = isDark ? spec.darkRGB : spec.lightRGB
                 let maxA = isDark ? spec.darkAlpha : spec.lightAlpha
-                let boost = 1.0 + sin(Self.clamp(localT / 0.55, 0, 1) * .pi) * 0.16
-                let fade = 1.0 - Self.smoothstep(0.52, 0.94, localT)
-                let alpha = min(0.56, maxA * boost * fade)
+                let alpha: CGFloat
+                if isBlooming {
+                    alpha = min(0.56, maxA * 1.06 * max(bloomVisibility, Self.clamp(lift / 16.0, 0, 1)))
+                } else {
+                    let boost = 1.0 + sin(Self.clamp(localT / 0.55, 0, 1) * .pi) * 0.16
+                    let fade = 1.0 - Self.smoothstep(0.52, 0.94, localT)
+                    alpha = min(0.56, maxA * boost * fade)
+                }
                 guard alpha > 0.01 else { continue }
 
                 drawColoredOutline(
                     ctx: ctx,
                     center: CGPoint(x: centerX, y: py),
-                    width: baseW * s,
-                    height: baseH * s,
+                    width: baseW * sx,
+                    height: baseH * sy,
                     rgb: rgb,
-                    alpha: alpha,
+                    alpha: alpha * collapseAlpha,
                     lineWidth: spec.lineWidth
                 )
             }
 
             // Crisp single brand-gradient confirmation ring blooming on spring slam-home.
-            let ringU = Self.clamp((t - 0.26) / 0.56, 0, 1)
+            let ringU = isBlooming ? 0 : Self.clamp((t - 0.26) / 0.56, 0, 1)
             if ringU > 0.01 && ringU < 0.99 {
                 let grow = Self.easeOutCubic(ringU)
                 let fade = sin(ringU * .pi) * (1.0 - ringU * 0.30)
@@ -943,24 +1120,25 @@ private final class AntigravityPullRefreshCanvasView: UIView {
                     center: CGPoint(x: centerX, y: mainCenterY),
                     width: baseW * (1.03 + grow * 0.46),
                     height: baseH * (1.03 + grow * 0.44),
-                    alpha: fade * (isDark ? 0.64 : 0.58),
+                    alpha: fade * (isDark ? 0.64 : 0.58) * collapseAlpha,
                     lineWidth: 1.45
                 )
             }
 
-            let mergeSheen: CGFloat? = (t > 0.28 && t < 0.72) ? Self.clamp((t - 0.28) / 0.44, 0, 1) : nil
+            let mergeSheen: CGFloat? = (!isBlooming && t > 0.28 && t < 0.72) ? Self.clamp((t - 0.28) / 0.44, 0, 1) : nil
             drawBrandM(
                 ctx: ctx,
                 center: CGPoint(x: centerX, y: mainCenterY),
                 width: baseW * mainScaleX,
                 height: baseH * mainScaleY,
-                alpha: 1.0,
-                shimmerProgress: mergeSheen
+                alpha: collapseAlpha,
+                shimmerProgress: mergeSheen,
+                frostBlur: collapseFrost * 0.6
             )
 
         case .refreshing:
             let hoverAge = max(0, nowTime - phaseStartTime)
-            let baseCenterY = height * 0.50
+            let baseCenterY = topBleed + visibleSlotH * 0.48
 
             let floatWave = sin(CGFloat(hoverAge) * 3.6)
             let breathWave = sin(CGFloat(hoverAge) * 3.6 - 0.75)
@@ -968,7 +1146,6 @@ private final class AntigravityPullRefreshCanvasView: UIView {
             let sy = 1.0 + breathWave * 0.028
             let mCenterY = baseCenterY + floatWave * 2.4
 
-            // Gentle periodic single contour pulse while syncing (clean negative space, zero wave).
             let cycle = CGFloat(hoverAge.truncatingRemainder(dividingBy: 1.35)) / 1.35
             if cycle < 0.72 {
                 let eu = cycle / 0.72
@@ -979,7 +1156,7 @@ private final class AntigravityPullRefreshCanvasView: UIView {
                     center: CGPoint(x: centerX, y: mCenterY),
                     width: baseW * (1.04 + grow * 0.38),
                     height: baseH * (1.04 + grow * 0.36),
-                    alpha: fade * (isDark ? 0.26 : 0.22),
+                    alpha: fade * (isDark ? 0.26 : 0.22) * collapseAlpha,
                     lineWidth: 1.15,
                     isDark: isDark
                 )
@@ -990,25 +1167,28 @@ private final class AntigravityPullRefreshCanvasView: UIView {
                 center: CGPoint(x: centerX, y: mCenterY),
                 width: baseW * sx,
                 height: baseH * sy,
-                alpha: 1.0
+                alpha: collapseAlpha,
+                frostBlur: collapseFrost * 0.6
             )
 
         case .completing:
-            // Stage 4: Plan B — Prism Shimmer + Weightless Lift-Off (流光扫掠 + 失重轻升，无波浪)
+            // Stage 4: Plan B — Prism Shimmer + Weightless Lift-Off into Frosted Top Mist
             let elapsed = max(0, nowTime - phaseStartTime)
             let t = Self.clamp(CGFloat(elapsed / exitDuration), 0, 1)
-            let baseCenterY = height * 0.50
+            let baseCenterY = topBleed + visibleSlotH * 0.48
 
             let shimmerU = Self.clamp(t / 0.54, 0, 1)
             let pop = sin(Self.clamp(t / 0.50, 0, 1) * .pi)
-            let lift = Self.easeInQuad(Self.clamp((t - 0.34) / 0.66, 0, 1))
+            let lift = Self.easeInQuad(Self.clamp((t - 0.30) / 0.70, 0, 1))
 
-            let sx = 1.0 + pop * 0.075 - lift * 0.14
-            let sy = 1.0 + pop * 0.075 - lift * 0.10
-            let mCenterY = baseCenterY - pop * 2.5 - lift * 18.0
-            let mAlpha = 1.0 - Self.smoothstep(0.56, 0.98, t)
+            // Drift gently upward toward the top frosted feather corridor while softening into mist.
+            let sx = 1.0 + pop * 0.075 - lift * 0.10
+            let sy = 1.0 + pop * 0.075 - lift * 0.08
+            let mCenterY = baseCenterY - pop * 2.5 - lift * 26.0
+            let mAlpha = (1.0 - Self.smoothstep(0.46, 0.95, t)) * collapseAlpha
+            let topEdgeFrost = 1.0 - Self.smoothstep(topBleed - 2.0, topBleed + 28.0, mCenterY)
+            let frostAmount = max(collapseFrost, max(topEdgeFrost, Self.smoothstep(0.28, 0.92, t)))
 
-            // Crisp single outer echo contour timed with the shimmer peak.
             let eu = Self.clamp((t - 0.08) / 0.78, 0, 1)
             if eu > 0 && eu < 1 {
                 let grow = Self.easeOutCubic(eu)
@@ -1018,7 +1198,7 @@ private final class AntigravityPullRefreshCanvasView: UIView {
                     center: CGPoint(x: centerX, y: mCenterY),
                     width: baseW * (1.05 + grow * 0.42),
                     height: baseH * (1.05 + grow * 0.40),
-                    alpha: fade * (isDark ? 0.44 : 0.38),
+                    alpha: fade * (isDark ? 0.42 : 0.36) * collapseAlpha,
                     lineWidth: 1.35,
                     isDark: isDark
                 )
@@ -1031,7 +1211,8 @@ private final class AntigravityPullRefreshCanvasView: UIView {
                     width: baseW * sx,
                     height: baseH * sy,
                     alpha: mAlpha,
-                    shimmerProgress: shimmerU > 0.01 && shimmerU < 0.99 ? shimmerU : nil
+                    shimmerProgress: shimmerU > 0.01 && shimmerU < 0.99 ? shimmerU : nil,
+                    frostBlur: frostAmount
                 )
             }
         }
@@ -1164,7 +1345,8 @@ private final class AntigravityPullRefreshCanvasView: UIView {
         width: CGFloat,
         height: CGFloat,
         alpha: CGFloat,
-        shimmerProgress: CGFloat? = nil
+        shimmerProgress: CGFloat? = nil,
+        frostBlur: CGFloat = 0
     ) {
         guard width > 2, height > 2 else { return }
         let drawRect = CGRect(
@@ -1177,6 +1359,22 @@ private final class AntigravityPullRefreshCanvasView: UIView {
         var transform = CGAffineTransform(translationX: drawRect.minX, y: drawRect.minY)
             .scaledBy(x: width, y: height)
         guard let mPath = Self.unitMPath.copy(using: &transform) else { return }
+
+        // Soft frosted-glass edge halo when dissolving upward or collapsing so edges melt instead of cutting.
+        if frostBlur > 0.03 {
+            let f = Self.clamp(frostBlur, 0, 1)
+            ctx.saveGState()
+            ctx.setAlpha(alpha * f * 0.42)
+            ctx.setShadow(
+                offset: .zero,
+                blur: 5.0 + f * 9.0,
+                color: UIColor(red: 0.42, green: 0.62, blue: 0.95, alpha: 0.55).cgColor
+            )
+            ctx.addPath(mPath)
+            ctx.setFillColor(UIColor(red: 0.42, green: 0.62, blue: 0.95, alpha: 0.18).cgColor)
+            ctx.fillPath()
+            ctx.restoreGState()
+        }
 
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         ctx.saveGState()
