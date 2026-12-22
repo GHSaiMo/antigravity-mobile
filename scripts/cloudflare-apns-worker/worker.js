@@ -12,6 +12,8 @@
  */
 
 const WORKER_VERSION = "1.4.0";
+const TEXT_ENCODER = new TextEncoder();
+const TEXT_DECODER = new TextDecoder();
 const APNS_PROD_HOST = "https://api.push.apple.com";
 const APNS_SANDBOX_HOST = "https://api.sandbox.push.apple.com";
 const FCM_DEFAULT_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -42,6 +44,12 @@ let cachedFCMKeyFingerprint = "";
 let cachedFCMAccessToken = "";
 let cachedFCMAccessTokenExpiresAt = 0;
 let inflightFCMRefresh = null;
+
+// Isolate-level parsed config caches (avoids JSON.parse(FIREBASE_SERVICE_ACCOUNT_JSON) on every FCM push)
+let cachedFCMConfigRaw = "";
+let cachedFCMConfigParsed = null;
+let cachedAPNsConfigKey = "";
+let cachedAPNsConfigObj = null;
 
 // Per-token coalescing & tiered rate limits
 const TOKEN_THROTTLE_MAX_ENTRIES = 2000;
@@ -212,15 +220,25 @@ function newTokenEntry(now) {
   };
 }
 
-async function sha256Hex(str) {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
-  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+// Fast non-reversible 64-bit dual FNV-1a hash for ephemeral in-memory throttle keys
+// (avoids async WebCrypto SHA-256 + TextEncoder allocation on every single push request).
+function fastTokenKeyHash(str) {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x050c5d1f;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= c ^ (i & 0xff);
+    h2 = Math.imul(h2, 0x01000193);
+  }
+  return (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0");
 }
 
 async function readRequestTextLimited(request, maxBytes) {
   if (!request.body || typeof request.body.getReader !== "function") {
     const text = await request.text();
-    if (new TextEncoder().encode(text).byteLength > maxBytes) {
+    if (TEXT_ENCODER.encode(text).byteLength > maxBytes) {
       return { tooLarge: true, text: "" };
     }
     return { tooLarge: false, text };
@@ -243,19 +261,25 @@ async function readRequestTextLimited(request, maxBytes) {
   } finally {
     try { reader.releaseLock(); } catch {}
   }
+  if (chunks.length === 0) {
+    return { tooLarge: false, text: "" };
+  }
+  if (chunks.length === 1) {
+    return { tooLarge: false, text: TEXT_DECODER.decode(chunks[0]) };
+  }
   const combined = new Uint8Array(totalBytes);
   let offset = 0;
   for (const c of chunks) {
     combined.set(c, offset);
     offset += c.byteLength;
   }
-  return { tooLarge: false, text: new TextDecoder().decode(combined) };
+  return { tooLarge: false, text: TEXT_DECODER.decode(combined) };
 }
 
 async function checkTokenThrottle(rawToken, event, priority, dedupSig = "", keyPrefix = "") {
   const now = Date.now();
   const kind = keyPrefix || (event === "alert" ? "a" : event === "background" ? "bg" : "la");
-  const digest = await sha256Hex(rawToken);
+  const digest = fastTokenKeyHash(rawToken);
   const key = `${kind}:${digest}`;
   if (!tokenThrottleMap.has(key)) {
     evictMapFIFO(tokenThrottleMap, TOKEN_THROTTLE_MAX_ENTRIES, TOKEN_ENTRY_IDLE_EVICT_MS, now);
@@ -438,10 +462,9 @@ async function verifyOptionalRelayAuth(request, env) {
   if (!match || !match[1]) {
     return false;
   }
-  const enc = new TextEncoder();
   const [da, db] = await Promise.all([
-    crypto.subtle.digest("SHA-256", enc.encode(match[1].trim())),
-    crypto.subtle.digest("SHA-256", enc.encode(requiredSecret)),
+    crypto.subtle.digest("SHA-256", TEXT_ENCODER.encode(match[1].trim())),
+    crypto.subtle.digest("SHA-256", TEXT_ENCODER.encode(requiredSecret)),
   ]);
   if (typeof crypto.subtle.timingSafeEqual === "function") {
     return crypto.subtle.timingSafeEqual(da, db);
@@ -644,7 +667,7 @@ async function handleAlertPush(body, env, clientIP) {
   }
 
   const payloadStr = JSON.stringify(apnsPayload);
-  if (new TextEncoder().encode(payloadStr).byteLength > MAX_APNS_PAYLOAD_BYTES) {
+  if (TEXT_ENCODER.encode(payloadStr).byteLength > MAX_APNS_PAYLOAD_BYTES) {
     return jsonResponse({ ok: false, error: "apns payload exceeds 4KB limit" }, 400);
   }
 
@@ -743,7 +766,7 @@ async function handleBackgroundPush(body, env, clientIP) {
   }
 
   const payloadStr = JSON.stringify(apnsPayload);
-  if (new TextEncoder().encode(payloadStr).byteLength > MAX_APNS_PAYLOAD_BYTES) {
+  if (TEXT_ENCODER.encode(payloadStr).byteLength > MAX_APNS_PAYLOAD_BYTES) {
     return jsonResponse({ ok: false, error: "apns payload exceeds 4KB limit" }, 400);
   }
 
@@ -842,7 +865,7 @@ async function handleLiveActivityPush(body, env, clientIP) {
   }
 
   const payloadStr = JSON.stringify({ aps });
-  if (new TextEncoder().encode(payloadStr).byteLength > MAX_APNS_PAYLOAD_BYTES) {
+  if (TEXT_ENCODER.encode(payloadStr).byteLength > MAX_APNS_PAYLOAD_BYTES) {
     return jsonResponse({ ok: false, error: "live activity payload exceeds 4KB limit" }, 400);
   }
 
@@ -1031,7 +1054,7 @@ async function handleFCMPush(body, env, clientIP) {
       android: androidCfg,
     },
   });
-  if (new TextEncoder().encode(payloadStr).byteLength > MAX_FCM_PAYLOAD_BYTES) {
+  if (TEXT_ENCODER.encode(payloadStr).byteLength > MAX_FCM_PAYLOAD_BYTES) {
     return jsonResponse({ ok: false, error: "fcm payload exceeds 4KB limit" }, 400);
   }
 
@@ -1174,19 +1197,32 @@ function parseFCMv1Error(statusCode, rawText) {
 }
 
 function readFCMConfig(env) {
-  const raw = String((env && env.FIREBASE_SERVICE_ACCOUNT_JSON) || "").trim();
+  const raw = String((env && env.FIREBASE_SERVICE_ACCOUNT_JSON) || "");
   if (!raw) return null;
+  if (raw === cachedFCMConfigRaw) {
+    return cachedFCMConfigParsed;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    cachedFCMConfigRaw = raw;
+    cachedFCMConfigParsed = null;
+    return null;
+  }
   try {
-    const parsed = JSON.parse(raw);
+    const parsed = JSON.parse(trimmed);
     const projectId = String(parsed.project_id || "").trim();
     const clientEmail = String(parsed.client_email || "").trim();
     const privateKey = String(parsed.private_key || "").trim();
     const tokenUri = String(parsed.token_uri || FCM_DEFAULT_TOKEN_URL).trim() || FCM_DEFAULT_TOKEN_URL;
-    if (!projectId || !clientEmail || !privateKey) {
-      return null;
-    }
-    return { projectId, clientEmail, privateKey, tokenUri };
+    const cfg = (!projectId || !clientEmail || !privateKey)
+      ? null
+      : { projectId, clientEmail, privateKey, tokenUri };
+    cachedFCMConfigRaw = raw;
+    cachedFCMConfigParsed = cfg;
+    return cfg;
   } catch {
+    cachedFCMConfigRaw = raw;
+    cachedFCMConfigParsed = null;
     return null;
   }
 }
@@ -1229,7 +1265,7 @@ async function getOrMintFCMAccessToken(cfg, failedToken = "") {
     const signature = await crypto.subtle.sign(
       { name: "RSASSA-PKCS1-v1_5" },
       cachedFCMSigningKey,
-      new TextEncoder().encode(signingInput)
+      TEXT_ENCODER.encode(signingInput)
     );
     const assertion = `${signingInput}.${base64UrlEncodeBytes(new Uint8Array(signature))}`;
 
@@ -1428,14 +1464,24 @@ function parseRetryAfterSeconds(raw) {
 }
 
 function readAPNsConfig(env) {
-  const privateKey = (env.APNS_PRIVATE_KEY || "").trim();
-  const keyId = (env.APNS_KEY_ID || "").trim();
-  const teamId = (env.APNS_TEAM_ID || "").trim();
-  const bundleId = (env.APNS_BUNDLE_ID || "").trim();
-  if (!privateKey || !keyId || !teamId || !bundleId) {
-    return null;
+  const rawKey = (env && env.APNS_PRIVATE_KEY) || "";
+  const rawKeyId = (env && env.APNS_KEY_ID) || "";
+  const rawTeamId = (env && env.APNS_TEAM_ID) || "";
+  const rawBundleId = (env && env.APNS_BUNDLE_ID) || "";
+  const cacheKey = `${rawTeamId}\0${rawKeyId}\0${rawBundleId}\0${rawKey.length}\0${rawKey.slice(0, 32)}\0${rawKey.slice(-32)}`;
+  if (cacheKey === cachedAPNsConfigKey && cachedAPNsConfigObj && cachedAPNsConfigObj._rawKey === rawKey) {
+    return cachedAPNsConfigObj.cfg;
   }
-  return { privateKey, keyId, teamId, bundleId };
+  const privateKey = String(rawKey).trim();
+  const keyId = String(rawKeyId).trim();
+  const teamId = String(rawTeamId).trim();
+  const bundleId = String(rawBundleId).trim();
+  const cfg = (!privateKey || !keyId || !teamId || !bundleId)
+    ? null
+    : { privateKey, keyId, teamId, bundleId };
+  cachedAPNsConfigKey = cacheKey;
+  cachedAPNsConfigObj = { _rawKey: rawKey, cfg };
+  return cfg;
 }
 
 function normalizeInterruptionLevel(raw) {
@@ -1477,7 +1523,7 @@ async function getOrMintAPNsJWT(cfg, failedToken = "") {
     const signature = await crypto.subtle.sign(
       { name: "ECDSA", hash: { name: "SHA-256" } },
       cachedSigningKey,
-      new TextEncoder().encode(signingInput)
+      TEXT_ENCODER.encode(signingInput)
     );
 
     const jwt = `${signingInput}.${base64UrlEncodeBytes(new Uint8Array(signature))}`;
@@ -1514,13 +1560,14 @@ async function importP8PrivateKey(pem) {
 }
 
 function base64UrlEncodeString(str) {
-  return base64UrlEncodeBytes(new TextEncoder().encode(str));
+  return base64UrlEncodeBytes(TEXT_ENCODER.encode(str));
 }
 
 function base64UrlEncodeBytes(bytes) {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   let binary = "";
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
+  for (let i = 0; i < u8.length; i += 0x8000) {
+    binary += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
   }
   return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
 }

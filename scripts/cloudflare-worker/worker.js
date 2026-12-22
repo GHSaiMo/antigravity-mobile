@@ -18,6 +18,9 @@
  */
 
 const WORKER_VERSION = "1.8.1";
+const TEXT_ENCODER = new TextEncoder();
+const TEXT_DECODER = new TextDecoder();
+const HEX_LUT = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
 const MGY_TUNNEL_NAME_RE = /^mgy-([0-9a-f]{8})$/;
 const PORTAL_HOST_RE = /^([0-9a-f]{8})\.multigravity\.app$/i;
 const DISPATCHER_HOSTS = new Set(["dispatcher.multigravity.app", "dispatcher.jiuge.space"]);
@@ -32,6 +35,17 @@ const ipRegisterMap = new Map(); // clientIP -> { windowStartAt, count }
 // Isolate-level immediate TOFU cache so concurrent/rapid re-queries before CF API metadata propagation stay protected
 const ownerBindCache = new Map(); // tunnelId -> ownerHash (bounded FIFO)
 const OWNER_CACHE_MAX_ENTRIES = 4096;
+
+// Isolate-level HMAC CryptoKey cache (uses hardware-accelerated BoringSSL WebCrypto, eliminates 19x importKey on warm isolates)
+const HMAC_KEY_CACHE_MAX = 64;
+const hmacKeyCache = new Map(); // secret -> Promise<CryptoKey>
+
+// Isolate-level legacy CF tunnel owner map cache (used when ALLOW_UNBOUND_RELAY_OWNERS=true to avoid per-user CF API fetches)
+const CF_TUNNEL_MAP_TTL_MS = 10 * 60 * 1000;
+let cfTunnelOwnerMapCache = null; // { accountId, expiresAt, map: Map<shortId, ownerHash>, inflight: Promise|null }
+
+// Isolate-level parsed config & per-region response cache (avoids JSON.parse(RELAY_POOL) on every request)
+let cachedConfigSnapshot = null;
 
 let lastOpportunisticGcAt = 0;
 
@@ -137,7 +151,7 @@ function rememberRelayOwner(shortId, ownerHash) {
 async function readRequestTextLimited(request, maxBytes) {
   if (!request.body || typeof request.body.getReader !== "function") {
     const text = await request.text();
-    if (new TextEncoder().encode(text).byteLength > maxBytes) {
+    if (TEXT_ENCODER.encode(text).byteLength > maxBytes) {
       return { tooLarge: true, text: "" };
     }
     return { tooLarge: false, text };
@@ -160,13 +174,19 @@ async function readRequestTextLimited(request, maxBytes) {
   } finally {
     try { reader.releaseLock(); } catch {}
   }
+  if (chunks.length === 0) {
+    return { tooLarge: false, text: "" };
+  }
+  if (chunks.length === 1) {
+    return { tooLarge: false, text: TEXT_DECODER.decode(chunks[0]) };
+  }
   const combined = new Uint8Array(totalBytes);
   let offset = 0;
   for (const c of chunks) {
     combined.set(c, offset);
     offset += c.byteLength;
   }
-  return { tooLarge: false, text: new TextDecoder().decode(combined) };
+  return { tooLarge: false, text: TEXT_DECODER.decode(combined) };
 }
 
 // Enforces persistent shortId -> ownerHash ownership for Relay V1 using `env.RELAY_OWNERS` KV
@@ -263,11 +283,73 @@ async function verifyAndBindRelayOwner(env, shortId, ownerHash, opts = {}) {
     }
     return { ok: true };
   }
-  const cfCheck = await verifyNoConflictingCFTunnel();
-  if (!cfCheck.ok) {
-    return cfCheck;
+  const skipCFConflict = String(env && env.RELAY_SKIP_CF_OWNER_LOOKUP || "").trim().toLowerCase() === "true";
+  if (checkExistingCF && !skipCFConflict) {
+    const cfMapCheck = await verifyNoConflictingCFTunnelCached(cfg, shortId, ownerHash);
+    if (!cfMapCheck.ok) {
+      return cfMapCheck;
+    }
   }
   rememberRelayOwner(shortId, ownerHash);
+  return { ok: true };
+}
+
+async function verifyNoConflictingCFTunnelCached(cfg, shortId, ownerHash) {
+  const now = Date.now();
+  if (!cfTunnelOwnerMapCache || cfTunnelOwnerMapCache.accountId !== cfg.accountId || now >= cfTunnelOwnerMapCache.expiresAt) {
+    if (!cfTunnelOwnerMapCache || cfTunnelOwnerMapCache.accountId !== cfg.accountId || !cfTunnelOwnerMapCache.inflight) {
+      const fetchTask = (async () => {
+        const res = await fetch(
+          `https://api.cloudflare.com/client/v4/accounts/${cfg.accountId}/cfd_tunnel?is_deleted=false&per_page=100`,
+          { headers: cfg.headers }
+        );
+        if (!res.ok) {
+          throw new Error(`cfd_tunnel list HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        if (!data || data.success !== true || !Array.isArray(data.result)) {
+          throw new Error("cfd_tunnel list malformed");
+        }
+        const map = new Map();
+        for (const t of data.result) {
+          const m = MGY_TUNNEL_NAME_RE.exec(String(t?.name || ""));
+          if (!m) continue;
+          const oh = String(t?.metadata?.owner_hash || ownerBindCache.get(t.id) || "").trim();
+          if (oh) {
+            map.set(m[1], oh);
+          }
+        }
+        return map;
+      })();
+      cfTunnelOwnerMapCache = {
+        accountId: cfg.accountId,
+        expiresAt: 0,
+        map: null,
+        inflight: fetchTask,
+      };
+    }
+    try {
+      const map = await cfTunnelOwnerMapCache.inflight;
+      cfTunnelOwnerMapCache = {
+        accountId: cfg.accountId,
+        expiresAt: Date.now() + CF_TUNNEL_MAP_TTL_MS,
+        map,
+        inflight: null,
+      };
+    } catch (e) {
+      cfTunnelOwnerMapCache = null;
+      console.error("Failed to refresh legacy CF tunnel owner map:", e);
+      return { ok: false, status: 503, error: "Relay ownership verification temporarily unavailable" };
+    }
+  }
+
+  const storedOwnerHash = cfTunnelOwnerMapCache.map ? cfTunnelOwnerMapCache.map.get(shortId) : "";
+  if (storedOwnerHash) {
+    const ownerOK = await constantTimeStringEqual(ownerHash, storedOwnerHash);
+    if (!ownerOK) {
+      return { ok: false, status: 403, error: "Forbidden: relay subdomain ownership verification failed" };
+    }
+  }
   return { ok: true };
 }
 
@@ -481,6 +563,7 @@ export function parseRelayPool(env) {
       healthUrl,
       baseDomain,
       subdomainPrefix: prefix,
+      secretEnv,
       signingSecret,
     });
   };
@@ -520,31 +603,88 @@ export function parseRelayPool(env) {
   return nodes;
 }
 
+function matchesCachedConfig(snap, env) {
+  if (!snap || !env) return false;
+  if (
+    snap.rawAccountId !== (env.CF_ACCOUNT_ID || env.CLOUDFLARE_ACCOUNT_ID || "") ||
+    snap.rawApiToken !== (env.CF_API_TOKEN || env.CLOUDFLARE_API_TOKEN || "") ||
+    snap.rawZoneId !== (env.CF_ZONE_ID || env.CLOUDFLARE_ZONE_ID || "") ||
+    snap.rawBaseDomain !== (env.BASE_DOMAIN || "") ||
+    snap.rawZones !== (env.CF_ZONES || env.CLOUDFLARE_ZONES || "") ||
+    snap.rawStaleDays !== (env.STALE_DAYS ?? "") ||
+    snap.rawNeverUsedDays !== (env.NEVER_USED_DAYS ?? "") ||
+    snap.rawZoneStrategy !== (env.ZONE_STRATEGY || "") ||
+    snap.rawRelayPolicy !== (env.RELAY_POLICY || "") ||
+    snap.rawRelayEndpoints !== (env.RELAY_ENDPOINTS || "") ||
+    snap.rawRelayBaseDomains !== (env.RELAY_BASE_DOMAINS || "") ||
+    snap.rawRelaySigningSecret !== (env.RELAY_SIGNING_SECRET || "") ||
+    snap.rawRelaySubdomainPrefix !== (env.RELAY_SUBDOMAIN_PREFIX || "") ||
+    snap.rawRelayPool !== (env.RELAY_POOL || "") ||
+    snap.rawAllowNewCF !== (env.CF_ALLOW_NEW_TUNNELS ?? "")
+  ) {
+    return false;
+  }
+  for (let i = 0; i < snap.secretEnvChecks.length; i++) {
+    const [k, v] = snap.secretEnvChecks[i];
+    if ((env[k] || "") !== v) return false;
+  }
+  return true;
+}
+
 export function readWorkerConfig(env) {
-  const CF_ACCOUNT_ID = (env.CF_ACCOUNT_ID || env.CLOUDFLARE_ACCOUNT_ID || "").trim();
-  const CF_API_TOKEN = (env.CF_API_TOKEN || env.CLOUDFLARE_API_TOKEN || "").trim();
+  if (!env || typeof env !== "object") {
+    return null;
+  }
+  if (matchesCachedConfig(cachedConfigSnapshot, env)) {
+    return cachedConfigSnapshot.cfg;
+  }
+
+  const rawAccountId = env.CF_ACCOUNT_ID || env.CLOUDFLARE_ACCOUNT_ID || "";
+  const rawApiToken = env.CF_API_TOKEN || env.CLOUDFLARE_API_TOKEN || "";
+  const rawZoneId = env.CF_ZONE_ID || env.CLOUDFLARE_ZONE_ID || "";
+  const rawBaseDomain = env.BASE_DOMAIN || "";
+  const rawZones = env.CF_ZONES || env.CLOUDFLARE_ZONES || "";
+  const rawStaleDays = env.STALE_DAYS ?? "";
+  const rawNeverUsedDays = env.NEVER_USED_DAYS ?? "";
+  const rawZoneStrategy = env.ZONE_STRATEGY || "";
+  const rawRelayPolicy = env.RELAY_POLICY || "";
+  const rawRelayEndpoints = env.RELAY_ENDPOINTS || "";
+  const rawRelayBaseDomains = env.RELAY_BASE_DOMAINS || "";
+  const rawRelaySigningSecret = env.RELAY_SIGNING_SECRET || "";
+  const rawRelaySubdomainPrefix = env.RELAY_SUBDOMAIN_PREFIX || "";
+  const rawRelayPool = env.RELAY_POOL || "";
+  const rawAllowNewCF = env.CF_ALLOW_NEW_TUNNELS ?? "";
+
+  const CF_ACCOUNT_ID = String(rawAccountId).trim();
+  const CF_API_TOKEN = String(rawApiToken).trim();
   const zones = parseZonesConfig(env);
-  const staleDays = Math.max(3, Number(env.STALE_DAYS) || 14);
-  const neverUsedDays = Math.max(1, Number(env.NEVER_USED_DAYS) || 3);
-  const zoneStrategy = String(env.ZONE_STRATEGY || "spillover").trim().toLowerCase() === "hash" ? "hash" : "spillover";
-  const rawRelayPolicy = String(env.RELAY_POLICY || "off").trim().toLowerCase();
-  const relayPolicy = (rawRelayPolicy === "prefer" || rawRelayPolicy === "spillover") ? rawRelayPolicy : "off";
-  const relayEndpoints = parseRegionMap(env.RELAY_ENDPOINTS || "");
-  const relayBaseDomains = parseRegionMap(env.RELAY_BASE_DOMAINS || "");
-  const relaySigningSecret = String(env.RELAY_SIGNING_SECRET || "").trim();
-  const relaySubdomainPrefix = String(env.RELAY_SUBDOMAIN_PREFIX || "").trim().toLowerCase();
+  const staleDays = Math.max(3, Number(rawStaleDays) || 14);
+  const neverUsedDays = Math.max(1, Number(rawNeverUsedDays) || 3);
+  const zoneStrategy = String(rawZoneStrategy || "spillover").trim().toLowerCase() === "hash" ? "hash" : "spillover";
+  const normRelayPolicy = String(rawRelayPolicy || "off").trim().toLowerCase();
+  const relayPolicy = (normRelayPolicy === "prefer" || normRelayPolicy === "spillover") ? normRelayPolicy : "off";
+  const relayEndpoints = parseRegionMap(rawRelayEndpoints);
+  const relayBaseDomains = parseRegionMap(rawRelayBaseDomains);
+  const relaySigningSecret = String(rawRelaySigningSecret).trim();
+  const relaySubdomainPrefix = String(rawRelaySubdomainPrefix).trim().toLowerCase();
   const relayPool = parseRelayPool(env);
-  const rawAllowNewCF = String(env.CF_ALLOW_NEW_TUNNELS ?? "true").trim().toLowerCase();
-  const allowNewCFTunnels = !(rawAllowNewCF === "false" || rawAllowNewCF === "0" || rawAllowNewCF === "off" || rawAllowNewCF === "no");
+  const normAllowNewCF = String(rawAllowNewCF === "" ? "true" : rawAllowNewCF).trim().toLowerCase();
+  const allowNewCFTunnels = !(normAllowNewCF === "false" || normAllowNewCF === "0" || normAllowNewCF === "off" || normAllowNewCF === "no");
+
+  const secretEnvChecks = [];
+  const seenSecretKeys = new Set();
+  for (const n of relayPool) {
+    if (n.secretEnv && !seenSecretKeys.has(n.secretEnv)) {
+      seenSecretKeys.add(n.secretEnv);
+      secretEnvChecks.push([n.secretEnv, env[n.secretEnv] || ""]);
+    }
+  }
 
   const hasCFConfig = Boolean(CF_ACCOUNT_ID && CF_API_TOKEN && zones.length > 0);
   const hasRelaySecret = Boolean(relaySigningSecret) || relayPool.some((n) => Boolean(n.signingSecret));
   const hasRelayConfig = relayPolicy !== "off" && relayPool.length > 0 && hasRelaySecret;
-  if (!hasCFConfig && !hasRelayConfig) {
-    return null;
-  }
 
-  return {
+  const cfg = (!hasCFConfig && !hasRelayConfig) ? null : {
     hasCFConfig,
     accountId: CF_ACCOUNT_ID,
     apiToken: CF_API_TOKEN,
@@ -559,6 +699,9 @@ export function readWorkerConfig(env) {
     relaySigningSecret,
     relaySubdomainPrefix,
     relayPool,
+    hasDispatchableRelay: relayPool.some((n) => Boolean(n.signingSecret || relaySigningSecret)),
+    orderedByRegion: new Map(),
+    poolJsonByRegion: new Map(),
     staleMs: staleDays * 86400 * 1000,
     neverUsedMs: neverUsedDays * 86400 * 1000,
     headers: {
@@ -566,6 +709,40 @@ export function readWorkerConfig(env) {
       "Content-Type": "application/json",
     },
   };
+
+  cachedConfigSnapshot = {
+    rawAccountId,
+    rawApiToken,
+    rawZoneId,
+    rawBaseDomain,
+    rawZones,
+    rawStaleDays,
+    rawNeverUsedDays,
+    rawZoneStrategy,
+    rawRelayPolicy,
+    rawRelayEndpoints,
+    rawRelayBaseDomains,
+    rawRelaySigningSecret,
+    rawRelaySubdomainPrefix,
+    rawRelayPool,
+    rawAllowNewCF,
+    secretEnvChecks,
+    cfg,
+  };
+  return cfg;
+}
+
+function getOrderedRelayNodes(cfg, pool, region) {
+  const norm = String(region || "auto").toLowerCase();
+  if (cfg && cfg.orderedByRegion) {
+    let ordered = cfg.orderedByRegion.get(norm);
+    if (!ordered) {
+      ordered = orderRelayNodesForRegion(cfg.relayPool, norm);
+      cfg.orderedByRegion.set(norm, ordered);
+    }
+    return ordered;
+  }
+  return orderRelayNodesForRegion(pool, norm);
 }
 
 function isDispatcherHost(hostname) {
@@ -621,22 +798,29 @@ export default {
 
     if (request.method === "GET" && url.pathname === "/api/relay/pool") {
       const cfg = readWorkerConfig(env);
-      const pool = cfg ? cfg.relayPool : parseRelayPool(env);
       const region = detectClientRegion(request);
-      const ordered = orderRelayNodesForRegion(pool, region);
-      return new Response(JSON.stringify({
-        status: "ok",
-        version: WORKER_VERSION,
-        region,
-        relay_policy: cfg ? cfg.relayPolicy : "off",
-        nodes: ordered.map((n) => ({
-          id: n.id,
-          region: n.region,
-          priority: n.priority,
-          health_url: n.healthUrl,
-          host_template: `${n.subdomainPrefix}{sid}.${n.baseDomain}`,
-        })),
-      }, null, 2), {
+      let bodyJson = cfg && cfg.poolJsonByRegion ? cfg.poolJsonByRegion.get(region) : "";
+      if (!bodyJson) {
+        const pool = cfg ? cfg.relayPool : parseRelayPool(env);
+        const ordered = getOrderedRelayNodes(cfg, pool, region);
+        bodyJson = JSON.stringify({
+          status: "ok",
+          version: WORKER_VERSION,
+          region,
+          relay_policy: cfg ? cfg.relayPolicy : "off",
+          nodes: ordered.map((n) => ({
+            id: n.id,
+            region: n.region,
+            priority: n.priority,
+            health_url: n.healthUrl,
+            host_template: `${n.subdomainPrefix}{sid}.${n.baseDomain}`,
+          })),
+        });
+        if (cfg && cfg.poolJsonByRegion) {
+          cfg.poolJsonByRegion.set(region, bodyJson);
+        }
+      }
+      return new Response(bodyJson, {
         status: 200,
         headers: {
           "Content-Type": "application/json; charset=utf-8",
@@ -713,15 +897,18 @@ async function handleTunnelRegister(request, env, ctx) {
     }
   }
 
-  // Opportunistic non-blocking background GC (at most once every 6h per isolate)
+  // Optional opportunistic background GC (off by default when Cron handles GC, so fetch CPU stays under 10ms Free limit)
+  const enableOpportunisticGc = String(env.ENABLE_OPPORTUNISTIC_GC || "").trim().toLowerCase() === "true";
   const now = Date.now();
-  if (cfg.hasCFConfig && ctx && typeof ctx.waitUntil === "function" && now - lastOpportunisticGcAt > OPPORTUNISTIC_GC_INTERVAL_MS) {
+  if (enableOpportunisticGc && cfg.hasCFConfig && ctx && typeof ctx.waitUntil === "function" && now - lastOpportunisticGcAt > OPPORTUNISTIC_GC_INTERVAL_MS) {
     lastOpportunisticGcAt = now;
     ctx.waitUntil(cleanupStaleTunnels(env).catch((e) => console.error("Background GC error:", e)));
   }
 
-  const shortId = await generateStableShortId(machineId);
-  const ownerHash = await computeOwnerHash(machineId);
+  const [shortId, ownerHash] = await Promise.all([
+    generateStableShortId(machineId),
+    computeOwnerHash(machineId),
+  ]);
   const tunnelName = `mgy-${shortId}`;
   const reqPort = String(body.target_port || "").trim();
   const targetPort = reqPort === "58900" ? reqPort : (env.TARGET_PORT || "58900");
@@ -981,48 +1168,73 @@ export function orderRelayNodesForRegion(pool, region) {
 }
 
 function canDispatchRelay(cfg) {
-  return Boolean(
-    cfg &&
-    Array.isArray(cfg.relayPool) &&
-    cfg.relayPool.some((n) => Boolean(n.signingSecret || cfg.relaySigningSecret))
-  );
+  if (!cfg || !Array.isArray(cfg.relayPool)) return false;
+  if (typeof cfg.hasDispatchableRelay === "boolean") return cfg.hasDispatchableRelay;
+  return cfg.relayPool.some((n) => Boolean(n.signingSecret || cfg.relaySigningSecret));
+}
+
+function getCachedHmacKey(secret) {
+  let keyPromise = hmacKeyCache.get(secret);
+  if (!keyPromise) {
+    if (hmacKeyCache.size >= HMAC_KEY_CACHE_MAX) {
+      const oldest = hmacKeyCache.keys().next().value;
+      if (oldest !== undefined) hmacKeyCache.delete(oldest);
+    }
+    keyPromise = crypto.subtle
+      .importKey(
+        "raw",
+        TEXT_ENCODER.encode(secret),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"]
+      )
+      .catch((err) => {
+        hmacKeyCache.delete(secret);
+        throw err;
+      });
+    hmacKeyCache.set(secret, keyPromise);
+  }
+  return keyPromise;
 }
 
 async function buildRelayV1Response(cfg, shortId, ownerHash, region) {
   if (!canDispatchRelay(cfg)) {
     return null;
   }
-  const ordered = orderRelayNodesForRegion(cfg.relayPool, region);
+  const ordered = getOrderedRelayNodes(cfg, cfg.relayPool, region);
   const iat = Math.floor(Date.now() / 1000);
-  const relayNodes = [];
+  const ohPrefix = ownerHash.slice(0, 32);
 
+  const signTasks = [];
   for (const node of ordered) {
     const secret = node.signingSecret || cfg.relaySigningSecret;
     if (!secret) continue;
     const subdomain = `${node.subdomainPrefix}${shortId}.${node.baseDomain}`;
-    const token = await signRelayV1Token(secret, {
-      v: 1,
-      sid: shortId,
-      oh: ownerHash.slice(0, 32),
-      dom: subdomain,
-      reg: node.region || region,
-      iat,
-    });
-    relayNodes.push({
-      id: node.id,
-      region: node.region,
-      priority: node.priority,
-      endpoint: node.endpoint,
-      health_url: node.healthUrl,
-      subdomain,
-      url: `https://${subdomain}`,
-      token,
-    });
+    signTasks.push(
+      signRelayV1Token(secret, {
+        v: 1,
+        sid: shortId,
+        oh: ohPrefix,
+        dom: subdomain,
+        reg: node.region || region,
+        iat,
+      }).then((token) => ({
+        id: node.id,
+        region: node.region,
+        priority: node.priority,
+        endpoint: node.endpoint,
+        health_url: node.healthUrl,
+        subdomain,
+        url: `https://${subdomain}`,
+        token,
+      }))
+    );
   }
-  if (relayNodes.length === 0) {
+  if (signTasks.length === 0) {
     return null;
   }
 
+  const relayNodes = await Promise.all(signTasks);
   const primary = relayNodes[0];
   return {
     success: true,
@@ -1041,24 +1253,18 @@ async function buildRelayV1Response(cfg, shortId, ownerHash, region) {
 }
 
 export async function signRelayV1Token(secret, payload) {
-  const enc = new TextEncoder();
-  const payloadB64 = base64UrlEncode(enc.encode(JSON.stringify(payload)));
-  const key = await crypto.subtle.importKey(
-    "raw",
-    enc.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode(payloadB64));
+  const payloadB64 = base64UrlEncode(TEXT_ENCODER.encode(JSON.stringify(payload)));
+  const key = await getCachedHmacKey(secret);
+  const sigBuf = await crypto.subtle.sign("HMAC", key, TEXT_ENCODER.encode(payloadB64));
   const sigB64 = base64UrlEncode(new Uint8Array(sigBuf));
   return `mgyr1.${payloadB64}.${sigB64}`;
 }
 
 function base64UrlEncode(bytes) {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   let binary = "";
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
+  for (let i = 0; i < u8.length; i += 0x8000) {
+    binary += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
   }
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
@@ -1429,10 +1635,13 @@ async function fetchTunnelToken(accountId, tunnelId, headers) {
 }
 
 async function sha256Hex(input) {
-  const msgUint8 = new TextEncoder().encode(input);
-  const hashBuffer = await crypto.subtle.digest("SHA-256", msgUint8);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
+  const hashBuffer = await crypto.subtle.digest("SHA-256", TEXT_ENCODER.encode(input));
+  const bytes = new Uint8Array(hashBuffer);
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) {
+    out += HEX_LUT[bytes[i]];
+  }
+  return out;
 }
 
 async function generateStableShortId(input) {
@@ -1448,25 +1657,18 @@ async function constantTimeStringEqual(a, b) {
   if (!a || !b) {
     return false;
   }
-  const enc = new TextEncoder();
-  const [da, db] = await Promise.all([
-    crypto.subtle.digest("SHA-256", enc.encode(String(a))),
-    crypto.subtle.digest("SHA-256", enc.encode(String(b))),
-  ]);
-  if (typeof crypto.subtle.timingSafeEqual === "function") {
-    return crypto.subtle.timingSafeEqual(da, db);
-  }
-  const ua = new Uint8Array(da);
-  const ub = new Uint8Array(db);
-  let diff = 0;
-  for (let i = 0; i < ua.length; i++) {
-    diff |= ua[i] ^ ub[i];
+  const ua = TEXT_ENCODER.encode(String(a));
+  const ub = TEXT_ENCODER.encode(String(b));
+  const len = Math.max(ua.length, ub.length);
+  let diff = ua.length ^ ub.length;
+  for (let i = 0; i < len; i++) {
+    diff |= (ua[i] || 0) ^ (ub[i] || 0);
   }
   return diff === 0;
 }
 
 function jsonResponse(data, status = 200) {
-  return new Response(JSON.stringify(data, null, 2), {
+  return new Response(JSON.stringify(data), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
@@ -1532,14 +1734,12 @@ function handleDedicatedPortal(request, env, url, sid) {
   const cfg = readWorkerConfig(env);
   const pool = cfg ? cfg.relayPool : parseRelayPool(env);
   const region = detectClientRegion(request);
-  const ordered = orderRelayNodesForRegion(pool, region);
+  const ordered = getOrderedRelayNodes(cfg, pool, region);
   const candidates = buildPortalCandidateOrigins(ordered, sid);
 
   const nonceBytes = new Uint8Array(16);
   crypto.getRandomValues(nonceBytes);
-  let nonceBin = "";
-  for (let i = 0; i < nonceBytes.length; i++) nonceBin += String.fromCharCode(nonceBytes[i]);
-  const cspNonce = btoa(nonceBin).replace(/=+$/g, "");
+  const cspNonce = btoa(String.fromCharCode.apply(null, nonceBytes)).replace(/=+$/g, "");
 
   const html = renderDedicatedPortalHTML(sid, candidates, cspNonce);
   return new Response(request.method === "HEAD" ? null : html, {

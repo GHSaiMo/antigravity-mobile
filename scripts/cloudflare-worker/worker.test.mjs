@@ -1,11 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import worker, {
   isTunnelStale,
   buildPortalCandidateOrigins,
   renderDedicatedPortalHTML,
   readWorkerConfig,
   normalizeRateLimitIP,
+  signRelayV1Token,
 } from "./worker.js";
 
 const DAY_MS = 86400 * 1000;
@@ -594,5 +596,25 @@ test("handleTunnelRegister fails closed with 502 when existing CF tunnel token r
     assert.equal(createCalled, false, "failed token lookup must NOT attempt tunnel creation");
   } finally {
     globalThis.fetch = origFetch;
+  }
+});
+
+test("signRelayV1Token matches Node crypto HMAC-SHA256 bit-for-bit (short, UTF-8, and >64-byte secrets)", async () => {
+  const secrets = [
+    "short-secret",
+    "0123456789abcdef0123456789abcdef",
+    "a-very-long-secret-key-that-exceeds-the-64-byte-sha256-block-size-by-quite-a-lot-0123456789abcdef",
+    "多语种-秘密-key-🔑",
+  ];
+  for (const secret of secrets) {
+    const payload = { v: 1, sid: "a1b2c3d4", oh: "0123456789abcdef0123456789abcdef", dom: "r-a1b2c3d4.tw2.multigravity.app", reg: "ap", iat: 1766400000 };
+    const tok = await signRelayV1Token(secret, payload);
+    const parts = tok.split(".");
+    assert.equal(parts.length, 3);
+    assert.equal(parts[0], "mgyr1");
+    const expectedPayloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+    assert.equal(parts[1], expectedPayloadB64);
+    const expectedSigB64 = crypto.createHmac("sha256", Buffer.from(secret, "utf8")).update(expectedPayloadB64).digest("base64url");
+    assert.equal(parts[2], expectedSigB64, `HMAC mismatch for secret len=${secret.length}`);
   }
 });
