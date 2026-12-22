@@ -55,19 +55,23 @@ var reRPCTextField = regexp.MustCompile(`("(?:displayName|description|tagTitle|t
 var l10nRPCExact = map[string]string{
 	"Gemini Models":             "Gemini 模型群",
 	"Claude and GPT models":     "Claude 与 GPT 模型群",
+	"Third-Party Models":        "第三方模型",
 	"Weekly Limit Remaining":    "每周剩余额度",
+	"Daily Limit Remaining":     "每日剩余额度",
 	"Five Hour Limit Remaining": "5小时剩余额度",
+	"Pay-as-you-go":             "按量计费",
 	"Notice":                    "提示",
 	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "同一分组内的模型共享每周额度与 5 小时额度。额度按 Token 成本等比例消耗，因此任务越短或使用越经济的模型，额度可用越久。5 小时额度用于平滑整体需求、在所有用户间公平分配全球算力，而每周额度则与您的个人套餐直接挂钩。",
 }
 
 var (
-	reQuotaUsed   = regexp.MustCompile(`^You have used (some|all) of your (weekly|5-hour) limit, it will fully refresh in (.+)\.$`)
-	reQuotaGroup  = regexp.MustCompile(`^Models within this group: (.+)$`)
-	reModelAvail  = regexp.MustCompile(`^(.+) is now available on paid Pro and Ultra plans\. Third-party model access will no longer be available on your current plan starting on (.+)\.$`)
-	reModelRemove = regexp.MustCompile(`^(.+) will be removed from Antigravity on (.+)\.$`)
-	reEnDate      = regexp.MustCompile(`^([A-Z][a-z]+) (\d{1,2}), (\d{4})$`)
-	reDurUnit     = regexp.MustCompile(`(\d+) (day|hour|minute|second)s?`)
+	reQuotaUsed    = regexp.MustCompile(`^You have used (some|all) of your (weekly|daily|5-hour) limit, it will fully refresh in (.+)\.$`)
+	reDailyRefresh = regexp.MustCompile(`^Your daily limit refreshes in (.+)\.$`)
+	reQuotaGroup   = regexp.MustCompile(`^Models within this group: (.+)$`)
+	reModelAvail   = regexp.MustCompile(`^(.+) is now available on paid Pro and Ultra plans\. Third-party model access will no longer be available on your current plan starting on (.+)\.$`)
+	reModelRemove  = regexp.MustCompile(`^(.+) will be removed from Antigravity on (.+)\.$`)
+	reEnDate       = regexp.MustCompile(`^([A-Z][a-z]+) (\d{1,2}), (\d{4})$`)
+	reDurUnit      = regexp.MustCompile(`(\d+) (day|hour|minute|second)s?`)
 )
 
 var enMonths = map[string]string{
@@ -102,8 +106,11 @@ func translateRPCText(s string) (string, bool) {
 	}
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
 		amount := map[string]string{"some": "部分", "all": "全部"}[m[1]]
-		kind := map[string]string{"weekly": "每周", "5-hour": "5 小时"}[m[2]]
+		kind := map[string]string{"weekly": "每周", "daily": "每日", "5-hour": "5 小时"}[m[2]]
 		return "您已使用" + amount + " " + kind + "额度，将在 " + zhDuration(m[3]) + " 后完全刷新。", true
+	}
+	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
+		return "您的每日额度将在 " + zhDuration(m[1]) + " 后刷新。", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "该分组包含的模型：" + m[1], true
@@ -120,8 +127,11 @@ func translateRPCText(s string) (string, bool) {
 var l10nRPCExactJa = map[string]string{
 	"Gemini Models":             "Gemini モデル",
 	"Claude and GPT models":     "Claude・GPT モデル",
+	"Third-Party Models":        "サードパーティ モデル",
 	"Weekly Limit Remaining":    "週間残りクォータ",
+	"Daily Limit Remaining":     "1日あたりの残り枠",
 	"Five Hour Limit Remaining": "5時間残りクォータ",
+	"Pay-as-you-go":             "従量課金",
 	"Notice":                    "お知らせ",
 	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "各グループ内のモデルは週間枠と 5 時間枠を共有します。クォータはトークンコストに応じて消費されるため、短いタスクや軽量モデルを使うほど長持ちします。5 時間枠は全体の需要を平準化するためのもので、週間枠はご利用プランに直接紐づきます。",
 }
@@ -151,8 +161,11 @@ func translateRPCTextJa(s string) (string, bool) {
 	}
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
 		amount := map[string]string{"some": "一部", "all": "すべて"}[m[1]]
-		kind := map[string]string{"weekly": "週間", "5-hour": "5時間"}[m[2]]
+		kind := map[string]string{"weekly": "週間", "daily": "1日", "5-hour": "5時間"}[m[2]]
 		return kind + "枠の" + amount + "を使用しました。" + jaDuration(m[3]) + "後に完全リセットされます。", true
+	}
+	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
+		return "1日の上限は、あと" + jaDuration(m[1]) + "で更新されます。", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "このグループのモデル：" + m[1], true
@@ -169,8 +182,11 @@ func translateRPCTextJa(s string) (string, bool) {
 var l10nRPCExactZhHant = map[string]string{
 	"Gemini Models":             "Gemini 模型群",
 	"Claude and GPT models":     "Claude 與 GPT 模型群",
+	"Third-Party Models":        "第三方模型",
 	"Weekly Limit Remaining":    "每週剩餘額度",
+	"Daily Limit Remaining":     "每日剩餘額度",
 	"Five Hour Limit Remaining": "5 小時剩餘額度",
+	"Pay-as-you-go":             "隨用隨付",
 	"Notice":                    "提示",
 	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "同一分組內的模型共享每週額度與 5 小時額度。額度按 Token 成本等比例消耗，因此任務越短或使用越經濟的模型，額度可用越久。5 小時額度用於平滑整體需求、在所有使用者間公平分配全球算力，而每週額度則與您的個人方案直接掛鉤。",
 }
@@ -191,8 +207,11 @@ func translateRPCTextZhHant(s string) (string, bool) {
 	}
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
 		amount := map[string]string{"some": "部分", "all": "全部"}[m[1]]
-		kind := map[string]string{"weekly": "每週", "5-hour": "5 小時"}[m[2]]
+		kind := map[string]string{"weekly": "每週", "daily": "每日", "5-hour": "5 小時"}[m[2]]
 		return "您已使用" + amount + " " + kind + "額度，將在 " + zhHantDuration(m[3]) + " 後完全重新整理。", true
+	}
+	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
+		return "您的每日額度將於 " + zhHantDuration(m[1]) + " 後重新整理。", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "該分組包含的模型：" + m[1], true
@@ -209,8 +228,11 @@ func translateRPCTextZhHant(s string) (string, bool) {
 var l10nRPCExactTr = map[string]string{
 	"Gemini Models":             "Gemini Modelleri",
 	"Claude and GPT models":     "Claude ve GPT modelleri",
+	"Third-Party Models":        "Üçüncü Taraf Modeller",
 	"Weekly Limit Remaining":    "Kalan Haftalık Limit",
+	"Daily Limit Remaining":     "Kalan Günlük Limit",
 	"Five Hour Limit Remaining": "Kalan 5 Saatlik Limit",
+	"Pay-as-you-go":             "Kullandıkça öde",
 	"Notice":                    "Bildirim",
 	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "Her gruptaki modeller haftalık ve 5 saatlik limiti paylaşır. Kota, token maliyetiyle orantılı olarak tüketilir; bu nedenle daha kısa görevler veya daha ekonomik modellerle limitleriniz daha uzun süre dayanır. 5 saatlik limit küresel kapasiteyi tüm kullanıcılar arasında adil dağıtmak için toplam talebi dengeler; haftalık limitiniz ise doğrudan kişisel planınıza bağlıdır.",
 }
@@ -245,8 +267,11 @@ func translateRPCTextTr(s string) (string, bool) {
 	}
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
 		amount := map[string]string{"some": "bir kısmını", "all": "tamamını"}[m[1]]
-		kind := map[string]string{"weekly": "Haftalık", "5-hour": "5 saatlik"}[m[2]]
+		kind := map[string]string{"weekly": "Haftalık", "daily": "Günlük", "5-hour": "5 saatlik"}[m[2]]
 		return kind + " limitinizin " + amount + " kullandınız, " + trDuration(m[3]) + " içinde tamamen yenilenecek.", true
+	}
+	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
+		return "Günlük limitiniz " + trDuration(m[1]) + " içinde yenilenir.", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "Bu gruptaki modeller: " + m[1], true
@@ -263,8 +288,11 @@ func translateRPCTextTr(s string) (string, bool) {
 var l10nRPCExactVi = map[string]string{
 	"Gemini Models":             "Mô hình Gemini",
 	"Claude and GPT models":     "Mô hình Claude và GPT",
+	"Third-Party Models":        "Mô hình bên thứ ba",
 	"Weekly Limit Remaining":    "Hạn mức tuần còn lại",
+	"Daily Limit Remaining":     "Giới hạn hàng ngày còn lại",
 	"Five Hour Limit Remaining": "Hạn mức 5 giờ còn lại",
+	"Pay-as-you-go":             "Trả tiền theo mức dùng",
 	"Notice":                    "Thông báo",
 	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "Trong mỗi nhóm, các mô hình dùng chung hạn mức hàng tuần và hạn mức 5 giờ. Hạn mức tiêu thụ tỷ lệ thuận với chi phí token, vì vậy tác vụ ngắn hơn hoặc mô hình tiết kiệm hơn sẽ dùng được lâu hơn. Hạn mức 5 giờ giúp cân bằng tải toàn cầu công bằng cho mọi người dùng, còn hạn mức hàng tuần gắn trực tiếp với gói cá nhân của bạn.",
 }
@@ -294,8 +322,11 @@ func translateRPCTextVi(s string) (string, bool) {
 	}
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
 		amount := map[string]string{"some": "một phần", "all": "toàn bộ"}[m[1]]
-		kind := map[string]string{"weekly": "hàng tuần", "5-hour": "5 giờ"}[m[2]]
+		kind := map[string]string{"weekly": "hàng tuần", "daily": "hàng ngày", "5-hour": "5 giờ"}[m[2]]
 		return "Bạn đã dùng " + amount + " hạn mức " + kind + ", sẽ đặt lại hoàn toàn sau " + viDuration(m[3]) + ".", true
+	}
+	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
+		return "Hạn mức hàng ngày của bạn sẽ được làm mới sau " + viDuration(m[1]) + ".", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "Các mô hình trong nhóm này: " + m[1], true
@@ -312,8 +343,11 @@ func translateRPCTextVi(s string) (string, bool) {
 var l10nRPCExactKo = map[string]string{
 	"Gemini Models":             "Gemini 모델",
 	"Claude and GPT models":     "Claude 및 GPT 모델",
+	"Third-Party Models":        "서드파티 모델",
 	"Weekly Limit Remaining":    "남은 주간 한도",
+	"Daily Limit Remaining":     "남은 일일 한도",
 	"Five Hour Limit Remaining": "남은 5시간 한도",
+	"Pay-as-you-go":             "종량제",
 	"Notice":                    "안내",
 	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "각 그룹 내 모델은 주간 한도와 5시간 한도를 공유해요. 할당량은 토큰 비용에 비례해 소모되므로 짧은 작업이나 비용 효율적인 모델을 사용하면 더 오래 사용할 수 있어요. 5시간 한도는 전 세계 사용자에게 용량을 공정하게 배분하기 위한 것이며, 주간 한도는 개인 플랜에 직접 연동돼요.",
 }
@@ -342,12 +376,15 @@ func translateRPCTextKo(s string) (string, bool) {
 		return v, true
 	}
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
-		kind := map[string]string{"weekly": "주간", "5-hour": "5시간"}[m[2]]
+		kind := map[string]string{"weekly": "주간", "daily": "일일", "5-hour": "5시간"}[m[2]]
 		usage := kind + " 한도의 일부를 사용했어요. "
 		if m[1] == "all" {
 			usage = kind + " 한도를 모두 사용했어요. "
 		}
 		return usage + koDuration(m[3]) + " 후 완전히 초기화돼요.", true
+	}
+	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
+		return "일일 한도는 " + koDuration(m[1]) + " 후 초기화돼요.", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "이 그룹의 모델: " + m[1], true
@@ -364,8 +401,11 @@ func translateRPCTextKo(s string) (string, bool) {
 var l10nRPCExactPtBR = map[string]string{
 	"Gemini Models":             "Modelos Gemini",
 	"Claude and GPT models":     "Modelos Claude e GPT",
+	"Third-Party Models":        "Modelos de terceiros",
 	"Weekly Limit Remaining":    "Limite semanal restante",
+	"Daily Limit Remaining":     "Limite diário restante",
 	"Five Hour Limit Remaining": "Limite de 5 horas restante",
+	"Pay-as-you-go":             "Pagamento por uso",
 	"Notice":                    "Aviso",
 	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "Em cada grupo, os modelos compartilham um limite semanal e um limite de 5 horas. A cota é consumida proporcionalmente ao custo dos tokens; tarefas mais curtas ou modelos mais econômicos fazem o limite durar mais. O limite de 5 horas equilibra a demanda global entre todos os usuários, enquanto o limite semanal está ligado diretamente ao seu plano.",
 }
@@ -406,8 +446,11 @@ func translateRPCTextPtBR(s string) (string, bool) {
 	}
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
 		amount := map[string]string{"some": "parte do", "all": "todo o"}[m[1]]
-		kind := map[string]string{"weekly": "limite semanal", "5-hour": "limite de 5 horas"}[m[2]]
+		kind := map[string]string{"weekly": "limite semanal", "daily": "limite diário", "5-hour": "limite de 5 horas"}[m[2]]
 		return "Você usou " + amount + " " + kind + "; ele será renovado totalmente em " + ptDuration(m[3]) + ".", true
+	}
+	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
+		return "Seu limite diário será renovado em " + ptDuration(m[1]) + ".", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "Modelos neste grupo: " + m[1], true
@@ -424,8 +467,11 @@ func translateRPCTextPtBR(s string) (string, bool) {
 var l10nRPCExactRu = map[string]string{
 	"Gemini Models":             "Модели Gemini",
 	"Claude and GPT models":     "Модели Claude и GPT",
+	"Third-Party Models":        "Сторонние модели",
 	"Weekly Limit Remaining":    "Остаток недельного лимита",
+	"Daily Limit Remaining":     "Остаток дневного лимита",
 	"Five Hour Limit Remaining": "Остаток 5-часового лимита",
+	"Pay-as-you-go":             "Оплата по мере использования",
 	"Notice":                    "Уведомление",
 	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "Внутри каждой группы модели делят общий недельный и 5-часовой лимит. Квота расходуется пропорционально стоимости токенов, поэтому более короткие задачи или более экономичные модели позволяют расходовать лимит медленнее. 5-часовой лимит сглаживает общую нагрузку для справедливого распределения глобальных ресурсов, а недельный лимит напрямую зависит от вашего тарифа.",
 }
@@ -487,13 +533,16 @@ func translateRPCTextRu(s string) (string, bool) {
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
 		var usage string
 		if m[1] == "all" {
-			kind := map[string]string{"weekly": "недельный лимит", "5-hour": "5-часовой лимит"}[m[2]]
+			kind := map[string]string{"weekly": "недельный лимит", "daily": "дневной лимит", "5-hour": "5-часовой лимит"}[m[2]]
 			usage = "Вы исчерпали весь " + kind
 		} else {
-			kind := map[string]string{"weekly": "недельного лимита", "5-hour": "5-часового лимита"}[m[2]]
+			kind := map[string]string{"weekly": "недельного лимита", "daily": "дневного лимита", "5-hour": "5-часового лимита"}[m[2]]
 			usage = "Вы использовали часть " + kind
 		}
 		return usage + "; он полностью обновится через " + ruDuration(m[3]) + ".", true
+	}
+	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
+		return "Ваш дневной лимит обновится через " + ruDuration(m[1]) + ".", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "Модели в этой группе: " + m[1], true
@@ -510,8 +559,11 @@ func translateRPCTextRu(s string) (string, bool) {
 var l10nRPCExactEs = map[string]string{
 	"Gemini Models":             "Modelos Gemini",
 	"Claude and GPT models":     "Modelos Claude y GPT",
+	"Third-Party Models":        "Modelos de terceros",
 	"Weekly Limit Remaining":    "Límite semanal restante",
+	"Daily Limit Remaining":     "Límite diario restante",
 	"Five Hour Limit Remaining": "Límite de 5 horas restante",
+	"Pay-as-you-go":             "Pago por uso",
 	"Notice":                    "Aviso",
 	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "Dentro de cada grupo, los modelos comparten un límite semanal y un límite de 5 horas. La cuota se consume de forma proporcional al costo de los tokens, por lo que las tareas más cortas o los modelos más económicos hacen que el límite dure más. El límite de 5 horas equilibra la demanda global entre todos los usuarios, mientras que tu límite semanal está vinculado directamente a tu plan.",
 }
@@ -552,8 +604,11 @@ func translateRPCTextEs(s string) (string, bool) {
 	}
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
 		amount := map[string]string{"some": "parte de tu", "all": "todo tu"}[m[1]]
-		kind := map[string]string{"weekly": "límite semanal", "5-hour": "límite de 5 horas"}[m[2]]
+		kind := map[string]string{"weekly": "límite semanal", "daily": "límite diario", "5-hour": "límite de 5 horas"}[m[2]]
 		return "Has usado " + amount + " " + kind + "; se restablecerá por completo en " + esDuration(m[3]) + ".", true
+	}
+	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
+		return "Tu límite diario se actualiza en " + esDuration(m[1]) + ".", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "Modelos en este grupo: " + m[1], true
@@ -570,8 +625,11 @@ func translateRPCTextEs(s string) (string, bool) {
 var l10nRPCExactDe = map[string]string{
 	"Gemini Models":             "Gemini-Modelle",
 	"Claude and GPT models":     "Claude- und GPT-Modelle",
+	"Third-Party Models":        "Drittanbieter-Modelle",
 	"Weekly Limit Remaining":    "Verbleibendes Wochenlimit",
+	"Daily Limit Remaining":     "Verbleibendes Tageslimit",
 	"Five Hour Limit Remaining": "Verbleibendes 5-Stunden-Limit",
+	"Pay-as-you-go":             "Pay-as-you-go",
 	"Notice":                    "Hinweis",
 	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "Innerhalb jeder Gruppe teilen sich die Modelle ein Wochenlimit und ein 5-Stunden-Limit. Das Kontingent wird proportional zu den Token-Kosten verbraucht; kürzere Aufgaben oder kosteneffizientere Modelle verlängern daher die Nutzungsdauer. Das 5-Stunden-Limit gleicht die Gesamtnachfrage fair über alle Nutzer aus, während dein Wochenlimit direkt an deinen Tarif gebunden ist.",
 }
@@ -613,13 +671,16 @@ func translateRPCTextDe(s string) (string, bool) {
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
 		var usage string
 		if m[1] == "all" {
-			kind := map[string]string{"weekly": "Wochenlimit", "5-hour": "5-Stunden-Limit"}[m[2]]
+			kind := map[string]string{"weekly": "Wochenlimit", "daily": "Tageslimit", "5-hour": "5-Stunden-Limit"}[m[2]]
 			usage = "Du hast dein gesamtes " + kind + " verbraucht"
 		} else {
-			kind := map[string]string{"weekly": "Wochenlimits", "5-hour": "5-Stunden-Limits"}[m[2]]
+			kind := map[string]string{"weekly": "Wochenlimits", "daily": "Tageslimits", "5-hour": "5-Stunden-Limits"}[m[2]]
 			usage = "Du hast einen Teil deines " + kind + " verbraucht"
 		}
 		return usage + "; es wird in " + deDuration(m[3]) + " vollständig zurückgesetzt.", true
+	}
+	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
+		return "Dein Tageslimit wird in " + deDuration(m[1]) + " zurückgesetzt.", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "Modelle in dieser Gruppe: " + m[1], true
@@ -636,8 +697,11 @@ func translateRPCTextDe(s string) (string, bool) {
 var l10nRPCExactFr = map[string]string{
 	"Gemini Models":             "Modèles Gemini",
 	"Claude and GPT models":     "Modèles Claude et GPT",
+	"Third-Party Models":        "Modèles tiers",
 	"Weekly Limit Remaining":    "Limite hebdomadaire restante",
+	"Daily Limit Remaining":     "Limite quotidienne restante",
 	"Five Hour Limit Remaining": "Limite de 5 heures restante",
+	"Pay-as-you-go":             "À l'usage",
 	"Notice":                    "Avis",
 	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "Dans chaque groupe, les modèles partagent une limite hebdomadaire et une limite de 5 heures. Le quota est consommé proportionnellement au coût des tokens ; des tâches plus courtes ou des modèles plus économiques prolongent donc sa durée. La limite de 5 heures lisse la demande globale afin de répartir équitablement la capacité entre tous les utilisateurs, tandis que votre limite hebdomadaire dépend directement de votre forfait.",
 }
@@ -682,8 +746,11 @@ func translateRPCTextFr(s string) (string, bool) {
 	}
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
 		amount := map[string]string{"some": "une partie de votre", "all": "la totalité de votre"}[m[1]]
-		kind := map[string]string{"weekly": "limite hebdomadaire", "5-hour": "limite de 5 heures"}[m[2]]
+		kind := map[string]string{"weekly": "limite hebdomadaire", "daily": "limite quotidienne", "5-hour": "limite de 5 heures"}[m[2]]
 		return "Vous avez utilisé " + amount + " " + kind + " ; elle sera entièrement réinitialisée dans " + frDuration(m[3]) + ".", true
+	}
+	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
+		return "Votre limite quotidienne sera actualisée dans " + frDuration(m[1]) + ".", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "Modèles de ce groupe : " + m[1], true
@@ -700,8 +767,11 @@ func translateRPCTextFr(s string) (string, bool) {
 var l10nRPCExactId = map[string]string{
 	"Gemini Models":             "Model Gemini",
 	"Claude and GPT models":     "Model Claude dan GPT",
+	"Third-Party Models":        "Model pihak ketiga",
 	"Weekly Limit Remaining":    "Sisa batas mingguan",
+	"Daily Limit Remaining":     "Sisa batas harian",
 	"Five Hour Limit Remaining": "Sisa batas 5 jam",
+	"Pay-as-you-go":             "Bayar sesuai pemakaian",
 	"Notice":                    "Pemberitahuan",
 	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "Dalam setiap grup, model berbagi batas mingguan dan batas 5 jam. Kuota dikonsumsi secara proporsional dengan biaya token, sehingga tugas yang lebih singkat atau model yang lebih hemat biaya membuat batas bertahan lebih lama. Batas 5 jam meratakan permintaan global agar kapasitas terbagi adil untuk semua pengguna, sedangkan batas mingguan terhubung langsung dengan paket Anda.",
 }
@@ -736,8 +806,11 @@ func translateRPCTextId(s string) (string, bool) {
 	}
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
 		amount := map[string]string{"some": "sebagian", "all": "seluruh"}[m[1]]
-		kind := map[string]string{"weekly": "batas mingguan", "5-hour": "batas 5 jam"}[m[2]]
+		kind := map[string]string{"weekly": "batas mingguan", "daily": "batas harian", "5-hour": "batas 5 jam"}[m[2]]
 		return "Anda telah menggunakan " + amount + " " + kind + " Anda; batas akan diatur ulang sepenuhnya dalam " + idDuration(m[3]) + ".", true
+	}
+	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
+		return "Batas harian Anda akan diperbarui dalam " + idDuration(m[1]) + ".", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "Model dalam grup ini: " + m[1], true
@@ -754,8 +827,11 @@ func translateRPCTextId(s string) (string, bool) {
 var l10nRPCExactTh = map[string]string{
 	"Gemini Models":             "โมเดล Gemini",
 	"Claude and GPT models":     "โมเดล Claude และ GPT",
+	"Third-Party Models":        "โมเดลจากผู้ให้บริการภายนอก",
 	"Weekly Limit Remaining":    "โควตารายสัปดาห์คงเหลือ",
+	"Daily Limit Remaining":     "โควตารายวันคงเหลือ",
 	"Five Hour Limit Remaining": "โควตา 5 ชั่วโมงคงเหลือ",
+	"Pay-as-you-go":             "จ่ายตามการใช้งานจริง",
 	"Notice":                    "ประกาศ",
 	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "ภายในแต่ละกลุ่ม โมเดลจะใช้โควตารายสัปดาห์และโควตา 5 ชั่วโมงร่วมกัน โดยโควตาจะถูกใช้ตามสัดส่วนต้นทุน Token ดังนั้นงานที่สั้นกว่าหรือโมเดลที่คุ้มค่ากว่าจะใช้งานได้นานขึ้น โควตา 5 ชั่วโมงช่วยเกลี่ยความต้องการรวมเพื่อจัดสรรทรัพยากรอย่างเป็นธรรมแก่ผู้ใช้ทุกคน ขณะที่โควตารายสัปดาห์จะผูกกับแผนการใช้งานของคุณโดยตรง",
 }
@@ -790,8 +866,11 @@ func translateRPCTextTh(s string) (string, bool) {
 	}
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
 		amount := map[string]string{"some": "บางส่วน", "all": "ทั้งหมด"}[m[1]]
-		kind := map[string]string{"weekly": "โควตารายสัปดาห์", "5-hour": "โควตา 5 ชั่วโมง"}[m[2]]
+		kind := map[string]string{"weekly": "โควตารายสัปดาห์", "daily": "โควตารายวัน", "5-hour": "โควตา 5 ชั่วโมง"}[m[2]]
 		return "คุณใช้" + kind + "ไปแล้ว" + amount + " โดยจะรีเซ็ตเต็มจำนวนในอีก " + thDuration(m[3]), true
+	}
+	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
+		return "โควตารายวันของคุณจะรีเซ็ตในอีก " + thDuration(m[1]), true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "โมเดลในกลุ่มนี้: " + m[1], true
@@ -808,8 +887,11 @@ func translateRPCTextTh(s string) (string, bool) {
 var l10nRPCExactIt = map[string]string{
 	"Gemini Models":             "Modelli Gemini",
 	"Claude and GPT models":     "Modelli Claude e GPT",
+	"Third-Party Models":        "Modelli di terze parti",
 	"Weekly Limit Remaining":    "Limite settimanale rimanente",
+	"Daily Limit Remaining":     "Limite giornaliero rimanente",
 	"Five Hour Limit Remaining": "Limite di 5 ore rimanente",
+	"Pay-as-you-go":             "Pagamento a consumo",
 	"Notice":                    "Avviso",
 	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "All'interno di ciascun gruppo, i modelli condividono un limite settimanale e un limite di 5 ore. La quota viene consumata in proporzione al costo dei Token, quindi attività più brevi o modelli più efficienti fanno durare i limiti più a lungo. Il limite di 5 ore bilancia la domanda complessiva per distribuire equamente la capacità globale tra tutti gli utenti, mentre il limite settimanale è legato direttamente al tuo piano.",
 }
@@ -866,8 +948,11 @@ func translateRPCTextIt(s string) (string, bool) {
 	}
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
 		amount := map[string]string{"some": "parte del tuo", "all": "tutto il tuo"}[m[1]]
-		kind := map[string]string{"weekly": "limite settimanale", "5-hour": "limite di 5 ore"}[m[2]]
+		kind := map[string]string{"weekly": "limite settimanale", "daily": "limite giornaliero", "5-hour": "limite di 5 ore"}[m[2]]
 		return "Hai utilizzato " + amount + " " + kind + "; si ripristinerà completamente tra " + itDuration(m[3]) + ".", true
+	}
+	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
+		return "Il tuo limite giornaliero si aggiorna tra " + itDuration(m[1]) + ".", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "Modelli in questo gruppo: " + m[1], true
@@ -884,8 +969,11 @@ func translateRPCTextIt(s string) (string, bool) {
 var l10nRPCExactPl = map[string]string{
 	"Gemini Models":             "Modele Gemini",
 	"Claude and GPT models":     "Modele Claude i GPT",
+	"Third-Party Models":        "Modele innych firm",
 	"Weekly Limit Remaining":    "Pozostały limit tygodniowy",
+	"Daily Limit Remaining":     "Pozostały limit dzienny",
 	"Five Hour Limit Remaining": "Pozostały limit 5-godzinny",
+	"Pay-as-you-go":             "Płatność według zużycia",
 	"Notice":                    "Informacja",
 	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "W ramach każdej grupy modele współdzielą limit tygodniowy oraz limit 5-godzinny. Limit jest zużywany proporcjonalnie do kosztu tokenów, więc krótsze zadania lub bardziej oszczędne modele wystarczą na dłużej. Limit 5-godzinny wyrównuje łączne obciążenie, aby sprawiedliwie dzielić globalną wydajność między wszystkich użytkowników, natomiast limit tygodniowy zależy bezpośrednio od Twojego planu.",
 }
@@ -931,13 +1019,16 @@ func translateRPCTextPl(s string) (string, bool) {
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
 		var usage string
 		if m[1] == "all" {
-			kind := map[string]string{"weekly": "limit tygodniowy", "5-hour": "limit 5-godzinny"}[m[2]]
+			kind := map[string]string{"weekly": "limit tygodniowy", "daily": "limit dzienny", "5-hour": "limit 5-godzinny"}[m[2]]
 			usage = "Wykorzystano cały " + kind
 		} else {
-			kind := map[string]string{"weekly": "limitu tygodniowego", "5-hour": "limitu 5-godzinnego"}[m[2]]
+			kind := map[string]string{"weekly": "limitu tygodniowego", "daily": "limitu dziennego", "5-hour": "limitu 5-godzinnego"}[m[2]]
 			usage = "Wykorzystano część " + kind
 		}
 		return usage + "; pełne odnowienie nastąpi za " + plDuration(m[3]) + ".", true
+	}
+	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
+		return "Twój limit dzienny odświeży się za " + plDuration(m[1]) + ".", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "Modele w tej grupie: " + m[1], true
@@ -954,8 +1045,11 @@ func translateRPCTextPl(s string) (string, bool) {
 var l10nRPCExactAr = map[string]string{
 	"Gemini Models":             "نماذج Gemini",
 	"Claude and GPT models":     "نماذج Claude و GPT",
+	"Third-Party Models":        "نماذج الجهات الخارجية",
 	"Weekly Limit Remaining":    "الحد الأسبوعي المتبقي",
+	"Daily Limit Remaining":     "الحد اليومي المتبقي",
 	"Five Hour Limit Remaining": "الحد المتبقي لـ 5 ساعات",
+	"Pay-as-you-go":             "الدفع حسب الاستخدام",
 	"Notice":                    "إشعار",
 	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "ضمن كل مجموعة، تشترك النماذج في حد أسبوعي وحد لـ 5 ساعات. يتم استهلاك الحصة بما يتناسب مع تكلفة Token، لذا تدوم الحدود لفترة أطول مع المهام الأقصر أو النماذج الأكثر كفاءة في التكلفة. يعمل حد الـ 5 ساعات على موازنة الطلب الإجمالي لتوزيع السعة العالمية بعدالة بين جميع المستخدمين، بينما يرتبط حدك الأسبوعي مباشرة بباقتك.",
 }
@@ -1001,13 +1095,16 @@ func translateRPCTextAr(s string) (string, bool) {
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
 		var usage string
 		if m[1] == "all" {
-			kind := map[string]string{"weekly": "حدك الأسبوعي", "5-hour": "حدك لـ 5 ساعات"}[m[2]]
+			kind := map[string]string{"weekly": "حدك الأسبوعي", "daily": "حدك اليومي", "5-hour": "حدك لـ 5 ساعات"}[m[2]]
 			usage = "لقد استنفدت كامل " + kind
 		} else {
-			kind := map[string]string{"weekly": "حدك الأسبوعي", "5-hour": "حدك لـ 5 ساعات"}[m[2]]
+			kind := map[string]string{"weekly": "حدك الأسبوعي", "daily": "حدك اليومي", "5-hour": "حدك لـ 5 ساعات"}[m[2]]
 			usage = "لقد استخدمت جزءاً من " + kind
 		}
 		return usage + "؛ سيعاد تعيينه بالكامل خلال " + arDuration(m[3]) + ".", true
+	}
+	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
+		return "سيتم تحديث حدك اليومي خلال " + arDuration(m[1]) + ".", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "النماذج في هذه المجموعة: " + m[1], true
@@ -1024,8 +1121,11 @@ func translateRPCTextAr(s string) (string, bool) {
 var l10nRPCExactUk = map[string]string{
 	"Gemini Models":             "Моделі Gemini",
 	"Claude and GPT models":     "Моделі Claude і GPT",
+	"Third-Party Models":        "Сторонні моделі",
 	"Weekly Limit Remaining":    "Залишок тижневого ліміту",
+	"Daily Limit Remaining":     "Залишок денного ліміту",
 	"Five Hour Limit Remaining": "Залишок 5-годинного ліміту",
+	"Pay-as-you-go":             "Оплата за використання",
 	"Notice":                    "Повідомлення",
 	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "У межах кожної групи моделі спільно використовують тижневий та 5-годинний ліміти. Квота витрачається пропорційно до вартості токенів, тому коротші завдання або економічніші моделі дозволяють використовувати ліміти довше. 5-годинний ліміт згладжує сукупний попит для справедливого розподілу глобальних ресурсів між усіма користувачами, тоді як тижневий ліміт безпосередньо прив'язаний до вашого тарифного плану.",
 }
@@ -1071,13 +1171,16 @@ func translateRPCTextUk(s string) (string, bool) {
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
 		var usage string
 		if m[1] == "all" {
-			kind := map[string]string{"weekly": "тижневий ліміт", "5-hour": "5-годинний ліміт"}[m[2]]
+			kind := map[string]string{"weekly": "тижневий ліміт", "daily": "денний ліміт", "5-hour": "5-годинний ліміт"}[m[2]]
 			usage = "Ви вичерпали весь " + kind
 		} else {
-			kind := map[string]string{"weekly": "тижневого ліміту", "5-hour": "5-годинного ліміту"}[m[2]]
+			kind := map[string]string{"weekly": "тижневого ліміту", "daily": "денного ліміту", "5-hour": "5-годинного ліміту"}[m[2]]
 			usage = "Ви використали частину " + kind
 		}
 		return usage + "; його буде повністю оновлено через " + ukDuration(m[3]) + ".", true
+	}
+	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
+		return "Ваш денний ліміт оновиться через " + ukDuration(m[1]) + ".", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "Моделі в цій групі: " + m[1], true
@@ -1094,8 +1197,11 @@ func translateRPCTextUk(s string) (string, bool) {
 var l10nRPCExactHe = map[string]string{
 	"Gemini Models":             "מודלי Gemini",
 	"Claude and GPT models":     "מודלי Claude ו-GPT",
+	"Third-Party Models":        "מודלים של צד שלישי",
 	"Weekly Limit Remaining":    "מגבלה שבועית שנותרה",
+	"Daily Limit Remaining":     "מגבלה יומית שנותרה",
 	"Five Hour Limit Remaining": "מגבלת 5 שעות שנותרה",
+	"Pay-as-you-go":             "תשלום לפי שימוש",
 	"Notice":                    "הודעה",
 	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "בכל קבוצה, המודלים חולקים מגבלה שבועית ומגבלת 5 שעות. המכסה נצרכת ביחס לעלות הטוקנים, ולכן משימות קצרות יותר או שימוש במודלים חסכוניים יותר יאריכו את השימוש במגבלות. מגבלת 5 השעות מאזנת את הביקוש הכולל כדי לחלק באופן הוגן את הקיבולת הגלובלית בין כל המשתמשים, בעוד שהמגבלה השבועית שלך קשורה ישירות לתוכנית האישית שלך.",
 }
@@ -1157,13 +1263,16 @@ func translateRPCTextHe(s string) (string, bool) {
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
 		var usage string
 		if m[1] == "all" {
-			kind := map[string]string{"weekly": "המגבלה השבועית שלך", "5-hour": "מגבלת 5 השעות שלך"}[m[2]]
+			kind := map[string]string{"weekly": "המגבלה השבועית שלך", "daily": "המגבלה היומית שלך", "5-hour": "מגבלת 5 השעות שלך"}[m[2]]
 			usage = "ניצלת את כל " + kind
 		} else {
-			kind := map[string]string{"weekly": "מהמגבלה השבועית שלך", "5-hour": "ממגבלת 5 השעות שלך"}[m[2]]
+			kind := map[string]string{"weekly": "מהמגבלה השבועית שלך", "daily": "מהמגבלה היומית שלך", "5-hour": "ממגבלת 5 השעות שלך"}[m[2]]
 			usage = "השתמשת בחלק " + kind
 		}
 		return usage + "; היא תתאפס במלואה בעוד " + heDuration(m[3]) + ".", true
+	}
+	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
+		return "המגבלה היומית שלך תתאפס בעוד " + heDuration(m[1]) + ".", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "מודלים בקבוצה זו: " + m[1], true
@@ -1180,8 +1289,11 @@ func translateRPCTextHe(s string) (string, bool) {
 var l10nRPCExactMs = map[string]string{
 	"Gemini Models":             "Model Gemini",
 	"Claude and GPT models":     "Model Claude dan GPT",
+	"Third-Party Models":        "Model pihak ketiga",
 	"Weekly Limit Remaining":    "Baki had mingguan",
+	"Daily Limit Remaining":     "Baki had harian",
 	"Five Hour Limit Remaining": "Baki had 5 jam",
+	"Pay-as-you-go":             "Bayar ikut guna",
 	"Notice":                    "Notis",
 	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "Dalam setiap kumpulan, model berkongsi had mingguan dan had 5 jam. Kuota digunakan secara berkadaran dengan kos token, jadi tugasan yang lebih ringkas atau model yang lebih menjimatkan kos membolehkan had bertahan lebih lama. Had 5 jam mengimbangi permintaan keseluruhan untuk mengagihkan kapasiti global secara adil kepada semua pengguna, manakala had mingguan anda terikat terus dengan pelan individu anda.",
 }
@@ -1216,8 +1328,11 @@ func translateRPCTextMs(s string) (string, bool) {
 	}
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
 		amount := map[string]string{"some": "sebahagian daripada", "all": "keseluruhan"}[m[1]]
-		kind := map[string]string{"weekly": "had mingguan", "5-hour": "had 5 jam"}[m[2]]
+		kind := map[string]string{"weekly": "had mingguan", "daily": "had harian", "5-hour": "had 5 jam"}[m[2]]
 		return "Anda telah menggunakan " + amount + " " + kind + " anda; had akan ditetapkan semula sepenuhnya dalam " + msDuration(m[3]) + ".", true
+	}
+	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
+		return "Had harian anda disegarkan semula dalam " + msDuration(m[1]) + ".", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "Model dalam kumpulan ini: " + m[1], true

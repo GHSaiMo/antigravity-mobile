@@ -1,7 +1,8 @@
 # language_server RPC baseline
-# generated: 2026-12-18 ide_version: 2.42.0 count: 426
+# generated: 2026-12-23 ide_version: 2.43.0 count: 435
 AcknowledgeCascadeCodeEdit
 AcknowledgeCodeActionStep
+AddCustomMarketplace
 AddEnvironmentToProject
 AddTrackedWorkspace
 AppendAgentRemoteSessionMessage
@@ -150,6 +151,7 @@ GetHubOAuthAccessToken
 GetInputCompletion
 GetJJWorktrees
 GetLoadCodeAssist
+GetLocalMachineBridgeStatus
 GetLocalUserInfo
 GetLoginSession
 GetMarketplaceBundles
@@ -249,10 +251,12 @@ ListAvailableResources
 ListBackgroundTasks
 ListContextProviders
 ListConversationSidecars
+ListCustomMarketplaces
 ListCustomizationPathsByFile
 ListEnvironments
 ListGobRepos
 ListLicenses
+ListLocalMachines
 ListMcpPrompts
 ListMcpResources
 ListNativeMemories
@@ -278,11 +282,13 @@ ManageAgentMembership
 ManageConversationSidecar
 ManageSidecar
 MergeAgentRemoteTopics
+MigrateAgentToPool
 MintRemoteControlPairingSecret
 OpenRiftWorkspace
 OpenUrl
 PauseRemoteControl
 PreviewAgentRemoteTopicRoute
+ProbeMcpServerAuth
 ProjectUpdatesStream
 ProvideCompletionFeedback
 PutNativeMemory
@@ -302,6 +308,7 @@ RefreshContextForIdeAction
 RefreshMcpServers
 RegisterGdmUser
 RegisterInteraction
+RemoveCustomMarketplace
 RemoveTrackedWorkspace
 RenewTriggerCredentials
 RepoAmend
@@ -355,6 +362,7 @@ SetCloudCodeURL
 SetDefaultPluginAuthAccount
 SetDefaultRemotePlugin
 SetGeminiApiKey
+SetLocalMachineBridgeConnected
 SetMendelFlagOverrides
 SetPluginAuthAccountLabel
 SetProjectArchived
@@ -395,6 +403,7 @@ SubscribeToRemoteControlLocations
 SubscribeToSidecars
 SwitchLoginToAuthCode
 SyncAgentEnvironment
+SyncCustomMarketplace
 ToggleMcpServer
 UnmergeAgentRemoteTopic
 UnpairRemoteControlDevice

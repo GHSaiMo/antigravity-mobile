@@ -140,6 +140,43 @@ const mgyDesktopConversationOrder = ((language) => {
       .map(({ row }) => row);
   }
 
+  function listKeyCreatedTime(listKeys, id) {
+    const v = listKeys && id ? listKeys[id]?.createdMs : undefined;
+    return typeof v === "number" && Number.isFinite(v) ? v : -Infinity;
+  }
+
+  function sortIDsByListKeys(ids, listKeys, rankedIDs = []) {
+    if (!Array.isArray(ids) || ids.length <= 1) return ids;
+    const ranks = new Map((Array.isArray(rankedIDs) ? rankedIDs : []).map((id, index) => [id, index]));
+    return ids
+      .map((id) => ({ id, time: listKeyCreatedTime(listKeys, id), rank: ranks.get(id) }))
+      .sort((a, b) => {
+        if (a.rank !== b.rank) {
+          if (a.rank === undefined) return -1;
+          if (b.rank === undefined) return 1;
+          return a.rank - b.rank;
+        }
+        return compare(a.id, a.time, b.id, b.time);
+      })
+      .map(({ id }) => id);
+  }
+
+  function sortRowsByListKeys(rows, listKeys, rankedIDs = []) {
+    if (!Array.isArray(rows) || rows.length <= 1) return rows;
+    const ranks = new Map((Array.isArray(rankedIDs) ? rankedIDs : []).map((id, index) => [id, index]));
+    return rows
+      .map((row) => ({ row, time: listKeyCreatedTime(listKeys, row.cascadeId), rank: ranks.get(row.cascadeId) }))
+      .sort((a, b) => {
+        if (a.rank !== b.rank) {
+          if (a.rank === undefined) return -1;
+          if (b.rank === undefined) return 1;
+          return a.rank - b.rank;
+        }
+        return compare(a.row.cascadeId, a.time, b.row.cascadeId, b.time);
+      })
+      .map(({ row }) => row);
+  }
+
   // Computes each folder's own creation time as the earliest conversation created inside it,
   // so creating new conversations inside an existing folder never inflates that folder's creation time.
   function computeFolderEarliestCreated(rows) {
@@ -159,8 +196,26 @@ const mgyDesktopConversationOrder = ((language) => {
     return earliestCreated;
   }
 
-  function buildFolderCreationBaseline(projectIds, rows, titleForId, isCloud = () => false) {
-    const earliestCreated = computeFolderEarliestCreated(rows);
+  function computeFolderEarliestCreatedFromListKeys(ids, listKeys) {
+    const earliestCreated = new Map();
+    if (listKeys && typeof listKeys === "object") {
+      const iter = Array.isArray(ids) && ids.length > 0 ? ids : Object.keys(listKeys);
+      for (const cid of iter) {
+        const lk = listKeys[cid];
+        const pid = lk?.projectId;
+        if (!pid) continue;
+        const created = typeof lk.createdMs === "number" ? lk.createdMs : -Infinity;
+        if (!Number.isFinite(created)) continue;
+        const prev = earliestCreated.get(pid);
+        if (prev === undefined || created < prev) {
+          earliestCreated.set(pid, created);
+        }
+      }
+    }
+    return earliestCreated;
+  }
+
+  function buildFolderCreationBaselineFromMap(projectIds, earliestCreated, titleForId, isCloud = () => false) {
     return [...projectIds].sort((a, b) => {
       const ca = !!isCloud(a);
       const cb = !!isCloud(b);
@@ -172,6 +227,10 @@ const mgyDesktopConversationOrder = ((language) => {
       if (cmp !== 0) return cmp;
       return a < b ? -1 : a > b ? 1 : 0;
     });
+  }
+
+  function buildFolderCreationBaseline(projectIds, rows, titleForId, isCloud = () => false) {
+    return buildFolderCreationBaselineFromMap(projectIds, computeFolderEarliestCreated(rows), titleForId, isCloud);
   }
 
   function notifyReactProjectsOrderSoon(nextOrder) {
@@ -236,9 +295,7 @@ const mgyDesktopConversationOrder = ((language) => {
   // Preserves existing folder order on upgrade, prepends any subsequently added new folders to the top,
   // immediately reflects live React drag reorders (before pk's microtask localStorage flush),
   // and keeps folders completely immune to conversation activity bumps unless manually dragged by the user.
-  function orderFoldersSticky(projectIds, rows, titleForId, isCloud = () => false, liveProjectsOrder = null) {
-    const cleanIds = dedupeStrings(projectIds);
-    if (cleanIds.length === 0) return [];
+  function orderFoldersStickyCore(cleanIds, baseline, hasSummaries, liveProjectsOrder = null) {
     if (Array.isArray(liveProjectsOrder) && liveProjectsOrder.length > 0 && !applyingRemote) {
       const liveClean = dedupeStrings(liveProjectsOrder);
       const liveSig = liveClean.join("|");
@@ -252,8 +309,6 @@ const mgyDesktopConversationOrder = ((language) => {
         folderOrderAnchored = true;
       }
     }
-    const baseline = buildFolderCreationBaseline(cleanIds, rows, titleForId, isCloud);
-    const hasSummaries = Array.isArray(rows) && rows.length > 0;
 
     if (hasSummaries) {
       if (!folderOrderAnchored) {
@@ -284,8 +339,30 @@ const mgyDesktopConversationOrder = ((language) => {
       .map((entry) => entry.id);
   }
 
+  function orderFoldersSticky(projectIds, rows, titleForId, isCloud = () => false, liveProjectsOrder = null) {
+    const cleanIds = dedupeStrings(projectIds);
+    if (cleanIds.length === 0) return [];
+    const baseline = buildFolderCreationBaseline(cleanIds, rows, titleForId, isCloud);
+    const hasSummaries = Array.isArray(rows) && rows.length > 0;
+    return orderFoldersStickyCore(cleanIds, baseline, hasSummaries, liveProjectsOrder);
+  }
+
+  function orderFoldersStickyFromListKeys(projectIds, ids, listKeys, titleForId, isCloud = () => false, liveProjectsOrder = null) {
+    const cleanIds = dedupeStrings(projectIds);
+    if (cleanIds.length === 0) return [];
+    const earliest = computeFolderEarliestCreatedFromListKeys(ids, listKeys);
+    const baseline = buildFolderCreationBaselineFromMap(cleanIds, earliest, titleForId, isCloud);
+    const hasSummaries = (Array.isArray(ids) && ids.length > 0) ||
+      (listKeys && typeof listKeys === "object" && Object.keys(listKeys).length > 0);
+    return orderFoldersStickyCore(cleanIds, baseline, hasSummaries, liveProjectsOrder);
+  }
+
   function sortFoldersByCreation(projectIds, rows, titleForId, isCloud = () => false) {
     return orderFoldersSticky(projectIds, rows, titleForId, isCloud);
+  }
+
+  function sortFoldersByCreationFromListKeys(projectIds, ids, listKeys, titleForId, isCloud = () => false) {
+    return orderFoldersStickyFromListKeys(projectIds, ids, listKeys, titleForId, isCloud);
   }
 
   function sortUnindexedFolders(items, scopedRows) {
@@ -297,6 +374,15 @@ const mgyDesktopConversationOrder = ((language) => {
         let minTs = Infinity;
         for (const cid of entry.items || []) {
           const t = creationTime(byCid.get(cid));
+          if (Number.isFinite(t) && t < minTs) minTs = t;
+        }
+        earliestByUri.set(entry.id, Number.isFinite(minTs) ? minTs : -Infinity);
+      }
+    } else if (scopedRows && typeof scopedRows === "object") {
+      for (const entry of items) {
+        let minTs = Infinity;
+        for (const cid of entry.items || []) {
+          const t = listKeyCreatedTime(scopedRows, cid);
           if (Number.isFinite(t) && t < minTs) minTs = t;
         }
         earliestByUri.set(entry.id, Number.isFinite(minTs) ? minTs : -Infinity);
@@ -1220,9 +1306,13 @@ const mgyDesktopConversationOrder = ((language) => {
     get lockFolderOrder() { return mode === "creation" || explicitFolderOrder || folderOrderAnchored; },
     creationTime,
     sortIDs,
+    sortIDsByListKeys,
     sortRows,
+    sortRowsByListKeys,
     sortFoldersByCreation,
+    sortFoldersByCreationFromListKeys,
     orderFoldersSticky,
+    orderFoldersStickyFromListKeys,
     sortUnindexedFolders,
     hasExplicitFolderOrder,
     control,
