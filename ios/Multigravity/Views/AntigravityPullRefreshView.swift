@@ -37,6 +37,8 @@ final class AntigravityRefreshControl: UIRefreshControl {
     private var lastSlotHeight: CGFloat = 0
     private var isUserDragging = false
     private var pendingRefreshOnRelease = false
+    private var needsEndRefreshingAfterDrag = false
+    private var lastEndRefreshingTime: CFTimeInterval = 0
     private var didFireThresholdHaptic = false
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
@@ -53,6 +55,11 @@ final class AntigravityRefreshControl: UIRefreshControl {
 
     var isHoldingRefresh: Bool {
         isRefreshing || pendingRefreshOnRelease || refreshTask != nil || overlayCanvas.isActiveCycle
+    }
+
+    /// True briefly right after `endRefreshing()` while UIKit animates `adjustedContentInset.top` back down.
+    var isRecentlyEnded: Bool {
+        lastEndRefreshingTime > 0 && (CACurrentMediaTime() - lastEndRefreshingTime) < 0.42
     }
 
     override init() {
@@ -111,8 +118,13 @@ final class AntigravityRefreshControl: UIRefreshControl {
             overlayCanvas.removeFromSuperview()
             container.insertSubview(overlayCanvas, aboveSubview: scrollView)
             hostView = container
-        } else if hostView !== container {
+        } else {
             hostView = container
+            if let svIdx = container.subviews.firstIndex(of: scrollView),
+               let cIdx = container.subviews.firstIndex(of: overlayCanvas),
+               cIdx < svIdx {
+                container.insertSubview(overlayCanvas, aboveSubview: scrollView)
+            }
         }
     }
 
@@ -122,6 +134,20 @@ final class AntigravityRefreshControl: UIRefreshControl {
         cancelAndReset()
         overlayCanvas.removeFromSuperview()
         hostView = nil
+    }
+
+    /// Preempts any finished or winding-down `.completing` exit so rapid consecutive pulls never stall.
+    private func preemptCompletingIfNeeded() {
+        guard refreshTask == nil, overlayCanvas.isCompleting else { return }
+        settleTask?.cancel()
+        settleTask = nil
+        pendingRefreshOnRelease = false
+        didFireThresholdHaptic = false
+        if isRefreshing && !isUserDragging {
+            lastEndRefreshingTime = CACurrentMediaTime()
+            super.endRefreshing()
+        }
+        overlayCanvas.resetToIdle()
     }
 
     /// Called on every scroll-offset / navBar-bounds update from `ListScrollMetricsBridge`.
@@ -135,12 +161,17 @@ final class AntigravityRefreshControl: UIRefreshControl {
             isUserDragging = false
             pendingRefreshOnRelease = false
             if !isRefreshing && refreshTask == nil {
+                settleTask?.cancel()
+                settleTask = nil
                 overlayCanvas.resetToIdle()
             } else {
                 overlayCanvas.isHidden = true
             }
             return
         }
+
+        // Auto-expire any stale `.completing` state before inspecting active cycle.
+        overlayCanvas.resetIfExitExpired()
 
         let wasDragging = isUserDragging
         isUserDragging = isDragging
@@ -156,27 +187,60 @@ final class AntigravityRefreshControl: UIRefreshControl {
             }
         }
 
+        // If the user starts pulling again while the previous exit is still winding down,
+        // immediately preempt `.completing` so consecutive pulls always respond instantaneously.
+        if isDragging && clampedPull > 4.0 && refreshTask == nil && overlayCanvas.isCompleting {
+            preemptCompletingIfNeeded()
+        }
+
         // Handle finger release detected via scroll state transition (fallback if pan callback didn't fire first).
         if wasDragging && !isDragging {
             handleDragEnded()
             if overlayCanvas.isActiveCycle {
+                overlayCanvas.isHidden = false
                 overlayCanvas.updateLiveSlotHeight(max(clampedSlotH, 68))
                 return
             }
         }
 
-        // While actively converging / refreshing / completing, keep tracking live slot height.
+        // While actively converging / refreshing / completing (with an active or unexpired animation),
+        // keep tracking live slot height and ensure visibility is restored after returning from a pushed view.
         if overlayCanvas.isActiveCycle {
+            if overlayCanvas.isHidden {
+                overlayCanvas.isHidden = false
+            }
             if clampedSlotH > 2 {
                 overlayCanvas.updateLiveSlotHeight(clampedSlotH)
             }
             return
         }
 
-        // Even if UIKit already flipped `isRefreshing = true` while the user's finger is still dragging
-        // past UIKit's ~130pt threshold, keep stretching the rainbow spring until they actually release!
+        // Flush any deferred `endRefreshing()` once the finger is up and no new refresh started.
+        if needsEndRefreshingAfterDrag && !isDragging && refreshTask == nil && !pendingRefreshOnRelease {
+            needsEndRefreshingAfterDrag = false
+            if isRefreshing {
+                lastEndRefreshingTime = CACurrentMediaTime()
+                super.endRefreshing()
+            }
+        }
+
+        // Self-heal stale UIKit `isRefreshing == true` if scroll is not dragging and no refresh task is active.
+        // Deferred by one main-queue turn so a same-runloop `.valueChanged` trigger always runs first.
         if isRefreshing && !isDragging && !pendingRefreshOnRelease && refreshTask == nil {
-            startConvergeAndRefresh()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                if self.isRefreshing
+                    && !self.isUserDragging
+                    && self.trackedScrollView?.isDragging != true
+                    && !self.pendingRefreshOnRelease
+                    && self.refreshTask == nil
+                    && !self.overlayCanvas.isActiveCycle {
+                    self.lastEndRefreshingTime = CACurrentMediaTime()
+                    self.endRefreshing()
+                    self.didFireThresholdHaptic = false
+                    self.overlayCanvas.resetToIdle()
+                }
+            }
             return
         }
 
@@ -205,7 +269,13 @@ final class AntigravityRefreshControl: UIRefreshControl {
 
     @objc private func handlePanGesture(_ gesture: UIPanGestureRecognizer) {
         switch gesture.state {
-        case .began, .changed:
+        case .began:
+            isUserDragging = true
+            overlayCanvas.resetIfExitExpired()
+            if refreshTask == nil && overlayCanvas.isCompleting {
+                preemptCompletingIfNeeded()
+            }
+        case .changed:
             isUserDragging = true
         case .ended, .cancelled, .failed:
             isUserDragging = false
@@ -216,13 +286,16 @@ final class AntigravityRefreshControl: UIRefreshControl {
     }
 
     private func handleDragEnded() {
+        overlayCanvas.resetIfExitExpired()
         guard refreshTask == nil, !overlayCanvas.isActiveCycle else { return }
 
         if pendingRefreshOnRelease {
             pendingRefreshOnRelease = false
+            needsEndRefreshingAfterDrag = false
             // If user dragged far back up before lifting finger, abort cleanly instead of refreshing.
             if lastPullDistance < pullThreshold * 0.55 {
                 if isRefreshing {
+                    lastEndRefreshingTime = CACurrentMediaTime()
                     super.endRefreshing()
                 }
                 didFireThresholdHaptic = false
@@ -234,10 +307,21 @@ final class AntigravityRefreshControl: UIRefreshControl {
 
         // User pulled past our spring threshold (90pt) and lifted their finger before UIKit's ~130pt trigger.
         if lastPullDistance >= pullThreshold {
+            needsEndRefreshingAfterDrag = false
             if !isRefreshing {
                 super.beginRefreshing()
             }
             startConvergeAndRefresh()
+            return
+        }
+
+        // If a previous refresh deferred `endRefreshing()` because the user dragged again, flush it now.
+        if needsEndRefreshingAfterDrag {
+            needsEndRefreshingAfterDrag = false
+            if isRefreshing {
+                lastEndRefreshingTime = CACurrentMediaTime()
+                super.endRefreshing()
+            }
         }
     }
 
@@ -248,17 +332,24 @@ final class AntigravityRefreshControl: UIRefreshControl {
         settleTask = nil
         isUserDragging = false
         pendingRefreshOnRelease = false
+        needsEndRefreshingAfterDrag = false
         didFireThresholdHaptic = false
         if isRefreshing {
+            lastEndRefreshingTime = CACurrentMediaTime()
             super.endRefreshing()
         }
         overlayCanvas.resetToIdle()
     }
 
     @objc private func handleValueChanged() {
+        overlayCanvas.resetIfExitExpired()
+        if refreshTask == nil && overlayCanvas.isCompleting {
+            preemptCompletingIfNeeded()
+        }
         guard refreshTask == nil, !overlayCanvas.isActiveCycle else { return }
         settleTask?.cancel()
         settleTask = nil
+        needsEndRefreshingAfterDrag = false
 
         // Do not snap back while the user's finger is still pulling the spring — wait for release!
         if isUserDragging || trackedScrollView?.isDragging == true {
@@ -279,6 +370,7 @@ final class AntigravityRefreshControl: UIRefreshControl {
         settleTask?.cancel()
         settleTask = nil
         pendingRefreshOnRelease = false
+        needsEndRefreshingAfterDrag = false
 
         if !didFireThresholdHaptic {
             didFireThresholdHaptic = true
@@ -319,15 +411,25 @@ final class AntigravityRefreshControl: UIRefreshControl {
     }
 
     private func finishRefreshingAndSettle() {
+        // Avoid calling UIKit `endRefreshing()` while the user is actively pulling downward on a new drag;
+        // defer until drag ends so UIKit never wedges its internal refresh inset state.
         if isRefreshing {
-            super.endRefreshing()
+            if isUserDragging && lastPullDistance > 4.0 {
+                needsEndRefreshingAfterDrag = true
+            } else {
+                needsEndRefreshingAfterDrag = false
+                lastEndRefreshingTime = CACurrentMediaTime()
+                super.endRefreshing()
+            }
         }
         settleTask?.cancel()
         settleTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 260_000_000)
+            try? await Task.sleep(nanoseconds: 220_000_000)
             guard let self, !Task.isCancelled else { return }
             self.settleTask = nil
-            if !self.isRefreshing && self.lastPullDistance <= 1.0 {
+            // Unconditionally clear `.completing` once no refresh is running — never gate on
+            // `lastPullDistance <= 1.0`, otherwise pulling again during this 220ms window deadlocks.
+            if self.refreshTask == nil && self.overlayCanvas.isCompleting {
                 self.didFireThresholdHaptic = false
                 self.overlayCanvas.resetToIdle()
             }
@@ -449,8 +551,25 @@ private final class AntigravityPullRefreshCanvasView: UIView {
         ),
     ]
 
+    var isCompleting: Bool {
+        phase == .completing
+    }
+
     var isActiveCycle: Bool {
-        phase == .converging || phase == .refreshing || phase == .completing
+        switch phase {
+        case .converging, .refreshing:
+            return true
+        case .completing:
+            return (CACurrentMediaTime() - phaseStartTime) < exitDuration + 0.04
+        case .idle, .pulling:
+            return false
+        }
+    }
+
+    func resetIfExitExpired() {
+        if phase == .completing && (CACurrentMediaTime() - phaseStartTime) >= exitDuration + 0.04 {
+            resetToIdle()
+        }
     }
 
     override init(frame: CGRect) {
@@ -603,8 +722,9 @@ private final class AntigravityPullRefreshCanvasView: UIView {
             break
 
         case .completing:
-            if (now - phaseStartTime) >= exitDuration + 0.16 {
-                stopDisplayLink()
+            if (now - phaseStartTime) >= exitDuration + 0.04 {
+                resetToIdle()
+                return
             }
         }
 

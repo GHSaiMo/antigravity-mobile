@@ -385,7 +385,7 @@ fun AntigravityPullToRefreshBox(
                 }
             }
             delay(80L)
-            if (!currentIsRefreshing) {
+            if (!currentIsRefreshing && !wasRefreshing && phase == AntigravityPullPhase.Completing) {
                 springPhysics.reset()
                 phase = AntigravityPullPhase.Idle
                 didFireThresholdHaptic = false

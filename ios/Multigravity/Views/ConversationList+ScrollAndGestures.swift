@@ -902,7 +902,7 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
                 let isNotRootTop = (nav != nil) && (nav!.viewControllers.count > 1) && (nav!.topViewController !== sv.agy_nearestViewController)
                 let suppressDisplay = isSearchActive || isNotRootTop
 
-                if !rc.isHoldingRefresh {
+                if !rc.isHoldingRefresh && !rc.isRecentlyEnded {
                     restingTopInset = sv.adjustedContentInset.top
                 }
 

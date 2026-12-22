@@ -1580,7 +1580,15 @@ function initPullToRefresh() {
   }
 
   listEl.addEventListener("touchstart", (e) => {
-    if (phase === "converging" || phase === "refreshing" || phase === "completing") return;
+    if (phase === "converging" || phase === "refreshing") return;
+    if (phase === "completing") {
+      if (!collapseTimer) return;
+      resetToIdle();
+    }
+    if (collapseTimer) {
+      clearTimeout(collapseTimer);
+      collapseTimer = 0;
+    }
     if (listEl.scrollTop <= 0) {
       startY = e.touches[0].clientY;
       isPulling = true;
