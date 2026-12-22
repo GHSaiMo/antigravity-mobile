@@ -1382,7 +1382,7 @@ func (p *Proxy) HandleStarCascade(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	writeAnnotationStarredInDir(p.resolveAntigravityHomeDir(), cid, starred)
+	writeAnnotationStarredInDir(p.resolveAnnotationWriteDirForCascade(cid), cid, starred)
 
 	p.SuppressDesktopFocus(AntiReflectionDuration)
 	p.invalidateAllTrajectories()

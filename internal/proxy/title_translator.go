@@ -1762,7 +1762,7 @@ func (p *Proxy) writeUpstreamConversationTitle(ctx context.Context, cascadeID, t
 	}
 	setCachedCascadeTitle(cascadeID, title)
 	p.SuppressDesktopFocus(AntiReflectionDuration)
-	writeAnnotationTitleInDir(p.resolveAntigravityHomeDir(), cascadeID, title)
+	writeAnnotationTitleInDir(p.resolveAnnotationWriteDirForCascade(cascadeID), cascadeID, title)
 	if port, _ := p.ActiveUpstream(); port > 0 {
 		p.summariesHub.PatchEntryTitle(port, cascadeID, title)
 	}

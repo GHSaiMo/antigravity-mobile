@@ -633,48 +633,6 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 		}
 
 		title := strings.TrimSpace(payload.Annotations.Title)
-		agHomeDir := p.resolveAntigravityHomeDir()
-		if title != "" && title != "未命名会话" {
-			for _, cid := range activeIDs {
-				if cid != "" {
-					setCachedCascadeTitle(cid, title)
-					writeAnnotationTitleInDir(agHomeDir, cid, title)
-					p.MarkConversationTitleUserEdited(cid, title)
-				}
-			}
-		}
-
-		if payload.Annotations.Pinned != nil {
-			for _, cid := range activeIDs {
-				if cid != "" {
-					writeAnnotationPinnedInDir(agHomeDir, cid, *payload.Annotations.Pinned)
-				}
-			}
-			p.SyncPinnedConversationFromAnnotation(activeIDs, *payload.Annotations.Pinned)
-			p.invalidateAllTrajectories()
-		}
-
-		if payload.Annotations.Archived != nil {
-			for _, cid := range activeIDs {
-				if cid != "" {
-					writeAnnotationArchivedInDir(agHomeDir, cid, *payload.Annotations.Archived)
-					if *payload.Annotations.Archived {
-						p.notifyCascadeAlertCleared(cid, "archived", "COMPLETED")
-					}
-				}
-			}
-			p.invalidateAllTrajectories()
-		}
-
-		if payload.Annotations.Starred != nil {
-			for _, cid := range activeIDs {
-				if cid != "" {
-					writeAnnotationStarredInDir(agHomeDir, cid, *payload.Annotations.Starred)
-				}
-			}
-			p.invalidateAllTrajectories()
-		}
-
 		var pendingPermPreset *string
 		if rawPermPreset != nil {
 			v := strings.TrimSpace(*rawPermPreset)
@@ -683,6 +641,9 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 
 		var effectiveReadViewTime time.Time
 		isTitleMutation := title != "" && title != "未命名会话"
+		isPinnedMutation := payload.Annotations.Pinned != nil
+		isArchivedMutation := payload.Annotations.Archived != nil
+		isStarredMutation := payload.Annotations.Starred != nil
 		isReadStateMutation := payload.Annotations.MarkedAsUnread != nil || strings.TrimSpace(payload.Annotations.LastUserViewTime) != ""
 		isProjectIDMutation := false
 		var canonicalProjectID string
@@ -774,7 +735,7 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 		fwdReq.URL.RawPath = ""
 		fwdReq.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 		fwdReq.ContentLength = int64(len(bodyBytes))
-		if pendingPermPreset != nil || isReadStateMutation || isTitleMutation || isProjectIDMutation {
+		if pendingPermPreset != nil || isReadStateMutation || isTitleMutation || isPinnedMutation || isArchivedMutation || isStarredMutation || isProjectIDMutation {
 			rw := newBufferedResponseWriter()
 			defer rw.release()
 			rp.ServeHTTP(rw, fwdReq)
@@ -789,7 +750,7 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 					upPreset := upstreamPresetForCanonicalMode(*pendingPermPreset)
 					for _, cid := range activeIDs {
 						if cid != "" {
-							writeAnnotationPermissionPresetInDir(agHomeDir, cid, upPreset)
+							writeAnnotationPermissionPresetInDir(p.resolveAnnotationWriteDirForCascade(cid), cid, upPreset)
 							ObserveUpstreamCascadePermissionPreset(cid, upPreset)
 							stripCachedCascadePermissionConfig(cid)
 							ClearTrajectoryCache(cid)
@@ -803,9 +764,37 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 						if cid == "" {
 							continue
 						}
+						setCachedCascadeTitle(cid, title)
+						writeAnnotationTitleInDir(p.resolveAnnotationWriteDirForCascade(cid), cid, title)
+						p.MarkConversationTitleUserEdited(cid, title)
 						p.summariesHub.PatchEntryTitle(port, cid, title)
 						MarkCascadeMutated(cid, 4*time.Second)
 						invalidateAnnotationCache(cid)
+					}
+				}
+				if isPinnedMutation {
+					for _, cid := range activeIDs {
+						if cid != "" {
+							writeAnnotationPinnedInDir(p.resolveAnnotationWriteDirForCascade(cid), cid, *payload.Annotations.Pinned)
+						}
+					}
+					p.SyncPinnedConversationFromAnnotation(activeIDs, *payload.Annotations.Pinned)
+				}
+				if isArchivedMutation {
+					for _, cid := range activeIDs {
+						if cid != "" {
+							writeAnnotationArchivedInDir(p.resolveAnnotationWriteDirForCascade(cid), cid, *payload.Annotations.Archived)
+							if *payload.Annotations.Archived {
+								p.notifyCascadeAlertCleared(cid, "archived", "COMPLETED")
+							}
+						}
+					}
+				}
+				if isStarredMutation {
+					for _, cid := range activeIDs {
+						if cid != "" {
+							writeAnnotationStarredInDir(p.resolveAnnotationWriteDirForCascade(cid), cid, *payload.Annotations.Starred)
+						}
 					}
 				}
 				if isReadStateMutation {
@@ -847,7 +836,7 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 					}
 				}
 				p.invalidateAllTrajectories()
-				if isReadStateMutation || isTitleMutation || isProjectIDMutation {
+				if isReadStateMutation || isTitleMutation || isPinnedMutation || isArchivedMutation || isStarredMutation || isProjectIDMutation {
 					p.notifyEnrichedListChanged()
 				}
 			}
@@ -899,8 +888,6 @@ func (p *Proxy) HandleArchiveCascade(w http.ResponseWriter, r *http.Request) {
 		archived = *req.Archived
 	}
 
-	writeAnnotationArchivedInDir(p.resolveAntigravityHomeDir(), cascadeID, archived)
-
 	if port, _ := p.ActiveUpstream(); port > 0 {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
@@ -918,6 +905,8 @@ func (p *Proxy) HandleArchiveCascade(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+
+	writeAnnotationArchivedInDir(p.resolveAnnotationWriteDirForCascade(cascadeID), cascadeID, archived)
 
 	p.SuppressDesktopFocus(AntiReflectionDuration)
 	p.invalidateAllTrajectories()

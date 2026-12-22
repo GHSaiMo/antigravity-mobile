@@ -1116,12 +1116,36 @@ func readAnnotationFieldsInDirs(candidates []string, cascadeID string) annotatio
 	defaultTrajCache.annotationFieldsCacheMu.RUnlock()
 
 	filename := cascadeID + ".pbtxt"
-	targetPath := ""
+	var matchedBases []string
 	for _, base := range candidates {
 		annDir := filepath.Join(base, "annotations")
 		if annotationFileExistsInDir(annDir, filename) {
-			targetPath = filepath.Join(annDir, filename)
-			break
+			matchedBases = append(matchedBases, base)
+		}
+	}
+	targetPath := ""
+	if len(matchedBases) == 1 {
+		targetPath = filepath.Join(matchedBases[0], "annotations", filename)
+	} else if len(matchedBases) > 1 {
+		// When duplicate annotations/<id>.pbtxt files exist across candidate data dirs
+		// (for example a stale file in ~/.gemini/antigravity/annotations while the real
+		// .db lives under ~/.gemini/antigravity-cli/conversations), prefer the directory
+		// that holds conversations/<id>.{db,pb}.
+		for _, base := range matchedBases {
+			convDir := filepath.Join(base, "conversations")
+			if ids, ok := loadCachedDiskConvIDs(convDir); ok {
+				if _, exists := ids[cascadeID]; exists {
+					targetPath = filepath.Join(base, "annotations", filename)
+					break
+				}
+			}
+			if hasBackingConversationFileOnDisk(convDir, cascadeID) {
+				targetPath = filepath.Join(base, "annotations", filename)
+				break
+			}
+		}
+		if targetPath == "" {
+			targetPath = filepath.Join(matchedBases[0], "annotations", filename)
 		}
 	}
 

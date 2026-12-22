@@ -483,6 +483,31 @@ func (p *Proxy) resolveAntigravityHomeDir() string {
 	return p.resolveAntigravityHomeDirForHome(home)
 }
 
+// resolveAnnotationWriteDirForCascade picks the Antigravity data directory that owns cascadeID
+// when writing annotations/<cascadeID>.pbtxt:
+//  1. First candidate containing conversations/<cascadeID>.{db,pb};
+//  2. Otherwise, first candidate containing annotations/<cascadeID>.pbtxt or brain/<cascadeID>;
+//  3. Otherwise, the proxy's primary Antigravity data directory.
+func (p *Proxy) resolveAnnotationWriteDirForCascade(cascadeID string) string {
+	if cascadeID != "" && cascadeIDRe.MatchString(cascadeID) {
+		candidates := p.antigravityHomeCandidatesFresh()
+		for _, base := range candidates {
+			if hasBackingConversationFileOnDisk(filepath.Join(base, "conversations"), cascadeID) {
+				return base
+			}
+		}
+		for _, base := range candidates {
+			if fi, err := os.Stat(filepath.Join(base, "annotations", cascadeID+".pbtxt")); err == nil && !fi.IsDir() {
+				return base
+			}
+			if _, err := os.Stat(filepath.Join(base, "brain", cascadeID)); err == nil {
+				return base
+			}
+		}
+	}
+	return p.resolveAntigravityHomeDir()
+}
+
 func findExistingAntigravitySubPathInDirs(candidates []string, elems ...string) string {
 	for _, base := range candidates {
 		parts := make([]string, 0, 1+len(elems))

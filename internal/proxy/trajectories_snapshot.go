@@ -965,16 +965,17 @@ func isRawSummaryFresher(candidate, existing json.RawMessage) bool {
 	return false
 }
 
-// preserveRicherStreamFields copies streaming-only fields (backgroundTaskCount, notFullyIdle)
-// and any strictly newer annotations.lastUserViewTime from existing onto candidate when
-// candidate replaces existing on an equal-step annotation refresh.
+// preserveRicherStreamFields copies streaming-only fields (backgroundTaskCount, notFullyIdle),
+// any strictly newer annotations.lastUserViewTime, and any existing custom annotations.title
+// missing on candidate when candidate replaces existing on an equal-step annotation refresh.
 func preserveRicherStreamFields(candidate, existing json.RawMessage) json.RawMessage {
 	if len(candidate) == 0 || len(existing) == 0 {
 		return candidate
 	}
 	hasStreamFields := bytes.Contains(existing, []byte(`"backgroundTaskCount"`)) || bytes.Contains(existing, []byte(`"notFullyIdle"`))
 	hasExistingView := bytes.Contains(existing, []byte(`"lastUserViewTime"`))
-	if !hasStreamFields && !hasExistingView {
+	hasExistingTitle := bytes.Contains(existing, []byte(`"annotations"`)) && bytes.Contains(existing, []byte(`"title"`))
+	if !hasStreamFields && !hasExistingView && !hasExistingTitle {
 		return candidate
 	}
 	var candMap, curMap map[string]interface{}
@@ -1000,6 +1001,21 @@ func preserveRicherStreamFields(candidate, existing json.RawMessage) json.RawMes
 		}
 	}
 	if curAnn, ok := curMap["annotations"].(map[string]interface{}); ok && curAnn != nil {
+		if curTitle, _ := curAnn["title"].(string); strings.TrimSpace(curTitle) != "" && strings.TrimSpace(curTitle) != "未命名会话" {
+			candAnn, _ := candMap["annotations"].(map[string]interface{})
+			candTitle := ""
+			if candAnn != nil {
+				candTitle, _ = candAnn["title"].(string)
+			}
+			if strings.TrimSpace(candTitle) == "" || strings.TrimSpace(candTitle) == "未命名会话" {
+				if candAnn == nil {
+					candAnn = make(map[string]interface{})
+				}
+				candAnn["title"] = curTitle
+				candMap["annotations"] = candAnn
+				changed = true
+			}
+		}
 		if curViewStr, _ := curAnn["lastUserViewTime"].(string); strings.TrimSpace(curViewStr) != "" {
 			if curView, err := parseTime(curViewStr); err == nil && !curView.IsZero() {
 				candAnn, _ := candMap["annotations"].(map[string]interface{})
@@ -1596,11 +1612,7 @@ func (p *Proxy) sweepDeletedZombiesFromSnapshot(port int, token string) (*allTra
 	if p == nil || port == 0 {
 		return nil, false
 	}
-	convDir := findExistingAntigravitySubPathInDirs(p.antigravityHomeCandidates(), "conversations")
-	if convDir == "" {
-		return nil, false
-	}
-	if _, ok := loadCachedDiskConvIDs(convDir); !ok {
+	if len(loadExistingDiskConvDirs(p.antigravityHomeCandidates())) == 0 {
 		return nil, false
 	}
 

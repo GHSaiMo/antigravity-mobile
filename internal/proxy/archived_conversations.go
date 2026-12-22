@@ -206,15 +206,14 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 		}
 	}
 
-	// Pre-check disk conversation IDs once if available so zombie filtering stays O(1) per entry.
-	var diskConvIDs map[string]struct{}
-	if convDir := p.resolveAntigravitySubPath("conversations"); convDir != "" {
-		if ids, ok := loadCachedDiskConvIDs(convDir); ok && len(ids) > 0 {
-			for id := range entries {
-				if _, exists := ids[id]; exists {
-					diskConvIDs = ids
-					break
-				}
+	// Pre-check disk conversation IDs across all candidate data dirs so zombie filtering stays O(1) per entry.
+	loadedConvDirs := loadExistingDiskConvDirs(p.antigravityHomeCandidates())
+	hasMatchedDiskConv := false
+	if len(loadedConvDirs) > 0 {
+		for id := range entries {
+			if diskConvDirsContain(loadedConvDirs, id) {
+				hasMatchedDiskConv = true
+				break
 			}
 		}
 	}
@@ -275,12 +274,16 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 		// Skip half-deleted zombies matching filterDeletedZombieSummaries invariants.
 		// Cloud and opted-in Remote Control conversations do not have local conversations/<id>.db files and must never be treated as zombies.
 		isRemote := probe.Cloud || p.IsCloudCascade(id) || p.IsRemoteControlCascade(id)
-		if diskConvIDs != nil && !isRemote {
-			if _, onDisk := diskConvIDs[id]; !onDisk && cascadeIDRe.MatchString(id) && probe.StepCount > 0 && probe.Status != "CASCADE_RUN_STATUS_RUNNING" {
+		if hasMatchedDiskConv && !isRemote {
+			if !diskConvDirsContain(loadedConvDirs, id) && cascadeIDRe.MatchString(id) && probe.StepCount > 0 && probe.Status != "CASCADE_RUN_STATUS_RUNNING" {
 				tsStr := firstNonEmpty(probe.LastModified, probe.CreatedTime)
 				if tsStr != "" {
 					if modT, perr := parseTime(tsStr); perr == nil && now.Sub(modT) > deletedZombieGracePeriod {
-						continue
+						if existsNow, hitDir := hasBackingConversationInAnyDir(loadedConvDirs, id); existsNow {
+							invalidateCachedDiskConvIDs(hitDir)
+						} else {
+							continue
+						}
 					}
 				}
 			}

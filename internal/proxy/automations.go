@@ -1768,13 +1768,8 @@ func (p *Proxy) annotateAutomationEventsConversationExists(ctx context.Context, 
 		return
 	}
 
-	var agDir string
-	var diskConvIDs map[string]struct{}
-	var hasDiskConvDir bool
-	if convDir := p.resolveAntigravitySubPath("conversations"); convDir != "" {
-		agDir = filepath.Dir(convDir)
-		diskConvIDs, hasDiskConvDir = loadCachedDiskConvIDs(convDir)
-	}
+	loadedConvDirs := loadExistingDiskConvDirs(p.antigravityHomeCandidates())
+	hasDiskConvDir := len(loadedConvDirs) > 0
 
 	var idx *allTrajectoriesParsed
 	if port > 0 && p != nil && p.mediumClient != nil {
@@ -1784,9 +1779,9 @@ func (p *Proxy) annotateAutomationEventsConversationExists(ctx context.Context, 
 	}
 
 	upstreamMatchesDisk := false
-	if idx != nil && hasDiskConvDir && len(diskConvIDs) > 0 {
+	if idx != nil && hasDiskConvDir {
 		for id := range idx.sigByID {
-			if _, ok := diskConvIDs[id]; ok {
+			if diskConvDirsContain(loadedConvDirs, id) {
 				upstreamMatchesDisk = true
 				break
 			}
@@ -1839,7 +1834,13 @@ func (p *Proxy) annotateAutomationEventsConversationExists(ctx context.Context, 
 
 		// 2. Persisted conversation file (.db / .pb) still exists on disk.
 		if hasDiskConvDir {
-			if _, ok := diskConvIDs[cid]; ok {
+			if diskConvDirsContain(loadedConvDirs, cid) {
+				exists := true
+				events[i].ConversationExists = &exists
+				continue
+			}
+			if existsNow, hitDir := hasBackingConversationInAnyDir(loadedConvDirs, cid); existsNow {
+				invalidateCachedDiskConvIDs(hitDir)
 				exists := true
 				events[i].ConversationExists = &exists
 				continue
@@ -1859,14 +1860,15 @@ func (p *Proxy) annotateAutomationEventsConversationExists(ctx context.Context, 
 			}
 
 			// Present in upstream memory but absent from disk. Keep true if disk isn't
-			// authoritative for this upstream (unless delete residue exists), or if the
+			// authoritative for this upstream (unless brain/<id> delete residue exists), or if the
 			// session is actively running, empty draft, or within the grace window.
 			diskAuthoritative := hasDiskConvDir && upstreamMatchesDisk
-			if hasDiskConvDir && !upstreamMatchesDisk && agDir != "" {
-				if _, err := os.Stat(filepath.Join(agDir, "brain", cid)); err == nil {
-					diskAuthoritative = true
-				} else if _, err := os.Stat(filepath.Join(agDir, "annotations", cid+".pbtxt")); err == nil {
-					diskAuthoritative = true
+			if hasDiskConvDir && !upstreamMatchesDisk {
+				for _, d := range loadedConvDirs {
+					if _, err := os.Stat(filepath.Join(d.agDir, "brain", cid)); err == nil {
+						diskAuthoritative = true
+						break
+					}
 				}
 			}
 			if !diskAuthoritative || live.Status == "CASCADE_RUN_STATUS_RUNNING" || live.StepCount <= 0 {

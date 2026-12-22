@@ -999,7 +999,7 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 	}
 
 	// Mirror into Desktop's .pbtxt annotation file & clear stale cached toolConfigs.
-	writeAnnotationPermissionPresetInDir(p.resolveAntigravityHomeDir(), cid, upPreset)
+	writeAnnotationPermissionPresetInDir(p.resolveAnnotationWriteDirForCascade(cid), cid, upPreset)
 	ObserveUpstreamCascadePermissionPreset(cid, upPreset)
 	stripCachedCascadePermissionConfig(cid)
 	ClearTrajectoryCache(cid)

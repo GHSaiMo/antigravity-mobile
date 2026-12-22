@@ -309,7 +309,7 @@ func (p *Proxy) setCascadePermissionPresetInternal(ctx context.Context, cascadeI
 	if status >= 400 {
 		return errors.New(extractConnectErrorMessage(rawBody, fmt.Sprintf("upstream returned HTTP %d", status)))
 	}
-	writeAnnotationPermissionPresetInDir(p.resolveAntigravityHomeDir(), cid, upPreset)
+	writeAnnotationPermissionPresetInDir(p.resolveAnnotationWriteDirForCascade(cid), cid, upPreset)
 	ObserveUpstreamCascadePermissionPreset(cid, upPreset)
 	stripCachedCascadePermissionConfig(cid)
 	ClearTrajectoryCache(cid)

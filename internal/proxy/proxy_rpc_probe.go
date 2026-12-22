@@ -431,22 +431,38 @@ const deletedZombieGracePeriod = 10 * time.Second
 // not empty" after already removing conversations/<id>.db and conversation_summaries.db).
 //
 // Safety invariants to prevent false positives in tests, non-default app_data_dir setups,
-// or brand-new conversations:
-//   - Only activates when ~/.gemini/antigravity/conversations exists and at least one
-//     entry in summaries is backed by a .db/.pb file there (or the missing entry itself
-//     still has a brain/<id> or annotations/<id>.pbtxt residue under ~/.gemini/antigravity).
+// dual Desktop+CLI installations, or brand-new conversations:
+//   - Scans all existing candidate conversations/ directories (e.g. both ~/.gemini/antigravity
+//     and ~/.gemini/antigravity-cli) so a session backed by any candidate store is never evicted.
+//   - Only activates when at least one entry in summaries is backed by a .db/.pb file in the
+//     scanned conversations/ directories, or when a missing entry still has a brain/<id> residue
+//     directory there. Local annotations/<id>.pbtxt files are NOT treated as deletion residue on
+//     their own because Multigravity itself writes them on rename/pin/star/archive.
 //   - Never filters 0-step drafts, currently running sessions, or sessions modified within
 //     deletedZombieGracePeriod.
+type diskConvIDsCacheEntry struct {
+	modNano int64
+	at      time.Time
+	ids     map[string]struct{}
+}
+
+type loadedDiskConvDir struct {
+	convDir string
+	agDir   string
+	ids     map[string]struct{}
+}
+
 var (
-	diskConvIDsMu      sync.RWMutex
-	diskConvIDsDir     string
-	diskConvIDsModNano int64
-	diskConvIDsAt      time.Time
-	diskConvIDsMap     map[string]struct{}
+	diskConvIDsMu    sync.RWMutex
+	diskConvIDsCache = make(map[string]diskConvIDsCacheEntry)
 )
 
 func loadCachedDiskConvIDs(convDir string) (map[string]struct{}, bool) {
-	dirFi, err := os.Stat(convDir)
+	if strings.TrimSpace(convDir) == "" {
+		return nil, false
+	}
+	cleanDir := filepath.Clean(convDir)
+	dirFi, err := os.Stat(cleanDir)
 	if err != nil || !dirFi.IsDir() {
 		return nil, false
 	}
@@ -454,14 +470,14 @@ func loadCachedDiskConvIDs(convDir string) (map[string]struct{}, bool) {
 	now := time.Now()
 
 	diskConvIDsMu.RLock()
-	if diskConvIDsMap != nil && diskConvIDsDir == convDir && diskConvIDsModNano == modNano && now.Sub(diskConvIDsAt) < 3*time.Second {
-		m := diskConvIDsMap
+	if ent, ok := diskConvIDsCache[cleanDir]; ok && ent.ids != nil && ent.modNano == modNano && now.Sub(ent.at) < 3*time.Second {
+		m := ent.ids
 		diskConvIDsMu.RUnlock()
 		return m, true
 	}
 	diskConvIDsMu.RUnlock()
 
-	entries, err := os.ReadDir(convDir)
+	entries, err := os.ReadDir(cleanDir)
 	if err != nil {
 		return nil, false
 	}
@@ -479,10 +495,21 @@ func loadCachedDiskConvIDs(convDir string) (map[string]struct{}, bool) {
 	}
 
 	diskConvIDsMu.Lock()
-	diskConvIDsDir = convDir
-	diskConvIDsModNano = modNano
-	diskConvIDsAt = now
-	diskConvIDsMap = ids
+	if len(diskConvIDsCache) >= 16 {
+		for k, v := range diskConvIDsCache {
+			if now.Sub(v.at) >= 3*time.Second {
+				delete(diskConvIDsCache, k)
+			}
+		}
+		if len(diskConvIDsCache) >= 16 {
+			clear(diskConvIDsCache)
+		}
+	}
+	diskConvIDsCache[cleanDir] = diskConvIDsCacheEntry{
+		modNano: modNano,
+		at:      now,
+		ids:     ids,
+	}
 	diskConvIDsMu.Unlock()
 	return ids, true
 }
@@ -517,12 +544,70 @@ func areAllCloudSandboxHomeURIs(uris []string) bool {
 
 func invalidateCachedDiskConvIDs(convDir string) {
 	diskConvIDsMu.Lock()
-	if convDir == "" || diskConvIDsDir == convDir {
-		diskConvIDsMap = nil
-		diskConvIDsModNano = 0
-		diskConvIDsAt = time.Time{}
+	if strings.TrimSpace(convDir) == "" {
+		clear(diskConvIDsCache)
+	} else {
+		delete(diskConvIDsCache, filepath.Clean(convDir))
 	}
 	diskConvIDsMu.Unlock()
+}
+
+func existingAntigravityConvDirs(candidates []string) []string {
+	if len(candidates) == 0 {
+		return nil
+	}
+	var out []string
+	seen := make(map[string]struct{}, len(candidates))
+	for _, base := range candidates {
+		if strings.TrimSpace(base) == "" {
+			continue
+		}
+		convDir := filepath.Clean(filepath.Join(base, "conversations"))
+		if _, dup := seen[convDir]; dup {
+			continue
+		}
+		if fi, err := os.Stat(convDir); err == nil && fi.IsDir() {
+			seen[convDir] = struct{}{}
+			out = append(out, convDir)
+		}
+	}
+	return out
+}
+
+func loadExistingDiskConvDirs(candidates []string) []loadedDiskConvDir {
+	convDirs := existingAntigravityConvDirs(candidates)
+	if len(convDirs) == 0 {
+		return nil
+	}
+	loaded := make([]loadedDiskConvDir, 0, len(convDirs))
+	for _, convDir := range convDirs {
+		if ids, ok := loadCachedDiskConvIDs(convDir); ok {
+			loaded = append(loaded, loadedDiskConvDir{
+				convDir: convDir,
+				agDir:   filepath.Dir(convDir),
+				ids:     ids,
+			})
+		}
+	}
+	return loaded
+}
+
+func diskConvDirsContain(dirs []loadedDiskConvDir, id string) bool {
+	for _, d := range dirs {
+		if _, ok := d.ids[id]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func hasBackingConversationInAnyDir(dirs []loadedDiskConvDir, id string) (bool, string) {
+	for _, d := range dirs {
+		if hasBackingConversationFileOnDisk(d.convDir, id) {
+			return true, d.convDir
+		}
+	}
+	return false, ""
 }
 
 func hasBackingConversationFileOnDisk(convDir, id string) bool {
@@ -542,8 +627,8 @@ func (p *Proxy) filterDeletedZombieSummaries(summaries map[string]map[string]int
 	if len(summaries) == 0 {
 		return nil
 	}
-	convDir := findExistingAntigravitySubPathInDirs(p.antigravityHomeCandidates(), "conversations")
-	if convDir == "" {
+	convDirs := existingAntigravityConvDirs(p.antigravityHomeCandidates())
+	if len(convDirs) == 0 {
 		return nil
 	}
 	var protectedCloud map[string]map[string]interface{}
@@ -558,7 +643,7 @@ func (p *Proxy) filterDeletedZombieSummaries(summaries map[string]map[string]int
 			}
 		}
 	}
-	removed := filterDeletedZombieSummariesForDir(summaries, convDir)
+	removed := filterDeletedZombieSummariesForDirs(summaries, convDirs)
 	for id, s := range protectedCloud {
 		summaries[id] = s
 	}
@@ -566,25 +651,50 @@ func (p *Proxy) filterDeletedZombieSummaries(summaries map[string]map[string]int
 }
 
 func filterDeletedZombieSummaries(summaries map[string]map[string]interface{}) []string {
-	return filterDeletedZombieSummariesForDir(summaries, resolveAntigravitySubPath("conversations"))
+	convDirs := existingAntigravityConvDirs(antigravityHomeCandidates())
+	if len(convDirs) == 0 {
+		return nil
+	}
+	return filterDeletedZombieSummariesForDirs(summaries, convDirs)
 }
 
 func filterDeletedZombieSummariesForDir(summaries map[string]map[string]interface{}, convDir string) []string {
-	if len(summaries) == 0 {
-		return nil
-	}
 	if convDir == "" {
 		return nil
 	}
-	agDir := filepath.Dir(convDir)
-	diskConvIDs, ok := loadCachedDiskConvIDs(convDir)
-	if !ok {
+	return filterDeletedZombieSummariesForDirs(summaries, []string{convDir})
+}
+
+func filterDeletedZombieSummariesForDirs(summaries map[string]map[string]interface{}, convDirs []string) []string {
+	if len(summaries) == 0 || len(convDirs) == 0 {
+		return nil
+	}
+	loadedDirs := make([]loadedDiskConvDir, 0, len(convDirs))
+	seen := make(map[string]struct{}, len(convDirs))
+	for _, convDir := range convDirs {
+		if strings.TrimSpace(convDir) == "" {
+			continue
+		}
+		cleanDir := filepath.Clean(convDir)
+		if _, dup := seen[cleanDir]; dup {
+			continue
+		}
+		if ids, ok := loadCachedDiskConvIDs(cleanDir); ok {
+			seen[cleanDir] = struct{}{}
+			loadedDirs = append(loadedDirs, loadedDiskConvDir{
+				convDir: cleanDir,
+				agDir:   filepath.Dir(cleanDir),
+				ids:     ids,
+			})
+		}
+	}
+	if len(loadedDirs) == 0 {
 		return nil
 	}
 
 	matchedOnDisk := false
 	for id := range summaries {
-		if _, ok := diskConvIDs[id]; ok {
+		if diskConvDirsContain(loadedDirs, id) {
 			matchedOnDisk = true
 			break
 		}
@@ -592,12 +702,12 @@ func filterDeletedZombieSummariesForDir(summaries map[string]map[string]interfac
 
 	now := time.Now()
 	var removed []string
-	diskCacheStale := false
+	var staleDirs map[string]struct{}
 	for id, s := range summaries {
 		if isCloudSummaryMap(s) {
 			continue
 		}
-		if _, ok := diskConvIDs[id]; ok {
+		if diskConvDirsContain(loadedDirs, id) {
 			continue
 		}
 		if !cascadeIDRe.MatchString(id) || s == nil {
@@ -622,21 +732,26 @@ func filterDeletedZombieSummariesForDir(summaries map[string]map[string]interfac
 			continue
 		}
 
-		// Re-verify directly via os.Stat before evicting so a warm 3s directory-listing cache
-		// (or coarse filesystem mtime granularity) can never false-evict a newly created session.
-		if hasBackingConversationFileOnDisk(convDir, id) {
-			diskCacheStale = true
+		// Re-verify directly via os.Stat across all candidate directories before evicting so a
+		// warm 3s directory-listing cache (or coarse filesystem mtime granularity) can never
+		// false-evict a newly created session.
+		if existsNow, hitDir := hasBackingConversationInAnyDir(loadedDirs, id); existsNow {
+			if staleDirs == nil {
+				staleDirs = make(map[string]struct{})
+			}
+			staleDirs[hitDir] = struct{}{}
 			continue
 		}
 
 		if !matchedOnDisk {
-			hasResidue := false
-			if _, serr := os.Stat(filepath.Join(agDir, "brain", id)); serr == nil {
-				hasResidue = true
-			} else if _, serr := os.Stat(filepath.Join(agDir, "annotations", id+".pbtxt")); serr == nil {
-				hasResidue = true
+			hasBrainResidue := false
+			for _, d := range loadedDirs {
+				if _, serr := os.Stat(filepath.Join(d.agDir, "brain", id)); serr == nil {
+					hasBrainResidue = true
+					break
+				}
 			}
-			if !hasResidue {
+			if !hasBrainResidue {
 				continue
 			}
 		}
@@ -644,8 +759,8 @@ func filterDeletedZombieSummariesForDir(summaries map[string]map[string]interfac
 		delete(summaries, id)
 		removed = append(removed, id)
 	}
-	if diskCacheStale {
-		invalidateCachedDiskConvIDs(convDir)
+	for dir := range staleDirs {
+		invalidateCachedDiskConvIDs(dir)
 	}
 	return removed
 }

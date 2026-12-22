@@ -615,9 +615,7 @@ func TestExternalDelete_EventsSweepPushesRemovalWhenZombieAgesPastGracePeriod(t 
 		t.Fatalf("write zombie .db: %v", err)
 	}
 	// Reset disk cache so the new temp dir is read fresh.
-	diskConvIDsMu.Lock()
-	diskConvIDsMap = nil
-	diskConvIDsMu.Unlock()
+	invalidateCachedDiskConvIDs("")
 
 	oldTime := time.Now().Add(-2 * time.Minute).UTC().Format(time.RFC3339)
 	seedYellowEnrichmentForTest(t, zombieID, 4, oldTime)
@@ -675,9 +673,7 @@ func TestExternalDelete_EventsSweepPushesRemovalWhenZombieAgesPastGracePeriod(t 
 	if err := os.Remove(zombieDB); err != nil {
 		t.Fatalf("remove zombie .db: %v", err)
 	}
-	diskConvIDsMu.Lock()
-	diskConvIDsMap = nil
-	diskConvIDsMu.Unlock()
+	invalidateCachedDiskConvIDs("")
 
 	// 3. Events detector tick sweeps the aged zombie and pushes summaries_delta removal automatically.
 	p.checkEventsOnce(context.Background())
