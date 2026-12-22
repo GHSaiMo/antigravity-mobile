@@ -179,6 +179,7 @@ class GatewayProfileStore private constructor(
                     gatewayBaseUrl = prefs.gatewayBaseUrl,
                     primaryCloudUrl = prefs.primaryCloudUrl,
                     lanServerUrl = prefs.lanServerUrl,
+                    lanServerUrlPinned = prefs.lanServerUrlPinned,
                     relayServerUrl = prefs.relayServerUrl,
                     customServerUrl = prefs.customServerUrl,
                     e2eeRequiredHosts = emptyList()
@@ -370,6 +371,7 @@ class GatewayProfileStore private constructor(
                     platform = platform?.takeIf { it.isNotBlank() } ?: existing.platform,
                     displayName = nextName,
                     lanServerUrl = cleanLan ?: existing.lanServerUrl,
+                    lanServerUrlPinned = if (cleanLan != null) false else existing.lanServerUrlPinned,
                     relayServerUrl = cleanRelay ?: existing.relayServerUrl,
                     primaryCloudUrl = if (cleanCloud != null && !ConnectionManager.isLanHost(ConnectionManager.extractHost(cleanCloud))) cleanCloud else existing.primaryCloudUrl,
                     customServerUrl = cleanCustom ?: existing.customServerUrl,
@@ -452,6 +454,7 @@ class GatewayProfileStore private constructor(
                 gatewayBaseUrl = sourcePrefs.gatewayBaseUrl,
                 primaryCloudUrl = sourcePrefs.primaryCloudUrl,
                 lanServerUrl = sourcePrefs.lanServerUrl,
+                lanServerUrlPinned = sourcePrefs.lanServerUrlPinned,
                 relayServerUrl = sourcePrefs.relayServerUrl,
                 customServerUrl = sourcePrefs.customServerUrl,
                 platform = sourcePrefs.gatewayPlatform ?: existing.platform,
@@ -515,12 +518,19 @@ class GatewayProfileStore private constructor(
             val current = _profilesFlow.value.toMutableList()
             val idx = current.indexOfFirst { it.id == profileId }
             if (idx < 0) return
-            val existingLan = current[idx].lanServerUrl?.trim()?.trimEnd('/')
-            if (!existingLan.isNullOrBlank()) {
-                if (existingLan.equals(clean, ignoreCase = true)) return
-                if (ConnectionManager.isTailscaleHost(ConnectionManager.extractHost(existingLan))) return
+            val existingLan = current[idx].lanServerUrl
+            val isCurrentTailscale = !existingLan.isNullOrBlank() &&
+                ConnectionManager.isTailscaleHost(ConnectionManager.extractHost(existingLan))
+            if (!ConnectionRoutePolicy.shouldAllowLanAutoOverwrite(
+                    currentLanUrl = existingLan,
+                    advertisedLanUrl = clean,
+                    isUserPinned = current[idx].lanServerUrlPinned,
+                    isCurrentTailscale = isCurrentTailscale
+                )
+            ) {
+                return
             }
-            current[idx] = current[idx].copy(lanServerUrl = clean)
+            current[idx] = current[idx].copy(lanServerUrl = clean, lanServerUrlPinned = false)
             _profilesFlow.value = current
             persistLocked(current, _activeProfileIdFlow.value)
             isActive = (_activeProfileIdFlow.value == profileId)

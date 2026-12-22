@@ -204,6 +204,7 @@ public struct GatewayProfile: Codable, Identifiable, Equatable, Sendable {
     public var rawServerURL: String
     public var primaryCloudURL: String?
     public var lanServerURL: String?
+    public var lanServerURLPinned: Bool
     public var relayServerURL: String?
     public var customServerURL: String?
     public var activeServerURL: String?
@@ -212,6 +213,51 @@ public struct GatewayProfile: Codable, Identifiable, Equatable, Sendable {
     public var workspaceNotes: [String: String]
     public var createdAt: Date
     public var lastUsedAt: Date
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case gatewayId
+        case storageNamespace
+        case displayName
+        case isCustomName
+        case platform
+        case rawServerURL
+        case primaryCloudURL
+        case lanServerURL
+        case lanServerURLPinned
+        case relayServerURL
+        case customServerURL
+        case activeServerURL
+        case e2eeRequiredHosts
+        case cachedPermissionPreset
+        case workspaceNotes
+        case createdAt
+        case lastUsedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.gatewayId = try c.decodeIfPresent(String.self, forKey: .gatewayId)
+        self.storageNamespace = try c.decode(String.self, forKey: .storageNamespace)
+        self.displayName = try c.decode(String.self, forKey: .displayName)
+        self.isCustomName = try c.decode(Bool.self, forKey: .isCustomName)
+        self.platform = try c.decodeIfPresent(String.self, forKey: .platform)
+        self.rawServerURL = try c.decode(String.self, forKey: .rawServerURL)
+        self.primaryCloudURL = try c.decodeIfPresent(String.self, forKey: .primaryCloudURL)
+        let decodedLan = try c.decodeIfPresent(String.self, forKey: .lanServerURL)
+        self.lanServerURL = decodedLan
+        let rawPinned = try c.decodeIfPresent(Bool.self, forKey: .lanServerURLPinned) ?? false
+        self.lanServerURLPinned = (decodedLan?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) && rawPinned
+        self.relayServerURL = try c.decodeIfPresent(String.self, forKey: .relayServerURL)
+        self.customServerURL = try c.decodeIfPresent(String.self, forKey: .customServerURL)
+        self.activeServerURL = try c.decodeIfPresent(String.self, forKey: .activeServerURL)
+        self.e2eeRequiredHosts = try c.decode([String].self, forKey: .e2eeRequiredHosts)
+        self.cachedPermissionPreset = try c.decode(String.self, forKey: .cachedPermissionPreset)
+        self.workspaceNotes = try c.decode([String: String].self, forKey: .workspaceNotes)
+        self.createdAt = try c.decode(Date.self, forKey: .createdAt)
+        self.lastUsedAt = try c.decode(Date.self, forKey: .lastUsedAt)
+    }
 
     public init(
         id: String,
@@ -223,6 +269,7 @@ public struct GatewayProfile: Codable, Identifiable, Equatable, Sendable {
         rawServerURL: String = "",
         primaryCloudURL: String? = nil,
         lanServerURL: String? = nil,
+        lanServerURLPinned: Bool = false,
         relayServerURL: String? = nil,
         customServerURL: String? = nil,
         activeServerURL: String? = nil,
@@ -241,6 +288,7 @@ public struct GatewayProfile: Codable, Identifiable, Equatable, Sendable {
         self.rawServerURL = rawServerURL
         self.primaryCloudURL = primaryCloudURL
         self.lanServerURL = lanServerURL
+        self.lanServerURLPinned = (lanServerURL?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) && lanServerURLPinned
         self.relayServerURL = relayServerURL
         self.customServerURL = customServerURL
         self.activeServerURL = activeServerURL
@@ -566,6 +614,8 @@ public final class GatewayProfileStore {
             let rawURL = defaults.string(forKey: "antigravity.server_url") ?? ""
             let primaryCloud = defaults.string(forKey: "antigravity.primary_cloud_url")
             let lanURL = defaults.string(forKey: "antigravity.lan_server_url")
+            let lanPinned = (lanURL?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+                && defaults.bool(forKey: "antigravity.lan_server_url_pinned")
             let relayURL = defaults.string(forKey: "antigravity.relay_server_url")
             let customURL = defaults.string(forKey: "antigravity.custom_server_url")
             let activeURL = defaults.string(forKey: "antigravity.active_server_url")
@@ -591,6 +641,7 @@ public final class GatewayProfileStore {
                 rawServerURL: rawURL,
                 primaryCloudURL: primaryCloud,
                 lanServerURL: lanURL,
+                lanServerURLPinned: lanPinned,
                 relayServerURL: relayURL,
                 customServerURL: customURL,
                 activeServerURL: activeURL,
@@ -774,7 +825,10 @@ public final class GatewayProfileStore {
             } else if updated.displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 updated.displayName = cleanGwName ?? updated.defaultPlatformLabel
             }
-            if let lan = lanURL, !lan.isEmpty { updated.lanServerURL = lan }
+            if let lan = lanURL, !lan.isEmpty {
+                updated.lanServerURL = lan
+                updated.lanServerURLPinned = false
+            }
             if let relay = relayURL, !relay.isEmpty { updated.relayServerURL = relay }
             if let cloud = cloudURL, !cloud.isEmpty, !NetworkTransport.isLocalOrPrivateHost(cloud) {
                 updated.primaryCloudURL = cloud
@@ -869,6 +923,8 @@ public final class GatewayProfileStore {
         p.rawServerURL = settings.rawServerURL
         p.primaryCloudURL = settings.primaryCloudURL
         p.lanServerURL = settings.lanServerURL
+        p.lanServerURLPinned = (settings.lanServerURL?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+            && settings.lanServerURLPinned
         p.relayServerURL = settings.relayServerURL
         p.customServerURL = settings.customServerURL
         p.activeServerURL = settings.activeServerURL
@@ -937,12 +993,18 @@ public final class GatewayProfileStore {
               !GatewayRuntimeState.shared.isOriginOwnedByOtherProfile(URL(string: clean), excludingProfileId: profileId) else {
             return
         }
-        if let existing = profiles[idx].lanServerURL?.trimmingCharacters(in: CharacterSet(charactersIn: "/")),
-           !existing.isEmpty {
-            if existing.caseInsensitiveCompare(clean) == .orderedSame { return }
-            if NetworkTransport.isTailscaleHost(existing) { return }
+        let existing = profiles[idx].lanServerURL
+        let isCurrentTailscale = existing.map { NetworkTransport.isTailscaleHost($0) } ?? false
+        guard ConnectionRoutePolicy.shouldAllowLanAutoOverwrite(
+            currentLanURL: existing,
+            advertisedLanURL: clean,
+            isUserPinned: profiles[idx].lanServerURLPinned,
+            isCurrentTailscale: isCurrentTailscale
+        ) else {
+            return
         }
         profiles[idx].lanServerURL = clean
+        profiles[idx].lanServerURLPinned = false
         persistToDisk()
         if activeProfileId == profileId {
             AppSettings.shared.applyAdvertisedLanURL(clean, syncWidget: false)

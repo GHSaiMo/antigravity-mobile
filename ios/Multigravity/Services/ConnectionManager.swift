@@ -41,6 +41,7 @@ public final nonisolated class NetworkStatus: Sendable {
     private let _isVpnActive = OSAllocatedUnfairLock(initialState: false)
     private let _isConnected = OSAllocatedUnfairLock(initialState: true)
     private let _verifiedLanEndpointKey = OSAllocatedUnfairLock<String?>(initialState: nil)
+    private let _verifiedLanEndpointKeys = OSAllocatedUnfairLock<Set<String>>(initialState: [])
     
     public var isCellular: Bool {
         get { _isCellular.withLock { $0 } }
@@ -79,30 +80,74 @@ public final nonisolated class NetworkStatus: Sendable {
 
     public var verifiedLanEndpointKey: String? {
         get { _verifiedLanEndpointKey.withLock { $0 } }
-        set { _verifiedLanEndpointKey.withLock { $0 = newValue } }
+        set {
+            _verifiedLanEndpointKey.withLock { $0 = newValue }
+            _verifiedLanEndpointKeys.withLock { keys in
+                if let key = newValue {
+                    keys.insert(key)
+                } else {
+                    keys.removeAll()
+                }
+            }
+        }
+    }
+
+    public var verifiedLanEndpointKeys: Set<String> {
+        get { _verifiedLanEndpointKeys.withLock { $0 } }
+        set {
+            _verifiedLanEndpointKeys.withLock { $0 = newValue }
+            _verifiedLanEndpointKey.withLock { current in
+                if let current, newValue.contains(current) {
+                    return
+                }
+                current = newValue.sorted().first
+            }
+        }
+    }
+
+    public func setVerifiedLanEndpoints(_ keys: Set<String>, primary: String? = nil) {
+        _verifiedLanEndpointKeys.withLock { $0 = keys }
+        let resolvedPrimary: String? = {
+            if let primary, keys.contains(primary) { return primary }
+            return keys.sorted().first
+        }()
+        _verifiedLanEndpointKey.withLock { $0 = resolvedPrimary }
+    }
+
+    public func addVerifiedLanEndpoint(_ key: String) {
+        _ = _verifiedLanEndpointKeys.withLock { $0.insert(key) }
+        _verifiedLanEndpointKey.withLock { $0 = key }
+    }
+
+    public func removeVerifiedLanEndpoint(_ key: String) {
+        let remaining: Set<String> = _verifiedLanEndpointKeys.withLock { keys in
+            keys.remove(key)
+            return keys
+        }
+        _verifiedLanEndpointKey.withLock { current in
+            if current == key {
+                current = remaining.sorted().first
+            }
+        }
     }
 
     public static func normalizedEndpointKey(_ raw: String?) -> String? {
-        guard let trimmed = raw?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            .lowercased(),
-              !trimmed.isEmpty else {
-            return nil
-        }
-        return trimmed
+        ConnectionRoutePolicy.normalizedKey(raw)
     }
 
     public func isVerifiedLanEndpoint(_ raw: String?) -> Bool {
-        guard let target = Self.normalizedEndpointKey(raw),
-              let verified = verifiedLanEndpointKey else {
+        guard let target = Self.normalizedEndpointKey(raw) else {
             return false
         }
-        return target == verified
+        if _verifiedLanEndpointKeys.withLock({ $0.contains(target) }) {
+            return true
+        }
+        return verifiedLanEndpointKey == target
     }
 
     public func clearVerifiedLanEndpoint() {
-        verifiedLanEndpointKey = nil
+        _verifiedLanEndpointKey.withLock { $0 = nil }
+        _verifiedLanEndpointKeys.withLock { $0.removeAll() }
     }
 }
 
@@ -119,6 +164,8 @@ public final class ConnectionManager {
     public var isVpnActive: Bool = false
     public var isConnectedToNetwork: Bool = true
     public var verifiedLanEndpointKey: String? = nil
+    public var verifiedLanEndpointKeys: Set<String> = []
+    public var lastElectionReasons: [String: RouteNonSelectionReason] = [:]
 
     public var isDirectWifi: Bool {
         isWifi && !isCellular
@@ -129,20 +176,42 @@ public final class ConnectionManager {
     }
 
     public func isVerifiedLanEndpoint(_ raw: String?) -> Bool {
-        guard let target = Self.normalizedEndpointKey(raw),
-              let verified = verifiedLanEndpointKey ?? NetworkStatus.shared.verifiedLanEndpointKey else {
+        guard let target = Self.normalizedEndpointKey(raw) else {
             return false
         }
-        return target == verified
+        if verifiedLanEndpointKeys.contains(target) || NetworkStatus.shared.isVerifiedLanEndpoint(target) {
+            return true
+        }
+        return verifiedLanEndpointKey == target
     }
 
-    private func setVerifiedLanEndpointKey(_ key: String?) {
+    private func setVerifiedLanEndpointKeys(_ keys: Set<String>, primary: String? = nil) {
+        verifiedLanEndpointKeys = keys
+        let resolvedPrimary: String? = {
+            if let primary, keys.contains(primary) { return primary }
+            return keys.sorted().first
+        }()
+        verifiedLanEndpointKey = resolvedPrimary
+        NetworkStatus.shared.setVerifiedLanEndpoints(keys, primary: resolvedPrimary)
+    }
+
+    private func addVerifiedLanEndpointKey(_ key: String) {
+        verifiedLanEndpointKeys.insert(key)
         verifiedLanEndpointKey = key
-        NetworkStatus.shared.verifiedLanEndpointKey = key
+        NetworkStatus.shared.addVerifiedLanEndpoint(key)
+    }
+
+    private func removeVerifiedLanEndpointKey(_ key: String) {
+        verifiedLanEndpointKeys.remove(key)
+        if verifiedLanEndpointKey == key {
+            verifiedLanEndpointKey = verifiedLanEndpointKeys.sorted().first
+        }
+        NetworkStatus.shared.removeVerifiedLanEndpoint(key)
     }
 
     private func clearVerifiedLanEndpointState() {
         verifiedLanEndpointKey = nil
+        verifiedLanEndpointKeys.removeAll()
         NetworkStatus.shared.clearVerifiedLanEndpoint()
     }
     
@@ -163,9 +232,9 @@ public final class ConnectionManager {
 
     private static let lanFastProbeFailureCooldown: TimeInterval = 30.0
     private static let vpnLanFailureCooldown: TimeInterval = 60.0
-    private static let lanProbeTimeout: TimeInterval = 1.2
-    private static let vpnLanProbeTimeout: TimeInterval = 1.0
-    private static let publicProbeTimeout: TimeInterval = 5.0
+    private static let lanProbeTimeout: TimeInterval = ConnectionRoutePolicy.lanProbeTimeout
+    private static let vpnLanProbeTimeout: TimeInterval = ConnectionRoutePolicy.vpnLanProbeTimeout
+    private static let publicProbeTimeout: TimeInterval = ConnectionRoutePolicy.publicProbeTimeout
     private static let opportunisticLanBaseInterval: TimeInterval = 90.0
     private static let opportunisticLanStepInterval: TimeInterval = 15.0
     private static let opportunisticLanMaxInterval: TimeInterval = 120.0
@@ -236,7 +305,8 @@ public final class ConnectionManager {
             consecutiveTransportFailureCount = 0
             lastTransportFailureDate = nil
         }
-        if let raw = url?.absoluteString,
+        if !isProbing,
+           let raw = url?.absoluteString,
            let scheme = url?.scheme,
            let host = url?.host {
             let base = url?.port.map { "\(scheme)://\(host):\($0)" } ?? "\(scheme)://\(host)"
@@ -281,7 +351,7 @@ public final class ConnectionManager {
         Task { @MainActor [weak self] in
             guard let self else { return }
             await AcceleratedConnectionPool.shared.evictAll()
-            _ = await self.probeEndpoints(forceLanProbe: self.isDirectWifi)
+            _ = await self.probeEndpoints(forceLanProbe: self.isDirectWifi, ignoreRememberedPreference: true)
         }
     }
 
@@ -337,6 +407,7 @@ public final class ConnectionManager {
         inFlightLanProbeTask?.cancel()
         inFlightLanProbeTask = nil
         endpointStatuses.removeAll()
+        lastElectionReasons.removeAll()
         lastFailedLanProbeDate = nil
         lastLanEndpointHealAttemptDate = nil
         opportunisticLanConsecutiveMisses = 0
@@ -723,7 +794,7 @@ public final class ConnectionManager {
                 self.lastFailedLanProbeDate = nil
                 self.lastProbeDate = Date()
                 if NetworkTransport.isLanOnlyHost(lan) {
-                    self.setVerifiedLanEndpointKey(cleanLan)
+                    self.addVerifiedLanEndpointKey(cleanLan)
                 }
                 if let plat = status.platform, !plat.isEmpty {
                     settings.gatewayPlatform = plat
@@ -733,14 +804,24 @@ public final class ConnectionManager {
                         await E2EECrypto.shared.silentUpgradeIfNeeded(reachableBaseURL: lan, expectedEpoch: startEpoch)
                     }
                 }
+                let customURL = settings.customServerURL?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let customIsPrivateDirect = customURL.map { !$0.isEmpty && NetworkTransport.isLocalOrPrivateHost($0) } ?? false
+                let activeStatus = self.endpointStatus(for: settings.activeServerURL)
+                if ConnectionRoutePolicy.shouldKeepFasterActivePrivateCustomOverLan(
+                    activeKey: settings.activeServerURL,
+                    customKey: customURL,
+                    customIsPrivateDirect: customIsPrivateDirect,
+                    activeReachableLatencyMs: (activeStatus?.isReachable == true) ? activeStatus?.latencyMs : nil,
+                    lanLatencyMs: status.latencyMs
+                ) {
+                    return false
+                }
                 let changed = Self.normalizedEndpointKey(settings.activeServerURL) != cleanLan
                 settings.activeServerURL = lan
                 return changed
             } else {
                 self.lastFailedLanProbeDate = Date()
-                if self.isVerifiedLanEndpoint(lan) {
-                    self.clearVerifiedLanEndpointState()
-                }
+                self.removeVerifiedLanEndpointKey(cleanLan)
                 return false
             }
         }
@@ -754,16 +835,16 @@ public final class ConnectionManager {
     
     /// Concurrently probes candidate endpoints (single-flight) and switches activeServerURL to the optimal one.
     /// 3-state routing:
-    /// - Direct Wi-Fi: optimistic LAN probing (short-circuits on HTTP 200) -> Custom -> Primary Cloud.
-    /// - Cellular + VPN: probe-verified LAN (tight 1.0s timeout + 60s failure cooldown; never blocks UI) -> Custom -> Primary Cloud.
+    /// - Direct Wi-Fi: optimistic LAN/private-direct probing (latency-elected across dual direct peers) -> Public Custom -> Primary Cloud.
+    /// - Cellular + VPN: probe-verified LAN/Subnet-Router (2.5s timeout + 60s failure cooldown; never blocks UI) & private Custom (Tailscale) elected by latency -> Public Custom -> Primary Cloud.
     /// - Plain Cellular (no VPN): skips RFC1918 LAN-only hosts, but still allows Tailscale/public endpoints in any slot.
     @discardableResult
-    public func probeEndpoints(forceLanProbe: Bool = false) async -> String? {
+    public func probeEndpoints(forceLanProbe: Bool = false, ignoreRememberedPreference: Bool = false) async -> String? {
         let settings = AppSettings.shared
         if settings.isDemoMode {
             return DemoGateway.baseURL.absoluteString
         }
-        if forceLanProbe {
+        if forceLanProbe || ignoreRememberedPreference {
             lastFailedLanProbeDate = nil
             inFlightProbeTask?.cancel()
             inFlightProbeTask = nil
@@ -772,7 +853,10 @@ public final class ConnectionManager {
         }
         let task = Task<String?, Never> { @MainActor [weak self] in
             guard let self else { return AppSettings.shared.activeServerURL }
-            return await self.performProbeEndpoints(forceLanProbe: forceLanProbe)
+            return await self.performProbeEndpoints(
+                forceLanProbe: forceLanProbe,
+                ignoreRememberedPreference: ignoreRememberedPreference
+            )
         }
         inFlightProbeTask = task
         let result = await task.value
@@ -782,7 +866,12 @@ public final class ConnectionManager {
         return result
     }
 
-    private func performProbeEndpoints(forceLanProbe: Bool) async -> String? {
+    private enum ProbeTaskOutput: Sendable {
+        case status(EndpointHealthStatus)
+        case graceTimeout
+    }
+
+    private func performProbeEndpoints(forceLanProbe: Bool, ignoreRememberedPreference: Bool) async -> String? {
         let startEpoch = GatewayRuntimeState.shared.epoch
         let expectedGwId = GatewayRuntimeState.shared.activeGatewayId
         let settings = AppSettings.shared
@@ -790,6 +879,10 @@ public final class ConnectionManager {
         // Refresh VPN tunnel state off MainActor before building candidate set so newly toggled
         // Tailscale/WireGuard tunnels are recognized immediately without blocking Thread 0.
         _ = await refreshVpnStateIfChangedOffMain()
+
+        if ignoreRememberedPreference {
+            invalidatePreferredEndpointForCurrentNetwork(gatewayId: expectedGwId)
+        }
 
         let isDirectWifiNow = self.isDirectWifi
         let isVpnCellularNow = !isDirectWifiNow && self.isVpnActive
@@ -827,6 +920,11 @@ public final class ConnectionManager {
         
         let custom = settings.customServerURL?.trimmingCharacters(in: .whitespacesAndNewlines)
         appendCandidateIfAllowed(custom)
+        let cleanCustom: String? = {
+            guard let custom, !custom.isEmpty, let key = Self.normalizedEndpointKey(custom) else { return nil }
+            return seenEndpointKeys.contains(key) ? key : nil
+        }()
+        let customIsPrivateDirect = custom.map { !$0.isEmpty && NetworkTransport.isLocalOrPrivateHost($0) } ?? false
         
         let cloud = settings.primaryCloudURL?.trimmingCharacters(in: .whitespacesAndNewlines)
         appendCandidateIfAllowed(cloud)
@@ -843,52 +941,106 @@ public final class ConnectionManager {
         defer {
             if activeProbeGeneration == probeGen {
                 consecutiveTransportFailureOrigin = nil
-        consecutiveTransportFailureCount = 0
-        lastTransportFailureDate = nil
-        lastFailureFailoverDate = nil
-        isProbing = false
+                consecutiveTransportFailureCount = 0
+                lastTransportFailureDate = nil
+                lastFailureFailoverDate = nil
+                isProbing = false
                 lastProbeDate = Date()
             }
         }
         
         let lanTimeoutOverride: TimeInterval? = !isDirectWifiNow ? Self.vpnLanProbeTimeout : nil
+        let directPeerKeys = ConnectionRoutePolicy.directPeerKeysForProbe(
+            lanKey: cleanLan,
+            customKey: (cleanCustom != cleanLan) ? cleanCustom : nil,
+            customIsPrivateDirect: customIsPrivateDirect
+        )
+        let peerGraceTimeout: TimeInterval = forceLanProbe
+            ? ConnectionRoutePolicy.dualDirectManualGraceTimeout
+            : ConnectionRoutePolicy.dualDirectPeerGraceTimeout
+
         var results: [EndpointHealthStatus] = []
-        await withTaskGroup(of: EndpointHealthStatus.self) { group in
+        var completedKeys = Set<String>()
+        var reachableKeys = Set<String>()
+        var hasStartedGraceTimer = false
+
+        await withTaskGroup(of: ProbeTaskOutput.self) { group in
             for ep in endpointsToTest {
                 let isLanEp = NetworkTransport.isLanOnlyHost(ep)
                 let epTimeout: TimeInterval? = isLanEp ? lanTimeoutOverride : nil
                 group.addTask {
-                    await Self.testSingleEndpoint(urlString: ep, timeout: epTimeout, expectedGatewayId: expectedGwId)
+                    let status = await Self.testSingleEndpoint(urlString: ep, timeout: epTimeout, expectedGatewayId: expectedGwId)
+                    return .status(status)
                 }
             }
             
-            for await status in group {
-                results.append(status)
-                // LAN short-circuit: preferred `lan` slot wins on Wi-Fi or verified VPN subnet route,
-                // so elect immediately instead of blocking up to 5s waiting for a slow cloud endpoint.
-                if let cleanLan,
-                   status.isReachable,
-                   Self.normalizedEndpointKey(status.urlString) == cleanLan {
+            for await output in group {
+                switch output {
+                case .graceTimeout:
                     group.cancelAll()
-                    break
+                    return
+                case .status(let status):
+                    results.append(status)
+                    if let key = Self.normalizedEndpointKey(status.urlString) {
+                        completedKeys.insert(key)
+                        if status.isReachable {
+                            reachableKeys.insert(key)
+                        }
+                    }
+                    let action = ConnectionRoutePolicy.probeLoopAction(
+                        directPeerKeys: directPeerKeys,
+                        completedKeys: completedKeys,
+                        reachableKeys: reachableKeys,
+                        hasStartedGraceTimer: hasStartedGraceTimer
+                    )
+                    switch action {
+                    case .stopAndElect:
+                        group.cancelAll()
+                        return
+                    case .startDirectPeerGraceTimer:
+                        hasStartedGraceTimer = true
+                        let graceNanos = UInt64(max(0.05, peerGraceTimeout) * 1_000_000_000)
+                        group.addTask {
+                            try? await Task.sleep(nanoseconds: graceNanos)
+                            return .graceTimeout
+                        }
+                    case .continueWaiting:
+                        break
+                    }
                 }
             }
         }
         
-        for res in results {
-            guard GatewayRuntimeState.shared.epoch == startEpoch else { return settings.activeServerURL }
-            endpointStatuses[res.urlString] = res
-        }
         guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == startEpoch else {
             return settings.activeServerURL
+        }
+        for res in results {
+            endpointStatuses[res.urlString] = res
+        }
+        // Clear stale statuses for endpoints cancelled early by direct-tier short-circuit / grace timer.
+        for ep in endpointsToTest {
+            if let key = Self.normalizedEndpointKey(ep), !completedKeys.contains(key) {
+                let staleKeys = endpointStatuses.keys.filter { Self.normalizedEndpointKey($0) == key }
+                for staleKey in staleKeys {
+                    endpointStatuses.removeValue(forKey: staleKey)
+                }
+            }
         }
 
         let lanOnlyResults = results.filter { NetworkTransport.isLanOnlyHost($0.urlString) }
         if !lanOnlyResults.isEmpty {
-            if let reachableLan = lanOnlyResults.first(where: { $0.isReachable }),
-               let verifiedKey = Self.normalizedEndpointKey(reachableLan.urlString) {
+            let verifiedKeys = Set(
+                lanOnlyResults
+                    .filter(\.isReachable)
+                    .compactMap { Self.normalizedEndpointKey($0.urlString) }
+            )
+            if !verifiedKeys.isEmpty {
                 lastFailedLanProbeDate = nil
-                setVerifiedLanEndpointKey(verifiedKey)
+                let fastestVerified = lanOnlyResults
+                    .filter(\.isReachable)
+                    .min(by: { $0.latencyMs < $1.latencyMs })
+                    .flatMap { Self.normalizedEndpointKey($0.urlString) }
+                setVerifiedLanEndpointKeys(verifiedKeys, primary: fastestVerified)
             } else {
                 lastFailedLanProbeDate = Date()
                 clearVerifiedLanEndpointState()
@@ -934,23 +1086,31 @@ public final class ConnectionManager {
         
         // Self-heal: Discover missing primaryCloudURL or stale/mismatched lanServerURL from /api/v1/auth/endpoints
         // on any reachable authenticated gateway (works even when connected over E2EE cloud relay).
+        // Respects `settings.lanServerURLPinned` and Tailscale hosts so manual Subnet Router / Tailscale LAN entries
+        // are never silently overwritten.
         let mismatchErr = String(localized: "网关身份不匹配")
         let lanProbeResult = cleanLan.flatMap { targetKey in
             results.first(where: { Self.normalizedEndpointKey($0.urlString) == targetKey })
         }
-        let lanFailed = (cleanLan != nil && !(lanProbeResult?.isReachable ?? false))
+        let lanProbeCompletedAndFailed = (lanProbeResult != nil && lanProbeResult?.isReachable == false)
         let lanIdentityMismatch = (lanProbeResult?.errorMessage == mismatchErr)
-        let lanMissing = (lan == nil || lan!.isEmpty)
         let isTailscaleLan = lan.map { NetworkTransport.isTailscaleHost($0) } ?? false
         let healCooldownElapsed: Bool = {
             guard let last = lastLanEndpointHealAttemptDate else { return true }
             return Date().timeIntervalSince(last) >= 60.0
         }()
         let needsCloudHeal = (settings.primaryCloudURL == nil)
-        let needsLanHeal = settings.isPaired
-            && canProbeLanOnlyHost
-            && !isTailscaleLan
-            && (lanMissing || (lanFailed && (lanIdentityMismatch || forceLanProbe || healCooldownElapsed)))
+        let needsLanHeal = ConnectionRoutePolicy.shouldAttemptLanSelfHeal(
+            isPaired: settings.isPaired,
+            canProbeLanOnlyHost: canProbeLanOnlyHost,
+            lanURL: lan,
+            isLanUserPinned: settings.lanServerURLPinned,
+            isLanTailscale: isTailscaleLan,
+            lanProbeCompletedAndFailed: lanProbeCompletedAndFailed,
+            lanIdentityMismatch: lanIdentityMismatch,
+            forceLanProbe: forceLanProbe,
+            healCooldownElapsed: healCooldownElapsed
+        )
 
         if (needsCloudHeal || needsLanHeal) && !reachable.isEmpty {
             if needsLanHeal {
@@ -1003,9 +1163,9 @@ public final class ConnectionManager {
                let healedKey = Self.normalizedEndpointKey(healedLan),
                healedKey != cleanLan,
                !Task.isCancelled,
-               GatewayRuntimeState.shared.epoch == startEpoch {
+               GatewayRuntimeState.shared.epoch == startEpoch,
+               settings.applyAdvertisedLanURL(healedLan, syncWidget: true) {
                 let staleLan = lan
-                _ = settings.applyAdvertisedLanURL(healedLan, syncWidget: true)
                 let healedStatus = await Self.testSingleEndpoint(
                     urlString: healedLan,
                     timeout: lanTimeoutOverride,
@@ -1024,67 +1184,87 @@ public final class ConnectionManager {
                     reachable.append(healedStatus)
                     lastFailedLanProbeDate = nil
                     if NetworkTransport.isLanOnlyHost(healedLan) {
-                        setVerifiedLanEndpointKey(healedKey)
+                        addVerifiedLanEndpointKey(healedKey)
                     }
                     DiagnosticLogStore.shared.record(
                         tag: "Route",
                         message: "Self-healed LAN endpoint -> \(NetworkTransport.extractHost(from: healedLan))"
                     )
                 } else {
-                    lastFailedLanProbeDate = Date()
-                    clearVerifiedLanEndpointState()
+                    if !reachable.contains(where: { NetworkTransport.isLanOnlyHost($0.urlString) }) {
+                        lastFailedLanProbeDate = Date()
+                        clearVerifiedLanEndpointState()
+                    }
                 }
             }
         }
         
-        var selected: String? = nil
-        
-        // 1. LAN slot (reachable on Wi-Fi, verified over VPN subnet route, or non-LAN host like Tailscale 100.x)
-        if let lan = lan, !lan.isEmpty, let cleanLan {
-            if reachable.contains(where: { Self.normalizedEndpointKey($0.urlString) == cleanLan }) {
-                selected = lan
-            }
+        // Build typed reachable route candidates for deterministic tiered election.
+        var routeCandidates: [RouteProbeCandidate] = []
+        var appendedCandidateKeys = Set<String>()
+
+        if let lan = lan, !lan.isEmpty, let cleanLan,
+           let lanStatus = reachable.first(where: { Self.normalizedEndpointKey($0.urlString) == cleanLan }),
+           appendedCandidateKeys.insert(cleanLan).inserted {
+            routeCandidates.append(
+                RouteProbeCandidate(
+                    slot: .lan,
+                    urlString: lan,
+                    normalizedKey: cleanLan,
+                    latencyMs: lanStatus.latencyMs,
+                    isPrivateDirect: NetworkTransport.isLocalOrPrivateHost(lan)
+                )
+            )
         }
-        
-        // 2 & 3. Public endpoints (Custom vs Primary Cloud):
-        // Honor the remembered endpoint for this network bucket unless the peer is dramatically faster
-        // (>=150ms faster and <60% latency); otherwise fall back to Custom -> Primary Cloud.
-        let reachableCustom = custom.flatMap { ep -> EndpointHealthStatus? in
-            guard !ep.isEmpty, let key = Self.normalizedEndpointKey(ep) else { return nil }
-            return reachable.first(where: { Self.normalizedEndpointKey($0.urlString) == key })
+
+        if let custom = custom, !custom.isEmpty,
+           let customKey = Self.normalizedEndpointKey(custom),
+           let customStatus = reachable.first(where: { Self.normalizedEndpointKey($0.urlString) == customKey }),
+           appendedCandidateKeys.insert(customKey).inserted {
+            routeCandidates.append(
+                RouteProbeCandidate(
+                    slot: .custom,
+                    urlString: customStatus.urlString,
+                    normalizedKey: customKey,
+                    latencyMs: customStatus.latencyMs,
+                    isPrivateDirect: NetworkTransport.isLocalOrPrivateHost(custom)
+                )
+            )
         }
-        let reachableCloud: EndpointHealthStatus? = {
-            guard let cloud = settings.primaryCloudURL?.trimmingCharacters(in: .whitespacesAndNewlines), !cloud.isEmpty else {
+
+        let allowedCloudURL: String? = {
+            guard let cloud = settings.primaryCloudURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !cloud.isEmpty else {
                 return nil
             }
             let isLan = NetworkTransport.isLanOnlyHost(cloud)
-            guard !isLan || canProbeLanOnlyHost, let cleanCloud = Self.normalizedEndpointKey(cloud) else {
-                return nil
-            }
-            return reachable.first(where: { Self.normalizedEndpointKey($0.urlString) == cleanCloud })
+            return (!isLan || canProbeLanOnlyHost) ? cloud : nil
         }()
-
-        if selected == nil {
-            if let rc = reachableCustom, let rcloud = reachableCloud {
-                let rememberedKey = Self.normalizedEndpointKey(preferredEndpointForCurrentNetwork(gatewayId: expectedGwId))
-                let prefersCloud = (rememberedKey != nil && rememberedKey == Self.normalizedEndpointKey(rcloud.urlString))
-                let baseChoice = prefersCloud ? rcloud : rc
-                let altChoice = prefersCloud ? rc : rcloud
-                let altDramaticallyFaster = altChoice.latencyMs > 0 &&
-                    baseChoice.latencyMs - altChoice.latencyMs >= 150.0 &&
-                    altChoice.latencyMs < baseChoice.latencyMs * 0.60
-                selected = altDramaticallyFaster ? altChoice.urlString : baseChoice.urlString
-            } else if let rc = reachableCustom {
-                selected = rc.urlString
-            } else if let rcloud = reachableCloud {
-                selected = rcloud.urlString
-            } else if let cloud = settings.primaryCloudURL?.trimmingCharacters(in: .whitespacesAndNewlines), !cloud.isEmpty {
-                let isLan = NetworkTransport.isLanOnlyHost(cloud)
-                if !isLan || canProbeLanOnlyHost {
-                    selected = cloud
-                }
-            }
+        if let cloudURL = allowedCloudURL,
+           let cleanCloud = Self.normalizedEndpointKey(cloudURL),
+           let cloudStatus = reachable.first(where: { Self.normalizedEndpointKey($0.urlString) == cleanCloud }),
+           appendedCandidateKeys.insert(cleanCloud).inserted {
+            routeCandidates.append(
+                RouteProbeCandidate(
+                    slot: .cloud,
+                    urlString: cloudStatus.urlString,
+                    normalizedKey: cleanCloud,
+                    latencyMs: cloudStatus.latencyMs,
+                    isPrivateDirect: false
+                )
+            )
         }
+
+        let rememberedKey = ignoreRememberedPreference
+            ? nil
+            : Self.normalizedEndpointKey(preferredEndpointForCurrentNetwork(gatewayId: expectedGwId))
+        let decision = ConnectionRoutePolicy.electBestRoute(
+            candidates: routeCandidates,
+            rememberedKey: rememberedKey,
+            fallbackCloudURL: allowedCloudURL
+        )
+        lastElectionReasons = decision.nonSelectionReasons
+        let selected = decision.selectedURL
         
         if let best = selected {
             guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == startEpoch else {
@@ -1097,7 +1277,18 @@ public final class ConnectionManager {
             settings.activeServerURL = best
             if Self.normalizedEndpointKey(prev) != Self.normalizedEndpointKey(best) {
                 await AcceleratedConnectionPool.shared.evictAll()
-                DiagnosticLogStore.shared.record(tag: "Route", message: "Elected endpoint: \(NetworkTransport.extractHost(from: best)) [\(currentNetworkBucketKey)] (reachable=\(reachable.count)/\(endpointsToTest.count))")
+                let standbyNotes = routeCandidates
+                    .compactMap { cand -> String? in
+                        guard let reason = decision.nonSelectionReasons[cand.normalizedKey] else { return nil }
+                        let ms = max(1, Int(cand.latencyMs.rounded()))
+                        return "\(NetworkTransport.extractHost(from: cand.urlString))(\(ms)ms:\(reason.rawValue))"
+                    }
+                    .joined(separator: ",")
+                let standbySuffix = standbyNotes.isEmpty ? "" : " standby=[\(standbyNotes)]"
+                DiagnosticLogStore.shared.record(
+                    tag: "Route",
+                    message: "Elected endpoint: \(NetworkTransport.extractHost(from: best)) [\(currentNetworkBucketKey)] (reachable=\(reachable.count)/\(endpointsToTest.count))\(standbySuffix)"
+                )
             }
             return best
         }

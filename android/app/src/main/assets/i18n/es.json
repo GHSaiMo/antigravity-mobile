@@ -3633,5 +3633,8 @@
   "退出": "Salir",
   "%s 安装包": "Paquete %s",
   "%s 磁盘镜像": "Imagen de disco %s",
-  "%s 电子书": "Libro electrónico %s"
+  "%s 电子书": "Libro electrónico %s",
+  "延迟较高": "Mayor latencia",
+  "直连优先": "Directo preferido",
+  "记忆锁定": "Ruta recordada"
 }

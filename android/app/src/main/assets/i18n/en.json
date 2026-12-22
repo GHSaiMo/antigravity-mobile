@@ -3633,5 +3633,8 @@
   "退出": "Exit",
   "%s 安装包": "%s Package",
   "%s 磁盘镜像": "%s Disk Image",
-  "%s 电子书": "%s E-book"
+  "%s 电子书": "%s E-book",
+  "延迟较高": "Higher latency",
+  "直连优先": "Direct preferred",
+  "记忆锁定": "Sticky route"
 }

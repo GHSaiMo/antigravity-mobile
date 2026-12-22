@@ -1163,9 +1163,47 @@ class PreferencesManager internal constructor(
     var lanServerUrl: String?
         get() = prefs.getString(KEY_LAN_URL, null)
         set(value) {
-            prefs.edit().putString(KEY_LAN_URL, normalizeUrl(value)).apply()
+            val normalized = normalizeUrl(value)
+            val editor = prefs.edit()
+            if (normalized.isNullOrBlank()) {
+                editor.remove(KEY_LAN_URL)
+                if (!isApplyingGatewayProfile) {
+                    editor.putBoolean(KEY_LAN_URL_PINNED, false)
+                }
+            } else {
+                editor.putString(KEY_LAN_URL, normalized)
+            }
+            editor.apply()
             notifyActiveProfileMutatedIfNeeded()
         }
+
+    var lanServerUrlPinned: Boolean
+        get() = !lanServerUrl.isNullOrBlank() && prefs.getBoolean(KEY_LAN_URL_PINNED, false)
+        set(value) {
+            val effective = value && !lanServerUrl.isNullOrBlank()
+            prefs.edit().putBoolean(KEY_LAN_URL_PINNED, effective).apply()
+            notifyActiveProfileMutatedIfNeeded()
+        }
+
+    /**
+     * Persists a user-entered LAN address from Settings, pinning it against automatic
+     * `/api/v1/auth/endpoints` or `X-Antigravity-Lan-URL` overwrites when non-empty,
+     * or clearing the pin when emptied.
+     */
+    fun setUserLanServerUrl(raw: String?) {
+        val clean = raw?.trim()?.trimEnd('/')
+        val normalized = if (clean.isNullOrBlank()) null else (normalizeUrl(clean) ?: clean)
+        val editor = prefs.edit()
+        if (normalized.isNullOrBlank()) {
+            editor.remove(KEY_LAN_URL)
+            editor.putBoolean(KEY_LAN_URL_PINNED, false)
+        } else {
+            editor.putString(KEY_LAN_URL, normalized)
+            editor.putBoolean(KEY_LAN_URL_PINNED, true)
+        }
+        editor.apply()
+        notifyActiveProfileMutatedIfNeeded()
+    }
 
     var relayServerUrl: String?
         get() = prefs.getString(KEY_RELAY_URL, null)
@@ -1732,6 +1770,7 @@ class PreferencesManager internal constructor(
         internal const val KEY_CONVERSATION_SORT_ORDER = "conversation_sort_order"
         internal const val KEY_FCM_PUSH_TOKEN = "fcm_push_token"
         internal const val KEY_LAN_URL = "lan_server_url"
+        internal const val KEY_LAN_URL_PINNED = "lan_server_url_pinned"
         internal const val KEY_RELAY_URL = "relay_server_url"
         internal const val KEY_CUSTOM_URL = "custom_server_url"
         internal const val KEY_LAST_VIEW_PREFIX = "ag_last_view_"

@@ -3633,5 +3633,8 @@
   "退出": "Esci",
   "%s 安装包": "Pacchetto %s",
   "%s 磁盘镜像": "Immagine disco %s",
-  "%s 电子书": "E-book %s"
+  "%s 电子书": "E-book %s",
+  "延迟较高": "Latenza più alta",
+  "直连优先": "Diretto preferito",
+  "记忆锁定": "Rotta memorizzata"
 }

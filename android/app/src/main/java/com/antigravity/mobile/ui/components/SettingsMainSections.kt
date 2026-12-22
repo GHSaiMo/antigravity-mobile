@@ -248,21 +248,22 @@ internal fun MainSettingsContent(
         val clean = lanAddress.trim().trimEnd('/')
         openedProfileId = gwStore?.activeProfileId
         if (clean.isBlank()) {
-            prefs.lanServerUrl = null
+            prefs.setUserLanServerUrl(null)
             lanAddress = ""
             initialLanAddress = ""
             Toast.makeText(localContext, "已清除局域网地址".loc, Toast.LENGTH_SHORT).show()
         } else {
             val normalized = PreferencesManager.normalizeUrl(clean) ?: clean
-            prefs.lanServerUrl = normalized
+            prefs.setUserLanServerUrl(normalized)
             lanAddress = normalized
             initialLanAddress = normalized.trim().trimEnd('/')
             Toast.makeText(localContext, "已保存局域网地址".loc, Toast.LENGTH_SHORT).show()
         }
         keyboardController?.hide()
         focusManager.clearFocus()
+        connectionManager.invalidatePreferredEndpointForCurrentNetwork()
         coroutineScope.launch {
-            connectionManager.probeEndpoints(prefs, forceLanProbe = true)
+            connectionManager.probeEndpoints(prefs, forceLanProbe = true, ignoreRememberedPreference = true)
         }
     }
 
@@ -286,8 +287,9 @@ internal fun MainSettingsContent(
             Toast.makeText(localContext, "已保存 Cloudflare Access 凭据".loc, Toast.LENGTH_SHORT).show()
             keyboardController?.hide()
             focusManager.clearFocus()
+            connectionManager.invalidatePreferredEndpointForCurrentNetwork()
             coroutineScope.launch {
-                connectionManager.probeEndpoints(prefs, forceLanProbe = true)
+                connectionManager.probeEndpoints(prefs, forceLanProbe = true, ignoreRememberedPreference = true)
             }
         }
     }
@@ -301,8 +303,9 @@ internal fun MainSettingsContent(
         Toast.makeText(localContext, "已清除 Cloudflare Access 凭据".loc, Toast.LENGTH_SHORT).show()
         keyboardController?.hide()
         focusManager.clearFocus()
+        connectionManager.invalidatePreferredEndpointForCurrentNetwork()
         coroutineScope.launch {
-            connectionManager.probeEndpoints(prefs, forceLanProbe = true)
+            connectionManager.probeEndpoints(prefs, forceLanProbe = true, ignoreRememberedPreference = true)
         }
     }
 
@@ -336,8 +339,9 @@ internal fun MainSettingsContent(
         }
         keyboardController?.hide()
         focusManager.clearFocus()
+        connectionManager.invalidatePreferredEndpointForCurrentNetwork()
         coroutineScope.launch {
-            connectionManager.probeEndpoints(prefs, forceLanProbe = true)
+            connectionManager.probeEndpoints(prefs, forceLanProbe = true, ignoreRememberedPreference = true)
         }
     }
 
@@ -348,6 +352,7 @@ internal fun MainSettingsContent(
             if (!prefs.isPaired() || prefs.isDemoMode || openedProfileId != gwStore?.activeProfileId) {
                 return@onDispose
             }
+            var didEditEndpoint = false
             val cleanCustom = customAddress.trim().trimEnd('/')
             if (cleanCustom != initialCustomAddress && cleanCustom != (prefs.customServerUrl ?: "")) {
                 if (cleanCustom.isBlank()) {
@@ -355,13 +360,23 @@ internal fun MainSettingsContent(
                 } else {
                     prefs.customServerUrl = PreferencesManager.normalizeUrl(cleanCustom) ?: cleanCustom
                 }
+                didEditEndpoint = true
             }
             val cleanLan = lanAddress.trim().trimEnd('/')
             if (cleanLan != initialLanAddress && cleanLan != (prefs.lanServerUrl ?: "")) {
                 if (cleanLan.isBlank()) {
-                    prefs.lanServerUrl = null
+                    prefs.setUserLanServerUrl(null)
                 } else {
-                    prefs.lanServerUrl = PreferencesManager.normalizeUrl(cleanLan) ?: cleanLan
+                    prefs.setUserLanServerUrl(PreferencesManager.normalizeUrl(cleanLan) ?: cleanLan)
+                }
+                didEditEndpoint = true
+            }
+            if (didEditEndpoint) {
+                connectionManager.invalidatePreferredEndpointForCurrentNetwork()
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    try {
+                        connectionManager.probeEndpoints(prefs, forceLanProbe = true, ignoreRememberedPreference = true)
+                    } catch (_: Exception) {}
                 }
             }
         }

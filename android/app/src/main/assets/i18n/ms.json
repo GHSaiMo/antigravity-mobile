@@ -3633,5 +3633,8 @@
   "退出": "Keluar",
   "%s 安装包": "Pakej %s",
   "%s 磁盘镜像": "Imej cakera %s",
-  "%s 电子书": "E-buku %s"
+  "%s 电子书": "E-buku %s",
+  "延迟较高": "Kependaman lebih tinggi",
+  "直连优先": "Terus diutamakan",
+  "记忆锁定": "Laluan diingati"
 }

@@ -161,6 +161,7 @@ internal fun NetworkDiagnosticsSubpageContent(
     val isPaired = prefs.isPaired()
     val isDemoMode by prefs.isDemoModeFlow.collectAsState()
     val endpointStatuses by connectionManager.endpointStatuses.collectAsState()
+    val lastElectionReasons by connectionManager.lastElectionReasons.collectAsState()
     val isProbing by connectionManager.isProbing.collectAsState()
     val lastProbeTime by connectionManager.lastProbeTime.collectAsState()
     val activeGatewayBaseUrl by prefs.gatewayBaseUrlFlow.collectAsState()
@@ -371,7 +372,8 @@ internal fun NetworkDiagnosticsSubpageContent(
         }
         list
     }
-    val activeIsReachableLan = route?.kind == GatewayRouteKind.LAN && activeStatus?.isReachable == true
+    val activeIsReachableDirect = (route?.kind == GatewayRouteKind.LAN || route?.kind == GatewayRouteKind.TAILSCALE) &&
+        activeStatus?.isReachable == true
     val fixedWebLink = remember(
         activeUrl,
         prefs.primaryCloudUrl,
@@ -792,9 +794,14 @@ internal fun NetworkDiagnosticsSubpageContent(
                         .clickable(enabled = !isReconnecting) {
                             haptic.light()
                             isReconnecting = true
+                            connectionManager.invalidatePreferredEndpointForCurrentNetwork()
                             scope.launch {
                                 try {
-                                    connectionManager.probeEndpoints(prefs, forceLanProbe = true)
+                                    connectionManager.probeEndpoints(
+                                        prefs = prefs,
+                                        forceLanProbe = true,
+                                        ignoreRememberedPreference = true
+                                    )
                                     onReconnectEvents?.invoke()
                                     launchProbeTrigger++
                                 } finally {
@@ -1013,9 +1020,21 @@ internal fun NetworkDiagnosticsSubpageContent(
                                 }
                             }
                             isProbing -> "测速中...".loc to colors.textSecondary
-                            !item.isActive && activeIsReachableLan -> "待命".loc to colors.textSecondary
+                            !item.isActive && activeIsReachableDirect -> "待命".loc to colors.textSecondary
                             item.isActive -> "待测速".loc to colors.textSecondary
                             else -> "备用".loc to colors.textSecondary
+                        }
+                        val nonSelectionReasonLabel: String? = if (!item.isActive && itemStatus?.isReachable == true) {
+                            when (lastElectionReasons[itemKey]) {
+                                com.antigravity.mobile.data.service.RouteNonSelectionReason.SLOWER_DIRECT,
+                                com.antigravity.mobile.data.service.RouteNonSelectionReason.HIGHER_LATENCY -> "延迟较高".loc
+                                com.antigravity.mobile.data.service.RouteNonSelectionReason.DIRECT_PREFERRED_OVER_PUBLIC -> "直连优先".loc
+                                com.antigravity.mobile.data.service.RouteNonSelectionReason.STICKY_DIRECT_TIE_KEPT,
+                                com.antigravity.mobile.data.service.RouteNonSelectionReason.STICKY_PUBLIC_KEPT -> "记忆锁定".loc
+                                else -> null
+                            }
+                        } else {
+                            null
                         }
 
                         Row(
@@ -1069,17 +1088,32 @@ internal fun NetworkDiagnosticsSubpageContent(
                                 )
                             }
                             Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = badgeText,
-                                color = badgeColor,
-                                fontSize = 12.5.sp,
-                                fontWeight = if (item.isActive) FontWeight.SemiBold else FontWeight.Normal,
-                                fontFamily = FontFamily.Monospace,
-                                textAlign = TextAlign.End,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
                                 modifier = Modifier.widthIn(max = 148.dp)
-                            )
+                            ) {
+                                Text(
+                                    text = badgeText,
+                                    color = badgeColor,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = if (item.isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                    fontFamily = FontFamily.Monospace,
+                                    textAlign = TextAlign.End,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (!nonSelectionReasonLabel.isNullOrEmpty()) {
+                                    Text(
+                                        text = nonSelectionReasonLabel,
+                                        color = colors.textSecondary.copy(alpha = 0.82f),
+                                        fontSize = 11.sp,
+                                        textAlign = TextAlign.End,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
                 }

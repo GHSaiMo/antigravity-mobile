@@ -1548,6 +1548,10 @@ class MainActivity : ComponentActivity() {
             }
             val lastProbe = connectionManager.lastProbeTime.value ?: 0L
             val probeStale = System.currentTimeMillis() - lastProbe > 15_000L
+            val hasDirectCandidate = !prefs.lanServerUrl.isNullOrBlank() ||
+                (!prefs.customServerUrl.isNullOrBlank() && ConnectionManager.isPrivateOrTailscaleHost(ConnectionManager.extractHost(prefs.customServerUrl!!)))
+            val activeIsPrivateDirect = !prefs.gatewayBaseUrl.isNullOrBlank() &&
+                ConnectionManager.isPrivateOrTailscaleHost(ConnectionManager.extractHost(prefs.gatewayBaseUrl!!))
             val hasUnselectedLan = !prefs.lanServerUrl.isNullOrBlank() &&
                 !ConnectionManager.isSameEndpoint(prefs.gatewayBaseUrl, prefs.lanServerUrl)
             val needsLanCheck = connectionManager.isDirectWifi && hasUnselectedLan
@@ -1557,7 +1561,7 @@ class MainActivity : ComponentActivity() {
                 )
             lifecycleScope.launch(Dispatchers.IO) {
                 val vpnChanged = connectionManager.refreshVpnStateIfChanged()
-                val needsVpnLanCheck = connectionManager.isVpnActive && !connectionManager.isDirectWifi && hasUnselectedLan
+                val needsVpnLanCheck = connectionManager.isVpnActive && !connectionManager.isDirectWifi && hasDirectCandidate && !activeIsPrivateDirect
                 if (needsLanCheck) {
                     val switched = connectionManager.probeLanFastIfNeeded(prefs, force = true)
                     if (switched) return@launch

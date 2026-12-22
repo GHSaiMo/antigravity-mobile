@@ -3633,5 +3633,8 @@
   "退出": "Çık",
   "%s 安装包": "%s Paketi",
   "%s 磁盘镜像": "%s Disk Görüntüsü",
-  "%s 电子书": "%s E-kitap"
+  "%s 电子书": "%s E-kitap",
+  "延迟较高": "Yüksek gecikme",
+  "直连优先": "Doğrudan öncelikli",
+  "记忆锁定": "Kayıtlı rota"
 }

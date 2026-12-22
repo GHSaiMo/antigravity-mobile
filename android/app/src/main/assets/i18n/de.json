@@ -3633,5 +3633,8 @@
   "退出": "Beenden",
   "%s 安装包": "%s-Paket",
   "%s 磁盘镜像": "%s-Disk-Image",
-  "%s 电子书": "%s-E-Book"
+  "%s 电子书": "%s-E-Book",
+  "延迟较高": "Höhere Latenz",
+  "直连优先": "Direkt bevorzugt",
+  "记忆锁定": "Route gespeichert"
 }

@@ -137,6 +137,7 @@ public final class AppSettings {
     private let serverURLKey = "antigravity.server_url"
     private let primaryCloudURLKey = "antigravity.primary_cloud_url"
     private let lanServerURLKey = "antigravity.lan_server_url"
+    private let lanServerURLPinnedKey = "antigravity.lan_server_url_pinned"
     private let relayServerURLKey = "antigravity.relay_server_url"
     private let customServerURLKey = "antigravity.custom_server_url"
     private let activeServerURLKey = "antigravity.active_server_url"
@@ -854,13 +855,33 @@ public final class AppSettings {
     
     public var lanServerURL: String? {
         didSet {
-            if let val = lanServerURL {
+            if let val = lanServerURL, !val.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 UserDefaults.standard.set(val, forKey: lanServerURLKey)
             } else {
                 UserDefaults.standard.removeObject(forKey: lanServerURLKey)
+                if !isApplyingGatewayProfile && lanServerURLPinned {
+                    lanServerURLPinned = false
+                }
             }
             mirrorToActiveGatewayProfileIfNeeded()
         }
+    }
+
+    /// Marks `lanServerURL` as explicitly saved by the user so automatic `/api/v1/auth/endpoints`
+    /// or `X-Antigravity-Lan-URL` self-healing never overwrites custom RFC1918/Subnet Router addresses.
+    public var lanServerURLPinned: Bool {
+        didSet {
+            UserDefaults.standard.set(lanServerURLPinned, forKey: lanServerURLPinnedKey)
+            mirrorToActiveGatewayProfileIfNeeded()
+        }
+    }
+
+    /// Saves or clears a user-entered LAN address from Settings, updating `lanServerURLPinned` atomically.
+    public func setUserLanServerURL(_ raw: String?) {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let normalized = trimmed.isEmpty ? nil : trimmed
+        self.lanServerURL = normalized
+        self.lanServerURLPinned = (normalized != nil)
     }
 
     public var relayServerURL: String? {
@@ -1964,6 +1985,7 @@ public final class AppSettings {
         }
         if let lan = lan, !lan.isEmpty {
             self.lanServerURL = lan
+            self.lanServerURLPinned = false
         }
         if let relay = relay, !relay.isEmpty {
             self.relayServerURL = relay
@@ -2079,8 +2101,9 @@ public final class AppSettings {
 
     /// Silently hot-updates `lanServerURL` when the authenticated active gateway advertises a refreshed
     /// LAN HTTP endpoint (e.g. after DHCP renewal, Ethernet/Wi-Fi switch, or healing a stale IP).
-    /// Never overwrites a user-configured Tailscale address (`100.x` / `*.ts.net`) stored in the LAN slot,
-    /// and never forces `activeServerURL` blindly without `/healthz` + `gateway_id` verification.
+    /// Never overwrites a user-pinned LAN address (e.g. Tailscale Subnet Router `10.x.x.x`) or a
+    /// Tailscale address (`100.x` / `*.ts.net`) stored in the LAN slot, and never forces
+    /// `activeServerURL` blindly without `/healthz` + `gateway_id` verification.
     @MainActor
     @discardableResult
     public func applyAdvertisedLanURL(_ rawLanURL: String, syncWidget: Bool = true) -> Bool {
@@ -2091,18 +2114,18 @@ public final class AppSettings {
               !GatewayRuntimeState.shared.isOriginOwnedByInactiveProfile(URL(string: clean)) else {
             return false
         }
-        let currentLan = lanServerURL?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        if let cur = currentLan, !cur.isEmpty {
-            if cur.caseInsensitiveCompare(clean) == .orderedSame {
-                return false
-            }
-            if NetworkTransport.isTailscaleHost(cur) {
-                return false
-            }
+        let currentLan = lanServerURL
+        let isCurrentTailscale = currentLan.map { NetworkTransport.isTailscaleHost($0) } ?? false
+        guard ConnectionRoutePolicy.shouldAllowLanAutoOverwrite(
+            currentLanURL: currentLan,
+            advertisedLanURL: clean,
+            isUserPinned: lanServerURLPinned,
+            isCurrentTailscale: isCurrentTailscale
+        ) else {
+            return false
         }
         lanServerURL = clean
+        lanServerURLPinned = false
         if syncWidget {
             syncWidgetConfiguration(reloadWidget: false)
         }
@@ -2122,6 +2145,9 @@ public final class AppSettings {
         if self.rawServerURL != profile.rawServerURL { self.rawServerURL = profile.rawServerURL }
         if self.primaryCloudURL != profile.primaryCloudURL { self.primaryCloudURL = profile.primaryCloudURL }
         if self.lanServerURL != profile.lanServerURL { self.lanServerURL = profile.lanServerURL }
+        let nextLanPinned = (profile.lanServerURL?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+            && profile.lanServerURLPinned
+        if self.lanServerURLPinned != nextLanPinned { self.lanServerURLPinned = nextLanPinned }
         if self.relayServerURL != profile.relayServerURL { self.relayServerURL = profile.relayServerURL }
         if self.customServerURL != profile.customServerURL { self.customServerURL = profile.customServerURL }
         let nextActiveURL = profile.activeServerURL ?? (profile.rawServerURL.isEmpty ? nil : profile.rawServerURL)
@@ -2225,6 +2251,7 @@ public final class AppSettings {
         self.rawServerURL = ""
         self.primaryCloudURL = nil
         self.lanServerURL = nil
+        self.lanServerURLPinned = false
         self.relayServerURL = nil
         self.customServerURL = nil
         self.activeServerURL = nil
@@ -2235,6 +2262,7 @@ public final class AppSettings {
         UserDefaults.standard.removeObject(forKey: serverURLKey)
         UserDefaults.standard.removeObject(forKey: primaryCloudURLKey)
         UserDefaults.standard.removeObject(forKey: lanServerURLKey)
+        UserDefaults.standard.removeObject(forKey: lanServerURLPinnedKey)
         UserDefaults.standard.removeObject(forKey: "antigravity.ipv6_server_url")
         UserDefaults.standard.removeObject(forKey: relayServerURLKey)
         UserDefaults.standard.removeObject(forKey: customServerURLKey)
@@ -2358,6 +2386,8 @@ public final class AppSettings {
         let savedURL = UserDefaults.standard.string(forKey: serverURLKey) ?? "http://127.0.0.1:58900"
         let savedCloud = UserDefaults.standard.string(forKey: primaryCloudURLKey)
         let savedLan = UserDefaults.standard.string(forKey: lanServerURLKey)
+        let savedLanPinned = (savedLan?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+            && UserDefaults.standard.bool(forKey: lanServerURLPinnedKey)
         let savedRelay = UserDefaults.standard.string(forKey: relayServerURLKey)
         let savedCustom = UserDefaults.standard.string(forKey: customServerURLKey)
         let savedActive = UserDefaults.standard.string(forKey: activeServerURLKey)
@@ -2385,6 +2415,7 @@ public final class AppSettings {
         }
         self.primaryCloudURL = effectiveCloud
         self.lanServerURL = savedLan
+        self.lanServerURLPinned = savedLanPinned
         self.relayServerURL = savedRelay
         if let savedCustom = savedCustom {
             let cleanCustom = savedCustom.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()

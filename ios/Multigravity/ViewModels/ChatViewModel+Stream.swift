@@ -987,10 +987,13 @@ extension ChatViewModel {
                     guard ConnectionManager.shared.isVpnActive, !ConnectionManager.shared.isDirectWifi else {
                         return false
                     }
-                    guard let lanKey = NetworkStatus.normalizedEndpointKey(settings.lanServerURL) else {
+                    let hasDirectCandidate = (NetworkStatus.normalizedEndpointKey(settings.lanServerURL) != nil)
+                        || (settings.customServerURL.map { NetworkTransport.isLocalOrPrivateHost($0) } ?? false)
+                    guard hasDirectCandidate else {
                         return false
                     }
-                    return NetworkStatus.normalizedEndpointKey(settings.activeServerURL) != lanKey
+                    let activeIsPrivateDirect = settings.activeServerURL.map { NetworkTransport.isLocalOrPrivateHost($0) } ?? false
+                    return !activeIsPrivateDirect
                 }()
                 if probeStale || needsVpnLanCheck || (!cascadeId.isEmpty && streamClient.status != .connected) {
                     Task {

@@ -3633,5 +3633,8 @@
   "退出": "Sair",
   "%s 安装包": "Pacote %s",
   "%s 磁盘镜像": "Imagem de disco %s",
-  "%s 电子书": "E-book %s"
+  "%s 电子书": "E-book %s",
+  "延迟较高": "Latência maior",
+  "直连优先": "Direto preferido",
+  "记忆锁定": "Rota memorizada"
 }

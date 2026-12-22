@@ -135,6 +135,7 @@ data class GatewayProfile(
     val gatewayBaseUrl: String? = null,
     val primaryCloudUrl: String? = null,
     val lanServerUrl: String? = null,
+    val lanServerUrlPinned: Boolean = false,
     val relayServerUrl: String? = null,
     val customServerUrl: String? = null,
     val e2eeRequiredHosts: List<String> = emptyList(),

@@ -1044,13 +1044,23 @@ public struct SettingsSheet: View {
                   openedProfileId == GatewayProfileStore.shared.activeProfileId else {
                 return
             }
+            var didEditEndpoint = false
             let normCustom = normalizeURLString(customAddress)
             if normCustom != initialCustomAddress && normCustom != (settings.customServerURL ?? "") {
                 settings.customServerURL = normCustom.isEmpty ? nil : normCustom
+                didEditEndpoint = true
             }
             let normLan = normalizeURLString(lanAddress)
             if normLan != initialLanAddress && normLan != (settings.lanServerURL ?? "") {
-                settings.lanServerURL = normLan.isEmpty ? nil : normLan
+                settings.setUserLanServerURL(normLan.isEmpty ? nil : normLan)
+                didEditEndpoint = true
+            }
+            if didEditEndpoint {
+                settings.syncWidgetConfiguration(reloadWidget: false)
+                connectionManager.invalidatePreferredEndpointForCurrentNetwork()
+                Task { @MainActor in
+                    await ConnectionManager.shared.probeEndpoints(forceLanProbe: true, ignoreRememberedPreference: true)
+                }
             }
         }
         .task {
@@ -1259,7 +1269,9 @@ public struct SettingsSheet: View {
         lanAddress = normalized
         initialLanAddress = normalized
         openedProfileId = GatewayProfileStore.shared.activeProfileId
-        settings.lanServerURL = normalized.isEmpty ? nil : normalized
+        settings.setUserLanServerURL(normalized.isEmpty ? nil : normalized)
+        settings.syncWidgetConfiguration(reloadWidget: false)
+        connectionManager.invalidatePreferredEndpointForCurrentNetwork()
         scheduleProbeEndpoints()
     }
 
@@ -1310,6 +1322,7 @@ public struct SettingsSheet: View {
         cfAccessHasSaved = settings.hasCloudflareAccessCredentials
         cfAccessSavedFeedback = true
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+        connectionManager.invalidatePreferredEndpointForCurrentNetwork()
         scheduleProbeEndpoints()
     }
 
@@ -1320,6 +1333,7 @@ public struct SettingsSheet: View {
         cfAccessHasSaved = false
         cfAccessSavedFeedback = false
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        connectionManager.invalidatePreferredEndpointForCurrentNetwork()
         scheduleProbeEndpoints()
     }
 
@@ -1341,6 +1355,7 @@ public struct SettingsSheet: View {
         } else {
             settings.syncWidgetConfiguration(reloadWidget: false)
         }
+        connectionManager.invalidatePreferredEndpointForCurrentNetwork()
         scheduleProbeEndpoints()
     }
 
@@ -1349,7 +1364,7 @@ public struct SettingsSheet: View {
         probeTask = Task {
             try? await Task.sleep(nanoseconds: 500_000_000)
             guard !Task.isCancelled else { return }
-            await connectionManager.probeEndpoints(forceLanProbe: true)
+            await connectionManager.probeEndpoints(forceLanProbe: true, ignoreRememberedPreference: true)
         }
     }
 

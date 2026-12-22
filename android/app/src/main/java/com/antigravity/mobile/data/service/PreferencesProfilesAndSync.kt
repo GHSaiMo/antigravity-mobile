@@ -113,6 +113,7 @@ import com.antigravity.mobile.data.service.PreferencesManager.Companion.KEY_COCK
 import com.antigravity.mobile.data.service.PreferencesManager.Companion.KEY_CONVERSATION_SORT_ORDER
 import com.antigravity.mobile.data.service.PreferencesManager.Companion.KEY_FCM_PUSH_TOKEN
 import com.antigravity.mobile.data.service.PreferencesManager.Companion.KEY_LAN_URL
+import com.antigravity.mobile.data.service.PreferencesManager.Companion.KEY_LAN_URL_PINNED
 import com.antigravity.mobile.data.service.PreferencesManager.Companion.KEY_RELAY_URL
 import com.antigravity.mobile.data.service.PreferencesManager.Companion.KEY_CUSTOM_URL
 import com.antigravity.mobile.data.service.PreferencesManager.Companion.KEY_LAST_VIEW_PREFIX
@@ -385,6 +386,8 @@ internal fun PreferencesManager.applyProfileImpl(
         putOrRemove(KEY_GATEWAY_URL, profile.gatewayBaseUrl)
         putOrRemove(KEY_PRIMARY_CLOUD_URL, profile.primaryCloudUrl)
         putOrRemove(KEY_LAN_URL, profile.lanServerUrl)
+        val nextLanPinned = !profile.lanServerUrl.isNullOrBlank() && profile.lanServerUrlPinned
+        editor.putBoolean(KEY_LAN_URL_PINNED, nextLanPinned)
         putOrRemove(KEY_RELAY_URL, profile.relayServerUrl)
         putOrRemove(KEY_CUSTOM_URL, profile.customServerUrl)
         val plat = profile.platform?.trim()?.lowercase()
@@ -408,6 +411,7 @@ internal fun PreferencesManager.clearActiveGatewayEndpointsOnlyImpl() {
             .remove(KEY_GATEWAY_URL)
             .remove(KEY_PRIMARY_CLOUD_URL)
             .remove(KEY_LAN_URL)
+            .remove(KEY_LAN_URL_PINNED)
             .remove(KEY_RELAY_URL)
             .remove(KEY_CUSTOM_URL)
             .remove(KEY_GATEWAY_PLATFORM)
@@ -986,6 +990,7 @@ internal fun PreferencesManager.updateEndpointsImpl(
     val editor = prefs.edit()
     if (!lan.isNullOrBlank()) {
         editor.putString(KEY_LAN_URL, lan.trimEnd('/'))
+        editor.putBoolean(KEY_LAN_URL_PINNED, false)
     }
     if (!relay.isNullOrBlank()) {
         editor.putString(KEY_RELAY_URL, relay.trimEnd('/'))

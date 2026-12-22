@@ -303,6 +303,26 @@ struct NetworkDiagnosticsSettingsView: View {
         return (item.isActive ? String(localized: "待测速") : String(localized: "备用"), .secondary)
     }
 
+    private func candidateNonSelectionReasonLabel(for item: NetworkCandidateRowModel) -> String? {
+        guard !item.isActive,
+              let status = connectionManager.endpointStatus(for: item.urlString),
+              status.isReachable,
+              let key = Self.normalizedKey(item.urlString),
+              let reason = connectionManager.lastElectionReasons[key] else {
+            return nil
+        }
+        switch reason {
+        case .slowerDirect, .higherLatency:
+            return String(localized: "延迟较高")
+        case .directPreferredOverPublic:
+            return String(localized: "直连优先")
+        case .stickyDirectTieKept, .stickyPublicKept:
+            return String(localized: "记忆锁定")
+        case .lowerPriorityFallback:
+            return nil
+        }
+    }
+
     var body: some View {
         Form {
             if settings.isDemoMode {
@@ -342,7 +362,7 @@ struct NetworkDiagnosticsSettingsView: View {
                 }
                 let activeStatus = connectionManager.endpointStatus(for: activeURL?.absoluteString)
                 let strictlyAvoidLanNow = connectionManager.strictlyAvoidLan
-                let activeIsReachableLan = (route?.kind == .lan) && (activeStatus?.isReachable == true)
+                let activeIsReachableDirect = (route?.kind == .lan || route?.kind == .tailscale) && (activeStatus?.isReachable == true)
                 let linkState: LinkHealthState = {
                     if let monitor = linkMonitor {
                         return monitor.linkState(at: nowDate)
@@ -664,8 +684,9 @@ struct NetworkDiagnosticsSettingsView: View {
                             let badge = candidateStatusBadge(
                                 for: item,
                                 strictlyAvoidLan: strictlyAvoidLanNow,
-                                activeIsReachableLan: activeIsReachableLan
+                                activeIsReachableLan: activeIsReachableDirect
                             )
+                            let reasonLabel = candidateNonSelectionReasonLabel(for: item)
                             HStack(alignment: .center, spacing: 10) {
                                 VStack(alignment: .leading, spacing: 3) {
                                     HStack(spacing: 6) {
@@ -688,10 +709,18 @@ struct NetworkDiagnosticsSettingsView: View {
                                         .truncationMode(.middle)
                                 }
                                 Spacer(minLength: 8)
-                                Text(badge.text)
-                                    .font(.system(size: 12.5, weight: item.isActive ? .semibold : .regular, design: .monospaced))
-                                    .foregroundColor(badge.color)
-                                    .lineLimit(1)
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    Text(badge.text)
+                                        .font(.system(size: 12.5, weight: item.isActive ? .semibold : .regular, design: .monospaced))
+                                        .foregroundColor(badge.color)
+                                        .lineLimit(1)
+                                    if let reasonLabel, !reasonLabel.isEmpty {
+                                        Text(reasonLabel)
+                                            .font(.system(size: 11))
+                                            .foregroundColor(.secondary.opacity(0.85))
+                                            .lineLimit(1)
+                                    }
+                                }
                             }
                             .padding(.vertical, 2)
                         }
@@ -932,8 +961,10 @@ struct NetworkDiagnosticsSettingsView: View {
         guard !isReconnecting else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         isReconnecting = true
+        connectionManager.invalidatePreferredEndpointForCurrentNetwork()
         Task {
-            _ = await connectionManager.probeEndpoints(forceLanProbe: true)
+            await AcceleratedConnectionPool.shared.evictAll()
+            _ = await connectionManager.probeEndpoints(forceLanProbe: true, ignoreRememberedPreference: true)
             linkMonitor?.reconnect()
             launchProbeTick += 1
             isReconnecting = false
