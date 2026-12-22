@@ -67,10 +67,15 @@
     }
     const segments = rawPath.split("/");
     for (let i = 0; i < segments.length; i++) {
-      if (segments[i] === "..") {
+      if (segments[i] === ".." || segments[i] === ".") {
         throw new TypeError("sidecar stream path not allowed");
       }
     }
+    const appSegment = segments[3] || "";
+    if (!appSegment) {
+      throw new TypeError("sidecar stream path not allowed");
+    }
+    const scopeBase = matchedPrefix + appSegment;
 
     const cleanParams = new URLSearchParams(parsed.search || "");
     let nodeKey = String(cleanParams.get("mgy_node") || "").trim();
@@ -86,6 +91,7 @@
     return {
       pathWithQuery: rawPath + (qs ? "?" + qs : ""),
       nodeKey,
+      scopeBase,
       fullHref: parsed.href,
     };
   }
@@ -216,6 +222,12 @@
         this.clearIdle();
         if (this.streams.size > 0) return;
         this.clearReaper();
+        if (!this.sock && !this.sockPromise) {
+          if (sidecarMuxClients.get(this.nodeKey) === this) {
+            sidecarMuxClients.delete(this.nodeKey);
+          }
+          return;
+        }
         this.idleTimer = setTimeout(() => {
           this.idleTimer = null;
           if (this.streams.size > 0) return;
@@ -544,9 +556,20 @@
     const headersObj = normalizeSidecarStreamHeaders(init && init.headers);
     const signal = (init && init.signal) || null;
     let currentUrl = String(rawUrl || "");
+    let initialScopeBase = "";
+    let initialNodeKey = "";
 
     for (let hop = 0; hop <= SIDECAR_MAX_REDIRECTS; hop++) {
       const target = normalizeSidecarStreamTarget(currentUrl);
+      if (hop === 0) {
+        initialScopeBase = target.scopeBase;
+        initialNodeKey = target.nodeKey;
+      } else if (
+        target.scopeBase !== initialScopeBase ||
+        target.nodeKey !== initialNodeKey
+      ) {
+        throw new TypeError("sidecar stream redirect out of scope");
+      }
       const resp = await openSidecarMuxOnce(target, headersObj, signal, ownerWindow);
       const isRedirect =
         resp.status === 301 ||
@@ -565,11 +588,20 @@
         return resp;
       }
       const nextUrl = new URL(loc, target.fullHref);
-      if (nextUrl.origin !== window.location.origin || !nextUrl.pathname.startsWith(SIDECAR_UI_PREFIX)) {
+      const nextPath = nextUrl.pathname || "/";
+      if (
+        nextUrl.origin !== window.location.origin ||
+        (nextPath !== initialScopeBase && !nextPath.startsWith(initialScopeBase + "/"))
+      ) {
         throw new TypeError("sidecar stream redirect out of scope");
       }
-      if (target.nodeKey && !nextUrl.searchParams.has("mgy_node")) {
-        nextUrl.searchParams.set("mgy_node", target.nodeKey);
+      if (nextUrl.searchParams.has("mgy_node")) {
+        const nextNode = String(nextUrl.searchParams.get("mgy_node") || "").trim();
+        if (nextNode !== initialNodeKey) {
+          throw new TypeError("sidecar stream redirect out of scope");
+        }
+      } else if (initialNodeKey) {
+        nextUrl.searchParams.set("mgy_node", initialNodeKey);
       }
       currentUrl = nextUrl.href;
     }

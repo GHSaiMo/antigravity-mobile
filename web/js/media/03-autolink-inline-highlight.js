@@ -1257,7 +1257,7 @@ const CODE_TOKEN_RE = new RegExp([
   "(\\/\\/[^\\n]*)",                                                  // 2: // line comment
   "(#(?!!\\[)[^\\n]*)",                                               // 3: # comment / directive
   "(--[^\\n]*)",                                                      // 4: SQL/Lua -- comment
-  "(\"\"\"[\\s\\S]*?\"\"\"|'''[\\s\\S]*?'''|`(?:\\\\[\\s\\S]|[^`])*`)", // 5: multi-line / template string
+  "(\"\"\"[\\s\\S]*?\"\"\"|'''[\\s\\S]*?'''|`(?:\\\\[\\s\\S]|[^`\\\\])*`)", // 5: multi-line / template string
   "(\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*')",           // 6: single-line string
   "(@[A-Za-z_][A-Za-z0-9_]*|#\\[[A-Za-z0-9_:,\\s()=]+\\])",           // 7: decorator / attribute
   "\\b(0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\\d[0-9_]*(?:\\.[0-9_]+)?(?:[eE][+-]?\\d+)?)\\b", // 8: number
@@ -1335,7 +1335,7 @@ function highlightCodeHtml(rawCode, langClean, skipCache = false) {
       if (!kv) return escapeHtml(ln);
       const [, prefix, key, sep, rest] = kv;
       let valHtml = escapeHtml(rest);
-      if (/^("(?:\\.|[^"])*"|'(?:\\.|[^'])*')$/.test(rest.trim())) {
+      if (/^("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')$/.test(rest.trim())) {
         valHtml = wrapTok("tok-str", rest);
       } else if (/^(true|false|null|yes|no|~)$/i.test(rest.trim())) {
         valHtml = wrapTok("tok-kw", rest);

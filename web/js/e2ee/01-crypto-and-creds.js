@@ -387,8 +387,8 @@
   async function aesDecrypt(cryptoKey, frameBytes, aadBytes) {
     const u8 = frameBytes instanceof Uint8Array ? frameBytes : new Uint8Array(frameBytes);
     if (u8.length < 28) throw new Error("e2ee frame too short");
-    const nonce = u8.slice(0, 12);
-    const ct = u8.slice(12);
+    const nonce = u8.subarray(0, 12);
+    const ct = u8.subarray(12);
     return new Uint8Array(
       await subtle.decrypt(
         { name: "AES-GCM", iv: nonce, additionalData: aadBytes },
@@ -546,15 +546,20 @@
     for (let i = 0; i < clients.length; i++) {
       const client = clients[i];
       if (!client) continue;
-      try { client.clearReaper?.(); } catch (_) {}
-      try { client.failAll?.(new TypeError("e2ee_credentials_cleared")); } catch (_) {}
-      try { client.clearIdle?.(); } catch (_) {}
       const ws = client.sock;
       client.sock = null;
       client.sockPromise = null;
+      try { client.clearReaper?.(); } catch (_) {}
+      try { client.clearIdle?.(); } catch (_) {}
       if (ws) {
+        try { ws.onopen = null; } catch (_) {}
+        try { ws.onmessage = null; } catch (_) {}
+        try { ws.onerror = null; } catch (_) {}
+        try { ws.onclose = null; } catch (_) {}
         try { ws.close(1000, "e2ee_logout"); } catch (_) {}
       }
+      try { client.failAll?.(new TypeError("e2ee_credentials_cleared")); } catch (_) {}
+      try { client.clearIdle?.(); } catch (_) {}
     }
   }
 

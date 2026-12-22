@@ -1195,15 +1195,88 @@ function decodeCssEscapesForSanitizer(cssText) {
     .replace(/\\([^\r\n\f0-9a-fA-F])/g, "$1");
 }
 
+function replaceCssFunctionCalls(cssText, fnNames, replacer) {
+  const s = String(cssText || "");
+  if (!s) return "";
+  const lower = s.toLowerCase();
+  const names = fnNames.slice().sort((a, b) => b.length - a.length);
+  let out = "";
+  let i = 0;
+  const n = s.length;
+  while (i < n) {
+    let matchedName = "";
+    const prevCh = i > 0 ? s[i - 1] : "";
+    const atBoundary = !prevCh || !/[A-Za-z0-9_-]/.test(prevCh);
+    if (atBoundary) {
+      for (let k = 0; k < names.length; k++) {
+        const name = names[k];
+        if (lower.startsWith(name, i)) {
+          let j = i + name.length;
+          while (j < n && /\s/.test(s[j])) j++;
+          if (j < n && s[j] === "(") {
+            matchedName = name;
+            const argsStart = j + 1;
+            let p = argsStart;
+            let depth = 1;
+            let quote = "";
+            while (p < n && depth > 0) {
+              const ch = s[p];
+              if (quote) {
+                if (ch === "\\" && p + 1 < n) { p += 2; continue; }
+                if (ch === quote || ch === "\n" || ch === "\r" || ch === "\f") quote = "";
+                p++;
+                continue;
+              }
+              if (ch === '"' || ch === "'") { quote = ch; p++; continue; }
+              if (ch === "(") depth++;
+              else if (ch === ")") depth--;
+              p++;
+            }
+            const rawCall = s.slice(i, p);
+            const inner = s.slice(argsStart, depth === 0 ? p - 1 : p);
+            out += replacer(matchedName, inner, rawCall);
+            i = p;
+            break;
+          }
+        }
+      }
+    }
+    if (!matchedName) {
+      out += s[i++];
+    }
+  }
+  return out;
+}
+
 function sanitizeSvgStyleDeclarations(cssText) {
-  return decodeCssEscapesForSanitizer(cssText)
+  const base = decodeCssEscapesForSanitizer(cssText)
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/@import\b[^;]*;?/gi, "")
-    .replace(/expression\s*\([^)]*\)/gi, "")
-    .replace(/(?:behavior|-moz-binding)\s*:[^;"]*;?/gi, "")
-    .replace(/(?:-webkit-)?image-set\s*\([^)]*\)/gi, "none")
-    .replace(/url\s*\(\s*(['"]?)\s*(?!#)[^)]*\)/gi, "url($1about:invalid#$1)")
-    .replace(/</g, "\\3c ");
+    .replace(/(?:behavior|-moz-binding)\s*:[^;"]*;?/gi, "");
+  return replaceCssFunctionCalls(
+    base,
+    ["-webkit-image-set", "image-set", "expression", "src", "url"],
+    (fnName, inner, rawCall) => {
+      if (fnName === "expression") return "";
+      if (fnName === "image-set" || fnName === "-webkit-image-set" || fnName === "src") return "none";
+      const trimmed = inner.trim();
+      let q = "";
+      let unquoted = trimmed;
+      const hasMatchingQuotes = trimmed.length >= 2 && (trimmed[0] === '"' || trimmed[0] === "'") && trimmed[trimmed.length - 1] === trimmed[0];
+      const hasNoQuotes = trimmed.length > 0 && trimmed[0] !== '"' && trimmed[0] !== "'";
+      if (hasMatchingQuotes) {
+        q = trimmed[0];
+        unquoted = trimmed.slice(1, -1).trim();
+      } else if (trimmed.length >= 1 && (trimmed[0] === '"' || trimmed[0] === "'")) {
+        q = trimmed[0];
+        unquoted = trimmed.slice(1).trim();
+      }
+      if ((hasMatchingQuotes || hasNoQuotes) && /^#[^\s"'()\\]+$/.test(unquoted)) {
+        return rawCall;
+      }
+      return `url(${q}about:invalid#${q})`;
+    }
+  ).replace(/</g, "\\3c ");
 }
 
 function scopeSvgCssBlock(cssText, scopeId, _depth = 0) {
@@ -1391,7 +1464,7 @@ function sanitizeSVG(svgStr) {
           el.removeAttribute(attr.name);
           continue;
         }
-        if (SVG_URL_PRESENTATION_ATTRS.has(name) || /(?:url|image-set)\s*\(/i.test(val)) {
+        if (SVG_URL_PRESENTATION_ATTRS.has(name) || /(?:url|image-set|src)\s*\(/i.test(val)) {
           const safeVal = sanitizeSvgStyleDeclarations(val);
           if (safeVal !== val) {
             el.setAttribute(attr.name, safeVal);

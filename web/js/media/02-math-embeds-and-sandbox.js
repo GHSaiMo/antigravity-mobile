@@ -1011,7 +1011,11 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
 }
 
 function buildSandboxIframeQuoteBridgeJs(labelText) {
-  const safeLabel = JSON.stringify(String(labelText || "引用到对话"));
+  const safeLabel = JSON.stringify(String(labelText || "引用到对话"))
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
   return `(function() {
   if (window.__mgyQuoteBridgeInstalled) return;
   window.__mgyQuoteBridgeInstalled = true;
