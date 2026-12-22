@@ -195,8 +195,8 @@ func (req machineRequest) send(ctx context.Context, endpoint string, payload any
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if req.mode == engineOpenAIMT {
-			return fmt.Errorf("%s", redactCustomAIAssistError(err, req.key))
+		if detail := redactCustomAIAssistError(err, req.key); detail != "" {
+			return fmt.Errorf("%s", detail)
 		}
 		return errors.New("translation request failed")
 	}

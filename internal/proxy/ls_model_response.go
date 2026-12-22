@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/i18n"
 )
 
@@ -216,13 +217,52 @@ func isLocalhostEndpointURL(rawURL string) bool {
 }
 
 var (
-	awsIPv6IMDS = net.ParseIP("fd00:ec2::254")
-	aliIMDS     = net.ParseIP("100.100.100.200")
-	oracleIMDS  = net.ParseIP("192.0.0.192")
+	awsIPv6IMDS       = net.ParseIP("fd00:ec2::254")
+	aliIMDS           = net.ParseIP("100.100.100.200")
+	oracleIMDS        = net.ParseIP("192.0.0.192")
+	singBoxFakeIPv6   = mustParseAIAssistCIDR("fc00::/18")
+	mihomoFakeIPv6    = mustParseAIAssistCIDR("fdfe:dcba:9876::/64")
 )
+
+func mustParseAIAssistCIDR(cidr string) *net.IPNet {
+	_, n, err := net.ParseCIDR(cidr)
+	if err != nil {
+		panic(err)
+	}
+	return n
+}
+
+type aiAssistGuardError struct{ msg string }
+
+func (e aiAssistGuardError) Error() string { return e.msg }
+
+func newAIAssistGuardError(format string, args ...any) error {
+	return aiAssistGuardError{msg: fmt.Sprintf(format, args...)}
+}
+
+func isAIAssistGuardError(err error) bool {
+	var guardErr aiAssistGuardError
+	return errors.As(err, &guardErr)
+}
+
+var errAIAssistDirectBypassNotAllowed = errors.New("fallback proxy skipped for local/private target")
 
 func normalizeAIAssistHost(raw string) string {
 	return strings.ToLower(strings.TrimRight(strings.TrimSpace(raw), "."))
+}
+
+// isBuiltinPublicTranslateHost identifies gateway-hardcoded public HTTPS free-MT hosts
+// (Bing Translate / Google Translate) that are never user-supplied Base URLs.
+// Under an explicit or detected proxy, forwarding the original hostname lets the proxy perform
+// remote DNS resolution (avoiding local DNS poisoning, 0.0.0.0 sinkholing, or 3s local DNS
+// timeouts) while preserving strict TLS CA+SNI validation and disabled redirects.
+func isBuiltinPublicTranslateHost(host string) bool {
+	switch normalizeAIAssistHost(host) {
+	case "edge.microsoft.com", "translate.googleapis.com":
+		return true
+	default:
+		return false
+	}
 }
 
 func isBlockedMetadataHost(host string) bool {
@@ -251,6 +291,13 @@ func isProxyFakeIPv6ULA(ip net.IP) bool {
 	return ip16 != nil && (ip16[0]&0xfe) == 0xfc
 }
 
+func isKnownProxyFakeIPv6(ip net.IP) bool {
+	if ip == nil || ip.To4() != nil {
+		return false
+	}
+	return singBoxFakeIPv6.Contains(ip) || mihomoFakeIPv6.Contains(ip)
+}
+
 func isReservedInvalidHost(host string) bool {
 	h := normalizeAIAssistHost(host)
 	return h == "invalid" || strings.HasSuffix(h, ".invalid")
@@ -276,24 +323,42 @@ func allowResolvedAIAssistFakeIP(scheme string) bool {
 	}
 }
 
-// isResolvedProxyFakeIPSet reports whether ips represent a TUN Fake-IP resolver answer:
-// at least one IPv4 in 198.18.0.0/15, with every address in 198.18.0.0/15 or IPv6 ULA fc00::/7.
+// isResolvedProxyFakeIPSet reports whether ips represent a TUN/proxy Fake-IP resolver answer
+// where an explicit upstream proxy should receive the original hostname instead of a pinned IP:
+//   - at least one IPv4 in 198.18.0.0/15 (RFC 2544 Fake-IP), with remaining addresses limited to
+//     198.18.0.0/15, IPv6 ULA fc00::/7, or public global unicast IPs (e.g. ISP IPv6 leaking
+//     alongside IPv4-only TUN Fake-IP); OR
+//   - IPv6-only answers belonging exclusively to known proxy Fake-IPv6 pools
+//     (sing-box fc00::/18 or Mihomo fdfe:dcba:9876::/64).
+// Any loopback, private IPv4, or blocked IP disqualifies the set.
 func isResolvedProxyFakeIPSet(ips []net.IPAddr) bool {
 	if len(ips) == 0 {
 		return false
 	}
 	hasV4Fake := false
+	allKnownV6Fake := true
 	for _, ipa := range ips {
-		if isFakeIPv4(ipa.IP) {
+		ip := ipa.IP
+		if ip == nil {
+			return false
+		}
+		if isFakeIPv4(ip) {
 			hasV4Fake = true
+			allKnownV6Fake = false
 			continue
 		}
-		if isProxyFakeIPv6ULA(ipa.IP) {
+		if isKnownProxyFakeIPv6(ip) {
 			continue
 		}
-		return false
+		allKnownV6Fake = false
+		if isProxyFakeIPv6ULA(ip) {
+			continue
+		}
+		if ip.IsLoopback() || ip.IsPrivate() || isBlockedAIAssistIP(ip) {
+			return false
+		}
 	}
-	return hasV4Fake
+	return hasV4Fake || allKnownV6Fake
 }
 
 func isBlockedAIAssistIP(ip net.IP) bool {
@@ -398,6 +463,156 @@ func aiAssistReqSchemeFromContext(ctx context.Context) string {
 	return v
 }
 
+type aiAssistDialBudgetKey struct{}
+
+func withAIAssistDialBudget(ctx context.Context, d time.Duration) context.Context {
+	if d <= 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, aiAssistDialBudgetKey{}, d)
+}
+
+func aiAssistDialBudgetFromContext(ctx context.Context) time.Duration {
+	if ctx == nil {
+		return 0
+	}
+	v, _ := ctx.Value(aiAssistDialBudgetKey{}).(time.Duration)
+	return v
+}
+
+func isAIAssistNoProxy(host string, port int) bool {
+	raw := strings.TrimSpace(os.Getenv("NO_PROXY"))
+	if raw == "" {
+		raw = strings.TrimSpace(os.Getenv("no_proxy"))
+	}
+	if raw == "" {
+		return false
+	}
+	normHost := normalizeAIAssistHost(host)
+	hostIP, isIP := parseAIAssistIP(normHost)
+	for _, entry := range strings.Split(raw, ",") {
+		entry = strings.ToLower(strings.TrimSpace(entry))
+		if entry == "" {
+			continue
+		}
+		if entry == "*" {
+			return true
+		}
+		if strings.Contains(entry, "/") {
+			if isIP {
+				if _, cidr, err := net.ParseCIDR(entry); err == nil && cidr.Contains(hostIP) {
+					return true
+				}
+			}
+			continue
+		}
+		entryHost := entry
+		entryPort := 0
+		if h, pStr, err := net.SplitHostPort(entry); err == nil {
+			if pn, pErr := strconv.Atoi(pStr); pErr == nil && pn > 0 {
+				entryHost = h
+				entryPort = pn
+			}
+		}
+		if entryPort > 0 && port > 0 && entryPort != port {
+			continue
+		}
+		entryHost = strings.TrimPrefix(entryHost, "*")
+		entryHost = normalizeAIAssistHost(strings.TrimPrefix(entryHost, "."))
+		if entryHost == "" {
+			continue
+		}
+		if isIP {
+			if eIP, ok := parseAIAssistIP(entryHost); ok && eIP.Equal(hostIP) {
+				return true
+			}
+			continue
+		}
+		if normHost == entryHost || strings.HasSuffix(normHost, "."+entryHost) {
+			return true
+		}
+	}
+	return false
+}
+
+func parseAIAssistEnvProxyURL(raw string) *url.URL {
+	val := strings.TrimSpace(raw)
+	if val == "" || strings.ContainsAny(val, " \t\r\n") {
+		return nil
+	}
+	if !strings.Contains(val, "://") {
+		val = "http://" + val
+	}
+	u, err := url.Parse(val)
+	if err != nil || u.Hostname() == "" {
+		return nil
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https", "socks5", "socks5h":
+		u.Scheme = strings.ToLower(u.Scheme)
+	case "socks":
+		u.Scheme = "socks5"
+	default:
+		return nil
+	}
+	return u
+}
+
+// envProxyForAIAssist resolves standard HTTP_PROXY/HTTPS_PROXY via http.ProxyFromEnvironment
+// and additionally honors ALL_PROXY/all_proxy (respecting NO_PROXY/no_proxy).
+func envProxyForAIAssist(req *http.Request) (*url.URL, error) {
+	if u, err := http.ProxyFromEnvironment(req); err != nil || u != nil {
+		return u, err
+	}
+	if req == nil || req.URL == nil {
+		return nil, nil
+	}
+	host := normalizeAIAssistHost(req.URL.Hostname())
+	if host == "" || isLoopbackAIAssistHost(host) {
+		return nil, nil
+	}
+	port := defaultPortForScheme(req.URL.Scheme)
+	if portStr := req.URL.Port(); portStr != "" {
+		if pn, err := strconv.Atoi(portStr); err == nil && pn > 0 && pn <= 65535 {
+			port = pn
+		}
+	}
+	if isAIAssistNoProxy(host, port) {
+		return nil, nil
+	}
+	for _, key := range []string{"ALL_PROXY", "all_proxy"} {
+		if u := parseAIAssistEnvProxyURL(os.Getenv(key)); u != nil {
+			return u, nil
+		}
+	}
+	return nil, nil
+}
+
+// defaultAIAssistFallbackProxy detects OS system proxy or common local proxy ports when
+// direct egress fails and no explicit proxy environment variable is configured.
+func defaultAIAssistFallbackProxy(req *http.Request) *url.URL {
+	if req == nil || req.URL == nil {
+		return nil
+	}
+	host := normalizeAIAssistHost(req.URL.Hostname())
+	if host == "" || isLoopbackAIAssistHost(host) {
+		return nil
+	}
+	if ip, ok := parseAIAssistIP(host); ok && (ip.IsLoopback() || ip.IsPrivate() || isBlockedAIAssistIP(ip)) {
+		return nil
+	}
+	port := defaultPortForScheme(req.URL.Scheme)
+	if portStr := req.URL.Port(); portStr != "" {
+		if pn, err := strconv.Atoi(portStr); err == nil && pn > 0 && pn <= 65535 {
+			port = pn
+		}
+	}
+	if isAIAssistNoProxy(host, port) {
+		return nil
+	}
+	return config.DetectLocalProxy()
+}
+
 func checkAIAssistResolvedIPs(ips []net.IPAddr, port int, isProtectedPort func(int) bool) error {
 	return checkAIAssistResolvedIPsWithPolicy(ips, port, isProtectedPort, false)
 }
@@ -409,10 +624,10 @@ func checkAIAssistResolvedIPsWithPolicy(ips []net.IPAddr, port int, isProtectedP
 			if allowFakeIP && isFakeIPv4(ip) {
 				continue
 			}
-			return fmt.Errorf("access to blocked IP address %s is forbidden", ip.String())
+			return newAIAssistGuardError("access to blocked IP address %s is forbidden", ip.String())
 		}
 		if ip.IsLoopback() && isProtectedPort != nil && isProtectedPort(port) {
-			return fmt.Errorf("access to protected internal service port %d is forbidden", port)
+			return newAIAssistGuardError("access to protected internal service port %d is forbidden", port)
 		}
 	}
 	return nil
@@ -423,6 +638,7 @@ type guardedAIAssistRoundTripper struct {
 	dialer          *net.Dialer
 	isProtectedPort func(int) bool
 	proxyFunc       func(*http.Request) (*url.URL, error)
+	fallbackProxy   func(*http.Request) *url.URL
 	lookupIP        func(ctx context.Context, host string) ([]net.IPAddr, error)
 	dialContext     func(ctx context.Context, network, addr string) (net.Conn, error)
 }
@@ -445,10 +661,17 @@ func (rt *guardedAIAssistRoundTripper) roundTripDirect(req *http.Request) (*http
 	return rt.directTransport.RoundTrip(req.WithContext(withAIAssistReqScheme(req.Context(), req.URL.Scheme)))
 }
 
+func (rt *guardedAIAssistRoundTripper) roundTripDirectWithDialBudget(req *http.Request, dialBudget time.Duration) (*http.Response, error) {
+	ctx := withAIAssistReqScheme(req.Context(), req.URL.Scheme)
+	ctx = withAIAssistDialBudget(ctx, dialBudget)
+	return rt.directTransport.RoundTrip(req.WithContext(ctx))
+}
+
 func (rt *guardedAIAssistRoundTripper) newProxyTransport(proxyURL *url.URL, reqScheme, origHostname string) *http.Transport {
 	tr := &http.Transport{
-		Proxy:             http.ProxyURL(proxyURL),
-		DisableKeepAlives: true,
+		Proxy:               http.ProxyURL(proxyURL),
+		TLSHandshakeTimeout: 8 * time.Second,
+		DisableKeepAlives:   true,
 	}
 	if strings.EqualFold(reqScheme, "https") {
 		tlsCfg := &tls.Config{
@@ -501,10 +724,10 @@ func newGuardedAIAssistClient(isProtectedPort func(int) bool) *http.Client {
 	rt := &guardedAIAssistRoundTripper{
 		dialer:          dialer,
 		isProtectedPort: isProtectedPort,
-		proxyFunc:       http.ProxyFromEnvironment,
 	}
 	rt.directTransport = &http.Transport{
-		Proxy: nil,
+		Proxy:               nil,
+		TLSHandshakeTimeout: 8 * time.Second,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			host, portStr, err := net.SplitHostPort(addr)
 			if err != nil {
@@ -516,13 +739,19 @@ func newGuardedAIAssistClient(isProtectedPort func(int) bool) *http.Client {
 			}
 			normHost := normalizeAIAssistHost(host)
 			if isBlockedMetadataHost(normHost) {
-				return nil, fmt.Errorf("access to cloud metadata host %q is forbidden", normHost)
+				return nil, newAIAssistGuardError("access to cloud metadata host %q is forbidden", normHost)
 			}
 			if isReservedInvalidHost(normHost) {
-				return nil, fmt.Errorf("access to reserved invalid host %q is forbidden", normHost)
+				return nil, newAIAssistGuardError("access to reserved invalid host %q is forbidden", normHost)
 			}
 			if isNonCanonicalNumericIPv4Host(normHost) {
-				return nil, fmt.Errorf("non-canonical numeric IP host %q is forbidden", normHost)
+				return nil, newAIAssistGuardError("non-canonical numeric IP host %q is forbidden", normHost)
+			}
+			dialCtx := ctx
+			var dialBudgetCancel context.CancelFunc
+			if budget := aiAssistDialBudgetFromContext(ctx); budget > 0 {
+				dialCtx, dialBudgetCancel = context.WithTimeout(ctx, budget)
+				defer dialBudgetCancel()
 			}
 			var ips []net.IPAddr
 			isLiteral := false
@@ -530,7 +759,7 @@ func newGuardedAIAssistClient(isProtectedPort func(int) bool) *http.Client {
 				isLiteral = true
 				ips = []net.IPAddr{{IP: ip}}
 			} else {
-				resolved, lookupErr := rt.resolveIPs(ctx, normHost)
+				resolved, lookupErr := rt.resolveIPs(dialCtx, normHost)
 				if lookupErr != nil {
 					return nil, lookupErr
 				}
@@ -544,9 +773,38 @@ func newGuardedAIAssistClient(isProtectedPort func(int) bool) *http.Client {
 				return nil, chkErr
 			}
 			// Pin dial strictly to the already-validated IP literal(s) to prevent DNS rebinding.
+			ordered := orderIPsV4First(ips)
 			var lastErr error
-			for _, ipa := range orderIPsV4First(ips) {
-				conn, dialErr := rt.dial(ctx, network, net.JoinHostPort(ipa.IP.String(), portStr))
+			for idx, ipa := range ordered {
+				if dialCtx.Err() != nil {
+					if lastErr != nil {
+						return nil, lastErr
+					}
+					return nil, dialCtx.Err()
+				}
+				attemptCtx := dialCtx
+				var attemptCancel context.CancelFunc
+				if len(ordered) > 1 {
+					perIP := 4 * time.Second
+					if deadline, ok := dialCtx.Deadline(); ok {
+						remaining := time.Until(deadline)
+						if remaining <= 0 {
+							if lastErr != nil {
+								return nil, lastErr
+							}
+							return nil, dialCtx.Err()
+						}
+						share := remaining / time.Duration(len(ordered)-idx)
+						if share < perIP {
+							perIP = max(share, time.Second)
+						}
+					}
+					attemptCtx, attemptCancel = context.WithTimeout(dialCtx, perIP)
+				}
+				conn, dialErr := rt.dial(attemptCtx, network, net.JoinHostPort(ipa.IP.String(), portStr))
+				if attemptCancel != nil {
+					attemptCancel()
+				}
 				if dialErr == nil {
 					return conn, nil
 				}
@@ -569,65 +827,28 @@ func newGuardedAIAssistClient(isProtectedPort func(int) bool) *http.Client {
 	}
 }
 
-func (rt *guardedAIAssistRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
-	if req == nil || req.URL == nil {
-		return nil, fmt.Errorf("invalid request URL")
-	}
-	origHostname := req.URL.Hostname()
-	host := normalizeAIAssistHost(origHostname)
-	if isBlockedMetadataHost(host) {
-		return nil, fmt.Errorf("access to cloud metadata host %q is forbidden", host)
-	}
-	if isReservedInvalidHost(host) {
-		return nil, fmt.Errorf("access to reserved invalid host %q is forbidden", host)
-	}
-	port := defaultPortForScheme(req.URL.Scheme)
-	if portStr := req.URL.Port(); portStr != "" {
-		if pn, err := strconv.Atoi(portStr); err == nil && pn > 0 && pn <= 65535 {
-			port = pn
-		}
-	}
-	if isNonCanonicalNumericIPv4Host(host) {
-		return nil, fmt.Errorf("non-canonical numeric IP host %q is forbidden", host)
-	}
-	if ip, ok := parseAIAssistIP(host); ok {
-		if isBlockedAIAssistIP(ip) {
-			return nil, fmt.Errorf("access to blocked IP %q is forbidden", host)
-		}
-		if ip.IsLoopback() {
-			if rt.isProtectedPort != nil && rt.isProtectedPort(port) {
-				return nil, fmt.Errorf("access to protected internal service port %d is forbidden", port)
-			}
-			return rt.roundTripDirect(req)
-		}
-		if ip.IsPrivate() {
-			return rt.roundTripDirect(req)
-		}
-	}
-	if isLoopbackAIAssistHost(host) {
-		if rt.isProtectedPort != nil && rt.isProtectedPort(port) {
-			return nil, fmt.Errorf("access to protected internal service port %d is forbidden", port)
-		}
-		return rt.roundTripDirect(req)
+func (rt *guardedAIAssistRoundTripper) roundTripViaProxy(req *http.Request, proxyURL *url.URL, origHostname, host string, port int, allowDirectBypass bool) (*http.Response, error) {
+	origHostHeader := req.Host
+	if origHostHeader == "" {
+		origHostHeader = req.URL.Host
 	}
 
-	pfn := rt.proxyFunc
-	if pfn == nil {
-		pfn = http.ProxyFromEnvironment
-	}
-	proxyURL, err := pfn(req)
-	if err != nil {
-		return nil, err
-	}
-	if proxyURL == nil {
-		return rt.roundTripDirect(req)
+	// Gateway-hardcoded public free-MT HTTPS endpoints (Bing / Google Translate) are never
+	// user-supplied URLs and rely on strict TLS CA+SNI verification with redirects disabled.
+	// Hand off the original hostname directly to the explicit/detected proxy so local DNS
+	// poisoning, sinkholing, or slow ISP resolvers never break proxied machine translation.
+	if strings.EqualFold(req.URL.Scheme, "https") && isBuiltinPublicTranslateHost(host) {
+		fwdReq := req.Clone(req.Context())
+		fwdReq.Host = origHostHeader
+		tr := rt.newProxyTransport(proxyURL, req.URL.Scheme, origHostname)
+		return tr.RoundTrip(fwdReq)
 	}
 
 	// Resolve locally once and pin the validated IP literal when forwarding through HTTP_PROXY/HTTPS_PROXY
 	// so the upstream proxy never re-resolves DNS (eliminating TTL=0 DNS-rebinding & split-horizon bypasses).
-	// Exception: when local DNS returns TUN Fake-IP (198.18.0.0/15, optionally paired with IPv6 ULA fc00::/7)
-	// for an allowed hostname, hand off the original hostname to the explicit proxy instead of pinning a
-	// local synthetic Fake-IP that an upstream proxy cannot route.
+	// Exception: when local DNS returns TUN Fake-IP (198.18.0.0/15, optionally paired with IPv6 ULA or
+	// ISP public IPv6, or known sing-box/Mihomo IPv6 Fake-IP pools) for an allowed hostname, hand off
+	// the original hostname to the upstream proxy instead of pinning a synthetic or IPv6-only address.
 	var ips []net.IPAddr
 	isLiteral := false
 	if ip, ok := parseAIAssistIP(host); ok {
@@ -650,10 +871,6 @@ func (rt *guardedAIAssistRoundTripper) RoundTrip(req *http.Request) (*http.Respo
 		return nil, chkErr
 	}
 
-	origHostHeader := req.Host
-	if origHostHeader == "" {
-		origHostHeader = req.URL.Host
-	}
 	if allowFakeIP && isResolvedProxyFakeIPSet(ips) {
 		fwdReq := req.Clone(req.Context())
 		fwdReq.Host = origHostHeader
@@ -663,6 +880,9 @@ func (rt *guardedAIAssistRoundTripper) RoundTrip(req *http.Request) (*http.Respo
 
 	for _, ipa := range ips {
 		if ipa.IP.IsLoopback() || ipa.IP.IsPrivate() {
+			if !allowDirectBypass {
+				return nil, errAIAssistDirectBypassNotAllowed
+			}
 			// Bypass upstream proxy for loopback/private targets so directTransport dials the validated IP.
 			return rt.roundTripDirect(req)
 		}
@@ -714,6 +934,96 @@ func (rt *guardedAIAssistRoundTripper) RoundTrip(req *http.Request) (*http.Respo
 		}
 	}
 	return nil, lastErr
+}
+
+func (rt *guardedAIAssistRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req == nil || req.URL == nil {
+		return nil, fmt.Errorf("invalid request URL")
+	}
+	origHostname := req.URL.Hostname()
+	host := normalizeAIAssistHost(origHostname)
+	if isBlockedMetadataHost(host) {
+		return nil, newAIAssistGuardError("access to cloud metadata host %q is forbidden", host)
+	}
+	if isReservedInvalidHost(host) {
+		return nil, newAIAssistGuardError("access to reserved invalid host %q is forbidden", host)
+	}
+	port := defaultPortForScheme(req.URL.Scheme)
+	if portStr := req.URL.Port(); portStr != "" {
+		if pn, err := strconv.Atoi(portStr); err == nil && pn > 0 && pn <= 65535 {
+			port = pn
+		}
+	}
+	if isNonCanonicalNumericIPv4Host(host) {
+		return nil, newAIAssistGuardError("non-canonical numeric IP host %q is forbidden", host)
+	}
+	if ip, ok := parseAIAssistIP(host); ok {
+		if isBlockedAIAssistIP(ip) {
+			return nil, newAIAssistGuardError("access to blocked IP %q is forbidden", host)
+		}
+		if ip.IsLoopback() {
+			if rt.isProtectedPort != nil && rt.isProtectedPort(port) {
+				return nil, newAIAssistGuardError("access to protected internal service port %d is forbidden", port)
+			}
+			return rt.roundTripDirect(req)
+		}
+		if ip.IsPrivate() {
+			return rt.roundTripDirect(req)
+		}
+	}
+	if isLoopbackAIAssistHost(host) {
+		if rt.isProtectedPort != nil && rt.isProtectedPort(port) {
+			return nil, newAIAssistGuardError("access to protected internal service port %d is forbidden", port)
+		}
+		return rt.roundTripDirect(req)
+	}
+
+	hasExplicitProxyFunc := rt.proxyFunc != nil
+	pfn := rt.proxyFunc
+	if pfn == nil {
+		pfn = envProxyForAIAssist
+	}
+	proxyURL, err := pfn(req)
+	if err != nil {
+		return nil, err
+	}
+	if proxyURL != nil {
+		return rt.roundTripViaProxy(req, proxyURL, origHostname, host, port, true)
+	}
+
+	var fbProxy *url.URL
+	if req.Body == nil || req.GetBody != nil {
+		if rt.fallbackProxy != nil {
+			fbProxy = rt.fallbackProxy(req)
+		} else if !hasExplicitProxyFunc {
+			fbProxy = defaultAIAssistFallbackProxy(req)
+		}
+	}
+	if fbProxy == nil {
+		return rt.roundTripDirect(req)
+	}
+
+	resp, directErr := rt.roundTripDirectWithDialBudget(req, 5*time.Second)
+	if directErr == nil || isAIAssistGuardError(directErr) || req.Context().Err() != nil {
+		return resp, directErr
+	}
+
+	retryReq := req.Clone(req.Context())
+	if req.Body != nil && req.GetBody != nil {
+		b, gErr := req.GetBody()
+		if gErr != nil {
+			return nil, directErr
+		}
+		retryReq.Body = b
+	}
+	resp, proxyErr := rt.roundTripViaProxy(retryReq, fbProxy, origHostname, host, port, false)
+	if proxyErr == nil {
+		return resp, nil
+	}
+	if errors.Is(proxyErr, errAIAssistDirectBypassNotAllowed) {
+		return nil, directErr
+	}
+	return nil, fmt.Errorf("%v (fallback proxy %s: %w)", directErr, fbProxy.Host, proxyErr)
 }
 
 func (p *Proxy) aiAssistHTTPClient() *http.Client {

@@ -9,6 +9,8 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
@@ -393,6 +395,286 @@ func TestAIAssistFakeIP_ExplicitHTTPSProxyForwardsOriginalHost(t *testing.T) {
 		}
 		if strings.Contains(wire, "198.18.0.55") {
 			t.Fatalf("must not leak Fake-IP into HTTP proxy request-line:\n%s", wire)
+		}
+	})
+}
+
+func TestAIAssistProxyRouting_MixedFakeIPv6KnownV6BuiltinMTAndFallback(t *testing.T) {
+	t.Setenv("MGY_AI_ASSIST_ALLOW_FAKE_IP", "")
+
+	// 1. Unit checks for isResolvedProxyFakeIPSet covering mixed Fake-IP + real public IPv6,
+	// known sing-box/Mihomo IPv6-only Fake-IP pools, and negative LAN/private cases.
+	for _, tc := range []struct {
+		name string
+		ips  []net.IPAddr
+		want bool
+	}{
+		{
+			name: "IPv4 Fake-IP + leaked real public IPv6",
+			ips: []net.IPAddr{
+				{IP: net.ParseIP("198.18.0.136")},
+				{IP: net.ParseIP("2620:1ec:33::11")},
+			},
+			want: true,
+		},
+		{
+			name: "sing-box IPv6-only Fake-IP fc00::/18",
+			ips:  []net.IPAddr{{IP: net.ParseIP("fc00::42")}},
+			want: true,
+		},
+		{
+			name: "Mihomo IPv6-only Fake-IP fdfe:dcba:9876::/64",
+			ips:  []net.IPAddr{{IP: net.ParseIP("fdfe:dcba:9876::5")}},
+			want: true,
+		},
+		{
+			name: "ordinary LAN IPv6 ULA must stay direct",
+			ips:  []net.IPAddr{{IP: net.ParseIP("fd12:3456:789a::1")}},
+			want: false,
+		},
+		{
+			name: "mixed Fake-IP + RFC1918 private IPv4 must fail proxy-handoff",
+			ips: []net.IPAddr{
+				{IP: net.ParseIP("198.18.0.55")},
+				{IP: net.ParseIP("10.0.0.5")},
+			},
+			want: false,
+		},
+		{
+			name: "mixed Fake-IP + loopback must fail proxy-handoff",
+			ips: []net.IPAddr{
+				{IP: net.ParseIP("198.18.0.55")},
+				{IP: net.ParseIP("127.0.0.1")},
+			},
+			want: false,
+		},
+	} {
+		t.Run("fakeip_set/"+tc.name, func(t *testing.T) {
+			if got := isResolvedProxyFakeIPSet(tc.ips); got != tc.want {
+				t.Fatalf("isResolvedProxyFakeIPSet(%v) = %v, want %v", tc.ips, got, tc.want)
+			}
+		})
+	}
+
+	// Start a CONNECT proxy helper backed by a TLS server valid for api.groq.com & edge.microsoft.com.
+	startConnectProxy := func(t *testing.T, dnsName string) (*url.URL, *x509.CertPool, *atomic.Value, *atomic.Value) {
+		t.Helper()
+		var gotSNI, connectTarget atomic.Value
+		tlsSrv, pool := newSelfSignedHTTPSServerForHost(t, dnsName, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.TLS != nil {
+				gotSNI.Store(r.TLS.ServerName)
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`[{"translations":[{"text":"你好"}]}]`))
+		}))
+		tlsAddr := tlsSrv.Listener.Addr().String()
+
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("listen proxy: %v", err)
+		}
+		t.Cleanup(func() { _ = ln.Close() })
+		go func() {
+			for {
+				cc, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go func(c net.Conn) {
+					defer c.Close()
+					br := bufio.NewReader(c)
+					req, err := http.ReadRequest(br)
+					if err != nil || req.Method != http.MethodConnect {
+						return
+					}
+					connectTarget.Store(req.Host)
+					up, err := net.DialTimeout("tcp", tlsAddr, 3*time.Second)
+					if err != nil {
+						_, _ = c.Write([]byte("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n"))
+						return
+					}
+					defer up.Close()
+					_, _ = c.Write([]byte("HTTP/1.1 200 Connection Established\r\n\r\n"))
+					done := make(chan struct{}, 2)
+					go func() { _, _ = io.Copy(up, br); done <- struct{}{} }()
+					go func() { _, _ = io.Copy(c, up); done <- struct{}{} }()
+					<-done
+				}(cc)
+			}
+		}()
+		pu, _ := url.Parse("http://" + ln.Addr().String())
+		return pu, pool, &connectTarget, &gotSNI
+	}
+
+	// 2. Mixed Fake-IP IPv4 + real ISP IPv6 and known IPv6-only Fake-IP forward original hostname via HTTPS_PROXY.
+	t.Run("mixed Fake-IP + public IPv6 and known V6-only Fake-IP forward original hostname", func(t *testing.T) {
+		proxyURL, pool, connectTarget, gotSNI := startConnectProxy(t, "api.groq.com")
+		for _, tc := range []struct {
+			name string
+			ips  []net.IPAddr
+		}{
+			{
+				name: "v4 Fake-IP + public IPv6",
+				ips: []net.IPAddr{
+					{IP: net.ParseIP("198.18.0.55")},
+					{IP: net.ParseIP("2620:1ec:33::11")},
+				},
+			},
+			{
+				name: "Mihomo IPv6-only Fake-IP",
+				ips:  []net.IPAddr{{IP: net.ParseIP("fdfe:dcba:9876::5")}},
+			},
+			{
+				name: "sing-box IPv6-only Fake-IP",
+				ips:  []net.IPAddr{{IP: net.ParseIP("fc00::9")}},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				connectTarget.Store("")
+				gotSNI.Store("")
+				c := newGuardedAIAssistClient(nil)
+				rt := c.Transport.(*guardedAIAssistRoundTripper)
+				rt.proxyFunc = http.ProxyURL(proxyURL)
+				rt.lookupIP = func(context.Context, string) ([]net.IPAddr, error) { return tc.ips, nil }
+				rt.directTransport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+
+				req, _ := http.NewRequest(http.MethodPost, "https://api.groq.com/openai/v1/chat/completions", strings.NewReader(`{}`))
+				resp, err := c.Do(req)
+				if err != nil {
+					t.Fatalf("expected request to succeed, got: %v", err)
+				}
+				_ = resp.Body.Close()
+				if target, _ := connectTarget.Load().(string); target != "api.groq.com:443" {
+					t.Fatalf("CONNECT target=%q, want api.groq.com:443", target)
+				}
+				if sni, _ := gotSNI.Load().(string); sni != "api.groq.com" {
+					t.Fatalf("TLS SNI=%q, want api.groq.com", sni)
+				}
+			})
+		}
+	})
+
+	// 3. Built-in public free-MT HTTPS host (Bing) bypasses failing/poisoned local DNS under explicit proxy.
+	t.Run("builtin Bing Translate forwards original hostname under proxy even when local DNS fails", func(t *testing.T) {
+		proxyURL, pool, connectTarget, gotSNI := startConnectProxy(t, "edge.microsoft.com")
+		c := newGuardedAIAssistClient(nil)
+		rt := c.Transport.(*guardedAIAssistRoundTripper)
+		rt.proxyFunc = http.ProxyURL(proxyURL)
+		rt.lookupIP = func(context.Context, string) ([]net.IPAddr, error) {
+			return nil, errors.New("local DNS timeout")
+		}
+		rt.directTransport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+
+		req, _ := http.NewRequest(http.MethodPost, "https://edge.microsoft.com/translate/translatetext?to=zh-Hans&isEnterpriseClient=false", strings.NewReader(`["Hello"]`))
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatalf("expected proxied Bing Translate to bypass local DNS failure, got: %v", err)
+		}
+		_ = resp.Body.Close()
+		if target, _ := connectTarget.Load().(string); target != "edge.microsoft.com:443" {
+			t.Fatalf("CONNECT target=%q, want edge.microsoft.com:443", target)
+		}
+		if sni, _ := gotSNI.Load().(string); sni != "edge.microsoft.com" {
+			t.Fatalf("TLS SNI=%q, want edge.microsoft.com", sni)
+		}
+	})
+
+	// 4. Direct network failure falls back to detected local proxy, while SSRF guard blocks NEVER fall back.
+	t.Run("direct failure falls back to local proxy while SSRF blocks fail closed", func(t *testing.T) {
+		proxyURL, pool, connectTarget, _ := startConnectProxy(t, "edge.microsoft.com")
+		var fallbackCalls atomic.Int32
+		c := newGuardedAIAssistClient(nil)
+		rt := c.Transport.(*guardedAIAssistRoundTripper)
+		rt.proxyFunc = func(*http.Request) (*url.URL, error) { return nil, nil }
+		rt.fallbackProxy = func(*http.Request) *url.URL {
+			fallbackCalls.Add(1)
+			return proxyURL
+		}
+		rt.lookupIP = func(context.Context, string) ([]net.IPAddr, error) {
+			return []net.IPAddr{{IP: net.ParseIP("150.171.28.11")}}, nil
+		}
+		rt.dialContext = func(context.Context, string, string) (net.Conn, error) {
+			return nil, errors.New("connection reset by peer")
+		}
+		rt.directTransport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+
+		req, _ := http.NewRequest(http.MethodPost, "https://edge.microsoft.com/translate/translatetext?to=zh-Hans&isEnterpriseClient=false", strings.NewReader(`["Hello"]`))
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatalf("expected fallback proxy recovery on direct transport error, got: %v", err)
+		}
+		_ = resp.Body.Close()
+		if target, _ := connectTarget.Load().(string); target != "edge.microsoft.com:443" {
+			t.Fatalf("fallback CONNECT target=%q, want edge.microsoft.com:443", target)
+		}
+		if fallbackCalls.Load() == 0 {
+			t.Fatal("expected fallbackProxy to be consulted")
+		}
+
+		// SSRF guard block (MGY_AI_ASSIST_ALLOW_FAKE_IP=0) must fail closed without invoking fallback CONNECT.
+		t.Setenv("MGY_AI_ASSIST_ALLOW_FAKE_IP", "0")
+		connectTarget.Store("")
+		rt.lookupIP = func(context.Context, string) ([]net.IPAddr, error) {
+			return []net.IPAddr{{IP: net.ParseIP("198.18.0.55")}}, nil
+		}
+		blockedReq, _ := http.NewRequest(http.MethodGet, "https://api.groq.com/openai/v1/models", nil)
+		if r, e := c.Do(blockedReq); e == nil {
+			_ = r.Body.Close()
+			t.Fatal("expected Fake-IP policy block to fail closed")
+		}
+		if target, _ := connectTarget.Load().(string); target != "" {
+			t.Fatalf("fallback proxy must NOT be dialed after SSRF guard block, got CONNECT %q", target)
+		}
+
+		// Local LAN private target failing direct must NOT double-dial or route through fallback proxy.
+		t.Setenv("MGY_AI_ASSIST_ALLOW_FAKE_IP", "")
+		connectTarget.Store("")
+		var directDials atomic.Int32
+		rt.lookupIP = func(context.Context, string) ([]net.IPAddr, error) {
+			return []net.IPAddr{{IP: net.ParseIP("192.168.50.10")}}, nil
+		}
+		rt.dialContext = func(context.Context, string, string) (net.Conn, error) {
+			directDials.Add(1)
+			return nil, fmt.Errorf("connect: connection refused")
+		}
+		lanReq, _ := http.NewRequest(http.MethodGet, "http://ollama.lan:11434/api/tags", nil)
+		if r, e := c.Do(lanReq); e == nil {
+			_ = r.Body.Close()
+			t.Fatal("expected refused LAN server to fail")
+		} else if !strings.Contains(e.Error(), "connection refused") {
+			t.Fatalf("expected original direct error, got: %v", e)
+		}
+		if directDials.Load() != 1 {
+			t.Fatalf("expected exactly 1 direct dial for private LAN host, got %d", directDials.Load())
+		}
+		if target, _ := connectTarget.Load().(string); target != "" {
+			t.Fatalf("private LAN host must not be routed through fallback proxy, got CONNECT %q", target)
+		}
+	})
+
+	// 5. ALL_PROXY fallback and NO_PROXY matching in envProxyForAIAssist.
+	t.Run("ALL_PROXY honored and NO_PROXY respected", func(t *testing.T) {
+		for _, k := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"} {
+			t.Setenv(k, "")
+		}
+		t.Setenv("ALL_PROXY", "socks5://127.0.0.1:7890")
+		t.Setenv("NO_PROXY", "localhost,*.internal.corp,192.168.50.0/24,api.deepseek.com")
+
+		reqPub, _ := http.NewRequest(http.MethodGet, "https://edge.microsoft.com/translate", nil)
+		got, err := envProxyForAIAssist(reqPub)
+		if err != nil || got == nil || got.String() != "socks5://127.0.0.1:7890" {
+			t.Fatalf("envProxyForAIAssist(public) = (%v, %v), want socks5://127.0.0.1:7890", got, err)
+		}
+		for _, bypassURL := range []string{
+			"https://api.deepseek.com/v1/models",
+			"https://llm.internal.corp/v1/models",
+			"http://192.168.50.39:11434/v1/models",
+			"http://localhost:8788/v1/models",
+		} {
+			reqBypass, _ := http.NewRequest(http.MethodGet, bypassURL, nil)
+			if u, e := envProxyForAIAssist(reqBypass); e != nil || u != nil {
+				t.Fatalf("envProxyForAIAssist(%q) = (%v, %v), want (nil, nil)", bypassURL, u, e)
+			}
 		}
 	})
 }

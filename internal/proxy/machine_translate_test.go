@@ -2041,3 +2041,68 @@ func TestMachineYoudao_ProtocolAndNegotiation(t *testing.T) {
 	}
 	callPrefs("POST", `{"translateEngineMode":"openai"}`, v2Cap, 409)
 }
+
+type failingMachineTransport func(*http.Request) (*http.Response, error)
+
+func (fn failingMachineTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return fn(req)
+}
+
+func TestMachineTransportErrorDiagnosticPreservedAndRedacted(t *testing.T) {
+	testutil.TempHome(t)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	t.Setenv("MGY_AI_ASSIST_PREFS_PATH", "")
+	t.Setenv("MGY_AI_ASSIST_API_KEY", "")
+
+	// 1. Bing Translate connection test surfaces the real transport error instead of opaque "translation request failed".
+	p := &Proxy{}
+	p.aiAssistHTTPClient().Transport = failingMachineTransport(func(*http.Request) (*http.Response, error) {
+		return nil, fmt.Errorf("dial tcp: lookup edge.microsoft.com: no such host")
+	})
+	req := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs", strings.NewReader(`{"translateEngineMode":"bing_translate","testConnection":true,"testTarget":"translate"}`))
+	req.Header.Set(assistCapabilities, advertisedAssistCapabilities)
+	req.Header.Set("Accept-Language", "zh-CN")
+	rec := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var status AIAssistStatusResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status.TestOK == nil || *status.TestOK {
+		t.Fatalf("expected test failure, got ok=%v msg=%q", status.TestOK, status.TestMessage)
+	}
+	if status.TestMessage == "translation request failed" || !strings.Contains(status.TestMessage, "no such host") {
+		t.Fatalf("expected underlying transport diagnostic, got %q", status.TestMessage)
+	}
+
+	// 2. Credentials embedded in transport errors (DeepL key, Youdao appKey/appSecret) remain redacted.
+	ver := p.aiAssistPrefs.translateVersion.Load()
+	deeplKey := "11112222-3333-4444-5555-666677778888:fx"
+	p.aiAssistHTTPClient().Transport = failingMachineTransport(func(*http.Request) (*http.Response, error) {
+		return nil, fmt.Errorf("tls handshake failed with key=%s", deeplKey)
+	})
+	_, err := p.translateMachine(t.Context(), translationSnapshot{mode: engineDeepL, key: deeplKey, version: ver}, "zh-Hans", []string{"Hello"})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if strings.Contains(err.Error(), deeplKey) || !strings.Contains(err.Error(), "tls handshake failed") {
+		t.Fatalf("expected redacted transport diagnostic, got %q", err.Error())
+	}
+
+	appKey := "4f8c9a12b7e03056"
+	appSecret := "superSecretYoudaoToken987654"
+	packed := appKey + ":" + appSecret
+	p.aiAssistHTTPClient().Transport = failingMachineTransport(func(*http.Request) (*http.Response, error) {
+		return nil, fmt.Errorf("connection reset appKey=%s secret=%s", appKey, appSecret)
+	})
+	_, err = p.translateMachine(t.Context(), translationSnapshot{mode: engineYoudao, base: "https://openapi.youdao.com", key: packed, version: ver}, "zh-Hans", []string{"Hello"})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if strings.Contains(err.Error(), appKey) || strings.Contains(err.Error(), appSecret) || !strings.Contains(err.Error(), "connection reset") {
+		t.Fatalf("expected redacted Youdao transport diagnostic, got %q", err.Error())
+	}
+}

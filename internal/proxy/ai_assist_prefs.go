@@ -2199,6 +2199,15 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 			status.TestLatencyMs = elapsedMs
 			if testErr != nil {
 				status.TestMessage = formatAIAssistTestError(testErr, redactKey, uiLang)
+				logTarget := testTarget
+				if logTarget == "" {
+					logTarget = "primary"
+				}
+				slog.Warn("[AIAssist] Connection test failed",
+					"target", logTarget,
+					"model", usedName,
+					"elapsed_ms", elapsedMs,
+					"err", redactCustomAIAssistError(testErr, redactKey))
 			} else {
 				preview := strings.TrimSpace(reply)
 				if len([]rune(preview)) > 48 {
