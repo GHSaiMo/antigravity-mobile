@@ -243,6 +243,7 @@
             try {
               const stRes = await fetch(`/gateway/projects/clone/status?jobId=${encodeURIComponent(state.jobId)}`);
               const st = await stRes.json();
+              if (this._newSheetSubState !== state || !state.pollTimer) return;
               if (!stRes.ok) throw new Error(st.error || "查询进度失败");
               failCount = 0;
               state.targetPath = st.targetPath || st.path || state.targetPath;

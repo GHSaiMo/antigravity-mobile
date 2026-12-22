@@ -580,6 +580,8 @@
     },
     onStreamUpdate(payload) {
       if (!payload || !payload.cascadeId) return;
+      const activeCid = typeof activeCascadeId === "string" ? activeCascadeId : "";
+      if (activeCid && payload.cascadeId !== activeCid) return;
       if (payload.guestShare) {
         currentShare = normalizeShare(payload.guestShare);
         if (currentShare && currentShare.status === "active") startCountdownLoop();

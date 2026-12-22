@@ -349,3 +349,81 @@ func TestGzipHandlerSkips205And206WithoutRangeRequestHeader(t *testing.T) {
 		}
 	})
 }
+
+func TestGzipHandlerPanicSafetyAndPoolWriterReset(t *testing.T) {
+	t.Run("panic before gzip threshold does not commit 200 or flush partial bytes", func(t *testing.T) {
+		rw := &statusRecordingWriter{header: make(http.Header)}
+		h := GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"partial":`))
+			panic("boom-before-threshold")
+		}))
+		req := httptest.NewRequest(http.MethodGet, "/api/panic-small", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+
+		var recovered any
+		func() {
+			defer func() { recovered = recover() }()
+			h.ServeHTTP(rw, req)
+		}()
+		if recovered != "boom-before-threshold" {
+			t.Fatalf("expected panic to propagate, got %v", recovered)
+		}
+		if len(rw.statuses) != 0 || rw.body.Len() != 0 {
+			t.Fatalf("panic before threshold must not commit status or flush buffered bytes, got statuses=%v body=%q", rw.statuses, rw.body.String())
+		}
+	})
+
+	t.Run("panic mid-gzip stream aborts without writing valid gzip EOF trailer", func(t *testing.T) {
+		rw := &statusRecordingWriter{header: make(http.Header)}
+		h := GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(strings.Repeat("x", 2048)))
+			panic("boom-mid-stream")
+		}))
+		req := httptest.NewRequest(http.MethodGet, "/api/panic-stream", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+
+		var recovered any
+		func() {
+			defer func() { recovered = recover() }()
+			h.ServeHTTP(rw, req)
+		}()
+		if recovered != "boom-mid-stream" {
+			t.Fatalf("expected panic to propagate, got %v", recovered)
+		}
+		gr, err := gzip.NewReader(strings.NewReader(rw.body.String()))
+		if err == nil {
+			_, readErr := io.ReadAll(gr)
+			_ = gr.Close()
+			if readErr == nil {
+				t.Fatalf("panicked mid-stream gzip response must not have a valid EOF trailer")
+			}
+		}
+	})
+
+	t.Run("Close resets pooled gzip writer to io.Discard so ResponseWriter is not retained", func(t *testing.T) {
+		rw := &statusRecordingWriter{header: make(http.Header)}
+		h := GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/plain")
+			_, _ = w.Write([]byte(strings.Repeat("pooled-writer-check-", 100)))
+		}))
+		req := httptest.NewRequest(http.MethodGet, "/api/pool-reset", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		h.ServeHTTP(rw, req)
+
+		beforeLen := rw.body.Len()
+		// Grab a writer from gzipPool (expected to be the one just returned) and write without Reset.
+		// If Close() forgot Reset(io.Discard), this would append bytes into the completed ResponseWriter.
+		for i := 0; i < 4; i++ {
+			gz := gzipPool.Get().(*gzip.Writer)
+			_, _ = gz.Write([]byte("stale-probe"))
+			_ = gz.Close()
+			gz.Reset(io.Discard)
+			gzipPool.Put(gz)
+		}
+		if rw.body.Len() != beforeLen {
+			t.Fatalf("pooled gzip.Writer still referenced completed ResponseWriter (len grew from %d to %d)", beforeLen, rw.body.Len())
+		}
+	})
+}

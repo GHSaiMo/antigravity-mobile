@@ -233,7 +233,12 @@
   function getCurrentHashCascadeId() {
     const hash = String((typeof window !== "undefined" && window.location && window.location.hash) || "");
     if (!hash.startsWith("#c=")) return "";
-    return decodeURIComponent(hash.slice(3).split("&")[0] || "").trim();
+    const raw = hash.slice(3).split("&")[0] || "";
+    try {
+      return decodeURIComponent(raw).trim();
+    } catch (_) {
+      return raw.trim();
+    }
   }
 
   function dismissAlertsForCascade(cascadeId) {

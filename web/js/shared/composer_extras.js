@@ -173,6 +173,11 @@
       if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data);
     };
 
+    mediaRecorder.onerror = () => {
+      cancelled = true;
+      stopAudioClipRecording(true);
+    };
+
     mediaRecorder.onstop = () => {
       const wasCancelled = cancelled;
       const chunks = recordedChunks.slice();
@@ -268,7 +273,12 @@
       if (timeEl) timeEl.textContent = formatDuration(elapsedSec);
     }, 1000);
 
-    mediaRecorder.start(250);
+    try {
+      mediaRecorder.start(250);
+    } catch (err) {
+      cleanupRecorderUI();
+      window.showToast?.(tr("启动录音失败：") + (err?.message || ""), 3000);
+    }
   }
 
   function stopAudioClipRecording(cancel) {

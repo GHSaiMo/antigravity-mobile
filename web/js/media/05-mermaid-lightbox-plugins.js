@@ -734,11 +734,14 @@ const ImageViewerManager = {
     const modal = document.getElementById("image-viewer-modal");
     if (!modal) return;
 
+    const openSeq = (this._openSeq = (this._openSeq || 0) + 1);
     this.currentUrl = originalUrl;
     this.currentTitle = title || "图片预览";
     this.currentScale = 1.0;
     this.translateX = 0;
     this.translateY = 0;
+    this.isDragging = false;
+    this.initialPinchDist = null;
 
     const titleEl = document.getElementById("image-viewer-filename");
     const metaEl = document.getElementById("image-viewer-meta");
@@ -759,10 +762,10 @@ const ImageViewerManager = {
       const expectedUrl = this.currentUrl;
       const tempImg = new Image();
       tempImg.onload = () => {
-        if (this.currentUrl !== expectedUrl) return;
-        this.naturalWidth = tempImg.naturalWidth;
-        this.naturalHeight = tempImg.naturalHeight;
-        this.isLongScreenshot = (this.naturalHeight / this.naturalWidth) >= 1.8;
+        if (this._openSeq !== openSeq || this.currentUrl !== expectedUrl) return;
+        this.naturalWidth = tempImg.naturalWidth || 0;
+        this.naturalHeight = tempImg.naturalHeight || 0;
+        this.isLongScreenshot = this.naturalWidth > 0 && (this.naturalHeight / this.naturalWidth) >= 1.8;
 
         img.src = expectedUrl;
         if (this.isLongScreenshot) {
@@ -770,12 +773,14 @@ const ImageViewerManager = {
         }
         if (loadingEl) loadingEl.classList.add("hidden");
         if (metaEl) {
-          metaEl.textContent = `${this.naturalWidth} × ${this.naturalHeight} px${this.isLongScreenshot ? " · 高清长图" : ""}`;
+          metaEl.textContent = this.naturalWidth > 0 && this.naturalHeight > 0
+            ? `${this.naturalWidth} × ${this.naturalHeight} px${this.isLongScreenshot ? " · 高清长图" : ""}`
+            : this.currentTitle;
         }
         this.zoomFit();
       };
       tempImg.onerror = () => {
-        if (this.currentUrl !== expectedUrl) return;
+        if (this._openSeq !== openSeq || this.currentUrl !== expectedUrl) return;
         if (loadingEl) loadingEl.classList.add("hidden");
         const backup = (fallbackUrl && fallbackUrl !== expectedUrl)
           ? fallbackUrl
@@ -795,6 +800,10 @@ const ImageViewerManager = {
   },
 
   close() {
+    this._openSeq = (this._openSeq || 0) + 1;
+    this.currentUrl = "";
+    this.isDragging = false;
+    this.initialPinchDist = null;
     const modal = document.getElementById("image-viewer-modal");
     if (modal) modal.classList.add("hidden");
     const img = document.getElementById("image-viewer-img");
@@ -1249,6 +1258,7 @@ if (typeof window !== "undefined") {
     const data = await fetchPluginCardCatalog(forceRefresh);
     if (!data) return;
     cards.forEach((card) => {
+      if (card.isConnected === false) return;
       const pluginId = card.dataset.pluginId || "";
       const state = resolvePluginCardState(pluginId, data);
       applyPluginCardStateToElement(card, state);
@@ -1267,6 +1277,7 @@ if (typeof window !== "undefined") {
     const list = await fetchAutomationCardCatalog(forceRefresh);
     if (!Array.isArray(list)) return;
     cards.forEach((card) => {
+      if (card.isConnected === false) return;
       const sid = String(card.dataset.sidecarId || "").trim();
       const matched = list.find((s) => String(s?.id || "").trim() === sid || String(s?.name || "").trim() === sid);
       applyAutomationCardStateToElement(card, matched || null);

@@ -1414,6 +1414,7 @@
     },
 
     stopSshPoll() {
+      this._sshPollGen = (this._sshPollGen || 0) + 1;
       if (this._sshPollTimer) {
         clearInterval(this._sshPollTimer);
         this._sshPollTimer = 0;
@@ -1422,6 +1423,7 @@
 
     pollSshConnectJob(jobId, name, container) {
       this.stopSshPoll();
+      const pollGen = this._sshPollGen;
       let promptOpen = false;
       let inFlight = false;
       let consecutiveErrors = 0;
@@ -1429,6 +1431,7 @@
       const MAX_SSH_POLL_MS = 120000;
       showToast?.(`${_t("正在连接 SSH")} ${name}…`);
       this._sshPollTimer = setInterval(async () => {
+        if (pollGen !== this._sshPollGen) return;
         const sheetNew = document.getElementById("sheet-new");
         const modalClosed = (sheetNew && sheetNew.classList.contains("hidden")) || (container && !container.isConnected);
         if (modalClosed) {
@@ -1444,6 +1447,7 @@
         inFlight = true;
         try {
           const r = await fetch(`/gateway/remotes/connect/status?jobId=${encodeURIComponent(jobId)}`);
+          if (pollGen !== this._sshPollGen) return;
           if (!r.ok) {
             consecutiveErrors++;
             if (consecutiveErrors >= 10) {
@@ -1454,12 +1458,14 @@
           }
           consecutiveErrors = 0;
           const d = await r.json().catch(() => ({}));
+          if (pollGen !== this._sshPollGen) return;
           const job = d.job;
           if (!job) return;
           if (job.status === "prompt" && !promptOpen) {
             promptOpen = true;
             const ans = await window.MgyDialog.prompt(job.prompt?.message || _t("请输入 SSH 认证信息 / 密码："), "", { inputType: "password" });
             promptOpen = false;
+            if (pollGen !== this._sshPollGen) return;
             if (ans === null) {
               this.stopSshPoll();
               showToast?.(_t("已取消 SSH 连接"));
@@ -1480,6 +1486,7 @@
             if (job.error) showToast?.(job.error, 3000);
           }
         } catch (_) {
+          if (pollGen !== this._sshPollGen) return;
           consecutiveErrors++;
           if (consecutiveErrors >= 10) {
             this.stopSshPoll();

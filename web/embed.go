@@ -318,6 +318,16 @@ func (g *gzipResponseWriter) Close() {
 	}
 	if !g.skipGzip && g.writer != nil {
 		_ = g.writer.Close()
+		g.writer.Reset(io.Discard)
+		gzipPool.Put(g.writer)
+		g.writer = nil
+	}
+}
+
+func (g *gzipResponseWriter) abort() {
+	g.buf = nil
+	if !g.skipGzip && g.writer != nil {
+		g.writer.Reset(io.Discard)
 		gzipPool.Put(g.writer)
 		g.writer = nil
 	}
@@ -588,9 +598,17 @@ func GzipHandler(next http.Handler) http.Handler {
 
 		addVaryAcceptEncoding(w.Header())
 		gzw := &gzipResponseWriter{ResponseWriter: w}
-		defer gzw.Close()
+		panicked := true
+		defer func() {
+			if panicked {
+				gzw.abort()
+			} else {
+				gzw.Close()
+			}
+		}()
 
 		next.ServeHTTP(gzw, r)
+		panicked = false
 	})
 }
 

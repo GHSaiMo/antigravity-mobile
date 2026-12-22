@@ -1,5 +1,5 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v235";
+const CACHE_NAME = "antigravity-mobile-v236";
 const ASSETS = [
   "/index.html",
   "/style.css?v=138",
@@ -18,25 +18,25 @@ const ASSETS = [
   "/js/i18n.js?v=74",
   "/js/shared/mgy_dialog.js?v=5",
   "/js/shared/text_interactions.js?v=3",
-  "/js/shared/browser_alerts.js?v=7",
+  "/js/shared/browser_alerts.js?v=8",
   "/js/shared/events_bus.js?v=1",
   "/js/shared/turn_outline.js?v=8",
   "/js/shared/revert_sheet.js?v=6",
   "/js/shared/ai_assist_extras.js?v=9",
   "/js/shared/share_card.js?v=11",
-  "/js/shared/composer_extras.js?v=4",
+  "/js/shared/composer_extras.js?v=5",
   "/js/shared/power_ux.js?v=4",
   "/js/shared/hub_devices.js?v=8",
   "/js/shared/ui_prefs_sync.js?v=14",
   "/js/shared/drafts_sync.js?v=7",
-  "/js/e2ee.js?v=18",
+  "/js/e2ee.js?v=19",
   "/js/error_diagnostics.js?v=15",
-  "/js/core.js?v=80",
+  "/js/core.js?v=81",
   "/js/nav.js?v=100",
   "/js/wechat_archive.js?v=4",
-  "/js/chat.js?v=90",
+  "/js/chat.js?v=91",
   "/js/actions.js?v=73",
-  "/js/media.js?v=63",
+  "/js/media.js?v=64",
   "/js/cockpit.js?v=68",
   "/js/scan.js?v=4",
   "/js/msgmenu.js?v=17",
@@ -48,12 +48,12 @@ const ASSETS = [
   "/js/subagents.js?v=8",
   "/js/swarm.js?v=17",
   "/js/egg.js?v=2",
-  "/js/phase3.js?v=43",
+  "/js/phase3.js?v=44",
   "/js/v233.js?v=34",
-  "/js/phase4.js?v=14",
+  "/js/phase4.js?v=15",
   "/js/push_channels.js?v=8",
-  "/js/guest_share_host.js?v=3",
-  "/js/init.js?v=107",
+  "/js/guest_share_host.js?v=4",
+  "/js/init.js?v=108",
   "/favicon.ico?v=4",
   "/icons/favicon-32.png?v=4",
   "/icons/apple-touch-icon.png?v=4",
@@ -235,6 +235,9 @@ function swB64Decode(str) {
 async function swGetAesKey(keyB64) {
   if (swAesKey && swAesKeyB64 === keyB64) return swAesKey;
   const raw = swB64Decode(keyB64);
+  if (raw.length !== 32) {
+    throw new Error("invalid e2ee key length");
+  }
   swAesKey = await self.crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
   swAesKeyB64 = keyB64;
   return swAesKey;
@@ -329,19 +332,37 @@ async function fetchViaRelayE2EE(request, url, retriedClockSkew = false) {
     ts: Math.round(Date.now() + swClockOffsetMs),
     id: swRandomHex16(),
   };
-  const aesKey = await swGetAesKey(creds.keyB64);
-  const nonce = self.crypto.getRandomValues(new Uint8Array(12));
-  const c2sAad = SW_ENC.encode("mgy-e2ee-v1:" + creds.deviceId.trim() + ":c2s");
-  const ct = new Uint8Array(
-    await self.crypto.subtle.encrypt(
-      { name: "AES-GCM", iv: nonce, additionalData: c2sAad },
-      aesKey,
-      SW_ENC.encode(JSON.stringify(inner))
-    )
-  );
-  const frame = new Uint8Array(12 + ct.length);
-  frame.set(nonce, 0);
-  frame.set(ct, 12);
+  let aesKey;
+  let frame;
+  try {
+    aesKey = await swGetAesKey(creds.keyB64);
+    const nonce = self.crypto.getRandomValues(new Uint8Array(12));
+    const c2sAad = SW_ENC.encode("mgy-e2ee-v1:" + creds.deviceId.trim() + ":c2s");
+    const ct = new Uint8Array(
+      await self.crypto.subtle.encrypt(
+        { name: "AES-GCM", iv: nonce, additionalData: c2sAad },
+        aesKey,
+        SW_ENC.encode(JSON.stringify(inner))
+      )
+    );
+    frame = new Uint8Array(12 + ct.length);
+    frame.set(nonce, 0);
+    frame.set(ct, 12);
+  } catch (_) {
+    swAesKey = null;
+    swAesKeyB64 = null;
+    return new Response(
+      JSON.stringify({ error: "unauthorized", code: "e2ee_key_invalid" }),
+      {
+        status: 401,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+          "X-Mgy-Error": "e2ee_key_invalid",
+        },
+      }
+    );
+  }
 
   const outerResp = await fetch("/api/v1/e2ee/rpc", {
     method: "POST",
@@ -518,7 +539,7 @@ async function precacheAssetsIncremental() {
         if (isVersioned && priorCaches.length > 0) {
           for (let i = 0; i < priorCaches.length; i++) {
             const hit = await priorCaches[i].match(assetUrl);
-            if (hit && hit.ok) {
+            if (hit && isCacheableStaticResponse(null, hit)) {
               await targetCache.put(assetUrl, hit.clone());
               return;
             }
@@ -530,7 +551,7 @@ async function precacheAssetsIncremental() {
           ? new Request(assetUrl)
           : new Request(assetUrl, { cache: "no-cache" });
         const resp = await fetch(req);
-        if (resp && resp.ok) {
+        if (isCacheableStaticResponse(req, resp)) {
           await targetCache.put(assetUrl, resp);
         }
       } catch (_) {}
@@ -730,6 +751,11 @@ self.addEventListener("fetch", (event) => {
   }
 
   // Unversioned same-origin shell assets: stale-while-revalidate with offline fallback
+  let resolveBg = null;
+  const bgDone = new Promise((resolve) => {
+    resolveBg = resolve;
+  });
+  event.waitUntil(bgDone);
   event.respondWith(
     caches.open(CACHE_NAME).then(async (cache) => {
       const cachedResponse = await cache.match(event.request, { ignoreSearch: true });
@@ -745,10 +771,15 @@ self.addEventListener("fetch", (event) => {
         .catch(async () => {
           if (cachedResponse) return cachedResponse;
           return new Response("Asset not found", { status: 504 });
+        })
+        .finally(() => {
+          if (resolveBg) resolveBg();
         });
 
-      event.waitUntil(networkFetch.catch(() => {}));
       return cachedResponse || networkFetch;
+    }).catch((err) => {
+      if (resolveBg) resolveBg();
+      throw err;
     })
   );
 });

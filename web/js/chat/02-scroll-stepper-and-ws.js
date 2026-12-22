@@ -1480,7 +1480,7 @@ async function loadChat(cascadeId, isBackgroundPoll = false) {
       pollTimer = null;
     }
   } catch (err) {
-    if (err?.name === "AbortError" || activeCascadeId !== cascadeId) {
+    if (err?.name === "AbortError" || activeCascadeId !== cascadeId || reqSeq !== loadChatSeq) {
       return;
     }
     if (streamEl.querySelector(".message-row")) {

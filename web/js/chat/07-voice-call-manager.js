@@ -943,7 +943,13 @@ const WebVoiceCallManager = {
     }
     this.lastEndedCascadeId = "";
     this.lastEndedVoiceChat = null;
-    this.setupAudioContext();
+    try {
+      this.setupAudioContext();
+    } catch (_) {
+      showToast("无法初始化音频设备");
+      this.endCall();
+      return;
+    }
     this.renderCard();
     updateChatControls(isCascadeRunning(activeCascadeId), null, false);
 
@@ -1229,9 +1235,12 @@ const WebVoiceCallManager = {
     this.activeSources.push(src);
     src.onended = () => {
       this.activeSources = this.activeSources.filter(s => s !== src);
+      if (!this.isInCall) return;
       if (this.activeSources.length === 0) {
         if (this.agentSpeakingTimer) clearTimeout(this.agentSpeakingTimer);
         this.agentSpeakingTimer = setTimeout(() => {
+          this.agentSpeakingTimer = null;
+          if (!this.isInCall) return;
           this.isAgentSpeaking = false;
           this.renderCard();
         }, 240);
@@ -1240,7 +1249,12 @@ const WebVoiceCallManager = {
   },
 
   clearPlayback() {
+    if (this.agentSpeakingTimer) {
+      clearTimeout(this.agentSpeakingTimer);
+      this.agentSpeakingTimer = null;
+    }
     this.activeSources.forEach(s => {
+      try { s.onended = null; } catch (_) {}
       try { s.stop(); } catch (_) {}
     });
     this.activeSources = [];

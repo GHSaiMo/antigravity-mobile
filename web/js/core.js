@@ -148,7 +148,7 @@ const sessionStepsLRU = [];
 // preserving strict script-src 'self' CSP and exact sw.js ?v=N Cache-First parity.
 const LAZY_SCRIPT_URLS = {
   cockpit: "/js/cockpit.js?v=68",
-  phase4: "/js/phase4.js?v=14",
+  phase4: "/js/phase4.js?v=15",
   workflows: "/js/workflows.js?v=7",
   hub_devices: "/js/shared/hub_devices.js?v=8",
   share_card: "/js/shared/share_card.js?v=11",
@@ -559,6 +559,8 @@ async function purgeAuthSessionData(clearDrafts = false) {
   sessionStepsCache = {};
   sessionStepsLRU.length = 0;
   currentTrajectories = {};
+  _gatewayBootstrapPromise = null;
+  _gatewayBootstrapFetchedAt = 0;
   if (typeof streamResumeCache !== "undefined" && streamResumeCache?.clear) streamResumeCache.clear();
   if (typeof mdContentCache !== "undefined" && mdContentCache?.clear) mdContentCache.clear();
   if (typeof agentEmbedContentCache !== "undefined" && agentEmbedContentCache?.clear) agentEmbedContentCache.clear();
@@ -1281,23 +1283,30 @@ async function shrinkImageForUpload(file) {
   }
   try {
     const bitmap = await createImageBitmap(file); // applies EXIF orientation
-    const scale = Math.min(1, UPLOAD_IMAGE_MAX_DIM / Math.max(bitmap.width, bitmap.height));
-    if (scale === 1 && file.size <= UPLOAD_IMAGE_KEEP_BELOW_BYTES) {
-      bitmap.close();
-      return file;
+    try {
+      const scale = Math.min(1, UPLOAD_IMAGE_MAX_DIM / Math.max(bitmap.width, bitmap.height));
+      if (scale === 1 && file.size <= UPLOAD_IMAGE_KEEP_BELOW_BYTES) {
+        return file;
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        canvas.width = 0;
+        canvas.height = 0;
+        return file;
+      }
+      ctx.fillStyle = "#fff"; // JPEG has no alpha: keep transparent PNGs readable
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", UPLOAD_IMAGE_JPEG_QUALITY));
+      canvas.width = 0;
+      canvas.height = 0;
+      return blob && blob.size < file.size ? blob : file;
+    } finally {
+      try { bitmap.close(); } catch (_) {}
     }
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#fff"; // JPEG has no alpha: keep transparent PNGs readable
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", UPLOAD_IMAGE_JPEG_QUALITY));
-    canvas.width = 0;
-    canvas.height = 0;
-    return blob && blob.size < file.size ? blob : file;
   } catch (_) {
     return file;
   }
@@ -1336,6 +1345,7 @@ function handleFilesSelected(files) {
       shrinkImageForUpload(file).then(async (upload) => {
         if (cancelledTempUploadIds.has(tempId)) {
           cancelledTempUploadIds.delete(tempId);
+          revokeMediaBlobUrl(previewUrl);
           return;
         }
         const uploadName = resolveUploadImageFilename(file, upload);
@@ -1383,6 +1393,7 @@ function handleFilesSelected(files) {
           }
           if (cancelledTempUploadIds.has(tempId)) {
             cancelledTempUploadIds.delete(tempId);
+            revokeMediaBlobUrl(previewUrl);
             return;
           }
           const descriptor = {
