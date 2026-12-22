@@ -27,6 +27,9 @@
 
 ### 🐛 `v1.3.9-beta.4` 稳定性、推送与网络修复
 
+- **修复本地预览白屏（CSP 放行）与端口自动探测降噪（Go）**：
+  - 为 `/gateway/dev-preview/<port>/...` 配置专属同源安全头（`X-Frame-Options: SAMEORIGIN` 与放行内联脚本/HMR/HTTPS CDN 的 `devPreviewSameOriginCSP`），修复本地前端页面因命中严格 PWA CSP 导致白屏与路径重写垫片未执行的问题（控制接口 `/gateway/dev-preview/ports` 仍维持严格策略）；
+  - 自动探测过滤 macOS AirPlay Receiver（`Server: AirTunes/...`，端口 `5000`）、认证/协议错误（`400/401/403`）及伪 `text/html`/非 HTML 噪点响应，保留手动输入端口能力。
 - **修复重命名触发双数据目录僵尸自驱逐（Go，Fixes #207）**：
   - 修复 Antigravity 双数据目录环境下对话重命名被误判自驱逐的问题，避免会话意外从列表中消失。
 - **修复卡住的 `RUNNING` 摘要导致推送漏报与 iOS 前台通知误抑制（Go / iOS）**：
@@ -75,6 +78,9 @@
 
 ### 🐛 Stability, Push & Network Fixes in `v1.3.9-beta.4`
 
+- **Fix Local Dev-Preview Blank Page (CSP) & Filter Port Auto-Discovery Noise (Go)**:
+  - Serves a dedicated same-origin preview policy (`X-Frame-Options: SAMEORIGIN` and `devPreviewSameOriginCSP` permitting inline scripts/HMR/HTTPS CDN assets) on `/gateway/dev-preview/<port>/...` so local web apps and the injected path-rewrite shim load cleanly while keeping `/gateway/dev-preview/ports` on `StrictPWACSP`;
+  - Filters macOS AirPlay Receiver (`Server: AirTunes/...` on `:5000`), auth/protocol errors (`400/401/403`), and non-HTML/fake-`text/html` JSON noise from auto-discovery while keeping manual port entry intact.
 - **Prevent Rename-Triggered Zombie Self-Eviction Across Dual Data Dirs (Go, Fixes #207)**:
   - Fixes false self-eviction when renaming conversations across dual Antigravity data directories.
 - **Reconcile Stuck `RUNNING` Summaries & Guard iOS Foreground Notification Suppression (Go / iOS)**:

@@ -263,6 +263,86 @@ func extractHTMLTitle(body string) string {
 	return title
 }
 
+func looksLikeDevPreviewHTML(snippetLower string) bool {
+	trimmed := strings.TrimSpace(snippetLower)
+	if trimmed == "" {
+		return false
+	}
+	// Reject JSON payloads even when Express/Node sends Content-Type: text/html.
+	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+		return false
+	}
+	return strings.Contains(trimmed, "<!doctype html") ||
+		strings.Contains(trimmed, "<html") ||
+		strings.Contains(trimmed, "<head") ||
+		strings.Contains(trimmed, "<body") ||
+		strings.Contains(trimmed, "<title")
+}
+
+func isIgnoredDevPreviewSystemServer(headers http.Header) bool {
+	server := strings.ToLower(strings.TrimSpace(headers.Get("Server")))
+	if server == "" {
+		return false
+	}
+	// macOS AirPlay Receiver listens on *:5000 (and *:7000) and replies 403 Server: AirTunes/...
+	return strings.HasPrefix(server, "airtunes/") || strings.Contains(server, "airtunes") || strings.Contains(server, "airplay")
+}
+
+func shouldIncludeDevPreviewProbe(statusCode int, headers http.Header, snippetLower, framework string, hmrLikely bool) bool {
+	if statusCode < 200 || statusCode >= 600 {
+		return false
+	}
+	if isIgnoredDevPreviewSystemServer(headers) {
+		return false
+	}
+	// 2xx: accept normal web/dev responses, skipping empty 204/205 and pure JSON API endpoints
+	// unless a known frontend framework was detected.
+	if statusCode >= 200 && statusCode < 300 {
+		if statusCode == http.StatusNoContent || statusCode == http.StatusResetContent {
+			return false
+		}
+		if hmrLikely || looksLikeDevPreviewHTML(snippetLower) {
+			return true
+		}
+		ct := strings.ToLower(strings.TrimSpace(headers.Get("Content-Type")))
+		trimmed := strings.TrimSpace(snippetLower)
+		if strings.Contains(ct, "application/json") || strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+			return false
+		}
+		return trimmed != ""
+	}
+	// 3xx: accept redirects (e.g. dev app redirecting "/" -> "/login") when Location is present.
+	if statusCode >= 300 && statusCode < 400 {
+		return strings.TrimSpace(headers.Get("Location")) != ""
+	}
+	// 4xx/5xx: keep recognized frontend dev servers (e.g. Vite/Next SSR compile error overlay).
+	if hmrLikely {
+		return true
+	}
+	// Reject auth/protocol errors from local APIs, proxies, or OS daemons (manual port entry still works).
+	switch statusCode {
+	case http.StatusBadRequest,
+		http.StatusUnauthorized,
+		http.StatusForbidden,
+		http.StatusMethodNotAllowed,
+		http.StatusProxyAuthRequired,
+		http.StatusUpgradeRequired:
+		return false
+	}
+	// Other 4xx/5xx (e.g. 404/500 custom dev server error pages) must serve genuine HTML markup.
+	ct := strings.ToLower(strings.TrimSpace(headers.Get("Content-Type")))
+	if !strings.Contains(ct, "text/html") && !strings.Contains(ct, "application/xhtml+xml") {
+		return false
+	}
+	if !looksLikeDevPreviewHTML(snippetLower) {
+		return false
+	}
+	if statusCode == http.StatusNotFound && strings.Contains(snippetLower, "<pre>cannot get /</pre>") {
+		return false
+	}
+	return true
+}
+
 func probeLocalDevServerPort(ctx context.Context, port int) (DevPreviewPortItem, bool) {
 	conn, err := dialLoopbackOnly(ctx, port, 180*time.Millisecond)
 	if err != nil {
@@ -293,8 +373,7 @@ func probeLocalDevServerPort(ctx context.Context, port int) (DevPreviewPortItem,
 	}
 	defer resp.Body.Close()
 
-	// Accept standard HTTP responses (including 2xx/3xx/401/403/404 from SPA/dev servers).
-	if resp.StatusCode < 200 || resp.StatusCode >= 600 {
+	if resp.StatusCode < 200 || resp.StatusCode >= 600 || isIgnoredDevPreviewSystemServer(resp.Header) {
 		return DevPreviewPortItem{}, false
 	}
 	snippetBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 24*1024))
@@ -302,6 +381,9 @@ func probeLocalDevServerPort(ctx context.Context, port int) (DevPreviewPortItem,
 	snippetLower := strings.ToLower(snippet)
 
 	framework, hmrLikely := detectDevPreviewFramework(snippetLower, resp.Header)
+	if !shouldIncludeDevPreviewProbe(resp.StatusCode, resp.Header, snippetLower, framework, hmrLikely) {
+		return DevPreviewPortItem{}, false
+	}
 	title := extractHTMLTitle(snippet)
 	if title == "" {
 		title = fmt.Sprintf("localhost:%d", port)

@@ -679,6 +679,11 @@ const (
 	defaultHSTSValue = "max-age=31536000; includeSubDomains"
 
 	sidecarSameOriginCSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.gstatic.com https://fonts.googleapis.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https: ws: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
+
+	// devPreviewSameOriginCSP applies to /gateway/dev-preview/<port>/... proxied local dev servers.
+	// Local dev apps (Vite, Next.js, Storybook, SPAs, etc.) rely on inline scripts, eval/HMR,
+	// blob workers, and external HTTPS CDN assets while framing remains restricted to same-origin.
+	devPreviewSameOriginCSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: data: https:; style-src 'self' 'unsafe-inline' blob: https:; font-src 'self' data: blob: https:; img-src 'self' data: blob: https: http:; media-src 'self' data: blob: https: http:; connect-src 'self' https: wss: http: ws: data: blob:; worker-src 'self' blob:; frame-src 'self' blob: data: https:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
 )
 
 var defaultSecurityHeaders = []staticHeaderItem{
@@ -771,9 +776,11 @@ func SecurityHeadersMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		path := r.URL.Path
-		isSidecarUI := e2ee.IsCanonicalCleanPath(path) && strings.HasPrefix(path, "/gateway/sidecar-ui/")
+		isCanonical := e2ee.IsCanonicalCleanPath(path)
+		isSidecarUI := isCanonical && strings.HasPrefix(path, "/gateway/sidecar-ui/")
+		isDevPreview := isCanonical && isDevPreviewProxyPath(path)
 		isEmbedSandbox := path == "/js/embed_sandbox.html"
-		isDesktop := !isSidecarUI && !isEmbedSandbox && isDesktopWorkbenchRequest(r)
+		isDesktop := !isSidecarUI && !isDevPreview && !isEmbedSandbox && isDesktopWorkbenchRequest(r)
 
 		for i := 0; i < len(defaultSecurityHeaders); i++ {
 			item := defaultSecurityHeaders[i]
@@ -784,6 +791,15 @@ func SecurityHeadersMiddleware(next http.Handler) http.Handler {
 				}
 				if item.key == "Content-Security-Policy" {
 					h.Set(item.key, sidecarSameOriginCSP)
+					continue
+				}
+			} else if isDevPreview {
+				if item.key == "X-Frame-Options" {
+					h.Set(item.key, "SAMEORIGIN")
+					continue
+				}
+				if item.key == "Content-Security-Policy" {
+					h.Set(item.key, devPreviewSameOriginCSP)
 					continue
 				}
 			} else if isEmbedSandbox {

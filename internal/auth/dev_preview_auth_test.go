@@ -104,3 +104,52 @@ func TestDevPreviewTicketAndScopedCookieAuth(t *testing.T) {
 		t.Fatalf("/gateway/dev-preview/ports with Bearer status=%d body=%s", rec6.Code, strings.TrimSpace(rec6.Body.String()))
 	}
 }
+
+func TestSecurityHeaders_DevPreviewVsControlAPI(t *testing.T) {
+	handler := SecurityHeadersMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	for _, p := range []string{"/gateway/dev-preview/3005/", "/gateway/dev-preview/3005", "/gateway/dev-preview/5173/src/main.tsx"} {
+		t.Run("proxy_"+p, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, p, nil)
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			if got := rr.Header().Get("X-Frame-Options"); got != "SAMEORIGIN" {
+				t.Errorf("path %s X-Frame-Options = %q, want SAMEORIGIN", p, got)
+			}
+			csp := rr.Header().Get("Content-Security-Policy")
+			if csp != devPreviewSameOriginCSP {
+				t.Fatalf("path %s CSP = %q, want devPreviewSameOriginCSP", p, csp)
+			}
+			for _, mustHave := range []string{
+				"script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+				"style-src 'self' 'unsafe-inline' blob: https:",
+				"font-src 'self' data: blob: https:",
+				"frame-ancestors 'self'",
+				"object-src 'none'",
+			} {
+				if !strings.Contains(csp, mustHave) {
+					t.Errorf("path %s CSP missing %q: %q", p, mustHave, csp)
+				}
+			}
+		})
+	}
+
+	// Control API and non-canonical traversal paths MUST remain on StrictPWACSP + DENY.
+	for _, p := range []string{"/gateway/dev-preview/ports", "/gateway/dev-preview/3005/../ports"} {
+		t.Run("strict_"+p, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, p, nil)
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			if got := rr.Header().Get("X-Frame-Options"); got != "DENY" {
+				t.Errorf("path %s X-Frame-Options = %q, want DENY", p, got)
+			}
+			if csp := rr.Header().Get("Content-Security-Policy"); csp != StrictPWACSP {
+				t.Errorf("path %s CSP = %q, want StrictPWACSP", p, csp)
+			}
+		})
+	}
+}

@@ -202,6 +202,118 @@ func TestHandleDevPreviewProxy_HTMLJSCSSAndSecurityHeaders(t *testing.T) {
 	}
 }
 
+func TestHandleDevPreviewPorts_FiltersAirTunesAndNonHTMLNoise(t *testing.T) {
+	startMock := func(h http.HandlerFunc) (int, func()) {
+		ln, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("listen: %v", err)
+		}
+		port := ln.Addr().(*net.TCPAddr).Port
+		srv := &httptest.Server{Listener: ln, Config: &http.Server{Handler: h}}
+		srv.Start()
+		return port, srv.Close
+	}
+
+	// 1. macOS AirPlay Receiver style 403 Server: AirTunes/...
+	airplayPort, closeAirplay := startMock(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Server", "AirTunes/1015.8.1")
+		w.WriteHeader(http.StatusForbidden)
+	})
+	defer closeAirplay()
+
+	// 2. Express API returning 403 JSON with misleading Content-Type: text/html (e.g. NapCat :3000)
+	express403Port, closeExpress403 := startMock(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Powered-By", "Express")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"token verify failed!"}`))
+	})
+	defer closeExpress403()
+
+	// 3. Local API returning 404 plain text / JSON
+	api404Port, closeAPI404 := startMock(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"ok":false,"error":"not_found"}`))
+	})
+	defer closeAPI404()
+
+	// 4. Express API default 404 HTML stub ("Cannot GET /")
+	express404Port, closeExpress404 := startMock(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`<!DOCTYPE html><html lang="en"><head><title>Error</title></head><body><pre>Cannot GET /</pre></body></html>`))
+	})
+	defer closeExpress404()
+
+	// 5. Genuine 200 HTML web app (should be discovered)
+	webPort, closeWeb := startMock(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(`<!doctype html><html><head><title>Real Local App</title></head><body><h1>Hello</h1></body></html>`))
+	})
+	defer closeWeb()
+
+	// 6. Genuine 302 redirect web app (should be discovered)
+	redirPort, closeRedir := startMock(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/login", http.StatusFound)
+	})
+	defer closeRedir()
+
+	// 7. Vite dev server returning 500 compile overlay (should still be discovered)
+	viteErrPort, closeViteErr := startMock(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`<!doctype html><html><head><title>Vite Error</title><script type="module" src="/@vite/client"></script></head><body>error</body></html>`))
+	})
+	defer closeViteErr()
+
+	allPorts := []string{
+		strconv.Itoa(airplayPort),
+		strconv.Itoa(express403Port),
+		strconv.Itoa(api404Port),
+		strconv.Itoa(express404Port),
+		strconv.Itoa(webPort),
+		strconv.Itoa(redirPort),
+		strconv.Itoa(viteErrPort),
+	}
+	portCSV := strings.Join(allPorts, ",")
+	t.Setenv("MULTIGRAVITY_DEV_PREVIEW_PORTS", portCSV)
+
+	p := &Proxy{}
+	rec := httptest.NewRecorder()
+	p.HandleDevPreviewPorts(rec, httptest.NewRequest(http.MethodGet, "/gateway/dev-preview/ports?extraPorts="+portCSV+"&refresh=1", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var payload struct {
+		OK    bool                 `json:"ok"`
+		Ports []DevPreviewPortItem `json:"ports"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode json: %v", err)
+	}
+	found := make(map[int]DevPreviewPortItem, len(payload.Ports))
+	for _, it := range payload.Ports {
+		found[it.Port] = it
+	}
+	for _, blockedPort := range []int{airplayPort, express403Port, api404Port, express404Port} {
+		if it, ok := found[blockedPort]; ok {
+			t.Errorf("expected noisy port %d to be filtered out, but got %+v", blockedPort, it)
+		}
+	}
+	for _, wantPort := range []int{webPort, redirPort, viteErrPort} {
+		if _, ok := found[wantPort]; !ok {
+			t.Errorf("expected real dev port %d to be discovered, got ports=%+v", wantPort, payload.Ports)
+		}
+	}
+	if got := found[webPort].Title; got != "Real Local App" {
+		t.Errorf("webPort title=%q, want Real Local App", got)
+	}
+	if got := found[viteErrPort].Framework; got != "Vite" {
+		t.Errorf("viteErrPort framework=%q, want Vite", got)
+	}
+}
+
 func TestBrowserSlashCommandVisibleAndLocalized(t *testing.T) {
 	raw := []upstreamSlashCommand{
 		{
