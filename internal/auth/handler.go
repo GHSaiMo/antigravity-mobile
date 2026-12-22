@@ -1852,11 +1852,18 @@ func (h *AuthHandler) HandleWSTicket(w http.ResponseWriter, r *http.Request) {
 	proxied := IsProxiedRequest(r)
 
 	e2eeDevID := e2ee.DecryptedDeviceID(r.Context())
-	isGuestBearer := strings.HasPrefix(BearerToken(r), GuestTokenPrefix) || strings.HasPrefix(e2eeDevID, GuestDevicePrefix)
+	isGuestCred := strings.HasPrefix(BearerToken(r), GuestTokenPrefix) ||
+		strings.HasPrefix(e2eeDevID, GuestDevicePrefix) ||
+		strings.HasPrefix(ExtractToken(r), GuestTokenPrefix)
+	if !isGuestCred {
+		if c, err := r.Cookie(DeviceCookieName); err == nil && strings.HasPrefix(strings.TrimSpace(c.Value), GuestTokenPrefix) {
+			isGuestCred = true
+		}
+	}
 	// Check if genuinely from localhost (no pairing required) or trusted LAN, gated by
 	// ImplicitTrustRequestOK, !IsProxiedRequest, and no relay/E2EE outer envelope to defeat
-	// DNS rebinding, CSRF, reverse-proxy spoofing, and E2EE identity escalation.
-	implicitOK := ImplicitTrustRequestOK(r) && e2eeDevID == "" && !e2ee.IsRelayTransport(r.Context()) && !isGuestBearer
+	// DNS rebinding, CSRF, reverse-proxy spoofing, E2EE identity escalation, and guest cookie escalation.
+	implicitOK := ImplicitTrustRequestOK(r) && e2eeDevID == "" && !e2ee.IsRelayTransport(r.Context()) && !isGuestCred
 	isLocalhost := implicitOK && IsLoopbackAddr(r.RemoteAddr) && !proxied
 	isTrustedLAN := implicitOK && policy.TrustLAN && IsPrivateLANAddr(r.RemoteAddr) && !proxied
 

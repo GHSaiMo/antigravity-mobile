@@ -461,18 +461,21 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 				}
 			}
 			device, ok = store.ValidateWSTicket(ticket)
-			if ok && device != nil && (isSidecarUI || isDevPreview) {
+			if ok && device != nil && (isSidecarUI || isDevPreview) &&
+				device.Platform != "guest" && !strings.HasPrefix(device.DeviceID, GuestDevicePrefix) {
 				// Mint a short-lived cookie strictly scoped to the preview prefix so subsequent
 				// CSS/JS/API sub-requests and refreshes inside SFSafariViewController / Custom Tabs /
 				// iframes succeed after the one-time ticket is consumed, without exposing the permanent device token.
-				if sidecarSess, err := store.IssueSidecarSession(device.DeviceID); err == nil && sidecarSess != "" {
+				sessionScope := sidecarSessionScopeSidecar
+				cookieName := SidecarSessionCookieName
+				cookiePath := "/gateway/sidecar-ui/"
+				if isDevPreview {
+					sessionScope = sidecarSessionScopeDevPreview
+					cookieName = DevPreviewSessionCookieName
+					cookiePath = "/gateway/dev-preview/"
+				}
+				if sidecarSess, err := store.IssueSidecarSessionScoped(device.DeviceID, sessionScope); err == nil && sidecarSess != "" {
 					isSSL := IsRequestHTTPS(r)
-					cookieName := SidecarSessionCookieName
-					cookiePath := "/gateway/sidecar-ui/"
-					if isDevPreview {
-						cookieName = DevPreviewSessionCookieName
-						cookiePath = "/gateway/dev-preview/"
-					}
 					http.SetCookie(w, &http.Cookie{
 						Name:     cookieName,
 						Value:    sidecarSess,
@@ -488,8 +491,10 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 
 		if (!ok || device == nil) && (isSidecarUI || isDevPreview) {
 			cookieName := SidecarSessionCookieName
+			sessionScope := sidecarSessionScopeSidecar
 			if isDevPreview {
 				cookieName = DevPreviewSessionCookieName
+				sessionScope = sidecarSessionScopeDevPreview
 			}
 			if c, err := r.Cookie(cookieName); err == nil {
 				if sessTok := strings.TrimSpace(c.Value); sessTok != "" {
@@ -502,7 +507,7 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 						})
 						return
 					}
-					device, ok = store.ValidateSidecarSession(sessTok)
+					device, ok = store.ValidateSidecarSessionScoped(sessTok, sessionScope)
 				}
 			}
 		}

@@ -1302,20 +1302,21 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 			return
 		}
 
+		// Defense-in-depth guest share isolation: scoped guest tokens MUST NEVER bypass
+		// confinement via X-Mgy-Hub-Forwarded, reach Hub cluster management, select
+		// ?node=/?mgy_node= overrides, or forward over Hub X-Mgy-Hub-Token / memPipe links
+		// (which drop GuestShareContextKey).
+		if isGuestHubRequest(r) {
+			h.handleGuestHubRequest(w, r, local)
+			return
+		}
+
 		// Strict loop prevention: requests forwarded from a Hub are served strictly locally,
 		// except in LocalDualMode where this Hub has no remote LAN nodes (only in-process
 		// memPipe virtual nodes, which cannot re-enter WrapHandler) so an upstream LAN Hub
 		// can still aggregate both Desktop and CLI sessions from a `-dual` node.
 		if r.Header.Get(HeaderHubForwarded) == "1" && !h.opts.LocalDualMode {
 			local.ServeHTTP(w, r)
-			return
-		}
-
-		// Defense-in-depth guest share isolation: scoped guest tokens MUST NEVER reach Hub
-		// cluster management, select ?node=/?mgy_node= overrides, or forward over Hub
-		// X-Mgy-Hub-Token / memPipe links (which drop GuestShareContextKey).
-		if isGuestHubRequest(r) {
-			h.handleGuestHubRequest(w, r, local)
 			return
 		}
 

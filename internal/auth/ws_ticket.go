@@ -221,8 +221,14 @@ const (
 	maxTotalSidecarSessions     = 500
 )
 
+const (
+	sidecarSessionScopeSidecar    = "sidecar"
+	sidecarSessionScopeDevPreview = "dev-preview"
+)
+
 type sidecarSession struct {
 	deviceID  string
+	scope     string
 	createdAt time.Time
 }
 
@@ -254,8 +260,16 @@ func (s *SidecarSessionStore) Close() {
 	})
 }
 
-// Issue creates a short-lived multi-read session token bound to deviceID.
+// Issue creates a short-lived multi-read session token bound to deviceID for the default sidecar scope.
 func (s *SidecarSessionStore) Issue(deviceID string) (string, error) {
+	return s.IssueScoped(deviceID, sidecarSessionScopeSidecar)
+}
+
+// IssueScoped creates a short-lived multi-read session token bound to deviceID and an explicit route scope.
+func (s *SidecarSessionStore) IssueScoped(deviceID, scope string) (string, error) {
+	if scope == "" {
+		scope = sidecarSessionScopeSidecar
+	}
 	raw := make([]byte, 24)
 	if _, err := rand.Read(raw); err != nil {
 		return "", err
@@ -305,15 +319,24 @@ func (s *SidecarSessionStore) Issue(deviceID string) (string, error) {
 
 	s.sessions[token] = &sidecarSession{
 		deviceID:  deviceID,
+		scope:     scope,
 		createdAt: time.Now(),
 	}
 	return token, nil
 }
 
-// Validate checks a sidecar session token without consuming it until SidecarSessionTTL expires.
+// Validate checks a sidecar session token for the default sidecar scope without consuming it until SidecarSessionTTL expires.
 func (s *SidecarSessionStore) Validate(token string) (deviceID string, ok bool) {
+	return s.ValidateScoped(token, sidecarSessionScopeSidecar)
+}
+
+// ValidateScoped checks a session token for an exact scope without consuming it until SidecarSessionTTL expires.
+func (s *SidecarSessionStore) ValidateScoped(token, scope string) (deviceID string, ok bool) {
 	if token == "" {
 		return "", false
+	}
+	if scope == "" {
+		scope = sidecarSessionScopeSidecar
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -324,6 +347,13 @@ func (s *SidecarSessionStore) Validate(token string) (deviceID string, ok bool) 
 	}
 	if time.Since(sess.createdAt) > SidecarSessionTTL {
 		delete(s.sessions, token)
+		return "", false
+	}
+	sessScope := sess.scope
+	if sessScope == "" {
+		sessScope = sidecarSessionScopeSidecar
+	}
+	if sessScope != scope {
 		return "", false
 	}
 	return sess.deviceID, true

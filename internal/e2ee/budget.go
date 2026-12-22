@@ -123,14 +123,29 @@ func extractClientIP(r *http.Request) string {
 				return normalizeRateLimitIP(addr.String())
 			}
 		}
-		// Prefer rightmost valid X-Forwarded-For entry (appended by our nearest trusted hop).
+		// Walk X-Forwarded-For right-to-left: skip intermediate hops that are themselves loopback
+		// or configured trusted proxies (chained reverse proxies), returning the first untrusted
+		// client IP. Fall back to the rightmost valid IP if all entries are trusted hops.
 		if xff != "" {
 			parts := strings.Split(xff, ",")
+			rightmostValid := ""
 			for i := len(parts) - 1; i >= 0; i-- {
 				cand := strings.Trim(strings.TrimSpace(parts[i]), "[]")
-				if addr, err := netip.ParseAddr(cand); err == nil {
-					return normalizeRateLimitIP(addr.String())
+				addr, err := netip.ParseAddr(cand)
+				if err != nil {
+					continue
 				}
+				unmapped := addr.Unmap()
+				norm := unmapped.String()
+				if rightmostValid == "" {
+					rightmostValid = norm
+				}
+				if !unmapped.IsLoopback() && !isConfiguredTrustedProxyPeer(norm) {
+					return normalizeRateLimitIP(norm)
+				}
+			}
+			if rightmostValid != "" {
+				return normalizeRateLimitIP(rightmostValid)
 			}
 		}
 		if !isRelay && realIP != "" {

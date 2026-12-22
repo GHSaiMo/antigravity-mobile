@@ -162,10 +162,16 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 	openQuery := parsedOpenURL.Query()
 	ticketVal := strings.TrimSpace(openQuery.Get("ticket"))
 	allTokens := extractInnerAuthTokens(openReq.Headers, openReq.Path)
-	hasTicketOnly := ticketVal != "" && len(allTokens) == 0
-	if ticketVal != "" && h.PeekTicketDevice != nil {
-		ticketDevID, valid := h.PeekTicketDevice(ticketVal)
-		if !valid || ticketDevID != deviceID {
+	hasTicketOnly := ticketVal != "" && len(allTokens) == 0 && h.PeekTicketDevice != nil
+	if ticketVal != "" {
+		if h.PeekTicketDevice != nil {
+			ticketDevID, valid := h.PeekTicketDevice(ticketVal)
+			if !valid || ticketDevID != deviceID {
+				_ = outerWS.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "invalid_auth"))
+				return
+			}
+		} else if h.ValidateToken != nil {
+			// Fail closed: ticket ownership cannot be verified when auth validation is enabled without PeekTicketDevice.
 			_ = outerWS.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "invalid_auth"))
 			return
 		}

@@ -400,19 +400,30 @@ func (s *AuthStore) ValidateWSTicket(ticket string) (*PairedDevice, bool) {
 
 // IssueSidecarSession creates a short-lived session token scoped to /gateway/sidecar-ui/.
 func (s *AuthStore) IssueSidecarSession(deviceID string) (string, error) {
+	return s.IssueSidecarSessionScoped(deviceID, sidecarSessionScopeSidecar)
+}
+
+// IssueSidecarSessionScoped creates a short-lived session token bound to deviceID and an explicit preview scope.
+func (s *AuthStore) IssueSidecarSessionScoped(deviceID, scope string) (string, error) {
 	if s.sidecarSessions == nil {
 		s.sidecarSessions = NewSidecarSessionStore()
 	}
-	return s.sidecarSessions.Issue(deviceID)
+	return s.sidecarSessions.IssueScoped(deviceID, scope)
 }
 
 // ValidateSidecarSession validates a scoped sidecar session token without consuming it,
 // ensuring the underlying paired device has not been revoked.
 func (s *AuthStore) ValidateSidecarSession(sessionToken string) (*PairedDevice, bool) {
+	return s.ValidateSidecarSessionScoped(sessionToken, sidecarSessionScopeSidecar)
+}
+
+// ValidateSidecarSessionScoped validates a scoped preview session token for an exact scope without consuming it,
+// ensuring the underlying paired device has not been revoked.
+func (s *AuthStore) ValidateSidecarSessionScoped(sessionToken, scope string) (*PairedDevice, bool) {
 	if s.sidecarSessions == nil || sessionToken == "" {
 		return nil, false
 	}
-	deviceID, ok := s.sidecarSessions.Validate(sessionToken)
+	deviceID, ok := s.sidecarSessions.ValidateScoped(sessionToken, scope)
 	if !ok || deviceID == "" {
 		return nil, false
 	}
