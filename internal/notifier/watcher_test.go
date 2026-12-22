@@ -1285,3 +1285,180 @@ func TestWatcherArchivedSessionFromSnapshotClearsKnownSession(t *testing.T) {
 		t.Fatalf("expected Live Activity state for %s to be cleared after archiving", cid)
 	}
 }
+
+func TestWatcher_TrustsAuthoritativeDetailsStatusWhenSummaryStuckRunning(t *testing.T) {
+	tmpHome := testutil.TempHome(t)
+	const cid = "cas_stuck_running_summary_recovery"
+	proxy.ClearTrajectoryCache(cid)
+	t.Cleanup(func() { proxy.ClearTrajectoryCache(cid) })
+
+	var mu sync.Mutex
+	summaryStatus := "CASCADE_RUN_STATUS_IDLE"
+	summarySteps := 4
+	detailStatus := "CASCADE_RUN_STATUS_IDLE"
+	detailSteps := 4
+
+	mockUpstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		mu.Lock()
+		sSt, sCnt, dSt, dCnt := summaryStatus, summarySteps, detailStatus, detailSteps
+		mu.Unlock()
+
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"trajectorySummaries": map[string]any{
+					cid: map[string]any{
+						"summary":          "Stuck Running Recovery",
+						"status":           sSt,
+						"stepCount":        sCnt,
+						"lastModifiedTime": "2026-12-22T15:00:00Z",
+					},
+				},
+			})
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			steps := make([]map[string]any, dCnt)
+			steps[0] = map[string]any{
+				"type":      "CORTEX_STEP_TYPE_USER_INPUT",
+				"status":    "CORTEX_STEP_STATUS_DONE",
+				"userInput": map[string]any{"userResponse": "Run build"},
+			}
+			for i := 1; i < dCnt-1; i++ {
+				steps[i] = map[string]any{
+					"type":   "CORTEX_STEP_TYPE_VIEW_FILE",
+					"status": "CORTEX_STEP_STATUS_DONE",
+				}
+			}
+			lastStepStatus := "CORTEX_STEP_STATUS_DONE"
+			if dSt == "CASCADE_RUN_STATUS_RUNNING" {
+				lastStepStatus = "CORTEX_STEP_STATUS_GENERATING"
+			}
+			steps[dCnt-1] = map[string]any{
+				"type":            "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+				"status":          lastStepStatus,
+				"plannerResponse": map[string]any{"response": "All done!"},
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":        dSt,
+				"numTotalSteps": dCnt,
+				"trajectory": map[string]any{
+					"trajectoryId": cid,
+					"cascadeId":    cid,
+					"steps":        steps,
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mockUpstream.Close()
+
+	var laMu sync.Mutex
+	var laRequests []APNsLiveActivityRequest
+	apnsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req APNsLiveActivityRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		laMu.Lock()
+		laRequests = append(laRequests, req)
+		laMu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer apnsSrv.Close()
+
+	store, err := NewPushDeviceStore(filepath.Join(tmpHome, "push_devices.json"))
+	if err != nil {
+		t.Fatalf("NewPushDeviceStore: %v", err)
+	}
+	if err := store.UpsertLiveActivityToken("dev-stuck-1", "ios", cid, strings.Repeat("bb", 32), "production"); err != nil {
+		t.Fatalf("UpsertLiveActivityToken: %v", err)
+	}
+
+	port := mockUpstream.Listener.Addr().(*net.TCPAddr).Port
+	sender := &mockSender{}
+	p := proxy.NewProxy(inspector.NewInspector(time.Hour))
+	defer p.Shutdown()
+	p.SetTestUpstream(port, "test-token")
+
+	notif := NewNotifierWithSender(config.NotificationConfig{
+		Enabled:                 true,
+		APNSEnabled:             true,
+		APNSRelayURL:            apnsSrv.URL,
+		LiveActivityPushEnabled: true,
+	}, sender)
+	notif.AttachPushStore(store)
+	notif.AttachAPNsClient(NewAPNsRelayClient(apnsSrv.URL, store), true)
+	watcher := NewWatcher(p, notif)
+
+	// 1. Baseline sync (IDLE, 4 steps)
+	watcher.scanOnce()
+
+	// 2. Session enters RUNNING (5 steps)
+	mu.Lock()
+	summaryStatus = "CASCADE_RUN_STATUS_RUNNING"
+	summarySteps = 5
+	detailStatus = "CASCADE_RUN_STATUS_RUNNING"
+	detailSteps = 5
+	mu.Unlock()
+	if running := watcher.scanOnceWithMaxAge(0); running != 1 {
+		t.Fatalf("expected 1 running on RUNNING tick, got %d", running)
+	}
+
+	// Wait past 250ms trajectory cache TTL so the next tick performs an authoritative full fetch.
+	time.Sleep(280 * time.Millisecond)
+
+	// 3. Agent finishes (details=IDLE, 5 steps), but summary stays STUCK at RUNNING (5 steps).
+	mu.Lock()
+	detailStatus = "CASCADE_RUN_STATUS_IDLE"
+	detailSteps = 5
+	mu.Unlock()
+	if running := watcher.scanOnceWithMaxAge(0); running != 0 {
+		t.Fatalf("expected 0 running once authoritative details reports IDLE, got %d", running)
+	}
+
+	sender.mu.Lock()
+	completeCount := 0
+	for _, pl := range sender.payloads {
+		if pl.Category == "antigravity_complete" && pl.CascadeID == cid {
+			completeCount++
+		}
+	}
+	sender.mu.Unlock()
+	if completeCount != 1 {
+		t.Fatalf("expected 1 completion notification when summary is stuck RUNNING, got %d", completeCount)
+	}
+
+	laMu.Lock()
+	endCount := 0
+	for _, req := range laRequests {
+		if req.Event == "end" {
+			endCount++
+		}
+	}
+	laCountBeforeStable := len(laRequests)
+	laMu.Unlock()
+	if endCount != 1 {
+		t.Fatalf("expected 1 Live Activity end push, got %d", endCount)
+	}
+
+	// 4. Next tick while summary is STILL stuck at RUNNING (5 steps): must NOT ping-pong back to RUNNING.
+	time.Sleep(280 * time.Millisecond)
+	if running := watcher.scanOnceWithMaxAge(0); running != 0 {
+		t.Fatalf("expected no ping-pong back to RUNNING on next stuck-summary tick, got running=%d", running)
+	}
+	laMu.Lock()
+	laCountAfterStable := len(laRequests)
+	laMu.Unlock()
+	if laCountAfterStable != laCountBeforeStable {
+		t.Fatalf("unexpected Live Activity traffic on stable stuck-summary tick: before=%d after=%d", laCountBeforeStable, laCountAfterStable)
+	}
+
+	// 5. New turn starts (summary advances to RUNNING, 6 steps), while details transiently returns stale 5-step IDLE:
+	// Watcher must NOT suppress the new RUNNING turn because details.TotalSteps (5) < summarySteps (6).
+	mu.Lock()
+	summaryStatus = "CASCADE_RUN_STATUS_RUNNING"
+	summarySteps = 6
+	mu.Unlock()
+	if running := watcher.scanOnceWithMaxAge(0); running != 1 {
+		t.Fatalf("expected new turn (steps=6) to enter RUNNING even with lagging 5-step IDLE details, got %d", running)
+	}
+}

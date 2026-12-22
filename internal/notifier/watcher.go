@@ -1189,6 +1189,21 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 			if details.TotalSteps > steps {
 				steps = details.TotalSteps
 			}
+		} else if !job.isSideQuestion && status == "CASCADE_RUN_STATUS_RUNNING" && fetchErr == nil && details != nil &&
+			details.Status != "" && details.Status != "CASCADE_RUN_STATUS_RUNNING" &&
+			details.TotalSteps > 0 && details.TotalSteps >= steps &&
+			(job.prevStatus == "CASCADE_RUN_STATUS_RUNNING" || (job.prevStatus == details.Status && job.prevSteps >= steps)) {
+			// Guard against stale RUNNING summaries (e.g. a dropped JetboxSubscribeToSummaries terminal delta):
+			// when an authoritative full trajectory fetch already reports a non-RUNNING status at >= summary steps,
+			// adopt details.Status immediately and trigger a summary reconcile so notifications never stall until
+			// the client reopens the app.
+			status = details.Status
+			if details.TotalSteps > steps {
+				steps = details.TotalSteps
+			}
+			if job.prevStatus == "CASCADE_RUN_STATUS_RUNNING" {
+				proxy.MarkCascadeMutated(id, 4*time.Second)
+			}
 		}
 
 		if status == "CASCADE_RUN_STATUS_RUNNING" {

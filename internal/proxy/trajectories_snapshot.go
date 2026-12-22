@@ -918,11 +918,15 @@ func isRawSummaryFresher(candidate, existing json.RawMessage) bool {
 		return false
 	}
 
-	// Same timestamp & stepCount: prefer an active running state, newly backfilled or renamed
-	// title, changed annotation metadata (project/pinned/archived/starred/permissionPreset), or
-	// strictly fresher read/unread annotations (e.g. Desktop renamed/viewed/marked unread while
+	// Same timestamp & stepCount: prefer an active running state, a non-running status from a
+	// fresh GetAllCascadeTrajectories reconcile over a stuck RUNNING stream summary, newly
+	// backfilled or renamed title, changed annotation metadata (project/pinned/archived/starred/permissionPreset),
+	// or strictly fresher read/unread annotations (e.g. Desktop renamed/viewed/marked unread while
 	// JetboxSubscribeToSummaries missed or delayed the annotation frame).
 	if cand.Status == "CASCADE_RUN_STATUS_RUNNING" && cur.Status != "CASCADE_RUN_STATUS_RUNNING" {
+		return true
+	}
+	if cur.Status == "CASCADE_RUN_STATUS_RUNNING" && cand.Status != "" && cand.Status != "CASCADE_RUN_STATUS_RUNNING" {
 		return true
 	}
 	if cand.hasTitle() && !cur.hasTitle() {
@@ -991,12 +995,17 @@ func preserveRicherStreamFields(candidate, existing json.RawMessage) json.RawMes
 	if candMod != curMod {
 		return candidate
 	}
+	candStatus, _ := candMap["status"].(string)
+	curStatus, _ := curMap["status"].(string)
+	leftRunningStatus := curStatus == "CASCADE_RUN_STATUS_RUNNING" && candStatus != "" && candStatus != "CASCADE_RUN_STATUS_RUNNING"
 	changed := false
-	for _, k := range [...]string{"backgroundTaskCount", "notFullyIdle"} {
-		if _, hasCand := candMap[k]; !hasCand {
-			if v, hasCur := curMap[k]; hasCur {
-				candMap[k] = v
-				changed = true
+	if !leftRunningStatus {
+		for _, k := range [...]string{"backgroundTaskCount", "notFullyIdle"} {
+			if _, hasCand := candMap[k]; !hasCand {
+				if v, hasCur := curMap[k]; hasCur {
+					candMap[k] = v
+					changed = true
+				}
 			}
 		}
 	}

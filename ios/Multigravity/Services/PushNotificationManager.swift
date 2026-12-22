@@ -1771,11 +1771,12 @@ extension PushNotificationManager: UNUserNotificationCenterDelegate {
             } else {
                 sameGateway = true
             }
-            let isViewingSame = (
-                sameGateway
-                && cid != nil
-                && cid == PushNotificationManager.shared.activeViewingCascadeId
-                && !PushNotificationManager.shared.hasBlockingModalPresented
+            let isViewingSame = NotificationPresentationPolicy.shouldSuppressForegroundBanner(
+                isAppActive: UIApplication.shared.applicationState == .active,
+                sameGateway: sameGateway,
+                cascadeId: cid,
+                activeViewingCascadeId: PushNotificationManager.shared.activeViewingCascadeId,
+                hasBlockingModalPresented: PushNotificationManager.shared.hasBlockingModalPresented
             )
             if isViewingSame {
                 if let cid, let hapticType = Self.foregroundHapticType(for: rawCategory) {
