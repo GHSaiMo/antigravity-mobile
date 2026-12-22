@@ -1,7 +1,14 @@
 package com.antigravity.mobile.data.service
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.ui.components.DevPreviewElementPickerJs
+import com.antigravity.mobile.ui.components.RichTextRenderCache
 import com.antigravity.mobile.ui.components.SidecarUrlHelper
+import com.antigravity.mobile.ui.components.formatVoiceClockHHMM
+import com.antigravity.mobile.ui.theme.DarkAppColors
+import com.antigravity.mobile.ui.util.L10n
+import com.antigravity.mobile.ui.util.VoiceCallManager
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -148,5 +155,56 @@ class AndroidSwarmAuditRegressionTest {
         assertNull(encodeGuestShareIdPathSegment("a/b"))
         assertNull(encodeGuestShareIdPathSegment("a\\b"))
         assertNull(encodeGuestShareIdPathSegment("abc\r\nX-Injected: 1"))
+    }
+
+    @Test
+    fun voiceIsoAndClockFormatting_usesAllocationFreeJavaTimeCleanly() {
+        val epochMs = 1_766_400_123_456L // 2025-12-22T10:42:03.456Z
+        val iso = VoiceCallManager.formatIsoUtcMillis(epochMs)
+        assertEquals("2025-12-22T10:42:03Z", iso)
+        assertEquals(1_766_400_123_000L, VoiceCallManager.parseIsoEpochMillis(iso))
+        assertEquals(epochMs, VoiceCallManager.parseIsoEpochMillis("2025-12-22T10:42:03.456Z"))
+        assertEquals(1_766_400_123_000L, VoiceCallManager.parseIsoEpochMillis("2025-12-22T18:42:03+08:00"))
+        assertNull(VoiceCallManager.parseIsoEpochMillis(""))
+        assertNull(VoiceCallManager.parseIsoEpochMillis("not-a-timestamp"))
+
+        val hhmm = formatVoiceClockHHMM("2025-12-22T10:42:03.456Z")
+        assertNotNull(hhmm)
+        assertTrue("Expected HH:mm format, got: $hhmm", Regex("""^\d{2}:\d{2}$""").matches(hhmm!!))
+        assertNull(formatVoiceClockHHMM(null))
+        assertNull(formatVoiceClockHHMM("invalid"))
+    }
+
+    @Test
+    fun richTextRenderCacheKey_separatesLtrAndRtlDirections() {
+        val prevLang = L10n.getLanguagePreference()
+        try {
+            L10n.setLanguagePreference("en")
+            val ltrKey = RichTextRenderCache.buildKey("run `ls` <https://example.com>", DarkAppColors, 15.sp, FontWeight.Normal)
+            L10n.setLanguagePreference("ar")
+            val rtlKey = RichTextRenderCache.buildKey("run `ls` <https://example.com>", DarkAppColors, 15.sp, FontWeight.Normal)
+            assertFalse("LTR and RTL cache keys must differ to avoid stale bidi isolates", ltrKey == rtlKey)
+        } finally {
+            L10n.setLanguagePreference(prevLang)
+        }
+    }
+
+    @Test
+    fun scopedLoopbackProxy_blocksPrivilegedGatewayAndCfHeaders() {
+        val blocked = listOf(
+            "X-Device-Token",
+            "x-sidecar-token",
+            "X-Codeium-Csrf-Token",
+            "X-Mgy-Hub-Forwarded",
+            "X-Antigravity-Model",
+            "X-Forwarded-For",
+            "CF-Access-Client-Secret"
+        )
+        for (h in blocked) {
+            assertTrue("Expected '$h' to be blocked on scoped sidecar requests", DesktopWorkbenchLoopbackProxy.isPrivilegedSidecarBlockedHeader(h))
+        }
+        assertFalse(DesktopWorkbenchLoopbackProxy.isPrivilegedSidecarBlockedHeader("Accept"))
+        assertFalse(DesktopWorkbenchLoopbackProxy.isPrivilegedSidecarBlockedHeader("Content-Type"))
+        assertFalse(DesktopWorkbenchLoopbackProxy.isPrivilegedSidecarBlockedHeader("X-Requested-With"))
     }
 }

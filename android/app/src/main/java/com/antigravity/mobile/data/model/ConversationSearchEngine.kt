@@ -82,13 +82,14 @@ object ConversationSearchEngine {
     private const val RAW_WINDOW_BEFORE_MATCH = 140
     private const val RAW_WINDOW_AFTER_MATCH = 320
     private const val SNIPPET_LEADING_CONTEXT = 32
+    private val WHITESPACE_REGEX = Regex("\\s+")
 
     fun parseTerms(query: String): List<String> {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return emptyList()
         val seen = HashSet<String>()
         val result = ArrayList<String>()
-        for (token in trimmed.split(Regex("\\s+"))) {
+        for (token in trimmed.split(WHITESPACE_REGEX)) {
             if (token.isEmpty()) continue
             val key = token.lowercase()
             if (seen.add(key)) {

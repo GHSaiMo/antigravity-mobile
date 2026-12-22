@@ -393,6 +393,8 @@ val List<RunningTaskItem>.blockingTasks: List<RunningTaskItem>
 val List<RunningTaskItem>.hasBlockingTasks: Boolean
     get() = any { it.blocksTurn }
 
+private val MODEL_TIER_PREFIX_REGEX = Regex("^MODEL_TIER_", RegexOption.IGNORE_CASE)
+
 /** 父会话通过 invoke_subagent 派发的一个子代理（网关 stream 的 `subagents`）。 */
 @Serializable
 data class SubagentItem(
@@ -430,7 +432,7 @@ data class SubagentItem(
         get() {
             val raw = modelTier?.trim()?.takeIf { it.isNotEmpty() } ?: return null
             val cleaned = raw
-                .replace(Regex("^MODEL_TIER_", RegexOption.IGNORE_CASE), "")
+                .replace(MODEL_TIER_PREFIX_REGEX, "")
                 .replace('_', ' ')
                 .trim()
             return cleaned.takeIf { it.isNotEmpty() }?.lowercase()

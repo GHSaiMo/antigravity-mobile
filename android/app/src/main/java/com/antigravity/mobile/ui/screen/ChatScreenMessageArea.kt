@@ -839,6 +839,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                             val tsRightEdgeGuardPx = remember(tsDensity) { with(tsDensity) { 36.dp.toPx() } }
                             val tsTouchSlopPx = remember(tsDensity) { with(tsDensity) { 10.dp.toPx() } }
                             val tsRevealPxState = remember { mutableFloatStateOf(0f) }
+                            val stableTsRevealPxProvider = remember(tsRevealPxState) { { tsRevealPxState.floatValue } }
                             var tsSpringJob by remember { mutableStateOf<Job?>(null) }
                             LaunchedEffect(cascadeId) {
                                 tsSpringJob?.cancel()
@@ -1038,7 +1039,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                                 ) {
                                                     sharedLeadingCIs.forEach { ciRun ->
                                                         MessageTimestampSwipeRow(
-                                                            revealPxProvider = { tsRevealPxState.floatValue },
+                                                            revealPxProvider = stableTsRevealPxProvider,
                                                             maxRevealPx = tsMaxRevealPx,
                                                             timeText = com.antigravity.mobile.data.model.MessageTimestampFormatter.railTimeLabel(ciRun.startedAt ?: ciRun.updatedAt),
                                                             durationText = null
@@ -1058,7 +1059,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                                 MessageTimeDividerPill(text = divText)
                                             }
                                             MessageTimestampSwipeRow(
-                                                revealPxProvider = { tsRevealPxState.floatValue },
+                                                revealPxProvider = stableTsRevealPxProvider,
                                                 maxRevealPx = tsMaxRevealPx,
                                                 timeText = sharedTS?.railTime,
                                                 durationText = sharedTS?.railDuration
@@ -1096,7 +1097,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                                 ) {
                                                     sharedAttachedCIs.forEach { ciRun ->
                                                         MessageTimestampSwipeRow(
-                                                            revealPxProvider = { tsRevealPxState.floatValue },
+                                                            revealPxProvider = stableTsRevealPxProvider,
                                                             maxRevealPx = tsMaxRevealPx,
                                                             timeText = com.antigravity.mobile.data.model.MessageTimestampFormatter.railTimeLabel(ciRun.startedAt ?: ciRun.updatedAt),
                                                             durationText = null
@@ -1148,7 +1149,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                                 ) {
                                                     leadingCIsForRow.forEach { ciRun ->
                                                         MessageTimestampSwipeRow(
-                                                            revealPxProvider = { tsRevealPxState.floatValue },
+                                                            revealPxProvider = stableTsRevealPxProvider,
                                                             maxRevealPx = tsMaxRevealPx,
                                                             timeText = com.antigravity.mobile.data.model.MessageTimestampFormatter.railTimeLabel(ciRun.startedAt ?: ciRun.updatedAt),
                                                             durationText = null
@@ -1165,7 +1166,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                                 }
                                             }
                                             MessageTimestampSwipeRow(
-                                                revealPxProvider = { tsRevealPxState.floatValue },
+                                                revealPxProvider = stableTsRevealPxProvider,
                                                 maxRevealPx = tsMaxRevealPx,
                                                 timeText = null,
                                                 durationText = null
@@ -1184,7 +1185,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                                 ) {
                                                     attachedCIsForRow.forEach { ciRun ->
                                                         MessageTimestampSwipeRow(
-                                                            revealPxProvider = { tsRevealPxState.floatValue },
+                                                            revealPxProvider = stableTsRevealPxProvider,
                                                             maxRevealPx = tsMaxRevealPx,
                                                             timeText = com.antigravity.mobile.data.model.MessageTimestampFormatter.railTimeLabel(ciRun.startedAt ?: ciRun.updatedAt),
                                                             durationText = null
@@ -1273,7 +1274,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                             ) {
                                                 leadingCIsForRow.forEach { ciRun ->
                                                     MessageTimestampSwipeRow(
-                                                        revealPxProvider = { tsRevealPxState.floatValue },
+                                                        revealPxProvider = stableTsRevealPxProvider,
                                                         maxRevealPx = tsMaxRevealPx,
                                                         timeText = com.antigravity.mobile.data.model.MessageTimestampFormatter.railTimeLabel(ciRun.startedAt ?: ciRun.updatedAt),
                                                         durationText = null
@@ -1301,7 +1302,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                             GuestShareStartDivider(share = shareForDivider)
                                         }
                                         MessageTimestampSwipeRow(
-                                            revealPxProvider = { tsRevealPxState.floatValue },
+                                            revealPxProvider = stableTsRevealPxProvider,
                                             maxRevealPx = tsMaxRevealPx,
                                             timeText = railTime,
                                             durationText = railDuration
@@ -1346,7 +1347,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                             ) {
                                                 attachedCIsForRow.forEach { ciRun ->
                                                     MessageTimestampSwipeRow(
-                                                        revealPxProvider = { tsRevealPxState.floatValue },
+                                                        revealPxProvider = stableTsRevealPxProvider,
                                                         maxRevealPx = tsMaxRevealPx,
                                                         timeText = com.antigravity.mobile.data.model.MessageTimestampFormatter.railTimeLabel(ciRun.startedAt ?: ciRun.updatedAt),
                                                         durationText = null
@@ -1364,7 +1365,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                         }
                                         if (attachedSides.isNotEmpty()) {
                                             MessageTimestampSwipeRow(
-                                                revealPxProvider = { tsRevealPxState.floatValue },
+                                                revealPxProvider = stableTsRevealPxProvider,
                                                 maxRevealPx = tsMaxRevealPx,
                                                 timeText = null,
                                                 durationText = null
@@ -1401,7 +1402,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                 if (shouldShowThinkingBubble) {
                                     item(key = "agent_thinking_bubble", contentType = "agent_thinking_bubble") {
                                         MessageTimestampSwipeRow(
-                                            revealPxProvider = { tsRevealPxState.floatValue },
+                                            revealPxProvider = stableTsRevealPxProvider,
                                             maxRevealPx = tsMaxRevealPx,
                                             offsetFactor = 28f / 58f,
                                             timeText = null,

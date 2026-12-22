@@ -89,6 +89,7 @@ class DesktopWorkbenchLoopbackProxy(
         private const val MAX_WS_FRAME_BYTES = 16 * 1024 * 1024
         private const val MAX_CONCURRENT_WORKERS = 64
         private const val RPC_MUX_HEAD_TIMEOUT_SECONDS = 15L
+        private val CSP_UPGRADE_INSECURE_REGEX = Regex("upgrade-insecure-requests;?", RegexOption.IGNORE_CASE)
 
         private val HOP_BY_HOP_REQUEST_HEADERS = setOf(
             "host",
@@ -242,6 +243,17 @@ class DesktopWorkbenchLoopbackProxy(
             return acceptHeader?.lowercase(Locale.US)?.contains("text/event-stream") == true
         }
 
+        internal fun isPrivilegedSidecarBlockedHeader(name: String): Boolean {
+            val lk = name.trim().lowercase(Locale.US)
+            return lk == "x-sidecar-token" ||
+                lk == "x-codeium-csrf-token" ||
+                lk == "x-device-token" ||
+                lk.startsWith("x-mgy-") ||
+                lk.startsWith("x-antigravity-") ||
+                lk.startsWith("x-forwarded-") ||
+                lk.startsWith("cf-")
+        }
+
         internal fun filterRpcMuxSidecarHeaders(headers: Map<String, List<String>>): Map<String, String> {
             val out = LinkedHashMap<String, String>()
             for ((rawKey, values) in headers) {
@@ -249,9 +261,7 @@ class DesktopWorkbenchLoopbackProxy(
                 if (lk == "host" || lk == "cookie" || lk == "authorization" ||
                     lk == "accept-encoding" || lk == "content-length" ||
                     lk == "connection" || lk == "upgrade" ||
-                    lk == "x-sidecar-token" || lk == "x-codeium-csrf-token" ||
-                    lk.startsWith("x-mgy-") || lk.startsWith("x-antigravity-") ||
-                    lk.startsWith("x-forwarded-") || lk.startsWith("cf-")
+                    isPrivilegedSidecarBlockedHeader(lk)
                 ) {
                     continue
                 }
@@ -868,8 +878,10 @@ class DesktopWorkbenchLoopbackProxy(
         val upstreamBuilder = Request.Builder().url(upstreamUrl)
 
         var contentType: String? = null
+        val isScopedSidecar = normalizedAllowedPrefix != null
         for ((key, values) in req.headers) {
             if (key in HOP_BY_HOP_REQUEST_HEADERS || key == "cookie" || key == "authorization" || key == "accept-language") continue
+            if (isScopedSidecar && isPrivilegedSidecarBlockedHeader(key)) continue
             if (key == "content-type") contentType = values.firstOrNull()
             for (v in values) {
                 upstreamBuilder.addHeader(key, v)
@@ -941,7 +953,7 @@ class DesktopWorkbenchLoopbackProxy(
                 }
                 if (lower == "content-security-policy") {
                     // Preserve CSP except upgrade-insecure-requests which would break http://127.0.0.1 loopback loads.
-                    val cleanedCsp = value.replace(Regex("upgrade-insecure-requests;?", RegexOption.IGNORE_CASE), "").trim()
+                    val cleanedCsp = value.replace(CSP_UPGRADE_INSECURE_REGEX, "").trim()
                     if (cleanedCsp.isNotEmpty()) {
                         sb.append(name).append(": ").append(cleanedCsp).append("\r\n")
                     }

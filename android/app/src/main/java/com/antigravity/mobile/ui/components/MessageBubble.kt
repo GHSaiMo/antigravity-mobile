@@ -2059,20 +2059,22 @@ private fun formatVoiceDurationLabel(
     }
 }
 
-private fun formatVoiceClockHHMM(isoRaw: String?): String? {
+private val voiceClockFormatterCache = java.util.concurrent.ConcurrentHashMap<String, java.time.format.DateTimeFormatter>()
+
+internal fun formatVoiceClockHHMM(isoRaw: String?): String? {
     val trimmed = isoRaw?.trim().orEmpty()
     if (trimmed.isEmpty()) return null
-    val patterns = listOf("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'")
-    for (pat in patterns) {
-        runCatching {
-            val inFmt = java.text.SimpleDateFormat(pat, java.util.Locale.US)
-            inFmt.timeZone = java.util.TimeZone.getTimeZone("UTC")
-            val date = inFmt.parse(trimmed) ?: return@runCatching
-            val outFmt = java.text.SimpleDateFormat("HH:mm", com.antigravity.mobile.ui.util.L10n.numberLocale())
-            return outFmt.format(date)
-        }
+    val epochMs = com.antigravity.mobile.data.model.ConversationItem.parseIsoDate(trimmed)
+    if (epochMs <= 0L) return null
+    val locale = com.antigravity.mobile.ui.util.L10n.numberLocale()
+    val fmt = voiceClockFormatterCache.computeIfAbsent(locale.toLanguageTag()) {
+        java.time.format.DateTimeFormatter.ofPattern("HH:mm", locale)
     }
-    return null
+    return runCatching {
+        java.time.Instant.ofEpochMilli(epochMs)
+            .atZone(java.time.ZoneId.systemDefault())
+            .format(fmt)
+    }.getOrNull()
 }
 
 /**

@@ -461,6 +461,8 @@ internal suspend fun ApiClient.setManagedQueueEnabledImpl(
 }
 
 
+private val ATTACHMENT_ID_PATH_REGEX = Regex("/api/v1/attachments/([^/?#]+)")
+
 internal fun ApiClient.buildMediaDownloadRequestImpl(
     url: HttpUrl
 ) : Request {
@@ -490,7 +492,7 @@ internal suspend fun ApiClient.downloadMediaToCacheImpl(
     val parsedUrl = resolvedUrl.toHttpUrlOrNull()
         ?: return@withContext Result.failure(IllegalArgumentException("Unsupported media URL"))
     val safeExt = CacheManager.sanitizeMediaExtOrNull(extHint) ?: "mp4"
-    val attachmentId = Regex("/api/v1/attachments/([^/?#]+)").find(clean)?.groupValues?.getOrNull(1)
+    val attachmentId = ATTACHMENT_ID_PATH_REGEX.find(clean)?.groupValues?.getOrNull(1)
     val keys = buildList {
         add(clean)
         if (resolvedUrl != clean) add(resolvedUrl)

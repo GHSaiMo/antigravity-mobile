@@ -902,6 +902,18 @@ class VoiceCallManager(private val context: Context) {
          * 锁屏或息屏时保持全双工语音通话不断流且不覆盖用户手动静音；
          * 切去其他前台应用时进入后台待机防窜音并释放通讯音频焦点。
          */
+        internal fun formatIsoUtcMillis(epochMs: Long): String =
+            java.time.Instant.ofEpochMilli(epochMs)
+                .truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+                .toString()
+
+        internal fun parseIsoEpochMillis(raw: String): Long? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return null
+            val parsed = com.antigravity.mobile.data.model.ConversationItem.parseIsoDate(trimmed)
+            return if (parsed > 0L) parsed else null
+        }
+
         internal fun shouldKeepFullDuplexOnBackground(
             isScreenOff: Boolean,
             isKeyguardLocked: Boolean
@@ -2691,11 +2703,7 @@ class VoiceCallManager(private val context: Context) {
         }
     }
 
-    private fun formatIsoUtc(epochMs: Long): String {
-        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
-        sdf.timeZone = java.util.TimeZone.getTimeZone("UTC")
-        return sdf.format(java.util.Date(epochMs))
-    }
+    private fun formatIsoUtc(epochMs: Long): String = formatIsoUtcMillis(epochMs)
 
     private fun appendLiveSessionLine(text: String, role: VoiceTranscriptRole) {
         val roleKey = if (role == VoiceTranscriptRole.USER) "user" else "ai"
@@ -2767,19 +2775,7 @@ class VoiceCallManager(private val context: Context) {
         return null
     }
 
-    private fun parseIsoEpochMs(raw: String): Long? {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return null
-        val patterns = listOf("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'")
-        for (pat in patterns) {
-            runCatching {
-                val sdf = java.text.SimpleDateFormat(pat, java.util.Locale.US)
-                sdf.timeZone = java.util.TimeZone.getTimeZone("UTC")
-                return sdf.parse(trimmed)?.time
-            }
-        }
-        return null
-    }
+    private fun parseIsoEpochMs(raw: String): Long? = parseIsoEpochMillis(raw)
 
     // Protobuf wire helpers
 

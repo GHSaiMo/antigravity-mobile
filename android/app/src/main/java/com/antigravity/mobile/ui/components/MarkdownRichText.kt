@@ -156,7 +156,8 @@ internal object RichTextRenderCache {
         baseFontWeight: FontWeight
     ): String {
         val darkBit = if (colors.isDark) 1 else 0
-        return "$darkBit|${colors.themeId}|${colors.accentBlue.value}|${baseFontSize.value}|${baseFontWeight.weight}|$rawText"
+        val rtlBit = if (com.antigravity.mobile.ui.util.L10n.isRtl) 1 else 0
+        return "$darkBit|$rtlBit|${colors.themeId}|${colors.accentBlue.value}|${baseFontSize.value}|${baseFontWeight.weight}|$rawText"
     }
 
     internal fun isCacheable(rawText: String, inlineMathImages: Map<String, RenderedMathFormula>): Boolean {

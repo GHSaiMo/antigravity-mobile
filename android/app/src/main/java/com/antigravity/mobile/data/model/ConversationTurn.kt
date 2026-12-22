@@ -252,6 +252,7 @@ object ConversationTurnBuilder {
     private val serverOutlineMultiAttRegex = Regex("""^\[附件: (.+) 等 (\d+) 个文件\]$""")
     private val serverOutlineSingleAttRegex = Regex("""^\[附件: (.+)\]$""")
     private val serverOutlineImagesRegex = Regex("""^\[包含 (\d+) 张图片\]$""")
+    private val voiceSpeakerPrefixRegex = Regex("^(我|user|human|me)\\s*[:：]\\s*", RegexOption.IGNORE_CASE)
 
     private fun localizeServerOutlineSummary(raw: String): String {
         serverOutlineMultiAttRegex.matchEntire(raw)?.let { m ->
@@ -282,7 +283,7 @@ object ConversationTurnBuilder {
         if (isVoice) {
             val cleaned = VoiceTranscriptCleaner.clean(userBody)
             val cleanPrompt = cleaned
-                .replace(Regex("^(我|user|human|me)\\s*[:：]\\s*", RegexOption.IGNORE_CASE), "")
+                .replace(voiceSpeakerPrefixRegex, "")
                 .trim()
             val lines = cleanPrompt.lines().map { it.trim() }.filter { it.isNotEmpty() }
             val combined = lines.take(2).joinToString(" ")
@@ -338,7 +339,7 @@ object ConversationTurnBuilder {
                     if (isVoice) {
                         val cleaned = VoiceTranscriptCleaner.clean(userBody)
                         val cleanPrompt = cleaned
-                            .replace(Regex("^(我|user|human|me)\\s*[:：]\\s*", RegexOption.IGNORE_CASE), "")
+                            .replace(voiceSpeakerPrefixRegex, "")
                             .trim()
                         val lines = cleanPrompt.lines().map { it.trim() }.filter { it.isNotEmpty() }
                         val combined = lines.take(2).joinToString(" ")

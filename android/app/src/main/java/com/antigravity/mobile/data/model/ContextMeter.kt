@@ -25,6 +25,8 @@ data class ContextBreakdownSummary(
     val topConsumers: List<ContextTopConsumer> = emptyList()
 )
 
+private val CONTEXT_METER_WHITESPACE_REGEX = Regex("\\s+")
+
 @Serializable
 data class ContextMeterItem(
     val usedTokens: Long = 0,
@@ -98,7 +100,7 @@ data class ContextMeterItem(
         val req = requestedModel?.trim()?.takeIf { it.isNotEmpty() }
         val cfg = configuredModelName?.trim()?.takeIf { it.isNotEmpty() }
         val source = req ?: cfg
-        fun norm(s: String) = s.lowercase().replace(Regex("\\s+"), " ").trim()
+        fun norm(s: String) = s.lowercase().replace(CONTEXT_METER_WHITESPACE_REGEX, " ").trim()
         fun compact(raw: String): String {
             val c = ModelDefaults.formatFullNameToCompact(raw)
                 .replace("· Orchestrator", "· Orch")

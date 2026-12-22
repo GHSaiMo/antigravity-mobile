@@ -859,9 +859,9 @@ internal fun ChatViewModel.sendMessage(
                     refreshActiveDraftConflict()
                 }
 
-                val nowIso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
-                    timeZone = TimeZone.getTimeZone("UTC")
-                }.format(Date())
+                val nowIso = java.time.Instant.now()
+                    .truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
+                    .toString()
 
                 val newConv = ConversationItem(
                     id = newCascadeId,

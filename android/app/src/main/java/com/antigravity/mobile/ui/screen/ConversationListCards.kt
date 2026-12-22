@@ -76,6 +76,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
@@ -180,8 +181,7 @@ internal fun BranchGroupDrawer(
             .padding(horizontal = 12.dp)
             .clip(drawerShape)
             .background(trayBg)
-            .drawWithContent {
-                drawContent()
+            .drawWithCache {
                 val strokePx = 0.75.dp.toPx()
                 val inset = strokePx / 2f
                 val r = 12.dp.toPx().coerceAtMost((size.width - strokePx) / 2f).coerceAtMost(size.height - inset)
@@ -193,11 +193,15 @@ internal fun BranchGroupDrawer(
                     quadraticTo(size.width - inset, size.height - inset, size.width - inset, size.height - inset - r)
                     lineTo(size.width - inset, 0f)
                 }
-                drawPath(
-                    path = borderPath,
-                    color = borderColor,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Butt, join = StrokeJoin.Round)
-                )
+                val borderStroke = Stroke(width = strokePx, cap = StrokeCap.Butt, join = StrokeJoin.Round)
+                onDrawWithContent {
+                    drawContent()
+                    drawPath(
+                        path = borderPath,
+                        color = borderColor,
+                        style = borderStroke
+                    )
+                }
             }
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -380,7 +384,7 @@ internal fun BranchGroupDrawer(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .drawBehind {
+                                .drawWithCache {
                                     val isRtlBranch = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
                                     val spineX = if (isRtlBranch) size.width - 16.dp.toPx() else 16.dp.toPx()
                                     val endX = if (isRtlBranch) size.width - 27.dp.toPx() else 27.dp.toPx()
@@ -403,20 +407,25 @@ internal fun BranchGroupDrawer(
                                             lineTo(endX, midY)
                                         }
                                     }
-                                    if (!isLast) {
-                                        drawLine(
+                                    val elbowStroke = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                    val spineStart = androidx.compose.ui.geometry.Offset(spineX, -0.5f)
+                                    val spineEnd = androidx.compose.ui.geometry.Offset(spineX, size.height + 0.5f)
+                                    onDrawBehind {
+                                        if (!isLast) {
+                                            drawLine(
+                                                color = connectorColor,
+                                                start = spineStart,
+                                                end = spineEnd,
+                                                strokeWidth = strokePx,
+                                                cap = StrokeCap.Butt
+                                            )
+                                        }
+                                        drawPath(
+                                            path = elbowPath,
                                             color = connectorColor,
-                                            start = androidx.compose.ui.geometry.Offset(spineX, -0.5f),
-                                            end = androidx.compose.ui.geometry.Offset(spineX, size.height + 0.5f),
-                                            strokeWidth = strokePx,
-                                            cap = StrokeCap.Butt
+                                            style = elbowStroke
                                         )
                                     }
-                                    drawPath(
-                                        path = elbowPath,
-                                        color = connectorColor,
-                                        style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                                    )
                                 }
                                 .padding(start = 28.dp, end = 8.dp, bottom = bottomPad)
                         ) {
