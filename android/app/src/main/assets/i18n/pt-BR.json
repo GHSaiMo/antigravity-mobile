@@ -3636,5 +3636,14 @@
   "%s 电子书": "E-book %s",
   "延迟较高": "Latência maior",
   "直连优先": "Direto preferido",
-  "记忆锁定": "Rota memorizada"
+  "记忆锁定": "Rota memorizada",
+  "消息气泡配色": "Cor do balão de mensagem",
+  "切换自己发出消息的气泡背景色（深浅模式自动适配）": "Escolha a cor de fundo das suas mensagens enviadas (adapta-se aos modos claro e escuro)",
+  "经典靛蓝": "Índigo clássico",
+  "柔和灰": "Cinza suave",
+  "沉稳蓝": "Azul sereno",
+  "雾蓝灰": "Azul névoa",
+  "松雾绿": "Verde sálvia",
+  "深松石": "Azul-petróleo",
+  "暖沙纸": "Areia quente"
 }

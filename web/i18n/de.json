@@ -3527,7 +3527,16 @@
     "复制元素": "Element kopieren",
     "已添加网页元素到对话": "Seitenelement zum Chat hinzugefügt",
     "已复制网页元素信息": "Elementdetails kopiert",
-    "退出": "Beenden"
+    "退出": "Beenden",
+    "消息气泡配色": "Farbe der Nachrichtenblasen",
+    "切换自己发出消息的气泡背景色（深浅模式自动适配）": "Hintergrundfarbe deiner gesendeten Nachrichten wählen (passt sich Hell- & Dunkelmodus an)",
+    "经典靛蓝": "Klassisches Indigo",
+    "柔和灰": "Sanftes Grau",
+    "沉稳蓝": "Ruhiges Blau",
+    "雾蓝灰": "Nebelblau",
+    "松雾绿": "Kiefernsalbei",
+    "深松石": "Tiefes Petrol",
+    "暖沙纸": "Warmer Sand"
   },
   "rules": [
     [

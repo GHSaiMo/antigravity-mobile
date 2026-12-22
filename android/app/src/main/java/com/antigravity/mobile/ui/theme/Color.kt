@@ -76,6 +76,8 @@ data class AppColors(
     val textMuted: Color,
     val userBubbleBg: Color,
     val userBubbleText: Color,
+    val userBubbleBorder: Color? = null,
+    val userBubbleStyle: String = "indigo",
     val agentBubbleBg: Color,
     val agentBubbleText: Color,
     val accentBlue: Color,
@@ -204,4 +206,72 @@ fun AppColors.modelProviderAccent(kind: String): Color = when (kind) {
 }
 
 typealias AntigravityColors = AppColors
+
+@Immutable
+data class UserBubbleStyleColors(
+    val bg: Color,
+    val fg: Color,
+    val border: Color?,
+    val isLightSurface: Boolean
+)
+
+enum class UserBubbleStyle(
+    val id: String,
+    val labelKey: String
+) {
+    INDIGO("indigo", "经典靛蓝"),
+    GRAY("gray", "柔和灰"),
+    BLUE("blue", "沉稳蓝"),
+    ICEBLUE("iceblue", "雾蓝灰"),
+    SAGE("sage", "松雾绿"),
+    TEAL("teal", "深松石"),
+    WARM("warm", "暖沙纸");
+
+    fun resolve(isDark: Boolean): UserBubbleStyleColors = when (this) {
+        INDIGO -> UserBubbleStyleColors(
+            bg = if (isDark) DarkAppleIndigo else LightAppleIndigo,
+            fg = Color.White,
+            border = null,
+            isLightSurface = false
+        )
+        GRAY -> if (isDark) {
+            UserBubbleStyleColors(Color(0xFF2C2C2E), Color(0xFFF5F5F7), Color.White.copy(alpha = 0.09f), false)
+        } else {
+            UserBubbleStyleColors(Color(0xFFE5E5EA), Color(0xFF1C1C1E), Color.Black.copy(alpha = 0.06f), true)
+        }
+        BLUE -> UserBubbleStyleColors(
+            bg = if (isDark) Color(0xFF2356C8) else Color(0xFF2563EB),
+            fg = Color.White,
+            border = null,
+            isLightSurface = false
+        )
+        ICEBLUE -> if (isDark) {
+            UserBubbleStyleColors(Color(0xFF1E2E44), Color(0xFFEAF2FD), Color(0xFF93C5FD).copy(alpha = 0.16f), false)
+        } else {
+            UserBubbleStyleColors(Color(0xFFDCE9FA), Color(0xFF13294B), Color(0xFF2563EB).copy(alpha = 0.13f), true)
+        }
+        SAGE -> if (isDark) {
+            UserBubbleStyleColors(Color(0xFF1D3C31), Color(0xFFE9F5EE), Color(0xFF86EFAC).copy(alpha = 0.15f), false)
+        } else {
+            UserBubbleStyleColors(Color(0xFFDCEFE3), Color(0xFF132B1E), Color(0xFF15803D).copy(alpha = 0.12f), true)
+        }
+        TEAL -> if (isDark) {
+            UserBubbleStyleColors(Color(0xFF15575C), Color.White, Color(0xFF5EEAD4).copy(alpha = 0.12f), false)
+        } else {
+            UserBubbleStyleColors(Color(0xFF0E7478), Color.White, null, false)
+        }
+        WARM -> if (isDark) {
+            UserBubbleStyleColors(Color(0xFF322B23), Color(0xFFF5EFE6), Color(0xFFFDE68A).copy(alpha = 0.13f), false)
+        } else {
+            UserBubbleStyleColors(Color(0xFFEFE8DC), Color(0xFF2A221A), Color(0xFF785A32).copy(alpha = 0.12f), true)
+        }
+    }
+
+    companion object {
+        fun fromId(raw: String?): UserBubbleStyle {
+            val clean = raw?.trim()?.lowercase().orEmpty()
+            return entries.firstOrNull { it.id == clean } ?: INDIGO
+        }
+    }
+}
 

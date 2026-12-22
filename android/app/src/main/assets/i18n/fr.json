@@ -3636,5 +3636,14 @@
   "%s 电子书": "Livre numérique %s",
   "延迟较高": "Latence élevée",
   "直连优先": "Direct prioritaire",
-  "记忆锁定": "Route mémorisée"
+  "记忆锁定": "Route mémorisée",
+  "消息气泡配色": "Couleur des bulles",
+  "切换自己发出消息的气泡背景色（深浅模式自动适配）": "Choisir la couleur de fond de vos messages envoyés (s'adapte aux modes clair et sombre)",
+  "经典靛蓝": "Indigo classique",
+  "柔和灰": "Gris doux",
+  "沉稳蓝": "Bleu calme",
+  "雾蓝灰": "Bleu brume",
+  "松雾绿": "Sauge pin",
+  "深松石": "Sarcelle foncé",
+  "暖沙纸": "Sable chaud"
 }

@@ -3636,5 +3636,14 @@
   "%s 电子书": "Sách điện tử %s",
   "延迟较高": "Độ trễ cao hơn",
   "直连优先": "Ưu tiên trực tiếp",
-  "记忆锁定": "Giữ tuyến đã nhớ"
+  "记忆锁定": "Giữ tuyến đã nhớ",
+  "消息气泡配色": "Màu bong bóng tin nhắn",
+  "切换自己发出消息的气泡背景色（深浅模式自动适配）": "Chọn màu nền cho tin nhắn bạn gửi (tự thích ứng chế độ sáng & tối)",
+  "经典靛蓝": "Chàm cổ điển",
+  "柔和灰": "Xám dịu",
+  "沉稳蓝": "Xanh trầm",
+  "雾蓝灰": "Xanh sương",
+  "松雾绿": "Xanh thông",
+  "深松石": "Xanh ngọc đậm",
+  "暖沙纸": "Cát ấm"
 }

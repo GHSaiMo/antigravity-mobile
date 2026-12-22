@@ -3527,7 +3527,16 @@
     "复制元素": "Sao chép phần tử",
     "已添加网页元素到对话": "Đã thêm phần tử trang vào trò chuyện",
     "已复制网页元素信息": "Đã sao chép thông tin phần tử trang",
-    "退出": "Thoát"
+    "退出": "Thoát",
+    "消息气泡配色": "Màu bong bóng tin nhắn",
+    "切换自己发出消息的气泡背景色（深浅模式自动适配）": "Chọn màu nền cho tin nhắn bạn gửi (tự thích ứng chế độ sáng & tối)",
+    "经典靛蓝": "Chàm cổ điển",
+    "柔和灰": "Xám dịu",
+    "沉稳蓝": "Xanh trầm",
+    "雾蓝灰": "Xanh sương",
+    "松雾绿": "Xanh thông",
+    "深松石": "Xanh ngọc đậm",
+    "暖沙纸": "Cát ấm"
   },
   "rules": [
     [

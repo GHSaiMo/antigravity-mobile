@@ -10,6 +10,10 @@
       document.documentElement.setAttribute("data-theme", t);
       if (m) m.setAttribute("content", t);
     }
+    var b = String(localStorage.getItem("antigravity_user_bubble_style") || "").toLowerCase().trim();
+    if (b === "gray" || b === "blue" || b === "iceblue" || b === "sage" || b === "teal" || b === "warm") {
+      document.documentElement.setAttribute("data-bubble-style", b);
+    }
   } catch (_) {}
   try {
     var classifyTag = function (raw) {
@@ -85,7 +89,7 @@
     if (lang !== "zh-CN" && typeof fetch === "function") {
       window.__mgyI18nPreload = window.__mgyI18nPreload || {};
       if (!window.__mgyI18nPreload[lang]) {
-        window.__mgyI18nPreload[lang] = fetch("/mgy-i18n/" + encodeURIComponent(lang) + ".json?v=32", { credentials: "same-origin" })
+        window.__mgyI18nPreload[lang] = fetch("/mgy-i18n/" + encodeURIComponent(lang) + ".json?v=33", { credentials: "same-origin" })
           .then(function (r) { return r && r.ok ? r.json() : null; })
           .catch(function () { return null; });
       }

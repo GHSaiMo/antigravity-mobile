@@ -665,7 +665,7 @@
   gap: 8px;
   padding: 7px 9px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--user-bubble-subtle-bg, color-mix(in srgb, var(--user-bubble-text) 14%, transparent));
 }
 .user-bubble-quote-card.is-expandable {
   cursor: pointer;
@@ -673,7 +673,7 @@
 .user-bubble-quote-bar {
   width: 2.5px;
   border-radius: 2px;
-  background: rgba(255, 255, 255, 0.78);
+  background: color-mix(in srgb, var(--user-bubble-text) 78%, transparent);
   flex-shrink: 0;
 }
 .user-bubble-quote-body {
@@ -689,12 +689,12 @@
   gap: 4px;
   font-size: 11px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.8);
+  color: color-mix(in srgb, var(--user-bubble-text) 80%, transparent);
 }
 .user-bubble-quote-text {
   font-size: 13px;
   line-height: 1.4;
-  color: rgba(255, 255, 255, 0.94);
+  color: color-mix(in srgb, var(--user-bubble-text) 94%, transparent);
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;

@@ -122,6 +122,7 @@ private fun buildMaterialScheme(appColors: AppColors): androidx.compose.material
 @Composable
 fun AntigravityTheme(
     themeMode: String = "system",
+    userBubbleStyle: String = "indigo",
     content: @Composable () -> Unit
 ) {
     val isSystemDark = isSystemInDarkTheme()
@@ -131,7 +132,19 @@ fun AntigravityTheme(
         else -> isSystemDark
     }
 
-    val appColors = if (isDark) DarkAppColors else LightAppColors
+    val resolvedBubbleStyle = UserBubbleStyle.fromId(userBubbleStyle)
+    val bubblePalette = resolvedBubbleStyle.resolve(isDark)
+    val baseColors = if (isDark) DarkAppColors else LightAppColors
+    val appColors = if (resolvedBubbleStyle == UserBubbleStyle.INDIGO) {
+        baseColors
+    } else {
+        baseColors.copy(
+            userBubbleBg = bubblePalette.bg,
+            userBubbleText = bubblePalette.fg,
+            userBubbleBorder = bubblePalette.border,
+            userBubbleStyle = resolvedBubbleStyle.id
+        )
+    }
     val materialColors = if (isDark) DarkMaterialColorScheme else LightMaterialColorScheme
 
     val view = LocalView.current

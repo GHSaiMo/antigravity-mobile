@@ -210,7 +210,14 @@
       homeListSummaryEl.textContent = isHomeDefault ? tr("默认") : tr("自定义");
     }
     if (chatInterfaceSummaryEl) {
-      const isChatDefault = showTools
+      let bubbleStyle = "indigo";
+      try {
+        bubbleStyle = typeof window.getNormalizedUserBubbleStyle === "function"
+          ? window.getNormalizedUserBubbleStyle()
+          : (localStorage.getItem("antigravity_user_bubble_style") || "indigo");
+      } catch (_) {}
+      const isChatDefault = bubbleStyle === "indigo"
+        && showTools
         && showAlwaysCtx
         && !showLaunchpad
         && showPickerQuota

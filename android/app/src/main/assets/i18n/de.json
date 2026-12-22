@@ -3636,5 +3636,14 @@
   "%s 电子书": "%s-E-Book",
   "延迟较高": "Höhere Latenz",
   "直连优先": "Direkt bevorzugt",
-  "记忆锁定": "Route gespeichert"
+  "记忆锁定": "Route gespeichert",
+  "消息气泡配色": "Farbe der Nachrichtenblasen",
+  "切换自己发出消息的气泡背景色（深浅模式自动适配）": "Hintergrundfarbe deiner gesendeten Nachrichten wählen (passt sich Hell- & Dunkelmodus an)",
+  "经典靛蓝": "Klassisches Indigo",
+  "柔和灰": "Sanftes Grau",
+  "沉稳蓝": "Ruhiges Blau",
+  "雾蓝灰": "Nebelblau",
+  "松雾绿": "Kiefernsalbei",
+  "深松石": "Tiefes Petrol",
+  "暖沙纸": "Warmer Sand"
 }

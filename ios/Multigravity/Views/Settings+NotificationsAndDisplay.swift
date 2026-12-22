@@ -1201,6 +1201,7 @@ struct QuickNewChatTargetSettingsView: View {
 // MARK: - 对话界面二级页
 
 struct ChatInterfaceSettingsView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @State private var settings = AppSettings.shared
 
     private var taskAssistFooter: String {
@@ -1232,6 +1233,49 @@ struct ChatInterfaceSettingsView: View {
             }
 
             Section("消息与顶栏") {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("消息气泡配色")
+                        Text("切换自己发出消息的气泡背景色（深浅模式自动适配）")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Menu {
+                        Picker("消息气泡配色", selection: $settings.userBubbleStyle) {
+                            ForEach(UserBubbleStyle.allCases) { style in
+                                Label {
+                                    Text(style.displayName)
+                                } icon: {
+                                    Image(uiImage: style.menuSwatchImage(for: colorScheme))
+                                        .renderingMode(.original)
+                                }
+                                .tag(style)
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            UserBubbleSwatchBadge(style: settings.userBubbleStyle)
+                            Text(settings.userBubbleStyle.displayName)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("mgy.userBubbleStyleMenu")
+                    .onChange(of: settings.userBubbleStyle) { _, _ in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    }
+                }
+                .padding(.vertical, 2)
+
                 settingsDisplayToggle(
                     title: "工具执行详情",
                     subtitle: "展开检索与命令步骤；关闭后收起为单行摘要",

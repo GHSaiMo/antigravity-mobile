@@ -3527,7 +3527,16 @@
     "复制元素": "Copia elemento",
     "已添加网页元素到对话": "Elemento della pagina aggiunto alla chat",
     "已复制网页元素信息": "Dettagli elemento copiati",
-    "退出": "Esci"
+    "退出": "Esci",
+    "消息气泡配色": "Colore bolle messaggi",
+    "切换自己发出消息的气泡背景色（深浅模式自动适配）": "Scegli il colore di sfondo dei tuoi messaggi inviati (si adatta al tema chiaro e scuro)",
+    "经典靛蓝": "Indaco classico",
+    "柔和灰": "Grigio morbido",
+    "沉稳蓝": "Blu calmo",
+    "雾蓝灰": "Blu nebbia",
+    "松雾绿": "Verde salvia",
+    "深松石": "Petrolio scuro",
+    "暖沙纸": "Sabbia calda"
   },
   "rules": [
     [

@@ -509,8 +509,29 @@
   --tok-diff-add: #4ade80;
   --tok-diff-del: #f87171;
 
-  --user-bubble-bg: var(--ios-indigo);
-  --user-bubble-text: #ffffff;
+  --bubble-indigo-bg: var(--ios-indigo);
+  --bubble-indigo-fg: #ffffff;
+  --bubble-indigo-border: transparent;
+  --bubble-gray-bg: #2c2c2e;
+  --bubble-gray-fg: #f5f5f7;
+  --bubble-gray-border: rgba(255, 255, 255, 0.09);
+  --bubble-blue-bg: #2356c8;
+  --bubble-blue-fg: #ffffff;
+  --bubble-blue-border: transparent;
+  --bubble-iceblue-bg: #1e2e44;
+  --bubble-iceblue-fg: #eaf2fd;
+  --bubble-iceblue-border: rgba(147, 197, 253, 0.16);
+  --bubble-sage-bg: #1d3c31;
+  --bubble-sage-fg: #e9f5ee;
+  --bubble-sage-border: rgba(134, 239, 172, 0.15);
+  --bubble-teal-bg: #15575c;
+  --bubble-teal-fg: #ffffff;
+  --bubble-teal-border: rgba(94, 234, 212, 0.12);
+  --bubble-warm-bg: #322b23;
+  --bubble-warm-fg: #f5efe6;
+  --bubble-warm-border: rgba(253, 230, 138, 0.13);
+  --bubble-swatch-fallback-border: rgba(255, 255, 255, 0.16);
+
   --agent-bubble-bg: var(--ios-secondary-bg);
   --agent-bubble-text: #ffffff;
 }
@@ -592,10 +613,282 @@
   --tok-diff-add: #1a7f37;
   --tok-diff-del: #cf222e;
 
-  --user-bubble-bg: var(--ios-indigo);
-  --user-bubble-text: #ffffff;
+  --bubble-indigo-bg: var(--ios-indigo);
+  --bubble-indigo-fg: #ffffff;
+  --bubble-indigo-border: transparent;
+  --bubble-gray-bg: #e5e5ea;
+  --bubble-gray-fg: #1c1c1e;
+  --bubble-gray-border: rgba(0, 0, 0, 0.06);
+  --bubble-blue-bg: #2563eb;
+  --bubble-blue-fg: #ffffff;
+  --bubble-blue-border: transparent;
+  --bubble-iceblue-bg: #dce9fa;
+  --bubble-iceblue-fg: #13294b;
+  --bubble-iceblue-border: rgba(37, 99, 235, 0.13);
+  --bubble-sage-bg: #dcefe3;
+  --bubble-sage-fg: #132b1e;
+  --bubble-sage-border: rgba(21, 128, 61, 0.12);
+  --bubble-teal-bg: #0e7478;
+  --bubble-teal-fg: #ffffff;
+  --bubble-teal-border: transparent;
+  --bubble-warm-bg: #efe8dc;
+  --bubble-warm-fg: #2a221a;
+  --bubble-warm-border: rgba(120, 90, 50, 0.12);
+  --bubble-swatch-fallback-border: rgba(0, 0, 0, 0.12);
+
   --agent-bubble-bg: #ffffff;
   --agent-bubble-text: #000000;
+}
+
+/* User Message Bubble Color Presets (Default: indigo) */
+:root[data-bubble-style="gray"] {
+  --user-bubble-bg: var(--bubble-gray-bg);
+  --user-bubble-text: var(--bubble-gray-fg);
+  --user-bubble-border: var(--bubble-gray-border);
+}
+
+:root[data-bubble-style="blue"] {
+  --user-bubble-bg: var(--bubble-blue-bg);
+  --user-bubble-text: var(--bubble-blue-fg);
+  --user-bubble-border: var(--bubble-blue-border);
+}
+
+:root[data-bubble-style="iceblue"] {
+  --user-bubble-bg: var(--bubble-iceblue-bg);
+  --user-bubble-text: var(--bubble-iceblue-fg);
+  --user-bubble-border: var(--bubble-iceblue-border);
+}
+
+:root[data-bubble-style="sage"] {
+  --user-bubble-bg: var(--bubble-sage-bg);
+  --user-bubble-text: var(--bubble-sage-fg);
+  --user-bubble-border: var(--bubble-sage-border);
+}
+
+:root[data-bubble-style="teal"] {
+  --user-bubble-bg: var(--bubble-teal-bg);
+  --user-bubble-text: var(--bubble-teal-fg);
+  --user-bubble-border: var(--bubble-teal-border);
+}
+
+:root[data-bubble-style="warm"] {
+  --user-bubble-bg: var(--bubble-warm-bg);
+  --user-bubble-text: var(--bubble-warm-fg);
+  --user-bubble-border: var(--bubble-warm-border);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"])[data-bubble-style="gray"],
+  :root:not([data-theme="dark"])[data-bubble-style="iceblue"],
+  :root:not([data-theme="dark"])[data-bubble-style="sage"],
+  :root:not([data-theme="dark"])[data-bubble-style="warm"] {
+    --user-bubble-subtle-bg: color-mix(in srgb, var(--user-bubble-text) 8%, transparent);
+    --user-bubble-pill-bg: color-mix(in srgb, var(--user-bubble-text) 10%, transparent);
+    --user-bubble-pill-hover-bg: color-mix(in srgb, var(--user-bubble-text) 16%, transparent);
+    --user-bubble-voice-user-bg: color-mix(in srgb, var(--user-bubble-text) 14%, transparent);
+    --user-bubble-voice-user-fg: var(--user-bubble-text);
+    --user-bubble-voice-ai-bg: color-mix(in srgb, var(--user-bubble-text) 8%, transparent);
+  }
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"])[data-bubble-style="gray"],
+:root:has(> head > meta[name="color-scheme"][content="light"])[data-bubble-style="iceblue"],
+:root:has(> head > meta[name="color-scheme"][content="light"])[data-bubble-style="sage"],
+:root:has(> head > meta[name="color-scheme"][content="light"])[data-bubble-style="warm"],
+:root[data-theme="light"][data-bubble-style="gray"],
+:root[data-theme="light"][data-bubble-style="iceblue"],
+:root[data-theme="light"][data-bubble-style="sage"],
+:root[data-theme="light"][data-bubble-style="warm"] {
+  --user-bubble-subtle-bg: color-mix(in srgb, var(--user-bubble-text) 8%, transparent);
+  --user-bubble-pill-bg: color-mix(in srgb, var(--user-bubble-text) 10%, transparent);
+  --user-bubble-pill-hover-bg: color-mix(in srgb, var(--user-bubble-text) 16%, transparent);
+  --user-bubble-voice-user-bg: color-mix(in srgb, var(--user-bubble-text) 14%, transparent);
+  --user-bubble-voice-user-fg: var(--user-bubble-text);
+  --user-bubble-voice-ai-bg: color-mix(in srgb, var(--user-bubble-text) 8%, transparent);
+}
+
+/* User Bubble Color Picker Menu in Settings -> Chat Interface */
+.ios-grouped-section.has-bubble-style-menu {
+  overflow: visible;
+}
+
+.bubble-style-row {
+  position: relative;
+  cursor: pointer;
+}
+
+.bubble-style-picker-wrap {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.bubble-style-trigger {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  border: 0.5px solid var(--ios-separator-subtle);
+  background: var(--ios-fill);
+  color: var(--ios-label);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.bubble-style-trigger:hover,
+.bubble-style-trigger[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--ios-label) 11%, transparent);
+}
+
+.bubble-style-trigger-chevron {
+  color: var(--ios-secondary-label);
+  flex-shrink: 0;
+}
+
+.bubble-style-swatch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 15px;
+  border-radius: 5.5px;
+  background-color: var(--swatch-bg, var(--bubble-indigo-bg));
+  border: 1px solid var(--swatch-border, var(--bubble-swatch-fallback-border));
+  box-shadow: inset 0 0 0 0.5px var(--bubble-swatch-fallback-border);
+  flex-shrink: 0;
+}
+
+.bubble-style-swatch::after {
+  content: "";
+  width: 44%;
+  height: 2.4px;
+  border-radius: 2px;
+  background-color: color-mix(in srgb, var(--swatch-fg, #ffffff) 90%, transparent);
+}
+
+.bubble-style-swatch[data-swatch-style="indigo"] {
+  --swatch-bg: var(--bubble-indigo-bg);
+  --swatch-fg: var(--bubble-indigo-fg);
+  --swatch-border: var(--bubble-swatch-fallback-border);
+}
+
+.bubble-style-swatch[data-swatch-style="gray"] {
+  --swatch-bg: var(--bubble-gray-bg);
+  --swatch-fg: var(--bubble-gray-fg);
+  --swatch-border: var(--bubble-gray-border);
+}
+
+.bubble-style-swatch[data-swatch-style="blue"] {
+  --swatch-bg: var(--bubble-blue-bg);
+  --swatch-fg: var(--bubble-blue-fg);
+  --swatch-border: var(--bubble-swatch-fallback-border);
+}
+
+.bubble-style-swatch[data-swatch-style="iceblue"] {
+  --swatch-bg: var(--bubble-iceblue-bg);
+  --swatch-fg: var(--bubble-iceblue-fg);
+  --swatch-border: var(--bubble-iceblue-border);
+}
+
+.bubble-style-swatch[data-swatch-style="sage"] {
+  --swatch-bg: var(--bubble-sage-bg);
+  --swatch-fg: var(--bubble-sage-fg);
+  --swatch-border: var(--bubble-sage-border);
+}
+
+.bubble-style-swatch[data-swatch-style="teal"] {
+  --swatch-bg: var(--bubble-teal-bg);
+  --swatch-fg: var(--bubble-teal-fg);
+  --swatch-border: var(--bubble-teal-border);
+}
+
+.bubble-style-swatch[data-swatch-style="warm"] {
+  --swatch-bg: var(--bubble-warm-bg);
+  --swatch-fg: var(--bubble-warm-fg);
+  --swatch-border: var(--bubble-warm-border);
+}
+
+.bubble-style-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  inset-inline-end: 0;
+  z-index: 60;
+  min-width: 196px;
+  padding: 5px;
+  border-radius: 14px;
+  background: var(--glass-bg-strong, var(--ios-secondary-bg));
+  -webkit-backdrop-filter: var(--glass-filter, blur(22px) saturate(180%));
+  backdrop-filter: var(--glass-filter, blur(22px) saturate(180%));
+  border: 0.5px solid var(--glass-border, var(--ios-separator));
+  box-shadow: var(--glass-shadow, 0 10px 30px rgba(0, 0, 0, 0.35));
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bubble-style-menu.hidden {
+  display: none;
+}
+
+.bubble-style-option {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ios-label);
+  font-size: 14px;
+  font-weight: 400;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.bubble-style-option:hover,
+.bubble-style-option:focus-visible {
+  background: var(--ios-fill);
+  outline: none;
+}
+
+.bubble-style-option.active {
+  background: color-mix(in srgb, var(--ios-indigo) 12%, transparent);
+  font-weight: 600;
+}
+
+.bubble-style-option .bubble-style-swatch {
+  width: 30px;
+  height: 19px;
+  border-radius: 6.5px;
+}
+
+.bubble-style-option-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bubble-style-option-check {
+  color: var(--ios-indigo);
+  font-size: 14px;
+  font-weight: 700;
+  opacity: 0;
+  flex-shrink: 0;
+}
+
+.bubble-style-option.active .bubble-style-option-check {
+  opacity: 1;
 }
 
 :root:has(> head > meta[name="color-scheme"][content="light"]) .ios-alert-box,

@@ -102,9 +102,133 @@
     return base;
   }
 
-  // --- 1. Theme & Color Scheme (system | light | dark) ---
+  // --- 1. Theme & Color Scheme (system | light | dark) + User Bubble Style ---
   const THEME_STORAGE_KEY = "antigravity_theme";
+  const BUBBLE_STYLE_STORAGE_KEY = "antigravity_user_bubble_style";
+  const BUBBLE_STYLE_LABEL_MAP = {
+    indigo: "经典靛蓝",
+    gray: "柔和灰",
+    blue: "沉稳蓝",
+    iceblue: "雾蓝灰",
+    sage: "松雾绿",
+    teal: "深松石",
+    warm: "暖沙纸",
+  };
   let activeSettingsSubpage = null; // null | "compact"
+
+  function getNormalizedUserBubbleStyle() {
+    try {
+      const raw = String(localStorage.getItem(BUBBLE_STYLE_STORAGE_KEY) || "indigo").toLowerCase().trim();
+      return Object.prototype.hasOwnProperty.call(BUBBLE_STYLE_LABEL_MAP, raw) ? raw : "indigo";
+    } catch (_) {
+      return "indigo";
+    }
+  }
+
+  function closeBubbleStyleMenu() {
+    const menu = document.getElementById("settings-bubble-style-menu");
+    const trigger = document.getElementById("settings-bubble-style-trigger");
+    if (menu) menu.classList.add("hidden");
+    if (trigger) trigger.setAttribute("aria-expanded", "false");
+  }
+
+  function updateBubbleStylePickerUI(style) {
+    const current = Object.prototype.hasOwnProperty.call(BUBBLE_STYLE_LABEL_MAP, style)
+      ? style
+      : getNormalizedUserBubbleStyle();
+    const labelKey = BUBBLE_STYLE_LABEL_MAP[current] || BUBBLE_STYLE_LABEL_MAP.indigo;
+    const triggerSwatch = document.getElementById("settings-bubble-style-trigger-swatch");
+    const triggerLabel = document.getElementById("settings-bubble-style-trigger-label");
+    if (triggerSwatch) triggerSwatch.setAttribute("data-swatch-style", current);
+    if (triggerLabel) {
+      triggerLabel.textContent = typeof t === "function" ? t(labelKey) : labelKey;
+    }
+    document.querySelectorAll("#settings-bubble-style-menu .bubble-style-option").forEach((btn) => {
+      const id = btn.getAttribute("data-bubble-style");
+      const active = id === current;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-selected", active ? "true" : "false");
+      const optLabel = btn.querySelector(".bubble-style-option-label");
+      const key = BUBBLE_STYLE_LABEL_MAP[id];
+      if (optLabel && key) {
+        optLabel.textContent = typeof t === "function" ? t(key) : key;
+      }
+    });
+  }
+
+  function applyUserBubbleStyle(style, persist = true) {
+    const raw = typeof style === "string" ? style.toLowerCase().trim() : "";
+    const normalized = Object.prototype.hasOwnProperty.call(BUBBLE_STYLE_LABEL_MAP, raw)
+      ? raw
+      : getNormalizedUserBubbleStyle();
+    if (persist) {
+      try {
+        localStorage.setItem(BUBBLE_STYLE_STORAGE_KEY, normalized);
+      } catch (_) {}
+    }
+    const root = document.documentElement;
+    if (root) {
+      if (normalized === "indigo") {
+        root.removeAttribute("data-bubble-style");
+      } else {
+        root.setAttribute("data-bubble-style", normalized);
+      }
+    }
+    updateBubbleStylePickerUI(normalized);
+    if (typeof window.syncSettingsSummaries === "function") {
+      window.syncSettingsSummaries();
+    }
+  }
+
+  function initBubbleStylePicker() {
+    applyUserBubbleStyle(undefined, false);
+    const row = document.getElementById("settings-bubble-style-row");
+    const trigger = document.getElementById("settings-bubble-style-trigger");
+    const menu = document.getElementById("settings-bubble-style-menu");
+    if (!trigger || !menu) return;
+
+    const toggleMenu = (e) => {
+      if (e) e.stopPropagation();
+      const willOpen = menu.classList.contains("hidden");
+      if (willOpen) {
+        updateBubbleStylePickerUI();
+        menu.classList.remove("hidden");
+        trigger.setAttribute("aria-expanded", "true");
+      } else {
+        closeBubbleStyleMenu();
+      }
+    };
+
+    trigger.addEventListener("click", toggleMenu);
+    if (row) {
+      row.addEventListener("click", (e) => {
+        if (menu.contains(e.target) || trigger.contains(e.target)) return;
+        toggleMenu(e);
+      });
+    }
+    menu.querySelectorAll(".bubble-style-option").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const chosen = btn.getAttribute("data-bubble-style");
+        if (chosen) applyUserBubbleStyle(chosen, true);
+        closeBubbleStyleMenu();
+      });
+    });
+    document.addEventListener?.("click", (e) => {
+      if (menu.classList.contains("hidden")) return;
+      if (row && row.contains(e.target)) return;
+      closeBubbleStyleMenu();
+    });
+    document.addEventListener?.("keydown", (e) => {
+      if (e.key === "Escape" && !menu.classList.contains("hidden")) {
+        closeBubbleStyleMenu();
+        trigger.focus?.();
+      }
+    });
+  }
+
+  window.getNormalizedUserBubbleStyle = getNormalizedUserBubbleStyle;
+  window.applyUserBubbleStyle = applyUserBubbleStyle;
 
   function getNormalizedThemeMode() {
     try {
@@ -177,6 +301,9 @@
     }
     if (prevSubpage === "aiAssistDictation" && activeSettingsSubpage !== "aiAssistDictation") {
       window.AIAssist?.unmountDictationSubpage?.();
+    }
+    if (activeSettingsSubpage !== "chatInterface") {
+      closeBubbleStyleMenu();
     }
 
     if (mainBody) {
@@ -445,6 +572,7 @@
 
   function initThemeSettings() {
     applyTheme();
+    initBubbleStylePicker();
     document.querySelectorAll("#settings-theme-mode-seg .settings-seg-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         const mode = btn.getAttribute("data-theme-mode");
@@ -484,9 +612,13 @@
       if (typeof closeSettingsSheet === "function") closeSettingsSheet();
     });
     initSettingsSubpageSwipeBack();
-    window.addEventListener("mgy:languagechange", syncSettingsSubpageHeaderLang);
+    window.addEventListener("mgy:languagechange", () => {
+      syncSettingsSubpageHeaderLang();
+      updateBubbleStylePickerUI();
+    });
     window.addEventListener("storage", (e) => {
       if (e.key === THEME_STORAGE_KEY) applyTheme();
+      if (e.key === BUBBLE_STYLE_STORAGE_KEY) applyUserBubbleStyle(undefined, false);
     });
   }
 

@@ -921,6 +921,7 @@ internal fun PreferencesManager.clearImpl() {
     lastRemoteUIPrefsUpdatedAtMs = 0L
     com.antigravity.mobile.ui.util.L10n.setLanguagePreference("system")
     _themeModeFlow.value = "system"
+    _userBubbleStyleFlow.value = "indigo"
     _fontSizeScaleFlow.value = "standard"
     _enableVoiceModeFlow.value = false
     _enableWeChatHoldToTalkFlow.value = false

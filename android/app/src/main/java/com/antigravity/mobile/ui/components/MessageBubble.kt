@@ -781,6 +781,11 @@ fun MessageBubble(
                         )
                         .clip(RoundedCornerShape(18.dp))
                         .background(colors.userBubbleBg)
+                        .then(
+                            colors.userBubbleBorder?.let { borderColor ->
+                                Modifier.border(0.6.dp, borderColor, RoundedCornerShape(18.dp))
+                            } ?: Modifier
+                        )
                         .animateContentSize()
                         .combinedClickable(
                             onClick = {
@@ -952,7 +957,7 @@ fun MessageBubble(
                     onDispose { stickyTracker?.remove(stickyKey) }
                 }
 
-                // User Bubble: Apple Indigo, white text, 18.dp continuous corner radius
+                // User Bubble: themed preset background, adaptive text, 18.dp continuous corner radius
                 Box(
                     modifier = Modifier
                         .widthIn(max = 320.dp)
@@ -964,6 +969,11 @@ fun MessageBubble(
                         )
                         .clip(RoundedCornerShape(18.dp))
                         .background(colors.userBubbleBg)
+                        .then(
+                            colors.userBubbleBorder?.let { borderColor ->
+                                Modifier.border(0.6.dp, borderColor, RoundedCornerShape(18.dp))
+                            } ?: Modifier
+                        )
                         .then(if (isCollapsibleLongPrompt) Modifier.animateContentSize() else Modifier)
                         .then(
                             if (isCollapsibleLongPrompt && isLongPromptExpanded && stickyTracker != null) {
@@ -2207,6 +2217,11 @@ fun VoicePlanABubble(
             )
             .clip(RoundedCornerShape(18.dp))
             .background(colors.userBubbleBg)
+            .then(
+                colors.userBubbleBorder?.let { borderColor ->
+                    Modifier.border(0.6.dp, borderColor, RoundedCornerShape(18.dp))
+                } ?: Modifier
+            )
             .animateContentSize()
             .combinedClickable(
                 onClick = {
@@ -2376,18 +2391,27 @@ fun VoicePlanABubble(
                                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
                                         val isUserLine = line.role == "user"
+                                        val isLightSurfaceBubble = colors.userBubbleText != Color.White
+                                        val pillBg = when {
+                                            isLightSurfaceBubble && isUserLine -> colors.userBubbleText.copy(alpha = 0.14f)
+                                            isLightSurfaceBubble -> colors.userBubbleText.copy(alpha = 0.08f)
+                                            isUserLine -> colors.userBubbleText.copy(alpha = 0.92f)
+                                            else -> colors.userBubbleText.copy(alpha = 0.22f)
+                                        }
+                                        val pillFg = when {
+                                            isLightSurfaceBubble -> colors.userBubbleText
+                                            isUserLine -> colors.userBubbleBg
+                                            else -> colors.userBubbleText
+                                        }
                                         Box(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(999.dp))
-                                                .background(
-                                                    if (isUserLine) colors.userBubbleText.copy(alpha = 0.92f)
-                                                    else colors.userBubbleText.copy(alpha = 0.22f)
-                                                )
+                                                .background(pillBg)
                                                 .padding(horizontal = 6.dp, vertical = 1.5.dp)
                                         ) {
                                             Text(
                                                 text = if (isUserLine) "我".loc else "AI",
-                                                color = if (isUserLine) colors.userBubbleBg else colors.userBubbleText,
+                                                color = pillFg,
                                                 fontSize = (10.5f * bodyScale).sp,
                                                 fontWeight = FontWeight.Bold
                                             )
@@ -2490,7 +2514,7 @@ private fun UserBubbleQuotedTextCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(Color.White.copy(alpha = 0.14f))
+            .background(textColor.copy(alpha = if (textColor == Color.White) 0.14f else 0.08f))
             .then(
                 if (isLong) {
                     Modifier.clickable { expanded = !expanded }

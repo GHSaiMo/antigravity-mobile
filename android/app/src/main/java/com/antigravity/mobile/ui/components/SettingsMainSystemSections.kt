@@ -520,6 +520,7 @@ internal fun ColumnScope.SettingsMainSystemSections(
     // MARK: - 5. 外观与界面
     val currentLang = L10n.currentLang
     val showToolDetails by prefs.showToolDetailsFlow.collectAsState()
+    val userBubbleStyle by prefs.userBubbleStyleFlow.collectAsState()
     val showAlwaysContextMeter by prefs.showAlwaysContextMeterFlow.collectAsState()
     val newChatLaunchpadEnabled by prefs.newChatLaunchpadEnabledFlow.collectAsState()
     val weeklyPaceCursor by prefs.weeklyPaceCursorFlow.collectAsState()
@@ -573,6 +574,7 @@ internal fun ColumnScope.SettingsMainSystemSections(
 
     val chatInterfaceSummary = remember(
         taskAssistMode,
+        userBubbleStyle,
         showToolDetails,
         showAlwaysContextMeter,
         newChatLaunchpadEnabled,
@@ -580,7 +582,8 @@ internal fun ColumnScope.SettingsMainSystemSections(
         pickerQuotaWeekly,
         currentLang
     ) {
-        val otherCustomized = !showToolDetails ||
+        val otherCustomized = userBubbleStyle != "indigo" ||
+            !showToolDetails ||
             !showAlwaysContextMeter ||
             newChatLaunchpadEnabled ||
             !pickerQuotaEnabled ||

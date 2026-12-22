@@ -117,6 +117,7 @@ import com.antigravity.mobile.data.service.toggleLifecycleHook
 import com.antigravity.mobile.data.service.updateFileTransferLimits
 import com.antigravity.mobile.data.service.updatePermissionPreset
 import com.antigravity.mobile.ui.theme.AntigravityTheme
+import com.antigravity.mobile.ui.theme.UserBubbleStyle
 import com.antigravity.mobile.ui.theme.modelProviderAccent
 import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.VoiceCallManager
@@ -258,6 +259,8 @@ internal fun ChatInterfaceSubpageContent(prefs: PreferencesManager) {
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
     val taskAssistMode by prefs.taskAssistModeFlow.collectAsState()
+    val userBubbleStyleId by prefs.userBubbleStyleFlow.collectAsState()
+    val selectedBubbleStyle = remember(userBubbleStyleId) { UserBubbleStyle.fromId(userBubbleStyleId) }
     val showToolDetails by prefs.showToolDetailsFlow.collectAsState()
     val showAlwaysContextMeter by prefs.showAlwaysContextMeterFlow.collectAsState()
     val newChatLaunchpadEnabled by prefs.newChatLaunchpadEnabledFlow.collectAsState()
@@ -340,6 +343,19 @@ internal fun ChatInterfaceSubpageContent(prefs: PreferencesManager) {
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
+                UserBubbleStylePickerRow(
+                    selected = selectedBubbleStyle,
+                    isDark = colors.isDark,
+                    onSelect = { style ->
+                        haptic.light()
+                        prefs.userBubbleStyle = style.id
+                    }
+                )
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
                 CompactSubpageToggleRow(
                     title = "工具执行详情".loc,
                     subtitle = "展开检索与命令步骤；关闭后收起为单行摘要".loc,
@@ -457,6 +473,152 @@ internal fun ChatInterfaceSubpageContent(prefs: PreferencesManager) {
         }
 
         Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun UserBubbleSwatchPill(
+    style: UserBubbleStyle,
+    isDark: Boolean,
+    width: Dp = 28.dp,
+    height: Dp = 18.dp
+) {
+    val resolved = remember(style, isDark) { style.resolve(isDark) }
+    val borderColor = resolved.border ?: if (isDark) {
+        Color.White.copy(alpha = 0.14f)
+    } else {
+        Color.Black.copy(alpha = 0.10f)
+    }
+    val shape = RoundedCornerShape(6.5.dp)
+    Box(
+        modifier = Modifier
+            .size(width = width, height = height)
+            .clip(shape)
+            .background(resolved.bg)
+            .border(0.8.dp, borderColor, shape),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(width * 0.44f)
+                .height(2.4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(resolved.fg.copy(alpha = 0.90f))
+        )
+    }
+}
+
+@Composable
+private fun UserBubbleStylePickerRow(
+    selected: UserBubbleStyle,
+    isDark: Boolean,
+    onSelect: (UserBubbleStyle) -> Unit
+) {
+    val colors = AntigravityTheme.colors
+    var expanded by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { expanded = true }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+        ) {
+            Text(
+                text = "消息气泡配色".loc,
+                color = colors.textPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Text(
+                text = "切换自己发出消息的气泡背景色（深浅模式自动适配）".loc,
+                color = colors.textSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+            )
+        }
+        Box {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(colors.surfaceVariant.copy(alpha = if (isDark) 0.72f else 0.85f))
+                    .clickable { expanded = true }
+                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                UserBubbleSwatchPill(
+                    style = selected,
+                    isDark = isDark,
+                    width = 24.dp,
+                    height = 15.dp
+                )
+                Text(
+                    text = selected.labelKey.loc,
+                    color = colors.textPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Icon(
+                    imageVector = Icons.Default.UnfoldMore,
+                    contentDescription = null,
+                    tint = colors.textMuted,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                containerColor = colors.surface,
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                UserBubbleStyle.entries.forEach { style ->
+                    val isSelected = style == selected
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            UserBubbleSwatchPill(
+                                style = style,
+                                isDark = isDark,
+                                width = 30.dp,
+                                height = 19.dp
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = style.labelKey.loc,
+                                color = colors.textPrimary,
+                                fontSize = 14.5.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        },
+                        trailingIcon = {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = colors.accentIndigo,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        },
+                        onClick = {
+                            expanded = false
+                            if (!isSelected) {
+                                onSelect(style)
+                            }
+                        }
+                    )
+                }
+            }
+        }
     }
 }
 

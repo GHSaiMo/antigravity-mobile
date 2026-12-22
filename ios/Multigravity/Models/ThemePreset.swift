@@ -478,3 +478,189 @@ public struct ShareCardSkinPickerSheet: View {
         }
     }
 }
+
+// MARK: - User Message Bubble Color Presets
+
+public struct UserBubblePalette: Equatable, Sendable {
+    public let background: Color
+    public let foreground: Color
+    public let secondaryForeground: Color
+    public let iconUIColor: UIColor
+    public let overlaySurface: Color
+    public let pillBackground: Color
+    public let dividerColor: Color
+    public let quoteBarColor: Color
+    public let voiceUserPillBg: Color
+    public let voiceUserPillFg: Color
+    public let voiceAIPillBg: Color
+    public let voiceAIPillFg: Color
+    public let borderColor: Color?
+    public let isLightSurface: Bool
+}
+
+public enum UserBubbleStyle: String, CaseIterable, Identifiable, Sendable {
+    case indigo
+    case gray
+    case blue
+    case iceblue
+    case sage
+    case teal
+    case warm
+
+    public var id: String { rawValue }
+
+    public static func normalized(_ raw: String?) -> UserBubbleStyle {
+        guard let key = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              let matched = UserBubbleStyle(rawValue: key) else {
+            return .indigo
+        }
+        return matched
+    }
+
+    public var displayName: String {
+        switch self {
+        case .indigo: return String(localized: "经典靛蓝")
+        case .gray: return String(localized: "柔和灰")
+        case .blue: return String(localized: "沉稳蓝")
+        case .iceblue: return String(localized: "雾蓝灰")
+        case .sage: return String(localized: "松雾绿")
+        case .teal: return String(localized: "深松石")
+        case .warm: return String(localized: "暖沙纸")
+        }
+    }
+
+    private func rawColors(isDark: Bool) -> (bg: UIColor, fg: UIColor, border: UIColor?, isLightSurface: Bool) {
+        switch self {
+        case .indigo:
+            return (
+                bg: isDark ? UIColor.fromHex("#5E5CE6") : UIColor.fromHex("#5856D6"),
+                fg: .white,
+                border: nil,
+                isLightSurface: false
+            )
+        case .gray:
+            return isDark
+                ? (UIColor.fromHex("#2C2C2E"), UIColor.fromHex("#F5F5F7"), UIColor.white.withAlphaComponent(0.09), false)
+                : (UIColor.fromHex("#E5E5EA"), UIColor.fromHex("#1C1C1E"), UIColor.black.withAlphaComponent(0.06), true)
+        case .blue:
+            return isDark
+                ? (UIColor.fromHex("#2356C8"), .white, nil, false)
+                : (UIColor.fromHex("#2563EB"), .white, nil, false)
+        case .iceblue:
+            return isDark
+                ? (UIColor.fromHex("#1E2E44"), UIColor.fromHex("#EAF2FD"), UIColor.fromHex("#93C5FD").withAlphaComponent(0.16), false)
+                : (UIColor.fromHex("#DCE9FA"), UIColor.fromHex("#13294B"), UIColor.fromHex("#2563EB").withAlphaComponent(0.13), true)
+        case .sage:
+            return isDark
+                ? (UIColor.fromHex("#1D3C31"), UIColor.fromHex("#E9F5EE"), UIColor.fromHex("#86EFAC").withAlphaComponent(0.15), false)
+                : (UIColor.fromHex("#DCEFE3"), UIColor.fromHex("#132B1E"), UIColor.fromHex("#15803D").withAlphaComponent(0.12), true)
+        case .teal:
+            return isDark
+                ? (UIColor.fromHex("#15575C"), .white, UIColor.fromHex("#5EEAD4").withAlphaComponent(0.12), false)
+                : (UIColor.fromHex("#0E7478"), .white, nil, false)
+        case .warm:
+            return isDark
+                ? (UIColor.fromHex("#322B23"), UIColor.fromHex("#F5EFE6"), UIColor.fromHex("#FDE68A").withAlphaComponent(0.13), false)
+                : (UIColor.fromHex("#EFE8DC"), UIColor.fromHex("#2A221A"), UIColor.fromHex("#785A32").withAlphaComponent(0.12), true)
+        }
+    }
+
+    public func palette(for colorScheme: ColorScheme) -> UserBubblePalette {
+        let isDark = (colorScheme == .dark)
+        if self == .indigo {
+            return UserBubblePalette(
+                background: .indigo,
+                foreground: .white,
+                secondaryForeground: .white.opacity(0.76),
+                iconUIColor: UIColor.white.withAlphaComponent(0.85),
+                overlaySurface: Color.white.opacity(0.14),
+                pillBackground: Color.white.opacity(0.18),
+                dividerColor: Color.white.opacity(0.16),
+                quoteBarColor: Color.white.opacity(0.78),
+                voiceUserPillBg: Color.white.opacity(0.92),
+                voiceUserPillFg: .indigo,
+                voiceAIPillBg: Color.white.opacity(0.22),
+                voiceAIPillFg: .white,
+                borderColor: nil,
+                isLightSurface: false
+            )
+        }
+        let raw = rawColors(isDark: isDark)
+        let bg = Color(uiColor: raw.bg)
+        let fg = Color(uiColor: raw.fg)
+        let isLight = raw.isLightSurface
+        return UserBubblePalette(
+            background: bg,
+            foreground: fg,
+            secondaryForeground: fg.opacity(isLight ? 0.70 : 0.76),
+            iconUIColor: raw.fg.withAlphaComponent(isLight ? 0.80 : 0.85),
+            overlaySurface: isLight ? fg.opacity(0.08) : Color.white.opacity(0.14),
+            pillBackground: isLight ? fg.opacity(0.10) : Color.white.opacity(0.18),
+            dividerColor: fg.opacity(isLight ? 0.14 : 0.16),
+            quoteBarColor: fg.opacity(isLight ? 0.55 : 0.78),
+            voiceUserPillBg: isLight ? fg.opacity(0.12) : Color.white.opacity(0.92),
+            voiceUserPillFg: isLight ? fg : bg,
+            voiceAIPillBg: isLight ? fg.opacity(0.08) : Color.white.opacity(0.22),
+            voiceAIPillFg: fg,
+            borderColor: raw.border.map { Color(uiColor: $0) },
+            isLightSurface: isLight
+        )
+    }
+
+    /// Pre-renders a full-color mini rounded message bubble swatch for native UIMenu / SwiftUI Menu items.
+    /// Uses `.alwaysOriginal` rendering mode so iOS does not flatten the icon to monochrome tint.
+    @MainActor
+    public func menuSwatchImage(for colorScheme: ColorScheme) -> UIImage {
+        let isDark = (colorScheme == .dark)
+        let raw = rawColors(isDark: isDark)
+        let size = CGSize(width: 28, height: 18)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3.0
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        let img = renderer.image { _ in
+            let rect = CGRect(origin: .zero, size: size).insetBy(dx: 0.75, dy: 0.75)
+            let path = UIBezierPath(roundedRect: rect, cornerRadius: rect.height / 2.0)
+            raw.bg.setFill()
+            path.fill()
+
+            let strokeColor: UIColor = raw.border
+                ?? (isDark ? UIColor.white.withAlphaComponent(0.18) : UIColor.black.withAlphaComponent(0.10))
+            strokeColor.setStroke()
+            path.lineWidth = 0.85
+            path.stroke()
+
+            // Mini foreground text stroke inside bubble so users see both fill and text contrast polarity
+            let lineRect = CGRect(x: 7.5, y: (size.height - 2.4) / 2.0, width: 13.0, height: 2.4)
+            let linePath = UIBezierPath(roundedRect: lineRect, cornerRadius: 1.2)
+            raw.fg.withAlphaComponent(raw.isLightSurface ? 0.72 : 0.88).setFill()
+            linePath.fill()
+        }
+        return img.withRenderingMode(.alwaysOriginal)
+    }
+}
+
+public struct UserBubbleSwatchBadge: View {
+    public let style: UserBubbleStyle
+    @Environment(\.colorScheme) private var colorScheme
+
+    public init(style: UserBubbleStyle) {
+        self.style = style
+    }
+
+    public var body: some View {
+        let p = style.palette(for: colorScheme)
+        let fallbackBorder = colorScheme == .dark ? Color.white.opacity(0.18) : Color.black.opacity(0.10)
+        ZStack {
+            Capsule(style: .continuous)
+                .fill(p.background)
+            Capsule(style: .continuous)
+                .strokeBorder(p.borderColor ?? fallbackBorder, lineWidth: 0.8)
+            Capsule(style: .continuous)
+                .fill(p.foreground.opacity(p.isLightSurface ? 0.72 : 0.88))
+                .frame(width: 12, height: 2.4)
+        }
+        .frame(width: 26, height: 17)
+        .accessibilityHidden(true)
+    }
+}

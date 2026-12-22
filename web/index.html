@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="color-scheme" content="light dark" />
   <link rel="manifest" href="/manifest-en.json" />
-  <script src="/js/boot.js?v=30"></script>
+  <script src="/js/boot.js?v=31"></script>
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f172a" />
   <meta name="theme-color" id="meta-theme-color" content="#0f172a" />
@@ -16,7 +16,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
-  <link rel="stylesheet" href="/style.css?v=136" />
+  <link rel="stylesheet" href="/style.css?v=137" />
   <link rel="stylesheet" href="/js/vendor/katex/katex.min.css?v=1" data-mgy-katex-css="1" />
 </head>
 <body>
@@ -875,7 +875,7 @@
                 <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
               </span>
             </button>
-            <button id="btn-open-chat-interface-settings" class="ios-cell-button between settings-nav-row" type="button" data-search-keywords="chat interface tool details context meter launchpad model picker quota window 对话 界面 工具 详情 上下文 胶囊 启动台 模型 余量 窗口">
+            <button id="btn-open-chat-interface-settings" class="ios-cell-button between settings-nav-row" type="button" data-search-keywords="chat interface bubble color theme indigo gray blue iceblue sage teal warm tool details context meter launchpad model picker quota window 对话 界面 消息 气泡 配色 颜色 经典靛蓝 柔和灰 沉稳蓝 雾蓝灰 松雾绿 深松石 暖沙纸 工具 详情 上下文 胶囊 启动台 模型 余量 窗口">
               <span class="cell-label" data-i18n="对话界面">对话界面</span>
               <span class="settings-nav-trailing">
                 <span id="settings-chat-interface-summary" class="cell-value">默认</span>
@@ -1001,7 +1001,60 @@
 
           <div id="settings-sub-chat-interface" class="hidden">
             <div class="quota-section-header" style="margin: 6px 4px 6px;" data-i18n="消息与顶栏">消息与顶栏</div>
-            <div class="ios-grouped-section compact-subpanel">
+            <div class="ios-grouped-section compact-subpanel has-bubble-style-menu">
+              <div id="settings-bubble-style-row" class="ios-cell between compact-subcell-page bubble-style-row">
+                <div class="compact-subtext">
+                  <span class="cell-label" data-i18n="消息气泡配色">消息气泡配色</span>
+                  <span class="compact-subdesc" data-i18n="切换自己发出消息的气泡背景色（深浅模式自动适配）">切换自己发出消息的气泡背景色（深浅模式自动适配）</span>
+                </div>
+                <div class="bubble-style-picker-wrap">
+                  <button type="button" id="settings-bubble-style-trigger" class="bubble-style-trigger" aria-haspopup="listbox" aria-expanded="false" aria-controls="settings-bubble-style-menu" aria-label="消息气泡配色">
+                    <span id="settings-bubble-style-trigger-swatch" class="bubble-style-swatch" data-swatch-style="indigo" aria-hidden="true"></span>
+                    <span id="settings-bubble-style-trigger-label" class="bubble-style-trigger-label">经典靛蓝</span>
+                    <svg class="bubble-style-trigger-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="m7 15 5 5 5-5"></path>
+                      <path d="m7 9 5-5 5 5"></path>
+                    </svg>
+                  </button>
+                  <div id="settings-bubble-style-menu" class="bubble-style-menu hidden" role="listbox" aria-label="消息气泡配色">
+                    <button type="button" class="bubble-style-option active" role="option" aria-selected="true" data-bubble-style="indigo">
+                      <span class="bubble-style-swatch" data-swatch-style="indigo" aria-hidden="true"></span>
+                      <span class="bubble-style-option-label" data-i18n="经典靛蓝">经典靛蓝</span>
+                      <span class="bubble-style-option-check" aria-hidden="true">✓</span>
+                    </button>
+                    <button type="button" class="bubble-style-option" role="option" aria-selected="false" data-bubble-style="gray">
+                      <span class="bubble-style-swatch" data-swatch-style="gray" aria-hidden="true"></span>
+                      <span class="bubble-style-option-label" data-i18n="柔和灰">柔和灰</span>
+                      <span class="bubble-style-option-check" aria-hidden="true">✓</span>
+                    </button>
+                    <button type="button" class="bubble-style-option" role="option" aria-selected="false" data-bubble-style="blue">
+                      <span class="bubble-style-swatch" data-swatch-style="blue" aria-hidden="true"></span>
+                      <span class="bubble-style-option-label" data-i18n="沉稳蓝">沉稳蓝</span>
+                      <span class="bubble-style-option-check" aria-hidden="true">✓</span>
+                    </button>
+                    <button type="button" class="bubble-style-option" role="option" aria-selected="false" data-bubble-style="iceblue">
+                      <span class="bubble-style-swatch" data-swatch-style="iceblue" aria-hidden="true"></span>
+                      <span class="bubble-style-option-label" data-i18n="雾蓝灰">雾蓝灰</span>
+                      <span class="bubble-style-option-check" aria-hidden="true">✓</span>
+                    </button>
+                    <button type="button" class="bubble-style-option" role="option" aria-selected="false" data-bubble-style="sage">
+                      <span class="bubble-style-swatch" data-swatch-style="sage" aria-hidden="true"></span>
+                      <span class="bubble-style-option-label" data-i18n="松雾绿">松雾绿</span>
+                      <span class="bubble-style-option-check" aria-hidden="true">✓</span>
+                    </button>
+                    <button type="button" class="bubble-style-option" role="option" aria-selected="false" data-bubble-style="teal">
+                      <span class="bubble-style-swatch" data-swatch-style="teal" aria-hidden="true"></span>
+                      <span class="bubble-style-option-label" data-i18n="深松石">深松石</span>
+                      <span class="bubble-style-option-check" aria-hidden="true">✓</span>
+                    </button>
+                    <button type="button" class="bubble-style-option" role="option" aria-selected="false" data-bubble-style="warm">
+                      <span class="bubble-style-swatch" data-swatch-style="warm" aria-hidden="true"></span>
+                      <span class="bubble-style-option-label" data-i18n="暖沙纸">暖沙纸</span>
+                      <span class="bubble-style-option-check" aria-hidden="true">✓</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
               <label class="ios-cell between compact-subcell-page" for="settings-display-tool-details" style="cursor: pointer;">
                 <div class="compact-subtext">
                   <span class="cell-label">工具执行详情</span>
@@ -2622,7 +2675,7 @@
     </form>
   </dialog>
 
-  <script defer src="/js/i18n.js?v=73"></script>
+  <script defer src="/js/i18n.js?v=74"></script>
   <script defer src="/js/shared/mgy_dialog.js?v=5"></script>
   <script defer src="/js/shared/text_interactions.js?v=3"></script>
   <script defer src="/js/shared/browser_alerts.js?v=7"></script>
@@ -2649,10 +2702,10 @@
   <script defer src="/js/subagents.js?v=8"></script>
   <script defer src="/js/swarm.js?v=17"></script>
   <script defer src="/js/phase3.js?v=43"></script>
-  <script defer src="/js/v233.js?v=33"></script>
+  <script defer src="/js/v233.js?v=34"></script>
   <script defer src="/js/push_channels.js?v=8"></script>
   <script defer src="/js/guest_share_host.js?v=3"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=106"></script>
+  <script defer src="/js/init.js?v=107"></script>
 </body>
 </html>

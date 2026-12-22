@@ -3527,7 +3527,16 @@
     "复制元素": "Salin Elemen",
     "已添加网页元素到对话": "Elemen halaman ditambah ke sembang",
     "已复制网页元素信息": "Maklumat elemen halaman disalin",
-    "退出": "Keluar"
+    "退出": "Keluar",
+    "消息气泡配色": "Warna Gelembung Mesej",
+    "切换自己发出消息的气泡背景色（深浅模式自动适配）": "Pilih warna latar mesej yang anda hantar (menyesuaikan mod cerah & gelap secara automatik)",
+    "经典靛蓝": "Indigo Klasik",
+    "柔和灰": "Kelabu Lembut",
+    "沉稳蓝": "Biru Tenang",
+    "雾蓝灰": "Biru Kabus",
+    "松雾绿": "Hijau Sage",
+    "深松石": "Teal Gelap",
+    "暖沙纸": "Pasir Hangat"
   },
   "rules": [
     [

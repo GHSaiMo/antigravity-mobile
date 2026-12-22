@@ -361,6 +361,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val themeMode by prefs.themeModeFlow.collectAsState()
+            val userBubbleStyle by prefs.userBubbleStyleFlow.collectAsState()
             val localeTags = androidx.compose.ui.platform.LocalConfiguration.current.locales.toLanguageTags()
             val currentLangPref by L10n.currentLangFlow.collectAsState()
             val appLang = remember(localeTags, currentLangPref) { L10n.currentLang }
@@ -376,7 +377,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
-            AntigravityTheme(themeMode = themeMode) {
+            AntigravityTheme(themeMode = themeMode, userBubbleStyle = userBubbleStyle) {
                 val navController = rememberNavController()
                 activeNavController = navController
                 val dismissModalsTrigger by dismissModalsTriggerFlow.collectAsState()

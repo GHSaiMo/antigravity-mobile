@@ -3636,5 +3636,14 @@
   "%s 电子书": "%s E-kitap",
   "延迟较高": "Yüksek gecikme",
   "直连优先": "Doğrudan öncelikli",
-  "记忆锁定": "Kayıtlı rota"
+  "记忆锁定": "Kayıtlı rota",
+  "消息气泡配色": "Mesaj Balonu Rengi",
+  "切换自己发出消息的气泡背景色（深浅模式自动适配）": "Gönderdiğiniz mesajların balon arka plan rengini seçin (açık ve koyu moda otomatik uyar)",
+  "经典靛蓝": "Klasik İndigo",
+  "柔和灰": "Yumuşak Gri",
+  "沉稳蓝": "Sakin Mavi",
+  "雾蓝灰": "Sisli Mavi",
+  "松雾绿": "Çam Adaçayı",
+  "深松石": "Koyu Deniz Mavisi",
+  "暖沙纸": "Sıcak Kum"
 }

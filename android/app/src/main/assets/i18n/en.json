@@ -3636,5 +3636,14 @@
   "%s 电子书": "%s E-book",
   "延迟较高": "Higher latency",
   "直连优先": "Direct preferred",
-  "记忆锁定": "Sticky route"
+  "记忆锁定": "Sticky route",
+  "消息气泡配色": "Message Bubble Color",
+  "切换自己发出消息的气泡背景色（深浅模式自动适配）": "Choose the background color for your sent messages (adapts to light & dark mode)",
+  "经典靛蓝": "Classic Indigo",
+  "柔和灰": "Soft Gray",
+  "沉稳蓝": "Calm Blue",
+  "雾蓝灰": "Mist Blue",
+  "松雾绿": "Pine Sage",
+  "深松石": "Deep Teal",
+  "暖沙纸": "Warm Sand"
 }

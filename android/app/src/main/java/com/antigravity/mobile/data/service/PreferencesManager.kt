@@ -285,6 +285,9 @@ class PreferencesManager internal constructor(
     internal val _themeModeFlow = MutableStateFlow(themeMode)
     val themeModeFlow: StateFlow<String> = _themeModeFlow.asStateFlow()
 
+    internal val _userBubbleStyleFlow = MutableStateFlow(userBubbleStyle)
+    val userBubbleStyleFlow: StateFlow<String> = _userBubbleStyleFlow.asStateFlow()
+
     internal val _gatewayPlatformFlow = MutableStateFlow(gatewayPlatform)
     val gatewayPlatformFlow: StateFlow<String?> = _gatewayPlatformFlow.asStateFlow()
 
@@ -840,6 +843,16 @@ class PreferencesManager internal constructor(
             prefs.edit().putString(KEY_THEME_MODE, normalized).apply()
             _themeModeFlow.value = normalized
             com.antigravity.mobile.widget.WidgetUpdater.onAppearanceOrPrefsChanged(appContext)
+        }
+
+    var userBubbleStyle: String
+        get() = com.antigravity.mobile.ui.theme.UserBubbleStyle.fromId(
+            prefs.getString(KEY_USER_BUBBLE_STYLE, "indigo")
+        ).id
+        set(value) {
+            val normalized = com.antigravity.mobile.ui.theme.UserBubbleStyle.fromId(value).id
+            prefs.edit().putString(KEY_USER_BUBBLE_STYLE, normalized).apply()
+            _userBubbleStyleFlow.value = normalized
         }
 
     var shareCardSkinId: String
@@ -1799,6 +1812,7 @@ class PreferencesManager internal constructor(
         internal const val KEY_MAX_UPLOAD_MB = "max_upload_mb_v1"
         internal const val KEY_TABLET_SPLIT_LAYOUT_ENABLED = "tablet_split_layout_enabled"
         internal const val KEY_TABLET_DESKTOP_WORKBENCH_ENABLED = "tablet_desktop_workbench_enabled"
+        internal const val KEY_USER_BUBBLE_STYLE = "user_bubble_style"
         internal const val MAX_MEM_DRAFT_IMAGES_KB = 16 * 1024
         internal val SAFE_DRAFT_DIR_KEY_REGEX = Regex("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
         internal val DRAFT_IMG_INDEX_REGEX = Regex("^draft_(\\d+)\\.png$")

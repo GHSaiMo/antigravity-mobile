@@ -73,8 +73,32 @@
   --tok-diff-add: #30d158;
   --tok-diff-del: #ff453a;
 
-  --user-bubble-bg: var(--ios-indigo);
-  --user-bubble-text: #ffffff;
+  --bubble-indigo-bg: var(--ios-indigo);
+  --bubble-indigo-fg: #ffffff;
+  --bubble-indigo-border: transparent;
+  --bubble-gray-bg: #2c2c2e;
+  --bubble-gray-fg: #f5f5f7;
+  --bubble-gray-border: rgba(255, 255, 255, 0.09);
+  --bubble-blue-bg: #2356c8;
+  --bubble-blue-fg: #ffffff;
+  --bubble-blue-border: transparent;
+  --bubble-iceblue-bg: #1e2e44;
+  --bubble-iceblue-fg: #eaf2fd;
+  --bubble-iceblue-border: rgba(147, 197, 253, 0.16);
+  --bubble-sage-bg: #1d3c31;
+  --bubble-sage-fg: #e9f5ee;
+  --bubble-sage-border: rgba(134, 239, 172, 0.15);
+  --bubble-teal-bg: #15575c;
+  --bubble-teal-fg: #ffffff;
+  --bubble-teal-border: rgba(94, 234, 212, 0.12);
+  --bubble-warm-bg: #322b23;
+  --bubble-warm-fg: #f5efe6;
+  --bubble-warm-border: rgba(253, 230, 138, 0.13);
+  --bubble-swatch-fallback-border: rgba(255, 255, 255, 0.16);
+
+  --user-bubble-bg: var(--bubble-indigo-bg);
+  --user-bubble-text: var(--bubble-indigo-fg);
+  --user-bubble-border: var(--bubble-indigo-border);
   --agent-bubble-bg: var(--ios-secondary-bg);
   --agent-bubble-text: #ffffff;
 
@@ -135,8 +159,29 @@
     --tok-diff-add: #1a7f37;
     --tok-diff-del: #cf222e;
 
-    --user-bubble-bg: var(--ios-indigo);
-    --user-bubble-text: #ffffff;
+    --bubble-indigo-bg: var(--ios-indigo);
+    --bubble-indigo-fg: #ffffff;
+    --bubble-indigo-border: transparent;
+    --bubble-gray-bg: #e5e5ea;
+    --bubble-gray-fg: #1c1c1e;
+    --bubble-gray-border: rgba(0, 0, 0, 0.06);
+    --bubble-blue-bg: #2563eb;
+    --bubble-blue-fg: #ffffff;
+    --bubble-blue-border: transparent;
+    --bubble-iceblue-bg: #dce9fa;
+    --bubble-iceblue-fg: #13294b;
+    --bubble-iceblue-border: rgba(37, 99, 235, 0.13);
+    --bubble-sage-bg: #dcefe3;
+    --bubble-sage-fg: #132b1e;
+    --bubble-sage-border: rgba(21, 128, 61, 0.12);
+    --bubble-teal-bg: #0e7478;
+    --bubble-teal-fg: #ffffff;
+    --bubble-teal-border: transparent;
+    --bubble-warm-bg: #efe8dc;
+    --bubble-warm-fg: #2a221a;
+    --bubble-warm-border: rgba(120, 90, 50, 0.12);
+    --bubble-swatch-fallback-border: rgba(0, 0, 0, 0.12);
+
     --agent-bubble-bg: #ffffff;
     --agent-bubble-text: #000000;
   }
@@ -1126,6 +1171,7 @@ html[lang="ko"] {
 .message-row.user .bubble {
   background-color: var(--user-bubble-bg);
   color: var(--user-bubble-text);
+  border: 0.6px solid var(--user-bubble-border, transparent);
   padding: 10px 14px;
   border-radius: 18px;
 }
@@ -1231,7 +1277,7 @@ html[lang="ko"] {
   justify-content: space-between;
   gap: 8px;
   padding: 8.5px 14px;
-  border-top: 0.5px solid rgba(255, 255, 255, 0.16);
+  border-top: 0.5px solid color-mix(in srgb, var(--user-bubble-text) 16%, transparent);
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
@@ -1245,7 +1291,7 @@ html[lang="ko"] {
   top: 0;
   z-index: 4;
   border-top: none;
-  border-bottom: 0.5px solid rgba(255, 255, 255, 0.18);
+  border-bottom: 0.5px solid color-mix(in srgb, var(--user-bubble-text) 18%, transparent);
   border-radius: 18px 18px 0 0;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.16);
 }
@@ -1254,7 +1300,7 @@ html[lang="ko"] {
   font-size: 11.5px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  color: rgba(255, 255, 255, 0.76);
+  color: color-mix(in srgb, var(--user-bubble-text) 76%, transparent);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1267,7 +1313,7 @@ html[lang="ko"] {
   gap: 3px;
   padding: 3.5px 9px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.18);
+  background: var(--user-bubble-pill-bg, color-mix(in srgb, var(--user-bubble-text) 18%, transparent));
   color: var(--user-bubble-text);
   font-size: 12px;
   font-weight: 600;
@@ -1277,7 +1323,7 @@ html[lang="ko"] {
 }
 
 .long-prompt-footer:hover .long-prompt-toggle-pill {
-  background: rgba(255, 255, 255, 0.25);
+  background: var(--user-bubble-pill-hover-bg, color-mix(in srgb, var(--user-bubble-text) 25%, transparent));
 }
 
 .long-prompt-chevron {
@@ -1362,7 +1408,7 @@ html[lang="ko"] {
 }
 
 .voice-call-summary-box {
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--user-bubble-subtle-bg, color-mix(in srgb, var(--user-bubble-text) 14%, transparent));
   border-radius: 10px;
   padding: 8px 10px;
   display: flex;
@@ -1412,13 +1458,13 @@ html[lang="ko"] {
 }
 
 .voice-call-role-pill.user {
-  background: rgba(255, 255, 255, 0.92);
-  color: var(--user-bubble-bg, #5e5ce6);
+  background: var(--user-bubble-voice-user-bg, rgba(255, 255, 255, 0.92));
+  color: var(--user-bubble-voice-user-fg, var(--user-bubble-bg, #5e5ce6));
 }
 
 .voice-call-role-pill.ai {
-  background: rgba(255, 255, 255, 0.22);
-  color: #fff;
+  background: var(--user-bubble-voice-ai-bg, color-mix(in srgb, var(--user-bubble-text) 22%, transparent));
+  color: var(--user-bubble-text);
 }
 
 .voice-call-line-time {
@@ -1448,7 +1494,7 @@ html[lang="ko"] {
   content: "";
   flex: 1;
   height: 1px;
-  background: rgba(255, 255, 255, 0.25);
+  background: color-mix(in srgb, var(--user-bubble-text) 25%, transparent);
 }
 
 .message-row.agent .bubble {

@@ -167,6 +167,7 @@ public final class AppSettings {
     private let modelPickerQuotaEnabledKey = "antigravity.model_picker_quota_enabled"
     private let modelPickerQuotaWeeklyKey = "antigravity.model_picker_quota_weekly"
     private let themeModeKey = "antigravity.theme_mode"
+    private let userBubbleStyleKey = "antigravity.user_bubble_style"
     private let appLanguageKey = "antigravity.app_language"
     private let tabletDesktopWorkbenchEnabledKey = "antigravity.tablet_desktop_workbench_enabled"
     private let shareCardSkinKey = "antigravity.share_card_skin_id"
@@ -1235,6 +1236,13 @@ public final class AppSettings {
             UserDefaults.standard.set(themeMode, forKey: themeModeKey)
             QuotaWidgetStore.shared.saveAppThemeMode(rawValue: themeMode)
             applyAppearance()
+        }
+    }
+
+    /// 对话界面用户消息气泡配色（默认 .indigo，保持老用户升级视觉一致）
+    public var userBubbleStyle: UserBubbleStyle {
+        didSet {
+            UserDefaults.standard.set(userBubbleStyle.rawValue, forKey: userBubbleStyleKey)
         }
     }
 
@@ -2512,6 +2520,7 @@ public final class AppSettings {
             resolvedThemeMode = rawThemeMode
         }
         self.themeMode = resolvedThemeMode
+        self.userBubbleStyle = UserBubbleStyle.normalized(UserDefaults.standard.string(forKey: userBubbleStyleKey))
         QuotaWidgetStore.shared.saveAppThemeMode(rawValue: resolvedThemeMode)
         self.appLanguage = Self.normalizeAppLanguage(UserDefaults.standard.string(forKey: appLanguageKey))
         let savedDemoMode = UserDefaults.standard.bool(forKey: demoModeKey)
