@@ -418,8 +418,10 @@
     const customWrap = document.getElementById("ai-engine-custom-fields");
     if (customWrap) customWrap.classList.toggle("hidden", !spec || draft.mode === "builtin");
     const hideForm = !spec?.usesModel && !spec?.usesBaseUrl && !spec?.acceptsApiKey;
+    const isKeyPair = isKeyPairSpecWeb(spec);
     document.getElementById("ai-engine-form-title")?.classList.toggle("hidden", hideForm);
     document.getElementById("ai-engine-form")?.classList.toggle("hidden", hideForm);
+    document.getElementById("ai-engine-appid-field")?.classList.toggle("hidden", !(spec?.acceptsApiKey && isKeyPair));
     document.getElementById("ai-engine-key-field")?.classList.toggle("hidden", !spec?.acceptsApiKey);
     document.getElementById("ai-engine-url-field")?.classList.toggle("hidden", !spec?.usesBaseUrl);
     document.getElementById("ai-engine-model-field")?.classList.toggle("hidden", !spec?.usesModel);
@@ -481,10 +483,18 @@
         }
       }
     }
+    const appIdLabel = document.getElementById("ai-engine-appid-label");
     const keyLabel = document.getElementById("ai-engine-key-label");
     const urlLabel = document.getElementById("ai-engine-url-label");
     const modelLabel = document.getElementById("ai-engine-model-label");
-    if (keyLabel) keyLabel.textContent = spec?.translationOnly ? `API Key · ${spec.requiresApiKey ? t("必填") : t("选填")}` : "API Key";
+    if (appIdLabel) {
+      appIdLabel.textContent = `${p4AI("应用 ID (AppKey)", "應用 ID (AppKey)", "App ID (AppKey)", "アプリ ID (AppKey)", "Uygulama Kimliği (AppKey)", "ID ứng dụng (AppKey)", "앱 ID (AppKey)", "ID do App (AppKey)", "ID приложения (AppKey)", "ID de aplicación (AppKey)", "App-ID (AppKey)", "ID d'application (AppKey)", "ID Aplikasi (AppKey)", "App ID (AppKey)", "ID app (AppKey)", "ID aplikacji (AppKey)", "معرّف التطبيق (AppKey)", "ID застосунку (AppKey)", "מזהה אפליקציה (AppKey)", "ID Aplikasi (AppKey)")} · ${t("必填")}`;
+    }
+    if (keyLabel) {
+      keyLabel.textContent = isKeyPair
+        ? `${p4AI("应用密钥 (AppSecret)", "應用密鑰 (AppSecret)", "App Secret (AppSecret)", "アプリシークレット (AppSecret)", "Uygulama Gizli Anahtarı (AppSecret)", "Khóa bí mật (AppSecret)", "앱 시크릿 (AppSecret)", "Segredo do App (AppSecret)", "Секретный ключ (AppSecret)", "Clave secreta (AppSecret)", "App-Secret (AppSecret)", "Clé secrète (AppSecret)", "Kunci Rahasia (AppSecret)", "App Secret (AppSecret)", "Segreto app (AppSecret)", "Klucz tajny (AppSecret)", "المفتاح السري (AppSecret)", "Секретний ключ (AppSecret)", "מפתח סודי (AppSecret)", "Rahsia Aplikasi (AppSecret)")} · ${t("必填")}`
+        : (spec?.translationOnly ? `API Key · ${spec.requiresApiKey ? t("必填") : t("选填")}` : "API Key");
+    }
     if (urlLabel) urlLabel.textContent = spec?.translationOnly && spec?.usesBaseUrl && !spec?.defaultBaseUrl ? `Base URL · ${t("必填")}` : "Base URL";
     if (modelLabel) modelLabel.textContent = isOpenAIMT ? `Model ID · ${t("必填")}` : t("轻量模型 ID");
 
@@ -510,11 +520,14 @@
           if (draft.mode === "openai_mt" && slotSaved && typeof slotSaved.protocol === "string") {
             draft.protocol = slotSaved.protocol;
           }
+          draft.appId = "";
           draft.apiKey = "";
           invalidateRemoteModelsWeb();
+          const appIdInput = document.getElementById("settings-ai-app-id");
           const urlInput = document.getElementById("settings-ai-base-url");
           const modelInput = document.getElementById("settings-ai-model-input");
           const keyInput = document.getElementById("settings-ai-api-key");
+          if (appIdInput) appIdInput.value = "";
           if (urlInput) urlInput.value = draft.baseUrl;
           if (modelInput) modelInput.value = draft.model;
           if (keyInput) keyInput.value = "";
@@ -544,6 +557,16 @@
       keyClearBtn.textContent = p4AI("清除", "清除", "Clear", "消去", "Temizle", "Xóa", "지우기", "Limpar", "Очистить", "Borrar", "Löschen", "Effacer", "Hapus", "ล้าง", "Cancella", "Wyczyść", "مسح", "Очистити", "ניקוי", "Kosongkan");
     }
 
+    const appIdInput = document.getElementById("settings-ai-app-id");
+    if (appIdInput) {
+      if (document.activeElement !== appIdInput && appIdInput.value !== (draft.appId || "")) {
+        appIdInput.value = draft.appId || "";
+      }
+      appIdInput.placeholder = slotMasked
+        ? p4AI("已保存在本机网关，留空仅在同域名复用", "已儲存在本機閘道，留空僅於同網域沿用", "Saved locally; leave blank for same host", "保存済み（同一ホストは空欄で再利用）", "Yerelde kayıtlı; aynı host için boş bırakın", "Đã lưu cục bộ; để trống để dùng lại cùng máy chủ", "로컬에 저장됨; 같은 호스트는 비워 두면 재사용됩니다", "Salvo localmente; deixe em branco para o mesmo host", "Сохранено локально; оставьте пустым для этого хоста", "Guardado localmente; déjalo vacío para el mismo host", "Lokal gespeichert; für denselben Host leer lassen", "Enregistré localement ; laisser vide pour le même hôte", "Tersimpan lokal; biarkan kosong untuk host yang sama", "บันทึกในเครื่องแล้ว เว้นว่างเพื่อใช้ซ้ำบนโฮสต์เดิม", "Salvata in locale; lascia vuoto per lo stesso host", "Zapisano lokalnie; zostaw puste dla tego hosta", "محفوظ محليًا؛ اتركه فارغًا لنفس المضيف", "Збережено локально; залиште порожнім для цього хоста", "נשמר מקומית; השאירו ריק לאותו מארח", "Disimpan setempat; biarkan kosong untuk hos yang sama")
+        : p4AI("例如 0a1b2c3d4e5f6789", "例如 0a1b2c3d4e5f6789", "e.g. 0a1b2c3d4e5f6789", "例: 0a1b2c3d4e5f6789", "örn. 0a1b2c3d4e5f6789", "VD: 0a1b2c3d4e5f6789", "예: 0a1b2c3d4e5f6789", "ex.: 0a1b2c3d4e5f6789", "напр., 0a1b2c3d4e5f6789", "p. ej., 0a1b2c3d4e5f6789", "z. B. 0a1b2c3d4e5f6789", "ex. 0a1b2c3d4e5f6789", "mis. 0a1b2c3d4e5f6789", "เช่น 0a1b2c3d4e5f6789", "es. 0a1b2c3d4e5f6789", "np. 0a1b2c3d4e5f6789", "مثال: 0a1b2c3d4e5f6789", "напр., 0a1b2c3d4e5f6789", "למשל 0a1b2c3d4e5f6789", "cth. 0a1b2c3d4e5f6789");
+    }
+
     const keyInput = document.getElementById("settings-ai-api-key");
     if (keyInput) {
       keyInput.type = draft.showKey ? "text" : "password";
@@ -554,7 +577,9 @@
         ? p4AI("已保存在本机网关，留空仅在同域名复用", "已儲存在本機閘道，留空僅於同網域沿用", "Saved locally; leave blank for same host", "保存済み（同一ホストは空欄で再利用）", "Yerelde kayıtlı; aynı host için boş bırakın", "Đã lưu cục bộ; để trống để dùng lại cùng máy chủ", "로컬에 저장됨; 같은 호스트는 비워 두면 재사용됩니다", "Salvo localmente; deixe em branco para o mesmo host", "Сохранено локально; оставьте пустым для этого хоста", "Guardado localmente; déjalo vacío para el mismo host", "Lokal gespeichert; für denselben Host leer lassen", "Enregistré localement ; laisser vide pour le même hôte", "Tersimpan lokal; biarkan kosong untuk host yang sama", "บันทึกในเครื่องแล้ว เว้นว่างเพื่อใช้ซ้ำบนโฮสต์เดิม", "Salvata in locale; lascia vuoto per lo stesso host", "Zapisano lokalnie; zostaw puste dla tego hosta", "محفوظ محليًا؛ اتركه فارغًا لنفس المضيف", "Збережено локально; залиште порожнім для цього хоста", "נשמר מקומית; השאירו ריק לאותו מארח", "Disimpan setempat; biarkan kosong untuk hos yang sama")
         : (spec?.requiresApiKey === false
           ? p4AI("可选（本地服务通常无需 Key）", "選填（本機服務通常無需 Key）", "Optional for local endpoints", "任意（ローカルサービスでは通常不要）", "Yerel uç noktalar için isteğe bağlı", "Tùy chọn cho dịch vụ cục bộ", "로컬 서비스는 보통 키가 필요하지 않습니다", "Opcional para endpoints locais", "Необязательно для локальных сервисов", "Opcional para endpoints locales", "Optional für lokale Endpunkte", "Facultatif pour les endpoints locaux", "Opsional untuk endpoint lokal", "ไม่บังคับสำหรับบริการในเครื่อง", "Opzionale per endpoint locali", "Opcjonalne dla lokalnych usług", "اختياري لنقاط النهاية المحلية", "Необов’язково для локальних сервісів", "אופציונלי לנקודות קצה מקומיות", "Pilihan untuk titik akhir tempatan")
-          : (spec?.keyPlaceholder || "sk-..."));
+          : (isKeyPair
+            ? p4AI("输入应用密钥 (AppSecret)", "輸入應用密鑰 (AppSecret)", "Enter App Secret (AppSecret)", "アプリシークレットを入力 (AppSecret)", "Uygulama gizli anahtarını girin", "Nhập khóa bí mật (AppSecret)", "앱 시크릿 입력 (AppSecret)", "Digite o segredo do app", "Введите секретный ключ", "Ingresa la clave secreta", "App-Secret eingeben", "Saisir la clé secrète", "Masukkan kunci rahasia", "กรอก App Secret", "Inserisci il segreto app", "Wpisz klucz tajny", "أدخل المفتاح السري", "Введіть секретний ключ", "הזינו מפתח סודי", "Masukkan rahsia aplikasi")
+            : (spec?.keyPlaceholder || "sk-...")));
     }
     const keyToggleBtn = document.getElementById("btn-ai-key-toggle");
     if (keyToggleBtn) {
@@ -698,13 +723,24 @@
     const spec = engineSpecWeb(draft);
     if (!spec && !(draft.target === "translate" && draft.mode === "inherit")) return;
     if (spec?.translationOnly) {
+      const isKeyPair = isKeyPairSpecWeb(spec);
+      const isClearing = patchObj.translateCustomApiKey === "";
+      const rawAppId = String(draft.appId || "").trim();
+      const rawSecret = String(draft.apiKey || "").trim();
+      const pairPartialOrInvalid = isKeyPair && !isClearing && (
+        (rawAppId && !rawSecret) || (!rawAppId && rawSecret) ||
+        (rawAppId && /[\s:：]/.test(rawAppId)) || (rawSecret && /\s/.test(rawSecret))
+      );
       const missingUrl = spec.usesBaseUrl && !spec.defaultBaseUrl && !patchObj.translateCustomBaseUrl;
       const missingModel = spec.usesModel && !spec.defaultModel && !patchObj.translateCustomModel;
       const missingKey = spec.requiresApiKey && patchObj.translateCustomApiKey === undefined &&
         !getSavedMaskedKeyForSlotWeb(draft.mode, draft.baseUrl, draft.target, false);
-      if (missingUrl || missingModel || missingKey) {
+      if (pairPartialOrInvalid || missingUrl || missingModel || missingKey) {
         draft.feedbackOk = false;
-        draft.feedbackMsg = `${spec.name} · ${missingUrl ? "Base URL" : (missingModel ? "Model ID" : "API Key")} · ${t("必填")}`;
+        const pairMsg = p4AI("需要同时填写应用 ID 和应用密钥", "需要同時填寫應用 ID 與應用密鑰", "Both App ID and App Secret are required", "アプリ ID とシークレットの両方が必要です", "Hem Uygulama Kimliği hem de Gizli Anahtar gereklidir", "Cần điền cả ID ứng dụng và Khóa bí mật", "앱 ID와 앱 시크릿이 모두 필요합니다", "ID do App e Segredo são obrigatórios", "Требуются ID приложения и секретный ключ", "Se requieren ID de aplicación y clave secreta", "App-ID und App-Secret sind erforderlich", "ID d'application et clé secrète requis", "ID Aplikasi dan Kunci Rahasia wajib diisi", "ต้องระบุทั้ง App ID และ App Secret", "ID app e segreto app sono obbligatori", "Wymagane są ID aplikacji i klucz tajny", "يلزم إدخال معرّف التطبيق والمفتاح السري معًا", "Потрібні ID застосунку та секретний ключ", "נדרשים מזהה אפליקציה ומפתח סודי יחד", "ID Aplikasi dan Rahsia Aplikasi diperlukan");
+        draft.feedbackMsg = (pairPartialOrInvalid || (isKeyPair && missingKey))
+          ? `${localizeAIAssistProviderNameWeb(spec)} · ${pairMsg}`
+          : `${localizeAIAssistProviderNameWeb(spec)} · ${missingUrl ? "Base URL" : (missingModel ? "Model ID" : "API Key")} · ${t("必填")}`;
         renderAIAssistEngineSubpage();
         return;
       }
@@ -763,6 +799,7 @@
       return;
     }
     if (res.ok) {
+      draft.appId = "";
       draft.apiKey = "";
       draft.dirty = false;
       if (draft.target === "translate") {
@@ -776,6 +813,8 @@
         draft.model = aiAssistState.prefs.customModel || "";
         draft.protocol = "";
       }
+      const appIdInput = document.getElementById("settings-ai-app-id");
+      if (appIdInput) appIdInput.value = "";
       const keyInput = document.getElementById("settings-ai-api-key");
       if (keyInput) keyInput.value = "";
       if (isTest && typeof res.data?.testOk === "boolean") {
@@ -1301,6 +1340,7 @@
       aiAssistState.engineDraft.draftVersion++;
       aiAssistState.engineDraft.target = normalizedTarget;
       aiAssistState.engineDraft.dirty = false;
+      aiAssistState.engineDraft.appId = "";
       aiAssistState.engineDraft.apiKey = "";
       aiAssistState.engineDraft.showKey = false;
       aiAssistState.engineDraft.feedbackOk = null;
@@ -1324,6 +1364,7 @@
     unmountEngineSubpage() {
       aiAssistState.engineDraft.draftVersion++;
       invalidateRemoteModelsWeb();
+      aiAssistState.engineDraft.appId = "";
       aiAssistState.engineDraft.apiKey = "";
       aiAssistState.engineDraft.showKey = false;
       aiAssistState.engineDraft.dirty = false;

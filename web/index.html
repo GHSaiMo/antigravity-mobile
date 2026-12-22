@@ -1593,6 +1593,14 @@
 
               <div id="ai-engine-form-title" class="quota-section-header" style="margin: 10px 4px 6px;">凭据与接口</div>
               <div id="ai-engine-form" class="ios-grouped-section ai-engine-form-card">
+                <div id="ai-engine-appid-field" class="ai-engine-field hidden">
+                  <div class="ai-engine-field-head">
+                    <label id="ai-engine-appid-label" for="settings-ai-app-id" class="ai-engine-label" data-i18n-skip="1">应用 ID (AppKey)</label>
+                    <div id="ai-engine-appid-meta" class="ai-engine-key-meta"></div>
+                  </div>
+                  <input type="text" id="settings-ai-app-id" class="ai-engine-input" autocomplete="off" spellcheck="false" dir="ltr" data-i18n-skip="1" />
+                </div>
+
                 <div id="ai-engine-key-field" class="ai-engine-field">
                   <div class="ai-engine-field-head">
                     <label id="ai-engine-key-label" for="settings-ai-api-key" class="ai-engine-label" data-i18n-skip="1">API Key</label>
@@ -2620,7 +2628,7 @@
   <script defer src="/js/shared/browser_alerts.js?v=7"></script>
   <script defer src="/js/shared/events_bus.js?v=1"></script>
   <script defer src="/js/shared/turn_outline.js?v=8"></script>
-  <script defer src="/js/shared/ai_assist_extras.js?v=8"></script>
+  <script defer src="/js/shared/ai_assist_extras.js?v=9"></script>
   <script defer src="/js/shared/composer_extras.js?v=4"></script>
   <script defer src="/js/shared/power_ux.js?v=4"></script>
   <script defer src="/js/shared/ui_prefs_sync.js?v=14"></script>
@@ -2645,6 +2653,6 @@
   <script defer src="/js/push_channels.js?v=8"></script>
   <script defer src="/js/guest_share_host.js?v=3"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=105"></script>
+  <script defer src="/js/init.js?v=106"></script>
 </body>
 </html>

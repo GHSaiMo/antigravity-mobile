@@ -129,6 +129,7 @@ data class AIAssistProviderSpec(
     val defaultBaseUrl: String = "",
     val defaultModel: String = "",
     val keyPlaceholder: String = "",
+    val credentialFormat: String = "",
     val recommendedModels: List<String> = emptyList(),
     val endpointPresets: List<AIAssistEndpointPreset> = emptyList(),
     val supportsModelFetch: Boolean = false,
@@ -155,7 +156,7 @@ data class AIAssistProviderSpec(
             if (c.isNotEmpty()) return c
             return when (normalizedId) {
                 "bing_translate", "google_translate" -> "machine_free"
-                "deepl", "deeplx", "libretranslate" -> "machine_api"
+                "deepl", "deeplx", "libretranslate", "youdao", "youdao_translate" -> "machine_api"
                 "openai_mt" -> "dedicated_mt"
                 else -> if (isTranslationOnly) "machine_api" else "llm"
             }
@@ -172,6 +173,10 @@ data class AIAssistProviderSpec(
 
     val effectiveRequiresApiKey: Boolean
         get() = if (!effectiveAcceptsApiKey) false else requiresApiKey
+
+    val usesKeyPairCredentials: Boolean
+        get() = credentialFormat.trim().lowercase(Locale.ROOT) == "app_key_secret" ||
+            normalizedId == "youdao" || normalizedId == "youdao_translate"
 }
 
 @Serializable
@@ -916,6 +921,7 @@ object AIAssistCache {
         "deepl",
         "deeplx",
         "libretranslate",
+        "youdao",
         "openai_mt"
     )
 
@@ -945,6 +951,7 @@ object AIAssistCache {
                 "deepl" -> "DeepL"
                 "deeplx" -> "DeepLX"
                 "libretranslate" -> "LibreTranslate"
+                "youdao" -> localizedProviderName(AIAssistProviderSpec(id = "youdao"))
                 "openai_mt" -> localizedProviderName(AIAssistProviderSpec(id = "openai_mt"))
                 else -> rawMode
             }
@@ -1009,6 +1016,28 @@ object AIAssistCache {
                 L10n.AppLang.ZH -> "OpenAI 兼容接口"
             }
             "anthropic" -> "Anthropic Claude API"
+            "youdao", "youdao_translate" -> when (L10n.currentLang) {
+                L10n.AppLang.ZH -> "有道智云"
+                L10n.AppLang.ZH_HANT -> "有道智雲"
+                L10n.AppLang.JA -> "Youdao 翻訳"
+                L10n.AppLang.TR -> "Youdao Çeviri"
+                L10n.AppLang.VI -> "Youdao Dịch"
+                L10n.AppLang.KO -> "Youdao 번역"
+                L10n.AppLang.PT_BR -> "Youdao Tradutor"
+                L10n.AppLang.RU -> "Youdao Переводчик"
+                L10n.AppLang.ES -> "Traductor Youdao"
+                L10n.AppLang.DE -> "Youdao Übersetzer"
+                L10n.AppLang.FR -> "Youdao Traduction"
+                L10n.AppLang.ID -> "Youdao Terjemahan"
+                L10n.AppLang.TH -> "Youdao แปลภาษา"
+                L10n.AppLang.IT -> "Youdao Traduttore"
+                L10n.AppLang.PL -> "Tłumacz Youdao"
+                L10n.AppLang.AR -> "ترجمة Youdao"
+                L10n.AppLang.UK -> "Перекладач Youdao"
+                L10n.AppLang.HE -> "תרגום Youdao"
+                L10n.AppLang.MS -> "Terjemahan Youdao"
+                L10n.AppLang.EN -> "Youdao Translate"
+            }
             "openai_mt" -> when (L10n.currentLang) {
                 L10n.AppLang.EN -> "OpenAI-Compatible MT"
                 L10n.AppLang.JA -> "OpenAI 互換翻訳モデル"
@@ -1096,6 +1125,7 @@ object AIAssistCache {
             "anthropic" -> "https://api.anthropic.com"
             "deepl" -> "https://api.deepl.com"
             "libretranslate" -> "https://libretranslate.com"
+            "youdao" -> "https://openapi.youdao.com"
             else -> ""
         }
         val effective = trimmed.ifEmpty { fallbackUrl }

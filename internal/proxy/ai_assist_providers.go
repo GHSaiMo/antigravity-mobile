@@ -42,6 +42,7 @@ func defaultAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 		machineProvider(engineDeepL, lang),
 		machineProvider(engineDeepLX, lang),
 		machineProvider(engineLibre, lang),
+		machineProvider(engineYoudao, lang),
 		machineProvider(engineOpenAIMT, lang),
 		{
 			ID:             AIAssistEngineOpenAI,

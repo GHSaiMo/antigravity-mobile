@@ -1046,14 +1046,19 @@ extension AIAssistManager {
                 }
 
                 if isTranslationOnly && !isClearingKey {
+                    let isKeyPair = spec?.usesKeyPairCredentials ?? (mode == .youdao)
                     let missingURL = usesBaseUrl && (spec?.defaultBaseUrl ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && effectiveBaseURL.isEmpty
                     let missingModel = usesModel && (spec?.defaultModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && trimmedModel.isEmpty
                     let missingKey = requiresApiKey && newApiKey == nil && savedMaskedKey(for: mode, baseURL: effectiveBaseURL, target: .translation, useActiveFallback: false) == nil
                     if missingURL || missingModel || missingKey {
-                        let providerName = mode == .openaiMT ? mode.displayTitle : (spec?.name ?? mode.displayTitle)
-                        let fieldLabel = missingURL ? "Base URL" : (missingModel ? "Model ID" : "API Key")
+                        let providerName = (mode == .openaiMT || mode == .youdao) ? mode.displayTitle : (spec?.name ?? mode.displayTitle)
                         self.lastTestSucceeded = false
-                        self.lastTestMessage = "\(providerName) · \(fieldLabel) · \(String(localized: "必填"))"
+                        if isKeyPair && missingKey && !missingURL && !missingModel {
+                            self.lastTestMessage = "\(providerName) · \(String(localized: "需要同时填写应用 ID 和应用密钥"))"
+                        } else {
+                            let fieldLabel = missingURL ? "Base URL" : (missingModel ? "Model ID" : "API Key")
+                            self.lastTestMessage = "\(providerName) · \(fieldLabel) · \(String(localized: "必填"))"
+                        }
                         return false
                     }
                 }

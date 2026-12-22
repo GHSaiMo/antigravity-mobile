@@ -39,7 +39,8 @@ const (
 	assistCapabilities           = "X-MGY-AI-Assist-Capabilities"
 	translationCapability        = "translation-providers-v1"
 	dedicatedMTCapability        = "translation-providers-v2"
-	advertisedAssistCapabilities = translationCapability + "," + dedicatedMTCapability
+	youdaoMTCapability           = "translation-providers-v3"
+	advertisedAssistCapabilities = translationCapability + "," + dedicatedMTCapability + "," + youdaoMTCapability
 )
 
 // AIAssistPrefs holds gateway-persisted, cross-device AI Assist preferences.
@@ -175,6 +176,7 @@ type AIAssistProviderSpec struct {
 	DefaultBaseURL     string                   `json:"defaultBaseUrl,omitempty"`
 	DefaultModel       string                   `json:"defaultModel,omitempty"`
 	KeyPlaceholder     string                   `json:"keyPlaceholder,omitempty"`
+	CredentialFormat   string                   `json:"credentialFormat,omitempty"`
 	RecommendedModels  []string                 `json:"recommendedModels,omitempty"`
 	EndpointPresets    []AIAssistEndpointPreset `json:"endpointPresets,omitempty"`
 	SupportsModelFetch bool                     `json:"supportsModelFetch"`
@@ -340,6 +342,8 @@ func normalizeTranslateEngineMode(raw string) string {
 		return engineDeepLX
 	case engineLibre:
 		return engineLibre
+	case engineYoudao, "youdao_translate":
+		return engineYoudao
 	case engineOpenAIMT, "openai-mt":
 		return engineOpenAIMT
 	default:
@@ -1408,6 +1412,13 @@ func (s *aiAssistPrefsStore) activeTranslateKeyLocked() string {
 	return strings.TrimSpace(s.customAPIKeys[slot])
 }
 
+func maskSlotSecret(slot, raw string) string {
+	if mode, _, ok := strings.Cut(slot, "|"); ok && isYoudaoMode(mode) {
+		return maskYoudaoCredential(raw)
+	}
+	return maskSecretAPIKey(raw)
+}
+
 func (s *aiAssistPrefsStore) GetWithSecret() (AIAssistPrefs, string, map[string]string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1415,7 +1426,7 @@ func (s *aiAssistPrefsStore) GetWithSecret() (AIAssistPrefs, string, map[string]
 	activeKey := s.activePrimaryKeyLocked()
 	maskedSlots := make(map[string]string, len(s.customAPIKeys))
 	for slot, secret := range s.customAPIKeys {
-		if m := maskSecretAPIKey(secret); m != "" {
+		if m := maskSlotSecret(slot, secret); m != "" {
 			maskedSlots[slot] = m
 		}
 	}
@@ -1496,13 +1507,27 @@ func (s *aiAssistPrefsStore) SetKeyForSlot(mode, baseURL, apiKey string) error {
 }
 var errLegacyMachineConflict = errors.New("Active Smart Translation engine requires a newer client.")
 
-type legacyMachineGuard int
+type legacyMachineGuard uint8
 
 const (
-	legacyMachineGuardNone legacyMachineGuard = iota
-	legacyMachineGuardOpenAIMTOnly
+	legacyMachineGuardNone        legacyMachineGuard = 0
+	legacyMachineGuardOpenAIMTOnly legacyMachineGuard = 1 << iota
+	legacyMachineGuardYoudaoOnly
 	legacyMachineGuardAllMachine
 )
+
+func (g legacyMachineGuard) blocks(mode string) bool {
+	if g&legacyMachineGuardAllMachine != 0 && isMachineMode(mode) {
+		return true
+	}
+	if g&legacyMachineGuardOpenAIMTOnly != 0 && isOpenAIMTMode(mode) {
+		return true
+	}
+	if g&legacyMachineGuardYoudaoOnly != 0 && isYoudaoMode(mode) {
+		return true
+	}
+	return false
+}
 
 func (s *aiAssistPrefsStore) Update(patch AIAssistPrefsPatch) (AIAssistPrefs, error) {
 	return s.UpdateGuardedLevel(patch, legacyMachineGuardNone)
@@ -1524,8 +1549,7 @@ func (s *aiAssistPrefsStore) UpdateGuardedLevel(patch AIAssistPrefsPatch, guard 
 		return cloneAIAssistPrefs(s.prefs), fmt.Errorf("refusing to overwrite ai_assist_prefs.json after load failure: %w", s.loadErr)
 	}
 	activeTr := normalizeTranslateEngineMode(s.prefs.TranslateEngineMode)
-	if (guard == legacyMachineGuardAllMachine && isMachineMode(activeTr)) ||
-		(guard == legacyMachineGuardOpenAIMTOnly && isOpenAIMTMode(activeTr)) {
+	if guard.blocks(activeTr) {
 		return cloneAIAssistPrefs(s.prefs), errLegacyMachineConflict
 	}
 	prevPrefs := cloneAIAssistPrefs(s.prefs)
@@ -1638,6 +1662,11 @@ func isOpenAIMTOriginSlot(slot string) bool {
 	return ok && isOpenAIMTMode(mode)
 }
 
+func isYoudaoOriginSlot(slot string) bool {
+	mode, _, ok := strings.Cut(slot, "|")
+	return ok && isYoudaoMode(mode)
+}
+
 func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 	prefs, apiKey, maskedSlots := p.aiAssistPrefsWithSecret()
 	providerProfiles, translateProviderProfiles, slotProfiles := p.aiAssistProfiles()
@@ -1647,6 +1676,7 @@ func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 	}
 	hasV1 := hasAssistCapability(r, translationCapability)
 	hasV2 := hasAssistCapability(r, dedicatedMTCapability)
+	hasV3 := hasAssistCapability(r, youdaoMTCapability)
 	uiLang := resolveRequestUILang(r)
 	model := p.ResolveAIAssistModel(r.Context())
 	var resolvedLang, resolvedLangName string
@@ -1674,7 +1704,7 @@ func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 	}
 	trAvail := p.IsTranslationAvailable()
 
-	if (hasV1 || hasV2) && len(machineProfiles) > 0 {
+	if (hasV1 || hasV2 || hasV3) && len(machineProfiles) > 0 {
 		merged := cloneProfileMap(translateProviderProfiles)
 		if merged == nil {
 			merged = make(map[string]AIAssistEngineProfile, len(machineProfiles))
@@ -1683,29 +1713,34 @@ func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 			if isOpenAIMTMode(mode) && !hasV2 {
 				continue
 			}
-			if !isOpenAIMTMode(mode) && !hasV1 {
+			if isYoudaoMode(mode) && !hasV3 {
+				continue
+			}
+			if !isOpenAIMTMode(mode) && !isYoudaoMode(mode) && !hasV1 {
 				continue
 			}
 			merged[mode] = prof
 		}
 		translateProviderProfiles = merged
 	}
-	if !hasV1 || !hasV2 {
+	if !hasV1 || !hasV2 || !hasV3 {
 		for slot := range maskedSlots {
-			if (!hasV1 && isMachineOriginSlot(slot)) || (!hasV2 && isOpenAIMTOriginSlot(slot)) {
+			if (!hasV1 && isMachineOriginSlot(slot)) || (!hasV2 && isOpenAIMTOriginSlot(slot)) || (!hasV3 && isYoudaoOriginSlot(slot)) {
 				delete(maskedSlots, slot)
 			}
 		}
 		for slot := range slotProfiles {
-			if (!hasV1 && isMachineOriginSlot(slot)) || (!hasV2 && isOpenAIMTOriginSlot(slot)) {
+			if (!hasV1 && isMachineOriginSlot(slot)) || (!hasV2 && isOpenAIMTOriginSlot(slot)) || (!hasV3 && isYoudaoOriginSlot(slot)) {
 				delete(slotProfiles, slot)
 			}
 		}
-		if (!hasV1 && isMachineMode(trMode)) || (!hasV2 && isOpenAIMTMode(trMode)) {
+		if (!hasV1 && isMachineMode(trMode)) || (!hasV2 && isOpenAIMTMode(trMode)) || (!hasV3 && isYoudaoMode(trMode)) {
 			prefs.TranslateCustomBaseURL = ""
 			prefs.TranslateCustomModel = ""
 			trName := machineNames[trMode]
-			if isOpenAIMTMode(trMode) {
+			if isYoudaoMode(trMode) {
+				trName = youdaoLocalizedName(uiLang)
+			} else if isOpenAIMTMode(trMode) {
 				trName = openAIMTLocalizedName(uiLang)
 				if strings.TrimSpace(trModel.ID) != "" {
 					trName = fmt.Sprintf("%s · %s", trName, strings.TrimSpace(trModel.ID))
@@ -1718,13 +1753,16 @@ func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 	}
 
 	rawProviders := buildAIAssistProviderSpecsForLang(uiLang)
-	if !hasV1 || !hasV2 {
+	if !hasV1 || !hasV2 || !hasV3 {
 		filtered := make([]AIAssistProviderSpec, 0, len(rawProviders))
 		for _, spec := range rawProviders {
 			if !hasV1 && isMachineMode(spec.ID) {
 				continue
 			}
 			if !hasV2 && isOpenAIMTMode(spec.ID) {
+				continue
+			}
+			if !hasV3 && isYoudaoMode(spec.ID) {
 				continue
 			}
 			filtered = append(filtered, spec)
@@ -1771,6 +1809,10 @@ func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 	}
 	dictAvailable := !dictCfg.Configured || dictCfg.Ready
 	dictRefineCfg := dictCfg.Refine
+	trMaskedKey := maskSecretAPIKey(trApiKey)
+	if isYoudaoMode(trMode) {
+		trMaskedKey = maskYoudaoCredential(trApiKey)
+	}
 	return AIAssistStatusResponse{
 		EngineSchemaVersion:         CurrentAIAssistEngineSchemaVersion,
 		Prefs:                       prefs,
@@ -1793,7 +1835,7 @@ func (p *Proxy) buildAIAssistStatus(r *http.Request) AIAssistStatusResponse {
 		TranslateModelName:          trModel.Name,
 		TranslateAvailable:          trAvail,
 		TranslateHasCustomAPIKey:    strings.TrimSpace(trApiKey) != "",
-		TranslateMaskedAPIKey:       maskSecretAPIKey(trApiKey),
+		TranslateMaskedAPIKey:       trMaskedKey,
 		TranslateUsingCustomEngine:  trCustomActive,
 		NextPromptModelID:           model.ID,
 		NextPromptModelName:         model.Name,
@@ -1821,6 +1863,7 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 	uiLang := resolveRequestUILang(r)
 	hasV1 := hasAssistCapability(r, translationCapability)
 	hasV2 := hasAssistCapability(r, dedicatedMTCapability)
+	hasV3 := hasAssistCapability(r, youdaoMTCapability)
 	switch r.Method {
 	case http.MethodGet:
 		writeJSONOK(w, p.buildAIAssistStatus(r))
@@ -1899,13 +1942,16 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 		legacyGuard := legacyMachineGuardNone
 		if isTranslateWrite {
 			if !hasV1 {
-				legacyGuard = legacyMachineGuardAllMachine
-			} else if !hasV2 {
-				legacyGuard = legacyMachineGuardOpenAIMTOnly
+				legacyGuard |= legacyMachineGuardAllMachine
+			}
+			if !hasV2 {
+				legacyGuard |= legacyMachineGuardOpenAIMTOnly
+			}
+			if !hasV3 {
+				legacyGuard |= legacyMachineGuardYoudaoOnly
 			}
 		}
-		if (legacyGuard == legacyMachineGuardAllMachine && isMachineMode(prevTrMode)) ||
-			(legacyGuard == legacyMachineGuardOpenAIMTOnly && isOpenAIMTMode(prevTrMode)) {
+		if legacyGuard.blocks(prevTrMode) {
 			writeJSONError(w, errLegacyMachineConflict.Error(), http.StatusConflict)
 			return
 		}
@@ -1976,6 +2022,14 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 		if targetTrMode == engineOpenAIMT && targetTrModel == "" {
 			writeJSONError(w, openAIMTRequiresModelIDError(uiLang), http.StatusBadRequest)
 			return
+		}
+		if targetTrMode == engineYoudao && patch.TranslateCustomAPIKey != nil {
+			if rawKey := strings.TrimSpace(*patch.TranslateCustomAPIKey); rawKey != "" {
+				if _, _, ok := parseYoudaoCredentials(rawKey); !ok {
+					writeJSONError(w, youdaoRequiresCredentialsError(uiLang), http.StatusBadRequest)
+					return
+				}
+			}
 		}
 		if targetTrMode != "" && targetTrMode != AIAssistEngineBuiltin && !isFreeMachine(targetTrMode) && targetTrBaseURL != "" {
 			if err := p.validateAIAssistBaseURL(targetTrBaseURL, r.Host, uiLang); err != nil {
@@ -2213,18 +2267,14 @@ func formatAIAssistTestError(err error, apiKey string, uiLang string) string {
 		if after != "" {
 			if unwrapped := extractUpstreamJSONErrorMessage([]byte(after)); unwrapped != "" {
 				detail = redactSensitiveForAI(unwrapped)
-				if k := strings.TrimSpace(apiKey); len(k) >= 6 {
-					detail = strings.ReplaceAll(detail, k, "[REDACTED]")
-				}
+				detail = redactSecretString(detail, apiKey)
 			} else {
 				detail = after
 			}
 		}
 	} else if unwrapped := extractUpstreamJSONErrorMessage([]byte(raw)); unwrapped != "" {
 		detail = redactSensitiveForAI(unwrapped)
-		if k := strings.TrimSpace(apiKey); len(k) >= 6 {
-			detail = strings.ReplaceAll(detail, k, "[REDACTED]")
-		}
+		detail = redactSecretString(detail, apiKey)
 	}
 
 	lower := strings.ToLower(raw + " " + detail)

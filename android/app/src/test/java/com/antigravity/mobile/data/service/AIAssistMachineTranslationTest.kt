@@ -276,5 +276,32 @@ class AIAssistMachineTranslationTest {
         assertTrue(decodedOpenAIMT.effectiveUsesBaseUrl)
         assertTrue(decodedOpenAIMT.effectiveAcceptsApiKey)
         assertFalse(decodedOpenAIMT.effectiveRequiresApiKey)
+
+        val decodedYoudao = json.decodeFromString<AIAssistProviderSpec>(
+            """{"id":"youdao","name":"有道智云","category":"machine_api","defaultBaseUrl":"https://openapi.youdao.com","credentialFormat":"app_key_secret","translationOnly":true,"usesModel":false,"usesBaseUrl":true,"acceptsApiKey":true,"requiresApiKey":true}"""
+        )
+        assertEquals("machine_api", decodedYoudao.effectiveCategory)
+        assertTrue(decodedYoudao.isTranslationOnly)
+        assertFalse(decodedYoudao.effectiveUsesModel)
+        assertTrue(decodedYoudao.effectiveUsesBaseUrl)
+        assertTrue(decodedYoudao.effectiveAcceptsApiKey)
+        assertTrue(decodedYoudao.effectiveRequiresApiKey)
+        assertTrue(decodedYoudao.usesKeyPairCredentials)
+        assertEquals(
+            "youdao|https://openapi.youdao.com",
+            AIAssistCache.originSlotKey("youdao", "", listOf(decodedYoudao))
+        )
+        val activeYoudao = AIAssistStatusPayload(
+            providers = listOf(decodedYoudao),
+            prefs = AIAssistPrefsPayload(translateEngineMode = "youdao", translateCustomBaseUrl = "https://openapi.youdao.com"),
+            translateAvailable = true,
+            translateModelName = "有道智云",
+            savedKeySlots = mapOf("youdao|https://openapi.youdao.com" to "4f8c••••3056")
+        )
+        assertTrue(AIAssistCache.activeMachineProviderName(activeYoudao) != null)
+        assertEquals(
+            "4f8c••••3056",
+            AIAssistCache.savedMaskedKey(activeYoudao, "youdao", "", isTranslationTarget = true)
+        )
     }
 }

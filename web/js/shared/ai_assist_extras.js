@@ -24,7 +24,7 @@
     const gen = window.__MGY_AI_PREFS_GEN__ || 0;
     const p = fetch("/gateway/ai-assist/prefs", {
       credentials: "same-origin",
-      headers: { "X-MGY-AI-Assist-Capabilities": "translation-providers-v1,translation-providers-v2" },
+      headers: { "X-MGY-AI-Assist-Capabilities": "translation-providers-v1,translation-providers-v2,translation-providers-v3" },
     })
       .then(async (res) => {
         if (!res || !res.ok) return null;

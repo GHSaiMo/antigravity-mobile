@@ -11,6 +11,7 @@ struct AIAssistEngineSettingsView: View {
 
     @State private var followPrimaryChannel: Bool = false
     @State private var selectedEngineMode: AIAssistEngineMode = .openai
+    @State private var draftAppId: String = ""
     @State private var draftApiKey: String = ""
     @State private var draftBaseURL: String = ""
     @State private var draftModel: String = ""
@@ -44,6 +45,10 @@ struct AIAssistEngineSettingsView: View {
 
     private var isTranslationOnlySpec: Bool {
         activeProviderSpec?.isTranslationOnly ?? selectedEngineMode.isTranslationOnly
+    }
+
+    private var usesKeyPairCredentials: Bool {
+        activeProviderSpec?.usesKeyPairCredentials ?? (selectedEngineMode == .youdao)
     }
 
     private var hasFormFields: Bool {
@@ -82,6 +87,8 @@ struct AIAssistEngineSettingsView: View {
             return AIAssistEngineMode.openai.displayTitle
         case "anthropic", "claude":
             return AIAssistEngineMode.anthropic.displayTitle
+        case "youdao", "youdao_translate":
+            return AIAssistEngineMode.youdao.displayTitle
         case "openai_mt", "openai-mt":
             return AIAssistEngineMode.openaiMT.displayTitle
         default:
@@ -145,9 +152,13 @@ struct AIAssistEngineSettingsView: View {
         let deeplHint = selectedEngineMode == .deepl
             ? String(localized: "Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。")
             : ""
-        let combined = [serverNotice, deeplHint].filter { !$0.isEmpty }.joined(separator: " ")
+        let youdaoFallbackNotice = (selectedEngineMode == .youdao && serverNotice.isEmpty)
+            ? String(localized: "采用有道智云文本翻译 API v3（SHA256 签名），国内直连无需代理；需在有道智云控制台创建应用并绑定「文本翻译」服务。")
+            : ""
+        let combined = [serverNotice, deeplHint, youdaoFallbackNotice].filter { !$0.isEmpty }.joined(separator: " ")
         guard !combined.isEmpty else { return nil }
-        return (combined, serverNotice.isEmpty ? .indigo : .orange)
+        let useIndigo = selectedEngineMode == .youdao || serverNotice.isEmpty
+        return (combined, useIndigo ? .indigo : .orange)
     }
 
     private var selectedProviderTitle: String {
@@ -391,6 +402,7 @@ struct AIAssistEngineSettingsView: View {
                                                 draftProtocol = savedProto
                                             }
                                         }
+                                        draftAppId = ""
                                         draftApiKey = ""
                                         manager.clearTestFeedback()
                                         manager.clearRemoteModels()
@@ -415,7 +427,124 @@ struct AIAssistEngineSettingsView: View {
 
                 if hasFormFields {
                     Section(header: Text(String(localized: "凭据与接口"))) {
-                        if effectiveAcceptsApiKey {
+                        if effectiveAcceptsApiKey && usesKeyPairCredentials {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(spacing: 6) {
+                                    Text("\(String(localized: "应用 ID (AppKey)")) · \(String(localized: "必填"))")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                        .fixedSize()
+                                    Spacer(minLength: 6)
+                                    if let masked = currentSlotSavedMaskedKey, draftAppId.isEmpty && draftApiKey.isEmpty {
+                                        HStack(spacing: 6) {
+                                            Text(String(localized: "已保存 \(masked)"))
+                                                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                                .foregroundColor(.green)
+                                                .lineLimit(1)
+                                                .truncationMode(.middle)
+                                            Button(String(localized: "清除")) {
+                                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                                draftAppId = ""
+                                                draftApiKey = ""
+                                                Task {
+                                                    await manager.updateCustomEngine(
+                                                        target: target,
+                                                        followPrimary: false,
+                                                        mode: selectedEngineMode,
+                                                        baseURL: draftBaseURL,
+                                                        model: draftModel,
+                                                        newApiKey: "",
+                                                        translationProtocol: nil,
+                                                        testConnection: false
+                                                    )
+                                                }
+                                            }
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundColor(.red)
+                                            .fixedSize()
+                                            .buttonStyle(.plain)
+                                        }
+                                    } else if draftAppId.isEmpty && draftApiKey.isEmpty {
+                                        Text(String(localized: "本域未保存"))
+                                            .font(.system(size: 11, weight: .medium))
+                                            .foregroundColor(.secondary)
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.85)
+                                    }
+                                }
+
+                                HStack(spacing: 8) {
+                                    TextField(
+                                        currentSlotSavedMaskedKey != nil
+                                            ? String(localized: "已保存在本机网关，留空仅在同域名复用")
+                                            : String(localized: "例如 0a1b2c3d4e5f6789"),
+                                        text: $draftAppId
+                                    )
+                                    .font(.system(size: 14, design: .monospaced))
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .environment(\.layoutDirection, .leftToRight)
+                                    .onChange(of: draftAppId) { _, _ in
+                                        manager.clearTestFeedback()
+                                    }
+
+                                    if !draftAppId.isEmpty {
+                                        Button {
+                                            draftAppId = ""
+                                        } label: {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .foregroundColor(.secondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                            .padding(.vertical, 2)
+
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("\(String(localized: "应用密钥 (AppSecret)")) · \(String(localized: "必填"))")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .fixedSize()
+
+                                HStack(spacing: 8) {
+                                    Group {
+                                        if revealApiKey {
+                                            TextField(apiKeyPlaceholder, text: $draftApiKey)
+                                        } else {
+                                            SecureField(apiKeyPlaceholder, text: $draftApiKey)
+                                        }
+                                    }
+                                    .font(.system(size: 14, design: .monospaced))
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .environment(\.layoutDirection, .leftToRight)
+                                    .onChange(of: draftApiKey) { _, _ in
+                                        manager.clearTestFeedback()
+                                    }
+
+                                    if !draftApiKey.isEmpty {
+                                        Button {
+                                            draftApiKey = ""
+                                        } label: {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .foregroundColor(.secondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+
+                                    Button {
+                                        revealApiKey.toggle()
+                                    } label: {
+                                        Image(systemName: revealApiKey ? "eye.slash" : "eye")
+                                            .font(.system(size: 14))
+                                            .foregroundColor(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        } else if effectiveAcceptsApiKey {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack(spacing: 6) {
                                     Text(
@@ -767,6 +896,9 @@ struct AIAssistEngineSettingsView: View {
         if currentSlotSavedMaskedKey != nil {
             return String(localized: "已保存在本机网关，留空仅在同域名复用")
         }
+        if usesKeyPairCredentials {
+            return String(localized: "输入应用密钥 (AppSecret)")
+        }
         if let ph = activeProviderSpec?.keyPlaceholder, !ph.isEmpty {
             return ph
         }
@@ -784,6 +916,8 @@ struct AIAssistEngineSettingsView: View {
             return "xxxx-xxxx:fx"
         case .deeplx, .libretranslate:
             return "token / key"
+        case .youdao:
+            return String(localized: "输入应用密钥 (AppSecret)")
         case .builtin, .bingTranslate, .googleTranslate:
             return ""
         }
@@ -817,6 +951,7 @@ struct AIAssistEngineSettingsView: View {
         followPrimaryChannel = true
         manager.clearTestFeedback()
         manager.clearRemoteModels()
+        draftAppId = ""
         draftApiKey = ""
         draftProtocol = ""
     }
@@ -829,6 +964,7 @@ struct AIAssistEngineSettingsView: View {
         // 安全红线：切换下拉框仅修改本地草稿，绝不自动 POST 网关，防止跨厂商复用/泄露 Key。
         manager.clearTestFeedback()
         manager.clearRemoteModels()
+        draftAppId = ""
         draftApiKey = ""
         if newMode == .builtin {
             draftBaseURL = ""
@@ -900,8 +1036,24 @@ struct AIAssistEngineSettingsView: View {
     }
 
     private func saveCustomConfig(testAfterSave: Bool) {
+        let trimmedAppId = draftAppId.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedNewKey = draftApiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let keyParam: String? = trimmedNewKey.isEmpty ? nil : trimmedNewKey
+        let keyParam: String?
+        if usesKeyPairCredentials {
+            let hasInvalidChars = trimmedAppId.rangeOfCharacter(from: .whitespacesAndNewlines) != nil
+                || trimmedAppId.contains(":")
+                || trimmedAppId.contains("：")
+                || trimmedNewKey.rangeOfCharacter(from: .whitespacesAndNewlines) != nil
+            if (trimmedAppId.isEmpty != trimmedNewKey.isEmpty) || hasInvalidChars {
+                let providerName = activeProviderSpec.map { localizedProviderTitle(for: $0) } ?? selectedEngineMode.displayTitle
+                manager.lastTestSucceeded = false
+                manager.lastTestMessage = "\(providerName) · \(String(localized: "需要同时填写应用 ID 和应用密钥"))"
+                return
+            }
+            keyParam = (!trimmedAppId.isEmpty && !trimmedNewKey.isEmpty) ? "\(trimmedAppId):\(trimmedNewKey)" : nil
+        } else {
+            keyParam = trimmedNewKey.isEmpty ? nil : trimmedNewKey
+        }
         Task {
             let saved = await manager.updateCustomEngine(
                 target: target,
@@ -913,7 +1065,8 @@ struct AIAssistEngineSettingsView: View {
                 translationProtocol: (isTranslationTarget && selectedEngineMode == .openaiMT) ? draftProtocol : nil,
                 testConnection: testAfterSave
             )
-            if saved && !trimmedNewKey.isEmpty {
+            if saved && keyParam != nil {
+                draftAppId = ""
                 draftApiKey = ""
             }
         }

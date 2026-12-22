@@ -471522,6 +471522,881 @@
           }
         }
       }
+    },
+    "例如 0a1b2c3d4e5f6789": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مثال: 0a1b2c3d4e5f6789"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "z. B. 0a1b2c3d4e5f6789"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "e.g. 0a1b2c3d4e5f6789"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "p. ej., 0a1b2c3d4e5f6789"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ex. 0a1b2c3d4e5f6789"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "למשל 0a1b2c3d4e5f6789"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mis. 0a1b2c3d4e5f6789"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "es. 0a1b2c3d4e5f6789"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例: 0a1b2c3d4e5f6789"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "예: 0a1b2c3d4e5f6789"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cth. 0a1b2c3d4e5f6789"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "np. 0a1b2c3d4e5f6789"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ex.: 0a1b2c3d4e5f6789"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "напр., 0a1b2c3d4e5f6789"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เช่น 0a1b2c3d4e5f6789"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "örn. 0a1b2c3d4e5f6789"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "напр., 0a1b2c3d4e5f6789"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "VD: 0a1b2c3d4e5f6789"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例如 0a1b2c3d4e5f6789"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例如 0a1b2c3d4e5f6789"
+          }
+        }
+      }
+    },
+    "应用 ID (AppKey)": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "معرّف التطبيق (AppKey)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App-ID (AppKey)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App ID (AppKey)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID de aplicación (AppKey)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID d'application (AppKey)"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מזהה אפליקציה (AppKey)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID Aplikasi (AppKey)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID app (AppKey)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリ ID (AppKey)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "앱 ID (AppKey)"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID Aplikasi (AppKey)"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID aplikacji (AppKey)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID do App (AppKey)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID приложения (AppKey)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App ID (AppKey)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uygulama Kimliği (AppKey)"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID застосунку (AppKey)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID ứng dụng (AppKey)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用 ID (AppKey)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應用 ID (AppKey)"
+          }
+        }
+      }
+    },
+    "应用密钥 (AppSecret)": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المفتاح السري (AppSecret)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App-Secret (AppSecret)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Secret (AppSecret)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clave secreta (AppSecret)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clé secrète (AppSecret)"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מפתח סודי (AppSecret)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunci Rahasia (AppSecret)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segreto app (AppSecret)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリシークレット (AppSecret)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "앱 시크릿 (AppSecret)"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rahsia Aplikasi (AppSecret)"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klucz tajny (AppSecret)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segredo do App (AppSecret)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Секретный ключ (AppSecret)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Secret (AppSecret)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uygulama Gizli Anahtarı (AppSecret)"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Секретний ключ (AppSecret)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khóa bí mật (AppSecret)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用密钥 (AppSecret)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "應用密鑰 (AppSecret)"
+          }
+        }
+      }
+    },
+    "有道智云": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ترجمة Youdao"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Youdao Übersetzer"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Youdao Translate"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traductor Youdao"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Youdao Traduction"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תרגום Youdao"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Youdao Terjemahan"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Youdao Traduttore"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Youdao 翻訳"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Youdao 번역"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terjemahan Youdao"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tłumacz Youdao"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Youdao Tradutor"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Youdao Переводчик"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Youdao แปลภาษา"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Youdao Çeviri"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перекладач Youdao"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Youdao Dịch"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有道智云"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有道智雲"
+          }
+        }
+      }
+    },
+    "输入应用密钥 (AppSecret)": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أدخل المفتاح السري"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App-Secret eingeben"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter App Secret (AppSecret)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ingresa la clave secreta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisir la clé secrète"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הזינו מפתח סודי"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masukkan kunci rahasia"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inserisci il segreto app"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリシークレットを入力 (AppSecret)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "앱 시크릿 입력 (AppSecret)"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masukkan rahsia aplikasi"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wpisz klucz tajny"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Digite o segredo do app"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите секретный ключ"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "กรอก App Secret"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uygulama gizli anahtarını girin"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введіть секретний ключ"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập khóa bí mật (AppSecret)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入应用密钥 (AppSecret)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入應用密鑰 (AppSecret)"
+          }
+        }
+      }
+    },
+    "采用有道智云文本翻译 API v3（SHA256 签名），国内直连无需代理；需在有道智云控制台创建应用并绑定「文本翻译」服务。": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يستخدم واجهة Youdao Cloud لترجمة النصوص v3 (بتوقيع SHA256) باتصال مباشر دون وكيل في الصين. أنشئ تطبيقًا في لوحة تحكم Youdao واربط خدمة ترجمة النصوص أولًا."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nutzt die Youdao Cloud Textübersetzungs-API v3 (SHA256-Signatur) mit direkter Verbindung ohne Proxy in Festlandchina. Erstelle zuerst eine App in der Youdao-Konsole und verknüpfe den Textübersetzungsdienst."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uses Youdao Cloud Text Translation API v3 (SHA256 signature) with direct low-latency access in Mainland China. Create an app in the Youdao AI console and bind the Text Translation service first."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa la API v3 de traducción de texto de Youdao Cloud (firma SHA256) con conexión directa sin proxy en China continental. Crea una app en la consola de Youdao y vincula el servicio de traducción de texto."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilise l'API v3 de traduction de texte Youdao Cloud (signature SHA256) avec accès direct sans proxy en Chine continentale. Créez une application dans la console Youdao et liez le service de traduction de texte."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "משתמש ב-Youdao Cloud Text Translation API v3 (חתימת SHA256) עם גישה ישירה ללא פרוקסי בסין. צרו אפליקציה במסוף Youdao וקשרו אליה את שירות תרגום הטקסט."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menggunakan API Terjemahan Teks Youdao Cloud v3 (tanda tangan SHA256) dengan koneksi langsung tanpa proksi di Tiongkok daratan. Buat aplikasi di konsol Youdao dan tautkan layanan Terjemahan Teks."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa l'API v3 di traduzione testo Youdao Cloud (firma SHA256) con accesso diretto senza proxy in Cina continentale. Crea un'app nella console Youdao e associa il servizio di traduzione testo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Youdao Cloud テキスト翻訳 API v3（SHA256 署名）を使用し、中国本土からプロキシなしで低遅延接続できます。事前に Youdao コンソールでアプリを作成し「テキスト翻訳」サービスを紐付けてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Youdao Cloud 텍스트 번역 API v3(SHA256 서명)를 사용하며 중국 본토에서 프록시 없이 직접 연결됩니다. 먼저 Youdao 콘솔에서 앱을 만들고 텍스트 번역 서비스를 연결하세요."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menggunakan API Terjemahan Teks Youdao Cloud v3 (tandatangan SHA256) dengan sambungan terus tanpa proksi di Tanah Besar China. Cipta aplikasi di konsol Youdao dan pautkan perkhidmatan Terjemahan Teks."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Korzysta z API tłumaczenia tekstu Youdao Cloud v3 (podpis SHA256) z bezpośrednim połączeniem bez proxy w Chinach. Utwórz aplikację w konsoli Youdao i powiąż usługę tłumaczenia tekstu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa a API v3 de Tradução de Texto Youdao Cloud (assinatura SHA256) com acesso direto na China continental. Crie um aplicativo no console Youdao e vincule o serviço de Tradução de Texto."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Использует API текстового перевода Youdao Cloud v3 (подпись SHA256) с прямым подключением без прокси в Китае. Создайте приложение в консоли Youdao и подключите сервис текстового перевода."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ใช้ Youdao Cloud Text Translation API v3 (ลายเซ็น SHA256) เชื่อมต่อตรงโดยไม่ต้องใช้พร็อกซีในจีนแผ่นดินใหญ่ โปรดสร้างแอปในคอนโซล Youdao และผูกบริการแปลข้อความก่อน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Youdao Cloud Metin Çevirisi API v3 (SHA256 imzalı) kullanır ve Çin anakarasında proxy olmadan doğrudan bağlanır. Önce Youdao konsolunda uygulama oluşturup Metin Çevirisi hizmetini bağlayın."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Використовує API текстового перекладу Youdao Cloud v3 (підпис SHA256) із прямим підключенням без проксі в Китаї. Створіть застосунок у консолі Youdao та прив’яжіть сервіс текстового перекладу."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sử dụng API Dịch văn bản Youdao Cloud v3 (chữ ký SHA256), kết nối trực tiếp không cần proxy tại Trung Quốc. Hãy tạo ứng dụng trên bảng điều khiển Youdao và liên kết dịch vụ Dịch văn bản."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "采用有道智云文本翻译 API v3（SHA256 签名），国内直连无需代理；需在有道智云控制台创建应用并绑定「文本翻译」服务。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "採用有道智雲文字翻譯 API v3（SHA256 簽章），中國大陸直連無需代理；需在有道智雲控制台建立應用並綁定「文字翻譯」服務。"
+          }
+        }
+      }
+    },
+    "需要同时填写应用 ID 和应用密钥": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يلزم إدخال معرّف التطبيق والمفتاح السري معًا"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App-ID und App-Secret sind erforderlich"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Both App ID and App Secret are required"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se requieren ID de aplicación y clave secreta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID d'application et clé secrète requis"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נדרשים מזהה אפליקציה ומפתח סודי יחד"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID Aplikasi dan Kunci Rahasia wajib diisi"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID app e segreto app sono obbligatori"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アプリ ID とシークレットの両方が必要です"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "앱 ID와 앱 시크릿이 모두 필요합니다"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID Aplikasi dan Rahsia Aplikasi diperlukan"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wymagane są ID aplikacji i klucz tajny"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ID do App e Segredo são obrigatórios"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Требуются ID приложения и секретный ключ"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ต้องระบุทั้ง App ID และ App Secret"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hem Uygulama Kimliği hem de Gizli Anahtar gereklidir"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Потрібні ID застосунку та секретний ключ"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cần điền cả ID ứng dụng và Khóa bí mật"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要同时填写应用 ID 和应用密钥"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要同時填寫應用 ID 與應用密鑰"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

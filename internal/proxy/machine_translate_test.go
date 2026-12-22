@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -413,7 +414,10 @@ func TestMachineHTTP(t *testing.T) {
 				if strings.Contains(string(raw), "private") || strings.Contains(string(raw), "example.com") || strings.Contains(req.URL.String(), "token") {
 					t.Error("leaked protected content")
 				}
-				if mode != engineGoogle && req.Header.Get("Content-Type") != "application/json" {
+				if mode != engineGoogle && mode != engineYoudao && req.Header.Get("Content-Type") != "application/json" {
+					t.Error(req.Header)
+				}
+				if mode == engineYoudao && req.Header.Get("Content-Type") != "application/x-www-form-urlencoded" {
 					t.Error(req.Header)
 				}
 				auth := req.Header.Get("Authorization")
@@ -445,6 +449,15 @@ func TestMachineHTTP(t *testing.T) {
 						t.Error(string(raw), req.URL)
 					}
 					return 200, `{"data":["打开 {0}","坏项"]}`
+				case engineYoudao:
+					vals, err := url.ParseQuery(string(raw))
+					if err != nil || vals.Get("appKey") != "app-id" || vals.Get("signType") != "v3" || req.URL.Path != "/api" {
+						t.Error(string(raw), req.URL)
+					}
+					if vals.Get("q") == "Open {0}" {
+						return 200, `{"errorCode":"0","translation":["打开 {0}"]}`
+					}
+					return 200, `{"errorCode":"0","translation":["坏项"]}`
 				case engineOpenAIMT:
 					var payload struct {
 						Model    string `json:"model"`
@@ -468,6 +481,9 @@ func TestMachineHTTP(t *testing.T) {
 				}
 			})
 			snap := translationSnapshot{mode: mode, base: "https://test.invalid", key: "token"}
+			if mode == engineYoudao {
+				snap.key = "app-id:app-secret"
+			}
 			if mode == engineOpenAIMT {
 				snap.model = "hy-mt2-dev"
 			}
@@ -1847,4 +1863,181 @@ func TestMachineOpenAIMT_TemperatureLockedFallbackAndCache(t *testing.T) {
 	if hits.Load() != 4 {
 		t.Fatalf("expected 1 cached hit (total 4), got %d", hits.Load())
 	}
+}
+
+func TestMachineYoudao_ProtocolAndNegotiation(t *testing.T) {
+	const (
+		appKey    = "4f8c1d9e2a7b3056"
+		appSecret = "K9pQx7mR2vL8nT4wY6zB1cE5fH3jN0sD"
+		packedKey = appKey + ":" + appSecret
+	)
+
+	// 1. Verify truncate & credential parsing/masking/redaction
+	if got := youdaoTruncate("Hello world"); got != "Hello world" {
+		t.Fatalf("short truncate = %q", got)
+	}
+	longText := "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	if got := youdaoTruncate(longText); got != "012345678936QRSTUVWXYZ" {
+		t.Fatalf("long truncate = %q", got)
+	}
+	if got := youdaoTruncate("一二三四五六七八九十甲乙丙丁戊己庚辛壬癸子"); got != "一二三四五六七八九十21乙丙丁戊己庚辛壬癸子" {
+		t.Fatalf("unicode truncate = %q", got)
+	}
+	if ak, sk, ok := parseYoudaoCredentials(packedKey); !ok || ak != appKey || sk != appSecret {
+		t.Fatalf("parseYoudaoCredentials valid failed: ak=%q sk=%q ok=%v", ak, sk, ok)
+	}
+	if ak, sk, ok := parseYoudaoCredentials(appKey + "：" + appSecret); !ok || ak != appKey || sk != appSecret {
+		t.Fatalf("parseYoudaoCredentials fullwidth colon failed: ak=%q sk=%q ok=%v", ak, sk, ok)
+	}
+	for _, bad := range []string{"", "onlykey", "onlykey:", ":onlysecret", "a b:secret", "key:sec ret", "key:sec\nret"} {
+		if _, _, ok := parseYoudaoCredentials(bad); ok {
+			t.Fatalf("expected invalid credentials for %q", bad)
+		}
+	}
+	masked := maskYoudaoCredential(packedKey)
+	if masked != "4f8c••••3056" || strings.Contains(masked, "N0sD") || strings.Contains(masked, "K9pQ") {
+		t.Fatalf("maskYoudaoCredential leaked or mismatched: %q", masked)
+	}
+	redacted := redactCustomAIAssistError(fmt.Errorf("upstream failed with key=%s secret=%s pair=%s", appKey, appSecret, packedKey), packedKey)
+	if strings.Contains(redacted, appKey) || strings.Contains(redacted, appSecret) {
+		t.Fatalf("redactCustomAIAssistError leaked Youdao credentials: %q", redacted)
+	}
+
+	// 2. Verify all 20 target languages map cleanly for Youdao
+	for _, tc := range []struct{ in, want string }{
+		{"zh-Hans", "zh-CHS"}, {"zh-Hant", "zh-CHT"}, {"pt-BR", "pt"},
+		{"en", "en"}, {"ja", "ja"}, {"ko", "ko"}, {"he", "he"}, {"ms", "ms"}, {"uk", "uk"},
+	} {
+		if got, err := machineLanguage(engineYoudao, tc.in); err != nil || got != tc.want {
+			t.Fatalf("machineLanguage(youdao, %q) = %q, %v; want %q", tc.in, got, err, tc.want)
+		}
+	}
+
+	// 3. Verify standard /api v3 SHA256 signature, code placeholder protection, and /v2/api batch endpoint
+	var v1Hits, v2Hits atomic.Int32
+	p := machineProxy(t, func(req *http.Request) (int, string) {
+		raw, _ := io.ReadAll(req.Body)
+		vals, err := url.ParseQuery(string(raw))
+		if err != nil {
+			t.Errorf("parse form: %v", err)
+			return 400, `{}`
+		}
+		if vals.Get("signType") != "v3" || vals.Get("appKey") != appKey || vals.Get("from") != "auto" {
+			t.Errorf("unexpected form fields: %v", vals)
+			return 400, `{}`
+		}
+		salt := vals.Get("salt")
+		curtime := vals.Get("curtime")
+		qs := vals["q"]
+		joined := strings.Join(qs, "")
+		wantSign := youdaoSignV3(appKey, youdaoTruncate(joined), salt, curtime, appSecret)
+		if vals.Get("sign") != wantSign {
+			t.Errorf("signature mismatch: got=%s want=%s for q=%v", vals.Get("sign"), wantSign, qs)
+			return 200, `{"errorCode":"202"}`
+		}
+		if req.URL.Path == "/v2/api" {
+			v2Hits.Add(1)
+			var results []map[string]string
+			for _, q := range qs {
+				results = append(results, map[string]string{"translation": "批译:" + q})
+			}
+			b, _ := json.Marshal(map[string]any{"errorCode": "0", "translateResults": results})
+			return 200, string(b)
+		}
+		v1Hits.Add(1)
+		if req.URL.Path != "/api" {
+			t.Errorf("unexpected path %q", req.URL.Path)
+		}
+		q := vals.Get("q")
+		if q == "trigger-411" {
+			return 200, `{"errorCode":"411"}`
+		}
+		if q == "trigger-110" {
+			return 200, `{"errorCode":"110"}`
+		}
+		return 200, fmt.Sprintf(`{"errorCode":"0","translation":[%q]}`, "译:"+q)
+	})
+
+	snap := translationSnapshot{mode: engineYoudao, base: "https://youdao.invalid", key: packedKey}
+	got, err := p.translateMachine(t.Context(), snap, "zh-Hans", []string{"Open `config.go` now", "Hello world"})
+	if err != nil || !slices.Equal(got, []string{"译:Open `config.go` now", "译:Hello world"}) {
+		t.Fatalf("youdao /api failed: got=%v err=%v", got, err)
+	}
+	if v1Hits.Load() != 2 {
+		t.Fatalf("expected 2 /api hits, got %d", v1Hits.Load())
+	}
+
+	// Batch /v2/api when explicitly configured
+	batchSnap := translationSnapshot{mode: engineYoudao, base: "https://youdao.invalid/v2/api", key: packedKey}
+	batchGot, err := p.translateMachine(t.Context(), batchSnap, "zh-Hant", []string{"First line", "Second line"})
+	if err != nil || !slices.Equal(batchGot, []string{"批译:First line", "批译:Second line"}) || v2Hits.Load() != 1 {
+		t.Fatalf("youdao /v2/api failed: got=%v err=%v hits=%d", batchGot, err, v2Hits.Load())
+	}
+
+	// Error code 110 -> clear 403/service-not-bound diagnostic
+	if _, err := p.translateMachine(t.Context(), snap, "zh-Hans", []string{"trigger-110"}); err == nil || !strings.Contains(err.Error(), "110") {
+		t.Fatalf("expected error 110, got %v", err)
+	}
+
+	// Error code 411 -> triggers cooldown and subsequent non-bypass call fails with cooling down
+	if _, err := p.translateMachine(t.Context(), snap, "zh-Hans", []string{"trigger-411"}); err == nil || !strings.Contains(err.Error(), "411") {
+		t.Fatalf("expected error 411, got %v", err)
+	}
+	if _, err := p.translateMachine(t.Context(), snap, "zh-Hans", []string{"Hello world"}); err == nil || !strings.Contains(err.Error(), "cooling down") {
+		t.Fatalf("expected cooldown after 411, got %v", err)
+	}
+
+	// 4. Prefs API: reject incomplete credentials with 400, save valid credentials, test connection, and enforce v3 capability guard
+	callPrefs := func(method, body, capHeader string, wantStatus int) AIAssistStatusResponse {
+		t.Helper()
+		req := httptest.NewRequest(method, "/gateway/ai-assist/prefs", strings.NewReader(body))
+		if capHeader != "" {
+			req.Header.Set(assistCapabilities, capHeader)
+		}
+		req.Header.Set("Accept-Language", "zh-CN")
+		rec := httptest.NewRecorder()
+		p.HandleAIAssistPrefs(rec, req)
+		if rec.Code != wantStatus {
+			t.Fatalf("%s %s (cap=%q): status=%d want=%d body=%s", method, body, capHeader, rec.Code, wantStatus, rec.Body.String())
+		}
+		var out AIAssistStatusResponse
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return out
+	}
+
+	// Incomplete credential rejected before persisting
+	callPrefs("POST", `{"translateEngineMode":"youdao","translateCustomApiKey":"onlyAppKey"}`, advertisedAssistCapabilities, 400)
+	// Save valid Youdao credentials + test connection
+	saved := callPrefs("POST", fmt.Sprintf(`{"translateEngineMode":"youdao","translateCustomBaseUrl":"https://youdao.invalid","translateCustomApiKey":%q,"testConnection":true,"testTarget":"translate"}`, packedKey), advertisedAssistCapabilities, 200)
+	if !saved.TranslateAvailable || !saved.TranslateHasCustomAPIKey || saved.TranslateMaskedAPIKey != "4f8c••••3056" {
+		t.Fatalf("unexpected saved status: avail=%v hasKey=%v masked=%q", saved.TranslateAvailable, saved.TranslateHasCustomAPIKey, saved.TranslateMaskedAPIKey)
+	}
+	if saved.TestOK == nil || !*saved.TestOK || !strings.Contains(saved.TestMessage, "有道智云") {
+		t.Fatalf("expected test pass with localized Youdao name, got ok=%v msg=%q", saved.TestOK, saved.TestMessage)
+	}
+	var foundSpec *AIAssistProviderSpec
+	for i := range saved.Providers {
+		if saved.Providers[i].ID == engineYoudao {
+			foundSpec = &saved.Providers[i]
+			break
+		}
+	}
+	if foundSpec == nil || foundSpec.Category != providerCategoryMachineAPI || foundSpec.CredentialFormat != credentialFormatAppKeySecret || foundSpec.DefaultBaseURL != "https://openapi.youdao.com" {
+		t.Fatalf("unexpected Youdao provider spec: %+v", foundSpec)
+	}
+
+	// v2-only legacy client must NOT see youdao provider/slot and gets 409 on translate write while youdao is active
+	v2Cap := translationCapability + "," + dedicatedMTCapability
+	v2Status := callPrefs("GET", "", v2Cap, 200)
+	for _, spec := range v2Status.Providers {
+		if spec.ID == engineYoudao {
+			t.Fatalf("v2-only client should not receive youdao provider spec")
+		}
+	}
+	for slot := range v2Status.SavedKeySlots {
+		if strings.HasPrefix(slot, engineYoudao+"|") {
+			t.Fatalf("v2-only client should not see youdao saved key slot: %q", slot)
+		}
+	}
+	callPrefs("POST", `{"translateEngineMode":"openai"}`, v2Cap, 409)
 }

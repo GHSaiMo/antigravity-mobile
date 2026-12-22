@@ -1,5 +1,5 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v231";
+const CACHE_NAME = "antigravity-mobile-v232";
 const ASSETS = [
   "/index.html",
   "/style.css?v=136",
@@ -22,7 +22,7 @@ const ASSETS = [
   "/js/shared/events_bus.js?v=1",
   "/js/shared/turn_outline.js?v=8",
   "/js/shared/revert_sheet.js?v=6",
-  "/js/shared/ai_assist_extras.js?v=8",
+  "/js/shared/ai_assist_extras.js?v=9",
   "/js/shared/share_card.js?v=11",
   "/js/shared/composer_extras.js?v=4",
   "/js/shared/power_ux.js?v=4",
@@ -53,7 +53,7 @@ const ASSETS = [
   "/js/phase4.js?v=14",
   "/js/push_channels.js?v=8",
   "/js/guest_share_host.js?v=3",
-  "/js/init.js?v=105",
+  "/js/init.js?v=106",
   "/favicon.ico?v=4",
   "/icons/favicon-32.png?v=4",
   "/icons/apple-touch-icon.png?v=4",

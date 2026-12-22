@@ -219,6 +219,7 @@ internal fun AIAssistEngineSubpageContent(
     var draftBaseUrl by remember(isTranslationTarget) { mutableStateOf(savedBaseUrl) }
     var draftModel by remember(isTranslationTarget) { mutableStateOf(savedModel) }
     var draftProtocol by remember(isTranslationTarget) { mutableStateOf(savedProtocol) }
+    var draftAppId by remember(isTranslationTarget) { mutableStateOf("") }
     var draftApiKey by remember(isTranslationTarget) { mutableStateOf("") }
     var dirty by remember(isTranslationTarget) { mutableStateOf(false) }
     var showKeyPlaintext by remember { mutableStateOf(false) }
@@ -262,6 +263,7 @@ internal fun AIAssistEngineSubpageContent(
     val usesModel = currentProvider.effectiveUsesModel
     val acceptsApiKey = currentProvider.effectiveAcceptsApiKey
     val requiresApiKey = currentProvider.effectiveRequiresApiKey
+    val usesKeyPairCredentials = currentProvider.usesKeyPairCredentials
     val hasFormFields = usesBaseUrl || usesModel || acceptsApiKey
 
     val currentSlotKey = remember(draftMode, draftBaseUrl, providers, status.savedKeySlots) {
@@ -287,6 +289,7 @@ internal fun AIAssistEngineSubpageContent(
         haptic.light()
         dirty = true
         draftMode = newMode
+        draftAppId = ""
         draftApiKey = ""
         showKeyPlaintext = false
         invalidateRemoteModelsAndFeedback()
@@ -346,6 +349,10 @@ internal fun AIAssistEngineSubpageContent(
                 if (acceptsApiKey) {
                     if (overrideApiKey != null) {
                         put("translateCustomApiKey", overrideApiKey)
+                    } else if (usesKeyPairCredentials) {
+                        val ak = draftAppId.trim()
+                        val sk = draftApiKey.trim()
+                        if (ak.isNotEmpty() && sk.isNotEmpty()) put("translateCustomApiKey", "$ak:$sk")
                     } else {
                         val k = draftApiKey.trim()
                         if (k.isNotEmpty()) put("translateCustomApiKey", k)
@@ -382,7 +389,14 @@ internal fun AIAssistEngineSubpageContent(
         if (isTranslationTarget && currentProvider.isTranslationOnly && !isClearingKey) {
             val missingUrl = usesBaseUrl && currentProvider.defaultBaseUrl.isBlank() && draftBaseUrl.trim().isEmpty()
             val missingModel = usesModel && currentProvider.defaultModel.isBlank() && draftModel.trim().isEmpty()
-            val hasKeyInput = draftApiKey.trim().isNotEmpty()
+            val ak = draftAppId.trim()
+            val sk = draftApiKey.trim()
+            val pairPartialOrInvalid = usesKeyPairCredentials && (
+                (ak.isNotEmpty() != sk.isNotEmpty()) ||
+                    ak.any { it.isWhitespace() || it == ':' || it == '：' } ||
+                    sk.any { it.isWhitespace() }
+            )
+            val hasKeyInput = if (usesKeyPairCredentials) (ak.isNotEmpty() && sk.isNotEmpty() && !pairPartialOrInvalid) else sk.isNotEmpty()
             val missingKey = requiresApiKey && !hasKeyInput &&
                 com.antigravity.mobile.data.service.AIAssistCache.savedMaskedKey(
                     status,
@@ -391,16 +405,42 @@ internal fun AIAssistEngineSubpageContent(
                     isTranslationTarget,
                     useActiveFallback = false
                 ) == null
-            if (missingUrl || missingModel || missingKey) {
+            if (pairPartialOrInvalid || missingUrl || missingModel || missingKey) {
                 feedbackOk = false
                 feedbackLatencyMs = 0L
                 val providerLabel = com.antigravity.mobile.data.service.AIAssistCache.localizedProviderName(currentProvider)
-                val fieldLabel = when {
-                    missingUrl -> "Base URL"
-                    missingModel -> "Model ID"
-                    else -> "API Key"
+                feedbackMsg = if (pairPartialOrInvalid || (usesKeyPairCredentials && missingKey && !missingUrl && !missingModel)) {
+                    val pairErr = t20(
+                        "需要同时填写应用 ID 和应用密钥",
+                        "需要同時填寫應用 ID 與應用密鑰",
+                        "Both App ID and App Secret are required",
+                        "アプリ ID とシークレットの両方が必要です",
+                        "Hem Uygulama Kimliği hem de Gizli Anahtar gereklidir",
+                        "Cần điền cả ID ứng dụng và Khóa bí mật",
+                        "앱 ID와 앱 시크릿이 모두 필요합니다",
+                        "ID do App e Segredo são obrigatórios",
+                        "Требуются ID приложения и секретный ключ",
+                        "Se requieren ID de aplicación y clave secreta",
+                        "App-ID und App-Secret sind erforderlich",
+                        "ID d'application et clé secrète requis",
+                        "ID Aplikasi dan Kunci Rahasia wajib diisi",
+                        "ต้องระบุทั้ง App ID และ App Secret",
+                        "ID app e segreto app sono obbligatori",
+                        "Wymagane są ID aplikacji i klucz tajny",
+                        "يلزم إدخال معرّف التطبيق والمفتاح السري معًا",
+                        "Потрібні ID застосунку та секретний ключ",
+                        "נדרשים מזהה אפליקציה ומפתח סודי יחד",
+                        "ID Aplikasi dan Rahsia Aplikasi diperlukan"
+                    )
+                    "$providerLabel · $pairErr"
+                } else {
+                    val fieldLabel = when {
+                        missingUrl -> "Base URL"
+                        missingModel -> "Model ID"
+                        else -> "API Key"
+                    }
+                    "$providerLabel · $fieldLabel · ${"必填".loc}"
                 }
-                feedbackMsg = "$providerLabel · $fieldLabel · ${"必填".loc}"
                 return
             }
         }
@@ -441,6 +481,7 @@ internal fun AIAssistEngineSubpageContent(
             if (res != null && res.isSuccess) {
                 val updated = res.getOrThrow()
                 com.antigravity.mobile.data.service.AIAssistCache.update(updated)
+                draftAppId = ""
                 draftApiKey = ""
                 dirty = false
                 draftMode = if (isTranslationTarget) {
@@ -861,7 +902,9 @@ internal fun AIAssistEngineSubpageContent(
             else -> ""
         }
         if (providerNoticeText.isNotEmpty()) {
-            val noticeTint = if (draftMode == "builtin" || currentProvider.notice.isNotBlank()) {
+            val noticeTint = if (draftMode == "youdao") {
+                colors.accentIndigo
+            } else if (draftMode == "builtin" || currentProvider.notice.isNotBlank()) {
                 colors.accentOrange
             } else {
                 colors.accentIndigo
@@ -990,6 +1033,7 @@ internal fun AIAssistEngineSubpageContent(
                                         if (draftMode == "openai_mt" && !slotSaved?.protocol.isNullOrBlank()) {
                                             draftProtocol = slotSaved!!.protocol.trim().lowercase(java.util.Locale.ROOT)
                                         }
+                                        draftAppId = ""
                                         draftApiKey = ""
                                         invalidateRemoteModelsAndFeedback()
                                     }
@@ -1042,7 +1086,141 @@ internal fun AIAssistEngineSubpageContent(
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // API Key field + per-origin status badge
+                    // App ID (AppKey) field for dual-credential providers such as Youdao
+                    if (acceptsApiKey && usesKeyPairCredentials) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "${t20("应用 ID (AppKey)", "應用 ID (AppKey)", "App ID (AppKey)", "アプリ ID (AppKey)", "Uygulama Kimliği (AppKey)", "ID ứng dụng (AppKey)", "앱 ID (AppKey)", "ID do App (AppKey)", "ID приложения (AppKey)", "ID de aplicación (AppKey)", "App-ID (AppKey)", "ID d'application (AppKey)", "ID Aplikasi (AppKey)", "App ID (AppKey)", "ID app (AppKey)", "ID aplikacji (AppKey)", "معرّف التطبيق (AppKey)", "ID застосунку (AppKey)", "מזהה אפליקציה (AppKey)", "ID Aplikasi (AppKey)")} · ${"必填".loc}",
+                                    color = colors.textPrimary,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.padding(end = 8.dp)
+                                )
+                                Row(
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (slotSavedMasked != null) {
+                                        Text(
+                                            text = t20("已保存 $slotSavedMasked", "已儲存 $slotSavedMasked", "Saved $slotSavedMasked", "保存済み $slotSavedMasked", "Kayıtlı $slotSavedMasked", "Đã lưu $slotSavedMasked", "저장됨 $slotSavedMasked", "Salva $slotSavedMasked", "Сохранён $slotSavedMasked", "Guardada $slotSavedMasked", "Gespeichert $slotSavedMasked", "Enregistrée $slotSavedMasked", "Tersimpan $slotSavedMasked", "บันทึกแล้ว $slotSavedMasked", "Salvata $slotSavedMasked", "Zapisano $slotSavedMasked", "محفوظ $slotSavedMasked", "Збережено $slotSavedMasked", "נשמר $slotSavedMasked", "Disimpan $slotSavedMasked"),
+                                            color = colors.accentGreen,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Text(
+                                            text = t20("清除", "清除", "Clear", "消去", "Temizle", "Xóa", "지우기", "Limpar", "Очистить", "Borrar", "Löschen", "Effacer", "Hapus", "ล้าง", "Cancella", "Wyczyść", "مسح", "Очистити", "ניקוי", "Kosongkan"),
+                                            color = colors.accentRed,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable(enabled = isPaired && !isBusy) {
+                                                    haptic.light()
+                                                    draftAppId = ""
+                                                    draftApiKey = ""
+                                                    submitEnginePatch(
+                                                        buildEnginePatch(isTest = false, overrideApiKey = ""),
+                                                        isTest = false,
+                                                        isClearingKey = true
+                                                    )
+                                                }
+                                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                        )
+                                    } else {
+                                        Text(
+                                            text = t20("本域未保存", "此網域未儲存", "Not saved for host", "このホストは未保存", "Bu sunucu için kayıtlı değil", "Chưa lưu cho máy chủ này", "이 호스트에 미저장", "Não salva para este host", "Не сохранён для хоста", "No guardada para este host", "Für Host nicht gespeichert", "Non enregistrée pour cet hôte", "Belum tersimpan di host ini", "ยังไม่บันทึกสำหรับโฮสต์นี้", "Non salvata per l'host", "Nie zapisano dla hosta", "غير محفوظ لهذا المضيف", "Не збережено для хоста", "לא נשמר למארח זה", "Tidak disimpan untuk hos ini"),
+                                            color = colors.textMuted,
+                                            fontSize = 11.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(colors.background)
+                                    .border(0.5.dp, colors.border, RoundedCornerShape(9.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (draftAppId.isEmpty()) {
+                                        val appIdHint = if (slotSavedMasked != null) {
+                                            t20(
+                                                "已保存在本机网关，留空仅在同域名复用",
+                                                "已儲存在本機閘道，留空僅於同網域沿用",
+                                                "Saved locally; leave blank for same host",
+                                                "保存済み（同一ホストは空欄で再利用）",
+                                                "Yerel kayıtlı; aynı sunucu için boş bırakın",
+                                                "Đã lưu cục bộ; để trống để dùng lại cùng máy chủ",
+                                                "로컬에 저장됨(동일 호스트는 비워 두면 재사용)",
+                                                "Salva localmente; deixe vazio para o mesmo host",
+                                                "Сохранён локально; оставьте пустым для этого хоста",
+                                                "Guardada localmente; déjalo vacío para el mismo host",
+                                                "Lokal gespeichert; für denselben Host leer lassen",
+                                                "Enregistrée localement ; laisser vide pour le même hôte",
+                                                "Tersimpan lokal; biarkan kosong untuk host yang sama",
+                                                "บันทึกไว้ในเครื่องแล้ว เว้นว่างไว้เพื่อใช้กับโฮสต์เดิม",
+                                                "Salvata in locale; lascia vuoto per lo stesso host",
+                                                "Zapisano lokalnie; pozostaw puste dla tego samego hosta",
+                                                "محفوظ محلياً؛ اتركه فارغاً لنفس المضيف",
+                                                "Збережено локально; залиште порожнім для цього хоста",
+                                                "נשמר מקומית; השאר ריק עבור אותו מארח",
+                                                "Disimpan secara tempatan; biarkan kosong untuk hos yang sama"
+                                            )
+                                        } else {
+                                            t20("例如 0a1b2c3d4e5f6789", "例如 0a1b2c3d4e5f6789", "e.g. 0a1b2c3d4e5f6789", "例: 0a1b2c3d4e5f6789", "örn. 0a1b2c3d4e5f6789", "VD: 0a1b2c3d4e5f6789", "예: 0a1b2c3d4e5f6789", "ex.: 0a1b2c3d4e5f6789", "напр., 0a1b2c3d4e5f6789", "p. ej., 0a1b2c3d4e5f6789", "z. B. 0a1b2c3d4e5f6789", "ex. 0a1b2c3d4e5f6789", "mis. 0a1b2c3d4e5f6789", "เช่น 0a1b2c3d4e5f6789", "es. 0a1b2c3d4e5f6789", "np. 0a1b2c3d4e5f6789", "مثال: 0a1b2c3d4e5f6789", "напр., 0a1b2c3d4e5f6789", "למשל 0a1b2c3d4e5f6789", "cth. 0a1b2c3d4e5f6789")
+                                        }
+                                        Text(
+                                            text = appIdHint,
+                                            color = colors.textMuted,
+                                            fontSize = 13.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                        BasicTextField(
+                                            value = draftAppId,
+                                            onValueChange = {
+                                                dirty = true
+                                                draftAppId = it
+                                                feedbackOk = null
+                                                feedbackMsg = null
+                                            },
+                                            singleLine = true,
+                                            textStyle = TextStyle(
+                                                color = colors.textPrimary,
+                                                fontSize = 13.5.sp,
+                                                fontFamily = FontFamily.Monospace
+                                            ),
+                                            cursorBrush = SolidColor(colors.accentIndigo),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // API Key / AppSecret field + per-origin status badge
                     if (acceptsApiKey) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
@@ -1051,10 +1229,10 @@ internal fun AIAssistEngineSubpageContent(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = if (currentProvider.isTranslationOnly) {
-                                    "API Key · ${if (requiresApiKey) "必填".loc else "选填".loc}"
-                                } else {
-                                    "API Key"
+                                text = when {
+                                    usesKeyPairCredentials -> "${t20("应用密钥 (AppSecret)", "應用密鑰 (AppSecret)", "App Secret (AppSecret)", "アプリシークレット (AppSecret)", "Uygulama Gizli Anahtarı (AppSecret)", "Khóa bí mật (AppSecret)", "앱 시크릿 (AppSecret)", "Segredo do App (AppSecret)", "Секретный ключ (AppSecret)", "Clave secreta (AppSecret)", "App-Secret (AppSecret)", "Clé secrète (AppSecret)", "Kunci Rahasia (AppSecret)", "App Secret (AppSecret)", "Segreto app (AppSecret)", "Klucz tajny (AppSecret)", "المفتاح السري (AppSecret)", "Секретний ключ (AppSecret)", "מפתח סודי (AppSecret)", "Rahsia Aplikasi (AppSecret)")} · ${"必填".loc}"
+                                    currentProvider.isTranslationOnly -> "API Key · ${if (requiresApiKey) "必填".loc else "选填".loc}"
+                                    else -> "API Key"
                                 },
                                 color = colors.textPrimary,
                                 fontSize = 13.5.sp,
@@ -1063,6 +1241,7 @@ internal fun AIAssistEngineSubpageContent(
                                 softWrap = false,
                                 modifier = Modifier.padding(end = 8.dp)
                             )
+                            if (!usesKeyPairCredentials) {
                             Row(
                                 modifier = Modifier.weight(1f, fill = false),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1111,6 +1290,7 @@ internal fun AIAssistEngineSubpageContent(
                                     )
                                 }
                             }
+                            }
                         }
 
                         Row(
@@ -1146,6 +1326,28 @@ internal fun AIAssistEngineSubpageContent(
                                             "Збережено локально; залиште порожнім для цього хоста",
                                             "נשמר מקומית; השאר ריק עבור אותו מארח",
                                             "Disimpan secara tempatan; biarkan kosong untuk hos yang sama"
+                                        )
+                                        usesKeyPairCredentials -> t20(
+                                            "输入应用密钥 (AppSecret)",
+                                            "輸入應用密鑰 (AppSecret)",
+                                            "Enter App Secret (AppSecret)",
+                                            "アプリシークレットを入力 (AppSecret)",
+                                            "Uygulama gizli anahtarını girin",
+                                            "Nhập khóa bí mật (AppSecret)",
+                                            "앱 시크릿 입력 (AppSecret)",
+                                            "Digite o segredo do app",
+                                            "Введите секретный ключ",
+                                            "Ingresa la clave secreta",
+                                            "App-Secret eingeben",
+                                            "Saisir la clé secrète",
+                                            "Masukkan kunci rahasia",
+                                            "กรอก App Secret",
+                                            "Inserisci il segreto app",
+                                            "Wpisz klucz tajny",
+                                            "أدخل المفتاح السري",
+                                            "Введіть секретний ключ",
+                                            "הזינו מפתח סודי",
+                                            "Masukkan rahsia aplikasi"
                                         )
                                         !requiresApiKey -> currentProvider.keyPlaceholder.ifBlank {
                                             t20(

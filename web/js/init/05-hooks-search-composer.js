@@ -458,6 +458,7 @@
     if (newMode === draft.mode) return;
     editEngineDraftWeb();
     draft.mode = newMode;
+    draft.appId = "";
     draft.apiKey = "";
     draft.showKey = false;
     invalidateRemoteModelsWeb();
@@ -474,10 +475,12 @@
       draft.model = spec?.usesModel ? saved?.model || spec.defaultModel || "" : "";
       draft.protocol = newMode === "openai_mt" ? (saved?.protocol || "") : "";
     }
+    const appIdInput = document.getElementById("settings-ai-app-id");
     const keyInput = document.getElementById("settings-ai-api-key");
     const urlInput = document.getElementById("settings-ai-base-url");
     const modelInput = document.getElementById("settings-ai-model-input");
     const protoSelect = document.getElementById("settings-ai-protocol-select");
+    if (appIdInput) appIdInput.value = "";
     if (keyInput) keyInput.value = "";
     if (urlInput) urlInput.value = draft.baseUrl;
     if (modelInput) modelInput.value = draft.model;
@@ -495,6 +498,12 @@
       ? { translateEngineMode: "builtin" }
       : { engineMode: "builtin" };
     submitEnginePatchWeb(patch, false);
+  });
+
+  document.getElementById("settings-ai-app-id")?.addEventListener("input", (e) => {
+    editEngineDraftWeb();
+    aiAssistState.engineDraft.appId = e.target.value || "";
+    renderAIAssistEngineSubpage();
   });
 
   document.getElementById("settings-ai-api-key")?.addEventListener("input", (e) => {
@@ -559,9 +568,12 @@
   function buildEngineSavePatchWeb(withTest) {
     const draft = aiAssistState.engineDraft;
     const isTr = draft.target === "translate";
-    const k = String(draft.apiKey || "").trim();
+    const rawSecret = String(draft.apiKey || "").trim();
+    const rawAppId = String(draft.appId || "").trim();
     if (isTr) {
       const spec = engineSpecWeb(draft);
+      const isKeyPair = isKeyPairSpecWeb(spec);
+      const k = isKeyPair ? (rawAppId && rawSecret ? `${rawAppId}:${rawSecret}` : "") : rawSecret;
       const patch = { translateEngineMode: draft.mode === "inherit" ? "" : draft.mode };
       if (spec?.usesBaseUrl) patch.translateCustomBaseUrl = draft.baseUrl.trim();
       if (spec?.usesModel) patch.translateCustomModel = draft.model.trim();
@@ -573,6 +585,7 @@
       }
       return patch;
     }
+    const k = rawSecret;
     const patch = {
       engineMode: draft.mode,
       customBaseUrl: String(draft.baseUrl || "").trim(),

@@ -8,7 +8,7 @@ const read = (file) => readBundledAsset(new URL(file, import.meta.url));
 const web = read("js/init.js");
 const desktop = read("../internal/proxy/desktop_ai_assist.js");
 const header = "X-MGY-AI-Assist-Capabilities";
-const capability = "translation-providers-v1,translation-providers-v2";
+const capability = "translation-providers-v1,translation-providers-v2,translation-providers-v3";
 
 function section(script, from, until) {
   const start = script.indexOf(from);
@@ -58,9 +58,10 @@ const providers = [
   { id: "deepl", name: "DeepL", defaultBaseUrl: "https://api.deepl.com", category: "machine_api" },
   { id: "deeplx", name: "DeepLX", category: "machine_api" },
   { id: "libretranslate", name: "LibreTranslate", defaultBaseUrl: "https://libretranslate.com", category: "machine_api" },
+  { id: "youdao", name: "Youdao Translate", defaultBaseUrl: "https://openapi.youdao.com", category: "machine_api", credentialFormat: "app_key_secret" },
 ].map((spec, index) => ({
   ...spec, translationOnly: true, usesBaseUrl: index >= 2, acceptsApiKey: index >= 2,
-  usesModel: false, requiresApiKey: index === 2, supportsModelFetch: true,
+  usesModel: false, requiresApiKey: index === 2 || index === 5, supportsModelFetch: true,
   recommendedModels: ["ignored"], notice: index < 2 ? "<b>rate limit</b>" : "",
 })).concat([
   {
@@ -233,6 +234,9 @@ function desktopUI(target = "translate", initial = fixture()) {
       protoLabel: "Translation Protocol", protoAuto: "Auto", protoMinimal: "Minimal Prompt",
       protoDirect: "Bare Text (direct_mt)", protoHintAuto: "hint-auto",
       protoHintMinimal: "hint-minimal", protoHintDirect: "hint-direct",
+      appIdLabel: "App ID (AppKey)", appSecretLabel: "App Secret (AppSecret)",
+      appIdPlaceholder: "e.g. 0a1b2c3d4e5f6789", appSecretPlaceholder: "Enter App Secret",
+      pairRequired: "Both App ID and App Secret are required",
     },
     document: { createElement: (tag) => new Element(tag), getElementById: (id) => footer.get(id) },
     scheduleDomScan() {}, effectiveTargetLang: () => "zh", restoreDisabledTranslations() {},
@@ -252,10 +256,10 @@ function desktopUI(target = "translate", initial = fixture()) {
     context.renderEngineCardInto(card, current);
     const [, row, follow, notice, form, actions, feedback] = card.children;
     const select = row.lastElementChild;
-    const [, base, key, model, proto] = form.children;
+    const [, base, appId, key, model, proto] = form.children;
     return {
-      context, state, select, follow, notice, base, key, model, proto, actions, feedback, requests, footer, render,
-      baseInput: base.lastElementChild, keyInput: key.children[1], modelInput: model.children[1],
+      context, state, select, follow, notice, base, appId, key, model, proto, actions, feedback, requests, footer, render,
+      baseInput: base.lastElementChild, appIdInput: appId.children[1], keyInput: key.children[1], modelInput: model.children[1],
       protoSelect: proto ? proto.children[1] : null,
       change: (mode) => select.emit("change", mode),
       clear: () => key.lastElementChild.lastElementChild.emit("click"),
@@ -581,7 +585,7 @@ for (const create of [webUI, desktopUI]) {
       groups.map((g) => g.children.map((o) => o.value)),
       [
         ["bing_translate", "google_translate"],
-        ["deepl", "deeplx", "libretranslate"],
+        ["deepl", "deeplx", "libretranslate", "youdao"],
         ["openai_mt"],
         ["openai", "builtin"],
       ],
@@ -635,5 +639,36 @@ for (const create of [webUI, desktopUI]) {
     assert.equal(isProtoHidden(), true);
     await panel.submit(false);
     assert.equal("translationProtocol" in panel.requests[1], false);
+  });
+
+  test(`${create.name}: Youdao shows dual AppKey/AppSecret inputs, validates partial pairs, and packs credentials`, async () => {
+    const panel = create("translate", fixture());
+    const isAppIdHidden = () => (panel.get ? panel.get("ai-engine-appid-field").hidden : panel.appId.style.display === "none");
+    const appIdEl = panel.get ? panel.get("settings-ai-app-id") : panel.appIdInput;
+    assert.equal(isAppIdHidden(), true);
+    panel.change("youdao");
+    assert.equal(isAppIdHidden(), false);
+    assert.equal(panel.baseInput.value, "https://openapi.youdao.com");
+    // Missing both blocks save
+    await panel.submit(false);
+    assert.equal(panel.requests.length, 0);
+    assert.match(panel.feedback.textContent, /(应用 ID|App ID)/);
+    // Partial (only AppKey) blocks save
+    appIdEl.emit("input", "4f8c1d9e2a7b3056");
+    await panel.submit(false);
+    assert.equal(panel.requests.length, 0);
+    // Both filled packs into appKey:appSecret
+    panel.keyInput.emit("input", "K9pQx7mR2vL8nT4w");
+    await panel.submit(true);
+    assert.deepEqual(panel.requests[0], {
+      translateEngineMode: "youdao",
+      translateCustomBaseUrl: "https://openapi.youdao.com",
+      translateCustomApiKey: "4f8c1d9e2a7b3056:K9pQx7mR2vL8nT4w",
+      testConnection: true,
+      testTarget: "translate",
+    });
+    // Switching away hides AppKey input
+    panel.change("deepl");
+    assert.equal(isAppIdHidden(), true);
   });
 }

@@ -112,6 +112,11 @@
     required: pick20D("必填", "必填", "Required", "必須", "Zorunlu", "Bắt buộc", "필수", "Obrigatório", "Обязательно", "Obligatorio", "Erforderlich", "Obligatoire", "Wajib", "จำเป็น", "Obbligatorio", "Wymagane", "مطلوب", "Обов’язково", "חובה", "Wajib"),
     saveTest: pick20D("保存并测试", "儲存並測試", "Save & Test", "保存してテスト", "Kaydet ve test et", "Lưu và kiểm tra", "저장 및 테스트", "Salvar e testar", "Сохранить и проверить", "Guardar y probar", "Speichern und testen", "Enregistrer et tester", "Simpan dan uji", "บันทึกและทดสอบ", "Salva e prova", "Zapisz i przetestuj", "حفظ واختبار", "Зберегти й перевірити", "שמירה ובדיקה", "Simpan dan uji"),
     mtDeepL: pick20D("Base URL 留空时，密钥以 :fx 结尾使用 Free，否则使用 Pro。", "Base URL 留空時，金鑰以 :fx 結尾使用 Free，否則使用 Pro。", "Leave Base URL blank to use Free for keys ending in :fx and Pro otherwise.", "Base URL が空の場合、キーの末尾が :fx なら Free、それ以外は Pro を使用します。", "Base URL boşsa :fx ile biten anahtarlar için Free, diğerleri için Pro kullanılır.", "Nếu để trống Base URL, khóa kết thúc bằng :fx dùng Free, các khóa khác dùng Pro.", "Base URL을 비워 두면 :fx로 끝나는 키는 Free, 나머지는 Pro를 사용합니다.", "Com Base URL em branco, chaves terminadas em :fx usam Free e as demais usam Pro.", "Если Base URL пуст, для ключей с окончанием :fx используется Free, для остальных — Pro.", "Si Base URL está vacía, las claves que terminan en :fx usan Free y las demás, Pro.", "Bei leerer Base URL gilt Free für Schlüssel mit der Endung :fx, sonst Pro.", "Si Base URL est vide, les clés finissant par :fx utilisent Free, les autres Pro.", "Jika Base URL kosong, kunci berakhiran :fx memakai Free, lainnya Pro.", "หากเว้น Base URL ว่างไว้ คีย์ที่ลงท้ายด้วย :fx จะใช้ Free ส่วนคีย์อื่นจะใช้ Pro", "Se Base URL è vuoto, le chiavi che terminano in :fx usano Free, le altre Pro.", "Gdy pole Base URL jest puste, klucze z końcówką :fx używają Free, pozostałe Pro.", "عند ترك Base URL فارغًا، تُستخدم Free للمفاتيح المنتهية بـ ‎:fx وPro لغيرها.", "Якщо Base URL порожня, для ключів із закінченням :fx використовується Free, для решти — Pro.", "כששדה Base URL ריק, מפתחות שמסתיימים ב־‎:fx משתמשים ב־Free והשאר ב־Pro.", "Jika Base URL kosong, kunci berakhir dengan :fx menggunakan Free, yang lain menggunakan Pro."),
+    appIdLabel: pick20D("应用 ID (AppKey)", "應用 ID (AppKey)", "App ID (AppKey)", "アプリ ID (AppKey)", "Uygulama Kimliği (AppKey)", "ID ứng dụng (AppKey)", "앱 ID (AppKey)", "ID do App (AppKey)", "ID приложения (AppKey)", "ID de aplicación (AppKey)", "App-ID (AppKey)", "ID d'application (AppKey)", "ID Aplikasi (AppKey)", "App ID (AppKey)", "ID app (AppKey)", "ID aplikacji (AppKey)", "معرّف التطبيق (AppKey)", "ID застосунку (AppKey)", "מזהה אפליקציה (AppKey)", "ID Aplikasi (AppKey)"),
+    appSecretLabel: pick20D("应用密钥 (AppSecret)", "應用密鑰 (AppSecret)", "App Secret (AppSecret)", "アプリシークレット (AppSecret)", "Uygulama Gizli Anahtarı (AppSecret)", "Khóa bí mật (AppSecret)", "앱 시크릿 (AppSecret)", "Segredo do App (AppSecret)", "Секретный ключ (AppSecret)", "Clave secreta (AppSecret)", "App-Secret (AppSecret)", "Clé secrète (AppSecret)", "Kunci Rahasia (AppSecret)", "App Secret (AppSecret)", "Segreto app (AppSecret)", "Klucz tajny (AppSecret)", "المفتاح السري (AppSecret)", "Секретний ключ (AppSecret)", "מפתח סודי (AppSecret)", "Rahsia Aplikasi (AppSecret)"),
+    appIdPlaceholder: pick20D("例如 0a1b2c3d4e5f6789", "例如 0a1b2c3d4e5f6789", "e.g. 0a1b2c3d4e5f6789", "例: 0a1b2c3d4e5f6789", "örn. 0a1b2c3d4e5f6789", "VD: 0a1b2c3d4e5f6789", "예: 0a1b2c3d4e5f6789", "ex.: 0a1b2c3d4e5f6789", "напр., 0a1b2c3d4e5f6789", "p. ej., 0a1b2c3d4e5f6789", "z. B. 0a1b2c3d4e5f6789", "ex. 0a1b2c3d4e5f6789", "mis. 0a1b2c3d4e5f6789", "เช่น 0a1b2c3d4e5f6789", "es. 0a1b2c3d4e5f6789", "np. 0a1b2c3d4e5f6789", "مثال: 0a1b2c3d4e5f6789", "напр., 0a1b2c3d4e5f6789", "למשל 0a1b2c3d4e5f6789", "cth. 0a1b2c3d4e5f6789"),
+    appSecretPlaceholder: pick20D("输入应用密钥 (AppSecret)", "輸入應用密鑰 (AppSecret)", "Enter App Secret (AppSecret)", "アプリシークレットを入力 (AppSecret)", "Uygulama gizli anahtarını girin", "Nhập khóa bí mật (AppSecret)", "앱 시크릿 입력 (AppSecret)", "Digite o segredo do app", "Введите секретный ключ", "Ingresa la clave secreta", "App-Secret eingeben", "Saisir la clé secrète", "Masukkan kunci rahasia", "กรอก App Secret", "Inserisci il segreto app", "Wpisz klucz tajny", "أدخل المفتاح السري", "Введіть секретний ключ", "הזינו מפתח סודי", "Masukkan rahsia aplikasi"),
+    pairRequired: pick20D("需要同时填写应用 ID 和应用密钥", "需要同時填寫應用 ID 與應用密鑰", "Both App ID and App Secret are required", "アプリ ID とシークレットの両方が必要です", "Hem Uygulama Kimliği hem de Gizli Anahtar gereklidir", "Cần điền cả ID ứng dụng và Khóa bí mật", "앱 ID와 앱 시크릿이 모두 필요합니다", "ID do App e Segredo são obrigatórios", "Требуются ID приложения и секретный ключ", "Se requieren ID de aplicación y clave secreta", "App-ID und App-Secret sind erforderlich", "ID d'application et clé secrète requis", "ID Aplikasi dan Kunci Rahasia wajib diisi", "ต้องระบุทั้ง App ID และ App Secret", "ID app e segreto app sono obbligatori", "Wymagane są ID aplikacji i klucz tajny", "يلزم إدخال معرّف التطبيق والمفتاح السري معًا", "Потрібні ID застосунку та секретний ключ", "נדרשים מזהה אפליקציה ומפתח סודי יחד", "ID Aplikasi dan Rahsia Aplikasi diperlukan"),
     secAssist: pick20D("智能辅助功能", "智慧輔助功能", "AI Assist Capabilities", "AI アシスト機能", "AI Yardım Özellikleri", "Tính năng Trợ lý AI", "AI 어시스트 기능", "Recursos do Assistente de IA", "Функции ИИ-ассистента", "Funciones del asistente IA", "KI-Assistent-Funktionen", "Fonctions de l'assistant IA", "Fitur Asisten AI", "ความสามารถผู้ช่วย AI", "Funzioni Assistente AI", "Funkcje Asystenta AI", "قدرات مساعد AI", "Функції ШІ-помічника", "יכולות עוזר AI", "Keupayaan Pembantu AI"),
     acTitle: pick20D("自动压缩上下文", "自動壓縮上下文", "Auto-Compact Context", "コンテキスト自動圧縮", "Otomatik Bağlam Sıkıştırma", "Tự động nén ngữ cảnh", "컨텍스트 자동 압축", "Auto-compactar contexto", "Автосжатие контекста", "Autocompactar contexto", "Kontext automatisch komprimieren", "Compression auto du contexte", "Padatkan konteks otomatis", "บีบอัดบริบทอัตโนมัติ", "Compattazione automatica contesto", "Autokompaktacja kontekstu", "ضغط السياق تلقائيًا", "Автостискання контексту", "דחיסת הקשר אוטומטית", "Pemadatan konteks automatik"),
     acSub: pick20D("上下文达阈值或闲置缓存冷却后自动提醒或压缩，共享下方项目范围", "上下文達閾值或閒置快取冷卻後自動提醒或壓縮，共享下方專案範圍", "Notify or compact automatically on high context or cold-cache idle; shares Rehydrate project scope", "しきい値到達やアイドル冷却時に通知または自動圧縮（プロジェクト範囲は復元と共有）", "Yüksek bağlamda veya boşta soğuk önbellekte uyarır/sıkıştırır; proje kapsamını paylaşır", "Nhắc hoặc nén tự động khi đạt ngưỡng hay cache nguội; dùng chung phạm vi dự án", "임계값 도달 또는 유휴 캐시 만료 시 알림/자동 압축(프로젝트 범위 공유)", "Notifica ou compacta automaticamente no limite ou cache frio; compartilha escopo", "Уведомляет или сжимает при пороге или остывании кэша; общий список проектов", "Notifica o compacta al alcanzar el umbral o en inactividad; comparte alcance de proyectos", "Benachrichtigt oder komprimiert bei Schwellenwert/Leerlauf; teilt Projektbereich", "Notifie ou compacte automatiquement au seuil ou au repos ; partage la portée", "Beri tahu atau padatkan otomatis saat ambang/diam; berbagi cakupan proyek", "แจ้งเตือนหรือบีบอัดอัตโนมัติเมื่อถึงเกณฑ์หรือแคชเย็น ใช้ขอบเขตโปรเจกต์ร่วมกัน", "Avvisa o compatta automaticamente a soglia o inattività; condivide ambito progetti", "Powiadamia lub kompaktuje po progu lub bezczynności; współdzieli zakres projektów", "ينبّه أو يضغط تلقائيًا عند الحد أو الخمول البارد؛ يشارك نطاق المشاريع", "Сповіщає або стискає за порогом чи в простої; спільний обсяг проєктів", "מתריע או דוחס אוטומטית בסף או בחוסר פעילות; חולק טווח פרויקטים", "Maklumkan atau padatkan automatik pada ambang atau melahu; kongsi skop projek"),
@@ -999,6 +1004,11 @@
     baseInput.className = "mgy-ai-input";
     baseInput.dir = "ltr";
     baseInput.value = isTr ? (state.prefs.translateCustomBaseUrl || "") : (state.prefs.customBaseUrl || "");
+    const appIdInput = document.createElement("input");
+    appIdInput.className = "mgy-ai-input";
+    appIdInput.dir = "ltr";
+    appIdInput.type = "text";
+    appIdInput.autocomplete = "off";
     const keyInput = document.createElement("input");
     keyInput.className = "mgy-ai-input";
     keyInput.dir = "ltr";
@@ -1043,6 +1053,10 @@
 
     function currentSpec() {
       return providers.find((p) => p.id === provSel.value);
+    }
+
+    function isKeyPairSpec(sp) {
+      return Boolean(sp && (sp.credentialFormat === "app_key_secret" || sp.id === "youdao"));
     }
 
     function originSlotKeyFor(modeId, rawUrl, useActiveFallback = true) {
@@ -1204,14 +1218,19 @@
       builtinNoticeBox.style.display = builtinNoticeBox.textContent ? "block" : "none";
       const isNonCustom = !spec || spec.id === "builtin" || spec.id === "inherit";
       const isOpenAIMT = !!(isTr && spec.id === "openai_mt");
+      const isKeyPair = isKeyPairSpec(spec);
       customWrap.style.display = spec.usesModel || spec.usesBaseUrl || spec.acceptsApiKey ? "flex" : "none";
       baseGroup.style.display = spec.usesBaseUrl ? "block" : "none";
+      appIdGroup.style.display = spec.acceptsApiKey && isKeyPair ? "block" : "none";
       keyGroup.style.display = spec.acceptsApiKey ? "block" : "none";
       modelGroup.style.display = spec.usesModel ? "block" : "none";
       protoGroup.style.display = isOpenAIMT ? "block" : "none";
       fetchBtn.style.display = spec.usesModel && spec.supportsModelFetch !== false ? "" : "none";
       baseGroup.firstElementChild.textContent = L.baseUrl + (spec.translationOnly && spec.usesBaseUrl && !spec.defaultBaseUrl ? " · " + L2.required : "");
-      keyGroup.firstElementChild.textContent = L.apiKey + (spec.translationOnly ? " · " + (spec.requiresApiKey ? L2.required : L2.mtOptional) : "");
+      appIdGroup.firstElementChild.textContent = `${L2.appIdLabel} · ${L2.required}`;
+      keyGroup.firstElementChild.textContent = isKeyPair
+        ? `${L2.appSecretLabel} · ${L2.required}`
+        : L.apiKey + (spec.translationOnly ? " · " + (spec.requiresApiKey ? L2.required : L2.mtOptional) : "");
       modelHdr.firstElementChild.textContent = L.modelId + (isOpenAIMT ? " · " + L2.required : "");
       if (fromProviderChange) {
         const saved = savedProfileFor(spec.id);
@@ -1219,6 +1238,7 @@
         modelInput.value = spec.usesModel ? saved?.model || spec.defaultModel || "" : "";
         const sp = isOpenAIMT ? String(saved?.protocol || "").trim().toLowerCase() : "";
         protoSel.value = (sp === "minimal_prompt" || sp === "direct_mt") ? sp : "";
+        appIdInput.value = "";
         keyInput.value = "";
         pendingClearKey = null;
         remoteModelsWrap.textContent = "";
@@ -1227,7 +1247,10 @@
       if (isNonCustom) return;
       baseInput.placeholder = spec.id === "deepl" ? "Free / Pro" : spec.defaultBaseUrl || "";
       const savedMasked = spec.acceptsApiKey && !pendingClearKey ? currentSavedMaskedKey(spec) : "";
-      keyInput.placeholder = savedMasked ? (L.apiKeySaved + savedMasked) : (spec.keyPlaceholder || "API Key");
+      appIdInput.placeholder = savedMasked ? (L.apiKeySaved + savedMasked) : L2.appIdPlaceholder;
+      keyInput.placeholder = savedMasked
+        ? (L.apiKeySaved + savedMasked)
+        : (isKeyPair ? L2.appSecretPlaceholder : (spec.keyPlaceholder || "API Key"));
       modelInput.placeholder = spec.defaultModel || "";
 
       presetsWrap.textContent = "";
@@ -1278,6 +1301,7 @@
         clr.addEventListener("click", () => {
           editDraft();
           pendingClearKey = { target, provider: spec.id, origin: originSlotKeyFor(spec.id, baseInput.value) };
+          appIdInput.value = "";
           keyInput.value = "";
           syncCustomFields(false);
         });
@@ -1313,11 +1337,23 @@
     baseGroup.innerHTML = `<div class="mgy-ai-sub" style="margin-bottom:4px;">${escHtml(L.baseUrl)}</div>`;
     baseGroup.appendChild(baseInput);
 
+    const appIdGroup = document.createElement("div");
+    appIdGroup.style.display = "none";
+    appIdGroup.innerHTML = `<div class="mgy-ai-sub" style="margin-bottom:4px;">${escHtml(L2.appIdLabel)}</div>`;
+    appIdGroup.appendChild(appIdInput);
+
     const keyGroup = document.createElement("div");
     keyGroup.innerHTML = `<div class="mgy-ai-sub" style="margin-bottom:4px;">${escHtml(L.apiKey)}</div>`;
     keyGroup.appendChild(keyInput);
     keyGroup.appendChild(keyInfoRow);
 
+    appIdInput.addEventListener("input", () => {
+      editDraft();
+      if (pendingClearKey) {
+        pendingClearKey = null;
+        syncCustomFields(false);
+      }
+    });
     keyInput.addEventListener("input", () => {
       editDraft();
       if (pendingClearKey) {
@@ -1421,6 +1457,7 @@
 
     customWrap.appendChild(presetsWrap);
     customWrap.appendChild(baseGroup);
+    customWrap.appendChild(appIdGroup);
     customWrap.appendChild(keyGroup);
     customWrap.appendChild(modelGroup);
     customWrap.appendChild(protoGroup);
@@ -1455,7 +1492,16 @@
       const spec = currentSpec();
       const mode = spec.id;
       const base = baseInput.value.trim();
-      const key = keyInput.value.trim();
+      const isKeyPair = isKeyPairSpec(spec);
+      const rawAppId = appIdInput.value.trim();
+      const rawSecret = keyInput.value.trim();
+      let key = rawSecret;
+      if (isKeyPair) {
+        if ((rawAppId && !rawSecret) || (!rawAppId && rawSecret) || (rawAppId && /[\s:：]/.test(rawAppId)) || (rawSecret && /\s/.test(rawSecret))) {
+          throw new Error(`${spec.name} · ${L2.pairRequired}`);
+        }
+        key = rawAppId && rawSecret ? `${rawAppId}:${rawSecret}` : "";
+      }
       // 空地址不表示换槽。提交时按网关即将使用的槽位再核对一次。
       const clear = !key && pendingClearKey && pendingClearKey.target === target &&
         pendingClearKey.provider === mode && pendingClearKey.origin &&
@@ -1469,7 +1515,7 @@
           throw new Error(`${spec.name} · Model ID · ${L2.required}`);
         }
         if (spec.translationOnly && spec.requiresApiKey && !key && (clear ? test : !currentSavedMaskedKey(spec, false))) {
-          throw new Error(`${spec.name} · API Key · ${L2.required}`);
+          throw new Error(isKeyPair ? `${spec.name} · ${L2.pairRequired}` : `${spec.name} · API Key · ${L2.required}`);
         }
         const patch = { translateEngineMode: mode === "inherit" ? "" : mode };
         if (spec.usesBaseUrl) patch.translateCustomBaseUrl = base;
@@ -1510,6 +1556,7 @@
           activeLabel.textContent = effectiveEngineDisplayLabel(isTr);
           if (draftVersion === submittedVersion) {
             pendingClearKey = null;
+            appIdInput.value = "";
             keyInput.value = "";
             if (isTr) baseInput.value = state.prefs.translateCustomBaseUrl || "";
           }

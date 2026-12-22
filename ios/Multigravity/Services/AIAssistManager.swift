@@ -76,7 +76,7 @@ public final class AIAssistManager {
     static let stepDetailFailBackoffSeconds: TimeInterval = 300.0
 
     static let capabilitiesHeaderName = "X-MGY-AI-Assist-Capabilities"
-    static let capabilitiesHeaderValue = "translation-providers-v1,translation-providers-v2"
+    static let capabilitiesHeaderValue = "translation-providers-v1,translation-providers-v2,translation-providers-v3"
 
     private init() {}
 
@@ -110,7 +110,7 @@ public final class AIAssistManager {
         let customModel = (prefs.translateCustomModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if let spec = providers.first(where: { $0.id.lowercased() == rawMode }), spec.isTranslationOnly {
             let baseName: String = {
-                if mode == .openaiMT {
+                if mode == .openaiMT || mode == .youdao {
                     return mode.displayTitle
                 }
                 let trimmed = spec.name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -413,11 +413,11 @@ public final class AIAssistManager {
         let usesModel = isCustomLLM || mode == .openaiMT
         let usesBaseUrl = isCustomLLM || (mode.isTranslationOnly && !mode.isFreeMachine)
         let acceptsApiKey = usesBaseUrl
-        let requiresApiKey = isCustomLLM || mode == .deepl
+        let requiresApiKey = isCustomLLM || mode == .deepl || mode == .youdao
         let category: String = {
             switch mode {
             case .bingTranslate, .googleTranslate: return "machine_free"
-            case .deepl, .deeplx, .libretranslate: return "machine_api"
+            case .deepl, .deeplx, .libretranslate, .youdao: return "machine_api"
             case .openaiMT: return "dedicated_mt"
             case .openai, .gemini, .anthropic, .builtin: return "llm"
             }
@@ -429,6 +429,7 @@ public final class AIAssistManager {
             case .openai, .openaiMT: return "sk-..."
             case .deepl: return "xxxx-xxxx:fx"
             case .deeplx, .libretranslate: return "token / key"
+            case .youdao: return "AppKey:AppSecret"
             case .builtin, .bingTranslate, .googleTranslate: return ""
             }
         }()
@@ -438,6 +439,7 @@ public final class AIAssistManager {
             defaultBaseUrl: mode.defaultBaseURLPlaceholder,
             defaultModel: mode.defaultModelPlaceholder,
             keyPlaceholder: keyPlaceholder,
+            credentialFormat: mode == .youdao ? "app_key_secret" : nil,
             recommendedModels: isCustomLLM ? [mode.defaultModelPlaceholder] : [],
             endpointPresets: nil,
             supportsModelFetch: usesModel,

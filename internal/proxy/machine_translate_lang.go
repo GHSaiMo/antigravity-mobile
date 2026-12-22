@@ -14,7 +14,10 @@ const (
 	engineDeepL    = "deepl"
 	engineDeepLX   = "deeplx"
 	engineLibre    = "libretranslate"
+	engineYoudao   = "youdao"
 	engineOpenAIMT = "openai_mt"
+
+	credentialFormatAppKeySecret = "app_key_secret"
 
 	translationProtocolAuto          = ""
 	translationProtocolMinimalPrompt = "minimal_prompt"
@@ -33,6 +36,7 @@ var machineNames = map[string]string{
 	engineDeepL:    "DeepL",
 	engineDeepLX:   "DeepLX",
 	engineLibre:    "LibreTranslate",
+	engineYoudao:   "Youdao Translate",
 	engineOpenAIMT: "OpenAI-Compatible MT",
 }
 
@@ -40,8 +44,76 @@ var errMachineLLM = errors.New("machine translation cannot run language model re
 
 func isMachineMode(mode string) bool    { return machineNames[mode] != "" }
 func isFreeMachine(mode string) bool    { return mode == engineBing || mode == engineGoogle }
+func isYoudaoMode(mode string) bool     { return mode == engineYoudao }
 func isOpenAIMTMode(mode string) bool   { return mode == engineOpenAIMT }
 func machineUsesModel(mode string) bool { return mode == engineOpenAIMT }
+
+// parseYoudaoCredentials parses the packed "<appKey>:<appSecret>" credential stored in the
+// per-origin secret slot. Both parts must be non-empty and free of whitespace or control chars.
+func parseYoudaoCredentials(raw string) (appKey, appSecret string, ok bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", "", false
+	}
+	left, right, found := strings.Cut(trimmed, ":")
+	if !found {
+		left, right, found = strings.Cut(trimmed, "：")
+	}
+	if !found {
+		return "", "", false
+	}
+	appKey = strings.TrimSpace(left)
+	appSecret = strings.TrimSpace(right)
+	if appKey == "" || appSecret == "" {
+		return "", "", false
+	}
+	if strings.ContainsAny(appKey, " \t\r\n:：") || strings.ContainsAny(appSecret, " \t\r\n") {
+		return "", "", false
+	}
+	return appKey, appSecret, true
+}
+
+// maskYoudaoCredential returns a masked preview of AppKey only, never exposing any character of AppSecret.
+func maskYoudaoCredential(raw string) string {
+	appKey, _, ok := parseYoudaoCredentials(raw)
+	if !ok {
+		return maskSecretAPIKey(raw)
+	}
+	runes := []rune(appKey)
+	n := len(runes)
+	if n <= 4 {
+		return "••••••••"
+	}
+	if n <= 8 {
+		return string(runes[:2]) + "••••" + string(runes[n-2:])
+	}
+	return string(runes[:4]) + "••••" + string(runes[n-4:])
+}
+
+func youdaoLocalizedName(lang string) string {
+	return i18n.T20For(lang,
+		"有道智云",
+		"有道智雲",
+		"Youdao Translate",
+		"Youdao 翻訳",
+		"Youdao Çeviri",
+		"Youdao Dịch",
+		"Youdao 번역",
+		"Youdao Tradutor",
+		"Youdao Переводчик",
+		"Traductor Youdao",
+		"Youdao Übersetzer",
+		"Youdao Traduction",
+		"Youdao Terjemahan",
+		"Youdao แปลภาษา",
+		"Youdao Traduttore",
+		"Tłumacz Youdao",
+		"ترجمة Youdao",
+		"Перекладач Youdao",
+		"תרגום Youdao",
+		"Terjemahan Youdao",
+	)
+}
 func hasTranslateProfile(mode string) bool {
 	return isCustomAIAssistMode(mode) || (isMachineMode(mode) && !isFreeMachine(mode))
 }
@@ -108,7 +180,7 @@ func machineProviderCategory(mode string) string {
 		return providerCategoryMachineFree
 	case engineOpenAIMT:
 		return providerCategoryDedicatedMT
-	case engineDeepL, engineDeepLX, engineLibre:
+	case engineDeepL, engineDeepLX, engineLibre, engineYoudao:
 		return providerCategoryMachineAPI
 	default:
 		return providerCategoryLLM
@@ -150,6 +222,43 @@ func machineProvider(mode, lang string) AIAssistProviderSpec {
 				"Примітка: канал спеціалізованого перекладача призначений для OpenAI-сумісних моделей машинного перекладу (HY-MT, Qwen-MT, TranslateGemma тощо) і не використовується для підказок наступного запиту. Блоки коду, URL і заповнювачі захищаються локально перед надсиланням.",
 				"הערה: ערוץ מודל התרגום הייעודי מיועד למודלי תרגום מכונה תואמי OpenAI (כגון HY-MT, Qwen-MT, TranslateGemma או שערי NMT מותאמים) ואינו משמש להצעות המשך. קטעי קוד, כתובות URL וממלאי מקום מוגנים מקומית לפני השליחה.",
 				"Nota: Saluran model terjemahan khusus menyasarkan model terjemahan mesin serasi OpenAI (seperti HY-MT, Qwen-MT, TranslateGemma atau get laluan NMT tersuai) dan tidak digunakan untuk cadangan prom seterusnya. Blok kod, URL dan pemegang tempat dilindungi secara setempat sebelum dihantar.",
+			),
+		}
+	}
+	if mode == engineYoudao {
+		return AIAssistProviderSpec{
+			ID:               mode,
+			Name:             youdaoLocalizedName(lang),
+			Category:         providerCategoryMachineAPI,
+			DefaultBaseURL:   machineBaseURL(mode, "", ""),
+			KeyPlaceholder:   "AppKey:AppSecret",
+			CredentialFormat: credentialFormatAppKeySecret,
+			RequiresAPIKey:   true,
+			TranslationOnly:  new(true),
+			UsesModel:        new(false),
+			UsesBaseURL:      new(true),
+			AcceptsAPIKey:    new(true),
+			Notice: i18n.T20For(lang,
+				"采用有道智云文本翻译 API v3（SHA256 签名），国内直连无需代理；需在有道智云控制台创建应用并绑定「文本翻译」服务。",
+				"採用有道智雲文字翻譯 API v3（SHA256 簽章），中國大陸直連無需代理；需在有道智雲控制台建立應用並綁定「文字翻譯」服務。",
+				"Uses Youdao Cloud Text Translation API v3 (SHA256 signature) with direct low-latency access in Mainland China. Create an app in the Youdao AI console and bind the Text Translation service first.",
+				"Youdao Cloud テキスト翻訳 API v3（SHA256 署名）を使用し、中国本土からプロキシなしで低遅延接続できます。事前に Youdao コンソールでアプリを作成し「テキスト翻訳」サービスを紐付けてください。",
+				"Youdao Cloud Metin Çevirisi API v3 (SHA256 imzalı) kullanır ve Çin anakarasında proxy olmadan doğrudan bağlanır. Önce Youdao konsolunda uygulama oluşturup Metin Çevirisi hizmetini bağlayın.",
+				"Sử dụng API Dịch văn bản Youdao Cloud v3 (chữ ký SHA256), kết nối trực tiếp không cần proxy tại Trung Quốc. Hãy tạo ứng dụng trên bảng điều khiển Youdao và liên kết dịch vụ Dịch văn bản.",
+				"Youdao Cloud 텍스트 번역 API v3(SHA256 서명)를 사용하며 중국 본토에서 프록시 없이 직접 연결됩니다. 먼저 Youdao 콘솔에서 앱을 만들고 텍스트 번역 서비스를 연결하세요.",
+				"Usa a API v3 de Tradução de Texto Youdao Cloud (assinatura SHA256) com acesso direto na China continental. Crie um aplicativo no console Youdao e vincule o serviço de Tradução de Texto.",
+				"Использует API текстового перевода Youdao Cloud v3 (подпись SHA256) с прямым подключением без прокси в Китае. Создайте приложение в консоли Youdao и подключите сервис текстового перевода.",
+				"Usa la API v3 de traducción de texto de Youdao Cloud (firma SHA256) con conexión directa sin proxy en China continental. Crea una app en la consola de Youdao y vincula el servicio de traducción de texto.",
+				"Nutzt die Youdao Cloud Textübersetzungs-API v3 (SHA256-Signatur) mit direkter Verbindung ohne Proxy in Festlandchina. Erstelle zuerst eine App in der Youdao-Konsole und verknüpfe den Textübersetzungsdienst.",
+				"Utilise l'API v3 de traduction de texte Youdao Cloud (signature SHA256) avec accès direct sans proxy en Chine continentale. Créez une application dans la console Youdao et liez le service de traduction de texte.",
+				"Menggunakan API Terjemahan Teks Youdao Cloud v3 (tanda tangan SHA256) dengan koneksi langsung tanpa proksi di Tiongkok daratan. Buat aplikasi di konsol Youdao dan tautkan layanan Terjemahan Teks.",
+				"ใช้ Youdao Cloud Text Translation API v3 (ลายเซ็น SHA256) เชื่อมต่อตรงโดยไม่ต้องใช้พร็อกซีในจีนแผ่นดินใหญ่ โปรดสร้างแอปในคอนโซล Youdao และผูกบริการแปลข้อความก่อน",
+				"Usa l'API v3 di traduzione testo Youdao Cloud (firma SHA256) con accesso diretto senza proxy in Cina continentale. Crea un'app nella console Youdao e associa il servizio di traduzione testo.",
+				"Korzysta z API tłumaczenia tekstu Youdao Cloud v3 (podpis SHA256) z bezpośrednim połączeniem bez proxy w Chinach. Utwórz aplikację w konsoli Youdao i powiąż usługę tłumaczenia tekstu.",
+				"يستخدم واجهة Youdao Cloud لترجمة النصوص v3 (بتوقيع SHA256) باتصال مباشر دون وكيل في الصين. أنشئ تطبيقًا في لوحة تحكم Youdao واربط خدمة ترجمة النصوص أولًا.",
+				"Використовує API текстового перекладу Youdao Cloud v3 (підпис SHA256) із прямим підключенням без проксі в Китаї. Створіть застосунок у консолі Youdao та прив’яжіть сервіс текстового перекладу.",
+				"משתמש ב-Youdao Cloud Text Translation API v3 (חתימת SHA256) עם גישה ישירה ללא פרוקסי בסין. צרו אפליקציה במסוף Youdao וקשרו אליה את שירות תרגום הטקסט.",
+				"Menggunakan API Terjemahan Teks Youdao Cloud v3 (tandatangan SHA256) dengan sambungan terus tanpa proksi di Tanah Besar China. Cipta aplikasi di konsol Youdao dan pautkan perkhidmatan Terjemahan Teks.",
 			),
 		}
 	}
@@ -216,6 +325,8 @@ func machineBaseURL(mode, base, key string) string {
 		return "https://api.deepl.com"
 	case engineLibre:
 		return "https://libretranslate.com"
+	case engineYoudao:
+		return "https://openapi.youdao.com"
 	}
 	return ""
 }
@@ -359,6 +470,15 @@ func machineLanguage(mode, lang string) (string, error) {
 				case "pt-BR":
 					return "pb", nil
 				}
+			case engineYoudao:
+				switch lang {
+				case "zh-Hans":
+					return "zh-CHS", nil
+				case "zh-Hant":
+					return "zh-CHT", nil
+				case "pt-BR":
+					return "pt", nil
+				}
 			}
 			return lang, nil
 		}
@@ -463,6 +583,31 @@ func deepLRequiresAPIKeyError(lang string) string {
 		"Для DeepL потрібен API-ключ.",
 		"DeepL מחייב מפתח API.",
 		"DeepL memerlukan kunci API.",
+	)
+}
+
+func youdaoRequiresCredentialsError(lang string) string {
+	return i18n.T20For(lang,
+		"有道智云需要同时填写应用 ID (AppKey) 和应用密钥 (AppSecret)。",
+		"有道智雲需要同時填寫應用 ID (AppKey) 與應用密鑰 (AppSecret)。",
+		"Youdao Translate requires both App ID (AppKey) and App Secret (AppSecret).",
+		"Youdao 翻訳にはアプリ ID（AppKey）とアプリシークレット（AppSecret）の両方が必要です。",
+		"Youdao Çeviri için hem Uygulama Kimliği (AppKey) hem de Uygulama Gizli Anahtarı (AppSecret) gereklidir.",
+		"Youdao Dịch cần điền cả ID ứng dụng (AppKey) và Khóa bí mật ứng dụng (AppSecret).",
+		"Youdao 번역에는 앱 ID(AppKey)와 앱 시크릿(AppSecret)이 모두 필요합니다.",
+		"Youdao Tradutor requer o ID do aplicativo (AppKey) e o segredo do aplicativo (AppSecret).",
+		"Для Youdao Переводчика требуются и ID приложения (AppKey), и секретный ключ (AppSecret).",
+		"Traductor Youdao requiere tanto el ID de aplicación (AppKey) como la clave secreta (AppSecret).",
+		"Youdao Übersetzer erfordert sowohl die App-ID (AppKey) als auch den App-Secret (AppSecret).",
+		"Youdao Traduction nécessite l'ID d'application (AppKey) et la clé secrète (AppSecret).",
+		"Youdao Terjemahan memerlukan ID Aplikasi (AppKey) dan Kunci Rahasia (AppSecret).",
+		"Youdao แปลภาษาต้องระบุทั้ง App ID (AppKey) และ App Secret (AppSecret)",
+		"Youdao Traduttore richiede sia l'ID app (AppKey) che il segreto app (AppSecret).",
+		"Tłumacz Youdao wymaga zarówno identyfikatora aplikacji (AppKey), jak i klucza tajnego (AppSecret).",
+		"يتطلب Youdao إدخال معرّف التطبيق (AppKey) والمفتاح السري للتطبيق (AppSecret) معًا.",
+		"Для Youdao потрібні й ID застосунку (AppKey), і секретний ключ (AppSecret).",
+		"תרגום Youdao דורש גם מזהה אפליקציה (AppKey) וגם מפתח סודי (AppSecret).",
+		"Terjemahan Youdao memerlukan kedua-dua ID Aplikasi (AppKey) dan Rahsia Aplikasi (AppSecret).",
 	)
 }
 

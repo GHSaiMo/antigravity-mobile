@@ -12,6 +12,7 @@ public enum AIAssistEngineMode: String, CaseIterable, Codable, Equatable, Sendab
     case deepl = "deepl"
     case deeplx = "deeplx"
     case libretranslate = "libretranslate"
+    case youdao = "youdao"
     case openaiMT = "openai_mt"
 
     /// Primary AI Assist engines (excludes translation-only machine engines).
@@ -19,7 +20,7 @@ public enum AIAssistEngineMode: String, CaseIterable, Codable, Equatable, Sendab
 
     public var isTranslationOnly: Bool {
         switch self {
-        case .bingTranslate, .googleTranslate, .deepl, .deeplx, .libretranslate, .openaiMT:
+        case .bingTranslate, .googleTranslate, .deepl, .deeplx, .libretranslate, .youdao, .openaiMT:
             return true
         case .openai, .gemini, .anthropic, .builtin:
             return false
@@ -50,6 +51,8 @@ public enum AIAssistEngineMode: String, CaseIterable, Codable, Equatable, Sendab
             return .deeplx
         case "libretranslate":
             return .libretranslate
+        case "youdao", "youdao_translate":
+            return .youdao
         case "openai_mt", "openai-mt":
             return .openaiMT
         default:
@@ -77,6 +80,8 @@ public enum AIAssistEngineMode: String, CaseIterable, Codable, Equatable, Sendab
             return "DeepLX"
         case .libretranslate:
             return "LibreTranslate"
+        case .youdao:
+            return String(localized: "有道智云")
         case .openaiMT:
             return String(localized: "OpenAI 兼容翻译模型")
         }
@@ -96,6 +101,8 @@ public enum AIAssistEngineMode: String, CaseIterable, Codable, Equatable, Sendab
             return "https://api.deepl.com"
         case .libretranslate:
             return "https://libretranslate.com"
+        case .youdao:
+            return "https://openapi.youdao.com"
         }
     }
 
@@ -109,7 +116,7 @@ public enum AIAssistEngineMode: String, CaseIterable, Codable, Equatable, Sendab
             return "gpt-6-luna"
         case .anthropic:
             return "claude-haiku-5-5"
-        case .bingTranslate, .googleTranslate, .deepl, .deeplx, .libretranslate, .openaiMT:
+        case .bingTranslate, .googleTranslate, .deepl, .deeplx, .libretranslate, .youdao, .openaiMT:
             return ""
         }
     }
@@ -446,6 +453,7 @@ public struct AIAssistProviderSpec: Codable, Equatable, Identifiable, Sendable {
     public let defaultBaseUrl: String?
     public let defaultModel: String?
     public let keyPlaceholder: String?
+    public let credentialFormat: String?
     public let recommendedModels: [String]?
     public let endpointPresets: [AIAssistEndpointPreset]?
     public let supportsModelFetch: Bool?
@@ -463,6 +471,7 @@ public struct AIAssistProviderSpec: Codable, Equatable, Identifiable, Sendable {
         defaultBaseUrl: String?,
         defaultModel: String?,
         keyPlaceholder: String?,
+        credentialFormat: String? = nil,
         recommendedModels: [String]?,
         endpointPresets: [AIAssistEndpointPreset]?,
         supportsModelFetch: Bool?,
@@ -479,6 +488,7 @@ public struct AIAssistProviderSpec: Codable, Equatable, Identifiable, Sendable {
         self.defaultBaseUrl = defaultBaseUrl
         self.defaultModel = defaultModel
         self.keyPlaceholder = keyPlaceholder
+        self.credentialFormat = credentialFormat
         self.recommendedModels = recommendedModels
         self.endpointPresets = endpointPresets
         self.supportsModelFetch = supportsModelFetch
@@ -506,7 +516,7 @@ public struct AIAssistProviderSpec: Codable, Equatable, Identifiable, Sendable {
         switch normalizedID {
         case "bing_translate", "google_translate":
             return "machine_free"
-        case "deepl", "deeplx", "libretranslate":
+        case "deepl", "deeplx", "libretranslate", "youdao", "youdao_translate":
             return "machine_api"
         case "openai_mt", "openai-mt":
             return "dedicated_mt"
@@ -533,6 +543,11 @@ public struct AIAssistProviderSpec: Codable, Equatable, Identifiable, Sendable {
     public var effectiveRequiresApiKey: Bool {
         if let requiresApiKey { return requiresApiKey }
         return effectiveAcceptsApiKey && normalizedID != "deeplx" && normalizedID != "libretranslate" && normalizedID != "openai_mt" && normalizedID != "openai-mt"
+    }
+
+    public var usesKeyPairCredentials: Bool {
+        let fmt = (credentialFormat ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return fmt == "app_key_secret" || normalizedID == "youdao" || normalizedID == "youdao_translate"
     }
 }
 

@@ -465,7 +465,7 @@
     } catch (_) {}
   }
 
-  const aiAssistHeaders = { "X-MGY-AI-Assist-Capabilities": "translation-providers-v1,translation-providers-v2" };
+  const aiAssistHeaders = { "X-MGY-AI-Assist-Capabilities": "translation-providers-v1,translation-providers-v2,translation-providers-v3" };
 
   function applyStatusPayload(data) {
     if (!data || typeof data !== "object") return;

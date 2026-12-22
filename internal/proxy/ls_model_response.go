@@ -881,6 +881,9 @@ func (p *Proxy) activeCustomTranslationConfig() (mode, apiKey, baseURL, modelID,
 			return trMode, secret, baseURL, modelID, displayName, active
 		}
 		active := (trMode != engineDeepL || secret != "") && (trMode != engineDeepLX || baseURL != "")
+		if trMode == engineYoudao {
+			_, _, active = parseYoudaoCredentials(secret)
+		}
 		return trMode, secret, baseURL, "", machineNames[trMode], active
 	}
 	return resolveCustomProviderConfig(trMode, secret, prefs.TranslateCustomBaseURL, prefs.TranslateCustomModel)
@@ -1258,7 +1261,9 @@ func (p *Proxy) TestTranslationConnectionForLang(ctx context.Context, reqHost st
 	if snap.UsesMachineRoute(target) {
 		routed := snap.machineRouteSnapshot(target)
 		info := AIAssistModelInfo{ID: routed.model, Name: machineNames[routed.mode]}
-		if isOpenAIMTMode(routed.mode) {
+		if isYoudaoMode(routed.mode) {
+			info.Name = youdaoLocalizedName(lang)
+		} else if isOpenAIMTMode(routed.mode) {
 			name := openAIMTLocalizedName(lang)
 			if strings.TrimSpace(routed.model) != "" {
 				name = fmt.Sprintf("%s · %s", name, strings.TrimSpace(routed.model))
@@ -1271,6 +1276,11 @@ func (p *Proxy) TestTranslationConnectionForLang(ctx context.Context, reqHost st
 		}
 		if routed.mode == engineDeepL && routed.key == "" {
 			return "", info, errors.New(deepLRequiresAPIKeyError(lang))
+		}
+		if routed.mode == engineYoudao {
+			if _, _, ok := parseYoudaoCredentials(routed.key); !ok {
+				return "", info, errors.New(youdaoRequiresCredentialsError(lang))
+			}
 		}
 		if routed.mode == engineOpenAIMT && base == "" {
 			return "", info, errors.New(openAIMTRequiresBaseURLError(lang))
@@ -1837,14 +1847,28 @@ func truncateHTTPErrorSnippet(raw []byte, apiKey string) string {
 	return string(runes)
 }
 
+func redactSecretString(msg, apiKey string) string {
+	k := strings.TrimSpace(apiKey)
+	if len(k) >= 6 {
+		msg = strings.ReplaceAll(msg, k, "[REDACTED]")
+	}
+	if appKey, appSecret, ok := parseYoudaoCredentials(k); ok {
+		if len(appSecret) >= 4 {
+			msg = strings.ReplaceAll(msg, appSecret, "[REDACTED]")
+		}
+		if len(appKey) >= 4 {
+			msg = strings.ReplaceAll(msg, appKey, "[REDACTED]")
+		}
+	}
+	return msg
+}
+
 func redactCustomAIAssistError(err error, apiKey string) string {
 	if err == nil {
 		return ""
 	}
 	msg := redactSensitiveForAI(err.Error())
-	if k := strings.TrimSpace(apiKey); len(k) >= 6 {
-		msg = strings.ReplaceAll(msg, k, "[REDACTED]")
-	}
+	msg = redactSecretString(msg, apiKey)
 	runes := []rune(msg)
 	if len(runes) > 300 {
 		return string(runes[:300]) + "..."

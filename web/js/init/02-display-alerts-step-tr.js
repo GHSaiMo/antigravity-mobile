@@ -868,6 +868,7 @@
       baseUrl: "",
       model: "",
       protocol: "",
+      appId: "",
       apiKey: "",
       dirty: false,
       showKey: false,

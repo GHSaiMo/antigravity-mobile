@@ -491,13 +491,16 @@
     if (id === "anthropic") {
       return "Anthropic Claude API";
     }
+    if (id === "youdao") {
+      return p4AI("有道智云", "有道智雲", "Youdao Translate", "Youdao 翻訳", "Youdao Çeviri", "Youdao Dịch", "Youdao 번역", "Youdao Tradutor", "Youdao Переводчик", "Traductor Youdao", "Youdao Übersetzer", "Youdao Traduction", "Youdao Terjemahan", "Youdao แปลภาษา", "Youdao Traduttore", "Tłumacz Youdao", "ترجمة Youdao", "Перекладач Youdao", "תרגום Youdao", "Terjemahan Youdao");
+    }
     if (id === "openai_mt") {
       return p4AI("OpenAI 兼容翻译模型", "OpenAI 相容翻譯模型", "OpenAI-Compatible MT", "OpenAI 互換翻訳モデル", "OpenAI Uyumlu Çeviri Modeli", "Mô hình dịch tương thích OpenAI", "OpenAI 호환 번역 모델", "MT compatível com OpenAI", "OpenAI-совместимый переводчик", "MT compatible con OpenAI", "OpenAI-kompatibles Übersetzungsmodell", "MT compatible OpenAI", "MT Kompatibel OpenAI", "โมเดลแปลภาษาเข้ากันได้กับ OpenAI", "MT compatibile OpenAI", "MT zgodny z OpenAI", "نموذج ترجمة متوافق مع OpenAI", "OpenAI-сумісний перекладач", "מודל תרגום תואם OpenAI", "Model Terjemahan Serasi OpenAI");
     }
     return spec?.name || id;
   }
 
-  const aiAssistHeaders = { "X-MGY-AI-Assist-Capabilities": "translation-providers-v1,translation-providers-v2" };
+  const aiAssistHeaders = { "X-MGY-AI-Assist-Capabilities": "translation-providers-v1,translation-providers-v2,translation-providers-v3" };
 
   function getAIAssistProvidersWeb(target = "assist") {
     return allAIAssistProvidersWeb().filter((spec) => target === "translate" || !spec.translationOnly);
@@ -566,6 +569,10 @@
         requiresApiKey: false,
       },
     ].map(normalizeProviderWeb);
+  }
+
+  function isKeyPairSpecWeb(spec) {
+    return Boolean(spec && (spec.credentialFormat === "app_key_secret" || spec.id === "youdao"));
   }
 
   function normalizeProviderWeb(spec) {
