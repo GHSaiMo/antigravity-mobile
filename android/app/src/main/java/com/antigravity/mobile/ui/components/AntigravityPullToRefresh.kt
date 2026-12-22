@@ -59,11 +59,11 @@ import kotlin.math.sqrt
 
 private const val M_ASPECT_RATIO = 1.6370f
 private const val BASE_M_HEIGHT_DP = 22.0f
-private const val TOP_BLEED_DP = 28.0f
+private const val TOP_BLEED_DP = 42.0f
 private const val CONVERGE_DURATION_SEC = 0.54f
 private const val MIN_ACTIVE_DURATION_MS = 880L
-private const val EXIT_DURATION_SEC = 0.36f
-private const val EXIT_HOLD_MS = 295L
+private const val EXIT_DURATION_SEC = 0.62f
+private const val EXIT_HOLD_MS = 225L
 private const val HIDE_FRACTION_THRESHOLD = 0.015f
 
 private enum class AntigravityPullPhase {
@@ -145,56 +145,114 @@ private val RAINBOW_COILS: List<RainbowSpringCoilSpec> = listOf(
 )
 
 private class RainbowSpringPhysicsState {
+    val directLiftDp = FloatArray(RAINBOW_COILS.size)
+    val oscDp = FloatArray(RAINBOW_COILS.size)
+    val oscVelDp = FloatArray(RAINBOW_COILS.size)
     val liftDp = FloatArray(RAINBOW_COILS.size)
     val velDp = FloatArray(RAINBOW_COILS.size)
     val active = BooleanArray(RAINBOW_COILS.size)
     var mainReleaseCenterYDp: Float = 48f
     var bloomExpandDurationSec: Float = 0f
     var bloomTargetSpanDp: Float = 56f
+    var lastRenderedMainYDp: Float = 0f
+    var lastRenderedScaleX: Float = 1f
+    var lastRenderedScaleY: Float = 1f
+    var exitStartLocalYDp: Float = 72f
+    var exitLiftDistanceDp: Float = 54f
+    var exitStartScaleX: Float = 1f
+    var exitStartScaleY: Float = 1f
+    private var hasSyncedPull = false
 
     fun reset() {
         bloomExpandDurationSec = 0f
+        hasSyncedPull = false
+        lastRenderedMainYDp = 0f
+        lastRenderedScaleX = 1f
+        lastRenderedScaleY = 1f
         for (i in liftDp.indices) {
+            directLiftDp[i] = 0f
+            oscDp[i] = 0f
+            oscVelDp[i] = 0f
             liftDp[i] = 0f
             velDp[i] = 0f
             active[i] = false
         }
     }
 
-    fun stepPull(dt: Float, visibleSlotDp: Float, topBleedDp: Float, progress: Float) {
+    fun syncDirectPull(visibleSlotDp: Float, topBleedDp: Float, progress: Float) {
         val mainYDp = computePullMainCenterYDp(visibleSlotDp, topBleedDp, progress)
-        val targetSpanDp = computePullSpringSpanDp(mainYDp, topBleedDp, progress)
-        val substeps = if (dt > 1f / 90f) 2 else 1
-        val subDt = dt / substeps
-        val zeta = 0.56f
+        val targetSpanDp = computePullSpringSpanDp(visibleSlotDp, mainYDp, topBleedDp)
+        val resetOsc = !hasSyncedPull
+        hasSyncedPull = true
 
         for (i in RAINBOW_COILS.indices) {
             val spec = RAINBOW_COILS[i]
-            val k = smoothstep(spec.emergeStart, spec.emergeEnd, progress)
-            val target = targetSpanDp * spec.coilFrac * easeOutCubic(k)
-            if (k > 0.01f) active[i] = true
+            val target = targetSpanDp * spec.coilFrac
+            if (resetOsc) {
+                directLiftDp[i] = target
+                oscDp[i] = 0f
+                oscVelDp[i] = 0f
+            } else {
+                val delta = target - directLiftDp[i]
+                directLiftDp[i] = target
+                val rawOsc = oscDp[i] - delta * (0.14f + spec.coilFrac * 0.10f)
+                val negBound = min(7.0f, target * 0.16f)
+                val posBound = min(9.5f, target * 0.22f)
+                oscDp[i] = rawOsc.coerceIn(-negBound, posBound)
+            }
+            liftDp[i] = max(0f, directLiftDp[i] + oscDp[i])
+            active[i] = target > 0.5f || liftDp[i] > 0.5f
+        }
+    }
 
-            val damping = 2f * zeta * sqrt(spec.pullStiffness)
-            var x = liftDp[i]
-            var v = velDp[i]
+    fun stepPull(dt: Float, visibleSlotDp: Float, topBleedDp: Float, progress: Float) {
+        syncDirectPull(visibleSlotDp, topBleedDp, progress)
+        val substeps = if (dt > 1f / 90f) 2 else 1
+        val subDt = dt / substeps
+        val zeta = 0.46f
+
+        for (i in RAINBOW_COILS.indices) {
+            val spec = RAINBOW_COILS[i]
+            val target = directLiftDp[i]
+            val stiffness = spec.pullStiffness * 2.35f
+            val damping = 2f * zeta * sqrt(stiffness)
+            var o = oscDp[i]
+            var v = oscVelDp[i]
             repeat(substeps) {
-                val a = spec.pullStiffness * (target - x) - damping * v
+                val a = -stiffness * o - damping * v
                 v += a * subDt
-                x += v * subDt
+                o += v * subDt
             }
-            if (x < -4f) {
-                x = -4f
-                if (v < 0f) v *= -0.3f
-            }
-            liftDp[i] = x
-            velDp[i] = v
+            val negBound = min(7.5f, max(0f, target * 0.18f))
+            val posBound = min(10.0f, max(0f, target * 0.24f))
+            o = o.coerceIn(-negBound, posBound)
+            oscDp[i] = o
+            oscVelDp[i] = v
+            liftDp[i] = max(0f, target + o)
+            active[i] = target > 0.4f || abs(o) > 0.15f
+        }
+    }
+
+    fun prepareLiftOff(slotHeightDp: Float, topBleedDp: Float) {
+        val fallbackY = topBleedDp + max(slotHeightDp, 62f) * 0.50f
+        exitStartLocalYDp = if (lastRenderedMainYDp > 1f) lastRenderedMainYDp else fallbackY
+        exitStartScaleX = lastRenderedScaleX
+        exitStartScaleY = lastRenderedScaleY
+        exitLiftDistanceDp = (exitStartLocalYDp - topBleedDp * 0.20f).coerceIn(48f, 64f)
+        hasSyncedPull = false
+        for (i in liftDp.indices) {
+            directLiftDp[i] = 0f
+            oscDp[i] = 0f
+            oscVelDp[i] = 0f
+            liftDp[i] = 0f
+            velDp[i] = 0f
+            active[i] = false
         }
     }
 
     /**
-     * Prepares the release choreography. For quick downward flicks where the 7 coils haven't had
-     * time to unfold yet, injects a crisp bloom-out beat (`~0.16..0.24s`) before elastic rebound.
-     * Returns the inserted bloom duration in seconds.
+     * Prepares the release choreography directly from the live stretched Y-axis spring.
+     * Inserts a short bloom-out beat ONLY if an ultra-shallow rapid flick released before coils opened.
      */
     fun prepareRebound(
         slotHeightDp: Float,
@@ -205,14 +263,26 @@ private class RainbowSpringPhysicsState {
         val mainYDp = computePullMainCenterYDp(slotHeightDp, topBleedDp, progress)
         mainReleaseCenterYDp = mainYDp
 
+        val spanDp = computePullSpringSpanDp(slotHeightDp, mainYDp, topBleedDp)
+        for (i in RAINBOW_COILS.indices) {
+            val direct = spanDp * RAINBOW_COILS[i].coilFrac
+            if (!active[i] || liftDp[i] < direct * 0.78f) {
+                liftDp[i] = direct
+                velDp[i] = 0f
+            } else {
+                velDp[i] = oscVelDp[i] * 0.35f
+            }
+            active[i] = liftDp[i] > 0.5f
+        }
+
         val currentTopLift = liftDp.lastOrNull() ?: 0f
-        val minFullBloomLift = 46f
+        val minFullBloomLift = 44f
         val deficit = ((minFullBloomLift - currentTopLift) / minFullBloomLift).coerceIn(0f, 1f)
 
-        if (!reduceMotion && deficit > 0.14f) {
-            bloomExpandDurationSec = 0.22f + deficit * 0.08f
+        if (!reduceMotion && deficit > 0.18f) {
+            bloomExpandDurationSec = 0.16f + deficit * 0.08f
             val lowMainYDp = topBleedDp + max(BASE_M_HEIGHT_DP * 0.5f + 4f, slotHeightDp - 10f - BASE_M_HEIGHT_DP * 0.5f)
-            bloomTargetSpanDp = min(max(52f, lowMainYDp - (topBleedDp * 0.48f)), 76f)
+            bloomTargetSpanDp = min(max(50f, lowMainYDp - (topBleedDp * 0.42f)), 72f)
             for (i in RAINBOW_COILS.indices) {
                 val spec = RAINBOW_COILS[i]
                 active[i] = true
@@ -222,16 +292,6 @@ private class RainbowSpringPhysicsState {
             }
         } else {
             bloomExpandDurationSec = 0f
-            val spanDp = computePullSpringSpanDp(mainYDp, topBleedDp, progress)
-            for (i in RAINBOW_COILS.indices) {
-                val spec = RAINBOW_COILS[i]
-                val k = smoothstep(spec.emergeStart, spec.emergeEnd, progress)
-                if (!active[i] || liftDp[i] < 1f) {
-                    liftDp[i] = spanDp * spec.coilFrac * easeOutCubic(k)
-                    velDp[i] = 0f
-                }
-                active[i] = k > 0.01f
-            }
         }
         return bloomExpandDurationSec
     }
@@ -287,19 +347,19 @@ private fun computePullMainCenterYDp(visibleSlotDp: Float, topBleedDp: Float, pr
     val reveal = smoothstep(0.05f, 0.28f, progress)
     val mainScale = lerpF(0.84f, 1.0f, reveal)
     val mH = BASE_M_HEIGHT_DP * mainScale
-    // Stay anchored clear above the rising list so retracting pulls glide smoothly UP into the
-    // frosted-glass top feather corridor instead of getting clipped at the bottom.
-    val bottomMargin = min(16f, max(8f, visibleSlotDp * 0.22f))
+    val bottomMargin = min(14f, max(7f, visibleSlotDp * 0.18f))
     return topBleedDp + visibleSlotDp - bottomMargin - mH * 0.5f
 }
 
-private fun computePullSpringSpanDp(mainCenterYDp: Float, topBleedDp: Float, progress: Float): Float {
-    val headroom = max(0f, mainCenterYDp - (topBleedDp * 0.45f + BASE_M_HEIGHT_DP * 0.42f))
-    val rawSpan = headroom * smoothstep(0.04f, 0.84f, progress) * 0.90f
-    return if (rawSpan <= 108f) {
+private fun computePullSpringSpanDp(visibleSlotDp: Float, mainCenterYDp: Float, topBleedDp: Float): Float {
+    val effectiveY = max(0f, visibleSlotDp - 12f)
+    val headroom = max(0f, mainCenterYDp - (topBleedDp * 0.34f + BASE_M_HEIGHT_DP * 0.36f))
+    val onset = smoothstep(0f, 12f, effectiveY)
+    val rawSpan = min(headroom * 0.92f, effectiveY * 0.98f) * onset
+    return if (rawSpan <= 116f) {
         rawSpan
     } else {
-        108f + (1f - exp(-(rawSpan - 108f) / 48f)) * 46f
+        116f + (1f - exp(-(rawSpan - 116f) / 52f)) * 48f
     }
 }
 
@@ -431,6 +491,8 @@ fun AntigravityPullToRefreshBox(
             if (currentIsRefreshing) return@LaunchedEffect
 
             val nowNanos = System.nanoTime()
+            val holdSlotDp = with(density) { max(dampedTranslationPx, 74.dp.toPx()).toDp().value }
+            springPhysics.prepareLiftOff(slotHeightDp = holdSlotDp, topBleedDp = topBleedDp.value)
             phaseStartNanos = nowNanos
             frameNanos = nowNanos
             phase = AntigravityPullPhase.Completing
@@ -453,7 +515,11 @@ fun AntigravityPullToRefreshBox(
                     state.snapTo(0f)
                 }
             }
-            delay(80L)
+            val elapsedExitMs = ((System.nanoTime() - phaseStartNanos).coerceAtLeast(0L)) / 1_000_000L
+            val remainExitMs = ((EXIT_DURATION_SEC * 1000f).toLong() + 30L - elapsedExitMs).coerceAtLeast(0L)
+            if (remainExitMs > 0L) {
+                delay(remainExitMs)
+            }
             if (!currentIsRefreshing && !wasRefreshing && phase == AntigravityPullPhase.Completing) {
                 springPhysics.reset()
                 phase = AntigravityPullPhase.Idle
@@ -545,7 +611,7 @@ fun AntigravityPullToRefreshBox(
                 val indicatorHeightDp = with(density) {
                     max(dampedTranslationPx, if (keepHold) holdPx else 0f).toDp()
                 }
-                if (indicatorHeightDp > 2.dp) {
+                if (indicatorHeightDp > 2.dp || effectivePhase == AntigravityPullPhase.Completing) {
                     AntigravityPullRefreshCanvas(
                         phase = effectivePhase,
                         pullFraction = state.distanceFraction,
@@ -652,23 +718,27 @@ private fun AntigravityPullRefreshCanvas(
                 val mainAlpha = smoothstep(0.05f, 0.22f, p) * collapseAlpha
                 val mainCenterYDp = computePullMainCenterYDp(visibleSlotDp, bleedDp, p)
                 val mainCenterY = mainCenterYDp * dpPx
+                val liveSpanDp = computePullSpringSpanDp(visibleSlotDp, mainCenterYDp, bleedDp)
 
                 val armedBoost = if (p >= 1f) 1.06f else 1f
                 for (i in RAINBOW_COILS.lastIndex downTo 0) {
                     val spec = RAINBOW_COILS[i]
-                    val k = smoothstep(spec.emergeStart, spec.emergeEnd, p)
-                    val liftDp = springPhysics.liftDp[i]
-                    if ((k <= 0.01f && abs(liftDp) <= 0.8f) || liftDp <= -4f) continue
+                    val liftDp = max(0f, liveSpanDp * spec.coilFrac + springPhysics.oscDp[i])
+                    if (liftDp <= 0.8f) continue
                     val py = mainCenterY - liftDp * dpPx
                     if (py <= 2f * dpPx || py >= h - 2f * dpPx) continue
 
+                    val revealK = smoothstep(1.5f, 10.0f + spec.coilFrac * 18.0f, liftDp)
+                    if (revealK <= 0.01f) continue
+
                     val stretchRatio = ((liftDp - spec.coilFrac * 42f) / 95f).coerceIn(0f, 1f)
-                    val s = lerpF(0.98f, spec.scale, easeOutCubic(max(k, (liftDp / 40f).coerceIn(0f, 1f))))
+                    val scaleK = (liftDp / max(12f, spec.coilFrac * 56f)).coerceIn(0f, 1f)
+                    val s = lerpF(0.98f, spec.scale, easeOutCubic(scaleK))
                     val sx = s * (1f - stretchRatio * 0.045f)
                     val sy = s * (1f + stretchRatio * 0.055f)
                     val c = if (isDark) spec.darkColor else spec.lightColor
                     val maxA = (if (isDark) spec.darkAlpha else spec.lightAlpha) * armedBoost
-                    val alpha = (max(k, (liftDp / 18f).coerceIn(0f, 1f)) * maxA).coerceIn(0f, 0.56f) * collapseAlpha
+                    val alpha = (revealK * maxA).coerceIn(0f, 0.56f) * collapseAlpha
                     drawColoredOutline(
                         path = echoPath,
                         center = Offset(centerX, py),
@@ -680,7 +750,10 @@ private fun AntigravityPullRefreshCanvas(
                 }
 
                 if (mainAlpha > 0.01f) {
-                    val topEdgeFrost = 1f - smoothstep(bleedDp - 2f, bleedDp + 28f, mainCenterYDp)
+                    val topEdgeFrost = 1f - smoothstep(bleedDp * 0.20f, bleedDp + 22f, mainCenterYDp)
+                    springPhysics.lastRenderedMainYDp = mainCenterYDp
+                    springPhysics.lastRenderedScaleX = mainScale
+                    springPhysics.lastRenderedScaleY = mainScale
                     drawBrandM(
                         mPath = mPath,
                         layerPaint = layerPaint,
@@ -709,7 +782,8 @@ private fun AntigravityPullRefreshCanvas(
                     val bu = (elapsed / max(bloomDur, 0.01f)).coerceIn(0f, 1f)
                     lerpF(startMainY, lowMainY, easeOutCubic(bu))
                 } else {
-                    lerpF(lowMainY, settleMainY, easeOutCubic((t / 0.55f).coerceIn(0f, 1f)))
+                    val reboundStartY = if (bloomDur > 0f) lowMainY else startMainY
+                    lerpF(reboundStartY, settleMainY, easeOutCubic((t / 0.55f).coerceIn(0f, 1f)))
                 }
 
                 val impactT = if (isBlooming) 0f else ((t - 0.18f) / 0.68f).coerceIn(0f, 1f)
@@ -810,6 +884,9 @@ private fun AntigravityPullRefreshCanvas(
                     )
                 }
 
+                springPhysics.lastRenderedMainYDp = mCenterY / dpPx
+                springPhysics.lastRenderedScaleX = sx
+                springPhysics.lastRenderedScaleY = sy
                 drawBrandM(
                     mPath = mPath,
                     layerPaint = layerPaint,
@@ -823,38 +900,40 @@ private fun AntigravityPullRefreshCanvas(
             }
 
             AntigravityPullPhase.Completing -> {
-                // Stage 4: Plan B — Prism Shimmer + Weightless Lift-Off into Frosted Top Mist
+                // Stage 4: Anti-Gravity Weightless Upward Float & Slow Frosted Dissolve
                 val elapsed = phaseElapsedSec.coerceAtLeast(0f)
                 val t = (elapsed / EXIT_DURATION_SEC).coerceIn(0f, 1f)
-                val baseCenterY = topBleedPx + visibleSlotPx * 0.50f
 
-                val shimmerU = (t / 0.54f).coerceIn(0f, 1f)
-                val pop = sin((t / 0.50f).coerceIn(0f, 1f) * PI.toFloat())
-                val lift = ((t - 0.30f) / 0.70f).coerceIn(0f, 1f).let { it * it }
+                val lift = 0.35f * (t * t) + 0.65f * smoothstep(0f, 1f, t)
+                val mCenterYDp = springPhysics.exitStartLocalYDp - lift * springPhysics.exitLiftDistanceDp
+                val mCenterY = mCenterYDp * dpPx
 
-                val sx = 1f + pop * 0.075f - lift * 0.10f
-                val sy = 1f + pop * 0.075f - lift * 0.08f
-                val mCenterY = baseCenterY - pop * 2.5f * dpPx - lift * 26f * dpPx
-                val mAlpha = (1f - smoothstep(0.46f, 0.95f, t)) * collapseAlpha
-                val topEdgeFrost = 1f - smoothstep(bleedDp - 2f, bleedDp + 28f, mCenterY / dpPx)
-                val frostAmount = max(collapseFrost, max(topEdgeFrost, smoothstep(0.28f, 0.92f, t)))
+                val launchBreath = sin((t / 0.36f).coerceIn(0f, 1f) * PI.toFloat()) * 0.032f
+                val sx = lerpF(springPhysics.exitStartScaleX, 0.86f, lift) + launchBreath
+                val sy = lerpF(springPhysics.exitStartScaleY, 0.88f, lift) + launchBreath
 
-                val eu = ((t - 0.08f) / 0.78f).coerceIn(0f, 1f)
+                val shimmerU = (t / 0.42f).coerceIn(0f, 1f)
+                val fadeU = smoothstep(0.18f, 0.96f, t)
+                val mAlpha = (1f - fadeU).let { it * sqrt(max(0f, it)) }
+                val topEdgeFrost = 1f - smoothstep(bleedDp * 0.15f, bleedDp * 0.95f, mCenterYDp)
+                val frostAmount = max(topEdgeFrost, smoothstep(0.24f, 0.92f, t)) * 0.85f
+
+                val eu = ((t - 0.04f) / 0.56f).coerceIn(0f, 1f)
                 if (eu > 0f && eu < 1f) {
                     val grow = easeOutCubic(eu)
-                    val fade = sin(eu * PI.toFloat()) * (1f - eu * 0.35f)
+                    val fade = sin(eu * PI.toFloat()) * (1f - eu * 0.38f)
                     val nc = if (isDark) Color(0.76f, 0.84f, 0.96f) else Color(0.45f, 0.50f, 0.58f)
                     drawColoredOutline(
                         path = echoPath,
                         center = Offset(centerX, mCenterY),
-                        width = baseW * (1.05f + grow * 0.42f),
-                        height = baseH * (1.05f + grow * 0.40f),
-                        color = nc.copy(alpha = (fade * (if (isDark) 0.42f else 0.36f) * collapseAlpha).coerceIn(0f, 1f)),
-                        strokeWidthPx = 1.35f * dpPx
+                        width = baseW * (1.04f + grow * 0.42f),
+                        height = baseH * (1.04f + grow * 0.40f),
+                        color = nc.copy(alpha = (fade * (if (isDark) 0.36f else 0.30f)).coerceIn(0f, 1f)),
+                        strokeWidthPx = 1.25f * dpPx
                     )
                 }
 
-                if (mAlpha > 0.01f) {
+                if (mAlpha > 0.008f) {
                     drawBrandM(
                         mPath = mPath,
                         layerPaint = layerPaint,
@@ -869,9 +948,10 @@ private fun AntigravityPullRefreshCanvas(
             }
         }
 
-        // Smooth frosted-glass S-curve top feather + gentle bottom cushion (zero hard rectangular clip).
-        val topEnd = min(0.56f, (topBleedPx + 8f * dpPx) / h)
-        val botFeather = min(10f * dpPx, visibleSlotPx * 0.26f)
+        // Fixed physical top frosted-glass dissolve corridor so the mist line never shifts while collapsing.
+        val topFadePx = min(topBleedPx * 0.72f, 30f * dpPx)
+        val topEnd = min(0.85f, topFadePx / h)
+        val botFeather = min(8f * dpPx, max(0f, h - topFadePx - 2f * dpPx))
         val botStart = max(topEnd + 0.02f, 1f - botFeather / h)
         val botMid = botStart + (1f - botStart) * 0.52f
         val featherMask = Brush.verticalGradient(
