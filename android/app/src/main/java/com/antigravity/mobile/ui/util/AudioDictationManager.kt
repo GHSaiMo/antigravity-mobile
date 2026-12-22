@@ -21,6 +21,7 @@ import com.antigravity.mobile.data.service.synthesizeNarrationAudio
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -414,6 +415,7 @@ class AudioDictationManager(
     private fun forceCleanup(flushInterim: Boolean, expectedGen: Long? = null): DictationFlushResult {
         val wsToClose: WebSocket?
         val deferredToComplete: CompletableDeferred<DictationFlushResult>?
+        val finalizeJobToCancel: Job?
         val callback: ((String) -> Unit)?
         val flushGen: Long
         val committedPending: String?
@@ -453,10 +455,11 @@ class AudioDictationManager(
             webSocket = null
             deferredToComplete = finalizationDeferred
             finalizationDeferred = null
+            finalizeJobToCancel = finalizeJob
+            finalizeJob = null
         }
         stopAudioCaptureOnly()
-        finalizeJob?.cancel()
-        finalizeJob = null
+        finalizeJobToCancel?.cancel()
         _isFinalizing.value = false
         _triggerSource.value = DictationTriggerSource.NONE
         _isHoldToTalkActive.value = false
@@ -498,6 +501,7 @@ class AudioDictationManager(
         val callback: ((String) -> Unit)?
         val wsToClose: WebSocket?
         val deferredToComplete: CompletableDeferred<DictationFlushResult>?
+        val finalizeJobToCancel: Job?
         synchronized(stateLock) {
             sessionGeneration += 1L
             restoreText = transcriptAssembler.cancelSession()
@@ -509,10 +513,11 @@ class AudioDictationManager(
             webSocket = null
             deferredToComplete = finalizationDeferred
             finalizationDeferred = null
+            finalizeJobToCancel = finalizeJob
+            finalizeJob = null
         }
         stopAudioCaptureOnly()
-        finalizeJob?.cancel()
-        finalizeJob = null
+        finalizeJobToCancel?.cancel()
         _isFinalizing.value = false
         _triggerSource.value = DictationTriggerSource.NONE
         _isHoldToTalkActive.value = false
@@ -567,13 +572,27 @@ class AudioDictationManager(
             forceCleanup(flushInterim = true, expectedGen = gen)
             return
         }
-        finalizeJob?.cancel()
-        finalizeJob = scope.launch {
-            // Allow up to 15s after `end` for custom OpenAI-compatible STT + optional LLM refine to flush final transcript.
-            // Native dictation still closes immediately upon receiving `complete` or `error`.
-            delay(15_000L)
-            forceCleanup(flushInterim = true, expectedGen = gen)
+        // Schedule fallback finalization timer under stateLock only if the session is still open;
+        // if server `complete` already arrived between ws.send("end") and here, webSocket is null
+        // and we must not arm an orphan 15s timer that would double-flush later.
+        val (prevFinalizeJob, nextFinalizeJob) = synchronized(stateLock) {
+            val prev = finalizeJob
+            if (gen == sessionGeneration && webSocket != null) {
+                val created = scope.launch(start = CoroutineStart.LAZY) {
+                    // Allow up to 15s after `end` for custom OpenAI-compatible STT + optional LLM refine to flush final transcript.
+                    // Native dictation still closes immediately upon receiving `complete` or `error`.
+                    delay(15_000L)
+                    forceCleanup(flushInterim = true, expectedGen = gen)
+                }
+                finalizeJob = created
+                prev to created
+            } else {
+                finalizeJob = null
+                prev to null
+            }
         }
+        prevFinalizeJob?.cancel()
+        nextFinalizeJob?.start()
     }
 
     suspend fun stopAndFlushResult(timeoutMs: Long = 15_000L): DictationFlushResult {
@@ -788,66 +807,112 @@ class NarrationAudioPlayer(private val context: Context, private val apiClient: 
     private fun speakWithSystemTts(text: String, expectedGen: Long, duckOthers: Boolean = false) {
         if (expectedGen != playGeneration) return
         _statusLabel.value = "系统朗读中".loc
-        var engine: TextToSpeech? = null
-        engine = TextToSpeech(appContext) { status ->
+        val previousTts = tts
+        tts = null
+        if (previousTts != null) {
+            runCatching { previousTts.stop() }
+            runCatching { previousTts.shutdown() }
+        }
+
+        val engineRef = java.util.concurrent.atomic.AtomicReference<TextToSpeech?>(null)
+        val earlyInitStatus = java.util.concurrent.atomic.AtomicInteger(Int.MIN_VALUE)
+        val initHandled = AtomicBoolean(false)
+
+        fun onEngineReady(engine: TextToSpeech, status: Int) {
+            if (!initHandled.compareAndSet(false, true)) return
             if (expectedGen != playGeneration) {
-                runCatching { engine?.stop() }
-                runCatching { engine?.shutdown() }
-                return@TextToSpeech
+                runCatching { engine.stop() }
+                runCatching { engine.shutdown() }
+                return
             }
-            if (status == TextToSpeech.SUCCESS) {
-                if (duckOthers) {
-                    runCatching { engine?.setAudioAttributes(assistantAttributes) }
+            if (status != TextToSpeech.SUCCESS) {
+                scope.launch {
+                    if (expectedGen == playGeneration) stop()
                 }
-                engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) = Unit
-                    override fun onDone(utteranceId: String?) {
-                        scope.launch {
-                            if (expectedGen == playGeneration) stop()
-                        }
+                return
+            }
+            if (duckOthers) {
+                runCatching { engine.setAudioAttributes(assistantAttributes) }
+            }
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) = Unit
+                override fun onDone(utteranceId: String?) {
+                    scope.launch {
+                        if (expectedGen == playGeneration) stop()
                     }
-                    @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) {
-                        scope.launch {
-                            if (expectedGen == playGeneration) stop()
-                        }
-                    }
-                    override fun onError(utteranceId: String?, errorCode: Int) {
-                        scope.launch {
-                            if (expectedGen == playGeneration) stop()
-                        }
-                    }
-                })
-                engine?.language = when (L10n.currentLang) {
-                    L10n.AppLang.ZH -> Locale.SIMPLIFIED_CHINESE
-                    L10n.AppLang.ZH_HANT -> Locale.TRADITIONAL_CHINESE
-                    L10n.AppLang.JA -> Locale.JAPANESE
-                    L10n.AppLang.TR -> Locale.forLanguageTag("tr-TR")
-                    L10n.AppLang.VI -> Locale.forLanguageTag("vi-VN")
-                    L10n.AppLang.KO -> Locale.KOREA
-                    L10n.AppLang.PT_BR -> Locale.forLanguageTag("pt-BR")
-                    L10n.AppLang.RU -> Locale.forLanguageTag("ru-RU")
-                    L10n.AppLang.ES -> Locale.forLanguageTag("es")
-                    L10n.AppLang.DE -> Locale.GERMANY
-                    L10n.AppLang.FR -> Locale.FRANCE
-                    L10n.AppLang.ID -> Locale.forLanguageTag("id-ID")
-                    L10n.AppLang.TH -> Locale.forLanguageTag("th-TH")
-                    L10n.AppLang.IT -> Locale.ITALY
-                    L10n.AppLang.PL -> Locale.forLanguageTag("pl-PL")
-                    L10n.AppLang.AR -> Locale.forLanguageTag("ar")
-                    L10n.AppLang.UK -> Locale.forLanguageTag("uk-UA")
-                    L10n.AppLang.HE -> Locale.forLanguageTag("he-IL")
-                    L10n.AppLang.MS -> Locale.forLanguageTag("ms-MY")
-                    L10n.AppLang.EN -> Locale.US
                 }
-                engine?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "narration_$expectedGen")
-            } else {
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    scope.launch {
+                        if (expectedGen == playGeneration) stop()
+                    }
+                }
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    scope.launch {
+                        if (expectedGen == playGeneration) stop()
+                    }
+                }
+            })
+            engine.language = when (L10n.currentLang) {
+                L10n.AppLang.ZH -> Locale.SIMPLIFIED_CHINESE
+                L10n.AppLang.ZH_HANT -> Locale.TRADITIONAL_CHINESE
+                L10n.AppLang.JA -> Locale.JAPANESE
+                L10n.AppLang.TR -> Locale.forLanguageTag("tr-TR")
+                L10n.AppLang.VI -> Locale.forLanguageTag("vi-VN")
+                L10n.AppLang.KO -> Locale.KOREA
+                L10n.AppLang.PT_BR -> Locale.forLanguageTag("pt-BR")
+                L10n.AppLang.RU -> Locale.forLanguageTag("ru-RU")
+                L10n.AppLang.ES -> Locale.forLanguageTag("es")
+                L10n.AppLang.DE -> Locale.GERMANY
+                L10n.AppLang.FR -> Locale.FRANCE
+                L10n.AppLang.ID -> Locale.forLanguageTag("id-ID")
+                L10n.AppLang.TH -> Locale.forLanguageTag("th-TH")
+                L10n.AppLang.IT -> Locale.ITALY
+                L10n.AppLang.PL -> Locale.forLanguageTag("pl-PL")
+                L10n.AppLang.AR -> Locale.forLanguageTag("ar")
+                L10n.AppLang.UK -> Locale.forLanguageTag("uk-UA")
+                L10n.AppLang.HE -> Locale.forLanguageTag("he-IL")
+                L10n.AppLang.MS -> Locale.forLanguageTag("ms-MY")
+                L10n.AppLang.EN -> Locale.US
+            }
+            val speakResult = runCatching {
+                engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "narration_$expectedGen")
+            }.getOrDefault(TextToSpeech.ERROR)
+            if (speakResult == TextToSpeech.ERROR) {
                 scope.launch {
                     if (expectedGen == playGeneration) stop()
                 }
             }
         }
-        tts = engine
+
+        val created = try {
+            TextToSpeech(appContext) { status ->
+                val resolved = engineRef.get()
+                if (resolved != null) {
+                    onEngineReady(resolved, status)
+                } else {
+                    // Handle engines that invoke OnInitListener synchronously before constructor returns.
+                    earlyInitStatus.set(status)
+                    engineRef.get()?.let { onEngineReady(it, status) }
+                }
+            }
+        } catch (_: Exception) {
+            scope.launch {
+                if (expectedGen == playGeneration) stop()
+            }
+            return
+        }
+        engineRef.set(created)
+        if (expectedGen != playGeneration) {
+            runCatching { created.stop() }
+            runCatching { created.shutdown() }
+            return
+        }
+        tts = created
+        val earlyStatus = earlyInitStatus.get()
+        if (earlyStatus != Int.MIN_VALUE) {
+            onEngineReady(created, earlyStatus)
+        }
     }
 
     fun stop() {

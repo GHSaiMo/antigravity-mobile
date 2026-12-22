@@ -237,6 +237,12 @@ object E2eeCrypto {
         "missing_auth"
     )
 
+    internal const val WS_SEQ_FALLBACK_CLOSE_REASON = "e2ee_ws_seq_fallback"
+
+    internal fun wsDecryptFailureCloseReason(useSeq: Boolean, seq: Long): String {
+        return if (useSeq && seq == 0L) WS_SEQ_FALLBACK_CLOSE_REASON else "e2ee_decrypt_failed"
+    }
+
     fun isWsE2eeAuthCloseReason(code: Int, reason: String?): Boolean {
         if (code == 4001 || code == 4003) return true
         if (code != 1008) return false
@@ -1641,11 +1647,12 @@ object E2eeWebSocketHelper {
                         listener.onMessage(wrapper, payload.toByteString())
                     }
                 } catch (e: Exception) {
+                    val closeReason = E2eeCrypto.wsDecryptFailureCloseReason(useSeq, seq)
                     if (useSeq && seq == 0L) {
                         E2eeCrypto.clearHostWsSeqSupport(url.host)
                     }
-                    Log.w("E2eeWS", "Failed to decrypt WS frame: ${e.message}")
-                    webSocket.close(1008, "e2ee_decrypt_failed")
+                    Log.w("E2eeWS", "Failed to decrypt WS frame (useSeq=$useSeq, seq=$seq): ${e.message}")
+                    webSocket.close(1008, closeReason)
                 }
             }
 

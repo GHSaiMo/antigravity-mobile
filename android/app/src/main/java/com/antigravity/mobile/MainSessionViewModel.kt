@@ -319,6 +319,7 @@ internal class MainSessionViewModel(
     override fun onCleared() {
         wsClient.close()
         draftSyncManager.close()
+        documentCacheManager.close()
         connectionManager.stopMonitoring()
         super.onCleared()
     }

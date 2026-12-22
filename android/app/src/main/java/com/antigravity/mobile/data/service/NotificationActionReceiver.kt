@@ -41,7 +41,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         )
         val pendingResult = goAsync()
 
-        CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+        com.antigravity.mobile.MultigravityApplication.appScope.launch {
             try {
                 withTimeout(BROADCAST_ACTION_TIMEOUT_MS) {
                     if (alertNotifId != 0) {

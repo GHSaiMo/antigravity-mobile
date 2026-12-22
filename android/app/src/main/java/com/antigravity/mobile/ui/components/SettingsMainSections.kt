@@ -373,7 +373,7 @@ internal fun MainSettingsContent(
             }
             if (didEditEndpoint) {
                 connectionManager.invalidatePreferredEndpointForCurrentNetwork()
-                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                com.antigravity.mobile.MultigravityApplication.appScope.launch {
                     try {
                         connectionManager.probeEndpoints(prefs, forceLanProbe = true, ignoreRememberedPreference = true)
                     } catch (_: Exception) {}

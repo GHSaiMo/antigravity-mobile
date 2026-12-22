@@ -1198,9 +1198,10 @@ internal object PluginCardCatalogCache {
 
     private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
-    private var cached: Entry? = null
-    private var inFlightBaseUrl: String? = null
-    private var inFlight: Deferred<Result<CascadePluginsResponse>>? = null
+    private val generation = java.util.concurrent.atomic.AtomicLong(0L)
+    @Volatile private var cached: Entry? = null
+    @Volatile private var inFlightBaseUrl: String? = null
+    @Volatile private var inFlight: Deferred<Result<CascadePluginsResponse>>? = null
 
     suspend fun fetch(client: ApiClient, forceRefresh: Boolean = false): Result<CascadePluginsResponse> {
         val baseKey = client.currentBaseUrl.orEmpty()
@@ -1208,11 +1209,13 @@ internal object PluginCardCatalogCache {
             return Result.failure(IllegalStateException("未配置网关地址".loc))
         }
         val now = System.currentTimeMillis()
+        val fetchGen: Long
         val deferred: Deferred<Result<CascadePluginsResponse>> = mutex.withLock {
             val cur = cached
             if (!forceRefresh && cur != null && cur.baseUrl == baseKey && (now - cur.fetchedAtMs) < TTL_MS) {
                 return Result.success(cur.response)
             }
+            fetchGen = generation.get()
             val running = inFlight
             if (!forceRefresh && running != null && running.isActive && inFlightBaseUrl == baseKey) {
                 running
@@ -1229,14 +1232,17 @@ internal object PluginCardCatalogCache {
                 inFlight = null
                 inFlightBaseUrl = null
             }
-            result.onSuccess { resp ->
-                cached = Entry(baseKey, System.currentTimeMillis(), resp)
+            if (generation.get() == fetchGen) {
+                result.onSuccess { resp ->
+                    cached = Entry(baseKey, System.currentTimeMillis(), resp)
+                }
             }
         }
         return result
     }
 
     fun invalidate() {
+        generation.incrementAndGet()
         cached = null
         inFlight = null
         inFlightBaseUrl = null
@@ -1624,9 +1630,10 @@ internal object AutomationCardCatalogCache {
 
     private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
-    private var cached: Entry? = null
-    private var inFlightBaseUrl: String? = null
-    private var inFlight: Deferred<Result<AutomationsResponse>>? = null
+    private val generation = java.util.concurrent.atomic.AtomicLong(0L)
+    @Volatile private var cached: Entry? = null
+    @Volatile private var inFlightBaseUrl: String? = null
+    @Volatile private var inFlight: Deferred<Result<AutomationsResponse>>? = null
 
     suspend fun fetch(client: ApiClient, forceRefresh: Boolean = false): Result<AutomationsResponse> {
         val baseKey = client.currentBaseUrl.orEmpty()
@@ -1634,11 +1641,13 @@ internal object AutomationCardCatalogCache {
             return Result.failure(IllegalStateException("未配置网关地址".loc))
         }
         val now = System.currentTimeMillis()
+        val fetchGen: Long
         val deferred: Deferred<Result<AutomationsResponse>> = mutex.withLock {
             val cur = cached
             if (!forceRefresh && cur != null && cur.baseUrl == baseKey && (now - cur.fetchedAtMs) < TTL_MS) {
                 return Result.success(cur.response)
             }
+            fetchGen = generation.get()
             val running = inFlight
             if (!forceRefresh && running != null && running.isActive && inFlightBaseUrl == baseKey) {
                 running
@@ -1655,14 +1664,17 @@ internal object AutomationCardCatalogCache {
                 inFlight = null
                 inFlightBaseUrl = null
             }
-            result.onSuccess { resp ->
-                cached = Entry(baseKey, System.currentTimeMillis(), resp)
+            if (generation.get() == fetchGen) {
+                result.onSuccess { resp ->
+                    cached = Entry(baseKey, System.currentTimeMillis(), resp)
+                }
             }
         }
         return result
     }
 
     fun invalidate() {
+        generation.incrementAndGet()
         cached = null
         inFlight = null
         inFlightBaseUrl = null

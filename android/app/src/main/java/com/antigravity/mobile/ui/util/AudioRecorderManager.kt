@@ -332,7 +332,7 @@ class AudioRecorderManager(private val context: Context) {
         if (recorder != null || file != null) {
             if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
                 // Offload blocking native MediaRecorder.stop()/release() & file deletion from main thread.
-                CoroutineScope(Dispatchers.IO).launch {
+                com.antigravity.mobile.MultigravityApplication.appScope.launch {
                     stopAndReleaseRecorder(recorder)
                     runCatching { file?.delete() }
                 }

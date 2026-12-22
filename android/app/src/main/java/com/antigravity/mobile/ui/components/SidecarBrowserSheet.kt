@@ -55,7 +55,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import org.json.JSONObject
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -382,6 +387,29 @@ object SidecarUrlHelper {
         val noQuery = noFrag.substringBefore('?').trim('/')
         return noQuery.ifBlank { fallback }
     }
+
+    /**
+     * Appends a query parameter to `baseUrl + relativeTarget` while placing it strictly before
+     * any `#fragment`, so authentication tickets reach the gateway instead of being trapped in
+     * a client-only URL hash.
+     */
+    internal fun appendQueryParamPreservingFragment(
+        baseUrl: String,
+        relativeTarget: String,
+        key: String,
+        value: String?
+    ): String {
+        val cleanBase = baseUrl.trim().trimEnd('/')
+        val cleanTarget = relativeTarget.trim()
+        val cleanVal = value?.trim().orEmpty()
+        if (cleanVal.isEmpty()) return "$cleanBase$cleanTarget"
+        val hashIdx = cleanTarget.indexOf('#')
+        val pathAndQuery = if (hashIdx >= 0) cleanTarget.substring(0, hashIdx) else cleanTarget
+        val fragment = if (hashIdx >= 0) cleanTarget.substring(hashIdx) else ""
+        val sep = if (pathAndQuery.contains('?')) "&" else "?"
+        val encodedVal = java.net.URLEncoder.encode(cleanVal, "UTF-8").replace("+", "%20")
+        return "$cleanBase$pathAndQuery$sep$key=$encodedVal$fragment"
+    }
 }
 
 private fun isSidecarSubresourceAllowed(scheme: String?): Boolean {
@@ -428,8 +456,57 @@ data class DevPreviewSelectedElement(
     }
 }
 
-private object DevPreviewElementPickerJs {
+internal object DevPreviewElementPickerJs {
     const val BRIDGE_NAME = "MgyDevPreviewPicker"
+    internal const val MAX_BRIDGE_PAYLOAD_CHARS = 16_384
+
+    internal sealed interface ParsedElementEvent {
+        data object Cleared : ParsedElementEvent
+        data class Selected(val element: DevPreviewSelectedElement) : ParsedElementEvent
+    }
+
+    internal fun parseElementEvent(jsonStr: String?): ParsedElementEvent? {
+        if (jsonStr.isNullOrBlank() || jsonStr.length > MAX_BRIDGE_PAYLOAD_CHARS) return null
+        return runCatching {
+            val obj = Json.parseToJsonElement(jsonStr).jsonObject
+            fun str(key: String, default: String = ""): String =
+                obj[key]?.jsonPrimitive?.contentOrNull ?: default
+            fun int(key: String, default: Int = 0): Int =
+                obj[key]?.jsonPrimitive?.intOrNull ?: default
+            fun bool(key: String, default: Boolean = false): Boolean =
+                obj[key]?.jsonPrimitive?.booleanOrNull ?: default
+
+            when (str("event")) {
+                "cleared" -> ParsedElementEvent.Cleared
+                "selected" -> {
+                    val summary = str("summary").trim().take(80)
+                    if (summary.isEmpty()) {
+                        null
+                    } else {
+                        ParsedElementEvent.Selected(
+                            DevPreviewSelectedElement(
+                                summary = summary,
+                                tag = str("tag").take(32),
+                                selector = str("selector").take(240),
+                                domPath = str("domPath").take(240),
+                                component = str("component").take(140),
+                                pagePath = str("pagePath", "/").take(160),
+                                width = int("width", 0),
+                                height = int("height", 0),
+                                viewportWidth = int("viewportWidth", 0),
+                                viewportHeight = int("viewportHeight", 0),
+                                text = str("text").take(160),
+                                styles = str("styles").take(320),
+                                html = str("html").take(540),
+                                canSelectParent = bool("canSelectParent", false)
+                            )
+                        )
+                    }
+                }
+                else -> null
+            }
+        }.getOrNull()
+    }
 
     val INSTALL_SCRIPT: String = """
         (function(){
@@ -868,50 +945,41 @@ fun SidecarBrowserDialog(
     var lastRelativeTarget by remember(launch) { mutableStateOf(launch.relativeTargetPath) }
     var bootstrapUrlToLoad by remember(launch) { mutableStateOf<String?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var webViewGeneration by remember(launch) { mutableIntStateOf(0) }
+    val isDialogDisposed = remember(proxy) { java.util.concurrent.atomic.AtomicBoolean(false) }
     var pendingFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
     var isElementPickerActive by remember(launch) { mutableStateOf(false) }
     var selectedElement by remember(launch) { mutableStateOf<DevPreviewSelectedElement?>(null) }
     val isPickerActiveRef = rememberUpdatedState(isElementPickerActive)
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
+    fun releaseCurrentWebView(target: WebView? = webViewRef) {
+        val wv = target ?: return
+        if (webViewRef === wv) {
+            webViewRef = null
+        }
+        val bridgeNames = if (launch.isDevPreview) listOf(DevPreviewElementPickerJs.BRIDGE_NAME) else emptyList()
+        WebViewSafety.releaseSafeWebView(wv, bridgeNames)
+    }
+
     fun syncPickerToWebView(active: Boolean, targetWv: WebView? = webViewRef) {
-        if (!launch.isDevPreview || targetWv == null) return
+        if (!launch.isDevPreview || targetWv == null || isDialogDisposed.get()) return
         val script = "${DevPreviewElementPickerJs.INSTALL_SCRIPT}\nwindow.__MGY_EL_PICKER__ && window.__MGY_EL_PICKER__.setActive(${if (active) "true" else "false"});"
         targetWv.evaluateJavascript(script, null)
     }
 
-    val pickerBridge = remember(launch) {
+    val pickerBridge = remember(launch, proxy) {
         object {
             @JavascriptInterface
-            fun onElementEvent(jsonStr: String) {
+            fun onElementEvent(jsonStr: String?) {
+                if (isDialogDisposed.get()) return
+                val parsed = DevPreviewElementPickerJs.parseElementEvent(jsonStr) ?: return
                 mainHandler.post {
-                    if (!isPickerActiveRef.value) return@post
-                    runCatching {
-                        val obj = JSONObject(jsonStr)
-                        when (obj.optString("event")) {
-                            "cleared" -> selectedElement = null
-                            "selected" -> {
-                                val summary = obj.optString("summary").trim().take(80)
-                                if (summary.isNotEmpty()) {
-                                    selectedElement = DevPreviewSelectedElement(
-                                        summary = summary,
-                                        tag = obj.optString("tag").take(32),
-                                        selector = obj.optString("selector").take(240),
-                                        domPath = obj.optString("domPath").take(240),
-                                        component = obj.optString("component").take(140),
-                                        pagePath = obj.optString("pagePath", "/").take(160),
-                                        width = obj.optInt("width", 0),
-                                        height = obj.optInt("height", 0),
-                                        viewportWidth = obj.optInt("viewportWidth", 0),
-                                        viewportHeight = obj.optInt("viewportHeight", 0),
-                                        text = obj.optString("text").take(160),
-                                        styles = obj.optString("styles").take(320),
-                                        html = obj.optString("html").take(540),
-                                        canSelectParent = obj.optBoolean("canSelectParent", false)
-                                    )
-                                }
-                            }
-                        }
+                    if (isDialogDisposed.get() || !isPickerActiveRef.value) return@post
+                    if (!proxy.isOwnOrigin(webViewRef?.url)) return@post
+                    when (parsed) {
+                        DevPreviewElementPickerJs.ParsedElementEvent.Cleared -> selectedElement = null
+                        is DevPreviewElementPickerJs.ParsedElementEvent.Selected -> selectedElement = parsed.element
                     }
                 }
             }
@@ -964,16 +1032,10 @@ fun SidecarBrowserDialog(
 
     DisposableEffect(proxy) {
         onDispose {
+            isDialogDisposed.set(true)
             pendingFileCallback?.onReceiveValue(null)
             pendingFileCallback = null
-            runCatching {
-                if (launch.isDevPreview) {
-                    webViewRef?.removeJavascriptInterface(DevPreviewElementPickerJs.BRIDGE_NAME)
-                }
-                webViewRef?.stopLoading()
-                webViewRef?.destroy()
-            }
-            webViewRef = null
+            releaseCurrentWebView()
             proxy.stop()
         }
     }
@@ -1120,9 +1182,12 @@ fun SidecarBrowserDialog(
                                 scope.launch {
                                     val ticket = apiClient.getWsTicket().getOrNull()
                                     val full = if (launch.isDevPreview) {
-                                        val sep = if (lastRelativeTarget.contains("?")) "&" else "?"
-                                        val ticketPart = if (!ticket.isNullOrBlank()) "${sep}ticket=${Uri.encode(ticket)}" else ""
-                                        "$base$lastRelativeTarget$ticketPart"
+                                        SidecarUrlHelper.appendQueryParamPreservingFragment(
+                                            baseUrl = base,
+                                            relativeTarget = lastRelativeTarget,
+                                            key = "ticket",
+                                            value = ticket
+                                        )
                                     } else {
                                         buildSafeSidecarGatewayUrl(
                                             baseUrl = base,
@@ -1174,171 +1239,196 @@ fun SidecarBrowserDialog(
                 }
 
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    key(webViewGeneration) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
-                            val wv = WebViewSafety.createSafeWebView(ctx, "SidecarBrowser") ?: WebView(ctx)
-                            wv.layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT
-                            )
-                            wv.setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                            runCatching {
-                                CookieManager.getInstance().setAcceptCookie(true)
-                                CookieManager.getInstance().setAcceptThirdPartyCookies(wv, false)
+                            val container = android.widget.FrameLayout(ctx).apply {
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
                             }
-                            wv.settings.apply {
-                                javaScriptEnabled = true
-                                domStorageEnabled = true
-                                useWideViewPort = true
-                                loadWithOverviewMode = true
-                                setSupportZoom(true)
-                                builtInZoomControls = false
-                                displayZoomControls = false
-                                mediaPlaybackRequiresUserGesture = false
-                                allowFileAccess = false
-                                allowContentAccess = false
-                                @Suppress("DEPRECATION")
-                                allowFileAccessFromFileURLs = false
-                                @Suppress("DEPRECATION")
-                                allowUniversalAccessFromFileURLs = false
-                                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                                cacheMode = WebSettings.LOAD_DEFAULT
+                            val wv = WebViewSafety.createSafeWebView(ctx, "SidecarBrowser")
+                            if (wv == null) {
+                                isLoading = false
+                                errorMessage = "系统 WebView 组件不可用或正在更新".loc
+                                return@AndroidView container
                             }
-
-                            if (launch.isDevPreview) {
-                                wv.addJavascriptInterface(pickerBridge, DevPreviewElementPickerJs.BRIDGE_NAME)
-                            }
-                            wv.webChromeClient = object : WebChromeClient() {
-                                override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                    progress = newProgress / 100f
-                                    if (newProgress >= 100) isLoading = false
+                            try {
+                                wv.layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                                wv.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                                runCatching {
+                                    CookieManager.getInstance().setAcceptCookie(true)
+                                    CookieManager.getInstance().setAcceptThirdPartyCookies(wv, false)
+                                }
+                                wv.settings.apply {
+                                    javaScriptEnabled = true
+                                    domStorageEnabled = true
+                                    useWideViewPort = true
+                                    loadWithOverviewMode = true
+                                    setSupportZoom(true)
+                                    builtInZoomControls = false
+                                    displayZoomControls = false
+                                    mediaPlaybackRequiresUserGesture = false
+                                    allowFileAccess = false
+                                    allowContentAccess = false
+                                    @Suppress("DEPRECATION")
+                                    allowFileAccessFromFileURLs = false
+                                    @Suppress("DEPRECATION")
+                                    allowUniversalAccessFromFileURLs = false
+                                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                    cacheMode = WebSettings.LOAD_DEFAULT
                                 }
 
-                                override fun onReceivedTitle(view: WebView?, title: String?) {
-                                    val clean = title?.trim().orEmpty()
-                                    if (clean.isNotEmpty() && !clean.startsWith("127.0.0.1")) {
-                                        pageTitle = clean
-                                    }
+                                if (launch.isDevPreview) {
+                                    wv.addJavascriptInterface(pickerBridge, DevPreviewElementPickerJs.BRIDGE_NAME)
                                 }
-
-                                override fun onShowFileChooser(
-                                    webView: WebView?,
-                                    filePathCallback: ValueCallback<Array<Uri>>?,
-                                    fileChooserParams: FileChooserParams?
-                                ): Boolean {
-                                    val cb = filePathCallback ?: return false
-                                    pendingFileCallback?.onReceiveValue(null)
-                                    pendingFileCallback = cb
-                                    val intent = runCatching {
-                                        fileChooserParams?.createIntent()
-                                    }.getOrNull() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
-                                        addCategory(Intent.CATEGORY_OPENABLE)
-                                        type = "*/*"
+                                wv.webChromeClient = object : WebChromeClient() {
+                                    override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                        progress = newProgress / 100f
+                                        if (newProgress >= 100) isLoading = false
                                     }
-                                    runCatching { filePickerLauncher.launch(intent) }
-                                        .onFailure {
-                                            pendingFileCallback = null
-                                            cb.onReceiveValue(null)
+
+                                    override fun onReceivedTitle(view: WebView?, title: String?) {
+                                        val clean = title?.trim().orEmpty()
+                                        if (clean.isNotEmpty() && !clean.startsWith("127.0.0.1")) {
+                                            pageTitle = clean
                                         }
-                                    return true
-                                }
-                            }
-
-                            wv.webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(
-                                    view: WebView?,
-                                    request: WebResourceRequest?
-                                ): Boolean {
-                                    val uri = request?.url ?: return true
-                                    val raw = uri.toString()
-                                    if (proxy.isOwnOrigin(raw)) return false
-                                    if (request.isForMainFrame && InAppBrowserUtils.isSafeBrowserUrl(raw)) {
-                                        InAppBrowserUtils.openUrl(ctx, raw)
                                     }
-                                    return true
-                                }
 
-                                override fun shouldInterceptRequest(
-                                    view: WebView?,
-                                    request: WebResourceRequest?
-                                ): WebResourceResponse? {
-                                    val scheme = request?.url?.scheme?.lowercase(Locale.US)
-                                    if (!isSidecarSubresourceAllowed(scheme)) {
-                                        return WebResourceResponse(
-                                            "text/plain",
-                                            "UTF-8",
-                                            403,
-                                            "Forbidden",
-                                            emptyMap(),
-                                            ByteArrayInputStream(ByteArray(0))
-                                        )
+                                    override fun onShowFileChooser(
+                                        webView: WebView?,
+                                        filePathCallback: ValueCallback<Array<Uri>>?,
+                                        fileChooserParams: FileChooserParams?
+                                    ): Boolean {
+                                        val cb = filePathCallback ?: return false
+                                        pendingFileCallback?.onReceiveValue(null)
+                                        pendingFileCallback = cb
+                                        val intent = runCatching {
+                                            fileChooserParams?.createIntent()
+                                        }.getOrNull() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                                            addCategory(Intent.CATEGORY_OPENABLE)
+                                            type = "*/*"
+                                        }
+                                        runCatching { filePickerLauncher.launch(intent) }
+                                            .onFailure {
+                                                pendingFileCallback = null
+                                                cb.onReceiveValue(null)
+                                            }
+                                        return true
                                     }
-                                    return super.shouldInterceptRequest(view, request)
                                 }
 
-                                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                    super.onPageStarted(view, url, favicon)
-                                    isLoading = true
-                                    errorMessage = null
-                                    selectedElement = null
-                                    canGoBack = view?.canGoBack() == true
-                                    canGoForward = view?.canGoForward() == true
-                                }
+                                wv.webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(
+                                        view: WebView?,
+                                        request: WebResourceRequest?
+                                    ): Boolean {
+                                        val uri = request?.url ?: return true
+                                        val raw = uri.toString()
+                                        if (proxy.isOwnOrigin(raw)) return false
+                                        if (request.isForMainFrame && request.hasGesture() && InAppBrowserUtils.isSafeBrowserUrl(raw)) {
+                                            InAppBrowserUtils.openUrl(ctx, raw)
+                                        }
+                                        return true
+                                    }
 
-                                override fun onPageFinished(view: WebView?, url: String?) {
-                                    super.onPageFinished(view, url)
-                                    isLoading = false
-                                    canGoBack = view?.canGoBack() == true
-                                    canGoForward = view?.canGoForward() == true
-                                    if (url != null && proxy.isOwnOrigin(url) && !url.contains(DesktopWorkbenchLoopbackProxy.BOOTSTRAP_PATH)) {
-                                        runCatching {
-                                            val u = URI(url)
-                                            val p = u.rawPath?.takeIf { it.isNotEmpty() } ?: "/"
-                                            val q = u.rawQuery?.let { "?$it" }.orEmpty()
-                                            val f = u.rawFragment?.let { "#$it" }.orEmpty()
-                                            val rel = "$p$q$f"
-                                            if (DesktopWorkbenchLoopbackProxy.isPathAllowedByScope(rel, launch.allowedPathPrefix)) {
-                                                lastRelativeTarget = rel
+                                    override fun shouldInterceptRequest(
+                                        view: WebView?,
+                                        request: WebResourceRequest?
+                                    ): WebResourceResponse? {
+                                        val scheme = request?.url?.scheme?.lowercase(Locale.US)
+                                        if (!isSidecarSubresourceAllowed(scheme)) {
+                                            return WebResourceResponse(
+                                                "text/plain",
+                                                "UTF-8",
+                                                403,
+                                                "Forbidden",
+                                                emptyMap(),
+                                                ByteArrayInputStream(ByteArray(0))
+                                            )
+                                        }
+                                        return super.shouldInterceptRequest(view, request)
+                                    }
+
+                                    override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                        super.onPageStarted(view, url, favicon)
+                                        isLoading = true
+                                        errorMessage = null
+                                        selectedElement = null
+                                        canGoBack = view?.canGoBack() == true
+                                        canGoForward = view?.canGoForward() == true
+                                    }
+
+                                    override fun onPageFinished(view: WebView?, url: String?) {
+                                        super.onPageFinished(view, url)
+                                        isLoading = false
+                                        canGoBack = view?.canGoBack() == true
+                                        canGoForward = view?.canGoForward() == true
+                                        if (url != null && proxy.isOwnOrigin(url) && !url.contains(DesktopWorkbenchLoopbackProxy.BOOTSTRAP_PATH)) {
+                                            runCatching {
+                                                val u = URI(url)
+                                                val p = u.rawPath?.takeIf { it.isNotEmpty() } ?: "/"
+                                                val q = u.rawQuery?.let { "?$it" }.orEmpty()
+                                                val f = u.rawFragment?.let { "#$it" }.orEmpty()
+                                                val rel = "$p$q$f"
+                                                if (DesktopWorkbenchLoopbackProxy.isPathAllowedByScope(rel, launch.allowedPathPrefix)) {
+                                                    lastRelativeTarget = rel
+                                                }
                                             }
                                         }
+                                        if (launch.isDevPreview && isPickerActiveRef.value) {
+                                            syncPickerToWebView(true, view)
+                                        }
                                     }
-                                    if (launch.isDevPreview && isPickerActiveRef.value) {
-                                        syncPickerToWebView(true, view)
+
+                                    override fun onReceivedError(
+                                        view: WebView?,
+                                        request: WebResourceRequest?,
+                                        error: WebResourceError?
+                                    ) {
+                                        if (request?.isForMainFrame == true) {
+                                            isLoading = false
+                                            errorMessage = error?.description?.toString()?.takeIf { it.isNotBlank() }
+                                                ?: if (launch.isDevPreview) "本地预览连接失败".loc else "插件面板加载失败".loc
+                                        }
+                                    }
+
+                                    override fun onRenderProcessGone(
+                                        view: WebView?,
+                                        detail: RenderProcessGoneDetail?
+                                    ): Boolean {
+                                        DiagnosticLogStore.recordError(
+                                            "SidecarBrowser",
+                                            "Sidecar WebView render process gone (didCrash=${detail?.didCrash()})",
+                                            null
+                                        )
+                                        releaseCurrentWebView(view ?: webViewRef)
+                                        selectedElement = null
+                                        bootstrapUrlToLoad = null
+                                        webViewGeneration += 1
+                                        startProxyAndLoad(lastRelativeTarget)
+                                        return true
                                     }
                                 }
 
-                                override fun onReceivedError(
-                                    view: WebView?,
-                                    request: WebResourceRequest?,
-                                    error: WebResourceError?
-                                ) {
-                                    if (request?.isForMainFrame == true) {
-                                        isLoading = false
-                                        errorMessage = error?.description?.toString()?.takeIf { it.isNotBlank() }
-                                            ?: if (launch.isDevPreview) "本地预览连接失败".loc else "插件面板加载失败".loc
-                                    }
-                                }
-
-                                override fun onRenderProcessGone(
-                                    view: WebView?,
-                                    detail: RenderProcessGoneDetail?
-                                ): Boolean {
-                                    DiagnosticLogStore.recordError(
-                                        "SidecarBrowser",
-                                        "Sidecar WebView render process gone (didCrash=${detail?.didCrash()})",
-                                        null
-                                    )
-                                    startProxyAndLoad(lastRelativeTarget)
-                                    return true
-                                }
+                                container.addView(wv)
+                                webViewRef = wv
+                                bootstrapUrlToLoad?.let { wv.loadUrl(it) }
+                            } catch (t: Throwable) {
+                                DiagnosticLogStore.recordError("SidecarBrowser", "Failed to initialize Sidecar WebView", t)
+                                releaseCurrentWebView(wv)
+                                isLoading = false
+                                errorMessage = "系统 WebView 组件不可用或正在更新".loc
                             }
-
-                            webViewRef = wv
-                            bootstrapUrlToLoad?.let { wv.loadUrl(it) }
-                            wv
+                            container
                         }
                     )
+                    }
 
                     androidx.compose.animation.AnimatedVisibility(
                         visible = launch.isDevPreview && isElementPickerActive && errorMessage == null,

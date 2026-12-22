@@ -215,21 +215,26 @@ class MainActivity : ComponentActivity() {
         conversationListViewModel = viewModelProvider[ConversationListViewModel::class.java]
         chatViewModel = viewModelProvider[ChatViewModel::class.java]
 
+        // Capture ViewModel/session locals instead of `this@MainActivity` so ViewModels surviving
+        // configuration changes never retain a destroyed Activity reference.
+        val sessionRef = session
+        val convListVm = conversationListViewModel
+        val chatVm = chatViewModel
         pairingViewModel.setPreheatAction {
-            conversationListViewModel.loadInitialData()
+            convListVm.loadInitialData()
         }
-        chatViewModel.onConversationUpdated = { item ->
-            conversationListViewModel.upsertConversation(item)
+        chatVm.onConversationUpdated = { item ->
+            convListVm.upsertConversation(item)
         }
-        chatViewModel.onConversationDeleted = { cid ->
-            conversationListViewModel.removeConversationLocally(cid)
-            if (session.removeSplitCascade(cid) && session.splitDetailStack.value.isEmpty) {
-                chatViewModel.detachActiveStreamForRouteExit(cid)
+        chatVm.onConversationDeleted = { cid ->
+            convListVm.removeConversationLocally(cid)
+            if (sessionRef.removeSplitCascade(cid) && sessionRef.splitDetailStack.value.isEmpty) {
+                chatVm.detachActiveStreamForRouteExit(cid)
             }
         }
-        conversationListViewModel.onConversationDeletedFromList = { cid ->
-            if (session.removeSplitCascade(cid) && session.splitDetailStack.value.isEmpty) {
-                chatViewModel.detachActiveStreamForRouteExit(cid)
+        convListVm.onConversationDeletedFromList = { cid ->
+            if (sessionRef.removeSplitCascade(cid) && sessionRef.splitDetailStack.value.isEmpty) {
+                chatVm.detachActiveStreamForRouteExit(cid)
             }
         }
         liveActivityManager.onBackgroundTaskEnded = { cid, _ ->

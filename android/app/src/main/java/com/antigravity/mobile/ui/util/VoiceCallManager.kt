@@ -999,12 +999,14 @@ class VoiceCallManager(private val context: Context) {
     private val _lastEndedVoiceChat = MutableStateFlow<com.antigravity.mobile.data.model.VoiceChatItem?>(null)
     val lastEndedVoiceChat: StateFlow<com.antigravity.mobile.data.model.VoiceChatItem?> = _lastEndedVoiceChat.asStateFlow()
 
+    private val liveLinesLock = Any()
     private var callStartedAtMs: Long = 0L
     private var lastTranscriptLineAtMs: Long = 0L
     private var lastEndedClearJob: Job? = null
 
     var onCascadeBound: ((String) -> Unit)? = null
 
+    @Volatile
     private var webSocket: WebSocket? = null
     @Volatile
     private var callGeneration: Long = 0L
@@ -2298,12 +2300,17 @@ class VoiceCallManager(private val context: Context) {
                         runCatching { webSocket.close(1000, "stale") }
                         return
                     }
+                    this@VoiceCallManager.webSocket = webSocket
                     isSocketReady = true
                     if (_callState.value == VoiceCallState.CONNECTING) {
                         _callState.value = VoiceCallState.LISTENING
                     }
                     if (_playbackSpeed.value != 1.0) {
-                        sendSettingsUpdate(planModel = null, playbackSpeed = _playbackSpeed.value)
+                        sendSettingsUpdate(
+                            planModel = null,
+                            playbackSpeed = _playbackSpeed.value,
+                            targetWebSocket = webSocket
+                        )
                     }
                 }
 
@@ -2694,35 +2701,37 @@ class VoiceCallManager(private val context: Context) {
         val roleKey = if (role == VoiceTranscriptRole.USER) "user" else "ai"
         val now = System.currentTimeMillis()
         val ts = formatIsoUtc(now)
-        val cur = _liveSessionLines.value.toMutableList()
-        val last = cur.lastOrNull()
-        if (last != null && last.role == roleKey) {
-            if (text == last.text) {
-                lastTranscriptLineAtMs = now
-                return
+        synchronized(liveLinesLock) {
+            val cur = _liveSessionLines.value.toMutableList()
+            val last = cur.lastOrNull()
+            if (last != null && last.role == roleKey) {
+                if (text == last.text) {
+                    lastTranscriptLineAtMs = now
+                    return
+                }
+                if (text.startsWith(last.text) || last.text.startsWith(text)) {
+                    val merged = if (text.length >= last.text.length) text else last.text
+                    cur[cur.lastIndex] = last.copy(text = merged)
+                    _liveSessionLines.value = cur
+                    lastTranscriptLineAtMs = now
+                    return
+                }
+                if (lastTranscriptLineAtMs > 0L && (now - lastTranscriptLineAtMs) < 4000L && (last.text.length + text.length) < 420) {
+                    val joined = VoiceTranscriptCleaner.normalizeCJKSpacing("${last.text} $text")
+                    cur[cur.lastIndex] = last.copy(text = joined)
+                    _liveSessionLines.value = cur
+                    lastTranscriptLineAtMs = now
+                    return
+                }
             }
-            if (text.startsWith(last.text) || last.text.startsWith(text)) {
-                val merged = if (text.length >= last.text.length) text else last.text
-                cur[cur.lastIndex] = last.copy(text = merged)
+            cur.add(com.antigravity.mobile.data.model.VoiceChatLineItem(role = roleKey, text = text, time = ts))
+            if (cur.size > 120) {
+                _liveSessionLines.value = cur.takeLast(120)
+            } else {
                 _liveSessionLines.value = cur
-                lastTranscriptLineAtMs = now
-                return
             }
-            if (lastTranscriptLineAtMs > 0L && (now - lastTranscriptLineAtMs) < 4000L && (last.text.length + text.length) < 420) {
-                val joined = VoiceTranscriptCleaner.normalizeCJKSpacing("${last.text} $text")
-                cur[cur.lastIndex] = last.copy(text = joined)
-                _liveSessionLines.value = cur
-                lastTranscriptLineAtMs = now
-                return
-            }
+            lastTranscriptLineAtMs = now
         }
-        cur.add(com.antigravity.mobile.data.model.VoiceChatLineItem(role = roleKey, text = text, time = ts))
-        if (cur.size > 120) {
-            _liveSessionLines.value = cur.takeLast(120)
-        } else {
-            _liveSessionLines.value = cur
-        }
-        lastTranscriptLineAtMs = now
     }
 
     fun pendingVoiceBubbleItem(
@@ -2782,7 +2791,11 @@ class VoiceCallManager(private val context: Context) {
         return out.toByteArray()
     }
 
-    private fun sendSettingsUpdate(planModel: Int?, playbackSpeed: Double?) {
+    private fun sendSettingsUpdate(
+        planModel: Int?,
+        playbackSpeed: Double?,
+        targetWebSocket: WebSocket? = this.webSocket
+    ) {
         if (!isSocketReady) return
         val inner = ByteArrayOutputStream()
         if (planModel != null && planModel > 0) {
@@ -2802,7 +2815,7 @@ class VoiceCallManager(private val context: Context) {
         outer.write(0x1A) // field 3, length-delimited
         writeVarint(innerBytes.size.toLong(), outer)
         outer.write(innerBytes)
-        webSocket?.send(outer.toByteArray().toByteString())
+        targetWebSocket?.send(outer.toByteArray().toByteString())
     }
 
     private fun writeVarint(value: Long, out: ByteArrayOutputStream) {

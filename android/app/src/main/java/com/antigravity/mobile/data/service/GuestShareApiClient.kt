@@ -48,6 +48,14 @@ private data class GuestShareRenewFlagBody(
 
 private val guestShareJsonMediaType = "application/json; charset=utf-8".toMediaType()
 
+internal fun encodeGuestShareIdPathSegment(shareId: String): String? {
+    val clean = shareId.trim()
+    if (clean.isEmpty() || clean.contains('/') || clean.contains('\\') || clean.contains("..") || clean.any { it.isISOControl() }) {
+        return null
+    }
+    return URLEncoder.encode(clean, "UTF-8").replace("+", "%20")
+}
+
 /**
  * In-memory offline Guest Share store backing Demo Mode (1:1 parity with iOS DemoGuestShareStore).
  */
@@ -251,13 +259,15 @@ suspend fun ApiClient.updateGuestShareMode(
         )
     }
     val base = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+    val encodedId = encodeGuestShareIdPathSegment(shareId)
+        ?: return@withContext Result.failure(IllegalArgumentException("无效的分享 ID".loc))
     val payload = buildJsonObject {
         put("mode", mode)
         put("confirm_elevated_permission", confirmElevatedPermission)
         put("fallback_to_strict", fallbackToStrict)
     }
     try {
-        val req = buildAuthorizedRequest("$base/api/v1/shares/${shareId.trim()}")
+        val req = buildAuthorizedRequest("$base/api/v1/shares/$encodedId")
             .patch(payload.toString().toRequestBody(guestShareJsonMediaType))
             .build()
         clientWithTimeoutSeconds(15L).newCall(req).await().use { resp ->
@@ -292,11 +302,13 @@ suspend fun ApiClient.renewGuestShare(
         return@withContext Result.success(DemoGuestShareStore.renew(shareId, ttlSeconds))
     }
     val base = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+    val encodedId = encodeGuestShareIdPathSegment(shareId)
+        ?: return@withContext Result.failure(IllegalArgumentException("无效的分享 ID".loc))
     val payload = buildJsonObject {
         put("ttl_seconds", ttlSeconds)
     }
     try {
-        val req = buildAuthorizedRequest("$base/api/v1/shares/${shareId.trim()}/renew")
+        val req = buildAuthorizedRequest("$base/api/v1/shares/$encodedId/renew")
             .post(payload.toString().toRequestBody(guestShareJsonMediaType))
             .build()
         clientWithTimeoutSeconds(15L).newCall(req).await().use { resp ->
@@ -323,8 +335,10 @@ suspend fun ApiClient.revokeGuestShare(shareId: String): Result<Unit> = withCont
         return@withContext Result.success(Unit)
     }
     val base = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+    val encodedId = encodeGuestShareIdPathSegment(shareId)
+        ?: return@withContext Result.failure(IllegalArgumentException("无效的分享 ID".loc))
     try {
-        val req = buildAuthorizedRequest("$base/api/v1/shares/${shareId.trim()}")
+        val req = buildAuthorizedRequest("$base/api/v1/shares/$encodedId")
             .delete()
             .build()
         clientWithTimeoutSeconds(15L).newCall(req).await().use { resp ->
