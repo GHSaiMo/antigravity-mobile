@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -2106,4 +2107,52 @@ func TestE2EE_BrowserWS_ConnectWebSocketAndEvents(t *testing.T) {
 			t.Fatalf("expected hello frame over IPv6 loopback, got %q", string(plain))
 		}
 	})
+}
+
+func TestDesktopRelayShell_UpstreamStartingNoFlickerContract(t *testing.T) {
+	allLangs := []string{
+		i18n.LangZh, i18n.LangZhHant, i18n.LangEn, i18n.LangJa, i18n.LangTr,
+		i18n.LangVi, i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs,
+		i18n.LangDe, i18n.LangFr, i18n.LangId, i18n.LangTh, i18n.LangIt,
+		i18n.LangPl, i18n.LangAr, i18n.LangUk, i18n.LangHe, i18n.LangMs,
+	}
+	for _, lang := range allLangs {
+		sh := renderDesktopRelayShellHTML(lang)
+		wCopy := proxy.DesktopWaitingCopyFor(lang)
+		for _, want := range []string{
+			`id="waitView"`,
+			`id="waitStatusPill"`,
+			`id="waitStatusPillText"`,
+			`id="launchBtn"`,
+			`id="waitNote"`,
+			`X-Mgy-Desktop-Status`,
+			`"upstream_starting"`,
+			`enterWaitView()`,
+			`pollWaitStatus`,
+			`tryEnterWorkbenchFromWait`,
+			`"/gateway/status"`,
+			`"/gateway/upstream/launch"`,
+			`visibilitychange`,
+			`readSafeRedirect`,
+			html.EscapeString(wCopy.Badge),
+			html.EscapeString(wCopy.Heading),
+			html.EscapeString(wCopy.StartDesktop),
+		} {
+			if !strings.Contains(sh, want) {
+				t.Errorf("renderDesktopRelayShellHTML(%q) missing %q", lang, want)
+			}
+		}
+
+		// Ensure upstream_starting check in loadDesktopWorkbench happens BEFORE document.write.
+		loadFnIdx := strings.Index(sh, "async function loadDesktopWorkbench()")
+		if loadFnIdx < 0 {
+			t.Fatalf("renderDesktopRelayShellHTML(%q) missing loadDesktopWorkbench()", lang)
+		}
+		loadFnBody := sh[loadFnIdx:]
+		chkIdx := strings.Index(loadFnBody, `desktopStatus === "upstream_starting"`)
+		docWriteIdx := strings.Index(loadFnBody, "document.write(")
+		if chkIdx < 0 || docWriteIdx < 0 || chkIdx > docWriteIdx {
+			t.Fatalf("renderDesktopRelayShellHTML(%q) must intercept upstream_starting before document.write (chk=%d, write=%d)", lang, chkIdx, docWriteIdx)
+		}
+	}
 }

@@ -3,6 +3,7 @@ package proxy
 import (
 	"bytes"
 	"compress/gzip"
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -1018,5 +1019,85 @@ func TestProxyRetrieveUserQuotaSummaryHonorsMgyLangAfterCookieSanitization(t *te
 	}
 	if body := recRu.Body.String(); containsHan([]byte(body)) || !strings.Contains(body, "Модели Gemini") {
 		t.Fatalf("mgy_lang=ru quota response must localize to Russian with zero Han characters, got: %s", body)
+	}
+}
+
+func TestDesktopWaitingSplash_NoReloadFlickerAnd20LangCopy(t *testing.T) {
+	allLangs := []string{
+		i18n.LangZh, i18n.LangZhHant, i18n.LangEn, i18n.LangJa, i18n.LangTr,
+		i18n.LangVi, i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs,
+		i18n.LangDe, i18n.LangFr, i18n.LangId, i18n.LangTh, i18n.LangIt,
+		i18n.LangPl, i18n.LangAr, i18n.LangUk, i18n.LangHe, i18n.LangMs,
+	}
+	for _, lang := range allLangs {
+		c := DesktopWaitingCopyFor(lang)
+		for name, val := range map[string]string{
+			"HTMLLang":           c.HTMLLang,
+			"Title":              c.Title,
+			"Badge":              c.Badge,
+			"BadgeOffline":       c.BadgeOffline,
+			"Heading":            c.Heading,
+			"Desc":               c.Desc,
+			"StartDesktop":       c.StartDesktop,
+			"StartCLI":           c.StartCLI,
+			"Starting":           c.Starting,
+			"StartingCLI":        c.StartingCLI,
+			"WaitingReady":       c.WaitingReady,
+			"LaunchFailed":       c.LaunchFailed,
+			"GatewayLost":        c.GatewayLost,
+			"Retry":              c.Retry,
+			"AccessDeniedHint":   c.AccessDeniedHint,
+			"CLIMissingCSRFHint": c.CLIMissingCSRFHint,
+		} {
+			if strings.TrimSpace(val) == "" {
+				t.Errorf("DesktopWaitingCopyFor(%q).%s is empty", lang, name)
+			}
+		}
+
+		cfgJSON := DesktopWaitingJSConfigJSON(c)
+		var decoded map[string]string
+		if err := json.Unmarshal([]byte(cfgJSON), &decoded); err != nil {
+			t.Fatalf("DesktopWaitingJSConfigJSON(%q) invalid JSON: %v", lang, err)
+		}
+		if strings.Contains(strings.ToLower(cfgJSON), "</script") {
+			t.Fatalf("DesktopWaitingJSConfigJSON(%q) must never contain </script", lang)
+		}
+
+		splash := string(desktopConnectingSplashHTML(lang))
+		if strings.Contains(splash, "setTimeout(() => location.reload()") {
+			t.Fatalf("desktopConnectingSplashHTML(%q) still contains 2s full-page reload flicker loop", lang)
+		}
+		for _, want := range []string{
+			`/gateway/status`,
+			`/gateway/upstream/launch`,
+			`visibilitychange`,
+			`id="statusPill"`,
+			`id="statusPillText"`,
+			`id="launchBtn"`,
+			`id="waitNote"`,
+		} {
+			if !strings.Contains(splash, want) {
+				t.Errorf("desktopConnectingSplashHTML(%q) missing %q", lang, want)
+			}
+		}
+	}
+
+	// Verify HandleDesktopIndex offline branch sets Cache-Control: no-store alongside X-Mgy-Desktop-Status.
+	pOffline := &Proxy{}
+	req := httptest.NewRequest(http.MethodGet, "/desktop?lang=en", nil)
+	rec := httptest.NewRecorder()
+	pOffline.HandleDesktopIndex(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("offline HandleDesktopIndex status = %d, want 200", rec.Code)
+	}
+	if got := rec.Header().Get("X-Mgy-Desktop-Status"); got != "upstream_starting" {
+		t.Fatalf("offline X-Mgy-Desktop-Status = %q, want upstream_starting", got)
+	}
+	if got := rec.Header().Get("Cache-Control"); !strings.Contains(got, "no-store") {
+		t.Fatalf("offline Cache-Control = %q, want no-store", got)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "Waiting for Antigravity") || !strings.Contains(body, "Gateway Online") || !strings.Contains(body, "Start Antigravity") {
+		t.Fatalf("offline HandleDesktopIndex body missing calm static waiting screen copy: %s", body)
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"html"
 	"net/http"
 	"strconv"
 
@@ -551,6 +552,9 @@ func renderDesktopRelayShellHTML(lang string) string {
 		repairLabel = "Padankan semula pelayar"
 	}
 
+	wCopy := proxy.DesktopWaitingCopyFor(curLang)
+	waitCopyJSON := proxy.DesktopWaitingJSConfigJSON(wCopy)
+
 	htmlDirAttr := ""
 	if i18n.IsRTL(c.htmlLang) {
 		htmlDirAttr = ` dir="rtl"`
@@ -567,8 +571,8 @@ func renderDesktopRelayShellHTML(lang string) string {
 <script>window.__MGY_FORCE_E2EE__ = true;</script>
 <script src="/js/e2ee.js?v=17"></script>
 <style>
-  :root { color-scheme: light dark; --bg:#f5f6f8; --card:#fff; --fg:#18181b; --sub:#64748b; --line:#e2e8f0; --accent:#4f46e5; --err:#dc2626; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#0f1115; --card:#171a21; --fg:#f1f5f9; --sub:#94a3b8; --line:#272c38; --accent:#6366f1; --err:#f87171; } }
+  :root { color-scheme: light dark; --bg:#f5f6f8; --card:#fff; --fg:#18181b; --sub:#64748b; --line:#e2e8f0; --accent:#4f46e5; --err:#dc2626; --ok:#16a34a; --pill-bg:rgba(22,163,74,0.10); --pill-fg:#15803d; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1115; --card:#171a21; --fg:#f1f5f9; --sub:#94a3b8; --line:#272c38; --accent:#6366f1; --err:#f87171; --ok:#22c55e; --pill-bg:rgba(34,197,94,0.12); --pill-fg:#4ade80; } }
   * { box-sizing: border-box; }
   body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; background:var(--bg); color:var(--fg);
          font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC","PingFang SC","Hiragino Sans","Microsoft JhengHei","Microsoft YaHei",sans-serif; }
@@ -576,17 +580,26 @@ func renderDesktopRelayShellHTML(lang string) string {
   .lang-bar { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin:-8px 0 12px; font-size:12px; }
   .lang-bar button { width:auto; margin:0; padding:3px 8px; font-size:12px; font-weight:500; border-radius:6px; background:transparent; color:var(--sub); border:1px solid transparent; cursor:pointer; }
   .lang-bar button.active { color:var(--fg); border-color:var(--line); }
+  .status-pill { display:inline-flex; align-items:center; gap:7px; padding:4px 10px; border-radius:999px; background:var(--pill-bg); color:var(--pill-fg); font-size:12px; font-weight:600; margin-bottom:14px; }
+  .status-pill .dot { width:7px; height:7px; border-radius:50%%; background:var(--ok); flex:0 0 auto; }
+  .status-pill.offline { background:rgba(220,38,38,0.10); color:var(--err); }
+  .status-pill.offline .dot { background:var(--err); }
   h1 { font-size:20px; margin:0 0 8px; }
   p { margin:0 0 18px; font-size:13.5px; line-height:1.55; color:var(--sub); }
+  #waitView p { margin:0; }
+  .note { margin-top:14px; font-size:13px; line-height:1.5; color:var(--sub); word-break:break-word; }
+  .note.err { color:var(--err); }
   .spinner { width:26px; height:26px; border:2.5px solid var(--line); border-top-color:var(--accent); border-radius:50%%; animation:spin .8s linear infinite; margin-bottom:14px; }
   @keyframes spin { to { transform:rotate(360deg); } }
   .hidden { display:none !important; }
   input { width:100%%; padding:11px 12px; font-size:15px; border:1px solid var(--line); border-radius:10px; background:transparent; color:var(--fg); font-family:ui-monospace,Menlo,monospace; }
   input:focus { outline:2px solid var(--accent); outline-offset:-1px; }
   button.primary { width:100%%; margin-top:14px; padding:11px; font-size:15px; font-weight:600; border:0; border-radius:10px; background:var(--accent); color:#fff; cursor:pointer; }
+  #waitView button.primary { margin-top:18px; font-size:14.5px; }
   button.primary:disabled { opacity:.55; cursor:default; }
   .row { display:flex; gap:10px; margin-top:14px; }
   .row button { flex:1 1 auto; margin-top:0; }
+  #waitView .row button.primary { margin-top:0; }
   button.secondary { padding:11px; font-size:14px; font-weight:600; border:1px solid var(--line); border-radius:10px; background:transparent; color:var(--fg); cursor:pointer; }
   #err, #bootErr { margin-top:12px; font-size:13px; color:var(--err); min-height:1em; word-break:break-word; }
   .hint { margin-top:16px; font-size:12px; color:var(--sub); }
@@ -629,6 +642,18 @@ func renderDesktopRelayShellHTML(lang string) string {
     </div>
   </div>
 
+  <div id="waitView" class="hidden">
+    <div id="waitStatusPill" class="status-pill"><span class="dot" aria-hidden="true"></span><span id="waitStatusPillText">%s</span></div>
+    <h1>%s</h1>
+    <p>%s</p>
+    <div id="waitNote" class="note hidden" role="status"></div>
+    <button type="button" class="primary hidden" id="launchBtn">%s</button>
+    <div id="waitActions" class="row hidden">
+      <button type="button" class="primary" id="waitRetryBtn">%s</button>
+      <button type="button" class="secondary" id="waitRepairBtn">%s</button>
+    </div>
+  </div>
+
   <form id="pairForm" class="hidden" autocomplete="off">
     <h1>%s</h1>
     <p>%s</p>
@@ -641,6 +666,16 @@ func renderDesktopRelayShellHTML(lang string) string {
 <script>
 (function () {
   var curLang = %q;
+  var W = %s;
+  var PERMANENT_BLOCK_CODES = {
+    pairing_required: true,
+    remote_launch_disabled: true,
+    unsupported_os: true,
+    headless: true,
+    desktop_app_not_found: true,
+    non_interactive_session: true,
+    gui_session_unavailable: true
+  };
   document.querySelectorAll(".lang-bar button[data-lang]").forEach(function (b) {
     if (b.getAttribute("data-lang") === curLang) b.classList.add("active");
     b.addEventListener("click", function () {
@@ -655,16 +690,67 @@ func renderDesktopRelayShellHTML(lang string) string {
   var bootSpin = document.getElementById("bootSpin");
   var bootErr = document.getElementById("bootErr");
   var bootActions = document.getElementById("bootActions");
+  var waitView = document.getElementById("waitView");
+  var waitStatusPill = document.getElementById("waitStatusPill");
+  var waitStatusPillText = document.getElementById("waitStatusPillText");
+  var waitNote = document.getElementById("waitNote");
+  var launchBtn = document.getElementById("launchBtn");
+  var waitActions = document.getElementById("waitActions");
   var pairForm = document.getElementById("pairForm");
   var input = document.getElementById("code"), err = document.getElementById("err"), btn = document.getElementById("btn");
+
+  var waitActive = false;
+  var waitTimer = 0;
+  var waitPollInFlight = false;
+  var waitLaunchInFlight = false;
+  var waitLaunchBoostUntil = 0;
+  var waitLaunchCooldownUntil = 0;
+  var waitLaunchBlocked = false;
+  var waitLastTarget = "desktop";
+  var waitConsecutiveErrs = 0;
+  var waitAutoHealAttempted = false;
+  var waitExplicitMsg = "";
+  var waitExplicitIsErr = false;
+  var waitExplicitIsCooldown = false;
+  var documentReplaced = false;
+
+  function setWaitGatewayOnlineUI(online) {
+    if (online) {
+      waitStatusPill.classList.remove("offline");
+      waitStatusPillText.textContent = W.badgeOnline;
+    } else {
+      waitStatusPill.classList.add("offline");
+      waitStatusPillText.textContent = W.badgeOffline;
+    }
+  }
 
   var qs = new URLSearchParams(location.search);
   var pre = qs.get("pair_code") || qs.get("code");
   var prePk = (qs.get("pk") || "").trim();
   if (pre) { input.value = pre; history.replaceState({}, "", location.pathname + location.hash); }
 
+  function stopWaitPoll() {
+    waitActive = false;
+    if (waitTimer) { clearTimeout(waitTimer); waitTimer = 0; }
+  }
+
+  function setWaitNote(text, isErr) {
+    if (!text) {
+      waitNote.textContent = "";
+      waitNote.classList.add("hidden");
+      waitNote.classList.remove("err");
+      return;
+    }
+    waitNote.textContent = text;
+    waitNote.classList.remove("hidden");
+    if (isErr) waitNote.classList.add("err");
+    else waitNote.classList.remove("err");
+  }
+
   function showPair(msg) {
+    stopWaitPoll();
     bootView.classList.add("hidden");
+    waitView.classList.add("hidden");
     pairForm.classList.remove("hidden");
     err.textContent = msg || "";
     btn.disabled = false;
@@ -672,11 +758,25 @@ func renderDesktopRelayShellHTML(lang string) string {
   }
 
   function showBoot() {
+    stopWaitPoll();
     pairForm.classList.add("hidden");
+    waitView.classList.add("hidden");
     bootView.classList.remove("hidden");
     bootSpin.classList.remove("hidden");
     bootErr.textContent = "";
     bootActions.classList.add("hidden");
+  }
+
+  function enterWaitView() {
+    pairForm.classList.add("hidden");
+    bootView.classList.add("hidden");
+    waitView.classList.remove("hidden");
+    setWaitGatewayOnlineUI(true);
+    waitActions.classList.add("hidden");
+    waitActive = true;
+    waitConsecutiveErrs = 0;
+    waitAutoHealAttempted = false;
+    pollWaitStatus();
   }
 
   function deviceKey() {
@@ -732,19 +832,166 @@ func renderDesktopRelayShellHTML(lang string) string {
     return "";
   }
 
+  function buildDesktopTargetURL() {
+    var reqQs = new URLSearchParams(location.search || "");
+    if (!reqQs.has("lang")) {
+      var savedLang = readSavedLangCookie();
+      if (savedLang && savedLang.toLowerCase() !== "auto" && savedLang.toLowerCase() !== "system") {
+        reqQs.set("lang", savedLang);
+      }
+    }
+    return "/desktop" + (reqQs.toString() ? ("?" + reqQs.toString()) : "");
+  }
+
+  function readSafeRedirect(resp) {
+    if (!resp || resp.status < 300 || resp.status >= 400) return "";
+    var loc = (resp.headers && resp.headers.get) ? String(resp.headers.get("Location") || "").trim() : "";
+    if (loc && loc.indexOf("/") === 0 && loc.indexOf("//") !== 0 && loc.indexOf("/\\") !== 0) return loc;
+    return "";
+  }
+
+  function scheduleWaitPoll(delayMs) {
+    if (!waitActive || documentReplaced || document.hidden) return;
+    if (waitTimer) clearTimeout(waitTimer);
+    waitTimer = setTimeout(pollWaitStatus, delayMs);
+  }
+
+  async function tryEnterWorkbenchFromWait() {
+    if (documentReplaced) return true;
+    var r = await window.fetch(buildDesktopTargetURL(), { headers: { "Accept": "text/html" }, cache: "no-store" });
+    if (r.status === 401 || r.status === 403) {
+      if (window.__MGY_E2EE__ && window.__MGY_E2EE__.clearCreds) window.__MGY_E2EE__.clearCreds();
+      showPair("");
+      return true;
+    }
+    var redir = readSafeRedirect(r);
+    if (redir) {
+      stopWaitPoll();
+      documentReplaced = true;
+      location.replace(redir);
+      return true;
+    }
+    var desktopStatus = (r.headers && r.headers.get) ? String(r.headers.get("X-Mgy-Desktop-Status") || "").trim().toLowerCase() : "";
+    if (desktopStatus === "upstream_starting") {
+      return false;
+    }
+    if (!r.ok) {
+      return false;
+    }
+    var htmlDoc = await r.text();
+    if (!htmlDoc || htmlDoc.indexOf("<") === -1) {
+      return false;
+    }
+    stopWaitPoll();
+    documentReplaced = true;
+    document.open();
+    document.write(htmlDoc);
+    document.close();
+    return true;
+  }
+
+  async function pollWaitStatus() {
+    if (!waitActive || documentReplaced || waitPollInFlight) return;
+    if (waitTimer) { clearTimeout(waitTimer); waitTimer = 0; }
+    waitPollInFlight = true;
+    var nextDelay = 3000;
+    try {
+      var r = await window.fetch("/gateway/status", { cache: "no-store" });
+      if (r.status === 401 || r.status === 403) {
+        if (window.__MGY_E2EE__ && window.__MGY_E2EE__.clearCreds) window.__MGY_E2EE__.clearCreds();
+        showPair("");
+        return;
+      }
+      if (r.status === 503) {
+        if (!waitAutoHealAttempted && window.__MGY_E2EE__ && window.__MGY_E2EE__.autoHealOnOffline) {
+          waitAutoHealAttempted = true;
+          var healed = await window.__MGY_E2EE__.autoHealOnOffline();
+          if (healed) return;
+        }
+        throw new Error("Gateway offline (HTTP 503)");
+      }
+      if (!r.ok) {
+        throw new Error("HTTP " + r.status);
+      }
+      var st = await r.json().catch(function () { return {}; });
+      waitConsecutiveErrs = 0;
+      waitAutoHealAttempted = false;
+      setWaitGatewayOnlineUI(true);
+      waitActions.classList.add("hidden");
+
+      if (st && (st.status === "connected" || (st.upstream && st.upstream.is_healthy))) {
+        var entered = await tryEnterWorkbenchFromWait();
+        if (entered) return;
+        nextDelay = 1500;
+        return;
+      }
+
+      var reason = String((st && st.upstream_reason) || "").trim().toLowerCase();
+      var lState = String((st && st.launch_state) || "").trim().toLowerCase();
+      var target = String((st && st.launch_target) || "").trim().toLowerCase();
+      if (target) waitLastTarget = target;
+
+      var now = Date.now();
+      var isStarting = waitLaunchInFlight || lState === "launching" || reason === "ls_not_ready" || now < waitLaunchBoostUntil;
+      var inCooldown = !isStarting && (lState === "cooldown" || now < waitLaunchCooldownUntil);
+      if (!inCooldown && waitExplicitIsCooldown) {
+        waitExplicitMsg = "";
+        waitExplicitIsErr = false;
+        waitExplicitIsCooldown = false;
+      }
+      var canLaunch = Boolean(st && st.can_launch_upstream) && !waitLaunchBlocked && (!reason || reason === "antigravity_not_running");
+
+      if (canLaunch || (isStarting && !waitLaunchBlocked && !launchBtn.classList.contains("hidden"))) {
+        launchBtn.classList.remove("hidden");
+        if (isStarting) {
+          launchBtn.disabled = true;
+          launchBtn.textContent = waitLastTarget === "cli" ? W.startingCli : W.starting;
+        } else if (inCooldown) {
+          launchBtn.disabled = true;
+          launchBtn.textContent = waitLastTarget === "cli" ? W.startCli : W.startDesktop;
+        } else {
+          launchBtn.disabled = false;
+          launchBtn.textContent = waitLastTarget === "cli" ? W.startCli : W.startDesktop;
+        }
+      } else {
+        launchBtn.classList.add("hidden");
+      }
+
+      if (reason === "ls_access_denied") {
+        setWaitNote(W.accessDenied, true);
+      } else if (reason === "cli_missing_csrf" && waitLastTarget !== "cli") {
+        setWaitNote(W.cliMissingCsrf, true);
+      } else if (isStarting) {
+        if (waitExplicitMsg && !waitExplicitIsErr) setWaitNote(waitExplicitMsg, false);
+        else setWaitNote(W.waitingReady, false);
+      } else if (waitExplicitMsg && waitExplicitIsErr) {
+        setWaitNote(waitExplicitMsg, true);
+      } else {
+        waitExplicitMsg = "";
+        waitExplicitIsErr = false;
+        setWaitNote("", false);
+      }
+      nextDelay = isStarting ? 1500 : 3000;
+    } catch (_) {
+      waitConsecutiveErrs++;
+      if (waitConsecutiveErrs >= 2) {
+        setWaitGatewayOnlineUI(false);
+        launchBtn.classList.add("hidden");
+        waitActions.classList.remove("hidden");
+        setWaitNote(W.gatewayLost, true);
+        nextDelay = 5000;
+      }
+    } finally {
+      waitPollInFlight = false;
+      if (waitActive && !documentReplaced) scheduleWaitPoll(nextDelay);
+    }
+  }
+
   async function loadDesktopWorkbench() {
     showBoot();
     await ensureSWReady();
     try {
-      var reqQs = new URLSearchParams(location.search || "");
-      if (!reqQs.has("lang")) {
-        var savedLang = readSavedLangCookie();
-        if (savedLang && savedLang.toLowerCase() !== "auto" && savedLang.toLowerCase() !== "system") {
-          reqQs.set("lang", savedLang);
-        }
-      }
-      var target = "/desktop" + (reqQs.toString() ? ("?" + reqQs.toString()) : "");
-      var r = await window.fetch(target, { headers: { "Accept": "text/html" } });
+      var r = await window.fetch(buildDesktopTargetURL(), { headers: { "Accept": "text/html" }, cache: "no-store" });
       if (r.status === 401 || r.status === 403) {
         if (window.__MGY_E2EE__ && window.__MGY_E2EE__.clearCreds) window.__MGY_E2EE__.clearCreds();
         showPair("");
@@ -757,15 +1004,27 @@ func renderDesktopRelayShellHTML(lang string) string {
         }
         throw new Error("Gateway offline (HTTP 503)");
       }
+      var redir = readSafeRedirect(r);
+      if (redir) {
+        documentReplaced = true;
+        location.replace(redir);
+        return;
+      }
       if (!r.ok) {
         throw new Error("HTTP " + r.status);
       }
-      var html = await r.text();
-      if (!html || html.indexOf("<") === -1) {
+      var desktopStatus = (r.headers && r.headers.get) ? String(r.headers.get("X-Mgy-Desktop-Status") || "").trim().toLowerCase() : "";
+      if (desktopStatus === "upstream_starting") {
+        enterWaitView();
+        return;
+      }
+      var htmlDoc = await r.text();
+      if (!htmlDoc || htmlDoc.indexOf("<") === -1) {
         throw new Error("Empty desktop document");
       }
+      documentReplaced = true;
       document.open();
-      document.write(html);
+      document.write(htmlDoc);
       document.close();
     } catch (ex) {
       bootSpin.classList.add("hidden");
@@ -774,10 +1033,96 @@ func renderDesktopRelayShellHTML(lang string) string {
     }
   }
 
+  launchBtn.addEventListener("click", async function () {
+    if (waitLaunchInFlight || documentReplaced || !waitActive) return;
+    waitLaunchInFlight = true;
+    launchBtn.disabled = true;
+    launchBtn.textContent = waitLastTarget === "cli" ? W.startingCli : W.starting;
+    waitExplicitMsg = waitLastTarget === "cli" ? W.startingCli : W.starting;
+    waitExplicitIsErr = false;
+    waitExplicitIsCooldown = false;
+    setWaitNote(waitExplicitMsg, false);
+    try {
+      var resp = await window.fetch("/gateway/upstream/launch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}"
+      });
+      if (resp.status === 401) {
+        if (window.__MGY_E2EE__ && window.__MGY_E2EE__.clearCreds) window.__MGY_E2EE__.clearCreds();
+        showPair("");
+        return;
+      }
+      var data = await resp.json().catch(function () { return {}; });
+      var ok = typeof data.ok === "boolean" ? data.ok : resp.ok;
+      if (ok && data.status === "already_running") {
+        var entered = await tryEnterWorkbenchFromWait();
+        if (entered) return;
+      }
+      if (ok) {
+        waitLaunchBoostUntil = Date.now() + 25000;
+        waitExplicitMsg = data.message || W.waitingReady;
+        waitExplicitIsErr = false;
+        setWaitNote(waitExplicitMsg, false);
+      } else {
+        var code = String(data.code || data.error || "").trim().toLowerCase();
+        waitExplicitMsg = data.message || W.launchFailed;
+        waitExplicitIsErr = true;
+        setWaitNote(waitExplicitMsg, true);
+        if (PERMANENT_BLOCK_CODES[code]) {
+          waitLaunchBlocked = true;
+          launchBtn.classList.add("hidden");
+        } else if (code === "cooldown") {
+          var cdSec = Number(data.cooldown_remaining_sec) || 5;
+          if (cdSec < 2) cdSec = 2;
+          if (cdSec > 30) cdSec = 30;
+          waitLaunchCooldownUntil = Date.now() + cdSec * 1000;
+          waitExplicitIsCooldown = true;
+          launchBtn.disabled = true;
+          launchBtn.textContent = waitLastTarget === "cli" ? W.startCli : W.startDesktop;
+        } else {
+          launchBtn.disabled = false;
+          launchBtn.textContent = waitLastTarget === "cli" ? W.startCli : W.startDesktop;
+        }
+      }
+    } catch (_) {
+      waitExplicitMsg = W.launchFailed;
+      waitExplicitIsErr = true;
+      setWaitNote(waitExplicitMsg, true);
+      launchBtn.disabled = false;
+      launchBtn.textContent = waitLastTarget === "cli" ? W.startCli : W.startDesktop;
+    } finally {
+      waitLaunchInFlight = false;
+      if (waitActive && !documentReplaced) scheduleWaitPoll(1500);
+    }
+  });
+
   document.getElementById("retryBootBtn").addEventListener("click", loadDesktopWorkbench);
   document.getElementById("repairBtn").addEventListener("click", function () {
     if (window.__MGY_E2EE__ && window.__MGY_E2EE__.clearCreds) window.__MGY_E2EE__.clearCreds();
     showPair("");
+  });
+  document.getElementById("waitRetryBtn").addEventListener("click", function () {
+    waitConsecutiveErrs = 0;
+    waitAutoHealAttempted = false;
+    waitExplicitMsg = "";
+    waitExplicitIsErr = false;
+    waitActions.classList.add("hidden");
+    setWaitNote("", false);
+    pollWaitStatus();
+  });
+  document.getElementById("waitRepairBtn").addEventListener("click", function () {
+    if (window.__MGY_E2EE__ && window.__MGY_E2EE__.clearCreds) window.__MGY_E2EE__.clearCreds();
+    showPair("");
+  });
+
+  document.addEventListener("visibilitychange", function () {
+    if (!waitActive || documentReplaced) return;
+    if (document.hidden) {
+      if (waitTimer) { clearTimeout(waitTimer); waitTimer = 0; }
+    } else {
+      pollWaitStatus();
+    }
   });
 
   pairForm.addEventListener("submit", function (e) {
@@ -822,7 +1167,31 @@ func renderDesktopRelayShellHTML(lang string) string {
 })();
 </script>
 </body>
-</html>`, c.htmlLang, htmlDirAttr, c.pageTitle, loadingTitle, loadingDesc, retryLabel, repairLabel, c.heading, c.desc, c.placeholder, c.submit, c.hint, curLang, c.errEmpty, c.errHttpPrefix, c.errExpired)
+</html>`,
+		c.htmlLang,
+		htmlDirAttr,
+		c.pageTitle,
+		loadingTitle,
+		loadingDesc,
+		retryLabel,
+		repairLabel,
+		html.EscapeString(wCopy.Badge),
+		html.EscapeString(wCopy.Heading),
+		html.EscapeString(wCopy.Desc),
+		html.EscapeString(wCopy.StartDesktop),
+		html.EscapeString(retryLabel),
+		html.EscapeString(repairLabel),
+		c.heading,
+		c.desc,
+		c.placeholder,
+		c.submit,
+		c.hint,
+		curLang,
+		waitCopyJSON,
+		c.errEmpty,
+		c.errHttpPrefix,
+		c.errExpired,
+	)
 }
 
 func serveDesktopRelayShellPage(w http.ResponseWriter, r *http.Request) {

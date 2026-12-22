@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 
 	"antigravity-mobile/internal/e2ee"
 	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/inspector"
 )
 
 // injectDesktopAppConfigLocale sets "locale" inside the upstream `window.__APP_CONFIG__ = {...}`
@@ -64,143 +66,713 @@ func injectDesktopAppConfigLocale(htmlStr, locale string) string {
 	return htmlStr
 }
 
-func desktopConnectingSplashHTML(lang string) []byte {
-	htmlLang := "en"
-	title := "Starting Multigravity..."
-	heading := "Connecting to Multigravity Agent Service..."
-	sub := "The workbench will load automatically once language_server starts"
-	switch i18n.NormalizeLang(lang) {
-	case i18n.LangZh:
-		htmlLang = "zh-CN"
-		title = "Multigravity 启动中..."
-		heading = "正在连接 Multigravity 智能体服务..."
-		sub = "language_server 启动后将自动载入工作台"
-	case i18n.LangZhHant:
-		htmlLang = "zh-Hant"
-		title = "Multigravity 啟動中..."
-		heading = "正在連線至 Multigravity 智能體服務..."
-		sub = "language_server 啟動後將自動載入工作台"
-	case i18n.LangJa:
-		htmlLang = "ja"
-		title = "Multigravity を起動中..."
-		heading = "Multigravity エージェントサービスに接続中..."
-		sub = "language_server の起動後にワークベンチを自動で読み込みます"
-	case i18n.LangTr:
-		htmlLang = "tr"
-		title = "Multigravity Başlatılıyor..."
-		heading = "Multigravity Ajan Hizmetine Bağlanılıyor..."
-		sub = "language_server başlatıldığında çalışma alanı otomatik olarak yüklenecek"
-	case i18n.LangVi:
-		htmlLang = "vi"
-		title = "Đang khởi động Multigravity..."
-		heading = "Đang kết nối dịch vụ Agent Multigravity..."
-		sub = "Workbench sẽ tự động tải sau khi language_server khởi động"
-	case i18n.LangKo:
-		htmlLang = "ko"
-		title = "Multigravity 시작 중..."
-		heading = "Multigravity 에이전트 서비스에 연결 중..."
-		sub = "language_server가 시작되면 워크벤치가 자동으로 로드됩니다"
-	case i18n.LangPtBR:
-		htmlLang = "pt-BR"
-		title = "Iniciando o Multigravity..."
-		heading = "Conectando ao serviço de agente Multigravity..."
-		sub = "O workbench será carregado automaticamente assim que o language_server iniciar"
-	case i18n.LangRu:
-		htmlLang = "ru"
-		title = "Запуск Multigravity..."
-		heading = "Подключение к службе агентов Multigravity..."
-		sub = "Рабочая среда загрузится автоматически после запуска language_server"
-	case i18n.LangEs:
-		htmlLang = "es"
-		title = "Iniciando Multigravity..."
-		heading = "Conectando con el servicio de agentes de Multigravity..."
-		sub = "El entorno de trabajo se cargará automáticamente cuando inicie language_server"
-	case i18n.LangDe:
-		htmlLang = "de"
-		title = "Multigravity wird gestartet..."
-		heading = "Verbindung zum Multigravity-Agentendienst wird hergestellt..."
-		sub = "Die Workbench wird automatisch geladen, sobald language_server gestartet ist"
-	case i18n.LangFr:
-		htmlLang = "fr"
-		title = "Démarrage de Multigravity..."
-		heading = "Connexion au service d'agent Multigravity..."
-		sub = "L'espace de travail se chargera automatiquement dès le démarrage de language_server"
-	case i18n.LangId:
-		htmlLang = "id"
-		title = "Memulai Multigravity..."
-		heading = "Menghubungkan ke layanan agen Multigravity..."
-		sub = "Workbench akan dimuat otomatis setelah language_server berjalan"
-	case i18n.LangTh:
-		htmlLang = "th"
-		title = "กำลังเริ่ม Multigravity..."
-		heading = "กำลังเชื่อมต่อกับบริการเอเจนต์ Multigravity..."
-		sub = "พื้นที่ทำงานจะโหลดโดยอัตโนมัติเมื่อ language_server เริ่มทำงาน"
-	case i18n.LangIt:
-		htmlLang = "it"
-		title = "Avvio di Multigravity..."
-		heading = "Connessione al servizio agente Multigravity..."
-		sub = "Il workbench verrà caricato automaticamente all'avvio di language_server"
-	case i18n.LangPl:
-		htmlLang = "pl"
-		title = "Uruchamianie Multigravity..."
-		heading = "Łączenie z usługą agenta Multigravity..."
-		sub = "Środowisko robocze załaduje się automatycznie po uruchomieniu language_server"
-	case i18n.LangAr:
-		htmlLang = "ar"
-		title = "جارٍ تشغيل Multigravity..."
-		heading = "جارٍ الاتصال بخدمة وكيل Multigravity..."
-		sub = "سيتم تحميل مساحة العمل تلقائياً عند بدء تشغيل language_server"
-	case i18n.LangUk:
-		htmlLang = "uk"
-		title = "Запуск Multigravity..."
-		heading = "Підключення до сервісу агентів Multigravity..."
-		sub = "Робоче середовище завантажиться автоматично після запуску language_server"
-	case i18n.LangHe:
-		htmlLang = "he"
-		title = "מפעיל את Multigravity..."
-		heading = "מתחבר לשירות הסוכנים של Multigravity..."
-		sub = "סביבת העבודה תיטען אוטומטית לאחר ש-language_server יופעל"
-	case i18n.LangMs:
-		htmlLang = "ms"
-		title = "Memulakan Multigravity..."
-		heading = "Menyambung ke Perkhidmatan Ejen Multigravity..."
-		sub = "Ruang kerja akan dimuatkan secara automatik setelah language_server bermula"
+// DesktopWaitingCopy holds localized UI copy for the desktop workbench waiting screen
+// (shared by Direct LAN HandleDesktopIndex and E2EE Relay Shell in cmd/gateway).
+type DesktopWaitingCopy struct {
+	HTMLLang           string
+	Title              string
+	Badge              string
+	BadgeOffline       string
+	Heading            string
+	Desc               string
+	StartDesktop       string
+	StartCLI           string
+	Starting           string
+	StartingCLI        string
+	WaitingReady       string
+	LaunchFailed       string
+	GatewayLost        string
+	Retry              string
+	AccessDeniedHint   string
+	CLIMissingCSRFHint string
+}
+
+// DesktopWaitingCopyFor returns 20-language localized strings for the calm waiting state
+// displayed when the gateway is online but Antigravity (language_server) is not running yet.
+func DesktopWaitingCopyFor(lang string) DesktopWaitingCopy {
+	norm := i18n.NormalizeLang(lang)
+	if norm == "" {
+		norm = i18n.LangEn
 	}
+	var c DesktopWaitingCopy
+	switch norm {
+	case i18n.LangZh:
+		c = DesktopWaitingCopy{
+			HTMLLang:     "zh-CN",
+			Title:        "Multigravity 启动中...",
+			Badge:        "网关已在线",
+			BadgeOffline: "网关暂未在线",
+			Heading:      "等待 Antigravity 启动",
+			Desc:         "网关已在线，但电脑端 Antigravity（language_server）尚未启动。启动后将自动载入工作台。",
+			StartDesktop: "启动电脑端 Antigravity",
+			StartCLI:     "启动电脑端 Antigravity CLI",
+			Starting:     "正在启动电脑端 Antigravity...",
+			StartingCLI:  "正在唤醒电脑端 Antigravity CLI...",
+			WaitingReady: "已启动，等待服务就绪...",
+			LaunchFailed: "启动电脑端 Antigravity 失败，请检查电脑状态后重试",
+			GatewayLost:  "暂时无法连接到网关，请确认电脑端 mgy 正在运行后重试。",
+			Retry:        "重试",
+		}
+	case i18n.LangZhHant:
+		c = DesktopWaitingCopy{
+			HTMLLang:     "zh-Hant",
+			Title:        "Multigravity 啟動中...",
+			Badge:        "閘道已在線",
+			BadgeOffline: "閘道暫未上線",
+			Heading:      "等待 Antigravity 啟動",
+			Desc:         "閘道已在線，但電腦端 Antigravity（language_server）尚未啟動。啟動後將自動載入工作台。",
+			StartDesktop: "啟動電腦端 Antigravity",
+			StartCLI:     "啟動電腦端 Antigravity CLI",
+			Starting:     "正在啟動電腦端 Antigravity...",
+			StartingCLI:  "正在喚醒電腦端 Antigravity CLI...",
+			WaitingReady: "已啟動，等待服務就緒...",
+			LaunchFailed: "啟動電腦端 Antigravity 失敗，請檢查電腦狀態後重試",
+			GatewayLost:  "暫時無法連線至閘道，請確認電腦端 mgy 正在執行後重試。",
+			Retry:        "重試",
+		}
+	case i18n.LangJa:
+		c = DesktopWaitingCopy{
+			HTMLLang:     "ja",
+			Title:        "Multigravity を起動中...",
+			Badge:        "ゲートウェイ接続済み",
+			BadgeOffline: "ゲートウェイオフライン",
+			Heading:      "Antigravity の起動を待機中",
+			Desc:         "ゲートウェイはオンラインですが、Antigravity（language_server）はまだ起動していません。起動後にワークベンチを自動で読み込みます。",
+			StartDesktop: "PC側 Antigravity を起動",
+			StartCLI:     "PC側 Antigravity CLI を起動",
+			Starting:     "PC側 Antigravity を起動中...",
+			StartingCLI:  "PC側 Antigravity CLI を起動中...",
+			WaitingReady: "起動済み・サービスの準備を待機中...",
+			LaunchFailed: "PC側の Antigravity 起動に失敗しました。状態を確認して再試行してください。",
+			GatewayLost:  "ゲートウェイに接続できません。mgy が起動しているか確認して再試行してください。",
+			Retry:        "再試行",
+		}
+	case i18n.LangTr:
+		c = DesktopWaitingCopy{
+			HTMLLang:     "tr",
+			Title:        "Multigravity Başlatılıyor...",
+			Badge:        "Gateway Çevrimiçi",
+			BadgeOffline: "Gateway Çevrimdışı",
+			Heading:      "Antigravity Bekleniyor",
+			Desc:         "Gateway çevrimiçi ancak Antigravity (language_server) henüz çalışmıyor. Başlatıldığında çalışma alanı otomatik olarak yüklenecek.",
+			StartDesktop: "Bilgisayarda Antigravity'yi Başlat",
+			StartCLI:     "Antigravity CLI'yi Başlat",
+			Starting:     "Bilgisayarda Antigravity başlatılıyor...",
+			StartingCLI:  "Antigravity CLI başlatılıyor...",
+			WaitingReady: "Başlatıldı, hizmetin hazır olması bekleniyor...",
+			LaunchFailed: "Bilgisayarınızda Antigravity başlatılamadı. Durumunu kontrol edip tekrar deneyin.",
+			GatewayLost:  "Gateway'e ulaşılamıyor. mgy'nin çalıştığını doğrulayıp tekrar deneyin.",
+			Retry:        "Tekrar Dene",
+		}
+	case i18n.LangVi:
+		c = DesktopWaitingCopy{
+			HTMLLang:     "vi",
+			Title:        "Đang khởi động Multigravity...",
+			Badge:        "Gateway đang trực tuyến",
+			BadgeOffline: "Gateway ngoại tuyến",
+			Heading:      "Đang chờ Antigravity",
+			Desc:         "Gateway đang trực tuyến, nhưng Antigravity (language_server) chưa chạy. Workbench sẽ tự động tải sau khi khởi động.",
+			StartDesktop: "Khởi chạy Antigravity trên PC",
+			StartCLI:     "Khởi động Antigravity CLI",
+			Starting:     "Đang khởi chạy Antigravity trên PC...",
+			StartingCLI:  "Đang khởi động Antigravity CLI...",
+			WaitingReady: "Đã khởi chạy, đang chờ dịch vụ...",
+			LaunchFailed: "Không thể khởi chạy Antigravity trên máy tính. Hãy kiểm tra trạng thái và thử lại.",
+			GatewayLost:  "Không thể kết nối tới Gateway. Hãy kiểm tra mgy đang chạy rồi thử lại.",
+			Retry:        "Thử lại",
+		}
+	case i18n.LangKo:
+		c = DesktopWaitingCopy{
+			HTMLLang:     "ko",
+			Title:        "Multigravity 시작 중...",
+			Badge:        "게이트웨이 온라인",
+			BadgeOffline: "게이트웨이 오프라인",
+			Heading:      "Antigravity 시작 대기 중",
+			Desc:         "게이트웨이는 온라인이지만 Antigravity(language_server)가 아직 실행되지 않았습니다. 시작되면 워크벤치가 자동으로 로드됩니다.",
+			StartDesktop: "PC에서 Antigravity 실행",
+			StartCLI:     "Antigravity CLI 시작",
+			Starting:     "PC에서 Antigravity 실행 중...",
+			StartingCLI:  "Antigravity CLI 시작 중...",
+			WaitingReady: "실행됨, 서비스 대기 중...",
+			LaunchFailed: "컴퓨터에서 Antigravity를 실행하지 못했어요. 상태를 확인한 뒤 다시 시도해 주세요.",
+			GatewayLost:  "게이트웨이에 연결할 수 없습니다. mgy가 실행 중인지 확인한 뒤 다시 시도해 주세요.",
+			Retry:        "다시 시도",
+		}
+	case i18n.LangPtBR:
+		c = DesktopWaitingCopy{
+			HTMLLang:     "pt-BR",
+			Title:        "Iniciando o Multigravity...",
+			Badge:        "Gateway Online",
+			BadgeOffline: "Gateway offline",
+			Heading:      "Aguardando o Antigravity",
+			Desc:         "O gateway está online, mas o Antigravity (language_server) ainda não está em execução. O workbench será carregado automaticamente assim que iniciar.",
+			StartDesktop: "Abrir Antigravity no PC",
+			StartCLI:     "Iniciar Antigravity CLI",
+			Starting:     "Abrindo Antigravity no PC...",
+			StartingCLI:  "Iniciando Antigravity CLI...",
+			WaitingReady: "Iniciado, aguardando serviço...",
+			LaunchFailed: "Falha ao abrir o Antigravity no seu computador. Verifique o status e tente novamente.",
+			GatewayLost:  "Não foi possível alcançar o gateway. Verifique se o mgy está em execução e tente novamente.",
+			Retry:        "Tentar novamente",
+		}
+	case i18n.LangRu:
+		c = DesktopWaitingCopy{
+			HTMLLang:     "ru",
+			Title:        "Запуск Multigravity...",
+			Badge:        "Шлюз в сети",
+			BadgeOffline: "Шлюз не в сети",
+			Heading:      "Ожидание Antigravity",
+			Desc:         "Шлюз в сети, но Antigravity (language_server) ещё не запущен. Рабочая среда загрузится автоматически после запуска.",
+			StartDesktop: "Запустить Antigravity на ПК",
+			StartCLI:     "Запустить Antigravity CLI",
+			Starting:     "Запуск Antigravity на ПК...",
+			StartingCLI:  "Запуск Antigravity CLI...",
+			WaitingReady: "Запущено, ожидание готовности сервиса...",
+			LaunchFailed: "Не удалось запустить Antigravity на ПК. Проверьте состояние компьютера и повторите.",
+			GatewayLost:  "Не удаётся связаться со шлюзом. Убедитесь, что mgy запущен, и повторите попытку.",
+			Retry:        "Повторить",
+		}
+	case i18n.LangEs:
+		c = DesktopWaitingCopy{
+			HTMLLang:     "es",
+			Title:        "Iniciando Multigravity...",
+			Badge:        "Gateway en línea",
+			BadgeOffline: "Gateway sin conexión",
+			Heading:      "Esperando a Antigravity",
+			Desc:         "El gateway está en línea, pero Antigravity (language_server) aún no está en ejecución. El entorno de trabajo se cargará automáticamente cuando inicie.",
+			StartDesktop: "Iniciar Antigravity en PC",
+			StartCLI:     "Iniciar Antigravity CLI",
+			Starting:     "Iniciando Antigravity en PC...",
+			StartingCLI:  "Iniciando Antigravity CLI...",
+			WaitingReady: "Iniciado, esperando al servicio...",
+			LaunchFailed: "Error al iniciar Antigravity en tu equipo. Comprueba su estado y reintenta.",
+			GatewayLost:  "No se puede contactar con el gateway. Comprueba que mgy esté en ejecución e inténtalo de nuevo.",
+			Retry:        "Reintentar",
+		}
+	case i18n.LangDe:
+		c = DesktopWaitingCopy{
+			HTMLLang:     "de",
+			Title:        "Multigravity wird gestartet...",
+			Badge:        "Gateway online",
+			BadgeOffline: "Gateway offline",
+			Heading:      "Warte auf Antigravity",
+			Desc:         "Das Gateway ist online, aber Antigravity (language_server) läuft noch nicht. Die Workbench wird automatisch geladen, sobald es startet.",
+			StartDesktop: "Antigravity am PC starten",
+			StartCLI:     "Antigravity CLI starten",
+			Starting:     "Starte Antigravity am PC...",
+			StartingCLI:  "Starte Antigravity CLI...",
+			WaitingReady: "Gestartet, warte auf Dienst...",
+			LaunchFailed: "Start von Antigravity am Computer fehlgeschlagen. Status prüfen und erneut versuchen.",
+			GatewayLost:  "Gateway nicht erreichbar. Prüfe, ob mgy läuft, und versuche es erneut.",
+			Retry:        "Erneut versuchen",
+		}
+	case i18n.LangFr:
+		c = DesktopWaitingCopy{
+			HTMLLang:     "fr",
+			Title:        "Démarrage de Multigravity...",
+			Badge:        "Passerelle en ligne",
+			BadgeOffline: "Passerelle hors ligne",
+			Heading:      "En attente d'Antigravity",
+			Desc:         "La passerelle est en ligne, mais Antigravity (language_server) n'est pas encore démarré. L'espace de travail se chargera automatiquement dès son lancement.",
+			StartDesktop: "Lancer Antigravity sur PC",
+			StartCLI:     "Démarrer Antigravity CLI",
+			Starting:     "Lancement d'Antigravity sur PC...",
+			StartingCLI:  "Démarrage d'Antigravity CLI...",
+			WaitingReady: "Lancé, en attente du service...",
+			LaunchFailed: "Impossible de lancer Antigravity sur votre ordinateur. Vérifiez son état puis réessayez.",
+			GatewayLost:  "Impossible de joindre la passerelle. Vérifiez que mgy est en cours d'exécution puis réessayez.",
+			Retry:        "Réessayer",
+		}
+	case i18n.LangId:
+		c = DesktopWaitingCopy{
+			HTMLLang:     "id",
+			Title:        "Memulai Multigravity...",
+			Badge:        "Gateway Online",
+			BadgeOffline: "Gateway Offline",
+			Heading:      "Menunggu Antigravity",
+			Desc:         "Gateway sedang online, tetapi Antigravity (language_server) belum berjalan. Workbench akan dimuat otomatis setelah dimulai.",
+			StartDesktop: "Jalankan Antigravity di PC",
+			StartCLI:     "Jalankan Antigravity CLI",
+			Starting:     "Menjalankan Antigravity di PC...",
+			StartingCLI:  "Menyalakan Antigravity CLI...",
+			WaitingReady: "Sudah berjalan, menunggu layanan siap...",
+			LaunchFailed: "Gagal menjalankan Antigravity di komputer Anda. Periksa statusnya lalu coba lagi.",
+			GatewayLost:  "Tidak dapat menghubungi gateway. Pastikan mgy sedang berjalan lalu coba lagi.",
+			Retry:        "Coba lagi",
+		}
+	case i18n.LangTh:
+		c = DesktopWaitingCopy{
+			HTMLLang:     "th",
+			Title:        "กำลังเริ่ม Multigravity...",
+			Badge:        "เกตเวย์ออนไลน์",
+			BadgeOffline: "เกตเวย์ออฟไลน์",
+			Heading:      "กำลังรอ Antigravity",
+			Desc:         "เกตเวย์ออนไลน์อยู่ แต่ Antigravity (language_server) ยังไม่ได้เริ่มทำงาน พื้นที่ทำงานจะโหลดโดยอัตโนมัติเมื่อเริ่มทำงาน",
+			StartDesktop: "เปิด Antigravity บนคอมพิวเตอร์",
+			StartCLI:     "เริ่ม Antigravity CLI",
+			Starting:     "กำลังเปิด Antigravity บนคอมพิวเตอร์...",
+			StartingCLI:  "กำลังเริ่ม Antigravity CLI...",
+			WaitingReady: "เปิดแล้ว กำลังรอบริการพร้อมใช้งาน...",
+			LaunchFailed: "เปิด Antigravity บนคอมพิวเตอร์ไม่สำเร็จ โปรดตรวจสอบสถานะเครื่องแล้วลองใหม่",
+			GatewayLost:  "ไม่สามารถเชื่อมต่อเกตเวย์ได้ โปรดตรวจสอบว่า mgy กำลังทำงานแล้วลองอีกครั้ง",
+			Retry:        "ลองอีกครั้ง",
+		}
+	case i18n.LangIt:
+		c = DesktopWaitingCopy{
+			HTMLLang:     "it",
+			Title:        "Avvio di Multigravity...",
+			Badge:        "Gateway online",
+			BadgeOffline: "Gateway offline",
+			Heading:      "In attesa di Antigravity",
+			Desc:         "Il gateway è online, ma Antigravity (language_server) non è ancora in esecuzione. Il workbench verrà caricato automaticamente all'avvio.",
+			StartDesktop: "Avvia Antigravity su PC",
+			StartCLI:     "Avvia Antigravity CLI",
+			Starting:     "Avvio Antigravity su PC...",
+			StartingCLI:  "Avvio Antigravity CLI...",
+			WaitingReady: "Avviato, in attesa del servizio...",
+			LaunchFailed: "Impossibile avviare Antigravity sul computer. Verifica lo stato e riprova.",
+			GatewayLost:  "Impossibile raggiungere il gateway. Verifica che mgy sia in esecuzione e riprova.",
+			Retry:        "Riprova",
+		}
+	case i18n.LangPl:
+		c = DesktopWaitingCopy{
+			HTMLLang:     "pl",
+			Title:        "Uruchamianie Multigravity...",
+			Badge:        "Gateway online",
+			BadgeOffline: "Gateway offline",
+			Heading:      "Oczekiwanie na Antigravity",
+			Desc:         "Gateway jest online, ale Antigravity (language_server) jeszcze nie działa. Środowisko robocze załaduje się automatycznie po uruchomieniu.",
+			StartDesktop: "Uruchom Antigravity na komputerze",
+			StartCLI:     "Uruchom Antigravity CLI",
+			Starting:     "Uruchamianie Antigravity na komputerze...",
+			StartingCLI:  "Uruchamianie Antigravity CLI...",
+			WaitingReady: "Uruchomiono, oczekiwanie na gotowość usługi...",
+			LaunchFailed: "Nie udało się uruchomić Antigravity na komputerze. Sprawdź jego stan i spróbuj ponownie.",
+			GatewayLost:  "Nie można połączyć się z gateway. Upewnij się, że mgy działa, i spróbuj ponownie.",
+			Retry:        "Spróbuj ponownie",
+		}
+	case i18n.LangAr:
+		c = DesktopWaitingCopy{
+			HTMLLang:     "ar",
+			Title:        "جارٍ تشغيل Multigravity...",
+			Badge:        "البوابة متصلة",
+			BadgeOffline: "البوابة غير متصلة",
+			Heading:      "بانتظار تشغيل Antigravity",
+			Desc:         "البوابة متصلة، لكن Antigravity (language_server) لا يعمل بعد. سيتم تحميل مساحة العمل تلقائياً عند بدء تشغيله.",
+			StartDesktop: "تشغيل Antigravity على الكمبيوتر",
+			StartCLI:     "تشغيل Antigravity CLI",
+			Starting:     "جارٍ تشغيل Antigravity على الكمبيوتر...",
+			StartingCLI:  "جارٍ تشغيل Antigravity CLI...",
+			WaitingReady: "تم التشغيل، بانتظار جاهزية الخدمة...",
+			LaunchFailed: "فشل تشغيل Antigravity على الكمبيوتر. تحقق من حالته وأعد المحاولة.",
+			GatewayLost:  "تعذر الوصول إلى البوابة. تأكد من تشغيل mgy ثم أعد المحاولة.",
+			Retry:        "إعادة المحاولة",
+		}
+	case i18n.LangUk:
+		c = DesktopWaitingCopy{
+			HTMLLang:     "uk",
+			Title:        "Запуск Multigravity...",
+			Badge:        "Шлюз онлайн",
+			BadgeOffline: "Шлюз офлайн",
+			Heading:      "Очікування Antigravity",
+			Desc:         "Шлюз онлайн, але Antigravity (language_server) ще не запущено. Робоче середовище завантажиться автоматично після запуску.",
+			StartDesktop: "Запустити Antigravity на ПК",
+			StartCLI:     "Запустити Antigravity CLI",
+			Starting:     "Запуск Antigravity на ПК...",
+			StartingCLI:  "Запуск Antigravity CLI...",
+			WaitingReady: "Запущено, очікування готовності сервісу...",
+			LaunchFailed: "Не вдалося запустити Antigravity на комп'ютері. Перевірте його стан і повторіть спробу.",
+			GatewayLost:  "Не вдається зв'язатися зі шлюзом. Переконайтеся, що mgy запущено, і повторіть спробу.",
+			Retry:        "Повторити",
+		}
+	case i18n.LangHe:
+		c = DesktopWaitingCopy{
+			HTMLLang:     "he",
+			Title:        "מפעיל את Multigravity...",
+			Badge:        "השער מקוון",
+			BadgeOffline: "השער לא מקוון",
+			Heading:      "ממתין ל-Antigravity",
+			Desc:         "השער מקוון, אך Antigravity (language_server) עדיין אינו פועל. סביבת העבודה תיטען אוטומטית ברגע שיופעל.",
+			StartDesktop: "הפעלת Antigravity במחשב",
+			StartCLI:     "הפעלת Antigravity CLI",
+			Starting:     "מפעיל את Antigravity במחשב...",
+			StartingCLI:  "מפעיל את Antigravity CLI...",
+			WaitingReady: "הופעל, ממתין שהשירות יהיה זמין...",
+			LaunchFailed: "הפעלת Antigravity במחשב נכשלה. בדקו את מצבו ונסו שוב.",
+			GatewayLost:  "לא ניתן להגיע לשער. ודאו ש-mgy פועל ונסו שוב.",
+			Retry:        "נסה שוב",
+		}
+	case i18n.LangMs:
+		c = DesktopWaitingCopy{
+			HTMLLang:     "ms",
+			Title:        "Memulakan Multigravity...",
+			Badge:        "Gateway Dalam Talian",
+			BadgeOffline: "Gateway Luar Talian",
+			Heading:      "Menunggu Antigravity",
+			Desc:         "Gateway berada dalam talian, tetapi Antigravity (language_server) belum berjalan. Ruang kerja akan dimuatkan secara automatik setelah bermula.",
+			StartDesktop: "Lancarkan Antigravity pada PC",
+			StartCLI:     "Mulakan Antigravity CLI",
+			Starting:     "Melancarkan Antigravity pada PC...",
+			StartingCLI:  "Memulakan Antigravity CLI...",
+			WaitingReady: "Dilancarkan, menunggu perkhidmatan...",
+			LaunchFailed: "Gagal melancarkan Antigravity pada komputer anda. Semak statusnya dan cuba lagi.",
+			GatewayLost:  "Tidak dapat menghubungi gateway. Pastikan mgy sedang berjalan dan cuba lagi.",
+			Retry:        "Cuba lagi",
+		}
+	default:
+		c = DesktopWaitingCopy{
+			HTMLLang:     "en",
+			Title:        "Starting Multigravity...",
+			Badge:        "Gateway Online",
+			BadgeOffline: "Gateway Offline",
+			Heading:      "Waiting for Antigravity",
+			Desc:         "The gateway is online, but Antigravity (language_server) is not running yet. The workbench will load automatically once it starts.",
+			StartDesktop: "Start Antigravity",
+			StartCLI:     "Start Antigravity CLI",
+			Starting:     "Starting Antigravity...",
+			StartingCLI:  "Starting Antigravity CLI...",
+			WaitingReady: "Antigravity is starting; waiting for service...",
+			LaunchFailed: "Failed to launch Antigravity on your computer. Check its status and retry.",
+			GatewayLost:  "Unable to reach the gateway. Check that mgy is running and retry.",
+			Retry:        "Retry",
+		}
+	}
+	c.AccessDeniedHint = formatUpstreamLaunchErrorMessage(norm, inspector.ReasonLSAccessDenied)
+	c.CLIMissingCSRFHint = formatUpstreamLaunchErrorMessage(norm, inspector.ReasonCLIMissingCSRF)
+	return c
+}
+
+type desktopWaitingJSConfig struct {
+	BadgeOnline    string `json:"badgeOnline"`
+	BadgeOffline   string `json:"badgeOffline"`
+	StartDesktop   string `json:"startDesktop"`
+	StartCLI       string `json:"startCli"`
+	Starting       string `json:"starting"`
+	StartingCLI    string `json:"startingCli"`
+	WaitingReady   string `json:"waitingReady"`
+	LaunchFailed   string `json:"launchFailed"`
+	GatewayLost    string `json:"gatewayLost"`
+	AccessDenied   string `json:"accessDenied"`
+	CLIMissingCSRF string `json:"cliMissingCsrf"`
+}
+
+// DesktopWaitingJSConfigJSON serializes the waiting-state client copy as a script-safe JSON object.
+func DesktopWaitingJSConfigJSON(c DesktopWaitingCopy) string {
+	b, err := json.Marshal(desktopWaitingJSConfig{
+		BadgeOnline:    c.Badge,
+		BadgeOffline:   c.BadgeOffline,
+		StartDesktop:   c.StartDesktop,
+		StartCLI:       c.StartCLI,
+		Starting:       c.Starting,
+		StartingCLI:    c.StartingCLI,
+		WaitingReady:   c.WaitingReady,
+		LaunchFailed:   c.LaunchFailed,
+		GatewayLost:    c.GatewayLost,
+		AccessDenied:   c.AccessDeniedHint,
+		CLIMissingCSRF: c.CLIMissingCSRFHint,
+	})
+	if err != nil {
+		return "{}"
+	}
+	return string(b)
+}
+
+func desktopConnectingSplashHTML(lang string) []byte {
+	c := DesktopWaitingCopyFor(lang)
 	dirAttr := ""
-	if htmlLang == "ar" || htmlLang == "he" {
+	if c.HTMLLang == "ar" || c.HTMLLang == "he" {
 		dirAttr = ` dir="rtl"`
 	}
+	waitCopyJSON := DesktopWaitingJSConfigJSON(c)
 	return []byte(fmt.Sprintf(`<!DOCTYPE html>
 <html lang="%s"%s>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>%s</title>
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=4" />
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
   <style>
+    :root { color-scheme: light dark; --bg:#f5f6f8; --card:#fff; --fg:#18181b; --sub:#64748b; --line:#e2e8f0; --accent:#4f46e5; --err:#dc2626; --ok:#16a34a; --pill-bg:rgba(22,163,74,0.10); --pill-fg:#15803d; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#0f1115; --card:#171a21; --fg:#f1f5f9; --sub:#94a3b8; --line:#272c38; --accent:#6366f1; --err:#f87171; --ok:#22c55e; --pill-bg:rgba(34,197,94,0.12); --pill-fg:#4ade80; } }
     * { box-sizing: border-box; }
-    body { background: #131313; color: #e2e8f0; font-family: -apple-system, BlinkMacSystemFont, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 24px; text-align: center; }
-    .spinner { width: 36px; height: 36px; border: 3px solid rgba(255,255,255,0.1); border-top-color: #38bdf8; border-radius: 50%%; animation: spin 0.8s linear infinite; margin-bottom: 16px; }
-    h2 { margin: 0 0 8px; font-size: 18px; line-height: 1.35; }
-    p.sub { margin: 0; color: #94a3b8; font-size: 14px; line-height: 1.5; max-width: 460px; }
-    @media (prefers-color-scheme: light) {
-      body { background: #f5f5f7; color: #1c1c1e; }
-      .spinner { border-color: rgba(15,23,42,0.12); border-top-color: #007aff; }
-      p.sub { color: #6c6c70; }
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
+    body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; background:var(--bg); color:var(--fg);
+           font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC","PingFang SC","Hiragino Sans","Microsoft JhengHei","Microsoft YaHei",sans-serif; }
+    .card { width:min(440px,100%%); background:var(--card); border:1px solid var(--line); border-radius:16px; padding:28px; }
+    .status-pill { display:inline-flex; align-items:center; gap:7px; padding:4px 10px; border-radius:999px; background:var(--pill-bg); color:var(--pill-fg); font-size:12px; font-weight:600; margin-bottom:14px; }
+    .status-pill .dot { width:7px; height:7px; border-radius:50%%; background:var(--ok); flex:0 0 auto; }
+    .status-pill.offline { background:rgba(220,38,38,0.10); color:var(--err); }
+    .status-pill.offline .dot { background:var(--err); }
+    h1 { font-size:20px; margin:0 0 8px; line-height:1.35; }
+    p { margin:0; font-size:13.5px; line-height:1.58; color:var(--sub); }
+    .note { margin-top:14px; font-size:13px; line-height:1.5; color:var(--sub); word-break:break-word; }
+    .note.err { color:var(--err); }
+    button.primary { width:100%%; margin-top:18px; padding:11px; font-size:14.5px; font-weight:600; text-align: center; border:0; border-radius:10px; background:var(--accent); color:#fff; cursor:pointer; }
+    button.primary:disabled { opacity:.55; cursor:default; }
+    button.secondary { width:100%%; margin-top:12px; padding:10px; font-size:14px; font-weight:600; text-align: center; border:1px solid var(--line); border-radius:10px; background:transparent; color:var(--fg); cursor:pointer; }
+    .hidden { display:none !important; }
   </style>
 </head>
 <body>
-  <div class="spinner"></div>
-  <h2>%s</h2>
-  <p class="sub">%s</p>
-  <script>setTimeout(() => location.reload(), 2000);</script>
+  <div class="card">
+    <div id="statusPill" class="status-pill"><span class="dot" aria-hidden="true"></span><span id="statusPillText">%s</span></div>
+    <h1>%s</h1>
+    <p>%s</p>
+    <div id="waitNote" class="note hidden" role="status"></div>
+    <button type="button" class="primary hidden" id="launchBtn">%s</button>
+    <button type="button" class="secondary hidden" id="retryBtn">%s</button>
+  </div>
+  <script>
+  (function () {
+    var W = %s;
+    var PERMANENT_BLOCK_CODES = {
+      pairing_required: true,
+      remote_launch_disabled: true,
+      unsupported_os: true,
+      headless: true,
+      desktop_app_not_found: true,
+      non_interactive_session: true,
+      gui_session_unavailable: true
+    };
+    var statusPill = document.getElementById("statusPill");
+    var statusPillText = document.getElementById("statusPillText");
+    var waitNote = document.getElementById("waitNote");
+    var launchBtn = document.getElementById("launchBtn");
+    var retryBtn = document.getElementById("retryBtn");
+
+    var pollTimer = 0;
+    var pollInFlight = false;
+    var launchInFlight = false;
+    var launchBoostUntil = 0;
+    var launchCooldownUntil = 0;
+    var launchBlocked = false;
+    var lastTarget = "desktop";
+    var consecutiveErrs = 0;
+    var explicitMsg = "";
+    var explicitIsErr = false;
+    var explicitIsCooldown = false;
+    var reloading = false;
+
+    function setGatewayOnlineUI(online) {
+      if (online) {
+        statusPill.classList.remove("offline");
+        statusPillText.textContent = W.badgeOnline;
+      } else {
+        statusPill.classList.add("offline");
+        statusPillText.textContent = W.badgeOffline;
+      }
+    }
+
+    function setNote(text, isErr) {
+      if (!text) {
+        waitNote.textContent = "";
+        waitNote.classList.add("hidden");
+        waitNote.classList.remove("err");
+        return;
+      }
+      waitNote.textContent = text;
+      waitNote.classList.remove("hidden");
+      if (isErr) waitNote.classList.add("err");
+      else waitNote.classList.remove("err");
+    }
+
+    function scheduleNext(delayMs) {
+      if (reloading || document.hidden) return;
+      if (pollTimer) clearTimeout(pollTimer);
+      pollTimer = setTimeout(pollStatus, delayMs);
+    }
+
+    function triggerReloadOnce() {
+      if (reloading) return;
+      reloading = true;
+      if (pollTimer) { clearTimeout(pollTimer); pollTimer = 0; }
+      location.reload();
+    }
+
+    async function pollStatus() {
+      if (reloading || pollInFlight) return;
+      if (pollTimer) { clearTimeout(pollTimer); pollTimer = 0; }
+      pollInFlight = true;
+      var nextDelay = 3000;
+      try {
+        var r = await fetch("/gateway/status", { credentials: "same-origin", cache: "no-store" });
+        if (r.status === 401 || r.status === 403) {
+          triggerReloadOnce();
+          return;
+        }
+        if (!r.ok) {
+          throw new Error("HTTP " + r.status);
+        }
+        var st = await r.json().catch(function () { return {}; });
+        consecutiveErrs = 0;
+        setGatewayOnlineUI(true);
+        retryBtn.classList.add("hidden");
+
+        if (st && (st.status === "connected" || (st.upstream && st.upstream.is_healthy))) {
+          triggerReloadOnce();
+          return;
+        }
+
+        var reason = String((st && st.upstream_reason) || "").trim().toLowerCase();
+        var lState = String((st && st.launch_state) || "").trim().toLowerCase();
+        var target = String((st && st.launch_target) || "").trim().toLowerCase();
+        if (target) lastTarget = target;
+
+        var now = Date.now();
+        var isStarting = launchInFlight || lState === "launching" || reason === "ls_not_ready" || now < launchBoostUntil;
+        var inCooldown = !isStarting && (lState === "cooldown" || now < launchCooldownUntil);
+        if (!inCooldown && explicitIsCooldown) {
+          explicitMsg = "";
+          explicitIsErr = false;
+          explicitIsCooldown = false;
+        }
+        var canLaunch = Boolean(st && st.can_launch_upstream) && !launchBlocked && (!reason || reason === "antigravity_not_running");
+
+        if (canLaunch || (isStarting && !launchBlocked && !launchBtn.classList.contains("hidden"))) {
+          launchBtn.classList.remove("hidden");
+          if (isStarting) {
+            launchBtn.disabled = true;
+            launchBtn.textContent = lastTarget === "cli" ? W.startingCli : W.starting;
+          } else if (inCooldown) {
+            launchBtn.disabled = true;
+            launchBtn.textContent = lastTarget === "cli" ? W.startCli : W.startDesktop;
+          } else {
+            launchBtn.disabled = false;
+            launchBtn.textContent = lastTarget === "cli" ? W.startCli : W.startDesktop;
+          }
+        } else {
+          launchBtn.classList.add("hidden");
+        }
+
+        if (reason === "ls_access_denied") {
+          setNote(W.accessDenied, true);
+        } else if (reason === "cli_missing_csrf" && lastTarget !== "cli") {
+          setNote(W.cliMissingCsrf, true);
+        } else if (isStarting) {
+          if (explicitMsg && !explicitIsErr) setNote(explicitMsg, false);
+          else setNote(W.waitingReady, false);
+        } else if (explicitMsg && explicitIsErr) {
+          setNote(explicitMsg, true);
+        } else {
+          explicitMsg = "";
+          explicitIsErr = false;
+          setNote("", false);
+        }
+        nextDelay = isStarting ? 1500 : 3000;
+      } catch (_) {
+        consecutiveErrs++;
+        if (consecutiveErrs >= 2) {
+          setGatewayOnlineUI(false);
+          launchBtn.classList.add("hidden");
+          retryBtn.classList.remove("hidden");
+          setNote(W.gatewayLost, true);
+          nextDelay = 5000;
+        }
+      } finally {
+        pollInFlight = false;
+        if (!reloading) scheduleNext(nextDelay);
+      }
+    }
+
+    launchBtn.addEventListener("click", async function () {
+      if (launchInFlight || reloading) return;
+      launchInFlight = true;
+      launchBtn.disabled = true;
+      launchBtn.textContent = lastTarget === "cli" ? W.startingCli : W.starting;
+      explicitMsg = lastTarget === "cli" ? W.startingCli : W.starting;
+      explicitIsErr = false;
+      explicitIsCooldown = false;
+      setNote(explicitMsg, false);
+      try {
+        var resp = await fetch("/gateway/upstream/launch", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: "{}"
+        });
+        if (resp.status === 401) {
+          triggerReloadOnce();
+          return;
+        }
+        var data = await resp.json().catch(function () { return {}; });
+        var ok = typeof data.ok === "boolean" ? data.ok : resp.ok;
+        if (ok && data.status === "already_running") {
+          triggerReloadOnce();
+          return;
+        }
+        if (ok) {
+          launchBoostUntil = Date.now() + 25000;
+          explicitMsg = data.message || W.waitingReady;
+          explicitIsErr = false;
+          setNote(explicitMsg, false);
+        } else {
+          var code = String(data.code || data.error || "").trim().toLowerCase();
+          explicitMsg = data.message || W.launchFailed;
+          explicitIsErr = true;
+          setNote(explicitMsg, true);
+          if (PERMANENT_BLOCK_CODES[code]) {
+            launchBlocked = true;
+            launchBtn.classList.add("hidden");
+          } else if (code === "cooldown") {
+            var cdSec = Number(data.cooldown_remaining_sec) || 5;
+            if (cdSec < 2) cdSec = 2;
+            if (cdSec > 30) cdSec = 30;
+            launchCooldownUntil = Date.now() + cdSec * 1000;
+            explicitIsCooldown = true;
+            launchBtn.disabled = true;
+            launchBtn.textContent = lastTarget === "cli" ? W.startCli : W.startDesktop;
+          } else {
+            launchBtn.disabled = false;
+            launchBtn.textContent = lastTarget === "cli" ? W.startCli : W.startDesktop;
+          }
+        }
+      } catch (_) {
+        explicitMsg = W.launchFailed;
+        explicitIsErr = true;
+        setNote(explicitMsg, true);
+        launchBtn.disabled = false;
+        launchBtn.textContent = lastTarget === "cli" ? W.startCli : W.startDesktop;
+      } finally {
+        launchInFlight = false;
+        if (!reloading) scheduleNext(1500);
+      }
+    });
+
+    retryBtn.addEventListener("click", function () {
+      consecutiveErrs = 0;
+      explicitMsg = "";
+      explicitIsErr = false;
+      retryBtn.classList.add("hidden");
+      setNote("", false);
+      pollStatus();
+    });
+
+    document.addEventListener("visibilitychange", function () {
+      if (document.hidden) {
+        if (pollTimer) { clearTimeout(pollTimer); pollTimer = 0; }
+      } else if (!reloading) {
+        pollStatus();
+      }
+    });
+
+    pollStatus();
+  })();
+  </script>
 </body>
-</html>`, htmlLang, dirAttr, title, heading, sub))
+</html>`,
+		c.HTMLLang,
+		dirAttr,
+		html.EscapeString(c.Title),
+		html.EscapeString(c.Badge),
+		html.EscapeString(c.Heading),
+		html.EscapeString(c.Desc),
+		html.EscapeString(c.StartDesktop),
+		html.EscapeString(c.Retry),
+		waitCopyJSON,
+	))
 }
 
 func desktopLangSwitcherJS(lang, pref string) string {
@@ -661,7 +1233,9 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 	p.mu.RUnlock()
 
 	if port == 0 {
+		p.maybeWakeStatusBackgroundRescan("disconnected")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 		w.Header().Set("Vary", "Cookie, Accept-Language")
 		w.Header().Set("X-Mgy-Desktop-Status", "upstream_starting")
 		w.WriteHeader(http.StatusOK)
