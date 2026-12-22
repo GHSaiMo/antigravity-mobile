@@ -1251,15 +1251,17 @@ class DesktopWorkbenchLoopbackProxy(
         val writeLock = Any()
 
         fun finishStream(writeTerminator: Boolean) {
-            if (!done.compareAndSet(false, true)) return
-            if (writeTerminator && headWritten.get()) {
-                synchronized(writeLock) {
+            val transitioned = synchronized(writeLock) {
+                if (!done.compareAndSet(false, true)) return@synchronized false
+                if (writeTerminator && headWritten.get()) {
                     runCatching {
                         localOutput.write("0\r\n\r\n".toByteArray(Charsets.US_ASCII))
                         localOutput.flush()
                     }
                 }
+                true
             }
+            if (!transitioned) return
             headLatch.countDown()
             doneLatch.countDown()
         }
@@ -1318,7 +1320,12 @@ class DesktopWorkbenchLoopbackProxy(
                         sb.append("Transfer-Encoding: chunked\r\n")
                         sb.append("Cache-Control: no-cache\r\n")
                         sb.append("Connection: close\r\n\r\n")
+                        var skip = false
                         val ok = synchronized(writeLock) {
+                            if (done.get() || headWritten.get()) {
+                                skip = true
+                                return@synchronized false
+                            }
                             runCatching {
                                 localOutput.write(sb.toString().toByteArray(Charsets.ISO_8859_1))
                                 localOutput.flush()
@@ -1326,6 +1333,7 @@ class DesktopWorkbenchLoopbackProxy(
                                 true
                             }.getOrDefault(false)
                         }
+                        if (skip) return
                         if (!ok) {
                             runCatching { webSocket.send(encodeRpcMuxCancelFrame(streamId).toByteString()) }
                             runCatching { webSocket.close(1000, "local closed") }
@@ -1336,8 +1344,13 @@ class DesktopWorkbenchLoopbackProxy(
                     }
 
                     5 -> { // muxChunk
-                        if (!headWritten.get() || payload.isEmpty()) return
+                        if (payload.isEmpty()) return
+                        var skip = false
                         val ok = synchronized(writeLock) {
+                            if (done.get() || !headWritten.get()) {
+                                skip = true
+                                return@synchronized false
+                            }
                             runCatching {
                                 localOutput.write(Integer.toHexString(payload.size).toByteArray(Charsets.US_ASCII))
                                 localOutput.write("\r\n".toByteArray(Charsets.US_ASCII))
@@ -1347,12 +1360,11 @@ class DesktopWorkbenchLoopbackProxy(
                                 true
                             }.getOrDefault(false)
                         }
+                        if (skip) return
                         if (!ok) {
                             runCatching { webSocket.send(encodeRpcMuxCancelFrame(streamId).toByteString()) }
                             runCatching { webSocket.close(1000, "local closed") }
                             finishStream(false)
-                        } else {
-                            headLatch.countDown()
                         }
                     }
 
@@ -1362,42 +1374,50 @@ class DesktopWorkbenchLoopbackProxy(
                     }
 
                     7 -> { // muxErr
-                        finishStream(headWritten.get())
+                        finishStream(true)
                         runCatching { webSocket.close(1000, "stream err") }
                     }
                 }
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                finishStream(headWritten.get())
+                finishStream(true)
                 runCatching { webSocket.close(code, reason) }
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 activeUpstreamWs.remove(webSocket)
-                finishStream(headWritten.get())
+                finishStream(true)
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 activeUpstreamWs.remove(webSocket)
-                finishStream(headWritten.get())
+                finishStream(true)
             }
         }
 
         val upstreamWs = E2eeWebSocketHelper.openWebSocket(forwardWsClient, wsReqBuilder.build(), prefs, listener)
         activeUpstreamWs.add(upstreamWs)
 
-        // Wait for upstream muxHead (bounded) BEFORE touching localInput. If rpc-mux fails or times out
-        // before headers are written, return false cleanly without leaving a blocked reader thread
-        // competing with fallback handleHttpForward on the same socket.
-        val headReady = try {
+        // Wait for upstream muxHead (bounded) BEFORE touching localInput. Decide commit-vs-fallback
+        // atomically under writeLock so muxHead can never write headers after fallback is chosen,
+        // and fallback can never run after muxHead committed headers to localOutput.
+        try {
             headLatch.await(RPC_MUX_HEAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
-            false
         }
-        if (!headReady || !headWritten.get()) {
-            done.set(true)
+        val committed = synchronized(writeLock) {
+            if (headWritten.get()) {
+                true
+            } else {
+                done.set(true)
+                false
+            }
+        }
+        if (!committed) {
+            headLatch.countDown()
+            doneLatch.countDown()
             runCatching { upstreamWs.cancel() }
             activeUpstreamWs.remove(upstreamWs)
             return false
@@ -1405,25 +1425,32 @@ class DesktopWorkbenchLoopbackProxy(
 
         // Headers are committed (handleSidecarSseViaRpcMux will return true and caller closes the socket).
         // Monitor local client disconnect (e.g. EventSource.close() or sheet dismiss) to cancel upstream stream promptly.
-        val watchThread = Thread({
-            try {
-                val sink = ByteArray(256)
-                while (!done.get() && running.get()) {
-                    val n = localInput.read(sink)
-                    if (n < 0) break
+        val watchThread = if (!done.get()) {
+            Thread({
+                try {
+                    val sink = ByteArray(256)
+                    while (!done.get() && running.get()) {
+                        val n = localInput.read(sink)
+                        if (n < 0) break
+                    }
+                } catch (_: IOException) {
+                    // Local socket closed
+                } finally {
+                    val transitioned = synchronized(writeLock) {
+                        done.compareAndSet(false, true)
+                    }
+                    if (transitioned) {
+                        runCatching { upstreamWs.send(encodeRpcMuxCancelFrame(streamId).toByteString()) }
+                        runCatching { upstreamWs.close(1000, "local disconnect") }
+                        doneLatch.countDown()
+                    }
                 }
-            } catch (_: IOException) {
-                // Local socket closed
-            } finally {
-                if (done.compareAndSet(false, true)) {
-                    runCatching { upstreamWs.send(encodeRpcMuxCancelFrame(streamId).toByteString()) }
-                    runCatching { upstreamWs.close(1000, "local disconnect") }
-                    doneLatch.countDown()
-                }
+            }, "mgy-sidecar-sse-watch").apply {
+                isDaemon = true
+                start()
             }
-        }, "mgy-sidecar-sse-watch").apply {
-            isDaemon = true
-            start()
+        } else {
+            null
         }
 
         try {
@@ -1431,8 +1458,10 @@ class DesktopWorkbenchLoopbackProxy(
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
         } finally {
-            done.set(true)
-            watchThread.interrupt()
+            synchronized(writeLock) {
+                done.set(true)
+            }
+            watchThread?.interrupt()
             runCatching { upstreamWs.close(1000, "done") }
             activeUpstreamWs.remove(upstreamWs)
         }

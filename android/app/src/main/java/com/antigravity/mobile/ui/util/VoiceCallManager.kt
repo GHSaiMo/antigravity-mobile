@@ -1174,25 +1174,28 @@ class VoiceCallManager(private val context: Context) {
             return false
         }
 
-        val gen = ++callGeneration
-        isIntentionallyClosed = false
+        val gen = synchronized(liveLinesLock) {
+            val nextGen = ++callGeneration
+            isIntentionallyClosed = false
+            lastTranscriptLineAtMs = 0L
+            _liveSessionLines.value = emptyList()
+            _liveTranscriptText.value = ""
+            nextGen
+        }
         isSocketReady = false
         activeCascadeId = cascadeId
         _activeCallCascadeId.value = cascadeId
         callStartedAtMs = System.currentTimeMillis()
-        lastTranscriptLineAtMs = 0L
         lastEndedClearJob?.cancel()
         lastEndedClearJob = null
         _lastEndedCascadeId.value = ""
         _lastEndedVoiceChat.value = null
-        _liveSessionLines.value = emptyList()
         _isInCall.value = true
         _callState.value = VoiceCallState.CONNECTING
         _durationSeconds.value = 0
         _isMicMuted.value = false
         _isSpeakerMuted.value = false
         _isAgentSpeaking.value = false
-        _liveTranscriptText.value = ""
         _soundLevels.value = List(18) { 0.12f }
         isAppBackgrounded = false
         isScreenOffCall = false
@@ -1249,8 +1252,15 @@ class VoiceCallManager(private val context: Context) {
         ) {
             return
         }
-        callGeneration++
-        isIntentionallyClosed = true
+        val endedLines = synchronized(liveLinesLock) {
+            callGeneration++
+            isIntentionallyClosed = true
+            val snapshot = _liveSessionLines.value
+            _liveSessionLines.value = emptyList()
+            _liveTranscriptText.value = ""
+            lastTranscriptLineAtMs = 0L
+            snapshot
+        }
         isSocketReady = false
 
         durationJob?.cancel()
@@ -1283,7 +1293,6 @@ class VoiceCallManager(private val context: Context) {
 
         val wasInCall = _isInCall.value
         val endedCascadeId = activeCascadeId
-        val endedLines = _liveSessionLines.value
         val endedStartMs = callStartedAtMs
         val endedDurSec = _durationSeconds.value.coerceAtLeast(1)
 
@@ -1292,9 +1301,6 @@ class VoiceCallManager(private val context: Context) {
 
         _isInCall.value = false
         _isAgentSpeaking.value = false
-        _liveTranscriptText.value = ""
-        _liveSessionLines.value = emptyList()
-        lastTranscriptLineAtMs = 0L
         _soundLevels.value = List(18) { 0.12f }
 
         if (wasInCall && endedCascadeId.isNotBlank() && endedLines.isNotEmpty()) {
@@ -2686,18 +2692,15 @@ class VoiceCallManager(private val context: Context) {
         }
     }
 
-    private fun updateLiveTranscript(text: String, role: VoiceTranscriptRole) {
+    private fun updateLiveTranscript(text: String, role: VoiceTranscriptRole, callGen: Long) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
         val normalized = VoiceTranscriptCleaner.normalizeCJKSpacing(trimmed)
-        _liveTranscriptRole.value = role
-        _liveTranscriptText.value = normalized
-        appendLiveSessionLine(normalized, role)
-        val gen = callGeneration
+        if (!appendLiveSessionLine(normalized, role, callGen)) return
         transcriptClearJob?.cancel()
         transcriptClearJob = scope.launch {
             delay(3200)
-            if (gen == callGeneration) {
+            if (callGen == callGeneration) {
                 _liveTranscriptText.value = ""
             }
         }
@@ -2705,31 +2708,38 @@ class VoiceCallManager(private val context: Context) {
 
     private fun formatIsoUtc(epochMs: Long): String = formatIsoUtcMillis(epochMs)
 
-    private fun appendLiveSessionLine(text: String, role: VoiceTranscriptRole) {
+    private fun appendLiveSessionLine(
+        text: String,
+        role: VoiceTranscriptRole,
+        expectedCallGen: Long
+    ): Boolean {
         val roleKey = if (role == VoiceTranscriptRole.USER) "user" else "ai"
         val now = System.currentTimeMillis()
         val ts = formatIsoUtc(now)
         synchronized(liveLinesLock) {
+            if (expectedCallGen != callGeneration || isIntentionallyClosed) return false
+            _liveTranscriptRole.value = role
+            _liveTranscriptText.value = text
             val cur = _liveSessionLines.value.toMutableList()
             val last = cur.lastOrNull()
             if (last != null && last.role == roleKey) {
                 if (text == last.text) {
                     lastTranscriptLineAtMs = now
-                    return
+                    return true
                 }
                 if (text.startsWith(last.text) || last.text.startsWith(text)) {
                     val merged = if (text.length >= last.text.length) text else last.text
                     cur[cur.lastIndex] = last.copy(text = merged)
                     _liveSessionLines.value = cur
                     lastTranscriptLineAtMs = now
-                    return
+                    return true
                 }
                 if (lastTranscriptLineAtMs > 0L && (now - lastTranscriptLineAtMs) < 4000L && (last.text.length + text.length) < 420) {
                     val joined = VoiceTranscriptCleaner.normalizeCJKSpacing("${last.text} $text")
                     cur[cur.lastIndex] = last.copy(text = joined)
                     _liveSessionLines.value = cur
                     lastTranscriptLineAtMs = now
-                    return
+                    return true
                 }
             }
             cur.add(com.antigravity.mobile.data.model.VoiceChatLineItem(role = roleKey, text = text, time = ts))
@@ -2739,6 +2749,7 @@ class VoiceCallManager(private val context: Context) {
                 _liveSessionLines.value = cur
             }
             lastTranscriptLineAtMs = now
+            return true
         }
     }
 
@@ -2747,13 +2758,14 @@ class VoiceCallManager(private val context: Context) {
         existingMessages: List<com.antigravity.mobile.data.model.GatewayMessageItem>
     ): Pair<com.antigravity.mobile.data.model.VoiceChatItem, Boolean>? {
         if (cascadeId.isBlank()) return null
-        if (_isInCall.value && _activeCallCascadeId.value == cascadeId && _liveSessionLines.value.isNotEmpty()) {
+        val liveLines = _liveSessionLines.value
+        if (_isInCall.value && _activeCallCascadeId.value == cascadeId && liveLines.isNotEmpty()) {
             val vc = com.antigravity.mobile.data.model.VoiceChatItem(
                 startedAt = if (callStartedAtMs > 0L) formatIsoUtc(callStartedAtMs) else null,
                 stoppedAt = null,
                 durationSec = _durationSeconds.value.coerceAtLeast(0),
                 summaryPending = false,
-                lines = _liveSessionLines.value
+                lines = liveLines
             )
             return vc to true
         }
@@ -2845,11 +2857,11 @@ class VoiceCallManager(private val context: Context) {
                         1 -> enqueuePcm24k(slice)
                         2 -> handleSessionStatus(slice, callGen)
                         7 -> extractFirstStringField(slice)?.let {
-                            updateLiveTranscript(it, VoiceTranscriptRole.AI)
+                            updateLiveTranscript(it, VoiceTranscriptRole.AI, callGen)
                         }
                         8 -> extractFirstStringField(slice)?.let {
                             manualBargeInUntilMs = 0L
-                            updateLiveTranscript(it, VoiceTranscriptRole.USER)
+                            updateLiveTranscript(it, VoiceTranscriptRole.USER, callGen)
                         }
                         9 -> clearPlaybackQueue(fromServerInterrupt = true)
                         11 -> extractFirstStringField(slice)?.let {
@@ -2871,7 +2883,7 @@ class VoiceCallManager(private val context: Context) {
             if (callGen != callGeneration || !_isInCall.value || _isSpeakerMuted.value || _isAgentSpeaking.value) {
                 return@launch
             }
-            updateLiveTranscript(spoken, VoiceTranscriptRole.AI)
+            updateLiveTranscript(spoken, VoiceTranscriptRole.AI, callGen)
             _isAgentSpeaking.value = true
             syncForegroundServiceNotification()
             val player = fallbackNarrationPlayer ?: NarrationAudioPlayer(
