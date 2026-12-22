@@ -1,17 +1,20 @@
 import QuartzCore
 import UIKit
 
-/// Native 120Hz "Antigravity M Lift-Off" pull-to-refresh control for the home conversation list.
+/// Native 120Hz "Multigravity Rainbow Phantom Convergence" pull-to-refresh control for the home list.
 ///
 /// Four-stage choreography synced across iOS, Android, and Web PWA:
-/// 1. Pulling: Elastic horizon membrane lifts into a Gaussian crest while the Multigravity brand
-///    gradient double-arch "M" stretches vertically out of the wave with subtle concentric echoes.
-/// 2. Launching: Brief squash anticipation followed by an upward elastic launch, trailing two
-///    expanding hollow M contour echoes while a damped cosine ripple radiates across the horizon.
-/// 3. Refreshing: Weightless hover with gentle vertical float, subtle breathing scale, periodic
-///    soft contour pulse, and a calm flowing horizon wave.
-/// 4. Completing (Warp-Out): 8-ray tapered starburst + soft radial halo blooms behind the M as its
-///    lower legs feather-fade upward into the navigation bar before the refresh header collapses.
+/// 1. Pulling (Multi-Device Split): Elastic horizon wave rises into a soft crest cradling the steady,
+///    full-color Multigravity double-arch "M". As pull deepens, 7 feather-light translucent rainbow
+///    wireframe M phantoms (Red -> Orange -> Yellow -> Green -> Cyan -> Blue -> Indigo-Violet, with
+///    Red closest to the main logo) unfurl upward like a spectral prism of connected devices.
+/// 2. Converging (Rebound to Unity): On release, the horizon rebounds into a damped cosine ripple
+///    while the 7 rainbow hairlines cascade downward (Violet first -> Red last) and fuse into the
+///    main M, triggering a subtle elastic pop, brief sheen, and one crisp brand confirmation outline.
+/// 3. Refreshing (Weightless Hover): Unified main M floats gently above the calm flowing wave.
+/// 4. Completing (Plan B · Prism Shimmer Lift-Off): A diagonal specular sheen glides left-to-right
+///    across the M accompanied by a single delicate contour echo, then the M lifts weightlessly
+///    upward and fades away as the horizon wave flattens cleanly.
 @MainActor
 final class AntigravityRefreshControl: UIRefreshControl {
     var onRefresh: (() async -> Void)?
@@ -25,10 +28,10 @@ final class AntigravityRefreshControl: UIRefreshControl {
 
     /// Pull distance (pt) mapped to progress = 1.0 before UIKit fires `.valueChanged`.
     private let pullThreshold: CGFloat = 94
-    /// Minimum total visible duration for launch + hover so ultra-fast LAN refreshes feel fluid.
-    private let minActiveDuration: CFTimeInterval = 0.72
-    /// Starburst warp-out beat before calling `super.endRefreshing()`.
-    private let warpOutDuration: CFTimeInterval = 0.34
+    /// Minimum visible duration for convergence + hover so ultra-fast LAN refreshes feel fluid.
+    private let minActiveDuration: CFTimeInterval = 0.78
+    /// Plan B Prism Shimmer Lift-Off beat before calling `super.endRefreshing()`.
+    private let exitDuration: CFTimeInterval = 0.36
 
     override init() {
         super.init()
@@ -86,7 +89,6 @@ final class AntigravityRefreshControl: UIRefreshControl {
         let clamped = max(0, distance)
         lastPullDistance = clamped
 
-        // Once triggered or warping out, timeline physics drive the canvas.
         if isRefreshing || canvasView.isActiveCycle {
             if clamped > 0 {
                 canvasView.updateLivePullHeight(max(bounds.height, clamped))
@@ -137,7 +139,10 @@ final class AntigravityRefreshControl: UIRefreshControl {
 
         let startTime = CACurrentMediaTime()
         let initialProgress = max(1.0, lastPullDistance / pullThreshold)
-        canvasView.beginLaunch(fromPullProgress: initialProgress, currentHeight: max(bounds.height, lastPullDistance, 60))
+        canvasView.beginConverge(
+            fromPullProgress: initialProgress,
+            currentHeight: max(bounds.height, lastPullDistance, 64)
+        )
 
         let action = onRefresh
         refreshTask = Task { @MainActor [weak self] in
@@ -153,10 +158,10 @@ final class AntigravityRefreshControl: UIRefreshControl {
             }
             guard !Task.isCancelled else { return }
 
-            self.canvasView.beginWarpOut(duration: self.warpOutDuration)
-            // Keep the refresh header open during the core starburst bloom & upward warp,
-            // then hand off to UIKit's spring collapse right as the logo dissolves.
-            try? await Task.sleep(nanoseconds: UInt64((self.warpOutDuration * 0.82) * 1_000_000_000))
+            self.canvasView.beginLiftOffExit(duration: self.exitDuration)
+            // Keep the refresh header open during the specular sheen & weightless lift-off,
+            // then hand off to UIKit's smooth collapse right as the logo fades away.
+            try? await Task.sleep(nanoseconds: UInt64((self.exitDuration * 0.82) * 1_000_000_000))
             guard !Task.isCancelled else { return }
 
             self.refreshTask = nil
@@ -188,9 +193,22 @@ private final class AntigravityPullRefreshCanvasView: UIView {
     enum Phase {
         case idle
         case pulling
-        case launching
+        case converging
         case refreshing
         case completing
+    }
+
+    private struct RainbowPhantomSpec {
+        let emergeStart: CGFloat
+        let emergeEnd: CGFloat
+        let maxLift: CGFloat
+        let scale: CGFloat
+        let lineWidth: CGFloat
+        let convergeDelay: CGFloat
+        let lightRGB: (CGFloat, CGFloat, CGFloat)
+        let darkRGB: (CGFloat, CGFloat, CGFloat)
+        let lightAlpha: CGFloat
+        let darkAlpha: CGFloat
     }
 
     private final class DisplayLinkProxy: NSObject {
@@ -208,20 +226,74 @@ private final class AntigravityPullRefreshCanvasView: UIView {
     private var phase: Phase = .idle
     private var pullHeight: CGFloat = 0
     private var pullProgress: CGFloat = 0
-    private var launchStartProgress: CGFloat = 1.0
+    private var convergeStartProgress: CGFloat = 1.0
     private var phaseStartTime: CFTimeInterval = 0
-    private var launchOriginTime: CFTimeInterval = 0
-    private var warpDuration: CFTimeInterval = 0.34
+    private var convergeOriginTime: CFTimeInterval = 0
+    private var exitDuration: CFTimeInterval = 0.36
     private var nowTime: CFTimeInterval = 0
     private nonisolated(unsafe) var displayLink: CADisplayLink?
 
-    private let launchDuration: CFTimeInterval = 0.44
+    private let convergeDuration: CFTimeInterval = 0.48
     /// Normalized unit Multigravity double-arch "M" path in [0, 1] x [0, 1].
     private static let unitMPath: CGPath = AntigravityMVector.makeUnitPath()
     private static let mAspectRatio: CGFloat = 1.6370
 
+    /// 7 feather-light translucent rainbow wireframe layers stacked upward from the main M
+    /// (Red -> Orange -> Yellow -> Green -> Cyan -> Blue -> Indigo-Violet; Red closest, zero magenta).
+    private static let rainbowPhantoms: [RainbowPhantomSpec] = [
+        // 1 (closest): Coral Red
+        RainbowPhantomSpec(
+            emergeStart: 0.14, emergeEnd: 0.48, maxLift: 7.5, scale: 0.97, lineWidth: 0.95,
+            convergeDelay: 0.144,
+            lightRGB: (0.902, 0.282, 0.310), darkRGB: (1.000, 0.388, 0.420),
+            lightAlpha: 0.48, darkAlpha: 0.54
+        ),
+        // 2: Warm Orange
+        RainbowPhantomSpec(
+            emergeStart: 0.22, emergeEnd: 0.58, maxLift: 14.5, scale: 0.93, lineWidth: 0.90,
+            convergeDelay: 0.120,
+            lightRGB: (0.918, 0.463, 0.133), darkRGB: (1.000, 0.588, 0.259),
+            lightAlpha: 0.42, darkAlpha: 0.48
+        ),
+        // 3: Solar Gold Yellow
+        RainbowPhantomSpec(
+            emergeStart: 0.30, emergeEnd: 0.68, maxLift: 21.5, scale: 0.89, lineWidth: 0.85,
+            convergeDelay: 0.096,
+            lightRGB: (0.851, 0.620, 0.031), darkRGB: (0.984, 0.827, 0.302),
+            lightAlpha: 0.37, darkAlpha: 0.42
+        ),
+        // 4: Emerald Green
+        RainbowPhantomSpec(
+            emergeStart: 0.38, emergeEnd: 0.78, maxLift: 28.5, scale: 0.85, lineWidth: 0.80,
+            convergeDelay: 0.072,
+            lightRGB: (0.071, 0.659, 0.424), darkRGB: (0.165, 0.878, 0.588),
+            lightAlpha: 0.32, darkAlpha: 0.36
+        ),
+        // 5: Teal Cyan
+        RainbowPhantomSpec(
+            emergeStart: 0.46, emergeEnd: 0.88, maxLift: 35.0, scale: 0.81, lineWidth: 0.75,
+            convergeDelay: 0.048,
+            lightRGB: (0.031, 0.620, 0.722), darkRGB: (0.141, 0.831, 0.933),
+            lightAlpha: 0.26, darkAlpha: 0.30
+        ),
+        // 6: Sky Blue
+        RainbowPhantomSpec(
+            emergeStart: 0.54, emergeEnd: 0.98, maxLift: 41.5, scale: 0.77, lineWidth: 0.70,
+            convergeDelay: 0.024,
+            lightRGB: (0.145, 0.482, 0.910), darkRGB: (0.298, 0.639, 1.000),
+            lightAlpha: 0.20, darkAlpha: 0.24
+        ),
+        // 7 (topmost): Indigo-Violet (restrained cool indigo, zero magenta; dives first on rebound)
+        RainbowPhantomSpec(
+            emergeStart: 0.62, emergeEnd: 1.08, maxLift: 47.5, scale: 0.73, lineWidth: 0.65,
+            convergeDelay: 0.000,
+            lightRGB: (0.357, 0.361, 0.902), darkRGB: (0.506, 0.514, 0.980),
+            lightAlpha: 0.15, darkAlpha: 0.18
+        ),
+    ]
+
     var isActiveCycle: Bool {
-        phase == .launching || phase == .refreshing || phase == .completing
+        phase == .converging || phase == .refreshing || phase == .completing
     }
 
     override init(frame: CGRect) {
@@ -257,22 +329,22 @@ private final class AntigravityPullRefreshCanvasView: UIView {
         pullHeight = max(height, 60)
     }
 
-    func beginLaunch(fromPullProgress progress: CGFloat, currentHeight: CGFloat) {
+    func beginConverge(fromPullProgress progress: CGFloat, currentHeight: CGFloat) {
         let now = CACurrentMediaTime()
-        launchStartProgress = min(1.45, max(0.85, progress))
+        convergeStartProgress = min(1.45, max(0.85, progress))
         pullHeight = max(currentHeight, 60)
         phaseStartTime = now
-        launchOriginTime = now
+        convergeOriginTime = now
         nowTime = now
-        phase = UIAccessibility.isReduceMotionEnabled ? .refreshing : .launching
+        phase = UIAccessibility.isReduceMotionEnabled ? .refreshing : .converging
         isHidden = false
         startDisplayLink()
         setNeedsDisplay()
     }
 
-    func beginWarpOut(duration: CFTimeInterval) {
+    func beginLiftOffExit(duration: CFTimeInterval) {
         let now = CACurrentMediaTime()
-        warpDuration = max(0.18, duration)
+        exitDuration = max(0.20, duration)
         phaseStartTime = now
         nowTime = now
         phase = .completing
@@ -306,10 +378,10 @@ private final class AntigravityPullRefreshCanvasView: UIView {
 
     private func tick(_ link: CADisplayLink) {
         nowTime = CACurrentMediaTime()
-        if phase == .launching && (nowTime - phaseStartTime) >= launchDuration {
+        if phase == .converging && (nowTime - phaseStartTime) >= convergeDuration {
             phase = .refreshing
             phaseStartTime = nowTime
-        } else if phase == .completing && (nowTime - phaseStartTime) >= warpDuration + 0.16 {
+        } else if phase == .completing && (nowTime - phaseStartTime) >= exitDuration + 0.16 {
             stopDisplayLink()
         }
         setNeedsDisplay()
@@ -335,7 +407,7 @@ private final class AntigravityPullRefreshCanvasView: UIView {
         let centerX = width * 0.5
         let horizonY = bounds.height - 6.5
 
-        let baseH: CGFloat = 22.0
+        let baseH: CGFloat = 21.5
         let baseW: CGFloat = baseH * Self.mAspectRatio
 
         if reduceMotion {
@@ -350,225 +422,234 @@ private final class AntigravityPullRefreshCanvasView: UIView {
             return
         }
 
-        // Compute kinematic state for the current phase.
-        var scaleX: CGFloat = 1.0
-        var scaleY: CGFloat = 1.0
-        var mCenterY: CGFloat = visibleTop + visibleH * 0.48
-        var mAlpha: CGFloat = 1.0
-        var featherProgress: CGFloat = 0.0
-
-        var waveAlpha: CGFloat = 0.0
-        var waveMode: WaveMode = .flat
-
-        struct EchoSpec {
-            let sx: CGFloat
-            let sy: CGFloat
-            let offsetY: CGFloat
-            let alpha: CGFloat
-            let lineWidth: CGFloat
-        }
-        var echoes: [EchoSpec] = []
-        var starburstStrength: CGFloat = 0.0
-        var starburstProgress: CGFloat = 0.0
-
         switch phase {
         case .idle:
             return
 
         case .pulling:
             let p = pullProgress
-            waveAlpha = Self.clamp(p * 1.45, 0, 1) * (isDark ? 0.30 : 0.34)
-            let bumpH = Self.smoothstep(0.06, 1.0, p) * min(14.0, visibleH * 0.24)
-            waveMode = .pullBump(height: bumpH)
+            let waveAlpha = Self.clamp(p * 1.45, 0, 1) * (isDark ? 0.32 : 0.36)
+            let bumpH = Self.smoothstep(0.06, 1.0, p) * min(11.5, visibleH * 0.18)
 
-            let reveal = Self.smoothstep(0.10, 0.45, p)
-            let tension = Self.smoothstep(0.25, 1.35, p)
-            scaleX = Self.lerp(0.84, 0.68, tension) * Self.lerp(0.65, 1.0, reveal)
-            scaleY = Self.lerp(0.55, 1.46, tension) * Self.lerp(0.55, 1.0, reveal)
-            let drawnH = baseH * scaleY
+            if waveAlpha > 0.005 {
+                drawHorizonWave(
+                    ctx: ctx, width: width, centerX: centerX, horizonY: horizonY,
+                    mode: .pullBump(height: bumpH), alpha: waveAlpha, isDark: isDark
+                )
+            }
+
+            // Main brand M stays crisp and stable in its true proportions above the wave crest.
+            let reveal = Self.smoothstep(0.08, 0.38, p)
+            let mainScale = Self.lerp(0.84, 1.0, reveal)
+            let mainAlpha = Self.smoothstep(0.08, 0.30, p)
             let crestY = horizonY - bumpH
-            let detachLift = Self.smoothstep(0.75, 1.35, p) * 6.0
-            let rawCenterY = crestY - drawnH * 0.46 - detachLift
-            mCenterY = max(visibleTop + drawnH * 0.5 + 3.0, rawCenterY)
-            mAlpha = Self.smoothstep(0.10, 0.34, p)
+            let rawMainY = crestY - (baseH * mainScale) * 0.56 - 2.0
+            let mainCenterY = max(visibleTop + (baseH * mainScale) * 0.5 + 3.0, rawMainY)
 
-            if p > 0.50 {
-                let e1 = Self.smoothstep(0.50, 1.10, p)
-                echoes.append(EchoSpec(
-                    sx: scaleX * Self.lerp(1.08, 1.24, e1),
-                    sy: scaleY * Self.lerp(1.08, 1.24, e1),
-                    offsetY: 0,
-                    alpha: e1 * (isDark ? 0.44 : 0.38),
-                    lineWidth: 1.35
-                ))
-            }
-            if p > 0.74 {
-                let e2 = Self.smoothstep(0.74, 1.30, p)
-                echoes.append(EchoSpec(
-                    sx: scaleX * Self.lerp(1.20, 1.46, e2),
-                    sy: scaleY * Self.lerp(1.20, 1.44, e2),
-                    offsetY: 0,
-                    alpha: e2 * (isDark ? 0.26 : 0.22),
-                    lineWidth: 1.1
-                ))
+            // Draw 7 feather-light rainbow wireframe phantoms back-to-front (topmost Indigo-Violet -> bottommost Red).
+            let availableHeadroom = max(0, mainCenterY - (visibleTop + 7.0))
+            let liftScale = min(1.0, availableHeadroom / 48.0)
+            for spec in Self.rainbowPhantoms.reversed() {
+                let k = Self.smoothstep(spec.emergeStart, spec.emergeEnd, p)
+                guard k > 0.01 else { continue }
+                let lift = spec.maxLift * liftScale * Self.easeOutCubic(k)
+                let py = mainCenterY - lift
+                guard py > visibleTop + 5.0 else { continue }
+                let s = Self.lerp(0.98, spec.scale, Self.easeOutCubic(k))
+                let rgb = isDark ? spec.darkRGB : spec.lightRGB
+                let maxA = isDark ? spec.darkAlpha : spec.lightAlpha
+                drawColoredOutline(
+                    ctx: ctx,
+                    center: CGPoint(x: centerX, y: py),
+                    width: baseW * s,
+                    height: baseH * s,
+                    rgb: rgb,
+                    alpha: k * maxA,
+                    lineWidth: spec.lineWidth
+                )
             }
 
-        case .launching:
+            if mainAlpha > 0.01 {
+                drawBrandM(
+                    ctx: ctx,
+                    center: CGPoint(x: centerX, y: mainCenterY),
+                    width: baseW * mainScale,
+                    height: baseH * mainScale,
+                    alpha: mainAlpha
+                )
+            }
+
+        case .converging:
             let elapsed = max(0, nowTime - phaseStartTime)
-            let u = Self.clamp(CGFloat(elapsed / launchDuration), 0, 1)
-            let baseCenterY = visibleTop + (horizonY - visibleTop) * 0.48
+            let t = Self.clamp(CGFloat(elapsed / convergeDuration), 0, 1)
 
-            // Horizon line snaps down & ripples outward.
-            waveAlpha = (isDark ? 0.30 : 0.34)
-            waveMode = .ripple(age: CGFloat(elapsed), amplitude: 4.8 * exp(-CGFloat(elapsed) * 2.1))
+            // Elastic horizon rebounds into a damped cosine ripple.
+            let waveAlpha: CGFloat = isDark ? 0.32 : 0.36
+            let rippleAmp = 4.6 * exp(-CGFloat(elapsed) * 2.0)
+            drawHorizonWave(
+                ctx: ctx, width: width, centerX: centerX, horizonY: horizonY,
+                mode: .ripple(age: CGFloat(elapsed), amplitude: rippleAmp),
+                alpha: waveAlpha, isDark: isDark
+            )
 
-            // 0.00..0.32: Squash anticipation; 0.32..1.00: Elastic upward rocket launch & settle.
-            let squashEnd: CGFloat = 0.32
-            if u < squashEnd {
-                let s = Self.easeInOutCubic(u / squashEnd)
-                let startSX: CGFloat = Self.lerp(0.74, 0.68, Self.clamp(launchStartProgress - 0.8, 0, 1))
-                let startSY: CGFloat = Self.lerp(1.32, 1.48, Self.clamp(launchStartProgress - 0.8, 0, 1))
-                scaleX = Self.lerp(startSX, 1.24, s)
-                scaleY = Self.lerp(startSY, 0.62, s)
-                mCenterY = baseCenterY + Self.lerp(1.0, 5.5, s)
-            } else {
-                let k = (u - squashEnd) / (1.0 - squashEnd)
-                // Overshoot upward stretch at k ≈ 0.28, then spring cleanly to (1, 1).
-                let rocketPeak = sin(k * .pi) * exp(-k * 2.15)
-                let settle = Self.easeOutBack(k, overshoot: 0.9)
-                scaleX = Self.lerp(1.24, 1.0, Self.clamp(settle, 0, 1.15)) - rocketPeak * 0.34
-                scaleY = Self.lerp(0.62, 1.0, Self.clamp(settle, 0, 1.15)) + rocketPeak * 0.58
-                mCenterY = baseCenterY + Self.lerp(5.5, 0.0, Self.easeOutCubic(k)) - rocketPeak * 11.5
+            // Main M rises gently from the wave crest to centered hover height.
+            let startMainY = horizonY - 22.0
+            let settleMainY = visibleTop + (horizonY - visibleTop) * 0.50
+            let baseMainY = Self.lerp(startMainY, settleMainY, Self.easeOutCubic(Self.clamp(t / 0.72, 0, 1)))
+
+            // Subtle elastic pop right as the 4 rainbow phantoms fuse into unity (t ≈ 0.50..0.92).
+            let mergeImpulse = Self.clamp((t - 0.50) / 0.42, 0, 1)
+            let popWave = sin(mergeImpulse * .pi) * exp(-mergeImpulse * 1.1)
+            let mainScale = 1.0 + popWave * 0.095
+            let mainCenterY = baseMainY + popWave * 1.8
+
+            // Cascade all 7 rainbow hairlines downward (Indigo-Violet -> Blue -> Cyan -> Green -> Gold -> Orange -> Red).
+            let availableHeadroom = max(14.0, mainCenterY - (visibleTop + 6.0))
+            let liftScale = min(1.0, availableHeadroom / 48.0)
+            for spec in Self.rainbowPhantoms.reversed() {
+                let startK = Self.smoothstep(spec.emergeStart, spec.emergeEnd, convergeStartProgress)
+                guard startK > 0.01 else { continue }
+                let localT = Self.clamp((t - spec.convergeDelay) / 0.50, 0, 1)
+                guard localT < 0.99 else { continue }
+                let dive = localT * localT * localT
+                let remaining = (1.0 - dive) * startK
+                let py = mainCenterY - spec.maxLift * liftScale * remaining
+                let s = Self.lerp(spec.scale, 1.0, dive)
+                let rgb = isDark ? spec.darkRGB : spec.lightRGB
+                let maxA = isDark ? spec.darkAlpha : spec.lightAlpha
+                let boost = 1.0 + sin(localT * .pi) * 0.22
+                let fade = 1.0 - Self.smoothstep(0.74, 1.0, localT)
+                drawColoredOutline(
+                    ctx: ctx,
+                    center: CGPoint(x: centerX, y: py),
+                    width: baseW * s,
+                    height: baseH * s,
+                    rgb: rgb,
+                    alpha: min(0.72, maxA * startK * boost * fade),
+                    lineWidth: spec.lineWidth
+                )
             }
 
-            // Two delayed expanding concentric hollow M echo rings (reference zoom_04 -> zoom_07).
-            let echo1U = Self.clamp((u - 0.08) / 0.82, 0, 1)
-            if echo1U > 0 && echo1U < 1 {
-                let grow = Self.easeOutCubic(echo1U)
-                let fade = sin(echo1U * .pi) * (1.0 - echo1U * 0.32)
-                echoes.append(EchoSpec(
-                    sx: scaleX * (1.06 + grow * 0.34),
-                    sy: scaleY * (1.06 + grow * 0.32),
-                    offsetY: 1.5 * grow,
-                    alpha: fade * (isDark ? 0.48 : 0.42),
-                    lineWidth: 1.4
-                ))
+            // Crisp single brand-gradient confirmation ring blooming on unity fusion.
+            let ringU = Self.clamp((t - 0.50) / 0.48, 0, 1)
+            if ringU > 0.01 && ringU < 0.99 {
+                let grow = Self.easeOutCubic(ringU)
+                let fade = sin(ringU * .pi) * (1.0 - ringU * 0.30)
+                drawBrandGradientOutline(
+                    ctx: ctx,
+                    center: CGPoint(x: centerX, y: mainCenterY),
+                    width: baseW * (1.03 + grow * 0.44),
+                    height: baseH * (1.03 + grow * 0.42),
+                    alpha: fade * (isDark ? 0.64 : 0.56),
+                    lineWidth: 1.45
+                )
             }
-            let echo2U = Self.clamp((u - 0.22) / 0.78, 0, 1)
-            if echo2U > 0 && echo2U < 1 {
-                let grow = Self.easeOutCubic(echo2U)
-                let fade = sin(echo2U * .pi) * (1.0 - echo2U * 0.38)
-                echoes.append(EchoSpec(
-                    sx: scaleX * (1.10 + grow * 0.56),
-                    sy: scaleY * (1.10 + grow * 0.54),
-                    offsetY: 2.5 * grow,
-                    alpha: fade * (isDark ? 0.30 : 0.25),
-                    lineWidth: 1.1
-                ))
-            }
+
+            let mergeSheen: CGFloat? = (t > 0.52 && t < 0.92) ? Self.clamp((t - 0.52) / 0.40, 0, 1) : nil
+            drawBrandM(
+                ctx: ctx,
+                center: CGPoint(x: centerX, y: mainCenterY),
+                width: baseW * mainScale,
+                height: baseH * mainScale,
+                alpha: 1.0,
+                shimmerProgress: mergeSheen
+            )
 
         case .refreshing:
             let hoverAge = max(0, nowTime - phaseStartTime)
-            let totalRippleAge = max(0, nowTime - launchOriginTime)
-            let baseCenterY = visibleTop + (horizonY - visibleTop) * 0.48
+            let totalRippleAge = max(0, nowTime - convergeOriginTime)
+            let baseCenterY = visibleTop + (horizonY - visibleTop) * 0.50
 
-            // Gentle continuous anti-gravity hover + subtle alive breath.
             let floatWave = sin(CGFloat(hoverAge) * 3.6)
             let breathWave = sin(CGFloat(hoverAge) * 3.6 - 0.75)
-            scaleX = 1.0 + breathWave * 0.028
-            scaleY = 1.0 + breathWave * 0.032
-            mCenterY = baseCenterY + floatWave * 2.4
+            let sx = 1.0 + breathWave * 0.025
+            let sy = 1.0 + breathWave * 0.028
+            let mCenterY = baseCenterY + floatWave * 2.2
 
-            // Calm traveling horizon energy wave.
-            waveAlpha = isDark ? 0.25 : 0.28
+            let waveAlpha: CGFloat = isDark ? 0.28 : 0.31
             let residualAmp = 2.0 + 1.8 * exp(-CGFloat(hoverAge) * 1.6)
-            waveMode = .ripple(age: CGFloat(totalRippleAge), amplitude: residualAmp)
+            drawHorizonWave(
+                ctx: ctx, width: width, centerX: centerX, horizonY: horizonY,
+                mode: .ripple(age: CGFloat(totalRippleAge), amplitude: residualAmp),
+                alpha: waveAlpha, isDark: isDark
+            )
 
-            // Periodic soft outward contour echo every 1.35s so long refreshes feel alive.
+            // Gentle periodic single contour pulse while syncing.
             let cycle = CGFloat(hoverAge.truncatingRemainder(dividingBy: 1.35)) / 1.35
-            if cycle < 0.75 {
-                let eu = cycle / 0.75
+            if cycle < 0.72 {
+                let eu = cycle / 0.72
                 let grow = Self.easeOutCubic(eu)
-                let fade = sin(eu * .pi) * (1.0 - eu * 0.4)
-                echoes.append(EchoSpec(
-                    sx: 1.03 + grow * 0.46,
-                    sy: 1.03 + grow * 0.44,
-                    offsetY: 0,
-                    alpha: fade * (isDark ? 0.24 : 0.20),
-                    lineWidth: 1.15
-                ))
+                let fade = sin(eu * .pi) * (1.0 - eu * 0.42)
+                drawNeutralOutline(
+                    ctx: ctx,
+                    center: CGPoint(x: centerX, y: mCenterY),
+                    width: baseW * (1.04 + grow * 0.38),
+                    height: baseH * (1.04 + grow * 0.36),
+                    alpha: fade * (isDark ? 0.26 : 0.22),
+                    lineWidth: 1.15,
+                    isDark: isDark
+                )
             }
 
-        case .completing:
-            let elapsed = max(0, nowTime - phaseStartTime)
-            let u = Self.clamp(CGFloat(elapsed / warpDuration), 0, 1)
-            let totalRippleAge = max(0, nowTime - launchOriginTime)
-            let baseCenterY = visibleTop + (horizonY - visibleTop) * 0.48
-
-            // Horizon line dampens and fades cleanly.
-            waveAlpha = (1.0 - Self.smoothstep(0.15, 0.90, u)) * (isDark ? 0.25 : 0.28)
-            waveMode = .ripple(age: CGFloat(totalRippleAge), amplitude: 1.8 * (1.0 - u))
-
-            // 8-ray starburst blooms rapidly and fades smoothly (reference end_02..end_05).
-            starburstProgress = u
-            starburstStrength = pow(sin(u * .pi), 0.72)
-
-            // M narrows slightly, feathers out from bottom feet, and warps upward into the nav bar.
-            let climb = Self.easeInQuad(u)
-            scaleX = Self.lerp(1.0, 0.80, climb)
-            scaleY = Self.lerp(1.0, 1.15, Self.easeOutCubic(u))
-            mCenterY = baseCenterY - climb * 22.0
-            featherProgress = Self.smoothstep(0.08, 0.95, u)
-            mAlpha = 1.0 - Self.smoothstep(0.55, 1.0, u)
-        }
-
-        // 1. Elastic Horizon Membrane
-        if waveAlpha > 0.005 {
-            drawHorizonWave(
-                ctx: ctx,
-                width: width,
-                centerX: centerX,
-                horizonY: horizonY,
-                mode: waveMode,
-                alpha: waveAlpha,
-                isDark: isDark
-            )
-        }
-
-        // 2. Starburst Warp-Out Glow & 8 Tapered Light Beams
-        if starburstStrength > 0.01 {
-            drawStarburst(
-                ctx: ctx,
-                center: CGPoint(x: centerX, y: mCenterY),
-                strength: starburstStrength,
-                progress: starburstProgress,
-                isDark: isDark
-            )
-        }
-
-        // 3. Concentric Echo M Contour Outlines
-        for echo in echoes where echo.alpha > 0.01 {
-            drawEchoOutline(
-                ctx: ctx,
-                center: CGPoint(x: centerX, y: mCenterY + echo.offsetY),
-                width: baseW * echo.sx,
-                height: baseH * echo.sy,
-                alpha: echo.alpha,
-                lineWidth: echo.lineWidth,
-                isDark: isDark
-            )
-        }
-
-        // 4. Multigravity Brand Gradient Double-Arch M
-        if mAlpha > 0.01 {
             drawBrandM(
                 ctx: ctx,
                 center: CGPoint(x: centerX, y: mCenterY),
-                width: baseW * scaleX,
-                height: baseH * scaleY,
-                alpha: mAlpha,
-                featherProgress: featherProgress
+                width: baseW * sx,
+                height: baseH * sy,
+                alpha: 1.0
             )
+
+        case .completing:
+            // Stage 4: Plan B — Prism Shimmer + Weightless Lift-Off (流光扫掠 + 失重轻升)
+            let elapsed = max(0, nowTime - phaseStartTime)
+            let t = Self.clamp(CGFloat(elapsed / exitDuration), 0, 1)
+            let totalRippleAge = max(0, nowTime - convergeOriginTime)
+            let baseCenterY = visibleTop + (horizonY - visibleTop) * 0.50
+
+            let shimmerU = Self.clamp(t / 0.54, 0, 1)
+            let pop = sin(Self.clamp(t / 0.50, 0, 1) * .pi)
+            let lift = Self.easeInQuad(Self.clamp((t - 0.34) / 0.66, 0, 1))
+
+            let sx = 1.0 + pop * 0.075 - lift * 0.14
+            let sy = 1.0 + pop * 0.075 - lift * 0.10
+            let mCenterY = baseCenterY - pop * 2.5 - lift * 18.0
+            let mAlpha = 1.0 - Self.smoothstep(0.56, 0.98, t)
+
+            let waveAlpha = (1.0 - Self.smoothstep(0.26, 0.92, t)) * (isDark ? 0.28 : 0.31)
+            if waveAlpha > 0.005 {
+                drawHorizonWave(
+                    ctx: ctx, width: width, centerX: centerX, horizonY: horizonY,
+                    mode: .ripple(age: CGFloat(totalRippleAge), amplitude: 2.0 * (1.0 - t)),
+                    alpha: waveAlpha, isDark: isDark
+                )
+            }
+
+            // Crisp single outer echo contour timed with the shimmer peak.
+            let eu = Self.clamp((t - 0.08) / 0.78, 0, 1)
+            if eu > 0 && eu < 1 {
+                let grow = Self.easeOutCubic(eu)
+                let fade = sin(eu * .pi) * (1.0 - eu * 0.35)
+                drawNeutralOutline(
+                    ctx: ctx,
+                    center: CGPoint(x: centerX, y: mCenterY),
+                    width: baseW * (1.05 + grow * 0.42),
+                    height: baseH * (1.05 + grow * 0.40),
+                    alpha: fade * (isDark ? 0.44 : 0.38),
+                    lineWidth: 1.35,
+                    isDark: isDark
+                )
+            }
+
+            if mAlpha > 0.01 {
+                drawBrandM(
+                    ctx: ctx,
+                    center: CGPoint(x: centerX, y: mCenterY),
+                    width: baseW * sx,
+                    height: baseH * sy,
+                    alpha: mAlpha,
+                    shimmerProgress: shimmerU > 0.01 && shimmerU < 0.99 ? shimmerU : nil
+                )
+            }
         }
     }
 
@@ -586,11 +667,11 @@ private final class AntigravityPullRefreshCanvasView: UIView {
             return
         case .pulling:
             alpha = Self.smoothstep(0.15, 0.85, pullProgress)
-        case .launching, .refreshing:
+        case .converging, .refreshing:
             let age = max(0, nowTime - phaseStartTime)
             alpha = 0.72 + 0.28 * sin(CGFloat(age) * 3.0)
         case .completing:
-            let u = Self.clamp(CGFloat((nowTime - phaseStartTime) / warpDuration), 0, 1)
+            let u = Self.clamp(CGFloat((nowTime - phaseStartTime) / exitDuration), 0, 1)
             alpha = 1.0 - u
         }
         guard alpha > 0.01 else { return }
@@ -599,8 +680,7 @@ private final class AntigravityPullRefreshCanvasView: UIView {
             center: CGPoint(x: centerX, y: visibleTop + visibleH * 0.5),
             width: baseW,
             height: baseH,
-            alpha: alpha,
-            featherProgress: 0
+            alpha: alpha
         )
     }
 
@@ -640,7 +720,6 @@ private final class AntigravityPullRefreshCanvasView: UIView {
             case .ripple(let age, let amplitude):
                 let dist = abs(dx)
                 let spatialDecay = exp(-dist / max(120.0, width * 0.42))
-                // Symmetric traveling cosine ripple radiating outward from center.
                 let phaseVal = dist * 0.048 - age * 11.5
                 yOffset = amplitude * cos(phaseVal) * spatialDecay
             }
@@ -665,89 +744,31 @@ private final class AntigravityPullRefreshCanvasView: UIView {
         ctx.restoreGState()
     }
 
-    private func drawStarburst(
+    private func drawColoredOutline(
         ctx: CGContext,
         center: CGPoint,
-        strength: CGFloat,
-        progress: CGFloat,
-        isDark: Bool
+        width: CGFloat,
+        height: CGFloat,
+        rgb: (CGFloat, CGFloat, CGFloat),
+        alpha: CGFloat,
+        lineWidth: CGFloat
     ) {
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard width > 2, height > 2, alpha > 0.008 else { return }
         ctx.saveGState()
-
-        // Soft 3-stop Gaussian-like radial halo behind the M (zero circular edge cutoff).
-        let haloRadius: CGFloat = 44.0 + progress * 20.0
-        let haloCoreAlpha = strength * (isDark ? 0.24 : 0.14)
-        let haloCore = isDark
-            ? UIColor(red: 0.48, green: 0.72, blue: 0.98, alpha: haloCoreAlpha).cgColor
-            : UIColor(red: 0.37, green: 0.55, blue: 0.88, alpha: haloCoreAlpha).cgColor
-        let haloMid = isDark
-            ? UIColor(red: 0.48, green: 0.72, blue: 0.98, alpha: haloCoreAlpha * 0.32).cgColor
-            : UIColor(red: 0.37, green: 0.55, blue: 0.88, alpha: haloCoreAlpha * 0.32).cgColor
-        let haloEdge = UIColor(red: 0.45, green: 0.65, blue: 0.95, alpha: 0).cgColor
-        if let haloGrad = CGGradient(colorsSpace: colorSpace, colors: [haloCore, haloMid, haloEdge] as CFArray, locations: [0, 0.42, 1]) {
-            ctx.drawRadialGradient(
-                haloGrad,
-                startCenter: center,
-                startRadius: 0,
-                endCenter: center,
-                endRadius: haloRadius,
-                options: []
-            )
+        var transform = CGAffineTransform(translationX: center.x - width * 0.5, y: center.y - height * 0.5)
+            .scaledBy(x: width, y: height)
+        if let path = Self.unitMPath.copy(using: &transform) {
+            ctx.setStrokeColor(UIColor(red: rgb.0, green: rgb.1, blue: rgb.2, alpha: alpha).cgColor)
+            ctx.setLineWidth(lineWidth)
+            ctx.setLineJoin(.round)
+            ctx.setLineCap(.round)
+            ctx.addPath(path)
+            ctx.strokePath()
         }
-
-        // 8 tapered rays: long horizontal primary beam + vertical beam + 4 diagonal accents.
-        let stretch = 0.68 + 0.52 * Self.easeOutCubic(progress)
-        let rays: [(angleDeg: CGFloat, length: CGFloat, width: CGFloat, alphaScale: CGFloat)] = [
-            (0, 102 * stretch, 1.5, 0.58),
-            (180, 102 * stretch, 1.5, 0.58),
-            (-90, 42 * stretch, 1.15, 0.38),
-            (90, 38 * stretch, 1.15, 0.36),
-            (-30, 42 * stretch, 0.95, 0.28),
-            (30, 42 * stretch, 0.95, 0.28),
-            (-150, 42 * stretch, 0.95, 0.28),
-            (150, 42 * stretch, 0.95, 0.28),
-        ]
-
-        let beamRGB: (CGFloat, CGFloat, CGFloat) = isDark
-            ? (0.78, 0.88, 1.00)
-            : (0.42, 0.49, 0.60)
-
-        for ray in rays {
-            let rad = ray.angleDeg * .pi / 180.0
-            let dx = cos(rad)
-            let dy = sin(rad)
-            let start = CGPoint(x: center.x + dx * 4.0, y: center.y + dy * 4.0)
-            let end = CGPoint(x: center.x + dx * ray.length, y: center.y + dy * ray.length)
-            let a = strength * ray.alphaScale
-
-            let c0 = UIColor(red: beamRGB.0, green: beamRGB.1, blue: beamRGB.2, alpha: a).cgColor
-            let c1 = UIColor(red: beamRGB.0, green: beamRGB.1, blue: beamRGB.2, alpha: a * 0.42).cgColor
-            let c2 = UIColor(red: beamRGB.0, green: beamRGB.1, blue: beamRGB.2, alpha: 0).cgColor
-            guard let grad = CGGradient(colorsSpace: colorSpace, colors: [c0, c1, c2] as CFArray, locations: [0, 0.38, 1]) else {
-                continue
-            }
-
-            ctx.saveGState()
-            let linePath = CGMutablePath()
-            linePath.move(to: start)
-            linePath.addLine(to: end)
-            let stroked = linePath.copy(
-                strokingWithWidth: ray.width,
-                lineCap: .round,
-                lineJoin: .round,
-                miterLimit: 2
-            )
-            ctx.addPath(stroked)
-            ctx.clip()
-            ctx.drawLinearGradient(grad, start: start, end: end, options: [])
-            ctx.restoreGState()
-        }
-
         ctx.restoreGState()
     }
 
-    private func drawEchoOutline(
+    private func drawNeutralOutline(
         ctx: CGContext,
         center: CGPoint,
         width: CGFloat,
@@ -756,20 +777,57 @@ private final class AntigravityPullRefreshCanvasView: UIView {
         lineWidth: CGFloat,
         isDark: Bool
     ) {
-        guard width > 2, height > 2 else { return }
-        ctx.saveGState()
-        var transform = CGAffineTransform(translationX: center.x - width * 0.5, y: center.y - height * 0.5)
+        let rgb: (CGFloat, CGFloat, CGFloat) = isDark ? (0.76, 0.84, 0.96) : (0.45, 0.50, 0.58)
+        drawColoredOutline(
+            ctx: ctx,
+            center: center,
+            width: width,
+            height: height,
+            rgb: rgb,
+            alpha: alpha,
+            lineWidth: lineWidth
+        )
+    }
+
+    private func drawBrandGradientOutline(
+        ctx: CGContext,
+        center: CGPoint,
+        width: CGFloat,
+        height: CGFloat,
+        alpha: CGFloat,
+        lineWidth: CGFloat
+    ) {
+        guard width > 2, height > 2, alpha > 0.008 else { return }
+        let drawRect = CGRect(
+            x: center.x - width * 0.5,
+            y: center.y - height * 0.5,
+            width: width,
+            height: height
+        )
+        var transform = CGAffineTransform(translationX: drawRect.minX, y: drawRect.minY)
             .scaledBy(x: width, y: height)
-        if let path = Self.unitMPath.copy(using: &transform) {
-            let color = isDark
-                ? UIColor(red: 0.72, green: 0.82, blue: 0.96, alpha: alpha)
-                : UIColor(red: 0.45, green: 0.50, blue: 0.58, alpha: alpha)
-            ctx.setStrokeColor(color.cgColor)
-            ctx.setLineWidth(lineWidth)
-            ctx.setLineJoin(.round)
-            ctx.setLineCap(.round)
-            ctx.addPath(path)
-            ctx.strokePath()
+        guard let mPath = Self.unitMPath.copy(using: &transform) else { return }
+        let stroked = mPath.copy(strokingWithWidth: lineWidth, lineCap: .round, lineJoin: .round, miterLimit: 2)
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+
+        ctx.saveGState()
+        ctx.setAlpha(alpha)
+        ctx.addPath(stroked)
+        ctx.clip()
+        let colors: [CGColor] = [
+            UIColor(red: 0.000, green: 0.827, blue: 0.565, alpha: 1.0).cgColor,
+            UIColor(red: 0.180, green: 0.651, blue: 0.984, alpha: 1.0).cgColor,
+            UIColor(red: 0.973, green: 0.800, blue: 0.275, alpha: 1.0).cgColor,
+            UIColor(red: 0.984, green: 0.573, blue: 0.357, alpha: 1.0).cgColor,
+            UIColor(red: 0.471, green: 0.549, blue: 0.941, alpha: 1.0).cgColor,
+        ]
+        if let grad = CGGradient(colorsSpace: colorSpace, colors: colors as CFArray, locations: [0.0, 0.28, 0.52, 0.76, 1.0]) {
+            ctx.drawLinearGradient(
+                grad,
+                start: CGPoint(x: drawRect.minX, y: drawRect.minY),
+                end: CGPoint(x: drawRect.maxX, y: drawRect.maxY),
+                options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
+            )
         }
         ctx.restoreGState()
     }
@@ -780,7 +838,7 @@ private final class AntigravityPullRefreshCanvasView: UIView {
         width: CGFloat,
         height: CGFloat,
         alpha: CGFloat,
-        featherProgress: CGFloat
+        shimmerProgress: CGFloat? = nil
     ) {
         guard width > 2, height > 2 else { return }
         let drawRect = CGRect(
@@ -797,13 +855,6 @@ private final class AntigravityPullRefreshCanvasView: UIView {
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         ctx.saveGState()
         ctx.setAlpha(alpha)
-
-        if featherProgress > 0.01 {
-            ctx.beginTransparencyLayer(in: drawRect.insetBy(dx: -4, dy: -4), auxiliaryInfo: nil)
-        }
-
-        // Clip to the exact Multigravity double-arch M silhouette and paint the 3-layer brand gradient.
-        ctx.saveGState()
         ctx.addPath(mPath)
         ctx.clip()
 
@@ -824,7 +875,7 @@ private final class AntigravityPullRefreshCanvasView: UIView {
             )
         }
 
-        // Layer 2 (gBot): Vertical sky-blue -> cool-indigo wash across lower legs & valley (keeps both arch peaks luminous)
+        // Layer 2 (gBot): Vertical sky-blue -> cool-indigo wash across lower legs & valley
         let botColors: [CGColor] = [
             UIColor(red: 0.180, green: 0.651, blue: 0.984, alpha: 0.00).cgColor, // #2EA6FB (0%)
             UIColor(red: 0.180, green: 0.651, blue: 0.984, alpha: 0.74).cgColor, // #2EA6FB
@@ -858,33 +909,27 @@ private final class AntigravityPullRefreshCanvasView: UIView {
             )
         }
 
-        ctx.restoreGState()
-
-        // During Stage 4 Warp-Out, feather-dissolve the lower legs upward as the logo climbs.
-        if featherProgress > 0.01 {
-            let clearStop = Self.lerp(1.05, 0.22, featherProgress)
-            let opaqueStop = max(0.0, clearStop - 0.42)
-            let maskColors: [CGColor] = [
-                UIColor(white: 1, alpha: 1).cgColor,
-                UIColor(white: 1, alpha: 1).cgColor,
-                UIColor(white: 1, alpha: 0).cgColor,
+        // Optional diagonal white-gold specular sheen (convergence flash & Plan B exit)
+        if let shU = shimmerProgress {
+            let sweepX = Self.lerp(drawRect.minX - width * 0.45, drawRect.maxX + width * 0.45, shU)
+            let bandW = width * 0.34
+            let sheenAlpha = sin(shU * .pi) * 0.78
+            let sColors: [CGColor] = [
+                UIColor(white: 1.0, alpha: 0.0).cgColor,
+                UIColor(white: 1.0, alpha: sheenAlpha).cgColor,
+                UIColor(white: 1.0, alpha: 0.0).cgColor,
             ]
-            if let maskGrad = CGGradient(
-                colorsSpace: colorSpace,
-                colors: maskColors as CFArray,
-                locations: [0.0, opaqueStop, min(1.0, clearStop)]
-            ) {
+            if let sGrad = CGGradient(colorsSpace: colorSpace, colors: sColors as CFArray, locations: [0.0, 0.5, 1.0]) {
                 ctx.saveGState()
-                ctx.setBlendMode(.destinationIn)
+                ctx.setBlendMode(.screen)
                 ctx.drawLinearGradient(
-                    maskGrad,
-                    start: CGPoint(x: drawRect.midX, y: drawRect.minY),
-                    end: CGPoint(x: drawRect.midX, y: drawRect.maxY),
-                    options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
+                    sGrad,
+                    start: CGPoint(x: sweepX - bandW, y: drawRect.minY - height * 0.2),
+                    end: CGPoint(x: sweepX + bandW, y: drawRect.maxY + height * 0.2),
+                    options: []
                 )
                 ctx.restoreGState()
             }
-            ctx.endTransparencyLayer()
         }
 
         ctx.restoreGState()
@@ -912,16 +957,6 @@ private final class AntigravityPullRefreshCanvasView: UIView {
     private static func easeOutCubic(_ t: CGFloat) -> CGFloat {
         let u = 1.0 - t
         return 1.0 - u * u * u
-    }
-
-    private static func easeInOutCubic(_ t: CGFloat) -> CGFloat {
-        t < 0.5 ? 4.0 * t * t * t : 1.0 - pow(-2.0 * t + 2.0, 3.0) / 2.0
-    }
-
-    private static func easeOutBack(_ t: CGFloat, overshoot c1: CGFloat = 1.2) -> CGFloat {
-        let c3 = c1 + 1.0
-        let u = t - 1.0
-        return 1.0 + c3 * u * u * u + c1 * u * u
     }
 }
 

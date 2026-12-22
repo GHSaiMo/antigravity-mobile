@@ -1161,7 +1161,7 @@ async function submitRenameConversation() {
   }
 }
 
-// --- Antigravity M Pull-to-Refresh Gesture (Synced with iOS & Android) ---
+// --- Antigravity M Pull-to-Refresh Gesture (Rainbow Phantom Convergence + Plan B Lift-Off) ---
 
 function initPullToRefresh() {
   const listEl = document.getElementById("conversations-scroll-wrap") || document.getElementById("conversations-list");
@@ -1170,14 +1170,20 @@ function initPullToRefresh() {
 
   const svgEl = document.getElementById("ptr-antigravity-svg");
   const waveEl = document.getElementById("ptr-wave");
-  const starburstEl = document.getElementById("ptr-starburst");
-  const haloEl = document.getElementById("ptr-halo");
-  const raysGroupEl = document.getElementById("ptr-rays");
-  const echo1El = document.getElementById("ptr-echo-1");
-  const echo2El = document.getElementById("ptr-echo-2");
+  const phantomEls = [
+    document.getElementById("ptr-phantom-1"),
+    document.getElementById("ptr-phantom-2"),
+    document.getElementById("ptr-phantom-3"),
+    document.getElementById("ptr-phantom-4"),
+    document.getElementById("ptr-phantom-5"),
+    document.getElementById("ptr-phantom-6"),
+    document.getElementById("ptr-phantom-7"),
+  ];
+  const ringEl = document.getElementById("ptr-ring");
+  const ringPathEl = document.getElementById("ptr-ring-path");
   const mMainEl = document.getElementById("ptr-m-main");
-  const featherOpaqueEl = document.getElementById("ptr-feather-opaque");
-  const featherClearEl = document.getElementById("ptr-feather-clear");
+  const shimmerRectEl = document.getElementById("ptr-shimmer-rect");
+  const shimmerGradEl = document.getElementById("ptr-shimmer-grad");
 
   // Intent-driven prefetch on tap/pointerdown and desktop pointer hover (90ms debounce)
   let hoverPrefetchTimer = null;
@@ -1198,13 +1204,24 @@ function initPullToRefresh() {
   const M_RAW_W = 832.48;
   const M_RAW_H = 508.53;
   const M_ASPECT = 1.6370;
-  const BASE_H = 22.0;
+  const BASE_H = 21.5;
   const BASE_W = BASE_H * M_ASPECT;
-  const TRIGGER_PX = 54;
-  const HOLD_HEIGHT_PX = 66;
-  const LAUNCH_SEC = 0.44;
-  const MIN_ACTIVE_MS = 720;
-  const WARP_SEC = 0.34;
+  const TRIGGER_PX = 68;
+  const HOLD_HEIGHT_PX = 70;
+  const CONVERGE_SEC = 0.48;
+  const MIN_ACTIVE_MS = 780;
+  const EXIT_SEC = 0.36;
+
+  // 7 feather-light translucent rainbow layers (Red -> Orange -> Yellow -> Green -> Cyan -> Blue -> Indigo-Violet)
+  const PHANTOMS = [
+    { emergeStart: 0.14, emergeEnd: 0.48, maxLift: 7.5, scale: 0.97, convergeDelay: 0.144, maxAlpha: 0.51 },
+    { emergeStart: 0.22, emergeEnd: 0.58, maxLift: 14.5, scale: 0.93, convergeDelay: 0.120, maxAlpha: 0.45 },
+    { emergeStart: 0.30, emergeEnd: 0.68, maxLift: 21.5, scale: 0.89, convergeDelay: 0.096, maxAlpha: 0.39 },
+    { emergeStart: 0.38, emergeEnd: 0.78, maxLift: 28.5, scale: 0.85, convergeDelay: 0.072, maxAlpha: 0.34 },
+    { emergeStart: 0.46, emergeEnd: 0.88, maxLift: 35.0, scale: 0.81, convergeDelay: 0.048, maxAlpha: 0.28 },
+    { emergeStart: 0.54, emergeEnd: 0.98, maxLift: 41.5, scale: 0.77, convergeDelay: 0.024, maxAlpha: 0.22 },
+    { emergeStart: 0.62, emergeEnd: 1.08, maxLift: 47.5, scale: 0.73, convergeDelay: 0.000, maxAlpha: 0.16 },
+  ];
 
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -1213,12 +1230,6 @@ function initPullToRefresh() {
     return t * t * (3 - 2 * t);
   };
   const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
-  const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-  const easeOutBack = (t, c1 = 0.9) => {
-    const c3 = c1 + 1;
-    const u = t - 1;
-    return 1 + c3 * u * u * u + c1 * u * u;
-  };
   const prefersReducedMotion = () =>
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
@@ -1229,10 +1240,10 @@ function initPullToRefresh() {
   let pullDistance = 0;
   let didFireThresholdHaptic = false;
 
-  let phase = "idle"; // idle | pulling | launching | refreshing | completing
+  let phase = "idle"; // idle | pulling | converging | refreshing | completing
   let phaseStartMs = 0;
-  let launchOriginMs = 0;
-  let launchStartProgress = 1.0;
+  let convergeOriginMs = 0;
+  let convergeStartProgress = 1.0;
   let rafId = 0;
   let collapseTimer = 0;
   let viewWidth = 360;
@@ -1260,9 +1271,9 @@ function initPullToRefresh() {
     return d;
   }
 
-  function setEchoEl(el, cx, cy, sx, sy, alpha) {
+  function setGroupTransform(el, cx, cy, sx, sy, alpha) {
     if (!el) return;
-    if (alpha <= 0.01) {
+    if (alpha <= 0.008) {
       el.setAttribute("opacity", "0");
       return;
     }
@@ -1270,6 +1281,27 @@ function initPullToRefresh() {
     const h = BASE_H * sy;
     el.setAttribute("transform", `translate(${cx.toFixed(2)} ${cy.toFixed(2)}) scale(${(w / M_RAW_W).toFixed(5)} ${(h / M_RAW_H).toFixed(5)})`);
     el.setAttribute("opacity", alpha.toFixed(3));
+  }
+
+  function setShimmer(shU) {
+    if (!shimmerRectEl || !shimmerGradEl) return;
+    if (shU === null || shU <= 0.01 || shU >= 0.99) {
+      shimmerRectEl.setAttribute("opacity", "0");
+      return;
+    }
+    const sweepX = lerp(-416 - 375, 416 + 375, shU);
+    const bandW = 285;
+    shimmerGradEl.setAttribute("x1", (sweepX - bandW).toFixed(1));
+    shimmerGradEl.setAttribute("y1", "-355");
+    shimmerGradEl.setAttribute("x2", (sweepX + bandW).toFixed(1));
+    shimmerGradEl.setAttribute("y2", "355");
+    shimmerRectEl.setAttribute("opacity", (Math.sin(shU * Math.PI) * 0.85).toFixed(3));
+  }
+
+  function hidePhantoms() {
+    for (let i = 0; i < phantomEls.length; i++) {
+      if (phantomEls[i]) phantomEls[i].setAttribute("opacity", "0");
+    }
   }
 
   function renderFrame(nowMs) {
@@ -1281,188 +1313,177 @@ function initPullToRefresh() {
 
     const cx = w * 0.5;
     const horizonY = h - 6.5;
-    const reduced = prefersReducedMotion();
 
-    if (reduced) {
+    if (prefersReducedMotion()) {
       if (waveEl) waveEl.setAttribute("opacity", "0");
-      if (starburstEl) starburstEl.setAttribute("opacity", "0");
-      setEchoEl(echo1El, cx, h * 0.5, 1, 1, 0);
-      setEchoEl(echo2El, cx, h * 0.5, 1, 1, 0);
-      if (featherOpaqueEl) featherOpaqueEl.setAttribute("offset", "100%");
-      if (featherClearEl) featherClearEl.setAttribute("offset", "100%");
+      hidePhantoms();
+      if (ringEl) ringEl.setAttribute("opacity", "0");
+      setShimmer(null);
       let alpha = 0;
       if (phase === "pulling") {
         alpha = smoothstep(0.15, 0.85, pullDistance / TRIGGER_PX);
-      } else if (phase === "launching" || phase === "refreshing") {
+      } else if (phase === "converging" || phase === "refreshing") {
         alpha = 0.72 + 0.28 * Math.sin(((nowMs - phaseStartMs) / 1000) * 3.0);
       } else if (phase === "completing") {
-        alpha = 1 - clamp((nowMs - phaseStartMs) / (WARP_SEC * 1000), 0, 1);
+        alpha = 1 - clamp((nowMs - phaseStartMs) / (EXIT_SEC * 1000), 0, 1);
       }
-      if (mMainEl) {
-        mMainEl.setAttribute("transform", `translate(${cx.toFixed(2)} ${(h * 0.5).toFixed(2)}) scale(${(BASE_W / M_RAW_W).toFixed(5)} ${(BASE_H / M_RAW_H).toFixed(5)})`);
-        mMainEl.setAttribute("opacity", alpha.toFixed(3));
-      }
+      setGroupTransform(mMainEl, cx, h * 0.5, 1, 1, alpha);
       return;
     }
 
-    let scaleX = 1;
-    let scaleY = 1;
-    let mCenterY = horizonY * 0.5;
-    let mAlpha = 1;
-    let feather = 0;
-    let waveAlpha = 0;
-    let waveMode = { type: "flat" };
-    let e1 = null;
-    let e2 = null;
-    let sbStrength = 0;
-    let sbProgress = 0;
-
     if (phase === "pulling") {
       const p = clamp(pullDistance / TRIGGER_PX, 0, 1.55);
-      waveAlpha = clamp(p * 1.45, 0, 1);
-      const bumpH = smoothstep(0.06, 1.0, p) * Math.min(14, h * 0.24);
-      waveMode = { type: "bump", height: bumpH };
+      const waveAlpha = clamp(p * 1.45, 0, 1);
+      const bumpH = smoothstep(0.06, 1.0, p) * Math.min(11.5, h * 0.18);
+      if (waveEl) {
+        if (waveAlpha > 0.005) {
+          waveEl.setAttribute("d", buildWavePath(w, cx, horizonY, { type: "bump", height: bumpH }));
+          waveEl.setAttribute("opacity", waveAlpha.toFixed(3));
+        } else {
+          waveEl.setAttribute("opacity", "0");
+        }
+      }
+      if (ringEl) ringEl.setAttribute("opacity", "0");
+      setShimmer(null);
 
-      const reveal = smoothstep(0.10, 0.45, p);
-      const tension = smoothstep(0.25, 1.35, p);
-      scaleX = lerp(0.84, 0.68, tension) * lerp(0.65, 1.0, reveal);
-      scaleY = lerp(0.55, 1.46, tension) * lerp(0.55, 1.0, reveal);
-      const drawnH = BASE_H * scaleY;
+      const reveal = smoothstep(0.08, 0.38, p);
+      const mainScale = lerp(0.84, 1.0, reveal);
+      const mainAlpha = smoothstep(0.08, 0.30, p);
       const crestY = horizonY - bumpH;
-      const detachLift = smoothstep(0.75, 1.35, p) * 6;
-      mCenterY = Math.max(drawnH * 0.5 + 3, crestY - drawnH * 0.46 - detachLift);
-      mAlpha = smoothstep(0.10, 0.34, p);
+      const mainCenterY = Math.max((BASE_H * mainScale) * 0.5 + 3, crestY - (BASE_H * mainScale) * 0.56 - 2);
 
-      if (p > 0.50) {
-        const k1 = smoothstep(0.50, 1.10, p);
-        e1 = { sx: scaleX * lerp(1.08, 1.24, k1), sy: scaleY * lerp(1.08, 1.24, k1), dy: 0, alpha: k1 * 0.42 };
+      const availableHeadroom = Math.max(0, mainCenterY - 7);
+      const liftScale = Math.min(1, availableHeadroom / 48);
+      for (let i = 0; i < PHANTOMS.length; i++) {
+        const spec = PHANTOMS[i];
+        const k = smoothstep(spec.emergeStart, spec.emergeEnd, p);
+        const py = mainCenterY - spec.maxLift * liftScale * easeOutCubic(k);
+        if (k > 0.01 && py > 5) {
+          const s = lerp(0.98, spec.scale, easeOutCubic(k));
+          setGroupTransform(phantomEls[i], cx, py, s, s, k * spec.maxAlpha);
+        } else if (phantomEls[i]) {
+          phantomEls[i].setAttribute("opacity", "0");
+        }
       }
-      if (p > 0.74) {
-        const k2 = smoothstep(0.74, 1.30, p);
-        e2 = { sx: scaleX * lerp(1.20, 1.46, k2), sy: scaleY * lerp(1.20, 1.44, k2), dy: 0, alpha: k2 * 0.25 };
-      }
-    } else if (phase === "launching") {
+      setGroupTransform(mMainEl, cx, mainCenterY, mainScale, mainScale, mainAlpha);
+    } else if (phase === "converging") {
       const elapsed = Math.max(0, (nowMs - phaseStartMs) / 1000);
-      const u = clamp(elapsed / LAUNCH_SEC, 0, 1);
-      const baseCY = horizonY * 0.5;
+      const t = clamp(elapsed / CONVERGE_SEC, 0, 1);
 
-      waveAlpha = 1;
-      waveMode = { type: "ripple", age: elapsed, amp: 4.8 * Math.exp(-elapsed * 2.1) };
-
-      const squashEnd = 0.32;
-      if (u < squashEnd) {
-        const s = easeInOutCubic(u / squashEnd);
-        const seed = clamp(launchStartProgress - 0.8, 0, 1);
-        scaleX = lerp(lerp(0.74, 0.68, seed), 1.24, s);
-        scaleY = lerp(lerp(1.32, 1.48, seed), 0.62, s);
-        mCenterY = baseCY + lerp(1, 5.5, s);
-      } else {
-        const k = (u - squashEnd) / (1 - squashEnd);
-        const rocketPeak = Math.sin(k * Math.PI) * Math.exp(-k * 2.15);
-        const settle = clamp(easeOutBack(k, 0.9), 0, 1.15);
-        scaleX = lerp(1.24, 1.0, settle) - rocketPeak * 0.34;
-        scaleY = lerp(0.62, 1.0, settle) + rocketPeak * 0.58;
-        mCenterY = baseCY + lerp(5.5, 0, easeOutCubic(k)) - rocketPeak * 11.5;
+      if (waveEl) {
+        waveEl.setAttribute("d", buildWavePath(w, cx, horizonY, { type: "ripple", age: elapsed, amp: 4.6 * Math.exp(-elapsed * 2.0) }));
+        waveEl.setAttribute("opacity", "1");
       }
 
-      const eu1 = clamp((u - 0.08) / 0.82, 0, 1);
-      if (eu1 > 0 && eu1 < 1) {
-        const grow = easeOutCubic(eu1);
-        const fade = Math.sin(eu1 * Math.PI) * (1 - eu1 * 0.32);
-        e1 = { sx: scaleX * (1.06 + grow * 0.34), sy: scaleY * (1.06 + grow * 0.32), dy: 1.5 * grow, alpha: fade * 0.46 };
+      const startMainY = horizonY - 22;
+      const settleMainY = horizonY * 0.5;
+      const baseMainY = lerp(startMainY, settleMainY, easeOutCubic(clamp(t / 0.72, 0, 1)));
+
+      const mergeImpulse = clamp((t - 0.50) / 0.42, 0, 1);
+      const popWave = Math.sin(mergeImpulse * Math.PI) * Math.exp(-mergeImpulse * 1.1);
+      const mainScale = 1 + popWave * 0.095;
+      const mainCenterY = baseMainY + popWave * 1.8;
+
+      const availableHeadroom = Math.max(14, mainCenterY - 6);
+      const liftScale = Math.min(1, availableHeadroom / 48);
+      for (let i = 0; i < PHANTOMS.length; i++) {
+        const spec = PHANTOMS[i];
+        const startK = smoothstep(spec.emergeStart, spec.emergeEnd, convergeStartProgress);
+        const localT = clamp((t - spec.convergeDelay) / 0.50, 0, 1);
+        if (startK > 0.01 && localT < 0.99) {
+          const dive = localT * localT * localT;
+          const remaining = (1 - dive) * startK;
+          const py = mainCenterY - spec.maxLift * liftScale * remaining;
+          const s = lerp(spec.scale, 1.0, dive);
+          const boost = 1 + Math.sin(localT * Math.PI) * 0.22;
+          const fade = 1 - smoothstep(0.74, 1.0, localT);
+          setGroupTransform(phantomEls[i], cx, py, s, s, Math.min(0.72, spec.maxAlpha * startK * boost * fade));
+        } else if (phantomEls[i]) {
+          phantomEls[i].setAttribute("opacity", "0");
+        }
       }
-      const eu2 = clamp((u - 0.22) / 0.78, 0, 1);
-      if (eu2 > 0 && eu2 < 1) {
-        const grow = easeOutCubic(eu2);
-        const fade = Math.sin(eu2 * Math.PI) * (1 - eu2 * 0.38);
-        e2 = { sx: scaleX * (1.10 + grow * 0.56), sy: scaleY * (1.10 + grow * 0.54), dy: 2.5 * grow, alpha: fade * 0.28 };
+
+      const ringU = clamp((t - 0.50) / 0.48, 0, 1);
+      if (ringU > 0.01 && ringU < 0.99) {
+        const grow = easeOutCubic(ringU);
+        const fade = Math.sin(ringU * Math.PI) * (1 - ringU * 0.30);
+        if (ringPathEl) ringPathEl.setAttribute("stroke", "url(#ptr-brand-ring-grad)");
+        setGroupTransform(ringEl, cx, mainCenterY, 1.03 + grow * 0.44, 1.03 + grow * 0.42, fade * 0.62);
+      } else if (ringEl) {
+        ringEl.setAttribute("opacity", "0");
       }
+
+      setShimmer(t > 0.52 && t < 0.92 ? clamp((t - 0.52) / 0.40, 0, 1) : null);
+      setGroupTransform(mMainEl, cx, mainCenterY, mainScale, mainScale, 1);
     } else if (phase === "refreshing") {
       const hoverAge = Math.max(0, (nowMs - phaseStartMs) / 1000);
-      const totalAge = Math.max(0, (nowMs - launchOriginMs) / 1000);
+      const totalAge = Math.max(0, (nowMs - convergeOriginMs) / 1000);
       const baseCY = horizonY * 0.5;
-
       const floatW = Math.sin(hoverAge * 3.6);
       const breathW = Math.sin(hoverAge * 3.6 - 0.75);
-      scaleX = 1 + breathW * 0.028;
-      scaleY = 1 + breathW * 0.032;
-      mCenterY = baseCY + floatW * 2.4;
+      const mCenterY = baseCY + floatW * 2.2;
 
-      waveAlpha = 0.84;
-      waveMode = { type: "ripple", age: totalAge, amp: 2.0 + 1.8 * Math.exp(-hoverAge * 1.6) };
+      hidePhantoms();
+      setShimmer(null);
+
+      if (waveEl) {
+        waveEl.setAttribute("d", buildWavePath(w, cx, horizonY, { type: "ripple", age: totalAge, amp: 2.0 + 1.8 * Math.exp(-hoverAge * 1.6) }));
+        waveEl.setAttribute("opacity", "0.86");
+      }
 
       const cyc = (hoverAge % 1.35) / 1.35;
-      if (cyc < 0.75) {
-        const eu = cyc / 0.75;
+      if (cyc < 0.72) {
+        const eu = cyc / 0.72;
         const grow = easeOutCubic(eu);
-        const fade = Math.sin(eu * Math.PI) * (1 - eu * 0.4);
-        e1 = { sx: 1.03 + grow * 0.46, sy: 1.03 + grow * 0.44, dy: 0, alpha: fade * 0.22 };
+        const fade = Math.sin(eu * Math.PI) * (1 - eu * 0.42);
+        if (ringPathEl) ringPathEl.removeAttribute("stroke");
+        setGroupTransform(ringEl, cx, mCenterY, 1.04 + grow * 0.38, 1.04 + grow * 0.36, fade * 0.24);
+      } else if (ringEl) {
+        ringEl.setAttribute("opacity", "0");
       }
+
+      setGroupTransform(mMainEl, cx, mCenterY, 1 + breathW * 0.025, 1 + breathW * 0.028, 1);
     } else if (phase === "completing") {
+      // Stage 4: Plan B — Prism Shimmer + Weightless Lift-Off
       const elapsed = Math.max(0, (nowMs - phaseStartMs) / 1000);
-      const u = clamp(elapsed / WARP_SEC, 0, 1);
-      const totalAge = Math.max(0, (nowMs - launchOriginMs) / 1000);
+      const t = clamp(elapsed / EXIT_SEC, 0, 1);
+      const totalAge = Math.max(0, (nowMs - convergeOriginMs) / 1000);
       const baseCY = horizonY * 0.5;
 
-      waveAlpha = (1 - smoothstep(0.15, 0.90, u)) * 0.84;
-      waveMode = { type: "ripple", age: totalAge, amp: 1.8 * (1 - u) };
+      hidePhantoms();
 
-      sbProgress = u;
-      sbStrength = Math.pow(Math.max(0, Math.sin(u * Math.PI)), 0.72);
+      const shimmerU = clamp(t / 0.54, 0, 1);
+      const pop = Math.sin(clamp(t / 0.50, 0, 1) * Math.PI);
+      const liftT = clamp((t - 0.34) / 0.66, 0, 1);
+      const lift = liftT * liftT;
 
-      const climb = u * u;
-      scaleX = lerp(1.0, 0.80, climb);
-      scaleY = lerp(1.0, 1.15, easeOutCubic(u));
-      mCenterY = baseCY - climb * 22;
-      feather = smoothstep(0.08, 0.95, u);
-      mAlpha = 1 - smoothstep(0.55, 1.0, u);
-    }
+      const sx = 1 + pop * 0.075 - lift * 0.14;
+      const sy = 1 + pop * 0.075 - lift * 0.10;
+      const mCenterY = baseCY - pop * 2.5 - lift * 18;
+      const mAlpha = 1 - smoothstep(0.56, 0.98, t);
 
-    if (waveEl) {
-      if (waveAlpha > 0.005) {
-        waveEl.setAttribute("d", buildWavePath(w, cx, horizonY, waveMode));
-        waveEl.setAttribute("opacity", waveAlpha.toFixed(3));
-      } else {
-        waveEl.setAttribute("opacity", "0");
+      const waveAlpha = (1 - smoothstep(0.26, 0.92, t)) * 0.86;
+      if (waveEl) {
+        if (waveAlpha > 0.005) {
+          waveEl.setAttribute("d", buildWavePath(w, cx, horizonY, { type: "ripple", age: totalAge, amp: 2.0 * (1 - t) }));
+          waveEl.setAttribute("opacity", waveAlpha.toFixed(3));
+        } else {
+          waveEl.setAttribute("opacity", "0");
+        }
       }
-    }
 
-    if (starburstEl) {
-      if (sbStrength > 0.01) {
-        const stretch = 0.68 + 0.52 * easeOutCubic(sbProgress);
-        starburstEl.setAttribute("transform", `translate(${cx.toFixed(2)} ${mCenterY.toFixed(2)})`);
-        starburstEl.setAttribute("opacity", sbStrength.toFixed(3));
-        if (haloEl) haloEl.setAttribute("r", (40 + sbProgress * 18).toFixed(1));
-        if (raysGroupEl) raysGroupEl.setAttribute("transform", `scale(${stretch.toFixed(3)})`);
-      } else {
-        starburstEl.setAttribute("opacity", "0");
+      const eu = clamp((t - 0.08) / 0.78, 0, 1);
+      if (eu > 0 && eu < 1) {
+        const grow = easeOutCubic(eu);
+        const fade = Math.sin(eu * Math.PI) * (1 - eu * 0.35);
+        if (ringPathEl) ringPathEl.removeAttribute("stroke");
+        setGroupTransform(ringEl, cx, mCenterY, 1.05 + grow * 0.42, 1.05 + grow * 0.40, fade * 0.42);
+      } else if (ringEl) {
+        ringEl.setAttribute("opacity", "0");
       }
-    }
 
-    setEchoEl(echo1El, cx, mCenterY + (e1 ? e1.dy : 0), e1 ? e1.sx : 1, e1 ? e1.sy : 1, e1 ? e1.alpha : 0);
-    setEchoEl(echo2El, cx, mCenterY + (e2 ? e2.dy : 0), e2 ? e2.sx : 1, e2 ? e2.sy : 1, e2 ? e2.alpha : 0);
-
-    if (featherOpaqueEl && featherClearEl) {
-      if (feather > 0.01) {
-        const clearPct = clamp(lerp(105, 22, feather), 5, 100);
-        const opaquePct = clamp(clearPct - 42, 0, clearPct - 1);
-        featherOpaqueEl.setAttribute("offset", `${opaquePct.toFixed(1)}%`);
-        featherClearEl.setAttribute("offset", `${clearPct.toFixed(1)}%`);
-      } else {
-        featherOpaqueEl.setAttribute("offset", "100%");
-        featherClearEl.setAttribute("offset", "100%");
-      }
-    }
-
-    if (mMainEl) {
-      if (mAlpha > 0.01) {
-        const mw = BASE_W * scaleX;
-        const mh = BASE_H * scaleY;
-        mMainEl.setAttribute("transform", `translate(${cx.toFixed(2)} ${mCenterY.toFixed(2)}) scale(${(mw / M_RAW_W).toFixed(5)} ${(mh / M_RAW_H).toFixed(5)})`);
-        mMainEl.setAttribute("opacity", mAlpha.toFixed(3));
-      } else {
-        mMainEl.setAttribute("opacity", "0");
-      }
+      setShimmer(shimmerU > 0.01 && shimmerU < 0.99 ? shimmerU : null);
+      setGroupTransform(mMainEl, cx, mCenterY, sx, sy, mAlpha);
     }
   }
 
@@ -1477,15 +1498,15 @@ function initPullToRefresh() {
     if (rafId) return;
     const step = (now) => {
       rafId = 0;
-      if (phase === "launching" && (now - phaseStartMs) >= LAUNCH_SEC * 1000) {
+      if (phase === "converging" && (now - phaseStartMs) >= CONVERGE_SEC * 1000) {
         phase = "refreshing";
         phaseStartMs = now;
       }
       renderFrame(now);
-      if (phase === "launching" || phase === "refreshing") {
+      if (phase === "converging" || phase === "refreshing") {
         rafId = requestAnimationFrame(step);
       } else if (phase === "completing") {
-        if ((now - phaseStartMs) < (WARP_SEC + 0.14) * 1000) {
+        if ((now - phaseStartMs) < (EXIT_SEC + 0.14) * 1000) {
           rafId = requestAnimationFrame(step);
         }
       }
@@ -1507,14 +1528,14 @@ function initPullToRefresh() {
     refreshBar.style.height = "0";
     refreshBar.style.opacity = "0";
     if (waveEl) waveEl.setAttribute("opacity", "0");
-    if (starburstEl) starburstEl.setAttribute("opacity", "0");
-    if (echo1El) echo1El.setAttribute("opacity", "0");
-    if (echo2El) echo2El.setAttribute("opacity", "0");
+    hidePhantoms();
+    if (ringEl) ringEl.setAttribute("opacity", "0");
+    setShimmer(null);
     if (mMainEl) mMainEl.setAttribute("opacity", "0");
   }
 
   listEl.addEventListener("touchstart", (e) => {
-    if (phase === "launching" || phase === "refreshing" || phase === "completing") return;
+    if (phase === "converging" || phase === "refreshing" || phase === "completing") return;
     if (listEl.scrollTop <= 0) {
       startY = e.touches[0].clientY;
       isPulling = true;
@@ -1532,10 +1553,10 @@ function initPullToRefresh() {
     const dy = currentY - startY;
 
     if (dy > 0 && listEl.scrollTop <= 0) {
-      const rawPull = dy * 0.48;
+      const rawPull = dy * 0.52;
       pullDistance = rawPull <= TRIGGER_PX
         ? rawPull
-        : TRIGGER_PX + (1 - Math.exp(-(rawPull - TRIGGER_PX) / 38)) * 34;
+        : TRIGGER_PX + (1 - Math.exp(-(rawPull - TRIGGER_PX) / 44)) * 46;
       currentHeight = pullDistance;
       phase = "pulling";
       refreshBar.classList.add("pulling");
@@ -1566,11 +1587,11 @@ function initPullToRefresh() {
 
     if (pullDistance >= TRIGGER_PX) {
       const startMs = performance.now();
-      launchStartProgress = clamp(pullDistance / TRIGGER_PX, 0.85, 1.45);
-      launchOriginMs = startMs;
+      convergeStartProgress = clamp(pullDistance / TRIGGER_PX, 0.85, 1.45);
+      convergeOriginMs = startMs;
       phaseStartMs = startMs;
       currentHeight = HOLD_HEIGHT_PX;
-      phase = prefersReducedMotion() ? "refreshing" : "launching";
+      phase = prefersReducedMotion() ? "refreshing" : "converging";
 
       refreshBar.classList.add("refreshing");
       refreshBar.style.height = `${HOLD_HEIGHT_PX}px`;
@@ -1592,7 +1613,7 @@ function initPullToRefresh() {
         phase = "completing";
         startLoop();
 
-        await new Promise((resolve) => setTimeout(resolve, Math.round(WARP_SEC * 820)));
+        await new Promise((resolve) => setTimeout(resolve, Math.round(EXIT_SEC * 820)));
         refreshBar.classList.remove("refreshing");
         refreshBar.style.height = "0";
         refreshBar.style.opacity = "0";

@@ -54,20 +54,19 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.pow
 import kotlin.math.sin
 
 private const val M_ASPECT_RATIO = 1.6370f
-private const val LAUNCH_DURATION_SEC = 0.44f
-private const val MIN_ACTIVE_DURATION_MS = 720L
-private const val WARP_OUT_DURATION_SEC = 0.34f
-private const val WARP_OUT_HOLD_MS = 280L
+private const val CONVERGE_DURATION_SEC = 0.48f
+private const val MIN_ACTIVE_DURATION_MS = 780L
+private const val EXIT_DURATION_SEC = 0.36f
+private const val EXIT_HOLD_MS = 295L
 private const val HIDE_FRACTION_THRESHOLD = 0.015f
 
 private enum class AntigravityPullPhase {
     Idle,
     Pulling,
-    Launching,
+    Converging,
     Refreshing,
     Completing,
 }
@@ -78,23 +77,87 @@ private sealed interface HorizonWaveMode {
     data class Ripple(val ageSec: Float, val amplitudePx: Float) : HorizonWaveMode
 }
 
-private data class EchoRingSpec(
-    val sx: Float,
-    val sy: Float,
-    val offsetYPx: Float,
-    val alpha: Float,
+private data class RainbowPhantomSpec(
+    val emergeStart: Float,
+    val emergeEnd: Float,
+    val maxLiftDp: Float,
+    val scale: Float,
     val strokeWidthDp: Float,
+    val convergeDelay: Float,
+    val lightColor: Color,
+    val darkColor: Color,
+    val lightAlpha: Float,
+    val darkAlpha: Float,
 )
 
 /**
- * Custom "Antigravity M Lift-Off" pull-to-refresh container for the home conversation list.
+ * 7 feather-light translucent rainbow wireframe layers stacked upward from the main M
+ * (Red -> Orange -> Yellow -> Green -> Cyan -> Blue -> Indigo-Violet; Red closest, zero magenta).
+ */
+private val RAINBOW_PHANTOMS: List<RainbowPhantomSpec> = listOf(
+    // 1 (closest): Coral Red
+    RainbowPhantomSpec(
+        emergeStart = 0.14f, emergeEnd = 0.48f, maxLiftDp = 7.5f, scale = 0.97f, strokeWidthDp = 0.95f,
+        convergeDelay = 0.144f,
+        lightColor = Color(0xFFE6484F), darkColor = Color(0xFFFF636B),
+        lightAlpha = 0.48f, darkAlpha = 0.54f
+    ),
+    // 2: Warm Orange
+    RainbowPhantomSpec(
+        emergeStart = 0.22f, emergeEnd = 0.58f, maxLiftDp = 14.5f, scale = 0.93f, strokeWidthDp = 0.90f,
+        convergeDelay = 0.120f,
+        lightColor = Color(0xFFEA7622), darkColor = Color(0xFFFF9642),
+        lightAlpha = 0.42f, darkAlpha = 0.48f
+    ),
+    // 3: Solar Gold Yellow
+    RainbowPhantomSpec(
+        emergeStart = 0.30f, emergeEnd = 0.68f, maxLiftDp = 21.5f, scale = 0.89f, strokeWidthDp = 0.85f,
+        convergeDelay = 0.096f,
+        lightColor = Color(0xFFD99E08), darkColor = Color(0xFFFBD34D),
+        lightAlpha = 0.37f, darkAlpha = 0.42f
+    ),
+    // 4: Emerald Green
+    RainbowPhantomSpec(
+        emergeStart = 0.38f, emergeEnd = 0.78f, maxLiftDp = 28.5f, scale = 0.85f, strokeWidthDp = 0.80f,
+        convergeDelay = 0.072f,
+        lightColor = Color(0xFF12A86C), darkColor = Color(0xFF2AE096),
+        lightAlpha = 0.32f, darkAlpha = 0.36f
+    ),
+    // 5: Teal Cyan
+    RainbowPhantomSpec(
+        emergeStart = 0.46f, emergeEnd = 0.88f, maxLiftDp = 35.0f, scale = 0.81f, strokeWidthDp = 0.75f,
+        convergeDelay = 0.048f,
+        lightColor = Color(0xFF089EB8), darkColor = Color(0xFF24D4EE),
+        lightAlpha = 0.26f, darkAlpha = 0.30f
+    ),
+    // 6: Sky Blue
+    RainbowPhantomSpec(
+        emergeStart = 0.54f, emergeEnd = 0.98f, maxLiftDp = 41.5f, scale = 0.77f, strokeWidthDp = 0.70f,
+        convergeDelay = 0.024f,
+        lightColor = Color(0xFF257BE8), darkColor = Color(0xFF4CA3FF),
+        lightAlpha = 0.20f, darkAlpha = 0.24f
+    ),
+    // 7 (topmost): Indigo-Violet (restrained cool indigo, zero magenta; dives first on rebound)
+    RainbowPhantomSpec(
+        emergeStart = 0.62f, emergeEnd = 1.08f, maxLiftDp = 47.5f, scale = 0.73f, strokeWidthDp = 0.65f,
+        convergeDelay = 0.000f,
+        lightColor = Color(0xFF5B5CE6), darkColor = Color(0xFF8183FA),
+        lightAlpha = 0.15f, darkAlpha = 0.18f
+    ),
+)
+
+/**
+ * Custom "Multigravity Rainbow Phantom Convergence" pull-to-refresh container for the home list.
  *
  * Pushes list content downward smoothly via GPU [graphicsLayer] translation (zero relayout) and
  * renders the four-stage choreography synced with iOS and Web PWA:
- * 1. Pulling: Elastic horizon crest + vertically stretched brand gradient double-arch "M" + echoes.
- * 2. Launching: Squash anticipation -> elastic upward launch + two echo trails + damped horizon ripple.
- * 3. Refreshing: Weightless anti-gravity hover + periodic contour pulse + gentle traveling wave.
- * 4. Completing: 8-ray starburst warp-out + bottom leg feathering dissolve upward behind the top bar.
+ * 1. Pulling: Elastic horizon crest + steady brand gradient double-arch "M" + 4 rising rainbow
+ *    wireframe phantoms (Sky Blue -> Emerald -> Amber-Gold -> Coral Red) symbolizing multi-device nodes.
+ * 2. Converging: Horizon rebounds with a damped cosine ripple while all 4 rainbow phantoms cascade
+ *    downward and fuse back into the main M with a brief pop, sheen, and single brand contour ring.
+ * 3. Refreshing: Unified M hovers weightlessly above a calm flowing wave.
+ * 4. Completing (Plan B): Diagonal specular sheen sweeps across the M + single delicate echo contour,
+ *    then the M lifts weightlessly upward and fades out as the horizon flattens.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,7 +169,7 @@ fun AntigravityPullToRefreshBox(
     topBarHeight: Dp,
     isDark: Boolean,
     modifier: Modifier = Modifier,
-    revealHeight: Dp = 74.dp,
+    revealHeight: Dp = 84.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val context = LocalContext.current
@@ -124,36 +187,33 @@ fun AntigravityPullToRefreshBox(
         }.getOrDefault(false)
     }
 
-    // Extended visual refreshing state keeps PullToRefreshBox open through the minimum active beat
-    // and the Stage 4 starburst warp-out before collapsing back to 0.
     var visualRefreshing by remember { mutableStateOf(isRefreshing) }
     var phase by remember { mutableStateOf(if (isRefreshing) AntigravityPullPhase.Refreshing else AntigravityPullPhase.Idle) }
     var phaseStartNanos by remember { mutableLongStateOf(0L) }
-    var launchOriginNanos by remember { mutableLongStateOf(0L) }
+    var convergeOriginNanos by remember { mutableLongStateOf(0L) }
     var frameNanos by remember { mutableLongStateOf(0L) }
-    var launchStartProgress by remember { mutableFloatStateOf(1f) }
+    var convergeStartProgress by remember { mutableFloatStateOf(1f) }
     var wasRefreshing by remember { mutableStateOf(isRefreshing) }
     var sawRealRefreshing by remember { mutableStateOf(isRefreshing) }
     var activeStartMs by remember { mutableLongStateOf(0L) }
     var didFireThresholdHaptic by remember { mutableStateOf(false) }
 
-    fun startLaunchCycle() {
+    fun startConvergeCycle() {
         val nowNanos = System.nanoTime()
         activeStartMs = System.currentTimeMillis()
-        launchStartProgress = state.distanceFraction.coerceIn(0.85f, 1.45f)
-        launchOriginNanos = nowNanos
+        convergeStartProgress = state.distanceFraction.coerceIn(0.85f, 1.45f)
+        convergeOriginNanos = nowNanos
         phaseStartNanos = nowNanos
         frameNanos = nowNanos
         visualRefreshing = true
         wasRefreshing = true
-        phase = if (reduceMotion) AntigravityPullPhase.Refreshing else AntigravityPullPhase.Launching
+        phase = if (reduceMotion) AntigravityPullPhase.Refreshing else AntigravityPullPhase.Converging
         if (!didFireThresholdHaptic) {
             didFireThresholdHaptic = true
             haptic.light()
         }
     }
 
-    // Trigger threshold haptic once per drag gesture when crossing distanceFraction >= 1.0f.
     LaunchedEffect(state) {
         snapshotFlow { state.distanceFraction }.collect { frac ->
             if (!visualRefreshing && phase != AntigravityPullPhase.Completing) {
@@ -167,21 +227,17 @@ fun AntigravityPullToRefreshBox(
         }
     }
 
-    // Orchestrate Phase 2 (Launching) -> Phase 3 (Refreshing) -> Phase 4 (Completing) -> Collapse.
     LaunchedEffect(isRefreshing, refreshTriggerToken) {
         if (isRefreshing) {
             sawRealRefreshing = true
             if (!wasRefreshing) {
-                startLaunchCycle()
+                startConvergeCycle()
             }
         } else if (wasRefreshing) {
-            // If triggered via pull gesture, give ViewModel a brief window to flip isRefreshing = true
-            // before concluding it early-returned (guards against AOSP b/359949836).
             if (!sawRealRefreshing) {
                 delay(120L)
                 if (currentIsRefreshing) return@LaunchedEffect
             }
-            // Ensure minimum graceful launch + hover duration before starburst warp-out.
             val elapsedMs = System.currentTimeMillis() - activeStartMs
             val waitMs = (MIN_ACTIVE_DURATION_MS - elapsedMs).coerceAtLeast(0L)
             if (waitMs > 0L) {
@@ -194,14 +250,13 @@ fun AntigravityPullToRefreshBox(
             frameNanos = nowNanos
             phase = AntigravityPullPhase.Completing
 
-            delay(WARP_OUT_HOLD_MS)
+            delay(EXIT_HOLD_MS)
             if (currentIsRefreshing) return@LaunchedEffect
 
             visualRefreshing = false
             wasRefreshing = false
             sawRealRefreshing = false
 
-            // Cooperative cleanup so Material3 PullToRefreshModifierNode returns cleanly to 0f.
             withFrameNanos { }
             withFrameNanos { }
             if (state.isAnimating) {
@@ -224,8 +279,7 @@ fun AntigravityPullToRefreshBox(
         }
     }
 
-    // Drive smooth VSync frames ONLY while an animated cycle is active (0% idle CPU).
-    val needsFrameLoop = phase == AntigravityPullPhase.Launching ||
+    val needsFrameLoop = phase == AntigravityPullPhase.Converging ||
         phase == AntigravityPullPhase.Refreshing ||
         phase == AntigravityPullPhase.Completing
 
@@ -234,9 +288,9 @@ fun AntigravityPullToRefreshBox(
         while (true) {
             val now = withFrameNanos { it }
             frameNanos = now
-            if (phase == AntigravityPullPhase.Launching) {
+            if (phase == AntigravityPullPhase.Converging) {
                 val elapsedSec = ((now - phaseStartNanos).coerceAtLeast(0L)) / 1_000_000_000f
-                if (elapsedSec >= LAUNCH_DURATION_SEC) {
+                if (elapsedSec >= CONVERGE_DURATION_SEC) {
                     phase = AntigravityPullPhase.Refreshing
                     phaseStartNanos = now
                 }
@@ -247,7 +301,7 @@ fun AntigravityPullToRefreshBox(
     val effectivePhase by remember(state) {
         derivedStateOf {
             when (phase) {
-                AntigravityPullPhase.Launching,
+                AntigravityPullPhase.Converging,
                 AntigravityPullPhase.Refreshing,
                 AntigravityPullPhase.Completing -> phase
                 AntigravityPullPhase.Idle,
@@ -283,23 +337,24 @@ fun AntigravityPullToRefreshBox(
         isRefreshing = visualRefreshing,
         onRefresh = {
             sawRealRefreshing = false
-            startLaunchCycle()
+            startConvergeCycle()
             onRefresh()
         },
         modifier = modifier.clipToBounds(),
         state = state,
         indicator = {
             if (effectivePhase != AntigravityPullPhase.Idle) {
+                val holdPx = with(density) { 74.dp.toPx() }
                 val indicatorHeightDp = with(density) {
-                    max(dampedTranslationPx, if (effectivePhase != AntigravityPullPhase.Pulling) revealPx else 0f).toDp()
+                    max(dampedTranslationPx, if (effectivePhase != AntigravityPullPhase.Pulling) holdPx else 0f).toDp()
                 }
                 if (indicatorHeightDp > 2.dp) {
                     AntigravityPullRefreshCanvas(
                         phase = effectivePhase,
                         pullFraction = state.distanceFraction,
-                        launchStartProgress = launchStartProgress,
+                        convergeStartProgress = convergeStartProgress,
                         phaseElapsedSec = ((frameNanos - phaseStartNanos).coerceAtLeast(0L)) / 1_000_000_000f,
-                        totalRippleAgeSec = ((frameNanos - launchOriginNanos).coerceAtLeast(0L)) / 1_000_000_000f,
+                        totalRippleAgeSec = ((frameNanos - convergeOriginNanos).coerceAtLeast(0L)) / 1_000_000_000f,
                         isDark = isDark,
                         reduceMotion = reduceMotion,
                         modifier = Modifier
@@ -327,7 +382,7 @@ fun AntigravityPullToRefreshBox(
 private fun AntigravityPullRefreshCanvas(
     phase: AntigravityPullPhase,
     pullFraction: Float,
-    launchStartProgress: Float,
+    convergeStartProgress: Float,
     phaseElapsedSec: Float,
     totalRippleAgeSec: Float,
     isDark: Boolean,
@@ -346,252 +401,255 @@ private fun AntigravityPullRefreshCanvas(
 
         val centerX = w * 0.5f
         val horizonY = h - 6.dp.toPx()
-        val baseH = 22.dp.toPx()
+        val baseH = 21.5.dp.toPx()
         val baseW = baseH * M_ASPECT_RATIO
 
         if (reduceMotion) {
             val alpha = when (phase) {
                 AntigravityPullPhase.Idle -> 0f
                 AntigravityPullPhase.Pulling -> smoothstep(0.15f, 0.85f, pullFraction)
-                AntigravityPullPhase.Launching,
+                AntigravityPullPhase.Converging,
                 AntigravityPullPhase.Refreshing -> 0.72f + 0.28f * sin(phaseElapsedSec * 3.0f)
-                AntigravityPullPhase.Completing -> (1f - (phaseElapsedSec / WARP_OUT_DURATION_SEC).coerceIn(0f, 1f))
+                AntigravityPullPhase.Completing -> (1f - (phaseElapsedSec / EXIT_DURATION_SEC).coerceIn(0f, 1f))
             }
             if (alpha > 0.01f) {
                 drawBrandM(
                     mPath = mPath,
                     layerPaint = layerPaint,
-                    center = Offset(centerX, h * 0.48f),
+                    center = Offset(centerX, h * 0.50f),
                     width = baseW,
                     height = baseH,
                     alpha = alpha,
-                    featherProgress = 0f
+                    shimmerProgress = null
                 )
             }
             return@Canvas
         }
-
-        var scaleX = 1f
-        var scaleY = 1f
-        var mCenterY = horizonY * 0.50f
-        var mAlpha = 1f
-        var featherProgress = 0f
-
-        var waveAlpha = 0f
-        var waveMode: HorizonWaveMode = HorizonWaveMode.Flat
-
-        val echoes = ArrayList<EchoRingSpec>(2)
-        var starburstStrength = 0f
-        var starburstProgress = 0f
 
         when (phase) {
             AntigravityPullPhase.Idle -> return@Canvas
 
             AntigravityPullPhase.Pulling -> {
                 val p = pullFraction.coerceIn(0f, 1.55f)
-                waveAlpha = (p * 1.45f).coerceIn(0f, 1f) * (if (isDark) 0.30f else 0.34f)
-                val bumpH = smoothstep(0.06f, 1.0f, p) * min(14.dp.toPx(), h * 0.24f)
-                waveMode = HorizonWaveMode.PullBump(bumpH)
+                val waveAlpha = (p * 1.45f).coerceIn(0f, 1f) * (if (isDark) 0.32f else 0.36f)
+                val bumpH = smoothstep(0.06f, 1.0f, p) * min(11.5.dp.toPx(), h * 0.18f)
 
-                val reveal = smoothstep(0.10f, 0.45f, p)
-                val tension = smoothstep(0.25f, 1.35f, p)
-                scaleX = lerpF(0.84f, 0.68f, tension) * lerpF(0.65f, 1.0f, reveal)
-                scaleY = lerpF(0.55f, 1.46f, tension) * lerpF(0.55f, 1.0f, reveal)
-                val drawnH = baseH * scaleY
-                val crestY = horizonY - bumpH
-                val detachLift = smoothstep(0.75f, 1.35f, p) * 6.dp.toPx()
-                val rawCenterY = crestY - drawnH * 0.46f - detachLift
-                mCenterY = max(drawnH * 0.5f + 3.dp.toPx(), rawCenterY)
-                mAlpha = smoothstep(0.10f, 0.34f, p)
-
-                if (p > 0.50f) {
-                    val e1 = smoothstep(0.50f, 1.10f, p)
-                    echoes.add(
-                        EchoRingSpec(
-                            sx = scaleX * lerpF(1.08f, 1.24f, e1),
-                            sy = scaleY * lerpF(1.08f, 1.24f, e1),
-                            offsetYPx = 0f,
-                            alpha = e1 * (if (isDark) 0.44f else 0.38f),
-                            strokeWidthDp = 1.35f
-                        )
+                if (waveAlpha > 0.005f) {
+                    drawHorizonWave(
+                        path = wavePath, width = w, centerX = centerX, horizonY = horizonY,
+                        mode = HorizonWaveMode.PullBump(bumpH), alpha = waveAlpha, isDark = isDark
                     )
                 }
-                if (p > 0.74f) {
-                    val e2 = smoothstep(0.74f, 1.30f, p)
-                    echoes.add(
-                        EchoRingSpec(
-                            sx = scaleX * lerpF(1.20f, 1.46f, e2),
-                            sy = scaleY * lerpF(1.20f, 1.44f, e2),
-                            offsetYPx = 0f,
-                            alpha = e2 * (if (isDark) 0.26f else 0.22f),
-                            strokeWidthDp = 1.1f
-                        )
+
+                val reveal = smoothstep(0.08f, 0.38f, p)
+                val mainScale = lerpF(0.84f, 1.0f, reveal)
+                val mainAlpha = smoothstep(0.08f, 0.30f, p)
+                val crestY = horizonY - bumpH
+                val rawMainY = crestY - (baseH * mainScale) * 0.56f - 2.dp.toPx()
+                val mainCenterY = max((baseH * mainScale) * 0.5f + 3.dp.toPx(), rawMainY)
+
+                val availableHeadroom = max(0f, mainCenterY - 7.dp.toPx())
+                val liftScale = min(1f, availableHeadroom / 48.dp.toPx())
+                for (i in RAINBOW_PHANTOMS.lastIndex downTo 0) {
+                    val spec = RAINBOW_PHANTOMS[i]
+                    val k = smoothstep(spec.emergeStart, spec.emergeEnd, p)
+                    if (k <= 0.01f) continue
+                    val lift = spec.maxLiftDp.dp.toPx() * liftScale * easeOutCubic(k)
+                    val py = mainCenterY - lift
+                    if (py <= 5.dp.toPx()) continue
+                    val s = lerpF(0.98f, spec.scale, easeOutCubic(k))
+                    val c = if (isDark) spec.darkColor else spec.lightColor
+                    val maxA = if (isDark) spec.darkAlpha else spec.lightAlpha
+                    drawColoredOutline(
+                        path = echoPath,
+                        center = Offset(centerX, py),
+                        width = baseW * s,
+                        height = baseH * s,
+                        color = c.copy(alpha = (k * maxA).coerceIn(0f, 1f)),
+                        strokeWidthPx = spec.strokeWidthDp.dp.toPx()
+                    )
+                }
+
+                if (mainAlpha > 0.01f) {
+                    drawBrandM(
+                        mPath = mPath,
+                        layerPaint = layerPaint,
+                        center = Offset(centerX, mainCenterY),
+                        width = baseW * mainScale,
+                        height = baseH * mainScale,
+                        alpha = mainAlpha,
+                        shimmerProgress = null
                     )
                 }
             }
 
-            AntigravityPullPhase.Launching -> {
+            AntigravityPullPhase.Converging -> {
                 val elapsed = phaseElapsedSec.coerceAtLeast(0f)
-                val u = (elapsed / LAUNCH_DURATION_SEC).coerceIn(0f, 1f)
-                val baseCenterY = horizonY * 0.50f
+                val t = (elapsed / CONVERGE_DURATION_SEC).coerceIn(0f, 1f)
 
-                waveAlpha = if (isDark) 0.30f else 0.34f
-                waveMode = HorizonWaveMode.Ripple(
-                    ageSec = elapsed,
-                    amplitudePx = 4.8.dp.toPx() * exp(-elapsed * 2.1f)
+                val waveAlpha = if (isDark) 0.32f else 0.36f
+                drawHorizonWave(
+                    path = wavePath, width = w, centerX = centerX, horizonY = horizonY,
+                    mode = HorizonWaveMode.Ripple(elapsed, 4.6.dp.toPx() * exp(-elapsed * 2.0f)),
+                    alpha = waveAlpha, isDark = isDark
                 )
 
-                val squashEnd = 0.32f
-                if (u < squashEnd) {
-                    val s = easeInOutCubic(u / squashEnd)
-                    val tensionSeed = (launchStartProgress - 0.8f).coerceIn(0f, 1f)
-                    val startSX = lerpF(0.74f, 0.68f, tensionSeed)
-                    val startSY = lerpF(1.32f, 1.48f, tensionSeed)
-                    scaleX = lerpF(startSX, 1.24f, s)
-                    scaleY = lerpF(startSY, 0.62f, s)
-                    mCenterY = baseCenterY + lerpF(1.dp.toPx(), 5.5.dp.toPx(), s)
-                } else {
-                    val k = (u - squashEnd) / (1f - squashEnd)
-                    val rocketPeak = sin(k * PI.toFloat()) * exp(-k * 2.15f)
-                    val settle = easeOutBack(k, 0.9f).coerceIn(0f, 1.15f)
-                    scaleX = lerpF(1.24f, 1.0f, settle) - rocketPeak * 0.34f
-                    scaleY = lerpF(0.62f, 1.0f, settle) + rocketPeak * 0.58f
-                    mCenterY = baseCenterY + lerpF(5.5.dp.toPx(), 0f, easeOutCubic(k)) - rocketPeak * 11.5.dp.toPx()
+                val startMainY = horizonY - 22.dp.toPx()
+                val settleMainY = horizonY * 0.50f
+                val baseMainY = lerpF(startMainY, settleMainY, easeOutCubic((t / 0.72f).coerceIn(0f, 1f)))
+
+                val mergeImpulse = ((t - 0.50f) / 0.42f).coerceIn(0f, 1f)
+                val popWave = sin(mergeImpulse * PI.toFloat()) * exp(-mergeImpulse * 1.1f)
+                val mainScale = 1f + popWave * 0.095f
+                val mainCenterY = baseMainY + popWave * 1.8.dp.toPx()
+
+                val availableHeadroom = max(14.dp.toPx(), mainCenterY - 6.dp.toPx())
+                val liftScale = min(1f, availableHeadroom / 48.dp.toPx())
+                for (i in RAINBOW_PHANTOMS.lastIndex downTo 0) {
+                    val spec = RAINBOW_PHANTOMS[i]
+                    val startK = smoothstep(spec.emergeStart, spec.emergeEnd, convergeStartProgress)
+                    if (startK <= 0.01f) continue
+                    val localT = ((t - spec.convergeDelay) / 0.50f).coerceIn(0f, 1f)
+                    if (localT >= 0.99f) continue
+                    val dive = localT * localT * localT
+                    val remaining = (1f - dive) * startK
+                    val py = mainCenterY - spec.maxLiftDp.dp.toPx() * liftScale * remaining
+                    val s = lerpF(spec.scale, 1.0f, dive)
+                    val c = if (isDark) spec.darkColor else spec.lightColor
+                    val maxA = if (isDark) spec.darkAlpha else spec.lightAlpha
+                    val boost = 1f + sin(localT * PI.toFloat()) * 0.22f
+                    val fade = 1f - smoothstep(0.74f, 1.0f, localT)
+                    drawColoredOutline(
+                        path = echoPath,
+                        center = Offset(centerX, py),
+                        width = baseW * s,
+                        height = baseH * s,
+                        color = c.copy(alpha = (maxA * startK * boost * fade).coerceIn(0f, 0.72f)),
+                        strokeWidthPx = spec.strokeWidthDp.dp.toPx()
+                    )
                 }
 
-                val echo1U = ((u - 0.08f) / 0.82f).coerceIn(0f, 1f)
-                if (echo1U > 0f && echo1U < 1f) {
-                    val grow = easeOutCubic(echo1U)
-                    val fade = sin(echo1U * PI.toFloat()) * (1f - echo1U * 0.32f)
-                    echoes.add(
-                        EchoRingSpec(
-                            sx = scaleX * (1.06f + grow * 0.34f),
-                            sy = scaleY * (1.06f + grow * 0.32f),
-                            offsetYPx = 1.5.dp.toPx() * grow,
-                            alpha = fade * (if (isDark) 0.48f else 0.42f),
-                            strokeWidthDp = 1.4f
-                        )
+                val ringU = ((t - 0.50f) / 0.48f).coerceIn(0f, 1f)
+                if (ringU > 0.01f && ringU < 0.99f) {
+                    val grow = easeOutCubic(ringU)
+                    val fade = sin(ringU * PI.toFloat()) * (1f - ringU * 0.30f)
+                    drawBrandGradientOutline(
+                        path = echoPath,
+                        center = Offset(centerX, mainCenterY),
+                        width = baseW * (1.03f + grow * 0.44f),
+                        height = baseH * (1.03f + grow * 0.42f),
+                        alpha = fade * (if (isDark) 0.64f else 0.56f),
+                        strokeWidthPx = 1.45.dp.toPx()
                     )
                 }
-                val echo2U = ((u - 0.22f) / 0.78f).coerceIn(0f, 1f)
-                if (echo2U > 0f && echo2U < 1f) {
-                    val grow = easeOutCubic(echo2U)
-                    val fade = sin(echo2U * PI.toFloat()) * (1f - echo2U * 0.38f)
-                    echoes.add(
-                        EchoRingSpec(
-                            sx = scaleX * (1.10f + grow * 0.56f),
-                            sy = scaleY * (1.10f + grow * 0.54f),
-                            offsetYPx = 2.5.dp.toPx() * grow,
-                            alpha = fade * (if (isDark) 0.30f else 0.25f),
-                            strokeWidthDp = 1.1f
-                        )
-                    )
-                }
+
+                val mergeSheen = if (t > 0.52f && t < 0.92f) ((t - 0.52f) / 0.40f).coerceIn(0f, 1f) else null
+                drawBrandM(
+                    mPath = mPath,
+                    layerPaint = layerPaint,
+                    center = Offset(centerX, mainCenterY),
+                    width = baseW * mainScale,
+                    height = baseH * mainScale,
+                    alpha = 1f,
+                    shimmerProgress = mergeSheen
+                )
             }
 
             AntigravityPullPhase.Refreshing -> {
                 val hoverAge = phaseElapsedSec.coerceAtLeast(0f)
                 val baseCenterY = horizonY * 0.50f
-
                 val floatWave = sin(hoverAge * 3.6f)
                 val breathWave = sin(hoverAge * 3.6f - 0.75f)
-                scaleX = 1f + breathWave * 0.028f
-                scaleY = 1f + breathWave * 0.032f
-                mCenterY = baseCenterY + floatWave * 2.4.dp.toPx()
+                val sx = 1f + breathWave * 0.025f
+                val sy = 1f + breathWave * 0.028f
+                val mCenterY = baseCenterY + floatWave * 2.2.dp.toPx()
 
-                waveAlpha = if (isDark) 0.25f else 0.28f
+                val waveAlpha = if (isDark) 0.28f else 0.31f
                 val residualAmp = (2.0f + 1.8f * exp(-hoverAge * 1.6f)).dp.toPx()
-                waveMode = HorizonWaveMode.Ripple(ageSec = totalRippleAgeSec, amplitudePx = residualAmp)
+                drawHorizonWave(
+                    path = wavePath, width = w, centerX = centerX, horizonY = horizonY,
+                    mode = HorizonWaveMode.Ripple(totalRippleAgeSec, residualAmp),
+                    alpha = waveAlpha, isDark = isDark
+                )
 
                 val cycle = (hoverAge % 1.35f) / 1.35f
-                if (cycle < 0.75f) {
-                    val eu = cycle / 0.75f
+                if (cycle < 0.72f) {
+                    val eu = cycle / 0.72f
                     val grow = easeOutCubic(eu)
-                    val fade = sin(eu * PI.toFloat()) * (1f - eu * 0.4f)
-                    echoes.add(
-                        EchoRingSpec(
-                            sx = 1.03f + grow * 0.46f,
-                            sy = 1.03f + grow * 0.44f,
-                            offsetYPx = 0f,
-                            alpha = fade * (if (isDark) 0.24f else 0.20f),
-                            strokeWidthDp = 1.15f
-                        )
+                    val fade = sin(eu * PI.toFloat()) * (1f - eu * 0.42f)
+                    val nc = if (isDark) Color(0.76f, 0.84f, 0.96f) else Color(0.45f, 0.50f, 0.58f)
+                    drawColoredOutline(
+                        path = echoPath,
+                        center = Offset(centerX, mCenterY),
+                        width = baseW * (1.04f + grow * 0.38f),
+                        height = baseH * (1.04f + grow * 0.36f),
+                        color = nc.copy(alpha = (fade * (if (isDark) 0.26f else 0.22f)).coerceIn(0f, 1f)),
+                        strokeWidthPx = 1.15.dp.toPx()
                     )
                 }
+
+                drawBrandM(
+                    mPath = mPath,
+                    layerPaint = layerPaint,
+                    center = Offset(centerX, mCenterY),
+                    width = baseW * sx,
+                    height = baseH * sy,
+                    alpha = 1f,
+                    shimmerProgress = null
+                )
             }
 
             AntigravityPullPhase.Completing -> {
+                // Stage 4: Plan B — Prism Shimmer + Weightless Lift-Off
                 val elapsed = phaseElapsedSec.coerceAtLeast(0f)
-                val u = (elapsed / WARP_OUT_DURATION_SEC).coerceIn(0f, 1f)
+                val t = (elapsed / EXIT_DURATION_SEC).coerceIn(0f, 1f)
                 val baseCenterY = horizonY * 0.50f
 
-                waveAlpha = (1f - smoothstep(0.15f, 0.90f, u)) * (if (isDark) 0.25f else 0.28f)
-                waveMode = HorizonWaveMode.Ripple(
-                    ageSec = totalRippleAgeSec,
-                    amplitudePx = 1.8.dp.toPx() * (1f - u)
-                )
+                val shimmerU = (t / 0.54f).coerceIn(0f, 1f)
+                val pop = sin((t / 0.50f).coerceIn(0f, 1f) * PI.toFloat())
+                val lift = ((t - 0.34f) / 0.66f).coerceIn(0f, 1f).let { it * it }
 
-                starburstProgress = u
-                starburstStrength = sin(u * PI.toFloat()).coerceAtLeast(0f).pow(0.72f)
+                val sx = 1f + pop * 0.075f - lift * 0.14f
+                val sy = 1f + pop * 0.075f - lift * 0.10f
+                val mCenterY = baseCenterY - pop * 2.5.dp.toPx() - lift * 18.dp.toPx()
+                val mAlpha = 1f - smoothstep(0.56f, 0.98f, t)
 
-                val climb = u * u
-                scaleX = lerpF(1.0f, 0.80f, climb)
-                scaleY = lerpF(1.0f, 1.15f, easeOutCubic(u))
-                mCenterY = baseCenterY - climb * 22.dp.toPx()
-                featherProgress = smoothstep(0.08f, 0.95f, u)
-                mAlpha = 1f - smoothstep(0.55f, 1.0f, u)
+                val waveAlpha = (1f - smoothstep(0.26f, 0.92f, t)) * (if (isDark) 0.28f else 0.31f)
+                if (waveAlpha > 0.005f) {
+                    drawHorizonWave(
+                        path = wavePath, width = w, centerX = centerX, horizonY = horizonY,
+                        mode = HorizonWaveMode.Ripple(totalRippleAgeSec, 2.0.dp.toPx() * (1f - t)),
+                        alpha = waveAlpha, isDark = isDark
+                    )
+                }
+
+                val eu = ((t - 0.08f) / 0.78f).coerceIn(0f, 1f)
+                if (eu > 0f && eu < 1f) {
+                    val grow = easeOutCubic(eu)
+                    val fade = sin(eu * PI.toFloat()) * (1f - eu * 0.35f)
+                    val nc = if (isDark) Color(0.76f, 0.84f, 0.96f) else Color(0.45f, 0.50f, 0.58f)
+                    drawColoredOutline(
+                        path = echoPath,
+                        center = Offset(centerX, mCenterY),
+                        width = baseW * (1.05f + grow * 0.42f),
+                        height = baseH * (1.05f + grow * 0.40f),
+                        color = nc.copy(alpha = (fade * (if (isDark) 0.44f else 0.38f)).coerceIn(0f, 1f)),
+                        strokeWidthPx = 1.35.dp.toPx()
+                    )
+                }
+
+                if (mAlpha > 0.01f) {
+                    drawBrandM(
+                        mPath = mPath,
+                        layerPaint = layerPaint,
+                        center = Offset(centerX, mCenterY),
+                        width = baseW * sx,
+                        height = baseH * sy,
+                        alpha = mAlpha,
+                        shimmerProgress = if (shimmerU > 0.01f && shimmerU < 0.99f) shimmerU else null
+                    )
+                }
             }
-        }
-
-        // 1. Elastic Horizon Membrane
-        if (waveAlpha > 0.005f) {
-            drawHorizonWave(
-                path = wavePath,
-                width = w,
-                centerX = centerX,
-                horizonY = horizonY,
-                mode = waveMode,
-                alpha = waveAlpha,
-                isDark = isDark
-            )
-        }
-
-        // 2. Starburst Warp-Out Glow & 8 Tapered Light Beams
-        if (starburstStrength > 0.01f) {
-            drawStarburst(
-                center = Offset(centerX, mCenterY),
-                strength = starburstStrength,
-                progress = starburstProgress,
-                isDark = isDark
-            )
-        }
-
-        // 3. Concentric Echo M Contour Outlines
-        for (echo in echoes) {
-            if (echo.alpha > 0.01f) {
-                drawEchoOutline(
-                    path = echoPath,
-                    center = Offset(centerX, mCenterY + echo.offsetYPx),
-                    width = baseW * echo.sx,
-                    height = baseH * echo.sy,
-                    alpha = echo.alpha,
-                    strokeWidthPx = echo.strokeWidthDp.dp.toPx(),
-                    isDark = isDark
-                )
-            }
-        }
-
-        // 4. Multigravity Brand Gradient Double-Arch M
-        if (mAlpha > 0.01f) {
-            drawBrandM(
-                mPath = mPath,
-                layerPaint = layerPaint,
-                center = Offset(centerX, mCenterY),
-                width = baseW * scaleX,
-                height = baseH * scaleY,
-                alpha = mAlpha,
-                featherProgress = featherProgress
-            )
         }
     }
 }
@@ -644,96 +702,52 @@ private fun DrawScope.drawHorizonWave(
     )
 }
 
-private fun DrawScope.drawStarburst(
+private fun DrawScope.drawColoredOutline(
+    path: Path,
     center: Offset,
-    strength: Float,
-    progress: Float,
-    isDark: Boolean,
+    width: Float,
+    height: Float,
+    color: Color,
+    strokeWidthPx: Float,
 ) {
-    val haloRadius = (44f + progress * 20f).dp.toPx()
-    val haloCoreAlpha = strength * (if (isDark) 0.24f else 0.14f)
-    val haloCore = if (isDark) {
-        Color(0.48f, 0.72f, 0.98f, haloCoreAlpha)
-    } else {
-        Color(0.37f, 0.55f, 0.88f, haloCoreAlpha)
-    }
-    val haloMid = haloCore.copy(alpha = haloCoreAlpha * 0.32f)
-    drawCircle(
-        brush = Brush.radialGradient(
-            colorStops = arrayOf(
-                0.00f to haloCore,
-                0.42f to haloMid,
-                1.00f to Color(0.45f, 0.65f, 0.95f, 0f)
-            ),
-            center = center,
-            radius = haloRadius
-        ),
-        radius = haloRadius,
-        center = center
+    if (width <= 2f || height <= 2f || color.alpha <= 0.008f) return
+    val left = center.x - width * 0.5f
+    val top = center.y - height * 0.5f
+    buildMultigravityMPath(path, left, top, width, height)
+    drawPath(
+        path = path,
+        color = color,
+        style = Stroke(width = strokeWidthPx, cap = StrokeCap.Round, join = StrokeJoin.Round)
     )
-
-    val stretch = 0.68f + 0.52f * easeOutCubic(progress)
-    val baseColor = if (isDark) Color(0.78f, 0.88f, 1.00f) else Color(0.42f, 0.49f, 0.60f)
-    val rays = arrayOf(
-        floatArrayOf(0f, 102f * stretch, 1.5f, 0.58f),
-        floatArrayOf(180f, 102f * stretch, 1.5f, 0.58f),
-        floatArrayOf(-90f, 42f * stretch, 1.15f, 0.38f),
-        floatArrayOf(90f, 38f * stretch, 1.15f, 0.36f),
-        floatArrayOf(-30f, 42f * stretch, 0.95f, 0.28f),
-        floatArrayOf(30f, 42f * stretch, 0.95f, 0.28f),
-        floatArrayOf(-150f, 42f * stretch, 0.95f, 0.28f),
-        floatArrayOf(150f, 42f * stretch, 0.95f, 0.28f),
-    )
-
-    val startOffset = 4.dp.toPx()
-    for (ray in rays) {
-        val rad = ray[0] * (PI.toFloat() / 180f)
-        val dx = cos(rad)
-        val dy = sin(rad)
-        val lenPx = ray[1].dp.toPx()
-        val strokePx = ray[2].dp.toPx()
-        val a = (strength * ray[3]).coerceIn(0f, 1f)
-        val start = Offset(center.x + dx * startOffset, center.y + dy * startOffset)
-        val end = Offset(center.x + dx * lenPx, center.y + dy * lenPx)
-        drawLine(
-            brush = Brush.linearGradient(
-                colorStops = arrayOf(
-                    0.00f to baseColor.copy(alpha = a),
-                    0.38f to baseColor.copy(alpha = a * 0.42f),
-                    1.00f to baseColor.copy(alpha = 0f)
-                ),
-                start = start,
-                end = end
-            ),
-            start = start,
-            end = end,
-            strokeWidth = strokePx,
-            cap = StrokeCap.Round
-        )
-    }
 }
 
-private fun DrawScope.drawEchoOutline(
+private fun DrawScope.drawBrandGradientOutline(
     path: Path,
     center: Offset,
     width: Float,
     height: Float,
     alpha: Float,
     strokeWidthPx: Float,
-    isDark: Boolean,
 ) {
-    if (width <= 2f || height <= 2f) return
+    if (width <= 2f || height <= 2f || alpha <= 0.008f) return
     val left = center.x - width * 0.5f
     val top = center.y - height * 0.5f
     buildMultigravityMPath(path, left, top, width, height)
-    val color = if (isDark) {
-        Color(0.72f, 0.82f, 0.96f, alpha)
-    } else {
-        Color(0.45f, 0.50f, 0.58f, alpha)
-    }
+    val brush = Brush.linearGradient(
+        colorStops = arrayOf(
+            0.00f to Color(0xFF00D390),
+            0.28f to Color(0xFF2EA6FB),
+            0.52f to Color(0xFFF8CC46),
+            0.76f to Color(0xFFFB925B),
+            1.00f to Color(0xFF788CF0),
+        ),
+        start = Offset(left, top),
+        end = Offset(left + width, top + height)
+    )
     drawPath(
         path = path,
-        color = color,
+        brush = brush,
+        alpha = alpha.coerceIn(0f, 1f),
         style = Stroke(width = strokeWidthPx, cap = StrokeCap.Round, join = StrokeJoin.Round)
     )
 }
@@ -745,7 +759,7 @@ private fun DrawScope.drawBrandM(
     width: Float,
     height: Float,
     alpha: Float,
-    featherProgress: Float,
+    shimmerProgress: Float?,
 ) {
     if (width <= 2f || height <= 2f) return
     val left = center.x - width * 0.5f
@@ -794,26 +808,26 @@ private fun DrawScope.drawBrandM(
             drawRect(brush = topBrush, topLeft = Offset(left, top), size = Size(width, height))
             drawRect(brush = botBrush, topLeft = Offset(left, top), size = Size(width, height))
             drawRect(brush = leftBlueBrush, topLeft = Offset(left, top), size = Size(width, height))
-        }
-        if (featherProgress > 0.01f) {
-            val clearStop = lerpF(1.05f, 0.22f, featherProgress).coerceIn(0.05f, 1f)
-            val opaqueStop = (clearStop - 0.42f).coerceIn(0f, clearStop - 0.01f)
-            val featherBrush = Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0.0f to Color.White,
-                    opaqueStop to Color.White,
-                    clearStop to Color.Transparent,
-                    1.0f to Color.Transparent
-                ),
-                startY = top,
-                endY = top + height
-            )
-            drawRect(
-                brush = featherBrush,
-                topLeft = Offset(left, top),
-                size = Size(width, height),
-                blendMode = BlendMode.DstIn
-            )
+            if (shimmerProgress != null) {
+                val sweepX = lerpF(left - width * 0.45f, left + width * 1.45f, shimmerProgress)
+                val bandW = width * 0.34f
+                val sheenAlpha = (sin(shimmerProgress * PI.toFloat()) * 0.74f).coerceIn(0f, 1f)
+                val shimmerBrush = Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0.00f to Color.White.copy(alpha = 0f),
+                        0.50f to Color.White.copy(alpha = sheenAlpha),
+                        1.00f to Color.White.copy(alpha = 0f)
+                    ),
+                    start = Offset(sweepX - bandW, top - height * 0.2f),
+                    end = Offset(sweepX + bandW, top + height * 1.2f)
+                )
+                drawRect(
+                    brush = shimmerBrush,
+                    topLeft = Offset(left, top),
+                    size = Size(width, height),
+                    blendMode = BlendMode.Screen
+                )
+            }
         }
         canvas.restore()
     }
@@ -899,13 +913,4 @@ private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
 private fun easeOutCubic(t: Float): Float {
     val u = 1f - t
     return 1f - u * u * u
-}
-
-private fun easeInOutCubic(t: Float): Float =
-    if (t < 0.5f) 4f * t * t * t else 1f - (-2f * t + 2f).pow(3) / 2f
-
-private fun easeOutBack(t: Float, overshoot: Float = 1.2f): Float {
-    val c3 = overshoot + 1f
-    val u = t - 1f
-    return 1f + c3 * u * u * u + overshoot * u * u
 }

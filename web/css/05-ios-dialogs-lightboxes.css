@@ -1,25 +1,40 @@
-/* --- Antigravity M Pull to Refresh Bar --- */
+/* --- Antigravity M Pull to Refresh Bar (7-Color Rainbow Phantom Convergence + Plan B Lift-Off) --- */
 :root {
-  --ptr-wave-color: rgba(204, 217, 240, 0.30);
-  --ptr-echo-color: rgba(184, 209, 245, 1);
-  --ptr-ray-color: rgba(199, 224, 255, 1);
-  --ptr-halo-color: rgba(122, 184, 250, 0.24);
+  --ptr-wave-color: rgba(204, 217, 240, 0.32);
+  --ptr-echo-color: rgba(194, 214, 245, 1);
+  --ptr-phantom-red: #ff636b;
+  --ptr-phantom-orange: #ff9642;
+  --ptr-phantom-yellow: #fbd34d;
+  --ptr-phantom-green: #2ae096;
+  --ptr-phantom-cyan: #24d4ee;
+  --ptr-phantom-blue: #4ca3ff;
+  --ptr-phantom-violet: #8183fa;
 }
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
-    --ptr-wave-color: rgba(122, 133, 148, 0.34);
+    --ptr-wave-color: rgba(122, 133, 148, 0.36);
     --ptr-echo-color: rgba(115, 128, 148, 1);
-    --ptr-ray-color: rgba(107, 125, 153, 1);
-    --ptr-halo-color: rgba(94, 140, 224, 0.14);
+    --ptr-phantom-red: #e6484f;
+    --ptr-phantom-orange: #ea7622;
+    --ptr-phantom-yellow: #d99e08;
+    --ptr-phantom-green: #12a86c;
+    --ptr-phantom-cyan: #089eb8;
+    --ptr-phantom-blue: #257be8;
+    --ptr-phantom-violet: #5b5ce6;
   }
 }
 
 :root[data-theme="light"] {
-  --ptr-wave-color: rgba(122, 133, 148, 0.34);
+  --ptr-wave-color: rgba(122, 133, 148, 0.36);
   --ptr-echo-color: rgba(115, 128, 148, 1);
-  --ptr-ray-color: rgba(107, 125, 153, 1);
-  --ptr-halo-color: rgba(94, 140, 224, 0.14);
+  --ptr-phantom-red: #e6484f;
+  --ptr-phantom-orange: #ea7622;
+  --ptr-phantom-yellow: #d99e08;
+  --ptr-phantom-green: #12a86c;
+  --ptr-phantom-cyan: #089eb8;
+  --ptr-phantom-blue: #257be8;
+  --ptr-phantom-violet: #5b5ce6;
 }
 
 .pull-refresh-bar {
@@ -41,7 +56,7 @@
 }
 
 .pull-refresh-bar.refreshing {
-  height: 66px;
+  height: 70px;
   opacity: 1;
 }
 
@@ -59,11 +74,43 @@
   stroke-linecap: round;
 }
 
-.ptr-echo-path {
+.ptr-echo-path,
+.ptr-phantom-path {
   fill: none;
-  stroke: var(--ptr-echo-color);
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+.ptr-echo-path {
+  stroke: var(--ptr-echo-color);
+}
+
+.ptr-phantom-red {
+  stroke: var(--ptr-phantom-red);
+}
+
+.ptr-phantom-orange {
+  stroke: var(--ptr-phantom-orange);
+}
+
+.ptr-phantom-yellow {
+  stroke: var(--ptr-phantom-yellow);
+}
+
+.ptr-phantom-green {
+  stroke: var(--ptr-phantom-green);
+}
+
+.ptr-phantom-cyan {
+  stroke: var(--ptr-phantom-cyan);
+}
+
+.ptr-phantom-blue {
+  stroke: var(--ptr-phantom-blue);
+}
+
+.ptr-phantom-violet {
+  stroke: var(--ptr-phantom-violet);
 }
 
 /* --- iOS Native Alert Dialog (UIAlertController Style) --- */
