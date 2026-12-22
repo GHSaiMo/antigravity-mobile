@@ -1649,15 +1649,49 @@ test("literal '#' in directory/filename is preserved and /brain/ .dwg links do n
   assert.ok(renderedBrainMd.includes("markdown-file-link"), `brain .md must still route to MarkdownViewer: ${renderedBrainMd}`);
   assert.ok(renderedBrainMd.includes('data-md-url="file:///Users/alice/.gemini/antigravity/brain/id1/1#说明.md"'));
 
-  // Security: blocked scripts, decoy # suffixes, remote file hosts, and traversal stay unlinked plain text
+  // Security: blocked scripts, high-risk carriers, decoy # suffixes, remote file hosts, and traversal stay unlinked plain text
   const blockedSamples = [
     "[deploy.sh](file:///Users/alice/Downloads/deploy.sh)",
     "[decoy](file:///Users/alice/Downloads/deploy.sh#decoy.dwg)",
     "[remote](file://evil.example.com/share/plan.dwg)",
     "[escape](file:///Users/alice/Downloads/../../etc/passwd)",
+    "[shortcut](file:///Users/alice/Downloads/evil.lnk)",
+    "[lib](file:///Users/alice/Downloads/evil.dll)",
+    "[bundle](file:///Users/alice/Applications/MyApp.app)",
+    "[key](file:///Users/alice/certs/fullchain.pem)",
   ];
   for (const sample of blockedSamples) {
     const out = media.renderMarkdown(sample);
     assert.ok(!out.includes("<a "), `unsafe file:// link must stay plain text for ${sample}: ${out}`);
   }
+
+  // Unblocked installers/packages & unified 64x64 downloadable file icons
+  const downloadableSamples = [
+    ["[pinduoduo_8.6.0.apk](file:///Users/alice/Downloads/pinduoduo_8.6.0.apk)", "/icons/files/pkg-apk.svg"],
+    ["[Multigravity.dmg](file:///Users/alice/Downloads/Multigravity.dmg)", "/icons/files/pkg-mac.svg"],
+    ["[Setup.exe](file:///Users/alice/Downloads/Setup.exe)", "/icons/files/pkg-win.svg"],
+    ["[server.jar](file:///Users/alice/Downloads/server.jar)", "/icons/files/pkg-java.svg"],
+    ["[sdcard.img](file:///Users/alice/Downloads/sdcard.img)", "/icons/files/disk-iso.svg"],
+    ["[backup.7z](file:///Users/alice/Downloads/backup.7z)", "/icons/files/archive.svg"],
+    ["[report.pdf](file:///Users/alice/Downloads/report.pdf)", "/icons/files/doc-pdf.svg"],
+    ["[ext.vsix](file:///Users/alice/Downloads/ext.vsix)", "/icons/files/pkg-plugin.svg"],
+    ["[Inter.woff2](file:///Users/alice/Downloads/Inter.woff2)", "/icons/files/media-font.svg"],
+    ["[metrics.parquet](file:///Users/alice/Downloads/metrics.parquet)", "/icons/files/data-db.svg"],
+  ];
+  for (const [sample, expectedIcon] of downloadableSamples) {
+    const out = media.renderMarkdown(sample);
+    assert.ok(out.includes("<a "), `downloadable link must render anchor for ${sample}: ${out}`);
+    assert.match(out, /\/api\/v1\/files\/raw\?uri(?:=|&#61;)/, `must route via /api/v1/files/raw: ${out}`);
+    assert.ok(out.includes(expectedIcon), `must render unified icon ${expectedIcon} for ${sample}: ${out}`);
+  }
+
+  // Bare local paths auto-link for installers, archives, disk images, and configs while skipping sensitive files
+  const bareOut = media.renderMarkdown("文件：/Users/alice/Downloads/pinduoduo.apk 和 ~/Downloads/backup.7z 与 /tmp/ubuntu.img");
+  assert.ok(bareOut.includes("/icons/files/pkg-apk.svg"), `bare .apk must auto-link with icon: ${bareOut}`);
+  assert.ok(bareOut.includes("/icons/files/archive.svg"), `bare .7z must auto-link with icon: ${bareOut}`);
+  assert.ok(bareOut.includes("/icons/files/disk-iso.svg"), `bare .img must auto-link with disk-iso icon: ${bareOut}`);
+  assert.match(bareOut, /download(?:=|&#61;)1/, `bare binary download link must append download=1: ${bareOut}`);
+
+  const sensitiveBare = media.renderMarkdown("Do not link /Users/alice/secrets.yaml or ~/.ssh/config.conf or /Users/alice/credentials.db");
+  assert.ok(!sensitiveBare.includes("<a "), `sensitive bare local paths must never auto-link: ${sensitiveBare}`);
 });

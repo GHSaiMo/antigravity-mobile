@@ -95,7 +95,7 @@ internal fun FileTypeBadge(fileName: String, size: androidx.compose.ui.unit.Dp =
         return
     }
     val resolvedIcon = FileIconResolver.resolveIcon(fileName)
-    if (resolvedIcon == "file_icon_cad_dwg" || resolvedIcon == "file_icon_cad_dxf") {
+    if (resolvedIcon != null && FileIconResolver.isFullBleedSquareIcon(resolvedIcon)) {
         FileIconSvgView(
             iconName = resolvedIcon,
             modifier = Modifier

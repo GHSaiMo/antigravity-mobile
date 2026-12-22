@@ -3630,5 +3630,8 @@
   "复制元素": "Sao chép phần tử",
   "已添加网页元素到对话": "Đã thêm phần tử trang vào trò chuyện",
   "已复制网页元素信息": "Đã sao chép thông tin phần tử trang",
-  "退出": "Thoát"
+  "退出": "Thoát",
+  "%s 安装包": "Gói cài đặt %s",
+  "%s 磁盘镜像": "Ảnh đĩa %s",
+  "%s 电子书": "Sách điện tử %s"
 }

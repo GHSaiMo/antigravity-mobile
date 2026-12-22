@@ -124,10 +124,16 @@ internal fun isInlinePreviewableExtension(ext: String): Boolean {
     }
 }
 
-private val ARCHIVE_DELIVERY_EXTS = setOf("zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz")
+private val ARCHIVE_DELIVERY_EXTS = setOf("zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "zst", "lz4", "cab")
+private val INSTALLER_DELIVERY_EXTS = setOf(
+    "apk", "xapk", "apks", "apkm", "aab", "ipa",
+    "dmg", "pkg", "exe", "msi", "deb", "rpm", "appimage",
+    "jar", "war", "vsix", "crx", "xpi"
+)
+private val DISK_IMAGE_DELIVERY_EXTS = setOf("iso", "img")
+private val EBOOK_DELIVERY_EXTS = setOf("epub", "mobi", "azw3", "fb2", "djvu", "cbz", "cbr")
 private val CAD_DELIVERY_EXTS = setOf("dwg", "dxf")
-private val MODEL_3D_DELIVERY_EXTS = setOf("stl", "step", "stp", "iges", "igs", "fbx", "glb", "gltf", "obj", "blend")
-private val FULL_BLEED_SQUARE_SVG_ICONS = setOf("file_icon_cad_dwg", "file_icon_cad_dxf", "file_icon_wechat")
+private val MODEL_3D_DELIVERY_EXTS = setOf("stl", "step", "stp", "iges", "igs", "fbx", "glb", "gltf", "obj", "blend", "3mf", "usdz")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -2249,6 +2255,27 @@ private fun resolveUnpreviewablePresentation(ext: String, colors: AppColors): Un
             accentColor = if (colors.isDark) Color(0xFF4ADE80) else Color(0xFF16A34A),
             caption = "手机端暂不支持直接预览此格式，可直接一键转发或用其他应用打开。".loc
         )
+        lower in INSTALLER_DELIVERY_EXTS -> UnpreviewableFilePresentation(
+            formatLabel = "%s 安装包".loc(upper),
+            accentColor = when (lower) {
+                "apk", "xapk", "apks", "apkm", "aab" -> if (colors.isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
+                "ipa", "vsix", "crx", "xpi" -> if (colors.isDark) Color(0xFF60A5FA) else Color(0xFF2563EB)
+                "exe", "msi" -> if (colors.isDark) Color(0xFF38BDF8) else Color(0xFF0369A1)
+                "deb", "rpm", "appimage", "jar", "war" -> if (colors.isDark) Color(0xFFFB923C) else Color(0xFFEA580C)
+                else -> if (colors.isDark) Color(0xFF94A3B8) else Color(0xFF475569)
+            },
+            caption = "手机端暂不支持直接预览此格式，可直接一键转发或用其他应用打开。".loc
+        )
+        lower in DISK_IMAGE_DELIVERY_EXTS -> UnpreviewableFilePresentation(
+            formatLabel = "%s 磁盘镜像".loc(upper),
+            accentColor = if (colors.isDark) Color(0xFF94A3B8) else Color(0xFF334155),
+            caption = "手机端暂不支持直接预览此格式，可直接一键转发或用其他应用打开。".loc
+        )
+        lower in EBOOK_DELIVERY_EXTS -> UnpreviewableFilePresentation(
+            formatLabel = "%s 电子书".loc(upper),
+            accentColor = if (colors.isDark) Color(0xFF2DD4BF) else Color(0xFF0F766E),
+            caption = "手机端暂不支持直接预览此格式，可直接一键转发或用其他应用打开。".loc
+        )
         lower in MODEL_3D_DELIVERY_EXTS -> UnpreviewableFilePresentation(
             formatLabel = "3D 模型".loc,
             accentColor = if (colors.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7),
@@ -2282,7 +2309,7 @@ private fun UnpreviewableFileBadge(
     val iconName = remember(fileName) {
         com.antigravity.mobile.data.service.FileIconResolver.resolveIcon(fileName)
     }
-    if (iconName != null && iconName in FULL_BLEED_SQUARE_SVG_ICONS) {
+    if (iconName != null && com.antigravity.mobile.data.service.FileIconResolver.isFullBleedSquareIcon(iconName)) {
         FileIconSvgView(
             iconName = iconName,
             modifier = Modifier
@@ -2749,7 +2776,10 @@ private fun openInExternalApp(context: Context, file: File, displayTitle: String
             "${context.packageName}.fileprovider",
             openFile
         )
-        val mimeType = getMimeType(openFile)
+        val mimeType = com.antigravity.mobile.data.service.FlavorFileOpenPolicy.externalOpenMimeType(
+            openFile.extension,
+            getMimeType(openFile)
+        )
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, mimeType)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -2832,8 +2862,11 @@ suspend fun saveFileToDownloads(context: Context, file: File, displayName: Strin
         try {
             val mimeType = getMimeType(file)
             // MediaStore rejects wildcard "*/*" on some Android Q+ builds and appends ".txt" if an unknown
-            // extension is paired with "text/plain"; use "application/octet-stream" to preserve exact extensions like .conf.
-            val mediaStoreMimeType = if (mimeType == "*/*") "application/octet-stream" else mimeType
+            // extension is paired with "text/plain"; FlavorFileOpenPolicy also enforces Play/Direct APK rules.
+            val mediaStoreMimeType = com.antigravity.mobile.data.service.FlavorFileOpenPolicy.mediaStoreMimeType(
+                file.extension,
+                mimeType
+            )
             val isImage = mimeType.startsWith("image/")
             val isVideo = mimeType.startsWith("video/")
             val resolver = context.contentResolver
@@ -2969,7 +3002,40 @@ private fun getMimeType(file: File): String {
         "7z" -> "application/x-7z-compressed"
         "tar" -> "application/x-tar"
         "gz", "tgz" -> "application/gzip"
+        "bz2" -> "application/x-bzip2"
+        "xz" -> "application/x-xz"
+        "zst" -> "application/zstd"
+        "dmg" -> "application/x-apple-diskimage"
+        "pkg" -> "application/x-newton-compatible-pkg"
+        "exe" -> "application/vnd.microsoft.portable-executable"
+        "msi" -> "application/x-msi"
+        "deb" -> "application/vnd.debian.binary-package"
+        "rpm" -> "application/x-rpm"
+        "iso", "img" -> "application/x-iso9660-image"
+        "jar", "war" -> "application/java-archive"
         "epub" -> "application/epub+zip"
+        "rtf" -> "application/rtf"
+        "odt" -> "application/vnd.oasis.opendocument.text"
+        "ods" -> "application/vnd.oasis.opendocument.spreadsheet"
+        "odp" -> "application/vnd.oasis.opendocument.presentation"
+        "dwg" -> "image/vnd.dwg"
+        "dxf" -> "image/vnd.dxf"
+        "ttf" -> "font/ttf"
+        "otf" -> "font/otf"
+        "woff" -> "font/woff"
+        "woff2" -> "font/woff2"
+        "cer", "crt" -> "application/pkix-cert"
+        "pcap", "pcapng" -> "application/vnd.tcpdump.pcap"
+        "mp3" -> "audio/mpeg"
+        "m4a" -> "audio/mp4"
+        "wav" -> "audio/wav"
+        "aac" -> "audio/aac"
+        "flac" -> "audio/flac"
+        "ogg", "oga" -> "audio/ogg"
+        "opus" -> "audio/opus"
+        "amr" -> "audio/amr"
+        "caf" -> "audio/x-caf"
+        "wma" -> "audio/x-ms-wma"
         else -> "*/*"
     }
 }

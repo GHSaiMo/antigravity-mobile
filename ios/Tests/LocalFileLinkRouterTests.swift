@@ -144,7 +144,17 @@ enum LocalFileLinkRouterTests {
             ("file:///Users/alice/Downloads/ruleset.mrs", "ruleset.mrs"),
             ("file:///Users/alice/Downloads/firmware.bin", "firmware.bin"),
             ("file:///Users/alice/Downloads/my%20book.epub", "my book.epub"),
-            ("file:///C:/Users/Alice/Downloads/custom.xyz", "custom.xyz")
+            ("file:///C:/Users/Alice/Downloads/custom.xyz", "custom.xyz"),
+            ("file:///Users/alice/Downloads/pinduoduo_8.6.0.apk", "pinduoduo_8.6.0.apk"),
+            ("file:///Users/alice/Downloads/setup.dmg", "setup.dmg"),
+            ("file:///Users/alice/Downloads/installer.pkg", "installer.pkg"),
+            ("file:///Users/alice/Downloads/tool.exe", "tool.exe"),
+            ("file:///Users/alice/Downloads/setup.msi", "setup.msi"),
+            ("file:///Users/alice/Downloads/server.jar", "server.jar"),
+            ("file:///Users/alice/Downloads/webapp.war", "webapp.war"),
+            ("file:///Users/alice/Downloads/app.ipa", "app.ipa"),
+            ("file:///Users/alice/Downloads/ubuntu.iso", "ubuntu.iso"),
+            ("file:///Users/alice/Downloads/sd_card.img", "sd_card.img")
         ]
         for (raw, expectedName) in fallbackSamples {
             let u = URL(string: raw)!
@@ -315,10 +325,10 @@ enum LocalFileLinkRouterTests {
             "file:///Users/alice/Downloads/App.swift",
             "file:///Users/alice/Downloads/Main.kt",
             "file:///Users/alice/Downloads/install.command",
-            "file:///Users/alice/Downloads/evil.exe",
-            "file:///Users/alice/Downloads/setup.dmg",
-            "file:///Users/alice/Downloads/installer.pkg",
-            "file:///Users/alice/Downloads/payload.apk",
+            "file:///Users/alice/Downloads/evil.dll",
+            "file:///Users/alice/Downloads/evil.lnk",
+            "file:///Users/alice/Downloads/evil.scr",
+            "file:///Users/alice/Downloads/MyApp.app",
             "file:///Users/alice/Downloads/run.bat",
             "file:///Users/alice/Downloads/macro.vbs",
             "file:///Users/alice/Downloads/helper.ps1",

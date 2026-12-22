@@ -3630,5 +3630,8 @@
   "复制元素": "Salin Elemen",
   "已添加网页元素到对话": "Elemen halaman ditambahkan ke chat",
   "已复制网页元素信息": "Detail elemen halaman disalin",
-  "退出": "Keluar"
+  "退出": "Keluar",
+  "%s 安装包": "Paket %s",
+  "%s 磁盘镜像": "Citra disk %s",
+  "%s 电子书": "E-book %s"
 }

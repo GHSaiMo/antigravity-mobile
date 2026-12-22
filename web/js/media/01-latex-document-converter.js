@@ -95,7 +95,30 @@ const fileIconFallback = {
   "css": "sass", "scss": "sass", "sh": "shell", "bash": "shell", "zsh": "shell",
   "yaml": "yaml", "yml": "yaml", "sql": "database", "rs": "rust", "c": "c",
   "cpp": "cplus", "java": "java", "kt": "kotlin", "png": "image", "jpg": "image",
-  "dwg": "cad-dwg", "dxf": "cad-dxf"
+  // Unified 64x64 downloadable file icon family
+  "dwg": "cad-dwg", "dxf": "cad-dxf",
+  "apk": "pkg-apk", "xapk": "pkg-apk", "apks": "pkg-apk", "apkm": "pkg-apk", "aab": "pkg-apk",
+  "ipa": "pkg-ipa",
+  "dmg": "pkg-mac", "pkg": "pkg-mac",
+  "exe": "pkg-win", "msi": "pkg-win",
+  "deb": "pkg-linux", "rpm": "pkg-linux", "appimage": "pkg-linux",
+  "jar": "pkg-java", "war": "pkg-java",
+  "vsix": "pkg-plugin", "crx": "pkg-plugin", "xpi": "pkg-plugin",
+  "iso": "disk-iso", "img": "disk-iso",
+  "zip": "archive", "7z": "archive", "rar": "archive", "tar": "archive", "gz": "archive",
+  "tgz": "archive", "bz2": "archive", "xz": "archive", "zst": "archive", "lz4": "archive", "cab": "archive",
+  "pdf": "doc-pdf",
+  "doc": "office-word", "docx": "office-word", "odt": "office-word", "rtf": "office-word", "pages": "office-word", "wps": "office-word",
+  "xls": "office-excel", "xlsx": "office-excel", "ods": "office-excel", "numbers": "office-excel", "et": "office-excel",
+  "ppt": "office-ppt", "pptx": "office-ppt", "odp": "office-ppt", "key": "office-ppt", "dps": "office-ppt",
+  "epub": "ebook", "mobi": "ebook", "azw3": "ebook", "fb2": "ebook", "djvu": "ebook", "cbz": "ebook", "cbr": "ebook",
+  "stl": "model-3d", "step": "model-3d", "stp": "model-3d", "iges": "model-3d", "igs": "model-3d",
+  "fbx": "model-3d", "glb": "model-3d", "gltf": "model-3d", "obj": "model-3d", "blend": "model-3d", "3mf": "model-3d", "usdz": "model-3d",
+  "psd": "design", "ai": "design", "eps": "design", "sketch": "design", "fig": "design", "xd": "design", "indd": "design",
+  "mrs": "net-capture", "srs": "net-capture", "har": "net-capture", "pcap": "net-capture", "pcapng": "net-capture",
+  "cer": "cert-pub", "crt": "cert-pub",
+  "db": "data-db", "sqlite": "data-db", "sqlite3": "data-db", "parquet": "data-db",
+  "ttf": "media-font", "otf": "media-font", "woff": "media-font", "woff2": "media-font"
 };
 
 const hasOwnProp = Object.hasOwn || ((obj, key) => Object.prototype.hasOwnProperty.call(obj, key));

@@ -88,4 +88,22 @@ class BareLocalPathAutoLinkTest {
             autoLinkBareLocalPaths("VPN: ~/Downloads/office.ovpn and /tmp/app.yaml")
         )
     }
+
+    @Test
+    fun `auto-links installers, archives, CAD, disk images, and datasets while blocking sensitive db paths`() {
+        assertEquals(
+            "安装包：[/Users/alice/Downloads/pinduoduo_8.6.0.apk](file:///Users/alice/Downloads/pinduoduo_8.6.0.apk)",
+            autoLinkBareLocalPaths("安装包：/Users/alice/Downloads/pinduoduo_8.6.0.apk")
+        )
+        assertEquals(
+            "镜像：[~/Downloads/Multigravity.dmg](file://~/Downloads/Multigravity.dmg) 与 [/tmp/backup.7z](file:///tmp/backup.7z) 及 [/tmp/disk.img](file:///tmp/disk.img)",
+            autoLinkBareLocalPaths("镜像：~/Downloads/Multigravity.dmg 与 /tmp/backup.7z 及 /tmp/disk.img")
+        )
+        assertEquals(
+            "图纸：[/Users/alice/cad/plan.dwg](file:///Users/alice/cad/plan.dwg) 数据：[/tmp/metrics.parquet](file:///tmp/metrics.parquet)",
+            autoLinkBareLocalPaths("图纸：/Users/alice/cad/plan.dwg 数据：/tmp/metrics.parquet")
+        )
+        val blocked = "Keep /Users/alice/credentials.db and /tmp/evil.lnk unlinked"
+        assertEquals(blocked, autoLinkBareLocalPaths(blocked))
+    }
 }

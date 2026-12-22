@@ -407,9 +407,17 @@ function isPreviewableDocumentResource(url) {
   const clean = stripTrailingLocalLocationSuffix(url).toLowerCase();
   const docExts = [
     ".pdf", ".pptx", ".ppt", ".key", ".docx", ".doc", ".xlsx", ".xls",
-    ".numbers", ".pages", ".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv", ".3gp",
+    ".numbers", ".pages", ".odt", ".ods", ".odp", ".rtf", ".wps", ".et", ".dps",
+    ".epub", ".mobi", ".azw3", ".fb2", ".djvu", ".cbz", ".cbr",
+    ".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv", ".3gp",
     ".mp3", ".m4a", ".wav", ".aac", ".flac", ".ogg", ".oga", ".opus", ".amr", ".caf", ".wma",
-    ".zip", ".tar", ".gz", ".7z", ".rar", ".dwg", ".dxf"
+    ".zip", ".tar", ".gz", ".tgz", ".7z", ".rar", ".bz2", ".xz", ".zst", ".lz4", ".cab",
+    ".dwg", ".dxf", ".psd", ".ai", ".eps", ".sketch", ".fig", ".xd", ".indd",
+    ".stl", ".step", ".stp", ".iges", ".igs", ".fbx", ".glb", ".gltf", ".obj", ".blend", ".3mf", ".usdz",
+    ".apk", ".xapk", ".apks", ".apkm", ".aab", ".ipa", ".dmg", ".pkg", ".exe", ".msi",
+    ".deb", ".rpm", ".appimage", ".iso", ".img", ".jar", ".war", ".crx", ".xpi", ".vsix",
+    ".ttf", ".otf", ".woff", ".woff2", ".db", ".sqlite", ".sqlite3", ".parquet",
+    ".mrs", ".srs", ".pcap", ".pcapng", ".cer", ".crt"
   ];
   return docExts.some(ext => clean.endsWith(ext));
 }
@@ -1422,7 +1430,29 @@ const BARE_LOCAL_PATH_SAFE_EXTENSIONS = new Set([
   "png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "bmp", "svg", "ico", "tiff", "tif",
   "mp4", "mov", "m4v", "webm", "avi", "mkv", "3gp", "flv",
   "m4a", "mp3", "wav", "aac", "caf", "flac", "ogg", "oga", "opus", "amr", "wma",
-  "zip"
+  "zip",
+  // Configs, profiles, subtitles, calendar & structured text (synced with iOS/Android)
+  "conf", "cfg", "ini", "yaml", "yml", "toml", "xml", "ovpn",
+  "properties", "pac", "list", "rules", "sgmodule", "stoverride", "snippet",
+  "tsv", "jsonl", "srt", "vtt", "ics", "vcf", "rtf", "epub",
+  // Installers, packages, disk images & extensions
+  "apk", "xapk", "apks", "apkm", "aab", "ipa",
+  "dmg", "pkg", "exe", "msi", "deb", "rpm", "appimage",
+  "iso", "img", "jar", "war", "crx", "xpi", "vsix",
+  // Archives
+  "7z", "rar", "tar", "gz", "tgz", "bz2", "xz", "zst", "lz4", "cab",
+  // CAD & Design sources
+  "dwg", "dxf", "psd", "ai", "eps", "sketch", "fig", "xd", "indd",
+  // 3D models
+  "stl", "step", "stp", "iges", "igs", "fbx", "glb", "gltf", "obj", "blend", "3mf", "usdz",
+  // Office & E-books
+  "odt", "ods", "odp", "mobi", "azw3", "fb2", "djvu", "cbz", "cbr", "wps", "et", "dps",
+  // Fonts
+  "ttf", "otf", "woff", "woff2",
+  // Databases & columnar datasets
+  "db", "sqlite", "sqlite3", "parquet",
+  // Network rules, captures & public certificates
+  "mrs", "srs", "har", "pcap", "pcapng", "cer", "crt"
 ]);
 
 const BARE_LOCAL_PATH_MD_VIEWER_EXTS = new Set([

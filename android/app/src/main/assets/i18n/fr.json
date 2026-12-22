@@ -3630,5 +3630,8 @@
   "复制元素": "Copier l'élément",
   "已添加网页元素到对话": "Élément de page ajouté au chat",
   "已复制网页元素信息": "Infos de l'élément copiées",
-  "退出": "Quitter"
+  "退出": "Quitter",
+  "%s 安装包": "Paquet %s",
+  "%s 磁盘镜像": "Image disque %s",
+  "%s 电子书": "Livre numérique %s"
 }

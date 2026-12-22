@@ -166,14 +166,45 @@ class DocumentCacheManagerTest {
         assertEquals("AutoCAD DWG", FileIconResolver.resolve("厂房.dwg").displayName)
         assertEquals("AutoCAD DXF", FileIconResolver.resolve("平面.dxf").displayName)
 
-        // All unpreviewable formats (CAD, non-WeChat archives, Office docs, design/3D binaries)
+        // All unpreviewable formats (CAD, non-WeChat archives, installers, disk images, Office docs, design/3D binaries)
         // must route into the compact half-screen delivery sheet.
-        for (ext in listOf("dwg", "dxf", "zip", "rar", "7z", "tar", "gz", "docx", "xlsx", "psd", "step", "stl", "bin")) {
+        for (ext in listOf("dwg", "dxf", "zip", "rar", "7z", "tar", "gz", "zst", "apk", "dmg", "pkg", "exe", "msi", "ipa", "deb", "iso", "img", "jar", "war", "vsix", "docx", "xlsx", "epub", "psd", "step", "stl", "parquet", "bin")) {
             assertFalse("Expected .$ext to use compact delivery sheet", isInlinePreviewableExtension(ext))
         }
         // Formats with native inline Android renderers remain full-height sheets.
         for (ext in listOf("pdf", "pptx", "png", "jpg", "svg", "mp4", "html", "md", "json", "txt")) {
             assertTrue("Expected .$ext to remain inline previewable", isInlinePreviewableExtension(ext))
+        }
+
+        // Unified 64x64 full-bleed vector icons for common downloadable formats
+        val expectedIcons = mapOf(
+            "pinduoduo.apk" to "file_icon_pkg_apk",
+            "app.ipa" to "file_icon_pkg_ipa",
+            "setup.dmg" to "file_icon_pkg_mac",
+            "installer.exe" to "file_icon_pkg_win",
+            "pkg.deb" to "file_icon_pkg_linux",
+            "server.jar" to "file_icon_pkg_java",
+            "ext.vsix" to "file_icon_pkg_plugin",
+            "ubuntu.iso" to "file_icon_disk_iso",
+            "sdcard.img" to "file_icon_disk_iso",
+            "backup.7z" to "file_icon_archive",
+            "bundle.zip" to "file_icon_archive",
+            "report.pdf" to "file_icon_doc_pdf",
+            "doc.docx" to "file_icon_office_word",
+            "sheet.xlsx" to "file_icon_office_excel",
+            "deck.pptx" to "file_icon_office_ppt",
+            "book.epub" to "file_icon_ebook",
+            "part.stl" to "file_icon_model_3d",
+            "hero.fig" to "file_icon_design",
+            "cap.pcapng" to "file_icon_net_capture",
+            "ca.crt" to "file_icon_cert_pub",
+            "analytics.parquet" to "file_icon_data_db",
+            "Inter.woff2" to "file_icon_media_font"
+        )
+        for ((name, expectedIcon) in expectedIcons) {
+            val resolved = FileIconResolver.resolveIcon(name)
+            assertEquals("Expected unified icon for $name", expectedIcon, resolved)
+            assertTrue("Expected $expectedIcon to be full-bleed square icon", FileIconResolver.isFullBleedSquareIcon(resolved))
         }
     }
 }

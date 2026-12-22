@@ -3630,5 +3630,8 @@
   "复制元素": "Öğeyi Kopyala",
   "已添加网页元素到对话": "Sayfa öğesi sohbete eklendi",
   "已复制网页元素信息": "Sayfa öğesi bilgileri kopyalandı",
-  "退出": "Çık"
+  "退出": "Çık",
+  "%s 安装包": "%s Paketi",
+  "%s 磁盘镜像": "%s Disk Görüntüsü",
+  "%s 电子书": "%s E-kitap"
 }

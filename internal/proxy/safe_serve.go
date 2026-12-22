@@ -82,10 +82,64 @@ func safeServeContentTypeForExt(ext string) string {
 		return "text/javascript; charset=utf-8"
 	case ".zip":
 		return "application/zip"
+	case ".7z":
+		return "application/x-7z-compressed"
+	case ".rar":
+		return "application/vnd.rar"
 	case ".tar":
 		return "application/x-tar"
-	case ".gz":
+	case ".gz", ".tgz":
 		return "application/gzip"
+	case ".bz2":
+		return "application/x-bzip2"
+	case ".xz":
+		return "application/x-xz"
+	case ".zst":
+		return "application/zstd"
+	case ".apk":
+		return "application/vnd.android.package-archive"
+	case ".dmg":
+		return "application/x-apple-diskimage"
+	case ".pkg":
+		return "application/x-newton-compatible-pkg"
+	case ".exe":
+		return "application/vnd.microsoft.portable-executable"
+	case ".msi":
+		return "application/x-msi"
+	case ".deb":
+		return "application/vnd.debian.binary-package"
+	case ".rpm":
+		return "application/x-rpm"
+	case ".iso", ".img":
+		return "application/x-iso9660-image"
+	case ".jar", ".war":
+		return "application/java-archive"
+	case ".epub":
+		return "application/epub+zip"
+	case ".rtf":
+		return "application/rtf"
+	case ".odt":
+		return "application/vnd.oasis.opendocument.text"
+	case ".ods":
+		return "application/vnd.oasis.opendocument.spreadsheet"
+	case ".odp":
+		return "application/vnd.oasis.opendocument.presentation"
+	case ".ttf":
+		return "font/ttf"
+	case ".otf":
+		return "font/otf"
+	case ".woff":
+		return "font/woff"
+	case ".woff2":
+		return "font/woff2"
+	case ".cer", ".crt":
+		return "application/pkix-cert"
+	case ".pcap", ".pcapng":
+		return "application/vnd.tcpdump.pcap"
+	case ".dwg":
+		return "image/vnd.dwg"
+	case ".dxf":
+		return "image/vnd.dxf"
 	case ".mp3":
 		return "audio/mpeg"
 	case ".wav":

@@ -34,9 +34,28 @@ public enum LocalFileLinkRouter {
 
     /// Additional safe extensions eligible for bare local path auto-linking in prose.
     public static let bareLocalPathExtraExtensions: Set<String> = [
+        // Configs, profiles, subtitles, calendar & structured text
         "conf", "cfg", "ini", "yaml", "yml", "toml", "xml", "ovpn",
         "properties", "pac", "list", "rules", "sgmodule", "stoverride", "snippet",
-        "tsv", "jsonl", "srt", "vtt", "ics", "vcf", "rtf", "epub"
+        "tsv", "jsonl", "srt", "vtt", "ics", "vcf", "rtf", "epub",
+        // Installers, packages, disk images & extensions
+        "apk", "xapk", "apks", "apkm", "aab", "ipa",
+        "dmg", "pkg", "exe", "msi", "deb", "rpm", "appimage",
+        "iso", "img", "jar", "war", "crx", "xpi", "vsix",
+        // Archives (zip is already in base bareLocalPathSafeExtensions)
+        "7z", "rar", "tar", "gz", "tgz", "bz2", "xz", "zst", "lz4", "cab",
+        // CAD & Design sources
+        "dwg", "dxf", "psd", "ai", "eps", "sketch", "fig", "xd", "indd",
+        // 3D models
+        "stl", "step", "stp", "iges", "igs", "fbx", "glb", "gltf", "obj", "blend", "3mf", "usdz",
+        // Office & E-books
+        "odt", "ods", "odp", "mobi", "azw3", "fb2", "djvu", "cbz", "cbr", "wps", "et", "dps",
+        // Fonts
+        "ttf", "otf", "woff", "woff2",
+        // Databases & columnar datasets
+        "db", "sqlite", "sqlite3", "parquet",
+        // Network rules, captures & public certificates
+        "mrs", "srs", "har", "pcap", "pcapng", "cer", "crt"
     ]
 
     public static let documentExtensions: Set<String> = {
@@ -79,9 +98,8 @@ public enum LocalFileLinkRouter {
         "sh", "bash", "zsh", "fish", "csh", "tcsh", "ksh", "command",
         "bat", "cmd", "ps1", "psm1", "psd1", "vbs", "vbe", "wsf", "wsh", "hta",
         "awk", "sed", "pl", "pm", "scpt", "applescript",
-        // Native binaries, installers, packages, and shortcuts
-        "exe", "msi", "msp", "dll", "so", "dylib", "com", "scr", "pif", "lnk", "reg",
-        "app", "pkg", "dmg", "jar", "war", "apk"
+        // High-risk Windows carriers, dynamic libraries, and macOS directory bundles (.app)
+        "msp", "dll", "so", "dylib", "com", "scr", "pif", "lnk", "reg", "app"
     ]
 
     // MARK: - Security Blocklists (Mirrored from Go internal/proxy/files_security.go)

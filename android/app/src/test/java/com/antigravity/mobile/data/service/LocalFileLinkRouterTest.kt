@@ -85,7 +85,17 @@ class LocalFileLinkRouterTest {
             "file:///Users/alice/Downloads/ruleset.mrs" to "ruleset.mrs",
             "file:///Users/alice/Downloads/firmware.bin" to "firmware.bin",
             "file:///Users/alice/Downloads/my%20book.epub" to "my book.epub",
-            "file:///C:/Users/Alice/Downloads/custom.xyz" to "custom.xyz"
+            "file:///C:/Users/Alice/Downloads/custom.xyz" to "custom.xyz",
+            "file:///Users/alice/Downloads/pinduoduo_8.6.0.apk" to "pinduoduo_8.6.0.apk",
+            "file:///Users/alice/Downloads/setup.dmg" to "setup.dmg",
+            "file:///Users/alice/Downloads/installer.pkg" to "installer.pkg",
+            "file:///Users/alice/Downloads/tool.exe" to "tool.exe",
+            "file:///Users/alice/Downloads/setup.msi" to "setup.msi",
+            "file:///Users/alice/Downloads/server.jar" to "server.jar",
+            "file:///Users/alice/Downloads/webapp.war" to "webapp.war",
+            "file:///Users/alice/Downloads/app.ipa" to "app.ipa",
+            "file:///Users/alice/Downloads/ubuntu.iso" to "ubuntu.iso",
+            "file:///Users/alice/Downloads/sd_card.img" to "sd_card.img"
         )
         for ((uri, expectedName) in safeFallbacks) {
             assertEquals(
@@ -180,10 +190,10 @@ class LocalFileLinkRouterTest {
             "file:///Users/alice/Downloads/main.go",
             "file:///Users/alice/Downloads/app.ts",
             "file:///Users/alice/Downloads/install.command",
-            "file:///Users/alice/Downloads/evil.exe",
-            "file:///Users/alice/Downloads/setup.dmg",
-            "file:///Users/alice/Downloads/installer.pkg",
-            "file:///Users/alice/Downloads/payload.apk",
+            "file:///Users/alice/Downloads/evil.dll",
+            "file:///Users/alice/Downloads/evil.lnk",
+            "file:///Users/alice/Downloads/evil.scr",
+            "file:///Users/alice/Downloads/MyApp.app",
             "file:///Users/alice/Downloads/run.bat",
             "file:///Users/alice/Downloads/macro.vbs",
             "file:///Users/alice/Downloads/helper.ps1",
@@ -203,8 +213,11 @@ class LocalFileLinkRouterTest {
 
         // Verify FileIconResolver unwraps gateway /api/v1/files/raw?uri=... for script/executable safety
         assertTrue(FileIconResolver.isScriptFile("/api/v1/files/raw?uri=%2FUsers%2Falice%2Fdeploy.sh"))
-        assertTrue(FileIconResolver.isBlockedExecutableFile("file:///Users/alice/Downloads/payload.apk"))
-        assertTrue(FileIconResolver.isBlockedExecutableFile("file:///Users/alice/Downloads/evil.exe"))
+        assertTrue(FileIconResolver.isBlockedExecutableFile("file:///Users/alice/Downloads/evil.dll"))
+        assertTrue(FileIconResolver.isBlockedExecutableFile("file:///Users/alice/Downloads/evil.lnk"))
+        assertFalse(FileIconResolver.isBlockedExecutableFile("file:///Users/alice/Downloads/pinduoduo_8.6.0.apk"))
+        assertFalse(FileIconResolver.isBlockedExecutableFile("file:///Users/alice/Downloads/setup.dmg"))
+        assertFalse(FileIconResolver.isBlockedExecutableFile("file:///Users/alice/Downloads/tool.exe"))
         assertFalse(FileIconResolver.isBlockedExecutableFile("file:///Users/alice/Downloads/claude_shadowrocket_v2.conf"))
     }
 

@@ -396,6 +396,11 @@ func TestWave1_SafeFileServing_RawEndpoint(t *testing.T) {
 		{"png_inline", "shot.png", "", []byte("\x89PNG\r\n\x1a\n"), "image/png", "inline;", "default-src 'none'; sandbox", false},
 		{"txt_inline", "notes.txt", "", []byte("hello"), "text/plain; charset=utf-8", "inline;", "default-src 'none'; sandbox", false},
 		{"json_inline", "data.json", "", []byte(`{"ok":true}`), "application/json; charset=utf-8", "inline;", "default-src 'none'; sandbox", false},
+		{"apk_attachment", "pinduoduo.apk", "", []byte("PK\x03\x04"), "application/vnd.android.package-archive", "attachment;", "default-src 'none'; sandbox", false},
+		{"dmg_attachment", "Multigravity.dmg", "", []byte("koly"), "application/x-apple-diskimage", "attachment;", "default-src 'none'; sandbox", false},
+		{"exe_attachment", "setup.exe", "", []byte("MZ"), "application/vnd.microsoft.portable-executable", "attachment;", "default-src 'none'; sandbox", false},
+		{"7z_attachment", "backup.7z", "", []byte("7z\xbc\xaf"), "application/x-7z-compressed", "attachment;", "default-src 'none'; sandbox", false},
+		{"img_attachment", "disk.img", "", []byte("IMG0"), "application/x-iso9660-image", "attachment;", "default-src 'none'; sandbox", false},
 	}
 
 	for _, tc := range cases {

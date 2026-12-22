@@ -510,9 +510,17 @@ function isPreviewableBinary(url) {
   const binaryExts = [
     ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp", ".ico", ".heic",
     ".pdf", ".pptx", ".ppt", ".key", ".docx", ".doc", ".xlsx", ".xls",
+    ".odt", ".ods", ".odp", ".rtf", ".pages", ".numbers", ".wps", ".et", ".dps",
+    ".epub", ".mobi", ".azw3", ".fb2", ".djvu", ".cbz", ".cbr",
     ".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv", ".3gp",
     ".mp3", ".m4a", ".wav", ".aac", ".flac", ".ogg", ".oga", ".opus", ".amr", ".caf", ".wma",
-    ".zip", ".tar", ".gz", ".7z", ".rar", ".dwg", ".dxf"
+    ".zip", ".tar", ".gz", ".tgz", ".7z", ".rar", ".bz2", ".xz", ".zst", ".lz4", ".cab",
+    ".dwg", ".dxf", ".psd", ".ai", ".eps", ".sketch", ".fig", ".xd", ".indd",
+    ".stl", ".step", ".stp", ".iges", ".igs", ".fbx", ".glb", ".gltf", ".obj", ".blend", ".3mf", ".usdz",
+    ".apk", ".xapk", ".apks", ".apkm", ".aab", ".ipa", ".dmg", ".pkg", ".exe", ".msi",
+    ".deb", ".rpm", ".appimage", ".iso", ".img", ".jar", ".war", ".crx", ".xpi", ".vsix",
+    ".ttf", ".otf", ".woff", ".woff2", ".db", ".sqlite", ".sqlite3", ".parquet",
+    ".mrs", ".srs", ".pcap", ".pcapng", ".cer", ".crt"
   ];
   return binaryExts.some(ext => clean.endsWith(ext));
 }
@@ -636,8 +644,8 @@ function initMarkdownViewer() {
       "bat", "cmd", "ps1", "psm1", "psd1", "vbs", "vbe", "wsf", "wsh", "hta",
       "awk", "sed", "pl", "pm", "scpt", "applescript",
       "dart", "vue", "svelte", "lua", "scala", "clj", "hs", "ex", "exs", "erl", "hrl", "zig", "nim", "sol", "proto", "sql", "gradle", "diff", "patch",
-      "exe", "msi", "msp", "dll", "so", "dylib", "com", "scr", "pif", "lnk", "reg",
-      "app", "pkg", "dmg", "jar", "war", "apk", "pem", "p12", "pfx", "jks", "keystore", "kdbx", "ppk"
+      "msp", "dll", "so", "dylib", "com", "scr", "pif", "lnk", "reg",
+      "app", "pem", "p12", "pfx", "jks", "keystore", "kdbx", "ppk"
     ]);
     const localExt = !isExternalHref && typeof window.extractLocalFileExtension === "function"
       ? window.extractLocalFileExtension(href)
