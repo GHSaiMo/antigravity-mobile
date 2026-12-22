@@ -199,12 +199,15 @@ class DocumentCacheManagerTest {
             "cap.pcapng" to "file_icon_net_capture",
             "ca.crt" to "file_icon_cert_pub",
             "analytics.parquet" to "file_icon_data_db",
-            "Inter.woff2" to "file_icon_media_font"
+            "Inter.woff2" to "file_icon_media_font",
+            "plan.dwg" to "file_icon_cad_dwg",
+            "plan.dxf" to "file_icon_cad_dxf"
         )
         for ((name, expectedIcon) in expectedIcons) {
             val resolved = FileIconResolver.resolveIcon(name)
             assertEquals("Expected unified icon for $name", expectedIcon, resolved)
-            assertTrue("Expected $expectedIcon to be full-bleed square icon", FileIconResolver.isFullBleedSquareIcon(resolved))
+            assertFalse("Style C outline icon $expectedIcon should render inside tinted tile, not full-bleed", FileIconResolver.isFullBleedSquareIcon(resolved))
         }
+        assertTrue("WeChat archive icon remains full-bleed square", FileIconResolver.isFullBleedSquareIcon("file_icon_wechat"))
     }
 }

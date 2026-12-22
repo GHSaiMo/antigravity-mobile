@@ -95,21 +95,38 @@ internal fun FileTypeBadge(fileName: String, size: androidx.compose.ui.unit.Dp =
         return
     }
     val resolvedIcon = FileIconResolver.resolveIcon(fileName)
+    val info = FileIconResolver.resolve(fileName)
+    val cornerRadius = (size * 0.24f).coerceAtLeast(8.dp)
     if (resolvedIcon != null && FileIconResolver.isFullBleedSquareIcon(resolvedIcon)) {
         FileIconSvgView(
             iconName = resolvedIcon,
             modifier = Modifier
                 .size(size)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(cornerRadius))
         )
         return
     }
-    val info = FileIconResolver.resolve(fileName)
+    if (resolvedIcon != null) {
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(RoundedCornerShape(cornerRadius))
+                .background(info.color.copy(alpha = 0.14f))
+                .border(0.6.dp, info.color.copy(alpha = 0.28f), RoundedCornerShape(cornerRadius)),
+            contentAlignment = Alignment.Center
+        ) {
+            FileIconSvgView(
+                iconName = resolvedIcon,
+                modifier = Modifier.size(size * 0.60f)
+            )
+        }
+        return
+    }
     val ext = fileName.substringAfterLast('.', "").take(4).uppercase().ifBlank { "FILE" }
     Box(
         modifier = Modifier
             .size(size)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(cornerRadius))
             .background(info.color.copy(alpha = 0.16f)),
         contentAlignment = Alignment.Center
     ) {

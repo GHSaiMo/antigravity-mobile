@@ -17,6 +17,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
@@ -1138,12 +1139,16 @@ internal fun buildRichTextRenderData(
                                 placeholder = Placeholder(
                                     width = iconSp,
                                     height = iconSp,
-                                    placeholderVerticalAlign = PlaceholderVerticalAlign.Center
+                                    placeholderVerticalAlign = PlaceholderVerticalAlign.TextCenter
                                 )
                             ) {
                                 FileIconSvgView(
                                     iconName = iconName,
-                                    modifier = Modifier.fillMaxSize()
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            translationY = 0.2f * density
+                                        }
                                 )
                             }
                         }

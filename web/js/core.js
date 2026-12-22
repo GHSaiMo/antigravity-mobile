@@ -1201,7 +1201,11 @@ function renderImagePreviews() {
     `;
   }).join("");
   const filesHtml = docAtts.map(att => {
-    const icon = att.kind === "audio" ? "🎵" : "📎";
+    const rawIcon = (typeof resolveFileIcon === "function" && att.name) ? resolveFileIcon(att.name) : null;
+    const svgIcon = (typeof rawIcon === "string" && /^[A-Za-z0-9_-]+$/.test(rawIcon)) ? rawIcon : null;
+    const iconHtml = svgIcon
+      ? `<img src="/icons/files/${escapeHtml(svgIcon)}.svg" class="v233-attachment-file-icon" alt="" />`
+      : `<span>${att.kind === "audio" ? "🎵" : "📎"}</span>`;
     const estTok = Number(att.estimatedTokens) || 0;
     const tokSuffix = (!att.uploading && estTok >= 10000)
       ? ` · ~${typeof formatTokensCompact === "function" ? formatTokensCompact(estTok) : Math.round(estTok / 1000) + "k"} tok`
@@ -1209,7 +1213,7 @@ function renderImagePreviews() {
     const meta = att.uploading ? "上传中…" : (formatAttachmentBytes(att.size || att.sizeBytes) + tokSuffix);
     return `
       <div class="v233-attachment-chip" data-id="${escapeHtml(att.id)}">
-        <span>${icon}</span>
+        ${iconHtml}
         <span class="v233-attachment-name">${escapeHtml(att.name)}</span>
         ${meta ? `<span style="color:var(--ios-secondary-label);font-size:11px;flex-shrink:0;">${escapeHtml(meta)}</span>` : ""}
         <button type="button" class="v233-mini-link" aria-label="删除附件" data-action="remove-pending-attachment" data-id="${escapeHtml(att.id)}">✕</button>

@@ -1743,7 +1743,7 @@ html[lang="ko"] {
   color: var(--agent-bubble-text);
 }
 
-.markdown-body img:not(.image-thumb-img):not(.bubble-image) {
+.markdown-body img:not(.image-thumb-img):not(.bubble-image):not(.file-icon) {
   max-width: 100%;
   max-height: min(360px, 50vh);
   width: auto;

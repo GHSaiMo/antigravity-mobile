@@ -352,7 +352,7 @@
   text-decoration: none;
   font-family: var(--font-mono);
   font-size: 13.5px;
-  vertical-align: middle;
+  vertical-align: -2px;
 }
 .file-link:hover {
   text-decoration: underline;

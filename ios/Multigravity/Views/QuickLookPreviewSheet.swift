@@ -1271,7 +1271,7 @@ private struct QuickLookUnsupportedFileView: View {
         case let e where Self.model3DExtensions.contains(e):
             return isDark ? Color(red: 0.220, green: 0.741, blue: 0.973) : Color(red: 0.008, green: 0.518, blue: 0.780)
         default:
-            return Color.indigo
+            return fileExt.isEmpty ? Color.indigo : FileIconResolver.resolve(for: "f.\(fileExt)").color
         }
     }
 

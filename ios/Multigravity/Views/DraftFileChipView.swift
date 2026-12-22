@@ -14,16 +14,26 @@ struct FileTypeBadge: View {
     var size: CGFloat = 36
     
     var body: some View {
+        let iconName = FileIconResolver.resolveIcon(for: fileName)
+        let isWeChat = FileIconResolver.isWeChatChatArchive(fileName)
+        let isFullBleed = FileIconResolver.isFullBleedSquareIcon(iconName)
+        let accent = FileIconResolver.resolve(for: fileName).color
+        let cornerRadius = max(8, size * 0.24)
+        
         Group {
-            if FileIconResolver.isWeChatChatArchive(fileName), UIImage(named: "file_icon_wechat") != nil {
+            if isWeChat, UIImage(named: "file_icon_wechat") != nil {
                 Image("file_icon_wechat")
                     .resizable()
                     .scaledToFill()
-            } else if let icon = FileIconResolver.resolveIcon(for: fileName), UIImage(named: icon) != nil {
+            } else if let icon = iconName, isFullBleed, UIImage(named: icon) != nil {
+                Image(icon)
+                    .resizable()
+                    .scaledToFill()
+            } else if let icon = iconName, UIImage(named: icon) != nil {
                 Image(icon)
                     .resizable()
                     .scaledToFit()
-                    .padding(size * 0.15)
+                    .padding(size * 0.20)
             } else {
                 Text(extLabel)
                     .font(.system(size: size * 0.28, weight: .bold))
@@ -33,8 +43,18 @@ struct FileTypeBadge: View {
             }
         }
         .frame(width: size, height: size)
-        .background(FileIconResolver.isWeChatChatArchive(fileName) ? Color(red: 0x07/255.0, green: 0xC1/255.0, blue: 0x60/255.0) : Color.indigo.opacity(0.12))
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(
+            isWeChat
+                ? Color(red: 0x07/255.0, green: 0xC1/255.0, blue: 0x60/255.0)
+                : (iconName != nil && !isFullBleed ? accent.opacity(0.14) : Color.indigo.opacity(0.12))
+        )
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .overlay {
+            if iconName != nil && !isFullBleed && !isWeChat {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .stroke(accent.opacity(0.28), lineWidth: 0.6)
+            }
+        }
     }
     
     private var extLabel: String {

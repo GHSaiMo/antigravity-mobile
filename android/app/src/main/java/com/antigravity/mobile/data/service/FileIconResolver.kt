@@ -108,14 +108,7 @@ object FileIconResolver {
     )
 
     val fullBleedSquareIcons: Set<String> = setOf(
-        "file_icon_wechat", "file_icon_cad_dwg", "file_icon_cad_dxf",
-        "file_icon_pkg_apk", "file_icon_pkg_ipa", "file_icon_pkg_mac",
-        "file_icon_pkg_win", "file_icon_pkg_linux", "file_icon_pkg_java",
-        "file_icon_pkg_plugin", "file_icon_disk_iso", "file_icon_archive",
-        "file_icon_doc_pdf", "file_icon_office_word", "file_icon_office_excel",
-        "file_icon_office_ppt", "file_icon_ebook", "file_icon_model_3d",
-        "file_icon_design", "file_icon_net_capture", "file_icon_cert_pub",
-        "file_icon_data_db", "file_icon_media_font"
+        "file_icon_wechat"
     )
 
     fun isFullBleedSquareIcon(iconName: String?): Boolean =
@@ -898,7 +891,27 @@ object FileIconResolver {
         "pcap" to FileTypeInfo("PCAP", Color(0xFF0891B2)),
         "pcapng" to FileTypeInfo("PCAPNG", Color(0xFF0891B2)),
         "har" to FileTypeInfo("HAR", Color(0xFF0891B2)),
-        "parquet" to FileTypeInfo("Parquet", Color(0xFF4338CA))
+        "parquet" to FileTypeInfo("Parquet", Color(0xFF4338CA)),
+        "db" to FileTypeInfo("Database", Color(0xFF4F46E5)),
+        "duckdb" to FileTypeInfo("DuckDB", Color(0xFF4F46E5)),
+        "fig" to FileTypeInfo("Figma", Color(0xFF6366F1)),
+        "sketch" to FileTypeInfo("Sketch", Color(0xFF6366F1)),
+        "psd" to FileTypeInfo("Photoshop", Color(0xFF6366F1)),
+        "ai" to FileTypeInfo("Illustrator", Color(0xFF6366F1)),
+        "stl" to FileTypeInfo("STL 3D", Color(0xFF06B6D4)),
+        "step" to FileTypeInfo("STEP 3D", Color(0xFF06B6D4)),
+        "stp" to FileTypeInfo("STEP 3D", Color(0xFF06B6D4)),
+        "obj" to FileTypeInfo("OBJ 3D", Color(0xFF06B6D4)),
+        "glb" to FileTypeInfo("GLB 3D", Color(0xFF06B6D4)),
+        "gltf" to FileTypeInfo("glTF 3D", Color(0xFF06B6D4)),
+        "fbx" to FileTypeInfo("FBX 3D", Color(0xFF06B6D4)),
+        "blend" to FileTypeInfo("Blender", Color(0xFF06B6D4)),
+        "3mf" to FileTypeInfo("3MF 3D", Color(0xFF06B6D4)),
+        "usdz" to FileTypeInfo("USDZ 3D", Color(0xFF06B6D4)),
+        "woff2" to FileTypeInfo("WOFF2 Font", Color(0xFF64748B)),
+        "woff" to FileTypeInfo("WOFF Font", Color(0xFF64748B)),
+        "ttf" to FileTypeInfo("TrueType Font", Color(0xFF64748B)),
+        "otf" to FileTypeInfo("OpenType Font", Color(0xFF64748B))
     )
 
     private val fileNames: Map<String, String> = mapOf(

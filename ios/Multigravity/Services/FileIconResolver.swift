@@ -3,14 +3,7 @@ import SwiftUI
 
 public enum FileIconResolver {
     public static let fullBleedSquareIcons: Set<String> = [
-        "file_icon_wechat", "file_icon_cad_dwg", "file_icon_cad_dxf",
-        "file_icon_pkg_apk", "file_icon_pkg_ipa", "file_icon_pkg_mac",
-        "file_icon_pkg_win", "file_icon_pkg_linux", "file_icon_pkg_java",
-        "file_icon_pkg_plugin", "file_icon_disk_iso", "file_icon_archive",
-        "file_icon_doc_pdf", "file_icon_office_word", "file_icon_office_excel",
-        "file_icon_office_ppt", "file_icon_ebook", "file_icon_model_3d",
-        "file_icon_design", "file_icon_net_capture", "file_icon_cert_pub",
-        "file_icon_data_db", "file_icon_media_font"
+        "file_icon_wechat"
     ]
 
     public static func isFullBleedSquareIcon(_ iconName: String?) -> Bool {
@@ -1785,7 +1778,27 @@ public enum FileIconResolver {
         "pcap": FileTypeInfo(displayName: "PCAP", color: hexColor(0x0891B2)),
         "pcapng": FileTypeInfo(displayName: "PCAPNG", color: hexColor(0x0891B2)),
         "har": FileTypeInfo(displayName: "HAR", color: hexColor(0x0891B2)),
-        "parquet": FileTypeInfo(displayName: "Parquet", color: hexColor(0x4338CA))
+        "parquet": FileTypeInfo(displayName: "Parquet", color: hexColor(0x4338CA)),
+        "db": FileTypeInfo(displayName: "Database", color: hexColor(0x4F46E5)),
+        "duckdb": FileTypeInfo(displayName: "DuckDB", color: hexColor(0x4F46E5)),
+        "fig": FileTypeInfo(displayName: "Figma", color: hexColor(0x6366F1)),
+        "sketch": FileTypeInfo(displayName: "Sketch", color: hexColor(0x6366F1)),
+        "psd": FileTypeInfo(displayName: "Photoshop", color: hexColor(0x6366F1)),
+        "ai": FileTypeInfo(displayName: "Illustrator", color: hexColor(0x6366F1)),
+        "stl": FileTypeInfo(displayName: "STL 3D", color: hexColor(0x06B6D4)),
+        "step": FileTypeInfo(displayName: "STEP 3D", color: hexColor(0x06B6D4)),
+        "stp": FileTypeInfo(displayName: "STEP 3D", color: hexColor(0x06B6D4)),
+        "obj": FileTypeInfo(displayName: "OBJ 3D", color: hexColor(0x06B6D4)),
+        "glb": FileTypeInfo(displayName: "GLB 3D", color: hexColor(0x06B6D4)),
+        "gltf": FileTypeInfo(displayName: "glTF 3D", color: hexColor(0x06B6D4)),
+        "fbx": FileTypeInfo(displayName: "FBX 3D", color: hexColor(0x06B6D4)),
+        "blend": FileTypeInfo(displayName: "Blender", color: hexColor(0x06B6D4)),
+        "3mf": FileTypeInfo(displayName: "3MF 3D", color: hexColor(0x06B6D4)),
+        "usdz": FileTypeInfo(displayName: "USDZ 3D", color: hexColor(0x06B6D4)),
+        "woff2": FileTypeInfo(displayName: "WOFF2 Font", color: hexColor(0x64748B)),
+        "woff": FileTypeInfo(displayName: "WOFF Font", color: hexColor(0x64748B)),
+        "ttf": FileTypeInfo(displayName: "TrueType Font", color: hexColor(0x64748B)),
+        "otf": FileTypeInfo(displayName: "OpenType Font", color: hexColor(0x64748B))
     ]
 }
 

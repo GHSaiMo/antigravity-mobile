@@ -710,6 +710,13 @@ html[dir="rtl"] [data-btw-action="return-parent"] .btw-btn-icon svg {
   white-space: nowrap;
 }
 
+.v233-attachment-file-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  display: block;
+}
+
 .v233-audio-player {
   width: 100%;
   margin-top: 8px;

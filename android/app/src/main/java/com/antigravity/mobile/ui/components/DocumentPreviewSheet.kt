@@ -2283,7 +2283,11 @@ private fun resolveUnpreviewablePresentation(ext: String, colors: AppColors): Un
         )
         else -> UnpreviewableFilePresentation(
             formatLabel = if (upper.isNotEmpty()) "%s 文件".loc(upper) else "文件".loc,
-            accentColor = colors.accentIndigo,
+            accentColor = if (lower.isNotEmpty()) {
+                com.antigravity.mobile.data.service.FileIconResolver.resolve("f.$lower").color
+            } else {
+                colors.accentIndigo
+            },
             caption = "手机端暂不支持直接预览此格式，可直接一键转发或用其他应用打开。".loc
         )
     }

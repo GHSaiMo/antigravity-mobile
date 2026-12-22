@@ -1,7 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="13.5" height="13.5">
-  <rect width="64" height="64" rx="14" fill="#C2410C"/>
-  <path d="M23.5 20.5C22 18 25 15.5 23.5 13M32.5 20.5C31 18 34 15.5 32.5 13" fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="round"/>
-  <path d="M16 25.5H40V36C40 42.6 34.6 48 28 48C21.4 48 16 42.6 16 36V25.5Z" fill="none" stroke="#FFFFFF" stroke-width="3.8" stroke-linejoin="round"/>
-  <path d="M40 28.5H45C47.8 28.5 50 30.7 50 33.5C50 36.3 47.8 38.5 45 38.5H39.8" fill="none" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round"/>
-  <path d="M15 53H43" stroke="#FFFFFF" stroke-width="3.8" stroke-linecap="round"/>
+<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M8.8 6.8C8 5.6 9.6 4.4 8.8 3.2M12.6 6.8C11.8 5.6 13.4 4.4 12.6 3.2" stroke="#EA580C" stroke-width="1.6" stroke-linecap="round"/>
+  <path d="M4.5 9.2H16V13.6C16 16.5 13.6 18.8 10.3 18.8C7 18.8 4.5 16.5 4.5 13.6V9.2Z" fill="#EA580C" fill-opacity="0.12" stroke="#EA580C" stroke-width="1.9" stroke-linejoin="round"/>
+  <path d="M16 10.5H18.2C19.6 10.5 20.6 11.5 20.6 12.9C20.6 14.3 19.6 15.3 18.2 15.3H15.8M4.5 21H17" stroke="#EA580C" stroke-width="1.8" stroke-linecap="round"/>
 </svg>
