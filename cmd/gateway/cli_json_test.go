@@ -110,6 +110,14 @@ func TestExtractGlobalCLIFlags(t *testing.T) {
 		if opts2.Lang != "en" || strings.Join(rem2, " ") != "cockpit status" {
 			t.Fatalf("got rem=%v opts.Lang=%q, want [cockpit status] en", rem2, opts2.Lang)
 		}
+
+		rem3, opts3, err := extractGlobalCLIFlags([]string{"cf", "status", "--lang", "en"})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if opts3.Lang != "en" || strings.Join(rem3, " ") != "cf status" {
+			t.Fatalf("got rem=%v opts.Lang=%q, want [cf status] en", rem3, opts3.Lang)
+		}
 	})
 }
 
