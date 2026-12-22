@@ -565,6 +565,51 @@ test("init.js does not duplicate unthrottled fetchCockpitQuotas on visibilitycha
     accounts: [],
   }, { fromBroadcast: true }), true);
   assert.equal(vm.runInContext("currentCockpitQuotas.current_account", sandbox), null);
+
+  // 4. Gateway restart resetting account_epoch (8 -> 2):
+  // - Overlapping/broadcast stale lower epoch without allowEpochReset is still rejected.
+  assert.equal(sandbox.applyCockpitQuotaSnapshot({
+    account_epoch: 2,
+    updated_at: 6000,
+    current_account: {
+      email: "restarted@example.com",
+      subscription_tier: "PRO",
+      gemini_5h: { remaining_percent: 88, reset_friendly: "4h 50m" },
+    },
+    accounts: [],
+  }, { fromBroadcast: true }), false);
+
+  // - Non-overlapping request after existing snapshot was applied (allowEpochReset: true)
+  //   must accept and re-baseline lastObservedCockpitEpoch to 2.
+  assert.equal(sandbox.applyCockpitQuotaSnapshot({
+    account_epoch: 2,
+    updated_at: 7000,
+    current_account: {
+      email: "restarted@example.com",
+      subscription_tier: "PRO",
+      gemini_5h: { remaining_percent: 88, reset_friendly: "4h 50m" },
+    },
+    accounts: [],
+  }, { allowEpochReset: true, fromBroadcast: true }), true);
+  assert.equal(vm.runInContext("currentCockpitQuotas.current_account.email", sandbox), "restarted@example.com");
+  assert.equal(vm.runInContext("lastObservedCockpitEpoch", sandbox), 2);
+
+  // - onGatewayAccountSwitched with a regressed epoch (e.g. hello_watermark after restart 2 -> 1)
+  //   must re-baseline lastObservedCockpitEpoch and currentCockpitQuotas.account_epoch immediately.
+  sandbox.window.onGatewayAccountSwitched({ epoch: 1, reason: "hello_watermark" }, { isLeader: false });
+  assert.equal(vm.runInContext("lastObservedCockpitEpoch", sandbox), 1);
+  assert.equal(vm.runInContext("currentCockpitQuotas.account_epoch", sandbox), 1);
+  assert.equal(sandbox.applyCockpitQuotaSnapshot({
+    account_epoch: 1,
+    updated_at: 8000,
+    current_account: {
+      email: "post-hello@example.com",
+      subscription_tier: "PRO",
+      gemini_5h: { remaining_percent: 95, reset_friendly: "4h 59m" },
+    },
+    accounts: [],
+  }, { fromBroadcast: true }), true);
+  assert.equal(vm.runInContext("currentCockpitQuotas.current_account.email", sandbox), "post-hello@example.com");
 });
 
 test("MgyBrowserAlerts clears OS notifications on tab focus, starts toast TTL once visible, pauses on hover, and clears on hashchange", () => {

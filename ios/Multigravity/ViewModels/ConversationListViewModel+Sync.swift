@@ -17,10 +17,11 @@ extension ConversationListViewModel {
             guard let self else { return }
             self.enqueueSummariesDelta(delta)
         }
-        eventsClient.onAccountSwitched = { [weak self] _ in
+        eventsClient.onAccountSwitched = { [weak self] event in
             guard let self else { return }
             Task { @MainActor in
                 let startEpoch = GatewayRuntimeState.shared.epoch
+                self.rebaselineQuotaEpochIfRegressed(to: event.epoch)
                 self.lastCompatRefresh = .distantPast
                 await self.fetchQuotas(force: true)
                 if let url = self.settings.serverURL, GatewayRuntimeState.shared.epoch == startEpoch {
@@ -43,9 +44,10 @@ extension ConversationListViewModel {
                 }
             }
         }
-        eventsClient.onQuotaChanged = { [weak self] _ in
+        eventsClient.onQuotaChanged = { [weak self] event in
             guard let self else { return }
             Task { @MainActor in
+                self.rebaselineQuotaEpochIfRegressed(to: event.epoch)
                 await self.fetchQuotas(force: true)
             }
         }
@@ -517,6 +519,7 @@ extension ConversationListViewModel {
         accountSwitchCompatTask = nil
         lastQuotaFetchTime = .distantPast
         lastEmptyQuotaFetchTime = .distantPast
+        quotaStateApplySeq = 0
         lastObservedAccountEmail = nil
         lastTokenHistoryFetchTime = .distantPast
         lastTokenHistorySessionKey = nil
@@ -1037,17 +1040,37 @@ extension ConversationListViewModel {
     }
     
     @MainActor
+    func rebaselineQuotaEpochIfRegressed(to incomingEpoch: Int64) {
+        guard incomingEpoch > 0 else { return }
+        let normalized = UInt64(incomingEpoch)
+        guard let existing = self.quotaResponse,
+              let existingEpoch = existing.accountEpoch,
+              normalized < existingEpoch else { return }
+        self.quotaResponse = existing.withAccountEpoch(normalized)
+        self.quotaStateApplySeq &+= 1
+    }
+
+    @MainActor
     @discardableResult
     func applyFetchedQuotaResponse(
         _ fetched: CockpitQuotaResponse,
         fetchedAt: Date = Date(),
-        baseURL: URL? = nil
+        baseURL: URL? = nil,
+        allowEpochReset: Bool = false
     ) -> CockpitQuotaResponse {
-        let outcome = CockpitQuotaResponse.mergeIncoming(existing: self.quotaResponse, incoming: fetched)
+        let previousEpoch = self.quotaResponse?.accountEpoch
+        let outcome = CockpitQuotaResponse.mergeIncoming(
+            existing: self.quotaResponse,
+            incoming: fetched,
+            allowEpochReset: allowEpochReset
+        )
         guard outcome.accepted else {
             return outcome.response
         }
         self.quotaResponse = outcome.response
+        if !outcome.preservedExistingCurrentAccount || outcome.response.accountEpoch != previousEpoch {
+            self.quotaStateApplySeq &+= 1
+        }
         if outcome.response.hasDisplayableCurrentAccountQuota && !outcome.preservedExistingCurrentAccount {
             self.lastQuotaFetchTime = fetchedAt
             self.lastEmptyQuotaFetchTime = .distantPast
@@ -1081,10 +1104,16 @@ extension ConversationListViewModel {
         }
         guard let url = settings.serverURL else { return }
         let startEpoch = GatewayRuntimeState.shared.epoch
+        let reqApplySeq = self.quotaStateApplySeq
         do {
             let fetched = try await apiClient.fetchCockpitQuotas(baseURL: url)
             guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
-            applyFetchedQuotaResponse(fetched, fetchedAt: Date(), baseURL: url)
+            applyFetchedQuotaResponse(
+                fetched,
+                fetchedAt: Date(),
+                baseURL: url,
+                allowEpochReset: reqApplySeq >= self.quotaStateApplySeq
+            )
         } catch {
             // Silently ignore quota fetch error to not disturb chat list
         }
@@ -1168,8 +1197,13 @@ extension ConversationListViewModel {
         guard let url = settings.serverURL else {
             throw APIError.invalidURL
         }
+        let reqApplySeq = self.quotaStateApplySeq
         let updated = try await apiClient.claimBankedQuotaReset(baseURL: url, resetId: resetId, requestId: requestId)
-        let applied = applyFetchedQuotaResponse(updated, baseURL: url)
+        let applied = applyFetchedQuotaResponse(
+            updated,
+            baseURL: url,
+            allowEpochReset: reqApplySeq >= self.quotaStateApplySeq
+        )
         Task {
             await ModelCatalogStore.shared.refresh(settings: settings, baseURL: url, force: true)
         }
@@ -1191,10 +1225,15 @@ extension ConversationListViewModel {
         let initialUpdatedAt = self.quotaResponse?.updatedAt ?? 0
         
         // 1. Trigger backup refresh on gateway (lazy respects 10-min cooldown; manual runs immediately)
+        let reqApplySeq = self.quotaStateApplySeq
         let directRes = try? await apiClient.refreshCockpitQuotas(baseURL: url, lazy: lazy)
         guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
         if let direct = directRes {
-            let applied = applyFetchedQuotaResponse(direct, baseURL: url)
+            let applied = applyFetchedQuotaResponse(
+                direct,
+                baseURL: url,
+                allowEpochReset: reqApplySeq >= self.quotaStateApplySeq
+            )
             // New gateways explicitly return refresh_status; stop immediately unless still in flight.
             if let status = applied.refreshStatus {
                 if status != "in_flight" {
@@ -1213,11 +1252,16 @@ extension ConversationListViewModel {
         while Date().timeIntervalSince(startTime) < maxPollSec {
             try await Task.sleep(nanoseconds: 1_500_000_000)
             guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
+            let pollApplySeq = self.quotaStateApplySeq
             if let res = try? await apiClient.fetchCockpitQuotas(baseURL: url) {
                 guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
                 if res.updatedAt > initialUpdatedAt &&
                     (res.hasDisplayableCurrentAccountQuota || self.quotaResponse?.hasDisplayableCurrentAccountQuota != true) {
-                    applyFetchedQuotaResponse(res, baseURL: url)
+                    applyFetchedQuotaResponse(
+                        res,
+                        baseURL: url,
+                        allowEpochReset: pollApplySeq >= self.quotaStateApplySeq
+                    )
                     return
                 }
             }
@@ -1225,9 +1269,14 @@ extension ConversationListViewModel {
         
         // Final fallback fetch
         guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
+        let fallbackApplySeq = self.quotaStateApplySeq
         if let res = try? await apiClient.fetchCockpitQuotas(baseURL: url) {
             guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
-            applyFetchedQuotaResponse(res, baseURL: url)
+            applyFetchedQuotaResponse(
+                res,
+                baseURL: url,
+                allowEpochReset: fallbackApplySeq >= self.quotaStateApplySeq
+            )
         }
     }
     

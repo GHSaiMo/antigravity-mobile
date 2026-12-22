@@ -69,8 +69,24 @@ function resolveAccountQuotaDisplay(acc, preferredKey) {
 
 let lastObservedCockpitEmail = "";
 let lastObservedCockpitEpoch = 0;
+let quotaStateApplySeq = 0;
 let lastCockpitQuotaFetchedAt = 0;
 let cockpitQuotaInFlight = null;
+
+function rebaselineCockpitEpochIfRegressed(incomingEpoch) {
+  const epoch = Number(incomingEpoch || 0) || 0;
+  if (epoch <= 0) return;
+  const existingEpoch = Number(currentCockpitQuotas?.account_epoch || 0) || 0;
+  if (lastObservedCockpitEpoch > 0 && epoch < lastObservedCockpitEpoch) {
+    lastObservedCockpitEpoch = epoch;
+  } else if (epoch > lastObservedCockpitEpoch) {
+    lastObservedCockpitEpoch = epoch;
+  }
+  if (currentCockpitQuotas && existingEpoch > 0 && epoch < existingEpoch) {
+    currentCockpitQuotas = { ...currentCockpitQuotas, account_epoch: epoch };
+    quotaStateApplySeq++;
+  }
+}
 
 function observeCockpitAccountChange(data) {
   const email = String(data?.current_account?.email || "").trim().toLowerCase();
@@ -86,19 +102,21 @@ function hasDisplayableQuotaAccount(acc) {
   return Boolean(acc && resolveAccountQuotaDisplay(acc, "auto"));
 }
 
-function mergeCockpitQuotaSnapshot(existing, incoming, knownEpoch = 0) {
+function mergeCockpitQuotaSnapshot(existing, incoming, knownEpoch = 0, opts = {}) {
   if (!incoming || typeof incoming !== "object") {
     return { snapshot: existing, accepted: false, preservedCurrentAccount: false };
   }
+  const allowEpochReset = Boolean(opts.allowEpochReset);
   const existingEpoch = Number(existing?.account_epoch || 0) || 0;
   const incomingEpoch = Number(incoming.account_epoch || 0) || 0;
-  if (incomingEpoch > 0 && existingEpoch > 0 && incomingEpoch < existingEpoch) {
+  const isEpochRegression = incomingEpoch > 0 && existingEpoch > 0 && incomingEpoch < existingEpoch;
+  if (isEpochRegression && !allowEpochReset) {
     return { snapshot: existing, accepted: false, preservedCurrentAccount: false };
   }
   if (hasDisplayableQuotaAccount(incoming.current_account)) {
     return { snapshot: incoming, accepted: true, preservedCurrentAccount: false };
   }
-  const effectiveEpoch = incomingEpoch > 0 ? incomingEpoch : Number(knownEpoch || 0) || 0;
+  const effectiveEpoch = incomingEpoch > 0 ? incomingEpoch : (allowEpochReset ? 0 : (Number(knownEpoch || 0) || 0));
   const isNewerEpoch = existingEpoch > 0 && effectiveEpoch > existingEpoch;
   if (existing && hasDisplayableQuotaAccount(existing.current_account) && !isNewerEpoch) {
     const incomingAccounts = Array.isArray(incoming.accounts) ? incoming.accounts : [];
@@ -117,16 +135,27 @@ function mergeCockpitQuotaSnapshot(existing, incoming, knownEpoch = 0) {
 
 function applyCockpitQuotaSnapshot(data, opts = {}) {
   if (!data || typeof data !== "object") return false;
+  const allowEpochReset = Boolean(opts.allowEpochReset);
   const incomingEpoch = Number(data.account_epoch || 0) || 0;
-  if (incomingEpoch > 0 && lastObservedCockpitEpoch > 0 && incomingEpoch < lastObservedCockpitEpoch) {
+  if (incomingEpoch > 0 && lastObservedCockpitEpoch > 0 && incomingEpoch < lastObservedCockpitEpoch && !allowEpochReset) {
     return false;
   }
-  const outcome = mergeCockpitQuotaSnapshot(currentCockpitQuotas, data, lastObservedCockpitEpoch);
+  const prevEpoch = Number(currentCockpitQuotas?.account_epoch || 0) || 0;
+  const outcome = mergeCockpitQuotaSnapshot(
+    currentCockpitQuotas,
+    data,
+    allowEpochReset ? incomingEpoch : lastObservedCockpitEpoch,
+    { allowEpochReset }
+  );
   if (!outcome.accepted) return false;
-  if (incomingEpoch > lastObservedCockpitEpoch) {
+  if (incomingEpoch > 0 && (incomingEpoch > lastObservedCockpitEpoch || allowEpochReset)) {
     lastObservedCockpitEpoch = incomingEpoch;
   }
   const effectiveData = outcome.snapshot;
+  const nextEpoch = Number(effectiveData?.account_epoch || 0) || 0;
+  if (!outcome.preservedCurrentAccount || nextEpoch !== prevEpoch) {
+    quotaStateApplySeq++;
+  }
   lastCockpitQuotaFetchedAt = Date.now();
   currentCockpitQuotas = effectiveData;
   if (!outcome.preservedCurrentAccount) {
@@ -158,10 +187,7 @@ function scheduleFollowerQuotaFallback() {
 let _accountSwitchCompatTimer = null;
 
 window.onGatewayAccountSwitched = function onGatewayAccountSwitched(account, opts = {}) {
-  const incomingEpoch = Number(account?.epoch || 0) || 0;
-  if (incomingEpoch > lastObservedCockpitEpoch) {
-    lastObservedCockpitEpoch = incomingEpoch;
-  }
+  rebaselineCockpitEpochIfRegressed(account?.epoch);
   if (typeof loadModelCatalog === "function") {
     loadModelCatalog(true);
   }
@@ -181,10 +207,7 @@ window.onGatewayAccountSwitched = function onGatewayAccountSwitched(account, opt
 };
 
 window.onGatewayQuotaChanged = function onGatewayQuotaChanged(account, opts = {}) {
-  const incomingEpoch = Number(account?.epoch || 0) || 0;
-  if (incomingEpoch > lastObservedCockpitEpoch) {
-    lastObservedCockpitEpoch = incomingEpoch;
-  }
+  rebaselineCockpitEpochIfRegressed(account?.epoch);
   if (opts.isLeader === false) {
     scheduleFollowerQuotaFallback();
   } else {
@@ -199,12 +222,13 @@ async function triggerLazyBackupRefresh() {
   isLazyQuotaRefreshing = true;
   const initialUpdatedAt = currentCockpitQuotas?.updated_at || 0;
   try {
+    const reqApplySeq = quotaStateApplySeq;
     const refreshResp = await fetch("/api/v1/cockpit/refresh?mode=lazy", { method: "POST" }).catch(() => null);
     if (!refreshResp || !refreshResp.ok) return;
     const directData = await refreshResp.json().catch(() => null);
     if (!directData) return;
 
-    applyCockpitQuotaSnapshot(directData);
+    applyCockpitQuotaSnapshot(directData, { allowEpochReset: reqApplySeq >= quotaStateApplySeq });
 
     // Only poll briefly when gateway reports background backup refresh is still running.
     if (directData.refresh_status !== "in_flight") {
@@ -216,11 +240,12 @@ async function triggerLazyBackupRefresh() {
       const sheet = document.getElementById("sheet-quota");
       if (!sheet || sheet.classList.contains("hidden")) break;
       await new Promise((r) => setTimeout(r, 2500));
+      const pollApplySeq = quotaStateApplySeq;
       const pResp = await fetch("/api/v1/cockpit/quotas").catch(() => null);
       if (pResp && pResp.ok) {
         const pData = await pResp.json().catch(() => null);
         if (pData && pData.updated_at > Math.max(initialUpdatedAt, directData.updated_at || 0)) {
-          applyCockpitQuotaSnapshot(pData);
+          applyCockpitQuotaSnapshot(pData, { allowEpochReset: pollApplySeq >= quotaStateApplySeq });
           return;
         }
       }
@@ -246,11 +271,12 @@ async function fetchCockpitQuotas(isManual = false) {
     try {
       if (isManual) {
         const initialUpdatedAt = currentCockpitQuotas?.updated_at || 0;
+        const reqApplySeq = quotaStateApplySeq;
         const refreshResp = await fetch("/api/v1/cockpit/refresh?mode=manual", { method: "POST" }).catch(() => null);
         if (refreshResp && refreshResp.ok) {
           const directData = await refreshResp.json().catch(() => null);
           if (directData) {
-            applyCockpitQuotaSnapshot(directData);
+            applyCockpitQuotaSnapshot(directData, { allowEpochReset: reqApplySeq >= quotaStateApplySeq });
             if (directData.refresh_status && directData.refresh_status !== "in_flight") {
               return;
             }
@@ -263,20 +289,22 @@ async function fetchCockpitQuotas(isManual = false) {
         const startTime = Date.now();
         while (Date.now() - startTime < 20000) {
           await new Promise((r) => setTimeout(r, 1500));
+          const pollApplySeq = quotaStateApplySeq;
           const pResp = await fetch("/api/v1/cockpit/quotas").catch(() => null);
           if (pResp && pResp.ok) {
             const pData = await pResp.json().catch(() => null);
             if (pData && pData.updated_at > initialUpdatedAt) {
-              applyCockpitQuotaSnapshot(pData);
+              applyCockpitQuotaSnapshot(pData, { allowEpochReset: pollApplySeq >= quotaStateApplySeq });
               return;
             }
           }
         }
       }
+      const fetchApplySeq = quotaStateApplySeq;
       const resp = await fetch("/api/v1/cockpit/quotas");
       if (!resp.ok) throw new Error("HTTP " + resp.status);
       const data = await resp.json();
-      applyCockpitQuotaSnapshot(data);
+      applyCockpitQuotaSnapshot(data, { allowEpochReset: fetchApplySeq >= quotaStateApplySeq });
     } catch (err) {
       console.warn("[CockpitQuota] Failed to fetch quotas:", err);
       const statusDesc = document.getElementById("quota-status-desc");

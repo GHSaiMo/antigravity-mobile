@@ -1096,6 +1096,7 @@ public final class ConversationListViewModel {
     @ObservationIgnored var _cachedDerivedListSnapshot: (key: DerivedListSnapshotKey, snapshot: DerivedListSnapshot)? = nil
     var lastQuotaFetchTime: Date = .distantPast
     @ObservationIgnored var lastEmptyQuotaFetchTime: Date = .distantPast
+    @ObservationIgnored var quotaStateApplySeq: UInt64 = 0
     var lastObservedAccountEmail: String? = nil
     let quotaRefreshInterval: TimeInterval = 300 // 5 minutes
     let quotaEmptyRetryInterval: TimeInterval = 10 // short retry cooldown after transient empty quota responses

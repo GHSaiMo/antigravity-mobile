@@ -16,6 +16,8 @@ enum CockpitQuotaStabilityTests {
         testMergePreservesExistingCurrentAccountOnSameEpochBucketless()
         testMergeClearsExistingCurrentAccountOnNewerEpochSignOutOrSwitch()
         testMergeDiscardsOlderEpochSnapshot()
+        testMergeAcceptsLowerEpochWhenAllowEpochResetAfterGatewayRestart()
+        testMergeRebaselinesEpochWhilePreservingQuotaOnRestartTransientEmpty()
         testMergePreservesExistingWhenGatewayOmitsAccountEpoch()
         testMergeAcceptsFreshValidSnapshot()
         testThrottleDoesNotLockOutFor300sAfterEmptyResponse()
@@ -161,6 +163,79 @@ enum CockpitQuotaStabilityTests {
         let outcome = CockpitQuotaResponse.mergeIncoming(existing: existing, incoming: staleOlder)
         precondition(!outcome.accepted)
         precondition(outcome.response.currentAccount?.email == "new@example.com")
+    }
+
+    private static func testMergeAcceptsLowerEpochWhenAllowEpochResetAfterGatewayRestart() {
+        let existing = CockpitQuotaResponse(
+            currentAccount: makeAccount(email: "old@example.com", gemini5hPct: 100),
+            accounts: [],
+            updatedAt: 1000,
+            accountEpoch: 5
+        )
+        let postRestart = CockpitQuotaResponse(
+            currentAccount: makeAccount(email: "new@example.com", gemini5hPct: 64.9),
+            accounts: [],
+            updatedAt: 9000,
+            refreshStatus: "no_backups",
+            accountEpoch: 2
+        )
+
+        // Overlapping concurrent request (allowEpochReset: false) is still rejected.
+        let rejected = CockpitQuotaResponse.mergeIncoming(existing: existing, incoming: postRestart)
+        precondition(!rejected.accepted)
+        precondition(rejected.response.currentAccount?.email == "old@example.com")
+
+        // Non-overlapping request started after existing was applied (allowEpochReset: true)
+        // proves gateway restarted and must re-baseline epoch & apply fresh account quota.
+        let accepted = CockpitQuotaResponse.mergeIncoming(
+            existing: existing,
+            incoming: postRestart,
+            allowEpochReset: true
+        )
+        precondition(accepted.accepted)
+        precondition(!accepted.preservedExistingCurrentAccount)
+        precondition(accepted.response.currentAccount?.email == "new@example.com")
+        precondition(accepted.response.accountEpoch == 2)
+        precondition(accepted.response.updatedAt == 9000)
+        precondition(accepted.response.refreshStatus == "no_backups")
+    }
+
+    private static func testMergeRebaselinesEpochWhilePreservingQuotaOnRestartTransientEmpty() {
+        let existing = CockpitQuotaResponse(
+            currentAccount: makeAccount(email: "user@example.com", gemini5hPct: 74),
+            accounts: [],
+            updatedAt: 1000,
+            accountEpoch: 5
+        )
+        let restartEmpty = CockpitQuotaResponse(
+            currentAccount: nil,
+            accounts: [],
+            updatedAt: 5000,
+            accountEpoch: 1
+        )
+
+        let rebaselined = CockpitQuotaResponse.mergeIncoming(
+            existing: existing,
+            incoming: restartEmpty,
+            allowEpochReset: true
+        )
+        precondition(rebaselined.accepted)
+        precondition(rebaselined.preservedExistingCurrentAccount)
+        precondition(rebaselined.response.currentAccount?.email == "user@example.com")
+        precondition(rebaselined.response.accountEpoch == 1)
+
+        // Subsequent response at new gateway epoch 1 is now accepted even without allowEpochReset.
+        let recovered = CockpitQuotaResponse(
+            currentAccount: makeAccount(email: "recovered@example.com", gemini5hPct: 82),
+            accounts: [],
+            updatedAt: 6000,
+            accountEpoch: 1
+        )
+        let next = CockpitQuotaResponse.mergeIncoming(existing: rebaselined.response, incoming: recovered)
+        precondition(next.accepted)
+        precondition(!next.preservedExistingCurrentAccount)
+        precondition(next.response.currentAccount?.email == "recovered@example.com")
+        precondition(next.response.accountEpoch == 1)
     }
 
     private static func testMergePreservesExistingWhenGatewayOmitsAccountEpoch() {

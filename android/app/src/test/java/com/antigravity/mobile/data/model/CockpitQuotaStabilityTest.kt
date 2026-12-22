@@ -141,6 +141,64 @@ class CockpitQuotaStabilityTest {
     }
 
     @Test
+    fun mergeIncomingAcceptsLowerEpochAfterGatewayRestartWhenAllowEpochResetIsTrue() {
+        val existing = CockpitQuotaResponse(
+            currentAccount = makeAccount(email = "old@example.com", gemini5hPct = 100.0),
+            updatedAt = 1000L,
+            accountEpoch = 5L
+        )
+        val postRestart = CockpitQuotaResponse(
+            currentAccount = makeAccount(email = "new@example.com", gemini5hPct = 64.9),
+            updatedAt = 9000L,
+            refreshStatus = "no_backups",
+            accountEpoch = 2L
+        )
+
+        val rejected = CockpitQuotaResponse.mergeIncoming(existing, postRestart, allowEpochReset = false)
+        assertFalse(rejected.accepted)
+        assertEquals("old@example.com", rejected.response.currentAccount?.email)
+
+        val accepted = CockpitQuotaResponse.mergeIncoming(existing, postRestart, allowEpochReset = true)
+        assertTrue(accepted.accepted)
+        assertFalse(accepted.preservedExistingCurrentAccount)
+        assertEquals("new@example.com", accepted.response.currentAccount?.email)
+        assertEquals(2L, accepted.response.accountEpoch)
+        assertEquals(9000L, accepted.response.updatedAt)
+        assertEquals("no_backups", accepted.response.refreshStatus)
+    }
+
+    @Test
+    fun mergeIncomingRebaselinesEpochWhilePreservingQuotaOnRestartTransientEmpty() {
+        val existing = CockpitQuotaResponse(
+            currentAccount = makeAccount(email = "user@example.com", gemini5hPct = 74.0),
+            updatedAt = 1000L,
+            accountEpoch = 5L
+        )
+        val restartEmpty = CockpitQuotaResponse(
+            currentAccount = null,
+            updatedAt = 5000L,
+            accountEpoch = 1L
+        )
+
+        val rebaselined = CockpitQuotaResponse.mergeIncoming(existing, restartEmpty, allowEpochReset = true)
+        assertTrue(rebaselined.accepted)
+        assertTrue(rebaselined.preservedExistingCurrentAccount)
+        assertEquals("user@example.com", rebaselined.response.currentAccount?.email)
+        assertEquals(1L, rebaselined.response.accountEpoch)
+
+        val recovered = CockpitQuotaResponse(
+            currentAccount = makeAccount(email = "recovered@example.com", gemini5hPct = 82.0),
+            updatedAt = 6000L,
+            accountEpoch = 1L
+        )
+        val next = CockpitQuotaResponse.mergeIncoming(rebaselined.response, recovered)
+        assertTrue(next.accepted)
+        assertFalse(next.preservedExistingCurrentAccount)
+        assertEquals("recovered@example.com", next.response.currentAccount?.email)
+        assertEquals(1L, next.response.accountEpoch)
+    }
+
+    @Test
     fun mergeIncomingPreservesExistingWhenLegacyGatewayOmitsAccountEpoch() {
         val existing = CockpitQuotaResponse(
             currentAccount = makeAccount(gemini5hPct = 74.0),

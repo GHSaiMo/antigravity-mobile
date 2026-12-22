@@ -264,12 +264,14 @@ internal fun ConversationListViewModel.startAutoRefreshImpl() {
         }
     }
     accountSwitchJob = viewModelScope.launch {
-        eventsClient.accountSwitches.collect {
+        eventsClient.accountSwitches.collect { ev ->
+            rebaselineQuotaEpochIfRegressed(ev.epoch)
             schedulePostAccountSwitchReload(com.antigravity.mobile.data.model.GatewayRuntimeState.epoch)
         }
     }
     quotaChangedJob = viewModelScope.launch {
-        eventsClient.quotaChanges.collect {
+        eventsClient.quotaChanges.collect { ev ->
+            rebaselineQuotaEpochIfRegressed(ev.epoch)
             loadQuotas()
         }
     }
@@ -636,9 +638,10 @@ internal suspend fun ConversationListViewModel.refreshConversationsFromServer() 
     }
     // Self-heal home quota bar if initial startup fetch failed or returned an empty transient snapshot.
     if (_quotaData.value?.hasDisplayableCurrentAccountQuota != true) {
+        val reqApplySeq = quotaStateApplySeq
         apiClient.fetchCockpitQuotas().onSuccess {
             if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
-                applyIncomingQuotaResponse(it)
+                applyIncomingQuotaResponse(it, allowEpochReset = reqApplySeq >= quotaStateApplySeq)
             }
         }
     }
@@ -732,6 +735,7 @@ internal fun ConversationListViewModel.resetForGatewaySwitchImpl() {
     _workspaceTotalCount.value = 0
     _hiddenPendingApprovalCount.value = 0
     _quotaData.value = null
+    quotaStateApplySeq = 0L
     _tokenHistory.value = null
     com.antigravity.mobile.data.model.TokenHistoryCache.history.value = null
     _isLoadingTokenHistory.value = false
@@ -1033,9 +1037,10 @@ internal suspend fun ConversationListViewModel.loadInitialDataImpl(): Boolean {
                 _uiState.value = ConversationListUiState.Success(emptyList())
             }
         }
+        val initialQuotaApplySeq = quotaStateApplySeq
         apiClient.fetchCockpitQuotas().onSuccess {
             if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
-                applyIncomingQuotaResponse(it)
+                applyIncomingQuotaResponse(it, allowEpochReset = initialQuotaApplySeq >= quotaStateApplySeq)
             }
         }
         apiClient.fetchProjects().onSuccess { list ->
@@ -1127,6 +1132,7 @@ internal fun ConversationListViewModel.refreshImpl(onComplete: (() -> Unit)? = n
             if (convResult.isSuccess) {
                 viewModelScope.launch {
                     val quotaAttemptBase = apiClient.currentBaseUrl
+                    val reqApplySeq = quotaStateApplySeq
                     val firstQuota = apiClient.fetchCockpitQuotas()
                     if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
                     val quotaResult = if (firstQuota.isFailure && probeAndDetectRouteChange(quotaAttemptBase)) {
@@ -1137,7 +1143,7 @@ internal fun ConversationListViewModel.refreshImpl(onComplete: (() -> Unit)? = n
                     }
                     if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
                     quotaResult.onSuccess {
-                        applyIncomingQuotaResponse(it)
+                        applyIncomingQuotaResponse(it, allowEpochReset = reqApplySeq >= quotaStateApplySeq)
                     }
                 }
                 viewModelScope.launch {
@@ -1220,15 +1226,31 @@ internal fun ConversationListViewModel.loadConversationsImpl(force: Boolean = fa
     }
 }
 
+internal fun ConversationListViewModel.rebaselineQuotaEpochIfRegressed(incomingEpoch: Long) {
+    if (incomingEpoch <= 0L) return
+    val existing = _quotaData.value ?: return
+    val existingEpoch = existing.accountEpoch ?: 0L
+    if (existingEpoch > 0L && incomingEpoch < existingEpoch) {
+        _quotaData.value = existing.copy(accountEpoch = incomingEpoch)
+        quotaStateApplySeq++
+    }
+}
+
 internal fun ConversationListViewModel.applyIncomingQuotaResponse(
-    incoming: CockpitQuotaResponse
+    incoming: CockpitQuotaResponse,
+    allowEpochReset: Boolean = false
 ): CockpitQuotaResponse {
+    val previousEpoch = _quotaData.value?.accountEpoch
     val outcome = CockpitQuotaResponse.mergeIncoming(
         existing = _quotaData.value,
-        incoming = incoming
+        incoming = incoming,
+        allowEpochReset = allowEpochReset
     )
     if (outcome.accepted) {
         _quotaData.value = outcome.response
+        if (!outcome.preservedExistingCurrentAccount || outcome.response.accountEpoch != previousEpoch) {
+            quotaStateApplySeq++
+        }
     }
     return outcome.response
 }
@@ -1238,6 +1260,7 @@ internal fun ConversationListViewModel.loadQuotasImpl() {
     quotaFetchJob?.cancel()
     quotaFetchJob = viewModelScope.launch {
         val attemptedBase = apiClient.currentBaseUrl
+        val reqApplySeq = quotaStateApplySeq
         val firstResult = apiClient.fetchCockpitQuotas()
         if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
         val result = if (firstResult.isFailure && probeAndDetectRouteChange(attemptedBase)) {
@@ -1248,7 +1271,7 @@ internal fun ConversationListViewModel.loadQuotasImpl() {
         }
         if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
         result.onSuccess {
-            applyIncomingQuotaResponse(it)
+            applyIncomingQuotaResponse(it, allowEpochReset = reqApplySeq >= quotaStateApplySeq)
         }
     }
 }
@@ -1284,6 +1307,7 @@ internal fun ConversationListViewModel.refreshQuotasImpl(lazy: Boolean = false) 
     viewModelScope.launch {
         try {
             val attemptedBase = apiClient.currentBaseUrl
+            val reqApplySeq = quotaStateApplySeq
             val firstResult = apiClient.refreshCockpitQuotas(lazy = lazy)
             val result = if (firstResult.isFailure && probeAndDetectRouteChange(attemptedBase)) {
                 apiClient.refreshCockpitQuotas(lazy = lazy)
@@ -1292,7 +1316,7 @@ internal fun ConversationListViewModel.refreshQuotasImpl(lazy: Boolean = false) 
             }
             if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
             val resp = result.getOrNull() ?: return@launch
-            val applied = applyIncomingQuotaResponse(resp)
+            val applied = applyIncomingQuotaResponse(resp, allowEpochReset = reqApplySeq >= quotaStateApplySeq)
 
             // Only poll briefly when gateway explicitly indicates background backup refresh is still running.
             if (applied.refreshStatus == "in_flight") {
@@ -1301,8 +1325,9 @@ internal fun ConversationListViewModel.refreshQuotasImpl(lazy: Boolean = false) 
                 while (System.currentTimeMillis() < deadline) {
                     kotlinx.coroutines.delay(2_000L)
                     if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
+                    val pollApplySeq = quotaStateApplySeq
                     val polled = apiClient.fetchCockpitQuotas().getOrNull() ?: continue
-                    val mergedPolled = applyIncomingQuotaResponse(polled)
+                    val mergedPolled = applyIncomingQuotaResponse(polled, allowEpochReset = pollApplySeq >= quotaStateApplySeq)
                     if (polled.updatedAt > baseline &&
                         (polled.hasDisplayableCurrentAccountQuota || !mergedPolled.hasDisplayableCurrentAccountQuota)
                     ) {
@@ -1408,10 +1433,11 @@ internal suspend fun ConversationListViewModel.claimBankedQuotaResetImpl(
     requestId: String
 ): Result<CockpitQuotaResponse> {
     val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+    val reqApplySeq = quotaStateApplySeq
     val result = apiClient.claimBankedQuotaReset(resetId, requestId)
     return result.map { updated ->
         if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
-            val applied = applyIncomingQuotaResponse(updated)
+            val applied = applyIncomingQuotaResponse(updated, allowEpochReset = reqApplySeq >= quotaStateApplySeq)
             viewModelScope.launch { loadModelCatalog(force = true) }
             applied
         } else {

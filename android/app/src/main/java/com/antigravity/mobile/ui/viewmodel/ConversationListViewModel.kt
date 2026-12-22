@@ -312,6 +312,7 @@ class ConversationListViewModel(
 
     internal val _quotaData = MutableStateFlow<CockpitQuotaResponse?>(null)
     val quotaData: StateFlow<CockpitQuotaResponse?> = _quotaData.asStateFlow()
+    internal var quotaStateApplySeq: Long = 0L
 
     internal val _isRefreshingQuota = MutableStateFlow(false)
     val isRefreshingQuota: StateFlow<Boolean> = _isRefreshingQuota.asStateFlow()

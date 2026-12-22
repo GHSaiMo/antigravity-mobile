@@ -1368,8 +1368,19 @@ var (
 	quotaCacheTTL       = 3 * time.Second
 )
 
+func initialAccountEpoch(now time.Time) uint64 {
+	ms := now.UnixMilli()
+	if ms < 1 {
+		return 1
+	}
+	return uint64(ms)
+}
+
 func init() {
-	accountEpoch.Store(1)
+	// Seed accountEpoch from current Unix milliseconds (safe within JS Number.MAX_SAFE_INTEGER)
+	// so every gateway restart starts strictly ahead of prior process lifetimes and never causes
+	// long-lived clients to reject fresh snapshots as older out-of-order epochs.
+	accountEpoch.Store(initialAccountEpoch(time.Now()))
 	quotaCacheGen.Store(1)
 }
 

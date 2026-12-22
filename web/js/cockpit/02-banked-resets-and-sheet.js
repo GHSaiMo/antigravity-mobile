@@ -379,10 +379,14 @@ function openBankedResetConfirmModal(acc, items) {
         scope: scopeLabel,
       });
       overlay.remove();
-      currentCockpitQuotas = data;
-      window.MgyEventsBus?.broadcastAux?.("quota_snapshot", data);
-      renderQuotaStatusBar(data);
-      renderQuotaSheet(data);
+      if (typeof applyCockpitQuotaSnapshot === "function") {
+        applyCockpitQuotaSnapshot(data, { allowEpochReset: true });
+      } else {
+        currentCockpitQuotas = data;
+        window.MgyEventsBus?.broadcastAux?.("quota_snapshot", data);
+        renderQuotaStatusBar(data);
+        renderQuotaSheet(data);
+      }
       if (typeof loadModelCatalog === "function") {
         loadModelCatalog(true).catch(() => {});
       }

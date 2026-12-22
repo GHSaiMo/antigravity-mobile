@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/auth"
+	"antigravity-mobile/internal/cockpit"
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/localtls"
 	"antigravity-mobile/internal/updater"
@@ -586,6 +587,8 @@ func NewProxy(insp inspector.UpstreamDiscoverer) *Proxy {
 		queueStopCh:          make(chan struct{}),
 	}
 	p.events.rev = uint64(time.Now().UnixNano()&0xfffffff) + 1
+	p.events.accountEpoch = cockpit.CurrentAccountEpoch()
+	p.events.syncedCockpitEpoch = true
 	if scoped, ok := insp.(interface{ TargetScope() inspector.TargetScope }); ok {
 		p.dataDirScope = scoped.TargetScope()
 	}

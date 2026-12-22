@@ -13,6 +13,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"antigravity-mobile/internal/cockpit"
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/testutil"
 )
@@ -485,5 +486,42 @@ func TestGatewayStatusSummary_WaitingSubagentDismissedErrorAndBtwExclusion(t *te
 	}
 	if sum.ErrorCount != 0 {
 		t.Fatalf("expected ErrorCount=0 because c-err-dismissed was dismissed, got %d", sum.ErrorCount)
+	}
+}
+
+func TestNewProxyHelloEmitsCurrentAccountEpochBeforeAnySwitch(t *testing.T) {
+	testutil.TempHome(t)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	insp := inspector.NewInspector(10 * time.Second)
+	p := NewProxy(insp)
+
+	wantBase := cockpit.CurrentAccountEpoch()
+	gw := httptest.NewServer(http.HandlerFunc(p.HandleEvents))
+	defer gw.Close()
+
+	readHello := func() eventsFrame {
+		t.Helper()
+		conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(gw.URL, "http"), nil)
+		if err != nil {
+			t.Fatalf("dial hello: %v", err)
+		}
+		defer conn.Close()
+		_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+		var hello eventsFrame
+		if err := conn.ReadJSON(&hello); err != nil {
+			t.Fatalf("read hello: %v", err)
+		}
+		return hello
+	}
+
+	first := readHello()
+	if first.Type != "hello" || first.AccountEpoch != wantBase {
+		t.Fatalf("expected initial hello accountEpoch=%d before any switch, got %+v", wantBase, first)
+	}
+
+	bumped := cockpit.BumpAccountEpoch()
+	second := readHello()
+	if second.Type != "hello" || second.AccountEpoch != bumped {
+		t.Fatalf("expected hello accountEpoch=%d after BumpAccountEpoch, got %+v", bumped, second)
 	}
 }

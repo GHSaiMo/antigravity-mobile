@@ -507,19 +507,24 @@ data class CockpitQuotaResponse(
     companion object {
         /**
          * Merges an incoming quota snapshot against the currently displayed one:
-         * - Drops out-of-order snapshots from an older account epoch.
+         * - Drops overlapping out-of-order snapshots from an older account epoch unless
+         *   [allowEpochReset] is true (the request started strictly after [existing] was already
+         *   applied, so a smaller epoch proves the gateway restarted and reset its counter).
          * - Preserves existing displayable currentAccount when the incoming snapshot has nil/empty
-         *   currentAccount under the same epoch (transient upstream language server blip).
+         *   currentAccount under the same epoch (or transiently after a gateway restart) while
+         *   re-baselining [accountEpoch] to the incoming value.
          * - Allows clearing stale prior-account data when accountEpoch advances (switch or sign-out).
          */
         fun mergeIncoming(
             existing: CockpitQuotaResponse?,
-            incoming: CockpitQuotaResponse
+            incoming: CockpitQuotaResponse,
+            allowEpochReset: Boolean = false
         ): MergeOutcome {
             val existingEpoch = existing?.accountEpoch ?: 0L
             val incomingEpoch = incoming.accountEpoch ?: 0L
+            val isEpochRegression = existingEpoch > 0L && incomingEpoch > 0L && incomingEpoch < existingEpoch
 
-            if (existing != null && existingEpoch > 0L && incomingEpoch > 0L && incomingEpoch < existingEpoch) {
+            if (existing != null && isEpochRegression && !allowEpochReset) {
                 return MergeOutcome(
                     response = existing,
                     accepted = false,

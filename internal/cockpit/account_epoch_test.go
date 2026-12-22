@@ -65,3 +65,26 @@ func TestQA5_AccountEpochPreventsSwitchRacePoisoningAndExposesIsStale(t *testing
 		t.Fatalf("expected JSON to include is_stale=true, got %s", string(raw))
 	}
 }
+
+func TestAccountEpochInitialSeedMonotonicAcrossRestarts(t *testing.T) {
+	const jsMaxSafeInt uint64 = 9_007_199_254_740_991
+
+	cur := CurrentAccountEpoch()
+	if cur < 1_000_000_000_000 {
+		t.Fatalf("expected startup accountEpoch to be seeded from unix ms (>=1e12), got %d", cur)
+	}
+	if cur >= jsMaxSafeInt {
+		t.Fatalf("accountEpoch %d exceeds JS Number.MAX_SAFE_INTEGER", cur)
+	}
+
+	t1 := time.Date(2026, 12, 22, 9, 46, 25, 0, time.UTC)
+	t2 := time.Date(2026, 12, 22, 9, 47, 5, 0, time.UTC)
+	e1 := initialAccountEpoch(t1)
+	e2 := initialAccountEpoch(t2)
+	if e2 <= e1 {
+		t.Fatalf("expected restart seed at %v (%d) to exceed earlier boot (%d)", t2, e2, e1)
+	}
+	if clamped := initialAccountEpoch(time.Unix(-10, 0)); clamped != 1 {
+		t.Fatalf("expected pre-1970 clock to clamp to 1, got %d", clamped)
+	}
+}

@@ -65,19 +65,38 @@ public struct CockpitQuotaResponse: Codable, Sendable {
         public let preservedExistingCurrentAccount: Bool
     }
 
+    public func withAccountEpoch(_ newEpoch: UInt64) -> CockpitQuotaResponse {
+        CockpitQuotaResponse(
+            currentAccount: currentAccount,
+            accounts: accounts,
+            updatedAt: updatedAt,
+            source: source,
+            cockpitInstalled: cockpitInstalled,
+            cockpitHint: cockpitHint,
+            refreshStatus: refreshStatus,
+            cooldownRemainingSec: cooldownRemainingSec,
+            accountEpoch: newEpoch
+        )
+    }
+
     /// Merges an incoming `/api/v1/cockpit/quotas` (or `/refresh`) snapshot against the currently displayed one.
-    /// - Drops out-of-order responses from an older `accountEpoch`.
-    /// - When the incoming response has no displayable `currentAccount` under the same epoch (e.g. transient
-    ///   upstream language server timeout), preserves `existing.currentAccount` so the top quota bar does not blink out.
+    /// - Drops overlapping out-of-order responses from an older `accountEpoch` unless `allowEpochReset` is true
+    ///   (indicating the request was initiated strictly after `existing` was already applied, so a smaller
+    ///   `accountEpoch` proves the gateway restarted and reset its counter).
+    /// - When the incoming response has no displayable `currentAccount` under the same epoch (or transiently after
+    ///   a gateway restart), preserves `existing.currentAccount` so the top quota bar does not blink out while
+    ///   updating `accountEpoch` to the incoming baseline.
     /// - When `accountEpoch` advances (real account switch or explicit sign-out), allows clearing stale prior account data.
     public static func mergeIncoming(
         existing: CockpitQuotaResponse?,
-        incoming: CockpitQuotaResponse
+        incoming: CockpitQuotaResponse,
+        allowEpochReset: Bool = false
     ) -> MergeOutcome {
         let existingEpoch = existing?.accountEpoch ?? 0
         let incomingEpoch = incoming.accountEpoch ?? 0
+        let isEpochRegression = existingEpoch > 0 && incomingEpoch > 0 && incomingEpoch < existingEpoch
 
-        if let existing, existingEpoch > 0, incomingEpoch > 0, incomingEpoch < existingEpoch {
+        if let existing, isEpochRegression, !allowEpochReset {
             return MergeOutcome(
                 response: existing,
                 accepted: false,

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/cockpit"
 	"antigravity-mobile/internal/i18n"
 	"github.com/gorilla/websocket"
 )
@@ -145,16 +146,30 @@ type eventsHub struct {
 	nudge             chan struct{}
 	orderRev          uint64
 	uiPrefsRev        uint64
-	draftsRev         uint64
-	accountEpoch      uint64
-	accountSwitchSink func(email string, epoch uint64, reason string)
-	quotaChangeSink   func(email string, epoch uint64, reason string)
+	draftsRev          uint64
+	accountEpoch       uint64
+	syncedCockpitEpoch bool
+	accountSwitchSink  func(email string, epoch uint64, reason string)
+	quotaChangeSink    func(email string, epoch uint64, reason string)
 }
 
 func (h *eventsHub) watermarks() (rev, orderRev, uiPrefsRev, draftsRev, accountEpoch uint64) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.rev, h.orderRev, h.uiPrefsRev, h.draftsRev, h.accountEpoch
+	rev = h.rev
+	orderRev = h.orderRev
+	uiPrefsRev = h.uiPrefsRev
+	draftsRev = h.draftsRev
+	accountEpoch = h.accountEpoch
+	syncedCockpit := h.syncedCockpitEpoch
+	h.mu.Unlock()
+	if accountEpoch == 0 {
+		accountEpoch = cockpit.CurrentAccountEpoch()
+	} else if syncedCockpit {
+		if ep := cockpit.CurrentAccountEpoch(); ep > accountEpoch {
+			accountEpoch = ep
+		}
+	}
+	return rev, orderRev, uiPrefsRev, draftsRev, accountEpoch
 }
 
 func (h *eventsHub) currentRev() uint64 {

@@ -159,7 +159,7 @@
     try {
       const lastEpoch = Number(sessionStorage.getItem("mgy_last_reload_account_epoch") || "0") || 0;
       const lastTs = Number(sessionStorage.getItem("mgy_last_reload_account_ts") || "0") || 0;
-      if (epochNum > 0 && epochNum <= lastEpoch) return;
+      if (epochNum > 0 && epochNum === lastEpoch) return;
       if (Date.now() - lastTs < 4000) return;
       if (epochNum > 0) sessionStorage.setItem("mgy_last_reload_account_epoch", String(epochNum));
       sessionStorage.setItem("mgy_last_reload_account_ts", String(Date.now()));
@@ -214,6 +214,17 @@
           scheduleSidebarStatusRefresh();
         }
       } else if (msg.type === "hello" || msg.type === "changed") {
+        if (msg.type === "hello") {
+          const helloEpoch = Number(msg.accountEpoch || msg.account_epoch || 0) || 0;
+          if (helloEpoch > 0) {
+            try {
+              const lastEpoch = Number(sessionStorage.getItem("mgy_last_reload_account_epoch") || "0") || 0;
+              if (lastEpoch > 0 && helloEpoch < lastEpoch) {
+                sessionStorage.setItem("mgy_last_reload_account_epoch", String(helloEpoch));
+              }
+            } catch (_) {}
+          }
+        }
         scheduleActiveMetaRefresh();
         scheduleSidebarStatusRefresh();
       } else if (msg.type === "account_switched") {
