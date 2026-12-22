@@ -1,6 +1,7 @@
 package com.antigravity.mobile.ui.screen
 
 import com.antigravity.mobile.ui.util.loc
+import com.antigravity.mobile.ui.util.requestFocusSafely
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.snapshotFlow
@@ -264,6 +265,7 @@ internal class ChatScreenEffectsHost(
     val context: android.content.Context,
     val haptic: com.antigravity.mobile.ui.util.HapticManager,
     val focusRequester: FocusRequester,
+    val composerState: ChatComposerState,
     val keyboardController: androidx.compose.ui.platform.SoftwareKeyboardController?,
     val textToolbar: androidx.compose.ui.platform.TextToolbar,
     val dismissKeyboard: () -> Unit,
@@ -722,10 +724,9 @@ internal fun ChatScreenEffectsHost.ChatScreenLifecycleAndScrollEffects() {
             hasAutoFocusedForSession = true
             delay(50)
             if (initialKeyboardLatch && !latestIsSessionMismatched && latestOwnedUiState.messages.isEmpty() && latestOwnedUiState.pendingInteraction == null) {
-                try {
-                    focusRequester.requestFocus()
+                if (composerState.isInlineInputMounted && focusRequester.requestFocusSafely()) {
                     keyboardController?.show()
-                } catch (_: Exception) {}
+                }
                 delay(650)
                 initialKeyboardLatch = false
             }
@@ -807,10 +808,7 @@ internal fun ChatScreenEffectsHost.ChatScreenLifecycleAndScrollEffects() {
     LaunchedEffect(uiState.focusInputTrigger) {
         if (!isSessionMismatched && uiState.focusInputTrigger > 0) {
             delay(150)
-            try {
-                focusRequester.requestFocus()
-                keyboardController?.show()
-            } catch (_: Exception) {}
+            composerState.requestInlineInputFocus(showKeyboard = true, revealTextEditor = true)
         }
     }
 

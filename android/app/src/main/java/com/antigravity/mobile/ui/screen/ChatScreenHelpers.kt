@@ -1,6 +1,7 @@
 package com.antigravity.mobile.ui.screen
 
 import com.antigravity.mobile.ui.util.loc
+import com.antigravity.mobile.ui.util.requestFocusSafely
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.snapshotFlow
@@ -643,6 +644,42 @@ internal fun MessageTimestampSwipeRow(
 }
 
 /**
+ * Pure visibility predicate deciding whether the inline composer row should show the
+ * WeChat-style "Hold to Talk" voice bar instead of the editable [BasicTextField].
+ */
+internal fun shouldShowWeChatVoiceBar(
+    isWeChatFeatureEnabled: Boolean,
+    isInVoiceCall: Boolean,
+    wechatVoiceBarActive: Boolean,
+    isDictatingFromInputBox: Boolean,
+    isDictationFinalizing: Boolean,
+    dictationHoldToTalkAutoSend: Boolean,
+    suppressDraftTextBox: Boolean,
+    stayInTextEditor: Boolean,
+    inputText: String
+): Boolean {
+    if (!isWeChatFeatureEnabled || isInVoiceCall || !wechatVoiceBarActive) {
+        return false
+    }
+    if (isDictatingFromInputBox) {
+        return true
+    }
+    if (dictationHoldToTalkAutoSend && isDictationFinalizing) {
+        return true
+    }
+    if (suppressDraftTextBox) {
+        return true
+    }
+    if (stayInTextEditor) {
+        return false
+    }
+    if (!dictationHoldToTalkAutoSend && isDictationFinalizing) {
+        return false
+    }
+    return inputText.isEmpty()
+}
+
+/**
  * Stable state holder isolating composer text/cursor/slash-command state from [ChatScreen] root so
  * per-keystroke updates never invalidate the message list, layout builders, or visible bubbles.
  */
@@ -654,6 +691,40 @@ internal class ChatComposerState(initialText: String) {
     var pendingPlaceholderSearchStart by mutableIntStateOf(0)
     var isSlashPickerDismissed by mutableStateOf(false)
     var activeSlashMatch by mutableStateOf<com.antigravity.mobile.data.model.SlashQueryMatch?>(null)
+    var suppressDraftTextBox by mutableStateOf(false)
+    var stayInTextEditor by mutableStateOf(false)
+    var isInlineInputMounted by mutableStateOf(false)
+    var hasPendingInlineFocus by mutableStateOf(false)
+        private set
+    var pendingInlineFocusNonce by mutableIntStateOf(0)
+        private set
+    var pendingInlineFocusShowKeyboard by mutableStateOf(false)
+        private set
+
+    fun requestInlineInputFocus(
+        showKeyboard: Boolean = true,
+        revealTextEditor: Boolean = false
+    ) {
+        if (revealTextEditor) {
+            suppressDraftTextBox = false
+            stayInTextEditor = true
+        }
+        pendingInlineFocusShowKeyboard = showKeyboard
+        hasPendingInlineFocus = true
+        pendingInlineFocusNonce += 1
+    }
+
+    fun cancelPendingInlineInputFocus() {
+        hasPendingInlineFocus = false
+        pendingInlineFocusShowKeyboard = false
+    }
+
+    fun consumePendingInlineInputFocus(targetNonce: Int) {
+        if (pendingInlineFocusNonce == targetNonce) {
+            hasPendingInlineFocus = false
+            pendingInlineFocusShowKeyboard = false
+        }
+    }
 }
 
 /**
@@ -705,6 +776,36 @@ internal fun ChatComposerStateSync(
         }
     }
 
+    val hasPendingInlineFocus = composerState.hasPendingInlineFocus
+    val pendingInlineFocusNonce = composerState.pendingInlineFocusNonce
+    val isInlineInputMounted = composerState.isInlineInputMounted
+
+    LaunchedEffect(hasPendingInlineFocus, pendingInlineFocusNonce, isInlineInputMounted) {
+        if (!hasPendingInlineFocus) return@LaunchedEffect
+        val targetNonce = pendingInlineFocusNonce
+        if (!isInlineInputMounted) {
+            // Wait briefly for BasicTextField to attach (e.g., right after toggling out of the
+            // WeChat hold-to-talk voice bar). Expire stale requests if the text field never mounts
+            // (e.g., subagent read-only bar) so they cannot hijack focus later.
+            kotlinx.coroutines.delay(500L)
+            composerState.consumePendingInlineInputFocus(targetNonce)
+            return@LaunchedEffect
+        }
+        val showKeyboard = composerState.pendingInlineFocusShowKeyboard
+        androidx.compose.runtime.withFrameNanos { }
+        if (!composerState.isInlineInputMounted ||
+            !composerState.hasPendingInlineFocus ||
+            composerState.pendingInlineFocusNonce != targetNonce
+        ) {
+            return@LaunchedEffect
+        }
+        val focused = focusRequester.requestFocusSafely()
+        if (focused && showKeyboard) {
+            keyboardController?.show()
+        }
+        composerState.consumePendingInlineInputFocus(targetNonce)
+    }
+
     LaunchedEffect(pendingSelect, inputText) {
         if (composerState.pendingSelectFirstPlaceholder) {
             composerState.pendingSelectFirstPlaceholder = false
@@ -717,15 +818,13 @@ internal fun ChatComposerStateSync(
                     text = inputText,
                     selection = TextRange(firstMatch.range.first, firstMatch.range.last + 1)
                 )
-                focusRequester.requestFocus()
-                keyboardController?.show()
+                composerState.requestInlineInputFocus(showKeyboard = true, revealTextEditor = true)
             } else {
                 composerState.fieldValue = TextFieldValue(
                     text = inputText,
                     selection = TextRange(inputText.length)
                 )
-                focusRequester.requestFocus()
-                keyboardController?.show()
+                composerState.requestInlineInputFocus(showKeyboard = true, revealTextEditor = true)
             }
         }
     }

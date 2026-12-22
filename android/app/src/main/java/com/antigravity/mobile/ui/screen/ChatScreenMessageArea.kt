@@ -346,11 +346,12 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                     if (prompt.contains("[") && prompt.contains("]")) {
                                         composerState.pendingPlaceholderSearchStart = 0
                                         composerState.pendingSelectFirstPlaceholder = true
+                                    } else {
+                                        composerState.requestInlineInputFocus(
+                                            showKeyboard = true,
+                                            revealTextEditor = true
+                                        )
                                     }
-                                    try {
-                                        focusRequester.requestFocus()
-                                        keyboardController?.show()
-                                    } catch (_: Exception) {}
                                 },
                                 onSelectWorkflowTemplate = { prompt ->
                                     hasAutoFocusedForSession = true
@@ -365,10 +366,10 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                         showWorkflowTemplateSheet = true
                                     } else {
                                         viewModel.selectSlashCommand(cmd)
-                                        try {
-                                            focusRequester.requestFocus()
-                                            keyboardController?.show()
-                                        } catch (_: Exception) {}
+                                        composerState.requestInlineInputFocus(
+                                            showKeyboard = true,
+                                            revealTextEditor = true
+                                        )
                                     }
                                 },
                                 onSwitchWorkspace = {
@@ -385,10 +386,10 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                         viewModel.openGitSheet()
                                     } else {
                                         viewModel.onInputTextChanged("请先检查当前未提交的改动，指出潜在风险并给出优化建议".loc)
-                                        try {
-                                            focusRequester.requestFocus()
-                                            keyboardController?.show()
-                                        } catch (_: Exception) {}
+                                        composerState.requestInlineInputFocus(
+                                            showKeyboard = true,
+                                            revealTextEditor = true
+                                        )
                                     }
                                 },
                                 onDismissKeyboard = {

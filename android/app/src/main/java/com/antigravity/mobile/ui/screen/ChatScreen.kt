@@ -287,7 +287,9 @@ fun ChatScreen(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val textToolbar = LocalTextToolbar.current
+    val composerState = remember(cascadeId) { ChatComposerState(viewModel.inputText.value) }
     val dismissKeyboard: () -> Unit = {
+        composerState.cancelPendingInlineInputFocus()
         focusManager.clearFocus()
         keyboardController?.hide()
     }
@@ -436,7 +438,6 @@ fun ChatScreen(
     var showWorkflowTemplateSheet by showWorkflowTemplateSheetState
     val workflowSheetStartEditingState = remember { mutableStateOf(false) }
     var workflowSheetStartEditing by workflowSheetStartEditingState
-    val composerState = remember(cascadeId) { ChatComposerState(viewModel.inputText.value) }
     val modelSlidePickerState = remember { com.antigravity.mobile.ui.components.ModelSlidePickerState() }
     val permissionSlidePickerState = remember { com.antigravity.mobile.ui.components.PermissionSlidePickerState() }
     val workflowSlidePickerState = remember { com.antigravity.mobile.ui.components.WorkflowSlidePickerState() }
@@ -1098,10 +1099,7 @@ fun ChatScreen(
             coroutineScope.launch {
                 delay(220)
                 if (!latestIsSessionMismatched && latestOwnedUiState.pendingInteraction == null) {
-                    try {
-                        focusRequester.requestFocus()
-                        keyboardController?.show()
-                    } catch (_: Exception) {}
+                    composerState.requestInlineInputFocus(showKeyboard = true, revealTextEditor = true)
                 }
             }
         }
@@ -1789,6 +1787,7 @@ fun ChatScreen(
         context = context,
         haptic = haptic,
         focusRequester = focusRequester,
+        composerState = composerState,
         keyboardController = keyboardController,
         textToolbar = textToolbar,
         dismissKeyboard = dismissKeyboard,

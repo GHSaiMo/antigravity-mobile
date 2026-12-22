@@ -1,6 +1,7 @@
 package com.antigravity.mobile.ui.components
 
 import com.antigravity.mobile.ui.util.loc
+import com.antigravity.mobile.ui.util.requestFocusSafely
 import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -1827,7 +1828,7 @@ private fun WorkflowTemplateEditorContent(
                             text = nextText,
                             selection = TextRange(start + 1, start + 1 + "占位符".loc.length)
                         )
-                        promptFocusRequester.requestFocus()
+                        promptFocusRequester.requestFocusSafely()
                     },
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),

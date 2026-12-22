@@ -1,6 +1,7 @@
 package com.antigravity.mobile.ui.screen
 
 import com.antigravity.mobile.ui.util.loc
+import com.antigravity.mobile.ui.util.requestFocusSafely
 import com.antigravity.mobile.ui.viewmodel.SendDeliveryOverride
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -1074,10 +1075,9 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
 
         LaunchedEffect(Unit) {
             delay(40L)
-            try {
-                expandedFocusRequester.requestFocus()
+            if (expandedFocusRequester.requestFocusSafely()) {
                 keyboardController?.show()
-            } catch (_: Exception) {}
+            }
         }
 
         fun insertOverlayTrigger(symbol: String) {
@@ -1106,10 +1106,9 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
             composerState.pendingSlashCursor = nextPos
             composerState.fieldValue = TextFieldValue(text = updated, selection = TextRange(nextPos))
             viewModel.onInputTextChanged(updated)
-            try {
-                expandedFocusRequester.requestFocus()
+            if (expandedFocusRequester.requestFocusSafely()) {
                 keyboardController?.show()
-            } catch (_: Exception) {}
+            }
         }
 
         Box(

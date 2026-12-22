@@ -1,6 +1,7 @@
 package com.antigravity.mobile.ui.screen
 
 import com.antigravity.mobile.ui.util.loc
+import com.antigravity.mobile.ui.util.requestFocusSafely
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.snapshotFlow
@@ -582,7 +583,10 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                 onSelectSuggestion = { chosen ->
                                     viewModel.dismissPredictedSuggestion(chosen)
                                     viewModel.onInputTextChanged(chosen)
-                                    focusRequester.requestFocus()
+                                    composerState.requestInlineInputFocus(
+                                        showKeyboard = true,
+                                        revealTextEditor = true
+                                    )
                                 },
                                 onSendSuggestion = { chosen ->
                                     dismissKeyboard()
@@ -1120,13 +1124,13 @@ internal fun ColumnScope.ChatScreenBottomControls(
                             val wechatVoiceBarActive by voicePrefs.wechatVoiceBarActiveFlow.collectAsState()
                             val inputFieldValue = composerState.fieldValue
                             var isInputBoxHoldingLocal by remember { mutableStateOf(false) }
-                            var suppressDraftTextBox by remember(cascadeId) { mutableStateOf(false) }
-                            var stayInTextEditor by remember(cascadeId) { mutableStateOf(false) }
                             var inlineInputLineCount by remember(cascadeId) { mutableStateOf(1) }
                             val holdDensity = LocalDensity.current
                             val cancelDragThresholdPx = with(holdDensity) { 44.dp.toPx() }
                             val slopMoveThresholdPx = with(holdDensity) { 16.dp.toPx() }
                             val isWeChatFeatureEnabled = enableVoiceMode && enableWeChatHoldToTalk
+                            val suppressDraftTextBox = composerState.suppressDraftTextBox
+                            val stayInTextEditor = composerState.stayInTextEditor
                             val isWeChatVoiceBarVisible = remember(
                                 isWeChatFeatureEnabled,
                                 isInVoiceCall,
@@ -1139,31 +1143,28 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                 stayInTextEditor,
                                 inputText
                             ) {
-                                if (!isWeChatFeatureEnabled || isInVoiceCall || !wechatVoiceBarActive) {
-                                    false
-                                } else if (isDictating && dictationTriggerSource == com.antigravity.mobile.ui.util.DictationTriggerSource.INPUT_BOX) {
-                                    true
-                                } else if (dictationHoldToTalkAutoSend && isDictationFinalizing) {
-                                    true
-                                } else if (suppressDraftTextBox) {
-                                    true
-                                } else if (stayInTextEditor) {
-                                    false
-                                } else if (!dictationHoldToTalkAutoSend && isDictationFinalizing) {
-                                    false
-                                } else {
-                                    inputText.isEmpty()
-                                }
+                                shouldShowWeChatVoiceBar(
+                                    isWeChatFeatureEnabled = isWeChatFeatureEnabled,
+                                    isInVoiceCall = isInVoiceCall,
+                                    wechatVoiceBarActive = wechatVoiceBarActive,
+                                    isDictatingFromInputBox = isDictating &&
+                                        dictationTriggerSource == com.antigravity.mobile.ui.util.DictationTriggerSource.INPUT_BOX,
+                                    isDictationFinalizing = isDictationFinalizing,
+                                    dictationHoldToTalkAutoSend = dictationHoldToTalkAutoSend,
+                                    suppressDraftTextBox = suppressDraftTextBox,
+                                    stayInTextEditor = stayInTextEditor,
+                                    inputText = inputText
+                                )
                             }
                             LaunchedEffect(inputText) {
-                                if (inputText.isEmpty() && suppressDraftTextBox) {
-                                    suppressDraftTextBox = false
+                                if (inputText.isEmpty() && composerState.suppressDraftTextBox) {
+                                    composerState.suppressDraftTextBox = false
                                 }
                             }
                             LaunchedEffect(uiState.isAwaitingResponse) {
                                 if (uiState.isAwaitingResponse) {
-                                    stayInTextEditor = false
-                                    suppressDraftTextBox = false
+                                    composerState.stayInTextEditor = false
+                                    composerState.suppressDraftTextBox = false
                                 }
                             }
                             val isHoldVoiceReady = !isInputFocused && inputText.isEmpty() && enableVoiceMode && !isWeChatFeatureEnabled && !isInVoiceCall
@@ -1188,16 +1189,15 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                             .clickable(enabled = !isInVoiceCall) {
                                                 haptic.light()
                                                 if (isWeChatVoiceBarVisible) {
-                                                    suppressDraftTextBox = false
-                                                    stayInTextEditor = false
+                                                    composerState.suppressDraftTextBox = false
+                                                    composerState.stayInTextEditor = false
                                                     voicePrefs.wechatVoiceBarActive = false
-                                                    focusRequester.requestFocus()
-                                                    keyboardController?.show()
+                                                    composerState.requestInlineInputFocus(showKeyboard = true)
                                                 } else {
                                                     dismissKeyboard()
-                                                    stayInTextEditor = false
+                                                    composerState.stayInTextEditor = false
                                                     voicePrefs.wechatVoiceBarActive = true
-                                                    suppressDraftTextBox = inputText.isNotEmpty()
+                                                    composerState.suppressDraftTextBox = inputText.isNotEmpty()
                                                 }
                                             },
                                         contentAlignment = Alignment.Center
@@ -1300,18 +1300,18 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                                                     val trimmed = result.text.trim()
                                                                     if (result.canAutoSend) {
                                                                         viewModel.onInputTextChanged(trimmed)
-                                                                        suppressDraftTextBox = false
-                                                                        stayInTextEditor = false
+                                                                        composerState.suppressDraftTextBox = false
+                                                                        composerState.stayInTextEditor = false
                                                                         viewModel.sendCurrentMessage()
                                                                     } else if (trimmed.isNotEmpty() || viewModel.inputText.value.trim().isNotEmpty()) {
                                                                         // Transport drop / timeout / error / manual edit: fall back to text editor for review.
-                                                                        suppressDraftTextBox = false
-                                                                        stayInTextEditor = true
+                                                                        composerState.suppressDraftTextBox = false
+                                                                        composerState.stayInTextEditor = true
                                                                     }
                                                                 }
                                                             } else {
-                                                                suppressDraftTextBox = false
-                                                                stayInTextEditor = true
+                                                                composerState.suppressDraftTextBox = false
+                                                                composerState.stayInTextEditor = true
                                                                 dictationManager.stop()
                                                             }
                                                         }
@@ -1358,6 +1358,12 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                         }
                                     }
                                 } else {
+                                DisposableEffect(focusRequester) {
+                                    composerState.isInlineInputMounted = true
+                                    onDispose {
+                                        composerState.isInlineInputMounted = false
+                                    }
+                                }
                                 BasicTextField(
                                     value = inputFieldValue,
                                     onValueChange = { newValue ->
@@ -1534,8 +1540,9 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                                                             dictationManager.stop()
                                                                         }
                                                                     } else if (endedCleanly && !movedBeforeTrigger) {
-                                                                        focusRequester.requestFocus()
-                                                                        keyboardController?.show()
+                                                                        if (composerState.isInlineInputMounted && focusRequester.requestFocusSafely()) {
+                                                                            keyboardController?.show()
+                                                                        }
                                                                     }
                                                                 }
                                                             }
@@ -1740,8 +1747,8 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                                         // attachmentNotice already updated; keep draft intact
                                                     } else if ((q.isNotEmpty() || hasExtras) && !isDraftCidNow) {
                                                         dismissKeyboard()
-                                                        stayInTextEditor = false
-                                                        suppressDraftTextBox = false
+                                                        composerState.stayInTextEditor = false
+                                                        composerState.suppressDraftTextBox = false
                                                         val snap = viewModel.consumeDraftForBtw(effectiveText)
                                                         coroutineScope.launch {
                                                             val ok = viewModel.startBtwAndOpen(
@@ -1756,8 +1763,8 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                                         }
                                                     } else {
                                                         dismissKeyboard()
-                                                        stayInTextEditor = false
-                                                        suppressDraftTextBox = false
+                                                        composerState.stayInTextEditor = false
+                                                        composerState.suppressDraftTextBox = false
                                                         if (!hasExtras) {
                                                             viewModel.onInputTextChanged("")
                                                             viewModel.clearSlashCommands()
@@ -1776,8 +1783,8 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                                         showSendQueuedNowConfirmDialog = true
                                                     } else {
                                                         dismissKeyboard()
-                                                        stayInTextEditor = false
-                                                        suppressDraftTextBox = false
+                                                        composerState.stayInTextEditor = false
+                                                        composerState.suppressDraftTextBox = false
                                                         viewModel.sendCurrentMessage(deliveryOverride = deliveryOverride)
                                                     }
                                                 }
