@@ -3,6 +3,8 @@ package com.antigravity.mobile.data.model
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.buildClassSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
@@ -16,6 +18,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.net.URI
 
@@ -58,10 +61,36 @@ data class BrowserViewerTab(
             ?: tabId
 }
 
+/**
+ * Proto3 JSON encodes 64-bit integers (`int64`) as JSON strings, while mock/legacy
+ * gateways may emit JSON numbers. Accept both seamlessly without crashing decoding.
+ */
+object FlexibleLongSerializer : KSerializer<Long?> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("FlexibleLong", PrimitiveKind.STRING)
+
+    override fun deserialize(decoder: Decoder): Long? {
+        val jsonDecoder = decoder as? JsonDecoder
+            ?: return runCatching { decoder.decodeLong() }.getOrNull()
+        val elem = jsonDecoder.decodeJsonElement() as? JsonPrimitive ?: return null
+        elem.longOrNull?.let { return it }
+        return elem.contentOrNull?.trim()?.toLongOrNull()
+    }
+
+    override fun serialize(encoder: Encoder, value: Long?) {
+        if (value != null) {
+            encoder.encodeLong(value)
+        } else {
+            encoder.encodeString("")
+        }
+    }
+}
+
 @Serializable
 data class BrowserTabsResponse(
     val ok: Boolean = false,
     val hasBrowserHost: Boolean = false,
+    val needsConversation: Boolean = false,
     val tabs: List<BrowserViewerTab> = emptyList(),
     val error: String? = null
 )
@@ -71,6 +100,7 @@ data class BrowserOpenViewResponse(
     val ok: Boolean = false,
     val sessionId: String? = null,
     val streamId: String? = null,
+    @Serializable(with = FlexibleLongSerializer::class)
     val expiresUnixMs: Long? = null,
     val tab: BrowserViewerTab? = null,
     val error: String? = null
@@ -91,6 +121,7 @@ data class BrowserFrameResponse(
 data class BrowserTakeoverResponse(
     val ok: Boolean = false,
     val controlToken: String? = null,
+    @Serializable(with = FlexibleLongSerializer::class)
     val controlExpiresUnixMs: Long? = null,
     val tab: BrowserViewerTab? = null,
     val error: String? = null

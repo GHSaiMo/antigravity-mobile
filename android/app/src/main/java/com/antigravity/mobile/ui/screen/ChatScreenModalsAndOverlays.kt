@@ -776,11 +776,14 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
         )
     }
 
+    val rootBrowserCascadeId = uiState.parentConversationId?.takeIf { it.isNotBlank() } ?: uiState.cascadeId
+
     // 工作流子智能体原位详情半屏抽屉 (SubagentDetailBottomSheet)
     selectedWorkflowSubagent?.let { sa ->
         SubagentDetailBottomSheet(
             subagent = sa,
             onDismissRequest = { selectedWorkflowSubagent = null },
+            rootConversationId = rootBrowserCascadeId,
             confirmBeforeStop = confirmBeforeStop,
             onStopSubagent = { item ->
                 viewModel.stopSubagent(item.conversationId)
@@ -806,6 +809,7 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
 
     hostBrowserTakeoverUrl?.let { targetUrl ->
         BrowserViewerDialog(
+            cascadeId = rootBrowserCascadeId,
             initialUrl = targetUrl,
             onDismiss = { hostBrowserTakeoverUrl = null }
         )

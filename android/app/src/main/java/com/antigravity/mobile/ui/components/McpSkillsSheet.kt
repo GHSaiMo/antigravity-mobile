@@ -283,7 +283,7 @@ fun McpSkillsSheet(
                 val pluginsDeferred = async { apiClient.fetchPluginsCatalog() }
                 val automationsDeferred = async { apiClient.fetchAutomationsData() }
                 val memoriesDeferred = async { apiClient.fetchMemories() }
-                val browserTabsDeferred = async { apiClient.fetchBrowserTabs() }
+                val browserTabsDeferred = async { apiClient.fetchBrowserTabs(cascadeId = currentConversationId) }
 
                 var latestTasks = backgroundTasks
                 tasksDeferred.await().onSuccess {
@@ -469,7 +469,7 @@ fun McpSkillsSheet(
                 try {
                     val extras = DevPreviewUrlHelper.extractPorts(backgroundTasks.map { "${it.commandLine} ${it.toolSummary.orEmpty()}" })
                     val portsDef = async { apiClient.fetchDevPreviewPorts(extraPorts = extras, refresh = true) }
-                    val tabsDef = async { apiClient.fetchBrowserTabs() }
+                    val tabsDef = async { apiClient.fetchBrowserTabs(cascadeId = currentConversationId) }
                     portsDef.await().onSuccess { devPreviewPorts = it.ports }
                     tabsDef.await().onSuccess { hostBrowserTabCount = it.tabs.size }
                 } finally {
@@ -766,6 +766,7 @@ fun McpSkillsSheet(
     }
     if (showHostBrowserDialog) {
         BrowserViewerDialog(
+            cascadeId = currentConversationId,
             onDismiss = { showHostBrowserDialog = false }
         )
     }

@@ -3645,5 +3645,11 @@
   "雾蓝灰": "Biru Kabus",
   "松雾绿": "Hijau Sage",
   "深松石": "Teal Gelap",
-  "暖沙纸": "Pasir Hangat"
+  "暖沙纸": "Pasir Hangat",
+  "Antigravity 内置浏览器": "Pelayar Terbina Dalam Antigravity",
+  "接管当前对话中 Agent 打开的内置浏览器": "Ambil alih tab pelayar terbina dalam yang dibuka oleh Ejen dalam perbualan ini",
+  "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；内置浏览器接管仅支持当前对话中由 Agent 打开的 Antigravity 内置网页（不支持系统 Chrome/Safari）。": "Hanya memproksi port pembangunan localhost yang dibenarkan melalui terowong E2EE sedia ada. Kawalan pelayar terbina dalam hanya menyokong tab terbina dalam Antigravity yang dibuka oleh Ejen dalam perbualan ini (bukan Chrome/Safari sistem).",
+  "请先进入一个具体对话，再接管该对话的内置浏览器标签页": "Buka perbualan tertentu dahulu untuk mengambil alih tab pelayar terbina dalamnya",
+  "桌面端尚未启用内置浏览器远程流（需保持 Antigravity 窗口开启，且账号已开通远程浏览器流功能）": "Penstriman jauh pelayar terbina dalam belum diaktifkan pada desktop (biarkan tetingkap Antigravity terbuka dan pastikan ciri ini diaktifkan untuk akaun anda)",
+  "当前对话暂无可接管的内置浏览器标签页，请先让 Agent 在 Antigravity 内置浏览器中打开网页（不支持系统 Chrome/Safari）": "Belum ada tab pelayar terbina dalam yang tersedia dalam perbualan ini. Minta Ejen membuka halaman dalam pelayar terbina dalam Antigravity dahulu (Chrome/Safari sistem tidak disokong)"
 }

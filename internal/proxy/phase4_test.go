@@ -99,11 +99,11 @@ func TestPhase4BrowserViewerEndpoints(t *testing.T) {
 		}
 	}
 
-	// 3. Batched tap input events
+	// 3. Batched tap input events (including legacy xPx/yPx normalization & default button)
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPost, "/gateway/browser/control", strings.NewReader(`{
 		"cascadeId":"cid-1","sessionId":"sess-1","tabId":"tab-1","controlToken":"tok-abc",
-		"inputEvents":[{"kind":"pointer_down","x":100,"y":200,"buttons":1},{"kind":"pointer_up","x":100,"y":200,"buttons":0}]
+		"inputEvents":[{"kind":"pointer_down","xPx":100,"yPx":200,"buttons":1},{"kind":"pointer_up","xPx":100,"yPx":200,"buttons":0}]
 	}`))
 	p.HandleBrowserViewer(rec, req)
 	if rec.Code != http.StatusOK {
@@ -114,6 +114,94 @@ func TestPhase4BrowserViewerEndpoints(t *testing.T) {
 	mu.Unlock()
 	if ev["kind"] != "KIND_POINTER_UP" {
 		t.Fatalf("expected normalized KIND_POINTER_UP, got %#v", ev)
+	}
+	if ev["x"] != float64(100) || ev["y"] != float64(200) {
+		t.Fatalf("expected xPx/yPx normalized to x/y, got %#v", ev)
+	}
+	if _, hasXPx := ev["xPx"]; hasXPx {
+		t.Fatalf("expected legacy xPx stripped, got %#v", ev)
+	}
+	if ev["button"] != "MOUSE_BUTTON_LEFT" {
+		t.Fatalf("expected default MOUSE_BUTTON_LEFT for pointer_up, got %#v", ev)
+	}
+}
+
+func TestPhase4BrowserViewerDraftSanitizationAndHostFlag(t *testing.T) {
+	var mu sync.Mutex
+	var lastTabsBody map[string]interface{}
+	var returnMissingRootErr bool
+
+	p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/exa.browser_viewer_pb.BrowserViewerService/ListBrowserTabs" {
+			var body map[string]interface{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			lastTabsBody = body
+			shouldErr := returnMissingRootErr
+			mu.Unlock()
+			if shouldErr {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"code":"invalid_argument","message":"root_conversation_id is empty or invalid"}`))
+				return
+			}
+			// Proto3 JSON omits default false hasBrowserHost and empty tabs
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		if r.URL.Path == "/exa.browser_viewer_pb.BrowserViewerService/OpenBrowserView" {
+			// Proto3 JSON encodes int64 expiresUnixMs as string
+			_, _ = w.Write([]byte(`{"sessionId":"sess-str","expiresUnixMs":"1999999999000","tab":{"tabId":"builtin-browser:cid-1:t1"}}`))
+			return
+		}
+		http.NotFound(w, r)
+	})
+
+	// 1. Draft conversation ID must be stripped and omitted hasBrowserHost defaults to false
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/gateway/browser/tabs?cascadeId=local_draft_abc123", nil)
+	p.HandleBrowserViewer(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d %s", rec.Code, rec.Body.String())
+	}
+	mu.Lock()
+	_, sentRoot := lastTabsBody["rootConversationId"]
+	mu.Unlock()
+	if sentRoot {
+		t.Fatalf("expected local_draft_ cascadeId stripped before upstream call, got %#v", lastTabsBody)
+	}
+	var tabsResp map[string]interface{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &tabsResp); err != nil {
+		t.Fatalf("decode tabs resp: %v", err)
+	}
+	if hasHost, ok := tabsResp["hasBrowserHost"].(bool); !ok || hasHost {
+		t.Fatalf("expected explicit hasBrowserHost=false, got %#v", tabsResp)
+	}
+
+	// 2. Upstream root_conversation_id required error when rootID empty degrades cleanly to needsConversation=true
+	mu.Lock()
+	returnMissingRootErr = true
+	mu.Unlock()
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/gateway/browser/tabs?cascadeId=draft_xyz", nil)
+	p.HandleBrowserViewer(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 degraded response, got %d %s", rec.Code, rec.Body.String())
+	}
+	var degraded map[string]interface{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &degraded); err != nil {
+		t.Fatalf("decode degraded resp: %v", err)
+	}
+	if degraded["needsConversation"] != true || degraded["hasBrowserHost"] != false {
+		t.Fatalf("expected needsConversation=true and hasBrowserHost=false, got %#v", degraded)
+	}
+
+	// 3. OpenBrowserView preserves proto3 string int64 expiresUnixMs without mangling
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/gateway/browser/open", strings.NewReader(`{"cascadeId":"cid-1","tabId":"builtin-browser:cid-1:t1"}`))
+	p.HandleBrowserViewer(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"expiresUnixMs":"1999999999000"`) {
+		t.Fatalf("expected string expiresUnixMs preserved, got %d %s", rec.Code, rec.Body.String())
 	}
 }
 

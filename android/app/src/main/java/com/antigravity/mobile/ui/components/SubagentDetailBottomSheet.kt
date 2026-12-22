@@ -55,6 +55,7 @@ import kotlinx.coroutines.launch
 fun SubagentDetailBottomSheet(
     subagent: SubagentItem,
     onDismissRequest: () -> Unit,
+    rootConversationId: String? = null,
     confirmBeforeStop: Boolean = false,
     onStopSubagent: (suspend (SubagentItem) -> Unit)? = null,
     onAskBtw: ((String) -> Unit)? = null
@@ -567,6 +568,7 @@ fun SubagentDetailBottomSheet(
 
     if (showBrowserViewer) {
         BrowserViewerDialog(
+            cascadeId = rootConversationId ?: subagent.conversationId,
             initialUrl = browserState?.url,
             onDismiss = { showBrowserViewer = false }
         )

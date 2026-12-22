@@ -2195,7 +2195,8 @@
         if (!window.Phase4?.openBrowserViewer && typeof window.ensureLazyFeature === "function") {
           await window.ensureLazyFeature("phase4");
         }
-        window.Phase4?.openBrowserViewer?.({ initialUrl: browserUrlForLive });
+        const rootCid = typeof activeCascadeId === "string" && activeCascadeId.trim() ? activeCascadeId.trim() : cid;
+        window.Phase4?.openBrowserViewer?.({ initialUrl: browserUrlForLive, cascadeId: rootCid });
       });
       document.getElementById("btn-sa-skip")?.addEventListener("click", async () => {
         try {

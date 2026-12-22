@@ -66,6 +66,7 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun BrowserViewerDialog(
+    cascadeId: String? = null,
     initialUrl: String? = null,
     initialTabId: String? = null,
     onDismiss: () -> Unit
@@ -74,6 +75,7 @@ fun BrowserViewerDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val api = ApiClient.defaultInstance
+    val effectiveCascadeId = remember(cascadeId) { sanitizeBrowserCascadeId(cascadeId) }
 
     var tabs by remember { mutableStateOf<List<BrowserViewerTab>>(emptyList()) }
     var activeTab by remember { mutableStateOf<BrowserViewerTab?>(null) }
@@ -91,7 +93,7 @@ fun BrowserViewerDialog(
     var showTabMenu by remember { mutableStateOf(false) }
 
     suspend fun pullSingleFrame(sid: String, tid: String) {
-        api?.fetchBrowserFrame(sid, tid)?.onSuccess { resp ->
+        api?.fetchBrowserFrame(sid, tid, cascadeId = effectiveCascadeId)?.onSuccess { resp ->
             resp.tab?.let { t ->
                 activeTab = t
                 if (!t.url.isNullOrBlank() && urlInput.isBlank()) urlInput = t.url
@@ -124,7 +126,7 @@ fun BrowserViewerDialog(
         controlToken?.let { return it }
         val sid = sessionId ?: return null
         val tid = activeTab?.tabId ?: return null
-        val res = api?.takeoverBrowserTab(sid, tid, leaseSeconds = 90)?.getOrNull()
+        val res = api?.takeoverBrowserTab(sid, tid, cascadeId = effectiveCascadeId, leaseSeconds = 90)?.getOrNull()
         val tok = res?.controlToken?.takeIf { it.isNotBlank() }
         if (tok != null) {
             controlToken = tok
@@ -154,6 +156,7 @@ fun BrowserViewerDialog(
             tabId = tid,
             controlToken = tok,
             action = action,
+            cascadeId = effectiveCascadeId,
             url = url,
             inputKind = inputKind,
             xPx = xPx,
@@ -180,20 +183,43 @@ fun BrowserViewerDialog(
         val prevSid = sessionId
         val prevTid = activeTab?.tabId
         if (!prevSid.isNullOrBlank() && !prevTid.isNullOrBlank()) {
-            controlToken?.let { api.releaseBrowserControl(prevSid, prevTid, it) }
+            controlToken?.let { api.releaseBrowserControl(prevSid, prevTid, it, cascadeId = effectiveCascadeId) }
             api.closeBrowserView(prevSid, prevTid)
         }
         controlToken = null
         sessionId = null
 
-        val tabsRes = api.fetchBrowserTabs().getOrNull()
-        if (tabsRes != null) {
-            tabs = tabsRes.tabs
+        if (effectiveCascadeId == null) {
+            errorMessage = "请先进入一个具体对话，再接管该对话的内置浏览器标签页".loc
+            isLoading = false
+            return
+        }
+
+        val tabsResult = api.fetchBrowserTabs(cascadeId = effectiveCascadeId)
+        val tabsRes = tabsResult.getOrElse { err ->
+            errorMessage = err.message ?: "无法打开远程浏览器视图".loc
+            isLoading = false
+            return
+        }
+        if (tabsRes.needsConversation) {
+            errorMessage = "请先进入一个具体对话，再接管该对话的内置浏览器标签页".loc
+            isLoading = false
+            return
+        }
+        tabs = tabsRes.tabs
+        if (tabs.isEmpty()) {
+            errorMessage = if (tabsRes.hasBrowserHost) {
+                "当前对话暂无可接管的内置浏览器标签页，请先让 Agent 在 Antigravity 内置浏览器中打开网页（不支持系统 Chrome/Safari）".loc
+            } else {
+                "桌面端尚未启用内置浏览器远程流（需保持 Antigravity 窗口开启，且账号已开通远程浏览器流功能）".loc
+            }
+            isLoading = false
+            return
         }
         val chosenId = targetTabId?.takeIf { it.isNotBlank() }
             ?: tabs.firstOrNull { it.active == true }?.tabId
             ?: tabs.firstOrNull()?.tabId
-        val openRes = api.openBrowserView(tabId = chosenId, leaseSeconds = 60).getOrElse { err ->
+        val openRes = api.openBrowserView(cascadeId = effectiveCascadeId, tabId = chosenId, leaseSeconds = 60).getOrElse { err ->
             errorMessage = err.message ?: "无法打开远程浏览器视图".loc
             isLoading = false
             return
@@ -244,7 +270,7 @@ fun BrowserViewerDialog(
                 com.antigravity.mobile.MultigravityApplication.appScope.launch {
                     kotlinx.coroutines.withTimeoutOrNull(5_000L) {
                         if (!tok.isNullOrBlank()) {
-                            runCatching { api?.releaseBrowserControl(sid, tid, tok) }
+                            runCatching { api?.releaseBrowserControl(sid, tid, tok, cascadeId = effectiveCascadeId) }
                         }
                         runCatching { api?.closeBrowserView(sid, tid) }
                     }
@@ -415,8 +441,18 @@ fun BrowserViewerDialog(
                                 }
                         )
                     } else {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(errorMessage ?: "暂无浏览器画面".loc, color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
+                        Column(
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = errorMessage ?: "暂无浏览器画面".loc,
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 13.sp,
+                                textAlign = TextAlign.Center,
+                                lineHeight = 19.sp
+                            )
                             OutlinedButton(onClick = { scope.launch { openTab(activeTab?.tabId) } }) {
                                 Text("重新连接".loc, color = Color.White)
                             }
@@ -446,7 +482,7 @@ fun BrowserViewerDialog(
                                         val tid = activeTab?.tabId
                                         val tok = controlToken
                                         if (sid != null && tid != null && tok != null) {
-                                            api?.releaseBrowserControl(sid, tid, tok)
+                                            api?.releaseBrowserControl(sid, tid, tok, cascadeId = effectiveCascadeId)
                                         }
                                         controlToken = null
                                         statusNotice = "已释放控制权".loc
@@ -589,6 +625,7 @@ fun OAuthHybridDialog(
     title: String,
     startResponse: OAuthStartResponse,
     mcpServerName: String? = null,
+    cascadeId: String? = null,
     onDismiss: () -> Unit,
     onCompleted: () -> Unit
 ) {
@@ -748,6 +785,7 @@ fun OAuthHybridDialog(
 
     if (showHostBrowser && authUrl.isNotBlank()) {
         BrowserViewerDialog(
+            cascadeId = cascadeId,
             initialUrl = authUrl,
             onDismiss = {
                 showHostBrowser = false

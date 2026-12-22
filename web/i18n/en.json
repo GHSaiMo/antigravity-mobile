@@ -3536,7 +3536,13 @@
     "雾蓝灰": "Mist Blue",
     "松雾绿": "Pine Sage",
     "深松石": "Deep Teal",
-    "暖沙纸": "Warm Sand"
+    "暖沙纸": "Warm Sand",
+    "Antigravity 内置浏览器": "Antigravity Built-in Browser",
+    "接管当前对话中 Agent 打开的内置浏览器": "Take over built-in browser tabs opened by the Agent in this conversation",
+    "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；内置浏览器接管仅支持当前对话中由 Agent 打开的 Antigravity 内置网页（不支持系统 Chrome/Safari）。": "Proxies allowlisted localhost dev ports over your existing E2EE tunnel. Built-in browser takeover only supports Antigravity built-in tabs opened by the Agent in this conversation (not system Chrome/Safari).",
+    "请先进入一个具体对话，再接管该对话的内置浏览器标签页": "Open a specific conversation first to take over its built-in browser tabs",
+    "桌面端尚未启用内置浏览器远程流（需保持 Antigravity 窗口开启，且账号已开通远程浏览器流功能）": "Remote built-in browser streaming is not enabled on desktop (keep the Antigravity window open and ensure remote browser streaming is rolled out to your account)",
+    "当前对话暂无可接管的内置浏览器标签页，请先让 Agent 在 Antigravity 内置浏览器中打开网页（不支持系统 Chrome/Safari）": "No built-in browser tabs available in this conversation yet. Ask the Agent to open a page in Antigravity's built-in browser first (system Chrome/Safari tabs are not supported)"
   },
   "rules": [
     [

@@ -478482,6 +478482,756 @@
           }
         }
       }
+    },
+    "Antigravity 内置浏览器": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity 内置浏览器"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity 內建瀏覽器"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity Built-in Browser"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity 内蔵ブラウザ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity Yerleşik Tarayıcı"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trình duyệt tích hợp Antigravity"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity 내장 브라우저"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navegador integrado do Antigravity"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Встроенный браузер Antigravity"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navegador integrado de Antigravity"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity-integrierter Browser"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Navigateur intégré Antigravity"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browser Bawaan Antigravity"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เบราว์เซอร์ในตัวของ Antigravity"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browser integrato Antigravity"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wbudowana przeglądarka Antigravity"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "متصفح Antigravity المدمج"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вбудований браузер Antigravity"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הדפדפן המובנה של Antigravity"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pelayar Terbina Dalam Antigravity"
+          }
+        }
+      }
+    },
+    "接管当前对话中 Agent 打开的内置浏览器": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接管当前对话中 Agent 打开的内置浏览器"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "接管目前對話中 Agent 開啟的內建瀏覽器"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take over built-in browser tabs opened by the Agent in this conversation"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話で Agent が開いた内蔵ブラウザタブを操作"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sohbette Agent tarafından açılan yerleşik tarayıcı sekmelerini devralın"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiếp quản tab trình duyệt tích hợp do Agent mở trong cuộc hội thoại này"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 대화에서 Agent가 연 내장 브라우저 탭 제어"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assuma abas do navegador integrado abertas pelo Agent nesta conversa"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Управление вкладками встроенного браузера, открытыми Agent в этом диалоге"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controla las pestañas del navegador integrado abiertas por el Agent en esta conversación"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vom Agent in diesem Gespräch geöffnete integrierte Browser-Tabs übernehmen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prendre le contrôle des onglets du navigateur intégré ouverts par l'Agent dans cette conversation"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ambil alih tab browser bawaan yang dibuka Agent di percakapan ini"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ควบคุมแท็บเบราว์เซอร์ในตัวที่ Agent เปิดในบทสนทนานี้"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prendi il controllo delle schede del browser integrato aperte dall'Agent in questa conversazione"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przejmij karty wbudowanej przeglądarki otwarte przez Agenta w tej rozmowie"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تولّي التحكم بعلامات تبويب المتصفح المدمج التي فتحها الوكيل في هذه المحادثة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Керувати вкладками вбудованого браузера, відкритими Агентом у цій розмові"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "השתלט על לשוניות הדפדפן המובנה שפתח הסוכן בשיחה זו"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ambil alih tab pelayar terbina dalam yang dibuka oleh Ejen dalam perbualan ini"
+          }
+        }
+      }
+    },
+    "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；内置浏览器接管仅支持当前对话中由 Agent 打开的 Antigravity 内置网页（不支持系统 Chrome/Safari）。": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；内置浏览器接管仅支持当前对话中由 Agent 打开的 Antigravity 内置网页（不支持系统 Chrome/Safari）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅代理電腦端白名單 localhost 開發連接埠（經既有 E2EE 通道加密）；內建瀏覽器接管僅支援目前對話中由 Agent 開啟的 Antigravity 內建網頁（不支援系統 Chrome/Safari）。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proxies allowlisted localhost dev ports over your existing E2EE tunnel. Built-in browser takeover only supports Antigravity built-in tabs opened by the Agent in this conversation (not system Chrome/Safari)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許可された localhost 開発ポートのみを既存の E2EE トンネル経由でプロキシします。内蔵ブラウザ操作は、この会話で Agent が開いた Antigravity 内蔵タブのみ対応します（システムの Chrome/Safari は非対応）。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca izinli localhost geliştirme portlarını mevcut E2EE tüneli üzerinden iletir. Yerleşik tarayıcı devralma yalnızca bu sohbette Agent tarafından açılan Antigravity yerleşik sekmelerini destekler (sistem Chrome/Safari desteklenmez)."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chỉ ủy quyền các cổng phát triển localhost trong danh sách cho phép qua đường hầm E2EE hiện có. Tiếp quản trình duyệt tích hợp chỉ hỗ trợ các tab Antigravity do Agent mở trong cuộc hội thoại này (không hỗ trợ Chrome/Safari hệ thống)."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "허용된 localhost 개발 포트만 기존 E2EE 터널을 통해 프록시합니다. 내장 브라우저 제어는 이 대화에서 Agent가 연 Antigravity 내장 탭만 지원합니다(시스템 Chrome/Safari 미지원)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faz proxy apenas de portas localhost permitidas pelo túnel E2EE existente. A assunção do navegador integrado suporta apenas abas do Antigravity abertas pelo Agent nesta conversa (não o Chrome/Safari do sistema)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проксирует только разрешённые порты localhost через существующий E2EE-туннель. Перехват встроенного браузера поддерживает только вкладки Antigravity, открытые Agent в этом диалоге (системные Chrome/Safari не поддерживаются)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo redirige puertos localhost permitidos por el túnel E2EE existente. El control del navegador integrado solo admite pestañas de Antigravity abiertas por el Agent en esta conversación (no Chrome/Safari del sistema)."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leitet nur freigegebene localhost-Entwicklungsports über den bestehenden E2EE-Tunnel weiter. Die Browser-Übernahme unterstützt nur integrierte Antigravity-Tabs, die vom Agent in diesem Gespräch geöffnet wurden (nicht System-Chrome/Safari)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relaie uniquement les ports localhost autorisés via le tunnel E2EE existant. La prise de contrôle ne prend en charge que les onglets intégrés Antigravity ouverts par l'Agent dans cette conversation (pas Chrome/Safari système)."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hanya memproksi port dev localhost yang diizinkan melalui terowongan E2EE. Pengambilalihan browser bawaan hanya mendukung tab bawaan Antigravity yang dibuka Agent di percakapan ini (bukan Chrome/Safari sistem)."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "พร็อกซีเฉพาะพอร์ต localhost ที่อนุญาตผ่านอุโมงค์ E2EE เดิม การควบคุมเบราว์เซอร์ในตัวรองรับเฉพาะแท็บในตัวของ Antigravity ที่ Agent เปิดในบทสนทนานี้เท่านั้น (ไม่รองรับ Chrome/Safari ของระบบ)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esegue il proxy solo delle porte localhost consentite tramite il tunnel E2EE esistente. Il controllo del browser integrato supporta solo le schede Antigravity aperte dall'Agent in questa conversazione (non Chrome/Safari di sistema)."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przekierowuje tylko dozwolone porty deweloperskie localhost przez istniejący tunel E2EE. Przejęcie wbudowanej przeglądarki obsługuje wyłącznie karty Antigravity otwarte przez Agenta w tej rozmowie (nie systemowe Chrome/Safari)."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يمرّر فقط منافذ localhost المسموح بها عبر نفق E2EE الحالي. يدعم التحكم بالمتصفح المدمج فقط علامات تبويب Antigravity التي فتحها الوكيل في هذه المحادثة (ولا يدعم Chrome/Safari للنظام)."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проксує лише дозволені порти localhost через наявний E2EE-тунель. Керування вбудованим браузером підтримує лише вкладки Antigravity, відкриті Агентом у цій розмові (системні Chrome/Safari не підтримуються)."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מעביר רק יציאות localhost מורשות דרך מנהרת ה-E2EE הקיימת. ההשתלטות תומכת רק בלשוניות Antigravity המובנות שפתח הסוכן בשיחה זו (לא ב-Chrome/Safari של המערכת)."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hanya memproksi port pembangunan localhost yang dibenarkan melalui terowong E2EE sedia ada. Kawalan pelayar terbina dalam hanya menyokong tab terbina dalam Antigravity yang dibuka oleh Ejen dalam perbualan ini (bukan Chrome/Safari sistem)."
+          }
+        }
+      }
+    },
+    "请先进入一个具体对话，再接管该对话的内置浏览器标签页": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先进入一个具体对话，再接管该对话的内置浏览器标签页"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請先進入一個具體對話，再接管該對話的內建瀏覽器分頁"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open a specific conversation first to take over its built-in browser tabs"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内蔵ブラウザタブを操作するには、まず対象の会話を開いてください"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yerleşik tarayıcı sekmelerini devralmak için önce belirli bir sohbet açın"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vui lòng mở một cuộc hội thoại cụ thể trước khi tiếp quản tab trình duyệt tích hợp của nó"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내장 브라우저 탭을 제어하려면 먼저 특정 대화로 들어가세요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra uma conversa específica primeiro para assumir as abas do navegador integrado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сначала откройте конкретный диалог, чтобы перехватить вкладки его встроенного браузера"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre primero una conversación específica para controlar sus pestañas del navegador integrado"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffne zuerst ein bestimmtes Gespräch, um dessen integrierte Browser-Tabs zu übernehmen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez d'abord une conversation précise pour prendre le contrôle de ses onglets intégrés"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka percakapan tertentu terlebih dahulu untuk mengambil alih tab browser bawaannya"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "กรุณาเข้าสู่บทสนทนาที่ต้องการก่อนควบคุมแท็บเบราว์เซอร์ในตัวของบทสนทนานั้น"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri prima una conversazione specifica per controllare le sue schede del browser integrato"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Najpierw otwórz konkretną rozmowę, aby przejąć jej karty wbudowanej przeglądarki"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "افتح محادثة محددة أولاً لتولّي التحكم بعلامات تبويب المتصفح المدمج الخاصة بها"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Спочатку відкрийте конкретну розмову, щоб керувати вкладками її вбудованого браузера"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פתח תחילה שיחה מסוימת כדי להשתלט על לשוניות הדפדפן המובנה שלה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka perbualan tertentu dahulu untuk mengambil alih tab pelayar terbina dalamnya"
+          }
+        }
+      }
+    },
+    "桌面端尚未启用内置浏览器远程流（需保持 Antigravity 窗口开启，且账号已开通远程浏览器流功能）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "桌面端尚未启用内置浏览器远程流（需保持 Antigravity 窗口开启，且账号已开通远程浏览器流功能）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "桌面端尚未啟用內建瀏覽器遠端串流（需保持 Antigravity 視窗開啟，且帳號已開通遠端瀏覽器串流功能）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote built-in browser streaming is not enabled on desktop (keep the Antigravity window open and ensure remote browser streaming is rolled out to your account)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "デスクトップ側で内蔵ブラウザのリモート配信が有効になっていません（Antigravity ウィンドウを開いた状態にし、アカウントで機能が有効化されている必要があります）"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masaüstünde yerleşik tarayıcı uzak akışı etkin değil (Antigravity penceresini açık tutun ve hesabınızda uzak tarayıcı akışının etkin olduğundan emin olun)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tính năng truyền phát trình duyệt tích hợp từ xa chưa được bật trên máy tính (giữ cửa sổ Antigravity mở và đảm bảo tài khoản đã được mở tính năng này)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "데스크톱에서 내장 브라우저 원격 스트리밍이 활성화되지 않았습니다(Antigravity 창을 열어 두고 계정에 원격 브라우저 스트리밍 기능이 열려 있는지 확인하세요)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O streaming remoto do navegador integrado não está ativado no computador (mantenha a janela do Antigravity aberta e verifique se o recurso está habilitado na sua conta)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалённая трансляция встроенного браузера не включена на компьютере (держите окно Antigravity открытым и убедитесь, что функция активирована для вашей учётной записи)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La transmisión remota del navegador integrado no está activada en el escritorio (mantén abierta la ventana de Antigravity y verifica que tu cuenta tenga habilitada esta función)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remote-Streaming für den integrierten Browser ist auf dem Desktop nicht aktiviert (Antigravity-Fenster geöffnet lassen und sicherstellen, dass die Funktion für dein Konto freigeschaltet ist)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le flux distant du navigateur intégré n'est pas activé sur l'ordinateur (gardez la fenêtre Antigravity ouverte et vérifiez que la fonctionnalité est activée sur votre compte)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Streaming jarak jauh browser bawaan belum aktif di desktop (biarkan jendela Antigravity terbuka dan pastikan fitur ini sudah tersedia untuk akun Anda)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ยังไม่ได้เปิดใช้งานการสตรีมเบราว์เซอร์ในตัวระยะไกลบนเดสก์ท็อป (เปิดหน้าต่าง Antigravity ค้างไว้และตรวจสอบว่าบัญชีของคุณเปิดใช้ฟีเจอร์นี้แล้ว)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo streaming remoto del browser integrato non è attivo sul desktop (tieni aperta la finestra di Antigravity e verifica che la funzione sia abilitata sul tuo account)"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zdalny strumień wbudowanej przeglądarki nie jest włączony na komputerze (pozostaw okno Antigravity otwarte i upewnij się, że funkcja jest włączona dla Twojego konta)"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يتم تفعيل البث البعيد للمتصفح المدمج على سطح المكتب (أبقِ نافذة Antigravity مفتوحة وتأكد من تفعيل ميزة البث البعيد لحسابك)"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Віддалене транслювання вбудованого браузера не ввімкнено на комп'ютері (тримайте вікно Antigravity відкритим і переконайтеся, що функція активована для вашого облікового запису)"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הזרמת דפדפן מובנה מרחוק אינה מופעלת במחשב (השאר את חלון Antigravity פתוח וודא שהתכונה הופעלה עבור חשבונך)"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Penstriman jauh pelayar terbina dalam belum diaktifkan pada desktop (biarkan tetingkap Antigravity terbuka dan pastikan ciri ini diaktifkan untuk akaun anda)"
+          }
+        }
+      }
+    },
+    "当前对话暂无可接管的内置浏览器标签页，请先让 Agent 在 Antigravity 内置浏览器中打开网页（不支持系统 Chrome/Safari）": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前对话暂无可接管的内置浏览器标签页，请先让 Agent 在 Antigravity 内置浏览器中打开网页（不支持系统 Chrome/Safari）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前對話暫無可接管的內建瀏覽器分頁，請先讓 Agent 在 Antigravity 內建瀏覽器中開啟網頁（不支援系統 Chrome/Safari）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No built-in browser tabs available in this conversation yet. Ask the Agent to open a page in Antigravity's built-in browser first (system Chrome/Safari tabs are not supported)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この会話で操作可能な内蔵ブラウザタブがまだありません。先に Agent に Antigravity 内蔵ブラウザでページを開かせてください（システムの Chrome/Safari は非対応）"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu sohbette henüz devralınabilecek yerleşik tarayıcı sekmesi yok. Önce Agent'tan Antigravity yerleşik tarayıcısında bir sayfa açmasını isteyin (sistem Chrome/Safari desteklenmez)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuộc hội thoại này chưa có tab trình duyệt tích hợp nào để tiếp quản. Hãy yêu cầu Agent mở trang trong trình duyệt tích hợp Antigravity trước (không hỗ trợ Chrome/Safari hệ thống)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 대화에 제어할 수 있는 내장 브라우저 탭이 아직 없습니다. 먼저 Agent에게 Antigravity 내장 브라우저에서 페이지를 열도록 요청하세요(시스템 Chrome/Safari 미지원)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não há abas do navegador integrado disponíveis nesta conversa. Peça primeiro ao Agent para abrir uma página no navegador integrado do Antigravity (Chrome/Safari do sistema não são suportados)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В этом диалоге пока нет доступных вкладок встроенного браузера. Сначала попросите Agent открыть страницу во встроенном браузере Antigravity (системные Chrome/Safari не поддерживаются)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aún no hay pestañas del navegador integrado disponibles en esta conversación. Pide primero al Agent que abra una página en el navegador integrado de Antigravity (no admite Chrome/Safari del sistema)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In diesem Gespräch sind noch keine integrierten Browser-Tabs verfügbar. Lass den Agent zuerst eine Seite im integrierten Antigravity-Browser öffnen (System-Chrome/Safari werden nicht unterstützt)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun onglet du navigateur intégré n'est encore disponible dans cette conversation. Demandez d'abord à l'Agent d'ouvrir une page dans le navigateur intégré Antigravity (Chrome/Safari système non pris en charge)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum ada tab browser bawaan yang tersedia di percakapan ini. Minta Agent membuka halaman di browser bawaan Antigravity terlebih dahulu (tidak mendukung Chrome/Safari sistem)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ยังไม่มีแท็บเบราว์เซอร์ในตัวที่ควบคุมได้ในบทสนทนานี้ กรุณาให้ Agent เปิดหน้าเว็บในเบราว์เซอร์ในตัวของ Antigravity ก่อน (ไม่รองรับ Chrome/Safari ของระบบ)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non ci sono ancora schede del browser integrato disponibili in questa conversazione. Chiedi prima all'Agent di aprire una pagina nel browser integrato di Antigravity (Chrome/Safari di sistema non supportati)"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "W tej rozmowie nie ma jeszcze dostępnych kart wbudowanej przeglądarki. Najpierw poproś Agenta o otwarcie strony we wbudowanej przeglądarce Antigravity (systemowe Chrome/Safari nie są obsługiwane)"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا توجد علامات تبويب متاحة للمتصفح المدمج في هذه المحادثة بعد. اطلب من الوكيل فتح صفحة في متصفح Antigravity المدمج أولاً (لا يدعم Chrome/Safari للنظام)"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У цій розмові ще немає доступних вкладок вбудованого браузера. Спочатку попросіть Агента відкрити сторінку у вбудованому браузері Antigravity (системні Chrome/Safari не підтримуються)"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אין עדיין לשוניות דפדפן מובנה זמינות בשיחה זו. בקש תחילה מהסוכן לפתוח עמוד בדפדפן המובנה של Antigravity (לשוניות Chrome/Safari של המערכת אינן נתמכות)"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum ada tab pelayar terbina dalam yang tersedia dalam perbualan ini. Minta Ejen membuka halaman dalam pelayar terbina dalam Antigravity dahulu (Chrome/Safari sistem tidak disokong)"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -3536,7 +3536,13 @@
     "雾蓝灰": "Xanh sương",
     "松雾绿": "Xanh thông",
     "深松石": "Xanh ngọc đậm",
-    "暖沙纸": "Cát ấm"
+    "暖沙纸": "Cát ấm",
+    "Antigravity 内置浏览器": "Trình duyệt tích hợp Antigravity",
+    "接管当前对话中 Agent 打开的内置浏览器": "Tiếp quản tab trình duyệt tích hợp do Agent mở trong cuộc hội thoại này",
+    "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；内置浏览器接管仅支持当前对话中由 Agent 打开的 Antigravity 内置网页（不支持系统 Chrome/Safari）。": "Chỉ ủy quyền các cổng phát triển localhost trong danh sách cho phép qua đường hầm E2EE hiện có. Tiếp quản trình duyệt tích hợp chỉ hỗ trợ các tab Antigravity do Agent mở trong cuộc hội thoại này (không hỗ trợ Chrome/Safari hệ thống).",
+    "请先进入一个具体对话，再接管该对话的内置浏览器标签页": "Vui lòng mở một cuộc hội thoại cụ thể trước khi tiếp quản tab trình duyệt tích hợp của nó",
+    "桌面端尚未启用内置浏览器远程流（需保持 Antigravity 窗口开启，且账号已开通远程浏览器流功能）": "Tính năng truyền phát trình duyệt tích hợp từ xa chưa được bật trên máy tính (giữ cửa sổ Antigravity mở và đảm bảo tài khoản đã được mở tính năng này)",
+    "当前对话暂无可接管的内置浏览器标签页，请先让 Agent 在 Antigravity 内置浏览器中打开网页（不支持系统 Chrome/Safari）": "Cuộc hội thoại này chưa có tab trình duyệt tích hợp nào để tiếp quản. Hãy yêu cầu Agent mở trang trong trình duyệt tích hợp Antigravity trước (không hỗ trợ Chrome/Safari hệ thống)"
   },
   "rules": [
     [

@@ -5,6 +5,7 @@ import SwiftUI
 public struct SubagentDetailSheet: View {
     @Environment(\.dismiss) private var dismiss
     public let subagent: SubagentItem
+    public let rootConversationId: String?
     public let onStopSubagent: ((SubagentItem) async -> Void)?
     public let onAskBtw: ((String) -> Void)?
     
@@ -29,10 +30,12 @@ public struct SubagentDetailSheet: View {
     
     public init(
         subagent: SubagentItem,
+        rootConversationId: String? = nil,
         onStopSubagent: ((SubagentItem) async -> Void)? = nil,
         onAskBtw: ((String) -> Void)? = nil
     ) {
         self.subagent = subagent
+        self.rootConversationId = rootConversationId
         self.onStopSubagent = onStopSubagent
         self.onAskBtw = onAskBtw
     }
@@ -306,7 +309,7 @@ public struct SubagentDetailSheet: View {
                             .buttonStyle(.borderedProminent)
                             .tint(.indigo)
                             .sheet(isPresented: $showBrowserViewer) {
-                                BrowserViewerSheet(cascadeId: subagent.conversationId)
+                                BrowserViewerSheet(cascadeId: rootConversationId ?? subagent.conversationId)
                             }
 
                             if let bfb = browserFeedback {

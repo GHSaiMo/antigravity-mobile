@@ -10,6 +10,7 @@
   const Phase4 = {
     _bv: {
       open: false,
+      cascadeId: "",
       sessionId: "",
       tabId: "",
       controlToken: "",
@@ -19,6 +20,23 @@
       pollTimer: 0,
       renewTick: 0,
       pullingBrowserFrame: false,
+    },
+
+    _sanitizeBrowserCascadeId(raw) {
+      const s = typeof raw === "string" ? raw.trim() : "";
+      if (!s || s.length > 256) return "";
+      const lower = s.toLowerCase();
+      if (lower.startsWith("local_draft_") || lower.startsWith("draft_")) return "";
+      if (lower === "global" || lower === "home" || lower === "newconversation" || lower === "customview") return "";
+      if (/[:\s\x00-\x1f\x7f]/.test(s)) return "";
+      return s;
+    },
+
+    _resolveBrowserCascadeId(explicit) {
+      const cleanExplicit = this._sanitizeBrowserCascadeId(explicit);
+      if (cleanExplicit) return cleanExplicit;
+      const fromGlobal = typeof activeCascadeId === "string" ? activeCascadeId : "";
+      return this._sanitizeBrowserCascadeId(fromGlobal);
     },
     _sshPollTimer: 0,
     _activeSnapshots: [],
@@ -110,12 +128,12 @@
       });
       document.getElementById("p4-bv-up")?.addEventListener("click", () => {
         this.sendBrowserAction("BROWSER_VIEWER_CONTROL_ACTION_INPUT_EVENT", {
-          inputEvent: { kind: "KIND_WHEEL", xPx: Math.round(this._bv.widthPx / 2), yPx: Math.round(this._bv.heightPx / 2), deltaY: -420 },
+          inputEvent: { kind: "KIND_WHEEL", x: Math.round(this._bv.widthPx / 2), y: Math.round(this._bv.heightPx / 2), deltaY: -420 },
         });
       });
       document.getElementById("p4-bv-down")?.addEventListener("click", () => {
         this.sendBrowserAction("BROWSER_VIEWER_CONTROL_ACTION_INPUT_EVENT", {
-          inputEvent: { kind: "KIND_WHEEL", xPx: Math.round(this._bv.widthPx / 2), yPx: Math.round(this._bv.heightPx / 2), deltaY: 420 },
+          inputEvent: { kind: "KIND_WHEEL", x: Math.round(this._bv.widthPx / 2), y: Math.round(this._bv.heightPx / 2), deltaY: 420 },
         });
       });
       el.querySelectorAll("[data-bv-key]").forEach((btn) => {
@@ -142,13 +160,13 @@
         if (!rect.width || !rect.height) return;
         const rx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
         const ry = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
-        const xPx = Math.round(rx * this._bv.widthPx);
-        const yPx = Math.round(ry * this._bv.heightPx);
+        const x = Math.round(rx * this._bv.widthPx);
+        const y = Math.round(ry * this._bv.heightPx);
         await this.sendBrowserAction("BROWSER_VIEWER_CONTROL_ACTION_INPUT_EVENT", {
-          inputEvent: { kind: "KIND_POINTER_DOWN", xPx, yPx, button: "MOUSE_BUTTON_LEFT" },
+          inputEvent: { kind: "KIND_POINTER_DOWN", x, y, button: "MOUSE_BUTTON_LEFT", buttons: 1, clickCount: 1 },
         });
         await this.sendBrowserAction("BROWSER_VIEWER_CONTROL_ACTION_INPUT_EVENT", {
-          inputEvent: { kind: "KIND_POINTER_UP", xPx, yPx, button: "MOUSE_BUTTON_LEFT" },
+          inputEvent: { kind: "KIND_POINTER_UP", x, y, button: "MOUSE_BUTTON_LEFT", buttons: 0, clickCount: 1 },
         });
       });
       return el;
@@ -173,26 +191,35 @@
       btn.textContent = this._bv.controlToken ? _t("释放接管") : _t("点击接管");
     },
 
-    async openBrowserViewer({ initialUrl = "", initialTabId = "" } = {}) {
+    async openBrowserViewer(opts = {}) {
+      const normalized = typeof opts === "string"
+        ? { initialTabId: opts, initialUrl: "", cascadeId: "" }
+        : (opts || {});
+      const { initialUrl = "", initialTabId = "", cascadeId = "" } = normalized;
       const overlay = this.ensureBrowserOverlay();
       overlay.classList.remove("hidden");
       this._bv.open = true;
+      this._bv.cascadeId = this._resolveBrowserCascadeId(cascadeId);
       this.setBrowserNotice("", false);
-      await this.openBrowserTab(initialTabId, initialUrl);
+      await this.openBrowserTab(initialTabId, initialUrl, this._bv.cascadeId);
     },
 
-    async openBrowserTab(tabId, navigateUrl) {
+    async openBrowserTab(tabId, navigateUrl, explicitCascadeId) {
       const openSeq = (this._bv.openSeq = (this._bv.openSeq || 0) + 1);
+      const cid = this._resolveBrowserCascadeId(explicitCascadeId || this._bv.cascadeId);
+      this._bv.cascadeId = cid;
       if (this._bv.pollTimer) {
         clearInterval(this._bv.pollTimer);
         this._bv.pollTimer = 0;
       }
       if (this._bv.sessionId && this._bv.tabId) {
         if (this._bv.controlToken) {
+          const relPayload = { sessionId: this._bv.sessionId, tabId: this._bv.tabId, controlToken: this._bv.controlToken };
+          if (cid) relPayload.cascadeId = cid;
           fetch("/gateway/browser/release", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ sessionId: this._bv.sessionId, tabId: this._bv.tabId, controlToken: this._bv.controlToken }),
+            body: JSON.stringify(relPayload),
           }).catch(() => {});
         }
         fetch("/gateway/browser/close", {
@@ -212,7 +239,8 @@
       img?.classList.add("hidden");
 
       try {
-        const tRes = await fetch("/gateway/browser/tabs");
+        const tabsUrl = cid ? `/gateway/browser/tabs?cascadeId=${encodeURIComponent(cid)}` : "/gateway/browser/tabs";
+        const tRes = await fetch(tabsUrl);
         const tData = await tRes.json().catch(() => ({}));
         if (!this._bv.open || this._bv.openSeq !== openSeq) return;
         this._bv.tabs = Array.isArray(tData.tabs) ? tData.tabs : [];
@@ -225,11 +253,30 @@
             sel.classList.add("hidden");
           }
         }
+        if (tRes.ok && this._bv.tabs.length === 0) {
+          if (tData.needsConversation) {
+            this.setBrowserNotice(_t("请先进入一个具体对话，再接管该对话的内置浏览器标签页"), true);
+            loading?.classList.add("hidden");
+            return;
+          }
+          if (tData.hasBrowserHost === false) {
+            this.setBrowserNotice(_t("桌面端尚未启用内置浏览器远程流（需保持 Antigravity 窗口开启，且账号已开通远程浏览器流功能）"), true);
+            loading?.classList.add("hidden");
+            return;
+          }
+          if (tData.hasBrowserHost === true) {
+            this.setBrowserNotice(_t("当前对话暂无可接管的内置浏览器标签页，请先让 Agent 在 Antigravity 内置浏览器中打开网页（不支持系统 Chrome/Safari）"), true);
+            loading?.classList.add("hidden");
+            return;
+          }
+        }
         const chosen = tabId || this._bv.tabs.find((x) => x.active)?.tabId || this._bv.tabs[0]?.tabId || "";
+        const openBody = { tabId: chosen, leaseSeconds: 60 };
+        if (cid) openBody.cascadeId = cid;
         const oRes = await fetch("/gateway/browser/open", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ tabId: chosen, leaseSeconds: 60 }),
+          body: JSON.stringify(openBody),
         });
         const oData = await oRes.json().catch(() => ({}));
         const openedTabId = oData.tab?.tabId || chosen;
@@ -322,9 +369,11 @@
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       const reqSessionId = this._bv.sessionId;
       const reqTabId = this._bv.tabId;
+      const reqCid = this._bv.cascadeId;
       this._bv.pullingBrowserFrame = true;
       try {
-        const res = await fetch(`/gateway/browser/frame?sessionId=${encodeURIComponent(reqSessionId)}&tabId=${encodeURIComponent(reqTabId)}`);
+        const cidQ = reqCid ? `&cascadeId=${encodeURIComponent(reqCid)}` : "";
+        const res = await fetch(`/gateway/browser/frame?sessionId=${encodeURIComponent(reqSessionId)}&tabId=${encodeURIComponent(reqTabId)}${cidQ}`);
         const d = await res.json().catch(() => ({}));
         if (!this._bv.open || this._bv.sessionId !== reqSessionId || this._bv.tabId !== reqTabId) return;
         if (d.widthPx > 0) this._bv.widthPx = d.widthPx;
@@ -354,20 +403,25 @@
       if (this._bv.controlToken) return this._bv.controlToken;
       const reqSessionId = this._bv.sessionId;
       const reqTabId = this._bv.tabId;
+      const reqCid = this._bv.cascadeId;
       if (!reqSessionId || !reqTabId) return "";
       try {
+        const takeBody = { sessionId: reqSessionId, tabId: reqTabId, leaseSeconds: 90 };
+        if (reqCid) takeBody.cascadeId = reqCid;
         const res = await fetch("/gateway/browser/takeover", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sessionId: reqSessionId, tabId: reqTabId, leaseSeconds: 90 }),
+          body: JSON.stringify(takeBody),
         });
         const d = await res.json().catch(() => ({}));
         if (!this._bv.open || this._bv.sessionId !== reqSessionId || this._bv.tabId !== reqTabId) {
           if (d.controlToken) {
+            const relBody = { sessionId: reqSessionId, tabId: reqTabId, controlToken: d.controlToken };
+            if (reqCid) relBody.cascadeId = reqCid;
             fetch("/gateway/browser/release", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ sessionId: reqSessionId, tabId: reqTabId, controlToken: d.controlToken }),
+              body: JSON.stringify(relBody),
             }).catch(() => {});
           }
           return "";
@@ -390,10 +444,12 @@
 
     async releaseBrowserControl() {
       if (this._bv.sessionId && this._bv.tabId && this._bv.controlToken) {
+        const relBody = { sessionId: this._bv.sessionId, tabId: this._bv.tabId, controlToken: this._bv.controlToken };
+        if (this._bv.cascadeId) relBody.cascadeId = this._bv.cascadeId;
         await fetch("/gateway/browser/release", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sessionId: this._bv.sessionId, tabId: this._bv.tabId, controlToken: this._bv.controlToken }),
+          body: JSON.stringify(relBody),
         }).catch(() => {});
       }
       this._bv.controlToken = "";
@@ -404,16 +460,18 @@
     async sendBrowserAction(action, extra = {}) {
       const tok = await this.ensureBrowserControl();
       if (!tok) return;
+      const ctrlBody = {
+        sessionId: this._bv.sessionId,
+        tabId: this._bv.tabId,
+        controlToken: tok,
+        action,
+        ...extra,
+      };
+      if (this._bv.cascadeId) ctrlBody.cascadeId = this._bv.cascadeId;
       await fetch("/gateway/browser/control", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sessionId: this._bv.sessionId,
-          tabId: this._bv.tabId,
-          controlToken: tok,
-          action,
-          ...extra,
-        }),
+        body: JSON.stringify(ctrlBody),
       }).catch(() => {});
       setTimeout(() => this.pullBrowserFrame(), 120);
     },
@@ -429,11 +487,14 @@
         const sid = this._bv.sessionId;
         const tid = this._bv.tabId;
         const tok = this._bv.controlToken;
+        const cid = this._bv.cascadeId;
         if (tok) {
+          const relBody = { sessionId: sid, tabId: tid, controlToken: tok };
+          if (cid) relBody.cascadeId = cid;
           fetch("/gateway/browser/release", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ sessionId: sid, tabId: tid, controlToken: tok }),
+            body: JSON.stringify(relBody),
           }).catch(() => {});
         }
         fetch("/gateway/browser/close", {

@@ -3536,7 +3536,13 @@
     "雾蓝灰": "Bleu brume",
     "松雾绿": "Sauge pin",
     "深松石": "Sarcelle foncé",
-    "暖沙纸": "Sable chaud"
+    "暖沙纸": "Sable chaud",
+    "Antigravity 内置浏览器": "Navigateur intégré Antigravity",
+    "接管当前对话中 Agent 打开的内置浏览器": "Prendre le contrôle des onglets du navigateur intégré ouverts par l'Agent dans cette conversation",
+    "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；内置浏览器接管仅支持当前对话中由 Agent 打开的 Antigravity 内置网页（不支持系统 Chrome/Safari）。": "Relaie uniquement les ports localhost autorisés via le tunnel E2EE existant. La prise de contrôle ne prend en charge que les onglets intégrés Antigravity ouverts par l'Agent dans cette conversation (pas Chrome/Safari système).",
+    "请先进入一个具体对话，再接管该对话的内置浏览器标签页": "Ouvrez d'abord une conversation précise pour prendre le contrôle de ses onglets intégrés",
+    "桌面端尚未启用内置浏览器远程流（需保持 Antigravity 窗口开启，且账号已开通远程浏览器流功能）": "Le flux distant du navigateur intégré n'est pas activé sur l'ordinateur (gardez la fenêtre Antigravity ouverte et vérifiez que la fonctionnalité est activée sur votre compte)",
+    "当前对话暂无可接管的内置浏览器标签页，请先让 Agent 在 Antigravity 内置浏览器中打开网页（不支持系统 Chrome/Safari）": "Aucun onglet du navigateur intégré n'est encore disponible dans cette conversation. Demandez d'abord à l'Agent d'ouvrir une page dans le navigateur intégré Antigravity (Chrome/Safari système non pris en charge)"
   },
   "rules": [
     [

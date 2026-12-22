@@ -25,16 +25,31 @@ suspend fun ApiClient.fetchDevPreviewPorts(
     return p3Get(path).mapCatching { json.decodeFromString(it) }
 }
 
-suspend fun ApiClient.fetchBrowserTabs(): Result<BrowserTabsResponse> =
-    p3Get("/gateway/browser/tabs").mapCatching { json.decodeFromString(it) }
+internal fun sanitizeBrowserCascadeId(raw: String?): String? {
+    val s = raw?.trim()?.takeIf { it.isNotEmpty() && it.length <= 256 } ?: return null
+    val lower = s.lowercase()
+    if (lower.startsWith("local_draft_") || lower.startsWith("draft_")) return null
+    if (lower == "global" || lower == "home" || lower == "newconversation" || lower == "customview") return null
+    if (s.any { it == ':' || it.isWhitespace() || it.code < 0x20 || it.code == 0x7f }) return null
+    return s
+}
+
+suspend fun ApiClient.fetchBrowserTabs(cascadeId: String? = null): Result<BrowserTabsResponse> {
+    val cid = sanitizeBrowserCascadeId(cascadeId)
+    val path = if (cid != null) "/gateway/browser/tabs?cascadeId=${urlEnc(cid)}" else "/gateway/browser/tabs"
+    return p3Get(path).mapCatching { json.decodeFromString(it) }
+}
 
 suspend fun ApiClient.openBrowserView(
+    cascadeId: String? = null,
     tabId: String? = null,
     widthPx: Int = 0,
     heightPx: Int = 0,
     leaseSeconds: Int = 60
 ): Result<BrowserOpenViewResponse> {
+    val cid = sanitizeBrowserCascadeId(cascadeId)
     val payload = buildJsonObject {
+        if (cid != null) put("cascadeId", cid)
         if (!tabId.isNullOrBlank()) put("tabId", tabId)
         if (widthPx > 0) put("widthPx", widthPx)
         if (heightPx > 0) put("heightPx", heightPx)
@@ -43,17 +58,26 @@ suspend fun ApiClient.openBrowserView(
     return p3PostJson("/gateway/browser/open", payload).mapCatching { json.decodeFromString(it) }
 }
 
-suspend fun ApiClient.fetchBrowserFrame(sessionId: String, tabId: String): Result<BrowserFrameResponse> {
-    val path = "/gateway/browser/frame?sessionId=${urlEnc(sessionId)}&tabId=${urlEnc(tabId)}"
+suspend fun ApiClient.fetchBrowserFrame(
+    sessionId: String,
+    tabId: String,
+    cascadeId: String? = null
+): Result<BrowserFrameResponse> {
+    val cid = sanitizeBrowserCascadeId(cascadeId)
+    val cidQuery = if (cid != null) "&cascadeId=${urlEnc(cid)}" else ""
+    val path = "/gateway/browser/frame?sessionId=${urlEnc(sessionId)}&tabId=${urlEnc(tabId)}$cidQuery"
     return p3Get(path).mapCatching { json.decodeFromString(it) }
 }
 
 suspend fun ApiClient.takeoverBrowserTab(
     sessionId: String,
     tabId: String,
+    cascadeId: String? = null,
     leaseSeconds: Int = 60
 ): Result<BrowserTakeoverResponse> {
+    val cid = sanitizeBrowserCascadeId(cascadeId)
     val payload = buildJsonObject {
+        if (cid != null) put("cascadeId", cid)
         put("sessionId", sessionId)
         put("tabId", tabId)
         put("leaseSeconds", leaseSeconds)
@@ -66,6 +90,7 @@ suspend fun ApiClient.controlBrowserTab(
     tabId: String,
     controlToken: String,
     action: String,
+    cascadeId: String? = null,
     url: String? = null,
     inputKind: String? = null,
     xPx: Int? = null,
@@ -75,7 +100,9 @@ suspend fun ApiClient.controlBrowserTab(
     key: String? = null,
     text: String? = null
 ): Result<BrowserControlResponse> {
+    val cid = sanitizeBrowserCascadeId(cascadeId)
     val payload = buildJsonObject {
+        if (cid != null) put("cascadeId", cid)
         put("sessionId", sessionId)
         put("tabId", tabId)
         put("controlToken", controlToken)
@@ -84,14 +111,16 @@ suspend fun ApiClient.controlBrowserTab(
         if (!inputKind.isNullOrBlank()) {
             put("inputEvent", buildJsonObject {
                 put("kind", inputKind)
-                if (xPx != null) put("xPx", xPx)
-                if (yPx != null) put("yPx", yPx)
+                if (xPx != null) put("x", xPx)
+                if (yPx != null) put("y", yPx)
                 if (deltaX != null) put("deltaX", deltaX)
                 if (deltaY != null) put("deltaY", deltaY)
                 if (!key.isNullOrBlank()) put("key", key)
                 if (!text.isNullOrBlank()) put("text", text)
                 if (inputKind == "KIND_POINTER_DOWN" || inputKind == "KIND_POINTER_UP") {
                     put("button", "MOUSE_BUTTON_LEFT")
+                    put("buttons", if (inputKind == "KIND_POINTER_DOWN") 1 else 0)
+                    put("clickCount", 1)
                 }
             })
         }
@@ -99,12 +128,20 @@ suspend fun ApiClient.controlBrowserTab(
     return p3PostJson("/gateway/browser/control", payload).mapCatching { json.decodeFromString(it) }
 }
 
-suspend fun ApiClient.releaseBrowserControl(sessionId: String, tabId: String, controlToken: String): Result<Unit> =
-    p3PostJson("/gateway/browser/release", buildJsonObject {
+suspend fun ApiClient.releaseBrowserControl(
+    sessionId: String,
+    tabId: String,
+    controlToken: String,
+    cascadeId: String? = null
+): Result<Unit> {
+    val cid = sanitizeBrowserCascadeId(cascadeId)
+    return p3PostJson("/gateway/browser/release", buildJsonObject {
+        if (cid != null) put("cascadeId", cid)
         put("sessionId", sessionId)
         put("tabId", tabId)
         put("controlToken", controlToken)
     }).map { }
+}
 
 suspend fun ApiClient.renewBrowserView(sessionId: String, tabId: String, leaseSeconds: Int = 60): Result<Unit> =
     p3PostJson("/gateway/browser/renew", buildJsonObject {

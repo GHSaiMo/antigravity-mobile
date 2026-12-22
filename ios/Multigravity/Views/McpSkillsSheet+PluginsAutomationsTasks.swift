@@ -1123,7 +1123,7 @@ extension McpSkillsSheet {
                     .buttonStyle(.plain)
                 }
             },
-            footer: Text(String(localized: "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；如需保留电脑登录态与扩展，可改用宿主机浏览器接管。"))
+            footer: Text(String(localized: "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；内置浏览器接管仅支持当前对话中由 Agent 打开的 Antigravity 内置网页（不支持系统 Chrome/Safari）。"))
                 .font(.system(size: 11.5))
         ) {
             // 1. Auto-detected live dev ports
@@ -1222,7 +1222,7 @@ extension McpSkillsSheet {
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text(String(localized: "宿主机浏览器"))
+                            Text(String(localized: "Antigravity 内置浏览器"))
                                 .font(.system(size: 14, weight: .medium))
                                 .foregroundColor(.primary)
                             if hostBrowserTabCount > 0 {
@@ -1235,7 +1235,7 @@ extension McpSkillsSheet {
                                     .clipShape(Capsule())
                             }
                         }
-                        Text(String(localized: "保留电脑端登录态与扩展 · 远程视图接管"))
+                        Text(String(localized: "接管当前对话中 Agent 打开的内置浏览器"))
                             .font(.system(size: 11.5))
                             .foregroundColor(.secondary)
                             .lineLimit(1)

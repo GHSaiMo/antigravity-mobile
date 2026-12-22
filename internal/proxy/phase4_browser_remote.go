@@ -173,16 +173,80 @@ func normalizeBrowserInputKind(raw string) string {
 	}
 }
 
+func normalizeBrowserMouseButton(raw string) string {
+	s := strings.ToUpper(strings.TrimSpace(raw))
+	if strings.HasPrefix(s, "MOUSE_BUTTON_") {
+		return s
+	}
+	switch s {
+	case "LEFT":
+		return "MOUSE_BUTTON_LEFT"
+	case "MIDDLE":
+		return "MOUSE_BUTTON_MIDDLE"
+	case "RIGHT":
+		return "MOUSE_BUTTON_RIGHT"
+	case "BACK":
+		return "MOUSE_BUTTON_BACK"
+	case "FORWARD":
+		return "MOUSE_BUTTON_FORWARD"
+	case "NONE":
+		return "MOUSE_BUTTON_NONE"
+	default:
+		return s
+	}
+}
+
+func sanitizeBrowserRootConversationID(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" || len(s) > 256 {
+		return ""
+	}
+	lower := strings.ToLower(s)
+	if strings.HasPrefix(lower, "local_draft_") || strings.HasPrefix(lower, "draft_") {
+		return ""
+	}
+	switch lower {
+	case "global", "home", "newconversation", "customview":
+		return ""
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == ':' || c <= 0x20 || c == 0x7f {
+			return ""
+		}
+	}
+	return s
+}
+
 func normalizeBrowserInputEvent(raw map[string]interface{}) map[string]interface{} {
 	if raw == nil {
 		return nil
 	}
-	out := make(map[string]interface{}, len(raw))
+	out := make(map[string]interface{}, len(raw)+1)
 	for k, v := range raw {
 		out[k] = v
 	}
+	if _, hasX := out["x"]; !hasX {
+		if xPx, ok := out["xPx"]; ok {
+			out["x"] = xPx
+		}
+	}
+	delete(out, "xPx")
+	if _, hasY := out["y"]; !hasY {
+		if yPx, ok := out["yPx"]; ok {
+			out["y"] = yPx
+		}
+	}
+	delete(out, "yPx")
+	var normKind string
 	if kind, ok := out["kind"].(string); ok && strings.TrimSpace(kind) != "" {
-		out["kind"] = normalizeBrowserInputKind(kind)
+		normKind = normalizeBrowserInputKind(kind)
+		out["kind"] = normKind
+	}
+	if btn, ok := out["button"].(string); ok && strings.TrimSpace(btn) != "" {
+		out["button"] = normalizeBrowserMouseButton(btn)
+	} else if (normKind == "KIND_POINTER_DOWN" || normKind == "KIND_POINTER_UP") && out["button"] == nil {
+		out["button"] = "MOUSE_BUTTON_LEFT"
 	}
 	return out
 }
@@ -204,6 +268,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			_ = json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req)
 			rootID = firstNonEmpty(rootID, strings.TrimSpace(req.RootConversationID), strings.TrimSpace(req.CascadeID))
 		}
+		rootID = sanitizeBrowserRootConversationID(rootID)
 		payload := map[string]interface{}{}
 		if rootID != "" {
 			payload["rootConversationId"] = rootID
@@ -216,6 +281,17 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
+			errMsg := extractConnectErrorMessage(body, "")
+			errLower := strings.ToLower(errMsg)
+			if rootID == "" && (strings.Contains(errLower, "root_conversation_id") || strings.Contains(errLower, "rootconversationid")) {
+				writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+					"ok":                true,
+					"hasBrowserHost":    false,
+					"needsConversation": true,
+					"tabs":              []interface{}{},
+				})
+				return
+			}
 			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T20For(uiLang, "获取浏览器标签失败", "取得瀏覽器分頁失敗", "Failed to list browser tabs", "ブラウザタブの取得に失敗しました", "Tarayıcı sekmeleri listelenemedi", "Tải danh sách tab trình duyệt thất bại", "브라우저 탭 목록을 가져오지 못했습니다", "Falha ao listar abas do navegador", "Не удалось получить список вкладок браузера", "No se pudieron listar las pestañas del navegador", "Browser-Tabs konnten nicht aufgelistet werden", "Impossible de lister les onglets du navigateur", "Gagal mengambil daftar tab browser", "ไม่สามารถดึงรายการแท็บเบราว์เซอร์ได้", "Impossibile elencare le schede del browser", "Nie udało się pobrać listy kart przeglądarki", "فشل سرد علامات تبويب المتصفح", "Не вдалося отримати список вкладок браузера", "טעינת לשוניות הדפדפן נכשלה", "Gagal menyenaraikan tab pelayar")))
 			return
 		}
@@ -224,6 +300,9 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			up = map[string]interface{}{}
 		}
 		up["ok"] = true
+		if _, has := up["hasBrowserHost"]; !has {
+			up["hasBrowserHost"] = false
+		}
 		if _, has := up["tabs"]; !has {
 			up["tabs"] = []interface{}{}
 		}
@@ -245,7 +324,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		payload := map[string]interface{}{}
-		if rootID := firstNonEmpty(strings.TrimSpace(req.RootConversationID), strings.TrimSpace(req.CascadeID)); rootID != "" {
+		if rootID := sanitizeBrowserRootConversationID(firstNonEmpty(strings.TrimSpace(req.RootConversationID), strings.TrimSpace(req.CascadeID))); rootID != "" {
 			payload["rootConversationId"] = rootID
 		}
 		if tid := strings.TrimSpace(req.TabID); tid != "" {
@@ -305,7 +384,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			"maxWidthPx":  maxW,
 			"maxHeightPx": maxH,
 		}
-		if rootID := firstNonEmpty(strings.TrimSpace(req.RootConversationID), strings.TrimSpace(req.CascadeID)); rootID != "" {
+		if rootID := sanitizeBrowserRootConversationID(firstNonEmpty(strings.TrimSpace(req.RootConversationID), strings.TrimSpace(req.CascadeID))); rootID != "" {
 			payload["rootConversationId"] = rootID
 		}
 		if sid := strings.TrimSpace(req.SessionID); sid != "" {
@@ -343,7 +422,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		payload := map[string]interface{}{}
-		if rootID := firstNonEmpty(strings.TrimSpace(req.RootConversationID), strings.TrimSpace(req.CascadeID)); rootID != "" {
+		if rootID := sanitizeBrowserRootConversationID(firstNonEmpty(strings.TrimSpace(req.RootConversationID), strings.TrimSpace(req.CascadeID))); rootID != "" {
 			payload["rootConversationId"] = rootID
 		}
 		if sid := strings.TrimSpace(req.SessionID); sid != "" {
@@ -385,7 +464,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			writeRPCError(w, http.StatusBadRequest, i18n.T20For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง", "Corpo della richiesta non valido", "Nieprawidłowa treść żądania", "نص الطلب غير صالح", "Неприпустиме тіло запиту", "גוף בקשה לא תקין", "Isi permintaan tidak sah"))
 			return
 		}
-		rootID := firstNonEmpty(strings.TrimSpace(req.RootConversationID), strings.TrimSpace(req.CascadeID))
+		rootID := sanitizeBrowserRootConversationID(firstNonEmpty(strings.TrimSpace(req.RootConversationID), strings.TrimSpace(req.CascadeID)))
 
 		// Support batched input events (e.g. pointer_down + pointer_up for a tap) in one mobile round-trip.
 		if len(req.InputEvents) > 0 {
@@ -480,7 +559,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req)
 		payload := map[string]interface{}{}
-		if rootID := firstNonEmpty(strings.TrimSpace(req.RootConversationID), strings.TrimSpace(req.CascadeID)); rootID != "" {
+		if rootID := sanitizeBrowserRootConversationID(firstNonEmpty(strings.TrimSpace(req.RootConversationID), strings.TrimSpace(req.CascadeID))); rootID != "" {
 			payload["rootConversationId"] = rootID
 		}
 		if sid := strings.TrimSpace(req.SessionID); sid != "" {

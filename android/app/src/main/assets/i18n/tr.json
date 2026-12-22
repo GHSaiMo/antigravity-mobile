@@ -3645,5 +3645,11 @@
   "雾蓝灰": "Sisli Mavi",
   "松雾绿": "Çam Adaçayı",
   "深松石": "Koyu Deniz Mavisi",
-  "暖沙纸": "Sıcak Kum"
+  "暖沙纸": "Sıcak Kum",
+  "Antigravity 内置浏览器": "Antigravity Yerleşik Tarayıcı",
+  "接管当前对话中 Agent 打开的内置浏览器": "Bu sohbette Agent tarafından açılan yerleşik tarayıcı sekmelerini devralın",
+  "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；内置浏览器接管仅支持当前对话中由 Agent 打开的 Antigravity 内置网页（不支持系统 Chrome/Safari）。": "Yalnızca izinli localhost geliştirme portlarını mevcut E2EE tüneli üzerinden iletir. Yerleşik tarayıcı devralma yalnızca bu sohbette Agent tarafından açılan Antigravity yerleşik sekmelerini destekler (sistem Chrome/Safari desteklenmez).",
+  "请先进入一个具体对话，再接管该对话的内置浏览器标签页": "Yerleşik tarayıcı sekmelerini devralmak için önce belirli bir sohbet açın",
+  "桌面端尚未启用内置浏览器远程流（需保持 Antigravity 窗口开启，且账号已开通远程浏览器流功能）": "Masaüstünde yerleşik tarayıcı uzak akışı etkin değil (Antigravity penceresini açık tutun ve hesabınızda uzak tarayıcı akışının etkin olduğundan emin olun)",
+  "当前对话暂无可接管的内置浏览器标签页，请先让 Agent 在 Antigravity 内置浏览器中打开网页（不支持系统 Chrome/Safari）": "Bu sohbette henüz devralınabilecek yerleşik tarayıcı sekmesi yok. Önce Agent'tan Antigravity yerleşik tarayıcısında bir sayfa açmasını isteyin (sistem Chrome/Safari desteklenmez)"
 }

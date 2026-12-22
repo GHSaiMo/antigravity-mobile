@@ -3645,5 +3645,11 @@
   "雾蓝灰": "Azul bruma",
   "松雾绿": "Verde salvia",
   "深松石": "Verde azulado",
-  "暖沙纸": "Arena cálida"
+  "暖沙纸": "Arena cálida",
+  "Antigravity 内置浏览器": "Navegador integrado de Antigravity",
+  "接管当前对话中 Agent 打开的内置浏览器": "Controla las pestañas del navegador integrado abiertas por el Agent en esta conversación",
+  "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；内置浏览器接管仅支持当前对话中由 Agent 打开的 Antigravity 内置网页（不支持系统 Chrome/Safari）。": "Solo redirige puertos localhost permitidos por el túnel E2EE existente. El control del navegador integrado solo admite pestañas de Antigravity abiertas por el Agent en esta conversación (no Chrome/Safari del sistema).",
+  "请先进入一个具体对话，再接管该对话的内置浏览器标签页": "Abre primero una conversación específica para controlar sus pestañas del navegador integrado",
+  "桌面端尚未启用内置浏览器远程流（需保持 Antigravity 窗口开启，且账号已开通远程浏览器流功能）": "La transmisión remota del navegador integrado no está activada en el escritorio (mantén abierta la ventana de Antigravity y verifica que tu cuenta tenga habilitada esta función)",
+  "当前对话暂无可接管的内置浏览器标签页，请先让 Agent 在 Antigravity 内置浏览器中打开网页（不支持系统 Chrome/Safari）": "Aún no hay pestañas del navegador integrado disponibles en esta conversación. Pide primero al Agent que abra una página en el navegador integrado de Antigravity (no admite Chrome/Safari del sistema)"
 }

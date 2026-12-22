@@ -1598,7 +1598,7 @@ internal fun BoxScope.McpSkillsTasksTabContent(host: McpSkillsSheetHost) = with(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Text(
-                                            text = "宿主机浏览器".loc,
+                                            text = "Antigravity 内置浏览器".loc,
                                             color = colors.textPrimary,
                                             fontSize = 13.5.sp,
                                             fontWeight = FontWeight.Medium,
@@ -1619,7 +1619,7 @@ internal fun BoxScope.McpSkillsTasksTabContent(host: McpSkillsSheetHost) = with(
                                         }
                                     }
                                     Text(
-                                        text = "保留电脑端登录态与扩展 · 远程视图接管".loc,
+                                        text = "接管当前对话中 Agent 打开的内置浏览器".loc,
                                         color = colors.textSecondary,
                                         fontSize = 11.5.sp,
                                         maxLines = 1,
@@ -1642,7 +1642,7 @@ internal fun BoxScope.McpSkillsTasksTabContent(host: McpSkillsSheetHost) = with(
                         }
 
                         Text(
-                            text = "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；如需保留电脑登录态与扩展，可改用宿主机浏览器接管。".loc,
+                            text = "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；内置浏览器接管仅支持当前对话中由 Agent 打开的 Antigravity 内置网页（不支持系统 Chrome/Safari）。".loc,
                             color = colors.textMuted,
                             fontSize = 11.sp,
                             lineHeight = 15.sp,
@@ -2202,6 +2202,7 @@ internal fun McpSkillsSheetHost.McpSkillsSheetDialogs() {
             title = oauthDialogTitle,
             startResponse = startResp,
             mcpServerName = oauthDialogMcpServer,
+            cascadeId = currentConversationId,
             onDismiss = {
                 oauthDialogResponse = null
                 oauthDialogMcpServer = null

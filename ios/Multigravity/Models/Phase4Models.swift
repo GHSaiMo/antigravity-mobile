@@ -21,9 +21,20 @@ public struct BrowserViewerTab: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
+private func decodeLosslessInt64<K: CodingKey>(from container: KeyedDecodingContainer<K>, forKey key: K) -> Int64? {
+    if let intVal = try? container.decodeIfPresent(Int64.self, forKey: key) {
+        return intVal
+    }
+    if let strVal = try? container.decodeIfPresent(String.self, forKey: key) {
+        return Int64(strVal.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+    return nil
+}
+
 public struct BrowserTabsResponse: Codable, Sendable {
     public let ok: Bool?
     public let hasBrowserHost: Bool?
+    public let needsConversation: Bool?
     public let tabs: [BrowserViewerTab]?
     public let error: String?
 }
@@ -35,6 +46,20 @@ public struct BrowserOpenViewResponse: Codable, Sendable {
     public let expiresUnixMs: Int64?
     public let tab: BrowserViewerTab?
     public let error: String?
+
+    enum CodingKeys: String, CodingKey {
+        case ok, sessionId, streamId, expiresUnixMs, tab, error
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ok = try c.decodeIfPresent(Bool.self, forKey: .ok)
+        sessionId = try c.decodeIfPresent(String.self, forKey: .sessionId)
+        streamId = try c.decodeIfPresent(String.self, forKey: .streamId)
+        expiresUnixMs = decodeLosslessInt64(from: c, forKey: .expiresUnixMs)
+        tab = try c.decodeIfPresent(BrowserViewerTab.self, forKey: .tab)
+        error = try c.decodeIfPresent(String.self, forKey: .error)
+    }
 }
 
 public struct BrowserFrameResponse: Codable, Sendable {
@@ -53,6 +78,19 @@ public struct BrowserTakeoverResponse: Codable, Sendable {
     public let controlExpiresUnixMs: Int64?
     public let tab: BrowserViewerTab?
     public let error: String?
+
+    enum CodingKeys: String, CodingKey {
+        case ok, controlToken, controlExpiresUnixMs, tab, error
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ok = try c.decodeIfPresent(Bool.self, forKey: .ok)
+        controlToken = try c.decodeIfPresent(String.self, forKey: .controlToken)
+        controlExpiresUnixMs = decodeLosslessInt64(from: c, forKey: .controlExpiresUnixMs)
+        tab = try c.decodeIfPresent(BrowserViewerTab.self, forKey: .tab)
+        error = try c.decodeIfPresent(String.self, forKey: .error)
+    }
 }
 
 public struct BrowserControlResponse: Codable, Sendable {

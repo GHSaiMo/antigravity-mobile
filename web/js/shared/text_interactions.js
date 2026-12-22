@@ -513,7 +513,8 @@
         if (!root?.Phase4?.openBrowserViewer && typeof root?.ensureLazyFeature === "function") {
           await root.ensureLazyFeature("phase4");
         }
-        root?.Phase4?.openBrowserViewer?.({ initialUrl: linkInfo.href });
+        const curCid = typeof root?.activeCascadeId === "string" ? root.activeCascadeId : "";
+        root?.Phase4?.openBrowserViewer?.({ initialUrl: linkInfo.href, cascadeId: curCid });
       }));
     } else {
       actionsRow.appendChild(createPopoverButton(doc, "external-link", _t("打开链接"), true, () => {

@@ -245,6 +245,7 @@ public struct McpSkillsSheet: View {
                     authUrl: ctx.authUrl,
                     isLoopbackCallback: ctx.isLoopbackCallback,
                     mcpServerName: ctx.mcpServerName,
+                    cascadeId: currentConversationId,
                     onCompleted: {
                         PluginCardCatalogCache.shared.invalidate()
                         Task { await loadData() }
