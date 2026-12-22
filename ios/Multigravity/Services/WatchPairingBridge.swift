@@ -27,12 +27,29 @@ public final class WatchPairingBridge: NSObject {
     public private(set) var lastWatchDeviceId: String? = nil
     public private(set) var lastWatchHostName: String? = nil
 
+    private static let lastWatchDeviceIdKey = "mgy.watch.last_standalone_device_id"
+    private static let lastWatchHostNameKey = "mgy.watch.last_standalone_host_name"
+
     private var didActivate = false
     private var activePairingCode: String? = nil
     private var lastPairedCode: String? = nil
 
+    public var isCompanionModeAvailable: Bool {
+        isWatchPaired && isWatchAppInstalled && AppSettings.shared.isPaired && !AppSettings.shared.isDemoMode
+    }
+
     private override init() {
         super.init()
+        let savedDevId = UserDefaults.standard.string(forKey: Self.lastWatchDeviceIdKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if let savedDevId, !savedDevId.isEmpty {
+            self.lastWatchDeviceId = savedDevId
+        }
+        let savedHost = UserDefaults.standard.string(forKey: Self.lastWatchHostNameKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if let savedHost, !savedHost.isEmpty {
+            self.lastWatchHostName = savedHost
+        }
         #if canImport(WatchConnectivity) && os(iOS)
         self.isSupported = WCSession.isSupported()
         #endif
@@ -49,6 +66,23 @@ public final class WatchPairingBridge: NSObject {
             session.activate()
         }
         refreshSessionState(session)
+        syncCompanionContext()
+        #endif
+    }
+
+    /// Pushes non-sensitive companion readiness & host names to Apple Watch via `updateApplicationContext`
+    /// so Watch works out-of-the-box whenever iPhone is paired (zero credentials or keys transferred).
+    public func syncCompanionContext() {
+        #if canImport(WatchConnectivity) && os(iOS)
+        guard WCSession.isSupported() else { return }
+        let session = WCSession.default
+        guard session.activationState == .activated,
+              session.isPaired,
+              session.isWatchAppInstalled else {
+            return
+        }
+        let ctx = WatchCompanionProxy.shared.buildCompanionContextPayload()
+        try? session.updateApplicationContext(ctx)
         #endif
     }
 
@@ -104,8 +138,7 @@ public final class WatchPairingBridge: NSObject {
                 Task { @MainActor in
                     if status == "ok" && !devId.isEmpty {
                         self.lastPairedCode = normalizedCode
-                        self.lastWatchDeviceId = devId
-                        self.lastWatchHostName = gwName
+                        self.recordStandalonePaired(deviceId: devId, hostName: gwName)
                         self.transferState = .pairedOnWatch(hostLabel: gwName, deviceId: devId)
                     } else if status == "error" && !errMsg.isEmpty {
                         if self.lastPairedCode != normalizedCode {
@@ -137,6 +170,20 @@ public final class WatchPairingBridge: NSObject {
         transferState = .idle
     }
 
+    private func recordStandalonePaired(deviceId: String, hostName: String) {
+        self.lastWatchDeviceId = deviceId
+        self.lastWatchHostName = hostName
+        UserDefaults.standard.set(deviceId, forKey: Self.lastWatchDeviceIdKey)
+        UserDefaults.standard.set(hostName, forKey: Self.lastWatchHostNameKey)
+    }
+
+    private func clearStandalonePairedRecord() {
+        self.lastWatchDeviceId = nil
+        self.lastWatchHostName = nil
+        UserDefaults.standard.removeObject(forKey: Self.lastWatchDeviceIdKey)
+        UserDefaults.standard.removeObject(forKey: Self.lastWatchHostNameKey)
+    }
+
     #if canImport(WatchConnectivity) && os(iOS)
     private func refreshSessionState(_ session: WCSession) {
         self.isWatchPaired = session.isPaired
@@ -159,8 +206,7 @@ public final class WatchPairingBridge: NSObject {
                 } else if let active = self.activePairingCode, !active.isEmpty {
                     self.lastPairedCode = active
                 }
-                self.lastWatchDeviceId = devId
-                self.lastWatchHostName = hostName
+                self.recordStandalonePaired(deviceId: devId, hostName: hostName)
                 self.transferState = .pairedOnWatch(hostLabel: hostName, deviceId: devId)
             } else if !errMsg.isEmpty {
                 // Never let a stale or duplicate failure ack overwrite an already-succeeded pairing.
@@ -171,6 +217,11 @@ public final class WatchPairingBridge: NSObject {
                     return
                 }
                 self.transferState = .failed(errMsg)
+            }
+        case "watch_standalone_unpaired":
+            self.clearStandalonePairedRecord()
+            if case .pairedOnWatch = self.transferState {
+                self.transferState = .idle
             }
         case "open_cascade":
             if let cid = (payload["cascadeId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -199,6 +250,7 @@ extension WatchPairingBridge: WCSessionDelegate {
             self.isWatchPaired = paired
             self.isWatchAppInstalled = installed
             self.isReachable = reachable
+            self.syncCompanionContext()
         }
     }
 
@@ -216,6 +268,7 @@ extension WatchPairingBridge: WCSessionDelegate {
             self.isWatchPaired = paired
             self.isWatchAppInstalled = installed
             self.isReachable = reachable
+            self.syncCompanionContext()
         }
     }
 
@@ -239,10 +292,34 @@ extension WatchPairingBridge: WCSessionDelegate {
         replyHandler: @escaping ([String: Any]) -> Void
     ) {
         nonisolated(unsafe) let copy = message
+        nonisolated(unsafe) let reply = replyHandler
+        let msgType = (copy["type"] as? String) ?? ""
+        if msgType == "watch_companion_rpc" {
+            Task {
+                let res = await WatchCompanionProxy.shared.handleCompanionRPC(copy)
+                reply(res)
+            }
+            return
+        }
+        if msgType == "watch_blind_pair_proxy" {
+            Task {
+                let res = await WatchCompanionProxy.shared.handleBlindPairProxy(copy)
+                reply(res)
+            }
+            return
+        }
+        if msgType == "watch_companion_sync_request" {
+            Task { @MainActor in
+                let ctx = WatchCompanionProxy.shared.buildCompanionContextPayload()
+                try? session.updateApplicationContext(ctx)
+                reply(ctx)
+            }
+            return
+        }
         Task { @MainActor in
             self.handleIncomingWatchPayload(copy)
         }
-        replyHandler(["status": "ok"])
+        reply(["status": "ok"])
     }
 
     nonisolated public func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {

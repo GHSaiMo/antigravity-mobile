@@ -37,6 +37,7 @@ nonisolated public enum WatchConstants {
 
     public static let sharedKeychainService = "com.multigravity.watch.auth.v1"
     public static let profilesFileName = "watch_gateway_profiles_v1.json"
+    public static let companionStateFileName = "watch_companion_state_v1.json"
     public static let snapshotFileName = "watch_dashboard_snapshot_v1.json"
     public static let standalonePushKey = "watch.standalone_push_enabled"
     public static let demoModeKey = "watch.demo_mode_enabled"
@@ -227,6 +228,84 @@ nonisolated public struct WatchGatewayProfile: Codable, Identifiable, Equatable,
             push(ddnsURL)
         }
         return ordered.compactMap { URL(string: $0) }
+    }
+}
+
+// MARK: - Companion State (Synced from iPhone via `updateApplicationContext`; strictly zero secrets)
+
+nonisolated public struct WatchCompanionHostInfo: Codable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let gatewayId: String?
+    public let name: String
+
+    public init(id: String, gatewayId: String? = nil, name: String) {
+        self.id = id
+        self.gatewayId = gatewayId
+        self.name = name
+    }
+}
+
+nonisolated public struct WatchCompanionState: Codable, Equatable, Sendable {
+    public let isReady: Bool
+    public let activeProfileId: String?
+    public let activeGatewayId: String?
+    public let activeHostName: String?
+    public let hosts: [WatchCompanionHostInfo]
+    public let updatedAtMs: Int64
+
+    public static let unavailable = WatchCompanionState(
+        isReady: false,
+        activeProfileId: nil,
+        activeGatewayId: nil,
+        activeHostName: nil,
+        hosts: [],
+        updatedAtMs: 0
+    )
+
+    public init(
+        isReady: Bool,
+        activeProfileId: String?,
+        activeGatewayId: String?,
+        activeHostName: String?,
+        hosts: [WatchCompanionHostInfo],
+        updatedAtMs: Int64
+    ) {
+        self.isReady = isReady
+        self.activeProfileId = activeProfileId
+        self.activeGatewayId = activeGatewayId
+        self.activeHostName = activeHostName
+        self.hosts = hosts
+        self.updatedAtMs = updatedAtMs
+    }
+
+    public static func from(context: [String: Any]) -> WatchCompanionState? {
+        guard (context["type"] as? String) == "companion_state" else { return nil }
+        let ready = (context["companionReady"] as? Bool)
+            ?? (context["companionReady"] as? NSNumber)?.boolValue
+            ?? false
+        let activeProfileId = (context["activeProfileId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let activeGatewayId = (context["activeGatewayId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let activeHostName = (context["activeHostName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawHosts = (context["hosts"] as? [[String: Any]]) ?? []
+        let hosts: [WatchCompanionHostInfo] = rawHosts.compactMap { h in
+            guard let id = (h["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty,
+                  let name = (h["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
+                return nil
+            }
+            let gwId = (h["gatewayId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return WatchCompanionHostInfo(id: id, gatewayId: gwId?.isEmpty == true ? nil : gwId, name: name)
+        }
+        let updatedAtMs = (context["updatedAtMs"] as? Int64)
+            ?? (context["updatedAtMs"] as? NSNumber)?.int64Value
+            ?? Int64((Date().timeIntervalSince1970 * 1000.0).rounded())
+        return WatchCompanionState(
+            isReady: ready,
+            activeProfileId: activeProfileId?.isEmpty == true ? nil : activeProfileId,
+            activeGatewayId: activeGatewayId?.isEmpty == true ? nil : activeGatewayId,
+            activeHostName: activeHostName?.isEmpty == true ? nil : activeHostName,
+            hosts: hosts,
+            updatedAtMs: updatedAtMs
+        )
     }
 }
 
@@ -476,6 +555,34 @@ nonisolated public final class WatchSharedStore: Sendable {
 
     public func saveDemoModeEnabled(_ enabled: Bool) {
         sharedDefaults.set(enabled, forKey: WatchConstants.demoModeKey)
+    }
+
+    public static func makeWireDecoder() -> JSONDecoder {
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .millisecondsSince1970
+        return dec
+    }
+
+    public func loadCompanionState() -> WatchCompanionState {
+        ioLock.lock()
+        defer { ioLock.unlock() }
+        guard let url = containerURL?.appendingPathComponent(WatchConstants.companionStateFileName),
+              let data = try? Data(contentsOf: url),
+              let state = try? JSONDecoder().decode(WatchCompanionState.self, from: data) else {
+            return .unavailable
+        }
+        return state
+    }
+
+    public func saveCompanionState(_ state: WatchCompanionState) {
+        ioLock.lock()
+        defer { ioLock.unlock() }
+        guard let dir = containerURL else { return }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent(WatchConstants.companionStateFileName)
+        if let data = try? JSONEncoder().encode(state) {
+            try? data.write(to: url, options: .atomic)
+        }
     }
 
     public func loadProfiles() -> (activeId: String?, profiles: [WatchGatewayProfile]) {

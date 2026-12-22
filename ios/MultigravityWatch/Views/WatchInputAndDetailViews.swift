@@ -328,14 +328,7 @@ struct WatchQuotaGatewayView: View {
                     // Gateway Connection & Multi-Host Switcher Pill
                     Button {
                         if model.forcedScreenArg != nil { return }
-                        if model.profiles.count > 1,
-                           let current = model.activeProfile,
-                           let idx = model.profiles.firstIndex(where: { $0.id == current.id }) {
-                            let next = model.profiles[(idx + 1) % model.profiles.count]
-                            Task { await model.switchHost(to: next.id) }
-                        } else {
-                            Task { await model.refreshDashboard() }
-                        }
+                        Task { await model.cycleHost() }
                     } label: {
                         HStack(spacing: 5) {
                             Circle()
@@ -413,38 +406,55 @@ struct WatchQuotaGatewayView: View {
                         }
                         .buttonStyle(.plain)
 
-                        Toggle(isOn: Binding(
-                            get: { model.standalonePushEnabled },
-                            set: { model.setStandalonePushEnabled($0) }
-                        )) {
-                            Text("独立蜂窝推送")
-                                .font(.system(size: 11.5, weight: .medium))
-                                .foregroundStyle(.white)
-                        }
-                        .tint(MgyWatchColors.indigo)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(MgyWatchColors.surface))
-
-                        Button(role: .destructive) {
-                            showUnpairConfirm = true
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "link.badge.minus")
-                                    .font(.system(size: 11, weight: .bold))
-                                Text(model.isDemoMode ? String(localized: "退出演示模式") : String(localized: "解除手表配对"))
-                                    .font(.system(size: 11.5, weight: .bold))
+                        if model.isStandalonePaired || model.isDemoMode {
+                            Toggle(isOn: Binding(
+                                get: { model.standalonePushEnabled },
+                                set: { model.setStandalonePushEnabled($0) }
+                            )) {
+                                Text("独立蜂窝推送")
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(.white)
                             }
-                            .foregroundStyle(MgyWatchColors.redLight)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(
-                                Capsule()
-                                    .fill(MgyWatchColors.red.opacity(0.16))
-                                    .overlay(Capsule().strokeBorder(MgyWatchColors.red.opacity(0.42), lineWidth: 0.8))
-                            )
+                            .tint(MgyWatchColors.indigo)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(MgyWatchColors.surface))
+
+                            Button(role: .destructive) {
+                                showUnpairConfirm = true
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "link.badge.minus")
+                                        .font(.system(size: 11, weight: .bold))
+                                    Text(model.isDemoMode ? String(localized: "退出演示模式") : String(localized: "解除手表配对"))
+                                        .font(.system(size: 11.5, weight: .bold))
+                                }
+                                .foregroundStyle(MgyWatchColors.redLight)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .background(
+                                    Capsule()
+                                        .fill(MgyWatchColors.red.opacity(0.16))
+                                        .overlay(Capsule().strokeBorder(MgyWatchColors.red.opacity(0.42), lineWidth: 0.8))
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            HStack(spacing: 6) {
+                                Image(systemName: "iphone.and.arrow.forward")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(MgyWatchColors.indigoBright)
+                                Text("通过 iPhone 自动连接")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(MgyWatchColors.muted)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(MgyWatchColors.surface))
                         }
-                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 8)

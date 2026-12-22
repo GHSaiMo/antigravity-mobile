@@ -24,12 +24,20 @@ public struct WatchPairingSheetView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Apple Watch 独立直连")
                             .font(.headline)
-                        Text("手表独立完成 P-256 E2EE 握手，拥有专属设备 ID，支持脱离手机 5G/Wi-Fi 直连与单独吊销。")
+                        Text("手表在 iPhone 身边时默认通过手机自动连接；仅在需要脱离手机 5G/Wi-Fi 独立使用时，再在此扫码启用独立直连。")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
                 }
                 .padding(.vertical, 4)
+
+                statusRow(
+                    title: String(localized: "伴侣自动连接"),
+                    value: bridge.isCompanionModeAvailable
+                        ? String(localized: "已就绪 · 靠近手机自动连接")
+                        : (bridge.isWatchPaired ? String(localized: "待安装手表端 App") : String(localized: "未配对 Apple Watch")),
+                    tint: bridge.isCompanionModeAvailable ? .green : .orange
+                )
 
                 statusRow(
                     title: String(localized: "手表连接状态"),

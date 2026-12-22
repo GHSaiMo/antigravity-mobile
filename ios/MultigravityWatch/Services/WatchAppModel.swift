@@ -28,6 +28,7 @@ public final class WatchAppModel {
 
     public var profiles: [WatchGatewayProfile] = []
     public var activeProfileId: String? = nil
+    public var companionState: WatchCompanionState = .unavailable
     public var isDemoMode: Bool = false
     public var standalonePushEnabled: Bool = true
     public var pairingProgress: WatchPairingProgress = .waitingForQR
@@ -36,6 +37,7 @@ public final class WatchAppModel {
     public var detailsByCascade: [String: WatchConversationDetail] = [:]
     public var workspaces: [WatchWorkspaceItem] = WatchDemoData.workspaces
     public var connectionLabel: String = String(localized: "5G 直连")
+    public var activeTransportIsCompanion: Bool = false
     public var isRefreshing: Bool = false
     public var actionFeedback: String? = nil
     public var navigationPath: [WatchRoute] = []
@@ -57,8 +59,34 @@ public final class WatchAppModel {
         return profiles.first
     }
 
+    public var isStandalonePaired: Bool {
+        activeProfile != nil
+    }
+
+    public var isCompanionAvailable: Bool {
+        companionState.isReady
+    }
+
     public var isPairedOrDemo: Bool {
-        isDemoMode || activeProfile != nil
+        isDemoMode || isStandalonePaired || isCompanionAvailable
+    }
+
+    public var displayHostCount: Int {
+        if isStandalonePaired {
+            return profiles.count
+        }
+        return companionState.hosts.count
+    }
+
+    private var shouldTryCompanionFirst: Bool {
+        guard !isDemoMode else { return false }
+        if !isStandalonePaired {
+            return isCompanionAvailable
+        }
+        // When paired independently AND iPhone is live-reachable, prefer iPhone companion transport first
+        // so Watch inherits iPhone's VPN/Tailscale/LAN/RelayPool without stalling on 9s Watch-direct timeouts.
+        // Automatically falls back to Watch standalone direct if iPhone leaves range or lacks this gateway.
+        return isCompanionAvailable && WatchConnectivityClient.shared.isPhoneReachable
     }
 
     private init() {
@@ -71,6 +99,7 @@ public final class WatchAppModel {
         let loaded = WatchSharedStore.shared.loadProfiles()
         self.profiles = loaded.profiles
         self.activeProfileId = loaded.activeId ?? loaded.profiles.first?.id
+        self.companionState = WatchSharedStore.shared.loadCompanionState()
         self.standalonePushEnabled = WatchSharedStore.shared.loadStandalonePushEnabled()
         self.isDemoMode = launchDemo || WatchSharedStore.shared.loadDemoModeEnabled()
 
@@ -105,7 +134,39 @@ public final class WatchAppModel {
         pathMonitor.start(queue: monitorQueue)
     }
 
-    // MARK: - Demo Mode & Pairing
+    // MARK: - Companion State Sync (iPhone -> Watch)
+
+    public func applyCompanionState(_ state: WatchCompanionState, triggerRefresh: Bool) {
+        let wasReady = companionState.isReady
+        let prevHost = companionState.activeProfileId
+        companionState = state
+        WatchSharedStore.shared.saveCompanionState(state)
+
+        if state.isReady && !isStandalonePaired && isDemoMode && !ProcessInfo.processInfo.arguments.contains("-demoMode") {
+            // Automatically exit manual Demo Mode once iPhone pairs a real host.
+            isDemoMode = false
+            WatchSharedStore.shared.saveDemoModeEnabled(false)
+        }
+        if !state.isReady && !isStandalonePaired && !isDemoMode {
+            navigationPath.removeAll()
+        }
+        if triggerRefresh && state.isReady && (!wasReady || prevHost != state.activeProfileId || !snapshot.isOnline) {
+            Task { await refreshDashboard() }
+        }
+    }
+
+    public func onPhoneReachabilityChanged(_ reachable: Bool) {
+        guard forcedScreenArg == nil, !isDemoMode else { return }
+        if reachable {
+            if !isCompanionAvailable {
+                WatchConnectivityClient.shared.requestCompanionSyncFromPhone()
+            } else if !snapshot.isOnline || activeTransportIsCompanion {
+                Task { await refreshDashboard() }
+            }
+        }
+    }
+
+    // MARK: - Demo Mode & Standalone Pairing
 
     public func enterDemoMode() {
         isDemoMode = true
@@ -183,10 +244,62 @@ public final class WatchAppModel {
     }
 
     public func switchHost(to profileId: String) async {
-        guard profiles.contains(where: { $0.id == profileId }) else { return }
-        activeProfileId = profileId
-        WatchSharedStore.shared.saveProfiles(activeId: profileId, profiles: profiles)
-        WKInterfaceDevice.current().play(.click)
+        if isStandalonePaired {
+            guard profiles.contains(where: { $0.id == profileId }) else { return }
+            activeProfileId = profileId
+            WatchSharedStore.shared.saveProfiles(activeId: profileId, profiles: profiles)
+            WKInterfaceDevice.current().play(.click)
+            await refreshDashboard()
+            return
+        }
+        guard isCompanionAvailable else { return }
+        do {
+            let reply = try await WatchConnectivityClient.shared.sendCompanionRPC(
+                action: "switch_host",
+                params: ["profileId": profileId]
+            )
+            let newId = (reply["activeProfileId"] as? String) ?? profileId
+            let newName = (reply["hostName"] as? String) ?? companionState.activeHostName
+            let hosts: [WatchCompanionHostInfo]
+            if let hostsData = reply["hostsData"] as? Data,
+               let decoded = try? WatchSharedStore.makeWireDecoder().decode([WatchCompanionHostInfo].self, from: hostsData) {
+                hosts = decoded
+            } else {
+                hosts = companionState.hosts
+            }
+            let matchedGw = hosts.first(where: { $0.id == newId })?.gatewayId
+            let updated = WatchCompanionState(
+                isReady: true,
+                activeProfileId: newId,
+                activeGatewayId: matchedGw,
+                activeHostName: newName,
+                hosts: hosts,
+                updatedAtMs: Int64((Date().timeIntervalSince1970 * 1000.0).rounded())
+            )
+            companionState = updated
+            WatchSharedStore.shared.saveCompanionState(updated)
+            WKInterfaceDevice.current().play(.click)
+            await refreshDashboard()
+        } catch {
+            WKInterfaceDevice.current().play(.failure)
+            showToast(String(localized: "切换主机失败"))
+        }
+    }
+
+    public func cycleHost() async {
+        if isStandalonePaired, profiles.count > 1,
+           let current = activeProfile,
+           let idx = profiles.firstIndex(where: { $0.id == current.id }) {
+            let next = profiles[(idx + 1) % profiles.count]
+            await switchHost(to: next.id)
+            return
+        }
+        if !isStandalonePaired, isCompanionAvailable, companionState.hosts.count > 1 {
+            let idx = companionState.hosts.firstIndex(where: { $0.id == companionState.activeProfileId }) ?? 0
+            let next = companionState.hosts[(idx + 1) % companionState.hosts.count]
+            await switchHost(to: next.id)
+            return
+        }
         await refreshDashboard()
     }
 
@@ -200,9 +313,15 @@ public final class WatchAppModel {
         profiles.removeAll { $0.id == profile.id }
         activeProfileId = profiles.first?.id
         WatchSharedStore.shared.saveProfiles(activeId: activeProfileId, profiles: profiles)
+        if profiles.isEmpty {
+            WatchConnectivityClient.shared.notifyStandaloneUnpaired()
+        }
         navigationPath.removeAll()
         pairingProgress = .waitingForQR
         WKInterfaceDevice.current().play(.notification)
+        if isCompanionAvailable {
+            await refreshDashboard()
+        }
     }
 
     // MARK: - Watch APNs Registration
@@ -242,7 +361,69 @@ public final class WatchAppModel {
         }
     }
 
-    // MARK: - Live Data Refresh & Actions
+    // MARK: - Companion RPC Helpers
+
+    private func companionRoutingParams() -> [String: Any] {
+        var params: [String: Any] = [:]
+        if let profile = activeProfile {
+            if let gw = profile.gatewayId, !gw.isEmpty {
+                params["gatewayId"] = gw
+            }
+            params["requireGatewayMatch"] = true
+        } else if let pid = companionState.activeProfileId, !pid.isEmpty {
+            params["profileId"] = pid
+        }
+        return params
+    }
+
+    private func fetchDashboardViaCompanion() async throws -> WatchDashboardSnapshot {
+        let reply = try await WatchConnectivityClient.shared.sendCompanionRPC(
+            action: "dashboard",
+            params: companionRoutingParams()
+        )
+        guard let snapData = reply["snapshotData"] as? Data else {
+            throw WatchCompanionBridgeError.invalidReply
+        }
+        let dec = WatchSharedStore.makeWireDecoder()
+        let rawSnap = try dec.decode(WatchDashboardSnapshot.self, from: snapData)
+        let localizedSnap = WatchDashboardSnapshot(
+            hostName: rawSnap.hostName,
+            connectionLabel: String(localized: "iPhone"),
+            latencyMs: rawSnap.latencyMs,
+            isOnline: rawSnap.isOnline,
+            geminiShort: rawSnap.geminiShort,
+            geminiWeeklyPercent: rawSnap.geminiWeeklyPercent,
+            claudeShort: rawSnap.claudeShort,
+            claudeWeeklyPercent: rawSnap.claudeWeeklyPercent,
+            conversations: rawSnap.conversations,
+            syncedAt: rawSnap.syncedAt
+        )
+        if let wsData = reply["workspacesData"] as? Data,
+           let ws = try? dec.decode([WatchWorkspaceItem].self, from: wsData),
+           !ws.isEmpty {
+            self.workspaces = ws
+        }
+        if let hostsData = reply["hostsData"] as? Data,
+           let hosts = try? dec.decode([WatchCompanionHostInfo].self, from: hostsData) {
+            let activeId = (reply["activeProfileId"] as? String) ?? companionState.activeProfileId
+            let activeGwId = (reply["activeGatewayId"] as? String) ?? companionState.activeGatewayId
+            let hostName = (reply["hostName"] as? String) ?? rawSnap.hostName
+            let refreshedState = WatchCompanionState(
+                isReady: true,
+                activeProfileId: activeId?.isEmpty == true ? nil : activeId,
+                activeGatewayId: activeGwId?.isEmpty == true ? nil : activeGwId,
+                activeHostName: hostName.isEmpty ? nil : hostName,
+                hosts: hosts,
+                updatedAtMs: Int64((Date().timeIntervalSince1970 * 1000.0).rounded())
+            )
+            self.companionState = refreshedState
+            WatchSharedStore.shared.saveCompanionState(refreshedState)
+        }
+        WatchSharedStore.shared.saveSnapshot(localizedSnap, reloadWidgets: true)
+        return localizedSnap
+    }
+
+    // MARK: - Live Data Refresh & Actions (Dual-Mode: Companion + Standalone Direct)
 
     public func refreshDashboard() async {
         if isDemoMode {
@@ -254,17 +435,52 @@ public final class WatchAppModel {
             }
             return
         }
-        guard let profile = activeProfile else { return }
+        guard isStandalonePaired || isCompanionAvailable else { return }
         isRefreshing = true
         defer { isRefreshing = false }
+
+        if shouldTryCompanionFirst {
+            do {
+                let fresh = try await fetchDashboardViaCompanion()
+                self.activeTransportIsCompanion = true
+                self.snapshot = fresh
+                return
+            } catch {
+                // If standalone profile exists, fall through to direct Watch transport;
+                // otherwise keep cached snapshot with offline/proximity indicator.
+                if !isStandalonePaired {
+                    self.activeTransportIsCompanion = true
+                    let prev = self.snapshot
+                    let offlineLabel = WatchConnectivityClient.shared.isPhoneReachable
+                        ? String(localized: "离线")
+                        : String(localized: "靠近 iPhone")
+                    self.snapshot = WatchDashboardSnapshot(
+                        hostName: companionState.activeHostName ?? prev.hostName,
+                        connectionLabel: offlineLabel,
+                        latencyMs: nil,
+                        isOnline: false,
+                        geminiShort: prev.geminiShort,
+                        geminiWeeklyPercent: prev.geminiWeeklyPercent,
+                        claudeShort: prev.claudeShort,
+                        claudeWeeklyPercent: prev.claudeWeeklyPercent,
+                        conversations: prev.conversations,
+                        syncedAt: prev.syncedAt
+                    )
+                    return
+                }
+            }
+        }
+
+        guard let profile = activeProfile else { return }
         do {
             let fresh = try await WatchGatewayClient.shared.fetchDashboard(profile: profile, connectionLabel: connectionLabel)
+            self.activeTransportIsCompanion = false
             self.snapshot = fresh
             if let ws = try? await WatchGatewayClient.shared.fetchWorkspaces(profile: profile), !ws.isEmpty {
                 self.workspaces = ws
             }
         } catch {
-            // Keep cached snapshot visible with offline indicator
+            self.activeTransportIsCompanion = false
             let prev = self.snapshot
             self.snapshot = WatchDashboardSnapshot(
                 hostName: profile.displayName,
@@ -287,6 +503,16 @@ public final class WatchAppModel {
             detailsByCascade[cascadeId] = d
             return d
         }
+        if shouldTryCompanionFirst {
+            var params = companionRoutingParams()
+            params["cascadeId"] = cascadeId
+            if let reply = try? await WatchConnectivityClient.shared.sendCompanionRPC(action: "detail", params: params),
+               let data = reply["detailData"] as? Data,
+               let fetched = try? WatchSharedStore.makeWireDecoder().decode(WatchConversationDetail.self, from: data) {
+                detailsByCascade[cascadeId] = fetched
+                return fetched
+            }
+        }
         if let profile = activeProfile,
            let fetched = try? await WatchGatewayClient.shared.fetchConversationDetail(profile: profile, cascadeId: cascadeId) {
             detailsByCascade[cascadeId] = fetched
@@ -301,6 +527,27 @@ public final class WatchAppModel {
             updateLocalDemoStatus(cascadeId: cascadeId, newStatus: allow ? "RUNNING" : "COMPLETED", clearPending: true)
             showToast(allow ? String(localized: "已允许执行") : String(localized: "已拒绝该操作"))
             return true
+        }
+        if shouldTryCompanionFirst {
+            var params = companionRoutingParams()
+            params["cascadeId"] = cascadeId
+            params["allow"] = allow
+            if let expectedStep = detailsByCascade[cascadeId]?.pendingInteraction?.stepIndex {
+                params["expectedStepIndex"] = expectedStep
+            }
+            do {
+                _ = try await WatchConnectivityClient.shared.sendCompanionRPC(action: "approval", params: params)
+                WKInterfaceDevice.current().play(allow ? .success : .directionDown)
+                showToast(allow ? String(localized: "已允许执行") : String(localized: "已拒绝该操作"))
+                await refreshDashboard()
+                return true
+            } catch {
+                if !isStandalonePaired {
+                    WKInterfaceDevice.current().play(.failure)
+                    showToast(String(localized: "提交失败，请重试"))
+                    return false
+                }
+            }
         }
         guard let profile = activeProfile else { return false }
         do {
@@ -342,6 +589,24 @@ public final class WatchAppModel {
             showToast(String(localized: "已发送回复"))
             return true
         }
+        if shouldTryCompanionFirst {
+            var params = companionRoutingParams()
+            params["cascadeId"] = cascadeId
+            params["text"] = clean
+            do {
+                _ = try await WatchConnectivityClient.shared.sendCompanionRPC(action: "reply", params: params)
+                WKInterfaceDevice.current().play(.success)
+                showToast(String(localized: "已发送至会话"))
+                await refreshDashboard()
+                return true
+            } catch {
+                if !isStandalonePaired {
+                    WKInterfaceDevice.current().play(.failure)
+                    showToast(String(localized: "发送失败"))
+                    return false
+                }
+            }
+        }
         guard let profile = activeProfile else { return false }
         do {
             let latest = try await WatchGatewayClient.shared.fetchConversationDetail(profile: profile, cascadeId: cascadeId)
@@ -381,6 +646,24 @@ public final class WatchAppModel {
             showToast(String(localized: "新任务已入队"))
             return true
         }
+        if shouldTryCompanionFirst {
+            var params = companionRoutingParams()
+            params["workspaceUri"] = workspace.uri
+            params["prompt"] = clean
+            do {
+                _ = try await WatchConnectivityClient.shared.sendCompanionRPC(action: "create_cascade", params: params)
+                WKInterfaceDevice.current().play(.success)
+                showToast(String(localized: "任务已下发"))
+                await refreshDashboard()
+                return true
+            } catch {
+                if !isStandalonePaired {
+                    WKInterfaceDevice.current().play(.failure)
+                    showToast(String(localized: "下发失败"))
+                    return false
+                }
+            }
+        }
         guard let profile = activeProfile else { return false }
         do {
             _ = try await WatchGatewayClient.shared.createCascade(
@@ -406,6 +689,23 @@ public final class WatchAppModel {
             showToast(String(localized: "任务已停止"))
             return
         }
+        if shouldTryCompanionFirst {
+            var params = companionRoutingParams()
+            params["cascadeId"] = cascadeId
+            do {
+                _ = try await WatchConnectivityClient.shared.sendCompanionRPC(action: "cancel", params: params)
+                WKInterfaceDevice.current().play(.directionDown)
+                showToast(String(localized: "任务已停止"))
+                await refreshDashboard()
+                return
+            } catch {
+                if !isStandalonePaired {
+                    WKInterfaceDevice.current().play(.failure)
+                    showToast(String(localized: "停止失败"))
+                    return
+                }
+            }
+        }
         guard let profile = activeProfile else { return }
         do {
             try await WatchGatewayClient.shared.cancelTask(profile: profile, cascadeId: cascadeId)
@@ -421,7 +721,7 @@ public final class WatchAppModel {
     public func openCascadeOnPhone(cascadeId: String) {
         WatchConnectivityClient.shared.requestOpenOnPhone(
             cascadeId: cascadeId,
-            gatewayId: activeProfile?.gatewayId
+            gatewayId: activeProfile?.gatewayId ?? companionState.activeGatewayId
         )
         WKInterfaceDevice.current().play(.click)
         showToast(String(localized: "已在 iPhone 通知打开"))

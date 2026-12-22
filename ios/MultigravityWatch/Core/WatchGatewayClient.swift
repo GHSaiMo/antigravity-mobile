@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Network
+import WatchConnectivity
 import WatchKit
 
 nonisolated public enum WatchGatewayError: Error, LocalizedError, Sendable {
@@ -254,56 +255,21 @@ nonisolated public final class WatchGatewayClient: Sendable {
             let message: String
         }
 
-        func attemptPair(at cand: String) async throws -> WatchGatewayProfile {
+        func finalizePairedResponse(
+            cand: String,
+            useEncryptedPair: Bool,
+            activePriv: P256.KeyAgreement.PrivateKey,
+            activeClientPub: String,
+            httpStatus: Int,
+            rawData: Data
+        ) throws -> WatchGatewayProfile {
             guard let baseURL = URL(string: cand), let host = baseURL.host else {
                 throw WatchGatewayError.invalidEndpoint
             }
             let isPrivate = Self.isLocalOrPrivateHost(host)
-            let useEncryptedPair = !isPrivate && (ticket.e2eePubKey?.isEmpty == false)
-            let pairPath = useEncryptedPair ? "/api/v1/e2ee/pair" : "/api/v1/auth/pair"
-            guard let endpointURL = URL(string: "\(cand)\(pairPath)") else {
-                throw WatchGatewayError.invalidEndpoint
-            }
-
-            let (ephemPriv, clientPubB64) = WatchE2EECrypto.generateEphemeralKeyPair()
-            let reqPayload = PairReqBody(
-                pairing_code: ticket.code,
-                device_name: watchName.isEmpty ? "Apple Watch" : watchName,
-                platform: "watchos",
-                device_key: deviceKey,
-                e2ee_pub: clientPubB64
-            )
-            let rawReqBody = try JSONEncoder().encode(reqPayload)
-
-            var req = URLRequest(url: endpointURL)
-            req.httpMethod = "POST"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.timeoutInterval = isPrivate ? 3.0 : 9.0
-            if let cfId = ticket.cfAccessClientId, let cfSec = ticket.cfAccessClientSecret,
-               !cfId.isEmpty, !cfSec.isEmpty {
-                req.setValue(cfId, forHTTPHeaderField: "CF-Access-Client-Id")
-                req.setValue(cfSec, forHTTPHeaderField: "CF-Access-Client-Secret")
-            }
-
-            var activePriv = ephemPriv
-            var activeClientPub = clientPubB64
-            if useEncryptedPair, let gwPub = ticket.e2eePubKey {
-                let enc = try WatchE2EECrypto.shared.encryptPairRequest(pairBody: rawReqBody, gatewayPubB64: gwPub)
-                activePriv = enc.privateKey
-                activeClientPub = enc.clientPubB64
-                req.httpBody = enc.envelopeBody
-            } else {
-                req.httpBody = rawReqBody
-            }
-
-            let (rawData, resp) = try await session.data(for: req)
-            guard let http = resp as? HTTPURLResponse else {
-                throw WatchGatewayError.pairingFailed(String(localized: "无效网络响应"))
-            }
-
             let effectiveStatus: Int
             let payloadData: Data
-            if useEncryptedPair, http.statusCode == 200, let gwPub = ticket.e2eePubKey {
+            if useEncryptedPair, httpStatus == 200, let gwPub = ticket.e2eePubKey {
                 let dec = try WatchE2EECrypto.shared.decryptPairResponse(
                     outerData: rawData,
                     privateKey: activePriv,
@@ -313,17 +279,17 @@ nonisolated public final class WatchGatewayClient: Sendable {
                 effectiveStatus = dec.status
                 payloadData = dec.body
             } else {
-                if http.statusCode != 200 {
-                    let relayCheck = Self.classifyOuterRelayFailure(statusCode: http.statusCode, data: rawData)
+                if httpStatus != 200 {
+                    let relayCheck = Self.classifyOuterRelayFailure(statusCode: httpStatus, data: rawData)
                     if relayCheck.isRelayLayer {
                         let parsedErr = (try? JSONSerialization.jsonObject(with: rawData) as? [String: Any])?["error"] as? String
                         throw OuterRelayError(
                             isGatewayOffline: relayCheck.isGatewayOffline,
-                            message: parsedErr ?? "HTTP \(http.statusCode)"
+                            message: parsedErr ?? "HTTP \(httpStatus)"
                         )
                     }
                 }
-                effectiveStatus = http.statusCode
+                effectiveStatus = httpStatus
                 payloadData = rawData
             }
 
@@ -465,6 +431,63 @@ nonisolated public final class WatchGatewayClient: Sendable {
             return profile
         }
 
+        func attemptPair(at cand: String) async throws -> WatchGatewayProfile {
+            guard let baseURL = URL(string: cand), let host = baseURL.host else {
+                throw WatchGatewayError.invalidEndpoint
+            }
+            let isPrivate = Self.isLocalOrPrivateHost(host)
+            let useEncryptedPair = !isPrivate && (ticket.e2eePubKey?.isEmpty == false)
+            let pairPath = useEncryptedPair ? "/api/v1/e2ee/pair" : "/api/v1/auth/pair"
+            guard let endpointURL = URL(string: "\(cand)\(pairPath)") else {
+                throw WatchGatewayError.invalidEndpoint
+            }
+
+            let (ephemPriv, clientPubB64) = WatchE2EECrypto.generateEphemeralKeyPair()
+            let reqPayload = PairReqBody(
+                pairing_code: ticket.code,
+                device_name: watchName.isEmpty ? "Apple Watch" : watchName,
+                platform: "watchos",
+                device_key: deviceKey,
+                e2ee_pub: clientPubB64
+            )
+            let rawReqBody = try JSONEncoder().encode(reqPayload)
+
+            var req = URLRequest(url: endpointURL)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.timeoutInterval = isPrivate ? 3.0 : 9.0
+            if let cfId = ticket.cfAccessClientId, let cfSec = ticket.cfAccessClientSecret,
+               !cfId.isEmpty, !cfSec.isEmpty {
+                req.setValue(cfId, forHTTPHeaderField: "CF-Access-Client-Id")
+                req.setValue(cfSec, forHTTPHeaderField: "CF-Access-Client-Secret")
+            }
+
+            var activePriv = ephemPriv
+            var activeClientPub = clientPubB64
+            if useEncryptedPair, let gwPub = ticket.e2eePubKey {
+                let enc = try WatchE2EECrypto.shared.encryptPairRequest(pairBody: rawReqBody, gatewayPubB64: gwPub)
+                activePriv = enc.privateKey
+                activeClientPub = enc.clientPubB64
+                req.httpBody = enc.envelopeBody
+            } else {
+                req.httpBody = rawReqBody
+            }
+
+            let (rawData, resp) = try await session.data(for: req)
+            guard let http = resp as? HTTPURLResponse else {
+                throw WatchGatewayError.pairingFailed(String(localized: "无效网络响应"))
+            }
+
+            return try finalizePairedResponse(
+                cand: cand,
+                useEncryptedPair: useEncryptedPair,
+                activePriv: activePriv,
+                activeClientPub: activeClientPub,
+                httpStatus: http.statusCode,
+                rawData: rawData
+            )
+        }
+
         var lastPublicError: Error? = nil
         var lastLanError: Error? = nil
         var sawGatewayOffline = false
@@ -546,6 +569,54 @@ nonisolated public final class WatchGatewayClient: Sendable {
                         }
                     }
                 }
+            }
+        }
+
+        // Zero-knowledge blind ciphertext proxy fallback via paired iPhone:
+        // If Watch direct networking timed out / failed (e.g. relay unreachable without iPhone's VPN),
+        // encrypt the `/api/v1/e2ee/pair` envelope locally on Watch with Watch's ephemeral P-256 keypair,
+        // ask iPhone to forward the opaque ciphertext over iPhone's network stack, and decrypt locally on Watch.
+        // iPhone never sees Watch's ephemeral private key, decrypted device_token, or derived E2EE key.
+        if let gwPub = ticket.e2eePubKey?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !gwPub.isEmpty,
+           WCSession.isSupported(),
+           WCSession.default.activationState == .activated,
+           WCSession.default.isReachable {
+            do {
+                let (_, innerPubB64) = WatchE2EECrypto.generateEphemeralKeyPair()
+                let reqPayload = PairReqBody(
+                    pairing_code: ticket.code,
+                    device_name: watchName.isEmpty ? "Apple Watch" : watchName,
+                    platform: "watchos",
+                    device_key: deviceKey,
+                    e2ee_pub: innerPubB64
+                )
+                let rawReqBody = try JSONEncoder().encode(reqPayload)
+                let enc = try WatchE2EECrypto.shared.encryptPairRequest(pairBody: rawReqBody, gatewayPubB64: gwPub)
+                let proxyRes = try await WatchConnectivityClient.shared.sendBlindPairProxy(
+                    candidateURLs: candidates,
+                    e2eePubKey: gwPub,
+                    envelopeData: enc.envelopeBody,
+                    cfAccessClientId: ticket.cfAccessClientId,
+                    cfAccessClientSecret: ticket.cfAccessClientSecret
+                )
+                return try finalizePairedResponse(
+                    cand: proxyRes.usedURL,
+                    useEncryptedPair: true,
+                    activePriv: enc.privateKey,
+                    activeClientPub: enc.clientPubB64,
+                    httpStatus: proxyRes.httpStatus,
+                    rawData: proxyRes.responseData
+                )
+            } catch let err as WatchGatewayError {
+                if case .pairingRejected = err {
+                    throw err
+                }
+                if case .gatewayOffline = err {
+                    sawGatewayOffline = true
+                }
+            } catch {
+                // Keep direct error below if blind proxy also failed.
             }
         }
 

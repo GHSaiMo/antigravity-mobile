@@ -1,11 +1,39 @@
 import Foundation
+import Observation
+import os
 import WatchConnectivity
 
-/// watchOS side of `WatchConnectivity`: receives iPhone-scanned `mgy pair` QR tickets
-/// and triggers independent Watch ECDH P-256 pairing, plus sends `open_cascade` back to iPhone.
+nonisolated public enum WatchCompanionBridgeError: Error, LocalizedError, Sendable {
+    case unsupported
+    case phoneUnreachable
+    case gatewayNotOnPhone
+    case phoneUnpaired
+    case remoteError(String)
+    case invalidReply
+
+    public var errorDescription: String? {
+        switch self {
+        case .unsupported: return String(localized: "当前设备不支持 iPhone 伴侣连接")
+        case .phoneUnreachable: return String(localized: "未连接到 iPhone")
+        case .gatewayNotOnPhone: return "gateway_not_on_phone"
+        case .phoneUnpaired: return String(localized: "iPhone 尚未配对电脑主机")
+        case .remoteError(let msg): return msg
+        case .invalidReply: return String(localized: "无效网络响应")
+        }
+    }
+}
+
+/// watchOS side of `WatchConnectivity`:
+/// 1. Receives non-sensitive iPhone companion readiness (`updateApplicationContext`) for zero-pairing default use.
+/// 2. Sends compact companion RPCs (`watch_companion_rpc`) and zero-knowledge blind pair proxy requests (`watch_blind_pair_proxy`)
+///    to iPhone when reachable (iOS automatically wakes the companion app in the background to reply).
+/// 3. Receives iPhone-scanned `mgy pair` QR tickets for independent Watch ECDH P-256 pairing, plus sends `open_cascade` back to iPhone.
+@Observable
 @MainActor
 public final class WatchConnectivityClient: NSObject {
     public static let shared = WatchConnectivityClient()
+
+    public private(set) var isPhoneReachable: Bool = false
 
     private var didActivate = false
 
@@ -20,6 +48,38 @@ public final class WatchConnectivityClient: NSObject {
         if !didActivate || session.activationState == .notActivated {
             didActivate = true
             session.activate()
+        }
+        isPhoneReachable = session.isReachable
+        if let state = WatchCompanionState.from(context: session.receivedApplicationContext) {
+            WatchAppModel.shared.applyCompanionState(state, triggerRefresh: false)
+        }
+    }
+
+    public func requestCompanionSyncFromPhone() {
+        guard WCSession.isSupported() else { return }
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isReachable else { return }
+        session.sendMessage(["type": "watch_companion_sync_request"], replyHandler: { reply in
+            nonisolated(unsafe) let copy = reply
+            Task { @MainActor in
+                if let state = WatchCompanionState.from(context: copy) {
+                    WatchAppModel.shared.applyCompanionState(state, triggerRefresh: true)
+                }
+            }
+        }, errorHandler: nil)
+    }
+
+    public func notifyStandaloneUnpaired() {
+        guard WCSession.isSupported() else { return }
+        activate()
+        let payload: [String: Any] = ["type": "watch_standalone_unpaired"]
+        let session = WCSession.default
+        if session.isReachable {
+            session.sendMessage(payload, replyHandler: nil, errorHandler: { _ in
+                session.transferUserInfo(payload)
+            })
+        } else {
+            session.transferUserInfo(payload)
         }
     }
 
@@ -41,6 +101,94 @@ public final class WatchConnectivityClient: NSObject {
         } else {
             session.transferUserInfo(payload)
         }
+    }
+
+    // MARK: - Watch -> iPhone Companion RPC & Blind Ciphertext Pair Proxy
+
+    private nonisolated static func sendRawMessage(_ payload: [String: Any]) async throws -> [String: Any] {
+        guard WCSession.isSupported() else {
+            throw WatchCompanionBridgeError.unsupported
+        }
+        let session = WCSession.default
+        guard session.activationState == .activated, session.isReachable else {
+            throw WatchCompanionBridgeError.phoneUnreachable
+        }
+        nonisolated(unsafe) let sendPayload = payload
+        return try await withCheckedThrowingContinuation { continuation in
+            let resumed = OSAllocatedUnfairLock(initialState: false)
+            func finish(_ result: Result<[String: Any], Error>) {
+                let shouldResume = resumed.withLock { done -> Bool in
+                    if done { return false }
+                    done = true
+                    return true
+                }
+                guard shouldResume else { return }
+                continuation.resume(with: result)
+            }
+            session.sendMessage(sendPayload, replyHandler: { reply in
+                nonisolated(unsafe) let copy = reply
+                finish(.success(copy))
+            }, errorHandler: { error in
+                finish(.failure(error))
+            })
+        }
+    }
+
+    public nonisolated func sendCompanionRPC(
+        action: String,
+        params: [String: Any] = [:]
+    ) async throws -> [String: Any] {
+        var payload = params
+        payload["type"] = "watch_companion_rpc"
+        payload["action"] = action
+        let reply = try await Self.sendRawMessage(payload)
+        let status = (reply["status"] as? String) ?? ""
+        guard status == "ok" else {
+            let code = (reply["code"] as? String) ?? ""
+            if code == "gateway_not_on_phone" {
+                throw WatchCompanionBridgeError.gatewayNotOnPhone
+            }
+            if code == "phone_unpaired" {
+                Task { @MainActor in
+                    WatchAppModel.shared.applyCompanionState(.unavailable, triggerRefresh: false)
+                }
+                throw WatchCompanionBridgeError.phoneUnpaired
+            }
+            let errMsg = (reply["error"] as? String) ?? String(localized: "iPhone 请求失败")
+            throw WatchCompanionBridgeError.remoteError(errMsg)
+        }
+        return reply
+    }
+
+    public nonisolated func sendBlindPairProxy(
+        candidateURLs: [String],
+        e2eePubKey: String,
+        envelopeData: Data,
+        cfAccessClientId: String?,
+        cfAccessClientSecret: String?
+    ) async throws -> (httpStatus: Int, usedURL: String, responseData: Data) {
+        var payload: [String: Any] = [
+            "type": "watch_blind_pair_proxy",
+            "candidateURLs": candidateURLs,
+            "e2eePubKey": e2eePubKey,
+            "envelopeData": envelopeData
+        ]
+        if let cfId = cfAccessClientId, !cfId.isEmpty { payload["cfAccessClientId"] = cfId }
+        if let cfSec = cfAccessClientSecret, !cfSec.isEmpty { payload["cfAccessClientSecret"] = cfSec }
+
+        let reply = try await Self.sendRawMessage(payload)
+        let status = (reply["status"] as? String) ?? ""
+        guard status == "ok",
+              let httpStatus = (reply["httpStatus"] as? Int) ?? (reply["httpStatus"] as? NSNumber)?.intValue,
+              let usedURL = reply["usedURL"] as? String,
+              let responseData = reply["responseData"] as? Data else {
+            if (reply["isGatewayOffline"] as? Bool) == true {
+                throw WatchGatewayError.gatewayOffline
+            }
+            let msg = (reply["error"] as? String) ?? String(localized: "无法连接主机完成握手")
+            throw WatchGatewayError.pairingFailed(msg)
+        }
+        return (httpStatus, usedURL, responseData)
     }
 
     private func sendPairAck(ok: Bool, deviceId: String?, hostName: String?, error: String?, code: String?) {
@@ -98,7 +246,35 @@ extension WatchConnectivityClient: WCSessionDelegate {
         _ session: WCSession,
         activationDidCompleteWith activationState: WCSessionActivationState,
         error: Error?
-    ) {}
+    ) {
+        let reachable = session.isReachable
+        nonisolated(unsafe) let receivedCtx = session.receivedApplicationContext
+        Task { @MainActor in
+            self.isPhoneReachable = reachable
+            if let state = WatchCompanionState.from(context: receivedCtx) {
+                WatchAppModel.shared.applyCompanionState(state, triggerRefresh: true)
+            } else if reachable {
+                self.requestCompanionSyncFromPhone()
+            }
+        }
+    }
+
+    nonisolated public func sessionReachabilityDidChange(_ session: WCSession) {
+        let reachable = session.isReachable
+        Task { @MainActor in
+            self.isPhoneReachable = reachable
+            WatchAppModel.shared.onPhoneReachabilityChanged(reachable)
+        }
+    }
+
+    nonisolated public func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        nonisolated(unsafe) let copy = applicationContext
+        Task { @MainActor in
+            if let state = WatchCompanionState.from(context: copy) {
+                WatchAppModel.shared.applyCompanionState(state, triggerRefresh: true)
+            }
+        }
+    }
 
     nonisolated public func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         nonisolated(unsafe) let copy = message

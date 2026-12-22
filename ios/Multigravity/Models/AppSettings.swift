@@ -1968,6 +1968,7 @@ public final class AppSettings {
         self.isPaired = true
         hydrateQuickNewChatWorkspaceForActiveScope()
         syncWidgetConfiguration()
+        WatchPairingBridge.shared.syncCompanionContext()
     }
     
     public func refreshPairedState() {
@@ -2169,6 +2170,7 @@ public final class AppSettings {
         let nextPaired = (token != nil && !token!.isEmpty)
         if self.isPaired != nextPaired { self.isPaired = nextPaired }
         hydrateQuickNewChatWorkspaceForActiveScope()
+        WatchPairingBridge.shared.syncCompanionContext()
     }
 
     /// Releases transient in-memory rendering, image, syntax, KaTeX, and retained chat session caches
@@ -2218,6 +2220,9 @@ public final class AppSettings {
         }
         Self.purgeTransientRenderingCaches(includeSessions: true)
         clearWidgetStoreSerialized(reloadWidget: true)
+        Task { @MainActor in
+            WatchPairingBridge.shared.syncCompanionContext()
+        }
     }
 
     /// Unpairs ONLY the currently active gateway profile; if another profile remains, smoothly switches to it
@@ -2244,6 +2249,7 @@ public final class AppSettings {
         clearActiveEndpointDefaults()
         Self.purgeTransientRenderingCaches(includeSessions: true)
         clearWidgetStoreSerialized(reloadWidget: true)
+        WatchPairingBridge.shared.syncCompanionContext()
         return false
     }
 

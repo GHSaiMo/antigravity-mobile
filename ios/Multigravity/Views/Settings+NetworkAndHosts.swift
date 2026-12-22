@@ -1011,6 +1011,7 @@ struct NetworkDiagnosticsSettingsView: View {
 struct PairedHostsSettingsView: View {
     @State private var store = GatewayProfileStore.shared
     @State private var settings = AppSettings.shared
+    @State private var watchBridge = WatchPairingBridge.shared
     let onAddGateway: () -> Void
     let onDismissSettings: () -> Void
 
@@ -1024,6 +1025,19 @@ struct PairedHostsSettingsView: View {
 
     private var cameraRestricted: Bool {
         AVCaptureDevice.authorizationStatus(for: .video) == .restricted
+    }
+
+    private var watchEntryStatusText: String {
+        if let devId = watchBridge.lastWatchDeviceId, !devId.isEmpty {
+            return String(localized: "已独立配对")
+        }
+        if watchBridge.isCompanionModeAvailable {
+            return String(localized: "通过 iPhone 连接")
+        }
+        if watchBridge.isWatchPaired {
+            return String(localized: "离机独立直连")
+        }
+        return String(localized: "未配对")
     }
 
     var body: some View {
@@ -1079,6 +1093,31 @@ struct PairedHostsSettingsView: View {
                     .padding(.vertical, 2)
                     .contentShape(Rectangle())
                 }
+
+                if watchBridge.isSupported {
+                    NavigationLink {
+                        WatchPairingSheetView()
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "applewatch")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundColor(.indigo)
+                            Text("添加 Apple Watch")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundColor(.primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                                .layoutPriority(1)
+                            Spacer(minLength: 8)
+                            Text(watchEntryStatusText)
+                                .font(.system(size: 13))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
             }
         }
         .navigationTitle("已配对主机")
@@ -1107,6 +1146,7 @@ struct PairedHostsSettingsView: View {
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.85), value: copiedToastText)
         .onAppear {
+            watchBridge.activate()
             if store.profiles.count > 1 {
                 store.refreshInactiveSummaries(force: false, minInterval: 20.0)
             }

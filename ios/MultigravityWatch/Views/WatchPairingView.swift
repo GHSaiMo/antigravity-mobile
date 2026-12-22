@@ -69,10 +69,10 @@ struct WatchPairingView: View {
                             Image(systemName: "lock.shield.fill")
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(MgyWatchColors.indigoBright)
-                            Text("独立密钥 · 丢表可单独吊销")
+                            Text("iPhone 配对后自动直连 · 亦可扫码独立配对")
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(MgyWatchColors.muted)
-                                .lineLimit(1)
+                                .lineLimit(2)
                                 .minimumScaleFactor(0.85)
                         }
                         .padding(.horizontal, 2)
@@ -101,6 +101,11 @@ struct WatchPairingView: View {
                 }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 6)
+            }
+        }
+        .onAppear {
+            if model.forcedScreenArg == nil {
+                WatchConnectivityClient.shared.requestCompanionSyncFromPhone()
             }
         }
     }

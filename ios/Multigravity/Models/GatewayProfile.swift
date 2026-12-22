@@ -1032,6 +1032,7 @@ public final class GatewayProfileStore {
                 await PushNotificationManager.shared.syncGatewayLabel(for: ctx, showLabel: showLabel, label: clean)
             }
         }
+        WatchPairingBridge.shared.syncCompanionContext()
     }
 
     /// Removes a gateway profile, clears its credentials and isolated caches, and returns the next active profile if any.
