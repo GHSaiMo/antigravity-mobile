@@ -109,12 +109,13 @@ public final class WatchConnectivityClient: NSObject {
         private struct State {
             var continuation: CheckedContinuation<[String: Any], Error>?
             var earlyResult: Result<[String: Any], Error>?
+            var timeoutItem: DispatchWorkItem?
             var finished = false
         }
 
         private let lock = OSAllocatedUnfairLock(initialState: State())
 
-        func attach(_ continuation: CheckedContinuation<[String: Any], Error>) {
+        func attach(_ continuation: CheckedContinuation<[String: Any], Error>) -> Bool {
             let immediate: Result<[String: Any], Error>? = lock.withLock { st in
                 if st.finished {
                     return st.earlyResult ?? .failure(CancellationError())
@@ -124,20 +125,37 @@ public final class WatchConnectivityClient: NSObject {
             }
             if let immediate {
                 continuation.resume(with: immediate)
+                return false
             }
+            return true
+        }
+
+        func setTimeoutItem(_ item: DispatchWorkItem) -> Bool {
+            let shouldSchedule = lock.withLock { st -> Bool in
+                if st.finished { return false }
+                st.timeoutItem = item
+                return true
+            }
+            if !shouldSchedule {
+                item.cancel()
+            }
+            return shouldSchedule
         }
 
         func finish(_ result: Result<[String: Any], Error>) {
-            let cont: CheckedContinuation<[String: Any], Error>? = lock.withLock { st in
-                if st.finished { return nil }
+            let (cont, timer): (CheckedContinuation<[String: Any], Error>?, DispatchWorkItem?) = lock.withLock { st in
+                if st.finished { return (nil, nil) }
                 st.finished = true
                 let c = st.continuation
+                let t = st.timeoutItem
                 st.continuation = nil
+                st.timeoutItem = nil
                 if c == nil {
                     st.earlyResult = result
                 }
-                return c
+                return (c, t)
             }
+            timer?.cancel()
             cont?.resume(with: result)
         }
     }
@@ -157,10 +175,12 @@ public final class WatchConnectivityClient: NSObject {
         let box = PendingMessageBox()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                box.attach(continuation)
-                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeoutSeconds) {
+                guard box.attach(continuation) else { return }
+                let timeoutWork = DispatchWorkItem {
                     box.finish(.failure(URLError(.timedOut)))
                 }
+                guard box.setTimeoutItem(timeoutWork) else { return }
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeoutSeconds, execute: timeoutWork)
                 session.sendMessage(sendPayload, replyHandler: { reply in
                     nonisolated(unsafe) let copy = reply
                     box.finish(.success(copy))

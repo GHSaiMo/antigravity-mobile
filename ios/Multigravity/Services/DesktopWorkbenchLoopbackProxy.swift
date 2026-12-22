@@ -194,13 +194,20 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
         }
 
         let boundPort: UInt16 = try await withCheckedThrowingContinuation { continuation in
-            let settled = OSAllocatedUnfairLock(initialState: false)
+            struct StartupSettlement: @unchecked Sendable {
+                var done = false
+                var timeoutItem: DispatchWorkItem?
+            }
+            let settlement = OSAllocatedUnfairLock(initialState: StartupSettlement())
             let finish: @Sendable (Result<UInt16, Error>) -> Void = { [weak self] result in
-                let shouldDeliver = settled.withLock { done -> Bool in
-                    if done { return false }
-                    done = true
-                    return true
+                let (shouldDeliver, timer) = settlement.withLock { st -> (Bool, DispatchWorkItem?) in
+                    if st.done { return (false, nil) }
+                    st.done = true
+                    let t = st.timeoutItem
+                    st.timeoutItem = nil
+                    return (true, t)
                 }
+                timer?.cancel()
                 guard shouldDeliver else { return }
                 self?.stateLock.withLock { st in
                     if st.listener === listener {
@@ -209,10 +216,15 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
                 }
                 continuation.resume(with: result)
             }
-            stateLock.withLock { st in
-                if st.listener === listener {
-                    st.startupFinish = finish
-                }
+            let registered = stateLock.withLock { st -> Bool in
+                guard st.listener === listener else { return false }
+                st.startupFinish = finish
+                return true
+            }
+            guard registered else {
+                listener.cancel()
+                finish(.failure(URLError(.cancelled)))
+                return
             }
 
             listener.newConnectionHandler = { [weak self] conn in
@@ -227,13 +239,17 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
                 switch state {
                 case .ready:
                     if let rawPort = listener.port?.rawValue, rawPort > 0 {
-                        self.stateLock.withLock { st in
-                            if st.listener === listener {
-                                st.port = rawPort
-                                st.isRunning = true
-                            }
+                        let stillCurrent = self.stateLock.withLock { st -> Bool in
+                            guard st.listener === listener else { return false }
+                            st.port = rawPort
+                            st.isRunning = true
+                            return true
                         }
-                        finish(.success(rawPort))
+                        if stillCurrent {
+                            finish(.success(rawPort))
+                        } else {
+                            finish(.failure(URLError(.cancelled)))
+                        }
                     } else {
                         finish(.failure(URLError(.cannotConnectToHost)))
                     }
@@ -260,8 +276,16 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
 
             listener.start(queue: listenerQueue)
 
-            listenerQueue.asyncAfter(deadline: .now() + 5.0) {
+            let timeoutWork = DispatchWorkItem {
                 finish(.failure(URLError(.timedOut)))
+            }
+            let shouldScheduleTimeout = settlement.withLock { st -> Bool in
+                if st.done { return false }
+                st.timeoutItem = timeoutWork
+                return true
+            }
+            if shouldScheduleTimeout {
+                listenerQueue.asyncAfter(deadline: .now() + 5.0, execute: timeoutWork)
             }
         }
 

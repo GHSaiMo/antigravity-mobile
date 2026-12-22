@@ -517,6 +517,7 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
                                 st.didFinish = true
                                 return true
                             }
+                            self.failPendingPongs(with: URLError(.networkConnectionLost))
                             if fire {
                                 self.onClose?()
                             }
@@ -566,10 +567,7 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
                 return
             }
             let completeOnce: @Sendable ((any Error)?) -> Void = { [weak self] err in
-                guard let self else {
-                    completionHandler(err ?? URLError(.cancelled))
-                    return
-                }
+                guard let self else { return }
                 let handler = self.stateLock.withLock { st in
                     st.pendingPongs.removeValue(forKey: pongID)
                 }
