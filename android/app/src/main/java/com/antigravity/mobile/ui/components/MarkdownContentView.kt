@@ -73,7 +73,9 @@ fun MarkdownContentView(
     selectable: Boolean = LocalMarkdownSelectable.current,
     onLongPress: (() -> Unit)? = LocalMarkdownLongPress.current,
     blockSpacing: Dp = 10.dp,
-    isStreaming: Boolean = false
+    isStreaming: Boolean = false,
+    onQuoteSelection: ((String) -> Unit)? = null,
+    onSideQuestionSelection: ((String) -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
     val isExport = LocalShareExport.current
@@ -460,7 +462,11 @@ fun MarkdownContentView(
         LocalMarkdownLongPress provides onLongPress
     ) {
         if (shouldWrapSelection) {
-            WithCleanCopyToolbar(rawMarkdown = content) {
+            WithCleanCopyToolbar(
+                rawMarkdown = content,
+                onQuote = onQuoteSelection,
+                onSideQuestion = onSideQuestionSelection
+            ) {
                 SelectionContainer {
                     CompositionLocalProvider(LocalInsideSelectionContainer provides true) {
                         body()

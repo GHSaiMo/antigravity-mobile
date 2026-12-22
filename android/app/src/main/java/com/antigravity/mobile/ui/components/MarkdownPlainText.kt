@@ -17,16 +17,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import kotlinx.coroutines.delay
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalTextToolbar
-import androidx.compose.ui.platform.TextToolbar
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import com.antigravity.mobile.data.service.MathSymbolProcessor
 
@@ -183,46 +176,22 @@ object MarkdownPlainText {
 /**
  * Wraps the system selection toolbar so that copying a selection drops the inline file-icon
  * placeholders, reconstructs block newlines and list prefixes, and avoids trailing extra newlines.
+ * When [onQuote] or [onSideQuestion] is provided, also exposes Quote / Side Question actions in
+ * Android's native floating selection menu without writing to the system clipboard.
  */
 @Composable
 internal fun WithCleanCopyToolbar(
     rawMarkdown: String? = null,
+    onQuote: ((String) -> Unit)? = null,
+    onSideQuestion: ((String) -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    val base = LocalTextToolbar.current
-    val clipboard = LocalClipboardManager.current
-    val toolbar = remember(base, clipboard, rawMarkdown) {
-        object : TextToolbar by base {
-            override fun showMenu(
-                rect: Rect,
-                onCopyRequested: (() -> Unit)?,
-                onPasteRequested: (() -> Unit)?,
-                onCutRequested: (() -> Unit)?,
-                onSelectAllRequested: (() -> Unit)?
-            ) {
-                base.showMenu(
-                    rect,
-                    onCopyRequested?.let { copy ->
-                        {
-                            copy()
-                            clipboard.getText()?.text?.let { raw ->
-                                val cleaned = raw.replace(" \u2009", "").replace("\u2009", "")
-                                val formatted = if (!rawMarkdown.isNullOrBlank()) {
-                                    val fullPlainText = MarkdownPlainText.convert(rawMarkdown)
-                                    MarkdownPlainText.restoreFormattedSelection(cleaned, fullPlainText)
-                                } else {
-                                    cleaned.trimEnd('\r', '\n')
-                                }
-                                clipboard.setText(AnnotatedString(formatted))
-                            }
-                        }
-                    },
-                    onPasteRequested, onCutRequested, onSelectAllRequested
-                )
-            }
-        }
-    }
-    CompositionLocalProvider(LocalTextToolbar provides toolbar) { content() }
+    WithSelectionActionToolbar(
+        rawMarkdown = rawMarkdown,
+        onQuote = onQuote,
+        onSideQuestion = onSideQuestion,
+        content = content
+    )
 }
 
 /** Lightweight "copied" hint centered on the screen (not on the bubble); auto-dismisses. */

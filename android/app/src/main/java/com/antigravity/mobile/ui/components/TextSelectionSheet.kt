@@ -305,20 +305,42 @@ fun TextSelectionSheet(
                         )
                     }
                 } else {
+                    val freeOnQuote = remember(onQuote, onDismiss) {
+                        onQuote?.let { cb ->
+                            { snippet: String ->
+                                cb(snippet)
+                                onDismiss()
+                            }
+                        }
+                    }
+                    val freeOnSideQuestion = remember(onSideQuestion, stepIndex, onDismiss) {
+                        onSideQuestion?.let { cb ->
+                            { snippet: String ->
+                                cb(stepIndex, snippet)
+                                onDismiss()
+                            }
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
                             .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp)
                     ) {
-                        SelectionContainer {
-                            Text(
-                                text = content,
-                                color = colors.textPrimary,
-                                fontSize = (15.5f * bodyScale).sp,
-                                lineHeight = (23f * bodyScale).sp,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                        WithSelectionActionToolbar(
+                            rawMarkdown = null,
+                            onQuote = freeOnQuote,
+                            onSideQuestion = freeOnSideQuestion
+                        ) {
+                            SelectionContainer {
+                                Text(
+                                    text = content,
+                                    color = colors.textPrimary,
+                                    fontSize = (15.5f * bodyScale).sp,
+                                    lineHeight = (23f * bodyScale).sp,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
                 }

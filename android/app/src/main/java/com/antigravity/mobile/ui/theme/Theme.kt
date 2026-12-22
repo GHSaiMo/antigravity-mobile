@@ -9,12 +9,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
+import com.antigravity.mobile.ui.components.CoordinatedTextToolbar
 
 val LocalAppColors = staticCompositionLocalOf<AppColors> {
     error("No AppColors provided")
@@ -141,7 +144,19 @@ fun AntigravityTheme(
         }
     }
 
-    CompositionLocalProvider(LocalAppColors provides appColors) {
+    val baseTextToolbar = LocalTextToolbar.current
+    val coordinatedTextToolbar = remember(baseTextToolbar, view) {
+        if (baseTextToolbar is CoordinatedTextToolbar) {
+            baseTextToolbar
+        } else {
+            CoordinatedTextToolbar(base = baseTextToolbar, view = view)
+        }
+    }
+
+    CompositionLocalProvider(
+        LocalAppColors provides appColors,
+        LocalTextToolbar provides coordinatedTextToolbar
+    ) {
         MaterialTheme(
             colorScheme = materialColors,
             typography = Typography,

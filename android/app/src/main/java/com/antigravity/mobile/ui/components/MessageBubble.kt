@@ -1394,6 +1394,12 @@ fun MessageBubble(
                         val detailsOwnerId = "${LocalCurrentCascadeId.current.orEmpty()}|${message.id}"
                         CompositionLocalProvider(LocalMarkdownDetailsOwnerId provides detailsOwnerId) {
                             if (allowDirectSelection) {
+                                val effectiveStepIdx = message.effectiveStepIndex
+                                val bubbleSideQuestionSelection = remember(onSideQuestionQuoteClick, effectiveStepIdx) {
+                                    if (onSideQuestionQuoteClick != null && effectiveStepIdx != null) {
+                                        { snippet: String -> onSideQuestionQuoteClick(effectiveStepIdx, snippet) }
+                                    } else null
+                                }
                                 BlankLongPressHost(onBlankLongPress = { showAgentMenu = true }) {
                                     MarkdownContentView(
                                         content = effectiveAgentText,
@@ -1402,7 +1408,9 @@ fun MessageBubble(
                                         onImageClick = { url -> onImageClick?.invoke(url, null) },
                                         selectable = true,
                                         onLongPress = null,
-                                        isStreaming = isStreaming
+                                        isStreaming = isStreaming,
+                                        onQuoteSelection = onQuoteClick,
+                                        onSideQuestionSelection = bubbleSideQuestionSelection
                                     )
                                 }
                             } else {
