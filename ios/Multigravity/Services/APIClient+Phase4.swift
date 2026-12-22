@@ -113,7 +113,28 @@ extension APIClient {
         return try Self.sharedDecoder.decode(Resp.self, from: data)
     }
 
-    // MARK: - 1. BrowserViewerService
+    // MARK: - 1. BrowserViewerService & Local Dev Preview Discovery
+
+    public func fetchDevPreviewPorts(
+        extraPorts: [Int] = [],
+        refresh: Bool = false,
+        baseURL: URL
+    ) async throws -> DevPreviewPortsResponse {
+        var queryParts: [String] = []
+        let cleanExtras = Array(Set(extraPorts.filter { (1024...65535).contains($0) })).sorted()
+        if !cleanExtras.isEmpty {
+            let joined = cleanExtras.map(String.init).joined(separator: ",")
+            queryParts.append("extraPorts=\(joined)")
+        }
+        if refresh {
+            queryParts.append("refresh=1")
+        }
+        var path = "gateway/dev-preview/ports"
+        if !queryParts.isEmpty {
+            path += "?" + queryParts.joined(separator: "&")
+        }
+        return try await p4Get(pathAndQuery: path, baseURL: baseURL, timeout: 6)
+    }
 
     public func fetchBrowserTabs(cascadeId: String?, baseURL: URL) async throws -> BrowserTabsResponse {
         var path = "gateway/browser/tabs"

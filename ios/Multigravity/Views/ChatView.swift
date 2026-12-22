@@ -52,6 +52,8 @@ public struct ChatView: View {
     @State var mcpSkillsInitialTabOverride: McpSkillsSheet.Tab? = nil
     @State var showSwarmSheet = false
     @State var activeSidecarLaunch: SidecarPanelLaunch? = nil
+    @State var activeDevPreviewLaunch: DevPreviewLaunch? = nil
+    @State var hostBrowserTakeoverURL: IdentifiableURL? = nil
     @State var showContextAuditSheet = false
     @State var showErrorTroubleshootSheet = false
     @State var showWorkflowTemplateSheet = false

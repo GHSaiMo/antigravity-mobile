@@ -92,6 +92,7 @@ extension ChatView {
         if !suppressForVoiceTip {
             let deliverables = isOverviewHubExpanded ? Self.extractOverviewDeliverables(from: viewModel.messages) : []
             let sidecarLinks = isOverviewHubExpanded ? SidecarURLBuilder.extractOverviewSidecarLinks(from: viewModel.messages) : []
+            let devPreviewLinks = isOverviewHubExpanded ? DevPreviewURLBuilder.extractOverviewDevPreviewLinks(from: viewModel.messages, runningTasks: viewModel.runningTasks) : []
             ChatActivityFloatingHubView(
                 isExpanded: $isOverviewHubExpanded,
                 showCollapsedPill: AppSettings.shared.taskAssistMode == .floatingPill,
@@ -103,6 +104,7 @@ extension ChatView {
                 sideQuestions: viewModel.sideQuestions,
                 deliverables: deliverables,
                 sidecarLinks: sidecarLinks,
+                devPreviewLinks: devPreviewLinks,
                 isSwarmActive: viewModel.isSwarmActive,
                 swarmWorkingCount: viewModel.swarmBrief?.workingCount ?? 0,
                 swarmTotalCount: viewModel.swarmBrief?.totalMembers ?? 0,
@@ -168,6 +170,12 @@ extension ChatView {
                         isLightTheme: isLight
                     ) {
                         activeSidecarLaunch = launch
+                    }
+                },
+                onOpenDevPreview: { item in
+                    isOverviewHubExpanded = false
+                    if let launch = DevPreviewURLBuilder.buildLaunch(from: item.urlString, title: item.title) {
+                        activeDevPreviewLaunch = launch
                     }
                 },
                 onSelectPermissionMode: { mode in

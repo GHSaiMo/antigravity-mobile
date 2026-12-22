@@ -1,0 +1,849 @@
+package proxy
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"html"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"antigravity-mobile/internal/i18n"
+)
+
+const (
+	devPreviewPathPrefix = "/gateway/dev-preview/"
+	devPreviewCacheTTL   = 2 * time.Second
+)
+
+type devPreviewPortRange struct {
+	start int
+	end   int
+}
+
+var defaultDevPreviewAllowedRanges = []devPreviewPortRange{
+	{3000, 3010}, // Next.js / React / Express / Nuxt / Remix / Rails
+	{4000, 4399}, // Angular 4200, Astro 4321, Phoenix 4000, Vite preview 4173
+	{5000, 5199}, // Vite 5173-5180, SvelteKit, Flask/FastAPI
+	{6006, 6006}, // Storybook
+	{8000, 8099}, // Vue CLI 8080, Django, Hugo, Webpack, http-server
+	{8888, 8888}, // Common dev server
+	{9000, 9000}, // Common dev server
+}
+
+var commonDevPreviewProbePorts = []int{
+	3000, 3001, 3002,
+	4000, 4173, 4200, 4321,
+	5000, 5173, 5174, 5175,
+	6006,
+	8000, 8080, 8081, 8888, 9000,
+}
+
+// devPreviewBlockedPorts are ALWAYS rejected regardless of env allowlist overrides
+// to prevent SSRF pivots into local proxies, databases, container daemons, or JS debuggers.
+var devPreviewBlockedPorts = map[int]bool{
+	1080:  true, // SOCKS proxy
+	2375:  true, // Docker daemon (plaintext)
+	2376:  true, // Docker daemon (TLS)
+	3306:  true, // MySQL
+	5432:  true, // PostgreSQL
+	6379:  true, // Redis
+	7890:  true, // Clash / local HTTP proxy
+	7891:  true, // Clash / local SOCKS proxy
+	9222:  true, // Chrome DevTools Protocol (RCE risk)
+	9229:  true, // Node.js Inspector (RCE risk)
+	10808: true, // Local proxy
+	10809: true, // Local proxy
+	11211: true, // Memcached
+	11434: true, // Ollama API
+	27017: true, // MongoDB
+	50051: true, // gRPC
+}
+
+var (
+	reDevPreviewHTMLRootAttr = regexp.MustCompile(`(?i)\b(src|href|action|poster)(\s*=\s*)(["'])(/[^"']*)(["'])`)
+	reDevPreviewHTMLTitle    = regexp.MustCompile(`(?is)<title\b[^>]*>(.*?)</title>`)
+	// Matches static & dynamic ES module specifiers starting with a single "/":
+	//   from "/src/App.tsx", import "/@vite/client", import("/src/chunk.js")
+	reDevPreviewJSImport = regexp.MustCompile(`(\b(?:from|import)\s*(?:\(\s*)?)(["'])(/[^"'\\\r\n]*)(["'])`)
+	// Matches CSS url("/...") / url('/...') / url(/...) and @import "/..."
+	reDevPreviewCSSURL    = regexp.MustCompile(`(?i)(url\(\s*)(["']?)(/[^)"'\r\n]*)(["']?\s*\))`)
+	reDevPreviewCSSImport = regexp.MustCompile(`(?i)(@import\s+)(["'])(/[^"'\r\n]*)(["'])`)
+)
+
+// dialLoopbackOnly connects strictly to IPv4 127.0.0.1:<port>, falling back to IPv6 [::1]:<port>
+// when IPv4 fails (Vite 5/6 & Next.js often bind IPv6 localhost only on macOS). Never resolves DNS.
+func dialLoopbackOnly(ctx context.Context, port int, timeout time.Duration) (net.Conn, error) {
+	if port < 1024 || port > 65535 {
+		return nil, fmt.Errorf("port %d out of allowed loopback range", port)
+	}
+	portStr := strconv.Itoa(port)
+	dialer := &net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second}
+	conn, err := dialer.DialContext(ctx, "tcp4", net.JoinHostPort("127.0.0.1", portStr))
+	if err == nil {
+		return conn, nil
+	}
+	conn6, err6 := dialer.DialContext(ctx, "tcp6", net.JoinHostPort("::1", portStr))
+	if err6 == nil {
+		return conn6, nil
+	}
+	return nil, err
+}
+
+var devPreviewLoopbackTransport = &http.Transport{
+	Proxy: nil, // Never route loopback dev preview through HTTP_PROXY/HTTPS_PROXY
+	DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, portStr, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		if !isLoopbackHost(host) {
+			return nil, fmt.Errorf("dev preview target %q is not loopback", host)
+		}
+		port, err := strconv.Atoi(portStr)
+		if err != nil || port < 1024 || port > 65535 {
+			return nil, fmt.Errorf("invalid dev preview port %q", portStr)
+		}
+		return dialLoopbackOnly(ctx, port, 4*time.Second)
+	},
+	MaxIdleConns:          32,
+	MaxIdleConnsPerHost:   16,
+	IdleConnTimeout:       60 * time.Second,
+	ResponseHeaderTimeout: 30 * time.Second,
+}
+
+func parseDevPreviewEnvRanges(raw string) ([]devPreviewPortRange, []int) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	var ranges []devPreviewPortRange
+	var singles []int
+	for _, tok := range strings.Split(raw, ",") {
+		tok = strings.TrimSpace(tok)
+		if tok == "" {
+			continue
+		}
+		if idx := strings.IndexByte(tok, '-'); idx > 0 {
+			a, errA := strconv.Atoi(strings.TrimSpace(tok[:idx]))
+			b, errB := strconv.Atoi(strings.TrimSpace(tok[idx+1:]))
+			if errA == nil && errB == nil && a >= 1024 && b <= 65535 && a <= b {
+				ranges = append(ranges, devPreviewPortRange{start: a, end: b})
+			}
+			continue
+		}
+		if v, err := strconv.Atoi(tok); err == nil && v >= 1024 && v <= 65535 {
+			ranges = append(ranges, devPreviewPortRange{start: v, end: v})
+			singles = append(singles, v)
+		}
+	}
+	return ranges, singles
+}
+
+func effectiveDevPreviewRanges() ([]devPreviewPortRange, []int) {
+	extraRanges, extraSingles := parseDevPreviewEnvRanges(os.Getenv("MULTIGRAVITY_DEV_PREVIEW_PORTS"))
+	out := make([]devPreviewPortRange, 0, len(defaultDevPreviewAllowedRanges)+len(extraRanges))
+	out = append(out, defaultDevPreviewAllowedRanges...)
+	out = append(out, extraRanges...)
+	return out, extraSingles
+}
+
+func devPreviewAllowedSummary() string {
+	ranges, _ := effectiveDevPreviewRanges()
+	parts := make([]string, 0, len(ranges))
+	for _, r := range ranges {
+		if r.start == r.end {
+			parts = append(parts, strconv.Itoa(r.start))
+		} else {
+			parts = append(parts, fmt.Sprintf("%d-%d", r.start, r.end))
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+func (p *Proxy) isDevPreviewPortAllowed(port int, r *http.Request) bool {
+	if port < 1024 || port > 65535 {
+		return false
+	}
+	if devPreviewBlockedPorts[port] {
+		return false
+	}
+	// Never allow proxying back into Antigravity's own language_server upstream port.
+	if p != nil {
+		if upstreamPort, _ := p.ActiveUpstream(); upstreamPort > 0 && port == upstreamPort {
+			return false
+		}
+	}
+	// Never allow proxying back into the gateway's own listening port on loopback.
+	if r != nil && r.Host != "" {
+		if host, portStr, err := net.SplitHostPort(r.Host); err == nil && isLoopbackHost(host) {
+			if selfPort, pErr := strconv.Atoi(portStr); pErr == nil && selfPort == port {
+				return false
+			}
+		}
+	}
+	ranges, _ := effectiveDevPreviewRanges()
+	for _, rg := range ranges {
+		if port >= rg.start && port <= rg.end {
+			return true
+		}
+	}
+	return false
+}
+
+// DevPreviewPortItem describes a live whitelisted localhost dev server discovered on the host.
+type DevPreviewPortItem struct {
+	Port        int    `json:"port"`
+	URL         string `json:"url"`
+	PreviewPath string `json:"previewPath"`
+	Title       string `json:"title"`
+	Framework   string `json:"framework"`
+	HmrLikely   bool   `json:"hmrLikely"`
+}
+
+type devPreviewCacheEntry struct {
+	at    time.Time
+	items []DevPreviewPortItem
+}
+
+var (
+	devPreviewCacheMu sync.Mutex
+	devPreviewCache   = map[string]devPreviewCacheEntry{}
+)
+
+func detectDevPreviewFramework(bodyLower string, headers http.Header) (framework string, hmrLikely bool) {
+	powered := strings.ToLower(headers.Get("X-Powered-By"))
+	server := strings.ToLower(headers.Get("Server"))
+	switch {
+	case strings.Contains(bodyLower, "/@vite/client") || strings.Contains(bodyLower, "/@react-refresh"):
+		return "Vite", true
+	case strings.Contains(bodyLower, "/_next/") || strings.Contains(powered, "next.js"):
+		return "Next.js", true
+	case strings.Contains(bodyLower, "/_nuxt/") || strings.Contains(powered, "nuxt"):
+		return "Nuxt", true
+	case strings.Contains(bodyLower, "astro-island") || strings.Contains(bodyLower, "/@astro/"):
+		return "Astro", true
+	case strings.Contains(bodyLower, "ng-version"):
+		return "Angular", true
+	case strings.Contains(bodyLower, "storybook") || strings.Contains(bodyLower, "sb-show-main"):
+		return "Storybook", true
+	case strings.Contains(bodyLower, "webpack") || strings.Contains(bodyLower, "hot-update"):
+		return "Webpack", true
+	case strings.Contains(server, "uvicorn") || strings.Contains(server, "werkzeug"):
+		return "Python Dev", false
+	default:
+		return "Dev Server", false
+	}
+}
+
+func extractHTMLTitle(body string) string {
+	m := reDevPreviewHTMLTitle.FindStringSubmatch(body)
+	if len(m) < 2 {
+		return ""
+	}
+	title := strings.TrimSpace(html.UnescapeString(m[1]))
+	title = strings.Join(strings.Fields(title), " ")
+	if len([]rune(title)) > 64 {
+		title = string([]rune(title)[:64]) + "…"
+	}
+	return title
+}
+
+func probeLocalDevServerPort(ctx context.Context, port int) (DevPreviewPortItem, bool) {
+	conn, err := dialLoopbackOnly(ctx, port, 180*time.Millisecond)
+	if err != nil {
+		return DevPreviewPortItem{}, false
+	}
+	_ = conn.Close()
+
+	probeCtx, cancel := context.WithTimeout(ctx, 450*time.Millisecond)
+	defer cancel()
+
+	client := &http.Client{
+		Transport: devPreviewLoopbackTransport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/", port), nil)
+	if err != nil {
+		return DevPreviewPortItem{}, false
+	}
+	req.Host = fmt.Sprintf("localhost:%d", port)
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
+	req.Header.Set("User-Agent", "Multigravity-DevPreview-Probe/1.0")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return DevPreviewPortItem{}, false
+	}
+	defer resp.Body.Close()
+
+	// Accept standard HTTP responses (including 2xx/3xx/401/403/404 from SPA/dev servers).
+	if resp.StatusCode < 200 || resp.StatusCode >= 600 {
+		return DevPreviewPortItem{}, false
+	}
+	snippetBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 24*1024))
+	snippet := string(snippetBytes)
+	snippetLower := strings.ToLower(snippet)
+
+	framework, hmrLikely := detectDevPreviewFramework(snippetLower, resp.Header)
+	title := extractHTMLTitle(snippet)
+	if title == "" {
+		title = fmt.Sprintf("localhost:%d", port)
+	}
+	return DevPreviewPortItem{
+		Port:        port,
+		URL:         fmt.Sprintf("http://localhost:%d/", port),
+		PreviewPath: fmt.Sprintf("/gateway/dev-preview/%d/", port),
+		Title:       title,
+		Framework:   framework,
+		HmrLikely:   hmrLikely,
+	}, true
+}
+
+// HandleDevPreviewPorts handles GET /gateway/dev-preview/ports[?extraPorts=3005,5176&refresh=1].
+// It probes common whitelisted localhost dev ports concurrently and returns live HTTP dev servers.
+func (p *Proxy) HandleDevPreviewPorts(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	seen := make(map[int]bool, 32)
+	candidates := make([]int, 0, 32)
+	addCandidate := func(port int) {
+		if len(candidates) >= 32 || seen[port] {
+			return
+		}
+		if p.isDevPreviewPortAllowed(port, r) {
+			seen[port] = true
+			candidates = append(candidates, port)
+		}
+	}
+
+	// 1. Optional client-supplied extraPorts (e.g. extracted from active chat/running tasks)
+	var extraKeyParts []string
+	if rawExtra := strings.TrimSpace(r.URL.Query().Get("extraPorts")); rawExtra != "" {
+		count := 0
+		for _, tok := range strings.Split(rawExtra, ",") {
+			if count >= 16 {
+				break
+			}
+			v, err := strconv.Atoi(strings.TrimSpace(tok))
+			if err != nil {
+				continue
+			}
+			if p.isDevPreviewPortAllowed(v, r) {
+				addCandidate(v)
+				extraKeyParts = append(extraKeyParts, strconv.Itoa(v))
+				count++
+			}
+		}
+	}
+	// 2. Env-configured single ports
+	_, envSingles := effectiveDevPreviewRanges()
+	for _, port := range envSingles {
+		addCandidate(port)
+	}
+	// 3. Built-in common frontend dev ports
+	for _, port := range commonDevPreviewProbePorts {
+		addCandidate(port)
+	}
+
+	sort.Strings(extraKeyParts)
+	cacheKey := strings.Join(extraKeyParts, ",") + "|" + os.Getenv("MULTIGRAVITY_DEV_PREVIEW_PORTS")
+	forceRefresh := r.URL.Query().Get("refresh") == "1"
+
+	if !forceRefresh {
+		devPreviewCacheMu.Lock()
+		if ent, ok := devPreviewCache[cacheKey]; ok && time.Since(ent.at) < devPreviewCacheTTL {
+			itemsCopy := make([]DevPreviewPortItem, len(ent.items))
+			copy(itemsCopy, ent.items)
+			devPreviewCacheMu.Unlock()
+			writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+				"ok":             true,
+				"ports":          itemsCopy,
+				"allowedSummary": devPreviewAllowedSummary(),
+			})
+			return
+		}
+		devPreviewCacheMu.Unlock()
+	}
+
+	probeCtx, cancel := context.WithTimeout(r.Context(), 1500*time.Millisecond)
+	defer cancel()
+
+	var (
+		wg      sync.WaitGroup
+		mu      sync.Mutex
+		sem     = make(chan struct{}, 12)
+		results = make([]DevPreviewPortItem, 0, 4)
+	)
+	for _, port := range candidates {
+		wg.Add(1)
+		go func(pt int) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-probeCtx.Done():
+				return
+			}
+			if item, ok := probeLocalDevServerPort(probeCtx, pt); ok {
+				mu.Lock()
+				results = append(results, item)
+				mu.Unlock()
+			}
+		}(port)
+	}
+	wg.Wait()
+
+	sort.Slice(results, func(i, j int) bool {
+		return results[i].Port < results[j].Port
+	})
+
+	devPreviewCacheMu.Lock()
+	if len(devPreviewCache) > 32 {
+		devPreviewCache = map[string]devPreviewCacheEntry{}
+	}
+	devPreviewCache[cacheKey] = devPreviewCacheEntry{
+		at:    time.Now(),
+		items: append([]DevPreviewPortItem(nil), results...),
+	}
+	devPreviewCacheMu.Unlock()
+
+	writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+		"ok":             true,
+		"ports":          results,
+		"allowedSummary": devPreviewAllowedSummary(),
+	})
+}
+
+func parseDevPreviewPortAndRest(rawPath string) (port int, rest string, hasTrailingSlash bool, ok bool) {
+	if !strings.HasPrefix(rawPath, devPreviewPathPrefix) {
+		return 0, "", false, false
+	}
+	trimmed := rawPath[len(devPreviewPathPrefix):]
+	if trimmed == "" || strings.HasPrefix(trimmed, "/") {
+		return 0, "", false, false
+	}
+	portSeg := trimmed
+	if idx := strings.IndexByte(trimmed, '/'); idx >= 0 {
+		portSeg = trimmed[:idx]
+		rest = trimmed[idx+1:]
+		hasTrailingSlash = true
+	}
+	if len(portSeg) == 0 || len(portSeg) > 5 {
+		return 0, "", false, false
+	}
+	for i := 0; i < len(portSeg); i++ {
+		if portSeg[i] < '0' || portSeg[i] > '9' {
+			return 0, "", false, false
+		}
+	}
+	v, err := strconv.Atoi(portSeg)
+	if err != nil || v < 1 || v > 65535 {
+		return 0, "", false, false
+	}
+	return v, rest, hasTrailingSlash, true
+}
+
+// HandleDevPreviewProxy reverse-proxies /gateway/dev-preview/<port>[/<rest>] (including WebSocket HMR)
+// strictly to loopback localhost:<port> when <port> satisfies the whitelisted dev port policy.
+func (p *Proxy) HandleDevPreviewProxy(w http.ResponseWriter, r *http.Request) {
+	uiLang := resolveRequestUILang(r)
+	port, rest, hasTrailingSlash, ok := parseDevPreviewPortAndRest(r.URL.Path)
+	if !ok {
+		http.Error(w, "Invalid dev preview port", http.StatusBadRequest)
+		return
+	}
+	if !p.isDevPreviewPortAllowed(port, r) {
+		msg := i18n.T20For(uiLang,
+			fmt.Sprintf("端口 %d 不在本地预览白名单中（允许范围：%s；可通过 MULTIGRAVITY_DEV_PREVIEW_PORTS 扩展）", port, devPreviewAllowedSummary()),
+			fmt.Sprintf("連接埠 %d 不在本機預覽白名單中（允許範圍：%s；可透過 MULTIGRAVITY_DEV_PREVIEW_PORTS 擴充）", port, devPreviewAllowedSummary()),
+			fmt.Sprintf("Port %d is not in the local dev preview allowlist (allowed: %s; extend via MULTIGRAVITY_DEV_PREVIEW_PORTS)", port, devPreviewAllowedSummary()),
+			fmt.Sprintf("ポート %d はローカルプレビュー許可リスト外です（許可：%s）", port, devPreviewAllowedSummary()),
+			fmt.Sprintf("Port %d yerel önizleme izin listesinde değil (%s)", port, devPreviewAllowedSummary()),
+			fmt.Sprintf("Cổng %d không nằm trong danh sách cho phép xem trước (%s)", port, devPreviewAllowedSummary()),
+			fmt.Sprintf("포트 %d는 로컬 미리보기 허용 목록에 없습니다 (%s)", port, devPreviewAllowedSummary()),
+			fmt.Sprintf("A porta %d não está na lista permitida de pré-visualização (%s)", port, devPreviewAllowedSummary()),
+			fmt.Sprintf("Порт %d не входит в разрешённый список локального предпросмотра (%s)", port, devPreviewAllowedSummary()),
+			fmt.Sprintf("El puerto %d no está en la lista permitida de vista previa local (%s)", port, devPreviewAllowedSummary()),
+			fmt.Sprintf("Port %d ist nicht in der lokalen Vorschau-Allowlist (%s)", port, devPreviewAllowedSummary()),
+			fmt.Sprintf("Le port %d n'est pas autorisé pour l'aperçu local (%s)", port, devPreviewAllowedSummary()),
+			fmt.Sprintf("Port %d tidak ada dalam daftar izin pratinjau lokal (%s)", port, devPreviewAllowedSummary()),
+			fmt.Sprintf("พอร์ต %d ไม่อยู่ในรายการที่อนุญาตสำหรับดูตัวอย่าง (%s)", port, devPreviewAllowedSummary()),
+			fmt.Sprintf("La porta %d non è nell'elenco consentito per l'anteprima locale (%s)", port, devPreviewAllowedSummary()),
+			fmt.Sprintf("Port %d nie znajduje się na liście dozwolonych portów podglądu (%s)", port, devPreviewAllowedSummary()),
+			fmt.Sprintf("المنفذ %d غير مدرج في قائمة المعاينة المحلية المسموح بها (%s)", port, devPreviewAllowedSummary()),
+			fmt.Sprintf("Порт %d не входить до дозволеного списку локального перегляду (%s)", port, devPreviewAllowedSummary()),
+			fmt.Sprintf("יציאה %d אינה ברשימת ההיתרים לתצוגה מקדימה מקומית (%s)", port, devPreviewAllowedSummary()),
+			fmt.Sprintf("Port %d tiada dalam senarai dibenarkan pratonton tempatan (%s)", port, devPreviewAllowedSummary()),
+		)
+		http.Error(w, msg, http.StatusForbidden)
+		return
+	}
+
+	// Ensure bare "/gateway/dev-preview/<port>" redirects to "<port>/" so relative assets resolve properly.
+	if rest == "" && !hasTrailingSlash && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		q := r.URL.Query()
+		stripSidecarSensitiveQueryParams(q)
+		redir := r.URL.Path + "/"
+		if encoded := q.Encode(); encoded != "" {
+			redir += "?" + encoded
+		}
+		http.Redirect(w, r, redir, http.StatusTemporaryRedirect)
+		return
+	}
+
+	subPath := "/"
+	if rest != "" {
+		subPath = "/" + rest
+	}
+	basePrefix := fmt.Sprintf("/gateway/dev-preview/%d", port)
+	proxyTarget := &url.URL{
+		Scheme: "http",
+		Host:   fmt.Sprintf("127.0.0.1:%d", port),
+	}
+	localHostHeader := fmt.Sprintf("localhost:%d", port)
+	localOrigin := "http://" + localHostHeader
+
+	rp := httputil.NewSingleHostReverseProxy(proxyTarget)
+	rp.Transport = devPreviewLoopbackTransport
+	rp.FlushInterval = -1
+	origDirector := rp.Director
+	rp.Director = func(req *http.Request) {
+		clientQuery := req.URL.Query()
+		stripSidecarSensitiveQueryParams(clientQuery)
+		clientQuery.Del("mgy_node")
+
+		origDirector(req)
+		req.URL.Path = subPath
+		req.URL.RawPath = ""
+		req.URL.RawQuery = clientQuery.Encode()
+
+		// Strip gateway auth & internal headers before forwarding to the user's dev server.
+		req.Header.Del("Authorization")
+		req.Header.Del("Proxy-Authorization")
+		req.Header.Del("X-Mgy-Hub-Token")
+		req.Header.Del("X-Mgy-Hub-Forwarded")
+		req.Header.Del("X-Mgy-E2EE-Device")
+		req.Header.Del("X-Codeium-Csrf-Token")
+		for k := range req.Header {
+			lk := strings.ToLower(k)
+			if strings.HasPrefix(lk, "x-mgy-") || strings.HasPrefix(lk, "x-antigravity-") {
+				req.Header.Del(k)
+			}
+		}
+		// Strip gateway auth/session cookies while preserving the user's own app cookies if any.
+		if cookies := req.Cookies(); len(cookies) > 0 {
+			req.Header.Del("Cookie")
+			for _, c := range cookies {
+				lowerName := strings.ToLower(strings.TrimSpace(c.Name))
+				if lowerName == "csrftoken" || lowerName == "csrf_token" ||
+					strings.HasPrefix(lowerName, "agy_") || strings.HasPrefix(lowerName, "mgy_") {
+					continue
+				}
+				req.AddCookie(c)
+			}
+		}
+		if req.Header.Get("Origin") != "" {
+			req.Header.Set("Origin", localOrigin)
+		}
+		if req.Header.Get("Referer") != "" {
+			req.Header.Set("Referer", localOrigin+subPath)
+		}
+		// Negotiate gzip or identity so HTML/JS/CSS responses can be safely rewritten (no br/zstd).
+		if strings.Contains(strings.ToLower(req.Header.Get("Accept")), "text/event-stream") ||
+			strings.EqualFold(strings.TrimSpace(req.Header.Get("Accept-Encoding")), "identity") {
+			req.Header.Set("Accept-Encoding", "identity")
+		} else if ae := req.Header.Get("Accept-Encoding"); ae != "" {
+			if strings.Contains(strings.ToLower(ae), "gzip") {
+				req.Header.Set("Accept-Encoding", "gzip")
+			} else {
+				req.Header.Del("Accept-Encoding")
+			}
+		}
+		// Vite 6 / Webpack check Host against localhost:<port>.
+		req.Host = localHostHeader
+	}
+	rp.ModifyResponse = func(resp *http.Response) error {
+		resp.Header.Del("Set-Cookie")
+		resp.Header.Del("Service-Worker-Allowed")
+		resp.Header.Del("Access-Control-Allow-Origin")
+		resp.Header.Del("Access-Control-Allow-Credentials")
+		resp.Header.Del("X-Antigravity-Cloud-URL")
+		resp.Header.Del("X-Antigravity-Lan-URL")
+		resp.Header.Del("X-Frame-Options")
+
+		if loc := resp.Header.Get("Location"); loc != "" {
+			if rewrittenLoc := rewriteDevPreviewLocation(loc, port, basePrefix); rewrittenLoc != loc {
+				resp.Header.Set("Location", rewrittenLoc)
+			}
+		}
+
+		var injectedShimHash string
+		if (resp.Request == nil || resp.Request.Method != http.MethodHead) &&
+			resp.StatusCode >= 200 && resp.StatusCode < 300 &&
+			resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusResetContent {
+			ct := strings.ToLower(resp.Header.Get("Content-Type"))
+			switch {
+			case strings.Contains(ct, "text/html"):
+				injectedShimHash = rewriteDevPreviewHTMLResponse(resp, port, basePrefix)
+			case isDevPreviewJSContentType(ct):
+				rewriteDevPreviewTextBody(resp, func(src string) string {
+					return rewriteDevPreviewJSModuleImports(src, basePrefix)
+				})
+			case strings.Contains(ct, "text/css"):
+				rewriteDevPreviewTextBody(resp, func(src string) string {
+					return rewriteDevPreviewCSSPaths(src, basePrefix)
+				})
+			}
+		}
+
+		if upstreamCSPs := resp.Header.Values("Content-Security-Policy"); len(upstreamCSPs) > 0 {
+			resp.Header.Del("Content-Security-Policy")
+			for _, rawCSP := range upstreamCSPs {
+				if adapted := adaptUpstreamSidecarCSP(rawCSP, injectedShimHash); adapted != "" {
+					resp.Header.Add("Content-Security-Policy", adapted)
+				}
+			}
+		}
+		if reportCSPs := resp.Header.Values("Content-Security-Policy-Report-Only"); len(reportCSPs) > 0 {
+			resp.Header.Del("Content-Security-Policy-Report-Only")
+			for _, rawCSP := range reportCSPs {
+				if adapted := adaptUpstreamSidecarCSP(rawCSP, injectedShimHash); adapted != "" {
+					resp.Header.Add("Content-Security-Policy-Report-Only", adapted)
+				}
+			}
+		}
+		return nil
+	}
+	rp.ErrorHandler = func(rw http.ResponseWriter, _ *http.Request, _ error) {
+		msg := i18n.T20For(uiLang,
+			fmt.Sprintf("电脑端 localhost:%d 未响应，请确认前端开发服务器正在运行", port),
+			fmt.Sprintf("電腦端 localhost:%d 無回應，請確認前端開發伺服器正在執行", port),
+			fmt.Sprintf("Desktop localhost:%d is unreachable — make sure the dev server is running", port),
+			fmt.Sprintf("PC側の localhost:%d に接続できません。開発サーバーが起動しているか確認してください", port),
+			fmt.Sprintf("Bilgisayardaki localhost:%d erişilemiyor — geliştirme sunucusunun çalıştığından emin olun", port),
+			fmt.Sprintf("Không thể kết nối localhost:%d trên máy tính — hãy đảm bảo máy chủ dev đang chạy", port),
+			fmt.Sprintf("PC의 localhost:%d에 연결할 수 없습니다 — 개발 서버가 실행 중인지 확인하세요", port),
+			fmt.Sprintf("localhost:%d no computador está inacessível — verifique se o servidor dev está em execução", port),
+			fmt.Sprintf("localhost:%d на компьютере недоступен — убедитесь, что dev-сервер запущен", port),
+			fmt.Sprintf("No se puede acceder a localhost:%d en el ordenador — comprueba que el servidor dev esté en marcha", port),
+			fmt.Sprintf("localhost:%d auf dem Computer ist nicht erreichbar — bitte prüfen, ob der Dev-Server läuft", port),
+			fmt.Sprintf("localhost:%d sur l'ordinateur est inaccessible — vérifiez que le serveur de dev est lancé", port),
+			fmt.Sprintf("localhost:%d di komputer tidak dapat dijangkau — pastikan dev server sedang berjalan", port),
+			fmt.Sprintf("ไม่สามารถเชื่อมต่อ localhost:%d บนคอมพิวเตอร์ได้ — โปรดตรวจสอบว่าเซิร์ฟเวอร์ dev กำลังทำงาน", port),
+			fmt.Sprintf("localhost:%d sul computer non è raggiungibile — assicurati che il dev server sia avviato", port),
+			fmt.Sprintf("localhost:%d na komputerze jest nieosiągalny — upewnij się, że serwer dev działa", port),
+			fmt.Sprintf("تعذر الوصول إلى localhost:%d على الكمبيوتر — تأكد من تشغيل خادم التطوير", port),
+			fmt.Sprintf("localhost:%d на комп'ютері недоступний — переконайтеся, що dev-сервер запущено", port),
+			fmt.Sprintf("לא ניתן להגיע אל localhost:%d במחשב — ודא ששרת הפיתוח פועל", port),
+			fmt.Sprintf("localhost:%d pada komputer tidak dapat dicapai — pastikan pelayan dev sedang berjalan", port),
+		)
+		http.Error(rw, msg, http.StatusBadGateway)
+	}
+	rp.ServeHTTP(w, r)
+}
+
+func isDevPreviewJSContentType(ct string) bool {
+	return strings.Contains(ct, "javascript") ||
+		strings.Contains(ct, "ecmascript") ||
+		strings.Contains(ct, "typescript")
+}
+
+func rewriteDevPreviewLocation(loc string, port int, basePrefix string) string {
+	trimmed := strings.TrimSpace(loc)
+	if trimmed == "" {
+		return loc
+	}
+	if strings.HasPrefix(trimmed, "/") && !strings.HasPrefix(trimmed, "//") {
+		if strings.HasPrefix(trimmed, devPreviewPathPrefix) {
+			return trimmed
+		}
+		return basePrefix + trimmed
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return loc
+	}
+	host := strings.ToLower(u.Hostname())
+	if (host == "localhost" || host == "127.0.0.1" || host == "::1") && u.Port() == strconv.Itoa(port) {
+		p := u.EscapedPath()
+		if p == "" {
+			p = "/"
+		}
+		if !strings.HasPrefix(p, devPreviewPathPrefix) {
+			p = basePrefix + p
+		}
+		out := p
+		if u.RawQuery != "" {
+			out += "?" + u.RawQuery
+		}
+		if u.Fragment != "" {
+			out += "#" + u.Fragment
+		}
+		return out
+	}
+	return loc
+}
+
+func rewriteDevPreviewJSModuleImports(src, basePrefix string) string {
+	return reDevPreviewJSImport.ReplaceAllStringFunc(src, func(m string) string {
+		sub := reDevPreviewJSImport.FindStringSubmatch(m)
+		if len(sub) != 5 || sub[2] != sub[4] {
+			return m
+		}
+		spec := sub[3]
+		if strings.HasPrefix(spec, "//") || strings.HasPrefix(spec, devPreviewPathPrefix) {
+			return m
+		}
+		return sub[1] + sub[2] + basePrefix + spec + sub[4]
+	})
+}
+
+func rewriteDevPreviewCSSPaths(src, basePrefix string) string {
+	out := reDevPreviewCSSURL.ReplaceAllStringFunc(src, func(m string) string {
+		sub := reDevPreviewCSSURL.FindStringSubmatch(m)
+		if len(sub) != 5 {
+			return m
+		}
+		p := sub[3]
+		if strings.HasPrefix(p, "//") || strings.HasPrefix(p, devPreviewPathPrefix) {
+			return m
+		}
+		return sub[1] + sub[2] + basePrefix + p + sub[4]
+	})
+	out = reDevPreviewCSSImport.ReplaceAllStringFunc(out, func(m string) string {
+		sub := reDevPreviewCSSImport.FindStringSubmatch(m)
+		if len(sub) != 5 || sub[2] != sub[4] {
+			return m
+		}
+		p := sub[3]
+		if strings.HasPrefix(p, "//") || strings.HasPrefix(p, devPreviewPathPrefix) {
+			return m
+		}
+		return sub[1] + sub[2] + basePrefix + p + sub[4]
+	})
+	return out
+}
+
+func readAndRewriteResponseBody(resp *http.Response, transform func(body string) (string, string)) string {
+	if resp == nil || resp.Body == nil {
+		return ""
+	}
+	enc := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Encoding")))
+	if enc != "" && enc != "identity" && enc != "gzip" {
+		return ""
+	}
+	const maxRewriteBytes = 4 << 20
+	origBody := resp.Body
+	raw, err := io.ReadAll(io.LimitReader(origBody, maxRewriteBytes+1))
+	if err != nil || len(raw) > maxRewriteBytes {
+		resp.Body = readCloserChain{
+			Reader: io.MultiReader(bytes.NewReader(raw), origBody),
+			Closer: origBody,
+		}
+		return ""
+	}
+	_ = origBody.Close()
+
+	wasGzip := enc == "gzip"
+	bodyBytes := raw
+	if wasGzip {
+		gr, gErr := gzip.NewReader(bytes.NewReader(raw))
+		if gErr != nil {
+			resp.Body = io.NopCloser(bytes.NewReader(raw))
+			return ""
+		}
+		unpacked, uErr := io.ReadAll(io.LimitReader(gr, maxRewriteBytes+1))
+		_ = gr.Close()
+		if uErr != nil || len(unpacked) > maxRewriteBytes {
+			resp.Body = io.NopCloser(bytes.NewReader(raw))
+			return ""
+		}
+		bodyBytes = unpacked
+	}
+
+	nextStr, meta := transform(string(bodyBytes))
+	out := []byte(nextStr)
+	if wasGzip {
+		resp.Header.Del("Content-Encoding")
+	}
+	resp.Header.Del("Transfer-Encoding")
+	resp.ContentLength = int64(len(out))
+	resp.Header.Set("Content-Length", strconv.Itoa(len(out)))
+	resp.Body = io.NopCloser(bytes.NewReader(out))
+	return meta
+}
+
+func rewriteDevPreviewTextBody(resp *http.Response, transform func(string) string) {
+	readAndRewriteResponseBody(resp, func(body string) (string, string) {
+		return transform(body), ""
+	})
+}
+
+func rewriteDevPreviewHTMLResponse(resp *http.Response, port int, basePrefix string) string {
+	return readAndRewriteResponseBody(resp, func(htmlStr string) (string, string) {
+		escapedBasePrefix := html.EscapeString(basePrefix)
+		htmlStr = reDevPreviewHTMLRootAttr.ReplaceAllStringFunc(htmlStr, func(m string) string {
+			sub := reDevPreviewHTMLRootAttr.FindStringSubmatch(m)
+			if len(sub) != 6 || sub[3] != sub[5] {
+				return m
+			}
+			pathVal := sub[4]
+			if strings.HasPrefix(pathVal, "//") || strings.HasPrefix(pathVal, devPreviewPathPrefix) {
+				return m
+			}
+			return sub[1] + sub[2] + sub[3] + escapedBasePrefix + pathVal + sub[5]
+		})
+		// Rewrite inline ES module imports (e.g. Vite React Refresh preamble / inline module scripts).
+		htmlStr = rewriteDevPreviewJSModuleImports(htmlStr, basePrefix)
+
+		quotedPrefixBytes, err := json.Marshal(basePrefix)
+		quotedPrefix := string(quotedPrefixBytes)
+		if err != nil {
+			quotedPrefix = strconv.Quote(basePrefix)
+		}
+		portStr := strconv.Itoa(port)
+		shimCode := `(function(){var P=` + quotedPrefix + `;var PORT=` + strconv.Quote(portStr) + `;var DP="/gateway/dev-preview/";function isAbsOrProtoRel(u){return /^(?:https?:)?\/\//i.test(u);}function isSamePath(u){return typeof u==="string"&&u.indexOf("/")===0&&u.indexOf("//")!==0;}function isLocalDevHost(h,p){var lh=String(h||"").toLowerCase();return (lh==="localhost"||lh==="127.0.0.1"||lh==="[::1]"||lh==="::1")&&String(p||"")===PORT;}function vBase(){var lp=location.pathname||"/";var vp="/";if(lp===P||lp.indexOf(P+"/")===0)vp=lp.slice(P.length)||"/";return "https://devpreview.invalid"+vp+(location.search||"");}function rw(u){if(typeof u!=="string")return u;if(isSamePath(u)){if(u.indexOf(DP)===0)return u;try{var rp=new URL(u,"https://devpreview.invalid");return P+rp.pathname+rp.search+rp.hash;}catch(_){return P+u;}}try{var p=new URL(u,location.href);if(p.protocol!=="http:"&&p.protocol!=="https:")return u;if(isLocalDevHost(p.hostname,p.port)){var lp2=p.pathname.indexOf(DP)===0?p.pathname:(P+(p.pathname.indexOf("/")===0?p.pathname:"/"+p.pathname));return lp2+p.search+p.hash;}if(p.origin===location.origin){if(!isAbsOrProtoRel(u.trim())){var vp=new URL(u,vBase());return P+vp.pathname+vp.search+vp.hash;}if(p.pathname.indexOf("/")===0&&p.pathname.indexOf(DP)!==0)return P+p.pathname+p.search+p.hash;return p.pathname+p.search+p.hash;}}catch(_){}return u;}function rwWs(u){var s=String(u);try{var ep0=e2eeParent();var effHost=location.host||(ep0&&ep0.location?ep0.location.host:"");var effProto=(location.protocol==="https:"||(ep0&&ep0.location&&ep0.location.protocol==="https:"))?"wss:":"ws:";var baseHref=(location.href&&location.href!=="about:srcdoc")?location.href:(ep0&&ep0.location?ep0.location.origin+P+"/":"http://localhost:"+PORT+"/");var p=new URL(s,baseHref);if(p.protocol==="http:")p.protocol="ws:";else if(p.protocol==="https:")p.protocol="wss:";if((p.protocol==="ws:"||p.protocol==="wss:")&&(p.host===effHost||isLocalDevHost(p.hostname,p.port))){var path;if(!/^(?:(?:wss?|https?):)?\/\//i.test(s.trim())&&!isSamePath(s)){var vp=new URL(s,vBase());path=P+vp.pathname;}else if(p.pathname.indexOf(DP)===0){path=p.pathname;}else{path=P+(p.pathname.indexOf("/")===0?p.pathname:"/"+p.pathname);}return {url:effProto+"//"+effHost+path+p.search+p.hash,sameHost:true};}return {url:p.href,sameHost:false};}catch(_){return {url:s,sameHost:false};}}function e2eeParent(){try{if(window.parent&&window.parent!==window&&window.parent.__MGY_E2EE__&&typeof window.parent.__MGY_E2EE__.isRelayOrigin==="function"&&window.parent.__MGY_E2EE__.isRelayOrigin())return window.parent;}catch(_){}return null;}function normHeaders(h){var o={},km={};function add(k,v){var ks=String(k),vs=String(v),lk=ks.toLowerCase();if(Object.prototype.hasOwnProperty.call(km,lk)){o[km[lk]]=o[km[lk]]+", "+vs;}else{km[lk]=ks;o[ks]=vs;}}if(!h)return o;if(Array.isArray(h)){for(var j=0;j<h.length;j++){if(h[j]&&h[j].length>=2)add(h[j][0],h[j][1]);}return o;}try{if(typeof Headers!=="undefined"&&h instanceof Headers){h.forEach(function(v,k){add(k,v);});return o;}}catch(_){}if(typeof h==="object"){for(var k in h){if(Object.prototype.hasOwnProperty.call(h,k))add(k,h[k]);}}return o;}function isEventStreamAccept(h){if(!h||typeof h!=="object")return false;for(var k in h){if(Object.prototype.hasOwnProperty.call(h,k)&&k.toLowerCase()==="accept"){if(String(h[k]||"").toLowerCase().indexOf("text/event-stream")>=0)return true;}}return false;}if(typeof history!=="undefined"){var bp=history.pushState,br=history.replaceState;function patchHist(orig){return function(st,ti,u){if(typeof u==="string"&&u.length>0){u=rw(u);}return orig.call(this,st,ti,u);};}if(typeof bp==="function")history.pushState=patchHist(bp);if(typeof br==="function")history.replaceState=patchHist(br);}if(typeof window.fetch==="function"){var bf=window.fetch.bind(window);window.fetch=function(i,n){var isReq=!!(i&&typeof Request!=="undefined"&&i instanceof Request);var raw=typeof i==="string"?i:(isReq?i.url:(i&&typeof i.href==="string"?i.href:String(i)));var url=rw(raw);var ep=e2eeParent();if(ep&&typeof ep.fetch==="function"&&isSamePath(url)){var opts=Object.assign({},n||{});if(isReq){if(!opts.method&&i.method)opts.method=i.method;if(!opts.headers&&i.headers)opts.headers=normHeaders(i.headers);else if(opts.headers)opts.headers=normHeaders(opts.headers);if(opts.signal===undefined&&i.signal)opts.signal=i.signal;var effM=String(opts.method||"GET").toUpperCase();if(opts.body===undefined&&effM!=="GET"&&effM!=="HEAD"){return i.clone().arrayBuffer().then(function(buf){opts.body=new Uint8Array(buf);return ep.fetch(url,opts);});}}else if(opts.headers){opts.headers=normHeaders(opts.headers);}var effM2=String(opts.method||"GET").toUpperCase();if(effM2==="GET"&&url.indexOf(DP)===0&&isEventStreamAccept(opts.headers)&&ep.__MGY_E2EE__&&typeof ep.__MGY_E2EE__.fetchSidecarStream==="function"){return ep.__MGY_E2EE__.fetchSidecarStream(url,opts,window);}return ep.fetch(url,opts);}if(typeof i==="string"){i=url;}else if(isReq&&url!==i.url){i=new Request(url,i);}else if(!isReq&&i&&typeof i.href==="string"&&url!==raw){i=url;}return bf(i,n);};}if(typeof XMLHttpRequest!=="undefined"){var XP=XMLHttpRequest.prototype,bo=XP.open,bs=XP.send,ba=XP.abort,bsh=XP.setRequestHeader,bgh=XP.getResponseHeader,bgah=XP.getAllResponseHeaders;var roProps=["readyState","status","statusText","responseURL","response","responseText"];XP.open=function(m,u,asyncFlag){for(var idx=0;idx<roProps.length;idx++){try{delete this[roProps[idx]];}catch(_){}}var a=Array.prototype.slice.call(arguments);var rawU=typeof u==="string"?u:(u&&typeof u.href==="string"?u.href:null);var nu=rawU!==null?rw(rawU):u;if(rawU!==null)a[1]=nu;this.__mgyXhr={method:String(m||"GET").toUpperCase(),url:String(nu||""),async:asyncFlag!==false,headers:{},headerKeys:{},respHeaders:null,ac:null,inFlight:false,aborted:false};return bo.apply(this,a);};XP.abort=function(){var meta=this.__mgyXhr;if(meta&&meta.inFlight){meta.aborted=true;meta.inFlight=false;if(meta.ac){try{meta.ac.abort();}catch(_){}meta.ac=null;}else{var xhr=this;try{Object.defineProperty(xhr,"readyState",{configurable:true,get:function(){return 4;}});}catch(_){}var fireA=function(evName){try{xhr.dispatchEvent(new Event(evName));}catch(_){var fn=xhr["on"+evName];if(typeof fn==="function"){try{fn.call(xhr,new Event(evName));}catch(_){}}}};fireA("readystatechange");fireA("abort");fireA("loadend");}return;}return ba.apply(this,arguments);};XP.setRequestHeader=function(k,v){if(this.__mgyXhr){var ks=String(k),vs=String(v),lk=ks.toLowerCase();if(Object.prototype.hasOwnProperty.call(this.__mgyXhr.headerKeys,lk)){var orig=this.__mgyXhr.headerKeys[lk];this.__mgyXhr.headers[orig]=this.__mgyXhr.headers[orig]+", "+vs;}else{this.__mgyXhr.headerKeys[lk]=ks;this.__mgyXhr.headers[ks]=vs;}}return bsh.apply(this,arguments);};XP.getResponseHeader=function(k){if(this.__mgyXhr&&this.__mgyXhr.respHeaders){var v=this.__mgyXhr.respHeaders.get(k);return v===null?null:v;}return bgh.apply(this,arguments);};XP.getAllResponseHeaders=function(){if(this.__mgyXhr&&this.__mgyXhr.respHeaders){var lines=[];this.__mgyXhr.respHeaders.forEach(function(v,k){lines.push(k+": "+v);});return lines.join("\r\n");}return bgah.apply(this,arguments);};XP.send=function(body){var meta=this.__mgyXhr,ep=e2eeParent();if(meta&&meta.async&&ep&&typeof ep.fetch==="function"&&isSamePath(meta.url)){var xhr=this;var setRo=function(p,v){try{Object.defineProperty(xhr,p,{configurable:true,get:function(){return v;}});}catch(_){}};var fire=function(evName){try{xhr.dispatchEvent(new Event(evName));}catch(_){var fn=xhr["on"+evName];if(typeof fn==="function"){try{fn.call(xhr,new Event(evName));}catch(_){}}}};var opts={method:meta.method,headers:meta.headers};meta.inFlight=true;if(typeof AbortController!=="undefined"){meta.ac=new AbortController();opts.signal=meta.ac.signal;}if(body!==undefined&&body!==null&&meta.method!=="GET"&&meta.method!=="HEAD")opts.body=body;ep.fetch(meta.url,opts).then(function(res){if(meta.aborted)return;meta.respHeaders=res.headers;setRo("status",res.status);setRo("statusText",res.statusText||"");setRo("responseURL",res.url||meta.url);var rt=xhr.responseType||"";var readP=rt==="arraybuffer"?res.arrayBuffer():(rt==="blob"?res.blob():res.text());return readP.then(function(data){if(meta.aborted)return;meta.inFlight=false;meta.ac=null;if(rt==="json"){var parsed=null;try{parsed=JSON.parse(data);}catch(_){}setRo("response",parsed);}else{setRo("response",data);}if(rt===""||rt==="text")setRo("responseText",String(data));setRo("readyState",4);fire("readystatechange");fire("load");fire("loadend");});}).catch(function(){meta.inFlight=false;meta.ac=null;setRo("readyState",4);fire("readystatechange");fire(meta.aborted?"abort":"error");fire("loadend");});return;}return bs.apply(this,arguments);};}if(typeof EventSource!=="undefined"){var BE=EventSource;var WE=function(u,o){var nu=rw(String(u));var ep=e2eeParent();if(ep&&isSamePath(nu)&&nu.indexOf(DP)===0&&ep.__MGY_E2EE__&&typeof ep.__MGY_E2EE__.createSidecarEventSource==="function"){return ep.__MGY_E2EE__.createSidecarEventSource(nu,o,window);}return new BE(nu,o);};WE.prototype=BE.prototype;WE.CONNECTING=BE.CONNECTING!==undefined?BE.CONNECTING:0;WE.OPEN=BE.OPEN!==undefined?BE.OPEN:1;WE.CLOSED=BE.CLOSED!==undefined?BE.CLOSED:2;window.EventSource=WE;}if(typeof WebSocket!=="undefined"){var BW=WebSocket;var WW=function(u,pr){var r=rwWs(u);var ep=e2eeParent();var Ctor=(r.sameHost&&ep&&typeof ep.WebSocket==="function")?ep.WebSocket:BW;return pr!==undefined?new Ctor(r.url,pr):new Ctor(r.url);};WW.prototype=BW.prototype;WW.CONNECTING=BW.CONNECTING!==undefined?BW.CONNECTING:0;WW.OPEN=BW.OPEN!==undefined?BW.OPEN:1;WW.CLOSED=BW.CLOSED!==undefined?BW.CLOSED:3;WW.CLOSING=BW.CLOSING!==undefined?BW.CLOSING:2;window.WebSocket=WW;}})();`
+
+		shim := `<script data-mgy-dev-preview-base>` + shimCode + `</script>`
+		sum := sha256.Sum256([]byte(shimCode))
+		shimHash := "sha256-" + base64.StdEncoding.EncodeToString(sum[:])
+
+		if loc := reSidecarHTMLHeadOpen.FindStringIndex(htmlStr); loc != nil {
+			insertPos := loc[1]
+			scanEnd := insertPos + 512
+			if scanEnd > len(htmlStr) {
+				scanEnd = len(htmlStr)
+			}
+			headPrefix := htmlStr[insertPos:scanEnd]
+			if stopLoc := reSidecarHTMLHeadTagStop.FindStringIndex(headPrefix); stopLoc != nil {
+				headPrefix = headPrefix[:stopLoc[0]]
+			}
+			if metaLoc := reSidecarHTMLMetaCharset.FindStringIndex(headPrefix); metaLoc != nil {
+				insertPos += metaLoc[1]
+			}
+			htmlStr = htmlStr[:insertPos] + shim + htmlStr[insertPos:]
+		} else {
+			htmlStr = shim + htmlStr
+		}
+		return htmlStr, shimHash
+	})
+}

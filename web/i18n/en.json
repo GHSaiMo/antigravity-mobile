@@ -3508,7 +3508,18 @@
     "确定要退出电脑端 Antigravity 吗？网关会保持运行，如存在运行中的 Agent 任务或未保存弹窗将自动中止退出以保护数据。": "Quit Antigravity on your computer? The gateway will stay running. Quitting will be canceled if Agent tasks are running or unsaved prompts appear.",
     "确定要停止电脑端 Antigravity CLI 吗？网关会保持运行，稍后可随时重新启动。": "Stop Antigravity CLI on your computer? The gateway will stay running and you can start it again anytime.",
     "退出电脑端 Antigravity 失败，请检查电脑状态后重试": "Failed to quit Antigravity on PC. Check your computer and try again.",
-    "等待电脑端退出超时，请检查电脑端是否有未保存文件或确认弹窗": "Timed out waiting for Antigravity to quit. Please check your computer for unsaved files or confirmation dialogs."
+    "等待电脑端退出超时，请检查电脑端是否有未保存文件或确认弹窗": "Timed out waiting for Antigravity to quit. Please check your computer for unsaved files or confirmation dialogs.",
+    "本地预览": "Local Preview",
+    "实时预览电脑端页面": "Live Preview Desktop Page",
+    "在宿主机浏览器中接管查看": "Take Over in Host Browser",
+    "本地预览与宿主机浏览器": "Local Preview & Host Browser",
+    "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；如需保留电脑登录态与扩展，可改用宿主机浏览器接管。": "Proxies allowlisted localhost dev ports over your existing E2EE tunnel. Use Host Browser takeover when desktop login state or extensions are needed.",
+    "输入本地端口，如 3000 / 5173": "Local port, e.g. 3000 / 5173",
+    "宿主机浏览器": "Host Browser",
+    "个活跃标签": "active tabs",
+    "保留电脑端登录态与扩展 · 远程视图接管": "Keep desktop cookies & extensions · Remote takeover",
+    "接管": "Take Over",
+    "请输入有效的白名单开发端口（如 3000、5173、8080）": "Enter a valid allowlisted dev port (e.g. 3000, 5173, 8080)"
   },
   "rules": [
     [

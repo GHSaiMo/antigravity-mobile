@@ -3508,7 +3508,18 @@
     "确定要退出电脑端 Antigravity 吗？网关会保持运行，如存在运行中的 Agent 任务或未保存弹窗将自动中止退出以保护数据。": "Tutup Antigravity pada komputer anda? Get laluan akan terus berjalan. Penutupan akan dibatalkan jika terdapat tugasan Agent aktif atau gesaan belum disimpan.",
     "确定要停止电脑端 Antigravity CLI 吗？网关会保持运行，稍后可随时重新启动。": "Hentikan Antigravity CLI pada komputer anda? Get laluan akan terus berjalan dan anda boleh memulakannya semula bila-bila masa.",
     "退出电脑端 Antigravity 失败，请检查电脑状态后重试": "Gagal menutup Antigravity di PC. Semak komputer anda dan cuba lagi.",
-    "等待电脑端退出超时，请检查电脑端是否有未保存文件或确认弹窗": "Tamat masa menunggu Antigravity ditutup. Sila semak komputer anda untuk fail belum disimpan atau dialog pengesahan."
+    "等待电脑端退出超时，请检查电脑端是否有未保存文件或确认弹窗": "Tamat masa menunggu Antigravity ditutup. Sila semak komputer anda untuk fail belum disimpan atau dialog pengesahan.",
+    "本地预览": "Pratonton Tempatan",
+    "实时预览电脑端页面": "Pratonton Langsung Halaman Komputer",
+    "在宿主机浏览器中接管查看": "Ambil Alih dalam Pelayar Hos",
+    "本地预览与宿主机浏览器": "Pratonton Tempatan & Pelayar Hos",
+    "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；如需保留电脑登录态与扩展，可改用宿主机浏览器接管。": "Hanya memproksi port dev localhost yang dibenarkan melalui terowong E2EE sedia ada. Gunakan pelayar hos apabila sesi log masuk komputer diperlukan.",
+    "输入本地端口，如 3000 / 5173": "Port tempatan, cth. 3000 / 5173",
+    "宿主机浏览器": "Pelayar Hos",
+    "个活跃标签": "tab aktif",
+    "保留电脑端登录态与扩展 · 远程视图接管": "Kekalkan log masuk & sambungan PC · Kawalan jauh",
+    "接管": "Ambil Alih",
+    "请输入有效的白名单开发端口（如 3000、5173、8080）": "Masukkan port dev dibenarkan yang sah (cth. 3000, 5173, 8080)"
   },
   "rules": [
     [

@@ -45,6 +45,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.antigravity.mobile.data.model.GatewayMessageItem
+import com.antigravity.mobile.data.model.RunningTaskItem
 import com.antigravity.mobile.data.service.ApiClient
 import com.antigravity.mobile.data.service.ConnectionManager
 import com.antigravity.mobile.data.service.DesktopWorkbenchLoopbackProxy
@@ -66,8 +67,170 @@ data class SidecarPanelLaunch(
     val scopeSegment: String,
     val title: String,
     val relativeTargetPath: String,
-    val rawSidecarUrl: String
+    val rawSidecarUrl: String,
+    val allowedPathPrefix: String = "/gateway/sidecar-ui/$scopeSegment",
+    val displaySubtitle: String = scopeSegment,
+    val isDevPreview: Boolean = false
 )
+
+data class OverviewDevPreviewItem(
+    val id: String,
+    val port: Int,
+    val title: String,
+    val displayHostPath: String,
+    val url: String,
+    val hmrLikely: Boolean = true
+)
+
+object DevPreviewUrlHelper {
+    private val BLOCKED_PORTS = setOf(
+        1080, 2375, 2376, 3306, 5432, 6379, 7890, 7891,
+        9222, 9229, 10808, 10809, 11211, 11434, 27017, 50051
+    )
+
+    private val LOCALHOST_URL_REGEX = Regex(
+        """https?://(?:localhost|127\.0\.0\.1|\[::1\]):(\d{4,5})(/[^\s\)\]"'<>`]*)?""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val CLI_PORT_REGEX = Regex(
+        """(?:--port(?:=|\s+)|-p\s+|PORT=|(?:localhost|127\.0\.0\.1):)(\d{4,5})\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun isAllowedClientPort(port: Int): Boolean = port in 1024..65535 && port !in BLOCKED_PORTS
+
+    fun isLocalhostDevUrl(rawUrl: String): Boolean {
+        val uri = runCatching { URI(rawUrl.trim()) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase(Locale.US) ?: return false
+        if (scheme != "http" && scheme != "https") return false
+        val host = uri.host?.lowercase(Locale.US)?.trim('[', ']') ?: return false
+        if (host != "localhost" && host != "127.0.0.1" && host != "::1") return false
+        return isAllowedClientPort(uri.port)
+    }
+
+    fun buildLaunch(rawUrl: String, title: String? = null): SidecarPanelLaunch? {
+        val clean = rawUrl.trim()
+        if (!isLocalhostDevUrl(clean)) return null
+        val uri = runCatching { URI(clean) }.getOrNull() ?: return null
+        val port = uri.port
+        val rawPath = uri.rawPath?.takeIf { it.isNotEmpty() } ?: "/"
+        return buildLaunchForPort(
+            port = port,
+            path = rawPath,
+            rawQuery = uri.rawQuery,
+            rawFragment = uri.rawFragment,
+            title = title
+        )
+    }
+
+    fun buildLaunchForPort(
+        port: Int,
+        path: String = "/",
+        rawQuery: String? = null,
+        rawFragment: String? = null,
+        title: String? = null
+    ): SidecarPanelLaunch? {
+        if (!isAllowedClientPort(port)) return null
+        val cleanPath = if (path.startsWith("/")) path else "/$path"
+        val lowerPath = cleanPath.lowercase(Locale.US)
+        if (cleanPath.contains("..") || cleanPath.contains("//") || cleanPath.contains("\\") ||
+            cleanPath.contains("\r") || cleanPath.contains("\n") || cleanPath.contains("\u0000") ||
+            lowerPath.contains("%2e") || lowerPath.contains("%2f") ||
+            lowerPath.contains("%5c") || lowerPath.contains("%00")
+        ) {
+            return null
+        }
+        val scopePrefix = "/gateway/dev-preview/$port"
+        val queryPart = rawQuery?.takeIf { it.isNotEmpty() }?.let { "?$it" }.orEmpty()
+        val fragmentPart = rawFragment?.takeIf { it.isNotEmpty() }?.let { "#$it" }.orEmpty()
+        val relTarget = "$scopePrefix$cleanPath$queryPart$fragmentPart"
+        if (!DesktopWorkbenchLoopbackProxy.isPathAllowedByScope(relTarget, scopePrefix)) {
+            return null
+        }
+        val displaySub = if (cleanPath == "/") "" else cleanPath
+        val hostPath = "localhost:$port$displaySub"
+        val resolvedTitle = title?.trim()?.takeIf { it.isNotEmpty() } ?: hostPath
+        return SidecarPanelLaunch(
+            scopeSegment = port.toString(),
+            title = resolvedTitle,
+            relativeTargetPath = relTarget,
+            rawSidecarUrl = "http://localhost:$port$cleanPath$queryPart$fragmentPart",
+            allowedPathPrefix = scopePrefix,
+            displaySubtitle = hostPath,
+            isDevPreview = true
+        )
+    }
+
+    fun extractPorts(texts: List<String>): List<Int> {
+        val out = LinkedHashSet<Int>()
+        for (text in texts) {
+            if (text.isBlank()) continue
+            CLI_PORT_REGEX.findAll(text).forEach { m ->
+                val p = m.groupValues.getOrNull(1)?.toIntOrNull() ?: return@forEach
+                if (isAllowedClientPort(p)) out.add(p)
+            }
+        }
+        return out.sorted()
+    }
+
+    fun extractOverviewDevPreviewLinks(
+        messages: List<GatewayMessageItem>,
+        runningTasks: List<RunningTaskItem>,
+        maxCount: Int = 5
+    ): List<OverviewDevPreviewItem> {
+        if (maxCount <= 0) return emptyList()
+        val seenPorts = HashSet<Int>()
+        val results = mutableListOf<OverviewDevPreviewItem>()
+
+        for (i in messages.lastIndex downTo 0) {
+            val rawText = messages[i].text.ifBlank { messages[i].content }
+            if (rawText.isBlank()) continue
+            if (!rawText.contains("localhost:", ignoreCase = true) &&
+                !rawText.contains("127.0.0.1:") &&
+                !rawText.contains("[::1]:")
+            ) continue
+            val matches = LOCALHOST_URL_REGEX.findAll(rawText).toList()
+            for (m in matches.asReversed()) {
+                val rawMatch = m.value.trimEnd('.', ',', ';', ':', '!', '?', ')')
+                val port = m.groupValues.getOrNull(1)?.toIntOrNull() ?: continue
+                if (!isAllowedClientPort(port) || !seenPorts.add(port)) continue
+                val launch = buildLaunch(rawMatch) ?: continue
+                results.add(
+                    OverviewDevPreviewItem(
+                        id = "dev-port-$port",
+                        port = port,
+                        title = "实时预览本地页面".loc,
+                        displayHostPath = launch.displaySubtitle,
+                        url = launch.rawSidecarUrl,
+                        hmrLikely = port in setOf(3000, 3001, 4321, 5173, 5174, 8080)
+                    )
+                )
+                if (results.size >= maxCount) return results
+            }
+        }
+
+        for (task in runningTasks) {
+            val combined = "${task.commandLine.orEmpty()} ${task.toolSummary.orEmpty()}"
+            for (port in extractPorts(listOf(combined))) {
+                if (!seenPorts.add(port)) continue
+                val title = task.toolSummary?.trim()?.takeIf { it.isNotEmpty() } ?: "实时预览本地页面".loc
+                results.add(
+                    OverviewDevPreviewItem(
+                        id = "dev-port-$port",
+                        port = port,
+                        title = title,
+                        displayHostPath = "localhost:$port",
+                        url = "http://localhost:$port/",
+                        hmrLikely = true
+                    )
+                )
+                if (results.size >= maxCount) return results
+            }
+        }
+        return results
+    }
+}
 
 data class OverviewSidecarLinkItem(
     val id: String,
@@ -224,11 +387,11 @@ fun SidecarBrowserDialog(
         host.isNotEmpty() && E2eeCrypto.isRelayHost(host)
     }
 
-    val proxy = remember(launch.scopeSegment) {
+    val proxy = remember(launch.allowedPathPrefix) {
         DesktopWorkbenchLoopbackProxy(
             apiClient = apiClient,
             prefs = prefs,
-            allowedPathPrefix = "/gateway/sidecar-ui/${launch.scopeSegment}",
+            allowedPathPrefix = launch.allowedPathPrefix,
             injectDesktopCookies = false
         )
     }
@@ -380,7 +543,7 @@ fun SidecarBrowserDialog(
                                 )
                             }
                             Text(
-                                text = launch.scopeSegment,
+                                text = launch.displaySubtitle,
                                 color = colors.textSecondary,
                                 fontSize = 10.5.sp,
                                 fontFamily = FontFamily.Monospace,
@@ -417,12 +580,18 @@ fun SidecarBrowserDialog(
                                 if (base.isEmpty()) return@IconButton
                                 scope.launch {
                                     val ticket = apiClient.getWsTicket().getOrNull()
-                                    val full = buildSafeSidecarGatewayUrl(
-                                        baseUrl = base,
-                                        rawSidecarUrl = launch.rawSidecarUrl,
-                                        ticket = ticket,
-                                        mgyTheme = if (colors.isDark) "dark" else "light"
-                                    )
+                                    val full = if (launch.isDevPreview) {
+                                        val sep = if (lastRelativeTarget.contains("?")) "&" else "?"
+                                        val ticketPart = if (!ticket.isNullOrBlank()) "${sep}ticket=${Uri.encode(ticket)}" else ""
+                                        "$base$lastRelativeTarget$ticketPart"
+                                    } else {
+                                        buildSafeSidecarGatewayUrl(
+                                            baseUrl = base,
+                                            rawSidecarUrl = launch.rawSidecarUrl,
+                                            ticket = ticket,
+                                            mgyTheme = if (colors.isDark) "dark" else "light"
+                                        )
+                                    }
                                     if (full != null) {
                                         InAppBrowserUtils.openUrl(context, full)
                                     }
@@ -586,7 +755,7 @@ fun SidecarBrowserDialog(
                                             val q = u.rawQuery?.let { "?$it" }.orEmpty()
                                             val f = u.rawFragment?.let { "#$it" }.orEmpty()
                                             val rel = "$p$q$f"
-                                            if (DesktopWorkbenchLoopbackProxy.isPathAllowedByScope(rel, "/gateway/sidecar-ui/${launch.scopeSegment}")) {
+                                            if (DesktopWorkbenchLoopbackProxy.isPathAllowedByScope(rel, launch.allowedPathPrefix)) {
                                                 lastRelativeTarget = rel
                                             }
                                         }
@@ -601,7 +770,7 @@ fun SidecarBrowserDialog(
                                     if (request?.isForMainFrame == true) {
                                         isLoading = false
                                         errorMessage = error?.description?.toString()?.takeIf { it.isNotBlank() }
-                                            ?: "插件面板加载失败".loc
+                                            ?: if (launch.isDevPreview) "本地预览连接失败".loc else "插件面板加载失败".loc
                                     }
                                 }
 

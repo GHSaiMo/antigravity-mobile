@@ -396,6 +396,7 @@ internal class ChatScreenUiHost(
     val showSharedBranchContextState: MutableState<Boolean>,
     val showPromoteSideQuestionDialogState: MutableState<Boolean>,
     val selectedGitHubPRUrlState: MutableState<String?>,
+    val hostBrowserTakeoverUrlState: MutableState<String?>,
     val pendingExternalLinkState: MutableState<com.antigravity.mobile.ui.components.PendingExternalLinkAction?>,
     val pendingExternalLinkFromModalState: MutableState<Boolean>,
     val textCopiedHintVisibleState: MutableState<Boolean>,
@@ -455,6 +456,7 @@ internal class ChatScreenUiHost(
     var showSharedBranchContext by showSharedBranchContextState
     var showPromoteSideQuestionDialog by showPromoteSideQuestionDialogState
     var selectedGitHubPRUrl by selectedGitHubPRUrlState
+    var hostBrowserTakeoverUrl by hostBrowserTakeoverUrlState
     var pendingExternalLink by pendingExternalLinkState
     var pendingExternalLinkFromModal by pendingExternalLinkFromModalState
     var textCopiedHintVisible by textCopiedHintVisibleState

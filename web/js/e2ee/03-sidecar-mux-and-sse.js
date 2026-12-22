@@ -9,6 +9,7 @@
   const MUX_END = 6;
   const MUX_ERR = 7;
   const SIDECAR_UI_PREFIX = "/gateway/sidecar-ui/";
+  const DEV_PREVIEW_UI_PREFIX = "/gateway/dev-preview/";
   const SIDECAR_MUX_IDLE_MS = 30000;
   const SIDECAR_REAP_INTERVAL_MS = 10000;
   const SIDECAR_MAX_REDIRECTS = 5;
@@ -44,9 +45,12 @@
       throw new TypeError("sidecar stream must be same-origin");
     }
     const rawPath = parsed.pathname || "/";
+    const matchedPrefix = rawPath.startsWith(SIDECAR_UI_PREFIX)
+      ? SIDECAR_UI_PREFIX
+      : (rawPath.startsWith(DEV_PREVIEW_UI_PREFIX) ? DEV_PREVIEW_UI_PREFIX : "");
     if (
-      !rawPath.startsWith(SIDECAR_UI_PREFIX) ||
-      rawPath.length <= SIDECAR_UI_PREFIX.length ||
+      !matchedPrefix ||
+      rawPath.length <= matchedPrefix.length ||
       rawPath.includes("//") ||
       rawPath.includes("\\")
     ) {

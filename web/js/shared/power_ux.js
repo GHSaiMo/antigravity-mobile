@@ -334,7 +334,18 @@
     pop.id = "mgy-activity-popover";
     pop.className = "mgy-activity-popover";
 
+    const devPreviewLinks =
+      typeof window.Phase3?.extractActiveDevPreviewLinks === "function"
+        ? window.Phase3.extractActiveDevPreviewLinks(3)
+        : [];
+
     const items = [
+      ...devPreviewLinks.map((dp) => ({
+        id: `hub-act-devprev-${dp.port}`,
+        label: `${tr("本地预览")} · ${dp.hostPath}`,
+        badge: tr("预览"),
+        onClick: () => window.Phase3?.openDevPreviewSheet?.(dp.rawLocalUrl, dp.title),
+      })),
       {
         id: "hub-act-tasks",
         label: tr("工具与后台任务看板"),

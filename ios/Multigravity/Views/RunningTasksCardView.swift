@@ -737,6 +737,7 @@ public struct ChatActivityFloatingHubView: View {
     public let sideQuestions: [SideQuestionCardItem]
     public let deliverables: [ArtifactItem]
     public let sidecarLinks: [OverviewSidecarLinkItem]
+    public let devPreviewLinks: [OverviewDevPreviewItem]
     public let isSwarmActive: Bool
     public let swarmWorkingCount: Int
     public let swarmTotalCount: Int
@@ -759,6 +760,7 @@ public struct ChatActivityFloatingHubView: View {
     public let onOpenSideQuestion: @MainActor @Sendable (String) -> Void
     public let onOpenDeliverableURI: @MainActor @Sendable (String) -> Void
     public let onOpenSidecarLink: @MainActor @Sendable (OverviewSidecarLinkItem) -> Void
+    public let onOpenDevPreview: @MainActor @Sendable (OverviewDevPreviewItem) -> Void
     public let onSelectPermissionMode: @MainActor @Sendable (String) -> Void
     public let onStopTask: @MainActor @Sendable (RunningTaskItem) -> Void
     public let onSendTaskToBackground: (@MainActor @Sendable (RunningTaskItem) -> Void)?
@@ -772,6 +774,7 @@ public struct ChatActivityFloatingHubView: View {
     @State private var isTasksCollapsed: Bool = false
     @State private var isDeliverablesCollapsed: Bool = false
     @State private var isSidecarPanelsCollapsed: Bool = false
+    @State private var isDevPreviewCollapsed: Bool = false
     @State private var expandedCommandIds: Set<String> = []
     @State private var copiedCommandId: String? = nil
     @State private var pendingStopTask: RunningTaskItem? = nil
@@ -791,6 +794,7 @@ public struct ChatActivityFloatingHubView: View {
         sideQuestions: [SideQuestionCardItem] = [],
         deliverables: [ArtifactItem] = [],
         sidecarLinks: [OverviewSidecarLinkItem] = [],
+        devPreviewLinks: [OverviewDevPreviewItem] = [],
         isSwarmActive: Bool = false,
         swarmWorkingCount: Int = 0,
         swarmTotalCount: Int = 0,
@@ -812,6 +816,7 @@ public struct ChatActivityFloatingHubView: View {
         onOpenSideQuestion: @escaping @MainActor @Sendable (String) -> Void = { _ in },
         onOpenDeliverableURI: @escaping @MainActor @Sendable (String) -> Void = { _ in },
         onOpenSidecarLink: @escaping @MainActor @Sendable (OverviewSidecarLinkItem) -> Void = { _ in },
+        onOpenDevPreview: @escaping @MainActor @Sendable (OverviewDevPreviewItem) -> Void = { _ in },
         onSelectPermissionMode: @escaping @MainActor @Sendable (String) -> Void = { _ in },
         onStopTask: @escaping @MainActor @Sendable (RunningTaskItem) -> Void,
         onSendTaskToBackground: (@MainActor @Sendable (RunningTaskItem) -> Void)? = nil,
@@ -827,6 +832,7 @@ public struct ChatActivityFloatingHubView: View {
         self.sideQuestions = sideQuestions
         self.deliverables = deliverables
         self.sidecarLinks = sidecarLinks
+        self.devPreviewLinks = devPreviewLinks
         self.isSwarmActive = isSwarmActive
         self.swarmWorkingCount = swarmWorkingCount
         self.swarmTotalCount = swarmTotalCount
@@ -848,6 +854,7 @@ public struct ChatActivityFloatingHubView: View {
         self.onOpenSideQuestion = onOpenSideQuestion
         self.onOpenDeliverableURI = onOpenDeliverableURI
         self.onOpenSidecarLink = onOpenSidecarLink
+        self.onOpenDevPreview = onOpenDevPreview
         self.onSelectPermissionMode = onSelectPermissionMode
         self.onStopTask = onStopTask
         self.onSendTaskToBackground = onSendTaskToBackground
@@ -1314,6 +1321,28 @@ public struct ChatActivityFloatingHubView: View {
                         .padding(.vertical, 9)
                     }
 
+                    // 3.6. Local Dev Preview Section (本地预览)
+                    if !devPreviewLinks.isEmpty {
+                        Divider().opacity(0.4)
+                        VStack(alignment: .leading, spacing: 6) {
+                            collapsibleSectionHeader(
+                                title: String(localized: "本地预览"),
+                                count: devPreviewLinks.count,
+                                isCollapsed: $isDevPreviewCollapsed
+                            )
+                            if !isDevPreviewCollapsed {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    ForEach(devPreviewLinks) { item in
+                                        hubDevPreviewRow(item)
+                                    }
+                                }
+                                .padding(.top, 2)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                    }
+
                     // 4. Subagents Section (子智能体)
                     if !orderedSubagents.isEmpty {
                         Divider().opacity(0.4)
@@ -1770,6 +1799,49 @@ public struct ChatActivityFloatingHubView: View {
                     .foregroundColor(.secondary.opacity(0.55))
             }
             .padding(.vertical, 3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func hubDevPreviewRow(_ item: OverviewDevPreviewItem) -> some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            onOpenDevPreview(item)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "desktopcomputer")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.indigo)
+                    .frame(width: 18)
+                VStack(alignment: .leading, spacing: 1.5) {
+                    HStack(spacing: 5) {
+                        Text(item.title)
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundColor(.primary)
+                            .lineLimit(1)
+                        if item.hmrLikely {
+                            Text("HMR")
+                                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                                .foregroundColor(.teal)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Color.teal.opacity(0.14))
+                                .clipShape(Capsule())
+                        }
+                    }
+                    Text(item.displayHostPath)
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundColor(.secondary.opacity(0.85))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(.secondary.opacity(0.65))
+            }
+            .padding(.vertical, 4.5)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

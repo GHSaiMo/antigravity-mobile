@@ -3508,7 +3508,18 @@
     "确定要退出电脑端 Antigravity 吗？网关会保持运行，如存在运行中的 Agent 任务或未保存弹窗将自动中止退出以保护数据。": "Tutup Antigravity di komputer Anda? Gateway akan tetap berjalan. Penutupan dibatalkan jika ada tugas Agent aktif atau dialog belum disimpan.",
     "确定要停止电脑端 Antigravity CLI 吗？网关会保持运行，稍后可随时重新启动。": "Hentikan Antigravity CLI di komputer Anda? Gateway akan tetap berjalan dan Anda dapat memulainya kembali kapan saja.",
     "退出电脑端 Antigravity 失败，请检查电脑状态后重试": "Gagal menutup Antigravity di PC. Periksa komputer Anda lalu coba lagi.",
-    "等待电脑端退出超时，请检查电脑端是否有未保存文件或确认弹窗": "Waktu tunggu penutupan Antigravity habis. Periksa komputer Anda untuk file belum disimpan atau dialog konfirmasi."
+    "等待电脑端退出超时，请检查电脑端是否有未保存文件或确认弹窗": "Waktu tunggu penutupan Antigravity habis. Periksa komputer Anda untuk file belum disimpan atau dialog konfirmasi.",
+    "本地预览": "Pratinjau Lokal",
+    "实时预览电脑端页面": "Pratinjau Langsung Halaman Komputer",
+    "在宿主机浏览器中接管查看": "Ambil Alih di Browser Host",
+    "本地预览与宿主机浏览器": "Pratinjau Lokal & Browser Host",
+    "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；如需保留电脑登录态与扩展，可改用宿主机浏览器接管。": "Hanya memproksi port dev localhost yang diizinkan melalui terowongan E2EE. Gunakan browser host bila perlu sesi login komputer.",
+    "输入本地端口，如 3000 / 5173": "Port lokal, mis. 3000 / 5173",
+    "宿主机浏览器": "Browser Host",
+    "个活跃标签": "tab aktif",
+    "保留电脑端登录态与扩展 · 远程视图接管": "Pertahankan login & ekstensi PC · Kontrol jarak jauh",
+    "接管": "Ambil Alih",
+    "请输入有效的白名单开发端口（如 3000、5173、8080）": "Masukkan port dev yang diizinkan (mis. 3000, 5173, 8080)"
   },
   "rules": [
     [

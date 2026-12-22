@@ -51,6 +51,7 @@ const (
 	muxMaxConcurrentStreams = 64
 	muxMaxSidecarStreams    = 16
 	sidecarUIPrefix         = "/gateway/sidecar-ui/"
+	devPreviewUIPrefix      = "/gateway/dev-preview/"
 )
 
 type muxOpenMeta struct {
@@ -87,7 +88,13 @@ func validateRPCMuxOpen(method, rawPath string, bodyLen int, wsNode string) (nor
 		return "", "", false, "path not allowed"
 	}
 
+	matchedPrefix := ""
 	if strings.HasPrefix(rawPath, sidecarUIPrefix) {
+		matchedPrefix = sidecarUIPrefix
+	} else if strings.HasPrefix(rawPath, devPreviewUIPrefix) {
+		matchedPrefix = devPreviewUIPrefix
+	}
+	if matchedPrefix != "" {
 		if normMethod != http.MethodGet {
 			return "", "", true, "method not allowed"
 		}
@@ -119,8 +126,23 @@ func validateRPCMuxOpen(method, rawPath string, bodyLen int, wsNode string) (nor
 			}
 		}
 		cleaned := path.Clean(u.Path)
-		if !strings.HasPrefix(cleaned, sidecarUIPrefix) || len(cleaned) <= len(sidecarUIPrefix) {
+		if !strings.HasPrefix(cleaned, matchedPrefix) || len(cleaned) <= len(matchedPrefix) {
 			return "", "", true, "path not allowed"
+		}
+		if matchedPrefix == devPreviewUIPrefix {
+			rest := strings.TrimPrefix(cleaned, devPreviewUIPrefix)
+			portSeg := rest
+			if slash := strings.IndexByte(rest, '/'); slash >= 0 {
+				portSeg = rest[:slash]
+			}
+			if portSeg == "" || len(portSeg) > 5 {
+				return "", "", true, "path not allowed"
+			}
+			for i := 0; i < len(portSeg); i++ {
+				if portSeg[i] < '0' || portSeg[i] > '9' {
+					return "", "", true, "path not allowed"
+				}
+			}
 		}
 		if reqNode := strings.TrimSpace(u.Query().Get("mgy_node")); reqNode != "" {
 			if wsNode == "" || !strings.EqualFold(reqNode, wsNode) {

@@ -1346,7 +1346,7 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
 
     static func isSidecarEventStreamRequest(method: String, path: String, acceptHeader: String?) -> Bool {
         guard method.uppercased() == "GET",
-              path.hasPrefix("/gateway/sidecar-ui/"),
+              (path.hasPrefix("/gateway/sidecar-ui/") || path.hasPrefix("/gateway/dev-preview/")),
               let acceptHeader else {
             return false
         }

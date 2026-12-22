@@ -551,7 +551,10 @@ func (h *Handler) closeAllWSWithReason(closeCode int, reason string) {
 	}
 }
 
-const sidecarSessionCookieName = "agy_sidecar_st"
+const (
+	sidecarSessionCookieName    = "agy_sidecar_st"
+	devPreviewSessionCookieName = "agy_devpreview_st"
+)
 
 func stripSidecarSessionCookie(rawCookie string) string {
 	probe := http.Request{Header: http.Header{"Cookie": []string{rawCookie}}}
@@ -561,7 +564,7 @@ func stripSidecarSessionCookie(rawCookie string) string {
 	}
 	kept := make([]string, 0, len(cookies))
 	for _, c := range cookies {
-		if c.Name == sidecarSessionCookieName {
+		if c.Name == sidecarSessionCookieName || c.Name == devPreviewSessionCookieName {
 			continue
 		}
 		kept = append(kept, c.Name+"="+c.Value)

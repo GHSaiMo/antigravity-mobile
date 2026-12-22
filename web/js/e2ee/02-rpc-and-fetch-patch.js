@@ -308,7 +308,7 @@
     if (status === 401) {
       const innerPath = parsedUrl?.pathname || "";
       const isUpstreamSubroute =
-        /^\/(?:(?:api\/)?(?:exa\.(?:language_server_pb|browser_viewer_pb|remoting)\.|product\.v1\.)|gateway\/(?:plugins|mcp|oauth|marketplace|desktop|self|sidecar-ui)(?:\/|$)|api\/v1\/cockpit(?:\/|$))/.test(innerPath);
+        /^\/(?:(?:api\/)?(?:exa\.(?:language_server_pb|browser_viewer_pb|remoting)\.|product\.v1\.)|gateway\/(?:plugins|mcp|oauth|marketplace|desktop|self|sidecar-ui|dev-preview)(?:\/|$)|api\/v1\/cockpit(?:\/|$))/.test(innerPath);
       let isExplicitGatewayAuthHdr = false;
       let isGatewayAuthReject = false;
       const authErrHdr = (respHeaders.get("X-Mgy-Auth-Error") || respHeaders.get("X-Mgy-Error") || "").trim();

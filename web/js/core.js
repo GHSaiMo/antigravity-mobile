@@ -28,7 +28,7 @@ function isNonSessionAuth401Path(rawUrl, response = null) {
       return true;
     }
     if (
-      /^\/gateway\/(?:plugins|mcp|oauth|marketplace|desktop|self|sidecar-ui)(?:\/|$)/.test(pathname) ||
+      /^\/gateway\/(?:plugins|mcp|oauth|marketplace|desktop|self|sidecar-ui|dev-preview)(?:\/|$)/.test(pathname) ||
       /^\/api\/v1\/cockpit(?:\/|$)/.test(pathname)
     ) {
       return !hasExplicitGatewayAuthError(response);

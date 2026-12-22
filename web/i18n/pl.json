@@ -3508,7 +3508,18 @@
     "确定要退出电脑端 Antigravity 吗？网关会保持运行，如存在运行中的 Agent 任务或未保存弹窗将自动中止退出以保护数据。": "Zamknąć Antigravity na komputerze? Gateway pozostanie uruchomiony. Zamykanie zostanie przerwane, jeśli trwają zadania Agent lub pojawią się niezapisane okna.",
     "确定要停止电脑端 Antigravity CLI 吗？网关会保持运行，稍后可随时重新启动。": "Zatrzymać Antigravity CLI na komputerze? Gateway pozostanie uruchomiony i możesz uruchomić go ponownie w dowolnym momencie.",
     "退出电脑端 Antigravity 失败，请检查电脑状态后重试": "Nie udało się zamknąć Antigravity na PC. Sprawdź komputer i spróbuj ponownie.",
-    "等待电脑端退出超时，请检查电脑端是否有未保存文件或确认弹窗": "Przekroczono czas oczekiwania na zamknięcie Antigravity. Sprawdź na komputerze niezapisane pliki lub okna potwierdzenia."
+    "等待电脑端退出超时，请检查电脑端是否有未保存文件或确认弹窗": "Przekroczono czas oczekiwania na zamknięcie Antigravity. Sprawdź na komputerze niezapisane pliki lub okna potwierdzenia.",
+    "本地预览": "Podgląd lokalny",
+    "实时预览电脑端页面": "Podgląd na żywo strony z komputera",
+    "在宿主机浏览器中接管查看": "Przejmij w przeglądarce hosta",
+    "本地预览与宿主机浏览器": "Podgląd lokalny i przeglądarka hosta",
+    "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；如需保留电脑登录态与扩展，可改用宿主机浏览器接管。": "Przekazuje tylko dozwolone porty localhost przez istniejący tunel E2EE. Użyj przeglądarki hosta, gdy potrzebne są sesje logowania komputera.",
+    "输入本地端口，如 3000 / 5173": "Port lokalny, np. 3000 / 5173",
+    "宿主机浏览器": "Przeglądarka hosta",
+    "个活跃标签": "aktyw. kart",
+    "保留电脑端登录态与扩展 · 远程视图接管": "Zachowuje sesje i rozszerzenia PC · Zdalna kontrola",
+    "接管": "Przejmij",
+    "请输入有效的白名单开发端口（如 3000、5173、8080）": "Wpisz dozwolony port dev (np. 3000, 5173, 8080)"
   },
   "rules": [
     [

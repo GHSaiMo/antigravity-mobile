@@ -1087,9 +1087,191 @@ extension McpSkillsSheet {
         }
     }
 
+    func refreshDevPreviewAndBrowserMeta(forceRefresh: Bool) async {
+        guard let url = settings.gatewayURL ?? settings.serverURL else { return }
+        let extraPorts = DevPreviewURLBuilder.extractPorts(from: backgroundTasks.map { "\($0.commandLine) \($0.toolSummary ?? "")" })
+        isLoadingDevPreviewPorts = true
+        defer { isLoadingDevPreviewPorts = false }
+        async let portsTask = try? APIClient.shared.fetchDevPreviewPorts(extraPorts: extraPorts, refresh: forceRefresh, baseURL: url)
+        async let tabsTask = try? APIClient.shared.fetchBrowserTabs(cascadeId: currentConversationId, baseURL: url)
+        let (portsRes, tabsRes) = await (portsTask, tabsTask)
+        if let portsRes {
+            self.devPreviewPorts = portsRes.ports
+        }
+        if let tabsRes {
+            self.hostBrowserTabCount = (tabsRes.tabs ?? []).count
+        }
+    }
+
+    @ViewBuilder
+    var localPreviewAndHostBrowserSection: some View {
+        Section(
+            header: HStack {
+                Text(String(localized: "本地预览与宿主机浏览器"))
+                Spacer()
+                if isLoadingDevPreviewPorts {
+                    ProgressView()
+                        .scaleEffect(0.65)
+                } else {
+                    Button {
+                        Task { await refreshDevPreviewAndBrowserMeta(forceRefresh: true) }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            },
+            footer: Text(String(localized: "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；如需保留电脑登录态与扩展，可改用宿主机浏览器接管。"))
+                .font(.system(size: 11.5))
+        ) {
+            // 1. Auto-detected live dev ports
+            ForEach(devPreviewPorts) { item in
+                HStack(spacing: 11) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color.indigo.opacity(0.14))
+                            .frame(width: 32, height: 32)
+                        Image(systemName: "desktopcomputer")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(.indigo)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(item.displayHost)
+                                .font(.system(size: 13.5, weight: .semibold, design: .monospaced))
+                                .foregroundColor(.primary)
+                                .lineLimit(1)
+                            if item.hmrLikely {
+                                Text("HMR")
+                                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                                    .foregroundColor(.teal)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Color.teal.opacity(0.14))
+                                    .clipShape(Capsule())
+                            }
+                        }
+                        Text("\(item.framework) · \(item.title)")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 6)
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        if let launch = DevPreviewURLBuilder.buildLaunch(port: item.port, path: "/", title: item.title) {
+                            activeDevPreviewLaunch = launch
+                        }
+                    } label: {
+                        Text(String(localized: "预览"))
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 5.5)
+                            .background(Color.indigo)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.vertical, 2)
+            }
+
+            // 2. Manual local port entry
+            HStack(spacing: 10) {
+                Image(systemName: "number")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.secondary)
+                    .frame(width: 24)
+                TextField(String(localized: "输入本地端口，如 3000 / 5173"), text: $manualPreviewPortInput)
+                    .font(.system(size: 13.5))
+                    .keyboardType(.numberPad)
+                    .submitLabel(.go)
+                    .onSubmit {
+                        openManualPreviewPort()
+                    }
+                Button {
+                    openManualPreviewPort()
+                } label: {
+                    Text(String(localized: "打开"))
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(.indigo)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color.indigo.opacity(0.13))
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.vertical, 1)
+
+            // 3. Host Antigravity browser takeover fallback
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                showHostBrowserSheet = true
+            } label: {
+                HStack(spacing: 11) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color.teal.opacity(0.14))
+                            .frame(width: 32, height: 32)
+                        Image(systemName: "globe")
+                            .font(.system(size: 14.5, weight: .semibold))
+                            .foregroundColor(.teal)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(String(localized: "宿主机浏览器"))
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundColor(.primary)
+                            if hostBrowserTabCount > 0 {
+                                Text(String(localized: "\(hostBrowserTabCount) 个活跃标签", locale: AppUILanguage.westernDigitLocale))
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .foregroundColor(.teal)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1.5)
+                                    .background(Color.teal.opacity(0.14))
+                                    .clipShape(Capsule())
+                            }
+                        }
+                        Text(String(localized: "保留电脑端登录态与扩展 · 远程视图接管"))
+                            .font(.system(size: 11.5))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Text(String(localized: "接管"))
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(.secondary)
+                    Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.secondary.opacity(0.65))
+                }
+                .padding(.vertical, 2)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func openManualPreviewPort() {
+        let trimmed = manualPreviewPortInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let port = Int(trimmed), let launch = DevPreviewURLBuilder.buildLaunch(port: port) else {
+            showNoticeToast(String(localized: "请输入有效的白名单开发端口（如 3000、5173、8080）"))
+            return
+        }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        manualPreviewPortInput = ""
+        activeDevPreviewLaunch = launch
+    }
+
     @ViewBuilder
     var backgroundTasksSection: some View {
         let list = filteredBackgroundTasks
+        if searchText.isEmpty {
+            localPreviewAndHostBrowserSection
+        }
         if isLoading && backgroundTasks.isEmpty {
             Section {
                 VStack(spacing: 10) {

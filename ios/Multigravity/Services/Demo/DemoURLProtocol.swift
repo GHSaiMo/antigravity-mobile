@@ -345,6 +345,22 @@ private enum DemoRouter {
         case ("POST", "/gateway/tasks/background"):
             return json(gw.globalBackgroundTasksPayload())
 
+        case ("GET", "/gateway/dev-preview/ports"):
+            return json([
+                "ok": true,
+                "ports": [
+                    [
+                        "port": 5173,
+                        "url": "http://localhost:5173/",
+                        "previewPath": "/gateway/dev-preview/5173/",
+                        "title": "Web Console",
+                        "framework": "Vite",
+                        "hmrLikely": true
+                    ]
+                ],
+                "allowedSummary": "3000-3010, 4000-4399, 5000-5199, 6006, 8000-8099, 8888, 9000"
+            ])
+
         case ("POST", "/gateway/tasks/background/log"):
             let obj = bodyJSON(body)
             let convId = (obj["conversationId"] as? String) ?? ""

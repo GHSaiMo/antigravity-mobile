@@ -22,6 +22,25 @@ import java.net.URI
 // region 1. BrowserViewerService (Remote Live Frame & Touch Takeover)
 
 @Serializable
+data class DevPreviewPortInfo(
+    val port: Int = 0,
+    val url: String = "",
+    val previewPath: String = "",
+    val title: String = "",
+    val framework: String = "Dev Server",
+    val hmrLikely: Boolean = false
+) {
+    val displayHost: String get() = "localhost:$port"
+}
+
+@Serializable
+data class DevPreviewPortsResponse(
+    val ok: Boolean = false,
+    val ports: List<DevPreviewPortInfo> = emptyList(),
+    val allowedSummary: String? = null
+)
+
+@Serializable
 data class BrowserViewerTab(
     val tabId: String = "",
     val title: String? = null,

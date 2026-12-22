@@ -7,7 +7,23 @@ import java.net.URLEncoder
 
 private fun urlEnc(s: String): String = URLEncoder.encode(s, "UTF-8")
 
-// region 1. BrowserViewerService
+// region 1. BrowserViewerService & Local Dev Preview Discovery
+
+suspend fun ApiClient.fetchDevPreviewPorts(
+    extraPorts: List<Int> = emptyList(),
+    refresh: Boolean = false
+): Result<DevPreviewPortsResponse> {
+    val params = mutableListOf<String>()
+    val cleanExtras = extraPorts.filter { it in 1024..65535 }.distinct().sorted()
+    if (cleanExtras.isNotEmpty()) {
+        params.add("extraPorts=${cleanExtras.joinToString(",")}")
+    }
+    if (refresh) {
+        params.add("refresh=1")
+    }
+    val path = if (params.isEmpty()) "/gateway/dev-preview/ports" else "/gateway/dev-preview/ports?${params.joinToString("&")}"
+    return p3Get(path).mapCatching { json.decodeFromString(it) }
+}
 
 suspend fun ApiClient.fetchBrowserTabs(): Result<BrowserTabsResponse> =
     p3Get("/gateway/browser/tabs").mapCatching { json.decodeFromString(it) }

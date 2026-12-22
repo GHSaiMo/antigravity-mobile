@@ -35,7 +35,6 @@ const (
 // hiddenSlashCommands are desktop-oriented commands that make no sense on a phone.
 var hiddenSlashCommands = map[string]bool{
 	"schedule":           true, // 会话内临时定时器，非长期定时任务
-	"browser":            true, // 需要桌面端 Chrome
 	"ui-extension":       true,
 	"plugin":             true,
 	"migrate-workflows":  true,
@@ -387,6 +386,36 @@ func localizeSlashCommandsForLang(options []SlashCommandOption, lang string) []S
 				out[i].Title = i18n.T20For(l, "沉淀经验", "沉澱經驗", out[i].Title, "学習ルール化", "Deneyimi Kaydet", "Lưu kinh nghiệm", "경험 학습", "Salvar aprendizado", "Сохранить опыт", "Guardar aprendizaje", "Erfahrung speichern", "Mémoriser", "Simpan pembelajaran", "บันทึกบทเรียน", "Salva esperienza", "Zapisz wnioski", "حفظ الخبرة", "Зберегти досвід", "שמירת לקחים", "Simpan pembelajaran")
 			case "swarm":
 				out[i].Title = i18n.T20For(l, "蜂群协作", "蜂群協作", out[i].Title, "スウォーム", "Sürü İş Birliği", "Cộng tác Swarm", "Swarm 협업", "Colaboração Swarm", "Работа в рое (Swarm)", "Colaboración Swarm", "Swarm-Zusammenarbeit", "Collaboration Swarm", "Kolaborasi Swarm", "การทำงานร่วมกันแบบ Swarm", "Collaborazione Swarm", "Współpraca Swarm", "تعاون Swarm", "Співпраця Swarm", "שיתוף פעולה Swarm", "Kolaborasi Swarm")
+			case "browser":
+				out[i].Title = i18n.T20For(l,
+					"浏览器代理", "瀏覽器代理", "Browser Agent", "ブラウザエージェント",
+					"Tarayıcı Ajanı", "Tác nhân trình duyệt", "브라우저 에이전트", "Agente de navegador",
+					"Браузерный агент", "Agente de navegador", "Browser-Agent", "Agent navigateur",
+					"Agen Browser", "เอเจนต์เบราว์เซอร์", "Agente browser", "Agent przeglądarki",
+					"وكيل المتصفح", "Браузерний агент", "סוכן דפדפן", "Ejen Pelayar",
+				)
+				out[i].Description = i18n.T20For(l,
+					"让 AI 操作电脑浏览器访问、点击或检查网页（非手机实时预览）",
+					"讓 AI 操作電腦瀏覽器存取、點擊或檢查網頁（非手機即時預覽）",
+					"Let the AI operate the desktop browser to inspect or test pages (not mobile live preview)",
+					"AIがPCブラウザを操作してページ確認やテストを実行（モバイル即時プレビューとは別）",
+					"AI'nın sayfaları incelemek veya test etmek için masaüstü tarayıcıyı kullanmasını sağlar",
+					"Để AI điều khiển trình duyệt máy tính kiểm tra hoặc thử trang web (không phải xem trước trực tiếp)",
+					"AI가 PC 브라우저를 조작해 웹페이지를 확인·테스트합니다 (모바일 실시간 미리보기와 별도)",
+					"Permite que a IA opere o navegador do computador para inspecionar ou testar páginas",
+					"Поручить ИИ управлять браузером на компьютере для проверки и тестирования страниц",
+					"Permite que la IA opere el navegador del ordenador para inspeccionar o probar páginas",
+					"Lässt die KI den Desktop-Browser zum Prüfen und Testen von Webseiten bedienen",
+					"Permet à l'IA d'utiliser le navigateur de l'ordinateur pour inspecter ou tester des pages",
+					"Minta AI mengoperasikan browser desktop untuk memeriksa atau menguji halaman web",
+					"ให้ AI ควบคุมเบราว์เซอร์บนคอมพิวเตอร์เพื่อตรวจสอบหรือทดสอบหน้าเว็บ",
+					"Consente all'IA di usare il browser desktop per ispezionare o testare pagine web",
+					"Pozwala AI sterować przeglądarką na komputerze w celu sprawdzania lub testowania stron",
+					"دع الذكاء الاصطناعي يتحكم في متصفح الكمبيوتر لفحص الصفحات أو اختبارها",
+					"Дозволити ШІ керувати браузером на комп'ютері для перевірки чи тестування сторінок",
+					"אפשר ל-AI להפעיל את דפדפן המחשב לבדיקת דפי אינטרנט (לא תצוגה מקדימה בנייד)",
+					"Biarkan AI mengendalikan pelayar desktop untuk memeriksa atau menguji halaman web",
+				)
 			}
 		}
 	}

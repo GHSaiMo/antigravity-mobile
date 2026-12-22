@@ -664,6 +664,22 @@
       "android": "exempt",
       "note": "Combined, ETag-cached Desktop Web enhancement script bundle served exclusively to Desktop Web."
     },
+    "/gateway/dev-preview": {
+      "category": "browser_agent",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Reverse-proxies allowlisted loopback localhost dev server ports (HTTP + WebSocket HMR) over direct LAN or E2EE relay for mobile & PWA live frontend preview."
+    },
+    "/gateway/dev-preview/ports": {
+      "category": "browser_agent",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Probes allowlisted host localhost dev server ports and reports active framework/title metadata to mobile & PWA clients."
+    },
     "/gateway/diagnostics/client-reports": {
       "category": "diagnostics",
       "desktop_web": "exempt",

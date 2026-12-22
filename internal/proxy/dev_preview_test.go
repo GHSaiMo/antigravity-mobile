@@ -1,0 +1,245 @@
+package proxy
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+func TestDevPreviewPortPolicy(t *testing.T) {
+	p := &Proxy{}
+	p.activePort = 5179
+	p.activeToken = "csrf-test"
+
+	allowed := []int{3000, 3010, 4173, 4200, 4321, 5173, 6006, 8080, 8888, 9000}
+	for _, port := range allowed {
+		if !p.isDevPreviewPortAllowed(port, nil) {
+			t.Errorf("expected port %d to be allowed", port)
+		}
+	}
+
+	blocked := []int{
+		0, 22, 80, 443, 1023,
+		1080, 2375, 2376, 3306, 5432, 6379, 7890, 7891,
+		9222, 9229, 10808, 10809, 11211, 11434, 27017, 50051,
+		5179, // active upstream language_server port must always be blocked
+	}
+	for _, port := range blocked {
+		if p.isDevPreviewPortAllowed(port, nil) {
+			t.Errorf("expected port %d to be blocked", port)
+		}
+	}
+
+	// Self-gateway loopback port must be blocked.
+	selfReq := httptest.NewRequest(http.MethodGet, "/gateway/dev-preview/8080/", nil)
+	selfReq.Host = "127.0.0.1:8080"
+	if p.isDevPreviewPortAllowed(8080, selfReq) {
+		t.Errorf("expected gateway's own loopback port 8080 to be blocked")
+	}
+
+	// Env override extends allowed ports, but NEVER overrides hard-blocked infra/debugger ports.
+	t.Setenv("MULTIGRAVITY_DEV_PREVIEW_PORTS", "1420,9222,2375,18000-18005")
+	if !p.isDevPreviewPortAllowed(1420, nil) {
+		t.Errorf("expected env-extended port 1420 to be allowed")
+	}
+	if !p.isDevPreviewPortAllowed(18003, nil) {
+		t.Errorf("expected env-extended range port 18003 to be allowed")
+	}
+	if p.isDevPreviewPortAllowed(9222, nil) || p.isDevPreviewPortAllowed(2375, nil) {
+		t.Errorf("hard-blocked infra/debug ports must remain blocked even when set in env")
+	}
+}
+
+func TestHandleDevPreviewProxy_HTMLJSCSSAndSecurityHeaders(t *testing.T) {
+	// Start a real local mock Vite dev server on an ephemeral loopback port and allow it via env.
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	t.Setenv("MULTIGRAVITY_DEV_PREVIEW_PORTS", strconv.Itoa(port))
+
+	var gotHost, gotOrigin, gotAuth, gotCookie string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		gotHost = r.Host
+		gotOrigin = r.Header.Get("Origin")
+		gotAuth = r.Header.Get("Authorization")
+		gotCookie = r.Header.Get("Cookie")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Set-Cookie", "evil=1; Path=/")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+		_, _ = w.Write([]byte(`<!doctype html><html><head><title>Vite Demo App</title><script type="module" src="/@vite/client"></script><link rel="stylesheet" href="/src/app.css"></head><body><script type="module">import "/src/main.tsx";</script></body></html>`))
+	})
+	mux.HandleFunc("/src/main.tsx", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript")
+		_, _ = w.Write([]byte(`import React from "/node_modules/.vite/deps/react.js"; import("/src/lazy.tsx");`))
+	})
+	mux.HandleFunc("/src/app.css", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/css")
+		_, _ = w.Write([]byte(`@import "/src/tokens.css"; body { background: url("/assets/bg.png"); }`))
+	})
+	mux.HandleFunc("/redir", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, fmt.Sprintf("http://localhost:%d/login?next=1", port), http.StatusFound)
+	})
+	srv := &httptest.Server{Listener: ln, Config: &http.Server{Handler: mux}}
+	srv.Start()
+	defer srv.Close()
+
+	p := &Proxy{}
+	prefix := fmt.Sprintf("/gateway/dev-preview/%d", port)
+
+	// 1. Bare /gateway/dev-preview/<port> redirects to trailing slash and strips ?ticket=
+	bareRec := httptest.NewRecorder()
+	bareReq := httptest.NewRequest(http.MethodGet, prefix+"?ticket=secret123&tab=1", nil)
+	p.HandleDevPreviewProxy(bareRec, bareReq)
+	if bareRec.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("bare status=%d, want 307", bareRec.Code)
+	}
+	if loc := bareRec.Header().Get("Location"); loc != prefix+"/?tab=1" {
+		t.Fatalf("bare Location=%q, want %q", loc, prefix+"/?tab=1")
+	}
+
+	// 2. HTML proxy strips auth headers/cookies, sets localhost Host/Origin, rewrites attrs & inline imports, adapts CSP.
+	htmlRec := httptest.NewRecorder()
+	htmlReq := httptest.NewRequest(http.MethodGet, prefix+"/?ticket=t1", nil)
+	htmlReq.Header.Set("Authorization", "Bearer gw-secret")
+	htmlReq.Header.Set("Origin", "https://r-demo.multigravity.app")
+	htmlReq.Header.Set("Cookie", "agy_dt=secret; agy_devpreview_st=sess; app_pref=dark")
+	p.HandleDevPreviewProxy(htmlRec, htmlReq)
+	if htmlRec.Code != http.StatusOK {
+		t.Fatalf("html status=%d body=%s", htmlRec.Code, htmlRec.Body.String())
+	}
+	if gotHost != fmt.Sprintf("localhost:%d", port) {
+		t.Errorf("upstream Host=%q, want localhost:%d", gotHost, port)
+	}
+	if gotOrigin != fmt.Sprintf("http://localhost:%d", port) {
+		t.Errorf("upstream Origin=%q", gotOrigin)
+	}
+	if gotAuth != "" {
+		t.Errorf("expected Authorization header stripped, got %q", gotAuth)
+	}
+	if strings.Contains(gotCookie, "agy_dt") || strings.Contains(gotCookie, "agy_devpreview_st") || !strings.Contains(gotCookie, "app_pref=dark") {
+		t.Errorf("unexpected upstream Cookie=%q", gotCookie)
+	}
+	if htmlRec.Header().Get("Set-Cookie") != "" || htmlRec.Header().Get("X-Frame-Options") != "" {
+		t.Errorf("Set-Cookie and X-Frame-Options must be stripped")
+	}
+	csp := htmlRec.Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, "frame-ancestors 'self'") || !strings.Contains(csp, "'sha256-") {
+		t.Errorf("unexpected adapted CSP: %q", csp)
+	}
+	body := htmlRec.Body.String()
+	if !strings.Contains(body, `src="`+prefix+`/@vite/client"`) ||
+		!strings.Contains(body, `href="`+prefix+`/src/app.css"`) ||
+		!strings.Contains(body, `import "`+prefix+`/src/main.tsx"`) ||
+		!strings.Contains(body, `data-mgy-dev-preview-base`) {
+		t.Errorf("HTML rewrite missing expected prefixes/shim:\n%s", body)
+	}
+
+	// 3. JS module specifier rewrite
+	jsRec := httptest.NewRecorder()
+	p.HandleDevPreviewProxy(jsRec, httptest.NewRequest(http.MethodGet, prefix+"/src/main.tsx", nil))
+	jsBody := jsRec.Body.String()
+	if !strings.Contains(jsBody, `from "`+prefix+`/node_modules/.vite/deps/react.js"`) ||
+		!strings.Contains(jsBody, `import("`+prefix+`/src/lazy.tsx")`) {
+		t.Errorf("JS module rewrite failed: %s", jsBody)
+	}
+
+	// 4. CSS url/@import rewrite
+	cssRec := httptest.NewRecorder()
+	p.HandleDevPreviewProxy(cssRec, httptest.NewRequest(http.MethodGet, prefix+"/src/app.css", nil))
+	cssBody := cssRec.Body.String()
+	if !strings.Contains(cssBody, `@import "`+prefix+`/src/tokens.css"`) ||
+		!strings.Contains(cssBody, `url("`+prefix+`/assets/bg.png")`) {
+		t.Errorf("CSS rewrite failed: %s", cssBody)
+	}
+
+	// 5. Same-port redirect rewrite
+	redirRec := httptest.NewRecorder()
+	p.HandleDevPreviewProxy(redirRec, httptest.NewRequest(http.MethodGet, prefix+"/redir", nil))
+	if loc := redirRec.Header().Get("Location"); loc != prefix+"/login?next=1" {
+		t.Errorf("redirect Location=%q, want %q", loc, prefix+"/login?next=1")
+	}
+
+	// 6. Discovery endpoint detects our running mock Vite server
+	portsRec := httptest.NewRecorder()
+	p.HandleDevPreviewPorts(portsRec, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/gateway/dev-preview/ports?extraPorts=%d&refresh=1", port), nil))
+	if portsRec.Code != http.StatusOK {
+		t.Fatalf("ports status=%d body=%s", portsRec.Code, portsRec.Body.String())
+	}
+	var payload struct {
+		OK    bool                 `json:"ok"`
+		Ports []DevPreviewPortItem `json:"ports"`
+	}
+	if err := json.Unmarshal(portsRec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode ports json: %v", err)
+	}
+	found := false
+	for _, it := range payload.Ports {
+		if it.Port == port {
+			found = true
+			if it.Framework != "Vite" || !it.HmrLikely || it.Title != "Vite Demo App" {
+				t.Errorf("unexpected discovered item: %+v", it)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("expected mock dev server port %d in discovery output: %+v", port, payload.Ports)
+	}
+
+	// 7. Blocked port returns 403
+	forbidRec := httptest.NewRecorder()
+	p.HandleDevPreviewProxy(forbidRec, httptest.NewRequest(http.MethodGet, "/gateway/dev-preview/9222/", nil))
+	if forbidRec.Code != http.StatusForbidden {
+		t.Errorf("blocked port status=%d, want 403", forbidRec.Code)
+	}
+}
+
+func TestBrowserSlashCommandVisibleAndLocalized(t *testing.T) {
+	raw := []upstreamSlashCommand{
+		{
+			Info:        json.RawMessage(`{"name":"browser","type":"SLASH_COMMAND_TYPE_SYSTEM","icon":"globe"}`),
+			Title:       "Browser",
+			Description: "Use browser",
+		},
+		{
+			Info:        json.RawMessage(`{"name":"schedule","type":"SLASH_COMMAND_TYPE_SYSTEM"}`),
+			Title:       "Schedule",
+			Description: "Timer",
+		},
+	}
+	opts, _, sysByName, _ := buildSlashCommandTablesFull(raw)
+	if _, ok := sysByName["browser"]; !ok {
+		t.Fatalf("expected /browser to be present in systemInfoByName")
+	}
+	locZH := localizeSlashCommandsForLang(opts, "zh-CN")
+	var zhBrowser *SlashCommandOption
+	for i := range locZH {
+		if locZH[i].Name == "browser" {
+			zhBrowser = &locZH[i]
+		}
+		if locZH[i].Name == "schedule" {
+			t.Errorf("expected /schedule to stay hidden")
+		}
+	}
+	if zhBrowser == nil {
+		t.Fatalf("expected /browser option in localized slash menu")
+	}
+	if zhBrowser.Title != "浏览器代理" || !strings.Contains(zhBrowser.Description, "非手机实时预览") {
+		t.Errorf("unexpected zh-CN /browser copy: title=%q desc=%q", zhBrowser.Title, zhBrowser.Description)
+	}
+
+	locEN := localizeSlashCommandsForLang(opts, "en")
+	for _, opt := range locEN {
+		if opt.Name == "browser" && (opt.Title != "Browser Agent" || !strings.Contains(opt.Description, "not mobile live preview")) {
+			t.Errorf("unexpected en /browser copy: title=%q desc=%q", opt.Title, opt.Description)
+		}
+	}
+}

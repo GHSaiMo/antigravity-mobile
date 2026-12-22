@@ -1618,19 +1618,68 @@
         }
 
         if (this.toolsTab === "tasks") {
-          const [bgRes, termRes] = await Promise.all([
+          const tr = (s) => (typeof t === "function" ? t(s) : s);
+          const [bgRes, termRes, browserTabsRes] = await Promise.all([
             fetch("/gateway/tasks/background").catch(() => null),
             fetch("/gateway/terminals").catch(() => null),
+            fetch("/gateway/browser/tabs").catch(() => null),
           ]);
           const bgData = bgRes ? await bgRes.json().catch(() => ({})) : {};
           const termData = termRes ? await termRes.json().catch(() => ({})) : {};
+          const browserTabsData = browserTabsRes ? await browserTabsRes.json().catch(() => ({})) : {};
           const bgTasks = Array.isArray(bgData.tasks) ? bgData.tasks : [];
           this.terminals = Array.isArray(termData.terminals) ? termData.terminals : [];
+          const hostBrowserTabs = Array.isArray(browserTabsData.tabs) ? browserTabsData.tabs : [];
+
+          const extraPorts = typeof this.extractDevPortsFromTexts === "function"
+            ? this.extractDevPortsFromTexts(bgTasks.map((tk) => `${tk.commandLine || ""} ${tk.title || ""}`))
+            : [];
+          const devPortsQuery = extraPorts.length > 0
+            ? `/gateway/dev-preview/ports?extraPorts=${encodeURIComponent(extraPorts.join(","))}${forceRefresh ? "&refresh=1" : ""}`
+            : `/gateway/dev-preview/ports${forceRefresh ? "?refresh=1" : ""}`;
+          const devPortsRes = await fetch(devPortsQuery).catch(() => null);
+          const devPortsData = devPortsRes ? await devPortsRes.json().catch(() => ({})) : {};
+          const devPorts = Array.isArray(devPortsData.ports) ? devPortsData.ports : [];
 
           body.innerHTML = `
             <div class="p3-section-header">
-              <span>交互式终端 (${this.terminals.length})</span>
-              <button type="button" class="p3-mini-btn primary" id="btn-term-create">+ 新建终端</button>
+              <span>${escapeHtml(tr("本地预览与宿主机浏览器"))}</span>
+              <button type="button" class="p3-mini-btn" id="btn-devprev-refresh">${escapeHtml(tr("刷新"))}</button>
+            </div>
+            <div class="p3-list">
+              ${devPorts.map((dp) => `<div class="p3-row">
+                <div class="p3-row-main">
+                  <div class="p3-row-title" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <span class="monospaced">localhost:${escapeHtml(String(dp.port))}</span>
+                    ${dp.hmrLikely ? `<span class="p3-badge ok">HMR</span>` : ""}
+                  </div>
+                  <div class="p3-row-sub">${escapeHtml(dp.framework || "Dev Server")} · ${escapeHtml(dp.title || `localhost:${dp.port}`)}</div>
+                </div>
+                <div class="p3-row-actions">
+                  <button type="button" class="p3-mini-btn primary" data-devprev-port="${escapeHtml(String(dp.port))}" data-devprev-title="${escapeHtml(dp.title || "")}">${escapeHtml(tr("预览"))}</button>
+                </div>
+              </div>`).join("")}
+              <div class="p3-row" style="gap:8px;">
+                <input type="text" inputmode="numeric" id="p3-devprev-port-input" class="p3-input monospaced" placeholder="${escapeHtml(tr("输入本地端口，如 3000 / 5173"))}" style="flex:1;min-width:0;" />
+                <button type="button" id="btn-devprev-port-open" class="p3-mini-btn primary">${escapeHtml(tr("打开"))}</button>
+              </div>
+              <div class="p3-row">
+                <div class="p3-row-main">
+                  <div class="p3-row-title" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <span>${escapeHtml(tr("宿主机浏览器"))}</span>
+                    ${hostBrowserTabs.length > 0 ? `<span class="p3-badge ok">${escapeHtml(String(hostBrowserTabs.length))} ${escapeHtml(tr("个活跃标签"))}</span>` : ""}
+                  </div>
+                  <div class="p3-row-sub">${escapeHtml(tr("保留电脑端登录态与扩展 · 远程视图接管"))}</div>
+                </div>
+                <div class="p3-row-actions">
+                  <button type="button" id="btn-host-browser-takeover" class="p3-mini-btn">${escapeHtml(tr("接管"))}</button>
+                </div>
+              </div>
+            </div>
+            <div class="p3-row-sub" style="margin:6px 2px 14px;opacity:0.8;">${escapeHtml(tr("仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；如需保留电脑登录态与扩展，可改用宿主机浏览器接管。"))}</div>
+            <div class="p3-section-header">
+              <span>${escapeHtml(tr("交互式终端"))} (${this.terminals.length})</span>
+              <button type="button" class="p3-mini-btn primary" id="btn-term-create">+ ${escapeHtml(tr("新建终端"))}</button>
             </div>
             <div id="p3-terminals-list" class="p3-list">
               ${this.terminals.map((t) => {
@@ -1677,6 +1726,44 @@
                 </div>
               </div>`).join("") || `<div class="p3-empty">暂无后台任务</div>`}
             </div>`;
+
+          document.getElementById("btn-devprev-refresh")?.addEventListener("click", () => {
+            this.renderToolsTab(true);
+          });
+          body.querySelectorAll("[data-devprev-port]").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              const port = btn.getAttribute("data-devprev-port");
+              const title = btn.getAttribute("data-devprev-title") || "";
+              if (!port) return;
+              this.closeToolsBoard();
+              this.openDevPreviewSheet(port, title);
+            });
+          });
+          const submitManualPort = () => {
+            const inp = document.getElementById("p3-devprev-port-input");
+            const raw = (inp?.value || "").trim();
+            if (!/^\d{4,5}$/.test(raw) || !this.isAllowedDevPreviewPort(Number(raw))) {
+              showToast?.(tr("请输入有效的白名单开发端口（如 3000、5173、8080）"), 2600);
+              return;
+            }
+            if (inp) inp.value = "";
+            this.closeToolsBoard();
+            this.openDevPreviewSheet(raw, `localhost:${raw}`);
+          };
+          document.getElementById("btn-devprev-port-open")?.addEventListener("click", submitManualPort);
+          document.getElementById("p3-devprev-port-input")?.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              submitManualPort();
+            }
+          });
+          document.getElementById("btn-host-browser-takeover")?.addEventListener("click", async () => {
+            this.closeToolsBoard();
+            if (!window.Phase4?.openBrowserViewer && typeof window.ensureLazyFeature === "function") {
+              await window.ensureLazyFeature("phase4");
+            }
+            window.Phase4?.openBrowserViewer?.({});
+          });
 
           document.getElementById("btn-term-create")?.addEventListener("click", async () => {
             const r = await fetch("/gateway/terminal/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });

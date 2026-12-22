@@ -53,6 +53,8 @@ import com.antigravity.mobile.data.service.signOutPluginAuthProvider
 import com.antigravity.mobile.data.service.startMcpOAuthSignIn
 import com.antigravity.mobile.data.service.startPluginAuthSignIn
 import com.antigravity.mobile.data.service.toggleMcpServer
+import com.antigravity.mobile.data.service.fetchBrowserTabs
+import com.antigravity.mobile.data.service.fetchDevPreviewPorts
 import com.antigravity.mobile.data.service.upsertMemory
 import kotlinx.coroutines.delay
 import com.antigravity.mobile.ui.theme.AntigravityTheme
@@ -143,6 +145,15 @@ fun McpSkillsSheet(
     val viewingSkillState = remember { mutableStateOf<SkillInfo?>(null) }
     var viewingSkill by viewingSkillState
     var activeSidecarLaunch by remember { mutableStateOf<SidecarPanelLaunch?>(null) }
+    val devPreviewPortsState = remember { mutableStateOf<List<DevPreviewPortInfo>>(emptyList()) }
+    var devPreviewPorts by devPreviewPortsState
+    val isLoadingDevPreviewPortsState = remember { mutableStateOf(false) }
+    var isLoadingDevPreviewPorts by isLoadingDevPreviewPortsState
+    val hostBrowserTabCountState = remember { mutableStateOf(0) }
+    var hostBrowserTabCount by hostBrowserTabCountState
+    val manualPreviewPortInputState = remember { mutableStateOf("") }
+    val showHostBrowserDialogState = remember { mutableStateOf(false) }
+    var showHostBrowserDialog by showHostBrowserDialogState
     val installingPluginIds = remember { mutableStateListOf<String>() }
     val managingAutomationNames = remember { mutableStateListOf<String>() }
 
@@ -271,10 +282,27 @@ fun McpSkillsSheet(
                 val pluginsDeferred = async { apiClient.fetchPluginsCatalog() }
                 val automationsDeferred = async { apiClient.fetchAutomationsData() }
                 val memoriesDeferred = async { apiClient.fetchMemories() }
+                val browserTabsDeferred = async { apiClient.fetchBrowserTabs() }
 
+                var latestTasks = backgroundTasks
                 tasksDeferred.await().onSuccess {
+                    latestTasks = it
                     backgroundTasks = it
                     onTasksChanged?.invoke(it)
+                }
+                browserTabsDeferred.await().onSuccess {
+                    hostBrowserTabCount = it.tabs.size
+                }
+                scope.launch {
+                    isLoadingDevPreviewPorts = true
+                    try {
+                        val extras = DevPreviewUrlHelper.extractPorts(latestTasks.map { "${it.commandLine} ${it.toolSummary.orEmpty()}" })
+                        apiClient.fetchDevPreviewPorts(extraPorts = extras, refresh = true).onSuccess { res ->
+                            devPreviewPorts = res.ports
+                        }
+                    } finally {
+                        isLoadingDevPreviewPorts = false
+                    }
                 }
                 pluginsDeferred.await().onSuccess {
                     plugins = it.plugins
@@ -433,6 +461,21 @@ fun McpSkillsSheet(
         onTasksChanged = onTasksChanged,
         onOpenSwarm = onOpenSwarm,
         onOpenSidecarPanel = { launch -> activeSidecarLaunch = launch },
+        onOpenHostBrowser = { showHostBrowserDialog = true },
+        refreshDevPreviewAction = {
+            scope.launch {
+                isLoadingDevPreviewPorts = true
+                try {
+                    val extras = DevPreviewUrlHelper.extractPorts(backgroundTasks.map { "${it.commandLine} ${it.toolSummary.orEmpty()}" })
+                    val portsDef = async { apiClient.fetchDevPreviewPorts(extraPorts = extras, refresh = true) }
+                    val tabsDef = async { apiClient.fetchBrowserTabs() }
+                    portsDef.await().onSuccess { devPreviewPorts = it.ports }
+                    tabsDef.await().onSuccess { hostBrowserTabCount = it.tabs.size }
+                } finally {
+                    isLoadingDevPreviewPorts = false
+                }
+            }
+        },
         onCreateAutomationWithPrompt = onCreateAutomationWithPrompt,
         loadDataAction = ::loadData,
         fetchTaskLogAction = ::fetchTaskLog,
@@ -485,6 +528,10 @@ fun McpSkillsSheet(
         copiedTaskIdState = copiedTaskIdState,
         pendingStopTaskState = pendingStopTaskState,
         pendingStopAllTasksState = pendingStopAllTasksState,
+        devPreviewPortsState = devPreviewPortsState,
+        isLoadingDevPreviewPortsState = isLoadingDevPreviewPortsState,
+        hostBrowserTabCountState = hostBrowserTabCountState,
+        manualPreviewPortInputState = manualPreviewPortInputState,
     )
 
     ModalBottomSheet(
@@ -707,6 +754,11 @@ fun McpSkillsSheet(
             launch = launch,
             apiClient = apiClient,
             onDismiss = { activeSidecarLaunch = null }
+        )
+    }
+    if (showHostBrowserDialog) {
+        BrowserViewerDialog(
+            onDismiss = { showHostBrowserDialog = false }
         )
     }
 }

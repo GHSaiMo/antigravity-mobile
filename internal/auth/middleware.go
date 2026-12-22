@@ -102,9 +102,36 @@ func IsQueryTokenDisabled() bool {
 }
 
 const (
-	DeviceCookieName         = "agy_dt"
-	SidecarSessionCookieName = "agy_sidecar_st"
+	DeviceCookieName            = "agy_dt"
+	SidecarSessionCookieName    = "agy_sidecar_st"
+	DevPreviewSessionCookieName = "agy_devpreview_st"
 )
+
+// isDevPreviewProxyPath matches /gateway/dev-preview/<port> or /gateway/dev-preview/<port>/...
+// strictly rejecting control endpoints such as /gateway/dev-preview/ports.
+func isDevPreviewProxyPath(path string) bool {
+	const prefix = "/gateway/dev-preview/"
+	if !strings.HasPrefix(path, prefix) {
+		return false
+	}
+	rest := path[len(prefix):]
+	if rest == "" {
+		return false
+	}
+	portSeg := rest
+	if idx := strings.IndexByte(rest, '/'); idx >= 0 {
+		portSeg = rest[:idx]
+	}
+	if len(portSeg) == 0 || len(portSeg) > 5 {
+		return false
+	}
+	for i := 0; i < len(portSeg); i++ {
+		if portSeg[i] < '0' || portSeg[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
 
 func isWhitelistedStaticOrProbePath(path string) bool {
 	if !e2ee.IsCanonicalCleanPath(path) {
@@ -414,8 +441,10 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 		isRawFileQueryAuth := isRawFileQueryAuthAllowed(r)
 		isSidecarUI := isCanonicalPath && strings.HasPrefix(r.URL.Path, "/gateway/sidecar-ui/")
 		isSidecarTicketAllowed := isSidecarUI && (r.Method == http.MethodGet || r.Method == http.MethodHead)
+		isDevPreview := isCanonicalPath && isDevPreviewProxyPath(r.URL.Path)
+		isDevPreviewTicketAllowed := isDevPreview && (r.Method == http.MethodGet || r.Method == http.MethodHead)
 
-		if (isWSQueryAuth || isRawFileQueryAuth || isSidecarTicketAllowed) && r.URL.Query().Get("ticket") != "" {
+		if (isWSQueryAuth || isRawFileQueryAuth || isSidecarTicketAllowed || isDevPreviewTicketAllowed) && r.URL.Query().Get("ticket") != "" {
 			ticket := strings.TrimSpace(r.URL.Query().Get("ticket"))
 			if e2eeDevID != "" {
 				// Inside E2EE RPC, verify ticket ownership BEFORE consuming it so Device A
@@ -432,16 +461,22 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 				}
 			}
 			device, ok = store.ValidateWSTicket(ticket)
-			if ok && device != nil && isSidecarUI {
-				// Mint a short-lived cookie strictly scoped to /gateway/sidecar-ui/ so subsequent
-				// CSS/JS/API sub-requests and refreshes inside SFSafariViewController / Custom Tabs succeed
-				// after the one-time ticket is consumed, without exposing the permanent device token.
+			if ok && device != nil && (isSidecarUI || isDevPreview) {
+				// Mint a short-lived cookie strictly scoped to the preview prefix so subsequent
+				// CSS/JS/API sub-requests and refreshes inside SFSafariViewController / Custom Tabs /
+				// iframes succeed after the one-time ticket is consumed, without exposing the permanent device token.
 				if sidecarSess, err := store.IssueSidecarSession(device.DeviceID); err == nil && sidecarSess != "" {
 					isSSL := IsRequestHTTPS(r)
+					cookieName := SidecarSessionCookieName
+					cookiePath := "/gateway/sidecar-ui/"
+					if isDevPreview {
+						cookieName = DevPreviewSessionCookieName
+						cookiePath = "/gateway/dev-preview/"
+					}
 					http.SetCookie(w, &http.Cookie{
-						Name:     SidecarSessionCookieName,
+						Name:     cookieName,
 						Value:    sidecarSess,
-						Path:     "/gateway/sidecar-ui/",
+						Path:     cookiePath,
 						MaxAge:   int(SidecarSessionTTL.Seconds()),
 						HttpOnly: true,
 						Secure:   isSSL,
@@ -451,8 +486,12 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 			}
 		}
 
-		if (!ok || device == nil) && isSidecarUI {
-			if c, err := r.Cookie(SidecarSessionCookieName); err == nil {
+		if (!ok || device == nil) && (isSidecarUI || isDevPreview) {
+			cookieName := SidecarSessionCookieName
+			if isDevPreview {
+				cookieName = DevPreviewSessionCookieName
+			}
+			if c, err := r.Cookie(cookieName); err == nil {
 				if sessTok := strings.TrimSpace(c.Value); sessTok != "" {
 					if !CookieWriteCSRFOK(r) || (isWSSignal && !CookieWSOriginOK(r)) {
 						auditWarn("CSRF_REJECTED", "ip", ExtractClientIP(r), "path", r.URL.Path, "origin", r.Header.Get("Origin"))
@@ -819,7 +858,7 @@ func isWebSocketQueryAuthAllowed(r *http.Request) bool {
 	if isWebSocketPath(path) {
 		return true
 	}
-	return strings.HasPrefix(path, "/gateway/sidecar-ui/") &&
+	return (strings.HasPrefix(path, "/gateway/sidecar-ui/") || isDevPreviewProxyPath(path)) &&
 		strings.Contains(strings.ToLower(r.Header.Get("Upgrade")), "websocket")
 }
 

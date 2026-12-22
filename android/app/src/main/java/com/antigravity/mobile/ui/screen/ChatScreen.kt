@@ -1583,6 +1583,8 @@ fun ChatScreen(
     var showPromoteSideQuestionDialog by showPromoteSideQuestionDialogState
     val selectedGitHubPRUrlState = remember { mutableStateOf<String?>(null) }
     var selectedGitHubPRUrl by selectedGitHubPRUrlState
+    val hostBrowserTakeoverUrlState = remember { mutableStateOf<String?>(null) }
+    var hostBrowserTakeoverUrl by hostBrowserTakeoverUrlState
     val pendingExternalLinkState = remember(cascadeId, effectiveCascadeId) { mutableStateOf<PendingExternalLinkAction?>(null) }
     var pendingExternalLink by pendingExternalLinkState
     val pendingExternalLinkFromModalState = remember(cascadeId, effectiveCascadeId) { mutableStateOf(false) }
@@ -1903,6 +1905,12 @@ fun ChatScreen(
                     }
                 }
             }
+        } else if (DevPreviewUrlHelper.isLocalhostDevUrl(clean)) {
+            val launch = DevPreviewUrlHelper.buildLaunch(clean, title.takeIf { it.isNotBlank() })
+            if (launch != null) {
+                haptic.light()
+                activeSidecarLaunch = launch
+            }
         } else if (isExternalWebUrl(clean) && isSafeExternalHttpUrl(clean)) {
             if (GitHubPRLinkExtractor.parseUrl(clean) != null) {
                 haptic.light()
@@ -2116,6 +2124,7 @@ fun ChatScreen(
         showSharedBranchContextState = showSharedBranchContextState,
         showPromoteSideQuestionDialogState = showPromoteSideQuestionDialogState,
         selectedGitHubPRUrlState = selectedGitHubPRUrlState,
+        hostBrowserTakeoverUrlState = hostBrowserTakeoverUrlState,
         pendingExternalLinkState = pendingExternalLinkState,
         pendingExternalLinkFromModalState = pendingExternalLinkFromModalState,
         textCopiedHintVisibleState = textCopiedHintVisibleState,

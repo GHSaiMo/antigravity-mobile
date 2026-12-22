@@ -478,9 +478,17 @@
     popover.setAttribute("data-i18n-skip", "1");
     popover.style.visibility = "hidden";
 
+    const isLocalhostDev = Boolean(root?.Phase3?.isLocalhostDevUrl?.(linkInfo.href));
     const urlRow = doc.createElement("div");
     urlRow.className = "text-link-popover-url-row";
-    if (linkInfo.isHttps) {
+    if (isLocalhostDev) {
+      const badge = doc.createElement("span");
+      badge.className = "text-link-popover-scheme";
+      badge.style.background = "rgba(99, 102, 241, 0.16)";
+      badge.style.color = "#6366F1";
+      badge.textContent = "DEV";
+      urlRow.appendChild(badge);
+    } else if (linkInfo.isHttps) {
       const badge = doc.createElement("span");
       badge.className = "text-link-popover-scheme";
       badge.textContent = "HTTPS";
@@ -495,10 +503,24 @@
 
     const actionsRow = doc.createElement("div");
     actionsRow.className = "text-link-popover-actions";
-    actionsRow.appendChild(createPopoverButton(doc, "external-link", _t("打开链接"), true, () => {
-      closePopover();
-      root?.open?.(linkInfo.href, "_blank", "noopener,noreferrer");
-    }));
+    if (isLocalhostDev) {
+      actionsRow.appendChild(createPopoverButton(doc, "external-link", _t("实时预览电脑端页面"), true, () => {
+        closePopover();
+        root?.Phase3?.openDevPreviewSheet?.(linkInfo.href);
+      }));
+      actionsRow.appendChild(createPopoverButton(doc, "external-link", _t("在宿主机浏览器中接管查看"), false, async () => {
+        closePopover();
+        if (!root?.Phase4?.openBrowserViewer && typeof root?.ensureLazyFeature === "function") {
+          await root.ensureLazyFeature("phase4");
+        }
+        root?.Phase4?.openBrowserViewer?.({ initialUrl: linkInfo.href });
+      }));
+    } else {
+      actionsRow.appendChild(createPopoverButton(doc, "external-link", _t("打开链接"), true, () => {
+        closePopover();
+        root?.open?.(linkInfo.href, "_blank", "noopener,noreferrer");
+      }));
+    }
     actionsRow.appendChild(createPopoverButton(doc, "copy", _t("复制链接"), false, () => {
       closePopover();
       copyWithToast(linkInfo.href, "已复制链接");

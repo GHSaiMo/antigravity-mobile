@@ -474,6 +474,7 @@ private struct ExternalLinkAnchoredDialogOverlay: View {
     @Binding var pending: PendingExternalLink?
     let onOpenInDefaultBrowser: (URL) -> Void
     let onPreviewInApp: ((URL) -> Void)?
+    let onTakeoverInHostBrowser: ((URL) -> Void)?
 
     @Environment(\.layoutDirection) private var layoutDirection
     @State private var probeRef = ProbeReference()
@@ -530,7 +531,9 @@ private struct ExternalLinkAnchoredDialogOverlay: View {
                 .frame(width: anchorWidth, height: anchorHeight)
                 .allowsHitTesting(false)
                 .confirmationDialog(
-                    String(localized: "外部链接操作"),
+                    DevPreviewURLBuilder.isLocalhostDevURL(presentedLink?.url)
+                        ? String(localized: "本地开发服务链接")
+                        : String(localized: "外部链接操作"),
                     isPresented: Binding(
                         get: { presentedLink != nil },
                         set: { isPresented in
@@ -546,30 +549,57 @@ private struct ExternalLinkAnchoredDialogOverlay: View {
                     titleVisibility: .visible,
                     presenting: presentedLink
                 ) { link in
-                    Button(String(localized: "在默认浏览器中打开")) {
-                        let targetURL = link.url
-                        presentedLink = nil
-                        if pending?.id == link.id {
-                            pending = nil
+                    if DevPreviewURLBuilder.isLocalhostDevURL(link.url) {
+                        if let onPreviewInApp {
+                            Button(String(localized: "实时预览电脑端页面")) {
+                                let targetURL = link.url
+                                presentedLink = nil
+                                if pending?.id == link.id {
+                                    pending = nil
+                                }
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                                    onPreviewInApp(targetURL)
+                                }
+                            }
                         }
-                        // Defer slightly past UIAlertController's dismissal transition so system handoff
-                        // or fallback presentation is never dropped by UIKit.
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                            onOpenInDefaultBrowser(targetURL)
+                        if let onTakeoverInHostBrowser {
+                            Button(String(localized: "在宿主机浏览器中接管查看")) {
+                                let targetURL = link.url
+                                presentedLink = nil
+                                if pending?.id == link.id {
+                                    pending = nil
+                                }
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                                    onTakeoverInHostBrowser(targetURL)
+                                }
+                            }
                         }
-                    }
-                    if let onPreviewInApp, !MarkdownContentView.isLocalNetworkWebURL(link.url) {
-                        Button(String(localized: "应用内预览")) {
+                    } else {
+                        Button(String(localized: "在默认浏览器中打开")) {
                             let targetURL = link.url
                             presentedLink = nil
                             if pending?.id == link.id {
                                 pending = nil
                             }
-                            // Defer slightly past UIAlertController's dismissal transition so SwiftUI
-                            // .fullScreenCover / .sheet presentations (SafariWebViewSheet / GitHubPRDetailSheet)
-                            // are never dropped by UIKit.
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
-                                onPreviewInApp(targetURL)
+                            // Defer slightly past UIAlertController's dismissal transition so system handoff
+                            // or fallback presentation is never dropped by UIKit.
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                                onOpenInDefaultBrowser(targetURL)
+                            }
+                        }
+                        if let onPreviewInApp, !MarkdownContentView.isLocalNetworkWebURL(link.url) {
+                            Button(String(localized: "应用内预览")) {
+                                let targetURL = link.url
+                                presentedLink = nil
+                                if pending?.id == link.id {
+                                    pending = nil
+                                }
+                                // Defer slightly past UIAlertController's dismissal transition so SwiftUI
+                                // .fullScreenCover / .sheet presentations (SafariWebViewSheet / GitHubPRDetailSheet)
+                                // are never dropped by UIKit.
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                                    onPreviewInApp(targetURL)
+                                }
                             }
                         }
                     }
@@ -647,13 +677,15 @@ private struct ExternalLinkActionDialogModifier: ViewModifier {
     @Binding var pending: PendingExternalLink?
     let onOpenInDefaultBrowser: (URL) -> Void
     let onPreviewInApp: ((URL) -> Void)?
+    let onTakeoverInHostBrowser: ((URL) -> Void)?
 
     func body(content: Content) -> some View {
         content.overlay(alignment: .topLeading) {
             ExternalLinkAnchoredDialogOverlay(
                 pending: $pending,
                 onOpenInDefaultBrowser: onOpenInDefaultBrowser,
-                onPreviewInApp: onPreviewInApp
+                onPreviewInApp: onPreviewInApp,
+                onTakeoverInHostBrowser: onTakeoverInHostBrowser
             )
         }
     }
@@ -663,13 +695,15 @@ extension View {
     func externalLinkActionDialog(
         pending: Binding<PendingExternalLink?>,
         onOpenInDefaultBrowser: @escaping (URL) -> Void,
-        onPreviewInApp: ((URL) -> Void)? = nil
+        onPreviewInApp: ((URL) -> Void)? = nil,
+        onTakeoverInHostBrowser: ((URL) -> Void)? = nil
     ) -> some View {
         modifier(
             ExternalLinkActionDialogModifier(
                 pending: pending,
                 onOpenInDefaultBrowser: onOpenInDefaultBrowser,
-                onPreviewInApp: onPreviewInApp
+                onPreviewInApp: onPreviewInApp,
+                onTakeoverInHostBrowser: onTakeoverInHostBrowser
             )
         )
     }

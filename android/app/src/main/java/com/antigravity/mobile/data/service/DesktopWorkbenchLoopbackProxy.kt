@@ -233,7 +233,7 @@ class DesktopWorkbenchLoopbackProxy(
 
         internal fun isSidecarEventStreamRequest(method: String, path: String, acceptHeader: String?): Boolean {
             if (!method.equals("GET", ignoreCase = true)) return false
-            if (!path.startsWith("/gateway/sidecar-ui/")) return false
+            if (!path.startsWith("/gateway/sidecar-ui/") && !path.startsWith("/gateway/dev-preview/")) return false
             return acceptHeader?.lowercase(Locale.US)?.contains("text/event-stream") == true
         }
 

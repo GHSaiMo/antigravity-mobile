@@ -513,7 +513,14 @@ extension ChatView {
                     openExternalWebURLInDefaultBrowser(url)
                 },
                 onPreviewInApp: { url in
-                    openExternalWebURLDirectly(url)
+                    if let launch = DevPreviewURLBuilder.buildLaunch(from: url) {
+                        activeDevPreviewLaunch = launch
+                    } else {
+                        openExternalWebURLDirectly(url)
+                    }
+                },
+                onTakeoverInHostBrowser: { url in
+                    hostBrowserTakeoverURL = IdentifiableURL(url: url)
                 }
             )
             .sheet(item: $btwSheetPresentation) { ctx in
@@ -596,6 +603,19 @@ extension ChatView {
                 SidecarBrowserSheet(launch: launch)
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
+            }
+            .sheet(item: $activeDevPreviewLaunch) { launch in
+                DevPreviewSheet(launch: launch)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+            }
+            .sheet(item: $hostBrowserTakeoverURL) { item in
+                BrowserViewerSheet(
+                    cascadeId: viewModel.cascadeId,
+                    initialNavigateURL: item.url.absoluteString
+                )
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
             }
             .sheet(isPresented: $showContextAuditSheet) {
                 if let meter = viewModel.contextMeter {

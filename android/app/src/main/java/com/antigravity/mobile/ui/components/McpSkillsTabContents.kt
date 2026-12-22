@@ -13,6 +13,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
@@ -80,6 +84,8 @@ internal class McpSkillsSheetHost(
     val onTasksChanged: ((List<GlobalBackgroundTaskItem>) -> Unit)?,
     val onOpenSwarm: (() -> Unit)?,
     val onOpenSidecarPanel: ((SidecarPanelLaunch) -> Unit)?,
+    val onOpenHostBrowser: (() -> Unit)? = null,
+    val refreshDevPreviewAction: (() -> Unit)? = null,
     val onCreateAutomationWithPrompt: (() -> Unit)?,
     val loadDataAction: () -> Unit,
     val fetchTaskLogAction: (GlobalBackgroundTaskItem) -> Unit,
@@ -132,6 +138,10 @@ internal class McpSkillsSheetHost(
     copiedTaskIdState: MutableState<String?>,
     pendingStopTaskState: MutableState<GlobalBackgroundTaskItem?>,
     pendingStopAllTasksState: MutableState<List<GlobalBackgroundTaskItem>?>,
+    devPreviewPortsState: MutableState<List<DevPreviewPortInfo>> = mutableStateOf(emptyList()),
+    isLoadingDevPreviewPortsState: MutableState<Boolean> = mutableStateOf(false),
+    hostBrowserTabCountState: MutableState<Int> = mutableStateOf(0),
+    manualPreviewPortInputState: MutableState<String> = mutableStateOf(""),
 ) {
     var selectedTab: McpSkillsTab by selectedTabState
     var searchText: String by searchTextState
@@ -174,6 +184,10 @@ internal class McpSkillsSheetHost(
     var copiedTaskId: String? by copiedTaskIdState
     var pendingStopTask: GlobalBackgroundTaskItem? by pendingStopTaskState
     var pendingStopAllTasks: List<GlobalBackgroundTaskItem>? by pendingStopAllTasksState
+    var devPreviewPorts: List<DevPreviewPortInfo> by devPreviewPortsState
+    var isLoadingDevPreviewPorts: Boolean by isLoadingDevPreviewPortsState
+    var hostBrowserTabCount: Int by hostBrowserTabCountState
+    var manualPreviewPortInput: String by manualPreviewPortInputState
 
     fun loadData() = loadDataAction()
     fun fetchTaskLog(task: GlobalBackgroundTaskItem) = fetchTaskLogAction(task)
@@ -1318,7 +1332,7 @@ internal fun BoxScope.McpSkillsTasksTabContent(host: McpSkillsSheetHost) = with(
         }
     }
 
-    if (isLoading && backgroundTasks.isEmpty()) {
+    if (isLoading && backgroundTasks.isEmpty() && devPreviewPorts.isEmpty()) {
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
@@ -1328,38 +1342,6 @@ internal fun BoxScope.McpSkillsTasksTabContent(host: McpSkillsSheetHost) = with(
                 modifier = Modifier.size(32.dp)
             )
         }
-    } else if (filteredTasks.isEmpty()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = ">_",
-                fontSize = 26.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold,
-                color = colors.textMuted
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = if (query.isEmpty()) "当前没有正在运行的后台任务".loc else "未找到匹配的后台任务".loc,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = colors.textSecondary
-            )
-            if (query.isEmpty()) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "各会话中执行的后台终端命令、常驻开发服务器与定时任务会实时汇总在此处".loc,
-                    fontSize = 12.sp,
-                    color = colors.textMuted,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
     } else {
         val currentTasks = remember(filteredTasks, currentConversationId) {
             filteredTasks.filter { it.conversationId == currentConversationId }
@@ -1368,11 +1350,343 @@ internal fun BoxScope.McpSkillsTasksTabContent(host: McpSkillsSheetHost) = with(
             filteredTasks.filter { it.conversationId != currentConversationId }
         }
 
+        fun submitManualPort() {
+            val port = manualPreviewPortInput.trim().toIntOrNull()
+            val launch = port?.let { DevPreviewUrlHelper.buildLaunchForPort(it) }
+            if (launch == null) {
+                Toast.makeText(
+                    context,
+                    "请输入有效的白名单开发端口（如 3000、5173、8080）".loc,
+                    Toast.LENGTH_SHORT
+                ).show()
+                return
+            }
+            haptic.light()
+            manualPreviewPortInput = ""
+            onOpenSidecarPanel?.invoke(launch)
+        }
+
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(top = 4.dp, bottom = 84.dp)
         ) {
+            if (query.isEmpty()) {
+                item(key = "local_dev_preview_section") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "本地预览与宿主机浏览器".loc,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textMuted,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isLoadingDevPreviewPorts) {
+                                CircularProgressIndicator(
+                                    color = colors.accentIndigo,
+                                    strokeWidth = 1.6.dp,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = "刷新".loc,
+                                    tint = colors.textMuted,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            haptic.light()
+                                            refreshDevPreviewAction?.invoke()
+                                        }
+                                )
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.surface)
+                                .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                        ) {
+                            // 1. Auto-detected live dev server ports
+                            devPreviewPorts.forEach { item ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(colors.accentIndigo.copy(alpha = 0.14f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Computer,
+                                            contentDescription = null,
+                                            tint = colors.accentIndigo,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = item.displayHost,
+                                                color = colors.textPrimary,
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFamily = FontFamily.Monospace,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            if (item.hmrLikely) {
+                                                Text(
+                                                    text = "HMR",
+                                                    color = Color(0xFF14B8A6),
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(99.dp))
+                                                        .background(Color(0xFF14B8A6).copy(alpha = 0.14f))
+                                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = "${item.framework} · ${item.title}",
+                                            color = colors.textSecondary,
+                                            fontSize = 11.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(99.dp))
+                                            .background(colors.accentIndigo)
+                                            .clickable {
+                                                haptic.light()
+                                                DevPreviewUrlHelper.buildLaunchForPort(
+                                                    port = item.port,
+                                                    title = item.title
+                                                )?.let { onOpenSidecarPanel?.invoke(it) }
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            text = "预览".loc,
+                                            color = Color.White,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                                HorizontalDivider(thickness = 0.5.dp, color = colors.separator.copy(alpha = 0.5f))
+                            }
+
+                            // 2. Manual local port entry
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "#",
+                                    color = colors.textMuted,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.width(20.dp),
+                                    textAlign = TextAlign.Center
+                                )
+                                BasicTextField(
+                                    value = manualPreviewPortInput,
+                                    onValueChange = { next ->
+                                        manualPreviewPortInput = next.filter { it.isDigit() }.take(5)
+                                    },
+                                    singleLine = true,
+                                    textStyle = TextStyle(
+                                        color = colors.textPrimary,
+                                        fontSize = 13.5.sp,
+                                        fontFamily = FontFamily.Monospace
+                                    ),
+                                    cursorBrush = SolidColor(colors.accentIndigo),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Number,
+                                        imeAction = ImeAction.Go
+                                    ),
+                                    keyboardActions = KeyboardActions(onGo = { submitManualPort() }),
+                                    decorationBox = { inner ->
+                                        if (manualPreviewPortInput.isEmpty()) {
+                                            Text(
+                                                text = "输入本地端口，如 3000 / 5173".loc,
+                                                color = colors.textMuted,
+                                                fontSize = 13.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        inner()
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .background(colors.accentIndigo.copy(alpha = 0.14f))
+                                        .clickable { submitManualPort() }
+                                        .padding(horizontal = 11.dp, vertical = 5.dp)
+                                ) {
+                                    Text(
+                                        text = "打开".loc,
+                                        color = colors.accentIndigo,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(thickness = 0.5.dp, color = colors.separator.copy(alpha = 0.5f))
+
+                            // 3. Host Antigravity browser takeover fallback
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        haptic.light()
+                                        onOpenHostBrowser?.invoke()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF14B8A6).copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Public,
+                                        contentDescription = null,
+                                        tint = Color(0xFF14B8A6),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "宿主机浏览器".loc,
+                                            color = colors.textPrimary,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (hostBrowserTabCount > 0) {
+                                            Text(
+                                                text = "$hostBrowserTabCount " + "个活跃标签".loc,
+                                                color = Color(0xFF14B8A6),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(99.dp))
+                                                    .background(Color(0xFF14B8A6).copy(alpha = 0.14f))
+                                                    .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = "保留电脑端登录态与扩展 · 远程视图接管".loc,
+                                        color = colors.textSecondary,
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    text = "接管".loc,
+                                    color = colors.textSecondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.NavigateNext,
+                                    contentDescription = null,
+                                    tint = colors.textMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；如需保留电脑登录态与扩展，可改用宿主机浏览器接管。".loc,
+                            color = colors.textMuted,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            if (filteredTasks.isEmpty()) {
+                item(key = "empty_background_tasks") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = ">_",
+                            fontSize = 22.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textMuted
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = if (query.isEmpty()) "当前没有正在运行的后台任务".loc else "未找到匹配的后台任务".loc,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.textSecondary
+                        )
+                        if (query.isEmpty()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "各会话中执行的后台终端命令、常驻开发服务器与定时任务会实时汇总在此处".loc,
+                                fontSize = 11.5.sp,
+                                color = colors.textMuted,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+            }
+
             if (filteredTasks.size > 1) {
                 item(key = "stop_all_tasks") {
                     Row(

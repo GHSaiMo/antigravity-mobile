@@ -40,6 +40,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Difference
 import androidx.compose.material.icons.filled.Extension
@@ -171,6 +172,8 @@ fun ChatActivityFloatingHub(
     deliverables: List<ArtifactItem>,
     sidecarLinks: List<OverviewSidecarLinkItem> = emptyList(),
     onOpenSidecarLink: (OverviewSidecarLinkItem) -> Unit = {},
+    devPreviewLinks: List<OverviewDevPreviewItem> = emptyList(),
+    onOpenDevPreview: (OverviewDevPreviewItem) -> Unit = {},
     isSwarmActive: Boolean,
     swarmWorkingCount: Int,
     swarmTotalCount: Int,
@@ -218,6 +221,7 @@ fun ChatActivityFloatingHub(
     var isSideQuestionsCollapsed by remember(cascadeId) { mutableStateOf(false) }
     var isDeliverablesCollapsed by remember(cascadeId) { mutableStateOf(false) }
     var isSidecarPanelsCollapsed by remember(cascadeId) { mutableStateOf(false) }
+    var isDevPreviewCollapsed by remember(cascadeId) { mutableStateOf(false) }
     var expandedCommandIds by remember(cascadeId) { mutableStateOf(setOf<String>()) }
     var activeTerminalTaskId by remember(cascadeId) { mutableStateOf<String?>(null) }
     var liveTerminalTitle by remember(cascadeId) { mutableStateOf<String?>(null) }
@@ -890,6 +894,92 @@ fun ChatActivityFloatingHub(
                                                     )
                                                     Text(
                                                         text = item.displayPath,
+                                                        color = colors.textMuted,
+                                                        fontSize = 10.5.sp,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                    contentDescription = null,
+                                                    tint = colors.textMuted,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 4.6. Local Dev Preview Section (本地预览)
+                        if (devPreviewLinks.isNotEmpty()) {
+                            HorizontalDivider(thickness = 0.5.dp, color = colors.separator.copy(alpha = 0.4f))
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                HubCollapsibleSectionHeader(
+                                    title = "本地预览".loc,
+                                    count = devPreviewLinks.size,
+                                    isCollapsed = isDevPreviewCollapsed,
+                                    onToggle = { isDevPreviewCollapsed = !isDevPreviewCollapsed }
+                                )
+                                if (!isDevPreviewCollapsed) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        devPreviewLinks.forEach { item ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable {
+                                                        haptic.light()
+                                                        onOpenDevPreview(item)
+                                                    }
+                                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Computer,
+                                                    contentDescription = null,
+                                                    tint = colors.accentIndigo,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = item.title,
+                                                            color = colors.textPrimary,
+                                                            fontSize = 12.5.sp,
+                                                            fontWeight = FontWeight.Medium,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f, fill = false)
+                                                        )
+                                                        if (item.hmrLikely) {
+                                                            Text(
+                                                                text = "HMR",
+                                                                color = Color(0xFF14B8A6),
+                                                                fontSize = 9.5.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                fontFamily = FontFamily.Monospace,
+                                                                modifier = Modifier
+                                                                    .clip(RoundedCornerShape(99.dp))
+                                                                    .background(Color(0xFF14B8A6).copy(alpha = 0.14f))
+                                                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                    Text(
+                                                        text = item.displayHostPath,
                                                         color = colors.textMuted,
                                                         fontSize = 10.5.sp,
                                                         fontFamily = FontFamily.Monospace,

@@ -1173,6 +1173,12 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(r.URL.Path, "/gateway/sidecar-ui/"):
 		p.HandleSidecarUI(w, r)
 		return
+	case r.URL.Path == "/gateway/dev-preview/ports":
+		p.HandleDevPreviewPorts(w, r)
+		return
+	case strings.HasPrefix(r.URL.Path, "/gateway/dev-preview/"):
+		p.HandleDevPreviewProxy(w, r)
+		return
 	case r.URL.Path == "/gateway/automations/create",
 		r.URL.Path == "/gateway/automations/delete":
 		p.HandleAutomationCreateDelete(w, r)

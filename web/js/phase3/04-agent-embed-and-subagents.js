@@ -1422,6 +1422,113 @@
       });
     },
 
+    _devPreviewBlockedPorts: new Set([1080, 2375, 2376, 3306, 5432, 6379, 7890, 7891, 9222, 9229, 10808, 10809, 11211, 11434, 27017, 50051]),
+
+    isAllowedDevPreviewPort(port) {
+      const n = Number(port);
+      return Number.isInteger(n) && n >= 1024 && n <= 65535 && !this._devPreviewBlockedPorts.has(n);
+    },
+
+    isLocalhostDevUrl(rawUrl) {
+      try {
+        const u = new URL(String(rawUrl || "").trim());
+        if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+        const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+        if (h !== "localhost" && h !== "127.0.0.1" && h !== "::1") return false;
+        return u.port !== "" && this.isAllowedDevPreviewPort(Number(u.port));
+      } catch (_) {
+        return false;
+      }
+    },
+
+    parseDevPreviewTarget(rawUrlOrPort, title) {
+      const raw = String(rawUrlOrPort ?? "").trim();
+      if (!raw) return null;
+      let port = 0;
+      let subPath = "/";
+      let search = "";
+      let hash = "";
+      if (/^\d{4,5}$/.test(raw)) {
+        port = Number(raw);
+      } else {
+        if (!this.isLocalhostDevUrl(raw)) return null;
+        try {
+          const u = new URL(raw);
+          port = Number(u.port);
+          subPath = u.pathname || "/";
+          search = u.search || "";
+          hash = u.hash || "";
+        } catch (_) {
+          return null;
+        }
+      }
+      if (!this.isAllowedDevPreviewPort(port)) return null;
+      let decodedSub = subPath;
+      try { decodedSub = decodeURIComponent(subPath); } catch (_) {}
+      if (
+        subPath.includes("..") || decodedSub.includes("..") ||
+        subPath.includes("//") || subPath.includes("\\") ||
+        /%2e|%2f|%5c|%00/i.test(subPath)
+      ) {
+        return null;
+      }
+      if (!subPath.startsWith("/")) subPath = "/" + subPath;
+      const previewUrl = `/gateway/dev-preview/${port}${subPath}${search}${hash}`;
+      const displaySub = subPath === "/" ? "" : subPath;
+      const hostPath = `localhost:${port}${displaySub}`;
+      const cleanTitle = typeof title === "string" && title.trim() ? title.trim() : hostPath;
+      return { port, subPath, hostPath, previewUrl, title: cleanTitle, rawLocalUrl: `http://localhost:${port}${subPath}${search}${hash}` };
+    },
+
+    extractDevPortsFromTexts(texts) {
+      const ports = new Set();
+      const re = /(?:--port(?:=|\s+)|-p\s+|PORT=|(?:localhost|127\.0\.0\.1|\[::1\]):)(\d{4,5})\b/gi;
+      for (const txt of (texts || [])) {
+        const s = String(txt || "");
+        if (!s) continue;
+        let m;
+        re.lastIndex = 0;
+        while ((m = re.exec(s)) !== null) {
+          const p = Number(m[1]);
+          if (this.isAllowedDevPreviewPort(p)) ports.add(p);
+        }
+      }
+      return Array.from(ports).sort((a, b) => a - b);
+    },
+
+    extractActiveDevPreviewLinks(maxCount = 4) {
+      const seen = new Set();
+      const out = [];
+      const addTarget = (raw, label) => {
+        if (out.length >= maxCount) return;
+        const parsed = this.parseDevPreviewTarget(raw, label);
+        if (!parsed || seen.has(parsed.port)) return;
+        seen.add(parsed.port);
+        out.push(parsed);
+      };
+      const anchors = Array.from(document.querySelectorAll("#chat-messages a[href]")).reverse();
+      for (const a of anchors) {
+        const href = a.getAttribute("href") || "";
+        if (this.isLocalhostDevUrl(href)) {
+          addTarget(href, "");
+        }
+      }
+      if (out.length < maxCount) {
+        const taskTexts = Array.from(document.querySelectorAll("#tasks-items-list > *")).map((el) => el.textContent || "");
+        for (const p of this.extractDevPortsFromTexts(taskTexts)) {
+          addTarget(String(p), `localhost:${p}`);
+        }
+      }
+      return out;
+    },
+
+    openDevPreviewSheet(rawUrlOrPort, title) {
+      const target = this.parseDevPreviewTarget(rawUrlOrPort, title);
+      if (!target) return false;
+      this.openSidecarSheet(`${target.title} · ${target.hostPath}`, target.previewUrl);
+      return true;
+    },
+
     openSidecarSheet(title, url) {
       const rawUrl = String(url || "").trim();
       const rawPathPart = rawUrl.split(/[?#]/)[0];
@@ -1431,7 +1538,7 @@
         const parsed = new URL(rawUrl, location.origin);
         if (
           parsed.origin === location.origin &&
-          parsed.pathname.startsWith("/gateway/sidecar-ui/") &&
+          (parsed.pathname.startsWith("/gateway/sidecar-ui/") || parsed.pathname.startsWith("/gateway/dev-preview/")) &&
           !parsed.pathname.includes("..") &&
           !/%2e|%5c|%00/i.test(parsed.pathname)
         ) {
@@ -1444,14 +1551,40 @@
       const ttl = document.getElementById("sidecar-web-title");
       const frame = document.getElementById("sidecar-web-frame");
       if (ttl) ttl.textContent = title || "Sidecar 界面";
-      if (frame) frame.src = safeUrl;
       sc?.classList.remove("hidden");
+      if (frame) {
+        const isRelay = Boolean(window.__MGY_E2EE__ && typeof window.__MGY_E2EE__.isRelayOrigin === "function" && window.__MGY_E2EE__.isRelayOrigin());
+        if (isRelay && safeUrl.startsWith("/gateway/dev-preview/")) {
+          frame.removeAttribute("src");
+          frame.srcdoc = `<!doctype html><html><body style="margin:0;background:#0b0e14;color:#94a3b8;font-family:-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;">Loading…</body></html>`;
+          fetch(safeUrl, { headers: { Accept: "text/html,*/*;q=0.8" } })
+            .then(async (res) => {
+              const txt = await res.text();
+              if (sc?.classList.contains("hidden")) return;
+              if (!res.ok) {
+                frame.srcdoc = `<!doctype html><html><body style="margin:0;padding:24px;background:#0b0e14;color:#f8fafc;font-family:-apple-system,sans-serif;"><h3>HTTP ${res.status}</h3><p style="color:#94a3b8;">${escapeHtml(txt.slice(0, 400))}</p></body></html>`;
+                return;
+              }
+              frame.srcdoc = txt;
+            })
+            .catch((err) => {
+              if (sc?.classList.contains("hidden")) return;
+              frame.srcdoc = `<!doctype html><html><body style="margin:0;padding:24px;background:#0b0e14;color:#f8fafc;font-family:-apple-system,sans-serif;"><h3>Preview Error</h3><p style="color:#94a3b8;">${escapeHtml(err?.message || "Failed to load")}</p></body></html>`;
+            });
+        } else {
+          frame.removeAttribute("srcdoc");
+          frame.src = safeUrl;
+        }
+      }
     },
 
     closeSidecarSheet() {
       const sc = document.getElementById("sheet-sidecar-web");
       const frame = document.getElementById("sidecar-web-frame");
-      if (frame) frame.src = "about:blank";
+      if (frame) {
+        frame.removeAttribute("srcdoc");
+        frame.src = "about:blank";
+      }
       sc?.classList.add("hidden");
     },
 

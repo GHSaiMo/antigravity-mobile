@@ -142,6 +142,8 @@ fun ExternalLinkActionSheet(
     onOpenLink: (PendingExternalLinkAction) -> Unit,
     onCopied: (String) -> Unit,
     onDismiss: () -> Unit,
+    onPreviewLocalhost: ((PendingExternalLinkAction) -> Unit)? = null,
+    onTakeoverInHostBrowser: ((PendingExternalLinkAction) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = AntigravityTheme.colors
@@ -152,6 +154,7 @@ fun ExternalLinkActionSheet(
     val canonicalUrl = remember(action.url) { canonicalWebUrlString(action.url.trim()) }
     val displayHost = remember(canonicalUrl) { extractDisplayHost(canonicalUrl) }
     val isHttps = remember(canonicalUrl) { canonicalUrl.startsWith("https://", ignoreCase = true) }
+    val isLocalhostDev = remember(canonicalUrl) { DevPreviewUrlHelper.isLocalhostDevUrl(canonicalUrl) }
     val cleanLabel = remember(action.label) { action.label?.trim().orEmpty() }
     val offerCopyLabel = remember(canonicalUrl, cleanLabel) { shouldOfferCopyLabel(canonicalUrl, cleanLabel) }
 
@@ -194,7 +197,23 @@ fun ExternalLinkActionSheet(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                if (isHttps) {
+                if (isLocalhostDev) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(colors.accentIndigo.copy(alpha = 0.14f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "DEV PREVIEW",
+                            color = colors.accentIndigo,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                } else if (isHttps) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
@@ -245,19 +264,51 @@ fun ExternalLinkActionSheet(
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
-                ExternalLinkActionRow(
-                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                    iconTint = colors.accentBlue,
-                    iconBg = colors.accentBlue.copy(alpha = 0.12f),
-                    title = "打开链接".loc,
-                    titleColor = colors.accentBlue,
-                    titleWeight = FontWeight.SemiBold,
-                    onClick = {
-                        haptic.light()
-                        onDismiss()
-                        onOpenLink(action.copy(url = canonicalUrl))
+                if (isLocalhostDev && onPreviewLocalhost != null) {
+                    ExternalLinkActionRow(
+                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        iconTint = colors.accentIndigo,
+                        iconBg = colors.accentIndigo.copy(alpha = 0.14f),
+                        title = "实时预览电脑端页面".loc,
+                        titleColor = colors.accentIndigo,
+                        titleWeight = FontWeight.SemiBold,
+                        onClick = {
+                            haptic.light()
+                            onDismiss()
+                            onPreviewLocalhost(action.copy(url = canonicalUrl))
+                        }
+                    )
+                    if (onTakeoverInHostBrowser != null) {
+                        HorizontalDivider(thickness = 0.5.dp, color = colors.separator.copy(alpha = 0.55f), modifier = Modifier.padding(start = 52.dp))
+                        ExternalLinkActionRow(
+                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                            iconTint = Color(0xFF14B8A6),
+                            iconBg = Color(0xFF14B8A6).copy(alpha = 0.14f),
+                            title = "在宿主机浏览器中接管查看".loc,
+                            titleColor = colors.textPrimary,
+                            titleWeight = FontWeight.Medium,
+                            onClick = {
+                                haptic.light()
+                                onDismiss()
+                                onTakeoverInHostBrowser(action.copy(url = canonicalUrl))
+                            }
+                        )
                     }
-                )
+                } else {
+                    ExternalLinkActionRow(
+                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        iconTint = colors.accentBlue,
+                        iconBg = colors.accentBlue.copy(alpha = 0.12f),
+                        title = "打开链接".loc,
+                        titleColor = colors.accentBlue,
+                        titleWeight = FontWeight.SemiBold,
+                        onClick = {
+                            haptic.light()
+                            onDismiss()
+                            onOpenLink(action.copy(url = canonicalUrl))
+                        }
+                    )
+                }
                 HorizontalDivider(thickness = 0.5.dp, color = colors.separator.copy(alpha = 0.55f), modifier = Modifier.padding(start = 52.dp))
                 ExternalLinkActionRow(
                     icon = Icons.Rounded.ContentCopy,

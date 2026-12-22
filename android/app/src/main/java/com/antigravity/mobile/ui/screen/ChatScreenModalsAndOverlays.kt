@@ -801,6 +801,13 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
         )
     }
 
+    hostBrowserTakeoverUrl?.let { targetUrl ->
+        BrowserViewerDialog(
+            initialUrl = targetUrl,
+            onDismiss = { hostBrowserTakeoverUrl = null }
+        )
+    }
+
     pendingExternalLink?.let { pending ->
         ExternalLinkActionSheet(
             action = pending,
@@ -808,7 +815,9 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
                 // ExternalLinkActionSheet already triggered haptic.light() on row tap.
                 dismissKeyboard()
                 val clean = confirmed.url.trim()
-                if (isExternalWebUrl(clean) && isSafeExternalHttpUrl(clean)) {
+                if (DevPreviewUrlHelper.isLocalhostDevUrl(clean)) {
+                    handleFileOrLinkClick(clean, confirmed.label ?: clean)
+                } else if (isExternalWebUrl(clean) && isSafeExternalHttpUrl(clean)) {
                     if (GitHubPRLinkExtractor.parseUrl(clean) != null) {
                         selectedGitHubPRUrl = clean
                     } else {
@@ -817,6 +826,14 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
                 } else {
                     handleFileOrLinkClick(confirmed.url, confirmed.label ?: confirmed.url)
                 }
+            },
+            onPreviewLocalhost = { confirmed ->
+                dismissKeyboard()
+                handleFileOrLinkClick(confirmed.url.trim(), confirmed.label ?: confirmed.url.trim())
+            },
+            onTakeoverInHostBrowser = { confirmed ->
+                dismissKeyboard()
+                hostBrowserTakeoverUrl = confirmed.url.trim()
             },
             onCopied = { msg ->
                 if (pendingExternalLinkFromModal) {

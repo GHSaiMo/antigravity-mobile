@@ -3508,7 +3508,18 @@
     "确定要退出电脑端 Antigravity 吗？网关会保持运行，如存在运行中的 Agent 任务或未保存弹窗将自动中止退出以保护数据。": "Thoát Antigravity trên máy tính? Gateway sẽ tiếp tục chạy. Quá trình thoát sẽ tự hủy nếu có tác vụ Agent đang chạy hoặc hộp thoại chưa lưu.",
     "确定要停止电脑端 Antigravity CLI 吗？网关会保持运行，稍后可随时重新启动。": "Dừng Antigravity CLI trên máy tính? Gateway sẽ tiếp tục chạy và bạn có thể khởi chạy lại bất cứ lúc nào.",
     "退出电脑端 Antigravity 失败，请检查电脑状态后重试": "Không thể thoát Antigravity trên máy tính. Vui lòng kiểm tra máy tính và thử lại.",
-    "等待电脑端退出超时，请检查电脑端是否有未保存文件或确认弹窗": "Hết thời gian chờ Antigravity thoát. Vui lòng kiểm tra máy tính xem có tệp chưa lưu hoặc hộp thoại xác nhận không."
+    "等待电脑端退出超时，请检查电脑端是否有未保存文件或确认弹窗": "Hết thời gian chờ Antigravity thoát. Vui lòng kiểm tra máy tính xem có tệp chưa lưu hoặc hộp thoại xác nhận không.",
+    "本地预览": "Xem trước cục bộ",
+    "实时预览电脑端页面": "Xem trước trực tiếp trang trên máy tính",
+    "在宿主机浏览器中接管查看": "Tiếp quản trong trình duyệt máy chủ",
+    "本地预览与宿主机浏览器": "Xem trước cục bộ & Trình duyệt máy chủ",
+    "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；如需保留电脑登录态与扩展，可改用宿主机浏览器接管。": "Chỉ ủy quyền các cổng phát triển localhost trong danh sách cho phép qua đường hầm E2EE hiện có. Dùng tiếp quản trình duyệt máy chủ khi cần trạng thái đăng nhập máy tính.",
+    "输入本地端口，如 3000 / 5173": "Nhập cổng cục bộ, vd: 3000 / 5173",
+    "宿主机浏览器": "Trình duyệt máy chủ",
+    "个活跃标签": "tab đang mở",
+    "保留电脑端登录态与扩展 · 远程视图接管": "Giữ phiên đăng nhập máy tính · Điều khiển từ xa",
+    "接管": "Tiếp quản",
+    "请输入有效的白名单开发端口（如 3000、5173、8080）": "Nhập cổng dev hợp lệ trong danh sách cho phép (vd: 3000, 5173, 8080)"
   },
   "rules": [
     [
