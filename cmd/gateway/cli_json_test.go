@@ -93,6 +93,24 @@ func TestExtractGlobalCLIFlags(t *testing.T) {
 			t.Fatalf("expected empty Lang, got %q", opts.Lang)
 		}
 	})
+
+	t.Run("extracts --lang for mgy cockpit and mgy cockpit status", func(t *testing.T) {
+		rem, opts, err := extractGlobalCLIFlags([]string{"cockpit", "--lang", "en"})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if opts.Lang != "en" || strings.Join(rem, " ") != "cockpit" {
+			t.Fatalf("got rem=%v opts.Lang=%q, want [cockpit] en", rem, opts.Lang)
+		}
+
+		rem2, opts2, err := extractGlobalCLIFlags([]string{"cockpit", "status", "--lang=en"})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if opts2.Lang != "en" || strings.Join(rem2, " ") != "cockpit status" {
+			t.Fatalf("got rem=%v opts.Lang=%q, want [cockpit status] en", rem2, opts2.Lang)
+		}
+	})
 }
 
 func TestGlobalDataDirOverrideTakesEffectBeforeLoadDotEnv(t *testing.T) {

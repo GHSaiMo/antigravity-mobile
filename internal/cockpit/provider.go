@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/securefile"
 )
@@ -347,7 +348,10 @@ func CheckCockpitConfigStatus() CockpitConfigStatus {
 	if err != nil {
 		return CockpitConfigStatus{
 			Configured: false,
-			Reason:     "未找到 Cockpit 配置文件 (~/.antigravity_cockpit/config.json)",
+			Reason: i18n.T(
+				"未找到 Cockpit 配置文件 (~/.antigravity_cockpit/config.json)",
+				"Cockpit config file not found (~/.antigravity_cockpit/config.json)",
+			),
 		}
 	}
 	token := strings.TrimSpace(cfg.ReportToken)
@@ -364,7 +368,10 @@ func CheckCockpitConfigStatus() CockpitConfigStatus {
 			ReportPort:    port,
 			ReportToken:   token,
 			IsDefault:     isDefault,
-			Reason:        "HTTP 报表服务未开启 (report_enabled: false)",
+			Reason: i18n.T(
+				"HTTP 报表服务未开启 (report_enabled: false)",
+				"HTTP report service is disabled (report_enabled: false)",
+			),
 		}
 	}
 	if token == "" || isDefault {
@@ -374,7 +381,10 @@ func CheckCockpitConfigStatus() CockpitConfigStatus {
 			ReportPort:    port,
 			ReportToken:   token,
 			IsDefault:     isDefault,
-			Reason:        "访问 Token 尚未配置 (处于默认占位符 'change-this-token')",
+			Reason: i18n.T(
+				"访问 Token 尚未配置 (处于默认占位符 'change-this-token')",
+				"Access token is not configured (still using default placeholder 'change-this-token')",
+			),
 		}
 	}
 
@@ -2086,7 +2096,10 @@ func QueryReport(port int, token string) error {
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		if resp.StatusCode == http.StatusUnauthorized {
-			return fmt.Errorf("HTTP 401 Unauthorized (token 错误或无效)")
+			return fmt.Errorf("%s", i18n.T(
+				"HTTP 401 Unauthorized (token 错误或无效)",
+				"HTTP 401 Unauthorized (invalid or mismatched token)",
+			))
 		}
 		return fmt.Errorf("HTTP %d %s", resp.StatusCode, resp.Status)
 	}
