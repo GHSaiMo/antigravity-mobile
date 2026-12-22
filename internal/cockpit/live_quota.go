@@ -561,8 +561,8 @@ func markCachedFallback(m *QuotaMetric) *QuotaMetric {
 //     (the database also exists for other clients such as codex/cursor, so a
 //     bare file is not evidence enough).
 func isCockpitToolsInstalled() bool {
-	dir, err := GetCockpitDataDir()
-	if err != nil {
+	dir, exists, err := peekCockpitDataDir()
+	if err != nil || !exists {
 		return false
 	}
 	if _, statErr := os.Stat(filepath.Join(dir, legacyAccountsIndexName)); statErr == nil {
@@ -601,6 +601,26 @@ func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResp
 			Source:           "live",
 			CockpitInstalled: false,
 			ProfileIsolated:  true,
+			AccountEpoch:     entryEpoch,
+		}
+		if currentCopy != nil {
+			ApplyQuotaTokenEstimates(res, time.Now())
+		}
+		return res, nil
+	}
+	if IsAccountBackendDisabled() {
+		var currentCopy *AccountQuota
+		if live != nil {
+			cp := *live
+			currentCopy = &cp
+		}
+		res := &CockpitQuotaResponse{
+			CurrentAccount:   currentCopy,
+			Accounts:         []AccountQuota{},
+			UpdatedAt:        time.Now().UnixMilli(),
+			Source:           "live",
+			CockpitInstalled: false,
+			BackendDisabled:  true,
 			AccountEpoch:     entryEpoch,
 		}
 		if currentCopy != nil {

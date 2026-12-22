@@ -298,6 +298,15 @@ func GetAutoSwitchResponse() AutoSwitchResponse {
 			CockpitInstalled: false,
 		}
 	}
+	if IsAccountBackendDisabled() {
+		cfg := DefaultAutoSwitchConfig()
+		cfg.Enabled = false
+		return AutoSwitchResponse{
+			Config:           cfg,
+			Status:           AutoSwitchStatus{State: "disabled", Reason: "backend_disabled"},
+			CockpitInstalled: false,
+		}
+	}
 	defaultAutoSwitch.mu.Lock()
 	defaultAutoSwitch.ensureLoadedLocked()
 	cfg := defaultAutoSwitch.cfg
@@ -315,6 +324,9 @@ func GetAutoSwitchResponse() AutoSwitchResponse {
 func UpdateAutoSwitchConfig(patch AutoSwitchConfigPatch) (AutoSwitchResponse, error) {
 	if config.StrictAntigravityDataDirEnabled() {
 		return AutoSwitchResponse{}, ErrSwitchProfileIsolated
+	}
+	if IsAccountBackendDisabled() {
+		return AutoSwitchResponse{}, ErrAccountBackendDisabled
 	}
 	defaultAutoSwitch.mu.Lock()
 	defaultAutoSwitch.ensureLoadedLocked()
@@ -565,6 +577,9 @@ func buildAutoSwitchAlert(lang, bucketKey, fromEmail, toEmail string, toRemPct f
 func EvaluateAutoSwitch(resp *CockpitQuotaResponse, liveEmail string, rt AutoSwitchRuntime) AutoSwitchStatus {
 	if config.StrictAntigravityDataDirEnabled() {
 		return AutoSwitchStatus{State: "disabled", Reason: "profile_isolated"}
+	}
+	if IsAccountBackendDisabled() {
+		return AutoSwitchStatus{State: "disabled", Reason: "backend_disabled"}
 	}
 	nowFn := rt.Now
 	if nowFn == nil {

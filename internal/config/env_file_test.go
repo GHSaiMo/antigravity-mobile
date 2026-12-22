@@ -177,3 +177,73 @@ func TestUpdateEnvVariables_ReadErrorFailsClosedAndPreservesLongLines(t *testing
 		}
 	})
 }
+
+func TestReadAndRemoveEnvVariables(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmpDir)
+	t.Setenv("MULTIGRAVITY_ENV", "")
+	t.Setenv("COCKPIT_REPORT_TOKEN", "tok-123")
+	t.Setenv("COCKPIT_REPORT_PORT", "18081")
+	t.Setenv("KEEP_KEY", "stay")
+
+	envFile := filepath.Join(tmpDir, ".env")
+
+	// Missing .env returns empty map and does not create file.
+	gotPath, vals, err := ReadActiveEnvValues()
+	if err != nil {
+		t.Fatalf("ReadActiveEnvValues on missing file failed: %v", err)
+	}
+	if gotPath != envFile || len(vals) != 0 {
+		t.Fatalf("unexpected missing file result: path=%q vals=%+v", gotPath, vals)
+	}
+	if _, removed, err := RemoveEnvVariables([]string{"COCKPIT_REPORT_TOKEN"}); err != nil || len(removed) != 0 {
+		t.Fatalf("RemoveEnvVariables on missing file: removed=%v err=%v", removed, err)
+	}
+	if _, statErr := os.Stat(envFile); !os.IsNotExist(statErr) {
+		t.Fatalf("RemoveEnvVariables must not create missing .env file")
+	}
+
+	initial := "# header comment\nKEEP_KEY=stay\nCOCKPIT_REPORT_TOKEN=\"tok-123\"\n# COCKPIT_REPORT_PORT=9999\nCOCKPIT_REPORT_PORT=18081\n"
+	if err := os.WriteFile(envFile, []byte(initial), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, vals, err = ReadActiveEnvValues()
+	if err != nil {
+		t.Fatalf("ReadActiveEnvValues failed: %v", err)
+	}
+	if vals["COCKPIT_REPORT_TOKEN"] != "tok-123" || vals["COCKPIT_REPORT_PORT"] != "18081" || vals["KEEP_KEY"] != "stay" {
+		t.Fatalf("unexpected parsed .env values: %+v", vals)
+	}
+
+	_, removed, err := RemoveEnvVariables([]string{"COCKPIT_REPORT_TOKEN", "COCKPIT_REPORT_PORT", "NON_EXISTENT"})
+	if err != nil {
+		t.Fatalf("RemoveEnvVariables failed: %v", err)
+	}
+	if len(removed) != 2 {
+		t.Fatalf("expected 2 removed keys, got %v", removed)
+	}
+
+	afterBytes, err := os.ReadFile(envFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := string(afterBytes)
+	if !strings.Contains(after, "# header comment\n") || !strings.Contains(after, "KEEP_KEY=stay\n") || !strings.Contains(after, "# COCKPIT_REPORT_PORT=9999\n") {
+		t.Fatalf("comments or unrelated keys were corrupted:\n%s", after)
+	}
+	if strings.Contains(after, "COCKPIT_REPORT_TOKEN=") || strings.Contains(after, "\nCOCKPIT_REPORT_PORT=18081") {
+		t.Fatalf("removed keys still present in .env:\n%s", after)
+	}
+	if os.Getenv("COCKPIT_REPORT_TOKEN") != "" || os.Getenv("COCKPIT_REPORT_PORT") != "" {
+		t.Fatalf("removed keys were not unset from process env")
+	}
+	if os.Getenv("KEEP_KEY") != "stay" {
+		t.Fatalf("unrelated env key was modified")
+	}
+
+	// Rejects malformed key
+	if _, _, err := RemoveEnvVariables([]string{"BAD=KEY"}); err == nil {
+		t.Fatalf("expected malformed key to be rejected")
+	}
+}

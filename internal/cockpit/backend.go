@@ -15,6 +15,7 @@ const (
 	AccountBackendModeAuto       AccountBackendMode = "auto"
 	AccountBackendModeCockpit    AccountBackendMode = "cockpit"
 	AccountBackendModePowerTools AccountBackendMode = "powertools"
+	AccountBackendModeNone       AccountBackendMode = "none"
 )
 
 // AccountBackendKind identifies the active multi-account provider backing /api/v1/cockpit/*.
@@ -54,7 +55,7 @@ var (
 
 // ConfiguredAccountBackendMode parses MGY_ACCOUNT_BACKEND (or MULTIGRAVITY_ACCOUNT_BACKEND).
 // Supported values: "" / "auto" (default: fixed priority Cockpit > Power Tools),
-// "cockpit", and "powertools".
+// "cockpit", "powertools", and "none" ("off"/"disabled") to explicitly disconnect multi-account backends.
 func ConfiguredAccountBackendMode() AccountBackendMode {
 	raw := strings.TrimSpace(os.Getenv("MGY_ACCOUNT_BACKEND"))
 	if raw == "" {
@@ -68,6 +69,8 @@ func ConfiguredAccountBackendMode() AccountBackendMode {
 		return AccountBackendModeCockpit
 	case "powertools", "power-tools", "power_tools", "agy-powertools", "agy_powertools":
 		return AccountBackendModePowerTools
+	case "none", "off", "disabled", "disable", "false":
+		return AccountBackendModeNone
 	default:
 		warnedInvalidBackendMu.Lock()
 		if warnedInvalidBackendVal != raw {
@@ -77,6 +80,12 @@ func ConfiguredAccountBackendMode() AccountBackendMode {
 		warnedInvalidBackendMu.Unlock()
 		return AccountBackendModeAuto
 	}
+}
+
+// IsAccountBackendDisabled reports whether multi-account backends were explicitly disabled
+// via MGY_ACCOUNT_BACKEND=none (or off/disabled).
+func IsAccountBackendDisabled() bool {
+	return ConfiguredAccountBackendMode() == AccountBackendModeNone
 }
 
 type cockpitAccountBackend struct{}
@@ -112,6 +121,7 @@ var (
 // ActiveAccountBackend resolves the active local multi-account backend installed on the host.
 //
 // Resolution rules:
+//   - MGY_ACCOUNT_BACKEND=none (or off/disabled) disables all local multi-account backends.
 //   - MGY_ACCOUNT_BACKEND=powertools strictly selects Power Tools (never silently falls back to Cockpit).
 //   - MGY_ACCOUNT_BACKEND=cockpit strictly selects Cockpit Tools (never silently falls back to Power Tools).
 //   - Default (auto): deterministic fixed priority Cockpit Tools > Power Tools.
@@ -122,6 +132,8 @@ var (
 // EnsureCockpitAntigravityConfig) while IsCockpitInstalled() continues to reflect host presence.
 func ActiveAccountBackend() AccountBackend {
 	switch ConfiguredAccountBackendMode() {
+	case AccountBackendModeNone:
+		return nil
 	case AccountBackendModePowerTools:
 		if defaultPowerToolsBackend.IsAvailable() {
 			return defaultPowerToolsBackend
@@ -157,18 +169,26 @@ func ActiveAccountBackendDisplayName() string {
 	if b := ActiveAccountBackend(); b != nil {
 		return b.DisplayName()
 	}
-	if ConfiguredAccountBackendMode() == AccountBackendModePowerTools {
+	switch ConfiguredAccountBackendMode() {
+	case AccountBackendModeNone:
+		return ""
+	case AccountBackendModePowerTools:
 		return defaultPowerToolsBackend.DisplayName()
+	default:
+		return defaultCockpitBackend.DisplayName()
 	}
-	return defaultCockpitBackend.DisplayName()
 }
 
 // AccountInstallHint returns the install/setup hint appropriate for the configured backend mode.
 func AccountInstallHint() string {
-	if ConfiguredAccountBackendMode() == AccountBackendModePowerTools {
+	switch ConfiguredAccountBackendMode() {
+	case AccountBackendModeNone:
+		return ""
+	case AccountBackendModePowerTools:
 		return PowerToolsInstallHint
+	default:
+		return CockpitInstallHint
 	}
-	return CockpitInstallHint
 }
 
 // GetAccountBackendStatus inspects configured mode and local availability of all backends.

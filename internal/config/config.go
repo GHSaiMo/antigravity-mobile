@@ -373,6 +373,21 @@ func syncLoadedDotEnvUpdates(updates map[string]string) {
 	}
 }
 
+func syncLoadedDotEnvRemovals(keys []string) {
+	if len(keys) == 0 {
+		return
+	}
+	scope := currentDotEnvScope()
+	dotEnvMu.Lock()
+	defer dotEnvMu.Unlock()
+	if !dotEnvState.loaded || dotEnvState.scope != scope || len(dotEnvState.values) == 0 {
+		return
+	}
+	for _, k := range keys {
+		delete(dotEnvState.values, k)
+	}
+}
+
 // isLegacyUnprefixedPushEnvKey reports whether key is a legacy unprefixed external push
 // channel variable name. These keys are accepted ONLY when explicitly declared inside a
 // trusted Multigravity .env file (loaded via LoadDotEnv) and are kept out of os.Environ

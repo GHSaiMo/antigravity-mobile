@@ -99,6 +99,9 @@ type CockpitQuotaResponse struct {
 	// cockpit_installed so Web/iOS/Android clients neither show machine-wide Cockpit backup
 	// accounts nor display the misleading "Install Cockpit Tools" guidance banner.
 	ProfileIsolated bool `json:"-"`
+	// BackendDisabled marks a live-only snapshot when MGY_ACCOUNT_BACKEND=none is explicitly
+	// configured so clients hide backup accounts and omit the "Install Cockpit Tools" banner.
+	BackendDisabled bool `json:"-"`
 
 	// RefreshStatus reports the outcome of POST /api/v1/cockpit/refresh:
 	// "refreshed" | "in_flight" | "cooldown" | "cockpit_offline" | "no_backups".
@@ -109,11 +112,12 @@ type CockpitQuotaResponse struct {
 	AccountEpoch uint64 `json:"account_epoch,omitempty"`
 }
 
-// MarshalJSON omits cockpit_installed in strict profile-isolated mode while keeping
-// CockpitInstalled=false in Go memory (so internal fail-closed checks stay truthful).
+// MarshalJSON omits cockpit_installed in strict profile-isolated or explicitly disabled
+// backend mode while keeping CockpitInstalled=false in Go memory (so internal fail-closed
+// checks stay truthful).
 func (r CockpitQuotaResponse) MarshalJSON() ([]byte, error) {
 	type alias CockpitQuotaResponse
-	if !r.ProfileIsolated {
+	if !r.ProfileIsolated && !r.BackendDisabled {
 		return json.Marshal(alias(r))
 	}
 	return json.Marshal(struct {
@@ -286,6 +290,177 @@ func SaveCockpitReportSettings(enabled bool, port int, token string) error {
 	invalidateCockpitConfigCache()
 	InvalidatePortCache()
 	return nil
+}
+
+// ResetCockpitIntegrationResult summarizes which mgy-managed fields in Cockpit Tools'
+// config.json were (or would be, in dry-run mode) reverted while leaving third-party
+// account storage and unrelated settings completely untouched.
+type ResetCockpitIntegrationResult struct {
+	DataDir            string
+	ConfigPath         string
+	ConfigFound        bool
+	Changed            bool
+	ChangedFields      []string
+	ReportPort         int
+	HasAutoRefresh     bool
+	AutoRefreshMinutes int
+	BackupPath         string
+}
+
+// CockpitDirEntry describes an existing local Cockpit Tools data path (real dir or symlink).
+type CockpitDirEntry struct {
+	Path      string
+	IsSymlink bool
+	Target    string
+}
+
+// peekCockpitDataDir resolves the existing Cockpit Tools data directory strictly read-only,
+// without creating directories or bidirectional symlinks as a side effect.
+func peekCockpitDataDir() (string, bool, error) {
+	if override := strings.TrimSpace(os.Getenv("COCKPIT_TOOLS_DATA_DIR")); override != "" {
+		fi, err := os.Stat(override)
+		return override, err == nil && fi.IsDir(), nil
+	}
+	if override := strings.TrimSpace(os.Getenv("COCKPIT_DATA_DIR")); override != "" {
+		fi, err := os.Stat(override)
+		return override, err == nil && fi.IsDir(), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", false, err
+	}
+
+	officialDir := filepath.Join(home, ".cockpit_tools")
+	legacyDir := filepath.Join(home, ".antigravity_cockpit")
+
+	if fi, sErr := os.Stat(officialDir); sErr == nil && fi.IsDir() {
+		return officialDir, true, nil
+	}
+	if fi, sErr := os.Stat(legacyDir); sErr == nil && fi.IsDir() {
+		return legacyDir, true, nil
+	}
+	return officialDir, false, nil
+}
+
+// detectExistingCockpitDirs inspects standard and env-overridden Cockpit Tools paths via Lstat
+// without creating symlinks or modifying disk.
+func detectExistingCockpitDirs() []CockpitDirEntry {
+	var candidates []string
+	if override := strings.TrimSpace(os.Getenv("COCKPIT_TOOLS_DATA_DIR")); override != "" {
+		candidates = append(candidates, override)
+	}
+	if override := strings.TrimSpace(os.Getenv("COCKPIT_DATA_DIR")); override != "" {
+		candidates = append(candidates, override)
+	}
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		candidates = append(candidates,
+			filepath.Join(home, ".cockpit_tools"),
+			filepath.Join(home, ".antigravity_cockpit"),
+		)
+	}
+
+	seen := make(map[string]bool, len(candidates))
+	var entries []CockpitDirEntry
+	for _, raw := range candidates {
+		clean := filepath.Clean(raw)
+		if clean == "" || seen[clean] {
+			continue
+		}
+		seen[clean] = true
+		fi, err := os.Lstat(clean)
+		if err != nil {
+			continue
+		}
+		entry := CockpitDirEntry{
+			Path:      clean,
+			IsSymlink: fi.Mode()&os.ModeSymlink != 0,
+		}
+		if entry.IsSymlink {
+			if target, rErr := os.Readlink(clean); rErr == nil {
+				entry.Target = target
+			}
+		}
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
+// ResetCockpitIntegrationSettings reverts only the integration fields mgy writes inside
+// Cockpit Tools' config.json (report_enabled, report_token, antigravity_launch_on_switch)
+// while preserving auto_refresh_minutes, proxy settings, and all third-party account vaults.
+func ResetCockpitIntegrationSettings(dryRun bool) (*ResetCockpitIntegrationResult, error) {
+	dataDir, exists, err := peekCockpitDataDir()
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve cockpit data dir: %w", err)
+	}
+	configFile := filepath.Join(dataDir, "config.json")
+	res := &ResetCockpitIntegrationResult{
+		DataDir:    dataDir,
+		ConfigPath: configFile,
+	}
+	if !exists {
+		return res, nil
+	}
+
+	cfgBytes, err := os.ReadFile(configFile)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return res, nil
+		}
+		return nil, fmt.Errorf("failed to read cockpit config.json: %w", err)
+	}
+	res.ConfigFound = true
+
+	var rawMap map[string]any
+	if err := json.Unmarshal(cfgBytes, &rawMap); err != nil {
+		return nil, fmt.Errorf("failed to parse cockpit config.json: %w", err)
+	}
+	if rawMap == nil {
+		return res, nil
+	}
+
+	if v, ok := rawMap["report_port"].(float64); ok && int(v) > 0 {
+		res.ReportPort = int(v)
+	}
+	if v, ok := rawMap["auto_refresh_minutes"].(float64); ok {
+		res.HasAutoRefresh = true
+		res.AutoRefreshMinutes = int(v)
+	}
+
+	if enabled, ok := rawMap["report_enabled"].(bool); ok && enabled {
+		rawMap["report_enabled"] = false
+		res.ChangedFields = append(res.ChangedFields, "report_enabled: true -> false")
+	}
+	if tok, ok := rawMap["report_token"].(string); ok && strings.TrimSpace(tok) != "" {
+		rawMap["report_token"] = ""
+		res.ChangedFields = append(res.ChangedFields, "report_token: cleared")
+	}
+	if launchOnSwitch, ok := rawMap["antigravity_launch_on_switch"].(bool); ok && !launchOnSwitch {
+		rawMap["antigravity_launch_on_switch"] = true
+		res.ChangedFields = append(res.ChangedFields, "antigravity_launch_on_switch: false -> true")
+	}
+
+	res.Changed = len(res.ChangedFields) > 0
+	if dryRun || !res.Changed {
+		return res, nil
+	}
+
+	updatedBytes, err := json.MarshalIndent(rawMap, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal cockpit config.json: %w", err)
+	}
+
+	backupPath := configFile + ".bak"
+	if len(cfgBytes) > 0 {
+		_ = securefile.WriteFileAtomic(backupPath, cfgBytes)
+		res.BackupPath = backupPath
+	}
+	if err := securefile.WriteFileAtomic(configFile, append(updatedBytes, '\n')); err != nil {
+		return nil, fmt.Errorf("failed to write cockpit config.json: %w", err)
+	}
+	invalidateCockpitConfigCache()
+	InvalidatePortCache()
+	return res, nil
 }
 
 // SaveCockpitAutoRefreshMinutes updates auto_refresh_minutes in ~/.antigravity_cockpit/config.json
@@ -1541,6 +1716,9 @@ func getCachedStoredAccountQuotaAndDisabled(dataDir, accountID string) (*storedA
 // high-frequency UI polling. An optional activeEmail (e.g. from live Language Server) can be
 // passed to prioritize the true runtime account.
 func GetQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) {
+	if IsAccountBackendDisabled() {
+		return nil, ErrAccountBackendDisabled
+	}
 	if ConfiguredAccountBackendMode() == AccountBackendModePowerTools || ActiveAccountBackendKind() == BackendPowerTools {
 		return getPowerToolsQuotas(activeEmails...)
 	}
@@ -2112,7 +2290,7 @@ func QueryReport(port int, token string) error {
 // according to mode ("lazy" respects the 10-minute cooldown; "manual" triggers immediately)
 // and waits up to refreshWaitTimeout (10s) for completion before returning the latest snapshot.
 func RefreshBackupQuotas(mode RefreshMode, activeEmails ...string) (*CockpitQuotaResponse, RefreshOutcome) {
-	if config.StrictAntigravityDataDirEnabled() {
+	if config.StrictAntigravityDataDirEnabled() || IsAccountBackendDisabled() {
 		return nil, RefreshOutcome{Status: RefreshStatusNoBackups}
 	}
 	if ConfiguredAccountBackendMode() == AccountBackendModePowerTools || ActiveAccountBackendKind() == BackendPowerTools {
@@ -2194,7 +2372,7 @@ func EnsureCockpitAntigravityConfig() error {
 }
 
 func ensureCockpitAntigravityConfigInternal() (restarted bool, err error) {
-	if config.StrictAntigravityDataDirEnabled() {
+	if config.StrictAntigravityDataDirEnabled() || IsAccountBackendDisabled() {
 		return false, nil
 	}
 	if ConfiguredAccountBackendMode() == AccountBackendModePowerTools || ActiveAccountBackendKind() == BackendPowerTools {

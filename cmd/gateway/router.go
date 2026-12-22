@@ -848,6 +848,11 @@ func buildRouterWithOptions(
 			writeJSON(w, status, map[string]string{"error": msg, "code": code})
 			return
 		}
+		if cockpit.IsAccountBackendDisabled() {
+			status, code, msg := classifyCockpitSwitchError(proxy.ResolveDesktopLang(r), cockpit.ErrAccountBackendDisabled)
+			writeJSON(w, status, map[string]string{"error": msg, "code": code})
+			return
+		}
 		if !cockpit.IsCockpitInstalled() {
 			msg := proxy.LocalizeAPITextForLang(proxy.ResolveDesktopLang(r), cockpit.AccountInstallHint())
 			writeJSON(w, http.StatusConflict, map[string]string{"error": msg, "code": "COCKPIT_REQUIRED"})
@@ -984,6 +989,11 @@ func buildRouterWithOptions(
 			writeJSON(w, status, map[string]string{"error": msg, "code": code})
 			return
 		}
+		if cockpit.IsAccountBackendDisabled() {
+			status, code, msg := classifyCockpitSwitchError(proxy.ResolveDesktopLang(r), cockpit.ErrAccountBackendDisabled)
+			writeJSON(w, status, map[string]string{"error": msg, "code": code})
+			return
+		}
 		var patch cockpit.AutoSwitchConfigPatch
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&patch); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
@@ -991,7 +1001,7 @@ func buildRouterWithOptions(
 		}
 		resp, err := cockpit.UpdateAutoSwitchConfig(patch)
 		if err != nil {
-			if errors.Is(err, cockpit.ErrSwitchProfileIsolated) {
+			if errors.Is(err, cockpit.ErrSwitchProfileIsolated) || errors.Is(err, cockpit.ErrAccountBackendDisabled) {
 				status, code, msg := classifyCockpitSwitchError(proxy.ResolveDesktopLang(r), err)
 				writeJSON(w, status, map[string]string{"error": msg, "code": code})
 				return

@@ -197,7 +197,7 @@ func QuitCockpitApp() error {
 	if runtime.GOOS == "windows" {
 		_ = runCmdRunTimeout(5*time.Second, "taskkill", "/IM", "cockpit-tools.exe")
 	} else if runtime.GOOS == "darwin" {
-		_ = runCmdRunTimeout(3*time.Second, "osascript", "-e", `tell application "Cockpit Tools" to quit`)
+		_ = runCmdRunTimeout(3*time.Second, "osascript", "-e", `if application "Cockpit Tools" is running then tell application "Cockpit Tools" to quit`)
 	} else {
 		cockpitSignalPIDsFn(cockpitExternalPIDs(), syscall.SIGTERM)
 	}
@@ -216,7 +216,16 @@ func QuitCockpitApp() error {
 	} else {
 		cockpitSignalPIDsFn(cockpitExternalPIDs(), syscall.SIGKILL)
 	}
-	time.Sleep(300 * time.Millisecond)
+	forceDeadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(forceDeadline) {
+		if !cockpitProcessChecker() {
+			return nil
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if cockpitProcessChecker() {
+		return fmt.Errorf("Cockpit Tools process is still running after termination attempt")
+	}
 	return nil
 }
 

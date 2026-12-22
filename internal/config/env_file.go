@@ -129,3 +129,115 @@ func UpdateEnvVariables(updates map[string]string) (string, error) {
 
 	return targetPath, nil
 }
+
+// ReadActiveEnvValues reads active KEY=VALUE definitions from GetActiveEnvPath()
+// without mutating disk or process environment. Returns an empty map when the file does not exist.
+func ReadActiveEnvValues() (string, map[string]string, error) {
+	targetPath := GetActiveEnvPath()
+	values := make(map[string]string)
+
+	b, err := os.ReadFile(targetPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return targetPath, values, nil
+		}
+		return targetPath, nil, fmt.Errorf("failed to read existing env file: %w", err)
+	}
+
+	raw := strings.ReplaceAll(string(b), "\r\n", "\n")
+	for _, line := range strings.Split(raw, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") || !strings.Contains(trimmed, "=") {
+			continue
+		}
+		parts := strings.SplitN(trimmed, "=", 2)
+		k := strings.TrimSpace(parts[0])
+		if k == "" {
+			continue
+		}
+		v := strings.TrimSpace(parts[1])
+		if len(v) >= 2 && ((strings.HasPrefix(v, "\"") && strings.HasSuffix(v, "\"")) || (strings.HasPrefix(v, "'") && strings.HasSuffix(v, "'"))) {
+			v = v[1 : len(v)-1]
+		}
+		values[k] = v
+	}
+	return targetPath, values, nil
+}
+
+// RemoveEnvVariables removes active KEY=VALUE lines for the given keys from GetActiveEnvPath()
+// while preserving comments and unrelated keys. Returns the path and the keys that were removed.
+// If the file does not exist or none of the keys are present, disk is not modified.
+func RemoveEnvVariables(keys []string) (string, []string, error) {
+	targetPath := GetActiveEnvPath()
+	if len(keys) == 0 {
+		return targetPath, nil, nil
+	}
+
+	toRemove := make(map[string]bool, len(keys))
+	for _, rawKey := range keys {
+		k := strings.TrimSpace(rawKey)
+		if k == "" {
+			return targetPath, nil, fmt.Errorf("invalid env variable key: must not be empty")
+		}
+		if strings.ContainsAny(k, "=\r\n\x00") {
+			return targetPath, nil, fmt.Errorf("invalid env variable key %q: contains forbidden characters", k)
+		}
+		toRemove[k] = true
+	}
+
+	existingContent, err := os.ReadFile(targetPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return targetPath, nil, nil
+		}
+		return targetPath, nil, fmt.Errorf("failed to read existing env file: %w", err)
+	}
+
+	raw := strings.ReplaceAll(string(existingContent), "\r\n", "\n")
+	raw = strings.TrimSuffix(raw, "\n")
+	var lines []string
+	if raw != "" {
+		lines = strings.Split(raw, "\n")
+	}
+
+	removedSet := make(map[string]bool)
+	var removed []string
+	var newLines []string
+
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "#") && strings.Contains(trimmed, "=") {
+			parts := strings.SplitN(trimmed, "=", 2)
+			k := strings.TrimSpace(parts[0])
+			if toRemove[k] {
+				if !removedSet[k] {
+					removedSet[k] = true
+					removed = append(removed, k)
+				}
+				continue
+			}
+		}
+		newLines = append(newLines, line)
+	}
+
+	if len(removed) == 0 {
+		return targetPath, nil, nil
+	}
+
+	output := ""
+	if len(newLines) > 0 {
+		output = strings.Join(newLines, "\n") + "\n"
+	}
+	if err := securefile.WriteFileAtomic(targetPath, []byte(output)); err != nil {
+		return targetPath, nil, fmt.Errorf("failed to write env file: %w", err)
+	}
+
+	for _, k := range removed {
+		if !isLegacyUnprefixedPushEnvKey(k) {
+			_ = os.Unsetenv(k)
+		}
+	}
+	syncLoadedDotEnvRemovals(removed)
+
+	return targetPath, removed, nil
+}

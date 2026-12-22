@@ -31,6 +31,10 @@ var ErrSwitchCockpitWSUnavailable = errors.New("cockpit tools websocket unavaila
 // mutates machine-wide credentials and quits Antigravity processes across instances.
 var ErrSwitchProfileIsolated = errors.New("account switching is disabled in isolated profile mode")
 
+// ErrAccountBackendDisabled indicates multi-account integration was explicitly disabled
+// (MGY_ACCOUNT_BACKEND=none) so mgy must not read or mutate Cockpit Tools / Power Tools data.
+var ErrAccountBackendDisabled = errors.New("multi-account backend is disabled (MGY_ACCOUNT_BACKEND=none)")
+
 // CockpitServerInfo contains runtime server details from ~/.antigravity_cockpit/server.json.
 type CockpitServerInfo struct {
 	WsPort            int    `json:"ws_port"`
@@ -209,6 +213,9 @@ func switchAccountDirect(accountID string) (bool, error) {
 func SwitchAccount(accountID string) (err error) {
 	if config.StrictAntigravityDataDirEnabled() {
 		return ErrSwitchProfileIsolated
+	}
+	if IsAccountBackendDisabled() {
+		return ErrAccountBackendDisabled
 	}
 	if ConfiguredAccountBackendMode() == AccountBackendModePowerTools || ActiveAccountBackendKind() == BackendPowerTools {
 		return switchAccountViaPowerTools(accountID)

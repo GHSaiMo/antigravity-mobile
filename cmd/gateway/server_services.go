@@ -33,11 +33,13 @@ func alignGatewayAccountBackend(headless bool) {
 				slog.Info("[AccountBackend] Active multi-account backend: Cockpit Tools", "mode", backendStatus.Mode)
 			}
 		default:
-			if backendStatus.Mode == cockpit.AccountBackendModePowerTools {
+			if backendStatus.Mode == cockpit.AccountBackendModeNone {
+				slog.Info("[AccountBackend] Multi-account backend disabled (MGY_ACCOUNT_BACKEND=none); using local Antigravity Language Server for active account quota")
+			} else if backendStatus.Mode == cockpit.AccountBackendModePowerTools {
 				slog.Warn("[AccountBackend] MGY_ACCOUNT_BACKEND=powertools is configured, but no valid Power Tools accounts.json was detected")
 			}
 		}
-		if backendStatus.Mode != cockpit.AccountBackendModePowerTools && backendStatus.ActiveKind != cockpit.BackendPowerTools {
+		if backendStatus.Mode != cockpit.AccountBackendModeNone && backendStatus.Mode != cockpit.AccountBackendModePowerTools && backendStatus.ActiveKind != cockpit.BackendPowerTools {
 			if err := cockpit.EnsureCockpitAntigravityConfig(); err != nil {
 				slog.Info("[Cockpit] Note: EnsureCockpitAntigravityConfig", "err", err)
 			}

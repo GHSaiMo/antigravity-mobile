@@ -602,6 +602,9 @@ func TestCheckCockpitCLIProfileIsolated(t *testing.T) {
 	if blocked, msg := checkCockpitCLIProfileIsolated([]string{"status"}); !blocked || !strings.Contains(msg, `"work"`) {
 		t.Fatalf("profile mode must block mgy cockpit status, got blocked=%v msg=%q", blocked, msg)
 	}
+	if blocked, msg := checkCockpitCLIProfileIsolated([]string{"remove"}); !blocked || !strings.Contains(msg, `"work"`) {
+		t.Fatalf("profile mode must block mgy cockpit remove, got blocked=%v msg=%q", blocked, msg)
+	}
 	if blocked, _ := checkCockpitCLIProfileIsolated([]string{"help"}); blocked {
 		t.Fatal("mgy cockpit help must stay allowed in profile mode")
 	}
@@ -894,6 +897,37 @@ func TestCockpitSwitchEndpoint_LocalizesInstallHint(t *testing.T) {
 			if r >= 0x4E00 && r <= 0x9FFF {
 				t.Fatalf("lang=%s COCKPIT_REQUIRED error leaked Han rune: %q", tc.lang, body["error"])
 			}
+		}
+	}
+
+	// Explicitly disabled backend (MGY_ACCOUNT_BACKEND=none) returns ACCOUNT_BACKEND_DISABLED on switch and auto-switch POST.
+	t.Setenv("MGY_ACCOUNT_BACKEND", "none")
+	for _, tc := range []struct {
+		path    string
+		payload string
+	}{
+		{"/api/v1/cockpit/switch", `{"account_id":"user@example.com"}`},
+		{"/api/v1/cockpit/auto-switch", `{"enabled":true}`},
+	} {
+		req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.payload))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept-Language", "en-US")
+		req.RemoteAddr = "127.0.0.1:12345"
+		req.Header.Set("Authorization", "Bearer "+pairedToken)
+		rr := httptest.NewRecorder()
+		router.ServeHTTP(rr, req)
+		if rr.Code != http.StatusConflict {
+			t.Fatalf("POST %s with MGY_ACCOUNT_BACKEND=none: status = %d, want 409; body=%s", tc.path, rr.Code, rr.Body.String())
+		}
+		var body map[string]string
+		if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+			t.Fatalf("POST %s decode: %v", tc.path, err)
+		}
+		if body["code"] != "ACCOUNT_BACKEND_DISABLED" {
+			t.Fatalf("POST %s code = %q, want ACCOUNT_BACKEND_DISABLED", tc.path, body["code"])
+		}
+		if !strings.Contains(body["error"], "MGY_ACCOUNT_BACKEND=none") {
+			t.Fatalf("POST %s error = %q, missing MGY_ACCOUNT_BACKEND=none", tc.path, body["error"])
 		}
 	}
 }

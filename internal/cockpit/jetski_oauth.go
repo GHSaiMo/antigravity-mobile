@@ -503,6 +503,9 @@ func launchAntigravityWithCockpitProxy() error {
 }
 
 func resolveAccountEmail(accountID string) string {
+	if IsAccountBackendDisabled() {
+		return ""
+	}
 	if b := ActiveAccountBackend(); b != nil {
 		if resolved := b.ResolveAccountEmail(accountID); resolved != "" {
 			return resolved

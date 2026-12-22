@@ -769,7 +769,7 @@ func collectTranscriptJobs() []transcriptJob {
 }
 
 func tokenLedgerFilePath() (string, error) {
-	if config.StrictAntigravityDataDirEnabled() {
+	if config.StrictAntigravityDataDirEnabled() || IsAccountBackendDisabled() {
 		return filepath.Join(config.GetDataDir(), "token_history_ledger.json"), nil
 	}
 	dataDir, err := GetCockpitDataDir()

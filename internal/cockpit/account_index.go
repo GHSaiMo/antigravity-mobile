@@ -408,6 +408,9 @@ func readCurrentAccountEmail(dataDir string) string {
 // CurrentAccountEmailHint returns the active account email recorded by the active
 // multi-account backend when present, or "" if unavailable.
 func CurrentAccountEmailHint() string {
+	if IsAccountBackendDisabled() {
+		return ""
+	}
 	if b := ActiveAccountBackend(); b != nil {
 		return b.CurrentAccountEmailHint()
 	}

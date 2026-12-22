@@ -34,6 +34,8 @@ func RunCockpitCmd(args []string) {
 		runCockpitRestartCmd()
 	case "test":
 		runCockpitTestCmd()
+	case "remove", "disconnect", "disable", "uninstall":
+		runCockpitRemoveCmd(args[1:])
 	case "wizard", "config":
 		runCockpitInteractiveWizard()
 	case "help", "-h", "--help":
@@ -68,6 +70,7 @@ func writeCockpitHelp(w io.Writer) {
   mgy cockpit enable               一键开启 HTTP 报表服务 (report_enabled: true)
   mgy cockpit restart              重启 Cockpit Tools 桌面进程以加载最新配置
   mgy cockpit test                 测试本地 Cockpit 联动连通性
+  mgy cockpit remove               安全解绑 Cockpit Tools 联动（设 MGY_ACCOUNT_BACKEND=none、回滚联动字段、可选停进程，不删第三方账号库；支持 --dry-run/-y/--keep-running）
   mgy cockpit help                 显示此帮助信息
 
 语言切换:
@@ -87,6 +90,7 @@ Commands:
   mgy cockpit enable               Enable the HTTP report service (report_enabled: true)
   mgy cockpit restart              Restart the Cockpit Tools desktop app to load updated settings
   mgy cockpit test                 Test local Cockpit report endpoint connectivity
+  mgy cockpit remove               Safely disconnect Cockpit Tools integration (sets MGY_ACCOUNT_BACKEND=none, reverts mgy fields, optional stop; preserves third-party vaults; supports --dry-run/-y/--keep-running)
   mgy cockpit help                 Show this help message
 
 Language:
@@ -122,6 +126,34 @@ func runCockpitStatusIO(out, errOut io.Writer) {
 			"   💡 检测到同时安装了两套工具（默认优先 Cockpit Tools）；如需切换为 Power Tools，请在 ~/.multigravity/.env 中添加 MGY_ACCOUNT_BACKEND=powertools 后重启 mgy。",
 			"   💡 Both tools detected (Cockpit Tools is preferred by default). To switch to Power Tools, add MGY_ACCOUNT_BACKEND=powertools to ~/.multigravity/.env and restart mgy.",
 		))
+	}
+
+	if backendStatus.Mode == AccountBackendModeNone {
+		fmt.Fprintln(out, i18n.T(
+			"⏸️  多账号切号联动已解绑停用 (MGY_ACCOUNT_BACKEND=none)。",
+			"⏸️  Multi-account backend integration is disconnected (MGY_ACCOUNT_BACKEND=none).",
+		))
+		fmt.Fprintln(out, i18n.T(
+			"   • 当前仅直读本地 Antigravity Language Server 监控主号额度，不会自动读写 ~/.cockpit_tools。",
+			"   • Active-account quota is read directly from the local Antigravity Language Server; ~/.cockpit_tools is not touched.",
+		))
+		if cockpitProcessChecker() {
+			fmt.Fprintln(out, i18n.T(
+				"   • Cockpit Tools 桌面进程: 运行中（未与 mgy 联动）",
+				"   • Cockpit Tools desktop process: Running (disconnected from mgy)",
+			))
+		} else {
+			fmt.Fprintln(out, i18n.T(
+				"   • Cockpit Tools 桌面进程: 未运行",
+				"   • Cockpit Tools desktop process: Not running",
+			))
+		}
+		fmt.Fprintln(out, i18n.T(
+			"💡 如需重新绑定，请运行 `mgy cockpit`（或移除 ~/.multigravity/.env 中的 MGY_ACCOUNT_BACKEND=none）。",
+			"💡 To reconnect later, run `mgy cockpit` (or remove MGY_ACCOUNT_BACKEND=none from ~/.multigravity/.env).",
+		))
+		fmt.Fprintln(out, "================================================================================")
+		return
 	}
 
 	if backendStatus.Mode == AccountBackendModePowerTools || backendStatus.ActiveKind == BackendPowerTools {
@@ -486,6 +518,7 @@ func runCockpitTokenCmd(args []string) {
 		"✅ 已成功将 Token 保存至 ~/.antigravity_cockpit/config.json 并开启 HTTP 报表服务。",
 		"✅ Saved token to ~/.antigravity_cockpit/config.json and enabled the HTTP report service.",
 	))
+	ensureCockpitBackendReenabledIO(os.Stdout, os.Stderr)
 	fmt.Printf(i18n.T("   • 报表端口: %d\n", "   • Report port: %d\n"), port)
 	fmt.Printf(i18n.T("   • 访问 Token: %s\n", "   • Access token: %s\n"), redactTokenDisplay(token))
 
@@ -562,6 +595,7 @@ func runCockpitEnableCmd() {
 		"✅ 已开启 HTTP 报表服务配置 (report_enabled: true)。",
 		"✅ Enabled HTTP report service configuration (report_enabled: true).",
 	))
+	ensureCockpitBackendReenabledIO(os.Stdout, os.Stderr)
 	if cockpitProcessChecker() {
 		fmt.Println(i18n.T(
 			"🔄 正在重启 Cockpit Tools 应用以生效配置...",
@@ -1032,6 +1066,7 @@ func runCockpitInteractiveWizardIO(in io.Reader, out, errOut io.Writer) {
 		"✅ 配置已成功保存至 ~/.antigravity_cockpit/config.json！",
 		"✅ Configuration saved to ~/.antigravity_cockpit/config.json!",
 	))
+	ensureCockpitBackendReenabledIO(out, errOut)
 	fmt.Fprintln(out, "--------------------------------------------------------------------------------")
 
 	// Restart application

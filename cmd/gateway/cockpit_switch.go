@@ -121,6 +121,31 @@ func classifyCockpitSwitchError(uiLang string, err error) (status int, code stri
 			"Penukaran akaun jarak jauh dinyahdayakan dalam mod profil terasing. Log masuk atau tukar akaun secara terus di dalam tetingkap Antigravity profil tersebut.",
 		)
 
+	case errors.Is(err, cockpit.ErrAccountBackendDisabled):
+		return http.StatusConflict, "ACCOUNT_BACKEND_DISABLED", i18n.T20For(
+			uiLang,
+			"多账号切号联动已在网关端解绑停用（MGY_ACCOUNT_BACKEND=none）；如需重新启用，请在宿主机运行 mgy cockpit",
+			"多帳號切號聯動已在閘道端解綁停用（MGY_ACCOUNT_BACKEND=none）；如需重新啟用，請在主機執行 mgy cockpit",
+			"Multi-account integration is disabled on the gateway (MGY_ACCOUNT_BACKEND=none). Run `mgy cockpit` on the host to reconnect it.",
+			"マルチアカウント連携はゲートウェイで無効化されています（MGY_ACCOUNT_BACKEND=none）。再有効化するにはホストで `mgy cockpit` を実行してください。",
+			"Çoklu hesap entegrasyonu ağ geçidinde devre dışı (MGY_ACCOUNT_BACKEND=none). Yeniden bağlamak için ana bilgisayarda `mgy cockpit` çalıştırın.",
+			"Tích hợp đa tài khoản đã tắt trên gateway (MGY_ACCOUNT_BACKEND=none). Chạy `mgy cockpit` trên máy chủ để kết nối lại.",
+			"게이트웨이에서 다중 계정 연동이 비활성화되어 있습니다 (MGY_ACCOUNT_BACKEND=none). 다시 연결하려면 호스트에서 `mgy cockpit`을 실행하세요.",
+			"A integração de múltiplas contas está desativada no gateway (MGY_ACCOUNT_BACKEND=none). Execute `mgy cockpit` no host para reconectar.",
+			"Интеграция мультиаккаунтов отключена на шлюзе (MGY_ACCOUNT_BACKEND=none). Выполните `mgy cockpit` на хосте, чтобы подключить снова.",
+			"La integración multicuenta está desactivada en la pasarela (MGY_ACCOUNT_BACKEND=none). Ejecuta `mgy cockpit` en el host para reconectarla.",
+			"Die Multi-Konto-Integration ist am Gateway deaktiviert (MGY_ACCOUNT_BACKEND=none). Führe `mgy cockpit` auf dem Host aus, um sie wieder zu verbinden.",
+			"L'intégration multi-comptes est désactivée sur la passerelle (MGY_ACCOUNT_BACKEND=none). Exécutez `mgy cockpit` sur l'hôte pour la reconnecter.",
+			"Integrasi multi-akun dinonaktifkan di gateway (MGY_ACCOUNT_BACKEND=none). Jalankan `mgy cockpit` di host untuk menghubungkan kembali.",
+			"การเชื่อมต่อหลายบัญชีถูกปิดใช้งานบนเกตเวย์แล้ว (MGY_ACCOUNT_BACKEND=none) เรียกใช้ `mgy cockpit` บนเครื่องโฮสต์เพื่อเชื่อมต่ออีกครั้ง",
+			"L'integrazione multi-account è disabilitata sul gateway (MGY_ACCOUNT_BACKEND=none). Esegui `mgy cockpit` sull'host per ricollegarla.",
+			"Integracja wielu kont jest wyłączona w bramie (MGY_ACCOUNT_BACKEND=none). Uruchom `mgy cockpit` na hoście, aby ją ponownie połączyć.",
+			"تم تعطيل تكامل الحسابات المتعددة على البوابة (MGY_ACCOUNT_BACKEND=none). شغّل `mgy cockpit` على المضيف لإعادة الربط.",
+			"Інтеграцію кількох облікових записів вимкнено на шлюзі (MGY_ACCOUNT_BACKEND=none). Запустіть `mgy cockpit` на хості, щоб підключити знову.",
+			"שילוב ריבוי החשבונות מושבת בשער (MGY_ACCOUNT_BACKEND=none). הפעל `mgy cockpit` במחשב המארח כדי לחבר מחדש.",
+			"Integrasi berbilang akaun dinyahdayakan pada get laluan (MGY_ACCOUNT_BACKEND=none). Jalankan `mgy cockpit` pada hos untuk menyambung semula.",
+		)
+
 	case errors.Is(err, cockpit.ErrAntigravityStillRunning):
 		return http.StatusConflict, "DESKTOP_STILL_RUNNING", i18n.T20For(
 			uiLang,
