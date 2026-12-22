@@ -1,6 +1,5 @@
-/* --- Antigravity M Pull to Refresh Bar (7-Color Rainbow Phantom Convergence + Plan B Lift-Off) --- */
+/* --- Antigravity M Pull to Refresh Bar (7-Color Rainbow Spring + Elastic Rebound + Plan B Lift-Off) --- */
 :root {
-  --ptr-wave-color: rgba(204, 217, 240, 0.32);
   --ptr-echo-color: rgba(194, 214, 245, 1);
   --ptr-phantom-red: #ff636b;
   --ptr-phantom-orange: #ff9642;
@@ -13,11 +12,10 @@
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
-    --ptr-wave-color: rgba(122, 133, 148, 0.36);
     --ptr-echo-color: rgba(115, 128, 148, 1);
     --ptr-phantom-red: #e6484f;
     --ptr-phantom-orange: #ea7622;
-    --ptr-phantom-yellow: #d99e08;
+    --ptr-phantom-yellow: #d69b06;
     --ptr-phantom-green: #12a86c;
     --ptr-phantom-cyan: #089eb8;
     --ptr-phantom-blue: #257be8;
@@ -26,11 +24,10 @@
 }
 
 :root[data-theme="light"] {
-  --ptr-wave-color: rgba(122, 133, 148, 0.36);
   --ptr-echo-color: rgba(115, 128, 148, 1);
   --ptr-phantom-red: #e6484f;
   --ptr-phantom-orange: #ea7622;
-  --ptr-phantom-yellow: #d99e08;
+  --ptr-phantom-yellow: #d69b06;
   --ptr-phantom-green: #12a86c;
   --ptr-phantom-cyan: #089eb8;
   --ptr-phantom-blue: #257be8;
@@ -56,7 +53,7 @@
 }
 
 .pull-refresh-bar.refreshing {
-  height: 70px;
+  height: 72px;
   opacity: 1;
 }
 
@@ -65,13 +62,6 @@
   width: 100%;
   height: 100%;
   overflow: visible;
-}
-
-.ptr-wave {
-  fill: none;
-  stroke: var(--ptr-wave-color);
-  stroke-width: 1;
-  stroke-linecap: round;
 }
 
 .ptr-echo-path,

@@ -745,6 +745,7 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
         private var navBarBoundsObs: NSKeyValueObservation?
         private var lastMetrics: ListScrollMetrics? = nil
         private var lastPinned: Bool = false
+        private var restingTopInset: CGFloat = 0
         private let recomputeCoalescer = NextFrameCoalescer()
 
         init(
@@ -772,7 +773,7 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
         private func installRefreshControlIfNeeded(on sv: UIScrollView) {
             guard let handler = onPullRefresh else {
                 if let rc = refreshControl {
-                    rc.cancelAndReset()
+                    rc.detachOverlay()
                     if sv.refreshControl === rc {
                         sv.refreshControl = nil
                     }
@@ -791,6 +792,7 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
             if sv.refreshControl !== rc {
                 sv.refreshControl = rc
             }
+            rc.attachOverlay(to: sv)
         }
 
         func scheduleRecomputePinStateIfAttached() {
@@ -864,7 +866,7 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
         func detach() {
             recomputeCoalescer.cancel()
             if let rc = refreshControl {
-                rc.cancelAndReset()
+                rc.detachOverlay()
                 if scrollView?.refreshControl === rc {
                     scrollView?.refreshControl = nil
                 }
@@ -882,6 +884,7 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
             scrollView = nil
             lastMetrics = nil
             lastPinned = false
+            restingTopInset = 0
             workbenchPinState.reset()
         }
 
@@ -894,13 +897,52 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
             let rawY = sv.contentOffset.y
 
             if let rc = refreshControl {
-                let pullDistance: CGFloat
-                if rc.isRefreshing {
-                    pullDistance = max(rc.bounds.height, max(0, minY - rawY))
-                } else {
-                    pullDistance = max(0, minY - rawY)
+                let nav = sv.agy_nearestViewController?.navigationController
+                let isSearchActive = nav?.topViewController?.navigationItem.searchController?.isActive == true
+                let isNotRootTop = (nav != nil) && (nav!.viewControllers.count > 1) && (nav!.topViewController !== sv.agy_nearestViewController)
+                let suppressDisplay = isSearchActive || isNotRootTop
+
+                if !rc.isHoldingRefresh {
+                    restingTopInset = sv.adjustedContentInset.top
                 }
-                rc.updatePullDistance(pullDistance)
+
+                let rawPull = max(0, minY - rawY)
+                let extraInset = rc.isRefreshing ? max(0, sv.adjustedContentInset.top - restingTopInset) : 0
+                let effectivePull = rc.isRefreshing ? max(extraInset + rawPull, rawPull) : rawPull
+
+                let slotFrame: CGRect = {
+                    guard let host = sv.superview else { return .zero }
+                    let navBar = observedNavBar ?? nav?.navigationBar
+                    let slotTop: CGFloat
+                    var largeTitleGap: CGFloat = 0
+                    if let navBar, navBar.window != nil, navBar.bounds.height > 1 {
+                        let contentRowMaxY = navBar.agy_topContentRowMaxY()
+                        slotTop = max(0, navBar.convert(CGPoint(x: 0, y: contentRowMaxY), to: host).y)
+                        if let ltFrame = navBar.agy_visibleLargeTitleContainerFrame(minY: contentRowMaxY) {
+                            let ltTopInHost = navBar.convert(ltFrame, to: host).minY
+                            largeTitleGap = max(0, ltTopInHost - slotTop)
+                        }
+                    } else {
+                        slotTop = sv.safeAreaInsets.top
+                    }
+
+                    let slotH: CGFloat
+                    if rc.isActiveCycle {
+                        slotH = max(effectivePull, largeTitleGap > 24 ? largeTitleGap : 0, 68)
+                    } else if effectivePull > 1.0 {
+                        slotH = max(effectivePull, largeTitleGap)
+                    } else {
+                        slotH = 0
+                    }
+                    return CGRect(x: sv.frame.minX, y: slotTop, width: sv.bounds.width, height: slotH)
+                }()
+
+                rc.updateScrollState(
+                    pullDistance: effectivePull,
+                    slotFrame: slotFrame,
+                    isDragging: sv.isDragging,
+                    suppressDisplay: suppressDisplay
+                )
             }
 
             updateWorkbenchPinState(for: sv, rawY: rawY, minY: minY)

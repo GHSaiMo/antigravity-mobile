@@ -50,15 +50,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 private const val M_ASPECT_RATIO = 1.6370f
-private const val CONVERGE_DURATION_SEC = 0.48f
-private const val MIN_ACTIVE_DURATION_MS = 780L
+private const val BASE_M_HEIGHT_DP = 22.0f
+private const val CONVERGE_DURATION_SEC = 0.56f
+private const val MIN_ACTIVE_DURATION_MS = 840L
 private const val EXIT_DURATION_SEC = 0.36f
 private const val EXIT_HOLD_MS = 295L
 private const val HIDE_FRACTION_THRESHOLD = 0.015f
@@ -71,19 +72,14 @@ private enum class AntigravityPullPhase {
     Completing,
 }
 
-private sealed interface HorizonWaveMode {
-    data object Flat : HorizonWaveMode
-    data class PullBump(val heightPx: Float) : HorizonWaveMode
-    data class Ripple(val ageSec: Float, val amplitudePx: Float) : HorizonWaveMode
-}
-
-private data class RainbowPhantomSpec(
+private data class RainbowSpringCoilSpec(
     val emergeStart: Float,
     val emergeEnd: Float,
-    val maxLiftDp: Float,
+    val coilFrac: Float,
     val scale: Float,
     val strokeWidthDp: Float,
-    val convergeDelay: Float,
+    val pullStiffness: Float,
+    val reboundDelaySec: Float,
     val lightColor: Color,
     val darkColor: Color,
     val lightAlpha: Float,
@@ -91,73 +87,174 @@ private data class RainbowPhantomSpec(
 )
 
 /**
- * 7 feather-light translucent rainbow wireframe layers stacked upward from the main M
- * (Red -> Orange -> Yellow -> Green -> Cyan -> Blue -> Indigo-Violet; Red closest, zero magenta).
+ * 7 whisper-light translucent rainbow wireframe coils stacked upward from the main M
+ * (Red closest -> Orange -> Yellow -> Green -> Cyan -> Blue -> Indigo-Violet topmost; zero magenta).
  */
-private val RAINBOW_PHANTOMS: List<RainbowPhantomSpec> = listOf(
+private val RAINBOW_COILS: List<RainbowSpringCoilSpec> = listOf(
     // 1 (closest): Coral Red
-    RainbowPhantomSpec(
-        emergeStart = 0.14f, emergeEnd = 0.48f, maxLiftDp = 7.5f, scale = 0.97f, strokeWidthDp = 0.95f,
-        convergeDelay = 0.144f,
+    RainbowSpringCoilSpec(
+        emergeStart = 0.08f, emergeEnd = 0.34f, coilFrac = 0.15f, scale = 0.97f, strokeWidthDp = 0.92f,
+        pullStiffness = 290f, reboundDelaySec = 0.072f,
         lightColor = Color(0xFFE6484F), darkColor = Color(0xFFFF636B),
-        lightAlpha = 0.48f, darkAlpha = 0.54f
+        lightAlpha = 0.40f, darkAlpha = 0.44f
     ),
     // 2: Warm Orange
-    RainbowPhantomSpec(
-        emergeStart = 0.22f, emergeEnd = 0.58f, maxLiftDp = 14.5f, scale = 0.93f, strokeWidthDp = 0.90f,
-        convergeDelay = 0.120f,
+    RainbowSpringCoilSpec(
+        emergeStart = 0.14f, emergeEnd = 0.44f, coilFrac = 0.29f, scale = 0.93f, strokeWidthDp = 0.86f,
+        pullStiffness = 265f, reboundDelaySec = 0.060f,
         lightColor = Color(0xFFEA7622), darkColor = Color(0xFFFF9642),
-        lightAlpha = 0.42f, darkAlpha = 0.48f
+        lightAlpha = 0.34f, darkAlpha = 0.38f
     ),
     // 3: Solar Gold Yellow
-    RainbowPhantomSpec(
-        emergeStart = 0.30f, emergeEnd = 0.68f, maxLiftDp = 21.5f, scale = 0.89f, strokeWidthDp = 0.85f,
-        convergeDelay = 0.096f,
-        lightColor = Color(0xFFD99E08), darkColor = Color(0xFFFBD34D),
-        lightAlpha = 0.37f, darkAlpha = 0.42f
+    RainbowSpringCoilSpec(
+        emergeStart = 0.20f, emergeEnd = 0.54f, coilFrac = 0.43f, scale = 0.89f, strokeWidthDp = 0.81f,
+        pullStiffness = 240f, reboundDelaySec = 0.048f,
+        lightColor = Color(0xFFD69B06), darkColor = Color(0xFFFBD34D),
+        lightAlpha = 0.29f, darkAlpha = 0.33f
     ),
     // 4: Emerald Green
-    RainbowPhantomSpec(
-        emergeStart = 0.38f, emergeEnd = 0.78f, maxLiftDp = 28.5f, scale = 0.85f, strokeWidthDp = 0.80f,
-        convergeDelay = 0.072f,
+    RainbowSpringCoilSpec(
+        emergeStart = 0.26f, emergeEnd = 0.64f, coilFrac = 0.57f, scale = 0.85f, strokeWidthDp = 0.76f,
+        pullStiffness = 218f, reboundDelaySec = 0.036f,
         lightColor = Color(0xFF12A86C), darkColor = Color(0xFF2AE096),
-        lightAlpha = 0.32f, darkAlpha = 0.36f
+        lightAlpha = 0.24f, darkAlpha = 0.28f
     ),
     // 5: Teal Cyan
-    RainbowPhantomSpec(
-        emergeStart = 0.46f, emergeEnd = 0.88f, maxLiftDp = 35.0f, scale = 0.81f, strokeWidthDp = 0.75f,
-        convergeDelay = 0.048f,
+    RainbowSpringCoilSpec(
+        emergeStart = 0.32f, emergeEnd = 0.74f, coilFrac = 0.71f, scale = 0.81f, strokeWidthDp = 0.70f,
+        pullStiffness = 198f, reboundDelaySec = 0.024f,
         lightColor = Color(0xFF089EB8), darkColor = Color(0xFF24D4EE),
-        lightAlpha = 0.26f, darkAlpha = 0.30f
+        lightAlpha = 0.20f, darkAlpha = 0.23f
     ),
     // 6: Sky Blue
-    RainbowPhantomSpec(
-        emergeStart = 0.54f, emergeEnd = 0.98f, maxLiftDp = 41.5f, scale = 0.77f, strokeWidthDp = 0.70f,
-        convergeDelay = 0.024f,
+    RainbowSpringCoilSpec(
+        emergeStart = 0.38f, emergeEnd = 0.84f, coilFrac = 0.85f, scale = 0.77f, strokeWidthDp = 0.65f,
+        pullStiffness = 180f, reboundDelaySec = 0.012f,
         lightColor = Color(0xFF257BE8), darkColor = Color(0xFF4CA3FF),
-        lightAlpha = 0.20f, darkAlpha = 0.24f
+        lightAlpha = 0.16f, darkAlpha = 0.19f
     ),
-    // 7 (topmost): Indigo-Violet (restrained cool indigo, zero magenta; dives first on rebound)
-    RainbowPhantomSpec(
-        emergeStart = 0.62f, emergeEnd = 1.08f, maxLiftDp = 47.5f, scale = 0.73f, strokeWidthDp = 0.65f,
-        convergeDelay = 0.000f,
+    // 7 (topmost): Indigo-Violet (restrained cool indigo, zero magenta; recoils first on release)
+    RainbowSpringCoilSpec(
+        emergeStart = 0.44f, emergeEnd = 0.94f, coilFrac = 1.00f, scale = 0.73f, strokeWidthDp = 0.60f,
+        pullStiffness = 164f, reboundDelaySec = 0.000f,
         lightColor = Color(0xFF5B5CE6), darkColor = Color(0xFF8183FA),
-        lightAlpha = 0.15f, darkAlpha = 0.18f
+        lightAlpha = 0.12f, darkAlpha = 0.15f
     ),
 )
 
+private class RainbowSpringPhysicsState {
+    val liftDp = FloatArray(RAINBOW_COILS.size)
+    val velDp = FloatArray(RAINBOW_COILS.size)
+    val active = BooleanArray(RAINBOW_COILS.size)
+    var mainReleaseCenterYDp: Float = 48f
+
+    fun reset() {
+        for (i in liftDp.indices) {
+            liftDp[i] = 0f
+            velDp[i] = 0f
+            active[i] = false
+        }
+    }
+
+    fun stepPull(dt: Float, slotHeightDp: Float, progress: Float) {
+        val mainYDp = computePullMainCenterYDp(slotHeightDp, progress)
+        val targetSpanDp = computePullSpringSpanDp(mainYDp, progress)
+        val substeps = if (dt > 1f / 90f) 2 else 1
+        val subDt = dt / substeps
+        val zeta = 0.58f
+
+        for (i in RAINBOW_COILS.indices) {
+            val spec = RAINBOW_COILS[i]
+            val k = smoothstep(spec.emergeStart, spec.emergeEnd, progress)
+            val target = targetSpanDp * spec.coilFrac * easeOutCubic(k)
+            if (k > 0.01f) active[i] = true
+
+            val damping = 2f * zeta * sqrt(spec.pullStiffness)
+            var x = liftDp[i]
+            var v = velDp[i]
+            repeat(substeps) {
+                val a = spec.pullStiffness * (target - x) - damping * v
+                v += a * subDt
+                x += v * subDt
+            }
+            if (x < -4f) {
+                x = -4f
+                if (v < 0f) v *= -0.3f
+            }
+            liftDp[i] = x
+            velDp[i] = v
+        }
+    }
+
+    fun prepareRebound(slotHeightDp: Float, progress: Float) {
+        val mainYDp = computePullMainCenterYDp(slotHeightDp, progress)
+        mainReleaseCenterYDp = mainYDp
+        val spanDp = computePullSpringSpanDp(mainYDp, progress)
+        for (i in RAINBOW_COILS.indices) {
+            val spec = RAINBOW_COILS[i]
+            val k = smoothstep(spec.emergeStart, spec.emergeEnd, progress)
+            if (!active[i] || liftDp[i] < 1f) {
+                liftDp[i] = spanDp * spec.coilFrac * easeOutCubic(k)
+                velDp[i] = 0f
+            }
+            active[i] = k > 0.01f
+        }
+    }
+
+    fun stepConverge(dt: Float, elapsedSec: Float) {
+        val substeps = if (dt > 1f / 90f) 2 else 1
+        val subDt = dt / substeps
+        val stiffness = 340f
+        val zeta = 0.42f
+        val damping = 2f * zeta * sqrt(stiffness)
+
+        for (i in RAINBOW_COILS.indices) {
+            val spec = RAINBOW_COILS[i]
+            if (!active[i] || elapsedSec < spec.reboundDelaySec) continue
+            var x = liftDp[i]
+            var v = velDp[i]
+            repeat(substeps) {
+                val a = -stiffness * x - damping * v
+                v += a * subDt
+                x += v * subDt
+            }
+            liftDp[i] = x
+            velDp[i] = v
+        }
+    }
+}
+
+private fun computePullMainCenterYDp(slotHeightDp: Float, progress: Float): Float {
+    val reveal = smoothstep(0.05f, 0.30f, progress)
+    val mainScale = lerpF(0.84f, 1.0f, reveal)
+    val mH = BASE_M_HEIGHT_DP * mainScale
+    val bottomMargin = min(14f, slotHeightDp * 0.18f)
+    return max(mH * 0.5f + 4f, slotHeightDp - bottomMargin - mH * 0.5f)
+}
+
+private fun computePullSpringSpanDp(mainCenterYDp: Float, progress: Float): Float {
+    val headroom = max(0f, mainCenterYDp - (BASE_M_HEIGHT_DP * 0.42f + 6f))
+    val rawSpan = headroom * smoothstep(0.05f, 0.88f, progress) * 0.92f
+    return if (rawSpan <= 108f) {
+        rawSpan
+    } else {
+        108f + (1f - exp(-(rawSpan - 108f) / 48f)) * 46f
+    }
+}
+
 /**
- * Custom "Multigravity Rainbow Phantom Convergence" pull-to-refresh container for the home list.
+ * Custom "Multigravity 7-Color Rainbow Spring" pull-to-refresh container for the home list.
  *
  * Pushes list content downward smoothly via GPU [graphicsLayer] translation (zero relayout) and
- * renders the four-stage choreography synced with iOS and Web PWA:
- * 1. Pulling: Elastic horizon crest + steady brand gradient double-arch "M" + 4 rising rainbow
- *    wireframe phantoms (Sky Blue -> Emerald -> Amber-Gold -> Coral Red) symbolizing multi-device nodes.
- * 2. Converging: Horizon rebounds with a damped cosine ripple while all 4 rainbow phantoms cascade
- *    downward and fuse back into the main M with a brief pop, sheen, and single brand contour ring.
- * 3. Refreshing: Unified M hovers weightlessly above a calm flowing wave.
+ * renders the four-stage choreography synced with iOS and Web PWA (zero horizontal wave line):
+ * 1. Pulling: Solid brand "M" rides near the bottom of the open pull gap while 7 feather-light
+ *    translucent rainbow wireframe coils (Red closest -> Indigo-Violet topmost) stretch upward
+ *    like a real damped spring with subtle inertial lag.
+ * 2. Converging: Releasing above threshold fires a staggered top-down underdamped spring recoil
+ *    into the main M with elastic overshoot, squash-and-bounce, sheen, and a brand contour ring.
+ * 3. Refreshing: Unified M floats weightlessly in clean negative space with a gentle contour breath.
  * 4. Completing (Plan B): Diagonal specular sheen sweeps across the M + single delicate echo contour,
- *    then the M lifts weightlessly upward and fades out as the horizon flattens.
+ *    then the M lifts weightlessly upward and dissolves cleanly.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -169,7 +266,7 @@ fun AntigravityPullToRefreshBox(
     topBarHeight: Dp,
     isDark: Boolean,
     modifier: Modifier = Modifier,
-    revealHeight: Dp = 84.dp,
+    revealHeight: Dp = 92.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val context = LocalContext.current
@@ -187,10 +284,10 @@ fun AntigravityPullToRefreshBox(
         }.getOrDefault(false)
     }
 
+    val springPhysics = remember { RainbowSpringPhysicsState() }
     var visualRefreshing by remember { mutableStateOf(isRefreshing) }
     var phase by remember { mutableStateOf(if (isRefreshing) AntigravityPullPhase.Refreshing else AntigravityPullPhase.Idle) }
     var phaseStartNanos by remember { mutableLongStateOf(0L) }
-    var convergeOriginNanos by remember { mutableLongStateOf(0L) }
     var frameNanos by remember { mutableLongStateOf(0L) }
     var convergeStartProgress by remember { mutableFloatStateOf(1f) }
     var wasRefreshing by remember { mutableStateOf(isRefreshing) }
@@ -198,11 +295,30 @@ fun AntigravityPullToRefreshBox(
     var activeStartMs by remember { mutableLongStateOf(0L) }
     var didFireThresholdHaptic by remember { mutableStateOf(false) }
 
+    val revealPx = with(density) { revealHeight.toPx() }
+    val dampedTranslationPx by remember(state, revealPx) {
+        derivedStateOf {
+            val raw = state.distanceFraction.coerceAtLeast(0f)
+            if (raw <= 0.001f) {
+                0f
+            } else {
+                val damped = if (raw <= 1f) {
+                    raw
+                } else {
+                    1f + (1f - exp(-(raw - 1f) * 1.15f)) * 0.85f
+                }
+                revealPx * damped
+            }
+        }
+    }
+
     fun startConvergeCycle() {
         val nowNanos = System.nanoTime()
         activeStartMs = System.currentTimeMillis()
-        convergeStartProgress = state.distanceFraction.coerceIn(0.85f, 1.45f)
-        convergeOriginNanos = nowNanos
+        val p = state.distanceFraction.coerceIn(0.85f, 2.4f)
+        convergeStartProgress = p
+        val slotDp = max(with(density) { dampedTranslationPx.toDp().value }, 72f)
+        springPhysics.prepareRebound(slotHeightDp = slotDp, progress = p)
         phaseStartNanos = nowNanos
         frameNanos = nowNanos
         visualRefreshing = true
@@ -270,31 +386,14 @@ fun AntigravityPullToRefreshBox(
             }
             delay(80L)
             if (!currentIsRefreshing) {
+                springPhysics.reset()
                 phase = AntigravityPullPhase.Idle
                 didFireThresholdHaptic = false
             }
         } else if (state.distanceFraction > 0f && !state.isAnimating) {
             state.snapTo(0f)
+            springPhysics.reset()
             phase = AntigravityPullPhase.Idle
-        }
-    }
-
-    val needsFrameLoop = phase == AntigravityPullPhase.Converging ||
-        phase == AntigravityPullPhase.Refreshing ||
-        phase == AntigravityPullPhase.Completing
-
-    LaunchedEffect(needsFrameLoop, phase) {
-        if (!needsFrameLoop) return@LaunchedEffect
-        while (true) {
-            val now = withFrameNanos { it }
-            frameNanos = now
-            if (phase == AntigravityPullPhase.Converging) {
-                val elapsedSec = ((now - phaseStartNanos).coerceAtLeast(0L)) / 1_000_000_000f
-                if (elapsedSec >= CONVERGE_DURATION_SEC) {
-                    phase = AntigravityPullPhase.Refreshing
-                    phaseStartNanos = now
-                }
-            }
         }
     }
 
@@ -316,19 +415,40 @@ fun AntigravityPullToRefreshBox(
         }
     }
 
-    val revealPx = with(density) { revealHeight.toPx() }
-    val dampedTranslationPx by remember(state, revealPx) {
-        derivedStateOf {
-            val raw = state.distanceFraction.coerceAtLeast(0f)
-            if (raw <= 0.001f) {
-                0f
+    LaunchedEffect(effectivePhase, reduceMotion) {
+        if (effectivePhase == AntigravityPullPhase.Idle) {
+            springPhysics.reset()
+            return@LaunchedEffect
+        }
+        if (reduceMotion && effectivePhase == AntigravityPullPhase.Pulling) return@LaunchedEffect
+
+        var prevNanos = 0L
+        while (true) {
+            val now = withFrameNanos { it }
+            val dt = if (prevNanos == 0L) {
+                1f / 60f
             } else {
-                val damped = if (raw <= 1f) {
-                    raw
-                } else {
-                    1f + (1f - exp(-(raw - 1f) * 1.45f)) * 0.45f
+                ((now - prevNanos) / 1_000_000_000f).coerceIn(1f / 240f, 1f / 30f)
+            }
+            prevNanos = now
+            frameNanos = now
+
+            when (effectivePhase) {
+                AntigravityPullPhase.Pulling -> {
+                    val slotDp = with(density) { dampedTranslationPx.toDp().value }
+                    val prog = state.distanceFraction.coerceIn(0f, 2.6f)
+                    springPhysics.stepPull(dt = dt, slotHeightDp = slotDp, progress = prog)
                 }
-                revealPx * damped
+                AntigravityPullPhase.Converging -> {
+                    val elapsedSec = ((now - phaseStartNanos).coerceAtLeast(0L)) / 1_000_000_000f
+                    springPhysics.stepConverge(dt = dt, elapsedSec = elapsedSec)
+                    if (elapsedSec >= CONVERGE_DURATION_SEC) {
+                        springPhysics.reset()
+                        phase = AntigravityPullPhase.Refreshing
+                        phaseStartNanos = now
+                    }
+                }
+                else -> Unit
             }
         }
     }
@@ -352,9 +472,9 @@ fun AntigravityPullToRefreshBox(
                     AntigravityPullRefreshCanvas(
                         phase = effectivePhase,
                         pullFraction = state.distanceFraction,
-                        convergeStartProgress = convergeStartProgress,
+                        springPhysics = springPhysics,
+                        frameTick = frameNanos,
                         phaseElapsedSec = ((frameNanos - phaseStartNanos).coerceAtLeast(0L)) / 1_000_000_000f,
-                        totalRippleAgeSec = ((frameNanos - convergeOriginNanos).coerceAtLeast(0L)) / 1_000_000_000f,
                         isDark = isDark,
                         reduceMotion = reduceMotion,
                         modifier = Modifier
@@ -382,26 +502,28 @@ fun AntigravityPullToRefreshBox(
 private fun AntigravityPullRefreshCanvas(
     phase: AntigravityPullPhase,
     pullFraction: Float,
-    convergeStartProgress: Float,
+    springPhysics: RainbowSpringPhysicsState,
+    frameTick: Long,
     phaseElapsedSec: Float,
-    totalRippleAgeSec: Float,
     isDark: Boolean,
     reduceMotion: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val wavePath = remember { Path() }
     val mPath = remember { Path() }
     val echoPath = remember { Path() }
     val layerPaint = remember { Paint() }
 
     Canvas(modifier = modifier) {
+        @Suppress("UNUSED_EXPRESSION")
+        frameTick // Observe frame invalidation for live spring physics redraws
         val w = size.width
         val h = size.height
         if (w < 10f || h < 4f) return@Canvas
 
+        val dpPx = 1.dp.toPx()
+        val hDp = h / dpPx
         val centerX = w * 0.5f
-        val horizonY = h - 6.dp.toPx()
-        val baseH = 21.5.dp.toPx()
+        val baseH = BASE_M_HEIGHT_DP * dpPx
         val baseW = baseH * M_ASPECT_RATIO
 
         if (reduceMotion) {
@@ -430,43 +552,35 @@ private fun AntigravityPullRefreshCanvas(
             AntigravityPullPhase.Idle -> return@Canvas
 
             AntigravityPullPhase.Pulling -> {
-                val p = pullFraction.coerceIn(0f, 1.55f)
-                val waveAlpha = (p * 1.45f).coerceIn(0f, 1f) * (if (isDark) 0.32f else 0.36f)
-                val bumpH = smoothstep(0.06f, 1.0f, p) * min(11.5.dp.toPx(), h * 0.18f)
-
-                if (waveAlpha > 0.005f) {
-                    drawHorizonWave(
-                        path = wavePath, width = w, centerX = centerX, horizonY = horizonY,
-                        mode = HorizonWaveMode.PullBump(bumpH), alpha = waveAlpha, isDark = isDark
-                    )
-                }
-
-                val reveal = smoothstep(0.08f, 0.38f, p)
+                val p = pullFraction.coerceIn(0f, 2.6f)
+                val reveal = smoothstep(0.05f, 0.30f, p)
                 val mainScale = lerpF(0.84f, 1.0f, reveal)
-                val mainAlpha = smoothstep(0.08f, 0.30f, p)
-                val crestY = horizonY - bumpH
-                val rawMainY = crestY - (baseH * mainScale) * 0.56f - 2.dp.toPx()
-                val mainCenterY = max((baseH * mainScale) * 0.5f + 3.dp.toPx(), rawMainY)
+                val mainAlpha = smoothstep(0.05f, 0.24f, p)
+                val mainCenterY = computePullMainCenterYDp(hDp, p) * dpPx
 
-                val availableHeadroom = max(0f, mainCenterY - 7.dp.toPx())
-                val liftScale = min(1f, availableHeadroom / 48.dp.toPx())
-                for (i in RAINBOW_PHANTOMS.lastIndex downTo 0) {
-                    val spec = RAINBOW_PHANTOMS[i]
+                val armedBoost = if (p >= 1f) 1.06f else 1f
+                for (i in RAINBOW_COILS.lastIndex downTo 0) {
+                    val spec = RAINBOW_COILS[i]
                     val k = smoothstep(spec.emergeStart, spec.emergeEnd, p)
-                    if (k <= 0.01f) continue
-                    val lift = spec.maxLiftDp.dp.toPx() * liftScale * easeOutCubic(k)
-                    val py = mainCenterY - lift
-                    if (py <= 5.dp.toPx()) continue
-                    val s = lerpF(0.98f, spec.scale, easeOutCubic(k))
+                    val liftDp = springPhysics.liftDp[i]
+                    if ((k <= 0.01f && abs(liftDp) <= 0.8f) || liftDp <= -4f) continue
+                    val py = mainCenterY - liftDp * dpPx
+                    if (py <= 4f * dpPx || py >= h - 2f * dpPx) continue
+
+                    val stretchRatio = ((liftDp - spec.coilFrac * 42f) / 95f).coerceIn(0f, 1f)
+                    val s = lerpF(0.98f, spec.scale, easeOutCubic(max(k, (liftDp / 40f).coerceIn(0f, 1f))))
+                    val sx = s * (1f - stretchRatio * 0.045f)
+                    val sy = s * (1f + stretchRatio * 0.055f)
                     val c = if (isDark) spec.darkColor else spec.lightColor
-                    val maxA = if (isDark) spec.darkAlpha else spec.lightAlpha
+                    val maxA = (if (isDark) spec.darkAlpha else spec.lightAlpha) * armedBoost
+                    val alpha = (max(k, (liftDp / 18f).coerceIn(0f, 1f)) * maxA).coerceIn(0f, 0.56f)
                     drawColoredOutline(
                         path = echoPath,
                         center = Offset(centerX, py),
-                        width = baseW * s,
-                        height = baseH * s,
-                        color = c.copy(alpha = (k * maxA).coerceIn(0f, 1f)),
-                        strokeWidthPx = spec.strokeWidthDp.dp.toPx()
+                        width = baseW * sx,
+                        height = baseH * sy,
+                        color = c.copy(alpha = alpha),
+                        strokeWidthPx = spec.strokeWidthDp * dpPx
                     )
                 }
 
@@ -487,69 +601,66 @@ private fun AntigravityPullRefreshCanvas(
                 val elapsed = phaseElapsedSec.coerceAtLeast(0f)
                 val t = (elapsed / CONVERGE_DURATION_SEC).coerceIn(0f, 1f)
 
-                val waveAlpha = if (isDark) 0.32f else 0.36f
-                drawHorizonWave(
-                    path = wavePath, width = w, centerX = centerX, horizonY = horizonY,
-                    mode = HorizonWaveMode.Ripple(elapsed, 4.6.dp.toPx() * exp(-elapsed * 2.0f)),
-                    alpha = waveAlpha, isDark = isDark
-                )
+                val settleMainY = h * 0.50f
+                val startMainY = (springPhysics.mainReleaseCenterYDp * dpPx)
+                    .coerceIn(baseH * 0.5f + 4f * dpPx, max(baseH * 0.5f + 4f * dpPx, h - baseH * 0.5f - 6f * dpPx))
+                val baseMainY = lerpF(startMainY, settleMainY, easeOutCubic((t / 0.55f).coerceIn(0f, 1f)))
 
-                val startMainY = horizonY - 22.dp.toPx()
-                val settleMainY = horizonY * 0.50f
-                val baseMainY = lerpF(startMainY, settleMainY, easeOutCubic((t / 0.72f).coerceIn(0f, 1f)))
+                val impactT = ((t - 0.18f) / 0.68f).coerceIn(0f, 1f)
+                val bounceWave = sin(impactT * 2.5f * PI.toFloat()) * exp(-impactT * 3.2f)
+                val mainScaleX = 1f + bounceWave * 0.115f
+                val mainScaleY = 1f - bounceWave * 0.095f
+                val mainCenterY = baseMainY + bounceWave * 4.0f * dpPx
 
-                val mergeImpulse = ((t - 0.50f) / 0.42f).coerceIn(0f, 1f)
-                val popWave = sin(mergeImpulse * PI.toFloat()) * exp(-mergeImpulse * 1.1f)
-                val mainScale = 1f + popWave * 0.095f
-                val mainCenterY = baseMainY + popWave * 1.8.dp.toPx()
+                for (i in RAINBOW_COILS.lastIndex downTo 0) {
+                    val spec = RAINBOW_COILS[i]
+                    if (!springPhysics.active[i]) continue
+                    val localElapsed = max(0f, elapsed - spec.reboundDelaySec)
+                    val localT = (localElapsed / (CONVERGE_DURATION_SEC - spec.reboundDelaySec)).coerceIn(0f, 1f)
+                    if (localT >= 0.96f) continue
 
-                val availableHeadroom = max(14.dp.toPx(), mainCenterY - 6.dp.toPx())
-                val liftScale = min(1f, availableHeadroom / 48.dp.toPx())
-                for (i in RAINBOW_PHANTOMS.lastIndex downTo 0) {
-                    val spec = RAINBOW_PHANTOMS[i]
-                    val startK = smoothstep(spec.emergeStart, spec.emergeEnd, convergeStartProgress)
-                    if (startK <= 0.01f) continue
-                    val localT = ((t - spec.convergeDelay) / 0.50f).coerceIn(0f, 1f)
-                    if (localT >= 0.99f) continue
-                    val dive = localT * localT * localT
-                    val remaining = (1f - dive) * startK
-                    val py = mainCenterY - spec.maxLiftDp.dp.toPx() * liftScale * remaining
-                    val s = lerpF(spec.scale, 1.0f, dive)
+                    val liftDp = springPhysics.liftDp[i]
+                    val py = mainCenterY - liftDp * dpPx
+                    val proximity = (abs(liftDp) / max(18f, spec.coilFrac * 70f)).coerceIn(0f, 1f)
+                    val s = lerpF(1f, spec.scale, proximity)
                     val c = if (isDark) spec.darkColor else spec.lightColor
                     val maxA = if (isDark) spec.darkAlpha else spec.lightAlpha
-                    val boost = 1f + sin(localT * PI.toFloat()) * 0.22f
-                    val fade = 1f - smoothstep(0.74f, 1.0f, localT)
+                    val boost = 1f + sin((localT / 0.55f).coerceIn(0f, 1f) * PI.toFloat()) * 0.16f
+                    val fade = 1f - smoothstep(0.52f, 0.94f, localT)
+                    val alpha = (maxA * boost * fade).coerceIn(0f, 0.56f)
+                    if (alpha <= 0.01f) continue
+
                     drawColoredOutline(
                         path = echoPath,
                         center = Offset(centerX, py),
                         width = baseW * s,
                         height = baseH * s,
-                        color = c.copy(alpha = (maxA * startK * boost * fade).coerceIn(0f, 0.72f)),
-                        strokeWidthPx = spec.strokeWidthDp.dp.toPx()
+                        color = c.copy(alpha = alpha),
+                        strokeWidthPx = spec.strokeWidthDp * dpPx
                     )
                 }
 
-                val ringU = ((t - 0.50f) / 0.48f).coerceIn(0f, 1f)
+                val ringU = ((t - 0.26f) / 0.56f).coerceIn(0f, 1f)
                 if (ringU > 0.01f && ringU < 0.99f) {
                     val grow = easeOutCubic(ringU)
                     val fade = sin(ringU * PI.toFloat()) * (1f - ringU * 0.30f)
                     drawBrandGradientOutline(
                         path = echoPath,
                         center = Offset(centerX, mainCenterY),
-                        width = baseW * (1.03f + grow * 0.44f),
-                        height = baseH * (1.03f + grow * 0.42f),
-                        alpha = fade * (if (isDark) 0.64f else 0.56f),
-                        strokeWidthPx = 1.45.dp.toPx()
+                        width = baseW * (1.03f + grow * 0.46f),
+                        height = baseH * (1.03f + grow * 0.44f),
+                        alpha = fade * (if (isDark) 0.64f else 0.58f),
+                        strokeWidthPx = 1.45f * dpPx
                     )
                 }
 
-                val mergeSheen = if (t > 0.52f && t < 0.92f) ((t - 0.52f) / 0.40f).coerceIn(0f, 1f) else null
+                val mergeSheen = if (t > 0.28f && t < 0.72f) ((t - 0.28f) / 0.44f).coerceIn(0f, 1f) else null
                 drawBrandM(
                     mPath = mPath,
                     layerPaint = layerPaint,
                     center = Offset(centerX, mainCenterY),
-                    width = baseW * mainScale,
-                    height = baseH * mainScale,
+                    width = baseW * mainScaleX,
+                    height = baseH * mainScaleY,
                     alpha = 1f,
                     shimmerProgress = mergeSheen
                 )
@@ -557,20 +668,12 @@ private fun AntigravityPullRefreshCanvas(
 
             AntigravityPullPhase.Refreshing -> {
                 val hoverAge = phaseElapsedSec.coerceAtLeast(0f)
-                val baseCenterY = horizonY * 0.50f
+                val baseCenterY = h * 0.50f
                 val floatWave = sin(hoverAge * 3.6f)
                 val breathWave = sin(hoverAge * 3.6f - 0.75f)
-                val sx = 1f + breathWave * 0.025f
+                val sx = 1f + breathWave * 0.026f
                 val sy = 1f + breathWave * 0.028f
-                val mCenterY = baseCenterY + floatWave * 2.2.dp.toPx()
-
-                val waveAlpha = if (isDark) 0.28f else 0.31f
-                val residualAmp = (2.0f + 1.8f * exp(-hoverAge * 1.6f)).dp.toPx()
-                drawHorizonWave(
-                    path = wavePath, width = w, centerX = centerX, horizonY = horizonY,
-                    mode = HorizonWaveMode.Ripple(totalRippleAgeSec, residualAmp),
-                    alpha = waveAlpha, isDark = isDark
-                )
+                val mCenterY = baseCenterY + floatWave * 2.4f * dpPx
 
                 val cycle = (hoverAge % 1.35f) / 1.35f
                 if (cycle < 0.72f) {
@@ -584,7 +687,7 @@ private fun AntigravityPullRefreshCanvas(
                         width = baseW * (1.04f + grow * 0.38f),
                         height = baseH * (1.04f + grow * 0.36f),
                         color = nc.copy(alpha = (fade * (if (isDark) 0.26f else 0.22f)).coerceIn(0f, 1f)),
-                        strokeWidthPx = 1.15.dp.toPx()
+                        strokeWidthPx = 1.15f * dpPx
                     )
                 }
 
@@ -600,10 +703,10 @@ private fun AntigravityPullRefreshCanvas(
             }
 
             AntigravityPullPhase.Completing -> {
-                // Stage 4: Plan B — Prism Shimmer + Weightless Lift-Off
+                // Stage 4: Plan B — Prism Shimmer + Weightless Lift-Off (zero wave)
                 val elapsed = phaseElapsedSec.coerceAtLeast(0f)
                 val t = (elapsed / EXIT_DURATION_SEC).coerceIn(0f, 1f)
-                val baseCenterY = horizonY * 0.50f
+                val baseCenterY = h * 0.50f
 
                 val shimmerU = (t / 0.54f).coerceIn(0f, 1f)
                 val pop = sin((t / 0.50f).coerceIn(0f, 1f) * PI.toFloat())
@@ -611,17 +714,8 @@ private fun AntigravityPullRefreshCanvas(
 
                 val sx = 1f + pop * 0.075f - lift * 0.14f
                 val sy = 1f + pop * 0.075f - lift * 0.10f
-                val mCenterY = baseCenterY - pop * 2.5.dp.toPx() - lift * 18.dp.toPx()
+                val mCenterY = baseCenterY - pop * 2.5f * dpPx - lift * 18f * dpPx
                 val mAlpha = 1f - smoothstep(0.56f, 0.98f, t)
-
-                val waveAlpha = (1f - smoothstep(0.26f, 0.92f, t)) * (if (isDark) 0.28f else 0.31f)
-                if (waveAlpha > 0.005f) {
-                    drawHorizonWave(
-                        path = wavePath, width = w, centerX = centerX, horizonY = horizonY,
-                        mode = HorizonWaveMode.Ripple(totalRippleAgeSec, 2.0.dp.toPx() * (1f - t)),
-                        alpha = waveAlpha, isDark = isDark
-                    )
-                }
 
                 val eu = ((t - 0.08f) / 0.78f).coerceIn(0f, 1f)
                 if (eu > 0f && eu < 1f) {
@@ -634,7 +728,7 @@ private fun AntigravityPullRefreshCanvas(
                         width = baseW * (1.05f + grow * 0.42f),
                         height = baseH * (1.05f + grow * 0.40f),
                         color = nc.copy(alpha = (fade * (if (isDark) 0.44f else 0.38f)).coerceIn(0f, 1f)),
-                        strokeWidthPx = 1.35.dp.toPx()
+                        strokeWidthPx = 1.35f * dpPx
                     )
                 }
 
@@ -652,54 +746,6 @@ private fun AntigravityPullRefreshCanvas(
             }
         }
     }
-}
-
-private fun DrawScope.drawHorizonWave(
-    path: Path,
-    width: Float,
-    centerX: Float,
-    horizonY: Float,
-    mode: HorizonWaveMode,
-    alpha: Float,
-    isDark: Boolean,
-) {
-    path.reset()
-    val steps = 72
-    val sigma = max(46.dp.toPx(), width * 0.165f)
-    val spatialNorm = max(120.dp.toPx(), width * 0.42f)
-    val dpPx = 1.dp.toPx()
-
-    for (i in 0..steps) {
-        val t = i.toFloat() / steps.toFloat()
-        val x = t * width
-        val dx = x - centerX
-        val yOffset = when (mode) {
-            HorizonWaveMode.Flat -> 0f
-            is HorizonWaveMode.PullBump -> {
-                val g = exp(-(dx * dx) / (2f * sigma * sigma))
-                -mode.heightPx * g
-            }
-            is HorizonWaveMode.Ripple -> {
-                val dist = abs(dx)
-                val decay = exp(-dist / spatialNorm)
-                val phaseVal = (dist / dpPx) * 0.048f - mode.ageSec * 11.5f
-                mode.amplitudePx * cos(phaseVal) * decay
-            }
-        }
-        val y = horizonY + yOffset
-        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-    }
-
-    val color = if (isDark) {
-        Color(0.80f, 0.85f, 0.94f, alpha)
-    } else {
-        Color(0.48f, 0.52f, 0.58f, alpha)
-    }
-    drawPath(
-        path = path,
-        color = color,
-        style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round)
-    )
 }
 
 private fun DrawScope.drawColoredOutline(
