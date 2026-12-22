@@ -259,7 +259,7 @@ public final class DiagnosticLogStore: @unchecked Sendable {
         pattern: "(?i)([?&](?:token|auth_token|access_token|refresh_token|device_token|relay_token|session_token|code|pk|secret|key|api_key|apikey|auth|csrf|sig|signature|x-amz-signature|x-amz-credential|x-amz-security-token)=)([^&\\s\"']+)"
     )
     private nonisolated static let sensitiveKVRegex = try? NSRegularExpression(
-        pattern: "(?i)([\"']?\\b(?:[a-z0-9_\\-]*[_\\-](?:token|secret|key)|token|csrf|secret|password|passwd|apikey|jwt|sig|signature|x-auth-token|x-admin-token|x-antigravity-token|x-device-token|x-api-key|x-codeium-csrf-token|x-amz-signature|pk|pair_code|pairing_code)\\b[\"']?\\s*[:=]\\s*[\"']?)([^\\s\"&,;'\\]\\}]+)"
+        pattern: "(?i)([\"']?\\b(?:[a-z0-9_\\-]*[_\\-](?:token|secret|key)|token|csrf|secret|password|passwd|apikey|jwt|sig|signature|cf-access-client-id|x-auth-token|x-admin-token|x-antigravity-token|x-device-token|x-api-key|x-codeium-csrf-token|x-amz-signature|pk|pair_code|pairing_code)\\b[\"']?\\s*[:=]\\s*[\"']?)([^\\s\"&,;'\\]\\}]+)"
     )
     private nonisolated static let cliTokenFlagRegex = try? NSRegularExpression(
         pattern: "(?i)(--[a-z0-9_\\-]*(?:token|secret|key|password|passwd|auth|csrf)[a-z0-9_\\-]*(?:\\s*=\\s*|\\s+)[\"']?)([^\\s\"'&;]+)"
@@ -1214,7 +1214,7 @@ public final class DiagnosticLogStore: @unchecked Sendable {
             guard let self, let docsDir = self.documentsDiagnosticsDir() else { return }
             let md = self.buildOfflineLocalMarkdownSnapshot()
             let target = docsDir.appendingPathComponent("latest-diagnostic.md")
-            try? md.write(to: target, atomically: true, encoding: .utf8)
+            try? Data(md.utf8).write(to: target, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
     }
 
@@ -1496,11 +1496,12 @@ public final class DiagnosticLogStore: @unchecked Sendable {
             }
         }
         let tempFileURL = exportDir.appendingPathComponent(fileName)
-        try? built.markdown.write(to: tempFileURL, atomically: true, encoding: .utf8)
+        let mdData = Data(built.markdown.utf8)
+        try? mdData.write(to: tempFileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
 
         if let docsDir = documentsDiagnosticsDir() {
             let mirrorURL = docsDir.appendingPathComponent("latest-diagnostic.md")
-            try? built.markdown.write(to: mirrorURL, atomically: true, encoding: .utf8)
+            try? mdData.write(to: mirrorURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
 
         return FieldLogExportResult(

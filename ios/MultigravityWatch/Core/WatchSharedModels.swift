@@ -581,7 +581,7 @@ nonisolated public final class WatchSharedStore: Sendable {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent(WatchConstants.companionStateFileName)
         if let data = try? JSONEncoder().encode(state) {
-            try? data.write(to: url, options: .atomic)
+            try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
     }
 
@@ -604,7 +604,7 @@ nonisolated public final class WatchSharedStore: Sendable {
         let url = dir.appendingPathComponent(WatchConstants.profilesFileName)
         let env = ProfileEnvelope(activeProfileId: activeId, profiles: profiles)
         if let data = try? JSONEncoder().encode(env) {
-            try? data.write(to: url, options: .atomic)
+            try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
     }
 
@@ -624,7 +624,7 @@ nonisolated public final class WatchSharedStore: Sendable {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             let url = dir.appendingPathComponent(WatchConstants.snapshotFileName)
             if let data = try? JSONEncoder().encode(snapshot) {
-                try? data.write(to: url, options: .atomic)
+                try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             }
         }
         ioLock.unlock()
@@ -652,6 +652,26 @@ nonisolated public final class WatchSharedStore: Sendable {
             kSecAttrService as String: WatchConstants.sharedKeychainService,
             kSecAttrAccount as String: account
         ]
+        let attributesToUpdate: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        ]
+        let updateStatus = SecItemUpdate(baseQuery as CFDictionary, attributesToUpdate as CFDictionary)
+        if updateStatus == errSecSuccess {
+            return true
+        }
+        if updateStatus == errSecItemNotFound {
+            var addQuery = baseQuery
+            addQuery[kSecValueData as String] = data
+            addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            return SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess
+        }
+        // Preserve existing credentials on transient lock/interaction errors instead of deleting them.
+        if updateStatus == errSecInteractionNotAllowed
+            || updateStatus == errSecAuthFailed
+            || updateStatus == errSecUserCanceled {
+            return false
+        }
         SecItemDelete(baseQuery as CFDictionary)
         var addQuery = baseQuery
         addQuery[kSecValueData as String] = data

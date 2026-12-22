@@ -1143,7 +1143,7 @@ struct BigBangCollectionViewRepresentable: UIViewRepresentable {
         private var sweepAnchorIndex: Int?
         private var lastSweepEndIndex: Int?
         private var lastDragViewportPoint: CGPoint = .zero
-        private var autoScrollLink: CADisplayLink?
+        private nonisolated(unsafe) var autoScrollLink: CADisplayLink?
         private let selectionHaptic = UISelectionFeedbackGenerator()
         private let impactHaptic = UIImpactFeedbackGenerator(style: .light)
 
@@ -1280,9 +1280,28 @@ struct BigBangCollectionViewRepresentable: UIViewRepresentable {
             }
         }
 
+        private final class WeakDisplayLinkProxy: NSObject {
+            weak var owner: Coordinator?
+            init(_ owner: Coordinator) { self.owner = owner }
+            @objc func step(_ link: CADisplayLink) {
+                if let owner {
+                    MainActor.assumeIsolated {
+                        owner.stepAutoScroll()
+                    }
+                } else {
+                    link.invalidate()
+                }
+            }
+        }
+
+        deinit {
+            autoScrollLink?.invalidate()
+        }
+
         private func startAutoScrollIfNeeded() {
             guard autoScrollLink == nil else { return }
-            let link = CADisplayLink(target: self, selector: #selector(stepAutoScroll))
+            let proxy = WeakDisplayLinkProxy(self)
+            let link = CADisplayLink(target: proxy, selector: #selector(WeakDisplayLinkProxy.step(_:)))
             link.add(to: .main, forMode: .common)
             autoScrollLink = link
         }

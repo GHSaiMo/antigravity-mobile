@@ -228,6 +228,8 @@ public final class RoamingDraftSyncManager: ObservableObject {
     }
 
     public func switchStorageNamespace(_ namespace: String) {
+        persistTask?.cancel()
+        persistTask = nil
         for task in debounceTasksByScope.values { task.cancel() }
         debounceTasksByScope.removeAll()
         pullTask?.cancel()
@@ -269,6 +271,8 @@ public final class RoamingDraftSyncManager: ObservableObject {
     public func clearStorage(forNamespace namespace: String) {
         if storageNamespace == namespace {
             switchStorageNamespace(namespace)
+            persistTask?.cancel()
+            persistTask = nil
             stateHydrationTask?.cancel()
             stateHydrationTask = nil
             stateLoadGeneration &+= 1
@@ -292,6 +296,8 @@ public final class RoamingDraftSyncManager: ObservableObject {
 
     public func clearAllStorage() {
         switchStorageNamespace("")
+        persistTask?.cancel()
+        persistTask = nil
         stateHydrationTask?.cancel()
         stateHydrationTask = nil
         stateLoadGeneration &+= 1

@@ -30,7 +30,11 @@ public final class WatchAppDelegate: NSObject, WKApplicationDelegate {
         if action == "dismiss_approval", !cascadeId.isEmpty {
             UNUserNotificationCenter.current().getDeliveredNotifications { delivered in
                 let toRemove = delivered
-                    .filter { (($0.request.content.userInfo["cascadeId"] as? String) ?? "") == cascadeId }
+                    .filter {
+                        let deliveredInfo = $0.request.content.userInfo
+                        let cid = (deliveredInfo["cascadeId"] as? String) ?? (deliveredInfo["cascade_id"] as? String) ?? ""
+                        return cid == cascadeId
+                    }
                     .map(\.request.identifier)
                 if !toRemove.isEmpty {
                     UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: toRemove)
@@ -133,6 +137,16 @@ extension WatchPushManager: UNUserNotificationCenterDelegate {
     ) {
         let info = response.notification.request.content.userInfo
         let cascadeId = (info["cascadeId"] as? String) ?? (info["cascade_id"] as? String) ?? ""
+        let expectedStepIndex: Int? = {
+            for key in ["stepIndex", "step_index", "expectedStepIndex"] {
+                if let n = info[key] as? Int { return n }
+                if let num = info[key] as? NSNumber { return num.intValue }
+                if let s = info[key] as? String, let parsed = Int(s.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                    return parsed
+                }
+            }
+            return nil
+        }()
         let category = response.notification.request.content.categoryIdentifier
         let actionId = response.actionIdentifier
         let replyText = (response as? UNTextInputNotificationResponse)?.userText
@@ -141,9 +155,22 @@ extension WatchPushManager: UNUserNotificationCenterDelegate {
             if !cascadeId.isEmpty {
                 switch actionId {
                 case Self.actionApproveId:
-                    _ = await WatchAppModel.shared.submitApproval(cascadeId: cascadeId, allow: true)
+                    let ok = await WatchAppModel.shared.submitApproval(
+                        cascadeId: cascadeId,
+                        allow: true,
+                        expectedStepIndex: expectedStepIndex,
+                        fromNotificationBanner: true
+                    )
+                    if !ok {
+                        WatchAppModel.shared.routeFromNotification(cascadeId: cascadeId, category: category)
+                    }
                 case Self.actionDenyId:
-                    _ = await WatchAppModel.shared.submitApproval(cascadeId: cascadeId, allow: false)
+                    _ = await WatchAppModel.shared.submitApproval(
+                        cascadeId: cascadeId,
+                        allow: false,
+                        expectedStepIndex: expectedStepIndex,
+                        fromNotificationBanner: true
+                    )
                 case Self.actionReplyId, Self.actionReplyQuestionId:
                     if let text = replyText, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         _ = await WatchAppModel.shared.sendQuickReply(cascadeId: cascadeId, text: text)

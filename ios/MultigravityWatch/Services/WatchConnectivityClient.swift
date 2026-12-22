@@ -105,7 +105,47 @@ public final class WatchConnectivityClient: NSObject {
 
     // MARK: - Watch -> iPhone Companion RPC & Blind Ciphertext Pair Proxy
 
-    private nonisolated static func sendRawMessage(_ payload: [String: Any]) async throws -> [String: Any] {
+    private final class PendingMessageBox: @unchecked Sendable {
+        private struct State {
+            var continuation: CheckedContinuation<[String: Any], Error>?
+            var earlyResult: Result<[String: Any], Error>?
+            var finished = false
+        }
+
+        private let lock = OSAllocatedUnfairLock(initialState: State())
+
+        func attach(_ continuation: CheckedContinuation<[String: Any], Error>) {
+            let immediate: Result<[String: Any], Error>? = lock.withLock { st in
+                if st.finished {
+                    return st.earlyResult ?? .failure(CancellationError())
+                }
+                st.continuation = continuation
+                return nil
+            }
+            if let immediate {
+                continuation.resume(with: immediate)
+            }
+        }
+
+        func finish(_ result: Result<[String: Any], Error>) {
+            let cont: CheckedContinuation<[String: Any], Error>? = lock.withLock { st in
+                if st.finished { return nil }
+                st.finished = true
+                let c = st.continuation
+                st.continuation = nil
+                if c == nil {
+                    st.earlyResult = result
+                }
+                return c
+            }
+            cont?.resume(with: result)
+        }
+    }
+
+    private nonisolated static func sendRawMessage(
+        _ payload: [String: Any],
+        timeoutSeconds: TimeInterval = 20.0
+    ) async throws -> [String: Any] {
         guard WCSession.isSupported() else {
             throw WatchCompanionBridgeError.unsupported
         }
@@ -114,23 +154,22 @@ public final class WatchConnectivityClient: NSObject {
             throw WatchCompanionBridgeError.phoneUnreachable
         }
         nonisolated(unsafe) let sendPayload = payload
-        return try await withCheckedThrowingContinuation { continuation in
-            let resumed = OSAllocatedUnfairLock(initialState: false)
-            func finish(_ result: Result<[String: Any], Error>) {
-                let shouldResume = resumed.withLock { done -> Bool in
-                    if done { return false }
-                    done = true
-                    return true
+        let box = PendingMessageBox()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                box.attach(continuation)
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeoutSeconds) {
+                    box.finish(.failure(URLError(.timedOut)))
                 }
-                guard shouldResume else { return }
-                continuation.resume(with: result)
+                session.sendMessage(sendPayload, replyHandler: { reply in
+                    nonisolated(unsafe) let copy = reply
+                    box.finish(.success(copy))
+                }, errorHandler: { error in
+                    box.finish(.failure(error))
+                })
             }
-            session.sendMessage(sendPayload, replyHandler: { reply in
-                nonisolated(unsafe) let copy = reply
-                finish(.success(copy))
-            }, errorHandler: { error in
-                finish(.failure(error))
-            })
+        } onCancel: {
+            box.finish(.failure(CancellationError()))
         }
     }
 
@@ -164,6 +203,7 @@ public final class WatchConnectivityClient: NSObject {
         candidateURLs: [String],
         e2eePubKey: String,
         envelopeData: Data,
+        cfAccessOrigin: String? = nil,
         cfAccessClientId: String?,
         cfAccessClientSecret: String?
     ) async throws -> (httpStatus: Int, usedURL: String, responseData: Data) {
@@ -173,10 +213,15 @@ public final class WatchConnectivityClient: NSObject {
             "e2eePubKey": e2eePubKey,
             "envelopeData": envelopeData
         ]
-        if let cfId = cfAccessClientId, !cfId.isEmpty { payload["cfAccessClientId"] = cfId }
-        if let cfSec = cfAccessClientSecret, !cfSec.isEmpty { payload["cfAccessClientSecret"] = cfSec }
+        if let cfOrigin = cfAccessOrigin, !cfOrigin.isEmpty,
+           let cfId = cfAccessClientId, !cfId.isEmpty,
+           let cfSec = cfAccessClientSecret, !cfSec.isEmpty {
+            payload["cfAccessOrigin"] = cfOrigin
+            payload["cfAccessClientId"] = cfId
+            payload["cfAccessClientSecret"] = cfSec
+        }
 
-        let reply = try await Self.sendRawMessage(payload)
+        let reply = try await Self.sendRawMessage(payload, timeoutSeconds: 25.0)
         let status = (reply["status"] as? String) ?? ""
         guard status == "ok",
               let httpStatus = (reply["httpStatus"] as? Int) ?? (reply["httpStatus"] as? NSNumber)?.intValue,

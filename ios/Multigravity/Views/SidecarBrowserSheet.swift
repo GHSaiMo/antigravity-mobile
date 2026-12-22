@@ -418,15 +418,27 @@ extension SidecarBrowserController: WKNavigationDelegate, WKUIDelegate {
             return
         }
         let scheme = url.scheme?.lowercased() ?? ""
-        if scheme == "about" || scheme == "blob" || scheme == "data" {
-            decisionHandler(.allow)
-            return
-        }
         if isOwnOrigin(url) {
             decisionHandler(.allow)
             return
         }
-        if (scheme == "http" || scheme == "https"), navigationAction.targetFrame?.isMainFrame == true {
+        let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+        if scheme == "about" {
+            let lowerAbs = url.absoluteString.lowercased()
+            if !isMainFrame || lowerAbs == "about:blank" || lowerAbs == "about:srcdoc" {
+                decisionHandler(.allow)
+                return
+            }
+            decisionHandler(.cancel)
+            return
+        }
+        if scheme == "blob" || scheme == "data" {
+            decisionHandler(isMainFrame ? .cancel : .allow)
+            return
+        }
+        if (scheme == "http" || scheme == "https"),
+           isMainFrame,
+           navigationAction.navigationType == .linkActivated {
             UIApplication.shared.open(url)
             decisionHandler(.cancel)
             return
@@ -1346,9 +1358,15 @@ private final class WeakDevPreviewScriptMessageHandler: NSObject, WKScriptMessag
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.name == DevPreviewElementPickerScript.handlerName,
+              message.frameInfo.isMainFrame,
               let dict = message.body as? [String: Any] else { return }
+        let frameURL = message.frameInfo.request.url
         Task { @MainActor [weak self] in
-            self?.controller?.handleElementPickerMessage(dict)
+            guard let controller = self?.controller,
+                  controller.isTrustedElementPickerOrigin(frameURL) else {
+                return
+            }
+            controller.handleElementPickerMessage(dict)
         }
     }
 }
@@ -1417,16 +1435,18 @@ private final class DevPreviewBrowserController: NSObject {
         if AppSettings.shared.isDemoMode {
             isLoading = false
             estimatedProgress = 1.0
+            let safeHostPath = Self.escapeHTML(launch.hostPath)
+            let safeTitle = Self.escapeHTML(launch.title)
             let html = """
             <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-            <title>Dev Preview · \(launch.hostPath)</title>
+            <title>Dev Preview · \(safeHostPath)</title>
             <style>body{margin:0;font-family:-apple-system,sans-serif;background:#0B0E14;color:#F3F4F6;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:24px;box-sizing:border-box}
             .box{max-width:340px;width:100%;background:#131823;border:1px solid rgba(99,102,241,.28);border-radius:16px;padding:20px;text-align:center}
             .badge{display:inline-block;padding:4px 10px;border-radius:99px;background:rgba(20,184,166,.14);color:#5EEAD4;font-size:12px;font-weight:600;margin-bottom:12px}
             code{font-family:ui-monospace,Menlo,monospace;color:#818CF8}</style></head>
             <body><div class="box"><div class="badge">Demo Mode · HMR Preview</div>
-            <h2 style="margin:0 0 8px;font-size:18px">\(launch.title)</h2>
-            <p style="margin:0;font-size:13px;color:#94A3B8;line-height:1.5">Connected preview route:<br><code>\(launch.hostPath)</code></p></div></body></html>
+            <h2 style="margin:0 0 8px;font-size:18px">\(safeTitle)</h2>
+            <p style="margin:0;font-size:13px;color:#94A3B8;line-height:1.5">Connected preview route:<br><code>\(safeHostPath)</code></p></div></body></html>
             """
             webView?.loadHTMLString(html, baseURL: nil)
             return
@@ -1516,6 +1536,32 @@ private final class DevPreviewBrowserController: NSObject {
         wv.evaluateJavaScript(js, completionHandler: nil)
     }
 
+    private static func escapeHTML(_ raw: String) -> String {
+        var out = ""
+        out.reserveCapacity(raw.count)
+        for ch in raw {
+            switch ch {
+            case "&": out.append("&amp;")
+            case "<": out.append("&lt;")
+            case ">": out.append("&gt;")
+            case "\"": out.append("&quot;")
+            case "'": out.append("&#39;")
+            default: out.append(ch)
+            }
+        }
+        return out
+    }
+
+    fileprivate func isTrustedElementPickerOrigin(_ url: URL?) -> Bool {
+        if isOwnOrigin(url) { return true }
+        if AppSettings.shared.isDemoMode,
+           let abs = url?.absoluteString.lowercased(),
+           abs == "about:blank" {
+            return true
+        }
+        return false
+    }
+
     func handleElementPickerMessage(_ dict: [String: Any]) {
         guard isElementPickerActive else { return }
         let event = (dict["event"] as? String) ?? ""
@@ -1524,28 +1570,32 @@ private final class DevPreviewBrowserController: NSObject {
             return
         }
         guard event == "selected" else { return }
-        let summary = ((dict["summary"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let clampedString: (String, Int) -> String = { key, limit in
+            let raw = (dict[key] as? String) ?? ""
+            return raw.count > limit ? String(raw.prefix(limit)) : raw
+        }
+        let summary = clampedString("summary", 240).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !summary.isEmpty else { return }
         let intVal: (String) -> Int = { key in
-            if let n = dict[key] as? Int { return n }
-            if let d = dict[key] as? Double { return Int(d.rounded()) }
+            if let n = dict[key] as? Int { return max(0, min(n, 32_768)) }
+            if let d = dict[key] as? Double, d.isFinite { return max(0, min(Int(d.rounded()), 32_768)) }
             return 0
         }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         selectedElement = DevPreviewSelectedElement(
             summary: summary,
-            tag: (dict["tag"] as? String) ?? "",
-            selector: (dict["selector"] as? String) ?? "",
-            domPath: (dict["domPath"] as? String) ?? "",
-            component: (dict["component"] as? String) ?? "",
-            pagePath: (dict["pagePath"] as? String) ?? "/",
+            tag: clampedString("tag", 64),
+            selector: clampedString("selector", 512),
+            domPath: clampedString("domPath", 512),
+            component: clampedString("component", 128),
+            pagePath: clampedString("pagePath", 512).isEmpty ? "/" : clampedString("pagePath", 512),
             width: intVal("width"),
             height: intVal("height"),
             viewportWidth: intVal("viewportWidth"),
             viewportHeight: intVal("viewportHeight"),
-            text: (dict["text"] as? String) ?? "",
-            styles: (dict["styles"] as? String) ?? "",
-            html: (dict["html"] as? String) ?? "",
+            text: clampedString("text", 1024),
+            styles: clampedString("styles", 1024),
+            html: clampedString("html", 2048),
             canSelectParent: (dict["canSelectParent"] as? Bool) ?? false
         )
     }
@@ -1607,15 +1657,27 @@ extension DevPreviewBrowserController: WKNavigationDelegate, WKUIDelegate {
             return
         }
         let scheme = url.scheme?.lowercased() ?? ""
-        if scheme == "about" || scheme == "blob" || scheme == "data" {
-            decisionHandler(.allow)
-            return
-        }
         if isOwnOrigin(url) {
             decisionHandler(.allow)
             return
         }
-        if (scheme == "http" || scheme == "https"), navigationAction.targetFrame?.isMainFrame == true {
+        let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+        if scheme == "about" {
+            let lowerAbs = url.absoluteString.lowercased()
+            if !isMainFrame || lowerAbs == "about:blank" || lowerAbs == "about:srcdoc" {
+                decisionHandler(.allow)
+                return
+            }
+            decisionHandler(.cancel)
+            return
+        }
+        if scheme == "blob" || scheme == "data" {
+            decisionHandler(isMainFrame ? .cancel : .allow)
+            return
+        }
+        if (scheme == "http" || scheme == "https"),
+           isMainFrame,
+           navigationAction.navigationType == .linkActivated {
             UIApplication.shared.open(url)
             decisionHandler(.cancel)
             return

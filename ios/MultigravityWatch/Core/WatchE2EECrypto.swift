@@ -210,12 +210,14 @@ nonisolated public final class WatchE2EECrypto: Sendable {
             id: Self.generateRequestID()
         )
         let plain = try JSONEncoder().encode(inner)
-        let aad = Data("mgy-e2ee-v1:\(deviceID):c2s".utf8)
+        let cleanDeviceID = deviceID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let aad = Data("mgy-e2ee-v1:\(cleanDeviceID):c2s".utf8)
         return try Self.encrypt(key: key, plaintext: plain, aad: aad)
     }
 
     public func openRPCResponse(encData: Data, deviceID: String, key: Data) throws -> (status: Int, body: Data) {
-        let aad = Data("mgy-e2ee-v1:\(deviceID):s2c".utf8)
+        let cleanDeviceID = deviceID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let aad = Data("mgy-e2ee-v1:\(cleanDeviceID):s2c".utf8)
         let plain = try Self.decrypt(key: key, frame: encData, aad: aad)
         guard let firstByte = plain.first else { throw WatchE2EEError.invalidEnvelope }
 
@@ -232,7 +234,15 @@ nonisolated public final class WatchE2EECrypto: Sendable {
         }
 
         let decoded = try JSONDecoder().decode(InnerResp.self, from: plain)
-        let bodyData = decoded.b.flatMap { Data(base64Encoded: $0) } ?? Data()
+        let bodyData: Data
+        if let rawBody = decoded.b, !rawBody.isEmpty {
+            guard let parsed = Data(base64Encoded: rawBody) else {
+                throw WatchE2EEError.invalidEnvelope
+            }
+            bodyData = parsed
+        } else {
+            bodyData = Data()
+        }
         return (decoded.s, bodyData)
     }
 
@@ -242,14 +252,15 @@ nonisolated public final class WatchE2EECrypto: Sendable {
         let chunkSize = 16_384
         var outBuf = [UInt8](repeating: 0, count: chunkSize)
 
+        let dummy = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
+        defer { dummy.deallocate() }
         var stream = compression_stream(
-            dst_ptr: UnsafeMutablePointer<UInt8>.allocate(capacity: 1),
+            dst_ptr: dummy,
             dst_size: 0,
-            src_ptr: UnsafePointer<UInt8>(bitPattern: 1)!,
+            src_ptr: UnsafePointer(dummy),
             src_size: 0,
             state: nil
         )
-        stream.dst_ptr.deallocate()
 
         guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK else {
             throw WatchE2EEError.invalidEnvelope

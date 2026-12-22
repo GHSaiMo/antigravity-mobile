@@ -55,6 +55,7 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
         var secret: String = DesktopWorkbenchLoopbackProxy.generateSecretHex()
         var activeConnections: [ObjectIdentifier: NWConnection] = [:]
         var activeWebSockets: [ObjectIdentifier: GatewayWebSocketTask] = [:]
+        var startupFinish: (@Sendable (Result<UInt16, Error>) -> Void)? = nil
     }
 
     private let stateLock = OSAllocatedUnfairLock(initialState: State())
@@ -83,6 +84,10 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
             self.allowedPathPrefix = nil
         }
         self.injectDesktopCookies = injectDesktopCookies
+    }
+
+    deinit {
+        stop()
     }
 
     public var currentPort: UInt16 {
@@ -190,14 +195,24 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
 
         let boundPort: UInt16 = try await withCheckedThrowingContinuation { continuation in
             let settled = OSAllocatedUnfairLock(initialState: false)
-            let finish: @Sendable (Result<UInt16, Error>) -> Void = { result in
+            let finish: @Sendable (Result<UInt16, Error>) -> Void = { [weak self] result in
                 let shouldDeliver = settled.withLock { done -> Bool in
                     if done { return false }
                     done = true
                     return true
                 }
                 guard shouldDeliver else { return }
+                self?.stateLock.withLock { st in
+                    if st.listener === listener {
+                        st.startupFinish = nil
+                    }
+                }
                 continuation.resume(with: result)
+            }
+            stateLock.withLock { st in
+                if st.listener === listener {
+                    st.startupFinish = finish
+                }
             }
 
             listener.newConnectionHandler = { [weak self] conn in
@@ -254,17 +269,20 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
     }
 
     public func stop() {
-        let (listener, conns, sockets) = stateLock.withLock { st -> (NWListener?, [NWConnection], [GatewayWebSocketTask]) in
+        let (listener, conns, sockets, pendingStartup) = stateLock.withLock { st -> (NWListener?, [NWConnection], [GatewayWebSocketTask], (@Sendable (Result<UInt16, Error>) -> Void)?) in
             let l = st.listener
             let c = Array(st.activeConnections.values)
             let ws = Array(st.activeWebSockets.values)
+            let finish = st.startupFinish
             st.listener = nil
             st.port = 0
             st.isRunning = false
+            st.startupFinish = nil
             st.activeConnections.removeAll()
             st.activeWebSockets.removeAll()
-            return (l, c, ws)
+            return (l, c, ws, finish)
         }
+        pendingStartup?(.failure(URLError(.cancelled)))
         listener?.stateUpdateHandler = nil
         listener?.newConnectionHandler = nil
         listener?.cancel()
@@ -469,8 +487,12 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
             urlReq.httpMethod = req.method.uppercased()
             urlReq.timeoutInterval = 120
             var hasAcceptLang = false
+            let isScopedSidecarOrPreview = (self.allowedPathPrefix != nil)
             for (k, values) in req.headers {
                 if Self.hopByHopRequestHeaders.contains(k) || k == "cookie" || k == "authorization" {
+                    continue
+                }
+                if isScopedSidecarOrPreview && Self.isPrivilegedSidecarBlockedHeader(k) {
                     continue
                 }
                 if k == "accept-language" { hasAcceptLang = true }
@@ -830,10 +852,12 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
 
         let queryParams = Self.parseQueryParams(req.rawQuery)
         let nodeKey = queryParams["mgy_node"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        var muxPath = "/gateway/rpc-mux"
-        if !nodeKey.isEmpty, let encNode = nodeKey.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
-            muxPath += "?mgy_node=\(encNode)"
+        var muxComps = URLComponents()
+        muxComps.path = "/gateway/rpc-mux"
+        if !nodeKey.isEmpty {
+            muxComps.queryItems = [URLQueryItem(name: "mgy_node", value: nodeKey)]
         }
+        let muxPath = muxComps.string ?? "/gateway/rpc-mux"
 
         let tryOpenMux: (URL) async -> GatewayWebSocketTask? = { base in
             guard let wsURL = Self.buildUpstreamWSURL(base: base, rawTarget: muxPath) else { return nil }
@@ -1060,6 +1084,7 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
         guard parts.count >= 2 else { throw URLError(.cannotParseResponse) }
         let method = String(parts[0])
         let rawTarget = String(parts[1])
+        guard !rawTarget.contains("#") else { throw URLError(.badURL) }
         let path: String
         let rawQuery: String?
         if let qIdx = rawTarget.firstIndex(of: "?") {
@@ -1353,6 +1378,16 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
         return acceptHeader.lowercased().contains("text/event-stream")
     }
 
+    static func isPrivilegedSidecarBlockedHeader(_ lowerKey: String) -> Bool {
+        lowerKey == "x-sidecar-token"
+            || lowerKey == "x-codeium-csrf-token"
+            || lowerKey == "x-device-token"
+            || lowerKey.hasPrefix("x-mgy-")
+            || lowerKey.hasPrefix("x-antigravity-")
+            || lowerKey.hasPrefix("x-forwarded-")
+            || lowerKey.hasPrefix("cf-")
+    }
+
     static func filterRPCMuxSidecarHeaders(_ headers: [String: [String]]) -> [String: String] {
         var out: [String: String] = [:]
         for (rawKey, values) in headers {
@@ -1360,9 +1395,7 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
             if lk == "host" || lk == "cookie" || lk == "authorization" ||
                 lk == "accept-encoding" || lk == "content-length" ||
                 lk == "connection" || lk == "upgrade" ||
-                lk == "x-sidecar-token" || lk == "x-codeium-csrf-token" ||
-                lk.hasPrefix("x-mgy-") || lk.hasPrefix("x-antigravity-") ||
-                lk.hasPrefix("x-forwarded-") || lk.hasPrefix("cf-") {
+                isPrivilegedSidecarBlockedHeader(lk) {
                 continue
             }
             let joined = values.map { sanitizeHTTPHeaderValue($0) }.filter { !$0.isEmpty }.joined(separator: ", ")

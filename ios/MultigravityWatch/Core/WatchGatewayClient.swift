@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Network
+import os
 import WatchConnectivity
 import WatchKit
 
@@ -59,6 +60,69 @@ nonisolated public final class WatchGatewayClient: Sendable {
             }
         }
         return false
+    }
+
+    private static let isoFormatterLock = NSLock()
+    private nonisolated(unsafe) static let isoFractionalFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    private nonisolated(unsafe) static let isoBasicFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
+    private static let queryValueAllowedCharacters: CharacterSet = {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&=+#")
+        return allowed
+    }()
+
+    static func encodeQueryValue(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: queryValueAllowedCharacters) ?? value
+    }
+
+    static func sanitizeCFHeaderValue(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty,
+              !trimmed.contains("\r"),
+              !trimmed.contains("\n"),
+              !trimmed.contains("\0") else {
+            return nil
+        }
+        return trimmed
+    }
+
+    /// Returns canonical `"https://host:port"` ONLY for a non-private, non-official-relay,
+    /// non-trycloudflare custom HTTPS origin suitable for Cloudflare Access service-token headers.
+    static func normalizedCustomCFOrigin(for url: URL) -> String? {
+        guard url.scheme?.lowercased() == "https",
+              url.user == nil,
+              url.password == nil,
+              let rawHost = url.host else {
+            return nil
+        }
+        let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+        guard !host.isEmpty,
+              !isLocalOrPrivateHost(host),
+              !isOfficialRelayHost(host),
+              !host.hasSuffix(".trycloudflare.com") else {
+            return nil
+        }
+        let port = url.port ?? 443
+        let formattedHost = host.contains(":") ? "[\(host)]" : host
+        return "https://\(formattedHost):\(port)"
+    }
+
+    static func shouldAttachCFAccess(to url: URL, allowedOrigin: String?) -> Bool {
+        guard let allowed = allowedOrigin?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !allowed.isEmpty,
+              let targetOrigin = normalizedCustomCFOrigin(for: url) else {
+            return false
+        }
+        return targetOrigin == allowed
     }
 
     private static func isOfficialRelayHost(_ host: String) -> Bool {
@@ -220,6 +284,14 @@ nonisolated public final class WatchGatewayClient: Sendable {
         guard !candidates.isEmpty else {
             throw WatchGatewayError.invalidEndpoint
         }
+
+        let cleanTicketCFId = Self.sanitizeCFHeaderValue(ticket.cfAccessClientId)
+        let cleanTicketCFSec = Self.sanitizeCFHeaderValue(ticket.cfAccessClientSecret)
+        let ticketCFOrigin: String? = {
+            guard cleanTicketCFId != nil, cleanTicketCFSec != nil else { return nil }
+            let primaryStr = WatchPairingTicket.formatURL(host: ticket.host, port: ticket.port, ssl: ticket.ssl)
+            return URL(string: primaryStr).flatMap { Self.normalizedCustomCFOrigin(for: $0) }
+        }()
 
         let watchName = await MainActor.run { WKInterfaceDevice.current().name }
         let deviceKey = "watch-\(UUID().uuidString.prefix(12).lowercased())"
@@ -395,8 +467,8 @@ nonisolated public final class WatchGatewayClient: Sendable {
             let resolvedName = decoded.gateway_name?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
                 ? decoded.gateway_name!
                 : ticket.hostDisplayName
-            let cfOrigin: String? = (ticket.cfAccessClientId != nil && ticket.cfAccessClientSecret != nil)
-                ? "https://\(host):\(baseURL.port ?? 443)"
+            let cfOrigin: String? = (cleanTicketCFId != nil && cleanTicketCFSec != nil)
+                ? ticketCFOrigin
                 : nil
 
             let profile = WatchGatewayProfile(
@@ -418,7 +490,7 @@ nonisolated public final class WatchGatewayClient: Sendable {
             if let keyB64 = derivedKeyB64 {
                 _ = store.saveSecret(keyB64, key: .e2eeKey, profileId: profile.id)
             }
-            if let cfId = ticket.cfAccessClientId, let cfSec = ticket.cfAccessClientSecret {
+            if cfOrigin != nil, let cfId = cleanTicketCFId, let cfSec = cleanTicketCFSec {
                 _ = store.saveSecret(cfId, key: .cfAccessClientId, profileId: profile.id)
                 _ = store.saveSecret(cfSec, key: .cfAccessClientSecret, profileId: profile.id)
             }
@@ -432,13 +504,29 @@ nonisolated public final class WatchGatewayClient: Sendable {
         }
 
         func attemptPair(at cand: String) async throws -> WatchGatewayProfile {
-            guard let baseURL = URL(string: cand), let host = baseURL.host else {
+            let cleanCand = cand.trimmingCharacters(in: CharacterSet(charactersIn: " /"))
+            guard let baseURL = URL(string: cleanCand),
+                  baseURL.user == nil,
+                  baseURL.password == nil,
+                  baseURL.query == nil,
+                  baseURL.fragment == nil,
+                  let scheme = baseURL.scheme?.lowercased(),
+                  (scheme == "https" || scheme == "http"),
+                  let host = baseURL.host,
+                  !host.isEmpty else {
                 throw WatchGatewayError.invalidEndpoint
             }
             let isPrivate = Self.isLocalOrPrivateHost(host)
-            let useEncryptedPair = !isPrivate && (ticket.e2eePubKey?.isEmpty == false)
+            if scheme == "http" && !isPrivate {
+                throw WatchGatewayError.invalidEndpoint
+            }
+            let hasE2EEPub = ticket.e2eePubKey?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            if !isPrivate && (Self.isOfficialRelayHost(host) || host.lowercased().hasPrefix("r-")) && !hasE2EEPub {
+                throw WatchGatewayError.pairingRejected(String(localized: "中继配对缺少端到端加密公钥，请刷新二维码重试"))
+            }
+            let useEncryptedPair = !isPrivate && hasE2EEPub
             let pairPath = useEncryptedPair ? "/api/v1/e2ee/pair" : "/api/v1/auth/pair"
-            guard let endpointURL = URL(string: "\(cand)\(pairPath)") else {
+            guard let endpointURL = URL(string: "\(cleanCand)\(pairPath)") else {
                 throw WatchGatewayError.invalidEndpoint
             }
 
@@ -456,8 +544,9 @@ nonisolated public final class WatchGatewayClient: Sendable {
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.timeoutInterval = isPrivate ? 3.0 : 9.0
-            if let cfId = ticket.cfAccessClientId, let cfSec = ticket.cfAccessClientSecret,
-               !cfId.isEmpty, !cfSec.isEmpty {
+            if let cfId = cleanTicketCFId,
+               let cfSec = cleanTicketCFSec,
+               Self.shouldAttachCFAccess(to: endpointURL, allowedOrigin: ticketCFOrigin) {
                 req.setValue(cfId, forHTTPHeaderField: "CF-Access-Client-Id")
                 req.setValue(cfSec, forHTTPHeaderField: "CF-Access-Client-Secret")
             }
@@ -597,8 +686,9 @@ nonisolated public final class WatchGatewayClient: Sendable {
                     candidateURLs: candidates,
                     e2eePubKey: gwPub,
                     envelopeData: enc.envelopeBody,
-                    cfAccessClientId: ticket.cfAccessClientId,
-                    cfAccessClientSecret: ticket.cfAccessClientSecret
+                    cfAccessOrigin: ticketCFOrigin,
+                    cfAccessClientId: cleanTicketCFId,
+                    cfAccessClientSecret: cleanTicketCFSec
                 )
                 return try finalizePairedResponse(
                     cand: proxyRes.usedURL,
@@ -659,9 +749,18 @@ nonisolated public final class WatchGatewayClient: Sendable {
         var lastError: Error = WatchGatewayError.invalidEndpoint
 
         for baseURL in candidates {
-            guard let host = baseURL.host else { continue }
+            guard baseURL.user == nil,
+                  baseURL.password == nil,
+                  let scheme = baseURL.scheme?.lowercased(),
+                  (scheme == "https" || scheme == "http"),
+                  let host = baseURL.host,
+                  !host.isEmpty else { continue }
             let isPrivate = Self.isLocalOrPrivateHost(host)
-            let requiresE2EE = (baseURL.scheme?.lowercased() == "https") && !isPrivate &&
+            if scheme == "http" && !isPrivate {
+                lastError = WatchGatewayError.invalidEndpoint
+                continue
+            }
+            let requiresE2EE = (scheme == "https") && !isPrivate &&
                 (host.lowercased().hasPrefix("r-") || profile.e2eeRequiredHosts.contains(host.lowercased()))
             let start = Date()
 
@@ -688,9 +787,11 @@ nonisolated public final class WatchGatewayClient: Sendable {
                         req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
                         req.setValue(profile.deviceId, forHTTPHeaderField: WatchE2EECrypto.deviceHeader)
                         req.setValue(WatchE2EECrypto.supportedEncValue, forHTTPHeaderField: WatchE2EECrypto.acceptEncHeader)
-                        if let cfId, let cfSec, !cfId.isEmpty, !cfSec.isEmpty {
-                            req.setValue(cfId, forHTTPHeaderField: "CF-Access-Client-Id")
-                            req.setValue(cfSec, forHTTPHeaderField: "CF-Access-Client-Secret")
+                        if let cleanCfId = Self.sanitizeCFHeaderValue(cfId),
+                           let cleanCfSec = Self.sanitizeCFHeaderValue(cfSec),
+                           Self.shouldAttachCFAccess(to: rpcURL, allowedOrigin: profile.cfAccessOrigin) {
+                            req.setValue(cleanCfId, forHTTPHeaderField: "CF-Access-Client-Id")
+                            req.setValue(cleanCfSec, forHTTPHeaderField: "CF-Access-Client-Secret")
                         }
                         req.httpBody = sealed
 
@@ -717,9 +818,11 @@ nonisolated public final class WatchGatewayClient: Sendable {
                     req.httpMethod = method
                     req.timeoutInterval = isPrivate ? min(timeout, 3.0) : timeout
                     for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
-                    if let cfId, let cfSec, !cfId.isEmpty, !cfSec.isEmpty {
-                        req.setValue(cfId, forHTTPHeaderField: "CF-Access-Client-Id")
-                        req.setValue(cfSec, forHTTPHeaderField: "CF-Access-Client-Secret")
+                    if let cleanCfId = Self.sanitizeCFHeaderValue(cfId),
+                       let cleanCfSec = Self.sanitizeCFHeaderValue(cfSec),
+                       Self.shouldAttachCFAccess(to: fullURL, allowedOrigin: profile.cfAccessOrigin) {
+                        req.setValue(cleanCfId, forHTTPHeaderField: "CF-Access-Client-Id")
+                        req.setValue(cleanCfSec, forHTTPHeaderField: "CF-Access-Client-Secret")
                     }
                     req.httpBody = body
 
@@ -780,7 +883,7 @@ nonisolated public final class WatchGatewayClient: Sendable {
     }
 
     public func fetchConversationDetail(profile: WatchGatewayProfile, cascadeId: String) async throws -> WatchConversationDetail {
-        let encodedId = cascadeId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? cascadeId
+        let encodedId = Self.encodeQueryValue(cascadeId)
         let (data, _, _) = try await send(
             profile: profile,
             method: "GET",
@@ -977,10 +1080,11 @@ nonisolated public final class WatchGatewayClient: Sendable {
 
     public func unpair(profile: WatchGatewayProfile) async {
         let body = (try? JSONSerialization.data(withJSONObject: ["device_id": profile.deviceId])) ?? Data("{}".utf8)
+        let encodedDeviceId = Self.encodeQueryValue(profile.deviceId)
         _ = try? await send(
             profile: profile,
             method: "DELETE",
-            pathWithQuery: "/api/v1/device/push-token?device_id=\(profile.deviceId)",
+            pathWithQuery: "/api/v1/device/push-token?device_id=\(encodedDeviceId)",
             timeout: 4.0
         )
         _ = try? await send(
@@ -1052,14 +1156,18 @@ nonisolated public final class WatchGatewayClient: Sendable {
         return QuotaSummary(geminiShort: gShort, geminiWeekly: gWeek, claudeShort: cShort, claudeWeekly: cWeek)
     }
 
+    private static func parseISODate(_ raw: String) -> Date? {
+        guard !raw.isEmpty else { return nil }
+        isoFormatterLock.lock()
+        defer { isoFormatterLock.unlock() }
+        return isoFractionalFormatter.date(from: raw) ?? isoBasicFormatter.date(from: raw)
+    }
+
     private static func decodeConversationList(from data: Data) -> [WatchConversationSummary] {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let summaries = root["trajectorySummaries"] as? [String: [String: Any]] else {
             return []
         }
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let isoBasic = ISO8601DateFormatter()
 
         var out: [WatchConversationSummary] = []
         for (id, s) in summaries {
@@ -1083,7 +1191,7 @@ nonisolated public final class WatchGatewayClient: Sendable {
             let pendingCmd = s["pendingCommand"] as? String
 
             let dateStr = (s["lastModifiedTime"] as? String) ?? (s["createdTime"] as? String) ?? ""
-            let updated = iso.date(from: dateStr) ?? isoBasic.date(from: dateStr) ?? Date.distantPast
+            let updated = parseISODate(dateStr) ?? Date.distantPast
 
             out.append(WatchConversationSummary(
                 id: id,
@@ -1164,11 +1272,12 @@ nonisolated public final class WatchGatewayClient: Sendable {
             }
         }
         if steps.isEmpty {
-            for (idx, m) in msgs.suffix(3).enumerated() {
+            let tail = Array(msgs.suffix(3))
+            for (idx, m) in tail.enumerated() {
                 let txt = ((m["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty)
                     ?? ((m["toolNames"] as? [String])?.first)
                     ?? String(localized: "执行步骤")
-                steps.append(WatchStepItem(id: "msg-\(idx)", kind: idx == msgs.suffix(3).count - 1 && rawStatus.contains("RUNNING") ? "running" : "done", text: String(txt.prefix(48))))
+                steps.append(WatchStepItem(id: "msg-\(idx)", kind: idx == tail.count - 1 && rawStatus.contains("RUNNING") ? "running" : "done", text: String(txt.prefix(48))))
             }
         }
 

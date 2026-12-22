@@ -62,6 +62,19 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
         var isCancelled = false
         var useSeq = false
         var s2cSeq: UInt64 = 0
+        var nextPongID: UInt64 = 0
+        var pendingPongs: [UInt64: @Sendable ((any Error)?) -> Void] = [:]
+    }
+
+    private func failPendingPongs(with error: any Error) {
+        let handlers = stateLock.withLock { st -> [@Sendable ((any Error)?) -> Void] in
+            let list = Array(st.pendingPongs.values)
+            st.pendingPongs.removeAll()
+            return list
+        }
+        for h in handlers {
+            h(error)
+        }
     }
 
     public init(
@@ -242,6 +255,7 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
                         st.didFinish = true
                         return true
                     }
+                    self.failPendingPongs(with: error)
                     if fire {
                         self.onFail?(error)
                     }
@@ -251,6 +265,7 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
                         st.didFinish = true
                         return true
                     }
+                    self.failPendingPongs(with: URLError(.cancelled))
                     if fire {
                         self.onClose?()
                     }
@@ -271,6 +286,7 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
     }
 
     deinit {
+        failPendingPongs(with: URLError(.cancelled))
         switch engine {
         case .urlSession(let hub, let task):
             hub.unregister(taskIdentifier: task.taskIdentifier)
@@ -538,10 +554,36 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
         case .urlSession(_, let task):
             task.sendPing(pongReceiveHandler: completionHandler)
         case .nwConnection(let connection):
+            let pongID: UInt64? = stateLock.withLock { st in
+                guard !st.isCancelled && !st.didFinish else { return nil }
+                st.nextPongID &+= 1
+                let id = st.nextPongID
+                st.pendingPongs[id] = completionHandler
+                return id
+            }
+            guard let pongID else {
+                completionHandler(URLError(.cancelled))
+                return
+            }
+            let completeOnce: @Sendable ((any Error)?) -> Void = { [weak self] err in
+                guard let self else {
+                    completionHandler(err ?? URLError(.cancelled))
+                    return
+                }
+                let handler = self.stateLock.withLock { st in
+                    st.pendingPongs.removeValue(forKey: pongID)
+                }
+                handler?(err)
+            }
             let meta = NWProtocolWebSocket.Metadata(opcode: .ping)
+            meta.setPongHandler(DispatchQueue.global(qos: .userInitiated)) { pongErr in
+                completeOnce(pongErr)
+            }
             let ctx = NWConnection.ContentContext(identifier: "ws-ping", metadata: [meta])
-            connection.send(content: Data(), contentContext: ctx, isComplete: true, completion: .contentProcessed { err in
-                completionHandler(err)
+            connection.send(content: Data(), contentContext: ctx, isComplete: true, completion: .contentProcessed { sendErr in
+                if let sendErr {
+                    completeOnce(sendErr)
+                }
             })
         case .failed(let error):
             completionHandler(error)
@@ -554,6 +596,7 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
             st.didFinish = true
         }
         failPendingE2EEMessages(with: URLError(.cancelled))
+        failPendingPongs(with: URLError(.cancelled))
         switch engine {
         case .urlSession(let hub, let task):
             hub.unregister(taskIdentifier: task.taskIdentifier)

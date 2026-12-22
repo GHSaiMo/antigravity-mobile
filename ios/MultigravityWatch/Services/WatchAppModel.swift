@@ -521,19 +521,28 @@ public final class WatchAppModel {
         return detailsByCascade[cascadeId] ?? WatchDemoData.detail(for: cascadeId)
     }
 
-    public func submitApproval(cascadeId: String, allow: Bool) async -> Bool {
+    public func submitApproval(
+        cascadeId: String,
+        allow: Bool,
+        expectedStepIndex: Int? = nil,
+        fromNotificationBanner: Bool = false
+    ) async -> Bool {
         if isDemoMode {
             WKInterfaceDevice.current().play(allow ? .success : .directionDown)
             updateLocalDemoStatus(cascadeId: cascadeId, newStatus: allow ? "RUNNING" : "COMPLETED", clearPending: true)
             showToast(allow ? String(localized: "已允许执行") : String(localized: "已拒绝该操作"))
             return true
         }
+        let capturedExpectedStep = expectedStepIndex ?? detailsByCascade[cascadeId]?.pendingInteraction?.stepIndex
         if shouldTryCompanionFirst {
             var params = companionRoutingParams()
             params["cascadeId"] = cascadeId
             params["allow"] = allow
-            if let expectedStep = detailsByCascade[cascadeId]?.pendingInteraction?.stepIndex {
+            if let expectedStep = capturedExpectedStep {
                 params["expectedStepIndex"] = expectedStep
+            }
+            if fromNotificationBanner && allow {
+                params["rejectHighRisk"] = true
             }
             do {
                 _ = try await WatchConnectivityClient.shared.sendCompanionRPC(action: "approval", params: params)
@@ -541,6 +550,21 @@ public final class WatchAppModel {
                 showToast(allow ? String(localized: "已允许执行") : String(localized: "已拒绝该操作"))
                 await refreshDashboard()
                 return true
+            } catch let bridgeErr as WatchCompanionBridgeError {
+                // Only fall through to standalone when the iPhone cannot route this host;
+                // never bypass a real gateway rejection (e.g. 409 TOCTOU step drift / high-risk guard).
+                let shouldFallbackToStandalone: Bool
+                switch bridgeErr {
+                case .unsupported, .phoneUnreachable, .phoneUnpaired, .gatewayNotOnPhone, .invalidReply:
+                    shouldFallbackToStandalone = isStandalonePaired
+                case .remoteError:
+                    shouldFallbackToStandalone = false
+                }
+                if !shouldFallbackToStandalone {
+                    WKInterfaceDevice.current().play(.failure)
+                    showToast(String(localized: "提交失败，请重试"))
+                    return false
+                }
             } catch {
                 if !isStandalonePaired {
                     WKInterfaceDevice.current().play(.failure)
@@ -551,10 +575,26 @@ public final class WatchAppModel {
         }
         guard let profile = activeProfile else { return false }
         do {
-            // Always re-fetch immediately before submit to enforce TOCTOU step guard.
+            // Always re-fetch immediately before submit and enforce strict TOCTOU step guard.
             let latest = try await WatchGatewayClient.shared.fetchConversationDetail(profile: profile, cascadeId: cascadeId)
             detailsByCascade[cascadeId] = latest
             if let interaction = latest.pendingInteraction {
+                if let expectedStep = capturedExpectedStep, interaction.stepIndex != expectedStep {
+                    WKInterfaceDevice.current().play(.failure)
+                    showToast(String(localized: "审批步骤已更新，请重新确认"))
+                    return false
+                }
+                if fromNotificationBanner && allow {
+                    let kindLower = interaction.type.lowercased()
+                    if interaction.isHighRisk
+                        || kindLower == "ask_question"
+                        || kindLower == "workflow_approval"
+                        || kindLower == "elicitation" {
+                        WKInterfaceDevice.current().play(.failure)
+                        showToast(String(localized: "请在手表详情中二次确认"))
+                        return false
+                    }
+                }
                 try await WatchGatewayClient.shared.submitInteraction(
                     profile: profile,
                     cascadeId: cascadeId,
@@ -562,12 +602,22 @@ public final class WatchAppModel {
                     allow: allow
                 )
             } else if latest.canProceed && allow {
+                if capturedExpectedStep != nil {
+                    // Do not convert a stale interaction approval into an unintended plan proceed.
+                    WKInterfaceDevice.current().play(.failure)
+                    showToast(String(localized: "审批步骤已更新，请重新确认"))
+                    return false
+                }
                 try await WatchGatewayClient.shared.proceedArtifact(
                     profile: profile,
                     cascadeId: cascadeId,
                     artifactUri: latest.proceedArtifactUri,
                     model: latest.activeModel
                 )
+            } else {
+                WKInterfaceDevice.current().play(.failure)
+                showToast(String(localized: "审批步骤已更新，请重新确认"))
+                return false
             }
             WKInterfaceDevice.current().play(allow ? .success : .directionDown)
             showToast(allow ? String(localized: "已允许执行") : String(localized: "已拒绝该操作"))

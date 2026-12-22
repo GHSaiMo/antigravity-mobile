@@ -109,6 +109,35 @@ public nonisolated final class WatchCompanionProxy: Sendable {
 
     private static let maxConversationsPerSnapshot = 12
     private static let maxWorkspacesPerSnapshot = 12
+    private static let isoFormatterLock = NSLock()
+    private nonisolated(unsafe) static let isoFractionalFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    private nonisolated(unsafe) static let isoBasicFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
+    private static let queryValueAllowedCharacters: CharacterSet = {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "&=+#")
+        return allowed
+    }()
+
+    private static func encodeQueryValue(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: queryValueAllowedCharacters) ?? value
+    }
+
+    private static func parseISODate(_ raw: String) -> Date? {
+        guard !raw.isEmpty else { return nil }
+        isoFormatterLock.lock()
+        defer { isoFormatterLock.unlock() }
+        return isoFractionalFormatter.date(from: raw) ?? isoBasicFormatter.date(from: raw)
+    }
+
     private static let maxHostsInContext = 12
     private static let maxTitleChars = 80
     private static let maxCommandChars = 120
@@ -353,8 +382,17 @@ public nonisolated final class WatchCompanionProxy: Sendable {
                 let cid = ((payload["cascadeId"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 let allow = (payload["allow"] as? Bool) ?? false
                 let expectedStep = (payload["expectedStepIndex"] as? Int) ?? (payload["expectedStepIndex"] as? NSNumber)?.intValue
+                let rejectHighRisk = (payload["rejectHighRisk"] as? Bool)
+                    ?? (payload["rejectHighRisk"] as? NSNumber)?.boolValue
+                    ?? false
                 guard !cid.isEmpty else { return ["status": "error", "error": "Missing cascadeId"] }
-                try await handleApproval(cascadeId: cid, allow: allow, expectedStepIndex: expectedStep, ctx: ctx)
+                try await handleApproval(
+                    cascadeId: cid,
+                    allow: allow,
+                    expectedStepIndex: expectedStep,
+                    rejectHighRisk: rejectHighRisk,
+                    ctx: ctx
+                )
                 return ["status": "ok"]
             case "reply":
                 let cid = ((payload["cascadeId"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -394,12 +432,30 @@ public nonisolated final class WatchCompanionProxy: Sendable {
         let e2eePubKey = (payload["e2eePubKey"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let cfId = CloudflareAccessAuth.sanitizeHeaderValue(payload["cfAccessClientId"] as? String)
         let cfSec = CloudflareAccessAuth.sanitizeHeaderValue(payload["cfAccessClientSecret"] as? String)
+        let allowedCFOrigin: String? = {
+            guard cfId != nil, cfSec != nil else { return nil }
+            if let explicit = CloudflareAccessAuth.normalizedCustomOrigin(from: payload["cfAccessOrigin"] as? String) {
+                return explicit
+            }
+            // Backward compatibility for older Watch builds without `cfAccessOrigin`:
+            // only bind CF-Access headers if candidateURLs contains a single unique custom HTTPS origin.
+            var customOrigins = Set<String>()
+            for cand in candidateURLs {
+                if let url = URL(string: cand.trimmingCharacters(in: CharacterSet(charactersIn: " /"))),
+                   let origin = CloudflareAccessAuth.normalizedCustomOrigin(url: url) {
+                    customOrigins.insert(origin)
+                }
+            }
+            return customOrigins.count == 1 ? customOrigins.first : nil
+        }()
 
         func forwardEncryptedPair(to baseURLStr: String) async throws -> (httpStatus: Int, body: Data, usedURL: String) {
             let cleanBase = baseURLStr.trimmingCharacters(in: CharacterSet(charactersIn: " /"))
             guard let baseURL = URL(string: cleanBase),
                   baseURL.user == nil,
                   baseURL.password == nil,
+                  baseURL.query == nil,
+                  baseURL.fragment == nil,
                   let scheme = baseURL.scheme?.lowercased(),
                   (scheme == "https" || scheme == "http"),
                   let host = baseURL.host,
@@ -410,7 +466,10 @@ public nonisolated final class WatchCompanionProxy: Sendable {
             if scheme == "http" && !isPrivate {
                 throw URLError(.appTransportSecurityRequiresSecureConnection)
             }
-            guard let endpointURL = URL(string: "\(cleanBase)/api/v1/e2ee/pair") else {
+            var endpointComps = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
+            let normalizedBasePath = (endpointComps?.path ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            endpointComps?.path = normalizedBasePath.isEmpty ? "/api/v1/e2ee/pair" : "/\(normalizedBasePath)/api/v1/e2ee/pair"
+            guard let endpointURL = endpointComps?.url else {
                 throw URLError(.badURL)
             }
 
@@ -419,9 +478,8 @@ public nonisolated final class WatchCompanionProxy: Sendable {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.timeoutInterval = isPrivate ? 2.5 : 8.5
             req.httpBody = envelopeData
-            if let cfId, let cfSec,
-               let origin = CloudflareAccessAuth.normalizedCustomOrigin(url: endpointURL) {
-                CloudflareAccessAuth.applyHeaders(to: &req, origin: origin, clientId: cfId, clientSecret: cfSec)
+            if let cfId, let cfSec, let allowedCFOrigin {
+                CloudflareAccessAuth.applyHeaders(to: &req, origin: allowedCFOrigin, clientId: cfId, clientSecret: cfSec)
             }
 
             let (rawData, resp) = try await NetworkTransport.shared.send(request: req)
@@ -475,13 +533,36 @@ public nonisolated final class WatchCompanionProxy: Sendable {
                         ) {
                             let peerKey = peerURL.trimmingCharacters(in: CharacterSet(charactersIn: " /")).lowercased()
                             if tried.insert(peerKey).inserted {
-                                if let peerRes = try? await forwardEncryptedPair(to: peerURL), peerRes.httpStatus == 200 {
-                                    return [
-                                        "status": "ok",
-                                        "httpStatus": peerRes.httpStatus,
-                                        "usedURL": peerRes.usedURL,
-                                        "responseData": peerRes.body
-                                    ]
+                                do {
+                                    let peerRes = try await forwardEncryptedPair(to: peerURL)
+                                    if peerRes.httpStatus == 200 {
+                                        return [
+                                            "status": "ok",
+                                            "httpStatus": peerRes.httpStatus,
+                                            "usedURL": peerRes.usedURL,
+                                            "responseData": peerRes.body
+                                        ]
+                                    }
+                                    let peerRelayCheck = PairingService.classifyRelayLayerPairingFailure(
+                                        outerStatus: peerRes.httpStatus,
+                                        rawData: peerRes.body
+                                    )
+                                    if peerRelayCheck.isRelayLayer {
+                                        if peerRelayCheck.isGatewayOffline { sawGatewayOffline = true }
+                                        recordError(
+                                            peerRelayCheck.isGatewayOffline ? PairingError.gatewayOffline : PairingError.serverRejected("HTTP \(peerRes.httpStatus)"),
+                                            for: peerURL
+                                        )
+                                    } else {
+                                        return [
+                                            "status": "ok",
+                                            "httpStatus": peerRes.httpStatus,
+                                            "usedURL": peerRes.usedURL,
+                                            "responseData": peerRes.body
+                                        ]
+                                    }
+                                } catch {
+                                    recordError(error, for: peerURL)
                                 }
                             }
                         }
@@ -505,13 +586,36 @@ public nonisolated final class WatchCompanionProxy: Sendable {
                     ) {
                         let peerKey = peerURL.trimmingCharacters(in: CharacterSet(charactersIn: " /")).lowercased()
                         if tried.insert(peerKey).inserted {
-                            if let peerRes = try? await forwardEncryptedPair(to: peerURL), peerRes.httpStatus == 200 {
-                                return [
-                                    "status": "ok",
-                                    "httpStatus": peerRes.httpStatus,
-                                    "usedURL": peerRes.usedURL,
-                                    "responseData": peerRes.body
-                                ]
+                            do {
+                                let peerRes = try await forwardEncryptedPair(to: peerURL)
+                                if peerRes.httpStatus == 200 {
+                                    return [
+                                        "status": "ok",
+                                        "httpStatus": peerRes.httpStatus,
+                                        "usedURL": peerRes.usedURL,
+                                        "responseData": peerRes.body
+                                    ]
+                                }
+                                let peerRelayCheck = PairingService.classifyRelayLayerPairingFailure(
+                                    outerStatus: peerRes.httpStatus,
+                                    rawData: peerRes.body
+                                )
+                                if peerRelayCheck.isRelayLayer {
+                                    if peerRelayCheck.isGatewayOffline { sawGatewayOffline = true }
+                                    recordError(
+                                        peerRelayCheck.isGatewayOffline ? PairingError.gatewayOffline : PairingError.serverRejected("HTTP \(peerRes.httpStatus)"),
+                                        for: peerURL
+                                    )
+                                } else {
+                                    return [
+                                        "status": "ok",
+                                        "httpStatus": peerRes.httpStatus,
+                                        "usedURL": peerRes.usedURL,
+                                        "responseData": peerRes.body
+                                    ]
+                                }
+                            } catch {
+                                recordError(error, for: peerURL)
                             }
                         }
                     }
@@ -650,7 +754,7 @@ public nonisolated final class WatchCompanionProxy: Sendable {
     }
 
     private func handleDetail(cascadeId: String, ctx: GatewayRequestContext) async throws -> [String: Any] {
-        let encodedId = cascadeId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? cascadeId
+        let encodedId = Self.encodeQueryValue(cascadeId)
         let (data, _) = try await sendToGateway(
             context: ctx,
             method: "GET",
@@ -669,9 +773,10 @@ public nonisolated final class WatchCompanionProxy: Sendable {
         cascadeId: String,
         allow: Bool,
         expectedStepIndex: Int?,
+        rejectHighRisk: Bool = false,
         ctx: GatewayRequestContext
     ) async throws {
-        let encodedId = cascadeId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? cascadeId
+        let encodedId = Self.encodeQueryValue(cascadeId)
         let (data, _) = try await sendToGateway(
             context: ctx,
             method: "GET",
@@ -682,6 +787,16 @@ public nonisolated final class WatchCompanionProxy: Sendable {
         if let interaction = latest.pendingInteraction {
             if let expectedStepIndex, interaction.stepIndex != expectedStepIndex {
                 throw APIError.serverError(statusCode: 409, message: String(localized: "审批步骤已更新，请重新确认"))
+            }
+            if rejectHighRisk && allow {
+                let kindLower = interaction.type.lowercased()
+                let isHighRisk = interaction.riskLevel?.lowercased() == "high"
+                if isHighRisk
+                    || kindLower == "ask_question"
+                    || kindLower == "workflow_approval"
+                    || kindLower == "elicitation" {
+                    throw APIError.serverError(statusCode: 409, message: String(localized: "审批步骤已更新，请重新确认"))
+                }
             }
             let chosenOpt: WatchCompanionInteractionOptionDTO?
             if allow {
@@ -715,6 +830,9 @@ public nonisolated final class WatchCompanionProxy: Sendable {
                 timeout: 10.0
             )
         } else if latest.canProceed && allow {
+            if expectedStepIndex != nil {
+                throw APIError.serverError(statusCode: 409, message: String(localized: "审批步骤已更新，请重新确认"))
+            }
             var payload: [String: Any] = [
                 "cascadeId": cascadeId,
                 "artifactUri": (latest.proceedArtifactUri?.isEmpty == false) ? latest.proceedArtifactUri! : "implementation_plan.md"
@@ -729,11 +847,13 @@ public nonisolated final class WatchCompanionProxy: Sendable {
                 body: body,
                 timeout: 10.0
             )
+        } else {
+            throw APIError.serverError(statusCode: 409, message: String(localized: "审批步骤已更新，请重新确认"))
         }
     }
 
     private func handleReply(cascadeId: String, text: String, ctx: GatewayRequestContext) async throws {
-        let encodedId = cascadeId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? cascadeId
+        let encodedId = Self.encodeQueryValue(cascadeId)
         let (data, _) = try await sendToGateway(
             context: ctx,
             method: "GET",
@@ -897,9 +1017,6 @@ public nonisolated final class WatchCompanionProxy: Sendable {
               let summaries = root["trajectorySummaries"] as? [String: [String: Any]] else {
             return []
         }
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let isoBasic = ISO8601DateFormatter()
 
         var out: [WatchCompanionConversationSummaryDTO] = []
         for (id, s) in summaries {
@@ -922,7 +1039,7 @@ public nonisolated final class WatchCompanionProxy: Sendable {
             let pendingSummary = (s["pendingSummary"] as? String).map { String($0.prefix(maxTitleChars)) }
             let pendingCmd = (s["pendingCommand"] as? String).map { String($0.prefix(maxCommandChars)) }
             let dateStr = (s["lastModifiedTime"] as? String) ?? (s["createdTime"] as? String) ?? ""
-            let updated = iso.date(from: dateStr) ?? isoBasic.date(from: dateStr) ?? Date.distantPast
+            let updated = parseISODate(dateStr) ?? Date.distantPast
 
             out.append(WatchCompanionConversationSummaryDTO(
                 id: id,

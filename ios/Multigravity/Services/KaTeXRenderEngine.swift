@@ -184,7 +184,7 @@ private final class KaTeXDiskCache: @unchecked Sendable {
                 try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
             }
             do {
-                try payload.write(to: url, options: .atomic)
+                try payload.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
                 self.indexLock.lock()
                 self.knownHashes.insert(hash)
                 self.indexLock.unlock()
