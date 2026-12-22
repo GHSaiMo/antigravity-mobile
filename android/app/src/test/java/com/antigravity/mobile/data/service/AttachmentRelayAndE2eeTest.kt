@@ -1,10 +1,21 @@
 package com.antigravity.mobile.data.service
 
 import com.antigravity.mobile.data.model.AttachmentFile
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.ResponseBody
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.internal.http2.ErrorCode
+import okhttp3.internal.http2.StreamResetException
+import okio.Buffer
+import okio.BufferedSource
+import okio.Source
+import okio.Timeout
+import okio.buffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -409,5 +420,102 @@ class AttachmentRelayAndE2eeTest {
         } finally {
             E2eeCrypto.clearDecryptRateLimits()
         }
+    }
+
+    @Test
+    fun readAndDecryptOuterResponse_propagatesTransportStreamResetAndTimeoutVerbatim() {
+        val key = ByteArray(32) { (it * 13 + 5).toByte() }
+        val aad = E2eeCrypto.frameAad("dev-stream-reset", "s2c")
+        val outerReq = Request.Builder()
+            .url("https://r-deadbeef.hk1.multigravity.app/api/v1/e2ee/rpc")
+            .build()
+
+        fun buildFailingResponse(error: IOException): Response {
+            val failingBody = object : ResponseBody() {
+                override fun contentType(): MediaType = "application/octet-stream".toMediaType()
+                override fun contentLength(): Long = 10L * 1024L * 1024L
+                override fun source(): BufferedSource = object : Source {
+                    override fun read(sink: Buffer, byteCount: Long): Long = throw error
+                    override fun timeout(): Timeout = Timeout.NONE
+                    override fun close() = Unit
+                }.buffer()
+            }
+            return Response.Builder()
+                .request(outerReq)
+                .protocol(Protocol.HTTP_2)
+                .code(200)
+                .message("OK")
+                .body(failingBody)
+                .build()
+        }
+
+        // 1. HTTP/2 StreamResetException must NOT be mislabeled as "E2EE response decrypt failed"
+        try {
+            E2eeTransportInterceptor.readAndDecryptOuterResponse(
+                outerResp = buildFailingResponse(StreamResetException(ErrorCode.INTERNAL_ERROR)),
+                key = key,
+                aad = aad,
+                downloadProgressTag = E2eeDownloadProgressTag { _, _, _ -> }
+            )
+            fail("Expected StreamResetException")
+        } catch (e: StreamResetException) {
+            assertEquals(ErrorCode.INTERNAL_ERROR, e.errorCode)
+            assertFalse(
+                "Transport reset must not be wrapped as decrypt failure: ${e.message}",
+                e.message.orEmpty().contains("decrypt failed", ignoreCase = true)
+            )
+        }
+
+        // 2. SocketTimeoutException must propagate verbatim so RouteFailoverInterceptor recognizes read timeouts
+        try {
+            E2eeTransportInterceptor.readAndDecryptOuterResponse(
+                outerResp = buildFailingResponse(java.net.SocketTimeoutException("timeout")),
+                key = key,
+                aad = aad
+            )
+            fail("Expected SocketTimeoutException")
+        } catch (e: java.net.SocketTimeoutException) {
+            assertEquals("timeout", e.message)
+        }
+
+        // 3. Corrupted ciphertext after a complete body read must still report "E2EE response decrypt failed"
+        val corruptResp = Response.Builder()
+            .request(outerReq)
+            .protocol(Protocol.HTTP_2)
+            .code(200)
+            .message("OK")
+            .body(ByteArray(64) { 0x5A }.toResponseBody("application/octet-stream".toMediaType()))
+            .build()
+        try {
+            E2eeTransportInterceptor.readAndDecryptOuterResponse(corruptResp, key, aad)
+            fail("Expected IOException for corrupt ciphertext")
+        } catch (e: IOException) {
+            assertTrue(
+                "Genuine decrypt error should keep decrypt prefix, got: ${e.message}",
+                e.message.orEmpty().startsWith("E2EE response decrypt failed:")
+            )
+        }
+
+        // 4. Valid encrypted payload emits monotonic progress (0..0.95) and decrypts identically
+        val plaintext = ByteArray(192 * 1024 + 91) { ((it * 17 + 3) and 0xFF).toByte() }
+        val cipherFrame = E2eeCrypto.encrypt(key, plaintext, aad)
+        val okResp = Response.Builder()
+            .request(outerReq)
+            .protocol(Protocol.HTTP_2)
+            .code(200)
+            .message("OK")
+            .body(cipherFrame.toResponseBody("application/octet-stream".toMediaType()))
+            .build()
+        val progressEvents = mutableListOf<Float>()
+        val decrypted = E2eeTransportInterceptor.readAndDecryptOuterResponse(
+            outerResp = okResp,
+            key = key,
+            aad = aad,
+            downloadProgressTag = E2eeDownloadProgressTag { p, _, _ -> progressEvents.add(p) }
+        )
+        assertArrayEquals(plaintext, decrypted)
+        assertTrue("Expected download progress callbacks", progressEvents.isNotEmpty())
+        assertTrue("Progress must stay <= 0.95f during wire read", progressEvents.all { it in 0f..0.95f })
+        assertTrue("Final wire progress should reach 0.95f", progressEvents.last() >= 0.94f)
     }
 }

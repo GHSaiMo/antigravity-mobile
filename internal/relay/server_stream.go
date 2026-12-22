@@ -225,7 +225,25 @@ func (c *trackedStreamConn) Read(p []byte) (int, error) {
 
 func (c *trackedStreamConn) Write(p []byte) (int, error) {
 	if (c.quota == nil && c.ipQuota == nil) || len(p) == 0 {
-		return c.Conn.Write(p)
+		if len(p) <= yamuxMaxWriteChunkBytes {
+			return c.Conn.Write(p)
+		}
+		written := 0
+		for written < len(p) {
+			end := written + yamuxMaxWriteChunkBytes
+			if end > len(p) {
+				end = len(p)
+			}
+			n, err := c.Conn.Write(p[written:end])
+			written += n
+			if err != nil {
+				return written, err
+			}
+			if n == 0 {
+				return written, io.ErrShortWrite
+			}
+		}
+		return written, nil
 	}
 	dl := c.getWriteDeadline()
 	thresh := c.effectiveBatchThreshold()

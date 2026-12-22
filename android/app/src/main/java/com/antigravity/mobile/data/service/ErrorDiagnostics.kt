@@ -1550,6 +1550,11 @@ object ErrorDiagnostics {
             lower.contains("eofexception") ||
             lower.contains("connection refused") ||
             lower.contains("connection reset") ||
+            lower.contains("stream was reset") ||
+            lower.contains("streamresetexception") ||
+            lower.contains("unexpected end of stream") ||
+            lower.contains("protocol_error") ||
+            (lower.contains("internal_error") && (lower.contains("stream") || lower.contains("reset") || lower.contains("e2ee"))) ||
             lower.contains("no route to host") ||
             lower.contains("network is unreachable") ||
             lower.contains("network connection interrupted") ||

@@ -29,6 +29,7 @@ const (
 	yamuxMaxValidFlags        = 0x0F
 	yamuxMaxCoalesceBodyLen   = 4 << 20
 	yamuxPendingHdrFlushDelay = 5 * time.Millisecond
+	wsMaxWriteFrameBytes      = 64 << 10 // cap per-frame payload so Ping/Pong interleave and wsWriteWait refreshes on slow WAN uplinks
 )
 
 type wsConnOptions struct {
@@ -74,6 +75,7 @@ type wsNetConn struct {
 	readMu sync.Mutex
 	reader io.Reader
 
+	writeStreamMu sync.Mutex // serializes multi-chunk Write() calls without blocking Ping/Pong control frames
 	writeMu       sync.Mutex
 	pendingHdr    [yamuxHeaderSize]byte
 	hasPendingHdr bool
@@ -374,7 +376,7 @@ func yamuxDataHeaderBodyLen(p []byte) (uint32, bool) {
 	return bodyLen, true
 }
 
-func (c *wsNetConn) Write(p []byte) (int, error) {
+func (c *wsNetConn) writeSingleChunk(p []byte, allowHeaderCoalesce bool) (int, error) {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 
@@ -431,13 +433,15 @@ func (c *wsNetConn) Write(p []byte) (int, error) {
 	// Coalesce yamux 12-byte typeData headers that declare a non-empty payload with the
 	// immediately following body Write() so 1 yamux data frame = 1 WS/TLS binary frame.
 	// Control frames (WindowUpdate/Ping/GoAway) and zero-length data frames flush immediately.
-	if bodyLen, ok := yamuxDataHeaderBodyLen(p); ok {
-		copy(c.pendingHdr[:], p)
-		c.hasPendingHdr = true
-		c.pendingHdrAt = now
-		c.yamuxBodyRem = bodyLen
-		c.armPendingHdrFlushLocked()
-		return len(p), nil
+	if allowHeaderCoalesce {
+		if bodyLen, ok := yamuxDataHeaderBodyLen(p); ok {
+			copy(c.pendingHdr[:], p)
+			c.hasPendingHdr = true
+			c.pendingHdrAt = now
+			c.yamuxBodyRem = bodyLen
+			c.armPendingHdrFlushLocked()
+			return len(p), nil
+		}
 	}
 
 	c.refreshWriteDeadlineLocked(now, c.opts.writeWait, false)
@@ -445,6 +449,29 @@ func (c *wsNetConn) Write(p []byte) (int, error) {
 		return 0, err
 	}
 	return len(p), nil
+}
+
+func (c *wsNetConn) Write(p []byte) (int, error) {
+	c.writeStreamMu.Lock()
+	defer c.writeStreamMu.Unlock()
+
+	if len(p) <= wsMaxWriteFrameBytes {
+		return c.writeSingleChunk(p, true)
+	}
+
+	written := 0
+	for written < len(p) {
+		end := written + wsMaxWriteFrameBytes
+		if end > len(p) {
+			end = len(p)
+		}
+		n, err := c.writeSingleChunk(p[written:end], false)
+		written += n
+		if err != nil {
+			return written, err
+		}
+	}
+	return written, nil
 }
 
 func (c *wsNetConn) Close() error {

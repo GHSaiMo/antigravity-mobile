@@ -3,12 +3,54 @@ package relay
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"sync"
 	"time"
 )
 
-const defaultStreamEnqueueTimeout = 2 * time.Second
+const (
+	defaultStreamEnqueueTimeout = 2 * time.Second
+	yamuxMaxWriteChunkBytes     = 64 << 10 // cap per-write yamux DATA frame size while keeping full 1 MiB stream window
+)
+
+// chunkedWriteConn caps individual Write calls on a multiplexed stream (e.g. *yamux.Stream)
+// to maxChunk bytes so multi-megabyte HTTP responses (10-64 MiB E2EE video downloads) never
+// emit monolithic 1 MiB yamux frames that monopolize sendLoop, starve KeepAlive pings, or
+// trip yamux ConnectionWriteTimeout (20s) / wsWriteWait (15s) on congested WAN uplinks.
+type chunkedWriteConn struct {
+	net.Conn
+	maxChunk int
+}
+
+func newChunkedWriteConn(conn net.Conn, maxChunk int) net.Conn {
+	if conn == nil || maxChunk <= 0 {
+		return conn
+	}
+	return &chunkedWriteConn{Conn: conn, maxChunk: maxChunk}
+}
+
+func (c *chunkedWriteConn) Write(p []byte) (int, error) {
+	if len(p) <= c.maxChunk {
+		return c.Conn.Write(p)
+	}
+	written := 0
+	for written < len(p) {
+		end := written + c.maxChunk
+		if end > len(p) {
+			end = len(p)
+		}
+		n, err := c.Conn.Write(p[written:end])
+		written += n
+		if err != nil {
+			return written, err
+		}
+		if n == 0 {
+			return written, io.ErrShortWrite
+		}
+	}
+	return written, nil
+}
 
 type relayAddr string
 

@@ -666,4 +666,23 @@ class ErrorDiagnosticsTest {
             L10n.setLanguagePreference(prevPref)
         }
     }
+
+    @Test
+    fun `http2 stream reset internal error maps to NETWORK_UNAVAILABLE with link diagnostics`() {
+        val directGuide = ErrorDiagnostics.diagnose("下载文档失败: stream was reset: INTERNAL_ERROR")
+        assertEquals(ErrorCategory.NETWORK_UNAVAILABLE, directGuide.category)
+        assertTrue(directGuide.showsLinkDiagnostics)
+        assertEquals(ErrorSuggestedAction.RETRY, directGuide.primaryAction)
+
+        // Backwards compatibility with legacy wrapped message from pre-fix builds
+        val legacyGuide = ErrorDiagnostics.diagnose(
+            "下载文档失败: E2EE response decrypt failed: stream was reset: INTERNAL_ERROR"
+        )
+        assertEquals(ErrorCategory.NETWORK_UNAVAILABLE, legacyGuide.category)
+        assertTrue(legacyGuide.showsLinkDiagnostics)
+
+        // Bare upstream INTERNAL_ERROR without stream/reset/e2ee context must NOT misclassify as local network drop
+        val bareUpstream = ErrorDiagnostics.diagnose("RPC failed: INTERNAL_ERROR")
+        assertEquals(ErrorCategory.GENERIC, bareUpstream.category)
+    }
 }

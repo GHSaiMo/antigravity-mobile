@@ -108,6 +108,9 @@ internal suspend fun ApiClient.downloadFileConditionalImpl(
                         header("Authorization", "Bearer $token")
                     }
                 }
+                if (onProgress != null) {
+                    tag(E2eeDownloadProgressTag::class.java, E2eeDownloadProgressTag(onProgress))
+                }
             }
             .build()
 

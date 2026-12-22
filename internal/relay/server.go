@@ -156,6 +156,43 @@ type relayResponseControllerKey struct{}
 type relayDeadlineState struct {
 	rc       *http.ResponseController
 	upgraded atomic.Bool
+	bodyEOF  atomic.Bool
+}
+
+// eofDeadlineClearingBody clears the outer HTTP connection read deadline as soon as the
+// client's request body has been fully delivered to the upstream tunnel. This keeps slow
+// or withheld uploads strictly bounded by nonWSReadTimeoutForRequest while preventing Go's
+// HTTP/1.1 backgroundRead() from aborting long-running E2EE file downloads (POST /api/v1/e2ee/rpc
+// with a tiny ~200B request body) once 60s elapses during response streaming.
+type eofDeadlineClearingBody struct {
+	io.ReadCloser
+	rc            *http.ResponseController
+	eof           *atomic.Bool
+	contentLength int64
+	bytesRead     int64
+	clearOnce     sync.Once
+}
+
+func (b *eofDeadlineClearingBody) markEOFAndClearDeadline() {
+	if b.eof != nil {
+		b.eof.Store(true)
+	}
+	b.clearOnce.Do(func() {
+		if b.rc != nil {
+			_ = b.rc.SetReadDeadline(time.Time{})
+		}
+	})
+}
+
+func (b *eofDeadlineClearingBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if n > 0 {
+		b.bytesRead += int64(n)
+	}
+	if err == io.EOF || (err == nil && b.contentLength >= 0 && b.bytesRead >= b.contentLength) {
+		b.markEOFAndClearDeadline()
+	}
+	return n, err
 }
 
 const (
@@ -1123,6 +1160,8 @@ func (s *Server) newTunnelGroupWithQuota(claims *TokenClaims, quota *sidQuotaSta
 				} else if strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") {
 					_ = ds.rc.SetReadDeadline(time.Time{})
 					_ = ds.rc.SetWriteDeadline(time.Time{})
+				} else if ds.bodyEOF.Load() || resp.Request.ContentLength == 0 {
+					_ = ds.rc.SetReadDeadline(time.Time{})
 				}
 			}
 			if isRelayCORSPath(resp.Request.URL.Path) {
@@ -1323,6 +1362,14 @@ func (s *Server) handlePublicProxy(w http.ResponseWriter, r *http.Request, host 
 		_ = rc.SetWriteDeadline(time.Now().Add(nonWSProxyWriteTimeout))
 		if s.cfg.MaxRequestBodyBytes > 0 && r.Body != nil {
 			r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxRequestBodyBytes)
+		}
+		if hasBody {
+			r.Body = &eofDeadlineClearingBody{
+				ReadCloser:    r.Body,
+				rc:            rc,
+				eof:           &ds.bodyEOF,
+				contentLength: r.ContentLength,
+			}
 		}
 	} else {
 		// Enforce handshake deadlines until the upstream confirms 101 Switching Protocols in ModifyResponse.

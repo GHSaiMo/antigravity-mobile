@@ -675,6 +675,9 @@ object E2eeCrypto {
 /** Optional OkHttp Request tag carrying a wire-level upload progress callback (0f..0.95f). */
 class E2eeUploadProgressTag(val onProgress: (Float) -> Unit)
 
+/** Optional OkHttp Request tag carrying a wire-level encrypted download progress callback (0f..0.95f). */
+class E2eeDownloadProgressTag(val onProgress: (progress: Float, written: Long, total: Long) -> Unit)
+
 /**
  * Optional OkHttp Request tag carrying an isolated [com.antigravity.mobile.data.model.GatewayRequestContext]
  * so requests to inactive gateways (summary peeks, multi-gateway push sync, lock-screen actions)
@@ -1027,14 +1030,13 @@ class E2eeTransportInterceptor(
         E2eeCrypto.observeServerCapabilities(outerResp, url.host)
         progressTag?.onProgress(0.95f)
         val protocol = outerResp.protocol
-        val plainBytes = try {
-            val encBytes = outerResp.body?.bytes() ?: ByteArray(0)
-            outerResp.close()
-            E2eeCrypto.decrypt(key, encBytes, E2eeCrypto.frameAad(deviceId, "s2c"))
-        } catch (e: Exception) {
-            outerResp.close()
-            throw IOException("E2EE response decrypt failed: ${e.message}", e)
-        }
+        val downloadProgressTag = original.tag(E2eeDownloadProgressTag::class.java)
+        val plainBytes = readAndDecryptOuterResponse(
+            outerResp = outerResp,
+            key = key,
+            aad = E2eeCrypto.frameAad(deviceId, "s2c"),
+            downloadProgressTag = downloadProgressTag
+        )
         if (plainBytes.isEmpty()) {
             throw IOException("E2EE response empty")
         }
@@ -1160,6 +1162,81 @@ class E2eeTransportInterceptor(
         private const val STREAMING_INFLATE_THRESHOLD_BYTES = 2 * 1024 * 1024
         private const val STREAMING_INFLATE_MAX_BYTES = 256L * 1024L * 1024L
         private const val MAX_BIN2_META_BYTES = 4 * 1024 * 1024
+        private const val MAX_E2EE_PREALLOC_BYTES = 68L * 1024L * 1024L
+
+        internal fun readOuterResponseBytes(
+            body: ResponseBody?,
+            onProgress: ((progress: Float, written: Long, total: Long) -> Unit)? = null
+        ): ByteArray {
+            if (body == null) return ByteArray(0)
+            if (onProgress == null) {
+                return body.bytes()
+            }
+            val totalLength = body.contentLength()
+            val initialCap = if (totalLength in 1L..MAX_E2EE_PREALLOC_BYTES) {
+                totalLength.toInt()
+            } else {
+                32 * 1024
+            }
+            val out = ByteArrayOutputStream(initialCap)
+            val buf = ByteArray(32 * 1024)
+            var readTotal = 0L
+            var lastEmittedProgress = 0f
+            var lastEmitNs = 0L
+            body.byteStream().use { input ->
+                while (true) {
+                    val n = input.read(buf)
+                    if (n <= 0) break
+                    out.write(buf, 0, n)
+                    readTotal += n
+                    val rawProgress = if (totalLength > 0L) {
+                        ((readTotal.toFloat() / totalLength.toFloat()) * 0.95f).coerceIn(0f, 0.95f)
+                    } else {
+                        0f
+                    }
+                    val monotonicProgress = maxOf(lastEmittedProgress, rawProgress)
+                    val nowNs = System.nanoTime()
+                    val shouldEmit = lastEmitNs == 0L ||
+                        (nowNs - lastEmitNs >= 50_000_000L && monotonicProgress - lastEmittedProgress >= 0.005f) ||
+                        (monotonicProgress - lastEmittedProgress >= 0.05f) ||
+                        (totalLength > 0L && readTotal >= totalLength && monotonicProgress > lastEmittedProgress)
+                    if (shouldEmit) {
+                        lastEmittedProgress = monotonicProgress
+                        lastEmitNs = nowNs
+                        onProgress(monotonicProgress, readTotal, totalLength)
+                    }
+                }
+            }
+            return out.toByteArray()
+        }
+
+        /**
+         * Reads the outer encrypted HTTP body and decrypts the AES-256-GCM frame in two separate
+         * phases so network transport failures (e.g. HTTP/2 StreamResetException, SocketTimeoutException,
+         * EOFException) propagate verbatim instead of being mislabeled as "E2EE response decrypt failed".
+         */
+        internal fun readAndDecryptOuterResponse(
+            outerResp: Response,
+            key: ByteArray,
+            aad: ByteArray,
+            downloadProgressTag: E2eeDownloadProgressTag? = null
+        ): ByteArray {
+            val encBytes = try {
+                readOuterResponseBytes(outerResp.body, downloadProgressTag?.onProgress)
+            } catch (e: IOException) {
+                outerResp.close()
+                throw e
+            } catch (e: Exception) {
+                outerResp.close()
+                throw IOException("E2EE response read failed: ${e.message ?: e.javaClass.simpleName}", e)
+            }
+            outerResp.close()
+            return try {
+                E2eeCrypto.decrypt(key, encBytes, aad)
+            } catch (e: Exception) {
+                throw IOException("E2EE response decrypt failed: ${e.message ?: e.javaClass.simpleName}", e)
+            }
+        }
 
         internal class StreamedBin2RawResult(
             val metaBytes: ByteArray,

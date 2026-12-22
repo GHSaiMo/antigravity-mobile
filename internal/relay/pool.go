@@ -1184,7 +1184,7 @@ func (p *PoolProvider) serveSession(ctx context.Context, wsc *wsNetConn, sess *y
 			return err
 		}
 		if p.cfg.Listener != nil {
-			p.cfg.Listener.EnqueueContext(ctx, stream)
+			p.cfg.Listener.EnqueueContext(ctx, newChunkedWriteConn(stream, yamuxMaxWriteChunkBytes))
 		} else {
 			go pipeStreamToTCP(ctx, stream, p.cfg.LocalAddr)
 		}
