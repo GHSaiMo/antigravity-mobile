@@ -252,10 +252,10 @@ make test           # Go のユニットテストおよび結合テストを実�
 | :--- | :--- | :--- | :--- | :--- |
 | **対応 OS・端末・提供地域** | iOS 26+ / Android 14+ 必須（Android Wi-Fi タブレット非対応）；EEA・英国・スイス・Gemini Enterprise 非対応 | 汎用画面ストリーミング | 独自ラッパー UI（製品により異なる） | **iOS 17+ / iPad / iPhone Duo（App Store）、Android 8.0+（スマホ・タブレット・署名済み APK）＆ Web；EEA/英国/Enterprise 含む全世界で利用可** |
 | **表示言語と AI アシスト** | 英語 UI のみ | デスクトップ画面のミラーリング | ベンダーにより異なる | **UI・通知とも 20 言語ネイティブ対応（日本語含む）＋ AI 遅延翻訳・次プロンプト提案を内蔵** |
-| **ロック画面承認 ＆ Dynamic Island** | 要約伏字の通常通知のみ；Dynamic Island・ライブアクティビティ・ウィジェット非対応 | なし（画面ビューアを開く必要あり） | 限定的・Dynamic Island 非対応が多い | **純正 APNs ロック画面ワンタップ承認、Dynamic Island リアルタイム進捗、ライブアクティビティ ＆ CarPlay/Watch** |
+| **ロック画面承認 ＆ Dynamic Island** | 要約伏字の通常通知のみ；Dynamic Island・ライブアクティビティ・ウィジェット非対応 | なし（画面ビューアを開く必要あり） | 限定的・Dynamic Island 非対応が多い | **純正 APNs ロック画面ワンタップ承認、Dynamic Island リアルタイム進捗、ライブアクティビティ、CarPlay ＆ 独立 watchOS（`v1.3.9 Beta`）** |
 | **5h / 週間クォータ・キャッシュ・複数アカウント** | 5h/週間ウィジェット・トークンヒートマップ・アカウント切替なし | デスクトップ画面のみ | Antigravity 実クォータ同期が欠けがち | **全 5 プール 5h/7d 計器、iOS/Android ホーム＆ロック画面ウィジェット、20 週ヒートマップ、コンテキスト内訳 ＆ 複数アカウント手動切替** |
 | **パワーユーザー向けワークベンチ** | PTY ターミナル、Git Commit/Push、Fork/ロールバック、双方向 Live Voice、`/btw`、動画・音声・ZIP 添付は非対応 | フルデスクトップ GUI（スマホではピンチ操作） | ハーネス・MCP・スキルを置換またはラップ | **PTY ターミナル、Git Commit & Push、ロールバック/Fork、全二重音声通話、`/btw` ドロワー、Automations、200MB 動画/ZIP ＆ `/swarm` Hive** |
-| **アーキテクチャ・クラウド vs ローカル・プライバシー** | クローズドソースの Google クラウド中継＆WebRTC；PC オフで動くクラウド Remote Agents が強み（Workspace は既定オフ） | グラフィックセッション維持と中継サーバー依存 | 外部ベンダー API・バックエンド依存 | **ローカル優先 ConnectRPC（macOS/Linux/NAS/Windows）＋ゼロ知識 E2EE（`mgy-e2ee-v1`）、LAN/Tailscale/IPv6/自前リレー ＆ Hub** |
+| **アーキテクチャ・クラウド vs ローカル・プライバシー** | クローズドソースの Google クラウド中継＆WebRTC；PC オフで動くクラウド Remote Agents が強み（Workspace は既定オフ） | グラフィックセッション維持と中継サーバー依存 | 外部ベンダー API・バックエンド依存 | **ローカル優先 ConnectRPC（macOS/Linux/NAS/Windows）＋OAuth トークン非露出のゼロ知識 E2EE（`mgy-e2ee-v1`）；PC 切替時もスマホ再ログイン不要・LAN/Tailscale/IPv6/自前 `mgy-relay` Docker（`v1.3.9 Beta`）＆ Hub** |
 | **ライセンス・料金・オフライン試用** | 無料（Google アカウント要）；クローズドソース | 無料 / 有料 | 無料 / サブスクリプション | **100% 無料・MIT オープンソース・テレメトリゼロ・ペアリング不要の 5 秒オフラインデモ内蔵** |
 
 ## ❓ よくある質問（FAQ）

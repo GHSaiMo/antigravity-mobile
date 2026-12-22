@@ -252,10 +252,10 @@ make test           # Go 단위 및 통합 테스트 실행
 | :--- | :--- | :--- | :--- | :--- |
 | **OS·기기·지역 지원** | iOS 26+ / Android 14+ 필수(Android Wi-Fi 태블릿 미지원); EEA·영국·스위스·Gemini Enterprise 제외 | 범용 화면 스트리밍 뷰어 | 별도 래퍼 UI (제품별 상이) | **iOS 17+ / iPad / iPhone Duo(App Store), Android 8.0+(폰·태블릿·서명 APK) 및 Web; EEA/영국/Enterprise 포함 전 세계 사용 가능** |
 | **언어 및 AI 어시스트** | 영어 UI 전용 | 데스크톱 화면 그대로 미러링 | 벤더별 상이 | **UI·푸시 20개 언어 네이티브 지원(한국어 포함) + 내장 AI 지연 번역 및 다음 프롬프트 제안** |
-| **잠금 화면 승인 & Dynamic Island** | 민감 정보 가림 일반 푸시만 지원; Dynamic Island·실시간 현황·홈 위젯 없음 | 없음 (화면 뷰어 실행 필요) | 제한적 / 플랫폼별 상이 | **네이티브 APNs 잠금 화면 원탭 허용/거부, Dynamic Island 실시간 단계, 실시간 현황 및 CarPlay/Watch** |
+| **잠금 화면 승인 & Dynamic Island** | 민감 정보 가림 일반 푸시만 지원; Dynamic Island·실시간 현황·홈 위젯 없음 | 없음 (화면 뷰어 실행 필요) | 제한적 / 플랫폼별 상이 | **네이티브 APNs 잠금 화면 원탭 허용/거부, Dynamic Island 실시간 단계, 실시간 현황, CarPlay 및 독립형 watchOS(`v1.3.9 Beta`)** |
 | **5시간/주간 할당량·캐시·멀티 계정** | 5시간/주간 위젯, 토큰 히트맵, 계정 빠른 전환 없음 | 데스크톱 화면에서만 확인 | Antigravity 실제 할당량 동기화 누락 잦음 | **5개 풀 5h/7d 게이지, iOS/Android 홈·잠금 위젯, 20주 히트맵, 컨텍스트 분석 및 본인 다계정 전환** |
 | **파워 유저 워크벤치 도구** | PTY 터미널, Git Commit/Push, Fork/롤백, 양방향 Live Voice, `/btw` 사이드 챗, 영상/음성/ZIP 업로드 미지원 | 전체 데스크톱 GUI (핀치 줌 필요) | 하네스·MCP·스킬 대체 또는 래핑 | **PTY 터미널, Git Commit & Push, 롤백/Fork, 전이중 음성 통화, `/btw` 서랍, 자동화, 200MB 미디어/ZIP 및 `/swarm` Hive** |
-| **아키텍처·클라우드 vs 로컬·프라이버시** | 비공개 Google 클라우드 릴레이·WebRTC; 노트북 꺼도 실행되는 클라우드 Remote Agents 강점(Workspace 기본 꺼짐) | 그래픽 데스크톱 유지 및 업체 릴레이 의존 | 외부 벤더 API/백엔드 의존 | **로컬 우선 ConnectRPC(macOS/Linux/NAS/Windows) + 영지식 E2EE(`mgy-e2ee-v1`), LAN/Tailscale/IPv6/자체 릴레이 및 Hub** |
+| **아키텍처·클라우드 vs 로컬·프라이버시** | 비공개 Google 클라우드 릴레이·WebRTC; 노트북 꺼도 실행되는 클라우드 Remote Agents 강점(Workspace 기본 꺼짐) | 그래픽 데스크톱 유지 및 업체 릴레이 의존 | 외부 벤더 API/백엔드 의존 | **셀프호스트 ConnectRPC(macOS/Linux/NAS/Windows) + OAuth 토큰 비노출 영지식 E2EE(`mgy-e2ee-v1`); PC 계정 전환 시 재로그인 불필요, LAN/Tailscale/IPv6/`mgy-relay` Docker(`v1.3.9 Beta`) 및 Hub** |
 | **라이선스·비용·오프라인 체험** | 무료 (Google 계정 필요); 비공개 소스 | 무료 / 유료 | 무료 / 구독제 | **100% 무료 MIT 오픈소스, 추적·페이월 없음, 5초 내장 오프라인 데모 모드** |
 
 ## ❓ 자주 묻는 질문 (FAQ)
