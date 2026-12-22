@@ -146,6 +146,9 @@ final class MarkdownBlockCache: @unchecked Sendable {
     private var generationCounter: UInt64 = 0
     private var storage: [String: CacheEntry] = [:]
     private var prefixEntries: [PrefixEntry] = []
+    /// 1-slot exact-match cache for active streaming frames so redundant SwiftUI body
+    /// re-evaluations with unchanged text return in O(1) without re-scanning/re-parsing the tail.
+    private var lastStreamingEntry: (rawText: String, blocks: [MarkdownBlock])? = nil
     private var memoryWarningObserver: NSObjectProtocol?
 
     private init() {
@@ -162,6 +165,7 @@ final class MarkdownBlockCache: @unchecked Sendable {
         lock.lock()
         storage.removeAll(keepingCapacity: false)
         prefixEntries.removeAll(keepingCapacity: false)
+        lastStreamingEntry = nil
         totalCachedChars = 0
         lock.unlock()
     }
@@ -172,6 +176,12 @@ final class MarkdownBlockCache: @unchecked Sendable {
     /// the completed-message exact cache.
     func streamingBlocks(for rawText: String) -> [MarkdownBlock] {
         if rawText.isEmpty { return [] }
+        lock.lock()
+        if let slot = lastStreamingEntry, slot.rawText == rawText {
+            lock.unlock()
+            return slot.blocks
+        }
+        lock.unlock()
         let text = rawText.contains("\r")
             ? rawText.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
             : rawText
@@ -245,7 +255,11 @@ final class MarkdownBlockCache: @unchecked Sendable {
             isInsideOpenFenceOrMath: scan.endsInsideOpenFenceOrMath
         )
         let tailBlocks = MarkdownParser.parse(stabilizedTail, startBlockIdx: prefixBlocks.count, isStreaming: true)
-        return prefixBlocks + tailBlocks
+        let result = prefixBlocks + tailBlocks
+        lock.lock()
+        lastStreamingEntry = (rawText: rawText, blocks: result)
+        lock.unlock()
+        return result
     }
 
     func blocks(for rawText: String, cacheExactResult: Bool = true) -> [MarkdownBlock] {

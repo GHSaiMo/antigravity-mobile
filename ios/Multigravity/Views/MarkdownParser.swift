@@ -507,7 +507,10 @@ public enum MarkdownParser {
     }
 
     static func findImages(in text: String) -> [(alt: String, url: String, range: NSRange)] {
-        guard !text.isEmpty else { return [] }
+        guard !text.isEmpty,
+              text.contains("![") || text.range(of: "MEDIA:", options: .caseInsensitive) != nil else {
+            return []
+        }
         let codeSpans = text.contains("`") ? codeSpanIndexSet(in: text) : IndexSet()
         return MarkdownImageScanner.findImages(in: text, excluding: codeSpans).map {
             (alt: $0.alt, url: $0.url, range: $0.range)
@@ -549,7 +552,8 @@ public enum MarkdownParser {
     }
 
     static func findAgentEmbeds(in text: String) -> [(src: String, range: NSRange)] {
-        guard !text.isEmpty, let regex = agentEmbedRegex else { return [] }
+        guard text.range(of: "agent-embed", options: .caseInsensitive) != nil,
+              let regex = agentEmbedRegex else { return [] }
         let ns = text as NSString
         let full = NSRange(location: 0, length: ns.length)
         let codeSpans = text.contains("`") ? codeSpanIndexSet(in: text) : IndexSet()
@@ -1047,20 +1051,35 @@ public enum MarkdownParser {
         }
     }
     
-    private static let orderedListRegex = try? NSRegularExpression(
-        pattern: #"^(\d{1,9})[\.\)]\s+(.*)$"#
-    )
-    
     static func parseOrderedListItem(_ line: String) -> (number: Int, content: String)? {
-        guard let regex = orderedListRegex else { return nil }
-        let ns = line as NSString
-        guard let match = regex.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else {
+        guard let firstByte = line.utf8.first, firstByte >= 0x30 && firstByte <= 0x39 else {
             return nil
         }
-        let numStr = ns.substring(with: match.range(at: 1))
-        let contentStr = ns.substring(with: match.range(at: 2))
-        guard let num = Int(numStr) else { return nil }
-        return (number: num, content: contentStr)
+        var idx = line.startIndex
+        var digitCount = 0
+        var number = 0
+        while idx < line.endIndex {
+            let ch = line[idx]
+            guard ch.isASCII, let ascii = ch.asciiValue, ascii >= 0x30, ascii <= 0x39 else { break }
+            digitCount += 1
+            if digitCount > 9 { return nil }
+            number = number * 10 + Int(ascii - 0x30)
+            idx = line.index(after: idx)
+        }
+        guard digitCount >= 1, idx < line.endIndex else { return nil }
+        let delim = line[idx]
+        guard delim == "." || delim == ")" else { return nil }
+        idx = line.index(after: idx)
+        guard idx < line.endIndex else { return nil }
+        var wsCount = 0
+        while idx < line.endIndex, line[idx].isWhitespace, !line[idx].isNewline {
+            wsCount += 1
+            idx = line.index(after: idx)
+        }
+        guard wsCount >= 1 else { return nil }
+        let content = String(line[idx...])
+        if content.contains("\n") || content.contains("\r") { return nil }
+        return (number: number, content: content)
     }
     
     private static func appendOrderedListOrSplitImages(startIndex: Int, listItems: [String], into blocks: inout [MarkdownBlock], blockIdx: inout Int) {
