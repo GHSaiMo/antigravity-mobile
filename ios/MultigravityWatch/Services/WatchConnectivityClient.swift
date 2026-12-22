@@ -43,7 +43,7 @@ public final class WatchConnectivityClient: NSObject {
         }
     }
 
-    private func sendPairAck(ok: Bool, deviceId: String?, hostName: String?, error: String?) {
+    private func sendPairAck(ok: Bool, deviceId: String?, hostName: String?, error: String?, code: String?) {
         guard WCSession.isSupported() else { return }
         var ack: [String: Any] = [
             "type": "watch_pair_ack",
@@ -52,10 +52,14 @@ public final class WatchConnectivityClient: NSObject {
         if let deviceId { ack["deviceId"] = deviceId }
         if let hostName { ack["gatewayName"] = hostName }
         if let error { ack["error"] = error }
+        if let code, !code.isEmpty { ack["code"] = code }
         let session = WCSession.default
-        session.transferUserInfo(ack)
         if session.isReachable {
-            session.sendMessage(ack, replyHandler: nil, errorHandler: nil)
+            session.sendMessage(ack, replyHandler: nil, errorHandler: { _ in
+                session.transferUserInfo(ack)
+            })
+        } else {
+            session.transferUserInfo(ack)
         }
     }
 
@@ -67,12 +71,24 @@ public final class WatchConnectivityClient: NSObject {
         }
         Task { @MainActor in
             let res = await WatchAppModel.shared.handleIncomingPairingTicket(ticket)
-            var reply: [String: Any] = ["status": res.ok ? "ok" : "error"]
+            var reply: [String: Any] = [
+                "status": res.ok ? "ok" : "error",
+                "code": ticket.code
+            ]
             if let devId = res.deviceId { reply["deviceId"] = devId }
             if let host = res.hostName { reply["gatewayName"] = host }
             if let err = res.error { reply["error"] = err }
-            replyHandler?(reply)
-            self.sendPairAck(ok: res.ok, deviceId: res.deviceId, hostName: res.hostName, error: res.error)
+            if let replyHandler {
+                replyHandler(reply)
+            } else {
+                self.sendPairAck(
+                    ok: res.ok,
+                    deviceId: res.deviceId,
+                    hostName: res.hostName,
+                    error: res.error,
+                    code: ticket.code
+                )
+            }
         }
     }
 }

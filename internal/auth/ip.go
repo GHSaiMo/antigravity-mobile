@@ -123,6 +123,35 @@ func isVirtualNetworkInterface(name string) bool {
 	return false
 }
 
+// isWindowsICSOrDirectAdapter reports whether an interface name looks like a Windows
+// Mobile Hotspot / Internet Connection Sharing (ICS) / Wi-Fi Direct virtual adapter.
+// These adapters typically carry 192.168.137.1, which is unreachable from the main LAN
+// router and should only be used as a last-resort fallback when no real LAN NIC exists.
+func isWindowsICSOrDirectAdapter(name string) bool {
+	n := strings.ToLower(strings.TrimSpace(name))
+	for _, kw := range []string{
+		"local area connection*",
+		"本地连接*",
+		"区域连接*",
+		"區域連線*",
+		"ローカル エリア接続*",
+		"wi-fi direct",
+		"wifi direct",
+	} {
+		if strings.Contains(n, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+// isWindowsICSDefaultIP reports whether ip4 is Windows' hardcoded ICS / Mobile Hotspot
+// host gateway address (192.168.137.1).
+func isWindowsICSDefaultIP(ip4 net.IP) bool {
+	ip4 = ip4.To4()
+	return ip4 != nil && ip4[0] == 192 && ip4[1] == 168 && ip4[2] == 137 && ip4[3] == 1
+}
+
 // isPhysicalNICName checks whether an interface looks like a primary physical network card.
 func isPhysicalNICName(name string) bool {
 	n := strings.ToLower(name)
@@ -174,12 +203,27 @@ func isPrivateOrLANIPv4(ip net.IP) bool {
 func selectLANIPv4(candidates []lanInterfaceCandidate) string {
 	var physicalNICs []lanInterfaceCandidate
 	var otherNICs []lanInterfaceCandidate
+	var icsFallbackIP string
 
 	for _, c := range candidates {
 		if c.flags&net.FlagUp == 0 || c.flags&net.FlagRunning == 0 || c.flags&net.FlagLoopback != 0 {
 			continue
 		}
 		if isVirtualNetworkInterface(c.name) || len(c.ips) == 0 {
+			continue
+		}
+		if isWindowsICSOrDirectAdapter(c.name) {
+			if icsFallbackIP == "" {
+				for _, ip := range c.ips {
+					if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+						continue
+					}
+					if ip4 := ip.To4(); ip4 != nil && isPrivateOrLANIPv4(ip4) {
+						icsFallbackIP = ip4.String()
+						break
+					}
+				}
+			}
 			continue
 		}
 		if isPhysicalNICName(c.name) {
@@ -189,8 +233,9 @@ func selectLANIPv4(candidates []lanInterfaceCandidate) string {
 		}
 	}
 
-	// Priority 1: Scan physical NICs (Wi-Fi, Ethernet, en0, eth0)
-	// Priority 2: Scan other non-virtual running NICs
+	// Priority 1: Scan physical NICs (Wi-Fi, Ethernet, en0, eth0), deprioritizing Windows ICS 192.168.137.1
+	// Priority 2: Scan other non-virtual running NICs, deprioritizing Windows ICS 192.168.137.1
+	// Priority 3: Fall back to Windows ICS / Mobile Hotspot IP only if no regular LAN IPv4 exists
 	for _, group := range [][]lanInterfaceCandidate{physicalNICs, otherNICs} {
 		for _, item := range group {
 			for _, ip := range item.ips {
@@ -198,13 +243,19 @@ func selectLANIPv4(candidates []lanInterfaceCandidate) string {
 					continue
 				}
 				if ip4 := ip.To4(); ip4 != nil && isPrivateOrLANIPv4(ip4) {
+					if isWindowsICSDefaultIP(ip4) {
+						if icsFallbackIP == "" {
+							icsFallbackIP = ip4.String()
+						}
+						continue
+					}
 					return ip4.String()
 				}
 			}
 		}
 	}
 
-	return ""
+	return icsFallbackIP
 }
 
 // DetectNetworkAddresses discovers local network IPv4 address.

@@ -354,6 +354,30 @@ func TestSelectLANIPv4(t *testing.T) {
 			},
 			want: "192.168.2.9",
 		},
+		{
+			name: "deprioritizes Windows Mobile Hotspot ICS 192.168.137.1 in favor of real WLAN",
+			candidates: []lanInterfaceCandidate{
+				{name: "本地连接* 10", flags: upRunning, ips: []net.IP{net.ParseIP("192.168.137.1")}},
+				{name: "Local Area Connection* 1", flags: upRunning, ips: []net.IP{net.ParseIP("192.168.137.1")}},
+				{name: "WLAN", flags: upRunning, ips: []net.IP{net.ParseIP("192.168.50.88")}},
+			},
+			want: "192.168.50.88",
+		},
+		{
+			name: "deprioritizes 192.168.137.1 even on Ethernet when real LAN NIC exists",
+			candidates: []lanInterfaceCandidate{
+				{name: "Ethernet", flags: upRunning, ips: []net.IP{net.ParseIP("192.168.137.1")}},
+				{name: "Wi-Fi", flags: upRunning, ips: []net.IP{net.ParseIP("192.168.1.42")}},
+			},
+			want: "192.168.1.42",
+		},
+		{
+			name: "falls back to Windows Mobile Hotspot 192.168.137.1 when no other LAN IP exists",
+			candidates: []lanInterfaceCandidate{
+				{name: "本地连接* 10", flags: upRunning, ips: []net.IP{net.ParseIP("192.168.137.1")}},
+			},
+			want: "192.168.137.1",
+		},
 	}
 
 	for _, tc := range tests {

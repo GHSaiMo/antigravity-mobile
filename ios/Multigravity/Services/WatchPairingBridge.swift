@@ -28,6 +28,8 @@ public final class WatchPairingBridge: NSObject {
     public private(set) var lastWatchHostName: String? = nil
 
     private var didActivate = false
+    private var activePairingCode: String? = nil
+    private var lastPairedCode: String? = nil
 
     private override init() {
         super.init()
@@ -86,13 +88,14 @@ public final class WatchPairingBridge: NSObject {
         if let cfId = info.cfAccessClientId, !cfId.isEmpty { payload["cfAccessClientId"] = cfId }
         if let cfSecret = info.cfAccessClientSecret, !cfSecret.isEmpty { payload["cfAccessClientSecret"] = cfSecret }
 
+        let normalizedCode = info.code.trimmingCharacters(in: .whitespacesAndNewlines)
         let hostLabel = info.gatewayDisplayName
+        activePairingCode = normalizedCode
         transferState = .sending
 
-        // Always enqueue reliable background delivery so even a sleeping Watch receives the ticket.
-        session.transferUserInfo(payload)
-
         if session.isReachable {
+            // Send exclusively via live `sendMessage` when reachable to avoid dual-delivering
+            // the same one-time pairing code with `transferUserInfo` (which races and triggers 401).
             session.sendMessage(payload, replyHandler: { reply in
                 let status = (reply["status"] as? String) ?? ""
                 let devId = (reply["deviceId"] as? String) ?? ""
@@ -100,22 +103,29 @@ public final class WatchPairingBridge: NSObject {
                 let errMsg = (reply["error"] as? String) ?? ""
                 Task { @MainActor in
                     if status == "ok" && !devId.isEmpty {
+                        self.lastPairedCode = normalizedCode
                         self.lastWatchDeviceId = devId
                         self.lastWatchHostName = gwName
                         self.transferState = .pairedOnWatch(hostLabel: gwName, deviceId: devId)
                     } else if status == "error" && !errMsg.isEmpty {
-                        self.transferState = .failed(errMsg)
-                    } else {
+                        if self.lastPairedCode != normalizedCode {
+                            self.transferState = .failed(errMsg)
+                        }
+                    } else if self.lastPairedCode != normalizedCode {
                         self.transferState = .queuedForWatch(hostLabel: hostLabel)
                     }
                 }
             }, errorHandler: { _ in
+                // Fall back to reliable background delivery ONLY if live `sendMessage` failed.
+                session.transferUserInfo(payload)
                 Task { @MainActor in
-                    // Background `transferUserInfo` is already queued as reliable fallback.
-                    self.transferState = .queuedForWatch(hostLabel: hostLabel)
+                    if self.lastPairedCode != normalizedCode {
+                        self.transferState = .queuedForWatch(hostLabel: hostLabel)
+                    }
                 }
             })
         } else {
+            session.transferUserInfo(payload)
             transferState = .queuedForWatch(hostLabel: hostLabel)
         }
         #else
@@ -142,11 +152,24 @@ public final class WatchPairingBridge: NSObject {
             let devId = (payload["deviceId"] as? String) ?? ""
             let hostName = (payload["gatewayName"] as? String) ?? String(localized: "开发主机")
             let errMsg = (payload["error"] as? String) ?? ""
+            let ackCode = (payload["code"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
             if status == "ok" && !devId.isEmpty {
+                if let ackCode, !ackCode.isEmpty {
+                    self.lastPairedCode = ackCode
+                } else if let active = self.activePairingCode, !active.isEmpty {
+                    self.lastPairedCode = active
+                }
                 self.lastWatchDeviceId = devId
                 self.lastWatchHostName = hostName
                 self.transferState = .pairedOnWatch(hostLabel: hostName, deviceId: devId)
             } else if !errMsg.isEmpty {
+                // Never let a stale or duplicate failure ack overwrite an already-succeeded pairing.
+                if let ackCode, !ackCode.isEmpty {
+                    if ackCode == self.lastPairedCode { return }
+                    if let active = self.activePairingCode, !active.isEmpty, ackCode != active { return }
+                } else if case .pairedOnWatch = self.transferState {
+                    return
+                }
                 self.transferState = .failed(errMsg)
             }
         case "open_cascade":

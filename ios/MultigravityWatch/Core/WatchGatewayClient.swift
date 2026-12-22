@@ -8,6 +8,8 @@ nonisolated public enum WatchGatewayError: Error, LocalizedError, Sendable {
     case invalidEndpoint
     case serverError(Int, String)
     case pairingFailed(String)
+    case pairingRejected(String)
+    case gatewayOffline
 
     public var errorDescription: String? {
         switch self {
@@ -15,6 +17,8 @@ nonisolated public enum WatchGatewayError: Error, LocalizedError, Sendable {
         case .invalidEndpoint: return String(localized: "无可用主机连接地址")
         case .serverError(let code, let msg): return msg.isEmpty ? "HTTP \(code)" : msg
         case .pairingFailed(let msg): return msg
+        case .pairingRejected(let msg): return msg
+        case .gatewayOffline: return String(localized: "电脑端网关暂未连接至中继节点，请确认电脑上 mgy 在线后重新扫码")
         }
     }
 }
@@ -23,6 +27,11 @@ nonisolated public enum WatchGatewayError: Error, LocalizedError, Sendable {
 /// communication with the host gateway via zero-knowledge `mgy-e2ee-v1`.
 nonisolated public final class WatchGatewayClient: Sendable {
     public static let shared = WatchGatewayClient()
+
+    private static let officialRelayPoolURLs: [URL] = [
+        URL(string: "https://dispatcher.multigravity.app/api/relay/pool")!,
+        URL(string: "https://dispatcher.jiuge.space/api/relay/pool")!,
+    ]
 
     private let session: URLSession
 
@@ -51,6 +60,158 @@ nonisolated public final class WatchGatewayClient: Sendable {
         return false
     }
 
+    private static func isOfficialRelayHost(_ host: String) -> Bool {
+        let h = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+        return h.hasSuffix(".multigravity.app") || h == "multigravity.app"
+            || h.hasSuffix(".jiuge.space") || h == "jiuge.space"
+    }
+
+    private static func extractSID(from urlString: String) -> String? {
+        guard let host = URL(string: urlString)?.host?.lowercased(),
+              let firstLabel = host.split(separator: ".").first.map(String.init) else {
+            return nil
+        }
+        let candidate = firstLabel.hasPrefix("r-") ? String(firstLabel.dropFirst(2)) : firstLabel
+        guard candidate.count >= 6, candidate.count <= 16,
+              candidate.allSatisfy({ $0.isHexDigit }) else {
+            return nil
+        }
+        return candidate
+    }
+
+    private static func isTrustedAdvertisedEndpoint(_ urlString: String, ticket: WatchPairingTicket, usedBase: String) -> Bool {
+        guard let url = URL(string: urlString),
+              let scheme = url.scheme?.lowercased(),
+              url.user == nil,
+              url.password == nil,
+              let rawHost = url.host else {
+            return false
+        }
+        let h = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+        guard !h.isEmpty else { return false }
+        let isPrivate = isLocalOrPrivateHost(h)
+        if scheme == "http" {
+            return isPrivate
+        }
+        guard scheme == "https" else { return false }
+        if isPrivate || isOfficialRelayHost(h) || h.hasSuffix(".trycloudflare.com") {
+            return true
+        }
+        var allowed: [String] = [ticket.host.lowercased()]
+        if let lan = ticket.lanHost?.lowercased() { allowed.append(lan) }
+        if let ddns = ticket.ddnsHost?.lowercased() { allowed.append(ddns) }
+        if let relay = ticket.relayHost?.lowercased() { allowed.append(relay) }
+        if let usedHost = URL(string: usedBase)?.host?.lowercased() { allowed.append(usedHost) }
+        return allowed.contains(h)
+    }
+
+    private static func classifyOuterRelayFailure(statusCode: Int, data: Data) -> (isRelayLayer: Bool, isGatewayOffline: Bool) {
+        let snippet = String(data: data.prefix(320), encoding: .utf8)?.lowercased() ?? ""
+        switch statusCode {
+        case 503:
+            if snippet.contains("upstream_not_connected")
+                || snippet.contains("antigravity upstream not connected")
+                || snippet.contains("language_server") {
+                return (false, false)
+            }
+            return (true, snippet.contains("gateway_offline"))
+        case 530:
+            return (true, true)
+        case 502, 520, 521, 522, 523, 524:
+            return (true, false)
+        case 429:
+            return (snippet.contains("tunnel_busy"), false)
+        default:
+            return (false, false)
+        }
+    }
+
+    /// Probes sibling official relay pool nodes when the QR's relay node is unreachable or `gateway_offline`,
+    /// returning the first reachable peer whose `/healthz` reports the exact pinned gateway `e2ee_pub`.
+    private func discoverPeerRelayForPairing(failedBaseURL: String, expectedPubKeyB64: String?) async -> String? {
+        guard let expectedPub = expectedPubKeyB64?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let expectedPubBytes = WatchE2EECrypto.decodeBase64Flexible(expectedPub),
+              expectedPubBytes.count == 65,
+              let failedHost = URL(string: failedBaseURL)?.host?.lowercased(),
+              Self.isOfficialRelayHost(failedHost),
+              let sid = Self.extractSID(from: failedBaseURL) else {
+            return nil
+        }
+
+        struct PoolNode: Decodable {
+            let host_template: String
+        }
+        struct PoolManifest: Decodable {
+            let nodes: [PoolNode]?
+        }
+
+        var templates: [String] = []
+        for poolURL in Self.officialRelayPoolURLs {
+            var req = URLRequest(url: poolURL)
+            req.httpMethod = "GET"
+            req.timeoutInterval = 4.0
+            do {
+                let (data, resp) = try await session.data(for: req)
+                guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else { continue }
+                let manifest = try JSONDecoder().decode(PoolManifest.self, from: data)
+                let parsed = (manifest.nodes ?? []).map(\.host_template).filter { $0.contains("{sid}") }
+                if !parsed.isEmpty {
+                    templates = parsed
+                    break
+                }
+            } catch {
+                continue
+            }
+        }
+        guard !templates.isEmpty else { return nil }
+
+        let peerCandidates: [String] = templates.compactMap { tpl in
+            let candidateHost = tpl
+                .replacingOccurrences(of: "{sid}", with: sid)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            guard !candidateHost.isEmpty,
+                  candidateHost != failedHost,
+                  Self.isOfficialRelayHost(candidateHost) else {
+                return nil
+            }
+            return "https://\(candidateHost)"
+        }
+        guard !peerCandidates.isEmpty else { return nil }
+
+        return await withTaskGroup(of: String?.self) { group in
+            for base in peerCandidates {
+                group.addTask {
+                    guard let healthURL = URL(string: "\(base)/healthz") else { return nil }
+                    var req = URLRequest(url: healthURL)
+                    req.httpMethod = "GET"
+                    req.timeoutInterval = 3.5
+                    do {
+                        let (data, resp) = try await self.session.data(for: req)
+                        guard let http = resp as? HTTPURLResponse, http.statusCode == 200,
+                              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                              (obj["status"] as? String)?.lowercased() == "ok",
+                              let remotePub = obj["e2ee_pub"] as? String,
+                              let remoteBytes = WatchE2EECrypto.decodeBase64Flexible(remotePub),
+                              remoteBytes == expectedPubBytes else {
+                            return nil
+                        }
+                        return base
+                    } catch {
+                        return nil
+                    }
+                }
+            }
+            for await found in group {
+                if let found {
+                    group.cancelAll()
+                    return found
+                }
+            }
+            return nil
+        }
+    }
+
     // MARK: - Independent Watch ECDH P-256 Pairing
 
     public func pairIndependently(ticket: WatchPairingTicket) async throws -> WatchGatewayProfile {
@@ -67,28 +228,42 @@ nonisolated public final class WatchGatewayClient: Sendable {
             let device_name: String
             let platform: String
             let device_key: String
-            let e2ee_client_pub: String
+            let e2ee_pub: String
+        }
+
+        struct PairEndpointResp: Decodable {
+            let type: String
+            let url: String
         }
 
         struct PairRespBody: Decodable {
             let device_id: String
             let device_token: String
+            let endpoints: [PairEndpointResp]?
             let gateway_id: String?
             let gateway_name: String?
             let platform: String?
             let os: String?
             let e2ee_gateway_pub: String?
             let e2ee_salt: String?
+            let relay_cloud_url: String?
         }
 
-        var lastError: Error = WatchGatewayError.pairingFailed(String(localized: "无法连接主机完成握手"))
+        struct OuterRelayError: Error {
+            let isGatewayOffline: Bool
+            let message: String
+        }
 
-        for cand in candidates {
-            guard let baseURL = URL(string: cand), let host = baseURL.host else { continue }
+        func attemptPair(at cand: String) async throws -> WatchGatewayProfile {
+            guard let baseURL = URL(string: cand), let host = baseURL.host else {
+                throw WatchGatewayError.invalidEndpoint
+            }
             let isPrivate = Self.isLocalOrPrivateHost(host)
             let useEncryptedPair = !isPrivate && (ticket.e2eePubKey?.isEmpty == false)
             let pairPath = useEncryptedPair ? "/api/v1/e2ee/pair" : "/api/v1/auth/pair"
-            guard let endpointURL = URL(string: "\(cand)\(pairPath)") else { continue }
+            guard let endpointURL = URL(string: "\(cand)\(pairPath)") else {
+                throw WatchGatewayError.invalidEndpoint
+            }
 
             let (ephemPriv, clientPubB64) = WatchE2EECrypto.generateEphemeralKeyPair()
             let reqPayload = PairReqBody(
@@ -96,7 +271,7 @@ nonisolated public final class WatchGatewayClient: Sendable {
                 device_name: watchName.isEmpty ? "Apple Watch" : watchName,
                 platform: "watchos",
                 device_key: deviceKey,
-                e2ee_client_pub: clientPubB64
+                e2ee_pub: clientPubB64
             )
             let rawReqBody = try JSONEncoder().encode(reqPayload)
 
@@ -121,106 +296,266 @@ nonisolated public final class WatchGatewayClient: Sendable {
                 req.httpBody = rawReqBody
             }
 
-            do {
-                let (rawData, resp) = try await session.data(for: req)
-                guard let http = resp as? HTTPURLResponse else { continue }
-                let effectiveStatus: Int
-                let payloadData: Data
-                if useEncryptedPair, http.statusCode == 200, let gwPub = ticket.e2eePubKey {
-                    let dec = try WatchE2EECrypto.shared.decryptPairResponse(
-                        outerData: rawData,
-                        privateKey: activePriv,
-                        clientPubB64: activeClientPub,
-                        gatewayPubB64: gwPub
-                    )
-                    effectiveStatus = dec.status
-                    payloadData = dec.body
-                } else {
-                    effectiveStatus = http.statusCode
-                    payloadData = rawData
-                }
+            let (rawData, resp) = try await session.data(for: req)
+            guard let http = resp as? HTTPURLResponse else {
+                throw WatchGatewayError.pairingFailed(String(localized: "无效网络响应"))
+            }
 
-                guard effectiveStatus == 200 else {
-                    let msg = (try? JSONSerialization.jsonObject(with: payloadData) as? [String: Any])?["error"] as? String
-                        ?? "HTTP \(effectiveStatus)"
-                    lastError = WatchGatewayError.pairingFailed(msg)
-                    if effectiveStatus == 401 {
-                        // Code invalid/expired: stop retrying other endpoints.
-                        throw lastError
-                    }
-                    continue
-                }
-
-                let decoded = try JSONDecoder().decode(PairRespBody.self, from: payloadData)
-                var derivedKeyB64: String? = nil
-                if let gwPub = decoded.e2ee_gateway_pub, !gwPub.isEmpty,
-                   let saltB64 = decoded.e2ee_salt, !saltB64.isEmpty,
-                   let salt = WatchE2EECrypto.decodeBase64Flexible(saltB64), !salt.isEmpty {
-                    let shared = try WatchE2EECrypto.sharedSecret(privateKey: activePriv, peerPubB64: gwPub)
-                    let devKey = WatchE2EECrypto.deriveDeviceKey(sharedSecret: shared, salt: salt, deviceID: decoded.device_id)
-                    derivedKeyB64 = WatchE2EECrypto.base64URLEncode(devKey)
-                }
-                if useEncryptedPair && derivedKeyB64 == nil {
-                    throw WatchGatewayError.pairingFailed("E2EE key derivation failed")
-                }
-
-                let relayClean = ticket.relayHost.map { $0.contains("://") ? $0 : "https://\($0)" }
-                let lanClean = ticket.lanHost.map { WatchPairingTicket.formatURL(host: $0, port: ticket.lanPort ?? 58900, ssl: false) }
-                let ddnsClean = ticket.ddnsHost.map { $0.contains("://") ? $0 : "https://\($0)" }
-                var requiredHosts: [String] = []
-                if let rHost = relayClean.flatMap({ URL(string: $0)?.host?.lowercased() }), !rHost.isEmpty {
-                    requiredHosts.append(rHost)
-                }
-                if !isPrivate && host.lowercased().hasPrefix("r-") && !requiredHosts.contains(host.lowercased()) {
-                    requiredHosts.append(host.lowercased())
-                }
-
-                let profileId = decoded.gateway_id?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                    ? decoded.gateway_id!
-                    : UUID().uuidString
-                let resolvedName = decoded.gateway_name?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                    ? decoded.gateway_name!
-                    : ticket.hostDisplayName
-                let cfOrigin: String? = (ticket.cfAccessClientId != nil && ticket.cfAccessClientSecret != nil)
-                    ? "https://\(host):\(baseURL.port ?? 443)"
-                    : nil
-
-                let profile = WatchGatewayProfile(
-                    id: profileId,
-                    gatewayId: decoded.gateway_id,
-                    displayName: resolvedName,
-                    deviceId: decoded.device_id,
-                    primaryURL: cand,
-                    lanURL: lanClean,
-                    relayURL: relayClean,
-                    ddnsURL: ddnsClean,
-                    e2eeRequiredHosts: requiredHosts,
-                    cfAccessOrigin: cfOrigin,
-                    pairedAt: Date()
+            let effectiveStatus: Int
+            let payloadData: Data
+            if useEncryptedPair, http.statusCode == 200, let gwPub = ticket.e2eePubKey {
+                let dec = try WatchE2EECrypto.shared.decryptPairResponse(
+                    outerData: rawData,
+                    privateKey: activePriv,
+                    clientPubB64: activeClientPub,
+                    gatewayPubB64: gwPub
                 )
-
-                let store = WatchSharedStore.shared
-                _ = store.saveSecret(decoded.device_token, key: .deviceToken, profileId: profile.id)
-                if let keyB64 = derivedKeyB64 {
-                    _ = store.saveSecret(keyB64, key: .e2eeKey, profileId: profile.id)
+                effectiveStatus = dec.status
+                payloadData = dec.body
+            } else {
+                if http.statusCode != 200 {
+                    let relayCheck = Self.classifyOuterRelayFailure(statusCode: http.statusCode, data: rawData)
+                    if relayCheck.isRelayLayer {
+                        let parsedErr = (try? JSONSerialization.jsonObject(with: rawData) as? [String: Any])?["error"] as? String
+                        throw OuterRelayError(
+                            isGatewayOffline: relayCheck.isGatewayOffline,
+                            message: parsedErr ?? "HTTP \(http.statusCode)"
+                        )
+                    }
                 }
-                if let cfId = ticket.cfAccessClientId, let cfSec = ticket.cfAccessClientSecret {
-                    _ = store.saveSecret(cfId, key: .cfAccessClientId, profileId: profile.id)
-                    _ = store.saveSecret(cfSec, key: .cfAccessClientSecret, profileId: profile.id)
-                }
+                effectiveStatus = http.statusCode
+                payloadData = rawData
+            }
 
-                var (_, existing) = store.loadProfiles()
-                existing.removeAll { $0.id == profile.id }
-                existing.insert(profile, at: 0)
-                store.saveProfiles(activeId: profile.id, profiles: existing)
-                store.saveDemoModeEnabled(false)
-                return profile
-            } catch {
-                lastError = error
+            guard effectiveStatus == 200 else {
+                let msg = (try? JSONSerialization.jsonObject(with: payloadData) as? [String: Any])?["error"] as? String
+                    ?? "HTTP \(effectiveStatus)"
+                if effectiveStatus == 400 || effectiveStatus == 401 || effectiveStatus == 403 || effectiveStatus == 429 {
+                    // Explicit gateway rejection (invalid/expired code, rate limit, bad request):
+                    // stop looping immediately so a subsequent unreachable LAN timeout never masks it.
+                    throw WatchGatewayError.pairingRejected(msg)
+                }
+                throw WatchGatewayError.pairingFailed(msg)
+            }
+
+            let decoded = try JSONDecoder().decode(PairRespBody.self, from: payloadData)
+            var derivedKeyB64: String? = nil
+            if let gwPub = decoded.e2ee_gateway_pub, !gwPub.isEmpty,
+               let saltB64 = decoded.e2ee_salt, !saltB64.isEmpty,
+               let salt = WatchE2EECrypto.decodeBase64Flexible(saltB64), !salt.isEmpty {
+                if useEncryptedPair,
+                   let pinnedPub = ticket.e2eePubKey?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !pinnedPub.isEmpty,
+                   let pinnedBytes = WatchE2EECrypto.decodeBase64Flexible(pinnedPub),
+                   let respBytes = WatchE2EECrypto.decodeBase64Flexible(gwPub),
+                   pinnedBytes != respBytes {
+                    throw WatchGatewayError.pairingRejected("E2EE gateway public key mismatch")
+                }
+                let shared = try WatchE2EECrypto.sharedSecret(privateKey: activePriv, peerPubB64: gwPub)
+                let devKey = WatchE2EECrypto.deriveDeviceKey(sharedSecret: shared, salt: salt, deviceID: decoded.device_id)
+                derivedKeyB64 = WatchE2EECrypto.base64URLEncode(devKey)
+            }
+            if useEncryptedPair && derivedKeyB64 == nil {
+                throw WatchGatewayError.pairingRejected("E2EE key derivation failed")
+            }
+
+            let candClean = cand.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            var relayClean = ticket.relayHost.map { $0.contains("://") ? $0 : "https://\($0)" }
+            var lanClean = ticket.lanHost.map { WatchPairingTicket.formatURL(host: $0, port: ticket.lanPort ?? 58900, ssl: false) }
+            var ddnsClean = ticket.ddnsHost.map { $0.contains("://") ? $0 : "https://\($0)" }
+            var requiredHosts: [String] = []
+            func trackE2EEHostIfNeeded(_ urlStr: String?) {
+                guard let h = urlStr.flatMap({ URL(string: $0)?.host?.lowercased() }),
+                      !h.isEmpty, !Self.isLocalOrPrivateHost(h),
+                      !requiredHosts.contains(h) else { return }
+                requiredHosts.append(h)
+            }
+
+            if !isPrivate && host.lowercased().hasPrefix("r-") {
+                relayClean = candClean
+                trackE2EEHostIfNeeded(candClean)
+            } else if isPrivate && lanClean == nil {
+                lanClean = candClean
+            }
+            if let r = relayClean { trackE2EEHostIfNeeded(r) }
+
+            if let eps = decoded.endpoints {
+                for ep in eps {
+                    let cleanEpURL = ep.url.trimmingCharacters(in: CharacterSet(charactersIn: " /"))
+                    guard !cleanEpURL.isEmpty,
+                          Self.isTrustedAdvertisedEndpoint(cleanEpURL, ticket: ticket, usedBase: candClean) else {
+                        continue
+                    }
+                    switch ep.type.lowercased() {
+                    case "lan":
+                        lanClean = cleanEpURL
+                    case "relay":
+                        relayClean = cleanEpURL
+                        trackE2EEHostIfNeeded(cleanEpURL)
+                    case "ddns":
+                        if ddnsClean == nil && cleanEpURL.lowercased().hasPrefix("https://") {
+                            ddnsClean = cleanEpURL
+                        }
+                    case "cloudflare":
+                        if relayClean == nil && cleanEpURL.lowercased().hasPrefix("https://") {
+                            relayClean = cleanEpURL
+                        }
+                    case "primary":
+                        if let epHost = URL(string: cleanEpURL)?.host {
+                            if Self.isLocalOrPrivateHost(epHost) {
+                                if lanClean == nil { lanClean = cleanEpURL }
+                            } else if epHost.lowercased().hasPrefix("r-") {
+                                if relayClean == nil { relayClean = cleanEpURL }
+                                trackE2EEHostIfNeeded(cleanEpURL)
+                            }
+                        }
+                    default:
+                        break
+                    }
+                }
+            }
+
+            if let dualRelay = decoded.relay_cloud_url?.trimmingCharacters(in: CharacterSet(charactersIn: " /")),
+               !dualRelay.isEmpty,
+               derivedKeyB64 != nil,
+               Self.isTrustedAdvertisedEndpoint(dualRelay, ticket: ticket, usedBase: candClean) {
+                relayClean = dualRelay
+                trackE2EEHostIfNeeded(dualRelay)
+            }
+
+            let profileId = decoded.gateway_id?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                ? decoded.gateway_id!
+                : UUID().uuidString
+            let resolvedName = decoded.gateway_name?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                ? decoded.gateway_name!
+                : ticket.hostDisplayName
+            let cfOrigin: String? = (ticket.cfAccessClientId != nil && ticket.cfAccessClientSecret != nil)
+                ? "https://\(host):\(baseURL.port ?? 443)"
+                : nil
+
+            let profile = WatchGatewayProfile(
+                id: profileId,
+                gatewayId: decoded.gateway_id,
+                displayName: resolvedName,
+                deviceId: decoded.device_id,
+                primaryURL: candClean,
+                lanURL: lanClean,
+                relayURL: relayClean,
+                ddnsURL: ddnsClean,
+                e2eeRequiredHosts: requiredHosts,
+                cfAccessOrigin: cfOrigin,
+                pairedAt: Date()
+            )
+
+            let store = WatchSharedStore.shared
+            _ = store.saveSecret(decoded.device_token, key: .deviceToken, profileId: profile.id)
+            if let keyB64 = derivedKeyB64 {
+                _ = store.saveSecret(keyB64, key: .e2eeKey, profileId: profile.id)
+            }
+            if let cfId = ticket.cfAccessClientId, let cfSec = ticket.cfAccessClientSecret {
+                _ = store.saveSecret(cfId, key: .cfAccessClientId, profileId: profile.id)
+                _ = store.saveSecret(cfSec, key: .cfAccessClientSecret, profileId: profile.id)
+            }
+
+            var (_, existing) = store.loadProfiles()
+            existing.removeAll { $0.id == profile.id }
+            existing.insert(profile, at: 0)
+            store.saveProfiles(activeId: profile.id, profiles: existing)
+            store.saveDemoModeEnabled(false)
+            return profile
+        }
+
+        var lastPublicError: Error? = nil
+        var lastLanError: Error? = nil
+        var sawGatewayOffline = false
+        var attemptedPeerDiscovery = false
+        var triedURLs = Set<String>()
+
+        func recordError(_ err: Error, for cand: String) {
+            let host = URL(string: cand)?.host ?? ""
+            if Self.isLocalOrPrivateHost(host) {
+                lastLanError = err
+            } else {
+                lastPublicError = err
             }
         }
 
-        throw lastError
+        for cand in candidates {
+            let cleanCand = cand.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+            guard triedURLs.insert(cleanCand).inserted else { continue }
+            let candHost = URL(string: cand)?.host ?? ""
+
+            do {
+                return try await attemptPair(at: cand)
+            } catch let err as WatchGatewayError {
+                if case .pairingRejected = err {
+                    throw err
+                }
+                recordError(err, for: cand)
+            } catch let relayErr as OuterRelayError {
+                if relayErr.isGatewayOffline {
+                    sawGatewayOffline = true
+                }
+                recordError(
+                    relayErr.isGatewayOffline ? WatchGatewayError.gatewayOffline : WatchGatewayError.pairingFailed(relayErr.message),
+                    for: cand
+                )
+                if !attemptedPeerDiscovery && Self.isOfficialRelayHost(candHost) {
+                    attemptedPeerDiscovery = true
+                    if let peerURL = await discoverPeerRelayForPairing(failedBaseURL: cand, expectedPubKeyB64: ticket.e2eePubKey) {
+                        let cleanPeer = peerURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+                        if triedURLs.insert(cleanPeer).inserted {
+                            do {
+                                return try await attemptPair(at: peerURL)
+                            } catch let peerErr as WatchGatewayError {
+                                if case .pairingRejected = peerErr { throw peerErr }
+                                recordError(peerErr, for: peerURL)
+                            } catch let peerRelayErr as OuterRelayError {
+                                if peerRelayErr.isGatewayOffline { sawGatewayOffline = true }
+                                recordError(
+                                    peerRelayErr.isGatewayOffline ? WatchGatewayError.gatewayOffline : WatchGatewayError.pairingFailed(peerRelayErr.message),
+                                    for: peerURL
+                                )
+                            } catch {
+                                recordError(error, for: peerURL)
+                            }
+                        }
+                    }
+                }
+            } catch {
+                recordError(error, for: cand)
+                if !attemptedPeerDiscovery && Self.isOfficialRelayHost(candHost) {
+                    attemptedPeerDiscovery = true
+                    if let peerURL = await discoverPeerRelayForPairing(failedBaseURL: cand, expectedPubKeyB64: ticket.e2eePubKey) {
+                        let cleanPeer = peerURL.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+                        if triedURLs.insert(cleanPeer).inserted {
+                            do {
+                                return try await attemptPair(at: peerURL)
+                            } catch let peerErr as WatchGatewayError {
+                                if case .pairingRejected = peerErr { throw peerErr }
+                                recordError(peerErr, for: peerURL)
+                            } catch let peerRelayErr as OuterRelayError {
+                                if peerRelayErr.isGatewayOffline { sawGatewayOffline = true }
+                                recordError(
+                                    peerRelayErr.isGatewayOffline ? WatchGatewayError.gatewayOffline : WatchGatewayError.pairingFailed(peerRelayErr.message),
+                                    for: peerURL
+                                )
+                            } catch {
+                                recordError(error, for: peerURL)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if sawGatewayOffline {
+            throw WatchGatewayError.gatewayOffline
+        }
+        if let err = lastPublicError ?? lastLanError {
+            throw err
+        }
+        throw WatchGatewayError.pairingFailed(String(localized: "无法连接主机完成握手"))
     }
 
     // MARK: - Authenticated E2EE / Direct Transport

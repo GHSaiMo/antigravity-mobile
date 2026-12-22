@@ -46,6 +46,9 @@ public final class WatchAppModel {
     private let pathMonitor = NWPathMonitor()
     private let monitorQueue = DispatchQueue(label: "com.multigravity.watch.netmonitor")
     private var watchAPNsTokenHex: String? = nil
+    private var inFlightPairingCode: String? = nil
+    private var inFlightPairingTask: Task<(ok: Bool, deviceId: String?, hostName: String?, error: String?), Never>? = nil
+    private var completedPairingsByCode: [String: (deviceId: String, hostName: String)] = [:]
 
     public var activeProfile: WatchGatewayProfile? {
         if let activeProfileId, let found = profiles.first(where: { $0.id == activeProfileId }) {
@@ -123,29 +126,60 @@ public final class WatchAppModel {
     }
 
     public func handleIncomingPairingTicket(_ ticket: WatchPairingTicket) async -> (ok: Bool, deviceId: String?, hostName: String?, error: String?) {
+        let codeKey = ticket.code.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !codeKey.isEmpty, let cached = completedPairingsByCode[codeKey] {
+            // Idempotent replay protection: a duplicate WatchConnectivity delivery for an already-redeemed
+            // one-time code must return the cached success instead of hitting the gateway and triggering 401.
+            return (true, cached.deviceId, cached.hostName, nil)
+        }
+        if !codeKey.isEmpty, inFlightPairingCode == codeKey, let existingTask = inFlightPairingTask {
+            // Single-flight coalescing: share the active handshake if the same ticket arrives twice concurrently.
+            return await existingTask.value
+        }
+
         pairingProgress = .ticketReceived
         WKInterfaceDevice.current().play(.notification)
         pairingProgress = .handshaking
 
-        do {
-            let profile = try await WatchGatewayClient.shared.pairIndependently(ticket: ticket)
-            let reloaded = WatchSharedStore.shared.loadProfiles()
-            self.profiles = reloaded.profiles
-            self.activeProfileId = profile.id
-            self.isDemoMode = false
-            self.pairingProgress = .completed(hostName: profile.displayName)
-            WKInterfaceDevice.current().play(.success)
+        let task = Task<(ok: Bool, deviceId: String?, hostName: String?, error: String?), Never> { @MainActor [weak self] in
+            guard let self else {
+                return (false, nil, nil, String(localized: "无法连接主机完成握手"))
+            }
+            do {
+                let profile = try await WatchGatewayClient.shared.pairIndependently(ticket: ticket)
+                let reloaded = WatchSharedStore.shared.loadProfiles()
+                self.profiles = reloaded.profiles
+                self.activeProfileId = profile.id
+                self.isDemoMode = false
+                self.pairingProgress = .completed(hostName: profile.displayName)
+                if !codeKey.isEmpty {
+                    if self.completedPairingsByCode.count >= 16 {
+                        self.completedPairingsByCode.removeAll()
+                    }
+                    self.completedPairingsByCode[codeKey] = (profile.deviceId, profile.displayName)
+                }
+                WKInterfaceDevice.current().play(.success)
 
-            await WatchPushManager.shared.requestAuthorizationIfNeeded()
-            await syncWatchPushTokenIfReady()
-            await refreshDashboard()
-            return (true, profile.deviceId, profile.displayName, nil)
-        } catch {
-            let msg = error.localizedDescription
-            self.pairingProgress = .failed(msg)
-            WKInterfaceDevice.current().play(.failure)
-            return (false, nil, nil, msg)
+                await WatchPushManager.shared.requestAuthorizationIfNeeded()
+                await self.syncWatchPushTokenIfReady()
+                await self.refreshDashboard()
+                return (true, profile.deviceId, profile.displayName, nil)
+            } catch {
+                let msg = error.localizedDescription
+                self.pairingProgress = .failed(msg)
+                WKInterfaceDevice.current().play(.failure)
+                return (false, nil, nil, msg)
+            }
         }
+
+        inFlightPairingCode = codeKey
+        inFlightPairingTask = task
+        let result = await task.value
+        if inFlightPairingCode == codeKey {
+            inFlightPairingCode = nil
+            inFlightPairingTask = nil
+        }
+        return result
     }
 
     public func switchHost(to profileId: String) async {
