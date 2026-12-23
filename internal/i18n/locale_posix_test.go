@@ -2,7 +2,10 @@
 
 package i18n
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestDetectSystemLanguagePosixNeutralFallback(t *testing.T) {
 	clearLocaleEnv := func(t *testing.T) {
@@ -289,5 +292,23 @@ func TestParseMacOSDefaultsList(t *testing.T) {
 	}
 	if got := parseMacOSDefaultsList("(\n)\n"); got != "" {
 		t.Fatalf("got %q, want empty", got)
+	}
+}
+
+func TestParseMacOSDefaultsListAllAndFallbackScan(t *testing.T) {
+	// macOS AppleLanguages multi-entry scan picks first supported locale when entry #1 is unsupported (nl-NL)
+	rawApple := "(\n    \"nl-NL\",\n    \"fr-FR\",\n    \"en-US\"\n)"
+	all := parseMacOSDefaultsListAll(rawApple)
+	if len(all) != 3 || all[0] != "nl-NL" || all[1] != "fr-FR" || all[2] != "en-US" {
+		t.Fatalf("parseMacOSDefaultsListAll = %v, want [nl-NL fr-FR en-US]", all)
+	}
+	for _, k := range []string{"MGY_LANG", "MULTIGRAVITY_LANG", "LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"} {
+		t.Setenv(k, "")
+	}
+	if got := detectSystemLanguagePosix(true, func() string { return strings.Join(all, ":") }); got != LangFr {
+		t.Fatalf("detectSystemLanguagePosix([nl-NL,fr-FR,en-US]) = %q, want fr", got)
+	}
+	if got := detectSystemNativeLocalePosix(true, func() string { return strings.Join(all, ":") }); got != "nl-NL" {
+		t.Fatalf("detectSystemNativeLocalePosix([nl-NL,fr-FR,en-US]) = %q, want nl-NL", got)
 	}
 }

@@ -156,7 +156,7 @@ func TestInterpolateAndEscapes(t *testing.T) {
 	}
 }
 
-func TestLocalePrecedenceGNUGettextAndMacOSList(t *testing.T) {
+func TestLocalePrecedenceGNUGettext(t *testing.T) {
 	// GNU gettext precedence: LC_ALL > LC_MESSAGES > LANGUAGE (colon list) > LANG
 	t.Setenv("MGY_LANG", "")
 	t.Setenv("MULTIGRAVITY_LANG", "")
@@ -180,23 +180,6 @@ func TestLocalePrecedenceGNUGettextAndMacOSList(t *testing.T) {
 	t.Setenv("LC_MESSAGES", "pl_PL.UTF-8")
 	if got, sawPosix := detectEnvLocale(); got != LangPl || sawPosix {
 		t.Fatalf("detectEnvLocale() with LC_MESSAGES=pl_PL = (%q, %v), want (pl, false)", got, sawPosix)
-	}
-
-	// macOS AppleLanguages multi-entry scan picks first supported locale when entry #1 is unsupported (nl-NL)
-	rawApple := "(\n    \"nl-NL\",\n    \"fr-FR\",\n    \"en-US\"\n)"
-	all := parseMacOSDefaultsListAll(rawApple)
-	if len(all) != 3 || all[0] != "nl-NL" || all[1] != "fr-FR" {
-		t.Fatalf("parseMacOSDefaultsListAll = %v, want [nl-NL fr-FR en-US]", all)
-	}
-	t.Setenv("LC_ALL", "")
-	t.Setenv("LC_MESSAGES", "")
-	t.Setenv("LANGUAGE", "")
-	t.Setenv("LANG", "")
-	if got := detectSystemLanguagePosix(true, func() string { return strings.Join(all, ":") }); got != LangFr {
-		t.Fatalf("detectSystemLanguagePosix([nl-NL,fr-FR,en-US]) = %q, want fr", got)
-	}
-	if got := detectSystemNativeLocalePosix(true, func() string { return strings.Join(all, ":") }); got != "nl-NL" {
-		t.Fatalf("detectSystemNativeLocalePosix([nl-NL,fr-FR,en-US]) = %q, want nl-NL", got)
 	}
 }
 
