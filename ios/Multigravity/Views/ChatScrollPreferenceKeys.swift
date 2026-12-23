@@ -96,6 +96,108 @@ final class MessageTimestampRevealState {
     }
 }
 
+/// Non-observed gesture freeze coordinator injected once into the chat environment.
+/// Because its object identity never changes across renders, toggling `isActive` on
+/// touch-begin / scroll-idle NEVER invalidates `ChatView.body`, `EquatableMessageRow`,
+/// or completed historical rows; only views with active dynamic height (streaming pacer,
+/// in-flight async image, or HTML embed) subscribe locally.
+@MainActor
+final class ChatGestureFreezeCoordinator {
+    private(set) var isActive: Bool = false
+    private var observers: [UUID: (Bool) -> Void] = [:]
+
+    @discardableResult
+    func register(_ handler: @escaping (Bool) -> Void) -> UUID {
+        let id = UUID()
+        observers[id] = handler
+        return id
+    }
+
+    func unregister(_ id: UUID) {
+        observers.removeValue(forKey: id)
+    }
+
+    func setActive(_ active: Bool) {
+        guard isActive != active else { return }
+        isActive = active
+        let snapshot = Array(observers.values)
+        for handler in snapshot {
+            handler(active)
+        }
+    }
+
+    func reset() {
+        isActive = false
+        observers.removeAll()
+    }
+}
+
+/// One-shot observer token for leaf views that only need to defer a dynamic layout
+/// change (in-flight image decode or embed resize) until the active gesture settles.
+@MainActor
+final class ChatGestureFreezeToken {
+    private weak var coordinator: ChatGestureFreezeCoordinator?
+    private var observerId: UUID?
+
+    func waitForIdle(on coordinator: ChatGestureFreezeCoordinator?, action: @escaping @MainActor () -> Void) {
+        cancel()
+        guard let coordinator, coordinator.isActive else {
+            action()
+            return
+        }
+        self.coordinator = coordinator
+        self.observerId = coordinator.register { [weak self] active in
+            guard !active else { return }
+            self?.cancel()
+            action()
+        }
+    }
+
+    func cancel() {
+        if let id = observerId {
+            coordinator?.unregister(id)
+        }
+        observerId = nil
+        coordinator = nil
+    }
+
+    deinit {
+        if let coordinator, let id = observerId {
+            Task { @MainActor in
+                coordinator.unregister(id)
+            }
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var chatGestureFreeze: ChatGestureFreezeCoordinator? = nil
+}
+
+/// Stable reference box passed to `UnboundedVerticalStackLayout` so `placeSubviews`
+/// can notify the scroll coordinator after moving subview frames (even when a row's
+/// `bounds.size` and overall `contentSize` stay unchanged during a mid-history refill)
+/// without breaking `Layout` identity or triggering spurious cache invalidations.
+final class ChatLayoutPlacementNotifier: Equatable, @unchecked Sendable {
+    weak var scrollHUD: ChatScrollHUDState?
+
+    static func == (lhs: ChatLayoutPlacementNotifier, rhs: ChatLayoutPlacementNotifier) -> Bool {
+        lhs === rhs
+    }
+
+    func notifyDidPlaceSubviews() {
+        guard Thread.isMainThread else { return }
+        MainActor.assumeIsolated {
+            guard let hud = scrollHUD,
+                  hud.readingAnchor != nil || hud.pendingRefillCompensation != nil else {
+                return
+            }
+            hud.bottomPinner?.alignReadingPosition()
+            hud.bottomPinner?.scheduleReadingAlignment()
+        }
+    }
+}
+
 @Observable
 @MainActor
 final class ChatScrollHUDState {
@@ -103,6 +205,28 @@ final class ChatScrollHUDState {
     var currentVisibleTurnIndex: Int = 1
     var isNearBottom: Bool = true
     @ObservationIgnored let timestampReveal = MessageTimestampRevealState()
+    @ObservationIgnored let gestureFreeze = ChatGestureFreezeCoordinator()
+    @ObservationIgnored let layoutPlacementNotifier: ChatLayoutPlacementNotifier = ChatLayoutPlacementNotifier()
+    /// Last rendered `ChatMessageWindow` snapshot (non-observed).
+    @ObservationIgnored var lastRenderedWindow: ChatMessageWindow? = nil
+    /// Frozen window held while touch tracking / panning / deceleration is active (non-observed:
+    /// setting or clearing never invalidates `ChatView.body`).
+    @ObservationIgnored var frozenGestureWindow: ChatMessageWindow? = nil
+    /// Whether `messagesScrollCore` actually re-evaluated while `frozenGestureWindow` was held.
+    @ObservationIgnored var didSuppressRenderDuringGesture: Bool = false
+    var isGestureFrozen: Bool { frozenGestureWindow != nil }
+    /// Armed when a window refill or bootstrap expansion shifts rows in user-browsing mode so
+    /// even if the user touches/drags before layout finishes committing (or SwiftUI's
+    /// `HostingScrollView.updateContext` resets `contentOffset`), the anchor row stays
+    /// pixel-locked rather than exposing a multi-thousand-point scroll jump.
+    struct PendingRefillCompensation {
+        let anchor: ChatPendingAnchor
+        var lastObservedRowMinY: CGFloat
+        let baselinePanTranslationY: CGFloat
+        var didCompensateRefill: Bool
+        let deadline: CFTimeInterval
+    }
+    @ObservationIgnored var pendingRefillCompensation: PendingRefillCompensation? = nil
     @ObservationIgnored var messagesContentHeight: CGFloat = 0
     /// 单一权威滚动模式（仅 followingBottom / userBrowsing 二态）。
     @ObservationIgnored var mode: ChatScrollMode = .followingBottom
@@ -233,6 +357,24 @@ final class ChatScrollHUDState {
         entryPhase == .settlingBottom
     }
 
+    func beginGestureFreeze(fallbackWindow: ChatMessageWindow? = nil) {
+        if frozenGestureWindow == nil, let snapshot = lastRenderedWindow ?? fallbackWindow {
+            frozenGestureWindow = snapshot
+            didSuppressRenderDuringGesture = false
+        }
+        gestureFreeze.setActive(true)
+    }
+
+    @discardableResult
+    func endGestureFreeze() -> (heldWindow: ChatMessageWindow?, didSuppressRender: Bool) {
+        let held = frozenGestureWindow
+        let suppressed = didSuppressRenderDuringGesture
+        frozenGestureWindow = nil
+        didSuppressRenderDuringGesture = false
+        gestureFreeze.setActive(false)
+        return (held, suppressed)
+    }
+
     /// 每次真正全新挂载一个 ChatView 时调用一次（严禁在 `ChatView.init` 中调用）。
     func prepareForFreshVisit(
         bookmark: ChatScrollBookmark?,
@@ -240,6 +382,10 @@ final class ChatScrollHUDState {
         hasInitialMessages: Bool = false
     ) {
         readingAnchor = nil
+        pendingRefillCompensation = nil
+        frozenGestureWindow = nil
+        didSuppressRenderDuringGesture = false
+        gestureFreeze.setActive(false)
         bottomPinner?.stopAllAnimations()
         cancelEntryPhaseTask()
         cancelScrollHealAndJumpTasks()
@@ -279,6 +425,7 @@ final class ChatScrollHUDState {
 
     func enterFollowingBottom(clearEntrySettle: Bool = false) {
         readingAnchor = nil
+        pendingRefillCompensation = nil
         mode = .followingBottom
         wasScrollingDownward = false
         if clearEntrySettle {
@@ -441,6 +588,11 @@ final class ChatScrollHUDState {
 
     func resetForUnmount() {
         readingAnchor = nil
+        pendingRefillCompensation = nil
+        lastRenderedWindow = nil
+        frozenGestureWindow = nil
+        didSuppressRenderDuringGesture = false
+        gestureFreeze.reset()
         mode = .followingBottom
         entryPhase = .waitingData
         pendingAnchor = nil
@@ -676,6 +828,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         }
 
         func attach(to sv: UIScrollView, anchorView: UIView, allowImmediateSnap: Bool = false) {
+            scrollHUD.layoutPlacementNotifier.scrollHUD = scrollHUD
             if scrollView === sv {
                 self.anchorView = anchorView
                 return
@@ -698,6 +851,12 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 guard Thread.isMainThread else { return }
                 MainActor.assumeIsolated {
                     guard let self else { return }
+                    if !self.isApplyingOffset,
+                       self.scrollHUD.pendingRefillCompensation != nil,
+                       !scrollView.isDragging,
+                       !scrollView.isDecelerating {
+                        _ = self.applyPendingRefillDeltaIfNeeded()
+                    }
                     self.emitScrollMetricsIfChanged(for: scrollView)
                     self.handleLegacyScrollOffsetChanged(for: scrollView)
                 }
@@ -778,8 +937,27 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         // compensated already, or the height change may be entirely below the reader.
         private var readingAlignmentScheduled = false
 
+        func armPendingRefillCompensation(for anchor: ChatPendingAnchor, duration: CFTimeInterval = 2.0) {
+            guard let sv = scrollView, sv.window != nil,
+                  let row = scrollHUD.rowProbeViews[anchor.messageId]?.view,
+                  row.window === sv.window, row.isDescendant(of: sv), row.bounds.height > 0 else {
+                scrollHUD.pendingRefillCompensation = nil
+                return
+            }
+            let rect = row.convert(row.bounds, to: sv)
+            let basePanY = sv.isDragging ? sv.panGestureRecognizer.translation(in: sv).y : 0
+            scrollHUD.pendingRefillCompensation = .init(
+                anchor: anchor,
+                lastObservedRowMinY: rect.minY,
+                baselinePanTranslationY: basePanY,
+                didCompensateRefill: false,
+                deadline: CACurrentMediaTime() + duration
+            )
+        }
+
         func scheduleReadingAlignment() {
-            guard scrollHUD.readingAnchor != nil, !readingAlignmentScheduled else { return }
+            guard scrollHUD.readingAnchor != nil || scrollHUD.pendingRefillCompensation != nil,
+                  !readingAlignmentScheduled else { return }
             readingAlignmentScheduled = true
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -791,14 +969,70 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         /// Apply before display when the new row frames are already available.
         /// The coalesced call also covers a size notification preceding placement.
         func alignReadingPosition() {
-            guard !isApplyingOffset, scrollHUD.bottomPinner === self,
-                  !scrollHUD.isAutoFollowing, !scrollHUD.isScrollMoving,
-                  let anchor = scrollHUD.readingAnchor,
-                  let sv = scrollView, sv.window != nil,
-                  let row = scrollHUD.rowProbeViews[anchor.messageId]?.view,
-                  row.window === sv.window, row.isDescendant(of: sv), row.bounds.height > 0 else { return }
+            guard !isApplyingOffset, scrollHUD.bottomPinner === self, !preserveScrollOnReturn else { return }
+            if !scrollHUD.isAutoFollowing,
+               !scrollHUD.isScrollMoving,
+               let anchor = scrollHUD.readingAnchor,
+               let sv = scrollView, sv.window != nil,
+               let row = scrollHUD.rowProbeViews[anchor.messageId]?.view,
+               row.window === sv.window, row.isDescendant(of: sv), row.bounds.height > 0 {
+                let rect = row.convert(row.bounds, to: sv)
+                if applyClampedOffsetY(targetOffset(for: anchor, row: rect, in: sv)) {
+                    if scrollHUD.pendingRefillCompensation?.anchor.messageId == anchor.messageId {
+                        scrollHUD.pendingRefillCompensation?.lastObservedRowMinY = rect.minY
+                        scrollHUD.pendingRefillCompensation?.didCompensateRefill = true
+                    }
+                    return
+                }
+            }
+            _ = applyPendingRefillDeltaIfNeeded()
+        }
+
+        /// Compensates an in-flight window refill synchronously even if the user began touching
+        /// or panning before the layout transaction finished committing (or SwiftUI's
+        /// `HostingScrollView.updateContext` jumped `contentOffset` during slice replacement),
+        /// keeping the anchor row pixel-locked under the finger.
+        @discardableResult
+        func applyPendingRefillDeltaIfNeeded() -> Bool {
+            guard !isApplyingOffset,
+                  scrollHUD.bottomPinner === self,
+                  !preserveScrollOnReturn,
+                  !scrollHUD.isAutoFollowing,
+                  var pending = scrollHUD.pendingRefillCompensation else {
+                return false
+            }
+            if CACurrentMediaTime() > pending.deadline {
+                scrollHUD.pendingRefillCompensation = nil
+                return false
+            }
+            guard let sv = scrollView, sv.window != nil,
+                  sv.bounds.height > 1, sv.contentSize.height > 0,
+                  let row = scrollHUD.rowProbeViews[pending.anchor.messageId]?.view,
+                  row.window === sv.window, row.isDescendant(of: sv), row.bounds.height > 0 else {
+                return false
+            }
             let rect = row.convert(row.bounds, to: sv)
-            _ = applyClampedOffsetY(targetOffset(for: anchor, row: rect, in: sv))
+            let rowShifted = abs(rect.minY - pending.lastObservedRowMinY) >= 0.5
+            let panDeltaY = sv.isDragging
+                ? (sv.panGestureRecognizer.translation(in: sv).y - pending.baselinePanTranslationY)
+                : 0
+            let desiredRawY = targetOffset(for: pending.anchor, row: rect, in: sv) - panDeltaY
+            let minY = -sv.adjustedContentInset.top
+            let maxY = max(minY, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.bottom)
+            let clamped = min(max(desiredRawY, minY), maxY)
+            let offsetDrifted = abs(sv.contentOffset.y - clamped) >= 0.5
+            guard rowShifted || (!sv.isDragging && !sv.isDecelerating && offsetDrifted) else {
+                return false
+            }
+            pending.lastObservedRowMinY = rect.minY
+            pending.didCompensateRefill = true
+            scrollHUD.pendingRefillCompensation = pending
+
+            stopAllAnimations()
+            if offsetDrifted {
+                applyOffsetY(clamped, on: sv)
+            }
+            return true
         }
 
         private func targetOffset(for anchor: ChatPendingAnchor, row: CGRect, in sv: UIScrollView) -> CGFloat {
@@ -1300,6 +1534,9 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                     scrollHUD.isScrollMoving = true
                 }
                 let translationY = gesture.translation(in: sv).y
+                if abs(translationY) > 4, scrollHUD.pendingRefillCompensation?.didCompensateRefill == true {
+                    scrollHUD.pendingRefillCompensation = nil
+                }
                 if translationY > 6 {
                     // 手指向下拖动内容 = 向上翻阅历史：仅在存在可滚动溢出内容时中断自动跟底
                     stopAllAnimations()
@@ -1770,16 +2007,19 @@ struct ChatRowFrameProbe: UIViewRepresentable {
         override func layoutSubviews() {
             super.layoutSubviews()
             if window != nil {
-                registerAndNotifyAnchorIfNeeded()
+                registerAndNotifyAnchorIfNeeded(allowSyncAlignment: true)
             }
         }
 
-        func registerAndNotifyAnchorIfNeeded() {
+        func registerAndNotifyAnchorIfNeeded(allowSyncAlignment: Bool = false) {
             guard window != nil, !messageId.isEmpty, let hud = scrollHUD else { return }
             if hud.rowProbeViews[messageId]?.view !== self {
                 hud.rowProbeViews[messageId] = WeakUIViewBox(self)
             }
-            if hud.readingAnchor?.messageId == messageId {
+            if hud.readingAnchor?.messageId == messageId || hud.pendingRefillCompensation?.anchor.messageId == messageId {
+                if allowSyncAlignment {
+                    hud.bottomPinner?.alignReadingPosition()
+                }
                 hud.bottomPinner?.scheduleReadingAlignment()
             }
             guard hud.entryPhase == .anchoringTarget,

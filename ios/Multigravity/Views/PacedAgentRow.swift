@@ -9,13 +9,11 @@ private struct PacedAgentSyncBridge: UIViewRepresentable {
     let full: String
     let totalUTF8: Int
     let isActive: Bool
-    let hold: Bool
-    let onGrowSync: (String, Int) -> Void
+    let onGrowSync: (String, Int, Bool) -> Void
 
     final class ProbeView: UIView {
         var lastUTF8: Int = -1
         var wasActive = false
-        var wasHeld = false
     }
 
     func makeUIView(context: Context) -> ProbeView {
@@ -26,13 +24,11 @@ private struct PacedAgentSyncBridge: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: ProbeView, context: Context) {
-        // A stream can finish or a drag can begin without another byte arriving.
-        let changed = uiView.lastUTF8 != totalUTF8 || uiView.wasActive != isActive || uiView.wasHeld != hold
+        let changed = uiView.lastUTF8 != totalUTF8 || uiView.wasActive != isActive
         let initial = uiView.lastUTF8 < 0
         uiView.lastUTF8 = totalUTF8
         uiView.wasActive = isActive
-        uiView.wasHeld = hold
-        if !initial && changed { onGrowSync(full, totalUTF8) }
+        if !initial && changed { onGrowSync(full, totalUTF8, isActive) }
     }
 }
 
@@ -62,10 +58,38 @@ final class PacedDisplayLinkDriver: NSObject {
     var isSnapScheduled: Bool = false
     var isDisappeared: Bool = false
     var wasStreaming = false
+    var latestIsActive = false
+    var freezeObserverId: UUID? = nil
+    weak var observedFreezeCoordinator: ChatGestureFreezeCoordinator? = nil
     var onTick: ((Double) -> Void)?
 
     deinit {
         displayLink?.invalidate()
+        if let coordinator = observedFreezeCoordinator, let id = freezeObserverId {
+            Task { @MainActor in
+                coordinator.unregister(id)
+            }
+        }
+    }
+
+    func ensureGestureFreezeObserved(
+        on coordinator: ChatGestureFreezeCoordinator,
+        onChange: @escaping @MainActor (Bool) -> Void
+    ) {
+        if observedFreezeCoordinator === coordinator, freezeObserverId != nil {
+            return
+        }
+        detachGestureFreezeObserver()
+        observedFreezeCoordinator = coordinator
+        freezeObserverId = coordinator.register(onChange)
+    }
+
+    func detachGestureFreezeObserver() {
+        if let id = freezeObserverId {
+            observedFreezeCoordinator?.unregister(id)
+        }
+        freezeObserverId = nil
+        observedFreezeCoordinator = nil
     }
 
     var isRunning: Bool {
@@ -121,7 +145,7 @@ struct PacedAgentRow<Content: View>: View {
 
     @State private var shownUTF8: Int = -1
     @State private var driver = PacedDisplayLinkDriver()
-    @Environment(\.chatGestureActive) private var chatGestureActive
+    @State private var resumeTick: UInt64 = 0
 
     /// 积压追平时间常数（秒）：越大越平缓；配合上下限速度曲线消除 250ms 网络分包导致的忽快忽慢。
     private static var catchUpHorizonSeconds: Double { 0.44 }
@@ -129,9 +153,11 @@ struct PacedAgentRow<Content: View>: View {
     private static var maxBytesPerSecond: Double { 1600.0 }
 
     var body: some View {
+        let _ = resumeTick
         let full = message.content
         let totalUTF8 = full.utf8.count
-        let streaming = chatGestureActive && shownUTF8 >= 0 ? driver.wasStreaming : isActive
+        let gestureActive = scrollHUD.gestureFreeze.isActive
+        let streaming = gestureActive && shownUTF8 >= 0 ? driver.wasStreaming : isActive
         let isPacing = streaming && shownUTF8 >= 0 && shownUTF8 < totalUTF8
         let visible: ChatMessage = {
             guard isPacing else { return message }
@@ -139,10 +165,10 @@ struct PacedAgentRow<Content: View>: View {
             return message.withContent(String(full[..<endIdx]))
         }()
         content(visible, streaming)
-            .onAppear { sync(full: full, totalUTF8: totalUTF8, initial: true) }
+            .onAppear { sync(full: full, totalUTF8: totalUTF8, isActive: isActive, initial: true) }
             .background(
-                PacedAgentSyncBridge(full: full, totalUTF8: totalUTF8, isActive: isActive, hold: chatGestureActive) { newFull, newTotal in
-                    sync(full: newFull, totalUTF8: newTotal, initial: false)
+                PacedAgentSyncBridge(full: full, totalUTF8: totalUTF8, isActive: isActive) { newFull, newTotal, newActive in
+                    sync(full: newFull, totalUTF8: newTotal, isActive: newActive, initial: false)
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -150,9 +176,11 @@ struct PacedAgentRow<Content: View>: View {
             .onDisappear {
                 driver.isDisappeared = true
                 driver.isSnapScheduled = false
+                driver.detachGestureFreezeObserver()
                 driver.stop()
                 driver.latestContent = ""
                 driver.targetUTF8 = 0
+                driver.latestIsActive = false
                 if shownUTF8 != -1 {
                     DispatchQueue.main.async {
                         if driver.isDisappeared && shownUTF8 != -1 {
@@ -179,13 +207,32 @@ struct PacedAgentRow<Content: View>: View {
         }
     }
 
-    private func sync(full: String, totalUTF8: Int, initial: Bool) {
+    private func sync(full: String, totalUTF8: Int, isActive: Bool, initial: Bool) {
         driver.isDisappeared = false
         driver.latestContent = full
         driver.targetUTF8 = totalUTF8
+        driver.latestIsActive = isActive
+        let gestureActive = scrollHUD.gestureFreeze.isActive
+        let needsGestureObserver = isActive || (shownUTF8 >= 0 && shownUTF8 < totalUTF8) || (gestureActive && !initial && shownUTF8 >= 0)
+        if needsGestureObserver {
+            driver.ensureGestureFreezeObserved(on: scrollHUD.gestureFreeze) { active in
+                guard !driver.isDisappeared else { return }
+                if active {
+                    driver.stop()
+                } else {
+                    let streamingChanged = driver.wasStreaming != driver.latestIsActive
+                    sync(full: driver.latestContent, totalUTF8: driver.targetUTF8, isActive: driver.latestIsActive, initial: false)
+                    if streamingChanged {
+                        resumeTick &+= 1
+                    }
+                }
+            }
+        } else {
+            driver.detachGestureFreezeObserver()
+        }
         // The message slice is frozen while panning. Also pause bytes already
         // queued on the display link, then resume at the same prefix on idle.
-        if chatGestureActive && !initial && shownUTF8 >= 0 {
+        if gestureActive && !initial && shownUTF8 >= 0 {
             driver.stop()
             return
         }

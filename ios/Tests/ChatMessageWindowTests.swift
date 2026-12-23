@@ -106,6 +106,53 @@ enum ChatMessageWindowTests {
         )
         precondition(bootstrapSmall.atStart && bootstrapSmall.atEnd && bootstrapSmall.rows.count == 6)
 
+        // Issue #218 regression: heavy 6 KB messages truncated by the 64 KB neighborByteBudget
+        // must preserve a refill-free interior safe zone instead of refilling on every stop.
+        let sixKB = String(repeating: "x", count: 6_200)
+        let denseHeavy = (0..<120).map { ChatMessage(id: "dense-\($0)", content: sixKB) }
+        let denseMid = ChatMessageWindow(denseHeavy, centeredOn: "dense-60")
+        precondition(!denseMid.atStart && !denseMid.atEnd)
+        precondition(denseMid.rows.count <= 23)
+        // Center and several rows on either side stay refill-free.
+        for offset in -5...5 {
+            let id = "dense-\(60 + offset)"
+            precondition(denseMid.contains(id))
+            precondition(denseMid.nextCenter(around: id, nearEnd: false) == nil)
+        }
+        // Approaching either open boundary still triggers refill with runway left.
+        precondition(denseMid.nextCenter(around: denseMid.rows.first!.id, nearEnd: false) == denseMid.rows.first!.id)
+        precondition(denseMid.nextCenter(around: denseMid.rows.last!.id, nearEnd: false) == denseMid.rows.last!.id)
+        traverse(denseHeavy)
+
+        // Bottom-clamped heavy window: scrolling up slightly from the tail keeps the tail center
+        // intact (no premature prepend/refill) until approaching the open top boundary.
+        let denseTail = ChatMessageWindow(denseHeavy, centeredOn: nil)
+        precondition(denseTail.atEnd && !denseTail.atStart)
+        let tailLastId = denseTail.rows.last!.id
+        for offset in 0..<6 {
+            let idx = denseTail.rows.endIndex - 1 - offset
+            let id = denseTail.rows[idx].id
+            precondition(denseTail.nextCenter(around: id, nearEnd: false) == tailLastId)
+        }
+        precondition(denseTail.nextCenter(around: denseTail.rows.first!.id, nearEnd: false) == denseTail.rows.first!.id)
+
+        // Full conversation fitting inside one window (`atStart && atEnd`) never triggers refills.
+        let fullFit = ChatMessageWindow(Array(denseHeavy.prefix(8)), centeredOn: nil)
+        precondition(fullFit.atStart && fullFit.atEnd)
+        for row in fullFit.rows {
+            precondition(fullFit.nextCenter(around: row.id, nearEnd: false) == nil)
+        }
+
+        // Mixed heavy + tiny window: a single 70 KB neighbor above center already exceeds
+        // refillByteMargin, so center stays refill-free until actually entering that row.
+        var mixedHeavy = (0..<120).map { ChatMessage(id: "mix-\($0)", content: "short") }
+        mixedHeavy[59] = ChatMessage(id: "mix-59", content: String(repeating: "m", count: 70_000))
+        let mixedMid = ChatMessageWindow(mixedHeavy, centeredOn: "mix-60")
+        precondition(!mixedMid.atStart && !mixedMid.atEnd)
+        precondition(mixedMid.nextCenter(around: "mix-60", nearEnd: false) == nil)
+        precondition(mixedMid.nextCenter(around: "mix-59", nearEnd: false) == "mix-59")
+        traverse(mixedHeavy)
+
         print("ChatMessageWindowTests passed")
     }
 

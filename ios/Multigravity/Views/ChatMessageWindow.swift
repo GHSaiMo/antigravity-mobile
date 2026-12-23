@@ -10,9 +10,10 @@ struct ChatMessageWindow {
     let rows: ArraySlice<ChatMessage>
     let atStart: Bool
     let atEnd: Bool
+    let neighborByteBudget: Int
     // The status row also occupies scrollable space. Keep it with the held
     // messages if a stream finishes in the middle of a gesture.
-    struct Thinking {
+    struct Thinking: Equatable {
         let focus: String?
         let startedAt: String?
     }
@@ -47,6 +48,7 @@ struct ChatMessageWindow {
         rows = messages[range]
         atStart = range.lowerBound == 0
         atEnd = range.upperBound == messages.count
+        self.neighborByteBudget = max(1, neighborByteBudget)
         self.thinking = atEnd ? thinking : nil
     }
 
@@ -86,15 +88,78 @@ struct ChatMessageWindow {
 
     func nextCenter(around id: String, nearEnd: Bool) -> String? {
         guard let index = rows.firstIndex(where: { $0.id == id }) else { return nil }
-        if !atStart && index - rows.startIndex < Self.refillMargin { return id }
-        if !atEnd && rows.endIndex - index <= Self.refillMargin { return id }
-        if !atEnd && nearEnd && index - rows.startIndex >= Self.capacity / 2 {
+        if atStart && atEnd { return nil }
+
+        let aboveCount = index - rows.startIndex
+        let belowCount = rows.endIndex - 1 - index
+        let effectiveMargin = rows.count >= Self.capacity
+            ? Self.refillMargin
+            : max(1, rows.count / 4)
+        let refillByteMargin = max(1, neighborByteBudget / 3)
+
+        if !atStart && Self.needsRefill(
+            count: aboveCount,
+            slice: rows[rows.startIndex..<index],
+            rowMargin: effectiveMargin,
+            byteMargin: refillByteMargin
+        ) {
+            return id
+        }
+        if !atEnd && Self.needsRefill(
+            count: belowCount,
+            slice: rows[(index + 1)..<rows.endIndex],
+            rowMargin: effectiveMargin,
+            byteMargin: refillByteMargin
+        ) {
+            return id
+        }
+        if !atEnd && nearEnd && aboveCount >= max(2, rows.count / 2) {
             // Many compact tool rows may fit at once. Shift by at most the number
             // of rows above the anchor, keeping it in the new window.
-            return rows[min(rows.endIndex - 1, index + Self.refillMargin / 2)].id
+            return rows[min(rows.endIndex - 1, index + max(1, effectiveMargin / 2))].id
         }
-        // A slice pinned against either boundary can be asymmetric. Keep
-        // the reader as its center before a prepend or append moves that edge.
-        return atStart || atEnd ? id : nil
+        // A slice pinned against one boundary can be asymmetric. When the reader is
+        // still inside the half-window & byte budget of the clamped boundary, locking
+        // onto that boundary retains the reader across future appends/prepends without
+        // shifting rows; only re-center on the reader once it moves past that safe half.
+        if atEnd {
+            let bytesBetween = index + 1 < rows.endIndex - 1
+                ? Self.totalUTF8Bytes(in: rows[(index + 1)..<(rows.endIndex - 1)])
+                : 0
+            let safeAtTail = belowCount < Self.capacity / 2 && bytesBetween < neighborByteBudget
+            return safeAtTail ? rows.last?.id : id
+        }
+        if atStart {
+            let bytesBetween = rows.startIndex + 1 < index
+                ? Self.totalUTF8Bytes(in: rows[(rows.startIndex + 1)..<index])
+                : 0
+            let safeAtHead = aboveCount < Self.capacity / 2 && bytesBetween < neighborByteBudget
+            return safeAtHead ? rows.first?.id : id
+        }
+        return nil
+    }
+
+    private static func needsRefill(
+        count: Int,
+        slice: ArraySlice<ChatMessage>,
+        rowMargin: Int,
+        byteMargin: Int
+    ) -> Bool {
+        if count == 0 { return true }
+        guard count < rowMargin else { return false }
+        var bytes = 0
+        for message in slice {
+            bytes += message.content.utf8.count
+            if bytes >= byteMargin { return false }
+        }
+        return true
+    }
+
+    private static func totalUTF8Bytes(in slice: ArraySlice<ChatMessage>) -> Int {
+        var bytes = 0
+        for message in slice {
+            bytes += message.content.utf8.count
+        }
+        return bytes
     }
 }

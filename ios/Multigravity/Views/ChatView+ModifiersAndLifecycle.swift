@@ -1444,6 +1444,8 @@ extension ChatView {
                 }
                 if activeHUD.isUserDragging { activeHUD.isUserDragging = false }
                 if activeHUD.isScrollMoving { activeHUD.isScrollMoving = false }
+                _ = activeHUD.endGestureFreeze()
+                activeHUD.pendingRefillCompensation = nil
                 if activeHUD.lastKeyboardOverlapHeight != 0 { activeHUD.lastKeyboardOverlapHeight = 0 }
                 if activeTurnJumpTask != nil { activeTurnJumpTask = nil }
                 if jumpTransitionDimmed { jumpTransitionDimmed = false }

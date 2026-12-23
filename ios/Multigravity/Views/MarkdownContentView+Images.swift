@@ -304,8 +304,8 @@ struct CachedMarkdownAsyncImageView: View {
     let onFailure: (String) -> AnyView
 
     @Environment(\.isShareExport) private var isShareExport
-    @Environment(\.chatGestureActive) private var chatGestureActive
-    @State private var holdPlaceholder = false
+    @Environment(\.chatGestureFreeze) private var chatGestureFreeze
+    @State private var freezeToken = ChatGestureFreezeToken()
     @State private var uiImage: UIImage?
     @State private var isLoading = false
     @State private var hasFailed = false
@@ -340,7 +340,7 @@ struct CachedMarkdownAsyncImageView: View {
 
     var body: some View {
         Group {
-            if let uiImage, !holdPlaceholder {
+            if let uiImage {
                 Button {
                     onTap(url)
                 } label: {
@@ -361,7 +361,7 @@ struct CachedMarkdownAsyncImageView: View {
                     onTap(url)
                 }
                 .accessibilityLabel(alt.isEmpty ? String(localized: "图片") : alt)
-            } else if hasFailed && !holdPlaceholder {
+            } else if hasFailed {
                 onFailure(alt)
             } else {
                 ProgressView()
@@ -371,16 +371,26 @@ struct CachedMarkdownAsyncImageView: View {
                     }
             }
         }
-        // Let the request finish, but keep its original footprint until the
-        // gesture and deceleration finish. Never hide an already visible image.
-        .onChange(of: chatGestureActive, initial: true) { _, active in
-            holdPlaceholder = active && uiImage == nil && !hasFailed
-        }
         .onAppear {
             if uiImage == nil && !hasFailed,
                let cached = MarkdownImageCache.shared.image(for: fullURL) ?? MarkdownImageCache.shared.image(for: targetURL, maxPixelSize: targetMaxPixelSize) {
-                uiImage = cached
+                commitLoadedImage(cached)
             }
+        }
+        .onDisappear {
+            freezeToken.cancel()
+        }
+    }
+
+    private func commitLoadedImage(_ image: UIImage) {
+        freezeToken.waitForIdle(on: chatGestureFreeze) {
+            uiImage = image
+        }
+    }
+
+    private func commitFailed() {
+        freezeToken.waitForIdle(on: chatGestureFreeze) {
+            hasFailed = true
         }
     }
 
@@ -388,13 +398,13 @@ struct CachedMarkdownAsyncImageView: View {
         let fetchURL = targetURL
         let maxPx = targetMaxPixelSize
         if let cached = MarkdownImageCache.shared.image(for: fullURL) ?? MarkdownImageCache.shared.image(for: fetchURL, maxPixelSize: maxPx) {
-            uiImage = cached
+            commitLoadedImage(cached)
             return
         }
         if let diskDecoded = await MarkdownImageCache.loadFromURLCacheOffMainThread(url: fetchURL, maxPixelSize: maxPx) {
             guard !Task.isCancelled else { return }
             MarkdownImageCache.shared.insert(diskDecoded, for: fetchURL, maxPixelSize: maxPx)
-            uiImage = diskDecoded
+            commitLoadedImage(diskDecoded)
             return
         }
         if isLoading { return }
@@ -407,19 +417,19 @@ struct CachedMarkdownAsyncImageView: View {
             request.timeoutInterval = 15
             let (data, response) = try await NetworkTransport.shared.fetchCachedData(for: request)
             if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
-                hasFailed = true
+                commitFailed()
                 return
             }
             if let decoded = await MarkdownImageCache.decodeOffMainThread(data: data, maxPixelSize: maxPx) {
                 guard !Task.isCancelled else { return }
                 MarkdownImageCache.shared.insert(decoded, for: fetchURL, maxPixelSize: maxPx)
-                uiImage = decoded
+                commitLoadedImage(decoded)
             } else {
-                hasFailed = true
+                commitFailed()
             }
         } catch {
             if !Task.isCancelled {
-                hasFailed = true
+                commitFailed()
             }
         }
     }

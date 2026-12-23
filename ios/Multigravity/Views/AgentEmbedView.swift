@@ -3,10 +3,6 @@ import Foundation
 import UIKit
 import WebKit
 
-extension EnvironmentValues {
-    @Entry var chatGestureActive = false
-}
-
 // MARK: - In-Memory Cache for Agent Embed HTML Content
 
 public struct AgentEmbedMcpContext: Sendable, Equatable {
@@ -100,9 +96,11 @@ public struct AgentEmbedView: View {
     @State private var mcpContext: AgentEmbedMcpContext? = nil
     @State private var isLoading: Bool = false
     @State private var errorMessage: String? = nil
-    @Environment(\.chatGestureActive) private var chatGestureActive
+    @Environment(\.chatGestureFreeze) private var chatGestureFreeze
     @State private var heldHeight: CGFloat?
     @State private var embedHeight: CGFloat = 340
+    @State private var heightFreezeToken = ChatGestureFreezeToken()
+    @State private var loadFreezeToken = ChatGestureFreezeToken()
     @State private var detectedTitle: String? = nil
     @State private var isFullscreen: Bool = false
     @State private var reloadKey: Int = 0
@@ -245,11 +243,14 @@ public struct AgentEmbedView: View {
                             guard height.isFinite, height > 0 else { return }
                             let target = max(160, min(height, 520)).rounded(.up)
                             guard target != embedHeight else { return }
-                            // A web layout pass isn't a user expansion. Animating it feeds
-                            // intermediate viewport sizes back into ResizeObserver.
-                            var transaction = Transaction(animation: nil)
-                            transaction.disablesAnimations = true
-                            withTransaction(transaction) { embedHeight = target }
+                            heightFreezeToken.waitForIdle(on: chatGestureFreeze) {
+                                guard target != embedHeight else { return }
+                                // A web layout pass isn't a user expansion. Animating it feeds
+                                // intermediate viewport sizes back into ResizeObserver.
+                                var transaction = Transaction(animation: nil)
+                                transaction.disablesAnimations = true
+                                withTransaction(transaction) { embedHeight = target }
+                            }
                         },
                         onTitleDetected: { title in
                             if let title, !title.isEmpty, self.detectedTitle == nil {
@@ -300,15 +301,6 @@ public struct AgentEmbedView: View {
                     .frame(height: heldHeight ?? 160)
                 }
             }
-            // Hold the footprint across loading, error and web content states,
-            // including a first response that arrives while the user is swiping.
-            .onChange(of: chatGestureActive, initial: true) { _, active in
-                if active {
-                    heldHeight = errorMessage != nil ? 140 : (htmlContent == nil ? 160 : embedHeight)
-                } else {
-                    heldHeight = nil
-                }
-            }
         }
         .background(Color(uiColor: .tertiarySystemBackground).opacity(0.5))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -318,6 +310,10 @@ public struct AgentEmbedView: View {
         )
         .task(id: AgentEmbedCache.cacheKey(src: src, cascadeId: currentCascadeId)) {
             await loadHtmlContent()
+        }
+        .onDisappear {
+            heightFreezeToken.cancel()
+            loadFreezeToken.cancel()
         }
         .sheet(isPresented: $isFullscreen) {
             if let html = htmlContent {
@@ -337,16 +333,36 @@ public struct AgentEmbedView: View {
         }
     }
     
+    private func applyLoadedState(
+        content: String?,
+        mcpContext: AgentEmbedMcpContext?,
+        error: String?
+    ) {
+        if chatGestureFreeze?.isActive == true {
+            if heldHeight == nil {
+                heldHeight = errorMessage != nil ? 140 : (htmlContent == nil ? 160 : embedHeight)
+            }
+            loadFreezeToken.waitForIdle(on: chatGestureFreeze) {
+                heldHeight = nil
+            }
+        }
+        self.htmlContent = content
+        self.mcpContext = mcpContext
+        self.errorMessage = error
+    }
+
     private func loadHtmlContent() async {
         if let cached = AgentEmbedCache.shared.content(for: src, cascadeId: currentCascadeId) {
-            self.htmlContent = cached
-            self.mcpContext = AgentEmbedCache.shared.mcpContext(for: src, cascadeId: currentCascadeId)
-            self.errorMessage = nil
+            applyLoadedState(
+                content: cached,
+                mcpContext: AgentEmbedCache.shared.mcpContext(for: src, cascadeId: currentCascadeId),
+                error: nil
+            )
             return
         }
         
         guard let baseURL = AppSettings.shared.gatewayURL else {
-            self.errorMessage = String(localized: "未配置网关服务器")
+            applyLoadedState(content: nil, mcpContext: nil, error: String(localized: "未配置网关服务器"))
             return
         }
         
@@ -368,18 +384,20 @@ public struct AgentEmbedView: View {
             )
             AgentEmbedCache.shared.insert(resp.content, for: src, cascadeId: currentCascadeId)
             AgentEmbedCache.shared.insertMcpContext(ctx.isEmpty ? nil : ctx, for: src, cascadeId: currentCascadeId)
-            self.htmlContent = resp.content
-            self.mcpContext = ctx.isEmpty ? nil : ctx
-            self.errorMessage = nil
+            applyLoadedState(content: resp.content, mcpContext: ctx.isEmpty ? nil : ctx, error: nil)
         } catch APIError.serverError(let code, let msg) where msg.contains("[mcp_app_resource_failed]") {
             let detail = msg
                 .replacingOccurrences(of: "[mcp_app_resource_failed]", with: "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            self.errorMessage = detail.isEmpty
-                ? APIError.serverError(statusCode: code, message: msg).localizedDescription
-                : detail
+            applyLoadedState(
+                content: nil,
+                mcpContext: nil,
+                error: detail.isEmpty
+                    ? APIError.serverError(statusCode: code, message: msg).localizedDescription
+                    : detail
+            )
         } catch {
-            self.errorMessage = error.localizedDescription
+            applyLoadedState(content: nil, mcpContext: nil, error: error.localizedDescription)
         }
     }
 }

@@ -325,7 +325,12 @@ extension ChatView {
     }
 
     private func messagesScrollCore(proxy: ScrollViewProxy, viewportWidth: CGFloat, viewportHeight: CGFloat) -> some View {
+        let _ = gestureReleaseTick
         let window = messageWindow
+        scrollHUD.lastRenderedWindow = window
+        if scrollHUD.frozenGestureWindow != nil {
+            scrollHUD.didSuppressRenderDuringGesture = true
+        }
         let resolvedListWidth = horizontalSizeClass == .regular ? min(viewportWidth, chatReadableMaxWidth) : viewportWidth
         let agentMarkdownWidth = max(resolvedListWidth - 88, 200)
         let isSyncingCachedChat = !viewModel.messages.isEmpty
@@ -337,7 +342,7 @@ extension ChatView {
         return ScrollView(.vertical, showsIndicators: true) {
             messagesList(proxy: proxy, viewportHeight: viewportHeight, window: window)
                 .environment(\.markdownAvailableWidth, agentMarkdownWidth)
-                .environment(\.chatGestureActive, gestureWindow != nil)
+                .environment(\.chatGestureFreeze, scrollHUD.gestureFreeze)
                 .frame(width: resolvedListWidth)
                 .frame(maxWidth: .infinity)
                 .opacity(isSyncingCachedChat ? 0.62 : 1.0)
@@ -354,9 +359,8 @@ extension ChatView {
                             ensureFreshVisitPrepared()
                         },
                         onUserTouchScrollBegan: {
-                            // The pan recognizer has already cleared the reading anchor.
-                            // Freeze exactly the rows that were rendered before the touch.
-                            if gestureWindow == nil { gestureWindow = window }
+                            // Freeze exactly the rows rendered before the touch without mutating @State.
+                            scrollHUD.beginGestureFreeze(fallbackWindow: window)
                             if activeTurnJumpTask != nil || jumpTransitionDimmed || jumpingToTurnIndex != nil {
                                 activeTurnJumpTask?.cancel()
                                 activeTurnJumpTask = nil
@@ -465,6 +469,7 @@ extension ChatView {
             .modifier(
                 ChatScrollPhaseCompatModifier(
                     onInteracting: {
+                        scrollHUD.beginGestureFreeze()
                         scrollHUD.bottomPinner?.stopAllAnimations()
                         scrollHUD.markUserManualControl()
                         scrollHUD.isUserDragging = true
@@ -483,6 +488,7 @@ extension ChatView {
                         }
                     },
                     onTracking: {
+                        scrollHUD.beginGestureFreeze()
                         scrollHUD.bottomPinner?.stopAllAnimations()
                         scrollHUD.isUserDragging = true
                         scrollHUD.cancelScrollHealAndJumpTasks()
@@ -517,9 +523,11 @@ extension ChatView {
     private func handleScrollIdleSettled(proxy: ScrollViewProxy) {
         scrollHUD.isUserDragging = false
         scrollHUD.isScrollMoving = false
+        scrollHUD.pendingRefillCompensation = nil
         // Capture against the pre-update frames before releasing queued model / embed changes.
-        let heldWindow = gestureWindow
-        gestureWindow = nil
+        let (heldWindow, _) = scrollHUD.endGestureFreeze()
+        let focusBeforeIdle = focusMessageId
+        let expandedBeforeIdle = hasExpandedInitialMessageWindow
         let settledDist = liveDistanceFromBottom()
         let isContentFittingIdle = isScrollContentFitting()
         let isLastRowReadyIdle = scrollHUD.includesTail
@@ -553,6 +561,17 @@ extension ChatView {
         }
         if let heldWindow {
             refillMessageWindowIfNeeded(heldWindow)
+            let didMutateWindowState = (focusMessageId != focusBeforeIdle) || (hasExpandedInitialMessageWindow != expandedBeforeIdle)
+            if !didMutateWindowState {
+                let freshWindow = computeLiveMessageWindow()
+                if !heldWindow.hasSameLayoutPayload(as: freshWindow) {
+                    if !scrollHUD.isAutoFollowing, let anchor = scrollHUD.readingAnchor {
+                        scrollHUD.bottomPinner?.armPendingRefillCompensation(for: anchor)
+                        scrollHUD.bottomPinner?.scheduleReadingAlignment()
+                    }
+                    gestureReleaseTick &+= 1
+                }
+            }
         }
         if scrollHUD.isAutoFollowing && heldWindow != nil {
             scheduleCoalescedScrollToBottom(proxy: proxy, animated: false)
@@ -815,6 +834,7 @@ extension ChatView {
                 }
                 let targetId = renderedRowID(for: requested)
                 scrollHUD.cancelScrollHealAndJumpTasks()
+                scrollHUD.pendingRefillCompensation = nil
                 if targetId != "BOTTOM_ANCHOR", viewModel.branchOrigin?.isSideQuestion == true,
                    !visibleRenderedMessages.contains(where: { $0.id == targetId }) {
                     showSharedBranchContext = true
@@ -856,7 +876,11 @@ extension ChatView {
     /// Keep a bounded, fully measured slice. Off-screen messages do not participate
     /// in layout, so no estimated prefix can change the offset under a finger.
     var messageWindow: ChatMessageWindow {
-        if let gestureWindow { return gestureWindow }
+        if let frozen = scrollHUD.frozenGestureWindow { return frozen }
+        return computeLiveMessageWindow()
+    }
+
+    private func computeLiveMessageWindow() -> ChatMessageWindow {
         let messages = visibleRenderedMessages
         let absorbed = viewModel.branchOrigin?.isSideQuestion == true
             ? [] : viewModel.cachedConsecutiveSubagentGrouping().absorbedIds
@@ -927,7 +951,7 @@ extension ChatView {
         }
 
         let sv = scrollHUD.underlyingScrollView
-        let isScrollingNow = gestureWindow != nil
+        let isScrollingNow = scrollHUD.isGestureFrozen
             || scrollHUD.isUserDragging
             || scrollHUD.isScrollMoving
             || sv?.isTracking == true
@@ -946,8 +970,9 @@ extension ChatView {
                    let bookmark = scrollHUD.peekLiveBookmark(for: visibleRenderedMessages) {
                     scrollHUD.readingAnchor = ChatPendingAnchor(bookmark: bookmark)
                 }
-                if let anchorId = scrollHUD.readingAnchor?.messageId {
-                    focusMessageId = anchorId
+                if let anchor = scrollHUD.readingAnchor {
+                    scrollHUD.bottomPinner?.armPendingRefillCompensation(for: anchor)
+                    focusMessageId = anchor.messageId
                 }
                 scrollHUD.bottomPinner?.scheduleReadingAlignment()
             }
@@ -964,9 +989,16 @@ extension ChatView {
               let sv = scrollHUD.underlyingScrollView, !sv.isTracking, !sv.isDragging,
               !sv.isDecelerating else { return }
         let nearEnd = sv.contentSize.height - sv.bounds.maxY < sv.bounds.height
-        if let center = window.nextCenter(around: anchor.messageId, nearEnd: nearEnd) {
-            focusMessageId = center
-            scrollHUD.bottomPinner?.scheduleReadingAlignment()
+        if let center = window.nextCenter(around: anchor.messageId, nearEnd: nearEnd),
+           center != focusMessageId {
+            // While implicitly anchored at tail (`focusMessageId == nil`), keeping the tail row
+            // as center does not shift any rows; `retaining: readingAnchor.messageId` already
+            // guards against live appends without forcing an idle body rebuild.
+            if !(focusMessageId == nil && window.atEnd && center == window.rows.last?.id) {
+                scrollHUD.bottomPinner?.armPendingRefillCompensation(for: anchor)
+                focusMessageId = center
+                scrollHUD.bottomPinner?.scheduleReadingAlignment()
+            }
         }
         if window.atStart && sv.contentOffset.y + sv.adjustedContentInset.top <= 140,
                   viewModel.hasMore, !viewModel.isLoading, !scrollHUD.isRecentlyProgrammaticScrolling {
@@ -1024,7 +1056,7 @@ extension ChatView {
 
         let liveVoicePending = voiceCall.pendingVoiceBubbleItem(for: viewModel.cascadeId, existingMessages: viewModel.messages)
         let shouldReserveFloatingHubTopClearance = showsCollapsedFloatingActivityPill
-        UnboundedVerticalStackLayout(spacing: 8) {
+        UnboundedVerticalStackLayout(spacing: 8, placementNotifier: scrollHUD.layoutPlacementNotifier) {
             Color.clear
                 .frame(maxWidth: .infinity)
                 .frame(height: shouldReserveFloatingHubTopClearance ? 40 : 1)
@@ -1582,7 +1614,9 @@ extension ChatView {
             await viewModel.loadOlderMessages(beforeApplyPrepend: {
                 guard !scrollHUD.isAutoFollowing, !scrollHUD.isUserDragging, !scrollHUD.isScrollMoving,
                       let bookmark = scrollHUD.peekLiveBookmark(for: visibleRenderedMessages) else { return }
-                scrollHUD.readingAnchor = ChatPendingAnchor(bookmark: bookmark)
+                let anchor = ChatPendingAnchor(bookmark: bookmark)
+                scrollHUD.readingAnchor = anchor
+                scrollHUD.bottomPinner?.armPendingRefillCompensation(for: anchor)
                 focusMessageId = bookmark.anchorMessageId
             })
         }
@@ -2387,6 +2421,12 @@ private struct ChatScrollPhaseCompatModifier: ViewModifier {
 /// of its placed rows.
 private struct UnboundedVerticalStackLayout: Layout {
     let spacing: CGFloat
+    let placementNotifier: ChatLayoutPlacementNotifier?
+
+    init(spacing: CGFloat, placementNotifier: ChatLayoutPlacementNotifier? = nil) {
+        self.spacing = spacing
+        self.placementNotifier = placementNotifier
+    }
 
     struct Cache {
         var measuredWidth: CGFloat? = nil
@@ -2466,5 +2506,21 @@ private struct UnboundedVerticalStackLayout: Layout {
             )
             y += h + spacing
         }
+        placementNotifier?.notifyDidPlaceSubviews()
+    }
+}
+
+private extension ChatMessageWindow {
+    func hasSameLayoutPayload(as other: ChatMessageWindow) -> Bool {
+        guard atStart == other.atStart,
+              atEnd == other.atEnd,
+              thinking == other.thinking,
+              rows.count == other.rows.count else {
+            return false
+        }
+        for (lhs, rhs) in zip(rows, other.rows) {
+            if lhs != rhs { return false }
+        }
+        return true
     }
 }
