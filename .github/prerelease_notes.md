@@ -17,6 +17,9 @@
 
 ### ✨ `v1.3.9-beta.7` 新增特性与重点修复
 
+- **修复远程批准内置浏览器网页文件上传（`browser_upload`）权限后上游仍报无权限（Go 网关）**：
+  - 修复 `HandleCascadeInteraction` 在批准 `permission` 交互时无条件回传 `editedTarget` 导致上游 Antigravity 拒绝（`browser file uploads do not support edited targets` / `BLOCKED / UPLOAD_PERMISSION_DENIED`）的问题，仅在显式编辑目标且上游允许时携带 `editedTarget`；
+  - 完善 `PERMISSION_SCOPE_UNSPECIFIED`、`PERSIST_SUGGESTION_TYPE_BLOCKED` 与 `browser_upload:` / `browser_venue:` 作用域过滤与提交钳制，并修复审批预览折叠 `https://` 为 `https:/` 的路径显示问题。
 - **隐藏桌面端一次性 CLI 与隐藏后台任务会话（Go 网关 / Hub，#216）**：
   - 精准识别并过滤桌面端一次性 CLI 调用与隐藏任务，避免无关的临时后台记录污染桌面端、Hub 聚合视图与移动端会话列表。
 - **修复全端漫游草稿 `@` 上下文引用解析与标题清洗（Go / 桌面端 / iOS / Android / Web，#217）**：
@@ -55,6 +58,9 @@
 
 ### ✨ Highlights & Fixes New in `v1.3.9-beta.7`
 
+- **Fix Built-In Browser File Upload (`browser_upload`) Permission Approvals Rejected Upstream (Go Gateway)**:
+  - Fixed `HandleCascadeInteraction` unconditionally sending `editedTarget` on `permission` approvals, which caused upstream Antigravity to reject built-in browser uploads with `browser file uploads do not support edited targets` (`BLOCKED / UPLOAD_PERMISSION_DENIED`); `editedTarget` is now forwarded only when explicitly edited and allowed by upstream.
+  - Hardened scope filtering and submission clamping for `PERMISSION_SCOPE_UNSPECIFIED`, `PERSIST_SUGGESTION_TYPE_BLOCKED`, `browser_upload:`, and `browser_venue:` prompts, and prevented approval preview path cleaning from collapsing `https://` into `https:/`.
 - **Hide One-Shot CLI & Hidden Tasks from Conversation Lists (Go Gateway / Hub, #216)**:
   - Accurately detects and filters ephemeral one-shot CLI invocations and hidden background tasks across Desktop, Hub aggregation, and mobile conversation lists.
 - **Resolve `contextScopeItemMention` Nodes & Sanitize Draft Titles (Go / Desktop / iOS / Android / Web, #217)**:
