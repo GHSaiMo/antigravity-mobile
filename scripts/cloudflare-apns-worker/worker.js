@@ -31,6 +31,35 @@ const SAFE_APP_SCHEME_RE = /^(?:agy|antigravity|multigravity):\/\/[A-Za-z0-9._~:
 const SAFE_BG_ACTION_RE = /^[a-z0-9][a-z0-9_.-]{0,63}$/i;
 const SAFE_FCM_DATA_KEY_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 const SAFE_COLLAPSE_KEY_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
+const MAX_RAW_COLLAPSE_ID_BYTES = 256;
+
+async function normalizeAPNsCollapseId(raw) {
+  if (raw === undefined || raw === null || raw === "") {
+    return { ok: true, value: "" };
+  }
+  const str = String(raw);
+  if (CONTROL_CHAR_RE.test(str)) {
+    return { ok: false, value: "" };
+  }
+  const trimmed = str.trim();
+  if (!trimmed) {
+    return { ok: true, value: "" };
+  }
+  const encoded = TEXT_ENCODER.encode(trimmed);
+  if (encoded.byteLength > MAX_RAW_COLLAPSE_ID_BYTES) {
+    return { ok: false, value: "" };
+  }
+  if (SAFE_COLLAPSE_KEY_RE.test(trimmed)) {
+    return { ok: true, value: trimmed };
+  }
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoded));
+  let hex = "";
+  for (let i = 0; i < 16; i++) {
+    hex += digest[i].toString(16).padStart(2, "0");
+  }
+  return { ok: true, value: `norm-${hex}` };
+}
 
 // Isolate-level in-memory cache (zero persistence, zero PII)
 let cachedSigningKey = null;
@@ -593,10 +622,11 @@ async function handleAlertPush(body, env, clientIP) {
   if (!HEX_TOKEN_RE.test(deviceToken)) {
     return jsonResponse({ ok: false, status: 400, error: "invalid device_token", reason: "BadDeviceToken", source: "relay", unregistered: true }, 400);
   }
-  const alertCollapseId = body.collapse_id ? String(body.collapse_id).trim() : "";
-  if (alertCollapseId && !SAFE_COLLAPSE_KEY_RE.test(alertCollapseId)) {
+  const normAlertCollapse = await normalizeAPNsCollapseId(body.collapse_id);
+  if (!normAlertCollapse.ok) {
     return jsonResponse({ ok: false, error: "invalid collapse_id" }, 400);
   }
+  const alertCollapseId = normAlertCollapse.value;
 
   const title = String(body.title || "").trim();
   const bodyText = String(body.body || "").trim();
@@ -712,10 +742,11 @@ async function handleBackgroundPush(body, env, clientIP) {
   }
 
   const bgCascadeId = body.cascade_id ? String(body.cascade_id).trim().slice(0, 128) : "";
-  const bgCollapseId = body.collapse_id ? String(body.collapse_id).trim() : "";
-  if (bgCollapseId && !SAFE_COLLAPSE_KEY_RE.test(bgCollapseId)) {
+  const normBgCollapse = await normalizeAPNsCollapseId(body.collapse_id);
+  if (!normBgCollapse.ok) {
     return jsonResponse({ ok: false, error: "invalid collapse_id" }, 400);
   }
+  const bgCollapseId = normBgCollapse.value;
   const bgSig = `${action}|${bgCascadeId}|${bgCollapseId}`;
 
   if (
@@ -809,9 +840,13 @@ async function handleLiveActivityPush(body, env, clientIP) {
   if (event !== "start" && event !== "update" && event !== "end") {
     return jsonResponse({ ok: false, error: "event must be start, update, or end" }, 400);
   }
-  const laCollapseId = event !== "start" && body.collapse_id ? String(body.collapse_id).trim() : "";
-  if (laCollapseId && !SAFE_COLLAPSE_KEY_RE.test(laCollapseId)) {
-    return jsonResponse({ ok: false, error: "invalid collapse_id" }, 400);
+  let laCollapseId = "";
+  if (event !== "start") {
+    const normLaCollapse = await normalizeAPNsCollapseId(body.collapse_id);
+    if (!normLaCollapse.ok) {
+      return jsonResponse({ ok: false, error: "invalid collapse_id" }, 400);
+    }
+    laCollapseId = normLaCollapse.value;
   }
 
   if (!body.content_state || typeof body.content_state !== "object" || Array.isArray(body.content_state)) {

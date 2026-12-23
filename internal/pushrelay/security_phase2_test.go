@@ -49,8 +49,13 @@ func TestPushRelayTokenThrottleSHA256CaseInsensitiveAndProxyTrust(t *testing.T) 
 	// 3. Uppercase and lowercase APNs hex tokens normalize to lowercase and share throttle state.
 	_, p8PEM := generateTestP8Key(t)
 	var apnsCalls atomic.Int32
+	var lastCollapseMu sync.Mutex
+	var lastCollapseID string
 	mockAPNs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		apnsCalls.Add(1)
+		lastCollapseMu.Lock()
+		lastCollapseID = r.Header.Get("apns-collapse-id")
+		lastCollapseMu.Unlock()
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer mockAPNs.Close()
@@ -91,8 +96,8 @@ func TestPushRelayTokenThrottleSHA256CaseInsensitiveAndProxyTrust(t *testing.T) 
 		t.Fatalf("expected mixed-case duplicate APNs token to coalesce to 1 upstream call, got %d", apnsCalls.Load())
 	}
 
-	// 4. Invalid collapse_id (spaces, CRLF, >64 chars) rejected with 400 across alert, background, and live-activity.
-	for _, badCID := range []string{"bad id with space", "bad\r\nid", strings.Repeat("x", 65)} {
+	// 4. Control-char / CRLF / oversized (>256B) collapse_id rejected with 400 across alert, background, and live-activity.
+	for _, badCID := range []string{"bad\r\nid", "bad\nid", "bad\x00id", strings.Repeat("x", 257)} {
 		if rec := post("/v1/push/alert", map[string]any{"device_token": lowerTok, "title": "T", "body": "B", "collapse_id": badCID}); rec.Code != http.StatusBadRequest {
 			t.Fatalf("alert bad collapse_id %q: expected 400, got %d", badCID, rec.Code)
 		}
@@ -101,6 +106,30 @@ func TestPushRelayTokenThrottleSHA256CaseInsensitiveAndProxyTrust(t *testing.T) 
 		}
 		if rec := post("/v1/push/live-activity", map[string]any{"push_token": lowerTok, "event": "update", "collapse_id": badCID, "content_state": map[string]any{"status": "RUNNING"}}); rec.Code != http.StatusBadRequest {
 			t.Fatalf("live-activity bad collapse_id %q: expected 400, got %d", badCID, rec.Code)
+		}
+	}
+
+	// 5. Benign legacy printable collapse_id (e.g. <=v1.3.8 slash/space/>64B) is deterministically normalized to norm-<32hex>.
+	legacyTok := strings.Repeat("cd", 32)
+	for _, legacyCID := range []string{"la-projects/foo/locations/us/sessions/1", "bad id with space", strings.Repeat("x", 65)} {
+		want, ok := normalizeAPNsCollapseID(legacyCID)
+		if !ok || !strings.HasPrefix(want, "norm-") || !safeCollapseKeyRe.MatchString(want) {
+			t.Fatalf("normalizeAPNsCollapseID(%q) = (%q, %v), want safe norm-<32hex>", legacyCID, want, ok)
+		}
+		rec := post("/v1/push/live-activity", map[string]any{
+			"push_token":    legacyTok,
+			"event":         "end",
+			"collapse_id":   legacyCID,
+			"content_state": map[string]any{"status": "IDLE"},
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("live-activity legacy collapse_id %q: expected 200, got %d (%s)", legacyCID, rec.Code, rec.Body.String())
+		}
+		lastCollapseMu.Lock()
+		gotHdr := lastCollapseID
+		lastCollapseMu.Unlock()
+		if gotHdr != want {
+			t.Fatalf("live-activity legacy collapse_id %q: header = %q, want %q", legacyCID, gotHdr, want)
 		}
 	}
 }

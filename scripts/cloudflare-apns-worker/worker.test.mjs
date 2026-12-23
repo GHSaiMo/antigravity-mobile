@@ -670,8 +670,10 @@ test("streaming body size limit, non-object JSON rejection, collapse_id validati
   };
   const origFetch = globalThis.fetch;
   let apnsCalls = 0;
-  globalThis.fetch = async () => {
+  const capturedCollapseIds = [];
+  globalThis.fetch = async (_url, init) => {
     apnsCalls++;
+    capturedCollapseIds.push(init?.headers?.["apns-collapse-id"] || "");
     return new Response("", { status: 200, headers: { "apns-id": "id-" + apnsCalls } });
   };
   try {
@@ -702,7 +704,7 @@ test("streaming body size limit, non-object JSON rejection, collapse_id validati
       assert.equal(res.status, 400);
     }
 
-    // 3. Invalid collapse_id rejected with 400.
+    // 3. Control-char / CRLF collapse_id rejected with 400; legacy printable collapse_id deterministically normalized.
     const lowerTok = "cd".repeat(32);
     const badCollapseRes = await worker.fetch(new Request("https://push.example.com/v1/push/alert", {
       method: "POST",
@@ -711,10 +713,23 @@ test("streaming body size limit, non-object JSON rejection, collapse_id validati
         device_token: lowerTok,
         title: "T",
         body: "B",
-        collapse_id: "invalid id with spaces",
+        collapse_id: "invalid\r\nid",
       }),
     }), env);
     assert.equal(badCollapseRes.status, 400);
+
+    const legacyCollapseRes = await worker.fetch(new Request("https://push.example.com/v1/push/live-activity", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.73" },
+      body: JSON.stringify({
+        push_token: lowerTok,
+        event: "end",
+        collapse_id: "la-projects/foo/locations/us/sessions/1",
+        content_state: { status: "IDLE" },
+      }),
+    }), env);
+    assert.equal(legacyCollapseRes.status, 200);
+    assert.match(capturedCollapseIds[0], /^norm-[0-9a-f]{32}$/);
 
     // 4. Mixed-case APNs tokens normalize to lowercase and coalesce identical background bursts.
     const bg1 = await worker.fetch(new Request("https://push.example.com/v1/push/background", {
@@ -741,7 +756,7 @@ test("streaming body size limit, non-object JSON rejection, collapse_id validati
     assert.equal(bg2.status, 200);
     const bg2Json = await bg2.json();
     assert.equal(bg2Json.throttled, true);
-    assert.equal(apnsCalls, 1);
+    assert.equal(apnsCalls, 2);
   } finally {
     globalThis.fetch = origFetch;
   }
