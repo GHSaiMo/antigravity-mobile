@@ -15,8 +15,8 @@
     <string name="channel_approval">การอนุมัติและการยืนยัน</string>
     <string name="channel_approval_desc">การแจ้งเตือนสำคัญที่ต้องได้รับการอนุญาตหรือยืนยันจากคุณ</string>
     <string name="widget_quota_label">ติดตามโควตา</string>
-    <string name="widget_quota_description">ติดตามโควตา 5 ชม. และ 7 วัน นับถอยหลังรีเซ็ต และแชตที่กำลังทำงานได้ทันทีบนหน้าจอหลัก</string>
+    <string name="widget_quota_description">ติดตามโควตา 5 ชม. และ 7 วัน นับถอยหลังรีเซ็ต และแชทที่กำลังทำงานได้ทันทีบนหน้าจอหลัก</string>
     <string name="widget_agent_label">แชทที่ใช้งานอยู่</string>
-    <string name="widget_agent_description">ติดตามงาน Agent ที่รออนุมัติและกำลังทำงานบนหน้าจอหลัก แตะเพื่อเข้าสู่แชตได้ทันที</string>
+    <string name="widget_agent_description">ติดตามงาน Agent ที่รออนุมัติและกำลังทำงานบนหน้าจอหลัก แตะเพื่อเข้าสู่แชทได้ทันที</string>
     <string name="widget_action_refresh">รีเฟรช</string>
 </resources>

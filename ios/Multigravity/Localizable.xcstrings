@@ -25298,7 +25298,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 دقيقة"
+            "value": "دقيقة واحدة"
           }
         },
         "uk": {
@@ -32506,7 +32506,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "يُحفظ مفتاح API محليًا فقط على بوابة حاسوبك (~/.multigravity/ai_assist_prefs.json بصلاحيات 0600)، معزولًا لكل مزوّد ونطاق، ولا يُعاد إرساله كنص واضح ولا يُعاد استخدامه عند تبديل النطاق أو المزوّد."
+            "value": "يُحفظ مفتاح API محليًا فقط على بوابة حاسوبك (⁦~/.multigravity/ai_assist_prefs.json⁩ بصلاحيات 0600)، معزولًا لكل مزوّد ونطاق، ولا يُعاد إرساله كنص واضح ولا يُعاد استخدامه عند تبديل النطاق أو المزوّد."
           }
         },
         "uk": {
@@ -32630,7 +32630,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "يُحفظ مفتاح API محليًا فقط على بوابة حاسوبك (~/.multigravity/ai_assist_prefs.json بصلاحيات 0600)، ولا يُعاد إرساله كنص واضح، ولا يستهلك من حصة حساب Antigravity."
+            "value": "يُحفظ مفتاح API محليًا فقط على بوابة حاسوبك (⁦~/.multigravity/ai_assist_prefs.json⁩ بصلاحيات 0600)، ولا يُعاد إرساله كنص واضح، ولا يستهلك من حصة حساب Antigravity."
           }
         },
         "uk": {
@@ -45483,7 +45483,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Multigravity tidak memuat SDK iklan pihak ketiga, pelacakan perilaku, atau telemetri pengembang. Semua pesan obrolan, file proyek, dan output terminal dikirim langsung antara perangkat iOS Anda dan gateway mandiri yang Anda sandingkan secara manual."
+            "value": "Multigravity tidak memuat SDK iklan pihak ketiga, pelacakan perilaku, atau telemetri pengembang. Semua pesan obrolan, file proyek, dan output terminal dikirim langsung antara perangkat iOS Anda dan gateway mandiri yang Anda pasangkan secara manual."
           }
         },
         "th": {
@@ -54369,7 +54369,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "Workflow 執行審批"
+            "value": "Workflow 執行審核"
           }
         },
         "vi": {
@@ -61824,7 +61824,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "⚠️ Antigravity 需要審批"
+            "value": "⚠️ Antigravity 需要審核"
           }
         },
         "vi": {
@@ -72206,7 +72206,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "嚴格審批（指令/修改需確認）"
+            "value": "嚴格審核（指令/修改需確認）"
           }
         },
         "tr": {
@@ -76061,7 +76061,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "交易等待審批完成，確認後將自動生效"
+            "value": "交易等待審核完成，確認後將自動生效"
           }
         },
         "vi": {
@@ -87011,19 +87011,19 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Prova Demo Mode (senza computer)"
+            "value": "Prova la modalità demo (senza computer)"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wypróbuj Demo Mode (bez komputera)"
+            "value": "Wypróbuj tryb demo (bez komputera)"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "تجربة Demo Mode (دون الحاجة إلى حاسوب)"
+            "value": "تجربة الوضع التجريبي (دون الحاجة إلى حاسوب)"
           }
         },
         "uk": {
@@ -107384,7 +107384,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "其他工作區有 %lld 個待審批"
+            "value": "其他工作區有 %lld 個待審核"
           }
         },
         "vi": {
@@ -107701,7 +107701,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "其他工作區有 1 個待審批"
+            "value": "其他工作區有 1 個待審核"
           }
         },
         "vi": {
@@ -119380,7 +119380,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "「설정 → Gemini API 키」에서 개인 키를 확인하거나 다시 입력하세요"
+            "value": "'설정 → Gemini API 키'에서 개인 키를 확인하거나 다시 입력하세요"
           }
         },
         "pt-BR": {
@@ -127293,13 +127293,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "圧縮後にコンテキストを自動再注入"
+            "value": "圧縮後にコンテキストを自動復元"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sıkıştırma Sonrası Bağlamı Otomatik Yenile"
+            "value": "Sıkıştırma Sonrası Bağlamı Geri Yükle"
           }
         },
         "zh-Hans": {
@@ -127341,7 +127341,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rehidratar contexto tras compactar"
+            "value": "Restaurar contexto tras compactar"
           }
         },
         "de": {
@@ -127353,19 +127353,19 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Réhydrater après compaction"
+            "value": "Réhydrater après compactage"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pulihkan Konteks Otomatis Setelah Padat"
+            "value": "Pulihkan Konteks Setelah Pemadatan"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "เติมบริบทอัตโนมัติหลังบีบอัด"
+            "value": "กู้คืนบริบทอัตโนมัติหลังบีบอัด"
           }
         },
         "it": {
@@ -127377,13 +127377,13 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auto-odtwarzanie kontekstu po kompresji"
+            "value": "Przywracanie kontekstu po kompresji"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "إعادة تحميل السياق تلقائيًا بعد الضغط"
+            "value": "استعادة السياق تلقائياً بعد الضغط"
           }
         },
         "uk": {
@@ -127401,7 +127401,7 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pulih Semula Konteks Automatik Selepas Mampat"
+            "value": "Pulihkan Konteks Selepas Pemadatan"
           }
         }
       }
@@ -142339,7 +142339,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "指令審批、檔案權限或計畫待確認時播放，建議使用辨識度較高的提醒音。"
+            "value": "指令審核、檔案權限或計畫待確認時播放，建議使用辨識度較高的提醒音。"
           }
         },
         "vi": {
@@ -150119,7 +150119,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "在鎖定螢幕、通知中心與動態島即時接收審批請求、任務進度與完成提醒。"
+            "value": "在鎖定螢幕、通知中心與動態島即時接收審核請求、任務進度與完成提醒。"
           }
         },
         "vi": {
@@ -158983,7 +158983,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jika error tetap muncul setelah pembaruan, sandingkan ulang di Pengaturan."
+            "value": "Jika error tetap muncul setelah pembaruan, pasangkan ulang di Pengaturan."
           }
         },
         "th": {
@@ -159108,7 +159108,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jika error tetap muncul setelah pembaruan, coba sandingkan ulang."
+            "value": "Jika error tetap muncul setelah pembaruan, coba pasangkan ulang."
           }
         },
         "th": {
@@ -162167,7 +162167,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "存在審批卡片、Proceed/Continue 按鈕或輸入框已有草稿時自動隱藏，避免打擾。"
+            "value": "存在審核卡片、Proceed/Continue 按鈕或輸入框已有草稿時自動隱藏，避免打擾。"
           }
         },
         "vi": {
@@ -165946,7 +165946,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "審批 / 提問"
+            "value": "審核 / 提問"
           }
         },
         "it": {
@@ -166016,7 +166016,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "審批內容已更新，請重新確認"
+            "value": "審核內容已更新，請重新確認"
           }
         },
         "vi": {
@@ -166194,7 +166194,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "審批自動收回"
+            "value": "審核自動收回"
           }
         },
         "it": {
@@ -166265,7 +166265,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "審批請求與 Agent 提問在開啟推播時一律提醒，確保離席不漏批。"
+            "value": "審核請求與 Agent 提問在開啟推播時一律提醒，確保離席不漏批。"
           }
         },
         "vi": {
@@ -170613,19 +170613,19 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uscirai da Demo Mode e tornerai alla schermata iniziale. I dati dimostrativi verranno eliminati."
+            "value": "Uscirai dalla modalità demo e tornerai alla schermata iniziale. I dati dimostrativi verranno eliminati."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wyjdziesz z Demo Mode i wrócisz na ekran powitalny. Dane demonstracyjne zostaną wyczyszczone."
+            "value": "Wyjdziesz z trybu demo i wrócisz na ekran powitalny. Dane demonstracyjne zostaną wyczyszczone."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "ستخرج من Demo Mode وتعود إلى شاشة الترحيب. سيتم مسح بيانات العرض التوضيحي."
+            "value": "ستخرج من الوضع التجريبي وتعود إلى شاشة الترحيب. سيتم مسح بيانات العرض التوضيحي."
           }
         },
         "uk": {
@@ -187815,7 +187815,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "已開啟「待審批也一起靜音」，人在電腦前時審批與提問也會暫停推播，鎖屏或離席後自動恢復。"
+            "value": "已開啟「待審核也一起靜音」，人在電腦前時審核與提問也會暫停推播，鎖屏或離席後自動恢復。"
           }
         },
         "en": {
@@ -197451,7 +197451,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tersanding"
+            "value": "Terpasang"
           }
         },
         "th": {
@@ -197481,7 +197481,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Спарено"
+            "value": "Сполучено"
           }
         },
         "he": {
@@ -197700,7 +197700,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tersanding · %@"
+            "value": "Terpasang · %@"
           }
         },
         "th": {
@@ -197730,7 +197730,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Спарено · %@"
+            "value": "Сполучено · %@"
           }
         },
         "he": {
@@ -203205,7 +203205,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pengaturan tersinkron real-time ke gateway lokal dan berlaku di semua perangkat tersanding."
+            "value": "Pengaturan tersinkron real-time ke gateway lokal dan berlaku di semua perangkat terpasang."
           }
         },
         "th": {
@@ -203235,7 +203235,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Перемикачі синхронізуються в реальному часі з локальним шлюзом на всіх спарених пристроях."
+            "value": "Перемикачі синхронізуються в реальному часі з локальним шлюзом на всіх сполучених пристроях."
           }
         },
         "he": {
@@ -204009,7 +204009,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "開啟後全部靜音；關閉則仍會推播待審批提醒"
+            "value": "開啟後全部靜音；關閉則仍會推播待審核提醒"
           }
         },
         "en": {
@@ -205949,19 +205949,19 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "In Demo Mode, tutti i progetti e le chat di esempio sono generati offline sul dispositivo senza richieste di rete."
+            "value": "In modalità demo, tutti i progetti e le chat di esempio sono generati offline sul dispositivo senza richieste di rete."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "W Demo Mode wszystkie przykładowe projekty i czaty są generowane offline na urządzeniu bez żadnych żądań sieciowych."
+            "value": "W trybie demo wszystkie przykładowe projekty i czaty są generowane offline na urządzeniu bez żadnych żądań sieciowych."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "في Demo Mode، تُنشأ جميع المشاريع والمحادثات التجريبية محليًا دون اتصال بالشبكة."
+            "value": "في الوضع التجريبي، تُنشأ جميع المشاريع والمحادثات التجريبية محليًا دون اتصال بالشبكة."
           }
         },
         "uk": {
@@ -210545,19 +210545,19 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Demo Mode simula conversazioni e heartbeat in locale senza connettersi a un vero Gateway desktop."
+            "value": "La modalità demo simula conversazioni e heartbeat in locale senza connettersi a un vero Gateway desktop."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Demo Mode symuluje rozmowy i sygnały kontrolne lokalnie bez łączenia się z prawdziwym desktopowym Gateway."
+            "value": "Tryb demo symuluje rozmowy i sygnały kontrolne lokalnie bez łączenia się z prawdziwym desktopowym Gateway."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "يحاكي Demo Mode المحادثات ونبضات الاتصال محليًا دون الاتصال ببوابة حاسوب حقيقية."
+            "value": "يحاكي الوضع التجريبي المحادثات ونبضات الاتصال محليًا دون الاتصال ببوابة حاسوب حقيقية."
           }
         },
         "uk": {
@@ -210669,19 +210669,19 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Demo Mode attivo. Tutti i dati sono simulati in locale senza connettersi ad alcun computer."
+            "value": "Modalità demo attiva. Tutti i dati sono simulati in locale senza connettersi ad alcun computer."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Demo Mode jest aktywny. Wszystkie dane są symulowane lokalnie bez połączenia z komputerem."
+            "value": "Tryb demo jest aktywny. Wszystkie dane są symulowane lokalnie bez połączenia z komputerem."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "Demo Mode نشط. جميع البيانات مُحاكاة محليًا دون الاتصال بأي حاسوب."
+            "value": "الوضع التجريبي نشط. جميع البيانات مُحاكاة محليًا دون الاتصال بأي حاسوب."
           }
         },
         "uk": {
@@ -210981,7 +210981,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "目前主機 %@，其他主機有待審批"
+            "value": "目前主機 %@，其他主機有待審核"
           }
         },
         "vi": {
@@ -225029,7 +225029,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "待審批: %@"
+            "value": "待審核: %@"
           }
         },
         "vi": {
@@ -225135,7 +225135,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "待審批也一起靜音"
+            "value": "待審核也一起靜音"
           }
         },
         "en": {
@@ -229823,7 +229823,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Введіть або вставте посилання спарування"
+            "value": "Введіть або вставте посилання сполучення"
           }
         },
         "he": {
@@ -229947,7 +229947,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Введіть URL шлюзу або посилання спарування"
+            "value": "Введіть URL шлюзу або посилання сполучення"
           }
         },
         "he": {
@@ -230071,7 +230071,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ручне спарування"
+            "value": "Ручне сполучення"
           }
         },
         "he": {
@@ -230195,7 +230195,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ввести посилання спарування вручну"
+            "value": "Ввести посилання сполучення вручну"
           }
         },
         "he": {
@@ -235739,7 +235739,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Сканувати QR-код спарування"
+            "value": "Сканувати QR-код сполучення"
           }
         },
         "he": {
@@ -235863,7 +235863,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Скануйте QR-код для спарування"
+            "value": "Скануйте QR-код для сполучення"
           }
         },
         "he": {
@@ -245029,7 +245029,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "推薦 Multigravity —— Google Antigravity 原生行動用戶端，支援即時審批、任務進度與額度監控"
+            "value": "推薦 Multigravity —— Google Antigravity 原生行動用戶端，支援即時審核、任務進度與額度監控"
           }
         },
         "vi": {
@@ -265797,7 +265797,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "方案已就緒，請審批"
+            "value": "方案已就緒，請審核"
           }
         },
         "vi": {
@@ -288060,7 +288060,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Belum Disandingkan"
+            "value": "Belum Dipasangkan"
           }
         },
         "th": {
@@ -315884,22 +315884,112 @@
     },
     "此授权回调指向电脑端 127.0.0.1，推荐直接在电脑内置浏览器中接管登录；也可先在手机浏览器完成登录，再将最后跳转失败的 http://127.0.0.1 链接粘贴到下方转发回电脑端。": {
       "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يشير رابط الاستدعاء هذا إلى 127.0.0.1 على الكمبيوتر. تحكّم بالمتصفح المدمج لتسجيل الدخول مباشرة، أو سجّل الدخول على هاتفك ثم الصق URL النهائي http://127.0.0.1 أدناه لإعادة توجيهه."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Callback zeigt auf 127.0.0.1 auf deinem Computer. Übernimm am besten direkt den integrierten Browser für den Login oder melde dich auf dem iPhone an und füge die abschließende http://127.0.0.1-URL unten ein."
+          }
+        },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This callback points to 127.0.0.1 on your computer. Take over the host browser to sign in directly, or sign in on your phone and paste the final http://127.0.0.1 URL below to forward it."
+            "value": "This callback points to 127.0.0.1 on your computer. Take over the built-in browser to sign in directly, or sign in on your phone and paste the final http://127.0.0.1 URL below to forward it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este callback apunta a 127.0.0.1 en tu equipo. Toma el control del navegador integrado para iniciar sesión directamente, o inicia sesión en tu teléfono y pega abajo la URL final http://127.0.0.1 para reenviarla."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce rappel d'autorisation pointe vers 127.0.0.1 sur votre ordinateur. Prenez le contrôle du navigateur intégré pour vous connecter directement, ou connectez-vous sur votre téléphone puis collez ci-dessous l'URL finale http://127.0.0.1 pour la transférer."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כתובת החזרה זו מפנה אל 127.0.0.1 במחשב שלך. מומלץ להשתלט ישירות על הדפדפן המובנה כדי להתחבר; לחלופין, ניתן להתחבר בדפדפן הנייד ולהדביק למטה את כתובת ה-http://127.0.0.1 הסופית שנכשלה כדי להעבירה למחשב."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Callback ini mengarah ke 127.0.0.1 di komputer Anda. Disarankan ambil alih browser bawaan untuk masuk langsung, atau masuk di browser ponsel lalu tempel URL http://127.0.0.1 terakhir di bawah untuk diteruskan ke komputer."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo callback punta a 127.0.0.1 sul tuo computer. Prendi il controllo del browser integrato per accedere direttamente, oppure accedi dal telefono e incolla qui sotto l'URL finale http://127.0.0.1 per inoltrarlo."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "このコールバックは PC 上の 127.0.0.1 宛てです。PC ブラウザを引き継いでログインするか、スマホでログイン後に遷移先となった http://127.0.0.1 の URL を下に貼り付けて転送してください。"
+            "value": "このコールバックは PC 上の 127.0.0.1 宛てです。内蔵ブラウザを引き継いでログインするか、スマホでログイン後に遷移先となった http://127.0.0.1 の URL を下に貼り付けて転送してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 콜백은 컴퓨터의 127.0.0.1을 가리킵니다. 내장 브라우저를 직접 제어해 로그인하거나, 휴대폰에서 로그인한 뒤 마지막 http://127.0.0.1 URL을 아래에 붙여넣어 전달해 주세요."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panggilan balik ini menghala ke 127.0.0.1 pada komputer anda. Ambil alih pelayar terbina dalam untuk log masuk secara terus, atau log masuk pada telefon anda dan tampal URL http://127.0.0.1 terakhir di bawah untuk memajukannya."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ten callback wskazuje na 127.0.0.1 na komputerze. Przejmij wbudowaną przeglądarkę, aby zalogować się bezpośrednio, albo zaloguj się na telefonie i wklej poniżej końcowy link http://127.0.0.1, aby go przekazać."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este callback aponta para 127.0.0.1 no seu computador. Assuma o controle do navegador integrado para fazer login diretamente ou faça login no celular e cole abaixo a URL http://127.0.0.1 final para encaminhá-la."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот колбэк ведёт на 127.0.0.1 вашего ПК. Войдите прямо через встроенный браузер или выполните вход на телефоне и вставьте итоговую ссылку http://127.0.0.1 ниже для пересылки на ПК."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Callback การอนุญาตนี้ชี้ไปยัง 127.0.0.1 บนคอมพิวเตอร์ แนะนำให้ควบคุมเบราว์เซอร์ในตัวเพื่อลงชื่อเข้าใช้โดยตรง หรือลงชื่อเข้าใช้บนมือถือแล้ววาง URL http://127.0.0.1 สุดท้ายด้านล่างเพื่อส่งต่อไปยังคอมพิวเตอร์"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu yetkilendirme callback'i bilgisayarınızdaki 127.0.0.1 adresine yönlenir. Doğrudan giriş yapmak için bilgisayar tarayıcısını devralmanız önerilir; alternatif olarak telefon tarayıcısında giriş yapıp yönlendirilen http://127.0.0.1 bağlantısını aşağıya yapıştırarak iletebilirsiniz."
+            "value": "Bu yetkilendirme callback'i bilgisayarınızdaki 127.0.0.1 adresine yönlenir. Doğrudan giriş yapmak için yerleşik tarayıcıyı devralmanız önerilir; alternatif olarak telefon tarayıcısında giriş yapıp yönlendirilen http://127.0.0.1 bağlantısını aşağıya yapıştırarak iletebilirsiniz."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Цей зворотний виклик веде на 127.0.0.1 вашого комп’ютера. Перехопіть керування вбудованим браузером для прямого входу або увійдіть із телефона й вставте фінальний URL http://127.0.0.1 нижче для пересилання."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Callback này trỏ tới 127.0.0.1 trên máy tính của bạn. Hãy điều khiển trình duyệt tích hợp để đăng nhập trực tiếp, hoặc đăng nhập trên điện thoại rồi dán URL http://127.0.0.1 cuối cùng vào bên dưới để chuyển tiếp."
           }
         },
         "zh-Hans": {
@@ -315912,96 +316002,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "此授權回呼指向電腦端 127.0.0.1，建議直接在電腦內建瀏覽器中接管登入；亦可先在手機瀏覽器完成登入，再將最後重新導向失敗的 http://127.0.0.1 連結貼上至下方轉發回電腦端。"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Callback này trỏ tới 127.0.0.1 trên máy tính của bạn. Hãy điều khiển trình duyệt máy chủ để đăng nhập trực tiếp, hoặc đăng nhập trên điện thoại rồi dán URL http://127.0.0.1 cuối cùng vào bên dưới để chuyển tiếp."
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이 콜백은 컴퓨터의 127.0.0.1을 가리켜요. 호스트 브라우저를 직접 제어해 로그인하거나, 휴대폰에서 로그인한 뒤 마지막 http://127.0.0.1 URL을 아래에 붙여넣어 전달해 주세요."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este callback aponta para 127.0.0.1 no seu computador. Assuma o navegador do host para fazer login diretamente ou faça login no celular e cole abaixo a URL http://127.0.0.1 final para encaminhá-la."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Этот колбэк ведёт на 127.0.0.1 вашего ПК. Войдите прямо через браузер хоста или выполните вход на телефоне и вставьте итоговую ссылку http://127.0.0.1 ниже для пересылки на ПК."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este callback apunta a 127.0.0.1 en tu equipo. Toma el control del navegador del equipo para iniciar sesión directamente, o inicia sesión en tu teléfono y pega abajo la URL final http://127.0.0.1 para reenviarla."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dieser Callback zeigt auf 127.0.0.1 auf deinem Computer. Übernimm am besten direkt den Host-Browser für den Login oder melde dich auf dem iPhone an und füge die abschließende http://127.0.0.1-URL unten ein."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ce rappel d'autorisation pointe vers 127.0.0.1 sur votre ordinateur. Prenez le contrôle du navigateur de l'ordinateur pour vous connecter directement, ou connectez-vous sur votre téléphone puis collez ci-dessous l'URL finale http://127.0.0.1 pour la transférer."
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Callback ini mengarah ke 127.0.0.1 di komputer Anda. Disarankan ambil alih browser host untuk masuk langsung, atau masuk di browser ponsel lalu tempel URL http://127.0.0.1 terakhir di bawah untuk diteruskan ke komputer."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Callback การอนุญาตนี้ชี้ไปยัง 127.0.0.1 บนคอมพิวเตอร์ แนะนำให้ควบคุมเบราว์เซอร์บนโฮสต์เพื่อลงชื่อเข้าใช้โดยตรง หรือลงชื่อเข้าใช้บนมือถือแล้ววาง URL http://127.0.0.1 สุดท้ายด้านล่างเพื่อส่งต่อไปยังคอมพิวเตอร์"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Questo callback punta a 127.0.0.1 sul tuo computer. Prendi il controllo del browser sul computer per accedere direttamente, oppure accedi dal telefono e incolla qui sotto l'URL finale http://127.0.0.1 per inoltrarlo."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ten callback wskazuje na 127.0.0.1 na komputerze. Przejmij przeglądarkę hosta, aby zalogować się bezpośrednio, albo zaloguj się na telefonie i wklej poniżej końcowy link http://127.0.0.1, aby go przekazać."
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "يشير رابط الاستدعاء هذا إلى 127.0.0.1 على الكمبيوتر. تحكّم بمتصفح المضيف لتسجيل الدخول مباشرة، أو سجّل الدخول على هاتفك ثم الصق URL النهائي http://127.0.0.1 أدناه لإعادة توجيهه."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Цей зворотний виклик веде на 127.0.0.1 вашого комп’ютера. Перехопіть керування браузером хоста для прямого входу або увійдіть із телефона й вставте фінальний URL http://127.0.0.1 нижче для пересилання."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "כתובת החזרה זו מפנה אל 127.0.0.1 במחשב שלך. מומלץ להשתלט ישירות על הדפדפן במחשב כדי להתחבר; לחלופין, ניתן להתחבר בדפדפן הנייד ולהדביק למטה את כתובת ה-http://127.0.0.1 הסופית שנכשלה כדי להעבירה למחשב."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Panggilan balik ini menghala ke 127.0.0.1 pada komputer anda. Ambil alih pelayar hos untuk log masuk secara terus, atau log masuk pada telefon anda dan tampal URL http://127.0.0.1 terakhir di bawah untuk memajukannya."
           }
         }
       }
@@ -319706,19 +319706,19 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nessun Gateway? Prova la Demo Mode"
+            "value": "Nessun Gateway? Prova la modalità demo"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nie masz jeszcze Gateway? Wypróbuj Demo Mode"
+            "value": "Nie masz jeszcze Gateway? Wypróbuj tryb demo"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "ليس لديك بوابة بعد؟ جرّب Demo Mode"
+            "value": "ليس لديك بوابة بعد؟ جرّب الوضع التجريبي"
           }
         },
         "uk": {
@@ -327524,19 +327524,19 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Demo Mode"
+            "value": "Modalità demo"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Demo Mode"
+            "value": "Tryb demo"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "Demo Mode"
+            "value": "الوضع التجريبي"
           }
         },
         "uk": {
@@ -327637,7 +327637,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hanya pratinjau di Mode Demo. Sandingkan dengan gateway agar berlaku nyata."
+            "value": "Hanya pratinjau di Mode Demo. Pasangkan dengan gateway agar berlaku nyata."
           }
         },
         "th": {
@@ -327649,19 +327649,19 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Solo anteprima in Demo Mode. Abbina un Gateway per applicare in tempo reale."
+            "value": "Solo anteprima in modalità demo. Abbina un Gateway per applicare in tempo reale."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "W Demo Mode dostępny jest tylko podgląd. Sparuj z Gateway, aby zastosować na żywo."
+            "value": "W trybie demo dostępny jest tylko podgląd. Sparuj z Gateway, aby zastosować na żywo."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "للمعاينة فقط في Demo Mode. اقترن ببوابة لتطبيق التغييرات فعليًا."
+            "value": "للمعاينة فقط في الوضع التجريبي. اقترن ببوابة لتطبيق التغييرات فعليًا."
           }
         },
         "uk": {
@@ -327773,19 +327773,19 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le chiamate vocali live richiedono un Gateway desktop. Prova a inviare messaggi o esplorare i Workflow in Demo Mode."
+            "value": "Le chiamate vocali live richiedono un Gateway desktop. Prova a inviare messaggi o esplorare i Workflow in modalità demo."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rozmowy głosowe na żywo wymagają Gateway na komputerze. W Demo Mode wypróbuj wiadomości tekstowe lub przeglądanie Workflow."
+            "value": "Rozmowy głosowe na żywo wymagają Gateway na komputerze. W trybie demo wypróbuj wiadomości tekstowe lub przeglądanie Workflow."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "تتطلب المكالمات الصوتية المباشرة بوابة سطح المكتب. جرّب إرسال الرسائل أو استعراض Workflow في Demo Mode."
+            "value": "تتطلب المكالمات الصوتية المباشرة بوابة سطح المكتب. جرّب إرسال الرسائل أو استعراض Workflow في الوضع التجريبي."
           }
         },
         "uk": {
@@ -337520,7 +337520,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "電腦端 mgy 閘道在線，但尚未偵測到執行中的 Antigravity"
+            "value": "電腦端 mgy 閘道線上，但尚未偵測到執行中的 Antigravity"
           }
         },
         "vi": {
@@ -337770,7 +337770,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "電腦端可能停留在登入頁或彈窗確認，請在電腦確認後點擊重試"
+            "value": "電腦端可能停留在登入頁或彈出視窗確認，請在電腦確認後點擊重試"
           }
         },
         "vi": {
@@ -347394,19 +347394,19 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uscire dalla Demo Mode?"
+            "value": "Uscire dalla modalità demo?"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wyjść z Demo Mode?"
+            "value": "Wyjść z trybu demo?"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "هل تريد الخروج من Demo Mode؟"
+            "value": "هل تريد الخروج من الوضع التجريبي؟"
           }
         },
         "uk": {
@@ -352371,7 +352371,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Z pamięci · Błąd synchronizacji"
+            "value": "Z pamięci podręcznej · Błąd synchronizacji"
           }
         },
         "ar": {
@@ -358828,7 +358828,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "等待使用者審批操作"
+            "value": "等待使用者審核操作"
           }
         },
         "vi": {
@@ -370374,7 +370374,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "閘道在線並正常回應"
+            "value": "閘道線上並正常回應"
           }
         },
         "vi": {
@@ -374475,7 +374475,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "自動審批: 關"
+            "value": "自動審核: 關"
           }
         },
         "vi": {
@@ -374599,7 +374599,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "自動審批: 開"
+            "value": "自動審核: 開"
           }
         },
         "vi": {
@@ -383172,7 +383172,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sürü"
+            "value": "Swarm İşbirliği"
           }
         },
         "vi": {
@@ -386929,7 +386929,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Memutus penyandingan dari \"%@\" akan menghapus tautan perangkat ini di gateway tersebut dan beralih otomatis ke host tersanding lainnya."
+            "value": "Memutus pemasangan dari \"%@\" akan menghapus tautan perangkat ini di gateway tersebut dan beralih otomatis ke host terpasang lainnya."
           }
         },
         "th": {
@@ -387177,7 +387177,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Putus Sandingan"
+            "value": "Putus Pasangan"
           }
         },
         "th": {
@@ -395000,7 +395000,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sandingkan dengan gateway komputer melalui kode QR atau pengaturan manual terlebih dahulu."
+            "value": "Pasangkan dengan gateway komputer melalui kode QR atau pengaturan manual terlebih dahulu."
           }
         },
         "th": {
@@ -395124,7 +395124,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sandingkan terlebih dahulu sebelum membagikan konten ke Multigravity"
+            "value": "Pasangkan terlebih dahulu sebelum membagikan konten ke Multigravity"
           }
         },
         "th": {
@@ -395248,7 +395248,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sandingkan dengan gateway atau masuk Mode Demo sebelum membagikan file."
+            "value": "Pasangkan dengan gateway atau masuk Mode Demo sebelum membagikan file."
           }
         },
         "th": {
@@ -395260,19 +395260,19 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abbina prima un Gateway o entra in Demo Mode prima di condividere file."
+            "value": "Abbina prima un Gateway o entra in modalità demo prima di condividere file."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Najpierw sparuj urządzenie z Gateway lub włącz Demo Mode, zanim udostępnisz pliki."
+            "value": "Najpierw sparuj urządzenie z Gateway lub włącz tryb demo, zanim udostępnisz pliki."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "يُرجى الإقران ببوابة أو الدخول إلى Demo Mode قبل مشاركة الملفات."
+            "value": "يُرجى الإقران ببوابة أو الدخول إلى الوضع التجريبي قبل مشاركة الملفات."
           }
         },
         "uk": {
@@ -395620,7 +395620,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sandingkan Komputer Anda Terlebih Dahulu"
+            "value": "Pasangkan Komputer Anda Terlebih Dahulu"
           }
         },
         "th": {
@@ -396614,7 +396614,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Izinkan Multigravity mengakses kamera di Pengaturan, atau sandingkan langsung dengan tautan penyandingan."
+            "value": "Izinkan Multigravity mengakses kamera di Pengaturan, atau pasangkan langsung dengan tautan pemasangan."
           }
         },
         "th": {
@@ -398109,7 +398109,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "請求審批"
+            "value": "請求審核"
           }
         },
         "it": {
@@ -398233,7 +398233,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "請求審批 (沙盒)"
+            "value": "請求審核 (沙盒)"
           }
         },
         "it": {
@@ -407889,7 +407889,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "輕點秒開控制看板，隨時檢視目前 MCP 工具、技能、外掛、定時與背景任務；長按可快速切換目前對話權限模式（請求審批 / 智慧自動 / 全自動）、複製會話 ID 或開啟旁路提問。"
+            "value": "輕點秒開控制看板，隨時檢視目前 MCP 工具、技能、外掛、定時與背景任務；長按可快速切換目前對話權限模式（請求審核 / 智慧自動 / 全自動）、複製會話 ID 或開啟旁路提問。"
           }
         },
         "ru": {
@@ -407995,7 +407995,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "輕點即開控制看板，隨時查看目前 MCP 工具、系統技能與背景任務；長按可快速切換全域權限模式（嚴格審批 / 沙盒 / 全自動）或開啟旁路快問。"
+            "value": "輕點即開控制看板，隨時查看目前 MCP 工具、系統技能與背景任務；長按可快速切換全域權限模式（嚴格審核 / 沙盒 / 全自動）或開啟旁路快問。"
           }
         },
         "vi": {
@@ -408137,7 +408137,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "輕點秒開控制看板，隨時檢視目前 MCP 工具、系統技能與背景任務；長按可快速切換全域權限模式（嚴格審批 / 沙箱 / 全自動）或開啟旁路提問。"
+            "value": "輕點秒開控制看板，隨時檢視目前 MCP 工具、系統技能與背景任務；長按可快速切換全域權限模式（嚴格審核 / 沙箱 / 全自動）或開啟旁路提問。"
           }
         },
         "ru": {
@@ -418418,7 +418418,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hubungkan & Sandingkan"
+            "value": "Hubungkan & Pasangkan"
           }
         },
         "th": {
@@ -419424,19 +419424,19 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esci dalla Demo Mode"
+            "value": "Esci dalla modalità demo"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wyjdź z Demo Mode"
+            "value": "Wyjdź z trybu demo"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "إنهاء Demo Mode"
+            "value": "إنهاء الوضع التجريبي"
           }
         },
         "uk": {
@@ -424252,7 +424252,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sandingkan"
+            "value": "Pasangkan"
           }
         },
         "th": {
@@ -424997,7 +424997,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sandingkan gateway komputer (atau coba Mode Demo) untuk memulai obrolan, mengambil foto, atau memindai dokumen langsung dari Layar Utama."
+            "value": "Pasangkan gateway komputer (atau coba Mode Demo) untuk memulai obrolan, mengambil foto, atau memindai dokumen langsung dari Layar Utama."
           }
         },
         "th": {
@@ -425009,19 +425009,19 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abbina il Gateway del computer (o prova la Demo Mode) per avviare chat, scattare foto o scansionare documenti direttamente dalla schermata Home."
+            "value": "Abbina il Gateway del computer (o prova la modalità demo) per avviare chat, scattare foto o scansionare documenti direttamente dalla schermata Home."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sparuj Gateway komputera (lub włącz Demo Mode), aby z ekranu głównego szybko rozpoczynać czaty, robić zdjęcia lub skanować dokumenty."
+            "value": "Sparuj Gateway komputera (lub włącz tryb demo), aby z ekranu głównego szybko rozpoczynać czaty, robić zdjęcia lub skanować dokumenty."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "أقرِن بوابة حاسوبك (أو جرّب Demo Mode) لبدء المحادثات أو التقاط الصور أو مسح المستندات مباشرة من الشاشة الرئيسية."
+            "value": "أقرِن بوابة حاسوبك (أو جرّب الوضع التجريبي) لبدء المحادثات أو التقاط الصور أو مسح المستندات مباشرة من الشاشة الرئيسية."
           }
         },
         "uk": {
@@ -430461,7 +430461,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sandingkan via Tautan"
+            "value": "Pasangkan via Tautan"
           }
         },
         "th": {
@@ -430787,7 +430787,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "鎖定畫面卡片僅顯示通用狀態與步數並收合審批按鈕，隱藏對話標題與詳情；使用手機時長按頂部動態島仍可查看完整進展。僅在本機生效。"
+            "value": "鎖定畫面卡片僅顯示通用狀態與步數並收合審核按鈕，隱藏對話標題與詳情；使用手機時長按頂部動態島仍可查看完整進展。僅在本機生效。"
           }
         },
         "vi": {
@@ -430911,7 +430911,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "鎖定畫面即時動態與動態島均僅顯示通用狀態與步數，隱藏對話標題、指令與摘要，待審批操作需進入 App 確認。僅在本機生效。"
+            "value": "鎖定畫面即時動態與動態島均僅顯示通用狀態與步數，隱藏對話標題、指令與摘要，待審核操作需進入 App 確認。僅在本機生效。"
           }
         },
         "vi": {
@@ -431160,7 +431160,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "鎖定螢幕審批失敗"
+            "value": "鎖定螢幕審核失敗"
           }
         },
         "vi": {
@@ -434067,7 +434067,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tekan lama judul \"Multigravity\" lalu geser ke bawah untuk menambah atau mengganti gateway komputer. Dengan 2+ host tersanding, geser kiri/kanan pada judul untuk berganti cepat, atau ketuk nama host di tengah saat daftar digulir."
+            "value": "Tekan lama judul \"Multigravity\" lalu geser ke bawah untuk menambah atau mengganti gateway komputer. Dengan 2+ host terpasang, geser kiri/kanan pada judul untuk berganti cepat, atau ketuk nama host di tengah saat daftar digulir."
           }
         },
         "th": {
@@ -436874,7 +436874,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "需要使用者審批"
+            "value": "需要使用者審核"
           }
         },
         "vi": {
@@ -436998,7 +436998,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "需要使用者審批操作"
+            "value": "需要使用者審核操作"
           }
         },
         "vi": {
@@ -445800,7 +445800,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "기본적으로 탭하면 입력창에 채워져 수정할 수 있고, 진행 막대가 다 찰 때까지 1.2초간 길게 누르면 바로 전송됩니다(먼저 손을 떼면 취소). 「설정 → AI 지원」에서 탭 바로 전송을 켤 수도 있습니다."
+            "value": "기본적으로 탭하면 입력창에 채워져 수정할 수 있고, 진행 막대가 다 찰 때까지 1.2초간 길게 누르면 바로 전송됩니다(먼저 손을 떼면 취소). '설정 → AI 지원'에서 탭 바로 전송을 켤 수도 있습니다."
           }
         },
         "ms": {
@@ -447137,7 +447137,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "🚨 高危操作審批"
+            "value": "🚨 高危操作審核"
           }
         },
         "vi": {
@@ -453702,7 +453702,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "保持請求審批"
+            "value": "保持請求審核"
           }
         }
       }
@@ -453868,7 +453868,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "שיתוף פעיל · לעבור ל-«אוטומטי חכם (Auto)»?"
+            "value": "שיתוף פעיל · לעבור ל-\"אוטומטי חכם (Auto)\"?"
           }
         },
         "id": {
@@ -454452,7 +454452,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "切回請求審批"
+            "value": "切回請求審核"
           }
         }
       }
@@ -455577,7 +455577,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "審批"
+            "value": "審核"
           }
         }
       }
@@ -455702,7 +455702,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "審批協作"
+            "value": "審核協作"
           }
         }
       }
@@ -456242,7 +456242,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "הוארך בשעתיים והוחזר בבטחה למצב «בקשת אישור»"
+            "value": "הוארך בשעתיים והוחזר בבטחה למצב \"בקשת אישור\""
           }
         },
         "id": {
@@ -456326,7 +456326,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "已延長 2 小時，並安全切回「請求審批」模式"
+            "value": "已延長 2 小時，並安全切回「請求審核」模式"
           }
         }
       }
@@ -456451,7 +456451,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "已開啟審批協作分享，連結已複製"
+            "value": "已開啟審核協作分享，連結已複製"
           }
         }
       }
@@ -456866,7 +456866,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "שיחה זו פתוחה כעת לאורח בקישור חיצוני. במצב «אוטומטי חכם», ה-AI יקרא ויכתוב קבצים ויריץ פקודות רגילות בתוך ארגז החול של סביבת העבודה מבלי לבקש אישור באפליקציה בכל צעד."
+            "value": "שיחה זו פתוחה כעת לאורח בקישור חיצוני. במצב \"אוטומטי חכם\", ה-AI יקרא ויכתוב קבצים ויריץ פקודות רגילות בתוך ארגז החול של סביבת העבודה מבלי לבקש אישור באפליקציה בכל צעד."
           }
         },
         "id": {
@@ -456950,7 +456950,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "目前對話正對外鏈訪客開放。開啟「智慧自動」後 AI 將在工作區沙盒內自主讀寫檔案與執行常規指令，不再逐筆推播至你的 App 審批。"
+            "value": "目前對話正對外鏈訪客開放。開啟「智慧自動」後 AI 將在工作區沙盒內自主讀寫檔案與執行常規指令，不再逐筆推播至你的 App 審核。"
           }
         }
       }
@@ -457075,7 +457075,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "目前對話正對外鏈訪客開放！開啟 Turbo 後 AI 將不經審批直接執行終端指令並存取工作區外本機檔案，存在主機越權風險。"
+            "value": "目前對話正對外鏈訪客開放！開啟 Turbo 後 AI 將不經審核直接執行終端指令並存取工作區外本機檔案，存在主機越權風險。"
           }
         }
       }
@@ -457616,7 +457616,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "פעולות כלים וטרמינל תמיד דורשות אישור באפליקציה שלך; ניתן לעבור למעלה ל-«צפייה בלבד» או «ביטול» בכל עת, או ללחוץ לחיצה ארוכה על סמל הכלים בפינה העליונה לשינוי הרשאות."
+            "value": "פעולות כלים וטרמינל תמיד דורשות אישור באפליקציה שלך; ניתן לעבור למעלה ל-\"צפייה בלבד\" או \"ביטול\" בכל עת, או ללחוץ לחיצה ארוכה על סמל הכלים בפינה העליונה לשינוי הרשאות."
           }
         },
         "id": {
@@ -458116,7 +458116,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "בכל עת ניתן להקיש על «צפייה» למעלה לחסימת הודעות או «ביטול» לניתוק מיידי"
+            "value": "בכל עת ניתן להקיש על \"צפייה\" למעלה לחסימת הודעות או \"ביטול\" לניתוק מיידי"
           }
         },
         "id": {
@@ -458241,7 +458241,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "אזהרת סיכון גבוה · להפעיל «Turbo» בזמן שיתוף?"
+            "value": "אזהרת סיכון גבוה · להפעיל \"Turbo\" בזמן שיתוף?"
           }
         },
         "id": {
@@ -458366,7 +458366,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "מתחיל כברירת מחדל במצב «בקשת אישור»"
+            "value": "מתחיל כברירת מחדל במצב \"בקשת אישור\""
           }
         },
         "id": {
@@ -458450,7 +458450,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "預設進入「請求審批」模式"
+            "value": "預設進入「請求審核」模式"
           }
         }
       }
@@ -461210,7 +461210,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cache نشط · %@"
+            "value": "التخزين المؤقت نشط · %@"
           }
         },
         "de": {
@@ -461458,7 +461458,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "انتهت Cache · %@"
+            "value": "انتهى التخزين المؤقت · %@"
           }
         },
         "de": {
@@ -462422,7 +462422,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "ينبّه أو يضغط تلقائيًا عند الحد أو الخمول البارد؛ يشارك نطاق المشاريع أدناه"
+            "value": "ينبّه أو يضغط تلقائياً عند الحد أو خمول التخزين المؤقت؛ يشارك نطاق المشاريع أدناه"
           }
         },
         "uk": {
@@ -462456,7 +462456,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "僅推送提醒"
+            "value": "僅推播提醒"
           }
         },
         "en": {
@@ -464158,7 +464158,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "ضغط مسبق عند الخمول البارد"
+            "value": "ضغط مسبق عند خمول التخزين المؤقت"
           }
         },
         "uk": {
@@ -464276,13 +464276,13 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kompaktuje ciężkie sesje po wystygnięciu cache, by oszczędzać limit"
+            "value": "Kompaktuje ciężkie sesje po wygaśnięciu pamięci podręcznej, by oszczędzać limit"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "يضغط الجلسات الثقيلة بعد برودة الذاكرة لتجنّب إعادة الحساب المكلفة"
+            "value": "يضغط الجلسات الثقيلة بعد انتهاء صلاحية التخزين المؤقت لتجنّب إعادة الحساب المكلفة"
           }
         },
         "uk": {
@@ -464688,31 +464688,31 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "建議同時開啟下方「壓縮後自動回灌上下文」，壓縮後自動保留目標與關鍵檔案脈絡。"
+            "value": "建議同時開啟下方「壓縮後自動回填上下文」，壓縮後自動保留目標與關鍵檔案脈絡。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tip: enable Post-Compact Context Rehydration below to preserve intent and edited files automatically."
+            "value": "Tip: also enable \"Auto-Rehydrate After Compact\" below to preserve intent and edited files automatically."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ヒント: 下の「圧縮後コンテキスト自動復元」も有効にすると文脈と編集ファイルを保てます。"
+            "value": "ヒント: 下の「圧縮後にコンテキストを自動復元」も有効にすると文脈と編集ファイルを保てます。"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "İpucu: Sıkıştırma sonrası bağlamı korumak için aşağıdaki Yenileme seçeneğini de açın."
+            "value": "İpucu: Sıkıştırma sonrası bağlamı korumak için aşağıdaki Bağlamı Geri Yükle seçeneğini de açın."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mẹo: bật thêm Nạp lại ngữ cảnh bên dưới để giữ mục tiêu và tệp quan trọng sau khi nén."
+            "value": "Mẹo: bật thêm Tự động nạp lại sau khi nén bên dưới để giữ mục tiêu và tệp quan trọng sau khi nén."
           }
         },
         "ko": {
@@ -464724,79 +464724,79 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dica: ative também a Restauração pós-compactação abaixo para manter o contexto."
+            "value": "Dica: ative também a reidratação de contexto abaixo para manter objetivos e arquivos após compactar."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Совет: включите восстановление контекста ниже, чтобы сохранять цель и файлы после сжатия."
+            "value": "Совет: включите автовосстановление контекста ниже, чтобы сохранять цель и файлы после сжатия."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consejo: activa también la restauración post-compactación abajo para conservar el contexto."
+            "value": "Consejo: activa también «Restaurar contexto tras compactar» abajo para conservar el contexto."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tipp: Aktiviere unten auch die Kontext-Wiederherstellung nach Komprimierung."
+            "value": "Tipp: Aktiviere unten auch „Kontext nach Komprimierung wiederherstellen“, um Ziele und geänderte Dateien zu behalten."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Astuce : activez aussi la réhydratation ci-dessous pour conserver le contexte."
+            "value": "Astuce : activez aussi la réhydratation après compactage ci-dessous pour conserver le contexte."
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tips: aktifkan juga Pemulihan Konteks di bawah agar tujuan & file tetap terjaga."
+            "value": "Tips: aktifkan juga Pemulihan Konteks setelah pemadatan di bawah agar tujuan & file tetap terjaga."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "เคล็ดลับ: เปิดการกู้คืนบริบทด้านล่างด้วยเพื่อรักษาเป้าหมายและไฟล์สำคัญหลังบีบอัด"
+            "value": "เคล็ดลับ: เปิด \"กู้คืนบริบทอัตโนมัติหลังบีบอัด\" ด้านล่างด้วยเพื่อรักษาเป้าหมายและไฟล์สำคัญหลังบีบอัด"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Suggerimento: attiva anche il Ripristino contesto qui sotto per conservare i dettagli."
+            "value": "Suggerimento: attiva anche «Ripristina contesto dopo compattazione» qui sotto per conservare i dettagli."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wskazówka: włącz poniżej przywracanie kontekstu, aby zachować cel i pliki po kompresji."
+            "value": "Wskazówka: włącz poniżej «Przywracanie kontekstu po kompresji», aby zachować cel i pliki po kompresji."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "نصيحة: فعّل استعادة السياق أدناه أيضًا للحفاظ على الأهداف والملفات المهمة بعد الضغط."
+            "value": "نصيحة: فعّل «استعادة السياق تلقائياً بعد الضغط» أدناه أيضاً للحفاظ على الأهداف والملفات المهمة."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Порада: увімкніть відновлення контексту нижче, щоб зберегти мету й файли після стискання."
+            "value": "Порада: увімкніть автовідновлення контексту нижче, щоб зберегти мету й файли після стиснення."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "טיפ: הפעילו גם שחזור הקשר למטה כדי לשמור על המטרה והקבצים לאחר הדחיסה."
+            "value": "טיפ: הפעילו גם \"שחזור הקשר אוטומטי לאחר דחיסה\" למטה כדי לשמור על המטרה והקבצים לאחר הדחיסה."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Petua: dayakan juga Pemulihan Konteks di bawah untuk mengekalkan konteks selepas pemadatan."
+            "value": "Petua: dayakan juga Pemulihan Konteks selepas pemadatan di bawah untuk mengekalkan konteks."
           }
         }
       }
@@ -465060,7 +465060,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "開啟後僅對新活躍會話生效；執行中、待審批或有排隊訊息時自動跳過，並共享「壓縮後回灌」的生效範圍。"
+            "value": "開啟後僅對新活躍會話生效；執行中、待審核或有排隊訊息時自動跳過，並共享「壓縮後回填」的生效範圍。"
           }
         },
         "en": {
@@ -465078,7 +465078,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yalnızca etkinleştirildikten sonra aktif olan oturumlar için geçerlidir; çalışan, onay bekleyen veya kuyruklu oturumları atlar ve Yenileme proje kapsamını paylaşır."
+            "value": "Yalnızca etkinleştirildikten sonra aktif olan oturumlar için geçerlidir; çalışan, onay bekleyen veya kuyruklu oturumları atlar ve Geri Yükleme proje kapsamını paylaşır."
           }
         },
         "vi": {
@@ -465096,7 +465096,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aplica-se apenas a sessões ativas após ativar; ignora sessões em execução, aguardando aprovação ou com fila, compartilhando o escopo de Restauração."
+            "value": "Aplica-se apenas a sessões ativas após ativar; ignora sessões em execução, aguardando aprovação ou com fila, compartilhando o escopo de Reidratação."
           }
         },
         "ru": {
@@ -465156,7 +465156,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Застосовується лише до сесій, активних після ввімкнення; пропускає активні, з очікуванням підтвердження або чергою та ділить список проєктів із відновленням."
+            "value": "Застосовується лише до сесій, активних після ввімкнення; пропускає запущені, з очікуванням підтвердження або чергою та ділить список проєктів із відновленням."
           }
         },
         "he": {
@@ -466300,7 +466300,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "僅放行高危審批"
+            "value": "僅放行高危審核"
           }
         },
         "en": {
@@ -466424,7 +466424,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "放行所有待審批"
+            "value": "放行所有待審核"
           }
         },
         "en": {
@@ -466672,7 +466672,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "支援跨午夜時段（如 23:00 至 08:00）；自動依目前裝置時區生效，審批消除等靜默控制訊息不受影響。"
+            "value": "支援跨午夜時段（如 23:00 至 08:00）；自動依目前裝置時區生效，審核消除等靜默控制訊息不受影響。"
           }
         },
         "en": {
@@ -467384,7 +467384,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "تلقّت بوابة الكمبيوتر عدداً كبيراً من طلبات E2EE غير القابلة لفك التشفير خلال 1 دقيقة، فأوقفت هذا الاتصال مؤقتاً لمدة 60 ثانية تقريباً (ليس حداً لحصة النموذج)."
+            "value": "تلقّت بوابة الكمبيوتر عدداً كبيراً من طلبات E2EE غير القابلة لفك التشفير خلال دقيقة واحدة، فأوقفت هذا الاتصال مؤقتاً لمدة 60 ثانية تقريباً (ليس حداً لحصة النموذج)."
           }
         },
         "uk": {
@@ -467396,7 +467396,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "השער במחשב קיבל יותר מדי בקשות E2EE שלא ניתנות לפענוח תוך 1 דקה והשהה זמנית את החיבור לכ-60 שניות (לא מגבלת מכסת מודל)."
+            "value": "השער במחשב קיבל יותר מדי בקשות E2EE שלא ניתנות לפענוח תוך דקה והשהה זמנית את החיבור לכ-60 שניות (לא מגבלת מכסת מודל)."
           }
         },
         "ms": {
@@ -468413,13 +468413,13 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "確定要結束電腦端 Antigravity 嗎？閘道會保持執行，若存在進行中的 Agent 任務或未儲存彈窗將自動中止結束以保護資料。"
+            "value": "確定要結束電腦端 Antigravity 嗎？閘道會保持執行，若存在進行中的 Agent 任務或未儲存彈出視窗將自動中止結束以保護資料。"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Quit Antigravity on your computer? The gateway will stay running. Quitting will be canceled if Agent tasks are running or unsaved prompts appear."
+            "value": "Quit Antigravity on your computer? The gateway will stay running. Quitting will be canceled if Agent tasks are running or unsaved-changes dialogs appear."
           }
         },
         "ja": {
@@ -468449,7 +468449,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Encerrar o Antigravity no computador? O gateway continuará em execução. O encerramento será cancelado se houver tarefas do Agent em andamento ou prompts não salvos."
+            "value": "Encerrar o Antigravity no computador? O gateway continuará em execução. O encerramento será cancelado se houver tarefas do Agent em andamento ou janelas de alterações não salvas."
           }
         },
         "ru": {
@@ -468461,7 +468461,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¿Cerrar Antigravity en tu computadora? El gateway seguirá activo. El cierre se cancelará si hay tareas de Agent en curso o avisos sin guardar."
+            "value": "¿Cerrar Antigravity en tu computadora? El gateway seguirá activo. El cierre se cancelará si hay tareas de Agent en curso o diálogos de cambios sin guardar."
           }
         },
         "de": {
@@ -468521,7 +468521,7 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tutup Antigravity pada komputer anda? Get laluan akan terus berjalan. Penutupan akan dibatalkan jika terdapat tugasan Agent aktif atau gesaan belum disimpan."
+            "value": "Tutup Antigravity pada komputer anda? Get laluan akan terus berjalan. Penutupan akan dibatalkan jika terdapat tugasan Agent aktif atau dialog perubahan belum disimpan."
           }
         }
       }
@@ -468785,7 +468785,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "等待電腦端結束逾時，請檢查電腦端是否有未儲存檔案或確認彈窗"
+            "value": "等待電腦端結束逾時，請檢查電腦端是否有未儲存檔案或確認彈出視窗"
           }
         },
         "en": {
@@ -469809,7 +469809,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chỉ ủy quyền các cổng phát triển localhost trong danh sách cho phép qua đường hầm E2EE hiện có. Dùng tiếp quản trình duyệt máy chủ khi cần trạng thái đăng nhập máy tính."
+            "value": "Chỉ chuyển tiếp (proxy) các cổng phát triển localhost trong danh sách cho phép qua đường hầm E2EE hiện có. Dùng tiếp quản trình duyệt máy chủ khi cần trạng thái đăng nhập máy tính."
           }
         },
         "ko": {
@@ -471738,7 +471738,7 @@
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "App ID (AppKey)"
+            "value": "รหัสแอป (AppKey)"
           }
         },
         "tr": {
@@ -471863,7 +471863,7 @@
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "App Secret (AppSecret)"
+            "value": "รหัสลับแอป (AppSecret)"
           }
         },
         "tr": {
@@ -472113,7 +472113,7 @@
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "กรอก App Secret"
+            "value": "กรอกรหัสลับแอป (AppSecret)"
           }
         },
         "tr": {
@@ -472363,7 +472363,7 @@
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "ต้องระบุทั้ง App ID และ App Secret"
+            "value": "ต้องกรอกทั้งรหัสแอปและรหัสลับแอป"
           }
         },
         "tr": {
@@ -472877,7 +472877,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Незалежне спарювання"
+            "value": "Незалежне сполучення"
           }
         },
         "he": {
@@ -473497,7 +473497,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Спарено · Фонова синхронізація"
+            "value": "Сполучено · Фонова синхронізація"
           }
         },
         "he": {
@@ -473745,7 +473745,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apple Watch не спарено"
+            "value": "Apple Watch не сполучено"
           }
         },
         "he": {
@@ -473869,7 +473869,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Останній спарений хост"
+            "value": "Останній сполучений хост"
           }
         },
         "he": {
@@ -474241,7 +474241,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Виконайте mgy pair у терміналі комп'ютера, щоб створити QR-код спарювання"
+            "value": "Виконайте mgy pair у терміналі комп'ютера, щоб створити QR-код сполучення"
           }
         },
         "he": {
@@ -474365,7 +474365,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Натисніть нижче, щоб відсканувати QR-код за допомогою iPhone (поточне спарювання iPhone збережеться)"
+            "value": "Натисніть нижче, щоб відсканувати QR-код за допомогою iPhone (поточне сполучення iPhone збережеться)"
           }
         },
         "he": {
@@ -474613,7 +474613,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Кроки спарювання"
+            "value": "Кроки сполучення"
           }
         },
         "he": {
@@ -474861,7 +474861,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Після спарювання годинник можна будь-коли відкликати окремо в керуванні пристроями на комп'ютері без впливу на цей iPhone."
+            "value": "Після сполучення годинник можна будь-коли відкликати окремо в керуванні пристроями на комп'ютері без впливу на цей iPhone."
           }
         },
         "he": {
@@ -475109,7 +475109,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Квиток спарювання для «%@» надіслано на годинник. Відкрийте Multigravity на годиннику для автоматичного завершення рукостискання."
+            "value": "Квиток сполучення для «%@» надіслано на годинник. Відкрийте Multigravity на годиннику для автоматичного завершення рукостискання."
           }
         },
         "he": {
@@ -475481,7 +475481,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Не виявлено спареного Apple Watch"
+            "value": "Не виявлено сполученого Apple Watch"
           }
         },
         "he": {
@@ -478388,7 +478388,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "審批步驟已更新，請重新確認"
+            "value": "審核步驟已更新，請重新確認"
           }
         },
         "vi": {
@@ -478549,7 +478549,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Antigravity-integrierter Browser"
+            "value": "Integrierter Antigravity-Browser"
           }
         },
         "fr": {
@@ -478656,13 +478656,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Assuma abas do navegador integrado abertas pelo Agent nesta conversa"
+            "value": "Assuma o controle das abas do navegador integrado abertas pelo Agente nesta conversa"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Управление вкладками встроенного браузера, открытыми Agent в этом диалоге"
+            "value": "Управление вкладками встроенного браузера, открытыми Агентом в этом диалоге"
           }
         },
         "es": {
@@ -478769,7 +478769,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chỉ ủy quyền các cổng phát triển localhost trong danh sách cho phép qua đường hầm E2EE hiện có. Tiếp quản trình duyệt tích hợp chỉ hỗ trợ các tab Antigravity do Agent mở trong cuộc hội thoại này (không hỗ trợ Chrome/Safari hệ thống)."
+            "value": "Chỉ chuyển tiếp (proxy) các cổng phát triển localhost trong danh sách cho phép qua đường hầm E2EE hiện có. Tiếp quản trình duyệt tích hợp chỉ hỗ trợ các tab Antigravity do Agent mở trong cuộc hội thoại này (không hỗ trợ Chrome/Safari hệ thống)."
           }
         },
         "ko": {
@@ -478781,13 +478781,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Faz proxy apenas de portas localhost permitidas pelo túnel E2EE existente. A assunção do navegador integrado suporta apenas abas do Antigravity abertas pelo Agent nesta conversa (não o Chrome/Safari do sistema)."
+            "value": "Faz proxy apenas de portas localhost permitidas pelo túnel E2EE existente. O controle do navegador integrado suporta apenas abas do Antigravity abertas pelo Agente nesta conversa (não o Chrome/Safari do sistema)."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Проксирует только разрешённые порты localhost через существующий E2EE-туннель. Перехват встроенного браузера поддерживает только вкладки Antigravity, открытые Agent в этом диалоге (системные Chrome/Safari не поддерживаются)."
+            "value": "Проксирует только разрешённые порты localhost через существующий E2EE-туннель. Перехват встроенного браузера поддерживает только вкладки Antigravity, открытые Агентом в этом диалоге (системные Chrome/Safari не поддерживаются)."
           }
         },
         "es": {
@@ -478906,7 +478906,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abra uma conversa específica primeiro para assumir as abas do navegador integrado"
+            "value": "Abra uma conversa específica primeiro para assumir o controle das abas do navegador integrado"
           }
         },
         "ru": {
@@ -479156,13 +479156,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ainda não há abas do navegador integrado disponíveis nesta conversa. Peça primeiro ao Agent para abrir uma página no navegador integrado do Antigravity (Chrome/Safari do sistema não são suportados)"
+            "value": "Ainda não há abas do navegador integrado disponíveis nesta conversa. Peça primeiro ao Agente para abrir uma página no navegador integrado do Antigravity (Chrome/Safari do sistema não são suportados)"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "В этом диалоге пока нет доступных вкладок встроенного браузера. Сначала попросите Agent открыть страницу во встроенном браузере Antigravity (системные Chrome/Safari не поддерживаются)"
+            "value": "В этом диалоге пока нет доступных вкладок встроенного браузера. Сначала попросите Агента открыть страницу во встроенном браузере Antigravity (системные Chrome/Safari не поддерживаются)"
           }
         },
         "es": {
@@ -479229,6 +479229,2610 @@
           "stringUnit": {
             "state": "translated",
             "value": "Belum ada tab pelayar terbina dalam yang tersedia dalam perbualan ini. Minta Ejen membuka halaman dalam pelayar terbina dalam Antigravity dahulu (Chrome/Safari sistem tidak disokong)"
+          }
+        }
+      }
+    },
+    "引用回复": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "引用回复"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "引用回覆"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quote"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "引用"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "인용"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zitieren"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Citer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Citar"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cita"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Citar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Цитировать"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Цитувати"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cytuj"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alıntıla"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trích dẫn"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "อ้างอิง"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kutip"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Petik"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اقتباس"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ציטוט"
+          }
+        }
+      }
+    },
+    "[网页元素]": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[网页元素]"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[網頁元素]"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[Web Element]"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[Web 要素]"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[웹 요소]"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[Webelement]"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[Élément Web]"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[Elemento web]"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[Elemento web]"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[Elemento web]"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[Веб-элемент]"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[Вебелемент]"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[Element strony]"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[Web Öğesi]"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[Phần tử web]"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[องค์ประกอบเว็บ]"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[Elemen Web]"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[Elemen Web]"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[عنصر ويب]"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "[רכיב אינטרנט]"
+          }
+        }
+      }
+    },
+    "元素:": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "元素:"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "元素:"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Element:"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要素:"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "요소:"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Element:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Élément :"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elemento:"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elemento:"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elemento:"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Элемент:"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Елемент:"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Element:"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öğe:"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phần tử:"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "องค์ประกอบ:"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elemen:"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elemen:"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "العنصر:"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "רכיב:"
+          }
+        }
+      }
+    },
+    "组件:": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "组件:"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "元件:"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Component:"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コンポーネント:"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴포넌트:"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Komponente:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Composant :"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Componente:"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Componente:"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Componente:"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Компонент:"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Компонент:"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Komponent:"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bileşen:"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thành phần:"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "คอมโพเนนต์:"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Komponen:"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Komponen:"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المكوّن:"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "קומפוננטה:"
+          }
+        }
+      }
+    },
+    "选择器:": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择器:"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選取器:"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selector:"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "セレクター:"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "선택자:"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selektor:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sélecteur :"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selector:"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selettore:"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seletor:"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Селектор:"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Селектор:"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selektor:"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seçici:"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bộ chọn:"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตัวเลือก:"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selektor:"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pemilih:"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المحدّد:"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סלקטור:"
+          }
+        }
+      }
+    },
+    "路径:": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路径:"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "路徑:"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Path:"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "パス:"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "경로:"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pfad:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chemin :"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ruta:"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Percorso:"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caminho:"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Путь:"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шлях:"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ścieżka:"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yol:"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đường dẫn:"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เส้นทาง:"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jalur:"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laluan:"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المسار:"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נתיב:"
+          }
+        }
+      }
+    },
+    "文本:": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文本:"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字:"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text:"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "テキスト:"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "텍스트:"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Text:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texte :"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texto:"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Testo:"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Texto:"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текст:"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текст:"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tekst:"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metin:"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Văn bản:"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ข้อความ:"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teks:"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teks:"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "النص:"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "טקסט:"
+          }
+        }
+      }
+    },
+    "样式:": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "样式:"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "樣式:"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Styles:"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スタイル:"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "스타일:"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stile:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Styles :"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilos:"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stili:"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estilos:"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Стили:"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Стилі:"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Style:"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stiller:"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểu dáng:"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "สไตล์:"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gaya:"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gaya:"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الأنماط:"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סגנונות:"
+          }
+        }
+      }
+    },
+    "本地预览与内置浏览器": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地预览与内置浏览器"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本機預覽與內建瀏覽器"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local Preview & Built-in Browser"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルプレビュー・内蔵ブラウザ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로컬 미리보기 및 내장 브라우저"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokale Vorschau & integrierter Browser"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aperçu local et navigateur intégré"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vista previa local y navegador integrado"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anteprima locale e browser integrato"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prévia local e navegador integrado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Локальный просмотр и встроенный браузер"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Локальний перегляд і вбудований браузер"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Podgląd lokalny i wbudowana przeglądarka"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yerel Önizleme ve Yerleşik Tarayıcı"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xem trước cục bộ & Trình duyệt tích hợp"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "พรีวิวในเครื่องและเบราว์เซอร์ในตัว"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pratinjau Lokal & Browser Bawaan"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pratonton Tempatan & Pelayar Terbina Dalam"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المعاينة المحلية والمتصفح المدمج"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תצוגה מקדימה מקומית ודפדפן מובנה"
+          }
+        }
+      }
+    },
+    "在内置浏览器中接管查看": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在内置浏览器中接管查看"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在內建瀏覽器中接管檢視"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Take Over in Built-in Browser"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内蔵ブラウザで操作・表示"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내장 브라우저에서 제어하며 보기"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im integrierten Browser übernehmen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prendre le contrôle dans le navigateur intégré"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controlar en el navegador integrado"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controlla nel browser integrato"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assumir controle no navegador integrado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть во встроенном браузере"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Керувати у вбудованому браузері"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przejmij we wbudowanej przeglądarce"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yerleşik Tarayıcıda Devral"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiếp quản trong trình duyệt tích hợp"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เข้าควบคุมในเบราว์เซอร์ในตัว"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ambil Alih di Browser Bawaan"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ambil Alih dalam Pelayar Terbina Dalam"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التحكم عبر المتصفح المدمج"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "השתלט בדפדפן המובנה"
+          }
+        }
+      }
+    },
+    "打开": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開く"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "열기"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Відкрити"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otwórz"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aç"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เปิด"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فتح"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פתיחה"
+          }
+        }
+      }
+    },
+    "快捷回复": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷回复"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷回覆"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Reply"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クイック返信"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "빠른 답장"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schnellantwort"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réponse rapide"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Respuesta rápida"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Risposta rapida"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resposta rápida"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Быстрый ответ"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Швидка відповідь"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Szybka odpowiedź"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hızlı Yanıt"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trả lời nhanh"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตอบกลับด่วน"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Balas Cepat"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Balas Pantas"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "رد سريع"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תגובה מהירה"
+          }
+        }
+      }
+    },
+    "输入后续指令...": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "输入后续指令..."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "輸入後續指令..."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter follow-up instructions..."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "続けて指示を入力..."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "후속 지시 입력..."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weitere Anweisungen eingeben..."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisir des instructions de suivi..."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escribe instrucciones adicionales..."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inserisci istruzioni successive..."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Digite instruções adicionais..."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите дальнейшие инструкции..."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введіть подальші інструкції..."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wpisz dalsze instrukcje..."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Takip talimatlarını girin..."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập hướng dẫn tiếp theo..."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ป้อนคำสั่งเพิ่มเติม..."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masukkan instruksi lanjutan..."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masukkan arahan susulan..."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أدخل تعليمات المتابعة..."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הזן הנחיות המשך..."
+          }
+        }
+      }
+    },
+    "未命名对话": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未命名对话"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未命名對話"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untitled Chat"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無題のチャット"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "제목 없는 대화"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unbenannter Chat"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat sans titre"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat sin título"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat senza titolo"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conversa sem título"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Безымянный чат"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чат без назви"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Czat bez nazwy"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adsız Sohbet"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuộc trò chuyện chưa đặt tên"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แชทไม่มีชื่อ"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obrolan Tanpa Judul"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sembang Tanpa Tajuk"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "محادثة بلا عنوان"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שיחה ללא שם"
+          }
+        }
+      }
+    },
+    "执行步骤": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执行步骤"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "執行步驟"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Step"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "実行ステップ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "실행 단계"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schritt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Étape"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paso"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passaggio"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Etapa"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шаг выполнения"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Крок виконання"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Krok"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adım"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bước thực thi"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ขั้นตอน"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Langkah"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Langkah"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "خطوة تنفيذ"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שלב ביצוע"
+          }
+        }
+      }
+    },
+    "刷新额度": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新额度"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新整理額度"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh Quota"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "クォータを更新"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "할당량 새로 고침"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontingent laden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualiser le quota"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualizar cuota"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiorna quota"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar cota"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновить квоту"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оновити квоту"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odśwież limit"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kotayı Yenile"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Làm mới hạn mức"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "รีเฟรชโควตา"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muat Ulang Kuota"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segar Semula Kuota"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تحديث الحصة"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "רענן מכסה"
+          }
+        }
+      }
+    },
+    "从本地 Multigravity 网关拉取最新 5 小时与 7 天额度。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从本地 Multigravity 网关拉取最新 5 小时与 7 天额度。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "從本機 Multigravity 閘道拉取最新 5 小時與 7 天額度。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fetch the latest 5h and 7d quota from your local Multigravity gateway."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルのMultigravityゲートウェイから最新の5h/7d枠を取得します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로컬 Multigravity 게이트웨이에서 최신 5시간 및 7일 할당량을 가져와요."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktuelles 5h- und 7T-Kontingent vom lokalen Multigravity-Gateway abrufen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Récupère les derniers quotas 5 h et 7 j depuis votre passerelle Multigravity locale."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obtiene la cuota reciente de 5 h y 7 d desde tu gateway local de Multigravity."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recupera gli ultimi dati di quota 5h e 7g dal gateway locale Multigravity."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Busca a cota mais recente de 5h e 7d do seu gateway local do Multigravity."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Получить актуальные квоты за 5 ч и 7 дн с локального шлюза Multigravity."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отримати актуальну 5-годинну та 7-денну квоту з локального шлюзу Multigravity."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pobierz aktualny limit 5h i 7d z lokalnego gatewaya Multigravity."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yerel Multigravity Gateway'den en güncel 5 saatlik ve 7 günlük kotayı çeker."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lấy hạn mức 5 giờ và 7 ngày mới nhất từ Gateway Multigravity cục bộ của bạn."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ดึงข้อมูลโควตา 5 ชม. และ 7 วันล่าสุดจาก Gateway ในเครื่อง"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ambil kuota 5 jam dan 7 hari terbaru dari gateway Multigravity lokal Anda."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dapatkan kuota 5j dan 7h terkini daripada get laluan Multigravity setempat anda."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جلب أحدث حصص 5 ساعات و7 أيام من بوابة Multigravity المحلية."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "משיכת מכסות 5 שעות ו-7 ימים העדכניות מ-Multigravity Gateway המקומי."
+          }
+        }
+      }
+    },
+    "1 行 · %@ 字": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سطر واحد · %@ حرف"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Zeile · %@ Zeichen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 line · %@ chars"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 línea · %@ caracteres"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 ligne · %@ car."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שורה אחת · %@ תווים"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 baris · %@ karakter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 riga · %@ caratteri"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 行 · %@ 文字"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1줄 · %@자"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 baris · %@ aksara"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 linia · %@ znaków"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 linha · %@ caracteres"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 строка · %@ симв."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 บรรทัด · %@ อักขระ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 satır · %@ karakter"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 рядок · %@ симв."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 dòng · %@ ký tự"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 行 · %@ 字"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 行 · %@ 字"
+          }
+        }
+      }
+    },
+    "正在连接内置浏览器画面...": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جارٍ الاتصال ببث المتصفح المدمج..."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindung zum integrierten Browser-Stream..."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting to built-in browser stream..."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectando a la vista del navegador integrado..."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connexion au flux du navigateur intégré..."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מתחבר לשידור הדפדפן המובנה..."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menghubungkan ke tampilan browser bawaan..."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connessione al flusso del browser integrato..."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内蔵ブラウザ画面に接続中..."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내장 브라우저 화면에 연결 중..."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menyambung ke strim pelayar terbina dalam..."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Łączenie ze strumieniem wbudowanej przeglądarki..."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectando ao fluxo do navegador integrado..."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключение к встроенному браузеру..."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "กำลังเชื่อมต่อสตรีมเบราว์เซอร์ในตัว..."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yerleşik tarayıcı akışına bağlanılıyor..."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Підключення до трансляції вбудованого браузера..."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đang kết nối luồng trình duyệt tích hợp..."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在连接内置浏览器画面..."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在連線內建瀏覽器畫面..."
+          }
+        }
+      }
+    },
+    "在内置浏览器中接管登录（推荐）": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تسجيل الدخول عبر المتصفح المدمج (موصى به)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Über integrierten Browser anmelden (Empfohlen)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign In via Built-in Browser (Recommended)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciar sesión en el navegador integrado (recomendado)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se connecter via le navigateur intégré (recommandé)"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "התחברות דרך הדפדפן המובנה (מומלץ)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masuk lewat Browser Bawaan (Disarankan)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accedi tramite browser integrato (consigliato)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内蔵ブラウザを引き継いでログイン（推奨）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내장 브라우저로 로그인(권장)"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log Masuk melalui Pelayar Terbina Dalam (Disyorkan)"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zaloguj przez wbudowaną przeglądarkę (zalecane)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrar pelo navegador integrado (Recomendado)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войти через встроенный браузер (рекомендуется)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ลงชื่อเข้าใช้ผ่านเบราว์เซอร์ในตัว (แนะนำ)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yerleşik Tarayıcıda Giriş Yap (Önerilen)"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Увійти через вбудований браузер (рекомендовано)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đăng nhập qua trình duyệt tích hợp (Khuyên dùng)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在内置浏览器中接管登录（推荐）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在內建瀏覽器中接管登入（推薦）"
+          }
+        }
+      }
+    },
+    "此授权回调指向电脑端 127.0.0.1，请先在手机浏览器完成登录，再将最后跳转失败的 http://127.0.0.1 链接粘贴到下方转发回电脑端。": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يشير رابط استدعاء التفويض هذا إلى 127.0.0.1 على حاسوبك. سجّل الدخول أولاً في متصفح الهاتف، ثم الصق رابط إعادة التوجيه النهائي http://127.0.0.1 الذي فشل فتحه أدناه لإعادة توجيهه إلى الحاسوب."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser OAuth-Callback zeigt auf 127.0.0.1 auf deinem Computer. Melde dich zuerst im Mobilbrowser an und füge dann die abschließende fehlgeschlagene http://127.0.0.1-Weiterleitungs-URL unten ein, um sie an deinen Computer weiterzuleiten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This OAuth callback targets 127.0.0.1 on your computer. Sign in via your phone's browser first, then paste the final failed http://127.0.0.1 redirect URL below to forward it to your computer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este callback de autorización apunta a 127.0.0.1 en tu equipo. Inicia sesión primero en el navegador de tu teléfono y luego pega abajo la URL final de redirección fallida http://127.0.0.1 para reenviarla a tu equipo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce rappel d'autorisation pointe vers 127.0.0.1 sur votre ordinateur. Connectez-vous d'abord dans le navigateur de votre téléphone, puis collez ci-dessous l'URL de redirection finale http://127.0.0.1 en échec pour la transférer à votre ordinateur."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כתובת החזרה של ההרשאה מפנה אל 127.0.0.1 במחשב שלך. התחבר תחילה בדפדפן הטלפון, ולאחר מכן הדבק למטה את כתובת ההפניה הסופית http://127.0.0.1 שנכשלה כדי להעבירה למחשב."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Callback otorisasi ini mengarah ke 127.0.0.1 di komputer Anda. Masuk terlebih dahulu di browser ponsel Anda, lalu tempel URL pengalihan http://127.0.0.1 terakhir yang gagal di bawah untuk diteruskan ke komputer."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo callback di autorizzazione punta a 127.0.0.1 sul tuo computer. Accedi prima dal browser del telefono, quindi incolla qui sotto l'URL finale di reindirizzamento non riuscito http://127.0.0.1 per inoltrarlo al computer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この認証コールバックは PC 上の 127.0.0.1 宛てです。まずスマートフォンのブラウザでログインを完了し、最後に遷移失敗した http://127.0.0.1 の URL を下に貼り付けて PC へ転送してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 인증 콜백은 컴퓨터의 127.0.0.1을 가리킵니다. 먼저 휴대폰 브라우저에서 로그인을 완료한 뒤 마지막에 이동 실패한 http://127.0.0.1 링크를 아래에 붙여 넣어 컴퓨터로 전달하세요."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Panggilan balik kebenaran ini menghala ke 127.0.0.1 pada komputer anda. Log masuk dalam pelayar telefon anda dahulu, kemudian tampal pautan ubah hala http://127.0.0.1 terakhir yang gagal di bawah untuk dimajukan ke komputer."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ten adres zwrotny autoryzacji wskazuje na 127.0.0.1 na Twoim komputerze. Zaloguj się najpierw w przeglądarce telefonu, a następnie wklej poniżej końcowy nieudany link przekierowania http://127.0.0.1, aby przekazać go na komputer."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este callback de autorização aponta para 127.0.0.1 no seu computador. Faça login primeiro no navegador do celular e depois cole abaixo a URL final de redirecionamento com falha http://127.0.0.1 para encaminhá-la ao computador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот callback авторизации ведёт на 127.0.0.1 вашего компьютера. Сначала выполните вход в браузере телефона, а затем вставьте итоговую неудавшуюся ссылку перенаправления http://127.0.0.1 ниже для пересылки на компьютер."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Callback การอนุญาตนี้ชี้ไปยัง 127.0.0.1 บนคอมพิวเตอร์ กรุณาลงชื่อเข้าใช้ในเบราว์เซอร์มือถือให้เสร็จก่อน แล้ววางลิงก์เปลี่ยนเส้นทาง http://127.0.0.1 สุดท้ายที่เปิดไม่สำเร็จด้านล่างเพื่อส่งกลับไปยังคอมพิวเตอร์"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu yetkilendirme geri çağrısı bilgisayarınızdaki 127.0.0.1 adresini hedefler. Önce telefon tarayıcınızda oturum açın, ardından başarısız olan son http://127.0.0.1 yönlendirme bağlantısını bilgisayarınıza iletmek için aşağıya yapıştırın."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Цей зворотний виклик авторизації веде на 127.0.0.1 вашого комп’ютера. Спочатку увійдіть у браузері телефона, а потім вставте фінальне невдале посилання перенаправлення http://127.0.0.1 нижче для пересилання на комп’ютер."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Callback xác thực này trỏ tới 127.0.0.1 trên máy tính của bạn. Hãy đăng nhập trên trình duyệt điện thoại trước, sau đó dán liên kết chuyển hướng http://127.0.0.1 cuối cùng bị lỗi vào bên dưới để chuyển tiếp về máy tính."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此授权回调指向电脑端 127.0.0.1，请先在手机浏览器完成登录，再将最后跳转失败的 http://127.0.0.1 链接粘贴到下方转发回电脑端。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此授權回呼指向電腦端 127.0.0.1，請先在手機瀏覽器完成登入，再將最後重新導向失敗的 http://127.0.0.1 連結貼上至下方轉發回電腦端。"
           }
         }
       }

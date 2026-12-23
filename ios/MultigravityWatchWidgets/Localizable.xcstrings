@@ -988,7 +988,7 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tolak Paksa Cabang"
+            "value": "Push Paksa Cabang"
           }
         }
       }
@@ -2244,13 +2244,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "消去"
+            "value": "なし"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Temizle"
+            "value": "Temiz"
           }
         },
         "zh-Hans": {
@@ -2268,91 +2268,91 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Xóa"
+            "value": "Trống"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "지우기"
+            "value": "없음"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limpar"
+            "value": "Limpo"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Очистить"
+            "value": "Нет"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limpiar"
+            "value": "Libre"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Leeren"
+            "value": "Frei"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Effacer"
+            "value": "Aucun"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kosongkan"
+            "value": "Kosong"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "ล้าง"
+            "value": "ว่าง"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cancella"
+            "value": "Zero"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wyczyść"
+            "value": "Brak"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "مسح"
+            "value": "لا يوجد"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Очистити"
+            "value": "Немає"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "ניקוי"
+            "value": "נקי"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kosongkan"
+            "value": "Tiada"
           }
         }
       }
@@ -2386,7 +2386,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "待審批"
+            "value": "待審核"
           }
         },
         "vi": {

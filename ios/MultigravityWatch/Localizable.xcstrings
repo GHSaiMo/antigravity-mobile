@@ -108,7 +108,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Комп'ютерний хост ще не спарено"
+            "value": "Комп'ютерний хост ще не сполучено"
           }
         },
         "he": {
@@ -456,7 +456,7 @@
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "แชตไม่มีชื่อ"
+            "value": "แชทไม่มีชื่อ"
           }
         },
         "it": {
@@ -1980,7 +1980,7 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tolak Paksa Cabang"
+            "value": "Push Paksa Cabang"
           }
         }
       }
@@ -2582,7 +2582,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "تحقق مما إذا كانت آخر 5 إيداعات قد غيّرت منطق مصافحة E2EE"
+            "value": "تحقق مما إذا كانت آخر 5 التزامات قد غيّرت منطق مصافحة E2EE"
           }
         },
         "uk": {
@@ -3556,7 +3556,7 @@
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "ส่งไปยังแชตแล้ว"
+            "value": "ส่งไปยังแชทแล้ว"
           }
         },
         "it": {
@@ -4950,7 +4950,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "גבובי תוצרי הבנייה אומתו"
+            "value": "גיבובי תוצרי הבנייה אומתו"
           }
         },
         "ms": {
@@ -5220,7 +5220,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "全テスト通過。日英バイリンガルのリリースノートを作成しますか？"
+            "value": "全テスト通過。2言語のリリースノートを作成しますか？"
           }
         },
         "tr": {
@@ -5824,7 +5824,7 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Menjalankan semakan perlumbaan & pengesahan klien..."
+            "value": "Menjalankan pengesan konflik serentak & pengesahan klien..."
           }
         }
       }
@@ -6904,7 +6904,7 @@
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "พูดตามคำบอกหรือพิมพ์คำตอบ..."
+            "value": "ป้อนตามคำบอกหรือพิมพ์คำตอบ..."
           }
         },
         "it": {
@@ -6940,7 +6940,7 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rencana atau taip balasan..."
+            "value": "Imlak atau taip balasan..."
           }
         }
       }
@@ -8834,7 +8834,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "待審批"
+            "value": "待審核"
           }
         },
         "vi": {
@@ -8940,7 +8940,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld歩"
+            "value": "%lldステップ"
           }
         },
         "tr": {
@@ -9508,7 +9508,7 @@
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "พูดตามคำบอกเพื่อตอบ"
+            "value": "ป้อนตามคำบอกเพื่อตอบ"
           }
         },
         "it": {
@@ -9544,7 +9544,7 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rencana balasan"
+            "value": "Imlak balasan"
           }
         }
       }
@@ -9668,7 +9668,7 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rencana"
+            "value": "Imlak"
           }
         }
       }
@@ -10164,7 +10164,7 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rencana atau taip tugas baharu"
+            "value": "Imlak atau taip tugas baharu"
           }
         }
       }
@@ -10288,7 +10288,7 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ketik untuk merencana tugas baharu..."
+            "value": "Ketik untuk mengimlak tugas baharu..."
           }
         }
       }
@@ -10784,7 +10784,7 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tolak Selular Bebas"
+            "value": "Notifikasi Selular Bebas"
           }
         }
       }
@@ -10878,19 +10878,19 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esci dalla Demo Mode"
+            "value": "Esci dalla modalità demo"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wyjdź z Demo Mode"
+            "value": "Wyjdź z trybu demo"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "إنهاء Demo Mode"
+            "value": "إنهاء الوضع التجريبي"
           }
         },
         "uk": {
@@ -13156,13 +13156,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "消去"
+            "value": "なし"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Temizle"
+            "value": "Temiz"
           }
         },
         "zh-Hans": {
@@ -13180,91 +13180,91 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Xóa"
+            "value": "Trống"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "지우기"
+            "value": "없음"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limpar"
+            "value": "Limpo"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Очистить"
+            "value": "Нет"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Limpiar"
+            "value": "Libre"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Leeren"
+            "value": "Frei"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Effacer"
+            "value": "Aucun"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kosongkan"
+            "value": "Kosong"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "ล้าง"
+            "value": "ว่าง"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cancella"
+            "value": "Zero"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wyczyść"
+            "value": "Brak"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "مسح"
+            "value": "لا يوجد"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Очистити"
+            "value": "Немає"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "ניקוי"
+            "value": "נקי"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kosongkan"
+            "value": "Tiada"
           }
         }
       }
@@ -13376,7 +13376,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Незалежне спарювання"
+            "value": "Незалежне сполучення"
           }
         },
         "he": {
@@ -13761,130 +13761,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Jabat tangan P-256 Jam"
-          }
-        }
-      }
-    },
-    "独立密钥 · 丢表可单独吊销": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Own key · Revoke separately"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "専用鍵・紛失時は個別失効可"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Özel anahtar · Ayrı iptal"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "独立密钥 · 丢表可单独吊销"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "獨立金鑰 · 遺失可單獨撤銷"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Khóa riêng · Thu hồi độc lập"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "전용 키 · 분실 시 개별 해지"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chave própria · Revogue à parte"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Свой ключ · Отдельный отзыв"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clave propia · Revocable aparte"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eigener Schlüssel · Separat widerrufbar"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clé propre · Révocable à part"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kunci sendiri · Cabut terpisah"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "คีย์แยก · เพิกถอนแยกได้"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chiave dedicata · Revoca separata"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Własny klucz · Osobne unieważnienie"
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "مفتاح مستقل · إلغاء منفصل"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Власний ключ · Окреме відкликання"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "מפתח עצמאי · ביטול נפרד"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kunci sendiri · Batal berasingan"
           }
         }
       }
@@ -14762,7 +14638,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Near iPhone"
+            "value": "Move closer to iPhone"
           }
         },
         "ja": {
@@ -14792,7 +14668,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gần iPhone"
+            "value": "Đưa lại gần iPhone"
           }
         },
         "ko": {
@@ -14822,13 +14698,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nähe zum iPhone"
+            "value": "Näher ans iPhone"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Près de l'iPhone"
+            "value": "Approchez l'iPhone"
           }
         },
         "id": {
@@ -15282,7 +15158,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "電腦端閘道暫未連線至中繼節點，請確認電腦上 mgy 在線後重新掃碼"
+            "value": "電腦端閘道暫未連線至中繼節點，請確認電腦上 mgy 線上後重新掃碼"
           }
         },
         "vi": {
@@ -15373,6 +15249,626 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gerbang luar talian di geganti; pastikan mgy dalam talian dan imbas semula"
+          }
+        }
+      }
+    },
+    "中继配对缺少端到端加密公钥，请刷新二维码重试": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中继配对缺少端到端加密公钥，请刷新二维码重试"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中繼配對缺少端對端加密公鑰，請重新整理 QR Code 重試"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay pairing is missing the E2EE public key. Refresh the QR code and try again"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リレーペアリングに E2EE 公開鍵が含まれていません。QR コードを更新して再試行してください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "릴레이 페어링에 E2EE 공개 키가 없습니다. QR 코드를 새로고침한 후 다시 시도하세요"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei der Relay-Kopplung fehlt der E2EE-Schlüssel. QR-Code aktualisieren und erneut versuchen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clé publique E2EE manquante pour le jumelage relais. Actualisez le QR code et réessayez"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falta la clave pública E2EE en el enlace por relé. Actualiza el código QR e inténtalo de nuevo"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiave pubblica E2EE mancante per il pairing relay. Aggiorna il codice QR e riprova"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chave pública E2EE ausente no pareamento relay. Atualize o QR code e tente novamente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В сопряжении через реле нет открытого ключа E2EE. Обновите QR-код и повторите"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У сполученні через реле відсутній публічний ключ E2EE. Оновіть QR-код і спробуйте ще раз"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brak klucza publicznego E2EE w parowaniu relay. Odśwież kod QR i spróbuj ponownie"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktarım eşleştirmesinde E2EE genel anahtarı eksik. QR kodunu yenileyip tekrar deneyin"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ghép nối chuyển tiếp thiếu khóa công khai E2EE. Hãy làm mới mã QR và thử lại"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การจับคู่ผ่านรีเลย์ไม่มีคีย์สาธารณะ E2EE กรุณารีเฟรชคิวอาร์โค้ดแล้วลองใหม่"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pemasangan relay tidak memiliki kunci publik E2EE. Muat ulang kode QR lalu coba lagi"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Padanan geganti tiada kunci awam E2EE. Segar semula kod QR dan cuba lagi"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مفتاح E2EE العام مفقود في اقتران الترحيل. حدّث رمز QR وحاول مجدداً"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "חסר מפתח ציבורי של E2EE בצימוד הממסר. רענן את קוד ה-QR ונסה שוב"
+          }
+        }
+      }
+    },
+    "审批步骤已更新，请重新确认": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "审批步骤已更新，请重新确认"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "審核步驟已更新，請重新確認"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approval step changed; please review again"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "承認ステップが更新されました。再確認してください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "승인 단계가 변경되었습니다. 다시 확인해 주세요"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Freigabeschritt hat sich geändert; bitte erneut prüfen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'étape d'approbation a changé ; veuillez revérifier"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El paso de aprobación cambió; vuelve a confirmar"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il passaggio di approvazione è cambiato; ricontrolla"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A etapa de aprovação mudou; confirme novamente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шаг подтверждения изменился, проверьте снова"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Крок схвалення змінився; перевірте ще раз"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Krok zatwierdzania uległ zmianie; sprawdź ponownie"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onay adımı değişti, lütfen yeniden kontrol edin"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bước phê duyệt đã thay đổi, vui lòng xác nhận lại"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ขั้นตอนการอนุมัติเปลี่ยนไป กรุณาตรวจสอบอีกครั้ง"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Langkah persetujuan berubah; silakan tinjau ulang"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Langkah kelulusan telah berubah; sila semak semula"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تغيّرت خطوة الموافقة؛ يرجى المراجعة مجدداً"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שלב האישור השתנה; אנא בדוק שוב"
+          }
+        }
+      }
+    },
+    "请在手表详情中二次确认": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在手表详情中二次确认"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請在手錶詳情中二次確認"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm again in Watch details"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch の詳細画面で再確認してください"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "워치 상세 화면에서 다시 확인하세요"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In den Watch-Details erneut bestätigen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmez à nouveau dans les détails Watch"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirma de nuevo en los detalles del reloj"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conferma di nuovo nei dettagli su Watch"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirme novamente nos detalhes do Watch"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подтвердите повторно в деталях на часах"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Підтвердіть повторно в деталях на годиннику"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potwierdź ponownie w szczegółach na zegarku"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saat ayrıntılarında tekrar onaylayın"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vui lòng xác nhận lại trong chi tiết trên đồng hồ"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "กรุณายืนยันอีกครั้งในหน้ารายละเอียดบนนาฬิกา"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konfirmasi ulang di detail jam tangan"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sahkan semula dalam butiran jam tangan"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يرجى التأكيد مرة أخرى في تفاصيل الساعة"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יש לאשר שוב בפרטי השעון"
+          }
+        }
+      }
+    },
+    "端到端加密网关公钥不匹配": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عدم تطابق المفتاح العام E2EE للبوابة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffentlicher E2EE-Gateway-Schlüssel stimmt nicht überein"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E2EE gateway public key mismatch"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La clave pública E2EE de la puerta de enlace no coincide"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clé publique E2EE de la passerelle incompatible"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "המפתח הציבורי של E2EE בשער אינו תואם"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunci publik E2EE gateway tidak cocok"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chiave pubblica E2EE del gateway non corrispondente"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E2EE ゲートウェイ公開鍵が一致しません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E2EE 게이트웨이 공개 키가 일치하지 않습니다"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunci awam E2EE get laluan tidak sepadan"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niezgodny klucz publiczny E2EE bramy"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chave pública E2EE do gateway incompatível"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Несовпадение открытого ключа E2EE шлюза"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "คีย์สาธารณะ E2EE ของเกตเวย์ไม่ตรงกัน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E2EE ağ geçidi genel anahtarı uyuşmuyor"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Невідповідність публічного ключа E2EE шлюзу"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khóa công khai E2EE của cổng không khớp"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端到端加密网关公钥不匹配"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端對端加密閘道公鑰不符"
+          }
+        }
+      }
+    },
+    "端到端加密密钥派生失败": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فشل اشتقاق مفتاح E2EE"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E2EE-Schlüsselableitung fehlgeschlagen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E2EE key derivation failed"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Error al derivar la clave E2EE"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec de dérivation de la clé E2EE"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "גזירת מפתח E2EE נכשלה"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Derivasi kunci E2EE gagal"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Derivazione chiave E2EE non riuscita"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E2EE 鍵の導出に失敗しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E2EE 키 파생에 실패했습니다"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terbitan kunci E2EE gagal"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Błąd wyprowadzania klucza E2EE"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falha na derivação da chave E2EE"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ошибка получения ключа E2EE"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "สร้างคีย์ E2EE ล้มเหลว"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E2EE anahtar türetme başarısız"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Помилка формування ключа E2EE"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể dẫn xuất khóa E2EE"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端到端加密密钥派生失败"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端對端加密金鑰衍生失敗"
           }
         }
       }

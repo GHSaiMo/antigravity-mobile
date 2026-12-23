@@ -2836,7 +2836,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Multigravity belum disandingkan"
+            "value": "Multigravity belum dipasangkan"
           }
         },
         "th": {
@@ -6879,7 +6879,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "審批內容已更新，請重新確認"
+            "value": "審核內容已更新，請重新確認"
           }
         },
         "vi": {
@@ -7051,7 +7051,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Belum disandingkan"
+            "value": "Belum dipasangkan"
           }
         },
         "th": {
@@ -8367,7 +8367,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "待審批"
+            "value": "待審核"
           }
         },
         "vi": {
@@ -12459,7 +12459,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "請在手機上確認審批"
+            "value": "請在手機上確認審核"
           }
         },
         "vi": {
