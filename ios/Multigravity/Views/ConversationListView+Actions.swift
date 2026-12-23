@@ -951,6 +951,7 @@ extension ConversationListView {
         workbenchChromePinState.reset()
         viewModel.stopAutoRefresh()
         viewModel.conversations.removeAll()
+        viewModel.clearWorkspaceFolderPreferencesInMemory()
         viewModel.resetBranchExpansionState()
         viewModel.selectedWorkspaceFilter = nil
         viewModel.errorMessage = nil
@@ -1013,6 +1014,9 @@ extension ConversationListView {
                     lastReturnedConversationID = nil
                     clearNavigationPathSafely()
                     chatSessionStore.clearAll()
+                }
+                if wasDemoMode || !hadExistingGateway {
+                    viewModel.loadWorkspaceFolderPreferences()
                 }
                 AppReviewManager.shared.recordActiveDayIfEligible()
                 viewModel.startAutoRefresh()

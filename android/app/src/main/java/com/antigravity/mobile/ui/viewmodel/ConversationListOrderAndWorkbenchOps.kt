@@ -456,6 +456,10 @@ internal fun ConversationListViewModel.resetCustomFolderOrderImpl() {
 
 internal fun ConversationListViewModel.anchorAndRegisterVisibleFolders(items: List<ConversationItem>) {
     if (items.isEmpty()) return
+    // Never anchor Demo Mode workspaces or auto-re-anchor when custom folder order is off;
+    // otherwise switching Desktop/Web back to automatic sort would lose its unanchored state.
+    if (prefs.isDemoMode || com.antigravity.mobile.data.service.DemoGateway.isEnabled) return
+    if (!gatewayFolderOrderAnchored) return
     val earliestByFolder = HashMap<String, Long>()
     val seenOrder = ArrayList<String>()
     for (item in items) {
@@ -476,10 +480,7 @@ internal fun ConversationListViewModel.anchorAndRegisterVisibleFolders(items: Li
     val missing = seenOrder
         .filter { !savedSet.contains(it) }
         .sortedByDescending { earliestByFolder[it] ?: 0L }
-    if (!gatewayFolderOrderAnchored) {
-        gatewayCustomFolderOrder = gatewayCustomFolderOrder + missing
-        gatewayFolderOrderAnchored = true
-    } else if (missing.isNotEmpty()) {
+    if (missing.isNotEmpty()) {
         gatewayCustomFolderOrder = missing + gatewayCustomFolderOrder
     }
 }

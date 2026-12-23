@@ -243,12 +243,15 @@ extension ConversationListViewModel {
 
     @discardableResult
     func anchorAndRegisterVisibleFolders(from items: [ConversationItem]) -> Bool {
-        guard !items.isEmpty else { return false }
+        // Never anchor Demo Mode workspaces or auto-re-anchor when custom folder order is off;
+        // otherwise switching Desktop/Web back to automatic sort would get reverted on the next poll.
+        guard !settings.isDemoMode, folderOrderAnchored, !items.isEmpty else { return false }
         var earliestByFolder: [String: Date] = [:]
         var seenOrder: [String] = []
         for item in items where !item.isSubagent && !item.isSideQuestion && !item.isArchived {
             let fid = item.manualFolderID
             guard fid != ConversationItem.manualChatFolderID && !item.isPureChat else { continue }
+            guard !Self.isLeakedDemoFolderID(fid) else { continue }
             let created = item.serverCreatedAt
             if let prev = earliestByFolder[fid] {
                 if created < prev { earliestByFolder[fid] = created }
@@ -259,27 +262,16 @@ extension ConversationListViewModel {
         }
         guard !seenOrder.isEmpty else { return false }
 
-        if !folderOrderAnchored {
-            let savedSet = Set(customFolderOrder)
-            let remaining = seenOrder
-                .filter { !savedSet.contains($0) }
-                .sorted { (earliestByFolder[$0] ?? .distantPast) > (earliestByFolder[$1] ?? .distantPast) }
-            customFolderOrder = customFolderOrder + remaining
-            folderOrderAnchored = true
+        let savedSet = Set(customFolderOrder)
+        let brandNew = seenOrder
+            .filter { !savedSet.contains($0) }
+            .sorted { (earliestByFolder[$0] ?? .distantPast) > (earliestByFolder[$1] ?? .distantPast) }
+        if !brandNew.isEmpty {
+            customFolderOrder = brandNew + customFolderOrder
             saveCustomFolderOrder()
             return true
-        } else {
-            let savedSet = Set(customFolderOrder)
-            let brandNew = seenOrder
-                .filter { !savedSet.contains($0) }
-                .sorted { (earliestByFolder[$0] ?? .distantPast) > (earliestByFolder[$1] ?? .distantPast) }
-            if !brandNew.isEmpty {
-                customFolderOrder = brandNew + customFolderOrder
-                saveCustomFolderOrder()
-                return true
-            }
-            return false
         }
+        return false
     }
 
     public func reorderableFolderPeerCount(for folderID: String, in sections: [WorkspaceSection]) -> Int {
@@ -300,7 +292,7 @@ extension ConversationListViewModel {
         in sections: [WorkspaceSection]
     ) {
         var nextOrder = customFolderOrder
-        if settings.conversationListOrder == .recentActivity && settings.sortProjectFoldersByRecentActivity {
+        if !folderOrderAnchored || (settings.conversationListOrder == .recentActivity && settings.sortProjectFoldersByRecentActivity) {
             let existingOrderSet = Set(nextOrder)
             let oppositePeers = sections
                 .filter { section in
@@ -313,6 +305,7 @@ extension ConversationListViewModel {
             }
         }
         customFolderOrder = ConversationManualOrder.merging(reordered, into: nextOrder)
+        folderOrderAnchored = !customFolderOrder.isEmpty
         if settings.sortProjectFoldersByRecentActivity {
             settings.sortProjectFoldersByRecentActivity = false
         }

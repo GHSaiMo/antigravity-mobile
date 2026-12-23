@@ -82,6 +82,15 @@ func TestConversationOrderSyncRoundTrip(t *testing.T) {
 	if afterWeb.OrderMode != "activity" {
 		t.Fatalf("expected activity mode, got %q", afterWeb.OrderMode)
 	}
+	if afterWeb.WebProjectsFolderSortBy != "last_updated" {
+		t.Fatalf("expected webProjectsFolderSortBy=last_updated after switching to auto sort, got %q", afterWeb.WebProjectsFolderSortBy)
+	}
+	if len(afterWeb.CustomFolderOrder) != 0 {
+		t.Fatalf("expected CustomFolderOrder cleared after switching to auto sort, got %v", afterWeb.CustomFolderOrder)
+	}
+	if afterWeb.FolderOrderAnchored {
+		t.Fatalf("expected FolderOrderAnchored=false after switching to auto sort")
+	}
 	if gotRec := afterWeb.CustomConversationOrder["project:pid-rec"]; len(gotRec) != 2 || gotRec[0] != "cid-1" || gotRec[1] != "cid-2" {
 		t.Fatalf("expected project:pid-rec re-ranked to [cid-1 cid-2], got %+v", gotRec)
 	}
@@ -297,6 +306,143 @@ func TestConversationOrder_RestartRecoveryAndBaseRevCASAndHubSink(t *testing.T) 
 	}
 	if len(reloaded.CollapsedFolderIDs) != 1 || reloaded.CollapsedFolderIDs[0] != "project:p2" {
 		t.Fatalf("expected mutually reconciled CollapsedFolderIDs [project:p2] after restart, got %v", reloaded.CollapsedFolderIDs)
+	}
+}
+
+func TestConversationOrder_AutoSortClearsFolderEntriesAndPurgesDemoPaths(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
+	p := &Proxy{}
+
+	// 1. Incoming patch containing mixed real + leaked iOS demo folder: paths must strip demo paths immediately.
+	seedBody, _ := json.Marshal(map[string]any{
+		"orderMode":           "activity",
+		"folderOrderAnchored": true,
+		"customFolderOrder": []string{
+			"project:pid-real",
+			"folder:file:///Users/demo/Projects/deploy-scripts",
+			"folder:file:///Users/demo/Projects/data-analytics",
+			"folder:/Users/demo/Projects/risk-engine",
+			"folder:file:///Users/demo/Projects/antigravity-mobile",
+			"folder:file:///Users/alice/work/unindexed-repo",
+			"chat",
+		},
+	})
+	rec1 := httptest.NewRecorder()
+	p.HandleConversationOrder(rec1, httptest.NewRequest(http.MethodPost, "/gateway/conversation-order", bytes.NewReader(seedBody)))
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("seed status=%d body=%s", rec1.Code, rec1.Body.String())
+	}
+	var st1 ConversationOrderStatusResponse
+	if err := json.Unmarshal(rec1.Body.Bytes(), &st1); err != nil {
+		t.Fatalf("unmarshal st1: %v", err)
+	}
+	wantSeed := []string{"project:pid-real", "folder:file:///Users/alice/work/unindexed-repo", "chat"}
+	if len(st1.CustomFolderOrder) != len(wantSeed) {
+		t.Fatalf("expected demo paths stripped leaving %v, got %v", wantSeed, st1.CustomFolderOrder)
+	}
+	for i := range wantSeed {
+		if st1.CustomFolderOrder[i] != wantSeed[i] {
+			t.Fatalf("CustomFolderOrder[%d] = %q, want %q (all=%v)", i, st1.CustomFolderOrder[i], wantSeed[i], st1.CustomFolderOrder)
+		}
+	}
+	if st1.WebProjectsFolderSortBy != "custom" || !st1.FolderOrderAnchored {
+		t.Fatalf("expected custom anchored state before auto switch, got sortBy=%q anchored=%v", st1.WebProjectsFolderSortBy, st1.FolderOrderAnchored)
+	}
+
+	// 2. Desktop switching back to automatic sort (last_updated + empty webProjectsOrder) must clear ALL customFolderOrder
+	// entries (including folder:/chat) and disable anchoring so it never reverts to manual sort.
+	autoBody, _ := json.Marshal(map[string]any{
+		"baseRev":                 st1.Rev,
+		"folderOrderAnchored":     false,
+		"webProjectsFolderSortBy": "last_updated",
+		"webProjectsOrder":        []string{},
+	})
+	rec2 := httptest.NewRecorder()
+	p.HandleConversationOrder(rec2, httptest.NewRequest(http.MethodPost, "/gateway/conversation-order", bytes.NewReader(autoBody)))
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("auto switch status=%d body=%s", rec2.Code, rec2.Body.String())
+	}
+	var st2 ConversationOrderStatusResponse
+	if err := json.Unmarshal(rec2.Body.Bytes(), &st2); err != nil {
+		t.Fatalf("unmarshal st2: %v", err)
+	}
+	if len(st2.CustomFolderOrder) != 0 || len(st2.WebProjectsOrder) != 0 {
+		t.Fatalf("expected empty CustomFolderOrder & WebProjectsOrder after auto switch, got custom=%v web=%v", st2.CustomFolderOrder, st2.WebProjectsOrder)
+	}
+	if st2.WebProjectsFolderSortBy != "last_updated" || st2.FolderOrderAnchored {
+		t.Fatalf("expected webProjectsFolderSortBy=last_updated and FolderOrderAnchored=false, got sortBy=%q anchored=%v", st2.WebProjectsFolderSortBy, st2.FolderOrderAnchored)
+	}
+
+	// 3. Legacy client pushing ONLY leaked demo folder: paths + folderOrderAnchored=true must remain clean & unanchored.
+	legacyDemoBody, _ := json.Marshal(map[string]any{
+		"folderOrderAnchored": true,
+		"customFolderOrder": []string{
+			"folder:file:///Users/demo/Projects/deploy-scripts",
+			"folder:file:///Users/demo/Projects/data-analytics",
+			"folder:file:///Users/demo/Projects/risk-engine",
+			"folder:file:///Users/demo/Projects/antigravity-mobile",
+		},
+	})
+	rec3 := httptest.NewRecorder()
+	p.HandleConversationOrder(rec3, httptest.NewRequest(http.MethodPost, "/gateway/conversation-order", bytes.NewReader(legacyDemoBody)))
+	if rec3.Code != http.StatusOK {
+		t.Fatalf("legacy demo patch status=%d body=%s", rec3.Code, rec3.Body.String())
+	}
+	var st3 ConversationOrderStatusResponse
+	_ = json.Unmarshal(rec3.Body.Bytes(), &st3)
+	if len(st3.CustomFolderOrder) != 0 || st3.FolderOrderAnchored || st3.WebProjectsFolderSortBy != "last_updated" {
+		t.Fatalf("expected demo-only patch rejected cleanly, got custom=%v anchored=%v sortBy=%q", st3.CustomFolderOrder, st3.FolderOrderAnchored, st3.WebProjectsFolderSortBy)
+	}
+
+	// 4. Non-project-only customFolderOrder (no project: IDs) must not report webProjectsFolderSortBy="custom" with empty WebProjectsOrder.
+	unindexedOnlyBody, _ := json.Marshal(map[string]any{
+		"folderOrderAnchored": true,
+		"customFolderOrder":   []string{"folder:file:///Users/alice/work/unindexed-repo"},
+	})
+	rec4 := httptest.NewRecorder()
+	p.HandleConversationOrder(rec4, httptest.NewRequest(http.MethodPost, "/gateway/conversation-order", bytes.NewReader(unindexedOnlyBody)))
+	if rec4.Code != http.StatusOK {
+		t.Fatalf("unindexed patch status=%d", rec4.Code)
+	}
+	var st4 ConversationOrderStatusResponse
+	_ = json.Unmarshal(rec4.Body.Bytes(), &st4)
+	if st4.WebProjectsFolderSortBy != "last_updated" || len(st4.WebProjectsOrder) != 0 {
+		t.Fatalf("expected webProjectsFolderSortBy=last_updated when no project: IDs exist, got sortBy=%q webOrder=%v", st4.WebProjectsFolderSortBy, st4.WebProjectsOrder)
+	}
+
+	// 5. Poisoned v1.3.8 disk file with leaked demo paths must self-heal on startup load and persist clean JSON.
+	poisonedDisk, _ := json.Marshal(ConversationOrderPrefs{
+		OrderMode:           ConversationOrderModeActivity,
+		FolderOrderAnchored: true,
+		CustomFolderOrder: []string{
+			"folder:file:///Users/demo/Projects/deploy-scripts",
+			"folder:file:///Users/demo/Projects/data-analytics",
+			"folder:file:///Users/demo/Projects/risk-engine",
+			"folder:file:///Users/demo/Projects/antigravity-mobile",
+		},
+		Rev:         4,
+		UpdatedAtMs: st4.UpdatedAtMs + 50,
+	})
+	if err := os.WriteFile(conversationOrderPrefsFilePath(), poisonedDisk, 0o600); err != nil {
+		t.Fatalf("write poisoned disk fixture: %v", err)
+	}
+	pRestart := &Proxy{}
+	healed := pRestart.GetConversationOrderStatus()
+	if len(healed.CustomFolderOrder) != 0 || healed.FolderOrderAnchored || healed.WebProjectsFolderSortBy != "last_updated" {
+		t.Fatalf("expected poisoned disk file to self-heal, got custom=%v anchored=%v sortBy=%q", healed.CustomFolderOrder, healed.FolderOrderAnchored, healed.WebProjectsFolderSortBy)
+	}
+	if healed.Rev <= 4 {
+		t.Fatalf("expected Rev to bump after self-healing poisoned demo entries, got %d", healed.Rev)
+	}
+	diskAfter, err := os.ReadFile(conversationOrderPrefsFilePath())
+	if err != nil {
+		t.Fatalf("read healed disk file: %v", err)
+	}
+	if bytes.Contains(diskAfter, []byte("/Users/demo/Projects/")) {
+		t.Fatalf("expected healed disk file not to contain demo paths, got: %s", string(diskAfter))
 	}
 }
 

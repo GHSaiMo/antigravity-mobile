@@ -275,6 +275,7 @@ public struct ConversationListView: View {
                     onDemoTapped: {
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                         settings.enterDemoMode()
+                        viewModel.loadWorkspaceFolderPreferences()
                         // onAppear already ran for the onboarding page; load the demo data now.
                         viewModel.startAutoRefresh()
                         Task {

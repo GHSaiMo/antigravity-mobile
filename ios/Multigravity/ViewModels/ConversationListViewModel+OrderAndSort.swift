@@ -80,26 +80,89 @@ extension ConversationListViewModel {
         UserDefaults.standard.set(ranks, forKey: key)
     }
 
+    static func isLeakedDemoFolderID(_ folderID: String) -> Bool {
+        guard folderID.hasPrefix("folder:") else { return false }
+        var path = String(folderID.dropFirst("folder:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        if path.hasPrefix("file://") {
+            path = String(path.dropFirst("file://".count))
+        }
+        while path.hasSuffix("/") {
+            path.removeLast()
+        }
+        switch path {
+        case "/Users/demo/Projects/antigravity-mobile",
+             "/Users/demo/Projects/risk-engine",
+             "/Users/demo/Projects/data-analytics",
+             "/Users/demo/Projects/deploy-scripts",
+             "/Users/dev/Projects/edge-auth-proxy",
+             "/Users/dev/Projects/realtime-sql-engine",
+             "/Users/dev/Projects/multigravity":
+            return true
+        default:
+            return false
+        }
+    }
+
+    func sanitizeFolderIDsForActiveScope(_ ids: [String]) -> [String] {
+        guard !settings.isDemoMode else { return ids }
+        return ids.filter { !Self.isLeakedDemoFolderID($0) }
+    }
+
     func loadWorkspaceFolderPreferences() {
+        pendingOrderSyncTask?.cancel()
+        pendingOrderSyncTask = nil
         let defaults = UserDefaults.standard
         let orderKey = manualOrderStorageKey
-        cachedManualOrder = defaults.dictionary(forKey: orderKey) as? [String: [String]] ?? [:]
+        let rawManual = defaults.dictionary(forKey: orderKey) as? [String: [String]] ?? [:]
+        let cleanedManual = settings.isDemoMode
+            ? rawManual
+            : rawManual.filter { !Self.isLeakedDemoFolderID($0.key) }
+        cachedManualOrder = cleanedManual
         cachedManualOrderKey = orderKey
         manualOrderRevision &+= 1
-        expandedFolderIDs = Set(defaults.stringArray(forKey: expandedFoldersStorageKey) ?? [])
-        collapsedFolderIDs = Set(defaults.stringArray(forKey: collapsedFoldersStorageKey) ?? [])
+        expandedFolderIDs = Set(sanitizeFolderIDsForActiveScope(defaults.stringArray(forKey: expandedFoldersStorageKey) ?? []))
+        collapsedFolderIDs = Set(sanitizeFolderIDsForActiveScope(defaults.stringArray(forKey: collapsedFoldersStorageKey) ?? []))
         nonProjectExpandedFolderIDs = Set(defaults.stringArray(forKey: nonProjectExpandedFoldersStorageKey) ?? [])
         nonProjectCollapsedFolderIDs = Set(defaults.stringArray(forKey: nonProjectCollapsedFoldersStorageKey) ?? [])
-        pinnedFolderIDs = Set(defaults.stringArray(forKey: pinnedFoldersStorageKey) ?? [])
-        customFolderOrder = defaults.stringArray(forKey: customFolderOrderStorageKey) ?? []
+        pinnedFolderIDs = Set(sanitizeFolderIDsForActiveScope(defaults.stringArray(forKey: pinnedFoldersStorageKey) ?? []))
+        let rawCustomOrder = defaults.stringArray(forKey: customFolderOrderStorageKey) ?? []
+        let sanitizedCustomOrder = sanitizeFolderIDsForActiveScope(rawCustomOrder)
+        customFolderOrder = sanitizedCustomOrder
         pinnedConversationOrder = defaults.stringArray(forKey: pinnedConversationOrderStorageKey) ?? []
-        folderOrderAnchored = defaults.bool(forKey: folderOrderAnchoredStorageKey)
+        let savedAnchored = defaults.bool(forKey: folderOrderAnchoredStorageKey)
+        folderOrderAnchored = savedAnchored && !sanitizedCustomOrder.isEmpty
+        if !settings.isDemoMode && sanitizedCustomOrder.count != rawCustomOrder.count {
+            defaults.set(sanitizedCustomOrder, forKey: customFolderOrderStorageKey)
+            defaults.set(folderOrderAnchored, forKey: folderOrderAnchoredStorageKey)
+        }
         lastRemoteOrderUpdatedAtMs = 0
         conversationOrderRev = 0
         dirtyOrderSyncFields = []
         inFlightOrderSyncFields = []
         searchCollapsedFolderIDs.removeAll()
         expandedOverflowFolderIDs = Set(defaults.stringArray(forKey: expandedOverflowFoldersStorageKey) ?? [])
+    }
+
+    func clearWorkspaceFolderPreferencesInMemory() {
+        pendingOrderSyncTask?.cancel()
+        pendingOrderSyncTask = nil
+        cachedManualOrder = nil
+        cachedManualOrderKey = ""
+        manualOrderRevision &+= 1
+        expandedFolderIDs = []
+        collapsedFolderIDs = []
+        nonProjectExpandedFolderIDs = []
+        nonProjectCollapsedFolderIDs = []
+        pinnedFolderIDs = []
+        customFolderOrder = []
+        pinnedConversationOrder = []
+        folderOrderAnchored = false
+        lastRemoteOrderUpdatedAtMs = 0
+        conversationOrderRev = 0
+        dirtyOrderSyncFields = []
+        inFlightOrderSyncFields = []
+        searchCollapsedFolderIDs.removeAll()
+        expandedOverflowFolderIDs = []
     }
 
     func saveExpandedOverflowFolders() {
@@ -186,11 +249,14 @@ extension ConversationListViewModel {
             patch.collapsedFolderIds = Array(collapsedFolderIDs).sorted()
         }
         if fields.contains(.customFolderOrder) {
-            patch.customFolderOrder = customFolderOrder
+            patch.customFolderOrder = sanitizeFolderIDsForActiveScope(customFolderOrder)
         }
         if fields.contains(.customConversationOrder) {
             var convoRanks = manualOrder
             convoRanks.removeValue(forKey: "__flat__")
+            if !settings.isDemoMode {
+                convoRanks = convoRanks.filter { !Self.isLeakedDemoFolderID($0.key) }
+            }
             patch.customConversationOrder = convoRanks
         }
         if fields.contains(.pinnedConversationOrder) {
@@ -355,8 +421,11 @@ extension ConversationListViewModel {
         let applyFolderOrder = !excluding.contains(.customFolderOrder)
         let applyFolderAnchored = !excluding.contains(.folderOrderAnchored)
         if applyFolderOrder || applyFolderAnchored {
-            let remoteFolders = applyFolderOrder ? (remote.customFolderOrder ?? []) : customFolderOrder
-            let remoteAnchored = applyFolderAnchored ? (remote.folderOrderAnchored ?? false) : folderOrderAnchored
+            let remoteFolders = applyFolderOrder
+                ? sanitizeFolderIDsForActiveScope(remote.customFolderOrder ?? [])
+                : customFolderOrder
+            let remoteAnchored = (applyFolderAnchored ? (remote.folderOrderAnchored ?? false) : folderOrderAnchored)
+                && !remoteFolders.isEmpty
             if customFolderOrder != remoteFolders || folderOrderAnchored != remoteAnchored {
                 customFolderOrder = remoteFolders
                 folderOrderAnchored = remoteAnchored

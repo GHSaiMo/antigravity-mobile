@@ -521,7 +521,10 @@ const mgyDesktopConversationOrder = ((language) => {
           setStorageWithNotify("projectsFolderSortBy", "custom");
         } else if (!folderOrderAnchored) {
           setStorageWithNotify("projectsOrder", null);
-          setStorageWithNotify("projectsFolderSortBy", "last_updated");
+          const curFolderSort = String(window.localStorage.getItem("projectsFolderSortBy") || "").replace(/^"|"$/g, "").trim();
+          if (!curFolderSort || curFolderSort === "custom") {
+            setStorageWithNotify("projectsFolderSortBy", "last_updated");
+          }
         }
       }
       if (!skip("customConversationOrder") && status.customConversationOrder && typeof status.customConversationOrder === "object") {
@@ -928,6 +931,9 @@ const mgyDesktopConversationOrder = ((language) => {
             if (parsed.length > 0) {
               folderOrderAnchored = true;
               origSetItem.call(this, folderAnchoredKey, "1");
+            } else if (mode !== "creation") {
+              folderOrderAnchored = false;
+              origRemoveItem.call(this, folderAnchoredKey);
             }
             const merged = (parsed.length > 0 && customFolderIdsCache.length > 0)
               ? mergeRelativeOrder(customFolderIdsCache, parsed)
@@ -938,7 +944,11 @@ const mgyDesktopConversationOrder = ((language) => {
             if (merged.length > parsed.length) {
               origSetItem.call(this, "projectsOrder", JSON.stringify(merged));
             }
-            origSetItem.call(this, explicitFolderFlagKey, explicitFolderOrder ? "1" : "0");
+            if (explicitFolderOrder) {
+              origSetItem.call(this, explicitFolderFlagKey, "1");
+            } else {
+              origRemoveItem.call(this, explicitFolderFlagKey);
+            }
             if (explicitFolderOrder && window.localStorage.getItem("projectsFolderSortBy") !== "custom") {
               origSetItem.call(this, "projectsFolderSortBy", "custom");
             }
@@ -949,18 +959,28 @@ const mgyDesktopConversationOrder = ((language) => {
               webProjectsOrder: merged,
             };
           } else if (k === "projectsFolderSortBy") {
-            if (v !== "custom" && mode !== "creation") {
+            const normSortBy = String(v || "").replace(/^"|"$/g, "").trim();
+            if (normSortBy !== "custom") {
               explicitFolderOrder = false;
               folderOrderAnchored = false;
               customFolderIdsCache = [];
+              lastSeenReactProjectsOrderSig = "";
+              origRemoveItem.call(this, "projectsOrder");
               origRemoveItem.call(this, explicitFolderFlagKey);
               origRemoveItem.call(this, folderAnchoredKey);
               fieldPatch = {
                 folderOrderAnchored: false,
-                webProjectsFolderSortBy: "last_updated",
+                webProjectsFolderSortBy: normSortBy || "last_updated",
                 webProjectsOrder: [],
               };
-            } else if (v === "custom") {
+              if (mode === "creation") {
+                mode = "activity";
+                origSetItem.call(this, key, mode);
+                fieldPatch.orderMode = "activity";
+                const selectEl = document.getElementById("mgy-desktop-conversation-order");
+                if (selectEl) selectEl.value = mode;
+              }
+            } else {
               fieldPatch = {
                 webProjectsFolderSortBy: "custom",
                 webProjectsOrder: customFolderIdsCache.slice(),
@@ -986,6 +1006,7 @@ const mgyDesktopConversationOrder = ((language) => {
             explicitFolderOrder = false;
             folderOrderAnchored = false;
             customFolderIdsCache = [];
+            lastSeenReactProjectsOrderSig = "";
             origRemoveItem.call(this, explicitFolderFlagKey);
             origRemoveItem.call(this, folderAnchoredKey);
             fieldPatch = {
@@ -997,6 +1018,8 @@ const mgyDesktopConversationOrder = ((language) => {
             explicitFolderOrder = false;
             folderOrderAnchored = false;
             customFolderIdsCache = [];
+            lastSeenReactProjectsOrderSig = "";
+            origRemoveItem.call(this, "projectsOrder");
             origRemoveItem.call(this, explicitFolderFlagKey);
             origRemoveItem.call(this, folderAnchoredKey);
             fieldPatch = {

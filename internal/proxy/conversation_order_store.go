@@ -131,6 +131,52 @@ func normalizeConversationOrderMode(raw string) string {
 	}
 }
 
+func isLeakedDemoFolderID(canonical string) bool {
+	if !strings.HasPrefix(canonical, "folder:") {
+		return false
+	}
+	path := strings.TrimSpace(strings.TrimPrefix(canonical, "folder:"))
+	path = strings.TrimPrefix(path, "file://")
+	path = strings.TrimRight(path, "/")
+	switch path {
+	case "/Users/demo/Projects/antigravity-mobile",
+		"/Users/demo/Projects/risk-engine",
+		"/Users/demo/Projects/data-analytics",
+		"/Users/demo/Projects/deploy-scripts",
+		"/Users/dev/Projects/edge-auth-proxy",
+		"/Users/dev/Projects/realtime-sql-engine",
+		"/Users/dev/Projects/multigravity":
+		return true
+	default:
+		return false
+	}
+}
+
+func containsLeakedDemoFolderID(prefs ConversationOrderPrefs) bool {
+	checkList := func(items []string) bool {
+		for _, raw := range items {
+			trimmed := strings.TrimSpace(raw)
+			if strings.HasPrefix(trimmed, "folder:") && isLeakedDemoFolderID(trimmed) {
+				return true
+			}
+		}
+		return false
+	}
+	if checkList(prefs.CustomFolderOrder) ||
+		checkList(prefs.PinnedFolderIDs) ||
+		checkList(prefs.ExpandedFolderIDs) ||
+		checkList(prefs.CollapsedFolderIDs) {
+		return true
+	}
+	for k := range prefs.CustomConversationOrder {
+		trimmed := strings.TrimSpace(k)
+		if strings.HasPrefix(trimmed, "folder:") && isLeakedDemoFolderID(trimmed) {
+			return true
+		}
+	}
+	return false
+}
+
 func canonicalizeFolderID(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -147,7 +193,11 @@ func canonicalizeFolderID(raw string) string {
 		if strings.HasPrefix(trimmed, "project:") && (suffix == "outside-of-project" || suffix == "standalone") {
 			return "chat"
 		}
-		return trimmed[:strings.IndexByte(trimmed, ':')+1] + suffix
+		canonical := trimmed[:strings.IndexByte(trimmed, ':')+1] + suffix
+		if isLeakedDemoFolderID(canonical) {
+			return ""
+		}
+		return canonical
 	}
 	return "project:" + trimmed
 }
@@ -373,6 +423,9 @@ func (s *conversationOrderPrefsStore) ensureLoadedLocked() {
 		s.prefs.CollapsedFolderIDs = filteredCollapsed
 	}
 	s.prefs.CustomFolderOrder = dedupeNonEmptyStrings(disk.CustomFolderOrder, canonicalizeFolderID)
+	if len(s.prefs.CustomFolderOrder) == 0 {
+		s.prefs.FolderOrderAnchored = false
+	}
 	s.prefs.PinnedConversationOrder = dedupeNonEmptyStrings(disk.PinnedConversationOrder, nil)
 	s.prefs.CustomConversationOrder = make(map[string][]string, len(disk.CustomConversationOrder))
 	for k, v := range disk.CustomConversationOrder {
@@ -393,6 +446,15 @@ func (s *conversationOrderPrefsStore) ensureLoadedLocked() {
 	}
 	s.prefs.Rev = disk.Rev
 	s.prefs.UpdatedAtMs = disk.UpdatedAtMs
+	if containsLeakedDemoFolderID(disk) {
+		nowMs := time.Now().UnixMilli()
+		if nowMs <= s.prefs.UpdatedAtMs {
+			nowMs = s.prefs.UpdatedAtMs + 1
+		}
+		s.prefs.Rev++
+		s.prefs.UpdatedAtMs = nowMs
+		_ = s.saveLocked()
+	}
 }
 
 func (s *conversationOrderPrefsStore) saveLocked() error {
@@ -492,14 +554,15 @@ func buildConversationOrderStatusResponse(prefs ConversationOrderPrefs) Conversa
 		convoMap[conversationOrderFlatKey] = flatConvos
 	}
 
+	webProjectsOrder := extractWebProjectIDs(customFolders)
 	webFolderSortBy := "last_updated"
-	if len(customFolders) > 0 {
+	if len(webProjectsOrder) > 0 {
 		webFolderSortBy = "custom"
 	}
 
 	return ConversationOrderStatusResponse{
 		OrderMode:                    normalizeConversationOrderMode(prefs.OrderMode),
-		FolderOrderAnchored:          prefs.FolderOrderAnchored,
+		FolderOrderAnchored:          prefs.FolderOrderAnchored && len(customFolders) > 0,
 		PinnedFolderIDs:              pinnedFolders,
 		ExpandedFolderIDs:            expandedFolders,
 		CollapsedFolderIDs:           collapsedFolders,
@@ -509,7 +572,7 @@ func buildConversationOrderStatusResponse(prefs ConversationOrderPrefs) Conversa
 		WebPinnedProjectIDs:          extractWebProjectIDs(pinnedFolders),
 		WebExpandedProjectIDs:        extractWebProjectIDs(expandedFolders),
 		WebCollapsedProjectIDs:       extractWebProjectIDs(collapsedFolders),
-		WebProjectsOrder:             extractWebProjectIDs(customFolders),
+		WebProjectsOrder:             webProjectsOrder,
 		WebProjectsFolderSortBy:      webFolderSortBy,
 		WebProjectsConversationOrder: flatConvos,
 		Rev:                          prefs.Rev,
@@ -604,18 +667,19 @@ func (p *Proxy) ApplyConversationOrderPatch(patch ConversationOrderPatch) (Conve
 
 	if patch.CustomFolderOrder != nil {
 		s.prefs.CustomFolderOrder = dedupeNonEmptyStrings(*patch.CustomFolderOrder, canonicalizeFolderID)
-	} else if patch.WebProjectsFolderSortBy != nil && strings.TrimSpace(*patch.WebProjectsFolderSortBy) != "custom" {
-		// Web explicitly switched folder sort back to automatic (last_updated / last_user_prompt)
-		nonProjects := make([]string, 0)
-		for _, item := range s.prefs.CustomFolderOrder {
-			if !strings.HasPrefix(item, "project:") {
-				nonProjects = append(nonProjects, item)
-			}
+		if len(s.prefs.CustomFolderOrder) == 0 {
+			s.prefs.FolderOrderAnchored = false
 		}
-		s.prefs.CustomFolderOrder = nonProjects
+	} else if patch.WebProjectsFolderSortBy != nil && strings.TrimSpace(*patch.WebProjectsFolderSortBy) != "custom" {
+		// Web explicitly switched folder sort back to automatic (last_updated / last_user_prompt):
+		// clear all custom folder order entries (including non-project folder:/name:/chat entries)
+		// and release anchoring so automatic sort does not snap back to custom.
+		s.prefs.CustomFolderOrder = []string{}
+		s.prefs.FolderOrderAnchored = false
 	} else if patch.WebProjectsOrder != nil {
 		if len(*patch.WebProjectsOrder) == 0 {
 			s.prefs.CustomFolderOrder = []string{}
+			s.prefs.FolderOrderAnchored = false
 		} else {
 			s.prefs.CustomFolderOrder = mergeWebProjectIDsIntoCanonical(s.prefs.CustomFolderOrder, *patch.WebProjectsOrder)
 		}
@@ -623,6 +687,9 @@ func (p *Proxy) ApplyConversationOrderPatch(patch ConversationOrderPatch) (Conve
 		// Desktop Web reordered pinned workspaces directly; reflect that relative order into CustomFolderOrder.
 		canonicalWebPinned := dedupeNonEmptyStrings(*patch.WebPinnedProjectIDs, canonicalizeFolderID)
 		s.prefs.CustomFolderOrder = mergeRelativeOrderIntoCustomOrder(s.prefs.CustomFolderOrder, canonicalWebPinned)
+	}
+	if len(s.prefs.CustomFolderOrder) == 0 {
+		s.prefs.FolderOrderAnchored = false
 	}
 	s.prefs.PinnedFolderIDs = orderPinnedFoldersByCustomOrder(s.prefs.PinnedFolderIDs, s.prefs.CustomFolderOrder)
 
