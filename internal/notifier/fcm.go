@@ -376,6 +376,39 @@ func (f *FCMClient) Send(ctx context.Context, payload PushPayload) error {
 	return nil
 }
 
+func resolveFCMSubtitleLabel(redact bool, target FCMAlertTarget, payload PushPayload) string {
+	if redact || payload.Silent {
+		return ""
+	}
+	gwLabel := ""
+	if rcHost := strings.TrimSpace(payload.RemoteHost); rcHost != "" {
+		gwLabel = truncateString(SanitizePushText(rcHost), 32)
+	} else if target.ShowGatewayLabel {
+		lbl := strings.TrimSpace(target.GatewayLabel)
+		if lbl == "" {
+			lbl = strings.TrimSpace(payload.GatewayName)
+		}
+		if lbl != "" {
+			gwLabel = truncateString(SanitizePushText(lbl), 32)
+		}
+	}
+	payloadSubtitle := ""
+	if payload.LocalizeSubtitle != nil && target.Lang != "" {
+		payloadSubtitle = strings.TrimSpace(payload.LocalizeSubtitle(target.Lang))
+	}
+	if payloadSubtitle == "" {
+		payloadSubtitle = strings.TrimSpace(payload.Subtitle)
+	}
+	if payloadSubtitle != "" {
+		cleanSub := SanitizePushText(payloadSubtitle)
+		if gwLabel != "" {
+			return truncateString(gwLabel+" · "+cleanSub, 64)
+		}
+		return truncateString(cleanSub, 64)
+	}
+	return gwLabel
+}
+
 func (f *FCMClient) sendOneRelay(
 	ctx context.Context,
 	store *PushDeviceStore,
@@ -395,20 +428,7 @@ func (f *FCMClient) sendOneRelay(
 	authToken := f.relayAuthTok
 	f.mu.RUnlock()
 
-	gwLabel := ""
-	if !redact {
-		if rcHost := strings.TrimSpace(payload.RemoteHost); rcHost != "" {
-			gwLabel = truncateString(SanitizePushText(rcHost), 32)
-		} else if target.ShowGatewayLabel {
-			lbl := strings.TrimSpace(target.GatewayLabel)
-			if lbl == "" {
-				lbl = strings.TrimSpace(payload.GatewayName)
-			}
-			if lbl != "" {
-				gwLabel = truncateString(SanitizePushText(lbl), 32)
-			}
-		}
-	}
+	gwLabel := resolveFCMSubtitleLabel(redact, target, payload)
 
 	var (
 		relayReq FCMRelayRequest
@@ -728,20 +748,7 @@ func (f *FCMClient) sendOne(
 	f.mu.RLock()
 	redact := f.redact
 	f.mu.RUnlock()
-	gwLabel := ""
-	if !redact {
-		if rcHost := strings.TrimSpace(payload.RemoteHost); rcHost != "" {
-			gwLabel = truncateString(SanitizePushText(rcHost), 32)
-		} else if target.ShowGatewayLabel {
-			lbl := strings.TrimSpace(target.GatewayLabel)
-			if lbl == "" {
-				lbl = strings.TrimSpace(payload.GatewayName)
-			}
-			if lbl != "" {
-				gwLabel = truncateString(SanitizePushText(lbl), 32)
-			}
-		}
-	}
+	gwLabel := resolveFCMSubtitleLabel(redact, target, payload)
 
 	var fcmMsg FCMPayload
 	var logLabel string

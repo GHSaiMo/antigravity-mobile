@@ -14,6 +14,8 @@ var (
 	agentEmbedBlockRE  = regexp.MustCompile(`(?is)<agent-embed\b[^>]*>.*?</agent-embed>`)
 	agentEmbedSelfRE   = regexp.MustCompile(`(?is)<agent-embed\b[^>]*/?>`)
 	fencedCodeBlockRE  = regexp.MustCompile("(?s)```[^\\n]*\\n.*?```")
+	tildeCodeBlockRE   = regexp.MustCompile(`(?s)~~~[^\n]*\n.*?~~~`)
+	fencedCodeLineRE   = regexp.MustCompile("(?m)^[ \\t]*(?:`{3,}|~{3,})[^\\n]*\\n?")
 	markdownImageRE    = regexp.MustCompile(`!\[([^\]]*)\]\([^)]+\)`)
 	markdownLinkRE     = regexp.MustCompile(`\[([^\]]+)\]\([^)]+\)`)
 	htmlInlineTagRE    = regexp.MustCompile(`(?i)</?(?:br|p|div|span|strong|em|b|i|u|code|pre|sub|sup|a|img|details|summary)(?:\s+[^>]*)?/?>`)
@@ -72,20 +74,28 @@ func stripMarkdownForPush(raw string) string {
 	s = strings.ReplaceAll(s, "\r", "\n")
 	s = agentEmbedBlockRE.ReplaceAllString(s, " ")
 	s = agentEmbedSelfRE.ReplaceAllString(s, " ")
+	// Sanitize before line-slicing so multi-line PEM private key blocks are redacted intact
+	// rather than truncated mid-block by the 8-line preview cap.
+	s = SanitizePushText(s)
 
 	// Prefer natural prose outside fenced code blocks; only fall back to code text
 	// if the entire reply consisted solely of fenced code blocks.
 	withoutFences := fencedCodeBlockRE.ReplaceAllString(s, "\n")
+	withoutFences = tildeCodeBlockRE.ReplaceAllString(withoutFences, "\n")
 	if strings.TrimSpace(cleanMarkdownLines(withoutFences)) != "" {
 		s = withoutFences
 	} else {
+		s = fencedCodeLineRE.ReplaceAllString(s, "")
 		s = strings.ReplaceAll(s, "```", "")
+		s = strings.ReplaceAll(s, "~~~", "")
 	}
 
 	cleaned := cleanMarkdownLines(s)
 	if cleaned == "" {
 		return ""
 	}
+	// Second pass catches credentials exposed after stripping inline Markdown markers
+	// (e.g. `**token**: \`secret\`` -> `token: secret`).
 	cleaned = SanitizePushText(cleaned)
 	cleaned = strings.TrimSpace(multiSpaceRE.ReplaceAllString(cleaned, " "))
 	return truncateString(cleaned, maxCompletionPreviewRunes)
@@ -148,7 +158,11 @@ func cleanMarkdownLines(s string) string {
 		if i > 0 {
 			prev := pieces[i-1]
 			if prev.isHeading && !endsWithSentencePunct(prev.text) {
-				b.WriteString("：")
+				if usesFullWidthColon(prev.text) {
+					b.WriteString("：")
+				} else {
+					b.WriteString(": ")
+				}
 			} else {
 				b.WriteByte(' ')
 			}
@@ -170,6 +184,15 @@ func stripInlineMarkdownMarkers(s string) string {
 	return replacer.Replace(s)
 }
 
+func usesFullWidthColon(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.Han, r) || unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r) {
+			return true
+		}
+	}
+	return false
+}
+
 func endsWithSentencePunct(s string) bool {
 	runes := []rune(strings.TrimSpace(s))
 	if len(runes) == 0 {
@@ -177,7 +200,7 @@ func endsWithSentencePunct(s string) bool {
 	}
 	last := runes[len(runes)-1]
 	switch last {
-	case '.', '!', '?', ':', ';', '。', '！', '？', '：', '；', '—', '…':
+	case '.', '!', '?', ':', ';', '。', '！', '？', '：', '；', '、', '—', '…', '؟', '؛', '،':
 		return true
 	default:
 		return unicode.IsPunct(last) && (last == '，' || last == ',')

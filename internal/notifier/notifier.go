@@ -1018,6 +1018,8 @@ func redactForwardedPushPayload(payload PushPayload) PushPayload {
 		payload.Localize = buildCopy
 	}
 	payload.Title, payload.Body = buildCopy("")
+	payload.Subtitle = ""
+	payload.LocalizeSubtitle = nil
 	if cat == "antigravity_action" || cat == "antigravity_proceed" {
 		payload.Category = "antigravity_action_high"
 	} else if cat == "antigravity_action_question" {
@@ -1115,6 +1117,7 @@ func (n *Notifier) preparePayloadForDispatch(payload PushPayload) (
 	bool,
 ) {
 	payload.Title = SanitizePushText(payload.Title)
+	payload.Subtitle = SanitizePushText(payload.Subtitle)
 	payload.Body = SanitizePushText(payload.Body)
 
 	n.mu.RLock()
@@ -1142,6 +1145,8 @@ func (n *Notifier) preparePayloadForDispatch(payload PushPayload) (
 	if redacted {
 		payload.GatewayName = ""
 		payload.RemoteHost = ""
+		payload.Subtitle = ""
+		payload.LocalizeSubtitle = nil
 	} else {
 		if payload.RemoteHost == "" && remoteHostFn != nil && payload.CascadeID != "" {
 			payload.RemoteHost = strings.TrimSpace(remoteHostFn(payload.CascadeID))
@@ -1758,6 +1763,10 @@ func (n *Notifier) NotifyCompleted(cascadeID, title string, totalSteps int) erro
 // is not active, the notification uses the sanitized task title as Title, localized completion
 // status + step count as Subtitle, and a cleaned plain-text snippet of the final agent reply as Body.
 func (n *Notifier) NotifyCompletedWithPreview(cascadeID, title string, totalSteps int, replyPreview string) error {
+	return n.notifyCompletedWithPreview(cascadeID, title, totalSteps, replyPreview, false)
+}
+
+func (n *Notifier) notifyCompletedWithPreview(cascadeID, title string, totalSteps int, replyPreview string, previewAlreadyCleaned bool) error {
 	if !n.IsEnabled() || !n.AlertPreferences().TaskCompletion || proxy.IsCascadeMuted(cascadeID) {
 		return nil
 	}
@@ -1775,7 +1784,12 @@ func (n *Notifier) NotifyCompletedWithPreview(cascadeID, title string, totalStep
 		buildCompletedSubtitle func(lang string) string
 	)
 	if rich {
-		cleanPreview := stripMarkdownForPush(replyPreview)
+		cleanPreview := ""
+		if previewAlreadyCleaned {
+			cleanPreview = truncateString(strings.TrimSpace(SanitizePushText(replyPreview)), maxCompletionPreviewRunes)
+		} else {
+			cleanPreview = stripMarkdownForPush(replyPreview)
+		}
 		cleanTitle := strings.TrimSpace(SanitizePushText(title))
 		buildCompletedCopy = func(lang string) (string, string) {
 			nt := cleanTitle

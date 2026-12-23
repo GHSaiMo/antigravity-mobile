@@ -103,10 +103,14 @@ func TestDispatchForwardedPushRedactsWhenHubRedacted(t *testing.T) {
 
 	err := n.DispatchForwardedPush(context.Background(), PushPayload{
 		Title:     "Run secret command: rm -rf /tmp/prod-secrets",
+		Subtitle:  "Secret Subtitle · prod-secrets",
 		Body:      "Password=SuperSecretValue12345",
 		Category:  "antigravity_action",
 		CascadeID: "casc-redact-1",
 		Meta:      &PushMeta{EventType: "run_command", ActionLabel: "run_command", CommandOrTarget: "rm -rf /tmp/prod-secrets"},
+		LocalizeSubtitle: func(lang string) string {
+			return "Localized Secret Subtitle"
+		},
 	})
 	if err != nil {
 		t.Fatalf("DispatchForwardedPush failed: %v", err)
@@ -119,6 +123,9 @@ func TestDispatchForwardedPushRedactsWhenHubRedacted(t *testing.T) {
 	got := capSender.payloads[0]
 	if strings.Contains(got.Title, "prod-secrets") || strings.Contains(got.Body, "SuperSecretValue12345") {
 		t.Fatalf("SECURITY VIOLATION: forwarded push leaked unredacted text under PushRedact=true: title=%q body=%q", got.Title, got.Body)
+	}
+	if got.Subtitle != "" || got.LocalizeSubtitle != nil {
+		t.Fatalf("SECURITY VIOLATION: forwarded push leaked Subtitle/LocalizeSubtitle under PushRedact=true: subtitle=%q fn=%v", got.Subtitle, got.LocalizeSubtitle != nil)
 	}
 	if got.Category != "antigravity_action_high" {
 		t.Fatalf("expected redacted action category antigravity_action_high, got %q", got.Category)

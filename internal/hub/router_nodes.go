@@ -504,27 +504,37 @@ func (h *Hub) dispatchNodeEvent(node NodeConfig, ev NodeEventPayload) {
 					return title, body
 				}
 			}
-			var localizeSubtitleFn func(lang string) string
-			if len(ev.LocalizedSubtitles) > 0 {
-				subCopy := make(map[string]string, len(ev.LocalizedSubtitles))
-				for k, v := range ev.LocalizedSubtitles {
-					subCopy[k] = v
-				}
-				fallbackSub := ev.Subtitle
-				localizeSubtitleFn = func(lang string) string {
-					resolved := i18n.ResolveLang(lang)
-					if sub, ok := subCopy[resolved]; ok {
-						return sub
+			var (
+				subtitle           string
+				localizeSubtitleFn func(lang string) string
+			)
+			if !ev.Silent {
+				subtitle = ev.Subtitle
+				if len(ev.LocalizedSubtitles) > 0 {
+					subCopy := make(map[string]string, len(ev.LocalizedSubtitles))
+					for k, v := range ev.LocalizedSubtitles {
+						if trimmed := strings.TrimSpace(v); trimmed != "" {
+							subCopy[k] = trimmed
+						}
 					}
-					if sub, ok := subCopy[i18n.LangEn]; ok {
-						return sub
+					if len(subCopy) > 0 {
+						fallbackSub := subtitle
+						localizeSubtitleFn = func(lang string) string {
+							resolved := i18n.ResolveLang(lang)
+							if sub, ok := subCopy[resolved]; ok && sub != "" {
+								return sub
+							}
+							if sub, ok := subCopy[i18n.LangEn]; ok && sub != "" {
+								return sub
+							}
+							return fallbackSub
+						}
 					}
-					return fallbackSub
 				}
 			}
 			payload := notifier.PushPayload{
 				Title:            title,
-				Subtitle:         ev.Subtitle,
+				Subtitle:         subtitle,
 				Body:             body,
 				URL:              ev.URL,
 				Level:            ev.Level,
