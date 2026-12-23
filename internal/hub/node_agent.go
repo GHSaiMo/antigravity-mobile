@@ -647,6 +647,7 @@ func (s *nodePushRelaySender) Send(ctx context.Context, payload notifier.PushPay
 		Type:      "push",
 		CascadeID: payload.CascadeID,
 		Title:     payload.Title,
+		Subtitle:  payload.Subtitle,
 		Body:      payload.Body,
 		URL:       payload.URL,
 		Level:     payload.Level,
@@ -659,9 +660,17 @@ func (s *nodePushRelaySender) Send(ctx context.Context, payload notifier.PushPay
 	}
 	if payload.Localize != nil {
 		ev.Localized = make(map[string][2]string, 20)
-		for _, lang := range []string{i18n.LangZh, i18n.LangZhHant, i18n.LangEn, i18n.LangJa, i18n.LangTr, i18n.LangVi, i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs, i18n.LangDe, i18n.LangFr, i18n.LangId, i18n.LangTh, i18n.LangIt, i18n.LangPl, i18n.LangAr, i18n.LangUk, i18n.LangHe, i18n.LangMs} {
+		for _, lang := range i18n.AllLocales() {
 			t, b := payload.Localize(lang)
 			ev.Localized[lang] = [2]string{t, b}
+		}
+	}
+	if payload.LocalizeSubtitle != nil {
+		ev.LocalizedSubtitles = make(map[string]string, 20)
+		for _, lang := range i18n.AllLocales() {
+			if sub := strings.TrimSpace(payload.LocalizeSubtitle(lang)); sub != "" {
+				ev.LocalizedSubtitles[lang] = sub
+			}
 		}
 	}
 	return s.agent.postEvent(ctx, ev)

@@ -829,8 +829,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 
 	if dualActive && hubMgr != nil && cliProxy != nil {
 		cliNotif = notifier.NewNotifier(config.NotificationConfig{
-			Enabled:    false,
-			PushRedact: notifCfg.PushRedact,
+			Enabled:            false,
+			PushRedact:         notifCfg.PushRedact,
+			PushRichCompletion: notifCfg.PushRichCompletion,
 		})
 		cliNotif.SetGatewayIdentity(gatewayID, gatewayName)
 		cliNotif.SetUpstreamCLIChecker(cliProxy.IsCLIUpstream)
@@ -919,6 +920,11 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 	}
 	if notifCfg.PushRedact {
 		pushSummary += i18n.Cat("gateway.server_bootstrap.redacted")
+		if notifCfg.PushRichCompletion {
+			slog.Warn("[Push] MGY_PUSH_RICH_COMPLETION=1 is ignored while MGY_PUSH_REDACT=1 is active (strict redaction takes precedence)")
+		}
+	} else if notifCfg.PushRichCompletion {
+		pushSummary += i18n.Cat("gateway.server_bootstrap.rich_completion")
 	}
 
 	// 5. Web frontend handler

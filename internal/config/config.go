@@ -43,6 +43,7 @@ type NotificationConfig struct {
 	LiveActivityPushEnabled bool   // Enable remote Dynamic Island / Live Activity updates via APNs
 	PushStorePath           string // Persisted push token store path (defaults to ~/.multigravity/push_devices.json)
 	PushRedact              bool   // Strip session titles, commands, paths, and text previews from outgoing push relays
+	PushRichCompletion      bool   // Opt-in (MGY_PUSH_RICH_COMPLETION=1): show task title, subtitle, and cleaned final agent reply preview on completion pushes (suppressed when PushRedact is enabled)
 
 	// FCM (Android Push) fields
 	FCMEnabled          bool   // Eagerly instantiate FCM client on startup (auto-activates on Android registration unless FCMDisabled)
@@ -690,6 +691,7 @@ func GetNotificationConfig() NotificationConfig {
 	pushWebBaseURL := strings.TrimRight(resolvePrefixedEnv("MGY_PUSH_WEB_URL", "MULTIGRAVITY_PUSH_WEB_URL"), "/")
 
 	pushRedact := envBoolAny("MGY_PUSH_REDACT", "PUSH_REDACT", "APNS_REDACT")
+	pushRichCompletion := envBoolAny("MGY_PUSH_RICH_COMPLETION", "PUSH_RICH_COMPLETION")
 
 	return NotificationConfig{
 		Enabled:                 enabled,
@@ -704,6 +706,7 @@ func GetNotificationConfig() NotificationConfig {
 		LiveActivityPushEnabled: liveActivityPushEnabled,
 		PushStorePath:           pushStorePath,
 		PushRedact:              pushRedact,
+		PushRichCompletion:      pushRichCompletion,
 		FCMEnabled:              fcmEnabled,
 		FCMDisabled:             fcmDisabled,
 		FCMRelayURL:             fcmRelayURL,

@@ -1689,11 +1689,12 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 								}
 							} else {
 								w.emitVoiceTaskReport(cid, "completed", dTitle, title, proxy.ExtractVoiceCompletionSummary(details), totalSteps, fmt.Sprintf("completed:%d", totalSteps))
+								replyPreview := extractLastAgentPreview(details)
 								if hasAlert && !w.dispatchAlert(func() {
 									if dismissKey != "" {
 										_ = w.notifier.NotifyDismissApproval(cid, dismissKey)
 									}
-									_ = w.notifier.NotifyCompleted(cid, dTitle, totalSteps)
+									_ = w.notifier.NotifyCompletedWithPreview(cid, dTitle, totalSteps, replyPreview)
 								}) {
 									enqueued = false
 								}
@@ -1865,11 +1866,12 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 								}
 							} else {
 								w.emitVoiceTaskReport(cid, "completed", dTitle, title, proxy.ExtractVoiceCompletionSummary(details), totalSteps, fmt.Sprintf("completed:%d", totalSteps))
+								replyPreview := extractLastAgentPreview(details)
 								if hasAlert && !w.dispatchAlert(func() {
 									if dismissKey != "" {
 										_ = w.notifier.NotifyDismissApproval(cid, dismissKey)
 									}
-									_ = w.notifier.NotifyCompleted(cid, dTitle, totalSteps)
+									_ = w.notifier.NotifyCompletedWithPreview(cid, dTitle, totalSteps, replyPreview)
 								}) {
 									enqueued = false
 								}
@@ -2107,8 +2109,9 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 								} else {
 									cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
 									w.emitVoiceTaskReport(cid, "completed", dTitle, title, proxy.ExtractVoiceCompletionSummary(details), totalSteps, fmt.Sprintf("completed:%d", totalSteps))
+									replyPreview := extractLastAgentPreview(details)
 									if hasAlert {
-										_ = w.dispatchAlert(func() { _ = w.notifier.NotifyCompleted(cid, dTitle, totalSteps) })
+										_ = w.dispatchAlert(func() { _ = w.notifier.NotifyCompletedWithPreview(cid, dTitle, totalSteps, replyPreview) })
 									}
 									if hasLive {
 										_ = w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "COMPLETED", totalSteps) })

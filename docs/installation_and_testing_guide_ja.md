@@ -114,6 +114,7 @@ flowchart TD
 | `CF_TUNNEL_ENABLED` | `1` | リモート公開リレーを有効化（`0` で LAN／直結専用） |
 | `APNS_ENABLED` | `1` | iOS ネイティブ APNs 通知・Dynamic Island リモート更新を有効化 |
 | `MGY_PUSH_REDACT` | `0` | `1` で通知本文を秘匿化（タイトル・コマンド・パスを伏せ字化） |
+| `MGY_PUSH_RICH_COMPLETION` | `0` | `1` でタスク完了通知に会話タイトル・ステップ数サブタイトル・最終応答プレビューを表示（`MGY_PUSH_REDACT=1` 有効時は秘匿化を優先） |
 | `MGY_PREVENT_SLEEP` | `1` | タスク稼働中のホストスリープ防止（画面消灯は許可、2 分アイドルで自動解除） |
 | `MULTIGRAVITY_ENABLE_IPV6` | `0` | `1` で IPv4/IPv6 デュアルスタック待受（[IPv6 直結ガイド](ipv6_direct_guide_ja.md)参照） |
 | `MGY_TLS_CERT` / `MGY_TLS_KEY` / `MGY_TLS_PORT` | 空 / `58943` | ゲートウェイ標準 HTTPS 証明書チェーン・秘密鍵・専用 TLS ポート |
