@@ -490,6 +490,8 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 	var hydratedMediaIDs []string
 	cascadeID := ""
 	draftScopeKeyStripped := false
+	isCompactSend := false
+	compactPreSteps := 0
 	queueAware := strings.TrimSpace(r.Header.Get("X-Mgy-Queue-Aware")) == "1"
 	if queueAware {
 		r.Header.Del("X-Mgy-Queue-Aware")
@@ -610,6 +612,10 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		// Inject native clientMessageId (Antigravity 2.30+) for all valid client message IDs.
 		// Never inject proprietary tags (e.g. mgy-client:) into upstream user_input.tags.
 		clientIDApplied := applyClientMessageID(rawMap, clientMsgID)
+		isCompactSend = isPureCompactRawPayload(rawMap)
+		if isCompactSend {
+			compactPreSteps = p.cachedCascadeStepCount(cascadeID)
+		}
 
 		// Short-window idempotency check: prevent duplicate triggers within 15 seconds
 		// PERF: use streaming hasher to avoid full string copy for sha256
@@ -1021,6 +1027,11 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		p.notifyStreamTouch(cascadeID)
 	}
 
+	var manualCompactToken uint64
+	if isCompactSend && cascadeID != "" {
+		manualCompactToken = p.MarkManualCompactInFlight(cascadeID, compactPreSteps, time.Now())
+	}
+
 	var upstreamAborted atomic.Bool
 	if isEdgeSlowMedia {
 		doneCh := make(chan struct{})
@@ -1049,6 +1060,9 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 						slog.Info("[Proxy] SendUserCascadeMessage completed upstream after relay async-accept",
 							"cascadeId", shortCascadeID(cascadeID), "status", rw.statusCode)
 					} else {
+						if manualCompactToken != 0 {
+							p.AbortManualCompactInFlight(cascadeID, manualCompactToken)
+						}
 						if supersedesClientID != "" {
 							p.unmarkClientMessageSuperseded(supersedesClientID)
 						}
@@ -1099,6 +1113,8 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 	}
 	if upstreamSucceeded {
 		onUpstreamSuccess()
+	} else if manualCompactToken != 0 {
+		p.AbortManualCompactInFlight(cascadeID, manualCompactToken)
 	}
 	if r.Context().Err() != nil {
 		if upstreamSucceeded {

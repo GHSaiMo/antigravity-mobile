@@ -62,7 +62,7 @@ func (w *Watcher) evaluateAutoCompact(
 		if w.proxy.IsRemoteControlSummary(id, s) || w.proxy.HasActiveGuestShare(id) || proxy.IsVoiceCallActive(id) {
 			continue
 		}
-		if w.proxy.IsAutoCompactInFlight(id) {
+		if inFlight, _, _ := w.proxy.AutoCompactInFlightInfo(id, now); inFlight {
 			continue
 		}
 

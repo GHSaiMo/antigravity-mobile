@@ -2092,8 +2092,12 @@ func (p *Proxy) dispatchEntriesToUpstream(cascadeID string, toSend []managedQueu
 		return
 	}
 	dispatchedOK := false
+	var manualCompactToken uint64
 	defer func() {
 		if !dispatchedOK {
+			if manualCompactToken != 0 {
+				p.AbortManualCompactInFlight(cascadeID, manualCompactToken)
+			}
 			cleanupStagedMediaPaths(payloadMap)
 		}
 	}()
@@ -2118,6 +2122,10 @@ func (p *Proxy) dispatchEntriesToUpstream(cascadeID string, toSend []managedQueu
 	if err != nil {
 		p.completeInFlightEntries(cascadeID, toSend)
 		return
+	}
+
+	if isPureCompactRawPayload(payloadMap) {
+		manualCompactToken = p.MarkManualCompactInFlight(cascadeID, p.cachedCascadeStepCount(cascadeID), time.Now())
 	}
 
 	// Match sendUserCascadeUpstreamTimeout (180s) and use streamClient (no 60s client cap)

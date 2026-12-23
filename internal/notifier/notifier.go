@@ -140,6 +140,7 @@ type Notifier struct {
 	approvalVerifier        func(cascadeID, approvalKey string) (bool, *proxy.TrajectoryDetails)
 	remoteHostResolver      func(cascadeID string) string
 	activeGuestShareChecker func(cascadeID string) bool
+	compactRunningChecker   func(details *proxy.TrajectoryDetails) bool
 	deferredMu           sync.Mutex
 	deferredApprovals    map[string]*deferredApproval
 	inFlightApprovals    map[string]struct{}
@@ -345,6 +346,42 @@ func (n *Notifier) SetActiveGuestShareChecker(fn func(cascadeID string) bool) {
 	n.mu.Lock()
 	n.activeGuestShareChecker = fn
 	n.mu.Unlock()
+}
+
+// SetCompactRunningChecker registers an optional callback reporting whether a RUNNING trajectory
+// snapshot belongs to an active compaction turn so OnTrajectoryUpdate suppresses Live Activity starts/updates.
+func (n *Notifier) SetCompactRunningChecker(fn func(details *proxy.TrajectoryDetails) bool) {
+	if n == nil {
+		return
+	}
+	n.mu.Lock()
+	n.compactRunningChecker = fn
+	n.mu.Unlock()
+}
+
+func (n *Notifier) isCompactTurnRunningForLiveUpdate(details *proxy.TrajectoryDetails) bool {
+	if details == nil {
+		return false
+	}
+	if n != nil {
+		n.mu.RLock()
+		fn := n.compactRunningChecker
+		n.mu.RUnlock()
+		if fn != nil && fn(details) {
+			return true
+		}
+	}
+	return proxy.IsCompactTurnRunning(details, 0)
+}
+
+// HasActiveLiveActivityForCascade reports whether the local Live Activity dispatcher
+// currently tracks an active card for cascadeID.
+func (n *Notifier) HasActiveLiveActivityForCascade(cascadeID string) bool {
+	if n == nil || strings.TrimSpace(cascadeID) == "" {
+		return false
+	}
+	la := n.LiveActivity()
+	return la != nil && la.HasStateForCascade(cascadeID)
 }
 
 func (n *Notifier) hasActiveGuestShare(cascadeID string) bool {
@@ -2287,8 +2324,12 @@ func (n *Notifier) OnTrajectoryUpdate(details *proxy.TrajectoryDetails) {
 		return
 	}
 
-	// Sync Live Activity state via per-cascade single-slot latest-wins coalescer (excluding subagents).
-	if n.HasLiveActivityTargets() && details.Status == "CASCADE_RUN_STATUS_RUNNING" && strings.TrimSpace(details.ParentConversation) == "" {
+	// Sync Live Activity state via per-cascade single-slot latest-wins coalescer (excluding subagents
+	// and pure /compact compaction runs).
+	if n.HasLiveActivityTargets() &&
+		details.Status == "CASCADE_RUN_STATUS_RUNNING" &&
+		strings.TrimSpace(details.ParentConversation) == "" &&
+		!n.isCompactTurnRunningForLiveUpdate(details) {
 		n.EmitLiveUpdate(details)
 	}
 

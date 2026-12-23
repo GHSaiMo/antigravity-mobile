@@ -49,7 +49,7 @@ const (
 	AutoCompactMinStepsSinceCheckpoint = 6
 	AutoCompactMinReductionRatio       = 0.15
 	AutoCompactMaxHourlyTriggers       = 6
-	AutoCompactInFlightTimeout         = 5 * time.Minute
+	AutoCompactInFlightTimeout         = 15 * time.Minute
 
 	AutoCompactReasonThreshold = "threshold"
 	AutoCompactReasonIdle      = "idle"
@@ -421,10 +421,12 @@ type autoCompactInFlightRecord struct {
 	PreCheckpointCount int
 	Manual             bool
 	Reason             string
+	Token              uint64
 }
 
 type autoCompactTracker struct {
 	mu              sync.Mutex
+	nextToken       uint64
 	inFlight        map[string]autoCompactInFlightRecord
 	sessions        map[string]*AutoCompactSessionState
 	hourlyAutoTimes []time.Time
@@ -494,14 +496,58 @@ func (t *autoCompactTracker) ObserveUserProgress(cascadeID string, totalSteps in
 }
 
 func (t *autoCompactTracker) IsInFlight(cascadeID string, now time.Time) bool {
+	inFlight, _, _ := t.InFlightInfo(cascadeID, now)
+	return inFlight
+}
+
+func (t *autoCompactTracker) InFlightInfo(cascadeID string, now time.Time) (inFlight bool, manual bool, preSteps int) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if len(t.inFlight) == 0 {
-		return false
+		return false, false, 0
 	}
 	t.pruneExpiredLocked(now)
-	_, ok := t.inFlight[cascadeID]
-	return ok
+	rec, ok := t.inFlight[cascadeID]
+	if !ok {
+		return false, false, 0
+	}
+	return true, rec.Manual, rec.PreSteps
+}
+
+func (t *autoCompactTracker) markManualInFlight(cascadeID string, preSteps int, now time.Time) uint64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.ensureMapsLocked()
+	t.pruneExpiredLocked(now)
+	t.nextToken++
+	tok := t.nextToken
+	t.inFlight[cascadeID] = autoCompactInFlightRecord{
+		StartedAt: now,
+		PreSteps:  preSteps,
+		Manual:    true,
+		Reason:    "manual_user",
+		Token:     tok,
+	}
+	st, ok := t.sessions[cascadeID]
+	if !ok || st == nil {
+		st = &AutoCompactSessionState{}
+		t.sessions[cascadeID] = st
+	}
+	st.LastTriggeredAt = now
+	st.CircuitTripped = false
+	st.TrippedAtSteps = 0
+	return tok
+}
+
+func (t *autoCompactTracker) abortManualByToken(cascadeID string, tok uint64) {
+	if tok == 0 {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if rec, ok := t.inFlight[cascadeID]; ok && rec.Token == tok {
+		delete(t.inFlight, cascadeID)
+	}
 }
 
 func (t *autoCompactTracker) reserveLocked(cascadeID string, rec autoCompactInFlightRecord, now time.Time) error {
@@ -625,6 +671,505 @@ func (p *Proxy) IsAutoCompactInFlight(cascadeID string) bool {
 		return false
 	}
 	return p.autoCompact.IsInFlight(cascadeID, time.Now())
+}
+
+// AutoCompactInFlightInfo returns the active in-flight compaction status, whether it was
+// user-initiated (manual), and the pre-compaction step count at time now.
+func (p *Proxy) AutoCompactInFlightInfo(cascadeID string, now time.Time) (inFlight bool, manual bool, preSteps int) {
+	if p == nil || strings.TrimSpace(cascadeID) == "" {
+		return false, false, 0
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	return p.autoCompact.InFlightInfo(cascadeID, now)
+}
+
+// MarkManualCompactInFlight records an in-flight manual /compact command sent via
+// SendUserCascadeMessage (or Managed Queue dispatch) without consuming auto-compact hourly
+// quotas or blocking concurrent manual compactions across sessions.
+func (p *Proxy) MarkManualCompactInFlight(cascadeID string, preSteps int, now time.Time) uint64 {
+	if p == nil || strings.TrimSpace(cascadeID) == "" {
+		return 0
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	return p.autoCompact.markManualInFlight(strings.TrimSpace(cascadeID), preSteps, now)
+}
+
+// AbortManualCompactInFlight clears a manual in-flight reservation if its token matches
+// (e.g. when upstream SendUserCascadeMessage fails).
+func (p *Proxy) AbortManualCompactInFlight(cascadeID string, token uint64) {
+	if p == nil || strings.TrimSpace(cascadeID) == "" || token == 0 {
+		return
+	}
+	p.autoCompact.abortManualByToken(strings.TrimSpace(cascadeID), token)
+}
+
+// ClearAutoCompactInFlight removes any stale in-flight compaction marker for cascadeID
+// without modifying cooldown or circuit-breaker history (used when a newer user turn
+// has already superseded the compaction).
+func (p *Proxy) ClearAutoCompactInFlight(cascadeID string) {
+	if p == nil || strings.TrimSpace(cascadeID) == "" {
+		return
+	}
+	p.autoCompact.mu.Lock()
+	delete(p.autoCompact.inFlight, strings.TrimSpace(cascadeID))
+	p.autoCompact.mu.Unlock()
+}
+
+// IsCompactInFlightForDetails reports whether cascadeID has an active in-flight compaction
+// that has not been superseded by a newer non-compact user turn in details.
+func (p *Proxy) IsCompactInFlightForDetails(cascadeID string, details *TrajectoryDetails, now time.Time) bool {
+	inFlight, _, preSteps := p.AutoCompactInFlightInfo(cascadeID, now)
+	if !inFlight {
+		return false
+	}
+	if details != nil && IsCompactInFlightSuperseded(details, preSteps) {
+		return false
+	}
+	return true
+}
+
+func (p *Proxy) cachedCascadeStepCount(cascadeID string) int {
+	cid := strings.TrimSpace(cascadeID)
+	if cid == "" {
+		return 0
+	}
+	best := 0
+	defaultTrajCache.trajCacheMu.RLock()
+	if entry, ok := defaultTrajCache.trajCache[cid]; ok && entry != nil && entry.data != nil {
+		if entry.data.NumTotalSteps > best {
+			best = entry.data.NumTotalSteps
+		}
+		if len(entry.data.Trajectory.Steps) > best {
+			best = len(entry.data.Trajectory.Steps)
+		}
+	}
+	defaultTrajCache.trajCacheMu.RUnlock()
+
+	if p != nil {
+		p.allTrajectories.mu.Lock()
+		rawEntry := p.allTrajectories.entries[cid]
+		p.allTrajectories.mu.Unlock()
+		if len(rawEntry) > 0 {
+			var stub struct {
+				StepCount int `json:"stepCount"`
+			}
+			if json.Unmarshal(rawEntry, &stub) == nil && stub.StepCount > best {
+				best = stub.StepCount
+			}
+		}
+	}
+	return best
+}
+
+// isPureCompactRawPayload inspects an outbound SendUserCascadeMessage JSON map and reports
+// whether it represents a /compact command (structured slashCommand or leading plain-text /compact)
+// without unrelated slash commands, attachments, media, or non-slash context scope items.
+func isPureCompactRawPayload(rawMap map[string]interface{}) bool {
+	if rawMap == nil {
+		return false
+	}
+	for _, listKey := range []string{"media", "images", "artifactComments"} {
+		if list, ok := rawMap[listKey].([]interface{}); ok && len(list) > 0 {
+			return false
+		}
+	}
+	if items, ok := rawMap["items"].([]interface{}); ok && len(items) > 0 {
+		hasCompactSlash := false
+		var textParts []string
+		for _, it := range items {
+			m, ok := it.(map[string]interface{})
+			if !ok {
+				continue
+			}
+			if name, _, isSlash := slashCommandName(m); isSlash {
+				clean := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(name)), "/")
+				if clean != "compact" {
+					return false
+				}
+				hasCompactSlash = true
+				continue
+			}
+			if inner, ok := m["item"].(map[string]interface{}); ok && len(inner) > 0 {
+				return false
+			}
+			if txt, ok := m["text"].(string); ok && strings.TrimSpace(txt) != "" {
+				textParts = append(textParts, txt)
+			}
+		}
+		if hasCompactSlash {
+			return true
+		}
+		if len(textParts) > 0 {
+			cand, _, ok := extractLeadingSlashCommand(strings.Join(textParts, " "))
+			return ok && cand == "compact"
+		}
+		return false
+	}
+	if txt, ok := rawMap["text"].(string); ok && strings.TrimSpace(txt) != "" {
+		cand, _, ok := extractLeadingSlashCommand(txt)
+		return ok && cand == "compact"
+	}
+	return false
+}
+
+// IsPureCompactUserInput reports whether a USER_INPUT step represents a /compact command
+// without unrelated slash commands, media/attachments, or non-slash context scope items.
+func IsPureCompactUserInput(ui *TrajectoryUserInput) bool {
+	isCompact, _ := classifyCompactUserInput(ui)
+	return isCompact
+}
+
+func classifyCompactUserInput(ui *TrajectoryUserInput) (isCompact bool, isBare bool) {
+	if ui == nil {
+		return false, false
+	}
+	if len(ui.Images) > 0 || len(ui.Media) > 0 || len(ui.ArtifactComments) > 0 {
+		return false, false
+	}
+	hasCompactSlash := false
+	var extraText strings.Builder
+	for _, it := range ui.Items {
+		if it.Item != nil {
+			if it.Item.File != nil || it.Item.Directory != nil || it.Item.Link != nil || it.Item.Conversation != nil || it.Item.TextBlock != nil {
+				return false, false
+			}
+			if it.Item.SlashCommand != nil {
+				name := ""
+				if it.Item.SlashCommand.Info != nil {
+					name = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(it.Item.SlashCommand.Info.Name)), "/")
+				}
+				if name == "compact" {
+					hasCompactSlash = true
+				} else if name != "" {
+					return false, false
+				}
+			}
+			continue
+		}
+		if strings.TrimSpace(it.Text) != "" {
+			if extraText.Len() > 0 {
+				extraText.WriteByte(' ')
+			}
+			extraText.WriteString(strings.TrimSpace(it.Text))
+		}
+	}
+	if hasCompactSlash {
+		extra := strings.TrimSpace(extraText.String())
+		if extra == "" && strings.TrimSpace(ui.UserResponse) != "" {
+			if cand, rest, ok := extractLeadingSlashCommand(ui.UserResponse); ok && cand == "compact" {
+				extra = strings.TrimSpace(rest)
+			} else if !strings.EqualFold(strings.TrimSpace(ui.UserResponse), "/compact") {
+				extra = strings.TrimSpace(ui.UserResponse)
+			}
+		}
+		return true, extra == ""
+	}
+
+	rawText := strings.TrimSpace(ui.UserResponse)
+	if rawText == "" {
+		rawText = strings.TrimSpace(extraText.String())
+	}
+	if rawText == "" {
+		return false, false
+	}
+	cand, rest, ok := extractLeadingSlashCommand(rawText)
+	if ok && cand == "compact" {
+		return true, strings.TrimSpace(rest) == ""
+	}
+	return false, false
+}
+
+func isCheckpointStep(s TrajectoryStep) bool {
+	return s.Type == "CORTEX_STEP_TYPE_CHECKPOINT" || s.Checkpoint != nil
+}
+
+func isFailedCheckpointStep(s TrajectoryStep) bool {
+	if !isCheckpointStep(s) {
+		return false
+	}
+	if s.Checkpoint != nil && s.Checkpoint.ModelSummarizationFailed {
+		return true
+	}
+	st := strings.ToUpper(strings.TrimSpace(s.Status))
+	return strings.HasSuffix(st, "ERROR") || strings.HasSuffix(st, "FAILED")
+}
+
+func isCompactHousekeepingStep(s TrajectoryStep) bool {
+	switch s.Type {
+	case "CORTEX_STEP_TYPE_SYSTEM_MESSAGE",
+		"CORTEX_STEP_TYPE_EPHEMERAL_MESSAGE",
+		"CORTEX_STEP_TYPE_CONFIG",
+		"CORTEX_STEP_TYPE_CONVERSATION_HISTORY",
+		"CORTEX_STEP_TYPE_SUGGESTED_RESPONSES":
+		return true
+	case "CORTEX_STEP_TYPE_ERROR_MESSAGE":
+		return !isUserVisibleError(s)
+	}
+	return false
+}
+
+func isSubstantiveNonCompactToolStep(s TrajectoryStep) bool {
+	if s.RunCommand != nil ||
+		s.CodeAction != nil ||
+		s.McpTool != nil ||
+		s.ViewFile != nil ||
+		s.GrepSearch != nil ||
+		s.CodeSearch != nil ||
+		s.Find != nil ||
+		s.ListDirectory != nil ||
+		s.SearchWeb != nil ||
+		s.ReadURLContent != nil ||
+		s.InvokeSubagent != nil ||
+		s.CaptureBrowserScreenshot != nil ||
+		s.TaskDetails != nil ||
+		s.TaskBoundary != nil ||
+		s.AskQuestion != nil ||
+		s.RequestedInteraction != nil ||
+		s.ToolCall != nil ||
+		s.Metadata.ToolCall != nil {
+		return true
+	}
+	if s.Type == "CORTEX_STEP_TYPE_NOTIFY_USER" && s.NotifyUser != nil &&
+		strings.TrimSpace(CleanInternalSystemMessage(s.NotifyUser.NotificationContent)) != "" {
+		return true
+	}
+	if s.PlannerResponse != nil && len(s.PlannerResponse.ToolCalls) > 0 {
+		return true
+	}
+	switch s.Type {
+	case "",
+		"CORTEX_STEP_TYPE_USER_INPUT",
+		"CORTEX_STEP_TYPE_CHECKPOINT",
+		"CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+		"CORTEX_STEP_TYPE_SYSTEM_MESSAGE",
+		"CORTEX_STEP_TYPE_EPHEMERAL_MESSAGE",
+		"CORTEX_STEP_TYPE_CONFIG",
+		"CORTEX_STEP_TYPE_CONVERSATION_HISTORY",
+		"CORTEX_STEP_TYPE_SUGGESTED_RESPONSES",
+		"CORTEX_STEP_TYPE_ERROR_MESSAGE",
+		"CORTEX_STEP_TYPE_NOTIFY_USER":
+		return false
+	default:
+		return !isHiddenToolStep(s)
+	}
+}
+
+func plannerResponseVisibleText(s TrajectoryStep) string {
+	if s.PlannerResponse == nil {
+		return ""
+	}
+	return strings.TrimSpace(CleanInternalSystemMessage(s.PlannerResponse.Response))
+}
+
+// IsCompactInFlightSuperseded reports whether an in-flight compaction marker recorded at
+// preSteps has already been superseded by a newer non-compact user turn in details.
+func IsCompactInFlightSuperseded(details *TrajectoryDetails, preSteps int) bool {
+	if details == nil || len(details.Steps) == 0 || preSteps <= 0 {
+		return false
+	}
+	lastUserIdx := LastUserInputIndex(details.Steps)
+	if lastUserIdx < preSteps {
+		return false
+	}
+	ui := details.Steps[lastUserIdx].UserInput
+	if ui == nil {
+		return false
+	}
+	return !IsPureCompactUserInput(ui)
+}
+
+// IsCompactOnlyTurn deterministically inspects details (and optional pre-run prevSteps) to
+// determine whether the just-completed turn was strictly a context compaction (/compact or
+// standalone desktop CHECKPOINT) rather than a real user task that happened to compact mid-turn.
+// compactFailed is true when the compaction encountered an error or ModelSummarizationFailed.
+func IsCompactOnlyTurn(details *TrajectoryDetails, prevSteps int) (isCompact bool, compactFailed bool) {
+	if details == nil || len(details.Steps) == 0 {
+		return false, false
+	}
+	steps := details.Steps
+	lastUserIdx := LastUserInputIndex(steps)
+
+	// Path A: Explicit /compact USER_INPUT turn.
+	if lastUserIdx >= 0 {
+		if isCompactUI, isBare := classifyCompactUserInput(steps[lastUserIdx].UserInput); isCompactUI {
+			hasCheckpoint := false
+			hasError := false
+			hasPostCPVisibleReply := false
+			hasAnyVisibleReply := false
+			for i := lastUserIdx + 1; i < len(steps); i++ {
+				s := steps[i]
+				if isCheckpointStep(s) {
+					hasCheckpoint = true
+					if isFailedCheckpointStep(s) {
+						hasError = true
+					}
+					continue
+				}
+				if s.Type == "CORTEX_STEP_TYPE_ERROR_MESSAGE" && isUserVisibleError(s) {
+					hasError = true
+					continue
+				}
+				if isCompactHousekeepingStep(s) {
+					continue
+				}
+				if isSubstantiveNonCompactToolStep(s) {
+					return false, false
+				}
+				if s.Type == "CORTEX_STEP_TYPE_PLANNER_RESPONSE" || s.PlannerResponse != nil {
+					if plannerResponseVisibleText(s) != "" {
+						hasAnyVisibleReply = true
+						if hasCheckpoint {
+							hasPostCPVisibleReply = true
+						}
+					}
+					continue
+				}
+			}
+			// Non-bare "/compact <text>" only counts as compact-only if a CHECKPOINT actually
+			// executed and did not continue into a substantive post-checkpoint reply; if no
+			// checkpoint occurred and a normal reply was produced, treat it as a regular turn.
+			if !isBare {
+				if hasError && !hasAnyVisibleReply {
+					return true, true
+				}
+				if !hasCheckpoint || hasPostCPVisibleReply {
+					return false, false
+				}
+				return true, hasError
+			}
+			return true, hasError
+		}
+	}
+
+	// Path B: Implicit standalone desktop compaction (CHECKPOINT appended without a new USER_INPUT).
+	// Strictly rejects mid-turn upstream auto-compaction inside a real user task because:
+	//  - if prevSteps < len(steps): the newly appended delta must contain no USER_INPUT, no tools,
+	//    and no visible PLANNER_RESPONSE after/around the CHECKPOINT;
+	//  - if prevSteps <= 0 or prevSteps >= len(steps) (e.g. gateway restarted mid-checkpoint):
+	//    the final non-housekeeping step must itself be a CHECKPOINT.
+	if prevSteps > 0 && prevSteps < len(steps) {
+		hasCheckpoint := false
+		hasError := false
+		for i := prevSteps; i < len(steps); i++ {
+			s := steps[i]
+			if s.Type == "CORTEX_STEP_TYPE_USER_INPUT" {
+				return false, false
+			}
+			if isCheckpointStep(s) {
+				hasCheckpoint = true
+				if isFailedCheckpointStep(s) {
+					hasError = true
+				}
+				continue
+			}
+			if s.Type == "CORTEX_STEP_TYPE_ERROR_MESSAGE" && isUserVisibleError(s) {
+				hasError = true
+				continue
+			}
+			if isCompactHousekeepingStep(s) {
+				continue
+			}
+			if isSubstantiveNonCompactToolStep(s) {
+				return false, false
+			}
+			if s.Type == "CORTEX_STEP_TYPE_PLANNER_RESPONSE" || s.PlannerResponse != nil {
+				if plannerResponseVisibleText(s) != "" {
+					return false, false
+				}
+				continue
+			}
+		}
+		if hasCheckpoint {
+			return true, hasError
+		}
+		return false, false
+	}
+
+	// Restart/same-step-count fallback: the very last non-housekeeping step in the trajectory
+	// is a CHECKPOINT (with optional trailing error), never a PLANNER_RESPONSE or tool step.
+	hasError := false
+	for i := len(steps) - 1; i > lastUserIdx; i-- {
+		s := steps[i]
+		if isCompactHousekeepingStep(s) {
+			continue
+		}
+		if s.Type == "CORTEX_STEP_TYPE_ERROR_MESSAGE" && isUserVisibleError(s) {
+			hasError = true
+			continue
+		}
+		if isCheckpointStep(s) {
+			return true, hasError || isFailedCheckpointStep(s)
+		}
+		return false, false
+	}
+	return false, false
+}
+
+// IsCompactTurnRunning reports whether a currently RUNNING trajectory is strictly executing a
+// context compaction so Live Activity Push-to-Start / routine updates stay silent.
+// Unlike terminal detection, mid-turn upstream auto-compaction inside a real user turn returns false.
+func IsCompactTurnRunning(details *TrajectoryDetails, prevSteps int) bool {
+	if details == nil || len(details.Steps) == 0 {
+		return false
+	}
+	steps := details.Steps
+	lastUserIdx := LastUserInputIndex(steps)
+
+	if lastUserIdx >= 0 {
+		if isCompactUI, isBare := classifyCompactUserInput(steps[lastUserIdx].UserInput); isCompactUI {
+			hasCheckpoint := false
+			for i := lastUserIdx + 1; i < len(steps); i++ {
+				s := steps[i]
+				if isCheckpointStep(s) {
+					hasCheckpoint = true
+					continue
+				}
+				if isCompactHousekeepingStep(s) || (s.Type == "CORTEX_STEP_TYPE_ERROR_MESSAGE") {
+					continue
+				}
+				if isSubstantiveNonCompactToolStep(s) {
+					return false
+				}
+				if !isBare && (s.Type == "CORTEX_STEP_TYPE_PLANNER_RESPONSE" || s.PlannerResponse != nil) &&
+					plannerResponseVisibleText(s) != "" && hasCheckpoint {
+					return false
+				}
+			}
+			return true
+		}
+	}
+
+	// Only treat an implicit CHECKPOINT as compact-only while RUNNING when we have a known
+	// pre-run step count proving no new USER_INPUT or substantive task step ran in this run.
+	if prevSteps > 0 && prevSteps < len(steps) {
+		hasCheckpoint := false
+		for i := prevSteps; i < len(steps); i++ {
+			s := steps[i]
+			if s.Type == "CORTEX_STEP_TYPE_USER_INPUT" {
+				return false
+			}
+			if isCheckpointStep(s) {
+				hasCheckpoint = true
+				continue
+			}
+			if isCompactHousekeepingStep(s) {
+				continue
+			}
+			if isSubstantiveNonCompactToolStep(s) {
+				return false
+			}
+			if (s.Type == "CORTEX_STEP_TYPE_PLANNER_RESPONSE" || s.PlannerResponse != nil) &&
+				plannerResponseVisibleText(s) != "" {
+				return false
+			}
+		}
+		return hasCheckpoint
+	}
+	return false
 }
 
 func (p *Proxy) CompleteAutoCompactInFlight(cascadeID string, details *TrajectoryDetails, meter *ContextMeterItem, hadError bool, now time.Time) (wasInFlight bool, circuitTripped bool) {

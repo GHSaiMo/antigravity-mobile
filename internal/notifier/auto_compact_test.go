@@ -197,3 +197,541 @@ func TestWatcherAutoCompactNotifyAndSuppressCompletion(t *testing.T) {
 	}
 	mu.Unlock()
 }
+
+func TestWatcherManualDesktopTimeoutRestartAndFailureSemantics(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	type sessionFixture struct {
+		status string
+		steps  []interface{}
+		failAt int // >0 returns HTTP 500 for GetCascadeTrajectory
+	}
+	var mu sync.Mutex
+	sessions := map[string]*sessionFixture{
+		"cid-manual-ok": {
+			status: "CASCADE_RUN_STATUS_IDLE",
+			steps: []interface{}{
+				map[string]interface{}{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE", "userInput": map[string]interface{}{"items": []interface{}{map[string]interface{}{"text": "initial task"}}}},
+				map[string]interface{}{"type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE", "status": "CORTEX_STEP_STATUS_DONE", "plannerResponse": map[string]interface{}{"response": "done"}},
+			},
+		},
+		"cid-manual-err": {
+			status: "CASCADE_RUN_STATUS_IDLE",
+			steps: []interface{}{
+				map[string]interface{}{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE", "userInput": map[string]interface{}{"items": []interface{}{map[string]interface{}{"text": "initial"}}}},
+				map[string]interface{}{"type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE", "status": "CORTEX_STEP_STATUS_DONE", "plannerResponse": map[string]interface{}{"response": "done"}},
+			},
+		},
+		"cid-manual-cpfail": {
+			status: "CASCADE_RUN_STATUS_IDLE",
+			steps: []interface{}{
+				map[string]interface{}{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE", "userInput": map[string]interface{}{"items": []interface{}{map[string]interface{}{"text": "initial"}}}},
+				map[string]interface{}{"type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE", "status": "CORTEX_STEP_STATUS_DONE", "plannerResponse": map[string]interface{}{"response": "done"}},
+			},
+		},
+		"cid-auto-err": {
+			status: "CASCADE_RUN_STATUS_IDLE",
+			steps: []interface{}{
+				map[string]interface{}{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE", "userInput": map[string]interface{}{"items": []interface{}{map[string]interface{}{"text": "initial"}}}},
+				map[string]interface{}{"type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE", "status": "CORTEX_STEP_STATUS_DONE", "plannerResponse": map[string]interface{}{"response": "done"}},
+			},
+		},
+		"cid-desktop-implicit": {
+			status: "CASCADE_RUN_STATUS_IDLE",
+			steps: []interface{}{
+				map[string]interface{}{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE", "userInput": map[string]interface{}{"items": []interface{}{map[string]interface{}{"text": "build backend"}}}},
+				map[string]interface{}{"type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE", "status": "CORTEX_STEP_STATUS_DONE", "plannerResponse": map[string]interface{}{"response": "built"}},
+			},
+		},
+		"cid-midturn-task": {
+			status: "CASCADE_RUN_STATUS_IDLE",
+			steps: []interface{}{
+				map[string]interface{}{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE", "userInput": map[string]interface{}{"items": []interface{}{map[string]interface{}{"text": "old"}}}},
+				map[string]interface{}{"type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE", "status": "CORTEX_STEP_STATUS_DONE", "plannerResponse": map[string]interface{}{"response": "old done"}},
+			},
+		},
+		"cid-superseded": {
+			status: "CASCADE_RUN_STATUS_IDLE",
+			steps: []interface{}{
+				map[string]interface{}{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE", "userInput": map[string]interface{}{"items": []interface{}{map[string]interface{}{"text": "old"}}}},
+				map[string]interface{}{"type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE", "status": "CORTEX_STEP_STATUS_DONE", "plannerResponse": map[string]interface{}{"response": "old done"}},
+			},
+		},
+		"cid-retry-fallback": {
+			status: "CASCADE_RUN_STATUS_IDLE",
+			steps: []interface{}{
+				map[string]interface{}{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE", "userInput": map[string]interface{}{"items": []interface{}{map[string]interface{}{"text": "old"}}}},
+				map[string]interface{}{"type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE", "status": "CORTEX_STEP_STATUS_DONE", "plannerResponse": map[string]interface{}{"response": "old done"}},
+			},
+		},
+	}
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			mu.Lock()
+			summaries := make(map[string]interface{}, len(sessions))
+			for cid, fx := range sessions {
+				summaries[cid] = map[string]interface{}{
+					"status":    fx.status,
+					"stepCount": len(fx.steps),
+					"summary":   "Session " + cid,
+				}
+			}
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"trajectorySummaries": summaries})
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			var body struct {
+				CascadeID string `json:"cascadeId"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			mu.Lock()
+			fx := sessions[body.CascadeID]
+			if fx == nil {
+				mu.Unlock()
+				http.NotFound(w, r)
+				return
+			}
+			if fx.failAt > 0 {
+				mu.Unlock()
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"error":"transient upstream failure"}`))
+				return
+			}
+			st := fx.status
+			stepsCopy := append([]interface{}(nil), fx.steps...)
+			mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"status":        st,
+				"numTotalSteps": len(stepsCopy),
+				"trajectory": map[string]interface{}{
+					"trajectoryId": "traj-" + body.CascadeID,
+					"steps":        stepsCopy,
+				},
+			})
+		case strings.HasSuffix(r.URL.Path, "/GetSlashCommands"):
+			_, _ = w.Write([]byte(`{"commands":[{"title":"Compact","info":{"name":"compact","type":"SLASH_COMMAND_TYPE_SYSTEM","modelFacingText":"COMPACT_SYS"}}]}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer srv.Close()
+
+	p := newTestProxyForNotifier(t, srv)
+	sender := &capturePushSender{}
+	n := NewNotifierWithSender(config.NotificationConfig{Enabled: true}, sender)
+
+	var liveMu sync.Mutex
+	var liveUpdates []string
+	var liveEnds []string
+	n.EnableHubRelay(nil,
+		func(d *proxy.TrajectoryDetails) {
+			liveMu.Lock()
+			liveUpdates = append(liveUpdates, d.CascadeID)
+			liveMu.Unlock()
+		},
+		func(cascadeID, _, state string, _ int) {
+			liveMu.Lock()
+			liveEnds = append(liveEnds, cascadeID+":"+state)
+			liveMu.Unlock()
+		},
+	)
+
+	curTime := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	w := NewWatcher(p, n)
+	w.nowFunc = func() time.Time { return curTime }
+	w.scanOnce() // initial sync
+
+	compactStep := map[string]interface{}{
+		"type":   "CORTEX_STEP_TYPE_USER_INPUT",
+		"status": "CORTEX_STEP_STATUS_DONE",
+		"userInput": map[string]interface{}{
+			"items": []interface{}{
+				map[string]interface{}{"item": map[string]interface{}{"slashCommand": map[string]interface{}{"info": map[string]interface{}{"name": "compact"}}}},
+			},
+		},
+	}
+	cpDone := map[string]interface{}{"type": "CORTEX_STEP_TYPE_CHECKPOINT", "status": "CORTEX_STEP_STATUS_DONE", "checkpoint": map[string]interface{}{"sessionSummary": "ok"}}
+	cpFailed := map[string]interface{}{"type": "CORTEX_STEP_TYPE_CHECKPOINT", "status": "CORTEX_STEP_STATUS_DONE", "checkpoint": map[string]interface{}{"modelSummarizationFailed": true}}
+	errStep := map[string]interface{}{"type": "CORTEX_STEP_TYPE_ERROR_MESSAGE", "status": "CORTEX_STEP_STATUS_DONE", "errorMessage": map[string]interface{}{"shouldShowUser": true, "error": map[string]interface{}{"shortError": "compact error"}}}
+
+	// Helper to clear the 250ms trajectory cache after mutating mock server state in rapid back-to-back scans.
+	invalidate := func(cid string) {
+		proxy.ClearTrajectoryCache(cid)
+	}
+
+	// 1. Manual /compact (>16m long duration so inFlight expires!) -> still silenced via trajectory detection, zero Live Updates!
+	p.MarkManualCompactInFlight("cid-manual-ok", 2, curTime)
+	mu.Lock()
+	sessions["cid-manual-ok"].status = "CASCADE_RUN_STATUS_RUNNING"
+	sessions["cid-manual-ok"].steps = append(sessions["cid-manual-ok"].steps, compactStep)
+	mu.Unlock()
+	invalidate("cid-manual-ok")
+	curTime = curTime.Add(5 * time.Second)
+	w.scanOnce()
+
+	// Also verify OnTrajectoryUpdate suppresses Live Activity while compacting.
+	n.OnTrajectoryUpdate(&proxy.TrajectoryDetails{
+		CascadeID: "cid-manual-ok",
+		Status:    "CASCADE_RUN_STATUS_RUNNING",
+		Steps: []proxy.TrajectoryStep{
+			{Type: "CORTEX_STEP_TYPE_USER_INPUT", UserInput: &proxy.TrajectoryUserInput{UserResponse: "/compact"}},
+		},
+	})
+
+	// Advance 20 minutes (>15m TTL so inFlight expires) and complete with CHECKPOINT.
+	curTime = curTime.Add(20 * time.Minute)
+	mu.Lock()
+	sessions["cid-manual-ok"].status = "CASCADE_RUN_STATUS_COMPLETED"
+	sessions["cid-manual-ok"].steps = append(sessions["cid-manual-ok"].steps, cpDone)
+	mu.Unlock()
+	invalidate("cid-manual-ok")
+	w.scanOnce()
+
+	// 2. Manual /compact failing with ERROR_MESSAGE -> MUST keep NotifyFailed!
+	p.MarkManualCompactInFlight("cid-manual-err", 2, curTime)
+	mu.Lock()
+	sessions["cid-manual-err"].status = "CASCADE_RUN_STATUS_RUNNING"
+	sessions["cid-manual-err"].steps = append(sessions["cid-manual-err"].steps, compactStep)
+	mu.Unlock()
+	invalidate("cid-manual-err")
+	curTime = curTime.Add(3 * time.Second)
+	w.scanOnce()
+	mu.Lock()
+	sessions["cid-manual-err"].status = "CASCADE_RUN_STATUS_ERROR"
+	sessions["cid-manual-err"].steps = append(sessions["cid-manual-err"].steps, errStep)
+	mu.Unlock()
+	invalidate("cid-manual-err")
+	curTime = curTime.Add(3 * time.Second)
+	w.scanOnce()
+
+	// 3. Manual /compact failing with ModelSummarizationFailed (status IDLE, no ERROR_MESSAGE) -> MUST keep NotifyFailed!
+	p.MarkManualCompactInFlight("cid-manual-cpfail", 2, curTime)
+	mu.Lock()
+	sessions["cid-manual-cpfail"].status = "CASCADE_RUN_STATUS_RUNNING"
+	sessions["cid-manual-cpfail"].steps = append(sessions["cid-manual-cpfail"].steps, compactStep)
+	mu.Unlock()
+	invalidate("cid-manual-cpfail")
+	curTime = curTime.Add(3 * time.Second)
+	w.scanOnce()
+	mu.Lock()
+	sessions["cid-manual-cpfail"].status = "CASCADE_RUN_STATUS_IDLE"
+	sessions["cid-manual-cpfail"].steps = append(sessions["cid-manual-cpfail"].steps, cpFailed)
+	mu.Unlock()
+	invalidate("cid-manual-cpfail")
+	curTime = curTime.Add(3 * time.Second)
+	w.scanOnce()
+
+	// 4. Background auto-compact (Manual: false) failing -> MUST stay silent and trip circuit breaker!
+	if _, err := p.TriggerAutoCompact(context.Background(), "cid-auto-err", proxy.AutoCompactTriggerOpts{
+		Manual:        false,
+		Reason:        proxy.AutoCompactReasonThreshold,
+		PreUsedTokens: 170000,
+		PreSteps:      2,
+		Now:           curTime,
+	}); err != nil {
+		t.Fatalf("TriggerAutoCompact cid-auto-err failed: %v", err)
+	}
+	mu.Lock()
+	sessions["cid-auto-err"].status = "CASCADE_RUN_STATUS_RUNNING"
+	sessions["cid-auto-err"].steps = append(sessions["cid-auto-err"].steps, compactStep)
+	mu.Unlock()
+	invalidate("cid-auto-err")
+	curTime = curTime.Add(3 * time.Second)
+	w.scanOnce()
+	mu.Lock()
+	sessions["cid-auto-err"].status = "CASCADE_RUN_STATUS_IDLE"
+	sessions["cid-auto-err"].steps = append(sessions["cid-auto-err"].steps, cpFailed)
+	mu.Unlock()
+	invalidate("cid-auto-err")
+	curTime = curTime.Add(3 * time.Second)
+	w.scanOnce()
+	if !p.AutoCompactSessionState("cid-auto-err").CircuitTripped {
+		t.Fatalf("expected failed auto-compact to trip circuit breaker")
+	}
+
+	// 5. Desktop implicit standalone CHECKPOINT (zero inFlight, no new USER_INPUT) -> silenced!
+	mu.Lock()
+	sessions["cid-desktop-implicit"].status = "CASCADE_RUN_STATUS_RUNNING"
+	sessions["cid-desktop-implicit"].steps = append(sessions["cid-desktop-implicit"].steps, map[string]interface{}{"type": "CORTEX_STEP_TYPE_CHECKPOINT", "status": "CORTEX_STEP_STATUS_RUNNING"})
+	mu.Unlock()
+	invalidate("cid-desktop-implicit")
+	curTime = curTime.Add(3 * time.Second)
+	w.scanOnce()
+	mu.Lock()
+	sessions["cid-desktop-implicit"].status = "CASCADE_RUN_STATUS_IDLE"
+	sessions["cid-desktop-implicit"].steps[len(sessions["cid-desktop-implicit"].steps)-1] = cpDone
+	mu.Unlock()
+	invalidate("cid-desktop-implicit")
+	curTime = curTime.Add(3 * time.Second)
+	w.scanOnce()
+
+	// 6. Real coding task with mid-turn automatic upstream CHECKPOINT -> MUST notify completed AND emit Live Update!
+	mu.Lock()
+	sessions["cid-midturn-task"].status = "CASCADE_RUN_STATUS_RUNNING"
+	sessions["cid-midturn-task"].steps = append(sessions["cid-midturn-task"].steps,
+		map[string]interface{}{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE", "userInput": map[string]interface{}{"items": []interface{}{map[string]interface{}{"text": "refactor auth.go"}}}},
+		map[string]interface{}{"type": "CORTEX_STEP_TYPE_CHECKPOINT", "status": "CORTEX_STEP_STATUS_RUNNING"},
+	)
+	mu.Unlock()
+	invalidate("cid-midturn-task")
+	curTime = curTime.Add(3 * time.Second)
+	w.scanOnce()
+	mu.Lock()
+	sessions["cid-midturn-task"].status = "CASCADE_RUN_STATUS_COMPLETED"
+	sessions["cid-midturn-task"].steps[len(sessions["cid-midturn-task"].steps)-1] = cpDone
+	sessions["cid-midturn-task"].steps = append(sessions["cid-midturn-task"].steps,
+		map[string]interface{}{"type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE", "status": "CORTEX_STEP_STATUS_DONE", "plannerResponse": map[string]interface{}{"response": "refactored auth.go cleanly"}},
+	)
+	mu.Unlock()
+	invalidate("cid-midturn-task")
+	curTime = curTime.Add(3 * time.Second)
+	w.scanOnce()
+
+	// 7. Stale inFlight superseded by user sending a real follow-up prompt right after /compact -> MUST notify completed!
+	p.MarkManualCompactInFlight("cid-superseded", 2, curTime)
+	mu.Lock()
+	sessions["cid-superseded"].status = "CASCADE_RUN_STATUS_RUNNING"
+	sessions["cid-superseded"].steps = append(sessions["cid-superseded"].steps, compactStep, cpDone,
+		map[string]interface{}{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE", "userInput": map[string]interface{}{"items": []interface{}{map[string]interface{}{"text": "fix login bug"}}}},
+	)
+	mu.Unlock()
+	invalidate("cid-superseded")
+	curTime = curTime.Add(3 * time.Second)
+	w.scanOnce()
+	mu.Lock()
+	sessions["cid-superseded"].status = "CASCADE_RUN_STATUS_COMPLETED"
+	sessions["cid-superseded"].steps = append(sessions["cid-superseded"].steps,
+		map[string]interface{}{"type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE", "status": "CORTEX_STEP_STATUS_DONE", "plannerResponse": map[string]interface{}{"response": "login bug fixed"}},
+	)
+	mu.Unlock()
+	invalidate("cid-superseded")
+	curTime = curTime.Add(3 * time.Second)
+	w.scanOnce()
+
+	// 8. Retry-exhausted fallback branch while inFlight compact finishes -> MUST stay silent!
+	p.MarkManualCompactInFlight("cid-retry-fallback", 2, curTime)
+	mu.Lock()
+	sessions["cid-retry-fallback"].status = "CASCADE_RUN_STATUS_RUNNING"
+	sessions["cid-retry-fallback"].failAt = 1
+	mu.Unlock()
+	invalidate("cid-retry-fallback")
+	curTime = curTime.Add(3 * time.Second)
+	w.scanOnce()
+	mu.Lock()
+	sessions["cid-retry-fallback"].status = "CASCADE_RUN_STATUS_COMPLETED"
+	mu.Unlock()
+	invalidate("cid-retry-fallback")
+	for i := 0; i < 4; i++ {
+		curTime = curTime.Add(3 * time.Second)
+		w.scanOnce()
+	}
+
+	// Verify exact set of pushes sent!
+	pushes := sender.snapshot()
+	gotByKey := make(map[string]int)
+	for _, pl := range pushes {
+		gotByKey[pl.CascadeID+":"+pl.Category]++
+	}
+	wantByKey := map[string]int{
+		"cid-manual-err:antigravity_error":      1,
+		"cid-manual-cpfail:antigravity_error":   1,
+		"cid-midturn-task:antigravity_complete": 1,
+		"cid-superseded:antigravity_complete":   1,
+	}
+	if len(gotByKey) != len(wantByKey) {
+		t.Fatalf("unexpected push set:\n got: %+v\nwant: %+v\nfull: %+v", gotByKey, wantByKey, pushes)
+	}
+	for k, wantCnt := range wantByKey {
+		if gotByKey[k] != wantCnt {
+			t.Fatalf("push %q count = %d, want %d (all=%+v)", k, gotByKey[k], wantCnt, gotByKey)
+		}
+	}
+
+	// Verify Live Activity updates were NOT emitted for compact-only runs,
+	// while mid-turn real task DID emit Live Activity update.
+	liveMu.Lock()
+	updatesCopy := append([]string(nil), liveUpdates...)
+	endsCopy := append([]string(nil), liveEnds...)
+	liveMu.Unlock()
+	for _, cid := range updatesCopy {
+		if cid == "cid-manual-ok" || cid == "cid-desktop-implicit" || cid == "cid-auto-err" {
+			t.Fatalf("unexpected Live Activity update emitted for compact-only session %s (all=%v)", cid, updatesCopy)
+		}
+	}
+	foundMidturnLive := false
+	for _, cid := range updatesCopy {
+		if cid == "cid-midturn-task" {
+			foundMidturnLive = true
+		}
+	}
+	if !foundMidturnLive {
+		t.Fatalf("expected Live Activity update for cid-midturn-task during mid-turn checkpoint, got %v", updatesCopy)
+	}
+	for _, endEvt := range endsCopy {
+		if strings.HasPrefix(endEvt, "cid-manual-ok:") || strings.HasPrefix(endEvt, "cid-desktop-implicit:") || strings.HasPrefix(endEvt, "cid-auto-err:") || strings.HasPrefix(endEvt, "cid-retry-fallback:") {
+			t.Fatalf("unexpected Live Activity end emitted for silent compact without local active card: %s (all=%v)", endEvt, endsCopy)
+		}
+	}
+
+	// 9. Gateway restart mid-compaction: fresh Watcher + fresh Proxy (zero inFlight) starts while
+	//    session is already RUNNING a /compact turn, then finishes -> MUST stay silent!
+	mu.Lock()
+	sessions["cid-restart-compact"] = &sessionFixture{
+		status: "CASCADE_RUN_STATUS_RUNNING",
+		steps: []interface{}{
+			map[string]interface{}{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE", "userInput": map[string]interface{}{"items": []interface{}{map[string]interface{}{"text": "work"}}}},
+			compactStep,
+		},
+	}
+	mu.Unlock()
+	pRestart := newTestProxyForNotifier(t, srv)
+	senderRestart := &capturePushSender{}
+	nRestart := NewNotifierWithSender(config.NotificationConfig{Enabled: true}, senderRestart)
+	wRestart := NewWatcher(pRestart, nRestart)
+	wRestart.nowFunc = func() time.Time { return curTime }
+	wRestart.scanOnce() // initial sync observes cid-restart-compact already RUNNING
+
+	mu.Lock()
+	sessions["cid-restart-compact"].status = "CASCADE_RUN_STATUS_IDLE"
+	sessions["cid-restart-compact"].steps = append(sessions["cid-restart-compact"].steps, cpDone)
+	mu.Unlock()
+	invalidate("cid-restart-compact")
+	curTime = curTime.Add(5 * time.Second)
+	wRestart.scanOnce()
+
+	if got := senderRestart.snapshot(); len(got) != 0 {
+		t.Fatalf("post-restart /compact completion should stay silent, got %+v", got)
+	}
+}
+
+func TestWatcherCompactCleansUpPreExistingZombieLiveActivity(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	var mu sync.Mutex
+	curStatus := "CASCADE_RUN_STATUS_IDLE"
+	steps := []interface{}{
+		map[string]interface{}{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE", "userInput": map[string]interface{}{"items": []interface{}{map[string]interface{}{"text": "earlier task"}}}},
+		map[string]interface{}{"type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE", "status": "CORTEX_STEP_STATUS_DONE", "plannerResponse": map[string]interface{}{"response": "done"}},
+	}
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		st := curStatus
+		stepsCopy := append([]interface{}(nil), steps...)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"trajectorySummaries": map[string]interface{}{
+					"cid-zombie-la": map[string]interface{}{
+						"status":    st,
+						"stepCount": len(stepsCopy),
+						"summary":   "Zombie LA Session",
+					},
+				},
+			})
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"status":        st,
+				"numTotalSteps": len(stepsCopy),
+				"trajectory": map[string]interface{}{
+					"trajectoryId": "traj-zombie-la",
+					"steps":        stepsCopy,
+				},
+			})
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer srv.Close()
+
+	// Seed a local APNs LiveActivityDispatcher; register the per-cascade token AFTER initial sync
+	// so startup reconciliation does not end it before our compact run starts.
+	store, err := NewPushDeviceStore(filepath.Join(t.TempDir(), "push_devices.json"))
+	if err != nil {
+		t.Fatalf("NewPushDeviceStore: %v", err)
+	}
+	apnsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer apnsSrv.Close()
+	apnsClient := NewAPNsRelayClient(apnsSrv.URL, store)
+
+	p := newTestProxyForNotifier(t, srv)
+	sender := &capturePushSender{}
+	n := NewNotifierWithSender(config.NotificationConfig{Enabled: true}, sender)
+	n.AttachAPNsClient(apnsClient, true)
+
+	var endMu sync.Mutex
+	var endedStates []string
+	n.EnableHubRelay(nil, nil, func(cascadeID, _, state string, _ int) {
+		endMu.Lock()
+		endedStates = append(endedStates, cascadeID+":"+state)
+		endMu.Unlock()
+	})
+
+	curTime := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
+	w := NewWatcher(p, n)
+	w.nowFunc = func() time.Time { return curTime }
+	w.scanOnce() // initial sync while IDLE with no active card yet
+
+	// Register an active local Live Activity update token (simulating a card still visible on lock screen before compaction).
+	if err := store.UpsertLiveActivityToken("dev-1", "ios", "cid-zombie-la", strings.Repeat("ab", 32), "sandbox"); err != nil {
+		t.Fatalf("UpsertLiveActivityToken: %v", err)
+	}
+	n.LiveActivity().SyncFromDetails(context.Background(), &proxy.TrajectoryDetails{
+		CascadeID:  "cid-zombie-la",
+		Title:      "Zombie LA Session",
+		Status:     "CASCADE_RUN_STATUS_RUNNING",
+		TotalSteps: 2,
+	})
+	if !n.HasActiveLiveActivityForCascade("cid-zombie-la") {
+		t.Fatalf("expected cid-zombie-la to have an active local Live Activity card before compaction")
+	}
+
+	p.MarkManualCompactInFlight("cid-zombie-la", 2, curTime)
+	mu.Lock()
+	curStatus = "CASCADE_RUN_STATUS_RUNNING"
+	steps = append(steps, map[string]interface{}{
+		"type":      "CORTEX_STEP_TYPE_USER_INPUT",
+		"status":    "CORTEX_STEP_STATUS_DONE",
+		"userInput": map[string]interface{}{"items": []interface{}{map[string]interface{}{"text": "/compact"}}},
+	})
+	mu.Unlock()
+	proxy.ClearTrajectoryCache("cid-zombie-la")
+	curTime = curTime.Add(3 * time.Second)
+	w.scanOnce()
+
+	mu.Lock()
+	curStatus = "CASCADE_RUN_STATUS_COMPLETED"
+	steps = append(steps, map[string]interface{}{
+		"type":       "CORTEX_STEP_TYPE_CHECKPOINT",
+		"status":     "CORTEX_STEP_STATUS_DONE",
+		"checkpoint": map[string]interface{}{"sessionSummary": "done"},
+	})
+	mu.Unlock()
+	proxy.ClearTrajectoryCache("cid-zombie-la")
+	curTime = curTime.Add(3 * time.Second)
+	w.scanOnce()
+
+	// Completion alert must stay silent, while pre-existing Live Activity card must be ended cleanly!
+	if got := sender.snapshot(); len(got) != 0 {
+		t.Fatalf("expected silent completion push, got %+v", got)
+	}
+	endMu.Lock()
+	gotEnds := append([]string(nil), endedStates...)
+	endMu.Unlock()
+	foundEnd := false
+	for _, e := range gotEnds {
+		if e == "cid-zombie-la:COMPLETED" {
+			foundEnd = true
+		}
+	}
+	if !foundEnd {
+		t.Fatalf("expected pre-existing Live Activity to be cleanly ended on compact completion, got ends=%v", gotEnds)
+	}
+}

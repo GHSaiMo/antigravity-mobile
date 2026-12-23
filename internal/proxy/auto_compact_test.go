@@ -427,3 +427,230 @@ func TestTriggerAutoCompactAndHTTPHandlerAndCircuitBreaker(t *testing.T) {
 		t.Fatalf("idle session trigger status = %d, want 200 (body=%s)", okRec.Code, okRec.Body.String())
 	}
 }
+
+func mustUnmarshalStep(t *testing.T, raw string) TrajectoryStep {
+	t.Helper()
+	var s TrajectoryStep
+	if err := json.Unmarshal([]byte(raw), &s); err != nil {
+		t.Fatalf("unmarshal step failed: %v (raw=%s)", err, raw)
+	}
+	return s
+}
+
+func TestCompactTurnDetectionAndPayloadClassification(t *testing.T) {
+	// 1. IsPureCompactUserInput classification.
+	uiCases := []struct {
+		name string
+		raw  string
+		want bool
+	}{
+		{"structured_compact", `{"items":[{"item":{"slashCommand":{"info":{"name":"compact"}}}}]}`, true},
+		{"structured_compact_with_response", `{"userResponse":"/compact","items":[{"item":{"slashCommand":{"info":{"name":"compact"}}}}]}`, true},
+		{"structured_compact_with_focus", `{"items":[{"item":{"slashCommand":{"info":{"name":"compact"}}}},{"text":" keep auth notes"}]}`, true},
+		{"plain_text_compact", `{"items":[{"text":"/compact"}]}`, true},
+		{"plain_text_compact_focus", `{"items":[{"text":"  /compact 重点保留架构决策"}]}`, true},
+		{"user_response_only_compact", `{"userResponse":"/compact"}`, true},
+		{"normal_question_mentioning_compact", `{"items":[{"text":"为什么 /compact 没生效"}]}`, false},
+		{"different_prefix_command", `{"items":[{"text":"/compact-tool run"}]}`, false},
+		{"mixed_slash_commands", `{"items":[{"item":{"slashCommand":{"info":{"name":"compact"}}}},{"item":{"slashCommand":{"info":{"name":"plan"}}}}]}`, false},
+		{"compact_with_file_scope", `{"items":[{"item":{"slashCommand":{"info":{"name":"compact"}}}},{"item":{"file":{"absoluteUri":"file:///tmp/a.go"}}}]}`, false},
+		{"compact_with_media", `{"items":[{"text":"/compact"}],"media":[{"uri":"file:///tmp/a.png"}]}`, false},
+		{"normal_prompt", `{"items":[{"text":"refactor auth.go"}]}`, false},
+	}
+	for _, tc := range uiCases {
+		var ui TrajectoryUserInput
+		if err := json.Unmarshal([]byte(tc.raw), &ui); err != nil {
+			t.Fatalf("%s: unmarshal failed: %v", tc.name, err)
+		}
+		if got := IsPureCompactUserInput(&ui); got != tc.want {
+			t.Errorf("%s: IsPureCompactUserInput = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	// 2. isPureCompactRawPayload classification.
+	rawCases := []struct {
+		name string
+		raw  string
+		want bool
+	}{
+		{"structured_slash", `{"cascadeId":"c1","items":[{"item":{"slashCommand":{"info":{"name":"compact"}}}}]}`, true},
+		{"plain_items", `{"cascadeId":"c1","items":[{"text":"/compact"}]}`, true},
+		{"legacy_text", `{"cascadeId":"c1","text":"/compact"}`, true},
+		{"with_media", `{"cascadeId":"c1","items":[{"text":"/compact"}],"media":[{"mimeType":"image/png","inlineData":"abc"}]}`, false},
+		{"other_slash", `{"cascadeId":"c1","items":[{"item":{"slashCommand":{"info":{"name":"plan"}}}}]}`, false},
+		{"normal_sentence", `{"cascadeId":"c1","items":[{"text":"帮我看下 /compact 代码"}]}`, false},
+	}
+	for _, tc := range rawCases {
+		var m map[string]interface{}
+		if err := json.Unmarshal([]byte(tc.raw), &m); err != nil {
+			t.Fatalf("%s: unmarshal failed: %v", tc.name, err)
+		}
+		if got := isPureCompactRawPayload(m); got != tc.want {
+			t.Errorf("%s: isPureCompactRawPayload = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	// 3. IsCompactOnlyTurn scenarios.
+	normalUser := mustUnmarshalStep(t, `{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"items":[{"text":"重构 auth.go"}]}}`)
+	normalTool := mustUnmarshalStep(t, `{"type":"CORTEX_STEP_TYPE_CODE_ACTION","status":"CORTEX_STEP_STATUS_DONE","codeAction":{"isArtifactFile":false}}`)
+	normalReply := mustUnmarshalStep(t, `{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","status":"CORTEX_STEP_STATUS_DONE","plannerResponse":{"response":"已完成 auth.go 重构。"}}`)
+	compactUser := mustUnmarshalStep(t, `{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"items":[{"item":{"slashCommand":{"info":{"name":"compact"}}}}]}}`)
+	compactFocusUser := mustUnmarshalStep(t, `{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"items":[{"item":{"slashCommand":{"info":{"name":"compact"}}}},{"text":" 重点保留接口约束"}]}}`)
+	cpDone := mustUnmarshalStep(t, `{"type":"CORTEX_STEP_TYPE_CHECKPOINT","status":"CORTEX_STEP_STATUS_DONE","checkpoint":{"sessionSummary":"Compacted"}}`)
+	cpRunning := mustUnmarshalStep(t, `{"type":"CORTEX_STEP_TYPE_CHECKPOINT","status":"CORTEX_STEP_STATUS_RUNNING","checkpoint":{}}`)
+	cpFailed := mustUnmarshalStep(t, `{"type":"CORTEX_STEP_TYPE_CHECKPOINT","status":"CORTEX_STEP_STATUS_DONE","checkpoint":{"modelSummarizationFailed":true}}`)
+	errStep := mustUnmarshalStep(t, `{"type":"CORTEX_STEP_TYPE_ERROR_MESSAGE","status":"CORTEX_STEP_STATUS_DONE","errorMessage":{"shouldShowUser":true,"error":{"shortError":"compact failed"}}}`)
+
+	// 3a. Pure /compact -> CHECKPOINT(DONE)
+	if isC, failed := IsCompactOnlyTurn(&TrajectoryDetails{Steps: []TrajectoryStep{normalUser, normalReply, compactUser, cpDone}}, 2); !isC || failed {
+		t.Fatalf("pure /compact: got (%v,%v), want (true,false)", isC, failed)
+	}
+	// 3b. /compact <focus> -> CHECKPOINT(DONE)
+	if isC, failed := IsCompactOnlyTurn(&TrajectoryDetails{Steps: []TrajectoryStep{normalUser, normalReply, compactFocusUser, cpDone}}, 2); !isC || failed {
+		t.Fatalf("/compact focus: got (%v,%v), want (true,false)", isC, failed)
+	}
+	// 3c. /compact <extra> that runs tools or replies post-checkpoint -> NOT compact-only
+	if isC, _ := IsCompactOnlyTurn(&TrajectoryDetails{Steps: []TrajectoryStep{normalUser, compactFocusUser, cpDone, normalTool, normalReply}}, 1); isC {
+		t.Fatalf("/compact with tools must NOT be classified as compact-only")
+	}
+	if isC, _ := IsCompactOnlyTurn(&TrajectoryDetails{Steps: []TrajectoryStep{normalUser, compactFocusUser, cpDone, normalReply}}, 1); isC {
+		t.Fatalf("/compact <extra> with post-checkpoint reply must NOT be classified as compact-only")
+	}
+	// 3d. /compact with ModelSummarizationFailed or ERROR_MESSAGE -> (true, true)
+	if isC, failed := IsCompactOnlyTurn(&TrajectoryDetails{Steps: []TrajectoryStep{normalUser, compactUser, cpFailed}}, 1); !isC || !failed {
+		t.Fatalf("/compact ModelSummarizationFailed: got (%v,%v), want (true,true)", isC, failed)
+	}
+	if isC, failed := IsCompactOnlyTurn(&TrajectoryDetails{Steps: []TrajectoryStep{normalUser, compactUser, errStep}}, 1); !isC || !failed {
+		t.Fatalf("/compact ERROR_MESSAGE: got (%v,%v), want (true,true)", isC, failed)
+	}
+	// 3e. Desktop implicit standalone CHECKPOINT without USER_INPUT (with known prevSteps=2 and restart prevSteps=0)
+	if isC, failed := IsCompactOnlyTurn(&TrajectoryDetails{Steps: []TrajectoryStep{normalUser, normalReply, cpDone}}, 2); !isC || failed {
+		t.Fatalf("desktop implicit compact (prevSteps=2): got (%v,%v), want (true,false)", isC, failed)
+	}
+	if isC, failed := IsCompactOnlyTurn(&TrajectoryDetails{Steps: []TrajectoryStep{normalUser, normalReply, cpDone}}, 0); !isC || failed {
+		t.Fatalf("desktop implicit compact restart (prevSteps=0): got (%v,%v), want (true,false)", isC, failed)
+	}
+	// 3f. Real long task with mid-turn automatic upstream compaction -> MUST NOT be silenced!
+	midTurnCompactDetails := &TrajectoryDetails{
+		Steps: []TrajectoryStep{normalUser, normalTool, cpDone, normalTool, normalReply},
+	}
+	if isC, failed := IsCompactOnlyTurn(midTurnCompactDetails, 0); isC || failed {
+		t.Fatalf("real task with mid-turn checkpoint must NOT be compact-only, got (%v,%v)", isC, failed)
+	}
+
+	// 4. IsCompactTurnRunning: suppresses running /compact and implicit desktop compact,
+	//    but MUST NOT suppress a real task currently executing mid-turn CHECKPOINT!
+	if !IsCompactTurnRunning(&TrajectoryDetails{Steps: []TrajectoryStep{normalUser, normalReply, compactUser, cpRunning}}, 2) {
+		t.Fatalf("running /compact turn should return true")
+	}
+	if !IsCompactTurnRunning(&TrajectoryDetails{Steps: []TrajectoryStep{normalUser, normalReply, cpRunning}}, 2) {
+		t.Fatalf("running implicit desktop compact with prevSteps=2 should return true")
+	}
+	if IsCompactTurnRunning(&TrajectoryDetails{Steps: []TrajectoryStep{normalUser, normalTool, cpRunning}}, 0) {
+		t.Fatalf("mid-turn checkpoint inside a real user turn must NOT be treated as compact-only running")
+	}
+	if IsCompactTurnRunning(&TrajectoryDetails{Steps: []TrajectoryStep{normalUser, normalTool, cpRunning}}, 0) {
+		t.Fatalf("mid-turn checkpoint with prevSteps=0 must return false")
+	}
+
+	// 5. IsCompactInFlightSuperseded: newer real prompt at >= preSteps supersedes stale inFlight.
+	supersededDetails := &TrajectoryDetails{
+		Steps: []TrajectoryStep{normalUser, normalReply, compactUser, cpDone, normalUser, normalReply},
+	}
+	if !IsCompactInFlightSuperseded(supersededDetails, 2) {
+		t.Fatalf("expected newer non-compact USER_INPUT at idx 4 >= preSteps 2 to supersede inFlight")
+	}
+	if IsCompactInFlightSuperseded(&TrajectoryDetails{Steps: []TrajectoryStep{normalUser, normalReply, compactUser, cpDone}}, 2) {
+		t.Fatalf("/compact USER_INPUT must NOT supersede its own inFlight marker")
+	}
+	if IsCompactInFlightSuperseded(&TrajectoryDetails{Steps: []TrajectoryStep{normalUser, normalReply}}, 12) {
+		t.Fatalf("historical USER_INPUT at idx 0 < preSteps 12 must NOT supersede inFlight")
+	}
+}
+
+func TestManualCompactInFlightConcurrencyTimeoutAndSendHandler(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if AutoCompactInFlightTimeout != 15*time.Minute {
+		t.Fatalf("AutoCompactInFlightTimeout = %v, want 15m", AutoCompactInFlightTimeout)
+	}
+
+	var mu sync.Mutex
+	sendStatus := http.StatusOK
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetSlashCommands"):
+			_, _ = w.Write([]byte(`{"commands":[{"title":"Compact","info":{"name":"compact","type":"SLASH_COMMAND_TYPE_SYSTEM","modelFacingText":"COMPACT_SYS"}}]}`))
+		case strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage"):
+			mu.Lock()
+			st := sendStatus
+			mu.Unlock()
+			w.WriteHeader(st)
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer srv.Close()
+
+	p := NewProxy(inspector.NewInspector(10 * time.Second))
+	p.SetTestUpstream(srv.Listener.Addr().(*net.TCPAddr).Port, "test-token")
+
+	// 1. Concurrent manual compactions across multiple sessions succeed and respect 15m TTL.
+	base := time.Date(2026, 12, 23, 8, 0, 0, 0, time.UTC)
+	tok1 := p.MarkManualCompactInFlight("cid-m1", 10, base)
+	tok2 := p.MarkManualCompactInFlight("cid-m2", 20, base)
+	if tok1 == 0 || tok2 == 0 || tok1 == tok2 {
+		t.Fatalf("expected distinct non-zero tokens, got %d and %d", tok1, tok2)
+	}
+	inF1, man1, pre1 := p.AutoCompactInFlightInfo("cid-m1", base.Add(10*time.Minute))
+	if !inF1 || !man1 || pre1 != 10 {
+		t.Fatalf("cid-m1 at +10m: got (%v,%v,%d), want (true,true,10)", inF1, man1, pre1)
+	}
+	inF2, man2, pre2 := p.AutoCompactInFlightInfo("cid-m2", base.Add(10*time.Minute))
+	if !inF2 || !man2 || pre2 != 20 {
+		t.Fatalf("cid-m2 at +10m: got (%v,%v,%d), want (true,true,20)", inF2, man2, pre2)
+	}
+	// Wrong token abort does not clear reservation; matching token does.
+	p.AbortManualCompactInFlight("cid-m1", tok2)
+	if inF, _, _ := p.AutoCompactInFlightInfo("cid-m1", base.Add(10*time.Minute)); !inF {
+		t.Fatalf("mismatched token abort cleared cid-m1")
+	}
+	p.AbortManualCompactInFlight("cid-m1", tok1)
+	if inF, _, _ := p.AutoCompactInFlightInfo("cid-m1", base.Add(10*time.Minute)); inF {
+		t.Fatalf("matching token abort did not clear cid-m1")
+	}
+	// Past 15m TTL expires cleanly.
+	if inF, _, _ := p.AutoCompactInFlightInfo("cid-m2", base.Add(16*time.Minute)); inF {
+		t.Fatalf("expected cid-m2 to expire past 15m TTL")
+	}
+
+	// 2. HTTP SendUserCascadeMessage with plain "/compact" marks manual in-flight on 200 OK.
+	reqOK := httptest.NewRequest(http.MethodPost, "/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage",
+		strings.NewReader(`{"cascadeId":"cid-http-ok","items":[{"text":"/compact"}]}`))
+	reqOK.Header.Set("Content-Type", "application/json")
+	recOK := httptest.NewRecorder()
+	p.ServeHTTP(recOK, reqOK)
+	if recOK.Code != http.StatusOK {
+		t.Fatalf("SendUserCascadeMessage /compact status = %d, want 200 (body=%s)", recOK.Code, recOK.Body.String())
+	}
+	if inF, man, _ := p.AutoCompactInFlightInfo("cid-http-ok", time.Now()); !inF || !man {
+		t.Fatalf("expected SendUserCascadeMessage /compact to mark manual in-flight, got (%v,%v)", inF, man)
+	}
+
+	// 3. HTTP SendUserCascadeMessage with /compact aborts manual in-flight on upstream 500 error.
+	mu.Lock()
+	sendStatus = http.StatusInternalServerError
+	mu.Unlock()
+	reqErr := httptest.NewRequest(http.MethodPost, "/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage",
+		strings.NewReader(`{"cascadeId":"cid-http-err","items":[{"item":{"slashCommand":{"info":{"name":"compact"}}}}]}`))
+	reqErr.Header.Set("Content-Type", "application/json")
+	recErr := httptest.NewRecorder()
+	p.ServeHTTP(recErr, reqErr)
+	if recErr.Code != http.StatusInternalServerError {
+		t.Fatalf("SendUserCascadeMessage error status = %d, want 500", recErr.Code)
+	}
+	if inF, _, _ := p.AutoCompactInFlightInfo("cid-http-err", time.Now()); inF {
+		t.Fatalf("expected failed SendUserCascadeMessage /compact to abort manual in-flight marker")
+	}
+}
