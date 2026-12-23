@@ -429,6 +429,7 @@ func ensureDraftsLoadedLocked() {
 		return
 	}
 	draftsGlobalRev = snap.GlobalRev
+	repairedOnLoad := false
 	for k, d := range snap.Drafts {
 		if d == nil {
 			continue
@@ -446,7 +447,42 @@ func ensureDraftsLoadedLocked() {
 		}
 		draftsStore[normKey] = d
 	}
+	nowMs := time.Now().UnixMilli()
+	loadedKeys := make([]string, 0, len(draftsStore))
+	for k := range draftsStore {
+		loadedKeys = append(loadedKeys, k)
+	}
+	sort.Strings(loadedKeys)
+	for _, k := range loadedKeys {
+		d := draftsStore[k]
+		if repaired, nowEmpty := repairCorruptedMentionDraft(d); repaired {
+			repairedOnLoad = true
+			d.Rev++
+			draftsGlobalRev++
+			d.GlobalRev = draftsGlobalRev
+			d.UpdatedAtMs = nowMs
+			if nowEmpty {
+				d.Text = ""
+				d.TextHash = hashDraftText("")
+				d.RichText = nil
+				d.Title = ""
+				d.Deleted = true
+				d.DeletedReason = "cleared"
+			}
+			slog.Info("[Drafts] self-healed legacy mention draft on load", "scope", d.ScopeKey, "rev", d.Rev, "deleted", d.Deleted)
+		}
+	}
 	pruneDraftsLocked(time.Now())
+	if repairedOnLoad {
+		repairedSnap := draftsDiskSnapshot{
+			Version:   1,
+			GlobalRev: draftsGlobalRev,
+			Drafts:    draftsStore,
+		}
+		if raw, merr := json.MarshalIndent(repairedSnap, "", "  "); merr == nil {
+			_ = writeFileAtomic(wantPath, raw, 0o600)
+		}
+	}
 }
 
 func pruneDraftsLocked(now time.Time) {
@@ -1602,6 +1638,27 @@ func (p *Proxy) handleDraftsPut(w http.ResponseWriter, r *http.Request) {
 	deviceLabel := strings.TrimSpace(req.DeviceLabel)
 	cleanAtts := sanitizeDraftAttachments(req.Attachments)
 	cleanRemoved := sanitizeRemovedIDs(req.RemovedAttachmentIDs)
+	if !req.Clear {
+		var rtCopy *DraftRichText
+		if req.RichText != nil {
+			cp := *req.RichText
+			rtCopy = &cp
+		}
+		probe := &RoamingDraft{
+			Text:        req.Text,
+			RichText:    rtCopy,
+			Attachments: cleanAtts,
+			Title:       req.Title,
+		}
+		if repaired, nowEmpty := repairCorruptedMentionDraft(probe); repaired {
+			req.Text = probe.Text
+			req.RichText = probe.RichText
+			req.Title = probe.Title
+			if nowEmpty {
+				req.Clear = true
+			}
+		}
+	}
 	isEmpty := req.Clear || (strings.TrimSpace(req.Text) == "" && len(cleanAtts) == 0)
 	nowMs := time.Now().UnixMilli()
 

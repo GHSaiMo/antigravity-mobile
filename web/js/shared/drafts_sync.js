@@ -316,16 +316,33 @@
     return Array.isArray(draft.attachments) && draft.attachments.length > 0;
   }
 
-  function deriveDraftTitle(text, attachments, existingTitle) {
-    const raw = String(text || "").trim();
-    if (raw) {
-      const firstLine = raw.split("\n").map((l) => l.trim()).find((l) => l.length > 0) || "";
-      if (firstLine) {
-        return firstLine.length > 48 ? firstLine.slice(0, 48) + "…" : firstLine;
+  const RAW_CONTEXT_MENTION_TOKEN_RE = /(^|[^\w])@contextScopeItemMention(?![\w-])/gi;
+
+  function sanitizeDraftTitleLine(raw) {
+    const lines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      let line = lines[i];
+      if (/contextScopeItemMention/i.test(line)) {
+        let prev;
+        do {
+          prev = line;
+          line = line.replace(RAW_CONTEXT_MENTION_TOKEN_RE, "$1");
+        } while (line !== prev);
       }
+      const cleaned = line.replace(/\s+/g, " ").trim();
+      if (cleaned) return cleaned;
     }
-    if (existingTitle && String(existingTitle).trim()) {
-      return String(existingTitle).trim();
+    return "";
+  }
+
+  function deriveDraftTitle(text, attachments, existingTitle) {
+    const firstLine = sanitizeDraftTitleLine(text);
+    if (firstLine) {
+      return firstLine.length > 48 ? firstLine.slice(0, 48) + "…" : firstLine;
+    }
+    const cleanExisting = sanitizeDraftTitleLine(existingTitle);
+    if (cleanExisting) {
+      return cleanExisting;
     }
     if (Array.isArray(attachments) && attachments.length > 0) {
       const tr = (s) => (typeof window !== "undefined" && typeof window.t === "function" ? window.t(s) : s);
@@ -1910,6 +1927,7 @@
     normalizeAttachment,
     mergeAttachmentsORSet,
     hasDraftContent,
+    sanitizeDraftTitleLine,
     deriveDraftTitle,
     getDraft,
     hasDraft,

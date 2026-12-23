@@ -712,6 +712,81 @@ function makeSandbox(opts = {}) {
   assert.deepStrictEqual(navPushCalls, ["/c/" + liveCid], "navigateToConversation must pushState to /c/<cid>");
   assert.strictEqual(navPopEvents.length, 1, "navigateToConversation must dispatch popstate for TanStack Router");
 
+  // 12. Issue #217: contextScopeItemMention Lexical extraction resolves labels, ignores autoContext-only/ghost-text, and never emits raw sentinel!
+  const makeLex = (children) => ({ root: { type: "root", version: 1, children: [{ type: "paragraph", version: 1, children }] } });
+  const fileScopeData = JSON.stringify({ file: { absoluteUri: "file:///Users/dev/project/README%20Guide.md" } });
+  const rangeScopeData = JSON.stringify({ fileLineRange: { absoluteUri: "file:///Users/dev/App.swift", startLine: 10, endLine: 25 } });
+  const convScopeData = JSON.stringify({ conversation: { id: "c-prev", title: "Auth Refactor" } });
+  const linkScopeData = JSON.stringify({ link: { url: "https://example.com/spec", title: "API Spec" } });
+  const quoteScopeData = JSON.stringify({ textBlock: { label: "Quote", displayLabel: "Error Log", content: "boom" } });
+  const slashScopeData = JSON.stringify({ slashCommand: { info: { name: "plan" } } });
+
+  // Explicit file mention resolves to human-readable @filename
+  assert.strictEqual(
+    navApi.extractPlainTextFromLexical(makeLex([
+      { type: "contextScopeItemMention", version: 1, trigger: "@", value: "contextScopeItemMention", data: { data: fileScopeData } },
+      { type: "text", text: " please summarize", version: 1 },
+    ])),
+    "@README Guide.md please summarize"
+  );
+  // Line range, conversation, link, quote, slashCommand
+  assert.strictEqual(
+    navApi.extractPlainTextFromLexical(makeLex([
+      { type: "contextScopeItemMention", version: 1, trigger: "@", value: "contextScopeItemMention", data: { data: rangeScopeData } },
+    ])),
+    "@App.swift#10-25"
+  );
+  assert.strictEqual(
+    navApi.extractPlainTextFromLexical(makeLex([
+      { type: "contextScopeItemMention", version: 1, trigger: "@", value: "contextScopeItemMention", data: { data: convScopeData } },
+      { type: "text", text: " ", version: 1 },
+      { type: "contextScopeItemMention", version: 1, trigger: "@", value: "contextScopeItemMention", data: { data: linkScopeData } },
+      { type: "text", text: " ", version: 1 },
+      { type: "contextScopeItemMention", version: 1, trigger: "@", value: "contextScopeItemMention", data: { data: quoteScopeData } },
+      { type: "text", text: " ", version: 1 },
+      { type: "contextScopeItemMention", version: 1, trigger: "/", value: "plan", data: { data: slashScopeData } },
+    ])),
+    "@Auth Refactor @API Spec @Error Log /plan"
+  );
+  // autoContext-only + whitespace + ghost-text MUST evaluate to empty "" (never creates phantom draft!)
+  assert.strictEqual(
+    navApi.extractPlainTextFromLexical(makeLex([
+      { type: "contextScopeItemMention", version: 1, trigger: "@", value: "contextScopeItemMention", data: { data: fileScopeData, autoContext: "true" } },
+      { type: "text", text: "   ", version: 1 },
+      { type: "ghost-text", text: "suggested completion", version: 1 },
+    ])),
+    ""
+  );
+  // autoContext + real user text keeps resolved label + user prose, stripping ghost-text
+  assert.strictEqual(
+    navApi.extractPlainTextFromLexical(makeLex([
+      { type: "contextScopeItemMention", version: 1, trigger: "@", value: "contextScopeItemMention", data: { data: fileScopeData, autoContext: "true" } },
+      { type: "text", text: " explain this", version: 1 },
+      { type: "ghost-text", text: " ghost", version: 1 },
+    ])),
+    "@README Guide.md explain this"
+  );
+  // Corrupted/missing data.data must NEVER fall back to literal "@contextScopeItemMention"
+  assert.strictEqual(
+    navApi.extractPlainTextFromLexical(makeLex([
+      { type: "contextScopeItemMention", version: 1, trigger: "@", value: "contextScopeItemMention", data: {} },
+    ])),
+    ""
+  );
+  // User manually typing literal "@contextScopeItemMention" as a plain text node is preserved intact
+  assert.strictEqual(
+    navApi.extractPlainTextFromLexical(makeLex([
+      { type: "text", text: "Fix @contextScopeItemMention bug", version: 1 },
+    ])),
+    "Fix @contextScopeItemMention bug"
+  );
+  // Title sanitizer handles lone token, mixed lines, multi-line, adjacent tokens, and identifier boundaries
+  assert.strictEqual(navApi.sanitizeDraftTitleLine("@contextScopeItemMention"), "");
+  assert.strictEqual(navApi.sanitizeDraftTitleLine("@contextScopeItemMention  review PR"), "review PR");
+  assert.strictEqual(navApi.sanitizeDraftTitleLine("@contextScopeItemMention\nSecond line prompt"), "Second line prompt");
+  assert.strictEqual(navApi.sanitizeDraftTitleLine("@contextScopeItemMention@contextScopeItemMention"), "");
+  assert.strictEqual(navApi.sanitizeDraftTitleLine("foo@contextScopeItemMention"), "foo@contextScopeItemMention");
+
   process.stdout.write("OK");
 })().catch((err) => {
   console.error(err);

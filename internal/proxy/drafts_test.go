@@ -1094,3 +1094,176 @@ func TestRoamingDrafts_LongInsertedConclusionRoundTripAnd512KBLimit(t *testing.T
 		t.Fatalf("rejected 413 PUT must preserve previously saved draft intact")
 	}
 }
+
+func TestRoamingDrafts_ContextScopeMentionSelfHealOnPutAndLoad(t *testing.T) {
+	p, _ := setupIsolatedDraftEnv(t)
+
+	fileMentionLexical := `{"root":{"type":"root","version":1,"children":[{"type":"paragraph","version":1,"children":[{"type":"contextScopeItemMention","version":1,"trigger":"@","value":"contextScopeItemMention","data":{"data":"{\"file\":{\"absoluteUri\":\"file:///Users/dev/repo/main.go\"}}"}},{"type":"text","text":" explain this","version":1}]}]}}`
+	autoContextOnlyLexical := `{"root":{"type":"root","version":1,"children":[{"type":"paragraph","version":1,"children":[{"type":"contextScopeItemMention","version":1,"trigger":"@","value":"contextScopeItemMention","data":{"data":"{\"file\":{\"absoluteUri\":\"file:///Users/dev/repo/main.go\"}}","autoContext":"true"}},{"type":"text","text":" ","version":1}]}]}}`
+
+	// 1. Legacy PUT with raw @contextScopeItemMention + lexical-v1 richText heals text, hash, richText.baseTextHash, and title.
+	rec1 := doDraftPut(t, p, map[string]any{
+		"scopeKey":    "conv:cid-mention-1",
+		"baseRev":     0,
+		"deviceId":    "desk-old",
+		"deviceLabel": "Desktop Web",
+		"text":        "@contextScopeItemMention explain this",
+		"title":       "@contextScopeItemMention explain this",
+		"richText": map[string]any{
+			"format":       "lexical-v1",
+			"baseTextHash": hashDraftText("@contextScopeItemMention explain this"),
+			"payloadJson":  fileMentionLexical,
+		},
+	})
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("healed PUT status=%d body=%s", rec1.Code, rec1.Body.String())
+	}
+	var resp1 struct {
+		Draft *RoamingDraft `json:"draft"`
+	}
+	if err := json.Unmarshal(rec1.Body.Bytes(), &resp1); err != nil {
+		t.Fatal(err)
+	}
+	if resp1.Draft == nil || resp1.Draft.Text != "@main.go explain this" {
+		t.Fatalf("expected healed text '@main.go explain this', got %+v", resp1.Draft)
+	}
+	if resp1.Draft.RichText == nil || resp1.Draft.RichText.BaseTextHash != hashDraftText("@main.go explain this") {
+		t.Fatalf("expected richText.baseTextHash refreshed to match healed text, got %+v", resp1.Draft.RichText)
+	}
+	if strings.Contains(resp1.Draft.Title, "contextScopeItemMention") {
+		t.Fatalf("expected title cleaned, got %q", resp1.Draft.Title)
+	}
+
+	// 2. Legacy PUT with autoContext-only lexical richText must NOT create a phantom draft or bump globalRev.
+	revBeforeAuto := CurrentDraftsGlobalRev()
+	recAuto := doDraftPut(t, p, map[string]any{
+		"scopeKey":    "new:home",
+		"baseRev":     0,
+		"deviceId":    "desk-old",
+		"deviceLabel": "Desktop Web",
+		"text":        "@contextScopeItemMention ",
+		"richText": map[string]any{
+			"format":       "lexical-v1",
+			"baseTextHash": hashDraftText("@contextScopeItemMention "),
+			"payloadJson":  autoContextOnlyLexical,
+		},
+	})
+	if recAuto.Code != http.StatusOK {
+		t.Fatalf("autoContext PUT status=%d body=%s", recAuto.Code, recAuto.Body.String())
+	}
+	if CurrentDraftsGlobalRev() != revBeforeAuto {
+		t.Fatalf("autoContext-only PUT must not bump globalRev (%d -> %d)", revBeforeAuto, CurrentDraftsGlobalRev())
+	}
+	draftsMu.Lock()
+	phantomHome := draftsStore["new:home"]
+	draftsMu.Unlock()
+	if phantomHome != nil {
+		t.Fatalf("expected no phantom new:home draft, got %+v", phantomHome)
+	}
+
+	// 3. Pure lone sentinel without richText also creates no phantom draft.
+	recLone := doDraftPut(t, p, map[string]any{
+		"scopeKey": "new:home",
+		"baseRev":  0,
+		"deviceId": "desk-old",
+		"text":     "  @contextScopeItemMention  ",
+	})
+	if recLone.Code != http.StatusOK || CurrentDraftsGlobalRev() != revBeforeAuto {
+		t.Fatalf("lone sentinel PUT must be a no-op: code=%d rev=%d", recLone.Code, CurrentDraftsGlobalRev())
+	}
+
+	// 4. Literal user-typed prose without lexical richText is preserved intact (zero false positives).
+	recProse := doDraftPut(t, p, map[string]any{
+		"scopeKey": "conv:cid-prose",
+		"baseRev":  0,
+		"deviceId": "ios-1",
+		"text":     "Fix @contextScopeItemMention draft bug",
+	})
+	if recProse.Code != http.StatusOK {
+		t.Fatalf("literal prose PUT status=%d", recProse.Code)
+	}
+	var respProse struct {
+		Draft *RoamingDraft `json:"draft"`
+	}
+	_ = json.Unmarshal(recProse.Body.Bytes(), &respProse)
+	if respProse.Draft == nil || respProse.Draft.Text != "Fix @contextScopeItemMention draft bug" {
+		t.Fatalf("literal user prose must remain intact, got %+v", respProse.Draft)
+	}
+
+	// 5. Disk-load self-healing: persisted drafts.json containing stale @contextScopeItemMention entries
+	// heals automatically on startup and bumps rev/globalRev so incremental clients converge.
+	diskSnap := draftsDiskSnapshot{
+		Version:   1,
+		GlobalRev: 10,
+		Drafts: map[string]*RoamingDraft{
+			"new:home": {
+				ScopeKey:  "new:home",
+				Rev:       1,
+				GlobalRev: 9,
+				Text:      "@contextScopeItemMention",
+				TextHash:  hashDraftText("@contextScopeItemMention"),
+				Title:     "@contextScopeItemMention",
+				RichText: &DraftRichText{
+					Format:       "lexical-v1",
+					BaseTextHash: hashDraftText("@contextScopeItemMention"),
+					PayloadJSON:  autoContextOnlyLexical,
+				},
+				UpdatedAtMs: time.Now().UnixMilli(),
+			},
+			"conv:cid-disk": {
+				ScopeKey:  "conv:cid-disk",
+				Rev:       3,
+				GlobalRev: 10,
+				Text:      "@contextScopeItemMention explain this",
+				TextHash:  hashDraftText("@contextScopeItemMention explain this"),
+				Title:     "@contextScopeItemMention",
+				RichText: &DraftRichText{
+					Format:       "lexical-v1",
+					BaseTextHash: hashDraftText("@contextScopeItemMention explain this"),
+					PayloadJSON:  fileMentionLexical,
+				},
+				UpdatedAtMs: time.Now().UnixMilli(),
+			},
+		},
+	}
+	rawDisk, err := json.MarshalIndent(diskSnap, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(draftsFilePath(), rawDisk, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	draftsMu.Lock()
+	draftsLoaded = false
+	draftsStore = make(map[string]*RoamingDraft)
+	draftsGlobalRev = 0
+	draftsMu.Unlock()
+
+	incRec := httptest.NewRecorder()
+	p.HandleDrafts(incRec, httptest.NewRequest(http.MethodGet, "/gateway/drafts?sinceRev=10", nil))
+	if incRec.Code != http.StatusOK {
+		t.Fatalf("incremental GET status=%d", incRec.Code)
+	}
+	var incResp struct {
+		GlobalRev uint64                   `json:"globalRev"`
+		Drafts    map[string]*RoamingDraft `json:"drafts"`
+	}
+	if err := json.Unmarshal(incRec.Body.Bytes(), &incResp); err != nil {
+		t.Fatal(err)
+	}
+	if incResp.GlobalRev <= 10 {
+		t.Fatalf("expected globalRev > 10 after self-heal, got %d", incResp.GlobalRev)
+	}
+	healedHome := incResp.Drafts["new:home"]
+	if healedHome == nil || !healedHome.Deleted || healedHome.DeletedReason != "cleared" || healedHome.Rev != 2 {
+		t.Fatalf("expected autoContext-only new:home tombstoned on load, got %+v", healedHome)
+	}
+	healedConv := incResp.Drafts["conv:cid-disk"]
+	if healedConv == nil || healedConv.Deleted || healedConv.Text != "@main.go explain this" || healedConv.Rev != 4 {
+		t.Fatalf("expected conv:cid-disk healed on load, got %+v", healedConv)
+	}
+	if healedConv.Title != "@main.go explain this" {
+		t.Fatalf("expected healed title '@main.go explain this', got %q", healedConv.Title)
+	}
+}

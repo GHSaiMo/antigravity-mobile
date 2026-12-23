@@ -644,13 +644,34 @@ data class LocalDraftSession(
     var updatedAtEpochMs: Long = System.currentTimeMillis(),
     val remoteScopeKey: String? = null
 ) {
+    companion object {
+        private val RAW_CONTEXT_MENTION_TOKEN_REGEX =
+            Regex("""(?i)(?<![A-Za-z0-9_])@contextScopeItemMention(?![A-Za-z0-9_-])""")
+        private val WHITESPACE_COLLAPSE_REGEX = Regex("""\s+""")
+
+        /**
+         * Strips raw internal Antigravity Lexical mention tokens (`@contextScopeItemMention`)
+         * and returns the first non-empty cleaned line suitable for a draft title.
+         */
+        fun sanitizedDraftTitleLine(rawText: String): String {
+            val normalized = rawText.replace("\r\n", "\n")
+            for (line in normalized.lineSequence()) {
+                val cleaned = line
+                    .replace(RAW_CONTEXT_MENTION_TOKEN_REGEX, "")
+                    .replace(WHITESPACE_COLLAPSE_REGEX, " ")
+                    .trim()
+                if (cleaned.isNotEmpty()) return cleaned
+            }
+            return ""
+        }
+    }
+
     fun toConversationItem(
         hasImages: Boolean = false,
         isPinned: Boolean = false,
         hasFiles: Boolean = false
     ): ConversationItem {
-        val trimmed = draftText.trim()
-        val firstLine = trimmed.lines().firstOrNull { it.isNotBlank() }?.trim() ?: ""
+        val firstLine = sanitizedDraftTitleLine(draftText)
         val isPure = project.isPureChat
         val displayTitle = when {
             firstLine.isNotEmpty() -> if (firstLine.length > 36) firstLine.take(36) + "..." else firstLine

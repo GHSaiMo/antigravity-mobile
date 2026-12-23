@@ -1548,9 +1548,75 @@ public struct LocalDraftSession: Codable, Sendable, Identifiable, Hashable {
         try container.encode(updatedAt, forKey: .updatedAt)
     }
     
+    /// Strips raw internal Antigravity Lexical mention sentinel tokens (`@contextScopeItemMention`)
+    /// and returns the first non-empty cleaned line suitable for a draft title.
+    public nonisolated static func sanitizedDraftTitleLine(from rawText: String) -> String {
+        let normalized = rawText.replacingOccurrences(of: "\r\n", with: "\n")
+        for rawLine in normalized.components(separatedBy: .newlines) {
+            let cleaned = stripRawContextMentionTokens(from: rawLine)
+            if !cleaned.isEmpty {
+                return cleaned
+            }
+        }
+        return ""
+    }
+
+    private nonisolated static func stripRawContextMentionTokens(from line: String) -> String {
+        let needle = "@contextscopeitemmention"
+        guard line.lowercased().contains(needle) else {
+            return line.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let scalars = Array(line.unicodeScalars)
+        let lowerScalars = Array(line.lowercased().unicodeScalars)
+        let needleScalars = Array(needle.unicodeScalars)
+        guard scalars.count == lowerScalars.count else {
+            let stripped = line.replacingOccurrences(
+                of: #"(?i)(?<![A-Za-z0-9_])@contextScopeItemMention(?![A-Za-z0-9_-])"#,
+                with: "",
+                options: .regularExpression
+            )
+            return stripped
+                .components(separatedBy: .whitespacesAndNewlines)
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+        }
+        func isWordASCII(_ s: UnicodeScalar) -> Bool {
+            let v = s.value
+            return (v >= 97 && v <= 122) || (v >= 65 && v <= 90) || (v >= 48 && v <= 57) || v == 95
+        }
+        var kept: [UnicodeScalar] = []
+        kept.reserveCapacity(scalars.count)
+        var i = 0
+        let n = scalars.count
+        let m = needleScalars.count
+        while i < n {
+            if i + m <= n {
+                var matched = true
+                for j in 0..<m where lowerScalars[i + j] != needleScalars[j] {
+                    matched = false
+                    break
+                }
+                if matched {
+                    let leadOK = (i == 0) || !isWordASCII(scalars[i - 1])
+                    let trailOK = (i + m == n) || !(isWordASCII(scalars[i + m]) || scalars[i + m].value == 45)
+                    if leadOK && trailOK {
+                        i += m
+                        continue
+                    }
+                }
+            }
+            kept.append(scalars[i])
+            i += 1
+        }
+        let rebuilt = String(String.UnicodeScalarView(kept))
+        return rebuilt
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
+
     public func toConversationItem() -> ConversationItem {
-        let trimmed = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let firstLine = trimmed.components(separatedBy: .newlines).first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let firstLine = Self.sanitizedDraftTitleLine(from: draftText)
         let hasImages = !draftImages.isEmpty || CacheManager.shared.hasDraftImages(for: id)
         let hasFiles = DraftFileStore.shared.hasFiles(for: id)
         let isRecording = AudioRecorderManager.shared.isRecording && AudioRecorderManager.shared.currentCascadeId == id

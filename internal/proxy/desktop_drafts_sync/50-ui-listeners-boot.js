@@ -244,8 +244,10 @@
           const scopeLabel = sk.startsWith("session:") ? T.scopeSession : (sk.startsWith("new:") ? T.scopeNew : T.scopeConv);
           const devLabel = (draft && draft.updatedByDeviceLabel) || "";
           const rel = fmtRelTime(st.updatedAtMs);
-          const subTitle = (draft && (draft.title || draft.workspaceName)) || (sk.startsWith("conv:") ? sk.slice(5, 13) : "");
-          const previewText = text.trim() || T.attachmentsOnly;
+          const cleanDraftTitle = sanitizeDraftTitleLine(draft && draft.title);
+          const subTitle = cleanDraftTitle || (draft && draft.workspaceName) || (sk.startsWith("conv:") ? sk.slice(5, 13) : "");
+          const cleanPreview = stripRawMentionSentinelText(text);
+          const previewText = cleanPreview.trim() || (atts.length > 0 ? T.attachmentsOnly : scopeLabel);
           const targetCid = sk.startsWith("conv:") ? sk.slice(5) : "";
           const canOpen = Boolean(targetCid) && canOpenConversation(targetCid, activeCid);
           const attHtml = atts.length > 0 ? `
@@ -641,8 +643,9 @@
     }
 
     bar.style.display = "flex";
+    const resumedTitle = sanitizeDraftTitleLine(st && st.serverDraft && st.serverDraft.title);
     const resumedLabel = resumedScope
-      ? ((st && st.serverDraft && (st.serverDraft.title || st.serverDraft.workspaceName)) || resumedScope.replace(/^(session|new):/, ""))
+      ? (resumedTitle || (st && st.serverDraft && st.serverDraft.workspaceName) || resumedScope.replace(/^(session|new):/, ""))
       : "";
     const barSig = `${activeScope}::${resumedScope}::${resumedLabel}::${uploadingCount}::${attachmentsSignature(roamingAtts)}`;
     if (bar.dataset.renderSig === barSig) return;
@@ -1204,6 +1207,7 @@
       sha256Hex,
       sha256TextPrefix,
       extractPlainTextFromLexical,
+      sanitizeDraftTitleLine,
       buildLexicalEditorStateFromText,
       buildRichTextSidecar,
       resolveEditorStateFromDraft,

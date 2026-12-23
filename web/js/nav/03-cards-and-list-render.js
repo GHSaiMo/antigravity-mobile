@@ -306,12 +306,31 @@ function renderRoamingDraftCardHtml(draft) {
   const imgCount = atts.filter((a) => window.MgyDraftsSync?.isImageAttachment?.(a)).length;
   const fileCount = atts.length - imgCount;
 
+  const sanitizeTitleLine = (val) => {
+    if (typeof window.MgyDraftsSync?.sanitizeDraftTitleLine === "function") {
+      return window.MgyDraftsSync.sanitizeDraftTitleLine(val);
+    }
+    const lines = String(val || "").replace(/\r\n/g, "\n").split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      let ln = lines[i];
+      let prev;
+      do {
+        prev = ln;
+        ln = ln.replace(/(^|[^\w])@contextScopeItemMention(?![\w-])/gi, "$1");
+      } while (ln !== prev);
+      const cleaned = ln.replace(/\s+/g, " ").trim();
+      if (cleaned) return cleaned;
+    }
+    return "";
+  };
+
   let displayTitle = "";
-  if (rawText) {
-    const firstLine = rawText.split("\n").map((l) => l.trim()).find((l) => l.length > 0) || "";
+  const firstLine = sanitizeTitleLine(rawText);
+  const cleanTitle = sanitizeTitleLine(draft.title);
+  if (firstLine) {
     displayTitle = firstLine.length > 44 ? firstLine.slice(0, 44) + "…" : firstLine;
-  } else if (draft.title && String(draft.title).trim()) {
-    displayTitle = String(draft.title).trim();
+  } else if (cleanTitle) {
+    displayTitle = cleanTitle;
   } else if (atts.length > 0) {
     if (imgCount > 0 && fileCount === 0) displayTitle = imgCount === 1 ? tr("[图片草稿]") : `[${imgCount} ${tr("张图片")}]`;
     else if (fileCount > 0 && imgCount === 0) displayTitle = atts[0]?.filename || `[${fileCount} ${tr("个附件")}]`;

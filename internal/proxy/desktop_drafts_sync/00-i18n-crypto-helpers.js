@@ -1029,26 +1029,290 @@
 
   // ---- Lexical EditorState <-> Canonical Plain Text ----
 
+  const CONTEXT_SCOPE_MENTION_TYPES = new Set([
+    "contextScopeItemMention",
+    "beautifulMention",
+    "context-scope-item-mention",
+    "beautiful-mention",
+  ]);
+  const RAW_MENTION_SENTINELS = new Set([
+    "contextscopeitemmention",
+    "beautifulmention",
+    "context-scope-item-mention",
+    "beautiful-mention",
+  ]);
+  const RAW_CONTEXT_MENTION_TOKEN_RE = /(^|[^\w])@contextScopeItemMention(?![\w-])/gi;
+
+  function stripRawContextMentionTokensLine(line) {
+    let s = String(line == null ? "" : line);
+    if (!/contextScopeItemMention/i.test(s)) return s.replace(/\s+/g, " ").trim();
+    let prev;
+    do {
+      prev = s;
+      s = s.replace(RAW_CONTEXT_MENTION_TOKEN_RE, "$1");
+    } while (s !== prev);
+    return s.replace(/\s+/g, " ").trim();
+  }
+
+  function sanitizeDraftTitleLine(raw) {
+    const lines = String(raw == null ? "" : raw).replace(/\r\n/g, "\n").split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const cleaned = stripRawContextMentionTokensLine(lines[i]);
+      if (cleaned) return cleaned;
+    }
+    return "";
+  }
+
+  function stripRawMentionSentinelText(raw) {
+    const str = String(raw == null ? "" : raw).replace(/\r\n/g, "\n");
+    if (!/contextScopeItemMention/i.test(str)) return str;
+    return str
+      .split("\n")
+      .map((line) => stripRawContextMentionTokensLine(line))
+      .join("\n")
+      .trim();
+  }
+
   function isValidLexicalEditorState(obj) {
     return isPlainObject(obj) && isPlainObject(obj.root) && Array.isArray(obj.root.children);
+  }
+
+  function isContextScopeMentionNode(node) {
+    if (!isPlainObject(node)) return false;
+    const t = String(node.type || "");
+    if (CONTEXT_SCOPE_MENTION_TYPES.has(t)) return true;
+    const v = String(node.value || "").trim().toLowerCase().replace(/^[@/]+/, "");
+    return Boolean(v && RAW_MENTION_SENTINELS.has(v));
+  }
+
+  function isAutoContextMentionNode(node) {
+    if (!isContextScopeMentionNode(node)) return false;
+    return String(node.data && node.data.autoContext != null ? node.data.autoContext : "") === "true";
+  }
+
+  function isLexicalEditorStateEffectivelyEmpty(parsed) {
+    if (!isValidLexicalEditorState(parsed)) return true;
+    const children = parsed.root.children;
+    if (children.length === 0) return true;
+    return children.every((b) => {
+      if (!isPlainObject(b) || b.type !== "paragraph" || !Array.isArray(b.children)) return false;
+      return b.children.every((c) => {
+        if (!isPlainObject(c)) return true;
+        const ct = String(c.type || "");
+        if (ct === "ghost-text" || ct === "linebreak" || ct === "tab") return true;
+        if (isAutoContextMentionNode(c)) return true;
+        if (ct === "text" || ct === "dictation-draft-text") {
+          return typeof c.text !== "string" || !/\S/.test(c.text);
+        }
+        return false;
+      });
+    });
+  }
+
+  function uriBasename(raw) {
+    let s = String(raw == null ? "" : raw).trim();
+    if (!s) return "";
+    const q = s.indexOf("?");
+    if (q >= 0) s = s.slice(0, q);
+    const h = s.indexOf("#");
+    if (h >= 0) s = s.slice(0, h);
+    s = s.replace(/\\/g, "/").replace(/\/+$/, "");
+    if (!s) return "";
+    const parts = s.split("/").filter(Boolean);
+    const last = parts.length > 0 ? parts[parts.length - 1] : s;
+    try {
+      return decodeURIComponent(last);
+    } catch (_) {
+      return last;
+    }
+  }
+
+  function formatScopeLineRange(startRaw, endRaw) {
+    const s = Number(startRaw || 0);
+    const e = Number(endRaw || 0);
+    if (Number.isFinite(s) && s > 0 && Number.isFinite(e) && e > 0 && e !== s) {
+      return `${Math.trunc(s)}-${Math.trunc(e)}`;
+    }
+    if (Number.isFinite(s) && s > 0) return String(Math.trunc(s));
+    if (Number.isFinite(e) && e > 0) return String(Math.trunc(e));
+    return "";
+  }
+
+  function extractContextScopeItemLabel(rawObj) {
+    if (!isPlainObject(rawObj)) return { label: "", trigger: "" };
+    const s = isPlainObject(rawObj.scopeItem) ? rawObj.scopeItem : rawObj;
+
+    const pickObj = (...keys) => {
+      for (const k of keys) {
+        if (isPlainObject(s[k])) return s[k];
+      }
+      return null;
+    };
+
+    const fileOrDir = pickObj("file", "directory");
+    if (fileOrDir) {
+      return { label: uriBasename(fileOrDir.absoluteUri || fileOrDir.absolute_uri || fileOrDir.uri || fileOrDir.path), trigger: "@" };
+    }
+    const flr = pickObj("fileLineRange", "file_line_range", "codeContext", "code_context");
+    if (flr) {
+      const base = uriBasename(flr.absoluteUri || flr.absolute_uri || flr.uri || flr.path);
+      const rng = formatScopeLineRange(flr.startLine ?? flr.start_line, flr.endLine ?? flr.end_line);
+      return { label: base ? (rng ? `${base}#${rng}` : base) : "", trigger: "@" };
+    }
+    const cciWrap = pickObj("cciWithSubrange", "cci_with_subrange");
+    if (cciWrap) {
+      const cci = isPlainObject(cciWrap.cci) ? cciWrap.cci : cciWrap;
+      const name = String(cci.nodeName || cci.node_name || "").trim() || uriBasename(cci.absoluteUri || cci.absolute_uri);
+      return { label: name, trigger: "@" };
+    }
+    const dyn = pickObj("dynamicContext", "dynamic_context");
+    if (dyn) {
+      const lbl = String(dyn.itemLabel || dyn.item_label || dyn.itemValue || dyn.item_value || dyn.providerLabel || dyn.provider_label || "").trim() || uriBasename(dyn.uri);
+      return { label: lbl, trigger: "@" };
+    }
+    const tb = pickObj("textBlock", "text_block");
+    if (tb) {
+      const tbFlr = isPlainObject(tb.fileLineRange) ? tb.fileLineRange : (isPlainObject(tb.file_line_range) ? tb.file_line_range : null);
+      if (tbFlr) {
+        const base = uriBasename(tbFlr.absoluteUri || tbFlr.absolute_uri);
+        const rng = formatScopeLineRange(tbFlr.startLine ?? tbFlr.start_line, tbFlr.endLine ?? tbFlr.end_line);
+        return { label: base ? (rng ? `${base}#${rng}` : base) : "", trigger: "@" };
+      }
+      const rawLbl = String(tb.displayLabel || tb.display_label || tb.label || "").trim();
+      return { label: rawLbl === "code_block" ? "Code snippet" : rawLbl, trigger: "@" };
+    }
+    const conv = pickObj("conversation");
+    if (conv) {
+      return { label: String(conv.title || "").trim(), trigger: "@" };
+    }
+    const rule = pickObj("rule");
+    if (rule) {
+      return { label: String(rule.ruleName || rule.rule_name || "").trim() || uriBasename(rule.rulePath || rule.rule_path), trigger: "@" };
+    }
+    const plugin = pickObj("plugin");
+    if (plugin) {
+      return { label: String(plugin.displayName || plugin.display_name || plugin.name || "").trim(), trigger: "@" };
+    }
+    const recipe = pickObj("recipe");
+    if (recipe) {
+      return { label: String(recipe.title || "").trim() || uriBasename(recipe.uri), trigger: "@" };
+    }
+    const extItem = pickObj("knowledge", "slack", "github", "jira", "googleDrive", "google_drive");
+    if (extItem) {
+      return { label: String(extItem.displayName || extItem.display_name || extItem.title || extItem.url || "").trim(), trigger: "@" };
+    }
+    const term = pickObj("terminal");
+    if (term) {
+      return { label: String(term.name || "").trim(), trigger: "@" };
+    }
+    const bPage = pickObj("browserPage", "browser_page");
+    if (bPage) {
+      return { label: String(bPage.title || bPage.url || "").trim(), trigger: "@" };
+    }
+    if (pickObj("browserCodeBlock", "browser_code_block")) return { label: "browser:code-block", trigger: "@" };
+    if (pickObj("browserText", "browser_text")) return { label: "browser:text", trigger: "@" };
+    const ua = pickObj("userActivity", "user_activity");
+    if (ua) {
+      return { label: String(ua.branch || "").trim(), trigger: "@" };
+    }
+    const repo = pickObj("repository");
+    if (repo) {
+      const info = isPlainObject(repo.repoInfo) ? repo.repoInfo : (isPlainObject(repo.repo_info) ? repo.repo_info : null);
+      return { label: uriBasename(info && (info.repoName || info.repo_name)), trigger: "@" };
+    }
+    const repoPath = pickObj("repositoryPath", "repository_path");
+    if (repoPath) {
+      const info = isPlainObject(repoPath.repoInfo) ? repoPath.repoInfo : (isPlainObject(repoPath.repo_info) ? repoPath.repo_info : null);
+      return { label: String(repoPath.relativePath || repoPath.relative_path || "").trim() || uriBasename(info && (info.repoName || info.repo_name)), trigger: "@" };
+    }
+    const mcpRes = pickObj("mcpResource", "mcp_resource");
+    if (mcpRes) {
+      const srv = String(mcpRes.serverName || mcpRes.server_name || "").trim();
+      const nm = String(mcpRes.name || "").trim();
+      return { label: [srv, nm].filter(Boolean).join("/"), trigger: "@" };
+    }
+    const mcpPrompt = pickObj("mcpPrompt", "mcp_prompt");
+    if (mcpPrompt) {
+      const srv = String(mcpPrompt.serverName || mcpPrompt.server_name || "").trim();
+      const nm = String(mcpPrompt.name || "").trim();
+      return { label: [srv, nm].filter(Boolean).join(":"), trigger: "@" };
+    }
+    const domEl = pickObj("domElement", "dom_element");
+    if (domEl) {
+      return { label: String(domEl.tagName || domEl.tag_name || "").trim(), trigger: "@" };
+    }
+    if (pickObj("consoleLog", "console_log")) return { label: "console-logs", trigger: "@" };
+    const slash = pickObj("slashCommand", "slash_command");
+    if (slash) {
+      const info = isPlainObject(slash.info) ? slash.info : null;
+      return { label: String((info && info.name) || slash.name || "").trim(), trigger: "/" };
+    }
+    const link = pickObj("link");
+    if (link) {
+      return { label: String(link.title || link.displayLabel || link.display_label || link.url || "").trim(), trigger: "@" };
+    }
+    return { label: "", trigger: "" };
+  }
+
+  function extractContextScopeMentionText(node) {
+    const rawData = node && isPlainObject(node.data) ? node.data.data : null;
+    let parsedScope = null;
+    if (typeof rawData === "string" && rawData.trim()) {
+      try { parsedScope = JSON.parse(rawData); } catch (_) {}
+    } else if (isPlainObject(rawData)) {
+      parsedScope = rawData;
+    }
+
+    const nodeTrigger = typeof node.trigger === "string" ? node.trigger : "";
+    if (parsedScope) {
+      const res = extractContextScopeItemLabel(parsedScope);
+      const cleanLabel = String(res.label || "").replace(/[\r\n]+/g, " ").trim();
+      if (cleanLabel) {
+        const trig = res.trigger || nodeTrigger || "@";
+        if (cleanLabel.startsWith(trig) || cleanLabel.startsWith("@") || cleanLabel.startsWith("/")) {
+          return cleanLabel;
+        }
+        return trig + cleanLabel;
+      }
+    }
+
+    const fallback = String(node.value || node.mentionName || node.mentionText || node.name || "").trim();
+    const norm = fallback.toLowerCase().replace(/^[@/]+/, "");
+    if (!fallback || RAW_MENTION_SENTINELS.has(norm)) {
+      return "";
+    }
+    const trig = nodeTrigger || "@";
+    return fallback.startsWith(trig) ? fallback : (trig + fallback);
   }
 
   function extractNodeText(node) {
     if (!node || typeof node !== "object") return "";
     const t = String(node.type || "");
+    if (t === "ghost-text") return "";
     if (t === "linebreak") return "\n";
     if (t === "tab") return "\t";
+    if (isContextScopeMentionNode(node)) {
+      return extractContextScopeMentionText(node);
+    }
     if (typeof node.text === "string" && !Array.isArray(node.children)) {
       return node.text;
     }
     if (typeof node.trigger === "string") {
       const val = node.value || node.mentionName || node.mentionText || node.name || "";
       if (typeof val === "string" && val) {
+        const norm = val.trim().toLowerCase().replace(/^[@/]+/, "");
+        if (RAW_MENTION_SENTINELS.has(norm)) return "";
         return val.startsWith(node.trigger) ? val : (node.trigger + val);
       }
     }
-    if (typeof node.mentionText === "string" && node.mentionText) return node.mentionText;
-    if (typeof node.mentionName === "string" && node.mentionName) return node.mentionName;
+    if (typeof node.mentionText === "string" && node.mentionText) {
+      if (RAW_MENTION_SENTINELS.has(node.mentionText.trim().toLowerCase().replace(/^[@/]+/, ""))) return "";
+      return node.mentionText;
+    }
+    if (typeof node.mentionName === "string" && node.mentionName) {
+      if (RAW_MENTION_SENTINELS.has(node.mentionName.trim().toLowerCase().replace(/^[@/]+/, ""))) return "";
+      return node.mentionName;
+    }
     if (Array.isArray(node.children)) {
       if (t === "root" || t === "list") {
         return node.children.map(extractNodeText).join("\n");
@@ -1065,6 +1329,7 @@
       try { parsed = JSON.parse(parsed); } catch (_) { return ""; }
     }
     if (!isValidLexicalEditorState(parsed)) return "";
+    if (isLexicalEditorStateEffectivelyEmpty(parsed)) return "";
     const rootChildren = parsed.root.children;
     if (rootChildren.length === 0) return "";
     return rootChildren.map(extractNodeText).join("\n").replace(/\r\n/g, "\n");

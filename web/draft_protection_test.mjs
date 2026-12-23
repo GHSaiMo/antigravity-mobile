@@ -852,3 +852,67 @@ test("iOS and Android queue-edit paths wire restore grace, forcePushRestoredDraf
   assert.ok(androidDrafts.includes("fun isInRestoreGrace("), "Android DraftSyncManager must expose isInRestoreGrace");
   assert.ok(androidVm.includes("draftSyncManager?.isInRestoreGrace(update.localCascadeId) != true"), "Android ChatViewModel must ignore buffered Cleared/Adopted events during restore grace");
 });
+
+test("Issue #217: Web deriveDraftTitle, renderRoamingDraftCardHtml, iOS and Android strip raw @contextScopeItemMention tokens", () => {
+  const { api } = loadDraftsSyncSandbox();
+
+  // 1. MgyDraftsSync.sanitizeDraftTitleLine & deriveDraftTitle
+  assert.equal(api.sanitizeDraftTitleLine("@contextScopeItemMention"), "");
+  assert.equal(api.sanitizeDraftTitleLine("  @contextScopeItemMention   Check login flow "), "Check login flow");
+  assert.equal(api.sanitizeDraftTitleLine("@contextScopeItemMention\nSecond line summary"), "Second line summary");
+  assert.equal(api.sanitizeDraftTitleLine("@contextScopeItemMention@contextScopeItemMention"), "");
+  assert.equal(api.sanitizeDraftTitleLine("user@contextScopeItemMention"), "user@contextScopeItemMention");
+
+  assert.equal(api.deriveDraftTitle("@contextScopeItemMention", [], "@contextScopeItemMention"), "");
+  assert.equal(api.deriveDraftTitle("@contextScopeItemMention Fix bug", [], ""), "Fix bug");
+  assert.equal(
+    api.deriveDraftTitle("@contextScopeItemMention", [{ attachmentId: "0123456789abcdef", kind: "image", filename: "pic.png", mimeType: "image/png" }], ""),
+    "[图片]"
+  );
+
+  // 2. renderRoamingDraftCardHtml in web/js/nav/03-cards-and-list-render.js
+  const navCardSrc = fs.readFileSync(path.join(__dirname, "js/nav/03-cards-and-list-render.js"), "utf8");
+  const start = navCardSrc.indexOf("function renderRoamingDraftCardHtml(");
+  const end = navCardSrc.indexOf("\nfunction ", start + 1);
+  assert.ok(start > 0 && end > start, "expected renderRoamingDraftCardHtml in 03-cards-and-list-render.js");
+  const fnCode = navCardSrc.slice(start, end);
+  const ctx = {
+    window: { MgyDraftsSync: api },
+    t: (s) => (s === "未命名草稿" ? "Untitled Draft" : s),
+    escapeHtml: (s) => String(s ?? ""),
+    formatRelativeTime: () => "just now",
+    getActiveDraftScopeKey: () => "",
+  };
+  vm.runInNewContext(fnCode, ctx, { filename: "renderRoamingDraftCardHtml.js" });
+
+  const htmlLone = ctx.renderRoamingDraftCardHtml({
+    scopeKey: "new:home",
+    text: "@contextScopeItemMention",
+    title: "@contextScopeItemMention",
+    attachments: [],
+    updatedAtMs: Date.now(),
+  });
+  assert.ok(!htmlLone.includes("@contextScopeItemMention"), "lone sentinel must not appear in rendered draft card");
+  assert.ok(htmlLone.includes("Untitled Draft"), "lone sentinel card must fall back to localized untitled draft");
+
+  const htmlMixed = ctx.renderRoamingDraftCardHtml({
+    scopeKey: "new:home",
+    text: "@contextScopeItemMention\nInvestigate crash",
+    title: "@contextScopeItemMention",
+    attachments: [],
+    updatedAtMs: Date.now(),
+  });
+  assert.ok(!htmlMixed.includes("@contextScopeItemMention"), "mixed draft card must strip raw sentinel");
+  assert.ok(htmlMixed.includes("Investigate crash"), "mixed draft card must use next cleaned prompt line");
+
+  // 3. Cross-platform wiring assertions (iOS + Android)
+  const iosConv = fs.readFileSync(path.join(repoRoot, "ios/Multigravity/Models/Conversation.swift"), "utf8");
+  const iosSync = fs.readFileSync(path.join(repoRoot, "ios/Multigravity/Services/RoamingDraftSyncManager+SyncAndMerge.swift"), "utf8");
+  const androidConv = fs.readFileSync(path.join(repoRoot, "android/app/src/main/java/com/antigravity/mobile/data/model/Conversation.kt"), "utf8");
+  const androidSync = fs.readFileSync(path.join(repoRoot, "android/app/src/main/java/com/antigravity/mobile/data/service/DraftSyncManager.kt"), "utf8");
+
+  assert.ok(iosConv.includes("sanitizedDraftTitleLine"), "iOS LocalDraftSession must sanitize draft titles");
+  assert.ok(iosSync.includes("LocalDraftSession.sanitizedDraftTitleLine"), "iOS RoamingDraftSyncManager must sanitize snapshot title");
+  assert.ok(androidConv.includes("sanitizedDraftTitleLine"), "Android LocalDraftSession must sanitize draft titles");
+  assert.ok(androidSync.includes("LocalDraftSession.sanitizedDraftTitleLine"), "Android DraftSyncManager must sanitize snapshot title");
+});

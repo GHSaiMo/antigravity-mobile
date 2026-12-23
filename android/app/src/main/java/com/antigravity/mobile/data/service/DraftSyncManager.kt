@@ -1315,7 +1315,7 @@ class DraftSyncManager(
         val draftSession = if (localId.startsWith("local_draft_")) prefs.getLocalDraftSession(localId) else null
         val wsUri = draftSession?.project?.takeIf { !it.isPureChat }?.uri.orEmpty()
         val wsName = draftSession?.project?.let { if (it.isPureChat) "Chat" else it.name }.orEmpty()
-        val title = text.trim().lines().firstOrNull { it.isNotBlank() }?.trim()?.take(60).orEmpty()
+        val title = LocalDraftSession.sanitizedDraftTitleLine(text).take(60)
 
         // Preserve Desktop Web Lexical richText sidecar whenever canonical textHash still matches.
         val matchingRichText = if (isEmpty) {

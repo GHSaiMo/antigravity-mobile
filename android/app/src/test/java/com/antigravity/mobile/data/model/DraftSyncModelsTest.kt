@@ -68,4 +68,30 @@ class DraftSyncModelsTest {
         assertTrue(DraftSyncHelpers.isWithinRoamingDraftTextLimit("中".repeat(174_762)))
         assertFalse(DraftSyncHelpers.isWithinRoamingDraftTextLimit("中".repeat(174_763)))
     }
+
+    @Test
+    fun localDraftSessionSanitizesRawContextScopeItemMentionFromTitle() {
+        assertEquals("", LocalDraftSession.sanitizedDraftTitleLine("@contextScopeItemMention"))
+        assertEquals("", LocalDraftSession.sanitizedDraftTitleLine("  @contextscopeitemmention  "))
+        assertEquals("Refactor auth", LocalDraftSession.sanitizedDraftTitleLine("@contextScopeItemMention   Refactor auth"))
+        assertEquals("Second line", LocalDraftSession.sanitizedDraftTitleLine("@contextScopeItemMention\nSecond line"))
+        assertEquals("", LocalDraftSession.sanitizedDraftTitleLine("@contextScopeItemMention @contextScopeItemMention"))
+        assertEquals("foo@contextScopeItemMention", LocalDraftSession.sanitizedDraftTitleLine("foo@contextScopeItemMention"))
+
+        val pureChatDraft = LocalDraftSession(
+            id = "local_draft_new_home",
+            project = ProjectItem.PURE_CHAT,
+            draftText = "@contextScopeItemMention"
+        )
+        val item = pureChatDraft.toConversationItem()
+        assertFalse(item.title.contains("contextScopeItemMention", ignoreCase = true))
+        assertTrue(item.title.isNotBlank())
+
+        val mixedDraft = LocalDraftSession(
+            id = "local_draft_new_home",
+            project = ProjectItem.PURE_CHAT,
+            draftText = "@contextScopeItemMention  Inspect network retry"
+        )
+        assertEquals("Inspect network retry", mixedDraft.toConversationItem().title)
+    }
 }

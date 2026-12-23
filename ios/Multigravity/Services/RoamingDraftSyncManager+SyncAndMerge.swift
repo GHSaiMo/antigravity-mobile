@@ -1343,10 +1343,7 @@ extension RoamingDraftSyncManager {
                 workspaceUri = proj.uri
                 workspaceName = proj.name
             }
-            let firstLine = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                .components(separatedBy: .newlines)
-                .first?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let firstLine = LocalDraftSession.sanitizedDraftTitleLine(from: text)
             if !firstLine.isEmpty {
                 title = String(firstLine.prefix(48))
             } else if !workspaceName.isEmpty {
