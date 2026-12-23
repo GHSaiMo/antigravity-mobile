@@ -3673,5 +3673,6 @@
   "内置浏览器实时画面": "Vista en vivo del navegador integrado",
   "在内置浏览器直接接管登录": "Iniciar sesión en el navegador integrado",
   "该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。推荐直接在内置浏览器接管完成登录，或在手机浏览器登录后将回调链接粘贴回此处转发给电脑端。": "Este inicio de sesión usa una URL de callback local en tu equipo (127.0.0.1 / localhost). Inicia sesión directamente desde el navegador integrado, o completa el acceso en el navegador de tu teléfono y pega abajo la URL de callback para reenviarla al equipo.",
-  "该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。请在手机浏览器登录后，将回调链接粘贴回此处转发给电脑端。": "Este inicio de sesión usa una devolución de llamada local (127.0.0.1 / localhost). Completa el acceso en el navegador de tu teléfono y pega la URL de retorno abajo para reenviarla a tu equipo."
+  "该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。请在手机浏览器登录后，将回调链接粘贴回此处转发给电脑端。": "Este inicio de sesión usa una devolución de llamada local (127.0.0.1 / localhost). Completa el acceso en el navegador de tu teléfono y pega la URL de retorno abajo para reenviarla a tu equipo.",
+  "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）。": "Solo redirige puertos localhost permitidos por el túnel E2EE existente."
 }

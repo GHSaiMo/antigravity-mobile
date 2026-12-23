@@ -3568,7 +3568,8 @@
     "已接管内置浏览器控制权": "Kontrol browser bawaan diambil alih",
     "在内置浏览器直接接管登录": "Masuk lewat Browser Bawaan",
     "该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。推荐直接在内置浏览器接管完成登录，或登录后将回调链接粘贴回此处转发给电脑端。": "Login ini menggunakan callback lokal komputer (127.0.0.1 / localhost). Selesaikan login langsung di browser bawaan, atau tempel tautan callback di bawah untuk diteruskan ke komputer.",
-    "该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。请在手机系统浏览器完成登录后，将回调链接粘贴回此处转发给电脑端。": "Login ini menggunakan callback lokal komputer (127.0.0.1 / localhost). Selesaikan login di browser ponsel Anda, lalu tempel tautan callback di bawah untuk diteruskan ke komputer."
+    "该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。请在手机系统浏览器完成登录后，将回调链接粘贴回此处转发给电脑端。": "Login ini menggunakan callback lokal komputer (127.0.0.1 / localhost). Selesaikan login di browser ponsel Anda, lalu tempel tautan callback di bawah untuk diteruskan ke komputer.",
+    "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）。": "Hanya memproksi port dev localhost yang diizinkan melalui terowongan E2EE."
   },
   "rules": [
     [

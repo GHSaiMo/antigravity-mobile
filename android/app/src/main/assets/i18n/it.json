@@ -3673,5 +3673,6 @@
   "内置浏览器实时画面": "Vista live del browser integrato",
   "在内置浏览器直接接管登录": "Accedi nel browser integrato",
   "该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。推荐直接在内置浏览器接管完成登录，或在手机浏览器登录后将回调链接粘贴回此处转发给电脑端。": "Questo accesso utilizza un URL di callback locale sul computer (127.0.0.1 / localhost). Accedi direttamente tramite il browser integrato, oppure completa l'accesso sul browser del telefono e incolla qui sotto l'URL di callback per inoltrarlo al computer.",
-  "该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。请在手机浏览器登录后，将回调链接粘贴回此处转发给电脑端。": "Questo accesso utilizza un callback locale (127.0.0.1 / localhost). Completa l'accesso nel browser del telefono, quindi incolla l'URL di callback qui sotto per inoltrarlo al computer."
+  "该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。请在手机浏览器登录后，将回调链接粘贴回此处转发给电脑端。": "Questo accesso utilizza un callback locale (127.0.0.1 / localhost). Completa l'accesso nel browser del telefono, quindi incolla l'URL di callback qui sotto per inoltrarlo al computer.",
+  "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）。": "Esegue il proxy solo delle porte localhost consentite tramite il tunnel E2EE esistente."
 }

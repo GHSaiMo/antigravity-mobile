@@ -481836,6 +481836,130 @@
           }
         }
       }
+    },
+    "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）。"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يمرّر فقط منافذ localhost المسموح بها عبر نفق E2EE الحالي."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leitet nur freigegebene localhost-Entwicklungsports über den bestehenden E2EE-Tunnel weiter."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proxies allowlisted localhost dev ports over your existing E2EE tunnel."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo redirige puertos localhost permitidos por el túnel E2EE existente."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relaie uniquement les ports localhost autorisés via le tunnel E2EE existant."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מעביר רק יציאות localhost מורשות דרך מנהרת ה-E2EE הקיימת."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hanya memproksi port dev localhost yang diizinkan melalui terowongan E2EE."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esegue il proxy solo delle porte localhost consentite tramite il tunnel E2EE esistente."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "許可された localhost 開発ポートのみを既存の E2EE トンネル経由でプロキシします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "허용된 localhost 개발 포트만 기존 E2EE 터널을 통해 프록시합니다."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hanya memproksi port pembangunan localhost yang dibenarkan melalui terowong E2EE sedia ada."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przekierowuje tylko dozwolone porty deweloperskie localhost przez istniejący tunel E2EE."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faz proxy apenas de portas localhost permitidas pelo túnel E2EE existente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проксирует только разрешённые порты localhost через существующий E2EE-туннель."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "พร็อกซีเฉพาะพอร์ต localhost ที่อนุญาตผ่านอุโมงค์ E2EE เดิม"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yalnızca izinli localhost geliştirme portlarını mevcut E2EE tüneli üzerinden iletir."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проксує лише дозволені порти localhost через наявний E2EE-тунель."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chỉ chuyển tiếp (proxy) các cổng phát triển localhost trong danh sách cho phép qua đường hầm E2EE hiện có."
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "僅代理電腦端白名單 localhost 開發連接埠（經既有 E2EE 通道加密）。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

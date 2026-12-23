@@ -53,7 +53,6 @@ import com.antigravity.mobile.data.service.signOutPluginAuthProvider
 import com.antigravity.mobile.data.service.startMcpOAuthSignIn
 import com.antigravity.mobile.data.service.startPluginAuthSignIn
 import com.antigravity.mobile.data.service.toggleMcpServer
-import com.antigravity.mobile.data.service.fetchBrowserTabs
 import com.antigravity.mobile.data.service.fetchDevPreviewPorts
 import com.antigravity.mobile.data.service.upsertMemory
 import kotlinx.coroutines.delay
@@ -151,11 +150,7 @@ fun McpSkillsSheet(
     var devPreviewPorts by devPreviewPortsState
     val isLoadingDevPreviewPortsState = remember { mutableStateOf(false) }
     var isLoadingDevPreviewPorts by isLoadingDevPreviewPortsState
-    val hostBrowserTabCountState = remember { mutableStateOf(0) }
-    var hostBrowserTabCount by hostBrowserTabCountState
     val manualPreviewPortInputState = remember { mutableStateOf("") }
-    val showHostBrowserDialogState = remember { mutableStateOf(false) }
-    var showHostBrowserDialog by showHostBrowserDialogState
     val installingPluginIds = remember { mutableStateListOf<String>() }
     val managingAutomationNames = remember { mutableStateListOf<String>() }
 
@@ -284,17 +279,12 @@ fun McpSkillsSheet(
                 val pluginsDeferred = async { apiClient.fetchPluginsCatalog() }
                 val automationsDeferred = async { apiClient.fetchAutomationsData() }
                 val memoriesDeferred = async { apiClient.fetchMemories() }
-                val browserCascadeId = rootConversationId?.takeIf { it.isNotBlank() } ?: currentConversationId
-                val browserTabsDeferred = async { apiClient.fetchBrowserTabs(cascadeId = browserCascadeId) }
 
                 var latestTasks = backgroundTasks
                 tasksDeferred.await().onSuccess {
                     latestTasks = it
                     backgroundTasks = it
                     onTasksChanged?.invoke(it)
-                }
-                browserTabsDeferred.await().onSuccess {
-                    hostBrowserTabCount = it.tabs.size
                 }
                 scope.launch {
                     isLoadingDevPreviewPorts = true
@@ -465,17 +455,12 @@ fun McpSkillsSheet(
         onTasksChanged = onTasksChanged,
         onOpenSwarm = onOpenSwarm,
         onOpenSidecarPanel = { launch -> activeSidecarLaunch = launch },
-        onOpenHostBrowser = { showHostBrowserDialog = true },
         refreshDevPreviewAction = {
             scope.launch {
                 isLoadingDevPreviewPorts = true
                 try {
                     val extras = DevPreviewUrlHelper.extractPorts(backgroundTasks.map { "${it.commandLine} ${it.toolSummary.orEmpty()}" })
-                    val portsDef = async { apiClient.fetchDevPreviewPorts(extraPorts = extras, refresh = true) }
-                    val browserCascadeId = rootConversationId?.takeIf { it.isNotBlank() } ?: currentConversationId
-                    val tabsDef = async { apiClient.fetchBrowserTabs(cascadeId = browserCascadeId) }
-                    portsDef.await().onSuccess { devPreviewPorts = it.ports }
-                    tabsDef.await().onSuccess { hostBrowserTabCount = it.tabs.size }
+                    apiClient.fetchDevPreviewPorts(extraPorts = extras, refresh = true).onSuccess { devPreviewPorts = it.ports }
                 } finally {
                     isLoadingDevPreviewPorts = false
                 }
@@ -535,7 +520,6 @@ fun McpSkillsSheet(
         pendingStopAllTasksState = pendingStopAllTasksState,
         devPreviewPortsState = devPreviewPortsState,
         isLoadingDevPreviewPortsState = isLoadingDevPreviewPortsState,
-        hostBrowserTabCountState = hostBrowserTabCountState,
         manualPreviewPortInputState = manualPreviewPortInputState,
     )
 
@@ -766,12 +750,6 @@ fun McpSkillsSheet(
                     cb(snippet)
                 }
             }
-        )
-    }
-    if (showHostBrowserDialog) {
-        BrowserViewerDialog(
-            cascadeId = rootConversationId?.takeIf { it.isNotBlank() } ?: currentConversationId,
-            onDismiss = { showHostBrowserDialog = false }
         )
     }
 }

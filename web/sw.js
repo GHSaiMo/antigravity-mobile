@@ -1,5 +1,5 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v237";
+const CACHE_NAME = "antigravity-mobile-v238";
 const ASSETS = [
   "/index.html",
   "/style.css?v=139",
@@ -13,9 +13,9 @@ const ASSETS = [
   "/js/vendor/katex/fonts/KaTeX_AMS-Regular.woff2",
   "/js/vendor/katex/fonts/KaTeX_Size1-Regular.woff2",
   "/js/vendor/katex/fonts/KaTeX_Size2-Regular.woff2",
-  "/js/boot.js?v=32",
+  "/js/boot.js?v=33",
   "/js/embed_sandbox.html?v=3",
-  "/js/i18n.js?v=75",
+  "/js/i18n.js?v=76",
   "/js/shared/mgy_dialog.js?v=5",
   "/js/shared/text_interactions.js?v=4",
   "/js/shared/browser_alerts.js?v=8",
@@ -48,7 +48,7 @@ const ASSETS = [
   "/js/subagents.js?v=8",
   "/js/swarm.js?v=17",
   "/js/egg.js?v=2",
-  "/js/phase3.js?v=45",
+  "/js/phase3.js?v=46",
   "/js/v233.js?v=34",
   "/js/phase4.js?v=16",
   "/js/push_channels.js?v=8",

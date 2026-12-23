@@ -1087,34 +1087,28 @@ extension McpSkillsSheet {
         }
     }
 
-    func refreshDevPreviewAndBrowserMeta(forceRefresh: Bool) async {
+    func refreshDevPreviewPorts(forceRefresh: Bool) async {
         guard let url = settings.gatewayURL ?? settings.serverURL else { return }
         let extraPorts = DevPreviewURLBuilder.extractPorts(from: backgroundTasks.map { "\($0.commandLine) \($0.toolSummary ?? "")" })
         isLoadingDevPreviewPorts = true
         defer { isLoadingDevPreviewPorts = false }
-        async let portsTask = try? APIClient.shared.fetchDevPreviewPorts(extraPorts: extraPorts, refresh: forceRefresh, baseURL: url)
-        async let tabsTask = try? APIClient.shared.fetchBrowserTabs(cascadeId: effectiveBrowserConversationId, baseURL: url)
-        let (portsRes, tabsRes) = await (portsTask, tabsTask)
-        if let portsRes {
+        if let portsRes = try? await APIClient.shared.fetchDevPreviewPorts(extraPorts: extraPorts, refresh: forceRefresh, baseURL: url) {
             self.devPreviewPorts = portsRes.ports
-        }
-        if let tabsRes {
-            self.hostBrowserTabCount = (tabsRes.tabs ?? []).count
         }
     }
 
     @ViewBuilder
-    var localPreviewAndHostBrowserSection: some View {
+    var localPreviewSection: some View {
         Section(
             header: HStack {
-                Text(String(localized: "本地预览与内置浏览器"))
+                Text(String(localized: "本地预览"))
                 Spacer()
                 if isLoadingDevPreviewPorts {
                     ProgressView()
                         .scaleEffect(0.65)
                 } else {
                     Button {
-                        Task { await refreshDevPreviewAndBrowserMeta(forceRefresh: true) }
+                        Task { await refreshDevPreviewPorts(forceRefresh: true) }
                     } label: {
                         Image(systemName: "arrow.clockwise")
                             .font(.system(size: 11, weight: .semibold))
@@ -1123,7 +1117,7 @@ extension McpSkillsSheet {
                     .buttonStyle(.plain)
                 }
             },
-            footer: Text(String(localized: "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；内置浏览器接管仅支持当前对话中由 Agent 打开的 Antigravity 内置网页（不支持系统 Chrome/Safari）。"))
+            footer: Text(String(localized: "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）。"))
                 .font(.system(size: 11.5))
         ) {
             // 1. Auto-detected live dev ports
@@ -1205,61 +1199,6 @@ extension McpSkillsSheet {
                 .buttonStyle(.plain)
             }
             .padding(.vertical, 1)
-
-            // 3. Host Antigravity browser takeover fallback
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                showHostBrowserSheet = true
-            } label: {
-                HStack(spacing: 11) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color.teal.opacity(0.14))
-                            .frame(width: 32, height: 32)
-                        Image(systemName: "globe")
-                            .font(.system(size: 14.5, weight: .semibold))
-                            .foregroundColor(.teal)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(String(localized: "Antigravity 内置浏览器"))
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundColor(.primary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                            if hostBrowserTabCount > 0 {
-                                Text(String(localized: "\(hostBrowserTabCount) 个活跃标签", locale: AppUILanguage.westernDigitLocale))
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                    .foregroundColor(.teal)
-                                    .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1.5)
-                                    .background(Color.teal.opacity(0.14))
-                                    .clipShape(Capsule())
-                            }
-                        }
-                        Text(String(localized: "接管当前对话中 Agent 打开的内置浏览器"))
-                            .font(.system(size: 11.5))
-                            .foregroundColor(.secondary)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 4)
-                    Text(String(localized: "接管"))
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .layoutPriority(1)
-                    Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(.secondary.opacity(0.65))
-                }
-                .padding(.vertical, 2)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
         }
     }
 
@@ -1278,7 +1217,7 @@ extension McpSkillsSheet {
     var backgroundTasksSection: some View {
         let list = filteredBackgroundTasks
         if searchText.isEmpty {
-            localPreviewAndHostBrowserSection
+            localPreviewSection
         }
         if isLoading && backgroundTasks.isEmpty {
             Section {

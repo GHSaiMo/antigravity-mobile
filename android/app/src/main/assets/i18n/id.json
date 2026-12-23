@@ -3673,5 +3673,6 @@
   "内置浏览器实时画面": "Tampilan Langsung Browser Bawaan",
   "在内置浏览器直接接管登录": "Masuk lewat Browser Bawaan",
   "该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。推荐直接在内置浏览器接管完成登录，或在手机浏览器登录后将回调链接粘贴回此处转发给电脑端。": "Proses masuk ini memakai URL callback lokal di komputer Anda (127.0.0.1 / localhost). Disarankan masuk langsung lewat browser bawaan, atau selesaikan masuk di browser ponsel lalu tempel tautan callback di bawah untuk meneruskannya ke komputer.",
-  "该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。请在手机浏览器登录后，将回调链接粘贴回此处转发给电脑端。": "Login ini menggunakan callback lokal komputer (127.0.0.1 / localhost). Selesaikan login di browser ponsel Anda, lalu tempel tautan callback di bawah untuk diteruskan ke komputer."
+  "该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。请在手机浏览器登录后，将回调链接粘贴回此处转发给电脑端。": "Login ini menggunakan callback lokal komputer (127.0.0.1 / localhost). Selesaikan login di browser ponsel Anda, lalu tempel tautan callback di bawah untuk diteruskan ke komputer.",
+  "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）。": "Hanya memproksi port dev localhost yang diizinkan melalui terowongan E2EE."
 }

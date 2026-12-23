@@ -28,10 +28,8 @@ public struct McpSkillsSheet: View {
     @State var viewingSkill: SkillInfo? = nil
     @State var activeSidecarLaunch: SidecarPanelLaunch? = nil
     @State var activeDevPreviewLaunch: DevPreviewLaunch? = nil
-    @State var showHostBrowserSheet: Bool = false
     @State var devPreviewPorts: [DevPreviewPortInfo] = []
     @State var isLoadingDevPreviewPorts: Bool = false
-    @State var hostBrowserTabCount: Int = 0
     @State var manualPreviewPortInput: String = ""
     @State var installingPluginIds: Set<String> = []
     @State var managingAutomationNames: Set<String> = []
@@ -214,7 +212,7 @@ public struct McpSkillsSheet: View {
                     if newTab == .plugins && !hasLoadedMarketplace && !isLoadingMarketplace {
                         Task { await loadMarketplace(query: searchText) }
                     } else if newTab == .tasks {
-                        Task { await refreshDevPreviewAndBrowserMeta(forceRefresh: false) }
+                        Task { await refreshDevPreviewPorts(forceRefresh: false) }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -297,11 +295,6 @@ public struct McpSkillsSheet: View {
                         }
                     }
                 )
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
-            }
-            .sheet(isPresented: $showHostBrowserSheet) {
-                BrowserViewerSheet(cascadeId: effectiveBrowserConversationId)
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             }
@@ -530,18 +523,14 @@ public struct McpSkillsSheet: View {
         async let fetchPlugins = try? APIClient.shared.fetchPlugins(baseURL: url)
         async let fetchAutomations = try? APIClient.shared.fetchAutomations(baseURL: url)
         async let fetchMemories = try? APIClient.shared.fetchMemories(baseURL: url)
-        async let fetchBrowserTabs = try? APIClient.shared.fetchBrowserTabs(cascadeId: currentConversationId, baseURL: url)
         
-        let (tasksResult, mcpResult, skillsResult, pluginsResult, automationsResult, memoriesResult, browserTabsResult) = await (fetchTasks, fetchMcp, fetchSkills, fetchPlugins, fetchAutomations, fetchMemories, fetchBrowserTabs)
+        let (tasksResult, mcpResult, skillsResult, pluginsResult, automationsResult, memoriesResult) = await (fetchTasks, fetchMcp, fetchSkills, fetchPlugins, fetchAutomations, fetchMemories)
         
         if let tasksResult {
             self.backgroundTasks = tasksResult
             self.onTasksChanged?(tasksResult)
         }
-        if let browserTabsResult {
-            self.hostBrowserTabCount = (browserTabsResult.tabs ?? []).count
-        }
-        Task { await refreshDevPreviewAndBrowserMeta(forceRefresh: true) }
+        Task { await refreshDevPreviewPorts(forceRefresh: true) }
         if let mcpResult {
             self.mcpServers = mcpResult
             CacheManager.shared.saveMcpServers(mcpResult)

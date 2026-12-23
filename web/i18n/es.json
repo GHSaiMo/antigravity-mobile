@@ -3568,7 +3568,8 @@
     "已接管内置浏览器控制权": "Control del navegador integrado adquirido",
     "在内置浏览器直接接管登录": "Iniciar sesión en el navegador integrado",
     "该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。推荐直接在内置浏览器接管完成登录，或登录后将回调链接粘贴回此处转发给电脑端。": "Este inicio de sesión usa una devolución de llamada local (127.0.0.1 / localhost). Completa el acceso en el navegador integrado o pega la URL de retorno abajo para reenviarla a tu equipo.",
-    "该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。请在手机系统浏览器完成登录后，将回调链接粘贴回此处转发给电脑端。": "Este inicio de sesión usa una devolución de llamada local (127.0.0.1 / localhost). Completa el acceso en el navegador de tu teléfono y pega la URL de retorno abajo para reenviarla a tu equipo."
+    "该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。请在手机系统浏览器完成登录后，将回调链接粘贴回此处转发给电脑端。": "Este inicio de sesión usa una devolución de llamada local (127.0.0.1 / localhost). Completa el acceso en el navegador de tu teléfono y pega la URL de retorno abajo para reenviarla a tu equipo.",
+    "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）。": "Solo redirige puertos localhost permitidos por el túnel E2EE existente."
   },
   "rules": [
     [

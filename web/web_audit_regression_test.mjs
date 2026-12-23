@@ -2710,7 +2710,9 @@ test("AUDIT-WEB-L10N-RTL-2026: Dev Preview height, CI RTL/sys-dark/lang-switch, 
   // 6. BrowserViewer OAuth cascadeId guard, multi-tab wrap, RTL dir=auto, aligned builtin browser copy
   assert.ok(phase4Src.includes('canUseBuiltinBrowser'), "openOAuthHybrid must gate built-in browser takeover on active cascadeId");
   assert.ok(phase4Src.includes('id="p4-bv-tabs" class="p4-bv-tabs hidden" dir="auto"'), "BrowserViewer tabs select must declare dir=auto");
-  assert.ok(!phase3Src.includes('本地预览与宿主机浏览器'), "Tasks header must use aligned builtin browser copy");
+  assert.ok(!phase3Src.includes('本地预览与宿主机浏览器'), "Tasks header must not use legacy host browser copy");
+  assert.ok(!phase3Src.includes('本地预览与内置浏览器'), "Tasks header must only show local preview");
+  assert.ok(!phase3Src.includes('btn-host-browser-takeover') && !phase3Src.includes('Antigravity 内置浏览器'), "Tasks tab must not render built-in browser entry");
   assert.ok(!tiSrc.includes('在宿主机浏览器中接管查看'), "Link popover must use aligned builtin browser copy");
   assert.match(styleCss, /\.p4-bv-actions\s+\.p3-mini-btn\s*\{[^}]*white-space:\s*nowrap;/s);
 

@@ -3568,7 +3568,8 @@
     "已接管内置浏览器控制权": "Đã tiếp quản quyền điều khiển trình duyệt tích hợp",
     "在内置浏览器直接接管登录": "Đăng nhập qua trình duyệt tích hợp",
     "该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。推荐直接在内置浏览器接管完成登录，或登录后将回调链接粘贴回此处转发给电脑端。": "Xác thực này dùng địa chỉ gọi lại cục bộ trên máy tính (127.0.0.1 / localhost). Khuyên dùng trình duyệt tích hợp để đăng nhập trực tiếp, hoặc dán liên kết gọi lại vào đây để chuyển về máy tính.",
-    "该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。请在手机系统浏览器完成登录后，将回调链接粘贴回此处转发给电脑端。": "Xác thực này dùng địa chỉ gọi lại cục bộ trên máy tính (127.0.0.1 / localhost). Hãy hoàn tất đăng nhập trên trình duyệt điện thoại rồi dán liên kết gọi lại vào đây để chuyển về máy tính."
+    "该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。请在手机系统浏览器完成登录后，将回调链接粘贴回此处转发给电脑端。": "Xác thực này dùng địa chỉ gọi lại cục bộ trên máy tính (127.0.0.1 / localhost). Hãy hoàn tất đăng nhập trên trình duyệt điện thoại rồi dán liên kết gọi lại vào đây để chuyển về máy tính.",
+    "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）。": "Chỉ chuyển tiếp (proxy) các cổng phát triển localhost trong danh sách cho phép qua đường hầm E2EE hiện có."
   },
   "rules": [
     [

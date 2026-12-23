@@ -1632,20 +1632,14 @@
 
         if (this.toolsTab === "tasks") {
           const tr = (s) => (typeof t === "function" ? t(s) : s);
-          const rawCid = typeof activeCascadeId === "string" ? activeCascadeId.trim() : "";
-          const browserCid = rawCid && !/^(?:local_draft_|draft_)/i.test(rawCid) ? rawCid : "";
-          const browserTabsUrl = browserCid ? `/gateway/browser/tabs?cascadeId=${encodeURIComponent(browserCid)}` : "/gateway/browser/tabs";
-          const [bgRes, termRes, browserTabsRes] = await Promise.all([
+          const [bgRes, termRes] = await Promise.all([
             fetch("/gateway/tasks/background").catch(() => null),
             fetch("/gateway/terminals").catch(() => null),
-            fetch(browserTabsUrl).catch(() => null),
           ]);
           const bgData = bgRes ? await bgRes.json().catch(() => ({})) : {};
           const termData = termRes ? await termRes.json().catch(() => ({})) : {};
-          const browserTabsData = browserTabsRes ? await browserTabsRes.json().catch(() => ({})) : {};
           const bgTasks = Array.isArray(bgData.tasks) ? bgData.tasks : [];
           this.terminals = Array.isArray(termData.terminals) ? termData.terminals : [];
-          const hostBrowserTabs = Array.isArray(browserTabsData.tabs) ? browserTabsData.tabs : [];
 
           const extraPorts = typeof this.extractDevPortsFromTexts === "function"
             ? this.extractDevPortsFromTexts(bgTasks.map((tk) => `${tk.commandLine || ""} ${tk.title || ""}`))
@@ -1659,7 +1653,7 @@
 
           body.innerHTML = `
             <div class="p3-section-header">
-              <span>${escapeHtml(tr("本地预览与内置浏览器"))}</span>
+              <span>${escapeHtml(tr("本地预览"))}</span>
               <button type="button" class="p3-mini-btn" id="btn-devprev-refresh">${escapeHtml(tr("刷新"))}</button>
             </div>
             <div class="p3-list">
@@ -1679,20 +1673,8 @@
                 <input type="text" inputmode="numeric" id="p3-devprev-port-input" class="p3-input monospaced" placeholder="${escapeHtml(tr("输入本地端口，如 3000 / 5173"))}" style="flex:1;min-width:0;" />
                 <button type="button" id="btn-devprev-port-open" class="p3-mini-btn primary">${escapeHtml(tr("打开"))}</button>
               </div>
-              <div class="p3-row">
-                <div class="p3-row-main">
-                  <div class="p3-row-title" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                    <span>${escapeHtml(tr("Antigravity 内置浏览器"))}</span>
-                    ${hostBrowserTabs.length > 0 ? `<span class="p3-badge ok">${escapeHtml(String(hostBrowserTabs.length))} ${escapeHtml(tr("个活跃标签"))}</span>` : ""}
-                  </div>
-                  <div class="p3-row-sub">${escapeHtml(tr("接管当前对话中 Agent 打开的内置浏览器"))}</div>
-                </div>
-                <div class="p3-row-actions">
-                  <button type="button" id="btn-host-browser-takeover" class="p3-mini-btn">${escapeHtml(tr("接管"))}</button>
-                </div>
-              </div>
             </div>
-            <div class="p3-row-sub" style="margin:6px 2px 14px;opacity:0.8;">${escapeHtml(tr("仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；内置浏览器接管仅支持当前对话中由 Agent 打开的 Antigravity 内置网页（不支持系统 Chrome/Safari）。"))}</div>
+            <div class="p3-row-sub" style="margin:6px 2px 14px;opacity:0.8;">${escapeHtml(tr("仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）。"))}</div>
             <div class="p3-section-header">
               <span>${escapeHtml(tr("交互式终端"))} (${this.terminals.length})</span>
               <button type="button" class="p3-mini-btn primary" id="btn-term-create">+ ${escapeHtml(tr("新建终端"))}</button>
@@ -1772,13 +1754,6 @@
               e.preventDefault();
               submitManualPort();
             }
-          });
-          document.getElementById("btn-host-browser-takeover")?.addEventListener("click", async () => {
-            this.closeToolsBoard();
-            if (!window.Phase4?.openBrowserViewer && typeof window.ensureLazyFeature === "function") {
-              await window.ensureLazyFeature("phase4");
-            }
-            window.Phase4?.openBrowserViewer?.({ cascadeId: browserCid });
           });
 
           document.getElementById("btn-term-create")?.addEventListener("click", async () => {

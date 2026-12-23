@@ -85,7 +85,6 @@ internal class McpSkillsSheetHost(
     val onTasksChanged: ((List<GlobalBackgroundTaskItem>) -> Unit)?,
     val onOpenSwarm: (() -> Unit)?,
     val onOpenSidecarPanel: ((SidecarPanelLaunch) -> Unit)?,
-    val onOpenHostBrowser: (() -> Unit)? = null,
     val refreshDevPreviewAction: (() -> Unit)? = null,
     val onCreateAutomationWithPrompt: (() -> Unit)?,
     val loadDataAction: () -> Unit,
@@ -141,7 +140,6 @@ internal class McpSkillsSheetHost(
     pendingStopAllTasksState: MutableState<List<GlobalBackgroundTaskItem>?>,
     devPreviewPortsState: MutableState<List<DevPreviewPortInfo>> = mutableStateOf(emptyList()),
     isLoadingDevPreviewPortsState: MutableState<Boolean> = mutableStateOf(false),
-    hostBrowserTabCountState: MutableState<Int> = mutableStateOf(0),
     manualPreviewPortInputState: MutableState<String> = mutableStateOf(""),
 ) {
     var selectedTab: McpSkillsTab by selectedTabState
@@ -187,7 +185,6 @@ internal class McpSkillsSheetHost(
     var pendingStopAllTasks: List<GlobalBackgroundTaskItem>? by pendingStopAllTasksState
     var devPreviewPorts: List<DevPreviewPortInfo> by devPreviewPortsState
     var isLoadingDevPreviewPorts: Boolean by isLoadingDevPreviewPortsState
-    var hostBrowserTabCount: Int by hostBrowserTabCountState
     var manualPreviewPortInput: String by manualPreviewPortInputState
 
     fun loadData() = loadDataAction()
@@ -1382,7 +1379,7 @@ internal fun BoxScope.McpSkillsTasksTabContent(host: McpSkillsSheetHost) = with(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "本地预览与内置浏览器".loc,
+                                text = "本地预览".loc,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.textMuted,
@@ -1564,92 +1561,10 @@ internal fun BoxScope.McpSkillsTasksTabContent(host: McpSkillsSheetHost) = with(
                                     )
                                 }
                             }
-
-                            HorizontalDivider(thickness = 0.5.dp, color = colors.separator.copy(alpha = 0.5f))
-
-                            // 3. Host Antigravity browser takeover fallback
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        haptic.light()
-                                        onOpenHostBrowser?.invoke()
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(Color(0xFF14B8A6).copy(alpha = 0.14f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Public,
-                                        contentDescription = null,
-                                        tint = Color(0xFF14B8A6),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            text = "Antigravity 内置浏览器".loc,
-                                            color = colors.textPrimary,
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
-                                        )
-                                        if (hostBrowserTabCount > 0) {
-                                            Text(
-                                                text = "%d 个活跃标签".loc(hostBrowserTabCount),
-                                                color = Color(0xFF14B8A6),
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(99.dp))
-                                                    .background(Color(0xFF14B8A6).copy(alpha = 0.14f))
-                                                    .padding(horizontal = 6.dp, vertical = 1.5.dp)
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = "接管当前对话中 Agent 打开的内置浏览器".loc,
-                                        color = colors.textSecondary,
-                                        fontSize = 11.5.sp,
-                                        lineHeight = 15.sp,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Text(
-                                    text = "接管".loc,
-                                    color = colors.textSecondary,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.NavigateNext,
-                                    contentDescription = null,
-                                    tint = colors.textMuted,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
                         }
 
                         Text(
-                            text = "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）；内置浏览器接管仅支持当前对话中由 Agent 打开的 Antigravity 内置网页（不支持系统 Chrome/Safari）。".loc,
+                            text = "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）。".loc,
                             color = colors.textMuted,
                             fontSize = 11.sp,
                             lineHeight = 15.sp,
