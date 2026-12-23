@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="color-scheme" content="light dark" />
   <link rel="manifest" href="/manifest-en.json" />
-  <script src="/js/boot.js?v=31"></script>
+  <script src="/js/boot.js?v=32"></script>
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f172a" />
   <meta name="theme-color" id="meta-theme-color" content="#0f172a" />
@@ -16,7 +16,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
-  <link rel="stylesheet" href="/style.css?v=138" />
+  <link rel="stylesheet" href="/style.css?v=139" />
   <link rel="stylesheet" href="/js/vendor/katex/katex.min.css?v=1" data-mgy-katex-css="1" />
 </head>
 <body>
@@ -1384,7 +1384,7 @@
                   <span class="compact-subdesc">上下文达阈值或闲置缓存冷却后自动提醒或压缩，共享下方项目范围</span>
                 </div>
                 <select id="settings-ai-auto-compact-mode" class="ai-engine-select" aria-labelledby="settings-ai-auto-compact-mode-label">
-                  <option value="off">关闭</option>
+                  <option value="off">已关闭</option>
                   <option value="notify">仅推送提醒</option>
                   <option value="auto">自动压缩</option>
                 </select>
@@ -1422,6 +1422,7 @@
                       <option value="150000">150K</option>
                       <option value="200000">200K</option>
                       <option value="300000">300K</option>
+                      <option value="350000">350K</option>
                       <option value="400000">400K</option>
                       <option value="500000">500K</option>
                     </select>
@@ -2675,9 +2676,9 @@
     </form>
   </dialog>
 
-  <script defer src="/js/i18n.js?v=74"></script>
+  <script defer src="/js/i18n.js?v=75"></script>
   <script defer src="/js/shared/mgy_dialog.js?v=5"></script>
-  <script defer src="/js/shared/text_interactions.js?v=3"></script>
+  <script defer src="/js/shared/text_interactions.js?v=4"></script>
   <script defer src="/js/shared/browser_alerts.js?v=8"></script>
   <script defer src="/js/shared/events_bus.js?v=1"></script>
   <script defer src="/js/shared/turn_outline.js?v=8"></script>
@@ -2688,24 +2689,24 @@
   <script defer src="/js/shared/drafts_sync.js?v=7"></script>
   <script defer src="/js/e2ee.js?v=19"></script>
   <script defer src="/js/error_diagnostics.js?v=15"></script>
-  <script defer src="/js/core.js?v=81"></script>
+  <script defer src="/js/core.js?v=82"></script>
   <script defer src="/js/nav.js?v=100"></script>
   <script defer src="/js/wechat_archive.js?v=4"></script>
-  <script defer src="/js/chat.js?v=91"></script>
+  <script defer src="/js/chat.js?v=92"></script>
   <script defer src="/js/actions.js?v=73"></script>
   <script defer src="/js/vendor/katex/katex.min.js?v=1"></script>
   <script defer src="/js/vendor/katex/mhchem.min.js?v=1"></script>
   <script defer src="/js/media.js?v=64"></script>
   <script defer src="/js/msgmenu.js?v=17"></script>
-  <script defer src="/js/slash.js?v=11"></script>
+  <script defer src="/js/slash.js?v=12"></script>
   <script defer src="/js/models.js?v=11"></script>
   <script defer src="/js/subagents.js?v=8"></script>
   <script defer src="/js/swarm.js?v=17"></script>
-  <script defer src="/js/phase3.js?v=44"></script>
+  <script defer src="/js/phase3.js?v=45"></script>
   <script defer src="/js/v233.js?v=34"></script>
   <script defer src="/js/push_channels.js?v=8"></script>
   <script defer src="/js/guest_share_host.js?v=4"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=108"></script>
+  <script defer src="/js/init.js?v=109"></script>
 </body>
 </html>

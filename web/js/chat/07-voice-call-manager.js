@@ -946,7 +946,7 @@ const WebVoiceCallManager = {
     try {
       this.setupAudioContext();
     } catch (_) {
-      showToast("无法初始化音频设备");
+      showToast(typeof t === "function" ? t("无法初始化音频设备") : "无法初始化音频设备");
       this.endCall();
       return;
     }

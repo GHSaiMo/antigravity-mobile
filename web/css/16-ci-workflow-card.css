@@ -17,7 +17,7 @@
 }
 
 .message-row.has-ci-inline.user:not(.has-time-stage) {
-  padding-left: 0;
+  padding-inline-start: 0;
 }
 
 .message-row.has-ci-menu-open {
@@ -139,11 +139,15 @@ body.dark-mode .ci-card {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 .ci-branch-name {
   flex: 0 0 auto;
   white-space: nowrap;
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 .ci-jobs-count-pill {
@@ -155,6 +159,8 @@ body.dark-mode .ci-card {
   border-radius: 999px;
   background: rgba(100, 116, 139, 0.12);
   color: var(--ios-secondary-label, #64748b);
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 .ci-gear-wrap {
@@ -185,7 +191,7 @@ body.dark-mode .ci-card {
 .ci-gear-menu {
   position: absolute;
   top: 32px;
-  right: 0;
+  inset-inline-end: 0;
   z-index: 40;
   min-width: 210px;
   background: var(--ios-card-bg, #ffffff);
@@ -219,7 +225,7 @@ body.dark-mode .ci-gear-menu {
   background: transparent;
   color: var(--ios-label, #0f172a);
   font-size: 13px;
-  text-align: left;
+  text-align: start;
   padding: 7px 10px;
   border-radius: 8px;
   cursor: pointer;
@@ -317,6 +323,11 @@ body.dark-mode .ci-segment { background: rgba(255, 255, 255, 0.14); }
 .ci-status-text-failure { color: #dc2626; font-weight: 500; }
 [data-theme="dark"] .ci-status-text-success, body.dark-mode .ci-status-text-success { color: #22c55e; }
 [data-theme="dark"] .ci-status-text-failure, body.dark-mode .ci-status-text-failure { color: #ef4444; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ci-status-text-success { color: #22c55e; }
+  :root:not([data-theme="light"]) .ci-status-text-failure { color: #ef4444; }
+}
 
 .ci-expand-btn {
   flex: 0 0 auto;
@@ -453,6 +464,12 @@ body.dark-mode .ci-step-row.is-failure .ci-step-name {
   color: #ef4444;
 }
 
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ci-step-row.is-failure .ci-step-name {
+    color: #ef4444;
+  }
+}
+
 .ci-step-row.is-queued .ci-step-name {
   opacity: 0.65;
 }
@@ -462,6 +479,8 @@ body.dark-mode .ci-step-row.is-failure .ci-step-name {
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
   color: var(--ios-secondary-label, #64748b);
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 .ci-step-row.is-running .ci-step-dur {
@@ -563,7 +582,27 @@ body.dark-mode .ci-cta-btn.is-failed {
   color: #f87171;
 }
 
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ci-cta-btn.is-failed {
+    background: rgba(239, 68, 68, 0.18);
+    color: #f87171;
+  }
+}
+
 .ci-cta-btn.is-completed {
   background: rgba(100, 116, 139, 0.12);
   color: var(--ios-label, #0f172a);
+}
+
+[data-theme="dark"] .ci-cta-btn.is-completed,
+body.dark-mode .ci-cta-btn.is-completed {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--ios-label, #f5f5f7);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ci-cta-btn.is-completed {
+    background: rgba(255, 255, 255, 0.12);
+    color: var(--ios-label, #f5f5f7);
+  }
 }

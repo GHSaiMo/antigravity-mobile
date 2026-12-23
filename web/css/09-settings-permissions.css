@@ -981,6 +981,10 @@
   color: #6366f1;
   background: rgba(99, 102, 241, 0.16);
 }
+.ios-sheet-card.p3-sidecar-card {
+  height: 88vh;
+  height: 88dvh;
+}
 .p3-sidecar-frame-wrap {
   position: relative;
   flex: 1;
@@ -1074,7 +1078,7 @@
   text-overflow: ellipsis;
 }
 .p3-el-picker-clear {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .p3-el-picker-selector {
   font-size: 11px;

@@ -325,8 +325,9 @@ test("SW-01: sw.js calls event.waitUntil synchronously on SWR, validates precach
   const swSrc = readWeb("sw.js");
   const listeners = new Map();
   const cacheMap = new Map();
+  const bootAsset = (swSrc.match(/\/js\/boot\.js\?v=\d+/) || [])[0] || "/js/boot.js?v=32";
   const priorCacheMap = new Map([
-    ["/js/boot.js?v=31", new Response("poisoned", { status: 200, headers: { "Set-Cookie": "sid=bad" } })],
+    [bootAsset, new Response("poisoned", { status: 200, headers: { "Set-Cookie": "sid=bad" } })],
   ]);
 
   const makeCache = (backing) => ({
@@ -416,7 +417,7 @@ test("SW-01: sw.js calls event.waitUntil synchronously on SWR, validates precach
   let installP = null;
   listeners.get("install")({ waitUntil: (p) => { installP = p; } });
   await installP;
-  assert.equal(cacheMap.has("/js/boot.js?v=31"), false, "precache must reject Set-Cookie prior entry and no-store network response");
+  assert.equal(cacheMap.has(bootAsset), false, "precache must reject Set-Cookie prior entry and no-store network response");
 
   // 3. fetchViaRelayE2EE with invalid (non-32-byte) key fails cleanly with 401 e2ee_key_invalid (no unhandled rejection)
   vm.runInContext(`swCredsLoaded = true; swCredsCache = { deviceId: "d1", keyB64: "AAAA", bearer: "tok" };`, sandbox);

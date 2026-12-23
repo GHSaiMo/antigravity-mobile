@@ -1543,6 +1543,7 @@ html[dir="rtl"] #input-pairing-code::placeholder,
 html[dir="rtl"] #settings-ai-stt-lang-input::placeholder,
 html[dir="rtl"] #settings-ai-stt-prompt-input::placeholder,
 html[dir="rtl"] #settings-ai-stt-refine-prompt-input::placeholder,
+html[dir="rtl"] #settings-ai-app-id::placeholder,
 html[dir="rtl"] #settings-ai-api-key::placeholder,
 html[dir="rtl"] #settings-ai-stt-api-key::placeholder,
 html[dir="rtl"] #settings-ai-stt-refine-api-key::placeholder {

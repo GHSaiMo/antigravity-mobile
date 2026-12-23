@@ -2661,3 +2661,79 @@ test("E2EE decrypt rate-limit respects Retry-After cooldown across RPC + WS and 
   assert.equal(storage.has("agy_e2ee_device_id"), false, "1008 e2ee_open_decrypt_failed must clear stale stored creds");
   assert.equal(wsFresh.readyState, MockNativeWS.CLOSED);
 });
+
+test("AUDIT-WEB-L10N-RTL-2026: Dev Preview height, CI RTL/sys-dark/lang-switch, Auto-Compact, Quote split, Share theme, BrowserViewer OAuth & SW cache invariants", () => {
+  const indexHtml = readWeb("index.html");
+  const shareHtml = readWeb("share.html");
+  const swSrc = readWeb("sw.js");
+  const bootSrc = readWeb("js", "boot.js");
+  const i18nSrc = readWeb("js", "i18n.js");
+  const coreSrc = readWeb("js", "core.js");
+  const chatSrc = readWeb("js", "chat.js");
+  const slashSrc = readWeb("js", "slash.js");
+  const tiSrc = readWeb("js", "shared", "text_interactions.js");
+  const phase3Src = readWeb("js", "phase3.js");
+  const phase4Src = readWeb("js", "phase4.js");
+  const initSrc = readWeb("js", "init.js");
+  const workflowsSrc = readWeb("js", "workflows.js");
+  const styleCss = readWeb("style.css");
+
+  // 1. Dev Preview sheet explicit height & RTL logical margin
+  assert.match(styleCss, /\.ios-sheet-card\.p3-sidecar-card\s*\{[^}]*height:\s*88dvh;/s);
+  assert.match(styleCss, /\.p3-el-picker-clear\s*\{[^}]*margin-inline-start:\s*auto;/s);
+
+  // 2. CI Card RTL logical positioning + System-Dark failed/completed CTA + live language switch + localized step duration
+  assert.match(styleCss, /\.ci-gear-menu\s*\{[^}]*inset-inline-end:\s*0;/s);
+  assert.match(styleCss, /\.ci-gear-menu-item\s*\{[^}]*text-align:\s*start;/s);
+  assert.ok(styleCss.includes(':root:not([data-theme="light"]) .ci-cta-btn.is-failed'), "CI failed CTA must adapt in system-dark");
+  assert.ok(styleCss.includes(':root:not([data-theme="light"]) .ci-status-text-failure'), "CI failure status text must adapt in system-dark");
+  assert.ok(styleCss.includes(':root:not([data-theme="light"]) .ci-step-row.is-failure .ci-step-name'), "CI failed step name must adapt in system-dark");
+  assert.ok(chatSrc.includes('window.addEventListener("mgy:languagechange"'), "CI card must subscribe to mgy:languagechange");
+  assert.ok(!chatSrc.includes('return `${m}m ${rem}s`;'), "CI step duration must not hardcode English m/s suffixes");
+  assert.ok(chatSrc.includes('"1 行 · {chars} 字"'), "Long user prompt meta must handle singular 1-line label");
+
+  // 3. Auto-Compact Off label + 350K option + Quiet Hours LTR time input + Youdao RTL placeholder
+  assert.ok(indexHtml.includes('<option value="off">已关闭</option>'), "Auto-Compact off option must use 已关闭");
+  assert.ok(indexHtml.includes('<option value="350000">350K</option>'), "Auto-Compact custom tokens must include 350K");
+  assert.match(styleCss, /\.ios-cell input\[type="time"\]\.ai-engine-select\s*\{[^}]*direction:\s*ltr;/s);
+  assert.ok(styleCss.includes('html[dir="rtl"] #settings-ai-app-id::placeholder'), "Youdao AppKey placeholder must have RTL override");
+
+  // 4. Quote vs Mention split + Dev Preview localized Element Picker quote
+  assert.ok(tiSrc.includes('_t("引用回复")'), "text_interactions quote button must use 引用回复");
+  assert.ok(slashSrc.includes('tr("引用回复")'), "slash quote header must use 引用回复");
+  assert.ok(phase3Src.includes('_t("[网页元素]")') && phase3Src.includes('_t("元素:")') && phase3Src.includes('_t("样式:")'));
+
+  // 5. Share page explicit data-theme light/dark support
+  assert.ok(shareHtml.includes(':root[data-theme="light"]'), "share.html must honor explicit data-theme=light");
+  assert.ok(shareHtml.includes(':root:not([data-theme="dark"])'), "share.html prefers-color-scheme light must respect data-theme=dark");
+
+  // 6. BrowserViewer OAuth cascadeId guard, multi-tab wrap, RTL dir=auto, aligned builtin browser copy
+  assert.ok(phase4Src.includes('canUseBuiltinBrowser'), "openOAuthHybrid must gate built-in browser takeover on active cascadeId");
+  assert.ok(phase4Src.includes('id="p4-bv-tabs" class="p4-bv-tabs hidden" dir="auto"'), "BrowserViewer tabs select must declare dir=auto");
+  assert.ok(!phase3Src.includes('本地预览与宿主机浏览器'), "Tasks header must use aligned builtin browser copy");
+  assert.ok(!tiSrc.includes('在宿主机浏览器中接管查看'), "Link popover must use aligned builtin browser copy");
+  assert.match(styleCss, /\.p4-bv-actions\s+\.p3-mini-btn\s*\{[^}]*white-space:\s*nowrap;/s);
+
+  // 7. zh-Hant typo & RTL arrow fix + voice audio toast + workflows slate backward compat
+  assert.ok(!initSrc.includes("宿主持閘道"), "zh-Hant gateway typo must be fixed");
+  assert.ok(initSrc.includes("تهيئة المحرك الرئيسي لمساعد AI ←"), "Arabic arrow must point left");
+  assert.ok(initSrc.includes("הגדרת המנוע הראשי של עוזר AI ←"), "Hebrew arrow must point left");
+  assert.ok(chatSrc.includes('t("无法初始化音频设备")'), "voice audio error toast must be localized");
+  assert.ok(!workflowsSrc.includes('label: "紫色"'), "workflows catalog must replace 紫色 label");
+  assert.ok(workflowsSrc.includes('colorKey === "purple" ? "slate" : colorKey'), "workflows must preserve purple backward compatibility");
+
+  // 8. SW cache & PACK_VERSION bump parity
+  const swCacheVer = Number((swSrc.match(/const CACHE_NAME = "antigravity-mobile-v(\d+)";/) || [])[1] || 0);
+  assert.ok(swCacheVer >= 237, `expected SW CACHE_NAME >= v237, got v${swCacheVer}`);
+  const packVer = (i18nSrc.match(/const PACK_VERSION = "(\d+)";/) || [])[1];
+  assert.ok(Number(packVer) >= 34, `expected PACK_VERSION >= 34, got ${packVer}`);
+  assert.ok(bootSrc.includes(`.json?v=${packVer}"`), "boot.js preload version must match PACK_VERSION");
+  for (const assetPath of ["/style.css", "/js/boot.js", "/js/i18n.js", "/js/shared/text_interactions.js", "/js/core.js", "/js/chat.js", "/js/slash.js", "/js/phase3.js", "/js/init.js"]) {
+    const htmlVer = (indexHtml.match(new RegExp(`${assetPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\?v=(\\d+)`)) || [])[1];
+    assert.ok(htmlVer && swSrc.includes(`${assetPath}?v=${htmlVer}`), `sw.js must match index.html version for ${assetPath}?v=${htmlVer}`);
+  }
+  const p4Ver = (coreSrc.match(/\/js\/phase4\.js\?v=(\d+)/) || [])[1];
+  const wfVer = (coreSrc.match(/\/js\/workflows\.js\?v=(\d+)/) || [])[1];
+  assert.ok(p4Ver && swSrc.includes(`/js/phase4.js?v=${p4Ver}`), "sw.js must match core.js phase4.js version");
+  assert.ok(wfVer && swSrc.includes(`/js/workflows.js?v=${wfVer}`), "sw.js must match core.js workflows.js version");
+});

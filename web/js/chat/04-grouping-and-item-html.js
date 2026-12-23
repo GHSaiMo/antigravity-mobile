@@ -522,15 +522,19 @@ function groupSteps(steps, baseOffset = 0) {
 
 function getItemFingerprint(item, isRunning, isLastItem, isActivePlan = false) {
   if (!item) return "";
+  const activeLang = (typeof I18n !== "undefined" && typeof I18n.getLang === "function")
+    ? I18n.getLang()
+    : (typeof document !== "undefined" ? (document.documentElement?.getAttribute("data-lang") || document.documentElement?.lang || "") : "");
+  const lp = activeLang ? `lang:${activeLang}:` : "";
   if (item.type === "step_plan") {
     const sp = item.stepPlan || {};
     const statusSig = (sp.items || []).map(it => `${it.key}:${it.status}:${it.title || ""}`).join("|");
-    return `sp:${sp.anchorStepIndex || 0}:${isActivePlan ? 1 : 0}:${statusSig}`;
+    return `${lp}sp:${sp.anchorStepIndex || 0}:${isActivePlan ? 1 : 0}:${statusSig}`;
   }
   if (item.type === "ask_question") {
     const qa = item.answeredQuestion || {};
     const sig = (qa.items || []).map(it => `${it.question || ""}:${(it.answers || []).join(",")}:${it.writeIn || ""}`).join("|");
-    return `aq:${qa.stepIndex || 0}:${sig}`;
+    return `${lp}aq:${qa.stepIndex || 0}:${sig}`;
   }
   if (item.type === "user") {
     const mediaLen = (item.media || []).length;
@@ -540,41 +544,41 @@ function getItemFingerprint(item, isRunning, isLastItem, isActivePlan = false) {
     const vcKey = vc
       ? `vc:${vc.durationSec || 0}:${vc.summaryPending ? 1 : 0}:${(vc.summary || "").length}:${(vc.summaryPoints || []).length}:${(vc.lines || []).length}:${item.isLiveVoice ? 1 : 0}`
       : (item.isVoicePrompt ? "vp:1" : "vp:0");
-    return `u:${(item.text || "").length}:${(item.text || "").slice(-10)}:m${mediaLen}:sc${scKey}:q${qKey}:st${item.isScheduledTask ? 1 : 0}:${vcKey}:ds${item.deliveryStatus || ""}:ts${item.timestamp || ""}:div${item._timeDivider || ""}`;
+    return `${lp}u:${(item.text || "").length}:${(item.text || "").slice(-10)}:m${mediaLen}:sc${scKey}:q${qKey}:st${item.isScheduledTask ? 1 : 0}:${vcKey}:ds${item.deliveryStatus || ""}:ts${item.timestamp || ""}:div${item._timeDivider || ""}`;
   }
   if (item.type === "agent") {
     const thinkLen = (item.thinking || "").length;
     const textLen = (item.text || "").length;
     const textLast = (item.text || "").slice(-12);
     const artKey = (item.artifacts || []).map(a => a.uri).join(",");
-    return `a:${thinkLen}:${textLen}:${textLast}:${artKey}:ts${item.timestamp || ""}:dur${item._durationLabel || ""}:div${item._timeDivider || ""}`;
+    return `${lp}a:${thinkLen}:${textLen}:${textLast}:${artKey}:ts${item.timestamp || ""}:dur${item._durationLabel || ""}:div${item._timeDivider || ""}`;
   }
   if (item.type === "tools") {
     const active = (isRunning && isLastItem) ? "1" : "0";
     const thinkLen = (item.thinking || "").length;
     const lastStep = item.steps[item.steps.length - 1];
     const stepSig = item.steps.map(s => `${s.kind}:${s.status}:${(s.output || "").length}:${(s.title || s.fileName || "").length}:${s.additions || 0}:${s.deletions || 0}`).join("|");
-    return `t:${item.steps.length}:${thinkLen}:${item.focusText || ""}:${item.startedAt || ""}:${lastStep?.status || ""}:${active}:${stepSig}`;
+    return `${lp}t:${item.steps.length}:${thinkLen}:${item.focusText || ""}:${item.startedAt || ""}:${lastStep?.status || ""}:${active}:${stepSig}`;
   }
   if (item.type === "error") {
-    return `e:${item.text.length}:${item.text.slice(-12)}`;
+    return `${lp}e:${item.text.length}:${item.text.slice(-12)}`;
   }
   if (item.type === "subagent") {
     const live = SubagentManager.byId.get(item.sub.conversationId);
-    return `s:${item.sub.conversationId}:${live ? live.status : ""}:${live ? live.stepCount || 0 : 0}`;
+    return `${lp}s:${item.sub.conversationId}:${live ? live.status : ""}:${live ? live.stepCount || 0 : 0}`;
   }
   if (item.type === "subagent_group") {
     const parts = (item.subs || []).map((sub) => {
       const live = SubagentManager.byId.get(sub.conversationId);
       return `${sub.conversationId}:${live ? live.status : ""}:${live ? live.stepCount || 0 : 0}`;
     });
-    return `sg:${parts.join("|")}`;
+    return `${lp}sg:${parts.join("|")}`;
   }
   if (item.type === "workflow") {
     const wf = item.workflow || {};
     const phasesCount = (wf.phases || []).length;
     const saCount = (wf.phases || []).flatMap(p => p.subagents || []).length;
-    return `wf:${wf.status || ""}:${phasesCount}:${saCount}:${wf.duration || ""}`;
+    return `${lp}wf:${wf.status || ""}:${phasesCount}:${saCount}:${wf.duration || ""}`;
   }
   return "";
 }
@@ -1039,7 +1043,9 @@ if (typeof window !== "undefined") {
 }
 
 function buildLongUserPromptMetaLabelWeb(meta) {
-  const tpl = typeof t === "function" ? t("{lines} 行 · {chars} 字") : "{lines} 行 · {chars} 字";
+  const isSingular = Number(meta?.lineCount) === 1;
+  const key = isSingular ? "1 行 · {chars} 字" : "{lines} 行 · {chars} 字";
+  const tpl = typeof t === "function" ? t(key) : key;
   return tpl
     .replace("{lines}", String(meta.lineCount))
     .replace("{chars}", String(meta.formattedCharCount));

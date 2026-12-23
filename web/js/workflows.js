@@ -93,7 +93,7 @@ const DEFAULT_WORKFLOW_TEMPLATES = [
     title: "并发代码审计",
     subtitle: "多维度安全 / 性能 / 类型检查",
     icon: "security",
-    color: "purple",
+    color: "indigo",
     inQuickMenu: false,
     templatePrompt:
       "/workflow 请使用 run_workflow 动态编排工作流，以 parallel 并发对 [模块/文件路径] 进行多维度审计（安全/性能/类型规范），并在最终阶段输出结构化修复建议。"
@@ -212,7 +212,7 @@ const WORKFLOW_ICON_CATALOG = [
 const WORKFLOW_COLOR_CATALOG = [
   { key: "indigo", label: "靛蓝", hex: "#5e5ce6" },
   { key: "blue", label: "蓝色", hex: "#0a84ff" },
-  { key: "purple", label: "紫色", hex: "#6366f1" },
+  { key: "slate", label: "石板灰", hex: "#64748b" },
   { key: "green", label: "绿色", hex: "#30d158" },
   { key: "orange", label: "橙色", hex: "#ff9f0a" },
   { key: "red", label: "红色", hex: "#ff453a" },
@@ -320,12 +320,13 @@ function normalizeWorkflowIconKey(iconKey) {
 
 function normalizeWorkflowTemplate(raw) {
   const src = raw && typeof raw === "object" ? raw : {};
+  const mappedColor = src.color === "purple" ? "slate" : src.color;
   return {
     id: String(src.id || "").trim() || generateWorkflowTemplateId(),
     title: String(src.title || "").trim(),
     subtitle: String(src.subtitle || "").trim(),
     icon: normalizeWorkflowIconKey(String(src.icon || "workflow").trim()),
-    color: WORKFLOW_COLOR_CATALOG.some((c) => c.key === src.color) ? src.color : "indigo",
+    color: WORKFLOW_COLOR_CATALOG.some((c) => c.key === mappedColor) ? mappedColor : "indigo",
     templatePrompt: String(src.templatePrompt || "").trim(),
     inQuickMenu: Boolean(src.inQuickMenu)
   };
@@ -339,7 +340,8 @@ function partitionWorkflowTemplates(list) {
 }
 
 function workflowColorHex(colorKey) {
-  const found = WORKFLOW_COLOR_CATALOG.find((c) => c.key === colorKey);
+  const resolved = colorKey === "purple" ? "slate" : colorKey;
+  const found = WORKFLOW_COLOR_CATALOG.find((c) => c.key === resolved);
   return found ? found.hex : "#5e5ce6";
 }
 

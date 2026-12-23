@@ -148,8 +148,8 @@ const sessionStepsLRU = [];
 // preserving strict script-src 'self' CSP and exact sw.js ?v=N Cache-First parity.
 const LAZY_SCRIPT_URLS = {
   cockpit: "/js/cockpit.js?v=68",
-  phase4: "/js/phase4.js?v=15",
-  workflows: "/js/workflows.js?v=7",
+  phase4: "/js/phase4.js?v=16",
+  workflows: "/js/workflows.js?v=8",
   hub_devices: "/js/shared/hub_devices.js?v=8",
   share_card: "/js/shared/share_card.js?v=11",
   git: "/js/git.js?v=19",
@@ -734,9 +734,9 @@ const DraftManager = {
 // Active model & Image attachments state
 let activeModel = (() => {
   try {
-    return localStorage.getItem("agy_active_model") || (typeof getFavoriteModel === "function" ? getFavoriteModel(1) : "gemini-3.8-flash-high");
+    return localStorage.getItem("agy_active_model") || (typeof getFavoriteModel === "function" ? getFavoriteModel(1) : "gemini-4-neon-high");
   } catch (_) {
-    return typeof getFavoriteModel === "function" ? getFavoriteModel(1) : "gemini-3.8-flash-high";
+    return typeof getFavoriteModel === "function" ? getFavoriteModel(1) : "gemini-4-neon-high";
   }
 })();
 let hasUserManuallySelectedModel = false;

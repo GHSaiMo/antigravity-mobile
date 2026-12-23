@@ -1540,22 +1540,24 @@
 
     _formatDevPreviewElementQuote(info) {
       if (!info) return "";
+      const _t = (s) => (typeof t === "function" ? t(s) : s);
       const port = this._elPicker.port || info.port || "";
       const cleanPath = info.pagePath && info.pagePath !== "" ? info.pagePath : "/";
       const hostLine = cleanPath === "/" ? `localhost:${port}` : `localhost:${port}${cleanPath}`;
       const lines = [];
+      const tag = _t("[网页元素]");
       if (info.viewportWidth > 0 && info.viewportHeight > 0) {
-        lines.push(`[网页元素] ${hostLine} (${info.viewportWidth}×${info.viewportHeight})`);
+        lines.push(`${tag} ${hostLine} (${info.viewportWidth}×${info.viewportHeight})`);
       } else {
-        lines.push(`[网页元素] ${hostLine}`);
+        lines.push(`${tag} ${hostLine}`);
       }
       const sizePart = info.width > 0 || info.height > 0 ? ` (${info.width}×${info.height})` : "";
-      lines.push(`元素: ${info.summary}${sizePart}`);
-      if (info.component) lines.push(`组件: ${info.component}`);
-      if (info.selector) lines.push(`选择器: ${info.selector}`);
-      if (info.domPath && info.domPath !== info.selector) lines.push(`路径: ${info.domPath}`);
-      if (info.text) lines.push(`文本: ${info.text}`);
-      if (info.styles) lines.push(`样式: ${info.styles}`);
+      lines.push(`${_t("元素:")} ${info.summary}${sizePart}`);
+      if (info.component) lines.push(`${_t("组件:")} ${info.component}`);
+      if (info.selector) lines.push(`${_t("选择器:")} ${info.selector}`);
+      if (info.domPath && info.domPath !== info.selector) lines.push(`${_t("路径:")} ${info.domPath}`);
+      if (info.text) lines.push(`${_t("文本:")} ${info.text}`);
+      if (info.styles) lines.push(`${_t("样式:")} ${info.styles}`);
       if (info.html) lines.push(`HTML: ${info.html}`);
       return lines.join("\n");
     },
@@ -2053,29 +2055,31 @@
       this._elPicker.port = portMatch ? Number(portMatch[1]) : 0;
       this._renderDevPreviewPickerBar();
 
+      const _t = (s) => (typeof t === "function" ? t(s) : s);
+      const docDir = (typeof document !== "undefined" && document.documentElement?.dir === "rtl") ? "rtl" : "ltr";
       const sc = document.getElementById("sheet-sidecar-web");
       const ttl = document.getElementById("sidecar-web-title");
       const frame = document.getElementById("sidecar-web-frame");
-      if (ttl) ttl.textContent = title || "Sidecar 界面";
+      if (ttl) ttl.textContent = title || _t("Sidecar 界面");
       sc?.classList.remove("hidden");
       if (frame) {
         const isRelay = Boolean(window.__MGY_E2EE__ && typeof window.__MGY_E2EE__.isRelayOrigin === "function" && window.__MGY_E2EE__.isRelayOrigin());
         if (isRelay && isDevPreview) {
           if (typeof frame.removeAttribute === "function") frame.removeAttribute("src");
-          frame.srcdoc = `<!doctype html><html><body style="margin:0;background:#0b0e14;color:#94a3b8;font-family:-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;">Loading…</body></html>`;
+          frame.srcdoc = `<!doctype html><html dir="${docDir}"><body style="margin:0;background:#0b0e14;color:#94a3b8;font-family:-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;">${escapeHtml(_t("加载中…"))}</body></html>`;
           fetch(safeUrl, { headers: { Accept: "text/html,*/*;q=0.8" } })
             .then(async (res) => {
               const txt = await res.text();
               if (sc?.classList.contains("hidden")) return;
               if (!res.ok) {
-                frame.srcdoc = `<!doctype html><html><body style="margin:0;padding:24px;background:#0b0e14;color:#f8fafc;font-family:-apple-system,sans-serif;"><h3>HTTP ${res.status}</h3><p style="color:#94a3b8;">${escapeHtml(txt.slice(0, 400))}</p></body></html>`;
+                frame.srcdoc = `<!doctype html><html dir="${docDir}"><body style="margin:0;padding:24px;background:#0b0e14;color:#f8fafc;font-family:-apple-system,sans-serif;"><h3>HTTP ${res.status}</h3><p style="color:#94a3b8;">${escapeHtml(txt.slice(0, 400))}</p></body></html>`;
                 return;
               }
               frame.srcdoc = txt;
             })
             .catch((err) => {
               if (sc?.classList.contains("hidden")) return;
-              frame.srcdoc = `<!doctype html><html><body style="margin:0;padding:24px;background:#0b0e14;color:#f8fafc;font-family:-apple-system,sans-serif;"><h3>Preview Error</h3><p style="color:#94a3b8;">${escapeHtml(err?.message || "Failed to load")}</p></body></html>`;
+              frame.srcdoc = `<!doctype html><html dir="${docDir}"><body style="margin:0;padding:24px;background:#0b0e14;color:#f8fafc;font-family:-apple-system,sans-serif;"><h3>${escapeHtml(_t("预览失败"))}</h3><p style="color:#94a3b8;">${escapeHtml(err?.message || _t("加载失败"))}</p></body></html>`;
             });
         } else {
           if (typeof frame.removeAttribute === "function") frame.removeAttribute("srcdoc");

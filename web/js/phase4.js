@@ -20,6 +20,7 @@
       pollTimer: 0,
       renewTick: 0,
       pullingBrowserFrame: false,
+      restoreOAuthOnClose: false,
     },
 
     _sanitizeBrowserCascadeId(raw) {
@@ -62,12 +63,12 @@
           <button type="button" class="p4-bv-icon" id="p4-bv-reload" title="刷新">↻</button>
           <input type="url" id="p4-bv-url" class="p4-bv-url" placeholder="https://..." />
           <button type="button" class="p4-bv-go" id="p4-bv-go">跳转</button>
-          <select id="p4-bv-tabs" class="p4-bv-tabs hidden" aria-label="切换标签页"></select>
+          <select id="p4-bv-tabs" class="p4-bv-tabs hidden" dir="auto" aria-label="切换标签页"></select>
         </div>
         <div id="p4-bv-notice" class="p4-bv-notice hidden"></div>
         <div class="p4-bv-stage" id="p4-bv-stage">
-          <div id="p4-bv-loading" class="p4-bv-loading"><div class="ios-spinner"></div><p>正在连接宿主浏览器画面…</p></div>
-          <img id="p4-bv-img" class="p4-bv-img hidden" alt="宿主浏览器实时画面" draggable="false" />
+          <div id="p4-bv-loading" class="p4-bv-loading"><div class="ios-spinner"></div><p>正在连接内置浏览器画面…</p></div>
+          <img id="p4-bv-img" class="p4-bv-img hidden" alt="内置浏览器实时画面" draggable="false" />
         </div>
         <div class="p4-bv-controls">
           <div class="p4-bv-actions">
@@ -193,12 +194,13 @@
 
     async openBrowserViewer(opts = {}) {
       const normalized = typeof opts === "string"
-        ? { initialTabId: opts, initialUrl: "", cascadeId: "" }
+        ? { initialTabId: opts, initialUrl: "", cascadeId: "", restoreOAuthOnClose: false }
         : (opts || {});
-      const { initialUrl = "", initialTabId = "", cascadeId = "" } = normalized;
+      const { initialUrl = "", initialTabId = "", cascadeId = "", restoreOAuthOnClose = false } = normalized;
       const overlay = this.ensureBrowserOverlay();
       overlay.classList.remove("hidden");
       this._bv.open = true;
+      this._bv.restoreOAuthOnClose = Boolean(restoreOAuthOnClose);
       this._bv.cascadeId = this._resolveBrowserCascadeId(cascadeId);
       this.setBrowserNotice("", false);
       await this.openBrowserTab(initialTabId, initialUrl, this._bv.cascadeId);
@@ -208,6 +210,7 @@
       const openSeq = (this._bv.openSeq = (this._bv.openSeq || 0) + 1);
       const cid = this._resolveBrowserCascadeId(explicitCascadeId || this._bv.cascadeId);
       this._bv.cascadeId = cid;
+      this.setBrowserNotice("", false);
       if (this._bv.pollTimer) {
         clearInterval(this._bv.pollTimer);
         this._bv.pollTimer = 0;
@@ -247,7 +250,7 @@
         const sel = document.getElementById("p4-bv-tabs");
         if (sel) {
           if (this._bv.tabs.length > 1) {
-            sel.innerHTML = this._bv.tabs.map((tb) => `<option value="${_esc(tb.tabId)}">${_esc(tb.title || tb.url || tb.tabId)}</option>`).join("");
+            sel.innerHTML = this._bv.tabs.map((tb) => `<option dir="auto" value="${_esc(tb.tabId)}">${_esc(tb.title || tb.url || tb.tabId)}</option>`).join("");
             sel.classList.remove("hidden");
           } else {
             sel.classList.add("hidden");
@@ -291,7 +294,7 @@
           return;
         }
         if (!oRes.ok || !oData.sessionId) {
-          this.setBrowserNotice(oData.error || _t("宿主浏览器未启动或无可用标签页"), true);
+          this.setBrowserNotice(oData.error || _t("内置浏览器未启动或无可用标签页"), true);
           loading?.classList.add("hidden");
           return;
         }
@@ -324,7 +327,7 @@
         }, 850);
       } catch (err) {
         if (!this._bv.open || this._bv.openSeq !== openSeq) return;
-        this.setBrowserNotice(err.message || _t("无法连接宿主浏览器"), true);
+        this.setBrowserNotice(err.message || _t("无法连接内置浏览器"), true);
         loading?.classList.add("hidden");
       }
     },
@@ -429,7 +432,7 @@
         if (d.controlToken) {
           this._bv.controlToken = d.controlToken;
           this.updateTakeoverButton();
-          this.setBrowserNotice(_t("已接管宿主浏览器控制权"), false);
+          this.setBrowserNotice(_t("已接管内置浏览器控制权"), false);
           return d.controlToken;
         }
         this.setBrowserNotice(d.error || _t("接管浏览器失败"), true);
@@ -503,13 +506,18 @@
           body: JSON.stringify({ sessionId: sid, tabId: tid }),
         }).catch(() => {});
       }
+      const shouldRestoreOAuth = Boolean(this._bv.restoreOAuthOnClose && !this._bv.sessionId);
+      this._bv.restoreOAuthOnClose = false;
       this._bv.sessionId = "";
       this._bv.tabId = "";
       this._bv.controlToken = "";
       document.getElementById("p4-browser-overlay")?.classList.add("hidden");
+      if (shouldRestoreOAuth) {
+        document.getElementById("p4-oauth-overlay")?.classList.remove("hidden");
+      }
     },
 
-    // --- 2. OAuth Hybrid Modal (Host Browser Takeover + Loopback Callback Forward + MCP Auth Code) ---
+    // --- 2. OAuth Hybrid Modal (Built-in Browser Takeover + Loopback Callback Forward + MCP Auth Code) ---
     openOAuthHybrid({ title = _t("OAuth 登录"), startResponse = {}, mcpServerName = "", onCompleted = null } = {}) {
       let overlay = document.getElementById("p4-oauth-overlay");
       if (!overlay) {
@@ -521,6 +529,8 @@
       const rawAuthUrl = typeof startResponse.authUrl === "string" ? startResponse.authUrl.trim() : "";
       const authUrl = /^https?:\/\//i.test(rawAuthUrl) ? rawAuthUrl : "";
       const isLoopback = !!startResponse.isLoopbackCallback;
+      const activeBrowserCid = this._resolveBrowserCascadeId("");
+      const canUseBuiltinBrowser = Boolean(authUrl && isLoopback && activeBrowserCid);
       overlay.innerHTML = `
         <div class="ios-sheet-card" style="max-height:82vh;">
           <div class="sheet-grabber"></div>
@@ -531,10 +541,12 @@
           </div>
           <div class="sheet-body" style="padding:14px 16px 24px;display:flex;flex-direction:column;gap:10px;">
             <p class="settings-note" style="margin:0;">${_esc(isLoopback
-              ? _t("该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。推荐直接在宿主浏览器接管完成登录，或登录后将回调链接粘贴回此处转发给电脑端。")
+              ? (canUseBuiltinBrowser
+                  ? _t("该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。推荐直接在内置浏览器接管完成登录，或登录后将回调链接粘贴回此处转发给电脑端。")
+                  : _t("该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。请在手机系统浏览器完成登录后，将回调链接粘贴回此处转发给电脑端。"))
               : _t("请打开下方授权链接完成登录，完成后点击「完成」。"))}</p>
             ${!authUrl ? `<div class="p4-warn-box">${_esc(startResponse.error || _t("未获取到有效的授权链接，请关闭后重试。"))}</div>` : ""}
-            ${authUrl && isLoopback ? `<button type="button" class="git-btn primary" id="p4-oauth-host-browser">${_esc(_t("在宿主浏览器直接接管登录"))}</button>` : ""}
+            ${canUseBuiltinBrowser ? `<button type="button" class="git-btn primary" id="p4-oauth-host-browser">${_esc(_t("在内置浏览器直接接管登录"))}</button>` : ""}
             ${authUrl ? `<a class="git-btn" style="text-align:center;text-decoration:none;" href="${_esc(authUrl)}" target="_blank" rel="noopener noreferrer">${_esc(_t("在手机系统浏览器打开"))} ↗</a>` : ""}
             ${isLoopback ? `
               <div class="p3-section-header" style="margin-top:4px;">${_esc(_t("备用：粘贴回调 URL 转发至电脑"))}</div>
@@ -562,9 +574,9 @@
       document.getElementById("p4-oauth-cancel")?.addEventListener("click", dismiss);
       document.getElementById("p4-oauth-done")?.addEventListener("click", done);
       document.getElementById("p4-oauth-host-browser")?.addEventListener("click", () => {
-        if (!authUrl) return;
+        if (!authUrl || !activeBrowserCid) return;
         overlay.classList.add("hidden");
-        this.openBrowserViewer({ initialUrl: authUrl });
+        this.openBrowserViewer({ initialUrl: authUrl, cascadeId: activeBrowserCid, restoreOAuthOnClose: true });
       });
       document.getElementById("p4-oauth-forward")?.addEventListener("click", async () => {
         const cb = document.getElementById("p4-oauth-cb-url")?.value.trim();

@@ -322,6 +322,7 @@
 }
 .p4-bv-topbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 8px 10px;
@@ -361,10 +362,22 @@
   padding: 0 10px;
   cursor: pointer;
 }
+.p4-bv-go {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .p4-bv-tabs {
   background: var(--ios-bg);
   color: var(--ios-label);
-  max-width: 110px;
+  max-width: 160px;
+  flex-shrink: 0;
+}
+@media (max-width: 520px) {
+  .p4-bv-tabs:not(.hidden) {
+    flex: 1 0 100%;
+    max-width: 100%;
+    width: 100%;
+  }
 }
 .p4-bv-notice {
   padding: 5px 12px;
@@ -413,6 +426,10 @@
   display: flex;
   gap: 6px;
   overflow-x: auto;
+}
+.p4-bv-actions .p3-mini-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .p4-bv-paste-row {
   display: flex;

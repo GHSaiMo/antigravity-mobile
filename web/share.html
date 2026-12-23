@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Multigravity · 共享对话</title>
   <link rel="icon" type="image/png" href="/icons/icon-192.png" />
-  <script src="/js/boot.js?v=31"></script>
+  <script src="/js/boot.js?v=32"></script>
   <style>
     :root {
       color-scheme: dark light;
@@ -29,8 +29,27 @@
       --red-soft: rgba(239, 68, 68, 0.16);
       --green: #22c55e;
     }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+    }
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg: #f4f5f8;
+      --surface: #ffffff;
+      --surface-2: #eef0f5;
+      --border: rgba(15, 23, 42, 0.10);
+      --fg: #0f172a;
+      --muted: rgba(15, 23, 42, 0.60);
+      --indigo-soft: rgba(94, 92, 230, 0.12);
+      --indigo-text: #4f46e5;
+      --teal-soft: rgba(13, 148, 136, 0.12);
+      --teal-text: #0f766e;
+      --amber-soft: rgba(217, 119, 6, 0.12);
+      --amber-text: #b45309;
+      --red-soft: rgba(239, 68, 68, 0.12);
+    }
     @media (prefers-color-scheme: light) {
-      :root {
+      :root:not([data-theme="dark"]) {
         --bg: #f4f5f8;
         --surface: #ffffff;
         --surface-2: #eef0f5;
@@ -265,7 +284,7 @@
   </div>
   <div id="toast" class="toast hidden"></div>
 
-  <script defer src="/js/i18n.js?v=74"></script>
+  <script defer src="/js/i18n.js?v=75"></script>
   <script defer src="/js/share_guest.js?v=5"></script>
 </body>
 </html>

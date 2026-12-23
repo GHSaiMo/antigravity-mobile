@@ -1659,7 +1659,7 @@
 
           body.innerHTML = `
             <div class="p3-section-header">
-              <span>${escapeHtml(tr("本地预览与宿主机浏览器"))}</span>
+              <span>${escapeHtml(tr("本地预览与内置浏览器"))}</span>
               <button type="button" class="p3-mini-btn" id="btn-devprev-refresh">${escapeHtml(tr("刷新"))}</button>
             </div>
             <div class="p3-list">
@@ -1669,7 +1669,7 @@
                     <span class="monospaced">localhost:${escapeHtml(String(dp.port))}</span>
                     ${dp.hmrLikely ? `<span class="p3-badge ok">HMR</span>` : ""}
                   </div>
-                  <div class="p3-row-sub">${escapeHtml(dp.framework || "Dev Server")} · ${escapeHtml(dp.title || `localhost:${dp.port}`)}</div>
+                  <div class="p3-row-sub">${escapeHtml(dp.framework || tr("开发服务器"))} · ${escapeHtml(dp.title || `localhost:${dp.port}`)}</div>
                 </div>
                 <div class="p3-row-actions">
                   <button type="button" class="p3-mini-btn primary" data-devprev-port="${escapeHtml(String(dp.port))}" data-devprev-title="${escapeHtml(dp.title || "")}">${escapeHtml(tr("预览"))}</button>

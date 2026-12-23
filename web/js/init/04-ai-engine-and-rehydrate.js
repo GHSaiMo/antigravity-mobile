@@ -367,9 +367,9 @@
           "ไปตั้งค่าเอนจินหลักผู้ช่วย AI →",
           "Configura motore principale AI →",
           "Skonfiguruj główny silnik AI →",
-          "تهيئة المحرك الرئيسي لمساعد AI →",
+          "تهيئة المحرك الرئيسي لمساعد AI ←",
           "Налаштувати основний рушій ШІ →",
-          "הגדרת המנוע הראשי של עוזר AI →",
+          "הגדרת המנוע הראשי של עוזר AI ←",
           "Konfigurasi Enjin Utama Pembantu AI →"
         );
       }
@@ -749,7 +749,7 @@
       draft.feedbackOk = false;
       draft.feedbackMsg = p4AI(
         "当前宿主机网关版本较旧，暂不支持独立配置翻译通道；请先升级宿主机网关，或在「智能辅助」中配置主引擎。",
-        "目前宿主持閘道版本較舊，暫不支援獨立設定翻譯通道；請先升級宿主持閘道，或在「智慧輔助」中設定主引擎。",
+        "目前宿主機閘道版本較舊，暫不支援獨立設定翻譯通道；請先升級宿主機閘道，或在「智慧輔助」中設定主引擎。",
         "Your host gateway is on an older version and does not support an independent translation engine yet. Upgrade the gateway or configure the primary engine in AI Assist.",
         "ホストのゲートウェイが旧バージョンのため独立した翻訳チャネルに未対応です。ゲートウェイを更新するか、AI アシストでメインエンジンを設定してください。",
         "Ana bilgisayar ağ geçidi eski sürümde; ayrı çeviri motoru için ağ geçidini güncelleyin veya AI Yardım ana motorunu yapılandırın.",

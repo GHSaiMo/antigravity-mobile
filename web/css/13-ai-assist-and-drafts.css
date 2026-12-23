@@ -11,7 +11,8 @@
 
 .ai-engine-select,
 .ios-cell select.ai-engine-select {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
+  width: auto;
   background: transparent;
   color: var(--ios-label);
   border: none;
@@ -20,9 +21,30 @@
   outline: none;
   padding: 4px 2px;
   text-align: end;
-  max-width: 100%;
+  max-width: 58%;
   min-width: 0;
   text-overflow: ellipsis;
+}
+
+.ios-cell.between:has(> .compact-subtext) > .compact-subtext {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ios-cell.between:has(> .compact-subtext) > .ai-engine-select {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 46%;
+}
+
+.ios-cell input[type="time"].ai-engine-select {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 108px;
+  max-width: none;
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: center;
 }
 
 select.ai-engine-input {
@@ -414,6 +436,13 @@ html[data-theme="light"] .ai-engine-builtin-notice {
     max-width: 660px;
     height: min(760px, 84vh);
     height: min(760px, 84dvh);
+  }
+
+  .ios-sheet-card.p3-sidecar-card {
+    width: min(820px, calc(100vw - 48px));
+    max-width: 820px;
+    height: min(780px, 86vh);
+    height: min(780px, 86dvh);
   }
 
   .ios-sheet-card.md-viewer-sheet-card {

@@ -354,7 +354,7 @@
     };
 
     if (typeof root?.Phase3?.addQuote === "function") {
-      pop.appendChild(makeSelBtn("quote", _t("引用"), true, () => {
+      pop.appendChild(makeSelBtn("quote", _t("引用回复"), true, () => {
         root.Phase3.addQuote(ctx.text);
       }));
     }
@@ -508,7 +508,7 @@
         closePopover();
         root?.Phase3?.openDevPreviewSheet?.(linkInfo.href);
       }));
-      actionsRow.appendChild(createPopoverButton(doc, "external-link", _t("在宿主机浏览器中接管查看"), false, async () => {
+      actionsRow.appendChild(createPopoverButton(doc, "external-link", _t("在内置浏览器中接管查看"), false, async () => {
         closePopover();
         if (!root?.Phase4?.openBrowserViewer && typeof root?.ensureLazyFeature === "function") {
           await root.ensureLazyFeature("phase4");

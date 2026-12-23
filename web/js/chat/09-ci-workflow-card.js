@@ -53,10 +53,12 @@
     const e = Date.parse(completedAt || "");
     if (!Number.isFinite(s) || !Number.isFinite(e) || e < s) return "";
     const sec = Math.max(0, Math.round((e - s) / 1000));
-    if (sec < 60) return `${sec}s`;
+    if (sec < 60) return tr("{n} 秒").replace("{n}", String(sec));
     const m = Math.floor(sec / 60);
     const rem = sec % 60;
-    return `${m}m ${rem}s`;
+    return rem > 0
+      ? tr("{m} 分 {s} 秒").replace("{m}", String(m)).replace("{s}", String(rem))
+      : tr("{m} 分").replace("{m}", String(m));
   }
 
   function computeJobElapsed(job, run) {
@@ -430,7 +432,10 @@
   }
 
   function buildRunsRenderSig(runs) {
-    return runs.map((r) => {
+    const activeLang = (typeof I18n !== "undefined" && typeof I18n.getLang === "function")
+      ? I18n.getLang()
+      : (typeof document !== "undefined" ? (document.documentElement?.getAttribute("data-lang") || document.documentElement?.lang || "") : "");
+    return activeLang + "::" + runs.map((r) => {
       const key = runKey(r);
       const selIdx = state.selectedJobByKey.has(key) ? state.selectedJobByKey.get(key) : (r.primaryJobIndex || 0);
       const jobsSig = Array.isArray(r.jobs)
@@ -700,6 +705,14 @@
       mountInStream();
     }
   });
+
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("mgy:languagechange", () => {
+      if (state.runs.length > 0) {
+        mountInStream();
+      }
+    });
+  }
 
   window.CIRunsManager = {
     syncFromServer,

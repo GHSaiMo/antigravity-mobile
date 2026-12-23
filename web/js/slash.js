@@ -142,7 +142,7 @@ function buildUserQuotesHtml(quotes) {
       const content = q.content.trim();
       const label = (typeof q.displayLabel === "string" && q.displayLabel.trim())
         ? q.displayLabel.trim()
-        : tr("引用");
+        : tr("引用回复");
       const isLong = content.length > 120 || content.includes("\n");
       return `
         <div class="user-bubble-quote-card${isLong ? " is-expandable" : ""}"${isLong ? ' data-quote-expandable="1" role="button" tabindex="0"' : ""}>

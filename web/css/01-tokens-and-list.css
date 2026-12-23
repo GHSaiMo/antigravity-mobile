@@ -1300,7 +1300,7 @@ html[lang="ko"] {
   font-size: 11.5px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  color: color-mix(in srgb, var(--user-bubble-text) 76%, transparent);
+  color: color-mix(in srgb, var(--user-bubble-text) 86%, transparent);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
