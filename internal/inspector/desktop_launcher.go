@@ -210,7 +210,7 @@ func validatedPreferredDesktopAppPathForOS(goos, raw string) string {
 	clean := filepath.Clean(p)
 	switch goos {
 	case "darwin":
-		if !strings.HasPrefix(clean, "/") {
+		if !filepath.IsAbs(clean) {
 			return ""
 		}
 		base := strings.ToLower(filepath.Base(clean))

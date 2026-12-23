@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -328,7 +329,7 @@ func isDarwinAntigravityBundleCmd(cmd string, customAppPath string) bool {
 	lowerCmd := strings.ToLower(cmd)
 	customClean := ""
 	if customAppPath != "" {
-		customClean = filepath.Clean(strings.TrimSpace(customAppPath))
+		customClean = path.Clean(strings.TrimSpace(customAppPath))
 		if customClean != "" && !strings.HasSuffix(strings.ToLower(customClean), ".app") {
 			lowerCustom := strings.ToLower(customClean)
 			if lowerCmd == lowerCustom || strings.HasPrefix(lowerCmd, lowerCustom+" ") || strings.HasPrefix(lowerCmd, lowerCustom+"\t") {
@@ -353,12 +354,12 @@ func isDarwinAntigravityBundleCmd(cmd string, customAppPath string) bool {
 		strings.ContainsAny(bundlePath, `"'`) {
 		return false
 	}
-	bundleBase := strings.ToLower(filepath.Base(bundlePath))
+	bundleBase := strings.ToLower(path.Base(bundlePath))
 	if bundleBase == "antigravity.app" || bundleBase == "antigravity ide.app" {
 		return true
 	}
 	if customClean != "" && strings.HasSuffix(strings.ToLower(customClean), ".app") {
-		return strings.EqualFold(filepath.Clean(bundlePath), customClean)
+		return strings.EqualFold(path.Clean(bundlePath), customClean)
 	}
 	return false
 }
@@ -455,7 +456,7 @@ func extractDarwinDesktopBundlePath(psOutput string, selfPID int, customAppPath 
 		}
 		idx := strings.Index(strings.ToLower(cmd), ".app/contents/")
 		if idx > 0 {
-			return filepath.Clean(cmd[:idx+4])
+			return path.Clean(cmd[:idx+4])
 		}
 	}
 	return ""

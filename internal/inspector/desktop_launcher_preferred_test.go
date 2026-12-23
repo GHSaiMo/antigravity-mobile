@@ -43,4 +43,7 @@ func TestValidatedPreferredDesktopAppPathForOS(t *testing.T) {
 	if got := validatedPreferredDesktopAppPathForOS("darwin", macBad); got != "" {
 		t.Fatalf("expected Safari.app to be rejected, got %q", got)
 	}
+	if got := validatedPreferredDesktopAppPathForOS("darwin", "Antigravity IDE.app"); got != "" {
+		t.Fatalf("expected relative macOS bundle path to be rejected, got %q", got)
+	}
 }
