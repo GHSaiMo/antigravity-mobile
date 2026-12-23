@@ -358,16 +358,201 @@ func buildPendingInteraction(rawResp *upstreamTrajectoryResp, steps []Trajectory
 				}
 				pi.ToolArguments = formatInteractionToolArguments(rawArgs)
 				applyElicitationSchema(pi, req.Elicitation.RequestedSchemaJSON, req.Elicitation.Message)
+			} else if req.SendCommandInput != nil {
+				pi.Type = "send_command_input"
+				pi.Title = firstNonEmptyInteractionText(req.SendCommandInput.Title, "Confirm terminal input")
+				pi.Description = strings.TrimSpace(req.SendCommandInput.Description)
+				pi.Target = firstNonEmptyInteractionText(
+					req.SendCommandInput.CommandLine,
+					extractInteractionTargetFromStep(s, "Input", "input", "CommandLine", "commandLine", "command", "CommandId"),
+				)
+				if pi.Target == "" && s.RunCommand != nil {
+					pi.Target = strings.TrimSpace(s.RunCommand.CommandLine)
+				}
+				pi.ToolArguments = formatInteractionToolArguments(extractStepToolArgsJSON(s))
+				applySimpleConfirmOptions(pi)
+			} else if req.OpenBrowserUrl != nil {
+				pi.Type = "open_browser_url"
+				pi.Title = firstNonEmptyInteractionText(req.OpenBrowserUrl.Title, "Allow opening browser URL?")
+				pi.Description = strings.TrimSpace(req.OpenBrowserUrl.Description)
+				pi.Target = firstNonEmptyInteractionText(
+					req.OpenBrowserUrl.URL,
+					extractInteractionTargetFromStep(s, "Url", "url", "URL", "targetUrl"),
+				)
+				pi.ToolArguments = formatInteractionToolArguments(extractStepToolArgsJSON(s))
+				applySimpleConfirmOptions(pi)
+			} else if req.BrowserAction != nil {
+				pi.Type = "browser_action"
+				pi.Title = firstNonEmptyInteractionText(req.BrowserAction.Title, "Allow browser action?")
+				pi.Description = strings.TrimSpace(req.BrowserAction.Description)
+				pi.Target = firstNonEmptyInteractionText(
+					req.BrowserAction.URL,
+					extractInteractionTargetFromStep(s, "Url", "url", "URL", "Action", "action", "Task", "task"),
+				)
+				pi.ToolArguments = formatInteractionToolArguments(extractStepToolArgsJSON(s))
+				applySimpleConfirmOptions(pi)
+			} else if req.OpenBrowserSetup != nil {
+				pi.Type = "open_browser_setup"
+				pi.Title = firstNonEmptyInteractionText(req.OpenBrowserSetup.Title, "Allow browser setup?")
+				pi.Description = strings.TrimSpace(req.OpenBrowserSetup.Description)
+				pi.Target = firstNonEmptyInteractionText(
+					req.OpenBrowserSetup.URL,
+					extractInteractionTargetFromStep(s, "Url", "url", "URL"),
+				)
+				applySimpleConfirmOptions(pi)
+			} else if req.ConfirmBrowserSetup != nil {
+				pi.Type = "confirm_browser_setup"
+				pi.Title = firstNonEmptyInteractionText(req.ConfirmBrowserSetup.Title, "Confirm browser setup")
+				pi.Description = strings.TrimSpace(req.ConfirmBrowserSetup.Description)
+				pi.Target = firstNonEmptyInteractionText(
+					req.ConfirmBrowserSetup.URL,
+					extractInteractionTargetFromStep(s, "Url", "url", "URL"),
+				)
+				applySimpleConfirmOptions(pi)
+			} else if req.ExecuteBrowserJavascript != nil {
+				pi.Type = "execute_browser_javascript"
+				pi.Title = firstNonEmptyInteractionText(req.ExecuteBrowserJavascript.Title, "Allow executing browser JavaScript?")
+				pi.Description = strings.TrimSpace(req.ExecuteBrowserJavascript.Description)
+				pi.Target = firstNonEmptyInteractionText(
+					req.ExecuteBrowserJavascript.URL,
+					extractInteractionTargetFromStep(s, "Javascript", "javascript", "Script", "script", "Url", "url"),
+				)
+				pi.ToolArguments = formatInteractionToolArguments(extractStepToolArgsJSON(s))
+				applySimpleConfirmOptions(pi)
+			} else if req.CaptureBrowserScreenshot != nil {
+				pi.Type = "capture_browser_screenshot"
+				pi.Title = firstNonEmptyInteractionText(req.CaptureBrowserScreenshot.Title, "Allow capturing browser screenshot?")
+				pi.Description = strings.TrimSpace(req.CaptureBrowserScreenshot.Description)
+				pi.Target = firstNonEmptyInteractionText(
+					req.CaptureBrowserScreenshot.URL,
+					extractInteractionTargetFromStep(s, "Url", "url", "URL", "PageId", "pageId"),
+				)
+				applySimpleConfirmOptions(pi)
+			} else if req.ClickBrowserPixel != nil {
+				pi.Type = "click_browser_pixel"
+				pi.Title = firstNonEmptyInteractionText(req.ClickBrowserPixel.Title, "Allow clicking in browser?")
+				pi.Description = strings.TrimSpace(req.ClickBrowserPixel.Description)
+				pi.Target = firstNonEmptyInteractionText(
+					req.ClickBrowserPixel.URL,
+					extractInteractionTargetFromStep(s, "Url", "url", "URL", "PageId", "pageId"),
+				)
+				pi.ToolArguments = formatInteractionToolArguments(extractStepToolArgsJSON(s))
+				applySimpleConfirmOptions(pi)
+			} else if req.ReadUrlContent != nil {
+				pi.Type = "read_url_content"
+				pi.Title = firstNonEmptyInteractionText(req.ReadUrlContent.Title, "Allow reading URL content?")
+				pi.Description = strings.TrimSpace(req.ReadUrlContent.Description)
+				pi.Target = firstNonEmptyInteractionText(
+					req.ReadUrlContent.URL,
+					extractInteractionTargetFromStep(s, "Url", "url", "URL"),
+				)
+				pi.ToolArguments = formatInteractionToolArguments(extractStepToolArgsJSON(s))
+				applySimpleConfirmOptions(pi)
+			} else if req.RunExtensionCode != nil {
+				pi.Type = "run_extension_code"
+				pi.Title = firstNonEmptyInteractionText(req.RunExtensionCode.Title, "Allow running extension code?")
+				pi.Description = strings.TrimSpace(req.RunExtensionCode.Description)
+				pi.Target = firstNonEmptyInteractionText(
+					req.RunExtensionCode.CommandLine,
+					extractInteractionTargetFromStep(s, "Code", "code", "Script", "script", "Command", "command"),
+				)
+				pi.ToolArguments = formatInteractionToolArguments(extractStepToolArgsJSON(s))
+				applySimpleConfirmOptions(pi)
+			} else if req.Deploy != nil {
+				pi.Type = "deploy"
+				pi.Title = "Confirm deployment"
+				pi.Target = extractInteractionTargetFromStep(s, "ProjectPath", "projectPath", "Target", "target", "Subdomain", "subdomain")
+				if len(req.Deploy.DeployTargetOptions) > 0 {
+					for i, opt := range req.Deploy.DeployTargetOptions {
+						trimmed := strings.TrimSpace(opt)
+						if trimmed == "" {
+							continue
+						}
+						pi.Options = append(pi.Options, InteractionOption{
+							ID:    fmt.Sprintf("%d", i+1),
+							Text:  trimmed,
+							Scope: 1,
+						})
+					}
+					pi.Options = append(pi.Options, InteractionOption{
+						ID:     fmt.Sprintf("%d", len(pi.Options)+1),
+						Text:   "No",
+						IsDeny: true,
+					})
+					applyDenyWriteIn(pi)
+				} else {
+					applySimpleConfirmOptions(pi)
+				}
+			} else {
+				// Empty RequestedInteraction object with no recognized oneof field: keep scanning
+				// earlier waiting steps instead of returning a broken zero-option shell.
+				continue
 			}
 			pi.ApprovalPreview = buildApprovalPreview(pi, s, rawResp.Trajectory.WorkspaceUris)
 			pendingInteraction = pi
 			break
 		}
 	}
-	if rawResp.Status != "CASCADE_RUN_STATUS_RUNNING" && rawResp.Status != "CASCADE_RUN_STATUS_WAITING_FOR_USER" {
+	if !isActiveInteractionRunStatus(rawResp.Status) {
 		pendingInteraction = nil
 	}
 	return pendingInteraction
+}
+
+func isActiveInteractionRunStatus(status string) bool {
+	switch strings.ToUpper(strings.TrimSpace(status)) {
+	case "CASCADE_RUN_STATUS_RUNNING",
+		"CASCADE_RUN_STATUS_WAITING_FOR_USER",
+		"CASCADE_RUN_STATUS_BUSY",
+		"CASCADE_RUN_STATUS_TASK_RUNNING":
+		return true
+	default:
+		return false
+	}
+}
+
+func applySimpleConfirmOptions(pi *PendingInteraction) {
+	pi.Options = []InteractionOption{
+		{ID: "1", Text: "Yes, allow this time", Scope: 1},
+		{ID: "2", Text: "No", IsDeny: true},
+	}
+	applyDenyWriteIn(pi)
+}
+
+func firstNonEmptyInteractionText(candidates ...string) string {
+	for _, c := range candidates {
+		if t := strings.TrimSpace(c); t != "" {
+			return t
+		}
+	}
+	return ""
+}
+
+func extractInteractionTargetFromStep(s TrajectoryStep, keys ...string) string {
+	rawArgs := extractStepToolArgsJSON(s)
+	if rawArgs != "" {
+		var m map[string]interface{}
+		if json.Unmarshal([]byte(rawArgs), &m) == nil && len(m) > 0 {
+			for _, k := range keys {
+				if v, ok := m[k]; ok {
+					if str, ok := v.(string); ok && strings.TrimSpace(str) != "" {
+						return strings.TrimSpace(str)
+					}
+				}
+			}
+		}
+	}
+	if s.Generic != nil && len(s.Generic.Args) > 0 {
+		for _, k := range keys {
+			if raw, ok := s.Generic.Args[k]; ok && len(raw) > 0 {
+				var str string
+				if json.Unmarshal(raw, &str) == nil && strings.TrimSpace(str) != "" {
+					return strings.TrimSpace(str)
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // buildQueuedMessages lists user messages queued while the agent is busy, dropping internal

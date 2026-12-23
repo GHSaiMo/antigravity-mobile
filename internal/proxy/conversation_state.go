@@ -241,6 +241,7 @@ func ComputeCanonicalSummaryState(s map[string]interface{}, queuedCount int, now
 
 	isWorking := st == "CASCADE_RUN_STATUS_RUNNING" ||
 		st == "RUNNING" ||
+		st == "CASCADE_RUN_STATUS_BUSY" ||
 		st == "CASCADE_RUN_STATUS_TASK_RUNNING" ||
 		hasRunningTasks ||
 		hasRunningSubagents ||

@@ -532,48 +532,7 @@ func hashStepMode(s *TrajectoryStep, includePlannerText bool) uint64 {
 	} else {
 		h.u8(0)
 	}
-	if s.RequestedInteraction != nil {
-		h.u8(1)
-		ri := s.RequestedInteraction
-		if ri.Permission != nil {
-			h.u8(1)
-			h.str(ri.Permission.Resource.Action)
-			h.str(ri.Permission.Resource.Target)
-			h.str(ri.Permission.ActionDescription)
-		} else {
-			h.u8(0)
-		}
-		if ri.AskQuestion != nil {
-			h.u8(1)
-			h.num(len(ri.AskQuestion.Questions))
-			for i := range ri.AskQuestion.Questions {
-				q := &ri.AskQuestion.Questions[i]
-				h.str(q.Question)
-				h.flag(q.IsMultiSelect)
-				h.num(len(q.Options))
-				for j := range q.Options {
-					h.str(q.Options[j].ID)
-					h.str(q.Options[j].Text)
-				}
-			}
-		} else {
-			h.u8(0)
-		}
-		if ri.RunCommand != nil {
-			h.u8(1)
-			h.str(ri.RunCommand.CommandLine)
-		} else {
-			h.u8(0)
-		}
-		if ri.FilePermission != nil {
-			h.u8(1)
-			h.str(ri.FilePermission.AbsolutePathURI)
-		} else {
-			h.u8(0)
-		}
-	} else {
-		h.u8(0)
-	}
+	hashRequestedInteraction(&h, s.RequestedInteraction)
 	if s.AskQuestion != nil {
 		h.u8(1)
 		h.num(len(s.AskQuestion.Questions))

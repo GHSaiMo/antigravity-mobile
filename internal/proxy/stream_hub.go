@@ -513,6 +513,9 @@ func (s *cascadeStreamSlot) run() {
 			details.Status = "CASCADE_RUN_STATUS_RUNNING"
 			details.HasRunningSubagents = true
 		}
+		if details.PendingInteraction == nil {
+			p.attachWaitingSubagentPendingInteraction(s.ctx, cascadeID, &details, subFrame, port, token)
+		}
 		details.AllMessages = p.enrichSubagentMessagesWithView(details.AllMessages, subFrame)
 		registerTrajectorySubagentLinks(cascadeID, details.ParentConversation, details.Subagents, details.AllMessages)
 		details.BranchOrigin = p.reconcileBranchOriginWithForkLineage(cascadeID, details.BranchOrigin, port, token)

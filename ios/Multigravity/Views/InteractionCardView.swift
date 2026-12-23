@@ -221,7 +221,7 @@ public struct InteractionCardView: View {
             return String(localized: "操作确认")
         case "ask_question":
             return String(localized: "询问用户")
-        case "run_command":
+        case "run_command", "send_command_input":
             return String(localized: "执行命令")
         case "mcp":
             return String(localized: "MCP 工具确认")
@@ -395,7 +395,7 @@ public struct InteractionCardView: View {
             return "checkmark.shield.fill"
         case "ask_question":
             return "questionmark.bubble.fill"
-        case "run_command":
+        case "run_command", "send_command_input":
             return "terminal.fill"
         case "mcp":
             return "puzzlepiece.extension.fill"
@@ -422,7 +422,7 @@ public struct InteractionCardView: View {
             return .indigo
         case "ask_question":
             return .orange
-        case "run_command":
+        case "run_command", "send_command_input":
             return .orange
         case "mcp":
             return .indigo

@@ -701,7 +701,21 @@ func (p *Proxy) fetchCloudTrajectoryFallback(
 		data.Status = liveSt
 	}
 	if data.Status == "" {
-		data.Status = "CASCADE_RUN_STATUS_IDLE"
+		// Infer RUNNING when steps clearly show an active waiting interaction or in-flight step
+		// so cloud fallback doesn't drop active PendingInteraction before the summary cache warms.
+		inferred := "CASCADE_RUN_STATUS_IDLE"
+		for i := len(data.Trajectory.Steps) - 1; i >= 0; i-- {
+			st := data.Trajectory.Steps[i]
+			if st.Status == "CORTEX_STEP_STATUS_WAITING" && st.RequestedInteraction != nil {
+				inferred = "CASCADE_RUN_STATUS_RUNNING"
+				break
+			}
+			if st.Status == "CORTEX_STEP_STATUS_RUNNING" || st.Status == "CORTEX_STEP_STATUS_GENERATING" || st.Status == "CORTEX_STEP_STATUS_PENDING" {
+				inferred = "CASCADE_RUN_STATUS_RUNNING"
+				break
+			}
+		}
+		data.Status = inferred
 	}
 
 	defaultTrajectoryProgressHub.publish(cascadeID, TrajectoryFetchProgress{

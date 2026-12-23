@@ -252,11 +252,28 @@ func (p *StreamUpdatePayload) FingerprintWithStepLightHashes(stepLightHashes []u
 	if p.PendingInteraction == nil {
 		b = append(b, "none"...)
 	} else {
-		b = append(b, p.PendingInteraction.Type...)
+		pi := p.PendingInteraction
+		pih := newFNV64()
+		pih.str(pi.Type)
+		pih.str(pi.TrajectoryID)
+		pih.str(pi.SourceCascadeID)
+		pih.num(pi.StepIndex)
+		pih.str(pi.DefaultOptionID)
+		pih.str(pi.Title)
+		pih.str(pi.Action)
+		pih.str(pi.Target)
+		pih.str(pi.Description)
+		pih.num(len(pi.Options))
+		for i := range pi.Options {
+			pih.str(pi.Options[i].ID)
+			pih.str(pi.Options[i].Text)
+			pih.num(pi.Options[i].Scope)
+		}
+		b = append(b, pi.Type...)
 		b = append(b, ':')
-		b = strconv.AppendInt(b, int64(p.PendingInteraction.StepIndex), 10)
+		b = strconv.AppendInt(b, int64(pi.StepIndex), 10)
 		b = append(b, ':')
-		b = append(b, p.PendingInteraction.DefaultOptionID...)
+		b = strconv.AppendUint(b, uint64(pih), 16)
 	}
 
 	// queuedKey
@@ -464,8 +481,115 @@ func (p *StreamUpdatePayload) FingerprintWithStepLightHashes(stepLightHashes []u
 	return string(b)
 }
 
+// hashRequestedInteraction folds all 18 StepRequestedInteraction oneof variants into h
+// so consecutive permission/approval transitions on the same StepIndex never alias in
+// rawTrajectorySignature, hashStepLight, or delta hashStepFull.
+func hashRequestedInteraction(h *fnv64, ri *StepRequestedInteraction) {
+	if ri == nil {
+		h.u8(0)
+		return
+	}
+	h.u8(1)
+	if ri.Permission != nil {
+		h.u8(1)
+		h.str(ri.Permission.Resource.Action)
+		h.str(ri.Permission.Resource.Target)
+		h.str(ri.Permission.ActionDescription)
+		h.str(ri.Permission.PersistSuggestionType)
+		h.num(len(ri.Permission.ApprovalScopeFilter))
+		for _, sf := range ri.Permission.ApprovalScopeFilter {
+			h.str(sf)
+		}
+	} else {
+		h.u8(0)
+	}
+	if ri.AskQuestion != nil {
+		h.u8(1)
+		h.num(len(ri.AskQuestion.Questions))
+		for i := range ri.AskQuestion.Questions {
+			q := &ri.AskQuestion.Questions[i]
+			h.str(q.Question)
+			h.flag(q.IsMultiSelect)
+			h.num(len(q.Options))
+			for j := range q.Options {
+				h.str(q.Options[j].ID)
+				h.str(q.Options[j].Text)
+			}
+		}
+	} else {
+		h.u8(0)
+	}
+	if ri.RunCommand != nil {
+		h.u8(1)
+		h.str(ri.RunCommand.CommandLine)
+	} else {
+		h.u8(0)
+	}
+	if ri.FilePermission != nil {
+		h.u8(1)
+		h.str(ri.FilePermission.AbsolutePathURI)
+	} else {
+		h.u8(0)
+	}
+	if ri.ApprovalInteraction != nil {
+		h.u8(1)
+		h.str(ri.ApprovalInteraction.Title)
+		h.str(ri.ApprovalInteraction.Description)
+		h.flag(ri.ApprovalInteraction.Confirm)
+	} else {
+		h.u8(0)
+	}
+	if ri.Mcp != nil {
+		h.u8(1)
+		h.flag(ri.Mcp.Confirm)
+	} else {
+		h.u8(0)
+	}
+	if ri.Elicitation != nil {
+		h.u8(1)
+		h.str(ri.Elicitation.ServerName)
+		h.str(ri.Elicitation.Mode)
+		h.str(ri.Elicitation.Message)
+		h.str(ri.Elicitation.RequestedSchemaJSON)
+		h.str(ri.Elicitation.URL)
+	} else {
+		h.u8(0)
+	}
+	hashConfirmSpec := func(spec *StepConfirmInteractionSpec) {
+		if spec == nil {
+			h.u8(0)
+			return
+		}
+		h.u8(1)
+		h.flag(spec.Confirm)
+		h.str(spec.Title)
+		h.str(spec.Description)
+		h.str(spec.CommandLine)
+		h.str(spec.URL)
+	}
+	hashConfirmSpec(ri.SendCommandInput)
+	hashConfirmSpec(ri.OpenBrowserUrl)
+	hashConfirmSpec(ri.BrowserAction)
+	hashConfirmSpec(ri.OpenBrowserSetup)
+	hashConfirmSpec(ri.ConfirmBrowserSetup)
+	hashConfirmSpec(ri.ExecuteBrowserJavascript)
+	hashConfirmSpec(ri.CaptureBrowserScreenshot)
+	hashConfirmSpec(ri.ClickBrowserPixel)
+	hashConfirmSpec(ri.ReadUrlContent)
+	hashConfirmSpec(ri.RunExtensionCode)
+	if ri.Deploy != nil {
+		h.u8(1)
+		h.num(len(ri.Deploy.DeployTargetOptions))
+		for _, opt := range ri.Deploy.DeployTargetOptions {
+			h.str(opt)
+		}
+	} else {
+		h.u8(0)
+	}
+}
+
 // hashStepLight computes a fast, allocation-free, position-independent per-step light digest
-// (type + status + interaction presence + output/content lengths). Position indices are folded
+// (type + status + interaction content + output/content lengths). Position indices are folded
 // by combineStepLightHashes / hashStepsLightSummary so paged sub-windows [stepsBaseOffset:]
 // produce identical digests to full recomputation.
 func hashStepLight(s *TrajectoryStep) uint64 {
@@ -473,7 +597,7 @@ func hashStepLight(s *TrajectoryStep) uint64 {
 	h.str(s.Type)
 	h.str(s.Status)
 	h.num(len(s.Content))
-	h.flag(s.RequestedInteraction != nil)
+	hashRequestedInteraction(&h, s.RequestedInteraction)
 	if s.PlannerResponse != nil {
 		h.num(len(s.PlannerResponse.Response))
 		h.num(len(s.PlannerResponse.Thinking))

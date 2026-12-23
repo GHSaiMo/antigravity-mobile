@@ -12,6 +12,7 @@ public struct SubagentItem: Identifiable, Sendable, Codable, Hashable {
     public let stepIndex: Int?
     /// "running" | "done" | "gone"；网关还没补全时为 nil。
     public let status: String?
+    public let waiting: Bool?
     public let stepCount: Int?
     public let title: String?
 
@@ -24,6 +25,7 @@ public struct SubagentItem: Identifiable, Sendable, Codable, Hashable {
         runtimeModel: String? = nil,
         stepIndex: Int? = nil,
         status: String? = nil,
+        waiting: Bool? = nil,
         stepCount: Int? = nil,
         title: String? = nil
     ) {
@@ -35,6 +37,7 @@ public struct SubagentItem: Identifiable, Sendable, Codable, Hashable {
         self.runtimeModel = runtimeModel
         self.stepIndex = stepIndex
         self.status = status
+        self.waiting = waiting
         self.stepCount = stepCount
         self.title = title
     }
@@ -63,6 +66,7 @@ public struct SubagentItem: Identifiable, Sendable, Codable, Hashable {
     }
 
     public var isRunning: Bool { status == "running" }
+    public var isWaiting: Bool { waiting == true }
     public var isGone: Bool { status == "gone" }
 
     /// 列表里展示的名字：优先角色，其次类型，最后用会话 ID 前 8 位兜底。

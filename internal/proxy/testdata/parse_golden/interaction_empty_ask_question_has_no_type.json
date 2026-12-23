@@ -40,15 +40,7 @@
       }
     ],
     "queuedMessages": [],
-    "canProceed": false,
-    "pendingInteraction": {
-      "type": "",
-      "trajectoryId": "traj-g-int-empty",
-      "stepIndex": 1,
-      "title": "",
-      "options": null,
-      "hasWriteIn": false
-    }
+    "canProceed": false
   },
   "cachedTitle": "go",
   "lastKnownConfig": ""

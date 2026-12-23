@@ -2243,7 +2243,7 @@ function hasActiveRunningTasks(tasks) {
 function isCascadeRunning(cascadeId) {
   if (!cascadeId) return false;
   const summary = currentTrajectories[cascadeId];
-  return summary?.status === "CASCADE_RUN_STATUS_RUNNING" || hasActiveRunningTasks(summary?.runningTasks);
+  return summary?.status === "CASCADE_RUN_STATUS_RUNNING" || summary?.status === "CASCADE_RUN_STATUS_BUSY" || hasActiveRunningTasks(summary?.runningTasks);
 }
 
 // --- 视口适配（添加到主屏幕的独立模式）---

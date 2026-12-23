@@ -1371,6 +1371,7 @@ func pendingInteractionResourceFingerprint(pi *proxy.PendingInteraction) string 
 	if pi == nil {
 		return ""
 	}
+	srcCascade := strings.TrimSpace(pi.SourceCascadeID)
 	action := strings.TrimSpace(pi.Action)
 	target := strings.TrimSpace(pi.Target)
 	toolArgs := strings.TrimSpace(pi.ToolArguments)
@@ -1394,10 +1395,14 @@ func pendingInteractionResourceFingerprint(pi *proxy.PendingInteraction) string 
 			}
 		}
 	}
-	if action == "" && target == "" && toolArgs == "" && desc == "" {
+	if srcCascade == "" && action == "" && target == "" && toolArgs == "" && desc == "" {
 		return ""
 	}
 	h := sha256.New()
+	if srcCascade != "" {
+		_, _ = h.Write([]byte(srcCascade))
+		_, _ = h.Write([]byte{0})
+	}
 	_, _ = h.Write([]byte(action))
 	_, _ = h.Write([]byte{0})
 	_, _ = h.Write([]byte(target))
@@ -1496,10 +1501,14 @@ func (n *Notifier) NotifyAction(cascadeID, title string, pi *proxy.PendingIntera
 			if !redacted {
 				nb = msgBodyQuestionFor(lang, truncateString(SanitizePushText(piCopy.Title), 90))
 			}
-		case "run_command":
+		case "run_command", "send_command_input":
 			nt = msgTitleRunCommandFor(lang)
 			if !redacted {
-				nb = msgBodyCommandFor(lang, truncateString(SanitizePushText(piCopy.Target), 90))
+				if strings.TrimSpace(piCopy.Target) != "" {
+					nb = msgBodyCommandFor(lang, truncateString(SanitizePushText(piCopy.Target), 90))
+				} else {
+					nb = msgBodyWaitingFor(lang, truncateString(SanitizePushText(piCopy.Title), 90))
+				}
 			}
 		case "file_permission":
 			nt = msgTitleFileAccessFor(lang)

@@ -933,10 +933,11 @@ type QuestionResponse struct {
 // InteractionSubmitRequest represents user decision submitted from mobile client.
 type InteractionSubmitRequest struct {
 	CascadeID         string             `json:"cascadeId"`
+	SourceCascadeID   string             `json:"sourceCascadeId,omitempty"`
 	TrajectoryID      string             `json:"trajectoryId"`
 	StepIndex         int                `json:"stepIndex"`
 	ExpectedStepIndex *int               `json:"expectedStepIndex,omitempty"`
-	Type              string             `json:"type"` // "permission", "ask_question", "file_permission", "run_command"
+	Type              string             `json:"type"` // "permission", "ask_question", "file_permission", "run_command", etc.
 	OptionID          string             `json:"optionId,omitempty"`
 	Scope             int                `json:"scope,omitempty"`
 	Allow             bool               `json:"allow"`
@@ -1000,16 +1001,32 @@ func (p *Proxy) HandleCascadeInteraction(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	targetCascadeID := req.CascadeID
+	if _, isGuest := auth.GuestShareFromContext(r.Context()); !isGuest {
+		targetCascadeID = p.resolveInteractionTargetCascade(r.Context(), req, port, token)
+	}
+
 	type userInteractionPayload struct {
-		TrajectoryID        string                 `json:"trajectoryId"`
-		StepIndex           int                    `json:"stepIndex"`
-		Permission          map[string]interface{} `json:"permission,omitempty"`
-		FilePermission      map[string]interface{} `json:"filePermission,omitempty"`
-		AskQuestion         map[string]interface{} `json:"askQuestion,omitempty"`
-		RunCommand          map[string]interface{} `json:"runCommand,omitempty"`
-		ApprovalInteraction map[string]interface{} `json:"approvalInteraction,omitempty"`
-		Mcp                 map[string]interface{} `json:"mcp,omitempty"`
-		Elicitation         map[string]interface{} `json:"elicitation,omitempty"`
+		TrajectoryID             string                 `json:"trajectoryId"`
+		StepIndex                int                    `json:"stepIndex"`
+		Permission               map[string]interface{} `json:"permission,omitempty"`
+		FilePermission           map[string]interface{} `json:"filePermission,omitempty"`
+		AskQuestion              map[string]interface{} `json:"askQuestion,omitempty"`
+		RunCommand               map[string]interface{} `json:"runCommand,omitempty"`
+		ApprovalInteraction      map[string]interface{} `json:"approvalInteraction,omitempty"`
+		Mcp                      map[string]interface{} `json:"mcp,omitempty"`
+		Elicitation              map[string]interface{} `json:"elicitation,omitempty"`
+		SendCommandInput         map[string]interface{} `json:"sendCommandInput,omitempty"`
+		OpenBrowserUrl           map[string]interface{} `json:"openBrowserUrl,omitempty"`
+		BrowserAction            map[string]interface{} `json:"browserAction,omitempty"`
+		OpenBrowserSetup         map[string]interface{} `json:"openBrowserSetup,omitempty"`
+		ConfirmBrowserSetup      map[string]interface{} `json:"confirmBrowserSetup,omitempty"`
+		ExecuteBrowserJavascript map[string]interface{} `json:"executeBrowserJavascript,omitempty"`
+		CaptureBrowserScreenshot map[string]interface{} `json:"captureBrowserScreenshot,omitempty"`
+		ClickBrowserPixel        map[string]interface{} `json:"clickBrowserPixel,omitempty"`
+		ReadUrlContent           map[string]interface{} `json:"readUrlContent,omitempty"`
+		RunExtensionCode         map[string]interface{} `json:"runExtensionCode,omitempty"`
+		Deploy                   map[string]interface{} `json:"deploy,omitempty"`
 	}
 
 	type rpcRequest struct {
@@ -1164,7 +1181,9 @@ func (p *Proxy) HandleCascadeInteraction(w http.ResponseWriter, r *http.Request)
 		}
 
 	case "elicitation":
-		action, contentJSON := p.buildElicitationResponse(req, port, token)
+		elicitReq := req
+		elicitReq.CascadeID = targetCascadeID
+		action, contentJSON := p.buildElicitationResponse(elicitReq, port, token)
 		elicit := map[string]interface{}{
 			"action": action,
 		}
@@ -1172,6 +1191,56 @@ func (p *Proxy) HandleCascadeInteraction(w http.ResponseWriter, r *http.Request)
 			elicit["contentJson"] = contentJSON
 		}
 		interaction.Elicitation = elicit
+
+	case "send_command_input":
+		confirm := req.Allow && !req.Skipped && req.OptionID != "2" && req.OptionID != "5" && req.OptionID != "deny"
+		interaction.SendCommandInput = map[string]interface{}{"confirm": confirm}
+
+	case "open_browser_url":
+		confirm := req.Allow && !req.Skipped && req.OptionID != "2" && req.OptionID != "5" && req.OptionID != "deny"
+		interaction.OpenBrowserUrl = map[string]interface{}{"confirm": confirm}
+
+	case "browser_action":
+		confirm := req.Allow && !req.Skipped && req.OptionID != "2" && req.OptionID != "5" && req.OptionID != "deny"
+		interaction.BrowserAction = map[string]interface{}{"confirm": confirm}
+
+	case "open_browser_setup":
+		confirm := req.Allow && !req.Skipped && req.OptionID != "2" && req.OptionID != "5" && req.OptionID != "deny"
+		interaction.OpenBrowserSetup = map[string]interface{}{"confirm": confirm}
+
+	case "confirm_browser_setup":
+		confirm := req.Allow && !req.Skipped && req.OptionID != "2" && req.OptionID != "5" && req.OptionID != "deny"
+		interaction.ConfirmBrowserSetup = map[string]interface{}{"confirm": confirm}
+
+	case "execute_browser_javascript":
+		confirm := req.Allow && !req.Skipped && req.OptionID != "2" && req.OptionID != "5" && req.OptionID != "deny"
+		interaction.ExecuteBrowserJavascript = map[string]interface{}{"confirm": confirm}
+
+	case "capture_browser_screenshot":
+		confirm := req.Allow && !req.Skipped && req.OptionID != "2" && req.OptionID != "5" && req.OptionID != "deny"
+		interaction.CaptureBrowserScreenshot = map[string]interface{}{"confirm": confirm}
+
+	case "click_browser_pixel":
+		confirm := req.Allow && !req.Skipped && req.OptionID != "2" && req.OptionID != "5" && req.OptionID != "deny"
+		interaction.ClickBrowserPixel = map[string]interface{}{"confirm": confirm}
+
+	case "read_url_content":
+		confirm := req.Allow && !req.Skipped && req.OptionID != "2" && req.OptionID != "5" && req.OptionID != "deny"
+		interaction.ReadUrlContent = map[string]interface{}{"confirm": confirm}
+
+	case "run_extension_code":
+		confirm := req.Allow && !req.Skipped && req.OptionID != "2" && req.OptionID != "5" && req.OptionID != "deny"
+		interaction.RunExtensionCode = map[string]interface{}{"confirm": confirm}
+
+	case "deploy":
+		cancelled := req.Skipped || !req.Allow || req.OptionID == "deny" || req.OptionID == "5"
+		deployPayload := map[string]interface{}{"cancel": cancelled}
+		if !cancelled {
+			if target := strings.TrimSpace(req.Target); target != "" {
+				deployPayload["subdomain"] = target
+			}
+		}
+		interaction.Deploy = deployPayload
 
 	default:
 		allow := req.Allow && !req.Skipped
@@ -1191,7 +1260,7 @@ func (p *Proxy) HandleCascadeInteraction(w http.ResponseWriter, r *http.Request)
 	}
 
 	rpcReq := rpcRequest{
-		CascadeID:   req.CascadeID,
+		CascadeID:   targetCascadeID,
 		Interaction: interaction,
 	}
 
@@ -1260,6 +1329,7 @@ func (p *Proxy) HandleCascadeInteraction(w http.ResponseWriter, r *http.Request)
 	}
 	slog.Info("[Proxy] ✅ HandleCascadeUserInteraction submitted",
 		"cascadeId", shortCascadeID(req.CascadeID),
+		"targetCascadeId", shortCascadeID(targetCascadeID),
 		"step", req.StepIndex,
 		"expectedStep", expectedStep,
 		"type", req.Type,
@@ -1271,10 +1341,19 @@ func (p *Proxy) HandleCascadeInteraction(w http.ResponseWriter, r *http.Request)
 		"source", interactionSource,
 	)
 
-	// Invalidate cache immediately so next poll and stream capture the new active state
+	// Invalidate cache immediately so next poll and stream capture the new active state.
+	// When the interaction was bubbled from a waiting subagent, invalidate both the child
+	// and parent cascades plus the trajectories summary snapshot so waitingSteps clears immediately.
 	ClearAttentionDismissed(req.CascadeID, "interaction")
 	ClearTrajectoryCache(req.CascadeID)
 	MarkCascadeMutated(req.CascadeID, 4*time.Second)
+	if targetCascadeID != "" && targetCascadeID != req.CascadeID {
+		ClearAttentionDismissed(targetCascadeID, "interaction")
+		ClearTrajectoryCache(targetCascadeID)
+		MarkCascadeMutated(targetCascadeID, 4*time.Second)
+		p.invalidateAllTrajectories()
+		p.notifyStreamTouch(targetCascadeID)
+	}
 	p.notifyStreamTouch(req.CascadeID)
 
 	w.Header().Set("Content-Type", "application/json")

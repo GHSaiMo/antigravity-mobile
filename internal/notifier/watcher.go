@@ -639,6 +639,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 	}
 	summaries := snap.Summaries
 	runningSubagents := snap.RunningSubagents
+	waitingSubagents := snap.WaitingSubagents
 	swarmStates := snap.SwarmStates
 	archivedIDs := snap.ArchivedIDs
 	sideQuestionIDs := snap.SideQuestionIDs
@@ -678,7 +679,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 			sw := swarmStates[id]
 			summaryNotFullyIdle := extractSummaryBool(s, "notFullyIdle")
 			summaryBgTaskCount := extractStepCount(s["backgroundTaskCount"])
-			hasActiveChild := runningSubagents[id] || extractSummaryBool(s, "hasRunningSubagents") || (sw != nil && sw.IsActivelyWorking())
+			hasActiveChild := runningSubagents[id] || waitingSubagents[id] || extractSummaryBool(s, "hasRunningSubagents") || (sw != nil && sw.IsActivelyWorking())
 			isArchived := isArchivedSession(id, s)
 
 			if !isArchived && (status == "CASCADE_RUN_STATUS_RUNNING" || hasActiveChild || len(w.knownSessions) < 300) {
@@ -786,9 +787,9 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 		sw := swarmStates[id]
 		summaryNotFullyIdle := extractSummaryBool(s, "notFullyIdle")
 		summaryBgTaskCount := extractStepCount(s["backgroundTaskCount"])
-		hasSubagent := runningSubagents[id] || extractSummaryBool(s, "hasRunningSubagents") || (sw != nil && sw.IsActivelyWorking())
+		hasSubagent := runningSubagents[id] || waitingSubagents[id] || extractSummaryBool(s, "hasRunningSubagents") || (sw != nil && sw.IsActivelyWorking())
 		isSideQ := sideQuestionIDs != nil && sideQuestionIDs[id]
-		isWaitingForUser := extractSummaryWaitingForUser(s, status)
+		isWaitingForUser := extractSummaryWaitingForUser(s, status) || waitingSubagents[id] || status == "CASCADE_RUN_STATUS_BUSY"
 
 		if isArchivedSession(id, s) {
 			var prevPendingKey string
@@ -1909,12 +1910,44 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 					nextWasWaitingSwarm = false
 					nextSwarmIdleSince = time.Time{}
 				} else {
-					if job.prevPendingApprovalKey != "" && approvalKeyForDetails(details) == "" {
+					curPendingKey := approvalKeyForDetails(details)
+					if job.prevPendingApprovalKey != "" && curPendingKey == "" {
 						if hasAlert {
 							cid, dismissKey := id, job.prevPendingApprovalKey
 							_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
 						}
 						setPending("")
+						clearApprovalRetry()
+					} else if curPendingKey != "" && (curPendingKey != job.prevPendingApprovalKey || job.retryPendingApproval) {
+						if hasActiveInteraction(details) {
+							cid, dTitle, pi := id, details.Title, details.PendingInteraction
+							w.emitVoiceTaskReport(cid, "action", dTitle, title, proxy.ExtractVoiceActionSummary(pi), details.TotalSteps, curPendingKey)
+							if !hasAlert {
+								setPending(curPendingKey)
+							} else if now.After(job.cooldownUntil) && w.dispatchApprovalAlert(prev, curPendingKey, func() error { return w.notifier.NotifyAction(cid, dTitle, pi) }) {
+								setPending(curPendingKey)
+							} else {
+								setPending("")
+								w.mu.Lock()
+								prev.pendingApprovalRetry = true
+								w.mu.Unlock()
+							}
+						} else if hasActiveProceed(details) {
+							cid, dTitle, st := id, details.Title, details.TotalSteps
+							w.emitVoiceTaskReport(cid, "proceed", dTitle, title, "", st, curPendingKey)
+							if !hasAlert {
+								setPending(curPendingKey)
+							} else if now.After(job.cooldownUntil) && w.dispatchApprovalAlert(prev, curPendingKey, func() error { return w.notifier.NotifyProceed(cid, dTitle, st) }) {
+								setPending(curPendingKey)
+							} else {
+								setPending("")
+								w.mu.Lock()
+								prev.pendingApprovalRetry = true
+								w.mu.Unlock()
+							}
+						} else {
+							setPending(curPendingKey)
+						}
 					}
 					runningCount++ // Still waiting, keep scan frequency fast (1500ms)
 					if hasLive {

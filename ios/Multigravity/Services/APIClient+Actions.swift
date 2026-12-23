@@ -515,6 +515,7 @@ extension APIClient {
     // Submit user decision on a pending interaction
     public func submitInteraction(
         cascadeId: String,
+        sourceCascadeId: String? = nil,
         trajectoryId: String,
         stepIndex: Int,
         expectedStepIndex: Int? = nil,
@@ -540,6 +541,7 @@ extension APIClient {
         
         let payload = InteractionSubmitRequest(
             cascadeId: cascadeId,
+            sourceCascadeId: sourceCascadeId,
             trajectoryId: trajectoryId,
             stepIndex: stepIndex,
             expectedStepIndex: expectedStepIndex,

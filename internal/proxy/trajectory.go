@@ -629,6 +629,9 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		details.Status = "CASCADE_RUN_STATUS_RUNNING"
 		details.HasRunningSubagents = true
 	}
+	if !isMetaOnly && details.PendingInteraction == nil {
+		p.attachWaitingSubagentPendingInteraction(r.Context(), cascadeID, &details, subFrame, port, token)
+	}
 	uiLang := resolveRequestUILang(r)
 	if !isMetaOnly {
 		details.AllMessages = p.enrichSubagentMessagesWithView(details.AllMessages, subFrame)

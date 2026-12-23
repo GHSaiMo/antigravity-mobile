@@ -376,8 +376,10 @@ type ApprovalPreviewDetails struct {
 }
 
 type PendingInteraction struct {
-	Type                    string                   `json:"type"` // "permission", "ask_question", "file_permission", "run_command"
+	Type                    string                   `json:"type"` // "permission", "ask_question", "file_permission", "run_command", etc.
 	TrajectoryID            string                   `json:"trajectoryId"`
+	SourceCascadeID         string                   `json:"sourceCascadeId,omitempty"`
+	SourceRole              string                   `json:"sourceRole,omitempty"`
 	StepIndex               int                      `json:"stepIndex"`
 	Title                   string                   `json:"title"`
 	Target                  string                   `json:"target,omitempty"`
@@ -1090,49 +1092,7 @@ type TrajectoryStep struct {
 			} `json:"deleteFile,omitempty"`
 		} `json:"actionSpec"`
 	} `json:"codeAction"`
-	RequestedInteraction *struct {
-		Permission *struct {
-			Resource struct {
-				Action string `json:"action"`
-				Target string `json:"target"`
-			} `json:"resource"`
-			ActionDescription       string   `json:"actionDescription"`
-			ApprovalScopeFilter     []string `json:"approvalScopeFilter,omitempty"`
-			PersistSuggestionType   string   `json:"persistSuggestionType,omitempty"`
-			SuggestedPersistPattern string   `json:"suggestedPersistPattern,omitempty"`
-		} `json:"permission"`
-		AskQuestion *struct {
-			Questions []struct {
-				Question      string `json:"question"`
-				IsMultiSelect bool   `json:"isMultiSelect"`
-				Options       []struct {
-					ID   string `json:"id"`
-					Text string `json:"text"`
-				} `json:"options"`
-			} `json:"questions"`
-		} `json:"askQuestion"`
-		RunCommand *struct {
-			CommandLine string `json:"commandLine"`
-		} `json:"runCommand"`
-		FilePermission *struct {
-			AbsolutePathURI string `json:"absolutePathUri"`
-		} `json:"filePermission"`
-		ApprovalInteraction *struct {
-			Title       string `json:"title,omitempty"`
-			Description string `json:"description,omitempty"`
-			Confirm     bool   `json:"confirm,omitempty"`
-		} `json:"approvalInteraction,omitempty"`
-		Mcp *struct {
-			Confirm bool `json:"confirm,omitempty"`
-		} `json:"mcp,omitempty"`
-		Elicitation *struct {
-			ServerName          string `json:"serverName,omitempty"`
-			Mode                string `json:"mode,omitempty"`
-			Message             string `json:"message,omitempty"`
-			RequestedSchemaJSON string `json:"requestedSchemaJson,omitempty"`
-			URL                 string `json:"url,omitempty"`
-		} `json:"elicitation,omitempty"`
-	} `json:"requestedInteraction"`
+	RequestedInteraction *StepRequestedInteraction `json:"requestedInteraction"`
 	AskQuestion *struct {
 		Questions []struct {
 			Question          string `json:"question"`
@@ -1328,6 +1288,77 @@ type upstreamTrajectoryResp struct {
 	Status               string                        `json:"status"`
 	NumTotalSteps        int                           `json:"numTotalSteps,omitempty"`
 	PendingAgentMessages []upstreamPendingAgentMessage `json:"pendingAgentMessages"`
+}
+
+// StepConfirmInteractionSpec represents the payload of upstream confirm-style
+// RequestedInteraction oneof variants (e.g. sendCommandInput, openBrowserUrl, browserAction).
+type StepConfirmInteractionSpec struct {
+	Confirm     bool   `json:"confirm,omitempty"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
+	CommandLine string `json:"commandLine,omitempty"`
+	URL         string `json:"url,omitempty"`
+}
+
+// StepDeployInteractionSpec represents upstream exa.cortex_pb.CascadeDeployInteractionSpec.
+type StepDeployInteractionSpec struct {
+	DeployTargetOptions []string `json:"deployTargetOptions,omitempty"`
+}
+
+// StepRequestedInteraction mirrors all 18 oneof variants of upstream exa.cortex_pb.RequestedInteraction.
+type StepRequestedInteraction struct {
+	Permission *struct {
+		Resource struct {
+			Action string `json:"action"`
+			Target string `json:"target"`
+		} `json:"resource"`
+		ActionDescription       string   `json:"actionDescription"`
+		ApprovalScopeFilter     []string `json:"approvalScopeFilter,omitempty"`
+		PersistSuggestionType   string   `json:"persistSuggestionType,omitempty"`
+		SuggestedPersistPattern string   `json:"suggestedPersistPattern,omitempty"`
+	} `json:"permission,omitempty"`
+	AskQuestion *struct {
+		Questions []struct {
+			Question      string `json:"question"`
+			IsMultiSelect bool   `json:"isMultiSelect"`
+			Options       []struct {
+				ID   string `json:"id"`
+				Text string `json:"text"`
+			} `json:"options"`
+		} `json:"questions"`
+	} `json:"askQuestion,omitempty"`
+	RunCommand *struct {
+		CommandLine string `json:"commandLine"`
+	} `json:"runCommand,omitempty"`
+	FilePermission *struct {
+		AbsolutePathURI string `json:"absolutePathUri"`
+	} `json:"filePermission,omitempty"`
+	ApprovalInteraction *struct {
+		Title       string `json:"title,omitempty"`
+		Description string `json:"description,omitempty"`
+		Confirm     bool   `json:"confirm,omitempty"`
+	} `json:"approvalInteraction,omitempty"`
+	Mcp *struct {
+		Confirm bool `json:"confirm,omitempty"`
+	} `json:"mcp,omitempty"`
+	Elicitation *struct {
+		ServerName          string `json:"serverName,omitempty"`
+		Mode                string `json:"mode,omitempty"`
+		Message             string `json:"message,omitempty"`
+		RequestedSchemaJSON string `json:"requestedSchemaJson,omitempty"`
+		URL                 string `json:"url,omitempty"`
+	} `json:"elicitation,omitempty"`
+	SendCommandInput         *StepConfirmInteractionSpec `json:"sendCommandInput,omitempty"`
+	OpenBrowserUrl           *StepConfirmInteractionSpec `json:"openBrowserUrl,omitempty"`
+	BrowserAction            *StepConfirmInteractionSpec `json:"browserAction,omitempty"`
+	OpenBrowserSetup         *StepConfirmInteractionSpec `json:"openBrowserSetup,omitempty"`
+	ConfirmBrowserSetup      *StepConfirmInteractionSpec `json:"confirmBrowserSetup,omitempty"`
+	ExecuteBrowserJavascript *StepConfirmInteractionSpec `json:"executeBrowserJavascript,omitempty"`
+	CaptureBrowserScreenshot *StepConfirmInteractionSpec `json:"captureBrowserScreenshot,omitempty"`
+	ClickBrowserPixel        *StepConfirmInteractionSpec `json:"clickBrowserPixel,omitempty"`
+	ReadUrlContent           *StepConfirmInteractionSpec `json:"readUrlContent,omitempty"`
+	RunExtensionCode         *StepConfirmInteractionSpec `json:"runExtensionCode,omitempty"`
+	Deploy                   *StepDeployInteractionSpec  `json:"deploy,omitempty"`
 }
 
 // TrajectoryDetails represents parsed and processed trajectory information.

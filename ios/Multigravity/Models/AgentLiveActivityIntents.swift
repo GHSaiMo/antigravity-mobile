@@ -140,6 +140,7 @@ nonisolated public struct ApproveAgentActionIntent: LiveActivityIntent {
                 if let targetCtx {
                     try await APIClient.shared.submitInteraction(
                         cascadeId: cascadeId,
+                        sourceCascadeId: interaction.sourceCascadeId,
                         trajectoryId: interaction.trajectoryId,
                         stepIndex: interaction.stepIndex,
                         expectedStepIndex: resolvedExpectedStep,
@@ -157,6 +158,7 @@ nonisolated public struct ApproveAgentActionIntent: LiveActivityIntent {
                 } else if let baseURL = AppSettings.shared.serverURL {
                     try await APIClient.shared.submitInteraction(
                         cascadeId: cascadeId,
+                        sourceCascadeId: interaction.sourceCascadeId,
                         trajectoryId: interaction.trajectoryId,
                         stepIndex: interaction.stepIndex,
                         expectedStepIndex: resolvedExpectedStep,
@@ -382,6 +384,7 @@ nonisolated public struct RejectAgentActionIntent: LiveActivityIntent {
                 if let targetCtx {
                     try await APIClient.shared.submitInteraction(
                         cascadeId: cascadeId,
+                        sourceCascadeId: interaction.sourceCascadeId,
                         trajectoryId: interaction.trajectoryId,
                         stepIndex: interaction.stepIndex,
                         expectedStepIndex: resolvedExpectedStep,
@@ -399,6 +402,7 @@ nonisolated public struct RejectAgentActionIntent: LiveActivityIntent {
                 } else if let baseURL = AppSettings.shared.serverURL {
                     try await APIClient.shared.submitInteraction(
                         cascadeId: cascadeId,
+                        sourceCascadeId: interaction.sourceCascadeId,
                         trajectoryId: interaction.trajectoryId,
                         stepIndex: interaction.stepIndex,
                         expectedStepIndex: resolvedExpectedStep,

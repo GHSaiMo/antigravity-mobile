@@ -147,49 +147,7 @@ func buildSensitiveTestSteps() []TrajectoryStep {
 			StderrBuffer:        "SECRET_STDERR_BUF",
 			CombinedOutput:      &TrajectoryCommandOutput{Full: "SECRET_COMBINED_OUT"},
 		},
-		RequestedInteraction: &struct {
-			Permission *struct {
-				Resource struct {
-					Action string `json:"action"`
-					Target string `json:"target"`
-				} `json:"resource"`
-				ActionDescription       string   `json:"actionDescription"`
-				ApprovalScopeFilter     []string `json:"approvalScopeFilter,omitempty"`
-				PersistSuggestionType   string   `json:"persistSuggestionType,omitempty"`
-				SuggestedPersistPattern string   `json:"suggestedPersistPattern,omitempty"`
-			} `json:"permission"`
-			AskQuestion *struct {
-				Questions []struct {
-					Question      string `json:"question"`
-					IsMultiSelect bool   `json:"isMultiSelect"`
-					Options       []struct {
-						ID   string `json:"id"`
-						Text string `json:"text"`
-					} `json:"options"`
-				} `json:"questions"`
-			} `json:"askQuestion"`
-			RunCommand *struct {
-				CommandLine string `json:"commandLine"`
-			} `json:"runCommand"`
-			FilePermission *struct {
-				AbsolutePathURI string `json:"absolutePathUri"`
-			} `json:"filePermission"`
-			ApprovalInteraction *struct {
-				Title       string `json:"title,omitempty"`
-				Description string `json:"description,omitempty"`
-				Confirm     bool   `json:"confirm,omitempty"`
-			} `json:"approvalInteraction,omitempty"`
-			Mcp *struct {
-				Confirm bool `json:"confirm,omitempty"`
-			} `json:"mcp,omitempty"`
-			Elicitation *struct {
-				ServerName          string `json:"serverName,omitempty"`
-				Mode                string `json:"mode,omitempty"`
-				Message             string `json:"message,omitempty"`
-				RequestedSchemaJSON string `json:"requestedSchemaJson,omitempty"`
-				URL                 string `json:"url,omitempty"`
-			} `json:"elicitation,omitempty"`
-		}{
+		RequestedInteraction: &StepRequestedInteraction{
 			RunCommand: &struct {
 				CommandLine string `json:"commandLine"`
 			}{CommandLine: "SECRET_APPROVAL_CMD"},
@@ -323,49 +281,7 @@ func buildSensitiveTestSteps() []TrajectoryStep {
 	s4 := TrajectoryStep{
 		Type:   "CORTEX_STEP_TYPE_ASK_QUESTION",
 		Status: "CORTEX_STEP_STATUS_WAITING",
-		RequestedInteraction: &struct {
-			Permission *struct {
-				Resource struct {
-					Action string `json:"action"`
-					Target string `json:"target"`
-				} `json:"resource"`
-				ActionDescription       string   `json:"actionDescription"`
-				ApprovalScopeFilter     []string `json:"approvalScopeFilter,omitempty"`
-				PersistSuggestionType   string   `json:"persistSuggestionType,omitempty"`
-				SuggestedPersistPattern string   `json:"suggestedPersistPattern,omitempty"`
-			} `json:"permission"`
-			AskQuestion *struct {
-				Questions []struct {
-					Question      string `json:"question"`
-					IsMultiSelect bool   `json:"isMultiSelect"`
-					Options       []struct {
-						ID   string `json:"id"`
-						Text string `json:"text"`
-					} `json:"options"`
-				} `json:"questions"`
-			} `json:"askQuestion"`
-			RunCommand *struct {
-				CommandLine string `json:"commandLine"`
-			} `json:"runCommand"`
-			FilePermission *struct {
-				AbsolutePathURI string `json:"absolutePathUri"`
-			} `json:"filePermission"`
-			ApprovalInteraction *struct {
-				Title       string `json:"title,omitempty"`
-				Description string `json:"description,omitempty"`
-				Confirm     bool   `json:"confirm,omitempty"`
-			} `json:"approvalInteraction,omitempty"`
-			Mcp *struct {
-				Confirm bool `json:"confirm,omitempty"`
-			} `json:"mcp,omitempty"`
-			Elicitation *struct {
-				ServerName          string `json:"serverName,omitempty"`
-				Mode                string `json:"mode,omitempty"`
-				Message             string `json:"message,omitempty"`
-				RequestedSchemaJSON string `json:"requestedSchemaJson,omitempty"`
-				URL                 string `json:"url,omitempty"`
-			} `json:"elicitation,omitempty"`
-		}{
+		RequestedInteraction: &StepRequestedInteraction{
 			AskQuestion: &struct {
 				Questions []struct {
 					Question      string `json:"question"`

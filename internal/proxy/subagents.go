@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // resolveSubagentRuntimeModel resolves the actual runtime model recorded for a child conversation.
@@ -250,7 +251,7 @@ func inspectSubagentDescendants(rootID string, idx *allTrajectoriesParsed) (runn
 			visited[cid] = true
 			inspected++
 			if l, ok := idx.liveByID[cid]; ok {
-				if l.Status == "CASCADE_RUN_STATUS_RUNNING" || l.WaitingSteps > 0 {
+				if l.Status == "CASCADE_RUN_STATUS_RUNNING" || l.Status == "CASCADE_RUN_STATUS_BUSY" || l.WaitingSteps > 0 {
 					runningCount++
 					totalSteps += l.StepCount
 				}
@@ -277,6 +278,17 @@ type subagentFrameView struct {
 func (p *Proxy) newSubagentFrameView() *subagentFrameView {
 	return &subagentFrameView{
 		p:            p,
+		liveCache:    make(map[string]subagentLive),
+		missingCache: make(map[string]bool),
+		hasDescCache: make(map[string]bool),
+	}
+}
+
+func (p *Proxy) newWarmSubagentFrameView(port int, token string) *subagentFrameView {
+	return &subagentFrameView{
+		p:            p,
+		loaded:       true,
+		idx:          p.peekAllTrajectoriesIndex(port, token, 30*time.Second),
 		liveCache:    make(map[string]subagentLive),
 		missingCache: make(map[string]bool),
 		hasDescCache: make(map[string]bool),
@@ -456,7 +468,7 @@ func applyLive(it *SubagentItem, live map[string]subagentLive) {
 			// while exposing Waiting=true for waiting-aware clients and diagnostics.
 			it.Status = subagentStatusRunning
 			it.Waiting = true
-		} else if l.Status == "CASCADE_RUN_STATUS_RUNNING" {
+		} else if l.Status == "CASCADE_RUN_STATUS_RUNNING" || l.Status == "CASCADE_RUN_STATUS_BUSY" {
 			it.Status = subagentStatusRunning
 			it.Waiting = false
 		} else {
@@ -504,6 +516,15 @@ func (p *Proxy) subagentLiveSignatureWithView(raw *upstreamTrajectoryResp, view 
 		}
 	}
 	if len(ids) == 0 {
+		// Even without explicit INVOKE_SUBAGENT result IDs (e.g. Swarm workers or parent-linked
+		// subagents), surface waiting-descendant transitions from the warm trajectories index.
+		if p != nil {
+			port, token := p.ActiveUpstream()
+			if idx := p.peekAllTrajectoriesIndex(port, token, 30*time.Second); idx != nil {
+				warm := &subagentFrameView{p: p, loaded: true, idx: idx}
+				return warm.waitingDescendantSignature(raw.Trajectory.CascadeID)
+			}
+		}
 		return ""
 	}
 	var live map[string]subagentLive
@@ -517,12 +538,17 @@ func (p *Proxy) subagentLiveSignatureWithView(raw *upstreamTrajectoryResp, view 
 	for _, id := range ids {
 		l, ok := live[id]
 		rtModel := strings.TrimSpace(resolveSubagentRuntimeModel(id))
-		if rtModel == "" && ok && l.Status == "CASCADE_RUN_STATUS_RUNNING" {
+		if rtModel == "" && ok && (l.Status == "CASCADE_RUN_STATUS_RUNNING" || l.Status == "CASCADE_RUN_STATUS_BUSY") {
 			rtModel = p.resolveSubagentRuntimeModelLive(id, true, true, &rpcBudget)
 		} else if rtModel == "" {
 			rtModel = peekSubagentLiveModel(id)
 		}
 		fmt.Fprintf(&b, "%s:%t:%s:%d:%d:%d:%d:%s;", id, ok, l.Status, l.WaitingSteps, l.StepCount, l.RunningDescendants, l.DescendantSteps, rtModel)
+	}
+	if view != nil {
+		if wsig := view.waitingDescendantSignature(raw.Trajectory.CascadeID); wsig != "" {
+			b.WriteString(wsig)
+		}
 	}
 	return b.String()
 }

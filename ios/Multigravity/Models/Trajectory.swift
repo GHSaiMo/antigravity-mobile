@@ -350,6 +350,8 @@ public struct PendingInteraction: Codable, Sendable, Identifiable, Hashable {
     public var id: String { "\(trajectoryId):\(stepIndex)" }
     public let type: String
     public let trajectoryId: String
+    public let sourceCascadeId: String?
+    public let sourceRole: String?
     public let stepIndex: Int
     public let title: String
     public let target: String?
@@ -370,6 +372,8 @@ public struct PendingInteraction: Codable, Sendable, Identifiable, Hashable {
     public init(
         type: String,
         trajectoryId: String,
+        sourceCascadeId: String? = nil,
+        sourceRole: String? = nil,
         stepIndex: Int,
         title: String,
         target: String? = nil,
@@ -389,6 +393,8 @@ public struct PendingInteraction: Codable, Sendable, Identifiable, Hashable {
     ) {
         self.type = type
         self.trajectoryId = trajectoryId
+        self.sourceCascadeId = sourceCascadeId
+        self.sourceRole = sourceRole
         self.stepIndex = stepIndex
         self.title = title
         self.target = target
@@ -408,7 +414,7 @@ public struct PendingInteraction: Codable, Sendable, Identifiable, Hashable {
     }
     
     enum CodingKeys: String, CodingKey {
-        case type, trajectoryId, stepIndex, title, target, toolArguments, action, description, permissionGrant, workflowApproval, approvalPreview
+        case type, trajectoryId, sourceCascadeId, sourceRole, stepIndex, title, target, toolArguments, action, description, permissionGrant, workflowApproval, approvalPreview
         case options, isMultiSelect, defaultOptionId, hasWriteIn, writeInLabel, writeInPlaceholder, questions
     }
     
@@ -416,6 +422,8 @@ public struct PendingInteraction: Codable, Sendable, Identifiable, Hashable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.type = try container.decodeIfPresent(String.self, forKey: .type) ?? ""
         self.trajectoryId = try container.decodeIfPresent(String.self, forKey: .trajectoryId) ?? ""
+        self.sourceCascadeId = try container.decodeIfPresent(String.self, forKey: .sourceCascadeId)
+        self.sourceRole = try container.decodeIfPresent(String.self, forKey: .sourceRole)
         self.stepIndex = try container.decodeIfPresent(Int.self, forKey: .stepIndex) ?? 0
         self.title = try container.decodeIfPresent(String.self, forKey: .title) ?? ""
         self.target = try container.decodeIfPresent(String.self, forKey: .target)
@@ -437,6 +445,7 @@ public struct PendingInteraction: Codable, Sendable, Identifiable, Hashable {
 
 public struct InteractionSubmitRequest: Codable, Sendable {
     public let cascadeId: String
+    public let sourceCascadeId: String?
     public let trajectoryId: String
     public let stepIndex: Int
     public let expectedStepIndex: Int?
@@ -451,6 +460,7 @@ public struct InteractionSubmitRequest: Codable, Sendable {
     
     public init(
         cascadeId: String,
+        sourceCascadeId: String? = nil,
         trajectoryId: String,
         stepIndex: Int,
         expectedStepIndex: Int? = nil,
@@ -464,6 +474,7 @@ public struct InteractionSubmitRequest: Codable, Sendable {
         questionResponses: [QuestionResponse]? = nil
     ) {
         self.cascadeId = cascadeId
+        self.sourceCascadeId = sourceCascadeId
         self.trajectoryId = trajectoryId
         self.stepIndex = stepIndex
         self.expectedStepIndex = expectedStepIndex

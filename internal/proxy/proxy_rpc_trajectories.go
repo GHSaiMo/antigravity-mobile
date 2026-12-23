@@ -537,7 +537,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		if waitingSteps, _ := cs.data["waitingSteps"].([]interface{}); len(waitingSteps) > 0 {
 			waitingSubagentParents[ancestor] = true
 		}
-		if cs.status == "CASCADE_RUN_STATUS_RUNNING" {
+		if cs.status == "CASCADE_RUN_STATUS_RUNNING" || cs.status == "CASCADE_RUN_STATUS_BUSY" {
 			runningSubagentParents[ancestor] = true
 		}
 		if !cs.modTime.IsZero() {

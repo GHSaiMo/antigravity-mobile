@@ -402,7 +402,7 @@ function updatePendingInteraction(interaction, isRunning) {
   const hasOptionsOrQuestions = (interaction?.options && interaction.options.length > 0) ||
     interaction?.hasWriteIn ||
     (interaction?.questions && interaction.questions.length > 0);
-  if (!isRunning || !interaction || !hasOptionsOrQuestions) {
+  if (!interaction || !hasOptionsOrQuestions) {
     currentPendingInteraction = null;
     currentPendingInteractionSig = "";
     selectedInteractionOptionId = null;
@@ -518,6 +518,7 @@ function resolveCompactInteractionCategory(interaction) {
     case "ask_question":
       return "询问用户";
     case "run_command":
+    case "send_command_input":
       return "执行命令";
     case "mcp":
       return "MCP 工具确认";
@@ -1196,6 +1197,7 @@ async function handleInteractionSubmit(isSkip) {
 
     const payload = {
       cascadeId: targetCascadeId,
+      ...(interaction.sourceCascadeId ? { sourceCascadeId: interaction.sourceCascadeId } : {}),
       trajectoryId: interaction.trajectoryId || "",
       stepIndex: interaction.stepIndex,
       substepIndex: interaction.substepIndex || 0,
@@ -1266,6 +1268,7 @@ async function handleInteractionSubmitDirect(optionId, writeInText) {
   const isDeny = optionId === "deny" || optionId === "deny_with_feedback";
   const payload = {
     cascadeId: targetCascadeId,
+    ...(interaction.sourceCascadeId ? { sourceCascadeId: interaction.sourceCascadeId } : {}),
     trajectoryId: interaction.trajectoryId || "",
     stepIndex: interaction.stepIndex,
     substepIndex: interaction.substepIndex || 0,

@@ -530,6 +530,22 @@ func (p *Proxy) fetchAllTrajectoriesIndex(ctx context.Context, port int, token s
 	return idx, err
 }
 
+// peekAllTrajectoriesIndex returns the already-cached trajectories index without issuing a
+// network RPC when cold. Used by hot-path helpers (Watcher detail fetch, stream rawSig) so
+// live sessions get zero-cost waiting-subagent visibility without surprising isolated tests.
+func (p *Proxy) peekAllTrajectoriesIndex(port int, token string, maxAge time.Duration) *allTrajectoriesParsed {
+	if p == nil || port == 0 {
+		return nil
+	}
+	s := &p.allTrajectories
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.parsed != nil && s.port == port && s.token == token && (maxAge <= 0 || time.Since(s.fetchedAt) < maxAge) {
+		return s.parsed
+	}
+	return nil
+}
+
 // fetchAllTrajectoriesRawMaxAge is fetchAllTrajectoriesRaw with a caller-chosen freshness bound.
 // maxAge <= 0 forces a refresh (joining one already in flight) and re-populates the shared snapshot,
 // so a periodic poller such as the Watcher keeps it warm for everyone else.

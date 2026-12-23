@@ -70,7 +70,7 @@ func buildApprovalPreview(pi *PendingInteraction, step TrajectoryStep, workspace
 	cmdLine := ""
 	rawTargetPath := editTargetPath
 	switch pi.Type {
-	case "run_command":
+	case "run_command", "send_command_input":
 		cmdLine = strings.TrimSpace(pi.Target)
 		if step.RunCommand != nil {
 			if cmdLine == "" {

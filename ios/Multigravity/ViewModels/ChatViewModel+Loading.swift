@@ -72,7 +72,7 @@ extension ChatViewModel {
         let hasEarliest = healed.contains(where: { self.extractStepIndex(from: $0) == 0 })
         self.hasMore = hasEarliest ? false : cached.hasMore
         self.nextOffset = hasEarliest ? 0 : cached.nextOffset
-        self.isRunning = (cached.status == "CASCADE_RUN_STATUS_RUNNING")
+        self.isRunning = Self.isRunningCascadeStatus(cached.status)
         let lastUserIdx = healed.lastIndex(where: { $0.isUser }) ?? -1
         let latestTurn = lastUserIdx >= 0 ? healed.suffix(from: lastUserIdx + 1) : healed[...]
         let latestEndedInError = latestTurn.last?.isError == true
@@ -306,7 +306,7 @@ extension ChatViewModel {
             let hasEarliest = healed.contains(where: { self.extractStepIndex(from: $0) == 0 })
             self.hasMore = hasEarliest ? false : cached.hasMore
             self.nextOffset = hasEarliest ? 0 : cached.nextOffset
-            self.isRunning = (cached.status == "CASCADE_RUN_STATUS_RUNNING")
+            self.isRunning = Self.isRunningCascadeStatus(cached.status)
             self.cascadeConfigRaw = cached.cascadeConfigRaw
             self.canProceed = false
             self.proceedArtifactUri = nil
@@ -575,13 +575,14 @@ extension ChatViewModel {
             let latestEndedInError = latestTurn.last?.isError == true
             
             let isTrajectoryError: Bool
-            if result.status == "CASCADE_RUN_STATUS_RUNNING" {
+            let hasActiveIncomingInteraction = (result.pendingInteraction != nil) && !result.interactionDismissed
+            if Self.isRunningCascadeStatus(result.status) {
                 self.isRunning = true
                 self.hasError = false
                 self.trajectoryErrorMessage = nil
                 isTrajectoryError = false
             } else {
-                isTrajectoryError = result.hasError || result.status == "CASCADE_RUN_STATUS_ERROR" || latestEndedInError
+                isTrajectoryError = result.hasError || result.status == "CASCADE_RUN_STATUS_ERROR" || (latestEndedInError && !hasActiveIncomingInteraction)
                 self.hasError = isTrajectoryError
                 if isTrajectoryError {
                     self.trajectoryErrorMessage = result.errorMessage ?? latestTurn.last(where: { $0.isError })?.content
@@ -619,7 +620,9 @@ extension ChatViewModel {
                 self.updateProceedState(canProceed: false, artifactUri: nil)
             }
             
-            if self.isRunning && !self.interactionDismissed {
+            // Trust gateway-filtered pendingInteraction independently of isRunning so
+            // WAITING_FOR_USER / BUSY / non-RUNNING waiting frames never wipe active approval cards.
+            if !self.interactionDismissed && !isTrajectoryError {
                 self.pendingInteraction = result.pendingInteraction
             } else {
                 self.pendingInteraction = nil
@@ -711,13 +714,15 @@ extension ChatViewModel {
                     if hasAgentResponse || hasErrorResponse {
                         self.isAwaitingResponse = false
                         self.awaitingResponseSince = nil
-                        if result.status != "CASCADE_RUN_STATUS_RUNNING" {
+                        if !Self.isRunningCascadeStatus(result.status) {
                             self.isRunning = false
                             self.updateProceedState(canProceed: result.canProceed, artifactUri: result.proceedArtifactUri)
-                            self.pendingInteraction = nil
+                            if self.interactionDismissed || result.pendingInteraction == nil {
+                                self.pendingInteraction = nil
+                            }
                         }
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    } else if result.status != "CASCADE_RUN_STATUS_RUNNING" && !subsequent.isEmpty {
+                    } else if !Self.isRunningCascadeStatus(result.status) && !subsequent.isEmpty {
                         // Upstream has stopped running and subsequent steps exist; clear awaiting
                         self.isAwaitingResponse = false
                         self.awaitingResponseSince = nil

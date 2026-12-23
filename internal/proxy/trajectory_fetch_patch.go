@@ -909,6 +909,15 @@ func (p *Proxy) fetchTrajectoryDetailsWithHint(
 		return nil, err
 	}
 	details := p.ParseTrajectoryDetailsCached(rawResp)
+	if details.PendingInteraction == nil {
+		var subFrame *subagentFrameView
+		if len(details.Subagents) > 0 {
+			subFrame = p.newSubagentFrameView()
+		} else {
+			subFrame = p.newWarmSubagentFrameView(port, token)
+		}
+		p.attachWaitingSubagentPendingInteraction(context.Background(), cascadeID, &details, subFrame, port, token)
+	}
 	if isUntitledPlaceholderTitle(details.Title) {
 		if t := p.lookupCascadeTitle(cascadeID, port, token); t != "" {
 			details.Title = t
@@ -922,6 +931,7 @@ func (p *Proxy) fetchTrajectoryDetailsWithHint(
 type WatcherCascadeSnapshot struct {
 	Summaries        map[string]map[string]interface{}
 	RunningSubagents map[string]bool
+	WaitingSubagents map[string]bool
 	SwarmStates      map[string]*SwarmActivityState
 	ArchivedIDs      map[string]bool
 	SideQuestionIDs  map[string]bool
@@ -1183,8 +1193,10 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 
 	isCLIUpstream := p.isCLIUpstreamForVisibility()
 	runningSubagents := make(map[string]bool)
+	waitingSubagents := make(map[string]bool)
 	subagentAncestors := make(map[string]string, len(subagentIDs))
 	activeSubagentsByAncestor := make(map[string][]string)
+	waitingSubagentsByAncestor := make(map[string][]string)
 	idleSubagentsByAncestor := make(map[string][]string)
 	sideQuestionIDs := make(map[string]bool)
 	// Filter out internal subagent sessions and hidden/one-shot CLI tasks while tracking parents of
@@ -1200,7 +1212,10 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 			ancestor := resolveVisibleAncestor(id)
 			if ancestor != "" {
 				subagentAncestors[id] = ancestor
-				if rawStatuses[id] == "CASCADE_RUN_STATUS_RUNNING" || (rawBusy[id] && isSubagentBusyFresh(rawStatuses[id], rawModTimes[id], now)) {
+				if waitingSteps, _ := s["waitingSteps"].([]interface{}); len(waitingSteps) > 0 {
+					waitingSubagentsByAncestor[ancestor] = append(waitingSubagentsByAncestor[ancestor], id)
+				}
+				if rawStatuses[id] == "CASCADE_RUN_STATUS_RUNNING" || rawStatuses[id] == "CASCADE_RUN_STATUS_BUSY" || (rawBusy[id] && isSubagentBusyFresh(rawStatuses[id], rawModTimes[id], now)) {
 					activeSubagentsByAncestor[ancestor] = append(activeSubagentsByAncestor[ancestor], id)
 				} else {
 					idleSubagentsByAncestor[ancestor] = append(idleSubagentsByAncestor[ancestor], id)
@@ -1286,13 +1301,24 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 		}
 	}
 
-	// Propagate active subagents to their root ancestor, ignoring Swarm workers explicitly marked killed.
+	// Propagate active and waiting subagents to their root ancestor, ignoring Swarm workers explicitly marked killed.
 	for ancestor, sids := range activeSubagentsByAncestor {
 		sw := swarmStates[ancestor]
 		for _, sid := range sids {
 			if sw != nil && sw.KilledWorkerIDs[sid] {
 				continue
 			}
+			runningSubagents[ancestor] = true
+			break
+		}
+	}
+	for ancestor, sids := range waitingSubagentsByAncestor {
+		sw := swarmStates[ancestor]
+		for _, sid := range sids {
+			if sw != nil && sw.KilledWorkerIDs[sid] {
+				continue
+			}
+			waitingSubagents[ancestor] = true
 			runningSubagents[ancestor] = true
 			break
 		}
@@ -1360,6 +1386,7 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 	return &WatcherCascadeSnapshot{
 		Summaries:        summaries,
 		RunningSubagents: runningSubagents,
+		WaitingSubagents: waitingSubagents,
 		SwarmStates:      swarmStates,
 		ArchivedIDs:      archivedIDs,
 		SideQuestionIDs:  sideQuestionIDs,

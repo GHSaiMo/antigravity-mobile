@@ -1084,49 +1084,7 @@ func sanitizeGuestTrajectorySteps(steps []TrajectoryStep, sh *auth.GuestShare) [
 				}
 				aqCopy.Questions = qs
 			}
-			dst.RequestedInteraction = &struct {
-				Permission *struct {
-					Resource struct {
-						Action string `json:"action"`
-						Target string `json:"target"`
-					} `json:"resource"`
-					ActionDescription       string   `json:"actionDescription"`
-					ApprovalScopeFilter     []string `json:"approvalScopeFilter,omitempty"`
-					PersistSuggestionType   string   `json:"persistSuggestionType,omitempty"`
-					SuggestedPersistPattern string   `json:"suggestedPersistPattern,omitempty"`
-				} `json:"permission"`
-				AskQuestion *struct {
-					Questions []struct {
-						Question      string `json:"question"`
-						IsMultiSelect bool   `json:"isMultiSelect"`
-						Options       []struct {
-							ID   string `json:"id"`
-							Text string `json:"text"`
-						} `json:"options"`
-					} `json:"questions"`
-				} `json:"askQuestion"`
-				RunCommand *struct {
-					CommandLine string `json:"commandLine"`
-				} `json:"runCommand"`
-				FilePermission *struct {
-					AbsolutePathURI string `json:"absolutePathUri"`
-				} `json:"filePermission"`
-				ApprovalInteraction *struct {
-					Title       string `json:"title,omitempty"`
-					Description string `json:"description,omitempty"`
-					Confirm     bool   `json:"confirm,omitempty"`
-				} `json:"approvalInteraction,omitempty"`
-				Mcp *struct {
-					Confirm bool `json:"confirm,omitempty"`
-				} `json:"mcp,omitempty"`
-				Elicitation *struct {
-					ServerName          string `json:"serverName,omitempty"`
-					Mode                string `json:"mode,omitempty"`
-					Message             string `json:"message,omitempty"`
-					RequestedSchemaJSON string `json:"requestedSchemaJson,omitempty"`
-					URL                 string `json:"url,omitempty"`
-				} `json:"elicitation,omitempty"`
-			}{
+			dst.RequestedInteraction = &StepRequestedInteraction{
 				AskQuestion: &aqCopy,
 			}
 		}
@@ -1344,7 +1302,7 @@ func ApplyGuestShareToStreamPayloadForLang(payload *StreamUpdatePayload, sh *aut
 	// replace tool/command/permission approvals with an opaque read-only waiting badge.
 	if payload.PendingInteraction != nil {
 		pi := payload.PendingInteraction
-		isAskQ := strings.EqualFold(pi.Type, "ask_question")
+		isAskQ := strings.EqualFold(pi.Type, "ask_question") && strings.TrimSpace(pi.SourceCascadeID) == ""
 		if isAskQ && sh.Status == auth.GuestShareStatusActive && sh.Mode == auth.GuestShareModeCollaborate && pi.StepIndex >= fromStep {
 			// Safe interactive question card for guest
 		} else if isAskQ && sh.Mode == auth.GuestShareModeReadOnly {

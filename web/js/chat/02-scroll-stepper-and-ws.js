@@ -1140,7 +1140,7 @@ async function connectStreamWs(cascadeId, opts = {}) {
           syncActiveModel(alignedModel);
         }
 
-        const isRunning = data.status === "CASCADE_RUN_STATUS_RUNNING" || hasActiveRunningTasks(data.runningTasks);
+        const isRunning = data.status === "CASCADE_RUN_STATUS_RUNNING" || data.status === "CASCADE_RUN_STATUS_BUSY" || hasActiveRunningTasks(data.runningTasks);
         const hasPending = Boolean((data.pendingInteraction && !data.interactionDismissed) || (data.canProceed && !data.proceedDismissed && !isRunning));
 
         if (data.contextMeter && typeof updateContextMeterUI === "function") {
@@ -1326,7 +1326,7 @@ function startFallbackPoll(cascadeId) {
     if (activeCascadeId !== cascadeId || document.visibilityState !== "visible") return;
     if (bgPollInFlight) return;
     const summary = currentTrajectories[cascadeId];
-    const running = summary?.status === "CASCADE_RUN_STATUS_RUNNING" || hasActiveRunningTasks(summary?.runningTasks);
+    const running = summary?.status === "CASCADE_RUN_STATUS_RUNNING" || summary?.status === "CASCADE_RUN_STATUS_BUSY" || hasActiveRunningTasks(summary?.runningTasks);
     if (!running && Date.now() - lastPollAt < 10000) return;
     lastPollAt = Date.now();
     bgPollInFlight = true;
@@ -1381,7 +1381,7 @@ async function loadChat(cascadeId, isBackgroundPoll = false) {
     const summary = currentTrajectories[cascadeId];
     // The list summary can be stale while the stream is down; the trajectory carries the live status.
     if (summary && data.status) summary.status = data.status;
-    const isRunning = summary?.status === "CASCADE_RUN_STATUS_RUNNING" || hasActiveRunningTasks(summary?.runningTasks);
+    const isRunning = summary?.status === "CASCADE_RUN_STATUS_RUNNING" || summary?.status === "CASCADE_RUN_STATUS_BUSY" || hasActiveRunningTasks(summary?.runningTasks);
     const wsUri = traj.workspaceUris?.[0] || "";
 
     const dynamicTitle = formatConversationTitle(traj.annotations, traj.summary, "");
@@ -1462,8 +1462,9 @@ async function loadChat(cascadeId, isBackgroundPoll = false) {
             currentCanProceed = !!info.canProceed && !liveRunning;
             currentProceedArtifactUri = info.proceedArtifactUri || null;
             updateProceedButton(currentCanProceed);
-            updatePendingInteraction(info.pendingInteraction || null, liveRunning);
-            const hasAction = !!(info.pendingInteraction || currentCanProceed);
+            const activePending = (info.pendingInteraction && !info.interactionDismissed) ? info.pendingInteraction : null;
+            updatePendingInteraction(activePending, liveRunning);
+            const hasAction = !!(activePending || currentCanProceed);
             updateChatControls(liveRunning, wsUri, hasAction);
             if (currentTrajectories[cascadeId]) {
               currentTrajectories[cascadeId].needsInput = hasAction;

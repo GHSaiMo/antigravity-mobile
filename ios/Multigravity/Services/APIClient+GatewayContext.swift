@@ -54,6 +54,7 @@ extension APIClient {
 
     public func submitInteraction(
         cascadeId: String,
+        sourceCascadeId: String? = nil,
         trajectoryId: String,
         stepIndex: Int,
         expectedStepIndex: Int? = nil,
@@ -78,6 +79,7 @@ extension APIClient {
 
         struct InteractionReq: Encodable {
             let cascadeId: String
+            let sourceCascadeId: String?
             let trajectoryId: String
             let stepIndex: Int
             let expectedStepIndex: Int?
@@ -92,6 +94,7 @@ extension APIClient {
         }
         let body = InteractionReq(
             cascadeId: cascadeId,
+            sourceCascadeId: sourceCascadeId,
             trajectoryId: trajectoryId,
             stepIndex: stepIndex,
             expectedStepIndex: expectedStepIndex,
