@@ -614,6 +614,8 @@ var l10nUIPropKo = map[string]string{
 	"New Tab":               "새 탭",
 	"External Browser":      "외부 브라우저",
 	"Terminal placement":    "터미널 위치",
+	// Antigravity 2.41.x additions:
+	"Reveal": "표시",
 }
 
 var l10nSafeKo = map[string]string{
@@ -687,14 +689,26 @@ var l10nSafeKo = map[string]string{
 	"Runs on this machine":                          "이 기기에서 실행",
 	"Runs in a cloud environment":                   "클라우드 환경에서 실행",
 	// Antigravity 2.39.0 additions:
-	"Settings Search": "설정 검색",
-	"Move to Project": "프로젝트로 이동",
-	"Get more access": "더 많은 액세스 받기",
+	"Settings Search":            "설정 검색",
+	"Move to Project":            "프로젝트로 이동",
+	"Get more access":            "더 많은 액세스 받기",
 	"5-hour usage limit reached": "5시간 사용 한도에 도달했습니다",
-	"Select another model": "다른 모델 선택",
-	"Fork in Current Folder": "현재 폴더에서 분기",
-	"Fork in New Git Worktree": "새 Git Worktree에서 분기",
-	"Save Image": "이미지 저장",
+	"Select another model":       "다른 모델 선택",
+	"Fork in Current Folder":     "현재 폴더에서 분기",
+	"Fork in New Git Worktree":   "새 Git Worktree에서 분기",
+	"Save Image":                 "이미지 저장",
+	// Antigravity 2.41.x additions:
+	"Refresh plan":                "요금제 새로고침",
+	"Refresh quota":               "할당량 새로고침",
+	"Refresh plan and quota":      "요금제 및 할당량 새로고침",
+	"Your plan has been updated.": "요금제가 업데이트되었습니다.",
+	"Continue with Google Drive":  "Google Drive로 계속",
+	"Upload limit exceeded":       "업로드 한도를 초과했습니다",
+	"Approved by organization":    "조직에서 승인함",
+	"Blocked by organization":     "조직에서 차단함",
+	"Plugin update available":     "플러그인 업데이트 사용 가능",
+	"Plugin updates available":    "플러그인 업데이트 사용 가능",
+	"Dismiss update":              "업데이트 닫기",
 }
 
 var l10nHeaderPropKo = map[string]string{

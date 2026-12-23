@@ -374,7 +374,7 @@ func TestLocalizeRPCResponseForLang(t *testing.T) {
 	}
 
 	zhHantOut := LocalizeRPCResponseForLang(path, body, i18n.LangZhHant)
-	if !strings.Contains(string(zhHantOut), "Gemini 模型群") || !strings.Contains(string(zhHantOut), "每週額度") || !strings.Contains(string(zhHantOut), "2 天 4 小時 後完全重新整理。") {
+	if !strings.Contains(string(zhHantOut), "Gemini 模型群") || !strings.Contains(string(zhHantOut), "部分每週額度") || !strings.Contains(string(zhHantOut), "2 天 4 小時 後完全重設。") {
 		t.Fatalf("ZH-HANT RPC response mismatch: %s", string(zhHantOut))
 	}
 	if strings.Contains(string(zhHantOut), "每周额度") || strings.Contains(string(zhHantOut), "完全刷新") {

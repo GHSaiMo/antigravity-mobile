@@ -287,6 +287,12 @@
     return null;
   }
 
+  const PICKER_CONFIRM_LABELS = new Set([
+    "OK", "ОК", "确定", "確定", "決定", "موافق", "Aceptar", "אישור", "확인", "ตกลง", "Tamam",
+    "Confirm", "确认", "確認", "تأكيد", "Confirmar", "Bestätigen", "Confirmer", "Konfirmasi",
+    "Conferma", "Sahkan", "Potwierdź", "Подтвердить", "Підтвердити", "ยืนยัน", "Onayla", "Xác nhận"
+  ]);
+
   function findPickerConfirmButton(overlay) {
     if (!overlay) return null;
     const btns = overlay.querySelectorAll("button");
@@ -294,7 +300,7 @@
       const b = btns[i];
       if (b.closest('[data-mgy-ai-ui="1"]')) continue;
       const t = (b.textContent || "").trim();
-      if (t === "确定" || t === "確定" || t === "決定" || t === "OK") return b;
+      if (PICKER_CONFIRM_LABELS.has(t)) return b;
     }
     return null;
   }
@@ -342,7 +348,7 @@
     const outerCol = btnRow.parentElement;
     if (!outerCol) return;
 
-    const isCloud = /Add Resource|添加资源/i.test(addBtn.textContent || "");
+    const isCloud = /Add Resource|添加资源|新增資源|リソースを追加|Kaynak Ekle|Thêm tài nguyên|리소스 추가|Adicionar recurso|Добавить ресурс|Añadir recurso|Agregar recurso|Ressource hinzufügen|Ajouter une ressource|Tambah Sumber Daya|เพิ่มทรัพยากร|Aggiungi risorsa|Dodaj zasób|إضافة مورد|Додати ресурс|הוסף משאב|Tambah Sumber/i.test(addBtn.textContent || "");
     const existingBtn = btnRow.querySelector('[data-mgy-new-folder-btn="1"]');
     const existingPanel = outerCol.querySelector('[data-mgy-new-folder-panel="1"]');
     if (isCloud) {

@@ -614,6 +614,8 @@ var l10nUIPropMs = map[string]string{
 	"New Tab":               "Tab baharu",
 	"External Browser":      "Pelayar luaran",
 	"Terminal placement":    "Kedudukan terminal",
+	// Antigravity 2.41.x additions:
+	"Reveal": "Tunjukkan",
 }
 
 var l10nSafeMs = map[string]string{
@@ -695,6 +697,18 @@ var l10nSafeMs = map[string]string{
 	"Fork in Current Folder":     "Fork dalam folder semasa",
 	"Fork in New Git Worktree":   "Fork dalam Git Worktree baharu",
 	"Save Image":                 "Simpan imej",
+	// Antigravity 2.41.x additions:
+	"Refresh plan":                "Muat semula pelan",
+	"Refresh quota":               "Muat semula kuota",
+	"Refresh plan and quota":      "Muat semula pelan dan kuota",
+	"Your plan has been updated.": "Pelan anda telah dikemas kini.",
+	"Continue with Google Drive":  "Teruskan dengan Google Drive",
+	"Upload limit exceeded":       "Had muat naik melebihi batas",
+	"Approved by organization":    "Diluluskan oleh organisasi",
+	"Blocked by organization":     "Disekat oleh organisasi",
+	"Plugin update available":     "Kemas kini pemalam tersedia",
+	"Plugin updates available":    "Kemas kini pemalam tersedia",
+	"Dismiss update":              "Ketepikan kemas kini",
 }
 
 var l10nHeaderPropMs = map[string]string{

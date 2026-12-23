@@ -90,7 +90,7 @@
       #mgy-drafts-inbox-btn.floating {
         position: fixed;
         top: 10px;
-        right: 16px;
+        inset-inline-end: 16px;
         z-index: 8050;
         background: var(--mgy-dr-surface);
         border-color: var(--mgy-dr-border);
@@ -274,7 +274,7 @@
         background: transparent;
         color: var(--mgy-dr-muted);
         padding: 0 6px;
-        margin-left: auto;
+        margin-inline-start: auto;
       }
       .mgy-dr-btn.danger-ghost:hover {
         background: var(--mgy-dr-danger-soft);
@@ -348,7 +348,7 @@
       .mgy-dr-att-img-rm {
         position: absolute;
         top: -5px;
-        right: -5px;
+        inset-inline-end: -5px;
         width: 17px;
         height: 17px;
         border-radius: 999px;
@@ -373,7 +373,9 @@
         gap: 6px;
         height: 30px;
         max-width: 220px;
-        padding: 0 6px 0 8px;
+        padding-block: 0;
+        padding-inline-start: 8px;
+        padding-inline-end: 6px;
         border-radius: 8px;
         border: 1px solid var(--mgy-dr-border);
         background: var(--mgy-dr-surface-sub);
@@ -466,7 +468,7 @@
       #mgy-draft-upload-err.floating {
         position: fixed;
         bottom: 18px;
-        right: 18px;
+        inset-inline-end: 18px;
         z-index: 99994;
         width: auto;
         max-width: min(380px, calc(100vw - 36px));

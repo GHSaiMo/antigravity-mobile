@@ -614,6 +614,8 @@ var l10nUIPropHe = map[string]string{
 	"New Tab":               "לשונית חדשה",
 	"External Browser":      "דפדפן חיצוני",
 	"Terminal placement":    "מיקום הטרמינל",
+	// Antigravity 2.41.x additions:
+	"Reveal": "הצג",
 }
 
 var l10nSafeHe = map[string]string{
@@ -695,6 +697,18 @@ var l10nSafeHe = map[string]string{
 	"Fork in Current Folder":     "Fork בתיקייה הנוכחית",
 	"Fork in New Git Worktree":   "Fork ב-Git Worktree חדש",
 	"Save Image":                 "שמירת תמונה",
+	// Antigravity 2.41.x additions:
+	"Refresh plan":                "רענן תוכנית",
+	"Refresh quota":               "רענן מכסה",
+	"Refresh plan and quota":      "רענן תוכנית ומכסה",
+	"Your plan has been updated.": "התוכנית שלך עודכנה.",
+	"Continue with Google Drive":  "המשך עם Google Drive",
+	"Upload limit exceeded":       "חרגת ממגבלת ההעלאה",
+	"Approved by organization":    "אושר על ידי הארגון",
+	"Blocked by organization":     "נחסם על ידי הארגון",
+	"Plugin update available":     "קיים עדכון לתוסף",
+	"Plugin updates available":    "קיימים עדכונים לתוספים",
+	"Dismiss update":              "התעלם מהעדכון",
 }
 
 var l10nHeaderPropHe = map[string]string{

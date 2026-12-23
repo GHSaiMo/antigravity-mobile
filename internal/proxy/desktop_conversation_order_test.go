@@ -68,3 +68,68 @@ func TestPatchDesktopConversationOrderIsAtomic(t *testing.T) {
 		t.Fatal("missing bundle signatures must leave the bundle intact")
 	}
 }
+
+func buildV243ConversationOrderSample(vxeSig, ezeSig string) string {
+	return strings.Join([]string{
+		`function tBa(a,b,c){var {isAutomation:d,isPlugin:f}=bo(a);return{projectId:a.trajectoryMetadata?.projectId??"",cloud:!!a.cloud,workspaceUri:b[NBa]??"",sidecar:d?"automation":f?"plugin":void 0,conversationGroupId:a.annotations?.conversationGroupId??"",hasUpdatedTime:(c?c[0]:fo(a,"lastUpdated"))>0,hasPromptTime:(c?c[1]:fo(a,"lastPrompt"))>0}}`,
+		`function OBa(a,b){return a.projectId===b.projectId&&a.cloud===b.cloud&&a.workspaceUri===b.workspaceUri&&a.sidecar===b.sidecar&&a.conversationGroupId===b.conversationGroupId&&a.hasUpdatedTime===b.hasUpdatedTime&&a.hasPromptTime===b.hasPromptTime}`,
+		`function Dze(a,b,{showAutomations:c=!0,showPlugins:d=!0,recentIds:f,conversationFilters:g,manualOrder:h}){a=ize(a,b,c,d);if(f){let k=new Set(f);a=e4(a,l=>k.has(l))}g&&(a=jze(a,g.summariesById,g.filters,g.activeWorkspaceUri));return h?mze(a,h):a}`,
+		vxeSig + `{return{id:wa.id,name:wa.name,sortMode:wa.sortMode,items:wa.sortMode==="custom"?Uxe(ia,wa.conversationIds):ia}}`,
+		`[d]=lhd(),f=useM(g=>{if(d==="custom")return r;return x})`,
+		`(g[l]=d==="last_user_prompt"?fnA(k)??0:fnB(k)??0);`,
+		`return d!=="custom"?X5d(g,{sortMode:d,conversationIds:[]},h=>h,h=>f[h]??0):Mxe(g,c)`,
+		`function O2d(a=!0,b="lastUpdated"){var c=HU(),d=Ml(a?L2d:M2d);a=(0,I.useMemo)(()=>d?K2d(b):N2d,[d,b]);var f=Ml(a);return(0,I.useMemo)(()=>{var g=f.summaries,h=c&&Object.hasOwn(g,c)?g[c]:void 0;return{summaries:{summaries:g},orderedIds:f.orderedIds,currentWorkspaceUri:h&&jo(h)?h.workspaces[0]?.workspaceFolderAbsoluteUri??"":"",currentCascadeId:c||""}},[f,c])}`,
+		`{title:J,description:K},I.createElement("div",{className:"space-y-6"},d&&I.createElement(yW,{title:L,id:"general-interface-layout"},null))`,
+		`[ha,ka]=Bk("projectsSortBy",Ygd,ahd,"last_updated"),va=M&&(a==="sidebar"||K)&&(U==="project"||U==="status"),ua=va?T?"last_user_prompt":"last_updated":` + "\n" + `ha,qa=ua==="last_user_prompt"?"lastPrompt":"lastUpdated"`,
+		`Kb=g.map(Hb=>({id:$2(Hb.id),sortMode:Hb.sortMode??"last_updated",items:Hb.items}))`,
+		`var rd=(0,I.useCallback)(Lb=>{if(Lb==="custom"&&da.length===0){let {orderedLiveIds:xc}=` + "\n" + `Wb(ua==="last_user_prompt"?"lastPrompt":"lastUpdated");ia([...xc])}ka(Lb)},[da,Wb,ka,ia,ua])`,
+		`var {state:Te,liveKeys:Ze,coordSet:Je}=mc(),$e=nd=>ua==="custom"?mze(nd,da):nd,kd=p`,
+		`getReorder:z=>{if(z.dropTarget)return{kind:"zone",target:z.dropTarget};return null}`,
+		`var pa=getP(a),same=pa===pb;if(!same||hasPin&&pa!==pb){move()}`,
+		`c=c[d+h];if(!c)return null;b=b==="up"?c.rowIds.length:0;`,
+		`function nze(a,b,c,d,f,g=()=>!1){if(a.length<=1)return[...a];return a}`,
+		`[Ba,ra]=Bk("projectsFolderSortBy",Ygd,bhd,"custom")`,
+		`if(!Ob||Hb||Ba!=="custom"||ca.length>0||Xc.length===0)return;`,
+		`Jd=(0,I.useMemo)(()=>{if(Ba==="last_updated"||Ba==="last_user_prompt")return nze(bd,Cd,gb,Ba,Ab,ed).map(Zi);if(ca.length===0)return nze(bd,Cd,gb,ua,Ab,ed).map(Zi);return ca})`,
+		ezeSig + `n==="last_updated"||n==="last_user_prompt"?Z.sort((aa,ja)=>aa.rank!==ja.rank?aa.rank-ja.rank:aa.label.localeCompare(ja.label)):Z.sort((aa,ja)=>aa.label.localeCompare(ja.label));n==="last_updated"||n==="last_user_prompt"?W.sort((Y,ba)=>Y.rank!==ba.rank?Y.rank-ba.rank:Z(Y,ba)):W.sort(Z)}`,
+		`[pw,spw]=usePW(),en=a==="sidebar"&&flag,m=(0,I.useMemo)(()=>{})`,
+		`ctx=flagFn()&&x&&y&&z!=="outside-of-project"?x:void 0`,
+		`var sp=(0,I.useMemo)(()=>(cond?listA:listB).filter(x=>set.has(x.id)),[])`,
+		`new Map(arr.map((x,i)=>[x.id,i])),[arr]),hk=useHook(a,b,flag,c)`,
+		`mg=(0,I.useMemo)(()=>cond?mergeFn(base,extra):base,[cond,base,extra])`,
+		`function Row({cascadeId:a,variant:b="sidebar",isIndented:f}){sub=mkSub(a,g&&!h&&b==="sidebar",k);b==="sidebar"&&g&&p&&I.createElement(Icon,{name:"keep",size:14,className:"text-muted-foreground shrink-0","data-testid":"conversation-pinned-indicator"})}`,
+		`x=(0,I.useMemo)(()=>{if(a){var b={...c};for(var d of e)b[d]=!0;return b}if(!g)return c;b={...c};for(d of h)b[d.id]=!0;return b},[a,c,e,g,h])`,
+		`r.current=el;rc=el?.getBoundingClientRect();st=el?.scrollTop??0;var lt=a?.top??b?.top??0,{topBound:tb,bottomBound:bb}=calcBounds(rc,a,b);cb?.(!0);f&&(raf.current!==null&&(cancelAnimationFrame(raf.current),raf.current=null),raf.current=requestAnimationFrame(()=>{raf.current=null;stMgr.setDragState(v=>{if(!v)return v;var so=calcOff(ids.current.map(id=>els.get(id)?.getBoundingClientRect().top),v.slotHeight);v={...v,slotOffsets:so,clickOffset:v.clickOffset-((so[v.draggedIndex]??0)-(v.slotOffsets[v.draggedIndex]??0))};return{...v,dropIndex:calcDrop(v,ids.current.length)}})}))`,
+	}, "\n")
+}
+
+func TestDesktopConversationOrder_SkipsOnMissingOuterListKeysVar(t *testing.T) {
+	const (
+		validVxe   = `function Vxe({conversationIds:a,liveConversationIds:b,liveConversationIdsByPrompt:c,listKeys:d,liveListKeys:q,groupBy:g})`
+		driftedVxe = `function Vxe({conversationIds:a,liveConversationIds:b,groupBy:g})`
+		validEze   = `function Eze(a){var {groupBy:b,visibleProjectIds:c,scopedIds:d,listKeys:z,waitingStepIds:g}=a;`
+		driftedEze = `function Eze(a){var {groupBy:b,visibleProjectIds:c,waitingStepIds:g}=a;`
+	)
+
+	// 1. Both outer signatures present with non-"f" minified identifiers -> injects exact captured vars.
+	okRaw := []byte(buildV243ConversationOrderSample(validVxe, validEze))
+	okPatched := string(patchDesktopConversationOrder(okRaw, "zh"))
+	if !strings.Contains(okPatched, `mgyDesktopConversationOrder.sortRowsByListKeys(ia,q,wa.conversationIds)`) {
+		t.Fatalf("expected captured Vxe liveListKeys var 'q', got:\n%s", okPatched)
+	}
+	if !strings.Contains(okPatched, `mgyDesktopConversationOrder.sortUnindexedFolders(W,z)`) {
+		t.Fatalf("expected captured Eze listKeys var 'z', got:\n%s", okPatched)
+	}
+
+	// 2. Drifted Vxe outer signature -> must skip cleanly instead of silently falling back to "f".
+	missVxeRaw := []byte(buildV243ConversationOrderSample(driftedVxe, validEze))
+	if got := patchDesktopConversationOrder(missVxeRaw, "zh"); !bytes.Equal(got, missVxeRaw) {
+		t.Fatalf("expected bundle injection to skip when reVxeLiveListKeys does not match")
+	}
+
+	// 3. Drifted Eze outer signature -> must skip cleanly instead of silently falling back to "f".
+	missEzeRaw := []byte(buildV243ConversationOrderSample(validVxe, driftedEze))
+	if got := patchDesktopConversationOrder(missEzeRaw, "zh"); !bytes.Equal(got, missEzeRaw) {
+		t.Fatalf("expected bundle injection to skip when reEzeListKeys does not match")
+	}
+}

@@ -614,6 +614,8 @@ var l10nUIPropId = map[string]string{
 	"New Tab":               "Tab baru",
 	"External Browser":      "Browser eksternal",
 	"Terminal placement":    "Posisi terminal",
+	// Antigravity 2.41.x additions:
+	"Reveal": "Tampilkan",
 }
 
 var l10nSafeId = map[string]string{
@@ -687,14 +689,26 @@ var l10nSafeId = map[string]string{
 	"Runs on this machine":                          "Berjalan di perangkat ini",
 	"Runs in a cloud environment":                   "Berjalan di lingkungan cloud",
 	// Antigravity 2.39.0 additions:
-	"Settings Search": "Cari Pengaturan",
-	"Move to Project": "Pindahkan ke Proyek",
-	"Get more access": "Dapatkan akses lebih",
+	"Settings Search":            "Cari Pengaturan",
+	"Move to Project":            "Pindahkan ke Proyek",
+	"Get more access":            "Dapatkan akses lebih",
 	"5-hour usage limit reached": "Batas penggunaan 5 jam tercapai",
-	"Select another model": "Pilih model lain",
-	"Fork in Current Folder": "Cabangkan di Folder Saat Ini",
-	"Fork in New Git Worktree": "Cabangkan di Git Worktree Baru",
-	"Save Image": "Simpan Gambar",
+	"Select another model":       "Pilih model lain",
+	"Fork in Current Folder":     "Cabangkan di Folder Saat Ini",
+	"Fork in New Git Worktree":   "Cabangkan di Git Worktree Baru",
+	"Save Image":                 "Simpan Gambar",
+	// Antigravity 2.41.x additions:
+	"Refresh plan":                "Muat ulang paket",
+	"Refresh quota":               "Muat ulang kuota",
+	"Refresh plan and quota":      "Muat ulang paket dan kuota",
+	"Your plan has been updated.": "Paket Anda telah diperbarui.",
+	"Continue with Google Drive":  "Lanjutkan dengan Google Drive",
+	"Upload limit exceeded":       "Batas unggahan terlampaui",
+	"Approved by organization":    "Disetujui oleh organisasi",
+	"Blocked by organization":     "Diblokir oleh organisasi",
+	"Plugin update available":     "Pembaruan plugin tersedia",
+	"Plugin updates available":    "Pembaruan plugin tersedia",
+	"Dismiss update":              "Abaikan pembaruan",
 }
 
 var l10nHeaderPropId = map[string]string{

@@ -614,6 +614,8 @@ var l10nUIPropUk = map[string]string{
 	"New Tab":               "Нова вкладка",
 	"External Browser":      "Зовнішній браузер",
 	"Terminal placement":    "Розташування термінала",
+	// Antigravity 2.41.x additions:
+	"Reveal": "Показати",
 }
 
 var l10nSafeUk = map[string]string{
@@ -695,6 +697,18 @@ var l10nSafeUk = map[string]string{
 	"Fork in Current Folder":     "Fork у поточній теці",
 	"Fork in New Git Worktree":   "Fork у новому Git Worktree",
 	"Save Image":                 "Зберегти зображення",
+	// Antigravity 2.41.x additions:
+	"Refresh plan":                "Оновити тариф",
+	"Refresh quota":               "Оновити квоту",
+	"Refresh plan and quota":      "Оновити тариф і квоту",
+	"Your plan has been updated.": "Ваш тариф оновлено.",
+	"Continue with Google Drive":  "Продовжити з Google Диском",
+	"Upload limit exceeded":       "Перевищено ліміт завантаження",
+	"Approved by organization":    "Схвалено організацією",
+	"Blocked by organization":     "Заблоковано організацією",
+	"Plugin update available":     "Доступне оновлення плагіна",
+	"Plugin updates available":    "Доступні оновлення плагінів",
+	"Dismiss update":              "Сховати оновлення",
 }
 
 var l10nHeaderPropUk = map[string]string{

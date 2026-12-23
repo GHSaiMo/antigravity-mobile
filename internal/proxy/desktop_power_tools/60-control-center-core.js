@@ -323,8 +323,8 @@
             <div class="mgy-sc-row-title">${esc(pick("模型列表额度显示周期", "模型列表額度顯示週期", "Model Picker Quota Window", "モデル残量の表示期間", "Model Seçici Kota Penceresi", "Chu kỳ hạn mức ở bộ chọn mô hình", "모델 선택기 할당량 기간", "Janela de cota no seletor de modelos", "Период квоты в списке моделей", "Ventana de cuota en selector de modelos", "Kontingentfenster der Modellauswahl", "Période de quota du sélecteur", "Periode Kuota Pemilih Model", "รอบโควตาในตัวเลือกโมเดล", "Finestra quota del selettore modelli", "Okno limitu selektora modeli", "فترة حصة قائمة النماذج", "Період квоти у списку моделей", "חלון מכסה בבוחר המודלים", "Tempoh Kuota Pemilih Model"))}</div>
           </div>
           <div class="mgy-sc-seg">
-            <button type="button" class="mgy-sc-seg-btn${p.modelPickerQuotaWindow !== "weekly" ? " active" : ""}" data-roam-win="5h">5h</button>
-            <button type="button" class="mgy-sc-seg-btn${p.modelPickerQuotaWindow === "weekly" ? " active" : ""}" data-roam-win="weekly">${esc(pick("每周", "每週", "Weekly", "週間", "Haftalık", "Hàng tuần", "주간", "Semanal", "Неделя", "Semanal", "Woche", "Semaine", "Mingguan", "รายสัปดาห์", "Settimanale", "Tygodniowy", "أسبوعي", "Тиждень", "שבועי", "Mingguan"))}</button>
+            <button type="button" class="mgy-sc-seg-btn${p.modelPickerQuotaWindow !== "weekly" ? " active" : ""}" data-roam-win="5h">${esc(T.w5h)}</button>
+            <button type="button" class="mgy-sc-seg-btn${p.modelPickerQuotaWindow === "weekly" ? " active" : ""}" data-roam-win="weekly">${esc(T.wWeek)}</button>
           </div>
         </div>
         <div class="mgy-sc-row">
@@ -334,10 +334,10 @@
           </div>
           <select class="mgy-sc-select" data-roam-sel="selectedQuotaBucket">
             <option value="auto"${p.selectedQuotaBucket === "auto" ? " selected" : ""}>${esc(pick("自动最紧", "自動最緊", "Auto Tightest", "自動最小", "Oto En Dar", "Tự động chặt nhất", "자동 최저", "Automático (menor)", "Авто (минимальный)", "Auto (más ajustado)", "Auto (niedrigster)", "Auto (le plus bas)", "Otomatis (paling ketat)", "อัตโนมัติ (เหลือน้อยสุด)", "Auto (più basso)", "Auto (najniższy)", "تلقائي (الأضيق)", "Авто (найменша квота)", "אוטומטי (הצפופה ביותר)", "Auto (Paling Ketat)"))}</option>
-            <option value="gemini_5h"${p.selectedQuotaBucket === "gemini_5h" ? " selected" : ""}>Gemini · 5h</option>
-            <option value="gemini_weekly"${p.selectedQuotaBucket === "gemini_weekly" ? " selected" : ""}>Gemini · Weekly</option>
-            <option value="claude_5h"${p.selectedQuotaBucket === "claude_5h" ? " selected" : ""}>Claude · 5h</option>
-            <option value="claude_weekly"${p.selectedQuotaBucket === "claude_weekly" ? " selected" : ""}>Claude · Weekly</option>
+            <option value="gemini_5h"${p.selectedQuotaBucket === "gemini_5h" ? " selected" : ""}>Gemini · ${esc(T.w5h)}</option>
+            <option value="gemini_weekly"${p.selectedQuotaBucket === "gemini_weekly" ? " selected" : ""}>Gemini · ${esc(T.wWeek)}</option>
+            <option value="claude_5h"${p.selectedQuotaBucket === "claude_5h" ? " selected" : ""}>Claude · ${esc(T.w5h)}</option>
+            <option value="claude_weekly"${p.selectedQuotaBucket === "claude_weekly" ? " selected" : ""}>Claude · ${esc(T.wWeek)}</option>
           </select>
         </div>
         <div class="mgy-sc-row">
@@ -800,7 +800,7 @@
     return `
       <div style="display:flex;flex-wrap:wrap;gap:6px;padding-top:6px;border-top:1px dashed var(--mgy-border);">
         ${list.map((c) => {
-          const title = c.display_label || "Banked Reset";
+          const title = c.display_label || pick20("重置储备", "重置儲備", "Banked Reset", "リセット回数ストック", "Yedek Sıfırlama", "Lượt đặt lại dự trữ", "보유 초기화", "Redefinição acumulada", "Запас сбросов", "Reinicio acumulado", "Gespeicherter Reset", "Réinitialisation en réserve", "Reset Tersimpan", "สิทธิ์รีเซ็ตสะสม", "Ripristino accumulato", "Zapasowy reset", "إعادة تعيين مدّخرة", "Запас скидань", "איפוס צבור", "Tetapan Semula Terkumpul");
           const cnt = Number(c.remaining_count || 0);
           const exp = c.expire_time ? fmtCountdown(c.expire_time) : "";
           const badgeColor = c.claimable ? "var(--mgy-green-text)" : "var(--mgy-ink-2)";
@@ -1070,10 +1070,10 @@
           <label style="display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:var(--mgy-ink-2);">
             <span>${esc(lblBucket)}</span>
             <select data-as-bucket="1" class="mgy-sc-select">
-              <option value="gemini_5h" ${cfg.target_bucket === "gemini_5h" ? "selected" : ""}>Gemini · 5h</option>
-              <option value="gemini_weekly" ${cfg.target_bucket === "gemini_weekly" ? "selected" : ""}>Gemini · Weekly</option>
-              <option value="claude_5h" ${cfg.target_bucket === "claude_5h" ? "selected" : ""}>Claude · 5h</option>
-              <option value="claude_weekly" ${cfg.target_bucket === "claude_weekly" ? "selected" : ""}>Claude · Weekly</option>
+              <option value="gemini_5h" ${cfg.target_bucket === "gemini_5h" ? "selected" : ""}>Gemini · ${esc(T.w5h)}</option>
+              <option value="gemini_weekly" ${cfg.target_bucket === "gemini_weekly" ? "selected" : ""}>Gemini · ${esc(T.wWeek)}</option>
+              <option value="claude_5h" ${cfg.target_bucket === "claude_5h" ? "selected" : ""}>Claude · ${esc(T.w5h)}</option>
+              <option value="claude_weekly" ${cfg.target_bucket === "claude_weekly" ? "selected" : ""}>Claude · ${esc(T.wWeek)}</option>
             </select>
           </label>
           <label style="display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:var(--mgy-ink-2);">

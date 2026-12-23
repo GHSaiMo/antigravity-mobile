@@ -11,7 +11,7 @@
         align-items: center;
         gap: 1px;
         height: 28px;
-        margin-right: 2px;
+        margin-inline-end: 2px;
         -webkit-app-region: no-drag;
         user-select: none;
       }
@@ -68,7 +68,7 @@
         min-width: 82px;
         height: 26px;
         padding: 0 7px;
-        margin-right: 2px;
+        margin-inline-end: 2px;
         border-radius: 6px;
         border: none;
         background: transparent;
@@ -274,7 +274,7 @@
         font-size: 11.5px;
         font-weight: 600;
         cursor: pointer;
-        text-align: left;
+        text-align: start;
         transition: background-color 110ms ease, color 110ms ease;
       }
       .mgy-ol-ch-btn:hover {
@@ -304,7 +304,7 @@
       .mgy-msg-time-hover {
         position: absolute;
         top: 2px;
-        right: 6px;
+        inset-inline-end: 6px;
         z-index: 4;
         display: inline-flex;
         align-items: center;
@@ -349,7 +349,7 @@
         color: var(--mgy-ink);
         cursor: pointer;
         font-size: 11px;
-        text-align: left;
+        text-align: start;
         transition: background-color 110ms ease, border-color 110ms ease;
       }
       .mgy-ctx-step-btn:hover {
@@ -448,7 +448,7 @@
         padding: 0 7px;
         background: transparent;
         border: none;
-        border-left: 1px solid var(--mgy-border);
+        border-inline-start: 1px solid var(--mgy-border);
         color: inherit;
         opacity: 0.65;
         cursor: pointer;
@@ -521,7 +521,7 @@
         min-height: 0;
         overflow-y: auto;
         background: var(--mgy-surface-sub);
-        border-right: 1px solid var(--mgy-line);
+        border-inline-end: 1px solid var(--mgy-line);
         display: flex;
         flex-direction: column;
         padding: 16px 10px 12px;
@@ -586,11 +586,12 @@
       .mgy-sc-nav-indicator::before {
         content: "";
         position: absolute;
-        left: 0;
+        inset-inline-start: 0;
         top: 8px;
         bottom: 8px;
         width: 2.5px;
-        border-radius: 0 2px 2px 0;
+        border-start-end-radius: 2px;
+        border-end-end-radius: 2px;
         background: var(--mgy-ink);
         opacity: 0.72;
       }
@@ -618,7 +619,7 @@
         font-size: 12.5px;
         font-weight: 500;
         cursor: pointer;
-        text-align: left;
+        text-align: start;
         transition: color 180ms var(--mgy-ease), background-color 140ms var(--mgy-ease);
       }
       .mgy-sc-nav-btn:hover:not(.active) {
@@ -638,7 +639,7 @@
         opacity: 1;
       }
       .mgy-sc-nav-dot {
-        margin-left: auto;
+        margin-inline-start: auto;
         width: 5.5px;
         height: 5.5px;
         border-radius: 999px;
@@ -788,14 +789,16 @@
       }
       .mgy-sc-card-accent {
         position: relative;
-        padding: 10px 14px 10px 16px;
+        padding-block: 10px;
+        padding-inline-start: 16px;
+        padding-inline-end: 14px;
         font-size: 12.5px;
         font-weight: 500;
       }
       .mgy-sc-card-accent::before {
         content: "";
         position: absolute;
-        left: 0;
+        inset-inline-start: 0;
         top: 0;
         bottom: 0;
         width: 2.5px;
@@ -1069,7 +1072,7 @@
           flex-direction: row;
           overflow-x: auto;
           scrollbar-width: none;
-          border-right: none;
+          border-inline-end: none;
           border-bottom: 1px solid var(--mgy-line);
           padding: 8px 10px;
         }
@@ -1132,7 +1135,7 @@
       .mgy-switch-thumb {
         position: absolute;
         top: 2px;
-        left: 2px;
+        inset-inline-start: 2px;
         width: 18px;
         height: 18px;
         border-radius: 999px;
@@ -1150,18 +1153,26 @@
       .mgy-switch[aria-checked="true"]:active:not(:disabled) .mgy-switch-thumb {
         transform: translateX(12px);
       }
+      [dir="rtl"] .mgy-switch[aria-checked="true"] .mgy-switch-thumb {
+        transform: translateX(-16px);
+      }
+      [dir="rtl"] .mgy-switch[aria-checked="true"]:active:not(:disabled) .mgy-switch-thumb {
+        transform: translateX(-12px);
+      }
 
       /* Persistent native toast notifications */
       #mgy-toast-stack {
         position: fixed;
         bottom: 4px;
-        right: 4px;
+        inset-inline-end: 4px;
         z-index: 99995;
         display: flex;
         flex-direction: column;
         align-items: flex-end;
         gap: 8px;
-        padding: 12px 16px 12px 24px;
+        padding-block: 12px;
+        padding-inline-start: 24px;
+        padding-inline-end: 16px;
         max-height: calc(100vh - 56px);
         overflow-y: auto;
         overscroll-behavior: contain;
@@ -1176,7 +1187,9 @@
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        padding: 5px 10px 5px 12px;
+        padding-block: 5px;
+        padding-inline-start: 12px;
+        padding-inline-end: 10px;
         border-radius: 10px;
         background: var(--mgy-surface);
         backdrop-filter: blur(12px);
@@ -1208,7 +1221,9 @@
         cursor: pointer;
         width: 356px;
         max-width: calc(100vw - 36px);
-        padding: 11px 32px 11px 13px;
+        padding-block: 11px;
+        padding-inline-start: 13px;
+        padding-inline-end: 32px;
         border-radius: 12px;
         background: var(--mgy-surface);
         color: var(--mgy-ink);
@@ -1285,7 +1300,7 @@
       .mgy-notif-close {
         position: absolute;
         top: 8px;
-        right: 8px;
+        inset-inline-end: 8px;
         width: 22px;
         height: 22px;
         border-radius: 6px;
@@ -1429,7 +1444,7 @@
       .mgy-sf-btn .mgy-sf-pin {
         position: absolute;
         top: 4px;
-        right: 5px;
+        inset-inline-end: 5px;
         width: 4px;
         height: 4px;
         border-radius: 999px;
@@ -1491,7 +1506,7 @@
         align-items: center;
         gap: 5px;
         flex: 0 0 auto;
-        margin-right: 2px;
+        margin-inline-end: 2px;
       }
       .mgy-ri {
         display: inline-flex;

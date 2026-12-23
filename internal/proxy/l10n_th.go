@@ -558,7 +558,7 @@ var l10nUIPropTh = map[string]string{
 	"Resolve":               "แก้ไขเรียบร้อย",
 	"Show Less":             "แสดงน้อยลง",
 	"Unsent draft":          "ฉบับร่างที่ยังไม่ส่ง",
-	"System Prompt":         "System Prompt",
+	"System Prompt":         "พรอมต์ระบบ",
 	"Pinned Conversations":  "การสนทนาที่ปักหมุด",
 	"Pinned Actions":        "การดำเนินการที่ปักหมุด",
 	"Sidebar":               "แถบด้านข้าง",
@@ -614,6 +614,8 @@ var l10nUIPropTh = map[string]string{
 	"New Tab":               "แท็บใหม่",
 	"External Browser":      "เบราว์เซอร์ภายนอก",
 	"Terminal placement":    "ตำแหน่งเทอร์มินัล",
+	// Antigravity 2.41.x additions:
+	"Reveal": "แสดง",
 }
 
 var l10nSafeTh = map[string]string{
@@ -687,14 +689,26 @@ var l10nSafeTh = map[string]string{
 	"Runs on this machine":                          "ทำงานบนเครื่องนี้",
 	"Runs in a cloud environment":                   "ทำงานในสภาพแวดล้อมคลาวด์",
 	// Antigravity 2.39.0 additions:
-	"Settings Search": "ค้นหาการตั้งค่า",
-	"Move to Project": "ย้ายไปยังโปรเจกต์",
-	"Get more access": "รับสิทธิ์การใช้งานเพิ่มเติม",
+	"Settings Search":            "ค้นหาการตั้งค่า",
+	"Move to Project":            "ย้ายไปยังโปรเจกต์",
+	"Get more access":            "รับสิทธิ์การใช้งานเพิ่มเติม",
 	"5-hour usage limit reached": "ถึงขีดจำกัดการใช้งาน 5 ชั่วโมงแล้ว",
-	"Select another model": "เลือกโมเดลอื่น",
-	"Fork in Current Folder": "แยกสาขาในโฟลเดอร์ปัจจุบัน",
-	"Fork in New Git Worktree": "แยกสาขาใน Git Worktree ใหม่",
-	"Save Image": "บันทึกรูปภาพ",
+	"Select another model":       "เลือกโมเดลอื่น",
+	"Fork in Current Folder":     "แยกสาขาในโฟลเดอร์ปัจจุบัน",
+	"Fork in New Git Worktree":   "แยกสาขาใน Git Worktree ใหม่",
+	"Save Image":                 "บันทึกรูปภาพ",
+	// Antigravity 2.41.x additions:
+	"Refresh plan":                "รีเฟรชแพ็กเกจ",
+	"Refresh quota":               "รีเฟรชโควตา",
+	"Refresh plan and quota":      "รีเฟรชแพ็กเกจและโควตา",
+	"Your plan has been updated.": "อัปเดตแพ็กเกจของคุณแล้ว",
+	"Continue with Google Drive":  "ดำเนินการต่อด้วย Google Drive",
+	"Upload limit exceeded":       "เกินขีดจำกัดการอัปโหลด",
+	"Approved by organization":    "อนุมัติโดยองค์กร",
+	"Blocked by organization":     "ถูกจำกัดโดยองค์กร",
+	"Plugin update available":     "มีอัปเดตปลั๊กอินพร้อมใช้งาน",
+	"Plugin updates available":    "มีอัปเดตปลั๊กอินหลายรายการพร้อมใช้งาน",
+	"Dismiss update":              "ปิดการแจ้งอัปเดต",
 }
 
 var l10nHeaderPropTh = map[string]string{

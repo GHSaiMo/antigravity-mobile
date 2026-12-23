@@ -2,8 +2,11 @@ package proxy
 
 import (
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
+
+	"antigravity-mobile/internal/i18n"
 )
 
 func TestLocalizeMainJS(t *testing.T) {
@@ -258,3 +261,193 @@ func TestLocalizeMainJS_GoogleFontsImportPreservesMermaidCSS(t *testing.T) {
 	}
 }
 
+func TestL10nV241KeysParityAcrossAll19NonEnglishLocales(t *testing.T) {
+	keys := []string{
+		"Reveal",
+		"Refresh plan",
+		"Refresh quota",
+		"Refresh plan and quota",
+		"Your plan has been updated.",
+		"Continue with Google Drive",
+		"Upload limit exceeded",
+		"Approved by organization",
+		"Blocked by organization",
+		"Plugin update available",
+		"Plugin updates available",
+		"Dismiss update",
+	}
+	nonEnLangs := []string{
+		i18n.LangZh, i18n.LangZhHant, i18n.LangJa, i18n.LangTr, i18n.LangVi,
+		i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs, i18n.LangDe,
+		i18n.LangFr, i18n.LangId, i18n.LangTh, i18n.LangIt, i18n.LangPl,
+		i18n.LangAr, i18n.LangUk, i18n.LangHe, i18n.LangMs,
+	}
+
+	var jsSnippet strings.Builder
+	catalogIn := make(map[string]map[string]string, len(keys))
+	for i, k := range keys {
+		jsSnippet.WriteString(`{label:"` + k + `"},`)
+		catalogIn["k"+string(rune('a'+i))] = map[string]string{"message": k}
+	}
+	snippetBytes := []byte(jsSnippet.String())
+	catalogBytes, err := json.Marshal(catalogIn)
+	if err != nil {
+		t.Fatalf("marshal catalog: %v", err)
+	}
+
+	for _, lang := range nonEnLangs {
+		jsOut := string(LocalizeMainJSForLang(snippetBytes, lang))
+		catOut := LocalizeDesktopI18nCatalogForLang(catalogBytes, lang)
+		var decoded map[string]struct {
+			Message string `json:"message"`
+		}
+		if err := json.Unmarshal(catOut, &decoded); err != nil {
+			t.Fatalf("[%s] unmarshal localized catalog: %v", lang, err)
+		}
+		for i, k := range keys {
+			if strings.Contains(jsOut, `{label:"`+k+`"}`) {
+				t.Errorf("[%s] main.js left 2.41.x key %q untranslated", lang, k)
+			}
+			gotMsg := decoded["k"+string(rune('a'+i))].Message
+			if strings.TrimSpace(gotMsg) == "" || gotMsg == k {
+				t.Errorf("[%s] chrome.i18n catalog left 2.41.x key %q untranslated (got %q)", lang, k, gotMsg)
+			}
+		}
+	}
+}
+
+func TestL10nRPCQuotaRefreshAndDesktopFixes(t *testing.T) {
+	path := "/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary"
+	payload := []byte(`{"groups":[{"displayName":"Third-Party Models","buckets":[{"displayName":"Daily Limit Remaining","description":"Your daily limit refreshes in 5 hours, 30 minutes."},{"displayName":"Weekly Limit Remaining","description":"You have used some of your daily limit, it will fully refresh in 12 hours."}]}]}`)
+
+	for _, tc := range []struct {
+		lang string
+		want []string
+		deny []string
+	}{
+		{
+			lang: i18n.LangZh,
+			want: []string{`"您已使用部分每日额度，将在 12 小时 后完全刷新。"`},
+			deny: []string{`"您已使用部分 每日额度`},
+		},
+		{
+			lang: i18n.LangZhHant,
+			want: []string{`"您的每日額度將於 5 小時 30 分鐘 後重設。"`, `"您已使用部分每日額度，將在 12 小時 後完全重設。"`},
+			deny: []string{`重新整理`, `部分 每日`},
+		},
+		{
+			lang: i18n.LangJa,
+			want: []string{`"サードパーティモデル"`, `"1日残りクォータ"`},
+			deny: []string{`"サードパーティ モデル"`, `"1日あたりの残り枠"`},
+		},
+		{
+			lang: i18n.LangVi,
+			want: []string{`"Hạn mức hàng ngày còn lại"`},
+			deny: []string{`"Giới hạn hàng ngày còn lại"`},
+		},
+		{
+			lang: i18n.LangPl,
+			want: []string{`"Twój limit dzienny odnowi się za 5 godzin 30 minut."`},
+			deny: []string{`odświeży się`},
+		},
+		{
+			lang: i18n.LangMs,
+			want: []string{`"Had harian anda ditetapkan semula dalam 5 jam 30 minit."`},
+			deny: []string{`disegarkan semula`},
+		},
+	} {
+		out := string(LocalizeRPCResponseForLang(path, payload, tc.lang))
+		for _, w := range tc.want {
+			if !strings.Contains(out, w) {
+				t.Errorf("[%s] RPC output missing %s:\n%s", tc.lang, w, out)
+			}
+		}
+		for _, d := range tc.deny {
+			if strings.Contains(out, d) {
+				t.Errorf("[%s] RPC output still contains %s:\n%s", tc.lang, d, out)
+			}
+		}
+	}
+
+	// Waiting screen: cooldown branch must run before generic `if (ok)`, permanent block codes aligned, ko/he register consistent.
+	splash := string(desktopConnectingSplashHTML(i18n.LangEn))
+	cdIdx := strings.Index(splash, `if (statusStr === "cooldown" || code === "cooldown")`)
+	okIdx := strings.Index(splash, `} else if (ok) {`)
+	if cdIdx < 0 || okIdx < 0 || cdIdx >= okIdx {
+		t.Fatalf("waiting screen must handle cooldown before generic ok branch (cdIdx=%d okIdx=%d)", cdIdx, okIdx)
+	}
+	for _, want := range []string{
+		`headless_hub: true`,
+		`profile_remote_launch_disabled: true`,
+		`cli_binary_missing: true`,
+		`else if (inCooldown && explicitMsg && explicitIsCooldown)`,
+	} {
+		if !strings.Contains(splash, want) {
+			t.Errorf("waiting screen missing %q", want)
+		}
+	}
+	if koSplash := string(desktopConnectingSplashHTML(i18n.LangKo)); strings.Contains(koSplash, "못했어요") || !strings.Contains(koSplash, "못했습니다") {
+		t.Errorf("ko waiting screen register mismatch: %s", koSplash)
+	}
+	if heSplash := string(desktopConnectingSplashHTML(i18n.LangHe)); strings.Contains(heSplash, "בדקו") || strings.Contains(heSplash, "ודאו") {
+		t.Errorf("he waiting screen register mismatch: %s", heSplash)
+	}
+
+	// Desktop AI Assist fixes: 350K cap, German typo, Thai Youdao labels, 20-locale picker/cloud guards, localized Custom fallback.
+	for _, want := range []string{
+		`[350000, "350K"]`,
+		`Neuberechnung`,
+		`รหัสแอป (AppKey)`,
+		`รหัสลับแอป (AppSecret)`,
+		`PICKER_CONFIRM_LABELS`,
+		`"ОК"`,
+		`إضافة مورد`,
+		`QL.engineCustom`,
+	} {
+		if !strings.Contains(desktopAIAssistScriptRaw, want) {
+			t.Errorf("desktop_ai_assist missing %q", want)
+		}
+	}
+	if strings.Contains(desktopAIAssistScriptRaw, "Neuberchnung") {
+		t.Errorf("desktop_ai_assist still contains German typo Neuberchnung")
+	}
+
+	// Desktop Power Tools & Drafts Sync fixes: toast object meta, 20-locale Notifications mount, RTL logical CSS, localized fallbacks.
+	for _, want := range []string{
+		`{ summary: T.downloadBlockedMsg(sizeMB, maxDlMB) }`,
+		`{ summary: T.relayDownloadBlockedMsg(sizeMB) }`,
+		`txt.includes("알림")`,
+		`txt.includes("Notificações")`,
+		`txt.includes("Bildirimler")`,
+		`txt.includes("Thông báo")`,
+		`hTxt === "通知"`,
+		`[dir="rtl"] .mgy-switch[aria-checked="true"] .mgy-switch-thumb`,
+		`inset-inline-end: 8px;`,
+		`inset-inline-start:8px;`,
+	} {
+		if !strings.Contains(desktopPowerToolsScriptRaw, want) {
+			t.Errorf("desktop_power_tools missing %q", want)
+		}
+	}
+	for _, forbidden := range []string{
+		`aria-label="Close"`,
+		`c.display_label || "Banked Reset"`,
+		`>Gateway<`,
+		`m.name || "Model"`,
+	} {
+		if strings.Contains(desktopPowerToolsScriptRaw, forbidden) {
+			t.Errorf("desktop_power_tools still contains hardcoded English %q", forbidden)
+		}
+	}
+	for _, want := range []string{
+		`inset-inline-end: 16px;`,
+		`margin-inline-start: auto;`,
+		`inset-inline-end: -5px;`,
+		`inset-inline-end: 18px;`,
+		`margin-inline-start:auto;`,
+	} {
+		if !strings.Contains(desktopDraftsSyncScriptRaw, want) {
+			t.Errorf("desktop_drafts_sync missing RTL logical property %q", want)
+		}
+	}
+}

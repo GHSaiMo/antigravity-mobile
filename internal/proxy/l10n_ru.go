@@ -614,6 +614,8 @@ var l10nUIPropRu = map[string]string{
 	"New Tab":               "Новая вкладка",
 	"External Browser":      "Внешний браузер",
 	"Terminal placement":    "Расположение терминала",
+	// Antigravity 2.41.x additions:
+	"Reveal": "Показать",
 }
 
 var l10nSafeRu = map[string]string{
@@ -687,14 +689,26 @@ var l10nSafeRu = map[string]string{
 	"Runs on this machine":                          "Выполняется на этом компьютере",
 	"Runs in a cloud environment":                   "Выполняется в облачной среде",
 	// Antigravity 2.39.0 additions:
-	"Settings Search": "Поиск по настройкам",
-	"Move to Project": "Переместить в проект",
-	"Get more access": "Получить больше доступа",
+	"Settings Search":            "Поиск по настройкам",
+	"Move to Project":            "Переместить в проект",
+	"Get more access":            "Получить больше доступа",
 	"5-hour usage limit reached": "Достигнут 5-часовой лимит использования",
-	"Select another model": "Выбрать другую модель",
-	"Fork in Current Folder": "Ответвить в текущей папке",
-	"Fork in New Git Worktree": "Ответвить в новом Git Worktree",
-	"Save Image": "Сохранить изображение",
+	"Select another model":       "Выбрать другую модель",
+	"Fork in Current Folder":     "Ответвить в текущей папке",
+	"Fork in New Git Worktree":   "Ответвить в новом Git Worktree",
+	"Save Image":                 "Сохранить изображение",
+	// Antigravity 2.41.x additions:
+	"Refresh plan":                "Обновить тариф",
+	"Refresh quota":               "Обновить квоту",
+	"Refresh plan and quota":      "Обновить тариф и квоту",
+	"Your plan has been updated.": "Ваш тариф обновлён.",
+	"Continue with Google Drive":  "Продолжить с Google Диском",
+	"Upload limit exceeded":       "Превышен лимит загрузки",
+	"Approved by organization":    "Одобрено организацией",
+	"Blocked by organization":     "Заблокировано организацией",
+	"Plugin update available":     "Доступно обновление плагина",
+	"Plugin updates available":    "Доступны обновления плагинов",
+	"Dismiss update":              "Скрыть обновление",
 }
 
 var l10nHeaderPropRu = map[string]string{

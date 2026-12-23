@@ -106,8 +106,8 @@ func translateRPCText(s string) (string, bool) {
 	}
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
 		amount := map[string]string{"some": "部分", "all": "全部"}[m[1]]
-		kind := map[string]string{"weekly": "每周", "daily": "每日", "5-hour": "5 小时"}[m[2]]
-		return "您已使用" + amount + " " + kind + "额度，将在 " + zhDuration(m[3]) + " 后完全刷新。", true
+		kind := map[string]string{"weekly": "每周", "daily": "每日", "5-hour": " 5 小时"}[m[2]]
+		return "您已使用" + amount + kind + "额度，将在 " + zhDuration(m[3]) + " 后完全刷新。", true
 	}
 	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
 		return "您的每日额度将在 " + zhDuration(m[1]) + " 后刷新。", true
@@ -127,9 +127,9 @@ func translateRPCText(s string) (string, bool) {
 var l10nRPCExactJa = map[string]string{
 	"Gemini Models":             "Gemini モデル",
 	"Claude and GPT models":     "Claude・GPT モデル",
-	"Third-Party Models":        "サードパーティ モデル",
+	"Third-Party Models":        "サードパーティモデル",
 	"Weekly Limit Remaining":    "週間残りクォータ",
-	"Daily Limit Remaining":     "1日あたりの残り枠",
+	"Daily Limit Remaining":     "1日残りクォータ",
 	"Five Hour Limit Remaining": "5時間残りクォータ",
 	"Pay-as-you-go":             "従量課金",
 	"Notice":                    "お知らせ",
@@ -207,11 +207,11 @@ func translateRPCTextZhHant(s string) (string, bool) {
 	}
 	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
 		amount := map[string]string{"some": "部分", "all": "全部"}[m[1]]
-		kind := map[string]string{"weekly": "每週", "daily": "每日", "5-hour": "5 小時"}[m[2]]
-		return "您已使用" + amount + " " + kind + "額度，將在 " + zhHantDuration(m[3]) + " 後完全重新整理。", true
+		kind := map[string]string{"weekly": "每週", "daily": "每日", "5-hour": " 5 小時"}[m[2]]
+		return "您已使用" + amount + kind + "額度，將在 " + zhHantDuration(m[3]) + " 後完全重設。", true
 	}
 	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
-		return "您的每日額度將於 " + zhHantDuration(m[1]) + " 後重新整理。", true
+		return "您的每日額度將於 " + zhHantDuration(m[1]) + " 後重設。", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "該分組包含的模型：" + m[1], true
@@ -290,7 +290,7 @@ var l10nRPCExactVi = map[string]string{
 	"Claude and GPT models":     "Mô hình Claude và GPT",
 	"Third-Party Models":        "Mô hình bên thứ ba",
 	"Weekly Limit Remaining":    "Hạn mức tuần còn lại",
-	"Daily Limit Remaining":     "Giới hạn hàng ngày còn lại",
+	"Daily Limit Remaining":     "Hạn mức hàng ngày còn lại",
 	"Five Hour Limit Remaining": "Hạn mức 5 giờ còn lại",
 	"Pay-as-you-go":             "Trả tiền theo mức dùng",
 	"Notice":                    "Thông báo",
@@ -1028,7 +1028,7 @@ func translateRPCTextPl(s string) (string, bool) {
 		return usage + "; pełne odnowienie nastąpi za " + plDuration(m[3]) + ".", true
 	}
 	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
-		return "Twój limit dzienny odświeży się za " + plDuration(m[1]) + ".", true
+		return "Twój limit dzienny odnowi się za " + plDuration(m[1]) + ".", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "Modele w tej grupie: " + m[1], true
@@ -1332,7 +1332,7 @@ func translateRPCTextMs(s string) (string, bool) {
 		return "Anda telah menggunakan " + amount + " " + kind + " anda; had akan ditetapkan semula sepenuhnya dalam " + msDuration(m[3]) + ".", true
 	}
 	if m := reDailyRefresh.FindStringSubmatch(s); m != nil {
-		return "Had harian anda disegarkan semula dalam " + msDuration(m[1]) + ".", true
+		return "Had harian anda ditetapkan semula dalam " + msDuration(m[1]) + ".", true
 	}
 	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
 		return "Model dalam kumpulan ini: " + m[1], true

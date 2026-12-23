@@ -225,8 +225,8 @@
             </div>
           </div>
           <div style="position:relative;display:flex;align-items:center;">
-            <span style="position:absolute;left:8px;display:inline-flex;color:var(--mgy-ink-3);pointer-events:none;">${ICONS.search}</span>
-            <input data-ol-filter type="text" placeholder="${esc(T.filterPh)}" style="width:100%;box-sizing:border-box;padding:5px 8px 5px 26px;border-radius:7px;border:1px solid var(--mgy-border);background:var(--mgy-surface-sub);color:var(--mgy-ink);font-size:12px;" />
+            <span style="position:absolute;inset-inline-start:8px;display:inline-flex;color:var(--mgy-ink-3);pointer-events:none;">${ICONS.search}</span>
+            <input data-ol-filter type="text" placeholder="${esc(T.filterPh)}" style="width:100%;box-sizing:border-box;padding-block:5px;padding-inline-start:26px;padding-inline-end:8px;border-radius:7px;border:1px solid var(--mgy-border);background:var(--mgy-surface-sub);color:var(--mgy-ink);font-size:12px;" />
           </div>
         </div>
         <div data-ol-list style="flex:1 1 auto;min-height:0;overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:2px;"></div>
@@ -284,14 +284,15 @@
         if (!chTurns.length) return;
         const chKey = `ch-${ci}-${sIdx}`;
         const isCol = sessionState.collapsedChapters.has(chKey);
+        const sectionLbl = pick20("章节", "章節", "Section", "セクション", "Bölüm", "Phần", "섹션", "Seção", "Раздел", "Sección", "Abschnitt", "Section", "Bagian", "ส่วน", "Sezione", "Sekcja", "القسم", "Розділ", "סעיף", "Bahagian");
         listHtml += `
           <div style="margin-bottom:4px;">
             <button data-ch-toggle="${esc(chKey)}" type="button" class="mgy-ol-ch-btn">
-              <span style="display:inline-flex;opacity:0.75;">${isCol ? ICONS.chevronRight : ICONS.chevronDownSm}</span>
-              <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mgy-ink);">${esc(ch.title || (`Section ${ci + 1}`))}</span>
+              <span style="display:inline-flex;opacity:0.75;${isCol && IS_RTL ? "transform:scaleX(-1);" : ""}">${isCol ? ICONS.chevronRight : ICONS.chevronDownSm}</span>
+              <span style="flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mgy-ink);">${esc(ch.title || (`${sectionLbl} ${ci + 1}`))}</span>
               <span style="font-size:10.5px;color:var(--mgy-ink-3);">${chTurns.length}</span>
             </button>
-            ${isCol ? "" : `<div style="display:flex;flex-direction:column;gap:2px;margin-top:2px;padding-left:6px;">${chTurns.map(renderTurnRowHtml).join("")}</div>`}
+            ${isCol ? "" : `<div style="display:flex;flex-direction:column;gap:2px;margin-top:2px;padding-inline-start:6px;">${chTurns.map(renderTurnRowHtml).join("")}</div>`}
           </div>
         `;
       });
@@ -504,7 +505,8 @@
   function renderTurnRowHtml(t) {
     const idx = Number(t.turnIndex || 1);
     const active = idx === sessionState.currentTurnIdx;
-    const summary = (t.promptSummary || "").trim() || `Turn #${idx}`;
+    const turnFallback = pick20("第 %d 轮", "第 %d 輪", "Turn #%d", "ターン #%d", "Tur #%d", "Lượt #%d", "턴 #%d", "Turno #%d", "Ход #%d", "Turno #%d", "Zug #%d", "Tour #%d", "Giliran #%d", "รอบ #%d", "Turno #%d", "Tura #%d", "الدور #%d", "Хід #%d", "תור #%d", "Giliran #%d").replace("%d", String(idx));
+    const summary = (t.promptSummary || "").trim() || turnFallback;
     const metaParts = [];
     if (t.modelName) metaParts.push(t.modelName.replace(/\s*\([^)]*\)/g, ""));
     if (t.totalTools > 0) metaParts.push(T.toolsUnit(t.totalTools));
@@ -670,7 +672,7 @@
     pop.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0;">
         <span style="font-weight:600;font-size:12.5px;color:var(--mgy-ink);">${esc(T.ctxTitle)}</span>
-        <button data-ctx-close type="button" class="mgy-sc-close-btn" style="width:24px;height:24px;" aria-label="Close">${ICONS.closeSm}</button>
+        <button data-ctx-close type="button" class="mgy-sc-close-btn" style="width:24px;height:24px;" aria-label="${esc(T.dismissTip)}">${ICONS.closeSm}</button>
       </div>
       <div style="display:flex;flex-direction:column;gap:5px;padding:8px 10px;border-radius:8px;background:var(--mgy-surface-card);border:1px solid var(--mgy-border);flex-shrink:0;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11.5px;">
@@ -718,7 +720,7 @@
           <div style="font-size:11px;color:var(--mgy-ink-3);">${esc(T.topSteps)}</div>
           ${topSteps.map((s) => `
             <button data-jump-step="${Number(s.stepIndex || 0)}" type="button" class="mgy-ctx-step-btn">
-              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">#${Number(s.stepIndex || 0)} · ${esc(s.label || s.kind || "step")}</span>
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">#${Number(s.stepIndex || 0)} · ${esc(s.label || s.kind || pick20("步骤", "步驟", "step", "ステップ", "adım", "bước", "단계", "etapa", "шаг", "paso", "Schritt", "étape", "langkah", "ขั้นตอน", "passaggio", "krok", "خطوة", "крок", "שלב", "langkah"))}</span>
               <b style="flex:0 0 auto;color:var(--mgy-ink-2);">${fmtTok(s.tokens)}</b>
             </button>
           `).join("")}
@@ -812,7 +814,7 @@
     bar.dataset.sugKey = sugKey;
     bar.style.display = "flex";
     bar.innerHTML = `
-      <span style="font-size:11px;color:var(--mgy-ink-3);margin-right:2px;">${esc(T.nextSugLabel)}</span>
+      <span style="font-size:11px;color:var(--mgy-ink-3);margin-inline-end:2px;">${esc(T.nextSugLabel)}</span>
       ${sugs.slice(0, 3).map((s, idx) => `
         <span class="mgy-sug-chip">
           <button data-sug-send="${idx}" type="button" class="mgy-sug-send" title="${esc(s)}">
@@ -822,7 +824,7 @@
           <button data-sug-edit="${idx}" type="button" class="mgy-sug-edit" title="${esc(T.editTip)}">${ICONS.edit}</button>
         </span>
       `).join("")}
-      <button data-sug-dismiss type="button" title="${esc(T.dismissTip)}" style="margin-left:auto;background:transparent;border:none;color:var(--mgy-ink-3);cursor:pointer;padding:3px;display:inline-flex;">${ICONS.closeSm}</button>
+      <button data-sug-dismiss type="button" title="${esc(T.dismissTip)}" style="margin-inline-start:auto;background:transparent;border:none;color:var(--mgy-ink-3);cursor:pointer;padding:3px;display:inline-flex;">${ICONS.closeSm}</button>
     `;
 
     bar.querySelectorAll("[data-sug-send]").forEach((b) => {

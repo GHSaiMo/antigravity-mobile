@@ -194,7 +194,7 @@ func DesktopWaitingCopyFor(lang string) DesktopWaitingCopy {
 			Starting:     "PC에서 Antigravity 실행 중...",
 			StartingCLI:  "Antigravity CLI 시작 중...",
 			WaitingReady: "실행됨, 서비스 대기 중...",
-			LaunchFailed: "컴퓨터에서 Antigravity를 실행하지 못했어요. 상태를 확인한 뒤 다시 시도해 주세요.",
+			LaunchFailed: "컴퓨터에서 Antigravity를 실행하지 못했습니다. 상태를 확인한 뒤 다시 시도해 주세요.",
 			GatewayLost:  "게이트웨이에 연결할 수 없습니다. mgy가 실행 중인지 확인한 뒤 다시 시도해 주세요.",
 			Retry:        "다시 시도",
 		}
@@ -398,8 +398,8 @@ func DesktopWaitingCopyFor(lang string) DesktopWaitingCopy {
 			Starting:     "מפעיל את Antigravity במחשב...",
 			StartingCLI:  "מפעיל את Antigravity CLI...",
 			WaitingReady: "הופעל, ממתין שהשירות יהיה זמין...",
-			LaunchFailed: "הפעלת Antigravity במחשב נכשלה. בדקו את מצבו ונסו שוב.",
-			GatewayLost:  "לא ניתן להגיע לשער. ודאו ש-mgy פועל ונסו שוב.",
+			LaunchFailed: "הפעלת Antigravity במחשב נכשלה. בדוק את מצבו ונסה שוב.",
+			GatewayLost:  "לא ניתן להגיע לשער. ודא ש-mgy פועל ונסה שוב.",
 			Retry:        "נסה שוב",
 		}
 	case i18n.LangMs:
@@ -531,9 +531,12 @@ func desktopConnectingSplashHTML(lang string) []byte {
     var PERMANENT_BLOCK_CODES = {
       pairing_required: true,
       remote_launch_disabled: true,
+      profile_remote_launch_disabled: true,
       unsupported_os: true,
+      headless_hub: true,
       headless: true,
       desktop_app_not_found: true,
+      cli_binary_missing: true,
       non_interactive_session: true,
       gui_session_unavailable: true
     };
@@ -654,6 +657,8 @@ func desktopConnectingSplashHTML(lang string) []byte {
         } else if (isStarting) {
           if (explicitMsg && !explicitIsErr) setNote(explicitMsg, false);
           else setNote(W.waitingReady, false);
+        } else if (inCooldown && explicitMsg && explicitIsCooldown) {
+          setNote(explicitMsg, explicitIsErr);
         } else if (explicitMsg && explicitIsErr) {
           setNote(explicitMsg, true);
         } else {
@@ -699,31 +704,38 @@ func desktopConnectingSplashHTML(lang string) []byte {
         }
         var data = await resp.json().catch(function () { return {}; });
         var ok = typeof data.ok === "boolean" ? data.ok : resp.ok;
-        if (ok && data.status === "already_running") {
+        var statusStr = String(data.status || "").trim().toLowerCase();
+        var code = String(data.code || data.error || "").trim().toLowerCase();
+        if (ok && statusStr === "already_running") {
           triggerReloadOnce();
           return;
         }
-        if (ok) {
+        if (statusStr === "cooldown" || code === "cooldown") {
+          var cdSec = Number(data.cooldown_remaining_sec) || 5;
+          if (cdSec < 2) cdSec = 2;
+          if (cdSec > 30) cdSec = 30;
+          launchBoostUntil = 0;
+          launchCooldownUntil = Date.now() + cdSec * 1000;
+          explicitMsg = data.message || W.waitingReady;
+          explicitIsErr = !ok;
+          explicitIsCooldown = true;
+          setNote(explicitMsg, explicitIsErr);
+          launchBtn.disabled = true;
+          launchBtn.textContent = lastTarget === "cli" ? W.startCli : W.startDesktop;
+        } else if (ok) {
           launchBoostUntil = Date.now() + 25000;
           explicitMsg = data.message || W.waitingReady;
           explicitIsErr = false;
+          explicitIsCooldown = false;
           setNote(explicitMsg, false);
         } else {
-          var code = String(data.code || data.error || "").trim().toLowerCase();
           explicitMsg = data.message || W.launchFailed;
           explicitIsErr = true;
+          explicitIsCooldown = false;
           setNote(explicitMsg, true);
           if (PERMANENT_BLOCK_CODES[code]) {
             launchBlocked = true;
             launchBtn.classList.add("hidden");
-          } else if (code === "cooldown") {
-            var cdSec = Number(data.cooldown_remaining_sec) || 5;
-            if (cdSec < 2) cdSec = 2;
-            if (cdSec > 30) cdSec = 30;
-            launchCooldownUntil = Date.now() + cdSec * 1000;
-            explicitIsCooldown = true;
-            launchBtn.disabled = true;
-            launchBtn.textContent = lastTarget === "cli" ? W.startCli : W.startDesktop;
           } else {
             launchBtn.disabled = false;
             launchBtn.textContent = lastTarget === "cli" ? W.startCli : W.startDesktop;

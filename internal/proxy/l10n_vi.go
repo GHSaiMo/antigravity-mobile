@@ -614,6 +614,8 @@ var l10nUIPropVi = map[string]string{
 	"New Tab":               "Thẻ mới",
 	"External Browser":      "Trình duyệt ngoài",
 	"Terminal placement":    "Vị trí Terminal",
+	// Antigravity 2.41.x additions:
+	"Reveal": "Hiển thị",
 }
 
 var l10nSafeVi = map[string]string{
@@ -687,14 +689,26 @@ var l10nSafeVi = map[string]string{
 	"Runs on this machine":                          "Chạy trên máy này",
 	"Runs in a cloud environment":                   "Chạy trong môi trường đám mây",
 	// Antigravity 2.39.0 additions:
-	"Settings Search": "Tìm kiếm cài đặt",
-	"Move to Project": "Chuyển sang dự án",
-	"Get more access": "Nhận thêm quyền truy cập",
+	"Settings Search":            "Tìm kiếm cài đặt",
+	"Move to Project":            "Chuyển sang dự án",
+	"Get more access":            "Nhận thêm quyền truy cập",
 	"5-hour usage limit reached": "Đã đạt giới hạn sử dụng 5 giờ",
-	"Select another model": "Chọn mô hình khác",
-	"Fork in Current Folder": "Rẽ nhánh trong thư mục hiện tại",
-	"Fork in New Git Worktree": "Rẽ nhánh trong Git Worktree mới",
-	"Save Image": "Lưu hình ảnh",
+	"Select another model":       "Chọn mô hình khác",
+	"Fork in Current Folder":     "Rẽ nhánh trong thư mục hiện tại",
+	"Fork in New Git Worktree":   "Rẽ nhánh trong Git Worktree mới",
+	"Save Image":                 "Lưu hình ảnh",
+	// Antigravity 2.41.x additions:
+	"Refresh plan":                "Làm mới gói",
+	"Refresh quota":               "Làm mới hạn mức",
+	"Refresh plan and quota":      "Làm mới gói và hạn mức",
+	"Your plan has been updated.": "Gói của bạn đã được cập nhật.",
+	"Continue with Google Drive":  "Tiếp tục với Google Drive",
+	"Upload limit exceeded":       "Đã vượt giới hạn tải lên",
+	"Approved by organization":    "Đã được tổ chức phê duyệt",
+	"Blocked by organization":     "Đã bị tổ chức chặn",
+	"Plugin update available":     "Có bản cập nhật plugin",
+	"Plugin updates available":    "Có các bản cập nhật plugin",
+	"Dismiss update":              "Bỏ qua bản cập nhật",
 }
 
 var l10nHeaderPropVi = map[string]string{

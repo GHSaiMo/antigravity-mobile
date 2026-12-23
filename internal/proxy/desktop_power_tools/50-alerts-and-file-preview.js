@@ -211,10 +211,11 @@
       ? "var(--mgy-orange-text)"
       : (kind === "error" ? "var(--mgy-red-text)" : "var(--mgy-green-text)");
 
-    const convTitle = String(meta?.conversationTitle || "").trim();
-    const workspaceName = String(meta?.workspaceName || "").trim();
-    const stepCount = Number(meta?.stepCount || 0);
-    const summaryText = String(meta?.summary || meta?.body || "").trim();
+    const isMetaObj = meta && typeof meta === "object";
+    const convTitle = String(isMetaObj ? (meta.conversationTitle || "") : "").trim();
+    const workspaceName = String(isMetaObj ? (meta.workspaceName || "") : "").trim();
+    const stepCount = Number(isMetaObj ? (meta.stepCount || 0) : 0);
+    const summaryText = String(isMetaObj ? (meta.summary || meta.body || "") : (meta || "")).trim();
 
     const item = document.createElement("div");
     item.className = "mgy-notif-toast";
@@ -231,7 +232,7 @@
         ${summaryText ? `<div class="mgy-notif-summary">${esc(summaryText)}</div>` : ""}
         ${cascadeId ? `<div class="mgy-notif-cta">${esc(T.notifClickView)}</div>` : ""}
       </div>
-      <button data-notif-close type="button" class="mgy-notif-close" aria-label="Close" title="${esc(T.dismissTip)}">${ICONS.closeSm}</button>
+      <button data-notif-close type="button" class="mgy-notif-close" aria-label="${esc(T.dismissTip)}" title="${esc(T.dismissTip)}">${ICONS.closeSm}</button>
     `;
 
     const ttlMs = TOAST_TTL_MS[kind] || TOAST_TTL_MS.done;
@@ -511,7 +512,34 @@
       const c = containers[i];
       const hdr = c.firstElementChild;
       const txt = ((hdr ? hdr.textContent : c.textContent) || "").slice(0, 160);
-      if (txt.includes("消息与通知") || txt.includes("Notifications") || txt.includes("通知偏好") || txt.includes("通知設定") || txt.includes("Уведомления") || txt.includes("Notificaciones") || txt.includes("Benachrichtigungen") || txt.includes("Notifikasi") || txt.includes("การแจ้งเตือน") || txt.includes("Notifiche") || txt.includes("Powiadomienia") || txt.includes("الإشعارات") || txt.includes("Сповіщення") || txt.includes("התראות") || txt.includes("Pemberitahuan")) {
+      const trimmedTxt = txt.trim();
+      const hEl = hdr ? hdr.querySelector("h1,h2,h3") : null;
+      const hTxt = (hEl ? hEl.textContent : "").trim();
+      if (
+        txt.includes("消息与通知") ||
+        txt.includes("Notifications") ||
+        txt.includes("通知偏好") ||
+        txt.includes("通知設定") ||
+        txt.includes("デスクトップ通知") ||
+        txt.includes("桌面通知") ||
+        txt.includes("Уведомления") ||
+        txt.includes("Notificaciones") ||
+        txt.includes("Benachrichtigungen") ||
+        txt.includes("Notifikasi") ||
+        txt.includes("การแจ้งเตือน") ||
+        txt.includes("Notifiche") ||
+        txt.includes("Powiadomienia") ||
+        txt.includes("الإشعارات") ||
+        txt.includes("Сповіщення") ||
+        txt.includes("התראות") ||
+        txt.includes("Pemberitahuan") ||
+        txt.includes("Notificações") ||
+        txt.includes("Bildirimler") ||
+        txt.includes("Thông báo") ||
+        txt.includes("알림") ||
+        hTxt === "通知" ||
+        /^通知(?:\s|$|[：:·\-—(（])/.test(trimmedTxt)
+      ) {
         targetCol = c;
         break;
       }
@@ -757,17 +785,17 @@
     if (onRelay) {
       if (maxDlMB > 0 && maxDlMB < RELAY_MAX_SINGLE_FILE_MB && sizeBytes > maxDlMB * 1048576) {
         const sizeMB = Math.ceil(sizeBytes / 1048576);
-        showInAppToast("error", T.notifErrorTitle, T.downloadBlockedMsg(sizeMB, maxDlMB), "");
+        showInAppToast("error", T.notifErrorTitle, { summary: T.downloadBlockedMsg(sizeMB, maxDlMB) }, "");
         return true;
       }
       if (sizeBytes > RELAY_MAX_SINGLE_FILE_MB * 1048576) {
         const sizeMB = Math.ceil(sizeBytes / 1048576);
-        showInAppToast("error", T.notifErrorTitle, T.relayDownloadBlockedMsg(sizeMB), "");
+        showInAppToast("error", T.notifErrorTitle, { summary: T.relayDownloadBlockedMsg(sizeMB) }, "");
         return true;
       }
     } else if (maxDlMB > 0 && sizeBytes > maxDlMB * 1048576) {
       const sizeMB = Math.ceil(sizeBytes / 1048576);
-      showInAppToast("error", T.notifErrorTitle, T.downloadBlockedMsg(sizeMB, maxDlMB), "");
+      showInAppToast("error", T.notifErrorTitle, { summary: T.downloadBlockedMsg(sizeMB, maxDlMB) }, "");
       return true;
     }
     const dlUrl = buildGatewayRawDownloadUrl(rawUri, convId);

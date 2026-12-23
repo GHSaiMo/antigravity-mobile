@@ -614,6 +614,8 @@ var l10nUIPropPtBR = map[string]string{
 	"New Tab":               "Nova aba",
 	"External Browser":      "Navegador externo",
 	"Terminal placement":    "Posição do terminal",
+	// Antigravity 2.41.x additions:
+	"Reveal": "Mostrar",
 }
 
 var l10nSafePtBR = map[string]string{
@@ -687,14 +689,26 @@ var l10nSafePtBR = map[string]string{
 	"Runs on this machine":                          "Executa nesta máquina",
 	"Runs in a cloud environment":                   "Executa em ambiente na nuvem",
 	// Antigravity 2.39.0 additions:
-	"Settings Search": "Pesquisar configurações",
-	"Move to Project": "Mover para projeto",
-	"Get more access": "Obter mais acesso",
+	"Settings Search":            "Pesquisar configurações",
+	"Move to Project":            "Mover para projeto",
+	"Get more access":            "Obter mais acesso",
 	"5-hour usage limit reached": "Limite de uso de 5 horas atingido",
-	"Select another model": "Selecionar outro modelo",
-	"Fork in Current Folder": "Bifurcar na pasta atual",
-	"Fork in New Git Worktree": "Bifurcar em nova Git Worktree",
-	"Save Image": "Salvar imagem",
+	"Select another model":       "Selecionar outro modelo",
+	"Fork in Current Folder":     "Bifurcar na pasta atual",
+	"Fork in New Git Worktree":   "Bifurcar em nova Git Worktree",
+	"Save Image":                 "Salvar imagem",
+	// Antigravity 2.41.x additions:
+	"Refresh plan":                "Atualizar plano",
+	"Refresh quota":               "Atualizar cota",
+	"Refresh plan and quota":      "Atualizar plano e cota",
+	"Your plan has been updated.": "Seu plano foi atualizado.",
+	"Continue with Google Drive":  "Continuar com o Google Drive",
+	"Upload limit exceeded":       "Limite de envio excedido",
+	"Approved by organization":    "Aprovado pela organização",
+	"Blocked by organization":     "Bloqueado pela organização",
+	"Plugin update available":     "Atualização de plugin disponível",
+	"Plugin updates available":    "Atualizações de plugin disponíveis",
+	"Dismiss update":              "Dispensar atualização",
 }
 
 var l10nHeaderPropPtBR = map[string]string{

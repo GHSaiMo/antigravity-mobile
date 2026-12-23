@@ -614,6 +614,8 @@ var l10nUIPropFr = map[string]string{
 	"New Tab":               "Nouvel onglet",
 	"External Browser":      "Navigateur externe",
 	"Terminal placement":    "Emplacement du terminal",
+	// Antigravity 2.41.x additions:
+	"Reveal": "Afficher",
 }
 
 var l10nSafeFr = map[string]string{
@@ -687,14 +689,26 @@ var l10nSafeFr = map[string]string{
 	"Runs on this machine":                          "S'exécute sur cette machine",
 	"Runs in a cloud environment":                   "S'exécute dans un environnement cloud",
 	// Antigravity 2.39.0 additions:
-	"Settings Search": "Rechercher dans les paramètres",
-	"Move to Project": "Déplacer vers le projet",
-	"Get more access": "Obtenir plus d'accès",
+	"Settings Search":            "Rechercher dans les paramètres",
+	"Move to Project":            "Déplacer vers le projet",
+	"Get more access":            "Obtenir plus d'accès",
 	"5-hour usage limit reached": "Limite d'utilisation sur 5 heures atteinte",
-	"Select another model": "Choisir un autre modèle",
-	"Fork in Current Folder": "Dupliquer dans le dossier actuel",
-	"Fork in New Git Worktree": "Dupliquer dans un nouveau Git Worktree",
-	"Save Image": "Enregistrer l'image",
+	"Select another model":       "Choisir un autre modèle",
+	"Fork in Current Folder":     "Dupliquer dans le dossier actuel",
+	"Fork in New Git Worktree":   "Dupliquer dans un nouveau Git Worktree",
+	"Save Image":                 "Enregistrer l'image",
+	// Antigravity 2.41.x additions:
+	"Refresh plan":                "Actualiser l'offre",
+	"Refresh quota":               "Actualiser le quota",
+	"Refresh plan and quota":      "Actualiser l'offre et le quota",
+	"Your plan has been updated.": "Votre offre a été mise à jour.",
+	"Continue with Google Drive":  "Continuer avec Google Drive",
+	"Upload limit exceeded":       "Limite de téléversement dépassée",
+	"Approved by organization":    "Approuvé par l'organisation",
+	"Blocked by organization":     "Bloqué par l'organisation",
+	"Plugin update available":     "Mise à jour de plugin disponible",
+	"Plugin updates available":    "Mises à jour de plugins disponibles",
+	"Dismiss update":              "Ignorer la mise à jour",
 }
 
 var l10nHeaderPropFr = map[string]string{

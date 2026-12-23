@@ -614,6 +614,8 @@ var l10nUIPropEs = map[string]string{
 	"New Tab":               "Nueva pestaña",
 	"External Browser":      "Navegador externo",
 	"Terminal placement":    "Ubicación del terminal",
+	// Antigravity 2.41.x additions:
+	"Reveal": "Mostrar",
 }
 
 var l10nSafeEs = map[string]string{
@@ -687,14 +689,26 @@ var l10nSafeEs = map[string]string{
 	"Runs on this machine":                          "Se ejecuta en este equipo",
 	"Runs in a cloud environment":                   "Se ejecuta en un entorno en la nube",
 	// Antigravity 2.39.0 additions:
-	"Settings Search": "Buscar configuración",
-	"Move to Project": "Mover a proyecto",
-	"Get more access": "Obtener más acceso",
+	"Settings Search":            "Buscar configuración",
+	"Move to Project":            "Mover a proyecto",
+	"Get more access":            "Obtener más acceso",
 	"5-hour usage limit reached": "Se alcanzó el límite de uso de 5 horas",
-	"Select another model": "Seleccionar otro modelo",
-	"Fork in Current Folder": "Bifurcar en la carpeta actual",
-	"Fork in New Git Worktree": "Bifurcar en un nuevo Git Worktree",
-	"Save Image": "Guardar imagen",
+	"Select another model":       "Seleccionar otro modelo",
+	"Fork in Current Folder":     "Bifurcar en la carpeta actual",
+	"Fork in New Git Worktree":   "Bifurcar en un nuevo Git Worktree",
+	"Save Image":                 "Guardar imagen",
+	// Antigravity 2.41.x additions:
+	"Refresh plan":                "Actualizar plan",
+	"Refresh quota":               "Actualizar cuota",
+	"Refresh plan and quota":      "Actualizar plan y cuota",
+	"Your plan has been updated.": "Tu plan ha sido actualizado.",
+	"Continue with Google Drive":  "Continuar con Google Drive",
+	"Upload limit exceeded":       "Límite de carga excedido",
+	"Approved by organization":    "Aprobado por la organización",
+	"Blocked by organization":     "Bloqueado por la organización",
+	"Plugin update available":     "Actualización de complemento disponible",
+	"Plugin updates available":    "Actualizaciones de complementos disponibles",
+	"Dismiss update":              "Descartar actualización",
 }
 
 var l10nHeaderPropEs = map[string]string{

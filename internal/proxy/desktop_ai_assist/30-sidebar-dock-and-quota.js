@@ -21,7 +21,8 @@
     wWeek: "Week",
     engineOff: "Off",
     engineUnset: "Unset",
-    engineBuiltin: "Built-in"
+    engineBuiltin: "Built-in",
+    engineCustom: "Custom"
   } : IS_TR ? {
     title: "Model Kotası",
     titleShort: "Kota",
@@ -32,7 +33,8 @@
     wWeek: "Hafta",
     engineOff: "Kapalı",
     engineUnset: "Ayarlı değil",
-    engineBuiltin: "Dahili"
+    engineBuiltin: "Dahili",
+    engineCustom: "Özel"
   } : IS_VI ? {
     title: "Hạn mức mô hình",
     titleShort: "Hạn mức",
@@ -43,7 +45,8 @@
     wWeek: "Tuần",
     engineOff: "Tắt",
     engineUnset: "Chưa cấu hình",
-    engineBuiltin: "Tích hợp"
+    engineBuiltin: "Tích hợp",
+    engineCustom: "Tùy chỉnh"
   } : IS_KO ? {
     title: "모델 할당량",
     titleShort: "할당량",
@@ -54,7 +57,8 @@
     wWeek: "주간",
     engineOff: "꺼짐",
     engineUnset: "미설정",
-    engineBuiltin: "내장"
+    engineBuiltin: "내장",
+    engineCustom: "사용자 지정"
   } : IS_PT_BR ? {
     title: "Cota de modelos",
     titleShort: "Cota",
@@ -65,7 +69,8 @@
     wWeek: "Sem.",
     engineOff: "Desativado",
     engineUnset: "Não definido",
-    engineBuiltin: "Integrado"
+    engineBuiltin: "Integrado",
+    engineCustom: "Personalizado"
   } : IS_RU ? {
     title: "Квота моделей",
     titleShort: "Квота",
@@ -76,7 +81,8 @@
     wWeek: "Нед.",
     engineOff: "Выкл.",
     engineUnset: "Не задан",
-    engineBuiltin: "Встроен."
+    engineBuiltin: "Встроен.",
+    engineCustom: "Свой"
   } : IS_ES ? {
     title: "Cuota de modelos",
     titleShort: "Cuota",
@@ -87,7 +93,8 @@
     wWeek: "Sem.",
     engineOff: "Desact.",
     engineUnset: "Sin config.",
-    engineBuiltin: "Integrado"
+    engineBuiltin: "Integrado",
+    engineCustom: "Personalizado"
   } : IS_DE ? {
     title: "Modellkontingent",
     titleShort: "Kontingent",
@@ -98,7 +105,8 @@
     wWeek: "Woche",
     engineOff: "Aus",
     engineUnset: "Nicht konfig.",
-    engineBuiltin: "Integriert"
+    engineBuiltin: "Integriert",
+    engineCustom: "Benutzerdef."
   } : IS_FR ? {
     title: "Quota des modèles",
     titleShort: "Quota",
@@ -109,7 +117,8 @@
     wWeek: "Sem.",
     engineOff: "Désact.",
     engineUnset: "Non défini",
-    engineBuiltin: "Intégré"
+    engineBuiltin: "Intégré",
+    engineCustom: "Personnalisé"
   } : IS_ID ? {
     title: "Kuota Model",
     titleShort: "Kuota",
@@ -120,7 +129,8 @@
     wWeek: "Minggu",
     engineOff: "Nonaktif",
     engineUnset: "Belum diatur",
-    engineBuiltin: "Bawaan"
+    engineBuiltin: "Bawaan",
+    engineCustom: "Kustom"
   } : IS_TH ? {
     title: "โควตาโมเดล",
     titleShort: "โควตา",
@@ -131,7 +141,8 @@
     wWeek: "สัปดาห์",
     engineOff: "ปิด",
     engineUnset: "ยังไม่ตั้งค่า",
-    engineBuiltin: "ในตัว"
+    engineBuiltin: "ในตัว",
+    engineCustom: "กำหนดเอง"
   } : IS_IT ? {
     title: "Quota modelli",
     titleShort: "Quota",
@@ -142,7 +153,8 @@
     wWeek: "Sett.",
     engineOff: "Off",
     engineUnset: "Non imp.",
-    engineBuiltin: "Integrato"
+    engineBuiltin: "Integrato",
+    engineCustom: "Personalizzato"
   } : IS_PL ? {
     title: "Limit modeli",
     titleShort: "Limit",
@@ -153,18 +165,20 @@
     wWeek: "Tydz.",
     engineOff: "Wył.",
     engineUnset: "Nieust.",
-    engineBuiltin: "Wbud."
+    engineBuiltin: "Wbud.",
+    engineCustom: "Własny"
   } : IS_AR ? {
     title: "حصة النماذج",
     titleShort: "الحصة",
     refresh: "تحديث الحصة",
     loading: "جارٍ تحميل الحصة...",
     unavailable: "الحصة غير متاحة",
-    w5h: "5h",
+    w5h: "5س",
     wWeek: "أسبوعي",
     engineOff: "متوقف",
     engineUnset: "غير مضبوط",
-    engineBuiltin: "مدمج"
+    engineBuiltin: "مدمج",
+    engineCustom: "مخصص"
   } : IS_UK ? {
     title: "Квота моделей",
     titleShort: "Квота",
@@ -175,7 +189,8 @@
     wWeek: "Тижд.",
     engineOff: "Вимк.",
     engineUnset: "Не задано",
-    engineBuiltin: "Вбуд."
+    engineBuiltin: "Вбуд.",
+    engineCustom: "Власний"
   } : IS_HE ? {
     title: "מכסת מודלים",
     titleShort: "מכסה",
@@ -186,7 +201,8 @@
     wWeek: "שבועי",
     engineOff: "כבוי",
     engineUnset: "לא הוגדר",
-    engineBuiltin: "מובנה"
+    engineBuiltin: "מובנה",
+    engineCustom: "מותאם"
   } : IS_MS ? {
     title: "Kuota Model",
     titleShort: "Kuota",
@@ -197,7 +213,8 @@
     wWeek: "Minggu",
     engineOff: "Mati",
     engineUnset: "Belum ditetapkan",
-    engineBuiltin: "Terbina dalam"
+    engineBuiltin: "Terbina dalam",
+    engineCustom: "Tersuai"
   } : IS_JA ? {
     title: "残りクォータ",
     titleShort: "残枠",
@@ -208,7 +225,8 @@
     wWeek: "週",
     engineOff: "オフ",
     engineUnset: "未設定",
-    engineBuiltin: "内蔵"
+    engineBuiltin: "内蔵",
+    engineCustom: "カスタム"
   } : IS_ZH_HANT ? {
     title: "模型剩餘額度",
     titleShort: "額度",
@@ -219,7 +237,8 @@
     wWeek: "每週",
     engineOff: "已關閉",
     engineUnset: "未設定",
-    engineBuiltin: "內建"
+    engineBuiltin: "內建",
+    engineCustom: "自訂"
   } : {
     title: "模型剩余额度",
     titleShort: "额度",
@@ -230,7 +249,8 @@
     wWeek: "每周",
     engineOff: "已关闭",
     engineUnset: "未配置",
-    engineBuiltin: "内置"
+    engineBuiltin: "内置",
+    engineCustom: "自定义"
   };
 
   function activeMachineName() {
@@ -266,7 +286,7 @@
     if (base.includes("127.0.0.1") || base.includes("localhost")) return "Ollama";
     if (modeStr === "anthropic") return "Claude";
     if (modeStr === "gemini") return "Gemini";
-    return mdl ? mdl.slice(0, 12) : "Custom";
+    return mdl ? mdl.slice(0, 12) : QL.engineCustom;
   }
 
   function updateFooterButtonDot() {

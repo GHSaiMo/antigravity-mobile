@@ -199,7 +199,7 @@ func TestV243LocalizeRPCQuotaDailyAndThirdParty(t *testing.T) {
 		`"每日剩余额度"`,
 		`"按量计费"`,
 		`"您的每日额度将在 5 小时 30 分钟 后刷新。"`,
-		`"您已使用部分 每日额度，将在 12 小时 后完全刷新。"`,
+		`"您已使用部分每日额度，将在 12 小时 后完全刷新。"`,
 	} {
 		if !strings.Contains(zhOut, want) {
 			t.Errorf("[zh] missing %s in %s", want, zhOut)

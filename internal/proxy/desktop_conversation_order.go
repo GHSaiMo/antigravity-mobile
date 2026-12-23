@@ -249,13 +249,17 @@ func patchDesktopConversationOrder(raw []byte, lang string) []byte {
 	if m := reConversationRowIndented.FindSubmatch(raw); len(m) == 2 {
 		indentedVar = string(m[1])
 	}
-	ezeListKeysVar := "f"
+	ezeListKeysVar := ""
+	hasEzeListKeys := false
 	if m := reEzeListKeys.FindSubmatch(raw); len(m) == 2 {
 		ezeListKeysVar = string(m[1])
+		hasEzeListKeys = true
 	}
-	vxeLiveListKeysVar := "f"
+	vxeLiveListKeysVar := ""
+	hasVxeLiveListKeys := false
 	if m := reVxeLiveListKeys.FindSubmatch(raw); len(m) == 2 {
 		vxeLiveListKeysVar = string(m[1])
+		hasVxeLiveListKeys = true
 	}
 	replacements := make([]replacement, 0, len(desktopConversationOrderPatches))
 	var missed []string
@@ -276,6 +280,14 @@ func patchDesktopConversationOrder(raw []byte, lang string) []byte {
 				continue
 			}
 			missed = append(missed, patch.name+"(count="+strconv.Itoa(len(matches))+")")
+			continue
+		}
+		if strings.Contains(activeRepl, "__MGY_EZE_LISTKEYS__") && !hasEzeListKeys {
+			missed = append(missed, patch.name+"(missing_eze_listkeys)")
+			continue
+		}
+		if strings.Contains(activeRepl, "__MGY_VXE_LIVELISTKEYS__") && !hasVxeLiveListKeys {
+			missed = append(missed, patch.name+"(missing_vxe_livelistkeys)")
 			continue
 		}
 		loc := matches[0]
