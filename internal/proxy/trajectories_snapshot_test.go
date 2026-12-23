@@ -464,3 +464,21 @@ func TestIsRawSummaryFresher_PromotesTerminalStatusOverStuckRunning(t *testing.T
 		t.Fatalf("lower-step IDLE candidate must not override higher-step RUNNING summary")
 	}
 }
+
+func TestIsRawSummaryFresher_PromotesSummaryMatchingPatchedAnnotationTitle(t *testing.T) {
+	tMod := "2026-12-23T06:00:00Z"
+	// Existing cached summary had annotations.title patched locally from Desktop .pbtxt while
+	// summary still holds the stale initial user prompt.
+	existingPatched := json.RawMessage(`{"summary":"帮我排查一下本地网络代理分流规则为什么可以正常访问目标服务。","stepCount":2,"status":"CASCADE_RUN_STATUS_IDLE","lastModifiedTime":"` + tMod + `","annotations":{"title":"Proxy Routing Availability Check"}}`)
+	candCaughtUp := json.RawMessage(`{"summary":"Proxy Routing Availability Check","stepCount":2,"status":"CASCADE_RUN_STATUS_IDLE","lastModifiedTime":"` + tMod + `","annotations":{"title":"Proxy Routing Availability Check"}}`)
+	if !isRawSummaryFresher(candCaughtUp, existingPatched) {
+		t.Fatalf("expected GAT summary catching up to match patched annotations.title to be considered fresher")
+	}
+
+	// Genuine manual rename: candidate summary does NOT match existing annotations.title.
+	existingManual := json.RawMessage(`{"summary":"Auto Generated Summary","stepCount":2,"status":"CASCADE_RUN_STATUS_IDLE","lastModifiedTime":"` + tMod + `","annotations":{"title":"My Custom Title"}}`)
+	candDivergent := json.RawMessage(`{"summary":"Some Other Summary","stepCount":2,"status":"CASCADE_RUN_STATUS_IDLE","lastModifiedTime":"` + tMod + `","annotations":{"title":"My Custom Title"}}`)
+	if isRawSummaryFresher(candDivergent, existingManual) {
+		t.Fatalf("must not treat divergent equal-timestamp GAT summary as fresher over existing custom title")
+	}
+}

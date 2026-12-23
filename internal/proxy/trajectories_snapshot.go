@@ -939,6 +939,14 @@ func isRawSummaryFresher(candidate, existing json.RawMessage) bool {
 	if candAnn := cand.annTitle(); candAnn != "" && candAnn != cur.annTitle() {
 		return true
 	}
+	// If Desktop .pbtxt already patched cur.annotations.title ahead of Jetbox while
+	// cur.summary still holds the stale initial prompt, promote the GAT entry once
+	// upstream summary catches up to match cur.annotations.title so auto-translation
+	// self-heals even when Jetbox missed the delta.
+	if candSum := cand.summaryTitle(); candSum != "" && candSum != cur.summaryTitle() &&
+		diskTitleMatchesUpstreamSummary(cur.annTitle(), candSum) {
+		return true
+	}
 	if !curViewStrictlyNewer {
 		if cand.annTitle() == "" && cur.annTitle() == "" {
 			if candSum := cand.summaryTitle(); candSum != "" && candSum != cur.summaryTitle() {

@@ -3849,6 +3849,30 @@ func TestIsDesktopDiskTitleUserEdit(t *testing.T) {
 			want:            false,
 		},
 		{
+			name:            "slash command raw prompt upstream summary does not trigger user edit",
+			diskTitle:       "Proxy Routing Availability Check",
+			upstreamSummary: "/swarm investigate proxy routing",
+			want:            false,
+		},
+		{
+			name:            "filesystem path raw prompt upstream summary does not trigger user edit",
+			diskTitle:       "Fix Config Parser",
+			upstreamSummary: "Please check /Users/dev/project/config.yaml",
+			want:            false,
+		},
+		{
+			name:            "overlong raw prompt upstream summary does not trigger user edit",
+			diskTitle:       "Proxy Routing Availability Check",
+			upstreamSummary: strings.Repeat("排查本地网络代理分流规则为什么可以正常访问目标服务", 5),
+			want:            false,
+		},
+		{
+			name:            "short raw prompt diverges from generated title and falls back to tentative guard",
+			diskTitle:       "Proxy Routing Availability Check",
+			upstreamSummary: "帮我排查一下本地网络代理分流规则为什么可以正常访问目标服务。",
+			want:            true,
+		},
+		{
 			name:            "manual desktop rename diverges from upstream summary",
 			diskTitle:       "My Custom English Title",
 			upstreamSummary: "Auto Generated Summary",
@@ -3865,6 +3889,31 @@ func TestIsDesktopDiskTitleUserEdit(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := isDesktopDiskTitleUserEdit(tc.diskTitle, tc.upstreamSummary); got != tc.want {
 				t.Fatalf("isDesktopDiskTitleUserEdit(%q, %q) = %v, want %v", tc.diskTitle, tc.upstreamSummary, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDiskTitleMatchesUpstreamSummary(t *testing.T) {
+	longSummary := "Investigating Very Long Conversation Summary Title That Exceeds Thirty Six Runes For Mobile Sidebar"
+	cases := []struct {
+		name            string
+		diskTitle       string
+		upstreamSummary string
+		want            bool
+	}{
+		{name: "exact match", diskTitle: "Proxy Routing Availability Check", upstreamSummary: "Proxy Routing Availability Check", want: true},
+		{name: "sanitized match", diskTitle: SanitizeTitle(longSummary), upstreamSummary: longSummary, want: true},
+		{name: "auto-truncated prefix match", diskTitle: "Investigating Very Long Conversation...", upstreamSummary: longSummary, want: true},
+		{name: "empty upstream summary never matches", diskTitle: "My Custom Title", upstreamSummary: "", want: false},
+		{name: "placeholder upstream summary never matches", diskTitle: "My Custom Title", upstreamSummary: "New Chat", want: false},
+		{name: "placeholder disk title never matches", diskTitle: "Untitled", upstreamSummary: "Untitled", want: false},
+		{name: "divergent title does not match", diskTitle: "My Custom Title", upstreamSummary: "Auto Generated Summary", want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := diskTitleMatchesUpstreamSummary(tc.diskTitle, tc.upstreamSummary); got != tc.want {
+				t.Fatalf("diskTitleMatchesUpstreamSummary(%q, %q) = %v, want %v", tc.diskTitle, tc.upstreamSummary, got, tc.want)
 			}
 		})
 	}
@@ -4024,6 +4073,263 @@ func TestTitleTranslator_DesktopWatcherAutoPersistedPbtxtDoesNotBlockAutoTransla
 	}
 	if _, overwritten := written[renamedCID]; overwritten {
 		t.Fatalf("expected manual Desktop rename %s NOT to be overwritten, got %+v", renamedCID, written)
+	}
+}
+
+func TestTitleTranslator_DiskAheadOfJetboxRaceSelfHealsAndProtectsManualRenames(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	home := testutil.TempHome(t)
+	ClearNewestAnnotationCache()
+
+	oldDebounce := titleTranslateDebounce
+	titleTranslateDebounce = 120 * time.Millisecond
+	t.Cleanup(func() { titleTranslateDebounce = oldDebounce })
+
+	annDir := filepath.Join(home, ".gemini", "antigravity", "annotations")
+	if err := os.MkdirAll(annDir, 0o700); err != nil {
+		t.Fatalf("mkdir annotations: %v", err)
+	}
+
+	const (
+		raceShortPromptCID = "conv-issue214-short-prompt"
+		raceTwoStepDiskCID = "conv-issue214-two-step-disk"
+		watcherHealCID     = "conv-issue214-watcher-heal"
+		manualRenameCID    = "conv-issue214-manual-rename"
+		inFlightRenameCID  = "conv-issue214-inflight-rename"
+	)
+	allCIDs := []string{raceShortPromptCID, raceTwoStepDiskCID, watcherHealCID, manualRenameCID, inFlightRenameCID}
+	t.Cleanup(func() {
+		for _, cid := range allCIDs {
+			invalidateAnnotationCache(cid)
+			setCachedCascadeTitle(cid, "")
+		}
+	})
+
+	p := NewProxy(inspector.NewInspector(time.Second))
+	t.Cleanup(p.Shutdown)
+
+	enableReq := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs",
+		strings.NewReader(`{"engineMode":"builtin","titleTranslateEnabled":true,"titleTranslateLang":"zh-Hans","titleTranslateLangName":"Simplified Chinese"}`))
+	enableRec := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(enableRec, enableReq)
+	if enableRec.Code != http.StatusOK {
+		t.Fatalf("enable prefs status = %d: %s", enableRec.Code, enableRec.Body.String())
+	}
+
+	var mu sync.Mutex
+	written := map[string]string{}
+	writeCh := make(chan string, 16)
+	p.titleWriteHook = func(ctx context.Context, cascadeID, title string) error {
+		mu.Lock()
+		written[cascadeID] = title
+		mu.Unlock()
+		writeCh <- cascadeID
+		return nil
+	}
+
+	inFlightStarted := make(chan struct{}, 1)
+	releaseInFlight := make(chan struct{})
+	var releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(releaseInFlight) }) })
+
+	translateMap := map[string]string{
+		"Proxy Routing Availability Check": "代理路由可用性检查",
+		"Fix Proxy Timeout":                "修复代理超时",
+		"Build Release Pipeline":           "构建发布流水线",
+		"Slow InFlight Auto Title":         "慢速在途自动标题",
+	}
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		if strings.Contains(prompt, "Slow InFlight Auto Title") {
+			select {
+			case inFlightStarted <- struct{}{}:
+			default:
+			}
+			select {
+			case <-releaseInFlight:
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		}
+		if idx := strings.Index(prompt, "Input JSON:\n"); idx >= 0 {
+			var items []struct {
+				ID    string `json:"id"`
+				Title string `json:"title"`
+			}
+			if err := json.Unmarshal([]byte(strings.TrimSpace(prompt[idx+len("Input JSON:\n"):])), &items); err == nil {
+				out := make(map[string]string, len(items))
+				for _, it := range items {
+					if tr, ok := translateMap[it.Title]; ok {
+						out[it.ID] = tr
+					} else {
+						out[it.ID] = "误翻标题"
+					}
+				}
+				b, _ := json.Marshal(out)
+				return string(b), nil
+			}
+		}
+		for src, tr := range translateMap {
+			if strings.Contains(prompt, src) {
+				return tr, nil
+			}
+		}
+		return "误翻标题", nil
+	}
+
+	watchCtx, watchCancel := context.WithCancel(context.Background())
+	defer watchCancel()
+	go p.startDesktopFocusWatcherWithInterval(watchCtx, 15*time.Millisecond)
+	time.Sleep(45 * time.Millisecond)
+
+	futureStr := time.Now().Add(5 * time.Second).UTC().Format(time.RFC3339Nano)
+
+	// Step 1: Initial Jetbox frames cache non-empty raw first-turn prompts (<= 90 runes) for
+	// raceShortPromptCID & raceTwoStepDiskCID, plus an auto-generated title for manualRenameCID.
+	p.applyReactiveSummaryUpdates(41234, "tok", map[string]json.RawMessage{
+		raceShortPromptCID: json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_RUNNING","summary":"帮我排查一下本地网络代理分流规则为什么可以正常访问目标服务。","createdTime":%q,"lastModifiedTime":%q}`, futureStr, futureStr)),
+		raceTwoStepDiskCID: json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_RUNNING","summary":"先排查代理超时问题","createdTime":%q,"lastModifiedTime":%q}`, futureStr, futureStr)),
+		manualRenameCID:    json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Auto Generated Summary","createdTime":%q,"lastModifiedTime":%q}`, futureStr, futureStr)),
+	}, false)
+
+	// Step 2: Desktop writes .pbtxt BEFORE Jetbox updates summary:
+	// - raceShortPromptCID: single disk write with final English title while summariesHub still holds 30-rune Chinese prompt.
+	// - raceTwoStepDiskCID: two sequential disk writes (draft -> final English title) while summariesHub still holds initial prompt.
+	// - manualRenameCID: genuine Desktop manual rename diverging from upstream summary.
+	shortPath := filepath.Join(annDir, raceShortPromptCID+".pbtxt")
+	if err := os.WriteFile(shortPath, []byte("title:\"Proxy Routing Availability Check\" last_user_view_time:{seconds:1797838900 nanos:0}\n"), 0o600); err != nil {
+		t.Fatalf("write short prompt race pbtxt: %v", err)
+	}
+	twoStepPath := filepath.Join(annDir, raceTwoStepDiskCID+".pbtxt")
+	if err := os.WriteFile(twoStepPath, []byte("title:\"Draft Raw Title\" last_user_view_time:{seconds:1797838900 nanos:0}\n"), 0o600); err != nil {
+		t.Fatalf("write two-step draft pbtxt: %v", err)
+	}
+	manualPath := filepath.Join(annDir, manualRenameCID+".pbtxt")
+	if err := os.WriteFile(manualPath, []byte("title:\"My Custom English Name\" last_user_view_time:{seconds:1797838900 nanos:0}\n"), 0o600); err != nil {
+		t.Fatalf("write manual rename pbtxt: %v", err)
+	}
+	time.Sleep(55 * time.Millisecond)
+
+	// Second .pbtxt write for raceTwoStepDiskCID (still before Jetbox updates summary).
+	if err := os.WriteFile(twoStepPath, []byte("title:\"Fix Proxy Timeout\" last_user_view_time:{seconds:1797838901 nanos:0}\n"), 0o600); err != nil {
+		t.Fatalf("write two-step final pbtxt: %v", err)
+	}
+	time.Sleep(55 * time.Millisecond)
+
+	// Verify watcher recorded tentative disk edits rather than permanently poisoning ts.handled.
+	p.titleTranslator.mu.Lock()
+	if p.titleTranslator.handled[raceShortPromptCID] || p.titleTranslator.handled[raceTwoStepDiskCID] || p.titleTranslator.handled[manualRenameCID] {
+		p.titleTranslator.mu.Unlock()
+		t.Fatalf("expected watcher-detected .pbtxt divergences to remain tentative, not permanently handled: handled=%+v", p.titleTranslator.handled)
+	}
+	if p.titleTranslator.tentativeDiskEdits[raceShortPromptCID] != "Proxy Routing Availability Check" ||
+		p.titleTranslator.tentativeDiskEdits[raceTwoStepDiskCID] != "Fix Proxy Timeout" ||
+		p.titleTranslator.tentativeDiskEdits[manualRenameCID] != "My Custom English Name" {
+		got := map[string]string{}
+		for k, v := range p.titleTranslator.tentativeDiskEdits {
+			got[k] = v
+		}
+		p.titleTranslator.mu.Unlock()
+		t.Fatalf("unexpected tentativeDiskEdits before Jetbox catch-up: %+v", got)
+	}
+	p.titleTranslator.mu.Unlock()
+
+	// Step 3: Verify empty/placeholder Jetbox frames and list-enrichment s["summary"] backfill
+	// NEVER clear manualRenameCID's tentative protection.
+	p.applyReactiveSummaryUpdates(41234, "tok", map[string]json.RawMessage{
+		manualRenameCID: json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_IDLE","summary":"","createdTime":%q,"lastModifiedTime":%q}`, futureStr, futureStr)),
+	}, false)
+	p.applyReactiveSummaryUpdates(41234, "tok", map[string]json.RawMessage{
+		manualRenameCID: json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_IDLE","summary":"New Chat","createdTime":%q,"lastModifiedTime":%q}`, futureStr, futureStr)),
+	}, false)
+	// Simulate proxy_rpc_trajectories.go overwriting s["summary"] with disk title while passing
+	// authentic upstream summary in rawTitlesForTranslate.
+	p.maybeAutoTranslateSummaries(map[string]map[string]interface{}{
+		manualRenameCID: {
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"summary":          "My Custom English Name",
+			"annotations":      map[string]interface{}{"title": "My Custom English Name"},
+			"createdTime":      futureStr,
+			"lastModifiedTime": futureStr,
+		},
+	}, map[string]rawSummaryTitles{
+		manualRenameCID: {
+			annTitle:     "My Custom English Name",
+			summaryTitle: "Auto Generated Summary",
+		},
+	})
+
+	// Step 4: Jetbox delivers matching upstream summaries for raceShortPromptCID & raceTwoStepDiskCID.
+	// Both must self-heal immediately and auto-translate.
+	p.applyReactiveSummaryUpdates(41234, "tok", map[string]json.RawMessage{
+		raceShortPromptCID: json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Proxy Routing Availability Check","annotations":{"title":"Proxy Routing Availability Check"},"createdTime":%q,"lastModifiedTime":%q}`, futureStr, futureStr)),
+		raceTwoStepDiskCID: json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Fix Proxy Timeout","annotations":{"title":"Fix Proxy Timeout"},"createdTime":%q,"lastModifiedTime":%q}`, futureStr, futureStr)),
+	}, false)
+
+	// Step 5: Verify watcher fallback path (maybeAutoTranslateWatcherSummaries) also self-heals.
+	p.MarkConversationTitleTentativeDiskEdit(watcherHealCID, "Build Release Pipeline")
+	p.maybeAutoTranslateWatcherSummaries(map[string]map[string]interface{}{
+		watcherHealCID: {
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"summary":          "Build Release Pipeline",
+			"annotations":      map[string]interface{}{"title": "Build Release Pipeline"},
+			"createdTime":      futureStr,
+			"lastModifiedTime": futureStr,
+		},
+		manualRenameCID: {
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"summary":          "Auto Generated Summary",
+			"createdTime":      futureStr,
+			"lastModifiedTime": futureStr,
+		},
+	}, nil, nil)
+
+	gotIDs := map[string]bool{}
+	deadline := time.After(3 * time.Second)
+	for len(gotIDs) < 3 {
+		select {
+		case cid := <-writeCh:
+			gotIDs[cid] = true
+		case <-deadline:
+			mu.Lock()
+			t.Fatalf("timed out waiting for self-healed auto-translations; written=%+v", written)
+			mu.Unlock()
+		}
+	}
+
+	// Step 6: Verify a genuine Desktop manual rename landing while an auto-translation LLM call is
+	// already in-flight aborts applyTranslatedTitle instead of overwriting the user's title.
+	p.applyReactiveSummaryUpdates(41234, "tok", map[string]json.RawMessage{
+		inFlightRenameCID: json.RawMessage(fmt.Sprintf(`{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Slow InFlight Auto Title","createdTime":%q,"lastModifiedTime":%q}`, futureStr, futureStr)),
+	}, false)
+	select {
+	case <-inFlightStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for in-flight LLM call on %s", inFlightRenameCID)
+	}
+	inFlightPath := filepath.Join(annDir, inFlightRenameCID+".pbtxt")
+	if err := os.WriteFile(inFlightPath, []byte("title:\"Renamed While Translating\" last_user_view_time:{seconds:1797838905 nanos:0}\n"), 0o600); err != nil {
+		t.Fatalf("write inflight rename pbtxt: %v", err)
+	}
+	time.Sleep(55 * time.Millisecond)
+	releaseOnce.Do(func() { close(releaseInFlight) })
+	time.Sleep(220 * time.Millisecond)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if written[raceShortPromptCID] != "代理路由可用性检查" {
+		t.Fatalf("expected %s self-healed and translated to %q, got %+v", raceShortPromptCID, "代理路由可用性检查", written)
+	}
+	if written[raceTwoStepDiskCID] != "修复代理超时" {
+		t.Fatalf("expected %s self-healed after two disk writes to %q, got %+v", raceTwoStepDiskCID, "修复代理超时", written)
+	}
+	if written[watcherHealCID] != "构建发布流水线" {
+		t.Fatalf("expected %s self-healed via watcher path to %q, got %+v", watcherHealCID, "构建发布流水线", written)
+	}
+	if _, overwritten := written[manualRenameCID]; overwritten {
+		t.Fatalf("expected manual Desktop rename %s NOT to be overwritten, got %+v", manualRenameCID, written)
+	}
+	if _, overwritten := written[inFlightRenameCID]; overwritten {
+		t.Fatalf("expected in-flight manual Desktop rename %s NOT to be overwritten, got %+v", inFlightRenameCID, written)
 	}
 }
 

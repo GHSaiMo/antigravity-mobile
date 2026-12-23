@@ -453,6 +453,24 @@ func extractRawSummaryTitle(raw json.RawMessage) string {
 	return s
 }
 
+// diskTitleMatchesUpstreamSummary reports whether a Desktop .pbtxt title positively
+// matches an upstream auto-generated summary (exact match, SanitizeTitle match, or
+// upstream auto-truncation prefix with "..." / "…"). Empty or untitled-placeholder
+// inputs never match.
+func diskTitleMatchesUpstreamSummary(diskTitle, upstreamSummary string) bool {
+	diskTitle = strings.TrimSpace(diskTitle)
+	upstreamSummary = strings.TrimSpace(upstreamSummary)
+	if diskTitle == "" || isUntitledPlaceholderTitle(diskTitle) {
+		return false
+	}
+	if upstreamSummary == "" || isUntitledPlaceholderTitle(upstreamSummary) {
+		return false
+	}
+	return diskTitle == upstreamSummary ||
+		diskTitle == SanitizeTitle(upstreamSummary) ||
+		isAutoTruncatedSummaryTitle(diskTitle, upstreamSummary)
+}
+
 // isDesktopDiskTitleUserEdit reports whether a title observed in Desktop's local
 // annotations/<cid>.pbtxt represents an actual manual user rename rather than
 // Antigravity auto-persisting its generated summary (or updating last_user_view_time
@@ -465,15 +483,10 @@ func isDesktopDiskTitleUserEdit(diskTitle, upstreamSummary string) bool {
 	if diskTitle == "" || isUntitledPlaceholderTitle(diskTitle) {
 		return false
 	}
-	if upstreamSummary == "" || isUntitledPlaceholderTitle(upstreamSummary) {
+	if upstreamSummary == "" || isPlaceholderOrRawPromptTitle(upstreamSummary) {
 		return false
 	}
-	if diskTitle == upstreamSummary ||
-		diskTitle == SanitizeTitle(upstreamSummary) ||
-		isAutoTruncatedSummaryTitle(diskTitle, upstreamSummary) {
-		return false
-	}
-	return true
+	return !diskTitleMatchesUpstreamSummary(diskTitle, upstreamSummary)
 }
 
 // StartDesktopFocusWatcher starts a lightweight poller monitoring annotations for desktop IDE tab switches.
@@ -575,8 +588,12 @@ func (p *Proxy) startDesktopFocusWatcherWithInterval(ctx context.Context, interv
 					titleChanged = trimmedTitle != prevTitle
 					patchedTitle = p.summariesHub.PatchEntryTitle(port, cid, trimmedTitle)
 					setCachedCascadeTitle(cid, trimmedTitle)
-					if !isFocusSuppressed && isDesktopDiskTitleUserEdit(trimmedTitle, upstreamSummary) {
-						p.MarkConversationTitleUserEdited(cid, trimmedTitle)
+					if !isFocusSuppressed {
+						if isDesktopDiskTitleUserEdit(trimmedTitle, upstreamSummary) {
+							p.MarkConversationTitleTentativeDiskEdit(cid, trimmedTitle)
+						} else if diskTitleMatchesUpstreamSummary(trimmedTitle, upstreamSummary) {
+							p.ReconcileConversationTitleTentativeDiskEdit(cid, upstreamSummary)
+						}
 					}
 				}
 				missingFromHub := p.summariesHub.IsLive() && len(p.summariesHub.LookupRaw(cid)) == 0
