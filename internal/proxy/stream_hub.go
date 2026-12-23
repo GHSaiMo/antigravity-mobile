@@ -372,7 +372,7 @@ func (s *cascadeStreamSlot) run() {
 			lastSummarySig, haveSummarySig = p.cascadeSummarySignature(cascadeID, port, token)
 		} else if recentlyMutated || voiceActiveOrPending {
 			maxAge = 250 * time.Millisecond
-		} else if lastDetails.Status != "" && lastDetails.Status != "CASCADE_RUN_STATUS_RUNNING" && len(lastDetails.QueuedMessages) == 0 {
+		} else if lastDetails.Status != "" && !isActiveInteractionRunStatus(lastDetails.Status) && lastDetails.PendingInteraction == nil && len(lastDetails.QueuedMessages) == 0 {
 			maxAge = 15 * time.Second
 			if sig, ok := p.cascadeSummarySignature(cascadeID, port, token); ok {
 				if haveSummarySig && sig != lastSummarySig {

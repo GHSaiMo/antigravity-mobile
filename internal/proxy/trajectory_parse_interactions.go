@@ -850,7 +850,7 @@ func resolveFinalStatus(status string, steps []TrajectoryStep, lastUserInputIdx 
 	}
 
 	finalStatus := status
-	if status == "CASCADE_RUN_STATUS_RUNNING" {
+	if isActiveInteractionRunStatus(status) {
 		if len(steps) > 0 && steps[len(steps)-1].Type == "CORTEX_STEP_TYPE_ERROR_MESSAGE" && latestTurnHasError {
 			finalStatus = "CASCADE_RUN_STATUS_ERROR"
 		}

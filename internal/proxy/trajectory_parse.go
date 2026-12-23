@@ -93,6 +93,13 @@ func (p *Proxy) ParseTrajectoryDetailsWithCache(rawResp *upstreamTrajectoryResp,
 	}
 	registerTrajectorySubagentLinks(rawResp.Trajectory.CascadeID, parentID, subagents, allMessages)
 	finalStatus, latestTurnErrorText := resolveFinalStatus(rawResp.Status, steps, lastUserInputIdx)
+	// Normalize active non-ERROR run statuses (e.g. BUSY / WAITING_FOR_USER / TASK_RUNNING)
+	// to RUNNING whenever a live PendingInteraction is attached so legacy mobile/web clients
+	// (such as iOS 1.3.8 and 1.3.9 Build 138, which gate pendingInteraction on status == RUNNING)
+	// still render and submit the confirmation card without requiring a client app upgrade.
+	if pendingInteraction != nil && finalStatus != "CASCADE_RUN_STATUS_ERROR" && isActiveInteractionRunStatus(finalStatus) {
+		finalStatus = "CASCADE_RUN_STATUS_RUNNING"
+	}
 	hasError := finalStatus == "CASCADE_RUN_STATUS_ERROR"
 	if hasError && isModelUnavailableErrorText(latestTurnErrorText) {
 		p.TriggerModelAndTierRecheck("trajectory_model_error")

@@ -580,6 +580,48 @@ func TestStreamFingerprints_DetectSameStepPermissionChanges(t *testing.T) {
 	}
 }
 
+func TestParseTrajectoryDetails_NormalizesActiveBusyStatusWhenPendingInteractionPresent(t *testing.T) {
+	p := &Proxy{}
+	for _, st := range []string{
+		"CASCADE_RUN_STATUS_BUSY",
+		"CASCADE_RUN_STATUS_WAITING_FOR_USER",
+		"CASCADE_RUN_STATUS_TASK_RUNNING",
+	} {
+		t.Run(st, func(t *testing.T) {
+			rawJSON := `{
+				"status": "` + st + `",
+				"trajectory": {
+					"cascadeId": "cid-busy-legacy",
+					"trajectoryId": "traj-busy-legacy",
+					"steps": [
+						{
+							"type": "CORTEX_STEP_TYPE_USER_INPUT",
+							"status": "CORTEX_STEP_STATUS_DONE",
+							"userInput": {"userResponse": "Run deploy check"}
+						},
+						{
+							"type": "CORTEX_STEP_TYPE_RUN_COMMAND",
+							"status": "CORTEX_STEP_STATUS_WAITING",
+							"requestedInteraction": {"runCommand": {"commandLine": "ls -la"}}
+						}
+					]
+				}
+			}`
+			var raw upstreamTrajectoryResp
+			if err := json.Unmarshal([]byte(rawJSON), &raw); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			details := p.ParseTrajectoryDetails(&raw)
+			if details.PendingInteraction == nil {
+				t.Fatalf("expected PendingInteraction for %s, got nil", st)
+			}
+			if details.Status != "CASCADE_RUN_STATUS_RUNNING" {
+				t.Fatalf("expected normalized Status CASCADE_RUN_STATUS_RUNNING for legacy client parity, got %q", details.Status)
+			}
+		})
+	}
+}
+
 func mustJSONQuote(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)

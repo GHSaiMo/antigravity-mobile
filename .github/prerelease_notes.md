@@ -17,6 +17,10 @@
 
 ### ✨ `v1.3.9-beta.7` 新增特性与重点修复
 
+- **修复子代理 / 浏览器权限确认卡与推送漏报，并补齐上游全部 18 种交互类型（Go 网关 / 通知 / Web）**：
+  - 将等待审批的子代理（含 Browser / `invoke_subagent` / Swarm）权限确认卡自动冒泡至父对话与后台 Watcher，修复父对话静默等待子代理时漏发审批推送与移动端不显示确认卡的问题，并透明兼容旧版移动端直接点击批准/拒绝；
+  - 补全 Antigravity 2.43.0 上游剩余 11 种 `RequestedInteraction`（含 `sendCommandInput`、`openBrowserUrl`、`browserAction`、`executeBrowserJavascript`、`deploy` 等），跳过空壳交互节点并让同步骤权限变更即时触发流指纹更新；
+  - 兼容上游 `CASCADE_RUN_STATUS_BUSY` / `WAITING_FOR_USER` 等运行态并在携带有效待确认交互时向旧版客户端归一化状态，避免未升级 App 的旧版 iOS 误清空确认卡。
 - **修复远程批准内置浏览器网页文件上传（`browser_upload`）权限后上游仍报无权限（Go 网关）**：
   - 修复 `HandleCascadeInteraction` 在批准 `permission` 交互时无条件回传 `editedTarget` 导致上游 Antigravity 拒绝（`browser file uploads do not support edited targets` / `BLOCKED / UPLOAD_PERMISSION_DENIED`）的问题，仅在显式编辑目标且上游允许时携带 `editedTarget`；
   - 完善 `PERMISSION_SCOPE_UNSPECIFIED`、`PERSIST_SUGGESTION_TYPE_BLOCKED` 与 `browser_upload:` / `browser_venue:` 作用域过滤与提交钳制，并修复审批预览折叠 `https://` 为 `https:/` 的路径显示问题。
@@ -44,7 +48,7 @@
 - **自建中继镜像 `mgy-relay`**：`ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.3.9-beta.7`（`linux/amd64` + `linux/arm64`）
 - **Android**：`1.3.9-beta.7`（`versionCode 107`）
 - **iOS / watchOS**：`1.3.9`（Build `137`，`MGYReleaseVersion = 1.3.9-beta.7`，最低支持 iOS 17.0 / watchOS 11.0）
-- **Web / PWA**：Service Worker `v239`
+- **Web / PWA**：Service Worker `v240`
 
 ---
 
@@ -58,6 +62,10 @@
 
 ### ✨ Highlights & Fixes New in `v1.3.9-beta.7`
 
+- **Bubble Waiting Subagent Permission Cards, Cover All 18 Upstream Interaction Types & Fix Legacy Client Compatibility (Go Gateway / Notifier / Web)**:
+  - Bubbles pending approval prompts from waiting subagents (Browser / `invoke_subagent` / Swarm) onto the parent conversation and background Watcher, fixing missing push notifications and hidden mobile confirmation cards while transparently routing approvals from older mobile clients;
+  - Adds support for all 11 remaining Antigravity 2.43.0 `RequestedInteraction` variants (`sendCommandInput`, `openBrowserUrl`, `browserAction`, `executeBrowserJavascript`, `deploy`, etc.), ignores empty `{}` shells, and hashes interaction contents into stream/delta fingerprints;
+  - Handles `CASCADE_RUN_STATUS_BUSY` / `WAITING_FOR_USER` and normalizes active interaction status on the gateway so older iOS clients (`1.3.8` / `1.3.9`) still display and submit approval cards without needing an app update.
 - **Fix Built-In Browser File Upload (`browser_upload`) Permission Approvals Rejected Upstream (Go Gateway)**:
   - Fixed `HandleCascadeInteraction` unconditionally sending `editedTarget` on `permission` approvals, which caused upstream Antigravity to reject built-in browser uploads with `browser file uploads do not support edited targets` (`BLOCKED / UPLOAD_PERMISSION_DENIED`); `editedTarget` is now forwarded only when explicitly edited and allowed by upstream.
   - Hardened scope filtering and submission clamping for `PERMISSION_SCOPE_UNSPECIFIED`, `PERSIST_SUGGESTION_TYPE_BLOCKED`, `browser_upload:`, and `browser_venue:` prompts, and prevented approval preview path cleaning from collapsing `https://` into `https:/`.
@@ -84,4 +92,4 @@
 - **Self-Hosted Relay Image**: `ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.3.9-beta.7` (`linux/amd64` + `linux/arm64`)
 - **Android**: `1.3.9-beta.7` (`versionCode 107`)
 - **iOS / watchOS**: `1.3.9` (Build `137`, `MGYReleaseVersion = 1.3.9-beta.7`, iOS 17.0+ / watchOS 11.0+)
-- **Web / PWA**: Service Worker `v239`
+- **Web / PWA**: Service Worker `v240`
