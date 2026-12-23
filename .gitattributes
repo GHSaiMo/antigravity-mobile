@@ -6,5 +6,10 @@
 # web/i18n_test.mjs, and scripts/sync-web-i18n-gz.py --check)
 web/i18n/*.json text eol=lf
 
+# Keep gateway i18n JSON catalogs LF-only so pre-compressed internal/i18n/catalogs/*.json.gz
+# stays byte-for-byte identical on Windows checkouts (core.autocrlf=true would otherwise break
+# internal/i18n/catalog_test.go and scripts/sync-gw-i18n-gz.py --check)
+internal/i18n/catalogs/*.json text eol=lf
+
 # Keep Go golden test fixtures LF-only on Windows checkouts
 internal/proxy/testdata/** text eol=lf
