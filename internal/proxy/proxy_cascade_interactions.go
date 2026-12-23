@@ -943,6 +943,7 @@ type InteractionSubmitRequest struct {
 	WriteInResponse   string             `json:"writeInResponse,omitempty"`
 	Skipped           bool               `json:"skipped"`
 	Target            string             `json:"target,omitempty"`
+	EditedTarget      *string            `json:"editedTarget,omitempty"`
 	QuestionResponses []QuestionResponse `json:"questionResponses,omitempty"`
 }
 
@@ -1022,13 +1023,13 @@ func (p *Proxy) HandleCascadeInteraction(w http.ResponseWriter, r *http.Request)
 	}
 
 	switch reqType {
-	case "permission":
+	case "permission", "workflow_approval":
 		allow := req.Allow
 		scope := req.Scope
 		denyReason := ""
 		if req.Skipped {
 			allow = false
-		} else if req.OptionID == "5" || !req.Allow {
+		} else if req.OptionID == "5" || req.OptionID == "deny" || req.OptionID == "deny_with_feedback" || !req.Allow {
 			allow = false
 			denyReason = req.WriteInResponse
 		} else {
@@ -1036,18 +1037,40 @@ func (p *Proxy) HandleCascadeInteraction(w http.ResponseWriter, r *http.Request)
 			if scope <= 0 {
 				scope = 1
 			}
+			// Upstream browser_upload custom permissions only accept one-time approval (scope=1),
+			// and browser_venue only accepts one-time (1) or conversation (2). Clamp stale/wider
+			// scopes defensively so upstream never rejects an otherwise valid approval.
+			if isBrowserUploadPermissionTarget(req.Target) && scope > 1 {
+				scope = 1
+			} else if isBrowserVenuePermissionTarget(req.Target) && scope > 2 {
+				scope = 2
+			}
 		}
-		interaction.Permission = map[string]interface{}{
-			"allow":               allow,
-			"scope":               scope,
-			"userDenyInstruction": denyReason,
-			"editedTarget":        req.Target,
+		permPayload := map[string]interface{}{
+			"allow": allow,
 		}
+		if allow {
+			permPayload["scope"] = scope
+			// In upstream exa.cortex_pb.PermissionInteraction, edited_target is proto3 optional.
+			// Setting "editedTarget" in JSON—even to the unchanged original target or ""—sets
+			// HasEditedTarget()=true and causes upstream uploadPermissionRequester/venuePermissionRequester
+			// to reject with "browser file uploads do not support edited targets".
+			// Only emit editedTarget when explicitly provided, non-empty, changed, and supported.
+			if req.EditedTarget != nil {
+				edited := strings.TrimSpace(*req.EditedTarget)
+				if edited != "" && edited != req.Target && !isEditedTargetDisallowedPermission(req.Target) {
+					permPayload["editedTarget"] = edited
+				}
+			}
+		} else if denyReason != "" {
+			permPayload["userDenyInstruction"] = denyReason
+		}
+		interaction.Permission = permPayload
 
 	case "file_permission":
 		allow := req.Allow
 		scope := req.Scope
-		if req.Skipped || req.OptionID == "5" || !req.Allow {
+		if req.Skipped || req.OptionID == "5" || req.OptionID == "deny" || req.OptionID == "deny_with_feedback" || !req.Allow {
 			allow = false
 			scope = 0
 		} else {
@@ -1151,11 +1174,20 @@ func (p *Proxy) HandleCascadeInteraction(w http.ResponseWriter, r *http.Request)
 		interaction.Elicitation = elicit
 
 	default:
-		interaction.Permission = map[string]interface{}{
-			"allow":               req.Allow && !req.Skipped,
-			"scope":               req.Scope,
-			"userDenyInstruction": req.WriteInResponse,
+		allow := req.Allow && !req.Skipped
+		permPayload := map[string]interface{}{
+			"allow": allow,
 		}
+		if allow {
+			scope := req.Scope
+			if scope <= 0 {
+				scope = 1
+			}
+			permPayload["scope"] = scope
+		} else if req.WriteInResponse != "" {
+			permPayload["userDenyInstruction"] = req.WriteInResponse
+		}
+		interaction.Permission = permPayload
 	}
 
 	rpcReq := rpcRequest{

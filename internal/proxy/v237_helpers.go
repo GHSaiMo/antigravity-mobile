@@ -216,27 +216,61 @@ func permissionPresetRank(mode string) int {
 	}
 }
 
+// isBrowserUploadPermissionTarget reports whether a custom permission target is an upstream
+// built-in browser file upload approval ("browser_upload:<origin>:<files>").
+// Upstream uploadPermissionRequester rejects any edited_target and any scope beyond ONCE (1).
+func isBrowserUploadPermissionTarget(target string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(target)), "browser_upload:")
+}
+
+// isBrowserVenuePermissionTarget reports whether a custom permission target is an upstream
+// browser venue approval ("browser_venue:<venue>").
+// Upstream venuePermissionRequester rejects any edited_target and only accepts ONCE (1) or CONVERSATION (2).
+func isBrowserVenuePermissionTarget(target string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(target)), "browser_venue:")
+}
+
+// isEditedTargetDisallowedPermission reports whether upstream explicitly rejects any
+// edited_target field on PermissionInteraction for this permission target.
+func isEditedTargetDisallowedPermission(target string) bool {
+	return isBrowserUploadPermissionTarget(target) || isBrowserVenuePermissionTarget(target)
+}
+
 // parsePermissionScopeFilter maps upstream PermissionScope enum names (e.g. PERMISSION_SCOPE_ONCE)
 // to Multigravity's integer scope levels (1=once, 2=conversation, 3=project/workspace, 4=global).
+// In upstream language_server (resolveApprovalScope), one-time approval (scope=1) is always
+// permitted when a non-empty filter restricts persistent scopes, and PERMISSION_SCOPE_UNSPECIFIED (0)
+// is emitted for non-persistable prompts such as browser_upload (allow one-time only).
 func parsePermissionScopeFilter(scopes []string) map[int]bool {
 	if len(scopes) == 0 {
 		return nil
 	}
-	allowed := make(map[int]bool, len(scopes))
+	allowed := make(map[int]bool, len(scopes)+1)
+	recognized := false
 	for _, raw := range scopes {
 		s := strings.ToUpper(strings.TrimSpace(raw))
 		switch {
+		case s == "0", strings.Contains(s, "UNSPECIFIED"):
+			allowed[1] = true
+			recognized = true
 		case s == "1", strings.Contains(s, "ONCE"), strings.Contains(s, "THIS_TIME"):
 			allowed[1] = true
+			recognized = true
 		case s == "2", strings.Contains(s, "CONVERSATION"), strings.Contains(s, "SESSION"), strings.Contains(s, "CASCADE"):
+			allowed[1] = true
 			allowed[2] = true
-		case s == "3", strings.Contains(s, "PROJECT"), strings.Contains(s, "WORKSPACE"):
+			recognized = true
+		case s == "3", s == "5", strings.Contains(s, "PROJECT"), strings.Contains(s, "WORKSPACE"):
+			allowed[1] = true
 			allowed[3] = true
+			recognized = true
 		case s == "4", strings.Contains(s, "GLOBAL"), strings.Contains(s, "ALWAYS"), strings.Contains(s, "USER"):
+			allowed[1] = true
 			allowed[4] = true
+			recognized = true
 		}
 	}
-	if len(allowed) == 0 {
+	if !recognized {
 		return nil
 	}
 	return allowed

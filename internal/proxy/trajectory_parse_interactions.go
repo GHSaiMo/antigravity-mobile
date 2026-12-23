@@ -167,6 +167,9 @@ func buildPendingInteraction(rawResp *upstreamTrajectoryResp, steps []Trajectory
 					MaxConcurrency:  concurrency,
 				}
 				applyPermissionOptions(pi)
+				if req.Permission != nil {
+					filterPermissionOptionsByScope(pi, req.Permission.ApprovalScopeFilter)
+				}
 			} else if req.Permission != nil {
 				pi.Type = "permission"
 				pi.Action = req.Permission.Resource.Action
@@ -209,8 +212,9 @@ func buildPendingInteraction(rawResp *upstreamTrajectoryResp, steps []Trajectory
 					}
 				}
 
+				persistBlocked := strings.EqualFold(strings.TrimSpace(req.Permission.PersistSuggestionType), "PERSIST_SUGGESTION_TYPE_BLOCKED")
 				actionLower := strings.ToLower(pi.Action)
-				isOutsideWriteAction := strings.Contains(actionLower, "write") || strings.Contains(actionLower, "edit") || strings.Contains(actionLower, "create")
+				isOutsideWriteAction := !persistBlocked && (strings.Contains(actionLower, "write") || strings.Contains(actionLower, "edit") || strings.Contains(actionLower, "create"))
 				if isOutsideWriteAction {
 					if dirScope := suggestedOutsideDirectoryScope(pi.Target, rawResp.Trajectory.WorkspaceUris, false); dirScope != "" {
 						pi.SuggestedDirectoryScope = dirScope
@@ -222,6 +226,11 @@ func buildPendingInteraction(rawResp *upstreamTrajectoryResp, steps []Trajectory
 					applyPermissionOptions(pi)
 				}
 				filterPermissionOptionsByScope(pi, req.Permission.ApprovalScopeFilter)
+				if persistBlocked || isBrowserUploadPermissionTarget(pi.Target) {
+					filterPermissionOptionsByScope(pi, []string{"PERMISSION_SCOPE_ONCE"})
+				} else if isBrowserVenuePermissionTarget(pi.Target) {
+					filterPermissionOptionsByScope(pi, []string{"PERMISSION_SCOPE_ONCE", "PERMISSION_SCOPE_CONVERSATION"})
+				}
 			} else if req.AskQuestion != nil && len(req.AskQuestion.Questions) > 0 {
 				pi.Type = "ask_question"
 				var questions []InteractionQuestion

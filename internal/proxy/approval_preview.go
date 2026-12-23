@@ -163,7 +163,14 @@ func buildApprovalPreview(pi *PendingInteraction, step TrajectoryStep, workspace
 	// 5. Classify file path sensitivity & workspace boundary.
 	if rawTargetPath != "" {
 		rawLower := strings.ToLower(strings.TrimSpace(rawTargetPath))
-		if !strings.HasPrefix(rawLower, "http://") && !strings.HasPrefix(rawLower, "https://") {
+		if strings.HasPrefix(rawLower, "browser_upload:") || strings.HasPrefix(rawLower, "browser_venue:") || strings.HasPrefix(rawLower, "browser_action:") {
+			// Do not pass custom browser permission targets through path.Clean/formatCompactPath
+			// (which collapses "https://" into "https:/" in DisplayPath), while still flagging
+			// obviously sensitive filenames if present.
+			if hasSensitivePath(rawTargetPath) {
+				addReason("sensitive_path", "high")
+			}
+		} else if !strings.HasPrefix(rawLower, "http://") && !strings.HasPrefix(rawLower, "https://") {
 			cleanPath := cleanFileURIOrPath(rawTargetPath)
 			preview.DisplayPath = formatCompactPath(cleanPath, wsPaths)
 			if hasSensitivePath(cleanPath) {
