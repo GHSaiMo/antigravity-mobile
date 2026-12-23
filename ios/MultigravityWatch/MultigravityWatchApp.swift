@@ -65,7 +65,7 @@ struct MultigravityWatchApp: App {
             .tint(MgyWatchColors.indigo)
             .preferredColorScheme(.dark)
             .onOpenURL { url in
-                handleDeepLink(url)
+                model.handleDeepLink(url)
             }
         }
     }
@@ -93,30 +93,6 @@ struct MultigravityWatchApp: App {
             WatchComplicationsPreviewView()
         default:
             WatchHomeView()
-        }
-    }
-
-    private func handleDeepLink(_ url: URL) {
-        guard let host = url.host?.lowercased() else { return }
-        if !model.isPairedOrDemo { return }
-        switch host {
-        case "quota":
-            model.navigationPath = [.quotaGateway]
-        case "voice":
-            model.navigationPath = [.voicePrompt]
-        case "pending":
-            if let pending = model.snapshot.conversations.first(where: \.hasPendingAction) {
-                model.navigationPath = [pending.isHighRisk ? .highRiskApproval(cascadeId: pending.id) : .standardApproval(cascadeId: pending.id)]
-            } else {
-                model.navigationPath = []
-            }
-        case "cascade":
-            let cid = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            if !cid.isEmpty {
-                model.navigationPath = [.sessionDetail(cascadeId: cid)]
-            }
-        default:
-            break
         }
     }
 }

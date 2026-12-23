@@ -33,6 +33,7 @@ enum WatchCompanionProtocolTests {
         testCanonicalCockpitQuotaParsingAndTightestComplication()
         testLegacySnapshotBackwardCompatibleDecode()
         testWatchLanguagePreferenceAndSyncResolution()
+        testWatchDeepLinkParsingForLiveActivityAndComplications()
         print("WatchCompanionProtocolTests passed")
     }
 
@@ -344,6 +345,9 @@ enum WatchCompanionProtocolTests {
         assertEqual(comp.bucket.intPercent, 4, "complication primary percent must be 4%")
         assertEqual(comp.secondaryWindowLabel, "5h", "secondary window label should be 5h")
         assertEqual(comp.secondaryPercent, 100, "secondary percent should be 100%")
+        assertTrue(comp.hasDualWindows, "both 5h and 7d buckets should enable dual-window complication display")
+        assertEqual(comp.bucket5h?.intPercent, 100, "bucket5h should expose 100%")
+        assertEqual(comp.bucket7d?.intPercent, 4, "bucket7d should expose 4%")
 
         // Verify Free account snapshot without 5h shows 7d cleanly.
         let freeSnap = WatchDashboardSnapshot(
@@ -367,6 +371,9 @@ enum WatchCompanionProtocolTests {
         assertEqual(freeSnap.complicationPrimaryQuota?.windowLabel, "7d", "Free account complication must use 7d")
         assertEqual(freeSnap.complicationPrimaryQuota?.bucket.intPercent, 42, "Free account complication percent must be 42%")
         assertEqual(freeSnap.complicationPrimaryQuota?.secondaryWindowLabel, nil, "Free account should have no 5h secondary")
+        assertFalse(freeSnap.complicationPrimaryQuota?.hasDualWindows ?? true, "Free account without 5h must stay single-window")
+        assertEqual(freeSnap.complicationPrimaryQuota?.bucket5h, nil, "Free account bucket5h should be nil")
+        assertEqual(freeSnap.complicationPrimaryQuota?.bucket7d?.intPercent, 42, "Free account bucket7d should be 42%")
     }
 
     static func testLegacySnapshotBackwardCompatibleDecode() {
@@ -418,5 +425,48 @@ enum WatchCompanionProtocolTests {
         assertEqual(WatchL10n.localizedResetText("3d 12h", code: "en"), "3d 12h", "English duration should stay 3d 12h")
         assertTrue(WatchL10n.isStatusKeywordReset("已就绪"), "已就绪 should be recognized as status keyword")
         assertFalse(WatchL10n.isStatusKeywordReset("3d 12h"), "3d 12h is a countdown, not a status keyword")
+    }
+
+    static func testWatchDeepLinkParsingForLiveActivityAndComplications() {
+        // iOS AgentActivityView widgetURL format (mirrored to Apple Watch Smart Stack)
+        let laURL = URL(string: "antigravity://cascade/conv-abc-123?gw=gw_9f8e7d6c")!
+        assertEqual(
+            WatchDeepLinkParser.parse(laURL),
+            .cascade(cascadeId: "conv-abc-123", gatewayId: "gw_9f8e7d6c"),
+            "Live Activity antigravity:// cascade deep link must extract cascadeId and gw"
+        )
+
+        let laNoGw = URL(string: "antigravity://cascade/conv-xyz-456")!
+        assertEqual(
+            WatchDeepLinkParser.parse(laNoGw),
+            .cascade(cascadeId: "conv-xyz-456", gatewayId: nil),
+            "Live Activity deep link without gw query must extract cascadeId with nil gatewayId"
+        )
+
+        assertEqual(
+            WatchDeepLinkParser.parse(URL(string: "multigravity-watch://quota")!),
+            .quota,
+            "quota complication URL should map to .quota"
+        )
+        assertEqual(
+            WatchDeepLinkParser.parse(URL(string: "multigravity-watch://pending")!),
+            .pending,
+            "pending complication URL should map to .pending"
+        )
+        assertEqual(
+            WatchDeepLinkParser.parse(URL(string: "multigravity-watch://home")!),
+            .home,
+            "launcher complication URL should map to .home"
+        )
+        assertEqual(
+            WatchDeepLinkParser.parse(URL(string: "multigravity://cascade/c-1?gatewayId=gw_2")!),
+            .cascade(cascadeId: "c-1", gatewayId: "gw_2"),
+            "multigravity:// scheme with gatewayId query should also parse"
+        )
+        assertEqual(
+            WatchDeepLinkParser.parse(URL(string: "https://example.com/cascade/c-1")!),
+            nil,
+            "unrelated web URLs must be rejected"
+        )
     }
 }

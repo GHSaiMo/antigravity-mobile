@@ -10,6 +10,12 @@ public final class WatchAppDelegate: NSObject, WKApplicationDelegate {
         WatchPushManager.shared.configure()
     }
 
+    public func handle(_ userActivity: NSUserActivity) {
+        Task { @MainActor in
+            WatchAppModel.shared.handleUserActivity(userActivity)
+        }
+    }
+
     public func didRegisterForRemoteNotifications(withDeviceToken deviceToken: Data) {
         let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
         Task { @MainActor in

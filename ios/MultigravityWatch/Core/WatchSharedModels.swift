@@ -762,6 +762,84 @@ nonisolated public struct WatchComplicationQuotaDisplay: Equatable, Sendable {
     public let bucket: WatchQuotaBucket
     public let secondaryWindowLabel: String?
     public let secondaryPercent: Int?
+    public let secondaryBucket: WatchQuotaBucket?
+
+    public init(
+        providerName: String,
+        windowLabel: String,
+        bucket: WatchQuotaBucket,
+        secondaryWindowLabel: String? = nil,
+        secondaryPercent: Int? = nil,
+        secondaryBucket: WatchQuotaBucket? = nil
+    ) {
+        self.providerName = providerName
+        self.windowLabel = windowLabel
+        self.bucket = bucket
+        self.secondaryWindowLabel = secondaryWindowLabel
+        self.secondaryPercent = secondaryPercent ?? secondaryBucket?.intPercent
+        self.secondaryBucket = secondaryBucket
+    }
+
+    public var bucket5h: WatchQuotaBucket? {
+        if windowLabel == "5h" { return bucket }
+        if secondaryWindowLabel == "5h" { return secondaryBucket }
+        return nil
+    }
+
+    public var bucket7d: WatchQuotaBucket? {
+        if windowLabel == "7d" { return bucket }
+        if secondaryWindowLabel == "7d" { return secondaryBucket }
+        return nil
+    }
+
+    public var hasDualWindows: Bool {
+        secondaryWindowLabel != nil && secondaryBucket != nil
+    }
+}
+
+nonisolated public enum WatchDeepLinkTarget: Equatable, Sendable {
+    case home
+    case quota
+    case voice
+    case pending
+    case cascade(cascadeId: String, gatewayId: String?)
+}
+
+nonisolated public enum WatchDeepLinkParser {
+    public static func parse(_ url: URL) -> WatchDeepLinkTarget? {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        let scheme = (components.scheme ?? "").lowercased()
+        guard scheme == "multigravity-watch" || scheme == "antigravity" || scheme == "multigravity" || scheme == "agy" else {
+            return nil
+        }
+        let host = (components.host ?? "").lowercased()
+        let pathSegments = url.pathComponents.filter { $0 != "/" && !$0.isEmpty }
+        let queryGw = components.queryItems?
+            .first(where: { $0.name == "gw" || $0.name == "gatewayId" || $0.name == "gateway_id" })?
+            .value?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedGw = (queryGw?.isEmpty == false) ? queryGw : nil
+
+        switch host {
+        case "home":
+            return .home
+        case "quota":
+            return .quota
+        case "voice":
+            return .voice
+        case "pending":
+            return .pending
+        case "cascade":
+            let cid = (pathSegments.first ?? components.queryItems?.first(where: { $0.name == "id" || $0.name == "cascadeId" })?.value ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cid.isEmpty else { return .home }
+            return .cascade(cascadeId: cid, gatewayId: normalizedGw)
+        default:
+            return nil
+        }
+    }
 }
 
 nonisolated public struct WatchDashboardSnapshot: Codable, Equatable, Sendable {
@@ -885,7 +963,8 @@ nonisolated public struct WatchDashboardSnapshot: Codable, Equatable, Sendable {
                     windowLabel: "7d",
                     bucket: g7,
                     secondaryWindowLabel: "5h",
-                    secondaryPercent: g5.intPercent
+                    secondaryPercent: g5.intPercent,
+                    secondaryBucket: g5
                 )
             }
             return WatchComplicationQuotaDisplay(
@@ -893,26 +972,27 @@ nonisolated public struct WatchDashboardSnapshot: Codable, Equatable, Sendable {
                 windowLabel: "5h",
                 bucket: g5,
                 secondaryWindowLabel: "7d",
-                secondaryPercent: g7.intPercent
+                secondaryPercent: g7.intPercent,
+                secondaryBucket: g7
             )
         }
         if let g7 = resolvedGeminiWeekly {
-            return WatchComplicationQuotaDisplay(providerName: "Gemini", windowLabel: "7d", bucket: g7, secondaryWindowLabel: nil, secondaryPercent: nil)
+            return WatchComplicationQuotaDisplay(providerName: "Gemini", windowLabel: "7d", bucket: g7, secondaryWindowLabel: nil, secondaryPercent: nil, secondaryBucket: nil)
         }
         if let g5 = resolvedGemini5h {
-            return WatchComplicationQuotaDisplay(providerName: "Gemini", windowLabel: "5h", bucket: g5, secondaryWindowLabel: nil, secondaryPercent: nil)
+            return WatchComplicationQuotaDisplay(providerName: "Gemini", windowLabel: "5h", bucket: g5, secondaryWindowLabel: nil, secondaryPercent: nil, secondaryBucket: nil)
         }
         if let c5 = resolvedClaude5h, let c7 = resolvedClaudeWeekly {
             if c7.remainingPercent < c5.remainingPercent {
-                return WatchComplicationQuotaDisplay(providerName: "Claude", windowLabel: "7d", bucket: c7, secondaryWindowLabel: "5h", secondaryPercent: c5.intPercent)
+                return WatchComplicationQuotaDisplay(providerName: "Claude", windowLabel: "7d", bucket: c7, secondaryWindowLabel: "5h", secondaryPercent: c5.intPercent, secondaryBucket: c5)
             }
-            return WatchComplicationQuotaDisplay(providerName: "Claude", windowLabel: "5h", bucket: c5, secondaryWindowLabel: "7d", secondaryPercent: c7.intPercent)
+            return WatchComplicationQuotaDisplay(providerName: "Claude", windowLabel: "5h", bucket: c5, secondaryWindowLabel: "7d", secondaryPercent: c7.intPercent, secondaryBucket: c7)
         }
         if let c7 = resolvedClaudeWeekly {
-            return WatchComplicationQuotaDisplay(providerName: "Claude", windowLabel: "7d", bucket: c7, secondaryWindowLabel: nil, secondaryPercent: nil)
+            return WatchComplicationQuotaDisplay(providerName: "Claude", windowLabel: "7d", bucket: c7, secondaryWindowLabel: nil, secondaryPercent: nil, secondaryBucket: nil)
         }
         if let c5 = resolvedClaude5h {
-            return WatchComplicationQuotaDisplay(providerName: "Claude", windowLabel: "5h", bucket: c5, secondaryWindowLabel: nil, secondaryPercent: nil)
+            return WatchComplicationQuotaDisplay(providerName: "Claude", windowLabel: "5h", bucket: c5, secondaryWindowLabel: nil, secondaryPercent: nil, secondaryBucket: nil)
         }
         return nil
     }

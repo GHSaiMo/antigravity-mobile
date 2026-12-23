@@ -26,6 +26,8 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>multigravity-watch</string>
+				<string>antigravity</string>
+				<string>multigravity</string>
 			</array>
 		</dict>
 	</array>
@@ -54,5 +56,9 @@
 	<string>$(APP_BUNDLE_ID_BASE)</string>
 	<key>WKRunsIndependentlyOfCompanionApp</key>
 	<true/>
+	<key>WKSupportsLiveActivityLaunchAttributeTypes</key>
+	<array>
+		<string>AgentActivityAttributes</string>
+	</array>
 </dict>
 </plist>

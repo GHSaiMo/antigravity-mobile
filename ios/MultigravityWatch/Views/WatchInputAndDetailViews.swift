@@ -913,9 +913,10 @@ struct WatchSessionDetailView: View {
 
     @State private var model = WatchAppModel.shared
     @State private var detail: WatchConversationDetail?
+    @State private var isLoading = false
 
     private var resolvedDetail: WatchConversationDetail {
-        detail ?? model.detailsByCascade[cascadeId] ?? WatchDemoData.detail(for: cascadeId)
+        detail ?? model.placeholderDetail(for: cascadeId)
     }
 
     private var statusBadge: (text: String, color: Color) {
@@ -958,15 +959,66 @@ struct WatchSessionDetailView: View {
                     }
                     .padding(.horizontal, 2)
 
-                    VStack(alignment: .leading, spacing: 6.5) {
-                        ForEach(resolvedDetail.recentSteps.prefix(4)) { step in
-                            HStack(spacing: 6) {
-                                stepIcon(for: step.kind)
-                                Text(step.text)
-                                    .font(.system(size: 11.5, weight: step.kind == "running" ? .semibold : .medium, design: step.kind == "running" ? .monospaced : .default))
-                                    .foregroundStyle(step.kind == "queued" ? MgyWatchColors.muted : Color.white.opacity(0.92))
+                    if let pending = resolvedDetail.pendingInteraction, model.forcedScreenArg == nil {
+                        Button {
+                            let route: WatchRoute = pending.isHighRisk
+                                ? .highRiskApproval(cascadeId: cascadeId)
+                                : .standardApproval(cascadeId: cascadeId)
+                            model.navigationPath.append(route)
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(MgyWatchColors.orange)
+                                Text(pending.isHighRisk ? WatchL10n.tr("待审批 · 高危") : WatchL10n.tr("待审批"))
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .foregroundStyle(MgyWatchColors.orange)
                                     .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
+                                Spacer(minLength: 2)
+                                Image(systemName: "chevron.right")
+                                    .flipsForRightToLeftLayoutDirection(true)
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(MgyWatchColors.orange)
+                            }
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 7)
+                            .background(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(MgyWatchColors.orange.opacity(0.14))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .strokeBorder(MgyWatchColors.orange.opacity(0.52), lineWidth: 0.9)
+                                    )
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    VStack(alignment: .leading, spacing: 6.5) {
+                        if resolvedDetail.recentSteps.isEmpty {
+                            HStack(spacing: 6) {
+                                if isLoading {
+                                    ProgressView()
+                                        .tint(MgyWatchColors.indigoBright)
+                                        .scaleEffect(0.72)
+                                }
+                                Text(resolvedDetail.latestAgentText.isEmpty ? WatchL10n.tr("运行中...") : resolvedDetail.latestAgentText)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(MgyWatchColors.muted)
+                                    .lineLimit(2)
                                 Spacer(minLength: 0)
+                            }
+                        } else {
+                            ForEach(resolvedDetail.recentSteps.prefix(4)) { step in
+                                HStack(spacing: 6) {
+                                    stepIcon(for: step.kind)
+                                    Text(step.text)
+                                        .font(.system(size: 11.5, weight: step.kind == "running" ? .semibold : .medium, design: step.kind == "running" ? .monospaced : .default))
+                                        .foregroundStyle(step.kind == "queued" ? MgyWatchColors.muted : Color.white.opacity(0.92))
+                                        .lineLimit(1)
+                                    Spacer(minLength: 0)
+                                }
                             }
                         }
                     }
@@ -1032,12 +1084,16 @@ struct WatchSessionDetailView: View {
                 .padding(.bottom, 6)
             }
             .refreshable {
+                isLoading = true
                 detail = await model.loadDetail(cascadeId: cascadeId)
+                isLoading = false
             }
         }
-        .task {
+        .task(id: cascadeId) {
             if model.forcedScreenArg == nil {
+                isLoading = true
                 detail = await model.loadDetail(cascadeId: cascadeId)
+                isLoading = false
             }
         }
     }
@@ -1081,7 +1137,8 @@ struct WatchComplicationsPreviewView: View {
                 windowLabel: "5h",
                 bucket: model.snapshot.geminiShort,
                 secondaryWindowLabel: "7d",
-                secondaryPercent: model.snapshot.geminiWeeklyPercent
+                secondaryPercent: model.snapshot.geminiWeeklyPercent,
+                secondaryBucket: WatchQuotaBucket(remainingPercent: Double(model.snapshot.geminiWeeklyPercent), resetText: "--", pacePosition: nil)
             )
     }
 
@@ -1112,54 +1169,70 @@ struct WatchComplicationsPreviewView: View {
                     }
                     .padding(.horizontal, 2)
 
-                    // Rectangular Modular Complication Preview
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 5) {
-                            MgyWatchLogo(width: 17, height: 11.5)
-                            Text("\(primaryQuota.providerName) · \(primaryQuota.windowLabel)")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(.white)
-                            Spacer()
-                            Text(WatchL10n.formatPercent(primaryQuota.bucket.remainingPercent, code: model.effectiveLanguageCode))
-                                .font(.system(size: 12, weight: .bold, design: .rounded))
-                                .foregroundStyle(MgyWatchColors.quotaTint(percent: primaryQuota.bucket.remainingPercent))
-                        }
-
-                        WatchPaceProgressBar(
-                            progress: primaryQuota.bucket.remainingPercent / 100.0,
-                            pacePosition: primaryQuota.bucket.pacePosition,
-                            tint: MgyWatchColors.quotaTint(percent: primaryQuota.bucket.remainingPercent)
-                        )
-
-                        HStack(spacing: 4) {
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(MgyWatchColors.green)
-                                    .frame(width: 5.5, height: 5.5)
-                                Text(WatchL10n.trFormat("%lld 运行中", Int64(runningCount)))
-                                    .font(.system(size: 10.5, weight: .semibold))
-                                    .foregroundStyle(Color.white.opacity(0.84))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.75)
+                    // Rectangular Modular Complication Preview (matches WatchQuotaComplicationView dual-bar layout)
+                    VStack(alignment: .leading, spacing: 4.5) {
+                        if let b5 = primaryQuota.bucket5h, let b7 = primaryQuota.bucket7d {
+                            HStack(spacing: 5) {
+                                MgyWatchLogo(width: 15, height: 10)
+                                Text(primaryQuota.providerName)
+                                    .font(.system(size: 11.5, weight: .bold))
+                                    .foregroundStyle(.white)
+                                Spacer(minLength: 2)
+                                if pendingCount > 0 {
+                                    Text(WatchL10n.trFormat("%lld 待审批", Int64(pendingCount)))
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundStyle(MgyWatchColors.orange)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
+                                } else {
+                                    HStack(spacing: 3.5) {
+                                        Circle()
+                                            .fill(runningCount > 0 ? MgyWatchColors.green : MgyWatchColors.muted)
+                                            .frame(width: 5, height: 5)
+                                        Text(WatchL10n.trFormat("%lld 运行中", Int64(runningCount)))
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(Color.white.opacity(0.84))
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.75)
+                                    }
+                                }
                             }
-                            Spacer(minLength: 2)
-                            if pendingCount > 0 {
+
+                            previewCompactQuotaRow(label: "5h", bucket: b5, isPrimary: primaryQuota.windowLabel == "5h")
+                            previewCompactQuotaRow(label: "7d", bucket: b7, isPrimary: primaryQuota.windowLabel == "7d")
+                        } else {
+                            HStack(spacing: 5) {
+                                MgyWatchLogo(width: 17, height: 11.5)
+                                Text("\(primaryQuota.providerName) · \(primaryQuota.windowLabel)")
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundStyle(.white)
+                                Spacer()
+                                Text(WatchL10n.formatPercent(primaryQuota.bucket.remainingPercent, code: model.effectiveLanguageCode))
+                                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                                    .foregroundStyle(MgyWatchColors.quotaTint(percent: primaryQuota.bucket.remainingPercent))
+                            }
+
+                            WatchPaceProgressBar(
+                                progress: primaryQuota.bucket.remainingPercent / 100.0,
+                                pacePosition: primaryQuota.bucket.pacePosition,
+                                tint: MgyWatchColors.quotaTint(percent: primaryQuota.bucket.remainingPercent)
+                            )
+
+                            HStack(spacing: 4) {
+                                HStack(spacing: 4) {
+                                    Circle()
+                                        .fill(MgyWatchColors.green)
+                                        .frame(width: 5.5, height: 5.5)
+                                    Text(WatchL10n.trFormat("%lld 运行中", Int64(runningCount)))
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .foregroundStyle(Color.white.opacity(0.84))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
+                                }
+                                Spacer(minLength: 2)
                                 Text(WatchL10n.trFormat("%lld 待审批", Int64(pendingCount)))
                                     .font(.system(size: 10.5, weight: .bold))
-                                    .foregroundStyle(MgyWatchColors.orange)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.75)
-                            } else if let secWindow = primaryQuota.secondaryWindowLabel,
-                                      let secPct = primaryQuota.secondaryPercent {
-                                Text("\(secWindow) \(WatchL10n.formatPercentInt(secPct, code: model.effectiveLanguageCode))")
-                                    .font(.system(size: 10.5, weight: .medium))
-                                    .foregroundStyle(MgyWatchColors.muted)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.75)
-                            } else {
-                                Text(WatchL10n.trFormat("%lld 待审批", Int64(pendingCount)))
-                                    .font(.system(size: 10.5, weight: .bold))
-                                    .foregroundStyle(MgyWatchColors.muted)
+                                    .foregroundStyle(pendingCount > 0 ? MgyWatchColors.orange : MgyWatchColors.muted)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.75)
                             }
@@ -1178,24 +1251,50 @@ struct WatchComplicationsPreviewView: View {
 
                     // Circular Complications Trio
                     HStack(spacing: 8) {
-                        // 1. Circular Quota Ring
+                        // 1. Circular Quota Ring (dual 5h/7d when both windows exist)
                         ZStack {
                             Circle()
-                                .stroke(Color.white.opacity(0.14), lineWidth: 4.5)
+                                .stroke(Color.white.opacity(0.14), lineWidth: 3.5)
                             Circle()
-                                .trim(from: 0, to: primaryQuota.bucket.remainingPercent / 100.0)
+                                .trim(from: 0, to: max(0.03, primaryQuota.bucket.remainingPercent / 100.0))
                                 .stroke(
                                     MgyWatchColors.quotaTint(percent: primaryQuota.bucket.remainingPercent),
-                                    style: StrokeStyle(lineWidth: 4.5, lineCap: .round)
+                                    style: StrokeStyle(lineWidth: 3.5, lineCap: .round)
                                 )
                                 .rotationEffect(.degrees(-90))
-                            VStack(spacing: 0) {
-                                Text("\(primaryQuota.bucket.intPercent)")
-                                    .font(.system(size: 13.5, weight: .bold, design: .rounded))
-                                    .foregroundStyle(.white)
-                                Text(primaryQuota.windowLabel)
-                                    .font(.system(size: 9.5, weight: .semibold))
-                                    .foregroundStyle(MgyWatchColors.muted)
+                            if let b5 = primaryQuota.bucket5h, let b7 = primaryQuota.bucket7d {
+                                VStack(spacing: -0.5) {
+                                    HStack(spacing: 2) {
+                                        Text("5h")
+                                            .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                                            .foregroundStyle(MgyWatchColors.muted)
+                                        Text("\(b5.intPercent)")
+                                            .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                                            .monospacedDigit()
+                                            .foregroundStyle(MgyWatchColors.quotaTint(percent: b5.remainingPercent))
+                                    }
+                                    HStack(spacing: 2) {
+                                        Text("7d")
+                                            .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                                            .foregroundStyle(MgyWatchColors.muted)
+                                        Text("\(b7.intPercent)")
+                                            .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                                            .monospacedDigit()
+                                            .foregroundStyle(MgyWatchColors.quotaTint(percent: b7.remainingPercent))
+                                    }
+                                }
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.68)
+                                .padding(.horizontal, 4)
+                            } else {
+                                VStack(spacing: 0) {
+                                    Text("\(primaryQuota.bucket.intPercent)")
+                                        .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                                        .foregroundStyle(.white)
+                                    Text(primaryQuota.windowLabel)
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .foregroundStyle(MgyWatchColors.muted)
+                                }
                             }
                         }
                         .frame(width: 48, height: 48)
@@ -1236,6 +1335,31 @@ struct WatchComplicationsPreviewView: View {
                 .padding(.horizontal, 8)
                 .padding(.bottom, 6)
             }
+        }
+    }
+
+    private func previewCompactQuotaRow(label: String, bucket: WatchQuotaBucket, isPrimary: Bool) -> some View {
+        let tint = MgyWatchColors.quotaTint(percent: bucket.remainingPercent)
+        return HStack(spacing: 5) {
+            Text(label)
+                .font(.system(size: 10, weight: isPrimary ? .bold : .semibold, design: .monospaced))
+                .foregroundStyle(isPrimary ? .white : MgyWatchColors.muted)
+                .frame(width: 16, alignment: .leading)
+                .lineLimit(1)
+
+            WatchPaceProgressBar(
+                progress: bucket.remainingPercent / 100.0,
+                pacePosition: bucket.pacePosition,
+                tint: tint
+            )
+
+            Text(WatchL10n.formatPercent(bucket.remainingPercent, code: model.effectiveLanguageCode))
+                .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(tint)
+                .frame(width: 33, alignment: .trailing)
+                .lineLimit(1)
+                .minimumScaleFactor(0.76)
         }
     }
 }
