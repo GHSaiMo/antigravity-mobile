@@ -40,12 +40,12 @@ struct WatchPairingView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 7) {
-                    WatchTopHeader(title: String(localized: "独立配对"), showLogo: true)
+                    WatchTopHeader(title: WatchL10n.tr("独立配对"), showLogo: true)
 
                     VStack(alignment: .leading, spacing: 6) {
-                        pairStepRow(done: step1Done, active: !step1Done, text: String(localized: "iPhone 扫描桌面二维码"))
-                        pairStepRow(done: step2Done, active: step1Done && !step2Done, text: String(localized: "加密转交配对票据"))
-                        pairStepRow(done: step3Done, active: step3Active, text: String(localized: "手表独立 P-256 握手"))
+                        pairStepRow(done: step1Done, active: !step1Done, text: WatchL10n.tr("iPhone 扫描桌面二维码"))
+                        pairStepRow(done: step2Done, active: step1Done && !step2Done, text: WatchL10n.tr("加密转交配对票据"))
+                        pairStepRow(done: step3Done, active: step3Active, text: WatchL10n.tr("手表独立 P-256 握手"))
                     }
                     .padding(.horizontal, 9)
                     .padding(.vertical, 8)
@@ -69,7 +69,7 @@ struct WatchPairingView: View {
                             Image(systemName: "lock.shield.fill")
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(MgyWatchColors.indigoBright)
-                            Text("iPhone 配对后自动直连 · 亦可扫码独立配对")
+                            Text(WatchL10n.tr("iPhone 配对后自动直连 · 亦可扫码独立配对"))
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(MgyWatchColors.muted)
                                 .lineLimit(2)
@@ -86,7 +86,7 @@ struct WatchPairingView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "checkmark.shield.fill")
                                 .font(.system(size: 12, weight: .bold))
-                            Text(model.forcedScreenArg == "01_pairing" ? String(localized: "直连主机") : String(localized: "直连主机 · 演示体验"))
+                            Text(model.forcedScreenArg == "01_pairing" ? WatchL10n.tr("直连主机") : WatchL10n.tr("直连主机 · 演示体验"))
                                 .font(.system(size: 13, weight: .bold))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)

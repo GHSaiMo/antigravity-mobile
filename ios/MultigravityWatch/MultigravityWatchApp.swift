@@ -31,11 +31,16 @@ struct MultigravityWatchApp: App {
                                     WatchSessionDetailView(cascadeId: cid)
                                 case .complicationsPreview:
                                     WatchComplicationsPreviewView()
+                                case .languageSettings:
+                                    WatchLanguageSettingsView()
                                 }
                             }
                     }
                 }
             }
+            .id(model.effectiveLanguageCode)
+            .environment(\.locale, model.effectiveLocale)
+            .environment(\.layoutDirection, model.isRTL ? .rightToLeft : .leftToRight)
             .overlay(alignment: .bottom) {
                 if let feedback = model.actionFeedback {
                     Text(feedback)
@@ -79,7 +84,7 @@ struct MultigravityWatchApp: App {
         case "05_quick_reply":
             WatchQuickReplyView(cascadeId: "demo-done-1")
         case "06_voice_prompt":
-            WatchVoicePromptView(initialDraft: String(localized: "帮我检查最近 5 个提交有没有改动 E2EE 握手逻辑"))
+            WatchVoicePromptView(initialDraft: WatchL10n.tr("帮我检查最近 5 个提交有没有改动 E2EE 握手逻辑"))
         case "07_quota_gateway":
             WatchQuotaGatewayView()
         case "08_session_detail":

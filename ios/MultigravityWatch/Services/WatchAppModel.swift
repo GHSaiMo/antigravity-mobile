@@ -2,6 +2,7 @@ import Foundation
 import Network
 import Observation
 import WatchKit
+import WidgetKit
 
 public enum WatchRoute: Hashable {
     case standardApproval(cascadeId: String)
@@ -11,6 +12,7 @@ public enum WatchRoute: Hashable {
     case quotaGateway
     case sessionDetail(cascadeId: String)
     case complicationsPreview
+    case languageSettings
 }
 
 public enum WatchPairingProgress: Equatable {
@@ -36,11 +38,33 @@ public final class WatchAppModel {
     public var snapshot: WatchDashboardSnapshot = .demoPlaceholder()
     public var detailsByCascade: [String: WatchConversationDetail] = [:]
     public var workspaces: [WatchWorkspaceItem] = WatchDemoData.workspaces
-    public var connectionLabel: String = String(localized: "5G 直连")
+    public var connectionLabel: String = WatchL10n.tr("5G 直连")
     public var activeTransportIsCompanion: Bool = false
     public var isRefreshing: Bool = false
     public var actionFeedback: String? = nil
     public var navigationPath: [WatchRoute] = []
+    public var languagePreference: String = WatchL10n.followPhonePreference
+    public var syncedPhoneLanguage: String? = nil
+
+    public var effectiveLanguageCode: String {
+        WatchL10n.effectiveLanguageCode(
+            preference: languagePreference,
+            syncedPhoneLanguage: syncedPhoneLanguage
+        )
+    }
+
+    public var effectiveLocale: Locale {
+        WatchL10n.locale(for: effectiveLanguageCode)
+    }
+
+    public var isRTL: Bool {
+        WatchL10n.isRTL(code: effectiveLanguageCode)
+    }
+
+    private enum NetworkPathKind {
+        case offline, cellular, wifi, other
+    }
+    private var lastNetworkKind: NetworkPathKind = .cellular
 
     /// Optional deterministic screen override for simulator UI verification (`-screen <name>`).
     public var forcedScreenArg: String? = nil
@@ -102,6 +126,10 @@ public final class WatchAppModel {
         self.companionState = WatchSharedStore.shared.loadCompanionState()
         self.standalonePushEnabled = WatchSharedStore.shared.loadStandalonePushEnabled()
         self.isDemoMode = launchDemo || WatchSharedStore.shared.loadDemoModeEnabled()
+        self.languagePreference = WatchSharedStore.shared.loadLanguagePreference()
+        self.syncedPhoneLanguage = WatchSharedStore.shared.loadSyncedPhoneLanguage() ?? self.companionState.iosAppLanguage
+        self.connectionLabel = WatchL10n.tr("5G 直连")
+        self.workspaces = WatchDemoData.workspaces
 
         if let cached = WatchSharedStore.shared.loadSnapshot() {
             self.snapshot = cached
@@ -115,23 +143,97 @@ public final class WatchAppModel {
         startNetworkMonitoring()
     }
 
+    private func localizedNetworkLabel(for kind: NetworkPathKind) -> String {
+        switch kind {
+        case .offline: return WatchL10n.tr("离线")
+        case .cellular: return WatchL10n.tr("5G 直连")
+        case .wifi: return WatchL10n.tr("Wi-Fi 直连")
+        case .other: return WatchL10n.tr("已连接")
+        }
+    }
+
     private func startNetworkMonitoring() {
         pathMonitor.pathUpdateHandler = { [weak self] path in
-            let label: String
+            let kind: NetworkPathKind
             if path.status != .satisfied {
-                label = String(localized: "离线")
+                kind = .offline
             } else if path.usesInterfaceType(.cellular) {
-                label = String(localized: "5G 直连")
+                kind = .cellular
             } else if path.usesInterfaceType(.wifi) {
-                label = String(localized: "Wi-Fi 直连")
+                kind = .wifi
             } else {
-                label = String(localized: "已连接")
+                kind = .other
             }
             Task { @MainActor [weak self] in
-                self?.connectionLabel = label
+                guard let self else { return }
+                self.lastNetworkKind = kind
+                self.connectionLabel = self.localizedNetworkLabel(for: kind)
             }
         }
         pathMonitor.start(queue: monitorQueue)
+    }
+
+    // MARK: - Language Preference (Follow iPhone App by default, or Watch System / Explicit Override)
+
+    public func setLanguagePreference(_ pref: String) {
+        let prevEffective = effectiveLanguageCode
+        let normalized = WatchL10n.normalizePreference(pref)
+        let nowMs = Int64((Date().timeIntervalSince1970 * 1000.0).rounded())
+        languagePreference = normalized
+        WatchSharedStore.shared.saveLanguagePreference(normalized, updatedAtMs: nowMs)
+        WatchConnectivityClient.shared.notifyLanguageChanged(preference: normalized, updatedAtMs: nowMs)
+        WKInterfaceDevice.current().play(.click)
+        if effectiveLanguageCode != prevEffective {
+            onEffectiveLanguageDidChange()
+        } else {
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+    }
+
+    private func onEffectiveLanguageDidChange() {
+        connectionLabel = localizedNetworkLabel(for: lastNetworkKind)
+        if isDemoMode || forcedScreenArg != nil {
+            snapshot = .demoPlaceholder()
+            detailsByCascade.removeAll()
+            for conv in snapshot.conversations {
+                detailsByCascade[conv.id] = WatchDemoData.detail(for: conv.id)
+            }
+            workspaces = WatchDemoData.workspaces
+            WatchSharedStore.shared.saveSnapshot(snapshot, reloadWidgets: true)
+        } else {
+            let refreshedConnLabel: String
+            if !snapshot.isOnline {
+                refreshedConnLabel = (activeTransportIsCompanion && !WatchConnectivityClient.shared.isPhoneReachable)
+                    ? WatchL10n.tr("靠近 iPhone")
+                    : WatchL10n.tr("离线")
+            } else if activeTransportIsCompanion {
+                refreshedConnLabel = WatchL10n.tr("iPhone")
+            } else {
+                refreshedConnLabel = connectionLabel
+            }
+            snapshot = WatchDashboardSnapshot(
+                hostName: snapshot.hostName,
+                connectionLabel: refreshedConnLabel,
+                latencyMs: snapshot.latencyMs,
+                isOnline: snapshot.isOnline,
+                geminiShort: snapshot.geminiShort,
+                geminiWeeklyPercent: snapshot.geminiWeeklyPercent,
+                claudeShort: snapshot.claudeShort,
+                claudeWeeklyPercent: snapshot.claudeWeeklyPercent,
+                gemini5h: snapshot.gemini5h,
+                geminiWeekly: snapshot.geminiWeekly,
+                claude5h: snapshot.claude5h,
+                claudeWeekly: snapshot.claudeWeekly,
+                accounts: snapshot.accounts,
+                hasQuotaData: snapshot.hasQuotaData,
+                conversations: snapshot.conversations,
+                syncedAt: snapshot.syncedAt
+            )
+            WatchSharedStore.shared.saveSnapshot(snapshot, reloadWidgets: true)
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        WatchPushManager.shared.refreshLocalizedCategories()
+        Task { await syncWatchPushTokenIfReady() }
     }
 
     // MARK: - Companion State Sync (iPhone -> Watch)
@@ -139,8 +241,26 @@ public final class WatchAppModel {
     public func applyCompanionState(_ state: WatchCompanionState, triggerRefresh: Bool) {
         let wasReady = companionState.isReady
         let prevHost = companionState.activeProfileId
+        let prevEffectiveLang = effectiveLanguageCode
+
         companionState = state
         WatchSharedStore.shared.saveCompanionState(state)
+
+        if let iosLang = state.iosAppLanguage {
+            syncedPhoneLanguage = iosLang
+            WatchSharedStore.shared.saveSyncedPhoneLanguage(iosLang)
+        }
+        if let remotePref = state.watchLanguageOverride,
+           let remoteTs = state.watchLanguageUpdatedAtMs,
+           remoteTs > WatchSharedStore.shared.loadLanguageUpdatedAtMs() {
+            let normalized = WatchL10n.normalizePreference(remotePref)
+            languagePreference = normalized
+            WatchSharedStore.shared.saveLanguagePreference(normalized, updatedAtMs: remoteTs)
+        }
+
+        if effectiveLanguageCode != prevEffectiveLang {
+            onEffectiveLanguageDidChange()
+        }
 
         if state.isReady && !isStandalonePaired && isDemoMode && !ProcessInfo.processInfo.arguments.contains("-demoMode") {
             // Automatically exit manual Demo Mode once iPhone pairs a real host.
@@ -204,7 +324,7 @@ public final class WatchAppModel {
 
         let task = Task<(ok: Bool, deviceId: String?, hostName: String?, error: String?), Never> { @MainActor [weak self] in
             guard let self else {
-                return (false, nil, nil, String(localized: "无法连接主机完成握手"))
+                return (false, nil, nil, WatchL10n.tr("无法连接主机完成握手"))
             }
             do {
                 let profile = try await WatchGatewayClient.shared.pairIndependently(ticket: ticket)
@@ -282,7 +402,7 @@ public final class WatchAppModel {
             await refreshDashboard()
         } catch {
             WKInterfaceDevice.current().play(.failure)
-            showToast(String(localized: "切换主机失败"))
+            showToast(WatchL10n.tr("切换主机失败"))
         }
     }
 
@@ -388,13 +508,19 @@ public final class WatchAppModel {
         let rawSnap = try dec.decode(WatchDashboardSnapshot.self, from: snapData)
         let localizedSnap = WatchDashboardSnapshot(
             hostName: rawSnap.hostName,
-            connectionLabel: String(localized: "iPhone"),
+            connectionLabel: WatchL10n.tr("iPhone"),
             latencyMs: rawSnap.latencyMs,
             isOnline: rawSnap.isOnline,
             geminiShort: rawSnap.geminiShort,
             geminiWeeklyPercent: rawSnap.geminiWeeklyPercent,
             claudeShort: rawSnap.claudeShort,
             claudeWeeklyPercent: rawSnap.claudeWeeklyPercent,
+            gemini5h: rawSnap.gemini5h,
+            geminiWeekly: rawSnap.geminiWeekly,
+            claude5h: rawSnap.claude5h,
+            claudeWeekly: rawSnap.claudeWeekly,
+            accounts: rawSnap.accounts,
+            hasQuotaData: rawSnap.hasQuotaData,
             conversations: rawSnap.conversations,
             syncedAt: rawSnap.syncedAt
         )
@@ -452,8 +578,8 @@ public final class WatchAppModel {
                     self.activeTransportIsCompanion = true
                     let prev = self.snapshot
                     let offlineLabel = WatchConnectivityClient.shared.isPhoneReachable
-                        ? String(localized: "离线")
-                        : String(localized: "靠近 iPhone")
+                        ? WatchL10n.tr("离线")
+                        : WatchL10n.tr("靠近 iPhone")
                     self.snapshot = WatchDashboardSnapshot(
                         hostName: companionState.activeHostName ?? prev.hostName,
                         connectionLabel: offlineLabel,
@@ -463,6 +589,12 @@ public final class WatchAppModel {
                         geminiWeeklyPercent: prev.geminiWeeklyPercent,
                         claudeShort: prev.claudeShort,
                         claudeWeeklyPercent: prev.claudeWeeklyPercent,
+                        gemini5h: prev.gemini5h,
+                        geminiWeekly: prev.geminiWeekly,
+                        claude5h: prev.claude5h,
+                        claudeWeekly: prev.claudeWeekly,
+                        accounts: prev.accounts,
+                        hasQuotaData: prev.hasQuotaData,
                         conversations: prev.conversations,
                         syncedAt: prev.syncedAt
                     )
@@ -484,13 +616,19 @@ public final class WatchAppModel {
             let prev = self.snapshot
             self.snapshot = WatchDashboardSnapshot(
                 hostName: profile.displayName,
-                connectionLabel: String(localized: "离线"),
+                connectionLabel: WatchL10n.tr("离线"),
                 latencyMs: nil,
                 isOnline: false,
                 geminiShort: prev.geminiShort,
                 geminiWeeklyPercent: prev.geminiWeeklyPercent,
                 claudeShort: prev.claudeShort,
                 claudeWeeklyPercent: prev.claudeWeeklyPercent,
+                gemini5h: prev.gemini5h,
+                geminiWeekly: prev.geminiWeekly,
+                claude5h: prev.claude5h,
+                claudeWeekly: prev.claudeWeekly,
+                accounts: prev.accounts,
+                hasQuotaData: prev.hasQuotaData,
                 conversations: prev.conversations,
                 syncedAt: prev.syncedAt
             )
@@ -530,7 +668,7 @@ public final class WatchAppModel {
         if isDemoMode {
             WKInterfaceDevice.current().play(allow ? .success : .directionDown)
             updateLocalDemoStatus(cascadeId: cascadeId, newStatus: allow ? "RUNNING" : "COMPLETED", clearPending: true)
-            showToast(allow ? String(localized: "已允许执行") : String(localized: "已拒绝该操作"))
+            showToast(allow ? WatchL10n.tr("已允许执行") : WatchL10n.tr("已拒绝该操作"))
             return true
         }
         let capturedExpectedStep = expectedStepIndex ?? detailsByCascade[cascadeId]?.pendingInteraction?.stepIndex
@@ -547,7 +685,7 @@ public final class WatchAppModel {
             do {
                 _ = try await WatchConnectivityClient.shared.sendCompanionRPC(action: "approval", params: params)
                 WKInterfaceDevice.current().play(allow ? .success : .directionDown)
-                showToast(allow ? String(localized: "已允许执行") : String(localized: "已拒绝该操作"))
+                showToast(allow ? WatchL10n.tr("已允许执行") : WatchL10n.tr("已拒绝该操作"))
                 await refreshDashboard()
                 return true
             } catch let bridgeErr as WatchCompanionBridgeError {
@@ -562,13 +700,13 @@ public final class WatchAppModel {
                 }
                 if !shouldFallbackToStandalone {
                     WKInterfaceDevice.current().play(.failure)
-                    showToast(String(localized: "提交失败，请重试"))
+                    showToast(WatchL10n.tr("提交失败，请重试"))
                     return false
                 }
             } catch {
                 if !isStandalonePaired {
                     WKInterfaceDevice.current().play(.failure)
-                    showToast(String(localized: "提交失败，请重试"))
+                    showToast(WatchL10n.tr("提交失败，请重试"))
                     return false
                 }
             }
@@ -581,7 +719,7 @@ public final class WatchAppModel {
             if let interaction = latest.pendingInteraction {
                 if let expectedStep = capturedExpectedStep, interaction.stepIndex != expectedStep {
                     WKInterfaceDevice.current().play(.failure)
-                    showToast(String(localized: "审批步骤已更新，请重新确认"))
+                    showToast(WatchL10n.tr("审批步骤已更新，请重新确认"))
                     return false
                 }
                 if fromNotificationBanner && allow {
@@ -591,7 +729,7 @@ public final class WatchAppModel {
                         || kindLower == "workflow_approval"
                         || kindLower == "elicitation" {
                         WKInterfaceDevice.current().play(.failure)
-                        showToast(String(localized: "请在手表详情中二次确认"))
+                        showToast(WatchL10n.tr("请在手表详情中二次确认"))
                         return false
                     }
                 }
@@ -605,7 +743,7 @@ public final class WatchAppModel {
                 if capturedExpectedStep != nil {
                     // Do not convert a stale interaction approval into an unintended plan proceed.
                     WKInterfaceDevice.current().play(.failure)
-                    showToast(String(localized: "审批步骤已更新，请重新确认"))
+                    showToast(WatchL10n.tr("审批步骤已更新，请重新确认"))
                     return false
                 }
                 try await WatchGatewayClient.shared.proceedArtifact(
@@ -616,16 +754,16 @@ public final class WatchAppModel {
                 )
             } else {
                 WKInterfaceDevice.current().play(.failure)
-                showToast(String(localized: "审批步骤已更新，请重新确认"))
+                showToast(WatchL10n.tr("审批步骤已更新，请重新确认"))
                 return false
             }
             WKInterfaceDevice.current().play(allow ? .success : .directionDown)
-            showToast(allow ? String(localized: "已允许执行") : String(localized: "已拒绝该操作"))
+            showToast(allow ? WatchL10n.tr("已允许执行") : WatchL10n.tr("已拒绝该操作"))
             await refreshDashboard()
             return true
         } catch {
             WKInterfaceDevice.current().play(.failure)
-            showToast(String(localized: "提交失败，请重试"))
+            showToast(WatchL10n.tr("提交失败，请重试"))
             return false
         }
     }
@@ -636,7 +774,7 @@ public final class WatchAppModel {
         if isDemoMode {
             WKInterfaceDevice.current().play(.success)
             updateLocalDemoStatus(cascadeId: cascadeId, newStatus: "RUNNING", clearPending: true)
-            showToast(String(localized: "已发送回复"))
+            showToast(WatchL10n.tr("已发送回复"))
             return true
         }
         if shouldTryCompanionFirst {
@@ -646,13 +784,13 @@ public final class WatchAppModel {
             do {
                 _ = try await WatchConnectivityClient.shared.sendCompanionRPC(action: "reply", params: params)
                 WKInterfaceDevice.current().play(.success)
-                showToast(String(localized: "已发送至会话"))
+                showToast(WatchL10n.tr("已发送至会话"))
                 await refreshDashboard()
                 return true
             } catch {
                 if !isStandalonePaired {
                     WKInterfaceDevice.current().play(.failure)
-                    showToast(String(localized: "发送失败"))
+                    showToast(WatchL10n.tr("发送失败"))
                     return false
                 }
             }
@@ -678,12 +816,12 @@ public final class WatchAppModel {
                 )
             }
             WKInterfaceDevice.current().play(.success)
-            showToast(String(localized: "已发送至会话"))
+            showToast(WatchL10n.tr("已发送至会话"))
             await refreshDashboard()
             return true
         } catch {
             WKInterfaceDevice.current().play(.failure)
-            showToast(String(localized: "发送失败"))
+            showToast(WatchL10n.tr("发送失败"))
             return false
         }
     }
@@ -693,7 +831,7 @@ public final class WatchAppModel {
         guard !clean.isEmpty else { return false }
         if isDemoMode {
             WKInterfaceDevice.current().play(.success)
-            showToast(String(localized: "新任务已入队"))
+            showToast(WatchL10n.tr("新任务已入队"))
             return true
         }
         if shouldTryCompanionFirst {
@@ -703,13 +841,13 @@ public final class WatchAppModel {
             do {
                 _ = try await WatchConnectivityClient.shared.sendCompanionRPC(action: "create_cascade", params: params)
                 WKInterfaceDevice.current().play(.success)
-                showToast(String(localized: "任务已下发"))
+                showToast(WatchL10n.tr("任务已下发"))
                 await refreshDashboard()
                 return true
             } catch {
                 if !isStandalonePaired {
                     WKInterfaceDevice.current().play(.failure)
-                    showToast(String(localized: "下发失败"))
+                    showToast(WatchL10n.tr("下发失败"))
                     return false
                 }
             }
@@ -722,12 +860,12 @@ public final class WatchAppModel {
                 prompt: clean
             )
             WKInterfaceDevice.current().play(.success)
-            showToast(String(localized: "任务已下发"))
+            showToast(WatchL10n.tr("任务已下发"))
             await refreshDashboard()
             return true
         } catch {
             WKInterfaceDevice.current().play(.failure)
-            showToast(String(localized: "下发失败"))
+            showToast(WatchL10n.tr("下发失败"))
             return false
         }
     }
@@ -736,7 +874,7 @@ public final class WatchAppModel {
         if isDemoMode {
             WKInterfaceDevice.current().play(.directionDown)
             updateLocalDemoStatus(cascadeId: cascadeId, newStatus: "CANCELLED", clearPending: true)
-            showToast(String(localized: "任务已停止"))
+            showToast(WatchL10n.tr("任务已停止"))
             return
         }
         if shouldTryCompanionFirst {
@@ -745,13 +883,13 @@ public final class WatchAppModel {
             do {
                 _ = try await WatchConnectivityClient.shared.sendCompanionRPC(action: "cancel", params: params)
                 WKInterfaceDevice.current().play(.directionDown)
-                showToast(String(localized: "任务已停止"))
+                showToast(WatchL10n.tr("任务已停止"))
                 await refreshDashboard()
                 return
             } catch {
                 if !isStandalonePaired {
                     WKInterfaceDevice.current().play(.failure)
-                    showToast(String(localized: "停止失败"))
+                    showToast(WatchL10n.tr("停止失败"))
                     return
                 }
             }
@@ -760,11 +898,11 @@ public final class WatchAppModel {
         do {
             try await WatchGatewayClient.shared.cancelTask(profile: profile, cascadeId: cascadeId)
             WKInterfaceDevice.current().play(.directionDown)
-            showToast(String(localized: "任务已停止"))
+            showToast(WatchL10n.tr("任务已停止"))
             await refreshDashboard()
         } catch {
             WKInterfaceDevice.current().play(.failure)
-            showToast(String(localized: "停止失败"))
+            showToast(WatchL10n.tr("停止失败"))
         }
     }
 
@@ -774,7 +912,7 @@ public final class WatchAppModel {
             gatewayId: activeProfile?.gatewayId ?? companionState.activeGatewayId
         )
         WKInterfaceDevice.current().play(.click)
-        showToast(String(localized: "已在 iPhone 通知打开"))
+        showToast(WatchL10n.tr("已在 iPhone 通知打开"))
     }
 
     public func routeFromNotification(cascadeId: String, category: String) {
@@ -818,6 +956,12 @@ public final class WatchAppModel {
             geminiWeeklyPercent: snapshot.geminiWeeklyPercent,
             claudeShort: snapshot.claudeShort,
             claudeWeeklyPercent: snapshot.claudeWeeklyPercent,
+            gemini5h: snapshot.gemini5h,
+            geminiWeekly: snapshot.geminiWeekly,
+            claude5h: snapshot.claude5h,
+            claudeWeekly: snapshot.claudeWeekly,
+            accounts: snapshot.accounts,
+            hasQuotaData: snapshot.hasQuotaData,
             conversations: updatedConvs,
             syncedAt: Date()
         )

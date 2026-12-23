@@ -55,7 +55,7 @@ struct WatchHomeView: View {
                                     Image(systemName: "exclamationmark.triangle.fill")
                                         .font(.system(size: 11, weight: .bold))
                                         .foregroundStyle(MgyWatchColors.orange)
-                                    Text(pending.isHighRisk ? String(localized: "待审批 · 高危") : String(localized: "待审批"))
+                                    Text(pending.isHighRisk ? WatchL10n.tr("待审批 · 高危") : WatchL10n.tr("待审批"))
                                         .font(.system(size: 11.5, weight: .bold))
                                         .foregroundStyle(MgyWatchColors.orange)
                                         .lineLimit(1)
@@ -106,7 +106,7 @@ struct WatchHomeView: View {
                                         .foregroundStyle(.white)
                                         .lineLimit(1)
                                     Spacer(minLength: 2)
-                                    Text("\(item.stepCount)步")
+                                    Text(WatchL10n.trFormat("%lld步", Int64(item.stepCount)))
                                         .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                                         .foregroundStyle(MgyWatchColors.green)
                                 }
@@ -114,7 +114,7 @@ struct WatchHomeView: View {
                             .buttonStyle(.plain)
 
                             HStack(spacing: 5) {
-                                Text(item.activeTaskCommand ?? String(localized: "运行中..."))
+                                Text(item.activeTaskCommand ?? WatchL10n.tr("运行中..."))
                                     .font(.system(size: 11, design: .monospaced))
                                     .foregroundStyle(MgyWatchColors.muted)
                                     .lineLimit(1)
@@ -125,7 +125,7 @@ struct WatchHomeView: View {
                                     HStack(spacing: 2.5) {
                                         Image(systemName: "stop.fill")
                                             .font(.system(size: 7.5))
-                                        Text("停止")
+                                        Text(WatchL10n.tr("停止"))
                                             .font(.system(size: 10.5, weight: .bold))
                                             .lineLimit(1)
                                             .minimumScaleFactor(0.75)
@@ -150,16 +150,24 @@ struct WatchHomeView: View {
                         )
                     }
 
-                    // 3. Bottom Quick Action Bar: Quota Glance + Voice Prompt
+                    // 3. Bottom Quick Action Bar: Quota Glance (tightest bucket: 5h or 7d) + Voice Prompt
                     HStack(spacing: 6) {
                         Button {
                             model.navigationPath.append(.quotaGateway)
                         } label: {
+                            let primaryQuota = model.snapshot.complicationPrimaryQuota
                             HStack(spacing: 4) {
                                 Image(systemName: "bolt.fill")
                                     .font(.system(size: 10.5, weight: .bold))
-                                    .foregroundStyle(MgyWatchColors.quotaTint(percent: model.snapshot.geminiShort.remainingPercent))
-                                Text("5h \(model.snapshot.geminiShort.intPercent)%")
+                                    .foregroundStyle(
+                                        primaryQuota.map { MgyWatchColors.quotaTint(percent: $0.bucket.remainingPercent) }
+                                            ?? MgyWatchColors.muted
+                                    )
+                                Text(
+                                    primaryQuota.map {
+                                        "\($0.windowLabel) \(WatchL10n.formatPercent($0.bucket.remainingPercent, code: model.effectiveLanguageCode))"
+                                    } ?? "--"
+                                )
                                     .font(.system(size: 11.5, weight: .bold, design: .rounded))
                                     .foregroundStyle(.white)
                                     .lineLimit(1)
@@ -182,7 +190,7 @@ struct WatchHomeView: View {
                                 Image(systemName: "mic.fill")
                                     .font(.system(size: 11, weight: .bold))
                                     .foregroundStyle(.white)
-                                Text("语音")
+                                Text(WatchL10n.tr("语音"))
                                     .font(.system(size: 11.5, weight: .bold))
                                     .foregroundStyle(.white)
                                     .lineLimit(1)

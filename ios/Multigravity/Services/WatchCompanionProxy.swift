@@ -17,7 +17,19 @@ nonisolated public struct WatchCompanionHostInfoDTO: Codable, Equatable, Sendabl
 nonisolated struct WatchCompanionQuotaBucketDTO: Codable, Sendable {
     let remainingPercent: Double
     let resetText: String
-    let pacePosition: Double
+    let pacePosition: Double?
+}
+
+nonisolated struct WatchCompanionAccountQuotaDTO: Codable, Sendable {
+    let id: String
+    let displayName: String
+    let email: String
+    let subscriptionTier: String?
+    let isCurrent: Bool
+    let gemini5h: WatchCompanionQuotaBucketDTO?
+    let geminiWeekly: WatchCompanionQuotaBucketDTO?
+    let claude5h: WatchCompanionQuotaBucketDTO?
+    let claudeWeekly: WatchCompanionQuotaBucketDTO?
 }
 
 nonisolated struct WatchCompanionConversationSummaryDTO: Codable, Sendable {
@@ -45,6 +57,12 @@ nonisolated struct WatchCompanionDashboardSnapshotDTO: Codable, Sendable {
     let geminiWeeklyPercent: Int
     let claudeShort: WatchCompanionQuotaBucketDTO
     let claudeWeeklyPercent: Int
+    let gemini5h: WatchCompanionQuotaBucketDTO?
+    let geminiWeekly: WatchCompanionQuotaBucketDTO?
+    let claude5h: WatchCompanionQuotaBucketDTO?
+    let claudeWeekly: WatchCompanionQuotaBucketDTO?
+    let accounts: [WatchCompanionAccountQuotaDTO]
+    let hasQuotaData: Bool
     let conversations: [WatchCompanionConversationSummaryDTO]
     let syncedAt: Date
 }
@@ -139,10 +157,30 @@ public nonisolated final class WatchCompanionProxy: Sendable {
     }
 
     private static let maxHostsInContext = 12
+    private static let maxAccountsPerSnapshot = 12
     private static let maxTitleChars = 80
     private static let maxCommandChars = 120
     private static let maxAgentTextChars = 600
     private static let maxCascadeConfigBytes = 4096
+
+    public static let watchLanguagePreferenceKey = "mgy.watch.language_preference"
+    public static let watchLanguageUpdatedAtKey = "mgy.watch.language_updated_at_ms"
+
+    public static func loadWatchLanguagePreference() -> (preference: String, updatedAtMs: Int64) {
+        let raw = UserDefaults.standard.string(forKey: watchLanguagePreferenceKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let pref = (raw?.isEmpty == false) ? raw! : "follow_iphone"
+        let ts = Int64(UserDefaults.standard.double(forKey: watchLanguageUpdatedAtKey))
+        return (pref, ts)
+    }
+
+    public static func saveWatchLanguagePreference(_ preference: String, updatedAtMs: Int64? = nil) {
+        let clean = preference.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effective = clean.isEmpty ? "follow_iphone" : clean
+        let ts = updatedAtMs ?? Int64((Date().timeIntervalSince1970 * 1000.0).rounded())
+        UserDefaults.standard.set(effective, forKey: watchLanguagePreferenceKey)
+        UserDefaults.standard.set(Double(ts), forKey: watchLanguageUpdatedAtKey)
+    }
 
     private init() {}
 
@@ -165,16 +203,21 @@ public nonisolated final class WatchCompanionProxy: Sendable {
         let settings = AppSettings.shared
         let isReady = settings.isPaired && !settings.isDemoMode
         let store = GatewayProfileStore.shared
+        let iosLang = AppUILanguage.current.rawValue
+        let savedWatchLang = Self.loadWatchLanguagePreference()
 
         guard isReady else {
             return [
                 "type": "companion_state",
-                "version": 1,
+                "version": 2,
                 "companionReady": false,
                 "activeProfileId": "",
                 "activeGatewayId": "",
                 "activeHostName": "",
                 "hosts": [[String: String]](),
+                "iosAppLanguage": iosLang,
+                "watchLanguageOverride": savedWatchLang.preference,
+                "watchLanguageUpdatedAtMs": savedWatchLang.updatedAtMs,
                 "updatedAtMs": Int64((Date().timeIntervalSince1970 * 1000.0).rounded())
             ]
         }
@@ -201,12 +244,15 @@ public nonisolated final class WatchCompanionProxy: Sendable {
 
         return [
             "type": "companion_state",
-            "version": 1,
+            "version": 2,
             "companionReady": true,
             "activeProfileId": activeProfileId,
             "activeGatewayId": activeGatewayId,
             "activeHostName": activeHostName,
             "hosts": hostEntries,
+            "iosAppLanguage": iosLang,
+            "watchLanguageOverride": savedWatchLang.preference,
+            "watchLanguageUpdatedAtMs": savedWatchLang.updatedAtMs,
             "updatedAtMs": Int64((Date().timeIntervalSince1970 * 1000.0).rounded())
         ]
     }
@@ -728,10 +774,16 @@ public nonisolated final class WatchCompanionProxy: Sendable {
             connectionLabel: "iPhone",
             latencyMs: latencyMs,
             isOnline: true,
-            geminiShort: quota?.geminiShort ?? WatchCompanionQuotaBucketDTO(remainingPercent: 100, resetText: "--", pacePosition: 0.5),
-            geminiWeeklyPercent: quota?.geminiWeekly ?? 100,
-            claudeShort: quota?.claudeShort ?? WatchCompanionQuotaBucketDTO(remainingPercent: 100, resetText: "--", pacePosition: 0.5),
-            claudeWeeklyPercent: quota?.claudeWeekly ?? 100,
+            geminiShort: quota?.legacyGeminiShort ?? WatchCompanionQuotaBucketDTO(remainingPercent: 0, resetText: "--", pacePosition: nil),
+            geminiWeeklyPercent: quota?.legacyGeminiWeekly ?? 0,
+            claudeShort: quota?.legacyClaudeShort ?? WatchCompanionQuotaBucketDTO(remainingPercent: 0, resetText: "--", pacePosition: nil),
+            claudeWeeklyPercent: quota?.legacyClaudeWeekly ?? 0,
+            gemini5h: quota?.gemini5h,
+            geminiWeekly: quota?.geminiWeekly,
+            claude5h: quota?.claude5h,
+            claudeWeekly: quota?.claudeWeekly,
+            accounts: quota?.accounts ?? [],
+            hasQuotaData: quota?.hasQuotaData ?? false,
             conversations: conversations,
             syncedAt: Date()
         )
@@ -962,54 +1014,189 @@ public nonisolated final class WatchCompanionProxy: Sendable {
     // MARK: - Compact Decoders (Bounded for 65 KB WCSession Limit)
 
     private struct CompactQuota {
-        let geminiShort: WatchCompanionQuotaBucketDTO
-        let geminiWeekly: Int
-        let claudeShort: WatchCompanionQuotaBucketDTO
-        let claudeWeekly: Int
+        let gemini5h: WatchCompanionQuotaBucketDTO?
+        let geminiWeekly: WatchCompanionQuotaBucketDTO?
+        let claude5h: WatchCompanionQuotaBucketDTO?
+        let claudeWeekly: WatchCompanionQuotaBucketDTO?
+        let accounts: [WatchCompanionAccountQuotaDTO]
+        let hasQuotaData: Bool
+
+        var legacyGeminiShort: WatchCompanionQuotaBucketDTO {
+            gemini5h ?? geminiWeekly ?? WatchCompanionQuotaBucketDTO(remainingPercent: 0, resetText: "--", pacePosition: nil)
+        }
+        var legacyGeminiWeekly: Int {
+            Int(max(0, min(100, (geminiWeekly ?? gemini5h)?.remainingPercent ?? 0)).rounded())
+        }
+        var legacyClaudeShort: WatchCompanionQuotaBucketDTO {
+            claude5h ?? claudeWeekly ?? WatchCompanionQuotaBucketDTO(remainingPercent: 0, resetText: "--", pacePosition: nil)
+        }
+        var legacyClaudeWeekly: Int {
+            Int(max(0, min(100, (claudeWeekly ?? claude5h)?.remainingPercent ?? 0)).rounded())
+        }
+    }
+
+    private static func mapBucket(_ bucket: CockpitQuotaBucket?, windowHours: Double) -> WatchCompanionQuotaBucketDTO? {
+        guard let bucket else { return nil }
+        let resetRaw = (bucket.resetFriendly ?? "--").trimmingCharacters(in: .whitespacesAndNewlines)
+        let resetText = resetRaw.isEmpty ? "--" : String(resetRaw.prefix(18))
+        let pacePos = bucket.calculateWeeklyPace(totalWindowHours: windowHours).map {
+            max(0.05, min(0.95, $0.expectedRemainingPercent / 100.0))
+        }
+        return WatchCompanionQuotaBucketDTO(
+            remainingPercent: max(0, min(100, bucket.remainingPercent)),
+            resetText: resetText,
+            pacePosition: pacePos
+        )
+    }
+
+    private static func mapAccount(_ acct: CockpitAccountQuota, forceCurrent: Bool = false) -> WatchCompanionAccountQuotaDTO? {
+        let g5 = mapBucket(acct.gemini5h, windowHours: 5.0)
+        let g7 = mapBucket(acct.geminiWeekly, windowHours: 168.0)
+        let c5 = mapBucket(acct.claude5h, windowHours: 5.0)
+        let c7 = mapBucket(acct.claudeWeekly, windowHours: 168.0)
+        guard g5 != nil || g7 != nil || c5 != nil || c7 != nil else { return nil }
+        let email = String(acct.email.trimmingCharacters(in: .whitespacesAndNewlines).prefix(48))
+        let rawName = acct.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let displayName: String = {
+            if !rawName.isEmpty { return String(rawName.prefix(32)) }
+            if let at = email.firstIndex(of: "@") {
+                let prefix = String(email[..<at])
+                if !prefix.isEmpty { return String(prefix.prefix(32)) }
+            }
+            return String(email.prefix(32))
+        }()
+        let idClean = acct.id.trimmingCharacters(in: .whitespacesAndNewlines)
+        let id = !idClean.isEmpty ? idClean : (!email.isEmpty ? email : UUID().uuidString)
+        return WatchCompanionAccountQuotaDTO(
+            id: id,
+            displayName: displayName,
+            email: email,
+            subscriptionTier: acct.subscriptionTier?.trimmingCharacters(in: .whitespacesAndNewlines),
+            isCurrent: forceCurrent || acct.isCurrent,
+            gemini5h: g5,
+            geminiWeekly: g7,
+            claude5h: c5,
+            claudeWeekly: c7
+        )
     }
 
     private static func decodeCompactQuota(from data: Data) -> CompactQuota? {
+        // Canonical path: decode with the exact same `CockpitQuotaResponse` contract used by iOS.
+        if let response = try? JSONDecoder().decode(CockpitQuotaResponse.self, from: data) {
+            var mapped: [WatchCompanionAccountQuotaDTO] = []
+            var seen = Set<String>()
+
+            if let cur = response.currentAccount, let dto = mapAccount(cur, forceCurrent: true) {
+                seen.insert(dto.id.lowercased())
+                if !dto.email.isEmpty { seen.insert(dto.email.lowercased()) }
+                mapped.append(dto)
+            }
+            for acct in response.accounts {
+                guard let dto = mapAccount(acct) else { continue }
+                let idKey = dto.id.lowercased()
+                let emailKey = dto.email.lowercased()
+                if seen.contains(idKey) || (!emailKey.isEmpty && seen.contains(emailKey)) { continue }
+                seen.insert(idKey)
+                if !emailKey.isEmpty { seen.insert(emailKey) }
+                mapped.append(dto)
+                if mapped.count >= maxAccountsPerSnapshot { break }
+            }
+            if let curIdx = mapped.firstIndex(where: \.isCurrent), curIdx > 0 {
+                let cur = mapped.remove(at: curIdx)
+                mapped.insert(cur, at: 0)
+            }
+            if let active = mapped.first {
+                return CompactQuota(
+                    gemini5h: active.gemini5h,
+                    geminiWeekly: active.geminiWeekly,
+                    claude5h: active.claude5h,
+                    claudeWeekly: active.claudeWeekly,
+                    accounts: mapped,
+                    hasQuotaData: true
+                )
+            }
+        }
+
+        // Lenient fallback for older or partial payloads with named buckets or legacy `models` array.
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        let accounts = (root["accounts"] as? [[String: Any]]) ?? []
-        let active = accounts.first(where: { ($0["is_current"] as? Bool) == true }) ?? accounts.first ?? root
-        let models = (active["models"] as? [[String: Any]]) ?? (root["models"] as? [[String: Any]]) ?? []
+        func doubleVal(_ any: Any?) -> Double? {
+            if let d = any as? Double { return d }
+            if let i = any as? Int { return Double(i) }
+            if let n = any as? NSNumber { return n.doubleValue }
+            return nil
+        }
+        func parseLooseBucket(_ dict: [String: Any]?, windowHours: Double) -> WatchCompanionQuotaBucketDTO? {
+            guard let dict else { return nil }
+            let pct: Double
+            if let rp = doubleVal(dict["remaining_percent"]) ?? doubleVal(dict["remainingPercent"]) {
+                pct = rp
+            } else if let rf = doubleVal(dict["remaining_fraction"]) ?? doubleVal(dict["remainingFraction"]) {
+                pct = rf <= 1.0 ? rf * 100.0 : rf
+            } else {
+                return nil
+            }
+            let resetRaw = (dict["reset_friendly"] as? String)
+                ?? (dict["resetFriendly"] as? String)
+                ?? (dict["reset_time_friendly"] as? String)
+                ?? (dict["reset_in"] as? String)
+                ?? "--"
+            let resetClean = String(resetRaw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(18))
+            let resetTime = (dict["reset_time"] as? String) ?? (dict["resetTime"] as? String)
+            let pace: Double? = {
+                guard let resetTime, let date = parseISODate(resetTime) else { return nil }
+                let rem = date.timeIntervalSinceNow
+                guard rem > 0, windowHours > 0 else { return nil }
+                return max(0.05, min(0.95, rem / (windowHours * 3600.0)))
+            }()
+            return WatchCompanionQuotaBucketDTO(
+                remainingPercent: max(0, min(100, pct)),
+                resetText: resetClean.isEmpty ? "--" : resetClean,
+                pacePosition: pace
+            )
+        }
 
-        func extractBucket(isClaude: Bool) -> (WatchCompanionQuotaBucketDTO, Int) {
-            var shortPct: Double = 100
-            var shortReset = "--"
-            var weeklyPct: Double = 100
-            var foundShort = false
-            var foundWeekly = false
+        let accountsArr = (root["accounts"] as? [[String: Any]]) ?? []
+        let activeDict = (root["current_account"] as? [String: Any])
+            ?? accountsArr.first(where: { ($0["is_current"] as? Bool) == true })
+            ?? accountsArr.first
+            ?? root
 
+        let g5 = parseLooseBucket(activeDict["gemini_5h"] as? [String: Any], windowHours: 5.0)
+        let g7 = parseLooseBucket(activeDict["gemini_weekly"] as? [String: Any], windowHours: 168.0)
+        let c5 = parseLooseBucket(activeDict["claude_5h"] as? [String: Any], windowHours: 5.0)
+        let c7 = parseLooseBucket(activeDict["claude_weekly"] as? [String: Any], windowHours: 168.0)
+        if g5 != nil || g7 != nil || c5 != nil || c7 != nil {
+            return CompactQuota(gemini5h: g5, geminiWeekly: g7, claude5h: c5, claudeWeekly: c7, accounts: [], hasQuotaData: true)
+        }
+
+        let models = (activeDict["models"] as? [[String: Any]]) ?? (root["models"] as? [[String: Any]]) ?? []
+        guard !models.isEmpty else { return nil }
+        func extractLegacy(isClaude: Bool) -> (WatchCompanionQuotaBucketDTO?, WatchCompanionQuotaBucketDTO?) {
+            var shortB: WatchCompanionQuotaBucketDTO?
+            var weekB: WatchCompanionQuotaBucketDTO?
             for m in models {
                 let name = ((m["model_name"] as? String) ?? (m["name"] as? String) ?? "").lowercased()
                 let matches = isClaude ? name.contains("claude") : (name.contains("gemini") || !name.contains("claude"))
                 guard matches else { continue }
-                let pct = (m["remaining_percent"] as? Double)
-                    ?? (m["remainingPercent"] as? Double)
-                    ?? (m["percentage"] as? Double)
-                    ?? 100.0
+                guard let pct = doubleVal(m["remaining_percent"]) ?? doubleVal(m["remainingPercent"]) ?? doubleVal(m["percentage"]) else { continue }
                 let window = ((m["window"] as? String) ?? (m["quota_window"] as? String) ?? "").lowercased()
                 let resetStr = (m["reset_time_friendly"] as? String)
                     ?? (m["resetFriendly"] as? String)
                     ?? (m["reset_in"] as? String)
                     ?? "--"
+                let dto = WatchCompanionQuotaBucketDTO(remainingPercent: max(0, min(100, pct)), resetText: String(resetStr.prefix(18)), pacePosition: nil)
                 if window.contains("week") || window.contains("7d") {
-                    if !foundWeekly || pct < weeklyPct { weeklyPct = pct; foundWeekly = true }
+                    if weekB == nil || dto.remainingPercent < weekB!.remainingPercent { weekB = dto }
                 } else {
-                    if !foundShort || pct < shortPct { shortPct = pct; shortReset = String(resetStr.prefix(16)); foundShort = true }
+                    if shortB == nil || dto.remainingPercent < shortB!.remainingPercent { shortB = dto }
                 }
             }
-            if !foundWeekly { weeklyPct = shortPct }
-            return (
-                WatchCompanionQuotaBucketDTO(remainingPercent: max(0, min(100, shortPct)), resetText: shortReset, pacePosition: 0.78),
-                Int(max(0, min(100, weeklyPct)).rounded())
-            )
+            return (shortB, weekB)
         }
-
-        let (gShort, gWeek) = extractBucket(isClaude: false)
-        let (cShort, cWeek) = extractBucket(isClaude: true)
-        return CompactQuota(geminiShort: gShort, geminiWeekly: gWeek, claudeShort: cShort, claudeWeekly: cWeek)
+        let (lg5, lg7) = extractLegacy(isClaude: false)
+        let (lc5, lc7) = extractLegacy(isClaude: true)
+        guard lg5 != nil || lg7 != nil || lc5 != nil || lc7 != nil else { return nil }
+        return CompactQuota(gemini5h: lg5, geminiWeekly: lg7, claude5h: lc5, claudeWeekly: lc7, accounts: [], hasQuotaData: true)
     }
 
     static func decodeCompactConversations(from data: Data) -> [WatchCompanionConversationSummaryDTO] {

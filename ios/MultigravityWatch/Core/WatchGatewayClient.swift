@@ -15,12 +15,12 @@ nonisolated public enum WatchGatewayError: Error, LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .notPaired: return String(localized: "尚未配对电脑主机")
-        case .invalidEndpoint: return String(localized: "无可用主机连接地址")
+        case .notPaired: return WatchL10n.tr("尚未配对电脑主机")
+        case .invalidEndpoint: return WatchL10n.tr("无可用主机连接地址")
         case .serverError(let code, let msg): return msg.isEmpty ? "HTTP \(code)" : msg
         case .pairingFailed(let msg): return msg
         case .pairingRejected(let msg): return msg
-        case .gatewayOffline: return String(localized: "电脑端网关暂未连接至中继节点，请确认电脑上 mgy 在线后重新扫码")
+        case .gatewayOffline: return WatchL10n.tr("电脑端网关暂未连接至中继节点，请确认电脑上 mgy 在线后重新扫码")
         }
     }
 }
@@ -387,14 +387,14 @@ nonisolated public final class WatchGatewayClient: Sendable {
                    let pinnedBytes = WatchE2EECrypto.decodeBase64Flexible(pinnedPub),
                    let respBytes = WatchE2EECrypto.decodeBase64Flexible(gwPub),
                    pinnedBytes != respBytes {
-                    throw WatchGatewayError.pairingRejected(String(localized: "端到端加密网关公钥不匹配"))
+                    throw WatchGatewayError.pairingRejected(WatchL10n.tr("端到端加密网关公钥不匹配"))
                 }
                 let shared = try WatchE2EECrypto.sharedSecret(privateKey: activePriv, peerPubB64: gwPub)
                 let devKey = WatchE2EECrypto.deriveDeviceKey(sharedSecret: shared, salt: salt, deviceID: decoded.device_id)
                 derivedKeyB64 = WatchE2EECrypto.base64URLEncode(devKey)
             }
             if useEncryptedPair && derivedKeyB64 == nil {
-                throw WatchGatewayError.pairingRejected(String(localized: "端到端加密密钥派生失败"))
+                throw WatchGatewayError.pairingRejected(WatchL10n.tr("端到端加密密钥派生失败"))
             }
 
             let candClean = cand.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -522,7 +522,7 @@ nonisolated public final class WatchGatewayClient: Sendable {
             }
             let hasE2EEPub = ticket.e2eePubKey?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
             if !isPrivate && (Self.isOfficialRelayHost(host) || host.lowercased().hasPrefix("r-")) && !hasE2EEPub {
-                throw WatchGatewayError.pairingRejected(String(localized: "中继配对缺少端到端加密公钥，请刷新二维码重试"))
+                throw WatchGatewayError.pairingRejected(WatchL10n.tr("中继配对缺少端到端加密公钥，请刷新二维码重试"))
             }
             let useEncryptedPair = !isPrivate && hasE2EEPub
             let pairPath = useEncryptedPair ? "/api/v1/e2ee/pair" : "/api/v1/auth/pair"
@@ -564,7 +564,7 @@ nonisolated public final class WatchGatewayClient: Sendable {
 
             let (rawData, resp) = try await session.data(for: req)
             guard let http = resp as? HTTPURLResponse else {
-                throw WatchGatewayError.pairingFailed(String(localized: "无效网络响应"))
+                throw WatchGatewayError.pairingFailed(WatchL10n.tr("无效网络响应"))
             }
 
             return try finalizePairedResponse(
@@ -716,7 +716,7 @@ nonisolated public final class WatchGatewayClient: Sendable {
         if let err = lastPublicError ?? lastLanError {
             throw err
         }
-        throw WatchGatewayError.pairingFailed(String(localized: "无法连接主机完成握手"))
+        throw WatchGatewayError.pairingFailed(WatchL10n.tr("无法连接主机完成握手"))
     }
 
     // MARK: - Authenticated E2EE / Direct Transport
@@ -855,10 +855,16 @@ nonisolated public final class WatchGatewayClient: Sendable {
             connectionLabel: connectionLabel,
             latencyMs: latencyMs,
             isOnline: true,
-            geminiShort: quota?.geminiShort ?? WatchQuotaBucket(remainingPercent: 100, resetText: "--", pacePosition: 0.5),
-            geminiWeeklyPercent: quota?.geminiWeekly ?? 100,
-            claudeShort: quota?.claudeShort ?? WatchQuotaBucket(remainingPercent: 100, resetText: "--", pacePosition: 0.5),
-            claudeWeeklyPercent: quota?.claudeWeekly ?? 100,
+            geminiShort: quota?.legacyGeminiShort ?? WatchQuotaBucket(remainingPercent: 0, resetText: "--", pacePosition: nil),
+            geminiWeeklyPercent: quota?.legacyGeminiWeeklyPercent ?? 0,
+            claudeShort: quota?.legacyClaudeShort ?? WatchQuotaBucket(remainingPercent: 0, resetText: "--", pacePosition: nil),
+            claudeWeeklyPercent: quota?.legacyClaudeWeeklyPercent ?? 0,
+            gemini5h: quota?.gemini5h,
+            geminiWeekly: quota?.geminiWeekly,
+            claude5h: quota?.claude5h,
+            claudeWeekly: quota?.claudeWeekly,
+            accounts: quota?.accounts ?? [],
+            hasQuotaData: quota?.hasQuotaData ?? false,
             conversations: conversations,
             syncedAt: Date()
         )
@@ -1064,7 +1070,7 @@ nonisolated public final class WatchGatewayClient: Sendable {
             "device_id": profile.deviceId,
             "notifications_enabled": notificationsEnabled,
             "live_activities_enabled": false,
-            "lang": Locale.preferredLanguages.first ?? "zh-Hans",
+            "lang": WatchL10n.currentLanguageCode,
             "gateway_label": profile.displayName
         ]
         guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return }
@@ -1100,60 +1106,16 @@ nonisolated public final class WatchGatewayClient: Sendable {
 
     // MARK: - Quota & Response Decoders
 
-    private struct QuotaSummary {
-        let geminiShort: WatchQuotaBucket
-        let geminiWeekly: Int
-        let claudeShort: WatchQuotaBucket
-        let claudeWeekly: Int
-    }
-
-    private func fetchQuotaSummary(profile: WatchGatewayProfile) async throws -> QuotaSummary {
+    private func fetchQuotaSummary(profile: WatchGatewayProfile) async throws -> WatchParsedQuotas {
         let (data, _, _) = try await send(
             profile: profile,
             method: "GET",
             pathWithQuery: "/api/v1/cockpit/quotas"
         )
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        guard let parsed = WatchQuotaParser.parse(from: data) else {
             throw WatchGatewayError.serverError(500, "Invalid quota payload")
         }
-
-        let accounts = (root["accounts"] as? [[String: Any]]) ?? []
-        let active = accounts.first(where: { ($0["is_current"] as? Bool) == true }) ?? accounts.first ?? root
-        let models = (active["models"] as? [[String: Any]]) ?? (root["models"] as? [[String: Any]]) ?? []
-
-        func extractBucket(isClaude: Bool) -> (WatchQuotaBucket, Int) {
-            var shortPct: Double = 100
-            var shortReset = "--"
-            var weeklyPct: Double = 100
-            var foundShort = false
-            var foundWeekly = false
-
-            for m in models {
-                let name = ((m["model_name"] as? String) ?? (m["name"] as? String) ?? "").lowercased()
-                let matches = isClaude ? name.contains("claude") : (name.contains("gemini") || !name.contains("claude"))
-                guard matches else { continue }
-                let pct = (m["remaining_percent"] as? Double)
-                    ?? (m["remainingPercent"] as? Double)
-                    ?? (m["percentage"] as? Double)
-                    ?? 100.0
-                let window = ((m["window"] as? String) ?? (m["quota_window"] as? String) ?? "").lowercased()
-                let resetStr = (m["reset_time_friendly"] as? String)
-                    ?? (m["resetFriendly"] as? String)
-                    ?? (m["reset_in"] as? String)
-                    ?? "--"
-                if window.contains("week") || window.contains("7d") {
-                    if !foundWeekly || pct < weeklyPct { weeklyPct = pct; foundWeekly = true }
-                } else {
-                    if !foundShort || pct < shortPct { shortPct = pct; shortReset = resetStr; foundShort = true }
-                }
-            }
-            if !foundWeekly { weeklyPct = shortPct }
-            return (WatchQuotaBucket(remainingPercent: shortPct, resetText: shortReset, pacePosition: 0.78), Int(weeklyPct.rounded()))
-        }
-
-        let (gShort, gWeek) = extractBucket(isClaude: false)
-        let (cShort, cWeek) = extractBucket(isClaude: true)
-        return QuotaSummary(geminiShort: gShort, geminiWeekly: gWeek, claudeShort: cShort, claudeWeekly: cWeek)
+        return parsed
     }
 
     private static func parseISODate(_ raw: String) -> Date? {
@@ -1175,7 +1137,7 @@ nonisolated public final class WatchGatewayClient: Sendable {
             let ann = s["annotations"] as? [String: Any]
             let title = ((ann?["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty)
                 ?? ((s["summary"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty)
-                ?? String(localized: "未命名对话")
+                ?? WatchL10n.tr("未命名对话")
             let rawStatus = ((s["status"] as? String) ?? "").uppercased()
             let stepCount = (s["stepCount"] as? Int) ?? (s["totalSteps"] as? Int) ?? 0
             let pendingCount = (s["pendingInteractionCount"] as? Int) ?? 0
@@ -1216,7 +1178,7 @@ nonisolated public final class WatchGatewayClient: Sendable {
 
     private static func decodeConversationDetail(cascadeId: String, from data: Data) -> WatchConversationDetail {
         let root = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-        let title = ((root["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty) ?? String(localized: "当前对话")
+        let title = ((root["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty) ?? WatchL10n.tr("当前对话")
         let rawStatus = ((root["status"] as? String) ?? "COMPLETED").uppercased()
         let totalSteps = (root["totalSteps"] as? Int) ?? 0
         let durationStr = (root["duration"] as? String) ?? "00:00"
@@ -1249,7 +1211,7 @@ nonisolated public final class WatchGatewayClient: Sendable {
                 trajectoryId: (pi["trajectoryId"] as? String) ?? "",
                 stepIndex: (pi["stepIndex"] as? Int) ?? 0,
                 type: kind,
-                title: ((pi["title"] as? String)?.nonEmpty) ?? String(localized: "需要确认"),
+                title: ((pi["title"] as? String)?.nonEmpty) ?? WatchL10n.tr("需要确认"),
                 commandOrTarget: cmdOrTarget,
                 riskLevel: (preview?["riskLevel"] as? String) ?? (pi["riskLevel"] as? String),
                 defaultOptionId: pi["defaultOptionId"] as? String,
@@ -1266,7 +1228,7 @@ nonisolated public final class WatchGatewayClient: Sendable {
         var steps: [WatchStepItem] = []
         if let runningTasks = root["runningTasks"] as? [[String: Any]] {
             for (idx, t) in runningTasks.prefix(3).enumerated() {
-                let cmd = ((t["command"] as? String)?.nonEmpty) ?? ((t["title"] as? String)?.nonEmpty) ?? String(localized: "后台任务")
+                let cmd = ((t["command"] as? String)?.nonEmpty) ?? ((t["title"] as? String)?.nonEmpty) ?? WatchL10n.tr("后台任务")
                 let isWaiting = (t["isWaiting"] as? Bool) ?? false
                 steps.append(WatchStepItem(id: "task-\(idx)", kind: isWaiting ? "queued" : "running", text: cmd))
             }
@@ -1276,7 +1238,7 @@ nonisolated public final class WatchGatewayClient: Sendable {
             for (idx, m) in tail.enumerated() {
                 let txt = ((m["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty)
                     ?? ((m["toolNames"] as? [String])?.first)
-                    ?? String(localized: "执行步骤")
+                    ?? WatchL10n.tr("执行步骤")
                 steps.append(WatchStepItem(id: "msg-\(idx)", kind: idx == tail.count - 1 && rawStatus.contains("RUNNING") ? "running" : "done", text: String(txt.prefix(48))))
             }
         }

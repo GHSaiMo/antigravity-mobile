@@ -13,12 +13,12 @@ nonisolated public enum WatchCompanionBridgeError: Error, LocalizedError, Sendab
 
     public var errorDescription: String? {
         switch self {
-        case .unsupported: return String(localized: "当前设备不支持 iPhone 伴侣连接")
-        case .phoneUnreachable: return String(localized: "未连接到 iPhone")
+        case .unsupported: return WatchL10n.tr("当前设备不支持 iPhone 伴侣连接")
+        case .phoneUnreachable: return WatchL10n.tr("未连接到 iPhone")
         case .gatewayNotOnPhone: return "gateway_not_on_phone"
-        case .phoneUnpaired: return String(localized: "iPhone 尚未配对电脑主机")
+        case .phoneUnpaired: return WatchL10n.tr("iPhone 尚未配对电脑主机")
         case .remoteError(let msg): return msg
-        case .invalidReply: return String(localized: "无效网络响应")
+        case .invalidReply: return WatchL10n.tr("无效网络响应")
         }
     }
 }
@@ -73,6 +73,24 @@ public final class WatchConnectivityClient: NSObject {
         guard WCSession.isSupported() else { return }
         activate()
         let payload: [String: Any] = ["type": "watch_standalone_unpaired"]
+        let session = WCSession.default
+        if session.isReachable {
+            session.sendMessage(payload, replyHandler: nil, errorHandler: { _ in
+                session.transferUserInfo(payload)
+            })
+        } else {
+            session.transferUserInfo(payload)
+        }
+    }
+
+    public func notifyLanguageChanged(preference: String, updatedAtMs: Int64) {
+        guard WCSession.isSupported() else { return }
+        activate()
+        let payload: [String: Any] = [
+            "type": "watch_language_changed",
+            "preference": preference,
+            "updatedAtMs": updatedAtMs
+        ]
         let session = WCSession.default
         if session.isReachable {
             session.sendMessage(payload, replyHandler: nil, errorHandler: { _ in
@@ -213,7 +231,7 @@ public final class WatchConnectivityClient: NSObject {
                 }
                 throw WatchCompanionBridgeError.phoneUnpaired
             }
-            let errMsg = (reply["error"] as? String) ?? String(localized: "iPhone 请求失败")
+            let errMsg = (reply["error"] as? String) ?? WatchL10n.tr("iPhone 请求失败")
             throw WatchCompanionBridgeError.remoteError(errMsg)
         }
         return reply
@@ -250,7 +268,7 @@ public final class WatchConnectivityClient: NSObject {
             if (reply["isGatewayOffline"] as? Bool) == true {
                 throw WatchGatewayError.gatewayOffline
             }
-            let msg = (reply["error"] as? String) ?? String(localized: "无法连接主机完成握手")
+            let msg = (reply["error"] as? String) ?? WatchL10n.tr("无法连接主机完成握手")
             throw WatchGatewayError.pairingFailed(msg)
         }
         return (httpStatus, usedURL, responseData)

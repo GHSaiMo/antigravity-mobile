@@ -48,10 +48,23 @@ struct WatchQuotaComplicationView: View {
     @Environment(\.widgetFamily) private var family
     let entry: WatchComplicationEntry
 
-    private var bucket: WatchQuotaBucket { entry.snapshot.geminiShort }
-    private var tint: Color { WatchWidgetColors.quotaTint(bucket.remainingPercent) }
+    private var langCode: String { WatchL10n.currentLanguageCode }
+    private var primary: WatchComplicationQuotaDisplay? { entry.snapshot.complicationPrimaryQuota }
+    private var hasQuota: Bool { primary != nil }
+    private var providerName: String { primary?.providerName ?? "Gemini" }
+    private var windowLabel: String { primary?.windowLabel ?? "5h" }
+    private var bucket: WatchQuotaBucket? { primary?.bucket }
+    private var percent: Double { bucket?.remainingPercent ?? 0 }
+    private var tint: Color { hasQuota ? WatchWidgetColors.quotaTint(percent) : .secondary }
 
     var body: some View {
+        content
+            .environment(\.locale, WatchL10n.locale(for: langCode))
+            .environment(\.layoutDirection, WatchL10n.isRTL(code: langCode) ? .rightToLeft : .leftToRight)
+    }
+
+    @ViewBuilder
+    private var content: some View {
         switch family {
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 4) {
@@ -61,63 +74,73 @@ struct WatchQuotaComplicationView: View {
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                         .frame(width: 15, height: 10)
-                    Text("Gemini · 5h")
+                    Text("\(providerName) · \(windowLabel)")
                         .font(.system(size: 11.5, weight: .bold))
                         .lineLimit(1)
                     Spacer()
-                    Text("\(bucket.intPercent)%")
+                    Text(hasQuota ? WatchL10n.formatPercent(percent, code: langCode) : "--")
                         .font(.system(size: 11.5, weight: .bold, design: .rounded))
                         .foregroundStyle(tint)
                 }
 
                 GeometryReader { geo in
                     let w = max(1, geo.size.width)
+                    let fillFraction = hasQuota && percent > 0 ? max(0.03, min(1.0, percent / 100.0)) : 0.0
                     ZStack(alignment: .leading) {
                         Capsule()
                             .fill(Color.white.opacity(0.18))
                             .frame(height: 5)
-                        Capsule()
-                            .fill(tint)
-                            .frame(width: w * max(0.03, min(1.0, bucket.remainingPercent / 100.0)), height: 5)
-                        RoundedRectangle(cornerRadius: 1)
-                            .fill(WatchWidgetColors.orange)
-                            .frame(width: 2, height: 8)
-                            .offset(x: w * bucket.pacePosition - 1)
+                        if fillFraction > 0 {
+                            Capsule()
+                                .fill(tint)
+                                .frame(width: w * fillFraction, height: 5)
+                        }
+                        if let pace = bucket?.pacePosition {
+                            let clampedPace = max(0.06, min(0.94, pace))
+                            RoundedRectangle(cornerRadius: 1)
+                                .fill(WatchWidgetColors.orange)
+                                .frame(width: 2, height: 8)
+                                .offset(x: w * clampedPace - 1)
+                        }
                     }
                     .frame(height: 8)
                 }
                 .frame(height: 8)
 
                 HStack(spacing: 4) {
-                    Label("\(entry.snapshot.runningCount) 运行中", systemImage: "circle.fill")
+                    Label(WatchL10n.trFormat("%lld 运行中", code: langCode, Int64(entry.snapshot.runningCount)), systemImage: "circle.fill")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.72)
                     Spacer(minLength: 2)
                     if entry.snapshot.pendingApprovalCount > 0 {
-                        Text("\(entry.snapshot.pendingApprovalCount) 待审批")
+                        Text(WatchL10n.trFormat("%lld 待审批", code: langCode, Int64(entry.snapshot.pendingApprovalCount)))
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(WatchWidgetColors.orange)
                             .lineLimit(1)
                             .minimumScaleFactor(0.72)
-                    } else {
-                        Text("7d \(entry.snapshot.geminiWeeklyPercent)%")
+                    } else if let secWin = primary?.secondaryWindowLabel, let secPct = primary?.secondaryPercent {
+                        Text("\(secWin) \(WatchL10n.formatPercentInt(secPct, code: langCode))")
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
+                    } else {
+                        Text("--")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
             .widgetURL(URL(string: "multigravity-watch://quota"))
 
         case .accessoryCircular:
-            Gauge(value: bucket.remainingPercent, in: 0...100) {
-                Text("5h")
+            Gauge(value: percent, in: 0...100) {
+                Text(windowLabel)
                     .font(.system(size: 9, weight: .semibold))
             } currentValueLabel: {
-                Text("\(bucket.intPercent)")
+                Text(hasQuota ? "\(Int(percent.rounded()))" : "--")
                     .font(.system(size: 14, weight: .bold, design: .rounded))
             }
             .gaugeStyle(.accessoryCircularCapacity)
@@ -125,24 +148,38 @@ struct WatchQuotaComplicationView: View {
             .widgetURL(URL(string: "multigravity-watch://quota"))
 
         case .accessoryCorner:
-            Text("\(bucket.intPercent)%")
+            Text(hasQuota ? WatchL10n.formatPercent(percent, code: langCode) : "--")
                 .font(.system(size: 15, weight: .bold, design: .rounded))
                 .foregroundStyle(tint)
                 .widgetCurvesContent()
                 .widgetLabel {
-                    Gauge(value: bucket.remainingPercent, in: 0...100) {
-                        Text("5h")
+                    Gauge(value: percent, in: 0...100) {
+                        Text(windowLabel)
                     }
                     .tint(tint)
                 }
                 .widgetURL(URL(string: "multigravity-watch://quota"))
 
         case .accessoryInline:
-            Text("Gemini 5h \(bucket.intPercent)% · \(entry.snapshot.pendingApprovalCount) 待批")
+            if hasQuota {
+                Text(
+                    WatchL10n.trFormat(
+                        "%@ %@ %lld%% · %lld 待批",
+                        code: langCode,
+                        providerName,
+                        windowLabel,
+                        Int64(percent.rounded()),
+                        Int64(entry.snapshot.pendingApprovalCount)
+                    )
+                )
                 .widgetURL(URL(string: "multigravity-watch://quota"))
+            } else {
+                Text("\(providerName) --")
+                    .widgetURL(URL(string: "multigravity-watch://quota"))
+            }
 
         default:
-            Text("5h \(bucket.intPercent)%")
+            Text(hasQuota ? "\(windowLabel) \(WatchL10n.formatPercent(percent, code: langCode))" : "--")
                 .widgetURL(URL(string: "multigravity-watch://quota"))
         }
     }
@@ -168,10 +205,18 @@ struct WatchPendingComplicationView: View {
     @Environment(\.widgetFamily) private var family
     let entry: WatchComplicationEntry
 
+    private var langCode: String { WatchL10n.currentLanguageCode }
     private var count: Int { entry.snapshot.pendingApprovalCount }
     private var tint: Color { count > 0 ? WatchWidgetColors.orange : WatchWidgetColors.green }
 
     var body: some View {
+        content
+            .environment(\.locale, WatchL10n.locale(for: langCode))
+            .environment(\.layoutDirection, WatchL10n.isRTL(code: langCode) ? .rightToLeft : .leftToRight)
+    }
+
+    @ViewBuilder
+    private var content: some View {
         switch family {
         case .accessoryCircular:
             ZStack {
@@ -180,7 +225,7 @@ struct WatchPendingComplicationView: View {
                     Text("\(count)")
                         .font(.system(size: 16, weight: .bold, design: .rounded))
                         .foregroundStyle(count > 0 ? WatchWidgetColors.orange : .white)
-                    Text(count > 0 ? String(localized: "待批") : String(localized: "清空"))
+                    Text(count > 0 ? WatchL10n.tr("待批", code: langCode) : WatchL10n.tr("清空", code: langCode))
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(tint)
                         .lineLimit(1)
@@ -196,12 +241,12 @@ struct WatchPendingComplicationView: View {
                 .foregroundStyle(tint)
                 .widgetCurvesContent()
                 .widgetLabel {
-                    Text(count > 0 ? String(localized: "待审批") : String(localized: "无待批"))
+                    Text(count > 0 ? WatchL10n.tr("待审批", code: langCode) : WatchL10n.tr("无待批", code: langCode))
                 }
                 .widgetURL(URL(string: "multigravity-watch://pending"))
 
         default:
-            Text(count > 0 ? String(localized: "\(count) 项待审批") : String(localized: "全部已处理"))
+            Text(count > 0 ? WatchL10n.trFormat("%lld 项待审批", code: langCode, Int64(count)) : WatchL10n.tr("全部已处理", code: langCode))
                 .widgetURL(URL(string: "multigravity-watch://pending"))
         }
     }

@@ -8066,13 +8066,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Armed · 2-Step Safety Confirm"
+            "value": "Ready · 2-Step Safety Confirm"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "解除済み・誤操作防止2段階確認"
+            "value": "確認準備完了・2段階安全確認"
           }
         },
         "tr": {
@@ -8084,55 +8084,55 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已预解锁 · 防误触二步确认"
+            "value": "已就绪 · 防误触二步确认"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "已預解鎖 · 防誤觸二步確認"
+            "value": "已就緒 · 防誤觸二步確認"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đã mở khóa · Xác nhận 2 bước"
+            "value": "Sẵn sàng · Xác nhận 2 bước"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "잠금 해제됨 · 오작동 방지 2단계 확인"
+            "value": "확인 준비 · 오작동 방지 2단계"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Desbloqueado · Confirmação em 2 etapas"
+            "value": "Pronto · Confirmação em 2 etapas"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Разблокировано · 2-шаговое подтверждение"
+            "value": "Готово · 2-шаговое подтверждение"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Listo · Confirmación segura en 2 pasos"
+            "value": "Listo · Confirmación en 2 pasos"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Entsperrt · 2-Stufen-Bestätigung"
+            "value": "Bereit · 2-Stufen-Bestätigung"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Armé · Confirmation en 2 étapes"
+            "value": "Prêt · Confirmation en 2 étapes"
           }
         },
         "id": {
@@ -8144,7 +8144,7 @@
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "ปลดล็อกแล้ว · ยืนยัน 2 ขั้นตอน"
+            "value": "พร้อมแล้ว · ยืนยัน 2 ขั้นตอน"
           }
         },
         "it": {
@@ -8156,7 +8156,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Odblokowano · 2-etapowe potwierdzenie"
+            "value": "Gotowe · 2-etapowe potwierdzenie"
           }
         },
         "ar": {
@@ -8168,7 +8168,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Розблоковано · 2-крокове підтвердження"
+            "value": "Готово · 2-крокове підтвердження"
           }
         },
         "he": {
@@ -8190,121 +8190,121 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap below to arm · 2-Step Guard"
+            "value": "Tap below to confirm · 2-Step Guard"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "下をタップして仮解除・誤操作防止"
+            "value": "下をタップして確認準備・2段階"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hazırlamak için dokunun · 2 Adımlı Koruma"
+            "value": "Onaylamak için dokunun · 2 Adım"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "轻点下方预解锁 · 防误触确认"
+            "value": "轻点下方确认 · 防误触保护"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "輕點下方預解鎖 · 防誤觸確認"
+            "value": "輕點下方確認 · 防誤觸保護"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chạm bên dưới để mở khóa 2 bước"
+            "value": "Chạm bên dưới để xác nhận · 2 bước"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "아래를 탭해 1단계 잠금 해제"
+            "value": "아래를 탭해 1단계 확인"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toque abaixo para destravar · 2 etapas"
+            "value": "Toque abaixo p/ confirmar · 2 etapas"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Нажмите ниже для разблокировки"
+            "value": "Нажмите ниже для подтверждения"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca abajo para activar · 2 pasos"
+            "value": "Toca abajo para confirmar · 2 pasos"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Unten tippen zum Entsperren · 2 Stufen"
+            "value": "Unten tippen zur Freigabe · 2 Stufen"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Touchez ci-dessous pour armer · 2 étapes"
+            "value": "Toucher ci-dessous · 2 étapes"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ketuk di bawah untuk membuka kunci"
+            "value": "Ketuk di bawah untuk konfirmasi"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "แตะด้านล่างเพื่อปลดล็อกขั้นแรก"
+            "value": "แตะด้านล่างเพื่อยืนยัน 2 ขั้นตอน"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tocca sotto per sbloccare · 2 fasi"
+            "value": "Tocca sotto per confermare · 2 fasi"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dotknij poniżej, aby odblokować"
+            "value": "Dotknij poniżej, by potwierdzić"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "اضغط أدناه للتهيئة · حماية من خطوتين"
+            "value": "اضغط أدناه للتأكيد · خطوتان"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Натисніть нижче для розблокування"
+            "value": "Натисніть нижче для підтвердження"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "הקש למטה לדריכה · אישור דו-שלבי"
+            "value": "הקש למטה לאישור · דו-שלבי"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ketik di bawah untuk nyahkunci awal"
+            "value": "Ketik di bawah untuk sahkan"
           }
         }
       }
@@ -8438,121 +8438,121 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap to Arm (1/2)"
+            "value": "Tap to Confirm (1/2)"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "タップして仮解除 (1/2)"
+            "value": "タップして確認準備 (1/2)"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hazırlamak İçin Dokun (1/2)"
+            "value": "Onay İçin Dokun (1/2)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "轻点预解锁 (1/2)"
+            "value": "轻点确认 (1/2)"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "輕點預解鎖 (1/2)"
+            "value": "輕點確認 (1/2)"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chạm để mở khóa (1/2)"
+            "value": "Chạm để xác nhận (1/2)"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "탭하여 잠금 해제 (1/2)"
+            "value": "탭하여 1차 확인 (1/2)"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toque para destravar (1/2)"
+            "value": "Toque p/ confirmar (1/2)"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Нажмите для разблок. (1/2)"
+            "value": "Нажмите для подтв. (1/2)"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca para activar (1/2)"
+            "value": "Toca para confirmar (1/2)"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tippen zum Entsperren (1/2)"
+            "value": "Tippen zur Freigabe (1/2)"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toucher pour armer (1/2)"
+            "value": "Toucher pour valider (1/2)"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ketuk untuk Siapkan (1/2)"
+            "value": "Ketuk untuk Konfirmasi (1/2)"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "แตะเพื่อปลดล็อก (1/2)"
+            "value": "แตะเพื่อยืนยัน (1/2)"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tocca per sbloccare (1/2)"
+            "value": "Tocca per confermare (1/2)"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dotknij, by odblokować (1/2)"
+            "value": "Dotknij, by potwierdzić (1/2)"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "اضغط للتهيئة (1/2)"
+            "value": "اضغط للتأكيد (1/2)"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Натисніть для розблок. (1/2)"
+            "value": "Натисніть для підтв. (1/2)"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "הקש לדריכה (1/2)"
+            "value": "הקש לאישור (1/2)"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ketik untuk Sedia (1/2)"
+            "value": "Ketik untuk Sahkan (1/2)"
           }
         }
       }
@@ -9366,7 +9366,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stimme"
+            "value": "Sprache"
           }
         },
         "fr": {
@@ -15869,6 +15869,1006 @@
           "stringUnit": {
             "state": "translated",
             "value": "端對端加密金鑰衍生失敗"
+          }
+        }
+      }
+    },
+    "语言": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اللغة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprache"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Language"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idioma"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Langue"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שפה"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bahasa"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lingua"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "言語"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "언어"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bahasa"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Język"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idioma"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Язык"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ภาษา"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dil"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Мова"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngôn ngữ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语言"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "語言"
+          }
+        }
+      }
+    },
+    "跟随 iPhone": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اتباع iPhone"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wie iPhone"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follow iPhone"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir al iPhone"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suivre l'iPhone"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עקוב אחר iPhone"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ikuti iPhone"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segui iPhone"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone に合わせる"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone 따르기"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ikut iPhone"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jak na iPhone"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir iPhone"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Как на iPhone"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตาม iPhone"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone'u Takip Et"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Як на iPhone"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Theo iPhone"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随 iPhone"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟隨 iPhone"
+          }
+        }
+      }
+    },
+    "跟随手表系统": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نظام الساعة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch-System"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch System"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sistema del Watch"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Système Watch"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מערכת השעון"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sistem Watch"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sistema Watch"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch システム"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch 시스템"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sistem Watch"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System Watch"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sistema do Watch"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Система Watch"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ระบบของ Watch"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Watch Sistemi"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Система Watch"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hệ thống Watch"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随手表系统"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟隨手錶系統"
+          }
+        }
+      }
+    },
+    "全部账号 (%lld)": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "كل الحسابات (%lld)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Konten (%lld)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All Accounts (%lld)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todas las cuentas (%lld)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tous les comptes (%lld)"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כל החשבונות (%lld)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semua Akun (%lld)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tutti gli account (%lld)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全アカウント (%lld)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "전체 계정 (%lld)"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semua Akaun (%lld)"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wszystkie konta (%lld)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todas as contas (%lld)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Все аккаунты (%lld)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "บัญชีทั้งหมด (%lld)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tüm Hesaplar (%lld)"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Усі акаунти (%lld)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tất cả tài khoản (%lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部账号 (%lld)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部帳號 (%lld)"
+          }
+        }
+      }
+    },
+    "当前": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الحالي"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktuell"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actual"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actuel"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נוכחי"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saat Ini"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attuale"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semasa"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bieżący"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atual"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текущий"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ปัจจุบัน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mevcut"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поточний"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiện tại"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前"
+          }
+        }
+      }
+    },
+    "已就绪": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جاهز"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bereit"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prêt"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מוכן"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siap"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pronto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "準備完了"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "준비됨"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sedia"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gotowe"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pronto"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Готово"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "พร้อมใช้งาน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hazır"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Готово"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sẵn sàng"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已就绪"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已就緒"
+          }
+        }
+      }
+    },
+    "未知": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "غير معروف"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unbekannt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconocido"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inconnu"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא ידוע"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak diketahui"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sconosciuto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不明"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "알 수 없음"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak diketahui"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nieznane"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconhecido"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Неизвестно"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไม่ทราบ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilinmiyor"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Невідомо"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không rõ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知"
+          }
+        }
+      }
+    },
+    "配额充足": {
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حصة وفيرة"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontingent gut"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Healthy Quota"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cuota saludable"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quota sain"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מכסה תקינה"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuota Aman"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quota regolare"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "残枠十分"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "할당량 여유"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuota Mencukupi"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limit w normie"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cota saudável"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Квоты достаточно"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "โควตาเพียงพอ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kota Yeterli"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Квота в нормі"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hạn mức dồi dào"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配额充足"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "額度充足"
           }
         }
       }

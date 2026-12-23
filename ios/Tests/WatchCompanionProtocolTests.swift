@@ -30,13 +30,16 @@ enum WatchCompanionProtocolTests {
         testCompanionStateParsingAndZeroSecretBoundary()
         testCompanionWireSnapshotAndDetailDecodeWithinBudget()
         testPairingTicketCandidateURLsAndDictionaryRoundTrip()
+        testCanonicalCockpitQuotaParsingAndTightestComplication()
+        testLegacySnapshotBackwardCompatibleDecode()
+        testWatchLanguagePreferenceAndSyncResolution()
         print("WatchCompanionProtocolTests passed")
     }
 
     static func testCompanionStateParsingAndZeroSecretBoundary() {
         let readyContext: [String: Any] = [
             "type": "companion_state",
-            "version": 1,
+            "version": 2,
             "companionReady": true,
             "activeProfileId": "prof-1",
             "activeGatewayId": "gw_abcdef0123456789",
@@ -45,6 +48,9 @@ enum WatchCompanionProtocolTests {
                 ["id": "prof-1", "gatewayId": "gw_abcdef0123456789", "name": "Mac Studio"],
                 ["id": "prof-2", "gatewayId": "gw_9999999999999999", "name": "Windows Desktop"],
             ],
+            "iosAppLanguage": "en",
+            "watchLanguageOverride": "follow_iphone",
+            "watchLanguageUpdatedAtMs": Int64(1_797_990_000_000),
             "updatedAtMs": Int64(1_797_990_000_000),
         ]
 
@@ -60,6 +66,9 @@ enum WatchCompanionProtocolTests {
         assertEqual(parsed.activeProfileId, "prof-1", "activeProfileId mismatch")
         assertEqual(parsed.activeGatewayId, "gw_abcdef0123456789", "activeGatewayId mismatch")
         assertEqual(parsed.activeHostName, "Mac Studio", "activeHostName mismatch")
+        assertEqual(parsed.iosAppLanguage, "en", "iosAppLanguage should parse")
+        assertEqual(parsed.watchLanguageOverride, "follow_iphone", "watchLanguageOverride should parse")
+        assertEqual(parsed.watchLanguageUpdatedAtMs, 1_797_990_000_000, "watchLanguageUpdatedAtMs should parse")
         assertEqual(parsed.hosts.count, 2, "expected 2 companion hosts")
         assertEqual(parsed.hosts[1].name, "Windows Desktop", "second host name mismatch")
 
@@ -102,15 +111,35 @@ enum WatchCompanionProtocolTests {
                 lastUpdated: now.addingTimeInterval(Double(-idx * 30))
             ))
         }
+        var accounts: [WatchAccountQuotaSummary] = []
+        for idx in 0..<12 {
+            accounts.append(WatchAccountQuotaSummary(
+                id: "acct-\(idx)",
+                displayName: "Account \(idx)",
+                email: "user\(idx)@example.com",
+                subscriptionTier: idx == 0 ? "ULTRA" : "PRO",
+                isCurrent: idx == 0,
+                gemini5h: WatchQuotaBucket(remainingPercent: 100, resetText: "已就绪", pacePosition: nil),
+                geminiWeekly: WatchQuotaBucket(remainingPercent: Double(4 + idx * 5), resetText: "2d 14h", pacePosition: 0.37),
+                claude5h: WatchQuotaBucket(remainingPercent: 75, resetText: "4h 10m", pacePosition: 0.83),
+                claudeWeekly: WatchQuotaBucket(remainingPercent: 85, resetText: "5d 1h", pacePosition: 0.72)
+            ))
+        }
         let snapshot = WatchDashboardSnapshot(
             hostName: "Mac Studio",
             connectionLabel: "iPhone",
             latencyMs: 42,
             isOnline: true,
-            geminiShort: WatchQuotaBucket(remainingPercent: 81, resetText: "3h40m", pacePosition: 0.78),
-            geminiWeeklyPercent: 90,
-            claudeShort: WatchQuotaBucket(remainingPercent: 75, resetText: "4h10m", pacePosition: 0.78),
+            geminiShort: WatchQuotaBucket(remainingPercent: 100, resetText: "已就绪", pacePosition: nil),
+            geminiWeeklyPercent: 4,
+            claudeShort: WatchQuotaBucket(remainingPercent: 75, resetText: "4h 10m", pacePosition: 0.83),
             claudeWeeklyPercent: 85,
+            gemini5h: accounts[0].gemini5h,
+            geminiWeekly: accounts[0].geminiWeekly,
+            claude5h: accounts[0].claude5h,
+            claudeWeekly: accounts[0].claudeWeekly,
+            accounts: accounts,
+            hasQuotaData: true,
             conversations: convs,
             syncedAt: now
         )
@@ -121,8 +150,8 @@ enum WatchCompanionProtocolTests {
             fputs("FAIL: failed to encode WatchDashboardSnapshot\n", stderr)
             exit(1)
         }
-        // WCSession.sendMessage payload budget is ~65 KB; 12 capped conversations must stay comfortably under 20 KB.
-        assertTrue(wireData.count < 20_000, "compact dashboard wire payload (\(wireData.count)B) must stay well below 65KB WCSession cap")
+        // WCSession.sendMessage payload budget is ~65 KB; 12 capped conversations + 12 accounts must stay well under 25 KB.
+        assertTrue(wireData.count < 25_000, "compact dashboard wire payload (\(wireData.count)B) must stay well below 65KB WCSession cap")
 
         guard let decoded = try? WatchSharedStore.makeWireDecoder().decode(WatchDashboardSnapshot.self, from: wireData) else {
             fputs("FAIL: WatchSharedStore.makeWireDecoder failed to decode wire snapshot\n", stderr)
@@ -131,6 +160,8 @@ enum WatchCompanionProtocolTests {
         assertEqual(decoded.hostName, "Mac Studio", "hostName should round-trip")
         assertEqual(decoded.latencyMs, 42, "latencyMs should round-trip")
         assertEqual(decoded.conversations.count, 12, "all 12 conversations should round-trip")
+        assertEqual(decoded.accounts.count, 12, "all 12 accounts should round-trip")
+        assertEqual(decoded.resolvedGeminiWeekly?.intPercent, 4, "weekly 4% should round-trip")
         assertTrue(decoded.conversations[0].isHighRisk, "high risk flag should round-trip")
 
         let detail = WatchConversationDetail(
@@ -195,5 +226,197 @@ enum WatchCompanionProtocolTests {
             ["https://r-eb9c54b7.hk3.multigravity.app", "http://192.168.50.9:58900"],
             "candidateBaseURLs should prioritize public relay then LAN"
         )
+    }
+
+    static func testCanonicalCockpitQuotaParsingAndTightestComplication() {
+        let iso = ISO8601DateFormatter()
+        let fixedNow = Date(timeIntervalSince1970: 1_800_000_000)
+        let reset5h = iso.string(from: fixedNow.addingTimeInterval(2.5 * 3600))      // 50% of 5h window
+        let reset7d = iso.string(from: fixedNow.addingTimeInterval(84.0 * 3600))     // 50% of 168h window
+
+        let payload: [String: Any] = [
+            "updated_at": 1_800_000_000_000,
+            "current_account": [
+                "id": "acct-main",
+                "email": "johannes@example.de",
+                "name": "Johannes",
+                "subscription_tier": "PRO",
+                "is_current": true,
+                "gemini_5h": [
+                    "remaining_fraction": 1.0,
+                    "remaining_percent": 100.0,
+                    "reset_time": "",
+                    "reset_friendly": "已就绪"
+                ],
+                "gemini_weekly": [
+                    "remaining_fraction": 0.04,
+                    "remaining_percent": 4.0,
+                    "reset_time": reset7d,
+                    "reset_friendly": "3d 12h"
+                ],
+                "claude_5h": [
+                    "remaining_fraction": 0.80,
+                    "remaining_percent": 80.0,
+                    "reset_time": reset5h,
+                    "reset_friendly": "2h 30m"
+                ],
+                "claude_weekly": [
+                    "remaining_fraction": 0.62,
+                    "remaining_percent": 62.0,
+                    "reset_time": reset7d,
+                    "reset_friendly": "3d 12h"
+                ]
+            ],
+            "accounts": [
+                // Duplicate of current_account should be deduplicated
+                [
+                    "id": "acct-main",
+                    "email": "johannes@example.de",
+                    "name": "Johannes",
+                    "is_current": true,
+                    "gemini_5h": ["remaining_percent": 100.0, "reset_friendly": "已就绪"],
+                    "gemini_weekly": ["remaining_percent": 4.0, "reset_friendly": "3d 12h"]
+                ],
+                // Free tier account without 5h pools
+                [
+                    "id": "acct-free",
+                    "email": "backup@example.de",
+                    "name": "",
+                    "subscription_tier": "FREE",
+                    "is_current": false,
+                    "gemini_weekly": ["remaining_percent": 42.0, "reset_friendly": "5d 1h"],
+                    "claude_weekly": ["remaining_percent": 90.0, "reset_friendly": "5d 1h"]
+                ]
+            ]
+        ]
+
+        guard let data = try? JSONSerialization.data(withJSONObject: payload),
+              let parsed = WatchQuotaParser.parse(from: data, now: fixedNow) else {
+            fputs("FAIL: WatchQuotaParser failed to parse canonical /api/v1/cockpit/quotas payload\n", stderr)
+            exit(1)
+        }
+
+        assertTrue(parsed.hasQuotaData, "hasQuotaData should be true")
+        assertEqual(parsed.gemini5h?.intPercent, 100, "gemini5h should be 100%")
+        assertEqual(parsed.gemini5h?.resetText, "已就绪", "gemini5h resetText should preserve reset_friendly")
+        assertEqual(parsed.gemini5h?.pacePosition, nil, "empty reset_time should yield nil pacePosition")
+        assertEqual(parsed.geminiWeekly?.intPercent, 4, "geminiWeekly must reflect 4% (not 100%)")
+        assertEqual(parsed.geminiWeekly?.resetText, "3d 12h", "geminiWeekly resetText should be 3d 12h")
+        if let pace = parsed.geminiWeekly?.pacePosition {
+            assertTrue(abs(pace - 0.5) < 0.02, "7d pacePosition should be ~0.50, got \(pace)")
+        } else {
+            fputs("FAIL: expected non-nil 7d pacePosition\n", stderr)
+            exit(1)
+        }
+        assertEqual(parsed.claude5h?.intPercent, 80, "claude5h should be 80%")
+        assertEqual(parsed.claudeWeekly?.intPercent, 62, "claudeWeekly should be 62%")
+        assertEqual(parsed.accounts.count, 2, "duplicate current_account must be deduplicated, leaving 2 accounts")
+        assertEqual(parsed.accounts[0].id, "acct-main", "current account must stay first")
+        assertEqual(parsed.accounts[1].shortLabel, "backup", "blank name should fall back to email prefix")
+        assertEqual(parsed.accounts[1].gemini5h, nil, "FREE account must keep gemini5h=nil instead of fabricating 100%")
+        assertEqual(parsed.accounts[1].geminiWeekly?.intPercent, 42, "FREE account weekly should be 42%")
+
+        let snap = WatchDashboardSnapshot(
+            hostName: "Mac",
+            connectionLabel: "iPhone",
+            latencyMs: 25,
+            isOnline: true,
+            geminiShort: parsed.legacyGeminiShort,
+            geminiWeeklyPercent: parsed.legacyGeminiWeeklyPercent,
+            claudeShort: parsed.legacyClaudeShort,
+            claudeWeeklyPercent: parsed.legacyClaudeWeeklyPercent,
+            gemini5h: parsed.gemini5h,
+            geminiWeekly: parsed.geminiWeekly,
+            claude5h: parsed.claude5h,
+            claudeWeekly: parsed.claudeWeekly,
+            accounts: parsed.accounts,
+            hasQuotaData: parsed.hasQuotaData,
+            conversations: [],
+            syncedAt: fixedNow
+        )
+
+        guard let comp = snap.complicationPrimaryQuota else {
+            fputs("FAIL: expected complicationPrimaryQuota\n", stderr)
+            exit(1)
+        }
+        assertEqual(comp.providerName, "Gemini", "primary provider should be Gemini")
+        assertEqual(comp.windowLabel, "7d", "when 7d (4%) is tighter than 5h (100%), complication must show 7d")
+        assertEqual(comp.bucket.intPercent, 4, "complication primary percent must be 4%")
+        assertEqual(comp.secondaryWindowLabel, "5h", "secondary window label should be 5h")
+        assertEqual(comp.secondaryPercent, 100, "secondary percent should be 100%")
+
+        // Verify Free account snapshot without 5h shows 7d cleanly.
+        let freeSnap = WatchDashboardSnapshot(
+            hostName: "Mac",
+            connectionLabel: "iPhone",
+            latencyMs: 20,
+            isOnline: true,
+            geminiShort: parsed.accounts[1].geminiWeekly!,
+            geminiWeeklyPercent: 42,
+            claudeShort: parsed.accounts[1].claudeWeekly!,
+            claudeWeeklyPercent: 90,
+            gemini5h: nil,
+            geminiWeekly: parsed.accounts[1].geminiWeekly,
+            claude5h: nil,
+            claudeWeekly: parsed.accounts[1].claudeWeekly,
+            accounts: [parsed.accounts[1]],
+            hasQuotaData: true,
+            conversations: [],
+            syncedAt: fixedNow
+        )
+        assertEqual(freeSnap.complicationPrimaryQuota?.windowLabel, "7d", "Free account complication must use 7d")
+        assertEqual(freeSnap.complicationPrimaryQuota?.bucket.intPercent, 42, "Free account complication percent must be 42%")
+        assertEqual(freeSnap.complicationPrimaryQuota?.secondaryWindowLabel, nil, "Free account should have no 5h secondary")
+    }
+
+    static func testLegacySnapshotBackwardCompatibleDecode() {
+        let legacyJSON = """
+        {
+          "hostName": "Old Host",
+          "connectionLabel": "5G",
+          "latencyMs": 33,
+          "isOnline": true,
+          "geminiShort": { "remainingPercent": 66, "resetText": "2h10m", "pacePosition": 0.72 },
+          "geminiWeeklyPercent": 45,
+          "claudeShort": { "remainingPercent": 80, "resetText": "3h", "pacePosition": 0.60 },
+          "claudeWeeklyPercent": 70,
+          "conversations": [],
+          "syncedAt": 1797990000000
+        }
+        """.data(using: .utf8)!
+        guard let decoded = try? WatchSharedStore.makeWireDecoder().decode(WatchDashboardSnapshot.self, from: legacyJSON) else {
+            fputs("FAIL: legacy snapshot JSON should decode cleanly\n", stderr)
+            exit(1)
+        }
+        assertEqual(decoded.hostName, "Old Host", "legacy hostName should decode")
+        assertEqual(decoded.accounts.count, 0, "legacy accounts should default to empty")
+        assertFalse(decoded.hasQuotaData, "legacy snapshot without new fields should report hasQuotaData=false")
+    }
+
+    static func testWatchLanguagePreferenceAndSyncResolution() {
+        assertEqual(
+            WatchL10n.effectiveLanguageCode(preference: "follow_iphone", syncedPhoneLanguage: "en"),
+            "en",
+            "follow_iphone should adopt synced iPhone App language"
+        )
+        assertEqual(
+            WatchL10n.effectiveLanguageCode(preference: "follow_iphone", syncedPhoneLanguage: "zh_TW"),
+            "zh-Hant",
+            "zh_TW should normalize to zh-Hant"
+        )
+        assertEqual(
+            WatchL10n.effectiveLanguageCode(preference: "de", syncedPhoneLanguage: "en"),
+            "de",
+            "explicit watch language override must take precedence over iPhone language"
+        )
+        assertTrue(WatchL10n.isRTL(code: "ar"), "Arabic must be RTL")
+        assertTrue(WatchL10n.isRTL(code: "he"), "Hebrew must be RTL")
+        assertFalse(WatchL10n.isRTL(code: "de"), "German must be LTR")
+        assertEqual(WatchL10n.formatPercent(4, code: "de"), "4%", "German percent format")
+        assertEqual(WatchL10n.formatPercent(4, code: "tr"), "%4", "Turkish percent prefix format")
+        assertEqual(WatchL10n.localizedResetText("3d 12h", code: "de"), "3T 12h", "German day unit should be T")
+        assertEqual(WatchL10n.localizedResetText("3d 12h", code: "en"), "3d 12h", "English duration should stay 3d 12h")
+        assertTrue(WatchL10n.isStatusKeywordReset("已就绪"), "已就绪 should be recognized as status keyword")
+        assertFalse(WatchL10n.isStatusKeywordReset("3d 12h"), "3d 12h is a countdown, not a status keyword")
     }
 }

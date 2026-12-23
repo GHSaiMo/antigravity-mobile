@@ -9,6 +9,34 @@ public struct WatchPairingSheetView: View {
 
     public init() {}
 
+    private static let watchLanguageChoices: [(code: String, nativeName: String)] = [
+        ("zh-Hans", "简体中文"),
+        ("zh-Hant", "繁體中文"),
+        ("en", "English"),
+        ("de", "Deutsch"),
+        ("ja", "日本語"),
+        ("ko", "한국어"),
+        ("fr", "Français"),
+        ("es", "Español"),
+        ("pt-BR", "Português (BR)"),
+        ("it", "Italiano"),
+        ("ru", "Русский"),
+        ("uk", "Українська"),
+        ("pl", "Polski"),
+        ("tr", "Türkçe"),
+        ("vi", "Tiếng Việt"),
+        ("th", "ไทย"),
+        ("id", "Bahasa Indonesia"),
+        ("ms", "Bahasa Melayu"),
+        ("ar", "العربية"),
+        ("he", "עברית"),
+    ]
+
+    private var currentIOSLanguageNativeName: String {
+        let code = AppUILanguage.current.rawValue
+        return Self.watchLanguageChoices.first(where: { $0.code == code })?.nativeName ?? code
+    }
+
     public var body: some View {
         Form {
             Section {
@@ -62,6 +90,21 @@ public struct WatchPairingSheetView: View {
                             .font(.system(.caption, design: .monospaced))
                             .foregroundColor(.secondary)
                     }
+                }
+
+                Picker(selection: Binding(
+                    get: { bridge.watchLanguagePreference },
+                    set: { bridge.setWatchLanguagePreference($0) }
+                )) {
+                    Text(String(localized: "跟随 iPhone App") + " (\(currentIOSLanguageNativeName))")
+                        .tag("follow_iphone")
+                    Text("跟随手表系统")
+                        .tag("system")
+                    ForEach(Self.watchLanguageChoices, id: \.code) { item in
+                        Text(item.nativeName).tag(item.code)
+                    }
+                } label: {
+                    Text("手表语言")
                 }
             } header: {
                 Text("概览")

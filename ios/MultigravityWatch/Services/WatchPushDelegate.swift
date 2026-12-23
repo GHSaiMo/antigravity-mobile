@@ -90,23 +90,27 @@ public final class WatchPushManager: NSObject {
         WKApplication.shared().registerForRemoteNotifications()
     }
 
+    public func refreshLocalizedCategories() {
+        registerCategories(center: UNUserNotificationCenter.current())
+    }
+
     private func registerCategories(center: UNUserNotificationCenter) {
-        let approve = UNNotificationAction(identifier: Self.actionApproveId, title: String(localized: "允许本次"), options: [.authenticationRequired])
-        let deny = UNNotificationAction(identifier: Self.actionDenyId, title: String(localized: "拒绝"), options: [.destructive, .authenticationRequired])
-        let review = UNNotificationAction(identifier: Self.actionReviewId, title: String(localized: "查看详情"), options: [.foreground])
+        let approve = UNNotificationAction(identifier: Self.actionApproveId, title: WatchL10n.tr("允许本次"), options: [.authenticationRequired])
+        let deny = UNNotificationAction(identifier: Self.actionDenyId, title: WatchL10n.tr("拒绝"), options: [.destructive, .authenticationRequired])
+        let review = UNNotificationAction(identifier: Self.actionReviewId, title: WatchL10n.tr("查看详情"), options: [.foreground])
         let reply = UNTextInputNotificationAction(
             identifier: Self.actionReplyId,
-            title: String(localized: "快捷回复"),
+            title: WatchL10n.tr("快捷回复"),
             options: [.authenticationRequired],
-            textInputButtonTitle: String(localized: "发送"),
-            textInputPlaceholder: String(localized: "听写或输入回复...")
+            textInputButtonTitle: WatchL10n.tr("发送"),
+            textInputPlaceholder: WatchL10n.tr("听写或输入回复...")
         )
         let replyQuestion = UNTextInputNotificationAction(
             identifier: Self.actionReplyQuestionId,
-            title: String(localized: "回复"),
+            title: WatchL10n.tr("回复"),
             options: [.authenticationRequired],
-            textInputButtonTitle: String(localized: "发送"),
-            textInputPlaceholder: String(localized: "输入回答...")
+            textInputButtonTitle: WatchL10n.tr("发送"),
+            textInputPlaceholder: WatchL10n.tr("输入回答...")
         )
 
         center.setNotificationCategories([

@@ -21,7 +21,7 @@ struct WatchStandardApprovalView: View {
     }
 
     private var actionTitle: String {
-        resolvedDetail.pendingInteraction?.title ?? String(localized: "运行终端命令")
+        resolvedDetail.pendingInteraction?.title ?? WatchL10n.tr("运行终端命令")
     }
 
     private var commandText: String {
@@ -30,7 +30,7 @@ struct WatchStandardApprovalView: View {
 
     private var hostName: String {
         let raw = model.activeProfile?.displayName ?? model.snapshot.hostName
-        return raw == String(localized: "直连主机") ? String(localized: "开发主机") : raw
+        return raw == WatchL10n.tr("直连主机") ? WatchL10n.tr("开发主机") : raw
     }
 
     var body: some View {
@@ -40,7 +40,7 @@ struct WatchStandardApprovalView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 7) {
                     WatchTopHeader(
-                        title: String(localized: "执行审批"),
+                        title: WatchL10n.tr("执行审批"),
                         icon: "terminal.fill",
                         iconColor: MgyWatchColors.indigoBright
                     )
@@ -50,7 +50,7 @@ struct WatchStandardApprovalView: View {
                             .foregroundStyle(MgyWatchColors.muted)
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
-                        Text("第 \(stepIndex) 步")
+                        Text(WatchL10n.trFormat("第 %lld 步", Int64(stepIndex)))
                             .foregroundStyle(MgyWatchColors.indigoBright)
                             .fontWeight(.bold)
                             .lineLimit(1)
@@ -102,7 +102,7 @@ struct WatchStandardApprovalView: View {
                                 Image(systemName: "checkmark.circle.fill")
                                     .font(.system(size: 12.5, weight: .bold))
                             }
-                            Text("允许本次执行")
+                            Text(WatchL10n.tr("允许本次执行"))
                                 .font(.system(size: 12.5, weight: .bold))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.72)
@@ -127,7 +127,7 @@ struct WatchStandardApprovalView: View {
                                 if ok { dismiss() }
                             }
                         } label: {
-                            Text("拒绝")
+                            Text(WatchL10n.tr("拒绝"))
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(MgyWatchColors.redLight)
                                 .lineLimit(1)
@@ -149,7 +149,7 @@ struct WatchStandardApprovalView: View {
                                 dismiss()
                             }
                         } label: {
-                            Text("稍后")
+                            Text(WatchL10n.tr("稍后"))
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(Color.white.opacity(0.86))
                                 .lineLimit(1)
@@ -200,7 +200,7 @@ struct WatchHighRiskApprovalView: View {
     }
 
     private var actionTitle: String {
-        resolvedDetail.pendingInteraction?.title ?? String(localized: "高危终端操作")
+        resolvedDetail.pendingInteraction?.title ?? WatchL10n.tr("高危终端操作")
     }
 
     private var commandText: String {
@@ -214,7 +214,7 @@ struct WatchHighRiskApprovalView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 6.5) {
                     WatchTopHeader(
-                        title: String(localized: "高危操作"),
+                        title: WatchL10n.tr("高危操作"),
                         icon: "exclamationmark.shield.fill",
                         iconColor: MgyWatchColors.orange
                     )
@@ -226,7 +226,7 @@ struct WatchHighRiskApprovalView: View {
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
                             Spacer(minLength: 2)
-                            Text("高危")
+                            Text(WatchL10n.tr("高危"))
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundStyle(MgyWatchColors.orange)
                                 .lineLimit(1)
@@ -257,7 +257,7 @@ struct WatchHighRiskApprovalView: View {
                         Image(systemName: isArmed ? "hand.tap.fill" : "lock.shield.fill")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(MgyWatchColors.orange)
-                        Text(isArmed ? String(localized: "已预解锁 · 防误触二步确认") : String(localized: "轻点下方预解锁 · 防误触确认"))
+                        Text(isArmed ? WatchL10n.tr("已预解锁 · 防误触二步确认") : WatchL10n.tr("轻点下方预解锁 · 防误触确认"))
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(Color.white.opacity(0.76))
                             .lineLimit(1)
@@ -278,7 +278,7 @@ struct WatchHighRiskApprovalView: View {
                                     .font(.system(size: 11.5, weight: .bold))
                                     .foregroundStyle(MgyWatchColors.orange)
                             }
-                            Text(isArmed ? String(localized: "再次点击执行 (2/2)") : String(localized: "轻点预解锁 (1/2)"))
+                            Text(isArmed ? WatchL10n.tr("再次点击执行 (2/2)") : WatchL10n.tr("轻点预解锁 (1/2)"))
                                 .font(.system(size: 12.5, weight: .bold))
                                 .foregroundStyle(.white)
                                 .lineLimit(2)
@@ -315,7 +315,7 @@ struct WatchHighRiskApprovalView: View {
                                 if ok { dismiss() }
                             }
                         } label: {
-                            Text("拒绝")
+                            Text(WatchL10n.tr("拒绝"))
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(MgyWatchColors.redLight)
                                 .lineLimit(1)
@@ -336,7 +336,7 @@ struct WatchHighRiskApprovalView: View {
                             HStack(spacing: 3.5) {
                                 Image(systemName: "iphone")
                                     .font(.system(size: 10.5, weight: .semibold))
-                                Text("手机核验")
+                                Text(WatchL10n.tr("手机核验"))
                                     .font(.system(size: 11.5, weight: .bold))
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.72)

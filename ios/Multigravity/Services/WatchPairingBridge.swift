@@ -26,6 +26,7 @@ public final class WatchPairingBridge: NSObject {
     public private(set) var transferState: TransferState = .idle
     public private(set) var lastWatchDeviceId: String? = nil
     public private(set) var lastWatchHostName: String? = nil
+    public var watchLanguagePreference: String = "follow_iphone"
 
     private static let lastWatchDeviceIdKey = "mgy.watch.last_standalone_device_id"
     private static let lastWatchHostNameKey = "mgy.watch.last_standalone_host_name"
@@ -50,9 +51,18 @@ public final class WatchPairingBridge: NSObject {
         if let savedHost, !savedHost.isEmpty {
             self.lastWatchHostName = savedHost
         }
+        self.watchLanguagePreference = WatchCompanionProxy.loadWatchLanguagePreference().preference
         #if canImport(WatchConnectivity) && os(iOS)
         self.isSupported = WCSession.isSupported()
         #endif
+    }
+
+    public func setWatchLanguagePreference(_ preference: String) {
+        let clean = preference.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effective = clean.isEmpty ? "follow_iphone" : clean
+        self.watchLanguagePreference = effective
+        WatchCompanionProxy.saveWatchLanguagePreference(effective)
+        syncCompanionContext()
     }
 
     public func activate() {
@@ -222,6 +232,18 @@ public final class WatchPairingBridge: NSObject {
             self.clearStandalonePairedRecord()
             if case .pairedOnWatch = self.transferState {
                 self.transferState = .idle
+            }
+        case "watch_language_changed":
+            if let pref = (payload["preference"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !pref.isEmpty {
+                let remoteTs = (payload["updatedAtMs"] as? Int64)
+                    ?? (payload["updatedAtMs"] as? NSNumber)?.int64Value
+                    ?? Int64((Date().timeIntervalSince1970 * 1000.0).rounded())
+                let local = WatchCompanionProxy.loadWatchLanguagePreference()
+                if remoteTs >= local.updatedAtMs {
+                    self.watchLanguagePreference = pref
+                    WatchCompanionProxy.saveWatchLanguagePreference(pref, updatedAtMs: remoteTs)
+                }
             }
         case "open_cascade":
             if let cid = (payload["cascadeId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),

@@ -41,9 +41,262 @@ nonisolated public enum WatchConstants {
     public static let snapshotFileName = "watch_dashboard_snapshot_v1.json"
     public static let standalonePushKey = "watch.standalone_push_enabled"
     public static let demoModeKey = "watch.demo_mode_enabled"
+    public static let languagePreferenceKey = "watch.language_preference"
+    public static let languageUpdatedAtKey = "watch.language_updated_at_ms"
+    public static let syncedPhoneLanguageKey = "watch.synced_phone_language"
     public static let quotaWidgetKind = "WatchQuotaComplication"
     public static let pendingWidgetKind = "WatchPendingComplication"
     public static let launcherWidgetKind = "WatchLauncherComplication"
+}
+
+// MARK: - Watch Localization Helper (Shared by Watch App & Watch Widgets; Follow iPhone or Override)
+
+nonisolated public struct WatchLanguageOption: Identifiable, Equatable, Sendable {
+    public let code: String
+    public let nativeName: String
+    public var id: String { code }
+}
+
+nonisolated public enum WatchL10n {
+    public static let followPhonePreference = "follow_iphone"
+    public static let systemPreference = "system"
+
+    public static let supportedLanguages: [WatchLanguageOption] = [
+        WatchLanguageOption(code: "zh-Hans", nativeName: "简体中文"),
+        WatchLanguageOption(code: "zh-Hant", nativeName: "繁體中文"),
+        WatchLanguageOption(code: "en", nativeName: "English"),
+        WatchLanguageOption(code: "de", nativeName: "Deutsch"),
+        WatchLanguageOption(code: "ja", nativeName: "日本語"),
+        WatchLanguageOption(code: "ko", nativeName: "한국어"),
+        WatchLanguageOption(code: "fr", nativeName: "Français"),
+        WatchLanguageOption(code: "es", nativeName: "Español"),
+        WatchLanguageOption(code: "pt-BR", nativeName: "Português (BR)"),
+        WatchLanguageOption(code: "it", nativeName: "Italiano"),
+        WatchLanguageOption(code: "ru", nativeName: "Русский"),
+        WatchLanguageOption(code: "uk", nativeName: "Українська"),
+        WatchLanguageOption(code: "pl", nativeName: "Polski"),
+        WatchLanguageOption(code: "tr", nativeName: "Türkçe"),
+        WatchLanguageOption(code: "vi", nativeName: "Tiếng Việt"),
+        WatchLanguageOption(code: "th", nativeName: "ไทย"),
+        WatchLanguageOption(code: "id", nativeName: "Bahasa Indonesia"),
+        WatchLanguageOption(code: "ms", nativeName: "Bahasa Melayu"),
+        WatchLanguageOption(code: "ar", nativeName: "العربية"),
+        WatchLanguageOption(code: "he", nativeName: "עברית"),
+    ]
+
+    private static let supportedCodes: Set<String> = Set(supportedLanguages.map(\.code))
+
+    public static func normalizeLanguageCode(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let cleaned = raw
+            .replacingOccurrences(of: "_", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return nil }
+        let lower = cleaned.lowercased()
+        if lower.hasPrefix("zh-hant")
+            || lower.contains("-hant")
+            || lower.hasPrefix("zh-tw")
+            || lower.hasPrefix("zh-hk")
+            || lower.hasPrefix("zh-mo") {
+            return "zh-Hant"
+        }
+        if lower == "zh" || lower.hasPrefix("zh-") { return "zh-Hans" }
+        if lower == "pt" || lower.hasPrefix("pt-") { return "pt-BR" }
+        if lower == "in" || lower.hasPrefix("in-") || lower == "id" || lower.hasPrefix("id-") { return "id" }
+        if lower == "iw" || lower.hasPrefix("iw-") || lower == "he" || lower.hasPrefix("he-") { return "he" }
+        let primary = lower.split(separator: "-").first.map(String.init) ?? lower
+        if supportedCodes.contains(primary) { return primary }
+        if supportedCodes.contains(cleaned) { return cleaned }
+        return "en"
+    }
+
+    public static func normalizePreference(_ raw: String?) -> String {
+        guard let raw else { return followPhonePreference }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed == followPhonePreference { return followPhonePreference }
+        if trimmed == systemPreference { return systemPreference }
+        return normalizeLanguageCode(trimmed) ?? followPhonePreference
+    }
+
+    public static func systemLanguageCode(base: Bundle = .main) -> String {
+        let preferred = base.preferredLocalizations.first ?? Locale.preferredLanguages.first ?? "en"
+        return normalizeLanguageCode(preferred) ?? "en"
+    }
+
+    public static func effectiveLanguageCode(
+        preference: String? = nil,
+        syncedPhoneLanguage: String? = nil,
+        base: Bundle = .main
+    ) -> String {
+        let pref = normalizePreference(preference ?? WatchSharedStore.shared.loadLanguagePreference())
+        switch pref {
+        case followPhonePreference:
+            let synced = syncedPhoneLanguage ?? WatchSharedStore.shared.loadSyncedPhoneLanguage()
+            if let norm = normalizeLanguageCode(synced) {
+                return norm
+            }
+            return systemLanguageCode(base: base)
+        case systemPreference:
+            return systemLanguageCode(base: base)
+        default:
+            return normalizeLanguageCode(pref) ?? systemLanguageCode(base: base)
+        }
+    }
+
+    public static var currentLanguageCode: String {
+        effectiveLanguageCode()
+    }
+
+    public static func locale(for code: String) -> Locale {
+        switch code {
+        case "ar": return Locale(identifier: "ar-u-nu-latn")
+        case "he": return Locale(identifier: "he-u-nu-latn")
+        default: return Locale(identifier: code)
+        }
+    }
+
+    public static var currentLocale: Locale {
+        locale(for: currentLanguageCode)
+    }
+
+    public static func isRTL(code: String) -> Bool {
+        code == "ar" || code == "he"
+    }
+
+    public static func nativeName(for code: String) -> String {
+        supportedLanguages.first(where: { $0.code == code })?.nativeName ?? code
+    }
+
+    public static func bundle(for code: String, in base: Bundle = .main) -> Bundle {
+        let candidates = Bundle.preferredLocalizations(from: base.localizations, forPreferences: [code])
+        for candidate in candidates {
+            if let path = base.path(forResource: candidate, ofType: "lproj"),
+               let b = Bundle(path: path) {
+                return b
+            }
+        }
+        if let path = base.path(forResource: code, ofType: "lproj"),
+           let b = Bundle(path: path) {
+            return b
+        }
+        return base
+    }
+
+    public static func tr(_ key: String, code: String? = nil, base: Bundle = .main) -> String {
+        let resolved = code ?? currentLanguageCode
+        let b = bundle(for: resolved, in: base)
+        return b.localizedString(forKey: key, value: nil, table: nil)
+    }
+
+    public static func trFormat(_ key: String, code: String? = nil, base: Bundle = .main, _ args: CVarArg...) -> String {
+        let resolved = code ?? currentLanguageCode
+        let fmt = tr(key, code: resolved, base: base)
+        return String(format: fmt, locale: locale(for: resolved), arguments: args)
+    }
+
+    public static func formatPercent(_ value: Double, code: String? = nil) -> String {
+        let rounded = Int(max(0, min(100, value)).rounded())
+        let resolved = code ?? currentLanguageCode
+        return resolved == "tr" ? "%\(rounded)" : "\(rounded)%"
+    }
+
+    public static func formatPercentInt(_ value: Int, code: String? = nil) -> String {
+        let clamped = max(0, min(100, value))
+        let resolved = code ?? currentLanguageCode
+        return resolved == "tr" ? "%\(clamped)" : "\(clamped)%"
+    }
+
+    private static let compactDurationRegex = try? NSRegularExpression(
+        pattern: #"(?:<)?(\d+)\s*([dhm])(?![A-Za-z])"#
+    )
+
+    /// Localizes gateway `reset_friendly` status keywords (`已就绪` / `未知` / `配额充足`) and
+    /// compact countdown units (`3d 11h`, `4h 12m`, `<1m`) using the active Watch language.
+    public static func localizedResetText(_ raw: String, code: String? = nil) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != "--" else { return "--" }
+        let resolved = code ?? currentLanguageCode
+        let lower = trimmed.lowercased()
+        if trimmed == "已就绪" || trimmed == "就绪" || trimmed == "已就緒" || trimmed == "就緒" || lower == "ready" {
+            return tr("已就绪", code: resolved)
+        }
+        if trimmed == "未知" || lower == "unknown" {
+            return tr("未知", code: resolved)
+        }
+        if trimmed == "配额充足" || trimmed == "配額充足" {
+            return tr("配额充足", code: resolved)
+        }
+        if resolved == "en" { return trimmed }
+        guard let regex = compactDurationRegex else { return trimmed }
+        let ns = trimmed as NSString
+        let matches = regex.matches(in: trimmed, range: NSRange(location: 0, length: ns.length))
+        guard !matches.isEmpty else { return trimmed }
+        var out = trimmed
+        for match in matches.reversed() {
+            let fullRange = match.range
+            let token = ns.substring(with: fullRange)
+            let isLessThan = token.hasPrefix("<")
+            let num = ns.substring(with: match.range(at: 1))
+            let unit = ns.substring(with: match.range(at: 2))
+            let localizedUnit: String
+            switch (resolved, unit) {
+            case ("zh-Hans", "d"): localizedUnit = "天"
+            case ("zh-Hans", "h"): localizedUnit = "小时"
+            case ("zh-Hans", "m"): localizedUnit = "分"
+            case ("zh-Hant", "d"): localizedUnit = "天"
+            case ("zh-Hant", "h"): localizedUnit = "小時"
+            case ("zh-Hant", "m"): localizedUnit = "分"
+            case ("ja", "d"): localizedUnit = "日"
+            case ("ja", "h"): localizedUnit = "時間"
+            case ("ja", "m"): localizedUnit = "分"
+            case ("ko", "d"): localizedUnit = "일"
+            case ("ko", "h"): localizedUnit = "시간"
+            case ("ko", "m"): localizedUnit = "분"
+            case ("ru", "d"): localizedUnit = "д"
+            case ("ru", "h"): localizedUnit = "ч"
+            case ("ru", "m"): localizedUnit = "м"
+            case ("uk", "d"): localizedUnit = "д"
+            case ("uk", "h"): localizedUnit = "год"
+            case ("uk", "m"): localizedUnit = "хв"
+            case ("de", "d"): localizedUnit = "T"
+            case ("fr", "d"): localizedUnit = "j"
+            case ("it", "d"): localizedUnit = "g"
+            case ("tr", "d"): localizedUnit = "g"
+            case ("tr", "h"): localizedUnit = "sa"
+            case ("tr", "m"): localizedUnit = "dk"
+            case ("vi", "d"): localizedUnit = "ng"
+            case ("vi", "h"): localizedUnit = "g"
+            case ("vi", "m"): localizedUnit = "p"
+            case ("th", "d"): localizedUnit = "วัน"
+            case ("th", "h"): localizedUnit = "ชม."
+            case ("th", "m"): localizedUnit = "น."
+            case ("id", "d"), ("ms", "d"): localizedUnit = "hr"
+            case ("id", "h"), ("ms", "h"): localizedUnit = "j"
+            case ("ar", "d"): localizedUnit = "ي"
+            case ("ar", "h"): localizedUnit = "س"
+            case ("ar", "m"): localizedUnit = "د"
+            case ("he", "d"): localizedUnit = "י'"
+            case ("he", "h"): localizedUnit = "ש'"
+            case ("he", "m"): localizedUnit = "ד'"
+            default: localizedUnit = unit
+            }
+            let replacement = "\(isLessThan ? "<" : "")\(num)\(localizedUnit)"
+            if let swiftRange = Range(fullRange, in: out) {
+                out.replaceSubrange(swiftRange, with: replacement)
+            }
+        }
+        return out
+    }
+
+    public static func isStatusKeywordReset(_ raw: String) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = trimmed.lowercased()
+        return trimmed.isEmpty
+            || trimmed == "--"
+            || trimmed == "已就绪" || trimmed == "就绪" || trimmed == "已就緒" || trimmed == "就緒" || lower == "ready"
+            || trimmed == "未知" || lower == "unknown"
+            || trimmed == "配额充足" || trimmed == "配額充足"
+    }
 }
 
 // MARK: - Pairing Handoff Ticket (iPhone QR scan -> WatchConnectivity -> Watch P-256 handshake)
@@ -127,10 +380,10 @@ nonisolated public struct WatchPairingTicket: Codable, Equatable, Sendable {
 
     public var hostDisplayName: String {
         switch (platform ?? os)?.lowercased() {
-        case "windows", "win": return String(localized: "Windows 主机")
-        case "linux": return String(localized: "Linux 主机")
-        case "darwin", "macos", "mac": return String(localized: "Mac 主机")
-        default: return String(localized: "开发主机")
+        case "windows", "win": return WatchL10n.tr("Windows 主机")
+        case "linux": return WatchL10n.tr("Linux 主机")
+        case "darwin", "macos", "mac": return WatchL10n.tr("Mac 主机")
+        default: return WatchL10n.tr("开发主机")
         }
     }
 
@@ -252,6 +505,9 @@ nonisolated public struct WatchCompanionState: Codable, Equatable, Sendable {
     public let activeHostName: String?
     public let hosts: [WatchCompanionHostInfo]
     public let updatedAtMs: Int64
+    public let iosAppLanguage: String?
+    public let watchLanguageOverride: String?
+    public let watchLanguageUpdatedAtMs: Int64?
 
     public static let unavailable = WatchCompanionState(
         isReady: false,
@@ -259,7 +515,10 @@ nonisolated public struct WatchCompanionState: Codable, Equatable, Sendable {
         activeGatewayId: nil,
         activeHostName: nil,
         hosts: [],
-        updatedAtMs: 0
+        updatedAtMs: 0,
+        iosAppLanguage: nil,
+        watchLanguageOverride: nil,
+        watchLanguageUpdatedAtMs: nil
     )
 
     public init(
@@ -268,7 +527,10 @@ nonisolated public struct WatchCompanionState: Codable, Equatable, Sendable {
         activeGatewayId: String?,
         activeHostName: String?,
         hosts: [WatchCompanionHostInfo],
-        updatedAtMs: Int64
+        updatedAtMs: Int64,
+        iosAppLanguage: String? = nil,
+        watchLanguageOverride: String? = nil,
+        watchLanguageUpdatedAtMs: Int64? = nil
     ) {
         self.isReady = isReady
         self.activeProfileId = activeProfileId
@@ -276,6 +538,9 @@ nonisolated public struct WatchCompanionState: Codable, Equatable, Sendable {
         self.activeHostName = activeHostName
         self.hosts = hosts
         self.updatedAtMs = updatedAtMs
+        self.iosAppLanguage = iosAppLanguage
+        self.watchLanguageOverride = watchLanguageOverride
+        self.watchLanguageUpdatedAtMs = watchLanguageUpdatedAtMs
     }
 
     public static func from(context: [String: Any]) -> WatchCompanionState? {
@@ -298,13 +563,22 @@ nonisolated public struct WatchCompanionState: Codable, Equatable, Sendable {
         let updatedAtMs = (context["updatedAtMs"] as? Int64)
             ?? (context["updatedAtMs"] as? NSNumber)?.int64Value
             ?? Int64((Date().timeIntervalSince1970 * 1000.0).rounded())
+        let iosLangRaw = (context["iosAppLanguage"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let iosLang = (iosLangRaw?.isEmpty == false) ? WatchL10n.normalizeLanguageCode(iosLangRaw) : nil
+        let watchLangRaw = (context["watchLanguageOverride"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let watchLang = (watchLangRaw?.isEmpty == false) ? WatchL10n.normalizePreference(watchLangRaw) : nil
+        let watchLangTs = (context["watchLanguageUpdatedAtMs"] as? Int64)
+            ?? (context["watchLanguageUpdatedAtMs"] as? NSNumber)?.int64Value
         return WatchCompanionState(
             isReady: ready,
             activeProfileId: activeProfileId?.isEmpty == true ? nil : activeProfileId,
             activeGatewayId: activeGatewayId?.isEmpty == true ? nil : activeGatewayId,
             activeHostName: activeHostName?.isEmpty == true ? nil : activeHostName,
             hosts: hosts,
-            updatedAtMs: updatedAtMs
+            updatedAtMs: updatedAtMs,
+            iosAppLanguage: iosLang,
+            watchLanguageOverride: watchLang,
+            watchLanguageUpdatedAtMs: watchLangTs
         )
     }
 }
@@ -416,12 +690,16 @@ nonisolated public struct WatchWorkspaceItem: Codable, Identifiable, Hashable, S
 nonisolated public struct WatchQuotaBucket: Codable, Equatable, Sendable {
     public let remainingPercent: Double
     public let resetText: String
-    public let pacePosition: Double // 0.0...1.0 expected remaining threshold for Pace Cursor
+    public let pacePosition: Double? // 0.0...1.0 expected remaining threshold for Pace Cursor; nil when unavailable
 
-    public init(remainingPercent: Double, resetText: String, pacePosition: Double = 0.75) {
+    public init(remainingPercent: Double, resetText: String, pacePosition: Double? = nil) {
         self.remainingPercent = max(0, min(100, remainingPercent))
         self.resetText = resetText
-        self.pacePosition = max(0.05, min(0.95, pacePosition))
+        if let pacePosition, pacePosition.isFinite {
+            self.pacePosition = max(0.05, min(0.95, pacePosition))
+        } else {
+            self.pacePosition = nil
+        }
     }
 
     public var intPercent: Int {
@@ -429,17 +707,215 @@ nonisolated public struct WatchQuotaBucket: Codable, Equatable, Sendable {
     }
 }
 
+nonisolated public struct WatchAccountQuotaSummary: Codable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let displayName: String
+    public let email: String
+    public let subscriptionTier: String?
+    public let isCurrent: Bool
+    public let gemini5h: WatchQuotaBucket?
+    public let geminiWeekly: WatchQuotaBucket?
+    public let claude5h: WatchQuotaBucket?
+    public let claudeWeekly: WatchQuotaBucket?
+
+    public init(
+        id: String,
+        displayName: String,
+        email: String,
+        subscriptionTier: String? = nil,
+        isCurrent: Bool,
+        gemini5h: WatchQuotaBucket?,
+        geminiWeekly: WatchQuotaBucket?,
+        claude5h: WatchQuotaBucket?,
+        claudeWeekly: WatchQuotaBucket?
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.email = email
+        self.subscriptionTier = subscriptionTier
+        self.isCurrent = isCurrent
+        self.gemini5h = gemini5h
+        self.geminiWeekly = geminiWeekly
+        self.claude5h = claude5h
+        self.claudeWeekly = claudeWeekly
+    }
+
+    public var shortLabel: String {
+        let trimmedName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedName.isEmpty { return trimmedName }
+        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let at = trimmedEmail.firstIndex(of: "@") {
+            let prefix = String(trimmedEmail[..<at])
+            if !prefix.isEmpty { return prefix }
+        }
+        return trimmedEmail
+    }
+
+    public var hasAnyQuota: Bool {
+        gemini5h != nil || geminiWeekly != nil || claude5h != nil || claudeWeekly != nil
+    }
+}
+
+nonisolated public struct WatchComplicationQuotaDisplay: Equatable, Sendable {
+    public let providerName: String   // "Gemini" | "Claude"
+    public let windowLabel: String    // "5h" | "7d"
+    public let bucket: WatchQuotaBucket
+    public let secondaryWindowLabel: String?
+    public let secondaryPercent: Int?
+}
+
 nonisolated public struct WatchDashboardSnapshot: Codable, Equatable, Sendable {
     public let hostName: String
-    public let connectionLabel: String // "5G 直连" | "Wi-Fi 直连" | "局域网" | "演示模式"
+    public let connectionLabel: String // "5G 直连" | "Wi-Fi 直连" | "局域网" | "演示模式" | "iPhone"
     public let latencyMs: Int?
     public let isOnline: Bool
     public let geminiShort: WatchQuotaBucket
     public let geminiWeeklyPercent: Int
     public let claudeShort: WatchQuotaBucket
     public let claudeWeeklyPercent: Int
+    public let gemini5h: WatchQuotaBucket?
+    public let geminiWeekly: WatchQuotaBucket?
+    public let claude5h: WatchQuotaBucket?
+    public let claudeWeekly: WatchQuotaBucket?
+    public let accounts: [WatchAccountQuotaSummary]
+    public let hasQuotaData: Bool
     public let conversations: [WatchConversationSummary]
     public let syncedAt: Date
+
+    public init(
+        hostName: String,
+        connectionLabel: String,
+        latencyMs: Int?,
+        isOnline: Bool,
+        geminiShort: WatchQuotaBucket,
+        geminiWeeklyPercent: Int,
+        claudeShort: WatchQuotaBucket,
+        claudeWeeklyPercent: Int,
+        gemini5h: WatchQuotaBucket? = nil,
+        geminiWeekly: WatchQuotaBucket? = nil,
+        claude5h: WatchQuotaBucket? = nil,
+        claudeWeekly: WatchQuotaBucket? = nil,
+        accounts: [WatchAccountQuotaSummary] = [],
+        hasQuotaData: Bool? = nil,
+        conversations: [WatchConversationSummary],
+        syncedAt: Date
+    ) {
+        self.hostName = hostName
+        self.connectionLabel = connectionLabel
+        self.latencyMs = latencyMs
+        self.isOnline = isOnline
+        self.geminiShort = geminiShort
+        self.geminiWeeklyPercent = geminiWeeklyPercent
+        self.claudeShort = claudeShort
+        self.claudeWeeklyPercent = claudeWeeklyPercent
+        self.gemini5h = gemini5h
+        self.geminiWeekly = geminiWeekly
+        self.claude5h = claude5h
+        self.claudeWeekly = claudeWeekly
+        self.accounts = accounts
+        self.hasQuotaData = hasQuotaData ?? (gemini5h != nil || geminiWeekly != nil || claude5h != nil || claudeWeekly != nil || !accounts.isEmpty)
+        self.conversations = conversations
+        self.syncedAt = syncedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case hostName, connectionLabel, latencyMs, isOnline
+        case geminiShort, geminiWeeklyPercent, claudeShort, claudeWeeklyPercent
+        case gemini5h, geminiWeekly, claude5h, claudeWeekly
+        case accounts, hasQuotaData
+        case conversations, syncedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        hostName = try c.decode(String.self, forKey: .hostName)
+        connectionLabel = try c.decode(String.self, forKey: .connectionLabel)
+        latencyMs = try c.decodeIfPresent(Int.self, forKey: .latencyMs)
+        isOnline = try c.decode(Bool.self, forKey: .isOnline)
+        geminiShort = try c.decode(WatchQuotaBucket.self, forKey: .geminiShort)
+        geminiWeeklyPercent = try c.decode(Int.self, forKey: .geminiWeeklyPercent)
+        claudeShort = try c.decode(WatchQuotaBucket.self, forKey: .claudeShort)
+        claudeWeeklyPercent = try c.decode(Int.self, forKey: .claudeWeeklyPercent)
+        gemini5h = try c.decodeIfPresent(WatchQuotaBucket.self, forKey: .gemini5h)
+        geminiWeekly = try c.decodeIfPresent(WatchQuotaBucket.self, forKey: .geminiWeekly)
+        claude5h = try c.decodeIfPresent(WatchQuotaBucket.self, forKey: .claude5h)
+        claudeWeekly = try c.decodeIfPresent(WatchQuotaBucket.self, forKey: .claudeWeekly)
+        accounts = try c.decodeIfPresent([WatchAccountQuotaSummary].self, forKey: .accounts) ?? []
+        if let decodedHasQuota = try c.decodeIfPresent(Bool.self, forKey: .hasQuotaData) {
+            hasQuotaData = decodedHasQuota
+        } else {
+            hasQuotaData = (gemini5h != nil || geminiWeekly != nil || claude5h != nil || claudeWeekly != nil || !accounts.isEmpty)
+        }
+        conversations = try c.decode([WatchConversationSummary].self, forKey: .conversations)
+        syncedAt = try c.decode(Date.self, forKey: .syncedAt)
+    }
+
+    public var currentAccount: WatchAccountQuotaSummary? {
+        accounts.first(where: \.isCurrent) ?? accounts.first
+    }
+
+    public var resolvedGemini5h: WatchQuotaBucket? {
+        guard hasQuotaData else { return nil }
+        return gemini5h ?? currentAccount?.gemini5h
+    }
+
+    public var resolvedGeminiWeekly: WatchQuotaBucket? {
+        guard hasQuotaData else { return nil }
+        return geminiWeekly ?? currentAccount?.geminiWeekly
+    }
+
+    public var resolvedClaude5h: WatchQuotaBucket? {
+        guard hasQuotaData else { return nil }
+        return claude5h ?? currentAccount?.claude5h
+    }
+
+    public var resolvedClaudeWeekly: WatchQuotaBucket? {
+        guard hasQuotaData else { return nil }
+        return claudeWeekly ?? currentAccount?.claudeWeekly
+    }
+
+    /// Selects the tightest (lowest remaining %) bucket for glanceable surfaces (Home pill & Watch Complication):
+    /// - Prioritizes Gemini (5h vs 7d, picking whichever is tighter so e.g. 5h 100% + 7d 4% surfaces `7d 4%`).
+    /// - Falls back to Claude when Gemini buckets are unavailable.
+    public var complicationPrimaryQuota: WatchComplicationQuotaDisplay? {
+        if let g5 = resolvedGemini5h, let g7 = resolvedGeminiWeekly {
+            if g7.remainingPercent < g5.remainingPercent {
+                return WatchComplicationQuotaDisplay(
+                    providerName: "Gemini",
+                    windowLabel: "7d",
+                    bucket: g7,
+                    secondaryWindowLabel: "5h",
+                    secondaryPercent: g5.intPercent
+                )
+            }
+            return WatchComplicationQuotaDisplay(
+                providerName: "Gemini",
+                windowLabel: "5h",
+                bucket: g5,
+                secondaryWindowLabel: "7d",
+                secondaryPercent: g7.intPercent
+            )
+        }
+        if let g7 = resolvedGeminiWeekly {
+            return WatchComplicationQuotaDisplay(providerName: "Gemini", windowLabel: "7d", bucket: g7, secondaryWindowLabel: nil, secondaryPercent: nil)
+        }
+        if let g5 = resolvedGemini5h {
+            return WatchComplicationQuotaDisplay(providerName: "Gemini", windowLabel: "5h", bucket: g5, secondaryWindowLabel: nil, secondaryPercent: nil)
+        }
+        if let c5 = resolvedClaude5h, let c7 = resolvedClaudeWeekly {
+            if c7.remainingPercent < c5.remainingPercent {
+                return WatchComplicationQuotaDisplay(providerName: "Claude", windowLabel: "7d", bucket: c7, secondaryWindowLabel: "5h", secondaryPercent: c5.intPercent)
+            }
+            return WatchComplicationQuotaDisplay(providerName: "Claude", windowLabel: "5h", bucket: c5, secondaryWindowLabel: "7d", secondaryPercent: c7.intPercent)
+        }
+        if let c7 = resolvedClaudeWeekly {
+            return WatchComplicationQuotaDisplay(providerName: "Claude", windowLabel: "7d", bucket: c7, secondaryWindowLabel: nil, secondaryPercent: nil)
+        }
+        if let c5 = resolvedClaude5h {
+            return WatchComplicationQuotaDisplay(providerName: "Claude", windowLabel: "5h", bucket: c5, secondaryWindowLabel: nil, secondaryPercent: nil)
+        }
+        return nil
+    }
 
     public var pendingApprovalCount: Int {
         conversations.filter(\.hasPendingAction).count
@@ -450,24 +926,58 @@ nonisolated public struct WatchDashboardSnapshot: Codable, Equatable, Sendable {
     }
 
     public static func demoPlaceholder(now: Date = Date()) -> WatchDashboardSnapshot {
-        WatchDashboardSnapshot(
-            hostName: String(localized: "直连主机"),
-            connectionLabel: String(localized: "5G 直连"),
+        let g5 = WatchQuotaBucket(remainingPercent: 74, resetText: "4h 12m", pacePosition: 0.82)
+        let g7 = WatchQuotaBucket(remainingPercent: 88, resetText: "5d 14h", pacePosition: 0.79)
+        let c5 = WatchQuotaBucket(remainingPercent: 86, resetText: "3h 36m", pacePosition: 0.72)
+        let c7 = WatchQuotaBucket(remainingPercent: 92, resetText: "6d 2h", pacePosition: 0.87)
+        let demoAccounts: [WatchAccountQuotaSummary] = [
+            WatchAccountQuotaSummary(
+                id: "demo-acct-1",
+                displayName: "Primary",
+                email: "dev@multigravity.app",
+                subscriptionTier: "PRO",
+                isCurrent: true,
+                gemini5h: g5,
+                geminiWeekly: g7,
+                claude5h: c5,
+                claudeWeekly: c7
+            ),
+            WatchAccountQuotaSummary(
+                id: "demo-acct-2",
+                displayName: "Backup",
+                email: "work@multigravity.app",
+                subscriptionTier: "PRO",
+                isCurrent: false,
+                gemini5h: WatchQuotaBucket(remainingPercent: 100, resetText: "已就绪", pacePosition: nil),
+                geminiWeekly: WatchQuotaBucket(remainingPercent: 64, resetText: "4d 8h", pacePosition: 0.62),
+                claude5h: WatchQuotaBucket(remainingPercent: 95, resetText: "4h 40m", pacePosition: 0.93),
+                claudeWeekly: WatchQuotaBucket(remainingPercent: 78, resetText: "4d 8h", pacePosition: 0.62)
+            ),
+        ]
+        return WatchDashboardSnapshot(
+            hostName: WatchL10n.tr("直连主机"),
+            connectionLabel: WatchL10n.tr("5G 直连"),
             latencyMs: 38,
             isOnline: true,
-            geminiShort: WatchQuotaBucket(remainingPercent: 74, resetText: "4h12m", pacePosition: 0.82),
+            geminiShort: g5,
             geminiWeeklyPercent: 88,
-            claudeShort: WatchQuotaBucket(remainingPercent: 86, resetText: "3h36m", pacePosition: 0.72),
+            claudeShort: c5,
             claudeWeeklyPercent: 92,
+            gemini5h: g5,
+            geminiWeekly: g7,
+            claude5h: c5,
+            claudeWeekly: c7,
+            accounts: demoAccounts,
+            hasQuotaData: true,
             conversations: [
                 WatchConversationSummary(
                     id: "demo-highrisk-1",
-                    title: String(localized: "发布 v1.4.2 流水线"),
+                    title: WatchL10n.tr("发布 v1.4.2 流水线"),
                     status: "WAITING_APPROVAL",
                     stepCount: 18,
                     hasPendingAction: true,
                     isHighRisk: true,
-                    pendingSummary: String(localized: "强制推送分支"),
+                    pendingSummary: WatchL10n.tr("强制推送分支"),
                     pendingCommand: "git push --force origin release/v1.4",
                     pendingStepIndex: 18,
                     pendingActionKind: "run_command",
@@ -475,7 +985,7 @@ nonisolated public struct WatchDashboardSnapshot: Codable, Equatable, Sendable {
                 ),
                 WatchConversationSummary(
                     id: "demo-running-1",
-                    title: String(localized: "重构 E2EE 中继"),
+                    title: WatchL10n.tr("重构 E2EE 中继"),
                     status: "RUNNING",
                     stepCount: 14,
                     runningTaskCount: 2,
@@ -484,12 +994,12 @@ nonisolated public struct WatchDashboardSnapshot: Codable, Equatable, Sendable {
                 ),
                 WatchConversationSummary(
                     id: "demo-std-1",
-                    title: String(localized: "核心协议回归测试"),
+                    title: WatchL10n.tr("核心协议回归测试"),
                     status: "WAITING_APPROVAL",
                     stepCount: 14,
                     hasPendingAction: true,
                     isHighRisk: false,
-                    pendingSummary: String(localized: "运行终端命令"),
+                    pendingSummary: WatchL10n.tr("运行终端命令"),
                     pendingCommand: "go test ./internal/e2ee ./internal/proxy",
                     pendingStepIndex: 14,
                     pendingActionKind: "run_command",
@@ -497,7 +1007,7 @@ nonisolated public struct WatchDashboardSnapshot: Codable, Equatable, Sendable {
                 ),
                 WatchConversationSummary(
                     id: "demo-done-1",
-                    title: String(localized: "发布说明自动整理"),
+                    title: WatchL10n.tr("发布说明自动整理"),
                     status: "COMPLETED",
                     stepCount: 9,
                     lastUpdated: now.addingTimeInterval(-180)
@@ -505,6 +1015,258 @@ nonisolated public struct WatchDashboardSnapshot: Codable, Equatable, Sendable {
             ],
             syncedAt: now
         )
+    }
+}
+
+// MARK: - Canonical `/api/v1/cockpit/quotas` Parser (Shared by Standalone Watch & Tests)
+
+nonisolated public struct WatchParsedQuotas: Equatable, Sendable {
+    public let gemini5h: WatchQuotaBucket?
+    public let geminiWeekly: WatchQuotaBucket?
+    public let claude5h: WatchQuotaBucket?
+    public let claudeWeekly: WatchQuotaBucket?
+    public let accounts: [WatchAccountQuotaSummary]
+    public let hasQuotaData: Bool
+
+    public var legacyGeminiShort: WatchQuotaBucket {
+        gemini5h ?? geminiWeekly ?? WatchQuotaBucket(remainingPercent: 0, resetText: "--", pacePosition: nil)
+    }
+
+    public var legacyGeminiWeeklyPercent: Int {
+        (geminiWeekly ?? gemini5h)?.intPercent ?? 0
+    }
+
+    public var legacyClaudeShort: WatchQuotaBucket {
+        claude5h ?? claudeWeekly ?? WatchQuotaBucket(remainingPercent: 0, resetText: "--", pacePosition: nil)
+    }
+
+    public var legacyClaudeWeeklyPercent: Int {
+        (claudeWeekly ?? claude5h)?.intPercent ?? 0
+    }
+}
+
+nonisolated public enum WatchQuotaParser {
+    public static let maxAccounts = 12
+
+    private static let dateLock = NSLock()
+    private nonisolated(unsafe) static let isoFracFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    private nonisolated(unsafe) static let isoBasicFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+    private static let fallbackFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.timeZone = TimeZone(secondsFromGMT: 0)
+        df.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        return df
+    }()
+
+    public static func calculatePacePosition(resetTime: String?, windowHours: Double, now: Date = Date()) -> Double? {
+        guard let rt = resetTime?.trimmingCharacters(in: .whitespacesAndNewlines), !rt.isEmpty, windowHours > 0 else {
+            return nil
+        }
+        dateLock.lock()
+        let parsedDate: Date? = {
+            if let d = isoFracFormatter.date(from: rt) { return d }
+            if let d = isoBasicFormatter.date(from: rt) { return d }
+            let clean = rt.components(separatedBy: ".").first ?? rt
+            return fallbackFormatter.date(from: clean)
+        }()
+        dateLock.unlock()
+        guard let date = parsedDate else { return nil }
+        let remainingSeconds = date.timeIntervalSince(now)
+        guard remainingSeconds > 0 else { return nil }
+        let expectedFraction = remainingSeconds / (windowHours * 3600.0)
+        return max(0.05, min(0.95, expectedFraction))
+    }
+
+    private static func doubleValue(_ any: Any?) -> Double? {
+        if let d = any as? Double { return d }
+        if let i = any as? Int { return Double(i) }
+        if let n = any as? NSNumber { return n.doubleValue }
+        return nil
+    }
+
+    private static func parseBucket(_ dict: [String: Any]?, windowHours: Double, now: Date) -> WatchQuotaBucket? {
+        guard let dict else { return nil }
+        let pct: Double
+        if let rp = doubleValue(dict["remaining_percent"]) ?? doubleValue(dict["remainingPercent"]) {
+            pct = rp
+        } else if let rf = doubleValue(dict["remaining_fraction"]) ?? doubleValue(dict["remainingFraction"]) {
+            pct = rf <= 1.0 ? rf * 100.0 : rf
+        } else {
+            return nil
+        }
+        let resetFriendlyRaw = (dict["reset_friendly"] as? String)
+            ?? (dict["resetFriendly"] as? String)
+            ?? (dict["reset_time_friendly"] as? String)
+            ?? (dict["reset_in"] as? String)
+            ?? "--"
+        let resetClean = String(resetFriendlyRaw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(18))
+        let resetTime = (dict["reset_time"] as? String) ?? (dict["resetTime"] as? String)
+        let pace = calculatePacePosition(resetTime: resetTime, windowHours: windowHours, now: now)
+        return WatchQuotaBucket(
+            remainingPercent: pct,
+            resetText: resetClean.isEmpty ? "--" : resetClean,
+            pacePosition: pace
+        )
+    }
+
+    private static func parseAccount(_ dict: [String: Any], fallbackIndex: Int, now: Date) -> WatchAccountQuotaSummary? {
+        let g5 = parseBucket(dict["gemini_5h"] as? [String: Any], windowHours: 5.0, now: now)
+        let g7 = parseBucket(dict["gemini_weekly"] as? [String: Any], windowHours: 168.0, now: now)
+        let c5 = parseBucket(dict["claude_5h"] as? [String: Any], windowHours: 5.0, now: now)
+        let c7 = parseBucket(dict["claude_weekly"] as? [String: Any], windowHours: 168.0, now: now)
+        guard g5 != nil || g7 != nil || c5 != nil || c7 != nil else { return nil }
+
+        let email = String(((dict["email"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(48))
+        let rawName = ((dict["name"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let idRaw = ((dict["id"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let id = !idRaw.isEmpty ? idRaw : (!email.isEmpty ? email : "acct-\(fallbackIndex)")
+        let displayName: String = {
+            if !rawName.isEmpty { return String(rawName.prefix(32)) }
+            if let at = email.firstIndex(of: "@") {
+                let prefix = String(email[..<at])
+                if !prefix.isEmpty { return String(prefix.prefix(32)) }
+            }
+            return String(email.prefix(32))
+        }()
+        let tier = ((dict["subscription_tier"] as? String) ?? (dict["subscriptionTier"] as? String))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let isCurrent = (dict["is_current"] as? Bool) ?? (dict["isCurrent"] as? Bool) ?? false
+
+        return WatchAccountQuotaSummary(
+            id: id,
+            displayName: displayName,
+            email: email,
+            subscriptionTier: tier?.isEmpty == true ? nil : tier,
+            isCurrent: isCurrent,
+            gemini5h: g5,
+            geminiWeekly: g7,
+            claude5h: c5,
+            claudeWeekly: c7
+        )
+    }
+
+    public static func parse(from data: Data, now: Date = Date()) -> WatchParsedQuotas? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+
+        var parsedAccounts: [WatchAccountQuotaSummary] = []
+        var seenIds = Set<String>()
+
+        if let currentDict = root["current_account"] as? [String: Any],
+           var currentAcct = parseAccount(currentDict, fallbackIndex: 0, now: now) {
+            if !currentAcct.isCurrent {
+                currentAcct = WatchAccountQuotaSummary(
+                    id: currentAcct.id,
+                    displayName: currentAcct.displayName,
+                    email: currentAcct.email,
+                    subscriptionTier: currentAcct.subscriptionTier,
+                    isCurrent: true,
+                    gemini5h: currentAcct.gemini5h,
+                    geminiWeekly: currentAcct.geminiWeekly,
+                    claude5h: currentAcct.claude5h,
+                    claudeWeekly: currentAcct.claudeWeekly
+                )
+            }
+            seenIds.insert(currentAcct.id.lowercased())
+            if !currentAcct.email.isEmpty { seenIds.insert(currentAcct.email.lowercased()) }
+            parsedAccounts.append(currentAcct)
+        }
+
+        if let rawAccounts = root["accounts"] as? [[String: Any]] {
+            for (idx, dict) in rawAccounts.enumerated() {
+                guard let acct = parseAccount(dict, fallbackIndex: idx + 1, now: now) else { continue }
+                let idKey = acct.id.lowercased()
+                let emailKey = acct.email.lowercased()
+                if seenIds.contains(idKey) || (!emailKey.isEmpty && seenIds.contains(emailKey)) {
+                    continue
+                }
+                seenIds.insert(idKey)
+                if !emailKey.isEmpty { seenIds.insert(emailKey) }
+                parsedAccounts.append(acct)
+                if parsedAccounts.count >= maxAccounts { break }
+            }
+        }
+
+        // Ensure current account stays pinned first in display order.
+        if let currentIdx = parsedAccounts.firstIndex(where: \.isCurrent), currentIdx > 0 {
+            let cur = parsedAccounts.remove(at: currentIdx)
+            parsedAccounts.insert(cur, at: 0)
+        }
+
+        if let active = parsedAccounts.first {
+            return WatchParsedQuotas(
+                gemini5h: active.gemini5h,
+                geminiWeekly: active.geminiWeekly,
+                claude5h: active.claude5h,
+                claudeWeekly: active.claudeWeekly,
+                accounts: parsedAccounts,
+                hasQuotaData: true
+            )
+        }
+
+        // Fallback: root object directly holds named buckets.
+        if let rootAcct = parseAccount(root, fallbackIndex: 0, now: now) {
+            return WatchParsedQuotas(
+                gemini5h: rootAcct.gemini5h,
+                geminiWeekly: rootAcct.geminiWeekly,
+                claude5h: rootAcct.claude5h,
+                claudeWeekly: rootAcct.claudeWeekly,
+                accounts: [rootAcct],
+                hasQuotaData: true
+            )
+        }
+
+        // Legacy fallback: very old gateway shape using `models: [...]`.
+        let legacyAccounts = (root["accounts"] as? [[String: Any]]) ?? []
+        let legacyActive = legacyAccounts.first(where: { ($0["is_current"] as? Bool) == true }) ?? legacyAccounts.first ?? root
+        if let models = (legacyActive["models"] as? [[String: Any]]) ?? (root["models"] as? [[String: Any]]), !models.isEmpty {
+            func extractLegacy(isClaude: Bool) -> (WatchQuotaBucket?, WatchQuotaBucket?) {
+                var shortBucket: WatchQuotaBucket?
+                var weeklyBucket: WatchQuotaBucket?
+                for m in models {
+                    let name = ((m["model_name"] as? String) ?? (m["name"] as? String) ?? "").lowercased()
+                    let matches = isClaude ? name.contains("claude") : (name.contains("gemini") || !name.contains("claude"))
+                    guard matches else { continue }
+                    guard let pct = doubleValue(m["remaining_percent"])
+                        ?? doubleValue(m["remainingPercent"])
+                        ?? doubleValue(m["percentage"]) else { continue }
+                    let window = ((m["window"] as? String) ?? (m["quota_window"] as? String) ?? "").lowercased()
+                    let resetStr = (m["reset_time_friendly"] as? String)
+                        ?? (m["resetFriendly"] as? String)
+                        ?? (m["reset_in"] as? String)
+                        ?? "--"
+                    let b = WatchQuotaBucket(remainingPercent: pct, resetText: String(resetStr.prefix(18)), pacePosition: nil)
+                    if window.contains("week") || window.contains("7d") {
+                        if weeklyBucket == nil || b.remainingPercent < weeklyBucket!.remainingPercent { weeklyBucket = b }
+                    } else {
+                        if shortBucket == nil || b.remainingPercent < shortBucket!.remainingPercent { shortBucket = b }
+                    }
+                }
+                return (shortBucket, weeklyBucket)
+            }
+            let (g5, g7) = extractLegacy(isClaude: false)
+            let (c5, c7) = extractLegacy(isClaude: true)
+            if g5 != nil || g7 != nil || c5 != nil || c7 != nil {
+                return WatchParsedQuotas(
+                    gemini5h: g5,
+                    geminiWeekly: g7,
+                    claude5h: c5,
+                    claudeWeekly: c7,
+                    accounts: [],
+                    hasQuotaData: true
+                )
+            }
+        }
+
+        return nil
     }
 }
 
@@ -555,6 +1317,34 @@ nonisolated public final class WatchSharedStore: Sendable {
 
     public func saveDemoModeEnabled(_ enabled: Bool) {
         sharedDefaults.set(enabled, forKey: WatchConstants.demoModeKey)
+    }
+
+    public func loadLanguagePreference() -> String {
+        WatchL10n.normalizePreference(sharedDefaults.string(forKey: WatchConstants.languagePreferenceKey))
+    }
+
+    public func loadLanguageUpdatedAtMs() -> Int64 {
+        Int64(sharedDefaults.double(forKey: WatchConstants.languageUpdatedAtKey))
+    }
+
+    public func saveLanguagePreference(_ pref: String, updatedAtMs: Int64? = nil) {
+        let normalized = WatchL10n.normalizePreference(pref)
+        sharedDefaults.set(normalized, forKey: WatchConstants.languagePreferenceKey)
+        let ts = updatedAtMs ?? Int64((Date().timeIntervalSince1970 * 1000.0).rounded())
+        sharedDefaults.set(Double(ts), forKey: WatchConstants.languageUpdatedAtKey)
+    }
+
+    public func loadSyncedPhoneLanguage() -> String? {
+        guard let raw = sharedDefaults.string(forKey: WatchConstants.syncedPhoneLanguageKey) else { return nil }
+        return WatchL10n.normalizeLanguageCode(raw)
+    }
+
+    public func saveSyncedPhoneLanguage(_ code: String?) {
+        if let norm = WatchL10n.normalizeLanguageCode(code) {
+            sharedDefaults.set(norm, forKey: WatchConstants.syncedPhoneLanguageKey)
+        } else {
+            sharedDefaults.removeObject(forKey: WatchConstants.syncedPhoneLanguageKey)
+        }
     }
 
     public static func makeWireDecoder() -> JSONDecoder {
