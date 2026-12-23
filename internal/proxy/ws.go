@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/e2ee"
+	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/localtls"
 
 	"github.com/gorilla/websocket"
@@ -445,7 +446,7 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		upstreamPort, upstreamToken, _ = p.ensureActiveUpstream(r.Context())
 	}
 	if upstreamPort <= 0 {
-		http.Error(w, "Antigravity language_server unavailable", http.StatusServiceUnavailable)
+		http.Error(w, i18n.CatFor(resolveRequestUILang(r), "api.err.upstream_unavailable"), http.StatusServiceUnavailable)
 		return
 	}
 
@@ -463,12 +464,12 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Upgrade", "websocket")
-		http.Error(w, "Upgrade Required", http.StatusUpgradeRequired)
+		http.Error(w, i18n.CatFor(resolveRequestUILang(r), "api.err.upgrade_required"), http.StatusUpgradeRequired)
 		return
 	}
 	if e2ee.IsE2EEDecrypted(r.Context()) {
 		w.Header().Set("Upgrade", "websocket")
-		http.Error(w, "WebSocket upgrade must use /api/v1/e2ee/ws", http.StatusUpgradeRequired)
+		http.Error(w, i18n.CatFor(resolveRequestUILang(r), "api.err.ws_e2ee_required"), http.StatusUpgradeRequired)
 		return
 	}
 
@@ -1159,11 +1160,11 @@ func encodeVoiceSessionFailedFrame(failureReason int, message string) []byte {
 // handleVoiceHealth proxies GET /voice/health to the active Antigravity language_server.
 func (p *Proxy) handleVoiceHealth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		http.Error(w, i18n.CatFor(resolveRequestUILang(r), "api.err.method_not_allowed"), http.StatusMethodNotAllowed)
 		return
 	}
 	if _, ok := validateUpstreamProxySubpath(r.URL, "/voice/"); !ok {
-		http.Error(w, "Invalid voice path", http.StatusBadRequest)
+		http.Error(w, i18n.CatFor(resolveRequestUILang(r), "api.err.invalid_voice_path"), http.StatusBadRequest)
 		return
 	}
 	p.mu.RLock()
@@ -1208,7 +1209,7 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if port <= 0 {
-		http.Error(w, "Antigravity language_server unavailable", http.StatusServiceUnavailable)
+		http.Error(w, i18n.CatFor(resolveRequestUILang(r), "api.err.upstream_unavailable"), http.StatusServiceUnavailable)
 		return
 	}
 

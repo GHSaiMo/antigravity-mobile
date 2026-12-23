@@ -1518,7 +1518,7 @@ func (h *Hub) handleHubAIAssistPrefs(w http.ResponseWriter, r *http.Request, loc
 // When unscoped (legacy clients or global launchpad), commands from all active nodes are merged.
 func (h *Hub) handleHubSlashCommands(w http.ResponseWriter, r *http.Request, local http.Handler) {
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 

@@ -135,17 +135,17 @@ type eventSub struct {
 
 // eventsHub fans change notifications out to subscribers. The zero value is ready to use.
 type eventsHub struct {
-	mu                sync.Mutex
-	subs              map[*eventSub]struct{}
-	rev               uint64
-	sig               uint64
-	hasSig            bool
-	lastKnownSig      uint64
-	hasLastKnownSig   bool
-	cancel            context.CancelFunc
-	nudge             chan struct{}
-	orderRev          uint64
-	uiPrefsRev        uint64
+	mu                 sync.Mutex
+	subs               map[*eventSub]struct{}
+	rev                uint64
+	sig                uint64
+	hasSig             bool
+	lastKnownSig       uint64
+	hasLastKnownSig    bool
+	cancel             context.CancelFunc
+	nudge              chan struct{}
+	orderRev           uint64
+	uiPrefsRev         uint64
 	draftsRev          uint64
 	accountEpoch       uint64
 	syncedCockpitEpoch bool
@@ -537,28 +537,7 @@ func extractAlertMetaFromDetails(kind string, details *TrajectoryDetails) (convT
 				summary = stripMarkdownForAlertSummary(pi.Questions[0].Question, 140)
 			}
 		} else if details.CanProceed && !details.ProceedDismissed {
-			summary = i18n.T20(
-				"方案已就绪，等待确认 Proceed 继续执行",
-				"方案已就緒，等待確認 Proceed 繼續執行",
-				"Plan is ready — waiting for Proceed confirmation",
-				"プランの準備が完了しました。Proceed の確認待ちです",
-				"Plan hazır — devam etmek için Proceed onayı bekleniyor",
-				"Kế hoạch đã sẵn sàng — đang chờ xác nhận Tiếp tục",
-				"계획이 준비되었습니다 — 계속 진행 확인 대기 중",
-				"Plano pronto — aguardando confirmação para Prosseguir",
-				"План готов — ожидается подтверждение Proceed для продолжения",
-				"El plan está listo — esperando confirmación de Proceed para continuar",
-				"Plan ist bereit — warte auf Proceed-Bestätigung zum Fortfahren",
-				"Le plan est prêt — en attente de confirmation pour continuer",
-				"Rencana siap — menunggu konfirmasi Lanjutkan",
-				"แผนพร้อมแล้ว — รอการยืนยันเพื่อดำเนินการต่อ",
-				"Il piano è pronto — in attesa della conferma Proceed per continuare",
-				"Plan jest gotowy — oczekiwanie na potwierdzenie Proceed, aby kontynuować",
-				"الخطة جاهزة — بانتظار تأكيد المتابعة",
-				"План готовий — очікування підтвердження Proceed для продовження",
-				"התוכנית מוכנה — ממתין לאישור Proceed כדי להמשיך",
-				"Pelan sedia — menunggu pengesahan Proceed untuk diteruskan",
-			)
+			summary = i18n.Cat("proxy.events.plan_is_ready_waiting_for_proceed_co")
 		}
 	case "error":
 		if details.ErrorDismissed {

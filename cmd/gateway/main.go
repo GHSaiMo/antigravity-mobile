@@ -84,7 +84,10 @@ func main() {
 		return
 	}
 
-	// 0. Pre-extract global CLI flags (--json, --data-dir, --lang) BEFORE loading .env so
+	// 0. Initialize CLI language early from --lang / env so even flag parse errors are localized.
+	i18n.Init(preScanLangFlag(os.Args[1:]))
+
+	// Pre-extract global CLI flags (--json, --data-dir, --lang) BEFORE loading .env so
 	// --data-dir overrides MULTIGRAVITY_DATA_DIR prior to reading .env / admin_token / auth_store.
 	args, cliOpts, globalFlagErr := extractGlobalCLIFlags(os.Args[1:])
 	if cliOpts.JSON {
@@ -99,7 +102,7 @@ func main() {
 		if cliOpts.JSON {
 			_ = writeCLIJSONError(os.Stdout, inferCommandName(args), cliErrInvalidArgs, globalFlagErr.Error(), nil, nil)
 		} else {
-			fmt.Fprintf(os.Stderr, "❌ %v\n", globalFlagErr)
+			_, _ = i18n.CLIPrintln(os.Stderr, fmt.Sprintf("❌ %v", globalFlagErr))
 		}
 		os.Exit(1)
 	}
@@ -108,7 +111,7 @@ func main() {
 		if cliOpts.JSON {
 			_ = writeCLIJSONError(os.Stdout, inferCommandName(args), cliErrInvalidArgs, err.Error(), nil, nil)
 		} else {
-			fmt.Fprintf(os.Stderr, "❌ %v\n", err)
+			_, _ = i18n.CLIPrintln(os.Stderr, fmt.Sprintf("❌ %v", err))
 		}
 		os.Exit(1)
 	}
@@ -118,7 +121,7 @@ func main() {
 			if cliOpts.JSON {
 				_ = writeCLIJSONError(os.Stdout, inferCommandName(args), cliErrInvalidArgs, err.Error(), nil, nil)
 			} else {
-				fmt.Fprintf(os.Stderr, "❌ %v\n", err)
+				_, _ = i18n.CLIPrintln(os.Stderr, fmt.Sprintf("❌ %v", err))
 			}
 			os.Exit(1)
 		}
@@ -129,7 +132,7 @@ func main() {
 			if cliOpts.JSON {
 				_ = writeCLIJSONError(os.Stdout, inferCommandName(args), cliErrInvalidArgs, err.Error(), nil, nil)
 			} else {
-				fmt.Fprintf(os.Stderr, "❌ %v\n", err)
+				_, _ = i18n.CLIPrintln(os.Stderr, fmt.Sprintf("❌ %v", err))
 			}
 			os.Exit(1)
 		}
@@ -140,7 +143,7 @@ func main() {
 			if cliOpts.JSON {
 				_ = writeCLIJSONError(os.Stdout, inferCommandName(args), cliErrInvalidArgs, err.Error(), nil, nil)
 			} else {
-				fmt.Fprintf(os.Stderr, "❌ %v\n", err)
+				_, _ = i18n.CLIPrintln(os.Stderr, fmt.Sprintf("❌ %v", err))
 			}
 			os.Exit(1)
 		}
@@ -153,7 +156,7 @@ func main() {
 		if cliOpts.JSON {
 			_ = writeCLIJSONError(os.Stdout, inferCommandName(args), cliErrInvalidArgs, err.Error(), nil, nil)
 		} else {
-			fmt.Fprintf(os.Stderr, "❌ %v\n", err)
+			_, _ = i18n.CLIPrintln(os.Stderr, fmt.Sprintf("❌ %v", err))
 		}
 		os.Exit(1)
 	}
@@ -225,28 +228,7 @@ func main() {
 				runGatewayServer(args)
 				return
 			}
-			fmt.Fprintf(os.Stderr, i18n.T20(
-				"❌ 未知子命令: %s\n\n",
-				"❌ 未知子指令: %s\n\n",
-				"❌ Unknown subcommand: %s\n\n",
-				"❌ 不明なサブコマンド: %s\n\n",
-				"❌ Bilinmeyen alt komut: %s\n\n",
-				"❌ Lệnh con không hợp lệ: %s\n\n",
-				"❌ 알 수 없는 하위 명령어: %s\n\n",
-				"❌ Subcomando desconhecido: %s\n\n",
-				"❌ Неизвестная подкоманда: %s\n\n",
-				"❌ Subcomando desconocido: %s\n\n",
-				"❌ Unbekannter Unterbefehl: %s\n\n",
-				"❌ Sous-commande inconnue : %s\n\n",
-				"❌ Subperintah tidak dikenal: %s\n\n",
-				"❌ คำสั่งย่อยไม่รู้จัก: %s\n\n",
-				"❌ Sottocomando sconosciuto: %s\n\n",
-				"❌ Nieznane polecenie podrzędne: %s\n\n",
-				"❌ أمر فرعي غير معروف: %s\n\n",
-				"❌ Невідома підкоманда: %s\n\n",
-				"❌ פקודת משנה לא מוכרת: %s\n\n",
-				"❌ Subperintah tidak dikenali: %s\n\n",
-			), args[0])
+			i18n.CLIPrint(os.Stderr, i18n.CatKV("gateway.main.unknown_subcommand_p1", "p1", args[0]))
 			runHelpCmd()
 			os.Exit(1)
 		}

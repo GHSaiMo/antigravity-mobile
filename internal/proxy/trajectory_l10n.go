@@ -71,28 +71,7 @@ func arabicPlural(n int, zero, one, two, few, many, other string) string {
 func formatToolsMessageTextForLang(lang string, toolCount int) string {
 	resolved := i18n.ResolveLang(lang)
 	if toolCount <= 0 {
-		return i18n.T20For(resolved,
-			"💭 已深度思考",
-			"已深度思考",
-			"Thought deeply",
-			"思考プロセス",
-			"Derin düşünüldü",
-			"Đã suy luận sâu",
-			"심층 추론 완료",
-			"Pensou profundamente",
-			"Глубоко обдумано",
-			"Razonamiento profundo",
-			"Tief nachgedacht",
-			"Réflexion approfondie",
-			"Berpikir mendalam",
-			"คิดวิเคราะห์เชิงลึกแล้ว",
-			"Riflessione approfondita",
-			"Głęboko przeanalizowano",
-			"فكّر بعمق",
-			"Глибоко проаналізовано",
-			"חשב לעומק",
-			"Berfikir secara mendalam",
-		)
+		return i18n.CatFor(resolved, "proxy.trajectory_l10n.thought_deeply")
 	}
 
 	switch resolved {
@@ -161,28 +140,7 @@ func formatToolsMessageTextForLang(lang string, toolCount int) string {
 }
 
 func formatWorkflowFallbackTextForLang(lang string) string {
-	return i18n.T20For(i18n.ResolveLang(lang),
-		"动态工作流任务",
-		"動態工作流程任務",
-		"Dynamic workflow task",
-		"動的ワークフロータスク",
-		"Dinamik iş akışı görevi",
-		"Tác vụ quy trình động",
-		"동적 워크플로 작업",
-		"Tarefa de fluxo dinâmico",
-		"Задача динамического рабочего процесса",
-		"Tarea de flujo dinámico",
-		"Dynamische Workflow-Aufgabe",
-		"Tâche de workflow dynamique",
-		"Tugas alur kerja dinamis",
-		"งานเวิร์กโฟลว์แบบไดนามิก",
-		"Attività workflow dinamico",
-		"Dynamiczne zadanie przepływu pracy",
-		"مهمة سير عمل ديناميكي",
-		"Завдання динамічного робочого процесу",
-		"משימת תהליך עבודה דינמי",
-		"Tugas aliran kerja dinamik",
-	)
+	return i18n.CatFor(i18n.ResolveLang(lang), "proxy.trajectory_l10n.dynamic_workflow_task")
 }
 
 func isSyntheticChineseToolsText(text string) bool {
@@ -274,13 +232,7 @@ func localizeVoiceWorkMilestoneForLang(resolved, text string) string {
 		return formatVoiceWorkToolsForLang(resolved, n)
 	}
 	if m := reVoiceWorkDurOnly.FindStringSubmatch(text); m != nil {
-		bg := i18n.T20For(resolved,
-			"后台处理", "背景處理", "Background work", "バックグラウンド処理",
-			"Arka plan işlemi", "Xử lý nền", "백그라운드 작업", "Trabalho em segundo plano",
-			"Фоновая работа", "Trabajo en segundo plano", "Hintergrundarbeit", "Travail en arrière-plan",
-			"Kerja latar belakang", "งานเบื้องหลัง", "Attività in background", "Praca w tle",
-			"عمل في الخلفية", "Фонова робота", "עבודה ברקע", "Kerja latar belakang",
-		)
+		bg := i18n.CatFor(resolved, "proxy.trajectory_l10n.background_work")
 		return fmt.Sprintf("%s · %ss", bg, m[1])
 	}
 	return text
@@ -416,131 +368,29 @@ func LocalizePendingInteractionForLang(pi *PendingInteraction, lang string) *Pen
 	var localizedTitle string
 	switch {
 	case pi.Title == "动态工作流执行申请":
-		localizedTitle = i18n.T20For(resolved,
-			"动态工作流执行申请", "動態工作流程執行申請", "Dynamic workflow execution approval", "動的ワークフロー実行承認",
-			"Dinamik iş akışı çalıştırma onayı", "Phê duyệt thực thi quy trình động", "동적 워크플로 실행 승인",
-			"Aprovação de execução de fluxo dinâmico", "Одобрение запуска динамического воркфлоу", "Aprobación de ejecución de flujo dinámico",
-			"Freigabe für dynamische Workflow-Ausführung", "Approbation d'exécution du workflow dynamique", "Persetujuan eksekusi alur kerja dinamis",
-			"อนุมัติการรันเวิร์กโฟลว์แบบไดนามิก", "Approvazione esecuzione workflow dinamico", "Zatwierdzenie uruchomienia dynamicznego przepływu pracy",
-			"الموافقة على تشغيل سير عمل ديناميكي", "Схвалення запуску динамічного робочого процесу", "אישור הרצת תהליך עבודה דינמי",
-			"Kelulusan pelaksanaan aliran kerja dinamik",
-		)
+		localizedTitle = i18n.CatFor(resolved, "proxy.trajectory_l10n.dynamic_workflow_execution_approval")
 	case pi.Title == "MCP 补充信息输入":
-		localizedTitle = i18n.T20For(resolved,
-			"MCP 补充信息输入", "MCP 補充資訊輸入", "MCP additional input", "MCP 追加情報の入力",
-			"MCP ek bilgi girişi", "Nhập thông tin bổ sung MCP", "MCP 추가 정보 입력",
-			"Entrada adicional do MCP", "Дополнительный ввод MCP", "Entrada adicional de MCP",
-			"MCP-Zusatzeingabe", "Saisie supplémentaire MCP", "Input tambahan MCP",
-			"กรอกข้อมูลเพิ่มเติมของ MCP", "Input aggiuntivo MCP", "Dodatkowe dane wejściowe MCP",
-			"إدخال معلومات إضافية لـ MCP", "Додаткове введення MCP", "קלט נוסף עבור MCP",
-			"Input tambahan MCP",
-		)
+		localizedTitle = i18n.CatFor(resolved, "proxy.trajectory_l10n.mcp_additional_input")
 	case strings.HasPrefix(pi.Title, "MCP 补充信息 (") && strings.HasSuffix(pi.Title, ")"):
 		srv := strings.TrimSuffix(strings.TrimPrefix(pi.Title, "MCP 补充信息 ("), ")")
-		localizedTitle = i18n.Sprintf20For(resolved,
-			"MCP 补充信息 (%s)", "MCP 補充資訊 (%s)", "MCP additional input (%s)", "MCP 追加情報 (%s)",
-			"MCP ek bilgi (%s)", "Thông tin bổ sung MCP (%s)", "MCP 추가 정보 (%s)",
-			"Entrada adicional do MCP (%s)", "Дополнительные данные MCP (%s)", "Información adicional de MCP (%s)",
-			"MCP-Zusatzeingabe (%s)", "Informations supplémentaires MCP (%s)", "Info tambahan MCP (%s)",
-			"ข้อมูลเพิ่มเติม MCP (%s)", "Info aggiuntive MCP (%s)", "Dodatkowe dane MCP (%s)",
-			"معلومات إضافية لـ MCP (%s)", "Додаткові дані MCP (%s)", "קלט נוסף עבור MCP (%s)",
-			"Maklumat tambahan MCP (%s)",
-			srv,
-		)
+		localizedTitle = i18n.CatKVFor(resolved, "proxy.trajectory_l10n.mcp_additional_input_p1", "p1", srv)
 	case pi.Title == "操作审批确认":
-		localizedTitle = i18n.T20For(resolved,
-			"操作审批确认", "操作審批確認", "Action approval required", "操作の承認確認",
-			"İşlem onayı gerekiyor", "Xác nhận phê duyệt thao tác", "작업 승인 확인",
-			"Confirmação de aprovação", "Подтверждение действия", "Confirmación de aprobación",
-			"Freigabebestätigung", "Confirmation d'approbation", "Konfirmasi persetujuan tindakan",
-			"ยืนยันการอนุมัติการดำเนินการ", "Conferma approvazione azione", "Potwierdzenie zatwierdzenia akcji",
-			"تأكيد الموافقة على الإجراء", "Підтвердження схвалення дії", "אישור פעולה",
-			"Pengesahan kelulusan tindakan",
-		)
+		localizedTitle = i18n.CatFor(resolved, "proxy.trajectory_l10n.action_approval_required")
 	case pi.Title == "浏览器文件下载审批":
-		localizedTitle = i18n.T20For(resolved,
-			"浏览器文件下载审批", "瀏覽器檔案下載審批", "Browser file download approval", "ブラウザのファイルダウンロード承認",
-			"Tarayıcı dosya indirme onayı", "Phê duyệt tải tệp từ trình duyệt", "브라우저 파일 다운로드 승인",
-			"Aprovação de download do navegador", "Одобрение загрузки файла в браузере", "Aprobación de descarga del navegador",
-			"Freigabe für Browser-Dateidownload", "Approbation du téléchargement navigateur", "Persetujuan unduhan file browser",
-			"การอนุมัติดาวน์โหลดไฟล์จากเบราว์เซอร์", "Approvazione download file del browser", "Zatwierdzenie pobierania pliku w przeglądarce",
-			"الموافقة على تنزيل ملف المتصفح", "Схвалення завантаження файлу в браузері", "אישור הורדת קובץ מהדפדפן",
-			"Kelulusan muat turun fail pelayar",
-		)
+		localizedTitle = i18n.CatFor(resolved, "proxy.trajectory_l10n.browser_file_download_approval")
 	case pi.Title == "MCP 工具调用确认":
-		localizedTitle = i18n.T20For(resolved,
-			"MCP 工具调用确认", "MCP 工具呼叫確認", "MCP tool call approval", "MCP ツール呼び出しの確認",
-			"MCP araç çağrısı onayı", "Xác nhận gọi công cụ MCP", "MCP 도구 호출 승인",
-			"Confirmação de chamada de ferramenta MCP", "Подтверждение вызова инструмента MCP", "Confirmación de llamada a herramienta MCP",
-			"Freigabe für MCP-Tool-Aufruf", "Confirmation d'appel d'outil MCP", "Konfirmasi pemanggilan alat MCP",
-			"ยืนยันการเรียกใช้เครื่องมือ MCP", "Conferma chiamata strumento MCP", "Potwierdzenie wywołania narzędzia MCP",
-			"تأكيد استدعاء أداة MCP", "Підтвердження виклику інструмента MCP", "אישור קריאה לכלי MCP",
-			"Pengesahan panggilan alat MCP",
-		)
+		localizedTitle = i18n.CatFor(resolved, "proxy.trajectory_l10n.mcp_tool_call_approval")
 	case strings.HasPrefix(pi.Title, "MCP 工具调用确认："):
 		mcpLabel := strings.TrimPrefix(pi.Title, "MCP 工具调用确认：")
-		localizedTitle = i18n.Sprintf20For(resolved,
-			"MCP 工具调用确认：%s", "MCP 工具呼叫確認：%s", "MCP tool call approval: %s", "MCP ツール呼び出しの確認: %s",
-			"MCP araç çağrısı onayı: %s", "Xác nhận gọi công cụ MCP: %s", "MCP 도구 호출 승인: %s",
-			"Confirmação de ferramenta MCP: %s", "Подтверждение инструмента MCP: %s", "Aprobación de herramienta MCP: %s",
-			"MCP-Tool-Freigabe: %s", "Approbation d'outil MCP : %s", "Persetujuan alat MCP: %s",
-			"อนุมัติเครื่องมือ MCP: %s", "Approvazione strumento MCP: %s", "Zatwierdzenie narzędzia MCP: %s",
-			"الموافقة على أداة MCP: %s", "Підтвердження інструмента MCP: %s", "אישור כלי MCP: %s",
-			"Kelulusan alat MCP: %s",
-			mcpLabel,
-		)
+		localizedTitle = i18n.CatKVFor(resolved, "proxy.trajectory_l10n.mcp_tool_call_approval_p1", "p1", mcpLabel)
 	case pi.PermissionGrant != nil && (strings.HasPrefix(pi.Title, "Git 权限申请：") || strings.HasPrefix(pi.Title, "GitHub 权限申请：") || strings.HasPrefix(pi.Title, "安全权限申请：")):
 		pg := pi.PermissionGrant
 		switch pg.Binary {
 		case "git":
 			if pg.Branch != "" {
-				localizedTitle = i18n.Sprintf20For(resolved,
-					"Git 权限申请：允许向分支 %s 执行 %s？",
-					"Git 權限申請：允許向分支 %s 執行 %s？",
-					"Git permission: allow %s on branch %s?",
-					"Git 権限申請: ブランチ %s で %s を許可しますか？",
-					"Git izni: %s dalında %s işlemine izin verilsin mi?",
-					"Quyền Git: cho phép %s trên nhánh %s?",
-					"Git 권한 요청: %s 브랜치에서 %s 실행을 허용할까요?",
-					"Permissão Git: permitir %s na branch %s?",
-					"Разрешение Git: разрешить %s в ветке %s?",
-					"Permiso de Git: ¿permitir %s en la rama %s?",
-					"Git-Berechtigung: %s auf Branch %s erlauben?",
-					"Autorisation Git : autoriser %s sur la branche %s ?",
-					"Izin Git: izinkan %s pada cabang %s?",
-					"สิทธิ์ Git: อนุญาตให้ทำ %s บนบรานช์ %s หรือไม่?",
-					"Permesso Git: consentire %s sul branch %s?",
-					"Uprawnienie Git: zezwolić na %s w gałęzi %s?",
-					"إذن Git: هل تسمح بتنفيذ %s على الفرع %s؟",
-					"Дозвіл Git: дозволити %s у гілці %s?",
-					"הרשאת Git: לאפשר %s בענף %s?",
-					"Kebenaran Git: benarkan %s pada cabang %s?",
-					argOrderForGitBranch(resolved, pg.Branch, pg.Action)...,
-				)
+				localizedTitle = i18n.CatfFor(resolved, "proxy.trajectory_l10n.git_permission_allow_s_on_branch_s", argOrderForGitBranch(resolved, pg.Branch, pg.Action)...)
 			} else {
-				localizedTitle = i18n.Sprintf20For(resolved,
-					"Git 权限申请：允许执行 %s？",
-					"Git 權限申請：允許執行 %s？",
-					"Git permission: allow %s?",
-					"Git 権限申請: %s の実行を許可しますか？",
-					"Git izni: %s işlemine izin verilsin mi?",
-					"Quyền Git: cho phép thực hiện %s?",
-					"Git 권한 요청: %s 실행을 허용할까요?",
-					"Permissão Git: permitir %s?",
-					"Разрешение Git: разрешить %s?",
-					"Permiso de Git: ¿permitir %s?",
-					"Git-Berechtigung: %s erlauben?",
-					"Autorisation Git : autoriser %s ?",
-					"Izin Git: izinkan %s?",
-					"สิทธิ์ Git: อนุญาตให้ทำ %s หรือไม่?",
-					"Permesso Git: consentire %s?",
-					"Uprawnienie Git: zezwolić na %s?",
-					"إذن Git: هل تسمح بتنفيذ %s؟",
-					"Дозвіл Git: дозволити %s?",
-					"הרשאת Git: לאפשר %s?",
-					"Kebenaran Git: benarkan %s?",
-					pg.Action,
-				)
+				localizedTitle = i18n.CatKVFor(resolved, "proxy.trajectory_l10n.git_permission_allow_p1", "p1", pg.Action)
 			}
 		case "gh":
 			repoStr := pg.Repo
@@ -548,78 +398,12 @@ func LocalizePendingInteractionForLang(pi *PendingInteraction, lang string) *Pen
 				repoStr = pg.Org + "/" + pg.Repo
 			}
 			if repoStr != "" {
-				localizedTitle = i18n.Sprintf20For(resolved,
-					"GitHub 权限申请：针对 %s 执行 %s？",
-					"GitHub 權限申請：針對 %s 執行 %s？",
-					"GitHub permission: allow %s on %s?",
-					"GitHub 権限申請: %s に対して %s を許可しますか？",
-					"GitHub izni: %s üzerinde %s işlemine izin verilsin mi?",
-					"Quyền GitHub: cho phép %s trên %s?",
-					"GitHub 권한 요청: %s에서 %s 실행을 허용할까요?",
-					"Permissão GitHub: permitir %s em %s?",
-					"Разрешение GitHub: разрешить %s для %s?",
-					"Permiso de GitHub: ¿permitir %s en %s?",
-					"GitHub-Berechtigung: %s für %s erlauben?",
-					"Autorisation GitHub : autoriser %s sur %s ?",
-					"Izin GitHub: izinkan %s pada %s?",
-					"สิทธิ์ GitHub: อนุญาตให้ทำ %s บน %s หรือไม่?",
-					"Permesso GitHub: consentire %s su %s?",
-					"Uprawnienie GitHub: zezwolić na %s dla %s?",
-					"إذن GitHub: هل تسمح بتنفيذ %s على %s؟",
-					"Дозвіл GitHub: дозволити %s для %s?",
-					"הרשאת GitHub: לאפשר %s ב-%s?",
-					"Kebenaran GitHub: benarkan %s pada %s?",
-					argOrderForGitBranch(resolved, repoStr, pg.Action)...,
-				)
+				localizedTitle = i18n.CatfFor(resolved, "proxy.trajectory_l10n.github_permission_allow_s_on_s", argOrderForGitBranch(resolved, repoStr, pg.Action)...)
 			} else {
-				localizedTitle = i18n.Sprintf20For(resolved,
-					"GitHub 权限申请：允许 %s 操作？",
-					"GitHub 權限申請：允許 %s 操作？",
-					"GitHub permission: allow %s?",
-					"GitHub 権限申請: %s 操作を許可しますか？",
-					"GitHub izni: %s işlemine izin verilsin mi?",
-					"Quyền GitHub: cho phép thao tác %s?",
-					"GitHub 권한 요청: %s 작업을 허용할까요?",
-					"Permissão GitHub: permitir %s?",
-					"Разрешение GitHub: разрешить %s?",
-					"Permiso de GitHub: ¿permitir %s?",
-					"GitHub-Berechtigung: %s erlauben?",
-					"Autorisation GitHub : autoriser %s ?",
-					"Izin GitHub: izinkan %s?",
-					"สิทธิ์ GitHub: อนุญาตการดำเนินการ %s หรือไม่?",
-					"Permesso GitHub: consentire %s?",
-					"Uprawnienie GitHub: zezwolić na %s?",
-					"إذن GitHub: هل تسمح بعملية %s؟",
-					"Дозвіл GitHub: дозволити %s?",
-					"הרשאת GitHub: לאפשר %s?",
-					"Kebenaran GitHub: benarkan %s?",
-					pg.Action,
-				)
+				localizedTitle = i18n.CatKVFor(resolved, "proxy.trajectory_l10n.github_permission_allow_p1", "p1", pg.Action)
 			}
 		default:
-			localizedTitle = i18n.Sprintf20For(resolved,
-				"安全权限申请：%s (%s)",
-				"安全權限申請：%s (%s)",
-				"Security permission: %s (%s)",
-				"セキュリティ権限申請: %s (%s)",
-				"Güvenlik izni: %s (%s)",
-				"Quyền bảo mật: %s (%s)",
-				"보안 권한 요청: %s (%s)",
-				"Permissão de segurança: %s (%s)",
-				"Разрешение безопасности: %s (%s)",
-				"Permiso de seguridad: %s (%s)",
-				"Sicherheitsberechtigung: %s (%s)",
-				"Autorisation de sécurité : %s (%s)",
-				"Izin keamanan: %s (%s)",
-				"สิทธิ์ความปลอดภัย: %s (%s)",
-				"Permesso di sicurezza: %s (%s)",
-				"Uprawnienie bezpieczeństwa: %s (%s)",
-				"إذن أمني: %s (%s)",
-				"Дозвіл безпеки: %s (%s)",
-				"הרשאת אבטחה: %s (%s)",
-				"Kebenaran keselamatan: %s (%s)",
-				pi.Action, pi.Target,
-			)
+			localizedTitle = i18n.CatKVFor(resolved, "proxy.trajectory_l10n.security_permission_p1_p2", "p1", pi.Action, "p2", pi.Target)
 		}
 	}
 
@@ -733,69 +517,21 @@ func LocalizePendingInteractionForLang(pi *PendingInteraction, lang string) *Pen
 func localizeInteractionOptionText(resolved, text string) string {
 	switch text {
 	case "允许 (Allow)":
-		return i18n.T20For(resolved,
-			"允许 (Allow)", "允許 (Allow)", "Allow", "許可",
-			"İzin Ver", "Cho phép", "허용", "Permitir",
-			"Разрешить", "Permitir", "Erlauben", "Autoriser",
-			"Izinkan", "อนุญาต", "Consenti", "Zezwól",
-			"سماح", "Дозволити", "אפשר", "Benarkan",
-		)
+		return i18n.CatFor(resolved, "proxy.trajectory_l10n.allow")
 	case "拒绝 (Deny)":
-		return i18n.T20For(resolved,
-			"拒绝 (Deny)", "拒絕 (Deny)", "Deny", "拒否",
-			"Reddet", "Từ chối", "거부", "Negar",
-			"Отклонить", "Denegar", "Ablehnen", "Refuser",
-			"Tolak", "ปฏิเสธ", "Nega", "Odrzuć",
-			"رفض", "Відхилити", "דחה", "Tolak",
-		)
+		return i18n.CatFor(resolved, "proxy.trajectory_l10n.deny")
 	case "允许执行":
-		return i18n.T20For(resolved,
-			"允许执行", "允許執行", "Allow", "実行を許可",
-			"Çalıştırmaya İzin Ver", "Cho phép thực thi", "실행 허용", "Permitir execução",
-			"Разрешить выполнение", "Permitir ejecución", "Ausführung erlauben", "Autoriser l'exécution",
-			"Izinkan eksekusi", "อนุญาตให้ดำเนินการ", "Consenti esecuzione", "Zezwól na wykonanie",
-			"السماح بالتنفيذ", "Дозволити виконання", "אפשר הרצה", "Benarkan pelaksanaan",
-		)
+		return i18n.CatFor(resolved, "proxy.trajectory_l10n.allow_8f65d8")
 	case "拒绝":
-		return i18n.T20For(resolved,
-			"拒绝", "拒絕", "Deny", "拒否",
-			"Reddet", "Từ chối", "거부", "Negar",
-			"Отклонить", "Denegar", "Ablehnen", "Refuser",
-			"Tolak", "ปฏิเสธ", "Nega", "Odrzuć",
-			"رفض", "Відхилити", "דחה", "Tolak",
-		)
+		return i18n.CatFor(resolved, "proxy.trajectory_l10n.deny_d3942a")
 	case "确认继续":
-		return i18n.T20For(resolved,
-			"确认继续", "確認繼續", "Confirm & Continue", "確認して続行",
-			"Onayla ve Devam Et", "Xác nhận và tiếp tục", "확인 후 계속", "Confirmar e continuar",
-			"Подтвердить и продолжить", "Confirmar y continuar", "Bestätigen & fortfahren", "Confirmer et continuer",
-			"Konfirmasi & Lanjutkan", "ยืนยันและดำเนินการต่อ", "Conferma e continua", "Potwierdź i kontynuuj",
-			"تأكيد والمتابعة", "Підтвердити і продовжити", "אשר והמשך", "Sahkan & Teruskan",
-		)
+		return i18n.CatFor(resolved, "proxy.trajectory_l10n.confirm_continue")
 	case "取消":
-		return i18n.T20For(resolved,
-			"取消", "取消", "Cancel", "キャンセル",
-			"İptal", "Hủy", "취소", "Cancelar",
-			"Отмена", "Cancelar", "Abbrechen", "Annuler",
-			"Batal", "ยกเลิก", "Annulla", "Anuluj",
-			"إلغاء", "Скасувати", "ביטול", "Batal",
-		)
+		return i18n.CatFor(resolved, "proxy.trajectory_l10n.cancel")
 	case "是 (True)":
-		return i18n.T20For(resolved,
-			"是 (True)", "是 (True)", "Yes (True)", "はい (True)",
-			"Evet (True)", "Có (True)", "예 (True)", "Sim (True)",
-			"Да (True)", "Sí (True)", "Ja (True)", "Oui (True)",
-			"Ya (True)", "ใช่ (True)", "Sì (True)", "Tak (True)",
-			"نعم (True)", "Так (True)", "כן (True)", "Ya (True)",
-		)
+		return i18n.CatFor(resolved, "proxy.trajectory_l10n.yes_true")
 	case "否 (False)":
-		return i18n.T20For(resolved,
-			"否 (False)", "否 (False)", "No (False)", "いいえ (False)",
-			"Hayır (False)", "Không (False)", "아니요 (False)", "Não (False)",
-			"Нет (False)", "No (False)", "Nein (False)", "Non (False)",
-			"Tidak (False)", "ไม่ (False)", "No (False)", "Nie (False)",
-			"لا (False)", "Ні (False)", "לא (False)", "Tidak (False)",
-		)
+		return i18n.CatFor(resolved, "proxy.trajectory_l10n.no_false")
 	default:
 		return text
 	}
@@ -804,25 +540,11 @@ func localizeInteractionOptionText(resolved, text string) string {
 func localizeWriteInFieldText(resolved, text string) string {
 	if strings.HasPrefix(text, "填写 ") {
 		field := strings.TrimPrefix(text, "填写 ")
-		return i18n.Sprintf20For(resolved,
-			"填写 %s", "填寫 %s", "Fill %s", "%s を入力",
-			"%s doldurun", "Điền %s", "%s 입력", "Preencher %s",
-			"Заполнить %s", "Completar %s", "%s ausfüllen", "Remplir %s",
-			"Isi %s", "กรอก %s", "Compila %s", "Wypełnij %s",
-			"تعبئة %s", "Заповнити %s", "מלא %s", "Isi %s",
-			field,
-		)
+		return i18n.CatKVFor(resolved, "proxy.trajectory_l10n.fill_p1", "p1", field)
 	}
 	if strings.HasPrefix(text, "输入 ") && strings.HasSuffix(text, "...") {
 		field := strings.TrimSuffix(strings.TrimPrefix(text, "输入 "), "...")
-		return i18n.Sprintf20For(resolved,
-			"输入 %s...", "輸入 %s...", "Enter %s...", "%s を入力...",
-			"%s girin...", "Nhập %s...", "%s 입력...", "Digite %s...",
-			"Введите %s...", "Introduce %s...", "%s eingeben...", "Saisir %s...",
-			"Masukkan %s...", "กรอก %s...", "Inserisci %s...", "Wpisz %s...",
-			"أدخل %s...", "Введіть %s...", "הזן %s...", "Masukkan %s...",
-			field,
-		)
+		return i18n.CatKVFor(resolved, "proxy.trajectory_l10n.enter_p1", "p1", field)
 	}
 	return text
 }
@@ -837,13 +559,13 @@ func argOrderForGitBranch(resolved, target, action string) []any {
 }
 
 var (
-	reChineseRetryCount     = regexp.MustCompile(`已重试 (\d+) 次`)
-	reOutlineSingleAtt      = regexp.MustCompile(`^\[附件: (.+)\]$`)
-	reOutlineMultiAtt       = regexp.MustCompile(`^\[附件: (.+) 等 (\d+) 个文件\]$`)
-	reOutlineImages         = regexp.MustCompile(`^\[包含 (\d+) 张图片\]$`)
-	reChineseDurationHM     = regexp.MustCompile(`^(\d+)小时(\d+)分$`)
-	reChineseDurationMS     = regexp.MustCompile(`^(\d+)分(\d+)秒$`)
-	reChineseDurationS      = regexp.MustCompile(`^(\d+)秒$`)
+	reChineseRetryCount = regexp.MustCompile(`已重试 (\d+) 次`)
+	reOutlineSingleAtt  = regexp.MustCompile(`^\[附件: (.+)\]$`)
+	reOutlineMultiAtt   = regexp.MustCompile(`^\[附件: (.+) 等 (\d+) 个文件\]$`)
+	reOutlineImages     = regexp.MustCompile(`^\[包含 (\d+) 张图片\]$`)
+	reChineseDurationHM = regexp.MustCompile(`^(\d+)小时(\d+)分$`)
+	reChineseDurationMS = regexp.MustCompile(`^(\d+)分(\d+)秒$`)
+	reChineseDurationS  = regexp.MustCompile(`^(\d+)秒$`)
 )
 
 func formatRetriedCountForLang(resolved string, n int) string {
@@ -934,13 +656,7 @@ func localizeErrorRetryTextForLang(resolved, text string) string {
 }
 
 func formatUploadedLabelForLang(resolved string) string {
-	return i18n.T20For(resolved,
-		"已上传", "已上傳", "Uploaded", "アップロード済み",
-		"Yüklendi", "Đã tải lên", "업로드됨", "Enviado",
-		"Загружено", "Subido", "Hochgeladen", "Importé",
-		"Diunggah", "อัปโหลดแล้ว", "Caricato", "Przesłano",
-		"تم الرفع", "Завантажено", "הועלה", "Dimuat naik",
-	)
+	return i18n.CatFor(resolved, "proxy.trajectory_l10n.uploaded")
 }
 
 func localizeAttachmentUploadedFallbackForLang(resolved, text string) string {
@@ -965,21 +681,9 @@ func localizeTurnOutlineSummaryForLang(resolved, summary string) string {
 	}
 	switch summary {
 	case "会话开场与初始化":
-		return i18n.T20For(resolved,
-			"会话开场与初始化", "對話開場與初始化", "Session opening & setup", "セッション開始と初期化",
-			"Oturum başlangıcı ve kurulum", "Mở đầu & khởi tạo phiên", "세션 시작 및 초기화", "Início e configuração da sessão",
-			"Начало и настройка сессии", "Inicio y configuración de sesión", "Sitzungsstart & Einrichtung", "Ouverture et initialisation",
-			"Pembukaan & inisialisasi sesi", "เริ่มต้นและตั้งค่าเซสชัน", "Avvio e configurazione sessione", "Otwarcie i inicjalizacja sesji",
-			"بدء الجلسة وتهيئتها", "Початок та налаштування сесії", "פתיחת שיחה ואתחול", "Permulaan & persediaan sesi",
-		)
+		return i18n.CatFor(resolved, "proxy.trajectory_l10n.session_opening_setup")
 	case "用户消息":
-		return i18n.T20For(resolved,
-			"用户消息", "使用者訊息", "User message", "ユーザーメッセージ",
-			"Kullanıcı mesajı", "Tin nhắn người dùng", "사용자 메시지", "Mensagem do usuário",
-			"Сообщение пользователя", "Mensaje del usuario", "Benutzernachricht", "Message de l'utilisateur",
-			"Pesan pengguna", "ข้อความผู้ใช้", "Messaggio utente", "Wiadomość użytkownika",
-			"رسالة المستخدم", "Повідомлення користувача", "הודעת משתמש", "Mesej pengguna",
-		)
+		return i18n.CatFor(resolved, "proxy.trajectory_l10n.user_message")
 	}
 	if m := reOutlineMultiAtt.FindStringSubmatch(summary); len(m) == 3 {
 		firstFile := m[1]
@@ -1027,14 +731,7 @@ func localizeTurnOutlineSummaryForLang(resolved, summary string) string {
 		}
 	}
 	if m := reOutlineSingleAtt.FindStringSubmatch(summary); len(m) == 2 {
-		return i18n.Sprintf20For(resolved,
-			"[附件: %s]", "[附件: %s]", "[Attachment: %s]", "[添付: %s]",
-			"[Ek: %s]", "[Tệp đính kèm: %s]", "[첨부: %s]", "[Anexo: %s]",
-			"[Вложение: %s]", "[Adjunto: %s]", "[Anhang: %s]", "[Pièce jointe : %s]",
-			"[Lampiran: %s]", "[ไฟล์แนบ: %s]", "[Allegato: %s]", "[Załącznik: %s]",
-			"[مرفق: %s]", "[Вкладення: %s]", "[קובץ מצורף: %s]", "[Lampiran: %s]",
-			m[1],
-		)
+		return i18n.CatKVFor(resolved, "proxy.trajectory_l10n.attachment_p1", "p1", m[1])
 	}
 	if m := reOutlineImages.FindStringSubmatch(summary); len(m) == 2 {
 		if n, err := strconv.Atoi(m[1]); err == nil && n > 0 {
@@ -1221,11 +918,5 @@ func localizeDurationTextForLang(raw, lang string) string {
 }
 
 func localizeUntitledSessionForLang(lang string) string {
-	return i18n.T20For(i18n.ResolveLang(lang),
-		"未命名会话", "未命名對話", "Untitled session", "無題のセッション",
-		"Adsız oturum", "Phiên chưa đặt tên", "제목 없는 세션", "Sessão sem título",
-		"Безымянная сессия", "Sesión sin título", "Unbenannte Sitzung", "Session sans titre",
-		"Sesi tanpa judul", "เซสชันไม่มีชื่อ", "Sessione senza titolo", "Sesja bez tytułu",
-		"جلسة بدون عنوان", "Безіменна сесія", "שיחה ללא שם", "Sesi tanpa tajuk",
-	)
+	return i18n.CatFor(i18n.ResolveLang(lang), "proxy.trajectory_l10n.untitled_session")
 }

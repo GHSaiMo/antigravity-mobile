@@ -153,26 +153,46 @@ func TestSaveCockpitReportSettingsAndStatus(t *testing.T) {
 }
 
 func TestCockpitCLIHelpLocalization(t *testing.T) {
-	for _, lang := range []string{i18n.LangEn, i18n.LangDe} {
-		t.Run("english_for_"+lang, func(t *testing.T) {
-			setTestLang(t, lang)
-			var buf bytes.Buffer
-			writeCockpitHelp(&buf)
-			out := buf.String()
-			assertNoHan(t, "writeCockpitHelp("+lang+")", out)
-			for _, want := range []string{
-				"Cockpit Tools Integration CLI",
-				"Usage:",
-				"mgy cockpit status",
-				"--lang <en|zh>",
-				"MGY_LANG=en",
-			} {
-				if !strings.Contains(out, want) {
-					t.Errorf("help(%s) missing %q in:\n%s", lang, want, out)
-				}
+	t.Run("en", func(t *testing.T) {
+		setTestLang(t, i18n.LangEn)
+		var buf bytes.Buffer
+		writeCockpitHelp(&buf)
+		out := buf.String()
+		assertNoHan(t, "writeCockpitHelp(en)", out)
+		for _, want := range []string{
+			"Cockpit Tools Integration CLI",
+			"Usage:",
+			"mgy cockpit status",
+			"--lang <zh|zh-Hant|en|",
+			"MGY_LANG=en",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("help(en) missing %q in:\n%s", want, out)
 			}
-		})
-	}
+		}
+	})
+
+	t.Run("de_native", func(t *testing.T) {
+		setTestLang(t, i18n.LangDe)
+		var deBuf, enBuf bytes.Buffer
+		writeCockpitHelp(&deBuf)
+		setTestLang(t, i18n.LangEn)
+		writeCockpitHelp(&enBuf)
+		out := deBuf.String()
+		assertNoHan(t, "writeCockpitHelp(de)", out)
+		for _, want := range []string{
+			"mgy cockpit status",
+			"--lang <zh|zh-Hant|en|",
+			"MGY_LANG=en",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("help(de) missing %q in:\n%s", want, out)
+			}
+		}
+		if out == enBuf.String() {
+			t.Errorf("help(de) unexpectedly fell back to English")
+		}
+	})
 
 	t.Run("zh", func(t *testing.T) {
 		setTestLang(t, i18n.LangZh)

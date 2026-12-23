@@ -244,28 +244,7 @@ func extractBinaryFromTarGzForLang(archivePath, destPath, goos, lang string) err
 		}
 		return writeStagedBinary(destPath, tr)
 	}
-	return fmt.Errorf("%s", i18n.T20For(l,
-		"归档中未找到 mgy 可执行文件",
-		"封存檔中未找到 mgy 執行檔",
-		"mgy binary not found in archive",
-		"アーカイブ内に mgy バイナリが見つかりません",
-		"arşivde mgy ikili dosyası bulunamadı",
-		"không tìm thấy tệp thực thi mgy trong gói nén",
-		"압축 파일에서 mgy 실행 파일을 찾을 수 없어요",
-		"binário mgy não encontrado no arquivo compactado",
-		"исполняемый файл mgy не найден в архиве",
-		"no se encontró el binario mgy en el archivo",
-		"mgy-Binärdatei im Archiv nicht gefunden",
-		"binaire mgy introuvable dans l'archive",
-		"file biner mgy tidak ditemukan dalam arsip",
-		"ไม่พบไฟล์ไบนารี mgy ในไฟล์บีบอัด",
-		"binario mgy non trovato nell'archivio",
-		"nie znaleziono pliku binarnego mgy w archiwum",
-		"لم يتم العثور على ملف mgy التنفيذي داخل الأرشيف",
-		"бінарний файл mgy не знайдено в архіві",
-		"קובץ ההרצה mgy לא נמצא בארכיון",
-		"binari mgy tidak ditemui dalam arkib",
-	))
+	return fmt.Errorf("%s", i18n.CatFor(l, "updater.updater_install.mgy_binary_not_found_in_archive"))
 }
 
 func extractBinaryFromZip(archivePath, destPath, goos string) error {
@@ -295,28 +274,7 @@ func extractBinaryFromZipForLang(archivePath, destPath, goos, lang string) error
 		_ = rc.Close()
 		return err
 	}
-	return fmt.Errorf("%s", i18n.T20For(l,
-		"zip 归档中未找到 mgy.exe 可执行文件",
-		"zip 封存檔中未找到 mgy.exe 執行檔",
-		"mgy.exe binary not found in zip archive",
-		"zip アーカイブ内に mgy.exe が見つかりません",
-		"zip arşivinde mgy.exe ikili dosyası bulunamadı",
-		"không tìm thấy tệp thực thi mgy.exe trong gói zip",
-		"zip 압축 파일에서 mgy.exe 실행 파일을 찾을 수 없어요",
-		"binário mgy.exe não encontrado no arquivo zip",
-		"исполняемый файл mgy.exe не найден в zip-архиве",
-		"no se encontró el binario mgy.exe en el archivo zip",
-		"mgy.exe-Binärdatei im ZIP-Archiv nicht gefunden",
-		"binaire mgy.exe introuvable dans l'archive zip",
-		"file biner mgy.exe tidak ditemukan dalam arsip zip",
-		"ไม่พบไฟล์ไบนารี mgy.exe ในไฟล์ zip",
-		"binario mgy.exe non trovato nell'archivio zip",
-		"nie znaleziono pliku binarnego mgy.exe w archiwum zip",
-		"لم يتم العثور على ملف mgy.exe التنفيذي داخل أرشيف zip",
-		"бінарний файл mgy.exe не знайдено в zip-архіві",
-		"קובץ ההרצה mgy.exe לא נמצא בארכיון ה-zip",
-		"binari mgy.exe tidak ditemui dalam arkib zip",
-	))
+	return fmt.Errorf("%s", i18n.CatFor(l, "updater.updater_install.mgy_exe_binary_not_found_in_zip_arch"))
 }
 
 func writeStagedBinary(destPath string, src io.Reader) error {
@@ -383,52 +341,10 @@ func verifyBinaryExecutableForOSLang(ctx context.Context, binPath, goos, lang st
 	defer cancel()
 	out, err := procutil.HideWindow(exec.CommandContext(vctx, binPath, "version")).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf(i18n.T20For(l,
-			"执行新版本 `mgy version` 失败: %w (%s)",
-			"執行新版本 `mgy version` 失敗: %w (%s)",
-			"failed to execute new `mgy version`: %w (%s)",
-			"新しい `mgy version` の実行に失敗しました: %w (%s)",
-			"yeni `mgy version` çalıştırılamadı: %w (%s)",
-			"không thể chạy `mgy version` mới: %w (%s)",
-			"새 `mgy version` 실행에 실패했어요: %w (%s)",
-			"falha ao executar o novo `mgy version`: %w (%s)",
-			"не удалось выполнить новый `mgy version`: %w (%s)",
-			"no se pudo ejecutar el nuevo `mgy version`: %w (%s)",
-			"neues `mgy version` konnte nicht ausgeführt werden: %w (%s)",
-			"impossible d'exécuter le nouveau `mgy version` : %w (%s)",
-			"gagal menjalankan `mgy version` baru: %w (%s)",
-			"รัน `mgy version` เวอร์ชันใหม่ไม่สำเร็จ: %w (%s)",
-			"impossibile eseguire il nuovo `mgy version`: %w (%s)",
-			"nie udało się uruchomić nowego `mgy version`: %w (%s)",
-			"فشل تشغيل `mgy version` الجديد: %w (%s)",
-			"не вдалося виконати новий `mgy version`: %w (%s)",
-			"הרצת `mgy version` החדש נכשלה: %w (%s)",
-			"gagal menjalankan `mgy version` baharu: %w (%s)",
-		), err, strings.TrimSpace(string(out)))
+		return fmt.Errorf(i18n.CatFor(l, "updater.updater_install.failed_to_execute_new_mgy_version_w"), err, strings.TrimSpace(string(out)))
 	}
 	if !strings.Contains(string(out), "Multigravity (mgy)") {
-		return fmt.Errorf(i18n.T20For(l,
-			"新版本输出异常: %q",
-			"新版本輸出異常: %q",
-			"unexpected output from new binary: %q",
-			"新しいバイナリの出力が不正です: %q",
-			"yeni ikili dosyadan beklenmeyen çıktı: %q",
-			"đầu ra bất thường từ tệp thực thi mới: %q",
-			"새 실행 파일의 출력이 올바르지 않아요: %q",
-			"saída inesperada do novo binário: %q",
-			"неожиданный вывод нового бинарного файла: %q",
-			"salida inesperada del nuevo binario: %q",
-			"unerwartete Ausgabe der neuen Binärdatei: %q",
-			"sortie inattendue du nouveau binaire : %q",
-			"output tak terduga dari file biner baru: %q",
-			"เอาต์พุตจากไบนารีใหม่ไม่ถูกต้อง: %q",
-			"output imprevisto dal nuovo binario: %q",
-			"nieoczekiwane wyjście nowego pliku binarnego: %q",
-			"مخرجات غير متوقعة من الملف التنفيذي الجديد: %q",
-			"неочікуваний вивід нового бінарного файлу: %q",
-			"פלט בלתי צפוי מהקובץ הבינארי החדש: %q",
-			"output tidak dijangka daripada binari baharu: %q",
-		), strings.TrimSpace(string(out)))
+		return fmt.Errorf(i18n.CatFor(l, "updater.updater_install.unexpected_output_from_new_binary_q"), strings.TrimSpace(string(out)))
 	}
 	return nil
 }
@@ -479,28 +395,7 @@ func replaceBinaryForLang(stagedPath, targetPath, goos, lang string) error {
 	if _, err := os.Stat(targetPath); err == nil {
 		hadExisting = true
 		if err := os.Rename(targetPath, oldPath); err != nil {
-			outErr := fmt.Errorf(i18n.T20For(l,
-				"无法备份旧版可执行文件: %w",
-				"無法備份舊版執行檔: %w",
-				"failed to back up previous binary: %w",
-				"旧バイナリのバックアップに失敗しました: %w",
-				"önceki ikili dosya yedeklenemedi: %w",
-				"không thể sao lưu tệp thực thi cũ: %w",
-				"이전 실행 파일을 백업하지 못했어요: %w",
-				"falha ao fazer backup do binário anterior: %w",
-				"не удалось создать резервную копию прежнего бинарного файла: %w",
-				"no se pudo hacer copia de seguridad del binario anterior: %w",
-				"Sicherung der vorherigen Binärdatei fehlgeschlagen: %w",
-				"impossible de sauvegarder l'ancien binaire : %w",
-				"gagal mencadangkan file biner sebelumnya: %w",
-				"สำรองไฟล์ไบนารีเดิมไม่สำเร็จ: %w",
-				"impossibile eseguire il backup del binario precedente: %w",
-				"nie udało się utworzyć kopii zapasowej poprzedniego pliku binarnego: %w",
-				"فشل عمل نسخة احتياطية للملف التنفيذي السابق: %w",
-				"не вдалося створити резервну копію попереднього бінарного файлу: %w",
-				"גיבוי הקובץ הבינארי הקודם נכשל: %w",
-				"gagal membuat sandaran binari sebelumnya: %w",
-			), err)
+			outErr := fmt.Errorf(i18n.CatFor(l, "updater.updater_install.failed_to_back_up_previous_binary_w"), err)
 			if oldLocked || IsBinaryLockedError(err) {
 				return wrapSentinelError(ErrBinaryLocked, outErr)
 			}

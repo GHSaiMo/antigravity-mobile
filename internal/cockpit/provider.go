@@ -28,7 +28,6 @@ import (
 	"antigravity-mobile/internal/securefile"
 )
 
-
 // QuotaMetric represents an individual quota dimension (percentage + reset time).
 type QuotaMetric struct {
 	RemainingFraction  float64 `json:"remaining_fraction"`
@@ -523,10 +522,7 @@ func CheckCockpitConfigStatus() CockpitConfigStatus {
 	if err != nil {
 		return CockpitConfigStatus{
 			Configured: false,
-			Reason: i18n.T(
-				"未找到 Cockpit 配置文件 (~/.antigravity_cockpit/config.json)",
-				"Cockpit config file not found (~/.antigravity_cockpit/config.json)",
-			),
+			Reason:     i18n.Cat("api.cockpit.cockpit_config_file_not_found_antigrav"),
 		}
 	}
 	token := strings.TrimSpace(cfg.ReportToken)
@@ -543,10 +539,7 @@ func CheckCockpitConfigStatus() CockpitConfigStatus {
 			ReportPort:    port,
 			ReportToken:   token,
 			IsDefault:     isDefault,
-			Reason: i18n.T(
-				"HTTP 报表服务未开启 (report_enabled: false)",
-				"HTTP report service is disabled (report_enabled: false)",
-			),
+			Reason:        i18n.Cat("api.cockpit.http_report_service_is_disabled_report"),
 		}
 	}
 	if token == "" || isDefault {
@@ -556,10 +549,7 @@ func CheckCockpitConfigStatus() CockpitConfigStatus {
 			ReportPort:    port,
 			ReportToken:   token,
 			IsDefault:     isDefault,
-			Reason: i18n.T(
-				"访问 Token 尚未配置 (处于默认占位符 'change-this-token')",
-				"Access token is not configured (still using default placeholder 'change-this-token')",
-			),
+			Reason:        i18n.Cat("api.cockpit.access_token_is_not_configured_still_u"),
 		}
 	}
 
@@ -571,7 +561,6 @@ func CheckCockpitConfigStatus() CockpitConfigStatus {
 		IsDefault:     false,
 	}
 }
-
 
 // GetAutoRefreshInterval reads the configured auto_refresh_minutes from ~/.antigravity_cockpit/config.json.
 // When auto_refresh_minutes is explicitly configured to <= 0 (e.g. -1 to disable in Cockpit Tools),
@@ -2274,10 +2263,7 @@ func QueryReport(port int, token string) error {
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		if resp.StatusCode == http.StatusUnauthorized {
-			return fmt.Errorf("%s", i18n.T(
-				"HTTP 401 Unauthorized (token 错误或无效)",
-				"HTTP 401 Unauthorized (invalid or mismatched token)",
-			))
+			return fmt.Errorf("%s", i18n.Cat("api.cockpit.http_401_unauthorized_invalid_or_misma"))
 		}
 		return fmt.Errorf("HTTP %d %s", resp.StatusCode, resp.Status)
 	}
@@ -2357,10 +2343,10 @@ var restartCockpitAppFn = RestartCockpitApp
 
 // EnsureCockpitAntigravityConfig checks and aligns ~/.cockpit_tools/config.json
 // (or legacy ~/.antigravity_cockpit/config.json):
-// 1. Sets antigravity_launch_on_switch to false so that Cockpit does not abort switch requests
-//    with APP_PATH_NOT_FOUND when Antigravity is not currently running (gateway manages graceful quit & relaunch).
-// 2. Sets antigravity_app_path to the detected local Antigravity installation if missing or invalid.
-// 3. Ensures state.vscdb SQLite databases and Antigravity IDE paths exist.
+//  1. Sets antigravity_launch_on_switch to false so that Cockpit does not abort switch requests
+//     with APP_PATH_NOT_FOUND when Antigravity is not currently running (gateway manages graceful quit & relaunch).
+//  2. Sets antigravity_app_path to the detected local Antigravity installation if missing or invalid.
+//  3. Ensures state.vscdb SQLite databases and Antigravity IDE paths exist.
 //
 // Note: Intentionally never writes inside third-party macOS .app bundles (e.g. legacy
 // Contents/MacOS/Electron symlinks). Mutating Antigravity.app triggers repeated macOS
@@ -2460,4 +2446,3 @@ func ensureCockpitAntigravityConfigInternal() (restarted bool, err error) {
 
 	return restarted, nil
 }
-

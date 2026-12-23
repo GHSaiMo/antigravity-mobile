@@ -132,7 +132,7 @@ type PluginListResponse struct {
 // HandleGetPlugins serves GET /gateway/plugins.
 func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		writeAPIError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "api.err.method_not_allowed")
 		return
 	}
 
@@ -927,7 +927,7 @@ type PayloadPluginsResp = PluginListResponse
 // HandleInstallPlugin serves POST /gateway/plugins/install.
 func (p *Proxy) HandleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		writeAPIError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "api.err.method_not_allowed")
 		return
 	}
 
@@ -1092,7 +1092,7 @@ func (p *Proxy) HandleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 // HandleRevokePluginPermissionGrant serves POST /gateway/plugins/grants/revoke (Antigravity 2.35+).
 func (p *Proxy) HandleRevokePluginPermissionGrant(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		writeAPIError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "api.err.method_not_allowed")
 		return
 	}
 	var req struct {
@@ -1170,7 +1170,7 @@ func (p *Proxy) HandleRevokePluginPermissionGrant(w http.ResponseWriter, r *http
 // HandleDismissPluginUpdates serves POST /gateway/plugins/updates/dismiss (Antigravity 2.41+).
 func (p *Proxy) HandleDismissPluginUpdates(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		writeAPIError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "api.err.method_not_allowed")
 		return
 	}
 	var req struct {

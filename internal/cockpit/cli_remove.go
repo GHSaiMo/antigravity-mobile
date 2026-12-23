@@ -73,9 +73,9 @@ func buildCockpitVerifyPorts(wsPort, reportPort int) []cockpitPortCheck {
 	}
 	add(19528, "WebSocket")
 	if reportPort > 0 {
-		add(reportPort, "HTTP Report")
+		add(reportPort, i18n.Cat("cli.cockpit.port_label_http_report"))
 	}
-	add(18081, "HTTP Report")
+	add(18081, i18n.Cat("cli.cockpit.port_label_http_report"))
 	return checks
 }
 
@@ -98,22 +98,10 @@ func findExternalCockpitShellEnvVars(envFileValues map[string]string) []string {
 func runCockpitRemoveIO(args []string, in io.Reader, out, errOut io.Writer) error {
 	fs := flag.NewFlagSet("remove", flag.ContinueOnError)
 	fs.SetOutput(errOut)
-	dryRunFlag := fs.Bool("dry-run", false, i18n.T(
-		"演练模式：仅展示将执行的解绑操作，不修改任何文件或停止进程",
-		"Preview actions without modifying any files or stopping processes",
-	))
-	yesFlag := fs.Bool("yes", false, i18n.T(
-		"跳过交互确认直接执行解绑",
-		"Skip interactive confirmation prompts",
-	))
-	yesShortFlag := fs.Bool("y", false, i18n.T(
-		"跳过交互确认直接执行解绑（--yes 简写）",
-		"Skip interactive confirmation prompts (shorthand for --yes)",
-	))
-	keepRunningFlag := fs.Bool("keep-running", false, i18n.T(
-		"仅解绑配置，不停止正在运行的 Cockpit Tools 桌面进程",
-		"Disconnect integration without stopping the running Cockpit Tools process",
-	))
+	dryRunFlag := fs.Bool("dry-run", false, i18n.Cat("cli.cockpit.cli_remove.preview_actions_without_modifying_any"))
+	yesFlag := fs.Bool("yes", false, i18n.Cat("cli.cockpit.cli_remove.skip_interactive_confirmation_prompts"))
+	yesShortFlag := fs.Bool("y", false, i18n.Cat("cli.cockpit.cli_remove.skip_interactive_confirmation_prompts_7a8013"))
+	keepRunningFlag := fs.Bool("keep-running", false, i18n.Cat("cli.cockpit.cli_remove.disconnect_integration_without_stoppin"))
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return nil
@@ -129,7 +117,7 @@ func runCockpitRemoveIO(args []string, in io.Reader, out, errOut io.Writer) erro
 	// Step 0: Strictly read-only inspection (never creates directories or symlinks)
 	envPath, envValues, envReadErr := config.ReadActiveEnvValues()
 	if envReadErr != nil {
-		return fmt.Errorf(i18n.T("无法读取环境配置文件 %s: %w", "failed to read env file %s: %w"), envPath, envReadErr)
+		return fmt.Errorf(i18n.Cat("cli.cockpit.cli_remove.failed_to_read_env_file_s_w"), envPath, envReadErr)
 	}
 	var envKeysPresent []string
 	for _, k := range cockpitRemoveEnvKeys {
@@ -163,87 +151,48 @@ func runCockpitRemoveIO(args []string, in io.Reader, out, errOut io.Writer) erro
 	ptInstalled := isPowerToolsInstalled()
 
 	fmt.Fprintln(out, "================================================================================")
-	fmt.Fprintln(out, i18n.T(
-		"🛸 Multigravity (mgy) - 解绑 Cockpit Tools 联动",
-		"🛸 Multigravity (mgy) - Disconnect Cockpit Tools Integration",
-	))
+	i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.multigravity_mgy_disconnect_cockpit_to"))
 	fmt.Fprintln(out, "================================================================================")
 	if dryRun {
-		fmt.Fprintln(out, i18n.T(
-			"🔍 [演练模式 --dry-run] 仅展示计划动作，不会写入文件或停止进程。",
-			"🔍 [Dry Run --dry-run] Previewing planned actions; no files will be modified and no processes will be stopped.",
-		))
+		i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.dry_run_dry_run_previewing_planned_act"))
 		fmt.Fprintln(out)
 	}
 
-	fmt.Fprintln(out, i18n.T("📋 将执行的安全解绑范围:", "📋 Planned Safe Disconnect Actions:"))
-	fmt.Fprintf(out, i18n.T(
-		"   1. 写入 MGY_ACCOUNT_BACKEND=none 至 %s",
-		"   1. Write MGY_ACCOUNT_BACKEND=none to %s",
-	), envPath)
+	i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.planned_safe_disconnect_actions"))
+	i18n.CLIPrint(out, i18n.CatKV("cli.cockpit.cli_remove.1_write_mgy_account_backend_none_to_p1", "p1", envPath))
 	if len(envKeysPresent) > 0 {
-		fmt.Fprintf(out, i18n.T(
-			" 并移除旧联动变量 (%s)",
-			" and remove legacy Cockpit overrides (%s)",
-		), strings.Join(envKeysPresent, ", "))
+		i18n.CLIPrint(out, i18n.CatKV("cli.cockpit.cli_remove.and_remove_legacy_cockpit_overrides_p1", "p1", strings.Join(envKeysPresent, ", ")))
 	}
 	fmt.Fprintln(out)
 
 	if previewErr != nil {
-		fmt.Fprintf(out, i18n.T(
-			"   2. ⚠️  检查 Cockpit 配置文件失败（将跳过改写）: %v\n",
-			"   2. ⚠️  Could not parse Cockpit config.json (will skip editing): %v\n",
-		), previewErr)
+		i18n.CLIPrint(out, i18n.CatKV("cli.cockpit.cli_remove.2_could_not_parse_cockpit_config_json", "p1", previewErr))
 	} else if previewReset != nil && previewReset.ConfigFound && previewReset.Changed {
-		fmt.Fprintf(out, i18n.T(
-			"   2. 仅回滚 %s 中由 mgy 管理的字段: %s\n",
-			"   2. Revert only mgy-managed fields in %s: %s\n",
-		), previewReset.ConfigPath, strings.Join(previewReset.ChangedFields, ", "))
+		i18n.CLIPrint(out, i18n.CatKV("cli.cockpit.cli_remove.2_revert_only_mgy_managed_fields_in_p1", "p1", previewReset.ConfigPath, "p2", strings.Join(previewReset.ChangedFields, ", ")))
 	} else if previewReset != nil && previewReset.ConfigFound {
-		fmt.Fprintf(out, i18n.T(
-			"   2. %s 无需改动（联动字段已处于关闭/清空状态）\n",
-			"   2. %s already clean (no mgy-managed fields need reverting)\n",
-		), previewReset.ConfigPath)
+		i18n.CLIPrint(out, i18n.CatKV("cli.cockpit.cli_remove.2_p1_already_clean_no_mgy_managed_fiel", "p1", previewReset.ConfigPath))
 	} else {
-		fmt.Fprintln(out, i18n.T(
-			"   2. 未检测到 Cockpit Tools config.json（跳过配置回滚）",
-			"   2. No Cockpit Tools config.json found (skipping config revert)",
-		))
+		i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.2_no_cockpit_tools_config_json_found_s"))
 	}
 
 	if isRunning {
 		if keepRunning {
-			fmt.Fprintln(out, i18n.T(
-				"   3. Cockpit Tools 正在运行（因指定 --keep-running 将保持运行）",
-				"   3. Cockpit Tools is running (will keep running due to --keep-running)",
-			))
+			i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.3_cockpit_tools_is_running_will_keep_r"))
 		} else {
-			fmt.Fprintln(out, i18n.T(
-				"   3. Cockpit Tools 正在运行（执行时可选择优雅停止进程）",
-				"   3. Cockpit Tools is running (will offer to stop it gracefully)",
-			))
+			i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.3_cockpit_tools_is_running_will_offer"))
 		}
 	} else {
-		fmt.Fprintln(out, i18n.T(
-			"   3. Cockpit Tools 当前未运行",
-			"   3. Cockpit Tools is not currently running",
-		))
+		i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.3_cockpit_tools_is_not_currently_runni"))
 	}
 
-	fmt.Fprintln(out, i18n.T(
-		"   4. 🛡️  数据安全红线：不会删除 ~/.cockpit_tools 内的加密账号库（含可能保存的 Codex/Cursor 等多平台账号），也不会调用第三方系统卸载器。",
-		"   4. 🛡️  Safety boundary: encrypted account data under ~/.cockpit_tools (which may include accounts for other tools like Codex/Cursor) will NOT be deleted, and no third-party OS uninstaller will be invoked.",
-	))
+	i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.4_safety_boundary_encrypted_account_da"))
 	fmt.Fprintln(out, "--------------------------------------------------------------------------------")
 
 	if dryRun {
-		fmt.Fprintln(out, i18n.T("🔎 当前端口状态:", "🔎 Current Port Status:"))
+		i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.current_port_status"))
 		writeCockpitPortVerification(out, verifyPorts)
 		writeCockpitManualUninstallGuidance(out, existingDirs)
-		fmt.Fprintln(out, i18n.T(
-			"✅ 演练完成：未修改任何文件，未停止任何进程。",
-			"✅ Dry run complete: no files were modified and no processes were stopped.",
-		))
+		i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.dry_run_complete_no_files_were_modifie"))
 		fmt.Fprintln(out, "================================================================================")
 		return nil
 	}
@@ -251,19 +200,10 @@ func runCockpitRemoveIO(args []string, in io.Reader, out, errOut io.Writer) erro
 	targetBackendMode := string(AccountBackendModeNone)
 	if !autoYes {
 		if ptInstalled {
-			fmt.Fprintln(out, i18n.T(
-				"💡 检测到本机同时存在 Power Tools 多账号数据。",
-				"💡 Power Tools multi-account data was also detected on this machine.",
-			))
-			fmt.Fprintln(out, i18n.T(
-				"   • [1] 彻底关闭多账号后端 (MGY_ACCOUNT_BACKEND=none，仅用本地 Antigravity LS 监控主号) [默认]",
-				"   • [1] Disable multi-account backend completely (MGY_ACCOUNT_BACKEND=none; active account via local LS only) [default]",
-			))
-			fmt.Fprintln(out, i18n.T(
-				"   • [2] 切换为 Power Tools 后端 (MGY_ACCOUNT_BACKEND=powertools)",
-				"   • [2] Switch backend to Power Tools (MGY_ACCOUNT_BACKEND=powertools)",
-			))
-			fmt.Fprint(out, i18n.T("请选择 [1/2]: ", "Choose [1/2]: "))
+			i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.power_tools_multi_account_data_was_als"))
+			i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.1_disable_multi_account_backend_comple"))
+			i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.2_switch_backend_to_power_tools_mgy_ac"))
+			i18n.CLIPrint(out, i18n.Cat("cli.cockpit.cli_remove.choose_1_2"))
 			choice, _ := reader.ReadString('\n')
 			choice = strings.TrimSpace(strings.ToLower(choice))
 			if choice == "2" || choice == "powertools" {
@@ -271,14 +211,11 @@ func runCockpitRemoveIO(args []string, in io.Reader, out, errOut io.Writer) erro
 			}
 		}
 
-		fmt.Fprint(out, i18n.T(
-			"确认执行解绑操作？[Y/n]: ",
-			"Proceed with disconnecting Cockpit Tools integration? [Y/n]: ",
-		))
+		i18n.CLIPrint(out, i18n.Cat("cli.cockpit.cli_remove.proceed_with_disconnecting_cockpit_too"))
 		confirm, _ := reader.ReadString('\n')
 		confirm = strings.TrimSpace(strings.ToLower(confirm))
 		if confirm == "n" || confirm == "no" {
-			fmt.Fprintln(out, i18n.T("ℹ️  已取消，未做任何修改。", "ℹ️  Cancelled; no changes were made."))
+			i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.cancelled_no_changes_were_made"))
 			return nil
 		}
 	}
@@ -286,61 +223,37 @@ func runCockpitRemoveIO(args []string, in io.Reader, out, errOut io.Writer) erro
 	// Step 1: Remove legacy Cockpit overrides from .env and persist MGY_ACCOUNT_BACKEND
 	_, removedEnvKeys, err := config.RemoveEnvVariables(cockpitRemoveEnvKeys)
 	if err != nil {
-		return fmt.Errorf(i18n.T("清理 %s 失败: %w", "failed to clean %s: %w"), envPath, err)
+		return fmt.Errorf(i18n.Cat("cli.cockpit.cli_remove.failed_to_clean_s_w"), envPath, err)
 	}
 	updatedEnvPath, err := config.UpdateEnvVariables(map[string]string{
 		"MGY_ACCOUNT_BACKEND": targetBackendMode,
 	})
 	if err != nil {
-		return fmt.Errorf(i18n.T("写入 %s 失败: %w", "failed to update %s: %w"), envPath, err)
+		return fmt.Errorf(i18n.Cat("cli.cockpit.cli_remove.failed_to_update_s_w"), envPath, err)
 	}
-	fmt.Fprintf(out, i18n.T(
-		"✅ 已写入 MGY_ACCOUNT_BACKEND=%s 至 %s\n",
-		"✅ Saved MGY_ACCOUNT_BACKEND=%s to %s\n",
-	), targetBackendMode, updatedEnvPath)
+	i18n.CLIPrint(out, i18n.CatKV("cli.cockpit.cli_remove.saved_mgy_account_backend_p1_to_p2", "p1", targetBackendMode, "p2", updatedEnvPath))
 	if len(removedEnvKeys) > 0 {
-		fmt.Fprintf(out, i18n.T(
-			"   • 已移除 .env 中的 Cockpit 联动项: %s\n",
-			"   • Removed Cockpit overrides from .env: %s\n",
-		), strings.Join(removedEnvKeys, ", "))
+		i18n.CLIPrint(out, i18n.CatKV("cli.cockpit.cli_remove.removed_cockpit_overrides_from_env_p1", "p1", strings.Join(removedEnvKeys, ", ")))
 	}
 
 	// Step 2: Revert only mgy-managed fields in Cockpit Tools' config.json (if present)
 	if previewErr != nil {
-		fmt.Fprintf(out, i18n.T(
-			"⚠️  已跳过 Cockpit config.json 回滚（原文件解析失败: %v）\n",
-			"⚠️  Skipped Cockpit config.json revert (parse error: %v)\n",
-		), previewErr)
+		i18n.CLIPrint(out, i18n.CatKV("cli.cockpit.cli_remove.skipped_cockpit_config_json_revert_par", "p1", previewErr))
 	} else {
 		resetRes, rErr := ResetCockpitIntegrationSettings(false)
 		if rErr != nil {
-			fmt.Fprintf(errOut, i18n.T(
-				"⚠️  回滚 Cockpit config.json 失败: %v\n",
-				"⚠️  Failed to revert Cockpit config.json: %v\n",
-			), rErr)
+			i18n.CLIPrint(errOut, i18n.CatKV("cli.cockpit.cli_remove.failed_to_revert_cockpit_config_json_p", "p1", rErr))
 		} else if resetRes != nil && resetRes.ConfigFound {
 			if resetRes.Changed {
-				fmt.Fprintf(out, i18n.T(
-					"✅ 已安全回滚 %s 中的 mgy 联动字段: %s\n",
-					"✅ Safely reverted mgy-managed fields in %s: %s\n",
-				), resetRes.ConfigPath, strings.Join(resetRes.ChangedFields, ", "))
+				i18n.CLIPrint(out, i18n.CatKV("cli.cockpit.cli_remove.safely_reverted_mgy_managed_fields_in", "p1", resetRes.ConfigPath, "p2", strings.Join(resetRes.ChangedFields, ", ")))
 				if resetRes.BackupPath != "" {
-					fmt.Fprintf(out, i18n.T(
-						"   • 原配置已备份至: %s\n",
-						"   • Previous config backed up to: %s\n",
-					), resetRes.BackupPath)
+					i18n.CLIPrint(out, i18n.CatKV("cli.cockpit.cli_remove.previous_config_backed_up_to_p1", "p1", resetRes.BackupPath))
 				}
 			} else {
-				fmt.Fprintf(out, i18n.T(
-					"ℹ️  %s 无需修改（未发现需回滚的 mgy 联动字段）。\n",
-					"ℹ️  No changes needed in %s (mgy-managed fields were already clean).\n",
-				), resetRes.ConfigPath)
+				i18n.CLIPrint(out, i18n.CatKV("cli.cockpit.cli_remove.no_changes_needed_in_p1_mgy_managed_fi", "p1", resetRes.ConfigPath))
 			}
 			if resetRes.HasAutoRefresh {
-				fmt.Fprintf(out, i18n.T(
-					"   • 已保留 auto_refresh_minutes (%d) 不变，避免擅自恢复上游轮询；如需调整可在 Cockpit Tools 界面设置。\n",
-					"   • Kept auto_refresh_minutes (%d) unchanged to avoid unexpectedly resuming upstream polling; adjust inside Cockpit Tools if desired.\n",
-				), resetRes.AutoRefreshMinutes)
+				i18n.CLIPrint(out, i18n.CatKV("cli.cockpit.cli_remove.kept_auto_refresh_minutes_p1_unchanged", "p1", resetRes.AutoRefreshMinutes))
 			}
 		}
 	}
@@ -354,10 +267,7 @@ func runCockpitRemoveIO(args []string, in io.Reader, out, errOut io.Writer) erro
 		} else {
 			shouldStop := true
 			if !autoYes {
-				fmt.Fprint(out, i18n.T(
-					"Cockpit Tools 桌面进程正在运行，是否立即优雅停止？（若同时用于 Codex/Cursor 等其他工具可输入 N 保留）[Y/n]: ",
-					"Cockpit Tools is currently running. Stop it gracefully now? (Choose N if you use it for other tools) [Y/n]: ",
-				))
+				i18n.CLIPrint(out, i18n.Cat("cli.cockpit.cli_remove.cockpit_tools_is_currently_running_sto"))
 				stopInput, _ := reader.ReadString('\n')
 				stopInput = strings.TrimSpace(strings.ToLower(stopInput))
 				if stopInput == "n" || stopInput == "no" {
@@ -365,21 +275,12 @@ func runCockpitRemoveIO(args []string, in io.Reader, out, errOut io.Writer) erro
 				}
 			}
 			if shouldStop {
-				fmt.Fprintln(out, i18n.T(
-					"🛑 正在优雅停止 Cockpit Tools 桌面进程...",
-					"🛑 Stopping Cockpit Tools desktop process gracefully...",
-				))
+				i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.stopping_cockpit_tools_desktop_process"))
 				if qErr := quitCockpitAppFn(); qErr != nil {
-					fmt.Fprintf(errOut, i18n.T(
-						"⚠️  未能完全停止 Cockpit Tools 进程: %v（请手动从系统托盘/菜单栏退出）\n",
-						"⚠️  Could not fully stop Cockpit Tools: %v (please quit it manually from the system tray / menu bar)\n",
-					), qErr)
+					i18n.CLIPrint(errOut, i18n.CatKV("cli.cockpit.cli_remove.could_not_fully_stop_cockpit_tools_p1", "p1", qErr))
 				} else {
 					stoppedProcess = true
-					fmt.Fprintln(out, i18n.T(
-						"✅ Cockpit Tools 进程已停止。",
-						"✅ Cockpit Tools process stopped.",
-					))
+					i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.cockpit_tools_process_stopped"))
 				}
 			} else {
 				keptProcessRunning = true
@@ -392,62 +293,35 @@ func runCockpitRemoveIO(args []string, in io.Reader, out, errOut io.Writer) erro
 	invalidateCockpitConfigCache()
 
 	fmt.Fprintln(out, "--------------------------------------------------------------------------------")
-	fmt.Fprintln(out, i18n.T("🔎 解绑结果核验:", "🔎 Post-Disconnect Verification:"))
+	i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.post_disconnect_verification"))
 	stillRunning := cockpitProcessChecker()
 	if stillRunning {
 		if keptProcessRunning {
-			fmt.Fprintln(out, i18n.T(
-				"   • Cockpit Tools 进程: ℹ️  按要求保持运行（如需让 report_enabled: false 立即关闭 HTTP 端口，请手动重启一次 Cockpit Tools）",
-				"   • Cockpit Tools process: ℹ️  Kept running as requested (restart Cockpit Tools manually if you want report_enabled: false to close the HTTP port immediately)",
-			))
+			i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.cockpit_tools_process_kept_running_as"))
 		} else {
-			fmt.Fprintln(out, i18n.T(
-				"   • Cockpit Tools 进程: ⚠️  仍检测到运行中，请手动退出",
-				"   • Cockpit Tools process: ⚠️  Still detected as running; please quit it manually",
-			))
+			i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.cockpit_tools_process_still_detected_a"))
 		}
 	} else if stoppedProcess {
-		fmt.Fprintln(out, i18n.T(
-			"   • Cockpit Tools 进程: ✅ 已停止",
-			"   • Cockpit Tools process: ✅ Stopped",
-		))
+		i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.cockpit_tools_process_stopped_80e0de"))
 	} else {
-		fmt.Fprintln(out, i18n.T(
-			"   • Cockpit Tools 进程: ✅ 未运行",
-			"   • Cockpit Tools process: ✅ Not running",
-		))
+		i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.cockpit_tools_process_not_running"))
 	}
 	writeCockpitPortVerification(out, verifyPorts)
 
 	if len(externalShellVars) > 0 {
-		fmt.Fprintf(out, i18n.T(
-			"\n⚠️  检测到当前终端环境外部导出了以下变量: %s\n   外部环境变量优先级高于 .env，请在您的 Shell 配置中移除它们以免覆盖解绑设置。\n",
-			"\n⚠️  Detected externally exported shell variable(s): %s\n   Shell environment variables take precedence over .env; unset/remove them from your shell profile so they do not override this setting.\n",
-		), strings.Join(externalShellVars, ", "))
+		i18n.CLIPrint(out, i18n.CatKV("cli.cockpit.cli_remove.detected_externally_exported_shell_var", "p1", strings.Join(externalShellVars, ", ")))
 	}
 
 	// Step 5: Gateway restart reminder, reconnect hint, and OS-specific manual uninstall guidance
-	fmt.Fprintln(out, i18n.T("\n💡 后续提示:", "\n💡 Next Steps:"))
-	fmt.Fprintln(out, i18n.T(
-		"   • 若 mgy 网关当前正在运行，请重启 mgy（或运行 `mgy service restart`）使新配置立即生效。",
-		"   • If the mgy gateway is currently running, restart mgy (or run `mgy service restart`) to apply immediately.",
-	))
+	i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.next_steps"))
+	i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.if_the_mgy_gateway_is_currently_runnin"))
 	if targetBackendMode == string(AccountBackendModeNone) {
-		fmt.Fprintln(out, i18n.T(
-			"   • 之后 mgy 将仅直读本地 Antigravity Language Server 监控当前主号，不再自动读写 ~/.cockpit_tools。",
-			"   • mgy will now read active-account quota directly from the local Antigravity Language Server and will not touch ~/.cockpit_tools.",
-		))
+		i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.mgy_will_now_read_active_account_quota"))
 		if ptInstalled && autoYes {
-			fmt.Fprintln(out, i18n.T(
-				"   • 检测到本机存在 Power Tools，如需改用 Power Tools 可在 .env 中设置 MGY_ACCOUNT_BACKEND=powertools。",
-				"   • Power Tools was also detected; set MGY_ACCOUNT_BACKEND=powertools in .env if you want to switch to it instead.",
-			))
+			i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.power_tools_was_also_detected_set_mgy"))
 		}
 	}
-	fmt.Fprintln(out, i18n.T(
-		"   • 如未来需要重新绑定 Cockpit Tools，直接运行 `mgy cockpit` 即可自动恢复联动。",
-		"   • To reconnect Cockpit Tools later, simply run `mgy cockpit` again.",
-	))
+	i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.to_reconnect_cockpit_tools_later_simpl"))
 
 	writeCockpitManualUninstallGuidance(out, existingDirs)
 	fmt.Fprintln(out, "================================================================================")
@@ -457,53 +331,32 @@ func runCockpitRemoveIO(args []string, in io.Reader, out, errOut io.Writer) erro
 func writeCockpitPortVerification(out io.Writer, checks []cockpitPortCheck) {
 	for _, c := range checks {
 		if cockpitPortListeningFn(c.Port, 300*time.Millisecond) {
-			fmt.Fprintf(out, i18n.T(
-				"   • 端口 127.0.0.1:%d (%s): ⚠️  仍在监听\n",
-				"   • Port 127.0.0.1:%d (%s): ⚠️  Still listening\n",
-			), c.Port, c.Label)
+			i18n.CLIPrint(out, i18n.CatKV("cli.cockpit.cli_remove.port_127_0_0_1_p1_p2_still_listening", "p1", c.Port, "p2", c.Label))
 		} else {
-			fmt.Fprintf(out, i18n.T(
-				"   • 端口 127.0.0.1:%d (%s): ✅ 未占用\n",
-				"   • Port 127.0.0.1:%d (%s): ✅ Not listening\n",
-			), c.Port, c.Label)
+			i18n.CLIPrint(out, i18n.CatKV("cli.cockpit.cli_remove.port_127_0_0_1_p1_p2_not_listening", "p1", c.Port, "p2", c.Label))
 		}
 	}
 }
 
 func writeCockpitManualUninstallGuidance(out io.Writer, existingDirs []CockpitDirEntry) {
-	fmt.Fprintln(out, i18n.T(
-		"\n🧹 如需彻底卸载第三方应用 Cockpit Tools（可选，手动执行）:",
-		"\n🧹 Optional: Manually Uninstall Third-Party Cockpit Tools:",
-	))
+	i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.optional_manually_uninstall_third_part"))
 	switch cockpitRemoveGOOS() {
 	case "windows":
-		fmt.Fprintln(out, i18n.T(
-			"   • 卸载程序: 打开 Windows「设置 -> 应用 -> 已安装的应用」，找到 Cockpit Tools 并卸载。",
-			"   • Uninstall app: Open Windows Settings -> Apps -> Installed apps, find Cockpit Tools, and uninstall it.",
-		))
+		i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.uninstall_app_open_windows_settings_ap"))
 	case "darwin":
-		fmt.Fprintln(out, i18n.T(
-			"   • 卸载程序: 将 /Applications/Cockpit Tools.app 移至废纸篓。",
-			"   • Uninstall app: Move /Applications/Cockpit Tools.app to the Trash.",
-		))
+		i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.uninstall_app_move_applications_cockpi"))
 	default:
-		fmt.Fprintln(out, i18n.T(
-			"   • 卸载程序: 通过对应包管理器卸载 Cockpit Tools，或删除本地 AppImage 可执行文件。",
-			"   • Uninstall app: Uninstall Cockpit Tools via your package manager or remove its AppImage binary.",
-		))
+		i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.uninstall_app_uninstall_cockpit_tools"))
 	}
 	if len(existingDirs) > 0 {
-		fmt.Fprintln(out, i18n.T(
-			"   • 检测到的本地 Cockpit Tools 数据路径（内含加密账号库，仅确认不再需要任何平台账号备份后再手动删除）:",
-			"   • Detected local Cockpit Tools data path(s) (contain encrypted account vaults; remove manually ONLY if you no longer need any saved accounts across all platforms):",
-		))
+		i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.detected_local_cockpit_tools_data_path"))
 		for _, entry := range existingDirs {
 			if entry.IsSymlink && entry.Target != "" {
-				fmt.Fprintf(out, "     - %s (symlink -> %s)\n", entry.Path, entry.Target)
+				i18n.CLIPrintln(out, fmt.Sprintf("     - %s %s", i18n.LRI(entry.Path), i18n.CatKV("cli.cockpit.symlink_target", "target", i18n.LRI(entry.Target))))
 			} else if entry.IsSymlink {
-				fmt.Fprintf(out, "     - %s (symlink)\n", entry.Path)
+				i18n.CLIPrintln(out, fmt.Sprintf("     - %s %s", i18n.LRI(entry.Path), i18n.Cat("cli.cockpit.symlink_only")))
 			} else {
-				fmt.Fprintf(out, "     - %s\n", entry.Path)
+				fmt.Fprintf(out, "     - %s\n", i18n.LRI(entry.Path))
 			}
 		}
 	}
@@ -517,10 +370,7 @@ func ensureCockpitBackendReenabledIO(out, errOut io.Writer) {
 	}
 	envPath, envValues, err := config.ReadActiveEnvValues()
 	if err != nil {
-		fmt.Fprintf(errOut, i18n.T(
-			"⚠️  当前 MGY_ACCOUNT_BACKEND=none，但无法读取 %s 自动恢复: %v\n",
-			"⚠️  MGY_ACCOUNT_BACKEND is currently disabled, and %s could not be read to re-enable it automatically: %v\n",
-		), envPath, err)
+		i18n.CLIPrint(errOut, i18n.CatKV("cli.cockpit.cli_remove.mgy_account_backend_is_currently_disab", "p1", envPath, "p2", err))
 		return
 	}
 
@@ -536,23 +386,14 @@ func ensureCockpitBackendReenabledIO(out, errOut io.Writer) {
 
 	if len(keysToClear) > 0 {
 		if _, removed, rErr := config.RemoveEnvVariables(keysToClear); rErr != nil {
-			fmt.Fprintf(errOut, i18n.T(
-				"⚠️  未能自动移除 %s 中的 MGY_ACCOUNT_BACKEND=none: %v\n",
-				"⚠️  Failed to clear MGY_ACCOUNT_BACKEND=none from %s automatically: %v\n",
-			), envPath, rErr)
+			i18n.CLIPrint(errOut, i18n.CatKV("cli.cockpit.cli_remove.failed_to_clear_mgy_account_backend_no", "p1", envPath, "p2", rErr))
 			return
 		} else if len(removed) > 0 {
-			fmt.Fprintf(out, i18n.T(
-				"🔄 已清除此前的解绑配置 (%s=none)（文件: %s），自动恢复为默认检测模式（如网关正在运行请重启 mgy 生效）。\n",
-				"🔄 Cleared previous disconnect override (%s=none) from %s so mgy reconnects automatically (restart mgy if already running).\n",
-			), strings.Join(removed, ", "), envPath)
+			i18n.CLIPrint(out, i18n.CatKV("cli.cockpit.cli_remove.cleared_previous_disconnect_override_p", "p1", strings.Join(removed, ", "), "p2", envPath))
 		}
 	}
 
 	if IsAccountBackendDisabled() {
-		fmt.Fprintln(out, i18n.T(
-			"⚠️  当前终端环境仍设置了 MGY_ACCOUNT_BACKEND=none，请先取消该外部环境变量后再启动 mgy。",
-			"⚠️  MGY_ACCOUNT_BACKEND=none is still set in your shell environment; unset it before starting mgy.",
-		))
+		i18n.CLIPrintln(out, i18n.Cat("cli.cockpit.cli_remove.mgy_account_backend_none_is_still_set"))
 	}
 }

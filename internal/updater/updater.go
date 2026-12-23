@@ -235,244 +235,51 @@ func InspectSelfUpdateCapabilityForLang(targetPathOverride, currentVersion, lang
 	if strings.Contains(slashPath, "/go-build") {
 		cap.CanUpdate = false
 		cap.InstallMethod = "go_run"
-		cap.Reason = i18n.T20For(l,
-			"当前为临时编译运行实例（go run），请在电脑端手动更新",
-			"目前為暫時編譯執行執行個體（go run），請在電腦端手動更新",
-			"Running from a temporary build (go run). Please update manually on your computer.",
-			"一時ビルド（go run）で実行中のため、PC側で手動更新してください。",
-			"Geçici derleme (go run) üzerinden çalışıyor. Lütfen bilgisayarınızdan elle güncelleyin.",
-			"Đang chạy từ bản build tạm thời (go run). Hãy cập nhật thủ công trên máy tính.",
-			"임시 빌드(go run)로 실행 중이에요. 컴퓨터에서 직접 업데이트해 주세요.",
-			"Executando a partir de um build temporário (go run). Atualize manualmente no computador.",
-			"Запущено из временной сборки (go run). Обновите вручную на компьютере.",
-			"Se ejecuta desde una compilación temporal (go run). Actualiza manualmente en tu equipo.",
-			"Läuft über einen temporären Build (go run). Bitte manuell auf dem Computer aktualisieren.",
-			"Exécuté depuis une compilation temporaire (go run). Veuillez mettre à jour manuellement sur votre ordinateur.",
-			"Berjalan dari build sementara (go run). Silakan perbarui secara manual di komputer Anda.",
-			"กำลังรันจากบิลด์ชั่วคราว (go run) โปรดอัปเดตด้วยตนเองบนคอมพิวเตอร์ของคุณ",
-			"In esecuzione da una build temporanea (go run). Aggiorna manualmente sul computer.",
-			"Uruchomiono z tymczasowej kompilacji (go run). Zaktualizuj ręcznie na komputerze.",
-			"يعمل من بناء مؤقت (go run). يرجى التحديث يدوياً على حاسوبك.",
-			"Запущено з тимчасової збірки (go run). Оновіть вручну на комп'ютері.",
-			"פועל מבנייה זמנית (go run). נא לעדכן ידנית במחשב.",
-			"Berjalan daripada binaan sementara (go run). Sila kemas kini secara manual di komputer anda.",
-		)
+		cap.Reason = i18n.CatFor(l, "updater.updater.running_from_a_temporary_build_go_ru")
 		return cap
 	}
 	if strings.EqualFold(strings.TrimSpace(currentVersion), "dev") {
 		cap.CanUpdate = false
 		cap.InstallMethod = "dev"
-		cap.Reason = i18n.T20For(l,
-			"当前为开发版构建，请在电脑端手动更新",
-			"目前為開發版建置，請在電腦端手動更新",
-			"Running a development build. Please update manually on your computer.",
-			"開発ビルドのため、PC側で手動更新してください。",
-			"Geliştirme derlemesi çalışıyor. Lütfen bilgisayarınızdan elle güncelleyin.",
-			"Đang chạy bản phát triển (dev). Hãy cập nhật thủ công trên máy tính.",
-			"개발 빌드를 실행 중이에요. 컴퓨터에서 직접 업데이트해 주세요.",
-			"Executando um build de desenvolvimento. Atualize manualmente no computador.",
-			"Запущена сборка для разработки. Обновите вручную на компьютере.",
-			"Se ejecuta una compilación de desarrollo. Actualiza manualmente en tu equipo.",
-			"Entwicklungs-Build aktiv. Bitte manuell auf dem Computer aktualisieren.",
-			"Compilation de développement active. Veuillez mettre à jour manuellement sur votre ordinateur.",
-			"Menjalankan build pengembangan. Silakan perbarui secara manual di komputer Anda.",
-			"กำลังรันบิลด์สำหรับนักพัฒนา โปรดอัปเดตด้วยตนเองบนคอมพิวเตอร์ของคุณ",
-			"In esecuzione una build di sviluppo. Aggiorna manualmente sul computer.",
-			"Uruchomiono kompilację deweloperską. Zaktualizuj ręcznie na komputerze.",
-			"يعمل من بناء تطويري. يرجى التحديث يدوياً على حاسوبك.",
-			"Запущено збірку для розробки. Оновіть вручну на комп'ютері.",
-			"פועל מבניית פיתוח. נא לעדכן ידנית במחשב.",
-			"Menjalankan binaan pembangunan. Sila kemas kini secara manual di komputer anda.",
-		)
+		cap.Reason = i18n.CatFor(l, "updater.updater.running_a_development_build_please_u")
 		return cap
 	}
 	if IsHomebrewManagedPath(targetPath) {
 		cap.CanUpdate = false
 		cap.InstallMethod = "homebrew"
-		cap.Reason = i18n.T20For(l,
-			"当前由 Homebrew 管理安装，请在电脑端执行 `brew upgrade mgy` 升级",
-			"目前由 Homebrew 管理安裝，請在電腦端執行 `brew upgrade mgy` 升級",
-			"Managed by Homebrew. Run `brew upgrade mgy` on your computer to upgrade.",
-			"Homebrew で管理されているため、PC側で `brew upgrade mgy` を実行して更新してください。",
-			"Homebrew tarafından yönetiliyor. Yükseltmek için bilgisayarınızda `brew upgrade mgy` çalıştırın.",
-			"Được quản lý bởi Homebrew. Hãy chạy `brew upgrade mgy` trên máy tính để nâng cấp.",
-			"Homebrew로 관리되고 있어요. 컴퓨터에서 `brew upgrade mgy`를 실행해 업그레이드해 주세요.",
-			"Gerenciado pelo Homebrew. Execute `brew upgrade mgy` no computador para atualizar.",
-			"Управляется Homebrew. Выполните `brew upgrade mgy` на компьютере для обновления.",
-			"Gestionado por Homebrew. Ejecuta `brew upgrade mgy` en tu equipo para actualizar.",
-			"Über Homebrew verwaltet. Führe `brew upgrade mgy` auf deinem Computer zum Aktualisieren aus.",
-			"Géré par Homebrew. Exécutez `brew upgrade mgy` sur votre ordinateur pour mettre à jour.",
-			"Dikelola oleh Homebrew. Jalankan `brew upgrade mgy` di komputer Anda untuk memperbarui.",
-			"จัดการโดย Homebrew โปรดรัน `brew upgrade mgy` บนคอมพิวเตอร์ของคุณเพื่ออัปเกรด",
-			"Gestito da Homebrew. Esegui `brew upgrade mgy` sul computer per aggiornare.",
-			"Zarządzane przez Homebrew. Uruchom `brew upgrade mgy` na komputerze, aby zaktualizować.",
-			"مُدار بواسطة Homebrew. نفّذ `brew upgrade mgy` على حاسوبك للترقية.",
-			"Керується Homebrew. Запустіть `brew upgrade mgy` на комп'ютері для оновлення.",
-			"מנוהל על ידי Homebrew. הריצו `brew upgrade mgy` במחשב כדי לשדרג.",
-			"Diurus oleh Homebrew. Jalankan `brew upgrade mgy` di komputer anda untuk menaik taraf.",
-		)
+		cap.Reason = i18n.CatFor(l, "updater.updater.managed_by_homebrew_run_brew_upgrade")
 		return cap
 	}
 	if IsWinGetManagedPath(targetPath) {
 		cap.CanUpdate = false
 		cap.InstallMethod = "winget"
-		cap.Reason = i18n.T20For(l,
-			"当前由 WinGet 管理安装，请在电脑端执行 `winget upgrade GHSaiMo.Multigravity` 升级",
-			"目前由 WinGet 管理安裝，請在電腦端執行 `winget upgrade GHSaiMo.Multigravity` 升級",
-			"Managed by WinGet. Run `winget upgrade GHSaiMo.Multigravity` on your computer to upgrade.",
-			"WinGet で管理されているため、PC側で `winget upgrade GHSaiMo.Multigravity` を実行して更新してください。",
-			"WinGet tarafından yönetiliyor. Yükseltmek için bilgisayarınızda `winget upgrade GHSaiMo.Multigravity` çalıştırın.",
-			"Được quản lý bởi WinGet. Hãy chạy `winget upgrade GHSaiMo.Multigravity` trên máy tính để nâng cấp.",
-			"WinGet으로 관리되고 있어요. 컴퓨터에서 `winget upgrade GHSaiMo.Multigravity`를 실행해 업그레이드해 주세요.",
-			"Gerenciado pelo WinGet. Execute `winget upgrade GHSaiMo.Multigravity` no computador para atualizar.",
-			"Управляется WinGet. Выполните `winget upgrade GHSaiMo.Multigravity` на компьютере для обновления.",
-			"Gestionado por WinGet. Ejecuta `winget upgrade GHSaiMo.Multigravity` en tu equipo para actualizar.",
-			"Über WinGet verwaltet. Führe `winget upgrade GHSaiMo.Multigravity` auf deinem Computer zum Aktualisieren aus.",
-			"Géré par WinGet. Exécutez `winget upgrade GHSaiMo.Multigravity` sur votre ordinateur pour mettre à jour.",
-			"Dikelola oleh WinGet. Jalankan `winget upgrade GHSaiMo.Multigravity` di komputer Anda untuk memperbarui.",
-			"จัดการโดย WinGet โปรดรัน `winget upgrade GHSaiMo.Multigravity` บนคอมพิวเตอร์ของคุณเพื่ออัปเกรด",
-			"Gestito da WinGet. Esegui `winget upgrade GHSaiMo.Multigravity` sul computer per aggiornare.",
-			"Zarządzane przez WinGet. Uruchom `winget upgrade GHSaiMo.Multigravity` na komputerze, aby zaktualizować.",
-			"مُدار بواسطة WinGet. نفّذ `winget upgrade GHSaiMo.Multigravity` على حاسوبك للترقية.",
-			"Керується WinGet. Запустіть `winget upgrade GHSaiMo.Multigravity` на комп'ютері для оновлення.",
-			"מנוהל על ידי WinGet. הריצו `winget upgrade GHSaiMo.Multigravity` במחשב כדי לשדרג.",
-			"Diurus oleh WinGet. Jalankan `winget upgrade GHSaiMo.Multigravity` di komputer anda untuk menaik taraf.",
-		)
+		cap.Reason = i18n.CatFor(l, "updater.updater.managed_by_winget_run_winget_upgrade")
 		return cap
 	}
 	if (strings.TrimSpace(targetPathOverride) == "" || forceContainerCheckForTest) && !allowContainerSelfUpdate() && containerEnvDetector() {
 		cap.CanUpdate = false
 		cap.InstallMethod = "container"
-		cap.Reason = i18n.T20For(l,
-			"当前运行在容器环境中，不支持应用内覆盖更新。请更新容器镜像或替换宿主机挂载的 mgy 二进制后重启容器。",
-			"目前執行於容器環境中，不支援應用程式內覆寫更新。請更新容器映像或替換主機掛載的 mgy 執行檔後重新啟動容器。",
-			"Running inside a container. Update the container image or replace the host-mounted mgy binary and restart the container.",
-			"コンテナ環境で実行中のためアプリ内更新には対応していません。コンテナイメージを更新するか、ホスト側でマウントした mgy バイナリを置き換えてコンテナを再起動してください。",
-			"Kapsayıcı ortamında çalışıyor. Yükseltmek için kapsayıcı görüntüsünü güncelleyin veya ana bilgisayarda bağlı mgy ikili dosyasını değiştirip kapsayıcıyı yeniden başlatın.",
-			"Đang chạy trong môi trường container. Hãy cập nhật image container hoặc thay thế tệp thực thi mgy được mount trên máy chủ rồi khởi động lại container.",
-			"컨테이너 환경에서 실행 중이어서 앱 내 덮어쓰기 업데이트를 지원하지 않아요. 컨테이너 이미지를 업데이트하거나 호스트에 마운트된 mgy 바이너리를 교체한 뒤 컨테이너를 재시작해 주세요.",
-			"Executando em um contêiner. Atualize a imagem do contêiner ou substitua o binário mgy montado no host e reinicie o contêiner.",
-			"Запущено внутри контейнера. Обновите образ контейнера или замените смонтированный на хосте бинарный файл mgy и перезапустите контейнер.",
-			"Ejecutándose dentro de un contenedor. Actualiza la imagen del contenedor o reemplaza el binario mgy montado en el host y reinicia el contenedor.",
-			"Läuft in einer Container-Umgebung. Aktualisiere das Container-Image oder ersetze die auf dem Host eingebundene mgy-Binärdatei und starte den Container neu.",
-			"Exécuté dans un conteneur. Mettez à jour l'image du conteneur ou remplacez le binaire mgy monté depuis l'hôte, puis redémarrez le conteneur.",
-			"Berjalan di dalam kontainer. Perbarui image kontainer atau ganti file biner mgy yang di-mount dari host lalu mulai ulang kontainer.",
-			"กำลังทำงานภายในคอนเทนเนอร์ โปรดอัปเดตอิมเมจคอนเทนเนอร์หรือแทนที่ไฟล์ไบนารี mgy ที่เมานต์จากโฮสต์แล้วรีสตาร์ทคอนเทนเนอร์",
-			"In esecuzione in un container. Aggiorna l'immagine del container o sostituisci il binario mgy montato dall'host e riavvia il container.",
-			"Działa w kontenerze. Zaktualizuj obraz kontenera lub podmień plik binarny mgy zamontowany z hosta i uruchom ponownie kontener.",
-			"يعمل داخل حاوية. يرجى تحديث صورة الحاوية أو استبدال ملف mgy التنفيذي المثبّت من المضيف ثم إعادة تشغيل الحاوية.",
-			"Запущено всередині контейнера. Оновіть образ контейнера або замініть змонтований на хості бінарний файл mgy та перезапустіть контейнер.",
-			"פועל בתוך מכולה (Container). יש לעדכן את תמונת המכולה או להחליף את קובץ mgy המחובר מהמארח ולהפעיל מחדש את המכולה.",
-			"Berjalan di dalam bekas (container). Sila kemas kini imej bekas atau gantikan binari mgy yang dilekapkan dari hos dan mulakan semula bekas.",
-		)
+		cap.Reason = i18n.CatFor(l, "updater.updater.running_inside_a_container_update_th")
 		return cap
 	}
 	if mi := inspectLinuxMountInfo(mountInfoReader(), targetPath, targetDir); mi.SingleFileBindMount {
 		cap.CanUpdate = false
 		cap.InstallMethod = "bind_mount"
-		cap.Reason = i18n.Sprintf20For(l,
-			"程序文件 %s 为独立挂载点，无法原地替换。请在宿主机替换对应源文件并重启网关。",
-			"程式檔案 %s 為獨立掛載點，無法原地替換。請在主機替換對應來源檔案並重新啟動閘道。",
-			"Binary %s is a single-file mount point and cannot be replaced in place. Replace the source file on the host and restart the gateway.",
-			"実行ファイル %s は単一ファイルのマウントポイントのため上書き置換できません。ホスト側の元ファイルを置き換えてゲートウェイを再起動してください。",
-			"%s ikili dosyası tek dosyalı bir bağlama noktası olduğundan yerinde değiştirilemez. Ana bilgisayardaki kaynak dosyayı değiştirip ağ geçidini yeniden başlatın.",
-			"Tệp thực thi %s là điểm mount đơn lẻ nên không thể thay thế trực tiếp. Hãy thay tệp nguồn trên máy chủ và khởi động lại gateway.",
-			"실행 파일 %s이(가) 단일 파일 마운트 지점이어서 제자리 교체할 수 없어요. 호스트의 원본 파일을 교체한 뒤 게이트웨이를 재시작해 주세요.",
-			"O binário %s é um ponto de montagem de arquivo único e não pode ser substituído no local. Substitua o arquivo de origem no host e reinicie o gateway.",
-			"Бинарный файл %s смонтирован отдельно и не может быть заменён на месте. Замените исходный файл на хосте и перезапустите шлюз.",
-			"El binario %s es un punto de montaje de archivo único y no se puede reemplazar in situ. Reemplaza el archivo original en el host y reinicia el gateway.",
-			"Die Binärdatei %s ist ein Einzeldatei-Einhängepunkt und kann nicht direkt ersetzt werden. Ersetze die Quelldatei auf dem Host und starte das Gateway neu.",
-			"Le binaire %s est un point de montage de fichier unique et ne peut pas être remplacé sur place. Remplacez le fichier source sur l'hôte et redémarrez la passerelle.",
-			"File biner %s adalah mount point satu file dan tidak dapat diganti di tempat. Ganti file sumber di host lalu mulai ulang gateway.",
-			"ไฟล์ไบนารี %s เป็นจุดเมานต์แบบไฟล์เดี่ยว จึงไม่สามารถแทนที่ได้โดยตรง โปรดแทนที่ไฟล์ต้นฉบับบนโฮสต์แล้วรีสตาร์ทเกตเวย์",
-			"Il binario %s è un punto di montaggio singolo e non può essere sostituito sul posto. Sostituisci il file sorgente sull'host e riavvia il gateway.",
-			"Plik binarny %s jest punktem montowania pojedynczego pliku i nie można go podmienić na miejscu. Podmień plik źródłowy na hoście i uruchom ponownie bramę.",
-			"الملف التنفيذي %s هو نقطة تثبيت لملف واحد ولا يمكن استبداله في مكانه. استبدل الملف المصدر على المضيف ثم أعد تشغيل البوابة.",
-			"Бінарний файл %s є точкою монтування одного файлу і не може бути замінений на місці. Замініть вихідний файл на хості та перезапустіть шлюз.",
-			"הקובץ הבינארי %s הוא נקודת עיגון של קובץ יחיד ולא ניתן להחליפו במקום. יש להחליף את קובץ המקור במארח ולהפעיל מחדש את השער.",
-			"Binari %s ialah titik lekap fail tunggal dan tidak boleh digantikan secara langsung. Gantikan fail sumber pada hos dan mulakan semula get laluan.",
-			targetPath,
-		)
+		cap.Reason = i18n.CatKVFor(l, "updater.updater.binary_p1_is_a_single_file_mount_poi", "p1", targetPath)
 		return cap
 	} else if mi.NoExec {
 		cap.CanUpdate = false
 		cap.InstallMethod = "noexec"
-		cap.Reason = i18n.Sprintf20For(l,
-			"目录 %s 所在挂载点禁止执行程序（noexec），无法自动校验更新。请将 mgy 移至可执行目录或在宿主机手动更新。",
-			"目錄 %s 所在掛載點禁止執行程式（noexec），無法自動驗證更新。請將 mgy 移至可執行目錄或在主機手動更新。",
-			"Directory %s is on a noexec mount and cannot verify binaries automatically. Move mgy to an executable mount or update manually on the host.",
-			"ディレクトリ %s は noexec マウント上のため自動検証できません。実行可能な場所へ移動するかホスト側で手動更新してください。",
-			"%s dizini noexec bağlama noktasında olduğundan otomatik doğrulama yapılamıyor. mgy dosyasını çalıştırılabilir bir dizine taşıyın veya ana bilgisayarda elle güncelleyin.",
-			"Thư mục %s nằm trên phân vùng noexec nên không thể tự xác minh tệp thực thi. Hãy chuyển mgy sang thư mục cho phép thực thi hoặc cập nhật thủ công trên máy chủ.",
-			"%s 디렉터리가 noexec 마운트에 있어 자동 검증을 할 수 없어요. mgy를 실행 가능한 디렉터리로 옮기거나 호스트에서 수동 업데이트해 주세요.",
-			"O diretório %s está em uma montagem noexec e não permite verificação automática. Mova o mgy para um diretório executável ou atualize manualmente no host.",
-			"Каталог %s находится в разделе с опцией noexec, автоматическая проверка невозможна. Переместите mgy в исполняемый каталог или обновите вручную на хосте.",
-			"El directorio %s está montado con noexec y no puede verificar binarios automáticamente. Mueve mgy a un directorio ejecutable o actualiza manualmente en el host.",
-			"Das Verzeichnis %s liegt auf einem noexec-Mount und kann Binärdateien nicht automatisch prüfen. Verschiebe mgy in ein ausführbares Verzeichnis oder aktualisiere manuell auf dem Host.",
-			"Le répertoire %s se trouve sur un montage noexec et ne peut pas vérifier le binaire automatiquement. Déplacez mgy vers un répertoire exécutable ou mettez à jour manuellement sur l'hôte.",
-			"Direktori %s berada di mount noexec sehingga tidak dapat memverifikasi biner secara otomatis. Pindahkan mgy ke direktori yang dapat dieksekusi atau perbarui secara manual di host.",
-			"โฟลเดอร์ %s อยู่บนเมานต์แบบ noexec จึงไม่สามารถตรวจสอบไบนารีอัตโนมัติได้ โปรดย้าย mgy ไปยังโฟลเดอร์ที่รันโปรแกรมได้หรืออัปเดตด้วยตนเองบนโฮสต์",
-			"La directory %s si trova su un mount noexec e non consente la verifica automatica. Sposta mgy in una directory eseguibile o aggiorna manualmente sull'host.",
-			"Katalog %s znajduje się w punkcie montowania noexec i uniemożliwia automatyczną weryfikację. Przenieś mgy do katalogu wykonywalnego lub zaktualizuj ręcznie na hoście.",
-			"يقع المجلد %s على نقطة تثبيت noexec ولا يمكن التحقق التلقائي من الملف التنفيذي. انقل mgy إلى مجلد قابل للتنفيذ أو حدّث يدوياً على المضيف.",
-			"Каталог %s розташований на розділі noexec, тому автоматична перевірка неможлива. Перемістіть mgy у виконуваний каталог або оновіть вручну на хості.",
-			"התיקייה %s נמצאת בעיגון noexec ולא ניתן לאמת קבצים אוטומטית. יש להעביר את mgy לתיקייה הניתנת להרצה או לעדכן ידנית במארח.",
-			"Direktori %s berada pada lekap noexec dan tidak dapat mengesahkan binari secara automatik. Alihkan mgy ke direktori boleh laksana atau kemas kini secara manual pada hos.",
-			targetDir,
-		)
+		cap.Reason = i18n.CatKVFor(l, "updater.updater.directory_p1_is_on_a_noexec_mount_an", "p1", targetDir)
 		return cap
 	}
 	if err := checkDirWritable(targetDir); err != nil {
 		cap.CanUpdate = false
 		cap.InstallMethod = "readonly"
 		if runtime.GOOS != "windows" {
-			cap.Reason = i18n.Sprintf20For(l,
-				"目录 %s 无写入权限，请在电脑端执行 sudo mgy update",
-				"目錄 %s 無寫入權限，請在電腦端執行 sudo mgy update",
-				"Directory %s is not writable. Run `sudo mgy update` on your computer.",
-				"ディレクトリ %s に書き込み権限がありません。PCで `sudo mgy update` を実行してください。",
-				"%s dizini yazılabilir değil. Bilgisayarınızda `sudo mgy update` çalıştırın.",
-				"Thư mục %s không có quyền ghi. Hãy chạy `sudo mgy update` trên máy tính.",
-				"%s 디렉터리에 쓰기 권한이 없어요. 컴퓨터에서 `sudo mgy update`를 실행해 주세요.",
-				"O diretório %s não tem permissão de gravação. Execute `sudo mgy update` no computador.",
-				"Нет прав на запись в каталог %s. Выполните `sudo mgy update` на компьютере.",
-				"El directorio %s no tiene permisos de escritura. Ejecuta `sudo mgy update` en tu equipo.",
-				"Verzeichnis %s ist nicht beschreibbar. Führe `sudo mgy update` auf deinem Computer aus.",
-				"Le répertoire %s n'est pas accessible en écriture. Exécutez `sudo mgy update` sur votre ordinateur.",
-				"Direktori %s tidak dapat ditulis. Jalankan `sudo mgy update` di komputer Anda.",
-				"ไม่สามารถเขียนลงโฟลเดอร์ %s ได้ โปรดรัน `sudo mgy update` บนคอมพิวเตอร์ของคุณ",
-				"La directory %s non è scrivibile. Esegui `sudo mgy update` sul computer.",
-				"Katalog %s nie ma uprawnień do zapisu. Uruchom `sudo mgy update` na komputerze.",
-				"المجلد %s غير قابل للكتابة. نفّذ `sudo mgy update` على حاسوبك.",
-				"Каталог %s недоступний для запису. Запустіть `sudo mgy update` на комп'ютері.",
-				"התיקייה %s אינה ניתנת לכתיבה. הריצו `sudo mgy update` במחשב.",
-				"Direktori %s tidak boleh ditulis. Jalankan `sudo mgy update` di komputer anda.",
-				targetDir,
-			)
+			cap.Reason = i18n.CatKVFor(l, "updater.updater.directory_p1_is_not_writable_run_sud", "p1", targetDir)
 		} else {
-			cap.Reason = i18n.Sprintf20For(l,
-				"目录 %s 无写入权限，请以管理员身份执行 mgy update",
-				"目錄 %s 無寫入權限，請以管理員身分執行 mgy update",
-				"Directory %s is not writable. Run `mgy update` as Administrator.",
-				"ディレクトリ %s に書き込み権限がありません。管理者権限で `mgy update` を実行してください。",
-				"%s dizini yazılabilir değil. Yönetici olarak `mgy update` çalıştırın.",
-				"Thư mục %s không có quyền ghi. Hãy chạy `mgy update` với quyền Quản trị viên.",
-				"%s 디렉터리에 쓰기 권한이 없어요. 관리자 권한으로 `mgy update`를 실행해 주세요.",
-				"O diretório %s não tem permissão de gravação. Execute `mgy update` como Administrador.",
-				"Нет прав на запись в каталог %s. Запустите `mgy update` от имени администратора.",
-				"El directorio %s no tiene permisos de escritura. Ejecuta `mgy update` como administrador.",
-				"Verzeichnis %s ist nicht beschreibbar. Führe `mgy update` als Administrator aus.",
-				"Le répertoire %s n'est pas accessible en écriture. Exécutez `mgy update` en tant qu'administrateur.",
-				"Direktori %s tidak dapat ditulis. Jalankan `mgy update` sebagai Administrator.",
-				"ไม่สามารถเขียนลงโฟลเดอร์ %s ได้ โปรดรัน `mgy update` ในฐานะผู้ดูแลระบบ",
-				"La directory %s non è scrivibile. Esegui `mgy update` come amministratore.",
-				"Katalog %s nie ma uprawnień do zapisu. Uruchom `mgy update` jako administrator.",
-				"المجلد %s غير قابل للكتابة. نفّذ `mgy update` كمسؤول.",
-				"Каталог %s недоступний для запису. Запустіть `mgy update` від імені адміністратора.",
-				"התיקייה %s אינה ניתנת לכתיבה. הריצו `mgy update` כמנהל מערכת.",
-				"Direktori %s tidak boleh ditulis. Jalankan `mgy update` sebagai Pentadbir.",
-				targetDir,
-			)
+			cap.Reason = i18n.CatKVFor(l, "updater.updater.directory_p1_is_not_writable_run_mgy", "p1", targetDir)
 		}
 		return cap
 	}
@@ -504,129 +311,24 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 	if explicitTarget {
 		tag, err = EnsureTag(targetTrimmed)
 		if err != nil {
-			return nil, fmt.Errorf(i18n.T20For(l,
-				"版本号格式无效: %w",
-				"版本號格式無效: %w",
-				"invalid version format: %w",
-				"バージョン形式が無効です: %w",
-				"geçersiz sürüm biçimi: %w",
-				"định dạng phiên bản không hợp lệ: %w",
-				"버전 형식이 올바르지 않아요: %w",
-				"formato de versão inválido: %w",
-				"неверный формат версии: %w",
-				"formato de versión no válido: %w",
-				"ungültiges Versionsformat: %w",
-				"format de version invalide : %w",
-				"format versi tidak valid: %w",
-				"รูปแบบเวอร์ชันไม่ถูกต้อง: %w",
-				"formato versione non valido: %w",
-				"nieprawidłowy format wersji: %w",
-				"تنسيق إصدار غير صالح: %w",
-				"недійсний формат версії: %w",
-				"פורמט גרסה לא תקין: %w",
-				"format versi tidak sah: %w",
-			), err)
+			return nil, fmt.Errorf(i18n.CatFor(l, "updater.updater.invalid_version_format_w"), err)
 		}
 		downloadTag = tag
 	} else if o.Beta {
-		o.emitProgress("checking", i18n.T20For(l,
-			"正在检查 mgy 测试版通道 (Beta)...",
-			"正在檢查 mgy 測試版通道 (Beta)...",
-			"Checking mgy Beta channel...",
-			"mgy ベータチャンネルを確認中...",
-			"mgy Beta kanalı denetleniyor...",
-			"Đang kiểm tra kênh Beta của mgy...",
-			"mgy 베타 채널을 확인 중이에요...",
-			"Verificando o canal Beta do mgy...",
-			"Проверка бета-канала mgy...",
-			"Comprobando el canal Beta de mgy...",
-			"Suche im mgy-Beta-Kanal...",
-			"Vérification du canal bêta de mgy...",
-			"Memeriksa kanal Beta mgy...",
-			"กำลังตรวจสอบช่องเบต้าของ mgy...",
-			"Controllo del canale Beta di mgy...",
-			"Sprawdzanie kanału Beta mgy...",
-			"جارٍ التحقق من قناة mgy Beta...",
-			"Перевірка бета-каналу mgy...",
-			"בודק את ערוץ ה-Beta של mgy...",
-			"Menyemak saluran Beta mgy...",
-		))
-		fmt.Fprintf(o.Out, i18n.T20For(l,
-			"🧪 正在检查 Multigravity 测试版通道 (当前: v%s)...\n",
-			"🧪 正在檢查 Multigravity 測試版通道 (目前: v%s)...\n",
-			"🧪 Checking Multigravity Beta channel (current: v%s)...\n",
-			"🧪 Multigravity ベータチャンネルを確認中 (現在: v%s)...\n",
-			"🧪 Multigravity Beta kanalı denetleniyor (mevcut: v%s)...\n",
-			"🧪 Đang kiểm tra kênh Beta của Multigravity (hiện tại: v%s)...\n",
-			"🧪 Multigravity 베타 채널 확인 중 (현재: v%s)...\n",
-			"🧪 Verificando canal Beta do Multigravity (atual: v%s)...\n",
-			"🧪 Проверка бета-канала Multigravity (текущая: v%s)...\n",
-			"🧪 Comprobando canal Beta de Multigravity (actual: v%s)...\n",
-			"🧪 Multigravity-Beta-Kanal wird geprüft (aktuell: v%s)...\n",
-			"🧪 Vérification du canal bêta de Multigravity (actuelle : v%s)...\n",
-			"🧪 Memeriksa kanal Beta Multigravity (saat ini: v%s)...\n",
-			"🧪 กำลังตรวจสอบช่องเบต้าของ Multigravity (ปัจจุบัน: v%s)...\n",
-			"🧪 Controllo del canale Beta di Multigravity (attuale: v%s)...\n",
-			"🧪 Sprawdzanie kanału Beta Multigravity (obecna: v%s)...\n",
-			"🧪 جارٍ التحقق من قناة Multigravity Beta (الحالي: v%s)...\n",
-			"🧪 Перевірка бета-каналу Multigravity (поточна: v%s)...\n",
-			"🧪 בודק את ערוץ ה-Beta של Multigravity (נוכחית: v%s)...\n",
-			"🧪 Menyemak saluran Beta Multigravity (semasa: v%s)...\n",
-		), curVer)
+		o.emitProgress("checking", i18n.CatFor(l, "updater.updater.checking_mgy_beta_channel"))
+		i18n.CLIPrint(o.Out, i18n.CatKVFor(l, "updater.updater.checking_multigravity_beta_channel_c", "p1", curVer))
 		betaTag, betaErr := FetchLatestBetaTag(ctx, o)
 		stableTag, stableErr := FetchLatestTag(ctx, o)
 		if betaErr != nil {
 			if stableErr == nil {
-				fmt.Fprintf(o.Out, i18n.T20For(l,
-					"ℹ️ 当前未发现活跃测试版，将使用最新正式版 %s。\n",
-					"ℹ️ 目前未發現活躍測試版，將使用最新正式版 %s。\n",
-					"ℹ️ No active beta build found; using latest stable release %s.\n",
-					"ℹ️ アクティブなベータ版が見つからないため、最新安定版 %s を使用します。\n",
-					"ℹ️ Etkin beta derlemesi bulunamadı; en son kararlı sürüm %s kullanılıyor.\n",
-					"ℹ️ Không tìm thấy bản beta đang hoạt động; sử dụng bản ổn định mới nhất %s.\n",
-					"ℹ️ 활성 베타 빌드가 없어 최신 안정판 %s을(를) 사용합니다.\n",
-					"ℹ️ Nenhuma versão beta ativa encontrada; usando a versão estável mais recente %s.\n",
-					"ℹ️ Активная бета-сборка не найдена; используется последний стабильный релиз %s.\n",
-					"ℹ️ No se encontró una compilación beta activa; se usará la versión estable %s.\n",
-					"ℹ️ Kein aktiver Beta-Build gefunden; neueste stabile Version %s wird verwendet.\n",
-					"ℹ️ Aucune version bêta active trouvée ; utilisation de la dernière version stable %s.\n",
-					"ℹ️ Tidak ada build beta aktif; menggunakan rilis stabil terbaru %s.\n",
-					"ℹ️ ไม่พบบิลด์เบต้าที่ใช้งานอยู่ จะใช้เวอร์ชันเสถียรล่าสุด %s แทน\n",
-					"ℹ️ Nessuna build beta attiva trovata; verrà usata l'ultima versione stabile %s.\n",
-					"ℹ️ Nie znaleziono aktywnej wersji beta; zostanie użyte najnowsze stabilne wydanie %s.\n",
-					"ℹ️ لم يتم العثور على نسخة Beta نشطة؛ سيتم استخدام أحدث إصدار مستقر %s.\n",
-					"ℹ️ Активної бета-збірки не знайдено; використовується останній стабільний випуск %s.\n",
-					"ℹ️ לא נמצאה בניית Beta פעילה; נעשה שימוש בגרסה היציבה האחרונה %s.\n",
-					"ℹ️ Tiada binaan beta aktif ditemui; menggunakan keluaran stabil terkini %s.\n",
-				), stableTag)
+				i18n.CLIPrint(o.Out, i18n.CatKVFor(l, "updater.updater.no_active_beta_build_found_using_lat", "p1", stableTag))
 				tag = stableTag
 				downloadTag = stableTag
 			} else {
 				return nil, betaErr
 			}
 		} else if stableErr == nil && CompareVersions(stableTag, betaTag) >= 0 {
-			fmt.Fprintf(o.Out, i18n.T20For(l,
-				"ℹ️ 最新正式版 %s 已高于测试版 %s，自动切换至正式版。\n",
-				"ℹ️ 最新正式版 %s 已高於測試版 %s，自動切換至正式版。\n",
-				"ℹ️ Stable release %s is newer than beta %s; using Stable.\n",
-				"ℹ️ 安定版 %s はベータ版 %s より新しいため、安定版を使用します。\n",
-				"ℹ️ Kararlı sürüm %s, beta %s sürümünden daha yeni; kararlı sürüm kullanılıyor.\n",
-				"ℹ️ Bản ổn định %s mới hơn bản beta %s; tự động dùng bản ổn định.\n",
-				"ℹ️ 안정판 %s이(가) 베타 %s보다 최신이어서 안정판을 사용합니다.\n",
-				"ℹ️ A versão estável %s é mais recente que a beta %s; usando a versão estável.\n",
-				"ℹ️ Стабильный релиз %s новее беты %s; используется стабильная версия.\n",
-				"ℹ️ La versión estable %s es más reciente que la beta %s; se usará la estable.\n",
-				"ℹ️ Stabile Version %s ist neuer als Beta %s; stabile Version wird verwendet.\n",
-				"ℹ️ La version stable %s est plus récente que la bêta %s ; passage sur Stable.\n",
-				"ℹ️ Rilis stabil %s lebih baru daripada beta %s; menggunakan versi Stabil.\n",
-				"ℹ️ เวอร์ชันเสถียร %s ใหม่กว่าเบต้า %s จะใช้เวอร์ชันเสถียรแทน\n",
-				"ℹ️ La versione stabile %s è più recente della beta %s; verrà usata la versione stabile.\n",
-				"ℹ️ Stabilne wydanie %s jest nowsze niż beta %s; zostanie użyta wersja stabilna.\n",
-				"ℹ️ الإصدار المستقر %s أحدث من Beta %s؛ سيتم استخدام Stable.\n",
-				"ℹ️ Стабільний випуск %s новіший за бету %s; використовується стабільна версія.\n",
-				"ℹ️ הגרסה היציבה %s חדשה יותר מ-Beta %s; נעשה שימוש ב-Stable.\n",
-				"ℹ️ Keluaran stabil %s lebih baharu daripada beta %s; menggunakan versi Stabil.\n",
-			), stableTag, betaTag)
+			i18n.CLIPrint(o.Out, i18n.CatKVFor(l, "updater.updater.stable_release_p1_is_newer_than_beta", "p1", stableTag, "p2", betaTag))
 			tag = stableTag
 			downloadTag = stableTag
 		} else {
@@ -634,50 +336,8 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 			downloadTag = BetaChannelTag
 		}
 	} else {
-		o.emitProgress("checking", i18n.T20For(l,
-			"正在检查 mgy 最新版本...",
-			"正在檢查 mgy 最新版本...",
-			"Checking for latest mgy version...",
-			"mgy の最新バージョンを確認中...",
-			"En son mgy sürümü denetleniyor...",
-			"Đang kiểm tra phiên bản mgy mới nhất...",
-			"최신 mgy 버전을 확인 중이에요...",
-			"Verificando a versão mais recente do mgy...",
-			"Проверка последней версии mgy...",
-			"Buscando la última versión de mgy...",
-			"Suche nach der neuesten mgy-Version...",
-			"Recherche de la dernière version de mgy...",
-			"Memeriksa versi mgy terbaru...",
-			"กำลังตรวจสอบเวอร์ชันล่าสุดของ mgy...",
-			"Ricerca dell'ultima versione di mgy...",
-			"Sprawdzanie najnowszej wersji mgy...",
-			"جارٍ التحقق من أحدث إصدار لـ mgy...",
-			"Перевірка останньої версії mgy...",
-			"בודק את הגרסה האחרונה של mgy...",
-			"Menyemak versi mgy terkini...",
-		))
-		fmt.Fprintf(o.Out, i18n.T20For(l,
-			"🔍 正在检查 Multigravity 最新版本 (当前: v%s)...\n",
-			"🔍 正在檢查 Multigravity 最新版本 (目前: v%s)...\n",
-			"🔍 Checking for latest Multigravity version (current: v%s)...\n",
-			"🔍 Multigravity の最新バージョンを確認中 (現在: v%s)...\n",
-			"🔍 En son Multigravity sürümü denetleniyor (mevcut: v%s)...\n",
-			"🔍 Đang kiểm tra phiên bản Multigravity mới nhất (hiện tại: v%s)...\n",
-			"🔍 Multigravity 최신 버전 확인 중 (현재: v%s)...\n",
-			"🔍 Verificando a versão mais recente do Multigravity (atual: v%s)...\n",
-			"🔍 Проверка последней версии Multigravity (текущая: v%s)...\n",
-			"🔍 Buscando la última versión de Multigravity (actual: v%s)...\n",
-			"🔍 Suche nach der neuesten Multigravity-Version (aktuell: v%s)...\n",
-			"🔍 Recherche de la dernière version de Multigravity (actuelle : v%s)...\n",
-			"🔍 Memeriksa versi terbaru Multigravity (saat ini: v%s)...\n",
-			"🔍 กำลังตรวจสอบเวอร์ชันล่าสุดของ Multigravity (ปัจจุบัน: v%s)...\n",
-			"🔍 Ricerca dell'ultima versione di Multigravity (attuale: v%s)...\n",
-			"🔍 Sprawdzanie najnowszej wersji Multigravity (obecna: v%s)...\n",
-			"🔍 جارٍ التحقق من أحدث إصدار لـ Multigravity (الحالي: v%s)...\n",
-			"🔍 Перевірка останньої версії Multigravity (поточна: v%s)...\n",
-			"🔍 בודק את הגרסה האחרונה של Multigravity (נוכחית: v%s)...\n",
-			"🔍 Menyemak versi Multigravity terkini (semasa: v%s)...\n",
-		), curVer)
+		o.emitProgress("checking", i18n.CatFor(l, "updater.updater.checking_for_latest_mgy_version"))
+		i18n.CLIPrint(o.Out, i18n.CatKVFor(l, "updater.updater.checking_for_latest_multigravity_ver", "p1", curVer))
 		tag, err = FetchLatestTag(ctx, o)
 		if err != nil {
 			return nil, err
@@ -718,51 +378,9 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 		permDenied := isOSPermissionDeniedErrno(err)
 		var outErr error
 		if o.GOOS != "windows" {
-			outErr = fmt.Errorf(i18n.T20For(l,
-				"目标目录 %s 无写入权限 (%v)，请检查权限或使用 sudo mgy update 重试",
-				"目標目錄 %s 無寫入權限 (%v)，請檢查權限或使用 sudo mgy update 重試",
-				"target directory %s is not writable (%v); check permissions or retry with sudo mgy update",
-				"対象ディレクトリ %s に書き込み権限がありません (%v)。権限を確認するか sudo mgy update を試してください",
-				"hedef dizin %s yazılabilir değil (%v); izinleri kontrol edin veya sudo mgy update ile tekrar deneyin",
-				"thư mục đích %s không có quyền ghi (%v); kiểm tra quyền hoặc thử lại với sudo mgy update",
-				"대상 디렉터리 %s에 쓰기 권한이 없어요 (%v). 권한을 확인하거나 sudo mgy update로 다시 시도해 주세요",
-				"o diretório de destino %s não tem permissão de gravação (%v); verifique as permissões ou tente com sudo mgy update",
-				"нет прав на запись в каталог %s (%v); проверьте права или повторите с sudo mgy update",
-				"el directorio de destino %s no tiene permisos de escritura (%v); comprueba los permisos o reintenta con sudo mgy update",
-				"Zielverzeichnis %s ist nicht beschreibbar (%v); Berechtigungen prüfen oder mit sudo mgy update wiederholen",
-				"le répertoire cible %s n'est pas accessible en écriture (%v) ; vérifiez les permissions ou réessayez avec sudo mgy update",
-				"direktori tujuan %s tidak dapat ditulis (%v); periksa izin atau coba lagi dengan sudo mgy update",
-				"โฟลเดอร์ปลายทาง %s ไม่มีสิทธิ์เขียน (%v) โปรดตรวจสอบสิทธิ์หรือลองใหม่ด้วย sudo mgy update",
-				"la directory di destinazione %s non è scrivibile (%v); verifica i permessi o riprova con sudo mgy update",
-				"katalog docelowy %s nie ma uprawnień do zapisu (%v); sprawdź uprawnienia lub ponów za pomocą sudo mgy update",
-				"المجلد المستهدف %s غير قابل للكتابة (%v)؛ تحقق من الأذونات أو أعد المحاولة عبر sudo mgy update",
-				"цільовий каталог %s недоступний для запису (%v); перевірте права або повторіть із sudo mgy update",
-				"תיקיית היעד %s אינה ניתנת לכתיבה (%v); בדקו הרשאות או נסו שוב עם sudo mgy update",
-				"direktori sasaran %s tidak boleh ditulis (%v); semak kebenaran atau cuba lagi dengan sudo mgy update",
-			), targetDir, err)
+			outErr = fmt.Errorf(i18n.CatFor(l, "updater.updater.target_directory_s_is_not_writable_v"), targetDir, err)
 		} else {
-			outErr = fmt.Errorf(i18n.T20For(l,
-				"目标目录 %s 无写入权限: %w",
-				"目標目錄 %s 無寫入權限: %w",
-				"target directory %s is not writable: %w",
-				"対象ディレクトリ %s に書き込み権限がありません: %w",
-				"hedef dizin %s yazılabilir değil: %w",
-				"thư mục đích %s không có quyền ghi: %w",
-				"대상 디렉터리 %s에 쓰기 권한이 없어요: %w",
-				"o diretório de destino %s não tem permissão de gravação: %w",
-				"нет прав на запись в каталог %s: %w",
-				"el directorio de destino %s no tiene permisos de escritura: %w",
-				"Zielverzeichnis %s ist nicht beschreibbar: %w",
-				"le répertoire cible %s n'est pas accessible en écriture : %w",
-				"direktori tujuan %s tidak dapat ditulis: %w",
-				"โฟลเดอร์ปลายทาง %s ไม่มีสิทธิ์เขียน: %w",
-				"la directory di destinazione %s non è scrivibile: %w",
-				"katalog docelowy %s nie ma uprawnień do zapisu: %w",
-				"المجلد المستهدف %s غير قابل للكتابة: %w",
-				"цільовий каталог %s недоступний для запису: %w",
-				"תיקיית היעד %s אינה ניתנת לכתיבה: %w",
-				"direktori sasaran %s tidak boleh ditulis: %w",
-			), targetDir, err)
+			outErr = fmt.Errorf(i18n.CatFor(l, "updater.updater.target_directory_s_is_not_writable_w"), targetDir, err)
 		}
 		if permDenied {
 			return nil, wrapSentinelError(ErrPermissionDenied, outErr)
@@ -779,150 +397,23 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 	}
 
 	if explicitTarget {
-		fmt.Fprintf(o.Out, i18n.T20For(l,
-			"📦 准备安装目标版本: %s (当前: v%s)\n",
-			"📦 準備安裝目標版本: %s (目前: v%s)\n",
-			"📦 Preparing target version: %s (current: v%s)\n",
-			"📦 対象バージョンをインストール準備中: %s (現在: v%s)\n",
-			"📦 Hedef sürüm hazırlanıyor: %s (mevcut: v%s)\n",
-			"📦 Đang chuẩn bị cài đặt phiên bản: %s (hiện tại: v%s)\n",
-			"📦 대상 버전 설치 준비 중: %s (현재: v%s)\n",
-			"📦 Preparando versão de destino: %s (atual: v%s)\n",
-			"📦 Подготовка целевой версии: %s (текущая: v%s)\n",
-			"📦 Preparando versión objetivo: %s (actual: v%s)\n",
-			"📦 Zielversion wird vorbereitet: %s (aktuell: v%s)\n",
-			"📦 Préparation de la version cible : %s (actuelle : v%s)\n",
-			"📦 Menyiapkan versi target: %s (saat ini: v%s)\n",
-			"📦 กำลังเตรียมเวอร์ชันเป้าหมาย: %s (ปัจจุบัน: v%s)\n",
-			"📦 Preparazione della versione richiesta: %s (attuale: v%s)\n",
-			"📦 Przygotowywanie docelowej wersji: %s (obecna: v%s)\n",
-			"📦 جارٍ تجهيز الإصدار المستهدف: %s (الحالي: v%s)\n",
-			"📦 Підготовка цільової версії: %s (поточна: v%s)\n",
-			"📦 מכין את גרסת היעד: %s (נוכחית: v%s)\n",
-			"📦 Menyediakan versi sasaran: %s (semasa: v%s)\n",
-		), tag, curVer)
+		i18n.CLIPrint(o.Out, i18n.CatKVFor(l, "updater.updater.preparing_target_version_p1_current", "p1", tag, "p2", curVer))
 	} else if o.Force && res.UpToDate {
-		fmt.Fprintf(o.Out, i18n.T20For(l,
-			"🔄 强制重新安装当前版本: %s\n",
-			"🔄 強制重新安裝目前版本: %s\n",
-			"🔄 Reinstalling current version: %s\n",
-			"🔄 現在のバージョンを強制再インストール: %s\n",
-			"🔄 Mevcut sürüm yeniden yükleniyor: %s\n",
-			"🔄 Đang cài đặt lại phiên bản hiện tại: %s\n",
-			"🔄 현재 버전 재설치 중: %s\n",
-			"🔄 Reinstalando a versão atual: %s\n",
-			"🔄 Переустановка текущей версии: %s\n",
-			"🔄 Reinstalando la versión actual: %s\n",
-			"🔄 Aktuelle Version wird neu installiert: %s\n",
-			"🔄 Réinstallation de la version actuelle : %s\n",
-			"🔄 Memasang ulang versi saat ini: %s\n",
-			"🔄 กำลังติดตั้งเวอร์ชันปัจจุบันใหม่: %s\n",
-			"🔄 Reinstallazione della versione attuale: %s\n",
-			"🔄 Ponowna instalacja bieżącej wersji: %s\n",
-			"🔄 جارٍ إعادة تثبيت الإصدار الحالي: %s\n",
-			"🔄 Повторне встановлення поточної версії: %s\n",
-			"🔄 מתקין מחדש את הגרסה הנוכחית: %s\n",
-			"🔄 Memasang semula versi semasa: %s\n",
-		), tag)
+		i18n.CLIPrint(o.Out, i18n.CatKVFor(l, "updater.updater.reinstalling_current_version_p1", "p1", tag))
 	} else {
-		fmt.Fprintf(o.Out, i18n.T20For(l,
-			"🆕 发现新版本: %s (当前: v%s)\n",
-			"🆕 發現新版本: %s (目前: v%s)\n",
-			"🆕 New version available: %s (current: v%s)\n",
-			"🆕 新しいバージョンが見つかりました: %s (現在: v%s)\n",
-			"🆕 Yeni sürüm mevcut: %s (mevcut: v%s)\n",
-			"🆕 Có phiên bản mới: %s (hiện tại: v%s)\n",
-			"🆕 새 버전 발견: %s (현재: v%s)\n",
-			"🆕 Nova versão disponível: %s (atual: v%s)\n",
-			"🆕 Доступна новая версия: %s (текущая: v%s)\n",
-			"🆕 Nueva versión disponible: %s (actual: v%s)\n",
-			"🆕 Neue Version verfügbar: %s (aktuell: v%s)\n",
-			"🆕 Nouvelle version disponible : %s (actuelle : v%s)\n",
-			"🆕 Versi baru tersedia: %s (saat ini: v%s)\n",
-			"🆕 พบเวอร์ชันใหม่: %s (ปัจจุบัน: v%s)\n",
-			"🆕 Nuova versione disponibile: %s (attuale: v%s)\n",
-			"🆕 Dostępna nowa wersja: %s (obecna: v%s)\n",
-			"🆕 يتوفر إصدار جديد: %s (الحالي: v%s)\n",
-			"🆕 Доступна нова версія: %s (поточна: v%s)\n",
-			"🆕 גרסה חדשה זמינה: %s (נוכחית: v%s)\n",
-			"🆕 Versi baharu tersedia: %s (semasa: v%s)\n",
-		), tag, curVer)
+		i18n.CLIPrint(o.Out, i18n.CatKVFor(l, "updater.updater.new_version_available_p1_current_v_p", "p1", tag, "p2", curVer))
 	}
 
-	o.emitProgress("checking", i18n.Sprintf20For(l,
-		"正在获取 %s 安全校验清单...",
-		"正在取得 %s 安全驗證清單...",
-		"Fetching official SHA-256 checksums for %s...",
-		"%s の公式チェックサムを取得中...",
-		"%s için resmi SHA-256 sağlama toplamları alınıyor...",
-		"Đang tải danh sách kiểm tra SHA-256 cho %s...",
-		"%s의 공식 SHA-256 체크섬을 가져오는 중...",
-		"Obtendo checksums SHA-256 oficiais de %s...",
-		"Получение официальных контрольных сумм SHA-256 для %s...",
-		"Obteniendo sumas SHA-256 oficiales para %s...",
-		"Offizielle SHA-256-Prüfsummen für %s werden abgerufen...",
-		"Récupération des sommes SHA-256 officielles pour %s...",
-		"Mengambil checksum SHA-256 resmi untuk %s...",
-		"กำลังดึงค่าตรวจสอบ SHA-256 อย่างเป็นทางการสำหรับ %s...",
-		"Recupero dei checksum SHA-256 ufficiali per %s...",
-		"Pobieranie oficjalnych sum kontrolnych SHA-256 dla %s...",
-		"جارٍ جلب قيم SHA-256 الرسمية لـ %s...",
-		"Отримання офіційних контрольних сум SHA-256 для %s...",
-		"מביא סיכומי ביקורת SHA-256 רשמיים עבור %s...",
-		"Mendapatkan jumlah semak SHA-256 rasmi untuk %s...",
-		tag,
-	))
+	o.emitProgress("checking", i18n.CatKVFor(l, "updater.updater.fetching_official_sha_256_checksums", "p1", tag))
 
 	checksums, hasChecksums, checksumErr := FetchChecksums(ctx, downloadTag, o)
 	if checksumErr != nil || !hasChecksums || len(checksums) == 0 {
-		return nil, wrapNetworkError(fmt.Errorf(i18n.T20For(l,
-			"安全校验失败: 无法从 GitHub 官方 HTTPS 源获取版本 %s 的 checksums.txt (%v)，已中止未校验更新",
-			"安全驗證失敗: 無法從 GitHub 官方 HTTPS 來源取得版本 %s 的 checksums.txt (%v)，已中止未驗證更新",
-			"security verification failed: unable to fetch official checksums.txt for %s (%v); unverified update aborted",
-			"セキュリティ検証に失敗: GitHub 公式 HTTPS から %s の checksums.txt を取得できませんでした (%v)。更新を中止しました",
-			"güvenlik doğrulaması başarısız: %s için resmi checksums.txt alınamadı (%v); doğrulanmamış güncelleme iptal edildi",
-			"xác minh bảo mật thất bại: không thể tải checksums.txt chính thức từ GitHub cho %s (%v); đã hủy cập nhật",
-			"보안 검증 실패: %s용 공식 checksums.txt를 가져올 수 없어요 (%v). 검증되지 않은 업데이트를 중단했어요",
-			"falha na verificação de segurança: não foi possível obter checksums.txt oficial para %s (%v); atualização cancelada",
-			"ошибка проверки безопасности: не удалось получить официальный checksums.txt для %s (%v); обновление отменено",
-			"error de verificación de seguridad: no se pudo obtener checksums.txt oficial para %s (%v); actualización cancelada",
-			"Sicherheitsprüfung fehlgeschlagen: Offizielle checksums.txt für %s nicht abrufbar (%v); ungeprüftes Update abgebrochen",
-			"échec de la vérification de sécurité : impossible de récupérer le fichier checksums.txt officiel pour %s (%v) ; mise à jour non vérifiée annulée",
-			"verifikasi keamanan gagal: tidak dapat mengambil checksums.txt resmi untuk %s (%v); pembaruan tanpa verifikasi dibatalkan",
-			"การตรวจสอบความปลอดภัยล้มเหลว: ไม่สามารถดึง checksums.txt อย่างเป็นทางการสำหรับ %s (%v) ยกเลิกการอัปเดตที่ไม่ได้รับการยืนยันแล้ว",
-			"verifica di sicurezza non riuscita: impossibile recuperare checksums.txt ufficiale per %s (%v); aggiornamento non verificato annullato",
-			"weryfikacja bezpieczeństwa nie powiodła się: nie można pobrać oficjalnego pliku checksums.txt dla %s (%v); niezweryfikowana aktualizacja została przerwana",
-			"فشل التحقق الأمني: تعذّر جلب checksums.txt الرسمي لـ %s (%v)؛ تم إلغاء التحديث غير المتحقق منه",
-			"перевірка безпеки не вдалася: не вдалося отримати офіційний checksums.txt для %s (%v); неперевірене оновлення скасовано",
-			"אימות האבטחה נכשל: לא ניתן להביא את קובץ checksums.txt הרשמי עבור %s (%v); העדכון שלא אומת בוטל",
-			"pengesahan keselamatan gagal: tidak dapat mendapatkan checksums.txt rasmi untuk %s (%v); kemas kini tidak disahkan dibatalkan",
-		), tag, checksumErr))
+		return nil, wrapNetworkError(fmt.Errorf(i18n.CatFor(l, "updater.updater.security_verification_failed_unable"), tag, checksumErr))
 	}
 
 	tmpDir, err := os.MkdirTemp("", "mgy-update-*")
 	if err != nil {
-		return nil, fmt.Errorf(i18n.T20For(l,
-			"创建临时目录失败: %w",
-			"建立暫存目錄失敗: %w",
-			"failed to create temp directory: %w",
-			"一時ディレクトリの作成に失敗しました: %w",
-			"geçici dizin oluşturulamadı: %w",
-			"không thể tạo thư mục tạm: %w",
-			"임시 디렉터리를 생성하지 못했어요: %w",
-			"falha ao criar diretório temporário: %w",
-			"не удалось создать временный каталог: %w",
-			"no se pudo crear el directorio temporal: %w",
-			"temporäres Verzeichnis konnte nicht erstellt werden: %w",
-			"impossible de créer le répertoire temporaire : %w",
-			"gagal membuat direktori sementara: %w",
-			"สร้างโฟลเดอร์ชั่วคราวไม่สำเร็จ: %w",
-			"impossibile creare la directory temporanea: %w",
-			"nie udało się utworzyć katalogu tymczasowego: %w",
-			"فشل إنشاء مجلد مؤقت: %w",
-			"не вдалося створити тимчасовий каталог: %w",
-			"יצירת התיקייה הזמנית נכשלה: %w",
-			"gagal mencipta direktori sementara: %w",
-		), err)
+		return nil, fmt.Errorf(i18n.CatFor(l, "updater.updater.failed_to_create_temp_directory_w"), err)
 	}
 	defer os.RemoveAll(tmpDir)
 
@@ -931,28 +422,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 	for _, asset := range assets {
 		expected, ok := checksums[asset]
 		if !ok || expected == "" {
-			lastErr = fmt.Errorf(i18n.T20For(l,
-				"官方 checksums.txt 中缺少资产 %s 的 SHA-256 记录",
-				"官方 checksums.txt 中缺少檔案 %s 的 SHA-256 紀錄",
-				"official checksums.txt is missing SHA-256 entry for %s",
-				"公式 checksums.txt に %s の SHA-256 エントリがありません",
-				"resmi checksums.txt dosyasında %s için SHA-256 kaydı eksik",
-				"checksums.txt chính thức thiếu mã SHA-256 cho %s",
-				"공식 checksums.txt에 %s의 SHA-256 항목이 없어요",
-				"o arquivo checksums.txt oficial não contém o SHA-256 de %s",
-				"в официальном checksums.txt отсутствует SHA-256 для %s",
-				"falta la entrada SHA-256 para %s en checksums.txt oficial",
-				"offizielle checksums.txt enthält keinen SHA-256-Eintrag für %s",
-				"le fichier checksums.txt officiel ne contient pas d'entrée SHA-256 pour %s",
-				"checksums.txt resmi tidak memiliki entri SHA-256 untuk %s",
-				"checksums.txt อย่างเป็นทางการไม่มีรายการ SHA-256 สำหรับ %s",
-				"il file checksums.txt ufficiale non contiene la voce SHA-256 per %s",
-				"oficjalny plik checksums.txt nie zawiera wpisu SHA-256 dla %s",
-				"يفتقد ملف checksums.txt الرسمي إلى إدخال SHA-256 لـ %s",
-				"в офіційному checksums.txt відсутній запис SHA-256 для %s",
-				"קובץ checksums.txt הרשמי חסר רשומת SHA-256 עבור %s",
-				"checksums.txt rasmi tidak mempunyai entri SHA-256 untuk %s",
-			), asset)
+			lastErr = fmt.Errorf(i18n.CatFor(l, "updater.updater.official_checksums_txt_is_missing_sh"), asset)
 			continue
 		}
 
@@ -965,80 +435,16 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 				break
 			}
 			if o.HTTPClientFactory == nil && !strings.HasPrefix(strings.ToLower(rawURL), "https://") {
-				lastErr = fmt.Errorf(i18n.T20For(l,
-					"拒绝非 HTTPS 下载源: %s",
-					"拒絕非 HTTPS 下載來源: %s",
-					"refusing non-HTTPS download source: %s",
-					"非 HTTPS のダウンロード元を拒否しました: %s",
-					"HTTPS olmayan indirme kaynağı reddedildi: %s",
-					"từ chối nguồn tải không phải HTTPS: %s",
-					"HTTPS가 아닌 다운로드 소스를 거부했어요: %s",
-					"fonte de download sem HTTPS recusada: %s",
-					"отклонён источник загрузки без HTTPS: %s",
-					"se rechazó una fuente de descarga sin HTTPS: %s",
-					"Nicht-HTTPS-Downloadquelle abgelehnt: %s",
-					"source de téléchargement non HTTPS refusée : %s",
-					"menolak sumber unduhan non-HTTPS: %s",
-					"ปฏิเสธแหล่งดาวน์โหลดที่ไม่ใช่ HTTPS: %s",
-					"sorgente di download non HTTPS rifiutata: %s",
-					"odrzucono źródło pobierania bez HTTPS: %s",
-					"تم رفض مصدر تنزيل لا يستخدم HTTPS: %s",
-					"відхилено джерело завантаження без HTTPS: %s",
-					"מסרב למקור הורדה שאינו HTTPS: %s",
-					"menolak sumber muat turun bukan HTTPS: %s",
-				), rawURL)
+				lastErr = fmt.Errorf(i18n.CatFor(l, "updater.updater.refusing_non_https_download_source_s"), rawURL)
 				continue
 			}
-			sourceDesc := i18n.T20For(l, "加速镜像站", "加速鏡像站", "mirror", "ミラー", "yansı", "máy chủ gương", "미러", "espelho", "зеркала", "espejo", "Mirror", "miroir", "mirror", "มิร์เรอร์", "mirror", "mirrora", "خادم مرآة", "дзеркала", "שרת מראה", "cermin")
+			sourceDesc := i18n.CatFor(l, "updater.updater.mirror")
 			if rawURL == ghURL {
-				sourceDesc = i18n.T20For(l, "GitHub 官方源", "GitHub 官方來源", "GitHub", "GitHub 公式", "GitHub", "GitHub", "GitHub 공식", "GitHub", "GitHub", "GitHub", "GitHub", "GitHub", "GitHub", "GitHub", "GitHub", "GitHub", "GitHub", "GitHub", "GitHub", "GitHub")
+				sourceDesc = i18n.CatFor(l, "updater.updater.github")
 			}
-			fmt.Fprintf(o.Out, i18n.T20For(l,
-				"📥 尝试从%s下载 %s...\n",
-				"📥 嘗試從%s下載 %s...\n",
-				"📥 Downloading %s from %s...\n",
-				"📥 %s から %s をダウンロード中...\n",
-				"📥 %s üzerinden %s indiriliyor...\n",
-				"📥 Đang tải %s từ %s...\n",
-				"📥 %s에서 %s 다운로드 중...\n",
-				"📥 Baixando %s de %s...\n",
-				"📥 Загрузка %s из %s...\n",
-				"📥 Descargando %s desde %s...\n",
-				"📥 Lade %s von %s herunter...\n",
-				"📥 Téléchargement de %s depuis %s...\n",
-				"📥 Mengunduh %s dari %s...\n",
-				"📥 กำลังดาวน์โหลด %s จาก %s...\n",
-				"📥 Download di %s da %s...\n",
-				"📥 Pobieranie %s z %s...\n",
-				"📥 جارٍ تنزيل %s من %s...\n",
-				"📥 Завантаження %s із %s...\n",
-				"📥 מוריד את %s מ-%s...\n",
-				"📥 Memuat turun %s daripada %s...\n",
-			), assetOrSourceFirst(l, sourceDesc, asset), assetOrSourceSecond(l, sourceDesc, asset))
+			i18n.CLIPrint(o.Out, i18n.CatKVFor(l, "updater.updater.downloading_p1_from_p2", "p1", assetOrSourceFirst(l, sourceDesc, asset), "p2", assetOrSourceSecond(l, sourceDesc, asset)))
 
-			rawProgressMsg := i18n.Sprintf20For(l,
-				"正在从%s下载 %s...",
-				"正在從%s下載 %s...",
-				"Downloading %s from %s...",
-				"%s から %s をダウンロード中...",
-				"%s üzerinden %s indiriliyor...",
-				"Đang tải %s từ %s...",
-				"%s에서 %s 다운로드 중...",
-				"Baixando %s de %s...",
-				"Загрузка %s из %s...",
-				"Descargando %s desde %s...",
-				"Lade %s von %s herunter...",
-				"Téléchargement de %s depuis %s...",
-				"Mengunduh %s dari %s...",
-				"กำลังดาวน์โหลด %s จาก %s...",
-				"Download di %s da %s...",
-				"Pobieranie %s z %s...",
-				"جارٍ تنزيل %s من %s...",
-				"Завантаження %s із %s...",
-				"מוריד את %s מ-%s...",
-				"Memuat turun %s daripada %s...",
-				assetOrSourceFirst(l, sourceDesc, tag), assetOrSourceSecond(l, sourceDesc, tag),
-			)
+			rawProgressMsg := i18n.CatKVFor(l, "updater.updater.downloading_p1_from_p2_d88379", "p1", assetOrSourceFirst(l, sourceDesc, tag), "p2", assetOrSourceSecond(l, sourceDesc, tag))
 			progressBase := strings.TrimSuffix(rawProgressMsg, "...")
 			if len(urls) > 1 {
 				progressBase = fmt.Sprintf("%s (%d/%d)", progressBase, idx+1, len(urls))
@@ -1054,179 +460,31 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 				o.emitProgress("downloading", progressBase+formatDownloadProgressSuffix(downloaded, total, bytesPerSec))
 			})
 			if err != nil {
-				fmt.Fprintf(o.Out, i18n.T20For(l,
-					"⚠️  下载失败 (%v)，自动切换备用源...\n",
-					"⚠️  下載失敗 (%v)，自動切換備用來源...\n",
-					"⚠️  Download failed (%v), trying next source...\n",
-					"⚠️  ダウンロード失敗 (%v)、次のソースへ切り替えます...\n",
-					"⚠️  İndirme başarısız (%v), sonraki kaynak deneniyor...\n",
-					"⚠️  Tải thất bại (%v), đang thử nguồn dự phòng...\n",
-					"⚠️  다운로드 실패 (%v), 다음 소스로 전환 중...\n",
-					"⚠️  Falha no download (%v), tentando próxima fonte...\n",
-					"⚠️  Ошибка загрузки (%v), пробуем следующий источник...\n",
-					"⚠️  Error de descarga (%v), probando siguiente fuente...\n",
-					"⚠️  Download fehlgeschlagen (%v), nächste Quelle wird versucht...\n",
-					"⚠️  Échec du téléchargement (%v), essai de la source suivante...\n",
-					"⚠️  Unduhan gagal (%v), mencoba sumber berikutnya...\n",
-					"⚠️  ดาวน์โหลดไม่สำเร็จ (%v) กำลังลองแหล่งถัดไป...\n",
-					"⚠️  Download non riuscito (%v), passaggio alla sorgente successiva...\n",
-					"⚠️  Pobieranie nie powiodło się (%v), próba kolejnego źródła...\n",
-					"⚠️  فشل التنزيل (%v)، جارٍ تجربة المصدر التالي...\n",
-					"⚠️  Помилка завантаження (%v), перехід до наступного джерела...\n",
-					"⚠️  ההורדה נכשלה (%v), מנסה את המקור הבא...\n",
-					"⚠️  Muat turun gagal (%v), mencuba sumber seterusnya...\n",
-				), err)
+				i18n.CLIPrint(o.Out, i18n.CatKVFor(l, "updater.updater.download_failed_p1_trying_next_sourc", "p1", err))
 				sourceErrs = append(sourceErrs, fmt.Sprintf("%s: %v", shortSourceHost(rawURL), sanitizeHTTPError(err)))
 				lastErr = err
 				if idx+1 < len(urls) && ctx.Err() == nil {
-					o.emitProgress("downloading", i18n.Sprintf20For(l,
-						"当前源连接超时或中断，正在切换备用源 (%d/%d)...",
-						"目前來源連線逾時或中斷，正在切換備用來源 (%d/%d)...",
-						"Source failed or stalled, switching to fallback (%d/%d)...",
-						"ソース接続に失敗、予備ソースへ切り替え中 (%d/%d)...",
-						"Kaynak başarısız oldu, yedek kaynağa geçiliyor (%d/%d)...",
-						"Nguồn tải bị gián đoạn, đang chuyển nguồn dự phòng (%d/%d)...",
-						"소스 연결 실패, 대체 소스로 전환 중 (%d/%d)...",
-						"Fonte falhou ou travou, alternando para reserva (%d/%d)...",
-						"Источник недоступен, переключение на резервный (%d/%d)...",
-						"La fuente falló, cambiando a respaldo (%d/%d)...",
-						"Quelle fehlgeschlagen, wechsle zu Ersatzquelle (%d/%d)...",
-						"Source interrompue, bascule vers le secours (%d/%d)...",
-						"Sumber gagal, beralih ke sumber cadangan (%d/%d)...",
-						"แหล่งดาวน์โหลดขัดข้อง กำลังสลับแหล่งสำรอง (%d/%d)...",
-						"Sorgente non riuscita o in stallo, passaggio al fallback (%d/%d)...",
-						"Źródło zawiodło lub przerwało połączenie, przełączanie na zapasowe (%d/%d)...",
-						"فشل المصدر أو توقف، جارٍ التحويل إلى البديل (%d/%d)...",
-						"Джерело недоступне або зависло, перемикання на резервне (%d/%d)...",
-						"המקור נכשל או נתקע, עובר למקור חלופי (%d/%d)...",
-						"Sumber gagal atau tersekat, bertukar ke sumber sandaran (%d/%d)...",
-						idx+2, len(urls),
-					))
+					o.emitProgress("downloading", i18n.CatKVFor(l, "updater.updater.source_failed_or_stalled_switching_t", "p1", idx+2, "p2", len(urls)))
 				}
 				continue
 			}
 
-			o.emitProgress("verifying", i18n.T20For(l,
-				"正在校验 SHA-256 与可执行文件...",
-				"正在驗證 SHA-256 與執行檔...",
-				"Verifying SHA-256 and binary...",
-				"SHA-256 とバイナリを検証中...",
-				"SHA-256 ve çalıştırılabilir dosya doğrulanıyor...",
-				"Đang xác minh SHA-256 và tệp thực thi...",
-				"SHA-256 및 실행 파일 검증 중...",
-				"Verificando SHA-256 e binário...",
-				"Проверка SHA-256 и исполняемого файла...",
-				"Verificando SHA-256 y el binario...",
-				"SHA-256 und Binärdatei werden geprüft...",
-				"Vérification du SHA-256 et du binaire...",
-				"Memverifikasi SHA-256 dan file biner...",
-				"กำลังตรวจสอบ SHA-256 และไฟล์ไบนารี...",
-				"Verifica di SHA-256 e del binario...",
-				"Weryfikacja sumy SHA-256 i pliku binarnego...",
-				"جارٍ التحقق من SHA-256 والملف التنفيذي...",
-				"Перевірка SHA-256 і виконуваного файлу...",
-				"מאמת SHA-256 וקובץ הרצה...",
-				"Mengesahkan SHA-256 dan fail binari...",
-			))
+			o.emitProgress("verifying", i18n.CatFor(l, "updater.updater.verifying_sha_256_and_binary"))
 			if !strings.EqualFold(gotHash, expected) {
 				_ = os.Remove(archivePath)
-				lastErr = fmt.Errorf(i18n.T20For(l,
-					"SHA-256 校验不匹配 (expected %s, got %s)",
-					"SHA-256 驗證不符 (expected %s, got %s)",
-					"SHA-256 mismatch (expected %s, got %s)",
-					"SHA-256 不一致 (expected %s, got %s)",
-					"SHA-256 uyuşmazlığı (beklenen %s, alınan %s)",
-					"SHA-256 không khớp (mong đợi %s, thực tế %s)",
-					"SHA-256 불일치 (예상 %s, 실제 %s)",
-					"SHA-256 incompatível (esperado %s, obtido %s)",
-					"несовпадение SHA-256 (ожидалось %s, получено %s)",
-					"SHA-256 no coincide (esperado %s, obtenido %s)",
-					"SHA-256 stimmt nicht überein (erwartet %s, erhalten %s)",
-					"incohérence SHA-256 (attendu %s, obtenu %s)",
-					"SHA-256 tidak cocok (diharapkan %s, didapat %s)",
-					"ค่า SHA-256 ไม่ตรงกัน (คาดหวัง %s แต่ได้ %s)",
-					"mancata corrispondenza SHA-256 (atteso %s, ottenuto %s)",
-					"niezgodność SHA-256 (oczekiwano %s, otrzymano %s)",
-					"عدم تطابق SHA-256 (المتوقع %s، الفعلي %s)",
-					"невідповідність SHA-256 (очікувалося %s, отримано %s)",
-					"אי-התאמה ב-SHA-256 (צפוי %s, התקבל %s)",
-					"ketidakpadanan SHA-256 (dijangka %s, diterima %s)",
-				), expected, gotHash)
+				lastErr = fmt.Errorf(i18n.CatFor(l, "updater.updater.sha_256_mismatch_expected_s_got_s"), expected, gotHash)
 				sourceErrs = append(sourceErrs, fmt.Sprintf("%s: SHA-256 mismatch", shortSourceHost(rawURL)))
-				fmt.Fprintf(o.Out, i18n.T20For(l,
-					"⚠️  %v，丢弃该文件并切换备用源...\n",
-					"⚠️  %v，捨棄該檔案並切換備用來源...\n",
-					"⚠️  %v, discarding file and trying next source...\n",
-					"⚠️  %v、ファイルを破棄して次のソースを試します...\n",
-					"⚠️  %v, dosya siliniyor ve sonraki kaynak deneniyor...\n",
-					"⚠️  %v, hủy tệp này và thử nguồn khác...\n",
-					"⚠️  %v, 파일을 삭제하고 다음 소스로 전환해요...\n",
-					"⚠️  %v, descartando arquivo e tentando próxima fonte...\n",
-					"⚠️  %v, удаляем файл и пробуем следующий источник...\n",
-					"⚠️  %v, descartando archivo y probando siguiente fuente...\n",
-					"⚠️  %v, Datei wird verworfen und nächste Quelle versucht...\n",
-					"⚠️  %v, suppression du fichier et essai de la source suivante...\n",
-					"⚠️  %v, membuang file dan mencoba sumber berikutnya...\n",
-					"⚠️  %v กำลังลบไฟล์และลองแหล่งถัดไป...\n",
-					"⚠️  %v, file scartato e passaggio alla sorgente successiva...\n",
-					"⚠️  %v, odrzucanie pliku i próba kolejnego źródła...\n",
-					"⚠️  %v، جارٍ تجاهل الملف وتجربة المصدر التالي...\n",
-					"⚠️  %v, файл відкинуто, спроба наступного джерела...\n",
-					"⚠️  %v, מוחק את הקובץ ומנסה את המקור הבא...\n",
-					"⚠️  %v, membuang fail dan mencuba sumber seterusnya...\n",
-				), lastErr)
+				i18n.CLIPrint(o.Out, i18n.CatKVFor(l, "updater.updater.p1_discarding_file_and_trying_next_s", "p1", lastErr))
 				continue
 			}
 			checksumVerified := true
 			checksumSkipped := false
 			recordWorkingDownloadSource(o.GitHubBaseURL, rawURL, ghURL)
-			fmt.Fprintf(o.Out, i18n.T20For(l,
-				"🔒 SHA-256 完整性校验通过 (%s...)\n",
-				"🔒 SHA-256 完整性驗證通過 (%s...)\n",
-				"🔒 SHA-256 verified (%s...)\n",
-				"🔒 SHA-256 検証完了 (%s...)\n",
-				"🔒 SHA-256 doğrulandı (%s...)\n",
-				"🔒 Đã xác minh SHA-256 (%s...)\n",
-				"🔒 SHA-256 검증 완료 (%s...)\n",
-				"🔒 SHA-256 verificado (%s...)\n",
-				"🔒 SHA-256 подтверждён (%s...)\n",
-				"🔒 SHA-256 verificado (%s...)\n",
-				"🔒 SHA-256 verifiziert (%s...)\n",
-				"🔒 SHA-256 vérifié (%s...)\n",
-				"🔒 SHA-256 terverifikasi (%s...)\n",
-				"🔒 ตรวจสอบ SHA-256 ผ่านแล้ว (%s...)\n",
-				"🔒 SHA-256 verificato (%s...)\n",
-				"🔒 Zweryfikowano SHA-256 (%s...)\n",
-				"🔒 تم التحقق من SHA-256 (%s...)\n",
-				"🔒 SHA-256 підтверджено (%s...)\n",
-				"🔒 SHA-256 אומת (%s...)\n",
-				"🔒 SHA-256 disahkan (%s...)\n",
-			), gotHash[:12])
+			i18n.CLIPrint(o.Out, i18n.CatKVFor(l, "updater.updater.sha_256_verified_p1", "p1", gotHash[:12]))
 
 			stagedFile, err := os.CreateTemp(targetDir, ".mgy-update-*.tmp")
 			if err != nil {
-				return nil, fmt.Errorf(i18n.T20For(l,
-					"创建暂存文件失败: %w",
-					"建立暫存檔案失敗: %w",
-					"failed to create staging file: %w",
-					"一時ファイルの作成に失敗しました: %w",
-					"geçici dosya oluşturulamadı: %w",
-					"không thể tạo tệp tạm: %w",
-					"임시 파일을 생성하지 못했어요: %w",
-					"falha ao criar arquivo temporário: %w",
-					"не удалось создать временный файл: %w",
-					"no se pudo crear el archivo temporal: %w",
-					"temporäre Datei konnte nicht erstellt werden: %w",
-					"impossible de créer le fichier temporaire : %w",
-					"gagal membuat file sementara: %w",
-					"สร้างไฟล์พักชั่วคราวไม่สำเร็จ: %w",
-					"impossibile creare il file temporaneo: %w",
-					"nie udało się utworzyć pliku tymczasowego: %w",
-					"فشل إنشاء ملف التجهيز المرحلي: %w",
-					"не вдалося створити проміжний файл: %w",
-					"יצירת קובץ הביניים נכשלה: %w",
-					"gagal mencipta fail pementasan: %w",
-				), err)
+				return nil, fmt.Errorf(i18n.CatFor(l, "updater.updater.failed_to_create_staging_file_w"), err)
 			}
 			stagedPath := stagedFile.Name()
 			_ = stagedFile.Close()
@@ -1240,28 +498,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 
 			if err := extractBinaryForLang(archivePath, stagedPath, o.GOOS, l); err != nil {
 				_ = os.Remove(stagedPath)
-				fmt.Fprintf(o.Out, i18n.T20For(l,
-					"⚠️  归档解压失败 (%v)，切换备用源...\n",
-					"⚠️  封存檔解壓縮失敗 (%v)，切換備用來源...\n",
-					"⚠️  Archive extraction failed (%v), trying next source...\n",
-					"⚠️  アーカイブ展開に失敗 (%v)、次のソースを試します...\n",
-					"⚠️  Arşiv çıkarılamadı (%v), sonraki kaynak deneniyor...\n",
-					"⚠️  Giải nén thất bại (%v), thử nguồn khác...\n",
-					"⚠️  압축 해제 실패 (%v), 다음 소스를 시도해요...\n",
-					"⚠️  Falha ao extrair arquivo (%v), tentando próxima fonte...\n",
-					"⚠️  Ошибка распаковки архива (%v), пробуем следующий источник...\n",
-					"⚠️  Error al extraer el archivo (%v), probando siguiente fuente...\n",
-					"⚠️  Entpacken des Archivs fehlgeschlagen (%v), nächste Quelle wird versucht...\n",
-					"⚠️  Échec de l'extraction de l'archive (%v), essai de la source suivante...\n",
-					"⚠️  Ekstraksi arsip gagal (%v), mencoba sumber berikutnya...\n",
-					"⚠️  แตกไฟล์ไม่สำเร็จ (%v) กำลังลองแหล่งถัดไป...\n",
-					"⚠️  Estrazione dell'archivio non riuscita (%v), passaggio alla sorgente successiva...\n",
-					"⚠️  Rozpakowanie archiwum nie powiodło się (%v), próba kolejnego źródła...\n",
-					"⚠️  فشل فك ضغط الأرشيف (%v)، جارٍ تجربة المصدر التالي...\n",
-					"⚠️  Не вдалося розпакувати архів (%v), спроба наступного джерела...\n",
-					"⚠️  חילוץ הארכיון נכשל (%v), מנסה את המקור הבא...\n",
-					"⚠️  Pengekstrakan arkib gagal (%v), mencuba sumber seterusnya...\n",
-				), err)
+				i18n.CLIPrint(o.Out, i18n.CatKVFor(l, "updater.updater.archive_extraction_failed_p1_trying", "p1", err))
 				lastErr = err
 				continue
 			}
@@ -1276,79 +513,16 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 					if isFatalVerifyExecError(err) {
 						return nil, err
 					}
-					fmt.Fprintf(o.Out, i18n.T20For(l,
-						"⚠️  新版本二进制自检失败 (%v)，切换备用源...\n",
-						"⚠️  新版本執行檔自我檢查失敗 (%v)，切換備用來源...\n",
-						"⚠️  Binary self-check failed (%v), trying next source...\n",
-						"⚠️  バイナリ自己診断に失敗 (%v)、次のソースを試します...\n",
-						"⚠️  Çalıştırılabilir dosya doğrulaması başarısız (%v), sonraki kaynak deneniyor...\n",
-						"⚠️  Tự kiểm tra tệp thực thi mới thất bại (%v), thử nguồn khác...\n",
-						"⚠️  새 바이너리 자체 점검 실패 (%v), 다음 소스를 시도해요...\n",
-						"⚠️  Falha na autoverificação do binário (%v), tentando próxima fonte...\n",
-						"⚠️  Самопроверка бинарного файла не прошла (%v), пробуем следующий источник...\n",
-						"⚠️  Falló la autocomprobación del binario (%v), probando siguiente fuente...\n",
-						"⚠️  Selbstprüfung der Binärdatei fehlgeschlagen (%v), nächste Quelle wird versucht...\n",
-						"⚠️  Échec de l'auto-vérification du binaire (%v), essai de la source suivante...\n",
-						"⚠️  Pemeriksaan mandiri biner gagal (%v), mencoba sumber berikutnya...\n",
-						"⚠️  การตรวจสอบไบนารีด้วยตนเองล้มเหลว (%v) กำลังลองแหล่งถัดไป...\n",
-						"⚠️  Verifica automatica del binario non riuscita (%v), passaggio alla sorgente successiva...\n",
-						"⚠️  Autotest pliku binarnego nie powiódł się (%v), próba kolejnego źródła...\n",
-						"⚠️  فشل الفحص الذاتي للملف التنفيذي (%v)، جارٍ تجربة المصدر التالي...\n",
-						"⚠️  Самоперевірка бінарного файлу не вдалася (%v), спроба наступного джерела...\n",
-						"⚠️  הבדיקה העצמית של הקובץ הבינארי נכשלה (%v), מנסה את המקור הבא...\n",
-						"⚠️  Semakan kendiri binari gagal (%v), mencuba sumber seterusnya...\n",
-					), err)
+					i18n.CLIPrint(o.Out, i18n.CatKVFor(l, "updater.updater.binary_self_check_failed_p1_trying_n", "p1", err))
 					lastErr = err
 					continue
 				}
 			}
 
-			o.emitProgress("replacing", i18n.T20For(l,
-				"正在替换网关程序...",
-				"正在替換閘道程式...",
-				"Replacing gateway binary...",
-				"ゲートウェイバイナリを置換中...",
-				"Gateway ikili dosyası değiştiriliyor...",
-				"Đang thay thế tệp thực thi Gateway...",
-				"게이트웨이 바이너리를 교체하는 중...",
-				"Substituindo o binário do gateway...",
-				"Замена исполняемого файла шлюза...",
-				"Reemplazando el binario del gateway...",
-				"Gateway-Binärdatei wird ersetzt...",
-				"Remplacement du binaire du Gateway...",
-				"Mengganti file biner Gateway...",
-				"กำลังแทนที่ไฟล์ไบนารีของ Gateway...",
-				"Sostituzione del binario del gateway...",
-				"Podmienianie pliku binarnego gatewaya...",
-				"جارٍ استبدال ملف البوابة التنفيذي...",
-				"Заміна бінарного файлу шлюзу...",
-				"מחליף את קובץ ההרצה של השער...",
-				"Menggantikan binari gateway...",
-			))
+			o.emitProgress("replacing", i18n.CatFor(l, "updater.updater.replacing_gateway_binary"))
 			if err := replaceBinaryForLang(stagedPath, targetPath, o.GOOS, l); err != nil {
 				_ = os.Remove(stagedPath)
-				return nil, fmt.Errorf(i18n.T20For(l,
-					"替换可执行文件失败: %w",
-					"替換執行檔失敗: %w",
-					"failed to replace binary: %w",
-					"実行ファイルの置換に失敗しました: %w",
-					"ikili dosya değiştirilemedi: %w",
-					"không thể thay thế tệp thực thi: %w",
-					"실행 파일 교체에 실패했어요: %w",
-					"falha ao substituir o binário: %w",
-					"не удалось заменить исполняемый файл: %w",
-					"no se pudo reemplazar el binario: %w",
-					"Binärdatei konnte nicht ersetzt werden: %w",
-					"impossible de remplacer le binaire : %w",
-					"gagal mengganti file biner: %w",
-					"แทนที่ไฟล์ไบนารีไม่สำเร็จ: %w",
-					"impossibile sostituire il binario: %w",
-					"nie udało się podmienić pliku binarnego: %w",
-					"فشل استبدال الملف التنفيذي: %w",
-					"не вдалося замінити виконуваний файл: %w",
-					"החלפת הקובץ הבינארי נכשלה: %w",
-					"gagal menggantikan binari: %w",
-				), err)
+				return nil, fmt.Errorf(i18n.CatFor(l, "updater.updater.failed_to_replace_binary_w"), err)
 			}
 
 			res.Updated = true
@@ -1364,28 +538,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 	if len(sourceErrs) > 0 {
 		errSummary = strings.Join(sourceErrs, "; ")
 	}
-	return nil, wrapNetworkError(fmt.Errorf(i18n.T20For(l,
-		"所有下载源均失败 (%v)\n请检查网络连接或手动前往下载: %s/%s/releases/tag/%s",
-		"所有下載來源均失敗 (%v)\n請檢查網路連線或手動前往下載: %s/%s/releases/tag/%s",
-		"all download sources failed (%v)\nCheck network connectivity or download manually: %s/%s/releases/tag/%s",
-		"すべてのダウンロード元が失敗しました (%v)\nネットワークを確認するか手動でダウンロードしてください: %s/%s/releases/tag/%s",
-		"tüm indirme kaynakları başarısız oldu (%v)\nAğ bağlantınızı kontrol edin veya elle indirin: %s/%s/releases/tag/%s",
-		"tất cả nguồn tải đều thất bại (%v)\nHãy kiểm tra kết nối mạng hoặc tải thủ công tại: %s/%s/releases/tag/%s",
-		"모든 다운로드 소스에서 실패했어요 (%v)\n네트워크 연결을 확인하거나 수동으로 다운로드해 주세요: %s/%s/releases/tag/%s",
-		"todas as fontes de download falharam (%v)\nVerifique a conexão ou baixe manualmente: %s/%s/releases/tag/%s",
-		"все источники загрузки недоступны (%v)\nПроверьте сеть или скачайте вручную: %s/%s/releases/tag/%s",
-		"todas las fuentes de descarga fallaron (%v)\nComprueba tu conexión o descarga manualmente: %s/%s/releases/tag/%s",
-		"alle Downloadquellen sind fehlgeschlagen (%v)\nNetzwerkverbindung prüfen oder manuell herunterladen: %s/%s/releases/tag/%s",
-		"toutes les sources de téléchargement ont échoué (%v)\nVérifiez votre connexion réseau ou téléchargez manuellement : %s/%s/releases/tag/%s",
-		"semua sumber unduhan gagal (%v)\nPeriksa koneksi jaringan atau unduh secara manual: %s/%s/releases/tag/%s",
-		"แหล่งดาวน์โหลดทั้งหมดล้มเหลว (%v)\nโปรดตรวจสอบการเชื่อมต่อเครือข่ายหรือดาวน์โหลดด้วยตนเองที่: %s/%s/releases/tag/%s",
-		"tutte le sorgenti di download non sono riuscite (%v)\nVerifica la connessione di rete o scarica manualmente: %s/%s/releases/tag/%s",
-		"wszystkie źródła pobierania zawiodły (%v)\nSprawdź połączenie sieciowe lub pobierz ręcznie: %s/%s/releases/tag/%s",
-		"فشلت جميع مصادر التنزيل (%v)\nتحقق من اتصال الشبكة أو نزّل يدوياً: %s/%s/releases/tag/%s",
-		"усі джерела завантаження не спрацювали (%v)\nПеревірте з'єднання з мережею або завантажте вручну: %s/%s/releases/tag/%s",
-		"כל מקורות ההורדה נכשלו (%v)\nבדקו את חיבור הרשת או הורידו ידנית: %s/%s/releases/tag/%s",
-		"semua sumber muat turun gagal (%v)\nSemak sambungan rangkaian atau muat turun secara manual: %s/%s/releases/tag/%s",
-	), errSummary, o.GitHubBaseURL, o.Repo, url.PathEscape(downloadTag)))
+	return nil, wrapNetworkError(fmt.Errorf(i18n.CatFor(l, "updater.updater.all_download_sources_failed_v_check"), errSummary, o.GitHubBaseURL, o.Repo, url.PathEscape(downloadTag)))
 }
 
 func assetOrSourceFirst(lang, sourceDesc, item string) string {

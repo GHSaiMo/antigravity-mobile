@@ -67,7 +67,7 @@ func (p *Proxy) handleJetboxWriteState(w http.ResponseWriter, r *http.Request, r
 	// Protect against OOM for excessively large state requests by limiting to 5MB
 	bodyBytes, cleanup, err := readBodyToPool(r.Body, 5*1024*1024)
 	if err != nil {
-		http.Error(w, `{"error":"failed to read request body"}`, http.StatusBadRequest)
+		writeAPIError(w, r, http.StatusBadRequest, "read_body_failed", "api.err.read_body_failed")
 		return
 	}
 	defer cleanup()
@@ -171,7 +171,7 @@ func (p *Proxy) handleJetboxWriteState(w http.ResponseWriter, r *http.Request, r
 
 func (p *Proxy) handleArtifactProxy(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "api.err.method_not_allowed")
 		return
 	}
 	cleanPath, ok := validateUpstreamProxySubpath(r.URL, "/static/artifacts/")
@@ -1348,7 +1348,7 @@ func (p *Proxy) handleCascadeTaskStop(w http.ResponseWriter, r *http.Request) {
 // HandleCascadeRevertPreview handles POST /gateway/cascade/revert/preview.
 func (p *Proxy) HandleCascadeRevertPreview(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "api.err.method_not_allowed")
 		return
 	}
 	var req RevertPreviewRequest
@@ -1388,7 +1388,7 @@ func (p *Proxy) HandleCascadeRevertPreview(w http.ResponseWriter, r *http.Reques
 // HandleCascadeRevertExecute handles POST /gateway/cascade/revert/execute.
 func (p *Proxy) HandleCascadeRevertExecute(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "api.err.method_not_allowed")
 		return
 	}
 	var req RevertExecuteRequest

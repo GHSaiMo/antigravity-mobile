@@ -327,38 +327,17 @@ func collectInstance(profile, active string, deps instancesDeps) cliInstance {
 }
 
 func printInstancesHelp(w io.Writer) {
-	_, _ = fmt.Fprint(w, i18n.T20(
-		"用法: mgy instances [--json]\n\n列出本机所有 Multigravity 实例（默认实例、~/.multigravity/profiles 与 ParaGravity 分身），显示各自网关端口、运行状态与绑定的 Antigravity 数据目录。只读本地文件，不联网，不读取令牌。\n",
-		"用法: mgy instances [--json]\n\n列出本機所有 Multigravity 實例（預設實例、~/.multigravity/profiles 與 ParaGravity 分身），顯示各自閘道連接埠、執行狀態與綁定的 Antigravity 資料目錄。僅讀取本機檔案，不連網，不讀取權杖。\n",
-		"Usage: mgy instances [--json]\n\nList every local Multigravity instance (default, ~/.multigravity/profiles, and ParaGravity profiles) with its gateway port, running state, and bound Antigravity data directory. Reads local files only: no network, no tokens.\n",
-		"使い方: mgy instances [--json]\n\nこのマシンの Multigravity インスタンス（既定、~/.multigravity/profiles、ParaGravity プロファイル）を一覧表示し、ゲートウェイのポート、稼働状態、紐づく Antigravity データディレクトリを示します。ローカルファイルのみを読み取り、通信やトークンの読み取りは行いません。\n",
-		"Kullanım: mgy instances [--json]\n\nYerel tüm Multigravity örneklerini (varsayılan, ~/.multigravity/profiles ve ParaGravity profilleri) ağ geçidi portu, çalışma durumu ve bağlı Antigravity veri dizini ile listeler. Yalnızca yerel dosyaları okur; ağ veya token kullanılmaz.\n",
-		"Cách dùng: mgy instances [--json]\n\nLiệt kê mọi phiên bản Multigravity trên máy (mặc định, ~/.multigravity/profiles và hồ sơ ParaGravity) cùng cổng gateway, trạng thái chạy và thư mục dữ liệu Antigravity được gắn. Chỉ đọc tệp cục bộ, không dùng mạng, không đọc token.\n",
-		"사용법: mgy instances [--json]\n\n이 기기의 모든 Multigravity 인스턴스(기본, ~/.multigravity/profiles, ParaGravity 프로필)를 게이트웨이 포트, 실행 상태, 연결된 Antigravity 데이터 디렉터리와 함께 표시합니다. 로컬 파일만 읽으며 네트워크나 토큰은 사용하지 않습니다.\n",
-		"Uso: mgy instances [--json]\n\nLista todas as instâncias locais do Multigravity (padrão, ~/.multigravity/profiles e perfis ParaGravity) com porta do gateway, estado e diretório de dados do Antigravity vinculado. Lê apenas arquivos locais, sem rede e sem tokens.\n",
-		"Использование: mgy instances [--json]\n\nПоказывает все локальные экземпляры Multigravity (по умолчанию, ~/.multigravity/profiles и профили ParaGravity): порт шлюза, состояние и привязанный каталог данных Antigravity. Читает только локальные файлы, без сети и токенов.\n",
-		"Uso: mgy instances [--json]\n\nLista todas las instancias locales de Multigravity (predeterminada, ~/.multigravity/profiles y perfiles de ParaGravity) con el puerto del gateway, su estado y el directorio de datos de Antigravity vinculado. Solo lee archivos locales, sin red ni tokens.\n",
-		"Verwendung: mgy instances [--json]\n\nListet alle lokalen Multigravity-Instanzen (Standard, ~/.multigravity/profiles und ParaGravity-Profile) mit Gateway-Port, Status und zugeordnetem Antigravity-Datenordner auf. Liest nur lokale Dateien, ohne Netzwerk und ohne Tokens.\n",
-		"Utilisation : mgy instances [--json]\n\nListe toutes les instances Multigravity locales (par défaut, ~/.multigravity/profiles et profils ParaGravity) avec le port de la passerelle, leur état et le dossier de données Antigravity associé. Lit uniquement des fichiers locaux, sans réseau ni jetons.\n",
-		"Penggunaan: mgy instances [--json]\n\nMenampilkan semua instans Multigravity lokal (default, ~/.multigravity/profiles, dan profil ParaGravity) beserta port gateway, status, dan direktori data Antigravity yang terhubung. Hanya membaca file lokal, tanpa jaringan dan token.\n",
-		"การใช้งาน: mgy instances [--json]\n\nแสดงอินสแตนซ์ Multigravity ทั้งหมดบนเครื่อง (ค่าเริ่มต้น, ~/.multigravity/profiles และโปรไฟล์ ParaGravity) พร้อมพอร์ตเกตเวย์ สถานะ และโฟลเดอร์ข้อมูล Antigravity ที่ผูกไว้ อ่านเฉพาะไฟล์ในเครื่อง ไม่ใช้เครือข่ายหรือโทเค็น\n",
-		"Uso: mgy instances [--json]\n\nElenca tutte le istanze locali di Multigravity (predefinita, ~/.multigravity/profiles e profili ParaGravity) con porta del gateway, stato di esecuzione e directory dati Antigravity associata. Legge solo file locali: nessuna rete, nessun Token.\n",
-		"Użycie: mgy instances [--json]\n\nWyświetla wszystkie lokalne instancje Multigravity (domyślną, ~/.multigravity/profiles oraz profile ParaGravity) wraz z portem bramy, stanem działania i przypisanym katalogiem danych Antigravity. Odczytuje tylko pliki lokalne: bez sieci i bez Tokenów.\n",
-		"الاستخدام: mgy instances [--json]\n\nعرض جميع نسخ Multigravity المحلية (الافتراضية و~/.multigravity/profiles وملفات ParaGravity) مع منفذ البوابة وحالة التشغيل ومجلد بيانات Antigravity المرتبط. يقرأ الملفات المحلية فقط: بلا شبكة وبلا Token.\n",
-		"Використання: mgy instances [--json]\n\nПоказує всі локальні екземпляри Multigravity (типовий, ~/.multigravity/profiles і профілі ParaGravity) з портом шлюзу, станом роботи та прив'язаним каталогом даних Antigravity. Читає лише локальні файли: без мережі та без токенів.\n",
-		"שימוש: mgy instances [--json]\n\nמציג את כל מופעי Multigravity המקומיים (ברירת מחדל, ~/.multigravity/profiles ופרופילי ParaGravity) עם פורט השער, מצב ההפעלה ותיקיית הנתונים המקושרת של Antigravity. קורא קבצים מקומיים בלבד: ללא רשת וללא טוקנים.\n",
-		"Penggunaan: mgy instances [--json]\n\nMenyenaraikan semua tika Multigravity tempatan (lalai, ~/.multigravity/profiles dan profil ParaGravity) berserta port get laluan, status berjalan dan direktori data Antigravity yang dipautkan. Hanya membaca fail tempatan: tiada rangkaian, tiada token.\n",
-	))
+	_, _ = fmt.Fprint(w, i18n.Cat("gateway.instances_cli.usage_mgy_instances_json_list_every"))
 }
 
 func instancesStateLabel(state string) string {
 	switch state {
 	case "running":
-		return i18n.T20("🟢 运行中", "🟢 執行中", "🟢 running", "🟢 稼働中", "🟢 çalışıyor", "🟢 đang chạy", "🟢 실행 중", "🟢 em execução", "🟢 работает", "🟢 activo", "🟢 läuft", "🟢 actif", "🟢 berjalan", "🟢 กำลังทำงาน", "🟢 in esecuzione", "🟢 działa", "🟢 قيد التشغيل", "🟢 працює", "🟢 פועל", "🟢 berjalan")
+		return i18n.Cat("gateway.instances_cli.running")
 	case "unresolved":
-		return i18n.T20("🟡 未绑定", "🟡 未綁定", "🟡 unbound", "🟡 未設定", "🟡 bağlı değil", "🟡 chưa gắn", "🟡 미연결", "🟡 não vinculado", "🟡 не привязан", "🟡 sin vincular", "🟡 nicht gebunden", "🟡 non lié", "🟡 belum terhubung", "🟡 ยังไม่ผูก", "🟡 non associato", "🟡 nieprzypisany", "🟡 غير مرتبط", "🟡 не прив'язано", "🟡 לא מקושר", "🟡 tidak dipautkan")
+		return i18n.Cat("gateway.instances_cli.unbound")
 	default:
-		return i18n.T20("⚪ 未运行", "⚪ 未執行", "⚪ stopped", "⚪ 停止中", "⚪ durdu", "⚪ đã dừng", "⚪ 중지됨", "⚪ parado", "⚪ остановлен", "⚪ detenido", "⚪ gestoppt", "⚪ arrêté", "⚪ berhenti", "⚪ หยุดอยู่", "⚪ fermo", "⚪ zatrzymany", "⚪ متوقف", "⚪ зупинено", "⚪ נעצר", "⚪ dihentikan")
+		return i18n.Cat("gateway.instances_cli.stopped")
 	}
 }
 
@@ -378,28 +357,7 @@ func instancesPortText(g cliInstanceGateway) string {
 
 func printInstancesHuman(w io.Writer, d cliInstancesData) {
 	_, _ = fmt.Fprintln(w)
-	_, _ = fmt.Fprintln(w, i18n.T20(
-		"🧭 Multigravity (mgy) 本机实例",
-		"🧭 Multigravity (mgy) 本機實例",
-		"🧭 Multigravity (mgy) Local Instances",
-		"🧭 Multigravity (mgy) ローカルインスタンス",
-		"🧭 Multigravity (mgy) Yerel Örnekler",
-		"🧭 Phiên bản Multigravity (mgy) trên máy",
-		"🧭 Multigravity (mgy) 로컬 인스턴스",
-		"🧭 Instâncias locais do Multigravity (mgy)",
-		"🧭 Локальные экземпляры Multigravity (mgy)",
-		"🧭 Instancias locales de Multigravity (mgy)",
-		"🧭 Lokale Multigravity (mgy)-Instanzen",
-		"🧭 Instances locales Multigravity (mgy)",
-		"🧭 Instans lokal Multigravity (mgy)",
-		"🧭 อินสแตนซ์ Multigravity (mgy) บนเครื่อง",
-		"🧭 Istanze locali Multigravity (mgy)",
-		"🧭 Lokalne instancje Multigravity (mgy)",
-		"🧭 نسخ Multigravity (mgy) المحلية",
-		"🧭 Локальні екземпляри Multigravity (mgy)",
-		"🧭 מופעי Multigravity (mgy) מקומיים",
-		"🧭 Tika Tempatan Multigravity (mgy)",
-	))
+	_, _ = fmt.Fprintln(w, i18n.Cat("gateway.instances_cli.multigravity_mgy_local_instances"))
 	_, _ = fmt.Fprintln(w, "--------------------------------------------------")
 	for _, inst := range d.Instances {
 		marker := " "

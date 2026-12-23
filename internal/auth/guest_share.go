@@ -10,10 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
-	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -918,124 +915,27 @@ func (s *GuestShareStore) DrainForShutdown() []*GuestShare {
 	return active
 }
 
-func parseAuthAcceptLanguage(header string) string {
-	header = strings.TrimSpace(header)
-	if header == "" {
-		return ""
-	}
-	type candidate struct {
-		tag string
-		q   float64
-		idx int
-	}
-	var cands []candidate
-	for idx, rawPart := range strings.Split(header, ",") {
-		part := strings.TrimSpace(rawPart)
-		if part == "" {
-			continue
-		}
-		segs := strings.Split(part, ";")
-		rawTag := strings.TrimSpace(segs[0])
-		if rawTag == "" || rawTag == "*" {
-			continue
-		}
-		tag := i18n.CleanLocaleTag(rawTag)
-		if tag == "" {
-			continue
-		}
-		q := 1.0
-		invalidQ := false
-		for _, param := range segs[1:] {
-			param = strings.TrimSpace(param)
-			if strings.HasPrefix(strings.ToLower(param), "q=") {
-				if parsed, err := strconv.ParseFloat(strings.TrimSpace(param[2:]), 64); err == nil && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) && parsed >= 0 && parsed <= 1 {
-					q = parsed
-				} else {
-					invalidQ = true
-				}
-			}
-		}
-		if invalidQ || q <= 0 {
-			continue
-		}
-		cands = append(cands, candidate{tag: tag, q: q, idx: idx})
-	}
-	if len(cands) == 0 {
-		return ""
-	}
-	sort.SliceStable(cands, func(i, j int) bool {
-		if cands[i].q != cands[j].q {
-			return cands[i].q > cands[j].q
-		}
-		return cands[i].idx < cands[j].idx
-	})
-	if norm := i18n.NormalizeLang(cands[0].tag); norm != "" {
-		return norm
-	}
-	return i18n.LangEn
-}
-
 func resolveAuthRequestLang(r *http.Request) string {
 	if r == nil {
 		return i18n.GetLang()
 	}
-	if r.URL != nil {
-		if q := strings.TrimSpace(r.URL.Query().Get("lang")); q != "" {
-			if !strings.EqualFold(q, "auto") && !strings.EqualFold(q, "system") {
-				if norm := i18n.NormalizeLang(q); norm != "" {
-					return norm
-				}
-				return i18n.LangEn
-			}
-			if al := parseAuthAcceptLanguage(r.Header.Get("Accept-Language")); al != "" {
-				return al
-			}
-			return i18n.GetLang()
-		}
-	}
-	if hdr := strings.TrimSpace(r.Header.Get("X-Mgy-Lang")); hdr != "" && !strings.EqualFold(hdr, "auto") && !strings.EqualFold(hdr, "system") {
-		if norm := i18n.NormalizeLang(hdr); norm != "" {
-			return norm
-		}
-		return i18n.LangEn
-	}
+	cookieVal := ""
 	if c, err := r.Cookie("mgy_lang"); err == nil && c != nil {
-		v := strings.TrimSpace(c.Value)
-		if v != "" && !strings.EqualFold(v, "auto") && !strings.EqualFold(v, "system") {
-			if norm := i18n.NormalizeLang(v); norm != "" {
-				return norm
-			}
-			return i18n.LangEn
-		}
+		cookieVal = c.Value
 	}
-	if al := parseAuthAcceptLanguage(r.Header.Get("Accept-Language")); al != "" {
-		return al
+	queryLang := ""
+	if r.URL != nil {
+		queryLang = r.URL.Query().Get("lang")
 	}
-	return i18n.GetLang()
+	return i18n.ResolveHTTPLang(
+		r.Header.Get("X-Mgy-Lang"),
+		queryLang,
+		cookieVal,
+		r.Header.Get("Accept-Language"),
+	)
 }
 
 // GuestShareExpiredMessage returns the 20-language user-facing message for share_expired responses.
 func GuestShareExpiredMessage(lang string) string {
-	return i18n.T20For(lang,
-		"分享已到期暂停，请提醒机主在 Multigravity 中点击「一键延续」。",
-		"分享已到期暫停，請提醒機主在 Multigravity 中點擊「一鍵延續」。",
-		"Share paused after timeout; ask the host to tap Renew in Multigravity.",
-		"有効期限により共有を一時停止しました。ホストに Multigravity で「延長」をタップしてもらってください。",
-		"Süre dolduğu için paylaşım duraklatıldı; ev sahibinden Multigravity içinde Yenile'ye dokunmasını isteyin.",
-		"Liên kết chia sẻ đã tạm dừng do hết hạn; hãy nhắc chủ máy nhấn Gia hạn trong Multigravity.",
-		"공유 시간이 만료되어 일시 중지되었습니다. 호스트에게 Multigravity에서 연장을 눌러 달라고 요청하세요.",
-		"Compartilhamento pausado após o tempo limite; peça ao anfitrião para tocar em Renovar no Multigravity.",
-		"Доступ приостановлен по истечении времени; попросите владельца нажать «Продлить» в Multigravity.",
-		"Compartición pausada por tiempo agotado; pide al anfitrión que toque Renovar en Multigravity.",
-		"Freigabe nach Zeitablauf pausiert; bitte den Host, in Multigravity auf „Verlängern“ zu tippen.",
-		"Partage mis en pause après expiration ; demandez à l'hôte d'appuyer sur Prolonger dans Multigravity.",
-		"Berbagi dijeda karena waktu habis; minta host mengetuk Perpanjang di Multigravity.",
-		"หยุดการแชร์ชั่วคราวเนื่องจากหมดเวลา โปรดขอให้เจ้าของเครื่องแตะต่ออายุใน Multigravity",
-		"Condivisione in pausa per scadenza; chiedi all'host di toccare Rinnova in Multigravity.",
-		"Udostępnianie wstrzymane po upływie czasu; poproś gospodarza o kliknięcie Odnów w Multigravity.",
-		"توقفت المشاركة مؤقتًا بعد انتهاء المهلة؛ اطلب من المضيف النقر على «تمديد» في Multigravity.",
-		"Спільний доступ призупинено після завершення часу; попросіть власника натиснути «Продовжити» в Multigravity.",
-		"השיתוף הושהה לאחר תום הזמן; יש לבקש מהמארח להקיש על חידוש ב-Multigravity.",
-		"Perkongsian dijeda selepas tamat tempoh; minta hos mengetik Perbaharui dalam Multigravity.",
-	)
+	return i18n.CatFor(lang, "auth.guest_share.share_paused_after_timeout_ask_the_h")
 }

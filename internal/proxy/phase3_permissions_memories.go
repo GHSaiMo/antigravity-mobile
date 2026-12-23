@@ -845,7 +845,7 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 		Preset    string `json:"preset"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
-		writeRPCError(w, http.StatusBadRequest, i18n.T20For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง", "Corpo della richiesta non valido", "Nieprawidłowa treść żądania", "نص الطلب غير صالح", "Неприпустиме тіло запиту", "גוף בקשה לא תקין", "Isi permintaan tidak sah"))
+		writeRPCError(w, http.StatusBadRequest, i18n.CatFor(uiLang, "proxy.gateway_self_update.invalid_request_body"))
 		return
 	}
 
@@ -861,30 +861,7 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 	}
 	normMode, isInherit, ok := parseCascadePermissionMode(rawTarget)
 	if !ok {
-		writeRPCError(w, http.StatusBadRequest, i18n.Sprintf20For(
-			uiLang,
-			"无效的权限模式: %s",
-			"無效的權限模式: %s",
-			"Invalid permission mode: %s",
-			"無効な権限モード: %s",
-			"Geçersiz izin modu: %s",
-			"Chế độ quyền không hợp lệ: %s",
-			"유효하지 않은 권한 모드: %s",
-			"Modo de permissão inválido: %s",
-			"Недопустимый режим разрешений: %s",
-			"Modo de permisos no válido: %s",
-			"Ungültiger Berechtigungsmodus: %s",
-			"Mode d'autorisation invalide : %s",
-			"Mode izin tidak valid: %s",
-			"โหมดสิทธิ์ไม่ถูกต้อง: %s",
-			"Modalità permessi non valida: %s",
-			"Nieprawidłowy tryb uprawnień: %s",
-			"وضع أذونات غير صالح: %s",
-			"Неприпустимий режим дозволів: %s",
-			"מצב הרשאות לא תקין: %s",
-			"Mod kebenaran tidak sah: %s",
-			rawTarget,
-		))
+		writeRPCError(w, http.StatusBadRequest, i18n.CatKVFor(uiLang, "proxy.phase3_permissions_memories.invalid_permission_mode_p1", "p1", rawTarget))
 		return
 	}
 
@@ -895,26 +872,7 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 
 	port, _ := p.ActiveUpstream()
 	if port <= 0 {
-		writeRPCError(w, http.StatusServiceUnavailable, i18n.T20For(
-			uiLang,
-			"电脑端 Antigravity 未连接，无法同步单会话权限",
-			"電腦端 Antigravity 未連線，無法同步單對話權限",
-			"Desktop Antigravity is offline; cannot sync per-conversation permissions",
-			"デスクトップの Antigravity が未接続のため、会話ごとの権限を同期できません",
-			"Masaüstü Antigravity çevrimdışı; sohbet başına izinler senkronize edilemiyor",
-			"Antigravity trên máy tính đang ngoại tuyến; không thể đồng bộ quyền theo cuộc trò chuyện",
-			"데스크톱 Antigravity가 오프라인이어서 대화별 권한을 동기화할 수 없습니다",
-			"Antigravity desktop offline; não é possível sincronizar permissões por conversa",
-			"Настольный Antigravity не в сети; невозможно синхронизировать разрешения для отдельного чата",
-			"Antigravity de escritorio está sin conexión; no se pueden sincronizar los permisos por conversación",
-			"Desktop-Antigravity ist offline; Berechtigungen pro Unterhaltung können nicht synchronisiert werden",
-			"Antigravity Desktop est hors ligne ; impossible de synchroniser les autorisations par conversation",
-			"Antigravity Desktop sedang offline; tidak dapat menyinkronkan izin per percakapan",
-			"Antigravity บนเดสก์ท็อปออฟไลน์อยู่ ไม่สามารถซิงค์สิทธิ์รายบทสนทนาได้",
-			"Antigravity Desktop è offline; impossibile sincronizzare i permessi per singola conversazione",
-			"Antigravity Desktop jest offline; nie można zsynchronizować uprawnień dla rozmowy",
-			"تطبيق سطح المكتب Antigravity غير متصل؛ تعذّرت مزامنة أذونات المحادثة", "Настільний Antigravity не в мережі; неможливо синхронізувати дозволи розмови", "Antigravity במחשב אינו מקוון; לא ניתן לסנכרן הרשאות לפי שיחה", "Antigravity Desktop berada di luar talian; tidak dapat menyegerakkan kebenaran setiap perbualan",
-		))
+		writeRPCError(w, http.StatusServiceUnavailable, i18n.CatFor(uiLang, "proxy.phase3_permissions_memories.desktop_antigravity_is_offline_canno"))
 		return
 	}
 
@@ -969,29 +927,7 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 		slog.Warn("[Permissions] Upstream UpdateConversationAnnotations rejected",
 			"cascadeId", shortCascadeID(cid), "mode", normMode, "isCLI", p.IsCLIUpstream(), "status", status, "detail", detail)
 		if isConversationScopedPermissionsDisabledError(rawBody, detail) {
-			writeRPCError(w, http.StatusNotImplemented, i18n.T20For(
-				uiLang,
-				"当前 Antigravity 后端未启用单会话权限，请在全局设置中切换权限模式",
-				"目前 Antigravity 後端未啟用單對話權限，請在全域設定中切換權限模式",
-				"Per-conversation permissions are not enabled on this Antigravity backend; change the global permission mode in Settings instead",
-				"この Antigravity バックエンドでは会話ごとの権限が有効になっていません。設定からグローバル権限モードを切り替えてください",
-				"Bu Antigravity arka ucunda sohbet başına izinler etkin değil; bunun yerine Ayarlar'dan genel izin modunu değiştirin",
-				"Backend Antigravity này chưa bật quyền theo từng cuộc trò chuyện; hãy đổi chế độ quyền chung trong Cài đặt",
-				"이 Antigravity 백엔드에서는 대화별 권한이 활성화되어 있지 않습니다. 설정에서 전역 권한 모드를 변경하세요",
-				"As permissões por conversa não estão habilitadas neste backend do Antigravity; altere o modo de permissão global em Configurações",
-				"Разрешения для отдельных чатов не включены в этом бэкенде Antigravity; измените глобальный режим разрешений в настройках",
-				"Los permisos por conversación no están habilitados en este backend de Antigravity; cambia el modo de permisos global en Ajustes",
-				"Berechtigungen pro Unterhaltung sind auf diesem Antigravity-Backend nicht aktiviert; ändere stattdessen den globalen Berechtigungsmodus in den Einstellungen",
-				"Les autorisations par conversation ne sont pas activées sur ce backend Antigravity ; modifiez le mode d'autorisation global dans les paramètres",
-				"Izin per percakapan tidak diaktifkan pada backend Antigravity ini; ubah mode izin global di Pengaturan",
-				"แบ็กเอนด์ Antigravity นี้ไม่ได้เปิดใช้งานสิทธิ์รายบทสนทนา โปรดเปลี่ยนโหมดสิทธิ์ส่วนกลางในการตั้งค่าแทน",
-				"I permessi per singola conversazione non sono abilitati su questo backend Antigravity; modifica la modalità permessi globale nelle Impostazioni",
-				"Uprawnienia dla pojedynczej rozmowy nie są włączone w tym backendzie Antigravity; zmień globalny tryb uprawnień w Ustawieniach",
-				"الأذونات الخاصة بكل محادثة غير مفعّلة في خادم Antigravity هذا؛ غيّر وضع الأذونات العام من الإعدادات",
-				"Дозволи для окремих розмов не ввімкнено на цьому бекенді Antigravity; змініть глобальний режим дозволів у налаштуваннях",
-				"הרשאות לפי שיחה אינן מופעלות בשרת Antigravity זה; שנה את מצב ההרשאות הכללי בהגדרות",
-				"Kebenaran setiap perbualan tidak didayakan pada bahagian belakang Antigravity ini; tukar mod kebenaran global dalam Tetapan",
-			))
+			writeRPCError(w, http.StatusNotImplemented, i18n.CatFor(uiLang, "proxy.phase3_permissions_memories.per_conversation_permissions_are_not"))
 			return
 		}
 		writeRPCError(w, status, detail)

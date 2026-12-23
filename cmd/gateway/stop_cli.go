@@ -952,78 +952,13 @@ func emitStopSuccess(opts globalCLIOptions, deps stopDeps, data cliStopData) int
 	}
 	addr := net.JoinHostPort(strings.Trim(strings.TrimSpace(data.Listen.Host), "[]"), strconv.Itoa(data.Listen.Port))
 	if data.AlreadyStopped {
-		_, _ = fmt.Fprint(deps.stdout, i18n.Sprintf20(
-			"ℹ️  本地网关当前未运行 (%s)。\n",
-			"ℹ️  本機閘道目前未執行 (%s)。\n",
-			"ℹ️  Local gateway is not running (%s).\n",
-			"ℹ️  ローカルゲートウェイは現在停止しています (%s)。\n",
-			"ℹ️  Yerel ağ geçidi şu anda çalışmıyor (%s).\n",
-			"ℹ️  Gateway cục bộ hiện không chạy (%s).\n",
-			"ℹ️  로컬 게이트웨이가 현재 실행 중이 아닙니다 (%s).\n",
-			"ℹ️  O gateway local não está em execução (%s).\n",
-			"ℹ️  Локальный шлюз сейчас не запущен (%s).\n",
-			"ℹ️  El gateway local no está en ejecución (%s).\n",
-			"ℹ️  Lokales Gateway läuft derzeit nicht (%s).\n",
-			"ℹ️  La passerelle locale n'est pas en cours d'exécution (%s).\n",
-			"ℹ️  Gateway lokal saat ini tidak berjalan (%s).\n",
-			"ℹ️  เกตเวย์บนเครื่องไม่ได้กำลังทำงานอยู่ (%s)\n",
-			"ℹ️  Il gateway locale non è in esecuzione (%s).\n",
-			"ℹ️  Lokalna brama nie jest uruchomiona (%s).\n",
-			"ℹ️  البوابة المحلية غير قيد التشغيل (%s).\n",
-			"ℹ️  Локальний шлюз зараз не запущено (%s).\n",
-			"ℹ️  השער המקומי אינו פועל כרגע (%s).\n",
-			"ℹ️  Get laluan tempatan tidak sedang berjalan (%s).\n",
-			addr,
-		))
+		_, _ = fmt.Fprint(deps.stdout, i18n.CatKV("gateway.stop_cli.local_gateway_is_not_running_p1", "p1", addr))
 		return 0
 	}
-	_, _ = fmt.Fprint(deps.stdout, i18n.Sprintf20(
-		"✅ 已优雅停止本地网关 (%s)。\n",
-		"✅ 已優雅停止本機閘道 (%s)。\n",
-		"✅ Stopped local gateway gracefully (%s).\n",
-		"✅ ローカルゲートウェイを正常に停止しました (%s)。\n",
-		"✅ Yerel ağ geçidi güvenli şekilde durduruldu (%s).\n",
-		"✅ Đã dừng gateway cục bộ an toàn (%s).\n",
-		"✅ 로컬 게이트웨이를 안전하게 중지했습니다 (%s).\n",
-		"✅ Gateway local parado com segurança (%s).\n",
-		"✅ Локальный шлюз корректно остановлен (%s).\n",
-		"✅ Gateway local detenido correctamente (%s).\n",
-		"✅ Lokales Gateway sauber gestoppt (%s).\n",
-		"✅ Passerelle locale arrêtée proprement (%s).\n",
-		"✅ Gateway lokal berhasil dihentikan dengan aman (%s).\n",
-		"✅ หยุดเกตเวย์บนเครื่องอย่างปลอดภัยแล้ว (%s)\n",
-		"✅ Gateway locale arrestato correttamente (%s).\n",
-		"✅ Lokalna brama została bezpiecznie zatrzymana (%s).\n",
-		"✅ تم إيقاف البوابة المحلية بأمان (%s).\n",
-		"✅ Локальний шлюз коректно зупинено (%s).\n",
-		"✅ השער המקומי נעצר בצורה מסודרת (%s).\n",
-		"✅ Get laluan tempatan berjaya dihentikan dengan teratur (%s).\n",
-		addr,
-	))
+	_, _ = fmt.Fprint(deps.stdout, i18n.CatKV("gateway.stop_cli.stopped_local_gateway_gracefully_p1", "p1", addr))
 	return 0
 }
 
 func printStopHelp(w io.Writer) {
-	_, _ = fmt.Fprint(w, i18n.T20(
-		"用法: mgy stop [--port <端口>] [--timeout <秒>] [--no-service] [--data-dir <目录>] [--json]\n\n通过本机安全控制通道优雅停止运行中的 Multigravity 网关，并在托管于系统后台服务时同步停止服务防止自动拉起。\n",
-		"用法: mgy stop [--port <連接埠>] [--timeout <秒>] [--no-service] [--data-dir <目錄>] [--json]\n\n透過本機安全控制通道優雅停止執行中的 Multigravity 閘道，並在託管於系統背景服務時同步停止服務防止自動拉起。\n",
-		"Usage: mgy stop [--port <port>] [--timeout <seconds>] [--no-service] [--data-dir <dir>] [--json]\n\nGracefully stop the running local Multigravity gateway via the authenticated loopback control channel, stopping any matching OS background service to prevent auto-respawn.\n",
-		"使い方: mgy stop [--port <ポート>] [--timeout <秒>] [--no-service] [--data-dir <ディレクトリ>] [--json]\n\n認証済みローカル制御チャネルで稼働中の Multigravity ゲートウェイを安全に停止し、自動再起動を防ぐため該当 OS バックグラウンドサービスも停止します。\n",
-		"Kullanım: mgy stop [--port <port>] [--timeout <saniye>] [--no-service] [--data-dir <dizin>] [--json]\n\nÇalışan yerel Multigravity ağ geçidini güvenli yerel kontrol kanalıyla durdurur ve otomatik yeniden başlamayı önlemek için eşleşen OS arka plan servisini de durdurur.\n",
-		"Cách dùng: mgy stop [--port <cổng>] [--timeout <giây>] [--no-service] [--data-dir <thư mục>] [--json]\n\nDừng an toàn gateway Multigravity đang chạy qua kênh điều khiển cục bộ có xác thực và dừng dịch vụ nền tương ứng để tránh tự khởi động lại.\n",
-		"사용법: mgy stop [--port <포트>] [--timeout <초>] [--no-service] [--data-dir <디렉터리>] [--json]\n\n인증된 로컬 제어 채널을 통해 실행 중인 Multigravity 게이트웨이를 안전하게 중지하고 자동 재시작 방지를 위해 일치하는 OS 백그라운드 서비스도 중지합니다.\n",
-		"Uso: mgy stop [--port <porta>] [--timeout <segundos>] [--no-service] [--data-dir <dir>] [--json]\n\nPara com segurança o gateway Multigravity local via canal de controle autenticado, interrompendo também o serviço correspondente em segundo plano para evitar reinício automático.\n",
-		"Использование: mgy stop [--port <порт>] [--timeout <сек>] [--no-service] [--data-dir <каталог>] [--json]\n\nКорректно останавливает локальный шлюз Multigravity через защищённый локальный канал управления и останавливает соответствующую фоновую службу ОС для предотвращения автоперезапуска.\n",
-		"Uso: mgy stop [--port <puerto>] [--timeout <segundos>] [--no-service] [--data-dir <dir>] [--json]\n\nDetiene de forma segura el gateway local de Multigravity mediante el canal de control local autenticado y detiene el servicio correspondiente en segundo plano para evitar reinicios automáticos.\n",
-		"Verwendung: mgy stop [--port <Port>] [--timeout <Sekunden>] [--no-service] [--data-dir <Verzeichnis>] [--json]\n\nStoppt das laufende lokale Multigravity-Gateway sauber über den authentifizierten Loopback-Steuerkanal und beendet ggf. den zugehörigen OS-Hintergrunddienst gegen automatischen Neustart.\n",
-		"Utilisation : mgy stop [--port <port>] [--timeout <secondes>] [--no-service] [--data-dir <dossier>] [--json]\n\nArrête proprement la passerelle Multigravity locale via le canal de contrôle local authentifié et stoppe le service système correspondant pour éviter tout redémarrage automatique.\n",
-		"Penggunaan: mgy stop [--port <port>] [--timeout <detik>] [--no-service] [--data-dir <dir>] [--json]\n\nMenghentikan gateway Multigravity lokal secara aman melalui kanal kontrol lokal terautentikasi dan menghentikan layanan latar belakang OS yang cocok agar tidak menyala otomatis.\n",
-		"การใช้งาน: mgy stop [--port <พอร์ต>] [--timeout <วินาที>] [--no-service] [--data-dir <โฟลเดอร์>] [--json]\n\nหยุดเกตเวย์ Multigravity ที่กำลังทำงานอยู่อย่างปลอดภัยผ่านช่องควบคุมบนเครื่องที่ยืนยันตัวตนแล้ว และหยุดบริการพื้นหลังของ OS ที่ตรงกันเพื่อป้องกันการเริ่มใหม่อัตโนมัติ\n",
-		"Uso: mgy stop [--port <porta>] [--timeout <secondi>] [--no-service] [--data-dir <dir>] [--json]\n\nArresta correttamente il gateway locale Multigravity tramite il canale di controllo loopback autenticato, arrestando anche il relativo servizio di sistema in background per evitare il riavvio automatico.\n",
-		"Użycie: mgy stop [--port <port>] [--timeout <sekundy>] [--no-service] [--data-dir <katalog>] [--json]\n\nBezpiecznie zatrzymuje działającą lokalną bramę Multigravity przez uwierzytelniony lokalny kanał sterowania oraz zatrzymuje powiązaną usługę w tle systemu, aby zapobiec automatycznemu ponownemu uruchomieniu.\n",
-		"الاستخدام: mgy stop [--port <port>] [--timeout <seconds>] [--no-service] [--data-dir <dir>] [--json]\n\nإيقاف بوابة Multigravity المحلية قيد التشغيل بأمان عبر قناة التحكم المحلية المصادَق عليها، مع إيقاف أي خدمة خلفية مطابقة في النظام لمنع إعادة التشغيل التلقائي.\n",
-		"Використання: mgy stop [--port <порт>] [--timeout <сек>] [--no-service] [--data-dir <каталог>] [--json]\n\nКоректно зупиняє запущений локальний шлюз Multigravity через автентифікований локальний канал керування та зупиняє відповідну фонову службу ОС, щоб запобігти автоматичному перезапуску.\n",
-		"שימוש: mgy stop [--port <פורט>] [--timeout <שניות>] [--no-service] [--data-dir <תיקייה>] [--json]\n\nעוצר בצורה מסודרת את שער Multigravity המקומי הפועל דרך ערוץ הבקרה המקומי המאומת, ועוצר גם את שירות הרקע התואם של מערכת ההפעלה כדי למנוע הפעלה מחדש אוטומטית.\n",
-		"Penggunaan: mgy stop [--port <port>] [--timeout <saat>] [--no-service] [--data-dir <dir>] [--json]\n\nMenghentikan get laluan Multigravity tempatan yang sedang berjalan secara teratur melalui saluran kawalan gelung balik yang disahkan, sambil menghentikan perkhidmatan latar belakang OS yang sepadan untuk mengelakkan mula semula automatik.\n",
-	))
+	_, _ = fmt.Fprint(w, i18n.Cat("gateway.stop_cli.usage_mgy_stop_port_port_timeout_sec"))
 }

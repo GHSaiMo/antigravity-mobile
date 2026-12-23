@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/procutil"
 	"antigravity-mobile/internal/relay"
 	"antigravity-mobile/internal/securefile"
@@ -591,7 +592,7 @@ func FindCloudflaredBinary() string {
 		if isValidCloudflared(bin) {
 			return bin
 		}
-		slog.Warn(fmt.Sprintf("⚠️  系统路径中的 cloudflared 损坏或无效 (%s)，将尝试使用本地专用版本...", bin))
+		slog.Warn(i18n.SanitizeCLI(i18n.CatKV("cli.tunnel.cf_corrupt_path", "path", bin)))
 	}
 	binDir := filepath.Join(config.GetDataDir(), "bin")
 	binName := "cloudflared"
@@ -621,7 +622,7 @@ func EnsureCloudflaredBinary(ctx context.Context) (string, error) {
 
 	// 3. Needs download
 	_ = os.MkdirAll(binDir, 0755)
-	slog.Info("⏬ 正在拉取 Cloudflare 穿透引擎二进制文件 (~65MB)...")
+	slog.Info(i18n.SanitizeCLI(i18n.Cat("cli.tunnel.cf_downloading")))
 
 	downloadURLs := getCloudflaredDownloadURLs()
 	if len(downloadURLs) == 0 {
@@ -632,10 +633,10 @@ func EnsureCloudflaredBinary(ctx context.Context) (string, error) {
 	for _, rawURL := range downloadURLs {
 		downloadErr = downloadAndInstallBinary(ctx, rawURL, targetPath)
 		if downloadErr == nil {
-			slog.Info(fmt.Sprintf("✅ Cloudflare 穿透引擎安装成功: %s", targetPath))
+			slog.Info(i18n.SanitizeCLI(i18n.CatKV("cli.tunnel.cf_installed", "path", targetPath)))
 			return targetPath, nil
 		}
-		slog.Warn(fmt.Sprintf("⚠️  下载源 %s 失败: %v, 尝试备用源...", rawURL, downloadErr))
+		slog.Warn(i18n.SanitizeCLI(i18n.CatKV("cli.tunnel.cf_mirror_failed", "url", rawURL, "err", downloadErr)))
 	}
 
 	return "", fmt.Errorf("all download mirrors failed: %w", downloadErr)
@@ -778,7 +779,7 @@ func createDownloadHTTPClient(downloadURL string) *http.Client {
 	if isOfficialGitHub {
 		// 官方源：尝试使用环境变量或本地探测到的代理
 		if proxyURL := detectLocalProxy(); proxyURL != nil {
-			slog.Info(fmt.Sprintf("⚡ 官方 GitHub 源将使用代理加速连接: %s", proxyURL.Redacted()))
+			slog.Info(i18n.SanitizeCLI(i18n.CatKV("cli.tunnel.cf_github_proxy", "proxy", proxyURL.Redacted())))
 			transport.Proxy = http.ProxyURL(proxyURL)
 		} else {
 			transport.Proxy = http.ProxyFromEnvironment

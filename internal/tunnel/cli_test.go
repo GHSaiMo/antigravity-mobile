@@ -68,26 +68,46 @@ func TestCloudflareCLIStatusAndReset(t *testing.T) {
 }
 
 func TestCloudflareCLIHelpLocalization(t *testing.T) {
-	for _, lang := range []string{i18n.LangEn, i18n.LangFr} {
-		t.Run("english_for_"+lang, func(t *testing.T) {
-			setTunnelTestLang(t, lang)
-			var buf bytes.Buffer
-			writeCloudflareHelp(&buf)
-			out := buf.String()
-			assertTunnelNoHan(t, "writeCloudflareHelp("+lang+")", out)
-			for _, want := range []string{
-				"Cloudflare Dedicated Public Tunnel CLI",
-				"Usage:",
-				"mgy cloudflare status",
-				"--lang <en|zh>",
-				"MGY_LANG=en",
-			} {
-				if !strings.Contains(out, want) {
-					t.Errorf("help(%s) missing %q in:\n%s", lang, want, out)
-				}
+	t.Run("en", func(t *testing.T) {
+		setTunnelTestLang(t, i18n.LangEn)
+		var buf bytes.Buffer
+		writeCloudflareHelp(&buf)
+		out := buf.String()
+		assertTunnelNoHan(t, "writeCloudflareHelp(en)", out)
+		for _, want := range []string{
+			"Cloudflare Dedicated Public Tunnel CLI",
+			"Usage:",
+			"mgy cloudflare status",
+			"--lang <zh|zh-Hant|en|",
+			"MGY_LANG=en",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("help(en) missing %q in:\n%s", want, out)
 			}
-		})
-	}
+		}
+	})
+
+	t.Run("fr_native", func(t *testing.T) {
+		setTunnelTestLang(t, i18n.LangFr)
+		var frBuf, enBuf bytes.Buffer
+		writeCloudflareHelp(&frBuf)
+		setTunnelTestLang(t, i18n.LangEn)
+		writeCloudflareHelp(&enBuf)
+		out := frBuf.String()
+		assertTunnelNoHan(t, "writeCloudflareHelp(fr)", out)
+		for _, want := range []string{
+			"mgy cloudflare status",
+			"--lang <zh|zh-Hant|en|",
+			"MGY_LANG=en",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("help(fr) missing %q in:\n%s", want, out)
+			}
+		}
+		if out == enBuf.String() {
+			t.Errorf("help(fr) unexpectedly fell back to English")
+		}
+	})
 
 	t.Run("zh", func(t *testing.T) {
 		setTunnelTestLang(t, i18n.LangZh)

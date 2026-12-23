@@ -961,5 +961,10 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeJSONError(w http.ResponseWriter, status int, msg string) {
+	lang := hubResponseWriterLang(w)
+	if code, localized, ok := lookupHubAPIError(lang, msg); ok {
+		writeJSON(w, status, map[string]string{"code": code, "error": localized})
+		return
+	}
 	writeJSON(w, status, map[string]string{"error": msg})
 }

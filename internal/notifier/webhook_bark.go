@@ -650,98 +650,23 @@ func (d *WebhookDispatcher) sendBark(ctx context.Context, ch PushChannel, payloa
 }
 
 func msgTestPushTitleFor(lang string) string {
-	return i18n.T20For(i18n.ResolveLang(lang),
-		"✅ Multigravity 外部推送测试",
-		"✅ Multigravity 外部推播測試",
-		"✅ Multigravity Push Channel Test",
-		"✅ Multigravity 外部プッシュテスト",
-		"✅ Multigravity Bildirim Kanalı Testi",
-		"✅ Kiểm tra kênh đẩy Multigravity",
-		"✅ Multigravity 외부 푸시 테스트",
-		"✅ Teste do canal de push Multigravity",
-		"✅ Тест канала уведомлений Multigravity",
-		"✅ Prueba del canal de notificaciones Multigravity",
-		"✅ Multigravity Push-Kanal-Test",
-		"✅ Test du canal de notification Multigravity",
-		"✅ Uji Kanal Push Multigravity",
-		"✅ ทดสอบช่องทางการแจ้งเตือน Multigravity",
-		"✅ Test canale push Multigravity",
-		"✅ Test kanału powiadomień Multigravity",
-		"✅ اختبار قناة إشعارات Multigravity",
-		"✅ Тест каналу сповіщень Multigravity",
-		"✅ בדיקת ערוץ התראות Multigravity",
-		"✅ Ujian Saluran Tolak Multigravity",
-	)
+	return i18n.CatFor(i18n.ResolveLang(lang), "notifier.webhook_bark.multigravity_push_channel_test")
 }
 
 func msgTestPushBodyFor(lang string) string {
-	return i18n.T20For(i18n.ResolveLang(lang),
-		"外部推送渠道连通性验证成功，后续审批、完成与异常提醒将按配置实时送达。",
-		"外部推播渠道連通性驗證成功，後續審批、完成與異常提醒將依設定即時送達。",
-		"External push channel verified. Approval, completion, and alert notifications will be delivered here.",
-		"外部プッシュチャネルの接続確認が完了しました。今後の承認・完了・異常通知がここに届きます。",
-		"Harici bildirim kanalı doğrulandı. Onay, tamamlanma ve uyarı bildirimleri buraya iletilecektir.",
-		"Đã xác minh kênh đẩy bên ngoài. Thông báo phê duyệt, hoàn tất và cảnh báo sẽ được gửi tại đây.",
-		"외부 푸시 채널 연결이 확인되었습니다. 승인, 완료 및 경고 알림이 이곳으로 전달됩니다.",
-		"Canal de push externo verificado. Aprovações, conclusões e alertas serão entregues aqui.",
-		"Внешний канал уведомлений проверен. Уведомления об одобрениях, завершении и сбоях будут приходить сюда.",
-		"Canal externo verificado. Las aprobaciones, finalizaciones y alertas se enviarán aquí.",
-		"Externer Push-Kanal verifiziert. Freigaben, Abschlüsse und Warnungen werden hierhin gesendet.",
-		"Canal de notification externe vérifié. Les approbations, fins de tâches et alertes seront envoyées ici.",
-		"Kanal push eksternal terverifikasi. Notifikasi persetujuan, selesai, dan peringatan akan dikirim ke sini.",
-		"ยืนยันช่องทางการแจ้งเตือนภายนอกสำเร็จแล้ว การแจ้งเตือนการอนุมัติ เสร็จสิ้น และข้อผิดพลาดจะถูกส่งมาที่นี่",
-		"Canale push esterno verificato. Le notifiche di approvazione, completamento e avviso verranno inviate qui.",
-		"Zewnętrzny kanał powiadomień zweryfikowany. Powiadomienia o zatwierdzeniach, zakończeniu i alertach będą trafiać tutaj.",
-		"تم التحقق من قناة الإشعارات الخارجية. ستصل إشعارات الموافقات والاكتمال والتنبيهات هنا.",
-		"Зовнішній канал сповіщень перевірено. Сповіщення про підтвердження, завершення та помилки надходитимуть сюди.",
-		"ערוץ ההתראות החיצוני אומת. התראות אישור, השלמה ואזהרות יישלחו לכאן.",
-		"Saluran tolak luaran telah disahkan. Pemberitahuan kelulusan, selesai dan amaran akan dihantar ke sini.",
-	)
+	return i18n.CatFor(i18n.ResolveLang(lang), "notifier.webhook_bark.external_push_channel_verified_appro")
 }
 
 func msgTestPushRedactedBodyFor(lang string) string {
-	return i18n.T20For(i18n.ResolveLang(lang),
-		"推送连通性测试成功（隐私脱敏模式已启用）。",
-		"推播連通性測試成功（已啟用隱私去識別化模式）。",
-		"Push connectivity test succeeded (redacted mode active).",
-		"プッシュ接続テストに成功しました（プライバシー保護モード有効）。",
-		"Bildirim bağlantı testi başarılı (gizlilik modu etkin).",
-		"Kiểm tra kết nối đẩy thành công (đang bật chế độ ẩn dữ liệu).",
-		"푸시 연결 테스트 성공(개인정보 가림 모드 활성화).",
-		"Teste de conectividade bem-sucedido (modo de privacidade ativo).",
-		"Тест уведомлений успешен (активен режим скрытия данных).",
-		"Prueba de conexión exitosa (modo de privacidad activo).",
-		"Push-Verbindungstest erfolgreich (Datenschutzmodus aktiv).",
-		"Test de connexion réussi (mode confidentialité actif).",
-		"Uji koneksi push berhasil (mode privasi aktif).",
-		"ทดสอบการเชื่อมต่อสำเร็จแล้ว (เปิดโหมดปกปิดข้อมูลส่วนตัว)",
-		"Test di connettività push riuscito (modalità privacy attiva).",
-		"Test łączności powiadomień powiódł się (tryb prywatności aktywny).",
-		"نجح اختبار اتصال الإشعارات (وضع الإخفاء نشط).",
-		"Тест підключення сповіщень успішний (активний режим приватності).",
-		"בדיקת חיבור ההתראות הצליחה (מצב הסתרת פרטים פעיל).",
-		"Ujian sambungan tolak berjaya (mod privasi aktif).",
-	)
+	return i18n.CatFor(i18n.ResolveLang(lang), "notifier.webhook_bark.push_connectivity_test_succeeded_red")
 }
 
 func msgRiskHighLabelFor(lang string) string {
-	return i18n.T20For(i18n.ResolveLang(lang),
-		"高危操作", "高風險操作", "High Risk", "高リスク", "Yüksek Risk",
-		"Rủi ro cao", "고위험", "Alto risco", "Высокий риск", "Alto riesgo",
-		"Hohes Risiko", "Haut risque", "Risiko Tinggi", "ความเสี่ยงสูง",
-		"Alto rischio", "Wysokie ryzyko", "مخاطر عالية",
-		"Високий ризик", "סיכון גבוה", "Risiko Tinggi",
-	)
+	return i18n.CatFor(i18n.ResolveLang(lang), "notifier.webhook_bark.high_risk")
 }
 
 func msgStepsSummaryMarkdownFor(lang string, steps int) string {
-	return i18n.Sprintf20For(i18n.ResolveLang(lang),
-		"累计步骤：**%d**", "累計步驟：**%d**", "Steps: **%d**", "ステップ数: **%d**",
-		"Adımlar: **%d**", "Số bước: **%d**", "총 단계: **%d**", "Etapas: **%d**",
-		"Шагов: **%d**", "Pasos: **%d**", "Schritte: **%d**", "Étapes : **%d**",
-		"Langkah: **%d**", "ขั้นตอน: **%d**", "Passaggi: **%d**", "Kroki: **%d**", "الخطوات: **%d**",
-		"Кроки: **%d**", "שלבים: **%d**", "Langkah: **%d**", steps,
-	)
+	return i18n.CatKVFor(i18n.ResolveLang(lang), "notifier.webhook_bark.steps_p1", "p1", steps)
 }
 
 func msgCompletedStepsMarkdownFor(lang string, steps int) string {
@@ -760,34 +685,22 @@ func msgCompletedStepsMarkdownFor(lang string, steps int) string {
 		stepText := i18n.PluralHe(steps, "שלב אחד", "שני שלבים", fmt.Sprintf("**%d** שלבים", steps))
 		return fmt.Sprintf("הושלם ב-%s", stepText)
 	}
-	return i18n.Sprintf20For(resolved,
-		"已完成，共执行 **%d** 步", "已完成，共執行 **%d** 步", "Completed in **%d** steps", "完了（全 **%d** ステップ）",
-		"**%d** adımda tamamlandı", "Hoàn tất sau **%d** bước", "총 **%d**단계 완료", "Concluída em **%d** etapas",
-		"Завершено за **%d** шагов", "Completado en **%d** pasos", "In **%d** Schritten abgeschlossen", "Terminé en **%d** étapes",
-		"Selesai dalam **%d** langkah", "เสร็จสิ้นใน **%d** ขั้นตอน", "Completata in **%d** passaggi", "Ukończono (**%d** kroków)", "اكتملت خلال **%d** خطوات",
-		"Виконано за **%d** кроків", "הושלם ב-**%d** שלבים", "Selesai dalam **%d** langkah", steps,
-	)
+	return i18n.CatKVFor(resolved, "notifier.webhook_bark.completed_in_p1_steps", "p1", steps)
 }
 
 func msgStalledMinutesMarkdownFor(lang string, minutes int) string {
-	return i18n.Sprintf20For(i18n.ResolveLang(lang),
-		"停滞时长：**%d 分钟**", "停滯時長：**%d 分鐘**", "Stalled: **%d min**", "停止時間: **%d 分**",
-		"Takılma süresi: **%d dk**", "Đứng hình: **%d phút**", "정지 시간: **%d분**", "Parada há: **%d min**",
-		"Без прогресса: **%d мин**", "Sin avances: **%d min**", "Stillstand: **%d Min.**", "Bloqué depuis : **%d min**",
-		"Terhenti: **%d menit**", "ค้างมาแล้ว: **%d นาที**", "In stallo: **%d min**", "Brak postępu: **%d min**", "متوقفة: **%d دقيقة**",
-		"Без прогресу: **%d хв**", "תקוע: **%d דקות**", "Tersekat: **%d min**", minutes,
-	)
+	return i18n.CatKVFor(i18n.ResolveLang(lang), "notifier.webhook_bark.stalled_p1_min", "p1", minutes)
 }
 
 func msgQuotaLevelLabelFor(lang, level string) string {
 	switch strings.ToLower(strings.TrimSpace(level)) {
 	case "critical":
-		return i18n.T20For(i18n.ResolveLang(lang), "紧急低额度", "緊急低額度", "Critical Quota", "クォータ緊急", "Kritik Kota", "Hạn mức nguy cấp", "할당량 긴급", "Cota crítica", "Критическая квота", "Cuota crítica", "Kritisches Kontingent", "Quota critique", "Kuota Kritis", "โควตาวิกฤต", "Quota critica", "Krytyczny limit", "حصة حرجة", "Критична квота", "מכסה קריטית", "Kuota Kritikal")
+		return i18n.CatFor(i18n.ResolveLang(lang), "notifier.webhook_bark.critical_quota")
 	case "bonus_reset":
-		return i18n.T20For(i18n.ResolveLang(lang), "额度提前重置", "額度提前重設", "Bonus Quota Reset", "クォータ早期リセット", "Kota Erken Sıfırlandı", "Đặt lại hạn mức sớm", "할당량 조기 초기화", "Renovação antecipada", "Досрочный сброс квоты", "Reinicio anticipado", "Vorzeitiger Reset", "Réinitialisation anticipée", "Reset Kuota Lebih Awal", "รีเซ็ตโควตาล่วงหน้า", "Rinnovo anticipato", "Wcześniejszy reset limitu", "إعادة تعيين حصة إضافية", "Дострокове оновлення квоти", "איפוס מכסה מוקדם", "Tetapan Semula Kuota Bonus")
+		return i18n.CatFor(i18n.ResolveLang(lang), "notifier.webhook_bark.bonus_quota_reset")
 	case "anomaly":
-		return i18n.T20For(i18n.ResolveLang(lang), "额度异常消耗", "額度異常消耗", "Quota Drop Anomaly", "クォータ急減異常", "Anormal Kota Düşüşü", "Hao hụt hạn mức bất thường", "할당량 급감 이상", "Consumo anômalo", "Аномальный расход квоты", "Consumo anómalo", "Ungewöhnlicher Verbrauch", "Consommation anormale", "Anomali Penurunan Kuota", "การใช้โควตาผิดปกติ", "Consumo anomalo", "Nietypowy spadek limitu", "انخفاض مفاجئ في الحصة", "Аномальне падіння квоти", "ירידה חריגה במכסה", "Anomali Penurunan Kuota")
+		return i18n.CatFor(i18n.ResolveLang(lang), "notifier.webhook_bark.quota_drop_anomaly")
 	default:
-		return i18n.T20For(i18n.ResolveLang(lang), "低额度提醒", "低額度提醒", "Low Quota Warning", "低クォータ警告", "Düşük Kota Uyarısı", "Cảnh báo hạn mức thấp", "할당량 부족 경고", "Alerta de cota baixa", "Предупреждение о квоте", "Aviso de cuota baja", "Niedriges Kontingent", "Alerte quota bas", "Peringatan Kuota Rendah", "เตือนโควตาต่ำ", "Avviso quota bassa", "Ostrzeżenie o niskim limicie", "تحذير انخفاض الحصة", "Попередження про низьку квоту", "אזהרת מכסה נמוכה", "Amaran Kuota Rendah")
+		return i18n.CatFor(i18n.ResolveLang(lang), "notifier.webhook_bark.low_quota_warning")
 	}
 }

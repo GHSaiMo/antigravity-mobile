@@ -865,7 +865,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 		streamTitle = p.lookupCascadeTitle(cascadeID, curPort, curToken)
 	}
 	if streamTitle == "" {
-		streamTitle = i18n.T20For(streamUILang, "当前会话", "目前對話", "Current Session", "現在のセッション", "Mevcut Oturum", "Phiên hiện tại", "현재 세션", "Sessão atual", "Текущая сессия", "Sesión actual", "Aktuelle Sitzung", "Session actuelle", "Sesi saat ini", "เซสชันปัจจุบัน", "Sessione corrente", "Bieżąca sesja", "الجلسة الحالية", "Поточна сесія", "הפעלה נוכחית", "Sesi semasa")
+		streamTitle = i18n.CatFor(streamUILang, "proxy.stream.current_session")
 	}
 
 	closeCh := make(chan struct{})
@@ -1208,9 +1208,9 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 				}
 				if fresh.Status != auth.GuestShareStatusActive {
 					_ = emitJSON(map[string]any{
-						"type":      "guest_state",
-						"cascadeId": cascadeID,
-						"status":    auth.GuestShareStatusExpired,
+						"type":       "guest_state",
+						"cascadeId":  cascadeID,
+						"status":     auth.GuestShareStatusExpired,
 						"guestShare": p.toGuestShareStreamMeta(r, fresh, false),
 					})
 					return false

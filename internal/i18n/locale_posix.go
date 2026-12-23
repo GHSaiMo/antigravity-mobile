@@ -33,8 +33,10 @@ func detectSystemNativeLocalePosix(isDarwin bool, macReader func() string) strin
 		return native
 	} else {
 		if isDarwin && macReader != nil {
-			if macLocale := cleanNativeLocaleTag(macReader()); macLocale != "" {
-				return macLocale
+			for _, candidate := range splitLocaleCandidates(macReader()) {
+				if macLocale := cleanNativeLocaleTag(candidate); macLocale != "" {
+					return macLocale
+				}
 			}
 		}
 		if sawPosixFallback {
@@ -49,9 +51,12 @@ func detectSystemLanguagePosix(isDarwin bool, macReader func() string) string {
 		return lang
 	} else {
 		if isDarwin && macReader != nil {
-			if macLocale := strings.TrimSpace(macReader()); macLocale != "" {
-				if norm := normalizeLang(macLocale); norm != "" {
-					return norm
+			candidates := splitLocaleCandidates(macReader())
+			if len(candidates) > 0 {
+				for _, candidate := range candidates {
+					if norm := normalizeLang(candidate); norm != "" {
+						return norm
+					}
 				}
 				return LangEn
 			}
@@ -64,13 +69,30 @@ func detectSystemLanguagePosix(isDarwin bool, macReader func() string) string {
 	return LangEn
 }
 
+func splitLocaleCandidates(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == '\n' || r == '\r' || r == ':'
+	})
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if t := strings.TrimSpace(p); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 func readMacOSLocale() string {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "defaults", "read", "-g", "AppleLanguages").Output()
 	if err == nil {
-		if first := parseMacOSDefaultsList(string(out)); first != "" {
-			return first
+		if all := parseMacOSDefaultsListAll(string(out)); len(all) > 0 {
+			return strings.Join(all, ",")
 		}
 	}
 	out, err = exec.CommandContext(ctx, "defaults", "read", "-g", "AppleLocale").Output()
@@ -80,13 +102,21 @@ func readMacOSLocale() string {
 	return ""
 }
 
-func parseMacOSDefaultsList(out string) string {
+func parseMacOSDefaultsListAll(out string) []string {
+	var res []string
 	for _, line := range strings.Split(out, "\n") {
 		trimmed := strings.Trim(strings.TrimSpace(line), "\",()")
 		if trimmed == "" {
 			continue
 		}
-		return trimmed
+		res = append(res, trimmed)
+	}
+	return res
+}
+
+func parseMacOSDefaultsList(out string) string {
+	if all := parseMacOSDefaultsListAll(out); len(all) > 0 {
+		return all[0]
 	}
 	return ""
 }

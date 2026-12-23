@@ -351,128 +351,13 @@ func executePairCmd(args []string, opts globalCLIOptions, deps pairDeps) int {
 	if deps.defaultPortFunc != nil {
 		portVal = deps.defaultPortFunc()
 	}
-	portFlag := fs.Int("port", portVal, i18n.T20(
-		"网关端口", "閘道連接埠", "Gateway port", "ゲートウェイポート", "Gateway portu",
-		"Cổng Gateway", "게이트웨이 포트", "Porta do Gateway", "Порт шлюза", "Puerto del Gateway", "Gateway-Port",
-		"Port de la passerelle", "Port Gateway", "พอร์ตเกตเวย์", "Porta del gateway", "Port bramy", "منفذ البوابة",
-		"Порт шлюзу", "פורט השער", "Port get laluan",
-	))
-	copyFlag := fs.Bool("copy", false, i18n.T20(
-		"将生成的配对链接复制到系统剪贴板",
-		"將產生的配對連結複製到系統剪貼簿",
-		"Copy the generated pairing URI to the system clipboard",
-		"生成したペアリング URI をクリップボードにコピー",
-		"Oluşturulan eşleştirme URI'sini sistem panosuna kopyala",
-		"Sao chép URI ghép nối vừa tạo vào bảng nhớ tạm",
-		"생성된 페어링 URI를 시스템 클립보드에 복사",
-		"Copiar o URI de pareamento gerado para a área de transferência",
-		"Скопировать сгенерированный URI сопряжения в буфер обмена",
-		"Copiar el URI de vinculación generado al portapapeles",
-		"Erzeugten Kopplungs-URI in die Zwischenablage kopieren",
-		"Copier l'URI d'appairage générée dans le presse-papiers",
-		"Salin URI pemasangan yang dihasilkan ke papan klip sistem",
-		"คัดลอก URI จับคู่ที่สร้างขึ้นไปยังคลิปบอร์ดของระบบ",
-		"Copia l'URI di associazione generato negli appunti di sistema",
-		"Skopiuj wygenerowany URI parowania do schowka systemowego",
-		"نسخ رابط الإقران المُنشأ إلى حافظة النظام",
-		"Скопіювати згенерований URI сполучення в системний буфер обміну",
-		"העתקת קישור הצימוד (URI) שנוצר ללוח המערכת",
-		"Salin URI pemadanan yang dijana ke papan keratan sistem",
-	))
-	copyShortFlag := fs.Bool("c", false, i18n.T20(
-		"-copy 的简写", "-copy 的簡寫", "Shorthand for -copy", "-copy の省略形", "-copy kısaltması",
-		"Viết tắt cho -copy", "-copy의 축약형", "Atalho para -copy", "Сокращение для -copy", "Abreviatura de -copy", "Kurzform für -copy",
-		"Raccourci pour -copy", "Singkatan untuk -copy", "ตัวย่อของ -copy", "Abbreviazione di -copy", "Skrót dla -copy", "اختصار لـ -copy",
-		"Скорочення для -copy", "קיצור עבור -copy", "Singkatan untuk -copy",
-	))
-	uriOnlyFlag := fs.Bool("uri", false, i18n.T20(
-		"仅输出纯净单行配对 URI（不打印二维码）",
-		"僅輸出純淨單行配對 URI（不列印 QR Code）",
-		"Print only the raw single-line pairing URI without the QR code",
-		"QR コードを出力せず 1 行のペアリング URI のみを表示",
-		"QR kodu olmadan yalnızca tek satır eşleştirme URI'sini yazdır",
-		"Chỉ in một dòng URI ghép nối thuần (không in mã QR)",
-		"QR 코드 없이 한 줄 페어링 URI만 출력",
-		"Imprimir apenas o URI de pareamento em linha única (sem QR code)",
-		"Вывести только одну строку URI сопряжения без QR-кода",
-		"Imprimir solo el URI de vinculación en una línea sin código QR",
-		"Nur den einzeiligen Kopplungs-URI ohne QR-Code ausgeben",
-		"Afficher uniquement l'URI d'appairage sur une ligne sans QR code",
-		"Hanya cetak URI pemasangan satu baris tanpa kode QR",
-		"แสดงเฉพาะ URI จับคู่บรรทัดเดียวโดยไม่แสดงคิวอาร์โค้ด",
-		"Stampa solo l'URI di associazione su una singola riga senza codice QR",
-		"Wypisz tylko jednoliniowy URI parowania bez kodu QR",
-		"طباعة سطر Pairing URI الخام فقط دون رمز QR",
-		"Вивести лише однорядковий URI сполучення без QR-коду",
-		"הדפסת שורת ה-Pairing URI הגולמית בלבד ללא קוד QR",
-		"Cetak hanya satu baris URI pemadanan mentah tanpa kod QR",
-	))
-	openFlag := fs.Bool("open", false, i18n.T20(
-		"在本地默认浏览器打开离线高清矢量配对二维码页（免疫终端字体与行高失真）",
-		"在本機預設瀏覽器開啟離線高畫質向量配對 QR Code 頁（不受終端機字型與行高失真影響）",
-		"Generate a local offline vector QR card and open it in the default browser",
-		"オフライン高精細ベクター QR カードを生成して既定ブラウザで開く",
-		"Yerel çevrimdışı vektör QR kartı oluştur ve varsayılan tarayıcıda aç",
-		"Tạo thẻ QR vector ngoại tuyến và mở trong trình duyệt mặc định",
-		"오프라인 벡터 QR 카드를 생성해 기본 브라우저에서 열기",
-		"Gerar um cartão QR vetorial offline e abrir no navegador padrão",
-		"Создать локальную офлайн-страницу с векторным QR-кодом и открыть в браузере",
-		"Generar una tarjeta QR vectorial sin conexión y abrirla en el navegador predeterminado",
-		"Lokale Offline-Vektor-QR-Karte erzeugen und im Standardbrowser öffnen",
-		"Générer une carte QR vectorielle hors ligne et l'ouvrir dans le navigateur par défaut",
-		"Buat kartu QR vektor offline lokal dan buka di browser bawaan",
-		"สร้างการ์ด QR เวกเตอร์ออฟไลน์และเปิดในเบราว์เซอร์เริ่มต้น",
-		"Genera una scheda QR vettoriale offline locale e aprila nel browser predefinito",
-		"Wygeneruj lokalną wektorową kartę QR offline i otwórz ją w domyślnej przeglądarce",
-		"إنشاء بطاقة QR متجهة محلية تعمل دون اتصال وفتحها في المتصفح الافتراضي",
-		"Створити локальну офлайн-картку з векторним QR-кодом і відкрити в браузері за замовчуванням",
-		"יצירת כרטיס QR וקטורי מקומי ללא חיבור ופתיחתו בדפדפן ברירת המחדל",
-		"Jana kad QR vektor luar talian tempatan dan buka dalam pelayar lalai",
-	))
-	pngFlag := fs.String("png", "", i18n.T20(
-		"将高清配对二维码保存为本地 PNG 图片文件（如 ~/.multigravity/pair-qr.png）",
-		"將高畫質配對 QR Code 儲存為本機 PNG 圖片檔案（如 ~/.multigravity/pair-qr.png）",
-		"Save a crisp pairing QR code PNG image to the specified local path",
-		"高精細なペアリング QR コード PNG 画像を指定パスに保存",
-		"Net bir eşleştirme QR kodu PNG görselini belirtilen yerel yola kaydet",
-		"Lưu hình ảnh PNG mã QR ghép nối rõ nét vào đường dẫn chỉ định",
-		"선명한 페어링 QR 코드 PNG 이미지를 지정 경로에 저장",
-		"Salvar uma imagem PNG nítida do QR code de pareamento no caminho indicado",
-		"Сохранить чёткий PNG с QR-кодом сопряжения по указанному пути",
-		"Guardar una imagen PNG nítida del código QR de vinculación en la ruta indicada",
-		"Scharfes PNG des Kopplungs-QR-Codes unter dem angegebenen Pfad speichern",
-		"Enregistrer une image PNG nette du QR code d'appairage à l'emplacement indiqué",
-		"Simpan gambar PNG kode QR pemasangan yang tajam ke jalur lokal yang ditentukan",
-		"บันทึกภาพ PNG คิวอาร์โค้ดจับคู่ความคมชัดสูงไปยังเส้นทางที่ระบุ",
-		"Salva un'immagine PNG nitida del codice QR di associazione nel percorso locale specificato",
-		"Zapisz wyraźny obraz PNG kodu QR parowania w podanej ścieżce lokalnej",
-		"حفظ صورة PNG عالية الدقة لرمز QR للإقران في المسار المحلي المحدد",
-		"Зберегти чітке PNG-зображення QR-коду сполучення за вказаним локальним шляхом",
-		"שמירת תמונת PNG חדה של קוד ה-QR לצימוד בנתיב המקומי שצוין",
-		"Simpan imej PNG kod QR pemadanan yang jelas ke laluan tempatan yang ditentukan",
-	))
-	hubFlag := fs.Bool("hub", false, i18n.T20(
-		"签发 6 位局域网 Hub 二次确认码（用于将本机接入 mgy hub）",
-		"簽發 6 位區域網路 Hub 二次確認碼（用於將本機接入 mgy hub）",
-		"Issue a 6-char LAN Hub confirmation code to pair this host with mgy hub",
-		"このホストを mgy hub に接続するための 6 文字 LAN Hub 確認コードを発行",
-		"Bu ana bilgisayarı mgy hub ile eşleştirmek için 6 karakterli LAN Hub onay kodu üret",
-		"Cấp mã xác nhận LAN Hub 6 ký tự để ghép máy này vào mgy hub",
-		"이 호스트를 mgy hub에 페어링하기 위한 6자리 LAN Hub 확인 코드 발급",
-		"Emitir um código de confirmação LAN Hub de 6 caracteres para parear este host ao mgy hub",
-		"Выдать 6-значный код подтверждения LAN Hub для подключения этого хоста к mgy hub",
-		"Emitir un código de confirmación LAN Hub de 6 caracteres para vincular este equipo con mgy hub",
-		"6-stelligen LAN-Hub-Bestätigungscode zum Koppeln dieses Hosts mit mgy hub ausstellen",
-		"Générer un code de confirmation LAN Hub à 6 caractères pour appairer cet hôte avec mgy hub",
-		"Terbitkan kode konfirmasi LAN Hub 6 karakter untuk memasangkan host ini ke mgy hub",
-		"ออกรหัสยืนยัน LAN Hub 6 หลักเพื่อจับคู่เครื่องนี้กับ mgy hub",
-		"Genera un codice di conferma LAN Hub a 6 caratteri per associare questo host a mgy hub",
-		"Wygeneruj 6-znakowy kod potwierdzenia LAN Hub, aby sparować ten host z mgy hub",
-		"إصدار رمز تأكيد LAN Hub من 6 أحرف لإقران هذا المضيف مع mgy hub",
-		"Видати 6-символьний код підтвердження LAN Hub для сполучення цього вузла з mgy hub",
-		"הנפקת קוד אישור LAN Hub בן 6 תווים לצימוד מארח זה עם mgy hub",
-		"Keluarkan kod pengesahan LAN Hub 6 aksara untuk memadankan hos ini dengan mgy hub",
-	))
+	portFlag := fs.Int("port", portVal, i18n.Cat("gateway.devices_cli.gateway_port"))
+	copyFlag := fs.Bool("copy", false, i18n.Cat("gateway.pair_cli.copy_the_generated_pairing_uri_to_th"))
+	copyShortFlag := fs.Bool("c", false, i18n.Cat("gateway.pair_cli.shorthand_for_copy"))
+	uriOnlyFlag := fs.Bool("uri", false, i18n.Cat("gateway.pair_cli.print_only_the_raw_single_line_pairi"))
+	openFlag := fs.Bool("open", false, i18n.Cat("gateway.pair_cli.generate_a_local_offline_vector_qr_c"))
+	pngFlag := fs.String("png", "", i18n.Cat("gateway.pair_cli.save_a_crisp_pairing_qr_code_png_ima"))
+	hubFlag := fs.Bool("hub", false, i18n.Cat("gateway.pair_cli.issue_a_6_char_lan_hub_confirmation"))
 	waitFlag := fs.Bool("wait", false, "Wait for the generated pairing session to complete (interactive CLI)")
 	waitSessionFlag := fs.String("wait-session", "", "Wait for an existing pairing session_id to complete")
 	timeoutFlag := fs.Int("timeout", defaultPairWaitTimeoutSec, "Seconds to wait for pairing completion (1-300)")
@@ -914,79 +799,15 @@ func executeHubPairCmd(
 	} else {
 		_, _ = fmt.Fprintln(deps.stdout)
 		_, _ = fmt.Fprintln(deps.stdout, "  ==================================================================")
-		_, _ = fmt.Fprint(deps.stdout, i18n.Sprintf20(
-			"    🔐 Hub 局域网接入确认码 (%s)\n    确认码:  %s   (%d 秒内有效，限试 3 次)\n    在 Hub 端运行:  mgy hub pair %s -code %s\n",
-			"    🔐 Hub 區域網路連線確認碼 (%s)\n    確認碼:  %s   (%d 秒內有效，限試 3 次)\n    在 Hub 端執行:  mgy hub pair %s -code %s\n",
-			"    🔐 LAN Hub Confirmation Code (%s)\n    Code:  %s   (Valid %ds, max 3 tries)\n    Run on Hub:  mgy hub pair %s -code %s\n",
-			"    🔐 LAN Hub 確認コード (%s)\n    コード:  %s   (%d 秒間有効・最大 3 回)\n    Hub 側で実行:  mgy hub pair %s -code %s\n",
-			"    🔐 Yerel Ağ Hub Onay Kodu (%s)\n    Kod:  %s   (%d sn geçerli, en fazla 3 deneme)\n    Hub üzerinde çalıştırın:  mgy hub pair %s -code %s\n",
-			"    🔐 Mã xác nhận LAN Hub (%s)\n    Mã:  %s   (Hiệu lực %d giây, tối đa 3 lần thử)\n    Chạy trên Hub:  mgy hub pair %s -code %s\n",
-			"    🔐 LAN Hub 확인 코드 (%s)\n    코드:  %s   (%d초 유효, 최대 3회 시도)\n    Hub에서 실행:  mgy hub pair %s -code %s\n",
-			"    🔐 Código de confirmação LAN Hub (%s)\n    Código:  %s   (Válido por %ds, máx. 3 tentativas)\n    Execute no Hub:  mgy hub pair %s -code %s\n",
-			"    🔐 Код подтверждения LAN Hub (%s)\n    Код:  %s   (действует %d с, макс. 3 попытки)\n    Выполните на Hub:  mgy hub pair %s -code %s\n",
-			"    🔐 Código de confirmación LAN Hub (%s)\n    Código:  %s   (válido %d s, máx. 3 intentos)\n    Ejecuta en el Hub:  mgy hub pair %s -code %s\n",
-			"    🔐 LAN-Hub-Bestätigungscode (%s)\n    Code:  %s   (gültig %d s, max. 3 Versuche)\n    Auf dem Hub ausführen:  mgy hub pair %s -code %s\n",
-			"    🔐 Code de confirmation LAN Hub (%s)\n    Code :  %s   (valide %d s, 3 essais max)\n    Exécuter sur le Hub :  mgy hub pair %s -code %s\n",
-			"    🔐 Kode Konfirmasi LAN Hub (%s)\n    Kode:  %s   (berlaku %d dtk, maks. 3 percobaan)\n    Jalankan di Hub:  mgy hub pair %s -code %s\n",
-			"    🔐 รหัสยืนยัน LAN Hub (%s)\n    รหัส:  %s   (ใช้ได้ %d วินาที ลองได้สูงสุด 3 ครั้ง)\n    รันบน Hub:  mgy hub pair %s -code %s\n",
-			"    🔐 Codice di conferma LAN Hub (%s)\n    Codice:  %s   (Valido %d s, max 3 tentativi)\n    Esegui sull'Hub:  mgy hub pair %s -code %s\n",
-			"    🔐 Kod potwierdzenia LAN Hub (%s)\n    Kod:  %s   (Ważny %d s, maks. 3 próby)\n    Uruchom na Hub:  mgy hub pair %s -code %s\n",
-			"    🔐 رمز تأكيد LAN Hub (%s)\n    الرمز:  %s   (صالح لمدة %ds، بحد أقصى 3 محاولات)\n    نفّذ على Hub:  mgy hub pair %s -code %s\n",
-			"    🔐 Код підтвердження LAN Hub (%s)\n    Код:  %s   (діє %d с, макс. 3 спроби)\n    Виконайте на Hub:  mgy hub pair %s -code %s\n",
-			"    🔐 קוד אישור LAN Hub (%s)\n    קוד:  %s   (תקף ל-%d שניות, עד 3 ניסיונות)\n    הרץ על ה-Hub:  mgy hub pair %s -code %s\n",
-			"    🔐 Kod Pengesahan LAN Hub (%s)\n    Kod:  %s   (Sah %ds, maks. 3 cubaan)\n    Jalankan pada Hub:  mgy hub pair %s -code %s\n",
-			codeResp.NodeName, codeResp.FormattedCode, codeResp.ExpiresIn, target, codeResp.Code,
-		))
+		_, _ = fmt.Fprint(deps.stdout, i18n.CatKV("gateway.pair_cli.lan_hub_confirmation_code_p1_code_p2", "p1", codeResp.NodeName, "p2", codeResp.FormattedCode, "p3", codeResp.ExpiresIn, "p4", target, "p5", codeResp.Code))
 		_, _ = fmt.Fprintln(deps.stdout, "  ==================================================================")
 		_, _ = fmt.Fprintln(deps.stdout)
 	}
 	if shouldCopy && deps.copyFn != nil {
 		if err := deps.copyFn(codeResp.Code); err != nil {
-			_, _ = fmt.Fprintf(deps.stderr, i18n.T20(
-				"  ⚠️  未能写入剪贴板: %v\n",
-				"  ⚠️  無法寫入剪貼簿: %v\n",
-				"  ⚠️  Could not copy to clipboard: %v\n",
-				"  ⚠️  クリップボードにコピーできませんでした: %v\n",
-				"  ⚠️  Panoya kopyalanamadı: %v\n",
-				"  ⚠️  Không thể sao chép vào bảng nhớ tạm: %v\n",
-				"  ⚠️  클립보드에 복사하지 못했습니다: %v\n",
-				"  ⚠️  Não foi possível copiar para a área de transferência: %v\n",
-				"  ⚠️  Не удалось скопировать в буфер обмена: %v\n",
-				"  ⚠️  No se pudo copiar al portapapeles: %v\n",
-				"  ⚠️  Konnte nicht in die Zwischenablage kopieren: %v\n",
-				"  ⚠️  Impossible de copier dans le presse-papiers : %v\n",
-				"  ⚠️  Tidak dapat menyalin ke papan klip: %v\n",
-				"  ⚠️  ไม่สามารถคัดลอกไปยังคลิปบอร์ดได้: %v\n",
-				"  ⚠️  Impossibile copiare negli appunti: %v\n",
-				"  ⚠️  Nie udało się skopiować do schowka: %v\n",
-				"  ⚠️  تعذّر النسخ إلى الحافظة: %v\n",
-				"  ⚠️  Не вдалося скопіювати в буфер обміну: %v\n",
-				"  ⚠️  ההעתקה ללוח נכשלה: %v\n",
-				"  ⚠️  Tidak dapat menyalin ke papan keratan: %v\n",
-			), err)
+			_, _ = i18n.CLIPrint(deps.stderr, i18n.CatKV("gateway.pair_cli.could_not_copy_to_clipboard_p1", "p1", err))
 		} else {
-			_, _ = fmt.Fprint(deps.stdout, i18n.T20(
-				"  ✅ Hub 确认码已复制到剪贴板。\n\n",
-				"  ✅ Hub 確認碼已複製到剪貼簿。\n\n",
-				"  ✅ Hub confirmation code copied to clipboard.\n\n",
-				"  ✅ Hub 確認コードをクリップボードにコピーしました。\n\n",
-				"  ✅ Hub onay kodu panoya kopyalandı.\n\n",
-				"  ✅ Đã sao chép mã xác nhận Hub vào bảng nhớ tạm.\n\n",
-				"  ✅ Hub 확인 코드를 클립보드에 복사했습니다.\n\n",
-				"  ✅ Código de confirmação do Hub copiado para a área de transferência.\n\n",
-				"  ✅ Код подтверждения Hub скопирован в буфер обмена.\n\n",
-				"  ✅ Código de confirmación del Hub copiado al portapapeles.\n\n",
-				"  ✅ Hub-Bestätigungscode in die Zwischenablage kopiert.\n\n",
-				"  ✅ Code de confirmation Hub copié dans le presse-papiers.\n\n",
-				"  ✅ Kode konfirmasi Hub disalin ke papan klip.\n\n",
-				"  ✅ คัดลอกรหัสยืนยัน Hub ไปยังคลิปบอร์ดแล้ว\n\n",
-				"  ✅ Codice di conferma Hub copiato negli appunti.\n\n",
-				"  ✅ Kod potwierdzenia Hub skopiowano do schowka.\n\n",
-				"  ✅ تم نسخ رمز تأكيد Hub إلى الحافظة.\n\n",
-				"  ✅ Код підтвердження Hub скопійовано в буфер обміну.\n\n",
-				"  ✅ קוד האישור של Hub הועתק ללוח.\n\n",
-				"  ✅ Kod pengesahan Hub disalin ke papan keratan.\n\n",
-			))
+			_, _ = fmt.Fprint(deps.stdout, i18n.Cat("gateway.pair_cli.hub_confirmation_code_copied_to_clip"))
 		}
 	}
 	return 0
@@ -1028,99 +849,13 @@ func emitPairError(opts globalCLIOptions, deps pairDeps, code, msg string, retry
 }
 
 func printPairOfflineHuman(errOut io.Writer, targetPort int) {
-	_, _ = fmt.Fprint(errOut, i18n.Sprintf20(
-		"❌ 无法连接到网关 (端口 %d)\n",
-		"❌ 無法連線到閘道 (連接埠 %d)\n",
-		"❌ Unable to connect to gateway (port %d)\n",
-		"❌ ゲートウェイ (ポート %d) に接続できません\n",
-		"❌ Gateway'e bağlanılamadı (port %d)\n",
-		"❌ Không thể kết nối tới Gateway (cổng %d)\n",
-		"❌ 게이트웨이에 연결할 수 없습니다 (포트 %d)\n",
-		"❌ Não foi possível conectar ao Gateway (porta %d)\n",
-		"❌ Не удалось подключиться к шлюзу (порт %d)\n",
-		"❌ No se pudo conectar al Gateway (puerto %d)\n",
-		"❌ Verbindung zum Gateway fehlgeschlagen (Port %d)\n",
-		"❌ Impossible de se connecter à la passerelle (port %d)\n",
-		"❌ Tidak dapat terhubung ke gateway (port %d)\n",
-		"❌ ไม่สามารถเชื่อมต่อเกตเวย์ได้ (พอร์ต %d)\n",
-		"❌ Impossibile connettersi al gateway (porta %d)\n",
-		"❌ Nie można połączyć się z bramą (port %d)\n",
-		"❌ تعذّر الاتصال بالبوابة (المنفذ %d)\n",
-		"❌ Не вдалося підключитися до шлюзу (порт %d)\n",
-		"❌ לא ניתן להתחבר לשער (פורט %d)\n",
-		"❌ Tidak dapat menyambung ke get laluan (port %d)\n",
-		targetPort,
-	))
-	_, _ = fmt.Fprint(errOut, i18n.T20(
-		"   请确认网关是否已在运行 (启动命令: mgy 或 mgy run)\n",
-		"   請確認閘道是否已在執行 (啟動指令: mgy 或 mgy run)\n",
-		"   Please make sure the gateway is running (start with: mgy or mgy run)\n",
-		"   ゲートウェイが起動しているか確認してください (起動コマンド: mgy または mgy run)\n",
-		"   Lütfen Gateway'in çalıştığından emin olun (başlatma komutu: mgy veya mgy run)\n",
-		"   Hãy đảm bảo Gateway đang chạy (khởi động bằng: mgy hoặc mgy run)\n",
-		"   게이트웨이가 실행 중인지 확인하세요 (시작 명령: mgy 또는 mgy run)\n",
-		"   Verifique se o Gateway está em execução (inicie com: mgy ou mgy run)\n",
-		"   Убедитесь, что шлюз запущен (команда запуска: mgy или mgy run)\n",
-		"   Asegúrate de que el Gateway esté en ejecución (inicia con: mgy o mgy run)\n",
-		"   Stelle sicher, dass das Gateway läuft (Startbefehl: mgy oder mgy run)\n",
-		"   Assurez-vous que la passerelle est en cours d'exécution (lancez avec : mgy ou mgy run)\n",
-		"   Pastikan gateway sedang berjalan (mulai dengan: mgy atau mgy run)\n",
-		"   กรุณาตรวจสอบว่าเกตเวย์กำลังทำงานอยู่ (เริ่มด้วย: mgy หรือ mgy run)\n",
-		"   Assicurati che il gateway sia in esecuzione (avvia con: mgy o mgy run)\n",
-		"   Upewnij się, że brama jest uruchomiona (uruchom za pomocą: mgy lub mgy run)\n",
-		"   يرجى التأكد من أن البوابة قيد التشغيل (شغّلها عبر: mgy أو mgy run)\n",
-		"   Переконайтеся, що шлюз запущено (команда запуску: mgy або mgy run)\n",
-		"   אנא ודא שהשער פועל (הפעל באמצעות: mgy או mgy run)\n",
-		"   Sila pastikan get laluan sedang berjalan (mulakan dengan: mgy atau mgy run)\n",
-	))
+	_, _ = fmt.Fprint(errOut, i18n.CatKV("gateway.pair_cli.unable_to_connect_to_gateway_port_p1", "p1", targetPort))
+	_, _ = fmt.Fprint(errOut, i18n.Cat("gateway.pair_cli.please_make_sure_the_gateway_is_runn"))
 }
 
 func printPairRefusedHuman(errOut io.Writer, statusCode int, body string) {
-	_, _ = fmt.Fprint(errOut, i18n.Sprintf20(
-		"❌ 网关拒绝签发配对码 (HTTP %d): %s\n",
-		"❌ 閘道拒絕簽發配對碼 (HTTP %d): %s\n",
-		"❌ Gateway refused to issue pairing code (HTTP %d): %s\n",
-		"❌ ゲートウェイがペアリングコードの発行を拒否しました (HTTP %d): %s\n",
-		"❌ Gateway eşleştirme kodu üretmeyi reddetti (HTTP %d): %s\n",
-		"❌ Gateway từ chối cấp mã ghép nối (HTTP %d): %s\n",
-		"❌ 게이트웨이가 페어링 코드 발급을 거부했습니다 (HTTP %d): %s\n",
-		"❌ O Gateway recusou emitir o código de pareamento (HTTP %d): %s\n",
-		"❌ Шлюз отклонил выдачу кода сопряжения (HTTP %d): %s\n",
-		"❌ El Gateway rechazó emitir el código de vinculación (HTTP %d): %s\n",
-		"❌ Gateway hat die Ausgabe des Kopplungscodes abgelehnt (HTTP %d): %s\n",
-		"❌ La passerelle a refusé de générer un code d'appairage (HTTP %d) : %s\n",
-		"❌ Gateway menolak menerbitkan kode pemasangan (HTTP %d): %s\n",
-		"❌ เกตเวย์ปฏิเสธการออกรหัสจับคู่ (HTTP %d): %s\n",
-		"❌ Il gateway ha rifiutato di emettere il codice di associazione (HTTP %d): %s\n",
-		"❌ Brama odmówiła wygenerowania kodu parowania (HTTP %d): %s\n",
-		"❌ رفضت البوابة إصدار رمز الإقران (HTTP %d): %s\n",
-		"❌ Шлюз відхилив видачу коду сполучення (HTTP %d): %s\n",
-		"❌ השער סירב להנפיק קוד צימוד (HTTP %d): %s\n",
-		"❌ Get laluan menolak untuk mengeluarkan kod pemadanan (HTTP %d): %s\n",
-		statusCode, body,
-	))
+	_, _ = fmt.Fprint(errOut, i18n.CatKV("gateway.pair_cli.gateway_refused_to_issue_pairing_cod", "p1", statusCode, "p2", body))
 	if statusCode == http.StatusUnauthorized {
-		_, _ = fmt.Fprint(errOut, i18n.T20(
-			"   提示: 请确认管理员令牌已配置在环境变量 MULTIGRAVITY_ADMIN_TOKEN 或 ~/.multigravity/admin_token。\n",
-			"   提示: 請確認管理員權杖已設定在環境變數 MULTIGRAVITY_ADMIN_TOKEN 或 ~/.multigravity/admin_token。\n",
-			"   Tip: Please ensure admin token is configured in MULTIGRAVITY_ADMIN_TOKEN or ~/.multigravity/admin_token.\n",
-			"   ヒント: MULTIGRAVITY_ADMIN_TOKEN または ~/.multigravity/admin_token に管理者トークンが設定されているか確認してください。\n",
-			"   İpucu: Yönetici Token'ının MULTIGRAVITY_ADMIN_TOKEN ortam değişkeninde veya ~/.multigravity/admin_token dosyasında tanımlı olduğundan emin olun.\n",
-			"   Mẹo: Hãy kiểm tra token quản trị trong MULTIGRAVITY_ADMIN_TOKEN hoặc ~/.multigravity/admin_token.\n",
-			"   팁: MULTIGRAVITY_ADMIN_TOKEN 환경 변수 또는 ~/.multigravity/admin_token에 관리자 토큰이 설정되어 있는지 확인하세요.\n",
-			"   Dica: Verifique se o token de administrador está em MULTIGRAVITY_ADMIN_TOKEN ou ~/.multigravity/admin_token.\n",
-			"   Совет: проверьте токен администратора в MULTIGRAVITY_ADMIN_TOKEN или ~/.multigravity/admin_token.\n",
-			"   Consejo: verifica que el token de administrador esté en MULTIGRAVITY_ADMIN_TOKEN o ~/.multigravity/admin_token.\n",
-			"   Tipp: Prüfe, ob das Admin-Token in MULTIGRAVITY_ADMIN_TOKEN oder ~/.multigravity/admin_token gesetzt ist.\n",
-			"   Astuce : vérifiez que le jeton d'administration est défini dans MULTIGRAVITY_ADMIN_TOKEN ou ~/.multigravity/admin_token.\n",
-			"   Tip: Pastikan token admin sudah diatur di MULTIGRAVITY_ADMIN_TOKEN atau ~/.multigravity/admin_token.\n",
-			"   เคล็ดลับ: กรุณาตรวจสอบว่าได้ตั้งค่าโทเค็นผู้ดูแลใน MULTIGRAVITY_ADMIN_TOKEN หรือ ~/.multigravity/admin_token แล้ว\n",
-			"   Suggerimento: verifica che il Token amministratore sia configurato in MULTIGRAVITY_ADMIN_TOKEN o ~/.multigravity/admin_token.\n",
-			"   Wskazówka: upewnij się, że Token administratora jest skonfigurowany w MULTIGRAVITY_ADMIN_TOKEN lub ~/.multigravity/admin_token.\n",
-			"   تلميح: تأكد من إعداد admin token في MULTIGRAVITY_ADMIN_TOKEN أو ~/.multigravity/admin_token.\n",
-			"   Порада: переконайтеся, що токен адміністратора налаштовано в MULTIGRAVITY_ADMIN_TOKEN або ~/.multigravity/admin_token.\n",
-			"   טיפ: ודא שטוקן הניהול מוגדר במשתנה הסביבה MULTIGRAVITY_ADMIN_TOKEN או ב-~/.multigravity/admin_token.\n",
-			"   Tip: Sila pastikan token pentadbir dikonfigurasikan dalam MULTIGRAVITY_ADMIN_TOKEN atau ~/.multigravity/admin_token.\n",
-		))
+		_, _ = fmt.Fprint(errOut, i18n.Cat("gateway.pair_cli.tip_please_ensure_admin_token_is_con"))
 	}
 }

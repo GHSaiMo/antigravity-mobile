@@ -15,10 +15,18 @@ import (
 const DesktopLangCookieName = "mgy_lang"
 
 // ResolveDesktopLangPref returns the explicit Desktop Web Console language preference
-// from ?lang= or the mgy_lang cookie ("zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", "fr", "id", "th", "it", "pl", "ar", "uk", "he", "ms", or "auto").
+// from X-Mgy-Lang, ?lang=, or the mgy_lang cookie ("zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", "fr", "id", "th", "it", "pl", "ar", "uk", "he", "ms", or "auto").
 func ResolveDesktopLangPref(r *http.Request) string {
 	if r == nil {
 		return "auto"
+	}
+	if h := strings.TrimSpace(r.Header.Get("X-Mgy-Lang")); h != "" {
+		if strings.EqualFold(h, "auto") || strings.EqualFold(h, "system") {
+			return "auto"
+		}
+		if norm := i18n.NormalizeLang(h); norm != "" {
+			return norm
+		}
 	}
 	if q := strings.TrimSpace(r.URL.Query().Get("lang")); q != "" {
 		if strings.EqualFold(q, "auto") || strings.EqualFold(q, "system") {
@@ -41,10 +49,23 @@ func ResolveDesktopLangPref(r *http.Request) string {
 }
 
 // ResolveDesktopLang resolves the effective Desktop Web Console UI language ("zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", "fr", "id", "th", "it", "pl", "ar", "uk", "he", or "ms")
-// using precedence: ?lang= > mgy_lang cookie > browser Accept-Language > gateway i18n.GetLang().
+// using precedence: X-Mgy-Lang > ?lang= > mgy_lang cookie > browser Accept-Language > gateway i18n.GetLang().
 func ResolveDesktopLang(r *http.Request) string {
 	if r == nil {
 		return i18n.GetLang()
+	}
+	if h := strings.TrimSpace(r.Header.Get("X-Mgy-Lang")); h != "" {
+		if !strings.EqualFold(h, "auto") && !strings.EqualFold(h, "system") {
+			if norm := i18n.NormalizeLang(h); norm != "" {
+				return norm
+			}
+			return i18n.LangEn
+		} else {
+			if al := parseAcceptLanguage(r.Header.Get("Accept-Language")); al != "" {
+				return al
+			}
+			return i18n.GetLang()
+		}
 	}
 	if q := strings.TrimSpace(r.URL.Query().Get("lang")); q != "" {
 		if !strings.EqualFold(q, "auto") && !strings.EqualFold(q, "system") {
@@ -85,6 +106,15 @@ func resolveRequestUILang(r *http.Request) string {
 func extractRequestNativeLocaleHint(r *http.Request) string {
 	if r == nil {
 		return ""
+	}
+	if h := strings.TrimSpace(r.Header.Get("X-Mgy-Lang")); h != "" {
+		if !strings.EqualFold(h, "auto") && !strings.EqualFold(h, "system") {
+			if tag := i18n.CleanLocaleTag(h); tag != "" {
+				return tag
+			}
+		} else {
+			return parseTopAcceptLanguageTag(r.Header.Get("Accept-Language"))
+		}
 	}
 	if q := strings.TrimSpace(r.URL.Query().Get("lang")); q != "" {
 		if !strings.EqualFold(q, "auto") && !strings.EqualFold(q, "system") {

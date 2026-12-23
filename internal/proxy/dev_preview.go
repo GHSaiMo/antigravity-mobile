@@ -552,32 +552,11 @@ func (p *Proxy) HandleDevPreviewProxy(w http.ResponseWriter, r *http.Request) {
 	uiLang := resolveRequestUILang(r)
 	port, rest, hasTrailingSlash, ok := parseDevPreviewPortAndRest(r.URL.Path)
 	if !ok {
-		http.Error(w, "Invalid dev preview port", http.StatusBadRequest)
+		http.Error(w, i18n.CatFor(uiLang, "api.dev_preview.invalid_port"), http.StatusBadRequest)
 		return
 	}
 	if !p.isDevPreviewPortAllowed(port, r) {
-		msg := i18n.T20For(uiLang,
-			fmt.Sprintf("端口 %d 不在本地预览白名单中（允许范围：%s；可通过 MULTIGRAVITY_DEV_PREVIEW_PORTS 扩展）", port, devPreviewAllowedSummary()),
-			fmt.Sprintf("連接埠 %d 不在本機預覽白名單中（允許範圍：%s；可透過 MULTIGRAVITY_DEV_PREVIEW_PORTS 擴充）", port, devPreviewAllowedSummary()),
-			fmt.Sprintf("Port %d is not in the local dev preview allowlist (allowed: %s; extend via MULTIGRAVITY_DEV_PREVIEW_PORTS)", port, devPreviewAllowedSummary()),
-			fmt.Sprintf("ポート %d はローカルプレビュー許可リスト外です（許可：%s）", port, devPreviewAllowedSummary()),
-			fmt.Sprintf("Port %d yerel önizleme izin listesinde değil (%s)", port, devPreviewAllowedSummary()),
-			fmt.Sprintf("Cổng %d không nằm trong danh sách cho phép xem trước (%s)", port, devPreviewAllowedSummary()),
-			fmt.Sprintf("포트 %d는 로컬 미리보기 허용 목록에 없습니다 (%s)", port, devPreviewAllowedSummary()),
-			fmt.Sprintf("A porta %d não está na lista permitida de pré-visualização (%s)", port, devPreviewAllowedSummary()),
-			fmt.Sprintf("Порт %d не входит в разрешённый список локального предпросмотра (%s)", port, devPreviewAllowedSummary()),
-			fmt.Sprintf("El puerto %d no está en la lista permitida de vista previa local (%s)", port, devPreviewAllowedSummary()),
-			fmt.Sprintf("Port %d ist nicht in der lokalen Vorschau-Allowlist (%s)", port, devPreviewAllowedSummary()),
-			fmt.Sprintf("Le port %d n'est pas autorisé pour l'aperçu local (%s)", port, devPreviewAllowedSummary()),
-			fmt.Sprintf("Port %d tidak ada dalam daftar izin pratinjau lokal (%s)", port, devPreviewAllowedSummary()),
-			fmt.Sprintf("พอร์ต %d ไม่อยู่ในรายการที่อนุญาตสำหรับดูตัวอย่าง (%s)", port, devPreviewAllowedSummary()),
-			fmt.Sprintf("La porta %d non è nell'elenco consentito per l'anteprima locale (%s)", port, devPreviewAllowedSummary()),
-			fmt.Sprintf("Port %d nie znajduje się na liście dozwolonych portów podglądu (%s)", port, devPreviewAllowedSummary()),
-			fmt.Sprintf("المنفذ %d غير مدرج في قائمة المعاينة المحلية المسموح بها (%s)", port, devPreviewAllowedSummary()),
-			fmt.Sprintf("Порт %d не входить до дозволеного списку локального перегляду (%s)", port, devPreviewAllowedSummary()),
-			fmt.Sprintf("יציאה %d אינה ברשימת ההיתרים לתצוגה מקדימה מקומית (%s)", port, devPreviewAllowedSummary()),
-			fmt.Sprintf("Port %d tiada dalam senarai dibenarkan pratonton tempatan (%s)", port, devPreviewAllowedSummary()),
-		)
+		msg := i18n.CatKVFor(uiLang, "api.dev_preview.port_not_allowed", "port", port, "allowed", devPreviewAllowedSummary())
 		http.Error(w, msg, http.StatusForbidden)
 		return
 	}
@@ -718,28 +697,7 @@ func (p *Proxy) HandleDevPreviewProxy(w http.ResponseWriter, r *http.Request) {
 		return nil
 	}
 	rp.ErrorHandler = func(rw http.ResponseWriter, _ *http.Request, _ error) {
-		msg := i18n.T20For(uiLang,
-			fmt.Sprintf("电脑端 localhost:%d 未响应，请确认前端开发服务器正在运行", port),
-			fmt.Sprintf("電腦端 localhost:%d 無回應，請確認前端開發伺服器正在執行", port),
-			fmt.Sprintf("Desktop localhost:%d is unreachable — make sure the dev server is running", port),
-			fmt.Sprintf("PC側の localhost:%d に接続できません。開発サーバーが起動しているか確認してください", port),
-			fmt.Sprintf("Bilgisayardaki localhost:%d erişilemiyor — geliştirme sunucusunun çalıştığından emin olun", port),
-			fmt.Sprintf("Không thể kết nối localhost:%d trên máy tính — hãy đảm bảo máy chủ dev đang chạy", port),
-			fmt.Sprintf("PC의 localhost:%d에 연결할 수 없습니다 — 개발 서버가 실행 중인지 확인하세요", port),
-			fmt.Sprintf("localhost:%d no computador está inacessível — verifique se o servidor dev está em execução", port),
-			fmt.Sprintf("localhost:%d на компьютере недоступен — убедитесь, что dev-сервер запущен", port),
-			fmt.Sprintf("No se puede acceder a localhost:%d en el ordenador — comprueba que el servidor dev esté en marcha", port),
-			fmt.Sprintf("localhost:%d auf dem Computer ist nicht erreichbar — bitte prüfen, ob der Dev-Server läuft", port),
-			fmt.Sprintf("localhost:%d sur l'ordinateur est inaccessible — vérifiez que le serveur de dev est lancé", port),
-			fmt.Sprintf("localhost:%d di komputer tidak dapat dijangkau — pastikan dev server sedang berjalan", port),
-			fmt.Sprintf("ไม่สามารถเชื่อมต่อ localhost:%d บนคอมพิวเตอร์ได้ — โปรดตรวจสอบว่าเซิร์ฟเวอร์ dev กำลังทำงาน", port),
-			fmt.Sprintf("localhost:%d sul computer non è raggiungibile — assicurati che il dev server sia avviato", port),
-			fmt.Sprintf("localhost:%d na komputerze jest nieosiągalny — upewnij się, że serwer dev działa", port),
-			fmt.Sprintf("تعذر الوصول إلى localhost:%d على الكمبيوتر — تأكد من تشغيل خادم التطوير", port),
-			fmt.Sprintf("localhost:%d на комп'ютері недоступний — переконайтеся, що dev-сервер запущено", port),
-			fmt.Sprintf("לא ניתן להגיע אל localhost:%d במחשב — ודא ששרת הפיתוח פועל", port),
-			fmt.Sprintf("localhost:%d pada komputer tidak dapat dicapai — pastikan pelayan dev sedang berjalan", port),
-		)
+		msg := i18n.CatKVFor(uiLang, "api.dev_preview.unreachable", "port", port)
 		http.Error(rw, msg, http.StatusBadGateway)
 	}
 	rp.ServeHTTP(w, r)

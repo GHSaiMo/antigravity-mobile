@@ -946,6 +946,12 @@ func redactForwardedPushPayload(payload PushPayload) PushPayload {
 	cat := strings.ToLower(strings.TrimSpace(payload.Category))
 	buildCopy := func(lang string) (string, string) {
 		switch {
+		case cat == "antigravity_auto_compact" || eventType == "auto_compact":
+			return msgTitleAutoCompactSuggestedFor(lang), msgRedactedAutoCompactBodyFor(lang)
+		case eventType == "ci_complete":
+			return msgTitleCIRunSuccessFor(lang), msgRedactedCIRunBodyFor(lang, actionLabel)
+		case eventType == "ci_failed":
+			return msgTitleCIRunFailedFor(lang), msgRedactedCIRunBodyFor(lang, actionLabel)
 		case cat == "antigravity_complete" || eventType == "completed" || eventType == "done":
 			return msgTitleCompletedFor(lang), msgRedactedCompletedBodyFor(lang, totalSteps)
 		case cat == "antigravity_proceed" || eventType == "proceed":
@@ -1162,7 +1168,7 @@ func emitWebAlertIfNeeded(webSink func(kind, cascadeID, title, body string), pay
 	}
 	var webKind string
 	switch payload.Category {
-	case "antigravity_complete":
+	case "antigravity_complete", "antigravity_auto_compact":
 		webKind = "done"
 	case "antigravity_action", "antigravity_action_high", "antigravity_action_review", "antigravity_action_question", "antigravity_proceed":
 		webKind = "action"

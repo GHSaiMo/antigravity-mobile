@@ -861,28 +861,7 @@ func repairTruncatedInlineMarkdown(s string) string {
 
 func btwExplainQuotePromptForLang(lang string) string {
 	l := i18n.ResolveLang(lang)
-	return i18n.T20For(l,
-		"请解释以上引用内容",
-		"請解釋以上引用內容",
-		"Please explain the quoted content",
-		"上記の引用内容を説明してください",
-		"Lütfen alıntılanan içeriği açıklayın",
-		"Vui lòng giải thích nội dung được trích dẫn",
-		"인용된 내용을 설명해 주세요",
-		"Por favor, explique o conteúdo citado",
-		"Пожалуйста, объясните процитированное содержание",
-		"Por favor, explica el contenido citado",
-		"Bitte erkläre den zitierten Inhalt",
-		"Veuillez expliquer le contenu cité",
-		"Tolong jelaskan konten yang dikutip",
-		"โปรดอธิบายเนื้อหาที่อ้างอิง",
-		"Spiega il contenuto citato",
-		"Wyjaśnij zacytowaną treść",
-		"يرجى شرح المحتوى المقتبس",
-		"Будь ласка, поясніть процитований вміст",
-		"אנא הסבר את התוכן המצוטט",
-		"Sila terangkan kandungan yang dipetik",
-	)
+	return i18n.CatFor(l, "proxy.btw.please_explain_the_quoted_content")
 }
 
 func formatBtwPrompt(question, quote string) string {
@@ -902,9 +881,9 @@ func formatBtwPromptForLang(question, quote, lang string) string {
 	}
 	quoted := strings.Join(lines, "\n")
 	if q == "" {
-		return i18n.T20For(l, "请解释以下内容：\n", "請解釋以下內容：\n", "Please explain the following:\n", "以下の内容を説明してください：\n", "Lütfen aşağıdakini açıklayın:\n", "Vui lòng giải thích nội dung sau:\n", "다음 내용을 설명해 주세요:\n", "Por favor, explique o seguinte:\n", "Пожалуйста, объясните следующее:\n", "Por favor, explica lo siguiente:\n", "Bitte erkläre Folgendes:\n", "Veuillez expliquer ce qui suit :\n", "Tolong jelaskan hal berikut:\n", "โปรดอธิบายเนื้อหาต่อไปนี้:\n", "Spiega quanto segue:\n", "Wyjaśnij poniższą treść:\n", "يرجى شرح ما يلي:\n", "Будь ласка, поясніть наступне:\n", "אנא הסבר את הדברים הבאים:\n", "Sila terangkan perkara berikut:\n") + quoted
+		return i18n.CatFor(l, "proxy.btw.please_explain_the_following") + quoted
 	}
-	return i18n.T20For(l, "关于以下内容：\n", "關於以下內容：\n", "Regarding the following:\n", "以下の内容について：\n", "Aşağıdaki hakkında:\n", "Về nội dung sau:\n", "다음 내용에 대해:\n", "Sobre o seguinte:\n", "По поводу следующего:\n", "Con respecto a lo siguiente:\n", "Zu Folgendem:\n", "À propos de ce qui suit :\n", "Mengenai hal berikut:\n", "เกี่ยวกับเนื้อหาต่อไปนี้:\n", "Riguardo a quanto segue:\n", "W odniesieniu do poniższej treści:\n", "بخصوص ما يلي:\n", "Щодо наступного:\n", "לגבי הדברים הבאים:\n", "Berkenaan perkara berikut:\n") + quoted + "\n\n" + q
+	return i18n.CatFor(l, "proxy.btw.regarding_the_following") + quoted + "\n\n" + q
 }
 
 func formatBtwInsertText(cascadeID, title, question, answer string) string {
@@ -1629,29 +1608,7 @@ func (p *Proxy) handleBtwPromote(w http.ResponseWriter, r *http.Request) {
 	if port > 0 {
 		if rawResp, err := p.fetchUpstreamTrajectoryWithMaxAgeContext(r.Context(), sideID, port, token, 1500*time.Millisecond); err == nil && rawResp != nil {
 			if rawResp.Status == "CASCADE_RUN_STATUS_RUNNING" {
-				writeRPCError(w, http.StatusConflict, i18n.T20For(
-					i18n.ResolveLang(resolveRequestUILang(r)),
-					"旁路对话正在生成中，请等待完成后再转为独立对话",
-					"旁路對話正在生成中，請等待完成後再轉為獨立對話",
-					"Cannot continue as a new conversation while the side question is still running",
-					"サイド質問の生成中は独立した会話に変換できません。完了後にお試しください",
-					"Yan soru çalışırken yeni sohbete dönüştürülemez",
-					"Không thể chuyển thành hội thoại độc lập khi câu hỏi phụ đang chạy",
-					"사이드 질문이 생성 중일 때는 독립 대화로 전환할 수 없습니다",
-					"Não é possível continuar como nova conversa enquanto a pergunta paralela está em execução",
-					"Нельзя преобразовать в отдельный диалог, пока побочный вопрос выполняется",
-					"No se puede continuar como nueva conversación mientras la pregunta paralela sigue ejecutándose",
-					"Kann nicht in eine eigenständige Unterhaltung umgewandelt werden, solange die Nebenfrage läuft",
-					"Impossible de convertir en conversation indépendante pendant que la question annexe est en cours",
-					"Tidak dapat dijadikan percakapan mandiri saat pertanyaan sampingan masih berjalan",
-					"ไม่สามารถเปลี่ยนเป็นบทสนทนาอิสระได้ในขณะที่คำถามแยกกำลังทำงาน",
-					"Impossibile convertire in conversazione autonoma mentre la domanda a parte è in esecuzione",
-					"Nie można przekształcić w osobną rozmowę, gdy pytanie poboczne nadal działa",
-					"لا يمكن المتابعة كمحادثة جديدة بينما لا يزال السؤال الجانبي قيد التشغيل",
-					"Неможливо продовжити як окрему розмову, поки побічне запитання ще виконується",
-					"לא ניתן להמשיך כשיחה חדשה בזמן ששאלת הצד עדיין רצה",
-					"Tidak dapat diteruskan sebagai perbualan baharu semasa soalan sampingan masih berjalan",
-				))
+				writeRPCError(w, http.StatusConflict, i18n.CatFor(i18n.ResolveLang(resolveRequestUILang(r)), "proxy.btw.cannot_continue_as_a_new_conversatio"))
 				return
 			}
 			for i := len(rawResp.Trajectory.ParentReferences) - 1; i >= 0; i-- {
@@ -2174,7 +2131,7 @@ func isDefaultSideQuestionTitle(title string) bool {
 }
 
 func defaultSideQuestionTitleForLang(lang string) string {
-	return i18n.T20For(i18n.ResolveLang(lang), "旁路提问", "旁路提問", "Side question", "サイド質問", "Yan soru", "Hỏi nhanh nhánh phụ", "사이드 질문", "Pergunta paralela", "Боковой вопрос", "Pregunta paralela", "Nebenfrage", "Question annexe", "Pertanyaan sampingan", "คำถามแยก", "Domanda a latere", "Pytanie poboczne", "سؤال جانبي", "Побічне запитання", "שאלת צד", "Soalan sampingan")
+	return i18n.CatFor(i18n.ResolveLang(lang), "proxy.btw.side_question")
 }
 func resolveSideQuestionAnchorMessageID(allMessages []CascadeMessageItem, forkStepIndex int) string {
 	if len(allMessages) == 0 {

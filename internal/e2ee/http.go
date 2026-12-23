@@ -48,56 +48,12 @@ func resolveE2EERequestLang(r *http.Request) string {
 
 func relayPayloadTooLargeMessage(r *http.Request) string {
 	lang := resolveE2EERequestLang(r)
-	return i18n.T20For(
-		lang,
-		"当前通过中继连接，单文件上限 64MB（局域网直连最高支持 200MB）",
-		"目前透過中繼連線，單檔案上限 64MB（區域網路直連最高支援 200MB）",
-		"Connected via relay: 64 MB per-file limit (up to 200 MB over direct LAN).",
-		"リレー経由で接続中です。1 ファイルの上限は 64MB です（LAN 直接接続時は最大 200MB）。",
-		"Aktarım üzerinden bağlı: dosya başına 64 MB sınırı (doğrudan LAN bağlantısında en fazla 200 MB).",
-		"Đang kết nối qua Relay: giới hạn 64 MB mỗi tệp (tối đa 200 MB qua mạng LAN trực tiếp).",
-		"릴레이 연결 중에는 파일당 64 MB 제한이 적용됩니다 (LAN 직접 연결 시 최대 200 MB).",
-		"Conectado via relay: limite de 64 MB por arquivo (até 200 MB via LAN direta).",
-		"Подключение через Relay: лимит 64 МБ на файл (до 200 МБ при прямом подключении по LAN).",
-		"Conectado por relay: límite de 64 MB por archivo (hasta 200 MB por LAN directa).",
-		"Über Relay verbunden: Limit von 64 MB pro Datei (bis zu 200 MB über direktes LAN).",
-		"Connecté via Relay : limite de 64 Mo par fichier (jusqu'à 200 Mo en LAN direct).",
-		"Terhubung melalui Relay: batas 64 MB per file (hingga 200 MB melalui LAN langsung).",
-		"เชื่อมต่อผ่าน Relay: จำกัดขนาดไฟล์ละ 64 MB (สูงสุด 200 MB เมื่อเชื่อมต่อ LAN โดยตรง)",
-		"Connesso tramite Relay: limite di 64 MB per file (fino a 200 MB su LAN diretta).",
-		"Połączono przez Relay: limit 64 MB na plik (do 200 MB w bezpośredniej sieci LAN).",
-		"متصل عبر Relay: الحد الأقصى 64 MB لكل ملف (حتى 200 MB عبر اتصال LAN المباشر).",
-		"Підключено через Relay: обмеження 64 МБ на файл (до 200 МБ через пряму LAN).",
-		"מחובר דרך Relay: מגבלת 64 MB לקובץ (עד 200 MB בחיבור LAN ישיר).",
-		"Disambungkan melalui Relay: had 64 MB setiap fail (sehingga 200 MB melalui LAN terus).",
-	)
+	return i18n.CatFor(lang, "e2ee.http.connected_via_relay_64_mb_per_file_l")
 }
 
 func buildRelayResponseTooLargeBody(r *http.Request) []byte {
 	lang := resolveE2EERequestLang(r)
-	msg := i18n.T20For(
-		lang,
-		"文件超过中继 64MB 限制：免费中继带宽由大家共享，为避免大文件占满通道影响消息响应，请切换局域网或 VPN 直连后预览或下载，感谢理解。",
-		"檔案超過中繼 64MB 限制：免費中繼頻寬由大家共享，為避免大檔案佔滿通道影響訊息回應，請切換區域網路或 VPN 直連後預覽或下載，感謝理解。",
-		"File exceeds the 64 MB relay limit. Free relay bandwidth is shared by all users—please switch to LAN or VPN direct connection to preview or download large files.",
-		"ファイルが中継の 64MB 上限を超えています。無料中継帯域は全ユーザーで共有されるため、大容量ファイルは LAN または VPN 直接接続でプレビュー・ダウンロードしてください。",
-		"Dosya 64 MB aktarım sınırını aşıyor. Ücretsiz aktarım bant genişliği tüm kullanıcılarla paylaşılır; büyük dosyalar için lütfen LAN veya VPN doğrudan bağlantısına geçin.",
-		"Tệp vượt quá giới hạn 64 MB của Relay. Băng thông Relay miễn phí được dùng chung — hãy chuyển sang kết nối LAN hoặc VPN trực tiếp để xem trước hoặc tải tệp lớn.",
-		"파일이 릴레이 64 MB 제한을 초과했어요. 무료 릴레이 대역폭은 모든 사용자가 함께 쓰므로 대용량 파일은 LAN 또는 VPN 직접 연결로 미리보거나 다운로드해 주세요.",
-		"O arquivo excede o limite de 64 MB do relay. A banda do relay gratuito é compartilhada — use conexão direta via LAN ou VPN para visualizar ou baixar arquivos grandes.",
-		"Файл превышает лимит Relay 64 МБ. Бесплатный канал Relay общий — для просмотра или загрузки крупных файлов переключитесь на прямое подключение по LAN или VPN.",
-		"El archivo supera el límite de 64 MB del relay. El ancho de banda gratuito es compartido: usa una conexión directa por LAN o VPN para previsualizar o descargar archivos grandes.",
-		"Die Datei überschreitet das 64-MB-Relay-Limit. Kostenlose Relay-Bandbreite wird geteilt — bitte für große Dateien auf eine direkte LAN- oder VPN-Verbindung wechseln.",
-		"Le fichier dépasse la limite de 64 Mo du Relay. La bande passante gratuite du Relay est partagée — passez en connexion directe LAN ou VPN pour prévisualiser ou télécharger des fichiers volumineux.",
-		"File melebihi batas Relay 64 MB. Bandwidth Relay gratis dipakai bersama — silakan beralih ke koneksi langsung LAN atau VPN untuk pratinjau atau mengunduh file besar.",
-		"ไฟล์มีขนาดเกินขีดจำกัด Relay 64 MB แบนด์วิดท์ Relay ฟรีใช้งานร่วมกัน โปรดสลับไปเชื่อมต่อ LAN หรือ VPN โดยตรงเพื่อดูตัวอย่างหรือดาวน์โหลดไฟล์ขนาดใหญ่",
-		"Il file supera il limite Relay di 64 MB. La banda gratuita del Relay è condivisa tra tutti gli utenti: passa a una connessione diretta LAN o VPN per visualizzare in anteprima o scaricare file di grandi dimensioni.",
-		"Plik przekracza limit 64 MB dla Relay. Darmowe pasmo Relay jest współdzielone — przełącz się na bezpośrednie połączenie LAN lub VPN, aby wyświetlić podgląd lub pobrać duże pliki.",
-		"يتجاوز الملف حد Relay البالغ 64 MB. نطاق Relay المجاني مشترك بين جميع المستخدمين — يرجى التبديل إلى LAN أو اتصال VPN مباشر لمعاينة الملفات الكبيرة أو تنزيلها.",
-		"Файл перевищує обмеження Relay у 64 МБ. Безкоштовна смуга Relay є спільною для всіх користувачів — перейдіть на пряме підключення LAN або VPN, щоб переглянути чи завантажити великі файли.",
-		"הקובץ חורג ממגבלת 64 MB של ה-Relay. רוחב הפס החינמי של ה-Relay משותף לכל המשתמשים — עברו לחיבור LAN או VPN ישיר כדי לצפות בתצוגה מקדימה או להוריד קבצים גדולים.",
-		"Fail melebihi had Relay 64 MB. Jalur lebar Relay percuma dikongsi oleh semua pengguna — sila tukar kepada sambungan terus LAN atau VPN untuk pratonton atau muat turun fail besar.",
-	)
+	msg := i18n.CatFor(lang, "e2ee.http.file_exceeds_the_64_mb_relay_limit_f")
 	b, err := json.Marshal(map[string]string{
 		"error":   "relay_response_too_large",
 		"message": msg,

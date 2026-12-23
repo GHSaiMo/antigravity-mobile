@@ -48,7 +48,7 @@ const (
 	sttMinFinalSpeechMs     = 200
 	sttSpeechRMSThreshold   = 0.0035 // ~ -49 dBFS: catches soft iOS .measurement speech while rejecting quiet room floor
 	sttSegmentTimeout       = 25 * time.Second
-	sttRefineTimeout = 8 * time.Second
+	sttRefineTimeout        = 8 * time.Second
 
 	// Incremental live-preview (interim) gates for low-latency LAN/local STT endpoints.
 	sttInterimMinSpeechMs = 400
@@ -737,28 +737,7 @@ func sampleDictationRefineText(uiLang string) string {
 func (p *Proxy) TestDictationRefineConnectionForLang(ctx context.Context, reqHost, uiLang string) (string, string, error) {
 	cfg := p.activeCustomDictationConfig()
 	if !cfg.Refine.Ready {
-		return "", cfg.Refine.DisplayName, errors.New(i18n.T20For(uiLang,
-			"口语精修模型配置不完整，请检查 Base URL、模型 ID 与 API Key。",
-			"口語精修模型設定不完整，請檢查 Base URL、模型 ID 與 API Key。",
-			"Speech polish model is incomplete. Check Base URL, Model ID, and API Key.",
-			"音声整形モデルの設定が不完全です。Base URL、モデル ID、API Key を確認してください。",
-			"Konuşma düzeltme modeli eksik. Base URL, Model ID ve API Key'i kontrol edin.",
-			"Cấu hình mô hình tinh chỉnh giọng nói chưa đầy đủ. Kiểm tra Base URL, Model ID và API Key.",
-			"음성 다듬기 모델 설정이 불완전합니다. Base URL, 모델 ID, API 키를 확인하세요.",
-			"O modelo de refinamento de fala está incompleto. Verifique Base URL, Model ID e API Key.",
-			"Модель постобработки речи настроена не полностью. Проверьте Base URL, Model ID и API Key.",
-			"El modelo de refinamiento de voz está incompleto. Revisa Base URL, Model ID y API Key.",
-			"Das Sprachkorrektur-Modell ist unvollständig. Prüfe Base URL, Model ID und API Key.",
-			"Le modèle d'affinage vocal est incomplet. Vérifiez Base URL, Model ID et API Key.",
-			"Model penyempurnaan ucapan belum lengkap. Periksa Base URL, Model ID, dan API Key.",
-			"ตั้งค่าโมเดลขัดเกลาเสียงไม่ครบ กรุณาตรวจสอบ Base URL, Model ID และ API Key",
-			"Il modello di rifinitura vocale è incompleto. Controlla Base URL, Model ID e API Key.",
-			"Model korekty mowy jest niekompletny. Sprawdź Base URL, Model ID i API Key.",
-			"إعداد نموذج تنقيح الكلام غير مكتمل. تحقق من Base URL و Model ID و API Key.",
-			"Модель постобробки мовлення налаштована не повністю. Перевірте Base URL, Model ID і API Key.",
-			"הגדרת מודל ליטוש הדיבור חלקית. יש לבדוק Base URL, Model ID ו-API Key.",
-			"Model penghalusan pertuturan tidak lengkap. Semak Base URL, Model ID dan API Key.",
-		))
+		return "", cfg.Refine.DisplayName, errors.New(i18n.CatFor(uiLang, "proxy.custom_stt.speech_polish_model_is_incomplete_ch"))
 	}
 	sample := sampleDictationRefineText(uiLang)
 	out, err := p.callDictationRefineLLM(ctx, cfg.Refine, cfg.Prompt, sample, reqHost, uiLang)
@@ -774,81 +753,18 @@ func (p *Proxy) TestDictationRefineConnectionForLang(ctx context.Context, reqHos
 func (p *Proxy) TestDictationConnectionForLang(ctx context.Context, reqHost, uiLang string) (string, string, error) {
 	cfg := p.activeCustomDictationConfig()
 	if !cfg.Configured {
-		name := i18n.T20For(uiLang, "Antigravity 原生", "Antigravity 原生", "Antigravity Native", "Antigravity ネイティブ", "Antigravity Yerel", "Antigravity gốc", "Antigravity 기본", "Antigravity Nativo", "Встроенный Antigravity", "Antigravity nativo", "Antigravity nativ", "Antigravity natif", "Antigravity Bawaan", "Antigravity ในตัว", "Antigravity nativo", "Natywny Antigravity", "Antigravity الأصلي", "Вбудований Antigravity", "Antigravity מקורי", "Antigravity Asli")
+		name := i18n.CatFor(uiLang, "proxy.ai_assist_prefs.antigravity_native")
 		port, _, _ := p.ensureActiveUpstream(ctx)
 		if port <= 0 {
-			return "", name, errors.New(i18n.T20For(uiLang,
-				"未检测到运行中的 Antigravity 上游实例",
-				"未偵測到執行中的 Antigravity 上游執行個體",
-				"No running Antigravity upstream instance detected",
-				"実行中の Antigravity インスタンスが検出されませんでした",
-				"Çalışan Antigravity örneği bulunamadı",
-				"Không phát hiện tiến trình Antigravity đang chạy",
-				"실행 중인 Antigravity 인스턴스를 찾을 수 없습니다",
-				"Nenhuma instância do Antigravity em execução foi detectada",
-				"Запущенный экземпляр Antigravity не обнаружен",
-				"No se detectó ninguna instancia de Antigravity en ejecución",
-				"Keine laufende Antigravity-Instanz erkannt",
-				"Aucune instance Antigravity active détectée",
-				"Tidak ada instans Antigravity yang berjalan",
-				"ไม่พบอินสแตนซ์ Antigravity ที่กำลังทำงาน",
-				"Nessuna istanza Antigravity attiva rilevata",
-				"Nie wykryto działającej instancji Antigravity",
-				"لم يتم اكتشاف أي مثيل نشط لـ Antigravity",
-				"Не знайдено запущеного екземпляра Antigravity",
-				"לא נמצא מופע פעיל של Antigravity",
-				"Tiada tika Antigravity yang sedang berjalan dikesan",
-			))
+			return "", name, errors.New(i18n.CatFor(uiLang, "proxy.custom_stt.no_running_antigravity_upstream_inst"))
 		}
 		return "OK", name, nil
 	}
 	if strings.TrimSpace(cfg.BaseURL) == "" {
-		return "", cfg.DisplayName, errors.New(i18n.T20For(uiLang,
-			"请先填写语音识别接口 Base URL",
-			"請先填寫語音辨識介面 Base URL",
-			"Please enter a Speech-to-Text Base URL first",
-			"音声認識 API の Base URL を入力してください",
-			"Lütfen önce Ses Tanıma Base URL girin",
-			"Vui lòng nhập Base URL nhận dạng giọng nói trước",
-			"먼저 음성 인식 Base URL을 입력해 주세요",
-			"Informe primeiro a Base URL do serviço de reconhecimento de voz",
-			"Сначала укажите Base URL сервиса распознавания речи",
-			"Primero ingresa la Base URL del servicio de reconocimiento de voz",
-			"Bitte gib zuerst eine Base-URL für die Spracherkennung ein",
-			"Veuillez d'abord saisir l'URL de base de reconnaissance vocale",
-			"Masukkan Base URL layanan pengenalan suara terlebih dahulu",
-			"กรุณากรอก Base URL ของบริการรู้จำเสียงพูดก่อน",
-			"Inserisci prima il Base URL del servizio di riconoscimento vocale",
-			"Najpierw podaj Base URL usługi rozpoznawania mowy",
-			"يرجى إدخال Base URL لخدمة التعرف على الصوت أولاً",
-			"Спочатку введіть Base URL сервісу розпізнавання мовлення",
-			"נא להזין תחילה Base URL לשירות זיהוי הדיבור",
-			"Sila masukkan Base URL pengecaman pertuturan terlebih dahulu",
-		))
+		return "", cfg.DisplayName, errors.New(i18n.CatFor(uiLang, "proxy.custom_stt.please_enter_a_speech_to_text_base_u"))
 	}
 	if !cfg.Ready {
-		return "", cfg.DisplayName, errors.New(i18n.T20For(uiLang,
-			"当前远程语音识别接口需要配置 API Key",
-			"目前遠端語音辨識介面需要設定 API Key",
-			"An API Key is required for this remote Speech-to-Text endpoint",
-			"このリモート音声認識エンドポイントには API Key が必要です",
-			"Bu uzak ses tanıma uç noktası için API Key gerekli",
-			"Cần API Key cho điểm cuối nhận dạng giọng nói từ xa này",
-			"이 원격 음성 인식 엔드포인트에는 API 키가 필요합니다",
-			"É necessária uma API Key para este endpoint remoto de voz",
-			"Для этого удалённого сервиса распознавания речи требуется API Key",
-			"Se requiere una API Key para este endpoint remoto de voz",
-			"Für diesen Remote-Spracherkennungs-Endpunkt ist ein API-Schlüssel erforderlich",
-			"Une clé API est requise pour ce point de terminaison vocal distant",
-			"API Key diperlukan untuk endpoint pengenalan suara jarak jauh ini",
-			"จำเป็นต้องใช้ API Key สำหรับปลายทางรู้จำเสียงระยะไกลนี้",
-			"È richiesta una chiave API per questo endpoint vocale remoto",
-			"Ten zdalny punkt końcowy rozpoznawania mowy wymaga klucza API",
-			"مطلوب API Key لنقطة نهاية التعرف على الصوت البعيدة هذه",
-			"Для цього віддаленого сервісу розпізнавання мовлення потрібен API Key",
-			"נדרש מפתח API עבור נקודת קצה מרוחקת זו לזיהוי דיבור",
-			"Kunci API diperlukan untuk titik hujung pengecaman pertuturan jauh ini",
-		))
+		return "", cfg.DisplayName, errors.New(i18n.CatFor(uiLang, "proxy.custom_stt.an_api_key_is_required_for_this_remo"))
 	}
 	// 300 ms of silent 16kHz mono PCM16 (~9.6 KB WAV).
 	silentPCM := make([]byte, (sttDefaultSampleRate*300/1000)*2)
@@ -864,28 +780,7 @@ func (p *Proxy) TestDictationConnectionForLang(ctx context.Context, reqHost, uiL
 
 func localizeCustomSTTError(uiLang string, rawErr error, apiKey string) string {
 	detail := redactCustomAIAssistError(rawErr, apiKey)
-	prefix := i18n.T20For(uiLang,
-		"自定义语音识别失败",
-		"自訂語音辨識失敗",
-		"Custom speech recognition failed",
-		"カスタム音声認識に失敗しました",
-		"Özel ses tanıma başarısız",
-		"Nhận dạng giọng nói tùy chỉnh thất bại",
-		"사용자 지정 음성 인식 실패",
-		"Falha no reconhecimento de voz personalizado",
-		"Ошибка пользовательского распознавания речи",
-		"Error en el reconocimiento de voz personalizado",
-		"Benutzerdefinierte Spracherkennung fehlgeschlagen",
-		"Échec de la reconnaissance vocale personnalisée",
-		"Pengenalan suara kustom gagal",
-		"การรู้จำเสียงพูดแบบกำหนดเองล้มเหลว",
-		"Riconoscimento vocale personalizzato non riuscito",
-		"Błąd niestandardowego rozpoznawania mowy",
-		"فشل التعرف على الصوت المخصص",
-		"Помилка власного розпізнавання мовлення",
-		"זיהוי הדיבור המותאם אישית נכשל",
-		"Pengecaman pertuturan tersuai gagal",
-	)
+	prefix := i18n.CatFor(uiLang, "proxy.custom_stt.custom_speech_recognition_failed")
 	if detail == "" {
 		return prefix
 	}
@@ -905,28 +800,7 @@ func (p *Proxy) handleCustomSTTDictate(
 	cfg customDictationConfig,
 ) {
 	if !cfg.Ready {
-		msg := i18n.T20For(uiLang,
-			"已启用自定义语音识别，但尚未完成接口配置，请前往「设置 → 智能辅助 → 语音识别引擎」检查 Base URL 与 API Key。",
-			"已啟用自訂語音辨識，但尚未完成介面設定，請前往「設定 → 智慧輔助 → 語音辨識引擎」檢查 Base URL 與 API Key。",
-			"Custom speech recognition is enabled but incomplete. Check Base URL and API Key in Settings → AI Assist → Voice Dictation Engine.",
-			"カスタム音声認識が有効ですが設定が未完了です。「設定 → AI アシスト → 音声認識エンジン」で Base URL と API Key を確認してください。",
-			"Özel ses tanıma etkin ancak yapılandırma eksik. Ayarlar → AI Asistan → Ses Tanıma Motoru bölümünden Base URL ve API Key'i kontrol edin.",
-			"Đã bật nhận dạng giọng nói tùy chỉnh nhưng chưa cấu hình xong. Hãy kiểm tra Base URL và API Key trong Cài đặt → Hỗ trợ AI → Công cụ nhận dạng giọng nói.",
-			"사용자 지정 음성 인식이 켜져 있지만 설정이 완료되지 않았습니다. 설정 → AI 보조 → 음성 인식 엔진에서 Base URL과 API 키를 확인하세요.",
-			"O reconhecimento de voz personalizado está ativado, mas incompleto. Verifique a Base URL e a API Key em Configurações → Assistente IA → Motor de Reconhecimento de Voz.",
-			"Пользовательское распознавание речи включено, но не настроено. Проверьте Base URL и API Key в Настройки → AI-помощник → Движок распознавания речи.",
-			"El reconocimiento de voz personalizado está activado pero incompleto. Revisa Base URL y API Key en Ajustes → Asistente IA → Motor de reconocimiento de voz.",
-			"Benutzerdefinierte Spracherkennung ist aktiviert, aber unvollständig. Prüfe Base-URL und API-Schlüssel unter Einstellungen → KI-Assistent → Spracherkennungs-Engine.",
-			"La reconnaissance vocale personnalisée est activée mais incomplète. Vérifiez l'URL de base et la clé API dans Réglages → Assistant IA → Moteur de reconnaissance vocale.",
-			"Pengenalan suara kustom aktif tetapi belum lengkap. Periksa Base URL dan API Key di Pengaturan → Asisten AI → Mesin Pengenalan Suara.",
-			"เปิดใช้การรู้จำเสียงแบบกำหนดเองแล้วแต่ตั้งค่าไม่ครบ กรุณาตรวจสอบ Base URL และ API Key ที่ การตั้งค่า → ผู้ช่วย AI → เอนจินรู้จำเสียงพูด",
-			"Il riconoscimento vocale personalizzato è attivo ma incompleto. Controlla Base URL e API Key in Impostazioni → Assistente IA → Motore di riconoscimento vocale.",
-			"Niestandardowe rozpoznawanie mowy jest włączone, ale niekompletne. Sprawdź Base URL i klucz API w Ustawienia → Asystent AI → Silnik rozpoznawania mowy.",
-			"تم تفعيل التعرف على الصوت المخصص لكنه غير مكتمل. تحقق من Base URL و API Key في الإعدادات ← المساعد الذكي ← محرك التعرف على الصوت.",
-			"Власне розпізнавання мовлення увімкнено, але налаштування неповні. Перевірте Base URL і API Key у Налаштуваннях → AI-помічник → Рушій розпізнавання мовлення.",
-			"זיהוי הדיבור המותאם מופעל אך חסר הגדרות. בדוק Base URL ו-API Key בהגדרות ← עוזר AI ← מנוע זיהוי דיבור.",
-			"Pengecaman pertuturan tersuai didayakan tetapi tidak lengkap. Semak Base URL dan Kunci API dalam Tetapan → Pembantu AI → Enjin Pengecaman Pertuturan.",
-		)
+		msg := i18n.CatFor(uiLang, "proxy.custom_stt.custom_speech_recognition_is_enabled")
 		_ = writeJSONMsg(map[string]interface{}{"type": "error", "error": msg, "code": "custom_stt_unconfigured"})
 		return
 	}

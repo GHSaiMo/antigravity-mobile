@@ -327,28 +327,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 	}
 	var gatewayID string
 	if e2eeID, eErr := e2ee.LoadOrCreateIdentity(config.GetDataDir()); eErr != nil {
-		slog.Warn(i18n.T20(
-			"⚠️  初始化 E2EE 密钥失败，中继加密将不可用",
-			"⚠️  初始化 E2EE 金鑰失敗，中繼加密將無法使用",
-			"⚠️  Failed to initialize E2EE identity",
-			"⚠️  E2EE 鍵の初期化に失敗しました（リレー暗号化は利用不可）",
-			"⚠️  E2EE kimliği başlatılamadı, Relay şifrelemesi kullanılamayacak",
-			"⚠️  Khởi tạo danh tính E2EE thất bại, mã hóa Relay sẽ không khả dụng",
-			"⚠️  E2EE 키 초기화 실패, Relay 암호화를 사용할 수 없습니다",
-			"⚠️  Falha ao inicializar identidade E2EE; criptografia Relay indisponível",
-			"⚠️  Не удалось инициализировать ключи E2EE, шифрование Relay недоступно",
-			"⚠️  No se pudo inicializar la identidad E2EE; el cifrado de Relay no estará disponible",
-			"⚠️  E2EE-Identität konnte nicht initialisiert werden, Relay-Verschlüsselung nicht verfügbar",
-			"⚠️  Échec de l'initialisation de l'identité E2EE ; le chiffrement Relay sera indisponible",
-			"⚠️  Gagal menginisialisasi identitas E2EE; enkripsi Relay tidak tersedia",
-			"⚠️  เริ่มต้นข้อมูลประจำตัว E2EE ไม่สำเร็จ การเข้ารหัส Relay จะไม่สามารถใช้งานได้",
-			"⚠️  Inizializzazione dell'identità E2EE non riuscita; la crittografia Relay non sarà disponibile",
-			"⚠️  Nie udało się zainicjować tożsamości E2EE; szyfrowanie Relay nie będzie dostępne",
-			"⚠️  فشل تهيئة هوية E2EE",
-			"⚠️  Не вдалося ініціалізувати ідентифікатор E2EE; шифрування Relay буде недоступне",
-			"⚠️  אתחול זהות ה-E2EE נכשל; הצפנת Relay לא תהיה זמינה",
-			"⚠️  Gagal memulakan identiti E2EE; penyulitan Relay tidak akan tersedia",
-		), "err", eErr)
+		slog.Warn(i18n.Cat("gateway.server_bootstrap.failed_to_initialize_e2ee_identity"), "err", eErr)
 		gatewayID = e2ee.LoadOrCreateFallbackGatewayID(config.GetDataDir())
 	} else {
 		auth.SetDefaultE2EEPubKey(e2eeID.PublicKeyB64())
@@ -575,28 +554,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 	var hubMgrRef atomic.Pointer[hub.Hub]
 	var pushStore *notifier.PushDeviceStore
 	if ps, storeErr := notifier.NewPushDeviceStore(notifCfg.PushStorePath); storeErr != nil {
-		slog.Warn(i18n.T20(
-			"⚠️  初始化设备推送存储失败",
-			"⚠️  初始化裝置推播儲存失敗",
-			"⚠️  Failed to initialize device push storage",
-			"⚠️  デバイスプッシュストレージの初期化に失敗しました",
-			"⚠️  Cihaz bildirim deposu başlatılamadı",
-			"⚠️  Khởi tạo bộ lưu trữ thông báo đẩy thiết bị thất bại",
-			"⚠️  기기 푸시 저장소 초기화 실패",
-			"⚠️  Falha ao inicializar armazenamento de push dos dispositivos",
-			"⚠️  Не удалось инициализировать хранилище push-устройств",
-			"⚠️  No se pudo inicializar el almacenamiento de notificaciones push",
-			"⚠️  Push-Gerätespeicher konnte nicht initialisiert werden",
-			"⚠️  Échec de l'initialisation du stockage de notifications push",
-			"⚠️  Gagal menginisialisasi penyimpanan push perangkat",
-			"⚠️  เริ่มต้นพื้นที่จัดเก็บการแจ้งเตือนแบบพุชของอุปกรณ์ไม่สำเร็จ",
-			"⚠️  Inizializzazione dell'archivio notifiche push dei dispositivi non riuscita",
-			"⚠️  Nie udało się zainicjować magazynu powiadomień push dla urządzeń",
-			"⚠️  فشل تهيئة مخزن إشعارات الأجهزة",
-			"⚠️  Не вдалося ініціалізувати сховище push-сповіщень пристроїв",
-			"⚠️  אתחול אחסון התראות ה-Push של המכשירים נכשל",
-			"⚠️  Gagal memulakan storan pemberitahuan tolak peranti",
-		), "err", storeErr)
+		slog.Warn(i18n.Cat("gateway.server_bootstrap.failed_to_initialize_device_push_sto"), "err", storeErr)
 	} else {
 		pushStore = ps
 		notif.AttachPushStore(pushStore)
@@ -917,53 +875,10 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 				} else if i18n.IsHe() {
 					pushes = append(pushes, fmt.Sprintf("APNs מובנה (%s)", i18n.PluralHe(cnt, "מכשיר iOS אחד", "2 מכשירי iOS", fmt.Sprintf("%d מכשירי iOS", cnt))))
 				} else {
-					pushes = append(pushes, i18n.Sprintf20(
-						"APNs 原生 (%d 台 iOS)",
-						"APNs 原生 (%d 台 iOS)",
-						"APNs Native (%d iOS device(s))",
-						"APNs ネイティブ (%d 台の iOS)",
-						"Yerel APNs (%d iOS cihazı)",
-						"APNs gốc (%d thiết bị iOS)",
-						"기본 APNs (iOS 기기 %d대)",
-						"APNs nativo (%d dispositivo(s) iOS)",
-						"Нативный APNs (iOS: %d)",
-						"APNs nativo (%d dispositivo(s) iOS)",
-						"Natives APNs (%d iOS-Gerät(e))",
-						"APNs natif (%d appareil(s) iOS)",
-						"APNs Asli (%d perangkat iOS)",
-						"APNs เนทีฟ (อุปกรณ์ iOS %d เครื่อง)",
-						"APNs nativo (%d dispositivo/i iOS)",
-						"Natywne APNs (%d urządzeń iOS)",
-						"APNs الأصلي (%d أجهزة iOS)",
-						"Нативний APNs (пристроїв iOS: %d)",
-						"APNs מובנה (%d מכשירי iOS)",
-						"APNs Natif (%d peranti iOS)",
-						cnt,
-					))
+					pushes = append(pushes, i18n.CatKV("gateway.server_bootstrap.apns_native_p1_ios_device_s", "p1", cnt))
 				}
 			} else {
-				pushes = append(pushes, i18n.T20(
-					"APNs 原生 (等待 iOS 设备注册)",
-					"APNs 原生 (等待 iOS 裝置註冊)",
-					"APNs Native (Waiting for iOS device registration)",
-					"APNs ネイティブ (iOS デバイス登録待ち)",
-					"Yerel APNs (iOS cihaz kaydı bekleniyor)",
-					"APNs gốc (Đang chờ thiết bị iOS đăng ký)",
-					"기본 APNs (iOS 기기 등록 대기 중)",
-					"APNs nativo (Aguardando registro de dispositivo iOS)",
-					"Нативный APNs (ожидание регистрации iOS)",
-					"APNs nativo (esperando registro de dispositivo iOS)",
-					"Natives APNs (wartet auf iOS-Geräteregistrierung)",
-					"APNs natif (en attente d'enregistrement d'appareil iOS)",
-					"APNs Asli (Menunggu pendaftaran perangkat iOS)",
-					"APNs เนทีฟ (กำลังรอการลงทะเบียนอุปกรณ์ iOS)",
-					"APNs nativo (in attesa di registrazione dispositivo iOS)",
-					"Natywne APNs (oczekiwanie na rejestrację urządzenia iOS)",
-					"APNs الأصلي (بانتظار تسجيل جهاز iOS)",
-					"Нативний APNs (очікування реєстрації пристрою iOS)",
-					"APNs מובנה (ממתין לרישום מכשיר iOS)",
-					"APNs Natif (Menunggu pendaftaran peranti iOS)",
-				))
+				pushes = append(pushes, i18n.Cat("gateway.server_bootstrap.apns_native_waiting_for_ios_device_r"))
 			}
 		}
 		if notifCfg.FCMEnabled {
@@ -980,29 +895,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 				} else if i18n.IsHe() {
 					pushes = append(pushes, fmt.Sprintf("Push חיצוני (%s)", i18n.PluralHe(cnt, "ערוץ אחד", "2 ערוצים", fmt.Sprintf("%d ערוצים", cnt))))
 				} else {
-					pushes = append(pushes, i18n.Sprintf20(
-						"外部推送 (%d 渠道)",
-						"外部推播 (%d 渠道)",
-						"External Push (%d channel(s))",
-						"外部プッシュ (%d チャネル)",
-						"Harici Bildirim (%d kanal)",
-						"Đẩy bên ngoài (%d kênh)",
-						"외부 푸시 (%d개 채널)",
-						"Push externo (%d canal(is))",
-						"Внешние каналы (%d)",
-						"Push externo (%d canal(es))",
-						"Externer Push (%d Kanal/Kanäle)",
-						"Push externe (%d canal/canaux)",
-						"Push Eksternal (%d kanal)",
-						"การแจ้งเตือนภายนอก (%d ช่องทาง)",
-						"Push esterno (%d canale/i)",
-						"Zewnętrzny push (%d kanałów)",
-						"إشعارات خارجية (%d قنوات)",
-						"Зовнішній push (каналів: %d)",
-						"Push חיצוני (%d ערוצים)",
-						"Push Luaran (%d saluran)",
-						cnt,
-					))
+					pushes = append(pushes, i18n.CatKV("gateway.server_bootstrap.external_push_p1_channel_s", "p1", cnt))
 				}
 			}
 		}
@@ -1019,76 +912,13 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 	}
 	if pushSummary == "" {
 		if hubCfg.Mode == modeNode {
-			pushSummary = i18n.T20(
-				"转发至统一 Hub 推送",
-				"轉發至統一 Hub 推播",
-				"Relayed via Multigravity Hub",
-				"統合 Hub 経由でプッシュ通知",
-				"Multigravity Hub üzerinden iletilir",
-				"Chuyển tiếp qua Multigravity Hub",
-				"통합 Multigravity Hub로 전달",
-				"Encaminhado via Multigravity Hub",
-				"Пересылка через Multigravity Hub",
-				"Reenviado vía Multigravity Hub",
-				"Weitergeleitet über Multigravity Hub",
-				"Relayé via Multigravity Hub",
-				"Diteruskan melalui Multigravity Hub",
-				"ส่งต่อผ่าน Multigravity Hub",
-				"Inoltrato tramite Multigravity Hub",
-				"Przekazywane przez Multigravity Hub",
-				"مرحّل عبر Multigravity Hub",
-				"Передається через Multigravity Hub",
-				"מועבר דרך Multigravity Hub",
-				"Disampaikan melalui Multigravity Hub",
-			)
+			pushSummary = i18n.Cat("gateway.server_bootstrap.relayed_via_multigravity_hub")
 		} else {
-			pushSummary = i18n.T20(
-				"未配置 (支持 APNs / FCM)",
-				"未設定 (支援 APNs / FCM)",
-				"Not configured (Supports APNs / FCM)",
-				"未設定 (APNs / FCM 対応)",
-				"Yapılandırılmadı (APNs / FCM destekler)",
-				"Chưa cấu hình (Hỗ trợ APNs / FCM)",
-				"미설정 (APNs / FCM 지원)",
-				"Não configurado (Suporta APNs / FCM)",
-				"Не настроено (поддерживает APNs / FCM)",
-				"No configurado (compatible con APNs / FCM)",
-				"Nicht konfiguriert (unterstützt APNs / FCM)",
-				"Non configuré (compatible APNs / FCM)",
-				"Belum dikonfigurasi (Mendukung APNs / FCM)",
-				"ยังไม่ได้ตั้งค่า (รองรับ APNs / FCM)",
-				"Non configurato (supporta APNs / FCM)",
-				"Nie skonfigurowano (obsługuje APNs / FCM)",
-				"غير مضبوط (يدعم APNs / FCM)",
-				"Не налаштовано (підтримує APNs / FCM)",
-				"לא מוגדר (תומך ב-APNs / FCM)",
-				"Tidak dikonfigurasi (Menyokong APNs / FCM)",
-			)
+			pushSummary = i18n.Cat("gateway.server_bootstrap.not_configured_supports_apns_fcm")
 		}
 	}
 	if notifCfg.PushRedact {
-		pushSummary += i18n.T20(
-			" [隐私脱敏]",
-			" [隱私去識別化]",
-			" [Redacted]",
-			" [プライバシー保護]",
-			" [Gizlilik Maskeli]",
-			" [Ẩn riêng tư]",
-			" [개인정보 가림]",
-			" [Privacidade ocultada]",
-			" [Скрытие данных]",
-			" [Datos ocultos]",
-			" [Geschwärzt]",
-			" [Masqué]",
-			" [Disamarkan]",
-			" [ปกปิดข้อมูลส่วนตัว]",
-			" [Oscurato]",
-			" [Zanonimizowano]",
-			" [محجوب]",
-			" [Приховано]",
-			" [מושחר]",
-			" [Disunting]",
-		)
+		pushSummary += i18n.Cat("gateway.server_bootstrap.redacted")
 	}
 
 	// 5. Web frontend handler
@@ -1411,74 +1241,11 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 	var restartBinaryPath string
 	select {
 	case <-stopCh:
-		slog.Info(i18n.T20(
-			"🛑 网关正在安全停止...",
-			"🛑 閘道正在安全停止...",
-			"🛑 Gateway is gracefully shutting down...",
-			"🛑 ゲートウェイを安全に停止しています...",
-			"🛑 Gateway güvenli şekilde durduruluyor...",
-			"🛑 Gateway đang dừng an toàn...",
-			"🛑 게이트웨이를 안전하게 종료하는 중...",
-			"🛑 Encerrando o Gateway com segurança...",
-			"🛑 Шлюз корректно останавливается...",
-			"🛑 El Gateway se está deteniendo de forma segura...",
-			"🛑 Gateway wird sauber heruntergefahren...",
-			"🛑 Arrêt progressif de la passerelle en cours...",
-			"🛑 Menghentikan Gateway dengan aman...",
-			"🛑 กำลังปิดเกตเวย์อย่างปลอดภัย...",
-			"🛑 Arresto sicuro del gateway in corso...",
-			"🛑 Bezpieczne zatrzymywanie bramy...",
-			"🛑 جارٍ إيقاف البوابة بأمان...",
-			"🛑 Шлюз коректно зупиняється...",
-			"🛑 השער נסגר בצורה מסודרת...",
-			"🛑 Get laluan sedang ditutup dengan selamat...",
-		))
+		slog.Info(i18n.Cat("gateway.server_bootstrap.gateway_is_gracefully_shutting_down"))
 	case <-adminStopCh:
-		slog.Info(i18n.T20(
-			"🛑 收到本机停止指令，网关正在安全停止...",
-			"🛑 收到本機停止指令，閘道正在安全停止...",
-			"🛑 Received local stop command, gracefully shutting down...",
-			"🛑 ローカル停止要求を受信しました。ゲートウェイを安全に停止しています...",
-			"🛑 Yerel durdurma komutu alındı, Gateway güvenli şekilde durduruluyor...",
-			"🛑 Đã nhận lệnh dừng cục bộ, Gateway đang dừng an toàn...",
-			"🛑 로컬 중지 명령을 수신하여 게이트웨이를 안전하게 종료하는 중...",
-			"🛑 Comando local de parada recebido, encerrando o Gateway com segurança...",
-			"🛑 Получена локальная команда остановки, шлюз корректно завершается...",
-			"🛑 Comando local de parada recibido, deteniendo el Gateway de forma segura...",
-			"🛑 Lokaler Stoppbefehl empfangen, Gateway wird sauber beendet...",
-			"🛑 Commande d'arrêt local reçue, arrêt progressif de la passerelle...",
-			"🛑 Perintah berhenti lokal diterima, menghentikan Gateway dengan aman...",
-			"🛑 ได้รับคำสั่งหยุดจากเครื่องแล้ว กำลังปิดเกตเวย์อย่างปลอดภัย...",
-			"🛑 Ricevuto comando di arresto locale, arresto sicuro del gateway in corso...",
-			"🛑 Odebrano lokalne polecenie zatrzymania, bezpieczne zamykanie bramy...",
-			"🛑 تم استلام أمر إيقاف محلي، جارٍ الإيقاف بأمان...",
-			"🛑 Отримано локальну команду зупинки, шлюз коректно завершується...",
-			"🛑 התקבלה פקודת עצירה מקומית, השער נסגר בצורה מסודרת...",
-			"🛑 Perintah henti tempatan diterima, sedang menutup get laluan dengan selamat...",
-		))
+		slog.Info(i18n.Cat("gateway.server_bootstrap.received_local_stop_command_graceful"))
 	case restartBinaryPath = <-restartCh:
-		slog.Info(i18n.T20(
-			"🔄 mgy 网关更新完成，正在优雅重启以加载新版本...",
-			"🔄 mgy 閘道更新完成，正在優雅重啟以載入新版本...",
-			"🔄 mgy gateway updated, gracefully restarting to load the new version...",
-			"🔄 mgy ゲートウェイを更新しました。新バージョンを読み込むため再起動しています...",
-			"🔄 mgy Gateway güncellendi, yeni sürümü yüklemek için yeniden başlatılıyor...",
-			"🔄 Đã cập nhật mgy Gateway, đang khởi động lại an toàn để tải phiên bản mới...",
-			"🔄 mgy 게이트웨이 업데이트 완료, 새 버전 로드를 위해 안전하게 재시작하는 중...",
-			"🔄 Gateway mgy atualizado, reiniciando com segurança para carregar a nova versão...",
-			"🔄 Шлюз mgy обновлён, плавный перезапуск для загрузки новой версии...",
-			"🔄 Gateway mgy actualizado, reiniciando de forma segura para cargar la nueva versión...",
-			"🔄 mgy-Gateway aktualisiert, starte sauber neu, um die neue Version zu laden...",
-			"🔄 Passerelle mgy mise à jour, redémarrage en cours pour charger la nouvelle version...",
-			"🔄 Gateway mgy diperbarui, memulai ulang dengan aman untuk memuat versi baru...",
-			"🔄 อัปเดตเกตเวย์ mgy เสร็จสิ้น กำลังรีสตาร์ทอย่างนุ่มนวลเพื่อโหลดเวอร์ชันใหม่...",
-			"🔄 Gateway mgy aggiornato, riavvio sicuro per caricare la nuova versione...",
-			"🔄 Brama mgy zaktualizowana, bezpieczny restart w celu załadowania nowej wersji...",
-			"🔄 تم تحديث بوابة mgy، جارٍ إعادة التشغيل بأمان لتحميل الإصدار الجديد...",
-			"🔄 Шлюз mgy оновлено, виконується коректний перезапуск для завантаження нової версії...",
-			"🔄 שער mgy עודכן, מופעל מחדש בצורה מסודרת לטעינת הגרסה החדשה...",
-			"🔄 Get laluan mgy telah dikemas kini, sedang memulakan semula dengan selamat untuk memuatkan versi baharu...",
-		), "binary", restartBinaryPath)
+		slog.Info(i18n.Cat("gateway.server_bootstrap.mgy_gateway_updated_gracefully_resta"), "binary", restartBinaryPath)
 	}
 
 	// 1. Cancel long-polling local admin handlers and stop background watchers before draining HTTP servers.
@@ -1548,28 +1315,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 	// Note: runtime metadata removal and instLock.Release() run in the outermost defer registered
 	// at the top of runGatewayServerOnce — strictly AFTER deferred authStore/cacheAuditor/listener
 	// cleanup completes and strictly BEFORE runGatewayServerWithMode invokes performSelfRestart.
-	slog.Info(i18n.T20(
-		"✅ 网关已完全退出。",
-		"✅ 閘道已完全退出。",
-		"✅ Gateway stopped cleanly.",
-		"✅ ゲートウェイを正常に終了しました。",
-		"✅ Gateway güvenli şekilde durduruldu.",
-		"✅ Gateway đã dừng hoàn toàn.",
-		"✅ 게이트웨이가 정상적으로 종료되었습니다.",
-		"✅ Gateway encerrado com sucesso.",
-		"✅ Шлюз корректно остановлен.",
-		"✅ Gateway detenido correctamente.",
-		"✅ Gateway sauber beendet.",
-		"✅ Passerelle arrêtée proprement.",
-		"✅ Gateway berhenti dengan bersih.",
-		"✅ หยุดเกตเวย์เรียบร้อยแล้ว",
-		"✅ Gateway arrestato correttamente.",
-		"✅ Brama została poprawnie zatrzymana.",
-		"✅ تم إيقاف البوابة بنجاح.",
-		"✅ Шлюз коректно зупинено.",
-		"✅ השער נעצר בצורה מסודרת.",
-		"✅ Get laluan dihentikan dengan bersih.",
-	))
+	slog.Info(i18n.Cat("gateway.server_bootstrap.gateway_stopped_cleanly"))
 	if restartBinaryPath != "" {
 		keepLogOpenForRestart = true
 		return gatewayRunResult{restartBinaryPath: restartBinaryPath, rotLog: rotLog}

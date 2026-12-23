@@ -96,54 +96,12 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 			})
 			if err != nil {
 				if watcherCtx.Err() == nil {
-					slog.Warn(i18n.T20(
-						"⚠️  自建 E2EE 中继引擎准备失败",
-						"⚠️  自建 E2EE 中繼引擎準備失敗",
-						"⚠️  Failed to prepare self-hosted E2EE relay",
-						"⚠️  自前 E2EE リレーの準備に失敗しました",
-						"⚠️  Kendi barındırılan E2EE Relay hazırlanamadı",
-						"⚠️  Không thể chuẩn bị E2EE Relay tự lưu trữ",
-						"⚠️  자체 호스팅 E2EE Relay 준비 실패",
-						"⚠️  Falha ao preparar o E2EE Relay auto-hospedado",
-						"⚠️  Не удалось подготовить собственный E2EE Relay",
-						"⚠️  No se pudo preparar el Relay E2EE autohospedado",
-						"⚠️  Selbst gehostetes E2EE-Relay konnte nicht vorbereitet werden",
-						"⚠️  Échec de la préparation du relais E2EE auto-hébergé",
-						"⚠️  Gagal menyiapkan Relay E2EE mandiri",
-						"⚠️  เตรียม Relay E2EE แบบโฮสต์เองไม่สำเร็จ",
-						"⚠️  Impossibile preparare il Relay E2EE self-hosted",
-						"⚠️  Nie udało się przygotować własnego Relay E2EE",
-						"⚠️  فشل تجهيز Relay مشفّر E2EE المستضاف ذاتياً",
-						"⚠️  Не вдалося підготувати власний E2EE Relay",
-						"⚠️  הכנת ה-E2EE Relay באירוח עצמי נכשלה",
-						"⚠️  Gagal menyediakan Relay E2EE dihos sendiri",
-					), "err", err)
+					slog.Warn(i18n.Cat("gateway.server_tunnel.failed_to_prepare_self_hosted_e2ee_r"), "err", err)
 				}
 				return
 			}
 			if err := prov.Start(watcherCtx); err != nil {
-				slog.Warn(i18n.T20(
-					"⚠️  启动自建 E2EE 中继连接失败",
-					"⚠️  啟動自建 E2EE 中繼連線失敗",
-					"⚠️  Failed to start self-hosted E2EE relay",
-					"⚠️  自前 E2EE リレーの開始に失敗しました",
-					"⚠️  Kendi barındırılan E2EE Relay başlatılamadı",
-					"⚠️  Không thể khởi động kết nối E2EE Relay tự lưu trữ",
-					"⚠️  자체 호스팅 E2EE Relay 시작 실패",
-					"⚠️  Falha ao iniciar o E2EE Relay auto-hospedado",
-					"⚠️  Не удалось запустить собственный E2EE Relay",
-					"⚠️  No se pudo iniciar el Relay E2EE autohospedado",
-					"⚠️  Selbst gehostetes E2EE-Relay konnte nicht gestartet werden",
-					"⚠️  Échec du démarrage du relais E2EE auto-hébergé",
-					"⚠️  Gagal memulai Relay E2EE mandiri",
-					"⚠️  เริ่มการเชื่อมต่อ Relay E2EE แบบโฮสต์เองไม่สำเร็จ",
-					"⚠️  Impossibile avviare il Relay E2EE self-hosted",
-					"⚠️  Nie udało się uruchomić własnego Relay E2EE",
-					"⚠️  فشل تشغيل Relay مشفّر E2EE المستضاف ذاتياً",
-					"⚠️  Не вдалося запустити власний E2EE Relay",
-					"⚠️  הפעלת ה-E2EE Relay באירוח עצמי נכשלה",
-					"⚠️  Gagal memulakan Relay E2EE dihos sendiri",
-				), "endpoint", res.RelayEndpoint, "err", err)
+				slog.Warn(i18n.Cat("gateway.server_tunnel.failed_to_start_self_hosted_e2ee_rel"), "endpoint", res.RelayEndpoint, "err", err)
 				return
 			}
 			ts.mu.Lock()
@@ -183,29 +141,7 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 				portalAnnounceMu.Unlock()
 
 				unlock := auth.ConsoleLock()
-				fmt.Print(i18n.Sprintf20(
-					"\n  🌐 已分配专属公网子域名: %s\n     PC/手机浏览器可直接访问工作台（切节点自动跟踪，免重新配对）\n\n",
-					"\n  🌐 已分配專屬公網子網域: %s\n     PC/手機瀏覽器可直接存取工作台（切節點自動追蹤，免重新配對）\n\n",
-					"\n  🌐 Dedicated public subdomain ready: %s\n     Open directly in PC/Mobile browser (auto-follows node switches, no re-pairing)\n\n",
-					"\n  🌐 専用公開サブドメインが準備できました: %s\n     PC/スマホブラウザでそのまま開けます（ノード切替にも自動追従、再ペアリング不要）\n\n",
-					"\n  🌐 Özel genel alt alan adı hazır: %s\n     PC/Mobil tarayıcıda doğrudan açın (düğüm değişimlerini otomatik izler, yeniden eşleştirme gerekmez)\n\n",
-					"\n  🌐 Tên miền phụ công khai riêng đã sẵn sàng: %s\n     Mở trực tiếp trên trình duyệt PC/di động (tự theo dõi chuyển node, không cần ghép nối lại)\n\n",
-					"\n  🌐 전용 공개 서브도메인 준비 완료: %s\n     PC/모바일 브라우저에서 바로 열기 가능 (노드 전환 자동 추적, 재페어링 불필요)\n\n",
-					"\n  🌐 Subdomínio público dedicado pronto: %s\n     Abra direto no navegador do PC/celular (acompanha trocas de nó automaticamente, sem reparear)\n\n",
-					"\n  🌐 Выделенный публичный поддомен готов: %s\n     Откройте в браузере на ПК или телефоне (автослежение за сменой узлов, без повторного сопряжения)\n\n",
-					"\n  🌐 Subdominio público dedicado listo: %s\n     Ábrelo directo en el navegador de tu computadora o celular (sigue cambios de nodo sin volver a vincular)\n\n",
-					"\n  🌐 Dedizierte öffentliche Subdomain bereit: %s\n     Direkt im PC- oder Mobilbrowser öffnen (folgt Node-Wechseln automatisch, kein erneutes Koppeln)\n\n",
-					"\n  🌐 Sous-domaine public dédié prêt : %s\n     Ouvrez-le dans un navigateur PC/mobile (suit les changements de nœud sans réappairage)\n\n",
-					"\n  🌐 Subdomain publik khusus siap: %s\n     Buka langsung di browser PC/seluler (otomatis mengikuti pergantian node, tanpa pasang ulang)\n\n",
-					"\n  🌐 ซับโดเมนสาธารณะเฉพาะพร้อมใช้งานแล้ว: %s\n     เปิดในเบราว์เซอร์ PC/มือถือได้ทันที (ติดตามการสลับโหนดอัตโนมัติ ไม่ต้องจับคู่ใหม่)\n\n",
-					"\n  🌐 Sottodominio pubblico dedicato pronto: %s\n     Aprilo nel browser su PC o mobile (segue automaticamente i cambi di nodo, senza nuova associazione)\n\n",
-					"\n  🌐 Dedykowana publiczna subdomena gotowa: %s\n     Otwórz bezpośrednio w przeglądarce PC/mobilnej (automatycznie śledzi zmiany węzłów, bez ponownego parowania)\n\n",
-					"\n  🌐 النطاق الفرعي العام المخصص جاهز: %s\n     افتحه مباشرة في متصفح الحاسوب/الجوال (يتابع تبديل العقد تلقائياً دون إعادة إقران)\n\n",
-					"\n  🌐 Виділений публічний піддомен готовий: %s\n     Відкрийте напряму в браузері ПК/смартфона (автоматично відстежує зміну вузлів, без повторного сполучення)\n\n",
-					"\n  🌐 תת-דומיין ציבורי ייעודי מוכן: %s\n     פתחו ישירות בדפדפן מחשב/נייד (עוקב אוטומטית אחר החלפת צמתים, ללא צורך בצימוד מחדש)\n\n",
-					"\n  🌐 Subdomain awam khusus sedia: %s\n     Buka terus dalam pelayar PC/mudah alih (mengikut pertukaran nod secara automatik, tidak perlu padankan semula)\n\n",
-					portalURL,
-				))
+				fmt.Print(i18n.CatKV("gateway.server_tunnel.dedicated_public_subdomain_ready_p1", "p1", portalURL))
 				unlock()
 			}
 
@@ -391,28 +327,7 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 					cfRes, err = tunnel.RegisterOrFetchTunnel(watcherCtx, cfgCopy.WorkerURL, cfgCopy.InviteCode)
 					if err != nil {
 						if watcherCtx.Err() == nil {
-							slog.Warn(i18n.T20(
-								"⚠️  云端隧道注册失败",
-								"⚠️  雲端通道註冊失敗",
-								"⚠️  Cloud tunnel registration failed",
-								"⚠️  クラウドトンネルの登録に失敗しました",
-								"⚠️  Bulut tüneli kaydı başarısız",
-								"⚠️  Đăng ký đường hầm đám mây thất bại",
-								"⚠️  클라우드 터널 등록 실패",
-								"⚠️  Falha no registro do túnel na nuvem",
-								"⚠️  Не удалось зарегистрировать облачный туннель",
-								"⚠️  Falló el registro del túnel en la nube",
-								"⚠️  Cloud-Tunnel-Registrierung fehlgeschlagen",
-								"⚠️  Échec de l'enregistrement du tunnel cloud",
-								"⚠️  Pendaftaran terowongan cloud gagal",
-								"⚠️  ลงทะเบียนอุโมงค์คลาวด์ไม่สำเร็จ",
-								"⚠️  Registrazione del tunnel cloud non riuscita",
-								"⚠️  Rejestracja tunelu w chmurze nie powiodła się",
-								"⚠️  فشل تسجيل النفق السحابي",
-								"⚠️  Не вдалося зареєструвати хмарний тунель",
-								"⚠️  רישום מנהרת הענן נכשל",
-								"⚠️  Pendaftaran terowong awan gagal",
-							), "err", err)
+							slog.Warn(i18n.Cat("gateway.server_tunnel.cloud_tunnel_registration_failed"), "err", err)
 						}
 						return
 					}
@@ -461,54 +376,12 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 			prov, err := tunnel.NewProviderWithOptions(watcherCtx, cfRes, &cfgCopy, makeRelayOpts(false))
 			if err != nil {
 				if watcherCtx.Err() == nil {
-					slog.Warn(i18n.T20(
-						"⚠️  穿透引擎准备失败",
-						"⚠️  穿透引擎準備失敗",
-						"⚠️  Failed to prepare tunnel engine",
-						"⚠️  トンネルエンジンの準備に失敗しました",
-						"⚠️  Tünel motoru hazırlanamadı",
-						"⚠️  Không thể chuẩn bị engine đường hầm",
-						"⚠️  터널 엔진 준비 실패",
-						"⚠️  Falha ao preparar o motor de túnel",
-						"⚠️  Не удалось подготовить движок туннеля",
-						"⚠️  No se pudo preparar el motor de túnel",
-						"⚠️  Tunnel-Engine konnte nicht vorbereitet werden",
-						"⚠️  Échec de la préparation du moteur de tunnel",
-						"⚠️  Gagal menyiapkan mesin terowongan",
-						"⚠️  เตรียมเอ็นจินอุโมงค์ไม่สำเร็จ",
-						"⚠️  Impossibile preparare il motore tunnel",
-						"⚠️  Nie udało się przygotować silnika tunelu",
-						"⚠️  فشل تجهيز محرك النفق",
-						"⚠️  Не вдалося підготувати рушій тунелю",
-						"⚠️  הכנת מנוע המנהרה נכשלה",
-						"⚠️  Gagal menyediakan enjin terowong",
-					), "mode", cfRes.EffectiveMode(), "err", err)
+					slog.Warn(i18n.Cat("gateway.server_tunnel.failed_to_prepare_tunnel_engine"), "mode", cfRes.EffectiveMode(), "err", err)
 				}
 				return
 			}
 			if err := prov.Start(watcherCtx); err != nil {
-				slog.Warn(i18n.T20(
-					"⚠️  启动公网穿透隧道失败",
-					"⚠️  啟動公網穿透通道失敗",
-					"⚠️  Failed to start public tunnel",
-					"⚠️  公開トンネルの起動に失敗しました",
-					"⚠️  Genel tünel başlatılamadı",
-					"⚠️  Không thể khởi động đường hầm công khai",
-					"⚠️  공개 터널 시작 실패",
-					"⚠️  Falha ao iniciar o túnel público",
-					"⚠️  Не удалось запустить публичный туннель",
-					"⚠️  No se pudo iniciar el túnel público",
-					"⚠️  Öffentlicher Tunnel konnte nicht gestartet werden",
-					"⚠️  Échec du démarrage du tunnel public",
-					"⚠️  Gagal memulai terowongan publik",
-					"⚠️  เริ่มอุโมงค์สาธารณะไม่สำเร็จ",
-					"⚠️  Impossibile avviare il tunnel pubblico",
-					"⚠️  Nie udało się uruchomić publicznego tunelu",
-					"⚠️  فشل تشغيل النفق العام",
-					"⚠️  Не вдалося запустити публічний тунель",
-					"⚠️  הפעלת המנהרה הציבורית נכשלה",
-					"⚠️  Gagal memulakan terowong awam",
-				), "mode", prov.Mode(), "err", err)
+				slog.Warn(i18n.Cat("gateway.server_tunnel.failed_to_start_public_tunnel"), "mode", prov.Mode(), "err", err)
 				return
 			}
 			ts.mu.Lock()

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/logx"
 )
 
@@ -69,6 +70,36 @@ type cliJSONError struct {
 	Details           map[string]any `json:"details,omitempty"`
 }
 
+// preScanLangFlag returns the explicit --lang / -lang value before "--" (if any) so CLI
+// localization can initialize before reporting flag validation errors.
+func preScanLangFlag(args []string) string {
+	var lang string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			break
+		}
+		if arg == "--lang" || arg == "-lang" {
+			if i+1 < len(args) {
+				next := strings.TrimSpace(args[i+1])
+				if next != "" && !strings.HasPrefix(next, "-") {
+					lang = next
+					i++
+				}
+			}
+		} else if strings.HasPrefix(arg, "--lang=") {
+			if v := strings.TrimSpace(strings.TrimPrefix(arg, "--lang=")); v != "" {
+				lang = v
+			}
+		} else if strings.HasPrefix(arg, "-lang=") {
+			if v := strings.TrimSpace(strings.TrimPrefix(arg, "-lang=")); v != "" {
+				lang = v
+			}
+		}
+	}
+	return lang
+}
+
 // extractGlobalCLIFlags extracts --json, --data-dir, --profile, --antigravity-data-dir, --host-name,
 // and --lang anywhere in args (up to "--") so that profile/data-dir/host overrides take effect before
 // config.LoadDotEnv() and trailing flags such as `mgy clear <id> --json` work uniformly across all subcommands.
@@ -76,6 +107,26 @@ func extractGlobalCLIFlags(args []string) ([]string, globalCLIOptions, error) {
 	var opts globalCLIOptions
 	filtered := make([]string, 0, len(args))
 	var parseErr error
+
+	errLang := i18n.GetLang()
+	if pre := preScanLangFlag(args); pre != "" {
+		if norm := i18n.NormalizeLang(pre); norm != "" {
+			errLang = norm
+		}
+	}
+
+	validateLangValue := func(raw string) error {
+		if raw == "" || strings.EqualFold(raw, "auto") || strings.EqualFold(raw, "system") {
+			return nil
+		}
+		if i18n.NormalizeLang(raw) == "" {
+			return fmt.Errorf("%s", i18n.CatKVFor(errLang, "cli.flags.unsupported_lang",
+				"val", fmt.Sprintf("%q", raw),
+				"supported", strings.Join(i18n.AllLocales(), ", "),
+			))
+		}
+		return nil
+	}
 
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -95,7 +146,7 @@ func extractGlobalCLIFlags(args []string) ([]string, globalCLIOptions, error) {
 			if err != nil {
 				opts.JSON = true
 				if parseErr == nil {
-					parseErr = fmt.Errorf("invalid boolean value for %s: %q", arg[:strings.IndexByte(arg, '=')], rawVal)
+					parseErr = fmt.Errorf("%s", i18n.CatKVFor(errLang, "cli.flags.invalid_bool", "flag", arg[:strings.IndexByte(arg, '=')], "val", fmt.Sprintf("%q", rawVal)))
 				}
 				continue
 			}
@@ -107,7 +158,7 @@ func extractGlobalCLIFlags(args []string) ([]string, globalCLIOptions, error) {
 		if arg == "--data-dir" || arg == "-data-dir" {
 			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" || strings.HasPrefix(args[i+1], "-") {
 				if parseErr == nil {
-					parseErr = fmt.Errorf("flag %s requires a directory path value", arg)
+					parseErr = fmt.Errorf("%s", i18n.CatKVFor(errLang, "cli.flags.require_dir", "flag", arg))
 				}
 				continue
 			}
@@ -119,7 +170,7 @@ func extractGlobalCLIFlags(args []string) ([]string, globalCLIOptions, error) {
 			rawVal := strings.TrimSpace(arg[strings.IndexByte(arg, '=')+1:])
 			if rawVal == "" {
 				if parseErr == nil {
-					parseErr = fmt.Errorf("flag %s requires a non-empty directory path", arg[:strings.IndexByte(arg, '=')])
+					parseErr = fmt.Errorf("%s", i18n.CatKVFor(errLang, "cli.flags.require_nonempty_dir", "flag", arg[:strings.IndexByte(arg, '=')]))
 				}
 				continue
 			}
@@ -131,7 +182,7 @@ func extractGlobalCLIFlags(args []string) ([]string, globalCLIOptions, error) {
 		if arg == "--profile" || arg == "-profile" {
 			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" || strings.HasPrefix(args[i+1], "-") {
 				if parseErr == nil {
-					parseErr = fmt.Errorf("flag %s requires a profile name value", arg)
+					parseErr = fmt.Errorf("%s", i18n.CatKVFor(errLang, "cli.flags.require_profile", "flag", arg))
 				}
 				continue
 			}
@@ -143,7 +194,7 @@ func extractGlobalCLIFlags(args []string) ([]string, globalCLIOptions, error) {
 			rawVal := strings.TrimSpace(arg[strings.IndexByte(arg, '=')+1:])
 			if rawVal == "" {
 				if parseErr == nil {
-					parseErr = fmt.Errorf("flag %s requires a non-empty profile name", arg[:strings.IndexByte(arg, '=')])
+					parseErr = fmt.Errorf("%s", i18n.CatKVFor(errLang, "cli.flags.require_nonempty_profile", "flag", arg[:strings.IndexByte(arg, '=')]))
 				}
 				continue
 			}
@@ -155,7 +206,7 @@ func extractGlobalCLIFlags(args []string) ([]string, globalCLIOptions, error) {
 		if arg == "--antigravity-data-dir" || arg == "-antigravity-data-dir" {
 			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" || strings.HasPrefix(args[i+1], "-") {
 				if parseErr == nil {
-					parseErr = fmt.Errorf("flag %s requires a directory path value", arg)
+					parseErr = fmt.Errorf("%s", i18n.CatKVFor(errLang, "cli.flags.require_dir", "flag", arg))
 				}
 				continue
 			}
@@ -167,7 +218,7 @@ func extractGlobalCLIFlags(args []string) ([]string, globalCLIOptions, error) {
 			rawVal := strings.TrimSpace(arg[strings.IndexByte(arg, '=')+1:])
 			if rawVal == "" {
 				if parseErr == nil {
-					parseErr = fmt.Errorf("flag %s requires a non-empty directory path", arg[:strings.IndexByte(arg, '=')])
+					parseErr = fmt.Errorf("%s", i18n.CatKVFor(errLang, "cli.flags.require_nonempty_dir", "flag", arg[:strings.IndexByte(arg, '=')]))
 				}
 				continue
 			}
@@ -179,7 +230,7 @@ func extractGlobalCLIFlags(args []string) ([]string, globalCLIOptions, error) {
 		if arg == "--host-name" || arg == "-host-name" {
 			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" || strings.HasPrefix(args[i+1], "-") {
 				if parseErr == nil {
-					parseErr = fmt.Errorf("flag %s requires a display name value", arg)
+					parseErr = fmt.Errorf("%s", i18n.CatKVFor(errLang, "cli.flags.require_host_name", "flag", arg))
 				}
 				continue
 			}
@@ -191,7 +242,7 @@ func extractGlobalCLIFlags(args []string) ([]string, globalCLIOptions, error) {
 			rawVal := strings.TrimSpace(arg[strings.IndexByte(arg, '=')+1:])
 			if rawVal == "" {
 				if parseErr == nil {
-					parseErr = fmt.Errorf("flag %s requires a non-empty display name", arg[:strings.IndexByte(arg, '=')])
+					parseErr = fmt.Errorf("%s", i18n.CatKVFor(errLang, "cli.flags.require_nonempty_host_name", "flag", arg[:strings.IndexByte(arg, '=')]))
 				}
 				continue
 			}
@@ -203,18 +254,36 @@ func extractGlobalCLIFlags(args []string) ([]string, globalCLIOptions, error) {
 		if arg == "--lang" || arg == "-lang" {
 			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" || strings.HasPrefix(args[i+1], "-") {
 				if parseErr == nil {
-					parseErr = fmt.Errorf("flag %s requires a language code value", arg)
+					parseErr = fmt.Errorf("%s", i18n.CatKVFor(errLang, "cli.flags.require_lang", "flag", arg))
 				}
 				continue
 			}
-			opts.Lang = strings.TrimSpace(args[i+1])
+			rawVal := strings.TrimSpace(args[i+1])
 			i++
+			if vErr := validateLangValue(rawVal); vErr != nil {
+				if parseErr == nil {
+					parseErr = vErr
+				}
+				continue
+			}
+			opts.Lang = rawVal
 			continue
-		} else if strings.HasPrefix(arg, "--lang=") {
-			opts.Lang = strings.TrimSpace(strings.TrimPrefix(arg, "--lang="))
-			continue
-		} else if strings.HasPrefix(arg, "-lang=") {
-			opts.Lang = strings.TrimSpace(strings.TrimPrefix(arg, "-lang="))
+		} else if strings.HasPrefix(arg, "--lang=") || strings.HasPrefix(arg, "-lang=") {
+			flagName := arg[:strings.IndexByte(arg, '=')]
+			rawVal := strings.TrimSpace(arg[strings.IndexByte(arg, '=')+1:])
+			if rawVal == "" {
+				if parseErr == nil {
+					parseErr = fmt.Errorf("%s", i18n.CatKVFor(errLang, "cli.flags.require_nonempty_lang", "flag", flagName))
+				}
+				continue
+			}
+			if vErr := validateLangValue(rawVal); vErr != nil {
+				if parseErr == nil {
+					parseErr = vErr
+				}
+				continue
+			}
+			opts.Lang = rawVal
 			continue
 		}
 
@@ -269,7 +338,7 @@ func applyGlobalAntigravityDataDirOverride(dir string) (string, error) {
 		return "", nil
 	}
 	if strings.ContainsAny(trimmed, "\r\n\x00") {
-		return "", fmt.Errorf("invalid --antigravity-data-dir path: contains forbidden control characters")
+		return "", fmt.Errorf("%s", i18n.Cat("cli.flags.invalid_data_dir_ctrl"))
 	}
 	expanded := expandHomePath(trimmed)
 	if abs, err := filepath.Abs(expanded); err == nil {
@@ -296,7 +365,7 @@ func applyGlobalHostNameOverride(hostName string) (string, error) {
 		return "", nil
 	}
 	if strings.ContainsAny(trimmed, "\r\n\x00") {
-		return "", fmt.Errorf("invalid --host-name value: contains forbidden control characters")
+		return "", fmt.Errorf("%s", i18n.Cat("cli.flags.invalid_host_name_ctrl"))
 	}
 	if err := os.Setenv("MGY_GATEWAY_NAME", trimmed); err != nil {
 		return "", err
@@ -461,10 +530,10 @@ func unsupportedJSONCommandError(rawArg string) (command, message string) {
 	cmd := normalizeTopLevelCommand(rawArg)
 	switch cmd {
 	case "url", "web", "cockpit", "cloudflare", "cf", "lan", "service", "daemon", "help", "run", "hub", "node":
-		return cmd, fmt.Sprintf("command %q does not support --json in this version (check capabilities via mgy version --json)", cmd)
+		return cmd, i18n.CatKV("cli.flags.json_unsupported", "cmd", cmd)
 	}
 	if strings.HasPrefix(rawArg, "-") {
-		return "run", `command "run" does not support --json (check capabilities via mgy version --json)`
+		return "run", i18n.CatKV("cli.flags.json_unsupported", "cmd", "run")
 	}
 	return cmd, fmt.Sprintf("unknown subcommand: %s", rawArg)
 }

@@ -320,29 +320,7 @@ func defaultPrintHubPairPrompt(hubName, requesterIP, formattedCode string) {
 	requesterIP = sanitizeHubDisplayName(requesterIP)
 	fmt.Println()
 	fmt.Println("  ==================================================================")
-	fmt.Print(i18n.Sprintf20(
-		"    🔐 局域网 Hub 请求接入本机\n    Hub 名称: %s (%s)\n    请在 Hub 端输入确认码:  %s   (2 分钟内有效，限试 3 次)\n",
-		"    🔐 區域網路 Hub 請求連線至本機\n    Hub 名稱: %s (%s)\n    請在 Hub 端輸入確認碼:  %s   (2 分鐘內有效，限試 3 次)\n",
-		"    🔐 LAN Hub Pairing Request\n    Hub Name: %s (%s)\n    Enter confirmation code on Hub:  %s   (Valid 2 mins, max 3 tries)\n",
-		"    🔐 LAN Hub 接続リクエスト\n    Hub 名: %s (%s)\n    Hub 側で確認コードを入力してください:  %s   (2分間有効・最大3回)\n",
-		"    🔐 Yerel Ağ Hub Eşleştirme İsteği\n    Hub Adı: %s (%s)\n    Hub tarafında onay kodunu girin:  %s   (2 dk geçerli, en fazla 3 deneme)\n",
-		"    🔐 Yêu cầu ghép nối Hub qua mạng LAN\n    Tên Hub: %s (%s)\n    Nhập mã xác nhận trên Hub:  %s   (Có hiệu lực 2 phút, tối đa 3 lần thử)\n",
-		"    🔐 LAN Hub 연결 요청\n    Hub 이름: %s (%s)\n    Hub에서 확인 코드를 입력해 주세요:  %s   (2분간 유효, 최대 3회)\n",
-		"    🔐 Solicitação de pareamento do Hub na LAN\n    Nome do Hub: %s (%s)\n    Digite o código de confirmação no Hub:  %s   (Válido por 2 min, máx. 3 tentativas)\n",
-		"    🔐 Запрос сопряжения LAN Hub\n    Имя Hub: %s (%s)\n    Введите код подтверждения на Hub:  %s   (действует 2 мин, макс. 3 попытки)\n",
-		"    🔐 Solicitud de vinculación del Hub en LAN\n    Nombre del Hub: %s (%s)\n    Introduce el código de confirmación en el Hub:  %s   (válido 2 min, máx. 3 intentos)\n",
-		"    🔐 LAN-Hub-Kopplungsanfrage\n    Hub-Name: %s (%s)\n    Bestätigungscode am Hub eingeben:  %s   (2 Min. gültig, max. 3 Versuche)\n",
-		"    🔐 Demande d'appairage du Hub LAN\n    Nom du Hub : %s (%s)\n    Saisissez le code de confirmation sur le Hub :  %s   (Valide 2 min, 3 essais max)\n",
-		"    🔐 Permintaan Pemasangan Hub LAN\n    Nama Hub: %s (%s)\n    Masukkan kode konfirmasi di Hub:  %s   (Berlaku 2 menit, maks. 3 kali)\n",
-		"    🔐 คำขอจับคู่ LAN Hub\n    ชื่อ Hub: %s (%s)\n    กรอกรหัสยืนยันบน Hub:  %s   (ใช้ได้ 2 นาที ลองได้สูงสุด 3 ครั้ง)\n",
-		"    🔐 Richiesta di associazione Hub LAN\n    Nome Hub: %s (%s)\n    Inserisci il codice di conferma sull'Hub:  %s   (Valido 2 min, max 3 tentativi)\n",
-		"    🔐 Żądanie parowania LAN Hub\n    Nazwa Hub: %s (%s)\n    Wpisz kod potwierdzenia na Hubie:  %s   (Ważny 2 min, maks. 3 próby)\n",
-		"    🔐 طلب إقران LAN Hub\n    اسم Hub: %s (%s)\n    أدخل رمز التأكيد على Hub:  %s   (صالح لدقيقتين، بحد أقصى 3 محاولات)\n",
-		"    🔐 Запит на сполучення LAN Hub\n    Назва Hub: %s (%s)\n    Введіть код підтвердження на Hub:  %s   (Діє 2 хв, макс. 3 спроби)\n",
-		"    🔐 בקשת צימוד LAN Hub\n    שם ה-Hub: %s (%s)\n    הזינו את קוד האישור ב-Hub:  %s   (בתוקף ל-2 דקות, עד 3 ניסיונות)\n",
-		"    🔐 Permintaan Padanan LAN Hub\n    Nama Hub: %s (%s)\n    Masukkan kod pengesahan di Hub:  %s   (Sah 2 min, maks 3 cubaan)\n",
-		hubName, requesterIP, formattedCode,
-	))
+	fmt.Print(i18n.CatKV("hub.pair_node.lan_hub_pairing_request_hub_name_p1", "p1", hubName, "p2", requesterIP, "p3", formattedCode))
 	fmt.Println("  ==================================================================")
 	fmt.Println()
 }
@@ -350,29 +328,7 @@ func defaultPrintHubPairPrompt(hubName, requesterIP, formattedCode string) {
 func defaultPrintHubPairApproved(hubName, hubID string) {
 	hubName = sanitizeHubDisplayName(hubName)
 	hubID = sanitizeHubDisplayName(hubID)
-	fmt.Print(i18n.Sprintf20(
-		"  ✅ 已授权 Hub「%s」(%s) 接入本机（可随时通过 `mgy hub links` 查看或 `mgy hub unlink` 吊销）\n",
-		"  ✅ 已授權 Hub「%s」(%s) 連線至本機（可隨時透過 `mgy hub links` 檢視或 `mgy hub unlink` 撤銷）\n",
-		"  ✅ Authorized Hub %q (%s) to connect (inspect via `mgy hub links`, revoke via `mgy hub unlink`)\n",
-		"  ✅ Hub「%s」(%s) の接続を承認しました（`mgy hub links` で確認、`mgy hub unlink` で解除できます）\n",
-		"  ✅ Hub %q (%s) bağlantısına izin verildi (`mgy hub links` ile görüntüleyin, `mgy hub unlink` ile iptal edin)\n",
-		"  ✅ Đã cấp quyền kết nối cho Hub %q (%s) (xem bằng `mgy hub links`, thu hồi bằng `mgy hub unlink`)\n",
-		"  ✅ Hub %q (%s) 연결을 승인했어요 (`mgy hub links`로 확인, `mgy hub unlink`로 해제)\n",
-		"  ✅ Hub %q (%s) autorizado a conectar (veja com `mgy hub links` ou revogue com `mgy hub unlink`)\n",
-		"  ✅ Подключение Hub %q (%s) разрешено (просмотр: `mgy hub links`, отзыв: `mgy hub unlink`)\n",
-		"  ✅ Se autorizó la conexión del Hub %q (%s) (ver con `mgy hub links`, revocar con `mgy hub unlink`)\n",
-		"  ✅ Hub %q (%s) zur Verbindung autorisiert (`mgy hub links` zum Anzeigen, `mgy hub unlink` zum Widerrufen)\n",
-		"  ✅ Connexion autorisée pour le Hub %q (%s) (voir via `mgy hub links`, révoquer via `mgy hub unlink`)\n",
-		"  ✅ Hub %q (%s) diizinkan terhubung (lihat via `mgy hub links`, cabut via `mgy hub unlink`)\n",
-		"  ✅ อนุญาตให้ Hub %q (%s) เชื่อมต่อแล้ว (ดูด้วย `mgy hub links` หรือยกเลิกด้วย `mgy hub unlink`)\n",
-		"  ✅ Hub %q (%s) autorizzato alla connessione (visualizza con `mgy hub links`, revoca con `mgy hub unlink`)\n",
-		"  ✅ Autoryzowano połączenie Hub %q (%s) (sprawdź: `mgy hub links`, unieważnij: `mgy hub unlink`)\n",
-		"  ✅ تم تفويض Hub %q (%s) للاتصال (للفحص: `mgy hub links`، للإلغاء: `mgy hub unlink`)\n",
-		"  ✅ Підключення Hub %q (%s) дозволено (перегляд: `mgy hub links`, відкликання: `mgy hub unlink`)\n",
-		"  ✅ Hub %q (%s) אושר להתחברות (לבדיקה: `mgy hub links`, לביטול הרשאה: `mgy hub unlink`)\n",
-		"  ✅ Hub %q (%s) dibenarkan untuk bersambung (semak melalui `mgy hub links`, batalkan melalui `mgy hub unlink`)\n",
-		hubName, hubID,
-	))
+	i18n.CLIPrint(os.Stdout, i18n.CatKV("hub.pair_node.authorized_hub_q_s_to_connect_inspec", "hub", hubName, "id", hubID))
 }
 
 // WrapHandler mounts node-side Hub pairing, IP-verification, and link-management routes on a standalone/node gateway,
@@ -420,6 +376,7 @@ func (a *NodeAgent) WrapHandler(next http.Handler) http.Handler {
 // HandleHubPairRequest handles POST /api/v1/hub/pair-request from a LAN Hub.
 // It prints a 6-char confirmation code on this machine's terminal and returns only challenge metadata.
 func (a *NodeAgent) HandleHubPairRequest(w http.ResponseWriter, r *http.Request) {
+	w = withHubLang(w, r)
 	if r.Method != http.MethodPost {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
@@ -505,6 +462,7 @@ func (a *NodeAgent) HandleHubPairRequest(w http.ResponseWriter, r *http.Request)
 // HandleHubIssueLocalCode handles POST /api/v1/hub/pair-code called locally by `mgy pair -hub`.
 // Useful when the target mgy runs in background/tmux and the user cannot see foreground logs.
 func (a *NodeAgent) HandleHubIssueLocalCode(w http.ResponseWriter, r *http.Request) {
+	w = withHubLang(w, r)
 	if r.Method != http.MethodPost {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
@@ -548,6 +506,7 @@ func (a *NodeAgent) HandleHubIssueLocalCode(w http.ResponseWriter, r *http.Reque
 // HandleHubPairConfirm handles POST /api/v1/hub/pair-confirm from a LAN Hub.
 // Verifies the 6-char confirmation code (max 3 attempts), persists the Hub link, and hot-enables push relay.
 func (a *NodeAgent) HandleHubPairConfirm(w http.ResponseWriter, r *http.Request) {
+	w = withHubLang(w, r)
 	if r.Method != http.MethodPost {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
@@ -705,6 +664,7 @@ func (a *NodeAgent) HandleHubPairConfirm(w http.ResponseWriter, r *http.Request)
 // HandleHubVerify handles POST /api/v1/hub/verify.
 // Proves possession of the shared nodeToken for the given hub_id via HMAC-SHA256 without revealing the token.
 func (a *NodeAgent) HandleHubVerify(w http.ResponseWriter, r *http.Request) {
+	w = withHubLang(w, r)
 	if r.Method != http.MethodPost {
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
@@ -757,6 +717,7 @@ func (a *NodeAgent) HandleHubVerify(w http.ResponseWriter, r *http.Request) {
 
 // HandleHubLinks handles GET /api/v1/hub/links and DELETE /api/v1/hub/links/{hubID} for local admin inspection/revocation.
 func (a *NodeAgent) HandleHubLinks(w http.ResponseWriter, r *http.Request) {
+	w = withHubLang(w, r)
 	if !isLocalAdminCaller(r) {
 		writeJSONError(w, http.StatusForbidden, "forbidden: local admin access required")
 		return

@@ -326,7 +326,7 @@ func isSafeSidecarID(id string) bool {
 // HandleGetAutomations serves GET /gateway/automations.
 func (p *Proxy) HandleGetAutomations(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		writeAPIError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "api.err.method_not_allowed")
 		return
 	}
 
@@ -654,7 +654,7 @@ func (p *Proxy) HandleGetAutomations(w http.ResponseWriter, r *http.Request) {
 // HandleManageAutomation serves POST /gateway/automations/manage.
 func (p *Proxy) HandleManageAutomation(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		writeAPIError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "api.err.method_not_allowed")
 		return
 	}
 
@@ -767,7 +767,7 @@ func (p *Proxy) HandleManageAutomation(w http.ResponseWriter, r *http.Request) {
 // existing sidecar permissions, restart policy, and other flags.
 func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		writeAPIError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "api.err.method_not_allowed")
 		return
 	}
 
@@ -1077,7 +1077,7 @@ func normalizeSidecarConfigToSnake(src map[string]interface{}) map[string]interf
 // HandleGetAutomationLogs serves GET /gateway/automations/logs?sidecarId=<id>&tail=200&file=sidecar.log.
 func (p *Proxy) HandleGetAutomationLogs(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, `{"error":"Method not allowed"}`, http.StatusMethodNotAllowed)
+		writeAPIError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "api.err.method_not_allowed")
 		return
 	}
 	sid := strings.TrimSpace(r.URL.Query().Get("sidecarId"))
@@ -1459,7 +1459,7 @@ func parseSidecarEventRecord(id, sidecarID, friendlyName string, fallbackTime ti
 	}
 
 	status := "success"
-	msg := i18n.T20For(resolvedLang, "自动化执行完成", "自動化執行完成", "Automation completed", "オートメーション実行完了", "Otomasyon tamamlandı", "Tự động hóa đã hoàn tất", "자동화 실행 완료", "Automação concluída", "Автоматизация завершена", "Automatización completada", "Automatisierung abgeschlossen", "Automatisation terminée", "Otomatisasi selesai", "การทำงานอัตโนมัติเสร็จสมบูรณ์", "Automazione completata", "Automatyzacja zakończona", "اكتملت الأتمتة", "Автоматизацію завершено", "האוטומציה הושלמה", "Automasi selesai")
+	msg := i18n.CatFor(resolvedLang, "proxy.automations.automation_completed")
 	if strings.TrimSpace(raw.Error) != "" {
 		status = "error"
 		msg = raw.Error

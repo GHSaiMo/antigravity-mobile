@@ -46,7 +46,7 @@ func defaultAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 		machineProvider(engineOpenAIMT, lang),
 		{
 			ID:             AIAssistEngineOpenAI,
-			Name:           i18n.T20For(lang, "OpenAI 兼容接口", "OpenAI 相容介面", "OpenAI-Compatible API", "OpenAI 互換 API", "OpenAI Uyumlu API", "API tương thích OpenAI", "OpenAI 호환 API", "API compatível com OpenAI", "OpenAI-совместимый API", "API compatible con OpenAI", "OpenAI-kompatible API", "API compatible OpenAI", "API Kompatibel OpenAI", "API ที่เข้ากันได้กับ OpenAI", "API compatibile con OpenAI", "API zgodne z OpenAI", "واجهة API متوافقة مع OpenAI", "API, сумісний з OpenAI", "API תואם OpenAI", "API Serasi OpenAI"),
+			Name:           i18n.CatFor(lang, "proxy.ai_assist_providers.openai_compatible_api"),
 			Category:       providerCategoryLLM,
 			DefaultBaseURL: "https://api.openai.com/v1",
 			DefaultModel:   "gpt-6-luna",
@@ -75,7 +75,7 @@ func defaultAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 		},
 		{
 			ID:             AIAssistEngineGemini,
-			Name:           i18n.T20For(lang, "Gemini 官方 API", "Gemini 官方 API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "API Google Gemini", "Google Gemini API", "Google Gemini API", "API Google Gemini", "Google Gemini API", "Google Gemini API", "Google Gemini API", "Google Gemini API", "API Google Gemini"),
+			Name:           i18n.CatFor(lang, "proxy.ai_assist_providers.google_gemini_api"),
 			Category:       providerCategoryLLM,
 			DefaultBaseURL: "https://generativelanguage.googleapis.com",
 			DefaultModel:   "gemini-flash-lite-latest",
@@ -104,33 +104,12 @@ func defaultAIAssistProviderSpecsForLang(lang string) []AIAssistProviderSpec {
 		},
 		{
 			ID:                 AIAssistEngineBuiltin,
-			Name:               i18n.T20For(lang, "Antigravity 内置", "Antigravity 內建", "Antigravity Built-in", "Antigravity 内蔵", "Antigravity Dahili", "Antigravity tích hợp", "Antigravity 기본 내장", "Antigravity Integrado", "Встроенный Antigravity", "Antigravity integrado", "Antigravity (integriert)", "Antigravity intégré", "Antigravity Bawaan", "Antigravity ในตัว", "Antigravity integrato", "Antigravity (wbudowany)", "Antigravity المدمج", "Вбудований Antigravity", "Antigravity מובנה", "Antigravity Terbina Dalam"),
+			Name:               i18n.CatFor(lang, "proxy.ai_assist_providers.antigravity_built_in"),
 			Category:           providerCategoryLLM,
 			DefaultModel:       "gemini-3.5-flash-lite",
 			SupportsModelFetch: false,
 			RequiresAPIKey:     false,
-			Notice: i18n.T20For(lang,
-				"说明：Antigravity 内置引擎通过本地 language_server 的 GetModelResponse RPC 调用轻量模型执行翻译/推理，会消耗少量 Antigravity 订阅额度。如果您担心额度或账号风控风险，建议选择 OpenAI 兼容、Gemini 或 Anthropic 等自定义推理/翻译引擎。",
-				"說明：Antigravity 內建引擎透過本機 language_server 的 GetModelResponse RPC 呼叫輕量模型執行翻譯／推理，會消耗少量 Antigravity 訂閱額度。如果您擔心額度或帳號風控風險，建議選擇 OpenAI 相容、Gemini 或 Anthropic 等自訂推理／翻譯引擎。",
-				"Note: Antigravity Built-in calls a lightweight model via the local language_server GetModelResponse RPC and consumes a small amount of your Antigravity subscription quota. If you are concerned about quota usage or account risk, choose a custom inference/translation engine (OpenAI-compatible, Gemini, or Anthropic).",
-				"注意：Antigravity 内蔵エンジンはローカル language_server の GetModelResponse RPC を通じて軽量モデルを呼び出し、Antigravity サブスクリプション枠を少量消費します。枠消費やアカウントリスクが気になる場合は、OpenAI 互換・Gemini・Anthropic などのカスタム推論／翻訳エンジンをご利用ください。",
-				"Not: Antigravity Dahili motoru, yerel language_server üzerindeki GetModelResponse RPC çağrısıyla hafif bir model kullanır ve Antigravity abonelik kotanızdan az miktarda tüketir. Kota tüketimi veya hesap riski konusunda endişeliyseniz OpenAI uyumlu, Gemini veya Anthropic gibi özel bir çıkarım/çeviri motoru seçebilirsiniz.",
-				"Lưu ý: Antigravity tích hợp gọi mô hình gọn nhẹ qua RPC GetModelResponse của language_server cục bộ và tiêu thụ một phần nhỏ hạn mức gói Antigravity. Nếu bạn lo ngại mức tiêu thụ hạn mức hoặc rủi ro tài khoản, hãy chọn động cơ suy luận/dịch tùy chỉnh (tương thích OpenAI, Gemini hoặc Anthropic).",
-				"안내: Antigravity 기본 내장 엔진은 로컬 language_server의 GetModelResponse RPC를 통해 경량 모델을 호출하며 Antigravity 구독 할당량을 소량 사용합니다. 할당량 소모나 계정 리스크가 우려되면 OpenAI 호환, Gemini 또는 Anthropic 등 사용자 지정 추론/번역 엔진을 선택하세요.",
-				"Nota: O motor integrado do Antigravity chama um modelo leve via RPC GetModelResponse do language_server local e consome uma pequena parte da sua cota Antigravity. Se preferir evitar uso de cota ou risco à conta, escolha um motor personalizado (compatível com OpenAI, Gemini ou Anthropic).",
-				"Примечание: встроенный движок Antigravity вызывает лёгкую модель через локальный RPC GetModelResponse процесса language_server и расходует небольшой объём квоты вашей подписки Antigravity. Если вы хотите избежать расхода квоты или дополнительных рисков для учётной записи, выберите собственный движок вывода/перевода (OpenAI-совместимый, Gemini или Anthropic).",
-				"Nota: el motor integrado de Antigravity llama a un modelo ligero mediante el RPC GetModelResponse del language_server local y consume una pequeña parte de la cuota de tu suscripción de Antigravity. Si prefieres evitar consumo de cuota o riesgos para tu cuenta, elige un motor personalizado de inferencia/traducción (compatible con OpenAI, Gemini o Anthropic).",
-				"Hinweis: Die integrierte Antigravity-Engine ruft über den lokalen GetModelResponse-RPC des language_server ein leichtgewichtiges Modell auf und verbraucht einen kleinen Teil deines Antigravity-Kontingents. Wenn du Kontingentverbrauch oder Kontorisiken vermeiden möchtest, wähle eine eigene Inferenz-/Übersetzungs-Engine (OpenAI-kompatibel, Gemini oder Anthropic).",
-				"Remarque : le moteur intégré d'Antigravity appelle un modèle léger via le RPC local GetModelResponse du language_server et consomme une petite part de votre quota Antigravity. Pour préserver votre quota ou limiter les risques liés au compte, choisissez un moteur d'inférence/traduction personnalisé (compatible OpenAI, Gemini ou Anthropic).",
-				"Catatan: Mesin bawaan Antigravity memanggil model ringan melalui RPC GetModelResponse pada language_server lokal dan memakai sedikit kuota langganan Antigravity Anda. Jika Anda khawatir soal pemakaian kuota atau risiko akun, pilih mesin inferensi/terjemahan kustom (kompatibel OpenAI, Gemini, atau Anthropic).",
-				"หมายเหตุ: เอนจินในตัวของ Antigravity เรียกใช้โมเดลขนาดเล็กผ่าน GetModelResponse RPC ของ language_server ในเครื่อง ซึ่งจะใช้โควตาแผน Antigravity ของคุณเล็กน้อย หากกังวลเรื่องโควตาหรือความเสี่ยงบัญชี แนะนำให้เลือกเอนจินแปล/ประมวลผลแบบกำหนดเอง (ที่เข้ากันได้กับ OpenAI, Gemini หรือ Anthropic)",
-				"Nota: il motore integrato di Antigravity richiama un modello leggero tramite la RPC locale GetModelResponse di language_server e consuma una piccola parte della tua quota Antigravity. Se desideri preservare la quota o limitare i rischi per l'account, scegli un motore di inferenza/traduzione personalizzato (compatibile con OpenAI, Gemini o Anthropic).",
-				"Uwaga: wbudowany silnik Antigravity wywołuje lekki model przez lokalne RPC GetModelResponse w language_server i zużywa niewielką część limitu subskrypcji Antigravity. Jeśli wolisz oszczędzać limit lub ograniczyć ryzyko dla konta, wybierz własny silnik wnioskowania/tłumaczenia (zgodny z OpenAI, Gemini lub Anthropic).",
-				"ملاحظة: يستدعي محرك Antigravity المدمج نموذجًا خفيفًا عبر GetModelResponse RPC في language_server المحلي ويستهلك قدرًا يسيرًا من حصة اشتراك Antigravity. إذا كنت تقلق بشأن استهلاك الحصة أو مخاطر الحساب، اختر محرك استدلال/ترجمة مخصصًا (متوافق مع OpenAI أو Gemini أو Anthropic).",
-				"Примітка: вбудований рушій Antigravity викликає легку модель через локальний RPC GetModelResponse у language_server і витрачає невелику частину квоти підписки Antigravity. Якщо ви хочете заощадити квоту або зменшити ризик для облікового запису, виберіть власний рушій інференсу/перекладу (сумісний з OpenAI, Gemini або Anthropic).",
-				"הערה: המנוע המובנה של Antigravity מפעיל מודל קל דרך ה-RPC המקומי GetModelResponse ב-language_server וצורך חלק קטן ממכסת המנוי שלך ב-Antigravity. אם ברצונך לשמור על המכסה או לצמצם סיכון לחשבון, בחר מנוע הסקה/תרגום מותאם אישית (תואם OpenAI, Gemini או Anthropic).",
-				"Nota: Enjin Terbina Dalam Antigravity memanggil model ringan melalui RPC GetModelResponse setempat pada language_server dan menggunakan sedikit kuota langganan Antigravity anda. Jika anda ingin menjimatkan kuota atau mengurangkan risiko akaun, pilih enjin inferens/terjemahan tersuai (serasi OpenAI, Gemini atau Anthropic).",
-			),
+			Notice:             i18n.CatFor(lang, "proxy.ai_assist_providers.note_antigravity_built_in_calls_a_li"),
 		},
 	}
 }
@@ -630,7 +609,7 @@ func (p *Proxy) HandleAIAssistModels(w http.ResponseWriter, r *http.Request) {
 		writeJSONOK(w, AIAssistModelsResponse{
 			Models: []AIAssistRemoteModelItem{},
 			Source: "builtin",
-			Error:  i18n.T20For(uiLang, "请先选择外部 API 引擎", "請先選擇外部 API 引擎", "Please select an external API provider first", "先に外部 API プロバイダーを選択してください", "Lütfen önce harici bir API sağlayıcısı seçin", "Vui lòng chọn nhà cung cấp API bên ngoài trước", "먼저 외부 API 제공자를 선택하세요", "Selecione primeiro um provedor de API externo", "Сначала выберите внешнего поставщика API", "Primero selecciona un proveedor de API externo", "Bitte wähle zuerst einen externen API-Anbieter aus", "Veuillez d'abord sélectionner un fournisseur d'API externe", "Silakan pilih penyedia API eksternal terlebih dahulu", "โปรดเลือกผู้ให้บริการ API ภายนอกก่อน", "Seleziona prima un provider API esterno", "Najpierw wybierz zewnętrznego dostawcę API", "يرجى اختيار مزود API خارجي أولًا", "Спочатку виберіть зовнішнього постачальника API", "יש לבחור תחילה ספק API חיצוני", "Sila pilih pembekal API luaran terlebih dahulu"),
+			Error:  i18n.CatFor(uiLang, "proxy.ai_assist_providers.please_select_an_external_api_provid"),
 		})
 		return
 	}
@@ -672,7 +651,7 @@ func (p *Proxy) HandleAIAssistModels(w http.ResponseWriter, r *http.Request) {
 	if apiKey == "" && mode != engineOpenAIMT && !(mode == AIAssistEngineOpenAI && isLocalhostEndpointURL(baseURL)) {
 		writeJSONOK(w, AIAssistModelsResponse{
 			Models: []AIAssistRemoteModelItem{},
-			Error:  i18n.T20For(uiLang, "该域名尚未保存 API Key，请先输入 API Key", "此網域尚未儲存 API Key，請先輸入 API Key", "No saved API key for this host. Please enter an API key first", "このホストには保存済み API Key がありません。先に API Key を入力してください", "Bu ana bilgisayar için kayıtlı API Key yok. Lütfen önce bir API Key girin", "Chưa có API Key được lưu cho máy chủ này. Vui lòng nhập API Key trước", "이 호스트에 저장된 API 키가 없습니다. 먼저 API 키를 입력하세요", "Nenhuma chave de API salva para este host. Digite uma chave de API primeiro", "Для этого хоста нет сохранённого API-ключа. Сначала введите API-ключ", "No hay ninguna clave de API guardada para este host. Ingresa una clave de API primero", "Für diesen Host ist kein API-Schlüssel gespeichert. Bitte gib zuerst einen API-Schlüssel ein", "Aucune clé API enregistrée pour cet hôte. Veuillez d'abord saisir une clé API", "Belum ada API Key tersimpan untuk host ini. Masukkan API Key terlebih dahulu", "ยังไม่มี API Key ที่บันทึกไว้สำหรับโฮสต์นี้ โปรดกรอก API Key ก่อน", "Nessuna chiave API salvata per questo host. Inserisci prima una chiave API", "Brak zapisanego klucza API dla tego hosta. Najpierw wpisz klucz API", "لا يوجد API Key محفوظ لهذا المضيف. يرجى إدخال API Key أولًا", "Для цього хоста немає збереженого API Key. Спочатку введіть API Key", "אין מפתח API שמור עבור מארח זה. יש להזין מפתח API תחילה", "Tiada kunci API disimpan untuk hos ini. Sila masukkan kunci API terlebih dahulu"),
+			Error:  i18n.CatFor(uiLang, "proxy.ai_assist_providers.no_saved_api_key_for_this_host_pleas"),
 		})
 		return
 	}

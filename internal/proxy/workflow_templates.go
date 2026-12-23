@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/i18n"
 )
 
 // WorkflowTemplate represents one reusable workflow/prompt template shown in the Workflow panel.
@@ -40,40 +41,45 @@ type WorkflowTemplatesResponse struct {
 
 var workflowTemplatesMu sync.RWMutex
 
-// DefaultWorkflowTemplates returns a fresh slice of the built-in workflow presets.
+// DefaultWorkflowTemplates returns a fresh slice of the built-in workflow presets in the gateway's active language.
 func DefaultWorkflowTemplates() []WorkflowTemplate {
+	return DefaultWorkflowTemplatesForLang(i18n.GetLang())
+}
+
+// DefaultWorkflowTemplatesForLang returns a fresh slice of the built-in workflow presets localized for lang.
+func DefaultWorkflowTemplatesForLang(lang string) []WorkflowTemplate {
 	return []WorkflowTemplate{
 		{
 			ID:             "code_review",
-			Title:          "并发代码审查",
-			Subtitle:       "并行启动安全、性能、类型规范多角度 Sub-Agents 进行深度审计",
+			Title:          i18n.CatFor(lang, "api.workflow.code_review.title"),
+			Subtitle:       i18n.CatFor(lang, "api.workflow.code_review.subtitle"),
 			Icon:           "security",
 			Color:          "indigo",
-			TemplatePrompt: "/workflow 请使用 run_workflow 动态编排工作流，以 parallel 并发对 [模块/文件路径] 进行多维度审计（安全/性能/类型规范），并在最终阶段输出结构化修复建议。",
+			TemplatePrompt: i18n.CatFor(lang, "api.workflow.code_review.prompt"),
 		},
 		{
 			ID:             "test_and_fix",
-			Title:          "并发单测与故障修复",
-			Subtitle:       "并行运行各模块单元测试，定位失败用例并尝试由子代理生成补丁",
+			Title:          i18n.CatFor(lang, "api.workflow.test_and_fix.title"),
+			Subtitle:       i18n.CatFor(lang, "api.workflow.test_and_fix.subtitle"),
 			Icon:           "bug",
 			Color:          "green",
-			TemplatePrompt: "/workflow 请使用 run_workflow 编排自动化单测，以 parallel 同时运行 [测试目标或路径] 的单元测试，聚合失败信息并生成修复方案。",
+			TemplatePrompt: i18n.CatFor(lang, "api.workflow.test_and_fix.prompt"),
 		},
 		{
 			ID:             "research",
-			Title:          "多维度综合调研",
-			Subtitle:       "分派多个子代理从技术实现、竞品方案、生产实践分头研究并归纳",
+			Title:          i18n.CatFor(lang, "api.workflow.research.title"),
+			Subtitle:       i18n.CatFor(lang, "api.workflow.research.subtitle"),
 			Icon:           "search",
 			Color:          "blue",
-			TemplatePrompt: "/workflow 请使用 run_workflow 编排调研工作流，分派子代理分别调查 [调研主题] 的核心技术方案、竞品对比与最佳实践，并汇总为结构化报告。",
+			TemplatePrompt: i18n.CatFor(lang, "api.workflow.research.prompt"),
 		},
 		{
 			ID:             "custom",
-			Title:          "自定义动态工作流",
-			Subtitle:       "自由描述任务，让 Agent 依据依赖自主规划 parallel / pipeline 阶段",
+			Title:          i18n.CatFor(lang, "api.workflow.custom.title"),
+			Subtitle:       i18n.CatFor(lang, "api.workflow.custom.subtitle"),
 			Icon:           "workflow",
-			Color:          "purple",
-			TemplatePrompt: "/workflow 请使用 run_workflow 编写 Python 动态工作流脚本，分阶段执行以下任务：[描述具体任务]，要求使用 parallel 并发加速并给出 finish 契约结果。",
+			Color:          "slate",
+			TemplatePrompt: i18n.CatFor(lang, "api.workflow.custom.prompt"),
 		},
 	}
 }
@@ -82,7 +88,7 @@ func getWorkflowTemplatesFilePath() string {
 	return filepath.Join(config.GetDataDir(), "workflow_templates.json")
 }
 
-func loadWorkflowTemplates() ([]WorkflowTemplate, string, error) {
+func loadWorkflowTemplatesForLang(lang string) ([]WorkflowTemplate, string, error) {
 	workflowTemplatesMu.RLock()
 	defer workflowTemplatesMu.RUnlock()
 
@@ -90,7 +96,7 @@ func loadWorkflowTemplates() ([]WorkflowTemplate, string, error) {
 	data, err := os.ReadFile(filePath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return DefaultWorkflowTemplates(), "", nil
+			return DefaultWorkflowTemplatesForLang(lang), "", nil
 		}
 		return nil, "", fmt.Errorf("failed to read workflow templates: %w", err)
 	}
@@ -204,7 +210,7 @@ func saveWorkflowTemplates(raw []WorkflowTemplate) (WorkflowTemplatesResponse, e
 	}, nil
 }
 
-func resetWorkflowTemplates() (WorkflowTemplatesResponse, error) {
+func resetWorkflowTemplatesForLang(lang string) (WorkflowTemplatesResponse, error) {
 	workflowTemplatesMu.Lock()
 	defer workflowTemplatesMu.Unlock()
 
@@ -214,14 +220,14 @@ func resetWorkflowTemplates() (WorkflowTemplatesResponse, error) {
 	}
 
 	return WorkflowTemplatesResponse{
-		Templates: DefaultWorkflowTemplates(),
+		Templates: DefaultWorkflowTemplatesForLang(lang),
 	}, nil
 }
 
 func writeWorkflowTemplatesJSON(w http.ResponseWriter, status int, v interface{}) {
 	data, err := json.Marshal(v)
 	if err != nil {
-		writeJSONError(w, "failed to encode response: "+err.Error(), http.StatusInternalServerError)
+		writeCodedJSONError(w, http.StatusInternalServerError, "encode_failed", i18n.CatFor(responseWriterUILang(w), "api.err.encode_failed"))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -231,11 +237,12 @@ func writeWorkflowTemplatesJSON(w http.ResponseWriter, status int, v interface{}
 
 // HandleWorkflowTemplates handles GET, PUT/POST, and DELETE /gateway/workflow-templates.
 func (p *Proxy) HandleWorkflowTemplates(w http.ResponseWriter, r *http.Request) {
+	uiLang := resolveRequestUILang(r)
 	switch r.Method {
 	case http.MethodGet:
-		templates, updatedAt, err := loadWorkflowTemplates()
+		templates, updatedAt, err := loadWorkflowTemplatesForLang(uiLang)
 		if err != nil {
-			writeJSONError(w, err.Error(), http.StatusInternalServerError)
+			writeCodedJSONError(w, http.StatusInternalServerError, "load_failed", err.Error())
 			return
 		}
 		writeWorkflowTemplatesJSON(w, http.StatusOK, WorkflowTemplatesResponse{
@@ -248,29 +255,29 @@ func (p *Proxy) HandleWorkflowTemplates(w http.ResponseWriter, r *http.Request) 
 			Templates []WorkflowTemplate `json:"templates"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 256*1024)).Decode(&req); err != nil {
-			writeJSONError(w, "invalid request body: "+err.Error(), http.StatusBadRequest)
+			writeAPIError(w, r, http.StatusBadRequest, "invalid_request", "api.err.invalid_request_detail", "detail", err.Error())
 			return
 		}
 		if req.Templates == nil {
-			writeJSONError(w, "templates array is required", http.StatusBadRequest)
+			writeAPIError(w, r, http.StatusBadRequest, "templates_required", "api.err.templates_required")
 			return
 		}
 		resp, err := saveWorkflowTemplates(req.Templates)
 		if err != nil {
-			writeJSONError(w, err.Error(), http.StatusBadRequest)
+			writeCodedJSONError(w, http.StatusBadRequest, "invalid_request", err.Error())
 			return
 		}
 		writeWorkflowTemplatesJSON(w, http.StatusOK, resp)
 
 	case http.MethodDelete:
-		resp, err := resetWorkflowTemplates()
+		resp, err := resetWorkflowTemplatesForLang(uiLang)
 		if err != nil {
-			writeJSONError(w, err.Error(), http.StatusInternalServerError)
+			writeCodedJSONError(w, http.StatusInternalServerError, "reset_failed", err.Error())
 			return
 		}
 		writeWorkflowTemplatesJSON(w, http.StatusOK, resp)
 
 	default:
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "api.err.method_not_allowed")
 	}
 }

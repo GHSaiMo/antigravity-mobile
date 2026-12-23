@@ -1135,9 +1135,9 @@ func sanitizeGuestTrajectorySteps(steps []TrajectoryStep, sh *auth.GuestShare) [
 			aqCopy := *src.AskQuestion
 			if len(aqCopy.Questions) > 0 {
 				qs := make([]struct {
-					Question          string `json:"question"`
-					IsMultiSelect     bool   `json:"isMultiSelect,omitempty"`
-					Options           []struct {
+					Question      string `json:"question"`
+					IsMultiSelect bool   `json:"isMultiSelect,omitempty"`
+					Options       []struct {
 						ID   string `json:"id"`
 						Text string `json:"text"`
 					} `json:"options,omitempty"`
@@ -1467,251 +1467,41 @@ func (p *Proxy) ensureGuestCascadeMergeMode(cascadeID string) {
 }
 
 func guestQueueFullMessage(lang string, maxItems int) string {
-	return fmt.Sprintf(i18n.T20For(lang,
-		"排队消息过多（AI 回复期间最多排队 %d 条）。",
-		"排隊訊息過多（AI 回覆期間最多排隊 %d 則）。",
-		"Too many queued messages (max %d while AI is replying).",
-		"待機中のメッセージが多すぎます（AI 応答中は最大 %d 件）。",
-		"Çok fazla sıradaki mesaj var (AI yanıtlarken en fazla %d).",
-		"Quá nhiều tin nhắn đang chờ (tối đa %d khi AI đang trả lời).",
-		"대기 중인 메시지가 너무 많습니다 (AI 응답 중 최대 %d개).",
-		"Muitas mensagens na fila (máx. %d enquanto a IA responde).",
-		"Слишком много сообщений в очереди (макс. %d, пока ИИ отвечает).",
-		"Demasiados mensajes en cola (máx. %d mientras la IA responde).",
-		"Zu viele Nachrichten in der Warteschlange (max. %d, während die KI antwortet).",
-		"Trop de messages en file d'attente (max. %d pendant la réponse de l'IA).",
-		"Terlalu banyak pesan dalam antrean (maks. %d saat AI membalas).",
-		"มีข้อความรอคิวมากเกินไป (สูงสุด %d ข้อความขณะ AI กำลังตอบ)",
-		"Troppi messaggi in coda (max %d mentre l'IA sta rispondendo).",
-		"Za dużo wiadomości w kolejce (maks. %d podczas odpowiedzi AI).",
-		"عدد كبير جدًا من الرسائل في الانتظار (الحد الأقصى %d أثناء ردّ AI).",
-		"Забагато повідомлень у черзі (макс. %d, поки ШІ відповідає).",
-		"יותר מדי הודעות בתור (מקסימום %d בזמן שה-AI משיב).",
-		"Terlalu banyak mesej dalam baris gilir (maks. %d semasa AI membalas).",
-	), maxItems)
+	return i18n.CatKVFor(lang, "proxy.guest_share.too_many_queued_messages_max_p1_whil", "p1", maxItems)
 }
 
 func guestShareReadOnlyMessage(lang string) string {
-	return i18n.T20For(lang,
-		"机主已将此分享切换为仅围观模式。",
-		"機主已將此分享切換為僅圍觀模式。",
-		"Host switched this share to read-only mode.",
-		"ホストがこの共有を閲覧専用モードに切り替えました。",
-		"Ev sahibi bu paylaşımı salt okunur moda geçirdi.",
-		"Chủ máy đã chuyển chia sẻ này sang chế độ chỉ xem.",
-		"호스트가 이 공유를 보기 전용 모드로 전환했습니다.",
-		"O anfitrião mudou este compartilhamento para o modo somente leitura.",
-		"Владелец переключил этот доступ в режим только чтения.",
-		"El anfitrión cambió esta compartición a modo solo lectura.",
-		"Der Host hat diese Freigabe auf Nur-Lesen umgestellt.",
-		"L'hôte a basculé ce partage en mode lecture seule.",
-		"Host mengalihkan berbagi ini ke mode hanya baca.",
-		"เจ้าของเครื่องเปลี่ยนการแชร์นี้เป็นโหมดดูอย่างเดียวแล้ว",
-		"L'host ha impostato questa condivisione in modalità sola lettura.",
-		"Gospodarz przełączył to udostępnianie w tryb tylko do odczytu.",
-		"حوّل المضيف هذه المشاركة إلى وضع العرض فقط.",
-		"Власник перемкнув цей спільний доступ у режим лише перегляду.",
-		"המארח העביר שיתוף זה למצב צפייה בלבד.",
-		"Hos telah menukar perkongsian ini kepada mod baca sahaja.",
-	)
+	return i18n.CatFor(lang, "proxy.guest_share.host_switched_this_share_to_read_onl")
 }
 
 func guestMessageTooLongMessage(lang string, maxChars int) string {
-	return fmt.Sprintf(i18n.T20For(lang,
-		"单条消息不能超过 %d 字符。",
-		"單則訊息不可超過 %d 字元。",
-		"Message exceeds the %d-character limit.",
-		"1 件のメッセージは %d 文字以内にしてください。",
-		"Mesaj %d karakter sınırını aşıyor.",
-		"Tin nhắn vượt quá giới hạn %d ký tự.",
-		"메시지는 최대 %d자까지 입력할 수 있습니다.",
-		"A mensagem excede o limite de %d caracteres.",
-		"Сообщение превышает лимит в %d символов.",
-		"El mensaje supera el límite de %d caracteres.",
-		"Die Nachricht überschreitet das Limit von %d Zeichen.",
-		"Le message dépasse la limite de %d caractères.",
-		"Pesan melebihi batas %d karakter.",
-		"ข้อความยาวเกินขีดจำกัด %d ตัวอักษร",
-		"Il messaggio supera il limite di %d caratteri.",
-		"Wiadomość przekracza limit %d znaków.",
-		"تجاوزت الرسالة الحد الأقصى البالغ %d حرف.",
-		"Повідомлення перевищує ліміт у %d символів.",
-		"ההודעה חורגת ממגבלת %d התווים.",
-		"Mesej melebihi had %d aksara.",
-	), maxChars)
+	return i18n.CatKVFor(lang, "proxy.guest_share.message_exceeds_the_p1_character_lim", "p1", maxChars)
 }
 
 func guestRateLimitedMessage(lang string) string {
-	return i18n.T20For(lang,
-		"发送过于频繁，请稍后再试。",
-		"傳送過於頻繁，請稍後再試。",
-		"Please wait a moment before sending more messages.",
-		"送信が多すぎます。少し待ってから再度お試しください。",
-		"Daha fazla mesaj göndermeden önce lütfen biraz bekleyin.",
-		"Vui lòng đợi một lát trước khi gửi thêm tin nhắn.",
-		"잠시 후에 다시 메시지를 보내 주세요.",
-		"Aguarde um momento antes de enviar mais mensagens.",
-		"Пожалуйста, подождите немного перед отправкой новых сообщений.",
-		"Espera un momento antes de enviar más mensajes.",
-		"Bitte warte einen Moment, bevor du weitere Nachrichten sendest.",
-		"Veuillez patienter un instant avant d'envoyer d'autres messages.",
-		"Harap tunggu sebentar sebelum mengirim pesan lagi.",
-		"โปรดรอสักครู่ก่อนส่งข้อความเพิ่มเติม",
-		"Attendi un momento prima di inviare altri messaggi.",
-		"Poczekaj chwilę przed wysłaniem kolejnych wiadomości.",
-		"يرجى الانتظار قليلًا قبل إرسال المزيد من الرسائل.",
-		"Будь ласка, зачекайте трохи перед надсиланням нових повідомлень.",
-		"יש להמתין רגע לפני שליחת הודעות נוספות.",
-		"Sila tunggu sebentar sebelum menghantar lebih banyak mesej.",
-	)
+	return i18n.CatFor(lang, "proxy.guest_share.please_wait_a_moment_before_sending")
 }
 
 func guestTurnLimitReachedMessage(lang string, maxTurns int) string {
-	return fmt.Sprintf(i18n.T20For(lang,
-		"本次分享已达到访客发言轮数上限（最多 %d 轮）。",
-		"本次分享已達訪客發言輪數上限（最多 %d 輪）。",
-		"Guest message limit reached for this share (max %d turns).",
-		"この共有でのゲスト発言上限（最大 %d ターン）に達しました。",
-		"Bu paylaşım için konuk mesaj sınırına ulaşıldı (en fazla %d tur).",
-		"Đã đạt giới hạn lượt nhắn của khách cho liên kết chia sẻ này (tối đa %d lượt).",
-		"이 공유의 게스트 대화 한도(최대 %d회)에 도달했습니다.",
-		"Limite de mensagens de convidado atingido neste compartilhamento (máx. %d turnos).",
-		"Достигнут лимит ходов гостя для этого доступа (макс. %d).",
-		"Se alcanzó el límite de turnos de invitado para esta compartición (máx. %d).",
-		"Gast-Nachrichtenlimit für diese Freigabe erreicht (max. %d Runden).",
-		"Limite de tours d'invité atteinte pour ce partage (max. %d).",
-		"Batas giliran tamu untuk berbagi ini telah tercapai (maks. %d).",
-		"ถึงขีดจำกัดจำนวนรอบของผู้เยี่ยมชมสำหรับการแชร์นี้แล้ว (สูงสุด %d รอบ)",
-		"Limite di turni ospite raggiunto per questa condivisione (max %d).",
-		"Osiągnięto limit tur gościa dla tego udostępniania (maks. %d).",
-		"تم بلوغ حد جولات الضيف لهذه المشاركة (الحد الأقصى %d).",
-		"Досягнуто ліміту ходів гостя для цього доступу (макс. %d).",
-		"הושגה מגבלת סבבי האורח לשיתוף זה (מקסימום %d).",
-		"Had giliran tetamu bagi perkongsian ini telah dicapai (maks. %d).",
-	), maxTurns)
+	return i18n.CatKVFor(lang, "proxy.guest_share.guest_message_limit_reached_for_this", "p1", maxTurns)
 }
 
 func guestHostApprovalWaitTitle(lang string) string {
-	return i18n.T20For(lang,
-		"等待机主在 App 确认操作",
-		"等待機主在 App 確認操作",
-		"Waiting for host to confirm in App",
-		"ホストによるアプリでの確認を待機中",
-		"Ev sahibinin uygulamada onaylaması bekleniyor",
-		"Đang chờ chủ máy xác nhận trong ứng dụng",
-		"호스트의 앱 확인을 기다리는 중",
-		"Aguardando o anfitrião confirmar no app",
-		"Ожидание подтверждения владельца в приложении",
-		"Esperando confirmación del anfitrión en la app",
-		"Warten auf Bestätigung durch den Host in der App",
-		"En attente de confirmation de l'hôte dans l'app",
-		"Menunggu konfirmasi host di aplikasi",
-		"รอเจ้าของเครื่องยืนยันในแอป",
-		"In attesa di conferma dell'host nell'app",
-		"Oczekiwanie na potwierdzenie gospodarza w aplikacji",
-		"بانتظار تأكيد المضيف في التطبيق",
-		"Очікування підтвердження власника в застосунку",
-		"ממתין לאישור המארח באפליקציה",
-		"Menunggu pengesahan hos dalam aplikasi",
-	)
+	return i18n.CatFor(lang, "proxy.guest_share.waiting_for_host_to_confirm_in_app")
 }
 
 func guestElevatedPermissionConfirmMessage(lang string) string {
-	return i18n.T20For(lang,
-		"当前对话权限为高级别，重新开启协作模式前请确认风险或回落到严格审批。",
-		"目前對話權限為高級別，重新開啟協作模式前請確認風險或回落至嚴格審批。",
-		"Current conversation permission is elevated; confirm risk or fall back to strict approval before re-enabling collaborate mode.",
-		"現在の会話権限が引き上げられています。共同編集を再開する前にリスクを確認するか厳格な承認に戻してください。",
-		"Geçerli sohbet izni yükseltilmiş durumda; iş birliği modunu yeniden açmadan önce riski onaylayın veya katı onaya dönün.",
-		"Quyền của cuộc trò chuyện hiện đang ở mức cao; hãy xác nhận rủi ro hoặc quay về phê duyệt nghiêm ngặt trước khi bật lại chế độ cộng tác.",
-		"현재 대화 권한이 상향된 상태입니다. 협업 모드를 다시 켜기 전에 위험을 확인하거나 엄격 승인으로 되돌리세요.",
-		"A permissão da conversa atual está elevada; confirme o risco ou volte para aprovação estrita antes de reativar o modo de colaboração.",
-		"Для этого диалога повышены права; подтвердите риск или вернитесь к строгому одобрению перед включением совместного режима.",
-		"El permiso de la conversación actual es elevado; confirma el riesgo o vuelve a aprobación estricta antes de reactivar el modo colaborativo.",
-		"Die aktuelle Unterhaltungsberechtigung ist erhöht; bestätige das Risiko oder kehre vor dem Reaktivieren des Zusammenarbeitsmodus zur strengen Freigabe zurück.",
-		"L'autorisation de cette conversation est élevée ; confirmez le risque ou revenez à l'approbation stricte avant de réactiver le mode collaboratif.",
-		"Izin percakapan saat ini ditingkatkan; konfirmasi risiko atau kembali ke persetujuan ketat sebelum mengaktifkan ulang mode kolaborasi.",
-		"สิทธิ์ของบทสนทนาปัจจุบันอยู่ในระดับสูง โปรดยืนยันความเสี่ยงหรือกลับไปใช้การอนุมัติแบบเข้มงวดก่อนเปิดโหมดร่วมมืออีกครั้ง",
-		"I permessi della conversazione corrente sono elevati; conferma il rischio o torna all'approvazione rigorosa prima di riattivare la modalità collaborativa.",
-		"Uprawnienia bieżącej rozmowy są podwyższone; potwierdź ryzyko lub wróć do ścisłej akceptacji przed ponownym włączeniem trybu współpracy.",
-		"صلاحية المحادثة الحالية مرتفعة؛ يُرجى تأكيد المخاطر أو العودة إلى الموافقة الصارمة قبل إعادة تفعيل وضع التعاون.",
-		"Поточні права розмови підвищено; підтвердьте ризик або поверніться до суворого схвалення перед повторним увімкненням режиму співпраці.",
-		"הרשאות השיחה הנוכחית מוגברות; יש לאשר את הסיכון או לחזור לאישור מחמיר לפני הפעלת מצב שיתוף הפעולה מחדש.",
-		"Keizinan perbualan semasa telah ditingkatkan; sahkan risiko atau kembali kepada kelulusan ketat sebelum mendayakan semula mod kolaborasi.",
-	)
+	return i18n.CatFor(lang, "proxy.guest_share.current_conversation_permission_is_e")
 }
 
 func guestShareRevokedMessage(lang string) string {
-	return i18n.T20For(lang,
-		"分享已撤销或不存在。",
-		"分享已撤銷或不存在。",
-		"Share revoked or not found.",
-		"共有は取り消されたか、見つかりません。",
-		"Paylaşım iptal edildi veya bulunamadı.",
-		"Chia sẻ đã bị thu hồi hoặc không tồn tại.",
-		"공유가 취소되었거나 존재하지 않습니다.",
-		"Compartilhamento revogado ou não encontrado.",
-		"Доступ отозван или не найден.",
-		"Compartición revocada o no encontrada.",
-		"Freigabe widerrufen oder nicht gefunden.",
-		"Partage révoqué ou introuvable.",
-		"Berbagi dicabut atau tidak ditemukan.",
-		"การแชร์ถูกเพิกถอนหรือไม่พบ",
-		"Condivisione revocata o non trovata.",
-		"Udostępnianie zostało odwołane lub nie istnieje.",
-		"تم إلغاء المشاركة أو لم يتم العثور عليها.",
-		"Спільний доступ відкликано або не знайдено.",
-		"השיתוף בוטל או לא נמצא.",
-		"Perkongsian telah dibatalkan atau tidak ditemui.",
-	)
+	return i18n.CatFor(lang, "proxy.guest_share.share_revoked_or_not_found")
 }
 
 func guestAskQuestionOnlyMessage(lang string) string {
-	return i18n.T20For(lang,
-		"访客仅可回答提问卡片，工具审批须由机主在 App 端确认。",
-		"訪客僅可回答提問卡片，工具審批須由機主在 App 端確認。",
-		"Only ask_question interactions are permitted for guests; tool approvals belong exclusively to the host App.",
-		"ゲストは質問カードへの回答のみ可能で、ツール承認はホスト側アプリでのみ行えます。",
-		"Konuklar yalnızca soru kartlarını yanıtlayabilir; araç onayları yalnızca ev sahibi uygulamaya aittir.",
-		"Khách chỉ có thể trả lời thẻ câu hỏi; phê duyệt công cụ chỉ dành cho ứng dụng của chủ máy.",
-		"게스트는 질문 카드에만 응답할 수 있으며 도구 승인은 호스트 앱에서만 가능합니다.",
-		"Convidados só podem responder a cartões de pergunta; aprovações de ferramentas pertencem exclusivamente ao app do anfitrião.",
-		"Гостям доступны только ответы на вопросы; одобрение инструментов выполняется только в приложении владельца.",
-		"Los invitados solo pueden responder tarjetas de preguntas; las aprobaciones de herramientas corresponden exclusivamente a la app del anfitrión.",
-		"Gäste dürfen nur Fragekarten beantworten; Tool-Freigaben erfolgen ausschließlich in der Host-App.",
-		"Les invités peuvent uniquement répondre aux questions ; les approbations d'outils relèvent exclusivement de l'app de l'hôte.",
-		"Tamu hanya dapat menjawab kartu pertanyaan; persetujuan alat hanya dapat dilakukan di aplikasi host.",
-		"ผู้เยี่ยมชมสามารถตอบได้เฉพาะการ์ดคำถาม การอนุมัติเครื่องมือต้องยืนยันจากแอปของเจ้าของเครื่องเท่านั้น",
-		"Gli ospiti possono rispondere solo alle schede di domanda; le approvazioni degli strumenti spettano esclusivamente all'app dell'host.",
-		"Goście mogą odpowiadać wyłącznie na karty pytań; zatwierdzanie narzędzi należy wyłącznie do aplikacji gospodarza.",
-		"يُسمح للضيوف بالإجابة عن بطاقات الأسئلة فقط؛ وتقتصر موافقات الأدوات على تطبيق المضيف.",
-		"Гості можуть відповідати лише на картки запитань; схвалення інструментів виконується лише в застосунку власника.",
-		"אורחים מורשים להשיב רק לכרטיסי שאלות; אישורי כלים מבוצעים באפליקציית המארח בלבד.",
-		"Tetamu hanya dibenarkan menjawab kad soalan; kelulusan alat hanya dilakukan pada aplikasi hos.",
-	)
+	return i18n.CatFor(lang, "proxy.guest_share.only_ask_question_interactions_are_p")
 }
 
 func guestAskQuestionInactiveMessage(lang string) string {
-	return i18n.T20For(lang,
-		"该提问已过期或不再等待回答。",
-		"此提問已過期或不再等待回答。",
-		"This question is no longer active.",
-		"この質問はすでに終了しているか、回答待ちではありません。",
-		"Bu soru artık etkin değil.",
-		"Câu hỏi này không còn hiệu lực.",
-		"이 질문은 더 이상 활성화되어 있지 않습니다.",
-		"Esta pergunta não está mais ativa.",
-		"Этот вопрос больше не активен.",
-		"Esta pregunta ya no está activa.",
-		"Diese Frage ist nicht mehr aktiv.",
-		"Cette question n'est plus active.",
-		"Pertanyaan ini sudah tidak aktif.",
-		"คำถามนี้ไม่ได้รอคำตอบแล้ว",
-		"Questa domanda non è più attiva.",
-		"To pytanie nie jest już aktywne.",
-		"لم يعد هذا السؤال نشطًا.",
-		"Це запитання більше не активне.",
-		"שאלה זו אינה פעילה עוד.",
-		"Soalan ini tidak lagi aktif.",
-	)
+	return i18n.CatFor(lang, "proxy.guest_share.this_question_is_no_longer_active")
 }

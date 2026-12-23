@@ -1395,7 +1395,7 @@ func (p *Proxy) HandleAutoCompactTrigger(w http.ResponseWriter, r *http.Request)
 	}
 	if dev, ok := auth.DeviceFromContext(r.Context()); ok && dev != nil {
 		if dev.Platform == "guest" || strings.HasPrefix(dev.DeviceID, auth.GuestDevicePrefix) {
-			writeJSONError(w, "forbidden: guest share cannot trigger compact", http.StatusForbidden)
+			writeAPIError(w, r, http.StatusForbidden, "guest_cannot_compact", "api.err.guest_cannot_compact")
 			return
 		}
 	}
@@ -1406,12 +1406,12 @@ func (p *Proxy) HandleAutoCompactTrigger(w http.ResponseWriter, r *http.Request)
 		Source    string `json:"source,omitempty"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil {
-		writeJSONError(w, "invalid JSON payload", http.StatusBadRequest)
+		writeAPIError(w, r, http.StatusBadRequest, "invalid_json", "api.err.invalid_json")
 		return
 	}
 	cascadeID := strings.TrimSpace(req.CascadeID)
 	if cascadeID == "" {
-		writeJSONError(w, "missing cascadeId", http.StatusBadRequest)
+		writeAPIError(w, r, http.StatusBadRequest, "cascade_id_required", "api.err.cascade_id_required")
 		return
 	}
 
@@ -1419,16 +1419,17 @@ func (p *Proxy) HandleAutoCompactTrigger(w http.ResponseWriter, r *http.Request)
 	details, err := p.FetchTrajectoryDetails(cascadeID, 0)
 	if err != nil || details == nil {
 		status := http.StatusBadGateway
+		code := "inspect_failed"
+		key := "api.auto_compact.inspect_failed"
 		if errors.Is(err, ErrUpstreamCascadeNotFound) {
 			status = http.StatusNotFound
+			code = "cascade_not_found"
 		} else if port, _ := p.ActiveUpstream(); port == 0 {
 			status = http.StatusServiceUnavailable
+			code = "upstream_unavailable"
+			key = "api.auto_compact.upstream_disabled"
 		}
-		msg := "failed to inspect session state"
-		if err != nil {
-			msg = err.Error()
-		}
-		writeJSONError(w, msg, status)
+		writeCodedJSONError(w, status, code, i18n.CatFor(uiLang, key))
 		return
 	}
 
@@ -1439,29 +1440,7 @@ func (p *Proxy) HandleAutoCompactTrigger(w http.ResponseWriter, r *http.Request)
 		HasActiveNonDaemonTasks(details.RunningTasks) ||
 		details.HasRunningSubagents
 	if busy {
-		writeJSONError(w, i18n.T20For(
-			uiLang,
-			"会话正在运行或等待确认，暂无法压缩上下文",
-			"會話正在執行或等待確認，暫無法壓縮上下文",
-			"Session is currently running or awaiting confirmation; cannot compact right now",
-			"セッションが実行中または確認待ちのため、今は圧縮できません",
-			"Oturum şu anda çalışıyor veya onay bekliyor; şu an sıkıştırılamaz",
-			"Phiên đang chạy hoặc chờ xác nhận, hiện không thể nén ngữ cảnh",
-			"세션이 실행 중이거나 확인 대기 중이라 지금 압축할 수 없습니다",
-			"A sessão está em execução ou aguardando confirmação; não é possível compactar agora",
-			"Сессия выполняется или ожидает подтверждения — сейчас сжатие невозможно",
-			"La sesión está en ejecución o esperando confirmación; no se puede compactar ahora",
-			"Die Sitzung läuft gerade oder wartet auf Bestätigung; Komprimierung derzeit nicht möglich",
-			"La session est en cours d'exécution ou en attente de confirmation ; impossible de compacter",
-			"Sesi sedang berjalan atau menunggu konfirmasi; tidak dapat memadatkan sekarang",
-			"เซสชันกำลังทำงานหรือรอการยืนยัน ยังไม่สามารถบีบอัดบริบทได้",
-			"La sessione è in esecuzione o in attesa di conferma; impossibile compattare ora",
-			"Sesja jest w trakcie działania lub czeka na potwierdzenie; nie można teraz skompaktować",
-			"الجلسة قيد التشغيل أو بانتظار التأكيد؛ لا يمكن الضغط الآن",
-			"Сесія виконується або очікує підтвердження — зараз стискання неможливе",
-			"השיחה פועלת כעת או ממתינה לאישור; לא ניתן לדחוס כרגע",
-			"Sesi sedang berjalan atau menunggu pengesahan; tidak boleh memadatkan sekarang",
-		), http.StatusConflict)
+		writeCodedJSONError(w, http.StatusConflict, "session_busy", i18n.CatFor(uiLang, "proxy.auto_compact.session_is_currently_running_or_awai"))
 		return
 	}
 
@@ -1484,15 +1463,27 @@ func (p *Proxy) HandleAutoCompactTrigger(w http.ResponseWriter, r *http.Request)
 	})
 	if trigErr != nil {
 		status := http.StatusBadGateway
+		code := "auto_compact_failed"
+		msg := trigErr.Error()
 		switch {
 		case errors.Is(trigErr, ErrAutoCompactInFlight):
 			status = http.StatusConflict
+			code = "auto_compact_in_flight"
+			msg = i18n.CatFor(uiLang, "api.auto_compact.in_flight")
 		case errors.Is(trigErr, ErrAutoCompactUpstreamDisabled):
 			status = http.StatusServiceUnavailable
+			code = "upstream_unavailable"
+			msg = i18n.CatFor(uiLang, "api.auto_compact.upstream_disabled")
 		case errors.Is(trigErr, ErrAutoCompactCommandMissing):
 			status = http.StatusNotImplemented
+			code = "compact_command_missing"
+			msg = i18n.CatFor(uiLang, "api.auto_compact.command_missing")
+		case errors.Is(trigErr, ErrAutoCompactRateLimited):
+			status = http.StatusTooManyRequests
+			code = "rate_limited"
+			msg = i18n.CatFor(uiLang, "api.auto_compact.rate_limited")
 		}
-		writeJSONError(w, trigErr.Error(), status)
+		writeCodedJSONError(w, status, code, msg)
 		return
 	}
 	writeJSONOK(w, res)

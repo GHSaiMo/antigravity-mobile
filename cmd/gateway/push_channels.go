@@ -39,9 +39,7 @@ func registerPushChannelRoutes(
 					return false
 				}
 			}
-			writeJSON(w, http.StatusForbidden, map[string]string{
-				"error": "forbidden: pairing required to manage external push channels",
-			})
+			writeGatewayAPIError(w, r, http.StatusForbidden, "pairing_required_push_channels", "api.err.pairing_required_push_channels")
 			return true
 		}
 		return false
@@ -82,12 +80,12 @@ func registerPushChannelRoutes(
 		}
 		wd := getDispatcher()
 		if wd == nil || wd.Store() == nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "external push channels unavailable"})
+			writeGatewayAPIError(w, r, http.StatusServiceUnavailable, "push_channels_unavailable", "api.err.push_channels_unavailable")
 			return
 		}
 		var input notifier.PushChannelInput
 		if err := json.NewDecoder(io.LimitReader(r.Body, maxPushChannelBodyBytes)).Decode(&input); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+			writeGatewayAPIError(w, r, http.StatusBadRequest, "invalid_json", "api.err.invalid_json")
 			return
 		}
 		created, err := wd.Store().Create(input)
@@ -108,13 +106,13 @@ func registerPushChannelRoutes(
 		}
 		wd := getDispatcher()
 		if wd == nil || wd.Store() == nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "external push channels unavailable"})
+			writeGatewayAPIError(w, r, http.StatusServiceUnavailable, "push_channels_unavailable", "api.err.push_channels_unavailable")
 			return
 		}
 		id := strings.TrimSpace(r.PathValue("id"))
 		var input notifier.PushChannelInput
 		if err := json.NewDecoder(io.LimitReader(r.Body, maxPushChannelBodyBytes)).Decode(&input); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+			writeGatewayAPIError(w, r, http.StatusBadRequest, "invalid_json", "api.err.invalid_json")
 			return
 		}
 		updated, err := wd.Store().Update(id, input)
@@ -135,7 +133,7 @@ func registerPushChannelRoutes(
 		}
 		wd := getDispatcher()
 		if wd == nil || wd.Store() == nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "external push channels unavailable"})
+			writeGatewayAPIError(w, r, http.StatusServiceUnavailable, "push_channels_unavailable", "api.err.push_channels_unavailable")
 			return
 		}
 		id := strings.TrimSpace(r.PathValue("id"))
@@ -155,7 +153,7 @@ func registerPushChannelRoutes(
 		}
 		wd := getDispatcher()
 		if wd == nil || wd.Store() == nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "external push channels unavailable"})
+			writeGatewayAPIError(w, r, http.StatusServiceUnavailable, "push_channels_unavailable", "api.err.push_channels_unavailable")
 			return
 		}
 		id := strings.TrimSpace(r.PathValue("id"))
@@ -187,12 +185,12 @@ func registerPushChannelRoutes(
 		}
 		wd := getDispatcher()
 		if wd == nil || wd.Store() == nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "external push channels unavailable"})
+			writeGatewayAPIError(w, r, http.StatusServiceUnavailable, "push_channels_unavailable", "api.err.push_channels_unavailable")
 			return
 		}
 		var input notifier.PushChannelInput
 		if err := json.NewDecoder(io.LimitReader(r.Body, maxPushChannelBodyBytes)).Decode(&input); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+			writeGatewayAPIError(w, r, http.StatusBadRequest, "invalid_json", "api.err.invalid_json")
 			return
 		}
 		draft, err := wd.Store().ResolveDraft(input)

@@ -17,6 +17,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"antigravity-mobile/internal/i18n"
 )
 
 type machineOrigin struct {
@@ -237,7 +239,7 @@ func (req machineRequest) checkLibre(ctx context.Context) error {
 			supported := state.languages[req.target]
 			state.languagesMu.Unlock()
 			if !supported {
-				return fmt.Errorf("LibreTranslate instance does not support %s", req.target)
+				return mtUnsupportedLangError{provider: "LibreTranslate", lang: req.target}
 			}
 			return nil
 		}
@@ -305,7 +307,7 @@ func (req machineRequest) checkLibre(ctx context.Context) error {
 		supported := parsed[req.target]
 		state.languagesMu.Unlock()
 		if !supported {
-			return fmt.Errorf("LibreTranslate instance does not support %s", req.target)
+			return mtUnsupportedLangError{provider: "LibreTranslate", lang: req.target}
 		}
 		return nil
 	}
@@ -342,17 +344,17 @@ func (req machineRequest) batch(ctx context.Context, texts []string) ([]string, 
 		for idx, row := range rows {
 			row = bytes.TrimSpace(row)
 			if len(row) == 0 {
-				return nil, errors.New("invalid translation response")
+				return nil, errInvalidTranslationResp
 			}
 			if row[0] == '[' {
 				var pair []json.RawMessage
 				if json.Unmarshal(row, &pair) != nil || len(pair) == 0 {
-					return nil, errors.New("invalid translation response")
+					return nil, errInvalidTranslationResp
 				}
 				row = bytes.TrimSpace(pair[0])
 			}
 			if len(row) == 0 || row[0] != '"' || json.Unmarshal(row, &out[idx]) != nil {
-				return nil, errors.New("invalid translation response")
+				return nil, errInvalidTranslationResp
 			}
 		}
 	case engineDeepL:
@@ -393,7 +395,78 @@ func (req machineRequest) batch(ctx context.Context, texts []string) ([]string, 
 	return out, nil
 }
 
-var errMachineCount = errors.New("translation response count mismatch")
+var (
+	errMachineCount           = errors.New("translation response count mismatch")
+	errInvalidTranslationResp = errors.New("invalid translation response")
+	errYoudaoCredsRequired    = errors.New("Youdao Translate requires AppKey and AppSecret")
+)
+
+type mtUnsupportedLangError struct {
+	provider string
+	lang     string
+}
+
+func (e mtUnsupportedLangError) Error() string {
+	return fmt.Sprintf("%s does not support %s", e.provider, e.lang)
+}
+
+type youdaoCodeError struct {
+	code string
+}
+
+func (e youdaoCodeError) Error() string {
+	switch e.code {
+	case "101":
+		return "Youdao API error 101: missing required parameters"
+	case "102":
+		return "Youdao API error 102: unsupported language"
+	case "103":
+		return "Youdao API error 103: input text too long"
+	case "108":
+		return "Youdao API HTTP 401: invalid AppKey (error 108)"
+	case "110":
+		return "Youdao API HTTP 403: text translation service not bound to this application (error 110)"
+	case "202":
+		return "Youdao API HTTP 401: signature verification failed — check AppKey and AppSecret (error 202)"
+	case "206":
+		return "Youdao API error 206: invalid timestamp — check system clock"
+	case "207":
+		return "Youdao API error 207: replay request rejected"
+	case "401":
+		return "Youdao API HTTP 403: insufficient account balance (error 401)"
+	case "411", "412":
+		return fmt.Sprintf("Youdao API HTTP 429: rate limit exceeded (error %s)", e.code)
+	default:
+		return fmt.Sprintf("Youdao API error %s", e.code)
+	}
+}
+
+func (e youdaoCodeError) Localize(uiLang string) string {
+	switch e.code {
+	case "101":
+		return i18n.CatFor(uiLang, "api.mt.youdao_101")
+	case "102":
+		return i18n.CatFor(uiLang, "api.mt.youdao_102")
+	case "103":
+		return i18n.CatFor(uiLang, "api.mt.youdao_103")
+	case "108":
+		return i18n.CatFor(uiLang, "api.mt.youdao_108")
+	case "110":
+		return i18n.CatFor(uiLang, "api.mt.youdao_110")
+	case "202":
+		return i18n.CatFor(uiLang, "api.mt.youdao_202")
+	case "206":
+		return i18n.CatFor(uiLang, "api.mt.youdao_206")
+	case "207":
+		return i18n.CatFor(uiLang, "api.mt.youdao_207")
+	case "401":
+		return i18n.CatFor(uiLang, "api.mt.youdao_401")
+	case "411", "412":
+		return i18n.CatKVFor(uiLang, "api.mt.youdao_411", "code", e.code)
+	default:
+		return i18n.CatKVFor(uiLang, "api.mt.youdao_generic", "code", e.code)
+	}
+}
 
 func (req machineRequest) deepLX(ctx context.Context, texts []string) ([]string, error) {
 	rows, err := req.deepLXBatch(ctx, texts)
@@ -499,36 +572,13 @@ func youdaoRandomSalt() string {
 }
 
 func youdaoAPIError(code string) error {
-	switch strings.TrimSpace(code) {
-	case "101":
-		return errors.New("Youdao API error 101: missing required parameters")
-	case "102":
-		return errors.New("Youdao API error 102: unsupported language")
-	case "103":
-		return errors.New("Youdao API error 103: input text too long")
-	case "108":
-		return errors.New("Youdao API HTTP 401: invalid AppKey (error 108)")
-	case "110":
-		return errors.New("Youdao API HTTP 403: text translation service not bound to this application (error 110)")
-	case "202":
-		return errors.New("Youdao API HTTP 401: signature verification failed — check AppKey and AppSecret (error 202)")
-	case "206":
-		return errors.New("Youdao API error 206: invalid timestamp — check system clock")
-	case "207":
-		return errors.New("Youdao API error 207: replay request rejected")
-	case "401":
-		return errors.New("Youdao API HTTP 403: insufficient account balance (error 401)")
-	case "411", "412":
-		return fmt.Errorf("Youdao API HTTP 429: rate limit exceeded (error %s)", strings.TrimSpace(code))
-	default:
-		return fmt.Errorf("Youdao API error %s", strings.TrimSpace(code))
-	}
+	return youdaoCodeError{code: strings.TrimSpace(code)}
 }
 
 func (req machineRequest) youdao(ctx context.Context, texts []string) ([]string, error) {
 	appKey, appSecret, ok := parseYoudaoCredentials(req.key)
 	if !ok {
-		return nil, errors.New("Youdao Translate requires AppKey and AppSecret")
+		return nil, errYoudaoCredsRequired
 	}
 	base := strings.TrimRight(strings.TrimSpace(req.base), "/")
 	if strings.HasSuffix(strings.ToLower(base), "/v2/api") {

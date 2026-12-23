@@ -13,7 +13,17 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/e2ee"
+	"antigravity-mobile/internal/i18n"
 )
+
+func writeAuthJSONError(w http.ResponseWriter, r *http.Request, status int, code, key string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"code":  code,
+		"error": i18n.CatFor(resolveAuthRequestLang(r), key),
+	})
+}
 
 // AuthPolicy controls loopback-trust, LAN trust, Hub inter-node auth, and AUTH_DISABLED.
 // Zero value preserves historical local-dev behavior.
@@ -410,11 +420,7 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 					if strings.HasPrefix(hubID, "hub-node:") {
 						if r.Method != http.MethodPost || r.URL.Path != "/api/v1/hub/internal/event" {
 							auditWarn("HUB_NODE_TOKEN_SCOPE_DENIED", "ip", ExtractClientIP(r), "hub_id", hubID, "method", r.Method, "path", r.URL.Path)
-							w.Header().Set("Content-Type", "application/json")
-							w.WriteHeader(http.StatusForbidden)
-							_ = json.NewEncoder(w).Encode(map[string]string{
-								"error": "forbidden: hub node token is restricted to /api/v1/hub/internal/event",
-							})
+							writeAuthJSONError(w, r, http.StatusForbidden, "hub_node_token_restricted", "api.err.hub_node_token_restricted")
 							return
 						}
 					}
@@ -451,12 +457,8 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 				// can neither hijack nor burn Device B's or admin-local's one-time ticket.
 				if ticketDevID, peekOK := store.PeekWSTicketDevice(ticket); !peekOK || ticketDevID != e2eeDevID {
 					auditWarn("AUTH_FAILURE", "reason", "e2ee_cross_device_ticket", "ip", ExtractClientIP(r), "path", r.URL.Path, "e2ee_device", e2eeDevID)
-					w.Header().Set("Content-Type", "application/json")
 					w.Header().Set("X-Mgy-Error", "invalid_auth")
-					w.WriteHeader(http.StatusUnauthorized)
-					json.NewEncoder(w).Encode(map[string]string{
-						"error": "unauthorized: invalid or cross-device ticket",
-					})
+					writeAuthJSONError(w, r, http.StatusUnauthorized, "invalid_ticket", "api.err.invalid_ticket")
 					return
 				}
 			}
@@ -500,11 +502,7 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 				if sessTok := strings.TrimSpace(c.Value); sessTok != "" {
 					if !CookieWriteCSRFOK(r) || (isWSSignal && !CookieWSOriginOK(r)) {
 						auditWarn("CSRF_REJECTED", "ip", ExtractClientIP(r), "path", r.URL.Path, "origin", r.Header.Get("Origin"))
-						w.Header().Set("Content-Type", "application/json")
-						w.WriteHeader(http.StatusForbidden)
-						json.NewEncoder(w).Encode(map[string]string{
-							"error": "forbidden: cross-origin cookie request rejected",
-						})
+						writeAuthJSONError(w, r, http.StatusForbidden, "cross_origin_cookie", "api.err.cross_origin_cookie")
 						return
 					}
 					device, ok = store.ValidateSidecarSessionScoped(sessTok, sessionScope)
@@ -516,11 +514,7 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 			token, source := ExtractTokenWithSource(r)
 			if token == "" {
 				auditWarn("AUTH_FAILURE", "reason", "missing_token", "ip", ExtractClientIP(r), "path", r.URL.Path)
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusUnauthorized)
-				json.NewEncoder(w).Encode(map[string]string{
-					"error": "unauthorized: missing authentication token",
-				})
+				writeAuthJSONError(w, r, http.StatusUnauthorized, "missing_token", "api.err.missing_token")
 				return
 			}
 
@@ -530,11 +524,7 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 			if source == TokenSourceCookie {
 				if isWSSignal && !CookieWSOriginOK(r) {
 					auditWarn("CSRF_REJECTED", "ip", ExtractClientIP(r), "path", r.URL.Path, "origin", r.Header.Get("Origin"))
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(http.StatusForbidden)
-					json.NewEncoder(w).Encode(map[string]string{
-						"error": "forbidden: cross-origin websocket cookie request rejected",
-					})
+					writeAuthJSONError(w, r, http.StatusForbidden, "cross_origin_ws", "api.err.cross_origin_ws")
 					return
 				}
 				if !isWSSignal && !CookieWriteCSRFOK(r) {
@@ -580,12 +570,8 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 
 		if !ok || device == nil {
 			auditWarn("AUTH_FAILURE", "reason", "invalid_or_revoked_token", "ip", ExtractClientIP(r), "path", r.URL.Path)
-			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("X-Mgy-Error", "invalid_auth")
-			w.WriteHeader(http.StatusUnauthorized)
-			json.NewEncoder(w).Encode(map[string]string{
-				"error": "unauthorized: invalid or revoked token",
-			})
+			writeAuthJSONError(w, r, http.StatusUnauthorized, "invalid_token", "api.err.invalid_token")
 			return
 		}
 
@@ -593,12 +579,8 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 		// authenticate as a different device, admin-local, or Hub controller via smuggled credentials.
 		if e2eeDevID != "" && device.DeviceID != e2eeDevID {
 			auditWarn("AUTH_FAILURE", "reason", "e2ee_device_mismatch", "ip", ExtractClientIP(r), "path", r.URL.Path, "e2ee_device", e2eeDevID, "auth_device", device.DeviceID)
-			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("X-Mgy-Error", "invalid_auth")
-			w.WriteHeader(http.StatusUnauthorized)
-			json.NewEncoder(w).Encode(map[string]string{
-				"error": "unauthorized: credential does not match E2EE device identity",
-			})
+			writeAuthJSONError(w, r, http.StatusUnauthorized, "e2ee_device_mismatch", "api.err.e2ee_device_mismatch")
 			return
 		}
 
@@ -608,10 +590,8 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 				sh, exists := store.GuestShares().GetByDeviceID(device.DeviceID)
 				if !exists || sh == nil {
 					auditWarn("AUTH_FAILURE", "reason", "guest_share_not_found", "ip", ExtractClientIP(r), "path", r.URL.Path)
-					w.Header().Set("Content-Type", "application/json")
 					w.Header().Set("X-Mgy-Error", "invalid_auth")
-					w.WriteHeader(http.StatusUnauthorized)
-					_ = json.NewEncoder(w).Encode(map[string]string{"error": "unauthorized: share revoked or not found"})
+					writeAuthJSONError(w, r, http.StatusUnauthorized, "share_revoked", "api.err.share_revoked")
 					return
 				}
 				guestShare = sh
@@ -636,11 +616,7 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 			}
 			if !isGuestShareAllowedRequest(r, guestShare) {
 				auditWarn("GUEST_SCOPE_DENIED", "ip", ExtractClientIP(r), "share_id", guestShare.ShareID, "method", r.Method, "path", r.URL.Path)
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusForbidden)
-				_ = json.NewEncoder(w).Encode(map[string]string{
-					"error": "forbidden: guest share token is restricted to its shared conversation",
-				})
+				writeAuthJSONError(w, r, http.StatusForbidden, "guest_token_restricted", "api.err.guest_token_restricted")
 				return
 			}
 			ctx := context.WithValue(r.Context(), DeviceContextKey, device)

@@ -44,80 +44,17 @@ func assetCandidatesForLang(goos, goarch, lang string) ([]string, error) {
 		case "arm64":
 			return []string{"multigravity-linux-arm64.tar.gz"}, nil
 		default:
-			return nil, fmt.Errorf(i18n.T20For(l,
-				"暂不支持 Linux %s 架构的预编译包",
-				"暫不支援 Linux %s 架構的預編譯套件",
-				"prebuilt binary for Linux %s is not supported yet",
-				"Linux %s 向けのビルド済みパッケージは未対応です",
-				"Linux %s mimarisi için önceden derlenmiş paket henüz desteklenmiyor",
-				"chưa hỗ trợ gói biên dịch sẵn cho Linux %s",
-				"Linux %s 아키텍처용 사전 빌드 패키지는 아직 지원하지 않아요",
-				"binário pré-compilado para Linux %s ainda não é suportado",
-				"готовый бинарный файл для Linux %s пока не поддерживается",
-				"el binario precompilado para Linux %s aún no es compatible",
-				"vorkompilierte Binärdatei für Linux %s wird noch nicht unterstützt",
-				"le binaire précompilé pour Linux %s n'est pas encore pris en charge",
-				"biner pra-kompilasi untuk Linux %s belum didukung",
-				"ยังไม่รองรับไบนารีที่คอมไพล์ล่วงหน้าสำหรับ Linux %s",
-				"il binario precompilato per Linux %s non è ancora supportato",
-				"gotowy plik binarny dla Linux %s nie jest jeszcze obsługiwany",
-				"الملف التنفيذي الجاهز لـ Linux %s غير مدعوم بعد",
-				"готовий бінарний файл для Linux %s поки не підтримується",
-				"קובץ בינארי מוכן מראש עבור Linux %s אינו נתמך עדיין",
-				"binari prabina untuk Linux %s belum disokong lagi",
-			), goarch)
+			return nil, fmt.Errorf(i18n.CatFor(l, "updater.updater_fetch.prebuilt_binary_for_linux_s_is_not_s"), goarch)
 		}
 	case "windows":
 		switch goarch {
 		case "amd64", "arm64":
 			return []string{"multigravity-windows-amd64.zip"}, nil
 		default:
-			return nil, fmt.Errorf(i18n.T20For(l,
-				"暂不支持 Windows %s 架构的预编译包",
-				"暫不支援 Windows %s 架構的預編譯套件",
-				"prebuilt binary for Windows %s is not supported yet",
-				"Windows %s 向けのビルド済みパッケージは未対応です",
-				"Windows %s mimarisi için önceden derlenmiş paket henüz desteklenmiyor",
-				"chưa hỗ trợ gói biên dịch sẵn cho Windows %s",
-				"Windows %s 아키텍처용 사전 빌드 패키지는 아직 지원하지 않아요",
-				"binário pré-compilado para Windows %s ainda não é suportado",
-				"готовый бинарный файл для Windows %s пока не поддерживается",
-				"el binario precompilado para Windows %s aún no es compatible",
-				"vorkompilierte Binärdatei für Windows %s wird noch nicht unterstützt",
-				"le binaire précompilé pour Windows %s n'est pas encore pris en charge",
-				"biner pra-kompilasi untuk Windows %s belum didukung",
-				"ยังไม่รองรับไบนารีที่คอมไพล์ล่วงหน้าสำหรับ Windows %s",
-				"il binario precompilato per Windows %s non è ancora supportato",
-				"gotowy plik binarny dla Windows %s nie jest jeszcze obsługiwany",
-				"الملف التنفيذي الجاهز لـ Windows %s غير مدعوم بعد",
-				"готовий бінарний файл для Windows %s поки не підтримується",
-				"קובץ בינארי מוכן מראש עבור Windows %s אינו נתמך עדיין",
-				"binari prabina untuk Windows %s belum disokong lagi",
-			), goarch)
+			return nil, fmt.Errorf(i18n.CatFor(l, "updater.updater_fetch.prebuilt_binary_for_windows_s_is_not"), goarch)
 		}
 	default:
-		return nil, fmt.Errorf(i18n.T20For(l,
-			"暂不支持 %s/%s 平台的自动更新",
-			"暫不支援 %s/%s 平台的自動更新",
-			"auto-update is not supported on %s/%s",
-			"%s/%s プラットフォームの自動更新は未対応です",
-			"%s/%s platformunda otomatik güncelleme desteklenmiyor",
-			"không hỗ trợ tự động cập nhật trên nền tảng %s/%s",
-			"%s/%s 플랫폼에서는 자동 업데이트를 지원하지 않아요",
-			"atualização automática não é suportada em %s/%s",
-			"автообновление для платформы %s/%s не поддерживается",
-			"la actualización automática no es compatible con %s/%s",
-			"automatisches Update wird für %s/%s nicht unterstützt",
-			"la mise à jour automatique n'est pas prise en charge sur %s/%s",
-			"pembaruan otomatis tidak didukung pada %s/%s",
-			"ไม่รองรับการอัปเดตอัตโนมัติบน %s/%s",
-			"l'aggiornamento automatico non è supportato su %s/%s",
-			"automatyczna aktualizacja nie jest obsługiwana na %s/%s",
-			"التحديث التلقائي غير مدعوم على %s/%s",
-			"автооновлення на платформі %s/%s не підтримується",
-			"עדכון אוטומטי אינו נתמך ב-%s/%s",
-			"kemas kini automatik tidak disokong pada %s/%s",
-		), goos, goarch)
+		return nil, fmt.Errorf(i18n.CatFor(l, "updater.updater_fetch.auto_update_is_not_supported_on_s_s"), goos, goarch)
 	}
 }
 
@@ -449,28 +386,7 @@ func FetchLatestTag(ctx context.Context, opts Options) (string, error) {
 	}
 
 	l := i18n.ResolveLang(o.Lang)
-	return "", wrapNetworkError(fmt.Errorf(i18n.T20For(l,
-		"无法获取最新版本信息 (%s)",
-		"無法取得最新版本資訊 (%s)",
-		"failed to fetch latest release info (%s)",
-		"最新バージョン情報を取得できませんでした (%s)",
-		"en son sürüm bilgisi alınamadı (%s)",
-		"không thể lấy thông tin phiên bản mới nhất (%s)",
-		"최신 버전 정보를 가져오지 못했어요 (%s)",
-		"falha ao obter informações da versão mais recente (%s)",
-		"не удалось получить сведения о последнем релизе (%s)",
-		"no se pudo obtener información de la última versión (%s)",
-		"Informationen zur neuesten Version konnten nicht abgerufen werden (%s)",
-		"impossible de récupérer les informations de la dernière version (%s)",
-		"gagal mengambil informasi rilis terbaru (%s)",
-		"ดึงข้อมูลเวอร์ชันล่าสุดไม่สำเร็จ (%s)",
-		"impossibile recuperare le informazioni sull'ultima versione (%s)",
-		"nie udało się pobrać informacji o najnowszej wersji (%s)",
-		"فشل جلب معلومات أحدث إصدار (%s)",
-		"не вдалося отримати відомості про останній випуск (%s)",
-		"שליפת פרטי הגרסה האחרונה נכשלה (%s)",
-		"gagal mendapatkan maklumat keluaran terkini (%s)",
-	), strings.Join(errs, "; ")))
+	return "", wrapNetworkError(fmt.Errorf(i18n.CatFor(l, "updater.updater_fetch.failed_to_fetch_latest_release_info"), strings.Join(errs, "; ")))
 }
 
 func extractTagFromURL(rawURL string) (string, error) {
@@ -575,28 +491,7 @@ func FetchLatestBetaTag(ctx context.Context, opts Options) (string, error) {
 	}
 
 	l := i18n.ResolveLang(o.Lang)
-	return "", wrapNetworkError(fmt.Errorf(i18n.T20For(l,
-		"无法获取测试版通道信息 (%s)",
-		"無法取得測試版通道資訊 (%s)",
-		"failed to fetch beta channel info (%s)",
-		"ベータチャンネル情報を取得できませんでした (%s)",
-		"beta kanalı bilgisi alınamadı (%s)",
-		"không thể lấy thông tin kênh thử nghiệm (%s)",
-		"베타 채널 정보를 가져오지 못했어요 (%s)",
-		"falha ao obter informações do canal beta (%s)",
-		"не удалось получить сведения о бета-канале (%s)",
-		"no se pudo obtener información del canal beta (%s)",
-		"Informationen zum Beta-Kanal konnten nicht abgerufen werden (%s)",
-		"impossible de récupérer les informations du canal bêta (%s)",
-		"gagal mengambil informasi kanal beta (%s)",
-		"ดึงข้อมูลช่องเบต้าไม่สำเร็จ (%s)",
-		"impossibile recuperare le informazioni del canale beta (%s)",
-		"nie udało się pobrać informacji o kanale beta (%s)",
-		"فشل جلب معلومات قناة Beta (%s)",
-		"не вдалося отримати відомості про бета-канал (%s)",
-		"שליפת פרטי ערוץ ה-Beta נכשלה (%s)",
-		"gagal mendapatkan maklumat saluran beta (%s)",
-	), strings.Join(errs, "; ")))
+	return "", wrapNetworkError(fmt.Errorf(i18n.CatFor(l, "updater.updater_fetch.failed_to_fetch_beta_channel_info_s"), strings.Join(errs, "; ")))
 }
 
 func fetchBetaVersionFile(ctx context.Context, o Options, rawURL string, timeout time.Duration) (string, error) {
@@ -972,28 +867,7 @@ func resolveExecutablePathForLang(override, lang string) (string, error) {
 		var err error
 		exePath, err = os.Executable()
 		if err != nil {
-			return "", fmt.Errorf(i18n.T20For(l,
-				"无法定位当前可执行文件路径: %w",
-				"無法定位目前執行檔路徑: %w",
-				"failed to locate current executable path: %w",
-				"現在の実行ファイルパスを特定できませんでした: %w",
-				"mevcut çalıştırılabilir dosya yolu bulunamadı: %w",
-				"không thể xác định đường dẫn tệp thực thi hiện tại: %w",
-				"현재 실행 파일 경로를 찾을 수 없어요: %w",
-				"falha ao localizar o caminho do executável atual: %w",
-				"не удалось определить путь к текущему исполняемому файлу: %w",
-				"no se pudo localizar la ruta del ejecutable actual: %w",
-				"aktueller Pfad der ausführbaren Datei konnte nicht ermittelt werden: %w",
-				"impossible de localiser le chemin de l'exécutable actuel : %w",
-				"gagal menemukan lokasi file eksekusi saat ini: %w",
-				"ไม่พบเส้นทางไฟล์โปรแกรมปัจจุบัน: %w",
-				"impossibile individuare il percorso dell'eseguibile corrente: %w",
-				"nie udało się ustalić ścieżki bieżącego pliku wykonywalnego: %w",
-				"فشل تحديد مسار الملف التنفيذي الحالي: %w",
-				"не вдалося визначити шлях до поточного виконуваного файлу: %w",
-				"איתור נתיב קובץ ההרצה הנוכחי נכשל: %w",
-				"gagal mengesan laluan fail boleh laksana semasa: %w",
-			), err)
+			return "", fmt.Errorf(i18n.CatFor(l, "updater.updater_fetch.failed_to_locate_current_executable"), err)
 		}
 	}
 	resolved, err := filepath.EvalSymlinks(exePath)

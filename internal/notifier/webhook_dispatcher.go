@@ -972,7 +972,7 @@ func eventGroupForCategory(category string) string {
 		return "action"
 	case "antigravity_proceed":
 		return "proceed"
-	case "antigravity_complete", "antigravity_error":
+	case "antigravity_complete", "antigravity_error", "antigravity_auto_compact":
 		return "complete"
 	case "task_stall_alert", "antigravity_stall", "cache_miss_alert":
 		return "stall"

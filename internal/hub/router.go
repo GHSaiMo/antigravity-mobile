@@ -1285,6 +1285,7 @@ func requireHubDeviceAuth(w http.ResponseWriter, r *http.Request) bool {
 // Requests with X-Mgy-Hub-Forwarded: 1 bypass Hub logic to prevent forwarding loops.
 func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w = withHubLang(w, r)
 		path := r.URL.Path
 		if !isCleanHubPath(path) {
 			writeJSONError(w, http.StatusBadRequest, "invalid request path")

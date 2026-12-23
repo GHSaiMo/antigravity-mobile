@@ -437,53 +437,11 @@ func summaryMatchesTargetProjectID(sum upstreamTrajectorySummaryItem, canonicalT
 }
 
 func localizedLocalMoveProjectUnsupportedMsg(uiLang string) string {
-	return i18n.T20For(uiLang,
-		"当前 Antigravity 版本不支持将本地会话移至其他项目（仅云端会话支持调整归属项目）",
-		"目前 Antigravity 版本不支援將本機工作階段移至其他專案（僅雲端工作階段支援調整歸屬專案）",
-		"This Antigravity version does not support moving local conversations between projects (only cloud conversations can be moved).",
-		"現在の Antigravity バージョンではローカル会話を別プロジェクトへ移動できません（クラウド会話のみ対応）。",
-		"Bu Antigravity sürümü yerel sohbetlerin projeler arasında taşınmasını desteklemiyor (yalnızca bulut sohbetleri taşınabilir).",
-		"Phiên bản Antigravity hiện tại không hỗ trợ chuyển cuộc trò chuyện cục bộ sang dự án khác (chỉ hỗ trợ phiên đám mây).",
-		"현재 Antigravity 버전에서는 로컬 대화를 다른 프로젝트로 이동할 수 없습니다(클라우드 대화만 지원).",
-		"Esta versão do Antigravity não suporta mover conversas locais entre projetos (apenas conversas na nuvem).",
-		"Текущая версия Antigravity не поддерживает перенос локальных чатов между проектами (поддерживаются только облачные чаты).",
-		"Esta versión de Antigravity no admite mover conversaciones locales entre proyectos (solo conversaciones en la nube).",
-		"Diese Antigravity-Version unterstützt das Verschieben lokaler Unterhaltungen zwischen Projekten nicht (nur Cloud-Unterhaltungen).",
-		"Cette version d'Antigravity ne prend pas en charge le déplacement des conversations locales entre projets (uniquement les conversations cloud).",
-		"Versi Antigravity ini tidak mendukung pemindahan percakapan lokal antar proyek (hanya percakapan cloud).",
-		"Antigravity เวอร์ชันนี้ไม่รองรับการย้ายการสนทนาในเครื่องไปยังโปรเจกต์อื่น (รองรับเฉพาะการสนทนาบนคลาวด์)",
-		"Questa versione di Antigravity non supporta lo spostamento delle conversazioni locali tra progetti (solo conversazioni cloud).",
-		"Ta wersja Antigravity nie obsługuje przenoszenia lokalnych rozmów między projektami (obsługiwane są tylko rozmowy w chmurze).",
-		"لا يدعم إصدار Antigravity الحالي نقل المحادثات المحلية بين المشاريع (تتوفر هذه الميزة للمحادثات السحابية فقط).",
-		"Поточна версія Antigravity не підтримує переміщення локальних розмов між проєктами (підтримуються лише хмарні розмови).",
-		"גרסה זו של Antigravity אינה תומכת בהעברת שיחות מקומיות בין פרויקטים (נתמך עבור שיחות ענן בלבד).",
-		"Versi Antigravity ini tidak menyokong pemindahan perbualan setempat antara projek (hanya perbualan awan disokong).",
-	)
+	return i18n.CatFor(uiLang, "proxy.v239_helpers.this_antigravity_version_does_not_su")
 }
 
 func localizedMoveProjectNotAppliedMsg(uiLang string) string {
-	return i18n.T20For(uiLang,
-		"上游未生效该会话的项目归属变更，当前版本可能不支持移动此类会话",
-		"上游未生效該工作階段的專案歸屬變更，目前版本可能不支援移動此類工作階段",
-		"Upstream did not apply the project change for this conversation; this host version may not support moving it.",
-		"プロジェクト移動がホスト側で反映されませんでした。現在のバージョンではこの会話の移動に対応していない可能性があります。",
-		"Proje değişikliği üst sunucu tarafından uygulanmadı; bu sürüm bu sohbetin taşınmasını desteklemiyor olabilir.",
-		"Máy chủ không áp dụng thay đổi dự án cho cuộc trò chuyện này; phiên bản hiện tại có thể không hỗ trợ di chuyển.",
-		"상위 호스트에서 프로젝트 이동이 반영되지 않았습니다. 현재 버전에서는 이 대화의 이동을 지원하지 않을 수 있습니다.",
-		"O host não aplicou a alteração de projeto para esta conversa; esta versão pode não suportar movê-la.",
-		"Изменение проекта не применилось на хосте; возможно, текущая версия не поддерживает перенос этого чата.",
-		"El host no aplicó el cambio de proyecto para esta conversación; es posible que esta versión no permita moverla.",
-		"Die Projektänderung wurde vom Host nicht übernommen; diese Version unterstützt das Verschieben möglicherweise nicht.",
-		"L'hôte n'a pas appliqué le changement de projet pour cette conversation ; cette version ne prend peut-être pas en charge ce déplacement.",
-		"Perubahan proyek tidak diterapkan oleh host; versi ini mungkin tidak mendukung pemindahan percakapan tersebut.",
-		"โฮสต์ไม่ได้บันทึกการเปลี่ยนโปรเจกต์ของการสนทนานี้ เวอร์ชันนี้อาจไม่รองรับการย้าย",
-		"L'host non ha applicato la modifica del progetto per questa conversazione; questa versione potrebbe non supportare lo spostamento.",
-		"Host nie zastosował zmiany projektu dla tej rozmowy; ta wersja może nie obsługiwać jej przenoszenia.",
-		"لم يطبّق المضيف تغيير المشروع لهذه المحادثة؛ قد لا يدعم هذا الإصدار نقلها.",
-		"Хост не застосував зміну проєкту для цієї розмови; можливо, ця версія не підтримує її переміщення.",
-		"המארח לא החיל את שינוי הפרויקט עבור שיחה זו; ייתכן שגרסה זו אינה תומכת בהעברתה.",
-		"Hos tidak menggunakan perubahan projek untuk perbualan ini; versi ini mungkin tidak menyokong pemindahannya.",
-	)
+	return i18n.CatFor(uiLang, "proxy.v239_helpers.upstream_did_not_apply_the_project_c")
 }
 
 func (p *Proxy) hasLocalConversationBacking(cid string) bool {

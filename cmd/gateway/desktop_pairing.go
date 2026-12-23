@@ -328,7 +328,7 @@ func renderDesktopPairingHTML(lang string) string {
 </head>
 <body>
 <form class="card" id="f" autocomplete="off">
-  <div class="lang-bar" aria-label="Language">
+  <div class="lang-bar" aria-label="%s">
     <button type="button" data-lang="en">English</button>
     <button type="button" data-lang="ja">日本語</button>
     <button type="button" data-lang="ko">한국어</button>
@@ -430,7 +430,7 @@ func renderDesktopPairingHTML(lang string) string {
 })();
 </script>
 </body>
-</html>`, c.htmlLang, htmlDirAttr, c.pageTitle, c.heading, c.desc, c.placeholder, c.submit, c.hint, curLang, c.errEmpty, c.errHttpPrefix, c.errExpired)
+</html>`, c.htmlLang, htmlDirAttr, c.pageTitle, html.EscapeString(i18n.CatFor(curLang, "desktop.pairing.aria_lang")), c.heading, c.desc, c.placeholder, c.submit, c.hint, curLang, c.errEmpty, c.errHttpPrefix, c.errExpired)
 }
 
 func serveDesktopPairingPage(w http.ResponseWriter, r *http.Request) {
@@ -608,7 +608,7 @@ func renderDesktopRelayShellHTML(lang string) string {
 </head>
 <body>
 <div class="card">
-  <div class="lang-bar" aria-label="Language">
+  <div class="lang-bar" aria-label="%s">
     <button type="button" data-lang="en">English</button>
     <button type="button" data-lang="ja">日本語</button>
     <button type="button" data-lang="ko">한국어</button>
@@ -667,12 +667,21 @@ func renderDesktopRelayShellHTML(lang string) string {
 (function () {
   var curLang = %q;
   var W = %s;
+  var PAIR_TITLE = %q;
+  var BOOT_TITLE = %q;
+  var WAIT_TITLE = %q;
+  var BOOT_ERR_OFFLINE = %q;
+  var BOOT_ERR_EMPTY = %q;
+  var BOOT_ERR_FAILED = %q;
   var PERMANENT_BLOCK_CODES = {
     pairing_required: true,
     remote_launch_disabled: true,
+    profile_remote_launch_disabled: true,
     unsupported_os: true,
     headless: true,
+    headless_hub: true,
     desktop_app_not_found: true,
+    cli_binary_missing: true,
     non_interactive_session: true,
     gui_session_unavailable: true
   };
@@ -749,6 +758,7 @@ func renderDesktopRelayShellHTML(lang string) string {
 
   function showPair(msg) {
     stopWaitPoll();
+    document.title = PAIR_TITLE;
     bootView.classList.add("hidden");
     waitView.classList.add("hidden");
     pairForm.classList.remove("hidden");
@@ -759,6 +769,7 @@ func renderDesktopRelayShellHTML(lang string) string {
 
   function showBoot() {
     stopWaitPoll();
+    document.title = BOOT_TITLE;
     pairForm.classList.add("hidden");
     waitView.classList.add("hidden");
     bootView.classList.remove("hidden");
@@ -768,6 +779,7 @@ func renderDesktopRelayShellHTML(lang string) string {
   }
 
   function enterWaitView() {
+    document.title = WAIT_TITLE;
     pairForm.classList.add("hidden");
     bootView.classList.add("hidden");
     waitView.classList.remove("hidden");
@@ -908,7 +920,7 @@ func renderDesktopRelayShellHTML(lang string) string {
           var healed = await window.__MGY_E2EE__.autoHealOnOffline();
           if (healed) return;
         }
-        throw new Error("Gateway offline (HTTP 503)");
+        throw new Error(BOOT_ERR_OFFLINE);
       }
       if (!r.ok) {
         throw new Error("HTTP " + r.status);
@@ -1002,7 +1014,7 @@ func renderDesktopRelayShellHTML(lang string) string {
           var healed = await window.__MGY_E2EE__.autoHealOnOffline();
           if (healed) return;
         }
-        throw new Error("Gateway offline (HTTP 503)");
+        throw new Error(BOOT_ERR_OFFLINE);
       }
       var redir = readSafeRedirect(r);
       if (redir) {
@@ -1020,7 +1032,7 @@ func renderDesktopRelayShellHTML(lang string) string {
       }
       var htmlDoc = await r.text();
       if (!htmlDoc || htmlDoc.indexOf("<") === -1) {
-        throw new Error("Empty desktop document");
+        throw new Error(BOOT_ERR_EMPTY);
       }
       documentReplaced = true;
       document.open();
@@ -1028,7 +1040,7 @@ func renderDesktopRelayShellHTML(lang string) string {
       document.close();
     } catch (ex) {
       bootSpin.classList.add("hidden");
-      bootErr.textContent = (ex && ex.message) ? ex.message : "Failed to load workbench";
+      bootErr.textContent = (ex && ex.message) ? ex.message : BOOT_ERR_FAILED;
       bootActions.classList.remove("hidden");
     }
   }
@@ -1055,31 +1067,35 @@ func renderDesktopRelayShellHTML(lang string) string {
       }
       var data = await resp.json().catch(function () { return {}; });
       var ok = typeof data.ok === "boolean" ? data.ok : resp.ok;
-      if (ok && data.status === "already_running") {
+      var status = String(data.status || "").trim().toLowerCase();
+      var code = String(data.code || data.error || "").trim().toLowerCase();
+      if (ok && status === "already_running") {
         var entered = await tryEnterWorkbenchFromWait();
         if (entered) return;
       }
-      if (ok) {
+      if (status === "cooldown" || code === "cooldown") {
+        var cdSec = Number(data.cooldown_remaining_sec) || 5;
+        if (cdSec < 2) cdSec = 2;
+        if (cdSec > 30) cdSec = 30;
+        waitLaunchCooldownUntil = Date.now() + cdSec * 1000;
+        waitExplicitMsg = data.message || W.waitingReady;
+        waitExplicitIsErr = false;
+        waitExplicitIsCooldown = true;
+        setWaitNote(waitExplicitMsg, false);
+        launchBtn.disabled = true;
+        launchBtn.textContent = waitLastTarget === "cli" ? W.startCli : W.startDesktop;
+      } else if (ok) {
         waitLaunchBoostUntil = Date.now() + 25000;
         waitExplicitMsg = data.message || W.waitingReady;
         waitExplicitIsErr = false;
         setWaitNote(waitExplicitMsg, false);
       } else {
-        var code = String(data.code || data.error || "").trim().toLowerCase();
         waitExplicitMsg = data.message || W.launchFailed;
         waitExplicitIsErr = true;
         setWaitNote(waitExplicitMsg, true);
         if (PERMANENT_BLOCK_CODES[code]) {
           waitLaunchBlocked = true;
           launchBtn.classList.add("hidden");
-        } else if (code === "cooldown") {
-          var cdSec = Number(data.cooldown_remaining_sec) || 5;
-          if (cdSec < 2) cdSec = 2;
-          if (cdSec > 30) cdSec = 30;
-          waitLaunchCooldownUntil = Date.now() + cdSec * 1000;
-          waitExplicitIsCooldown = true;
-          launchBtn.disabled = true;
-          launchBtn.textContent = waitLastTarget === "cli" ? W.startCli : W.startDesktop;
         } else {
           launchBtn.disabled = false;
           launchBtn.textContent = waitLastTarget === "cli" ? W.startCli : W.startDesktop;
@@ -1171,6 +1187,7 @@ func renderDesktopRelayShellHTML(lang string) string {
 		c.htmlLang,
 		htmlDirAttr,
 		c.pageTitle,
+		html.EscapeString(i18n.CatFor(curLang, "desktop.pairing.aria_lang")),
 		loadingTitle,
 		loadingDesc,
 		retryLabel,
@@ -1188,6 +1205,12 @@ func renderDesktopRelayShellHTML(lang string) string {
 		c.hint,
 		curLang,
 		waitCopyJSON,
+		c.pageTitle,
+		loadingTitle,
+		wCopy.Heading+" — Multigravity",
+		i18n.CatFor(curLang, "desktop.pairing.err_offline_503"),
+		i18n.CatFor(curLang, "desktop.pairing.err_empty_doc"),
+		i18n.CatFor(curLang, "desktop.pairing.err_load_failed"),
 		c.errEmpty,
 		c.errHttpPrefix,
 		c.errExpired,

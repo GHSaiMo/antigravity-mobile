@@ -30,6 +30,16 @@ const (
 	LangMs     = "ms"
 )
 
+// AllLocales returns the canonical 20 supported UI locale codes in deterministic order.
+func AllLocales() []string {
+	return []string{
+		LangZh, LangZhHant, LangEn, LangJa, LangTr,
+		LangVi, LangKo, LangPtBR, LangRu, LangEs,
+		LangDe, LangFr, LangId, LangTh, LangIt,
+		LangPl, LangAr, LangUk, LangHe, LangMs,
+	}
+}
+
 var (
 	mu                 sync.RWMutex
 	activeLang         = LangEn
@@ -1335,14 +1345,159 @@ func cleanNativeLocaleTag(raw string) string {
 	return out
 }
 
-// detectEnvNativeLocale inspects standard POSIX locale environment variables in priority order
-// and preserves the raw BCP-47 locale tag (e.g. "fr-FR", "ko-KR", "zh-TW", "ja-JP", "en-US").
-func detectEnvNativeLocale() (nativeTag string, sawPosixFallback bool) {
-	for _, envKey := range []string{"LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"} {
-		raw := strings.TrimSpace(os.Getenv(envKey))
-		if raw == "" {
+// ResolveHTTPLang resolves the effective UI language for an HTTP/SSE/WS request according to:
+// 1. Explicit X-Mgy-Lang header
+// 2. Explicit ?lang= query parameter
+// 3. Explicit mgy_lang cookie
+// 4. Accept-Language header (quality-weighted, first supported locale)
+// 5. Gateway active default language (GetLang())
+func ResolveHTTPLang(headerX, queryLang, cookieLang, acceptLang string) string {
+	for _, raw := range []string{headerX, queryLang} {
+		v := strings.TrimSpace(raw)
+		if v == "" {
 			continue
 		}
+		if strings.EqualFold(v, "auto") || strings.EqualFold(v, "system") {
+			if best := ParseAcceptLanguage(acceptLang); best != "" {
+				return best
+			}
+			return GetLang()
+		}
+		if norm := normalizeLang(v); norm != "" {
+			return norm
+		}
+		return LangEn
+	}
+	if v := strings.TrimSpace(cookieLang); v != "" && !strings.EqualFold(v, "auto") && !strings.EqualFold(v, "system") {
+		if norm := normalizeLang(v); norm != "" {
+			return norm
+		}
+		return LangEn
+	}
+	if best := ParseAcceptLanguage(acceptLang); best != "" {
+		return best
+	}
+	return GetLang()
+}
+
+// ParseAcceptLanguage parses an HTTP Accept-Language header (respecting q-values) and returns
+// the highest-priority supported UI locale, or "" when none match.
+func ParseAcceptLanguage(header string) string {
+	header = strings.TrimSpace(header)
+	if header == "" {
+		return ""
+	}
+	bestLang := ""
+	bestQ := -1.0
+	for _, item := range strings.Split(header, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		tag := item
+		q := 1.0
+		if semi := strings.IndexByte(item, ';'); semi >= 0 {
+			tag = strings.TrimSpace(item[:semi])
+			params := item[semi+1:]
+			for _, p := range strings.Split(params, ";") {
+				p = strings.TrimSpace(p)
+				if strings.HasPrefix(strings.ToLower(p), "q=") {
+					valStr := strings.TrimSpace(p[2:])
+					if parsed, ok := parseQualityValue(valStr); ok {
+						q = parsed
+					} else {
+						q = 0
+					}
+				}
+			}
+		}
+		if q <= 0 || tag == "*" {
+			continue
+		}
+		norm := normalizeLang(tag)
+		if norm == "" {
+			continue
+		}
+		if q > bestQ {
+			bestQ = q
+			bestLang = norm
+		}
+	}
+	return bestLang
+}
+
+func parseQualityValue(s string) (float64, bool) {
+	if s == "" || len(s) > 8 {
+		return 0, false
+	}
+	var intPart, fracPart float64
+	fracDiv := 1.0
+	seenDot := false
+	seenDigit := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '.' {
+			if seenDot {
+				return 0, false
+			}
+			seenDot = true
+			continue
+		}
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		seenDigit = true
+		d := float64(c - '0')
+		if !seenDot {
+			intPart = intPart*10 + d
+		} else {
+			fracDiv *= 10
+			fracPart += d / fracDiv
+		}
+	}
+	if !seenDigit {
+		return 0, false
+	}
+	val := intPart + fracPart
+	if val < 0 || val > 1 {
+		return 0, false
+	}
+	return val, true
+}
+
+// detectEnvNativeLocale inspects standard POSIX locale environment variables in GNU gettext
+// priority order: LC_ALL -> LC_MESSAGES -> LANGUAGE -> LANG (ignoring LANGUAGE when LC_ALL
+// or LC_MESSAGES is explicitly set to C/POSIX, per gettext spec) and preserves the raw BCP-47
+// locale tag (e.g. "fr-FR", "ko-KR", "zh-TW", "ja-JP", "en-US").
+func detectEnvNativeLocale() (nativeTag string, sawPosixFallback bool) {
+	// 1. LC_ALL overrides everything (including LANGUAGE).
+	if raw := strings.TrimSpace(os.Getenv("LC_ALL")); raw != "" {
+		lower := strings.ToLower(raw)
+		if !isEncodingOnlyLocale(lower) {
+			if isNeutralPosixLocale(lower) {
+				return "", true
+			}
+			if tag := cleanNativeLocaleTag(raw); tag != "" {
+				return tag, false
+			}
+		}
+	}
+
+	// 2. LC_MESSAGES overrides LANGUAGE and LANG.
+	if raw := strings.TrimSpace(os.Getenv("LC_MESSAGES")); raw != "" {
+		lower := strings.ToLower(raw)
+		if !isEncodingOnlyLocale(lower) {
+			if isNeutralPosixLocale(lower) {
+				return "", true
+			}
+			if tag := cleanNativeLocaleTag(raw); tag != "" {
+				return tag, false
+			}
+		}
+	}
+
+	// 3. LANGUAGE (GNU gettext colon-separated preference list) outranks LANG.
+	if raw := strings.TrimSpace(os.Getenv("LANGUAGE")); raw != "" {
 		for _, part := range strings.Split(raw, ":") {
 			lower := strings.ToLower(strings.TrimSpace(part))
 			if isEncodingOnlyLocale(lower) {
@@ -1357,22 +1512,110 @@ func detectEnvNativeLocale() (nativeTag string, sawPosixFallback bool) {
 			}
 		}
 	}
+
+	// 4. LANG fallback.
+	if raw := strings.TrimSpace(os.Getenv("LANG")); raw != "" {
+		for _, part := range strings.Split(raw, ":") {
+			lower := strings.ToLower(strings.TrimSpace(part))
+			if isEncodingOnlyLocale(lower) {
+				continue
+			}
+			if isNeutralPosixLocale(lower) {
+				sawPosixFallback = true
+				continue
+			}
+			if tag := cleanNativeLocaleTag(part); tag != "" {
+				return tag, false
+			}
+		}
+	}
+
 	return "", sawPosixFallback
 }
 
-// detectEnvLocale inspects standard POSIX locale environment variables in priority order.
-// Neutral encoding/POSIX placeholders (UTF-8, C, POSIX, C.UTF-8) do not short-circuit
-// before remaining env vars or OS-native UI language APIs (e.g. macOS AppleLanguages,
-// Windows GetUserDefaultUILanguage), because IDE terminals (VS Code, tmux, Git Bash)
-// frequently inject LANG=C.UTF-8 even on Chinese/Japanese desktops.
+// detectEnvLocale inspects standard POSIX locale environment variables in GNU gettext priority
+// order: LC_ALL -> LC_MESSAGES -> LANGUAGE -> LANG.
+// For colon-separated LANGUAGE preference lists (e.g. "nl:de:en"), it scans entries in order
+// and selects the first supported UI locale before falling back to English.
+// Neutral encoding/POSIX placeholders (UTF-8, C, POSIX, C.UTF-8) do not short-circuit before
+// OS-native UI language APIs (e.g. macOS AppleLanguages, Windows GetUserPreferredUILanguages),
+// except that an explicit LC_ALL=C/POSIX disables LANGUAGE per GNU gettext.
 func detectEnvLocale() (lang string, sawPosixFallback bool) {
-	native, sawPosix := detectEnvNativeLocale()
-	if native == "" {
-		return "", sawPosix
+	// 1. LC_ALL
+	if raw := strings.TrimSpace(os.Getenv("LC_ALL")); raw != "" {
+		lower := strings.ToLower(raw)
+		if !isEncodingOnlyLocale(lower) {
+			if isNeutralPosixLocale(lower) {
+				return "", true
+			}
+			if tag := cleanNativeLocaleTag(raw); tag != "" {
+				if norm := normalizeLang(tag); norm != "" {
+					return norm, false
+				}
+				return LangEn, false
+			}
+		}
 	}
-	if norm := normalizeLang(native); norm != "" {
-		return norm, false
+
+	// 2. LC_MESSAGES
+	if raw := strings.TrimSpace(os.Getenv("LC_MESSAGES")); raw != "" {
+		lower := strings.ToLower(raw)
+		if !isEncodingOnlyLocale(lower) {
+			if isNeutralPosixLocale(lower) {
+				return "", true
+			}
+			if tag := cleanNativeLocaleTag(raw); tag != "" {
+				if norm := normalizeLang(tag); norm != "" {
+					return norm, false
+				}
+				return LangEn, false
+			}
+		}
 	}
-	// Any other explicit unsupported locale defaults to English for UI chrome.
-	return LangEn, false
+
+	// 3. LANGUAGE (GNU gettext preference list: scan for first supported UI locale)
+	if raw := strings.TrimSpace(os.Getenv("LANGUAGE")); raw != "" {
+		sawExplicitUnsupported := false
+		for _, part := range strings.Split(raw, ":") {
+			lower := strings.ToLower(strings.TrimSpace(part))
+			if isEncodingOnlyLocale(lower) {
+				continue
+			}
+			if isNeutralPosixLocale(lower) {
+				sawPosixFallback = true
+				continue
+			}
+			if tag := cleanNativeLocaleTag(part); tag != "" {
+				if norm := normalizeLang(tag); norm != "" {
+					return norm, false
+				}
+				sawExplicitUnsupported = true
+			}
+		}
+		if sawExplicitUnsupported {
+			return LangEn, false
+		}
+	}
+
+	// 4. LANG
+	if raw := strings.TrimSpace(os.Getenv("LANG")); raw != "" {
+		for _, part := range strings.Split(raw, ":") {
+			lower := strings.ToLower(strings.TrimSpace(part))
+			if isEncodingOnlyLocale(lower) {
+				continue
+			}
+			if isNeutralPosixLocale(lower) {
+				sawPosixFallback = true
+				continue
+			}
+			if tag := cleanNativeLocaleTag(part); tag != "" {
+				if norm := normalizeLang(tag); norm != "" {
+					return norm, false
+				}
+				return LangEn, false
+			}
+		}
+	}
+
+	return "", sawPosixFallback
 }

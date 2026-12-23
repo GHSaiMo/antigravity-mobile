@@ -109,132 +109,20 @@ func (p *Proxy) healStaleSelfUpdateLocked(uiLang string, now time.Time) {
 	p.selfUpdate.state = "failed"
 	p.selfUpdate.stageKind = ""
 	p.selfUpdate.stageMessage = ""
-	p.selfUpdate.lastErr = i18n.T20For(
-		uiLang,
-		"更新任务长时间无响应已自动终止，请重试",
-		"更新任務長時間無回應已自動終止，請重試",
-		"Update task stopped responding and was automatically reset; please retry",
-		"更新タスクが応答しなくなったため自動リセットしました。再試行してください",
-		"Güncelleme görevi yanıt vermeyi bıraktı ve otomatik olarak sıfırlandı; lütfen tekrar deneyin",
-		"Tác vụ cập nhật không phản hồi và đã tự động đặt lại; vui lòng thử lại",
-		"업데이트 작업이 응답하지 않아 자동으로 초기화되었습니다. 다시 시도해 주세요",
-		"A tarefa de atualização parou de responder e foi redefinida; tente novamente",
-		"Задача обновления перестала отвечать и была сброшена; повторите попытку",
-		"La tarea de actualización dejó de responder y se restableció; inténtalo de nuevo",
-		"Die Aktualisierung reagierte nicht mehr und wurde zurückgesetzt; bitte erneut versuchen",
-		"La tâche de mise à jour ne répondait plus et a été réinitialisée ; veuillez réessayer",
-		"Tugas pembaruan berhenti merespons dan direset otomatis; silakan coba lagi",
-		"งานอัปเดตไม่ตอบสนองและถูกรีเซ็ตโดยอัตโนมัติ กรุณาลองอีกครั้ง",
-		"L'attività di aggiornamento ha smesso di rispondere ed è stata reimpostata automaticamente; riprova",
-		"Zadanie aktualizacji przestało odpowiadać i zostało automatycznie zresetowane; spróbuj ponownie",
-		"توقفت مهمة التحديث عن الاستجابة وتمت إعادة تعيينها تلقائياً؛ يرجى إعادة المحاولة",
-		"Завдання оновлення перестало відповідати та було автоматично скинуто; спробуйте ще раз",
-		"משימת העדכון הפסיקה להגיב ואופסה אוטומטית; נא לנסות שוב",
-		"Tugas kemas kini berhenti bertindak balas dan ditetapkan semula secara automatik; sila cuba lagi",
-	)
+	p.selfUpdate.lastErr = i18n.CatFor(uiLang, "proxy.gateway_self_update.update_task_stopped_responding_and_w")
 	p.selfUpdate.updatedAt = now
 }
 
 func formatSelfUpdateStageMessage(lang, stageKind, rawMessage, targetVer string) string {
 	switch stageKind {
 	case "checking":
-		return i18n.T20For(
-			lang,
-			"正在检查 mgy 最新版本...",
-			"正在檢查 mgy 最新版本...",
-			"Checking for latest mgy version...",
-			"mgy の最新バージョンを確認中...",
-			"En son mgy sürümü denetleniyor...",
-			"Đang kiểm tra phiên bản mgy mới nhất...",
-			"최신 mgy 버전을 확인하는 중...",
-			"Verificando a versão mais recente do mgy...",
-			"Проверка последней версии mgy...",
-			"Comprobando la última versión de mgy...",
-			"Suche nach der neuesten mgy-Version...",
-			"Recherche de la dernière version de mgy...",
-			"Memeriksa versi mgy terbaru...",
-			"กำลังตรวจสอบเวอร์ชันล่าสุดของ mgy...",
-			"Verifica dell'ultima versione di mgy in corso...",
-			"Sprawdzanie najnowszej wersji mgy...",
-			"جارٍ التحقق من أحدث إصدار لـ mgy...",
-			"Перевірка останньої версії mgy...",
-			"בודק את גרסת mgy האחרונה...",
-			"Menyemak versi mgy terkini...",
-		)
+		return i18n.CatFor(lang, "proxy.gateway_self_update.checking_for_latest_mgy_version")
 	case "up_to_date":
-		return i18n.T20For(
-			lang,
-			"当前已是最新版本",
-			"目前已是最新版本",
-			"Already up to date",
-			"すでに最新バージョンです",
-			"Zaten güncel",
-			"Đã là phiên bản mới nhất",
-			"이미 최신 버전입니다",
-			"Já está atualizado",
-			"Уже установлена последняя версия",
-			"Ya está actualizado",
-			"Bereits auf dem neuesten Stand",
-			"Déjà à jour",
-			"Sudah versi terbaru",
-			"เป็นเวอร์ชันล่าสุดแล้ว",
-			"Già aggiornato all'ultima versione",
-			"Wersja jest już aktualna",
-			"محدّث لآخر إصدار",
-			"Вже встановлено останню версію",
-			"כבר מעודכן לגרסה האחרונה",
-			"Sudah terkini",
-		)
+		return i18n.CatFor(lang, "proxy.gateway_self_update.already_up_to_date")
 	case "restarting":
-		return i18n.Sprintf20For(
-			lang,
-			"已安装 v%s，正在重启网关...",
-			"已安裝 v%s，正在重新啟動閘道...",
-			"Installed v%s, restarting gateway...",
-			"v%s をインストールしました。ゲートウェイを再起動中...",
-			"v%s yüklendi, ağ geçidi yeniden başlatılıyor...",
-			"Đã cài đặt v%s, đang khởi động lại gateway...",
-			"v%s 설치 완료, 게이트웨이를 재시작하는 중...",
-			"v%s instalado, reiniciando o gateway...",
-			"Установлена версия v%s, перезапуск шлюза...",
-			"v%s instalada, reiniciando el gateway...",
-			"v%s installiert, Gateway wird neu gestartet...",
-			"v%s installée, redémarrage de la passerelle...",
-			"v%s terpasang, memulai ulang gateway...",
-			"ติดตั้ง v%s แล้ว กำลังรีสตาร์ท Gateway...",
-			"v%s installata, riavvio del gateway in corso...",
-			"Zainstalowano v%s, ponowne uruchamianie Gateway...",
-			"تم تثبيت v%s، جارٍ إعادة تشغيل البوابة...",
-			"Встановлено v%s, перезапуск шлюзу...",
-			"גרסה v%s הותקנה, מפעיל מחדש את השער...",
-			"v%s dipasang, memulakan semula get laluan...",
-			targetVer,
-		)
+		return i18n.CatKVFor(lang, "proxy.gateway_self_update.installed_v_p1_restarting_gateway", "p1", targetVer)
 	case "completed_manual":
-		return i18n.Sprintf20For(
-			lang,
-			"已安装 v%s，请重启网关使新版本生效",
-			"已安裝 v%s，請重新啟動閘道以套用新版本",
-			"Installed v%s; please restart the gateway to apply",
-			"v%s をインストールしました。ゲートウェイを再起動してください",
-			"v%s yüklendi; uygulamak için lütfen ağ geçidini yeniden başlatın",
-			"Đã cài đặt v%s; vui lòng khởi động lại gateway để áp dụng",
-			"v%s 설치 완료. 적용하려면 게이트웨이를 재시작하세요",
-			"v%s instalado; reinicie o gateway para aplicar",
-			"Установлена версия v%s; перезапустите шлюз для применения",
-			"v%s instalada; reinicia el gateway para aplicarla",
-			"v%s installiert; bitte starte das Gateway neu, um die Änderung anzuwenden",
-			"v%s installée ; veuillez redémarrer la passerelle pour l'appliquer",
-			"v%s terpasang; mulai ulang gateway untuk menerapkannya",
-			"ติดตั้ง v%s แล้ว กรุณารีสตาร์ท Gateway เพื่อเริ่มใช้งาน",
-			"v%s installata; riavvia il gateway per applicare l'aggiornamento",
-			"Zainstalowano v%s; uruchom ponownie Gateway, aby zastosować zmianę",
-			"تم تثبيت v%s؛ يرجى إعادة تشغيل البوابة للتطبيق",
-			"Встановлено v%s; перезапустіть шлюз, щоб застосувати оновлення",
-			"גרסה v%s הותקנה; יש להפעיל מחדש את השער כדי להחיל",
-			"v%s dipasang; sila mulakan semula get laluan untuk mengguna pakai",
-			targetVer,
-		)
+		return i18n.CatKVFor(lang, "proxy.gateway_self_update.installed_v_p1_please_restart_the_ga", "p1", targetVer)
 	default:
 		return rawMessage
 	}
@@ -468,29 +356,7 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 	if config.GetDisableRemoteUpdate() {
 		capInfo.CanUpdate = false
 		installMethod = "policy"
-		capInfo.Reason = i18n.T20For(
-			uiLang,
-			"宿主机策略已禁用远程更新",
-			"主機策略已停用遠端更新",
-			"Remote update disabled by host policy",
-			"ホストポリシーによりリモート更新は無効化されています",
-			"Uzak güncelleme ana bilgisayar politikasıyla devre dışı bırakıldı",
-			"Cập nhật từ xa đã bị vô hiệu hóa theo chính sách máy chủ",
-			"호스트 정책에 의해 원격 업데이트가 비활성화되었습니다",
-			"Atualização remota desativada pela política do host",
-			"Удалённое обновление отключено политикой хоста",
-			"La actualización remota está desactivada por la política del host",
-			"Remote-Update durch Host-Richtlinie deaktiviert",
-			"Mise à jour à distance désactivée par la politique de l'hôte",
-			"Pembaruan jarak jauh dinonaktifkan oleh kebijakan host",
-			"การอัปเดตระยะไกลถูกปิดใช้งานตามนโยบายของโฮสต์",
-			"Aggiornamento remoto disattivato dalla policy dell'host",
-			"Zdalna aktualizacja jest wyłączona przez politykę hosta",
-			"تم تعطيل التحديث عن بُعد بواسطة سياسة المضيف",
-			"Віддалене оновлення вимкнено політикою хоста",
-			"עדכון מרחוק מושבת לפי מדיניות המארח",
-			"Kemas kini jauh dinyahdayakan oleh dasar hos",
-		)
+		capInfo.Reason = i18n.CatFor(uiLang, "proxy.gateway_self_update.remote_update_disabled_by_host_polic")
 	}
 
 	p.upstreamLaunch.mu.Lock()
@@ -534,11 +400,11 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 		Beta    bool   `json:"beta"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil {
-		writeRPCError(w, http.StatusBadRequest, i18n.T20For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง", "Corpo della richiesta non valido", "Nieprawidłowa treść żądania", "نص الطلب غير صالح", "Неприпустиме тіло запиту", "גוף בקשה לא תקין", "Isi permintaan tidak sah"))
+		writeRPCError(w, http.StatusBadRequest, i18n.CatFor(uiLang, "proxy.gateway_self_update.invalid_request_body"))
 		return
 	}
 	if !req.Confirm {
-		writeRPCError(w, http.StatusBadRequest, i18n.T20For(uiLang, "请确认后再执行 mgy 网关更新", "請確認後再執行 mgy 閘道更新", "Please confirm before updating the mgy gateway", "mgy ゲートウェイを更新する前に確認してください", "Lütfen mgy ağ geçidini güncellemeden önce onaylayın", "Vui lòng xác nhận trước khi cập nhật gateway mgy", "mgy 게이트웨이를 업데이트하기 전에 확인해 주세요", "Confirme antes de atualizar o gateway mgy", "Подтвердите перед обновлением шлюза mgy", "Confirma antes de actualizar el Gateway mgy", "Bitte bestätige vor dem Aktualisieren des mgy-Gateways", "Veuillez confirmer avant de mettre à jour la passerelle mgy", "Harap konfirmasi sebelum memperbarui gateway mgy", "กรุณายืนยันก่อนอัปเดต mgy Gateway", "Conferma prima di aggiornare il gateway mgy", "Potwierdź przed aktualizacją Gateway mgy", "يرجى التأكيد قبل تحديث بوابة mgy", "Підтвердьте перед оновленням шлюзу mgy", "יש לאשר לפני עדכון שער mgy", "Sila sahkan sebelum mengemas kini get laluan mgy"))
+		writeRPCError(w, http.StatusBadRequest, i18n.CatFor(uiLang, "proxy.gateway_self_update.please_confirm_before_updating_the_m"))
 		return
 	}
 
@@ -549,29 +415,7 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 	if !capInfo.CanUpdate {
 		reason := capInfo.Reason
 		if reason == "" {
-			reason = i18n.T20For(
-				uiLang,
-				"当前环境不支持远程自动更新，请在电脑端执行 mgy update",
-				"目前環境不支援遠端自動更新，請在電腦端執行 mgy update",
-				"Remote auto-update is not supported in this environment. Run `mgy update` on your computer.",
-				"この環境ではリモート自動更新に対応していません。PCで `mgy update` を実行してください。",
-				"Bu ortamda uzaktan otomatik güncelleme desteklenmiyor. Bilgisayarınızda `mgy update` komutunu çalıştırın.",
-				"Môi trường hiện tại không hỗ trợ tự cập nhật từ xa. Hãy chạy `mgy update` trên máy tính.",
-				"현재 환경에서는 원격 자동 업데이트를 지원하지 않습니다. 컴퓨터에서 `mgy update`를 실행하세요.",
-				"A atualização automática remota não é suportada neste ambiente. Execute `mgy update` no computador.",
-				"Удалённое автообновление не поддерживается в этой среде. Выполните `mgy update` на компьютере.",
-				"La actualización automática remota no es compatible en este entorno. Ejecuta `mgy update` en tu computadora.",
-				"Remote-Auto-Update wird in dieser Umgebung nicht unterstützt. Führe `mgy update` auf deinem Computer aus.",
-				"La mise à jour automatique à distance n'est pas prise en charge dans cet environnement. Exécutez `mgy update` sur votre ordinateur.",
-				"Pembaruan otomatis jarak jauh tidak didukung di lingkungan ini. Jalankan `mgy update` di komputer Anda.",
-				"สภาพแวดล้อมนี้ไม่รองรับการอัปเดตอัตโนมัติจากระยะไกล กรุณารัน `mgy update` บนคอมพิวเตอร์ของคุณ",
-				"L'aggiornamento automatico remoto non è supportato in questo ambiente. Esegui `mgy update` sul computer.",
-				"Zdalna automatyczna aktualizacja nie jest obsługiwana w tym środowisku. Uruchom `mgy update` na komputerze.",
-				"التحديث التلقائي عن بُعد غير مدعوم في هذه البيئة. نفّذ `mgy update` على حاسوبك.",
-				"Віддалене автооновлення не підтримується в цьому середовищі. Виконайте `mgy update` на комп'ютері.",
-				"עדכון אוטומטי מרחוק אינו נתמך בסביבה זו. יש להריץ `mgy update` במחשב שלך.",
-				"Kemas kini automatik jauh tidak disokong dalam persekitaran ini. Sila jalankan `mgy update` pada komputer anda.",
-			)
+			reason = i18n.CatFor(uiLang, "proxy.gateway_self_update.remote_auto_update_is_not_supported")
 		}
 		writeRPCError(w, http.StatusBadRequest, reason)
 		return
@@ -588,29 +432,7 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 			"ok":       true,
 			"accepted": true,
 			"state":    curState,
-			"message": firstNonEmpty(stageMsg, i18n.T20For(
-				uiLang,
-				"mgy 网关更新正在进行中",
-				"mgy 閘道更新正在進行中",
-				"mgy gateway update is already in progress",
-				"mgy ゲートウェイの更新が進行中です",
-				"mgy ağ geçidi güncellemesi zaten devam ediyor",
-				"Quá trình cập nhật gateway mgy đang diễn ra",
-				"mgy 게이트웨이 업데이트가 이미 진행 중입니다",
-				"A atualização do gateway mgy já está em andamento",
-				"Обновление шлюза mgy уже выполняется",
-				"La actualización del gateway mgy ya está en curso",
-				"Die Aktualisierung des mgy-Gateways läuft bereits",
-				"La mise à jour de la passerelle mgy est déjà en cours",
-				"Pembaruan gateway mgy sedang berlangsung",
-				"กำลังอัปเดต mgy Gateway อยู่แล้ว",
-				"L'aggiornamento del gateway mgy è già in corso",
-				"Aktualizacja Gateway mgy jest już w toku",
-				"تحديث بوابة mgy قيد التقدم بالفعل",
-				"Оновлення шлюзу mgy вже триває",
-				"עדכון שער mgy כבר מתבצע",
-				"Kemas kini get laluan mgy sedang dijalankan",
-			)),
+			"message":  firstNonEmpty(stageMsg, i18n.CatFor(uiLang, "proxy.gateway_self_update.mgy_gateway_update_is_already_in_pro")),
 		})
 		return
 	}
@@ -749,28 +571,6 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 		"accepted":    true,
 		"state":       "checking",
 		"restartMode": restartMode,
-		"message": i18n.T20For(
-			uiLang,
-			"已开始下载并更新 mgy 网关",
-			"已開始下載並更新 mgy 閘道",
-			"Started downloading and updating mgy gateway",
-			"mgy ゲートウェイのダウンロードと更新を開始しました",
-			"mgy ağ geçidini indirme ve güncelleme başlatıldı",
-			"Đã bắt đầu tải xuống và cập nhật gateway mgy",
-			"mgy 게이트웨이 다운로드 및 업데이트를 시작했습니다",
-			"Download e atualização do gateway mgy iniciados",
-			"Запущена загрузка и обновление шлюза mgy",
-			"Se inició la descarga y actualización del gateway mgy",
-			"Download und Aktualisierung des mgy-Gateways gestartet",
-			"Téléchargement et mise à jour de la passerelle mgy démarrés",
-			"Mulai mengunduh dan memperbarui gateway mgy",
-			"เริ่มดาวน์โหลดและอัปเดต mgy Gateway แล้ว",
-			"Download e aggiornamento del gateway mgy avviati",
-			"Rozpoczęto pobieranie i aktualizację Gateway mgy",
-			"بدأ تنزيل وتحديث بوابة mgy",
-			"Розпочато завантаження та оновлення шлюзу mgy",
-			"החלה הורדה ועדכון של שער mgy",
-			"Mula memuat turun dan mengemas kini get laluan mgy",
-		),
+		"message":     i18n.CatFor(uiLang, "proxy.gateway_self_update.started_downloading_and_updating_mgy"),
 	})
 }

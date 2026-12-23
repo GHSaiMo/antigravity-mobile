@@ -323,53 +323,11 @@ func localizeSlashCommandsForLang(options []SlashCommandOption, lang string) []S
 		if out[i].Kind == "system" && out[i].DefinitionPath == "" {
 			switch strings.ToLower(strings.TrimSpace(out[i].Name)) {
 			case "workflow":
-				out[i].Title = i18n.T20For(l, "工作流", "工作流", "Workflow", "ワークフロー", "İş Akışı", "Quy trình", "워크플로", "Fluxo de trabalho", "Рабочий процесс", "Flujo de trabajo", "Workflow", "Workflow", "Alur kerja", "เวิร์กโฟลว์", "Workflow", "Przepływ pracy", "سير العمل", "Робочий процес", "תהליך עבודה", "Aliran kerja")
-				out[i].Description = i18n.T20For(l,
-					"编排 Python 多智能体工作流，并行执行多阶段任务",
-					"編排 Python 多智慧體工作流，並行執行多階段任務",
-					"Orchestrate a Python multi-agent workflow for parallel staged tasks",
-					"Python マルチエージェントワークフローで複数タスクを並列実行",
-					"Paralel aşamalı görevler için Python çoklu ajan iş akışını orkestre et",
-					"Điều phối quy trình đa tác nhân Python để chạy song song nhiều giai đoạn",
-					"병렬 단계 작업을 위한 Python 멀티 에이전트 워크플로 오케스트레이션",
-					"Orquestre um fluxo multiagente em Python para tarefas paralelas em etapas",
-					"Оркестрация мультиагентного рабочего процесса на Python для параллельных поэтапных задач",
-					"Orquesta un flujo multiagente en Python para tareas paralelas por etapas",
-					"Python-Multi-Agent-Workflow für parallele, mehrstufige Aufgaben orchestrieren",
-					"Orchestrer un workflow multi-agent Python pour des tâches parallèles par étapes",
-					"Atur alur kerja multi-agen Python untuk tugas bertahap paralel",
-					"จัดระเบียบเวิร์กโฟลว์มัลติเอเจนต์ Python สำหรับงานแบบขนานหลายขั้นตอน",
-					"Orchestra un workflow multi-agente Python per attività parallele a fasi",
-					"Orkiestruj wieloagentowy przepływ pracy w Pythonie dla równoległych zadań etapowych",
-					"تنسيق سير عمل Python متعدد الوكلاء للمهام المتوازية المرحلية",
-					"Оркеструйте багатоагентний робочий процес Python для паралельних поетапних завдань",
-					"תזמור תהליך עבודה מרובה סוכנים ב-Python למשימות מקבילות בשלבים",
-					"Orkestrasi aliran kerja berbilang ejen Python untuk tugasan berperingkat selari",
-				)
+				out[i].Title = i18n.CatFor(l, "proxy.slash_commands.workflow")
+				out[i].Description = i18n.CatFor(l, "proxy.slash_commands.orchestrate_a_python_multi_agent_wor")
 			case "btw":
-				out[i].Title = i18n.T20For(l, "旁路提问", "旁路提問", "Side Question", "サイド質問", "Yan Soru", "Hỏi nhanh nhánh phụ", "사이드 질문", "Pergunta Paralela", "Боковой вопрос", "Pregunta paralela", "Nebenfrage", "Question annexe", "Pertanyaan sampingan", "คำถามแยก", "Domanda a latere", "Pytanie poboczne", "سؤال جانبي", "Побічне запитання", "שאלת צד", "Soalan Sampingan")
-				out[i].Description = i18n.T20For(l,
-					"基于当前上下文分支快问，不打断主对话",
-					"基於目前上下文分支快問，不中斷主對話",
-					"Ask a quick side question from current context without interrupting the main chat",
-					"現在のコンテキストからメイン会話を止めずに分岐質問",
-					"Ana sohbeti bölmeden mevcut bağlamdan hızlı bir yan soru sor",
-					"Hỏi nhanh theo ngữ cảnh hiện tại mà không làm gián đoạn cuộc trò chuyện chính",
-					"현재 대화 흐름을 끊지 않고 현재 컨텍스트에서 빠르게 사이드 질문하기",
-					"Faça uma pergunta rápida no contexto atual sem interromper a conversa principal",
-					"Задайте быстрый побочный вопрос в текущем контексте, не прерывая основной чат",
-					"Haz una pregunta rápida desde el contexto actual sin interrumpir el chat principal",
-					"Eine kurze Nebenfrage im aktuellen Kontext stellen, ohne den Hauptchat zu unterbrechen",
-					"Poser une question annexe dans le contexte actuel sans interrompre le chat principal",
-					"Ajukan pertanyaan singkat dari konteks saat ini tanpa mengganggu chat utama",
-					"ถามคำถามแยกสั้นๆ จากบริบทปัจจุบันโดยไม่ขัดจังหวะแชทหลัก",
-					"Fai una rapida domanda a latere dal contesto attuale senza interrompere la chat principale",
-					"Zadaj szybkie pytanie poboczne w bieżącym kontekście bez przerywania głównej rozmowy",
-					"اطرح سؤالاً جانبياً سريعاً من السياق الحالي دون مقاطعة الدردشة الرئيسية",
-					"Поставте швидке побічне запитання в поточному контексті, не перериваючи основний чат",
-					"שאל שאלת צד מהירה מההקשר הנוכחי מבלי לקטוע את הצ׳אט הראשי",
-					"Tanya soalan sampingan pantas daripada konteks semasa tanpa mengganggu sembang utama",
-				)
+				out[i].Title = i18n.CatFor(l, "proxy.slash_commands.side_question")
+				out[i].Description = i18n.CatFor(l, "proxy.slash_commands.ask_a_quick_side_question_from_curre")
 			case "compact":
 				out[i].Title = i18n.T20For(l, "压缩上下文", "壓縮上下文", out[i].Title, "コンテキスト圧縮", "Bağlamı Sıkıştır", "Nén ngữ cảnh", "컨텍스트 압축", "Compactar contexto", "Сжать контекст", "Compactar contexto", "Kontext komprimieren", "Compacter le contexte", "Padatkan konteks", "บีบอัดบริบท", "Compatta contesto", "Kompaktuj kontekst", "ضغط السياق", "Стиснути контекст", "דחיסת הקשר", "Padatkan konteks")
 			case "plan":
@@ -387,35 +345,8 @@ func localizeSlashCommandsForLang(options []SlashCommandOption, lang string) []S
 			case "swarm":
 				out[i].Title = i18n.T20For(l, "蜂群协作", "蜂群協作", out[i].Title, "スウォーム", "Sürü İş Birliği", "Cộng tác Swarm", "Swarm 협업", "Colaboração Swarm", "Работа в рое (Swarm)", "Colaboración Swarm", "Swarm-Zusammenarbeit", "Collaboration Swarm", "Kolaborasi Swarm", "การทำงานร่วมกันแบบ Swarm", "Collaborazione Swarm", "Współpraca Swarm", "تعاون Swarm", "Співпраця Swarm", "שיתוף פעולה Swarm", "Kolaborasi Swarm")
 			case "browser":
-				out[i].Title = i18n.T20For(l,
-					"浏览器代理", "瀏覽器代理", "Browser Agent", "ブラウザエージェント",
-					"Tarayıcı Ajanı", "Tác nhân trình duyệt", "브라우저 에이전트", "Agente de navegador",
-					"Браузерный агент", "Agente de navegador", "Browser-Agent", "Agent navigateur",
-					"Agen Browser", "เอเจนต์เบราว์เซอร์", "Agente browser", "Agent przeglądarki",
-					"وكيل المتصفح", "Браузерний агент", "סוכן דפדפן", "Ejen Pelayar",
-				)
-				out[i].Description = i18n.T20For(l,
-					"让 AI 操作电脑浏览器访问、点击或检查网页（非手机实时预览）",
-					"讓 AI 操作電腦瀏覽器存取、點擊或檢查網頁（非手機即時預覽）",
-					"Let the AI operate the desktop browser to inspect or test pages (not mobile live preview)",
-					"AIがPCブラウザを操作してページ確認やテストを実行（モバイル即時プレビューとは別）",
-					"AI'nın sayfaları incelemek veya test etmek için masaüstü tarayıcıyı kullanmasını sağlar",
-					"Để AI điều khiển trình duyệt máy tính kiểm tra hoặc thử trang web (không phải xem trước trực tiếp)",
-					"AI가 PC 브라우저를 조작해 웹페이지를 확인·테스트합니다 (모바일 실시간 미리보기와 별도)",
-					"Permite que a IA opere o navegador do computador para inspecionar ou testar páginas",
-					"Поручить ИИ управлять браузером на компьютере для проверки и тестирования страниц",
-					"Permite que la IA opere el navegador del ordenador para inspeccionar o probar páginas",
-					"Lässt die KI den Desktop-Browser zum Prüfen und Testen von Webseiten bedienen",
-					"Permet à l'IA d'utiliser le navigateur de l'ordinateur pour inspecter ou tester des pages",
-					"Minta AI mengoperasikan browser desktop untuk memeriksa atau menguji halaman web",
-					"ให้ AI ควบคุมเบราว์เซอร์บนคอมพิวเตอร์เพื่อตรวจสอบหรือทดสอบหน้าเว็บ",
-					"Consente all'IA di usare il browser desktop per ispezionare o testare pagine web",
-					"Pozwala AI sterować przeglądarką na komputerze w celu sprawdzania lub testowania stron",
-					"دع الذكاء الاصطناعي يتحكم في متصفح الكمبيوتر لفحص الصفحات أو اختبارها",
-					"Дозволити ШІ керувати браузером на комп'ютері для перевірки чи тестування сторінок",
-					"אפשר ל-AI להפעיל את דפדפן המחשב לבדיקת דפי אינטרנט (לא תצוגה מקדימה בנייד)",
-					"Biarkan AI mengendalikan pelayar desktop untuk memeriksa atau menguji halaman web",
-				)
+				out[i].Title = i18n.CatFor(l, "proxy.slash_commands.browser_agent")
+				out[i].Description = i18n.CatFor(l, "proxy.slash_commands.let_the_ai_operate_the_desktop_brows")
 			}
 		}
 	}
@@ -547,7 +478,7 @@ func (p *Proxy) expandSlashCommandsForLang(ctx context.Context, rawMap map[strin
 
 	_, infoByName, _, syntheticNames, err := p.slashCommandsSnapshotAll(ctx, false)
 	if err != nil {
-		return false, fmt.Errorf("%s: %w", i18n.T20For(uiLang, "斜杠命令列表不可用", "斜線指令清單不可用", "slash commands unavailable", "スラッシュコマンド一覧を利用できません", "eğik çizgi komutları kullanılamıyor", "Danh sách lệnh gạch chéo không khả dụng", "슬래시 명령 목록을 사용할 수 없어요", "Lista de comandos de barra indisponível", "Список слэш-команд недоступен", "Lista de comandos con barra no disponible", "Slash-Befehlsliste nicht verfügbar", "liste des commandes slash indisponible", "daftar perintah garis miring tidak tersedia", "รายการคำสั่ง Slash ไม่พร้อมใช้งาน", "elenco comandi slash non disponibile", "lista poleceń ukośnikowych jest niedostępna", "أوامر الشرطة المائلة غير متاحة", "список слеш-команд недоступний", "פקודות לוכסן אינן זמינות", "senarai perintah garis miring tidak tersedia"), err)
+		return false, fmt.Errorf("%s: %w", i18n.CatFor(uiLang, "proxy.slash_commands.slash_commands_unavailable"), err)
 	}
 	refreshed := false
 	for idx, it := range items {
@@ -572,29 +503,7 @@ func (p *Proxy) expandSlashCommandsForLang(ctx context.Context, rawMap map[strin
 		if syntheticNames[name] || syntheticNames[lowerName] {
 			switch lowerName {
 			case "btw":
-				return false, fmt.Errorf("invalid_argument: %s", i18n.T20For(
-					uiLang,
-					"/btw 为旁路提问命令，不能通过主对话发送，请单独使用旁路提问",
-					"/btw 為旁路提問指令，無法透過主對話傳送，請單獨使用旁路提問",
-					"/btw is a side-question command and must be sent via /gateway/btw/start instead of the main chat",
-					"/btw はサイド質問コマンドのためメイン会話からは送信できません",
-					"/btw bir yan soru komutudur ve ana sohbet yerine /gateway/btw/start üzerinden gönderilmelidir",
-					"/btw là lệnh hỏi nhanh bên lề, hãy gửi qua /gateway/btw/start thay vì khung chat chính",
-					"/btw는 사이드 질문 명령이므로 메인 대화 대신 /gateway/btw/start로 보내 주세요",
-					"/btw é um comando de pergunta paralela e deve ser enviado via /gateway/btw/start em vez do chat principal",
-					"/btw — это команда для бокового вопроса; её нужно отправлять через /gateway/btw/start, а не в основной чат",
-					"/btw es un comando de pregunta paralela y debe enviarse mediante /gateway/btw/start en lugar del chat principal",
-					"/btw ist ein Befehl für Nebenfragen und muss über /gateway/btw/start statt über den Hauptchat gesendet werden",
-					"/btw est une commande de question annexe et doit être envoyée via /gateway/btw/start plutôt que dans le chat principal",
-					"/btw adalah perintah pertanyaan sampingan dan harus dikirim melalui /gateway/btw/start, bukan chat utama",
-					"/btw เป็นคำสั่งคำถามแยก และต้องส่งผ่าน /gateway/btw/start แทนแชทหลัก",
-					"/btw è un comando per domande a latere e deve essere inviato tramite /gateway/btw/start invece della chat principale",
-					"/btw to polecenie pytania pobocznego i należy je wysyłać przez /gateway/btw/start zamiast w głównym czacie",
-					"الأمر /btw مخصص للأسئلة الجانبية ويجب إرساله عبر /gateway/btw/start بدلاً من الدردشة الرئيسية",
-					"/btw — це команда для побічних запитань; її слід надсилати через /gateway/btw/start замість основного чату",
-					"הפקודה /btw מיועדת לשאלות צד ויש לשלוח אותה דרך /gateway/btw/start במקום בצ׳אט הראשי",
-					"/btw ialah perintah soalan sampingan dan mesti dihantar melalui /gateway/btw/start dan bukannya sembang utama",
-				))
+				return false, fmt.Errorf("invalid_argument: %s", i18n.CatFor(uiLang, "proxy.slash_commands.btw_is_a_side_question_command_and_m"))
 			case "workflow":
 				items[idx] = map[string]interface{}{"text": "/workflow"}
 				cockpit.RecordSlashCommandUsage("workflow")
@@ -610,29 +519,7 @@ func (p *Proxy) expandSlashCommandsForLang(ctx context.Context, rawMap map[strin
 				syntheticNames = freshSyn
 				if syntheticNames[name] || syntheticNames[lowerName] {
 					if lowerName == "btw" {
-						return false, fmt.Errorf("invalid_argument: %s", i18n.T20For(
-							uiLang,
-							"/btw 为旁路提问命令，不能通过主对话发送，请单独使用旁路提问",
-							"/btw 為旁路提問指令，無法透過主對話傳送，請單獨使用旁路提問",
-							"/btw is a side-question command and must be sent via /gateway/btw/start instead of the main chat",
-							"/btw はサイド質問コマンドのためメイン会話からは送信できません",
-							"/btw bir yan soru komutudur ve ana sohbet yerine /gateway/btw/start üzerinden gönderilmelidir",
-							"/btw là lệnh hỏi nhanh bên lề, hãy gửi qua /gateway/btw/start thay vì khung chat chính",
-							"/btw는 사이드 질문 명령이므로 메인 대화 대신 /gateway/btw/start로 보내 주세요",
-							"/btw é um comando de pergunta paralela e deve ser enviado via /gateway/btw/start em vez do chat principal",
-							"/btw — это команда для бокового вопроса; её нужно отправлять через /gateway/btw/start, а не в основной чат",
-							"/btw es un comando de pregunta paralela y debe enviarse mediante /gateway/btw/start en lugar del chat principal",
-							"/btw ist ein Befehl für Nebenfragen und muss über /gateway/btw/start statt über den Hauptchat gesendet werden",
-							"/btw est une commande de question annexe et doit être envoyée via /gateway/btw/start plutôt que dans le chat principal",
-							"/btw adalah perintah pertanyaan sampingan dan harus dikirim melalui /gateway/btw/start, bukan chat utama",
-							"/btw เป็นคำสั่งคำถามแยก และต้องส่งผ่าน /gateway/btw/start แทนแชทหลัก",
-							"/btw è un comando per domande a latere e deve essere inviato tramite /gateway/btw/start invece della chat principale",
-							"/btw to polecenie pytania pobocznego i należy je wysyłać przez /gateway/btw/start zamiast w głównym czacie",
-							"الأمر /btw مخصص للأسئلة الجانبية ويجب إرساله عبر /gateway/btw/start بدلاً من الدردشة الرئيسية",
-							"/btw — це команда для побічних запитань; її слід надсилати через /gateway/btw/start замість основного чату",
-							"הפקודה /btw מיועדת לשאלות צד ויש לשלוח אותה דרך /gateway/btw/start במקום בצ׳אט הראשי",
-							"/btw ialah perintah soalan sampingan dan mesti dihantar melalui /gateway/btw/start dan bukannya sembang utama",
-						))
+						return false, fmt.Errorf("invalid_argument: %s", i18n.CatFor(uiLang, "proxy.slash_commands.btw_is_a_side_question_command_and_m"))
 					}
 					if lowerName == "workflow" {
 						items[idx] = map[string]interface{}{"text": "/workflow"}

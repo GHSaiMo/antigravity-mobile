@@ -799,7 +799,7 @@ func (p *Proxy) HandleQueueMode(w http.ResponseWriter, r *http.Request) {
 			"mode":             mode,
 		})
 	default:
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "api.err.method_not_allowed")
 	}
 }
 
@@ -1763,7 +1763,7 @@ func buildMergedDispatchPayload(entries []managedQueueEntry) (map[string]interfa
 // queued item ("scope":"item").
 func (p *Proxy) HandleQueueModeDispatch(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "api.err.method_not_allowed")
 		return
 	}
 	var req struct {

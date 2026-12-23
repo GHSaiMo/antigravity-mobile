@@ -640,54 +640,12 @@ func fetchLocalJSON(ctx context.Context, client *http.Client, targetURL, bearerT
 }
 
 func printStatusHelp(w io.Writer) {
-	_, _ = fmt.Fprint(w, i18n.T20(
-		"用法: mgy status [--port <端口>] [--no-service] [--data-dir <目录>] [--json]\n\n查看本地网关在线状态、上游 Antigravity 连接、后台服务状态、端点与已配对设备概况。\n",
-		"用法: mgy status [--port <連接埠>] [--no-service] [--data-dir <目錄>] [--json]\n\n檢視本機閘道線上狀態、上游 Antigravity 連線、背景服務狀態、端點與已配對裝置概況。\n",
-		"Usage: mgy status [--port <port>] [--no-service] [--data-dir <dir>] [--json]\n\nInspect local gateway health, upstream Antigravity connection, background service status, endpoints, and paired devices.\n",
-		"使い方: mgy status [--port <ポート>] [--no-service] [--data-dir <ディレクトリ>] [--json]\n\nローカルゲートウェイの状態、上流 Antigravity 接続、バックグラウンドサービス、エンドポイント、ペアリング済みデバイスを表示します。\n",
-		"Kullanım: mgy status [--port <port>] [--no-service] [--data-dir <dizin>] [--json]\n\nYerel ağ geçidi durumunu, yukarı akış Antigravity bağlantısını, arka plan servisini, uç noktaları ve eşleştirilmiş cihazları görüntüler.\n",
-		"Cách dùng: mgy status [--port <cổng>] [--no-service] [--data-dir <thư mục>] [--json]\n\nXem trạng thái gateway cục bộ, kết nối Antigravity, dịch vụ nền, điểm cuối và thiết bị đã ghép nối.\n",
-		"사용법: mgy status [--port <포트>] [--no-service] [--data-dir <디렉터리>] [--json]\n\n로컬 게이트웨이 상태, 업스트림 Antigravity 연결, 백그라운드 서비스, 엔드포인트 및 페어링된 기기 현황을 확인합니다.\n",
-		"Uso: mgy status [--port <porta>] [--no-service] [--data-dir <dir>] [--json]\n\nExibe o estado do gateway local, conexão upstream do Antigravity, serviço em segundo plano, endpoints e dispositivos pareados.\n",
-		"Использование: mgy status [--port <порт>] [--no-service] [--data-dir <каталог>] [--json]\n\nПоказывает состояние локального шлюза, подключение Antigravity, фоновую службу, адреса и сопряжённые устройства.\n",
-		"Uso: mgy status [--port <puerto>] [--no-service] [--data-dir <dir>] [--json]\n\nMuestra el estado del gateway local, la conexión con Antigravity, el servicio en segundo plano, los endpoints y los dispositivos vinculados.\n",
-		"Verwendung: mgy status [--port <Port>] [--no-service] [--data-dir <Verzeichnis>] [--json]\n\nZeigt lokalen Gateway-Status, Antigravity-Upstream-Verbindung, Hintergrunddienst, Endpunkte und gekoppelte Geräte an.\n",
-		"Utilisation : mgy status [--port <port>] [--no-service] [--data-dir <dossier>] [--json]\n\nAffiche l'état de la passerelle locale, la connexion Antigravity, le service d'arrière-plan, les points d'accès et les appareils appairés.\n",
-		"Penggunaan: mgy status [--port <port>] [--no-service] [--data-dir <dir>] [--json]\n\nMenampilkan status gateway lokal, koneksi upstream Antigravity, layanan latar belakang, endpoint, dan perangkat terpasang.\n",
-		"การใช้งาน: mgy status [--port <พอร์ต>] [--no-service] [--data-dir <โฟลเดอร์>] [--json]\n\nตรวจสอบสถานะเกตเวย์บนเครื่อง การเชื่อมต่อ Antigravity บริการพื้นหลัง เอนด์พอยต์ และอุปกรณ์ที่จับคู่ไว้\n",
-		"Uso: mgy status [--port <porta>] [--no-service] [--data-dir <dir>] [--json]\n\nVerifica lo stato del gateway locale, la connessione upstream di Antigravity, il servizio in background, gli endpoint e i dispositivi associati.\n",
-		"Użycie: mgy status [--port <port>] [--no-service] [--data-dir <katalog>] [--json]\n\nSprawdza stan lokalnej bramy, połączenie upstream Antigravity, usługę w tle, punkty końcowe oraz sparowane urządzenia.\n",
-		"الاستخدام: mgy status [--port <port>] [--no-service] [--data-dir <dir>] [--json]\n\nفحص سلامة البوابة المحلية واتصال Antigravity وحالة الخدمة الخلفية ونقاط النهاية والأجهزة المقترنة.\n",
-		"Використання: mgy status [--port <порт>] [--no-service] [--data-dir <каталог>] [--json]\n\nПеревіряє стан локального шлюзу, підключення до Antigravity, стан фонової служби, кінцеві точки та сполучені пристрої.\n",
-		"שימוש: mgy status [--port <פורט>] [--no-service] [--data-dir <תיקייה>] [--json]\n\nבדיקת תקינות השער המקומי, חיבור ה-Antigravity, מצב שירות הרקע, נקודות קצה ומכשירים מצומדים.\n",
-		"Penggunaan: mgy status [--port <port>] [--no-service] [--data-dir <dir>] [--json]\n\nSemak status get laluan tempatan, sambungan huluan Antigravity, status perkhidmatan latar belakang, titik hujung dan peranti yang dipadankan.\n",
-	))
+	_, _ = fmt.Fprint(w, i18n.Cat("gateway.status_cli.usage_mgy_status_port_port_no_servic"))
 }
 
 func printStatusHuman(w io.Writer, d cliStatusData) {
 	_, _ = fmt.Fprintln(w)
-	_, _ = fmt.Fprintln(w, i18n.T20(
-		"📡 Multigravity (mgy) 网关状态",
-		"📡 Multigravity (mgy) 閘道狀態",
-		"📡 Multigravity (mgy) Gateway Status",
-		"📡 Multigravity (mgy) ゲートウェイ状態",
-		"📡 Multigravity (mgy) Gateway Durumu",
-		"📡 Trạng thái Gateway Multigravity (mgy)",
-		"📡 Multigravity (mgy) 게이트웨이 상태",
-		"📡 Status do Gateway Multigravity (mgy)",
-		"📡 Статус шлюза Multigravity (mgy)",
-		"📡 Estado del Gateway Multigravity (mgy)",
-		"📡 Multigravity (mgy) Gateway-Status",
-		"📡 État de la passerelle Multigravity (mgy)",
-		"📡 Status Gateway Multigravity (mgy)",
-		"📡 สถานะเกตเวย์ Multigravity (mgy)",
-		"📡 Stato del gateway Multigravity (mgy)",
-		"📡 Stan bramy Multigravity (mgy)",
-		"📡 حالة بوابة Multigravity (mgy)",
-		"📡 Стан шлюзу Multigravity (mgy)",
-		"📡 מצב שער Multigravity (mgy)",
-		"📡 Status Get Laluan Multigravity (mgy)",
-	))
+	_, _ = fmt.Fprintln(w, i18n.Cat("gateway.status_cli.multigravity_mgy_gateway_status"))
 	_, _ = fmt.Fprintln(w, "--------------------------------------------------")
 
 	listenAddr := net.JoinHostPort(strings.Trim(strings.TrimSpace(d.Listen.Host), "[]"), strconv.Itoa(d.Listen.Port))
@@ -697,20 +655,20 @@ func printStatusHuman(w io.Writer, d cliStatusData) {
 			verText = " v" + strings.TrimPrefix(d.RunningVersion, "v")
 		}
 		_, _ = fmt.Fprintf(w, "  %-14s %s (%s%s)\n",
-			i18n.T20("网关状态:", "閘道狀態:", "Gateway:", "ゲートウェイ:", "Gateway:", "Gateway:", "게이트웨이:", "Gateway:", "Шлюз:", "Gateway:", "Gateway:", "Passerelle :", "Gateway:", "เกตเวย์:", "Gateway:", "Brama:", "البوابة:", "Шлюз:", "שער:", "Get laluan:"),
-			i18n.T20("🟢 在线", "🟢 線上", "🟢 Online", "🟢 オンライン", "🟢 Çevrimiçi", "🟢 Trực tuyến", "🟢 온라인", "🟢 Online", "🟢 В сети", "🟢 En línea", "🟢 Online", "🟢 En ligne", "🟢 Online", "🟢 ออนไลน์", "🟢 Online", "🟢 Online", "🟢 متصل", "🟢 У мережі", "🟢 מקוון", "🟢 Dalam talian"),
+			i18n.Cat("gateway.status_cli.gateway"),
+			i18n.Cat("gateway.status_cli.online"),
 			listenAddr, verText,
 		)
 	} else {
 		_, _ = fmt.Fprintf(w, "  %-14s %s (%s)\n",
-			i18n.T20("网关状态:", "閘道狀態:", "Gateway:", "ゲートウェイ:", "Gateway:", "Gateway:", "게이트웨이:", "Gateway:", "Шлюз:", "Gateway:", "Gateway:", "Passerelle :", "Gateway:", "เกตเวย์:", "Gateway:", "Brama:", "البوابة:", "Шлюз:", "שער:", "Get laluan:"),
-			i18n.T20("⚪ 离线", "⚪ 離線", "⚪ Offline", "⚪ オフライン", "⚪ Çevrimdışı", "⚪ Ngoại tuyến", "⚪ 오프라인", "⚪ Offline", "⚪ Офлайн", "⚪ Sin conexión", "⚪ Offline", "⚪ Hors ligne", "⚪ Offline", "⚪ ออฟไลน์", "⚪ Offline", "⚪ Offline", "⚪ غير متصل", "⚪ Офлайн", "⚪ לא מקוון", "⚪ Luar talian"),
+			i18n.Cat("gateway.status_cli.gateway"),
+			i18n.Cat("gateway.status_cli.offline"),
 			listenAddr,
 		)
 	}
 
 	// Upstream Antigravity state
-	upText := i18n.T20("⚪ 未知", "⚪ 未知", "⚪ Unknown", "⚪ 不明", "⚪ Bilinmiyor", "⚪ Không rõ", "⚪ 알 수 없음", "⚪ Desconhecido", "⚪ Неизвестно", "⚪ Desconocido", "⚪ Unbekannt", "⚪ Inconnu", "⚪ Tidak diketahui", "⚪ ไม่ทราบ", "⚪ Sconosciuto", "⚪ Nieznany", "⚪ غير معروف", "⚪ Невідомо", "⚪ לא ידוע", "⚪ Tidak diketahui")
+	upText := i18n.Cat("gateway.status_cli.unknown")
 	if d.Upstream.State == "connected" {
 		detail := ""
 		if d.Upstream.Version != "" {
@@ -719,16 +677,16 @@ func printStatusHuman(w io.Writer, d cliStatusData) {
 		if d.Upstream.Port > 0 {
 			detail += fmt.Sprintf(" (port %d)", d.Upstream.Port)
 		}
-		upText = i18n.T20("🟢 已连接", "🟢 已連線", "🟢 Connected", "🟢 接続済み", "🟢 Bağlı", "🟢 Đã kết nối", "🟢 연결됨", "🟢 Conectado", "🟢 Подключено", "🟢 Conectado", "🟢 Verbunden", "🟢 Connecté", "🟢 Terhubung", "🟢 เชื่อมต่อแล้ว", "🟢 Connesso", "🟢 Połączono", "🟢 متصل", "🟢 Підключено", "🟢 מחובר", "🟢 Disambungkan") + detail
+		upText = i18n.Cat("gateway.status_cli.connected") + detail
 	} else if d.Upstream.State == "disconnected" {
 		reason := ""
 		if d.Upstream.ReasonCode != "" {
 			reason = " (" + d.Upstream.ReasonCode + ")"
 		}
-		upText = i18n.T20("🟡 未连接", "🟡 未連線", "🟡 Disconnected", "🟡 未接続", "🟡 Bağlı değil", "🟡 Chưa kết nối", "🟡 연결 안 됨", "🟡 Desconectado", "🟡 Отключено", "🟡 Desconectado", "🟡 Getrennt", "🟡 Déconnecté", "🟡 Terputus", "🟡 ไม่ได้เชื่อมต่อ", "🟡 Disconnesso", "🟡 Rozłączono", "🟡 غير متصل", "🟡 Відключено", "🟡 מנותק", "🟡 Terputus") + reason
+		upText = i18n.Cat("gateway.status_cli.disconnected") + reason
 	}
 	_, _ = fmt.Fprintf(w, "  %-14s %s\n",
-		i18n.T20("上游状态:", "上游狀態:", "Upstream:", "上流状態:", "Yukarı akış:", "Upstream:", "업스트림:", "Upstream:", "Upstream:", "Upstream:", "Upstream:", "Upstream :", "Upstream:", "อัปสตรีม:", "Upstream:", "Upstream:", "المنبع:", "Upstream:", "מקור (Upstream):", "Huluan:"),
+		i18n.Cat("gateway.status_cli.upstream"),
 		upText,
 	)
 
@@ -736,39 +694,39 @@ func printStatusHuman(w io.Writer, d cliStatusData) {
 		svcLabel := d.Service.State
 		if d.Service.Installed {
 			if d.Service.Running {
-				svcLabel = i18n.T20("🟢 已安装且运行中", "🟢 已安裝且執行中", "🟢 Installed & running", "🟢 登録済み・稼働中", "🟢 Kurulu ve çalışıyor", "🟢 Đã cài & đang chạy", "🟢 설치 및 실행 중", "🟢 Instalado e em execução", "🟢 Установлен и запущен", "🟢 Instalado y activo", "🟢 Installiert & aktiv", "🟢 Installé et actif", "🟢 Terpasang & berjalan", "🟢 ติดตั้งและกำลังทำงาน", "🟢 Installato e attivo", "🟢 Zainstalowano i działa", "🟢 مثبّتة وقيد التشغيل", "🟢 Встановлено й працює", "🟢 מותקן ופועל", "🟢 Dipasang & berjalan")
+				svcLabel = i18n.Cat("gateway.status_cli.installed_running")
 			} else {
-				svcLabel = i18n.T20("🟡 已安装（未运行）", "🟡 已安裝（未執行）", "🟡 Installed (stopped)", "🟡 登録済み（停止中）", "🟡 Kurulu (durduruldu)", "🟡 Đã cài (đã dừng)", "🟡 설치됨 (중지됨)", "🟡 Instalado (parado)", "🟡 Установлен (остановлен)", "🟡 Instalado (detenido)", "🟡 Installiert (gestoppt)", "🟡 Installé (arrêté)", "🟡 Terpasang (berhenti)", "🟡 ติดตั้งแล้ว (หยุดอยู่)", "🟡 Installato (fermo)", "🟡 Zainstalowano (zatrzymano)", "🟡 مثبّتة (متوقفة)", "🟡 Встановлено (зупинено)", "🟡 מותקן (נעצר)", "🟡 Dipasang (dihentikan)")
+				svcLabel = i18n.Cat("gateway.status_cli.installed_stopped")
 			}
 		} else if d.Service.State == "not_installed" || strings.EqualFold(d.Service.State, "not installed") {
-			svcLabel = i18n.T20("⚪ 未安装", "⚪ 未安裝", "⚪ Not installed", "⚪ 未登録", "⚪ Kurulu değil", "⚪ Chưa cài", "⚪ 미설치", "⚪ Não instalado", "⚪ Не установлен", "⚪ No instalado", "⚪ Nicht installiert", "⚪ Non installé", "⚪ Belum terpasang", "⚪ ยังไม่ติดตั้ง", "⚪ Non installato", "⚪ Niezainstalowano", "⚪ غير مثبّتة", "⚪ Не встановлено", "⚪ לא מותקן", "⚪ Belum dipasang")
+			svcLabel = i18n.Cat("gateway.status_cli.not_installed")
 		}
 		_, _ = fmt.Fprintf(w, "  %-14s %s\n",
-			i18n.T20("后台服务:", "背景服務:", "Service:", "サービス:", "Servis:", "Dịch vụ:", "서비스:", "Serviço:", "Служба:", "Servicio:", "Dienst:", "Service :", "Layanan:", "บริการ:", "Servizio:", "Usługa:", "الخدمة:", "Служба:", "שירות:", "Perkhidmatan:"),
+			i18n.Cat("gateway.status_cli.service"),
 			svcLabel,
 		)
 	}
 
 	if d.PairedDeviceCount != nil {
 		_, _ = fmt.Fprintf(w, "  %-14s %d\n",
-			i18n.T20("已配对设备:", "已配對裝置:", "Paired devices:", "ペアリング済み:", "Eşleşen cihaz:", "Thiết bị ghép:", "페어링 기기:", "Dispositivos:", "Устройства:", "Dispositivos:", "Gekoppelt:", "Appareils :", "Perangkat:", "อุปกรณ์ที่จับคู่:", "Dispositivi:", "Urządzenia:", "الأجهزة المقترنة:", "Пристрої:", "מכשירים מצומדים:", "Peranti dipadankan:"),
+			i18n.Cat("gateway.status_cli.paired_devices"),
 			*d.PairedDeviceCount,
 		)
 	}
 	if len(d.Endpoints) > 0 {
 		for _, ep := range d.Endpoints {
 			_, _ = fmt.Fprintf(w, "  %-14s [%s] %s\n",
-				i18n.T20("访问端点:", "存取端點:", "Endpoint:", "エンドポイント:", "Uç nokta:", "Điểm cuối:", "엔드포인트:", "Endpoint:", "Адрес:", "Endpoint:", "Endpunkt:", "Point d'accès :", "Endpoint:", "เอนด์พอยต์:", "Endpoint:", "Punkt końcowy:", "نقطة النهاية:", "Кінцева точка:", "נקודת קצה:", "Titik hujung:"),
+				i18n.Cat("gateway.status_cli.endpoint"),
 				ep.Type, ep.URL,
 			)
 		}
 	}
 	_, _ = fmt.Fprintf(w, "  %-14s %s\n",
-		i18n.T20("局域网策略:", "區域網路原則:", "LAN policy:", "LAN ポリシー:", "LAN politikası:", "Chính sách LAN:", "LAN 정책:", "Política LAN:", "Политика LAN:", "Política LAN:", "LAN-Richtlinie:", "Politique LAN :", "Kebijakan LAN:", "นโยบาย LAN:", "Criterio LAN:", "Polityka LAN:", "سياسة LAN:", "Політика LAN:", "מדיניות LAN:", "Dasar LAN:"),
+		i18n.Cat("gateway.status_cli.lan_policy"),
 		d.LAN.Mode,
 	)
 	_, _ = fmt.Fprintf(w, "  %-14s %s\n",
-		i18n.T20("数据目录:", "資料目錄:", "Data dir:", "データ領域:", "Veri dizini:", "Thư mục dữ liệu:", "데이터 경로:", "Diretório:", "Каталог:", "Directorio:", "Datenordner:", "Dossier :", "Direktori:", "โฟลเดอร์ข้อมูล:", "Directory dati:", "Katalog danych:", "مجلد البيانات:", "Каталог даних:", "תיקיית נתונים:", "Direktori data:"),
+		i18n.Cat("gateway.status_cli.data_dir"),
 		d.Paths.DataDir,
 	)
 	_, _ = fmt.Fprintln(w, "--------------------------------------------------")

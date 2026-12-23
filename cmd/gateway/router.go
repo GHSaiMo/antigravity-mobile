@@ -21,6 +21,7 @@ import (
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/e2ee"
 	"antigravity-mobile/internal/hub"
+	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/logx"
 	"antigravity-mobile/internal/notifier"
@@ -388,7 +389,7 @@ func buildRouterWithOptions(
 			GatewayLabel          string `json:"gateway_label"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+			writeGatewayAPIError(w, r, http.StatusBadRequest, "invalid_json", "api.err.invalid_json")
 			return
 		}
 
@@ -403,7 +404,7 @@ func buildRouterWithOptions(
 				}
 			}
 			if pairedDev == nil {
-				writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden: pairing required to register push tokens"})
+				writeGatewayAPIError(w, r, http.StatusForbidden, "pairing_required_push", "api.err.pairing_required_push")
 				return
 			}
 			authedDev = pairedDev
@@ -425,7 +426,7 @@ func buildRouterWithOptions(
 			if authedDev.DeviceID != "admin-local" {
 				// LOW-01: Non-admin paired devices may only register/modify their own device_id.
 				if requestedID != "" && requestedID != authedDev.DeviceID {
-					writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden: cannot modify another device's push token"})
+					writeGatewayAPIError(w, r, http.StatusForbidden, "cannot_modify_other_push", "api.err.cannot_modify_other_push")
 					return
 				}
 				deviceID = authedDev.DeviceID
@@ -450,7 +451,7 @@ func buildRouterWithOptions(
 
 			sink, _ := p.NotificationSink().(*notifier.Notifier)
 			if sink == nil || sink.APNsClient() == nil {
-				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "apns relay is disabled on gateway"})
+				writeGatewayAPIError(w, r, http.StatusServiceUnavailable, "apns_disabled", "api.err.apns_disabled")
 				return
 			}
 			store := sink.APNsClient().Store()
@@ -475,7 +476,7 @@ func buildRouterWithOptions(
 					err = store.UpdateSoundPreferences(deviceID, req.SoundComplete, req.SoundAction, req.SoundError)
 				}
 			default:
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported token_type"})
+				writeGatewayAPIError(w, r, http.StatusBadRequest, "unsupported_token_type", "api.err.unsupported_token_type")
 				return
 			}
 			if err != nil {
@@ -502,7 +503,7 @@ func buildRouterWithOptions(
 
 		// Multi-device Android FCM registration & preferences path
 		if tokenType != "preferences" && pushToken == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "token is required"})
+			writeGatewayAPIError(w, r, http.StatusBadRequest, "token_required", "api.err.token_required")
 			return
 		}
 		if deviceID == "" {
@@ -595,18 +596,18 @@ func buildRouterWithOptions(
 				}
 			}
 			if !pairedOverLAN {
-				writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden: pairing required to modify notification preferences"})
+				writeGatewayAPIError(w, r, http.StatusForbidden, "pairing_required_prefs", "api.err.pairing_required_prefs")
 				return
 			}
 		}
 		var patch notifier.AlertPreferencesPatch
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&patch); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+			writeGatewayAPIError(w, r, http.StatusBadRequest, "invalid_json", "api.err.invalid_json")
 			return
 		}
 		sink, ok := p.NotificationSink().(*notifier.Notifier)
 		if !ok || sink == nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "notifier unavailable"})
+			writeGatewayAPIError(w, r, http.StatusServiceUnavailable, "notifier_unavailable", "api.err.notifier_unavailable")
 			return
 		}
 		updated, err := sink.UpdateAlertPreferences(patch)
@@ -668,7 +669,7 @@ func buildRouterWithOptions(
 				}
 			}
 			if pairedDev == nil {
-				writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden: pairing required to remove push tokens"})
+				writeGatewayAPIError(w, r, http.StatusForbidden, "pairing_required_push_remove", "api.err.pairing_required_push_remove")
 				return
 			}
 			authedDev = pairedDev
@@ -678,7 +679,7 @@ func buildRouterWithOptions(
 		if authedDev != nil && authedDev.DeviceID != "" {
 			if authedDev.DeviceID != "admin-local" {
 				if requestedID != "" && requestedID != authedDev.DeviceID {
-					writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden: cannot remove another device's push token"})
+					writeGatewayAPIError(w, r, http.StatusForbidden, "cannot_remove_other_push", "api.err.cannot_remove_other_push")
 					return
 				}
 				deviceID = authedDev.DeviceID
@@ -687,7 +688,7 @@ func buildRouterWithOptions(
 			}
 		}
 		if deviceID == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "device_id is required"})
+			writeGatewayAPIError(w, r, http.StatusBadRequest, "device_id_required", "api.err.device_id_required")
 			return
 		}
 		tokenType := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("token_type")))
@@ -724,7 +725,7 @@ func buildRouterWithOptions(
 		quotas, liveEmail, hasLive, err := fetchQuotaPanelSnapshot(qp, true)
 		if err != nil {
 			slog.Warn("[Cockpit] GetQuotas failed", "err", err)
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load quotas"})
+			writeGatewayAPIError(w, r, http.StatusInternalServerError, "load_quotas_failed", "api.err.load_quotas_failed")
 			return
 		}
 		if liveEmail != "" {
@@ -744,7 +745,7 @@ func buildRouterWithOptions(
 		history, err := cockpit.GetTokenHistory(force)
 		if err != nil {
 			slog.Warn("[Cockpit] GetTokenHistory failed", "err", err)
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load token history"})
+			writeGatewayAPIError(w, r, http.StatusInternalServerError, "load_token_history_failed", "api.err.load_token_history_failed")
 			return
 		}
 		writeJSON(w, http.StatusOK, history)
@@ -778,7 +779,7 @@ func buildRouterWithOptions(
 
 		quotas, err := cockpit.BuildQuotaResponse(live, liveEmail)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load quotas"})
+			writeGatewayAPIError(w, r, http.StatusInternalServerError, "load_quotas_failed", "api.err.load_quotas_failed")
 			return
 		}
 		usedStaleFallback := usedStaleBuckets
@@ -835,12 +836,12 @@ func buildRouterWithOptions(
 			AccountID string `json:"account_id"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil || strings.TrimSpace(req.AccountID) == "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "account_id is required"})
+			writeGatewayAPIError(w, r, http.StatusBadRequest, "account_id_required", "api.err.account_id_required")
 			return
 		}
 		targetID := strings.TrimSpace(req.AccountID)
 		if !cockpit.IsSafeAccountIdentifier(targetID) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid account_id"})
+			writeGatewayAPIError(w, r, http.StatusBadRequest, "invalid_account_id", "api.err.invalid_account_id")
 			return
 		}
 		if config.StrictAntigravityDataDirEnabled() {
@@ -896,7 +897,7 @@ func buildRouterWithOptions(
 			RequestIDCamel string `json:"requestId"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body", "code": "INVALID_REQUEST"})
+			writeGatewayAPIError(w, r, http.StatusBadRequest, "INVALID_REQUEST", "api.err.invalid_request")
 			return
 		}
 		resetID := strings.TrimSpace(req.ResetID)
@@ -904,7 +905,7 @@ func buildRouterWithOptions(
 			resetID = strings.TrimSpace(req.ResetIDCamel)
 		}
 		if !cockpit.IsSafeResetID(resetID) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "reset_id is required", "code": "INVALID_RESET_ID"})
+			writeGatewayAPIError(w, r, http.StatusBadRequest, "INVALID_RESET_ID", "api.err.reset_id_required")
 			return
 		}
 		requestID := strings.TrimSpace(req.RequestID)
@@ -996,7 +997,7 @@ func buildRouterWithOptions(
 		}
 		var patch cockpit.AutoSwitchConfigPatch
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&patch); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+			writeGatewayAPIError(w, r, http.StatusBadRequest, "invalid_request", "api.err.invalid_request")
 			return
 		}
 		resp, err := cockpit.UpdateAutoSwitchConfig(patch)
@@ -1007,7 +1008,7 @@ func buildRouterWithOptions(
 				return
 			}
 			slog.Warn("[AutoSwitch] failed to update config", "err", err)
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save auto-switch config"})
+			writeGatewayAPIError(w, r, http.StatusInternalServerError, "save_auto_switch_failed", "api.err.save_auto_switch_failed")
 			return
 		}
 		writeJSON(w, http.StatusOK, resp)
@@ -1282,6 +1283,13 @@ func sanitizeLocalRedirect(raw string) string {
 		return "/"
 	}
 	return u
+}
+
+func writeGatewayAPIError(w http.ResponseWriter, r *http.Request, status int, code, key string) {
+	writeJSON(w, status, map[string]string{
+		"code":  code,
+		"error": i18n.CatFor(proxy.ResolveDesktopLang(r), key),
+	})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
