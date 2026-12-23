@@ -138,10 +138,18 @@ func TestHandleRPCMuxRejectsForeignPath(t *testing.T) {
 func TestHandleRPCMux_RevokedDeviceRejectedOnOpen(t *testing.T) {
 	var valid atomic.Bool
 	valid.Store(true)
+	checkedOnUpgrade := make(chan struct{}, 1)
 
 	p := &Proxy{wsConns: make(map[*websocket.Conn]struct{})}
 	p.SetDeviceIDResolver(func(r *http.Request) string { return "dev-revoked-1" })
-	p.SetDeviceValidator(func(deviceID string) bool { return valid.Load() })
+	p.SetDeviceValidator(func(deviceID string) bool {
+		ok := valid.Load()
+		select {
+		case checkedOnUpgrade <- struct{}{}:
+		default:
+		}
+		return ok
+	})
 
 	gw := httptest.NewServer(http.HandlerFunc(p.HandleRPCMux))
 	defer gw.Close()
@@ -151,6 +159,16 @@ func TestHandleRPCMux_RevokedDeviceRejectedOnOpen(t *testing.T) {
 		t.Fatalf("dial: %v", err)
 	}
 	defer conn.Close()
+
+	// Wait for HandleRPCMux's initial post-upgrade device check to complete while valid=true.
+	// Without this barrier, valid.Store(false) + muxOpen can race ahead of that initial check,
+	// causing the server to close the socket with unread muxOpen bytes still buffered (which
+	// triggers WSAECONNABORTED on Windows before muxErr is ever written).
+	select {
+	case <-checkedOnUpgrade:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for initial post-upgrade device validation")
+	}
 
 	// Revoke device while WS stays open, then send muxOpen -> must receive muxErr and connection close.
 	valid.Store(false)
@@ -165,8 +183,12 @@ func TestHandleRPCMux_RevokedDeviceRejectedOnOpen(t *testing.T) {
 	if len(msg) < 5 || msg[0] != muxErr {
 		t.Fatalf("expected muxErr frame for revoked device, got %x", msg)
 	}
-	if _, _, err := conn.ReadMessage(); err == nil {
+	_, _, closeErr := conn.ReadMessage()
+	if closeErr == nil {
 		t.Fatal("expected WS connection to close after revoked device muxOpen")
+	}
+	if !websocket.IsCloseError(closeErr, websocket.ClosePolicyViolation) {
+		t.Fatalf("expected ClosePolicyViolation (1008), got %v", closeErr)
 	}
 }
 
@@ -174,16 +196,31 @@ func TestHandleRPCMux_RevokedDeviceRejectedOnOpen_RepeatedGracefulClose(t *testi
 	for i := 0; i < 20; i++ {
 		var valid atomic.Bool
 		valid.Store(true)
+		checkedOnUpgrade := make(chan struct{}, 1)
 
 		p := &Proxy{wsConns: make(map[*websocket.Conn]struct{})}
 		p.SetDeviceIDResolver(func(r *http.Request) string { return "dev-revoked-loop" })
-		p.SetDeviceValidator(func(deviceID string) bool { return valid.Load() })
+		p.SetDeviceValidator(func(deviceID string) bool {
+			ok := valid.Load()
+			select {
+			case checkedOnUpgrade <- struct{}{}:
+			default:
+			}
+			return ok
+		})
 
 		gw := httptest.NewServer(http.HandlerFunc(p.HandleRPCMux))
 		conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(gw.URL, "http")+"/gateway/rpc-mux", nil)
 		if err != nil {
 			gw.Close()
 			t.Fatalf("iter %d dial: %v", i, err)
+		}
+		select {
+		case <-checkedOnUpgrade:
+		case <-time.After(2 * time.Second):
+			_ = conn.Close()
+			gw.Close()
+			t.Fatalf("iter %d timed out waiting for initial post-upgrade device validation", i)
 		}
 		valid.Store(false)
 		if err := conn.WriteMessage(websocket.BinaryMessage, muxOpenFrame(t, 1, "/exa.language_server_pb.LanguageServerService/SubscribeToPlugins", nil)); err != nil {
