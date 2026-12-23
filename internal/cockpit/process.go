@@ -408,8 +408,9 @@ func parseDarwinAntigravityPIDs(psOutput string, selfPID int, customAppPath stri
 }
 
 var (
-	switchRelaunchAppMu   sync.Mutex
-	switchRelaunchAppPath string
+	switchRelaunchAppMu     sync.Mutex
+	switchRelaunchAppPath   string
+	switchRelaunchExtraArgs []string
 )
 
 func recordSwitchRelaunchAppPath(p string) {
@@ -430,13 +431,36 @@ func getSwitchRelaunchAppPath() string {
 	return switchRelaunchAppPath
 }
 
+func recordSwitchRelaunchExtraArgs(args []string) {
+	clean := inspector.SanitizeDesktopExtraArgs(args)
+	if len(clean) == 0 {
+		return
+	}
+	switchRelaunchAppMu.Lock()
+	if len(switchRelaunchExtraArgs) == 0 {
+		switchRelaunchExtraArgs = clean
+	}
+	switchRelaunchAppMu.Unlock()
+}
+
+func getSwitchRelaunchExtraArgs() []string {
+	switchRelaunchAppMu.Lock()
+	defer switchRelaunchAppMu.Unlock()
+	if len(switchRelaunchExtraArgs) == 0 {
+		return nil
+	}
+	return append([]string(nil), switchRelaunchExtraArgs...)
+}
+
 func clearSwitchRelaunchAppPath() {
 	switchRelaunchAppMu.Lock()
 	switchRelaunchAppPath = ""
+	switchRelaunchExtraArgs = nil
 	switchRelaunchAppMu.Unlock()
 }
 
 func extractDarwinDesktopBundlePath(psOutput string, selfPID int, customAppPath string) string {
+	fallback := ""
 	for _, rawLine := range strings.Split(psOutput, "\n") {
 		line := strings.TrimSpace(rawLine)
 		if line == "" || inspector.ShouldExcludeProcessCmdline(line) {
@@ -455,11 +479,43 @@ func extractDarwinDesktopBundlePath(psOutput string, selfPID int, customAppPath 
 			continue
 		}
 		idx := strings.Index(strings.ToLower(cmd), ".app/contents/")
-		if idx > 0 {
-			return path.Clean(cmd[:idx+4])
+		if idx <= 0 {
+			continue
+		}
+		bundle := path.Clean(cmd[:idx+4])
+		if !inspector.IsElectronSubprocessCmdline(cmd) {
+			return bundle
+		}
+		if fallback == "" {
+			fallback = bundle
 		}
 	}
-	return ""
+	return fallback
+}
+
+func extractDarwinDesktopExtraArgs(psOutput string, selfPID int, customAppPath string) []string {
+	for _, rawLine := range strings.Split(psOutput, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || inspector.ShouldExcludeProcessCmdline(line) {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		pid, convErr := strconv.Atoi(fields[0])
+		if convErr != nil || pid <= 0 || pid == selfPID {
+			continue
+		}
+		cmd := strings.TrimSpace(line[len(fields[0]):])
+		if !isDarwinAntigravityBundleCmd(cmd, customAppPath) {
+			continue
+		}
+		if args := inspector.ExtractWhitelistedDesktopExtraArgs(cmd); len(args) > 0 {
+			return args
+		}
+	}
+	return nil
 }
 
 func extractWindowsDesktopExePath(jsonOut string, selfPID int, customAppPath string) string {
@@ -485,6 +541,7 @@ func extractWindowsDesktopExePath(jsonOut string, selfPID int, customAppPath str
 	if customAppPath != "" {
 		cleanCustom = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(customAppPath), "/", `\`))
 	}
+	fallback := ""
 	for _, p := range procs {
 		if p.ProcessID <= 0 || p.ProcessID == selfPID {
 			continue
@@ -503,10 +560,60 @@ func extractWindowsDesktopExePath(jsonOut string, selfPID int, customAppPath str
 		}
 		exeNorm := strings.ToLower(strings.ReplaceAll(exeRaw, "/", `\`))
 		if isWindowsAntigravityDesktopName(nameLower) || (cleanCustom != "" && exeNorm == cleanCustom) {
-			return exeRaw
+			if !inspector.IsElectronSubprocessCmdline(cmdline) {
+				return exeRaw
+			}
+			if fallback == "" {
+				fallback = exeRaw
+			}
 		}
 	}
-	return ""
+	return fallback
+}
+
+func extractWindowsDesktopExtraArgs(jsonOut string, selfPID int, customAppPath string) []string {
+	trimmed := strings.TrimSpace(jsonOut)
+	if trimmed == "" || trimmed == "null" {
+		return nil
+	}
+	var procs []winSwitchProcInfo
+	if strings.HasPrefix(trimmed, "[") {
+		if err := json.Unmarshal([]byte(trimmed), &procs); err != nil {
+			return nil
+		}
+	} else if strings.HasPrefix(trimmed, "{") {
+		var single winSwitchProcInfo
+		if err := json.Unmarshal([]byte(trimmed), &single); err != nil {
+			return nil
+		}
+		procs = append(procs, single)
+	} else {
+		return nil
+	}
+	cleanCustom := ""
+	if customAppPath != "" {
+		cleanCustom = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(customAppPath), "/", `\`))
+	}
+	for _, p := range procs {
+		if p.ProcessID <= 0 || p.ProcessID == selfPID {
+			continue
+		}
+		nameLower := strings.ToLower(strings.TrimSpace(p.Name))
+		if nameLower == "" || isWindowsIgnoredProcessName(nameLower) {
+			continue
+		}
+		cmdline := strings.TrimSpace(p.CommandLine)
+		if cmdline == "" || inspector.ShouldExcludeProcessCmdline(cmdline) {
+			continue
+		}
+		exeNorm := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(p.ExecutablePath), "/", `\`))
+		if isWindowsAntigravityDesktopName(nameLower) || (cleanCustom != "" && exeNorm == cleanCustom) {
+			if args := inspector.ExtractWhitelistedDesktopExtraArgs(cmdline); len(args) > 0 {
+				return args
+			}
+		}
+	}
+	return nil
 }
 
 func findDarwinAntigravityPIDs() (desktopPIDs []int, allPIDs []int) {
@@ -524,6 +631,9 @@ func findDarwinAntigravityPIDs() (desktopPIDs []int, allPIDs []int) {
 	customPath := configuredCustomDesktopAppPath()
 	if bundlePath := extractDarwinDesktopBundlePath(string(out), os.Getpid(), customPath); bundlePath != "" {
 		recordSwitchRelaunchAppPath(bundlePath)
+	}
+	if extraArgs := extractDarwinDesktopExtraArgs(string(out), os.Getpid(), customPath); len(extraArgs) > 0 {
+		recordSwitchRelaunchExtraArgs(extraArgs)
 	}
 	return parseDarwinAntigravityPIDs(string(out), os.Getpid(), customPath)
 }
@@ -687,6 +797,9 @@ func findWindowsAntigravityPIDs() (desktopPIDs []int, allPIDs []int) {
 	if out, err := runCmdTimeout(6*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", psScript); err == nil {
 		if exePath := extractWindowsDesktopExePath(string(out), os.Getpid(), customPath); exePath != "" {
 			recordSwitchRelaunchAppPath(exePath)
+		}
+		if extraArgs := extractWindowsDesktopExtraArgs(string(out), os.Getpid(), customPath); len(extraArgs) > 0 {
+			recordSwitchRelaunchExtraArgs(extraArgs)
 		}
 		return parseWindowsAntigravityPIDs(string(out), os.Getpid(), customPath)
 	}

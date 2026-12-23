@@ -1312,3 +1312,135 @@ func TestWaitLiveUserEmail_DetectsSignedOutReauthRequired(t *testing.T) {
 		}
 	})
 }
+
+func TestApplyJetskiOAuthAndRelaunch_PreservesCockpitUnifiedOnMetadataIncompleteWSFallback(t *testing.T) {
+	origFetch := fetchAccountOAuthFn
+	origQuit := quitBeforeRelaunchFn
+	origWrite := writeGeminiKeychainFn
+	origLaunch := launchAntigravityFn
+	origWait := waitLiveUserEmailFn
+	origSettle := relaunchSettleDelay
+	t.Cleanup(func() {
+		fetchAccountOAuthFn = origFetch
+		quitBeforeRelaunchFn = origQuit
+		writeGeminiKeychainFn = origWrite
+		launchAntigravityFn = origLaunch
+		waitLiveUserEmailFn = origWait
+		relaunchSettleDelay = origSettle
+	})
+	relaunchSettleDelay = 0
+	quitBeforeRelaunchFn = func() error { return nil }
+	launchAntigravityFn = func() error { return nil }
+
+	t.Run("preserves_active_unified_session_when_ws_payload_lacks_metadata", func(t *testing.T) {
+		tmp := t.TempDir()
+		t.Setenv("HOME", tmp)
+		t.Setenv("USERPROFILE", tmp)
+		t.Setenv("APPDATA", filepath.Join(tmp, "AppData", "Roaming"))
+		t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, ".config"))
+
+		geminiDir := filepath.Join(tmp, ".gemini")
+		cliDir := filepath.Join(geminiDir, "antigravity-cli")
+		if err := os.MkdirAll(cliDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		unifiedFlag := filepath.Join(geminiDir, "antigravity-unified-session")
+		cliUnifiedTok := filepath.Join(cliDir, "antigravity-oauth-token-unified")
+		cliUnifiedFlag := filepath.Join(cliDir, "antigravity-oauth-token-unified-session")
+		for _, p := range []string{unifiedFlag, cliUnifiedTok, cliUnifiedFlag} {
+			if err := os.WriteFile(p, []byte("cockpit-unified"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		keychainWriteCalls := 0
+		writeGeminiKeychainFn = func(*parsedOAuth) error {
+			keychainWriteCalls++
+			return nil
+		}
+		fetchAccountOAuthFn = func(string) (*parsedOAuth, error) {
+			return &parsedOAuth{
+				AccessToken:            "ya29.ws-minimal",
+				RefreshToken:           "1//ws-minimal",
+				Email:                  "unified@gmail.com",
+				Expiry:                 time.Now().Add(time.Hour),
+				AuthMethod:             "consumer",
+				Unified:                false,
+				AuthMetadataIncomplete: true,
+			}, nil
+		}
+		waitLiveUserEmailFn = func(time.Duration) (string, error) {
+			return "unified@gmail.com", nil
+		}
+
+		if err := applyJetskiOAuthAndRelaunch("unified@gmail.com"); err != nil {
+			t.Fatalf("applyJetskiOAuthAndRelaunch() error = %v", err)
+		}
+		if keychainWriteCalls != 0 {
+			t.Fatalf("expected 0 keychain overwrites when preserving Cockpit unified session, got %d", keychainWriteCalls)
+		}
+		for _, p := range []string{unifiedFlag, cliUnifiedTok, cliUnifiedFlag} {
+			if _, err := os.Stat(p); err != nil {
+				t.Fatalf("expected Cockpit-written unified artifact %s to remain intact, err=%v", p, err)
+			}
+		}
+	})
+
+	t.Run("writes_legacy_keychain_when_no_unified_session_flag_exists", func(t *testing.T) {
+		tmp := t.TempDir()
+		t.Setenv("HOME", tmp)
+		t.Setenv("USERPROFILE", tmp)
+		t.Setenv("APPDATA", filepath.Join(tmp, "AppData", "Roaming"))
+		t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, ".config"))
+
+		keychainWriteCalls := 0
+		writeGeminiKeychainFn = func(*parsedOAuth) error {
+			keychainWriteCalls++
+			return nil
+		}
+		fetchAccountOAuthFn = func(string) (*parsedOAuth, error) {
+			return &parsedOAuth{
+				AccessToken:            "ya29.ws-legacy",
+				RefreshToken:           "1//ws-legacy",
+				Email:                  "legacy@gmail.com",
+				Expiry:                 time.Now().Add(time.Hour),
+				AuthMethod:             "consumer",
+				Unified:                false,
+				AuthMetadataIncomplete: true,
+			}, nil
+		}
+		waitLiveUserEmailFn = func(time.Duration) (string, error) {
+			return "legacy@gmail.com", nil
+		}
+
+		if err := applyJetskiOAuthAndRelaunch("legacy@gmail.com"); err != nil {
+			t.Fatalf("applyJetskiOAuthAndRelaunch() error = %v", err)
+		}
+		if keychainWriteCalls != 1 {
+			t.Fatalf("expected 1 legacy keychain write when unified flag is absent, got %d", keychainWriteCalls)
+		}
+	})
+}
+
+func TestParseJetskiOAuth_ClassifiesUnifiedFromIDTokenAud(t *testing.T) {
+	cloudID, _ := getGoogleCloudOAuthCredentials()
+	consumerID, _ := getGoogleOAuthCredentials()
+
+	unifiedJWT := makeTestJWTWithAud("unified@gmail.com", cloudID)
+	tok, err := parseJetskiOAuth("ya29.u-access 1//u-refresh " + unifiedJWT)
+	if err != nil {
+		t.Fatalf("parseJetskiOAuth(unified) error = %v", err)
+	}
+	if !tok.Unified || tok.Scope != antigravityUnifiedScope || tok.AuthMethod != "consumer" {
+		t.Fatalf("expected unified classification from cloud JWT aud, got %+v", tok)
+	}
+
+	consumerJWT := makeTestJWTWithAud("legacy@gmail.com", consumerID)
+	tok2, err := parseJetskiOAuth("ya29.c-access 1//c-refresh " + consumerJWT)
+	if err != nil {
+		t.Fatalf("parseJetskiOAuth(consumer) error = %v", err)
+	}
+	if tok2.Unified || tok2.AuthMethod != "consumer" {
+		t.Fatalf("expected consumer classification from consumer JWT aud, got %+v", tok2)
+	}
+}

@@ -39,7 +39,8 @@ func defaultWindowsIsSessionZero() bool {
 }
 
 func defaultWindowsStartDesktopProcess(exePath string, opts DesktopLaunchOptions) error {
-	cmd := exec.Command(exePath)
+	safeArgs := SanitizeDesktopExtraArgs(opts.ExtraArgs)
+	cmd := exec.Command(exePath, safeArgs...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		CreationFlags: winCreateNewProcessGroup,
 	}
@@ -107,6 +108,7 @@ func launchDesktopAppOS(opts DesktopLaunchOptions, strictTarget string) error {
 	var appPath string
 	if strings.TrimSpace(strictTarget) != "" {
 		appPath = resolveStrictWindowsDesktopBinary(strictTarget)
+		opts.ExtraArgs = nil
 	} else if custom := configuredDesktopAppPath(); custom != "" {
 		appPath = custom
 	} else if pref := validatedPreferredDesktopAppPath(opts.PreferredAppPath); pref != "" {

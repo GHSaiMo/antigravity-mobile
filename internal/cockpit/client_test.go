@@ -387,4 +387,90 @@ func TestFetchAccountOAuth_VerifiesRequestID(t *testing.T) {
 	if tok.Email != "real@example.com" || tok.AccessToken != "ya29.real" {
 		t.Fatalf("expected matching request_id token (real@example.com), got %+v", tok)
 	}
+	if !tok.AuthMetadataIncomplete {
+		t.Fatalf("expected AuthMetadataIncomplete=true for minimal Cockpit WS token payload, got %+v", tok)
+	}
+}
+
+func TestSwitchAccount_DirectNativeSwitchWithCockpitStringGrantedScopes(t *testing.T) {
+	origQuit := quitAntigravityBeforeSwitch
+	quitAntigravityBeforeSwitch = func() error { return nil }
+	t.Cleanup(func() { quitAntigravityBeforeSwitch = origQuit })
+
+	origApply := applyLanguageServerOAuth
+	var appliedID string
+	applyLanguageServerOAuth = func(id string) error {
+		appliedID = id
+		return nil
+	}
+	t.Cleanup(func() { applyLanguageServerOAuth = origApply })
+
+	tmpDir := t.TempDir()
+	cockpitDir := filepath.Join(tmpDir, ".antigravity_cockpit")
+	if err := os.MkdirAll(filepath.Join(cockpitDir, "accounts"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("HOME", tmpDir)
+	t.Setenv("USERPROFILE", tmpDir)
+	t.Setenv("APPDATA", filepath.Join(tmpDir, "AppData", "Roaming"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmpDir, ".config"))
+	t.Setenv("COCKPIT_DATA_DIR", cockpitDir)
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", cockpitDir)
+
+	rawKey := make([]byte, 32)
+	for i := range rawKey {
+		rawKey[i] = byte(i + 7)
+	}
+	_ = os.WriteFile(filepath.Join(cockpitDir, storageKeyFile), []byte(base64.StdEncoding.EncodeToString(rawKey)), 0o600)
+
+	// Write a Cockpit Tools v1.6 account file whose token.granted_scopes is a space-delimited string.
+	accID := "antigravity_fb74798e739e5979cef685d79eb0e7cd"
+	idx := accountsIndex{
+		CurrentAccountID: "antigravity_01ae182fc39a7d5768cd84f09b0d237a",
+		Accounts: []struct {
+			ID    string `json:"id"`
+			Email string `json:"email"`
+			Name  string `json:"name"`
+		}{
+			{ID: accID, Email: "j.unified@gmail.com", Name: "J"},
+		},
+	}
+	idxBytes, _ := json.Marshal(idx)
+	_ = os.WriteFile(filepath.Join(cockpitDir, "accounts.json"), idxBytes, 0o644)
+
+	seed := `{
+  "id": "antigravity_fb74798e739e5979cef685d79eb0e7cd",
+  "email": "j.unified@gmail.com",
+  "disabled": false,
+  "created_at": 1790000000,
+  "last_used": 1798000000,
+  "token": {
+    "access_token": "ya29.unified-direct",
+    "refresh_token": "1//unified-direct",
+    "expiry_timestamp": 9999999999,
+    "oauth_client_key": "antigravity_unified",
+    "granted_scopes": "openid https://www.googleapis.com/auth/flexible-api"
+  }
+}`
+	if err := os.WriteFile(filepath.Join(cockpitDir, "accounts", accID+".json"), []byte(seed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// No Cockpit WS server exists; direct native switch must succeed without falling back to WS.
+	if err := SwitchAccount(accID); err != nil {
+		t.Fatalf("SwitchAccount direct path failed for string granted_scopes: %v", err)
+	}
+	if appliedID != accID {
+		t.Fatalf("appliedID = %q, want %q", appliedID, accID)
+	}
+
+	// fetchAccountOAuth must also succeed directly from disk with Unified=true and complete metadata.
+	tok, err := fetchAccountOAuth(accID)
+	if err != nil {
+		t.Fatalf("fetchAccountOAuth direct path failed: %v", err)
+	}
+	if !tok.Unified || tok.AuthMetadataIncomplete || tok.Scope != "openid https://www.googleapis.com/auth/flexible-api" {
+		t.Fatalf("unexpected direct fetchAccountOAuth result: %+v", tok)
+	}
 }

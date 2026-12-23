@@ -61,16 +61,17 @@ type jetskiOAuthFile struct {
 }
 
 type parsedOAuth struct {
-	AccessToken  string
-	RefreshToken string
-	IDToken      string
-	Email        string
-	Expiry       time.Time
-	ExpiresIn    int64
-	IsGCPToS     *bool
-	AuthMethod   string
-	Scope        string
-	Unified      bool
+	AccessToken            string
+	RefreshToken           string
+	IDToken                string
+	Email                  string
+	Expiry                 time.Time
+	ExpiresIn              int64
+	IsGCPToS               *bool
+	AuthMethod             string
+	Scope                  string
+	Unified                bool
+	AuthMetadataIncomplete bool
 }
 
 // applyLanguageServerOAuth is the post-Cockpit hook. Tests replace it.
@@ -143,21 +144,37 @@ func applyJetskiOAuthAndRelaunch(accountID string) error {
 		time.Sleep(relaunchSettleDelay)
 	}
 
-	if err := writeJetskiOAuthFile(tok); err != nil {
-		slog.Warn("[Cockpit] jetski oauth write failed", "err", err)
-	}
-	if tok.Email != "" {
-		syncGeminiGoogleAccounts(tok.Email)
-	}
-	if err := writeGeminiKeychainFn(tok); err != nil {
-		return fmt.Errorf("%w: %v", ErrSwitchKeychainWriteFailed, err)
-	}
-	clearAntigravityCredentialUserScope()
-	if want != "" {
-		syncAntigravityAppStorageOnboarding(want, tok.IsGCPToS)
-	}
+	// Guard against WS fallback self-sabotage: Cockpit Tools' request.get_accounts_with_tokens
+	// payload omits oauth_client_key, id_token, is_gcp_tos, granted_scopes, and unified.
+	// If Cockpit Tools just completed request.switch_account and created the Antigravity 2.41+
+	// unified session flag (~/.gemini/antigravity-unified-session), overwriting the legacy slot
+	// and deleting unified files/keychain would destroy the exact session Cockpit Tools wrote.
+	if tok.AuthMetadataIncomplete && !tok.Unified && isAntigravityUnifiedSessionActive() {
+		if tok.Email != "" {
+			syncGeminiGoogleAccounts(tok.Email)
+		}
+		clearAntigravityCredentialUserScope()
+		if want != "" {
+			syncAntigravityAppStorageOnboarding(want, tok.IsGCPToS)
+		}
+		slog.Info(fmt.Sprintf("[Cockpit] preserving active Antigravity unified session for %s (WS token payload omits OAuth metadata); relaunching Antigravity", logx.MaskEmail(want)))
+	} else {
+		if err := writeJetskiOAuthFile(tok); err != nil {
+			slog.Warn("[Cockpit] jetski oauth write failed", "err", err)
+		}
+		if tok.Email != "" {
+			syncGeminiGoogleAccounts(tok.Email)
+		}
+		if err := writeGeminiKeychainFn(tok); err != nil {
+			return fmt.Errorf("%w: %v", ErrSwitchKeychainWriteFailed, err)
+		}
+		clearAntigravityCredentialUserScope()
+		if want != "" {
+			syncAntigravityAppStorageOnboarding(want, tok.IsGCPToS)
+		}
 
-	slog.Info(fmt.Sprintf("[Cockpit] wrote language-server oauth for %s (unified=%t, auth_method=%s); relaunching Antigravity with proxy", logx.MaskEmail(want), tok.Unified, effectiveAuthMethod(tok)))
+		slog.Info(fmt.Sprintf("[Cockpit] wrote language-server oauth for %s (unified=%t, auth_method=%s); relaunching Antigravity with proxy", logx.MaskEmail(want), tok.Unified, effectiveAuthMethod(tok)))
+	}
 	if err := launchAntigravityFn(); err != nil {
 		return err
 	}
@@ -588,8 +605,13 @@ func launchAntigravityWithCockpitProxy() error {
 	if preferred := getSwitchRelaunchAppPath(); preferred != "" {
 		opts.PreferredAppPath = preferred
 	}
+	if extraArgs := getSwitchRelaunchExtraArgs(); len(extraArgs) > 0 {
+		opts.ExtraArgs = extraArgs
+	}
 	if opts.ProxyURL != "" {
-		slog.Info(fmt.Sprintf("[Cockpit] launching Antigravity with proxy %s", redactProxyURL(opts.ProxyURL)))
+		slog.Info(fmt.Sprintf("[Cockpit] launching Antigravity with proxy %s", redactProxyURL(opts.ProxyURL)), "extra_args", opts.ExtraArgs)
+	} else if len(opts.ExtraArgs) > 0 {
+		slog.Info("[Cockpit] launching Antigravity without global proxy", "extra_args", opts.ExtraArgs)
 	} else {
 		slog.Info("[Cockpit] launching Antigravity without global proxy")
 	}
@@ -756,12 +778,16 @@ func parseJetskiOAuth(raw string) (*parsedOAuth, error) {
 		return nil, fmt.Errorf("vscdb oauth missing access_token or id_token")
 	}
 	email, exp := jwtEmailAndExp(idToken)
+	authMeta := classifyCockpitTokenAuth("", idToken, nil, nil, false)
 	tok := &parsedOAuth{
 		AccessToken:  access,
 		RefreshToken: refresh,
 		IDToken:      idToken,
 		Email:        email,
 		Expiry:       exp,
+		AuthMethod:   authMeta.AuthMethod,
+		Scope:        authMeta.Scope,
+		Unified:      authMeta.Unified,
 	}
 	if tok.Expiry.IsZero() {
 		tok.Expiry = time.Now().Add(50 * time.Minute)

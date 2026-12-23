@@ -107,7 +107,8 @@ func mergeEnvOverrides(base []string, overrides map[string]string) []string {
 }
 
 func defaultLinuxStartDesktopGUI(binPath string, guiEnv map[string]string, opts DesktopLaunchOptions) error {
-	cmd := exec.Command(binPath)
+	safeArgs := SanitizeDesktopExtraArgs(opts.ExtraArgs)
+	cmd := exec.Command(binPath, safeArgs...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stdin = nil
 	cmd.Stdout = nil
@@ -180,6 +181,7 @@ func launchDesktopAppOS(opts DesktopLaunchOptions, strictTarget string) error {
 	var appPath string
 	if strings.TrimSpace(strictTarget) != "" {
 		appPath = resolveStrictLinuxDesktopBinary(strictTarget)
+		opts.ExtraArgs = nil
 	} else {
 		if svc := detectLinuxAntigravityUserService(); svc != "" {
 			out, err := linuxSystemctlOutputFn(10*time.Second, "start", svc)

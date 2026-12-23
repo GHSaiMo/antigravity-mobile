@@ -237,7 +237,7 @@ func EnsureFreshToken(token *CockpitTokenData) (*CockpitTokenData, bool, error) 
 		updated.TokenType = resp.TokenType
 	}
 	if len(updated.GrantedScopes) == 0 && strings.TrimSpace(resp.Scope) != "" {
-		updated.GrantedScopes = strings.Fields(resp.Scope)
+		updated.GrantedScopes = CockpitScopeList(strings.Fields(resp.Scope))
 	}
 
 	slog.Info(fmt.Sprintf("[Cockpit] Token successfully refreshed, valid until %s", time.Unix(updated.ExpiryTimestamp, 0).Format(time.RFC3339)))

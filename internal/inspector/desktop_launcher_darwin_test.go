@@ -149,3 +149,43 @@ func TestLaunchDesktopAppDarwin_StrictModeScansOnceAndPassesAbsolutePath(t *test
 		t.Fatalf("open args = %q, want absolute -g -a %s", got, relLauncher)
 	}
 }
+
+func TestLaunchDesktopAppDarwin_PassesSanitizedExtraArgsAfterOpenOptions(t *testing.T) {
+	tmp := t.TempDir()
+	fakeApp := filepath.Join(tmp, "Antigravity.app")
+	if err := os.MkdirAll(fakeApp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MGY_DESKTOP_APP_PATH", fakeApp)
+
+	origRunner := darwinOpenRunner
+	t.Cleanup(func() { darwinOpenRunner = origRunner })
+
+	var captured []string
+	darwinOpenRunner = func(_ context.Context, args ...string) ([]byte, error) {
+		captured = append([]string(nil), args...)
+		return nil, nil
+	}
+
+	err := LaunchDesktopApp(DesktopLaunchOptions{
+		ProxyURL: "http://127.0.0.1:7890",
+		NoProxy:  "127.0.0.1,localhost",
+		ExtraArgs: []string{
+			"--remote-debugging-port=9333",
+			"--remote-debugging-address=0.0.0.0",
+			"--remote-debugging-address=127.0.0.1",
+			"--no-sandbox",
+		},
+	})
+	if err != nil {
+		t.Fatalf("LaunchDesktopApp() error = %v", err)
+	}
+	joined := strings.Join(captured, " ")
+	wantSuffix := "--args --remote-debugging-port=9333 --remote-debugging-address=127.0.0.1"
+	if !strings.HasSuffix(joined, wantSuffix) {
+		t.Fatalf("open args = %q, want suffix %q", joined, wantSuffix)
+	}
+	if strings.Contains(joined, "0.0.0.0") || strings.Contains(joined, "--no-sandbox") {
+		t.Fatalf("unsafe extra args leaked into open args: %q", joined)
+	}
+}

@@ -296,7 +296,11 @@ func syncInstanceRegistryBindAccount(dataDir, registryName, accountID string) {
 	}
 	sql := fmt.Sprintf("SELECT state FROM instance_registry WHERE registry = %s AND active = 1 LIMIT 1;", sqliteQuote(registryName))
 	raw, err := querySQLite(dbPath, sql)
-	if err != nil || strings.TrimSpace(raw) == "" {
+	if err != nil {
+		slog.Warn(fmt.Sprintf("[Cockpit] skipped instance_registry.sqlite sync for %s", registryName), "err", err)
+		return
+	}
+	if strings.TrimSpace(raw) == "" {
 		return
 	}
 	doc, err := decodeJSONMapUseNumber(raw)
@@ -350,7 +354,11 @@ func syncModernAccountIndexSQLite(dataDir, accountID string, now int64) {
 		return
 	}
 	raw, err := querySQLite(dbPath, accountIndexStateSQL)
-	if err != nil || strings.TrimSpace(raw) == "" {
+	if err != nil {
+		slog.Warn("[Cockpit] skipped antigravity_accounts.sqlite current_id sync", "err", err)
+		return
+	}
+	if strings.TrimSpace(raw) == "" {
 		return
 	}
 	doc, err := decodeJSONMapUseNumber(raw)

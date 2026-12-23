@@ -90,6 +90,13 @@ func launchDesktopAppOS(opts DesktopLaunchOptions, strictTarget string) error {
 		args = append(args, "--env", "no_proxy="+noProxy, "--env", "NO_PROXY="+noProxy)
 	}
 
+	if strings.TrimSpace(strictTarget) == "" {
+		if safeArgs := SanitizeDesktopExtraArgs(opts.ExtraArgs); len(safeArgs) > 0 {
+			args = append(args, "--args")
+			args = append(args, safeArgs...)
+		}
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	out, err := darwinOpenRunner(ctx, args...)

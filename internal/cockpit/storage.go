@@ -1,6 +1,7 @@
 package cockpit
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -36,20 +37,78 @@ type EncryptedAccountEnvelope struct {
 	EncryptedAt int64  `json:"encrypted_at"`
 }
 
+// CockpitScopeList represents OAuth granted_scopes in Cockpit Tools account files.
+// Modern Cockpit Tools (Rust serde) stores granted_scopes as a space-delimited JSON string
+// (Option<String>), while some integrations and tests emit a JSON string array.
+// UnmarshalJSON accepts both formats (and null), and MarshalJSON emits the canonical
+// space-delimited JSON string so SaveAccountDetail remains compatible with Cockpit Tools.
+type CockpitScopeList []string
+
+// UnmarshalJSON accepts either a space-delimited JSON string, a JSON array of strings, or null.
+func (s *CockpitScopeList) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		*s = nil
+		return nil
+	}
+	if trimmed[0] == '"' {
+		var raw string
+		if err := json.Unmarshal(trimmed, &raw); err != nil {
+			return err
+		}
+		fields := strings.Fields(raw)
+		if len(fields) == 0 {
+			*s = nil
+		} else {
+			*s = CockpitScopeList(fields)
+		}
+		return nil
+	}
+	var list []string
+	if err := json.Unmarshal(trimmed, &list); err != nil {
+		return err
+	}
+	out := make([]string, 0, len(list))
+	for _, item := range list {
+		out = append(out, strings.Fields(item)...)
+	}
+	if len(out) == 0 {
+		*s = nil
+	} else {
+		*s = CockpitScopeList(out)
+	}
+	return nil
+}
+
+// MarshalJSON encodes scopes as a space-delimited JSON string matching Cockpit Tools' Option<String>.
+func (s CockpitScopeList) MarshalJSON() ([]byte, error) {
+	if len(s) == 0 {
+		return []byte("null"), nil
+	}
+	out := make([]string, 0, len(s))
+	for _, item := range s {
+		out = append(out, strings.Fields(item)...)
+	}
+	if len(out) == 0 {
+		return []byte("null"), nil
+	}
+	return json.Marshal(strings.Join(out, " "))
+}
+
 // CockpitTokenData holds OAuth token information for an account.
 type CockpitTokenData struct {
-	AccessToken     string   `json:"access_token"`
-	RefreshToken    string   `json:"refresh_token"`
-	IDToken         string   `json:"id_token,omitempty"`
-	ExpiryTimestamp int64    `json:"expiry_timestamp"`
-	ExpiresIn       int64    `json:"expires_in,omitempty"`
-	TokenType       string   `json:"token_type,omitempty"`
-	Email           string   `json:"email,omitempty"`
-	OAuthClientKey  string   `json:"oauth_client_key,omitempty"`
-	IsGCPToS        *bool    `json:"is_gcp_tos,omitempty"`
-	ProjectID       string   `json:"project_id,omitempty"`
-	GrantedScopes   []string `json:"granted_scopes,omitempty"`
-	SessionID       string   `json:"session_id,omitempty"`
+	AccessToken     string           `json:"access_token"`
+	RefreshToken    string           `json:"refresh_token"`
+	IDToken         string           `json:"id_token,omitempty"`
+	ExpiryTimestamp int64            `json:"expiry_timestamp"`
+	ExpiresIn       int64            `json:"expires_in,omitempty"`
+	TokenType       string           `json:"token_type,omitempty"`
+	Email           string           `json:"email,omitempty"`
+	OAuthClientKey  string           `json:"oauth_client_key,omitempty"`
+	IsGCPToS        *bool            `json:"is_gcp_tos,omitempty"`
+	ProjectID       string           `json:"project_id,omitempty"`
+	GrantedScopes   CockpitScopeList `json:"granted_scopes,omitempty"`
+	SessionID       string           `json:"session_id,omitempty"`
 }
 
 // CockpitAccountDetail represents the full decrypted account document stored in ~/.antigravity_cockpit/accounts/<id>.json.
@@ -344,6 +403,9 @@ func SaveAccountDetail(acc *CockpitAccountDetail) error {
 			var updatedTok map[string]any
 			if dec.Decode(&updatedTok) == nil {
 				for k, v := range updatedTok {
+					if v == nil {
+						continue
+					}
 					tokMap[k] = v
 				}
 			}
