@@ -33,7 +33,7 @@
 </p>
 
 <p align="center">
-  🌐 <b>公式サイト</b>：<a href="https://multigravity.app/ja.html">multigravity.app/ja.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>：<a href="https://apps.apple.com/app/id6835508934">iOS 正式版をダウンロード</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>：<a href="https://testflight.apple.com/join/YM7f4aSK">パブリックベータ</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">最新リリース v1.3.8</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">ベータチャンネル (Beta)</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">WeChat ユーザーグループ</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">スポンサー</a>
+  🌐 <b>公式サイト</b>：<a href="https://multigravity.app/ja.html">multigravity.app/ja.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>：<a href="https://apps.apple.com/app/id6835508934">iOS 正式版をダウンロード</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>：<a href="https://testflight.apple.com/join/YM7f4aSK">パブリックベータ</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">最新リリース v1.3.9</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">ベータチャンネル (Beta)</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">WeChat ユーザーグループ</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">スポンサー</a>
 </p>
 
 > 🎉 **Multigravity for iOS が Apple App Store にて正式公開されました！**  
@@ -88,7 +88,7 @@ irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mob
 
 ### 2. モバイル／Web クライアントのインストール・起動
 - **iOS**：🎉 Apple App Store にて正式配信中。**[App Store](https://apps.apple.com/app/id6835508934)** からワンタップでインストールできるほか（**日本語 / English / 简体中文 / 繁體中文 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu** 20 言語ネイティブ対応）、**[TestFlight パブリックベータ](https://testflight.apple.com/join/YM7f4aSK)** や **[Beta チャンネル](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** の最新 `Multigravity-*-unsigned.ipa`（サイドロード向け・安定版には未署名 IPA を同梱しません）も利用できます（ソースビルドは [iOS ローカルビルド＆実機デバッグガイド](docs/ios_build_guide_ja.md) を参照）。
-- **Android**：[GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) から `Multigravity-v1.3.8.apk` を直接ダウンロードしてインストールしてください（独立プライベート署名＆SHA-256 検証付きアプリ内更新に対応し、「設定 → バージョン情報」や [Obtainium](https://github.com/ImranR98/Obtainium) で自動追従可能。`v1.2.7`〜`v1.3.7` からはそのまま上書き更新でき、`v1.2.6` 以前の旧版のみ初回アンインストールが必要です）。
+- **Android**：[GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) から `Multigravity-v1.3.9.apk` を直接ダウンロードしてインストールしてください（独立プライベート署名＆SHA-256 検証付きアプリ内更新に対応し、「設定 → バージョン情報」や [Obtainium](https://github.com/ImranR98/Obtainium) で自動追従可能。`v1.2.7`〜`v1.3.7` からはそのまま上書き更新でき、`v1.2.6` 以前の旧版のみ初回アンインストールが必要です）。
 - **PC デスクトップ Web / モバイル PWA**：アプリをインストールせず、コンソールに表示される固定専用サブドメイン（`https://<8桁ID>.multigravity.app`）を開くだけで、PC ブラウザでフル機能の**デスクトップワークベンチ（非 PWA）**を E2EE 利用したり、スマホブラウザからホーム画面へ追加（`/?view=pwa`）できます。
 - **🧪 常設ベータチャンネル（先行テスト／サイドロード）**：固定リンク **[GitHub Beta Channel](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** から最新のプレビュー版ゲートウェイ、同一署名鍵の Android ベータ APK、および **iOS 未署名 IPA** を直接ダウンロードできます。ゲートウェイは `mgy update --beta` で追従でき、安定版ユーザーには影響せず `mgy update` でいつでも安定版へ戻せます。
 
@@ -203,7 +203,7 @@ mgy
 mgy                  # ゲートウェイをフォアグラウンド起動し、ペアリング用 QR コードを表示
 mgy service install  # OS ネイティブ自動起動サービスを登録（Windows タスク スケジューラ / macOS launchd / Linux systemd）
 mgy service status   # 自動起動サービス状態・ログを確認（start / stop / restart / logs -f / uninstall 対応）
-mgy update           # mgy ゲートウェイを確認・ワンタップ自己更新（バージョン指定可: mgy update v1.3.8）
+mgy update           # mgy ゲートウェイを確認・ワンタップ自己更新（バージョン指定可: mgy update v1.3.9）
 mgy pair             # 新しいペアリング用 QR コードを発行（-copy / -uri / -hub 6 桁 Hub コード対応）
 mgy hub              # マルチホスト集約 Hub を起動（LAN 内の mgy を自動スキャン、-headless 対応）
 mgy hub pair <name>  # 検出された LAN 内 mgy を 6 桁確認コードでペアリング接続
@@ -252,10 +252,10 @@ make test           # Go のユニットテストおよび結合テストを実�
 | :--- | :--- | :--- | :--- | :--- |
 | **対応 OS・端末・提供地域** | iOS 26+ / Android 14+ 必須（Android Wi-Fi タブレット非対応）；EEA・英国・スイス・Gemini Enterprise 非対応 | 汎用画面ストリーミング | 独自ラッパー UI（製品により異なる） | **iOS 17+ / iPad / iPhone Duo（App Store）、Android 8.0+（スマホ・タブレット・署名済み APK）＆ Web；EEA/英国/Enterprise 含む全世界で利用可** |
 | **表示言語と AI アシスト** | 英語 UI のみ | デスクトップ画面のミラーリング | ベンダーにより異なる | **UI・通知とも 20 言語ネイティブ対応（日本語含む）＋ AI 遅延翻訳・次プロンプト提案を内蔵** |
-| **ロック画面承認 ＆ Dynamic Island** | 要約伏字の通常通知のみ；Dynamic Island・ライブアクティビティ・ウィジェット非対応 | なし（画面ビューアを開く必要あり） | 限定的・Dynamic Island 非対応が多い | **純正 APNs ロック画面ワンタップ承認、Dynamic Island リアルタイム進捗、ライブアクティビティ、CarPlay ＆ 独立 watchOS（`v1.3.9 Beta`）** |
+| **ロック画面承認 ＆ Dynamic Island** | 要約伏字の通常通知のみ；Dynamic Island・ライブアクティビティ・ウィジェット非対応 | なし（画面ビューアを開く必要あり） | 限定的・Dynamic Island 非対応が多い | **純正 APNs ロック画面ワンタップ承認、Dynamic Island リアルタイム進捗、ライブアクティビティ、CarPlay ＆ 独立 watchOS（`v1.3.9`）** |
 | **5h / 週間クォータ・キャッシュ・複数アカウント** | 5h/週間ウィジェット・トークンヒートマップ・アカウント切替なし | デスクトップ画面のみ | Antigravity 実クォータ同期が欠けがち | **全 5 プール 5h/7d 計器、iOS/Android ホーム＆ロック画面ウィジェット、20 週ヒートマップ、コンテキスト内訳 ＆ 複数アカウント手動切替** |
 | **パワーユーザー向けワークベンチ** | PTY ターミナル、Git Commit/Push、Fork/ロールバック、双方向 Live Voice、`/btw`、動画・音声・ZIP 添付は非対応 | フルデスクトップ GUI（スマホではピンチ操作） | ハーネス・MCP・スキルを置換またはラップ | **PTY ターミナル、Git Commit & Push、ロールバック/Fork、全二重音声通話、`/btw` ドロワー、Automations、200MB 動画/ZIP ＆ `/swarm` Hive** |
-| **アーキテクチャ・クラウド vs ローカル・プライバシー** | クローズドソースの Google クラウド中継＆WebRTC；PC オフで動くクラウド Remote Agents が強み（Workspace は既定オフ） | グラフィックセッション維持と中継サーバー依存 | 外部ベンダー API・バックエンド依存 | **ローカル優先 ConnectRPC（macOS/Linux/NAS/Windows）＋OAuth トークン非露出のゼロ知識 E2EE（`mgy-e2ee-v1`）；PC 切替時もスマホ再ログイン不要・LAN/Tailscale/IPv6/自前 `mgy-relay` Docker（`v1.3.9 Beta`）＆ Hub** |
+| **アーキテクチャ・クラウド vs ローカル・プライバシー** | クローズドソースの Google クラウド中継＆WebRTC；PC オフで動くクラウド Remote Agents が強み（Workspace は既定オフ） | グラフィックセッション維持と中継サーバー依存 | 外部ベンダー API・バックエンド依存 | **ローカル優先 ConnectRPC（macOS/Linux/NAS/Windows）＋OAuth トークン非露出のゼロ知識 E2EE（`mgy-e2ee-v1`）；PC 切替時もスマホ再ログイン不要・LAN/Tailscale/IPv6/自前 `mgy-relay` Docker（`v1.3.9`）＆ Hub** |
 | **ライセンス・料金・オフライン試用** | 無料（Google アカウント要）；クローズドソース | 無料 / 有料 | 無料 / サブスクリプション | **100% 無料・MIT オープンソース・テレメトリゼロ・ペアリング不要の 5 秒オフラインデモ内蔵** |
 
 ## ❓ よくある質問（FAQ）
