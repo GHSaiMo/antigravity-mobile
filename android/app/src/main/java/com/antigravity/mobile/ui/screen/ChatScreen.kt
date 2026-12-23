@@ -2138,6 +2138,7 @@ fun ChatScreen(
         com.antigravity.mobile.ui.components.LocalMarkdownBodyScale provides com.antigravity.mobile.data.service.PreferencesManager.bodyScaleFactor(fontSizeScaleSetting),
         com.antigravity.mobile.ui.components.LocalMarkdownCodeScale provides com.antigravity.mobile.data.service.PreferencesManager.codeScaleFactor(fontSizeScaleSetting),
         com.antigravity.mobile.ui.components.LocalCurrentCascadeId provides uiState.cascadeId,
+        com.antigravity.mobile.ui.components.LocalRootBrowserCascadeId provides (uiState.parentConversationId?.takeIf { it.isNotBlank() } ?: uiState.cascadeId),
         com.antigravity.mobile.ui.components.LocalAddQuoteFromEmbed provides { snippet ->
             viewModel.addQuote(snippet)
         },

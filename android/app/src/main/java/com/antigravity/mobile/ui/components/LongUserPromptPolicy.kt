@@ -1,6 +1,6 @@
 package com.antigravity.mobile.ui.components
 
-import java.util.Locale
+import com.antigravity.mobile.ui.util.L10n
 
 data class LongUserPromptMeta(
     val shouldCollapse: Boolean,
@@ -64,7 +64,7 @@ object LongUserPromptPolicy {
             charCount >= MIN_CHARS_TO_COLLAPSE
 
         val formattedCharCount = if (charCount >= 1000) {
-            String.format(Locale.US, "%.1fk", charCount / 1000.0)
+            "${L10n.formatDecimal(charCount / 1000.0, 1)}k"
         } else {
             charCount.toString()
         }

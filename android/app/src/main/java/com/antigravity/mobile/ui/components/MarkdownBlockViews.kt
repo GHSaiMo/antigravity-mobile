@@ -82,6 +82,7 @@ internal val LocalShareExport = compositionLocalOf { false }
 internal val LocalMarkdownBodyScale = compositionLocalOf { 1.0f }
 internal val LocalMarkdownCodeScale = compositionLocalOf { 1.0f }
 internal val LocalCurrentCascadeId = compositionLocalOf<String?> { null }
+internal val LocalRootBrowserCascadeId = compositionLocalOf<String?> { null }
 internal val LocalAddQuoteFromEmbed = compositionLocalOf<((String) -> Unit)?> { null }
 internal val LocalKnowledgeModeEnabled = compositionLocalOf { false }
 internal val LocalMarkdownSelectable = compositionLocalOf { true }
@@ -1355,6 +1356,7 @@ internal fun PluginCardBlockView(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val cascadeId = LocalCurrentCascadeId.current
+    val rootBrowserCascadeId = LocalRootBrowserCascadeId.current ?: cascadeId
     val haptic = com.antigravity.mobile.ui.util.rememberHaptic()
 
     var isInstalling by remember { mutableStateOf(false) }
@@ -1604,6 +1606,7 @@ internal fun PluginCardBlockView(
             title = oauthDialogTitle,
             startResponse = startResp,
             mcpServerName = oauthDialogMcpServer,
+            cascadeId = rootBrowserCascadeId,
             onDismiss = {
                 oauthDialogResponse = null
                 oauthDialogMcpServer = null

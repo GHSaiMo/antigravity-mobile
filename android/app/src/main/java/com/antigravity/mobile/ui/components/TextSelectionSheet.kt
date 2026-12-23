@@ -387,7 +387,7 @@ fun TextSelectionSheet(
 
                     if (onQuote != null) {
                         BigBangActionButton(
-                            label = "引用".loc,
+                            label = "引用回复".loc,
                             icon = Icons.Default.FormatQuote,
                             enabled = hasSelection,
                             style = BigBangActionStyle.PRIMARY,

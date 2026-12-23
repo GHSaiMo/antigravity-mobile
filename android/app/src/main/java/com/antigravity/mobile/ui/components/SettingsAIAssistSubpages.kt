@@ -341,7 +341,7 @@ internal fun AIAssistSubpageContent(
             },
             footer = when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Registers a local Antigravity PreInvocation hook in ~/.gemini/config/hooks.json. After /compact or auto-compaction, injects recent user turns and modified files once on the next turn."
-                L10n.AppLang.JA -> "ローカルの ~/.gemini/config/hooks.json に PreInvocation フックを登録します。圧縮後の次ターンで直近の会話と変更ファイル要点を1回だけ自動再注入します。"
+                L10n.AppLang.JA -> "ローカルの ~/.gemini/config/hooks.json に PreInvocation フックを登録します。圧縮後の次ターンで直近の会話と変更ファイル要点を1回だけ自動復元します。"
                 L10n.AppLang.TR -> "~/.gemini/config/hooks.json içinde yerel bir Antigravity PreInvocation kancası kaydeder. /compact veya otomatik sıkıştırma sonrasında, sonraki turda son kullanıcı mesajlarını ve değişen dosyaları bir kez geri yükler."
                 L10n.AppLang.VI -> "Đăng ký hook PreInvocation cục bộ trong ~/.gemini/config/hooks.json. Sau /compact hoặc tự động nén, tự chèn lại các lượt gần nhất và tệp đã sửa một lần ở lượt kế tiếp."
                 L10n.AppLang.KO -> "로컬 ~/.gemini/config/hooks.json에 Antigravity PreInvocation 훅을 등록해요. /compact 또는 자동 압축 후 다음 턴에 최근 요청과 수정된 파일을 1회 자동 재주입해요."
@@ -372,12 +372,14 @@ internal fun AIAssistSubpageContent(
                 val acSummary = run {
                     val mode = prefs.normalizedAutoCompactMode
                     if (mode == "off") {
-                        "关闭".loc
+                        "已关闭".loc
                     } else {
                         val modeLabel = if (mode == "notify") "仅推送提醒".loc else "自动压缩".loc
-                        val pct = prefs.effectiveAutoCompactThresholdPercent
+                        val pctStr = L10n.formatPercent(prefs.effectiveAutoCompactThresholdPercent.toDouble())
                         val tok = prefs.effectiveAutoCompactThresholdTokens
-                        if (tok > 0L) "$modeLabel · $pct% / ${tok / 1000L}K" else "$modeLabel · $pct%"
+                        val threshold = if (tok > 0L) "$pctStr / ${tok / 1000L}K" else pctStr
+                        val formattedThreshold = if (L10n.isRtl) "\u2066$threshold\u2069" else threshold
+                        "$modeLabel · $formattedThreshold"
                     }
                 }
                 Row(
@@ -405,6 +407,7 @@ internal fun AIAssistSubpageContent(
                         )
                     }
                     Row(
+                        modifier = Modifier.widthIn(max = 156.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
@@ -413,7 +416,8 @@ internal fun AIAssistSubpageContent(
                             color = colors.textSecondary,
                             fontSize = 13.sp,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -1918,7 +1922,7 @@ private fun AutoCompactSettingsDialog(
                 Text(text = "运行模式".loc, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 AutoCompactChipRow(
                     options = listOf(
-                        "off" to "关闭".loc,
+                        "off" to "已关闭".loc,
                         "notify" to "仅推送提醒".loc,
                         "auto" to "自动压缩".loc
                     ),
@@ -1994,6 +1998,7 @@ private fun AutoCompactSettingsDialog(
                                 "150000" to "150K",
                                 "200000" to "200K",
                                 "300000" to "300K",
+                                "350000" to "350K",
                                 "400000" to "400K",
                                 "500000" to "500K"
                             ),

@@ -1,5 +1,6 @@
 package com.antigravity.mobile.data.model
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -7,11 +8,13 @@ import kotlinx.serialization.descriptors.PrimitiveKind
 import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.descriptors.buildClassSerialDescriptor
+import kotlinx.serialization.descriptors.nullable
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonEncoder
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -65,14 +68,20 @@ data class BrowserViewerTab(
  * Proto3 JSON encodes 64-bit integers (`int64`) as JSON strings, while mock/legacy
  * gateways may emit JSON numbers. Accept both seamlessly without crashing decoding.
  */
+@OptIn(ExperimentalSerializationApi::class)
 object FlexibleLongSerializer : KSerializer<Long?> {
     override val descriptor: SerialDescriptor =
-        PrimitiveSerialDescriptor("FlexibleLong", PrimitiveKind.STRING)
+        PrimitiveSerialDescriptor("FlexibleLong", PrimitiveKind.STRING).nullable
 
     override fun deserialize(decoder: Decoder): Long? {
         val jsonDecoder = decoder as? JsonDecoder
-            ?: return runCatching { decoder.decodeLong() }.getOrNull()
+            ?: return if (decoder.decodeNotNullMark()) {
+                runCatching { decoder.decodeLong() }.getOrNull()
+            } else {
+                decoder.decodeNull()
+            }
         val elem = jsonDecoder.decodeJsonElement() as? JsonPrimitive ?: return null
+        if (elem is JsonNull) return null
         elem.longOrNull?.let { return it }
         return elem.contentOrNull?.trim()?.toLongOrNull()
     }
@@ -81,7 +90,7 @@ object FlexibleLongSerializer : KSerializer<Long?> {
         if (value != null) {
             encoder.encodeLong(value)
         } else {
-            encoder.encodeString("")
+            encoder.encodeNull()
         }
     }
 }

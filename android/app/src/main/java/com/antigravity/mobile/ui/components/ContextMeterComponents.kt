@@ -1468,7 +1468,9 @@ private fun formatPromptCacheWarmLabel(state: PromptCacheWarmState): String {
         val mins = (sec / 60).coerceAtLeast(1)
         val h = mins / 60
         val rem = mins % 60
-        val base = if (mins < 60) "${mins}m" else if (rem == 0) "${h}h" else "${h}h ${rem}m"
+        if (mins < 60) return "$mins 分钟前".loc
+        if (rem == 0) return "$h 小时前".loc
+        val base = L10n.localizeResetFriendly("${h}h ${rem}m")
         return when (L10n.currentLang) {
             L10n.AppLang.ZH_HANT -> "$base 前"
             L10n.AppLang.JA -> "${base}前"

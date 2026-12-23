@@ -32,9 +32,12 @@ internal object L10nPluralFormats {
         "正在运行的后台任务 (%d)" to "Running background task (%d)",
         "%d 个问题" to "%d question",
         "推送 %d 个未推送的提交" to "Push %d unpushed commit",
+        "%d 后台" to "%d bg",
         "%d 项卡住" to "%d stuck",
         "%1\$d 项等待 @%2\$s" to "%1\$d waiting on @%2\$s",
-        "%d 天" to "%d day"
+        "%d 天" to "%d day",
+        "%1\$d 行 · %2\$s 字" to "%1\$d line · %2\$s chars",
+        "%d 个活跃标签" to "%d active tab"
     )
 
     val ptBRSingularFormats: Map<String, String> = mapOf(
@@ -68,9 +71,12 @@ internal object L10nPluralFormats {
         "正在运行的后台任务 (%d)" to "Tarefa em segundo plano em execução (%d)",
         "%d 个问题" to "%d pergunta",
         "推送 %d 个未推送的提交" to "Enviar %d commit pendente",
+        "%d 后台" to "2º plano · %d",
         "%d 项卡住" to "%d travada",
         "%1\$d 项等待 @%2\$s" to "%1\$d aguardando @%2\$s",
-        "%d 天" to "%d dia"
+        "%d 天" to "%d dia",
+        "%1\$d 行 · %2\$s 字" to "%1\$d linha · %2\$s caracteres",
+        "%d 个活跃标签" to "%d aba ativa"
     )
 
     val ruOneFormats: Map<String, String> = mapOf(
@@ -104,9 +110,12 @@ internal object L10nPluralFormats {
         "正在运行的后台任务 (%d)" to "Фоновая задача (%d)",
         "%d 个问题" to "%d вопрос",
         "推送 %d 个未推送的提交" to "Отправить %d коммит",
+        "%d 后台" to "%d в фоне",
         "%d 项卡住" to "%d застряла",
         "%1\$d 项等待 @%2\$s" to "%1\$d ждёт @%2\$s",
-        "%d 天" to "%d день"
+        "%d 天" to "%d день",
+        "%1\$d 行 · %2\$s 字" to "%1\$d строка · %2\$s симв.",
+        "%d 个活跃标签" to "%d активн. вкладка"
     )
 
     val ruFewFormats: Map<String, String> = mapOf(
@@ -140,9 +149,12 @@ internal object L10nPluralFormats {
         "正在运行的后台任务 (%d)" to "Фоновые задачи (%d)",
         "%d 个问题" to "%d вопроса",
         "推送 %d 个未推送的提交" to "Отправить %d коммита",
+        "%d 后台" to "%d в фоне",
         "%d 项卡住" to "%d застряли",
         "%1\$d 项等待 @%2\$s" to "%1\$d ждут @%2\$s",
-        "%d 天" to "%d дня"
+        "%d 天" to "%d дня",
+        "%1\$d 行 · %2\$s 字" to "%1\$d строки · %2\$s симв.",
+        "%d 个活跃标签" to "%d активн. вкладки"
     )
 
     val esSingularFormats: Map<String, String> = mapOf(
@@ -176,9 +188,12 @@ internal object L10nPluralFormats {
         "正在运行的后台任务 (%d)" to "Tarea en segundo plano (%d)",
         "%d 个问题" to "%d pregunta",
         "推送 %d 个未推送的提交" to "Hacer push de %d commit pendiente",
+        "%d 后台" to "2.º plano · %d",
         "%d 项卡住" to "%d atascada",
         "%1\$d 项等待 @%2\$s" to "%1\$d esperando a @%2\$s",
-        "%d 天" to "%d día"
+        "%d 天" to "%d día",
+        "%1\$d 行 · %2\$s 字" to "%1\$d línea · %2\$s caracteres",
+        "%d 个活跃标签" to "%d pestaña activa"
     )
 
     val deSingularFormats: Map<String, String> = mapOf(
@@ -215,7 +230,9 @@ internal object L10nPluralFormats {
         "%d 后台" to "%d Task",
         "%d 项卡住" to "%d blockiert",
         "%1\$d 项等待 @%2\$s" to "%1\$d wartet auf @%2\$s",
-        "%d 天" to "%d Tag"
+        "%d 天" to "%d Tag",
+        "%1\$d 行 · %2\$s 字" to "%1\$d Zeile · %2\$s Zeichen",
+        "%d 个活跃标签" to "%d aktiver Tab"
     )
 
     val frSingularFormats: Map<String, String> = mapOf(
@@ -252,7 +269,9 @@ internal object L10nPluralFormats {
         "%d 后台" to "%d tâche",
         "%d 项卡住" to "%d bloquée",
         "%1\$d 项等待 @%2\$s" to "%1\$d en attente de @%2\$s",
-        "%d 天" to "%d jour"
+        "%d 天" to "%d jour",
+        "%1\$d 行 · %2\$s 字" to "%1\$d ligne · %2\$s car.",
+        "%d 个活跃标签" to "%d onglet actif"
     )
 
     val itSingularFormats: Map<String, String> = mapOf(
@@ -289,7 +308,9 @@ internal object L10nPluralFormats {
         "%d 后台" to "%d in bg",
         "%d 项卡住" to "%d bloccato",
         "%1\$d 项等待 @%2\$s" to "%1\$d in attesa di @%2\$s",
-        "%d 天" to "%d giorno"
+        "%d 天" to "%d giorno",
+        "%1\$d 行 · %2\$s 字" to "%1\$d riga · %2\$s caratteri",
+        "%d 个活跃标签" to "%d scheda attiva"
     )
 
     val plOneFormats: Map<String, String> = mapOf(
@@ -326,7 +347,9 @@ internal object L10nPluralFormats {
         "%d 后台" to "%d w tle",
         "%d 项卡住" to "%d zablokowany",
         "%1\$d 项等待 @%2\$s" to "%1\$d czeka na @%2\$s",
-        "%d 天" to "%d dzień"
+        "%d 天" to "%d dzień",
+        "%1\$d 行 · %2\$s 字" to "%1\$d wiersz · %2\$s znaków",
+        "%d 个活跃标签" to "%d aktywna karta"
     )
 
     val plFewFormats: Map<String, String> = mapOf(
@@ -363,7 +386,9 @@ internal object L10nPluralFormats {
         "%d 后台" to "%d w tle",
         "%d 项卡住" to "%d zablokowane",
         "%1\$d 项等待 @%2\$s" to "%1\$d czekają na @%2\$s",
-        "%d 天" to "%d dni"
+        "%d 天" to "%d dni",
+        "%1\$d 行 · %2\$s 字" to "%1\$d wiersze · %2\$s znaków",
+        "%d 个活跃标签" to "%d aktywne karty"
     )
 
     val arZeroFormats: Map<String, String> = mapOf(
@@ -400,7 +425,9 @@ internal object L10nPluralFormats {
         "%d 后台" to "0 في الخلفية",
         "%d 项卡住" to "0 متوقفة",
         "%1\$d 项等待 @%2\$s" to "0 بانتظار @%2\$s",
-        "%d 天" to "0 أيام"
+        "%d 天" to "0 أيام",
+        "%1\$d 行 · %2\$s 字" to "0 أسطر · %2\$s حرف",
+        "%d 个活跃标签" to "0 علامات تبويب نشطة"
     )
 
     val arOneFormats: Map<String, String> = mapOf(
@@ -437,7 +464,9 @@ internal object L10nPluralFormats {
         "%d 后台" to "%d في الخلفية",
         "%d 项卡住" to "عنصر واحد متوقف",
         "%1\$d 项等待 @%2\$s" to "عنصر واحد بانتظار @%2\$s",
-        "%d 天" to "يوم واحد"
+        "%d 天" to "يوم واحد",
+        "%1\$d 行 · %2\$s 字" to "سطر واحد · %2\$s حرف",
+        "%d 个活跃标签" to "علامة تبويب نشطة واحدة"
     )
 
     val arTwoFormats: Map<String, String> = mapOf(
@@ -474,7 +503,9 @@ internal object L10nPluralFormats {
         "%d 后台" to "%d في الخلفية",
         "%d 项卡住" to "عنصران متوقفان",
         "%1\$d 项等待 @%2\$s" to "عنصران بانتظار @%2\$s",
-        "%d 天" to "يومان"
+        "%d 天" to "يومان",
+        "%1\$d 行 · %2\$s 字" to "سطران · %2\$s حرف",
+        "%d 个活跃标签" to "علامتا تبويب نشطتان"
     )
 
     val arFewFormats: Map<String, String> = mapOf(
@@ -511,7 +542,9 @@ internal object L10nPluralFormats {
         "%d 后台" to "%d في الخلفية",
         "%d 项卡住" to "%d عناصر متوقفة",
         "%1\$d 项等待 @%2\$s" to "%1\$d عناصر بانتظار @%2\$s",
-        "%d 天" to "%d أيام"
+        "%d 天" to "%d أيام",
+        "%1\$d 行 · %2\$s 字" to "%1\$d أسطر · %2\$s حرف",
+        "%d 个活跃标签" to "%d علامات تبويب نشطة"
     )
 
     val arManyFormats: Map<String, String> = mapOf(
@@ -548,7 +581,9 @@ internal object L10nPluralFormats {
         "%d 后台" to "%d في الخلفية",
         "%d 项卡住" to "%d عنصراً متوقفاً",
         "%1\$d 项等待 @%2\$s" to "%1\$d عنصراً بانتظار @%2\$s",
-        "%d 天" to "%d يومًا"
+        "%d 天" to "%d يومًا",
+        "%1\$d 行 · %2\$s 字" to "%1\$d سطراً · %2\$s حرف",
+        "%d 个活跃标签" to "%d علامة تبويب نشطة"
     )
 
     val arOtherFormats: Map<String, String> = mapOf(
@@ -585,7 +620,9 @@ internal object L10nPluralFormats {
         "%d 后台" to "%d في الخلفية",
         "%d 项卡住" to "%d عنصر متوقف",
         "%1\$d 项等待 @%2\$s" to "%1\$d عنصر بانتظار @%2\$s",
-        "%d 天" to "%d يوم"
+        "%d 天" to "%d يوم",
+        "%1\$d 行 · %2\$s 字" to "%1\$d سطر · %2\$s حرف",
+        "%d 个活跃标签" to "%d علامة تبويب نشطة"
     )
 
     val ukOneFormats: Map<String, String> = mapOf(
@@ -622,7 +659,9 @@ internal object L10nPluralFormats {
         "%d 后台" to "%d у фоні",
         "%d 项卡住" to "%d зависло",
         "%1\$d 项等待 @%2\$s" to "%1\$d чекає на @%2\$s",
-        "%d 天" to "%d день"
+        "%d 天" to "%d день",
+        "%1\$d 行 · %2\$s 字" to "%1\$d рядок · %2\$s симв.",
+        "%d 个活跃标签" to "%d активна вкладка"
     )
 
     val ukFewFormats: Map<String, String> = mapOf(
@@ -659,7 +698,9 @@ internal object L10nPluralFormats {
         "%d 后台" to "%d у фоні",
         "%d 项卡住" to "%d зависли",
         "%1\$d 项等待 @%2\$s" to "%1\$d чекають на @%2\$s",
-        "%d 天" to "%d дні"
+        "%d 天" to "%d дні",
+        "%1\$d 行 · %2\$s 字" to "%1\$d рядки · %2\$s симв.",
+        "%d 个活跃标签" to "%d активні вкладки"
     )
 
     val heOneFormats: Map<String, String> = mapOf(
@@ -696,13 +737,17 @@ internal object L10nPluralFormats {
         "%d 后台" to "%d ברקע",
         "%d 项卡住" to "פריט אחד תקוע",
         "%1\$d 项等待 @%2\$s" to "פריט אחד ממתין ל-@%2\$s",
-        "%d 天" to "יום 1"
+        "%d 天" to "יום 1",
+        "%1\$d 行 · %2\$s 字" to "שורה אחת · %2\$s תווים",
+        "%d 个活跃标签" to "לשונית פעילה אחת"
     )
 
     val heTwoFormats: Map<String, String> = mapOf(
         "执行遇到错误 (已重试 %d 次)" to "שגיאת ביצוע (נוסה שוב פעמיים)",
         "每 %d 小时" to "כל שעתיים",
-        "%d 天" to "יומיים"
+        "%d 天" to "יומיים",
+        "%1\$d 行 · %2\$s 字" to "שתי שורות · %2\$s תווים",
+        "%d 个活跃标签" to "שתי לשוניות פעילות"
     )
 
 }

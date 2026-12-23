@@ -88,6 +88,7 @@ fun McpSkillsSheet(
     onDismiss: () -> Unit,
     initialTab: McpSkillsTab = McpSkillsTab.MCP,
     currentConversationId: String? = null,
+    rootConversationId: String? = null,
     hasActiveSwarm: Boolean = false,
     onSelectConversation: ((cascadeId: String, title: String) -> Unit)? = null,
     onTasksChanged: ((List<GlobalBackgroundTaskItem>) -> Unit)? = null,
@@ -283,7 +284,8 @@ fun McpSkillsSheet(
                 val pluginsDeferred = async { apiClient.fetchPluginsCatalog() }
                 val automationsDeferred = async { apiClient.fetchAutomationsData() }
                 val memoriesDeferred = async { apiClient.fetchMemories() }
-                val browserTabsDeferred = async { apiClient.fetchBrowserTabs(cascadeId = currentConversationId) }
+                val browserCascadeId = rootConversationId?.takeIf { it.isNotBlank() } ?: currentConversationId
+                val browserTabsDeferred = async { apiClient.fetchBrowserTabs(cascadeId = browserCascadeId) }
 
                 var latestTasks = backgroundTasks
                 tasksDeferred.await().onSuccess {
@@ -455,6 +457,7 @@ fun McpSkillsSheet(
         prefs = prefs,
         apiClient = apiClient,
         currentConversationId = currentConversationId,
+        rootConversationId = rootConversationId,
         hasActiveSwarm = hasActiveSwarm,
         confirmBeforeStop = confirmBeforeStop,
         onDismiss = onDismiss,
@@ -469,7 +472,8 @@ fun McpSkillsSheet(
                 try {
                     val extras = DevPreviewUrlHelper.extractPorts(backgroundTasks.map { "${it.commandLine} ${it.toolSummary.orEmpty()}" })
                     val portsDef = async { apiClient.fetchDevPreviewPorts(extraPorts = extras, refresh = true) }
-                    val tabsDef = async { apiClient.fetchBrowserTabs(cascadeId = currentConversationId) }
+                    val browserCascadeId = rootConversationId?.takeIf { it.isNotBlank() } ?: currentConversationId
+                    val tabsDef = async { apiClient.fetchBrowserTabs(cascadeId = browserCascadeId) }
                     portsDef.await().onSuccess { devPreviewPorts = it.ports }
                     tabsDef.await().onSuccess { hostBrowserTabCount = it.tabs.size }
                 } finally {
@@ -766,7 +770,7 @@ fun McpSkillsSheet(
     }
     if (showHostBrowserDialog) {
         BrowserViewerDialog(
-            cascadeId = currentConversationId,
+            cascadeId = rootConversationId?.takeIf { it.isNotBlank() } ?: currentConversationId,
             onDismiss = { showHostBrowserDialog = false }
         )
     }

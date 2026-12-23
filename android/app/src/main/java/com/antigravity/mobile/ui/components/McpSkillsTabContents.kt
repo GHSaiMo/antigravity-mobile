@@ -77,6 +77,7 @@ internal class McpSkillsSheetHost(
     val prefs: PreferencesManager,
     val apiClient: ApiClient,
     val currentConversationId: String?,
+    val rootConversationId: String? = null,
     val hasActiveSwarm: Boolean,
     val confirmBeforeStop: Boolean,
     val onDismiss: () -> Unit,
@@ -1381,7 +1382,7 @@ internal fun BoxScope.McpSkillsTasksTabContent(host: McpSkillsSheetHost) = with(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "本地预览与宿主机浏览器".loc,
+                                text = "本地预览与内置浏览器".loc,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.textMuted,
@@ -1603,14 +1604,17 @@ internal fun BoxScope.McpSkillsTasksTabContent(host: McpSkillsSheetHost) = with(
                                             fontSize = 13.5.sp,
                                             fontWeight = FontWeight.Medium,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
                                         )
                                         if (hostBrowserTabCount > 0) {
                                             Text(
-                                                text = "$hostBrowserTabCount " + "个活跃标签".loc,
+                                                text = "%d 个活跃标签".loc(hostBrowserTabCount),
                                                 color = Color(0xFF14B8A6),
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                softWrap = false,
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(99.dp))
                                                     .background(Color(0xFF14B8A6).copy(alpha = 0.14f))
@@ -1622,7 +1626,8 @@ internal fun BoxScope.McpSkillsTasksTabContent(host: McpSkillsSheetHost) = with(
                                         text = "接管当前对话中 Agent 打开的内置浏览器".loc,
                                         color = colors.textSecondary,
                                         fontSize = 11.5.sp,
-                                        maxLines = 1,
+                                        lineHeight = 15.sp,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -1630,7 +1635,9 @@ internal fun BoxScope.McpSkillsTasksTabContent(host: McpSkillsSheetHost) = with(
                                     text = "接管".loc,
                                     color = colors.textSecondary,
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.NavigateNext,
@@ -2202,7 +2209,7 @@ internal fun McpSkillsSheetHost.McpSkillsSheetDialogs() {
             title = oauthDialogTitle,
             startResponse = startResp,
             mcpServerName = oauthDialogMcpServer,
-            cascadeId = currentConversationId,
+            cascadeId = rootConversationId?.takeIf { it.isNotBlank() } ?: currentConversationId,
             onDismiss = {
                 oauthDialogResponse = null
                 oauthDialogMcpServer = null

@@ -546,6 +546,7 @@ private fun UserBubbleStylePickerRow(
         Box {
             Row(
                 modifier = Modifier
+                    .widthIn(max = 156.dp)
                     .clip(RoundedCornerShape(9.dp))
                     .background(colors.surfaceVariant.copy(alpha = if (isDark) 0.72f else 0.85f))
                     .clickable { expanded = true }
@@ -565,7 +566,8 @@ private fun UserBubbleStylePickerRow(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 Icon(
                     imageVector = Icons.Default.UnfoldMore,

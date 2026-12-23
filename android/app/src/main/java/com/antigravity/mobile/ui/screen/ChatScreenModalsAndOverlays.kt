@@ -342,12 +342,15 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
         }
     }
 
+    val rootBrowserCascadeId = uiState.parentConversationId?.takeIf { it.isNotBlank() } ?: uiState.cascadeId
+
     // MCP 工具与技能看板 / 全局后台任务中心
     if (showMcpSkillsSheet) {
         val hasAnyBgTasks = uiState.runningTasks.isNotEmpty() || uiState.globalBackgroundTasks.isNotEmpty()
         McpSkillsSheet(
             initialTab = mcpSkillsInitialTabOverride ?: if (hasAnyBgTasks) McpSkillsTab.TASKS else McpSkillsTab.MCP,
             currentConversationId = uiState.cascadeId,
+            rootConversationId = rootBrowserCascadeId,
             hasActiveSwarm = uiState.swarmBrief?.active == true,
             onSelectConversation = { targetId, targetTitle ->
                 openSubagent(
@@ -775,8 +778,6 @@ internal fun BoxScope.ChatScreenModalsAndOverlays(host: ChatScreenUiHost) {
             onTemplatesChanged = { workflowTemplates = it }
         )
     }
-
-    val rootBrowserCascadeId = uiState.parentConversationId?.takeIf { it.isNotBlank() } ?: uiState.cascadeId
 
     // 工作流子智能体原位详情半屏抽屉 (SubagentDetailBottomSheet)
     selectedWorkflowSubagent?.let { sa ->

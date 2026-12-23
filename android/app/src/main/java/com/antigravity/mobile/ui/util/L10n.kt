@@ -249,12 +249,12 @@ object L10n {
     private fun normalizePref(pref: String): String {
         val clean = pref.trim().replace('_', '-').lowercase(Locale.ROOT)
         return when {
-            clean in setOf("en", "en-us", "en-gb") -> "en"
-            clean in setOf("ja", "ja-jp") -> "ja"
-            clean in setOf("tr", "tr-tr", "tr-cy") -> "tr"
-            clean in setOf("vi", "vi-vn", "vn") -> "vi"
-            clean in setOf("ko", "ko-kr", "kr") -> "ko"
-            clean in setOf("pt", "pt-br", "pt-pt") -> "pt-BR"
+            clean == "en" || clean.startsWith("en-") -> "en"
+            clean == "ja" || clean.startsWith("ja-") -> "ja"
+            clean == "tr" || clean.startsWith("tr-") -> "tr"
+            clean == "vi" || clean.startsWith("vi-") || clean == "vn" -> "vi"
+            clean == "ko" || clean.startsWith("ko-") || clean == "kr" -> "ko"
+            clean == "pt" || clean.startsWith("pt-") -> "pt-BR"
             clean == "ru" || clean.startsWith("ru-") -> "ru"
             clean == "es" || clean.startsWith("es-") -> "es"
             clean == "de" || clean.startsWith("de-") -> "de"
@@ -267,8 +267,10 @@ object L10n {
             clean == "uk" || clean.startsWith("uk-") || clean == "ukr" || clean == "ukrainian" || clean == "українська" -> "uk"
             clean == "he" || clean.startsWith("he-") || clean == "iw" || clean.startsWith("iw-") || clean == "heb" || clean == "hebrew" || clean == "עברית" -> "he"
             clean == "ms" || clean.startsWith("ms-") || clean == "msa" || clean == "may" || clean == "zsm" || clean == "malay" || clean == "bahasa melayu" -> "ms"
-            clean in setOf("zh-hant", "zh-tw", "zh-hk", "zh-mo", "hant", "traditional") -> "zh-Hant"
-            clean in setOf("zh", "zh-hans", "zh-cn", "zh-sg") -> "zh"
+            clean in setOf("zh-hant", "zh-tw", "zh-hk", "zh-mo", "hant", "traditional") ||
+                clean.startsWith("zh-hant-") || clean.startsWith("zh-tw-") ||
+                clean.startsWith("zh-hk-") || clean.startsWith("zh-mo-") -> "zh-Hant"
+            clean == "zh" || clean.startsWith("zh-") -> "zh"
             else -> "system"
         }
     }

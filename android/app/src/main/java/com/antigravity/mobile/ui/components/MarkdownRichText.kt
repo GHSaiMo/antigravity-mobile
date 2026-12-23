@@ -1129,8 +1129,10 @@ internal fun buildRichTextRenderData(
                         val isScript = !isExternalWeb && (FileIconResolver.isBlockedExecutableFile(linkUrl) || FileIconResolver.isBlockedExecutableFile(cleanTitle))
 
                         // 1. Resolve SVG Icon (1:1 with iOS resolveIcon); skip local file icons on external web URLs
-                        val linkAnnotationStart = length
                         val iconName = if (isExternalWeb) null else (FileIconResolver.resolveIcon(cleanTitle) ?: FileIconResolver.resolveIcon(linkUrl))
+                        val isolateRtlFileChip = com.antigravity.mobile.ui.util.L10n.isRtl && iconName != null
+                        if (isolateRtlFileChip) append("\u2066")
+                        val linkAnnotationStart = length
                         if (iconName != null) {
                             val inlineId = "icon_${iconName}_${iconIndex++}"
                             val iconSp = (baseFontSize.value * 0.9f).sp
@@ -1192,6 +1194,7 @@ internal fun buildRichTextRenderData(
                                 end = length
                             )
                         }
+                        if (isolateRtlFileChip) append("\u2069")
                     }
 
                     inlineCode != null -> {
@@ -2379,7 +2382,8 @@ internal fun replaceHtmlBreaks(text: String): String {
             out = HTML_SUB_REGEX.replace(out) { m ->
                 MathSymbolProcessor.cleanMathExpression("_{${m.groupValues[1]}}")
             }
-            out = HTML_SUMMARY_REGEX.replace(out, "**▸ $1**\n")
+            val summaryTri = if (com.antigravity.mobile.ui.util.L10n.isRtl) "◂" else "▸"
+            out = HTML_SUMMARY_REGEX.replace(out, "**$summaryTri $1**\n")
             out = HTML_ORPHAN_SUMMARY_TAG_REGEX.replace(out, "")
             out = HTML_DETAILS_TAG_REGEX.replace(out, "")
         }

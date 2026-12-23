@@ -1443,8 +1443,14 @@ internal fun NotificationAlertsSubpageContent(
                 val parts = currentClock.split(":")
                 val h = parts.getOrNull(0)?.toIntOrNull()?.coerceIn(0, 23) ?: fallbackH
                 val m = parts.getOrNull(1)?.toIntOrNull()?.coerceIn(0, 59) ?: fallbackM
+                val pickerTheme = if (colors.isDark) {
+                    android.R.style.Theme_DeviceDefault_Dialog_Alert
+                } else {
+                    android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
+                }
                 android.app.TimePickerDialog(
                     context,
+                    pickerTheme,
                     { _, pickedH, pickedM ->
                         val formatted = String.format(java.util.Locale.US, "%02d:%02d", pickedH, pickedM)
                         onPicked(formatted)
@@ -1508,7 +1514,7 @@ internal fun NotificationAlertsSubpageContent(
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = qhStart,
+                                text = if (L10n.isRtl) "\u2066$qhStart\u2069" else qhStart,
                                 color = colors.accentBlue,
                                 fontSize = 14.5.sp,
                                 fontWeight = FontWeight.Medium
@@ -1539,7 +1545,7 @@ internal fun NotificationAlertsSubpageContent(
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = qhEnd,
+                                text = if (L10n.isRtl) "\u2066$qhEnd\u2069" else qhEnd,
                                 color = colors.accentBlue,
                                 fontSize = 14.5.sp,
                                 fontWeight = FontWeight.Medium
@@ -1567,10 +1573,13 @@ internal fun NotificationAlertsSubpageContent(
                                     color = colors.textPrimary,
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.weight(1f, fill = false)
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Row(
+                                    modifier = Modifier.widthIn(max = 175.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -1579,7 +1588,10 @@ internal fun NotificationAlertsSubpageContent(
                                         color = colors.accentBlue,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Medium,
-                                        softWrap = false
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.End,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
                                     Icon(
                                         imageVector = Icons.Default.UnfoldMore,

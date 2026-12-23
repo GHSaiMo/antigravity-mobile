@@ -284,7 +284,7 @@ fun ExternalLinkActionSheet(
                             icon = Icons.AutoMirrored.Rounded.OpenInNew,
                             iconTint = Color(0xFF14B8A6),
                             iconBg = Color(0xFF14B8A6).copy(alpha = 0.14f),
-                            title = "在宿主机浏览器中接管查看".loc,
+                            title = "在内置浏览器中接管查看".loc,
                             titleColor = colors.textPrimary,
                             titleWeight = FontWeight.Medium,
                             onClick = {

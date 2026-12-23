@@ -21,14 +21,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -79,6 +82,7 @@ import com.antigravity.mobile.data.model.CIJobItem
 import com.antigravity.mobile.data.model.CIRunItem
 import com.antigravity.mobile.data.model.CIStepItem
 import com.antigravity.mobile.ui.theme.AntigravityTheme
+import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -119,7 +123,16 @@ private fun formatStepShortDuration(step: CIStepItem): String? {
     val e = parseIsoMillis(step.completedAt) ?: return null
     if (e < s) return null
     val sec = max(0, ((e - s) / 1000.0).roundToInt())
-    return if (sec < 60) "${sec}s" else "${sec / 60}m ${sec % 60}s"
+    if (sec < 60) {
+        return "{n} 秒".loc.replace("{n}", sec.toString())
+    }
+    val mins = sec / 60
+    val remS = sec % 60
+    return if (remS > 0) {
+        "{m} 分 {s} 秒".loc.replace("{m}", mins.toString()).replace("{s}", remS.toString())
+    } else {
+        "{m} 分".loc.replace("{m}", mins.toString())
+    }
 }
 
 private fun openExternalSafeUrl(context: android.content.Context, rawUrl: String) {
@@ -335,11 +348,14 @@ fun CIWorkflowCard(
                     }
                     Spacer(modifier = Modifier.height(2.dp))
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
+                        val repoSlug = "${run.owner}/${run.repo}"
+                        val branchText = run.headBranch
                         Text(
-                            text = "${run.owner}/${run.repo}",
+                            text = if (L10n.isRtl) "\u2066$repoSlug\u2069" else repoSlug,
                             fontSize = 13.sp,
                             color = colors.textSecondary,
                             maxLines = 1,
@@ -348,10 +364,12 @@ fun CIWorkflowCard(
                         )
                         Text(text = "·", fontSize = 13.sp, color = colors.textSecondary)
                         Text(
-                            text = run.headBranch,
+                            text = if (L10n.isRtl) "\u2066$branchText\u2069" else branchText,
                             fontSize = 13.sp,
                             color = colors.textSecondary,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         if (run.totalJobs > 1) {
                             Box(
@@ -360,11 +378,14 @@ fun CIWorkflowCard(
                                     .background(colors.textPrimary.copy(alpha = if (colors.isDark) 0.10f else 0.055f))
                                     .padding(horizontal = 6.dp, vertical = 1.5.dp)
                             ) {
+                                val jobsCount = "${run.completedJobs}/${run.totalJobs}"
                                 Text(
-                                    text = "${run.completedJobs}/${run.totalJobs}",
+                                    text = if (L10n.isRtl) "\u2066$jobsCount\u2069" else jobsCount,
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = colors.textSecondary
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -468,54 +489,102 @@ fun CIWorkflowCard(
                     .replace("{done}", activeJob.completedSteps.toString())
                     .replace("{total}", activeJob.totalSteps.toString())
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val leftSummary = buildAnnotatedString {
+                val stepSummaryText = if (elapsedStr != null) "$stepPrefix · $elapsedStr" else stepPrefix
+                val leftSummary = buildAnnotatedString {
+                    withStyle(SpanStyle(color = colors.textSecondary)) {
+                        append("${activeJob.name} · ")
+                    }
+                    withStyle(SpanStyle(color = statusColor, fontWeight = if (statusColor != colors.textSecondary) FontWeight.Medium else FontWeight.Normal)) {
+                        append(statusLabel)
+                    }
+                    val curStep = activeJob.currentStep?.trim().orEmpty()
+                    if (curStep.isNotEmpty()) {
                         withStyle(SpanStyle(color = colors.textSecondary)) {
-                            append("${activeJob.name} · ")
-                        }
-                        withStyle(SpanStyle(color = statusColor, fontWeight = if (statusColor != colors.textSecondary) FontWeight.Medium else FontWeight.Normal)) {
-                            append(statusLabel)
-                        }
-                        val curStep = activeJob.currentStep?.trim().orEmpty()
-                        if (curStep.isNotEmpty()) {
-                            withStyle(SpanStyle(color = colors.textSecondary)) {
-                                append(" · $curStep")
-                            }
+                            append(" · $curStep")
                         }
                     }
-                    Text(
-                        text = leftSummary,
-                        fontSize = 12.5.sp,
-                        lineHeight = 17.sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
+                }
 
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { isExpanded = !isExpanded }
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Text(
-                            text = if (elapsedStr != null) "$stepPrefix · $elapsedStr" else stepPrefix,
-                            fontSize = 12.sp,
-                            color = colors.textSecondary,
-                            maxLines = 1
-                        )
-                        Icon(
-                            imageVector = if (isExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                            contentDescription = null,
-                            tint = colors.textSecondary.copy(alpha = 0.8f),
-                            modifier = Modifier.size(16.dp)
-                        )
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val containerMaxWidth = maxWidth
+                    val stackSummary = containerMaxWidth < 330.dp || stepSummaryText.length > 26
+                    if (stackSummary) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = leftSummary,
+                                fontSize = 12.5.sp,
+                                lineHeight = 17.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.End)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { isExpanded = !isExpanded }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = stepSummaryText,
+                                    fontSize = 12.sp,
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Icon(
+                                    imageVector = if (isExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = colors.textSecondary.copy(alpha = 0.8f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = leftSummary,
+                                fontSize = 12.5.sp,
+                                lineHeight = 17.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .widthIn(max = containerMaxWidth * 0.52f)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { isExpanded = !isExpanded }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = stepSummaryText,
+                                    fontSize = 12.sp,
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Icon(
+                                    imageVector = if (isExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    tint = colors.textSecondary.copy(alpha = 0.8f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -645,16 +714,20 @@ fun CIWorkflowCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val spinInfinite = rememberInfiniteTransition(label = "ci_refresh_spin")
-                val spinAngle by spinInfinite.animateFloat(
-                    initialValue = 0f,
-                    targetValue = 360f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(650, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart
-                    ),
-                    label = "ci_refresh_angle"
-                )
+                val spinAngle = if (isRefreshing) {
+                    val spinInfinite = rememberInfiniteTransition(label = "ci_refresh_spin")
+                    spinInfinite.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 360f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(650, easing = LinearEasing),
+                            repeatMode = RepeatMode.Restart
+                        ),
+                        label = "ci_refresh_angle"
+                    ).value
+                } else {
+                    0f
+                }
                 Box(
                     modifier = Modifier
                         .size(36.dp)
@@ -678,12 +751,16 @@ fun CIWorkflowCard(
                         tint = colors.textPrimary.copy(alpha = 0.85f),
                         modifier = Modifier
                             .size(18.dp)
-                            .rotate(if (isRefreshing) spinAngle else 0f)
+                            .rotate(spinAngle)
                     )
                 }
 
-                Spacer(modifier = Modifier.weight(1f))
+                Spacer(modifier = Modifier.width(10.dp))
 
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
                 if (!run.isActive) {
                     val ctaBg = if (run.isFailed) {
                         Color(0xFFDC2626).copy(alpha = if (colors.isDark) 0.18f else 0.10f)
@@ -693,11 +770,11 @@ fun CIWorkflowCard(
                     val ctaFg = if (run.isFailed) Color(0xFFEF4444) else colors.textPrimary
                     Row(
                         modifier = Modifier
-                            .height(36.dp)
+                            .heightIn(min = 36.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .background(ctaBg)
                             .clickable { openExternalSafeUrl(context, run.url) }
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -711,7 +788,10 @@ fun CIWorkflowCard(
                             text = if (run.isFailed) "查看失败日志".loc else "查看详情".loc,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = ctaFg
+                            color = ctaFg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     }
                 } else {
@@ -728,7 +808,7 @@ fun CIWorkflowCard(
                     }
                     Row(
                         modifier = Modifier
-                            .height(36.dp)
+                            .heightIn(min = 36.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .background(bg)
                             .then(
@@ -738,7 +818,7 @@ fun CIWorkflowCard(
                             .clickable {
                                 scope.launch { onToggleWatch(!watching) }
                             }
-                            .padding(horizontal = 18.dp),
+                            .padding(horizontal = 18.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -752,9 +832,13 @@ fun CIWorkflowCard(
                             text = if (watching) "已开启通知".loc else "开启通知".loc,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = fg
+                            color = fg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                     }
+                }
                 }
             }
         }

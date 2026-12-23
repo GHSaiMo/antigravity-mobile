@@ -2510,7 +2510,7 @@ private fun UserBubbleQuotedTextCard(
     var expanded by remember(quote.content) { mutableStateOf(false) }
     val preview = quote.content.trim().ifEmpty { quote.content }
     val isLong = preview.length > 120 || preview.contains('\n')
-    val labelText = quote.displayLabel?.takeIf { it.isNotBlank() } ?: "引用".loc
+    val labelText = quote.displayLabel?.takeIf { it.isNotBlank() } ?: "引用回复".loc
 
     Row(
         modifier = Modifier

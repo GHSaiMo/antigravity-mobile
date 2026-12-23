@@ -91,8 +91,14 @@ fun DiscoveryTooltipBubble(
                     TooltipArrowEdge.BOTTOM -> (anchorBoundsInRoot.top.roundToInt() - popupContentSize.height - gapPx)
                         .coerceAtLeast(edgePaddingPx)
                 }
+                val physicalLeftOffset = targetCenterX - x
+                val logicalStartOffset = if (layoutDirection == LayoutDirection.Rtl) {
+                    popupContentSize.width - physicalLeftOffset
+                } else {
+                    physicalLeftOffset
+                }
                 val maxArrowCenter = (popupContentSize.width - minArrowInsetPx).coerceAtLeast(minArrowInsetPx)
-                arrowCenterOffsetPx = (targetCenterX - x).coerceIn(minArrowInsetPx, maxArrowCenter)
+                arrowCenterOffsetPx = logicalStartOffset.coerceIn(minArrowInsetPx, maxArrowCenter)
                 return IntOffset(x, y)
             }
         }

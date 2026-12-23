@@ -438,19 +438,20 @@ data class DevPreviewSelectedElement(
     fun formattedQuote(portLabel: String): String {
         val cleanPath = pagePath.ifBlank { "/" }
         val hostLine = if (cleanPath == "/") "localhost:$portLabel" else "localhost:$portLabel$cleanPath"
+        val headerTag = "[网页元素]".loc
         val lines = mutableListOf<String>()
         if (viewportWidth > 0 && viewportHeight > 0) {
-            lines.add("[网页元素] $hostLine (${viewportWidth}×${viewportHeight})")
+            lines.add("$headerTag $hostLine (${viewportWidth}×${viewportHeight})")
         } else {
-            lines.add("[网页元素] $hostLine")
+            lines.add("$headerTag $hostLine")
         }
         val sizePart = if (width > 0 || height > 0) " (${width}×${height})" else ""
-        lines.add("元素: $summary$sizePart")
-        if (component.isNotBlank()) lines.add("组件: $component")
-        if (selector.isNotBlank()) lines.add("选择器: $selector")
-        if (domPath.isNotBlank() && domPath != selector) lines.add("路径: $domPath")
-        if (text.isNotBlank()) lines.add("文本: $text")
-        if (styles.isNotBlank()) lines.add("样式: $styles")
+        lines.add("${"元素:".loc} $summary$sizePart")
+        if (component.isNotBlank()) lines.add("${"组件:".loc} $component")
+        if (selector.isNotBlank()) lines.add("${"选择器:".loc} $selector")
+        if (domPath.isNotBlank() && domPath != selector) lines.add("${"路径:".loc} $domPath")
+        if (text.isNotBlank()) lines.add("${"文本:".loc} $text")
+        if (styles.isNotBlank()) lines.add("${"样式:".loc} $styles")
         if (html.isNotBlank()) lines.add("HTML: $html")
         return lines.joinToString("\n")
     }
@@ -1452,49 +1453,59 @@ fun SidecarBrowserDialog(
                                     verticalArrangement = Arrangement.spacedBy(7.dp)
                                 ) {
                                     Row(
+                                        modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(7.dp)
-                                                .clip(CircleShape)
-                                                .background(colors.accentIndigo)
-                                        )
-                                        Text(
-                                            text = el.summary,
-                                            color = colors.textPrimary,
-                                            fontSize = 12.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontFamily = FontFamily.Monospace,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (el.width > 0 || el.height > 0) {
-                                            Text(
-                                                text = "${el.width}×${el.height}",
-                                                color = colors.textSecondary,
-                                                fontSize = 10.5.sp,
-                                                fontFamily = FontFamily.Monospace
+                                        Row(
+                                            modifier = Modifier.weight(1f),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(colors.accentIndigo)
                                             )
-                                        }
-                                        if (el.component.isNotBlank()) {
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = Color(0xFF14B8A6).copy(alpha = 0.14f)
-                                            ) {
+                                            Text(
+                                                text = el.summary,
+                                                color = colors.textPrimary,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontFamily = FontFamily.Monospace,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            if (el.width > 0 || el.height > 0) {
                                                 Text(
-                                                    text = el.component,
-                                                    color = Color(0xFF14B8A6),
+                                                    text = "${el.width}×${el.height}",
+                                                    color = colors.textSecondary,
                                                     fontSize = 10.5.sp,
                                                     fontFamily = FontFamily.Monospace,
                                                     maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                                    softWrap = false
                                                 )
                                             }
+                                            if (el.component.isNotBlank()) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = Color(0xFF14B8A6).copy(alpha = 0.14f),
+                                                    modifier = Modifier.widthIn(max = 120.dp)
+                                                ) {
+                                                    Text(
+                                                        text = el.component,
+                                                        color = Color(0xFF14B8A6),
+                                                        fontSize = 10.5.sp,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                                    )
+                                                }
+                                            }
                                         }
-                                        Spacer(modifier = Modifier.weight(1f))
                                         Icon(
                                             imageVector = Icons.Default.Close,
                                             contentDescription = "关闭".loc,
@@ -1612,7 +1623,8 @@ fun SidecarBrowserDialog(
                                         color = colors.textPrimary,
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
+                                        maxLines = 2,
+                                        lineHeight = 16.sp,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
@@ -1651,7 +1663,7 @@ fun SidecarBrowserDialog(
                             )
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = "插件面板加载失败".loc,
+                                text = if (launch.isDevPreview) "本地预览连接失败".loc else "插件面板加载失败".loc,
                                 color = colors.textPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold

@@ -55,7 +55,8 @@ object MarkdownPlainText {
                     val inlineSummary = if (block.summary.isEmpty()) "" else inline(block.summary)
                     val title = inlineSummary.ifEmpty { "详情".loc }
                     val inner = convert(block.content)
-                    if (inner.isEmpty()) "▸ $title" else "▸ $title\n$inner"
+                    val tri = if (com.antigravity.mobile.ui.util.L10n.isRtl) "◂" else "▸"
+                    if (inner.isEmpty()) "$tri $title" else "$tri $title\n$inner"
                 }
                 is MarkdownBlock.Paragraph -> inline(block.text)
                 is MarkdownBlock.Image -> block.alt.takeIf { it.isNotBlank() }

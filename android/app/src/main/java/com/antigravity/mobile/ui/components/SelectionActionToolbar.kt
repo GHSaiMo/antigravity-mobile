@@ -424,7 +424,7 @@ internal class CustomSelectionTextToolbar(
 
     private fun syncMenuItems(menu: Menu, vis: SelectionMenuVisibility) {
         syncResourceItem(menu, SelectionMenuActionId.COPY, android.R.string.copy, vis.showCopy)
-        syncTextItem(menu, SelectionMenuActionId.QUOTE, "引用".loc, vis.showQuote)
+        syncTextItem(menu, SelectionMenuActionId.QUOTE, "引用回复".loc, vis.showQuote)
         syncTextItem(menu, SelectionMenuActionId.SIDE_QUESTION, "旁路提问".loc, vis.showSideQuestion)
         syncResourceItem(menu, SelectionMenuActionId.PASTE, android.R.string.paste, vis.showPaste)
         syncResourceItem(menu, SelectionMenuActionId.CUT, android.R.string.cut, vis.showCut)
