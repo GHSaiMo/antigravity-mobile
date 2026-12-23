@@ -244,7 +244,6 @@ public struct McpSkillsSheet: View {
                         }
                     }
                     .listStyle(.insetGrouped)
-                    .searchable(text: $searchText, prompt: searchPrompt)
                     .refreshable {
                         if selectedTab == .mcp, !settings.isDemoMode, let url = settings.gatewayURL {
                             try? await APIClient.shared.refreshMcpServers(baseURL: url)
@@ -253,6 +252,17 @@ public struct McpSkillsSheet: View {
                     }
                 }
             }
+            // Detach the NavigationStack root VC's `.top` contentScrollView tracking so UIKit's
+            // `_UINavigationControllerRefreshControlHost` does not reparent `List`'s `UIRefreshControl`
+            // into `UINavigationBar` above the pinned `adaptiveTabBar` (which otherwise expands the
+            // nav bar by 60pt, shoves the tab bar down with a blank white gap, and flickers/hides
+            // the spinner while refreshing). Leave `.bottom` untouched for Liquid Glass search bar.
+            .background(
+                McpTopNavRefreshDetachBridge(selectedTab: selectedTab, isListVisible: !(isLoading && mcpServers.isEmpty && skills.isEmpty && backgroundTasks.isEmpty))
+                    .frame(width: 0, height: 0)
+                    .accessibilityHidden(true)
+            )
+            .modifier(McpSheetSearchableModifier(text: $searchText, prompt: searchPrompt))
             .navigationTitle("工具与任务看板")
             .navigationBarTitleDisplayMode(.inline)
             .presentationDragIndicator(.visible)
@@ -500,12 +510,12 @@ public struct McpSkillsSheet: View {
     
     func loadData() async {
         isLoading = true
+        defer { isLoading = false }
         errorMessage = nil
         
         // Offline Fallback when serverURL is missing
         if settings.serverURL == nil {
             applyDemoData()
-            isLoading = false
             return
         }
         
@@ -513,7 +523,6 @@ public struct McpSkillsSheet: View {
             if mcpServers.isEmpty && skills.isEmpty {
                 errorMessage = String(localized: "未连接网关")
             }
-            isLoading = false
             return
         }
         
@@ -560,7 +569,6 @@ public struct McpSkillsSheet: View {
                 errorMessage = String(localized: "无法获取 MCP 服务与技能清单，请检查网关连接")
             }
         }
-        isLoading = false
     }
     
     static func demoT(
@@ -1068,5 +1076,81 @@ public struct McpSkillsSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+private struct McpSheetSearchableModifier: ViewModifier {
+    @Binding var text: String
+    let prompt: String
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            content.searchable(text: $text, prompt: prompt)
+        } else {
+            // On iOS 17/18, the search bar lives in the top navigation bar. Keeping it always
+            // displayed ensures it remains reachable when top contentScrollView tracking is detached.
+            content.searchable(
+                text: $text,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: prompt
+            )
+        }
+    }
+}
+
+private struct McpTopNavRefreshDetachBridge: UIViewControllerRepresentable {
+    let selectedTab: McpSkillsSheet.Tab
+    let isListVisible: Bool
+
+    final class DetachViewController: UIViewController {
+        private var didDetachTopScrollView = false
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            detachTopContentScrollViewIfNeeded()
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            detachTopContentScrollViewIfNeeded()
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            detachTopContentScrollViewIfNeeded()
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            detachTopContentScrollViewIfNeeded()
+        }
+
+        func detachTopContentScrollViewIfNeeded() {
+            var cursor = parent
+            while let hostVC = cursor {
+                if let nav = hostVC.navigationController, nav.viewControllers.contains(hostVC) {
+                    if !didDetachTopScrollView || hostVC.contentScrollView(for: .top) != nil {
+                        hostVC.setContentScrollView(nil, for: .top)
+                        didDetachTopScrollView = true
+                    }
+                    break
+                }
+                cursor = hostVC.parent
+            }
+        }
+    }
+
+    func makeUIViewController(context: Context) -> DetachViewController {
+        let vc = DetachViewController()
+        vc.view.isUserInteractionEnabled = false
+        vc.view.backgroundColor = .clear
+        return vc
+    }
+
+    func updateUIViewController(_ uiViewController: DetachViewController, context: Context) {
+        uiViewController.detachTopContentScrollViewIfNeeded()
+        DispatchQueue.main.async { [weak uiViewController] in
+            uiViewController?.detachTopContentScrollViewIfNeeded()
+        }
     }
 }
