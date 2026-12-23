@@ -114,6 +114,7 @@ All gateway configuration, credentials, and logs reside in `~/.multigravity/` (`
 | `CF_TUNNEL_ENABLED` | `1` | Enable remote public relay (`0` disables cloud relay for LAN/direct-only setups) |
 | `APNS_ENABLED` | `1` | Enable iOS native APNs push & remote Live Activity updates |
 | `MGY_PUSH_REDACT` | `0` | Set to `1` to redact titles, commands, and paths from push payloads |
+| `MGY_PUSH_RICH_COMPLETION` | `0` | Set to `1` to show the conversation title, step-count subtitle, and cleaned final agent reply preview on task completion pushes (suppressed when `MGY_PUSH_REDACT=1` is active) |
 | `MGY_PREVENT_SLEEP` | `1` | Task-time idle-sleep prevention (allows display sleep; releases after 2m idle) |
 | `MULTIGRAVITY_ENABLE_IPV6` | `0` | Enable IPv4/IPv6 dual-stack listening (see [IPv6 Direct Guide](ipv6_direct_guide_en.md)) |
 | `MGY_TLS_CERT` / `MGY_TLS_KEY` / `MGY_TLS_PORT` | empty / `58943` | Native gateway HTTPS cert chain, private key & dedicated TLS port |

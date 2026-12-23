@@ -823,3 +823,26 @@ func TestGetShareBaseURL(t *testing.T) {
 		}
 	}
 }
+
+func TestPushRichCompletionConfigOptIn(t *testing.T) {
+	testutil.TempHome(t)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MULTIGRAVITY_ENV", "")
+	t.Setenv("MGY_PUSH_RICH_COMPLETION", "")
+	t.Setenv("PUSH_RICH_COMPLETION", "")
+
+	if cfg := GetNotificationConfig(); cfg.PushRichCompletion {
+		t.Fatalf("expected PushRichCompletion default false, got true")
+	}
+
+	t.Setenv("PUSH_RICH_COMPLETION", "1")
+	if cfg := GetNotificationConfig(); !cfg.PushRichCompletion {
+		t.Fatalf("expected PushRichCompletion=true via PUSH_RICH_COMPLETION=1")
+	}
+
+	t.Setenv("PUSH_RICH_COMPLETION", "")
+	t.Setenv("MGY_PUSH_RICH_COMPLETION", "true")
+	if cfg := GetNotificationConfig(); !cfg.PushRichCompletion {
+		t.Fatalf("expected PushRichCompletion=true via MGY_PUSH_RICH_COMPLETION=true")
+	}
+}

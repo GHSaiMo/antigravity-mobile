@@ -90,6 +90,7 @@ func sanitizePushMeta(m *PushMeta, redacted bool) *PushMeta {
 // PushPayload is the unified notification envelope dispatched across APNs, FCM, and external webhook channels.
 type PushPayload struct {
 	Title       string    `json:"title"`
+	Subtitle    string    `json:"subtitle,omitempty"`
 	Body        string    `json:"body"`
 	Icon        string    `json:"icon,omitempty"`
 	Group       string    `json:"group,omitempty"`
@@ -106,9 +107,12 @@ type PushPayload struct {
 	Action           string    `json:"action,omitempty"`
 	SkipTargetHashes []string  `json:"skip_target_hashes,omitempty"`
 	Meta             *PushMeta `json:"meta,omitempty"`
-	// Localize optionally renders Title and Body for a specific device language ("zh"/"zh-Hant"/"en"/"ja"/"tr").
+	// Localize optionally renders Title and Body for a specific device language.
 	// Ignored by JSON serialization and legacy senders that read Title/Body directly.
 	Localize func(lang string) (title, body string) `json:"-"`
+	// LocalizeSubtitle optionally renders Subtitle for a specific device language.
+	// Ignored by JSON serialization and legacy senders that read Subtitle directly.
+	LocalizeSubtitle func(lang string) string `json:"-"`
 }
 
 // NotificationSender defines the interface for dispatching notification payloads.
@@ -814,6 +818,18 @@ func (n *Notifier) Redacted() bool {
 	return n.cfg.PushRedact
 }
 
+// RichCompletionEnabled reports whether opt-in rich task completion previews
+// (MGY_PUSH_RICH_COMPLETION / PUSH_RICH_COMPLETION) are active. Strict push redaction
+// (MGY_PUSH_REDACT=1) always takes precedence so titles and reply text are never leaked.
+func (n *Notifier) RichCompletionEnabled() bool {
+	if n == nil {
+		return false
+	}
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	return n.cfg.PushRichCompletion && !n.cfg.PushRedact
+}
+
 // SetPushRedact updates strict push redaction dynamically across Notifier, APNs, Live Activity, and FCM senders.
 func (n *Notifier) SetPushRedact(enabled bool) {
 	if n == nil {
@@ -1002,6 +1018,8 @@ func redactForwardedPushPayload(payload PushPayload) PushPayload {
 		payload.Localize = buildCopy
 	}
 	payload.Title, payload.Body = buildCopy("")
+	payload.Subtitle = ""
+	payload.LocalizeSubtitle = nil
 	if cat == "antigravity_action" || cat == "antigravity_proceed" {
 		payload.Category = "antigravity_action_high"
 	} else if cat == "antigravity_action_question" {
@@ -1099,6 +1117,7 @@ func (n *Notifier) preparePayloadForDispatch(payload PushPayload) (
 	bool,
 ) {
 	payload.Title = SanitizePushText(payload.Title)
+	payload.Subtitle = SanitizePushText(payload.Subtitle)
 	payload.Body = SanitizePushText(payload.Body)
 
 	n.mu.RLock()
@@ -1126,6 +1145,8 @@ func (n *Notifier) preparePayloadForDispatch(payload PushPayload) (
 	if redacted {
 		payload.GatewayName = ""
 		payload.RemoteHost = ""
+		payload.Subtitle = ""
+		payload.LocalizeSubtitle = nil
 	} else {
 		if payload.RemoteHost == "" && remoteHostFn != nil && payload.CascadeID != "" {
 			payload.RemoteHost = strings.TrimSpace(remoteHostFn(payload.CascadeID))
@@ -1734,6 +1755,18 @@ func (n *Notifier) NotifyDismissApproval(cascadeID, dismissKey string) error {
 
 // NotifyCompleted sends a notification when a cascade completes all steps successfully.
 func (n *Notifier) NotifyCompleted(cascadeID, title string, totalSteps int) error {
+	return n.NotifyCompletedWithPreview(cascadeID, title, totalSteps, "")
+}
+
+// NotifyCompletedWithPreview sends a completion notification. When opt-in rich completion
+// previews (MGY_PUSH_RICH_COMPLETION=1) are enabled and strict redaction (MGY_PUSH_REDACT)
+// is not active, the notification uses the sanitized task title as Title, localized completion
+// status + step count as Subtitle, and a cleaned plain-text snippet of the final agent reply as Body.
+func (n *Notifier) NotifyCompletedWithPreview(cascadeID, title string, totalSteps int, replyPreview string) error {
+	return n.notifyCompletedWithPreview(cascadeID, title, totalSteps, replyPreview, false)
+}
+
+func (n *Notifier) notifyCompletedWithPreview(cascadeID, title string, totalSteps int, replyPreview string, previewAlreadyCleaned bool) error {
 	if !n.IsEnabled() || !n.AlertPreferences().TaskCompletion || proxy.IsCascadeMuted(cascadeID) {
 		return nil
 	}
@@ -1744,17 +1777,52 @@ func (n *Notifier) NotifyCompleted(cascadeID, title string, totalSteps int) erro
 	}
 
 	redacted := n.Redacted()
-	buildCompletedCopy := func(lang string) (string, string) {
-		if redacted {
-			return msgTitleCompletedFor(lang), msgRedactedCompletedBodyFor(lang, totalSteps)
+	rich := n.RichCompletionEnabled() && !redacted
+
+	var (
+		buildCompletedCopy     func(lang string) (string, string)
+		buildCompletedSubtitle func(lang string) string
+	)
+	if rich {
+		cleanPreview := ""
+		if previewAlreadyCleaned {
+			cleanPreview = truncateString(strings.TrimSpace(SanitizePushText(replyPreview)), maxCompletionPreviewRunes)
+		} else {
+			cleanPreview = stripMarkdownForPush(replyPreview)
 		}
-		displayTitle := title
-		if displayTitle == "" || displayTitle == MsgUntitledSession {
-			displayTitle = msgDefaultTaskFor(lang)
+		cleanTitle := strings.TrimSpace(SanitizePushText(title))
+		buildCompletedCopy = func(lang string) (string, string) {
+			nt := cleanTitle
+			if nt == "" || nt == MsgUntitledSession {
+				nt = msgRichCompletedFallbackTitleFor(lang)
+			}
+			nb := cleanPreview
+			if nb == "" {
+				nb = msgRedactedCompletedBodyFor(lang, totalSteps)
+			}
+			return nt, nb
 		}
-		return msgTitleCompletedFor(lang), msgBodyCompletedFor(lang, displayTitle, totalSteps)
+		buildCompletedSubtitle = func(lang string) string {
+			return msgRichCompletedSubtitleFor(lang, totalSteps)
+		}
+	} else {
+		buildCompletedCopy = func(lang string) (string, string) {
+			if redacted {
+				return msgTitleCompletedFor(lang), msgRedactedCompletedBodyFor(lang, totalSteps)
+			}
+			displayTitle := title
+			if displayTitle == "" || displayTitle == MsgUntitledSession {
+				displayTitle = msgDefaultTaskFor(lang)
+			}
+			return msgTitleCompletedFor(lang), msgBodyCompletedFor(lang, displayTitle, totalSteps)
+		}
 	}
+
 	notifTitle, notifBody := buildCompletedCopy("")
+	notifSubtitle := ""
+	if buildCompletedSubtitle != nil {
+		notifSubtitle = buildCompletedSubtitle("")
+	}
 	completedSession := ""
 	if clean := SanitizePushText(strings.TrimSpace(title)); clean != "" && clean != MsgUntitledSession {
 		completedSession = truncateString(clean, 80)
@@ -1762,6 +1830,7 @@ func (n *Notifier) NotifyCompleted(cascadeID, title string, totalSteps int) erro
 
 	payload := PushPayload{
 		Title:     notifTitle,
+		Subtitle:  notifSubtitle,
 		Body:      notifBody,
 		Icon:      n.cfg.IconURL,
 		Group:     n.cfg.Group,
@@ -1776,7 +1845,8 @@ func (n *Notifier) NotifyCompleted(cascadeID, title string, totalSteps int) erro
 			ActionLabel:  "complete",
 			TotalSteps:   totalSteps,
 		}, redacted),
-		Localize: buildCompletedCopy,
+		Localize:         buildCompletedCopy,
+		LocalizeSubtitle: buildCompletedSubtitle,
 	}
 
 	if err := n.sendToAll(context.Background(), payload); err != nil {

@@ -154,6 +154,7 @@ type NodeEventPayload struct {
 
 	// Push alert fields (when Type == "push")
 	Title     string               `json:"title,omitempty"`
+	Subtitle  string               `json:"subtitle,omitempty"`
 	Body      string               `json:"body,omitempty"`
 	URL       string               `json:"url,omitempty"`
 	Level     string               `json:"level,omitempty"`
@@ -163,7 +164,8 @@ type NodeEventPayload struct {
 	Action                string               `json:"action,omitempty"`
 	DeliveredTargetHashes []string             `json:"delivered_target_hashes,omitempty"`
 	Meta                  *notifier.PushMeta   `json:"meta,omitempty"`
-	Localized map[string][2]string `json:"localized,omitempty"` // lang -> [title, body]
+	Localized          map[string][2]string `json:"localized,omitempty"`           // lang -> [title, body]
+	LocalizedSubtitles map[string]string    `json:"localized_subtitles,omitempty"` // lang -> subtitle
 
 	// Live Activity fields (when Type == "live_activity" or "live_activity_end")
 	Details    *proxy.TrajectoryDetails `json:"details,omitempty"`

@@ -121,6 +121,7 @@ flowchart TD
 | `CF_TUNNEL_ENABLED` | `1` | 启用远程公网中继通道（`0` 关闭，仅保留局域网/自建直连） |
 | `APNS_ENABLED` | `1` | 启用 iOS 原生 APNs 推送与远程灵动岛更新 |
 | `MGY_PUSH_REDACT` | `0` | 设为 `1` 强脱敏推送正文（擦除标题、命令与路径） |
+| `MGY_PUSH_RICH_COMPLETION` | `0` | 设为 `1` 在任务完成通知中显示会话标题、步数副标题与清洗后的最终回复摘要（与 `MGY_PUSH_REDACT=1` 同时开启时以强脱敏优先） |
 | `MGY_PREVENT_SLEEP` | `1` | 任务执行期间动态防休眠守卫（允许熄屏，空闲 2 分钟自动释放） |
 | `MULTIGRAVITY_ENABLE_IPV6` | `0` | 设为 `1` 开启 IPv4/IPv6 双栈监听（详见 [IPv6 直连指南](ipv6_direct_guide.md)） |
 | `MGY_TLS_CERT` / `MGY_TLS_KEY` / `MGY_TLS_PORT` | 空 / `58943` | 网关原生 HTTPS 证书链、私钥与独立 TLS 端口 |

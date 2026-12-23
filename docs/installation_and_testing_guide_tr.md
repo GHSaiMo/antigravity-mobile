@@ -114,6 +114,7 @@ Tüm gateway yapılandırması, kimlik bilgileri ve günlükler `~/.multigravity
 | `CF_TUNNEL_ENABLED` | `1` | Uzak genel relay'i etkinleştirir (`0` yalnızca LAN/doğrudan kurulumlar için bulut relay'i kapatır) |
 | `APNS_ENABLED` | `1` | iOS yerel APNs bildirimlerini ve uzak Live Activity güncellemelerini etkinleştirir |
 | `MGY_PUSH_REDACT` | `0` | Bildirim yüklerinden başlık, komut ve yolları gizlemek için `1` yapın |
+| `MGY_PUSH_RICH_COMPLETION` | `0` | Görev tamamlanma bildirimlerinde sohbet başlığı, adım sayısı alt başlığı ve temizlenmiş son yanıt önizlemesini göstermek için `1` yapın (`MGY_PUSH_REDACT=1` etkinse maskeleme önceliklidir) |
 | `MGY_PREVENT_SLEEP` | `1` | Görev süresince boşta uyku koruması (ekran uykusuna izin verir; 2 dk boşta kalınca bırakır) |
 | `MULTIGRAVITY_ENABLE_IPV6` | `0` | IPv4/IPv6 çift yığın dinlemeyi etkinleştirir (bkz. [IPv6 Doğrudan Bağlantı Rehberi](ipv6_direct_guide_tr.md)) |
 | `MGY_TLS_CERT` / `MGY_TLS_KEY` / `MGY_TLS_PORT` | boş / `58943` | Yerel gateway HTTPS sertifika zinciri, özel anahtar ve ayrı TLS portu |

@@ -504,20 +504,50 @@ func (h *Hub) dispatchNodeEvent(node NodeConfig, ev NodeEventPayload) {
 					return title, body
 				}
 			}
+			var (
+				subtitle           string
+				localizeSubtitleFn func(lang string) string
+			)
+			if !ev.Silent {
+				subtitle = ev.Subtitle
+				if len(ev.LocalizedSubtitles) > 0 {
+					subCopy := make(map[string]string, len(ev.LocalizedSubtitles))
+					for k, v := range ev.LocalizedSubtitles {
+						if trimmed := strings.TrimSpace(v); trimmed != "" {
+							subCopy[k] = trimmed
+						}
+					}
+					if len(subCopy) > 0 {
+						fallbackSub := subtitle
+						localizeSubtitleFn = func(lang string) string {
+							resolved := i18n.ResolveLang(lang)
+							if sub, ok := subCopy[resolved]; ok && sub != "" {
+								return sub
+							}
+							if sub, ok := subCopy[i18n.LangEn]; ok && sub != "" {
+								return sub
+							}
+							return fallbackSub
+						}
+					}
+				}
+			}
 			payload := notifier.PushPayload{
-				Title:       title,
-				Body:        body,
-				URL:         ev.URL,
-				Level:       ev.Level,
-				Sound:       ev.Sound,
-				Category:    ev.Category,
-				CascadeID:   ev.CascadeID,
-				GatewayName: nodeName,
+				Title:            title,
+				Subtitle:         subtitle,
+				Body:             body,
+				URL:              ev.URL,
+				Level:            ev.Level,
+				Sound:            ev.Sound,
+				Category:         ev.Category,
+				CascadeID:        ev.CascadeID,
+				GatewayName:      nodeName,
 				Silent:           ev.Silent,
 				Action:           ev.Action,
 				SkipTargetHashes: notifier.SanitizeTargetHashes(ev.DeliveredTargetHashes),
 				Meta:             ev.Meta.Clone(),
-				Localize:    localizeFn,
+				Localize:         localizeFn,
+				LocalizeSubtitle: localizeSubtitleFn,
 			}
 			go func() {
 				if err := h.opts.Notifier.DispatchForwardedPush(context.Background(), payload); err != nil {

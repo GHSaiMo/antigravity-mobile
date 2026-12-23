@@ -905,6 +905,7 @@ func (d *WebhookDispatcher) prepareChannelPayload(ch PushChannel, payload PushPa
 	}
 	if redacted {
 		out.GatewayName = ""
+		out.Subtitle = ""
 	}
 	if !out.Silent && out.Localize != nil && (strings.TrimSpace(ch.Lang) != "" || out.Title == "" || out.Category == "push_test") {
 		lt, lb := out.Localize(lang)
@@ -913,6 +914,11 @@ func (d *WebhookDispatcher) prepareChannelPayload(ch PushChannel, payload PushPa
 		}
 		if lb != "" {
 			out.Body = SanitizePushText(lb)
+		}
+	}
+	if !out.Silent && !redacted && out.LocalizeSubtitle != nil && (strings.TrimSpace(ch.Lang) != "" || out.Subtitle == "") {
+		if ls := strings.TrimSpace(out.LocalizeSubtitle(lang)); ls != "" {
+			out.Subtitle = SanitizePushText(ls)
 		}
 	}
 	return out, lang

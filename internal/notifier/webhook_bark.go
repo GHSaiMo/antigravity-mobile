@@ -237,6 +237,10 @@ func buildBarkSubtitle(payload PushPayload, redacted bool) string {
 	if gw := strings.TrimSpace(payload.GatewayName); gw != "" {
 		parts = append(parts, truncateString(gw, 24))
 	}
+	if sub := strings.TrimSpace(payload.Subtitle); sub != "" {
+		parts = append(parts, truncateString(SanitizePushText(sub), 64))
+		return strings.Join(parts, " · ")
+	}
 	if payload.Meta != nil {
 		if sess := strings.TrimSpace(payload.Meta.SessionTitle); sess != "" && sess != MsgUntitledSession {
 			parts = append(parts, truncateString(sess, 42))

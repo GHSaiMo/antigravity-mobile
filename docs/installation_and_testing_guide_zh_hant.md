@@ -114,6 +114,7 @@ flowchart TD
 | `CF_TUNNEL_ENABLED` | `1` | 啟用遠端公網中繼通道（設 `0` 僅保留區網／自建直連） |
 | `APNS_ENABLED` | `1` | 啟用 iOS 原生 APNs 推播與遠端動態島更新 |
 | `MGY_PUSH_REDACT` | `0` | 設為 `1` 強脫敏推播正文（擦除標題、指令與路徑） |
+| `MGY_PUSH_RICH_COMPLETION` | `0` | 設為 `1` 在任務完成推播中顯示對話標題、步數副標題與清理後的最終回覆預覽（與 `MGY_PUSH_REDACT=1` 同時啟用時以強脫敏優先） |
 | `MGY_PREVENT_SLEEP` | `1` | 任務執行期動態防休眠守衛（允許熄屏，閒置 2 分鐘自動釋放） |
 | `MULTIGRAVITY_ENABLE_IPV6` | `0` | 設為 `1` 開啟 IPv4/IPv6 雙堆疊監聽（見 [IPv6 直連指南](ipv6_direct_guide_zh_hant.md)） |
 | `MGY_TLS_CERT` / `MGY_TLS_KEY` / `MGY_TLS_PORT` | 空 / `58943` | 閘道原生 HTTPS 憑證鏈、私鑰與獨立 TLS 連接埠 |
