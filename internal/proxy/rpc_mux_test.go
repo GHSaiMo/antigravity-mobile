@@ -170,6 +170,55 @@ func TestHandleRPCMux_RevokedDeviceRejectedOnOpen(t *testing.T) {
 	}
 }
 
+func TestHandleRPCMux_RevokedDeviceRejectedOnOpen_RepeatedGracefulClose(t *testing.T) {
+	for i := 0; i < 20; i++ {
+		var valid atomic.Bool
+		valid.Store(true)
+
+		p := &Proxy{wsConns: make(map[*websocket.Conn]struct{})}
+		p.SetDeviceIDResolver(func(r *http.Request) string { return "dev-revoked-loop" })
+		p.SetDeviceValidator(func(deviceID string) bool { return valid.Load() })
+
+		gw := httptest.NewServer(http.HandlerFunc(p.HandleRPCMux))
+		conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(gw.URL, "http")+"/gateway/rpc-mux", nil)
+		if err != nil {
+			gw.Close()
+			t.Fatalf("iter %d dial: %v", i, err)
+		}
+		valid.Store(false)
+		if err := conn.WriteMessage(websocket.BinaryMessage, muxOpenFrame(t, 1, "/exa.language_server_pb.LanguageServerService/SubscribeToPlugins", nil)); err != nil {
+			_ = conn.Close()
+			gw.Close()
+			t.Fatalf("iter %d write muxOpen: %v", i, err)
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		_, msg, err := conn.ReadMessage()
+		if err != nil {
+			_ = conn.Close()
+			gw.Close()
+			t.Fatalf("iter %d read muxErr: %v", i, err)
+		}
+		if len(msg) < 5 || msg[0] != muxErr || string(msg[5:]) != "device revoked" {
+			_ = conn.Close()
+			gw.Close()
+			t.Fatalf("iter %d unexpected muxErr: %q", i, string(msg))
+		}
+		_, _, closeErr := conn.ReadMessage()
+		if closeErr == nil {
+			_ = conn.Close()
+			gw.Close()
+			t.Fatalf("iter %d expected close error after muxErr", i)
+		}
+		if !websocket.IsCloseError(closeErr, websocket.ClosePolicyViolation) {
+			_ = conn.Close()
+			gw.Close()
+			t.Fatalf("iter %d expected ClosePolicyViolation (1008), got %v", i, closeErr)
+		}
+		_ = conn.Close()
+		gw.Close()
+	}
+}
+
 func muxOpenFrameWithMeta(t *testing.T, id uint32, meta muxOpenMeta, body []byte) []byte {
 	t.Helper()
 	mb, _ := json.Marshal(meta)

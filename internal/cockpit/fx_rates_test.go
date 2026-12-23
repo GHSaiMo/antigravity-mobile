@@ -3,6 +3,8 @@ package cockpit
 import (
 	"context"
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -80,5 +82,50 @@ func TestSyncDynamicFXRates_PersistsAndReloads(t *testing.T) {
 	}
 	if math.Abs(ResolveCNYRate()-7.05) > 1e-6 {
 		t.Fatalf("ResolveCNYRate() = %v, want 7.05", ResolveCNYRate())
+	}
+}
+
+func TestSyncDynamicFXAndPricing_SkipsWriteWhenDataDirChangesMidFetch(t *testing.T) {
+	dirA := t.TempDir()
+	dirB := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", dirA)
+	ResetDynamicFXCache()
+	ResetDynamicPricingCache()
+	t.Cleanup(func() {
+		ResetDynamicFXCache()
+		ResetDynamicPricingCache()
+	})
+
+	origFXFetcher := dynamicFXFetcher
+	dynamicFXFetcher = func(ctx context.Context) ([]byte, string, error) {
+		// Simulate another test or runtime reconfiguration switching data dir while HTTP fetch is in flight.
+		t.Setenv("MULTIGRAVITY_DATA_DIR", dirB)
+		return []byte(`{"rates":{"CNY":7.11,"EUR":0.92}}`), "mid-switch", nil
+	}
+	t.Cleanup(func() { dynamicFXFetcher = origFXFetcher })
+
+	if err := SyncDynamicFXRates(context.Background()); err != nil {
+		t.Fatalf("SyncDynamicFXRates failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dirB, dynamicFXFilename)); !os.IsNotExist(err) {
+		t.Fatalf("expected stale FX sync not to write into switched dirB, stat err=%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dirA, dynamicFXFilename)); !os.IsNotExist(err) {
+		t.Fatalf("expected aborted FX sync not to write into dirA either, stat err=%v", err)
+	}
+
+	t.Setenv("MULTIGRAVITY_DATA_DIR", dirA)
+	origPricingFetcher := dynamicPricingFetcher
+	dynamicPricingFetcher = func(ctx context.Context) ([]byte, error) {
+		t.Setenv("MULTIGRAVITY_DATA_DIR", dirB)
+		return []byte(`{"google":{"models":{"gemini-4-neon":{"cost":{"input":1.2,"output":4.8,"cache_read":0.12}}}}}`), nil
+	}
+	t.Cleanup(func() { dynamicPricingFetcher = origPricingFetcher })
+
+	if err := SyncDynamicPricingCatalog(context.Background()); err != nil {
+		t.Fatalf("SyncDynamicPricingCatalog failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dirB, dynamicPricingFilename)); !os.IsNotExist(err) {
+		t.Fatalf("expected stale pricing sync not to write into switched dirB, stat err=%v", err)
 	}
 }

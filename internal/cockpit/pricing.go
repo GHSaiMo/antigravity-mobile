@@ -193,6 +193,10 @@ func ParseModelsDevCatalog(raw []byte) map[string]ModelPriceRate {
 
 // SyncDynamicPricingCatalog fetches and persists the dynamic pricing catalog from models.dev.
 func SyncDynamicPricingCatalog(ctx context.Context) error {
+	return syncDynamicPricingCatalogForPath(ctx, pricingCacheFilePath())
+}
+
+func syncDynamicPricingCatalogForPath(ctx context.Context, expectedPath string) error {
 	pricingMu.RLock()
 	fetcher := dynamicPricingFetcher
 	pricingMu.RUnlock()
@@ -214,16 +218,20 @@ func SyncDynamicPricingCatalog(ctx context.Context) error {
 	}
 
 	pricingMu.Lock()
+	curPath := pricingCacheFilePath()
+	if expectedPath != "" && curPath != expectedPath {
+		pricingMu.Unlock()
+		return nil
+	}
 	dynamicPricingData = cat
 	dynamicPricingLoaded = true
-	path := pricingCacheFilePath()
-	dynamicPricingCachePath = path
+	dynamicPricingCachePath = curPath
 	pricingMu.Unlock()
 
-	if path != "" {
+	if curPath != "" {
 		if b, mErr := json.Marshal(cat); mErr == nil {
-			_ = os.MkdirAll(filepath.Dir(path), 0700)
-			_ = writeFileAtomic0600(path, b)
+			_ = os.MkdirAll(filepath.Dir(curPath), 0700)
+			_ = writeFileAtomic0600(curPath, b)
 		}
 	}
 	return nil
@@ -237,6 +245,7 @@ func MaybeRefreshDynamicPricingAsync() {
 	}
 	pricingMu.Lock()
 	ensureDynamicPricingLoadedLocked()
+	expectedPath := dynamicPricingCachePath
 	now := time.Now()
 	stale := dynamicPricingData == nil ||
 		time.Since(time.UnixMilli(dynamicPricingData.UpdatedAt)) >= dynamicPricingCacheTTL
@@ -248,7 +257,7 @@ func MaybeRefreshDynamicPricingAsync() {
 	dynamicPricingLastTry = now
 	pricingMu.Unlock()
 
-	go func() {
+	go func(targetPath string) {
 		defer func() {
 			pricingMu.Lock()
 			dynamicPricingSyncing = false
@@ -256,10 +265,10 @@ func MaybeRefreshDynamicPricingAsync() {
 		}()
 		ctx, cancel := context.WithTimeout(context.Background(), dynamicPricingHTTPTimeout)
 		defer cancel()
-		if err := SyncDynamicPricingCatalog(ctx); err != nil {
+		if err := syncDynamicPricingCatalogForPath(ctx, targetPath); err != nil {
 			slog.Debug("[Pricing] dynamic catalog sync skipped/failed, keeping built-in rates", "err", err)
 		}
-	}()
+	}(expectedPath)
 }
 
 // canonicalPricingKey normalizes display names, slugs, and placeholder enums to a clean pricing lookup key.

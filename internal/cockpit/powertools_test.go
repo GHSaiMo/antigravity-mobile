@@ -110,7 +110,11 @@ func setupIsolatedBackendEnv(t *testing.T) (tmpDir, cockpitDir, ptDir string) {
 	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
 	t.Setenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR", "")
 	InvalidateQuotaCache()
-	t.Cleanup(InvalidateQuotaCache)
+	ResetQuotaEstimateCaches()
+	t.Cleanup(func() {
+		ResetQuotaEstimateCaches()
+		InvalidateQuotaCache()
+	})
 	return tmpDir, cockpitDir, ptDir
 }
 

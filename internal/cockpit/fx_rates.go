@@ -415,6 +415,10 @@ func roundFXRate(v float64) float64 {
 
 // SyncDynamicFXRates fetches and persists the latest USD-based FX rates.
 func SyncDynamicFXRates(ctx context.Context) error {
+	return syncDynamicFXRatesForPath(ctx, fxCacheFilePath())
+}
+
+func syncDynamicFXRatesForPath(ctx context.Context, expectedPath string) error {
 	fxMu.RLock()
 	fetcher := dynamicFXFetcher
 	fxMu.RUnlock()
@@ -439,16 +443,20 @@ func SyncDynamicFXRates(ctx context.Context) error {
 	}
 
 	fxMu.Lock()
+	curPath := fxCacheFilePath()
+	if expectedPath != "" && curPath != expectedPath {
+		fxMu.Unlock()
+		return nil
+	}
 	dynamicFXData = cat
 	dynamicFXLoaded = true
-	path := fxCacheFilePath()
-	dynamicFXCachePath = path
+	dynamicFXCachePath = curPath
 	fxMu.Unlock()
 
-	if path != "" {
+	if curPath != "" {
 		if b, mErr := json.Marshal(cat); mErr == nil {
-			_ = os.MkdirAll(filepath.Dir(path), 0700)
-			_ = writeFileAtomic0600(path, b)
+			_ = os.MkdirAll(filepath.Dir(curPath), 0700)
+			_ = writeFileAtomic0600(curPath, b)
 		}
 	}
 	return nil
@@ -462,6 +470,7 @@ func MaybeRefreshDynamicFXRatesAsync() {
 	}
 	fxMu.Lock()
 	ensureDynamicFXLoadedLocked()
+	expectedPath := dynamicFXCachePath
 	now := time.Now()
 	stale := dynamicFXData == nil ||
 		time.Since(time.UnixMilli(dynamicFXData.UpdatedAt)) >= dynamicFXCacheTTL
@@ -473,7 +482,7 @@ func MaybeRefreshDynamicFXRatesAsync() {
 	dynamicFXLastTry = now
 	fxMu.Unlock()
 
-	go func() {
+	go func(targetPath string) {
 		defer func() {
 			fxMu.Lock()
 			dynamicFXSyncing = false
@@ -481,10 +490,10 @@ func MaybeRefreshDynamicFXRatesAsync() {
 		}()
 		ctx, cancel := context.WithTimeout(context.Background(), dynamicFXHTTPTimeout)
 		defer cancel()
-		if err := SyncDynamicFXRates(ctx); err != nil {
+		if err := syncDynamicFXRatesForPath(ctx, targetPath); err != nil {
 			slog.Debug("[FX] dynamic rates sync skipped/failed, keeping fallback rates", "err", err)
 		}
-	}()
+	}(expectedPath)
 }
 
 // SnapshotFXRates returns a complete map of supported USD exchange rates,

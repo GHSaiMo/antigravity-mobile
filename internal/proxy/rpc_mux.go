@@ -165,6 +165,7 @@ func validateRPCMuxOpen(method, rawPath string, bodyLen int, wsNode string) (nor
 type muxConn struct {
 	conn    *websocket.Conn
 	writeMu sync.Mutex
+	closed  bool
 }
 
 func (m *muxConn) send(typ byte, id uint32, payload []byte) error {
@@ -174,6 +175,9 @@ func (m *muxConn) send(typ byte, id uint32, payload []byte) error {
 
 	m.writeMu.Lock()
 	defer m.writeMu.Unlock()
+	if m.closed {
+		return websocket.ErrCloseSent
+	}
 	_ = m.conn.SetWriteDeadline(time.Now().Add(muxWriteTimeout))
 	w, err := m.conn.NextWriter(websocket.BinaryMessage)
 	if err != nil {
@@ -195,8 +199,22 @@ func (m *muxConn) send(typ byte, id uint32, payload []byte) error {
 func (m *muxConn) sendPing() error {
 	m.writeMu.Lock()
 	defer m.writeMu.Unlock()
+	if m.closed {
+		return websocket.ErrCloseSent
+	}
 	_ = m.conn.SetWriteDeadline(time.Now().Add(muxWriteTimeout))
 	return m.conn.WriteMessage(websocket.PingMessage, nil)
+}
+
+func (m *muxConn) sendClose(code int, text string) error {
+	m.writeMu.Lock()
+	defer m.writeMu.Unlock()
+	if m.closed {
+		return websocket.ErrCloseSent
+	}
+	m.closed = true
+	_ = m.conn.SetWriteDeadline(time.Now().Add(500 * time.Millisecond))
+	return m.conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(code, text))
 }
 
 // muxResponseWriter adapts a proxied RPC response onto mux frames.
@@ -350,11 +368,19 @@ func (p *Proxy) HandleRPCMux(w http.ResponseWriter, r *http.Request) {
 					c.cancel()
 				}
 				mu.Unlock()
-				_ = conn.WriteControl(
-					websocket.CloseMessage,
-					websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "device revoked"),
-					time.Now().Add(500*time.Millisecond),
-				)
+				_ = mc.sendClose(websocket.ClosePolicyViolation, "device revoked")
+				// Half-close write direction (TCP FIN) and briefly wait for the peer to drain
+				// muxErr + CloseMessage and close its side, preventing Windows loopback TCP from
+				// aborting unread frames with WSAECONNABORTED on immediate closesocket().
+				if cw, ok := conn.UnderlyingConn().(interface{ CloseWrite() error }); ok {
+					_ = cw.CloseWrite()
+				}
+				_ = conn.SetReadDeadline(time.Now().Add(250 * time.Millisecond))
+				for {
+					if _, _, rErr := conn.ReadMessage(); rErr != nil {
+						break
+					}
+				}
 				_ = conn.Close()
 				return
 			}
