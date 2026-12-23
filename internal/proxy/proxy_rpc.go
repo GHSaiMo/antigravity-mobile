@@ -979,6 +979,7 @@ func (p *Proxy) handleSearchConversations(w http.ResponseWriter, r *http.Request
 		// Fast Path: Try local FTS5 SQLite query first (<10ms)
 		if results, err := SearchConversationsFTS5ForDB(r.Context(), p.getAntigravityDBPath(), query, req.Limit); err == nil && len(results) > 0 {
 			enrichSearchResultsWithSideQuestions(results)
+			results = p.filterHiddenSearchResults(r.Context(), results)
 			respBytes, _ := json.Marshal(ConversationSearchResponse{Results: results})
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("X-Gateway-Search", "FTS5")
@@ -1007,6 +1008,7 @@ func (p *Proxy) handleSearchConversations(w http.ResponseWriter, r *http.Request
 			var parsed ConversationSearchResponse
 			if json.Unmarshal(body, &parsed) == nil && len(parsed.Results) > 0 {
 				enrichSearchResultsWithSideQuestions(parsed.Results)
+				parsed.Results = p.filterHiddenSearchResults(r.Context(), parsed.Results)
 				if patched, err := json.Marshal(parsed); err == nil {
 					body = patched
 				}

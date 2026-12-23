@@ -535,6 +535,8 @@ func (p *Proxy) syncHistoricalTrajectories(port int, token string, requireActive
 	}
 	defaultTrajCache.loadedCascadesMu.Unlock()
 
+	hiddenLocalIDs := p.loadLocalHiddenCascadeIDsForMode(context.Background(), p.getAntigravityDBPath(), p.isActiveUpstreamCLISnapshot())
+
 	var candidates []historicalCandidate
 	var preSkipped []string
 	for _, entry := range entries {
@@ -544,6 +546,13 @@ func (p *Proxy) syncHistoricalTrajectories(port int, token string, requireActive
 		}
 		cascadeID := strings.TrimSuffix(name, ".db")
 		if alreadyLoaded[cascadeID] || IsDeletedCascade(cascadeID) {
+			continue
+		}
+
+		// Skip known subagents and hidden/one-shot CLI tasks so batch `agy -p` runs never
+		// consume the eager preload budget or resurrect hidden entries into upstream RAM.
+		if hiddenLocalIDs[cascadeID] {
+			preSkipped = append(preSkipped, cascadeID)
 			continue
 		}
 

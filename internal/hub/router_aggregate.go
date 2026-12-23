@@ -581,7 +581,7 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 		}
 		shouldPrefix := prefixNode[res.nodeID]
 		for cid, summary := range res.summaries {
-			if summary == nil {
+			if summary == nil || isHubSummarySubagent(summary) {
 				continue
 			}
 			if !h.indexSummaryMetadataLocked(cid, summary, res.nodeID, activeNodes) {
@@ -660,12 +660,50 @@ func isHubSummaryArchived(summary map[string]any) bool {
 	return false
 }
 
+func isHubSummaryHiddenSourceMeta(sm map[string]any) bool {
+	if len(sm) == 0 {
+		return false
+	}
+	if b, _ := sm["hideFromConversationList"].(bool); b {
+		return true
+	}
+	if b, _ := sm["hide_from_conversation_list"].(bool); b {
+		return true
+	}
+	for _, k := range []string{"cliInvocationMode", "cli_invocation_mode"} {
+		switch v := sm[k].(type) {
+		case string:
+			up := strings.ToUpper(strings.TrimSpace(v))
+			if up == "CLI_INVOCATION_MODE_PRINT" || up == "CLI_INVOCATION_MODE_STREAM_JSON" || up == "PRINT" || up == "STREAM_JSON" {
+				return true
+			}
+		case float64:
+			if int(v) == 1 || int(v) == 2 {
+				return true
+			}
+		}
+	}
+	if payload, ok := sm["payload"].(map[string]any); ok && payload != nil {
+		return isHubSummaryHiddenSourceMeta(payload)
+	}
+	return false
+}
+
 func isHubSummarySubagent(summary map[string]any) bool {
 	if summary == nil {
 		return false
 	}
 	if isSQ, _ := summary["isSideQuestion"].(bool); isSQ {
 		return false
+	}
+	if b, _ := summary["hideFromConversationList"].(bool); b {
+		return true
+	}
+	if src, ok := summary["source"].(string); ok {
+		up := strings.ToUpper(strings.TrimSpace(src))
+		if up == "CORTEX_TRAJECTORY_SOURCE_SUBAGENT" || up == "SUBAGENT" {
+			return true
+		}
 	}
 	if parent, _ := summary["parentConversationId"].(string); strings.TrimSpace(parent) != "" {
 		return true
@@ -685,6 +723,25 @@ func isHubSummarySubagent(summary map[string]any) bool {
 		}
 		if meta["subagentSpec"] != nil || meta["agentScript"] != nil {
 			return true
+		}
+		if sm, ok := meta["sourceMetadata"].(map[string]any); ok && isHubSummaryHiddenSourceMeta(sm) {
+			return true
+		}
+		if src, ok := summary["source"].(string); ok {
+			upSrc := strings.ToUpper(strings.TrimSpace(src))
+			if upSrc == "CORTEX_TRAJECTORY_SOURCE_CLI" || upSrc == "CLI" {
+				switch im := meta["interactionMode"].(type) {
+				case string:
+					upIM := strings.ToUpper(strings.TrimSpace(im))
+					if upIM == "INTERACTION_MODE_NON_INTERACTIVE" || upIM == "NON_INTERACTIVE" {
+						return true
+					}
+				case float64:
+					if int(im) == 2 {
+						return true
+					}
+				}
+			}
 		}
 	}
 	return false

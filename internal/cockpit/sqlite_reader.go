@@ -876,7 +876,7 @@ func readItemTableValuePureGo(dbPath, targetKey string) ([]byte, bool, error) {
 }
 
 // readAccountSummariesPureGo reads Antigravity rows from Cockpit Tools' antigravity_accounts.sqlite
-// (`SELECT account_id, email, COALESCE(name,'') FROM summaries WHERE source=0 ORDER BY position`)
+// (`SELECT account_id, email, COALESCE(name,”) FROM summaries WHERE source=0 ORDER BY position`)
 // directly via pure Go B-tree + WAL decoding with column projection.
 func readAccountSummariesPureGo(dbPath string) ([]indexedAccount, error) {
 	db, err := openPureSQLiteDB(dbPath)
@@ -1234,15 +1234,272 @@ func readSummaryParentsPureGo(dbPath string) (map[string]string, error) {
 
 // PureConversationSummaryRow holds a single row from conversation_summaries.db read without SQLite locks or subprocesses.
 type PureConversationSummaryRow struct {
-	ConversationID       string
-	Title                string
-	Preview              string
-	StepCount            int
-	LastModifiedTime     string
-	WorkspaceURIs        string
-	Status               string
-	ParentConversationID string
-	NestingDepth         int
+	ConversationID           string
+	Title                    string
+	Preview                  string
+	StepCount                int
+	LastModifiedTime         string
+	WorkspaceURIs            string
+	Status                   string
+	Source                   string
+	ProjectID                string
+	AgentName                string
+	ParentConversationID     string
+	NestingDepth             int
+	HideFromConversationList bool
+	CLIInvocationMode        int
+	InteractionMode          int
+	HasSubagentOrScript      bool
+	IsSideQuestion           bool
+}
+
+type rawSummaryProtoHints struct {
+	source                   int
+	trajectoryType           int
+	parentConversationID     string
+	rootConversationID       string
+	projectID                string
+	nestingDepth             int
+	interactionMode          int
+	hideFromConversationList bool
+	cliInvocationMode        int
+	hasSubagentSpec          bool
+	hasAgentScript           bool
+	isBattleModeFork         bool
+	hasToolSource            bool
+}
+
+func readProtoVarint(buf []byte, pos int) (uint64, int, bool) {
+	var val uint64
+	var shift uint
+	for pos < len(buf) && shift < 64 {
+		b := buf[pos]
+		pos++
+		val |= uint64(b&0x7f) << shift
+		if b&0x80 == 0 {
+			return val, pos, true
+		}
+		shift += 7
+	}
+	return 0, pos, false
+}
+
+func skipProtoField(buf []byte, pos int, wireType uint64) (int, bool) {
+	switch wireType {
+	case 0:
+		_, next, ok := readProtoVarint(buf, pos)
+		return next, ok
+	case 1:
+		if pos+8 > len(buf) {
+			return pos, false
+		}
+		return pos + 8, true
+	case 2:
+		l, next, ok := readProtoVarint(buf, pos)
+		if !ok || l > uint64(len(buf)-next) {
+			return pos, false
+		}
+		return next + int(l), true
+	case 5:
+		if pos+4 > len(buf) {
+			return pos, false
+		}
+		return pos + 4, true
+	default:
+		return pos, false
+	}
+}
+
+func parseSourceMetadataProtoHints(buf []byte, out *rawSummaryProtoHints) {
+	pos := 0
+	for pos < len(buf) {
+		tag, next, ok := readProtoVarint(buf, pos)
+		if !ok || tag == 0 {
+			return
+		}
+		fn := tag >> 3
+		wt := tag & 7
+		pos = next
+		switch {
+		case fn == 1 && wt == 2: // tool: ToolSourceMetadata
+			l, n2, ok2 := readProtoVarint(buf, pos)
+			if !ok2 || l > uint64(len(buf)-n2) {
+				return
+			}
+			if l > 0 {
+				out.hasToolSource = true
+			}
+			pos = n2 + int(l)
+		case fn == 3 && wt == 0: // hide_from_conversation_list: bool
+			v, n2, ok2 := readProtoVarint(buf, pos)
+			if !ok2 {
+				return
+			}
+			if v != 0 {
+				out.hideFromConversationList = true
+			}
+			pos = n2
+		case fn == 11 && wt == 0: // cli_invocation_mode: CliInvocationMode (1=PRINT, 2=STREAM_JSON)
+			v, n2, ok2 := readProtoVarint(buf, pos)
+			if !ok2 {
+				return
+			}
+			out.cliInvocationMode = int(v)
+			pos = n2
+		default:
+			n2, ok2 := skipProtoField(buf, pos, wt)
+			if !ok2 {
+				return
+			}
+			pos = n2
+		}
+	}
+}
+
+func parseTrajectoryMetadataProtoHints(buf []byte, out *rawSummaryProtoHints) {
+	pos := 0
+	for pos < len(buf) {
+		tag, next, ok := readProtoVarint(buf, pos)
+		if !ok || tag == 0 {
+			return
+		}
+		fn := tag >> 3
+		wt := tag & 7
+		pos = next
+		switch {
+		case fn == 4 && wt == 2: // agent_script
+			l, n2, ok2 := readProtoVarint(buf, pos)
+			if !ok2 || l > uint64(len(buf)-n2) {
+				return
+			}
+			if l > 0 {
+				out.hasAgentScript = true
+			}
+			pos = n2 + int(l)
+		case fn == 5 && wt == 2: // parent_conversation_id
+			l, n2, ok2 := readProtoVarint(buf, pos)
+			if !ok2 || l > uint64(len(buf)-n2) {
+				return
+			}
+			out.parentConversationID = strings.TrimSpace(string(buf[n2 : n2+int(l)]))
+			pos = n2 + int(l)
+		case fn == 6 && wt == 2: // root_conversation_id
+			l, n2, ok2 := readProtoVarint(buf, pos)
+			if !ok2 || l > uint64(len(buf)-n2) {
+				return
+			}
+			out.rootConversationID = strings.TrimSpace(string(buf[n2 : n2+int(l)]))
+			pos = n2 + int(l)
+		case fn == 8 && wt == 2: // subagent_spec
+			l, n2, ok2 := readProtoVarint(buf, pos)
+			if !ok2 || l > uint64(len(buf)-n2) {
+				return
+			}
+			if l > 0 {
+				out.hasSubagentSpec = true
+			}
+			pos = n2 + int(l)
+		case fn == 12 && wt == 2: // source_metadata
+			l, n2, ok2 := readProtoVarint(buf, pos)
+			if !ok2 || l > uint64(len(buf)-n2) {
+				return
+			}
+			parseSourceMetadataProtoHints(buf[n2:n2+int(l)], out)
+			pos = n2 + int(l)
+		case fn == 16 && wt == 0: // is_battle_mode_fork
+			v, n2, ok2 := readProtoVarint(buf, pos)
+			if !ok2 {
+				return
+			}
+			if v != 0 {
+				out.isBattleModeFork = true
+			}
+			pos = n2
+		case fn == 17 && wt == 0: // nesting_depth
+			v, n2, ok2 := readProtoVarint(buf, pos)
+			if !ok2 {
+				return
+			}
+			out.nestingDepth = int(v)
+			pos = n2
+		case fn == 18 && wt == 2: // project_id
+			l, n2, ok2 := readProtoVarint(buf, pos)
+			if !ok2 || l > uint64(len(buf)-n2) {
+				return
+			}
+			out.projectID = strings.TrimSpace(string(buf[n2 : n2+int(l)]))
+			pos = n2 + int(l)
+		case fn == 25 && wt == 0: // interaction_mode (1=INTERACTIVE, 2=NON_INTERACTIVE)
+			v, n2, ok2 := readProtoVarint(buf, pos)
+			if !ok2 {
+				return
+			}
+			out.interactionMode = int(v)
+			pos = n2
+		default:
+			n2, ok2 := skipProtoField(buf, pos, wt)
+			if !ok2 {
+				return
+			}
+			pos = n2
+		}
+	}
+}
+
+// parseRawSummaryProtoHints extracts visibility/hierarchy fields from CascadeTrajectorySummary protobuf bytes.
+func parseRawSummaryProtoHints(raw []byte) rawSummaryProtoHints {
+	var out rawSummaryProtoHints
+	pos := 0
+	for pos < len(raw) {
+		tag, next, ok := readProtoVarint(raw, pos)
+		if !ok || tag == 0 {
+			break
+		}
+		fn := tag >> 3
+		wt := tag & 7
+		pos = next
+		switch {
+		case fn == 17 && wt == 2: // trajectory_metadata
+			l, n2, ok2 := readProtoVarint(raw, pos)
+			if !ok2 || l > uint64(len(raw)-n2) {
+				return out
+			}
+			parseTrajectoryMetadataProtoHints(raw[n2:n2+int(l)], &out)
+			pos = n2 + int(l)
+		case fn == 20 && wt == 0: // source (16=SUBAGENT, 17=CLI)
+			v, n2, ok2 := readProtoVarint(raw, pos)
+			if !ok2 {
+				return out
+			}
+			out.source = int(v)
+			pos = n2
+		case fn == 22 && wt == 0: // trajectory_type (22=SIDE_QUESTION)
+			v, n2, ok2 := readProtoVarint(raw, pos)
+			if !ok2 {
+				return out
+			}
+			out.trajectoryType = int(v)
+			pos = n2
+		default:
+			n2, ok2 := skipProtoField(raw, pos, wt)
+			if !ok2 {
+				return out
+			}
+			pos = n2
+		}
+	}
+	return out
+}
+
+func protoTrajectorySourceName(v int) string {
+	switch v {
+	case 16:
+		return "CORTEX_TRAJECTORY_SOURCE_SUBAGENT"
+	case 17:
+		return "CORTEX_TRAJECTORY_SOURCE_CLI"
+	default:
+		return ""
+	}
 }
 
 func sqliteValToString(v any) string {
@@ -1257,6 +1514,17 @@ func sqliteValToString(v any) string {
 		return fmt.Sprintf("%v", x)
 	default:
 		return ""
+	}
+}
+
+func sqliteValToBytes(v any) []byte {
+	switch x := v.(type) {
+	case []byte:
+		return x
+	case string:
+		return []byte(x)
+	default:
+		return nil
 	}
 }
 
@@ -1301,8 +1569,12 @@ func ReadConversationSummariesPureGo(dbPath string) ([]PureConversationSummaryRo
 	colMod := parseSQLiteTableColumnIndex(createSQL, "last_modified_time")
 	colWS := parseSQLiteTableColumnIndex(createSQL, "workspace_uris")
 	colStatus := parseSQLiteTableColumnIndex(createSQL, "status")
+	colSource := parseSQLiteTableColumnIndex(createSQL, "source")
+	colProjectID := parseSQLiteTableColumnIndex(createSQL, "project_id")
+	colAgentName := parseSQLiteTableColumnIndex(createSQL, "agent_name")
 	colParent := parseSQLiteTableColumnIndex(createSQL, "parent_conversation_id")
 	colDepth := parseSQLiteTableColumnIndex(createSQL, "nesting_depth")
+	colRawSummary := parseSQLiteTableColumnIndex(createSQL, "raw_summary")
 
 	parentOverrides := make(map[string]string)
 	if pRoot, pSQL, pFound, pErr := db.findTableSchema("conversation_parents"); pErr == nil && pFound && !isWithoutRowIDSQL(pSQL) {
@@ -1329,6 +1601,12 @@ func ReadConversationSummariesPureGo(dbPath string) ([]PureConversationSummaryRo
 		}
 		return sqliteValToString(vals[idx])
 	}
+	getBytes := func(vals []any, idx int) []byte {
+		if idx < 0 || idx >= len(vals) {
+			return nil
+		}
+		return sqliteValToBytes(vals[idx])
+	}
 	getInt := func(vals []any, idx int) int {
 		if idx < 0 || idx >= len(vals) {
 			return 0
@@ -1338,7 +1616,7 @@ func ReadConversationSummariesPureGo(dbPath string) ([]PureConversationSummaryRo
 
 	var rows []PureConversationSummaryRow
 	visited := make(map[uint32]bool)
-	neededCols := makeNeededColsMask(colCid, colTitle, colPreview, colSteps, colMod, colWS, colStatus, colParent, colDepth)
+	neededCols := makeNeededColsMask(colCid, colTitle, colPreview, colSteps, colMod, colWS, colStatus, colSource, colProjectID, colAgentName, colParent, colDepth, colRawSummary)
 	err = db.walkTableBTreeProjected(rootPage, visited, neededCols, func(row sqliteRow) error {
 		cid := strings.TrimSpace(getStr(row.Values, colCid))
 		if cid == "" {
@@ -1348,16 +1626,56 @@ func ReadConversationSummariesPureGo(dbPath string) ([]PureConversationSummaryRo
 		if ov, ok := parentOverrides[cid]; ok && ov != "" {
 			pid = ov
 		}
+		depth := getInt(row.Values, colDepth)
+		src := strings.TrimSpace(getStr(row.Values, colSource))
+		projectID := strings.TrimSpace(getStr(row.Values, colProjectID))
+		agentName := strings.TrimSpace(getStr(row.Values, colAgentName))
+
+		var hints rawSummaryProtoHints
+		if raw := getBytes(row.Values, colRawSummary); len(raw) > 0 {
+			hints = parseRawSummaryProtoHints(raw)
+		}
+		if pid == "" && hints.parentConversationID != "" {
+			pid = hints.parentConversationID
+		}
+		if depth == 0 && hints.nestingDepth > 0 {
+			depth = hints.nestingDepth
+		}
+		if src == "" && hints.source != 0 {
+			src = protoTrajectorySourceName(hints.source)
+		}
+		if projectID == "" && hints.projectID != "" {
+			projectID = hints.projectID
+		}
+		isSideQ := hints.trajectoryType == 22
+		hasSubOrScript := !isSideQ && (hints.hasSubagentSpec ||
+			hints.hasAgentScript ||
+			hints.isBattleModeFork ||
+			(hints.hasToolSource && hints.rootConversationID != "" && hints.rootConversationID != cid))
+		hideFromList := !isSideQ && hints.hideFromConversationList
+		cliInvMode := 0
+		if !isSideQ {
+			cliInvMode = hints.cliInvocationMode
+		}
+
 		rows = append(rows, PureConversationSummaryRow{
-			ConversationID:       cid,
-			Title:                getStr(row.Values, colTitle),
-			Preview:              getStr(row.Values, colPreview),
-			StepCount:            getInt(row.Values, colSteps),
-			LastModifiedTime:     getStr(row.Values, colMod),
-			WorkspaceURIs:        getStr(row.Values, colWS),
-			Status:               getStr(row.Values, colStatus),
-			ParentConversationID: pid,
-			NestingDepth:         getInt(row.Values, colDepth),
+			ConversationID:           cid,
+			Title:                    getStr(row.Values, colTitle),
+			Preview:                  getStr(row.Values, colPreview),
+			StepCount:                getInt(row.Values, colSteps),
+			LastModifiedTime:         getStr(row.Values, colMod),
+			WorkspaceURIs:            getStr(row.Values, colWS),
+			Status:                   getStr(row.Values, colStatus),
+			Source:                   src,
+			ProjectID:                projectID,
+			AgentName:                agentName,
+			ParentConversationID:     pid,
+			NestingDepth:             depth,
+			HideFromConversationList: hideFromList,
+			CLIInvocationMode:        cliInvMode,
+			InteractionMode:          hints.interactionMode,
+			HasSubagentOrScript:      hasSubOrScript,
+			IsSideQuestion:           isSideQ,
 		})
 		return nil
 	})

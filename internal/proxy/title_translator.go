@@ -948,7 +948,7 @@ func extractFutureTitleCandidateInDirs(id string, s map[string]interface{}, raw 
 	if id == "" || !cascadeIDRe.MatchString(id) || IsCascadeDeletedOrEvicted(id) {
 		return titleCandidate{}, false
 	}
-	if isSubagentTrajectoryMap(s, id) || isSideQuestionTrajectoryMap(s, id) || isRemoteControlMirrorSummary(s) {
+	if isSubagentTrajectoryMap(s, id) || isHiddenConversationMap(s, id) || isSideQuestionTrajectoryMap(s, id) || isRemoteControlMirrorSummary(s) {
 		return titleCandidate{}, false
 	}
 	if rc, ok := s["remoteControl"].(bool); ok && rc {
@@ -1062,9 +1062,13 @@ func (p *Proxy) maybeAutoTranslateSummaries(summaries map[string]map[string]inte
 	defer ts.mu.Unlock()
 	ts.ensureInitLocked()
 
+	isCLIUpstream := p.isCLIUpstreamForVisibility()
 	added := 0
 	for id, s := range summaries {
 		if ts.baselineIDs[id] || ts.handled[id] || ts.inFlightAuto[id] {
+			continue
+		}
+		if isHiddenConversationMap(s, id) || (!isCLIUpstream && isDefaultCLISessionMap(s, id)) {
 			continue
 		}
 		var raw *rawSummaryTitles
@@ -1182,13 +1186,23 @@ func (p *Proxy) maybeAutoTranslateRawSummaries(rawEntries map[string]json.RawMes
 	}
 	hierarchyMu.RUnlock()
 
+	isCLIUpstream := p.isCLIUpstreamForVisibility()
 	var eligible map[string]map[string]interface{}
 	var needHierarchy map[string]map[string]interface{}
 	for id, cs := range parsedEntries {
-		if cs == nil || cs.data == nil || !cs.hasTitle || cs.isSubagent || cs.isSideQuestion || cs.archived {
+		if cs == nil || cs.data == nil || !cs.hasTitle || cs.isSubagent || cs.isSideQuestion || cs.archived || cs.isHiddenAlways {
+			continue
+		}
+		if !isCLIUpstream && cs.isDefaultCLISession {
 			continue
 		}
 		if _, isSub := knownSubagents[id]; isSub {
+			continue
+		}
+		hierarchyMu.RLock()
+		hm, hasH := hierarchyCache[id]
+		hierarchyMu.RUnlock()
+		if hasH && (hm.hasSubagentOrScript || hm.hiddenAlways || (!isCLIUpstream && hm.defaultCLIProject && cs.annProjectID == "")) {
 			continue
 		}
 		if !isSummaryAfterEnabledAt(cs.data, enabledAt) {
@@ -1218,7 +1232,14 @@ func (p *Proxy) maybeAutoTranslateRawSummaries(rawEntries map[string]json.RawMes
 		EnrichSummariesHierarchyForDB(hCtx, p.getAntigravityDBPathInDirs(annHomeCandidates), needHierarchy)
 		hCancel()
 		for id, enriched := range needHierarchy {
-			if isSubagentTrajectoryMap(enriched, id) {
+			if isSubagentTrajectoryMap(enriched, id) || isHiddenTrajectoryMapForMode(enriched, id, isCLIUpstream) {
+				delete(eligible, id)
+				continue
+			}
+			hierarchyMu.RLock()
+			hm := hierarchyCache[id]
+			hierarchyMu.RUnlock()
+			if hm.hasSubagentOrScript || hm.hiddenAlways || (!isCLIUpstream && hm.defaultCLIProject && summaryAnnotationProjectID(enriched) == "") {
 				delete(eligible, id)
 			}
 		}

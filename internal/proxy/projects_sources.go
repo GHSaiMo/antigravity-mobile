@@ -1866,7 +1866,9 @@ func fetchProjectsFromStateDB() []ProjectItem {
 }
 
 type upstreamTrajectorySummaryItem struct {
-	LastModifiedTime string `json:"lastModifiedTime"`
+	LastModifiedTime string      `json:"lastModifiedTime"`
+	Source           interface{} `json:"source,omitempty"`
+	ProjectID        string      `json:"projectId,omitempty"`
 	Annotations      *struct {
 		ProjectID string `json:"projectId,omitempty"`
 	} `json:"annotations"`
@@ -1876,8 +1878,10 @@ type upstreamTrajectorySummaryItem struct {
 		ParentConversationID string                 `json:"parentConversationId,omitempty"`
 		SubagentSpec         interface{}            `json:"subagentSpec,omitempty"`
 		AgentScript          interface{}            `json:"agentScript,omitempty"`
+		IsBattleModeFork     bool                   `json:"isBattleModeFork,omitempty"`
 		NestingDepth         int                    `json:"nestingDepth,omitempty"`
 		RootConversationID   string                 `json:"rootConversationId,omitempty"`
+		InteractionMode      interface{}            `json:"interactionMode,omitempty"`
 		SourceMetadata       map[string]interface{} `json:"sourceMetadata,omitempty"`
 	} `json:"trajectoryMetadata"`
 	Workspaces []struct {

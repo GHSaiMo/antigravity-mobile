@@ -22,21 +22,28 @@ type archivedCandidate struct {
 }
 
 type archivedSummaryProbe struct {
-	Summary              string   `json:"summary"`
-	Status               string   `json:"status"`
-	StepCount            int      `json:"stepCount"`
-	CreatedTime          string   `json:"createdTime"`
-	LastModified         string   `json:"lastModifiedTime"`
-	TrajectoryType       string   `json:"trajectoryType"`
-	Cloud                bool     `json:"cloud"`
-	Archived             *bool    `json:"archived"`
-	IsSideQuestion       bool     `json:"isSideQuestion"`
-	ParentConversationID string   `json:"parentConversationId"`
-	NestingDepth         int      `json:"nestingDepth"`
-	WorkspaceURIs        []string `json:"workspaceUris"`
-	Annotations          *struct {
-		Title    string `json:"title"`
-		Archived *bool  `json:"archived"`
+	Summary                  string      `json:"summary"`
+	Status                   string      `json:"status"`
+	StepCount                int         `json:"stepCount"`
+	CreatedTime              string      `json:"createdTime"`
+	LastModified             string      `json:"lastModifiedTime"`
+	TrajectoryType           string      `json:"trajectoryType"`
+	Source                   interface{} `json:"source"`
+	ProjectID                string      `json:"projectId"`
+	HideFromConversationList bool        `json:"hideFromConversationList"`
+	CLIInvocationMode        interface{} `json:"cliInvocationMode"`
+	InteractionMode          interface{} `json:"interactionMode"`
+	Cloud                    bool        `json:"cloud"`
+	Archived                 *bool       `json:"archived"`
+	IsSideQuestion           bool        `json:"isSideQuestion"`
+	ParentConversationID     string      `json:"parentConversationId"`
+	RootConversationID       string      `json:"rootConversationId"`
+	NestingDepth             int         `json:"nestingDepth"`
+	WorkspaceURIs            []string    `json:"workspaceUris"`
+	Annotations              *struct {
+		Title     string `json:"title"`
+		Archived  *bool  `json:"archived"`
+		ProjectID string `json:"projectId"`
 	} `json:"annotations"`
 	Trajectory *struct {
 		Annotations *struct {
@@ -49,15 +56,60 @@ type archivedSummaryProbe struct {
 	} `json:"workspaces"`
 	TrajectoryMetadata *struct {
 		ParentConversationID string                 `json:"parentConversationId"`
+		RootConversationID   string                 `json:"rootConversationId"`
 		IsBattleModeFork     bool                   `json:"isBattleModeFork"`
 		SubagentSpec         json.RawMessage        `json:"subagentSpec"`
 		AgentScript          json.RawMessage        `json:"agentScript"`
 		NestingDepth         int                    `json:"nestingDepth"`
 		TrajectoryType       string                 `json:"trajectoryType"`
 		ProjectID            string                 `json:"projectId"`
+		InteractionMode      interface{}            `json:"interactionMode"`
 		WorkspaceURIs        []string               `json:"workspaceUris"`
 		SourceMetadata       map[string]interface{} `json:"sourceMetadata"`
 	} `json:"trajectoryMetadata"`
+}
+
+func (p *archivedSummaryProbe) isHiddenForUpstream(id string, isCLIUpstream bool, diskAnnPID string, hMeta hierarchyMeta) bool {
+	if p.HideFromConversationList || isOneShotCLIInvocationModeValue(p.CLIInvocationMode) || isSubagentSourceValue(p.Source) || hMeta.hiddenAlways || hMeta.hasSubagentOrScript {
+		return true
+	}
+	if m := p.TrajectoryMetadata; m != nil {
+		if isSourceMetadataHidden(m.SourceMetadata) {
+			return true
+		}
+		if sourceMetadataHasToolOrigin(m.SourceMetadata) {
+			rid := strings.TrimSpace(m.RootConversationID)
+			if rid == "" {
+				rid = strings.TrimSpace(p.RootConversationID)
+			}
+			if rid != "" && rid != id {
+				return true
+			}
+		}
+		if isCLISourceValue(p.Source) && (isNonInteractiveModeValue(m.InteractionMode) || isNonInteractiveModeValue(p.InteractionMode)) {
+			return true
+		}
+	} else if isCLISourceValue(p.Source) && isNonInteractiveModeValue(p.InteractionMode) {
+		return true
+	}
+	if !isCLIUpstream {
+		summaryAnnPID := ""
+		if p.Annotations != nil {
+			summaryAnnPID = strings.TrimSpace(p.Annotations.ProjectID)
+		}
+		summaryDefCLI := false
+		if summaryAnnPID != "" {
+			summaryDefCLI = summaryAnnPID == defaultCLIProjectID
+		} else if p.TrajectoryMetadata != nil && strings.TrimSpace(p.TrajectoryMetadata.ProjectID) == defaultCLIProjectID {
+			summaryDefCLI = true
+		} else if strings.TrimSpace(p.ProjectID) == defaultCLIProjectID {
+			summaryDefCLI = true
+		}
+		if isDefaultCLISessionWithOverrides(summaryDefCLI, hMeta.defaultCLIProject, summaryAnnPID, diskAnnPID) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *archivedSummaryProbe) isSubagent() bool {
@@ -224,18 +276,33 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 		resolveWorkspace = p.BuildWorkspaceResolver()
 	}
 
-	// Collect in-memory known subagent IDs (matching enrichRawTrajectoriesMap) so archived subagents
-	// never inflate `total` and then vanish during page enrichment.
+	isCLIUpstream := p.isCLIUpstreamForVisibility()
+	annHomeCandidates := p.antigravityHomeCandidates()
+
+	// Collect in-memory known subagent & hidden visibility metadata (matching enrichRawTrajectoriesEntries)
+	// so archived subagents and hidden CLI tasks never inflate `total` and then vanish during page enrichment.
 	knownSubagentIDs := make(map[string]struct{})
 	for _, children := range snapshotSubagentLinks() {
 		for _, cid := range children {
 			knownSubagentIDs[cid] = struct{}{}
 		}
 	}
+	localVisMeta := snapshotLocalVisibilityMeta(p.getAntigravityDBPath())
+	for cid, entry := range localVisMeta {
+		if entry.parentID != "" || entry.depth > 0 || entry.hasSubagentOrScript {
+			knownSubagentIDs[cid] = struct{}{}
+		}
+	}
 	hierarchyMu.RLock()
 	for cid, entry := range hierarchyCache {
-		if entry.parentID != "" || entry.depth > 0 {
+		if entry.parentID != "" || entry.depth > 0 || entry.hasSubagentOrScript {
 			knownSubagentIDs[cid] = struct{}{}
+		}
+		if _, has := localVisMeta[cid]; !has {
+			if localVisMeta == nil {
+				localVisMeta = make(map[string]hierarchyMeta)
+			}
+			localVisMeta[cid] = entry
 		}
 	}
 	hierarchyMu.RUnlock()
@@ -255,6 +322,18 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 			continue
 		}
 		if _, isKnownSub := knownSubagentIDs[id]; isKnownSub {
+			continue
+		}
+		hMeta := localVisMeta[id]
+		diskAnnPID := ""
+		if !isCLIUpstream && (probe.Annotations == nil || strings.TrimSpace(probe.Annotations.ProjectID) == "") &&
+			!probe.Cloud && !p.IsCloudCascade(id) && !p.IsRemoteControlCascade(id) &&
+			(hMeta.defaultCLIProject ||
+				(probe.TrajectoryMetadata != nil && strings.TrimSpace(probe.TrajectoryMetadata.ProjectID) == defaultCLIProjectID) ||
+				strings.TrimSpace(probe.ProjectID) == defaultCLIProjectID) {
+			diskAnnPID = readAnnotationFieldsInDirs(annHomeCandidates, id).projectID
+		}
+		if probe.isHiddenForUpstream(id, isCLIUpstream, diskAnnPID, hMeta) {
 			continue
 		}
 

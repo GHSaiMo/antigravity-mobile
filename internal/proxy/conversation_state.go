@@ -217,7 +217,7 @@ func ComputeCanonicalSummaryState(s map[string]interface{}, queuedCount int, now
 	}
 
 	isArchived := isSummaryArchivedMap(s)
-	isSubagent := isSummarySubagentMap(s)
+	isSubagent := isSummarySubagentMap(s) || isHiddenConversationMap(s, "")
 	isSideQuestion := summaryBool(s, "isSideQuestion")
 
 	rawStatus, _ := s["status"].(string)

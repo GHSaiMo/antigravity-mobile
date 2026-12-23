@@ -371,6 +371,9 @@ func (s *ProjectActivityStore) RecordStatsBatch(projectIDStats map[string]projec
 // extractRealSessionActivity extracts real user conversation project attribution and timestamp
 // from a summary item, excluding subagents, sidecar/automation tasks, and pure chats without workspace.
 func extractRealSessionActivity(cid string, sum upstreamTrajectorySummaryItem, sidecarIDs map[string]bool) (projectID string, unassignedURIs []string, activeTime time.Time, ok bool) {
+	if isUpstreamSummaryItemHidden(cid, sum, false) {
+		return "", nil, time.Time{}, false
+	}
 	if sum.TrajectoryMetadata != nil {
 		meta := sum.TrajectoryMetadata
 		if meta.ParentConversationID != "" ||

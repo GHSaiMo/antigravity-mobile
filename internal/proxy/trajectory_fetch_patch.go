@@ -1181,15 +1181,16 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 		return ""
 	}
 
+	isCLIUpstream := p.isCLIUpstreamForVisibility()
 	runningSubagents := make(map[string]bool)
 	subagentAncestors := make(map[string]string, len(subagentIDs))
 	activeSubagentsByAncestor := make(map[string][]string)
 	idleSubagentsByAncestor := make(map[string][]string)
 	sideQuestionIDs := make(map[string]bool)
-	// Filter out internal subagent sessions while tracking parents of actively running
-	// OR waiting-with-background-work subagents (e.g. Swarm workers holding E2E/build commands or timers).
-	// Keep /btw side-question cascades in summaries so Watcher alerts on questions, approvals, and completions
-	// identically to regular conversations.
+	// Filter out internal subagent sessions and hidden/one-shot CLI tasks while tracking parents of
+	// actively running OR waiting-with-background-work subagents (e.g. Swarm workers holding E2E/build
+	// commands or timers). Keep /btw side-question cascades in summaries so Watcher alerts on
+	// questions, approvals, and completions identically to regular conversations.
 	for id, s := range summaries {
 		if IsCascadeDeletedOrEvicted(id) {
 			delete(summaries, id)
@@ -1206,10 +1207,42 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 				}
 			}
 			delete(summaries, id)
-		} else if isSideQuestionTrajectoryMap(s, id) {
+			continue
+		}
+		if isSideQuestionTrajectoryMap(s, id) {
 			sideQuestionIDs[id] = true
 			if rawStatuses[id] == "CASCADE_RUN_STATUS_RUNNING" || rawBusy[id] {
 				p.NoteActiveSideQuestion(id)
+			}
+			continue
+		}
+		cs := parsedEntries[id]
+		hierarchyMu.RLock()
+		hMeta := hierarchyCache[id]
+		hierarchyMu.RUnlock()
+		if (cs != nil && !hierarchyOverridden[id] && cs.isHiddenAlways) ||
+			isHiddenConversationMap(s, id) ||
+			hMeta.hiddenAlways ||
+			hMeta.hasSubagentOrScript {
+			delete(summaries, id)
+			continue
+		}
+		if !isCLIUpstream {
+			summaryDefCLI := isDefaultCLISessionMap(s, id)
+			summaryAnnPID := summaryAnnotationProjectID(s)
+			if cs != nil && !hierarchyOverridden[id] {
+				summaryDefCLI = cs.isDefaultCLISession
+				summaryAnnPID = cs.annProjectID
+			}
+			if summaryDefCLI || hMeta.defaultCLIProject {
+				diskPID := ""
+				if summaryAnnPID == "" && !isCloudSummaryMap(s) && !p.IsCloudCascade(id) && !p.IsRemoteControlCascade(id) {
+					diskPID = readAnnotationFieldsInDirs(candidates, id).projectID
+				}
+				if isDefaultCLISessionWithOverrides(summaryDefCLI, hMeta.defaultCLIProject, summaryAnnPID, diskPID) {
+					delete(summaries, id)
+					continue
+				}
 			}
 		}
 	}

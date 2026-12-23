@@ -357,7 +357,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			continue
 		}
 		if h, ok := hierarchyCache[id]; ok {
-			if h.parentID != "" || h.depth > 0 {
+			if h.parentID != "" || h.depth > 0 || h.hiddenAlways || h.defaultCLIProject || h.hasSubagentOrScript {
 				hierarchyByID[id] = h
 			}
 			if cs.status == "CASCADE_RUN_STATUS_RUNNING" {
@@ -370,13 +370,20 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 	hierarchyMu.RUnlock()
 	if len(needHierarchy) > 0 {
 		EnrichSummariesHierarchyForDB(listCtx, p.getAntigravityDBPath(), needHierarchy)
+		hierarchyMu.RLock()
 		for id, m := range needHierarchy {
-			pid := extractSummaryParentID(m)
-			depth := summaryStepCount(m["nestingDepth"])
-			if pid != "" || depth > 0 {
-				hierarchyByID[id] = hierarchyMeta{parentID: pid, depth: depth}
+			h := hierarchyCache[id]
+			if h.parentID == "" {
+				h.parentID = extractSummaryParentID(m)
+			}
+			if h.depth == 0 {
+				h.depth = summaryStepCount(m["nestingDepth"])
+			}
+			if h.parentID != "" || h.depth > 0 || h.hiddenAlways || h.defaultCLIProject || h.hasSubagentOrScript {
+				hierarchyByID[id] = h
 			}
 		}
+		hierarchyMu.RUnlock()
 	}
 
 	// Build zombie-filtered ID set without mutating shared cached raw maps.
@@ -388,9 +395,12 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		p.evictExternallyDeletedCascades(zombies, false)
 	}
 
+	isCLIUpstream := p.isCLIUpstreamForVisibility()
+	annHomeCandidates := p.antigravityHomeCandidates()
 	rawStatuses := make(map[string]string, len(zombieCheck))
 	rawModTimes := make(map[string]time.Time, len(zombieCheck))
 	subagentIDs := make(map[string]bool)
+	hiddenIDs := make(map[string]bool)
 	subagentParents := make(map[string]string)
 	subagentRoots := make(map[string]string)
 	sideParentByID := make(map[string]string)
@@ -409,7 +419,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			rawModTimes[id] = cs.modTime
 		}
 		hMeta := hierarchyByID[id]
-		isSub := cs.isSubagent || hMeta.parentID != "" || hMeta.depth > 0
+		isSub := cs.isSubagent || hMeta.parentID != "" || hMeta.depth > 0 || hMeta.hasSubagentOrScript
 		if isSub {
 			subagentIDs[id] = true
 			pid := cs.parentID
@@ -427,7 +437,24 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 				subagentRoots[id] = cs.rootID
 			}
 		}
-		if !IsCascadeDeletedOrEvicted(id) {
+		isHidden := false
+		if !cs.isSideQuestion {
+			if cs.isHiddenAlways || hMeta.hiddenAlways {
+				isHidden = true
+			} else if !isCLIUpstream && (cs.isDefaultCLISession || hMeta.defaultCLIProject) {
+				diskPID := ""
+				if cs.annProjectID == "" && !isCloudSummaryMap(cs.data) && !p.IsCloudCascade(id) && !p.IsRemoteControlCascade(id) {
+					diskPID = readAnnotationFieldsInDirs(annHomeCandidates, id).projectID
+				}
+				if isDefaultCLISessionWithOverrides(cs.isDefaultCLISession, hMeta.defaultCLIProject, cs.annProjectID, diskPID) {
+					isHidden = true
+				}
+			}
+		}
+		if isHidden {
+			hiddenIDs[id] = true
+		}
+		if !IsCascadeDeletedOrEvicted(id) && !isSub && !isHidden {
 			if !cs.archived {
 				rawPreset := cs.permissionPreset
 				if rawPreset == "" {
@@ -551,7 +578,6 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		perIDVariant += "|tl:" + reqTitleLang
 	}
 	perIDGlobalGen := p.enrichedList.currentPerIDGen()
-	annHomeCandidates := p.antigravityHomeCandidates()
 	autoTitleEnabled := !isEnglishLangTag(langHint) && p.AIAssistPrefs().TitleTranslateEnabled && p.IsTranslationAvailable()
 	now := time.Now()
 
@@ -696,7 +722,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 
 	// Partition entries into O(1) per-ID cache hits vs O(|delta|) dirty entries to enrich.
 	for id := range zombieCheck {
-		if IsCascadeDeletedOrEvicted(id) || subagentIDs[id] {
+		if IsCascadeDeletedOrEvicted(id) || subagentIDs[id] || hiddenIDs[id] {
 			continue
 		}
 		cs := parsedEntries[id]
@@ -861,7 +887,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			delete(summaries, id)
 			continue
 		}
-		if isSubagentTrajectoryMap(s, id) || subagentIDs[id] {
+		if isSubagentTrajectoryMap(s, id) || subagentIDs[id] || hiddenIDs[id] || isHiddenConversationMap(s, id) {
 			delete(summaries, id)
 			continue
 		}

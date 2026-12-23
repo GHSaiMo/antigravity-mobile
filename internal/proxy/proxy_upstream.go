@@ -836,6 +836,7 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 		p.activePort = 0
 		p.activeScheme = ""
 		p.activeToken = ""
+		p.activeIsCLI = false
 		p.mu.Unlock()
 		if prevWarmCancel != nil {
 			prevWarmCancel()
@@ -990,6 +991,7 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 	p.activePort = port
 	p.activeScheme = scheme
 	p.activeToken = token
+	p.activeIsCLI = info.IsCLI || inspector.IsAntigravityCLIDataDir(info.AppDataDir)
 	p.lastConnectedPID = info.PID
 	p.lastConnectedPort = port
 	p.lastConnectedScheme = scheme

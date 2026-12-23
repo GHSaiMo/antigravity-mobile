@@ -197,6 +197,7 @@ type Proxy struct {
 	activeToken         string
 	dataDirScope        inspector.TargetScope
 	activeDataDir       string
+	activeIsCLI         bool
 	lastConnectedPID    int
 	lastConnectedPort   int
 	lastConnectedScheme string

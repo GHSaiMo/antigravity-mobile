@@ -65,8 +65,9 @@ func (p *Proxy) GetAllProjects() ([]ProjectItem, error) {
 	token := p.activeToken
 	p.mu.RUnlock()
 
-	cacheKey := fmt.Sprintf("%d|%s|%s|%s|%s|%s|%s|%s|%s",
+	cacheKey := fmt.Sprintf("%d|%t|%s|%s|%s|%s|%s|%s|%s|%s",
 		port,
+		p.isCLIUpstreamForVisibility(),
 		os.Getenv("MGY_INCLUDE_WORKSPACE_CACHE"),
 		os.Getenv("HOME"),
 		os.Getenv("APPDATA"),
@@ -126,6 +127,7 @@ type projectSessionStat struct {
 func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error) {
 
 	// 1. Fetch active/historical sessions statistics if upstream is connected
+	isCLIUpstream := p.isCLIUpstreamForVisibility()
 	sessionStats := make(map[string]projectSessionStat)
 	unassignedURIStats := make(map[string]projectSessionStat)
 	projectIDStats := make(map[string]projectSessionStat)
@@ -135,7 +137,10 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 		trajectories, err := p.fetchTrajectoriesSummary(port, token)
 		if err == nil {
 			for cid, sum := range trajectories {
-				// Exclude internal subagents and sidecar/automation tasks from project statistics
+				// Exclude internal subagents, hidden/one-shot CLI tasks, and sidecar/automation tasks from project statistics
+				if isUpstreamSummaryItemHidden(cid, sum, isCLIUpstream) {
+					continue
+				}
 				if sum.TrajectoryMetadata != nil {
 					meta := sum.TrajectoryMetadata
 					if meta.ParentConversationID != "" ||
@@ -480,6 +485,11 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 	discoveredPaths := make([]string, 0, len(collected))
 
 	for _, prj := range collected {
+		// On Desktop upstreams, hide Antigravity CLI's synthetic "default-cli-project" ("CLI Project")
+		// unless there are visible non-CLI-hidden sessions assigned to it, matching Desktop's native sidebar.
+		if !isCLIUpstream && prj.ID == defaultCLIProjectID && projectIDStats[defaultCLIProjectID].count == 0 {
+			continue
+		}
 		var realActive time.Time
 		if prj.ID != "" {
 			pstat := projectIDStats[prj.ID]

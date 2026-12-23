@@ -1283,6 +1283,7 @@ func (p *Proxy) ApplyLiveSummaryTitleTranslationsForLang(summaries map[string]ma
 	ts.ensureInitLocked()
 	var missing []string
 	seen := make(map[string]bool)
+	isCLIUpstream := p.isCLIUpstreamForVisibility()
 
 	for id, s := range summaries {
 		if s == nil || isSummaryArchived(s) {
@@ -1331,7 +1332,7 @@ func (p *Proxy) ApplyLiveSummaryTitleTranslationsForLang(summaries map[string]ma
 		if !hasEnabledAt || len(missing) >= liveTextMaxTitleOverlayBatch {
 			continue
 		}
-		if ts.baselineIDs[id] || isSubagentTrajectoryMap(s, id) {
+		if ts.baselineIDs[id] || isSubagentTrajectoryMap(s, id) || isHiddenTrajectoryMapForMode(s, id, isCLIUpstream) {
 			continue
 		}
 		createdAt, hasCreated := parseSummaryTimestamp(s["createdTime"])
