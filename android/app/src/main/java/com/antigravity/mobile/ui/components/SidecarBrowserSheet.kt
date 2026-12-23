@@ -54,7 +54,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -1041,30 +1045,69 @@ fun SidecarBrowserDialog(
         }
     }
 
+    val layoutDirection = LocalLayoutDirection.current
+    val sheetBackgroundColor = colors.background
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
-            usePlatformDefaultWidth = false,
+            // Keep usePlatformDefaultWidth = true so Compose 1.7.0 DialogLayout does not clamp
+            // height to configuration.screenHeightDp or overwrite MATCH_PARENT on layout passes;
+            // ConfigureFullScreenDarkDialogWindow explicitly sets MATCH_PARENT + Gravity.FILL.
+            usePlatformDefaultWidth = true,
+            decorFitsSystemWindows = false,
             dismissOnBackPress = true,
             dismissOnClickOutside = false
         )
     ) {
+        ConfigureFullScreenDarkDialogWindow(
+            opaqueBlackBackground = true,
+            lightSystemBars = !colors.isDark,
+            opaqueBackgroundColor = sheetBackgroundColor.toArgb()
+        )
+        val rootView = LocalView.current
+        val screenLocScratch = remember(rootView) { IntArray(2) }
+        var rootPositionKey by remember { mutableStateOf(0L) }
+        val safeSystemPadding = rememberDialogSafeSystemBarsPadding(positionKey = rootPositionKey)
+        val safeTop = safeSystemPadding.calculateTopPadding()
+        val safeBottom = safeSystemPadding.calculateBottomPadding()
+        val safeStart = safeSystemPadding.calculateStartPadding(layoutDirection)
+        val safeEnd = safeSystemPadding.calculateEndPadding(layoutDirection)
+        val imeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+        val effectiveBottom = maxOf(safeBottom, imeBottom)
+
         Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = colors.background
+            modifier = Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { coords ->
+                    rootView.getLocationOnScreen(screenLocScratch)
+                    val size = coords.size
+                    val key = ((screenLocScratch[0].toLong() and 0xFFFFL) shl 48) or
+                        ((screenLocScratch[1].toLong() and 0xFFFFL) shl 32) or
+                        ((size.width.toLong() and 0xFFFFL) shl 16) or
+                        (size.height.toLong() and 0xFFFFL)
+                    if (key != rootPositionKey) {
+                        rootPositionKey = key
+                    }
+                },
+            color = sheetBackgroundColor
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(bottom = effectiveBottom)
             ) {
-                // Top toolbar
+                // Top toolbar (extends surface background seamlessly behind status bar)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(colors.surface)
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                        .padding(
+                            start = safeStart + 6.dp,
+                            end = safeEnd + 6.dp,
+                            top = safeTop + 6.dp,
+                            bottom = 6.dp
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
@@ -1239,7 +1282,12 @@ fun SidecarBrowserDialog(
                     HorizontalDivider(thickness = 0.5.dp, color = colors.border)
                 }
 
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(start = safeStart, end = safeEnd)
+                ) {
                     key(webViewGeneration) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
@@ -1557,7 +1605,9 @@ fun SidecarBrowserDialog(
                                                     text = "父级".loc,
                                                     color = if (el.canSelectParent) colors.textPrimary else colors.textMuted.copy(alpha = 0.5f),
                                                     fontSize = 12.5.sp,
-                                                    fontWeight = FontWeight.SemiBold
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    softWrap = false
                                                 )
                                             }
                                         }
@@ -1598,7 +1648,9 @@ fun SidecarBrowserDialog(
                                                     text = if (onAddElementQuote != null) "添加到对话".loc else "复制元素".loc,
                                                     color = Color.White,
                                                     fontSize = 13.sp,
-                                                    fontWeight = FontWeight.SemiBold
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                         }
