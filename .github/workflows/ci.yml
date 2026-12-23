@@ -239,6 +239,13 @@ jobs:
             ios/Tests/ChatMessageWindowTests.swift -o "$RUNNER_TEMP/chat-window-tests"
           "$RUNNER_TEMP/chat-window-tests"
 
+      - name: Run balanced Text concatenation regression tests
+        if: needs.changes.outputs.ios == 'true'
+        run: |
+          swiftc -parse-as-library ios/Multigravity/Views/BalancedTextConcat.swift \
+            ios/Tests/BalancedTextConcatTests.swift -o "$RUNNER_TEMP/balanced-text-concat-tests"
+          "$RUNNER_TEMP/balanced-text-concat-tests"
+
       - name: Build iOS (unsigned)
         if: needs.changes.outputs.ios == 'true'
         run: |

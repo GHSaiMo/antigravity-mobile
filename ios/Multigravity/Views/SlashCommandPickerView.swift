@@ -63,11 +63,12 @@ public enum SlashCommandTextRenderer {
         )
         guard !segments.isEmpty else { return renderPlainTextWithLinks(text) }
 
-        var result = Text("")
+        var textSegments: [Text] = []
+        textSegments.reserveCapacity(segments.count * 2)
         for seg in segments {
             switch seg {
             case .text(let str):
-                result = result + renderPlainTextWithLinks(str)
+                textSegments.append(renderPlainTextWithLinks(str))
             case .slash(let mention):
                 let iconKey = SlashCommandIconCatalog.resolveIcon(name: mention.name, icon: mention.icon, kind: mention.kind)
                 let iconText: Text = {
@@ -79,19 +80,20 @@ public enum SlashCommandTextRenderer {
                         return Text(Image(uiImage: img)).baselineOffset(-1.5)
                     }
                 }()
+                textSegments.append(iconText)
                 if enableSkillLinks,
                    let defPath = mention.definitionPath?.trimmingCharacters(in: .whitespacesAndNewlines),
                    !defPath.isEmpty {
                     var attr = AttributedString(" \(mention.name)")
                     attr.link = URL(fileURLWithPath: defPath)
-                    result = result + iconText + Text(attr).fontWeight(.semibold)
+                    textSegments.append(Text(attr).fontWeight(.semibold))
                 } else {
                     let nameText = Text(verbatim: " \(mention.name)").fontWeight(.semibold)
-                    result = result + iconText + nameText
+                    textSegments.append(nameText)
                 }
             }
         }
-        return result
+        return BalancedTextConcat.join(textSegments)
     }
 
     private static func renderPlainTextWithLinks(_ str: String) -> Text {

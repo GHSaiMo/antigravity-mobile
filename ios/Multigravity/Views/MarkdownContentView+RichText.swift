@@ -325,11 +325,30 @@ extension MarkdownContentView {
         return InlineCopyActionRegistry.isInternalCopyURL(link, kind: .code)
     }
 
+    private static func makeInlineCodeSpacer(for neighbor: Character, isLeading: Bool, size: CGFloat) -> AttributedString {
+        let str: String
+        let scale: CGFloat
+        if neighbor.isWhitespace {
+            str = " "
+            scale = 0.35
+        } else if (isLeading && leadingOpeningBrackets.contains(neighbor))
+                    || (!isLeading && trailingClosingPunct.contains(neighbor)) {
+            str = "\u{00A0}"
+            scale = 0.60
+        } else {
+            str = " "
+            scale = 0.68
+        }
+        var spacer = AttributedString(str)
+        spacer.font = .system(size: size * scale, design: .monospaced)
+        return spacer
+    }
+
     private static func appendAttributedRange(
         _ range: Range<AttributedString.Index>,
         in fullAttr: AttributedString,
         size: CGFloat,
-        into combined: inout Text,
+        into segments: inout [Text],
         nextSpanID: inout Int
     ) {
         guard range.lowerBound < range.upperBound else { return }
@@ -342,16 +361,24 @@ extension MarkdownContentView {
             }
         }
         guard hasInlineCode else {
-            combined = combined + Text(AttributedString(slice))
+            segments.append(Text(AttributedString(slice)))
             return
         }
 
         let chars = fullAttr.characters
         var plainStart = range.lowerBound
+        var pendingPlain = AttributedString()
 
-        func flushPlain(upTo end: AttributedString.Index) {
+        func appendPlain(upTo end: AttributedString.Index) {
             if plainStart < end {
-                combined = combined + Text(AttributedString(fullAttr[plainStart..<end]))
+                pendingPlain.append(AttributedString(fullAttr[plainStart..<end]))
+            }
+        }
+
+        func flushPendingPlain() {
+            if !pendingPlain.characters.isEmpty {
+                segments.append(Text(pendingPlain))
+                pendingPlain = AttributedString()
             }
         }
 
@@ -359,7 +386,7 @@ extension MarkdownContentView {
             let isInlineCode = Self.isStyledInlineCodeRun(link: run.link, intent: run.inlinePresentationIntent)
             guard isInlineCode else { continue }
 
-            flushPlain(upTo: run.range.lowerBound)
+            appendPlain(upTo: run.range.lowerBound)
 
             let prevChar: Character? = run.range.lowerBound > chars.startIndex
                 ? chars[chars.index(before: run.range.lowerBound)]
@@ -369,42 +396,33 @@ extension MarkdownContentView {
                 : nil
 
             // Keep the inline code span itself 100% pure (zero NBSP/WJ inside code) so long wrapped
-            // tokens never orphan an empty spacer line; reserve balanced breathing room outside the span.
+            // tokens never orphan an empty spacer line; reserve balanced breathing room outside the span
+            // by coalescing spacers into adjacent plain AttributedString buffers.
             if let prev = prevChar {
-                if prev.isWhitespace {
-                    combined = combined + Text(" ").font(.system(size: size * 0.35, design: .monospaced))
-                } else if leadingOpeningBrackets.contains(prev) {
-                    combined = combined + Text("\u{00A0}").font(.system(size: size * 0.60, design: .monospaced))
-                } else {
-                    combined = combined + Text(" ").font(.system(size: size * 0.68, design: .monospaced))
-                }
+                pendingPlain.append(makeInlineCodeSpacer(for: prev, isLeading: true, size: size))
             }
 
             let spanID = nextSpanID
             nextSpanID += 1
-            let codeText: Text
             if #available(iOS 18.0, *) {
-                codeText = Text(AttributedString(fullAttr[run.range]))
-                    .customAttribute(InlineCodePillAttribute(spanID: spanID))
+                flushPendingPlain()
+                segments.append(
+                    Text(AttributedString(fullAttr[run.range]))
+                        .customAttribute(InlineCodePillAttribute(spanID: spanID))
+                )
             } else {
-                codeText = Text(AttributedString(fullAttr[run.range]))
+                pendingPlain.append(AttributedString(fullAttr[run.range]))
             }
-            combined = combined + codeText
 
             if let next = nextChar {
-                if next.isWhitespace {
-                    combined = combined + Text(" ").font(.system(size: size * 0.35, design: .monospaced))
-                } else if trailingClosingPunct.contains(next) {
-                    combined = combined + Text("\u{00A0}").font(.system(size: size * 0.60, design: .monospaced))
-                } else {
-                    combined = combined + Text(" ").font(.system(size: size * 0.68, design: .monospaced))
-                }
+                pendingPlain.append(makeInlineCodeSpacer(for: next, isLeading: false, size: size))
             }
 
             plainStart = run.range.upperBound
         }
 
-        flushPlain(upTo: range.upperBound)
+        appendPlain(upTo: range.upperBound)
+        flushPendingPlain()
     }
 
     private static func buildText(
@@ -412,25 +430,27 @@ extension MarkdownContentView {
         icons: [(name: String, index: AttributedString.Index)],
         size: CGFloat
     ) -> Text {
-        var combined = Text("")
+        var segments: [Text] = []
         var nextSpanID = 1
         guard !icons.isEmpty else {
-            appendAttributedRange(attr.startIndex..<attr.endIndex, in: attr, size: size, into: &combined, nextSpanID: &nextSpanID)
-            return combined
+            appendAttributedRange(attr.startIndex..<attr.endIndex, in: attr, size: size, into: &segments, nextSpanID: &nextSpanID)
+            return BalancedTextConcat.join(segments)
         }
+        segments.reserveCapacity(icons.count * 3 + 1)
         var currentIndex = attr.startIndex
         let iconOffset: CGFloat = (size <= 13) ? -2.2 : -2.0
         for icon in icons {
             if icon.index > currentIndex {
-                appendAttributedRange(currentIndex..<icon.index, in: attr, size: size, into: &combined, nextSpanID: &nextSpanID)
+                appendAttributedRange(currentIndex..<icon.index, in: attr, size: size, into: &segments, nextSpanID: &nextSpanID)
             }
-            combined = combined + Text(Image(icon.name)).baselineOffset(iconOffset) + Text("\u{2009}")
+            segments.append(Text(Image(icon.name)).baselineOffset(iconOffset))
+            segments.append(Text("\u{2009}"))
             if icon.index > currentIndex { currentIndex = icon.index }
         }
         if currentIndex < attr.endIndex {
-            appendAttributedRange(currentIndex..<attr.endIndex, in: attr, size: size, into: &combined, nextSpanID: &nextSpanID)
+            appendAttributedRange(currentIndex..<attr.endIndex, in: attr, size: size, into: &segments, nextSpanID: &nextSpanID)
         }
-        return combined
+        return BalancedTextConcat.join(segments)
     }
     
     enum RichInlineOverlayOp {
@@ -748,7 +768,8 @@ extension MarkdownContentView {
             return buildText(from: attr, icons: [], size: size)
         }
         
-        var combined = Text("")
+        var segments: [Text] = []
+        segments.reserveCapacity(overlayOps.count * 3 + 1)
         var nextSpanID = 1
         var currentIndex = attr.startIndex
         let iconOffset: CGFloat = (size <= 13) ? -2.2 : -2.0
@@ -757,25 +778,26 @@ extension MarkdownContentView {
             switch op {
             case .icon(let iconName, let idx):
                 if idx > currentIndex {
-                    appendAttributedRange(currentIndex..<idx, in: attr, size: size, into: &combined, nextSpanID: &nextSpanID)
+                    appendAttributedRange(currentIndex..<idx, in: attr, size: size, into: &segments, nextSpanID: &nextSpanID)
                 }
-                combined = combined + Text(Image(iconName)).baselineOffset(iconOffset) + Text("\u{2009}")
+                segments.append(Text(Image(iconName)).baselineOffset(iconOffset))
+                segments.append(Text("\u{2009}"))
                 if idx > currentIndex { currentIndex = idx }
             case .mathImage(let formula, let range):
                 guard range.lowerBound >= currentIndex else { continue }
                 if range.lowerBound > currentIndex {
-                    appendAttributedRange(currentIndex..<range.lowerBound, in: attr, size: size, into: &combined, nextSpanID: &nextSpanID)
+                    appendAttributedRange(currentIndex..<range.lowerBound, in: attr, size: size, into: &segments, nextSpanID: &nextSpanID)
                 }
-                combined = combined + Text(Image(uiImage: formula.image)).baselineOffset(-formula.baselineFromBottom)
+                segments.append(Text(Image(uiImage: formula.image)).baselineOffset(-formula.baselineFromBottom))
                 currentIndex = range.upperBound
             }
         }
         
         if currentIndex < attr.endIndex {
-            appendAttributedRange(currentIndex..<attr.endIndex, in: attr, size: size, into: &combined, nextSpanID: &nextSpanID)
+            appendAttributedRange(currentIndex..<attr.endIndex, in: attr, size: size, into: &segments, nextSpanID: &nextSpanID)
         }
         
-        return combined
+        return BalancedTextConcat.join(segments)
     }
     
     // MARK: - Markdown Attributed String Styler
