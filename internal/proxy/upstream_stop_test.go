@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -274,8 +275,51 @@ func TestUpstreamStop_GracefulTimeoutAndManagedCLIPause(t *testing.T) {
 	if resp.Code != "stop_timed_out" || resp.OK {
 		t.Fatalf("unexpected timeout response: %+v", resp)
 	}
+	if strings.Contains(resp.Message, "Keep in menu bar") {
+		t.Fatalf("generic macOS/Linux timeout message should not mention Keep in menu bar: %q", resp.Message)
+	}
 	if activePort, _ := p.ActiveUpstream(); activePort != port {
 		t.Fatalf("expected upstream still active after graceful timeout, got port=%d", activePort)
+	}
+
+	// 1b. Windows Keep in menu bar confirmed -> still 409 stop_timed_out (client-compatible), with exact Keep in menu bar guidance.
+	p.upstreamLaunch.stopDesktopFn = func(_ context.Context, _ inspector.DesktopStopOptions) error {
+		return inspector.ErrDesktopStopKeepInMenuBar
+	}
+	for _, tc := range []struct {
+		lang string
+		want string
+	}{
+		{"en-US", "Keep in menu bar"},
+		{"de-DE", "Keep in menu bar"},
+		{"zh-CN", "Keep in menu bar"},
+	} {
+		kReq := httptest.NewRequest(http.MethodPost, "/gateway/upstream/stop", nil)
+		kReq.Header.Set("Accept-Language", tc.lang)
+		kRec := httptest.NewRecorder()
+		p.ServeHTTP(kRec, kReq)
+		if kRec.Code != http.StatusConflict {
+			t.Fatalf("keep_in_menu_bar (%s) code = %d, want 409", tc.lang, kRec.Code)
+		}
+		var kResp UpstreamStopResponse
+		_ = json.Unmarshal(kRec.Body.Bytes(), &kResp)
+		if kResp.Code != "stop_timed_out" || kResp.OK || !strings.Contains(kResp.Message, tc.want) {
+			t.Fatalf("keep_in_menu_bar (%s) unexpected response: %+v", tc.lang, kResp)
+		}
+	}
+
+	// 1c. Windows generic timeout fallback also mentions Keep in menu bar alongside unsaved changes/dialogs.
+	p.upstreamLaunch.stopDesktopFn = func(_ context.Context, _ inspector.DesktopStopOptions) error {
+		return inspector.ErrDesktopStopWindowsTimedOut
+	}
+	wReq := httptest.NewRequest(http.MethodPost, "/gateway/upstream/stop", nil)
+	wReq.Header.Set("Accept-Language", "en-US")
+	wRec := httptest.NewRecorder()
+	p.ServeHTTP(wRec, wReq)
+	var wResp UpstreamStopResponse
+	_ = json.Unmarshal(wRec.Body.Bytes(), &wResp)
+	if wRec.Code != http.StatusConflict || wResp.Code != "stop_timed_out" || !strings.Contains(wResp.Message, "Keep in menu bar") {
+		t.Fatalf("windows timeout unexpected response (status=%d): %+v", wRec.Code, wResp)
 	}
 
 	// 2. Managed CLI stop dispatches to CLISupervisor.PauseManaged without touching Desktop.

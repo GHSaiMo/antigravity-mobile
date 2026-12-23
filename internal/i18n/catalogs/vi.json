@@ -1324,6 +1324,8 @@
   "proxy.upstream_stop.remote_quitting_of_antigravity_is_di": "Thoát Antigravity từ xa mặc định bị tắt trên gateway này. Đặt MGY_ALLOW_REMOTE_STOP=1 trên máy tính để bật.",
   "proxy.upstream_stop.remote_quitting_of_antigravity_is_no": "Hệ điều hành máy chủ hiện tại chưa hỗ trợ thoát Antigravity từ xa.",
   "proxy.upstream_stop.sent_a_graceful_quit_request_but_ant": "Đã gửi yêu cầu thoát an toàn nhưng Antigravity chưa kịp thoát (có thể còn tệp chưa lưu hoặc hộp thoại xác nhận). Không buộc dừng để bảo vệ dữ liệu; vui lòng kiểm tra máy tính.",
+  "proxy.upstream_stop.stop_timed_out_keep_in_menu_bar": "Antigravity vẫn chạy nền vì tùy chọn \"Keep in menu bar\" đang bật. Hãy tắt \"Keep in menu bar\" trong phần cài đặt của Antigravity để lệnh thoát từ xa có thể đóng hoàn toàn ứng dụng (không buộc dừng để bảo vệ dữ liệu).",
+  "proxy.upstream_stop.stop_timed_out_windows": "Đã gửi yêu cầu thoát an toàn nhưng Antigravity chưa kịp thoát (có thể còn tệp chưa lưu, hộp thoại xác nhận hoặc tùy chọn \"Keep in menu bar\" đang bật trong cài đặt Antigravity). Không buộc dừng để bảo vệ dữ liệu; vui lòng kiểm tra máy tính.",
   "proxy.upstream_stop.this_gateway_is_running_in_headless": "Gateway này đang chạy ở chế độ Hub không giao diện, không có ứng dụng Antigravity cục bộ để thoát.",
   "proxy.v239_helpers.this_antigravity_version_does_not_su": "Phiên bản Antigravity hiện tại không hỗ trợ chuyển cuộc trò chuyện cục bộ sang dự án khác (chỉ hỗ trợ phiên đám mây).",
   "proxy.v239_helpers.upstream_did_not_apply_the_project_c": "Máy chủ không áp dụng thay đổi dự án cho cuộc trò chuyện này; phiên bản hiện tại có thể không hỗ trợ di chuyển.",

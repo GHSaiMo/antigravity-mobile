@@ -1324,6 +1324,8 @@
   "proxy.upstream_stop.remote_quitting_of_antigravity_is_di": "การปิด Antigravity จากระยะไกลถูกปิดไว้เป็นค่าเริ่มต้นบน Gateway นี้ ตั้งค่า MGY_ALLOW_REMOTE_STOP=1 บนคอมพิวเตอร์ของคุณเพื่อเปิดใช้งาน",
   "proxy.upstream_stop.remote_quitting_of_antigravity_is_no": "ระบบปฏิบัติการของเครื่องนี้ยังไม่รองรับการปิด Antigravity จากระยะไกล",
   "proxy.upstream_stop.sent_a_graceful_quit_request_but_ant": "ส่งคำขอปิดแอปอย่างปลอดภัยแล้ว แต่ Antigravity ไม่ปิดภายในเวลาที่กำหนด (อาจมีไฟล์ที่ยังไม่บันทึกหรือหน้าต่างยืนยัน) ไม่ได้บังคับปิดเพื่อปกป้องข้อมูล กรุณาตรวจสอบที่คอมพิวเตอร์",
+  "proxy.upstream_stop.stop_timed_out_keep_in_menu_bar": "Antigravity ยังทำงานอยู่เบื้องหลังเนื่องจากเปิด \"Keep in menu bar\" ไว้ กรุณาปิด \"Keep in menu bar\" ในการตั้งค่าของ Antigravity เพื่อให้การปิดจากระยะไกลปิดแอปได้อย่างสมบูรณ์ (ไม่ได้บังคับปิดเพื่อปกป้องข้อมูล)",
+  "proxy.upstream_stop.stop_timed_out_windows": "ส่งคำขอปิดแอปอย่างปลอดภัยแล้ว แต่ Antigravity ไม่ปิดภายในเวลาที่กำหนด (อาจมีไฟล์ที่ยังไม่บันทึก หน้าต่างยืนยัน หรือเปิด \"Keep in menu bar\" ไว้ในการตั้งค่าของ Antigravity) ไม่ได้บังคับปิดเพื่อปกป้องข้อมูล กรุณาตรวจสอบที่คอมพิวเตอร์",
   "proxy.upstream_stop.this_gateway_is_running_in_headless": "Gateway นี้ทำงานในโหมด Hub แบบไม่มีหน้าจอ ไม่มีแอป Antigravity ในเครื่องให้ปิด",
   "proxy.v239_helpers.this_antigravity_version_does_not_su": "Antigravity เวอร์ชันนี้ไม่รองรับการย้ายการสนทนาในเครื่องไปยังโปรเจกต์อื่น (รองรับเฉพาะการสนทนาบนคลาวด์)",
   "proxy.v239_helpers.upstream_did_not_apply_the_project_c": "โฮสต์ไม่ได้บันทึกการเปลี่ยนโปรเจกต์ของการสนทนานี้ เวอร์ชันนี้อาจไม่รองรับการย้าย",

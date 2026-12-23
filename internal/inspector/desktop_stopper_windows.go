@@ -46,6 +46,12 @@ var (
 		out, err := procutil.HideWindow(exec.CommandContext(qCtx, "taskkill", "/PID", strconv.Itoa(pid))).CombinedOutput()
 		return string(out), err
 	}
+	windowsStopCheckKeepInMenuBarFn = func(targets windowsStopTargets, strictTarget string) bool {
+		appData := strings.TrimSpace(os.Getenv("APPDATA"))
+		home, _ := os.UserHomeDir()
+		paths := windowsAppStorageCandidatePaths(targets.UserDataDirs, strings.TrimSpace(strictTarget) != "", appData, home)
+		return detectWindowsKeepInMenuBar(paths)
+	}
 	windowsStopPollInterval = 250 * time.Millisecond
 )
 
@@ -124,6 +130,26 @@ func stopDesktopAppOS(ctx context.Context, opts DesktopStopOptions, strictTarget
 		return permErr
 	}
 
+	classifyTimeoutErr := func(t windowsStopTargets) error {
+		if windowsStopCheckKeepInMenuBarFn(t, strictTarget) {
+			return ErrDesktopStopKeepInMenuBar
+		}
+		return ErrDesktopStopWindowsTimedOut
+	}
+
+	// If no process accepted WM_CLOSE (e.g. Antigravity is already hidden in the system tray
+	// with zero top-level windows), re-check once and fail fast instead of polling for the full timeout.
+	if !sentAny {
+		cur := queryTargets()
+		if len(cur.AllTrackedPIDs) == 0 {
+			return nil
+		}
+		if len(cur.UserDataDirs) == 0 {
+			cur.UserDataDirs = targets.UserDataDirs
+		}
+		return classifyTimeoutErr(cur)
+	}
+
 	// Pure graceful wait — NEVER escalate to taskkill /F.
 	exited := waitUntilStopCondition(ctx, opts.WaitTimeout, windowsStopPollInterval, func() bool {
 		cur := queryTargets()
@@ -135,7 +161,7 @@ func stopDesktopAppOS(ctx context.Context, opts DesktopStopOptions, strictTarget
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	return ErrDesktopStopTimedOut
+	return classifyTimeoutErr(targets)
 }
 
 func stopExternalCLIOS(ctx context.Context, pid int, waitTimeout time.Duration) error {

@@ -260,6 +260,17 @@ func formatUpstreamStopErrorMessage(uiLang, code string, activeCount int) string
 	}
 }
 
+func formatDesktopStopErrorMessage(uiLang string, err error, code string) string {
+	switch {
+	case errors.Is(err, inspector.ErrDesktopStopKeepInMenuBar):
+		return i18n.CatFor(uiLang, "proxy.upstream_stop.stop_timed_out_keep_in_menu_bar")
+	case errors.Is(err, inspector.ErrDesktopStopWindowsTimedOut):
+		return i18n.CatFor(uiLang, "proxy.upstream_stop.stop_timed_out_windows")
+	default:
+		return formatUpstreamStopErrorMessage(uiLang, code, 0)
+	}
+}
+
 // HandleUpstreamStop handles POST /gateway/upstream/stop to gracefully quit the local
 // Antigravity Desktop app (or pause/stop managed CLISupervisor). Opt-in via MGY_ALLOW_REMOTE_STOP=1,
 // paired-only, fail-closed on active tasks, and strictly graceful (never SIGKILL or taskkill /F).
@@ -428,7 +439,7 @@ func (p *Proxy) HandleUpstreamStop(w http.ResponseWriter, r *http.Request) {
 			Code:    errCode,
 			Error:   errCode,
 			Target:  target,
-			Message: formatUpstreamStopErrorMessage(uiLang, errCode, 0),
+			Message: formatDesktopStopErrorMessage(uiLang, stopErr, errCode),
 		})
 		return
 	}

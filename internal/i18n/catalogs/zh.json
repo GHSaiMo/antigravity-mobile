@@ -1324,6 +1324,8 @@
   "proxy.upstream_stop.remote_quitting_of_antigravity_is_di": "电脑端网关默认未开启远程退出 Antigravity，如需启用请在电脑端配置 MGY_ALLOW_REMOTE_STOP=1",
   "proxy.upstream_stop.remote_quitting_of_antigravity_is_no": "当前电脑操作系统暂不支持远程退出电脑端 Antigravity",
   "proxy.upstream_stop.sent_a_graceful_quit_request_but_ant": "已向电脑端发送优雅退出请求，但 Antigravity 未在超时前退出（可能存在未保存文件或关闭确认弹窗），未执行强杀以保护数据，请在电脑端确认",
+  "proxy.upstream_stop.stop_timed_out_keep_in_menu_bar": "Antigravity 开启了「Keep in menu bar（保留在菜单栏/后台运行）」，Windows 优雅退出仅关闭窗口而进程仍留在托盘。请在 Antigravity 设置中关闭该选项后再使用远程停止（未执行强杀以保护数据）。",
+  "proxy.upstream_stop.stop_timed_out_windows": "已向电脑端发送优雅退出请求，但 Antigravity 未在超时前退出（可能存在未保存文件、关闭确认弹窗，或 Antigravity 设置中开启了「Keep in menu bar」后台常驻）。未执行强杀以保护数据，请在电脑端确认。",
   "proxy.upstream_stop.this_gateway_is_running_in_headless": "当前连接的是无头 Hub 节点，本机不包含可退出的电脑端 Antigravity",
   "proxy.v239_helpers.this_antigravity_version_does_not_su": "当前 Antigravity 版本不支持将本地会话移至其他项目（仅云端会话支持调整归属项目）",
   "proxy.v239_helpers.upstream_did_not_apply_the_project_c": "上游未生效该会话的项目归属变更，当前版本可能不支持移动此类会话",

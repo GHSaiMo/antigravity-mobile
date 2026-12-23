@@ -1324,6 +1324,8 @@
   "proxy.upstream_stop.remote_quitting_of_antigravity_is_di": "電腦端閘道預設未開啟遠端結束 Antigravity，如需啟用請在電腦端設定 MGY_ALLOW_REMOTE_STOP=1",
   "proxy.upstream_stop.remote_quitting_of_antigravity_is_no": "目前電腦作業系統暫不支援遠端結束電腦端 Antigravity",
   "proxy.upstream_stop.sent_a_graceful_quit_request_but_ant": "已向電腦端發送優雅結束請求，但 Antigravity 未在逾時前結束（可能存在未儲存檔案或關閉確認彈窗），未執行強殺以保護資料，請在電腦端確認",
+  "proxy.upstream_stop.stop_timed_out_keep_in_menu_bar": "Antigravity 開啟了「Keep in menu bar（保留在選單列／背景執行）」，Windows 優雅結束僅會關閉視窗而程序仍留在系統匣。請在 Antigravity 設定中關閉該選項後再使用遠端停止（未執行強殺以保護資料）。",
+  "proxy.upstream_stop.stop_timed_out_windows": "已向電腦端發送優雅結束請求，但 Antigravity 未在逾時前結束（可能存在未儲存檔案、關閉確認彈窗，或 Antigravity 設定中開啟了「Keep in menu bar」背景常駐）。未執行強殺以保護資料，請在電腦端確認。",
   "proxy.upstream_stop.this_gateway_is_running_in_headless": "目前連線的是無頭 Hub 節點，本機不包含可結束的電腦端 Antigravity",
   "proxy.v239_helpers.this_antigravity_version_does_not_su": "目前 Antigravity 版本不支援將本機工作階段移至其他專案（僅雲端工作階段支援調整歸屬專案）",
   "proxy.v239_helpers.upstream_did_not_apply_the_project_c": "上游未生效該工作階段的專案歸屬變更，目前版本可能不支援移動此類工作階段",

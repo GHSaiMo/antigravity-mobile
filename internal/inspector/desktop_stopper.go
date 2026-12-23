@@ -5,7 +5,9 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -27,6 +29,8 @@ const (
 var (
 	ErrDesktopStopNotRunning       = errors.New("antigravity process is not running")
 	ErrDesktopStopTimedOut         = errors.New("antigravity did not exit gracefully before timeout")
+	ErrDesktopStopKeepInMenuBar    = fmt.Errorf("%w: keep in menu bar is enabled", ErrDesktopStopTimedOut)
+	ErrDesktopStopWindowsTimedOut  = fmt.Errorf("%w: windows graceful close timed out", ErrDesktopStopTimedOut)
 	ErrDesktopStopProfileIsolated  = errors.New("remote desktop stop is disabled in isolated profile mode without a scoped launcher")
 	ErrDesktopStopUnsupportedOS    = errors.New("remote desktop stop is not supported on this OS")
 	ErrDesktopStopPermissionDenied = errors.New("permission denied stopping antigravity process")
@@ -379,7 +383,173 @@ type windowsStopTargets struct {
 	MainDesktopPIDs  []int
 	DesktopPIDs      []int
 	AllTrackedPIDs   []int
+	UserDataDirs     []string
 	ConnectedMatched bool
+}
+
+const maxAppStorageReadBytes = 16 * 1024 * 1024
+
+// splitWindowsCommandLineArgs splits a Windows command line into arguments following
+// CommandLineToArgvW quote/backslash rules so paths containing spaces are preserved.
+func splitWindowsCommandLineArgs(cmdline string) []string {
+	var args []string
+	var cur strings.Builder
+	inToken := false
+	inQuotes := false
+
+	for i := 0; i < len(cmdline); {
+		ch := cmdline[i]
+		if !inQuotes && (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
+			if inToken {
+				args = append(args, cur.String())
+				cur.Reset()
+				inToken = false
+			}
+			i++
+			continue
+		}
+		inToken = true
+		if ch == '\\' {
+			slashes := 0
+			for i < len(cmdline) && cmdline[i] == '\\' {
+				slashes++
+				i++
+			}
+			if i < len(cmdline) && cmdline[i] == '"' {
+				for j := 0; j < slashes/2; j++ {
+					cur.WriteByte('\\')
+				}
+				if slashes%2 == 1 {
+					cur.WriteByte('"')
+				} else {
+					inQuotes = !inQuotes
+				}
+				i++
+			} else {
+				for j := 0; j < slashes; j++ {
+					cur.WriteByte('\\')
+				}
+			}
+			continue
+		}
+		if ch == '"' {
+			inQuotes = !inQuotes
+			i++
+			continue
+		}
+		cur.WriteByte(ch)
+		i++
+	}
+	if inToken {
+		args = append(args, cur.String())
+	}
+	return args
+}
+
+// extractWindowsUserDataDir returns the --user-data-dir argument from an Electron command line if present.
+func extractWindowsUserDataDir(cmdline string) string {
+	args := splitWindowsCommandLineArgs(cmdline)
+	const prefix = "--user-data-dir="
+	for i := 0; i < len(args); i++ {
+		arg := strings.TrimSpace(args[i])
+		lower := strings.ToLower(arg)
+		if strings.HasPrefix(lower, prefix) {
+			val := strings.Trim(strings.TrimSpace(arg[len(prefix):]), `"'`)
+			if val != "" {
+				return val
+			}
+		} else if lower == "--user-data-dir" && i+1 < len(args) {
+			next := strings.Trim(strings.TrimSpace(args[i+1]), `"'`)
+			if next != "" && !strings.HasPrefix(next, "-") {
+				return next
+			}
+		}
+	}
+	return ""
+}
+
+// parseAppStorageRunInBackground inspects Antigravity's app_storage.json content (read-only)
+// and reports whether SettingKey.RUN_IN_BACKGROUND ("runInBackground" / "Keep in menu bar") is enabled.
+func parseAppStorageRunInBackground(raw []byte) bool {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || !strings.HasPrefix(trimmed, "{") {
+		return false
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(trimmed), &doc); err != nil {
+		return false
+	}
+	val, ok := doc["runInBackground"]
+	if !ok || val == nil {
+		return false
+	}
+	switch v := val.(type) {
+	case bool:
+		return v
+	case string:
+		return strings.EqualFold(strings.TrimSpace(v), "true")
+	default:
+		return false
+	}
+}
+
+// windowsAppStorageCandidatePaths resolves read-only candidate paths for Antigravity's app_storage.json
+// on Windows. If explicit --user-data-dir flags were observed on the running desktop process, only those
+// directories are inspected; in strict profile mode without an observed --user-data-dir it fails closed.
+func windowsAppStorageCandidatePaths(explicitUserDataDirs []string, strictMode bool, appDataEnv, homeDir string) []string {
+	var paths []string
+	seen := make(map[string]bool)
+	addDir := func(dir string) {
+		dir = strings.TrimSpace(dir)
+		if dir == "" {
+			return
+		}
+		p := filepath.Join(dir, "app_storage.json")
+		key := normalizeWinPathLower(p)
+		if key == "" || seen[key] {
+			return
+		}
+		seen[key] = true
+		paths = append(paths, p)
+	}
+
+	if len(explicitUserDataDirs) > 0 {
+		for _, dir := range explicitUserDataDirs {
+			addDir(dir)
+		}
+		return paths
+	}
+	if strictMode {
+		return nil
+	}
+	if appData := strings.TrimSpace(appDataEnv); appData != "" {
+		addDir(filepath.Join(appData, "Antigravity"))
+		addDir(filepath.Join(appData, "Antigravity IDE"))
+	}
+	if home := strings.TrimSpace(homeDir); home != "" {
+		addDir(filepath.Join(home, "AppData", "Roaming", "Antigravity"))
+		addDir(filepath.Join(home, "AppData", "Roaming", "Antigravity IDE"))
+	}
+	return paths
+}
+
+// detectWindowsKeepInMenuBar performs a bounded read-only inspection of candidate app_storage.json
+// files and returns true if any confirms runInBackground is enabled.
+func detectWindowsKeepInMenuBar(candidatePaths []string) bool {
+	for _, p := range candidatePaths {
+		fi, err := os.Stat(p)
+		if err != nil || !fi.Mode().IsRegular() || fi.Size() <= 0 || fi.Size() > maxAppStorageReadBytes {
+			continue
+		}
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		if parseAppStorageRunInBackground(raw) {
+			return true
+		}
+	}
+	return false
 }
 
 func isWindowsStopDesktopName(nameLower string) bool {
@@ -428,6 +598,16 @@ func parseWindowsStopTargets(jsonOut string, selfPID int, customAppPath, strictT
 	seenAll := make(map[int]bool)
 	seenDesktop := make(map[int]bool)
 	seenMain := make(map[int]bool)
+	seenUserData := make(map[string]bool)
+	recordUserDataDir := func(cmdline string) {
+		if dir := extractWindowsUserDataDir(cmdline); dir != "" {
+			key := normalizeWinPathLower(dir)
+			if key != "" && !seenUserData[key] {
+				seenUserData[key] = true
+				out.UserDataDirs = append(out.UserDataDirs, dir)
+			}
+		}
+	}
 	for _, p := range procs {
 		if p.ProcessID <= 0 || p.ProcessID == selfPID || seenAll[p.ProcessID] {
 			continue
@@ -454,6 +634,7 @@ func parseWindowsStopTargets(jsonOut string, selfPID int, customAppPath, strictT
 					seenMain[p.ProcessID] = true
 					out.MainDesktopPIDs = append(out.MainDesktopPIDs, p.ProcessID)
 				}
+				recordUserDataDir(cmdline)
 				continue
 			}
 			if connectedPID > 0 && p.ProcessID == connectedPID && (strings.HasPrefix(nameLower, "language_server") || nameLower == "agy.exe" || nameLower == "antigravity-cli.exe") {
@@ -482,6 +663,7 @@ func parseWindowsStopTargets(jsonOut string, selfPID int, customAppPath, strictT
 				seenMain[p.ProcessID] = true
 				out.MainDesktopPIDs = append(out.MainDesktopPIDs, p.ProcessID)
 			}
+			recordUserDataDir(cmdline)
 			continue
 		}
 

@@ -1,6 +1,8 @@
 package inspector
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -107,5 +109,84 @@ func TestParseWindowsStopTargets_StandardStrictAndIgnored(t *testing.T) {
 	csvStrict := parseWindowsStopTasklistCSV("\"Antigravity.exe\",\"301\",\"Console\",\"1\",\"100,000 K\"\n", 304, "", `D:\WorkProfile\Antigravity.exe`)
 	if len(csvStrict.AllTrackedPIDs) != 0 {
 		t.Fatalf("expected CSV fallback in strict mode to fail closed, got %v", csvStrict.AllTrackedPIDs)
+	}
+}
+
+func TestWindowsKeepInMenuBarDetectionAndUserDataDirParsing(t *testing.T) {
+	cases := []struct {
+		cmdline string
+		want    string
+	}{
+		{`"C:\Program Files\Antigravity\Antigravity.exe" --user-data-dir="C:\Users\alice\My Data"`, `C:\Users\alice\My Data`},
+		{`"C:\Program Files\Antigravity\Antigravity.exe" --user-data-dir=D:\Work\AGY --flag`, `D:\Work\AGY`},
+		{`"C:\Program Files\Antigravity\Antigravity.exe" --user-data-dir "C:\Users\alice\Space Dir" --type=renderer`, `C:\Users\alice\Space Dir`},
+		{`"C:\Program Files\Antigravity\Antigravity.exe" --type=gpu-process`, ""},
+	}
+	for _, tc := range cases {
+		if got := extractWindowsUserDataDir(tc.cmdline); got != tc.want {
+			t.Errorf("extractWindowsUserDataDir(%q) = %q, want %q", tc.cmdline, got, tc.want)
+		}
+	}
+
+	cimJSON := `[
+		{"ProcessId":401,"Name":"Antigravity.exe","ExecutablePath":"C:\\Users\\alice\\AppData\\Local\\Programs\\antigravity\\Antigravity.exe","CommandLine":"\"C:\\Users\\alice\\AppData\\Local\\Programs\\antigravity\\Antigravity.exe\" --user-data-dir=\"D:\\Profiles\\Work Dir\""},
+		{"ProcessId":402,"Name":"Antigravity.exe","ExecutablePath":"C:\\Users\\alice\\AppData\\Local\\Programs\\antigravity\\Antigravity.exe","CommandLine":"\"C:\\Users\\alice\\AppData\\Local\\Programs\\antigravity\\Antigravity.exe\" --type=renderer --user-data-dir=\"D:\\Profiles\\Work Dir\""}
+	]`
+	parsed := parseWindowsStopTargets(cimJSON, 999, "", "", 0)
+	if !reflect.DeepEqual(parsed.UserDataDirs, []string{`D:\Profiles\Work Dir`}) {
+		t.Fatalf("UserDataDirs = %v, want [`D:\\Profiles\\Work Dir`]", parsed.UserDataDirs)
+	}
+
+	// parseAppStorageRunInBackground supports both string "true" (Antigravity 2.x SettingsService) and boolean true.
+	if !parseAppStorageRunInBackground([]byte(`{"runInBackground":"true","other":"x"}`)) {
+		t.Fatalf("expected string true to parse as true")
+	}
+	if !parseAppStorageRunInBackground([]byte(`{"runInBackground": true}`)) {
+		t.Fatalf("expected bool true to parse as true")
+	}
+	if parseAppStorageRunInBackground([]byte(`{"runInBackground":"false"}`)) {
+		t.Fatalf("expected string false to parse as false")
+	}
+	if parseAppStorageRunInBackground([]byte(`{"other":"true"}`)) {
+		t.Fatalf("expected missing key to default false on Windows")
+	}
+	if parseAppStorageRunInBackground([]byte(`not-json`)) {
+		t.Fatalf("expected invalid JSON to return false")
+	}
+
+	// Candidate path resolution: explicit --user-data-dir takes priority over APPDATA; strict mode fails closed without explicit dir.
+	tmp := t.TempDir()
+	explicitDir := filepath.Join(tmp, "explicit")
+	defaultAppData := filepath.Join(tmp, "Roaming")
+	defaultAGYDir := filepath.Join(defaultAppData, "Antigravity")
+	if err := os.MkdirAll(explicitDir, 0o755); err != nil {
+		t.Fatalf("mkdir explicit: %v", err)
+	}
+	if err := os.MkdirAll(defaultAGYDir, 0o755); err != nil {
+		t.Fatalf("mkdir default: %v", err)
+	}
+	// Default profile has runInBackground=true, explicit profile has runInBackground=false.
+	if err := os.WriteFile(filepath.Join(defaultAGYDir, "app_storage.json"), []byte(`{"runInBackground":"true"}`), 0o600); err != nil {
+		t.Fatalf("write default app_storage: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(explicitDir, "app_storage.json"), []byte(`{"runInBackground":"false"}`), 0o600); err != nil {
+		t.Fatalf("write explicit app_storage: %v", err)
+	}
+
+	// Non-strict without explicit dir finds default profile's runInBackground=true.
+	defaultPaths := windowsAppStorageCandidatePaths(nil, false, defaultAppData, "")
+	if !detectWindowsKeepInMenuBar(defaultPaths) {
+		t.Fatalf("expected detectWindowsKeepInMenuBar=true for default APPDATA path %v", defaultPaths)
+	}
+
+	// Explicit --user-data-dir must NOT fall back to default APPDATA (prevents cross-profile false positives).
+	explicitPaths := windowsAppStorageCandidatePaths([]string{explicitDir}, false, defaultAppData, "")
+	if detectWindowsKeepInMenuBar(explicitPaths) {
+		t.Fatalf("expected detectWindowsKeepInMenuBar=false when explicit --user-data-dir has runInBackground=false")
+	}
+
+	// Strict mode without explicit --user-data-dir must fail closed and return nil paths.
+	if strictPaths := windowsAppStorageCandidatePaths(nil, true, defaultAppData, ""); len(strictPaths) != 0 {
+		t.Fatalf("expected nil paths in strict mode without explicit --user-data-dir, got %v", strictPaths)
 	}
 }

@@ -1324,6 +1324,8 @@
   "proxy.upstream_stop.remote_quitting_of_antigravity_is_di": "このゲートウェイでは Antigravity のリモート終了は既定で無効です。有効にするには PC 側で MGY_ALLOW_REMOTE_STOP=1 を設定してください。",
   "proxy.upstream_stop.remote_quitting_of_antigravity_is_no": "現在のホスト OS では Antigravity のリモート終了に対応していません。",
   "proxy.upstream_stop.sent_a_graceful_quit_request_but_ant": "PC 側へ正常終了リクエストを送信しましたが、タイムアウトまでに終了しませんでした（未保存ファイルや確認ダイアログがある可能性があります）。データ保護のため強制終了は行っていません。PC 側でご確認ください。",
+  "proxy.upstream_stop.stop_timed_out_keep_in_menu_bar": "Antigravity の「Keep in menu bar」が有効なため、ウィンドウを閉じてもバックグラウンドで動作し続けています。リモート終了で完全に閉じるには Antigravity の設定で「Keep in menu bar」をオフにしてください（データ保護のため強制終了は行っていません）。",
+  "proxy.upstream_stop.stop_timed_out_windows": "PC 側へ正常終了リクエストを送信しましたが、タイムアウトまでに終了しませんでした（未保存ファイルや確認ダイアログがあるか、Antigravity 設定で「Keep in menu bar」が有効になっている可能性があります）。データ保護のため強制終了は行っていません。PC 側でご確認ください。",
   "proxy.upstream_stop.this_gateway_is_running_in_headless": "現在接続中のゲートウェイはヘッドレス Hub モードのため、ローカルに終了可能な Antigravity がありません。",
   "proxy.v239_helpers.this_antigravity_version_does_not_su": "現在の Antigravity バージョンではローカル会話を別プロジェクトへ移動できません（クラウド会話のみ対応）。",
   "proxy.v239_helpers.upstream_did_not_apply_the_project_c": "プロジェクト移動がホスト側で反映されませんでした。現在のバージョンではこの会話の移動に対応していない可能性があります。",

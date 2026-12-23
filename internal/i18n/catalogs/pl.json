@@ -1324,6 +1324,8 @@
   "proxy.upstream_stop.remote_quitting_of_antigravity_is_di": "Zdalne zamykanie Antigravity jest domyślnie wyłączone w tym Gateway. Ustaw MGY_ALLOW_REMOTE_STOP=1 na komputerze, aby je włączyć.",
   "proxy.upstream_stop.remote_quitting_of_antigravity_is_no": "Zdalne zamykanie Antigravity nie jest obsługiwane w tym systemie operacyjnym.",
   "proxy.upstream_stop.sent_a_graceful_quit_request_but_ant": "Wysłano żądanie bezpiecznego zamknięcia, ale Antigravity nie zamknął się na czas (możliwe niezapisane zmiany lub okno potwierdzenia). Pominięto wymuszone zamknięcie dla ochrony danych; sprawdź komputer.",
+  "proxy.upstream_stop.stop_timed_out_keep_in_menu_bar": "Antigravity nadal działa w tle, ponieważ włączona jest opcja „Keep in menu bar”. Wyłącz „Keep in menu bar” w ustawieniach Antigravity, aby zdalne zamykanie mogło całkowicie zakończyć aplikację (pominięto wymuszone zamknięcie dla ochrony danych).",
+  "proxy.upstream_stop.stop_timed_out_windows": "Wysłano żądanie bezpiecznego zamknięcia, ale Antigravity nie zamknął się na czas (możliwe niezapisane zmiany, okno potwierdzenia lub włączona opcja „Keep in menu bar” w ustawieniach Antigravity). Pominięto wymuszone zamknięcie dla ochrony danych; sprawdź komputer.",
   "proxy.upstream_stop.this_gateway_is_running_in_headless": "Ten Gateway działa w trybie headless Hub i nie ma lokalnej instancji Antigravity do zamknięcia.",
   "proxy.v239_helpers.this_antigravity_version_does_not_su": "Ta wersja Antigravity nie obsługuje przenoszenia lokalnych rozmów między projektami (obsługiwane są tylko rozmowy w chmurze).",
   "proxy.v239_helpers.upstream_did_not_apply_the_project_c": "Host nie zastosował zmiany projektu dla tej rozmowy; ta wersja może nie obsługiwać jej przenoszenia.",

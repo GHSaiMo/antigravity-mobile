@@ -1324,6 +1324,8 @@
   "proxy.upstream_stop.remote_quitting_of_antigravity_is_di": "Remote quitting of Antigravity is disabled by default on this gateway. Set MGY_ALLOW_REMOTE_STOP=1 on your computer to enable it.",
   "proxy.upstream_stop.remote_quitting_of_antigravity_is_no": "Remote quitting of Antigravity is not supported on this host operating system.",
   "proxy.upstream_stop.sent_a_graceful_quit_request_but_ant": "Sent a graceful quit request, but Antigravity did not exit in time (it may have unsaved changes or a close dialog). Force-kill was skipped to protect your work; please check your computer.",
+  "proxy.upstream_stop.stop_timed_out_keep_in_menu_bar": "Antigravity stayed running in the background because \"Keep in menu bar\" is enabled. Disable \"Keep in menu bar\" in Antigravity Settings so remote stop can quit it completely (force-kill was skipped to protect your work).",
+  "proxy.upstream_stop.stop_timed_out_windows": "Sent a graceful quit request, but Antigravity did not exit in time (it may have unsaved changes, a close dialog, or \"Keep in menu bar\" enabled in Antigravity Settings). Force-kill was skipped to protect your work; please check your computer.",
   "proxy.upstream_stop.this_gateway_is_running_in_headless": "This gateway is running in headless Hub mode with no local Antigravity instance to quit.",
   "proxy.v239_helpers.this_antigravity_version_does_not_su": "This Antigravity version does not support moving local conversations between projects (only cloud conversations can be moved).",
   "proxy.v239_helpers.upstream_did_not_apply_the_project_c": "Upstream did not apply the project change for this conversation; this host version may not support moving it.",

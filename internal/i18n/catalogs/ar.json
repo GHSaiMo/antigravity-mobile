@@ -1324,6 +1324,8 @@
   "proxy.upstream_stop.remote_quitting_of_antigravity_is_di": "تم تعطيل إنهاء Antigravity عن بُعد افتراضياً على هذه البوابة. اضبط MGY_ALLOW_REMOTE_STOP=1 على حاسوبك لتفعيله.",
   "proxy.upstream_stop.remote_quitting_of_antigravity_is_no": "إنهاء Antigravity عن بُعد غير مدعوم على نظام التشغيل هذا.",
   "proxy.upstream_stop.sent_a_graceful_quit_request_but_ant": "تم إرسال طلب إنهاء آمن، لكن Antigravity لم يُغلق قبل انتهاء المهلة (قد توجد تعديلات غير محفوظة أو نافذة تأكيد). تم تجنب الإنهاء القسري لحماية عملك؛ يرجى التحقق من حاسوبك.",
+  "proxy.upstream_stop.stop_timed_out_keep_in_menu_bar": "بقي Antigravity يعمل في الخلفية لأن خيار \"Keep in menu bar\" مفعّل. عطّل \"Keep in menu bar\" في إعدادات Antigravity ليتمكن الإيقاف عن بُعد من إغلاقه بالكامل (تم تجنب الإنهاء القسري لحماية عملك).",
+  "proxy.upstream_stop.stop_timed_out_windows": "تم إرسال طلب إنهاء آمن، لكن Antigravity لم يُغلق قبل انتهاء المهلة (قد توجد تعديلات غير محفوظة أو نافذة تأكيد أو يكون خيار \"Keep in menu bar\" مفعّلاً في إعدادات Antigravity). تم تجنب الإنهاء القسري لحماية عملك؛ يرجى التحقق من حاسوبك.",
   "proxy.upstream_stop.this_gateway_is_running_in_headless": "تعمل هذه البوابة في وضع Hub بدون واجهة ولا توجد نسخة Antigravity محلية لإنهائها.",
   "proxy.v239_helpers.this_antigravity_version_does_not_su": "لا يدعم إصدار Antigravity الحالي نقل المحادثات المحلية بين المشاريع (تتوفر هذه الميزة للمحادثات السحابية فقط).",
   "proxy.v239_helpers.upstream_did_not_apply_the_project_c": "لم يطبّق المضيف تغيير المشروع لهذه المحادثة؛ قد لا يدعم هذا الإصدار نقلها.",

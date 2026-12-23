@@ -1324,6 +1324,8 @@
   "proxy.upstream_stop.remote_quitting_of_antigravity_is_di": "이 게이트웨이에서는 Antigravity 원격 종료가 기본적으로 비활성화되어 있습니다. 활성화하려면 컴퓨터에서 MGY_ALLOW_REMOTE_STOP=1을 설정하세요.",
   "proxy.upstream_stop.remote_quitting_of_antigravity_is_no": "현재 호스트 운영체제에서는 Antigravity 원격 종료를 지원하지 않습니다.",
   "proxy.upstream_stop.sent_a_graceful_quit_request_but_ant": "안전 종료 요청을 보냈지만 시간 내에 Antigravity가 종료되지 않았습니다(저장되지 않은 파일이나 종료 확인 창이 있을 수 있음). 데이터 보호를 위해 강제 종료하지 않았습니다. 컴퓨터에서 확인해 주세요.",
+  "proxy.upstream_stop.stop_timed_out_keep_in_menu_bar": "Antigravity의 \"Keep in menu bar\" 설정이 켜져 있어 창을 닫아도 백그라운드에서 계속 실행됩니다. 원격 종료로 완전히 닫으려면 Antigravity 설정에서 \"Keep in menu bar\"를 꺼 주세요(데이터 보호를 위해 강제 종료하지 않았습니다).",
+  "proxy.upstream_stop.stop_timed_out_windows": "안전 종료 요청을 보냈지만 시간 내에 Antigravity가 종료되지 않았습니다(저장되지 않은 파일, 종료 확인 창, 또는 Antigravity 설정의 \"Keep in menu bar\"가 켜져 있을 수 있음). 데이터 보호를 위해 강제 종료하지 않았습니다. 컴퓨터에서 확인해 주세요.",
   "proxy.upstream_stop.this_gateway_is_running_in_headless": "이 게이트웨이는 헤드리스 Hub 모드로 실행 중이어서 종료할 로컬 Antigravity가 없습니다.",
   "proxy.v239_helpers.this_antigravity_version_does_not_su": "현재 Antigravity 버전에서는 로컬 대화를 다른 프로젝트로 이동할 수 없습니다(클라우드 대화만 지원).",
   "proxy.v239_helpers.upstream_did_not_apply_the_project_c": "상위 호스트에서 프로젝트 이동이 반영되지 않았습니다. 현재 버전에서는 이 대화의 이동을 지원하지 않을 수 있습니다.",
