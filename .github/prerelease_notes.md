@@ -22,6 +22,8 @@
   - 将 `cachedTimestampDecorations` 精准切片至可见窗口行并扩容日期缓存至 2048，消除缓存快照水合期间重复同步 `buildTurns` 开销，并在后台 `.utility` 队列预热最近 4 个缓存会话的尾部 Markdown 解析管线，大幅提升大上下文对话切换跟手度。
 - **修复自定义文件夹排序自动回退并清理残留演示路径（Go / iOS / Android，#212）**：
   - 修复自定义文件夹排序在刷新或同步后意外回弹的问题，并清理泄露进正常列表的演示工作区路径。
+- **修复电脑端新建对话 `.pbtxt` 早于 Jetbox 落盘时自动标题翻译被永久跳过（Go 网关，#214）**：
+  - 将桌面端 `.pbtxt` watcher 推断出的标题差异与显式 RPC 手动改名分离，改为可自愈的暂态记录 `tentativeDiskEdits`，并加固 `isDesktopDiskTitleUserEdit` 识别原始提示词片段；当上游 `summary` 随后追平正向匹配磁盘标题时自动解除拦截并触发翻译，同时在在途 LLM 回写与列表富化回填路径下完整保留对真实桌面手动改名的保护。
 - **Android / iOS / Web 界面细节精修**：
   - 修复 Android 全面屏（Edge-to-Edge）下 `SidecarBrowserSheet` 底部网页元素拾取操作栏被系统导航栏裁切的问题；
   - 修复 iOS `McpSkillsSheet` 顶部异常留白与下拉刷新指示器闪烁；
@@ -60,6 +62,8 @@
   - Slices `cachedTimestampDecorations` to visible window rows, expands `MessageTimestampFormatter.dateCache` to 2048, removes duplicate synchronous `buildTurns` work during cached snapshot hydration, and prewarms tail Markdown parsing for the top 4 cached sessions on a `.utility` background queue.
 - **Prevent Automatic Folder Sort Revert & Purge Leaked Demo Paths (Go / iOS / Android, #212)**:
   - Fixes custom folder ordering reverting automatically after sync/refresh and purges leaked demo workspace paths across gateway, iOS, and Android.
+- **Self-Heal Auto-Title Translation on Desktop `.pbtxt` Disk-Ahead-of-Jetbox Race (Go Gateway, #214)**:
+  - Separates watcher-inferred `.pbtxt` title divergences into a self-healing tentative guard (`tentativeDiskEdits`) rather than permanently poisoning `ts.handled`, hardens `isDesktopDiskTitleUserEdit` against raw prompt fragments, and clears the tentative guard once an authentic upstream `summary` positively matches—while continuing to protect genuine manual Desktop renames (including during in-flight LLM calls and list-enrichment backfills).
 - **Cross-Platform UI Polish**:
   - Fixes Android edge-to-edge dialog insets clipping bottom picker action buttons in `SidecarBrowserSheet`;
   - Fixes top blank gap and refresh spinner flicker in iOS `McpSkillsSheet`;
