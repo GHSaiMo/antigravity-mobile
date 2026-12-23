@@ -171,7 +171,7 @@ extension ChatView {
         .sheet(item: $selectedSubagentDetail) { sa in
             SubagentDetailSheet(
                 subagent: sa,
-                rootConversationId: viewModel.cascadeId,
+                rootConversationId: viewModel.rootBrowserCascadeId,
                 onStopSubagent: { item in
                     await viewModel.stopSubagent(item)
                 },

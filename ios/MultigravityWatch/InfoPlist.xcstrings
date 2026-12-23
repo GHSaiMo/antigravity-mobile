@@ -1,0 +1,506 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "CFBundleDisplayName" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        }
+      }
+    },
+    "CFBundleName" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity"
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يستخدم Multigravity الشبكة المحلية للاتصال المباشر بالبوابة المحلية على جهازك لتنفيذ الموافقات والردود السريعة وتحديثات الحصة الفورية."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity benötigt Zugriff auf das lokale Netzwerk, um sich direkt mit dem lokalen Gateway deines Computers für Freigaben, Schnellantworten und Live-Kontingent-Updates zu verbinden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity uses the local network to connect directly to your computer gateway for approvals, quick replies, and live quota updates."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity usa la red local para conectarse directamente al gateway de tu computadora y gestionar aprobaciones, respuestas rápidas y actualizaciones de cuota en tiempo real."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity utilise le réseau local pour se connecter directement à la passerelle de votre ordinateur afin de gérer les approbations, les réponses rapides et les mises à jour de quota en temps réel."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity משתמשת ברשת המקומית כדי להתחבר ישירות ל-Gateway במחשב שלכם לאישורים, לתגובות מהירות ולעדכוני מכסה בזמן אמת."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity menggunakan jaringan lokal untuk terhubung langsung ke gateway komputer Anda guna persetujuan, balasan cepat, dan pembaruan kuota secara langsung."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity usa la rete locale per connettersi direttamente al gateway del tuo computer per approvazioni, risposte rapide e aggiornamenti della quota in tempo reale."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "承認、クイック返信、リアルタイムのクォータ更新のためにPC上のローカルゲートウェイへ直接接続するようローカルネットワークを使用します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity가 승인, 빠른 답장 및 실시간 할당량 업데이트를 위해 컴퓨터의 로컬 게이트웨이에 직접 연결하도록 로컬 네트워크를 사용해요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity menggunakan rangkaian setempat untuk bersambung terus ke get laluan komputer anda bagi kelulusan, balasan pantas dan kemas kini kuota secara langsung."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity używa sieci lokalnej, aby łączyć się bezpośrednio z gatewayem na Twoim komputerze w celu zatwierdzeń, szybkich odpowiedzi i bieżących aktualizacji limitów."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Multigravity usa a rede local para se conectar diretamente ao gateway do seu computador para aprovações, respostas rápidas e atualizações de cota em tempo real."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity использует локальную сеть для прямого подключения к шлюзу на компьютере для подтверждений, быстрых ответов и обновления квот в реальном времени."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity ใช้เครือข่ายท้องถิ่นเพื่อเชื่อมต่อตรงไปยัง Gateway บนคอมพิวเตอร์ของคุณสำหรับการอนุมัติ การตอบกลับด่วน และการอัปเดตโควตาแบบเรียลไทม์"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity, onaylar, hızlı yanıtlar ve canlı kota güncellemeleri için bilgisayarınızdaki Gateway'e doğrudan bağlanmak üzere yerel ağı kullanır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity використовує локальну мережу для прямого підключення до шлюзу на вашому комп’ютері для підтверджень, швидких відповідей та оновлення квот у реальному часі."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity sử dụng mạng cục bộ để kết nối trực tiếp tới Gateway trên máy tính của bạn để phê duyệt, trả lời nhanh và cập nhật hạn mức theo thời gian thực."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity 需要访问局域网以直连电脑网关，用于命令审批、快捷回复与实时配额更新。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity 需要存取區域網路以直連電腦閘道，用於指令審核、快速回覆與即時配額更新。"
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يستخدم Multigravity ميكروفون Apple Watch لإملاء الردود السريعة وإرسال الأوامر الصوتية الجديدة إلى Agent."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity benötigt Zugriff auf das Mikrofon deiner Apple Watch, um Schnellantworten und neue Sprachbefehle an deinen Agent zu diktieren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity uses the Apple Watch microphone for dictating quick replies and new voice prompts to your agent."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity usa el micrófono del Apple Watch para dictar respuestas rápidas y nuevas instrucciones de voz a tu agente."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity utilise le micro de votre Apple Watch pour dicter des réponses rapides et de nouvelles instructions vocales à votre agent."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity משתמשת במיקרופון של Apple Watch כדי להכתיב תגובות מהירות והנחיות קוליות חדשות לסוכן שלכם."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity menggunakan mikrofon Apple Watch untuk mendiktekan balasan cepat dan perintah suara baru ke agent Anda."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity usa il microfono dell'Apple Watch per dettare risposte rapide e nuovi comandi vocali al tuo agente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Watchのマイクを使用して、クイック返信や新しい音声指示をAgentに音声入力します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity가 빠른 답장과 새 음성 지시를 에이전트에 받아쓰기할 수 있도록 Apple Watch 마이크를 사용해요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity menggunakan mikrofon Apple Watch untuk imlak balasan pantas dan arahan suara baharu kepada ejen anda."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity używa mikrofonu Apple Watch do dyktowania szybkich odpowiedzi i nowych poleceń głosowych dla agenta."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Multigravity usa o microfone do Apple Watch para ditar respostas rápidas e novos comandos de voz para o seu agente."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity использует микрофон Apple Watch для диктовки быстрых ответов и новых голосовых команд Агенту."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity ใช้ไมโครโฟนของ Apple Watch สำหรับป้อนคำตอบด่วนและคำสั่งเสียงใหม่ให้ Agent ของคุณ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity, Agent'a hızlı yanıtlar ve yeni sesli komutlar dikte etmek için Apple Watch mikrofonunu kullanır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity використовує мікрофон Apple Watch для диктування швидких відповідей і нових голосових запитів агенту."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity sử dụng micrô Apple Watch để đọc chính tả trả lời nhanh và gửi lệnh giọng nói mới tới Agent của bạn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity 需要访问 Apple Watch 麦克风，用于听写快捷回复和向 Agent 发送语音指令。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Multigravity 需要存取 Apple Watch 麥克風，用於聽寫快速回覆及向 Agent 傳送語音指令。"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

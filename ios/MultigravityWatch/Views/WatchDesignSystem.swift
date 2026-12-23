@@ -62,7 +62,8 @@ struct WatchTopHeader: View {
                 .font(.system(size: 13.5, weight: .bold, design: .rounded))
                 .foregroundStyle(.white)
                 .lineLimit(1)
-            Spacer(minLength: 44)
+                .minimumScaleFactor(0.72)
+            Spacer(minLength: 40)
         }
         .padding(.horizontal, 2)
     }

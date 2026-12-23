@@ -40,8 +40,11 @@ struct WatchQuickReplyView: View {
                                     .font(.system(size: 11.5, weight: .bold))
                                 Text("听写")
                                     .font(.system(size: 12, weight: .bold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.72)
                             }
                             .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
                             .background(Capsule().fill(MgyWatchColors.indigo))
@@ -56,8 +59,11 @@ struct WatchQuickReplyView: View {
                                     .font(.system(size: 11.5, weight: .bold))
                                 Text("手写")
                                     .font(.system(size: 12, weight: .bold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.72)
                             }
                             .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
                             .background(Capsule().fill(MgyWatchColors.surfaceElevated))
@@ -261,8 +267,11 @@ struct WatchVoicePromptView: View {
                                 }
                                 Text("发送任务")
                                     .font(.system(size: 12.5, weight: .bold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.72)
                             }
                             .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 9)
                             .background(
@@ -338,11 +347,13 @@ struct WatchQuotaGatewayView: View {
                                 .font(.system(size: 11.5, weight: .bold))
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.75)
                             Spacer(minLength: 2)
                             Text(connectionStatusText)
                                 .font(.system(size: 11, weight: .bold, design: .monospaced))
                                 .foregroundStyle(model.snapshot.isOnline ? MgyWatchColors.green : MgyWatchColors.orange)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.75)
                         }
                         .padding(.horizontal, 9)
                         .padding(.vertical, 6.5)
@@ -395,8 +406,11 @@ struct WatchQuotaGatewayView: View {
                                 Text("表盘组件预览")
                                     .font(.system(size: 11.5, weight: .semibold))
                                     .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
                                 Spacer()
                                 Image(systemName: "chevron.right")
+                                    .flipsForRightToLeftLayoutDirection(true)
                                     .font(.system(size: 9.5, weight: .bold))
                                     .foregroundStyle(MgyWatchColors.muted)
                             }
@@ -414,6 +428,8 @@ struct WatchQuotaGatewayView: View {
                                 Text("独立蜂窝推送")
                                     .font(.system(size: 11.5, weight: .medium))
                                     .foregroundStyle(.white)
+                                    .lineLimit(2)
+                                    .minimumScaleFactor(0.8)
                             }
                             .tint(MgyWatchColors.indigo)
                             .padding(.horizontal, 10)
@@ -428,8 +444,11 @@ struct WatchQuotaGatewayView: View {
                                         .font(.system(size: 11, weight: .bold))
                                     Text(model.isDemoMode ? String(localized: "退出演示模式") : String(localized: "解除手表配对"))
                                         .font(.system(size: 11.5, weight: .bold))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.72)
                                 }
                                 .foregroundStyle(MgyWatchColors.redLight)
+                                .padding(.horizontal, 8)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 8)
                                 .background(
@@ -494,14 +513,18 @@ struct WatchQuotaGatewayView: View {
                 tint: tint
             )
 
-            HStack {
+            HStack(spacing: 4) {
                 Text("7d \(weeklyPercent)%")
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(MgyWatchColors.muted)
-                Spacer()
-                Text("\(bucket.resetText) 后重置")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Spacer(minLength: 2)
+                Text("\(Self.localizedResetText(bucket.resetText)) 后重置")
                     .font(.system(size: 10.5, weight: .medium))
                     .foregroundStyle(MgyWatchColors.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
             }
         }
         .padding(.horizontal, 9)
@@ -517,6 +540,67 @@ struct WatchQuotaGatewayView: View {
                         )
                 )
         )
+    }
+
+    private static let compactDurationRegex = try? NSRegularExpression(
+        pattern: #"(?:<)?(\d+)\s*([dhm])(?![A-Za-z])"#
+    )
+
+    private static func localizedResetText(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let regex = compactDurationRegex else { return trimmed }
+        let preferred = (Bundle.main.preferredLocalizations.first ?? Locale.preferredLanguages.first ?? "en").lowercased()
+        if preferred.hasPrefix("en") { return trimmed }
+        let ns = trimmed as NSString
+        let matches = regex.matches(in: trimmed, range: NSRange(location: 0, length: ns.length))
+        guard !matches.isEmpty else { return trimmed }
+        var out = trimmed
+        for match in matches.reversed() {
+            let fullRange = match.range
+            let token = ns.substring(with: fullRange)
+            let isLessThan = token.hasPrefix("<")
+            let num = ns.substring(with: match.range(at: 1))
+            let unit = ns.substring(with: match.range(at: 2))
+            let localizedUnit: String
+            if preferred.hasPrefix("zh-hant") || preferred.hasPrefix("zh-tw") || preferred.hasPrefix("zh-hk") {
+                localizedUnit = unit == "d" ? "天" : (unit == "h" ? "小時" : "分")
+            } else if preferred.hasPrefix("zh") {
+                localizedUnit = unit == "d" ? "天" : (unit == "h" ? "小时" : "分")
+            } else if preferred.hasPrefix("ja") {
+                localizedUnit = unit == "d" ? "日" : (unit == "h" ? "時間" : "分")
+            } else if preferred.hasPrefix("ko") {
+                localizedUnit = unit == "d" ? "일" : (unit == "h" ? "시간" : "분")
+            } else if preferred.hasPrefix("ru") {
+                localizedUnit = unit == "d" ? "д" : (unit == "h" ? "ч" : "м")
+            } else if preferred.hasPrefix("uk") {
+                localizedUnit = unit == "d" ? "д" : (unit == "h" ? "год" : "хв")
+            } else if preferred.hasPrefix("de") {
+                localizedUnit = unit == "d" ? "T" : unit
+            } else if preferred.hasPrefix("fr") {
+                localizedUnit = unit == "d" ? "j" : unit
+            } else if preferred.hasPrefix("it") {
+                localizedUnit = unit == "d" ? "g" : unit
+            } else if preferred.hasPrefix("tr") {
+                localizedUnit = unit == "d" ? "g" : (unit == "h" ? "sa" : "dk")
+            } else if preferred.hasPrefix("vi") {
+                localizedUnit = unit == "d" ? "ng" : (unit == "h" ? "g" : "p")
+            } else if preferred.hasPrefix("th") {
+                localizedUnit = unit == "d" ? "วัน" : (unit == "h" ? "ชม." : "น.")
+            } else if preferred.hasPrefix("id") || preferred.hasPrefix("ms") {
+                localizedUnit = unit == "d" ? "hr" : (unit == "h" ? "j" : "m")
+            } else if preferred.hasPrefix("ar") {
+                localizedUnit = unit == "d" ? "ي" : (unit == "h" ? "س" : "د")
+            } else if preferred.hasPrefix("he") {
+                localizedUnit = unit == "d" ? "י'" : (unit == "h" ? "ש'" : "ד'")
+            } else {
+                localizedUnit = unit
+            }
+            let replacement = "\(isLessThan ? "<" : "")\(num)\(localizedUnit)"
+            if let swiftRange = Range(fullRange, in: out) {
+                out.replaceSubrange(swiftRange, with: replacement)
+            }
+        }
+        return out
     }
 }
 
@@ -592,6 +676,8 @@ struct WatchSessionDetailView: View {
                         Text(statusBadge.text)
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(statusBadge.color)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2.5)
                             .background(Capsule().fill(statusBadge.color.opacity(0.18)))
@@ -600,6 +686,7 @@ struct WatchSessionDetailView: View {
                             .font(.system(size: 11, weight: .medium, design: .monospaced))
                             .foregroundStyle(MgyWatchColors.muted)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 2)
@@ -638,8 +725,11 @@ struct WatchSessionDetailView: View {
                                     .font(.system(size: 11, weight: .bold))
                                 Text("插话")
                                     .font(.system(size: 12.5, weight: .bold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
                             }
                             .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8.5)
                             .background(Capsule().fill(MgyWatchColors.indigo))
@@ -659,8 +749,11 @@ struct WatchSessionDetailView: View {
                                     .font(.system(size: 9.5, weight: .bold))
                                 Text("停止")
                                     .font(.system(size: 12.5, weight: .bold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
                             }
                             .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8.5)
                             .background(Capsule().fill(MgyWatchColors.red))
@@ -726,14 +819,18 @@ struct WatchComplicationsPreviewView: View {
                         iconColor: MgyWatchColors.indigoBright
                     )
 
-                    HStack {
+                    HStack(spacing: 4) {
                         Text("Modular 矩形 + 圆形")
                             .font(.system(size: 10.5, weight: .medium))
                             .foregroundStyle(MgyWatchColors.muted)
-                        Spacer()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                        Spacer(minLength: 2)
                         Text("5G 实时")
                             .font(.system(size: 10.5, weight: .bold))
                             .foregroundStyle(MgyWatchColors.green)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
                     .padding(.horizontal, 2)
 
@@ -756,7 +853,7 @@ struct WatchComplicationsPreviewView: View {
                             tint: MgyWatchColors.quotaTint(percent: model.snapshot.geminiShort.remainingPercent)
                         )
 
-                        HStack {
+                        HStack(spacing: 4) {
                             HStack(spacing: 4) {
                                 Circle()
                                     .fill(MgyWatchColors.green)
@@ -764,11 +861,15 @@ struct WatchComplicationsPreviewView: View {
                                 Text("\(runningCount) 运行中")
                                     .font(.system(size: 10.5, weight: .semibold))
                                     .foregroundStyle(Color.white.opacity(0.84))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
                             }
-                            Spacer()
+                            Spacer(minLength: 2)
                             Text("\(pendingCount) 待审批")
                                 .font(.system(size: 10.5, weight: .bold))
                                 .foregroundStyle(pendingCount > 0 ? MgyWatchColors.orange : MgyWatchColors.muted)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
                         }
                     }
                     .padding(.horizontal, 9)
@@ -819,6 +920,9 @@ struct WatchComplicationsPreviewView: View {
                                 Text(pendingCount > 0 ? String(localized: "待批") : String(localized: "清空"))
                                     .font(.system(size: 9.5, weight: .bold))
                                     .foregroundStyle(pendingCount > 0 ? MgyWatchColors.orange : MgyWatchColors.green)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.55)
+                                    .padding(.horizontal, 4)
                             }
                         }
                         .frame(width: 48, height: 48)

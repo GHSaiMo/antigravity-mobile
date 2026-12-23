@@ -153,16 +153,36 @@ public struct WatchPairingSheetView: View {
     }
 
     private func statusRow(title: String, value: String, tint: Color) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(tint)
-                    .frame(width: 7, height: 7)
-                Text(value)
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                Text(title)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 8)
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(tint)
+                        .frame(width: 7, height: 7)
+                    Text(value)
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .center, spacing: 5) {
+                    Circle()
+                        .fill(tint)
+                        .frame(width: 7, height: 7)
+                    Text(value)
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }

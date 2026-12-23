@@ -280,7 +280,7 @@ public enum LocalFileLinkRouter {
     /// Classifies a tapped URL into a safe local-file action or `.blockedOrIgnored`.
     /// External `http`/`https` web links and `sidecar://` links must be handled before calling this
     /// (this router also rejects arbitrary external web links and non-file schemes defensively).
-    public static func route(url: URL, defaultTitle: String = "文档详情") -> LocalFileLinkRoute {
+    public static func route(url: URL, defaultTitle: String = String(localized: "文档详情")) -> LocalFileLinkRoute {
         let clean = url.absoluteString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return .blockedOrIgnored }
 

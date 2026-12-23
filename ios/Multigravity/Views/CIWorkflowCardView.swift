@@ -175,8 +175,7 @@ private enum CITimeFormatter {
         guard let s = parse(step.startedAt), let e = parse(step.completedAt),
               e.timeIntervalSinceReferenceDate >= s.timeIntervalSinceReferenceDate else { return nil }
         let sec = max(0, Int(e.timeIntervalSince(s).rounded()))
-        if sec < 60 { return "\(sec)s" }
-        return "\(sec / 60)m \(sec % 60)s"
+        return formatElapsed(seconds: sec)
     }
 }
 
@@ -532,12 +531,14 @@ public struct CIWorkflowCardView: View, Equatable {
                         .font(.system(size: 13.5, weight: .regular))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .layoutPriority(1)
+                        .truncationMode(.middle)
 
                     if run.totalJobs > 1 {
                         Text("\(run.completedJobs)/\(run.totalJobs)")
                             .font(.system(size: 10.5, weight: .medium).monospacedDigit())
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 5.5)
                             .padding(.vertical, 1.5)
                             .background(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.055))
@@ -545,6 +546,7 @@ public struct CIWorkflowCardView: View, Equatable {
                             .layoutPriority(1)
                     }
                 }
+                .environment(\.layoutDirection, .leftToRight)
             }
 
             Spacer(minLength: 8)
@@ -598,64 +600,81 @@ public struct CIWorkflowCardView: View, Equatable {
             .replacingOccurrences(of: "{done}", with: "\(job.completedSteps)")
             .replacingOccurrences(of: "{total}", with: "\(job.totalSteps)")
 
-        return HStack(alignment: .center, spacing: 10) {
-            Group {
-                if currentStepText.isEmpty {
-                    Text("\(job.name) · ")
-                        .foregroundStyle(.secondary)
-                    + Text(statusInfo.text)
-                        .foregroundStyle(statusInfo.color)
-                } else {
-                    Text("\(job.name) · ")
-                        .foregroundStyle(.secondary)
-                    + Text(statusInfo.text)
-                        .foregroundStyle(statusInfo.color)
-                    + Text(" · \(currentStepText)")
-                        .foregroundStyle(.secondary)
-                }
+        let jobSummaryText = Group {
+            if currentStepText.isEmpty {
+                Text("\(job.name) · ")
+                    .foregroundStyle(.secondary)
+                + Text(statusInfo.text)
+                    .foregroundStyle(statusInfo.color)
+            } else {
+                Text("\(job.name) · ")
+                    .foregroundStyle(.secondary)
+                + Text(statusInfo.text)
+                    .foregroundStyle(statusInfo.color)
+                + Text(" · \(currentStepText)")
+                    .foregroundStyle(.secondary)
             }
-            .font(.system(size: 13, weight: .regular))
-            .lineLimit(2)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(.system(size: 13, weight: .regular))
+        .lineLimit(2)
+        .fixedSize(horizontal: false, vertical: true)
 
-            Button {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.92)) {
-                    isExpanded.toggle()
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    if let startDate, run.isActive {
-                        TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                            let elapsed = CITimeFormatter.formatElapsed(seconds: Int(ctx.date.timeIntervalSince(startDate)))
-                            Text("\(stepsDonePrefix) · \(elapsed)")
-                                .font(.system(size: 12.5, weight: .regular).monospacedDigit())
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                    } else if let startDate, let endDate,
-                              endDate.timeIntervalSinceReferenceDate >= startDate.timeIntervalSinceReferenceDate {
-                        let elapsed = CITimeFormatter.formatElapsed(seconds: Int(endDate.timeIntervalSince(startDate)))
+        let stepsExpandButton = Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.92)) {
+                isExpanded.toggle()
+            }
+        } label: {
+            HStack(spacing: 4) {
+                if let startDate, run.isActive {
+                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        let elapsed = CITimeFormatter.formatElapsed(seconds: Int(ctx.date.timeIntervalSince(startDate)))
                         Text("\(stepsDonePrefix) · \(elapsed)")
                             .font(.system(size: 12.5, weight: .regular).monospacedDigit())
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
-                    } else {
-                        Text(stepsDonePrefix)
-                            .font(.system(size: 12.5, weight: .regular).monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
-                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(.secondary.opacity(0.8))
+                } else if let startDate, let endDate,
+                          endDate.timeIntervalSinceReferenceDate >= startDate.timeIntervalSinceReferenceDate {
+                    let elapsed = CITimeFormatter.formatElapsed(seconds: Int(endDate.timeIntervalSince(startDate)))
+                    Text("\(stepsDonePrefix) · \(elapsed)")
+                        .font(.system(size: 12.5, weight: .regular).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                } else {
+                    Text(stepsDonePrefix)
+                        .font(.system(size: 12.5, weight: .regular).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
-                .padding(.vertical, 2)
-                .contentShape(Rectangle())
+                Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary.opacity(0.8))
             }
-            .buttonStyle(.plain)
-            .layoutPriority(1)
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 10) {
+                jobSummaryText
+                    .frame(minWidth: 130, maxWidth: .infinity, alignment: .leading)
+                stepsExpandButton
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                jobSummaryText
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack {
+                    Spacer(minLength: 0)
+                    stepsExpandButton
+                }
+            }
         }
     }
 
@@ -852,6 +871,8 @@ public struct CIWorkflowCardView: View, Equatable {
                             .font(.system(size: 12.5, weight: .semibold))
                         Text(run.isFailed ? String(localized: "查看失败日志") : String(localized: "查看详情"))
                             .font(.system(size: 13.5, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.78)
                     }
                     .foregroundStyle(run.isFailed ? Color(red: 0.89, green: 0.24, blue: 0.24) : .primary)
                     .padding(.horizontal, 16)
@@ -877,6 +898,8 @@ public struct CIWorkflowCardView: View, Equatable {
                             .font(.system(size: 13.5, weight: .semibold))
                         Text(run.watching ? String(localized: "已开启通知") : String(localized: "开启通知"))
                             .font(.system(size: 13.5, weight: .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.78)
                     }
                     .foregroundStyle(notifyForegroundColor)
                     .padding(.horizontal, 18)

@@ -88,19 +88,25 @@ struct WatchQuotaComplicationView: View {
                 }
                 .frame(height: 8)
 
-                HStack {
+                HStack(spacing: 4) {
                     Label("\(entry.snapshot.runningCount) 运行中", systemImage: "circle.fill")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.secondary)
-                    Spacer()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                    Spacer(minLength: 2)
                     if entry.snapshot.pendingApprovalCount > 0 {
                         Text("\(entry.snapshot.pendingApprovalCount) 待审批")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(WatchWidgetColors.orange)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.72)
                     } else {
                         Text("7d \(entry.snapshot.geminiWeeklyPercent)%")
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
                 }
             }
@@ -177,6 +183,9 @@ struct WatchPendingComplicationView: View {
                     Text(count > 0 ? String(localized: "待批") : String(localized: "清空"))
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(tint)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                        .padding(.horizontal, 3)
                 }
             }
             .widgetURL(URL(string: "multigravity-watch://pending"))

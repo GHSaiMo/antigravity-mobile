@@ -297,7 +297,7 @@ extension MessageBubbleView {
                                 InlineSelectionCoordinator.shared.clearActiveSelection()
                                 onInsertToParent(agentPlainText)
                             } label: {
-                                Label("插入主对话", systemImage: "arrow.turn.down.left")
+                                Label("插入主对话", systemImage: "arrow.uturn.backward")
                             }
                         }
                         if let onPromoteToStandalone {
@@ -308,7 +308,7 @@ extension MessageBubbleView {
                             } label: {
                                 Label(
                                     isPromotingToStandalone ? String(localized: "转换中…") : String(localized: "转为独立对话"),
-                                    systemImage: "arrow.up.right.square"
+                                    systemImage: "arrow.up.forward.square"
                                 )
                             }
                             .disabled(isPromoteDisabled)

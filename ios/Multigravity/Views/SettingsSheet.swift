@@ -898,10 +898,9 @@ public struct SettingsSheet: View {
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
                                 .fixedSize()
-                            Image(systemName: "arrow.up.right.square")
+                            Image(systemName: "arrow.up.forward.square")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
-                                .flipsForRightToLeftLayoutDirection(true)
                         }
                     }
                     .accessibilityIdentifier("mgy_external_link_community")
@@ -921,10 +920,9 @@ public struct SettingsSheet: View {
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
                                 .fixedSize()
-                            Image(systemName: "arrow.up.right.square")
+                            Image(systemName: "arrow.up.forward.square")
                                 .font(.caption)
                                 .foregroundColor(.secondary)
-                                .flipsForRightToLeftLayoutDirection(true)
                         }
                     }
                     .accessibilityIdentifier("mgy_external_link_github")

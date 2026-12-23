@@ -873,7 +873,7 @@ public struct ChatView: View {
                     } label: {
                         Label(
                             viewModel.isPromotingSideQuestion ? String(localized: "转换中…") : String(localized: "转为独立对话"),
-                            systemImage: "arrow.up.right.square"
+                            systemImage: "arrow.up.forward.square"
                         )
                     }
                     .disabled(promoteDisabled)

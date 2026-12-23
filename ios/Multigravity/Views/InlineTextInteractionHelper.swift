@@ -563,7 +563,7 @@ private struct ExternalLinkAnchoredDialogOverlay: View {
                             }
                         }
                         if let onTakeoverInHostBrowser {
-                            Button(String(localized: "在宿主机浏览器中接管查看")) {
+                            Button(String(localized: "在内置浏览器中接管查看")) {
                                 let targetURL = link.url
                                 presentedLink = nil
                                 if pending?.id == link.id {

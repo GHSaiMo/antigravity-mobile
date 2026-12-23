@@ -4,6 +4,10 @@ private struct CurrentCascadeIdKey: EnvironmentKey {
     static let defaultValue: String? = nil
 }
 
+private struct RootBrowserCascadeIdKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
 private struct MarkdownAvailableWidthKey: EnvironmentKey {
     static let defaultValue: CGFloat? = nil
 }
@@ -41,6 +45,11 @@ extension EnvironmentValues {
     public var currentCascadeId: String? {
         get { self[CurrentCascadeIdKey.self] }
         set { self[CurrentCascadeIdKey.self] = newValue }
+    }
+
+    public var rootBrowserCascadeId: String? {
+        get { self[RootBrowserCascadeIdKey.self] }
+        set { self[RootBrowserCascadeIdKey.self] = newValue }
     }
 
     public var markdownAvailableWidth: CGFloat? {
@@ -92,6 +101,7 @@ public struct MarkdownContentView: View {
     @Environment(\.shareCardUseNord) var shareCardUseNord
     @Environment(\.shareCardThemeID) var shareCardThemeID
     @Environment(\.currentCascadeId) var currentCascadeId
+    @Environment(\.rootBrowserCascadeId) var rootBrowserCascadeId
     @Environment(\.chatReadingRow) var chatReadingRow
     @Environment(\.markdownAvailableWidth) var markdownAvailableWidth
     @Environment(\.markdownFontScaleMultiplier) var markdownFontScaleMultiplier
@@ -255,6 +265,7 @@ public struct MarkdownContentView: View {
                         shareCardUseNord: shareCardUseNord,
                         shareCardThemeID: shareCardThemeID,
                         currentCascadeId: currentCascadeId,
+                        rootBrowserCascadeId: rootBrowserCascadeId,
                         markdownAvailableWidth: markdownAvailableWidth,
                         inlineSelectionEnabled: inlineSelectionEnabled
                     ) {
@@ -276,6 +287,7 @@ public struct MarkdownContentView: View {
                     shareCardUseNord: shareCardUseNord,
                     shareCardThemeID: shareCardThemeID,
                     currentCascadeId: currentCascadeId,
+                    rootBrowserCascadeId: rootBrowserCascadeId,
                     markdownAvailableWidth: markdownAvailableWidth,
                     inlineSelectionEnabled: inlineSelectionEnabled
                 ) {
@@ -479,7 +491,11 @@ public struct MarkdownContentView: View {
             if isShareExport {
                 shareExportPlaceholder(String(localized: "推荐插件：\(catalogId)，请在 App 中查看"))
             } else {
-                PluginCardBlockView(catalogId: catalogId, conversationId: currentCascadeId)
+                PluginCardBlockView(
+                    catalogId: catalogId,
+                    conversationId: currentCascadeId,
+                    browserCascadeId: rootBrowserCascadeId ?? currentCascadeId
+                )
                     .background(ChatMediaMarker(id: block.id, source: catalogId))
             }
 
@@ -531,6 +547,7 @@ private struct EquatableMarkdownBlock<Content: View>: View, Equatable {
     let shareCardUseNord: Bool?
     let shareCardThemeID: String?
     let currentCascadeId: String?
+    let rootBrowserCascadeId: String?
     let markdownAvailableWidth: CGFloat?
     let inlineSelectionEnabled: Bool
     @ViewBuilder let content: () -> Content
@@ -545,6 +562,7 @@ private struct EquatableMarkdownBlock<Content: View>: View, Equatable {
             && lhs.shareCardUseNord == rhs.shareCardUseNord
             && lhs.shareCardThemeID == rhs.shareCardThemeID
             && lhs.currentCascadeId == rhs.currentCascadeId
+            && lhs.rootBrowserCascadeId == rhs.rootBrowserCascadeId
             && lhs.markdownAvailableWidth == rhs.markdownAvailableWidth
             && lhs.inlineSelectionEnabled == rhs.inlineSelectionEnabled
     }
@@ -751,6 +769,7 @@ private struct PluginCardOAuthContext: Identifiable {
 private struct PluginCardBlockView: View {
     let catalogId: String
     let conversationId: String?
+    let browserCascadeId: String?
 
     @State private var isInstalling = false
     @State private var isStartingAuth = false
@@ -825,6 +844,7 @@ private struct PluginCardBlockView: View {
                 authUrl: ctx.authUrl,
                 isLoopbackCallback: ctx.isLoopbackCallback,
                 mcpServerName: ctx.mcpServerName,
+                cascadeId: browserCascadeId ?? conversationId,
                 onCompleted: {
                     Task {
                         statusText = nil

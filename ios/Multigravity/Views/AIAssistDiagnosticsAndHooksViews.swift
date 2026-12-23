@@ -687,7 +687,7 @@ struct LifecycleHooksViewerView: View {
                                     .font(.caption2.weight(.semibold))
                                     .foregroundColor(.blue)
                                 if let matcher = h.matcher, !matcher.isEmpty {
-                                    Text("matcher: \(matcher)")
+                                    Text(verbatim: "matcher: \(matcher)")
                                         .font(.caption2.monospaced())
                                         .foregroundColor(.secondary)
                                 }

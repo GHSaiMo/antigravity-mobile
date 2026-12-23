@@ -607,6 +607,7 @@ private struct AgentSmallActivityView: View {
                     .font(.system(size: 14.5, weight: .bold))
                     .foregroundColor(primaryColor)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
 
                 Spacer(minLength: 4)
 
@@ -618,6 +619,7 @@ private struct AgentSmallActivityView: View {
                     .background(statusBadgeColor.opacity(isDark ? 0.22 : 0.14))
                     .clipShape(Capsule())
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
 
             // Row 2: Concrete current step / active background task (up to 2 lines, high legibility)
@@ -632,6 +634,7 @@ private struct AgentSmallActivityView: View {
                         .font(.system(size: 13, weight: .medium))
                         .foregroundColor(secondaryColor)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
             } else {
                 HStack(alignment: .top, spacing: 6) {
@@ -719,6 +722,7 @@ struct AgentLockScreenView: View {
                         .font(.system(size: 16, weight: .bold))
                         .foregroundColor(titleColor)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .shadow(color: textShadowColor, radius: 1.5, x: 0, y: 0.5)
                     
                     Spacer(minLength: 6)
@@ -738,6 +742,7 @@ struct AgentLockScreenView: View {
                             .font(.system(size: 13, weight: .medium))
                             .foregroundColor(secondaryTextColor)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                             .shadow(color: textShadowColor, radius: 1.2, x: 0, y: 0.5)
                     }
                     .padding(.vertical, 2)
@@ -766,6 +771,7 @@ struct AgentLockScreenView: View {
                         .font(.system(size: 11.5, weight: .bold, design: .monospaced))
                         .foregroundColor(accentColor)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .fixedSize(horizontal: true, vertical: false)
                         .shadow(color: textShadowColor, radius: 1.2, x: 0, y: 0.5)
                     
@@ -788,6 +794,7 @@ struct AgentLockScreenView: View {
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundColor(secondaryTextColor)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                             .shadow(color: textShadowColor, radius: 1.2, x: 0, y: 0.5)
                     }
                     
@@ -802,6 +809,7 @@ struct AgentLockScreenView: View {
                                     Text("进 App 确认")
                                         .font(.system(size: 10.5, weight: .bold))
                                         .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
                                 }
                                 .fixedSize(horizontal: true, vertical: false)
                                 .layoutPriority(2)
@@ -818,6 +826,7 @@ struct AgentLockScreenView: View {
                                         Text("允许")
                                             .font(.system(size: 11, weight: .bold))
                                             .lineLimit(1)
+                                            .minimumScaleFactor(0.8)
                                             .fixedSize(horizontal: true, vertical: false)
                                             .foregroundColor(.white)
                                             .padding(.horizontal, 10)
@@ -831,6 +840,7 @@ struct AgentLockScreenView: View {
                                         Text("拒绝")
                                             .font(.system(size: 11, weight: .bold))
                                             .lineLimit(1)
+                                            .minimumScaleFactor(0.8)
                                             .fixedSize(horizontal: true, vertical: false)
                                             .foregroundColor(Color(red: 1.0, green: 0.64, blue: 0.64))
                                             .padding(.horizontal, 9)

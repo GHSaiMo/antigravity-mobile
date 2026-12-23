@@ -490,13 +490,17 @@ struct NetworkDiagnosticsSettingsView: View {
                                         .controlSize(.small)
                                     Text(launchLabel)
                                         .foregroundColor(.secondary)
-                                        .lineLimit(1)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.center)
+                                        .minimumScaleFactor(0.85)
                                 } else {
                                     Image(systemName: "play.fill")
                                         .font(.system(size: 12.5, weight: .semibold))
                                     Text(launchLabel)
                                         .fontWeight(.semibold)
-                                        .lineLimit(1)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.center)
+                                        .minimumScaleFactor(0.85)
                                 }
                                 Spacer()
                             }
@@ -541,13 +545,17 @@ struct NetworkDiagnosticsSettingsView: View {
                                         .controlSize(.small)
                                     Text(stopLabel)
                                         .foregroundColor(.secondary)
-                                        .lineLimit(1)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.center)
+                                        .minimumScaleFactor(0.85)
                                 } else {
                                     Image(systemName: "power")
                                         .font(.system(size: 12.5, weight: .semibold))
                                     Text(stopLabel)
                                         .fontWeight(.semibold)
-                                        .lineLimit(1)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.center)
+                                        .minimumScaleFactor(0.85)
                                 }
                                 Spacer()
                             }
@@ -696,6 +704,8 @@ struct NetworkDiagnosticsSettingsView: View {
                                             Text("当前生效")
                                                 .font(.system(size: 10.5, weight: .semibold))
                                                 .foregroundColor(.indigo)
+                                                .lineLimit(1)
+                                                .fixedSize(horizontal: true, vertical: false)
                                                 .padding(.horizontal, 6)
                                                 .padding(.vertical, 2)
                                                 .background(Color.indigo.opacity(0.12))
@@ -707,6 +717,7 @@ struct NetworkDiagnosticsSettingsView: View {
                                         .foregroundColor(.secondary)
                                         .lineLimit(1)
                                         .truncationMode(.middle)
+                                        .environment(\.layoutDirection, .leftToRight)
                                 }
                                 Spacer(minLength: 8)
                                 VStack(alignment: .trailing, spacing: 2) {
@@ -714,11 +725,14 @@ struct NetworkDiagnosticsSettingsView: View {
                                         .font(.system(size: 12.5, weight: item.isActive ? .semibold : .regular, design: .monospaced))
                                         .foregroundColor(badge.color)
                                         .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
                                     if let reasonLabel, !reasonLabel.isEmpty {
                                         Text(reasonLabel)
                                             .font(.system(size: 11))
                                             .foregroundColor(.secondary.opacity(0.85))
-                                            .lineLimit(1)
+                                            .lineLimit(2)
+                                            .multilineTextAlignment(.trailing)
+                                            .minimumScaleFactor(0.85)
                                     }
                                 }
                             }

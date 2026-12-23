@@ -304,11 +304,13 @@ private struct QuotaRectangularView: View {
                     Text(resolved.providerTitle)
                         .font(.system(size: 12, weight: .bold))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                     Spacer(minLength: 4)
                     Text(panelShortCountdownText(for: resolved.primaryWindow, now: entry.date))
                         .font(.system(size: 10.5, weight: .medium, design: .rounded))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                         .environment(\.layoutDirection, .leftToRight)
                 }
 
@@ -477,6 +479,7 @@ private struct QuotaMediumHomeView: View {
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
 
                     if let tier = snap.tierBadgeLabel {
                         WidgetTierBadge(label: tier)
@@ -499,6 +502,7 @@ private struct QuotaMediumHomeView: View {
                                 .font(.system(size: 9.5, weight: .medium))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                         }
                     }
                     .fixedSize(horizontal: true, vertical: false)
@@ -549,6 +553,7 @@ private struct QuotaLargeHomeView: View {
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.8)
 
                     if let tier = snap.tierBadgeLabel {
                         WidgetTierBadge(label: tier)
@@ -1215,6 +1220,7 @@ private struct QuotaEmptyCardView: View {
                 Text("Multigravity")
                     .font(.system(size: 13.5, weight: .bold))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
 
             Spacer()
@@ -1305,6 +1311,7 @@ struct WidgetTierBadge: View {
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
         } else if isFullColor && normalized == "PRO" {
             Text("PRO")
                 .font(.system(size: fontSize, weight: .bold))
@@ -1324,6 +1331,7 @@ struct WidgetTierBadge: View {
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
         } else {
             Text(normalized)
                 .font(.system(size: fontSize, weight: .bold))
@@ -1338,6 +1346,7 @@ struct WidgetTierBadge: View {
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
     }
 }

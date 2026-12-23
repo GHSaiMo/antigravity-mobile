@@ -167,6 +167,7 @@ extension ChatView {
                     extraImages: presentation.extraImages
                 )
                 .environment(\.currentCascadeId, viewModel.cascadeId)
+                .environment(\.rootBrowserCascadeId, viewModel.rootBrowserCascadeId)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
             }
@@ -210,6 +211,7 @@ extension ChatView {
                 viewModel.addQuote(snippet)
             }
             .environment(\.currentCascadeId, viewModel.cascadeId)
+            .environment(\.rootBrowserCascadeId, viewModel.rootBrowserCascadeId)
     }
 
     @ViewBuilder
@@ -567,6 +569,7 @@ extension ChatView {
                 McpSkillsSheet(
                     initialTab: mcpSkillsInitialTabOverride ?? (viewModel.hasAnyBackgroundTasks ? .tasks : .mcp),
                     currentConversationId: viewModel.cascadeId,
+                    browserConversationId: viewModel.rootBrowserCascadeId,
                     hasActiveSwarm: viewModel.isSwarmActive,
                     onSelectConversation: { targetId in
                         NotificationCenter.default.post(
@@ -629,7 +632,7 @@ extension ChatView {
             }
             .sheet(item: $hostBrowserTakeoverURL) { item in
                 BrowserViewerSheet(
-                    cascadeId: viewModel.cascadeId,
+                    cascadeId: viewModel.rootBrowserCascadeId,
                     initialNavigateURL: item.url.absoluteString
                 )
                 .presentationDetents([.large])

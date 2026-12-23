@@ -83,11 +83,16 @@ public struct McpSkillsSheet: View {
     @State var busyAuthKeys: Set<String> = []
     
     let currentConversationId: String?
+    let browserConversationId: String?
     let hasActiveSwarm: Bool
     let onSelectConversation: ((String) -> Void)?
     let onTasksChanged: (([GlobalBackgroundTaskItem]) -> Void)?
     let onOpenSwarm: (() -> Void)?
     let onAddElementQuote: ((String) -> Void)?
+
+    var effectiveBrowserConversationId: String? {
+        browserConversationId ?? currentConversationId
+    }
     
     public enum Tab: String, CaseIterable, Identifiable {
         case mcp = "MCP"
@@ -96,11 +101,22 @@ public struct McpSkillsSheet: View {
         case automations = "定时"
         case tasks = "任务"
         public var id: String { rawValue }
+
+        var localizedTitle: LocalizedStringKey {
+            switch self {
+            case .mcp: return "MCP"
+            case .skills: return "技能"
+            case .plugins: return "插件"
+            case .automations: return "定时"
+            case .tasks: return "任务"
+            }
+        }
     }
     
     public init(
         initialTab: Tab = .mcp,
         currentConversationId: String? = nil,
+        browserConversationId: String? = nil,
         hasActiveSwarm: Bool = false,
         onSelectConversation: ((String) -> Void)? = nil,
         onTasksChanged: (([GlobalBackgroundTaskItem]) -> Void)? = nil,
@@ -111,6 +127,7 @@ public struct McpSkillsSheet: View {
         self._mcpServers = State(initialValue: CacheManager.shared.loadMcpServers())
         self._skills = State(initialValue: CacheManager.shared.loadSkills())
         self.currentConversationId = currentConversationId
+        self.browserConversationId = browserConversationId
         self.hasActiveSwarm = hasActiveSwarm
         self.onSelectConversation = onSelectConversation
         self.onTasksChanged = onTasksChanged
@@ -118,18 +135,81 @@ public struct McpSkillsSheet: View {
         self.onAddElementQuote = onAddElementQuote
     }
     
+    @ViewBuilder
+    private func tabBarButton(_ tab: Tab, expandEqualWidth: Bool) -> some View {
+        let isSelected = (selectedTab == tab)
+        Button {
+            if selectedTab != tab {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    selectedTab = tab
+                }
+            }
+        } label: {
+            Text(tab.localizedTitle)
+                .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                .foregroundColor(isSelected ? .primary : .secondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, expandEqualWidth ? 8 : 11)
+                .padding(.vertical, 6)
+                .frame(maxWidth: expandEqualWidth ? .infinity : nil)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(isSelected ? Color(uiColor: .systemBackground) : Color.clear)
+                        .shadow(color: isSelected ? Color.black.opacity(0.08) : .clear, radius: 1.5, x: 0, y: 0.5)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .id(tab)
+    }
+
+    private var adaptiveTabBar: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 2) {
+                ForEach(Tab.allCases) { tab in
+                    tabBarButton(tab, expandEqualWidth: true)
+                }
+            }
+            .padding(2.5)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(Color(uiColor: .tertiarySystemFill))
+            )
+
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 2) {
+                        ForEach(Tab.allCases) { tab in
+                            tabBarButton(tab, expandEqualWidth: false)
+                        }
+                    }
+                    .padding(2.5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(Color(uiColor: .tertiarySystemFill))
+                    )
+                }
+                .onChange(of: selectedTab) { _, newTab in
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        proxy.scrollTo(newTab, anchor: .center)
+                    }
+                }
+                .onAppear {
+                    proxy.scrollTo(selectedTab, anchor: .center)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text("类别"))
+    }
+
     public var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                // Segmented control
-                Picker("类别", selection: $selectedTab) {
-                    Text("MCP").tag(Tab.mcp)
-                    Text("技能").tag(Tab.skills)
-                    Text("插件").tag(Tab.plugins)
-                    Text("定时").tag(Tab.automations)
-                    Text("任务").tag(Tab.tasks)
-                }
-                .pickerStyle(.segmented)
+                // Adaptive segmented / scrollable tab strip (prevents 5-tab truncation in verbose locales)
+                adaptiveTabBar
                 .onChange(of: selectedTab) { _, newTab in
                     if newTab == .plugins && !hasLoadedMarketplace && !isLoadingMarketplace {
                         Task { await loadMarketplace(query: searchText) }
@@ -221,7 +301,7 @@ public struct McpSkillsSheet: View {
                     .presentationDragIndicator(.visible)
             }
             .sheet(isPresented: $showHostBrowserSheet) {
-                BrowserViewerSheet(cascadeId: currentConversationId)
+                BrowserViewerSheet(cascadeId: effectiveBrowserConversationId)
                     .presentationDetents([.large])
                     .presentationDragIndicator(.visible)
             }
@@ -245,7 +325,7 @@ public struct McpSkillsSheet: View {
                     authUrl: ctx.authUrl,
                     isLoopbackCallback: ctx.isLoopbackCallback,
                     mcpServerName: ctx.mcpServerName,
-                    cascadeId: currentConversationId,
+                    cascadeId: effectiveBrowserConversationId,
                     onCompleted: {
                         PluginCardCatalogCache.shared.invalidate()
                         Task { await loadData() }

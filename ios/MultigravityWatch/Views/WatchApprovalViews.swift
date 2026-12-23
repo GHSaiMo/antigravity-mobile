@@ -48,9 +48,13 @@ struct WatchStandardApprovalView: View {
                     HStack(spacing: 4) {
                         Text("\(hostName) ·")
                             .foregroundStyle(MgyWatchColors.muted)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                         Text("第 \(stepIndex) 步")
                             .foregroundStyle(MgyWatchColors.indigoBright)
                             .fontWeight(.bold)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                         Spacer(minLength: 0)
                     }
                     .font(.system(size: 11.5))
@@ -100,8 +104,11 @@ struct WatchStandardApprovalView: View {
                             }
                             Text("允许本次执行")
                                 .font(.system(size: 12.5, weight: .bold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.72)
                         }
                         .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 9)
                         .background(Capsule().fill(MgyWatchColors.indigo))
@@ -123,6 +130,9 @@ struct WatchStandardApprovalView: View {
                             Text("拒绝")
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(MgyWatchColors.redLight)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.72)
+                                .padding(.horizontal, 6)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 7.5)
                                 .background(
@@ -142,6 +152,9 @@ struct WatchStandardApprovalView: View {
                             Text("稍后")
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(Color.white.opacity(0.86))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.72)
+                                .padding(.horizontal, 6)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 7.5)
                                 .background(Capsule().fill(MgyWatchColors.surfaceElevated))
@@ -216,6 +229,8 @@ struct WatchHighRiskApprovalView: View {
                             Text("高危")
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundStyle(MgyWatchColors.orange)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.72)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(Capsule().fill(MgyWatchColors.orange.opacity(0.22)))
@@ -266,7 +281,11 @@ struct WatchHighRiskApprovalView: View {
                             Text(isArmed ? String(localized: "再次点击执行 (2/2)") : String(localized: "轻点预解锁 (1/2)"))
                                 .font(.system(size: 12.5, weight: .bold))
                                 .foregroundStyle(.white)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.center)
+                                .minimumScaleFactor(0.72)
                         }
+                        .padding(.horizontal, 8)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 9)
                         .background(
@@ -299,6 +318,9 @@ struct WatchHighRiskApprovalView: View {
                             Text("拒绝")
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(MgyWatchColors.redLight)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.72)
+                                .padding(.horizontal, 6)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 7.5)
                                 .background(Capsule().fill(MgyWatchColors.surface))
@@ -316,8 +338,11 @@ struct WatchHighRiskApprovalView: View {
                                     .font(.system(size: 10.5, weight: .semibold))
                                 Text("手机核验")
                                     .font(.system(size: 11.5, weight: .bold))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.72)
                             }
                             .foregroundStyle(MgyWatchColors.indigoBright)
+                            .padding(.horizontal, 6)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 7.5)
                             .background(

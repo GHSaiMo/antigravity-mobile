@@ -686,7 +686,7 @@ final class InlineSelectableTextViewCoordinator: NSObject, UITextViewDelegate {
 
         if let onQuote {
             actions.append(UIAction(
-                title: String(localized: "引用"),
+                title: String(localized: "引用回复"),
                 image: UIImage(systemName: "quote.opening")
             ) { [weak textView] _ in
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -818,11 +818,12 @@ struct InlineSelectableMarkdownTextView: UIViewRepresentable {
 
     private func applyContent(to tv: InlineSelectableUITextView) {
         let isDark = (colorScheme == .dark)
+        let isRTL = AppUILanguage.current.isRTL
         let mathSignature: String = inlineMathImages.isEmpty
             ? ""
             : inlineMathImages.keys.sorted().joined(separator: ",")
         let widthTag = maxInlineWidth.map { Int(($0 * 2).rounded()) } ?? 0
-        let contentKey = "P|\(text)|s=\(Int((size * 100).rounded()))|w=\(Self.weightTag(weight))|ls=\(Int((lineSpacing * 10).rounded()))|d=\(isDark ? 1 : 0)|c=\(enableInlineCopyLinks ? 1 : 0)|mw=\(widthTag)|m=\(mathSignature)"
+        let contentKey = "P|\(text)|s=\(Int((size * 100).rounded()))|w=\(Self.weightTag(weight))|ls=\(Int((lineSpacing * 10).rounded()))|d=\(isDark ? 1 : 0)|rtl=\(isRTL ? 1 : 0)|c=\(enableInlineCopyLinks ? 1 : 0)|mw=\(widthTag)|m=\(mathSignature)"
 
         if tv.appliedContentKey == contentKey {
             return
@@ -847,7 +848,8 @@ struct InlineSelectableMarkdownTextView: UIViewRepresentable {
             colorScheme: colorScheme,
             inlineMathImages: inlineMathImages,
             enableInlineCopyLinks: enableInlineCopyLinks,
-            maxInlineWidth: maxInlineWidth
+            maxInlineWidth: maxInlineWidth,
+            isRTL: isRTL
         )
         let entry = InlineSelectableRenderCache.Entry(
             attributed: built.attributed,
@@ -1394,11 +1396,15 @@ extension MarkdownContentView {
         colorScheme: ColorScheme,
         inlineMathImages: [String: RenderedMathFormula] = [:],
         enableInlineCopyLinks: Bool = true,
-        maxInlineWidth: CGFloat? = nil
+        maxInlineWidth: CGFloat? = nil,
+        isRTL: Bool = false
     ) -> (attributed: NSAttributedString, hasInlineCodePills: Bool) {
         let paragraphStyle = NSMutableParagraphStyle()
         paragraphStyle.lineSpacing = lineSpacing
         paragraphStyle.lineBreakMode = .byWordWrapping
+        if isRTL {
+            paragraphStyle.baseWritingDirection = .rightToLeft
+        }
 
         let result = NSMutableAttributedString()
         var nextSpanID = 1

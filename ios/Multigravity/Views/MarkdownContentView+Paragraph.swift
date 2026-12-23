@@ -78,6 +78,7 @@ struct MathAwareInlineTextView: View {
                     onSideQuestion: inlineSelectionSideQuestionAction,
                     openURL: openURL
                 )
+                .frame(maxWidth: AppUILanguage.current.isRTL ? .infinity : nil, alignment: .leading)
             } else {
                 renderStyledText(
                     MarkdownContentView.renderRichText(
@@ -109,6 +110,7 @@ struct MathAwareInlineTextView: View {
                         onSideQuestion: inlineSelectionSideQuestionAction,
                         openURL: openURL
                     )
+                    .frame(maxWidth: AppUILanguage.current.isRTL ? .infinity : nil, alignment: .leading)
                 } else {
                     renderStyledText(
                         MarkdownContentView.renderRichText(

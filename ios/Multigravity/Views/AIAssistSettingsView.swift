@@ -19,7 +19,7 @@ struct AIAssistSettingsView: View {
 
     private var autoCompactSummary: String {
         let mode = manager.prefs.normalizedAutoCompactMode
-        guard mode != "off" else { return String(localized: "关闭") }
+        guard mode != "off" else { return String(localized: "已关闭") }
         let modeLabel = mode == "notify" ? String(localized: "仅推送提醒") : String(localized: "自动压缩")
         let pct = manager.prefs.effectiveAutoCompactThresholdPercent
         let tok = manager.prefs.effectiveAutoCompactThresholdTokens
@@ -1096,7 +1096,7 @@ struct AutoCompactSettingsView: View {
                         Task { await manager.updateAutoCompactPrefs(mode: newVal) }
                     }
                 )) {
-                    Text(String(localized: "关闭")).tag("off")
+                    Text(String(localized: "已关闭")).tag("off")
                     Text(String(localized: "仅推送提醒")).tag("notify")
                     Text(String(localized: "自动压缩")).tag("auto")
                 }
@@ -1151,7 +1151,7 @@ struct AutoCompactSettingsView: View {
                             }
                         )) {
                             Text(String(localized: "不限")).tag(Int64(0))
-                            ForEach([Int64(120000), 150000, 200000, 300000, 400000, 500000], id: \.self) { tok in
+                            ForEach([Int64(120000), 150000, 200000, 300000, 350000, 400000, 500000], id: \.self) { tok in
                                 Text("\(tok / 1000)K").tag(tok)
                             }
                         }

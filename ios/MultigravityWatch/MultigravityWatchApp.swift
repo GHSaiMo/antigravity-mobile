@@ -41,6 +41,9 @@ struct MultigravityWatchApp: App {
                     Text(feedback)
                         .font(.system(size: 11.5, weight: .bold))
                         .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(
@@ -48,6 +51,7 @@ struct MultigravityWatchApp: App {
                                 .fill(MgyWatchColors.surfaceElevated)
                                 .overlay(Capsule().strokeBorder(MgyWatchColors.indigo.opacity(0.6), lineWidth: 0.9))
                         )
+                        .padding(.horizontal, 8)
                         .padding(.bottom, 6)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }

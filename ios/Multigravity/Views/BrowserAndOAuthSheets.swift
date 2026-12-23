@@ -46,7 +46,7 @@ public struct BrowserViewerSheet: View {
 
     private var gatewayURL: URL? { AppSettings.shared.gatewayURL ?? AppSettings.shared.serverURL }
 
-    private var effectiveCascadeId: String? {
+    public static func sanitizedCascadeId(_ cascadeId: String?) -> String? {
         guard let raw = cascadeId?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
             return nil
         }
@@ -61,6 +61,10 @@ public struct BrowserViewerSheet: View {
             return nil
         }
         return raw
+    }
+
+    private var effectiveCascadeId: String? {
+        Self.sanitizedCascadeId(cascadeId)
     }
 
     public var body: some View {
@@ -89,6 +93,7 @@ public struct BrowserViewerSheet: View {
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
                         .submitLabel(.go)
+                        .environment(\.layoutDirection, .leftToRight)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)
                         .background(Color(uiColor: .secondarySystemBackground))
@@ -165,7 +170,7 @@ public struct BrowserViewerSheet: View {
                     } else if isLoading {
                         VStack(spacing: 10) {
                             ProgressView()
-                            Text("正在连接宿主机浏览器画面...")
+                            Text("正在连接内置浏览器画面...")
                                 .font(.system(size: 13))
                                 .foregroundColor(.secondary)
                         }
@@ -194,10 +199,12 @@ public struct BrowserViewerSheet: View {
                                 .foregroundColor(.secondary)
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal, 24)
-                            Button("重试连接") {
-                                Task { await bootstrapViewer() }
+                            if effectiveCascadeId != nil {
+                                Button("重试连接") {
+                                    Task { await bootstrapViewer() }
+                                }
+                                .buttonStyle(.bordered)
                             }
-                            .buttonStyle(.bordered)
                         }
                     }
 
@@ -207,10 +214,12 @@ public struct BrowserViewerSheet: View {
                             Text(banner)
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundColor(.white)
+                                .multilineTextAlignment(.center)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
                                 .background(Color.black.opacity(0.72))
                                 .clipShape(Capsule())
+                                .padding(.horizontal, 16)
                                 .padding(.bottom, 10)
                         }
                         .allowsHitTesting(false)
@@ -240,56 +249,66 @@ public struct BrowserViewerSheet: View {
                                 .tint(.indigo)
                                 .disabled(inputTextToSend.isEmpty || isBusyAction)
                         }
-                        HStack(spacing: 8) {
-                            Button { sendWheel(deltaY: -360) } label: {
-                                Label("上滑", systemImage: "arrow.up")
-                                    .font(.system(size: 11.5, weight: .medium))
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.mini)
-
-                            Button { sendWheel(deltaY: 360) } label: {
-                                Label("下滑", systemImage: "arrow.down")
-                                    .font(.system(size: 11.5, weight: .medium))
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.mini)
-
-                            Button { sendKey(key: "Enter", code: "Enter", keyCode: 13) } label: {
-                                Text("回车")
-                                    .font(.system(size: 11.5, weight: .medium))
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.mini)
-
-                            Button { sendKey(key: "Backspace", code: "Backspace", keyCode: 8) } label: {
-                                Image(systemName: "delete.left")
-                                    .font(.system(size: 11.5))
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.mini)
-
-                            Spacer()
-
-                            if let img = frameImage {
-                                Button {
-                                    UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil)
-                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                    statusBanner = String(localized: "已保存浏览器图片到相册")
-                                } label: {
-                                    Label("保存图片", systemImage: "square.and.arrow.down")
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                Button { sendWheel(deltaY: -360) } label: {
+                                    Label("上滑", systemImage: "arrow.up")
                                         .font(.system(size: 11.5, weight: .medium))
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+
+                                Button { sendWheel(deltaY: 360) } label: {
+                                    Label("下滑", systemImage: "arrow.down")
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+
+                                Button { sendKey(key: "Enter", code: "Enter", keyCode: 13) } label: {
+                                    Text("回车")
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+
+                                Button { sendKey(key: "Backspace", code: "Backspace", keyCode: 8) } label: {
+                                    Image(systemName: "delete.backward")
+                                        .font(.system(size: 11.5))
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+
+                                if let img = frameImage {
+                                    Button {
+                                        UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil)
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        statusBanner = String(localized: "已保存浏览器图片到相册")
+                                    } label: {
+                                        Label("保存图片", systemImage: "square.and.arrow.down")
+                                            .font(.system(size: 11.5, weight: .medium))
+                                            .lineLimit(1)
+                                            .fixedSize(horizontal: true, vertical: false)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.mini)
+                                }
+
+                                Button { Task { await fetchFrameOnce() } } label: {
+                                    Label("刷新", systemImage: "camera.viewfinder")
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
                                 }
                                 .buttonStyle(.bordered)
                                 .controlSize(.mini)
                             }
-
-                            Button { Task { await fetchFrameOnce() } } label: {
-                                Label("刷新", systemImage: "camera.viewfinder")
-                                    .font(.system(size: 11.5, weight: .medium))
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.mini)
                         }
                     }
                     .padding(.horizontal, 12)
@@ -753,6 +772,9 @@ public struct OAuthHybridSheet: View {
     }
 
     private var gatewayURL: URL? { AppSettings.shared.gatewayURL ?? AppSettings.shared.serverURL }
+    private var canTakeoverInBrowser: Bool {
+        isLoopbackCallback && BrowserViewerSheet.sanitizedCascadeId(cascadeId) != nil
+    }
 
     public var body: some View {
         NavigationStack {
@@ -776,19 +798,22 @@ public struct OAuthHybridSheet: View {
                         .foregroundColor(.secondary)
                         .lineLimit(3)
                         .textSelection(.enabled)
+                        .environment(\.layoutDirection, .leftToRight)
                 }
 
                 Section(
                     header: Text("推荐授权方式"),
                     footer: Text(isLoopbackCallback
-                        ? String(localized: "此授权回调指向电脑端 127.0.0.1，推荐直接在电脑内置浏览器中接管登录；也可先在手机浏览器完成登录，再将最后跳转失败的 http://127.0.0.1 链接粘贴到下方转发回电脑端。")
+                        ? (canTakeoverInBrowser
+                            ? String(localized: "此授权回调指向电脑端 127.0.0.1，推荐直接在电脑内置浏览器中接管登录；也可先在手机浏览器完成登录，再将最后跳转失败的 http://127.0.0.1 链接粘贴到下方转发回电脑端。")
+                            : String(localized: "此授权回调指向电脑端 127.0.0.1，请先在手机浏览器完成登录，再将最后跳转失败的 http://127.0.0.1 链接粘贴到下方转发回电脑端。"))
                         : String(localized: "点击下方按钮在系统浏览器完成授权后返回刷新状态即可。"))
                 ) {
-                    if isLoopbackCallback {
+                    if canTakeoverInBrowser {
                         Button {
                             showBrowserViewer = true
                         } label: {
-                            Label("在电脑浏览器中接管登录（推荐）", systemImage: "safari.fill")
+                            Label("在内置浏览器中接管登录（推荐）", systemImage: "safari.fill")
                                 .font(.system(size: 14.5, weight: .semibold))
                                 .foregroundColor(.indigo)
                         }
@@ -802,8 +827,9 @@ public struct OAuthHybridSheet: View {
                             openURL(u)
                         }
                     } label: {
-                        Label("在手机浏览器中打开授权页", systemImage: "arrow.up.right.square")
-                            .font(.system(size: 14))
+                        Label("在手机浏览器中打开授权页", systemImage: "arrow.up.forward.square")
+                            .font(.system(size: isLoopbackCallback && !canTakeoverInBrowser ? 14.5 : 14, weight: isLoopbackCallback && !canTakeoverInBrowser ? .semibold : .regular))
+                            .foregroundColor(isLoopbackCallback && !canTakeoverInBrowser ? .indigo : .primary)
                     }
 
                     Button {
@@ -822,6 +848,7 @@ public struct OAuthHybridSheet: View {
                             .font(.system(size: 12.5, design: .monospaced))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                            .environment(\.layoutDirection, .leftToRight)
                         Button {
                             submitCallbackForward()
                         } label: {
@@ -842,6 +869,7 @@ public struct OAuthHybridSheet: View {
                             .font(.system(size: 12.5, design: .monospaced))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                            .environment(\.layoutDirection, .leftToRight)
                         Button {
                             submitMcpAuthCode(serverName: srv)
                         } label: {

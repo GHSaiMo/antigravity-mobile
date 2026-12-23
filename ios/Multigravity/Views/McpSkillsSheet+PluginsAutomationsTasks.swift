@@ -144,7 +144,7 @@ extension McpSkillsSheet {
                             Button(role: .destructive) {
                                 signOutPluginAuthFlow(provider: provider, accountId: nil)
                             } label: {
-                                Label("退出登录", systemImage: "rectangle.portrait.and.arrow.right")
+                                Label("退出登录", systemImage: "rectangle.portrait.and.arrow.forward")
                             }
                         }
                     }
@@ -1093,7 +1093,7 @@ extension McpSkillsSheet {
         isLoadingDevPreviewPorts = true
         defer { isLoadingDevPreviewPorts = false }
         async let portsTask = try? APIClient.shared.fetchDevPreviewPorts(extraPorts: extraPorts, refresh: forceRefresh, baseURL: url)
-        async let tabsTask = try? APIClient.shared.fetchBrowserTabs(cascadeId: currentConversationId, baseURL: url)
+        async let tabsTask = try? APIClient.shared.fetchBrowserTabs(cascadeId: effectiveBrowserConversationId, baseURL: url)
         let (portsRes, tabsRes) = await (portsTask, tabsTask)
         if let portsRes {
             self.devPreviewPorts = portsRes.ports
@@ -1107,7 +1107,7 @@ extension McpSkillsSheet {
     var localPreviewAndHostBrowserSection: some View {
         Section(
             header: HStack {
-                Text(String(localized: "本地预览与宿主机浏览器"))
+                Text(String(localized: "本地预览与内置浏览器"))
                 Spacer()
                 if isLoadingDevPreviewPorts {
                     ProgressView()
@@ -1225,10 +1225,14 @@ extension McpSkillsSheet {
                             Text(String(localized: "Antigravity 内置浏览器"))
                                 .font(.system(size: 14, weight: .medium))
                                 .foregroundColor(.primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                             if hostBrowserTabCount > 0 {
                                 Text(String(localized: "\(hostBrowserTabCount) 个活跃标签", locale: AppUILanguage.westernDigitLocale))
                                     .font(.system(size: 10.5, weight: .semibold))
                                     .foregroundColor(.teal)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 1.5)
                                     .background(Color.teal.opacity(0.14))
@@ -1238,12 +1242,16 @@ extension McpSkillsSheet {
                         Text(String(localized: "接管当前对话中 Agent 打开的内置浏览器"))
                             .font(.system(size: 11.5))
                             .foregroundColor(.secondary)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 4)
                     Text(String(localized: "接管"))
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
                     Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(.secondary.opacity(0.65))
@@ -1495,6 +1503,7 @@ extension McpSkillsSheet {
                             } label: {
                                 HStack(spacing: 3) {
                                     Image(systemName: "text.alignleft")
+                                        .flipsForRightToLeftLayoutDirection(true)
                                         .font(.system(size: 11))
                                     Text(isLogExpanded ? String(localized: "收起终端日志") : String(localized: "查看最新终端日志"))
                                         .font(.system(size: 11.5, weight: .medium))

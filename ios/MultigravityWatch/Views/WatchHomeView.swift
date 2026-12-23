@@ -32,6 +32,8 @@ struct WatchHomeView: View {
                             Text(model.snapshot.connectionLabel)
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundStyle(model.snapshot.isOnline ? MgyWatchColors.green : MgyWatchColors.orange)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.72)
                         }
                         .padding(.horizontal, 6.5)
                         .padding(.vertical, 2.5)
@@ -56,8 +58,11 @@ struct WatchHomeView: View {
                                     Text(pending.isHighRisk ? String(localized: "待审批 · 高危") : String(localized: "待审批"))
                                         .font(.system(size: 11.5, weight: .bold))
                                         .foregroundStyle(MgyWatchColors.orange)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
                                     Spacer()
                                     Image(systemName: "chevron.right")
+                                        .flipsForRightToLeftLayoutDirection(true)
                                         .font(.system(size: 10, weight: .bold))
                                         .foregroundStyle(MgyWatchColors.orange)
                                 }
@@ -122,6 +127,8 @@ struct WatchHomeView: View {
                                             .font(.system(size: 7.5))
                                         Text("停止")
                                             .font(.system(size: 10.5, weight: .bold))
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.75)
                                     }
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 7)
@@ -155,6 +162,8 @@ struct WatchHomeView: View {
                                 Text("5h \(model.snapshot.geminiShort.intPercent)%")
                                     .font(.system(size: 11.5, weight: .bold, design: .rounded))
                                     .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 7.5)
@@ -176,6 +185,8 @@ struct WatchHomeView: View {
                                 Text("语音")
                                     .font(.system(size: 11.5, weight: .bold))
                                     .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 7.5)

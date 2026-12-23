@@ -159,7 +159,11 @@ extension MessageBubbleView {
                             }
                         } label: {
                             HStack(spacing: 6) {
-                                Text(String(localized: "\(meta.lineCount) 行 · \(meta.formattedCharCount) 字", locale: AppUILanguage.westernDigitLocale))
+                                Text(
+                                    meta.lineCount == 1
+                                        ? String(localized: "1 行 · \(meta.formattedCharCount) 字", locale: AppUILanguage.westernDigitLocale)
+                                        : String(localized: "\(meta.lineCount) 行 · \(meta.formattedCharCount) 字", locale: AppUILanguage.westernDigitLocale)
+                                )
                                     .font(.system(size: 11.5 * scale, weight: .medium).monospacedDigit())
                                     .foregroundColor(bp.secondaryForeground)
                                     .lineLimit(1)
@@ -1563,7 +1567,7 @@ private struct UserBubbleQuotedTextCard: View {
                     Image(systemName: "quote.opening")
                         .font(.system(size: 10 * scale, weight: .semibold))
                         .foregroundColor(palette.foreground.opacity(0.82))
-                    Text(quote.displayLabel?.isEmpty == false ? (quote.displayLabel ?? String(localized: "引用")) : String(localized: "引用"))
+                    Text(quote.displayLabel?.isEmpty == false ? (quote.displayLabel ?? String(localized: "引用回复")) : String(localized: "引用回复"))
                         .font(.system(size: 11 * scale, weight: .semibold))
                         .foregroundColor(palette.foreground.opacity(0.82))
                     if isLongQuote {

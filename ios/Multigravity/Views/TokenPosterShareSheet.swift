@@ -497,7 +497,7 @@ public struct TokenPosterCardView: View {
             Circle()
                 .fill(style.pillDotColor)
                 .frame(width: 5.5, height: 5.5)
-            Text("\(snapshot.topModelName) · Antigravity")
+            Text(verbatim: "\(snapshot.topModelName) · Antigravity")
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundColor(.white)
                 .lineLimit(1)
@@ -520,13 +520,13 @@ public struct TokenPosterCardView: View {
 
     private var footerRow: some View {
         HStack(spacing: 6) {
-            Text("IDE \(snapshot.desktopPct)% · CLI \(snapshot.cliPct)%  /  \(snapshot.dateRangeText)  /  multigravity.app")
+            Text(verbatim: "IDE \(snapshot.desktopPct)% · CLI \(snapshot.cliPct)%  /  \(snapshot.dateRangeText)  /  multigravity.app")
                 .font(.system(size: 8.5, weight: .medium, design: .monospaced))
                 .foregroundColor(style.subtleInk)
                 .lineLimit(1)
                 .minimumScaleFactor(0.68)
             Spacer(minLength: 4)
-            Text("MGY")
+            Text(verbatim: "MGY")
                 .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
                 .foregroundColor(style.footerBrandColor)
                 .lineLimit(1)

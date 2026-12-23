@@ -945,6 +945,10 @@ public final class ChatViewModel {
     public var guestShareBannerNotice: String? = nil
     /// 非空说明当前会话本身就是子代理，界面只读。
     public var parentConversationId: String? = nil
+    public var rootBrowserCascadeId: String {
+        let parent = parentConversationId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return parent.isEmpty ? cascadeId : parent
+    }
     public var subagentRole: String? = nil
     public var subagentModel: String? = nil
     public var isSubagentSession: Bool { !(parentConversationId ?? "").isEmpty }

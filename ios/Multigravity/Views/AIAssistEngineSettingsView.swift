@@ -429,47 +429,64 @@ struct AIAssistEngineSettingsView: View {
                     Section(header: Text(String(localized: "凭据与接口"))) {
                         if effectiveAcceptsApiKey && usesKeyPairCredentials {
                             VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 6) {
-                                    Text("\(String(localized: "应用 ID (AppKey)")) · \(String(localized: "必填"))")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                        .fixedSize()
-                                    Spacer(minLength: 6)
+                                let appIdCaption = Text("\(String(localized: "应用 ID (AppKey)")) · \(String(localized: "必填"))")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                                let appIdStatus: AnyView = {
                                     if let masked = currentSlotSavedMaskedKey, draftAppId.isEmpty && draftApiKey.isEmpty {
-                                        HStack(spacing: 6) {
-                                            Text(String(localized: "已保存 \(masked)"))
-                                                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                                                .foregroundColor(.green)
-                                                .lineLimit(1)
-                                                .truncationMode(.middle)
-                                            Button(String(localized: "清除")) {
-                                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                                draftAppId = ""
-                                                draftApiKey = ""
-                                                Task {
-                                                    await manager.updateCustomEngine(
-                                                        target: target,
-                                                        followPrimary: false,
-                                                        mode: selectedEngineMode,
-                                                        baseURL: draftBaseURL,
-                                                        model: draftModel,
-                                                        newApiKey: "",
-                                                        translationProtocol: nil,
-                                                        testConnection: false
-                                                    )
+                                        return AnyView(
+                                            HStack(spacing: 6) {
+                                                Text(String(localized: "已保存 \(masked)"))
+                                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                                    .foregroundColor(.green)
+                                                    .lineLimit(1)
+                                                    .truncationMode(.middle)
+                                                Button(String(localized: "清除")) {
+                                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                                    draftAppId = ""
+                                                    draftApiKey = ""
+                                                    Task {
+                                                        await manager.updateCustomEngine(
+                                                            target: target,
+                                                            followPrimary: false,
+                                                            mode: selectedEngineMode,
+                                                            baseURL: draftBaseURL,
+                                                            model: draftModel,
+                                                            newApiKey: "",
+                                                            translationProtocol: nil,
+                                                            testConnection: false
+                                                        )
+                                                    }
                                                 }
+                                                .font(.system(size: 11, weight: .semibold))
+                                                .foregroundColor(.red)
+                                                .fixedSize(horizontal: true, vertical: false)
+                                                .buttonStyle(.plain)
                                             }
-                                            .font(.system(size: 11, weight: .semibold))
-                                            .foregroundColor(.red)
-                                            .fixedSize()
-                                            .buttonStyle(.plain)
-                                        }
+                                        )
                                     } else if draftAppId.isEmpty && draftApiKey.isEmpty {
-                                        Text(String(localized: "本域未保存"))
-                                            .font(.system(size: 11, weight: .medium))
-                                            .foregroundColor(.secondary)
-                                            .lineLimit(1)
-                                            .minimumScaleFactor(0.85)
+                                        return AnyView(
+                                            Text(String(localized: "本域未保存"))
+                                                .font(.system(size: 11, weight: .medium))
+                                                .foregroundColor(.secondary)
+                                                .lineLimit(1)
+                                                .minimumScaleFactor(0.85)
+                                        )
+                                    }
+                                    return AnyView(EmptyView())
+                                }()
+                                ViewThatFits(in: .horizontal) {
+                                    HStack(spacing: 6) {
+                                        appIdCaption
+                                            .fixedSize(horizontal: true, vertical: false)
+                                        Spacer(minLength: 6)
+                                        appIdStatus
+                                    }
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        appIdCaption
+                                        appIdStatus
                                     }
                                 }
 
@@ -505,7 +522,7 @@ struct AIAssistEngineSettingsView: View {
                                 Text("\(String(localized: "应用密钥 (AppSecret)")) · \(String(localized: "必填"))")
                                     .font(.caption)
                                     .foregroundColor(.secondary)
-                                    .fixedSize()
+                                    .fixedSize(horizontal: false, vertical: true)
 
                                 HStack(spacing: 8) {
                                     Group {

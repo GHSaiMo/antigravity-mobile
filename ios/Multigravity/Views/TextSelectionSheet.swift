@@ -225,7 +225,7 @@ public struct TextSelectionSheet: View {
                         HStack(spacing: 5) {
                             Image(systemName: "quote.opening")
                                 .font(.system(size: 12.5, weight: .semibold))
-                            Text(String(localized: "引用"))
+                            Text(String(localized: "引用回复"))
                                 .font(.system(size: 14, weight: .semibold))
                         }
                         .frame(maxWidth: .infinity)
@@ -370,7 +370,7 @@ struct SelectableTextViewRepresentable: UIViewRepresentable {
             ]
             if let onQuote = parent.onQuote {
                 actions.append(UIAction(
-                    title: String(localized: "引用"),
+                    title: String(localized: "引用回复"),
                     image: UIImage(systemName: "quote.opening")
                 ) { _ in
                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()

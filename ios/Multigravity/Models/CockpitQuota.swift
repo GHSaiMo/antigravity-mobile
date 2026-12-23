@@ -656,15 +656,15 @@ public struct CockpitQuotaBucket: Codable, Sendable {
             case (.pl, "d"): localizedUnit = "d"
             case (.pl, "h"): localizedUnit = "h"
             case (.pl, "m"): localizedUnit = "m"
-            case (.ar, "d"): localizedUnit = "d"
-            case (.ar, "h"): localizedUnit = "h"
-            case (.ar, "m"): localizedUnit = "m"
+            case (.ar, "d"): localizedUnit = "ي"
+            case (.ar, "h"): localizedUnit = "س"
+            case (.ar, "m"): localizedUnit = "د"
             case (.uk, "d"): localizedUnit = "д"
             case (.uk, "h"): localizedUnit = "год"
             case (.uk, "m"): localizedUnit = "хв"
-            case (.he, "d"): localizedUnit = "d"
-            case (.he, "h"): localizedUnit = "h"
-            case (.he, "m"): localizedUnit = "m"
+            case (.he, "d"): localizedUnit = "י'"
+            case (.he, "h"): localizedUnit = "ש'"
+            case (.he, "m"): localizedUnit = "ד'"
             case (.ms, "d"): localizedUnit = "hr"
             case (.ms, "h"): localizedUnit = "j"
             case (.ms, "m"): localizedUnit = "m"
@@ -679,7 +679,7 @@ public struct CockpitQuotaBucket: Codable, Sendable {
     }
 
     private nonisolated static let compactDurationRegex = try? NSRegularExpression(
-        pattern: #"(?:<)?(\d+)\s*([dhm])\b"#
+        pattern: #"(?:<)?(\d+)\s*([dhm])(?![A-Za-z])"#
     )
     private nonisolated static let paceDateLock = NSLock()
     private nonisolated(unsafe) static let paceIsoFracFormatter: ISO8601DateFormatter = {

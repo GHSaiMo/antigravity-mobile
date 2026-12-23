@@ -900,28 +900,29 @@ public struct DevPreviewSelectedElement: Equatable, Sendable {
     public func formattedQuote(port: Int) -> String {
         let cleanPath = pagePath.isEmpty ? "/" : pagePath
         let hostLine = cleanPath == "/" ? "localhost:\(port)" : "localhost:\(port)\(cleanPath)"
+        let tagLabel = String(localized: "[网页元素]")
         var lines: [String] = []
         if viewportWidth > 0 && viewportHeight > 0 {
-            lines.append("[网页元素] \(hostLine) (\(viewportWidth)×\(viewportHeight))")
+            lines.append("\(tagLabel) \(hostLine) (\(viewportWidth)×\(viewportHeight))")
         } else {
-            lines.append("[网页元素] \(hostLine)")
+            lines.append("\(tagLabel) \(hostLine)")
         }
         let sizePart = (width > 0 || height > 0) ? " (\(width)×\(height))" : ""
-        lines.append("元素: \(summary)\(sizePart)")
+        lines.append("\(String(localized: "元素:")) \(summary)\(sizePart)")
         if !component.isEmpty {
-            lines.append("组件: \(component)")
+            lines.append("\(String(localized: "组件:")) \(component)")
         }
         if !selector.isEmpty {
-            lines.append("选择器: \(selector)")
+            lines.append("\(String(localized: "选择器:")) \(selector)")
         }
         if !domPath.isEmpty && domPath != selector {
-            lines.append("路径: \(domPath)")
+            lines.append("\(String(localized: "路径:")) \(domPath)")
         }
         if !text.isEmpty {
-            lines.append("文本: \(text)")
+            lines.append("\(String(localized: "文本:")) \(text)")
         }
         if !styles.isEmpty {
-            lines.append("样式: \(styles)")
+            lines.append("\(String(localized: "样式:")) \(styles)")
         }
         if !html.isEmpty {
             lines.append("HTML: \(html)")
@@ -2015,7 +2016,8 @@ public struct DevPreviewSheet: View {
                     Text(String(localized: "轻点网页任意元素选中，仍可正常滑动"))
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundColor(.primary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
                     Button {
                         controller.setElementPickerActive(false)

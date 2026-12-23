@@ -387,14 +387,14 @@ nonisolated public final class WatchGatewayClient: Sendable {
                    let pinnedBytes = WatchE2EECrypto.decodeBase64Flexible(pinnedPub),
                    let respBytes = WatchE2EECrypto.decodeBase64Flexible(gwPub),
                    pinnedBytes != respBytes {
-                    throw WatchGatewayError.pairingRejected("E2EE gateway public key mismatch")
+                    throw WatchGatewayError.pairingRejected(String(localized: "端到端加密网关公钥不匹配"))
                 }
                 let shared = try WatchE2EECrypto.sharedSecret(privateKey: activePriv, peerPubB64: gwPub)
                 let devKey = WatchE2EECrypto.deriveDeviceKey(sharedSecret: shared, salt: salt, deviceID: decoded.device_id)
                 derivedKeyB64 = WatchE2EECrypto.base64URLEncode(devKey)
             }
             if useEncryptedPair && derivedKeyB64 == nil {
-                throw WatchGatewayError.pairingRejected("E2EE key derivation failed")
+                throw WatchGatewayError.pairingRejected(String(localized: "端到端加密密钥派生失败"))
             }
 
             let candClean = cand.trimmingCharacters(in: CharacterSet(charactersIn: "/"))

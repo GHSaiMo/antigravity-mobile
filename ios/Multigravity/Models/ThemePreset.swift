@@ -571,7 +571,7 @@ public enum UserBubbleStyle: String, CaseIterable, Identifiable, Sendable {
             return UserBubblePalette(
                 background: .indigo,
                 foreground: .white,
-                secondaryForeground: .white.opacity(0.76),
+                secondaryForeground: .white.opacity(0.85),
                 iconUIColor: UIColor.white.withAlphaComponent(0.85),
                 overlaySurface: Color.white.opacity(0.14),
                 pillBackground: Color.white.opacity(0.18),
@@ -592,7 +592,7 @@ public enum UserBubbleStyle: String, CaseIterable, Identifiable, Sendable {
         return UserBubblePalette(
             background: bg,
             foreground: fg,
-            secondaryForeground: fg.opacity(isLight ? 0.70 : 0.76),
+            secondaryForeground: fg.opacity(isLight ? 0.70 : 0.85),
             iconUIColor: raw.fg.withAlphaComponent(isLight ? 0.80 : 0.85),
             overlaySurface: isLight ? fg.opacity(0.08) : Color.white.opacity(0.14),
             pillBackground: isLight ? fg.opacity(0.10) : Color.white.opacity(0.18),

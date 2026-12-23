@@ -1837,7 +1837,7 @@ public struct ChatActivityFloatingHubView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                Image(systemName: "arrow.up.right")
+                Image(systemName: "arrow.up.forward")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(.secondary.opacity(0.65))
             }
@@ -1870,7 +1870,7 @@ public struct ChatActivityFloatingHubView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                Image(systemName: "arrow.up.right")
+                Image(systemName: "arrow.up.forward")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(.secondary.opacity(0.65))
             }
