@@ -766,6 +766,29 @@ fun ConversationListScreen(
             (scrollProgressProvider() * 1.2f).coerceIn(0f, 1f)
         }
     }
+    val listItemHeightCache = remember { FloatArray(3) }
+    val listScrollOffsetPxProvider: () -> Float = remember(listState, density) {
+        {
+            val visible = listState.layoutInfo.visibleItemsInfo
+            for (info in visible) {
+                val idx = info.index
+                if (idx in 0..2 && info.size > 0) {
+                    listItemHeightCache[idx] = info.size.toFloat()
+                }
+            }
+            val fallbackItemPx = with(density) { 64.dp.toPx() }
+            val h0 = if (listItemHeightCache[0] > 0f) listItemHeightCache[0] else with(density) { 52.dp.toPx() }
+            val h1 = if (listItemHeightCache[1] > 0f) listItemHeightCache[1] else fallbackItemPx
+            val h2 = if (listItemHeightCache[2] > 0f) listItemHeightCache[2] else fallbackItemPx
+            when (val idx = listState.firstVisibleItemIndex) {
+                0 -> listState.firstVisibleItemScrollOffset.toFloat()
+                1 -> h0 + listState.firstVisibleItemScrollOffset.toFloat()
+                2 -> h0 + h1 + listState.firstVisibleItemScrollOffset.toFloat()
+                else -> h0 + h1 + h2 + (idx - 2).coerceAtLeast(1) * fallbackItemPx +
+                    listState.firstVisibleItemScrollOffset.toFloat()
+            }
+        }
+    }
 
     Box(
         modifier = modifier
@@ -784,6 +807,7 @@ fun ConversationListScreen(
             refreshTriggerToken = refreshTriggerToken,
             topBarHeight = topBarHeight,
             isDark = colors.isDark,
+            listScrollOffsetPxProvider = listScrollOffsetPxProvider,
             modifier = Modifier.fillMaxSize()
         ) {
             when (val state = uiState) {

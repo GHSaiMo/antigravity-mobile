@@ -907,41 +907,50 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
                 }
 
                 let rawPull = max(0, minY - rawY)
-                let extraInset = rc.isRefreshing ? max(0, sv.adjustedContentInset.top - restingTopInset) : 0
-                let effectivePull = rc.isRefreshing ? max(extraInset + rawPull, rawPull) : rawPull
+                let baseTopInset = restingTopInset > 0 ? restingTopInset : sv.adjustedContentInset.top
+                let signedScrollPull = rc.isHoldingRefresh ? (-baseTopInset - rawY) : (minY - rawY)
 
-                let slotFrame: CGRect = {
-                    guard let host = sv.superview else { return .zero }
+                let (slotFrame, signedSlotGap): (CGRect, CGFloat) = {
+                    guard let host = sv.superview else { return (.zero, 0) }
                     let navBar = observedNavBar ?? nav?.navigationBar
                     let slotTop: CGFloat
-                    var largeTitleGap: CGFloat = 0
+                    var signedLargeTitleGap: CGFloat? = nil
                     if let navBar, navBar.window != nil, navBar.bounds.height > 1 {
                         let contentRowMaxY = navBar.agy_topContentRowMaxY()
                         slotTop = max(0, navBar.convert(CGPoint(x: 0, y: contentRowMaxY), to: host).y)
                         if let ltFrame = navBar.agy_visibleLargeTitleContainerFrame(minY: contentRowMaxY) {
                             let ltTopInHost = navBar.convert(ltFrame, to: host).minY
-                            largeTitleGap = max(0, ltTopInHost - slotTop)
+                            signedLargeTitleGap = ltTopInHost - slotTop
                         }
                     } else {
                         slotTop = sv.safeAreaInsets.top
                     }
 
-                    let slotH: CGFloat
-                    if rc.isCompleting {
-                        slotH = max(effectivePull, largeTitleGap)
-                    } else if rc.isActiveCycle {
-                        slotH = max(effectivePull, largeTitleGap > 24 ? largeTitleGap : 0, 62)
-                    } else if effectivePull > 1.0 {
-                        slotH = max(effectivePull, largeTitleGap)
+                    // Signed vertical gap from the top toolbar row (`slotTop`) to the list's real visual top:
+                    // positive when pulled down / holding refresh space, 0 at resting top, negative as the list
+                    // scrolls upward past the nav bar so the brand M tracks the list Y-axis 1:1 and hides cleanly.
+                    let resolvedSignedGap: CGFloat
+                    if let ltGap = signedLargeTitleGap {
+                        resolvedSignedGap = ltGap > 0
+                            ? max(signedScrollPull, ltGap)
+                            : min(signedScrollPull, ltGap)
                     } else {
-                        slotH = 0
+                        let contentGap = (sv.frame.minY - rawY) - slotTop
+                        resolvedSignedGap = min(signedScrollPull, contentGap)
                     }
-                    return CGRect(x: sv.frame.minX, y: slotTop, width: sv.bounds.width, height: slotH)
+
+                    let visibleSlotH = max(0, resolvedSignedGap)
+                    return (
+                        CGRect(x: sv.frame.minX, y: slotTop, width: sv.bounds.width, height: visibleSlotH),
+                        resolvedSignedGap
+                    )
                 }()
 
+                let effectivePull = max(0, signedSlotGap)
                 rc.updateScrollState(
                     pullDistance: effectivePull,
                     rawPullDistance: rawPull,
+                    signedSlotGap: signedSlotGap,
                     slotFrame: slotFrame,
                     isDragging: sv.isDragging,
                     suppressDisplay: suppressDisplay
