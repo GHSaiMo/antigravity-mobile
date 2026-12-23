@@ -11,7 +11,7 @@ public enum LaTeXDocumentConverter: Sendable {
         case plainCode
     }
 
-    public static let topLevelMathEnvNames: Set<String> = [
+    public nonisolated static let topLevelMathEnvNames: Set<String> = [
         "equation", "equation*",
         "align", "align*", "aligned",
         "alignat", "alignat*", "alignedat",
@@ -104,7 +104,7 @@ public enum LaTeXDocumentConverter: Sendable {
         return lower.hasSuffix(".tex") || lower.hasSuffix(".latex")
     }
 
-    public static func matchTopLevelMathEnvOpen(_ trimmed: String) -> String? {
+    public nonisolated static func matchTopLevelMathEnvOpen(_ trimmed: String) -> String? {
         guard trimmed.hasPrefix(#"\begin{"#) else { return nil }
         let afterOpen = trimmed.index(trimmed.startIndex, offsetBy: 7)
         guard let closeBrace = trimmed[afterOpen...].firstIndex(of: "}") else { return nil }
@@ -112,7 +112,7 @@ public enum LaTeXDocumentConverter: Sendable {
         return topLevelMathEnvNames.contains(envName) ? envName : nil
     }
 
-    public static func countMathEnvDelta(in line: String, envName: String) -> Int {
+    public nonisolated static func countMathEnvDelta(in line: String, envName: String) -> Int {
         guard !line.isEmpty, !envName.isEmpty, line.contains(envName) else { return 0 }
         let openToken = "\\begin{\(envName)}"
         let closeToken = "\\end{\(envName)}"

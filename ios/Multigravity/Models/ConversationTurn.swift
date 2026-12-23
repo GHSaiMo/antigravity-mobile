@@ -168,6 +168,69 @@ public struct ConversationChapter: Identifiable, Sendable, Hashable {
 }
 
 public enum ConversationTurnBuilder {
+    /// Lightweight turn count & latest turn index matching `buildTurns(from:outline:)`
+    /// without parsing attachment blocks, cleaning voice transcripts, or allocating `ConversationTurn`s.
+    public static func turnMetrics(
+        from messages: [ChatMessage],
+        outline: [TurnOutlineItem]?
+    ) -> (count: Int, lastTurnIndex: Int) {
+        guard let outline, !outline.isEmpty else {
+            guard !messages.isEmpty else { return (0, 1) }
+            var count = 0
+            var hasAccumulated = false
+            for message in messages {
+                if message.isUser {
+                    if hasAccumulated { count += 1 }
+                    hasAccumulated = true
+                } else {
+                    hasAccumulated = true
+                }
+            }
+            if hasAccumulated { count += 1 }
+            return (count, max(1, count))
+        }
+
+        var trailingCount = 0
+        if !messages.isEmpty {
+            var firstIdToIdx: [String: Int] = [:]
+            firstIdToIdx.reserveCapacity(outline.count)
+            for (idx, item) in outline.enumerated() where !item.firstMessageId.isEmpty {
+                firstIdToIdx[item.firstMessageId] = idx
+            }
+
+            var firstMatchedMsgPos: Int? = nil
+            var firstMatchedOutlineIdx: Int? = nil
+            for (pos, msg) in messages.enumerated() {
+                if let oIdx = firstIdToIdx[msg.id] {
+                    firstMatchedMsgPos = pos
+                    firstMatchedOutlineIdx = oIdx
+                    break
+                }
+            }
+
+            if let firstMatchPos = firstMatchedMsgPos, let firstOIdx = firstMatchedOutlineIdx {
+                var activeOutlineIdx: Int? = firstOIdx
+                for pos in firstMatchPos..<messages.count {
+                    let msg = messages[pos]
+                    if let oIdx = firstIdToIdx[msg.id] {
+                        activeOutlineIdx = oIdx
+                    } else if msg.isUser && (msg.id.hasPrefix("optimistic-") || activeOutlineIdx == outline.count - 1) {
+                        trailingCount += 1
+                        activeOutlineIdx = nil
+                    }
+                }
+            } else {
+                for msg in messages where msg.isUser && msg.id.hasPrefix("optimistic-") {
+                    trailingCount += 1
+                }
+            }
+        }
+
+        let total = outline.count + trailingCount
+        let lastIndex = (outline.last?.turnIndex ?? 0) + trailingCount
+        return (total, max(1, lastIndex))
+    }
+
     /// 结合服务端全量轻量目录索引 `outline` 与本地已加载 `messages` 构建完整 1..N 轮次列表。
     /// 若 `outline` 为空（旧版网关、本地草稿或演示模式），自动退回仅基于 `messages` 构建。
     public static func buildTurns(
@@ -887,6 +950,8 @@ public enum MessageTimestampFormatter {
     }()
 
     private static var dateCache: [String: Date] = [:]
+    private static var dateCacheOrder: [String] = []
+    private static let dateCacheLimit = 2048
 
     public static func isoNow() -> String {
         isoStandard.string(from: Date())
@@ -902,10 +967,15 @@ public enum MessageTimestampFormatter {
         guard let parsed = isoFractional.date(from: trimmed) ?? isoStandard.date(from: trimmed) else {
             return nil
         }
-        if dateCache.count >= 512 {
-            dateCache.removeAll(keepingCapacity: true)
+        if dateCache.count >= dateCacheLimit {
+            let evictCount = min(256, dateCacheOrder.count)
+            for i in 0..<evictCount {
+                dateCache.removeValue(forKey: dateCacheOrder[i])
+            }
+            dateCacheOrder.removeFirst(evictCount)
         }
         dateCache[trimmed] = parsed
+        dateCacheOrder.append(trimmed)
         return parsed
     }
 

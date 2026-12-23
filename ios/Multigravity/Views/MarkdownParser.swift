@@ -2,8 +2,8 @@ import SwiftUI
 
 // MARK: - Markdown Parser
 
-public enum MarkdownParser {
-    private nonisolated static let alertHeaderRegex = try? NSRegularExpression(
+public nonisolated enum MarkdownParser {
+    private static let alertHeaderRegex = try? NSRegularExpression(
         pattern: #"^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\s*(.*))?$"#,
         options: [.caseInsensitive]
     )

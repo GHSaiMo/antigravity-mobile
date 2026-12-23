@@ -124,6 +124,9 @@ final class ChatScrollHUDState {
     @ObservationIgnored let mediaProbes = NSHashTable<ChatMediaFrameProbe.Marker>.weakObjects()
     /// Monotonic appear/disappear counter guarding deferred disappear resets against rapid re-appear.
     @ObservationIgnored var viewLifecycleEpoch: UInt64 = 0
+    /// Wall-clock `CACurrentMediaTime()` when `ChatView` appeared, ensuring bootstrap expansion never
+    /// collapses into frame 0 if a transition coordinator completes synchronously before initial layout.
+    @ObservationIgnored var viewAppearTimestamp: CFTimeInterval = 0
     /// Non-observed flag set synchronously when leaving ChatView for a subpage (e.g. subagent)
     /// so returning within the pop-settle window still preserves scroll position without mutating `@State` mid-disappear.
     @ObservationIgnored var pendingPreserveScrollOnReturn: Bool = false
@@ -555,6 +558,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             super.layoutSubviews()
             coordinator?.handleSafeAreaOrLayoutSettling()
             coordinator?.alignReadingPosition()
+            coordinator?.alignBottomPositionBeforeDisplayIfArmed()
         }
 
         func attachIfNeeded(allowImmediateSnap: Bool = false) {
@@ -600,7 +604,44 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         private var isEntryPinScheduled: Bool = false
         private var isAnchorApplyScheduled: Bool = false
         private var isBottomLayoutScheduled: Bool = false
+        private var immediateBottomSnapDeadline: CFTimeInterval = 0
         private var lastObservedAdjustedInsets: UIEdgeInsets = .zero
+
+        func armImmediateBottomSnapForWindowExpansion(duration: CFTimeInterval = 0.4) {
+            immediateBottomSnapDeadline = CACurrentMediaTime() + duration
+        }
+
+        private var isImmediateBottomSnapArmed: Bool {
+            immediateBottomSnapDeadline > 0 && CACurrentMediaTime() <= immediateBottomSnapDeadline
+        }
+
+        private func clearImmediateBottomSnap() {
+            immediateBottomSnapDeadline = 0
+        }
+
+        /// Synchronously aligns to the bottom edge before Core Animation composites a frame
+        /// when the bootstrap message window expands into the full history slice.
+        func alignBottomPositionBeforeDisplayIfArmed() {
+            guard isImmediateBottomSnapArmed,
+                  !isApplyingOffset,
+                  scrollHUD.bottomPinner === self,
+                  scrollHUD.isAutoFollowing,
+                  scrollHUD.pendingAnchor == nil,
+                  !preserveScrollOnReturn,
+                  !scrollHUD.isPacingActive,
+                  !scrollHUD.isUserDragging,
+                  !scrollHUD.hasUserManuallyScrolledThisVisit,
+                  let sv = scrollView,
+                  sv.window != nil,
+                  !sv.isTracking,
+                  !sv.isDragging,
+                  !sv.isDecelerating,
+                  sv.bounds.height > 1,
+                  sv.contentSize.height > 0 else {
+                return
+            }
+            _ = snapToBottomImmediately()
+        }
 
         var isAnimatingFollow: Bool {
             displayLink != nil
@@ -911,6 +952,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             isEntryPinScheduled = false
             isAnchorApplyScheduled = false
             isBottomLayoutScheduled = false
+            clearImmediateBottomSnap()
             lastObservedAdjustedInsets = .zero
             lastEmittedScrollMetrics = nil
             contentOffsetObservation?.invalidate()
@@ -1240,6 +1282,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             switch gesture.state {
             case .began:
                 // 手指刚触屏拖动：立即中止一切程序化追底与进场定位，绝对不和手指抢方向盘
+                clearImmediateBottomSnap()
                 stopAllAnimations()
                 cancelLegacyScrollIdleCheck()
                 scrollHUD.markUserManualControl()
@@ -1333,6 +1376,23 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             let minY = -topInset
             let newMaxY = max(minY, newH - boundsH + bottomInset)
             let currentY = scrollView.contentOffset.y
+
+            // 0. 首帧精简窗口扩充为完整窗口时的同帧原子贴底（先于 Core Animation 合成，杜绝 1 帧闪跳）
+            if isImmediateBottomSnapArmed
+                && scrollHUD.isAutoFollowing
+                && scrollHUD.pendingAnchor == nil
+                && !scrollHUD.isPacingActive
+                && !scrollHUD.hasUserManuallyScrolledThisVisit {
+                if newH > oldH + 0.5 {
+                    clearImmediateBottomSnap()
+                }
+                if newMaxY > minY + 1 && abs(scrollView.contentOffset.y - newMaxY) >= 0.5 {
+                    stopAllAnimations()
+                    applyOffsetY(newMaxY, on: scrollView)
+                }
+                scheduleEntryBottomPin()
+                return
+            }
 
             // 1. 进场落底稳定期（含 waitingData 首帧且非逐字流式播放）：延后一拍合并贴底，
             //    避免在 contentSize KVO（SwiftUI 活跃布局事务）内同步写 contentOffset 触发 OnScrollGeometryChange 同帧重入。

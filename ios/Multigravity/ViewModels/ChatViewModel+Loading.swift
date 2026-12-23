@@ -56,12 +56,15 @@ extension ChatViewModel {
             self.workspaceName = ws
         }
         let healed = self.sanitizeMessageOrder(cached.messages)
-        self.messages = healed
-        if !healed.isEmpty {
-            self.isLoading = false
-        }
+        self.isSuppressingTurnCountSync = true
         if let outline = cached.turnOutline, !outline.isEmpty {
             self.turnOutline = outline
+        }
+        self.messages = healed
+        self.isSuppressingTurnCountSync = false
+        self.syncTurnsCountIfNeeded()
+        if !healed.isEmpty {
+            self.isLoading = false
         }
         self.duration = cached.duration
         self.stepCount = cached.stepCount
@@ -290,10 +293,13 @@ extension ChatViewModel {
                 self.workspaceName = ws
             }
             let healed = self.sanitizeMessageOrder(cached.messages)
-            self.messages = healed
+            self.isSuppressingTurnCountSync = true
             if let outline = cached.turnOutline, !outline.isEmpty {
                 self.turnOutline = outline
             }
+            self.messages = healed
+            self.isSuppressingTurnCountSync = false
+            self.syncTurnsCountIfNeeded()
             self.duration = cached.duration
             self.stepCount = cached.stepCount
             self.totalTools = cached.totalTools

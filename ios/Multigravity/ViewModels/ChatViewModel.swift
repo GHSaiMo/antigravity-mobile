@@ -117,6 +117,8 @@ public final class ChatViewModel {
     /// Stored turn count updated only when the count actually changes so toolbar / HUD observers
     /// (e.g. `ChatToolbarPrincipalView` inside `.toolbar`) do not re-evaluate on every streaming token.
     public internal(set) var turnsCount: Int = 0
+    @ObservationIgnored var latestTurnIndex: Int = 1
+    @ObservationIgnored var isSuppressingTurnCountSync: Bool = false
     
     /// messages / turnOutline / chapterTitles 每次赋值（含整体替换与原地修改）都会递增的版本号，
     /// 用作 turns / chapters 缓存键：O(1) 比较，且不会漏掉列表中间消息或同名章节标题的变化。
@@ -383,19 +385,47 @@ public final class ChatViewModel {
         return placement
     }
 
-    func cachedTimestampDecorations(for slice: [ChatMessage], sliceKey: String) -> [String: MessageTimestampDecoration] {
-        guard !slice.isEmpty else { return [:] }
+    func cachedTimestampDecorations(
+        for fullSlice: [ChatMessage],
+        visibleSlice: ArraySlice<ChatMessage>? = nil,
+        sliceKey: String
+    ) -> [String: MessageTimestampDecoration] {
+        let target: ArraySlice<ChatMessage>
+        if let visibleSlice {
+            guard !visibleSlice.isEmpty else { return [:] }
+            target = visibleSlice
+        } else {
+            guard !fullSlice.isEmpty else { return [:] }
+            target = fullSlice[...]
+        }
         let now = Date()
         let dayBucket = Int(now.timeIntervalSince1970 / 3600.0)
-        let cacheKey = "\(structuralMessagesRevision)|\(slice.count)|\(slice.first?.id ?? "")|\(slice.last?.id ?? "")|\(dayBucket)"
+        let cacheKey = "\(structuralMessagesRevision)|\(fullSlice.count)|\(target.count)|\(target.first?.id ?? "")|\(target.last?.id ?? "")|\(dayBucket)"
         if let hit = _cachedTimestampDecorationsBySlice[sliceKey], hit.key == cacheKey {
             return hit.map
         }
-        var map: [String: MessageTimestampDecoration] = [:]
-        map.reserveCapacity(slice.count)
+
         var prevDate: Date? = nil
         var prevISO: String? = nil
-        for msg in slice {
+        if let firstTargetId = target.first?.id,
+           let firstFullIdx = fullSlice.lastIndex(where: { $0.id == firstTargetId }),
+           firstFullIdx > 0 {
+            var idx = firstFullIdx - 1
+            while idx >= 0 {
+                let candidate = fullSlice[idx]
+                if (candidate.isUser || candidate.isAgent),
+                   let date = MessageTimestampFormatter.parseDate(candidate.timestamp) {
+                    prevDate = date
+                    prevISO = candidate.timestamp
+                    break
+                }
+                idx -= 1
+            }
+        }
+
+        var map: [String: MessageTimestampDecoration] = [:]
+        map.reserveCapacity(target.count)
+        for msg in target {
             guard msg.isUser || msg.isAgent else { continue }
             guard let date = MessageTimestampFormatter.parseDate(msg.timestamp) else { continue }
             let divider = MessageTimestampFormatter.dividerLabel(for: date, previousDate: prevDate, now: now)
@@ -461,9 +491,14 @@ public final class ChatViewModel {
     }
 
     func syncTurnsCountIfNeeded() {
-        let count = computeCachedTurns().count
-        if turnsCount != count {
-            turnsCount = count
+        guard !isSuppressingTurnCountSync else { return }
+        let metrics = ConversationTurnBuilder.turnMetrics(
+            from: messages,
+            outline: turnOutline.isEmpty ? nil : turnOutline
+        )
+        latestTurnIndex = metrics.lastTurnIndex
+        if turnsCount != metrics.count {
+            turnsCount = metrics.count
         }
     }
 

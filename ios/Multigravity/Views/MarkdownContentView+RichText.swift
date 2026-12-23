@@ -928,7 +928,7 @@ extension MarkdownContentView {
         return segments
     }
     
-    public static func codeSpanIndexSet(in text: String) -> IndexSet {
+    public nonisolated static func codeSpanIndexSet(in text: String) -> IndexSet {
         guard text.contains("`") else { return IndexSet() }
         var occupied = IndexSet()
         var loc = 0

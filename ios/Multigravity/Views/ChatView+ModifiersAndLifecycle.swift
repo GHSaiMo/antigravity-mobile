@@ -976,6 +976,7 @@ extension ChatView {
             scrollHUD: scrollHUD
         )
         scrollHUD.viewLifecycleEpoch &+= 1
+        scrollHUD.viewAppearTimestamp = CACurrentMediaTime()
         if isPoppingBack { isPoppingBack = false }
         if !isViewAppeared { isViewAppeared = true }
         if scrollHUD.pendingPreserveScrollOnReturn {
@@ -1027,6 +1028,13 @@ extension ChatView {
                     guard !Task.isCancelled else { return }
                     handlePushTransitionComplete()
                 }
+            }
+        }
+        if !hasExpandedInitialMessageWindow && initialWindowExpandTask == nil {
+            initialWindowExpandTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 450_000_000)
+                guard !Task.isCancelled else { return }
+                expandInitialMessageWindowIfNeeded()
             }
         }
         // 仅在从子页面返回当前已启动会话时恢复流与增量同步；首次进入由 `.task { runInitialChatTask() }` 单路径负责，避免并发双拉与强重连。
@@ -1259,6 +1267,7 @@ extension ChatView {
 
     @MainActor
     func handlePushTransitionComplete() {
+        expandInitialMessageWindowIfNeeded(deferOneFrameForSplit: isSplitDetail)
         guard shouldAutoFocus, !hasAutoFocused, isViewAppeared, initialKeyboardLatch,
               viewModel.messages.isEmpty, viewModel.pendingInteraction == nil,
               !(AppSettings.shared.isWeChatHoldToTalkEnabled && AppSettings.shared.wechatVoiceBarActive && viewModel.inputText.isEmpty) else {
@@ -1304,6 +1313,8 @@ extension ChatView {
         guard !isPoppingBack else { return }
         isPoppingBack = true
         autoFocusTask?.cancel()
+        initialWindowExpandTask?.cancel()
+        initialWindowExpandTask = nil
         pendingLaunchActionTask?.cancel()
         activeTurnJumpTask?.cancel()
         modelLongPressTipTask?.cancel()
@@ -1393,6 +1404,8 @@ extension ChatView {
         scrollHUD.stepperHideTask?.cancel()
         scrollHUD.stepperHideTask = nil
         autoFocusTask?.cancel()
+        initialWindowExpandTask?.cancel()
+        initialWindowExpandTask = nil
         pendingLaunchActionTask?.cancel()
         modelLongPressTipTask?.cancel()
         favoriteModelsTipTask?.cancel()

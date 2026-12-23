@@ -66,6 +66,46 @@ enum ChatMessageWindowTests {
                 precondition(expanded.contains(row.id))
             }
         }
+        // Bootstrap entry budget: keep frame 0 compact on long or heavy conversations
+        // while preserving tail, bookmark, and unread-reply focus anchors.
+        let bootstrapShort = ChatMessageWindow(
+            rows,
+            centeredOn: nil,
+            capacity: ChatMessageWindow.bootstrapCapacity,
+            neighborByteBudget: ChatMessageWindow.bootstrapNeighborByteBudget
+        )
+        precondition(bootstrapShort.atEnd && !bootstrapShort.atStart)
+        precondition(bootstrapShort.rows.count == ChatMessageWindow.bootstrapCapacity)
+        precondition(bootstrapShort.rows.last?.id == rows.last?.id)
+
+        let mediumHeavy = rows.map { ChatMessage(id: $0.id, content: String(repeating: "a", count: 5_000)) }
+        let bootstrapHeavyTail = ChatMessageWindow(
+            mediumHeavy,
+            centeredOn: nil,
+            capacity: ChatMessageWindow.bootstrapCapacity,
+            neighborByteBudget: ChatMessageWindow.bootstrapNeighborByteBudget
+        )
+        // Center row + 2 preceding 5KB rows (= 10KB >= 8KB budget) -> 3 rows instead of 12/40.
+        precondition(bootstrapHeavyTail.atEnd && bootstrapHeavyTail.rows.count == 3)
+        let bootstrapHeavyMid = ChatMessageWindow(
+            mediumHeavy,
+            centeredOn: "step-600",
+            capacity: ChatMessageWindow.bootstrapCapacity,
+            neighborByteBudget: ChatMessageWindow.bootstrapNeighborByteBudget
+        )
+        precondition(bootstrapHeavyMid.contains("step-600"))
+        precondition(bootstrapHeavyMid.rows.count == 5)
+        precondition(!bootstrapHeavyMid.atStart && !bootstrapHeavyMid.atEnd)
+
+        let smallConv = Array(rows.prefix(6))
+        let bootstrapSmall = ChatMessageWindow(
+            smallConv,
+            centeredOn: nil,
+            capacity: ChatMessageWindow.bootstrapCapacity,
+            neighborByteBudget: ChatMessageWindow.bootstrapNeighborByteBudget
+        )
+        precondition(bootstrapSmall.atStart && bootstrapSmall.atEnd && bootstrapSmall.rows.count == 6)
+
         print("ChatMessageWindowTests passed")
     }
 

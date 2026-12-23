@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-public enum TableColumnAlignment: Sendable, Equatable {
+public nonisolated enum TableColumnAlignment: Sendable, Equatable {
     case leading
     case center
     case trailing
@@ -23,7 +23,7 @@ public enum TableColumnAlignment: Sendable, Equatable {
     }
 }
 
-public enum MarkdownAlertType: String, Sendable, CaseIterable {
+public nonisolated enum MarkdownAlertType: String, Sendable, CaseIterable {
     case note
     case tip
     case important
@@ -61,7 +61,7 @@ public enum MarkdownAlertType: String, Sendable, CaseIterable {
     }
 }
 
-public enum MarkdownBlock: Identifiable, Equatable {
+public nonisolated enum MarkdownBlock: Identifiable, Equatable, Sendable {
     case frontmatter(id: String, rawContent: String, lineCount: Int)
     case heading(id: String, level: Int, text: String)
     case divider(id: String)
@@ -103,7 +103,7 @@ public enum MarkdownBlock: Identifiable, Equatable {
     }
 }
 
-public struct MarkdownCarouselSlide: Identifiable, Sendable, Equatable {
+public nonisolated struct MarkdownCarouselSlide: Identifiable, Sendable, Equatable {
     public let id: String
     public let title: String?
     public let content: String
@@ -115,7 +115,7 @@ public struct MarkdownCarouselSlide: Identifiable, Sendable, Equatable {
     }
 }
 
-final class MarkdownBlockCache: @unchecked Sendable {
+nonisolated final class MarkdownBlockCache: @unchecked Sendable {
     static let shared = MarkdownBlockCache()
 
     private struct CacheEntry {
@@ -152,12 +152,18 @@ final class MarkdownBlockCache: @unchecked Sendable {
     private var memoryWarningObserver: NSObjectProtocol?
 
     private init() {
-        memoryWarningObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.didReceiveMemoryWarningNotification,
-            object: nil,
-            queue: nil
-        ) { [weak self] _ in
-            self?.clearAll()
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let obs = NotificationCenter.default.addObserver(
+                forName: UIApplication.didReceiveMemoryWarningNotification,
+                object: nil,
+                queue: nil
+            ) { [weak self] _ in
+                self?.clearAll()
+            }
+            self.lock.lock()
+            self.memoryWarningObserver = obs
+            self.lock.unlock()
         }
     }
 
@@ -262,7 +268,26 @@ final class MarkdownBlockCache: @unchecked Sendable {
         return result
     }
 
-    func blocks(for rawText: String, cacheExactResult: Bool = true) -> [MarkdownBlock] {
+    func prewarmCompletedMessages(_ texts: [String], maxTotalChars budget: Int = 120_000) {
+        guard !texts.isEmpty, budget > 0 else { return }
+        var consumed = 0
+        for raw in texts {
+            let trimmedCount = raw.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count
+            guard trimmedCount >= 80, trimmedCount <= 48_000 else { continue }
+            guard consumed + trimmedCount <= budget else { break }
+            let normalized = raw.contains("\r")
+                ? raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+                : raw
+            lock.lock()
+            let alreadyCached = storage[normalized] != nil
+            lock.unlock()
+            if alreadyCached { continue }
+            _ = blocks(for: normalized, cacheExactResult: true, updatePrefixCache: false)
+            consumed += trimmedCount
+        }
+    }
+
+    func blocks(for rawText: String, cacheExactResult: Bool = true, updatePrefixCache: Bool = true) -> [MarkdownBlock] {
         if rawText.isEmpty { return [] }
         let text = rawText.contains("\r")
             ? rawText.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
@@ -367,7 +392,7 @@ final class MarkdownBlockCache: @unchecked Sendable {
                 totalCachedChars += textChars
             }
 
-            if let pEntry = updatedPrefixEntry, pEntry.prefixUTF8Count <= maxPrefixCacheChars {
+            if updatePrefixCache, let pEntry = updatedPrefixEntry, pEntry.prefixUTF8Count <= maxPrefixCacheChars {
                 prefixEntries.removeAll { $0.prefix == pEntry.prefix }
                 prefixEntries.insert(pEntry, at: 0)
                 if prefixEntries.count > maxPrefixEntries {
@@ -583,7 +608,7 @@ final class MarkdownBlockCache: @unchecked Sendable {
 /// 3. 表格逐行流式输出时，未闭合的 `| col1 | col2` 先被解析成独立段落出现在表格下方、闭合 `|` 后又消失并入表格；
 /// 4. 行首半截块级标记（`#`、`##`、`-`、`*`、`1.`、`>`）短暂生成占位段落随后变形。
 /// 处于未闭合代码块（``` / ~~~）或数学块内时完全不做干预；流式结束瞬间回落到 100% 原始文本。
-enum StreamingMarkdownStabilizer {
+nonisolated enum StreamingMarkdownStabilizer {
     static func stabilize(_ text: String) -> String {
         guard !text.isEmpty else { return text }
         return stabilizeTail(text, isInsideOpenFenceOrMath: isInsideOpenFenceOrMath(text))

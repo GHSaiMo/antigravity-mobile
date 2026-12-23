@@ -632,28 +632,63 @@ extension CacheManager {
         }
     }
     
+    private nonisolated static let markdownPrewarmQueue = DispatchQueue(
+        label: "com.multigravity.markdownPrewarm",
+        qos: .utility
+    )
+
     public func prewarmSessions(for cascadeIds: [String]) {
         guard !cascadeIds.isEmpty else { return }
         let boundedIds = Array(cascadeIds.filter { Self.isValidCascadeId($0) && !$0.hasPrefix("local_draft_") }.prefix(Self.maxMemSessions))
         guard !boundedIds.isEmpty else { return }
         ioQueue.async { [weak self] in
             guard let self = self else { return }
-            for cid in boundedIds {
+            var tailAgentTexts: [String] = []
+            tailAgentTexts.reserveCapacity(12)
+            let maxMarkdownPrewarmSessions = 4
+            let maxAgentMessagesPerSession = 3
+
+            for (sessionIdx, cid) in boundedIds.enumerated() {
                 self.lock.lock()
                 let targetNS = self.storageNamespace
-                let exists = self.memSessions[cid] != nil
+                let existingMem = self.memSessions[cid]
                 let fileURL = self.directory(forNamespace: targetNS).appendingPathComponent("sessions/\(cid).json")
                 self.lock.unlock()
-                if exists { continue }
-                
-                if let data = try? Data(contentsOf: fileURL),
-                   let decoded = try? Self.decoder.decode(CachedChatSession.self, from: data) {
-                    let session = decoded.healingMisclassifiedTools()
+
+                let session: CachedChatSession?
+                if let existingMem {
+                    session = existingMem
+                } else if let data = try? Data(contentsOf: fileURL),
+                          let decoded = try? Self.decoder.decode(CachedChatSession.self, from: data) {
+                    let healed = decoded.healingMisclassifiedTools()
                     self.lock.lock()
                     if self.storageNamespace == targetNS {
-                        self.insertMemSessionLocked(session)
+                        self.insertMemSessionLocked(healed)
                     }
                     self.lock.unlock()
+                    session = healed
+                } else {
+                    session = nil
+                }
+
+                if sessionIdx < maxMarkdownPrewarmSessions, let session {
+                    var picked = 0
+                    for msg in session.messages.reversed() where msg.sender == .agent {
+                        if msg.content.utf16.count >= 80 {
+                            tailAgentTexts.append(msg.content)
+                            picked += 1
+                            if picked >= maxAgentMessagesPerSession { break }
+                        }
+                    }
+                }
+            }
+
+            if !tailAgentTexts.isEmpty {
+                Self.markdownPrewarmQueue.async {
+                    MarkdownBlockCache.shared.prewarmCompletedMessages(
+                        tailAgentTexts,
+                        maxTotalChars: 120_000
+                    )
                 }
             }
         }
