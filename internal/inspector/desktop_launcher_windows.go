@@ -107,6 +107,10 @@ func launchDesktopAppOS(opts DesktopLaunchOptions, strictTarget string) error {
 	var appPath string
 	if strings.TrimSpace(strictTarget) != "" {
 		appPath = resolveStrictWindowsDesktopBinary(strictTarget)
+	} else if custom := configuredDesktopAppPath(); custom != "" {
+		appPath = custom
+	} else if pref := validatedPreferredDesktopAppPath(opts.PreferredAppPath); pref != "" {
+		appPath = pref
 	} else {
 		appPath = DetectDesktopAppPath()
 	}

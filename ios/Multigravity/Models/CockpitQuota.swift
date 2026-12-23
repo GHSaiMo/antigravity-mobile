@@ -960,6 +960,26 @@ public struct AutoSwitchConfig: Codable, Sendable, Equatable {
     public var debounceSec: Int
     public var cooldownSec: Int
 
+    public init(
+        enabled: Bool = false,
+        targetBucket: String = "gemini_5h",
+        thresholdPercent: Double = 10,
+        waitUntilIdle: Bool = true,
+        strategy: String = "highest_quota",
+        candidates: [String] = [],
+        debounceSec: Int = 15,
+        cooldownSec: Int = 180
+    ) {
+        self.enabled = enabled
+        self.targetBucket = targetBucket
+        self.thresholdPercent = thresholdPercent
+        self.waitUntilIdle = waitUntilIdle
+        self.strategy = strategy
+        self.candidates = candidates
+        self.debounceSec = debounceSec
+        self.cooldownSec = cooldownSec
+    }
+
     enum CodingKeys: String, CodingKey {
         case enabled, strategy, candidates
         case targetBucket = "target_bucket"
@@ -967,6 +987,18 @@ public struct AutoSwitchConfig: Codable, Sendable, Equatable {
         case waitUntilIdle = "wait_until_idle"
         case debounceSec = "debounce_sec"
         case cooldownSec = "cooldown_sec"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        self.targetBucket = try c.decodeIfPresent(String.self, forKey: .targetBucket) ?? "gemini_5h"
+        self.thresholdPercent = try c.decodeIfPresent(Double.self, forKey: .thresholdPercent) ?? 10
+        self.waitUntilIdle = try c.decodeIfPresent(Bool.self, forKey: .waitUntilIdle) ?? true
+        self.strategy = try c.decodeIfPresent(String.self, forKey: .strategy) ?? "highest_quota"
+        self.candidates = try c.decodeIfPresent([String].self, forKey: .candidates) ?? []
+        self.debounceSec = try c.decodeIfPresent(Int.self, forKey: .debounceSec) ?? 15
+        self.cooldownSec = try c.decodeIfPresent(Int.self, forKey: .cooldownSec) ?? 180
     }
 }
 
@@ -989,6 +1021,18 @@ public struct AutoSwitchStatus: Codable, Sendable, Equatable {
         case lastToRemainingPct = "last_to_remaining_pct"
         case lastSwitchNoticeId = "last_switch_notice_id"
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.state = try c.decodeIfPresent(String.self, forKey: .state) ?? "disabled"
+        self.reason = try c.decodeIfPresent(String.self, forKey: .reason)
+        self.lastCheckAt = try c.decodeIfPresent(Int64.self, forKey: .lastCheckAt)
+        self.lastSwitchAt = try c.decodeIfPresent(Int64.self, forKey: .lastSwitchAt)
+        self.lastFromEmail = try c.decodeIfPresent(String.self, forKey: .lastFromEmail)
+        self.lastToEmail = try c.decodeIfPresent(String.self, forKey: .lastToEmail)
+        self.lastToRemainingPct = try c.decodeIfPresent(Double.self, forKey: .lastToRemainingPct)
+        self.lastSwitchNoticeId = try c.decodeIfPresent(String.self, forKey: .lastSwitchNoticeId)
+    }
 }
 
 public struct AutoSwitchResponse: Codable, Sendable, Equatable {
@@ -999,6 +1043,13 @@ public struct AutoSwitchResponse: Codable, Sendable, Equatable {
     enum CodingKeys: String, CodingKey {
         case config, status
         case cockpitInstalled = "cockpit_installed"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.config = try c.decodeIfPresent(AutoSwitchConfig.self, forKey: .config) ?? AutoSwitchConfig()
+        self.status = try c.decode(AutoSwitchStatus.self, forKey: .status)
+        self.cockpitInstalled = try c.decodeIfPresent(Bool.self, forKey: .cockpitInstalled) ?? false
     }
 }
 

@@ -23,8 +23,12 @@ extension AccountQuotaSheet {
 
         VStack(alignment: .leading, spacing: 0) {
             Button(action: {
+                let willExpand = !isAutoSwitchExpanded
                 withAnimation(.easeInOut(duration: 0.2)) {
-                    isAutoSwitchExpanded.toggle()
+                    isAutoSwitchExpanded = willExpand
+                }
+                if willExpand && autoSwitchResponse == nil {
+                    Task { await loadAutoSwitchConfig() }
                 }
             }) {
                 HStack(spacing: 8) {
@@ -153,8 +157,12 @@ extension AccountQuotaSheet {
         guard !AppSettings.shared.isDemoMode, let baseURL = AppSettings.shared.serverURL else { return }
         isSavingAutoSwitch = true
         defer { isSavingAutoSwitch = false }
-        if let resp = try? await APIClient.shared.updateAutoSwitchConfig(baseURL: baseURL, body: patch) {
+        do {
+            let resp = try await APIClient.shared.updateAutoSwitchConfig(baseURL: baseURL, body: patch)
             autoSwitchResponse = resp
+        } catch {
+            alertTitle = String(localized: "操作失败")
+            errorMessage = error.localizedDescription
         }
     }
 }

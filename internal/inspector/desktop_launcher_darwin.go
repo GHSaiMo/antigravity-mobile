@@ -60,7 +60,13 @@ func classifyDarwinOpenError(err error, out string) error {
 func launchDesktopAppOS(opts DesktopLaunchOptions, strictTarget string) error {
 	appPath := strictTarget
 	if appPath == "" {
-		appPath = DetectDesktopAppPath()
+		if custom := configuredDesktopAppPath(); custom != "" {
+			appPath = custom
+		} else if pref := validatedPreferredDesktopAppPath(opts.PreferredAppPath); pref != "" {
+			appPath = pref
+		} else {
+			appPath = DetectDesktopAppPath()
+		}
 	}
 	if appPath == "" {
 		return ErrDesktopAppNotFound

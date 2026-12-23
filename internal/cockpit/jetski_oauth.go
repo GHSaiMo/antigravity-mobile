@@ -585,6 +585,9 @@ func launchAntigravityWithCockpitProxy() error {
 
 	opts := LoadDesktopLaunchOptions()
 	opts.Background = false
+	if preferred := getSwitchRelaunchAppPath(); preferred != "" {
+		opts.PreferredAppPath = preferred
+	}
 	if opts.ProxyURL != "" {
 		slog.Info(fmt.Sprintf("[Cockpit] launching Antigravity with proxy %s", redactProxyURL(opts.ProxyURL)))
 	} else {

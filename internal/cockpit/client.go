@@ -240,6 +240,8 @@ func switchAccountViaCockpit(accountID string) (err error) {
 	switchMu.Lock()
 	defer switchMu.Unlock()
 	defer clearStoppedLinuxServices()
+	clearSwitchRelaunchAppPath()
+	defer clearSwitchRelaunchAppPath()
 
 	// If accountID is an email or alias, resolve it to canonical UUID in accounts.json
 	if resolved, rErr := ResolveAccountID(accountID); rErr == nil && resolved != "" {

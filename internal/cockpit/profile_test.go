@@ -364,3 +364,216 @@ func TestInjectAccountToAntigravityStateDB_DoesNotCreateLegacyAuthStatusWhenAbse
 		t.Fatalf("expected antigravityAuthStatus to remain absent on Antigravity 2.0 DB, got count=%q", authCount)
 	}
 }
+
+func TestInjectAccountToAntigravityStateDB_ClearsIDEAuthSyncKey(t *testing.T) {
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		t.Skip("sqlite3 not available")
+	}
+
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
+	t.Setenv("APPDATA", filepath.Join(tmp, "AppData", "Roaming"))
+	t.Setenv("XDG_CONFIG_HOME", "")
+
+	paths := antigravityStateDBPaths()
+	dbPath := paths[0]
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	seedSQL := "CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT);\n" +
+		"INSERT INTO ItemTable(key, value) VALUES (" + sqliteQuote(antigravityIDEAuthSyncKey) + ", 'encrypted-stale-auth-sync');\n" +
+		"INSERT INTO ItemTable(key, value) VALUES ('unrelated.keep', 'yes');\n"
+	if out, err := exec.Command("sqlite3", dbPath, seedSQL).CombinedOutput(); err != nil {
+		t.Fatalf("seed sqlite: %v (%s)", err, out)
+	}
+
+	acc := &CockpitAccountDetail{
+		ID:    "acc-ide",
+		Email: "ide@example.com",
+		Token: CockpitTokenData{
+			AccessToken:     "ya29.ide-token",
+			RefreshToken:    "1//ide-refresh",
+			ExpiryTimestamp: 2000000000,
+		},
+	}
+	if err := InjectAccountToAntigravityStateDB(acc); err != nil {
+		t.Fatalf("InjectAccountToAntigravityStateDB failed: %v", err)
+	}
+
+	cnt, err := querySQLite(dbPath, "SELECT COUNT(*) FROM ItemTable WHERE key = "+sqliteQuote(antigravityIDEAuthSyncKey)+";")
+	if err != nil {
+		t.Fatalf("query authSync count: %v", err)
+	}
+	if cnt != "0" {
+		t.Fatalf("expected antigravity.authSync key to be cleared, got count=%q", cnt)
+	}
+	keep, err := querySQLite(dbPath, "SELECT value FROM ItemTable WHERE key = 'unrelated.keep';")
+	if err != nil || keep != "yes" {
+		t.Fatalf("expected unrelated.keep to survive, got val=%q err=%v", keep, err)
+	}
+}
+
+func TestSyncCockpitLocalState_UpdatesModernSQLiteRegistriesAndRollback(t *testing.T) {
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		t.Skip("sqlite3 not available")
+	}
+
+	tmp := t.TempDir()
+	t.Setenv("COCKPIT_DATA_DIR", tmp)
+	invalidateModernAccountIndexCache()
+	t.Cleanup(invalidateModernAccountIndexCache)
+
+	// 1. Seed Cockpit Tools v1.4+ antigravity_accounts.sqlite
+	accDB := filepath.Join(tmp, modernAccountsIndexName)
+	accSQL := `
+CREATE TABLE summaries (
+	source INTEGER NOT NULL, position INTEGER NOT NULL,
+	account_id TEXT NOT NULL, email TEXT NOT NULL, name TEXT,
+	created_at INTEGER NOT NULL, last_used INTEGER NOT NULL,
+	plan_type TEXT, subscription_active_until TEXT,
+	provider_login TEXT, provider_user_id TEXT, payload TEXT,
+	PRIMARY KEY(source,position)
+);
+CREATE TABLE account_index_state (
+	singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+	state TEXT NOT NULL
+);
+INSERT INTO summaries(source, position, account_id, email, name, created_at, last_used) VALUES
+ (0, 0, 'acc-1', 'one@example.com', 'One', 1000, 1000),
+ (0, 1, 'acc-2', 'two@example.com', 'Two', 1000, 1000);
+INSERT INTO account_index_state(singleton, state) VALUES (1, '{"source":0,"version":"2.0","current_id":"acc-1","complete":true}');
+`
+	if out, err := exec.Command("sqlite3", accDB, accSQL).CombinedOutput(); err != nil {
+		t.Fatalf("seed antigravity_accounts.sqlite: %v (%s)", err, out)
+	}
+
+	// 2. Seed Cockpit Tools v1.6+ instance_registry.sqlite with both desktop and IDE registries
+	instDB := filepath.Join(tmp, cockpitInstanceRegistryDBName)
+	instSQL := `
+CREATE TABLE instance_registry (
+	registry TEXT PRIMARY KEY, active INTEGER NOT NULL, state TEXT NOT NULL
+);
+INSERT INTO instance_registry(registry, active, state) VALUES
+ ('antigravity_legacy_instances.json', 1, '{"active":true,"revision":12,"defaults":{"bindAccountId":"acc-1","followLocalAccount":true,"launchMode":"app","extraArgs":"--foo"}}'),
+ ('instances.json', 1, '{"active":true,"revision":4,"defaults":{"bindAccountId":"acc-1","followLocalAccount":false,"launchMode":"app"}}');
+`
+	if out, err := exec.Command("sqlite3", instDB, instSQL).CombinedOutput(); err != nil {
+		t.Fatalf("seed instance_registry.sqlite: %v (%s)", err, out)
+	}
+
+	if prev := getLegacyBindAccount(); prev != "acc-1" {
+		t.Fatalf("initial getLegacyBindAccount() = %q, want acc-1", prev)
+	}
+
+	if err := SyncCockpitLocalState("acc-2", "two@example.com"); err != nil {
+		t.Fatalf("SyncCockpitLocalState failed: %v", err)
+	}
+
+	// Verify antigravity_accounts.sqlite current_id and summaries.last_used updated
+	accStateRaw, err := querySQLite(accDB, accountIndexStateSQL)
+	if err != nil {
+		t.Fatalf("query account_index_state: %v", err)
+	}
+	accState, err := decodeJSONMapUseNumber(accStateRaw)
+	if err != nil {
+		t.Fatalf("decode account_index_state: %v (%s)", err, accStateRaw)
+	}
+	if accState["current_id"] != "acc-2" || accState["version"] != "2.0" {
+		t.Fatalf("unexpected account_index_state: %+v", accState)
+	}
+	lastUsedRaw, err := querySQLite(accDB, "SELECT last_used FROM summaries WHERE source = 0 AND account_id = 'acc-2';")
+	if err != nil || lastUsedRaw == "" || lastUsedRaw == "1000" {
+		t.Fatalf("expected acc-2 summaries.last_used updated, got %q (err=%v)", lastUsedRaw, err)
+	}
+
+	// Verify instance_registry.sqlite updated both registries and preserved unrelated defaults
+	for _, tc := range []struct {
+		reg     string
+		wantRev string
+	}{
+		{cockpitLegacyInstancesName, "13"},
+		{cockpitIDEInstancesName, "5"},
+	} {
+		raw, err := querySQLite(instDB, "SELECT state FROM instance_registry WHERE registry = "+sqliteQuote(tc.reg)+";")
+		if err != nil {
+			t.Fatalf("query instance_registry %s: %v", tc.reg, err)
+		}
+		doc, err := decodeJSONMapUseNumber(raw)
+		if err != nil {
+			t.Fatalf("decode instance_registry %s: %v (%s)", tc.reg, err, raw)
+		}
+		if gotRev := doc["revision"].(json.Number).String(); gotRev != tc.wantRev {
+			t.Fatalf("%s revision = %s, want %s", tc.reg, gotRev, tc.wantRev)
+		}
+		ds := doc["defaults"].(map[string]any)
+		if ds["bindAccountId"] != "acc-2" || ds["followLocalAccount"] != false || ds["launchMode"] != "app" {
+			t.Fatalf("%s unexpected defaults: %+v", tc.reg, ds)
+		}
+	}
+
+	// Verify getLegacyBindAccount reads the updated SQLite binding and rollback restores it.
+	if got := getLegacyBindAccount(); got != "acc-2" {
+		t.Fatalf("getLegacyBindAccount() after sync = %q, want acc-2", got)
+	}
+	syncLegacyBindAccount("acc-1")
+	if got := getLegacyBindAccount(); got != "acc-1" {
+		t.Fatalf("getLegacyBindAccount() after rollback = %q, want acc-1", got)
+	}
+}
+
+func TestClearAntigravityCredentialUserScope_RemovesFileAndDirPreservesSymlink(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
+	t.Setenv("APPDATA", filepath.Join(tmp, "AppData", "Roaming"))
+	t.Setenv("XDG_CONFIG_HOME", "")
+
+	dirs := antigravityUserDataDirs()
+	if len(dirs) < 2 {
+		t.Fatalf("expected at least 2 Antigravity user data dirs, got %v", dirs)
+	}
+
+	// Dir 0: regular file -> removed
+	if err := os.MkdirAll(dirs[0], 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fileScope := filepath.Join(dirs[0], "credential-user-scope")
+	if err := os.WriteFile(fileScope, []byte("scope-file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Dir 1: directory -> removed
+	dirScope := filepath.Join(dirs[1], "credential-user-scope")
+	if err := os.MkdirAll(filepath.Join(dirScope, "nested"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dirScope, "nested", "a"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	clearAntigravityCredentialUserScope()
+
+	if _, err := os.Lstat(fileScope); !os.IsNotExist(err) {
+		t.Fatalf("expected regular credential-user-scope file to be removed, err=%v", err)
+	}
+	if _, err := os.Lstat(dirScope); !os.IsNotExist(err) {
+		t.Fatalf("expected credential-user-scope directory to be removed, err=%v", err)
+	}
+
+	// Symlink must NEVER be removed or traversed
+	targetFile := filepath.Join(tmp, "do-not-delete")
+	if err := os.WriteFile(targetFile, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(targetFile, fileScope); err == nil {
+		clearAntigravityCredentialUserScope()
+		if _, err := os.Lstat(fileScope); err != nil {
+			t.Fatalf("expected symlink credential-user-scope to be refused/untouched, err=%v", err)
+		}
+		if _, err := os.Stat(targetFile); err != nil {
+			t.Fatalf("symlink target should still exist, err=%v", err)
+		}
+	}
+}

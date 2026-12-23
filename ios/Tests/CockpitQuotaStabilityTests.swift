@@ -24,6 +24,7 @@ enum CockpitQuotaStabilityTests {
         testThrottleApplies300sOnlyWhenValidQuotaPresent()
         testThrottleRetriesPromptlyWhenPeriodicRefreshReturnsEmpty()
         testThrottleForceAlwaysBypassesAndBackwardClockSafe()
+        testAutoSwitchResponseDecodesNullAndMissingCandidates()
         print("CockpitQuotaStabilityTests passed")
     }
 
@@ -413,5 +414,50 @@ enum CockpitQuotaStabilityTests {
             refreshInterval: 300,
             emptyRetryInterval: 10
         ))
+    }
+
+    private static func testAutoSwitchResponseDecodesNullAndMissingCandidates() {
+        // Legacy gateway bug (#211): Go serialized empty candidates slice as `null`.
+        let nullCandidatesJSON = Data("""
+        {
+          "config": {
+            "enabled": true,
+            "target_bucket": "gemini_5h",
+            "threshold_percent": 15,
+            "wait_until_idle": true,
+            "strategy": "highest_quota",
+            "candidates": null,
+            "debounce_sec": 15,
+            "cooldown_sec": 180
+          },
+          "status": {
+            "state": "watching"
+          },
+          "cockpit_installed": true
+        }
+        """.utf8)
+        let decodedNull = try! JSONDecoder().decode(AutoSwitchResponse.self, from: nullCandidatesJSON)
+        precondition(decodedNull.config.enabled == true, "expected enabled == true")
+        precondition(decodedNull.config.thresholdPercent == 15, "expected threshold == 15")
+        precondition(decodedNull.config.candidates.isEmpty, "expected null candidates to decode as empty array")
+        precondition(decodedNull.status.state == "watching")
+        precondition(decodedNull.cockpitInstalled == true)
+
+        // Missing optional keys and non-empty candidates array must also decode cleanly.
+        let nonEmptyJSON = Data("""
+        {
+          "config": {
+            "enabled": false,
+            "candidates": ["a@example.com", "b@example.com"]
+          },
+          "status": {}
+        }
+        """.utf8)
+        let decodedNonEmpty = try! JSONDecoder().decode(AutoSwitchResponse.self, from: nonEmptyJSON)
+        precondition(decodedNonEmpty.config.enabled == false)
+        precondition(decodedNonEmpty.config.targetBucket == "gemini_5h")
+        precondition(decodedNonEmpty.config.candidates == ["a@example.com", "b@example.com"])
+        precondition(decodedNonEmpty.status.state == "disabled")
+        precondition(decodedNonEmpty.cockpitInstalled == false)
     }
 }

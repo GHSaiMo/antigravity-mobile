@@ -49,6 +49,10 @@ type DesktopLaunchOptions struct {
 	NoProxy  string
 	// Background prefers launching without stealing foreground focus on macOS (`open -g`).
 	Background bool
+	// PreferredAppPath optionally hints which whitelisted Antigravity desktop/IDE binary was
+	// running prior to an account-switch restart (ignored in strict profile mode or when
+	// MGY_DESKTOP_APP_PATH is explicitly set).
+	PreferredAppPath string
 }
 
 // IsSafeDesktopProxyURL validates a proxy URL before passing it via environment variables.
@@ -119,24 +123,40 @@ func DetectDesktopAppPath() string {
 	if runtime.GOOS == "windows" {
 		var candidatePaths []string
 		if localApp := strings.TrimSpace(os.Getenv("LOCALAPPDATA")); localApp != "" {
-			candidatePaths = append(candidatePaths, filepath.Join(localApp, "Programs", "antigravity", "Antigravity.exe"))
+			candidatePaths = append(candidatePaths,
+				filepath.Join(localApp, "Programs", "antigravity", "Antigravity.exe"),
+				filepath.Join(localApp, "Programs", "Antigravity IDE", "Antigravity IDE.exe"),
+				filepath.Join(localApp, "Programs", "antigravity-ide", "Antigravity IDE.exe"),
+			)
 		}
 		if progFiles := strings.TrimSpace(os.Getenv("ProgramFiles")); progFiles != "" {
-			candidatePaths = append(candidatePaths, filepath.Join(progFiles, "Antigravity", "Antigravity.exe"))
+			candidatePaths = append(candidatePaths,
+				filepath.Join(progFiles, "Antigravity", "Antigravity.exe"),
+				filepath.Join(progFiles, "Antigravity IDE", "Antigravity IDE.exe"),
+			)
 		}
 		if progFilesX86 := strings.TrimSpace(os.Getenv("ProgramFiles(x86)")); progFilesX86 != "" {
-			candidatePaths = append(candidatePaths, filepath.Join(progFilesX86, "Antigravity", "Antigravity.exe"))
+			candidatePaths = append(candidatePaths,
+				filepath.Join(progFilesX86, "Antigravity", "Antigravity.exe"),
+				filepath.Join(progFilesX86, "Antigravity IDE", "Antigravity IDE.exe"),
+			)
 		}
 		if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
-			candidatePaths = append(candidatePaths, filepath.Join(home, "AppData", "Local", "Programs", "antigravity", "Antigravity.exe"))
+			candidatePaths = append(candidatePaths,
+				filepath.Join(home, "AppData", "Local", "Programs", "antigravity", "Antigravity.exe"),
+				filepath.Join(home, "AppData", "Local", "Programs", "Antigravity IDE", "Antigravity IDE.exe"),
+				filepath.Join(home, "AppData", "Local", "Programs", "antigravity-ide", "Antigravity IDE.exe"),
+			)
 		}
 		for _, p := range candidatePaths {
 			if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
 				return p
 			}
 		}
-		if looked, err := exec.LookPath("Antigravity.exe"); err == nil {
-			return looked
+		for _, exe := range []string{"Antigravity.exe", "Antigravity IDE.exe"} {
+			if looked, err := exec.LookPath(exe); err == nil {
+				return looked
+			}
 		}
 		return ""
 	}
@@ -174,6 +194,50 @@ func DetectDesktopAppPath() string {
 		}
 	}
 	return ""
+}
+
+// validatedPreferredDesktopAppPath validates an optional host-sourced PreferredAppPath
+// against strict whitelisted Antigravity Desktop / IDE bundle or executable names.
+func validatedPreferredDesktopAppPath(raw string) string {
+	return validatedPreferredDesktopAppPathForOS(runtime.GOOS, raw)
+}
+
+func validatedPreferredDesktopAppPathForOS(goos, raw string) string {
+	p := strings.Trim(strings.TrimSpace(raw), `"'`)
+	if p == "" || strings.ContainsAny(p, "\r\n\x00") {
+		return ""
+	}
+	clean := filepath.Clean(p)
+	switch goos {
+	case "darwin":
+		if !strings.HasPrefix(clean, "/") {
+			return ""
+		}
+		base := strings.ToLower(filepath.Base(clean))
+		if base != "antigravity.app" && base != "antigravity ide.app" {
+			return ""
+		}
+		fi, err := os.Stat(clean)
+		if err != nil || !fi.IsDir() {
+			return ""
+		}
+		return clean
+	case "windows":
+		base := strings.ToLower(clean)
+		if idx := strings.LastIndexAny(base, `/\`); idx != -1 {
+			base = base[idx+1:]
+		}
+		if base != "antigravity.exe" && base != "antigravity ide.exe" && base != "antigravity-ide.exe" {
+			return ""
+		}
+		fi, err := os.Stat(clean)
+		if err != nil || fi.IsDir() {
+			return ""
+		}
+		return clean
+	default:
+		return ""
+	}
 }
 
 func appendDesktopProxyEnv(env []string, opts DesktopLaunchOptions) []string {

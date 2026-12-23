@@ -128,20 +128,25 @@ func classifyCockpitTokenAuth(oauthClientKey, idToken string, isGCPToS *bool, gr
 	idTokenIsConsumer := tokenClientID != "" && strings.EqualFold(tokenClientID, consumerClientID)
 
 	keyNorm := strings.ToLower(strings.TrimSpace(oauthClientKey))
+	// Cockpit Tools names its default personal consumer OAuth client (1071006060591-...)
+	// "antigravity_enterprise" (DEFAULT_OAUTH_CLIENT_KEY) and its Unified Google Login
+	// client (884354919052-..., flexible-api) "antigravity_unified".
+	keyIsCockpitDefaultConsumer := keyNorm == "antigravity_enterprise"
 	keyIsUnified := strings.Contains(keyNorm, "unified") || strings.Contains(keyNorm, "flexible")
+	keyIsConsumer := keyIsCockpitDefaultConsumer ||
+		strings.Contains(keyNorm, "consumer") ||
+		strings.Contains(keyNorm, "personal") ||
+		strings.Contains(keyNorm, "legacy") ||
+		(consumerClientID != "" && strings.EqualFold(keyNorm, strings.ToLower(consumerClientID))) ||
+		strings.HasPrefix(keyNorm, "1071006060591-")
 	keyIsCloud := keyIsUnified ||
 		strings.Contains(keyNorm, "business") ||
 		strings.Contains(keyNorm, "cloud") ||
 		strings.Contains(keyNorm, "gcp") ||
 		strings.Contains(keyNorm, "workspace") ||
-		strings.Contains(keyNorm, "enterprise") ||
+		(!keyIsCockpitDefaultConsumer && strings.Contains(keyNorm, "enterprise")) ||
 		(cloudClientID != "" && strings.EqualFold(keyNorm, strings.ToLower(cloudClientID))) ||
 		strings.HasPrefix(keyNorm, "884354919052-")
-	keyIsConsumer := strings.Contains(keyNorm, "consumer") ||
-		strings.Contains(keyNorm, "personal") ||
-		strings.Contains(keyNorm, "legacy") ||
-		(consumerClientID != "" && strings.EqualFold(keyNorm, strings.ToLower(consumerClientID))) ||
-		strings.HasPrefix(keyNorm, "1071006060591-")
 
 	gcpToS := isGCPToS != nil && *isGCPToS
 

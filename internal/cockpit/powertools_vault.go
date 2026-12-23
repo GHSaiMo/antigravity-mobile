@@ -553,16 +553,23 @@ func deleteLinuxSecretTool(service, username string) error {
 }
 
 // clearAntigravityCredentialUserScope removes <userData>/credential-user-scope across all OSes
-// when it is a regular file, matching agy-powertools and Cockpit Tools cleanup to avoid stale
-// user scope caches after switching accounts (Antigravity 2.41+ writes this file on macOS too).
+// whether it is a regular file or directory (refusing symlinks), matching agy-powertools and
+// Cockpit Tools cleanup to avoid stale user scope caches after switching accounts.
 func clearAntigravityCredentialUserScope() {
 	for _, dir := range antigravityUserDataDirs() {
 		scopePath := filepath.Join(dir, "credential-user-scope")
 		fi, err := os.Lstat(scopePath)
-		if err != nil || !fi.Mode().IsRegular() {
+		if err != nil {
 			continue
 		}
-		_ = os.Remove(scopePath)
+		if fi.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		if fi.IsDir() {
+			_ = os.RemoveAll(scopePath)
+		} else if fi.Mode().IsRegular() {
+			_ = os.Remove(scopePath)
+		}
 	}
 }
 

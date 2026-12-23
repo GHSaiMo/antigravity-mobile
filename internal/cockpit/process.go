@@ -406,6 +406,108 @@ func parseDarwinAntigravityPIDs(psOutput string, selfPID int, customAppPath stri
 	return desktopPIDs, allPIDs
 }
 
+var (
+	switchRelaunchAppMu   sync.Mutex
+	switchRelaunchAppPath string
+)
+
+func recordSwitchRelaunchAppPath(p string) {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return
+	}
+	switchRelaunchAppMu.Lock()
+	if switchRelaunchAppPath == "" {
+		switchRelaunchAppPath = p
+	}
+	switchRelaunchAppMu.Unlock()
+}
+
+func getSwitchRelaunchAppPath() string {
+	switchRelaunchAppMu.Lock()
+	defer switchRelaunchAppMu.Unlock()
+	return switchRelaunchAppPath
+}
+
+func clearSwitchRelaunchAppPath() {
+	switchRelaunchAppMu.Lock()
+	switchRelaunchAppPath = ""
+	switchRelaunchAppMu.Unlock()
+}
+
+func extractDarwinDesktopBundlePath(psOutput string, selfPID int, customAppPath string) string {
+	for _, rawLine := range strings.Split(psOutput, "\n") {
+		line := strings.TrimSpace(rawLine)
+		if line == "" || inspector.ShouldExcludeProcessCmdline(line) {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		pid, convErr := strconv.Atoi(fields[0])
+		if convErr != nil || pid <= 0 || pid == selfPID {
+			continue
+		}
+		cmd := strings.TrimSpace(line[len(fields[0]):])
+		if !isDarwinAntigravityBundleCmd(cmd, customAppPath) {
+			continue
+		}
+		idx := strings.Index(strings.ToLower(cmd), ".app/contents/")
+		if idx > 0 {
+			return filepath.Clean(cmd[:idx+4])
+		}
+	}
+	return ""
+}
+
+func extractWindowsDesktopExePath(jsonOut string, selfPID int, customAppPath string) string {
+	trimmed := strings.TrimSpace(jsonOut)
+	if trimmed == "" || trimmed == "null" {
+		return ""
+	}
+	var procs []winSwitchProcInfo
+	if strings.HasPrefix(trimmed, "[") {
+		if err := json.Unmarshal([]byte(trimmed), &procs); err != nil {
+			return ""
+		}
+	} else if strings.HasPrefix(trimmed, "{") {
+		var single winSwitchProcInfo
+		if err := json.Unmarshal([]byte(trimmed), &single); err != nil {
+			return ""
+		}
+		procs = append(procs, single)
+	} else {
+		return ""
+	}
+	cleanCustom := ""
+	if customAppPath != "" {
+		cleanCustom = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(customAppPath), "/", `\`))
+	}
+	for _, p := range procs {
+		if p.ProcessID <= 0 || p.ProcessID == selfPID {
+			continue
+		}
+		nameLower := strings.ToLower(strings.TrimSpace(p.Name))
+		if nameLower == "" || isWindowsIgnoredProcessName(nameLower) {
+			continue
+		}
+		cmdline := strings.TrimSpace(p.CommandLine)
+		if cmdline != "" && inspector.ShouldExcludeProcessCmdline(cmdline) {
+			continue
+		}
+		exeRaw := strings.TrimSpace(p.ExecutablePath)
+		if exeRaw == "" {
+			continue
+		}
+		exeNorm := strings.ToLower(strings.ReplaceAll(exeRaw, "/", `\`))
+		if isWindowsAntigravityDesktopName(nameLower) || (cleanCustom != "" && exeNorm == cleanCustom) {
+			return exeRaw
+		}
+	}
+	return ""
+}
+
 func findDarwinAntigravityPIDs() (desktopPIDs []int, allPIDs []int) {
 	var out []byte
 	var err error
@@ -418,7 +520,11 @@ func findDarwinAntigravityPIDs() (desktopPIDs []int, allPIDs []int) {
 			return nil, nil
 		}
 	}
-	return parseDarwinAntigravityPIDs(string(out), os.Getpid(), configuredCustomDesktopAppPath())
+	customPath := configuredCustomDesktopAppPath()
+	if bundlePath := extractDarwinDesktopBundlePath(string(out), os.Getpid(), customPath); bundlePath != "" {
+		recordSwitchRelaunchAppPath(bundlePath)
+	}
+	return parseDarwinAntigravityPIDs(string(out), os.Getpid(), customPath)
 }
 
 type winSwitchProcInfo struct {
@@ -578,6 +684,9 @@ func findWindowsAntigravityPIDs() (desktopPIDs []int, allPIDs []int) {
 		filter,
 	)
 	if out, err := runCmdTimeout(6*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", psScript); err == nil {
+		if exePath := extractWindowsDesktopExePath(string(out), os.Getpid(), customPath); exePath != "" {
+			recordSwitchRelaunchAppPath(exePath)
+		}
 		return parseWindowsAntigravityPIDs(string(out), os.Getpid(), customPath)
 	}
 	if out, err := runCmdTimeout(5*time.Second, "tasklist", "/fo", "csv", "/nh"); err == nil {

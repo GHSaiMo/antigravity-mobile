@@ -130,6 +130,8 @@ func switchAccountViaPowerTools(accountID string) error {
 	switchMu.Lock()
 	defer switchMu.Unlock()
 	defer clearStoppedLinuxServices()
+	clearSwitchRelaunchAppPath()
+	defer clearSwitchRelaunchAppPath()
 
 	dataDir, err := GetPowerToolsDataDir()
 	if err != nil {

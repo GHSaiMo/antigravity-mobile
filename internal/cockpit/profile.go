@@ -206,9 +206,16 @@ func isExecutableValid(path string) bool {
 	return true
 }
 
+const (
+	cockpitInstanceRegistryDBName = "instance_registry.sqlite"
+	cockpitLegacyInstancesName    = "antigravity_legacy_instances.json"
+	cockpitIDEInstancesName       = "instances.json"
+	antigravityIDEAuthSyncKey     = `secret://{"extensionId":"google.google-antigravity","key":"antigravity.authSync"}`
+)
+
 func execSQLite(dbPath, sql string) error {
 	cleanDB, pathErr := safeSQLitePathArg(dbPath)
-	if pathErr != nil || (!strings.HasSuffix(cleanDB, ".vscdb") && !strings.HasSuffix(cleanDB, ".db")) {
+	if pathErr != nil || (!strings.HasSuffix(cleanDB, ".vscdb") && !strings.HasSuffix(cleanDB, ".db") && !strings.HasSuffix(cleanDB, ".sqlite")) {
 		return fmt.Errorf("invalid sqlite database path: %q", dbPath)
 	}
 	stdinSQL := sql
@@ -245,12 +252,144 @@ func execSQLite(dbPath, sql string) error {
 	return fmt.Errorf("neither sqlite3 nor a functioning python runtime found to execute sqlite query")
 }
 
+func decodeJSONMapUseNumber(raw string) (map[string]any, error) {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.UseNumber()
+	var doc map[string]any
+	if err := dec.Decode(&doc); err != nil {
+		return nil, err
+	}
+	if doc == nil {
+		return nil, fmt.Errorf("empty json object")
+	}
+	return doc, nil
+}
+
+func getInstanceRegistryBindAccount(dataDir, registryName string) string {
+	dbPath := filepath.Join(dataDir, cockpitInstanceRegistryDBName)
+	fi, err := os.Stat(dbPath)
+	if err != nil || fi.IsDir() {
+		return ""
+	}
+	sql := fmt.Sprintf("SELECT state FROM instance_registry WHERE registry = %s AND active = 1 LIMIT 1;", sqliteQuote(registryName))
+	raw, err := querySQLite(dbPath, sql)
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return ""
+	}
+	doc, err := decodeJSONMapUseNumber(raw)
+	if err != nil {
+		return ""
+	}
+	ds, _ := doc["defaults"].(map[string]any)
+	if ds == nil {
+		return ""
+	}
+	val, _ := ds["bindAccountId"].(string)
+	return strings.TrimSpace(val)
+}
+
+func syncInstanceRegistryBindAccount(dataDir, registryName, accountID string) {
+	dbPath := filepath.Join(dataDir, cockpitInstanceRegistryDBName)
+	fi, err := os.Stat(dbPath)
+	if err != nil || fi.IsDir() {
+		return
+	}
+	sql := fmt.Sprintf("SELECT state FROM instance_registry WHERE registry = %s AND active = 1 LIMIT 1;", sqliteQuote(registryName))
+	raw, err := querySQLite(dbPath, sql)
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return
+	}
+	doc, err := decodeJSONMapUseNumber(raw)
+	if err != nil {
+		slog.Warn(fmt.Sprintf("[Cockpit] failed to parse instance_registry state for %s", registryName), "err", err)
+		return
+	}
+	ds, _ := doc["defaults"].(map[string]any)
+	if ds == nil {
+		ds = map[string]any{}
+		doc["defaults"] = ds
+	}
+	prev, _ := ds["bindAccountId"].(string)
+	followLocal, hasFollow := ds["followLocalAccount"].(bool)
+	if prev == accountID && (!hasFollow || !followLocal) {
+		return
+	}
+	ds["bindAccountId"] = accountID
+	ds["followLocalAccount"] = false
+	var nextRev int64 = 1
+	if revNum, ok := doc["revision"].(json.Number); ok {
+		if v, pErr := revNum.Int64(); pErr == nil {
+			nextRev = v + 1
+		}
+	}
+	doc["revision"] = nextRev
+
+	updated, err := json.Marshal(doc)
+	if err != nil {
+		return
+	}
+	updateSQL := fmt.Sprintf(
+		"BEGIN IMMEDIATE;\nUPDATE instance_registry SET state = %s WHERE registry = %s AND active = 1;\nCOMMIT;\n",
+		sqliteQuote(string(updated)),
+		sqliteQuote(registryName),
+	)
+	if err := execSQLite(dbPath, updateSQL); err != nil {
+		slog.Warn(fmt.Sprintf("[Cockpit] failed to sync instance_registry.sqlite (%s)", registryName), "err", err)
+		return
+	}
+	slog.Info(fmt.Sprintf("[Cockpit] synced instance_registry.sqlite %s bindAccountId %s -> %s", registryName, prev, accountID))
+}
+
+func syncModernAccountIndexSQLite(dataDir, accountID string, now int64) {
+	if accountID == "" || !isSafeAccountFileID(accountID) {
+		return
+	}
+	dbPath := filepath.Join(dataDir, modernAccountsIndexName)
+	fi, err := os.Stat(dbPath)
+	if err != nil || fi.IsDir() {
+		return
+	}
+	raw, err := querySQLite(dbPath, accountIndexStateSQL)
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return
+	}
+	doc, err := decodeJSONMapUseNumber(raw)
+	if err != nil {
+		slog.Warn("[Cockpit] failed to parse antigravity_accounts.sqlite account_index_state", "err", err)
+		return
+	}
+	prev, _ := doc["current_id"].(string)
+	doc["current_id"] = accountID
+	updated, err := json.Marshal(doc)
+	if err != nil {
+		return
+	}
+	var batch strings.Builder
+	batch.WriteString("BEGIN IMMEDIATE;\n")
+	fmt.Fprintf(&batch, "UPDATE account_index_state SET state = %s WHERE singleton = 1;\n", sqliteQuote(string(updated)))
+	fmt.Fprintf(&batch, "UPDATE summaries SET last_used = %d WHERE source = %d AND account_id = %s;\n", now, antigravitySummarySource, sqliteQuote(accountID))
+	batch.WriteString("COMMIT;\n")
+	if err := execSQLite(dbPath, batch.String()); err != nil {
+		slog.Warn("[Cockpit] failed to sync antigravity_accounts.sqlite current_id", "err", err)
+		return
+	}
+	if prev != accountID {
+		slog.Info(fmt.Sprintf("[Cockpit] synced antigravity_accounts.sqlite current_id %s -> %s", prev, accountID))
+	}
+}
+
 func getLegacyBindAccount() string {
 	dataDir, err := GetCockpitDataDir()
 	if err != nil {
 		return ""
 	}
-	path := filepath.Join(dataDir, "antigravity_legacy_instances.json")
+	if id := getInstanceRegistryBindAccount(dataDir, cockpitLegacyInstancesName); id != "" {
+		return id
+	}
+	if id := getInstanceRegistryBindAccount(dataDir, cockpitIDEInstancesName); id != "" {
+		return id
+	}
+	path := filepath.Join(dataDir, cockpitLegacyInstancesName)
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return ""
@@ -267,16 +406,7 @@ func getLegacyBindAccount() string {
 	return strings.TrimSpace(val)
 }
 
-func syncLegacyBindAccount(accountID string) {
-	accountID = strings.TrimSpace(accountID)
-	if accountID == "" {
-		return
-	}
-	dataDir, err := GetCockpitDataDir()
-	if err != nil {
-		return
-	}
-	path := filepath.Join(dataDir, "antigravity_legacy_instances.json")
+func syncLegacyInstanceJSONFile(path, accountID string, createIfMissing bool) {
 	var doc map[string]any
 	fileExists := false
 	if raw, err := os.ReadFile(path); err == nil {
@@ -285,6 +415,8 @@ func syncLegacyBindAccount(accountID string) {
 			slog.Warn(fmt.Sprintf("[Cockpit] failed to parse %s", path), "err", err)
 			return
 		}
+	} else if !createIfMissing {
+		return
 	}
 	if doc == nil {
 		doc = map[string]any{
@@ -312,7 +444,25 @@ func syncLegacyBindAccount(accountID string) {
 		slog.Warn(fmt.Sprintf("[Cockpit] failed to write %s", path), "err", err)
 		return
 	}
-	slog.Info(fmt.Sprintf("[Cockpit] synced antigravity_legacy_instances bindAccountId %s -> %s", prev, accountID))
+	slog.Info(fmt.Sprintf("[Cockpit] synced %s bindAccountId %s -> %s", filepath.Base(path), prev, accountID))
+}
+
+func syncLegacyBindAccount(accountID string) {
+	accountID = strings.TrimSpace(accountID)
+	if accountID == "" {
+		return
+	}
+	dataDir, err := GetCockpitDataDir()
+	if err != nil {
+		return
+	}
+	// Sync Cockpit Tools v1.5+/v1.6+ authoritative SQLite instance registries when active.
+	syncInstanceRegistryBindAccount(dataDir, cockpitLegacyInstancesName, accountID)
+	syncInstanceRegistryBindAccount(dataDir, cockpitIDEInstancesName, accountID)
+
+	// Keep legacy JSON instance files synchronized for older Cockpit Tools builds.
+	syncLegacyInstanceJSONFile(filepath.Join(dataDir, cockpitLegacyInstancesName), accountID, true)
+	syncLegacyInstanceJSONFile(filepath.Join(dataDir, cockpitIDEInstancesName), accountID, false)
 }
 
 // wait is kept tiny so tests can override if needed.
@@ -474,6 +624,9 @@ func InjectAccountToAntigravityStateDB(acc *CockpitAccountDetail) error {
 
 		var batchSQL strings.Builder
 		batchSQL.WriteString("BEGIN TRANSACTION;\n")
+		// Clear Antigravity IDE extension's cached live authSync secret so IDE v2.7+/v2.10+
+		// does not keep the previous account's encrypted authSync snapshot after relaunch.
+		fmt.Fprintf(&batchSQL, "DELETE FROM ItemTable WHERE key = %s;\n", sqliteQuote(antigravityIDEAuthSyncKey))
 		fmt.Fprintf(&batchSQL, "INSERT OR REPLACE INTO ItemTable (key, value) VALUES ('antigravityUnifiedStateSync.oauthToken', %s);\n", sqliteQuote(topicB64))
 		fmt.Fprintf(&batchSQL, "INSERT OR REPLACE INTO ItemTable (key, value) VALUES ('antigravityUnifiedStateSync.userStatus', %s);\n", sqliteQuote(userTopicB64))
 		if strings.TrimSpace(existingAuthStatus) != "" {
@@ -548,7 +701,12 @@ func SyncCockpitLocalState(accountID, email string) error {
 		}
 	}
 
-	// 3. Update legacy bind account
+	// 3. Update modern Cockpit Tools v1.4+ SQLite account index (antigravity_accounts.sqlite)
+	if accountID != "" {
+		syncModernAccountIndexSQLite(dataDir, accountID, now)
+	}
+
+	// 4. Update Cockpit Tools instance bindings (instance_registry.sqlite + legacy JSON)
 	if accountID != "" {
 		syncLegacyBindAccount(accountID)
 	}

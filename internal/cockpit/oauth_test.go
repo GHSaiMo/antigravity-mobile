@@ -143,6 +143,66 @@ func TestClassifyCockpitTokenAuth(t *testing.T) {
 			t.Fatalf("expected consumer id_token to block unified routing, got %+v", meta)
 		}
 	})
+
+	t.Run("cockpit_default_antigravity_enterprise_key_without_id_token_is_consumer", func(t *testing.T) {
+		meta := classifyCockpitTokenAuth("antigravity_enterprise", "", nil, nil, false)
+		if meta.UseCloudClient || meta.Unified || meta.AuthMethod != "consumer" {
+			t.Fatalf("expected antigravity_enterprise without id_token to map to consumer client, got %+v", meta)
+		}
+	})
+
+	t.Run("cockpit_default_antigravity_enterprise_with_gcp_tos_uses_consumer_client_business_method", func(t *testing.T) {
+		meta := classifyCockpitTokenAuth("antigravity_enterprise", "", &boolTrue, nil, false)
+		if meta.UseCloudClient || meta.Unified || meta.AuthMethod != "business" {
+			t.Fatalf("expected antigravity_enterprise + gcp_tos to refresh via consumer client with business auth_method, got %+v", meta)
+		}
+	})
+
+	t.Run("cockpit_antigravity_unified_key_routes_to_unified_slot", func(t *testing.T) {
+		meta := classifyCockpitTokenAuth("antigravity_unified", "", &boolFalse, nil, false)
+		if !meta.UseCloudClient || !meta.Unified || meta.AuthMethod != "consumer" || meta.Scope != antigravityUnifiedScope {
+			t.Fatalf("expected antigravity_unified to map to unified slot, got %+v", meta)
+		}
+	})
+}
+
+func TestEnsureFreshToken_AntigravityEnterpriseKeyUsesConsumerClient(t *testing.T) {
+	expectedConsumerID, expectedConsumerSecret := getGoogleOAuthCredentials()
+	var gotClientID, gotClientSecret string
+
+	mockServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		gotClientID = r.FormValue("client_id")
+		gotClientSecret = r.FormValue("client_secret")
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(GoogleTokenResponse{
+			AccessToken: "new-consumer-access",
+			ExpiresIn:   3600,
+			TokenType:   "Bearer",
+		})
+	}))
+	defer mockServer.Close()
+
+	origURL := googleOAuthTokenURL
+	googleOAuthTokenURL = mockServer.URL
+	defer func() { googleOAuthTokenURL = origURL }()
+
+	tok := &CockpitTokenData{
+		AccessToken:     "expired-consumer",
+		RefreshToken:    "1//consumer-refresh",
+		OAuthClientKey:  "antigravity_enterprise",
+		ExpiryTimestamp: time.Now().Unix() - 100,
+	}
+	res, refreshed, err := EnsureFreshToken(tok)
+	if err != nil {
+		t.Fatalf("EnsureFreshToken(antigravity_enterprise) failed: %v", err)
+	}
+	if !refreshed || res.AccessToken != "new-consumer-access" {
+		t.Fatalf("unexpected refresh result: refreshed=%v tok=%+v", refreshed, res)
+	}
+	if gotClientID != expectedConsumerID || gotClientSecret != expectedConsumerSecret {
+		t.Fatalf("used wrong OAuth client (%q), want consumer client %q", gotClientID, expectedConsumerID)
+	}
 }
 
 func TestEnsureFreshToken_UsesCloudClientForUnifiedAccount(t *testing.T) {
