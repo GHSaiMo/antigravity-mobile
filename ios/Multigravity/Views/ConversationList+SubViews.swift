@@ -236,7 +236,7 @@ struct SidebarToggleToolbarItem: ToolbarContent {
 
 /// iPhone: the system search field (a Liquid Glass capsule at the bottom). On iPad the system moves it into
 /// the top toolbar, so the same bottom capsule is drawn by hand with the native glass effect.
-struct ConversationSearch: ViewModifier {
+struct ConversationSearch<TrailingAccessory: View>: ViewModifier {
     @Binding var text: String
     let usesBottomCapsule: Bool
     let bottomSafeArea: CGFloat
@@ -244,6 +244,7 @@ struct ConversationSearch: ViewModifier {
     var isSearchFocused: FocusState<Bool>.Binding
     @Binding var isSearchPresented: Bool
     var onBottomCapsuleAppear: (() -> Void)? = nil
+    @ViewBuilder var trailingAccessory: () -> TrailingAccessory
     @State private var isDockedKeyboardVisible: Bool = false
     @State private var keyboardStateCoalescer = NextFrameCoalescer()
 
@@ -265,27 +266,34 @@ struct ConversationSearch: ViewModifier {
         if usesBottomCapsule {
             content
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass")
-                            .foregroundStyle(.secondary)
-                        TextField(prompt, text: $text)
-                            .textFieldStyle(.plain)
-                            .focused(isSearchFocused)
-                            .submitLabel(.search)
-                            .autocorrectionDisabled()
-                            .onAppear {
-                                onBottomCapsuleAppear?()
+                    GlassEffectContainerCompat(spacing: 10) {
+                        HStack(spacing: 10) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "magnifyingglass")
+                                    .foregroundStyle(.secondary)
+                                TextField(prompt, text: $text)
+                                    .textFieldStyle(.plain)
+                                    .focused(isSearchFocused)
+                                    .submitLabel(.search)
+                                    .autocorrectionDisabled()
+                                    .onAppear {
+                                        onBottomCapsuleAppear?()
+                                    }
+                                if !text.isEmpty {
+                                    Button { text = "" } label: {
+                                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
                             }
-                        if !text.isEmpty {
-                            Button { text = "" } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.plain)
+                            .padding(.horizontal, 16)
+                            .frame(height: 48)
+                            .frame(maxWidth: .infinity)
+                            .mgyGlassCapsule()
+
+                            trailingAccessory()
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .frame(height: 48)
-                    .mgyGlassCapsule()
                     .padding(.horizontal, 16)
                     .padding(.bottom, capsuleBottomPadding)
                 }

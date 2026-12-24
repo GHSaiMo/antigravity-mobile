@@ -3160,7 +3160,7 @@
     "分支标签": "Selo de branch",
     "在首页会话卡片上显示当前所属分支（如 main）": "Exibe o selo da branch Git atual (ex.: main) nos cartões de conversa da tela inicial",
     "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Ajuste aparência, tamanho da fonte e idioma, e personalize separadamente Tela Inicial, Tela de Conversa e Entrada e Interação.",
-    "在首页长按或右键配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Mantenha pressionada ou clique com o botão direito na barra de cota na tela inicial para alternar rapidamente Agrupar lista, Filtro de status e Selo de branch.",
+    "在首页点击搜索框右侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。": "Toque no botão ao lado da barra de busca na tela inicial para alternar rapidamente Agrupar lista, Filtro de status, Selo de branch ou ver Arquivada.",
     "公网中继 24 小时流量已达上限": "Limite de tráfego de 24 horas do relay público atingido",
     "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Os dados transferidos pelo relay público gratuito nas últimas 24 horas para este túnel ou IP de saída atingiram o limite antiabuso. O tráfego foi temporariamente limitado para proteger os nós.",
     "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Conecte o celular e o computador à mesma rede Wi-Fi local para acesso direto sem usar o tráfego do relay público",
@@ -3574,7 +3574,8 @@
     "已连上电脑端 mgy 网关，但本次请求参数未通过网关本地校验（非 Antigravity 上游拒绝）。": "Conectado ao gateway mgy do computador, mas os parâmetros da solicitação falharam na validação local do gateway (não foi rejeitado pelo Antigravity).",
     "该错误由电脑端 mgy 网关本地参数校验拦截，并非 Antigravity 服务端拒绝": "Este erro foi bloqueado pela validação local de parâmetros do gateway mgy, e não rejeitado pelo servidor Antigravity",
     "请检查当前操作的参数、名称或表单内容是否合法，或在电脑端运行 mgy update 升级网关后重试": "Verifique se os parâmetros, o nome ou os campos do formulário são válidos, ou execute mgy update no computador e tente novamente",
-    "可展开下方技术详情查看网关返回的具体错误码与说明": "Expanda os Detalhes Técnicos abaixo para ver o código de erro exato e a mensagem retornada pelo gateway"
+    "可展开下方技术详情查看网关返回的具体错误码与说明": "Expanda os Detalhes Técnicos abaixo para ver o código de erro exato e a mensagem retornada pelo gateway",
+    "已归档": "Arquivada"
   },
   "rules": [
     [

@@ -2767,7 +2767,7 @@ test("Issue #128: browser subagent screenshot uses /api/v1/files/raw instead of 
   assert.match(phase3Src, /\/api\/v1\/files\/raw\?uri=\$\{encodeURIComponent\(bData\.screenshotUri\)\}&cascade_id=\$\{encodeURIComponent\(cid\)\}/);
 });
 
-test("Quota status bar sits above sticky workbench/filter chrome and supports long-press/contextmenu quick toggles", () => {
+test("Quota status bar sits above sticky chrome and bottom search bar trailing button hosts quick display toggles + archived", () => {
   const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const cockpitSrc = readBundledAsset(path.join(__dirname, "js", "cockpit.js"));
   const initSrc = readBundledAsset(path.join(__dirname, "js", "init.js"));
@@ -2777,24 +2777,32 @@ test("Quota status bar sits above sticky workbench/filter chrome and supports lo
   const stickyIdx = indexHtml.indexOf('id="conversations-sticky-header"');
   assert.ok(quotaIdx > 0 && stickyIdx > quotaIdx, "quota-status-bar must precede conversations-sticky-header in web/index.html");
 
+  const searchBarIdx = indexHtml.indexOf('class="ios-search-bar"');
+  const searchCapsuleIdx = indexHtml.indexOf('class="search-capsule"', searchBarIdx);
+  const quickMenuBtnIdx = indexHtml.indexOf('id="btn-home-quick-menu"', searchCapsuleIdx);
+  assert.ok(searchBarIdx > 0 && searchCapsuleIdx > searchBarIdx && quickMenuBtnIdx > searchCapsuleIdx, "btn-home-quick-menu must sit beside search-capsule inside ios-search-bar");
+
   const homeSubIdx = indexHtml.indexOf('id="settings-sub-home-list"');
   const titleQuotaIdx = indexHtml.indexOf('data-i18n="标题与配额"', homeSubIdx);
   const listDisplayIdx = indexHtml.indexOf('data-i18n="列表展示"', homeSubIdx);
-  const quotaHintIdx = indexHtml.indexOf('data-i18n="在首页长按或右键配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。"', listDisplayIdx);
+  const quickMenuHintIdx = indexHtml.indexOf('data-i18n="在首页点击搜索框右侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。"', listDisplayIdx);
   assert.ok(homeSubIdx > 0 && titleQuotaIdx > homeSubIdx && listDisplayIdx > titleQuotaIdx, "标题与配额 must precede 列表展示 inside settings-sub-home-list");
-  assert.ok(quotaHintIdx > listDisplayIdx, "quota bar long-press/right-click hint must appear beneath 列表展示 inside settings-sub-home-list");
+  assert.ok(quickMenuHintIdx > listDisplayIdx, "bottom search bar quick menu hint must appear beneath 列表展示 inside settings-sub-home-list");
   assert.match(indexHtml, /data-i18n="首页界面"/);
 
   assert.match(initSrc, /window\.WorkbenchPrefs\.setFilterOverflow\s*=/);
   assert.match(initSrc, /window\.WorkbenchPrefs\.setBranchBadge\s*=/);
   assert.match(navSrc, /window\.WorkbenchPrefs\?\.branchBadge\?\.\(\)/);
-  assert.match(cockpitSrc, /function openQuotaQuickFilterMenu\(/);
-  assert.match(cockpitSrc, /statusBar\.addEventListener\("contextmenu"/);
-  assert.match(cockpitSrc, /statusBar\.addEventListener\("touchstart"/);
-  assert.match(cockpitSrc, /window\.WorkbenchPrefs\?\.setFilterOverflow\?\./);
-  assert.match(cockpitSrc, /window\.WorkbenchPrefs\?\.setBranchBadge\?\./);
-  assert.match(cockpitSrc, /window\.setGroupByWorkspace\?\./);
-  assert.match(cockpitSrc, /tr\("列表分组"\)[\s\S]*tr\("状态筛选"\)[\s\S]*tr\("分支标签"\)/);
+  assert.doesNotMatch(cockpitSrc, /function openQuotaQuickFilterMenu\(/);
+  assert.doesNotMatch(cockpitSrc, /statusBar\.addEventListener\("contextmenu"/);
+  assert.doesNotMatch(cockpitSrc, /statusBar\.addEventListener\("touchstart"/);
+  assert.match(initSrc, /function openHomeQuickViewMenu\(/);
+  assert.match(initSrc, /document\.getElementById\("btn-home-quick-menu"\)/);
+  assert.match(initSrc, /window\.WorkbenchPrefs\?\.setFilterOverflow\?\./);
+  assert.match(initSrc, /window\.WorkbenchPrefs\?\.setBranchBadge\?\./);
+  assert.match(initSrc, /window\.setGroupByWorkspace\?\./);
+  assert.match(initSrc, /tr\("列表分组"\)[\s\S]*tr\("状态筛选"\)[\s\S]*tr\("分支标签"\)[\s\S]*tr\("已归档"\)/);
+  assert.match(initSrc, /openArchivedConversationsModal\(\)/);
 });
 
 test("Translation storm prevention: Web negative backoff/in-flight coalescing, Swarm 12-item chunks, and Desktop zero-token local templates", () => {

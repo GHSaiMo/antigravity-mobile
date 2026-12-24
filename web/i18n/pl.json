@@ -3160,7 +3160,7 @@
     "分支标签": "Znacznik gałęzi",
     "在首页会话卡片上显示当前所属分支（如 main）": "Pokazuj znacznik bieżącej gałęzi Git (np. main) na kartach rozmów na ekranie głównym",
     "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Dostosuj tryb wyglądu, rozmiar czcionki i język oraz osobno skonfiguruj Ekran główny, Widok czatu i Wprowadzanie.",
-    "在首页长按或右键配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Przytrzymaj lub kliknij PPM pasek limitu na ekranie głównym, aby szybko przełączać „Grupowanie listy”, „Filtr statusu” i „Znacznik gałęzi”.",
+    "在首页点击搜索框右侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。": "Dotknij przycisku obok paska wyszukiwania na ekranie głównym, aby szybko przełączać „Grupowanie listy”, „Filtr statusu”, „Znacznik gałęzi” lub wyświetlić „Zarchiwizowane”.",
     "公网中继 24 小时流量已达上限": "Osiągnięto 24-godzinny limit ruchu publicznego Relay",
     "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Ilość danych przesłanych przez darmowy publiczny Relay w ciągu ostatnich 24 godzin dla tego tunelu lub wyjściowego IP osiągnęła próg ochrony przed nadużyciami. Ruch został tymczasowo ograniczony dla ochrony węzłów.",
     "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Połącz telefon i komputer z tą samą siecią Wi-Fi LAN, aby uzyskać bezpośredni dostęp bez zużywania limitu publicznego Relay",
@@ -3574,7 +3574,8 @@
     "已连上电脑端 mgy 网关，但本次请求参数未通过网关本地校验（非 Antigravity 上游拒绝）。": "Połączono z Gateway mgy na komputerze, ale parametry żądania nie przeszły lokalnej walidacji Gateway (odrzucenie nie pochodzi z Antigravity).",
     "该错误由电脑端 mgy 网关本地参数校验拦截，并非 Antigravity 服务端拒绝": "Ten błąd wynika z lokalnej walidacji parametrów w Gateway mgy, a nie z odrzucenia przez serwer Antigravity",
     "请检查当前操作的参数、名称或表单内容是否合法，或在电脑端运行 mgy update 升级网关后重试": "Sprawdź, czy parametry, nazwa lub pola formularza są prawidłowe, albo uruchom mgy update na komputerze i spróbuj ponownie",
-    "可展开下方技术详情查看网关返回的具体错误码与说明": "Rozwiń Szczegóły techniczne poniżej, aby zobaczyć dokładny kod błędu i komunikat zwrócony przez Gateway"
+    "可展开下方技术详情查看网关返回的具体错误码与说明": "Rozwiń Szczegóły techniczne poniżej, aby zobaczyć dokładny kod błędu i komunikat zwrócony przez Gateway",
+    "已归档": "Zarchiwizowane"
   },
   "rules": [
     [

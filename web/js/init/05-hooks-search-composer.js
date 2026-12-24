@@ -990,6 +990,212 @@
     });
   }
 
+  // Bottom Search Bar Trailing Quick-View Menu Button (List Display + Archived)
+  let homeQuickViewMenuEl = null;
+  let homeQuickViewMenuCleanup = null;
+  const homeQuickMenuBtn = document.getElementById("btn-home-quick-menu");
+
+  const syncHomeQuickViewButtonState = () => {
+    if (!homeQuickMenuBtn) return;
+    const isGrouped = typeof window.getGroupByWorkspace === "function" ? Boolean(window.getGroupByWorkspace()) : false;
+    const isFilterOn = Boolean(window.WorkbenchPrefs?.filterOverflow?.());
+    const isBranchOn = Boolean(window.WorkbenchPrefs?.branchBadge?.());
+    homeQuickMenuBtn.classList.toggle("has-active", isGrouped || isFilterOn || isBranchOn);
+    homeQuickMenuBtn.setAttribute("aria-expanded", homeQuickViewMenuEl ? "true" : "false");
+  };
+  window.syncHomeQuickViewButtonState = syncHomeQuickViewButtonState;
+
+  const closeHomeQuickViewMenu = () => {
+    if (typeof homeQuickViewMenuCleanup === "function") {
+      homeQuickViewMenuCleanup();
+      homeQuickViewMenuCleanup = null;
+    }
+    if (homeQuickViewMenuEl) {
+      homeQuickViewMenuEl.remove();
+      homeQuickViewMenuEl = null;
+    }
+    syncHomeQuickViewButtonState();
+  };
+  window.closeHomeQuickViewMenu = closeHomeQuickViewMenu;
+
+  const getArchivedCountForQuickMenu = () => {
+    if (typeof serverArchivedCount === "number" && serverArchivedCount >= 0) {
+      return serverArchivedCount;
+    }
+    if (typeof currentTrajectories === "object" && currentTrajectories) {
+      let count = 0;
+      for (const info of Object.values(currentTrajectories)) {
+        if (info && !info.isSideQuestion && !(typeof isSubagentSummary === "function" && isSubagentSummary(info)) && info.annotations?.archived) {
+          count += 1;
+        }
+      }
+      return count;
+    }
+    return 0;
+  };
+
+  function openHomeQuickViewMenu(anchorEl) {
+    if (!anchorEl || typeof document === "undefined" || typeof document.createElement !== "function") return;
+    if (homeQuickViewMenuEl) {
+      closeHomeQuickViewMenu();
+      return;
+    }
+
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
+    const isFilterOn = Boolean(window.WorkbenchPrefs?.filterOverflow?.());
+    const isGrouped = typeof window.getGroupByWorkspace === "function" ? Boolean(window.getGroupByWorkspace()) : false;
+    const isBranchOn = Boolean(window.WorkbenchPrefs?.branchBadge?.());
+    const archivedCount = getArchivedCountForQuickMenu();
+
+    const menu = document.createElement("div");
+    menu.id = "home-quick-view-menu";
+    menu.className = "quota-quick-filter-menu";
+    menu.setAttribute("role", "menu");
+
+    const toggleItems = [
+      {
+        label: tr("列表分组"),
+        checked: isGrouped,
+        iconSvg: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>`,
+        onToggle: () => {
+          window.setGroupByWorkspace?.(!isGrouped);
+        },
+      },
+      {
+        label: tr("状态筛选"),
+        checked: isFilterOn,
+        iconSvg: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>`,
+        onToggle: () => {
+          window.WorkbenchPrefs?.setFilterOverflow?.(!isFilterOn);
+        },
+      },
+      {
+        label: tr("分支标签"),
+        checked: isBranchOn,
+        iconSvg: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="3" x2="6" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg>`,
+        onToggle: () => {
+          window.WorkbenchPrefs?.setBranchBadge?.(!isBranchOn);
+        },
+      },
+    ];
+
+    const checkSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+
+    for (const item of toggleItems) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `quota-qf-item${item.checked ? " active" : ""}`;
+      btn.setAttribute("role", "menuitemcheckbox");
+      btn.setAttribute("aria-checked", item.checked ? "true" : "false");
+
+      const leading = document.createElement("span");
+      leading.className = "quota-qf-icon";
+      leading.innerHTML = item.checked ? checkSvg : item.iconSvg;
+
+      const label = document.createElement("span");
+      label.className = "quota-qf-label";
+      label.textContent = item.label;
+
+      btn.appendChild(leading);
+      btn.appendChild(label);
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        closeHomeQuickViewMenu();
+        item.onToggle();
+        syncHomeQuickViewButtonState();
+      });
+      menu.appendChild(btn);
+    }
+
+    const divider = document.createElement("div");
+    divider.className = "quota-qf-divider";
+    divider.setAttribute("role", "separator");
+    menu.appendChild(divider);
+
+    const archivedBtn = document.createElement("button");
+    archivedBtn.type = "button";
+    archivedBtn.className = "quota-qf-item";
+    archivedBtn.setAttribute("role", "menuitem");
+
+    const archIcon = document.createElement("span");
+    archIcon.className = "quota-qf-icon";
+    archIcon.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="21 8 21 21 3 21 3 8"></polyline><rect x="1" y="3" width="22" height="5"></rect><line x1="10" y1="12" x2="14" y2="12"></line></svg>`;
+
+    const archLabel = document.createElement("span");
+    archLabel.className = "quota-qf-label";
+    archLabel.textContent = archivedCount > 0 ? `${tr("已归档")} (${archivedCount})` : tr("已归档");
+
+    archivedBtn.appendChild(archIcon);
+    archivedBtn.appendChild(archLabel);
+    archivedBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      closeHomeQuickViewMenu();
+      if (typeof openArchivedConversationsModal === "function") {
+        openArchivedConversationsModal();
+      }
+    });
+    menu.appendChild(archivedBtn);
+
+    document.body.appendChild(menu);
+    homeQuickViewMenuEl = menu;
+    syncHomeQuickViewButtonState();
+
+    const rect = anchorEl.getBoundingClientRect();
+    const menuW = Math.max(menu.offsetWidth || 210, 210);
+    const menuH = menu.offsetHeight || 184;
+    const vw = window.innerWidth || 390;
+    const vh = window.innerHeight || 844;
+    const isRtl = document.documentElement?.dir === "rtl";
+    const preferredLeft = isRtl ? rect.left : rect.right - menuW;
+    const left = Math.max(12, Math.min(preferredLeft, vw - menuW - 12));
+    const top = rect.top - menuH - 8 >= 12 ? rect.top - menuH - 8 : Math.max(12, Math.min(vh - menuH - 12, rect.bottom + 8));
+    menu.style.left = `${Math.round(left)}px`;
+    menu.style.top = `${Math.round(top)}px`;
+
+    const onOutsidePointer = (e) => {
+      if (!menu.contains(e.target) && !anchorEl.contains(e.target)) {
+        closeHomeQuickViewMenu();
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        closeHomeQuickViewMenu();
+      }
+    };
+    const scrollWrap = document.getElementById("conversations-scroll-wrap");
+    const onScroll = () => closeHomeQuickViewMenu();
+
+    let disposed = false;
+    const attachTimer = setTimeout(() => {
+      if (disposed) return;
+      document.addEventListener("pointerdown", onOutsidePointer, true);
+      document.addEventListener("keydown", onKeyDown, true);
+      scrollWrap?.addEventListener("scroll", onScroll, { passive: true });
+      window.addEventListener("resize", onScroll, { passive: true });
+    }, 0);
+
+    homeQuickViewMenuCleanup = () => {
+      disposed = true;
+      clearTimeout(attachTimer);
+      document.removeEventListener("pointerdown", onOutsidePointer, true);
+      document.removeEventListener("keydown", onKeyDown, true);
+      scrollWrap?.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+    };
+  }
+  window.openHomeQuickViewMenu = openHomeQuickViewMenu;
+
+  if (homeQuickMenuBtn) {
+    syncHomeQuickViewButtonState();
+    homeQuickMenuBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      openHomeQuickViewMenu(homeQuickMenuBtn);
+    });
+  }
+
   // Chat Input Auto-grow, Keyboard Dismissal Recovery & Dynamic Queue / Stop Controls
   const chatInput = document.getElementById("chat-input");
   const messagesStream = document.getElementById("messages-stream");

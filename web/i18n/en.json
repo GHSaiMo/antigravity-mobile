@@ -3160,7 +3160,7 @@
     "分支标签": "Branch Badge",
     "在首页会话卡片上显示当前所属分支（如 main）": "Show the current Git branch badge (e.g. main) on home conversation cards",
     "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Adjust appearance, font size, and language, and customize Home View, Chat View, and Input & Interaction separately.",
-    "在首页长按或右键配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Long-press or right-click the quota bar on Home to quickly toggle List Grouping, Status Filter, and Branch Badge.",
+    "在首页点击搜索框右侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。": "Tap the button beside the search bar on Home to quickly toggle List Grouping, Status Filter, Branch Badge, or view Archived.",
     "公网中继 24 小时流量已达上限": "Public relay 24-hour traffic limit reached",
     "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Data transferred via the free public relay over the last 24 hours for this tunnel or exit IP has reached the anti-abuse cap. Traffic is temporarily limited to protect relay nodes.",
     "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Connect phone and computer to the same Wi-Fi LAN for direct access with zero public relay usage",
@@ -3574,7 +3574,8 @@
     "已连上电脑端 mgy 网关，但本次请求参数未通过网关本地校验（非 Antigravity 上游拒绝）。": "Connected to your mgy gateway, but the request parameters failed local gateway validation (not rejected by upstream Antigravity).",
     "该错误由电脑端 mgy 网关本地参数校验拦截，并非 Antigravity 服务端拒绝": "Blocked by local parameter validation in your mgy gateway, not rejected by Antigravity",
     "请检查当前操作的参数、名称或表单内容是否合法，或在电脑端运行 mgy update 升级网关后重试": "Check that the parameters, name, or form fields are valid, or run mgy update on your computer and try again",
-    "可展开下方技术详情查看网关返回的具体错误码与说明": "Expand Technical Details below to inspect the exact gateway error code and message"
+    "可展开下方技术详情查看网关返回的具体错误码与说明": "Expand Technical Details below to inspect the exact gateway error code and message",
+    "已归档": "Archived"
   },
   "rules": [
     [

@@ -198,7 +198,7 @@ internal fun HomeListSubpageContent(prefs: PreferencesManager) {
 
         SettingsSection(
             title = "列表展示".loc,
-            footer = "在首页长按配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。".loc
+            footer = "在首页点击搜索框右侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。".loc
         ) {
             Column(
                 modifier = Modifier

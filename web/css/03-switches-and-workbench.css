@@ -1010,6 +1010,12 @@ html[data-theme="light"].mgy-floating-composer .ios-input-bar {
   overflow-wrap: break-word;
 }
 
+.quota-qf-divider {
+  height: 0.5px;
+  margin: 4px 8px;
+  background: color-mix(in srgb, var(--ios-secondary-label) 22%, transparent);
+}
+
 .quota-status-capsule {
   display: flex;
   align-items: center;

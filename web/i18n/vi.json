@@ -3160,7 +3160,7 @@
     "分支标签": "Nhãn nhánh",
     "在首页会话卡片上显示当前所属分支（如 main）": "Hiển thị nhãn nhánh Git hiện tại (vd: main) trên thẻ cuộc trò chuyện ở trang chủ",
     "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Điều chỉnh giao diện, cỡ chữ, ngôn ngữ và tùy biến riêng Giao diện trang chủ, Giao diện trò chuyện và Nhập liệu & Tương tác.",
-    "在首页长按或右键配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Nhấn giữ hoặc nhấp chuột phải vào thanh hạn mức trên Trang chủ để bật/tắt nhanh Nhóm danh sách, Lọc trạng thái và Nhãn nhánh.",
+    "在首页点击搜索框右侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。": "Chạm vào nút bên phải thanh tìm kiếm ở Trang chủ để bật/tắt nhanh Nhóm danh sách, Lọc trạng thái, Nhãn nhánh hoặc xem Đã lưu trữ.",
     "公网中继 24 小时流量已达上限": "Đã đạt giới hạn lưu lượng 24 giờ của relay công cộng",
     "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Dữ liệu truyền qua relay công cộng miễn phí trong 24 giờ qua của tunnel hoặc IP đầu ra này đã chạm ngưỡng chống lạm dụng. Hệ thống tạm giới hạn để bảo vệ nút mạng.",
     "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Kết nối điện thoại và máy tính vào cùng mạng Wi-Fi LAN để truy cập trực tiếp mà không tốn lưu lượng relay công cộng",
@@ -3574,7 +3574,8 @@
     "已连上电脑端 mgy 网关，但本次请求参数未通过网关本地校验（非 Antigravity 上游拒绝）。": "Đã kết nối với gateway mgy trên máy tính, nhưng tham số yêu cầu không vượt qua kiểm tra cục bộ của gateway (không phải do Antigravity từ chối).",
     "该错误由电脑端 mgy 网关本地参数校验拦截，并非 Antigravity 服务端拒绝": "Lỗi này do bộ kiểm tra tham số cục bộ của gateway mgy chặn lại, không phải do máy chủ Antigravity từ chối",
     "请检查当前操作的参数、名称或表单内容是否合法，或在电脑端运行 mgy update 升级网关后重试": "Kiểm tra xem tham số, tên hoặc nội dung biểu mẫu có hợp lệ không, hoặc chạy mgy update trên máy tính để cập nhật gateway rồi thử lại",
-    "可展开下方技术详情查看网关返回的具体错误码与说明": "Mở rộng Chi tiết kỹ thuật bên dưới để xem mã lỗi và thông báo cụ thể từ gateway"
+    "可展开下方技术详情查看网关返回的具体错误码与说明": "Mở rộng Chi tiết kỹ thuật bên dưới để xem mã lỗi và thông báo cụ thể từ gateway",
+    "已归档": "Đã lưu trữ"
   },
   "rules": [
     [

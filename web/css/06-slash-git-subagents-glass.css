@@ -1017,6 +1017,31 @@
   box-shadow: var(--glass-shadow), 0 0 0 2px color-mix(in srgb, var(--ios-blue) 45%, transparent), inset 0 1px 0 var(--glass-highlight);
 }
 
+.search-filter-circle-btn {
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: var(--glass-bg-strong);
+  backdrop-filter: var(--glass-filter);
+  -webkit-backdrop-filter: var(--glass-filter);
+  border: 0.5px solid var(--glass-border);
+  box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight);
+  color: var(--ios-label);
+}
+
+.search-filter-circle-btn:active {
+  transform: scale(0.95);
+}
+
+.search-filter-circle-btn.has-active {
+  color: #5e5ce6;
+  border-color: color-mix(in srgb, #5e5ce6 34%, var(--glass-border));
+}
+
+.search-filter-circle-btn[aria-expanded="true"] {
+  box-shadow: var(--glass-shadow), 0 0 0 2px color-mix(in srgb, #5e5ce6 36%, transparent), inset 0 1px 0 var(--glass-highlight);
+}
+
 /* 给悬浮搜索栏留出底部空间 */
 .conversations-list {
   padding-bottom: calc(96px + var(--safe-bottom));

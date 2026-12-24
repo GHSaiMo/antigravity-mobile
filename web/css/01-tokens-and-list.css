@@ -529,11 +529,16 @@ html[lang="ko"] {
 }
 
 .ios-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding: 4px 16px 12px 16px;
   background-color: var(--ios-bg);
 }
 
 .search-capsule {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   background-color: var(--ios-fill);
@@ -542,6 +547,27 @@ html[lang="ko"] {
   padding: 0 10px;
   gap: 6px;
   transition: background-color 0.2s ease;
+}
+
+.search-filter-circle-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: none;
+  background-color: var(--ios-fill);
+  color: var(--ios-secondary-label);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, transform 0.14s ease, box-shadow 0.18s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.search-filter-circle-btn.has-active {
+  color: #5e5ce6;
 }
 
 .search-capsule:focus-within {

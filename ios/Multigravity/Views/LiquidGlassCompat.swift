@@ -61,6 +61,39 @@ extension View {
         }
     }
 
+    /// Applies native Liquid Glass circle styling on iOS 26+ and a frosted material circle fallback on iOS 18.
+    @ViewBuilder
+    func mgyGlassCircle(tint: Color? = nil, interactive: Bool = true) -> some View {
+        if #available(iOS 26.0, *) {
+            if let tint {
+                self.glassEffect(
+                    interactive ? .regular.tint(tint).interactive() : .regular.tint(tint),
+                    in: .circle
+                )
+            } else {
+                self.glassEffect(
+                    interactive ? .regular.interactive() : .regular,
+                    in: .circle
+                )
+            }
+        } else {
+            self
+                .background {
+                    ZStack {
+                        Circle().fill(.regularMaterial)
+                        if let tint {
+                            Circle().fill(tint)
+                        }
+                    }
+                }
+                .overlay {
+                    Circle()
+                        .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                }
+                .shadow(color: Color.black.opacity(0.10), radius: 8, x: 0, y: 3)
+        }
+    }
+
     /// Applies `.glass` / `.glassProminent` button style on iOS 26+ and capsule `.bordered` / `.borderedProminent` on iOS 18.
     @ViewBuilder
     func mgyGlassButtonStyle(prominent: Bool = false) -> some View {

@@ -948,19 +948,7 @@ fun ConversationListScreen(
                                 viewModel.prefs.groupConversationsByWorkspace = nextGrouped
                             },
                             showHomeStatusFilterBar = showHomeStatusFilterBar,
-                            onToggleStatusFilterBar = {
-                                dismissHomeDiscoveryTooltips()
-                                swipedConversationId = null
-                                haptic.light()
-                                viewModel.prefs.showHomeStatusFilterBar = !showHomeStatusFilterBar
-                            },
                             showConversationBranchBadge = showConversationBranchBadge,
-                            onToggleBranchBadge = {
-                                dismissHomeDiscoveryTooltips()
-                                swipedConversationId = null
-                                haptic.light()
-                                viewModel.prefs.showConversationBranchBadge = !showConversationBranchBadge
-                            },
                             selectedStatusFilter = selectedStatusFilter,
                             statusFilterCounts = statusFilterCounts,
                             onSelectStatusFilter = { filter ->
@@ -1136,75 +1124,119 @@ fun ConversationListScreen(
             } else {
                 WindowInsets.navigationBars.union(WindowInsets.ime)
             }
-            Box(
+            Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .windowInsetsPadding(searchBarInsets)
-                    .padding(horizontal = if (isInSplitLayout) 14.dp else 24.dp, vertical = 14.dp)
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(colors.surface)
-                    .border(0.8.dp, colors.border, RoundedCornerShape(26.dp))
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(horizontal = if (isInSplitLayout) 14.dp else 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(colors.surface)
+                        .border(0.8.dp, colors.border, RoundedCornerShape(26.dp))
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.CenterStart
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Search,
-                        contentDescription = "搜索".loc,
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    BasicTextField(
-                        value = searchQuery,
-                        onValueChange = {
-                            swipedConversationId = null
-                            viewModel.onSearchQueryChanged(it)
-                        },
-                        singleLine = true,
-                        textStyle = TextStyle(
-                            color = colors.textPrimary,
-                            fontSize = 15.sp
-                        ),
-                        cursorBrush = SolidColor(colors.accentIndigo),
-                        decorationBox = { innerTextField ->
-                            if (searchQuery.isEmpty()) {
-                                val placeholderText = selectedWorkspaceFilter?.let {
-                                    "在「%s」中搜索...".loc(it.displayName)
-                                } ?: "搜索会话或工作区...".loc
-                                Text(
-                                    text = placeholderText,
-                                    color = colors.textSecondary,
-                                    fontSize = 15.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            innerTextField()
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .onFocusChanged { state ->
-                                isSearchFieldFocused = state.isFocused
-                            }
-                    )
-                    if (searchQuery.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "清除".loc,
-                            tint = colors.textMuted,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .clip(CircleShape)
-                                .combinedClickable(onClick = {
-                                    swipedConversationId = null
-                                    viewModel.onSearchQueryChanged("")
-                                })
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "搜索".loc,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(18.dp)
                         )
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = {
+                                swipedConversationId = null
+                                viewModel.onSearchQueryChanged(it)
+                            },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = colors.textPrimary,
+                                fontSize = 15.sp
+                            ),
+                            cursorBrush = SolidColor(colors.accentIndigo),
+                            decorationBox = { innerTextField ->
+                                if (searchQuery.isEmpty()) {
+                                    val placeholderText = selectedWorkspaceFilter?.let {
+                                        "在「%s」中搜索...".loc(it.displayName)
+                                    } ?: "搜索会话或工作区...".loc
+                                    Text(
+                                        text = placeholderText,
+                                        color = colors.textSecondary,
+                                        fontSize = 15.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                innerTextField()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .onFocusChanged { state ->
+                                    isSearchFieldFocused = state.isFocused
+                                }
+                        )
+                        if (searchQuery.isNotEmpty()) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "清除".loc,
+                                tint = colors.textMuted,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .combinedClickable(onClick = {
+                                        swipedConversationId = null
+                                        viewModel.onSearchQueryChanged("")
+                                    })
+                            )
+                        }
                     }
                 }
+
+                HomeQuickViewMenuButton(
+                    groupConversationsByWorkspace = groupConversationsByWorkspace,
+                    showHomeStatusFilterBar = showHomeStatusFilterBar,
+                    showConversationBranchBadge = showConversationBranchBadge,
+                    archivedCount = archivedCount,
+                    onToggleGrouping = {
+                        dismissHomeDiscoveryTooltips()
+                        swipedConversationId = null
+                        haptic.light()
+                        val nextGrouped = !groupConversationsByWorkspace
+                        if (nextGrouped && selectedWorkspaceFilter != null && selectedWorkspaceFilter != WorkspaceFilter.Archived) {
+                            viewModel.clearWorkspaceFilter()
+                        }
+                        viewModel.prefs.groupConversationsByWorkspace = nextGrouped
+                    },
+                    onToggleStatusFilterBar = {
+                        dismissHomeDiscoveryTooltips()
+                        swipedConversationId = null
+                        haptic.light()
+                        viewModel.prefs.showHomeStatusFilterBar = !showHomeStatusFilterBar
+                    },
+                    onToggleBranchBadge = {
+                        dismissHomeDiscoveryTooltips()
+                        swipedConversationId = null
+                        haptic.light()
+                        viewModel.prefs.showConversationBranchBadge = !showConversationBranchBadge
+                    },
+                    onOpenArchived = {
+                        dismissHomeDiscoveryTooltips()
+                        swipedConversationId = null
+                        haptic.light()
+                        showArchivedModal = true
+                    }
+                )
             }
         }
 

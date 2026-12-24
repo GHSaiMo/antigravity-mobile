@@ -480,41 +480,72 @@ internal fun ConversationListQuotaHeaderSlot(
     selectedQuotaBucketFlow: kotlinx.coroutines.flow.StateFlow<com.antigravity.mobile.data.model.QuotaBucketKind>,
     showWeeklyPaceCursorFlow: kotlinx.coroutines.flow.StateFlow<Boolean>,
     linkSnapshot: com.antigravity.mobile.data.service.LinkSnapshot?,
-    showHomeStatusFilterBar: Boolean,
-    groupConversationsByWorkspace: Boolean,
-    showConversationBranchBadge: Boolean,
-    onQuotaTap: () -> Unit,
-    onToggleStatusFilterBar: () -> Unit,
-    onToggleGrouping: () -> Unit,
-    onToggleBranchBadge: () -> Unit
+    onQuotaTap: () -> Unit
 ) {
     val quotaData by quotaDataFlow.collectAsStateWithLifecycle()
     val selectedQuotaBucket by selectedQuotaBucketFlow.collectAsStateWithLifecycle()
     val showWeeklyPaceCursor by showWeeklyPaceCursorFlow.collectAsStateWithLifecycle()
     val acc = quotaData?.currentAccount ?: return
     if (acc.resolvedQuotaDisplay(selectedQuotaBucket) == null) return
+
+    QuotaStatusBar(
+        account = acc,
+        onTap = onQuotaTap,
+        selectedBucket = selectedQuotaBucket,
+        showPaceCursor = showWeeklyPaceCursor,
+        linkSnapshot = linkSnapshot,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp)
+    )
+}
+
+@Composable
+internal fun HomeQuickViewMenuButton(
+    groupConversationsByWorkspace: Boolean,
+    showHomeStatusFilterBar: Boolean,
+    showConversationBranchBadge: Boolean,
+    archivedCount: Int,
+    onToggleGrouping: () -> Unit,
+    onToggleStatusFilterBar: () -> Unit,
+    onToggleBranchBadge: () -> Unit,
+    onOpenArchived: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
-    var quickFilterMenuExpanded by remember { mutableStateOf(false) }
+    var menuExpanded by remember { mutableStateOf(false) }
+    val hasActiveOption = groupConversationsByWorkspace || showHomeStatusFilterBar || showConversationBranchBadge
+    val archivedLabel = if (archivedCount > 0) "${"已归档".loc} ($archivedCount)" else "已归档".loc
 
-    Box(modifier = Modifier.fillMaxWidth()) {
-        QuotaStatusBar(
-            account = acc,
-            onTap = onQuotaTap,
-            onLongPress = {
-                haptic.medium()
-                quickFilterMenuExpanded = true
-            },
-            selectedBucket = selectedQuotaBucket,
-            showPaceCursor = showWeeklyPaceCursor,
-            linkSnapshot = linkSnapshot,
+    Box(modifier = modifier) {
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 6.dp)
-        )
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(colors.surface)
+                .border(
+                    width = 0.8.dp,
+                    color = if (hasActiveOption) colors.accentIndigo.copy(alpha = 0.35f) else colors.border,
+                    shape = CircleShape
+                )
+                .clickable {
+                    haptic.light()
+                    menuExpanded = true
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.FilterList,
+                contentDescription = "列表展示".loc,
+                tint = if (hasActiveOption) colors.accentIndigo else colors.textSecondary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
         DropdownMenu(
-            expanded = quickFilterMenuExpanded,
-            onDismissRequest = { quickFilterMenuExpanded = false },
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
             containerColor = colors.surface,
             shape = RoundedCornerShape(12.dp)
         ) {
@@ -536,7 +567,7 @@ internal fun ConversationListQuotaHeaderSlot(
                     )
                 },
                 onClick = {
-                    quickFilterMenuExpanded = false
+                    menuExpanded = false
                     onToggleGrouping()
                 }
             )
@@ -558,7 +589,7 @@ internal fun ConversationListQuotaHeaderSlot(
                     )
                 },
                 onClick = {
-                    quickFilterMenuExpanded = false
+                    menuExpanded = false
                     onToggleStatusFilterBar()
                 }
             )
@@ -580,8 +611,35 @@ internal fun ConversationListQuotaHeaderSlot(
                     )
                 },
                 onClick = {
-                    quickFilterMenuExpanded = false
+                    menuExpanded = false
                     onToggleBranchBadge()
+                }
+            )
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = colors.border,
+                modifier = Modifier.padding(vertical = 2.dp)
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = archivedLabel,
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 14.sp
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Inventory2,
+                        contentDescription = null,
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                },
+                onClick = {
+                    menuExpanded = false
+                    onOpenArchived()
                 }
             )
         }

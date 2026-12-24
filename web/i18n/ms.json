@@ -3160,7 +3160,7 @@
     "分支标签": "Lencana Cawangan",
     "在首页会话卡片上显示当前所属分支（如 main）": "Paparkan lencana cawangan Git semasa (cth. main) pada kad perbualan utama",
     "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Laraskan penampilan, saiz fon dan bahasa, serta sesuaikan Paparan Utama, Paparan Sembang dan Input & Interaksi secara berasingan.",
-    "在首页长按或右键配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Tekan lama atau klik kanan bar kuota di Laman Utama untuk menogol Pengumpulan Senarai, Penapis Status dan Lencana Cawangan dengan pantas.",
+    "在首页点击搜索框右侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。": "Ketik butang di sebelah kanan bar carian pada Utama untuk menogol Pengumpulan Senarai, Penapis Status, Lencana Cawangan atau melihat Diarkibkan dengan pantas.",
     "公网中继 24 小时流量已达上限": "Had trafik 24 jam Relay awam dicapai",
     "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Data yang dipindahkan melalui Relay awam percuma sepanjang 24 jam terakhir bagi terowong atau IP keluar ini telah mencapai had anti-penyalahgunaan. Trafik dihadkan sementara bagi melindungi nod Relay.",
     "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Sambungkan telefon dan komputer ke LAN Wi-Fi yang sama untuk akses terus tanpa menggunakan trafik Relay awam",
@@ -3574,7 +3574,8 @@
     "已连上电脑端 mgy 网关，但本次请求参数未通过网关本地校验（非 Antigravity 上游拒绝）。": "Disambungkan ke gateway mgy pada komputer, tetapi parameter permintaan gagal pengesahan tempatan gateway (bukan ditolak oleh Antigravity).",
     "该错误由电脑端 mgy 网关本地参数校验拦截，并非 Antigravity 服务端拒绝": "Ralat ini berpunca daripada pengesahan parameter tempatan pada gateway mgy, bukan penolakan daripada pelayan Antigravity",
     "请检查当前操作的参数、名称或表单内容是否合法，或在电脑端运行 mgy update 升级网关后重试": "Semak sama ada parameter, nama atau medan borang adalah sah, atau jalankan mgy update pada komputer dan cuba lagi",
-    "可展开下方技术详情查看网关返回的具体错误码与说明": "Kembangkan Butiran Teknikal di bawah untuk melihat kod ralat dan mesej tepat yang dikembalikan oleh gateway"
+    "可展开下方技术详情查看网关返回的具体错误码与说明": "Kembangkan Butiran Teknikal di bawah untuk melihat kod ralat dan mesej tepat yang dikembalikan oleh gateway",
+    "已归档": "Diarkibkan"
   },
   "rules": [
     [

@@ -182,9 +182,7 @@ internal fun ConversationListContent(
     groupConversationsByWorkspace: Boolean = false,
     onToggleGrouping: () -> Unit = {},
     showHomeStatusFilterBar: Boolean = false,
-    onToggleStatusFilterBar: () -> Unit = {},
     showConversationBranchBadge: Boolean = false,
-    onToggleBranchBadge: () -> Unit = {},
     selectedStatusFilter: StatusQuickFilter = StatusQuickFilter.ALL,
     statusFilterCounts: StatusFilterCounts = StatusFilterCounts(),
     onSelectStatusFilter: (StatusQuickFilter) -> Unit = {},
@@ -476,13 +474,7 @@ internal fun ConversationListContent(
                     selectedQuotaBucketFlow = selectedQuotaBucketFlow,
                     showWeeklyPaceCursorFlow = showWeeklyPaceCursorFlow,
                     linkSnapshot = linkSnapshot,
-                    showHomeStatusFilterBar = showHomeStatusFilterBar,
-                    groupConversationsByWorkspace = groupConversationsByWorkspace,
-                    showConversationBranchBadge = showConversationBranchBadge,
-                    onQuotaTap = onQuotaTap,
-                    onToggleStatusFilterBar = onToggleStatusFilterBar,
-                    onToggleGrouping = onToggleGrouping,
-                    onToggleBranchBadge = onToggleBranchBadge
+                    onQuotaTap = onQuotaTap
                 )
             }
         }

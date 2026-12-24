@@ -133,6 +133,7 @@
     if (wbBranchBadgeCheckbox) wbBranchBadgeCheckbox.checked = bb;
     if (wbFloatingComposerCheckbox) wbFloatingComposerCheckbox.checked = fl;
     window.WorkbenchPrefs.applyDOM();
+    window.syncHomeQuickViewButtonState?.();
   };
 
   const applyWorkbenchLiveEffects = () => {

@@ -430,10 +430,6 @@ extension ConversationListView {
                         showAccountQuota = true
                     }
                     .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .contextMenu {
-                        quotaBarQuickFilterContextMenu()
-                    }
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
@@ -1059,8 +1055,42 @@ extension ConversationListView {
         }
     }
 
+    var hasActiveHomeQuickViewOption: Bool {
+        settings.conversationGroupBy != .none
+            || settings.showHomeStatusFilterBar
+            || settings.showConversationBranchBadge
+    }
+
+    var homeQuickViewMenuToolbarButton: some View {
+        Menu {
+            homeQuickViewMenuContent()
+        } label: {
+            Image(systemName: "line.3.horizontal.decrease")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(hasActiveHomeQuickViewOption ? Color.indigo : Color.primary)
+        }
+        .accessibilityLabel(String(localized: "列表展示"))
+        .accessibilityIdentifier("mgy.homeQuickViewMenuButton")
+    }
+
+    var homeQuickViewMenuSplitCircleButton: some View {
+        Menu {
+            homeQuickViewMenuContent()
+        } label: {
+            Image(systemName: "line.3.horizontal.decrease")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(hasActiveHomeQuickViewOption ? Color.indigo : Color.primary)
+                .frame(width: 48, height: 48)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .mgyGlassCircle()
+        .accessibilityLabel(String(localized: "列表展示"))
+        .accessibilityIdentifier("mgy.homeQuickViewMenuButton")
+    }
+
     @ViewBuilder
-    func quotaBarQuickFilterContextMenu() -> some View {
+    func homeQuickViewMenuContent() -> some View {
         let currentGroupBy = settings.conversationGroupBy
         let isGrouped = currentGroupBy != .none
         let preferredGroupBy = isGrouped ? currentGroupBy : settings.lastActiveConversationGroupBy
@@ -1068,6 +1098,7 @@ extension ConversationListView {
         Toggle(isOn: Binding(
             get: { settings.conversationGroupBy != .none },
             set: { newValue in
+                dismissHomeDiscoveryTooltips()
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 conversationDragState.reset()
                 if newValue, let active = viewModel.selectedWorkspaceFilter, !active.isArchived {
@@ -1087,6 +1118,7 @@ extension ConversationListView {
         Toggle(isOn: Binding(
             get: { settings.showHomeStatusFilterBar },
             set: { newValue in
+                dismissHomeDiscoveryTooltips()
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
                     settings.showHomeStatusFilterBar = newValue
@@ -1102,6 +1134,7 @@ extension ConversationListView {
         Toggle(isOn: Binding(
             get: { settings.showConversationBranchBadge },
             set: { newValue in
+                dismissHomeDiscoveryTooltips()
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
                     settings.showConversationBranchBadge = newValue
@@ -1112,6 +1145,20 @@ extension ConversationListView {
                 String(localized: "分支标签"),
                 systemImage: "arrow.triangle.branch"
             )
+        }
+
+        Divider()
+
+        Button {
+            dismissHomeDiscoveryTooltips()
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            showArchivedModalSheet = true
+        } label: {
+            let archivedCount = viewModel.archivedCount
+            let archivedTitle = archivedCount > 0
+                ? "\(String(localized: "已归档")) (\(archivedCount))"
+                : String(localized: "已归档")
+            Label(archivedTitle, systemImage: "archivebox")
         }
     }
 

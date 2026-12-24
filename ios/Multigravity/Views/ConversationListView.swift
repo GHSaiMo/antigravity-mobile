@@ -612,7 +612,9 @@ public struct ConversationListView: View {
                 isSearchFocused: $isSplitSearchFocused,
                 isSearchPresented: $isCompactSearchPresented,
                 onBottomCapsuleAppear: handleSplitSearchFieldAppeared
-            ))
+            ) {
+                homeQuickViewMenuSplitCircleButton
+            })
             .onChange(of: viewModel.searchQuery) { _, newQuery in
                 // Defer side effects onto the next VSync so `.searchable` Liquid Glass `glassEffect()`
                 // never updates twice within a single SwiftUI frame during rapid typing or clear.
@@ -655,6 +657,19 @@ public struct ConversationListView: View {
                 // (which causes UIKit to reinstate its inline "Multigravity" label at alpha 1.0).
                 ToolbarItem(placement: .principal) {
                     collapsedNavigationTitleView
+                }
+                if #available(iOS 26.0, *) {
+                    if !usesSplitLayout {
+                        DefaultToolbarItem(kind: .search, placement: .bottomBar)
+                        ToolbarSpacer(.fixed, placement: .bottomBar)
+                        ToolbarItem(placement: .bottomBar) {
+                            homeQuickViewMenuToolbarButton
+                        }
+                    }
+                } else if !usesSplitLayout {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        homeQuickViewMenuToolbarButton
+                    }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     ToolbarNewChatControl(
