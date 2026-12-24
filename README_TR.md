@@ -9,6 +9,7 @@
 
 > **Google Antigravity AI Agent için Uçtan Uca Mobil ve Uzak Yardımcı Uygulama.**  
 > iPhone, iPhone Duo, iPad, Android veya mobil tarayıcınızdan her zaman, her yerde gerçek zamanlı sohbetler, karar onayları, çoklu ajan (multi-agent) iş akışları, bağlam doluluk göstergeleri ve kota takibi.  
+> ✨ **Öne Çıkanlar**: Yerel **iOS ve Android 5 saatlik / haftalık kota widget'ları**, **Dynamic Island ve kilit ekranından tek dokunuşla onay**, **bağımsız Apple Watch uygulaması (`v1.3.9`)** ve **mobilden canlı localhost önizleme ile öğe seçici** — 20 dilde %100 ücretsiz ve MIT açık kaynak.  
 > 🔒 **Resmi Yerel ConnectRPC Köprüsü · Sıfır Kimlik Bilgisi Çıkarımı**: Yerel Go gateway'i, kendi makinenizde çalışan resmi Antigravity çalışma zamanıyla doğrudan yerel **ConnectRPC** üzerinden haberleşir — **Google OAuth token'larını asla çıkarmaz, API proxy'si olarak çalışmaz ve hesap havuzu (account pooling) yapmaz**. Relay hatları `mgy-e2ee-v1` sıfır bilgi (zero-knowledge) E2EE şifrelemesini zorunlu kılar; isteğe bağlı yedek hesap kota kontrolleri ise arka plan yoklaması olmadan yalnızca talep üzerine tembel yükleme (lazy-load) ile çalışır.  
 > 
 > *Deponun adı `antigravity-mobile`, resmi ürün markası **Multigravity**, genel CLI aracı ise **`mgy`**'dir.*

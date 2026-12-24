@@ -9,6 +9,7 @@
 
 > **Der Full-Stack-Mobil- & Remote-Begleiter für den Google Antigravity AI Agent.**  
 > Echtzeit-Chats, Entscheidungsfreigaben, Multi-Agent-Workflows, Kontext-Auslastung und Kontingent-Monitoring auf deinem iPhone, iPhone Duo, iPad, Android-Gerät oder im mobilen Browser — jederzeit und überall.  
+> ✨ **Highlights**: Native **iOS- & Android-Widgets für 5h- & Wochenkontingente**, **Ein-Tipp-Freigaben über Dynamic Island & Sperrbildschirm**, **eigenständige Apple Watch-App (`v1.3.9`)** sowie **mobile Live-Vorschau für localhost inkl. Element-Picker** — 100 % kostenlos & MIT-Open-Source in 20 Sprachen.  
 > 🔒 **Offizielle lokale ConnectRPC-Brücke · Keine Extraktion von Zugangsdaten**: Das lokale Go-Gateway kommuniziert direkt per lokalem **ConnectRPC** mit der offiziellen Antigravity-Runtime auf deinem eigenen Rechner — **extrahiert niemals Google-OAuth-Tokens, agiert niemals als API-Proxy und betreibt kein Account-Pooling**. Relay-Verbindungen erzwingen Zero-Knowledge-E2EE (`mgy-e2ee-v1`), und optionale Kontingent-Abfragen für Zweitkonten erfolgen rein bei Bedarf per Lazy-Load ohne Hintergrund-Polling.  
 > 
 > *Das Repository heißt `antigravity-mobile`, die offizielle Produktmarke ist **Multigravity**, und das globale CLI-Tool heißt **`mgy`**.*

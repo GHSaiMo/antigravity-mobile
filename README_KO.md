@@ -9,6 +9,7 @@
 
 > **Google Antigravity AI Agent를 위한 풀스택 모바일 및 원격 컴패니언.**  
 > 언제 어디서나 iPhone, iPhone Duo, iPad, Android 또는 모바일 브라우저에서 실시간 대화, 명령 승인, 멀티 에이전트 워크플로 제어, 컨텍스트 수위 및 할당량 모니터링을 수행하세요.  
+> ✨ **핵심 특징**: 네이티브 **iOS·Android 5시간/주간 할당량 위젯**, **Dynamic Island 및 잠금화면 원탭 승인**, **독립 Apple Watch 앱(`v1.3.9`)**, 그리고 **모바일 localhost 실시간 미리보기 및 요소 피커** 지원 — 20개 언어·100% 무료 MIT 오픈소스.  
 > 🔒 **공식 로컬 ConnectRPC 브리지 · 자격 증명 탈취 제로**: 로컬 Go 게이트웨이가 내 컴퓨터에서 실행 중인 정품 Antigravity 런타임과 로컬 **ConnectRPC**로 직접 통신합니다 — **Google OAuth 토큰을 절대 추출하지 않으며 API 프록시나 자동 계정 풀링(account pooling) 도구로 동작하지 않습니다**. 원격 릴레이 구간은 영지식 E2EE(`mgy-e2ee-v1`)를 강제하며, 선택형 예비 계정 할당량 조회는 백그라운드 폴링 없이 요청 시에만 지연 로드(lazy-load)됩니다.  
 > 
 > *저장소 이름은 `antigravity-mobile`, 공식 제품 브랜드는 **Multigravity**, 글로벌 CLI 도구는 **`mgy`**입니다.*

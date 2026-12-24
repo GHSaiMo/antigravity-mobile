@@ -9,6 +9,7 @@
 
 > **Google Antigravity AI Agent 的全端行動與遠端伴侶。**  
 > 隨時隨地，在 iPhone、iPhone Duo、iPad、Android 或手機瀏覽器上即時對話、審批決策、排程多代理工作流，並掌握上下文水位與額度消耗。  
+> ✨ **核心亮點**：原生 **iOS / Android 5 小時與每週額度桌面小工具**、**動態島與鎖定畫面一鍵審批**、**獨立 Apple Watch 伴侶（`v1.3.9`）**，以及**手機端 localhost 前端即時預覽與網頁元素選取** —— MIT 開源免費、20 語原生介面。  
 > 🔒 **本機官方直連 · 零憑證擷取**：本機 Go 閘道透過官方本機 **ConnectRPC** 協定直連你電腦上執行的正版 Antigravity，**絕不擷取 Google OAuth 憑證、非第三方 API 轉發、不做帳號池輪詢**；遠端鏈路強制 `mgy-e2ee-v1` 零知識端對端加密，選用多帳號備用額度僅按需懶載入、不背景輪詢。  
 > 
 > *程式碼倉庫維持為 `antigravity-mobile`，產品對外正式品牌命名為 **Multigravity**，全域命令列工具為 **`mgy`**。*
