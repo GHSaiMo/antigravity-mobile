@@ -411,6 +411,11 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 					cancelRefresh()
 					if rErr == nil && freshRes != nil && freshRes.EffectiveMode() == tunnel.ModeRelayV1 {
 						cfRes = freshRes
+						if len(freshRes.RelayNodes) > 0 {
+							_ = tunnel.UpdateCachedRelayPool(nil, freshRes.RelayNodes, nil)
+						} else {
+							_ = tunnel.UpdateCachedRelayPool(nil, nil, freshRes)
+						}
 					}
 				} else if cfRes.EffectiveMode() == tunnel.ModeCloudflare && cfgCopy.Token == "" && cfgCopy.WorkerURL != "" {
 					// All active mobile devices are already E2EE-ready, but local cf_tunnel.json still caches a legacy CF tunnel:
@@ -425,6 +430,7 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 						cancelRefresh()
 						if rErr == nil && freshRes != nil && freshRes.EffectiveMode() == tunnel.ModeRelayV1 {
 							_ = tunnel.InvalidateTunnelCache()
+							_ = tunnel.UpdateCachedRelayPool(nil, freshRes.RelayNodes, freshRes)
 							cfRes = freshRes
 							break
 						}

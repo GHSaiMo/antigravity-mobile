@@ -1042,28 +1042,71 @@ func UpdateCachedRelayPool(active *relay.NodeConfig, nodes []relay.NodeConfig, b
 		res.RelayNodes = append([]relay.NodeConfig(nil), nodes...)
 	}
 
+	applyNodeToTopLevel := func(n relay.NodeConfig) {
+		u := strings.TrimSpace(n.URL)
+		tok := strings.TrimSpace(n.Token)
+		ep := strings.TrimSpace(n.Endpoint)
+		if u == "" || tok == "" || ep == "" {
+			return
+		}
+		res.Success = true
+		res.Mode = ModeRelayV1
+		res.URL = u
+		res.Token = tok
+		res.RelayEndpoint = ep
+		sub := strings.TrimSpace(n.Subdomain)
+		if sub == "" {
+			if parsed, err := url.Parse(u); err == nil {
+				sub = strings.TrimSpace(parsed.Hostname())
+			}
+		}
+		res.Subdomain = sub
+		if reg := strings.TrimSpace(n.Region); reg != "" {
+			res.Region = reg
+		}
+	}
+
 	if active != nil {
-		u := strings.TrimSpace(active.URL)
-		tok := strings.TrimSpace(active.Token)
-		ep := strings.TrimSpace(active.Endpoint)
-		if u != "" && tok != "" && ep != "" {
-			res.Success = true
-			res.Mode = ModeRelayV1
-			res.URL = u
-			res.Token = tok
-			res.RelayEndpoint = ep
-			sub := strings.TrimSpace(active.Subdomain)
-			if sub == "" {
-				if parsed, err := url.Parse(u); err == nil {
-					sub = strings.TrimSpace(parsed.Hostname())
+		applyNodeToTopLevel(*active)
+		if len(res.RelayNodes) == 0 && strings.TrimSpace(res.URL) != "" && strings.TrimSpace(res.Token) != "" {
+			res.RelayNodes = []relay.NodeConfig{*active}
+		}
+	} else if len(nodes) > 0 {
+		// Reconcile top-level cached credentials against the refreshed pool:
+		// keep the previously active node when still present (refreshing rotated tokens in place),
+		// or fall back to the first healthy primary node when the cached node was retired.
+		curURL := strings.TrimSpace(res.URL)
+		curEP := strings.TrimSpace(res.RelayEndpoint)
+		matched := false
+		for _, n := range nodes {
+			if strings.TrimSpace(n.URL) == "" || strings.TrimSpace(n.Token) == "" || strings.TrimSpace(n.Endpoint) == "" {
+				continue
+			}
+			urlMatch := curURL != "" && strings.EqualFold(strings.TrimSpace(n.URL), curURL)
+			epMatch := curEP == "" || strings.EqualFold(strings.TrimSpace(n.Endpoint), curEP)
+			if urlMatch && epMatch {
+				applyNodeToTopLevel(n)
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			var fallback *relay.NodeConfig
+			for i := range nodes {
+				n := nodes[i]
+				if strings.TrimSpace(n.URL) == "" || strings.TrimSpace(n.Token) == "" || strings.TrimSpace(n.Endpoint) == "" {
+					continue
+				}
+				if fallback == nil {
+					fallback = &nodes[i]
+				}
+				if n.Priority < 900 {
+					fallback = &nodes[i]
+					break
 				}
 			}
-			res.Subdomain = sub
-			if reg := strings.TrimSpace(active.Region); reg != "" {
-				res.Region = reg
-			}
-			if len(res.RelayNodes) == 0 {
-				res.RelayNodes = []relay.NodeConfig{*active}
+			if fallback != nil {
+				applyNodeToTopLevel(*fallback)
 			}
 		}
 	}

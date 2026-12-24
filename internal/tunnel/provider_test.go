@@ -231,6 +231,37 @@ func TestUpdateCachedRelayPool_PersistsActiveNodeAndGuardsCloudflareCache(t *tes
 	if loaded == nil || loaded.URL != nodeC.URL || loaded.Subdomain != nodeC.Subdomain || len(loaded.RelayNodes) != 3 {
 		t.Fatalf("expected active nodeC promoted with 3 nodes retained, got url=%q sub=%q count=%d", loaded.URL, loaded.Subdomain, len(loaded.RelayNodes))
 	}
+
+	// 5. Pool refresh with rotated token on the still-active nodeC updates top-level Token in place.
+	nodeCRotated := nodeC
+	nodeCRotated.Token = "mgyr1.tw2.rotated"
+	if err := UpdateCachedRelayPool(nil, []relay.NodeConfig{nodeA, nodeB, nodeCRotated}, nil); err != nil {
+		t.Fatalf("UpdateCachedRelayPool(token rotation): %v", err)
+	}
+	loaded = LoadCachedTunnelResult()
+	if loaded == nil || loaded.URL != nodeC.URL || loaded.Token != "mgyr1.tw2.rotated" {
+		t.Fatalf("expected rotated token synced to top-level cache while preserving nodeC, got url=%q tok=%q", loaded.URL, loaded.Token)
+	}
+
+	// 6. Pool refresh when previously cached active nodeC is retired replaces stale top-level credentials
+	// with the first healthy primary node (skipping fallback Priority >= 900 when a primary exists).
+	fallbackNode := relay.NodeConfig{
+		ID:        "sg4-cf",
+		Region:    "global",
+		Priority:  999,
+		Endpoint:  "wss://relay.multigravity.app/_mgy_tunnel",
+		HealthURL: "https://relay.multigravity.app/healthz",
+		Subdomain: "r-abcd1234.jiuge.space",
+		URL:       "https://r-abcd1234.jiuge.space",
+		Token:     "mgyr1.sg4cf.sig",
+	}
+	if err := UpdateCachedRelayPool(nil, []relay.NodeConfig{fallbackNode, nodeB}, nil); err != nil {
+		t.Fatalf("UpdateCachedRelayPool(retired active): %v", err)
+	}
+	loaded = LoadCachedTunnelResult()
+	if loaded == nil || loaded.URL != nodeB.URL || loaded.Token != nodeB.Token || loaded.RelayEndpoint != nodeB.Endpoint || len(loaded.RelayNodes) != 2 {
+		t.Fatalf("expected retired nodeC replaced by primary nodeB, got url=%q ep=%q tok=%q count=%d", loaded.URL, loaded.RelayEndpoint, loaded.Token, len(loaded.RelayNodes))
+	}
 }
 
 func TestOfficialRelayPortalURL(t *testing.T) {
