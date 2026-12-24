@@ -962,7 +962,7 @@ func GetTokenHistory(forceRefresh bool) (*TokenHistoryResponse, error) {
 	var totalCostUSD, thisMonthCostUSD float64
 	var totalSteps int
 
-	sevenDaysAgo := now.AddDate(0, 0, -7).Format("2006-01-02")
+	sevenDaysStart := now.AddDate(0, 0, -6).Format("2006-01-02")
 	monthPrefix := now.Format("2006-01")
 	var todayTokens, last7dTokens, thisMonthTokens int64
 
@@ -1054,7 +1054,7 @@ func GetTokenHistory(forceRefresh bool) (*TokenHistoryResponse, error) {
 			if dateKey == todayKey {
 				todayTokens += dayRec.Total
 			}
-			if dateKey >= sevenDaysAgo {
+			if dateKey >= sevenDaysStart && dateKey <= todayKey {
 				last7dTokens += dayRec.Total
 			}
 			if strings.HasPrefix(dateKey, monthPrefix) {

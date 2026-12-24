@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestBugsCockpit_ArchiveConversationTokensNoConcurrentMapRace(t *testing.T) {
@@ -143,5 +144,87 @@ func TestBugsCockpit_BuildUpdatedLegacyAuthStatus_NullJSONNoPanic(t *testing.T) 
 	}
 	if parsed["userStatusProtoBinaryBase64"] == "" || parsed["userStatusProtoBinaryBase64"] == nil {
 		t.Errorf("expected userStatusProtoBinaryBase64 to be populated")
+	}
+}
+
+func TestBugsCockpit_TokenHistory_Last7dTokensExactSevenCalendarDays(t *testing.T) {
+	t.Setenv("MGY_DISABLE_PRICING_SYNC", "1")
+	t.Setenv("MGY_DISABLE_FX_SYNC", "1")
+
+	tempHome := t.TempDir()
+	cockpitDir := filepath.Join(tempHome, ".cockpit_tools")
+	if err := os.MkdirAll(cockpitDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", tempHome)
+	t.Setenv("USERPROFILE", tempHome)
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", cockpitDir)
+	t.Setenv("COCKPIT_DATA_DIR", "")
+
+	now := time.Now()
+	dayMinus7 := now.AddDate(0, 0, -7).Format("2006-01-02")
+	dayMinus6 := now.AddDate(0, 0, -6).Format("2006-01-02")
+	dayToday := now.Format("2006-01-02")
+	dayPlus1 := now.AddDate(0, 0, 1).Format("2006-01-02")
+
+	mkDay := func(dateKey string, tok int64) DailyTokenRecord {
+		return DailyTokenRecord{
+			Date:   dateKey,
+			Total:  tok,
+			Input:  tok,
+			Steps:  1,
+			Models: map[string]int64{"Gemini 4 Neon (High)": tok},
+			ModelDetails: map[string]*ModelTokenBreakdown{
+				"Gemini 4 Neon (High)": {
+					Model: "Gemini 4 Neon (High)",
+					Total: tok,
+					Input: tok,
+					Steps: 1,
+				},
+			},
+		}
+	}
+
+	ledgerPath := filepath.Join(cockpitDir, "token_history_ledger.json")
+	ledger := tokenHistoryLedger{
+		Version: currentTokenHistoryLedgerVersion,
+		Sessions: map[string]ledgerSession{
+			"desktop:conv-7d-window": {
+				Source:      "desktop",
+				Size:        128,
+				ModTimeNano: now.UnixNano(),
+				Days: map[string]DailyTokenRecord{
+					dayMinus7: mkDay(dayMinus7, 1000), // 8th day (outside 7d window)
+					dayMinus6: mkDay(dayMinus6, 2000), // 7th day (inclusive start)
+					dayToday:  mkDay(dayToday, 3000),  // today (inclusive end)
+					dayPlus1:  mkDay(dayPlus1, 4000),  // future skewed timestamp (outside window)
+				},
+			},
+		},
+	}
+	if err := saveTokenHistoryLedger(ledgerPath, &ledger); err != nil {
+		t.Fatalf("saveTokenHistoryLedger: %v", err)
+	}
+	historyMu.Lock()
+	cachedLedger = nil
+	cachedLedgerPath = ""
+	cachedHistoryResp = nil
+	historyMu.Unlock()
+
+	resp, err := GetTokenHistory(true)
+	if err != nil {
+		t.Fatalf("GetTokenHistory: %v", err)
+	}
+	if resp.Summary.TotalTokens != 10000 {
+		t.Fatalf("TotalTokens = %d, want 10000", resp.Summary.TotalTokens)
+	}
+	if resp.Summary.TodayTokens != 3000 {
+		t.Fatalf("TodayTokens = %d, want 3000", resp.Summary.TodayTokens)
+	}
+	// Exact 7-day inclusive window [today-6, today] must include dayMinus6 (2000) + dayToday (3000) = 5000,
+	// excluding dayMinus7 (8th day) and dayPlus1 (future).
+	if resp.Summary.Last7dTokens != 5000 {
+		t.Fatalf("Last7dTokens = %d, want 5000 (dayMinus7=%s, dayMinus6=%s, today=%s, dayPlus1=%s)",
+			resp.Summary.Last7dTokens, dayMinus7, dayMinus6, dayToday, dayPlus1)
 	}
 }
