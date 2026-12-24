@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -29,6 +30,7 @@ import (
 
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/logx"
 	"antigravity-mobile/internal/procutil"
 	"antigravity-mobile/internal/relay"
 	"antigravity-mobile/internal/securefile"
@@ -170,7 +172,10 @@ func (t *CloudflareTunnel) Start(ctx context.Context, binPath string) error {
 	}
 	t.mu.Unlock()
 
-	go t.supervise(tunnelCtx, binPath)
+	go func() {
+		defer cancel()
+		t.supervise(tunnelCtx, binPath)
+	}()
 	return nil
 }
 
@@ -202,14 +207,17 @@ func (t *CloudflareTunnel) launchProcessLocked(ctx context.Context, binPath stri
 	t.locations = map[string]string{}
 	t.locMu.Unlock()
 	args := buildTunnelArgs(cfg)
+	token := t.result.Token
+	var dnsResolvers []string
+	if cfg != nil {
+		dnsResolvers = parseValidDNSResolvers(cfg.DNSResolvers)
+	}
 
 	cmd := procutil.HideWindow(exec.CommandContext(ctx, binPath, args...))
-	// SEC-AUDIT H-3: Pass TUNNEL_TOKEN via environment variable instead of CLI argument
-	// to prevent leaking the token in process listings (e.g. ps aux / tasklist).
-	cmd.Env = append(os.Environ(), "TUNNEL_TOKEN="+t.result.Token)
-	if cfg != nil && cfg.DNSResolvers != "" && !isDNSOverrideDisabled(cfg.DNSResolvers) {
-		cmd.Env = append(cmd.Env, "TUNNEL_DNS_RESOLVER_ADDRS="+cfg.DNSResolvers)
-	}
+	// SEC-AUDIT H-3: Pass TUNNEL_TOKEN via sanitized environment variable instead of CLI argument
+	// to prevent leaking the token in process listings (e.g. ps aux / tasklist) and avoid
+	// passing unrelated gateway secrets into the cloudflared subprocess.
+	cmd.Env = buildCloudflaredEnv(os.Environ(), token, dnsResolvers)
 
 	// Use an explicit io.Pipe instead of cmd.StderrPipe() so cmd.Wait() never races with the
 	// reader goroutine; supervise() closes pw after cmd.Wait() and waits for stderrDone to drain.
@@ -222,7 +230,7 @@ func (t *CloudflareTunnel) launchProcessLocked(ctx context.Context, binPath stri
 		var readyOnce sync.Once
 		reader := bufio.NewReader(pr)
 		for {
-			line, rErr := reader.ReadString('\n')
+			line, rErr := readBoundedLine(reader, maxCloudflaredStderrLineBytes)
 			trimmed := strings.TrimSpace(line)
 			if trimmed != "" {
 				if strings.Contains(trimmed, "Registered tunnel connection") {
@@ -241,7 +249,7 @@ func (t *CloudflareTunnel) launchProcessLocked(ctx context.Context, binPath stri
 				} else if strings.Contains(trimmed, "ERR") || strings.Contains(trimmed, "error") ||
 					strings.Contains(trimmed, "Incorrect Usage") || strings.Contains(trimmed, "flag provided") {
 					if !isBenignCloudflareLog(trimmed) {
-						slog.Warn(fmt.Sprintf("⚠️  [Cloudflare] %s", trimmed))
+						slog.Warn(fmt.Sprintf("⚠️  [Cloudflare] %s", sanitizeCloudflaredLogLine(trimmed, token)))
 					}
 				}
 			}
@@ -279,6 +287,9 @@ func (t *CloudflareTunnel) recordLocation(idx, colo string) {
 	defer t.locMu.Unlock()
 	if t.locations == nil {
 		t.locations = map[string]string{}
+	}
+	if _, exists := t.locations[idx]; !exists && len(t.locations) >= maxTrackedLocations {
+		return
 	}
 	t.locations[idx] = colo
 }
@@ -341,7 +352,11 @@ func (t *CloudflareTunnel) markStaleCredentials(cmd *exec.Cmd, reason string) {
 	t.lastRefreshAt = time.Now()
 	t.needsRefresh = true
 	_ = InvalidateTunnelCache()
-	slog.Warn(fmt.Sprintf("⚠️  [Cloudflare] 本地缓存的穿透凭据已失效或被回收 (%s)，正在自动重新申请专属隧道...", reason))
+	var tok string
+	if t.result != nil {
+		tok = t.result.Token
+	}
+	slog.Warn(fmt.Sprintf("⚠️  [Cloudflare] 本地缓存的穿透凭据已失效或被回收 (%s)，正在自动重新申请专属隧道...", sanitizeCloudflaredLogLine(reason, tok)))
 	if t.cmd == cmd && cmd != nil && cmd.Process != nil {
 		_ = cmd.Process.Kill()
 	}
@@ -463,7 +478,7 @@ func (t *CloudflareTunnel) supervise(ctx context.Context, binPath string) {
 				t.mu.Unlock()
 				failures = 0
 				delay = minReconnectBackoff
-				slog.Info(fmt.Sprintf("✅ [Cloudflare] 专属隧道凭据已自动刷新: %s", refreshed.URL))
+				slog.Info(fmt.Sprintf("✅ [Cloudflare] 专属隧道凭据已自动刷新: %s", sanitizeURLForLog(refreshed.URL)))
 			} else if err != nil && (strings.Contains(err.Error(), "HTTP 410") || strings.Contains(err.Error(), "cloudflare_tunnel_deprecated")) {
 				slog.Warn("⚠️  [Cloudflare] 调度端已停用新 Cloudflare Tunnel 分配，停止 cloudflared 自动刷新", "err", err)
 				t.mu.Lock()
@@ -580,6 +595,7 @@ func isValidCloudflared(binPath string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	cmd := procutil.HideWindow(exec.CommandContext(ctx, binPath, "--version"))
+	cmd.Env = buildCloudflaredEnv(os.Environ(), "", nil)
 	if err := cmd.Run(); err != nil {
 		return false
 	}
@@ -621,7 +637,8 @@ func EnsureCloudflaredBinary(ctx context.Context) (string, error) {
 
 
 	// 3. Needs download
-	_ = os.MkdirAll(binDir, 0755)
+	// 0700: MkdirAll may create the data dir itself (fresh install), which also holds machine_id / cf_tunnel.json.
+	_ = os.MkdirAll(binDir, 0o700)
 	slog.Info(i18n.SanitizeCLI(i18n.Cat("cli.tunnel.cf_downloading")))
 
 	downloadURLs := getCloudflaredDownloadURLs()
@@ -704,7 +721,7 @@ func enforceCloudflaredHTTPSRedirect(req *http.Request, via []*http.Request) err
 		return errors.New("stopped after 10 redirects")
 	}
 	if !strings.EqualFold(req.URL.Scheme, "https") {
-		return fmt.Errorf("refusing cloudflared redirect to non-HTTPS URL: %s", req.URL.String())
+		return fmt.Errorf("refusing cloudflared redirect to non-HTTPS URL: %s", sanitizeParsedURLForLog(req.URL))
 	}
 	host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(req.URL.Hostname())), ".")
 	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") {
@@ -770,6 +787,7 @@ func createDownloadHTTPClient(downloadURL string) *http.Client {
 	}
 	transport := &http.Transport{
 		DialContext:           dialer.DialContext,
+		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
 		TLSHandshakeTimeout:   15 * time.Second,
 		ResponseHeaderTimeout: 20 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
@@ -804,7 +822,7 @@ func expectedCloudflaredSHA256(downloadURL string) (string, error) {
 		return "", fmt.Errorf("invalid download URL: %w", err)
 	}
 	if !strings.EqualFold(parsed.Scheme, "https") {
-		return "", fmt.Errorf("refusing non-HTTPS cloudflared URL: %s", downloadURL)
+		return "", fmt.Errorf("refusing non-HTTPS cloudflared URL: %s", sanitizeParsedURLForLog(parsed))
 	}
 	assetName := filepath.Base(parsed.Path)
 	sum, ok := pinnedCloudflaredSHA256[assetName]
@@ -822,14 +840,14 @@ func downloadAndInstallBinary(ctx context.Context, downloadURL, destPath string)
 
 	req, err := http.NewRequestWithContext(ctx, "GET", downloadURL, nil)
 	if err != nil {
-		return err
+		return sanitizeURLError(err)
 	}
 	req.Header.Set("User-Agent", "Multigravity-AutoInstaller/1.0")
 
 	client := createDownloadHTTPClient(downloadURL)
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return sanitizeURLError(err)
 	}
 	defer resp.Body.Close()
 
@@ -837,17 +855,17 @@ func downloadAndInstallBinary(ctx context.Context, downloadURL, destPath string)
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 
-	dlTmp := destPath + ".download.tmp"
-	tmpFile := destPath + ".tmp"
-	defer os.Remove(dlTmp)
-	defer os.Remove(tmpFile)
+	destDir := filepath.Dir(destPath)
+	destBase := filepath.Base(destPath)
 
-	// HIGH-02: Stream into non-executable staging file with 128 MiB cap and verify official SHA-256
-	// BEFORE extracting or marking executable.
-	dlOut, err := os.OpenFile(dlTmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	// HIGH-02: Stream into a unique non-executable staging file (O_EXCL, 0600) with 128 MiB cap
+	// and verify official SHA-256 BEFORE extracting or marking executable.
+	dlOut, err := os.CreateTemp(destDir, destBase+".download-*.tmp")
 	if err != nil {
 		return err
 	}
+	dlTmp := dlOut.Name()
+	defer os.Remove(dlTmp)
 	hasher := sha256.New()
 	n, copyErr := io.Copy(io.MultiWriter(dlOut, hasher), io.LimitReader(resp.Body, maxCloudflaredDownloadBytes+1))
 	closeErr := dlOut.Close()
@@ -868,6 +886,7 @@ func downloadAndInstallBinary(ctx context.Context, downloadURL, destPath string)
 		return fmt.Errorf("cloudflared SHA-256 mismatch (expected %s, got %s)", expectedSHA, gotSHA)
 	}
 
+	var stagedPath string
 	if strings.HasSuffix(downloadURL, ".tgz") || strings.HasSuffix(downloadURL, ".tar.gz") {
 		archiveFile, err := os.Open(dlTmp)
 		if err != nil {
@@ -893,10 +912,12 @@ func downloadAndInstallBinary(ctx context.Context, downloadURL, destPath string)
 			}
 			if (hdr.Typeflag == tar.TypeReg || hdr.Typeflag == tar.TypeRegA) &&
 				(hdr.Name == "cloudflared" || strings.HasSuffix(hdr.Name, "/cloudflared")) {
-				out, err := os.OpenFile(tmpFile, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
+				out, err := os.CreateTemp(destDir, destBase+".stage-*.tmp")
 				if err != nil {
 					return err
 				}
+				stagedPath = out.Name()
+				defer os.Remove(stagedPath)
 				written, err := io.Copy(out, io.LimitReader(tr, maxCloudflaredDownloadBytes+1))
 				if err != nil {
 					out.Close()
@@ -917,15 +938,14 @@ func downloadAndInstallBinary(ctx context.Context, downloadURL, destPath string)
 			return fmt.Errorf("binary 'cloudflared' not found inside archive")
 		}
 	} else {
-		if err := os.Rename(dlTmp, tmpFile); err != nil {
-			return err
-		}
+		stagedPath = dlTmp
 	}
 
-	if err := os.Rename(tmpFile, destPath); err != nil {
+	_ = os.Chmod(stagedPath, 0o700)
+	if err := os.Rename(stagedPath, destPath); err != nil {
 		return err
 	}
-	_ = os.Chmod(destPath, 0755)
+	_ = os.Chmod(destPath, 0o700)
 
 	if !isValidCloudflared(destPath) {
 		_ = os.Remove(destPath)
@@ -983,6 +1003,7 @@ func loadCachedTunnelResultLocked(cachePath string) *CFTunnelResult {
 	if err := json.Unmarshal(data, &cached); err != nil || cached.Token == "" || cached.URL == "" {
 		return nil
 	}
+	_ = securefile.Restrict(cachePath)
 	cached.Reused = true
 	return &cached
 }
@@ -1090,14 +1111,11 @@ func RegisterOrFetchTunnelWithOptions(ctx context.Context, workerURL, inviteCode
 
 	// 1. Try reading from cache (only reuse if its mode is supported by this build)
 	if !opts.SkipCache {
-		if data, err := os.ReadFile(cachePath); err == nil {
-			var cached CFTunnelResult
-			if err := json.Unmarshal(data, &cached); err == nil && cached.Token != "" && cached.URL != "" {
-				if hasCapability(caps, cached.EffectiveMode()) {
-					cached.Reused = true
-					return &cached, nil
-				}
-			}
+		tunnelCacheMu.Lock()
+		cached := loadCachedTunnelResultLocked(cachePath)
+		tunnelCacheMu.Unlock()
+		if cached != nil && hasCapability(caps, cached.EffectiveMode()) {
+			return cached, nil
 		}
 	}
 
@@ -1121,7 +1139,7 @@ func RegisterOrFetchTunnelWithOptions(ctx context.Context, workerURL, inviteCode
 	registerURL := cleanWorker + "/api/tunnel/register"
 	req, err := http.NewRequestWithContext(ctx, "POST", registerURL, bytes.NewReader(bodyBytes))
 	if err != nil {
-		return nil, err
+		return nil, sanitizeURLError(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if inviteCode != "" {
@@ -1149,7 +1167,7 @@ func RegisterOrFetchTunnelWithOptions(ctx context.Context, workerURL, inviteCode
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("request worker failed: %w", err)
+		return nil, fmt.Errorf("request worker failed: %w", sanitizeURLError(err))
 	}
 	defer resp.Body.Close()
 
@@ -1159,7 +1177,7 @@ func RegisterOrFetchTunnelWithOptions(ctx context.Context, workerURL, inviteCode
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("worker error (HTTP %d): %s", resp.StatusCode, string(respData))
+		return nil, fmt.Errorf("worker error (HTTP %d): %s", resp.StatusCode, workerErrorSnippet(respData, inviteCode, machineID))
 	}
 
 	var result CFTunnelResult
@@ -1184,7 +1202,8 @@ func RegisterOrFetchTunnelWithOptions(ctx context.Context, workerURL, inviteCode
 	}
 
 	if result.Token == "" || result.URL == "" {
-		return nil, fmt.Errorf("invalid worker response, missing token/url: %s", string(respData))
+		// Never echo the body here: a partial 200 response may still carry tunnel/relay tokens.
+		return nil, fmt.Errorf("invalid worker response, missing token/url (%d bytes)", len(respData))
 	}
 	result.Mode = result.EffectiveMode()
 
@@ -1197,6 +1216,237 @@ func RegisterOrFetchTunnelWithOptions(ctx context.Context, workerURL, inviteCode
 	return &result, nil
 }
 
+const (
+	maxWorkerErrorRawBytes        = 2048
+	maxWorkerErrorSnippetBytes    = 512
+	maxCloudflaredStderrLineBytes = 16 << 10 // 16 KiB per stderr line ceiling
+	maxCloudflaredLogBytes        = 1024
+	maxTrackedLocations           = 64
+)
+
+// sanitizeParsedURLForLog removes credentials, query parameters, and fragments from a URL
+// before placing it into error strings or logs.
+func sanitizeParsedURLForLog(u *url.URL) string {
+	if u == nil {
+		return ""
+	}
+	clean := *u
+	clean.User = nil
+	clean.RawQuery = ""
+	clean.ForceQuery = false
+	clean.Fragment = ""
+	clean.RawFragment = ""
+	return clean.String()
+}
+
+func sanitizeURLForLog(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		if i := strings.IndexAny(trimmed, "?#"); i >= 0 {
+			trimmed = trimmed[:i]
+		}
+		return logx.SanitizeDiagnosticLine(trimmed)
+	}
+	return sanitizeParsedURLForLog(u)
+}
+
+func sanitizeURLError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) && ue != nil {
+		clean := *ue
+		clean.URL = sanitizeURLForLog(ue.URL)
+		if clean.Err != nil {
+			clean.Err = sanitizeURLError(clean.Err)
+		}
+		return &clean
+	}
+	return err
+}
+
+// workerErrorSnippet returns a single-line, credential-redacted, length-bounded excerpt of a
+// dispatcher error body so errors (which callers log) never carry tokens or 1 MiB payloads.
+func workerErrorSnippet(body []byte, secrets ...string) string {
+	truncated := len(body) > maxWorkerErrorRawBytes
+	raw := body
+	if truncated {
+		raw = body[:maxWorkerErrorRawBytes]
+	}
+	s := strings.ToValidUTF8(string(raw), "")
+	s = strings.NewReplacer("\r", " ", "\n", " ").Replace(s)
+	for _, sec := range secrets {
+		if len(sec) >= 4 {
+			s = strings.ReplaceAll(s, sec, "<redacted>")
+		}
+	}
+	s = strings.TrimSpace(logx.SanitizeDiagnosticLine(s))
+	if len(s) > maxWorkerErrorSnippetBytes {
+		s = strings.ToValidUTF8(s[:maxWorkerErrorSnippetBytes], "")
+		truncated = true
+	}
+	if truncated {
+		s += "...(truncated)"
+	}
+	return s
+}
+
+func readBoundedLine(r *bufio.Reader, maxBytes int) (string, error) {
+	var buf []byte
+	for {
+		frag, err := r.ReadSlice('\n')
+		if len(buf) < maxBytes {
+			rem := maxBytes - len(buf)
+			if len(frag) <= rem {
+				buf = append(buf, frag...)
+			} else {
+				buf = append(buf, frag[:rem]...)
+			}
+		}
+		if err != bufio.ErrBufferFull {
+			return string(buf), err
+		}
+	}
+}
+
+func sanitizeCloudflaredLogLine(line, token string) string {
+	s := strings.NewReplacer("\r", " ", "\n", " ").Replace(line)
+	if token != "" {
+		s = strings.ReplaceAll(s, token, "<redacted>")
+	}
+	s = strings.TrimSpace(logx.SanitizeDiagnosticLine(s))
+	if len(s) > maxCloudflaredLogBytes {
+		s = strings.ToValidUTF8(s[:maxCloudflaredLogBytes], "") + "...(truncated)"
+	}
+	return s
+}
+
+func isSensitiveSubprocessEnvKey(key string) bool {
+	upper := strings.ToUpper(strings.TrimSpace(key))
+	if upper == "" {
+		return true
+	}
+	switch upper {
+	case "TUNNEL_TOKEN", "TUNNEL_DNS_RESOLVER_ADDRS",
+		"CF_TUNNEL_TOKEN", "CLOUDFLARE_TUNNEL_TOKEN",
+		"CF_INVITE_CODE", "CLOUDFLARE_INVITE_CODE",
+		"CF_API_TOKEN", "CLOUDFLARE_API_TOKEN", "CF_API_KEY", "CLOUDFLARE_API_KEY":
+		return true
+	}
+	for _, suffix := range []string{
+		"_TOKEN", "_SECRET", "_PASSWORD", "_PASSWD",
+		"_API_KEY", "_APIKEY", "_PRIVATE_KEY", "_SERVER_KEY",
+		"_AUTH_KEY", "_ACCESS_KEY", "_CREDENTIALS",
+	} {
+		if strings.HasSuffix(upper, suffix) {
+			return true
+		}
+	}
+	for _, prefix := range []string{
+		"MULTIGRAVITY_", "MGY_", "TELEGRAM_", "FCM_", "APNS_",
+		"OPENAI_", "ANTHROPIC_", "GEMINI_", "DEEPSEEK_",
+	} {
+		if strings.HasPrefix(upper, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func buildCloudflaredEnv(baseEnv []string, token string, dnsResolvers []string) []string {
+	env := make([]string, 0, len(baseEnv)+2)
+	for _, entry := range baseEnv {
+		k, _, ok := strings.Cut(entry, "=")
+		if !ok || isSensitiveSubprocessEnvKey(k) {
+			continue
+		}
+		env = append(env, entry)
+	}
+	if token != "" {
+		env = append(env, "TUNNEL_TOKEN="+token)
+	}
+	if len(dnsResolvers) > 0 {
+		env = append(env, "TUNNEL_DNS_RESOLVER_ADDRS="+strings.Join(dnsResolvers, ","))
+	}
+	return env
+}
+
+func isSafeCloudflaredRegion(v string) bool {
+	if len(v) == 0 || len(v) > 32 {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		if i == 0 && !isAlphaNum {
+			return false
+		}
+		if !isAlphaNum && c != '-' && c != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+func isSafeDNSResolverHost(host string) bool {
+	if len(host) == 0 || len(host) > 253 || host[0] == '-' || host[0] == '.' {
+		return false
+	}
+	for i := 0; i < len(host); i++ {
+		c := host[i]
+		isValid := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-'
+		if !isValid {
+			return false
+		}
+	}
+	return true
+}
+
+func isValidPortNumber(port string) bool {
+	if len(port) == 0 || len(port) > 5 {
+		return false
+	}
+	n := 0
+	for i := 0; i < len(port); i++ {
+		c := port[i]
+		if c < '0' || c > '9' {
+			return false
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n >= 1 && n <= 65535
+}
+
+func parseValidDNSResolvers(raw string) []string {
+	if raw == "" || isDNSOverrideDisabled(raw) {
+		return nil
+	}
+	var out []string
+	for _, entry := range strings.Split(raw, ",") {
+		addr := strings.TrimSpace(entry)
+		if addr == "" || strings.HasPrefix(addr, "-") || strings.ContainsAny(addr, " \t\r\n\x00") {
+			continue
+		}
+		if ap, err := netip.ParseAddrPort(addr); err == nil {
+			out = append(out, ap.String())
+			continue
+		}
+		if ip, err := netip.ParseAddr(addr); err == nil {
+			out = append(out, net.JoinHostPort(ip.Unmap().String(), "53"))
+			continue
+		}
+		if host, port, err := net.SplitHostPort(addr); err == nil && isSafeDNSResolverHost(host) && isValidPortNumber(port) {
+			out = append(out, net.JoinHostPort(host, port))
+		}
+	}
+	return out
+}
+
 // buildTunnelArgs constructs the CLI arguments for running cloudflared.
 // In cloudflared CLI:
 //   - tunnel options (e.g. --edge-ip-version, --region) must appear before 'run'
@@ -1204,28 +1454,22 @@ func RegisterOrFetchTunnelWithOptions(ctx context.Context, workerURL, inviteCode
 func buildTunnelArgs(cfg *config.CloudflareConfig) []string {
 	args := []string{"tunnel"}
 	if cfg != nil {
-		if cfg.EdgeIPVersion != "" {
-			args = append(args, "--edge-ip-version", cfg.EdgeIPVersion)
+		switch v := strings.ToLower(strings.TrimSpace(cfg.EdgeIPVersion)); v {
+		case "auto", "4", "6":
+			args = append(args, "--edge-ip-version", v)
 		}
-		if cfg.Region != "" {
-			args = append(args, "--region", cfg.Region)
+		if r := strings.TrimSpace(cfg.Region); isSafeCloudflaredRegion(r) {
+			args = append(args, "--region", r)
 		}
 	}
 	args = append(args, "run")
 	if cfg != nil {
-		if cfg.Protocol != "" {
-			args = append(args, "--protocol", cfg.Protocol)
+		switch p := strings.ToLower(strings.TrimSpace(cfg.Protocol)); p {
+		case "auto", "http2", "quic":
+			args = append(args, "--protocol", p)
 		}
-		if cfg.DNSResolvers != "" && !isDNSOverrideDisabled(cfg.DNSResolvers) {
-			for _, addr := range strings.Split(cfg.DNSResolvers, ",") {
-				addr = strings.TrimSpace(addr)
-				if addr != "" {
-					if !strings.Contains(addr, ":") {
-						addr = addr + ":53"
-					}
-					args = append(args, "--dns-resolver-addrs", addr)
-				}
-			}
+		for _, addr := range parseValidDNSResolvers(cfg.DNSResolvers) {
+			args = append(args, "--dns-resolver-addrs", addr)
 		}
 	}
 	return args

@@ -178,6 +178,8 @@ func (s *throttleStore) evictIPLocked(now time.Time) {
 		if now.Sub(ent.lastSeenAt) > ipEntryIdleEvict {
 			s.ipOrder.Remove(elem)
 			delete(s.ipEntries, ent.key)
+		} else {
+			break
 		}
 		elem = next
 	}
@@ -198,6 +200,11 @@ func tokenThrottleKey(kind, rawToken string) string {
 }
 
 func (s *throttleStore) checkToken(kind, rawToken, event, priority, dedupSig string) throttleDecision {
+	if dedupSig != "" {
+		sum := sha256.Sum256([]byte(dedupSig))
+		dedupSig = hex.EncodeToString(sum[:])
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -338,6 +345,8 @@ func (s *throttleStore) evictTokenLocked(now time.Time) {
 		if now.Sub(ent.lastSeenAt) > tokenEntryIdleEvict {
 			s.tokenOrder.Remove(elem)
 			delete(s.tokenEntries, ent.key)
+		} else {
+			break
 		}
 		elem = next
 	}

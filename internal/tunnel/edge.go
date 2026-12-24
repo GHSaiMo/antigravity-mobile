@@ -16,6 +16,8 @@ var cfEdgeHosts = []string{"region1.v2.argotunnel.com", "region2.v2.argotunnel.c
 
 const cfEdgePort = "7844"
 
+const maxPollutedEdgeIPs = 32
+
 // cfEdgeNets 为 Cloudflare 公布的边缘网段。解析结果落在这些网段之外的，
 // 基本可以判定是被 DNS 污染/劫持（如日志里出现过的 103.73.220.188）。
 var cfEdgeNets = mustParseCIDRs(
@@ -110,7 +112,7 @@ func defaultEdgeResolver(ctx context.Context, host string) ([]net.IP, error) {
 
 func defaultEdgeDialer(ctx context.Context, addr string) (time.Duration, error) {
 	start := time.Now()
-	var d net.Dialer
+	d := net.Dialer{Timeout: 2 * time.Second}
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return 0, err
@@ -164,7 +166,9 @@ func ProbeEdge(ctx context.Context, resolve edgeResolver, dial edgeDialer) EdgeP
 			for _, ip := range ips {
 				switch {
 				case !IsCloudflareEdgeIP(ip) && !IsProxyFakeIP(ip):
-					polluted[ip.String()] = true
+					if len(polluted) < maxPollutedEdgeIPs {
+						polluted[ip.String()] = true
+					}
 				case ip.To4() != nil:
 					v4 = append(v4, ip)
 				default:

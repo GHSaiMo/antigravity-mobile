@@ -3,6 +3,7 @@ package relay
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"fmt"
 	"io"
 	"log/slog"
@@ -143,6 +144,7 @@ func (c *Client) runLoop(ctx context.Context) {
 func (c *Client) connectAndServe(ctx context.Context) error {
 	dialer := websocket.Dialer{
 		Proxy:             http.ProxyFromEnvironment,
+		TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
 		HandshakeTimeout:  15 * time.Second,
 		ReadBufferSize:    32 << 10,
 		WriteBufferSize:   32 << 10,
@@ -155,12 +157,16 @@ func (c *Client) connectAndServe(ctx context.Context) error {
 
 	ws, resp, err := dialer.DialContext(ctx, c.cfg.RelayEndpoint, hdr)
 	if err != nil {
+		safeErr := redactDialErr(err)
 		if resp != nil {
 			defer resp.Body.Close()
 			body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-			return fmt.Errorf("dial relay (HTTP %d): %w (%s)", resp.StatusCode, err, strings.TrimSpace(string(body)))
+			return fmt.Errorf("dial relay (HTTP %d): %w (%s)", resp.StatusCode, safeErr, strings.TrimSpace(string(body)))
 		}
-		return fmt.Errorf("dial relay: %w", err)
+		return fmt.Errorf("dial relay: %w", safeErr)
+	}
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
 	}
 
 	wsc := newWSNetConnWithOptions(ws, wsConnOptions{

@@ -466,6 +466,9 @@ func runHealthcheckCmd(args []string, stdout, stderr io.Writer) error {
 	client := &http.Client{
 		Timeout:   *timeout,
 		Transport: tr,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
 	}
 	resp, err := client.Get(probeURL)
 	if err != nil {
@@ -671,8 +674,14 @@ func newHostDispatchHandler(relayHandler, pushHandler http.Handler, pushHosts []
 }
 
 func buildServerTLSConfig(defaultCertPath, defaultKeyPath, pushCertPath, pushKeyPath string, pushHosts []string) (*tls.Config, bool, error) {
-	if defaultCertPath == "" || defaultKeyPath == "" {
+	if defaultCertPath == "" && defaultKeyPath == "" {
+		if pushCertPath != "" || pushKeyPath != "" {
+			return nil, false, fmt.Errorf("default TLS cert/key must be set when MGY_PUSH_TLS_CERT/KEY is configured")
+		}
 		return &tls.Config{MinVersion: tls.VersionTLS12}, false, nil
+	}
+	if defaultCertPath == "" || defaultKeyPath == "" {
+		return nil, false, fmt.Errorf("both MGY_RELAY_TLS_CERT and MGY_RELAY_TLS_KEY must be set together")
 	}
 	defaultCert, err := tls.LoadX509KeyPair(defaultCertPath, defaultKeyPath)
 	if err != nil {

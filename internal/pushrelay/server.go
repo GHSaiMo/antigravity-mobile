@@ -3,6 +3,7 @@ package pushrelay
 import (
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -174,6 +175,9 @@ func NewServer(cfg Config) (*Server, error) {
 					Timeout:   5 * time.Second,
 					KeepAlive: 30 * time.Second,
 				}).DialContext,
+				TLSClientConfig: &tls.Config{
+					MinVersion: tls.VersionTLS12,
+				},
 				ForceAttemptHTTP2:     true,
 				MaxIdleConns:          64,
 				MaxIdleConnsPerHost:   32,
@@ -342,9 +346,11 @@ func (s *Server) isTrustedProxyPeer(remoteAddr string) bool {
 
 func (s *Server) extractClientIP(r *http.Request) string {
 	if s.isTrustedProxyPeer(r.RemoteAddr) && strings.TrimSpace(r.Header.Get("CF-Ray")) != "" {
-		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
-			if parsed := net.ParseIP(strings.Trim(cf, "[]")); parsed != nil {
-				return parsed.String()
+		if vals := r.Header.Values("CF-Connecting-IP"); len(vals) == 1 {
+			if cf := strings.TrimSpace(vals[0]); cf != "" {
+				if parsed := net.ParseIP(strings.Trim(cf, "[]")); parsed != nil {
+					return parsed.String()
+				}
 			}
 		}
 	}
@@ -356,11 +362,14 @@ func (s *Server) extractClientIP(r *http.Request) string {
 }
 
 func isSafePushTargetURL(raw string) bool {
+	if hasControlChar(raw) {
+		return false
+	}
 	u := strings.TrimSpace(raw)
 	if u == "" || len(u) > 512 {
 		return false
 	}
-	if strings.ContainsAny(u, "\r\n\t\\") || strings.Contains(u, "..") {
+	if strings.ContainsRune(u, '\\') || strings.Contains(u, "..") {
 		return false
 	}
 	if strings.HasPrefix(u, "/") {

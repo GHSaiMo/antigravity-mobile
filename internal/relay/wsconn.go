@@ -2,6 +2,7 @@ package relay
 
 import (
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net"
 	"sync"
@@ -30,6 +31,7 @@ const (
 	yamuxMaxCoalesceBodyLen   = 4 << 20
 	yamuxPendingHdrFlushDelay = 5 * time.Millisecond
 	wsMaxWriteFrameBytes      = 64 << 10 // cap per-frame payload so Ping/Pong interleave and wsWriteWait refreshes on slow WAN uplinks
+	wsMaxReadMessageBytes     = yamuxMaxCoalesceBodyLen + yamuxHeaderSize
 )
 
 type wsConnOptions struct {
@@ -173,6 +175,7 @@ func newWSNetConnWithOptions(ws *websocket.Conn, opts wsConnOptions) *wsNetConn 
 	}
 	now := time.Now()
 	c.lastReadDeadlineNs.Store(now.UnixNano())
+	ws.SetReadLimit(wsMaxReadMessageBytes)
 	_ = ws.SetReadDeadline(now.Add(opts.pongWait))
 	ws.SetPongHandler(func(string) error {
 		c.refreshReadDeadline(time.Now())
@@ -341,12 +344,10 @@ func (c *wsNetConn) Read(p []byte) (int, error) {
 			if err != nil {
 				return 0, err
 			}
-			c.refreshReadDeadline(time.Now())
 			if msgType != websocket.BinaryMessage {
-				// Drain unexpected non-binary frames cleanly
-				_, _ = io.Copy(io.Discard, r)
-				continue
+				return 0, fmt.Errorf("unexpected non-binary websocket frame type %d", msgType)
 			}
+			c.refreshReadDeadline(time.Now())
 			c.reader = r
 		}
 

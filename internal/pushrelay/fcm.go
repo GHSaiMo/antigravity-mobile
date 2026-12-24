@@ -228,23 +228,27 @@ func (f *fcmDispatcher) fetchAccessToken(now time.Time) (string, time.Duration, 
 	defer cancel()
 	req, err := http.NewRequestWithContext(refreshCtx, http.MethodPost, f.tokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
-		return "", 0, fmt.Errorf("create oauth request: %w", err)
+		return "", 0, fmt.Errorf("create oauth request: %s", redactUpstreamErr(err))
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 	resp, err := f.client.Do(req)
 	if err != nil {
-		return "", 0, fmt.Errorf("oauth token request failed: %w", err)
+		return "", 0, fmt.Errorf("oauth token request failed: %s", redactUpstreamErr(err))
 	}
 	defer resp.Body.Close()
 
 	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
 	if resp.StatusCode != http.StatusOK {
-		snippet := strings.TrimSpace(string(respBody))
-		if len(snippet) > 200 {
-			snippet = snippet[:200]
+		var oauthErr struct {
+			Error string `json:"error"`
 		}
-		return "", 0, fmt.Errorf("oauth token endpoint returned %d: %s", resp.StatusCode, snippet)
+		if json.Unmarshal(respBody, &oauthErr) == nil {
+			if code := strings.TrimSpace(oauthErr.Error); code != "" {
+				return "", 0, fmt.Errorf("oauth token endpoint returned %d: %s", resp.StatusCode, sanitizeStatReason(code))
+			}
+		}
+		return "", 0, fmt.Errorf("oauth token endpoint returned %d", resp.StatusCode)
 	}
 
 	var parsed struct {
@@ -285,7 +289,7 @@ func (f *fcmDispatcher) dispatch(ctx context.Context, payload []byte) (int, map[
 			"ok":     false,
 			"status": http.StatusBadGateway,
 			"source": "fcm",
-			"error":  "fcm oauth failed: " + err.Error(),
+			"error":  "fcm oauth failed: " + redactUpstreamErr(err),
 		}, nil
 	}
 
@@ -297,7 +301,7 @@ func (f *fcmDispatcher) dispatch(ctx context.Context, payload []byte) (int, map[
 		if err != nil {
 			return http.StatusInternalServerError, map[string]any{
 				"ok":    false,
-				"error": "create fcm request failed: " + err.Error(),
+				"error": "create fcm request failed: " + redactUpstreamErr(err),
 			}, nil
 		}
 		req.Header.Set("Authorization", "Bearer "+accessToken)
@@ -365,7 +369,7 @@ func (f *fcmDispatcher) dispatch(ctx context.Context, payload []byte) (int, map[
 
 	errMsg := "unknown"
 	if lastErr != nil {
-		errMsg = lastErr.Error()
+		errMsg = redactUpstreamErr(lastErr)
 	}
 	return http.StatusBadGateway, map[string]any{
 		"ok":     false,

@@ -113,7 +113,7 @@ func runCloudflareStatusIO(out io.Writer) {
 	// Assigned Domain
 	domainStr := i18n.Cat("cli.tunnel.cli.not_assigned_yet_auto_provisioned_on_g")
 	if hasCache {
-		domainStr = fmt.Sprintf("✅ %s", i18n.LRI(cached.URL))
+		domainStr = fmt.Sprintf("✅ %s", i18n.LRI(sanitizeURLForLog(cached.URL)))
 	} else if cfCfg.Token != "" {
 		domainStr = i18n.Cat("cli.tunnel.cli.manual_token_mode_not_provisioned_via")
 	}
@@ -133,9 +133,10 @@ func runCloudflareStatusIO(out io.Writer) {
 	}
 
 	// Worker URL
-	workerStr := i18n.LRI(cfCfg.WorkerURL)
+	displayWorkerURL := sanitizeURLForLog(cfCfg.WorkerURL)
+	workerStr := i18n.LRI(displayWorkerURL)
 	if cfCfg.WorkerURL == config.DefaultCloudflareWorkerURL {
-		workerStr = i18n.CatKV("cli.tunnel.cli.p1_official_public_dispatcher", "p1", i18n.LRI(cfCfg.WorkerURL))
+		workerStr = i18n.CatKV("cli.tunnel.cli.p1_official_public_dispatcher", "p1", i18n.LRI(displayWorkerURL))
 	}
 	rows = append(rows, []string{
 		i18n.Cat("cli.tunnel.tbl_row_worker"),
@@ -283,7 +284,7 @@ func runCloudflareSetWorkerCmd(args []string) {
 		i18n.CLIPrint(os.Stderr, i18n.CatKV("cli.tunnel.cli.failed_to_update_configuration_p1", "p1", err))
 		os.Exit(1)
 	}
-	fmt.Print(i18n.SanitizeCLI(i18n.CatKV("cli.tunnel.cli.set_worker_dispatcher_url_to_p1", "p1", urlStr)))
+	fmt.Print(i18n.SanitizeCLI(i18n.CatKV("cli.tunnel.cli.set_worker_dispatcher_url_to_p1", "p1", sanitizeURLForLog(urlStr))))
 	fmt.Print(i18n.SanitizeCLI(i18n.CatKV("cli.tunnel.cli.updated_config_p1", "p1", path)))
 }
 
@@ -354,10 +355,10 @@ func runCloudflareInteractiveWizardIO(in io.Reader, out, errOut io.Writer) {
 	i18n.CLIPrint(out, i18n.CatKV("cli.tunnel.cli.tunnel_toggle_p1", "p1", switchDesc))
 	domainDesc := i18n.Cat("cli.tunnel.cli.not_assigned_yet_auto_provisioned_on_f")
 	if hasCache {
-		domainDesc = fmt.Sprintf("✅ %s", cached.URL)
+		domainDesc = fmt.Sprintf("✅ %s", sanitizeURLForLog(cached.URL))
 	}
 	i18n.CLIPrint(out, i18n.CatKV("cli.tunnel.cli.dedicated_https_domain_p1", "p1", domainDesc))
-	i18n.CLIPrint(out, i18n.CatKV("cli.tunnel.cli.current_dispatcher_url_p1", "p1", cfCfg.WorkerURL))
+	i18n.CLIPrint(out, i18n.CatKV("cli.tunnel.cli.current_dispatcher_url_p1", "p1", sanitizeURLForLog(cfCfg.WorkerURL)))
 	i18n.CLIPrint(out, i18n.CatKV("cli.tunnel.cli.config_file_path_p1_00953b", "p1", config.GetActiveEnvPath()))
 	fmt.Fprintln(out, "--------------------------------------------------------------------------------")
 
@@ -371,7 +372,7 @@ func runCloudflareInteractiveWizardIO(in io.Reader, out, errOut io.Writer) {
 	}
 
 	// Step 2: Worker URL
-	i18n.CLIPrint(out, i18n.CatKV("cli.tunnel.cli.2_3_cloudflare_worker_dispatcher_url_e", "p1", cfCfg.WorkerURL))
+	i18n.CLIPrint(out, i18n.CatKV("cli.tunnel.cli.2_3_cloudflare_worker_dispatcher_url_e", "p1", sanitizeURLForLog(cfCfg.WorkerURL)))
 	workerInput, _ := reader.ReadString('\n')
 	workerInput = strings.TrimSpace(workerInput)
 	targetWorker := cfCfg.WorkerURL
@@ -382,7 +383,7 @@ func runCloudflareInteractiveWizardIO(in io.Reader, out, errOut io.Writer) {
 	// Step 3: Invite Code
 	codeHint := i18n.Cat("cli.tunnel.cli.leave_blank_for_public_provisioning")
 	if cfCfg.InviteCode != "" {
-		codeHint = i18n.CatKV("cli.tunnel.cli.current_p1_enter_to_keep", "p1", cfCfg.InviteCode)
+		codeHint = i18n.CatKV("cli.tunnel.cli.current_p1_enter_to_keep", "p1", "********")
 	}
 	i18n.CLIPrint(out, i18n.CatKV("cli.tunnel.cli.3_3_worker_dispatcher_invite_code_p1", "p1", codeHint))
 	codeInput, _ := reader.ReadString('\n')
@@ -409,7 +410,7 @@ func runCloudflareInteractiveWizardIO(in io.Reader, out, errOut io.Writer) {
 
 	// Optional Reset Domain
 	if hasCache {
-		i18n.CLIPrint(out, i18n.CatKV("cli.tunnel.cli.currently_bound_dedicated_domain_p1", "p1", cached.URL))
+		i18n.CLIPrint(out, i18n.CatKV("cli.tunnel.cli.currently_bound_dedicated_domain_p1", "p1", sanitizeURLForLog(cached.URL)))
 		i18n.CLIPrint(out, i18n.Cat("cli.tunnel.cli.reset_and_provision_a_brand_new_dedica"))
 		resetInput, _ := reader.ReadString('\n')
 		resetInput = strings.TrimSpace(strings.ToLower(resetInput))
