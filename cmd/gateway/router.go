@@ -490,6 +490,40 @@ func buildRouterWithOptions(
 				_ = store.UpdateGatewayLabel(deviceID, req.ShowGatewayLabel, req.GatewayLabel)
 			}
 
+			if tokenType == "live_activity_update" {
+				if la := sink.LiveActivity(); la != nil && strings.TrimSpace(req.CascadeID) != "" {
+					cid := strings.TrimSpace(req.CascadeID)
+					devID := deviceID
+					tok := pushToken
+					baseCtx := opts.ShutdownCtx
+					if baseCtx == nil {
+						baseCtx = context.Background()
+					}
+					go func() {
+						reconcileCtx, cancel := context.WithTimeout(baseCtx, 15*time.Second)
+						defer cancel()
+						la.ReconcileLateUpdateToken(
+							reconcileCtx,
+							devID,
+							cid,
+							tok,
+							func(id string) (*proxy.TrajectoryDetails, error) {
+								if p == nil {
+									return nil, nil
+								}
+								return p.FetchTrajectoryDetails(id, 250*time.Millisecond)
+							},
+							func(id string) bool {
+								if p == nil {
+									return false
+								}
+								return len(p.PeekCachedPendingImmediateMessages(id)) > 0
+							},
+						)
+					}()
+				}
+			}
+
 			slog.Info(fmt.Sprintf("[PushToken] 📱 Registered %s %s token (%s)", apnsPlatform, tokenType, config.RedactFCMKey(pushToken)),
 				"device_id", deviceID, "env", req.APNSEnv)
 			writeJSON(w, http.StatusOK, map[string]any{

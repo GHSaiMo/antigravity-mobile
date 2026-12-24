@@ -107,7 +107,11 @@ public struct AgentActivityWidgetLegacy: Widget {
     
     @ViewBuilder
     private static func compactLeadingView(context: ActivityViewContext<AgentActivityAttributes>) -> some View {
-        if context.state.hasPendingAction {
+        if LiveActivityStalePolicy.isStaleNonTerminal(isStale: context.isStale, status: context.state.status) {
+            Image(systemName: "clock")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundColor(.secondary)
+        } else if context.state.hasPendingAction {
             Image(systemName: "exclamationmark.circle.fill")
                 .font(.system(size: 18))
                 .foregroundColor(.orange)
@@ -130,7 +134,11 @@ public struct AgentActivityWidgetLegacy: Widget {
     
     @ViewBuilder
     private static func compactTrailingView(context: ActivityViewContext<AgentActivityAttributes>) -> some View {
-        if context.state.hasPendingAction {
+        if LiveActivityStalePolicy.isStaleNonTerminal(isStale: context.isStale, status: context.state.status) {
+            Text("等待中")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundColor(.secondary)
+        } else if context.state.hasPendingAction {
             Text("待确认")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundColor(.orange)
@@ -160,7 +168,17 @@ public struct AgentActivityWidgetLegacy: Widget {
     
     @ViewBuilder
     private static func expandedTrailingView(context: ActivityViewContext<AgentActivityAttributes>) -> some View {
-        if context.state.hasPendingAction {
+        if LiveActivityStalePolicy.isStaleNonTerminal(isStale: context.isStale, status: context.state.status) {
+            Text("等待中")
+                .font(.system(size: 11.5, weight: .bold))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundColor(Color.white.opacity(0.75))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(Color.white.opacity(0.14))
+                .cornerRadius(5)
+        } else if context.state.hasPendingAction {
             Text("待审批")
                 .font(.system(size: 11.5, weight: .bold))
                 .lineLimit(1)
@@ -206,7 +224,11 @@ private struct AgentExpandedLeadingView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            if context.state.hasPendingAction {
+            if LiveActivityStalePolicy.isStaleNonTerminal(isStale: context.isStale, status: context.state.status) {
+                Image(systemName: "clock")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundColor(.secondary)
+            } else if context.state.hasPendingAction {
                 Image(systemName: "exclamationmark.circle.fill")
                     .font(.system(size: 19))
                     .foregroundColor(.orange)
@@ -242,21 +264,27 @@ private struct LiveActivityTimeBadge: View {
     let color: Color
     let alignment: Alignment
     let shadowColor: Color?
+    let isStale: Bool
 
     init(
         state: AgentActivityAttributes.ContentState,
         color: Color,
         alignment: Alignment = .leading,
-        shadowColor: Color? = nil
+        shadowColor: Color? = nil,
+        isStale: Bool = false
     ) {
         self.state = state
         self.color = color
         self.alignment = alignment
         self.shadowColor = shadowColor
+        self.isStale = isStale
     }
 
     var body: some View {
-        if state.isActiveRunningState, let startDate = state.startedAt {
+        if LiveActivityStalePolicy.shouldShowLiveTimer(
+            isStale: isStale,
+            isActiveRunningState: state.isActiveRunningState
+        ), let startDate = state.startedAt {
             let isOverHour = Date().timeIntervalSince(startDate) >= 3600
             Text(isOverHour ? "0:00:00" : "00:00")
                 .font(.system(size: 11.5))
@@ -301,6 +329,14 @@ private struct AgentExpandedBottomView: View {
         currentLiveActivityShowApprovalButtons()
     }
 
+    private var isStaleNonTerminal: Bool {
+        LiveActivityStalePolicy.isStaleNonTerminal(isStale: context.isStale, status: context.state.status)
+    }
+
+    private var showInteractiveActions: Bool {
+        LiveActivityStalePolicy.shouldShowInteractiveActions(isStale: context.isStale, status: context.state.status)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -311,23 +347,24 @@ private struct AgentExpandedBottomView: View {
                 LiveActivityTimeBadge(
                     state: context.state,
                     color: .secondary,
-                    alignment: .trailing
+                    alignment: .trailing,
+                    isStale: context.isStale
                 )
             }
             
             if shouldHideSummary {
-                let iconInfo = hiddenLiveActivitySummaryIcon(for: context.state, isDark: true)
+                let iconInfo = hiddenLiveActivitySummaryIcon(for: context.state, isDark: true, isStale: context.isStale)
                 HStack(alignment: .center, spacing: 6) {
                     Image(systemName: iconInfo.name)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(iconInfo.color)
-                    Text(hiddenLiveActivitySummaryText(for: context.state))
+                    Text(hiddenLiveActivitySummaryText(for: context.state, isStale: context.isStale))
                         .font(.system(size: 13, weight: .medium))
                         .foregroundColor(Color.white.opacity(0.75))
                         .lineLimit(1)
                 }
                 .padding(.vertical, 2)
-            } else if context.state.runningTaskCount > 0 {
+            } else if !isStaleNonTerminal && context.state.runningTaskCount > 0 {
                 let islandTasks: [AgentTaskSnapshot] = !context.state.runningTasks.isEmpty
                     ? Array(context.state.runningTasks.prefix(2))
                     : [AgentTaskSnapshot(id: "fallback", title: context.state.activeTaskTitle ?? String(localized: "后台任务"), command: context.state.activeTaskCommand)]
@@ -371,13 +408,19 @@ private struct AgentExpandedBottomView: View {
                 }
             } else {
                 HStack(alignment: .top, spacing: 6) {
-                    let iconInfo = dynamicActionIcon(for: context.state.latestAction, hasPendingAction: context.state.hasPendingAction, hasRunningTasks: false)
+                    let iconInfo = isStaleNonTerminal
+                        ? (name: "clock", color: Color.white.opacity(0.68))
+                        : dynamicActionIcon(for: context.state.latestAction, hasPendingAction: context.state.hasPendingAction, hasRunningTasks: false)
                     Image(systemName: iconInfo.name)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(iconInfo.color)
                         .padding(.top, 1)
                     
-                    Text(renderMarkdownText(context.state.latestAction, defaultColor: Color.white.opacity(0.92), isDark: true))
+                    let rawAction = context.state.latestAction.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let displayAction = (isStaleNonTerminal && rawAction.isEmpty)
+                        ? String(localized: "点击打开 App 同步最近活跃对话与任务状态")
+                        : context.state.latestAction
+                    Text(renderMarkdownText(displayAction, defaultColor: isStaleNonTerminal ? Color.white.opacity(0.72) : Color.white.opacity(0.92), isDark: true))
                         .font(.system(size: 13, weight: .medium))
                         .lineLimit(2)
                         .lineSpacing(2)
@@ -385,7 +428,7 @@ private struct AgentExpandedBottomView: View {
                 .padding(.vertical, 2)
             }
             
-            if context.state.hasPendingAction {
+            if showInteractiveActions && context.state.hasPendingAction {
                 if showApprovalButtons {
                     if context.state.requiresInAppReview || shouldHideSummary {
                         HStack(spacing: 5) {
@@ -437,7 +480,7 @@ private struct AgentExpandedBottomView: View {
                         .padding(.top, 2)
                     }
                 }
-            } else if context.state.status == "RUNNING" {
+            } else if showInteractiveActions && context.state.status == "RUNNING" {
                 if showStopButton {
                     HStack {
                         Spacer()
@@ -515,7 +558,14 @@ private struct AgentSmallActivityView: View {
         isDark ? Color(red: 0.45, green: 0.72, blue: 1.0) : Color(red: 0.12, green: 0.36, blue: 0.88)
     }
 
+    private var isStaleNonTerminal: Bool {
+        LiveActivityStalePolicy.isStaleNonTerminal(isStale: context.isStale, status: context.state.status)
+    }
+
     private var statusBadgeLabel: String {
+        if isStaleNonTerminal {
+            return String(localized: "等待中")
+        }
         if context.state.hasPendingAction {
             return String(localized: "待审批")
         }
@@ -532,6 +582,9 @@ private struct AgentSmallActivityView: View {
     }
 
     private var statusBadgeColor: Color {
+        if isStaleNonTerminal {
+            return .secondary
+        }
         if context.state.hasPendingAction {
             return .orange
         }
@@ -576,7 +629,11 @@ private struct AgentSmallActivityView: View {
 
     @ViewBuilder
     private var leadingIcon: some View {
-        if context.state.hasPendingAction {
+        if isStaleNonTerminal {
+            Image(systemName: "clock")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(.secondary)
+        } else if context.state.hasPendingAction {
             Image(systemName: "exclamationmark.circle.fill")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundColor(.orange)
@@ -625,12 +682,12 @@ private struct AgentSmallActivityView: View {
             // Row 2: Concrete current step / active background task (up to 2 lines, high legibility)
             if shouldHideSummary {
                 HStack(alignment: .center, spacing: 6) {
-                    let iconInfo = hiddenLiveActivitySummaryIcon(for: context.state, isDark: isDark)
+                    let iconInfo = hiddenLiveActivitySummaryIcon(for: context.state, isDark: isDark, isStale: context.isStale)
                     Image(systemName: iconInfo.name)
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundColor(iconInfo.color)
 
-                    Text(hiddenLiveActivitySummaryText(for: context.state))
+                    Text(hiddenLiveActivitySummaryText(for: context.state, isStale: context.isStale))
                         .font(.system(size: 13, weight: .medium))
                         .foregroundColor(secondaryColor)
                         .lineLimit(1)
@@ -638,12 +695,14 @@ private struct AgentSmallActivityView: View {
                 }
             } else {
                 HStack(alignment: .top, spacing: 6) {
-                    let iconInfo = dynamicActionIcon(
-                        for: detailText,
-                        hasPendingAction: context.state.hasPendingAction,
-                        hasRunningTasks: context.state.runningTaskCount > 0,
-                        isDark: isDark
-                    )
+                    let iconInfo = isStaleNonTerminal
+                        ? (name: "clock", color: secondaryColor)
+                        : dynamicActionIcon(
+                            for: detailText,
+                            hasPendingAction: context.state.hasPendingAction,
+                            hasRunningTasks: context.state.runningTaskCount > 0,
+                            isDark: isDark
+                        )
                     Image(systemName: iconInfo.name)
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundColor(iconInfo.color)
@@ -679,6 +738,14 @@ struct AgentLockScreenView: View {
 
     private var showApprovalButtons: Bool {
         currentLiveActivityShowApprovalButtons()
+    }
+
+    private var isStaleNonTerminal: Bool {
+        LiveActivityStalePolicy.isStaleNonTerminal(isStale: context.isStale, status: context.state.status)
+    }
+
+    private var showInteractiveActions: Bool {
+        LiveActivityStalePolicy.shouldShowInteractiveActions(isStale: context.isStale, status: context.state.status)
     }
 
     /// Always uses the high-contrast luminous dark-glass foreground palette over
@@ -732,13 +799,13 @@ struct AgentLockScreenView: View {
                 
                 // Middle row: Current Action / Subtask
                 if shouldHideSummary {
-                    let iconInfo = hiddenLiveActivitySummaryIcon(for: context.state, isDark: isDark)
+                    let iconInfo = hiddenLiveActivitySummaryIcon(for: context.state, isDark: isDark, isStale: context.isStale)
                     HStack(alignment: .center, spacing: 6) {
                         Image(systemName: iconInfo.name)
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundColor(iconInfo.color)
                         
-                        Text(hiddenLiveActivitySummaryText(for: context.state))
+                        Text(hiddenLiveActivitySummaryText(for: context.state, isStale: context.isStale))
                             .font(.system(size: 13, weight: .medium))
                             .foregroundColor(secondaryTextColor)
                             .lineLimit(1)
@@ -746,17 +813,23 @@ struct AgentLockScreenView: View {
                             .shadow(color: textShadowColor, radius: 1.2, x: 0, y: 0.5)
                     }
                     .padding(.vertical, 2)
-                } else if context.state.runningTaskCount > 0 {
+                } else if !isStaleNonTerminal && context.state.runningTaskCount > 0 {
                     compositeRunningTasksBlock
                 } else {
                     HStack(alignment: .top, spacing: 6) {
-                        let iconInfo = dynamicActionIcon(for: context.state.latestAction, hasPendingAction: context.state.hasPendingAction, hasRunningTasks: false, isDark: isDark)
+                        let iconInfo = isStaleNonTerminal
+                            ? (name: "clock", color: secondaryTextColor)
+                            : dynamicActionIcon(for: context.state.latestAction, hasPendingAction: context.state.hasPendingAction, hasRunningTasks: false, isDark: isDark)
                         Image(systemName: iconInfo.name)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(iconInfo.color)
                             .padding(.top, 1.5)
                         
-                        Text(renderMarkdownText(context.state.latestAction, defaultColor: actionTextColor, isDark: isDark))
+                        let rawAction = context.state.latestAction.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let displayAction = (isStaleNonTerminal && rawAction.isEmpty)
+                            ? String(localized: "点击打开 App 同步最近活跃对话与任务状态")
+                            : context.state.latestAction
+                        Text(renderMarkdownText(displayAction, defaultColor: isStaleNonTerminal ? secondaryTextColor : actionTextColor, isDark: isDark))
                             .font(.system(size: 13.5, weight: .medium))
                             .lineLimit(2)
                             .lineSpacing(2)
@@ -783,10 +856,11 @@ struct AgentLockScreenView: View {
                         state: context.state,
                         color: secondaryTextColor,
                         alignment: .leading,
-                        shadowColor: textShadowColor
+                        shadowColor: textShadowColor,
+                        isStale: context.isStale
                     )
                     
-                    if context.state.runningTaskCount > 0 {
+                    if !isStaleNonTerminal && context.state.runningTaskCount > 0 {
                         Text("·")
                             .font(.system(size: 11.5))
                             .foregroundColor(secondaryTextColor)
@@ -800,7 +874,7 @@ struct AgentLockScreenView: View {
                     
                     Spacer(minLength: 4)
                     
-                    if context.state.hasPendingAction {
+                    if showInteractiveActions && context.state.hasPendingAction {
                         if showApprovalButtons {
                             if context.state.requiresInAppReview || shouldHideSummary {
                                 HStack(spacing: 3) {
@@ -854,7 +928,7 @@ struct AgentLockScreenView: View {
                                 .layoutPriority(2)
                             }
                         }
-                    } else if context.state.status == "RUNNING" {
+                    } else if showInteractiveActions && context.state.status == "RUNNING" {
                         if showStopButton {
                             Button(intent: StopAgentRunIntent(cascadeId: context.attributes.cascadeId, gatewayId: context.attributes.gatewayId ?? "")) {
                                 HStack(spacing: 4) {
@@ -896,7 +970,15 @@ struct AgentLockScreenView: View {
     @ViewBuilder
     private var avatarBadge: some View {
         ZStack {
-            if context.state.hasPendingAction {
+            if isStaleNonTerminal {
+                Image("AppLogoTransparent")
+                    .renderingMode(.original)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 40, height: 26)
+                    .opacity(0.7)
+                    .shadow(color: Color.black.opacity(0.22), radius: 2, x: 0, y: 1)
+            } else if context.state.hasPendingAction {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 26))
                     .foregroundColor(.orange)
@@ -921,7 +1003,15 @@ struct AgentLockScreenView: View {
     // MARK: - Status Badge
     @ViewBuilder
     private var statusBadge: some View {
-        if context.state.hasPendingAction {
+        if isStaleNonTerminal {
+            Text("等待中")
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundColor(Color.white.opacity(0.78))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(Color.white.opacity(0.14))
+                .cornerRadius(5)
+        } else if context.state.hasPendingAction {
             Text("待审批")
                 .font(.system(size: 11.5, weight: .bold))
                 .foregroundColor(Color(red: 1.0, green: 0.78, blue: 0.42))
@@ -1083,8 +1173,12 @@ private func currentLiveActivityShowApprovalButtons() -> Bool {
 }
 
 private func hiddenLiveActivitySummaryText(
-    for state: AgentActivityAttributes.ContentState
+    for state: AgentActivityAttributes.ContentState,
+    isStale: Bool = false
 ) -> String {
+    if LiveActivityStalePolicy.isStaleNonTerminal(isStale: isStale, status: state.status) {
+        return String(localized: "点击打开 App 同步最近活跃对话与任务状态")
+    }
     if state.hasPendingAction {
         return String(localized: "有待确认操作 · 进入 App 处理")
     }
@@ -1106,8 +1200,12 @@ private func hiddenLiveActivitySummaryText(
 
 private func hiddenLiveActivitySummaryIcon(
     for state: AgentActivityAttributes.ContentState,
-    isDark: Bool
+    isDark: Bool,
+    isStale: Bool = false
 ) -> (name: String, color: Color) {
+    if LiveActivityStalePolicy.isStaleNonTerminal(isStale: isStale, status: state.status) {
+        return ("clock", isDark ? Color.white.opacity(0.68) : Color(red: 0.38, green: 0.41, blue: 0.46))
+    }
     if state.hasPendingAction {
         return ("exclamationmark.circle.fill", isDark ? .orange : Color(red: 0.85, green: 0.35, blue: 0.0))
     }

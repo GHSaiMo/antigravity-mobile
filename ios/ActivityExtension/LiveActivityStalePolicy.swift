@@ -1,0 +1,36 @@
+import Foundation
+
+/// Pure state-degradation policy for Live Activity widgets when ActivityKit transitions
+/// a card past `staleDate` (`context.isStale == true`).
+///
+/// Kept free of WidgetKit/UIKit imports so standalone `swiftc` regression tests can verify
+/// every transition without requiring a simulator or UI host.
+public nonisolated enum LiveActivityStalePolicy {
+    public static func isTerminalStatus(_ status: String) -> Bool {
+        switch status.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() {
+        case "COMPLETED", "FAILED", "CANCELLED":
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// True when the system has marked the Live Activity stale while its last known status
+    /// was still non-terminal (`RUNNING`, `TASK_RUNNING`, `WAITING_APPROVAL`, etc.).
+    /// Terminal cards (`COMPLETED`/`FAILED`/`CANCELLED`) are never downgraded.
+    public static func isStaleNonTerminal(isStale: Bool, status: String) -> Bool {
+        isStale && !isTerminalStatus(status)
+    }
+
+    /// Only allow the ticking `Text(startDate, style: .timer)` while the card is fresh and active.
+    /// Once `isStale` is true, freeze the timer so an orphaned card never ticks for up to 12 hours.
+    public static func shouldShowLiveTimer(isStale: Bool, isActiveRunningState: Bool) -> Bool {
+        !isStale && isActiveRunningState
+    }
+
+    /// Hide interactive approval and Stop buttons on stale non-terminal cards so users are not
+    /// offered actions for an out-of-sync session snapshot.
+    public static func shouldShowInteractiveActions(isStale: Bool, status: String) -> Bool {
+        !isStaleNonTerminal(isStale: isStale, status: status)
+    }
+}

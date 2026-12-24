@@ -31,10 +31,12 @@ const (
 	liveActivityFailMaxBackoff         = 5 * time.Minute
 	liveActivityClientErrBaseBackoff   = 2 * time.Minute
 	liveActivityClientErrMaxBackoff    = 30 * time.Minute
-	liveActivityStaleTTL               = 30 * time.Minute
-	liveActivityEndDismissDelaySec     = 15
-	liveActivityEndMaxTransientRetries = 3
-	maxLiveActivityCoalesceWorkers     = 4
+	liveActivityStaleTTL                = 30 * time.Minute
+	liveActivityEndDismissDelaySec      = 15
+	liveActivityEndMaxTransientRetries  = 3
+	liveActivityReconcileLateTokenDelay = 2 * time.Second
+	liveActivityLateEndHubFallbackTTL   = 10 * time.Minute
+	maxLiveActivityCoalesceWorkers      = 4
 	maxLiveActivitySendConcurrency     = 8
 	// MaxLiveActivityCards caps concurrent Live Activity cards (WAITING_APPROVAL > most recently active).
 	MaxLiveActivityCards  = 3
@@ -164,6 +166,13 @@ type liveActivityTrack struct {
 	failCount            map[string]int       // deviceID -> consecutive failure count
 }
 
+type liveActivityEndedMeta struct {
+	endedAt     time.Time
+	title       string
+	finalStatus string
+	stepCount   int
+}
+
 // LiveActivityDispatcher translates Antigravity trajectory states into throttled, budget-aware APNs Live Activity pushes.
 type LiveActivityDispatcher struct {
 	mu                      sync.Mutex
@@ -171,13 +180,15 @@ type LiveActivityDispatcher struct {
 	enabled                 bool
 	redact                  bool
 	startDelay              time.Duration
+	reconcileLateTokenDelay time.Duration
 	gatewayID               string
 	gatewayName             string
 	remoteHostResolver      func(cascadeID string) string
 	nowFunc                 func() time.Time
-	tracks                  map[string]*liveActivityTrack  // cascadeID -> tracking state
-	endedAt                 map[string]time.Time           // cascadeID -> recent EndSession timestamp
-	endSeq                  map[string]uint64              // cascadeID -> monotonic EndSession/eviction counter
+	tracks                  map[string]*liveActivityTrack    // cascadeID -> tracking state
+	endedAt                 map[string]time.Time             // cascadeID -> recent EndSession timestamp
+	endedMeta               map[string]liveActivityEndedMeta // cascadeID -> recent EndSession metadata for late-token reconciliation
+	endSeq                  map[string]uint64                // cascadeID -> monotonic EndSession/eviction counter
 	endRetryAfter           map[string]time.Time           // "deviceID\x00cascadeID" -> earliest retry timestamp after transient end failure
 	endFailCount            map[string]int                 // "deviceID\x00cascadeID" -> consecutive transient end failure count
 	cascadeStripes          [64]sync.Mutex                 // fixed striped locks for per-cascade send serialization
@@ -386,18 +397,20 @@ func (d *LiveActivityDispatcher) admitLocked(cascadeID string, pending bool, tit
 // NewLiveActivityDispatcher constructs a LiveActivityDispatcher backed by client.
 func NewLiveActivityDispatcher(client *APNsRelayClient, enabled bool) *LiveActivityDispatcher {
 	return &LiveActivityDispatcher{
-		client:           client,
-		enabled:          enabled,
-		startDelay:       defaultLiveActivityStartDelay(),
-		nowFunc:          time.Now,
-		tracks:           make(map[string]*liveActivityTrack),
-		endedAt:          make(map[string]time.Time),
-		endSeq:           make(map[string]uint64),
-		endRetryAfter:    make(map[string]time.Time),
-		endFailCount:     make(map[string]int),
-		members:          make(map[string]*liveActivityMember),
-		pendingLatest:    make(map[string]*proxy.TrajectoryDetails),
-		coalesceInFlight: make(map[string]bool),
+		client:                  client,
+		enabled:                 enabled,
+		startDelay:              defaultLiveActivityStartDelay(),
+		reconcileLateTokenDelay: liveActivityReconcileLateTokenDelay,
+		nowFunc:                 time.Now,
+		tracks:                  make(map[string]*liveActivityTrack),
+		endedAt:                 make(map[string]time.Time),
+		endedMeta:               make(map[string]liveActivityEndedMeta),
+		endSeq:                  make(map[string]uint64),
+		endRetryAfter:           make(map[string]time.Time),
+		endFailCount:            make(map[string]int),
+		members:                 make(map[string]*liveActivityMember),
+		pendingLatest:           make(map[string]*proxy.TrajectoryDetails),
+		coalesceInFlight:        make(map[string]bool),
 	}
 }
 
@@ -944,6 +957,7 @@ func (d *LiveActivityDispatcher) syncFromDetails(ctx context.Context, details *p
 	// reflects true run duration: short <15s runs stay debounced, while a task that already ran >15s
 	// at the desktop can Push-to-Start immediately the moment the user locks their computer.
 	d.mu.Lock()
+	delete(d.endedMeta, cascadeID)
 	tr, exists := d.tracks[cascadeID]
 	if !exists {
 		tr = &liveActivityTrack{
@@ -1042,6 +1056,15 @@ func (d *LiveActivityDispatcher) syncFromDetails(ctx context.Context, details *p
 	if victim != "" {
 		delete(d.tracks, victim)
 		d.endedAt[victim] = now
+		if d.endedMeta == nil {
+			d.endedMeta = make(map[string]liveActivityEndedMeta)
+		}
+		d.endedMeta[victim] = liveActivityEndedMeta{
+			endedAt:     now,
+			title:       vm.title,
+			finalStatus: "COMPLETED",
+			stepCount:   vm.steps,
+		}
 		if d.endSeq == nil {
 			d.endSeq = make(map[string]uint64)
 		}
@@ -1104,6 +1127,7 @@ func (d *LiveActivityDispatcher) syncFromDetails(ctx context.Context, details *p
 	}
 
 	d.mu.Lock()
+	delete(d.endedMeta, cascadeID)
 	tr = d.tracks[cascadeID]
 	if tr == nil {
 		tr = &liveActivityTrack{
@@ -1445,6 +1469,15 @@ func (d *LiveActivityDispatcher) EndSession(ctx context.Context, cascadeID, titl
 	delete(d.desktopMuteLoggedAt, cascadeID)
 	delete(d.desktopMuteLoggedAt, "routine:"+cascadeID)
 	d.endedAt[cascadeID] = now
+	if d.endedMeta == nil {
+		d.endedMeta = make(map[string]liveActivityEndedMeta)
+	}
+	d.endedMeta[cascadeID] = liveActivityEndedMeta{
+		endedAt:     now,
+		title:       title,
+		finalStatus: finalStatus,
+		stepCount:   stepCount,
+	}
 	if d.endSeq == nil {
 		d.endSeq = make(map[string]uint64)
 	}
@@ -1480,6 +1513,15 @@ func (d *LiveActivityDispatcher) EndSessionImmediate(ctx context.Context, cascad
 	delete(d.desktopMuteLoggedAt, cascadeID)
 	delete(d.desktopMuteLoggedAt, "routine:"+cascadeID)
 	d.endedAt[cascadeID] = now
+	if d.endedMeta == nil {
+		d.endedMeta = make(map[string]liveActivityEndedMeta)
+	}
+	d.endedMeta[cascadeID] = liveActivityEndedMeta{
+		endedAt:     now,
+		title:       title,
+		finalStatus: finalStatus,
+		stepCount:   stepCount,
+	}
 	if d.endSeq == nil {
 		d.endSeq = make(map[string]uint64)
 	}
@@ -1654,13 +1696,188 @@ func (d *LiveActivityDispatcher) sendEndWithDismissDelay(ctx context.Context, ca
 	wg.Wait()
 }
 
-// CleanupStaleTracks evicts old in-memory throttle records.
+// ReconcileLateUpdateToken checks whether a newly registered live_activity_update token
+// belongs to a cascade that already finished (e.g. a delayed Push-to-Start token uploaded
+// after EndSession already skipped it). When confirmed terminal/idle, it immediately sends
+// an APNs "end" push to that single target and removes the stale token.
+func (d *LiveActivityDispatcher) ReconcileLateUpdateToken(
+	ctx context.Context,
+	deviceID, cascadeID, token string,
+	fetchDetails func(string) (*proxy.TrajectoryDetails, error),
+	hasPendingImmediate func(string) bool,
+) {
+	deviceID = strings.TrimSpace(deviceID)
+	cascadeID = strings.TrimSpace(cascadeID)
+	token = strings.TrimSpace(token)
+	if !d.IsActive() || deviceID == "" || cascadeID == "" || token == "" {
+		return
+	}
+
+	d.mu.Lock()
+	delay := d.reconcileLateTokenDelay
+	d.mu.Unlock()
+	if delay > 0 {
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+	} else if ctx.Err() != nil {
+		return
+	}
+
+	defer d.lockCascade(cascadeID)()
+
+	target, ok := d.client.Store().GetLiveActivityToken(deviceID, cascadeID)
+	if !ok || target.Token != token {
+		return
+	}
+
+	d.mu.Lock()
+	if _, active := d.tracks[cascadeID]; active {
+		d.mu.Unlock()
+		return
+	}
+	meta, hasEndedMeta := d.endedMeta[cascadeID]
+	activeDevCheck := d.activeDeviceCheck
+	now := d.nowFunc()
+	d.mu.Unlock()
+
+	if hasPendingImmediate != nil && hasPendingImmediate(cascadeID) {
+		return
+	}
+
+	var (
+		shouldEnd   bool
+		title       string
+		finalStatus string
+		stepCount   int
+	)
+
+	var (
+		details  *proxy.TrajectoryDetails
+		fetchErr error
+	)
+	if fetchDetails != nil {
+		details, fetchErr = fetchDetails(cascadeID)
+	}
+	if fetchErr == nil && details != nil {
+		st := BuildContentState(details, now)
+		inProg, _ := IsCascadeInProgressWithSignals(details, CascadeProgressSignals{})
+		if !isTerminalLiveActivityStatus(st.Status) || inProg {
+			return
+		}
+		shouldEnd = true
+		title = details.Title
+		finalStatus = st.Status
+		stepCount = details.TotalSteps
+	} else {
+		if hasEndedMeta &&
+			!meta.endedAt.IsZero() &&
+			now.Sub(meta.endedAt) >= 0 &&
+			now.Sub(meta.endedAt) < liveActivityLateEndHubFallbackTTL &&
+			(activeDevCheck == nil || !activeDevCheck(deviceID)) {
+			shouldEnd = true
+			title = meta.title
+			finalStatus = meta.finalStatus
+			stepCount = meta.stepCount
+		} else {
+			return
+		}
+	}
+
+	if !shouldEnd {
+		return
+	}
+
+	curTarget, curOK := d.client.Store().GetLiveActivityToken(deviceID, cascadeID)
+	if !curOK || curTarget.Token != token {
+		return
+	}
+
+	slog.Info("[APNs] Reconciling late Live Activity update token for completed cascade",
+		"device_id", deviceID,
+		"cascade_id", shortID(cascadeID),
+		"status", finalStatus,
+	)
+	d.sendEndToSingleTarget(ctx, curTarget, cascadeID, title, finalStatus, stepCount, now, 0, false)
+}
+
+func (d *LiveActivityDispatcher) sendEndToSingleTarget(
+	ctx context.Context,
+	target APNsLiveActivityTarget,
+	cascadeID, title, finalStatus string,
+	stepCount int,
+	now time.Time,
+	dismissDelay time.Duration,
+	quiet bool,
+) {
+	title = SanitizePushText(title)
+	if isLiveActivityUntitledTitle(title) {
+		title = "Multigravity Agent"
+	}
+	if stepCount < 1 {
+		stepCount = 1
+	}
+	if strings.TrimSpace(finalStatus) == "" {
+		finalStatus = "COMPLETED"
+	}
+
+	convTitle := truncateString(title, 40)
+	if d.Redact() {
+		convTitle = msgRedactedSessionTitleFor(target.Lang)
+	}
+	finalState := LiveActivityContentState{
+		ConversationTitle: convTitle,
+		Status:            finalStatus,
+		StepCount:         stepCount,
+		LatestAction:      liveActivityEndSummary(target.Lang, finalStatus, quiet),
+		RunningTaskCount:  0,
+		RunningTasks:      []LiveActivityTaskSnapshot{},
+		HasPendingAction:  false,
+		LastUpdated:       float64(now.Unix()),
+	}
+	req := APNsLiveActivityRequest{
+		Event:         "end",
+		Priority:      10,
+		Timestamp:     now.Unix(),
+		DismissalDate: now.Add(dismissDelay).Unix(),
+		CollapseID:    liveActivityCollapseID(cascadeID),
+		ContentState:  finalState,
+	}
+	if err := d.client.SendLiveActivity(ctx, target, req); err != nil {
+		if errors.Is(err, errAPNsTokenUnregistered) {
+			d.client.Store().RemoveLiveActivityTokenIfMatch(target.DeviceID, cascadeID, target.Token)
+			return
+		}
+		var rej *apnsRejectedError
+		if errors.As(err, &rej) && rej.IsNonRateLimitClientError() {
+			slog.Warn("[APNs] Late Live Activity end push permanently rejected; clearing stale token",
+				"device_id", target.DeviceID,
+				"cascade_id", shortID(cascadeID),
+				"err", err,
+			)
+			d.client.Store().RemoveLiveActivityTokenIfMatch(target.DeviceID, cascadeID, target.Token)
+			return
+		}
+		slog.Warn("[APNs] Late Live Activity end push failed; keeping token for later cleanup",
+			"device_id", target.DeviceID,
+			"cascade_id", shortID(cascadeID),
+			"err", err,
+		)
+		return
+	}
+	d.client.Store().RemoveLiveActivityTokenIfMatch(target.DeviceID, cascadeID, target.Token)
+}
+
+// CleanupStaleTracks evicts old in-memory throttle records and prunes expired persisted activity tokens.
 func (d *LiveActivityDispatcher) CleanupStaleTracks(maxAge time.Duration) {
 	if d == nil {
 		return
 	}
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	now := d.nowFunc()
 	for cid, tr := range d.tracks {
 		ref := tr.lastSentAt
@@ -1675,6 +1892,12 @@ func (d *LiveActivityDispatcher) CleanupStaleTracks(maxAge time.Duration) {
 		if now.Sub(ended) > maxAge {
 			delete(d.endedAt, cid)
 			delete(d.endSeq, cid)
+			delete(d.endedMeta, cid)
+		}
+	}
+	for cid, meta := range d.endedMeta {
+		if now.Sub(meta.endedAt) > maxAge {
+			delete(d.endedMeta, cid)
 		}
 	}
 	for cid, loggedAt := range d.desktopMuteLoggedAt {
@@ -1687,6 +1910,12 @@ func (d *LiveActivityDispatcher) CleanupStaleTracks(maxAge time.Duration) {
 			delete(d.endRetryAfter, k)
 			delete(d.endFailCount, k)
 		}
+	}
+	client := d.client
+	d.mu.Unlock()
+
+	if client != nil && client.Store() != nil {
+		client.Store().PruneExpiredActivityTokens()
 	}
 }
 
