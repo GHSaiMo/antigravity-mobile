@@ -692,12 +692,13 @@ func GetTokenHistory(forceRefresh bool) (*TokenHistoryResponse, error) {
 	now := time.Now()
 	todayKey := now.Format("2006-01-02")
 	ledgerPath, _ := tokenLedgerFilePath()
+	wantPlanTier, _ := PlanMonthlyUSDForTier(LastKnownSubscriptionTier())
 
 	// Fast path: 15s response cache hit under RLock (zero contention with concurrent readers).
 	if !forceRefresh {
 		historyMu.RLock()
 		resp := cachedHistoryResp
-		fresh := resp != nil && cachedLedgerPath == ledgerPath && cachedHistoryDayKey == todayKey && now.Sub(cachedHistoryAt) < 15*time.Second
+		fresh := resp != nil && cachedLedgerPath == ledgerPath && cachedHistoryDayKey == todayKey && cachedHistoryPlanTier == wantPlanTier && now.Sub(cachedHistoryAt) < 15*time.Second
 		historyMu.RUnlock()
 		if fresh {
 			fxRates, fxUpdatedAt, _ := SnapshotFXRates()
@@ -705,7 +706,7 @@ func GetTokenHistory(forceRefresh bool) (*TokenHistoryResponse, error) {
 				return resp, nil
 			}
 			historyMu.Lock()
-			if cachedHistoryResp != nil && cachedLedgerPath == ledgerPath && cachedHistoryDayKey == todayKey && now.Sub(cachedHistoryAt) < 15*time.Second {
+			if cachedHistoryResp != nil && cachedLedgerPath == ledgerPath && cachedHistoryDayKey == todayKey && cachedHistoryPlanTier == wantPlanTier && now.Sub(cachedHistoryAt) < 15*time.Second {
 				if patched, changed := patchHistoryFXAndSpeed(cachedHistoryResp, fxRates, fxUpdatedAt, nil); changed {
 					cachedHistoryResp = patched
 				}
@@ -745,9 +746,10 @@ func GetTokenHistory(forceRefresh bool) (*TokenHistoryResponse, error) {
 	// Re-check 15s cache after entering singleflight (another flight may have just populated it).
 	now = time.Now()
 	todayKey = now.Format("2006-01-02")
+	wantPlanTier, _ = PlanMonthlyUSDForTier(LastKnownSubscriptionTier())
 	if !forceRefresh {
 		historyMu.RLock()
-		if cachedHistoryResp != nil && cachedLedgerPath == ledgerPath && cachedHistoryDayKey == todayKey && now.Sub(cachedHistoryAt) < 15*time.Second {
+		if cachedHistoryResp != nil && cachedLedgerPath == ledgerPath && cachedHistoryDayKey == todayKey && cachedHistoryPlanTier == wantPlanTier && now.Sub(cachedHistoryAt) < 15*time.Second {
 			resp = cachedHistoryResp
 			historyMu.RUnlock()
 			fxRates, fxUpdatedAt, _ := SnapshotFXRates()

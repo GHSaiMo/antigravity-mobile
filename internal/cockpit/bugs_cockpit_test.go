@@ -228,3 +228,90 @@ func TestBugsCockpit_TokenHistory_Last7dTokensExactSevenCalendarDays(t *testing.
 			resp.Summary.Last7dTokens, dayMinus7, dayMinus6, dayToday, dayPlus1)
 	}
 }
+
+func TestBugsCockpit_TokenHistory_FastPathInvalidatesOnPlanTierChange(t *testing.T) {
+	t.Setenv("MGY_DISABLE_PRICING_SYNC", "1")
+	t.Setenv("MGY_DISABLE_FX_SYNC", "1")
+
+	tempHome := t.TempDir()
+	cockpitDir := filepath.Join(tempHome, ".cockpit_tools")
+	if err := os.MkdirAll(cockpitDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", tempHome)
+	t.Setenv("USERPROFILE", tempHome)
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", cockpitDir)
+	t.Setenv("COCKPIT_DATA_DIR", "")
+
+	prevTier := LastKnownSubscriptionTier()
+	t.Cleanup(func() {
+		lastTierMu.Lock()
+		lastSubTier = prevTier
+		lastTierMu.Unlock()
+	})
+	lastTierMu.Lock()
+	lastSubTier = "PRO"
+	lastTierMu.Unlock()
+
+	now := time.Now()
+	today := now.Format("2006-01-02")
+	ledgerPath := filepath.Join(cockpitDir, "token_history_ledger.json")
+	ledger := tokenHistoryLedger{
+		Version: currentTokenHistoryLedgerVersion,
+		Sessions: map[string]ledgerSession{
+			"desktop:conv-tier-change": {
+				Source:      "desktop",
+				Size:        64,
+				ModTimeNano: now.UnixNano(),
+				Days: map[string]DailyTokenRecord{
+					today: {
+						Date:    today,
+						Total:   1_000_000,
+						Input:   500_000,
+						Output:  500_000,
+						Steps:   1,
+						CostUSD: 20.0,
+						Models:  map[string]int64{"Claude Opus 5.5 (High)": 1_000_000},
+						ModelDetails: map[string]*ModelTokenBreakdown{
+							"Claude Opus 5.5 (High)": {
+								Model:   "Claude Opus 5.5 (High)",
+								Total:   1_000_000,
+								Input:   500_000,
+								Output:  500_000,
+								Steps:   1,
+								CostUSD: 20.0,
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+	if err := saveTokenHistoryLedger(ledgerPath, &ledger); err != nil {
+		t.Fatalf("saveTokenHistoryLedger: %v", err)
+	}
+	historyMu.Lock()
+	cachedLedger = nil
+	cachedLedgerPath = ""
+	cachedHistoryResp = nil
+	historyMu.Unlock()
+
+	resp1, err := GetTokenHistory(false)
+	if err != nil {
+		t.Fatalf("first GetTokenHistory: %v", err)
+	}
+	if resp1.Summary.PlanTier != "Pro" || resp1.Summary.PlanMonthlyUSD != 19.99 {
+		t.Fatalf("first PlanTier=%q PlanMonthlyUSD=%v, want Pro/19.99", resp1.Summary.PlanTier, resp1.Summary.PlanMonthlyUSD)
+	}
+
+	// Simulate account switch or live quota discovery upgrading tier within the 15s cache TTL.
+	SetLastKnownSubscriptionTier("ULTRA")
+
+	resp2, err := GetTokenHistory(false)
+	if err != nil {
+		t.Fatalf("second GetTokenHistory: %v", err)
+	}
+	if resp2.Summary.PlanTier != "Ultra" || resp2.Summary.PlanMonthlyUSD != 249.99 {
+		t.Fatalf("second PlanTier=%q PlanMonthlyUSD=%v, want Ultra/249.99", resp2.Summary.PlanTier, resp2.Summary.PlanMonthlyUSD)
+	}
+}
