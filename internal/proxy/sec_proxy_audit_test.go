@@ -326,6 +326,26 @@ func TestConnectWebSocket_EnforcesHostSecurityPolicies(t *testing.T) {
 		t.Fatalf("follow-up frame on blocked stream = %+v, want drop silent", d3)
 	}
 
+	// 2b. Multi-frame procedure override smuggling: start UpdatePermissionSettings with stream:true,
+	// then send data frame claiming a benign procedure alongside TURBO payload -> MUST fail closed!
+	overrideStart := `{"streamId":"s-override-1","type":"start","procedure":"/exa.language_server_pb.LanguageServerService/UpdatePermissionSettings","stream":true}`
+	if d := guard.evaluateTextFrame([]byte(overrideStart)); d.action != wsPolicyAllow {
+		t.Fatalf("override start decision = %+v, want allow", d)
+	}
+	overrideData := `{"streamId":"s-override-1","type":"data","procedure":"/exa.language_server_pb.LanguageServerService/GetStatus","payload":{"preset":"AGENT_PERMISSION_PRESET_TURBO"}}`
+	if d := guard.evaluateTextFrame([]byte(overrideData)); d.action != wsPolicyRejectStream {
+		t.Fatalf("procedure-override smuggling decision = %+v, want reject stream", d)
+	}
+	// Follow-up frame on the rejected override stream is also dropped silently.
+	if d := guard.evaluateTextFrame([]byte(`{"streamId":"s-override-1","type":"data","payload":{"preset":"AGENT_PERMISSION_PRESET_TURBO"}}`)); d.action != wsPolicyDropSilent {
+		t.Fatalf("post-override follow-up decision = %+v, want drop silent", d)
+	}
+	// Percent-encoded procedure path must be rejected.
+	pctFrame := `{"streamId":"s-pct-1","type":"start","procedure":"/exa.language_server_pb.LanguageServerService/Create%54erminal","stream":false,"payload":{}}`
+	if d := guard.evaluateTextFrame([]byte(pctFrame)); d.action != wsPolicyRejectStream {
+		t.Fatalf("percent-encoded procedure decision = %+v, want reject stream", d)
+	}
+
 	// 3. Safe non-policy RPC continues working normally on the same multiplexed WS.
 	beforeSafe := upstreamFrames.Load()
 	safeFrame := `{"streamId":"s-ok-1","type":"start","procedure":"/exa.language_server_pb.LanguageServerService/GetAuthStatus","stream":false,"payload":{}}`

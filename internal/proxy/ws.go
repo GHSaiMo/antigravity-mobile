@@ -1000,7 +1000,7 @@ func normalizeConnectWSProcedure(raw string) (string, bool) {
 	if s == "" {
 		return "", true
 	}
-	if strings.ContainsAny(s, "\\\x00?# \t\r\n") || strings.Contains(s, "..") {
+	if strings.ContainsAny(s, "\\\x00?#% \t\r\n") || strings.Contains(s, "..") {
 		return "", false
 	}
 	if !strings.HasPrefix(s, "/") {
@@ -1166,19 +1166,6 @@ func (g *wsHostPolicyGuard) evaluateTextFrame(frame []byte) wsPolicyDecision {
 		}
 	}
 
-	effectiveProc := normProc
-	if effectiveProc == "" && streamID != "" {
-		effectiveProc = g.streamProcs[streamID]
-	}
-
-	// Fail closed if a data/payload frame arrives without a known procedure while host policy is active.
-	if effectiveProc == "" && hasAnyPayload && frameType != "ping" && frameType != "pong" {
-		if streamID != "" {
-			return wsPolicyDecision{action: wsPolicyRejectStream, streamID: streamID, reason: "unknown stream rejected under active host policy"}
-		}
-		return wsPolicyDecision{action: wsPolicyCloseConn, reason: "unknown stream rejected under active host policy"}
-	}
-
 	rejectWith := func(reason string) wsPolicyDecision {
 		if streamID != "" {
 			delete(g.streamProcs, streamID)
@@ -1188,9 +1175,27 @@ func (g *wsHostPolicyGuard) evaluateTextFrame(frame []byte) wsPolicyDecision {
 				}
 				g.blockedStreams[streamID] = struct{}{}
 			}
-			return wsPolicyDecision{action: wsPolicyRejectStream, streamID: streamID, procedure: effectiveProc, reason: reason}
+			return wsPolicyDecision{action: wsPolicyRejectStream, streamID: streamID, procedure: normProc, reason: reason}
 		}
 		return wsPolicyDecision{action: wsPolicyCloseConn, reason: reason}
+	}
+
+	effectiveProc := normProc
+	if streamID != "" {
+		if existingProc, hasExisting := g.streamProcs[streamID]; hasExisting {
+			if normProc != "" && normProc != existingProc {
+				return rejectWith("conflicting procedure for active stream")
+			}
+			effectiveProc = existingProc
+		}
+	}
+
+	// Fail closed if a data/payload frame arrives without a known procedure while host policy is active.
+	if effectiveProc == "" && hasAnyPayload && frameType != "ping" && frameType != "pong" {
+		if streamID != "" {
+			return wsPolicyDecision{action: wsPolicyRejectStream, streamID: streamID, reason: "unknown stream rejected under active host policy"}
+		}
+		return wsPolicyDecision{action: wsPolicyCloseConn, reason: "unknown stream rejected under active host policy"}
 	}
 
 	if config.GetDisableTerminal() && isTerminalRPCPath(effectiveProc) {

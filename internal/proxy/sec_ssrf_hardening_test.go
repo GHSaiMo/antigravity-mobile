@@ -465,12 +465,53 @@ func TestSecSSRF_OAuthAuthURLStateBindingDialGuardAndErrorRedaction(t *testing.T
 		t.Fatalf("expected 400 when state mismatches, got %d hits=%d body=%s", recWrongState.Code, cbHits.Load(), recWrongState.Body.String())
 	}
 
+	// Duplicate state query param (?state=valid&state=forged) -> 400
+	recDupState := httptest.NewRecorder()
+	p.HandleMcpOAuth(recDupState, httptest.NewRequest(http.MethodPost, "/gateway/oauth/callback-forward",
+		strings.NewReader(`{"callbackUrl":"`+cbSrv.URL+`/oauth/cb?code=abc&state=secret-nonce-42&state=forged"}`)))
+	if recDupState.Code != http.StatusBadRequest || cbHits.Load() != 0 {
+		t.Fatalf("expected 400 when duplicate state params are sent, got %d hits=%d body=%s", recDupState.Code, cbHits.Load(), recDupState.Body.String())
+	}
+
 	// Exact matching state -> 200
 	recGoodState := httptest.NewRecorder()
 	p.HandleMcpOAuth(recGoodState, httptest.NewRequest(http.MethodPost, "/gateway/oauth/callback-forward",
 		strings.NewReader(`{"callbackUrl":"`+cbSrv.URL+`/oauth/cb?code=abc&state=secret-nonce-42"}`)))
 	if recGoodState.Code != http.StatusOK || cbHits.Load() != 1 {
 		t.Fatalf("expected 200 when state matches, got %d hits=%d body=%s", recGoodState.Code, cbHits.Load(), recGoodState.Body.String())
+	}
+
+	// Expired bound states must fail closed (never degrade to state-less allow) even if target expiry was refreshed.
+	p.oauthLoopbackMu.Lock()
+	cbKey := oauthLoopbackKey{port: cbPort, path: "/oauth/cb"}
+	p.oauthLoopbackTargets[cbKey] = now.Add(30 * time.Minute)
+	if binding := p.oauthLoopbackStates[cbKey]; binding != nil {
+		for st := range binding.states {
+			binding.states[st] = now.Add(-1 * time.Second)
+		}
+	}
+	p.oauthLoopbackMu.Unlock()
+	if p.verifyLoopbackOAuthState(cbPort, "/oauth/cb", "secret-nonce-42") {
+		t.Fatalf("expected expired state binding to fail closed, not fall back to state-less")
+	}
+	if p.isRegisteredLoopbackOAuthTarget(cbPort, "/oauth/cb") {
+		t.Fatalf("expected target with all expired bound states to be purged on verification")
+	}
+
+	// Evicting oldest target at oauthLoopbackMaxTargets capacity removes target and state together (no state-less leak).
+	p.registerLoopbackOAuthTargetsFromAuthURL(
+		"https://auth.example.com/authorize?redirect_uri=" + url.QueryEscape(cbSrv.URL+"/oauth/evict") + "&state=evict-state-1",
+	)
+	for i := 0; i < oauthLoopbackMaxTargets; i++ {
+		now = now.Add(time.Second)
+		p.registerLoopbackOAuthTargetsFromAuthURL(fmt.Sprintf(
+			"https://auth.example.com/authorize?redirect_uri=%s&state=fill-%d",
+			url.QueryEscape(fmt.Sprintf("http://127.0.0.1:%d/oauth/fill-%d", 40000+i, i)),
+			i,
+		))
+	}
+	if p.isRegisteredLoopbackOAuthTarget(cbPort, "/oauth/evict") || p.verifyLoopbackOAuthState(cbPort, "/oauth/evict", "evict-state-1") {
+		t.Fatalf("expected evicted OAuth target and its state binding to be removed together")
 	}
 
 	// 3. Forward error MUST NOT leak OAuth code or state from callback URL query.

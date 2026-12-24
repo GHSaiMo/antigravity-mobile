@@ -369,6 +369,7 @@ type Proxy struct {
 	// /gateway/mcp/oauth/start (bounded map with 15m TTL) + shared proxy-less loopback HTTP client.
 	oauthLoopbackMu      sync.Mutex
 	oauthLoopbackTargets map[oauthLoopbackKey]time.Time
+	oauthLoopbackStates  map[oauthLoopbackKey]*oauthLoopbackStateBinding
 	oauthLoopbackNow     func() time.Time
 	oauthLoopbackClient  *http.Client
 

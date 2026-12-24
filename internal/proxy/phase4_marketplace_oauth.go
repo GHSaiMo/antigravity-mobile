@@ -60,20 +60,15 @@ type oauthLoopbackTargetWithState struct {
 	state string
 }
 
-type oauthLoopbackStateMapKey struct {
-	proxy  *Proxy
-	target oauthLoopbackKey
+type oauthLoopbackStateBinding struct {
+	requireState bool
+	states       map[string]time.Time
 }
 
 const (
 	oauthLoopbackTargetTTL       = 15 * time.Minute
 	oauthLoopbackMaxTargets      = 64
 	oauthLoopbackMaxStatesPerKey = 8
-)
-
-var (
-	oauthLoopbackStatesMu sync.Mutex
-	oauthLoopbackStates   = make(map[oauthLoopbackStateMapKey]map[string]time.Time)
 )
 
 func normalizeOAuthCallbackPath(rawPath string) string {
@@ -201,15 +196,24 @@ func (p *Proxy) registerLoopbackOAuthTargetsFromAuthURL(rawAuthURL string) {
 	expiresAt := now.Add(oauthLoopbackTargetTTL)
 
 	p.oauthLoopbackMu.Lock()
+	defer p.oauthLoopbackMu.Unlock()
 	if p.oauthLoopbackTargets == nil {
 		p.oauthLoopbackTargets = make(map[oauthLoopbackKey]time.Time)
+	}
+	if p.oauthLoopbackStates == nil {
+		p.oauthLoopbackStates = make(map[oauthLoopbackKey]*oauthLoopbackStateBinding)
 	}
 	for k, exp := range p.oauthLoopbackTargets {
 		if !now.Before(exp) {
 			delete(p.oauthLoopbackTargets, k)
+			delete(p.oauthLoopbackStates, k)
 		}
 	}
-	var accepted []oauthLoopbackTargetWithState
+	for k := range p.oauthLoopbackStates {
+		if _, ok := p.oauthLoopbackTargets[k]; !ok {
+			delete(p.oauthLoopbackStates, k)
+		}
+	}
 	for _, target := range targets {
 		if p.isProtectedLocalPort(target.key.port, "") {
 			continue
@@ -224,56 +228,58 @@ func (p *Proxy) registerLoopbackOAuthTargetsFromAuthURL(rawAuthURL string) {
 				}
 			}
 			delete(p.oauthLoopbackTargets, oldestKey)
+			delete(p.oauthLoopbackStates, oldestKey)
 		}
 		p.oauthLoopbackTargets[target.key] = expiresAt
-		accepted = append(accepted, target)
-	}
-	p.oauthLoopbackMu.Unlock()
 
-	if len(accepted) == 0 {
-		return
-	}
-	oauthLoopbackStatesMu.Lock()
-	defer oauthLoopbackStatesMu.Unlock()
-	for mk, stMap := range oauthLoopbackStates {
-		for st, exp := range stMap {
-			if !now.Before(exp) {
-				delete(stMap, st)
-			}
-		}
-		if len(stMap) == 0 {
-			delete(oauthLoopbackStates, mk)
-		}
-	}
-	for _, target := range accepted {
-		mk := oauthLoopbackStateMapKey{proxy: p, target: target.key}
 		if target.state == "" {
-			delete(oauthLoopbackStates, mk)
-			continue
-		}
-		stMap := oauthLoopbackStates[mk]
-		if stMap == nil {
-			if len(oauthLoopbackStates) >= oauthLoopbackMaxTargets*4 {
-				for oldKey := range oauthLoopbackStates {
-					delete(oauthLoopbackStates, oldKey)
-					break
+			// Do not downgrade an existing active state-bound target to state-less.
+			if binding := p.oauthLoopbackStates[target.key]; binding != nil && binding.requireState {
+				hasActive := false
+				for st, exp := range binding.states {
+					if !now.Before(exp) {
+						delete(binding.states, st)
+					} else {
+						hasActive = true
+					}
+				}
+				if hasActive {
+					continue
 				}
 			}
-			stMap = make(map[string]time.Time)
-			oauthLoopbackStates[mk] = stMap
+			delete(p.oauthLoopbackStates, target.key)
+			continue
 		}
-		if _, exists := stMap[target.state]; !exists && len(stMap) >= oauthLoopbackMaxStatesPerKey {
+		binding := p.oauthLoopbackStates[target.key]
+		if binding == nil {
+			binding = &oauthLoopbackStateBinding{
+				requireState: true,
+				states:       make(map[string]time.Time),
+			}
+			p.oauthLoopbackStates[target.key] = binding
+		} else {
+			binding.requireState = true
+			if binding.states == nil {
+				binding.states = make(map[string]time.Time)
+			}
+			for st, exp := range binding.states {
+				if !now.Before(exp) {
+					delete(binding.states, st)
+				}
+			}
+		}
+		if _, exists := binding.states[target.state]; !exists && len(binding.states) >= oauthLoopbackMaxStatesPerKey {
 			var oldestSt string
 			var oldestExp time.Time
-			for st, exp := range stMap {
+			for st, exp := range binding.states {
 				if oldestExp.IsZero() || exp.Before(oldestExp) {
 					oldestExp = exp
 					oldestSt = st
 				}
 			}
-			delete(stMap, oldestSt)
+			delete(binding.states, oldestSt)
 		}
-		stMap[target.state] = expiresAt
+		binding.states[target.state] = expiresAt
 	}
 }
 
@@ -297,6 +303,7 @@ func (p *Proxy) isRegisteredLoopbackOAuthTarget(port int, rawPath string) bool {
 	}
 	if !now.Before(exp) {
 		delete(p.oauthLoopbackTargets, key)
+		delete(p.oauthLoopbackStates, key)
 		return false
 	}
 	return true
@@ -306,26 +313,32 @@ func (p *Proxy) verifyLoopbackOAuthState(port int, rawPath, callbackState string
 	if p == nil {
 		return false
 	}
-	mk := oauthLoopbackStateMapKey{
-		proxy: p,
-		target: oauthLoopbackKey{
-			port: port,
-			path: normalizeOAuthCallbackPath(rawPath),
-		},
+	key := oauthLoopbackKey{
+		port: port,
+		path: normalizeOAuthCallbackPath(rawPath),
 	}
 	now := p.oauthNow()
-	oauthLoopbackStatesMu.Lock()
-	defer oauthLoopbackStatesMu.Unlock()
-	stMap, exists := oauthLoopbackStates[mk]
-	if !exists {
+	p.oauthLoopbackMu.Lock()
+	defer p.oauthLoopbackMu.Unlock()
+	if p.oauthLoopbackTargets == nil {
+		return false
+	}
+	exp, targetExists := p.oauthLoopbackTargets[key]
+	if !targetExists || !now.Before(exp) {
+		delete(p.oauthLoopbackTargets, key)
+		delete(p.oauthLoopbackStates, key)
+		return false
+	}
+	binding := p.oauthLoopbackStates[key]
+	if binding == nil || !binding.requireState {
 		return true
 	}
 	activeCount := 0
 	matched := false
 	got := []byte(strings.TrimSpace(callbackState))
-	for st, exp := range stMap {
-		if !now.Before(exp) {
-			delete(stMap, st)
+	for st, stExp := range binding.states {
+		if !now.Before(stExp) {
+			delete(binding.states, st)
 			continue
 		}
 		activeCount++
@@ -334,8 +347,10 @@ func (p *Proxy) verifyLoopbackOAuthState(port int, rawPath, callbackState string
 		}
 	}
 	if activeCount == 0 {
-		delete(oauthLoopbackStates, mk)
-		return true
+		// Fail closed: a state-bound target whose states have all expired must never fall back to state-less.
+		delete(p.oauthLoopbackTargets, key)
+		delete(p.oauthLoopbackStates, key)
+		return false
 	}
 	return matched
 }
@@ -1149,7 +1164,15 @@ func (p *Proxy) validateLoopbackCallbackURLForLang(rawURL string, reqHost string
 	if !p.isRegisteredLoopbackOAuthTarget(portNum, u.Path) {
 		return nil, fmt.Errorf("%s", i18n.CatFor(l, "proxy.phase4_marketplace_oauth.no_active_oauth_callback_target_matc"))
 	}
-	if !p.verifyLoopbackOAuthState(portNum, u.Path, u.Query().Get("state")) {
+	stateVals := u.Query()["state"]
+	if len(stateVals) > 1 {
+		return nil, fmt.Errorf("OAuth callback state mismatch or missing")
+	}
+	cbState := ""
+	if len(stateVals) == 1 {
+		cbState = stateVals[0]
+	}
+	if !p.verifyLoopbackOAuthState(portNum, u.Path, cbState) {
 		return nil, fmt.Errorf("OAuth callback state mismatch or missing")
 	}
 	// Normalize host to 127.0.0.1 so DNS cannot be abused.
