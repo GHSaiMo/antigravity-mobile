@@ -1945,28 +1945,76 @@ func (p *Proxy) collectSideQuestionEntries(ctx context.Context, parentID string,
 		items = append(items, it)
 	}
 
-	var parsed struct {
-		Summaries map[string]parsedSummaryForBtw `json:"trajectorySummaries"`
-	}
-	hasSummaries := false
+	var (
+		hasSummaries    bool
+		totalSummaries  int
+		rawParent       json.RawMessage
+		parentSum       parsedSummaryForBtw
+		hasParent       bool
+		sideRaw         map[string]json.RawMessage
+		sideSummaries   map[string]parsedSummaryForBtw
+	)
 	if port > 0 {
-		if raw, err := p.fetchAllTrajectoriesRaw(ctx, port, token); err == nil {
-			if json.Unmarshal(raw, &parsed) == nil {
-				hasSummaries = true
+		err := p.readAllTrajectoriesEntriesSubsetMaxAge(ctx, port, token, allTrajectoriesTTL, func(entries map[string]json.RawMessage) {
+			totalSummaries = len(entries)
+			rawParent = entries[parentID]
+			if len(items) > 0 {
+				sideRaw = make(map[string]json.RawMessage, len(items))
+				for _, it := range items {
+					if raw, ok := entries[it.CascadeID]; ok && len(raw) > 0 {
+						sideRaw[it.CascadeID] = raw
+					}
+				}
+			}
+		})
+		if err == nil {
+			hasSummaries = true
+			if len(rawParent) > 0 && json.Unmarshal(rawParent, &parentSum) == nil {
+				hasParent = true
+				var missingSideIDs []string
+				for _, sid := range parentSum.Annotations.SideQuestionCascadeIDs {
+					if sid == "" || IsDeletedCascade(sid) || isKnownStandaloneCascade(sid) {
+						continue
+					}
+					if _, loaded := sideRaw[sid]; !loaded {
+						missingSideIDs = append(missingSideIDs, sid)
+					}
+				}
+				if len(missingSideIDs) > 0 {
+					_ = p.readAllTrajectoriesEntriesSubsetMaxAge(ctx, port, token, allTrajectoriesTTL, func(entries map[string]json.RawMessage) {
+						if sideRaw == nil {
+							sideRaw = make(map[string]json.RawMessage, len(missingSideIDs))
+						}
+						for _, sid := range missingSideIDs {
+							if raw, ok := entries[sid]; ok && len(raw) > 0 {
+								sideRaw[sid] = raw
+							}
+						}
+					})
+				}
+			}
+			if len(sideRaw) > 0 {
+				sideSummaries = make(map[string]parsedSummaryForBtw, len(sideRaw))
+				for sid, raw := range sideRaw {
+					var sum parsedSummaryForBtw
+					if json.Unmarshal(raw, &sum) == nil {
+						sideSummaries[sid] = sum
+					}
+				}
 			}
 		}
 	}
 
 	if hasSummaries {
 		parentSideSet := make(map[string]bool)
-		if parentSum, ok := parsed.Summaries[parentID]; ok {
+		if hasParent {
 			for _, sid := range parentSum.Annotations.SideQuestionCascadeIDs {
 				if sid == "" || IsDeletedCascade(sid) || isKnownStandaloneCascade(sid) {
 					continue
 				}
 				parentSideSet[sid] = true
 				title := strings.TrimSpace(parentSum.Annotations.SideQuestionTitles[sid])
-				sideSum, hasSum := parsed.Summaries[sid]
+				sideSum, hasSum := sideSummaries[sid]
 				if idx, exists := seen[sid]; exists {
 					if hasSum && sideSum.Status != "" {
 						items[idx].Status = sideSum.Status
@@ -1993,11 +2041,11 @@ func (p *Proxy) collectSideQuestionEntries(ctx context.Context, parentID string,
 			}
 		}
 		// Prune stale in-memory tracker entries deleted or promoted to standalone upstream on Desktop.
-		if len(parsed.Summaries) > 0 && len(items) > 0 {
+		if totalSummaries > 0 && len(items) > 0 {
 			now := time.Now()
 			filtered := items[:0]
 			for _, it := range items {
-				sideSum, hasSum := parsed.Summaries[it.CascadeID]
+				sideSum, hasSum := sideSummaries[it.CascadeID]
 				if isKnownStandaloneCascade(it.CascadeID) || (hasSum && sideSum.TrajectoryType != "" && sideSum.TrajectoryType != "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION") {
 					defaultBtwTracker.remove(it.CascadeID)
 					continue
@@ -2019,7 +2067,7 @@ func (p *Proxy) collectSideQuestionEntries(ctx context.Context, parentID string,
 			items = filtered
 		}
 		for i := range items {
-			sideSum, hasSum := parsed.Summaries[items[i].CascadeID]
+			sideSum, hasSum := sideSummaries[items[i].CascadeID]
 			if hasSum && sideSum.Status != "" {
 				items[i].Status = sideSum.Status
 			}
@@ -2188,41 +2236,82 @@ func resolveSideQuestionAnchorMessageID(allMessages []CascadeMessageItem, forkSt
 
 // sideQuestionLiveSignature folds side-question live state into parent stream change detection.
 func (p *Proxy) sideQuestionLiveSignature(parentID string) string {
+	return p.sideQuestionLiveSignatureContext(context.Background(), parentID)
+}
+
+func (p *Proxy) sideQuestionLiveSignatureContext(ctx context.Context, parentID string) string {
 	if parentID == "" {
 		return ""
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	port, token := p.ActiveUpstream()
 	if port == 0 {
 		return ""
 	}
 	tracked := defaultBtwTracker.listForParent(parentID)
-	rawEntries, _, err := p.fetchAllTrajectoriesEntriesMaxAge(context.Background(), port, token, 0)
+	var (
+		rawParent json.RawMessage
+		sideRaw   map[string]json.RawMessage
+	)
+	err := p.readAllTrajectoriesEntriesSubsetMaxAge(ctx, port, token, allTrajectoriesTTL, func(entries map[string]json.RawMessage) {
+		rawParent = entries[parentID]
+		if len(tracked) > 0 {
+			sideRaw = make(map[string]json.RawMessage, len(tracked))
+			for _, it := range tracked {
+				if raw, ok := entries[it.CascadeID]; ok && len(raw) > 0 {
+					sideRaw[it.CascadeID] = raw
+				}
+			}
+		}
+	})
 	if err != nil && len(tracked) == 0 {
 		return ""
 	}
 	var sideIDs []string
-	seen := map[string]bool{}
-	if err == nil {
-		if rawParent, ok := rawEntries[parentID]; ok && len(rawParent) > 0 {
-			var parentSum parsedSummaryForBtw
-			if json.Unmarshal(rawParent, &parentSum) == nil {
-				for _, sid := range parentSum.Annotations.SideQuestionCascadeIDs {
-					if sid != "" && !IsDeletedCascade(sid) && !seen[sid] {
-						seen[sid] = true
-						sideIDs = append(sideIDs, sid)
+	var missingSideIDs []string
+	var seen map[string]bool
+	if err == nil && len(rawParent) > 0 {
+		var parentSum parsedSummaryForBtw
+		if json.Unmarshal(rawParent, &parentSum) == nil && len(parentSum.Annotations.SideQuestionCascadeIDs) > 0 {
+			seen = make(map[string]bool, len(parentSum.Annotations.SideQuestionCascadeIDs)+len(tracked))
+			for _, sid := range parentSum.Annotations.SideQuestionCascadeIDs {
+				if sid != "" && !IsDeletedCascade(sid) && !seen[sid] {
+					seen[sid] = true
+					sideIDs = append(sideIDs, sid)
+					if _, loaded := sideRaw[sid]; !loaded {
+						missingSideIDs = append(missingSideIDs, sid)
 					}
 				}
 			}
 		}
 	}
 	for _, it := range tracked {
-		if it.CascadeID != "" && !IsDeletedCascade(it.CascadeID) && !seen[it.CascadeID] {
-			seen[it.CascadeID] = true
-			sideIDs = append(sideIDs, it.CascadeID)
+		if it.CascadeID != "" && !IsDeletedCascade(it.CascadeID) {
+			if seen == nil {
+				seen = make(map[string]bool, len(tracked))
+			}
+			if !seen[it.CascadeID] {
+				seen[it.CascadeID] = true
+				sideIDs = append(sideIDs, it.CascadeID)
+			}
 		}
 	}
 	if len(sideIDs) == 0 {
 		return ""
+	}
+	if err == nil && len(missingSideIDs) > 0 {
+		_ = p.readAllTrajectoriesEntriesSubsetMaxAge(ctx, port, token, allTrajectoriesTTL, func(entries map[string]json.RawMessage) {
+			if sideRaw == nil {
+				sideRaw = make(map[string]json.RawMessage, len(missingSideIDs))
+			}
+			for _, sid := range missingSideIDs {
+				if raw, ok := entries[sid]; ok && len(raw) > 0 {
+					sideRaw[sid] = raw
+				}
+			}
+		})
 	}
 	var sb strings.Builder
 	for _, sid := range sideIDs {
@@ -2231,7 +2320,7 @@ func (p *Proxy) sideQuestionLiveSignature(parentID string) string {
 		var sum parsedSummaryForBtw
 		hasUpstream := false
 		if err == nil {
-			if rawSide, ok := rawEntries[sid]; ok && len(rawSide) > 0 && json.Unmarshal(rawSide, &sum) == nil {
+			if rawSide := sideRaw[sid]; len(rawSide) > 0 && json.Unmarshal(rawSide, &sum) == nil {
 				hasUpstream = true
 			}
 		}
