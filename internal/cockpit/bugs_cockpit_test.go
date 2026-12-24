@@ -456,3 +456,99 @@ func TestBugsCockpit_LSCallReturnsBodyReadError(t *testing.T) {
 		t.Fatalf("ClaimBankedQuotaReset error = %v, want wrapped %v", err, wantErr)
 	}
 }
+
+func TestBugsCockpit_ApplyQuotaTokenEstimates_ExactPerPoolWindowSums(t *testing.T) {
+	tempHome := t.TempDir()
+	t.Setenv("HOME", tempHome)
+	t.Setenv("USERPROFILE", tempHome)
+	ResetQuotaEstimateCaches()
+	t.Cleanup(ResetQuotaEstimateCaches)
+
+	now := time.Now().Truncate(time.Second)
+	g5hReset := now.Add(2 * time.Hour)    // cycle start = now - 3h
+	gWkReset := now.Add(100 * time.Hour)  // cycle start = now - 68h
+	c5hReset := now.Add(3 * time.Hour)    // cycle start = now - 2h
+	cWkReset := now.Add(120 * time.Hour)  // cycle start = now - 48h
+	arReset := now.Add(140 * time.Hour)   // cycle start = now - 28h
+
+	// Record events across all three pools at various offsets (inside 5h, between 5h & weekly, future >+60s).
+	RecordPoolUsageEvent(now.Add(-4*time.Hour), "Gemini 4 Neon (High)", 1000, 0, 0, "g-old")       // weekly only
+	RecordPoolUsageEvent(now.Add(-1*time.Hour), "Gemini 4 Neon (High)", 2500, 500, 0, "g-recent")  // both 5h & weekly
+	RecordPoolUsageEvent(now.Add(2*time.Minute), "Gemini 4 Neon (High)", 9999, 0, 0, "g-future")   // excluded (> now+60s)
+	RecordPoolUsageEvent(now.Add(-10*time.Hour), "Claude Opus 5.5 (High)", 4000, 0, 0, "c-old")    // weekly only
+	RecordPoolUsageEvent(now.Add(-30*time.Minute), "Claude Opus 5.5 (High)", 1500, 0, 0, "c-rec")  // both 5h & weekly
+	RecordPoolUsageEvent(now.Add(-2*time.Hour), "Gemini 4 Argon (High)", 777, 0, 0, "ar-rec")      // argon only
+
+	f := 0.80
+	resp := &CockpitQuotaResponse{
+		CurrentAccount: &AccountQuota{
+			ID:               "acc-sums",
+			Email:            "sums@example.com",
+			SubscriptionTier: "PRO",
+			Gemini5h:         makeMetric(&f, g5hReset.UTC().Format(time.RFC3339)),
+			GeminiWeekly:     makeMetric(&f, gWkReset.UTC().Format(time.RFC3339)),
+			Claude5h:         makeMetric(&f, c5hReset.UTC().Format(time.RFC3339)),
+			ClaudeWeekly:     makeMetric(&f, cWkReset.UTC().Format(time.RFC3339)),
+			Gemini4Argon:     makeMetric(&f, arReset.UTC().Format(time.RFC3339)),
+		},
+	}
+	ApplyQuotaTokenEstimatesReadOnly(resp, now)
+
+	if got := resp.CurrentAccount.Gemini5h.EstCycleUsedTokens; got != 3000 {
+		t.Errorf("Gemini5h EstCycleUsedTokens = %d, want 3000", got)
+	}
+	if got := resp.CurrentAccount.GeminiWeekly.EstCycleUsedTokens; got != 4000 {
+		t.Errorf("GeminiWeekly EstCycleUsedTokens = %d, want 4000", got)
+	}
+	if got := resp.CurrentAccount.Claude5h.EstCycleUsedTokens; got != 1500 {
+		t.Errorf("Claude5h EstCycleUsedTokens = %d, want 1500", got)
+	}
+	if got := resp.CurrentAccount.ClaudeWeekly.EstCycleUsedTokens; got != 5500 {
+		t.Errorf("ClaudeWeekly EstCycleUsedTokens = %d, want 5500", got)
+	}
+	if got := resp.CurrentAccount.Gemini4Argon.EstCycleUsedTokens; got != 777 {
+		t.Errorf("Gemini4Argon EstCycleUsedTokens = %d, want 777", got)
+	}
+}
+
+func BenchmarkBugsCockpit_ApplyQuotaTokenEstimates_8000Events(b *testing.B) {
+	tempHome := b.TempDir()
+	b.Setenv("HOME", tempHome)
+	b.Setenv("USERPROFILE", tempHome)
+	ResetQuotaEstimateCaches()
+	b.Cleanup(ResetQuotaEstimateCaches)
+
+	now := time.Now().Truncate(time.Second)
+	models := []string{"Gemini 4 Neon (High)", "Claude Opus 5.5 (High)", "Gemini 4 Argon (High)"}
+	for i := 0; i < 7200; i++ {
+		ts := now.Add(-time.Duration(i) * 30 * time.Second)
+		RecordPoolUsageEvent(ts, models[i%len(models)], 1200, 300, 500, "bench-"+strconv.Itoa(i))
+	}
+	FlushQuotaEstimateCaches()
+
+	f := 0.75
+	g5hReset := now.Add(2 * time.Hour).UTC().Format(time.RFC3339)
+	gWkReset := now.Add(100 * time.Hour).UTC().Format(time.RFC3339)
+	c5hReset := now.Add(3 * time.Hour).UTC().Format(time.RFC3339)
+	cWkReset := now.Add(120 * time.Hour).UTC().Format(time.RFC3339)
+	arReset := now.Add(140 * time.Hour).UTC().Format(time.RFC3339)
+
+	baseAcc := AccountQuota{
+		ID:               "bench-acc",
+		Email:            "bench@example.com",
+		SubscriptionTier: "PRO",
+		Gemini5h:         makeMetric(&f, g5hReset),
+		GeminiWeekly:     makeMetric(&f, gWkReset),
+		Claude5h:         makeMetric(&f, c5hReset),
+		ClaudeWeekly:     makeMetric(&f, cWkReset),
+		Gemini4Argon:     makeMetric(&f, arReset),
+	}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		acc := baseAcc
+		resp := &CockpitQuotaResponse{CurrentAccount: &acc}
+		ApplyQuotaTokenEstimatesReadOnly(resp, now)
+	}
+}
