@@ -433,12 +433,13 @@ type Handler struct {
 	MaxResponseBytes int // optional override for testing; defaults to MaxRelayResponseBytes (64 MiB)
 
 	// Optional pre-handshake and RPC resource budget overrides (0 = secure default; < 0 = disabled).
-	PairRateLimitPerIP       int   // default 12/min per IP (IPv6 /64 normalized)
-	PairRateLimitGlobal      int   // default 60/min global
-	DecryptFailLimitPerMin   int   // default 20/min per (IP, deviceID)
-	MaxPendingWSHandshakes   int   // default 32 concurrent pre-Frame-0 WS handshakes
-	MaxConcurrentLargeRPCs   int   // default 4 concurrent >1 MiB ciphertext RPC reads
-	MaxInflightLargeRPCBytes int64 // default 192 MiB total inflight >1 MiB ciphertext budget
+	PairRateLimitPerIP          int   // default 12/min per IP (IPv6 /64 normalized)
+	PairRateLimitGlobal         int   // default 60/min global
+	DecryptFailLimitPerMin      int   // default 20/min per (IP, deviceID)
+	MaxPendingWSHandshakes      int   // default 32 concurrent pre-Frame-0 WS handshakes globally
+	MaxPendingWSHandshakesPerIP int   // default 8 concurrent pre-Frame-0 WS handshakes per IP
+	MaxConcurrentLargeRPCs      int   // default 4 concurrent >1 MiB ciphertext RPC reads
+	MaxInflightLargeRPCBytes    int64 // default 192 MiB total inflight >1 MiB ciphertext budget
 
 	replayInitOnce sync.Once
 	defaultReplay  *ReplayGuard
@@ -448,6 +449,8 @@ type Handler struct {
 	pairGlobalLimiter  *boundedWindowLimiter
 	decryptFailLimiter *boundedWindowLimiter
 	wsPendingSem       chan struct{}
+	wsPendingMu        sync.Mutex
+	wsPendingByIP      map[string]int
 	rpcLargeBudget     *largeBodyBudget
 
 	wsMu     sync.Mutex
@@ -915,13 +918,13 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if isTrustedOuterProxyHop(r) {
-		if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
+		if cfIP, multiCF := singleNonEmptyHeaderValue(r, "CF-Connecting-IP"); !multiCF && cfIP != "" {
 			innerReq.Header.Set("CF-Connecting-IP", cfIP)
 		}
-		if cfRay := strings.TrimSpace(r.Header.Get("CF-Ray")); cfRay != "" {
+		if cfRay, multiRay := singleNonEmptyHeaderValue(r, "CF-Ray"); !multiRay && cfRay != "" {
 			innerReq.Header.Set("CF-Ray", cfRay)
 		}
-		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		if xff := joinedHeaderValues(r, "X-Forwarded-For"); xff != "" {
 			innerReq.Header.Set("X-Forwarded-For", xff)
 		}
 	}
