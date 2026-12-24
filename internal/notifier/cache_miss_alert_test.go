@@ -457,3 +457,63 @@ func TestResolveCacheMissAuditReportPath(t *testing.T) {
 		t.Fatalf("expected report under %q, got %q", privDir, got)
 	}
 }
+
+func TestCacheMissShadowAuditor_StaleDebounceCallbackDoesNotClobberNewTimer(t *testing.T) {
+	dir := t.TempDir()
+	aud := NewCacheMissShadowAuditor(filepath.Join(dir, "audit.json"), "")
+	aud.mu.Lock()
+	aud.flushDebounce = 15 * time.Millisecond
+	aud.mu.Unlock()
+	defer func() { _ = aud.Close() }()
+
+	// 1. Non-urgent sample arms timer1 (15ms).
+	aud.Observe(CacheMissObservation{
+		CascadeID:       "c-deb-1",
+		InputTokens:     1000,
+		CacheReadTokens: 900,
+		StepCount:       1,
+	})
+
+	// 2. Hold aud.mu while timer1 fires so timer1's callback blocks on aud.mu.Lock().
+	aud.mu.Lock()
+	if aud.debounceTimer == nil {
+		aud.mu.Unlock()
+		t.Fatal("expected initial debounceTimer to be armed")
+	}
+	time.Sleep(35 * time.Millisecond)
+
+	// 3. Simulate an urgent flush cancelling timer1, followed by a new non-urgent sample
+	// arming timer2 with a long 10s debounce window.
+	now := time.Now()
+	aud.lastFlushAt = now
+	aud.flushDebounce = 10 * time.Second
+	aud.scheduleFlushLocked(true, now)
+	// Clear pending urgent flush flags to isolate the subsequent non-urgent timer2 behavior.
+	if aud.flusherRunning {
+		aud.flusherRunning = false
+		aud.flushPending = false
+		aud.flushWg.Done()
+	}
+	aud.markDirtyLocked()
+	aud.scheduleFlushLocked(false, now)
+	timer2 := aud.debounceTimer
+	if timer2 == nil {
+		aud.mu.Unlock()
+		t.Fatal("expected timer2 to be armed")
+	}
+	aud.mu.Unlock()
+
+	// 4. Give timer1's blocked callback time to acquire aud.mu and run.
+	time.Sleep(35 * time.Millisecond)
+
+	aud.mu.Lock()
+	curTimer := aud.debounceTimer
+	flushTriggered := aud.flusherRunning || aud.flushPending
+	aud.mu.Unlock()
+	if curTimer != timer2 {
+		t.Fatalf("stale timer1 callback clobbered active timer2 (curTimer=%v)", curTimer)
+	}
+	if flushTriggered {
+		t.Fatalf("stale timer1 callback bypassed timer2's 10s debounce and triggered an immediate flush")
+	}
+}
