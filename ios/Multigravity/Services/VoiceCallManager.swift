@@ -10,17 +10,26 @@ private nonisolated final class VoiceAudioEngineBundle: @unchecked Sendable {
     let player: AVAudioPlayerNode
     let playbackFormat: AVAudioFormat
     let hwFormatSignature: String
+    let ownedSessionCategory: AudioInputSessionCategoryKind
+    let ownedSessionMode: AudioInputSessionModeKind
+    let didOverridePreferredInput: Bool
 
     init(
         engine: AVAudioEngine,
         player: AVAudioPlayerNode,
         playbackFormat: AVAudioFormat,
-        hwFormatSignature: String
+        hwFormatSignature: String,
+        ownedSessionCategory: AudioInputSessionCategoryKind,
+        ownedSessionMode: AudioInputSessionModeKind,
+        didOverridePreferredInput: Bool
     ) {
         self.engine = engine
         self.player = player
         self.playbackFormat = playbackFormat
         self.hwFormatSignature = hwFormatSignature
+        self.ownedSessionCategory = ownedSessionCategory
+        self.ownedSessionMode = ownedSessionMode
+        self.didOverridePreferredInput = didOverridePreferredInput
     }
 }
 
@@ -28,6 +37,9 @@ private nonisolated final class VoiceAudioQueueState: @unchecked Sendable {
     /// Accessed exclusively on `VoiceCallManager.audioQueue` so at most one `AVAudioEngine`
     /// is active at a time and `AVAudioSession.setActive(false)` always runs after engine stop.
     var activeBundle: VoiceAudioEngineBundle?
+    var ownedSessionCategory: AudioInputSessionCategoryKind?
+    var ownedSessionMode: AudioInputSessionModeKind?
+    var didOverridePreferredInput: Bool = false
 
     func stopAndClearActiveBundle() {
         guard let active = activeBundle else { return }
@@ -35,6 +47,25 @@ private nonisolated final class VoiceAudioQueueState: @unchecked Sendable {
         active.engine.inputNode.removeTap(onBus: 0)
         active.player.stop()
         active.engine.stop()
+    }
+
+    func deactivateOwnedSessionIfMatching() {
+        let session = AVAudioSession.sharedInstance()
+        let shouldDeactivate = AudioInputSessionPolicy.shouldDeactivateOwnedSession(
+            ownedCategory: ownedSessionCategory,
+            ownedMode: ownedSessionMode,
+            currentCategory: session.category.policyKind,
+            currentMode: session.mode.policyKind
+        )
+        ownedSessionCategory = nil
+        ownedSessionMode = nil
+        if didOverridePreferredInput {
+            didOverridePreferredInput = false
+            try? session.setPreferredInput(nil)
+        }
+        if shouldDeactivate {
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 }
 
@@ -1277,6 +1308,9 @@ public final class VoiceCallManager {
 
             do {
                 let bundle = try Self.buildAndStartAudioEngineOnQueue(
+                    generation: gen,
+                    genLock: genLock,
+                    queueState: queueState,
                     initialMicMuted: initialMicMuted,
                     initialSpeakerMuted: initialSpeakerMuted,
                     transportLock: transportLock,
@@ -1291,6 +1325,7 @@ public final class VoiceCallManager {
                     bundle.engine.inputNode.removeTap(onBus: 0)
                     bundle.player.stop()
                     bundle.engine.stop()
+                    queueState.deactivateOwnedSessionIfMatching()
                     return
                 }
                 queueState.activeBundle = bundle
@@ -1300,10 +1335,7 @@ public final class VoiceCallManager {
                             if queueState.activeBundle === bundle {
                                 queueState.stopAndClearActiveBundle()
                                 if genLock.withLock({ $0 }) == gen {
-                                    let session = AVAudioSession.sharedInstance()
-                                    if session.category == .playAndRecord && session.mode == .voiceChat {
-                                        try? session.setActive(false, options: .notifyOthersOnDeactivation)
-                                    }
+                                    queueState.deactivateOwnedSessionIfMatching()
                                 }
                             }
                         }
@@ -1338,6 +1370,9 @@ public final class VoiceCallManager {
                     }
                 }
             } catch {
+                if genLock.withLock({ $0 }) == gen {
+                    queueState.deactivateOwnedSessionIfMatching()
+                }
                 DispatchQueue.main.async { [weak self] in
                     guard let self, genLock.withLock({ $0 }) == gen else { return }
                     self.isSettingUpAudioEngine = false
@@ -1355,24 +1390,17 @@ public final class VoiceCallManager {
         }
     }
 
+    nonisolated private static let audioLogger = Logger(subsystem: "com.multigravity.app", category: "voicecall")
+
     nonisolated private static func buildAndStartAudioEngineOnQueue(
+        generation: UInt64,
+        genLock: OSAllocatedUnfairLock<UInt64>,
+        queueState: VoiceAudioQueueState,
         initialMicMuted: Bool,
         initialSpeakerMuted: Bool,
         transportLock: OSAllocatedUnfairLock<VoiceMicTransportState>,
         onMicLevel: @escaping @Sendable (CGFloat) -> Void
     ) throws -> VoiceAudioEngineBundle {
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(
-            .playAndRecord,
-            mode: .voiceChat,
-            options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP]
-        )
-        try session.setActive(true, options: .notifyOthersOnDeactivation)
-
-        let engine = AVAudioEngine()
-        let player = AVAudioPlayerNode()
-        player.volume = initialSpeakerMuted ? 0.0 : 1.0
-
         guard let outFormat = AVAudioFormat(
             commonFormat: .pcmFormatFloat32,
             sampleRate: 24000,
@@ -1382,111 +1410,193 @@ public final class VoiceCallManager {
             throw NSError(domain: "VoiceCallManager", code: -1, userInfo: [NSLocalizedDescriptionKey: "Invalid playback format"])
         }
 
-        engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: outFormat)
-
-        let inputNode = engine.inputNode
-        // 开启硬件级回声消除（AEC）、噪声抑制与自动增益（VoiceProcessingIO），防止扬声器播报的声音再次灌入麦克风
-        do {
-            try inputNode.setVoiceProcessingEnabled(true)
-            inputNode.isVoiceProcessingInputMuted = initialMicMuted
-        } catch {
-            print("[VoiceCall] Warning: failed to enable voice processing (AEC): \(error)")
-        }
-
-        let hwInputFormat = inputNode.outputFormat(forBus: 0)
-        guard hwInputFormat.sampleRate > 0, hwInputFormat.channelCount > 0 else {
-            throw NSError(domain: "VoiceCallManager", code: -2, userInfo: [NSLocalizedDescriptionKey: "Invalid microphone format"])
-        }
-
         guard let targetMicFormat = AVAudioFormat(
             commonFormat: .pcmFormatInt16,
             sampleRate: 16000,
             channels: 1,
             interleaved: true
-        ), let converter = AVAudioConverter(from: hwInputFormat, to: targetMicFormat) else {
-            throw NSError(domain: "VoiceCallManager", code: -3, userInfo: [NSLocalizedDescriptionKey: "Audio converter init failed"])
+        ) else {
+            throw NSError(domain: "VoiceCallManager", code: -3, userInfo: [NSLocalizedDescriptionKey: "Invalid target mic format"])
         }
 
-        var pcmAccumulator = Data()
-        pcmAccumulator.reserveCapacity(2560)
-        let chunkByteSize = 1280 // 640 samples * 2 bytes = 40ms @ 16kHz
-        let silentChunk = Data(count: chunkByteSize)
+        let session = AVAudioSession.sharedInstance()
+        var lastError: Error?
+        var lastDiagSummary = ""
 
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: hwInputFormat) { buffer, _ in
-            let ratio = 16000.0 / hwInputFormat.sampleRate
-            let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio + 32)
-            guard let convertedBuffer = AVAudioPCMBuffer(pcmFormat: targetMicFormat, frameCapacity: capacity) else { return }
-
-            var hasProvidedInput = false
-            var convError: NSError?
-            converter.convert(to: convertedBuffer, error: &convError) { _, outStatus in
-                if hasProvidedInput {
-                    outStatus.pointee = .noDataNow
-                    return nil
-                }
-                hasProvidedInput = true
-                outStatus.pointee = .haveData
-                return buffer
+        for (profileIdx, profile) in AudioInputSessionPolicy.voiceCallProfiles.enumerated() {
+            guard genLock.withLock({ $0 }) == generation else {
+                throw CancellationError()
             }
 
-            let frameCount = Int(convertedBuffer.frameLength)
-            guard frameCount > 0, let int16Ptr = convertedBuffer.int16ChannelData?[0] else { return }
-
-            // Compute mic RMS for waveform when AI is not speaking
-            var sumSquares: Float = 0
-            for i in 0..<frameCount {
-                let norm = Float(int16Ptr[i]) / 32768.0
-                sumSquares += norm * norm
+            if profileIdx > 0 {
+                audioLogger.warning("VoiceCall falling back to audio profile[\(profileIdx)]: \(profile.label, privacy: .public) (prev: \(lastDiagSummary, privacy: .public))")
             }
-            let rms = sqrt(sumSquares / Float(max(1, frameCount)))
 
-            let rawBytes = Data(bytes: int16Ptr, count: frameCount * 2)
-            pcmAccumulator.append(rawBytes)
-
-            while pcmAccumulator.count >= chunkByteSize {
-                let chunk = pcmAccumulator.prefix(chunkByteSize)
-                pcmAccumulator.removeFirst(chunkByteSize)
-                let chunkData = Data(chunk)
-
-                let now = ProcessInfo.processInfo.systemUptime
-                let snap = transportLock.withLock { st -> (active: Bool, muted: Bool, emitLevel: Bool, task: GatewayWebSocketTask?) in
-                    guard st.isInCall else { return (false, true, false, nil) }
-                    var emit = false
-                    if !st.isAgentSpeaking && (now - st.lastMicMeterUptime) >= VoiceCallManager.minSoundLevelInterval {
-                        st.lastMicMeterUptime = now
-                        emit = true
+            do {
+                try session.setCategory(
+                    profile.category.avCategory,
+                    mode: profile.mode.avMode,
+                    options: profile.avCategoryOptions
+                )
+                if profile.preferBuiltInMic {
+                    if session.applyPreferredBuiltInMicIfNeeded(forceBuiltIn: true) {
+                        queueState.didOverridePreferredInput = true
                     }
-                    let readyTask = (st.isSocketReady && !st.isIntentionallyClosed) ? st.webSocketTask : nil
-                    return (true, st.isMicMuted, emit, readyTask)
+                } else if queueState.didOverridePreferredInput {
+                    queueState.didOverridePreferredInput = false
+                    try? session.setPreferredInput(nil)
                 }
-                guard snap.active else { continue }
-                if snap.emitLevel {
-                    let level = snap.muted ? CGFloat(0.10) : min(1.0, max(0.12, CGFloat(rms * 5.2)))
-                    onMicLevel(level)
+                try session.setActive(true, options: .notifyOthersOnDeactivation)
+                queueState.ownedSessionCategory = profile.category
+                queueState.ownedSessionMode = profile.mode
+            } catch {
+                lastError = error
+                lastDiagSummary = "setCategory/setActive failed: \(error.localizedDescription)"
+                audioLogger.warning("VoiceCall session setup failed on \(profile.label, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                continue
+            }
+
+            for attempt in 0..<2 {
+                guard genLock.withLock({ $0 }) == generation else {
+                    throw CancellationError()
                 }
-                if let task = snap.task {
-                    let payload = snap.muted ? silentChunk : chunkData
-                    let protoFrame = Self.encodeMicAudioFrame(payload)
-                    task.send(.data(protoFrame)) { error in
-                        if let error {
-                            print("[VoiceCall] Send binary frame error: \(error)")
+
+                let engine = AVAudioEngine()
+                let player = AVAudioPlayerNode()
+                player.volume = initialSpeakerMuted ? 0.0 : 1.0
+                engine.attach(player)
+                engine.connect(player, to: engine.mainMixerNode, format: outFormat)
+
+                let inputNode = engine.inputNode
+                var voiceProcessingEnabled = false
+                // 开启硬件级回声消除（AEC）、噪声抑制与自动增益（VoiceProcessingIO），防止扬声器播报的声音再次灌入麦克风
+                do {
+                    try inputNode.setVoiceProcessingEnabled(true)
+                    inputNode.isVoiceProcessingInputMuted = initialMicMuted
+                    voiceProcessingEnabled = true
+                } catch {
+                    print("[VoiceCall] Warning: failed to enable voice processing (AEC): \(error)")
+                }
+
+                let probe = inputNode.resolvedTapFormat(
+                    voiceProcessingEnabled: voiceProcessingEnabled,
+                    allowSettleRetry: attempt == 0
+                )
+                lastDiagSummary = session.audioInputDiagnosticSummary(
+                    outputFormat: probe.outputFormat,
+                    inputFormat: probe.inputFormat
+                )
+
+                guard let hwInputFormat = probe.format else {
+                    if attempt == 0 {
+                        if !profile.preferBuiltInMic,
+                           session.applyPreferredBuiltInMicIfNeeded(forceBuiltIn: false) {
+                            queueState.didOverridePreferredInput = true
+                        }
+                        audioLogger.info("VoiceCall input format unsettled on \(profile.label, privacy: .public) (attempt 0, \(lastDiagSummary, privacy: .public)); retrying in \(profile.settleDelayMs)ms")
+                        Thread.sleep(forTimeInterval: Double(profile.settleDelayMs) / 1000.0)
+                        continue
+                    }
+                    lastError = NSError(domain: "VoiceCallManager", code: -2, userInfo: [NSLocalizedDescriptionKey: "Invalid microphone format (\(lastDiagSummary))"])
+                    break
+                }
+
+                guard let converter = MonoPCM16Converter(from: hwInputFormat, to: targetMicFormat) else {
+                    lastError = NSError(domain: "VoiceCallManager", code: -3, userInfo: [NSLocalizedDescriptionKey: "Audio converter init failed (\(lastDiagSummary))"])
+                    break
+                }
+
+                var pcmAccumulator = Data()
+                pcmAccumulator.reserveCapacity(2560)
+                let chunkByteSize = 1280 // 640 samples * 2 bytes = 40ms @ 16kHz
+                let silentChunk = Data(count: chunkByteSize)
+
+                inputNode.installTap(onBus: 0, bufferSize: 1024, format: hwInputFormat) { buffer, _ in
+                    let result = converter.convert(buffer: buffer)
+                    guard result.status != .error, result.error == nil,
+                          let convertedBuffer = result.buffer else {
+                        if !converter.rebuild(for: buffer.format) {
+                            converter.reset()
+                        }
+                        return
+                    }
+
+                    let frameCount = Int(convertedBuffer.frameLength)
+                    guard frameCount > 0, let int16Ptr = convertedBuffer.int16ChannelData?[0] else { return }
+
+                    // Compute mic RMS for waveform when AI is not speaking
+                    var sumSquares: Float = 0
+                    for i in 0..<frameCount {
+                        let norm = Float(int16Ptr[i]) / 32768.0
+                        sumSquares += norm * norm
+                    }
+                    let rms = sqrt(sumSquares / Float(max(1, frameCount)))
+
+                    let rawBytes = Data(bytes: int16Ptr, count: frameCount * 2)
+                    pcmAccumulator.append(rawBytes)
+
+                    while pcmAccumulator.count >= chunkByteSize {
+                        let chunk = pcmAccumulator.prefix(chunkByteSize)
+                        pcmAccumulator.removeFirst(chunkByteSize)
+                        let chunkData = Data(chunk)
+
+                        let now = ProcessInfo.processInfo.systemUptime
+                        let snap = transportLock.withLock { st -> (active: Bool, muted: Bool, emitLevel: Bool, task: GatewayWebSocketTask?) in
+                            guard st.isInCall else { return (false, true, false, nil) }
+                            var emit = false
+                            if !st.isAgentSpeaking && (now - st.lastMicMeterUptime) >= VoiceCallManager.minSoundLevelInterval {
+                                st.lastMicMeterUptime = now
+                                emit = true
+                            }
+                            let readyTask = (st.isSocketReady && !st.isIntentionallyClosed) ? st.webSocketTask : nil
+                            return (true, st.isMicMuted, emit, readyTask)
+                        }
+                        guard snap.active else { continue }
+                        if snap.emitLevel {
+                            let level = snap.muted ? CGFloat(0.10) : min(1.0, max(0.12, CGFloat(rms * 5.2)))
+                            onMicLevel(level)
+                        }
+                        if let task = snap.task {
+                            let payload = snap.muted ? silentChunk : chunkData
+                            let protoFrame = Self.encodeMicAudioFrame(payload)
+                            task.send(.data(protoFrame)) { error in
+                                if let error {
+                                    print("[VoiceCall] Send binary frame error: \(error)")
+                                }
+                            }
                         }
                     }
                 }
+
+                do {
+                    engine.prepare()
+                    try engine.start()
+                    player.play()
+                    if profileIdx > 0 || attempt > 0 {
+                        audioLogger.info("VoiceCall audio started via \(profile.label, privacy: .public) (attempt=\(attempt), \(lastDiagSummary, privacy: .public))")
+                    }
+                    return VoiceAudioEngineBundle(
+                        engine: engine,
+                        player: player,
+                        playbackFormat: outFormat,
+                        hwFormatSignature: Self.formatSignature(hwInputFormat),
+                        ownedSessionCategory: profile.category,
+                        ownedSessionMode: profile.mode,
+                        didOverridePreferredInput: queueState.didOverridePreferredInput
+                    )
+                } catch {
+                    inputNode.removeTap(onBus: 0)
+                    player.stop()
+                    engine.stop()
+                    lastError = error
+                    audioLogger.warning("VoiceCall engine.start failed on \(profile.label, privacy: .public): \(error.localizedDescription, privacy: .public) (\(lastDiagSummary, privacy: .public))")
+                    break
+                }
             }
         }
 
-        engine.prepare()
-        try engine.start()
-        player.play()
-
-        return VoiceAudioEngineBundle(
-            engine: engine,
-            player: player,
-            playbackFormat: outFormat,
-            hwFormatSignature: Self.formatSignature(hwInputFormat)
-        )
+        audioLogger.error("VoiceCall audio exhausted all fallback profiles: \(lastDiagSummary, privacy: .public)")
+        throw lastError ?? NSError(domain: "VoiceCallManager", code: -2, userInfo: [NSLocalizedDescriptionKey: "Invalid microphone format (\(lastDiagSummary))"])
     }
 
     private func teardownAudioEngine() {
@@ -1501,10 +1611,7 @@ public final class VoiceCallManager {
         audioQueue.async {
             queueState.stopAndClearActiveBundle()
             guard genLock.withLock({ $0 }) == gen else { return }
-            let session = AVAudioSession.sharedInstance()
-            if session.category == .playAndRecord && session.mode == .voiceChat {
-                try? session.setActive(false, options: .notifyOthersOnDeactivation)
-            }
+            queueState.deactivateOwnedSessionIfMatching()
         }
     }
 

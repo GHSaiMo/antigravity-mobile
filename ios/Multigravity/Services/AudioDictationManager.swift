@@ -233,9 +233,20 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
     private struct ActiveCaptureContext {
         let generation: UInt64
         let gate: DictationPCMGate
-        let micUnavailableError: String
+        let permissionDeniedError: String
+        let routeUnavailableError: String
         let onMeterLevel: @Sendable (CGFloat) -> Void
         let onFailure: @Sendable (String) -> Void
+
+        func resolvedMicUnavailableError() -> String {
+            let isGranted = (AVAudioApplication.shared.recordPermission == .granted)
+            switch AudioInputSessionPolicy.classifyUnavailableFailure(isPermissionGranted: isGranted) {
+            case .permissionDenied:
+                return permissionDeniedError
+            case .routeOrHardwareUnavailable:
+                return routeUnavailableError
+            }
+        }
     }
 
     private static let maxRebuildsPerSession = 3
@@ -246,6 +257,9 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
     private let stateLock = OSAllocatedUnfairLock(initialState: LockState())
     private var audioEngine: AVAudioEngine?
     private var isSessionActive = false
+    private var ownedSessionCategory: AudioInputSessionCategoryKind?
+    private var ownedSessionMode: AudioInputSessionModeKind?
+    private var didOverridePreferredInput = false
     private var activeContext: ActiveCaptureContext?
     private var activeHWFormatSignature: String = ""
     private var rebuildCount = 0
@@ -273,8 +287,9 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
         ) { [weak self] note in
             let changedObject = note.object as AnyObject?
             self?.queue.async { [weak self] in
-                guard let self, let ctx = self.activeContext, self.isIntended(ctx.generation) else { return }
-                if let changedObject, let engine = self.audioEngine, changedObject !== engine { return }
+                guard let self, let ctx = self.activeContext, self.isIntended(ctx.generation),
+                      let engine = self.audioEngine else { return }
+                if let changedObject, changedObject !== engine { return }
                 Self.logger.warning("AVAudioEngine configuration changed during dictation")
                 ctx.gate.recordRuntimeEvent("config_change", configChange: true)
                 self.attemptRecoveryOnQueue(reason: "config_change")
@@ -299,10 +314,6 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
                 case .ended:
                     Self.logger.info("AVAudioSession interruption ended during dictation; recovering")
                     ctx.gate.recordRuntimeEvent("interruption_ended")
-                    let session = AVAudioSession.sharedInstance()
-                    try? session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetoothHFP])
-                    try? session.setActive(true)
-                    self.isSessionActive = true
                     self.attemptRecoveryOnQueue(reason: "interruption_ended")
                 @unknown default:
                     break
@@ -318,14 +329,19 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
         ) { [weak self] note in
             let rawReason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
             self?.queue.async { [weak self] in
-                guard let self, let ctx = self.activeContext, self.isIntended(ctx.generation) else { return }
+                guard let self, let ctx = self.activeContext, self.isIntended(ctx.generation),
+                      let engine = self.audioEngine else { return }
                 let reason = rawReason.flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
                 if reason == .categoryChange { return }
                 let label = "route_change_\(rawReason ?? 0)"
                 Self.logger.warning("AVAudioSession route changed during dictation: \(label, privacy: .public)")
                 ctx.gate.recordRuntimeEvent(label, routeChange: true)
-                let engineRunning = self.audioEngine?.isRunning ?? false
-                let currentSig = self.audioEngine.map { Self.formatSignature($0.inputNode.outputFormat(forBus: 0)) } ?? ""
+                let engineRunning = engine.isRunning
+                let resolved = engine.inputNode.resolvedTapFormat(
+                    voiceProcessingEnabled: false,
+                    allowSettleRetry: false
+                )
+                let currentSig = resolved.format.map(Self.formatSignature) ?? ""
                 if !engineRunning || (!currentSig.isEmpty && currentSig != self.activeHWFormatSignature) {
                     self.attemptRecoveryOnQueue(reason: label)
                 }
@@ -350,7 +366,8 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
     func startCapture(
         generation: UInt64,
         gate: DictationPCMGate,
-        micUnavailableError: String,
+        permissionDeniedError: String,
+        routeUnavailableError: String,
         onMeterLevel: @escaping @Sendable (CGFloat) -> Void,
         onFailure: @escaping @Sendable (String) -> Void
     ) {
@@ -361,7 +378,8 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
         let ctx = ActiveCaptureContext(
             generation: generation,
             gate: gate,
-            micUnavailableError: micUnavailableError,
+            permissionDeniedError: permissionDeniedError,
+            routeUnavailableError: routeUnavailableError,
             onMeterLevel: onMeterLevel,
             onFailure: onFailure
         )
@@ -374,28 +392,9 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
             self.rebuildCount = 0
             self.lastRebuildUptime = 0
 
-            let session = AVAudioSession.sharedInstance()
-            if !self.isSessionActive || session.category != .playAndRecord || session.mode != .measurement {
-                do {
-                    try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetoothHFP])
-                    try session.setActive(true)
-                    self.isSessionActive = true
-                } catch {
-                    self.activeContext = nil
-                    if self.isIntended(generation) {
-                        onFailure(String(localized: "无法配置音频会话: \(error.localizedDescription)"))
-                    }
-                    return
-                }
-            }
-
-            guard self.isIntended(generation) else {
+            if !self.activateAndBuildEngineOnQueue(ctx: ctx) {
                 self.activeContext = nil
-                self.deactivateSessionIfOwnedOnQueue()
-                return
             }
-
-            _ = self.buildAndStartEngineOnQueue(ctx: ctx)
         }
     }
 
@@ -414,25 +413,18 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
         rebuildCount += 1
         lastRebuildUptime = now
         ctx.gate.recordRuntimeEvent("rebuild_\(reason)", rebuild: true)
-        if !buildAndStartEngineOnQueue(ctx: ctx) {
+        if !activateAndBuildEngineOnQueue(ctx: ctx) {
             activeContext = nil
         }
     }
 
+    /// Configures `AVAudioSession`, settles the hardware input route with bounded retries, and
+    /// steps down `AudioInputSessionPolicy.dictationProfiles` if `.measurement` or Bluetooth HFP
+    /// yields `0 Hz / 0 ch` on iPadOS 18+ or stalled external accessories.
     @discardableResult
-    private func buildAndStartEngineOnQueue(ctx: ActiveCaptureContext) -> Bool {
+    private func activateAndBuildEngineOnQueue(ctx: ActiveCaptureContext) -> Bool {
         teardownEngineOnQueue()
 
-        let engine = AVAudioEngine()
-        let inputNode = engine.inputNode
-        let hwFormat = inputNode.outputFormat(forBus: 0)
-        guard hwFormat.sampleRate > 0, hwFormat.channelCount > 0 else {
-            deactivateSessionIfOwnedOnQueue()
-            if isIntended(ctx.generation) {
-                ctx.onFailure(ctx.micUnavailableError)
-            }
-            return false
-        }
         guard let targetFormat = AVAudioFormat(
             commonFormat: .pcmFormatInt16,
             sampleRate: 16000,
@@ -445,99 +437,177 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
             }
             return false
         }
-        guard let initialConverter = AVAudioConverter(from: hwFormat, to: targetFormat) else {
-            deactivateSessionIfOwnedOnQueue()
-            if isIntended(ctx.generation) {
-                ctx.onFailure(String(localized: "音频采样率转换初始化失败"))
-            }
-            return false
-        }
 
-        let gate = ctx.gate
-        let generation = ctx.generation
-        let onMeterLevel = ctx.onMeterLevel
-        var currentConverter = initialConverter
-        var consecutiveConvertErrors = 0
-        var rebuildDispatched = false
+        let session = AVAudioSession.sharedInstance()
+        var lastSessionError: Error?
+        var lastEngineStartError: Error?
+        var lastConverterInitFailed = false
+        var lastDiagSummary = ""
 
-        inputNode.installTap(onBus: 0, bufferSize: 2048, format: hwFormat) { [weak self] buffer, _ in
-            let ratio = targetFormat.sampleRate / max(1.0, buffer.format.sampleRate)
-            let cap = AVAudioFrameCount(max(256, Int(Double(buffer.frameLength) * ratio) + 64))
-            guard let outBuf = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: cap) else { return }
-            var err: NSError?
-            var consumed = false
-            let status = currentConverter.convert(to: outBuf, error: &err) { _, outStatus in
-                if consumed {
-                    outStatus.pointee = .noDataNow
-                    return nil
-                }
-                consumed = true
-                outStatus.pointee = .haveData
-                return buffer
+        for (profileIdx, profile) in AudioInputSessionPolicy.dictationProfiles.enumerated() {
+            guard isIntended(ctx.generation) else {
+                deactivateSessionIfOwnedOnQueue()
+                return false
             }
-            guard status != .error, err == nil, outBuf.frameLength > 0,
-                  let ch = outBuf.int16ChannelData?[0] else {
-                consecutiveConvertErrors += 1
-                gate.recordConvertError()
-                Self.logger.warning("Dictation PCM convert failed (status=\(status.rawValue), streak=\(consecutiveConvertErrors))")
-                if let freshConverter = AVAudioConverter(from: buffer.format, to: targetFormat) {
-                    currentConverter = freshConverter
-                } else {
-                    currentConverter.reset()
+
+            if profileIdx > 0 {
+                Self.logger.warning("Dictation falling back to audio profile[\(profileIdx)]: \(profile.label, privacy: .public) (prev: \(lastDiagSummary, privacy: .public))")
+                ctx.gate.recordRuntimeEvent("fallback_\(profile.label)")
+            }
+
+            do {
+                try session.setCategory(
+                    profile.category.avCategory,
+                    mode: profile.mode.avMode,
+                    options: profile.avCategoryOptions
+                )
+                if profile.preferBuiltInMic {
+                    if session.applyPreferredBuiltInMicIfNeeded(forceBuiltIn: true) {
+                        didOverridePreferredInput = true
+                    }
+                } else if didOverridePreferredInput {
+                    didOverridePreferredInput = false
+                    try? session.setPreferredInput(nil)
                 }
-                if consecutiveConvertErrors >= 3 && !rebuildDispatched {
-                    rebuildDispatched = true
-                    self?.queue.async { [weak self] in
-                        guard let self, self.isIntended(generation) else { return }
-                        self.attemptRecoveryOnQueue(reason: "convert_errors")
+                try session.setActive(true)
+                isSessionActive = true
+                ownedSessionCategory = profile.category
+                ownedSessionMode = profile.mode
+            } catch {
+                lastSessionError = error
+                lastDiagSummary = "setCategory/setActive failed: \(error.localizedDescription)"
+                Self.logger.warning("Dictation session setup failed on \(profile.label, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                continue
+            }
+
+            // Up to 2 checks per profile: immediate (0ms on working devices) + 1 bounded settle retry.
+            for attempt in 0..<2 {
+                guard isIntended(ctx.generation) else {
+                    deactivateSessionIfOwnedOnQueue()
+                    return false
+                }
+
+                let engine = AVAudioEngine()
+                let inputNode = engine.inputNode
+                let probe = inputNode.resolvedTapFormat(
+                    voiceProcessingEnabled: false,
+                    allowSettleRetry: attempt == 0
+                )
+                lastDiagSummary = session.audioInputDiagnosticSummary(
+                    outputFormat: probe.outputFormat,
+                    inputFormat: probe.inputFormat
+                )
+
+                guard let hwFormat = probe.format else {
+                    if attempt == 0 {
+                        if !profile.preferBuiltInMic,
+                           session.applyPreferredBuiltInMicIfNeeded(forceBuiltIn: false) {
+                            didOverridePreferredInput = true
+                        }
+                        Self.logger.info("Dictation input format unsettled on \(profile.label, privacy: .public) (attempt 0, \(lastDiagSummary, privacy: .public)); retrying in \(profile.settleDelayMs)ms")
+                        Thread.sleep(forTimeInterval: Double(profile.settleDelayMs) / 1000.0)
+                        continue
+                    }
+                    break
+                }
+
+                guard let initialConverter = MonoPCM16Converter(from: hwFormat, to: targetFormat) else {
+                    lastConverterInitFailed = true
+                    Self.logger.warning("Dictation converter init failed on \(profile.label, privacy: .public): \(lastDiagSummary, privacy: .public)")
+                    break
+                }
+
+                let gate = ctx.gate
+                let generation = ctx.generation
+                let onMeterLevel = ctx.onMeterLevel
+                let converter = initialConverter
+                var consecutiveConvertErrors = 0
+                var rebuildDispatched = false
+
+                inputNode.installTap(onBus: 0, bufferSize: 2048, format: hwFormat) { [weak self] buffer, _ in
+                    let result = converter.convert(buffer: buffer)
+                    guard result.status != .error, result.error == nil,
+                          let outBuf = result.buffer, outBuf.frameLength > 0,
+                          let ch = outBuf.int16ChannelData?[0] else {
+                        consecutiveConvertErrors += 1
+                        gate.recordConvertError()
+                        Self.logger.warning("Dictation PCM convert failed (status=\(result.status.rawValue), streak=\(consecutiveConvertErrors))")
+                        if !converter.rebuild(for: buffer.format) {
+                            converter.reset()
+                        }
+                        if consecutiveConvertErrors >= 3 && !rebuildDispatched {
+                            rebuildDispatched = true
+                            self?.queue.async { [weak self] in
+                                guard let self, self.isIntended(generation) else { return }
+                                self.attemptRecoveryOnQueue(reason: "convert_errors")
+                            }
+                        }
+                        return
+                    }
+                    consecutiveConvertErrors = 0
+                    let frameCount = Int(outBuf.frameLength)
+                    let byteCount = frameCount * MemoryLayout<Int16>.size
+                    let data = Data(bytes: ch, count: byteCount)
+                    gate.enqueueOrSend(data)
+
+                    var sumSquares: Float = 0
+                    var peakAbs: Float = 0
+                    for i in 0..<frameCount {
+                        let sample = Float(ch[i]) / 32768.0
+                        let absSample = abs(sample)
+                        if absSample > peakAbs {
+                            peakAbs = absSample
+                        }
+                        sumSquares += sample * sample
+                    }
+                    let rms = sqrt(sumSquares / Float(max(1, frameCount)))
+                    let sampleLevel = AudioDictationManager.normalizedMeterLevel(rms: rms, peak: peakAbs)
+                    if let level = gate.recordAndConsumeMeter(sampleLevel, now: ProcessInfo.processInfo.systemUptime) {
+                        onMeterLevel(level)
                     }
                 }
-                return
-            }
-            consecutiveConvertErrors = 0
-            let frameCount = Int(outBuf.frameLength)
-            let byteCount = frameCount * MemoryLayout<Int16>.size
-            let data = Data(bytes: ch, count: byteCount)
-            gate.enqueueOrSend(data)
 
-            var sumSquares: Float = 0
-            var peakAbs: Float = 0
-            for i in 0..<frameCount {
-                let sample = Float(ch[i]) / 32768.0
-                let absSample = abs(sample)
-                if absSample > peakAbs {
-                    peakAbs = absSample
+                guard isIntended(ctx.generation) else {
+                    inputNode.removeTap(onBus: 0)
+                    deactivateSessionIfOwnedOnQueue()
+                    return false
                 }
-                sumSquares += sample * sample
-            }
-            let rms = sqrt(sumSquares / Float(max(1, frameCount)))
-            let sampleLevel = AudioDictationManager.normalizedMeterLevel(rms: rms, peak: peakAbs)
-            if let level = gate.recordAndConsumeMeter(sampleLevel, now: ProcessInfo.processInfo.systemUptime) {
-                onMeterLevel(level)
+
+                do {
+                    engine.prepare()
+                    try engine.start()
+                    audioEngine = engine
+                    activeHWFormatSignature = Self.formatSignature(hwFormat)
+                    stateLock.withLock { $0.hasEngine = true }
+                    if profileIdx > 0 || attempt > 0 {
+                        Self.logger.info("Dictation audio started via \(profile.label, privacy: .public) (attempt=\(attempt), \(lastDiagSummary, privacy: .public))")
+                    }
+                    return true
+                } catch {
+                    inputNode.removeTap(onBus: 0)
+                    engine.stop()
+                    lastEngineStartError = error
+                    Self.logger.warning("Dictation engine.start failed on \(profile.label, privacy: .public): \(error.localizedDescription, privacy: .public) (\(lastDiagSummary, privacy: .public))")
+                    break
+                }
             }
         }
 
-        guard isIntended(ctx.generation) else {
-            inputNode.removeTap(onBus: 0)
-            activeContext = nil
-            deactivateSessionIfOwnedOnQueue()
-            return false
-        }
-
-        do {
-            try engine.start()
-            audioEngine = engine
-            activeHWFormatSignature = Self.formatSignature(hwFormat)
-            stateLock.withLock { $0.hasEngine = true }
-            return true
-        } catch {
-            inputNode.removeTap(onBus: 0)
-            deactivateSessionIfOwnedOnQueue()
-            if isIntended(ctx.generation) {
-                ctx.onFailure(String(localized: "启动麦克风失败: \(error.localizedDescription)"))
+        Self.logger.error("Dictation audio exhausted all fallback profiles: \(lastDiagSummary, privacy: .public)")
+        let hadActivatedSession = isSessionActive || ownedSessionCategory != nil
+        deactivateSessionIfOwnedOnQueue()
+        if isIntended(ctx.generation) {
+            if let engineErr = lastEngineStartError {
+                ctx.onFailure(String(localized: "启动麦克风失败: \(engineErr.localizedDescription)"))
+            } else if lastConverterInitFailed {
+                ctx.onFailure(String(localized: "音频采样率转换初始化失败"))
+            } else if !hadActivatedSession, let sessErr = lastSessionError {
+                ctx.onFailure(String(localized: "无法配置音频会话: \(sessErr.localizedDescription)"))
+            } else {
+                ctx.onFailure(ctx.resolvedMicUnavailableError())
             }
-            return false
         }
+        return false
     }
 
     func stopCapture(deactivateImmediately: Bool = true) {
@@ -546,7 +616,7 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
             st.intendedGeneration = 0
             st.hasEngine = false
         }
-        // Always release the owned playAndRecord session asynchronously off MainActor right after
+        // Always release the owned audio session asynchronously off MainActor right after
         // teardown so background transitions, VoiceCallManager, AudioRecorderManager, and TTS are
         // never interrupted by a stale delayed deactivation timer.
         queue.async { [weak self] in
@@ -584,11 +654,22 @@ private nonisolated final class DictationAudioRuntime: @unchecked Sendable {
     }
 
     private func deactivateSessionIfOwnedOnQueue() {
-        guard isSessionActive else { return }
-        isSessionActive = false
         let session = AVAudioSession.sharedInstance()
+        let shouldDeactivate = isSessionActive && AudioInputSessionPolicy.shouldDeactivateOwnedSession(
+            ownedCategory: ownedSessionCategory,
+            ownedMode: ownedSessionMode,
+            currentCategory: session.category.policyKind,
+            currentMode: session.mode.policyKind
+        )
+        isSessionActive = false
+        ownedSessionCategory = nil
+        ownedSessionMode = nil
+        if didOverridePreferredInput {
+            didOverridePreferredInput = false
+            try? session.setPreferredInput(nil)
+        }
         // Only deactivate if no other module (VoiceCall uses .voiceChat, TTS uses .playback) took over.
-        if session.category == .playAndRecord && session.mode == .measurement {
+        if shouldDeactivate {
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
         }
     }
@@ -774,11 +855,13 @@ public final class AudioDictationManager {
         // Launch CoreAudio capture on the dedicated userInteractive serial queue immediately,
         // and defer WebSocket + Keychain/E2EE request setup to the next MainActor turn so the
         // touch-down visual & haptic frame commits with zero synchronous I/O.
-        let micUnavailableMsg = Self.localizedMicUnavailableError()
+        let permissionDeniedMsg = Self.localizedMicUnavailableError()
+        let routeUnavailableMsg = Self.localizedMicRouteUnavailableError()
         audioRuntime.startCapture(
             generation: activeGen,
             gate: pcmGate,
-            micUnavailableError: micUnavailableMsg,
+            permissionDeniedError: permissionDeniedMsg,
+            routeUnavailableError: routeUnavailableMsg,
             onMeterLevel: { [weak self] level in
                 Task { @MainActor [weak self] in
                     self?.pushSoundLevel(level, expectedGeneration: activeGen)
@@ -1228,6 +1311,31 @@ public final class AudioDictationManager {
         case .he: return "המיקרופון אינו זמין. בדוק את הרשאת המיקרופון בהגדרות ונסה שוב"
         case .ms: return "Mikrofon tidak tersedia. Semak kebenaran mikrofon dalam Tetapan dan cuba lagi"
         case .en: return "Microphone unavailable. Check microphone permission in Settings and try again."
+        }
+    }
+
+    private static func localizedMicRouteUnavailableError() -> String {
+        switch AppUILanguage.current {
+        case .zhHans: return "当前未检测到可用麦克风输入，请检查蓝牙或外接音频设备后重试"
+        case .zhHant: return "目前未偵測到可用麥克風輸入，請檢查藍牙或外接音訊裝置後重試"
+        case .ja: return "利用可能なマイク入力が検出されませんでした。Bluetooth や外部オーディオ機器を確認して再試行してください"
+        case .tr: return "Kullanılabilir mikrofon girişi algılanmadı. Bluetooth veya harici ses cihazını kontrol edip tekrar deneyin"
+        case .vi: return "Không phát hiện đầu vào micro khả dụng. Hãy kiểm tra thiết bị Bluetooth hoặc âm thanh ngoài rồi thử lại"
+        case .ko: return "사용 가능한 마이크 입력이 감지되지 않았습니다. 블루투스나 외부 오디오 기기를 확인한 뒤 다시 시도해 주세요"
+        case .ptBR: return "Nenhuma entrada de microfone disponível foi detectada. Verifique dispositivos Bluetooth ou de áudio externo e tente novamente"
+        case .ru: return "Доступный микрофонный вход не обнаружен. Проверьте Bluetooth или внешние аудиоустройства и повторите попытку"
+        case .es: return "No se detectó una entrada de micrófono disponible. Comprueba tus dispositivos Bluetooth o de audio externo y reintenta"
+        case .de: return "Kein verfügbarer Mikrofoneingang erkannt. Prüfe Bluetooth- oder externe Audiogeräte und versuche es erneut"
+        case .fr: return "Aucune entrée microphone disponible détectée. Vérifiez vos périphériques Bluetooth ou audio externes puis réessayez"
+        case .id: return "Input mikrofon yang tersedia tidak terdeteksi. Periksa perangkat Bluetooth atau audio eksternal lalu coba lagi"
+        case .th: return "ไม่พบอินพุตไมโครโฟนที่ใช้งานได้ กรุณาตรวจสอบอุปกรณ์ Bluetooth หรืออุปกรณ์เสียงภายนอกแล้วลองอีกครั้ง"
+        case .it: return "Nessun ingresso microfono disponibile rilevato. Controlla i dispositivi Bluetooth o audio esterni e riprova"
+        case .pl: return "Nie wykryto dostępnego wejścia mikrofonu. Sprawdź urządzenia Bluetooth lub zewnętrzne audio i spróbuj ponownie"
+        case .ar: return "لم يتم اكتشاف مدخل ميكروفون متاح. تحقق من أجهزة Bluetooth أو الصوت الخارجية ثم حاول مجددًا"
+        case .uk: return "Доступний мікрофонний вхід не виявлено. Перевірте Bluetooth або зовнішні аудіопристрої та спробуйте ще раз"
+        case .he: return "לא זוהתה כניסת מיקרופון זמינה. בדוק התקני Bluetooth או שמע חיצוניים ונסה שוב"
+        case .ms: return "Tiada input mikrofon yang tersedia dikesan. Semak peranti Bluetooth atau audio luaran dan cuba lagi"
+        case .en: return "No active microphone input detected. Check Bluetooth or external audio accessories and try again."
         }
     }
 

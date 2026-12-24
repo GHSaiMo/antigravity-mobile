@@ -261,6 +261,13 @@ jobs:
             ios/Tests/LiveActivityZombieGuardTests.swift -o "$RUNNER_TEMP/live-activity-zombie-tests"
           "$RUNNER_TEMP/live-activity-zombie-tests"
 
+      - name: Run audio input session policy regression tests
+        if: needs.changes.outputs.ios == 'true'
+        run: |
+          swiftc -parse-as-library ios/Multigravity/Services/AudioInputSessionPolicy.swift \
+            ios/Tests/AudioInputSessionPolicyTests.swift -o "$RUNNER_TEMP/audio-input-session-policy-tests"
+          "$RUNNER_TEMP/audio-input-session-policy-tests"
+
       - name: Build iOS (unsigned)
         if: needs.changes.outputs.ios == 'true'
         run: |
