@@ -929,15 +929,12 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
                     // Signed vertical gap from the top toolbar row (`slotTop`) to the list's real visual top:
                     // positive when pulled down / holding refresh space, 0 at resting top, negative as the list
                     // scrolls upward past the nav bar so the brand M tracks the list Y-axis 1:1 and hides cleanly.
-                    let resolvedSignedGap: CGFloat
-                    if let ltGap = signedLargeTitleGap {
-                        resolvedSignedGap = ltGap > 0
-                            ? max(signedScrollPull, ltGap)
-                            : min(signedScrollPull, ltGap)
-                    } else {
-                        let contentGap = (sv.frame.minY - rawY) - slotTop
-                        resolvedSignedGap = min(signedScrollPull, contentGap)
-                    }
+                    let contentGap = (sv.frame.minY - rawY) - slotTop
+                    let resolvedSignedGap = PullRefreshGeometry.resolveSignedSlotGap(
+                        signedScrollPull: signedScrollPull,
+                        signedLargeTitleGap: signedLargeTitleGap,
+                        contentGap: contentGap
+                    )
 
                     let visibleSlotH = max(0, resolvedSignedGap)
                     return (

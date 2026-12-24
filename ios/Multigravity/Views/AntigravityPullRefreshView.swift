@@ -210,11 +210,22 @@ final class AntigravityRefreshControl: UIRefreshControl {
         if slotFrame.width > 10 {
             // Keep top frosted fade corridor clear of the status bar / Dynamic Island on every device
             // (Dynamic Island, notch, notchless SE, and iPad all have ~44–54pt open toolbar center).
+            // Use window top safe-area converted into `hostView` coordinates (status bar / Dynamic Island)
+            // rather than `hostView.safeAreaInsets.top` (which includes the entire `UINavigationBar` height
+            // inside `NavigationStack` and would otherwise crush `topBleed` to 0).
             // Always update `overlayCanvas.frame` even when `clampedSlotH` shrinks to 0 so the canvas
             // bottom stays flush with the list top and can never linger floating over scrolled cards.
-            let safeTop = hostView?.safeAreaInsets.top ?? trackedScrollView?.safeAreaInsets.top ?? 54.0
-            let maxSafeBleed = max(0, slotFrame.minY - (safeTop + 2.0))
-            let topBleed = min(AntigravityPullRefreshCanvasView.topBleedHeight, maxSafeBleed)
+            let safeTopInHost: CGFloat = {
+                if let host = hostView, let window = host.window {
+                    return max(0, host.convert(CGPoint(x: 0, y: window.safeAreaInsets.top), from: window).y)
+                }
+                return trackedScrollView?.window?.safeAreaInsets.top ?? 54.0
+            }()
+            let topBleed = PullRefreshGeometry.computeTopBleed(
+                slotTopInHost: slotFrame.minY,
+                safeTopInHost: safeTopInHost,
+                maxBleed: AntigravityPullRefreshCanvasView.topBleedHeight
+            )
             activeTopBleed = topBleed
             let expandedFrame = CGRect(
                 x: slotFrame.minX,
@@ -222,7 +233,7 @@ final class AntigravityRefreshControl: UIRefreshControl {
                 width: slotFrame.width,
                 height: clampedSlotH + topBleed
             )
-            if overlayCanvas.frame != expandedFrame {
+            if PullRefreshGeometry.shouldUpdateCanvasFrame(current: overlayCanvas.frame, target: expandedFrame) {
                 overlayCanvas.frame = expandedFrame
             }
             overlayCanvas.updateTopBleed(topBleed)
@@ -896,7 +907,7 @@ private final class AntigravityPullRefreshCanvasView: UIView {
         let now = CACurrentMediaTime()
         exitDuration = max(0.32, duration)
         let currentListTopY = topBleed + signedSlotGap
-        let defaultAnchor = min(32.0, max(22.0, settleReferenceGap * 0.50))
+        let defaultAnchor = PullRefreshGeometry.refreshAnchorAboveList(settleReferenceGap: settleReferenceGap)
         let fallbackY = currentListTopY - defaultAnchor
         exitStartSignedGap = signedSlotGap
         exitMinSignedGap = signedSlotGap
@@ -1194,7 +1205,7 @@ private final class AntigravityPullRefreshCanvasView: UIView {
         let baseH = Self.baseMHeight
         let baseW = baseH * Self.mAspectRatio
         let listTopLocalY = topBleed + signedSlotGap
-        let refreshAnchorAboveList = min(32.0, max(22.0, settleReferenceGap * 0.50))
+        let refreshAnchorAboveList = PullRefreshGeometry.refreshAnchorAboveList(settleReferenceGap: settleReferenceGap)
 
         // Smooth fade-in while initially pulling open; once active, rely on 1:1 list-top anchoring
         // and smooth top-edge dissolve so scrolling up carries M smoothly upward into the nav bar mist.
@@ -1292,9 +1303,10 @@ private final class AntigravityPullRefreshCanvasView: UIView {
             // Anchor every position strictly relative to `listTopLocalY` so upward list movement
             // immediately carries the entire converging choreography upward with the list.
             let lowOffsetAboveList = 10.0 + baseH * 0.5
-            let settleOffsetAboveList = signedSlotGap >= settleReferenceGap
-                ? (signedSlotGap * 0.50)
-                : refreshAnchorAboveList
+            let settleOffsetAboveList = PullRefreshGeometry.resolveRefreshAnchorAboveList(
+                signedSlotGap: signedSlotGap,
+                settleReferenceGap: settleReferenceGap
+            )
             let startOffsetAboveList = max(lowOffsetAboveList, mainReleaseOffsetAboveList)
 
             let lowMainY = listTopLocalY - lowOffsetAboveList
@@ -1395,9 +1407,10 @@ private final class AntigravityPullRefreshCanvasView: UIView {
 
         case .refreshing:
             let hoverAge = max(0, nowTime - phaseStartTime)
-            let hoverAnchor = signedSlotGap >= settleReferenceGap
-                ? (signedSlotGap * 0.50)
-                : refreshAnchorAboveList
+            let hoverAnchor = PullRefreshGeometry.resolveRefreshAnchorAboveList(
+                signedSlotGap: signedSlotGap,
+                settleReferenceGap: settleReferenceGap
+            )
             let hoverBaseY = listTopLocalY - hoverAnchor
             let pullMainY = computePullMainCenterY(slotH: visibleSlotH, progress: 1.0)
             let overBlend = Self.smoothstep(2.0, 28.0, refreshingOverPull)
@@ -1544,7 +1557,10 @@ private final class AntigravityPullRefreshCanvasView: UIView {
             mCenterY = listTopLocalY - min(refreshAnchorAboveList, max(12.0, slotHeight * 0.50))
             alpha = Self.smoothstep(0.15, 0.85, pullProgress)
         case .converging, .refreshing:
-            let anchor = signedSlotGap >= settleReferenceGap ? (signedSlotGap * 0.50) : refreshAnchorAboveList
+            let anchor = PullRefreshGeometry.resolveRefreshAnchorAboveList(
+                signedSlotGap: signedSlotGap,
+                settleReferenceGap: settleReferenceGap
+            )
             mCenterY = listTopLocalY - anchor
             let age = max(0, nowTime - phaseStartTime)
             alpha = 0.72 + 0.28 * sin(CGFloat(age) * 3.0)
