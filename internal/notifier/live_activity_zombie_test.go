@@ -739,3 +739,122 @@ func TestLiveActivityEndSessionPreservesRotatedTokenDuringInFlightEnd(t *testing
 		})
 	}
 }
+
+func TestScheduleReconcileLateUpdateToken_CleansReconcileGenWithoutABARace(t *testing.T) {
+	store, err := NewPushDeviceStore("")
+	if err != nil {
+		t.Fatalf("NewPushDeviceStore: %v", err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true,"status":200}`))
+	}))
+	defer srv.Close()
+
+	client := NewAPNsRelayClient(srv.URL, store)
+	disp := NewLiveActivityDispatcher(client, true)
+	disp.reconcileLateTokenDelay = 0
+
+	// 1. Reconcile multiple distinct cascades and verify reconcileGen / reconcileCancel both drain to 0.
+	for i := 0; i < 5; i++ {
+		cid := "casc-clean-" + string(rune('a'+i))
+		tok := sampleHexToken("c0" + string(rune('0'+i)))
+		_ = store.UpsertLiveActivityToken("dev-clean", "ios", cid, tok, "production")
+		done := make(chan struct{})
+		disp.ScheduleReconcileLateUpdateToken(context.Background(), "dev-clean", cid, tok,
+			func(_ context.Context, id string) (*proxy.TrajectoryDetails, error) {
+				defer close(done)
+				return &proxy.TrajectoryDetails{CascadeID: id, Status: "CASCADE_RUN_STATUS_IDLE", TotalSteps: 2}, nil
+			}, nil)
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("timed out waiting for reconcile %s", cid)
+		}
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		disp.reconcileMu.Lock()
+		nCancel := len(disp.reconcileCancel)
+		nGen := len(disp.reconcileGen)
+		disp.reconcileMu.Unlock()
+		if nCancel == 0 && nGen == 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	disp.reconcileMu.Lock()
+	nCancel := len(disp.reconcileCancel)
+	nGen := len(disp.reconcileGen)
+	disp.reconcileMu.Unlock()
+	if nCancel != 0 || nGen != 0 {
+		t.Fatalf("expected reconcileCancel and reconcileGen to drain to 0, got cancel=%d gen=%d", nCancel, nGen)
+	}
+
+	// 2. ABA safety: G1 stalls inside fetchDetails (ignoring ctx cancel until released),
+	// G2 supersedes G1 and finishes cleanly (deleting map entry), G3 starts for the same key,
+	// and THEN G1 unblocks and exits. G1 MUST NOT delete G3's active reconcileCancel/reconcileGen.
+	tok1 := sampleHexToken("d101")
+	tok2 := sampleHexToken("d202")
+	tok3 := sampleHexToken("d303")
+	const key = "dev-aba\x00casc-aba"
+	_ = store.UpsertLiveActivityToken("dev-aba", "ios", "casc-aba", tok1, "production")
+
+	g1Entered := make(chan struct{})
+	g1Release := make(chan struct{})
+	disp.ScheduleReconcileLateUpdateToken(context.Background(), "dev-aba", "casc-aba", tok1,
+		func(_ context.Context, id string) (*proxy.TrajectoryDetails, error) {
+			close(g1Entered)
+			<-g1Release
+			return nil, errors.New("canceled")
+		}, nil)
+	<-g1Entered
+
+	g2Done := make(chan struct{})
+	_ = store.UpsertLiveActivityToken("dev-aba", "ios", "casc-aba", tok2, "production")
+	disp.ScheduleReconcileLateUpdateToken(context.Background(), "dev-aba", "casc-aba", tok2,
+		func(_ context.Context, id string) (*proxy.TrajectoryDetails, error) {
+			defer close(g2Done)
+			return &proxy.TrajectoryDetails{CascadeID: id, Status: "CASCADE_RUN_STATUS_IDLE", TotalSteps: 1}, nil
+		}, nil)
+	<-g2Done
+
+	// Wait for G2's defer to clear the map entry while G1 is still blocked.
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		disp.reconcileMu.Lock()
+		_, hasKey := disp.reconcileCancel[key]
+		disp.reconcileMu.Unlock()
+		if !hasKey {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// Start G3 for the same key and hold it inside fetchDetails.
+	g3Entered := make(chan struct{})
+	g3Release := make(chan struct{})
+	_ = store.UpsertLiveActivityToken("dev-aba", "ios", "casc-aba", tok3, "production")
+	disp.ScheduleReconcileLateUpdateToken(context.Background(), "dev-aba", "casc-aba", tok3,
+		func(_ context.Context, id string) (*proxy.TrajectoryDetails, error) {
+			close(g3Entered)
+			<-g3Release
+			return &proxy.TrajectoryDetails{CascadeID: id, Status: "CASCADE_RUN_STATUS_IDLE", TotalSteps: 1}, nil
+		}, nil)
+	<-g3Entered
+
+	// Release stalled G1 and let its defer run.
+	close(g1Release)
+	time.Sleep(30 * time.Millisecond)
+
+	disp.reconcileMu.Lock()
+	_, g3StillTracked := disp.reconcileCancel[key]
+	_, g3GenStillTracked := disp.reconcileGen[key]
+	disp.reconcileMu.Unlock()
+	if !g3StillTracked || !g3GenStillTracked {
+		close(g3Release)
+		t.Fatalf("ABA hazard: stale G1 exit deleted active G3 reconcile entries (cancel=%v gen=%v)", g3StillTracked, g3GenStillTracked)
+	}
+	close(g3Release)
+}

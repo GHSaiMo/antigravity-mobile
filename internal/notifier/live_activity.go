@@ -206,7 +206,8 @@ type LiveActivityDispatcher struct {
 	coalesceWorkers         int
 	reconcileMu             sync.Mutex
 	reconcileCancel         map[string]context.CancelFunc // "deviceID\x00cascadeID" -> cancel pending reconcile
-	reconcileGen            map[string]uint64             // "deviceID\x00cascadeID" -> monotonic generation
+	reconcileGen            map[string]uint64             // "deviceID\x00cascadeID" -> active monotonic generation
+	reconcileSeq            uint64                        // global monotonic generation counter (prevents ABA on delete)
 	reconcileSem            chan struct{}
 }
 
@@ -1738,7 +1739,8 @@ func (d *LiveActivityDispatcher) ScheduleReconcileLateUpdateToken(
 	if prevCancel := d.reconcileCancel[key]; prevCancel != nil {
 		prevCancel()
 	}
-	gen := d.reconcileGen[key] + 1
+	d.reconcileSeq++
+	gen := d.reconcileSeq
 	d.reconcileGen[key] = gen
 	d.reconcileCancel[key] = cancel
 	sem := d.reconcileSem
@@ -1750,6 +1752,7 @@ func (d *LiveActivityDispatcher) ScheduleReconcileLateUpdateToken(
 			d.reconcileMu.Lock()
 			if d.reconcileGen[key] == gen {
 				delete(d.reconcileCancel, key)
+				delete(d.reconcileGen, key)
 			}
 			d.reconcileMu.Unlock()
 		}()
