@@ -397,8 +397,14 @@ pull_screencap() {
 
 sample_mem() {
   local tag="$1"
+  local dump_file="${2:-}"
+  local raw
+  raw="$(adbe shell dumpsys meminfo "$PKG" 2>/dev/null || true)"
+  if [[ -n "$dump_file" ]]; then
+    printf '%s\n' "$raw" > "$dump_file"
+  fi
   local pss_kb
-  pss_kb="$(adbe shell dumpsys meminfo "$PKG" 2>/dev/null | awk '/TOTAL PSS:/ {print $3; exit} /TOTAL / {print $2; exit}' | tr -d '\r\n')"
+  pss_kb="$(printf '%s\n' "$raw" | awk '/TOTAL PSS:/ {print $3; exit} /TOTAL / {print $2; exit}' | tr -d '\r\n')"
   local pss_mb
   pss_mb="$(awk "BEGIN{printf \"%.2f\", ${pss_kb:-0}/1024}")"
   echo "${tag},${pss_mb}" >> "$REMOTE_OUT/memory_samples.csv"
@@ -562,10 +568,16 @@ adbe shell svc wifi enable >/dev/null 2>&1 || true
 sleep 1.5
 adbe shell am start -W -n "$PKG/.MainActivity" >/dev/null 2>&1 || true
 sleep 1.5
-sample_mem "post_monkey"
+sample_mem "post_monkey" "$REMOTE_OUT/meminfo_post_monkey.txt"
 pull_screencap "$REMOTE_OUT/final_screen.png" "${WIN_OUT}\\final_screen.png"
 adbe shell dumpsys gfxinfo "$PKG" > "$REMOTE_OUT/gfxinfo.txt" 2>/dev/null || true
 curl -fsS "http://127.0.0.1:${CHAOS_PORT}/_chaos/state" > "$REMOTE_OUT/chaos_state.json" 2>/dev/null || echo '{}' > "$REMOTE_OUT/chaos_state.json"
+if [[ "${SETTLE_SEC:-30}" -gt 0 ]]; then
+  echo "[ANDROID-WIN235] Cooling down ${SETTLE_SEC:-30}s (>25s idle WebView reclaim window) before settled memory sample..."
+  sleep "${SETTLE_SEC:-30}"
+  assert_alive "phase6_settled"
+  sample_mem "post_monkey_settled" "$REMOTE_OUT/meminfo_post_monkey_settled.txt"
+fi
 
 if [[ -n "${LOGCAT_PID:-}" ]]; then
   taskkill.exe //F //PID "$LOGCAT_PID" >/dev/null 2>&1 || true
@@ -615,7 +627,30 @@ else
   : > "$REMOTE_OUT/runtime_errors.txt"
 fi
 JANK_LINE="$(grep -E "Janky frames:" "$REMOTE_OUT/gfxinfo.txt" | head -1 | tr -d '\r' || true)"
-MEM_SUMMARY="$(awk -F, 'NR>1 && $2+0>0 { if(s==""){s=$2} if($2+0>p){p=$2} e=$2; n++ } END { printf "{\"samples\":%d,\"startPssMB\":%.2f,\"peakPssMB\":%.2f,\"endPssMB\":%.2f}", n+0, s+0, p+0, e+0 }' "$REMOTE_OUT/memory_samples.csv")"
+MEMINFO_FINAL="$REMOTE_OUT/meminfo_post_monkey_settled.txt"
+if [[ ! -s "$MEMINFO_FINAL" ]]; then
+  MEMINFO_FINAL="$REMOTE_OUT/meminfo_post_monkey.txt"
+fi
+MEMINFO_EXTRA=""
+if [[ -s "$MEMINFO_FINAL" ]]; then
+  MEMINFO_EXTRA="$(awk '
+    { gsub(/\r/, "") }
+    /Java Heap:/ { jh=$3 }
+    /Native Heap:/ { nh=$3 }
+    /^[[:space:]]*Unknown[[:space:]]+[0-9]+/ { unk=$2 }
+    /WebViews:/ { for(i=1;i<=NF;i++) if($i=="WebViews:") wv=$(i+1) }
+    /Activities:/ { for(i=1;i<=NF;i++) if($i=="Activities:") act=$(i+1) }
+    END {
+      out=""
+      if(jh!="") out=out sprintf(",\"settledJavaHeapMB\":%.2f", jh/1024)
+      if(nh!="") out=out sprintf(",\"settledNativeHeapMB\":%.2f", nh/1024)
+      if(unk!="") out=out sprintf(",\"settledUnknownMB\":%.2f", unk/1024)
+      if(wv!="") out=out sprintf(",\"settledWebViews\":%d", wv+0)
+      if(act!="") out=out sprintf(",\"settledActivities\":%d", act+0)
+      print out
+    }' "$MEMINFO_FINAL" 2>/dev/null || true)"
+fi
+MEM_SUMMARY="$(awk -F, -v extra="$MEMINFO_EXTRA" 'NR>1 && $2+0>0 { if(s==""){s=$2} if($2+0>p){p=$2} if($1=="post_monkey"){pm=$2} if($1=="post_monkey_settled"){st=$2} e=$2; n++ } END { printf "{\"samples\":%d,\"startPssMB\":%.2f,\"peakPssMB\":%.2f,\"endPssMB\":%.2f", n+0, s+0, p+0, e+0; if(pm!=""){ printf ",\"postMonkeyPssMB\":%.2f", pm+0 } if(st!=""){ printf ",\"settledPssMB\":%.2f", st+0 } printf "%s}", extra }' "$REMOTE_OUT/memory_samples.csv")"
 grep -n -A 18 -E "FATAL EXCEPTION|ANR in ${PKG}|OutOfMemoryError" "$REMOTE_OUT/logcat.txt" > "$REMOTE_OUT/crashes_excerpt.txt" 2>/dev/null || true
 
 TOTAL_REQS="$("$PY" -c 'import json; d=json.load(open(r"D:\Android\tmp\mgy-stress\out\chaos_state.json")); print(d.get("stats",{}).get("totalRequests",0))' 2>/dev/null || echo 0)"
@@ -664,7 +699,8 @@ REMOTE_UPLOAD_EOF
 
 REMOTE_EXIT=0
 GPU_MODE_ENV="${CHAOS_WIN235_GPU_MODE:-swiftshader_indirect}"
-ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=6 "$WIN235_HOST" "\"$GIT_BASH\" -c 'AVD_NAME=\"$AVD_NAME\" TABLET_MODE=\"$TABLET_MODE\" SEED=\"$SEED\" MONKEY_EVENTS=\"$MONKEY_EVENTS\" CHAOS_PORT=\"$CHAOS_PORT\" CHAOS_WIN235_GPU_MODE=\"$GPU_MODE_ENV\" /d/Android/tmp/mgy-stress/run.sh'" || REMOTE_EXIT=$?
+SETTLE_SEC_ENV="${CHAOS_MEMORY_SETTLE_SEC:-30}"
+ssh -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=6 "$WIN235_HOST" "\"$GIT_BASH\" -c 'AVD_NAME=\"$AVD_NAME\" TABLET_MODE=\"$TABLET_MODE\" SEED=\"$SEED\" MONKEY_EVENTS=\"$MONKEY_EVENTS\" CHAOS_PORT=\"$CHAOS_PORT\" CHAOS_WIN235_GPU_MODE=\"$GPU_MODE_ENV\" SETTLE_SEC=\"$SETTLE_SEC_ENV\" /d/Android/tmp/mgy-stress/run.sh'" || REMOTE_EXIT=$?
 
 echo "[ANDROID-WIN235] Pulling artifacts to $REPORT_DIR ..."
 ssh -o BatchMode=yes "$WIN235_HOST" "\"$GIT_BASH\" -c 'if [ -d $REMOTE_OUT ]; then tar -czf - -C $REMOTE_OUT .; fi'" \

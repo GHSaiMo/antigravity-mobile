@@ -1558,9 +1558,9 @@ object KaTeXRenderEngine {
 
     /** Detaches the singleton offscreen host container from a destroying Activity's DecorView. */
     fun detachFromActivity(activity: Activity) {
-        val container = hostContainer ?: return
         val decor = activity.window?.decorView as? ViewGroup
-        if (decor != null && container.parent === decor) {
+        val container = hostContainer
+        if (container != null && decor != null && container.parent === decor) {
             decor.removeView(container)
         }
         if (decor == null || hostDecorRef?.get() === decor) {
