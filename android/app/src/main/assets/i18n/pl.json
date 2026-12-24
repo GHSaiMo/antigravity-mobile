@@ -3149,7 +3149,7 @@
   "分支标签": "Znacznik gałęzi",
   "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Dostosuj wygląd, rozmiar czcionki i język oraz osobno skonfiguruj Ekran główny, Widok czatu oraz Wpisywanie i interakcję.",
   "调整外观模式与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Dostosuj wygląd i rozmiar czcionki oraz osobno skonfiguruj Ekran główny, Widok czatu oraz Wpisywanie i interakcję.",
-  "在首页点击搜索框右侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。": "Dotknij przycisku obok paska wyszukiwania na ekranie głównym, aby szybko przełączać „Grupowanie listy”, „Filtr statusu”, „Znacznik gałęzi” lub wyświetlić „Zarchiwizowane”.",
+  "在首页点击搜索框左侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」「项目聚合」或查看「已归档」。": "Dotknij przycisku po lewej stronie paska wyszukiwania na ekranie głównym, aby szybko przełączać „Grupowanie listy”, „Filtr statusu”, „Znacznik gałęzi”, „Agregacja projektu” lub wyświetlić „Zarchiwizowane”.",
   "公网中继 24 小时流量已达上限": "Osiągnięto 24-godzinny limit ruchu publicznego Relay",
   "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Ilość danych przesłanych przez darmowy publiczny Relay w ciągu ostatnich 24 godzin dla tego tunelu lub wyjściowego IP osiągnęła limit ochrony przed nadużyciami. Ruch został tymczasowo ograniczony dla ochrony węzłów.",
   "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Połącz telefon i komputer z tą samą siecią Wi-Fi LAN, aby uzyskać bezpośredni dostęp bez zużywania limitu publicznego Relay",
@@ -3695,5 +3695,7 @@
   "电脑已出码？立即扫码配对": "Kod QR gotowy? Skanuj teraz",
   "离线演示模式 · 本地示例数据": "Demo offline · Przykładowe dane",
   "连接电脑": "Połącz",
-  "查看电脑端安装指引": "Instrukcja instalacji na komputerze"
+  "查看电脑端安装指引": "Instrukcja instalacji na komputerze",
+  "项目聚合": "Agregacja projektu",
+  "开启后轻点卡片左下角项目图标可一键聚合筛选该项目的所有会话；关闭可避免打开对话时误触": "Gdy włączone, dotknięcie ikony projektu w lewym dolnym rogu karty filtruje wszystkie rozmowy tego projektu; wyłącz, aby uniknąć przypadkowych dotknięć."
 }

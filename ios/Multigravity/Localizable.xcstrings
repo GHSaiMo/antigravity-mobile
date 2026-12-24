@@ -150712,126 +150712,126 @@
         }
       }
     },
-    "在首页点击搜索框右侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。": {
+    "在首页点击搜索框左侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」「项目聚合」或查看「已归档」。": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "اضغط على الزر بجانب شريط البحث في الرئيسية لتبديل تجميع القائمة وتصفية الحالة وشارة الفرع بسرعة أو عرض المؤرشفة."
+            "value": "اضغط على الزر بجانب شريط البحث في الرئيسية لتبديل تجميع القائمة وتصفية الحالة وشارة الفرع وتجميع حسب المشروع بسرعة أو عرض المؤرشفة."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tippe auf der Startseite auf die Schaltfläche rechts neben der Suchleiste, um „Liste gruppieren“, „Statusfilter“, „Branch-Badge“ schnell umzuschalten oder „Archiviert“ anzuzeigen."
+            "value": "Tippe auf der Startseite auf die Schaltfläche links neben der Suchleiste, um „Liste gruppieren“, „Statusfilter“, „Branch-Badge“, „Projektfilter per Symbol“ schnell umzuschalten oder „Archiviert“ anzuzeigen."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap the button beside the search bar on Home to quickly toggle List Grouping, Status Filter, Branch Badge, or view Archived."
+            "value": "Tap the button to the left of the search bar on Home to quickly toggle List Grouping, Status Filter, Branch Badge, Project Aggregation, or view Archived."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca el botón a la derecha de la barra de búsqueda en Inicio para alternar rápidamente Agrupar lista, Filtro de estado, Insignia de rama o ver Archivadas."
+            "value": "Toca el botón a la izquierda de la barra de búsqueda en Inicio para alternar rápidamente Agrupar lista, Filtro de estado, Insignia de rama, Agrupación por proyecto o ver Archivadas."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Touchez le bouton à droite de la barre de recherche sur l'accueil pour activer ou désactiver rapidement Regrouper la liste, Filtre d'état, Badge de branche ou afficher Archivées."
+            "value": "Touchez le bouton à gauche de la barre de recherche sur l'accueil pour activer ou désactiver rapidement Regrouper la liste, Filtre d'état, Badge de branche, Filtrage par icône projet ou afficher Archivées."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "הקש על הכפתור לצד שורת החיפוש במסך הבית כדי להפעיל או לכבות במהירות קיבוץ רשימה, סינון סטטוס, תגית ענף או לצפות בפריטים בארכיון."
+            "value": "הקש על הכפתור לצד שורת החיפוש במסך הבית כדי להפעיל או לכבות במהירות קיבוץ רשימה, סינון סטטוס, תגית ענף, קיבוץ לפי פרויקט או לצפות בפריטים בארכיון."
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ketuk tombol di sisi kanan bilah pencarian di Beranda untuk mengalihkan Kelompokkan Daftar, Filter Status, Lencana Branch, atau melihat Diarsipkan dengan cepat."
+            "value": "Ketuk tombol di sisi kiri bilah pencarian di Beranda untuk mengalihkan Kelompokkan Daftar, Filter Status, Lencana Branch, Agregasi Proyek, atau melihat Diarsipkan dengan cepat."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tocca il pulsante accanto alla barra di ricerca nella Home per attivare o disattivare rapidamente Raggruppamento elenco, Filtro di stato, Badge Branch o visualizzare Archiviate."
+            "value": "Tocca il pulsante a sinistra della barra di ricerca nella Home per attivare o disattivare rapidamente Raggruppamento elenco, Filtro di stato, Badge Branch, Aggregazione progetto o visualizzare Archiviate."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ホーム画面の検索バー右側のボタンをタップすると、「リストをグループ化」「ステータス絞り込み」「ブランチラベル」の切り替えや「アーカイブ済み」の表示ができます。"
+            "value": "ホーム画面の検索バー左側のボタンをタップすると、「リストをグループ化」「ステータス絞り込み」「ブランチラベル」「プロジェクト集約」の切り替えや「アーカイブ済み」の表示ができます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "홈 화면 검색창 오른쪽 버튼을 눌러 목록 그룹화, 상태 필터, 브랜치 배지를 빠르게 전환하거나 보관됨을 볼 수 있습니다."
+            "value": "홈 화면 검색창 왼쪽 버튼을 눌러 목록 그룹화, 상태 필터, 브랜치 배지, 프로젝트 모아보기를 빠르게 전환하거나 보관됨을 볼 수 있습니다."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ketik butang di sebelah kanan bar carian pada Utama untuk menogol Pengumpulan Senarai, Penapis Status, Lencana Cawangan atau melihat Diarkibkan dengan pantas."
+            "value": "Ketik butang di sebelah kiri bar carian pada Utama untuk menogol Pengumpulan Senarai, Penapis Status, Lencana Cawangan, Kumpulan Projek atau melihat Diarkibkan dengan pantas."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dotknij przycisku obok paska wyszukiwania na ekranie głównym, aby szybko przełączać „Grupowanie listy”, „Filtr statusu”, „Znacznik gałęzi” lub wyświetlić „Zarchiwizowane”."
+            "value": "Dotknij przycisku po lewej stronie paska wyszukiwania na ekranie głównym, aby szybko przełączać „Grupowanie listy”, „Filtr statusu”, „Znacznik gałęzi”, „Agregacja projektu” lub wyświetlić „Zarchiwizowane”."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toque no botão ao lado da barra de busca na tela inicial para alternar rapidamente Agrupar lista, Filtro de status, Selo de branch ou ver Arquivada."
+            "value": "Toque no botão à esquerda da barra de busca na tela inicial para alternar rapidamente Agrupar lista, Filtro de status, Selo de branch, Agregação de projeto ou ver Arquivada."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Нажмите кнопку справа от строки поиска на главной, чтобы быстро переключать «Группировка списка», «Фильтр статуса», «Метка ветки» или открыть «В архиве»."
+            "value": "Нажмите кнопку слева от строки поиска на главной, чтобы быстро переключать «Группировка списка», «Фильтр статуса», «Метка ветки», «Агрегация по проекту» или открыть «В архиве»."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "แตะปุ่มด้านขวาของแถบค้นหาในหน้าแรกเพื่อสลับ จัดกลุ่มรายการ, ตัวกรองสถานะ, ป้ายสาขา หรือดู เก็บถาวรแล้ว ได้อย่างรวดเร็ว"
+            "value": "แตะปุ่มด้านซ้ายของแถบค้นหาในหน้าแรกเพื่อสลับ จัดกลุ่มรายการ, ตัวกรองสถานะ, ป้ายสาขา, รวมตามโปรเจกต์ หรือดู เก็บถาวรแล้ว ได้อย่างรวดเร็ว"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ana ekranda arama çubuğunun sağındaki düğmeye dokunarak Liste Gruplama, Durum Filtresi, Dal Etiketi seçeneklerini hızla açıp kapatabilir veya Arşivlenenler bölümünü görüntüleyebilirsiniz."
+            "value": "Ana ekranda arama çubuğunun solundaki düğmeye dokunarak Liste Gruplama, Durum Filtresi, Dal Etiketi, Proje Toplama seçeneklerini hızla açıp kapatabilir veya Arşivlenenler bölümünü görüntüleyebilirsiniz."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Торкніться кнопки праворуч від рядка пошуку на головному екрані, щоб швидко перемикати «Групування списку», «Фільтр стану», «Позначка гілки» або переглянути «В архіві»."
+            "value": "Торкніться кнопки ліворуч від рядка пошуку на головному екрані, щоб швидко перемикати «Групування списку», «Фільтр стану», «Позначка гілки», «Агрегація за проєктом» або переглянути «В архіві»."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chạm vào nút bên phải thanh tìm kiếm ở Trang chủ để bật/tắt nhanh Nhóm danh sách, Lọc trạng thái, Nhãn nhánh hoặc xem Đã lưu trữ."
+            "value": "Chạm vào nút bên trái thanh tìm kiếm ở Trang chủ để bật/tắt nhanh Nhóm danh sách, Lọc trạng thái, Nhãn nhánh, Gom theo dự án hoặc xem Đã lưu trữ."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在首页点击搜索框右侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。"
+            "value": "在首页点击搜索框左侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」「项目聚合」或查看「已归档」。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "在首頁點擊搜尋框右側按鈕，也可快速開關「列表分組」「狀態篩選」「分支標籤」或查看「已封存」。"
+            "value": "在首頁點擊搜尋框左側按鈕，也可快速開關「列表分組」「狀態篩選」「分支標籤」「專案聚合」或查看「已封存」。"
           }
         }
       }

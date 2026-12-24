@@ -3149,7 +3149,7 @@
   "分支标签": "Selo de branch",
   "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Ajuste aparência, tamanho da fonte e idioma, e personalize separadamente Tela Inicial, Tela de Conversa e Entrada e Interação.",
   "调整外观模式与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Ajuste aparência e tamanho da fonte, e personalize separadamente Tela Inicial, Tela de Conversa e Entrada e Interação.",
-  "在首页点击搜索框右侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。": "Toque no botão ao lado da barra de busca na tela inicial para alternar rapidamente Agrupar lista, Filtro de status, Selo de branch ou ver Arquivada.",
+  "在首页点击搜索框左侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」「项目聚合」或查看「已归档」。": "Toque no botão à esquerda da barra de busca na tela inicial para alternar rapidamente Agrupar lista, Filtro de status, Selo de branch, Agregação de projeto ou ver Arquivada.",
   "公网中继 24 小时流量已达上限": "Limite de tráfego de 24 horas do relay público atingido",
   "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Os dados transferidos pelo relay público gratuito nas últimas 24 horas para este túnel ou IP de saída atingiram o limite antiabuso. O tráfego foi temporariamente limitado para proteger os nós.",
   "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Conecte o celular e o computador à mesma rede Wi-Fi local para acesso direto sem usar o tráfego do relay público",
@@ -3695,5 +3695,7 @@
   "电脑已出码？立即扫码配对": "QR pronto? Escanear agora",
   "离线演示模式 · 本地示例数据": "Demo offline · Dados de exemplo",
   "连接电脑": "Conectar",
-  "查看电脑端安装指引": "Guia de instalação no computador"
+  "查看电脑端安装指引": "Guia de instalação no computador",
+  "项目聚合": "Agregação de projeto",
+  "开启后轻点卡片左下角项目图标可一键聚合筛选该项目的所有会话；关闭可避免打开对话时误触": "Ativado: tocar no ícone do projeto no canto inferior esquerdo do card filtra todas as conversas do projeto; desative para evitar toques acidentais ao abrir chats."
 }

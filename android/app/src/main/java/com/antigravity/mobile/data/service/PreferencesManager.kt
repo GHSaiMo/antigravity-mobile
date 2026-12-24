@@ -549,6 +549,17 @@ class PreferencesManager internal constructor(
     internal val _showConversationBranchBadgeFlow = MutableStateFlow(showConversationBranchBadge)
     val showConversationBranchBadgeFlow: StateFlow<Boolean> = _showConversationBranchBadgeFlow.asStateFlow()
 
+    /** 首页：会话卡片左下角项目图标点击聚合筛选（设备本地，默认开启；关闭后图标仅作展示，避免打开会话时误触） */
+    var cardIconWorkspaceFilterEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CARD_ICON_WORKSPACE_FILTER_ENABLED, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_CARD_ICON_WORKSPACE_FILTER_ENABLED, value).apply()
+            _cardIconWorkspaceFilterEnabledFlow.value = value
+        }
+
+    internal val _cardIconWorkspaceFilterEnabledFlow = MutableStateFlow(cardIconWorkspaceFilterEnabled)
+    val cardIconWorkspaceFilterEnabledFlow: StateFlow<Boolean> = _cardIconWorkspaceFilterEnabledFlow.asStateFlow()
+
     /** 多主机首页大标题显示当前活跃主机名（设备本地，默认关闭；仅在已配对 ≥ 2 台主机且非演示模式时生效） */
     var showActiveHostAsHomeTitle: Boolean
         get() = prefs.getBoolean(KEY_SHOW_ACTIVE_HOST_AS_HOME_TITLE, false)
@@ -1731,6 +1742,7 @@ class PreferencesManager internal constructor(
         const val KEY_GROUP_CONVERSATIONS_BY_WORKSPACE = "group_conversations_by_workspace"
         const val KEY_SHOW_HOME_STATUS_FILTER_BAR = "show_home_status_filter_bar"
         const val KEY_SHOW_CONVERSATION_BRANCH_BADGE = "show_conversation_branch_badge"
+        const val KEY_CARD_ICON_WORKSPACE_FILTER_ENABLED = "card_icon_workspace_filter_enabled"
         const val KEY_SHOW_ACTIVE_HOST_AS_HOME_TITLE = "show_active_host_as_home_title"
         const val KEY_TASK_ASSIST_MODE = "task_assist_mode"
         const val KEY_USE_FLOATING_OVERVIEW_HUB = "use_floating_overview_hub"

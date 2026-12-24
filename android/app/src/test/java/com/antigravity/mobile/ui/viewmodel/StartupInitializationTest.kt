@@ -158,6 +158,7 @@ class StartupInitializationTest {
         assertFalse(prefs.groupConversationsByWorkspaceFlow.value)
         assertFalse(prefs.showHomeStatusFilterBarFlow.value)
         assertFalse(prefs.showConversationBranchBadgeFlow.value)
+        assertTrue(prefs.cardIconWorkspaceFilterEnabledFlow.value)
         assertTrue(prefs.useFloatingOverviewHubFlow.value)
         assertFalse(prefs.useGlassAttachmentPopoverFlow.value)
         assertFalse(prefs.useFloatingComposerFlow.value)
@@ -172,6 +173,7 @@ class StartupInitializationTest {
         prefs.groupConversationsByWorkspace = true
         prefs.showHomeStatusFilterBar = true
         prefs.showConversationBranchBadge = true
+        prefs.cardIconWorkspaceFilterEnabled = false
         prefs.useGlassAttachmentPopover = true
         prefs.useFloatingComposer = true
         prefs.managedQueueMergeEnabled = true
@@ -186,6 +188,7 @@ class StartupInitializationTest {
 
         assertFalse(prefs.useFloatingOverviewHubFlow.value)
         assertTrue(prefs.groupConversationsByWorkspaceFlow.value)
+        assertFalse(prefs.cardIconWorkspaceFilterEnabledFlow.value)
         assertTrue(prefs.useFloatingComposerFlow.value)
         assertTrue(prefs.confirmBeforeStopFlow.value)
         assertTrue(prefs.showInputBarPermissionChipFlow.value)
@@ -197,6 +200,7 @@ class StartupInitializationTest {
         assertFalse(prefs.groupConversationsByWorkspaceFlow.value)
         assertFalse(prefs.showHomeStatusFilterBarFlow.value)
         assertFalse(prefs.showConversationBranchBadgeFlow.value)
+        assertTrue(prefs.cardIconWorkspaceFilterEnabledFlow.value)
         assertTrue(prefs.useFloatingOverviewHubFlow.value)
         assertFalse(prefs.useGlassAttachmentPopoverFlow.value)
         assertFalse(prefs.useFloatingComposerFlow.value)

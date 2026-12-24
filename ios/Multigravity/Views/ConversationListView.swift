@@ -660,11 +660,11 @@ public struct ConversationListView: View {
                 }
                 if #available(iOS 26.0, *) {
                     if !usesSplitLayout {
-                        DefaultToolbarItem(kind: .search, placement: .bottomBar)
-                        ToolbarSpacer(.fixed, placement: .bottomBar)
                         ToolbarItem(placement: .bottomBar) {
                             homeQuickViewMenuToolbarButton
                         }
+                        ToolbarSpacer(.fixed, placement: .bottomBar)
+                        DefaultToolbarItem(kind: .search, placement: .bottomBar)
                     }
                 } else if !usesSplitLayout {
                     ToolbarItem(placement: .topBarTrailing) {

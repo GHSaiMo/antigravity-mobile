@@ -3149,7 +3149,7 @@
   "分支标签": "Lencana Cawangan",
   "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Laras penampilan, saiz fon dan bahasa, serta suaikan Paparan Utama, Paparan Sembang dan Input & Interaksi secara berasingan.",
   "调整外观模式与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Laraskan penampilan dan saiz fon, serta sesuaikan Paparan Utama, Paparan Sembang dan Input & Interaksi secara berasingan.",
-  "在首页点击搜索框右侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。": "Ketik butang di sebelah kanan bar carian pada Utama untuk menogol Pengumpulan Senarai, Penapis Status, Lencana Cawangan atau melihat Diarkibkan dengan pantas.",
+  "在首页点击搜索框左侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」「项目聚合」或查看「已归档」。": "Ketik butang di sebelah kiri bar carian pada Utama untuk menogol Pengumpulan Senarai, Penapis Status, Lencana Cawangan, Kumpulan Projek atau melihat Diarkibkan dengan pantas.",
   "公网中继 24 小时流量已达上限": "Had trafik 24 jam geganti awam dicapai",
   "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Data yang dipindahkan melalui geganti awam percuma sepanjang 24 jam lalu bagi terowong atau IP keluar ini telah mencapai had anti-penyalahgunaan. Trafik dihadkan buat sementara bagi melindungi nod geganti.",
   "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Sambungkan telefon dan komputer ke LAN Wi-Fi yang sama untuk akses terus tanpa penggunaan geganti awam",
@@ -3695,5 +3695,7 @@
   "电脑已出码？立即扫码配对": "Kod QR Sedia? Imbas Sekarang",
   "离线演示模式 · 本地示例数据": "Demo Luar Talian · Data Contoh",
   "连接电脑": "Sambung",
-  "查看电脑端安装指引": "Panduan Pemasangan Komputer"
+  "查看电脑端安装指引": "Panduan Pemasangan Komputer",
+  "项目聚合": "Kumpulan Projek",
+  "开启后轻点卡片左下角项目图标可一键聚合筛选该项目的所有会话；关闭可避免打开对话时误触": "Apabila dihidupkan, mengetik ikon projek di kiri bawah kad menapis semua perbualan projek itu; matikan untuk mengelakkan ketikan tidak sengaja."
 }

@@ -991,7 +991,7 @@
     });
   }
 
-  // Bottom Search Bar Trailing Quick-View Menu Button (List Display + Archived)
+  // Bottom Search Bar Leading Quick-View Menu Button (List Display + Archived)
   let homeQuickViewMenuEl = null;
   let homeQuickViewMenuCleanup = null;
   const homeQuickMenuBtn = document.getElementById("btn-home-quick-menu");
@@ -1037,6 +1037,7 @@
 
   function openHomeQuickViewMenu(anchorEl) {
     if (!anchorEl || typeof document === "undefined" || typeof document.createElement !== "function") return;
+    window.closeQuotaQuickSettingsMenu?.();
     if (homeQuickViewMenuEl) {
       closeHomeQuickViewMenu();
       return;
@@ -1149,7 +1150,7 @@
     const vw = window.innerWidth || 390;
     const vh = window.innerHeight || 844;
     const isRtl = document.documentElement?.dir === "rtl";
-    const preferredLeft = isRtl ? rect.left : rect.right - menuW;
+    const preferredLeft = isRtl ? rect.right - menuW : rect.left;
     const left = Math.max(12, Math.min(preferredLeft, vw - menuW - 12));
     const top = rect.top - menuH - 8 >= 12 ? rect.top - menuH - 8 : Math.max(12, Math.min(vh - menuH - 12, rect.bottom + 8));
     menu.style.left = `${Math.round(left)}px`;

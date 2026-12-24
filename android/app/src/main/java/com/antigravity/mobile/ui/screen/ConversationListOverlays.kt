@@ -480,7 +480,11 @@ internal fun ConversationListQuotaHeaderSlot(
     selectedQuotaBucketFlow: kotlinx.coroutines.flow.StateFlow<com.antigravity.mobile.data.model.QuotaBucketKind>,
     showWeeklyPaceCursorFlow: kotlinx.coroutines.flow.StateFlow<Boolean>,
     linkSnapshot: com.antigravity.mobile.data.service.LinkSnapshot?,
-    onQuotaTap: () -> Unit
+    isMultiHost: Boolean,
+    showActiveHostAsHomeTitle: Boolean,
+    onQuotaTap: () -> Unit,
+    onToggleShowActiveHostAsHomeTitle: () -> Unit,
+    onToggleWeeklyPaceCursor: () -> Unit
 ) {
     val quotaData by quotaDataFlow.collectAsStateWithLifecycle()
     val selectedQuotaBucket by selectedQuotaBucketFlow.collectAsStateWithLifecycle()
@@ -488,16 +492,90 @@ internal fun ConversationListQuotaHeaderSlot(
     val acc = quotaData?.currentAccount ?: return
     if (acc.resolvedQuotaDisplay(selectedQuotaBucket) == null) return
 
-    QuotaStatusBar(
-        account = acc,
-        onTap = onQuotaTap,
-        selectedBucket = selectedQuotaBucket,
-        showPaceCursor = showWeeklyPaceCursor,
-        linkSnapshot = linkSnapshot,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp)
-    )
+    val colors = AntigravityTheme.colors
+    val haptic = rememberHaptic()
+    var quickSettingsMenuExpanded by remember { mutableStateOf(false) }
+    val isHostTitleChecked = isMultiHost && showActiveHostAsHomeTitle
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        QuotaStatusBar(
+            account = acc,
+            onTap = onQuotaTap,
+            onLongPress = {
+                haptic.medium()
+                quickSettingsMenuExpanded = true
+            },
+            selectedBucket = selectedQuotaBucket,
+            showPaceCursor = showWeeklyPaceCursor,
+            linkSnapshot = linkSnapshot,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp)
+        )
+
+        DropdownMenu(
+            expanded = quickSettingsMenuExpanded,
+            onDismissRequest = { quickSettingsMenuExpanded = false },
+            containerColor = colors.surface,
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            DropdownMenuItem(
+                enabled = isMultiHost,
+                text = {
+                    Text(
+                        text = "首页大标题显示当前主机名".loc,
+                        color = when {
+                            !isMultiHost -> colors.textMuted.copy(alpha = 0.55f)
+                            isHostTitleChecked -> colors.accentIndigo
+                            else -> colors.textPrimary
+                        },
+                        fontWeight = if (isHostTitleChecked) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = 14.sp
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (isHostTitleChecked) Icons.Default.Check else Icons.Default.Title,
+                        contentDescription = null,
+                        tint = when {
+                            !isMultiHost -> colors.textMuted.copy(alpha = 0.55f)
+                            isHostTitleChecked -> colors.accentIndigo
+                            else -> colors.textSecondary
+                        },
+                        modifier = Modifier.size(17.dp)
+                    )
+                },
+                onClick = {
+                    if (isMultiHost) {
+                        quickSettingsMenuExpanded = false
+                        onToggleShowActiveHostAsHomeTitle()
+                    }
+                }
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "配额条匀速刻度针".loc,
+                        color = if (showWeeklyPaceCursor) colors.accentIndigo else colors.textPrimary,
+                        fontWeight = if (showWeeklyPaceCursor) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = 14.sp
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (showWeeklyPaceCursor) Icons.Default.Check else Icons.Default.Speed,
+                        contentDescription = null,
+                        tint = if (showWeeklyPaceCursor) colors.accentIndigo else colors.textSecondary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                },
+                onClick = {
+                    quickSettingsMenuExpanded = false
+                    onToggleWeeklyPaceCursor()
+                }
+            )
+        }
+    }
 }
 
 @Composable
@@ -505,10 +583,12 @@ internal fun HomeQuickViewMenuButton(
     groupConversationsByWorkspace: Boolean,
     showHomeStatusFilterBar: Boolean,
     showConversationBranchBadge: Boolean,
+    cardIconWorkspaceFilterEnabled: Boolean,
     archivedCount: Int,
     onToggleGrouping: () -> Unit,
     onToggleStatusFilterBar: () -> Unit,
     onToggleBranchBadge: () -> Unit,
+    onToggleCardIconWorkspaceFilter: () -> Unit,
     onOpenArchived: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -613,6 +693,28 @@ internal fun HomeQuickViewMenuButton(
                 onClick = {
                     menuExpanded = false
                     onToggleBranchBadge()
+                }
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "项目聚合".loc,
+                        color = if (cardIconWorkspaceFilterEnabled) colors.accentIndigo else colors.textPrimary,
+                        fontWeight = if (cardIconWorkspaceFilterEnabled) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = 14.sp
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (cardIconWorkspaceFilterEnabled) Icons.Default.Check else Icons.Default.FolderSpecial,
+                        contentDescription = null,
+                        tint = if (cardIconWorkspaceFilterEnabled) colors.accentIndigo else colors.textSecondary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                },
+                onClick = {
+                    menuExpanded = false
+                    onToggleCardIconWorkspaceFilter()
                 }
             )
             HorizontalDivider(

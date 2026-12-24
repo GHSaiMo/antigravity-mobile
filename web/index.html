@@ -109,20 +109,6 @@
 
         <!-- iOS .searchable Search Bar -->
         <div class="ios-search-bar">
-          <div class="search-capsule">
-            <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-            <input type="search" id="conv-search" placeholder="搜索会话或工作区..." autocomplete="off" />
-            <button id="btn-search-clear" class="search-clear-btn hidden" aria-label="清空搜索">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
-                <circle cx="12" cy="12" r="10"></circle>
-                <line x1="15" y1="9" x2="9" y2="15" stroke="var(--ios-bg)" stroke-width="2" stroke-linecap="round"></line>
-                <line x1="9" y1="9" x2="15" y2="15" stroke="var(--ios-bg)" stroke-width="2" stroke-linecap="round"></line>
-              </svg>
-            </button>
-          </div>
           <button
             type="button"
             id="btn-home-quick-menu"
@@ -138,6 +124,20 @@
               <line x1="10" y1="18" x2="14" y2="18"></line>
             </svg>
           </button>
+          <div class="search-capsule">
+            <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input type="search" id="conv-search" placeholder="搜索会话或工作区..." autocomplete="off" />
+            <button id="btn-search-clear" class="search-clear-btn hidden" aria-label="清空搜索">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                <circle cx="12" cy="12" r="10"></circle>
+                <line x1="15" y1="9" x2="9" y2="15" stroke="var(--ios-bg)" stroke-width="2" stroke-linecap="round"></line>
+                <line x1="9" y1="9" x2="15" y2="15" stroke="var(--ios-bg)" stroke-width="2" stroke-linecap="round"></line>
+              </svg>
+            </button>
+          </div>
         </div>
 
         <!-- Antigravity M Pull to Refresh Bar (Rainbow Multi-Device Phantom Convergence + Plan B Lift-Off) -->
@@ -1011,7 +1011,7 @@
                 <input type="checkbox" id="settings-wb-folder-collapse" class="ios-switch-input" />
               </label>
             </div>
-            <div class="settings-note" style="margin: 6px 4px 12px;" data-i18n="在首页点击搜索框右侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。">在首页点击搜索框右侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。</div>
+            <div class="settings-note" style="margin: 6px 4px 12px;" data-i18n="在首页点击搜索框左侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。">在首页点击搜索框左侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。</div>
           </div>
 
           <div id="settings-sub-chat-interface" class="hidden">
@@ -2704,7 +2704,7 @@
   <script defer src="/js/shared/drafts_sync.js?v=8"></script>
   <script defer src="/js/e2ee.js?v=19"></script>
   <script defer src="/js/error_diagnostics.js?v=16"></script>
-  <script defer src="/js/core.js?v=84"></script>
+  <script defer src="/js/core.js?v=85"></script>
   <script defer src="/js/nav.js?v=103"></script>
   <script defer src="/js/wechat_archive.js?v=5"></script>
   <script defer src="/js/chat.js?v=94"></script>
@@ -2722,6 +2722,6 @@
   <script defer src="/js/push_channels.js?v=8"></script>
   <script defer src="/js/guest_share_host.js?v=5"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=111"></script>
+  <script defer src="/js/init.js?v=112"></script>
 </body>
 </html>

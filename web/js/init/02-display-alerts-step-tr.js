@@ -489,11 +489,16 @@
     applyCompactLiveEffects();
     window.MgyUIPrefsSync?.patch?.({ newChatLaunchpadEnabled: !!e.target.checked });
   });
-  paceCursorCheckbox?.addEventListener("change", (e) => {
-    try { localStorage.setItem("mgy.weeklyPaceCursorEnabled", e.target.checked ? "1" : "0"); } catch (_) {}
+  window.CompactModePrefs.setWeeklyPaceCursor = (enabled) => {
+    const next = Boolean(enabled);
+    try { localStorage.setItem("mgy.weeklyPaceCursorEnabled", next ? "1" : "0"); } catch (_) {}
     syncCompactUI();
     applyCompactLiveEffects();
-    window.MgyUIPrefsSync?.patch?.({ weeklyPaceCursor: !!e.target.checked });
+    window.MgyUIPrefsSync?.patch?.({ weeklyPaceCursor: next });
+  };
+
+  paceCursorCheckbox?.addEventListener("change", (e) => {
+    window.CompactModePrefs.setWeeklyPaceCursor(Boolean(e.target.checked));
   });
   pickerQuotaCheckbox?.addEventListener("change", (e) => {
     try { localStorage.setItem("mgy.modelPickerQuotaEnabled", e.target.checked ? "1" : "0"); } catch (_) {}

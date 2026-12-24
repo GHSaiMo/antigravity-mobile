@@ -3149,7 +3149,7 @@
   "分支标签": "Nhãn nhánh",
   "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Điều chỉnh giao diện, cỡ chữ, ngôn ngữ và tùy biến riêng Giao diện trang chủ, Giao diện trò chuyện và Nhập liệu & Tương tác.",
   "调整外观模式与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Điều chỉnh giao diện, cỡ chữ và tùy biến riêng Giao diện trang chủ, Giao diện trò chuyện và Nhập liệu & Tương tác.",
-  "在首页点击搜索框右侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。": "Chạm vào nút bên phải thanh tìm kiếm ở Trang chủ để bật/tắt nhanh Nhóm danh sách, Lọc trạng thái, Nhãn nhánh hoặc xem Đã lưu trữ.",
+  "在首页点击搜索框左侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」「项目聚合」或查看「已归档」。": "Chạm vào nút bên trái thanh tìm kiếm ở Trang chủ để bật/tắt nhanh Nhóm danh sách, Lọc trạng thái, Nhãn nhánh, Gom theo dự án hoặc xem Đã lưu trữ.",
   "公网中继 24 小时流量已达上限": "Đã đạt giới hạn lưu lượng 24 giờ của relay công cộng",
   "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Dữ liệu truyền qua relay công cộng miễn phí trong 24 giờ qua của tunnel hoặc IP đầu ra này đã chạm ngưỡng chống lạm dụng. Hệ thống tạm giới hạn để bảo vệ nút mạng.",
   "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Kết nối điện thoại và máy tính vào cùng mạng Wi-Fi LAN để truy cập trực tiếp mà không tốn lưu lượng relay công cộng",
@@ -3695,5 +3695,7 @@
   "电脑已出码？立即扫码配对": "Đã có mã QR? Quét ngay",
   "离线演示模式 · 本地示例数据": "Demo ngoại tuyến · Dữ liệu mẫu",
   "连接电脑": "Kết nối",
-  "查看电脑端安装指引": "Xem hướng dẫn cài trên máy tính"
+  "查看电脑端安装指引": "Xem hướng dẫn cài trên máy tính",
+  "项目聚合": "Gom theo dự án",
+  "开启后轻点卡片左下角项目图标可一键聚合筛选该项目的所有会话；关闭可避免打开对话时误触": "Khi bật, nhấn biểu tượng dự án ở góc dưới bên trái thẻ sẽ lọc toàn bộ hội thoại của dự án đó; tắt để tránh chạm nhầm khi mở hội thoại."
 }

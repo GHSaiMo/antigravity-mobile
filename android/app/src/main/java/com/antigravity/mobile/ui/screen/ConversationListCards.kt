@@ -500,7 +500,7 @@ internal fun SwipeableConversationCard(
     onSwipeClosed: () -> Unit,
     onStartDrag: () -> Unit,
     onClick: () -> Unit,
-    onWorkspaceTap: () -> Unit,
+    onWorkspaceTap: (() -> Unit)? = null,
     onWorkspaceIconBoundsChanged: ((Rect) -> Unit)? = null,
     onLongClick: () -> Unit,
     onDelete: () -> Unit,
@@ -803,14 +803,16 @@ internal fun SwipeableConversationCard(
                         onClick()
                     }
                 },
-                onWorkspaceTap = {
-                    if (offsetX.value != 0f) {
-                        onSwipeClosed()
-                        coroutineScope.launch {
-                            offsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                onWorkspaceTap = onWorkspaceTap?.let { tap ->
+                    {
+                        if (offsetX.value != 0f) {
+                            onSwipeClosed()
+                            coroutineScope.launch {
+                                offsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+                            }
+                        } else {
+                            tap()
                         }
-                    } else {
-                        onWorkspaceTap()
                     }
                 },
                 onWorkspaceIconBoundsChanged = onWorkspaceIconBoundsChanged,

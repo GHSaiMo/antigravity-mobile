@@ -175,6 +175,7 @@ fun ConversationListScreen(
     val groupConversationsByWorkspace by viewModel.prefs.groupConversationsByWorkspaceFlow.collectAsStateWithLifecycle()
     val showHomeStatusFilterBar by viewModel.prefs.showHomeStatusFilterBarFlow.collectAsStateWithLifecycle()
     val showConversationBranchBadge by viewModel.prefs.showConversationBranchBadgeFlow.collectAsStateWithLifecycle()
+    val cardIconWorkspaceFilterEnabled by viewModel.prefs.cardIconWorkspaceFilterEnabledFlow.collectAsStateWithLifecycle()
     val showActiveHostAsHomeTitle by viewModel.prefs.showActiveHostAsHomeTitleFlow.collectAsStateWithLifecycle()
     val isDemoMode by viewModel.prefs.isDemoModeFlow.collectAsStateWithLifecycle()
     val selectedStatusFilter by viewModel.selectedStatusFilter.collectAsStateWithLifecycle()
@@ -508,9 +509,10 @@ fun ConversationListScreen(
         searchQuery.isEmpty(),
         selectedWorkspaceFilter == null,
         hasBlockingHomeOverlay,
+        cardIconWorkspaceFilterEnabled,
         firstCardWorkspaceIconBoundsInRoot.width > 0f
     ) {
-        if (hasBlockingHomeOverlay || searchQuery.isNotEmpty() || selectedWorkspaceFilter != null) {
+        if (hasBlockingHomeOverlay || !cardIconWorkspaceFilterEnabled || searchQuery.isNotEmpty() || selectedWorkspaceFilter != null) {
             dismissHomeDiscoveryTooltips()
             return@LaunchedEffect
         }
@@ -889,7 +891,7 @@ fun ConversationListScreen(
                         )
                     }
 
-                    if (showWorkspaceFilterTip && firstCardWorkspaceIconBoundsInRoot.width > 0f && firstCardWorkspaceIconBoundsInRoot.top > 120f) {
+                    if (cardIconWorkspaceFilterEnabled && showWorkspaceFilterTip && firstCardWorkspaceIconBoundsInRoot.width > 0f && firstCardWorkspaceIconBoundsInRoot.top > 120f) {
                         com.antigravity.mobile.ui.components.DiscoveryTooltipBubble(
                             anchorBoundsInRoot = firstCardWorkspaceIconBoundsInRoot,
                             icon = Icons.Default.Folder,
@@ -1177,6 +1179,23 @@ fun ConversationListScreen(
                             },
                             showHomeStatusFilterBar = showHomeStatusFilterBar,
                             showConversationBranchBadge = showConversationBranchBadge,
+                            cardIconWorkspaceFilterEnabled = cardIconWorkspaceFilterEnabled,
+                            isMultiHost = viewModel.prefs.isPaired() && !isDemoMode && hasMultipleGateways,
+                            showActiveHostAsHomeTitle = showActiveHostAsHomeTitle,
+                            onToggleShowActiveHostAsHomeTitle = {
+                                if (viewModel.prefs.isPaired() && !isDemoMode && hasMultipleGateways) {
+                                    dismissHomeDiscoveryTooltips()
+                                    swipedConversationId = null
+                                    haptic.light()
+                                    viewModel.prefs.showActiveHostAsHomeTitle = !showActiveHostAsHomeTitle
+                                }
+                            },
+                            onToggleWeeklyPaceCursor = {
+                                dismissHomeDiscoveryTooltips()
+                                swipedConversationId = null
+                                haptic.light()
+                                viewModel.prefs.weeklyPaceCursorEnabled = !viewModel.prefs.weeklyPaceCursorEnabled
+                            },
                             selectedStatusFilter = selectedStatusFilter,
                             statusFilterCounts = statusFilterCounts,
                             onSelectStatusFilter = { filter ->
@@ -1361,6 +1380,48 @@ fun ConversationListScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                HomeQuickViewMenuButton(
+                    groupConversationsByWorkspace = groupConversationsByWorkspace,
+                    showHomeStatusFilterBar = showHomeStatusFilterBar,
+                    showConversationBranchBadge = showConversationBranchBadge,
+                    cardIconWorkspaceFilterEnabled = cardIconWorkspaceFilterEnabled,
+                    archivedCount = archivedCount,
+                    onToggleGrouping = {
+                        dismissHomeDiscoveryTooltips()
+                        swipedConversationId = null
+                        haptic.light()
+                        val nextGrouped = !groupConversationsByWorkspace
+                        if (nextGrouped && selectedWorkspaceFilter != null && selectedWorkspaceFilter != WorkspaceFilter.Archived) {
+                            viewModel.clearWorkspaceFilter()
+                        }
+                        viewModel.prefs.groupConversationsByWorkspace = nextGrouped
+                    },
+                    onToggleStatusFilterBar = {
+                        dismissHomeDiscoveryTooltips()
+                        swipedConversationId = null
+                        haptic.light()
+                        viewModel.prefs.showHomeStatusFilterBar = !showHomeStatusFilterBar
+                    },
+                    onToggleBranchBadge = {
+                        dismissHomeDiscoveryTooltips()
+                        swipedConversationId = null
+                        haptic.light()
+                        viewModel.prefs.showConversationBranchBadge = !showConversationBranchBadge
+                    },
+                    onToggleCardIconWorkspaceFilter = {
+                        dismissHomeDiscoveryTooltips()
+                        swipedConversationId = null
+                        haptic.light()
+                        viewModel.prefs.cardIconWorkspaceFilterEnabled = !cardIconWorkspaceFilterEnabled
+                    },
+                    onOpenArchived = {
+                        dismissHomeDiscoveryTooltips()
+                        swipedConversationId = null
+                        haptic.light()
+                        showArchivedModal = true
+                    }
+                )
+
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -1430,41 +1491,6 @@ fun ConversationListScreen(
                         }
                     }
                 }
-
-                HomeQuickViewMenuButton(
-                    groupConversationsByWorkspace = groupConversationsByWorkspace,
-                    showHomeStatusFilterBar = showHomeStatusFilterBar,
-                    showConversationBranchBadge = showConversationBranchBadge,
-                    archivedCount = archivedCount,
-                    onToggleGrouping = {
-                        dismissHomeDiscoveryTooltips()
-                        swipedConversationId = null
-                        haptic.light()
-                        val nextGrouped = !groupConversationsByWorkspace
-                        if (nextGrouped && selectedWorkspaceFilter != null && selectedWorkspaceFilter != WorkspaceFilter.Archived) {
-                            viewModel.clearWorkspaceFilter()
-                        }
-                        viewModel.prefs.groupConversationsByWorkspace = nextGrouped
-                    },
-                    onToggleStatusFilterBar = {
-                        dismissHomeDiscoveryTooltips()
-                        swipedConversationId = null
-                        haptic.light()
-                        viewModel.prefs.showHomeStatusFilterBar = !showHomeStatusFilterBar
-                    },
-                    onToggleBranchBadge = {
-                        dismissHomeDiscoveryTooltips()
-                        swipedConversationId = null
-                        haptic.light()
-                        viewModel.prefs.showConversationBranchBadge = !showConversationBranchBadge
-                    },
-                    onOpenArchived = {
-                        dismissHomeDiscoveryTooltips()
-                        swipedConversationId = null
-                        haptic.light()
-                        showArchivedModal = true
-                    }
-                )
             }
         }
 

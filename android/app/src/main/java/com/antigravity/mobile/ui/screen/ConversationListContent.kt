@@ -183,6 +183,11 @@ internal fun ConversationListContent(
     onToggleGrouping: () -> Unit = {},
     showHomeStatusFilterBar: Boolean = false,
     showConversationBranchBadge: Boolean = false,
+    cardIconWorkspaceFilterEnabled: Boolean = true,
+    isMultiHost: Boolean = false,
+    showActiveHostAsHomeTitle: Boolean = false,
+    onToggleShowActiveHostAsHomeTitle: () -> Unit = {},
+    onToggleWeeklyPaceCursor: () -> Unit = {},
     selectedStatusFilter: StatusQuickFilter = StatusQuickFilter.ALL,
     statusFilterCounts: StatusFilterCounts = StatusFilterCounts(),
     onSelectStatusFilter: (StatusQuickFilter) -> Unit = {},
@@ -474,7 +479,11 @@ internal fun ConversationListContent(
                     selectedQuotaBucketFlow = selectedQuotaBucketFlow,
                     showWeeklyPaceCursorFlow = showWeeklyPaceCursorFlow,
                     linkSnapshot = linkSnapshot,
-                    onQuotaTap = onQuotaTap
+                    isMultiHost = isMultiHost,
+                    showActiveHostAsHomeTitle = showActiveHostAsHomeTitle,
+                    onQuotaTap = onQuotaTap,
+                    onToggleShowActiveHostAsHomeTitle = onToggleShowActiveHostAsHomeTitle,
+                    onToggleWeeklyPaceCursor = onToggleWeeklyPaceCursor
                 )
             }
         }
@@ -851,12 +860,16 @@ internal fun ConversationListContent(
                                         )
                                     }
                                 },
-                                onWorkspaceTap = {
-                                    if (swipedConversationId != null) {
-                                        onSwipedConversationIdChange(null)
-                                    } else {
-                                        onWorkspaceTagTap(conversation)
+                                onWorkspaceTap = if (cardIconWorkspaceFilterEnabled) {
+                                    {
+                                        if (swipedConversationId != null) {
+                                            onSwipedConversationIdChange(null)
+                                        } else {
+                                            onWorkspaceTagTap(conversation)
+                                        }
                                     }
+                                } else {
+                                    null
                                 },
                                 onWorkspaceIconBoundsChanged = null,
                                 onLongClick = { onRename(conversation) },
@@ -1020,14 +1033,18 @@ internal fun ConversationListContent(
                                 )
                             }
                         },
-                        onWorkspaceTap = {
-                            if (swipedConversationId != null) {
-                                onSwipedConversationIdChange(null)
-                            } else {
-                                onWorkspaceTagTap(conversation)
+                        onWorkspaceTap = if (cardIconWorkspaceFilterEnabled) {
+                            {
+                                if (swipedConversationId != null) {
+                                    onSwipedConversationIdChange(null)
+                                } else {
+                                    onWorkspaceTagTap(conversation)
+                                }
                             }
+                        } else {
+                            null
                         },
-                        onWorkspaceIconBoundsChanged = if (isFirst) onFirstCardWorkspaceIconBoundsChanged else null,
+                        onWorkspaceIconBoundsChanged = if (isFirst && cardIconWorkspaceFilterEnabled) onFirstCardWorkspaceIconBoundsChanged else null,
                         onLongClick = { onRename(conversation) },
                         onDelete = {
                             onSwipedConversationIdChange(null)

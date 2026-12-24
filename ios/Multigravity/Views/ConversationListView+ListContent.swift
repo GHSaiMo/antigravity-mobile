@@ -430,6 +430,10 @@ extension ConversationListView {
                         showAccountQuota = true
                     }
                     .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .contextMenu {
+                        quotaBarQuickSettingsContextMenu()
+                    }
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
@@ -1154,6 +1158,22 @@ extension ConversationListView {
             )
         }
 
+        Toggle(isOn: Binding(
+            get: { settings.cardIconWorkspaceFilterEnabled },
+            set: { newValue in
+                dismissHomeDiscoveryTooltips()
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
+                    settings.cardIconWorkspaceFilterEnabled = newValue
+                }
+            }
+        )) {
+            Label(
+                String(localized: "项目聚合"),
+                systemImage: "folder.badge.gearshape"
+            )
+        }
+
         Divider()
 
         Button {
@@ -1166,6 +1186,45 @@ extension ConversationListView {
                 ? "\(String(localized: "已归档")) (\(archivedCount))"
                 : String(localized: "已归档")
             Label(archivedTitle, systemImage: "archivebox")
+        }
+    }
+
+    @ViewBuilder
+    func quotaBarQuickSettingsContextMenu() -> some View {
+        let isMultiHost = shouldUseCollapsedHostHeader
+
+        Toggle(isOn: Binding(
+            get: { isMultiHost && settings.showActiveHostAsHomeTitle },
+            set: { newValue in
+                guard isMultiHost else { return }
+                dismissHomeDiscoveryTooltips()
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
+                    settings.showActiveHostAsHomeTitle = newValue
+                }
+            }
+        )) {
+            Label(
+                String(localized: "首页大标题显示当前主机名"),
+                systemImage: "textformat.size.larger"
+            )
+        }
+        .disabled(!isMultiHost)
+
+        Toggle(isOn: Binding(
+            get: { settings.weeklyPaceCursorEnabled },
+            set: { newValue in
+                dismissHomeDiscoveryTooltips()
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
+                    settings.weeklyPaceCursorEnabled = newValue
+                }
+            }
+        )) {
+            Label(
+                String(localized: "配额条匀速刻度针"),
+                systemImage: "gauge.with.needle"
+            )
         }
     }
 

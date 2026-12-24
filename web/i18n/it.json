@@ -3160,7 +3160,7 @@
     "分支标签": "Badge Branch",
     "在首页会话卡片上显示当前所属分支（如 main）": "Mostra il badge del Branch Git attuale (es. main) sulle schede chat nella Home",
     "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Regola aspetto, dimensione caratteri e lingua, e personalizza separatamente Schermata Home, Vista chat e Inserimento e interazione.",
-    "在首页点击搜索框右侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。": "Tocca il pulsante accanto alla barra di ricerca nella Home per attivare o disattivare rapidamente Raggruppamento elenco, Filtro di stato, Badge Branch o visualizzare Archiviate.",
+    "在首页点击搜索框左侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。": "Tocca il pulsante a sinistra della barra di ricerca nella Home per attivare o disattivare rapidamente Raggruppamento elenco, Filtro di stato, Badge Branch o visualizzare Archiviate.",
     "公网中继 24 小时流量已达上限": "Limite di traffico 24 ore del Relay pubblico raggiunto",
     "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "I dati trasferiti tramite il Relay pubblico gratuito nelle ultime 24 ore per questo tunnel o IP di uscita hanno raggiunto il tetto anti-abuso. Il traffico è temporaneamente limitato per proteggere i nodi Relay.",
     "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Collega telefono e computer alla stessa rete Wi-Fi LAN per accesso diretto senza usare traffico Relay pubblico",

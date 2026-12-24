@@ -529,6 +529,7 @@ internal fun ColumnScope.SettingsMainSystemSections(
     val groupConversationsByWorkspace by prefs.groupConversationsByWorkspaceFlow.collectAsState()
     val showHomeStatusFilterBar by prefs.showHomeStatusFilterBarFlow.collectAsState()
     val showConversationBranchBadge by prefs.showConversationBranchBadgeFlow.collectAsState()
+    val cardIconWorkspaceFilterEnabled by prefs.cardIconWorkspaceFilterEnabledFlow.collectAsState()
     val showActiveHostAsHomeTitle by prefs.showActiveHostAsHomeTitleFlow.collectAsState()
     val taskAssistMode by prefs.taskAssistModeFlow.collectAsState()
     val useGlassAttachmentPopover by prefs.useGlassAttachmentPopoverFlow.collectAsState()
@@ -559,6 +560,7 @@ internal fun ColumnScope.SettingsMainSystemSections(
         groupConversationsByWorkspace,
         showHomeStatusFilterBar,
         showConversationBranchBadge,
+        cardIconWorkspaceFilterEnabled,
         weeklyPaceCursor,
         showActiveHostAsHomeTitle,
         hasMultipleGateways,
@@ -567,6 +569,7 @@ internal fun ColumnScope.SettingsMainSystemSections(
         val isDefault = !groupConversationsByWorkspace &&
             !showHomeStatusFilterBar &&
             !showConversationBranchBadge &&
+            cardIconWorkspaceFilterEnabled &&
             weeklyPaceCursor &&
             !(hasMultipleGateways && showActiveHostAsHomeTitle)
         if (isDefault) "默认".loc else "自定义".loc

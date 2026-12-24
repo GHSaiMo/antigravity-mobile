@@ -945,6 +945,7 @@ internal fun PreferencesManager.clearImpl() {
     _tabletSplitLayoutEnabledFlow.value = true
     _tabletDesktopWorkbenchEnabledFlow.value = false
     _showConversationBranchBadgeFlow.value = false
+    _cardIconWorkspaceFilterEnabledFlow.value = true
     _showActiveHostAsHomeTitleFlow.value = false
     _taskAssistModeFlow.value = TaskAssistMode.TOP_BAR
     _useFloatingOverviewHubFlow.value = true

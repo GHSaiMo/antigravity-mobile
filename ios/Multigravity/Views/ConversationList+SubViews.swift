@@ -236,7 +236,7 @@ struct SidebarToggleToolbarItem: ToolbarContent {
 
 /// iPhone: the system search field (a Liquid Glass capsule at the bottom). On iPad the system moves it into
 /// the top toolbar, so the same bottom capsule is drawn by hand with the native glass effect.
-struct ConversationSearch<TrailingAccessory: View>: ViewModifier {
+struct ConversationSearch<LeadingAccessory: View>: ViewModifier {
     @Binding var text: String
     let usesBottomCapsule: Bool
     let bottomSafeArea: CGFloat
@@ -244,7 +244,7 @@ struct ConversationSearch<TrailingAccessory: View>: ViewModifier {
     var isSearchFocused: FocusState<Bool>.Binding
     @Binding var isSearchPresented: Bool
     var onBottomCapsuleAppear: (() -> Void)? = nil
-    @ViewBuilder var trailingAccessory: () -> TrailingAccessory
+    @ViewBuilder var leadingAccessory: () -> LeadingAccessory
     @State private var isDockedKeyboardVisible: Bool = false
     @State private var keyboardStateCoalescer = NextFrameCoalescer()
 
@@ -268,6 +268,8 @@ struct ConversationSearch<TrailingAccessory: View>: ViewModifier {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     GlassEffectContainerCompat(spacing: 10) {
                         HStack(spacing: 10) {
+                            leadingAccessory()
+
                             HStack(spacing: 8) {
                                 Image(systemName: "magnifyingglass")
                                     .foregroundStyle(.secondary)
@@ -290,8 +292,6 @@ struct ConversationSearch<TrailingAccessory: View>: ViewModifier {
                             .frame(height: 48)
                             .frame(maxWidth: .infinity)
                             .mgyGlassCapsule()
-
-                            trailingAccessory()
                         }
                     }
                     .padding(.horizontal, 16)

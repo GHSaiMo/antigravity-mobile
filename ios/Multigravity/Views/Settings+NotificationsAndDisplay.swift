@@ -1027,7 +1027,7 @@ struct HomeListSettingsView: View {
 
             Section(
                 header: Text("列表展示"),
-                footer: Text("在首页点击搜索框右侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。")
+                footer: Text("在首页点击搜索框左侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」「项目聚合」或查看「已归档」。")
             ) {
                 VStack(alignment: .leading, spacing: 4) {
                     Picker(String(localized: "列表分组"), selection: $settings.conversationGroupBy) {

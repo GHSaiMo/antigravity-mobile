@@ -142,6 +142,7 @@ internal fun HomeListSubpageContent(prefs: PreferencesManager) {
     val groupConversationsByWorkspace by prefs.groupConversationsByWorkspaceFlow.collectAsState()
     val showHomeStatusFilterBar by prefs.showHomeStatusFilterBarFlow.collectAsState()
     val showConversationBranchBadge by prefs.showConversationBranchBadgeFlow.collectAsState()
+    val cardIconWorkspaceFilterEnabled by prefs.cardIconWorkspaceFilterEnabledFlow.collectAsState()
     val weeklyPaceCursor by prefs.weeklyPaceCursorFlow.collectAsState()
     val showActiveHostAsHomeTitle by prefs.showActiveHostAsHomeTitleFlow.collectAsState()
     val isDemoMode by prefs.isDemoModeFlow.collectAsState()
@@ -198,7 +199,7 @@ internal fun HomeListSubpageContent(prefs: PreferencesManager) {
 
         SettingsSection(
             title = "列表展示".loc,
-            footer = "在首页点击搜索框右侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。".loc
+            footer = "在首页点击搜索框左侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」「项目聚合」或查看「已归档」。".loc
         ) {
             Column(
                 modifier = Modifier
@@ -245,6 +246,21 @@ internal fun HomeListSubpageContent(prefs: PreferencesManager) {
                     onCheckedChange = {
                         haptic.light()
                         prefs.showConversationBranchBadge = it
+                    }
+                )
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
+                CompactSubpageToggleRow(
+                    title = "项目聚合".loc,
+                    subtitle = "开启后轻点卡片左下角项目图标可一键聚合筛选该项目的所有会话；关闭可避免打开对话时误触".loc,
+                    checked = cardIconWorkspaceFilterEnabled,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.cardIconWorkspaceFilterEnabled = it
                     }
                 )
             }

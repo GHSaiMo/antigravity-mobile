@@ -3149,7 +3149,7 @@
   "分支标签": "Badge de branche",
   "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Ajustez l'apparence, la taille de police et la langue, et personnalisez séparément Vue d'accueil, Vue de chat et Saisie et interaction.",
   "调整外观模式与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Ajustez l'apparence et la taille de police, et personnalisez séparément Vue d'accueil, Vue chat et Saisie et interaction.",
-  "在首页点击搜索框右侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」或查看「已归档」。": "Touchez le bouton à droite de la barre de recherche sur l'accueil pour activer ou désactiver rapidement Regrouper la liste, Filtre d'état, Badge de branche ou afficher Archivées.",
+  "在首页点击搜索框左侧按钮，也可快速开关「列表分组」「状态筛选」「分支标签」「项目聚合」或查看「已归档」。": "Touchez le bouton à gauche de la barre de recherche sur l'accueil pour activer ou désactiver rapidement Regrouper la liste, Filtre d'état, Badge de branche, Filtrage par icône projet ou afficher Archivées.",
   "公网中继 24 小时流量已达上限": "Limite de trafic sur 24 heures du relais public atteinte",
   "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Les données transférées via le relais public gratuit au cours des dernières 24 heures pour ce tunnel ou cette IP de sortie ont atteint le plafond anti-abus. Le trafic est temporairement limité pour protéger les nœuds.",
   "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Connectez le téléphone et l'ordinateur au même réseau Wi-Fi local pour un accès direct sans consommer de trafic relais public",
@@ -3695,5 +3695,7 @@
   "电脑已出码？立即扫码配对": "Code QR prêt ? Scanner maintenant",
   "离线演示模式 · 本地示例数据": "Démo hors ligne · Données d’essai",
   "连接电脑": "Connecter",
-  "查看电脑端安装指引": "Guide d’installation ordinateur"
+  "查看电脑端安装指引": "Guide d’installation ordinateur",
+  "项目聚合": "Filtrage par icône projet",
+  "开启后轻点卡片左下角项目图标可一键聚合筛选该项目的所有会话；关闭可避免打开对话时误触": "Activé : toucher l'icône projet en bas à gauche d'une carte filtre toutes les conversations du projet ; désactivez-le pour éviter les touchers accidentels."
 }
