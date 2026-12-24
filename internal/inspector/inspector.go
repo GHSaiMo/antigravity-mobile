@@ -895,6 +895,7 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 
 	// PERF-3: exponential backoff for periodic scans; ForceScan bypasses the long 40s backoff
 	// while still enforcing a short cooldown to prevent concurrent request storms.
+	skipProcessScan := false
 	i.failedScanMu.Lock()
 	if force {
 		cooldown := i.forceScanCooldown
@@ -902,15 +903,23 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 			cooldown = 1500 * time.Millisecond
 		}
 		if !i.lastForceScanAt.IsZero() && time.Since(i.lastForceScanAt) < cooldown {
-			i.failedScanMu.Unlock()
-			return nil
+			skipProcessScan = true
+		} else {
+			i.lastForceScanAt = time.Now()
 		}
-		i.lastForceScanAt = time.Now()
 	} else if i.failedBackoff > 0 && time.Since(i.failedScanAt) < i.failedBackoff {
-		i.failedScanMu.Unlock()
-		return nil
+		skipProcessScan = true
 	}
 	i.failedScanMu.Unlock()
+	if skipProcessScan {
+		// curr was already verified unhealthy (or excluded) above and neither managed
+		// nor daemon fast paths found a replacement; clear zombie healthy state and
+		// emit the disconnect notification even while skipping the OS process scan.
+		if curr != nil && curr.IsHealthy {
+			i.markUnhealthyWithReason(ReasonAntigravityNotRunning)
+		}
+		return nil
+	}
 
 	var procRes processScanResult
 	if i.findCandidatesFn != nil {

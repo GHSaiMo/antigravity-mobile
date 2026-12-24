@@ -961,6 +961,135 @@ func TestDaemonDiscoveryPreferTargetEnv(t *testing.T) {
 	})
 }
 
+func TestScanCooldownAndBackoff_MarkDeadCurrentInstanceUnhealthy(t *testing.T) {
+	setupEnv := func(t *testing.T) (string, string) {
+		t.Helper()
+		tmpHome := t.TempDir()
+		t.Setenv("HOME", tmpHome)
+		t.Setenv("USERPROFILE", tmpHome)
+		t.Setenv("MGY_STRICT_DATA_DIR", "")
+		t.Setenv("MGY_PROFILE", "")
+		t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
+		t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
+		t.Setenv("MGY_DISCOVERY_SCOPE", "desktop")
+		daemonDir := filepath.Join(tmpHome, ".gemini", "antigravity", "daemon")
+		if err := os.MkdirAll(daemonDir, 0o700); err != nil {
+			t.Fatalf("mkdir daemonDir: %v", err)
+		}
+		return tmpHome, daemonDir
+	}
+
+	t.Run("ForceScan within cooldown clears zombie healthy state and notifies disconnect", func(t *testing.T) {
+		_, daemonDir := setupEnv(t)
+
+		insp := NewInspector(10 * time.Second)
+		insp.forceScanCooldown = 5 * time.Second
+		insp.lookupCmdlinesFn = func([]int) map[int]string {
+			return map[int]string{
+				7001: `/Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone --subclient_type hub`,
+			}
+		}
+
+		endpointHealthy := false
+		insp.verifyPortFn = func(port int, csrf string) bool {
+			return endpointHealthy && port == 57001 && csrf == "tok-cool"
+		}
+		procScanCalls := 0
+		insp.findCandidatesFn = func(context.Context) processScanResult {
+			procScanCalls++
+			return processScanResult{}
+		}
+
+		var disconnects []InstanceInfo
+		insp.OnUpdate(func(info InstanceInfo) {
+			if !info.IsHealthy {
+				disconnects = append(disconnects, info)
+			}
+		})
+
+		// 1. Initial ForceScan runs full process scan and arms lastForceScanAt cooldown.
+		if got := insp.ForceScan(); got != nil {
+			t.Fatalf("initial ForceScan = %+v, want nil", got)
+		}
+		if procScanCalls != 1 {
+			t.Fatalf("expected 1 initial process scan, got %d", procScanCalls)
+		}
+
+		// 2. Instance comes online via daemon fast path (does not clear lastForceScanAt).
+		endpointHealthy = true
+		writeDaemonFile(t, daemonDir, "hub_cool.json", 7001, 57001, "tok-cool", "2.42.0", time.Now())
+		if got := insp.ForceScan(); got == nil || !got.IsHealthy || got.Port != 57001 {
+			t.Fatalf("expected daemon fast-path discovery on port 57001, got %+v", got)
+		}
+
+		// 3. Instance dies immediately; ForceScan within cooldown skips OS process scan
+		//    but MUST still mark the dead current instance unhealthy and emit disconnect.
+		endpointHealthy = false
+		if got := insp.ForceScan(); got != nil {
+			t.Fatalf("ForceScan after disconnect = %+v, want nil", got)
+		}
+		if procScanCalls != 1 {
+			t.Fatalf("expected cooldown to skip expensive process scan (calls=1), got %d", procScanCalls)
+		}
+		if cur := insp.Current(); cur == nil || cur.IsHealthy {
+			t.Fatalf("dead instance remained healthy during ForceScan cooldown: %+v", cur)
+		}
+		if len(disconnects) != 1 || disconnects[0].Port != 57001 {
+			t.Fatalf("expected 1 disconnect OnUpdate notification for port 57001, got %+v", disconnects)
+		}
+	})
+
+	t.Run("Scan within backoff clears zombie healthy state without overriding failure reason when already unhealthy", func(t *testing.T) {
+		setupEnv(t)
+
+		insp := NewInspector(10 * time.Second)
+		insp.lookupCmdlinesFn = func([]int) map[int]string { return nil }
+		insp.verifyPortFn = func(int, string) bool { return false }
+		procScanCalls := 0
+		insp.findCandidatesFn = func(context.Context) processScanResult {
+			procScanCalls++
+			return processScanResult{}
+		}
+
+		var disconnects int
+		insp.OnUpdate(func(info InstanceInfo) {
+			if !info.IsHealthy {
+				disconnects++
+			}
+		})
+
+		insp.update(&InstanceInfo{PID: 7002, Port: 57002, CSRFToken: "tok-bk", IsHealthy: true})
+		insp.failedScanMu.Lock()
+		insp.failedBackoff = 30 * time.Second
+		insp.failedScanAt = time.Now()
+		insp.failedScanMu.Unlock()
+
+		if got := insp.Scan(); got != nil {
+			t.Fatalf("Scan after disconnect = %+v, want nil", got)
+		}
+		if procScanCalls != 0 {
+			t.Fatalf("expected backoff to skip expensive process scan, got %d calls", procScanCalls)
+		}
+		if cur := insp.Current(); cur == nil || cur.IsHealthy {
+			t.Fatalf("dead instance remained healthy during Scan backoff: %+v", cur)
+		}
+		if disconnects != 1 {
+			t.Fatalf("expected 1 disconnect notification, got %d", disconnects)
+		}
+
+		// Subsequent scan while already unhealthy & in backoff must preserve custom failure reason.
+		insp.mu.Lock()
+		insp.lastFailureReason = ReasonLSNotReady
+		insp.mu.Unlock()
+		if got := insp.Scan(); got != nil {
+			t.Fatalf("repeat Scan = %+v, want nil", got)
+		}
+		if gotReason := insp.LastFailureReason(); gotReason != ReasonLSNotReady {
+			t.Fatalf("already-unhealthy backoff scan overwrote LastFailureReason=%q, want %q", gotReason, ReasonLSNotReady)
+		}
+	})
+}
+
 
 
 
