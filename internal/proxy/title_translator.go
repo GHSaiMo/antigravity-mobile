@@ -1225,13 +1225,21 @@ func (p *Proxy) maybeAutoTranslateSummariesWithSideHints(summaries map[string]ma
 
 	annHomeCandidates := p.antigravityHomeCandidates()
 	now := time.Now()
+	isCLIUpstream := p.isCLIUpstreamForVisibility()
+
+	type evalItem struct {
+		id         string
+		evalMap    map[string]interface{}
+		raw        *rawSummaryTitles
+		altSource  string
+		parentHint string
+	}
+
+	// Phase 1: pre-filter in-memory state under ts.mu without doing disk I/O.
 	ts := &p.titleTranslator
 	ts.mu.Lock()
-	defer ts.mu.Unlock()
 	ts.ensureInitLocked()
-
-	isCLIUpstream := p.isCLIUpstreamForVisibility()
-	added := 0
+	var toEval []evalItem
 	for id, s := range summaries {
 		if ts.baselineIDs[id] || ts.handled[id] || ts.inFlightAuto[id] {
 			continue
@@ -1242,7 +1250,8 @@ func (p *Proxy) maybeAutoTranslateSummariesWithSideHints(summaries map[string]ma
 		var raw *rawSummaryTitles
 		if rawTitles != nil {
 			if rt, ok := rawTitles[id]; ok {
-				raw = &rt
+				rtCopy := rt
+				raw = &rtCopy
 			}
 		}
 		if _, hasTentative := ts.tentativeDiskEdits[id]; hasTentative {
@@ -1294,17 +1303,57 @@ func (p *Proxy) maybeAutoTranslateSummariesWithSideHints(summaries map[string]ma
 				}
 			}
 		}
-		cand, eligible := extractFutureTitleCandidateInDirs(id, evalMap, raw, enabledAt, targetLang, annHomeCandidates)
+		toEval = append(toEval, evalItem{
+			id:         id,
+			evalMap:    evalMap,
+			raw:        raw,
+			altSource:  altSource,
+			parentHint: sideParentByID[id],
+		})
+	}
+	ts.mu.Unlock()
+
+	if len(toEval) == 0 {
+		return
+	}
+
+	// Phase 2: evaluate candidates (including disk annotation reads) outside ts.mu.
+	var eligibleCands []titleCandidate
+	for _, it := range toEval {
+		cand, eligible := extractFutureTitleCandidateInDirs(it.id, it.evalMap, it.raw, enabledAt, targetLang, annHomeCandidates)
 		if !eligible {
 			continue
 		}
 		if cand.IsSideQuestion {
-			if cand.ParentCascadeID == "" && sideParentByID[id] != "" {
-				cand.ParentCascadeID = sideParentByID[id]
+			if cand.ParentCascadeID == "" && it.parentHint != "" {
+				cand.ParentCascadeID = it.parentHint
 			}
-			if altSource != "" && altSource != cand.SourceTitle {
-				cand.AltSourceTitle = altSource
+			if it.altSource != "" && it.altSource != cand.SourceTitle {
+				cand.AltSourceTitle = it.altSource
 			}
+		}
+		eligibleCands = append(eligibleCands, cand)
+	}
+	if len(eligibleCands) == 0 {
+		return
+	}
+
+	// Phase 3: re-verify state under ts.mu and enqueue.
+	nowEnqueue := time.Now()
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	ts.ensureInitLocked()
+	added := 0
+	for _, cand := range eligibleCands {
+		id := cand.CascadeID
+		if ts.baselineIDs[id] || ts.handled[id] || ts.inFlightAuto[id] {
+			continue
+		}
+		if retryAt, backedOff := ts.failBackoff[id]; backedOff && nowEnqueue.Before(retryAt) {
+			continue
+		}
+		if _, queued := ts.pendingAuto[id]; queued {
+			continue
 		}
 		ts.pendingAuto[id] = cand
 		added++

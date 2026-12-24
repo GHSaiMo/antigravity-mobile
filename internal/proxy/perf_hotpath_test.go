@@ -7,7 +7,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -522,4 +525,313 @@ func BenchmarkFetchWatcherCascadeSnapshot_200Cached(b *testing.B) {
 			b.Fatalf("unexpected snap: err=%v len=%d", err, len(snap.Summaries))
 		}
 	}
+}
+
+func BenchmarkAIAssistPrefsGet_Parallel(b *testing.B) {
+	testutil.TempHome(b)
+	p := &Proxy{}
+	on := true
+	zh := "zh-Hans"
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		TitleTranslateEnabled: &on,
+		TitleTranslateLang:    &zh,
+	})
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			prefs := p.AIAssistPrefs()
+			if !prefs.TitleTranslateEnabled {
+				b.Fatal("expected TitleTranslateEnabled=true")
+			}
+		}
+	})
+}
+
+func BenchmarkApplyLiveTextTranslations_Cached(b *testing.B) {
+	testutil.TempHome(b)
+	p := &Proxy{
+		lsModelResponseHook: func(ctx context.Context, prompt, modelEnum string) (string, error) {
+			return "ok", nil
+		},
+	}
+	b.Cleanup(p.Shutdown)
+	on := true
+	zh := "zh-Hans"
+	builtin := AIAssistEngineBuiltin
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		EngineMode:               &builtin,
+		StepPlanTranslateEnabled: &on,
+		FocusTranslateEnabled:    &on,
+		TitleTranslateEnabled:    &on,
+		TitleTranslateLang:       &zh,
+	})
+
+	msgs := make([]CascadeMessageItem, 0, 30)
+	p.liveTextTranslator.mu.Lock()
+	p.liveTextTranslator.ensureLoadedLocked()
+	for i := 0; i < 30; i++ {
+		title := fmt.Sprintf("Inspect and benchmark hot path module %d", i)
+		focus := fmt.Sprintf("Running benchmark verification %d", i)
+		p.liveTextTranslator.cache[makeLiveTextCacheKey(liveTextKindStep, "zh-Hans", title)] = liveTextCacheEntry{
+			Translated: fmt.Sprintf("检查并压测热路径模块 %d", i),
+		}
+		p.liveTextTranslator.cache[makeLiveTextCacheKey(liveTextKindFocus, "zh-Hans", focus)] = liveTextCacheEntry{
+			Translated: fmt.Sprintf("正在运行基准验证 %d", i),
+		}
+		msgs = append(msgs, CascadeMessageItem{
+			ID:        fmt.Sprintf("msg-%d", i),
+			Type:      "step_plan",
+			FocusText: focus,
+			StepPlan: &StepPlanItem{
+				Items: []StepPlanItemEntry{{Key: fmt.Sprintf("k-%d", i), Title: title}},
+			},
+		})
+	}
+	p.liveTextTranslator.mu.Unlock()
+
+	baseDetails := TrajectoryDetails{
+		CascadeID:   "44444444-1111-1111-1111-000000000001",
+		Title:       "Inspect and benchmark hot path module 0",
+		Status:      "CASCADE_RUN_STATUS_RUNNING",
+		ActiveFocus: "Running benchmark verification 0",
+		AllMessages: msgs,
+	}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		det := baseDetails
+		applied := p.ApplyLiveTextTranslations(det.CascadeID, &det, "zh-CN", true)
+		if len(applied) == 0 {
+			b.Fatal("expected cached translations applied")
+		}
+	}
+}
+
+func BenchmarkLiveStreamAuxSignature_Cached(b *testing.B) {
+	testutil.TempHome(b)
+	p := &Proxy{}
+	cfgPath := resolveLocalGeminiConfigPath()
+	_ = os.MkdirAll(filepath.Dir(cfgPath), 0o700)
+	_ = os.WriteFile(cfgPath, []byte(`{"userSettings":{"queuedMessageDeliveryStrategy":"MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE","orchestratorExecutorModel":"MODEL_PLACEHOLDER_M525"}}`), 0o600)
+	// Age file mtime slightly past racy-mtime window.
+	past := time.Now().Add(-2 * time.Second)
+	_ = os.Chtimes(cfgPath, past, past)
+	invalidateDesktopDeliveryStrategyCache()
+	cid := "55555555-1111-1111-1111-000000000001"
+	_ = p.liveStreamAuxSignature(cid)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			if sig := p.liveStreamAuxSignature(cid); sig == "" {
+				b.Fatal("empty aux sig")
+			}
+		}
+	})
+}
+
+func BenchmarkReadDesktopOrchestratorExecutorModel(b *testing.B) {
+	testutil.TempHome(b)
+	cfgPath := resolveLocalGeminiConfigPath()
+	_ = os.MkdirAll(filepath.Dir(cfgPath), 0o700)
+	_ = os.WriteFile(cfgPath, []byte(`{"userSettings":{"queuedMessageDeliveryStrategy":"MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE","orchestratorExecutorModel":"MODEL_PLACEHOLDER_M525"}}`), 0o600)
+	past := time.Now().Add(-2 * time.Second)
+	_ = os.Chtimes(cfgPath, past, past)
+	invalidateDesktopDeliveryStrategyCache()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if got := readDesktopOrchestratorExecutorModel(); got != "MODEL_PLACEHOLDER_M525" {
+			b.Fatalf("got %q, want MODEL_PLACEHOLDER_M525", got)
+		}
+	}
+}
+
+func TestLiveTextTranslator_FocusDebounceCleanedAfterFire(t *testing.T) {
+	setupIsolatedProxyHome(t)
+	prevDebounce := liveTextFocusDebounce
+	liveTextFocusDebounce = 15 * time.Millisecond
+	t.Cleanup(func() { liveTextFocusDebounce = prevDebounce })
+
+	p := &Proxy{
+		lsModelResponseHook: func(ctx context.Context, prompt, modelEnum string) (string, error) {
+			return "处理中", nil
+		},
+	}
+	t.Cleanup(p.Shutdown)
+	on := true
+	zh := "zh-Hans"
+	builtin := AIAssistEngineBuiltin
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		EngineMode:            &builtin,
+		FocusTranslateEnabled: &on,
+		TitleTranslateLang:    &zh,
+	})
+
+	for i := 0; i < 20; i++ {
+		cid := fmt.Sprintf("66666666-1111-1111-1111-%012d", i+1)
+		p.scheduleFocusTranslationDebounced(cid, fmt.Sprintf("Inspecting module %d", i), "zh-Hans", "Simplified Chinese")
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		p.liveTextTranslator.mu.RLock()
+		remaining := len(p.liveTextTranslator.focusDebounce)
+		p.liveTextTranslator.mu.RUnlock()
+		if remaining == 0 {
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	p.liveTextTranslator.mu.RLock()
+	remaining := len(p.liveTextTranslator.focusDebounce)
+	p.liveTextTranslator.mu.RUnlock()
+	t.Fatalf("expected focusDebounce map to drain to 0 after timers fire, still has %d entries", remaining)
+}
+
+func TestAIAssistPrefs_ConcurrentReadWriteAndCorruptRecovery(t *testing.T) {
+	setupIsolatedProxyHome(t)
+	p := &Proxy{}
+	t.Cleanup(p.Shutdown)
+
+	// 1. Concurrent readers + writers under -race (verifies RLock fast path + writeMu serialization).
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := 0; i < 50; i++ {
+				_ = p.AIAssistPrefs()
+				_, _, _ = p.aiAssistPrefs.GetWithSecret()
+				_, _, _ = p.aiAssistPrefs.GetProfiles()
+				_ = p.aiAssistPrefs.GetMachineProfiles()
+				_ = p.aiAssistPrefs.GetKeyForSlot("openai", "https://api.openai.com/v1")
+			}
+		}(g)
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 10; i++ {
+			v := i%2 == 0
+			_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{FocusTranslateEnabled: &v})
+			_ = p.aiAssistPrefs.SetKeyForSlot("openai", "https://api.openai.com/v1", fmt.Sprintf("sk-test-%d", i))
+		}
+	}()
+	wg.Wait()
+
+	// 2. Corrupt file sets loadErr + backoff, and fixing the file immediately recovers on next read/write.
+	prefsPath := aiAssistPrefsFilePath()
+	if err := os.MkdirAll(filepath.Dir(prefsPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(prefsPath, []byte("{corrupt json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var s2 aiAssistPrefsStore
+	_ = s2.Get()
+	s2.mu.RLock()
+	hasErr := s2.loadErr != nil
+	checkedAt := s2.loadErrCheckedAt
+	s2.mu.RUnlock()
+	if !hasErr || checkedAt.IsZero() {
+		t.Fatalf("expected loadErr + checkedAt recorded for corrupt file (hasErr=%v checkedAt=%v)", hasErr, checkedAt)
+	}
+	// Second read while file is unchanged should hit backoff without re-reading/resetting checkedAt.
+	_ = s2.Get()
+	s2.mu.RLock()
+	checkedAt2 := s2.loadErrCheckedAt
+	s2.mu.RUnlock()
+	if !checkedAt2.Equal(checkedAt) {
+		t.Fatalf("expected loadErr backoff to avoid re-reading unchanged corrupt file")
+	}
+
+	// Repair file with valid JSON -> next read immediately recovers (different size/mtime).
+	if err := os.WriteFile(prefsPath, []byte(`{"engineSchemaVersion":2,"focusTranslateEnabled":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := s2.Get()
+	if !got.FocusTranslateEnabled {
+		t.Fatalf("expected immediate recovery after corrupt prefs file was repaired, got %+v", got)
+	}
+}
+
+func TestDesktopUserSettingsCache_CorruptAndExternalUpdate(t *testing.T) {
+	setupIsolatedProxyHome(t)
+	cfgPath := resolveLocalGeminiConfigPath()
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	invalidateDesktopDeliveryStrategyCache()
+
+	// Corrupt config.json should still populate cache entry to avoid per-tick ReadFile storms.
+	if err := os.WriteFile(cfgPath, []byte("{not valid json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-2 * time.Second)
+	_ = os.Chtimes(cfgPath, past, past)
+	strat, explicit, execModel := readDesktopUserSettingsCached()
+	if strat != "" || explicit || execModel != "" {
+		t.Fatalf("expected empty values on corrupt config, got (%q, %v, %q)", strat, explicit, execModel)
+	}
+	desktopDeliveryMu.RLock()
+	cachedPath := desktopDeliveryCachedPath
+	cachedExists := desktopDeliveryCachedExists
+	desktopDeliveryMu.RUnlock()
+	if cachedPath != cfgPath || !cachedExists {
+		t.Fatalf("expected corrupt config.json to be cached by (modTime, size)")
+	}
+
+	// Overwriting with valid JSON must be picked up immediately (racy-fresh guard + changed size).
+	if err := os.WriteFile(cfgPath, []byte(`{"userSettings":{"queuedMessageDeliveryStrategy":"MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION","orchestratorExecutorModel":"MODEL_PLACEHOLDER_M535"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	strat, explicit, execModel = readDesktopUserSettingsCached()
+	if strat != MessageDeliveryStrategyImmediate || !explicit || execModel != "MODEL_PLACEHOLDER_M535" {
+		t.Fatalf("unexpected updated settings: (%q, %v, %q)", strat, explicit, execModel)
+	}
+}
+
+func TestTitleTranslator_ConcurrentAutoAndLiveOverlay(t *testing.T) {
+	setupIsolatedProxyHome(t)
+	p := &Proxy{
+		lsModelResponseHook: func(ctx context.Context, prompt, modelEnum string) (string, error) {
+			return "翻译结果", nil
+		},
+	}
+	t.Cleanup(p.Shutdown)
+	on := true
+	zh := "zh-Hans"
+	builtin := AIAssistEngineBuiltin
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		EngineMode:            &builtin,
+		TitleTranslateEnabled: &on,
+		TitleTranslateLang:    &zh,
+	})
+	nowStr := time.Now().Add(time.Second).UTC().Format(time.RFC3339)
+
+	var wg sync.WaitGroup
+	for g := 0; g < 6; g++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := 0; i < 15; i++ {
+				cid := fmt.Sprintf("77777777-1111-1111-1111-%012d", (id*100)+i+1)
+				sums := map[string]map[string]interface{}{
+					cid: {
+						"summary":          fmt.Sprintf("Investigate lock contention %d-%d", id, i),
+						"createdTime":      nowStr,
+						"lastModifiedTime": nowStr,
+					},
+				}
+				p.maybeAutoTranslateSummariesWithSideHints(sums, nil, nil, nil)
+				p.ApplyLiveSummaryTitleTranslationsForLang(sums, "zh-CN")
+			}
+		}(g)
+	}
+	wg.Wait()
 }

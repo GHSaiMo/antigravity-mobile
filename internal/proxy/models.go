@@ -1370,28 +1370,10 @@ func (p *Proxy) fetchOrchestratorRoles(ctx context.Context, port int, token stri
 }
 
 // readDesktopOrchestratorExecutorModel reads Antigravity Desktop's configured
-// userSettings.orchestratorExecutorModel from ~/.gemini/config/config.json (if set).
+// userSettings.orchestratorExecutorModel from ~/.gemini/config/config.json (if set),
+// sharing the stat-validated cache with readDesktopQueuedMessageDeliveryStrategyCached.
 func readDesktopOrchestratorExecutorModel() string {
-	cfgPath := resolveLocalGeminiConfigPath()
-	if cfgPath == "" {
-		return ""
-	}
-	data, err := os.ReadFile(cfgPath)
-	if err != nil || len(data) == 0 {
-		return ""
-	}
-	var parsed struct {
-		UserSettings struct {
-			OrchestratorExecutorModel string `json:"orchestratorExecutorModel"`
-		} `json:"userSettings"`
-	}
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		return ""
-	}
-	val := strings.TrimSpace(parsed.UserSettings.OrchestratorExecutorModel)
-	if val == "" || strings.EqualFold(val, "MODEL_UNSPECIFIED") {
-		return ""
-	}
+	_, _, val := readDesktopUserSettingsCached()
 	return val
 }
 
@@ -1401,7 +1383,7 @@ func readDesktopOrchestratorExecutorModel() string {
 // or "" to clear back to automatic/default routing.
 func writeDesktopOrchestratorExecutorModel(enumVal string) error {
 	trimmed := strings.TrimSpace(enumVal)
-	return mutateLocalGeminiConfig(true, func(doc map[string]interface{}) (bool, error) {
+	err := mutateLocalGeminiConfig(true, func(doc map[string]interface{}) (bool, error) {
 		us, _ := doc["userSettings"].(map[string]interface{})
 		if trimmed == "" {
 			if us == nil {
@@ -1424,6 +1406,10 @@ func writeDesktopOrchestratorExecutorModel(enumVal string) error {
 		doc["userSettings"] = us
 		return true, nil
 	})
+	if err == nil {
+		invalidateDesktopDeliveryStrategyCache()
+	}
+	return err
 }
 
 func splitModelBaseAndEffort(id string) (base, effortSuffix string) {

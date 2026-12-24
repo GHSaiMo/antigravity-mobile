@@ -262,9 +262,14 @@ type aiAssistPrefsDisk struct {
 }
 
 type aiAssistPrefsStore struct {
+	writeMu                   sync.Mutex
 	mu                        sync.RWMutex
 	loaded                    bool
 	loadErr                   error
+	loadErrCheckedAt          time.Time
+	loadErrStatOK             bool
+	loadErrStatMod            int64
+	loadErrStatSize           int64
 	path                      string
 	engineSchemaVersion       int
 	prefs                     AIAssistPrefs
@@ -643,35 +648,119 @@ func (s *aiAssistPrefsStore) pruneSlotProfilesLocked() {
 	}
 }
 
-func (s *aiAssistPrefsStore) saveLocked() error {
-	if s.path == "" {
-		return nil
-	}
-	s.pruneSlotProfilesLocked()
+const aiAssistPrefsLoadErrBackoff = 2 * time.Second
+
+func buildAIAssistPrefsDiskPayload(
+	prefs AIAssistPrefs,
+	customAPIKeys map[string]string,
+	providerProfiles, translateProviderProfiles, machineProfiles, slotProfiles map[string]AIAssistEngineProfile,
+	envKeySuppressed bool,
+) aiAssistPrefsDisk {
 	var keysCopy map[string]string
-	if len(s.customAPIKeys) > 0 {
-		keysCopy = make(map[string]string, len(s.customAPIKeys))
-		for k, v := range s.customAPIKeys {
+	if len(customAPIKeys) > 0 {
+		keysCopy = make(map[string]string, len(customAPIKeys))
+		for k, v := range customAPIKeys {
 			if strings.TrimSpace(k) != "" && strings.TrimSpace(v) != "" {
 				keysCopy[k] = v
 			}
 		}
 	}
-	diskPayload := aiAssistPrefsDisk{
+	return aiAssistPrefsDisk{
 		EngineSchemaVersion:       CurrentAIAssistEngineSchemaVersion,
-		AIAssistPrefs:             s.prefs,
+		AIAssistPrefs:             prefs,
 		CustomAPIKeys:             keysCopy,
-		ProviderProfiles:          cloneProfileMap(s.providerProfiles),
-		TranslateProviderProfiles: cloneProfileMap(s.translateProviderProfiles),
-		MachineProfiles:           cloneProfileMap(s.machineProfiles),
-		SlotProfiles:              cloneProfileMap(s.slotProfiles),
-		EnvKeySuppressed:          s.envKeySuppressed,
+		ProviderProfiles:          cloneProfileMap(providerProfiles),
+		TranslateProviderProfiles: cloneProfileMap(translateProviderProfiles),
+		MachineProfiles:           cloneProfileMap(machineProfiles),
+		SlotProfiles:              cloneProfileMap(slotProfiles),
+		EnvKeySuppressed:          envKeySuppressed,
+	}
+}
+
+func persistAIAssistPrefsDisk(path string, diskPayload aiAssistPrefsDisk) error {
+	if path == "" {
+		return nil
 	}
 	data, err := json.MarshalIndent(diskPayload, "", "  ")
 	if err != nil {
 		return err
 	}
-	return securefile.WriteFileAtomic(s.path, append(data, '\n'))
+	return securefile.WriteFileAtomic(path, append(data, '\n'))
+}
+
+func (s *aiAssistPrefsStore) saveLocked() error {
+	if s.path == "" {
+		return nil
+	}
+	s.pruneSlotProfilesLocked()
+	diskPayload := buildAIAssistPrefsDiskPayload(
+		s.prefs,
+		s.customAPIKeys,
+		s.providerProfiles,
+		s.translateProviderProfiles,
+		s.machineProfiles,
+		s.slotProfiles,
+		s.envKeySuppressed,
+	)
+	return persistAIAssistPrefsDisk(s.path, diskPayload)
+}
+
+func (s *aiAssistPrefsStore) recordLoadErrStatLocked(path string) {
+	s.loadErrCheckedAt = time.Now()
+	if fi, err := os.Stat(path); err == nil && fi != nil {
+		s.loadErrStatOK = true
+		s.loadErrStatMod = fi.ModTime().UnixNano()
+		s.loadErrStatSize = fi.Size()
+	} else {
+		s.loadErrStatOK = false
+		s.loadErrStatMod = 0
+		s.loadErrStatSize = 0
+	}
+}
+
+func (s *aiAssistPrefsStore) canSkipLoadErrRetry(wantPath string, checkedAt time.Time, statOK bool, statMod, statSize int64) bool {
+	if time.Since(checkedAt) >= aiAssistPrefsLoadErrBackoff {
+		return false
+	}
+	fi, err := os.Stat(wantPath)
+	if err != nil || fi == nil {
+		return !statOK
+	}
+	return statOK && fi.ModTime().UnixNano() == statMod && fi.Size() == statSize
+}
+
+// ensureLoadedForRead ensures prefs are loaded for wantPath using an RLock fast path and
+// returns with s.mu.RLock() HELD (caller MUST call s.mu.RUnlock()).
+func (s *aiAssistPrefsStore) ensureLoadedForRead() {
+	wantPath := aiAssistPrefsFilePath()
+	s.mu.RLock()
+	if s.path == wantPath {
+		if s.loaded && s.loadErr == nil {
+			return
+		}
+		if s.loadErr != nil {
+			checkedAt, statOK, statMod, statSize := s.loadErrCheckedAt, s.loadErrStatOK, s.loadErrStatMod, s.loadErrStatSize
+			s.mu.RUnlock()
+			if s.canSkipLoadErrRetry(wantPath, checkedAt, statOK, statMod, statSize) {
+				s.mu.RLock()
+				if s.path == wantPath && s.loadErr != nil {
+					return
+				}
+				s.mu.RUnlock()
+			}
+			s.mu.Lock()
+			s.ensureLoadedLocked()
+			s.mu.Unlock()
+			s.mu.RLock()
+			return
+		}
+	}
+	s.mu.RUnlock()
+
+	s.mu.Lock()
+	s.ensureLoadedLocked()
+	s.mu.Unlock()
+	s.mu.RLock()
 }
 
 func (s *aiAssistPrefsStore) ensureLoadedLocked() {
@@ -681,6 +770,10 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 	}
 	s.loaded = false
 	s.loadErr = nil
+	s.loadErrCheckedAt = time.Time{}
+	s.loadErrStatOK = false
+	s.loadErrStatMod = 0
+	s.loadErrStatSize = 0
 	s.path = wantPath
 	s.engineSchemaVersion = CurrentAIAssistEngineSchemaVersion
 	s.prefs = defaultAIAssistPrefs()
@@ -704,6 +797,7 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 		}
 		slog.Warn("[AIAssist] Failed to read ai_assist_prefs.json; keeping defaults in memory and blocking writes until resolved", "path", wantPath, "err", err)
 		s.loadErr = fmt.Errorf("failed to read ai_assist_prefs.json: %w", err)
+		s.recordLoadErrStatLocked(wantPath)
 		return
 	}
 	if err := securefile.Restrict(wantPath); err != nil && !os.IsNotExist(err) {
@@ -725,6 +819,7 @@ func (s *aiAssistPrefsStore) ensureLoadedLocked() {
 	if err := json.Unmarshal(data, &disk); err != nil {
 		slog.Warn("[AIAssist] Failed to parse ai_assist_prefs.json; keeping defaults in memory and blocking writes until resolved", "path", wantPath, "err", err)
 		s.loadErr = fmt.Errorf("failed to parse ai_assist_prefs.json: %w", err)
+		s.recordLoadErrStatLocked(wantPath)
 		return
 	}
 	s.loaded = true
@@ -1386,9 +1481,8 @@ func applyAIAssistPrefsPatch(dst *AIAssistPrefs, keys map[string]string, profile
 }
 
 func (s *aiAssistPrefsStore) Get() AIAssistPrefs {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.ensureLoadedLocked()
+	s.ensureLoadedForRead()
+	defer s.mu.RUnlock()
 	return cloneAIAssistPrefs(s.prefs)
 }
 
@@ -1420,9 +1514,8 @@ func maskSlotSecret(slot, raw string) string {
 }
 
 func (s *aiAssistPrefsStore) GetWithSecret() (AIAssistPrefs, string, map[string]string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.ensureLoadedLocked()
+	s.ensureLoadedForRead()
+	defer s.mu.RUnlock()
 	activeKey := s.activePrimaryKeyLocked()
 	maskedSlots := make(map[string]string, len(s.customAPIKeys))
 	for slot, secret := range s.customAPIKeys {
@@ -1434,25 +1527,22 @@ func (s *aiAssistPrefsStore) GetWithSecret() (AIAssistPrefs, string, map[string]
 }
 
 func (s *aiAssistPrefsStore) GetProfiles() (providerProfiles, translateProviderProfiles, slotProfiles map[string]AIAssistEngineProfile) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.ensureLoadedLocked()
+	s.ensureLoadedForRead()
+	defer s.mu.RUnlock()
 	return cloneProfileMap(s.providerProfiles), cloneProfileMap(s.translateProviderProfiles), cloneProfileMap(s.slotProfiles)
 }
 
 func (s *aiAssistPrefsStore) GetMachineProfiles() map[string]AIAssistEngineProfile {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.ensureLoadedLocked()
+	s.ensureLoadedForRead()
+	defer s.mu.RUnlock()
 	return cloneProfileMap(s.machineProfiles)
 }
 
 // GetKeyForSlot returns the persisted API key ONLY if an exact (mode, origin) slot matches.
 // This guarantees no key can ever be reused across different providers or domains.
 func (s *aiAssistPrefsStore) GetKeyForSlot(mode, baseURL string) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.ensureLoadedLocked()
+	s.ensureLoadedForRead()
+	defer s.mu.RUnlock()
 	slot := normalizeAIAssistOriginKey(mode, baseURL)
 	if slot == "" {
 		return ""
@@ -1478,31 +1568,55 @@ func cloneRawProfileMap(src map[string]AIAssistEngineProfile) map[string]AIAssis
 
 // SetKeyForSlot stores or clears an API key bound strictly to (mode, origin) in the 0600 key store.
 func (s *aiAssistPrefsStore) SetKeyForSlot(mode, baseURL, apiKey string) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.ensureLoadedLocked()
 	if s.loadErr != nil {
-		return fmt.Errorf("refusing to overwrite ai_assist_prefs.json after load failure: %w", s.loadErr)
+		err := fmt.Errorf("refusing to overwrite ai_assist_prefs.json after load failure: %w", s.loadErr)
+		s.mu.Unlock()
+		return err
 	}
 	slot := normalizeAIAssistOriginKey(mode, baseURL)
 	if slot == "" {
+		s.mu.Unlock()
 		return nil
 	}
-	prevVal, hadPrev := s.customAPIKeys[slot]
+	nextKeys := cloneStringMap(s.customAPIKeys)
 	trimmed := strings.TrimSpace(apiKey)
 	if trimmed == "" {
-		delete(s.customAPIKeys, slot)
+		delete(nextKeys, slot)
 	} else if len(trimmed) <= 2048 {
-		s.customAPIKeys[slot] = trimmed
+		nextKeys[slot] = trimmed
 	}
-	if err := s.saveLocked(); err != nil {
-		if hadPrev {
-			s.customAPIKeys[slot] = prevVal
-		} else {
-			delete(s.customAPIKeys, slot)
-		}
+	tmp := aiAssistPrefsStore{
+		prefs:                     cloneAIAssistPrefs(s.prefs),
+		customAPIKeys:             nextKeys,
+		providerProfiles:          cloneRawProfileMap(s.providerProfiles),
+		translateProviderProfiles: cloneRawProfileMap(s.translateProviderProfiles),
+		machineProfiles:           cloneRawProfileMap(s.machineProfiles),
+		slotProfiles:              cloneRawProfileMap(s.slotProfiles),
+		envKeySuppressed:          s.envKeySuppressed,
+	}
+	tmp.pruneSlotProfilesLocked()
+	path := s.path
+	diskPayload := buildAIAssistPrefsDiskPayload(
+		tmp.prefs, tmp.customAPIKeys, tmp.providerProfiles,
+		tmp.translateProviderProfiles, tmp.machineProfiles, tmp.slotProfiles, tmp.envKeySuppressed,
+	)
+	s.mu.Unlock()
+
+	if err := persistAIAssistPrefsDisk(path, diskPayload); err != nil {
 		return err
 	}
+
+	s.mu.Lock()
+	if s.path == path {
+		s.customAPIKeys = tmp.customAPIKeys
+		s.slotProfiles = tmp.slotProfiles
+	}
+	s.mu.Unlock()
 	return nil
 }
 
@@ -1543,56 +1657,87 @@ func (s *aiAssistPrefsStore) UpdateGuarded(patch AIAssistPrefsPatch, rejectIfMac
 }
 
 func (s *aiAssistPrefsStore) UpdateGuardedLevel(patch AIAssistPrefsPatch, guard legacyMachineGuard) (AIAssistPrefs, error) {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.ensureLoadedLocked()
 	if s.loadErr != nil {
-		return cloneAIAssistPrefs(s.prefs), fmt.Errorf("refusing to overwrite ai_assist_prefs.json after load failure: %w", s.loadErr)
+		cur := cloneAIAssistPrefs(s.prefs)
+		err := fmt.Errorf("refusing to overwrite ai_assist_prefs.json after load failure: %w", s.loadErr)
+		s.mu.Unlock()
+		return cur, err
 	}
 	activeTr := normalizeTranslateEngineMode(s.prefs.TranslateEngineMode)
 	if guard.blocks(activeTr) {
-		return cloneAIAssistPrefs(s.prefs), errLegacyMachineConflict
+		cur := cloneAIAssistPrefs(s.prefs)
+		s.mu.Unlock()
+		return cur, errLegacyMachineConflict
 	}
-	prevPrefs := cloneAIAssistPrefs(s.prefs)
-	prevKeys := cloneStringMap(s.customAPIKeys)
-	prevProvider := cloneRawProfileMap(s.providerProfiles)
-	prevTranslateProvider := cloneRawProfileMap(s.translateProviderProfiles)
-	prevMachine := cloneRawProfileMap(s.machineProfiles)
-	prevSlot := cloneRawProfileMap(s.slotProfiles)
-	prevEnvSuppressed := s.envKeySuppressed
+	nextPrefs := cloneAIAssistPrefs(s.prefs)
+	nextKeys := cloneStringMap(s.customAPIKeys)
+	nextProvider := cloneRawProfileMap(s.providerProfiles)
+	nextTranslateProvider := cloneRawProfileMap(s.translateProviderProfiles)
+	nextMachine := cloneRawProfileMap(s.machineProfiles)
+	nextSlot := cloneRawProfileMap(s.slotProfiles)
+	nextEnvSuppressed := s.envKeySuppressed
+	path := s.path
+	s.mu.Unlock()
 
-	wasEnabled := s.prefs.TitleTranslateEnabled
-	wasAutoCompactActive := NormalizeAutoCompactMode(s.prefs.AutoCompactMode) != AutoCompactModeOff
-	applyAIAssistPrefsPatch(&s.prefs, s.customAPIKeys, &aiAssistProfileMaps{
-		provider:          s.providerProfiles,
-		translateProvider: s.translateProviderProfiles,
-		machine:           s.machineProfiles,
-		slot:              s.slotProfiles,
-	}, &s.envKeySuppressed, patch)
-	if s.prefs.TitleTranslateEnabled {
-		if !wasEnabled || strings.TrimSpace(s.prefs.TitleTranslateEnabledAt) == "" {
-			s.prefs.TitleTranslateEnabledAt = time.Now().UTC().Format(time.RFC3339Nano)
+	wasEnabled := nextPrefs.TitleTranslateEnabled
+	wasAutoCompactActive := NormalizeAutoCompactMode(nextPrefs.AutoCompactMode) != AutoCompactModeOff
+	applyAIAssistPrefsPatch(&nextPrefs, nextKeys, &aiAssistProfileMaps{
+		provider:          nextProvider,
+		translateProvider: nextTranslateProvider,
+		machine:           nextMachine,
+		slot:              nextSlot,
+	}, &nextEnvSuppressed, patch)
+	if nextPrefs.TitleTranslateEnabled {
+		if !wasEnabled || strings.TrimSpace(nextPrefs.TitleTranslateEnabledAt) == "" {
+			nextPrefs.TitleTranslateEnabledAt = time.Now().UTC().Format(time.RFC3339Nano)
 		}
 	} else {
-		s.prefs.TitleTranslateEnabledAt = ""
+		nextPrefs.TitleTranslateEnabledAt = ""
 	}
-	if NormalizeAutoCompactMode(s.prefs.AutoCompactMode) != AutoCompactModeOff {
-		if !wasAutoCompactActive || strings.TrimSpace(s.prefs.AutoCompactEnabledAt) == "" {
-			s.prefs.AutoCompactEnabledAt = time.Now().UTC().Format(time.RFC3339Nano)
+	if NormalizeAutoCompactMode(nextPrefs.AutoCompactMode) != AutoCompactModeOff {
+		if !wasAutoCompactActive || strings.TrimSpace(nextPrefs.AutoCompactEnabledAt) == "" {
+			nextPrefs.AutoCompactEnabledAt = time.Now().UTC().Format(time.RFC3339Nano)
 		}
 	} else {
-		s.prefs.AutoCompactMode = AutoCompactModeOff
-		s.prefs.AutoCompactEnabledAt = ""
+		nextPrefs.AutoCompactMode = AutoCompactModeOff
+		nextPrefs.AutoCompactEnabledAt = ""
 	}
-	if err := s.saveLocked(); err != nil {
-		s.prefs = prevPrefs
-		s.customAPIKeys = prevKeys
-		s.providerProfiles = prevProvider
-		s.translateProviderProfiles = prevTranslateProvider
-		s.machineProfiles = prevMachine
-		s.slotProfiles = prevSlot
-		s.envKeySuppressed = prevEnvSuppressed
-		return cloneAIAssistPrefs(s.prefs), err
+	tmp := aiAssistPrefsStore{
+		prefs:                     nextPrefs,
+		customAPIKeys:             nextKeys,
+		providerProfiles:          nextProvider,
+		translateProviderProfiles: nextTranslateProvider,
+		machineProfiles:           nextMachine,
+		slotProfiles:              nextSlot,
+		envKeySuppressed:          nextEnvSuppressed,
+	}
+	tmp.pruneSlotProfilesLocked()
+	diskPayload := buildAIAssistPrefsDiskPayload(
+		tmp.prefs, tmp.customAPIKeys, tmp.providerProfiles,
+		tmp.translateProviderProfiles, tmp.machineProfiles, tmp.slotProfiles, tmp.envKeySuppressed,
+	)
+
+	if err := persistAIAssistPrefsDisk(path, diskPayload); err != nil {
+		s.mu.RLock()
+		cur := cloneAIAssistPrefs(s.prefs)
+		s.mu.RUnlock()
+		return cur, err
+	}
+
+	s.mu.Lock()
+	if s.path == path {
+		s.prefs = tmp.prefs
+		s.customAPIKeys = tmp.customAPIKeys
+		s.providerProfiles = tmp.providerProfiles
+		s.translateProviderProfiles = tmp.translateProviderProfiles
+		s.machineProfiles = tmp.machineProfiles
+		s.slotProfiles = tmp.slotProfiles
+		s.envKeySuppressed = tmp.envKeySuppressed
 	}
 	if patch.TitleTranslateEnabled != nil || patch.TitleTranslateLang != nil || patch.TitleTranslateLangName != nil ||
 		patch.TranslationProtocol != nil ||
@@ -1600,7 +1745,9 @@ func (s *aiAssistPrefsStore) UpdateGuardedLevel(patch AIAssistPrefsPatch, guard 
 		(normalizeTranslateEngineMode(s.prefs.TranslateEngineMode) == "" && (patch.EngineMode != nil || patch.CustomBaseURL != nil || patch.CustomModel != nil || patch.CustomAPIKey != nil)) {
 		s.translateVersion.Add(1)
 	}
-	return cloneAIAssistPrefs(s.prefs), nil
+	out := cloneAIAssistPrefs(s.prefs)
+	s.mu.Unlock()
+	return out, nil
 }
 
 // AIAssistPrefs returns the current gateway AI Assist preferences snapshot.

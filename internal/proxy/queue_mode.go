@@ -73,7 +73,7 @@ const (
 )
 
 var (
-	queueCoordMu             sync.Mutex
+	queueCoordMu             sync.RWMutex
 	queuePersistMu           sync.Mutex
 	queueCoordLoaded         bool
 	queueCoordDir            string
@@ -89,16 +89,17 @@ var (
 	managedQueuePersistSeq   uint64
 	managedQueuePersistedSeq uint64
 
-	desktopDeliveryMu               sync.RWMutex
-	desktopDeliveryCachedPath       string
-	desktopDeliveryCachedModTime    time.Time
-	desktopDeliveryCachedSize       int64
-	desktopDeliveryCachedCheckedAt  time.Time
-	desktopDeliveryCachedStrategy   string
-	desktopDeliveryCachedExplicit   bool
-	desktopDeliveryCachedExists     bool
-	mendelSendImmediatelyKnown      bool
-	mendelSendImmediatelyByDefault  bool
+	desktopDeliveryMu                sync.RWMutex
+	desktopDeliveryCachedPath        string
+	desktopDeliveryCachedModTime     time.Time
+	desktopDeliveryCachedSize        int64
+	desktopDeliveryCachedCheckedAt   time.Time
+	desktopDeliveryCachedStrategy    string
+	desktopDeliveryCachedExplicit    bool
+	desktopOrchestratorExecutorModel string
+	desktopDeliveryCachedExists      bool
+	mendelSendImmediatelyKnown       bool
+	mendelSendImmediatelyByDefault   bool
 )
 
 func setMendelSendImmediatelyByDefault(enabled bool) {
@@ -125,6 +126,7 @@ func resetDesktopDeliveryStrategyStateForTest() {
 	desktopDeliveryCachedCheckedAt = time.Time{}
 	desktopDeliveryCachedStrategy = ""
 	desktopDeliveryCachedExplicit = false
+	desktopOrchestratorExecutorModel = ""
 	desktopDeliveryCachedExists = false
 	mendelSendImmediatelyKnown = false
 	mendelSendImmediatelyByDefault = false
@@ -137,6 +139,7 @@ func invalidateDesktopDeliveryStrategyCache() {
 	desktopDeliveryCachedModTime = time.Time{}
 	desktopDeliveryCachedSize = 0
 	desktopDeliveryCachedCheckedAt = time.Time{}
+	desktopOrchestratorExecutorModel = ""
 	desktopDeliveryMu.Unlock()
 }
 
@@ -204,13 +207,14 @@ func upstreamEnumForDesktopDeliveryStrategy(strategy string) string {
 	return upstreamDeliveryStrategyWhenIdle
 }
 
-// readDesktopQueuedMessageDeliveryStrategyCached reads Antigravity Desktop's persisted
-// userSettings.queuedMessageDeliveryStrategy from ~/.gemini/config/config.json using a
-// stat-validated cache so desktop toggles propagate to mobile streams within one tick.
-func readDesktopQueuedMessageDeliveryStrategyCached() (strategy string, explicit bool) {
+// readDesktopUserSettingsCached reads Antigravity Desktop's persisted userSettings fields
+// (queuedMessageDeliveryStrategy and orchestratorExecutorModel) from ~/.gemini/config/config.json
+// using a shared stat-validated cache (with a 50ms racy-mtime guard for coarse-clock filesystems).
+// Empty/unreadable/malformed files are also cached against (modTime, size) to prevent per-tick disk storms.
+func readDesktopUserSettingsCached() (strategy string, explicit bool, executorModel string) {
 	cfgPath := resolveLocalGeminiConfigPath()
 	if cfgPath == "" {
-		return "", false
+		return "", false, ""
 	}
 	now := time.Now()
 	fi, statErr := os.Stat(cfgPath)
@@ -221,23 +225,26 @@ func readDesktopQueuedMessageDeliveryStrategyCached() (strategy string, explicit
 		modTime = fi.ModTime()
 		size = fi.Size()
 	}
+	racyFresh := exists && !modTime.IsZero() && now.Sub(modTime) < 50*time.Millisecond
 
-	desktopDeliveryMu.RLock()
-	if desktopDeliveryCachedPath == cfgPath && !desktopDeliveryCachedCheckedAt.IsZero() {
-		if !exists && !desktopDeliveryCachedExists {
-			s, ex := desktopDeliveryCachedStrategy, desktopDeliveryCachedExplicit
-			desktopDeliveryMu.RUnlock()
-			return s, ex
+	if !racyFresh {
+		desktopDeliveryMu.RLock()
+		if desktopDeliveryCachedPath == cfgPath && !desktopDeliveryCachedCheckedAt.IsZero() {
+			if !exists && !desktopDeliveryCachedExists {
+				s, ex, em := desktopDeliveryCachedStrategy, desktopDeliveryCachedExplicit, desktopOrchestratorExecutorModel
+				desktopDeliveryMu.RUnlock()
+				return s, ex, em
+			}
+			if exists && desktopDeliveryCachedExists &&
+				desktopDeliveryCachedModTime.Equal(modTime) &&
+				desktopDeliveryCachedSize == size {
+				s, ex, em := desktopDeliveryCachedStrategy, desktopDeliveryCachedExplicit, desktopOrchestratorExecutorModel
+				desktopDeliveryMu.RUnlock()
+				return s, ex, em
+			}
 		}
-		if exists && desktopDeliveryCachedExists &&
-			desktopDeliveryCachedModTime.Equal(modTime) &&
-			desktopDeliveryCachedSize == size {
-			s, ex := desktopDeliveryCachedStrategy, desktopDeliveryCachedExplicit
-			desktopDeliveryMu.RUnlock()
-			return s, ex
-		}
+		desktopDeliveryMu.RUnlock()
 	}
-	desktopDeliveryMu.RUnlock()
 
 	if !exists {
 		desktopDeliveryMu.Lock()
@@ -247,23 +254,26 @@ func readDesktopQueuedMessageDeliveryStrategyCached() (strategy string, explicit
 		desktopDeliveryCachedCheckedAt = now
 		desktopDeliveryCachedStrategy = ""
 		desktopDeliveryCachedExplicit = false
+		desktopOrchestratorExecutorModel = ""
 		desktopDeliveryCachedExists = false
 		desktopDeliveryMu.Unlock()
-		return "", false
+		return "", false, ""
 	}
 
 	raw, err := os.ReadFile(cfgPath)
-	if err != nil || len(raw) == 0 {
-		return "", false
-	}
-	var doc struct {
-		UserSettings map[string]interface{} `json:"userSettings"`
-	}
-	if json.Unmarshal(raw, &doc) != nil {
-		return "", false
-	}
-	if doc.UserSettings != nil {
-		strategy, explicit = normalizeDesktopDeliveryStrategyValue(doc.UserSettings["queuedMessageDeliveryStrategy"])
+	if err == nil && len(raw) > 0 {
+		var doc struct {
+			UserSettings map[string]interface{} `json:"userSettings"`
+		}
+		if json.Unmarshal(raw, &doc) == nil && doc.UserSettings != nil {
+			strategy, explicit = normalizeDesktopDeliveryStrategyValue(doc.UserSettings["queuedMessageDeliveryStrategy"])
+			if rawExec, ok := doc.UserSettings["orchestratorExecutorModel"].(string); ok {
+				val := strings.TrimSpace(rawExec)
+				if val != "" && !strings.EqualFold(val, "MODEL_UNSPECIFIED") {
+					executorModel = val
+				}
+			}
+		}
 	}
 
 	desktopDeliveryMu.Lock()
@@ -273,8 +283,17 @@ func readDesktopQueuedMessageDeliveryStrategyCached() (strategy string, explicit
 	desktopDeliveryCachedCheckedAt = now
 	desktopDeliveryCachedStrategy = strategy
 	desktopDeliveryCachedExplicit = explicit
+	desktopOrchestratorExecutorModel = executorModel
 	desktopDeliveryCachedExists = true
 	desktopDeliveryMu.Unlock()
+	return strategy, explicit, executorModel
+}
+
+// readDesktopQueuedMessageDeliveryStrategyCached reads Antigravity Desktop's persisted
+// userSettings.queuedMessageDeliveryStrategy from ~/.gemini/config/config.json using a
+// stat-validated cache so desktop toggles propagate to mobile streams within one tick.
+func readDesktopQueuedMessageDeliveryStrategyCached() (strategy string, explicit bool) {
+	strategy, explicit, _ = readDesktopUserSettingsCached()
 	return strategy, explicit
 }
 
@@ -369,9 +388,10 @@ func (p *Proxy) SetMessageDeliveryStrategy(ctx context.Context, rawStrategy stri
 }
 
 type pendingQueueFileWrite struct {
-	path string
-	raw  []byte
-	seq  uint64
+	path      string
+	modeSnap  *queueModeDiskSnapshot
+	queueSnap *managedQueueDiskSnapshot
+	seq       uint64
 }
 
 func normalizeQueueMode(raw string) (string, bool) {
@@ -393,37 +413,30 @@ func managedQueueFilePath() string {
 	return filepath.Join(config.GetDataDir(), "managed_queue.json")
 }
 
-func ensureQueueCoordLoadedLocked() {
-	dir := config.GetDataDir()
-	if queueCoordLoaded && queueCoordDir == dir {
-		return
-	}
-	queueCoordDir = dir
-	queueCoordLoaded = true
-	managedQueueEnabled = false
-	queueModesByCascade = make(map[string]string)
-	pausedByRevert = make(map[string]bool)
-	managedQueues = make(map[string][]managedQueueEntry)
+func loadQueueCoordFromDisk(dir string) (enabled bool, modes map[string]string, paused map[string]bool, queues map[string][]managedQueueEntry) {
+	modes = make(map[string]string)
+	paused = make(map[string]bool)
+	queues = make(map[string][]managedQueueEntry)
 
-	if raw, err := os.ReadFile(queueModeFilePath()); err == nil && len(raw) > 0 {
+	if raw, err := os.ReadFile(filepath.Join(dir, "queue_mode_state.json")); err == nil && len(raw) > 0 {
 		var snap queueModeDiskSnapshot
 		if json.Unmarshal(raw, &snap) == nil {
-			managedQueueEnabled = snap.Enabled
+			enabled = snap.Enabled
 			if snap.Modes != nil {
 				for cid, mode := range snap.Modes {
 					if norm, ok := normalizeQueueMode(mode); ok && strings.TrimSpace(cid) != "" {
-						queueModesByCascade[strings.TrimSpace(cid)] = norm
+						modes[strings.TrimSpace(cid)] = norm
 					}
 				}
 			}
-			for cid, paused := range snap.PausedByRevert {
-				if paused && strings.TrimSpace(cid) != "" {
-					pausedByRevert[strings.TrimSpace(cid)] = true
+			for cid, p := range snap.PausedByRevert {
+				if p && strings.TrimSpace(cid) != "" {
+					paused[strings.TrimSpace(cid)] = true
 				}
 			}
 		}
 	}
-	if raw, err := os.ReadFile(managedQueueFilePath()); err == nil && len(raw) > 0 {
+	if raw, err := os.ReadFile(filepath.Join(dir, "managed_queue.json")); err == nil && len(raw) > 0 {
 		var snap managedQueueDiskSnapshot
 		if json.Unmarshal(raw, &snap) == nil && snap.Queues != nil {
 			for cid, items := range snap.Queues {
@@ -433,11 +446,52 @@ func ensureQueueCoordLoadedLocked() {
 					for i := range items {
 						items[i].InFlight = false
 					}
-					managedQueues[cid] = items
+					queues[cid] = items
 				}
 			}
 		}
 	}
+	return enabled, modes, paused, queues
+}
+
+// ensureQueueCoordLoaded uses an RLock fast path and performs cold disk reads outside queueCoordMu.
+func ensureQueueCoordLoaded() {
+	dir := config.GetDataDir()
+	queueCoordMu.RLock()
+	if queueCoordLoaded && queueCoordDir == dir {
+		queueCoordMu.RUnlock()
+		return
+	}
+	queueCoordMu.RUnlock()
+
+	enabled, modes, paused, queues := loadQueueCoordFromDisk(dir)
+
+	queueCoordMu.Lock()
+	if queueCoordLoaded && queueCoordDir == dir {
+		queueCoordMu.Unlock()
+		return
+	}
+	queueCoordDir = dir
+	queueCoordLoaded = true
+	managedQueueEnabled = enabled
+	queueModesByCascade = modes
+	pausedByRevert = paused
+	managedQueues = queues
+	queueCoordMu.Unlock()
+}
+
+func ensureQueueCoordLoadedLocked() {
+	dir := config.GetDataDir()
+	if queueCoordLoaded && queueCoordDir == dir {
+		return
+	}
+	enabled, modes, paused, queues := loadQueueCoordFromDisk(dir)
+	queueCoordDir = dir
+	queueCoordLoaded = true
+	managedQueueEnabled = enabled
+	queueModesByCascade = modes
+	pausedByRevert = paused
+	managedQueues = queues
 }
 
 func prepareQueueModesPersistLocked() pendingQueueFileWrite {
@@ -473,21 +527,31 @@ func prepareQueueModesPersistLocked() pendingQueueFileWrite {
 		}
 	}
 	path := queueModeFilePath()
-	snap := queueModeDiskSnapshot{
-		Enabled:        managedQueueEnabled,
-		Modes:          queueModesByCascade,
-		PausedByRevert: pausedByRevert,
+	modesCopy := make(map[string]string, len(queueModesByCascade))
+	for k, v := range queueModesByCascade {
+		modesCopy[k] = v
 	}
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		return pendingQueueFileWrite{}
+	var pausedCopy map[string]bool
+	if len(pausedByRevert) > 0 {
+		pausedCopy = make(map[string]bool, len(pausedByRevert))
+		for k, v := range pausedByRevert {
+			pausedCopy[k] = v
+		}
 	}
 	queueModesPersistSeq++
-	return pendingQueueFileWrite{path: path, raw: raw, seq: queueModesPersistSeq}
+	return pendingQueueFileWrite{
+		path: path,
+		modeSnap: &queueModeDiskSnapshot{
+			Enabled:        managedQueueEnabled,
+			Modes:          modesCopy,
+			PausedByRevert: pausedCopy,
+		},
+		seq: queueModesPersistSeq,
+	}
 }
 
 func commitQueueModesPersist(w pendingQueueFileWrite) {
-	if w.path == "" || len(w.raw) == 0 {
+	if w.path == "" || w.modeSnap == nil {
 		return
 	}
 	queuePersistMu.Lock()
@@ -495,7 +559,11 @@ func commitQueueModesPersist(w pendingQueueFileWrite) {
 	if w.seq <= queueModesPersistedSeq {
 		return
 	}
-	if err := writeFileAtomic(w.path, w.raw, 0o600); err == nil {
+	raw, err := json.Marshal(w.modeSnap)
+	if err != nil || len(raw) == 0 {
+		return
+	}
+	if err := writeFileAtomic(w.path, raw, 0o600); err == nil {
 		queueModesPersistedSeq = w.seq
 	}
 }
@@ -558,12 +626,17 @@ func (p *Proxy) ManagedQueueSignature(cascadeID string) string {
 	if cid == "" {
 		return ""
 	}
-	queueCoordMu.Lock()
-	ensureQueueCoordLoadedLocked()
+	ensureQueueCoordLoaded()
+	queueCoordMu.RLock()
+	sig := managedQueueSignatureLocked(cid)
+	queueCoordMu.RUnlock()
+	return sig
+}
+
+func managedQueueSignatureLocked(cid string) string {
 	entries := managedQueues[cid]
 	paused := pausedByRevert[cid]
 	if len(entries) == 0 && !paused {
-		queueCoordMu.Unlock()
 		return ""
 	}
 	var b strings.Builder
@@ -579,17 +652,35 @@ func (p *Proxy) ManagedQueueSignature(cascadeID string) string {
 			b.WriteString(":F")
 		}
 	}
-	queueCoordMu.Unlock()
 	return b.String()
+}
+
+// liveStreamQueueAuxSnapshot captures ManagedQueueSignature, ManagedQueueEnabled, and QueueMode
+// under a single RLock for stream hot-path signature computation.
+func (p *Proxy) liveStreamQueueAuxSnapshot(cascadeID string) (mqSig string, managedOn bool, qMode string) {
+	cid := strings.TrimSpace(cascadeID)
+	ensureQueueCoordLoaded()
+	queueCoordMu.RLock()
+	managedOn = managedQueueEnabled
+	qMode = QueueModeMerge
+	if cid != "" {
+		mqSig = managedQueueSignatureLocked(cid)
+		if m, ok := queueModesByCascade[cid]; ok && m != "" {
+			qMode = m
+		}
+	}
+	queueCoordMu.RUnlock()
+	return mqSig, managedOn, qMode
 }
 
 // GetManagedQueueEnabled reports whether the global managed merge-queue feature is enabled.
 // Defaults to false so classic upstream native queuing is preserved unless explicitly opted in.
 func (p *Proxy) GetManagedQueueEnabled() bool {
-	queueCoordMu.Lock()
-	defer queueCoordMu.Unlock()
-	ensureQueueCoordLoadedLocked()
-	return managedQueueEnabled
+	ensureQueueCoordLoaded()
+	queueCoordMu.RLock()
+	enabled := managedQueueEnabled
+	queueCoordMu.RUnlock()
+	return enabled
 }
 
 // SetManagedQueueEnabled toggles the global managed merge-queue feature and persists it.
@@ -649,17 +740,24 @@ func ClearManagedQueueStateForCascade(cascadeID string) {
 
 func prepareManagedQueuesPersistLocked() pendingQueueFileWrite {
 	path := managedQueueFilePath()
-	snap := managedQueueDiskSnapshot{Queues: managedQueues}
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		return pendingQueueFileWrite{}
+	queuesCopy := make(map[string][]managedQueueEntry, len(managedQueues))
+	for k, items := range managedQueues {
+		if len(items) > 0 {
+			cp := make([]managedQueueEntry, len(items))
+			copy(cp, items)
+			queuesCopy[k] = cp
+		}
 	}
 	managedQueuePersistSeq++
-	return pendingQueueFileWrite{path: path, raw: raw, seq: managedQueuePersistSeq}
+	return pendingQueueFileWrite{
+		path:      path,
+		queueSnap: &managedQueueDiskSnapshot{Queues: queuesCopy},
+		seq:       managedQueuePersistSeq,
+	}
 }
 
 func commitManagedQueuesPersist(w pendingQueueFileWrite) {
-	if w.path == "" || len(w.raw) == 0 {
+	if w.path == "" || w.queueSnap == nil {
 		return
 	}
 	queuePersistMu.Lock()
@@ -667,7 +765,11 @@ func commitManagedQueuesPersist(w pendingQueueFileWrite) {
 	if w.seq <= managedQueuePersistedSeq {
 		return
 	}
-	if err := writeFileAtomic(w.path, w.raw, 0o600); err == nil {
+	raw, err := json.Marshal(w.queueSnap)
+	if err != nil || len(raw) == 0 {
+		return
+	}
+	if err := writeFileAtomic(w.path, raw, 0o600); err == nil {
 		managedQueuePersistedSeq = w.seq
 	}
 }
@@ -699,15 +801,16 @@ func SweepManagedQueueMaps(now time.Time) int {
 // GetQueueMode returns the active queue dispatch mode ("merge" by default, or "sequential") for a cascade.
 func (p *Proxy) GetQueueMode(cascadeID string) string {
 	cid := strings.TrimSpace(cascadeID)
-	queueCoordMu.Lock()
-	defer queueCoordMu.Unlock()
-	ensureQueueCoordLoadedLocked()
+	ensureQueueCoordLoaded()
+	queueCoordMu.RLock()
+	mode := QueueModeMerge
 	if cid != "" {
 		if m, ok := queueModesByCascade[cid]; ok && m != "" {
-			return m
+			mode = m
 		}
 	}
-	return QueueModeMerge
+	queueCoordMu.RUnlock()
+	return mode
 }
 
 // SetQueueMode persists the queue dispatch mode for a cascade and wakes active streams.
@@ -1117,9 +1220,14 @@ func (p *Proxy) GetManagedQueuedMessages(cascadeID string) []QueuedMessageItem {
 	if cid == "" {
 		return nil
 	}
-	queueCoordMu.Lock()
-	defer queueCoordMu.Unlock()
-	ensureQueueCoordLoadedLocked()
+	ensureQueueCoordLoaded()
+	queueCoordMu.RLock()
+	out := collectManagedQueuedMessagesLocked(cid)
+	queueCoordMu.RUnlock()
+	return out
+}
+
+func collectManagedQueuedMessagesLocked(cid string) []QueuedMessageItem {
 	entries := managedQueues[cid]
 	if len(entries) == 0 {
 		return nil
@@ -1235,11 +1343,28 @@ func isRecentlyDispatchedLocked(cascadeID string, item QueuedMessageItem, now ti
 // and strips items that were already popped & dispatched so the queue card vanishes immediately once sending starts.
 func (p *Proxy) MergeWithManagedQueuedMessages(cascadeID string, upstream []QueuedMessageItem) []QueuedMessageItem {
 	cid := strings.TrimSpace(cascadeID)
-	managed := p.GetManagedQueuedMessages(cid)
+	ensureQueueCoordLoaded()
+
+	var managed []QueuedMessageItem
+	var filteredUpstream []QueuedMessageItem
+	if len(upstream) == 0 {
+		if cid != "" {
+			queueCoordMu.RLock()
+			managed = collectManagedQueuedMessagesLocked(cid)
+			queueCoordMu.RUnlock()
+		}
+		if len(managed) == 0 {
+			return []QueuedMessageItem{}
+		}
+		return managed
+	}
 
 	now := time.Now()
 	queueCoordMu.Lock()
-	filteredUpstream := make([]QueuedMessageItem, 0, len(upstream))
+	if cid != "" {
+		managed = collectManagedQueuedMessagesLocked(cid)
+	}
+	filteredUpstream = make([]QueuedMessageItem, 0, len(upstream))
 	for _, u := range upstream {
 		if cid != "" && isRecentlyDispatchedLocked(cid, u, now) {
 			continue
