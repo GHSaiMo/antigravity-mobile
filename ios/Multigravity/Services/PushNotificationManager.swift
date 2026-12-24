@@ -772,6 +772,81 @@ public final class PushNotificationManager: NSObject {
         }
     }
 
+    private func hasSyncedLiveActivityToken(_ token: String, profileId: String, cascadeId: String) -> Bool {
+        lastSyncedActivitySignatures["\(profileId):\(cascadeId)"]?.contains("|\(token)|") == true
+    }
+
+    private func uploadLiveActivityTokenWithBackgroundProtection(
+        context: GatewayRequestContext,
+        token: String,
+        cascadeId: String,
+        showGatewayLabel: Bool
+    ) async {
+        let app = UIApplication.shared
+        let bgState = OSAllocatedUnfairLock<(id: UIBackgroundTaskIdentifier, expired: Bool)>(initialState: (.invalid, false))
+        let endBgTaskOnce: @Sendable () -> Void = {
+            let id = bgState.withLock { state -> UIBackgroundTaskIdentifier in
+                let prev = state.id
+                state.id = .invalid
+                return prev
+            }
+            guard id != .invalid else { return }
+            if Thread.isMainThread {
+                MainActor.assumeIsolated {
+                    UIApplication.shared.endBackgroundTask(id)
+                }
+            } else {
+                Task { @MainActor in
+                    UIApplication.shared.endBackgroundTask(id)
+                }
+            }
+        }
+        let startedId = app.beginBackgroundTask(withName: "multigravity.liveActivityTokenUpload") {
+            bgState.withLock { $0.expired = true }
+            endBgTaskOnce()
+        }
+        let alreadyExpired = bgState.withLock { state -> Bool in
+            if state.expired {
+                return true
+            }
+            state.id = startedId
+            return false
+        }
+        if alreadyExpired && startedId != .invalid {
+            app.endBackgroundTask(startedId)
+        }
+        defer { endBgTaskOnce() }
+
+        let maxAttempts = 2
+        for attempt in 1...maxAttempts {
+            await uploadToken(
+                context: context,
+                tokenType: "live_activity_update",
+                token: token,
+                cascadeId: cascadeId,
+                showGatewayLabel: showGatewayLabel,
+                force: false
+            )
+            if hasSyncedLiveActivityToken(token, profileId: context.profileId, cascadeId: cascadeId) {
+                return
+            }
+            guard let delayNs = LiveActivityUploadPolicy.retryDelayNanoseconds(attempt: attempt, maxAttempts: maxAttempts) else {
+                return
+            }
+            guard !bgState.withLock({ $0.expired }),
+                  activeLiveActivityTokens[cascadeId]?.token == token else {
+                return
+            }
+            try? await Task.sleep(nanoseconds: delayNs)
+            guard !bgState.withLock({ $0.expired }),
+                  AppSettings.shared.isPaired,
+                  !AppSettings.shared.isDemoMode,
+                  activeLiveActivityTokens[cascadeId]?.token == token else {
+                return
+            }
+        }
+    }
+
     public func updateLiveActivityToken(cascadeId: String, tokenHex: String, gatewayId: String? = nil) {
         let cid = cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
         let tok = tokenHex.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -785,7 +860,12 @@ public final class PushNotificationManager: NSObject {
         guard let targetCtx else { return }
         let showLabel = GatewayProfileStore.shared.hasMultipleGateways
         Task {
-            await uploadToken(context: targetCtx, tokenType: "live_activity_update", token: tok, cascadeId: cid, showGatewayLabel: showLabel, force: false)
+            await uploadLiveActivityTokenWithBackgroundProtection(
+                context: targetCtx,
+                token: tok,
+                cascadeId: cid,
+                showGatewayLabel: showLabel
+            )
         }
     }
 
@@ -1033,11 +1113,35 @@ public final class PushNotificationManager: NSObject {
         guard let data = try? JSONSerialization.data(withJSONObject: body) else { return false }
         let isCell = !NetworkStatus.shared.isDirectWifi
         let allowVpnLan = NetworkStatus.shared.isVpnActive
-        for baseURL in context.candidateURLs(isCellular: isCell, allowVpnLan: allowVpnLan) {
+        let isBackground = UIApplication.shared.applicationState == .background
+        let activeKey = NetworkStatus.normalizedEndpointKey(context.activeURL?.absoluteString)
+        let rawCandidates = context.candidateURLs(isCellular: isCell, allowVpnLan: allowVpnLan).map { url in
+            let isLanOnly = NetworkTransport.isLanOnlyHost(url.host ?? "")
+            let isVerifiedLan = isLanOnly && NetworkStatus.shared.isVerifiedLanEndpoint(url.absoluteString)
+            let isActiveURL: Bool = {
+                guard let activeKey,
+                      let candidateKey = NetworkStatus.normalizedEndpointKey(url.absoluteString) else {
+                    return false
+                }
+                return candidateKey == activeKey
+            }()
+            return PushEndpointCandidate(
+                url: url,
+                isLanOnly: isLanOnly,
+                isVerifiedLan: isVerifiedLan,
+                isActiveURL: isActiveURL
+            )
+        }
+        let orderedCandidates = LiveActivityUploadPolicy.prioritizeCandidates(rawCandidates, isBackground: isBackground)
+        for candidate in orderedCandidates {
+            let baseURL = candidate.url
             let endpoint = baseURL.appendingPathComponent("api/v1/device/push-token")
             var request = URLRequest(url: endpoint)
             request.httpMethod = "POST"
-            request.timeoutInterval = NetworkTransport.isLanOnlyHost(baseURL.host ?? "") ? 2.5 : 10.0
+            request.timeoutInterval = LiveActivityUploadPolicy.requestTimeout(
+                isLanOnly: candidate.isLanOnly,
+                isBackground: isBackground
+            )
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             if let authTok = context.deviceToken, !authTok.isEmpty {
                 request.setValue("Bearer \(authTok)", forHTTPHeaderField: "Authorization")
