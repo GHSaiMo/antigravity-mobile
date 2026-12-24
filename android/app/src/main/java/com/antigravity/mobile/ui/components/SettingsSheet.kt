@@ -1211,7 +1211,7 @@ fun SettingsSheet(
                                         SettingsSubpage.AI_ASSIST_LOGS -> AIAssistLogsSubpageContent(
                                             isPaired = prefs.isPaired()
                                         )
-                                        SettingsSubpage.TIPS -> TipsAndGesturesSubpageContent()
+                                        SettingsSubpage.TIPS -> TipsAndGesturesSubpageContent(isDemo = prefs.isDemoMode)
                                         SettingsSubpage.HOST_UPDATES -> {
                                             val gwStore = com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull()
                                             val resolvedTargetId = hostUpdatesTargetProfileId ?: gwStore?.activeProfileId

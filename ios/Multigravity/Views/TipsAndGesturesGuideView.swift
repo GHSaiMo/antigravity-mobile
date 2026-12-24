@@ -1,7 +1,18 @@
 import SwiftUI
+import WebKit
+
+extension AppUILanguage {
+    var gestureGuideURL: URL {
+        // Match the website's localized filenames. Fragments stay on the device.
+        let slug = self == .zhHans ? "zh" : rawValue.lowercased()
+        let prefix = self == .en ? "" : slug + "-"
+        return URL(string: "https://multigravity.app/\(prefix)gestures.html#share&from=ios")!
+    }
+}
 
 public struct TipsAndGesturesGuideView: View {
-    @Environment(\.dismiss) private var dismiss
+    private enum PageState { case loading, ready, offline }
+    @State private var page = PageState.loading
     @Environment(\.colorScheme) private var colorScheme
     @State private var settings = AppSettings.shared
 
@@ -12,6 +23,26 @@ public struct TipsAndGesturesGuideView: View {
     }
 
     public var body: some View {
+        Group {
+            if page == .offline || settings.isDemoMode {
+                offlineGuide
+            } else {
+                GestureGuidePage(url: AppUILanguage.current.gestureGuideURL) { loaded in
+                    page = loaded ? .ready : .offline
+                }
+                .opacity(page == .loading ? 0 : 1)
+                .overlay { if page == .loading { ProgressView() } }
+                .task {
+                    try? await Task.sleep(for: .seconds(6))
+                    if !Task.isCancelled, page == .loading { page = .offline }
+                }
+            }
+        }
+        .navigationTitle(String(localized: "手势与使用技巧"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var offlineGuide: some View {
         List {
             // Header Hero Banner
             Section {
@@ -199,8 +230,59 @@ public struct TipsAndGesturesGuideView: View {
                 )
             }
         }
-        .navigationTitle(String(localized: "手势与使用技巧"))
-        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Read-only website in the existing settings destination, isolated from gateway cookies and credentials.
+private struct GestureGuidePage: UIViewRepresentable {
+    let url: URL
+    let onLoad: (Bool) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onLoad) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        view.navigationDelegate = context.coordinator
+        view.load(URLRequest(url: url, timeoutInterval: 6))
+        return view
+    }
+
+    func updateUIView(_ view: WKWebView, context: Context) {}
+
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        view.navigationDelegate = nil
+        view.stopLoading()
+    }
+
+    @MainActor final class Coordinator: NSObject, WKNavigationDelegate {
+        let onLoad: (Bool) -> Void
+        init(_ onLoad: @escaping (Bool) -> Void) { self.onLoad = onLoad }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+            guard action.targetFrame?.isMainFrame == true, let url = action.request.url,
+                  url.scheme == "https", url.host == "multigravity.app", url.port == nil,
+                  url.path.wholeMatch(of: #/\/(?:[a-z-]+-)?gestures\.html/#) != nil else { return .cancel }
+            return .allow
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            // Also reject a soft 404 or an incomplete guide during a site rollout.
+            webView.evaluateJavaScript("document.documentElement.dataset.gestures === 'ready'") { [weak self] result, _ in
+                self?.onLoad(result as? Bool == true)
+            }
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            if (error as NSError).code != NSURLErrorCancelled { onLoad(false) }
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            if (error as NSError).code != NSURLErrorCancelled { onLoad(false) }
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { onLoad(false) }
     }
 }
 

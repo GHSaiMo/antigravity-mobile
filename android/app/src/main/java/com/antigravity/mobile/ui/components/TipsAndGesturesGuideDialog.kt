@@ -1,5 +1,12 @@
 package com.antigravity.mobile.ui.components
 
+import android.annotation.SuppressLint
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -9,10 +16,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -22,12 +36,94 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.antigravity.mobile.BuildConfig
 import com.antigravity.mobile.ui.theme.AntigravityTheme
+import com.antigravity.mobile.ui.util.L10n
+import com.antigravity.mobile.ui.util.WebViewSafety
 import com.antigravity.mobile.ui.util.loc
+import kotlinx.coroutines.delay
+
+internal fun gestureGuideUrl(lang: L10n.AppLang): String {
+    val slug = L10n.assetCodeFor(lang)?.lowercase() ?: "zh"
+    val prefix = if (lang == L10n.AppLang.EN) "" else "$slug-"
+    return "https://multigravity.app/${prefix}gestures.html#share&from=android"
+}
+
+private enum class GuideState { LOADING, READY, OFFLINE }
+private val guidePath = Regex("/(?:[a-z-]+-)?gestures[.]html")
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun TipsAndGesturesSubpageContent(isDemo: Boolean) {
+    val url = gestureGuideUrl(L10n.currentLang)
+    var state by remember(url) { mutableStateOf(GuideState.LOADING) }
+    if (isDemo || state == GuideState.OFFLINE) {
+        OfflineGestureGuide()
+        return
+    }
+    LaunchedEffect(url) {
+        delay(6000)
+        if (state == GuideState.LOADING) state = GuideState.OFFLINE
+    }
+    Box(Modifier.fillMaxSize().navigationBarsPadding(), contentAlignment = Alignment.Center) {
+        key(url) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { context ->
+                    // No gateway headers, local files or JS bridge in the public guide.
+                    val view = WebViewSafety.createSafeWebView(context, "GestureGuide")
+                    if (view == null) {
+                        state = GuideState.OFFLINE
+                        return@AndroidView android.view.View(context)
+                    }
+                    view.settings.apply {
+                        allowFileAccess = false
+                        allowContentAccess = false
+                        javaScriptEnabled = true
+                    }
+                    view.webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                            val uri = request.url
+                            return !request.isForMainFrame || uri.scheme != "https" ||
+                                uri.host != "multigravity.app" || uri.port != -1 ||
+                                !guidePath.matches(uri.path.orEmpty())
+                        }
+
+                        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                            if (request.isForMainFrame) state = GuideState.OFFLINE
+                        }
+
+                        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                            if (request.isForMainFrame) state = GuideState.OFFLINE
+                        }
+
+                        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                            state = GuideState.OFFLINE
+                            return true
+                        }
+
+                        override fun onPageFinished(view: WebView, url: String) {
+                            view.evaluateJavascript("document.documentElement.dataset.gestures === 'ready'") { ready ->
+                                if (state != GuideState.OFFLINE) {
+                                    state = if (ready == "true") GuideState.READY else GuideState.OFFLINE
+                                }
+                            }
+                        }
+                    }
+                    view.loadUrl(url)
+                    view
+                },
+                onRelease = { if (it is WebView) WebViewSafety.releaseSafeWebView(it) },
+                update = { it.alpha = if (state == GuideState.READY) 1f else 0f }
+            )
+        }
+        if (state == GuideState.LOADING) CircularProgressIndicator()
+    }
+}
 
 @Composable
-fun TipsAndGesturesSubpageContent() {
+private fun OfflineGestureGuide() {
     val colors = AntigravityTheme.colors
     fun badgeColor(light: Color, dark: Color): Color = if (colors.isDark) dark else light
 
