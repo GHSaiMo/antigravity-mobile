@@ -2,8 +2,12 @@ package cockpit
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -418,5 +422,37 @@ func TestBugsCockpit_PoolUsageEvictionAdvancesCoverageStartMs(t *testing.T) {
 	if resp.CurrentAccount.GeminiWeekly.EstReliable {
 		t.Fatalf("expected EstReliable=false after early cycle events were evicted, got EstTotalTokens=%d",
 			resp.CurrentAccount.GeminiWeekly.EstTotalTokens)
+	}
+}
+
+type failingBodyRoundTripper struct {
+	err error
+}
+
+func (f failingBodyRoundTripper) RoundTrip(*http.Request) (*http.Response, error) {
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     make(http.Header),
+		Body:       io.NopCloser(errReader{err: f.err}),
+	}, nil
+}
+
+type errReader struct {
+	err error
+}
+
+func (e errReader) Read([]byte) (int, error) {
+	return 0, e.err
+}
+
+func TestBugsCockpit_LSCallReturnsBodyReadError(t *testing.T) {
+	wantErr := io.ErrUnexpectedEOF
+	client := &http.Client{Transport: failingBodyRoundTripper{err: wantErr}}
+
+	if _, err := lsCallJSONWithContext(context.Background(), client, "https://127.0.0.1:1", "csrf", "GetUserStatus", nil); !errors.Is(err, wantErr) {
+		t.Fatalf("lsCallJSONWithContext error = %v, want wrapped %v", err, wantErr)
+	}
+	if _, err := ClaimBankedQuotaReset(context.Background(), client, "https://127.0.0.1:1", "csrf", "reset-1", "req-1"); !errors.Is(err, wantErr) {
+		t.Fatalf("ClaimBankedQuotaReset error = %v, want wrapped %v", err, wantErr)
 	}
 }
