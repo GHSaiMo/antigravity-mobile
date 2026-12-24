@@ -5,10 +5,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
 
 	"antigravity-mobile/internal/securefile"
 )
+
+var envFileMu sync.Mutex
 
 // GetActiveEnvPath returns the active .env file path to update.
 // Priority:
@@ -49,6 +53,9 @@ func UpdateEnvVariables(updates map[string]string) (string, error) {
 		}
 	}
 
+	envFileMu.Lock()
+	defer envFileMu.Unlock()
+
 	targetPath := GetActiveEnvPath()
 	targetDir := filepath.Dir(targetPath)
 	if err := os.MkdirAll(targetDir, 0700); err != nil {
@@ -67,6 +74,19 @@ func UpdateEnvVariables(updates map[string]string) (string, error) {
 		raw := strings.ReplaceAll(string(existingContent), "\r\n", "\n")
 		raw = strings.TrimSuffix(raw, "\n")
 		lines = strings.Split(raw, "\n")
+	}
+
+	// Pre-scan active KEY=VALUE lines so commented examples (# KEY=...) are never
+	// uncommented into duplicate definitions when an active definition already exists.
+	activeKeys := make(map[string]bool)
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "#") && strings.Contains(trimmed, "=") {
+			parts := strings.SplitN(trimmed, "=", 2)
+			if k := strings.TrimSpace(parts[0]); k != "" {
+				activeKeys[k] = true
+			}
+		}
 	}
 
 	handled := make(map[string]bool)
@@ -92,10 +112,12 @@ func UpdateEnvVariables(updates map[string]string) (string, error) {
 			if strings.Contains(commentContent, "=") {
 				parts := strings.SplitN(commentContent, "=", 2)
 				k := strings.TrimSpace(parts[0])
-				if newVal, ok := updates[k]; ok && newVal != "" {
-					newLines = append(newLines, fmt.Sprintf("%s=%s", k, newVal))
-					handled[k] = true
-					continue
+				if !activeKeys[k] && !handled[k] {
+					if newVal, ok := updates[k]; ok && newVal != "" {
+						newLines = append(newLines, fmt.Sprintf("%s=%s", k, newVal))
+						handled[k] = true
+						continue
+					}
 				}
 			}
 		}
@@ -103,11 +125,16 @@ func UpdateEnvVariables(updates map[string]string) (string, error) {
 		newLines = append(newLines, line)
 	}
 
-	// Append any keys not yet handled
+	// Append any keys not yet handled in deterministic key order.
+	var appendKeys []string
 	for k, v := range updates {
 		if !handled[k] && v != "" {
-			newLines = append(newLines, fmt.Sprintf("%s=%s", k, v))
+			appendKeys = append(appendKeys, k)
 		}
+	}
+	sort.Strings(appendKeys)
+	for _, k := range appendKeys {
+		newLines = append(newLines, fmt.Sprintf("%s=%s", k, updates[k]))
 	}
 
 	output := strings.Join(newLines, "\n")
@@ -133,6 +160,9 @@ func UpdateEnvVariables(updates map[string]string) (string, error) {
 // ReadActiveEnvValues reads active KEY=VALUE definitions from GetActiveEnvPath()
 // without mutating disk or process environment. Returns an empty map when the file does not exist.
 func ReadActiveEnvValues() (string, map[string]string, error) {
+	envFileMu.Lock()
+	defer envFileMu.Unlock()
+
 	targetPath := GetActiveEnvPath()
 	values := make(map[string]string)
 
@@ -168,6 +198,9 @@ func ReadActiveEnvValues() (string, map[string]string, error) {
 // while preserving comments and unrelated keys. Returns the path and the keys that were removed.
 // If the file does not exist or none of the keys are present, disk is not modified.
 func RemoveEnvVariables(keys []string) (string, []string, error) {
+	envFileMu.Lock()
+	defer envFileMu.Unlock()
+
 	targetPath := GetActiveEnvPath()
 	if len(keys) == 0 {
 		return targetPath, nil, nil

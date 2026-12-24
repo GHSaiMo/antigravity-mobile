@@ -1,9 +1,11 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -245,5 +247,90 @@ func TestReadAndRemoveEnvVariables(t *testing.T) {
 	// Rejects malformed key
 	if _, _, err := RemoveEnvVariables([]string{"BAD=KEY"}); err == nil {
 		t.Fatalf("expected malformed key to be rejected")
+	}
+}
+
+func TestUpdateEnvVariables_NoDuplicateActiveFromCommentsAndSortedAppend(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmpDir)
+	t.Setenv("MULTIGRAVITY_ENV", "")
+
+	initial := strings.Join([]string{
+		"# COCKPIT_REPORT_PORT=9999",
+		"COCKPIT_REPORT_PORT=18081",
+		"# APNS_RELAY_URL=",
+		"# APNS_RELAY_URL=https://legacy.example.com",
+		"",
+	}, "\n")
+	envFile := filepath.Join(tmpDir, ".env")
+	if err := os.WriteFile(envFile, []byte(initial), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := UpdateEnvVariables(map[string]string{
+		"COCKPIT_REPORT_PORT": "19090",
+		"APNS_RELAY_URL":      "https://push.example.com",
+		"Z_APPEND_KEY":        "z",
+		"A_APPEND_KEY":        "a",
+		"M_APPEND_KEY":        "m",
+	}); err != nil {
+		t.Fatalf("UpdateEnvVariables failed: %v", err)
+	}
+
+	raw, err := os.ReadFile(envFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(raw)
+	want := strings.Join([]string{
+		"# COCKPIT_REPORT_PORT=9999",
+		"COCKPIT_REPORT_PORT=19090",
+		"APNS_RELAY_URL=https://push.example.com",
+		"# APNS_RELAY_URL=https://legacy.example.com",
+		"A_APPEND_KEY=a",
+		"M_APPEND_KEY=m",
+		"Z_APPEND_KEY=z",
+		"",
+	}, "\n")
+	if content != want {
+		t.Fatalf("unexpected .env content:\ngot:\n%s\nwant:\n%s", content, want)
+	}
+}
+
+func TestUpdateEnvVariables_ConcurrentNoLostUpdates(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmpDir)
+	t.Setenv("MULTIGRAVITY_ENV", "")
+
+	const workers = 12
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			key := fmt.Sprintf("CONCURRENT_ENV_KEY_%02d", idx)
+			val := fmt.Sprintf("val-%02d", idx)
+			if _, err := UpdateEnvVariables(map[string]string{key: val}); err != nil {
+				errs <- err
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent UpdateEnvVariables failed: %v", err)
+	}
+
+	_, vals, err := ReadActiveEnvValues()
+	if err != nil {
+		t.Fatalf("ReadActiveEnvValues failed: %v", err)
+	}
+	for i := 0; i < workers; i++ {
+		key := fmt.Sprintf("CONCURRENT_ENV_KEY_%02d", i)
+		want := fmt.Sprintf("val-%02d", i)
+		if vals[key] != want {
+			t.Fatalf("lost concurrent update for %s: got %q, want %q", key, vals[key], want)
+		}
 	}
 }
