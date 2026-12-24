@@ -1,5 +1,5 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v243";
+const CACHE_NAME = "antigravity-mobile-v244";
 const ASSETS = [
   "/index.html",
   "/style.css?v=141",
@@ -13,30 +13,30 @@ const ASSETS = [
   "/js/vendor/katex/fonts/KaTeX_AMS-Regular.woff2",
   "/js/vendor/katex/fonts/KaTeX_Size1-Regular.woff2",
   "/js/vendor/katex/fonts/KaTeX_Size2-Regular.woff2",
-  "/js/boot.js?v=33",
+  "/js/boot.js?v=34",
   "/js/embed_sandbox.html?v=3",
-  "/js/i18n.js?v=76",
+  "/js/i18n.js?v=77",
   "/js/shared/mgy_dialog.js?v=5",
   "/js/shared/text_interactions.js?v=4",
   "/js/shared/browser_alerts.js?v=8",
   "/js/shared/events_bus.js?v=1",
   "/js/shared/turn_outline.js?v=8",
   "/js/shared/revert_sheet.js?v=6",
-  "/js/shared/ai_assist_extras.js?v=9",
-  "/js/shared/share_card.js?v=11",
+  "/js/shared/ai_assist_extras.js?v=10",
+  "/js/shared/share_card.js?v=12",
   "/js/shared/composer_extras.js?v=5",
-  "/js/shared/power_ux.js?v=4",
+  "/js/shared/power_ux.js?v=5",
   "/js/shared/hub_devices.js?v=8",
   "/js/shared/ui_prefs_sync.js?v=14",
   "/js/shared/drafts_sync.js?v=8",
   "/js/e2ee.js?v=19",
-  "/js/error_diagnostics.js?v=15",
-  "/js/core.js?v=83",
-  "/js/nav.js?v=102",
-  "/js/wechat_archive.js?v=4",
-  "/js/chat.js?v=93",
-  "/js/actions.js?v=73",
-  "/js/media.js?v=64",
+  "/js/error_diagnostics.js?v=16",
+  "/js/core.js?v=84",
+  "/js/nav.js?v=103",
+  "/js/wechat_archive.js?v=5",
+  "/js/chat.js?v=94",
+  "/js/actions.js?v=74",
+  "/js/media.js?v=65",
   "/js/cockpit.js?v=69",
   "/js/scan.js?v=4",
   "/js/msgmenu.js?v=17",
@@ -44,15 +44,15 @@ const ASSETS = [
   "/js/workflows.js?v=8",
   "/js/changes.js?v=5",
   "/js/git.js?v=19",
-  "/js/models.js?v=11",
-  "/js/subagents.js?v=8",
+  "/js/models.js?v=12",
+  "/js/subagents.js?v=9",
   "/js/swarm.js?v=17",
   "/js/egg.js?v=2",
-  "/js/phase3.js?v=46",
+  "/js/phase3.js?v=47",
   "/js/v233.js?v=35",
-  "/js/phase4.js?v=16",
+  "/js/phase4.js?v=17",
   "/js/push_channels.js?v=8",
-  "/js/guest_share_host.js?v=4",
+  "/js/guest_share_host.js?v=5",
   "/js/init.js?v=111",
   "/favicon.ico?v=4",
   "/icons/favicon-32.png?v=4",
@@ -612,7 +612,11 @@ self.addEventListener("fetch", (event) => {
   }
 
   // On relay origins (https://r-*, persisted BYO-Relay forceE2EE, or active E2EE), never serve cached HTML for navigations so Desktop shell & 503 auto-heal always hit network.
-  if (url.pathname === "/desktop" || url.pathname.startsWith("/desktop/") || url.pathname === "/pwa" || url.pathname.startsWith("/pwa/")) {
+  if (
+    url.pathname === "/desktop" || url.pathname.startsWith("/desktop/") ||
+    url.pathname === "/pwa" || url.pathname.startsWith("/pwa/") ||
+    url.pathname === "/share" || url.pathname === "/share.html"
+  ) {
     return;
   }
   if ((isSwRelayOrigin(url) || Boolean(swCredsCache)) && (event.request.mode === "navigate" || url.pathname === "/" || url.pathname === "/index.html")) {
@@ -634,8 +638,17 @@ self.addEventListener("fetch", (event) => {
     url.pathname === "/readyz" ||
     url.pathname === "/onboarding" ||
     url.pathname === "/connect-websocket" ||
-    url.pathname === "/voice/ws" ||
+    url.pathname.startsWith("/voice/") ||
     url.pathname === "/main.js" ||
+    url.pathname === "/jetbox.css" ||
+    url.pathname === "/compiled_tailwind.css" ||
+    url.pathname === "/prism_bundle.js" ||
+    url.pathname === "/diff_worker.js" ||
+    url.pathname === "/audio_processor.js" ||
+    url.pathname === "/icon.png" ||
+    url.pathname === "/antigravityCascadeDone.mp3" ||
+    url.pathname === "/antigravityActionRequired.mp3" ||
+    url.pathname.startsWith("/workers/") ||
     url.pathname.startsWith("/i18n/") ||
     event.request.method !== "GET"
   ) {
