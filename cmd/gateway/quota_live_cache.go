@@ -234,15 +234,14 @@ func updateLiveQuotaCacheAfterClaim(p *proxy.Proxy, live *cockpit.AccountQuota) 
 	if p != nil {
 		port, token = p.ActiveUpstream()
 	}
-	epoch := cockpit.CurrentAccountEpoch()
-	now := time.Now()
-
-	// Bump the shared quota cache generation so any cached or in-flight pre-claim
-	// quotaPanelSnapshot / liveQuotaFlight cannot serve or write back stale limits.
-	cockpit.InvalidateQuotaCache()
-	newGen := cockpit.QuotaCacheGeneration()
-
 	liveQuotaCacheMu.Lock()
+	// Bump the shared quota cache generation under liveQuotaCacheMu so no concurrent
+	// fetchLiveQuotaDetailed can observe newGen before liveQuotaCached is seeded and
+	// launch a newGen upstream probe that overwrites the post-claim snapshot.
+	cockpit.InvalidateQuotaCache()
+	epoch := cockpit.CurrentAccountEpoch()
+	newGen := cockpit.QuotaCacheGeneration()
+	now := time.Now()
 	if !hasAnyStaleQuotaMetric(live) && hasDisplayableQuotaBuckets(live) {
 		if liveQuotaCached != nil &&
 			liveQuotaCached.key.epoch == epoch &&
@@ -284,7 +283,9 @@ func updateLiveQuotaCacheAfterClaim(p *proxy.Proxy, live *cockpit.AccountQuota) 
 	liveQuotaCacheMu.Unlock()
 
 	quotaPanelCacheMu.Lock()
-	quotaPanelCached = nil
+	if quotaPanelCached != nil && quotaPanelCached.key.gen < newGen {
+		quotaPanelCached = nil
+	}
 	quotaPanelCacheMu.Unlock()
 }
 
