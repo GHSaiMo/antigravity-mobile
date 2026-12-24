@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -664,4 +665,77 @@ func TestLiveActivityDispatcher_ReconcileLateUpdateToken(t *testing.T) {
 			t.Fatalf("expected exactly 1 coalesced end push for latest token tok2, got %+v", *requests)
 		}
 	})
+}
+
+func TestLiveActivityEndSessionPreservesRotatedTokenDuringInFlightEnd(t *testing.T) {
+	cases := []struct {
+		name       string
+		statusCode int
+		respBody   string
+		attempts   int
+	}{
+		{
+			name:       "end_success_preserves_rotated_token",
+			statusCode: http.StatusOK,
+			respBody:   `{"ok":true,"status":200}`,
+			attempts:   1,
+		},
+		{
+			name:       "end_4xx_preserves_rotated_token",
+			statusCode: http.StatusBadRequest,
+			respBody:   `{"ok":false,"status":400,"reason":"BadCollapseId"}`,
+			attempts:   1,
+		},
+		{
+			name:       "end_transient_exhausted_preserves_rotated_token",
+			statusCode: http.StatusInternalServerError,
+			respBody:   `{"ok":false,"status":500,"error":"relay down"}`,
+			attempts:   liveActivityEndMaxTransientRetries,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store, err := NewPushDeviceStore("")
+			if err != nil {
+				t.Fatalf("NewPushDeviceStore: %v", err)
+			}
+			oldTok := sampleHexToken("aa01")
+			newTok := sampleHexToken("bb02")
+			if err := store.UpsertLiveActivityToken("dev-rot-end", "ios", "casc-rot-end", oldTok, "production"); err != nil {
+				t.Fatalf("UpsertLiveActivityToken oldTok: %v", err)
+			}
+
+			var rotated atomic.Bool
+			var reqCount atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				// On the final attempt (when EndSession is about to clear the token), simulate
+				// a concurrent iOS client rotating/re-registering a brand-new Live Activity token.
+				n := int(reqCount.Add(1))
+				shouldRotate := tc.attempts == 1 || n >= tc.attempts*2-1
+				if shouldRotate && rotated.CompareAndSwap(false, true) {
+					_ = store.UpsertLiveActivityToken("dev-rot-end", "ios", "casc-rot-end", newTok, "production")
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.statusCode)
+				_, _ = w.Write([]byte(tc.respBody))
+			}))
+			defer srv.Close()
+
+			client := NewAPNsRelayClient(srv.URL, store)
+			disp := NewLiveActivityDispatcher(client, true)
+			curNow := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+			disp.nowFunc = func() time.Time { return curNow }
+
+			for i := 0; i < tc.attempts; i++ {
+				disp.EndSession(context.Background(), "casc-rot-end", "Rotate Test", "COMPLETED", 5)
+				curNow = curNow.Add(10 * time.Minute)
+			}
+
+			got, ok := store.GetLiveActivityToken("dev-rot-end", "casc-rot-end")
+			if !ok || got.Token != newTok {
+				t.Fatalf("expected newly rotated token %q to survive in-flight EndSession of old token, got ok=%v tok=%q", newTok, ok, got.Token)
+			}
+		})
+	}
 }

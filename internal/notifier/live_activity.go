@@ -1631,7 +1631,7 @@ func (d *LiveActivityDispatcher) sendEndWithDismissDelay(ctx context.Context, ca
 					"cascade_id", shortID(cascadeID),
 					"err", err,
 				)
-				d.client.Store().RemoveLiveActivityToken(target.DeviceID, cascadeID)
+				d.client.Store().RemoveLiveActivityTokenIfMatch(target.DeviceID, cascadeID, target.Token)
 				d.mu.Lock()
 				delete(d.endRetryAfter, endKey)
 				delete(d.endFailCount, endKey)
@@ -1656,7 +1656,7 @@ func (d *LiveActivityDispatcher) sendEndWithDismissDelay(ctx context.Context, ca
 					"attempts", fc,
 					"err", err,
 				)
-				d.client.Store().RemoveLiveActivityToken(target.DeviceID, cascadeID)
+				d.client.Store().RemoveLiveActivityTokenIfMatch(target.DeviceID, cascadeID, target.Token)
 				return
 			}
 			d.endFailCount[endKey] = fc
@@ -1674,7 +1674,7 @@ func (d *LiveActivityDispatcher) sendEndWithDismissDelay(ctx context.Context, ca
 				"err", err,
 			)
 		} else {
-			d.client.Store().RemoveLiveActivityToken(target.DeviceID, cascadeID)
+			d.client.Store().RemoveLiveActivityTokenIfMatch(target.DeviceID, cascadeID, target.Token)
 			d.mu.Lock()
 			delete(d.endRetryAfter, endKey)
 			delete(d.endFailCount, endKey)
