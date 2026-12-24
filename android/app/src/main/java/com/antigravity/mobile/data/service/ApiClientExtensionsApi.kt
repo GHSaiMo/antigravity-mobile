@@ -127,7 +127,9 @@ internal suspend fun ApiClient.sendSwarmFeedbackImpl(
             .build()
         client.newCall(request).await().use { response ->
             if (!response.isSuccessful) {
-                return@withContext Result.failure(RuntimeException("HTTP ${response.code}"))
+                val (mgyCode, _) = ErrorDiagnostics.extractResponseSummary(response)
+                val formatted = ErrorDiagnostics.formatHttpResponseError(response)
+                return@withContext Result.failure(HttpStatusException(response.code, formatted, mgyCode))
             }
             Result.success(Unit)
         }
@@ -158,7 +160,9 @@ internal suspend fun ApiClient.nudgeSwarmMemberImpl(
             .build()
         client.newCall(request).await().use { response ->
             if (!response.isSuccessful) {
-                return@withContext Result.failure(RuntimeException("HTTP ${response.code}"))
+                val (mgyCode, _) = ErrorDiagnostics.extractResponseSummary(response)
+                val formatted = ErrorDiagnostics.formatHttpResponseError(response)
+                return@withContext Result.failure(HttpStatusException(response.code, formatted, mgyCode))
             }
             Result.success(Unit)
         }
@@ -279,7 +283,9 @@ internal suspend fun ApiClient.revokePluginPermissionGrantImpl(
             .build()
         client.newCall(request).await().use { response ->
             if (!response.isSuccessful) {
-                return@withContext Result.failure(RuntimeException("HTTP ${response.code}"))
+                val (mgyCode, _) = ErrorDiagnostics.extractResponseSummary(response)
+                val formatted = ErrorDiagnostics.formatHttpResponseError(response)
+                return@withContext Result.failure(HttpStatusException(response.code, formatted, mgyCode))
             }
             Result.success(Unit)
         }
@@ -424,7 +430,9 @@ internal suspend fun ApiClient.manageAutomationImpl(
             .build()
         client.newCall(request).await().use { response ->
             if (!response.isSuccessful) {
-                return@withContext Result.failure(RuntimeException("HTTP ${response.code}"))
+                val (mgyCode, _) = ErrorDiagnostics.extractResponseSummary(response)
+                val formatted = ErrorDiagnostics.formatHttpResponseError(response)
+                return@withContext Result.failure(HttpStatusException(response.code, formatted, mgyCode))
             }
             Result.success(Unit)
         }

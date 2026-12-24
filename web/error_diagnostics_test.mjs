@@ -525,3 +525,51 @@ test("429 e2ee_decrypt_rate_limited returns dedicated E2EE protection guide (nev
     assert.equal(busyGuide.title, "中继通道并发已满");
   }
 });
+
+test("400 gateway local validation codes map to gateway_validation instead of upstream request_rejected", () => {
+  const ED = loadErrorDiagnostics();
+
+  const err = ED.buildHttpError(
+    { status: 400, statusText: "Bad Request", headers: new Map() },
+    { code: "invalid_sidecar_id", error: "无效的 sidecarId" },
+    "/gateway/automations/manage"
+  );
+  assert.equal(err.guide.category, "gateway_validation");
+  assert.equal(err.guide.title, "请求参数未通过网关校验");
+  assert.equal(err.guide.summary, "无效的 sidecarId");
+  assert.equal(err.guide.primaryAction, "dismiss");
+  assert.equal(err.guide.showsLinkDiagnostics, false);
+  assert.match(err.message, /请求参数未通过网关校验/);
+  assert.match(err.message, /无效的 sidecarId/);
+  assert.doesNotMatch(err.message, /Antigravity 拒绝/);
+
+  // Re-diagnosing bracketed or raw coded errors stays gateway_validation
+  for (const code of ["invalid_sidecar_id", "invalid_log_filename", "cron_malformed", "unsupported_action", "invalid_request"]) {
+    const g = ED.diagnose({ statusCode: 400, mgyError: code, rawMessage: `HTTP 400 [${code}]` });
+    assert.equal(g.category, "gateway_validation", `Expected gateway_validation for ${code}`);
+    assert.equal(g.title, "请求参数未通过网关校验");
+  }
+
+  // Legacy gateway 400 without structured code
+  const legacyGuide = ED.diagnose({ statusCode: 400, rawMessage: "invalid sidecarId" });
+  assert.equal(legacyGuide.category, "gateway_validation");
+
+  // Upstream 400 and invalid_request_error must still map to request_rejected
+  const upstreamGuide = ED.diagnose({
+    statusCode: 400,
+    mgyError: "upstream_invalid_argument",
+    rawMessage: "upstream error (HTTP 400): invalid sidecarId",
+  });
+  assert.equal(upstreamGuide.category, "request_rejected");
+  assert.equal(upstreamGuide.title, "当前请求被 Antigravity 拒绝");
+
+  const tokenBoundaryGuide = ED.diagnose({
+    statusCode: 400,
+    rawMessage: "upstream provider returned invalid_request_error: bad param",
+  });
+  assert.equal(tokenBoundaryGuide.category, "request_rejected");
+
+  const report = ED.formatReport(err.guide, []);
+  assert.match(report, /Category: gateway_validation/);
+  assert.match(report, /NOT upstream Antigravity/);
+});

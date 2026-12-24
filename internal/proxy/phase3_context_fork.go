@@ -124,16 +124,27 @@ func writeJSONStatus(w http.ResponseWriter, status int, payload interface{}) {
 }
 
 func writeRPCError(w http.ResponseWriter, status int, msg string) {
+	writeCodedRPCError(w, status, "", msg)
+}
+
+func writeCodedRPCError(w http.ResponseWriter, status int, code, msg string) {
 	if status < 400 {
 		status = http.StatusBadGateway
 	}
 	if lang := responseWriterUILang(w); lang != "" {
 		msg = LocalizeAPITextForLang(lang, msg)
 	}
-	writeJSONStatus(w, status, map[string]interface{}{
+	payload := map[string]interface{}{
 		"ok":    false,
 		"error": msg,
-	})
+	}
+	if code != "" {
+		payload["code"] = code
+		if strings.TrimSpace(w.Header().Get(HeaderMgyError)) == "" {
+			w.Header().Set(HeaderMgyError, code)
+		}
+	}
+	writeJSONStatus(w, status, payload)
 }
 
 func filePathToURI(p string) string {

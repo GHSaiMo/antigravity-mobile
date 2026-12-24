@@ -685,4 +685,68 @@ class ErrorDiagnosticsTest {
         val bareUpstream = ErrorDiagnostics.diagnose("RPC failed: INTERNAL_ERROR")
         assertEquals(ErrorCategory.GENERIC, bareUpstream.category)
     }
+
+    @Test
+    fun `400 gateway local validation codes map to GATEWAY_VALIDATION instead of upstream REQUEST_REJECTED`() {
+        val prevPref = L10n.getLanguagePreference()
+        try {
+            L10n.setLanguagePreference("zh")
+            val resp = fakeResponse(
+                400,
+                """{"code":"invalid_sidecar_id","error":"无效的 sidecarId"}""",
+                "invalid_sidecar_id"
+            )
+            val formatted = ErrorDiagnostics.formatHttpResponseError(resp)
+            assertTrue("Expected gateway validation title, got: $formatted", formatted.contains("请求参数未通过网关校验"))
+            assertTrue("Expected gateway detail, got: $formatted", formatted.contains("无效的 sidecarId"))
+            assertFalse("Must not blame Antigravity upstream: $formatted", formatted.contains("Antigravity 拒绝"))
+
+            val guide = ErrorDiagnostics.diagnose(formatted)
+            assertEquals(ErrorCategory.GATEWAY_VALIDATION, guide.category)
+            assertEquals(ErrorSeverity.WARNING, guide.severity)
+            assertEquals("请求参数未通过网关校验", guide.title)
+            assertEquals("无效的 sidecarId", guide.summary)
+            assertEquals(ErrorSuggestedAction.DISMISS, guide.primaryAction)
+            assertFalse(guide.showsLinkDiagnostics)
+
+            val report = ErrorDiagnostics.formatReport(guide, emptyList())
+            assertTrue(report.contains("Category: gateway_validation"))
+            assertTrue(report.contains("NOT upstream Antigravity"))
+
+            // Legacy gateway 400 without structured code
+            val legacyGuide = ErrorDiagnostics.diagnose(400, null, "invalid sidecarId")
+            assertEquals(ErrorCategory.GATEWAY_VALIDATION, legacyGuide.category)
+
+            // Other gateway validation codes
+            for (code in listOf("invalid_log_filename", "cron_malformed", "unsupported_action", "invalid_request")) {
+                val g = ErrorDiagnostics.diagnose(400, code, "HTTP 400 [$code]")
+                assertEquals("Expected GATEWAY_VALIDATION for $code", ErrorCategory.GATEWAY_VALIDATION, g.category)
+            }
+
+            // Actual upstream 400 and invalid_request_error must stay REQUEST_REJECTED
+            val upstreamGuide = ErrorDiagnostics.diagnose(
+                400,
+                "upstream_invalid_argument",
+                "upstream error (HTTP 400): invalid sidecarId"
+            )
+            assertEquals(ErrorCategory.REQUEST_REJECTED, upstreamGuide.category)
+            assertEquals("当前请求被 Antigravity 拒绝", upstreamGuide.title)
+
+            val tokenBoundaryGuide = ErrorDiagnostics.diagnose(
+                400,
+                null,
+                "upstream provider returned invalid_request_error: bad param"
+            )
+            assertEquals(ErrorCategory.REQUEST_REJECTED, tokenBoundaryGuide.category)
+
+            // Localized English rendering
+            L10n.setLanguagePreference("en")
+            val enGuide = ErrorDiagnostics.diagnose(400, "invalid_sidecar_id", "Invalid sidecarId")
+            assertEquals(ErrorCategory.GATEWAY_VALIDATION, enGuide.category)
+            assertEquals("Request parameters rejected by gateway", enGuide.title)
+            assertEquals("Invalid sidecarId", enGuide.summary)
+        } finally {
+            L10n.setLanguagePreference(prevPref)
+        }
+    }
 }

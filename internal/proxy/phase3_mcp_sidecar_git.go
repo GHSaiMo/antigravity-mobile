@@ -1756,16 +1756,16 @@ func (p *Proxy) HandleAutomationCreateDelete(w http.ResponseWriter, r *http.Requ
 			ReuseConversation *bool  `json:"reuseConversation"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 256*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.CatFor(uiLang, "proxy.gateway_self_update.invalid_request_body"))
+			writeCodedRPCError(w, http.StatusBadRequest, "invalid_request", i18n.CatFor(uiLang, "proxy.gateway_self_update.invalid_request_body"))
 			return
 		}
 		cronExpr := strings.TrimSpace(firstNonEmpty(req.Cron, req.Schedule))
 		if cronExpr == "" || strings.TrimSpace(req.Prompt) == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.CatFor(uiLang, "proxy.phase3_mcp_sidecar_git.cron_expression_and_prompt_are_requi"))
+			writeCodedRPCError(w, http.StatusBadRequest, "invalid_request", i18n.CatFor(uiLang, "proxy.phase3_mcp_sidecar_git.cron_expression_and_prompt_are_requi"))
 			return
 		}
 		if err := validateAutomationCronExpr(cronExpr); err != nil {
-			writeRPCError(w, http.StatusBadRequest, err.Error())
+			writeCodedRPCError(w, http.StatusBadRequest, "cron_malformed", err.Error())
 			return
 		}
 		sid := sanitizeFileSlug(firstNonEmpty(req.ID, req.Name))
@@ -1774,6 +1774,9 @@ func (p *Proxy) HandleAutomationCreateDelete(w http.ResponseWriter, r *http.Requ
 		}
 		if !strings.Contains(sid, "schedule") {
 			sid = "schedule-" + sid
+		}
+		if !isSafeSidecarID(sid) {
+			sid = fmt.Sprintf("schedule-%d", time.Now().Unix()%100000)
 		}
 		enabled := true
 		if req.Enabled != nil {
@@ -1853,16 +1856,16 @@ func (p *Proxy) HandleAutomationCreateDelete(w http.ResponseWriter, r *http.Requ
 			Name      string `json:"name"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
-			writeRPCError(w, http.StatusBadRequest, i18n.CatFor(uiLang, "proxy.gateway_self_update.invalid_request_body"))
+			writeCodedRPCError(w, http.StatusBadRequest, "invalid_request", i18n.CatFor(uiLang, "proxy.gateway_self_update.invalid_request_body"))
 			return
 		}
 		reqID := strings.TrimSpace(firstNonEmpty(req.SidecarID, req.Name))
 		if reqID == "" {
-			writeRPCError(w, http.StatusBadRequest, i18n.CatFor(uiLang, "proxy.phase3_mcp_sidecar_git.missing_sidecarid"))
+			writeCodedRPCError(w, http.StatusBadRequest, "sidecar_id_required", i18n.CatFor(uiLang, "proxy.phase3_mcp_sidecar_git.missing_sidecarid"))
 			return
 		}
 		if !isSafeSidecarID(reqID) {
-			writeRPCError(w, http.StatusBadRequest, i18n.CatFor(uiLang, "proxy.phase3_mcp_sidecar_git.invalid_sidecarid"))
+			writeCodedRPCError(w, http.StatusBadRequest, "invalid_sidecar_id", i18n.CatFor(uiLang, "proxy.phase3_mcp_sidecar_git.invalid_sidecarid"))
 			return
 		}
 
@@ -1879,7 +1882,10 @@ func (p *Proxy) HandleAutomationCreateDelete(w http.ResponseWriter, r *http.Requ
 			}
 		}
 		if !deletedUpstream {
-			_ = os.RemoveAll(filepath.Join(sidecarsDir, reqID))
+			targetDir := filepath.Join(sidecarsDir, reqID)
+			if err := ensureNoSymlinkBelowAnchor(sidecarsDir, targetDir); err == nil {
+				_ = os.RemoveAll(targetDir)
+			}
 			_ = removeLocalSidecarFromConfig(reqID)
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": true, "sidecarId": reqID})

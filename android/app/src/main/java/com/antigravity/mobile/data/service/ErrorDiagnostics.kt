@@ -18,6 +18,7 @@ enum class ErrorCategory(val code: String) {
     UPSTREAM_NOT_CONNECTED("upstream_not_connected"),
     TUNNEL_OFFLINE("tunnel_offline"),
     CONTEXT_OVERFLOW("context_overflow"),
+    GATEWAY_VALIDATION("gateway_validation"),
     REQUEST_REJECTED("request_rejected"),
     ATTACHMENT_INVALID("attachment_invalid"),
     PROTOCOL_MISMATCH("protocol_mismatch"),
@@ -396,6 +397,37 @@ object ErrorDiagnostics {
         "switch_failed"
     )
 
+    private val gatewayValidationErrorCodes = listOf(
+        "invalid_sidecar_id",
+        "sidecar_id_required",
+        "invalid_log_filename",
+        "invalid_json",
+        "invalid_request",
+        "missing_body",
+        "read_body_failed",
+        "unsupported_action",
+        "cron_empty",
+        "cron_malformed",
+        "prompt_empty",
+        "plugin_id_required",
+        "grant_empty",
+        "ids_empty",
+        "cascade_id_required",
+        "invalid_scope_key",
+        "invalid_coordinator_id",
+        "worker_name_required",
+        "invalid_worker_name",
+        "invalid_target_conv",
+        "feedback_empty",
+        "uri_or_cascade_required",
+        "invalid_attachment_id",
+        "invalid_artifact_path",
+        "invalid_voice_path",
+        "templates_required"
+    )
+
+    private val gatewayValidationErrorCodeSet = gatewayValidationErrorCodes.toSet()
+
     /**
      * Reads `X-Mgy-Error` header and peeks up to 2 KiB of the response body without consuming it.
      */
@@ -483,7 +515,8 @@ object ErrorDiagnostics {
             }
             guide.category != ErrorCategory.GENERIC -> {
                 val base = "${guide.title}（HTTP ${response.code}$codeTag）"
-                if (guide.category == ErrorCategory.ATTACHMENT_INVALID &&
+                if ((guide.category == ErrorCategory.ATTACHMENT_INVALID ||
+                        guide.category == ErrorCategory.GATEWAY_VALIDATION) &&
                     detail.isNotBlank() &&
                     !detail.startsWith("HTTP ", ignoreCase = true)
                 ) {
@@ -969,6 +1002,30 @@ object ErrorDiagnostics {
                 secondaryAction = ErrorSuggestedAction.OPEN_SETTINGS,
                 technicalDetail = techDetail,
                 showsLinkDiagnostics = true
+            )
+        }
+
+        // 6.5. Gateway local parameter validation errors (HTTP 400) — must classify BEFORE upstream REQUEST_REJECTED
+        if (code in gatewayValidationErrorCodeSet ||
+            code == "gateway_validation" ||
+            ((statusCode == 400 || statusCode == null) && isLegacyGatewayValidationMessage(lower, code))
+        ) {
+            val gwTitle = "请求参数未通过网关校验".loc
+            val detail = extractGatewayValidationDetail(cleanRaw, code, gwTitle)
+            return FriendlyErrorGuide(
+                category = ErrorCategory.GATEWAY_VALIDATION,
+                severity = ErrorSeverity.WARNING,
+                title = gwTitle,
+                summary = detail ?: "已连上电脑端 mgy 网关，但本次请求参数未通过网关本地校验（非 Antigravity 上游拒绝）。".loc,
+                checks = listOf(
+                    "该错误由电脑端 mgy 网关本地参数校验拦截，并非 Antigravity 服务端拒绝".loc,
+                    "请检查当前操作的参数、名称或表单内容是否合法，或在电脑端运行 mgy update 升级网关后重试".loc,
+                    "可展开下方技术详情查看网关返回的具体错误码与说明".loc
+                ),
+                primaryAction = ErrorSuggestedAction.DISMISS,
+                secondaryAction = ErrorSuggestedAction.RETRY,
+                technicalDetail = techDetail,
+                showsLinkDiagnostics = false
             )
         }
 
@@ -1917,6 +1974,10 @@ object ErrorDiagnostics {
             "Check `mgy service status`, `curl -s http://127.0.0.1:58900/healthz`, and `mgy lan status` to confirm local reachability and firewall rules for port 58900.",
             "Inspect `mgy service logs` for relay disconnects, proxy/VPN interference, or computer sleep interruptions."
         )
+        ErrorCategory.GATEWAY_VALIDATION -> listOf(
+            "This HTTP 400 was rejected by the local `mgy` gateway's parameter validation (NOT upstream Antigravity). Do NOT run `mgy clear` or re-pair.",
+            "Inspect the exact error code and message in Detail (and check `mgy version` / `mgy service logs`), then fix the rejected parameter or update the gateway via `mgy update` if the validation rule is outdated."
+        )
         ErrorCategory.CONTEXT_OVERFLOW, ErrorCategory.REQUEST_REJECTED,
         ErrorCategory.ATTACHMENT_INVALID, ErrorCategory.PAYLOAD_TOO_LARGE, ErrorCategory.NOT_FOUND -> listOf(
             "Check `mgy version` and `mgy service logs` to confirm whether this error came from upstream Antigravity or a local payload/size limit.",
@@ -1996,9 +2057,86 @@ object ErrorDiagnostics {
         return null
     }
 
+    private fun hasWordToken(lower: String, token: String): Boolean {
+        var idx = lower.indexOf(token)
+        while (idx != -1) {
+            val beforeOk = idx == 0 || !isIdentChar(lower[idx - 1])
+            val end = idx + token.length
+            val afterOk = end >= lower.length || !isIdentChar(lower[end])
+            if (beforeOk && afterOk) return true
+            idx = lower.indexOf(token, idx + 1)
+        }
+        return false
+    }
+
+    private fun isIdentChar(ch: Char): Boolean =
+        (ch in 'a'..'z') || (ch in '0'..'9') || ch == '_'
+
+    private fun isLegacyGatewayValidationMessage(lower: String, code: String): Boolean {
+        if (code.startsWith("upstream_") || code == "invalid_argument" || code == "failed_precondition" || lower.contains("upstream error")) {
+            return false
+        }
+        return lower.contains("invalid sidecarid") ||
+            lower.contains("无效的 sidecarid") ||
+            lower.contains("無效的 sidecarid") ||
+            lower.contains("sidecarid が無効") ||
+            lower.contains("sidecarid cannot be empty") ||
+            lower.contains("sidecarid 不能为空") ||
+            lower.contains("sidecarid 不能為空") ||
+            lower.contains("invalid log filename") ||
+            lower.contains("无效的日志文件名") ||
+            lower.contains("無效的日誌檔案名稱") ||
+            lower.contains("unsupported action:") ||
+            lower.contains("cron expression cannot be empty") ||
+            lower.contains("prompt cannot be empty")
+    }
+
+    private fun extractGatewayValidationDetail(cleanRaw: String, code: String, title: String): String? {
+        var s = cleanRaw.trim()
+        if (s.startsWith("[")) {
+            val closeIdx = s.indexOf(']')
+            if (closeIdx > 0) {
+                s = s.substring(closeIdx + 1).trim()
+            }
+        }
+        if (title.isNotEmpty() && s.startsWith(title)) {
+            val colonIdx = s.indexOf('：').takeIf { it > 0 } ?: s.indexOf(':')
+            if (colonIdx > 0) {
+                s = s.substring(colonIdx + 1).trim()
+            }
+        }
+        val braceIdx = s.indexOf('{')
+        if (braceIdx >= 0 && s.endsWith("}")) {
+            runCatching {
+                val obj = lenientJson.parseToJsonElement(s.substring(braceIdx)).jsonObject
+                val msg = obj["message"]?.jsonPrimitive?.contentOrNull?.trim()
+                val err = obj["error"]?.jsonPrimitive?.contentOrNull?.trim()
+                val extracted = msg?.takeIf { it.isNotEmpty() } ?: err?.takeIf { it.isNotEmpty() }
+                if (!extracted.isNullOrEmpty()) {
+                    s = extracted
+                }
+            }
+        }
+        if (s.isBlank() || s.startsWith("HTTP ", ignoreCase = true) || (code.isNotEmpty() && s.equals(code, ignoreCase = true))) {
+            return null
+        }
+        return s
+    }
+
     private fun extractKnownCode(text: String): String? {
-        val lower = text.lowercase(Locale.ROOT)
+        val trimmed = text.trim()
+        if (trimmed.startsWith("[")) {
+            val closeIdx = trimmed.indexOf(']')
+            if (closeIdx > 1) {
+                val tag = trimmed.substring(1, closeIdx).trim().lowercase(Locale.ROOT)
+                if (tag in gatewayValidationErrorCodeSet || tag == "gateway_validation") {
+                    return tag
+                }
+            }
+        }
+        val lower = trimmed.lowercase(Locale.ROOT)
         return knownErrorCodes.firstOrNull { lower.contains(it) }
+            ?: gatewayValidationErrorCodes.firstOrNull { hasWordToken(lower, it) }
     }
 
     private fun sanitizeSnippet(raw: String): String {

@@ -935,6 +935,9 @@ func writeCodedJSONError(w http.ResponseWriter, status int, code, msg string) {
 	payload := map[string]string{"error": msg}
 	if code != "" {
 		payload["code"] = code
+		if strings.TrimSpace(w.Header().Get(HeaderMgyError)) == "" {
+			w.Header().Set(HeaderMgyError, code)
+		}
 	}
 	body, _ := json.Marshal(payload)
 	w.Header().Set("Content-Type", "application/json")

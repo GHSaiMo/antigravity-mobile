@@ -494,18 +494,66 @@ func TestSwarmFix_AdminControlsCachePoisoningAndRemotePluginsEnforced(t *testing
 func TestSwarmFix_AutomationsHardening(t *testing.T) {
 	home := setupIsolatedProxyHome(t)
 
-	for _, bad := range []string{"", ".", "..", "a/b", `a\b`, "foo:bar", "bad\nid", strings.Repeat("a", 129)} {
+	for _, bad := range []string{
+		"", ".", "..", ".hidden", "trailing.", "a..b",
+		"a/b", `a\b`, "foo:bar", "bad\nid", "bad\x00id", "bad\rid",
+		" bad", "bad ", "schedule 保活", "schedule\u00a0保活", "schedule\u3000保活",
+		"schedule-\u202e保活", "schedule-\u200b保活", "schedule-\u2066保活",
+		"schedule／保活", "schedule＼保活", "schedule．保活",
+		"\u0301leading", string([]byte{0xff, 0xfe}),
+		"CON", "nul.json", "com1",
+		strings.Repeat("a", 129),
+		strings.Repeat("保", 86), // 258 UTF-8 bytes > 255
+	} {
 		if isSafeSidecarID(bad) {
 			t.Fatalf("isSafeSidecarID(%q) = true, want false", bad)
 		}
 	}
-	if !isSafeSidecarID("daily-digest_v1.2") {
-		t.Fatalf("expected valid sidecar ID to pass")
+	for _, good := range []string{
+		"daily-digest_v1.2",
+		"schedule-保活",
+		"每日简报",
+		"schedule-日報_v2",
+		"schedule-알림",
+		"cafe\u0301-job",
+		"タスク-カ\u3099",
+	} {
+		if !isSafeSidecarID(good) {
+			t.Fatalf("isSafeSidecarID(%q) = false, want true", good)
+		}
+	}
+
+	// Log filename validator must stay strictly ASCII-only and never inherit Unicode relaxation.
+	for _, goodLog := range []string{"sidecar.log", "sidecar.log.1", "stderr_2026-12-24.log"} {
+		if !isSafeLogFilename(goodLog) {
+			t.Fatalf("isSafeLogFilename(%q) = false, want true", goodLog)
+		}
+	}
+	for _, badLog := range []string{
+		"", ".", "..", ".env", "trailing.", "../sidecar.log", "a/b.log",
+		"保活.log", "sidecar\x00.log", "sidecar\n.log", "CON.log", strings.Repeat("a", 129),
+	} {
+		if isSafeLogFilename(badLog) {
+			t.Fatalf("isSafeLogFilename(%q) = true, want false", badLog)
+		}
 	}
 
 	var upstreamHits atomic.Int32
+	var lastManagedSID atomic.Value
+	var upstreamFail400 atomic.Bool
 	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
 		upstreamHits.Add(1)
+		var body map[string]interface{}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if sid, ok := body["sidecarId"].(string); ok {
+			lastManagedSID.Store(sid)
+		}
+		if upstreamFail400.Load() {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"code":"invalid_argument","message":"upstream rejected sidecar"}`))
+			return
+		}
 		w.WriteHeader(http.StatusOK)
 	})
 	for _, badAction := range []string{"SIDECAR_ACTION_DELETE", "destroy"} {
@@ -516,29 +564,99 @@ func TestSwarmFix_AutomationsHardening(t *testing.T) {
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("HandleManageAutomation(%q) status=%d, want 400", badAction, rec.Code)
 		}
+		if got := rec.Header().Get(HeaderMgyError); got != "unsupported_action" {
+			t.Fatalf("HandleManageAutomation(%q) X-Mgy-Error=%q, want unsupported_action", badAction, got)
+		}
 	}
 	if upstreamHits.Load() != 0 {
 		t.Fatalf("unknown automation actions reached upstream (%d hits)", upstreamHits.Load())
 	}
 
-	// Offline HandleUpdateAutomation must still work when ALLOWED_WORKSPACE_ROOTS is restricted
-	// (matching Windows openRegularNoFollowWithValidator containment against sidecars dir).
-	t.Setenv("ALLOWED_WORKSPACE_ROOTS", filepath.Join(t.TempDir(), "unrelated-workspace"))
-	legitDir := filepath.Join(home, ".gemini", "config", "sidecars", "legit-job")
-	if err := os.MkdirAll(legitDir, 0o700); err != nil {
-		t.Fatalf("mkdir legitDir: %v", err)
+	// Gateway-local invalid sidecarId returns 400 with structured code + X-Mgy-Error header.
+	reqBadSID := httptest.NewRequest(http.MethodPost, "/gateway/automations/manage",
+		strings.NewReader(`{"sidecarId":"../escape","action":"run_now"}`))
+	recBadSID := httptest.NewRecorder()
+	p.HandleManageAutomation(recBadSID, reqBadSID)
+	if recBadSID.Code != http.StatusBadRequest || recBadSID.Header().Get(HeaderMgyError) != "invalid_sidecar_id" {
+		t.Fatalf("invalid sidecarId got status=%d header=%q body=%s, want 400 invalid_sidecar_id",
+			recBadSID.Code, recBadSID.Header().Get(HeaderMgyError), recBadSID.Body.String())
 	}
-	legitPath := filepath.Join(legitDir, "sidecar.json")
-	if err := os.WriteFile(legitPath, []byte(`{"builtin":"schedule","args":["schedule","0 * * * *","--","hello"]}`), 0o600); err != nil {
-		t.Fatalf("write legit sidecar.json: %v", err)
+
+	// Chinese sidecarId (e.g. "schedule-保活") succeeds on HandleManageAutomation -> upstream.
+	reqCN := httptest.NewRequest(http.MethodPost, "/gateway/automations/manage",
+		strings.NewReader(`{"sidecarId":"schedule-保活","action":"run_now"}`))
+	recCN := httptest.NewRecorder()
+	p.HandleManageAutomation(recCN, reqCN)
+	if recCN.Code != http.StatusOK {
+		t.Fatalf("HandleManageAutomation Chinese sidecarId status=%d body=%s, want 200", recCN.Code, recCN.Body.String())
+	}
+	if got, _ := lastManagedSID.Load().(string); got != "schedule-保活" {
+		t.Fatalf("upstream received sidecarId=%q, want schedule-保活", got)
+	}
+
+	// Actual upstream 400 carries upstream_invalid_argument header to distinguish from gateway validation.
+	upstreamFail400.Store(true)
+	reqUp400 := httptest.NewRequest(http.MethodPost, "/gateway/automations/manage",
+		strings.NewReader(`{"sidecarId":"schedule-保活","action":"run_now"}`))
+	recUp400 := httptest.NewRecorder()
+	p.HandleManageAutomation(recUp400, reqUp400)
+	upstreamFail400.Store(false)
+	if recUp400.Code != http.StatusBadRequest || recUp400.Header().Get(HeaderMgyError) != ErrCodeUpstreamInvalidArg {
+		t.Fatalf("upstream 400 got status=%d header=%q body=%s, want 400 %s",
+			recUp400.Code, recUp400.Header().Get(HeaderMgyError), recUp400.Body.String(), ErrCodeUpstreamInvalidArg)
+	}
+
+	// Offline HandleUpdateAutomation must still work when ALLOWED_WORKSPACE_ROOTS is restricted
+	// (matching Windows openRegularNoFollowWithValidator containment against sidecars dir),
+	// for both ASCII and Chinese sidecar IDs.
+	t.Setenv("ALLOWED_WORKSPACE_ROOTS", filepath.Join(t.TempDir(), "unrelated-workspace"))
+	for _, sid := range []string{"legit-job", "schedule-保活"} {
+		legitDir := filepath.Join(home, ".gemini", "config", "sidecars", sid)
+		if err := os.MkdirAll(legitDir, 0o700); err != nil {
+			t.Fatalf("mkdir %s: %v", sid, err)
+		}
+		legitPath := filepath.Join(legitDir, "sidecar.json")
+		if err := os.WriteFile(legitPath, []byte(`{"builtin":"schedule","args":["schedule","0 * * * *","--","hello"]}`), 0o600); err != nil {
+			t.Fatalf("write %s sidecar.json: %v", sid, err)
+		}
 	}
 	pOffline := &Proxy{}
-	reqLegit := httptest.NewRequest(http.MethodPost, "/gateway/automations/update",
-		strings.NewReader(`{"sidecarId":"legit-job","cron":"30 * * * *","prompt":"updated"}`))
-	recLegit := httptest.NewRecorder()
-	pOffline.HandleUpdateAutomation(recLegit, reqLegit)
-	if recLegit.Code != http.StatusOK {
-		t.Fatalf("HandleUpdateAutomation legit offline job status=%d body=%s, want 200", recLegit.Code, recLegit.Body.String())
+	for _, sid := range []string{"legit-job", "schedule-保活"} {
+		reqLegit := httptest.NewRequest(http.MethodPost, "/gateway/automations/update",
+			strings.NewReader(fmt.Sprintf(`{"sidecarId":%q,"cron":"30 * * * *","prompt":"updated"}`, sid)))
+		recLegit := httptest.NewRecorder()
+		pOffline.HandleUpdateAutomation(recLegit, reqLegit)
+		if recLegit.Code != http.StatusOK {
+			t.Fatalf("HandleUpdateAutomation %q status=%d body=%s, want 200", sid, recLegit.Code, recLegit.Body.String())
+		}
+	}
+
+	// HandleGetAutomationLogs allows Chinese sidecarId with ASCII log file, rejects non-ASCII log file.
+	cnLogsDir := filepath.Join(home, ".gemini", "antigravity", "sidecar_data", "schedule-保活", "logs")
+	if err := os.MkdirAll(cnLogsDir, 0o700); err != nil {
+		t.Fatalf("mkdir cnLogsDir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(cnLogsDir, "sidecar.log"), []byte("ok-line\n"), 0o600); err != nil {
+		t.Fatalf("write sidecar.log: %v", err)
+	}
+	recLogOK := httptest.NewRecorder()
+	pOffline.HandleGetAutomationLogs(recLogOK, httptest.NewRequest(http.MethodGet,
+		"/gateway/automations/logs?sidecarId="+url.QueryEscape("schedule-保活")+"&file=sidecar.log", nil))
+	if recLogOK.Code != http.StatusOK || !strings.Contains(recLogOK.Body.String(), "ok-line") {
+		t.Fatalf("HandleGetAutomationLogs Chinese sidecarId status=%d body=%s", recLogOK.Code, recLogOK.Body.String())
+	}
+	recLogBadFile := httptest.NewRecorder()
+	pOffline.HandleGetAutomationLogs(recLogBadFile, httptest.NewRequest(http.MethodGet,
+		"/gateway/automations/logs?sidecarId="+url.QueryEscape("schedule-保活")+"&file="+url.QueryEscape("保活.log"), nil))
+	if recLogBadFile.Code != http.StatusBadRequest || recLogBadFile.Header().Get(HeaderMgyError) != "invalid_log_filename" {
+		t.Fatalf("HandleGetAutomationLogs non-ASCII filename status=%d header=%q, want 400 invalid_log_filename",
+			recLogBadFile.Code, recLogBadFile.Header().Get(HeaderMgyError))
+	}
+
+	// projects_sources inspectSidecarAutomationByID recognizes Chinese sidecarId on disk.
+	configDir := filepath.Join(home, ".gemini", "config")
+	if isAuto, stamp, _ := inspectSidecarAutomationByID(configDir, "schedule-保活"); !isAuto || stamp == nil || !stamp.exists {
+		t.Fatalf("inspectSidecarAutomationByID(schedule-保活) = (%v, %+v), want existing automation", isAuto, stamp)
 	}
 
 	// Symlinked sidecar.json must be rejected with 403 in HandleUpdateAutomation and skipped in readLocalSidecars.
@@ -567,6 +685,41 @@ func TestSwarmFix_AutomationsHardening(t *testing.T) {
 	}
 	if _, ok := localMap["legit-job"]; !ok {
 		t.Fatalf("readLocalSidecars missed legitimate sidecar.json")
+	}
+	if _, ok := localMap["schedule-保活"]; !ok {
+		t.Fatalf("readLocalSidecars missed Chinese sidecarId schedule-保活")
+	}
+
+	// Create/Delete automation with Chinese name & punctuation produces a safe sidecarId and deletes cleanly.
+	recCreateCN := httptest.NewRecorder()
+	pOffline.HandleAutomationCreateDelete(recCreateCN, httptest.NewRequest(http.MethodPost, "/gateway/automations/create",
+		strings.NewReader(`{"name":"保活（早）","cron":"0 8 * * *","prompt":"ping"}`)))
+	if recCreateCN.Code != http.StatusOK {
+		t.Fatalf("create Chinese automation status=%d body=%s, want 200", recCreateCN.Code, recCreateCN.Body.String())
+	}
+	var createdResp struct {
+		OK        bool   `json:"ok"`
+		SidecarID string `json:"sidecarId"`
+	}
+	_ = json.Unmarshal(recCreateCN.Body.Bytes(), &createdResp)
+	if !createdResp.OK || !isSafeSidecarID(createdResp.SidecarID) {
+		t.Fatalf("created Chinese automation returned unsafe sidecarId: %+v", createdResp)
+	}
+	if _, ok := readLocalSidecars()[createdResp.SidecarID]; !ok {
+		t.Fatalf("readLocalSidecars missed newly created Chinese sidecar %q", createdResp.SidecarID)
+	}
+	recDelBad := httptest.NewRecorder()
+	pOffline.HandleAutomationCreateDelete(recDelBad, httptest.NewRequest(http.MethodPost, "/gateway/automations/delete",
+		strings.NewReader(`{"sidecarId":"../escape"}`)))
+	if recDelBad.Code != http.StatusBadRequest || recDelBad.Header().Get(HeaderMgyError) != "invalid_sidecar_id" {
+		t.Fatalf("delete invalid sidecarId status=%d header=%q body=%s, want 400 invalid_sidecar_id",
+			recDelBad.Code, recDelBad.Header().Get(HeaderMgyError), recDelBad.Body.String())
+	}
+	recDelCN := httptest.NewRecorder()
+	pOffline.HandleAutomationCreateDelete(recDelCN, httptest.NewRequest(http.MethodPost, "/gateway/automations/delete",
+		strings.NewReader(fmt.Sprintf(`{"sidecarId":%q}`, createdResp.SidecarID))))
+	if recDelCN.Code != http.StatusOK {
+		t.Fatalf("delete Chinese sidecar %q status=%d body=%s, want 200", createdResp.SidecarID, recDelCN.Code, recDelCN.Body.String())
 	}
 }
 

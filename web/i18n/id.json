@@ -3569,7 +3569,12 @@
     "在内置浏览器直接接管登录": "Masuk lewat Browser Bawaan",
     "该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。推荐直接在内置浏览器接管完成登录，或登录后将回调链接粘贴回此处转发给电脑端。": "Login ini menggunakan callback lokal komputer (127.0.0.1 / localhost). Selesaikan login langsung di browser bawaan, atau tempel tautan callback di bawah untuk diteruskan ke komputer.",
     "该认证使用电脑本机回调地址 (127.0.0.1 / localhost)。请在手机系统浏览器完成登录后，将回调链接粘贴回此处转发给电脑端。": "Login ini menggunakan callback lokal komputer (127.0.0.1 / localhost). Selesaikan login di browser ponsel Anda, lalu tempel tautan callback di bawah untuk diteruskan ke komputer.",
-    "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）。": "Hanya memproksi port dev localhost yang diizinkan melalui terowongan E2EE."
+    "仅代理电脑端白名单 localhost 开发端口（经既有 E2EE 隧道加密）。": "Hanya memproksi port dev localhost yang diizinkan melalui terowongan E2EE.",
+    "请求参数未通过网关校验": "Parameter permintaan ditolak oleh gateway",
+    "已连上电脑端 mgy 网关，但本次请求参数未通过网关本地校验（非 Antigravity 上游拒绝）。": "Terhubung ke gateway mgy di komputer, tetapi parameter permintaan gagal dalam validasi lokal gateway (bukan ditolak oleh Antigravity).",
+    "该错误由电脑端 mgy 网关本地参数校验拦截，并非 Antigravity 服务端拒绝": "Kesalahan ini berasal dari validasi parameter lokal di gateway mgy, bukan penolakan dari server Antigravity",
+    "请检查当前操作的参数、名称或表单内容是否合法，或在电脑端运行 mgy update 升级网关后重试": "Periksa apakah parameter, nama, atau isi formulir sudah valid, atau jalankan mgy update di komputer lalu coba lagi",
+    "可展开下方技术详情查看网关返回的具体错误码与说明": "Buka Detail Teknis di bawah untuk melihat kode kesalahan dan pesan spesifik dari gateway"
   },
   "rules": [
     [

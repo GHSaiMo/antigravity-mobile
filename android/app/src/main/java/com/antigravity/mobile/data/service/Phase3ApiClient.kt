@@ -151,6 +151,7 @@ internal suspend fun ApiClient.p3Get(
             buildAuthorizedRequest("$base$path").get().build()
         }
         okHttpClient.newCall(req).awaitP3().use { resp ->
+            val mgyCode = if (!resp.isSuccessful) ErrorDiagnostics.extractResponseSummary(resp).first else null
             val body = resp.body?.string().orEmpty()
             if (resp.isSuccessful) Result.success(body)
             else {
@@ -159,7 +160,7 @@ internal suspend fun ApiClient.p3Get(
                 val err = if (ErrorDiagnostics.isTimeoutStatusCode(resp.code)) {
                     GatewayTimeoutException(statusCode = resp.code, message = msg)
                 } else {
-                    HttpStatusException(statusCode = resp.code, message = msg)
+                    HttpStatusException(statusCode = resp.code, message = msg, mgyErrorCode = mgyCode)
                 }
                 Result.failure(err)
             }
@@ -211,6 +212,7 @@ internal suspend fun ApiClient.p3PostJson(
         }
         val req = reqBuilder.build()
         clientWithTimeoutSeconds(effectiveTimeout).newCall(req).awaitP3().use { resp ->
+            val mgyCode = if (!resp.isSuccessful) ErrorDiagnostics.extractResponseSummary(resp).first else null
             val body = resp.body?.string().orEmpty()
             if (resp.isSuccessful) Result.success(body)
             else {
@@ -219,7 +221,7 @@ internal suspend fun ApiClient.p3PostJson(
                 val err = if (ErrorDiagnostics.isTimeoutStatusCode(resp.code)) {
                     GatewayTimeoutException(statusCode = resp.code, message = msg)
                 } else {
-                    HttpStatusException(statusCode = resp.code, message = msg)
+                    HttpStatusException(statusCode = resp.code, message = msg, mgyErrorCode = mgyCode)
                 }
                 Result.failure(err)
             }

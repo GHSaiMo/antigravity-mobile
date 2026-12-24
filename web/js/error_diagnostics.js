@@ -49,6 +49,35 @@
     "unknown_host"
   ];
 
+  const GATEWAY_VALIDATION_CODES = new Set([
+    "invalid_sidecar_id",
+    "sidecar_id_required",
+    "invalid_log_filename",
+    "invalid_json",
+    "invalid_request",
+    "missing_body",
+    "read_body_failed",
+    "unsupported_action",
+    "cron_empty",
+    "cron_malformed",
+    "prompt_empty",
+    "plugin_id_required",
+    "grant_empty",
+    "ids_empty",
+    "cascade_id_required",
+    "invalid_scope_key",
+    "invalid_coordinator_id",
+    "worker_name_required",
+    "invalid_worker_name",
+    "invalid_target_conv",
+    "feedback_empty",
+    "uri_or_cascade_required",
+    "invalid_attachment_id",
+    "invalid_artifact_path",
+    "invalid_voice_path",
+    "templates_required"
+  ]);
+
   const TIMEOUT_HTTP_STATUSES = new Set([502, 504, 522, 524]);
   const TIMEOUT_PHRASES = [
     // en
@@ -152,12 +181,86 @@
     return null;
   }
 
+  function hasWordToken(lower, token) {
+    let idx = lower.indexOf(token);
+    while (idx !== -1) {
+      const before = idx > 0 ? lower[idx - 1] : "";
+      const after = idx + token.length < lower.length ? lower[idx + token.length] : "";
+      const beforeOk = !before || !/[a-z0-9_]/.test(before);
+      const afterOk = !after || !/[a-z0-9_]/.test(after);
+      if (beforeOk && afterOk) return true;
+      idx = lower.indexOf(token, idx + 1);
+    }
+    return false;
+  }
+
   function extractKnownCode(text) {
-    const lower = String(text || "").toLowerCase();
+    const trimmed = String(text || "").trim();
+    if (trimmed.startsWith("[")) {
+      const closeIdx = trimmed.indexOf("]");
+      if (closeIdx > 1) {
+        const tag = trimmed.slice(1, closeIdx).trim().toLowerCase();
+        if (GATEWAY_VALIDATION_CODES.has(tag)) return tag;
+      }
+    }
+    const lower = trimmed.toLowerCase();
     for (const c of KNOWN_CODES) {
       if (lower.includes(c)) return c;
     }
+    for (const c of GATEWAY_VALIDATION_CODES) {
+      if (hasWordToken(lower, c)) return c;
+    }
     return "";
+  }
+
+  function isLegacyGatewayValidationMessage(lower, code) {
+    if (code.startsWith("upstream_") || code === "invalid_argument" || code === "failed_precondition" || lower.includes("upstream error")) {
+      return false;
+    }
+    return (
+      lower.includes("invalid sidecarid") ||
+      lower.includes("无效的 sidecarid") ||
+      lower.includes("無效的 sidecarid") ||
+      lower.includes("sidecarid が無効") ||
+      lower.includes("sidecarid cannot be empty") ||
+      lower.includes("sidecarid 不能为空") ||
+      lower.includes("sidecarid 不能為空") ||
+      lower.includes("invalid log filename") ||
+      lower.includes("无效的日志文件名") ||
+      lower.includes("無效的日誌檔案名稱") ||
+      lower.includes("unsupported action:") ||
+      lower.includes("cron expression cannot be empty") ||
+      lower.includes("prompt cannot be empty")
+    );
+  }
+
+  function extractGatewayValidationDetail(cleanRaw, code, title) {
+    let s = String(cleanRaw || "").trim();
+    if (!s) return "";
+    if (s.startsWith("[")) {
+      const closeIdx = s.indexOf("]");
+      if (closeIdx > 0) {
+        s = s.slice(closeIdx + 1).trim();
+      }
+    }
+    if (title && s.startsWith(title)) {
+      const colonIdx = s.search(/[：:]\s*/);
+      if (colonIdx > 0) {
+        s = s.slice(colonIdx + 1).trim();
+      }
+    }
+    const jsonStart = s.indexOf("{");
+    if (jsonStart >= 0 && s.endsWith("}")) {
+      try {
+        const obj = JSON.parse(s.slice(jsonStart));
+        const extracted = String(obj?.message || obj?.error || "").trim();
+        if (extracted) s = extracted;
+      } catch (_) {}
+    }
+    if (!s || /^http\s+\d+/i.test(s) || (code && s.toLowerCase() === code)) {
+      return "";
+    }
+    return s;
   }
 
   function buildTechnicalDetail(statusCode, code, action, raw) {
@@ -349,6 +452,28 @@
         primaryAction: "retry",
         technicalDetail: techDetail,
         showsLinkDiagnostics: true
+      };
+    }
+
+    if (
+      GATEWAY_VALIDATION_CODES.has(code) ||
+      ((sc === 400 || !sc) && isLegacyGatewayValidationMessage(lower, code))
+    ) {
+      const gwTitle = tr("请求参数未通过网关校验");
+      const detail = extractGatewayValidationDetail(cleanRaw, code, gwTitle);
+      return {
+        category: "gateway_validation",
+        severity: "warning",
+        title: gwTitle,
+        summary: detail || tr("已连上电脑端 mgy 网关，但本次请求参数未通过网关本地校验（非 Antigravity 上游拒绝）。"),
+        checks: [
+          tr("该错误由电脑端 mgy 网关本地参数校验拦截，并非 Antigravity 服务端拒绝"),
+          tr("请检查当前操作的参数、名称或表单内容是否合法，或在电脑端运行 mgy update 升级网关后重试"),
+          tr("可展开下方技术详情查看网关返回的具体错误码与说明")
+        ],
+        primaryAction: "dismiss",
+        technicalDetail: techDetail,
+        showsLinkDiagnostics: false
       };
     }
 
@@ -954,9 +1079,14 @@
       canLaunchUpstream: canLaunch,
       launchTarget
     });
+    const cleanDetail = guide.category === "gateway_validation"
+      ? extractGatewayValidationDetail(sanitizeSnippet(rawMsg), mgyError, guide.title)
+      : "";
     const display = guide.category === "generic"
       ? `${sanitizeSnippet(rawMsg)} (HTTP ${statusCode})`
-      : `${guide.title} (HTTP ${statusCode})`;
+      : (guide.category === "gateway_validation" && cleanDetail
+        ? `${guide.title}：${cleanDetail} (HTTP ${statusCode})`
+        : `${guide.title} (HTTP ${statusCode})`);
     const err = new Error(display);
     err.statusCode = statusCode;
     err.mgyError = mgyError;
@@ -1291,6 +1421,12 @@
       return [
         "Check `mgy service status`, `curl -s http://127.0.0.1:58900/healthz`, and `mgy lan status` to confirm local reachability and firewall rules for port 58900.",
         "Inspect `mgy service logs` for relay disconnects, proxy/VPN interference, or computer sleep interruptions."
+      ];
+    }
+    if (cat === "gateway_validation") {
+      return [
+        "This HTTP 400 was rejected by the local `mgy` gateway's parameter validation (NOT upstream Antigravity). Do NOT run `mgy clear` or re-pair.",
+        "Inspect the exact error code and message in Detail (and check `mgy version` / `mgy service logs`), then fix the rejected parameter or update the gateway via `mgy update` if the validation rule is outdated."
       ];
     }
     if (

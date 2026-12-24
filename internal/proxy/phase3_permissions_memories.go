@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"antigravity-mobile/internal/cockpit"
 	"antigravity-mobile/internal/config"
@@ -1870,6 +1871,7 @@ func sanitizeFileSlug(s string) string {
 		return ""
 	}
 	const maxSlugRunes = 96
+	const maxSlugBytes = 180
 	var b strings.Builder
 	written := 0
 	for _, r := range s {
@@ -1878,12 +1880,22 @@ func sanitizeFileSlug(s string) string {
 		}
 		switch {
 		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			if b.Len()+1 > maxSlugBytes {
+				break
+			}
 			b.WriteRune(r)
 			written++
 		case r == '-' || r == '_' || r == ' ':
+			if b.Len()+1 > maxSlugBytes {
+				break
+			}
 			b.WriteByte('-')
 			written++
-		case r > 127 && !unicode.IsControl(r) && !unicode.Is(unicode.Cf, r) && !unicode.IsSpace(r) && r != '\uFFFD':
+		case r > 127 && (unicode.IsLetter(r) || unicode.IsDigit(r) || (written > 0 && (unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r)))):
+			rLen := utf8.RuneLen(r)
+			if rLen <= 0 || b.Len()+rLen > maxSlugBytes {
+				break
+			}
 			b.WriteRune(r)
 			written++
 		}

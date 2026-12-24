@@ -482335,6 +482335,631 @@
           }
         }
       }
+    },
+    "请求参数未通过网关校验": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Request parameters rejected by gateway"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゲートウェイの引数検証に失敗しました"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "İstek parametreleri ağ geçidi doğrulamasından geçemedi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求参数未通过网关校验"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請求參數未通過閘道驗證"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tham số yêu cầu không vượt qua kiểm tra của gateway"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "게이트웨이 매개변수 검증 실패"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parâmetros da solicitação rejeitados pelo gateway"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Параметры запроса не прошли проверку шлюза"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parámetros de solicitud rechazados por el gateway"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anfrageparameter vom Gateway abgelehnt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paramètres de requête rejetés par le Gateway"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parameter permintaan ditolak oleh gateway"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "พารามิเตอร์คำขอไม่ผ่านการตรวจสอบของ Gateway"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parametri della richiesta rifiutati dal Gateway"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parametry żądania odrzucone przez Gateway"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم تجتز معاملات الطلب التحقق المحلي في Gateway"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Параметри запиту не пройшли перевірку шлюзу"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פרמטרי הבקשה לא עברו אימות ב-Gateway"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parameter permintaan tidak melepasi pengesahan gateway"
+          }
+        }
+      }
+    },
+    "已连上电脑端 mgy 网关，但本次请求参数未通过网关本地校验（非 Antigravity 上游拒绝）。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected to your mgy gateway, but the request parameters failed local gateway validation (not rejected by upstream Antigravity)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC の mgy ゲートウェイには接続済みですが、リクエスト引数がゲートウェイのローカル検証で拒否されました（Antigravity 上流の拒否ではありません）。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilgisayarınızdaki mgy ağ geçidine bağlanıldı ancak istek parametreleri yerel ağ geçidi doğrulamasından geçemedi (Antigravity tarafından reddedilmedi)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已连上电脑端 mgy 网关，但本次请求参数未通过网关本地校验（非 Antigravity 上游拒绝）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已連上電腦端 mgy 閘道，但本次請求參數未通過閘道本地驗證（非 Antigravity 上游拒絕）。"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã kết nối với gateway mgy trên máy tính, nhưng tham số yêu cầu không vượt qua kiểm tra cục bộ của gateway (không phải do Antigravity từ chối)."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴퓨터의 mgy 게이트웨이에 연결되었지만 요청 매개변수가 게이트웨이 로컬 검증을 통과하지 못했어요(Antigravity 업스트림 거부가 아님)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado ao gateway mgy do computador, mas os parâmetros da solicitação falharam na validação local do gateway (não foi rejeitado pelo Antigravity)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключение к шлюзу mgy есть, но параметры запроса не прошли локальную проверку шлюза (отказ не со стороны Antigravity)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado al gateway mgy del equipo, pero los parámetros de la solicitud no pasaron la validación local del gateway (no fue rechazado por Antigravity)."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit dem mgy-Gateway verbunden, aber die Anfrageparameter haben die lokale Gateway-Prüfung nicht bestanden (nicht von Antigravity abgelehnt)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecté au Gateway mgy, mais les paramètres de la requête ont échoué à la validation locale du Gateway (non rejeté par Antigravity)."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terhubung ke gateway mgy di komputer, tetapi parameter permintaan gagal dalam validasi lokal gateway (bukan ditolak oleh Antigravity)."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เชื่อมต่อ Gateway mgy บนคอมพิวเตอร์แล้ว แต่พารามิเตอร์คำขอไม่ผ่านการตรวจสอบภายในของ Gateway (ไม่ใช่การปฏิเสธจาก Antigravity)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connesso al Gateway mgy del computer, ma i parametri della richiesta non hanno superato la validazione locale del Gateway (non rifiutata da Antigravity)."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Połączono z Gateway mgy na komputerze, ale parametry żądania nie przeszły lokalnej walidacji Gateway (odrzucenie nie pochodzi z Antigravity)."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تم الاتصال بـ Gateway mgy على الكمبيوتر، لكن معاملات الطلب لم تجتز التحقق المحلي في Gateway (وليس رفضاً من Antigravity)."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Підключено до шлюзу mgy на комп'ютері, але параметри запиту не пройшли локальну перевірку шлюзу (це не відмова з боку Antigravity)."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "החיבור ל-Gateway mgy במחשב הצליח, אך פרמטרי הבקשה לא עברו אימות מקומי ב-Gateway (הבקשה לא נדחתה על ידי Antigravity)."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disambungkan ke gateway mgy pada komputer, tetapi parameter permintaan gagal pengesahan tempatan gateway (bukan ditolak oleh Antigravity)."
+          }
+        }
+      }
+    },
+    "该错误由电脑端 mgy 网关本地参数校验拦截，并非 Antigravity 服务端拒绝": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blocked by local parameter validation in your mgy gateway, not rejected by Antigravity"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このエラーは PC の mgy ゲートウェイ側の引数検証によるもので、Antigravity サーバーの拒否ではありません"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu hata Antigravity sunucusundan değil, bilgisayarınızdaki mgy ağ geçidinin yerel parametre doğrulamasından kaynaklanır"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该错误由电脑端 mgy 网关本地参数校验拦截，并非 Antigravity 服务端拒绝"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "該錯誤由電腦端 mgy 閘道本地參數驗證攔截，並非 Antigravity 服務端拒絕"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lỗi này do bộ kiểm tra tham số cục bộ của gateway mgy chặn lại, không phải do máy chủ Antigravity từ chối"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 오류는 Antigravity 서버 거부가 아니라 컴퓨터 mgy 게이트웨이의 로컬 매개변수 검증에서 차단된 것입니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este erro foi bloqueado pela validação local de parâmetros do gateway mgy, e não rejeitado pelo servidor Antigravity"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ошибка вызвана локальной проверкой параметров в шлюзе mgy, а не отказом сервера Antigravity"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este error se debe a la validación local de parámetros del gateway mgy, no a un rechazo del servidor Antigravity"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Fehler stammt von der lokalen Parameterprüfung des mgy-Gateways und nicht von einer Ablehnung durch Antigravity"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette erreur provient de la validation locale des paramètres du Gateway mgy, et non d'un refus du serveur Antigravity"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kesalahan ini berasal dari validasi parameter lokal di gateway mgy, bukan penolakan dari server Antigravity"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ข้อผิดพลาดนี้เกิดจากการตรวจสอบพารามิเตอร์ภายในของ Gateway mgy ไม่ใช่การปฏิเสธจากเซิร์ฟเวอร์ Antigravity"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo errore è dovuto alla validazione locale dei parametri del Gateway mgy e non a un rifiuto del server Antigravity"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ten błąd wynika z lokalnej walidacji parametrów w Gateway mgy, a nie z odrzucenia przez serwer Antigravity"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حدث هذا الخطأ بسبب التحقق المحلي من المعاملات في Gateway mgy، وليس رفضاً من خادم Antigravity"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Цю помилку спричинила локальна перевірка параметрів у шлюзі mgy, а не відмова сервера Antigravity"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שגיאה זו נגרמה מאימות פרמטרים מקומי ב-Gateway mgy, ולא מדחייה מצד שרת Antigravity"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ralat ini berpunca daripada pengesahan parameter tempatan pada gateway mgy, bukan penolakan daripada pelayan Antigravity"
+          }
+        }
+      }
+    },
+    "请检查当前操作的参数、名称或表单内容是否合法，或在电脑端运行 mgy update 升级网关后重试": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check that the parameters, name, or form fields are valid, or run mgy update on your computer and try again"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在の操作の引数・名前・入力内容が正しいか確認するか、PC で mgy update を実行してゲートウェイを更新後に再試行してください"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geçerli işlemin parametrelerini, adını veya form alanlarını kontrol edin ya da bilgisayarda mgy update çalıştırıp tekrar deneyin"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请检查当前操作的参数、名称或表单内容是否合法，或在电脑端运行 mgy update 升级网关后重试"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請檢查目前操作的參數、名稱或表單內容是否合法，或在電腦端執行 mgy update 升級閘道後重試"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kiểm tra xem tham số, tên hoặc nội dung biểu mẫu có hợp lệ không, hoặc chạy mgy update trên máy tính để cập nhật gateway rồi thử lại"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 작업의 매개변수, 이름 또는 입력 내용이 올바른지 확인하거나 컴퓨터에서 mgy update로 게이트웨이를 업데이트한 뒤 다시 시도하세요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifique se os parâmetros, o nome ou os campos do formulário são válidos, ou execute mgy update no computador e tente novamente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверьте корректность параметров, имени или полей формы, либо выполните mgy update на компьютере и повторите попытку"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprueba que los parámetros, el nombre o los campos sean válidos, o ejecuta mgy update en tu equipo y vuelve a intentarlo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfe, ob Parameter, Name oder Formularfelder gültig sind, oder führe mgy update auf dem Computer aus und versuche es erneut"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez que les paramètres, le nom ou les champs du formulaire sont valides, ou exécutez mgy update sur l'ordinateur puis réessayez"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Periksa apakah parameter, nama, atau isi formulir sudah valid, atau jalankan mgy update di komputer lalu coba lagi"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตรวจสอบว่าพารามิเตอร์ ชื่อ หรือข้อมูลในแบบฟอร์มถูกต้อง หรือรัน mgy update บนคอมพิวเตอร์เพื่ออัปเดต Gateway แล้วลองใหม่"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifica che i parametri, il nome o i campi del modulo siano validi, oppure esegui mgy update sul computer e riprova"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprawdź, czy parametry, nazwa lub pola formularza są prawidłowe, albo uruchom mgy update na komputerze i spróbuj ponownie"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تحقق من صحة المعاملات أو الاسم أو حقول النموذج، أو شغّل mgy update على الكمبيوتر لتحديث Gateway ثم أعد المحاولة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перевірте коректність параметрів, назви або полів форми, або виконайте mgy update на комп'ютері та повторіть спробу"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בדוק שהפרמטרים, השם או שדות הטופס תקינים, או הרץ mgy update במחשב כדי לעדכן את ה-Gateway ונסה שוב"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semak sama ada parameter, nama atau medan borang adalah sah, atau jalankan mgy update pada komputer dan cuba lagi"
+          }
+        }
+      }
+    },
+    "可展开下方技术详情查看网关返回的具体错误码与说明": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand Technical Details below to inspect the exact gateway error code and message"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下の「技術詳細」を展開すると、ゲートウェイが返した具体的なエラーコードと説明を確認できます"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ağ geçidinin döndürdüğü kesin hata kodunu ve mesajı görmek için aşağıdaki Teknik Ayrıntılar bölümünü açın"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可展开下方技术详情查看网关返回的具体错误码与说明"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可展開下方技術詳情查看閘道回傳的具體錯誤碼與說明"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở rộng Chi tiết kỹ thuật bên dưới để xem mã lỗi và thông báo cụ thể từ gateway"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "아래 기술 세부 정보를 펼쳐 게이트웨이가 반환한 정확한 오류 코드와 설명을 확인하세요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expanda os Detalhes Técnicos abaixo para ver o código de erro exato e a mensagem retornada pelo gateway"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разверните технические подробности ниже, чтобы увидеть точный код ошибки и сообщение шлюза"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Despliega los Detalles técnicos abajo para ver el código de error y el mensaje exacto del gateway"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Klappe unten die technischen Details auf, um den genauen Fehlercode und die Meldung des Gateways zu sehen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dépliez les détails techniques ci-dessous pour voir le code d'erreur et le message exacts du Gateway"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka Detail Teknis di bawah untuk melihat kode kesalahan dan pesan spesifik dari gateway"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ขยายรายละเอียดทางเทคนิคด้านล่างเพื่อดูรหัสข้อผิดพลาดและข้อความที่ Gateway ส่งกลับมา"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espandi i Dettagli tecnici qui sotto per vedere il codice di errore esatto e il messaggio restituito dal Gateway"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rozwiń Szczegóły techniczne poniżej, aby zobaczyć dokładny kod błędu i komunikat zwrócony przez Gateway"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "افتح التفاصيل التقنية أدناه لعرض رمز الخطأ والرسالة الدقيقة التي أعادها Gateway"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Розгорніть технічні деталі нижче, щоб переглянути точний код помилки та повідомлення шлюзу"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הרחב את הפרטים הטכניים למטה כדי לצפות בקוד השגיאה המדויק ובהודעה שהחזיר ה-Gateway"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kembangkan Butiran Teknikal di bawah untuk melihat kod ralat dan mesej tepat yang dikembalikan oleh gateway"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

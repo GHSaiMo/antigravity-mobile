@@ -37,10 +37,20 @@ extension APIClient {
             if http.statusCode == 401 {
                 postTokenRevokedIfCurrentEpoch(reqEpoch, url: request.url, data: data, response: http)
             }
-            let msg = (try? JSONDecoder().decode(GatewayErrorBody.self, from: data))?.error
-                ?? String(data: data, encoding: .utf8)
-                ?? "HTTP \(http.statusCode)"
-            throw APIError.serverError(statusCode: http.statusCode, message: "\(failurePrefix): \(msg)")
+            if let upstreamErr = APIError.upstreamUnavailableIfMatched(statusCode: http.statusCode, headers: http.allHeaderFields, data: data) {
+                throw upstreamErr
+            }
+            let parsed = ErrorDiagnostics.extractBodySummary(from: data, headers: http.allHeaderFields, statusCode: http.statusCode)
+            let baseDetail = parsed.detail.isEmpty ? "HTTP \(http.statusCode)" : parsed.detail
+            let combined: String
+            if let mgy = parsed.mgyError, !mgy.isEmpty, !baseDetail.lowercased().contains(mgy) {
+                combined = "[\(mgy)] \(baseDetail)"
+            } else if !failurePrefix.isEmpty && !baseDetail.hasPrefix(failurePrefix) {
+                combined = "\(failurePrefix): \(baseDetail)"
+            } else {
+                combined = baseDetail
+            }
+            throw APIError.serverError(statusCode: http.statusCode, message: combined)
         }
         do {
             return try JSONDecoder().decode(Resp.self, from: data)
@@ -494,7 +504,9 @@ extension APIClient {
         }
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? -1
-            throw APIError.serverError(statusCode: code, message: String(localized: "获取运行日志失败"))
+            let headers = (response as? HTTPURLResponse)?.allHeaderFields ?? [:]
+            let msg = Self.formattedServerErrorMessage(data: data, headers: headers, statusCode: code)
+            throw APIError.serverError(statusCode: code, message: msg.isEmpty ? String(localized: "获取运行日志失败") : msg)
         }
         do {
             return try JSONDecoder().decode(AutomationLogsResponse.self, from: data)
@@ -536,10 +548,20 @@ extension APIClient {
             if http.statusCode == 401 {
                 postTokenRevokedIfCurrentEpoch(reqEpoch, url: request.url, data: data, response: http)
             }
-            let msg = (try? JSONDecoder().decode(GatewayErrorBody.self, from: data))?.error
-                ?? String(data: data, encoding: .utf8)
-                ?? "HTTP \(http.statusCode)"
-            throw APIError.serverError(statusCode: http.statusCode, message: "\(failurePrefix): \(msg)")
+            if let upstreamErr = APIError.upstreamUnavailableIfMatched(statusCode: http.statusCode, headers: http.allHeaderFields, data: data) {
+                throw upstreamErr
+            }
+            let parsed = ErrorDiagnostics.extractBodySummary(from: data, headers: http.allHeaderFields, statusCode: http.statusCode)
+            let baseDetail = parsed.detail.isEmpty ? "HTTP \(http.statusCode)" : parsed.detail
+            let combined: String
+            if let mgy = parsed.mgyError, !mgy.isEmpty, !baseDetail.lowercased().contains(mgy) {
+                combined = "[\(mgy)] \(baseDetail)"
+            } else if !failurePrefix.isEmpty && !baseDetail.hasPrefix(failurePrefix) {
+                combined = "\(failurePrefix): \(baseDetail)"
+            } else {
+                combined = baseDetail
+            }
+            throw APIError.serverError(statusCode: http.statusCode, message: combined)
         }
         do {
             return try JSONDecoder().decode(Resp.self, from: data)

@@ -7,6 +7,7 @@ public nonisolated struct FriendlyErrorGuide: Identifiable, Sendable, Equatable 
         case upstreamNotConnected = "upstream_not_connected"
         case tunnelOffline = "tunnel_offline"
         case contextOverflow = "context_overflow"
+        case gatewayValidation = "gateway_validation"
         case requestRejected = "request_rejected"
         case attachmentInvalid = "attachment_invalid"
         case protocolMismatch = "protocol_mismatch"
@@ -210,6 +211,35 @@ public nonisolated enum ErrorDiagnostics {
         "unknown_host"
     ]
 
+    private static let gatewayValidationErrorCodes: Set<String> = [
+        "invalid_sidecar_id",
+        "sidecar_id_required",
+        "invalid_log_filename",
+        "invalid_json",
+        "invalid_request",
+        "missing_body",
+        "read_body_failed",
+        "unsupported_action",
+        "cron_empty",
+        "cron_malformed",
+        "prompt_empty",
+        "plugin_id_required",
+        "grant_empty",
+        "ids_empty",
+        "cascade_id_required",
+        "invalid_scope_key",
+        "invalid_coordinator_id",
+        "worker_name_required",
+        "invalid_worker_name",
+        "invalid_target_conv",
+        "feedback_empty",
+        "uri_or_cascade_required",
+        "invalid_attachment_id",
+        "invalid_artifact_path",
+        "invalid_voice_path",
+        "templates_required"
+    ]
+
     public static func isCockpitSwitchErrorCode(_ rawCode: String?) -> Bool {
         guard let rawCode else { return false }
         let normalized = rawCode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -335,6 +365,13 @@ public nonisolated enum ErrorDiagnostics {
         let result: String
         if guide.category == .policyBlocked || guide.category == .accountSwitchFailed {
             result = guide.summary.isEmpty ? "\(guide.title)（HTTP \(statusCode)）" : guide.summary
+        } else if guide.category == .gatewayValidation {
+            let detail = extractGatewayValidationDetail(from: cleanRaw, code: resolvedCode ?? "", title: guide.title)
+            if let detail, !detail.isEmpty {
+                result = "\(guide.title)（HTTP \(statusCode)）：\(detail)"
+            } else {
+                result = "\(guide.title)（HTTP \(statusCode)）"
+            }
         } else if guide.category == .generic {
             let clean = stripLeadingErrorCodeTag(cleanRaw)
             if clean.isEmpty || clean.lowercased() == "http \(statusCode)" {
@@ -345,7 +382,9 @@ public nonisolated enum ErrorDiagnostics {
         } else {
             result = "\(guide.title)（HTTP \(statusCode)）"
         }
-        let recordedCode = resolvedCode ?? (guide.category == .fileAccessRestricted ? "file_access_restricted" : nil)
+        let recordedCode = resolvedCode
+            ?? (guide.category == .fileAccessRestricted ? "file_access_restricted" : nil)
+            ?? (guide.category == .gatewayValidation ? "gateway_validation" : nil)
         recordStructuredContext(
             StructuredErrorContext(
                 statusCode: statusCode,
@@ -690,6 +729,29 @@ public nonisolated enum ErrorDiagnostics {
                 secondaryAction: .openSettings,
                 technicalDetail: techDetail,
                 showsLinkDiagnostics: true
+            )
+        }
+
+        // 6.5. Gateway local parameter validation errors (HTTP 400) — must classify BEFORE upstream requestRejected
+        if gatewayValidationErrorCodes.contains(code) ||
+            code == "gateway_validation" ||
+            ((statusCode == 400 || statusCode == nil) && isLegacyGatewayValidationMessage(lower, code: code)) {
+            let gwTitle = String(localized: "请求参数未通过网关校验")
+            let detail = extractGatewayValidationDetail(from: cleanRaw, code: code, title: gwTitle)
+            return FriendlyErrorGuide(
+                category: .gatewayValidation,
+                severity: .warning,
+                title: gwTitle,
+                summary: detail ?? String(localized: "已连上电脑端 mgy 网关，但本次请求参数未通过网关本地校验（非 Antigravity 上游拒绝）。"),
+                checks: [
+                    String(localized: "该错误由电脑端 mgy 网关本地参数校验拦截，并非 Antigravity 服务端拒绝"),
+                    String(localized: "请检查当前操作的参数、名称或表单内容是否合法，或在电脑端运行 mgy update 升级网关后重试"),
+                    String(localized: "可展开下方技术详情查看网关返回的具体错误码与说明")
+                ],
+                primaryAction: .dismiss,
+                secondaryAction: .retry,
+                technicalDetail: techDetail,
+                showsLinkDiagnostics: false
             )
         }
 
@@ -1457,6 +1519,68 @@ public nonisolated enum ErrorDiagnostics {
         return nil
     }
 
+    private static func hasWordToken(_ lower: String, token: String) -> Bool {
+        var searchStart = lower.startIndex
+        while let range = lower.range(of: token, range: searchStart..<lower.endIndex) {
+            let beforeOk: Bool
+            if range.lowerBound == lower.startIndex {
+                beforeOk = true
+            } else {
+                let ch = lower[lower.index(before: range.lowerBound)]
+                beforeOk = !(ch.isASCII && (ch.isLetter || ch.isNumber || ch == "_"))
+            }
+            let afterOk: Bool
+            if range.upperBound == lower.endIndex {
+                afterOk = true
+            } else {
+                let ch = lower[range.upperBound]
+                afterOk = !(ch.isASCII && (ch.isLetter || ch.isNumber || ch == "_"))
+            }
+            if beforeOk && afterOk {
+                return true
+            }
+            searchStart = lower.index(after: range.lowerBound)
+        }
+        return false
+    }
+
+    private static func isLegacyGatewayValidationMessage(_ lower: String, code: String) -> Bool {
+        if code.hasPrefix("upstream_") || code == "invalid_argument" || code == "failed_precondition" || lower.contains("upstream error") {
+            return false
+        }
+        return lower.contains("invalid sidecarid") ||
+            lower.contains("无效的 sidecarid") ||
+            lower.contains("無效的 sidecarid") ||
+            lower.contains("sidecarid が無効") ||
+            lower.contains("sidecarid cannot be empty") ||
+            lower.contains("sidecarid 不能为空") ||
+            lower.contains("sidecarid 不能為空") ||
+            lower.contains("invalid log filename") ||
+            lower.contains("无效的日志文件名") ||
+            lower.contains("無效的日誌檔案名稱") ||
+            lower.contains("unsupported action:") ||
+            lower.contains("cron expression cannot be empty") ||
+            lower.contains("prompt cannot be empty")
+    }
+
+    private static func extractGatewayValidationDetail(from cleanRaw: String, code: String, title: String) -> String? {
+        var s = stripLeadingErrorCodeTag(cleanRaw)
+        if !title.isEmpty && s.hasPrefix(title) {
+            if let colonRange = s.range(of: "：") ?? s.range(of: ":") {
+                s = String(s[colonRange.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        if let braceIdx = s.firstIndex(of: "{"), s.hasSuffix("}"),
+           let extracted = extractJSONErrorDetail(from: String(s[braceIdx...])) {
+            s = extracted
+        }
+        let lower = s.lowercased()
+        if s.isEmpty || lower.hasPrefix("http ") || (!code.isEmpty && lower == code.lowercased()) {
+            return nil
+        }
+        return s
+    }
+
     private static func extractKnownCode(from text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.hasPrefix("["), let closeIdx = trimmed.firstIndex(of: "]") {
@@ -1464,6 +1588,9 @@ public nonisolated enum ErrorDiagnostics {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .lowercased()
             if tag.hasPrefix("cockpit_switch:"), tag.count > "cockpit_switch:".count {
+                return tag
+            }
+            if gatewayValidationErrorCodes.contains(tag) || tag == "gateway_validation" {
                 return tag
             }
         }
@@ -1524,6 +1651,9 @@ public nonisolated enum ErrorDiagnostics {
             "unknown_host"
         ]
         for k in known where lower.contains(k) {
+            return k
+        }
+        for k in gatewayValidationErrorCodes.sorted() where hasWordToken(lower, token: k) {
             return k
         }
         return nil
@@ -1841,6 +1971,11 @@ public enum LinkDiagnosticRunner {
             return [
                 "Check `mgy service status`, `curl -s http://127.0.0.1:58900/healthz`, and `mgy lan status` to confirm local reachability and firewall rules for port 58900.",
                 "Inspect `mgy service logs` for relay disconnects, proxy/VPN interference, or computer sleep interruptions."
+            ]
+        case .gatewayValidation:
+            return [
+                "This HTTP 400 was rejected by the local `mgy` gateway's parameter validation (NOT upstream Antigravity). Do NOT run `mgy clear` or re-pair.",
+                "Inspect the exact error code and message in Detail (and check `mgy version` / `mgy service logs`), then fix the rejected parameter or update the gateway via `mgy update` if the validation rule is outdated."
             ]
         case .contextOverflow, .requestRejected, .attachmentInvalid, .payloadTooLarge, .notFound:
             return [

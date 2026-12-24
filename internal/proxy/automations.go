@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"antigravity-mobile/internal/i18n"
 )
@@ -309,13 +311,66 @@ func readLocalSidecarJSON(sidecarsAnchor, localPath string) ([]byte, error) {
 	})
 }
 
+func isWindowsReservedBaseName(name string) bool {
+	base := name
+	if dot := strings.IndexByte(base, '.'); dot >= 0 {
+		base = base[:dot]
+	}
+	switch strings.ToUpper(base) {
+	case "CON", "PRN", "AUX", "NUL",
+		"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
+		return true
+	}
+	return false
+}
+
+// isSafeSidecarID validates an automation/sidecar directory identifier.
+// Allows ASCII [a-zA-Z0-9._-] as well as valid Unicode letters, decimal digits,
+// and non-leading combining marks (e.g. CJK "schedule-保活" and macOS NFD filenames),
+// while strictly blocking path traversal, separators, control/format/Bidi/whitespace
+// characters, invalid UTF-8, oversized names (>128 runes or >255 UTF-8 bytes),
+// leading/trailing dots, and Windows reserved device names.
 func isSafeSidecarID(id string) bool {
-	s := strings.TrimSpace(id)
-	if s == "" || len(s) > 128 || s == "." || s == ".." || strings.Contains(s, "..") {
+	if id == "" || !utf8.ValidString(id) || len(id) > 255 || utf8.RuneCountInString(id) > 128 {
 		return false
 	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
+	if id == "." || id == ".." || strings.Contains(id, "..") || strings.HasPrefix(id, ".") || strings.HasSuffix(id, ".") {
+		return false
+	}
+	if isWindowsReservedBaseName(id) {
+		return false
+	}
+	for i, r := range id {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-' {
+			continue
+		}
+		if r < 128 {
+			return false
+		}
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			continue
+		}
+		if i > 0 && (unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r)) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// isSafeLogFilename validates a log filename within a sidecar logs directory.
+// Remains strictly ASCII [a-zA-Z0-9._-] (<=128 bytes) and rejects traversal,
+// leading/trailing dots, and Windows reserved device names.
+func isSafeLogFilename(name string) bool {
+	if name == "" || len(name) > 128 || name == "." || name == ".." || strings.Contains(name, "..") || strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".") {
+		return false
+	}
+	if isWindowsReservedBaseName(name) {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
 		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-') {
 			return false
 		}
@@ -733,6 +788,7 @@ func (p *Proxy) HandleManageAutomation(w http.ResponseWriter, r *http.Request) {
 
 		if resp.StatusCode != http.StatusOK {
 			respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+			annotateUpstreamErrorHeader(w.Header(), resp.StatusCode, respBody)
 			writeJSONError(w, fmt.Sprintf("upstream error (HTTP %d): %s", resp.StatusCode, string(respBody)), resp.StatusCode)
 			return
 		}
@@ -942,6 +998,7 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 			defer resp.Body.Close()
 			if resp.StatusCode != http.StatusOK {
 				respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+				annotateUpstreamErrorHeader(w.Header(), resp.StatusCode, respBody)
 				writeJSONError(w, fmt.Sprintf("upstream error (HTTP %d): %s", resp.StatusCode, string(respBody)), resp.StatusCode)
 				return
 			}
@@ -991,6 +1048,7 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 			defer resp.Body.Close()
 			if resp.StatusCode != http.StatusOK {
 				respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
+				annotateUpstreamErrorHeader(w.Header(), resp.StatusCode, respBody)
 				writeJSONError(w, fmt.Sprintf("upstream error (HTTP %d): %s", resp.StatusCode, string(respBody)), resp.StatusCode)
 				return
 			}
@@ -1100,7 +1158,7 @@ func (p *Proxy) HandleGetAutomationLogs(w http.ResponseWriter, r *http.Request) 
 	if reqFile == "" {
 		reqFile = "sidecar.log"
 	}
-	if !isSafeSidecarID(reqFile) {
+	if !isSafeLogFilename(reqFile) {
 		writeJSONError(w, "invalid log filename", http.StatusBadRequest)
 		return
 	}
