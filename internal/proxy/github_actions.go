@@ -2,10 +2,12 @@ package proxy
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -115,8 +117,61 @@ func ciRepoKey(host, owner, repo string) string {
 	return fmt.Sprintf("%s/%s/%s", h, strings.ToLower(strings.TrimSpace(owner)), strings.ToLower(strings.TrimSpace(repo)))
 }
 
+func isSafeCIHost(host string) bool {
+	if !isAllowedGitHubPRHost(host) {
+		return false
+	}
+	raw := strings.ToLower(strings.TrimSpace(host))
+	if raw == "" || raw == "github.com" {
+		return true
+	}
+	if strings.ContainsAny(raw, "/\\?#@ \t\r\n\x00") {
+		return false
+	}
+	u, err := url.Parse("https://" + raw)
+	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	if pStr := u.Port(); pStr != "" {
+		pn, pErr := strconv.Atoi(pStr)
+		if pErr != nil || pn <= 0 || pn > 65535 {
+			return false
+		}
+	}
+	hostname := normalizeAIAssistHost(u.Hostname())
+	if hostname == "" || isBlockedMetadataHost(hostname) || isReservedInvalidHost(hostname) ||
+		isLoopbackAIAssistHost(hostname) || isNonCanonicalNumericIPv4Host(hostname) {
+		return false
+	}
+	if ip, ok := parseAIAssistIP(hostname); ok {
+		if ip.IsLoopback() || isBlockedAIAssistIP(ip) {
+			return false
+		}
+	}
+	return true
+}
+
+func sanitizeExternalHTTPURL(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || len(trimmed) > 8192 || strings.ContainsAny(trimmed, "\r\n\x00") {
+		return ""
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Host == "" || u.User != nil {
+		return ""
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return ""
+	}
+	if u.Hostname() == "" {
+		return ""
+	}
+	return trimmed
+}
+
 func isValidCIRunRef(ref CIRunRef) bool {
-	if ref.RunID <= 0 || !isAllowedGitHubPRHost(ref.Host) {
+	if ref.RunID <= 0 || !isSafeCIHost(ref.Host) {
 		return false
 	}
 	if ref.Owner == "." || ref.Owner == ".." || ref.Repo == "." || ref.Repo == ".." {
@@ -126,7 +181,7 @@ func isValidCIRunRef(ref CIRunRef) bool {
 }
 
 func isValidCIRepoTarget(host, owner, repo string) bool {
-	if !isAllowedGitHubPRHost(host) {
+	if !isSafeCIHost(host) {
 		return false
 	}
 	if owner == "." || owner == ".." || repo == "." || repo == ".." {
@@ -531,8 +586,9 @@ const (
 	ciWatchMaxLifetime        = 4 * time.Hour
 	ciPollInterval            = 10 * time.Second
 	ciPushFreshWindow         = 6 * time.Hour
-	ciWorkspaceCompletedGrace = 10 * time.Minute
-	ciMaxRunsPerCascade       = 3
+	ciWorkspaceCompletedGrace   = 10 * time.Minute
+	ciMaxRunsPerCascade         = 3
+	ciMaxExplicitRefsPerRequest = 8
 )
 
 var (
@@ -554,8 +610,273 @@ func (p *Proxy) ciHTTPClient() *http.Client {
 	return ciDefaultHTTPClient
 }
 
-var ciDefaultHTTPClient = &http.Client{
-	Timeout: 8 * time.Second,
+var ciDefaultHTTPClient = newGuardedCIHTTPClient()
+
+type guardedCIRoundTripper struct {
+	directTransport *http.Transport
+	dialer          *net.Dialer
+	proxyFunc       func(*http.Request) (*url.URL, error)
+	lookupIP        func(ctx context.Context, host string) ([]net.IPAddr, error)
+	dialContext     func(ctx context.Context, network, addr string) (net.Conn, error)
+}
+
+func (rt *guardedCIRoundTripper) resolveIPs(ctx context.Context, host string) ([]net.IPAddr, error) {
+	if rt != nil && rt.lookupIP != nil {
+		return rt.lookupIP(ctx, host)
+	}
+	return net.DefaultResolver.LookupIPAddr(ctx, host)
+}
+
+func (rt *guardedCIRoundTripper) dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	if rt != nil && rt.dialContext != nil {
+		return rt.dialContext(ctx, network, addr)
+	}
+	return rt.dialer.DialContext(ctx, network, addr)
+}
+
+func checkCIResolvedIPs(ips []net.IPAddr, allowFakeIP bool) error {
+	for _, ipa := range ips {
+		ip := ipa.IP
+		if ip == nil {
+			return fmt.Errorf("invalid resolved IP address")
+		}
+		if ip.IsLoopback() {
+			return fmt.Errorf("access to loopback IP %s is forbidden", ip.String())
+		}
+		if isBlockedAIAssistIP(ip) {
+			if allowFakeIP && isFakeIPv4(ip) {
+				continue
+			}
+			return fmt.Errorf("access to blocked IP %s is forbidden", ip.String())
+		}
+	}
+	return nil
+}
+
+func ciEffectivePort(u *url.URL) int {
+	if u == nil {
+		return 0
+	}
+	if pStr := u.Port(); pStr != "" {
+		if pn, err := strconv.Atoi(pStr); err == nil && pn > 0 && pn <= 65535 {
+			return pn
+		}
+		return -1
+	}
+	return defaultPortForScheme(u.Scheme)
+}
+
+func (rt *guardedCIRoundTripper) newProxyTransport(proxyURL *url.URL, origHostname string) *http.Transport {
+	tr := &http.Transport{
+		Proxy:               http.ProxyURL(proxyURL),
+		TLSHandshakeTimeout: 8 * time.Second,
+		DisableKeepAlives:   true,
+		TLSClientConfig: &tls.Config{
+			ServerName: origHostname,
+			MinVersion: tls.VersionTLS12,
+		},
+	}
+	if rt != nil && rt.directTransport != nil && rt.directTransport.TLSClientConfig != nil && rt.directTransport.TLSClientConfig.RootCAs != nil {
+		tr.TLSClientConfig.RootCAs = rt.directTransport.TLSClientConfig.RootCAs
+	}
+	return tr
+}
+
+func (rt *guardedCIRoundTripper) roundTripViaProxy(req *http.Request, proxyURL *url.URL, origHostname, host string, port int) (*http.Response, error) {
+	origHostHeader := req.Host
+	if origHostHeader == "" {
+		origHostHeader = req.URL.Host
+	}
+	var ips []net.IPAddr
+	isLiteral := false
+	if ip, ok := parseAIAssistIP(host); ok {
+		isLiteral = true
+		ips = []net.IPAddr{{IP: ip}}
+	} else {
+		lookupCtx, cancel := context.WithTimeout(req.Context(), 3*time.Second)
+		resolved, lookupErr := rt.resolveIPs(lookupCtx, host)
+		cancel()
+		if lookupErr != nil || len(resolved) == 0 {
+			if lookupErr != nil {
+				return nil, fmt.Errorf("failed to resolve host %q before proxy handoff: %w", host, lookupErr)
+			}
+			return nil, fmt.Errorf("no IP addresses resolved for %q before proxy handoff", host)
+		}
+		ips = resolved
+	}
+	allowFakeIP := !isLiteral && allowResolvedAIAssistFakeIP(req.URL.Scheme)
+	if err := checkCIResolvedIPs(ips, allowFakeIP); err != nil {
+		return nil, err
+	}
+	if allowFakeIP && isResolvedProxyFakeIPSet(ips) {
+		fwdReq := req.Clone(req.Context())
+		fwdReq.Host = origHostHeader
+		return rt.newProxyTransport(proxyURL, origHostname).RoundTrip(fwdReq)
+	}
+	for _, ipa := range ips {
+		if ipa.IP.IsPrivate() {
+			return rt.directTransport.RoundTrip(req)
+		}
+	}
+	portStr := strconv.Itoa(port)
+	var pinnable []net.IPAddr
+	for _, ipa := range ips {
+		if isFakeIPv4(ipa.IP) {
+			continue
+		}
+		pinnable = append(pinnable, ipa)
+	}
+	ordered := orderIPsV4First(pinnable)
+	var lastErr error
+	for _, ipa := range ordered {
+		if req.Context().Err() != nil {
+			return nil, req.Context().Err()
+		}
+		pinnedReq := req.Clone(req.Context())
+		pinnedReq.Host = origHostHeader
+		pinnedReq.URL.Host = net.JoinHostPort(ipa.IP.String(), portStr)
+		resp, err := rt.newProxyTransport(proxyURL, origHostname).RoundTrip(pinnedReq)
+		if err == nil {
+			return resp, nil
+		}
+		lastErr = err
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("no routable IP addresses resolved for %q", host)
+	}
+	return nil, lastErr
+}
+
+func (rt *guardedCIRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req == nil || req.URL == nil {
+		return nil, fmt.Errorf("invalid request URL")
+	}
+	if !strings.EqualFold(req.URL.Scheme, "https") {
+		return nil, fmt.Errorf("github api requests must use https")
+	}
+	if req.URL.User != nil {
+		return nil, fmt.Errorf("credentials must not be embedded in github api URL")
+	}
+	origHostname := req.URL.Hostname()
+	host := normalizeAIAssistHost(origHostname)
+	if host == "" || isBlockedMetadataHost(host) || isReservedInvalidHost(host) ||
+		isLoopbackAIAssistHost(host) || isNonCanonicalNumericIPv4Host(host) {
+		return nil, fmt.Errorf("access to github api host %q is forbidden", host)
+	}
+	port := ciEffectivePort(req.URL)
+	if port <= 0 || port > 65535 {
+		return nil, fmt.Errorf("invalid target port")
+	}
+	if ip, ok := parseAIAssistIP(host); ok {
+		if ip.IsLoopback() || isBlockedAIAssistIP(ip) {
+			return nil, fmt.Errorf("access to blocked IP %q is forbidden", host)
+		}
+		if ip.IsPrivate() {
+			return rt.directTransport.RoundTrip(req)
+		}
+	}
+	pfn := rt.proxyFunc
+	if pfn == nil {
+		pfn = envProxyForAIAssist
+	}
+	proxyURL, err := pfn(req)
+	if err != nil {
+		return nil, err
+	}
+	if proxyURL != nil {
+		return rt.roundTripViaProxy(req, proxyURL, origHostname, host, port)
+	}
+	return rt.directTransport.RoundTrip(req)
+}
+
+func newGuardedCIHTTPClient() *http.Client {
+	dialer := &net.Dialer{
+		Timeout:   5 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}
+	rt := &guardedCIRoundTripper{
+		dialer: dialer,
+	}
+	rt.directTransport = &http.Transport{
+		Proxy:               nil,
+		TLSHandshakeTimeout: 6 * time.Second,
+		TLSClientConfig:     &tls.Config{MinVersion: tls.VersionTLS12},
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, portStr, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			port, err := strconv.Atoi(portStr)
+			if err != nil || port <= 0 || port > 65535 {
+				return nil, fmt.Errorf("invalid target port %q", portStr)
+			}
+			normHost := normalizeAIAssistHost(host)
+			if normHost == "" || isBlockedMetadataHost(normHost) || isReservedInvalidHost(normHost) ||
+				isLoopbackAIAssistHost(normHost) || isNonCanonicalNumericIPv4Host(normHost) {
+				return nil, fmt.Errorf("access to github api host %q is forbidden", normHost)
+			}
+			var ips []net.IPAddr
+			isLiteral := false
+			if ip, ok := parseAIAssistIP(normHost); ok {
+				isLiteral = true
+				ips = []net.IPAddr{{IP: ip}}
+			} else {
+				resolved, lookupErr := rt.resolveIPs(ctx, normHost)
+				if lookupErr != nil {
+					return nil, lookupErr
+				}
+				if len(resolved) == 0 {
+					return nil, fmt.Errorf("no IP addresses resolved for %q", normHost)
+				}
+				ips = resolved
+			}
+			allowFakeIP := !isLiteral && allowResolvedAIAssistFakeIP("https")
+			if err := checkCIResolvedIPs(ips, allowFakeIP); err != nil {
+				return nil, err
+			}
+			ordered := orderIPsV4First(ips)
+			var lastErr error
+			for _, ipa := range ordered {
+				if ctx.Err() != nil {
+					if lastErr != nil {
+						return nil, lastErr
+					}
+					return nil, ctx.Err()
+				}
+				conn, dialErr := rt.dial(ctx, network, net.JoinHostPort(ipa.IP.String(), portStr))
+				if dialErr == nil {
+					return conn, nil
+				}
+				lastErr = dialErr
+			}
+			return nil, lastErr
+		},
+		MaxIdleConns:        16,
+		MaxIdleConnsPerHost: 8,
+		IdleConnTimeout:     60 * time.Second,
+	}
+	return &http.Client{
+		Timeout:   8 * time.Second,
+		Transport: rt,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 3 {
+				return fmt.Errorf("too many redirects")
+			}
+			if !strings.EqualFold(req.URL.Scheme, "https") {
+				return fmt.Errorf("refusing non-HTTPS redirect")
+			}
+			if req.URL.User != nil {
+				return fmt.Errorf("refusing redirect with embedded credentials")
+			}
+			if len(via) > 0 {
+				orig := via[0].URL
+				if !strings.EqualFold(req.URL.Hostname(), orig.Hostname()) || ciEffectivePort(req.URL) != ciEffectivePort(orig) {
+					return fmt.Errorf("refusing cross-origin redirect")
+				}
+			}
+			return nil
+		},
+	}
 }
 
 func isGitHubActionsDisabled() bool {
@@ -1189,6 +1510,9 @@ func (p *Proxy) resolveGitHubAuthToken(ctx context.Context, host string) string 
 }
 
 func (p *Proxy) fetchGitHubJSONWithETag(ctx context.Context, apiURL, host string, minTTL time.Duration, forceRefresh bool) ([]byte, error) {
+	if (p == nil || strings.TrimSpace(p.ciActions.apiBaseOverride) == "") && !isSafeCIHost(host) {
+		return nil, fmt.Errorf("invalid github api host")
+	}
 	now := p.ciNow()
 
 	p.ciActions.mu.Lock()
@@ -1422,7 +1746,7 @@ func buildCIRunItem(host, owner, repo string, raw ghWorkflowRunPayload, jobsRaw 
 	if wfName == "" {
 		wfName = "GitHub Actions"
 	}
-	runURL := strings.TrimSpace(raw.HTMLURL)
+	runURL := sanitizeExternalHTTPURL(raw.HTMLURL)
 	if runURL == "" {
 		runURL = fmt.Sprintf("https://%s/%s/%s/actions/runs/%d", h, owner, repo, raw.ID)
 	}
@@ -1475,7 +1799,7 @@ func buildCIRunItem(host, owner, repo string, raw ghWorkflowRunPayload, jobsRaw 
 				Name:           strings.TrimSpace(j.Name),
 				Status:         jobStatus,
 				Conclusion:     strings.ToLower(strings.TrimSpace(j.Conclusion)),
-				URL:            strings.TrimSpace(j.HTMLURL),
+				URL:            sanitizeExternalHTTPURL(j.HTMLURL),
 				StartedAt:      strings.TrimSpace(j.StartedAt),
 				CompletedAt:    strings.TrimSpace(j.CompletedAt),
 				CompletedSteps: completedSteps,
@@ -2648,8 +2972,11 @@ func (p *Proxy) HandleGitHubActionsRuns(w http.ResponseWriter, r *http.Request) 
 	var sig detectedCascadeCISignals
 	seenRefIdx := make(map[string]int)
 
-	// Add explicit refs / URLs from request body.
+	// Add explicit refs / URLs from request body (bounded to prevent outbound request amplification).
 	for _, ref := range req.Refs {
+		if len(sig.ExplicitRefs) >= ciMaxExplicitRefsPerRequest {
+			break
+		}
 		ref.Host = ref.normalizedHost()
 		ref.Owner = strings.TrimSpace(ref.Owner)
 		ref.Repo = strings.TrimSpace(ref.Repo)
@@ -2662,6 +2989,9 @@ func (p *Proxy) HandleGitHubActionsRuns(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	for _, rawURL := range req.URLs {
+		if len(sig.ExplicitRefs) >= ciMaxExplicitRefsPerRequest {
+			break
+		}
 		if ref, ok := ParseGitHubActionsRunURL(rawURL); ok {
 			k := ref.key()
 			if _, exists := seenRefIdx[k]; !exists {

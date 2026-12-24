@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/logx"
 )
 
 // AutomationSchedule represents a scheduled automation task (from schedule sidecar).
@@ -399,14 +401,19 @@ func (p *Proxy) HandleGetAutomations(w http.ResponseWriter, r *http.Request) {
 
 	if port > 0 && p.mediumClient != nil {
 		sidecarsURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetSidecars")
-		req, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, sidecarsURL, strings.NewReader("{}"))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Connect-Protocol-Version", "1")
-		if token != "" {
-			req.Header.Set("x-codeium-csrf-token", token)
+		req, reqErr := http.NewRequestWithContext(r.Context(), http.MethodPost, sidecarsURL, strings.NewReader("{}"))
+		var res *http.Response
+		var err error
+		if reqErr == nil {
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Connect-Protocol-Version", "1")
+			if token != "" {
+				req.Header.Set("x-codeium-csrf-token", token)
+			}
+			res, err = p.mediumClient.Do(req)
 		}
 
-		if res, err := p.mediumClient.Do(req); err == nil {
+		if reqErr == nil && err == nil {
 			defer res.Body.Close()
 			body, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
 			var raw struct {
@@ -772,7 +779,12 @@ func (p *Proxy) HandleManageAutomation(w http.ResponseWriter, r *http.Request) {
 			"sidecarId": req.SidecarID,
 			"action":    mappedAction,
 		})
-		upReq, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, manageURL, bytes.NewReader(bodyBytes))
+		upReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, manageURL, bytes.NewReader(bodyBytes))
+		if err != nil {
+			slog.Warn("[Automations] failed to build ManageSidecar request", "sidecarId", req.SidecarID, "err", logx.SanitizeDiagnosticLine(err.Error()))
+			writeJSONError(w, "failed to build upstream manage request", http.StatusInternalServerError)
+			return
+		}
 		upReq.Header.Set("Content-Type", "application/json")
 		upReq.Header.Set("Connect-Protocol-Version", "1")
 		if token != "" {
@@ -781,7 +793,8 @@ func (p *Proxy) HandleManageAutomation(w http.ResponseWriter, r *http.Request) {
 
 		resp, err := p.mediumClient.Do(upReq)
 		if err != nil {
-			writeJSONError(w, "upstream call failed: "+err.Error(), http.StatusInternalServerError)
+			slog.Warn("[Automations] ManageSidecar upstream call failed", "sidecarId", req.SidecarID, "action", mappedAction, "err", logx.SanitizeDiagnosticLine(err.Error()))
+			writeJSONError(w, "upstream manage request failed", http.StatusBadGateway)
 			return
 		}
 		defer resp.Body.Close()
@@ -789,7 +802,8 @@ func (p *Proxy) HandleManageAutomation(w http.ResponseWriter, r *http.Request) {
 		if resp.StatusCode != http.StatusOK {
 			respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
 			annotateUpstreamErrorHeader(w.Header(), resp.StatusCode, respBody)
-			writeJSONError(w, fmt.Sprintf("upstream error (HTTP %d): %s", resp.StatusCode, string(respBody)), resp.StatusCode)
+			msg := extractConnectErrorMessage(respBody, fmt.Sprintf("upstream error (HTTP %d)", resp.StatusCode))
+			writeJSONError(w, fmt.Sprintf("upstream error (HTTP %d): %s", resp.StatusCode, msg), resp.StatusCode)
 			return
 		}
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
@@ -862,32 +876,33 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 		var cfgMap map[string]interface{}
 		if port > 0 && p.mediumClient != nil {
 			sidecarsURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/GetSidecars")
-			upReq, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, sidecarsURL, strings.NewReader("{}"))
-			upReq.Header.Set("Content-Type", "application/json")
-			upReq.Header.Set("Connect-Protocol-Version", "1")
-			if token != "" {
-				upReq.Header.Set("x-codeium-csrf-token", token)
-			}
-			if res, err := p.mediumClient.Do(upReq); err == nil {
-				defer res.Body.Close()
-				if res.StatusCode == http.StatusOK {
-					body, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
-					var raw struct {
-						Sidecars []struct {
-							SidecarID string                 `json:"sidecarId"`
-							ID        string                 `json:"id"`
-							Config    map[string]interface{} `json:"config"`
-						} `json:"sidecars"`
-					}
-					if json.Unmarshal(body, &raw) == nil {
-						for _, sc := range raw.Sidecars {
-							id := sc.SidecarID
-							if id == "" {
-								id = sc.ID
-							}
-							if id == sid && sc.Config != nil {
-								cfgMap = sc.Config
-								break
+			if upReq, reqErr := http.NewRequestWithContext(r.Context(), http.MethodPost, sidecarsURL, strings.NewReader("{}")); reqErr == nil {
+				upReq.Header.Set("Content-Type", "application/json")
+				upReq.Header.Set("Connect-Protocol-Version", "1")
+				if token != "" {
+					upReq.Header.Set("x-codeium-csrf-token", token)
+				}
+				if res, err := p.mediumClient.Do(upReq); err == nil {
+					defer res.Body.Close()
+					if res.StatusCode == http.StatusOK {
+						body, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+						var raw struct {
+							Sidecars []struct {
+								SidecarID string                 `json:"sidecarId"`
+								ID        string                 `json:"id"`
+								Config    map[string]interface{} `json:"config"`
+							} `json:"sidecars"`
+						}
+						if json.Unmarshal(body, &raw) == nil {
+							for _, sc := range raw.Sidecars {
+								id := sc.SidecarID
+								if id == "" {
+									id = sc.ID
+								}
+								if id == sid && sc.Config != nil {
+									cfgMap = sc.Config
+									break
+								}
 							}
 						}
 					}
@@ -901,7 +916,8 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 			sidecarsAnchor = filepath.Join(home, ".gemini", "config", "sidecars")
 			localPath = filepath.Join(sidecarsAnchor, sid, "sidecar.json")
 			if err := ensureNoSymlinkBelowAnchor(sidecarsAnchor, localPath); err != nil {
-				writeJSONError(w, "invalid local automation path: "+err.Error(), http.StatusForbidden)
+				slog.Warn("[Automations] rejected local automation path", "sidecarId", sid, "err", logx.SanitizeDiagnosticLine(err.Error()))
+				writeJSONError(w, "invalid local automation path", http.StatusForbidden)
 				return
 			}
 		}
@@ -984,7 +1000,12 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 				"action":    "SIDECAR_ACTION_UPDATE",
 				"config":    cfgMap,
 			})
-			upReq, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, manageURL, bytes.NewReader(payload))
+			upReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, manageURL, bytes.NewReader(payload))
+			if err != nil {
+				slog.Warn("[Automations] failed to build update request", "sidecarId", sid, "err", logx.SanitizeDiagnosticLine(err.Error()))
+				writeJSONError(w, "failed to build upstream update request", http.StatusInternalServerError)
+				return
+			}
 			upReq.Header.Set("Content-Type", "application/json")
 			upReq.Header.Set("Connect-Protocol-Version", "1")
 			if token != "" {
@@ -992,21 +1013,24 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 			}
 			resp, err := p.mediumClient.Do(upReq)
 			if err != nil {
-				writeJSONError(w, "upstream update failed: "+err.Error(), http.StatusInternalServerError)
+				slog.Warn("[Automations] upstream update failed", "sidecarId", sid, "err", logx.SanitizeDiagnosticLine(err.Error()))
+				writeJSONError(w, "upstream update failed", http.StatusBadGateway)
 				return
 			}
 			defer resp.Body.Close()
 			if resp.StatusCode != http.StatusOK {
 				respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
 				annotateUpstreamErrorHeader(w.Header(), resp.StatusCode, respBody)
-				writeJSONError(w, fmt.Sprintf("upstream error (HTTP %d): %s", resp.StatusCode, string(respBody)), resp.StatusCode)
+				msg := extractConnectErrorMessage(respBody, fmt.Sprintf("upstream error (HTTP %d)", resp.StatusCode))
+				writeJSONError(w, fmt.Sprintf("upstream error (HTTP %d): %s", resp.StatusCode, msg), resp.StatusCode)
 				return
 			}
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		} else if localPath != "" {
 			if sidecarsAnchor != "" {
 				if err := ensureNoSymlinkBelowAnchor(sidecarsAnchor, localPath); err != nil {
-					writeJSONError(w, "invalid local automation path: "+err.Error(), http.StatusForbidden)
+					slog.Warn("[Automations] rejected local automation write path", "sidecarId", sid, "err", logx.SanitizeDiagnosticLine(err.Error()))
+					writeJSONError(w, "invalid local automation path", http.StatusForbidden)
 					return
 				}
 			}
@@ -1014,11 +1038,13 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 			snakeMap := normalizeSidecarConfigToSnake(cfgMap)
 			out, err := json.MarshalIndent(snakeMap, "", "  ")
 			if err != nil {
-				writeJSONError(w, err.Error(), http.StatusInternalServerError)
+				slog.Warn("[Automations] failed to marshal local sidecar.json", "sidecarId", sid, "err", logx.SanitizeDiagnosticLine(err.Error()))
+				writeJSONError(w, "failed to encode automation configuration", http.StatusInternalServerError)
 				return
 			}
 			if err := writeFileAtomicSync(localPath, append(out, '\n'), 0o600); err != nil {
-				writeJSONError(w, err.Error(), http.StatusInternalServerError)
+				slog.Warn("[Automations] failed to write local sidecar.json", "sidecarId", sid, "err", logx.SanitizeDiagnosticLine(err.Error()))
+				writeJSONError(w, "failed to save local automation configuration", http.StatusInternalServerError)
 				return
 			}
 		}
@@ -1034,7 +1060,12 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 				"action":    "SIDECAR_ACTION_SET_PROJECT",
 				"projectId": projID,
 			})
-			upReq, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, manageURL, bytes.NewReader(payload))
+			upReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, manageURL, bytes.NewReader(payload))
+			if err != nil {
+				slog.Warn("[Automations] failed to build set-project request", "sidecarId", sid, "err", logx.SanitizeDiagnosticLine(err.Error()))
+				writeJSONError(w, "failed to build upstream set project request", http.StatusInternalServerError)
+				return
+			}
 			upReq.Header.Set("Content-Type", "application/json")
 			upReq.Header.Set("Connect-Protocol-Version", "1")
 			if token != "" {
@@ -1042,20 +1073,23 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 			}
 			resp, err := p.mediumClient.Do(upReq)
 			if err != nil {
-				writeJSONError(w, "upstream set project failed: "+err.Error(), http.StatusInternalServerError)
+				slog.Warn("[Automations] upstream set project failed", "sidecarId", sid, "err", logx.SanitizeDiagnosticLine(err.Error()))
+				writeJSONError(w, "upstream set project failed", http.StatusBadGateway)
 				return
 			}
 			defer resp.Body.Close()
 			if resp.StatusCode != http.StatusOK {
 				respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
 				annotateUpstreamErrorHeader(w.Header(), resp.StatusCode, respBody)
-				writeJSONError(w, fmt.Sprintf("upstream error (HTTP %d): %s", resp.StatusCode, string(respBody)), resp.StatusCode)
+				msg := extractConnectErrorMessage(respBody, fmt.Sprintf("upstream error (HTTP %d)", resp.StatusCode))
+				writeJSONError(w, fmt.Sprintf("upstream error (HTTP %d): %s", resp.StatusCode, msg), resp.StatusCode)
 				return
 			}
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		} else {
 			if err := updateLocalSidecarProject(sid, projID); err != nil {
-				writeJSONError(w, "failed to update local projectId: "+err.Error(), http.StatusInternalServerError)
+				slog.Warn("[Automations] failed to update local projectId", "sidecarId", sid, "err", logx.SanitizeDiagnosticLine(err.Error()))
+				writeJSONError(w, "failed to update local projectId", http.StatusInternalServerError)
 				return
 			}
 		}

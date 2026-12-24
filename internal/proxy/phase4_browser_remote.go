@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -24,6 +25,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/logx"
 )
 
 // Phase 4: Sibling ConnectRPC services exposed by Antigravity 2.33-2.35 language_server:
@@ -87,12 +89,14 @@ func (p *Proxy) callServiceRPC(ctx context.Context, client *http.Client, service
 		resp, err = doOnce()
 	}
 	if err != nil {
-		return nil, http.StatusBadGateway, err
+		slog.Warn("[Phase4] upstream service RPC failed", "service", service, "method", method, "err", logx.SanitizeDiagnosticLine(err.Error()))
+		return nil, http.StatusBadGateway, fmt.Errorf("upstream %s request failed", method)
 	}
 	defer resp.Body.Close()
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 16*1024*1024))
 	if err != nil {
-		return nil, http.StatusBadGateway, err
+		slog.Warn("[Phase4] upstream service RPC read failed", "service", service, "method", method, "err", logx.SanitizeDiagnosticLine(err.Error()))
+		return nil, http.StatusBadGateway, fmt.Errorf("failed to read upstream %s response", method)
 	}
 	return respBody, resp.StatusCode, nil
 }
@@ -249,6 +253,53 @@ func normalizeBrowserInputEvent(raw map[string]interface{}) map[string]interface
 		out["button"] = "MOUSE_BUTTON_LEFT"
 	}
 	return out
+}
+
+// validateBrowserNavigateURL prevents host-browser SSRF and local file exfiltration via
+// /gateway/browser/control (blocking file://, chrome://, javascript:, data:, cloud metadata
+// hosts/IPs, non-canonical numeric IPv4 variants, and gateway/language_server internal ports,
+// while still allowing legitimate public websites and local dev servers such as localhost:3000).
+func (p *Proxy) validateBrowserNavigateURL(rawURL string, r *http.Request) (string, error) {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" || len(trimmed) > 8192 || strings.ContainsAny(trimmed, "\r\n\x00") {
+		return "", fmt.Errorf("invalid navigation URL")
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return "", fmt.Errorf("invalid navigation URL")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", fmt.Errorf("navigation URL must use http or https")
+	}
+	if u.User != nil {
+		return "", fmt.Errorf("credentials are not allowed in navigation URL")
+	}
+	host := normalizeAIAssistHost(u.Hostname())
+	if host == "" {
+		return "", fmt.Errorf("navigation URL is missing a host")
+	}
+	if isBlockedMetadataHost(host) || isReservedInvalidHost(host) {
+		return "", fmt.Errorf("access to cloud metadata or reserved host is forbidden")
+	}
+	if isNonCanonicalNumericIPv4Host(host) {
+		return "", fmt.Errorf("non-canonical numeric IP hosts are not allowed")
+	}
+	if ip, ok := parseAIAssistIP(host); ok && isBlockedAIAssistIP(ip) {
+		return "", fmt.Errorf("access to link-local, metadata, or reserved IP is forbidden")
+	}
+	portNum := defaultPortForScheme(scheme)
+	if portStr := u.Port(); portStr != "" {
+		pn, pErr := strconv.Atoi(portStr)
+		if pErr != nil || pn <= 0 || pn > 65535 {
+			return "", fmt.Errorf("invalid port in navigation URL")
+		}
+		portNum = pn
+	}
+	if isLoopbackAIAssistHost(host) && p != nil && p.isProtectedLocalPortForRequest(portNum, r) {
+		return "", fmt.Errorf("navigation to protected internal service port is forbidden")
+	}
+	return trimmed, nil
 }
 
 // HandleBrowserViewer handles /gateway/browser/{tabs,open,frame,takeover,control,release,renew,close}.
@@ -527,7 +578,12 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			payload["controlToken"] = tok
 		}
 		if u := strings.TrimSpace(req.URL); u != "" {
-			payload["url"] = u
+			validURL, vErr := p.validateBrowserNavigateURL(u, r)
+			if vErr != nil {
+				writeRPCError(w, http.StatusBadRequest, vErr.Error())
+				return
+			}
+			payload["url"] = validURL
 		}
 		if req.InputEvent != nil {
 			payload["inputEvent"] = normalizeBrowserInputEvent(req.InputEvent)
@@ -1604,9 +1660,11 @@ func (p *Proxy) runRemoteConnectStream(ctx context.Context, job *remoteConnectJo
 
 	resp, err := openStream(multiHopStr)
 	if err != nil {
+		slog.Warn("[Remotes] ConnectRemote stream failed", "err", logx.SanitizeDiagnosticLine(err.Error()))
 		job.mu.Lock()
 		job.snapshot.Status = "error"
-		job.snapshot.Error = err.Error()
+		job.errKind = "ssh_failed"
+		job.snapshot.Error = "upstream ConnectRemote request failed"
 		job.snapshot.Done = true
 		job.snapshot.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 		job.mu.Unlock()
@@ -1618,9 +1676,11 @@ func (p *Proxy) runRemoteConnectStream(ctx context.Context, job *remoteConnectJo
 		if isRemoteMultiHopExpectsObjectError(resp.StatusCode, raw) {
 			resp, err = openStream(legacyMultiHop)
 			if err != nil {
+				slog.Warn("[Remotes] ConnectRemote legacy retry failed", "err", logx.SanitizeDiagnosticLine(err.Error()))
 				job.mu.Lock()
 				job.snapshot.Status = "error"
-				job.snapshot.Error = err.Error()
+				job.errKind = "ssh_failed"
+				job.snapshot.Error = "upstream ConnectRemote request failed"
 				job.snapshot.Done = true
 				job.snapshot.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 				job.mu.Unlock()
