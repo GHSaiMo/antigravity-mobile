@@ -12,6 +12,25 @@ nonisolated struct QuotaWidgetEntry: TimelineEntry {
     let providerPreference: QuotaWidgetProviderPreference
     let isPaired: Bool
     let isStale: Bool
+    let displaySize: CGSize
+
+    init(
+        date: Date,
+        snapshot: QuotaWidgetSnapshot?,
+        conversations: AgentConversationsWidgetSnapshot?,
+        providerPreference: QuotaWidgetProviderPreference,
+        isPaired: Bool,
+        isStale: Bool,
+        displaySize: CGSize = .zero
+    ) {
+        self.date = date
+        self.snapshot = snapshot
+        self.conversations = conversations
+        self.providerPreference = providerPreference
+        self.isPaired = isPaired
+        self.isStale = isStale
+        self.displaySize = displaySize
+    }
 }
 
 nonisolated struct QuotaTimelineProvider: TimelineProvider {
@@ -23,12 +42,14 @@ nonisolated struct QuotaTimelineProvider: TimelineProvider {
             conversations: AgentConversationsWidgetSnapshot.demoPlaceholder(now: now),
             providerPreference: .followApp,
             isPaired: true,
-            isStale: false
+            isStale: false,
+            displaySize: context.displaySize
         )
     }
 
     func getSnapshot(in context: Context, completion: @escaping (QuotaWidgetEntry) -> Void) {
         let now = Date()
+        let displaySize = context.displaySize
         let config = QuotaWidgetStore.shared.loadConfig()
         if context.isPreview {
             completion(QuotaWidgetEntry(
@@ -39,7 +60,8 @@ nonisolated struct QuotaTimelineProvider: TimelineProvider {
                     ?? AgentConversationsWidgetSnapshot.demoPlaceholder(now: now),
                 providerPreference: .followApp,
                 isPaired: true,
-                isStale: false
+                isStale: false,
+                displaySize: displaySize
             ))
             return
         }
@@ -52,12 +74,14 @@ nonisolated struct QuotaTimelineProvider: TimelineProvider {
             conversations: cachedConvs ?? (paired ? AgentConversationsWidgetSnapshot.demoPlaceholder(now: now) : nil),
             providerPreference: .followApp,
             isPaired: paired,
-            isStale: false
+            isStale: false,
+            displaySize: displaySize
         ))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<QuotaWidgetEntry>) -> Void) {
         let now = Date()
+        let displaySize = context.displaySize
         let config = QuotaWidgetStore.shared.loadConfig()
         let needsConversations = (context.family == .systemLarge || context.family == .systemExtraLarge)
 
@@ -75,7 +99,8 @@ nonisolated struct QuotaTimelineProvider: TimelineProvider {
                 conversations: cachedConvs,
                 providerPreference: .followApp,
                 isPaired: true,
-                isStale: false
+                isStale: false,
+                displaySize: displaySize
             )
             completion(Timeline(entries: [entry], policy: .after(nextRefresh)))
             return
@@ -105,7 +130,8 @@ nonisolated struct QuotaTimelineProvider: TimelineProvider {
                     conversations: resolvedConvs,
                     providerPreference: .followApp,
                     isPaired: true,
-                    isStale: false
+                    isStale: false,
+                    displaySize: displaySize
                 )
             } else if let cachedQuota {
                 let stale = now.timeIntervalSince(cachedQuota.syncedAt) > 25 * 60
@@ -115,7 +141,8 @@ nonisolated struct QuotaTimelineProvider: TimelineProvider {
                     conversations: resolvedConvs,
                     providerPreference: .followApp,
                     isPaired: true,
-                    isStale: stale
+                    isStale: stale,
+                    displaySize: displaySize
                 )
             } else {
                 let paired = config?.isPaired ?? false
@@ -125,7 +152,8 @@ nonisolated struct QuotaTimelineProvider: TimelineProvider {
                     conversations: resolvedConvs,
                     providerPreference: .followApp,
                     isPaired: paired,
-                    isStale: false
+                    isStale: false,
+                    displaySize: displaySize
                 )
             }
 
@@ -148,6 +176,7 @@ public struct QuotaStatusWidget: Widget {
         }
         .configurationDisplayName(String(localized: "额度监控"))
         .description(String(localized: "在锁屏、主屏幕、iPad 与 CarPlay 查看 5 小时与 7 天额度余量、重置倒计时与活跃对话。"))
+        .contentMarginsDisabled()
         .supportedFamilies([
             .accessoryInline,
             .accessoryCircular,
@@ -172,6 +201,21 @@ private struct QuotaWidgetEntryView: View {
             return true
         default:
             return false
+        }
+    }
+
+    private var cardInsets: WidgetCardInsets? {
+        switch family {
+        case .systemSmall:
+            return QuotaSmallLayoutSpec.resolve(for: entry.displaySize).cardInsets
+        case .systemMedium:
+            return QuotaMediumLayoutSpec.resolve(for: entry.displaySize).cardInsets
+        case .systemLarge:
+            return QuotaLargeLayoutSpec.resolve(for: entry.displaySize).cardInsets
+        case .systemExtraLarge:
+            return QuotaExtraLargeLayoutSpec.resolve(for: entry.displaySize).cardInsets
+        default:
+            return nil
         }
     }
 
@@ -206,6 +250,8 @@ private struct QuotaWidgetEntryView: View {
                     .widgetURL(quotaDeepLink)
             }
         }
+        .padding(.vertical, cardInsets?.vertical ?? 0)
+        .padding(.horizontal, cardInsets?.horizontal ?? 0)
         .environment(\.layoutDirection, isWidgetRTLLocale() ? .rightToLeft : .leftToRight)
         .applyWidgetWesternDigits()
         .containerBackground(for: .widget) {
@@ -372,6 +418,7 @@ private struct QuotaSmallHomeView: View {
 
     private var isDark: Bool { colorScheme == .dark }
     private var isFullColor: Bool { renderingMode == .fullColor }
+    private var layout: QuotaSmallLayoutSpec { QuotaSmallLayoutSpec.resolve(for: entry.displaySize) }
 
     var body: some View {
         if let snap = entry.snapshot,
@@ -385,10 +432,10 @@ private struct QuotaSmallHomeView: View {
                         .widgetAccentable()
 
                     Text(resolved.providerTitle)
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: layout.titleFontSize, weight: .bold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                        .minimumScaleFactor(0.72)
 
                     if let tier = snap.tierBadgeLabel {
                         WidgetTierBadge(label: tier, compact: true)
@@ -396,14 +443,14 @@ private struct QuotaSmallHomeView: View {
 
                     Spacer(minLength: 2)
 
-                    WidgetRefreshIconButton(intent: RefreshQuotaWidgetIntent(), size: 20)
+                    WidgetRefreshIconButton(intent: RefreshQuotaWidgetIntent(), size: layout.refreshButtonSize)
                 }
 
-                Spacer(minLength: 5)
+                Spacer(minLength: layout.topSpacerMin)
 
                 HStack(alignment: .lastTextBaseline, spacing: 5) {
                     Text(widgetFormatPercent(primary.remainingPercent, decimals: 1))
-                        .font(.system(size: 25, weight: .bold, design: .rounded))
+                        .font(.system(size: layout.percentFontSize, weight: .bold, design: .rounded))
                         .foregroundStyle(isFullColor ? quotaTintColor(percent: primary.remainingPercent) : .primary)
                         .minimumScaleFactor(0.7)
                         .lineLimit(1)
@@ -421,16 +468,16 @@ private struct QuotaSmallHomeView: View {
 
                 let resetInfo = panelResetDisplayText(for: primary, now: entry.date)
                 Text(resetInfo.text)
-                    .font(.system(size: 9.5, weight: .medium))
+                    .font(.system(size: layout.resetFontSize, weight: .medium))
                     .foregroundStyle(.secondary)
                     .opacity(resetInfo.isMuted ? 0.65 : 1.0)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.78)
-                    .padding(.top, 2)
+                    .minimumScaleFactor(0.75)
+                    .padding(.top, layout.resetTopPadding)
 
-                Spacer(minLength: 6)
+                Spacer(minLength: layout.midSpacerMin)
 
-                VStack(spacing: 5) {
+                VStack(spacing: layout.progressRowSpacing) {
                     if let short = resolved.shortWindow {
                         QuotaProgressRow(
                             tag: "5h",
@@ -451,7 +498,7 @@ private struct QuotaSmallHomeView: View {
                     }
                 }
 
-                Spacer(minLength: 4)
+                Spacer(minLength: layout.bottomSpacerMin)
 
                 WidgetSyncFooter(syncedAt: snap.syncedAt, isDemo: snap.isDemo, isStale: entry.isStale)
             }
@@ -469,10 +516,11 @@ private struct QuotaMediumHomeView: View {
     @Environment(\.widgetRenderingMode) private var renderingMode
 
     private var isFullColor: Bool { renderingMode == .fullColor }
+    private var layout: QuotaMediumLayoutSpec { QuotaMediumLayoutSpec.resolve(for: entry.displaySize) }
 
     var body: some View {
         if let snap = entry.snapshot {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: layout.outerSpacing) {
                 HStack(alignment: .center, spacing: 6) {
                     Image(systemName: "bolt.fill")
                         .font(.system(size: 11.5, weight: .bold))
@@ -512,14 +560,14 @@ private struct QuotaMediumHomeView: View {
                     .fixedSize(horizontal: true, vertical: false)
                     .layoutPriority(1)
 
-                    WidgetRefreshIconButton(intent: RefreshQuotaWidgetIntent(), size: 20)
+                    WidgetRefreshIconButton(intent: RefreshQuotaWidgetIntent(), size: layout.refreshButtonSize)
                 }
 
                 WidgetQuotaPanelGrid(
                     snapshot: snap,
                     providerPreference: entry.providerPreference,
                     now: entry.date,
-                    density: .compact
+                    density: layout.density
                 )
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -538,14 +586,15 @@ private struct QuotaLargeHomeView: View {
 
     private var isDark: Bool { colorScheme == .dark }
     private var isFullColor: Bool { renderingMode == .fullColor }
+    private var layout: QuotaLargeLayoutSpec { QuotaLargeLayoutSpec.resolve(for: entry.displaySize) }
 
     var body: some View {
         if let snap = entry.snapshot {
             let singleRowQuota = snap.usesSingleRowQuotaGrid(for: entry.providerPreference)
-            let maxRows = singleRowQuota ? 4 : 3
+            let maxRows = layout.maxConversationRows(singleRowQuota: singleRowQuota)
             let visibleItems = Array((entry.conversations?.items ?? []).prefix(maxRows))
 
-            VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: layout.outerSpacing) {
                 // Header: Account + Tier + Agent Status Summary + Refresh
                 HStack(alignment: .center, spacing: 6) {
                     Image(systemName: "bolt.fill")
@@ -569,7 +618,7 @@ private struct QuotaLargeHomeView: View {
                         AgentStatusCompactSummaryPills(snapshot: convs, maxPills: 1)
                     }
 
-                    WidgetRefreshIconButton(intent: RefreshQuotaWidgetIntent())
+                    WidgetRefreshIconButton(intent: RefreshQuotaWidgetIntent(), size: layout.refreshButtonSize)
                 }
 
                 // Top Half: Replicated AccountQuotaSheet 2×2 Metric Grid (tapping opens Quota Sheet)
@@ -578,13 +627,13 @@ private struct QuotaLargeHomeView: View {
                         snapshot: snap,
                         providerPreference: entry.providerPreference,
                         now: entry.date,
-                        density: .regular
+                        density: layout.density
                     )
                 }
                 .buttonStyle(.plain)
 
-                // Bottom Half: Active Conversations (3 rows for 2×2 quota grid, 4 rows for single-row Free/filtered grid)
-                VStack(alignment: .leading, spacing: 6.5) {
+                // Bottom Half: Active Conversations (adaptive row budget for compact iPad vs full iPhone Large)
+                VStack(alignment: .leading, spacing: layout.sectionHeaderSpacing) {
                     HStack(alignment: .center) {
                         Text(String(localized: "活跃对话"))
                             .font(.system(size: 11.5, weight: .bold))
@@ -596,14 +645,14 @@ private struct QuotaLargeHomeView: View {
                     }
 
                     if !visibleItems.isEmpty {
-                        VStack(spacing: 6.5) {
+                        VStack(spacing: layout.rowSpacing) {
                             ForEach(visibleItems) { item in
                                 WidgetConversationRow(
                                     item: item,
                                     now: entry.date,
                                     showStepCount: false,
-                                    verticalPadding: 7.5,
-                                    maxRowHeight: 50,
+                                    verticalPadding: layout.rowVerticalPadding,
+                                    maxRowHeight: layout.maxRowHeight,
                                     gatewayId: entry.conversations?.gatewayId ?? snap.gatewayId
                                 )
                             }
@@ -643,7 +692,7 @@ private struct QuotaLargeHomeView: View {
     }
 }
 
-// MARK: - 7. iPad Extra Large (.systemExtraLarge — Left Panel Quota Stack, Right 5 Active Conversations)
+// MARK: - 7. iPad Extra Large (.systemExtraLarge — Left Panel Quota Stack, Right Active Conversations)
 
 private struct QuotaExtraLargeHomeView: View {
     let entry: QuotaWidgetEntry
@@ -652,13 +701,14 @@ private struct QuotaExtraLargeHomeView: View {
 
     private var isDark: Bool { colorScheme == .dark }
     private var isFullColor: Bool { renderingMode == .fullColor }
+    private var layout: QuotaExtraLargeLayoutSpec { QuotaExtraLargeLayoutSpec.resolve(for: entry.displaySize) }
 
     var body: some View {
         if let snap = entry.snapshot {
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: layout.paneSpacing) {
                 // Left Pane (~45%): Account Quota Panel Cards
                 Link(destination: QuotaWidgetConstants.quotaDeepLinkURL(gatewayId: snap.gatewayId)) {
-                    VStack(alignment: .leading, spacing: 8.5) {
+                    VStack(alignment: .leading, spacing: layout.leftStackSpacing) {
                         HStack(spacing: 6) {
                             Image(systemName: "bolt.fill")
                                 .font(.system(size: 13, weight: .bold))
@@ -669,6 +719,7 @@ private struct QuotaExtraLargeHomeView: View {
                                 .font(.system(size: 14.5, weight: .bold))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
+                                .minimumScaleFactor(0.8)
 
                             if let tier = snap.tierBadgeLabel {
                                 WidgetTierBadge(label: tier)
@@ -679,7 +730,10 @@ private struct QuotaExtraLargeHomeView: View {
                         WidgetQuotaPanelStack(
                             snapshot: snap,
                             providerPreference: entry.providerPreference,
-                            now: entry.date
+                            now: entry.date,
+                            density: layout.stackDensity,
+                            spacing: layout.stackCellSpacing,
+                            showPaceTag: layout.showPaceTagInStack
                         )
 
                         Spacer(minLength: 0)
@@ -688,7 +742,8 @@ private struct QuotaExtraLargeHomeView: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .frame(width: layout.leftPaneWidth, alignment: .topLeading)
+                .frame(maxWidth: layout.leftPaneWidth == nil ? .infinity : nil, maxHeight: .infinity, alignment: .topLeading)
 
                 Rectangle()
                     .fill(isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.08))
@@ -696,7 +751,7 @@ private struct QuotaExtraLargeHomeView: View {
                     .padding(.vertical, 2)
 
                 // Right Pane (~55%): Active Conversations Queue (up to 5 items)
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: layout.rightStackSpacing) {
                     HStack(alignment: .center, spacing: 6) {
                         Image("AppLogoTransparent")
                             .renderingMode(.original)
@@ -714,16 +769,18 @@ private struct QuotaExtraLargeHomeView: View {
                             AgentStatusCompactSummaryPills(snapshot: convs, maxPills: 2)
                         }
 
-                        WidgetRefreshIconButton(intent: RefreshQuotaWidgetIntent())
+                        WidgetRefreshIconButton(intent: RefreshQuotaWidgetIntent(), size: layout.refreshButtonSize)
                     }
 
                     if let convs = entry.conversations, !convs.items.isEmpty {
-                        VStack(spacing: 6) {
-                            ForEach(Array(convs.items.prefix(5))) { item in
+                        VStack(spacing: layout.rowSpacing) {
+                            ForEach(Array(convs.items.prefix(layout.maxConversationRows))) { item in
                                 WidgetConversationRow(
                                     item: item,
                                     now: entry.date,
                                     showStepCount: true,
+                                    verticalPadding: layout.rowVerticalPadding,
+                                    maxRowHeight: layout.maxRowHeight,
                                     gatewayId: convs.gatewayId ?? snap.gatewayId
                                 )
                             }
@@ -748,7 +805,6 @@ private struct QuotaExtraLargeHomeView: View {
                     Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .layoutPriority(1.2)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
@@ -759,84 +815,6 @@ private struct QuotaExtraLargeHomeView: View {
 }
 
 // MARK: - Replicated AccountQuotaSheet Panel Grid & Metric Cells
-
-private enum WidgetQuotaCellDensity {
-    case compact   // .systemMedium
-    case regular   // .systemLarge
-    case spacious  // .systemExtraLarge
-
-    var titleFontSize: CGFloat {
-        switch self {
-        case .compact: return 10.0
-        case .regular: return 10.5
-        case .spacious: return 11.5
-        }
-    }
-
-    var percentFontSize: CGFloat {
-        switch self {
-        case .compact: return 11.0
-        case .regular: return 11.5
-        case .spacious: return 12.5
-        }
-    }
-
-    var resetFontSize: CGFloat {
-        switch self {
-        case .compact: return 9.0
-        case .regular: return 9.5
-        case .spacious: return 10.0
-        }
-    }
-
-    var barHeight: CGFloat {
-        switch self {
-        case .compact: return 4.5
-        case .regular: return 5.0
-        case .spacious: return 5.5
-        }
-    }
-
-    var innerSpacing: CGFloat {
-        switch self {
-        case .compact: return 3.5
-        case .regular: return 4.5
-        case .spacious: return 4.5
-        }
-    }
-
-    var horizontalPadding: CGFloat {
-        switch self {
-        case .compact: return 8.0
-        case .regular: return 8.5
-        case .spacious: return 10.0
-        }
-    }
-
-    var verticalPadding: CGFloat {
-        switch self {
-        case .compact: return 6.0
-        case .regular: return 8.5
-        case .spacious: return 8.5
-        }
-    }
-
-    var gridSpacing: CGFloat {
-        switch self {
-        case .compact: return 6.0
-        case .regular: return 7.5
-        case .spacious: return 7.0
-        }
-    }
-
-    var maxCellHeight: CGFloat? {
-        switch self {
-        case .compact: return 55.0
-        case .regular: return 62.0
-        case .spacious: return nil
-        }
-    }
-}
 
 private struct WidgetQuotaCellSpec: Identifiable {
     let id: String
@@ -948,12 +926,15 @@ private struct WidgetQuotaPanelStack: View {
     let snapshot: QuotaWidgetSnapshot
     let providerPreference: QuotaWidgetProviderPreference
     let now: Date
+    var density: WidgetQuotaCellDensity = .spacious
+    var spacing: CGFloat = WidgetQuotaCellDensity.spacious.gridSpacing
+    var showPaceTag: Bool = true
 
     var body: some View {
         let specs = snapshot.panelCellSpecs(for: providerPreference)
         let selectedKey = snapshot.resolvedSelectedBucketRaw
 
-        VStack(spacing: WidgetQuotaCellDensity.spacious.gridSpacing) {
+        VStack(spacing: spacing) {
             ForEach(specs) { spec in
                 WidgetQuotaMetricCell(
                     title: spec.title,
@@ -962,8 +943,8 @@ private struct WidgetQuotaPanelStack: View {
                     now: now,
                     showPaceCursor: snapshot.paceCursorEnabled,
                     isSelected: selectedKey == spec.id,
-                    density: .spacious,
-                    showPaceTag: spec.windowHours >= 168.0
+                    density: density,
+                    showPaceTag: showPaceTag && spec.windowHours >= 168.0
                 )
             }
         }
@@ -998,9 +979,9 @@ private struct WidgetQuotaMetricCell: View {
                     .tracking(-0.15)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .minimumScaleFactor(0.72)
 
-                Spacer(minLength: 3)
+                Spacer(minLength: 2)
 
                 Text(widgetFormatPercent(percent, decimals: 1))
                     .font(.system(size: density.percentFontSize, weight: .bold, design: .monospaced))

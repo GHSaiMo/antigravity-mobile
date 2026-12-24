@@ -10,6 +10,21 @@ nonisolated struct AgentStatusWidgetEntry: TimelineEntry {
     let snapshot: AgentConversationsWidgetSnapshot?
     let isPaired: Bool
     let isStale: Bool
+    let displaySize: CGSize
+
+    init(
+        date: Date,
+        snapshot: AgentConversationsWidgetSnapshot?,
+        isPaired: Bool,
+        isStale: Bool,
+        displaySize: CGSize = .zero
+    ) {
+        self.date = date
+        self.snapshot = snapshot
+        self.isPaired = isPaired
+        self.isStale = isStale
+        self.displaySize = displaySize
+    }
 }
 
 nonisolated struct AgentStatusTimelineProvider: TimelineProvider {
@@ -19,19 +34,22 @@ nonisolated struct AgentStatusTimelineProvider: TimelineProvider {
             date: now,
             snapshot: AgentConversationsWidgetSnapshot.demoPlaceholder(now: now),
             isPaired: true,
-            isStale: false
+            isStale: false,
+            displaySize: context.displaySize
         )
     }
 
     func getSnapshot(in context: Context, completion: @escaping (AgentStatusWidgetEntry) -> Void) {
         let now = Date()
+        let displaySize = context.displaySize
         if context.isPreview {
             completion(AgentStatusWidgetEntry(
                 date: now,
                 snapshot: QuotaWidgetStore.shared.loadConversationsSnapshot()
                     ?? AgentConversationsWidgetSnapshot.demoPlaceholder(now: now),
                 isPaired: true,
-                isStale: false
+                isStale: false,
+                displaySize: displaySize
             ))
             return
         }
@@ -42,12 +60,14 @@ nonisolated struct AgentStatusTimelineProvider: TimelineProvider {
             date: now,
             snapshot: cached ?? (paired ? AgentConversationsWidgetSnapshot.demoPlaceholder(now: now) : nil),
             isPaired: paired,
-            isStale: false
+            isStale: false,
+            displaySize: displaySize
         ))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<AgentStatusWidgetEntry>) -> Void) {
         let now = Date()
+        let displaySize = context.displaySize
         let config = QuotaWidgetStore.shared.loadConfig()
         let cached = QuotaWidgetStore.shared.loadConversationsSnapshot()
         let nextRefresh = Calendar.current.date(byAdding: .minute, value: 15, to: now)
@@ -55,7 +75,13 @@ nonisolated struct AgentStatusTimelineProvider: TimelineProvider {
 
         // Synchronous <1ms fast-path when recent local App Group snapshot exists
         if let cached, now.timeIntervalSince(cached.syncedAt) < 15 * 60 {
-            let entry = AgentStatusWidgetEntry(date: now, snapshot: cached, isPaired: true, isStale: false)
+            let entry = AgentStatusWidgetEntry(
+                date: now,
+                snapshot: cached,
+                isPaired: true,
+                isStale: false,
+                displaySize: displaySize
+            )
             completion(Timeline(entries: [entry], policy: .after(nextRefresh)))
             return
         }
@@ -65,13 +91,13 @@ nonisolated struct AgentStatusTimelineProvider: TimelineProvider {
 
             let entry: AgentStatusWidgetEntry
             if let fresh {
-                entry = AgentStatusWidgetEntry(date: now, snapshot: fresh, isPaired: true, isStale: false)
+                entry = AgentStatusWidgetEntry(date: now, snapshot: fresh, isPaired: true, isStale: false, displaySize: displaySize)
             } else if let cached {
                 let stale = now.timeIntervalSince(cached.syncedAt) > 25 * 60
-                entry = AgentStatusWidgetEntry(date: now, snapshot: cached, isPaired: true, isStale: stale)
+                entry = AgentStatusWidgetEntry(date: now, snapshot: cached, isPaired: true, isStale: stale, displaySize: displaySize)
             } else {
                 let paired = config?.isPaired ?? false
-                entry = AgentStatusWidgetEntry(date: now, snapshot: nil, isPaired: paired, isStale: false)
+                entry = AgentStatusWidgetEntry(date: now, snapshot: nil, isPaired: paired, isStale: false, displaySize: displaySize)
             }
 
             completion(Timeline(entries: [entry], policy: .after(nextRefresh)))
@@ -90,6 +116,7 @@ public struct AgentStatusWidget: Widget {
         }
         .configurationDisplayName(String(localized: "活跃对话"))
         .description(String(localized: "在主屏幕与 CarPlay 随时查看待确认、运行中的 Agent 任务，轻点直达对话。"))
+        .contentMarginsDisabled()
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
@@ -99,6 +126,19 @@ public struct AgentStatusWidget: Widget {
 private struct AgentStatusWidgetEntryView: View {
     let entry: AgentStatusWidgetEntry
     @Environment(\.widgetFamily) private var family
+
+    private var cardInsets: WidgetCardInsets {
+        switch family {
+        case .systemSmall:
+            return AgentSmallLayoutSpec.resolve(for: entry.displaySize).cardInsets
+        case .systemMedium:
+            return AgentMediumLayoutSpec.resolve(for: entry.displaySize).cardInsets
+        case .systemLarge:
+            return AgentLargeLayoutSpec.resolve(for: entry.displaySize).cardInsets
+        default:
+            return AgentSmallLayoutSpec.resolve(for: entry.displaySize).cardInsets
+        }
+    }
 
     var body: some View {
         Group {
@@ -115,6 +155,8 @@ private struct AgentStatusWidgetEntryView: View {
                     .widgetURL(smallDeepLinkURL)
             }
         }
+        .padding(.vertical, cardInsets.vertical)
+        .padding(.horizontal, cardInsets.horizontal)
         .environment(\.layoutDirection, isWidgetRTLLocale() ? .rightToLeft : .leftToRight)
         .applyWidgetWesternDigits()
         .containerBackground(for: .widget) {
@@ -140,6 +182,7 @@ private struct AgentStatusSmallView: View {
 
     private var isDark: Bool { colorScheme == .dark }
     private var isFullColor: Bool { renderingMode == .fullColor }
+    private var layout: AgentSmallLayoutSpec { AgentSmallLayoutSpec.resolve(for: entry.displaySize) }
 
     var body: some View {
         if let snap = entry.snapshot {
@@ -156,18 +199,18 @@ private struct AgentStatusSmallView: View {
 
                     Spacer(minLength: 2)
 
-                    WidgetRefreshIconButton(intent: RefreshAgentStatusWidgetIntent())
+                    WidgetRefreshIconButton(intent: RefreshAgentStatusWidgetIntent(), size: layout.refreshButtonSize)
                 }
 
-                Spacer(minLength: 8)
+                Spacer(minLength: layout.spacerMin)
 
                 if let top = snap.topItem {
                     VStack(alignment: .leading, spacing: 5) {
                         Text(top.title)
-                            .font(.system(size: 14, weight: .bold))
+                            .font(.system(size: layout.titleFontSize, weight: .bold))
                             .foregroundStyle(.primary)
                             .lineLimit(2)
-                            .lineSpacing(1.5)
+                            .lineSpacing(layout.titleLineSpacing)
 
                         HStack(spacing: 4) {
                             Image(systemName: top.displayWorkspace == "Chat" ? "bubble.left" : "folder")
@@ -189,7 +232,7 @@ private struct AgentStatusSmallView: View {
                         )
                     }
 
-                    Spacer(minLength: 8)
+                    Spacer(minLength: layout.spacerMin)
 
                     HStack(spacing: 4) {
                         if top.stepCount > 0 {
@@ -250,10 +293,11 @@ private struct AgentStatusMediumView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private var isDark: Bool { colorScheme == .dark }
+    private var layout: AgentMediumLayoutSpec { AgentMediumLayoutSpec.resolve(for: entry.displaySize) }
 
     var body: some View {
         if let snap = entry.snapshot {
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: layout.outerSpacing) {
                 HStack(alignment: .center, spacing: 6) {
                     Image("AppLogoTransparent")
                         .renderingMode(.original)
@@ -270,14 +314,19 @@ private struct AgentStatusMediumView: View {
 
                     Spacer(minLength: 4)
 
-                    WidgetRefreshIconButton(intent: RefreshAgentStatusWidgetIntent())
+                    WidgetRefreshIconButton(intent: RefreshAgentStatusWidgetIntent(), size: layout.refreshButtonSize)
                 }
 
                 if !snap.items.isEmpty {
-                    VStack(spacing: 5) {
-                        ForEach(Array(snap.items.prefix(3))) { item in
-                            CompactMediumConversationRow(item: item, now: entry.date, gatewayId: snap.gatewayId)
-                                .frame(maxHeight: 34)
+                    VStack(spacing: layout.rowSpacing) {
+                        ForEach(Array(snap.items.prefix(layout.maxRows))) { item in
+                            CompactMediumConversationRow(
+                                item: item,
+                                now: entry.date,
+                                verticalPadding: layout.rowVerticalPadding,
+                                gatewayId: snap.gatewayId
+                            )
+                            .frame(maxHeight: layout.maxRowHeight)
                         }
                     }
                     Spacer(minLength: 0)
@@ -321,6 +370,7 @@ private struct AgentStatusMediumView: View {
 private struct CompactMediumConversationRow: View {
     let item: AgentWidgetConversationItem
     let now: Date
+    var verticalPadding: CGFloat = 6
     var gatewayId: String? = nil
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.widgetRenderingMode) private var renderingMode
@@ -404,7 +454,7 @@ private struct CompactMediumConversationRow: View {
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.vertical, verticalPadding)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 8.5, style: .continuous)
@@ -422,10 +472,12 @@ private struct AgentStatusLargeView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private var isDark: Bool { colorScheme == .dark }
+    private var layout: AgentLargeLayoutSpec { AgentLargeLayoutSpec.resolve(for: entry.displaySize) }
 
     var body: some View {
         if let snap = entry.snapshot {
-            VStack(alignment: .leading, spacing: 7.5) {
+            let visibleItems = Array(snap.items.prefix(layout.maxRows))
+            VStack(alignment: .leading, spacing: layout.outerSpacing) {
                 HStack(alignment: .center, spacing: 6) {
                     Image("AppLogoTransparent")
                         .renderingMode(.original)
@@ -442,18 +494,18 @@ private struct AgentStatusLargeView: View {
 
                     AgentStatusCompactSummaryPills(snapshot: snap, maxPills: 2)
 
-                    WidgetRefreshIconButton(intent: RefreshAgentStatusWidgetIntent())
+                    WidgetRefreshIconButton(intent: RefreshAgentStatusWidgetIntent(), size: layout.refreshButtonSize)
                 }
 
-                if !snap.items.isEmpty {
-                    VStack(spacing: 5.5) {
-                        ForEach(Array(snap.items.prefix(6))) { item in
+                if !visibleItems.isEmpty {
+                    VStack(spacing: layout.rowSpacing) {
+                        ForEach(visibleItems) { item in
                             WidgetConversationRow(
                                 item: item,
                                 now: entry.date,
                                 showStepCount: true,
-                                verticalPadding: 5.5,
-                                maxRowHeight: 48,
+                                verticalPadding: layout.rowVerticalPadding,
+                                maxRowHeight: layout.maxRowHeight,
                                 gatewayId: snap.gatewayId
                             )
                         }
@@ -486,7 +538,7 @@ private struct AgentStatusLargeView: View {
                     Spacer()
                 }
 
-                if snap.items.count < 6 {
+                if visibleItems.count < layout.maxRows {
                     Spacer(minLength: 0)
                 }
 
