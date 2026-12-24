@@ -563,25 +563,54 @@ struct LiveActivitySettingsView: View {
     @State private var pushManager = PushNotificationManager.shared
 
     var body: some View {
+        let isSystemDisabled = PushPermissionSyncPolicy.shouldShowLiveActivitySystemSettingsPrompt(
+            isDemoMode: settings.isDemoMode,
+            systemEnabled: pushManager.liveActivityAuthorizationEnabled
+        )
+
         Form {
             Section(
                 footer: Text("在灵动岛和锁屏上显示任务进展及后台命令。")
             ) {
-                Toggle(isOn: $settings.enableLiveActivities) {
-                    Text("灵动岛与实时活动")
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.84)
-                }
-                .onChange(of: settings.enableLiveActivities) { _, enabled in
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    if !enabled {
-                        ActivityManager.shared.endAllActivities(finalStatus: "CANCELLED", dismissalPolicy: .immediate)
+                if isSystemDisabled {
+                    Button {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        }
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text("灵动岛与实时活动")
+                                .foregroundColor(.primary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.84)
+                                .layoutPriority(1)
+                            Spacer(minLength: 6)
+                            Text("前往系统设置开启")
+                                .font(.subheadline)
+                                .foregroundColor(.indigo)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.78)
+                        }
                     }
-                    pushManager.syncPreferencesWithGateway()
+                } else {
+                    Toggle(isOn: $settings.enableLiveActivities) {
+                        Text("灵动岛与实时活动")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.84)
+                    }
+                    .onChange(of: settings.enableLiveActivities) { _, enabled in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        if enabled {
+                            pushManager.syncAllTokensIfPaired(force: true)
+                        } else {
+                            ActivityManager.shared.endAllActivities(finalStatus: "CANCELLED", dismissalPolicy: .immediate)
+                            pushManager.syncPreferencesWithGateway()
+                        }
+                    }
                 }
             }
 
-            if settings.enableLiveActivities {
+            if !isSystemDisabled && settings.enableLiveActivities {
                 Section(
                     footer: Text(settings.liveActivitySummaryVisibility.footerDescription)
                 ) {
@@ -650,6 +679,12 @@ struct LiveActivitySettingsView: View {
         }
         .navigationTitle(String(localized: "灵动岛与实时活动"))
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            ActivityManager.shared.reconcileActiveActivities()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            ActivityManager.shared.reconcileActiveActivities()
+        }
     }
 }
 
