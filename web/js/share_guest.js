@@ -806,7 +806,6 @@
       let recvChain = Promise.resolve();
       ws.onopen = async () => {
         if (activeWS !== ws || !creds || !creds.aesKey) return;
-        reconnectAttempt = 0;
         try {
           const openFrame = {
             path: `/gateway/cascade/stream?cascadeId=${encodeURIComponent(cid)}&format=messages`,
@@ -887,9 +886,6 @@
     if (tickRes.status !== 200 || !tickRes.json || !tickRes.json.ticket) { enterRevokedState(); return; }
     const ws = new WebSocket(`${wsProto}//${location.host}/gateway/cascade/stream?cascadeId=${encodeURIComponent(cid)}&format=messages&ticket=${encodeURIComponent(tickRes.json.ticket)}`);
     activeWS = ws;
-    ws.onopen = () => {
-      if (activeWS === ws) reconnectAttempt = 0;
-    };
     ws.onmessage = (ev) => {
       if (activeWS !== ws) return;
       try { handleStreamFrame(JSON.parse(ev.data)); } catch (_) {}
@@ -903,8 +899,8 @@
 
   function handleStreamFrame(frame) {
     if (!frame || typeof frame !== "object") return;
-    if (frame.type === "noop" || frame.type === "progress") return;
     reconnectAttempt = 0;
+    if (frame.type === "noop" || frame.type === "progress") return;
     if (frame.type === "guest_state") {
       if (frame.status === "expired") { enterExpiredState(); return; }
       if (frame.status === "revoked") { enterRevokedState(); return; }

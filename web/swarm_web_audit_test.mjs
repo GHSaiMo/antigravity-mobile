@@ -381,6 +381,7 @@ test("SWARM-LIFE-01: CIRunsManager stops timer on cascade mismatch/reset, blocks
   const makeNode = (id = "") => {
     const classes = new Set();
     const attrs = new Map();
+    const listeners = {};
     const node = {
       id,
       className: "",
@@ -411,7 +412,8 @@ test("SWARM-LIFE-01: CIRunsManager stops timer on cascade mismatch/reset, blocks
       },
       querySelector: () => null,
       querySelectorAll: () => [],
-      addEventListener() {},
+      addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+      _fire(ev, arg) { (listeners[ev] || []).forEach((fn) => fn(arg)); },
     };
     return node;
   };
@@ -465,15 +467,74 @@ test("SWARM-LIFE-01: CIRunsManager stops timer on cascade mismatch/reset, blocks
   assert.equal(intervals.size, 0, "mismatched activeCascadeId must stop live timer");
   assert.equal(appended.has("mgy-ci-runs-container"), false, "stale cid-A CI runs must be removed on cid-B");
 
-  // 3. Explicit reset() stops timer & drops stale in-flight refresh
+  // 3. Explicit reset() stops timer & drops stale in-flight refreshRun without repopulating cid-B
   ctx.activeCascadeId = "cid-A";
-  ctx.CIRunsManager.syncFromServer("cid-A", [
-    { host: "github.com", owner: "acme", repo: "app", runId: 102, status: "in_progress", url: "https://github.com/acme/app/actions/runs/102" },
-  ]);
+  const run102 = {
+    host: "github.com",
+    owner: "acme",
+    repo: "app",
+    runId: 102,
+    status: "in_progress",
+    url: "https://github.com/acme/app/actions/runs/102",
+  };
+  ctx.CIRunsManager.syncFromServer("cid-A", [run102]);
   assert.equal(intervals.size, 1);
+  const triggerRefreshClick = (key) => {
+    const container = appended.get("mgy-ci-runs-container");
+    assert.ok(container, "expected mounted CI runs container");
+    container._fire("click", {
+      stopPropagation() {},
+      target: {
+        closest: (sel) => (sel === "[data-ci-action]" ? {
+          getAttribute: (k) => (k === "data-ci-action" ? "refresh" : (k === "data-ci-key" ? key : null)),
+        } : null),
+      },
+    });
+  };
+  const key102 = "github.com/acme/app#102";
+  triggerRefreshClick(key102);
+  assert.equal(fetchResolvers.length, 1, "refresh click must start fetch #1");
+
+  // Switch to cid-B and reset before fetch #1 returns
+  ctx.activeCascadeId = "cid-B";
   ctx.CIRunsManager.reset();
   assert.equal(intervals.size, 0, "reset() must stop 1s live timer");
   assert.equal(appended.has("mgy-ci-runs-container"), false, "reset() must clear mounted CI containers");
+
+  fetchResolvers[0]({
+    ok: true,
+    json: async () => ({ runs: [run102] }),
+  });
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(intervals.size, 0, "stale refreshRun response must not restart timer on cid-B");
+  assert.equal(appended.has("mgy-ci-runs-container"), false, "stale refreshRun response must not mount cid-A card on cid-B");
+
+  // 4. Stale refreshRun #1 finishing after returning to cid-A must NOT delete newer refreshRun #2's refreshingKeys lock
+  fetchResolvers.length = 0;
+  ctx.activeCascadeId = "cid-A";
+  ctx.CIRunsManager.syncFromServer("cid-A", [run102]);
+  triggerRefreshClick(key102); // fetch #1
+  assert.equal(fetchResolvers.length, 1);
+  ctx.CIRunsManager.reset();
+  ctx.CIRunsManager.syncFromServer("cid-A", [run102]);
+  triggerRefreshClick(key102); // fetch #2 (new reqSeq)
+  assert.equal(fetchResolvers.length, 2);
+
+  // Resolve stale fetch #1 while fetch #2 is still pending
+  fetchResolvers[0]({ ok: true, json: async () => ({ runs: [run102] }) });
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+
+  // Clicking refresh again must be ignored because fetch #2 still owns refreshingKeys lock
+  triggerRefreshClick(key102);
+  assert.equal(fetchResolvers.length, 2, "stale refreshRun finally must not clear newer refreshRun's refreshingKeys lock");
+
+  // Resolve fetch #2 -> cleans lock cleanly
+  fetchResolvers[1]({ ok: true, json: async () => ({ runs: [{ ...run102, status: "completed", conclusion: "success" }] }) });
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(intervals.size, 0, "completed run stops timer");
 });
 
 test("SWARM-LIFE-02: GuestShareHost stops countdown timer on cascade mismatch and drops stale share mutations", async () => {
@@ -1004,7 +1065,8 @@ test("SWARM-LIFE-06: share_guest.js applies exponential backoff, stops on revoke
   assert.equal(replaceChildCalls, 1, "streaming token update must replace only the changed message row");
   assert.equal(msgChildren[0], firstUserNode, "unchanged message DOM node must be preserved intact");
 
-  // 2. Exponential backoff on repeated abnormal closes
+  // 2. Exponential backoff on open-then-immediate-drop (no valid frame received -> must NOT reset backoff)
+  wsInstance.onopen?.();
   wsInstance.onclose({ code: 1006, reason: "" });
   const t1 = scheduledTimeouts[scheduledTimeouts.length - 1];
   assert.equal(t1.ms, 2500, "first reconnect delay should be 2500ms");
@@ -1012,12 +1074,23 @@ test("SWARM-LIFE-06: share_guest.js applies exponential backoff, stops on revoke
   await new Promise((r) => setImmediate(r));
   await new Promise((r) => setImmediate(r));
 
+  wsInstance.onopen?.();
   wsInstance.onclose({ code: 1006, reason: "" });
   const t2 = scheduledTimeouts[scheduledTimeouts.length - 1];
-  assert.equal(t2.ms, 5000, "second consecutive reconnect delay should back off to 5000ms");
+  assert.equal(t2.ms, 5000, "second consecutive open-then-drop must still back off to 5000ms");
+
+  // Receiving a valid server frame resets backoff back to 2500ms on next drop
+  t2.fn();
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  wsInstance.onopen?.();
+  wsInstance.onmessage({ data: JSON.stringify({ type: "noop" }) });
+  wsInstance.onclose({ code: 1006, reason: "" });
+  const tReset = scheduledTimeouts[scheduledTimeouts.length - 1];
+  assert.equal(tReset.ms, 2500, "valid server frame must reset reconnect backoff to 2500ms");
 
   // 3. 4429 rate-limit cooldown respected
-  t2.fn();
+  tReset.fn();
   await new Promise((r) => setImmediate(r));
   await new Promise((r) => setImmediate(r));
   wsInstance.onclose({ code: 4429, reason: "e2ee_decrypt_rate_limited:45" });
@@ -1050,34 +1123,51 @@ test("SWARM-LIFE-06: share_guest.js applies exponential backoff, stops on revoke
 });
 
 test("SWARM-LIFE-07 & CACHE-01: workspace search / translation logs stale-request guards and full immutable ?v=N cache parity", async () => {
-  // 1. ai_assist_extras translation logs stale-request guard
+  // 1. ai_assist_extras translation logs stale-request guard (testing real overlay reuse & close abort)
   const aiSrc = readWeb("js", "shared", "ai_assist_extras.js");
-  const overlayClasses = new Set();
-  const bodyEl = {
-    innerHTML: "",
-    querySelectorAll: () => [],
-    querySelector: () => null,
-  };
-  const overlayEl = {
-    id: "mgy-ai-logs-overlay",
-    className: "",
-    classList: {
-      add: (...c) => c.forEach((x) => overlayClasses.add(x)),
-      remove: (...c) => c.forEach((x) => overlayClasses.delete(x)),
-      contains: (c) => overlayClasses.has(c),
-    },
-    setAttribute() {},
-    querySelector: (sel) => (sel === "#mgy-ai-logs-body" ? bodyEl : null),
-    addEventListener() {},
+  const mountedById = new Map();
+  let createOverlayCount = 0;
+  const makeOverlay = () => {
+    createOverlayCount += 1;
+    const classes = new Set();
+    const closeListeners = [];
+    const bodyEl = {
+      innerHTML: "",
+      querySelectorAll: () => [],
+      querySelector: () => null,
+    };
+    const closeBtn = {
+      addEventListener(ev, fn) { if (ev === "click") closeListeners.push(fn); },
+      click() { closeListeners.forEach((fn) => fn()); },
+    };
+    return {
+      id: "",
+      className: "",
+      classList: {
+        add: (...c) => c.forEach((x) => classes.add(x)),
+        remove: (...c) => c.forEach((x) => classes.delete(x)),
+        contains: (c) => classes.has(c),
+      },
+      setAttribute() {},
+      querySelector: (sel) => (sel === "#mgy-ai-logs-body" ? bodyEl : (sel === "#btn-ai-logs-close" ? closeBtn : null)),
+      addEventListener() {},
+      _bodyEl: bodyEl,
+      _closeBtn: closeBtn,
+    };
   };
   const logFetches = [];
   const aiCtx = {
     window: {},
     document: {
       readyState: "complete",
-      body: { appendChild() {} },
-      getElementById: (id) => (id === "mgy-ai-logs-overlay" ? overlayEl : null),
-      createElement: () => overlayEl,
+      body: {
+        appendChild(el) {
+          if (el && el.id) mountedById.set(el.id, el);
+          return el;
+        },
+      },
+      getElementById: (id) => mountedById.get(id) || null,
+      createElement: () => makeOverlay(),
       addEventListener() {},
     },
     URLSearchParams,
@@ -1102,6 +1192,10 @@ test("SWARM-LIFE-07 & CACHE-01: workspace search / translation logs stale-reques
 
   aiCtx.MgyAIAssistExtras.openTranslationLogsModal();
   aiCtx.MgyAIAssistExtras.openTranslationLogsModal();
+  assert.equal(createOverlayCount, 1, "second open must reuse existing #sheet-ai-translation-logs overlay");
+  const overlayEl = mountedById.get("sheet-ai-translation-logs");
+  assert.ok(overlayEl, "expected mounted #sheet-ai-translation-logs overlay");
+  const bodyEl = overlayEl._bodyEl;
   assert.equal(logFetches.length, 2);
   assert.equal(logFetches[0].aborted, true, "second log modal open must abort prior in-flight log fetch");
 
@@ -1118,6 +1212,20 @@ test("SWARM-LIFE-07 & CACHE-01: workspace search / translation logs stale-reques
   });
   await new Promise((r) => setTimeout(r, 15));
   assert.ok(bodyEl.innerHTML.includes("fresh-mod") && !bodyEl.innerHTML.includes("stale-mod"), "stale log fetch must not overwrite fresh logs");
+
+  // Closing the logs modal aborts an in-flight fetch and ignores any late resolution
+  aiCtx.MgyAIAssistExtras.openTranslationLogsModal();
+  assert.equal(logFetches.length, 3);
+  overlayEl._closeBtn.click();
+  assert.equal(overlayEl.classList.contains("hidden"), true, "close button hides modal");
+  assert.equal(logFetches[2].aborted, true, "closing modal must abort in-flight log fetch");
+  const htmlAfterClose = bodyEl.innerHTML;
+  logFetches[2].resolve({
+    ok: true,
+    json: async () => ({ entries: [{ module: "after-close-mod", status: "ok", durationMs: 5 }] }),
+  });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(bodyEl.innerHTML, htmlAfterClose, "late response after modal close must not mutate bodyEl");
 
   // 2. phase4 renderWorkspaceSearchTab stale-request guard
   const phase4Src = readWeb("js", "phase4.js");

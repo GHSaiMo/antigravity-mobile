@@ -365,10 +365,12 @@
       }
     } catch (_) {
     } finally {
-      state.refreshingKeys.delete(key);
-      if (reqSeq === state.reqSeq && reqCid === state.cascadeId && !isCascadeMismatch()) {
-        mountInStream();
-        ensureLiveTimer();
+      if (reqSeq === state.reqSeq && reqCid === state.cascadeId) {
+        state.refreshingKeys.delete(key);
+        if (!isCascadeMismatch()) {
+          mountInStream();
+          ensureLiveTimer();
+        }
       }
     }
   }
