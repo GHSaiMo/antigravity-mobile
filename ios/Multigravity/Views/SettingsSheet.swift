@@ -582,10 +582,21 @@ public struct SettingsSheet: View {
                                 .minimumScaleFactor(0.84)
                                 .layoutPriority(1)
                             Spacer(minLength: 6)
-                            Text(settings.enableLiveActivities ? String(localized: "已启用") : String(localized: "已关闭"))
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
+                            if PushPermissionSyncPolicy.shouldShowLiveActivitySystemSettingsPrompt(
+                                isDemoMode: settings.isDemoMode,
+                                systemEnabled: pushManager.liveActivityAuthorizationEnabled
+                            ) {
+                                Text("前往系统设置开启")
+                                    .font(.subheadline)
+                                    .foregroundColor(.indigo)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.78)
+                            } else {
+                                Text(settings.enableLiveActivities ? String(localized: "已启用") : String(localized: "已关闭"))
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                            }
                         }
                     }
 
@@ -1048,6 +1059,7 @@ public struct SettingsSheet: View {
         }
         .task {
             DiagnosticLogStore.shared.setCurrentScreen("Settings")
+            ActivityManager.shared.reconcileActiveActivities()
             async let authRefresh: Void = pushManager.refreshAuthorizationStatus()
             async let aiAssistRefresh: Void = aiAssist.fetchStatus()
             async let alertPrefsRefresh: Void = pushManager.fetchAlertPreferences()
@@ -1144,6 +1156,7 @@ public struct SettingsSheet: View {
             gatewayUpdateStatus = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            ActivityManager.shared.reconcileActiveActivities()
             Task {
                 await pushManager.refreshAuthorizationStatus()
             }

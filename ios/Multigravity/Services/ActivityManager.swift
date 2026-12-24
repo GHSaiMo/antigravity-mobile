@@ -313,6 +313,9 @@ public final class ActivityManager {
     func applyAuthorizationState(_ enabled: Bool) {
         let previous = cachedAuthorizationEnabled
         cachedAuthorizationEnabled = enabled
+        if previous != enabled {
+            PushNotificationManager.shared.handleLiveActivityAuthorizationChange(enabled)
+        }
         if enabled {
             didCleanupWhileDisabled = false
         } else if previous != false {
@@ -331,6 +334,9 @@ public final class ActivityManager {
     ) {
         let previousAuth = cachedAuthorizationEnabled
         cachedAuthorizationEnabled = result.isAuthorized
+        if previousAuth != result.isAuthorized {
+            PushNotificationManager.shared.handleLiveActivityAuthorizationChange(result.isAuthorized)
+        }
         if result.isAuthorized {
             didCleanupWhileDisabled = false
         }
