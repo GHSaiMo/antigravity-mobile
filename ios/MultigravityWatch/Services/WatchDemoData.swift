@@ -35,6 +35,9 @@ nonisolated public enum WatchDemoData {
                 recentSteps: [
                     WatchStepItem(id: "hr-1", kind: "done", text: WatchL10n.tr("已校验构建产物哈希")),
                     WatchStepItem(id: "hr-2", kind: "running", text: "git push --force origin release/v1.4")
+                ],
+                recentMessages: [
+                    WatchChatMessage(id: "hr-m1", role: "agent", text: WatchL10n.tr("强制推送分支到远端发布分支，请确认后执行。"))
                 ]
             )
         case "demo-std-1":
@@ -67,6 +70,10 @@ nonisolated public enum WatchDemoData {
                 recentSteps: [
                     WatchStepItem(id: "s-1", kind: "done", text: WatchL10n.tr("已更新测试夹具")),
                     WatchStepItem(id: "s-2", kind: "running", text: "go test ./internal/e2ee ./internal/proxy")
+                ],
+                recentMessages: [
+                    WatchChatMessage(id: "s-m1", role: "user", text: WatchL10n.tr("帮我检查最近 5 个提交有没有改动 E2EE 握手逻辑")),
+                    WatchChatMessage(id: "s-m2", role: "agent", text: WatchL10n.tr("需要运行端到端加密与代理测试。"))
                 ]
             )
         case "demo-done-1":
@@ -85,6 +92,10 @@ nonisolated public enum WatchDemoData {
                 recentSteps: [
                     WatchStepItem(id: "d-1", kind: "done", text: WatchL10n.tr("已通过全部单元测试")),
                     WatchStepItem(id: "d-2", kind: "done", text: WatchL10n.tr("已整理变更清单"))
+                ],
+                recentMessages: [
+                    WatchChatMessage(id: "d-m1", role: "user", text: WatchL10n.tr("帮我检查最近 5 个提交有没有改动 E2EE 握手逻辑")),
+                    WatchChatMessage(id: "d-m2", role: "agent", text: WatchL10n.tr("测试全绿，是否生成双语发布说明？"))
                 ]
             )
         default:
@@ -104,6 +115,10 @@ nonisolated public enum WatchDemoData {
                     WatchStepItem(id: "r-1", kind: "done", text: WatchL10n.tr("已更新 handshake.go")),
                     WatchStepItem(id: "r-2", kind: "running", text: "go test -race ./internal/..."),
                     WatchStepItem(id: "r-3", kind: "queued", text: WatchL10n.tr("排队：构建 iOS 校验"))
+                ],
+                recentMessages: [
+                    WatchChatMessage(id: "r-m1", role: "user", text: WatchL10n.tr("帮我检查最近 5 个提交有没有改动 E2EE 握手逻辑")),
+                    WatchChatMessage(id: "r-m2", role: "agent", text: WatchL10n.tr("正在执行竞态检查与客户端校验..."))
                 ]
             )
         }
@@ -119,7 +134,7 @@ nonisolated public enum WatchDemoData {
     public static var presetQuickReplies: [String] {
         [
             WatchL10n.tr("继续下一步，默认执行"),
-            WatchL10n.tr("再跑一次 Linux 容器验证"),
+            WatchL10n.tr("展开详细说明"),
             WatchL10n.tr("先停这里，回电脑再看")
         ]
     }

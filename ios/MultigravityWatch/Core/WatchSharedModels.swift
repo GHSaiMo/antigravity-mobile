@@ -665,6 +665,18 @@ nonisolated public struct WatchStepItem: Codable, Identifiable, Equatable, Senda
     public let text: String
 }
 
+nonisolated public struct WatchChatMessage: Codable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let role: String // "user" | "agent" | "error"
+    public let text: String
+
+    public init(id: String, role: String, text: String) {
+        self.id = id
+        self.role = role
+        self.text = text
+    }
+}
+
 nonisolated public struct WatchConversationDetail: Codable, Equatable, Sendable {
     public let cascadeId: String
     public let title: String
@@ -678,6 +690,251 @@ nonisolated public struct WatchConversationDetail: Codable, Equatable, Sendable 
     public let activeModel: String?
     public let cascadeConfigRaw: String?
     public let recentSteps: [WatchStepItem]
+    public let recentMessages: [WatchChatMessage]?
+
+    public init(
+        cascadeId: String,
+        title: String,
+        status: String,
+        stepCount: Int,
+        elapsedText: String,
+        latestAgentText: String,
+        pendingInteraction: WatchPendingInteraction?,
+        canProceed: Bool,
+        proceedArtifactUri: String?,
+        activeModel: String?,
+        cascadeConfigRaw: String?,
+        recentSteps: [WatchStepItem],
+        recentMessages: [WatchChatMessage]? = nil
+    ) {
+        self.cascadeId = cascadeId
+        self.title = title
+        self.status = status
+        self.stepCount = stepCount
+        self.elapsedText = elapsedText
+        self.latestAgentText = latestAgentText
+        self.pendingInteraction = pendingInteraction
+        self.canProceed = canProceed
+        self.proceedArtifactUri = proceedArtifactUri
+        self.activeModel = activeModel
+        self.cascadeConfigRaw = cascadeConfigRaw
+        self.recentSteps = recentSteps
+        self.recentMessages = recentMessages
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case cascadeId, title, status, stepCount, elapsedText, latestAgentText
+        case pendingInteraction, canProceed, proceedArtifactUri, activeModel
+        case cascadeConfigRaw, recentSteps, recentMessages
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        cascadeId = try c.decode(String.self, forKey: .cascadeId)
+        title = try c.decode(String.self, forKey: .title)
+        status = try c.decode(String.self, forKey: .status)
+        stepCount = try c.decode(Int.self, forKey: .stepCount)
+        elapsedText = try c.decode(String.self, forKey: .elapsedText)
+        latestAgentText = try c.decode(String.self, forKey: .latestAgentText)
+        pendingInteraction = try c.decodeIfPresent(WatchPendingInteraction.self, forKey: .pendingInteraction)
+        canProceed = try c.decode(Bool.self, forKey: .canProceed)
+        proceedArtifactUri = try c.decodeIfPresent(String.self, forKey: .proceedArtifactUri)
+        activeModel = try c.decodeIfPresent(String.self, forKey: .activeModel)
+        cascadeConfigRaw = try c.decodeIfPresent(String.self, forKey: .cascadeConfigRaw)
+        recentSteps = try c.decodeIfPresent([WatchStepItem].self, forKey: .recentSteps) ?? []
+        recentMessages = try c.decodeIfPresent([WatchChatMessage].self, forKey: .recentMessages)
+    }
+
+    public var resolvedMessages: [WatchChatMessage] {
+        if let recentMessages, !recentMessages.isEmpty {
+            return recentMessages
+        }
+        let trimmed = latestAgentText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            return [WatchChatMessage(id: "latest-agent", role: "agent", text: trimmed)]
+        }
+        return []
+    }
+}
+
+/// Cleans and bounds gateway trajectory messages for Apple Watch's small screen and 65 KB WCSession payload limit.
+nonisolated public enum WatchMessageFormatter {
+    public static let maxRecentMessages = 6
+    public static let maxEarlierMessageChars = 360
+    public static let maxLatestMessageChars = 900
+    public static let maxLatestAgentChars = 600
+
+    private static let headingRegex = try? NSRegularExpression(pattern: #"^\s{0,3}#{1,6}\s+"#)
+    private static let blockquoteRegex = try? NSRegularExpression(pattern: #"^\s*>\s?"#)
+    private static let bulletRegex = try? NSRegularExpression(pattern: #"^\s*[-*+]\s+"#)
+    private static let hrRegex = try? NSRegularExpression(pattern: #"^\s*([-*_]\s*){3,}$"#)
+    private static let imageRegex = try? NSRegularExpression(pattern: #"!\[([^\]]*)\]\([^)]+\)"#)
+    private static let linkRegex = try? NSRegularExpression(pattern: #"\[([^\]]+)\]\([^)]+\)"#)
+    private static let inlineCodeRegex = try? NSRegularExpression(pattern: #"`([^`\n]+)`"#)
+    private static let boldRegex = try? NSRegularExpression(pattern: #"\*\*([^\n]+?)\*\*|__([^\n]+?)__"#)
+    private static let strikeRegex = try? NSRegularExpression(pattern: #"~~([^\n]+?)~~"#)
+
+    public static func cleanMarkdownForWatch(_ raw: String) -> String {
+        let normalized = raw
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        guard !normalized.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "" }
+
+        let lines = normalized.components(separatedBy: "\n")
+        var outLines: [String] = []
+        var inCodeFence = false
+        var fenceLang = ""
+        var fenceLines: [String] = []
+
+        func flushCodeFence() {
+            let joined = fenceLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !joined.isEmpty && fenceLines.count <= 4 && joined.count <= 120 {
+                outLines.append(joined)
+            } else {
+                let cleanLang = fenceLang.trimmingCharacters(in: .whitespacesAndNewlines)
+                if cleanLang.isEmpty {
+                    outLines.append("[code …]")
+                } else {
+                    outLines.append("[\(String(cleanLang.prefix(16))) code …]")
+                }
+            }
+            fenceLines.removeAll()
+            fenceLang = ""
+        }
+
+        for line in lines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") {
+                if !inCodeFence {
+                    inCodeFence = true
+                    fenceLang = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                    fenceLines.removeAll()
+                } else {
+                    inCodeFence = false
+                    flushCodeFence()
+                }
+                continue
+            }
+            if inCodeFence {
+                fenceLines.append(line)
+                continue
+            }
+
+            if let hrRegex {
+                let ns = line as NSString
+                if hrRegex.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) != nil {
+                    continue
+                }
+            }
+
+            var s = line
+            if let headingRegex {
+                s = headingRegex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: "")
+            }
+            if let blockquoteRegex {
+                s = blockquoteRegex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: "")
+            }
+            if let bulletRegex {
+                s = bulletRegex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: "• ")
+            }
+            if let imageRegex {
+                let ns = s as NSString
+                let matches = imageRegex.matches(in: s, range: NSRange(location: 0, length: ns.length))
+                for m in matches.reversed() {
+                    let alt = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+                    let rep = alt.isEmpty ? "[image]" : "[\(alt)]"
+                    if let r = Range(m.range, in: s) {
+                        s.replaceSubrange(r, with: rep)
+                    }
+                }
+            }
+            if let linkRegex {
+                s = linkRegex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: "$1")
+            }
+            if let inlineCodeRegex {
+                s = inlineCodeRegex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: "$1")
+            }
+            if let boldRegex {
+                s = boldRegex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: "$1$2")
+            }
+            if let strikeRegex {
+                s = strikeRegex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: "$1")
+            }
+            let cleaned = s.trimmingCharacters(in: .whitespaces)
+            if cleaned.isEmpty {
+                if outLines.last != "" && !outLines.isEmpty {
+                    outLines.append("")
+                }
+            } else {
+                outLines.append(cleaned)
+            }
+        }
+        if inCodeFence {
+            flushCodeFence()
+        }
+        while outLines.last == "" {
+            outLines.removeLast()
+        }
+        return outLines.joined(separator: "\n")
+    }
+
+    public static func truncate(_ text: String, maxChars: Int) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard maxChars > 1, trimmed.count > maxChars else { return trimmed }
+        return String(trimmed.prefix(maxChars - 1)).trimmingCharacters(in: .whitespacesAndNewlines) + "…"
+    }
+
+    /// Extracts bounded `user`/`agent`/`error` context messages and prefers a real `agent`/`error`
+    /// reply for `latestAgentText` (preventing `tools` or `step_plan` summaries from shadowing real prose).
+    public static func extractContext(from rawMessages: [[String: Any]]) -> (recentMessages: [WatchChatMessage], latestAgentText: String) {
+        let nonChatTypes: Set<String> = ["tools", "step_plan", "subagent", "workflow", "ask_question"]
+        var chatCandidates: [(id: String, role: String, text: String)] = []
+        var fallbackNonUserText = ""
+
+        for (idx, m) in rawMessages.enumerated() {
+            let typeLower = ((m["type"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let roleLower = ((m["role"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let primaryText = (m["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let fallbackContent = (m["content"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let rawText = primaryText.isEmpty ? fallbackContent : primaryText
+            guard !rawText.isEmpty else { continue }
+
+            let cleaned = cleanMarkdownForWatch(rawText)
+            guard !cleaned.isEmpty else { continue }
+
+            let msgId = ((m["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? "m-\(idx)"
+
+            if typeLower == "user" || (typeLower.isEmpty && roleLower == "user") {
+                chatCandidates.append((id: msgId, role: "user", text: cleaned))
+            } else if typeLower == "error" {
+                chatCandidates.append((id: msgId, role: "error", text: cleaned))
+                fallbackNonUserText = cleaned
+            } else if typeLower == "agent" || (typeLower.isEmpty && (roleLower == "assistant" || roleLower == "agent") && !nonChatTypes.contains(typeLower)) {
+                chatCandidates.append((id: msgId, role: "agent", text: cleaned))
+                fallbackNonUserText = cleaned
+            } else if !nonChatTypes.contains(typeLower) && roleLower != "user" && typeLower.isEmpty {
+                chatCandidates.append((id: msgId, role: "agent", text: cleaned))
+                fallbackNonUserText = cleaned
+            } else if typeLower != "user" && roleLower != "user" {
+                fallbackNonUserText = cleaned
+            }
+        }
+
+        let tail = Array(chatCandidates.suffix(maxRecentMessages))
+        let boundedMessages: [WatchChatMessage] = tail.enumerated().map { idx, item in
+            let isLast = (idx == tail.count - 1)
+            let cap = isLast ? maxLatestMessageChars : maxEarlierMessageChars
+            return WatchChatMessage(
+                id: item.id,
+                role: item.role,
+                text: truncate(item.text, maxChars: cap)
+            )
+        }
+
+        let preferredAgent = chatCandidates.last(where: { $0.role == "agent" || $0.role == "error" })?.text ?? fallbackNonUserText
+        let latestAgentText = truncate(preferredAgent, maxChars: maxLatestAgentChars)
+        return (boundedMessages, latestAgentText)
+    }
 }
 
 nonisolated public struct WatchWorkspaceItem: Codable, Identifiable, Hashable, Sendable {
@@ -1003,6 +1260,33 @@ nonisolated public struct WatchDashboardSnapshot: Codable, Equatable, Sendable {
 
     public var runningCount: Int {
         conversations.filter(\.isRunning).count
+    }
+
+    public static func emptyPlaceholder(
+        hostName: String = "",
+        connectionLabel: String = "",
+        isOnline: Bool = false,
+        now: Date = Date()
+    ) -> WatchDashboardSnapshot {
+        let zero = WatchQuotaBucket(remainingPercent: 0, resetText: "--", pacePosition: nil)
+        return WatchDashboardSnapshot(
+            hostName: hostName.isEmpty ? WatchL10n.tr("开发主机") : hostName,
+            connectionLabel: connectionLabel.isEmpty ? WatchL10n.tr("离线") : connectionLabel,
+            latencyMs: nil,
+            isOnline: isOnline,
+            geminiShort: zero,
+            geminiWeeklyPercent: 0,
+            claudeShort: zero,
+            claudeWeeklyPercent: 0,
+            gemini5h: nil,
+            geminiWeekly: nil,
+            claude5h: nil,
+            claudeWeekly: nil,
+            accounts: [],
+            hasQuotaData: false,
+            conversations: [],
+            syncedAt: now
+        )
     }
 
     public static func demoPlaceholder(now: Date = Date()) -> WatchDashboardSnapshot {

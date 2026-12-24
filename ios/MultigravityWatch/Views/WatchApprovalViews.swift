@@ -10,10 +10,17 @@ struct WatchStandardApprovalView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var model = WatchAppModel.shared
     @State private var detail: WatchConversationDetail?
+    @State private var isLoading = false
+    @State private var loadFailed = false
     @State private var isSubmitting = false
 
     private var resolvedDetail: WatchConversationDetail {
-        detail ?? model.detailsByCascade[cascadeId] ?? WatchDemoData.detail(for: cascadeId)
+        detail ?? model.placeholderDetail(for: cascadeId)
+    }
+
+    private var hasResolvedContext: Bool {
+        if model.isDemoMode || model.forcedScreenArg != nil { return true }
+        return resolvedDetail.pendingInteraction != nil || !commandText.isEmpty
     }
 
     private var stepIndex: Int {
@@ -25,7 +32,9 @@ struct WatchStandardApprovalView: View {
     }
 
     private var commandText: String {
-        resolvedDetail.pendingInteraction?.commandOrTarget ?? resolvedDetail.latestAgentText
+        let primary = resolvedDetail.pendingInteraction?.commandOrTarget.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !primary.isEmpty { return primary }
+        return resolvedDetail.latestAgentText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var hostName: String {
@@ -65,11 +74,31 @@ struct WatchStandardApprovalView: View {
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(MgyWatchColors.muted)
                             .lineLimit(1)
-                        Text(commandText)
-                            .font(.system(size: 12, weight: .medium, design: .monospaced))
-                            .foregroundStyle(.white)
-                            .lineLimit(3)
-                            .fixedSize(horizontal: false, vertical: true)
+                        if isLoading && !hasResolvedContext {
+                            HStack(spacing: 6) {
+                                ProgressView()
+                                    .tint(MgyWatchColors.indigoBright)
+                                    .scaleEffect(0.72)
+                                Text(WatchL10n.tr("加载中..."))
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(MgyWatchColors.muted)
+                            }
+                        } else if loadFailed && !hasResolvedContext {
+                            Button {
+                                Task { await reloadDetail() }
+                            } label: {
+                                Text(WatchL10n.tr("加载失败，轻点重试"))
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(MgyWatchColors.orange)
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            Text(commandText.isEmpty ? resolvedDetail.title : commandText)
+                                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                                .foregroundStyle(.white)
+                                .lineLimit(4)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 9)
@@ -111,10 +140,10 @@ struct WatchStandardApprovalView: View {
                         .padding(.horizontal, 8)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 9)
-                        .background(Capsule().fill(MgyWatchColors.indigo))
+                        .background(Capsule().fill((isLoading && !hasResolvedContext) ? MgyWatchColors.indigo.opacity(0.45) : MgyWatchColors.indigo))
                     }
                     .buttonStyle(.plain)
-                    .disabled(isSubmitting)
+                    .disabled(isSubmitting || (isLoading && !hasResolvedContext))
 
                     HStack(spacing: 6) {
                         Button {
@@ -142,7 +171,7 @@ struct WatchStandardApprovalView: View {
                                 )
                         }
                         .buttonStyle(.plain)
-                        .disabled(isSubmitting)
+                        .disabled(isSubmitting || (isLoading && !hasResolvedContext))
 
                         Button {
                             if model.forcedScreenArg == nil {
@@ -166,11 +195,20 @@ struct WatchStandardApprovalView: View {
                 .padding(.bottom, 6)
             }
         }
-        .task {
+        .task(id: cascadeId) {
             if model.forcedScreenArg == nil {
-                detail = await model.loadDetail(cascadeId: cascadeId)
+                await reloadDetail()
             }
         }
+    }
+
+    private func reloadDetail() async {
+        isLoading = true
+        loadFailed = false
+        let res = await model.loadDetailWithStatus(cascadeId: cascadeId)
+        detail = res.detail
+        loadFailed = !res.didLoadLive
+        isLoading = false
     }
 }
 
@@ -185,6 +223,8 @@ struct WatchHighRiskApprovalView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var model = WatchAppModel.shared
     @State private var detail: WatchConversationDetail?
+    @State private var isLoading = false
+    @State private var loadFailed = false
     @State private var isArmed: Bool
     @State private var isSubmitting = false
     @State private var relockTask: Task<Void, Never>?
@@ -196,7 +236,12 @@ struct WatchHighRiskApprovalView: View {
     }
 
     private var resolvedDetail: WatchConversationDetail {
-        detail ?? model.detailsByCascade[cascadeId] ?? WatchDemoData.detail(for: cascadeId)
+        detail ?? model.placeholderDetail(for: cascadeId)
+    }
+
+    private var hasResolvedContext: Bool {
+        if model.isDemoMode || model.forcedScreenArg != nil { return true }
+        return resolvedDetail.pendingInteraction != nil || !commandText.isEmpty
     }
 
     private var actionTitle: String {
@@ -204,7 +249,9 @@ struct WatchHighRiskApprovalView: View {
     }
 
     private var commandText: String {
-        resolvedDetail.pendingInteraction?.commandOrTarget ?? resolvedDetail.latestAgentText
+        let primary = resolvedDetail.pendingInteraction?.commandOrTarget.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !primary.isEmpty { return primary }
+        return resolvedDetail.latestAgentText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var body: some View {
@@ -235,11 +282,31 @@ struct WatchHighRiskApprovalView: View {
                                 .padding(.vertical, 2)
                                 .background(Capsule().fill(MgyWatchColors.orange.opacity(0.22)))
                         }
-                        Text(commandText)
-                            .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                            .foregroundStyle(Color.white.opacity(0.92))
-                            .lineLimit(3)
-                            .fixedSize(horizontal: false, vertical: true)
+                        if isLoading && !hasResolvedContext {
+                            HStack(spacing: 6) {
+                                ProgressView()
+                                    .tint(MgyWatchColors.orange)
+                                    .scaleEffect(0.72)
+                                Text(WatchL10n.tr("加载中..."))
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(MgyWatchColors.muted)
+                            }
+                        } else if loadFailed && !hasResolvedContext {
+                            Button {
+                                Task { await reloadDetail() }
+                            } label: {
+                                Text(WatchL10n.tr("加载失败，轻点重试"))
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(MgyWatchColors.orange)
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            Text(commandText.isEmpty ? resolvedDetail.title : commandText)
+                                .font(.system(size: 11.5, weight: .medium, design: .monospaced))
+                                .foregroundStyle(Color.white.opacity(0.92))
+                                .lineLimit(4)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 9)
@@ -301,7 +368,7 @@ struct WatchHighRiskApprovalView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                    .disabled(isSubmitting)
+                    .disabled(isSubmitting || (isLoading && !hasResolvedContext))
 
                     HStack(spacing: 6) {
                         Button {
@@ -326,7 +393,7 @@ struct WatchHighRiskApprovalView: View {
                                 .background(Capsule().fill(MgyWatchColors.surface))
                         }
                         .buttonStyle(.plain)
-                        .disabled(isSubmitting)
+                        .disabled(isSubmitting || (isLoading && !hasResolvedContext))
 
                         Button {
                             if model.forcedScreenArg == nil {
@@ -358,14 +425,23 @@ struct WatchHighRiskApprovalView: View {
                 .padding(.bottom, 6)
             }
         }
-        .task {
+        .task(id: cascadeId) {
             if model.forcedScreenArg == nil {
-                detail = await model.loadDetail(cascadeId: cascadeId)
+                await reloadDetail()
             }
         }
         .onDisappear {
             relockTask?.cancel()
         }
+    }
+
+    private func reloadDetail() async {
+        isLoading = true
+        loadFailed = false
+        let res = await model.loadDetailWithStatus(cascadeId: cascadeId)
+        detail = res.detail
+        loadFailed = !res.didLoadLive
+        isLoading = false
     }
 
     private func handlePrimaryTap() {

@@ -34,6 +34,7 @@ enum WatchCompanionProtocolTests {
         testLegacySnapshotBackwardCompatibleDecode()
         testWatchLanguagePreferenceAndSyncResolution()
         testWatchDeepLinkParsingForLiveActivityAndComplications()
+        testMessageFormattingContextExtractionAndLegacyDetailDecode()
         print("WatchCompanionProtocolTests passed")
     }
 
@@ -468,5 +469,102 @@ enum WatchCompanionProtocolTests {
             nil,
             "unrelated web URLs must be rejected"
         )
+    }
+
+    static func testMessageFormattingContextExtractionAndLegacyDetailDecode() {
+        // 1. Legacy detail JSON without `recentMessages` must decode cleanly and fall back to latestAgentText.
+        let legacyDetailJSON = """
+        {
+          "cascadeId": "c-legacy",
+          "title": "Legacy Session",
+          "status": "COMPLETED",
+          "stepCount": 4,
+          "elapsedText": "00:45",
+          "latestAgentText": "All checks passed.",
+          "canProceed": false,
+          "recentSteps": []
+        }
+        """.data(using: .utf8)!
+        guard let decodedLegacy = try? WatchSharedStore.makeWireDecoder().decode(WatchConversationDetail.self, from: legacyDetailJSON) else {
+            fputs("FAIL: legacy WatchConversationDetail without recentMessages should decode\n", stderr)
+            exit(1)
+        }
+        assertEqual(decodedLegacy.recentMessages, nil, "legacy detail should keep recentMessages nil")
+        assertEqual(decodedLegacy.resolvedMessages.count, 1, "resolvedMessages should fall back to latestAgentText")
+        assertEqual(decodedLegacy.resolvedMessages[0].role, "agent", "fallback role should be agent")
+        assertEqual(decodedLegacy.resolvedMessages[0].text, "All checks passed.", "fallback text mismatch")
+
+        // 2. Empty placeholder must never leak Demo sessions or quota data.
+        let emptySnap = WatchDashboardSnapshot.emptyPlaceholder()
+        assertTrue(emptySnap.conversations.isEmpty, "emptyPlaceholder must contain zero demo conversations")
+        assertFalse(emptySnap.hasQuotaData, "emptyPlaceholder must report hasQuotaData=false")
+        assertFalse(emptySnap.isOnline, "emptyPlaceholder must start offline")
+
+        // 3. `tools` / `step_plan` trailing entries must NOT shadow real `agent` prose.
+        let longCodeBlock = """
+        ### **结论**
+        查看 [文档](https://example.com) 并检查：
+        - 第一项 **通过**
+        ```swift
+        func line1() {}
+        func line2() {}
+        func line3() {}
+        func line4() {}
+        func line5() { print("very long code block exceeding watch threshold") }
+        ```
+        """
+        let rawMessages: [[String: Any]] = [
+            ["id": "u1", "type": "user", "role": "user", "text": "请复审记忆模块"],
+            ["id": "t1", "type": "tools", "role": "tools", "text": "已思考并执行 3 项操作"],
+            ["id": "a1", "type": "agent", "role": "assistant", "text": longCodeBlock],
+            ["id": "sp1", "type": "step_plan", "role": "assistant", "text": "1/1 done"],
+            ["id": "t2", "type": "tools", "role": "tools", "text": "💭 已深度思考"],
+        ]
+        let extracted = WatchMessageFormatter.extractContext(from: rawMessages)
+        assertEqual(extracted.recentMessages.count, 2, "only user and agent messages should enter chat context")
+        assertEqual(extracted.recentMessages[0].role, "user", "first context item should be user")
+        assertEqual(extracted.recentMessages[1].role, "agent", "second context item should be agent")
+        assertTrue(extracted.latestAgentText.contains("结论"), "latestAgentText must pick real agent reply over trailing tools")
+        assertFalse(extracted.latestAgentText.contains("已深度思考"), "trailing tools summary must not shadow real agent text")
+        assertTrue(extracted.recentMessages[1].text.contains("[swift code …]"), "long fenced code block must collapse cleanly")
+        assertTrue(extracted.recentMessages[1].text.contains("• 第一项 通过"), "markdown bullets and bold markers should be cleaned")
+        assertFalse(extracted.recentMessages[1].text.contains("https://example.com"), "markdown link URL should be stripped to label")
+
+        // 4. Maxed-out 6-message CJK detail payload must stay comfortably inside 65 KB WCSession budget.
+        var heavyMsgs: [WatchChatMessage] = []
+        for idx in 0..<WatchMessageFormatter.maxRecentMessages {
+            let cap = (idx == WatchMessageFormatter.maxRecentMessages - 1)
+                ? WatchMessageFormatter.maxLatestMessageChars
+                : WatchMessageFormatter.maxEarlierMessageChars
+            heavyMsgs.append(WatchChatMessage(
+                id: "m-\(idx)",
+                role: idx % 2 == 0 ? "user" : "agent",
+                text: String(repeating: "文", count: cap)
+            ))
+        }
+        let heavyDetail = WatchConversationDetail(
+            cascadeId: "c-heavy",
+            title: String(repeating: "标", count: 80),
+            status: "COMPLETED",
+            stepCount: 42,
+            elapsedText: "03:18",
+            latestAgentText: String(repeating: "答", count: 600),
+            pendingInteraction: nil,
+            canProceed: false,
+            proceedArtifactUri: nil,
+            activeModel: "gemini-4-neon",
+            cascadeConfigRaw: nil,
+            recentSteps: [WatchStepItem(id: "s1", kind: "done", text: "done")],
+            recentMessages: heavyMsgs
+        )
+        let enc = JSONEncoder()
+        enc.dateEncodingStrategy = .millisecondsSince1970
+        guard let encodedHeavy = try? enc.encode(heavyDetail),
+              let roundTripped = try? WatchSharedStore.makeWireDecoder().decode(WatchConversationDetail.self, from: encodedHeavy) else {
+            fputs("FAIL: heavy detail with recentMessages failed round-trip\n", stderr)
+            exit(1)
+        }
+        assertTrue(encodedHeavy.count < 18_000, "maxed CJK detail payload (\(encodedHeavy.count)B) must stay far below 65KB WCSession limit")
+        assertEqual(roundTripped.recentMessages?.count, 6, "all 6 context messages must round-trip")
     }
 }

@@ -207,7 +207,7 @@ struct WatchHomeView: View {
                     if model.forcedScreenArg == nil && !completedSessions.isEmpty {
                         ForEach(completedSessions.prefix(4)) { done in
                             Button {
-                                model.navigationPath.append(.quickReply(cascadeId: done.id))
+                                model.navigationPath.append(.sessionDetail(cascadeId: done.id))
                             } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: done.status == "FAILED" ? "xmark.circle.fill" : "checkmark.circle.fill")
@@ -218,9 +218,10 @@ struct WatchHomeView: View {
                                         .foregroundStyle(Color.white.opacity(0.86))
                                         .lineLimit(1)
                                     Spacer(minLength: 2)
-                                    Image(systemName: "bubble.left.fill")
-                                        .font(.system(size: 10))
-                                        .foregroundStyle(MgyWatchColors.indigoBright)
+                                    Image(systemName: "chevron.right")
+                                        .flipsForRightToLeftLayoutDirection(true)
+                                        .font(.system(size: 9.5, weight: .bold))
+                                        .foregroundStyle(MgyWatchColors.muted)
                                 }
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 7)

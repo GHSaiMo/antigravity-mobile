@@ -893,7 +893,7 @@ nonisolated public final class WatchGatewayClient: Sendable {
         let (data, _, _) = try await send(
             profile: profile,
             method: "GET",
-            pathWithQuery: "/gateway/cascade/messages?cascadeId=\(encodedId)&limit=8"
+            pathWithQuery: "/gateway/cascade/messages?cascadeId=\(encodedId)&limit=16"
         )
         return Self.decodeConversationDetail(cascadeId: cascadeId, from: data)
     }
@@ -1222,8 +1222,8 @@ nonisolated public final class WatchGatewayClient: Sendable {
         }
 
         let msgs = (root["messages"] as? [[String: Any]]) ?? []
-        let latestAgentText = msgs.last(where: { (($0["type"] as? String) ?? "").lowercased() != "user" })
-            .flatMap { ($0["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+        let extracted = WatchMessageFormatter.extractContext(from: msgs)
+        let latestAgentText = extracted.latestAgentText
 
         var steps: [WatchStepItem] = []
         if let runningTasks = root["runningTasks"] as? [[String: Any]] {
@@ -1236,10 +1236,13 @@ nonisolated public final class WatchGatewayClient: Sendable {
         if steps.isEmpty {
             let tail = Array(msgs.suffix(3))
             for (idx, m) in tail.enumerated() {
-                let txt = ((m["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty)
+                let rawTxt = ((m["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty)
                     ?? ((m["toolNames"] as? [String])?.first)
                     ?? WatchL10n.tr("执行步骤")
-                steps.append(WatchStepItem(id: "msg-\(idx)", kind: idx == tail.count - 1 && rawStatus.contains("RUNNING") ? "running" : "done", text: String(txt.prefix(48))))
+                let cleanedStep = WatchMessageFormatter.cleanMarkdownForWatch(rawTxt)
+                    .replacingOccurrences(of: "\n", with: " ")
+                let finalStep = cleanedStep.isEmpty ? WatchL10n.tr("执行步骤") : cleanedStep
+                steps.append(WatchStepItem(id: "msg-\(idx)", kind: idx == tail.count - 1 && rawStatus.contains("RUNNING") ? "running" : "done", text: WatchMessageFormatter.truncate(finalStep, maxChars: 48)))
             }
         }
 
@@ -1256,7 +1259,8 @@ nonisolated public final class WatchGatewayClient: Sendable {
             proceedArtifactUri: proceedUri,
             activeModel: activeModel,
             cascadeConfigRaw: cascadeConfigRaw,
-            recentSteps: steps
+            recentSteps: steps,
+            recentMessages: extracted.recentMessages.isEmpty ? nil : extracted.recentMessages
         )
     }
 }
