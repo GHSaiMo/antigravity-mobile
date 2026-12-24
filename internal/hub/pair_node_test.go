@@ -530,3 +530,183 @@ func TestPassiveStandaloneUDPScanFromHub(t *testing.T) {
 		t.Fatalf("expected passive standalone node NOT to auto-join during ScanLAN")
 	}
 }
+
+func TestVerifyAndMigrateNodeIP_DoesNotResurrectOrClobberConcurrentMutations(t *testing.T) {
+	newVerifyServer := func(t *testing.T, hubID, nodeID, token string, onVerify func()) *httptest.Server {
+		t.Helper()
+		var srv *httptest.Server
+		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/v1/hub/verify" {
+				http.NotFound(w, r)
+				return
+			}
+			var req HubVerifyRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, "bad json", http.StatusBadRequest)
+				return
+			}
+			if onVerify != nil {
+				onVerify()
+			}
+			u, _ := url.Parse(srv.URL)
+			targetIP, targetPort := normalizeVerifySocketAddr(u.Hostname(), u.Port(), u.Scheme)
+			proof := ComputeVerifyProofV2(token, hubID, nodeID, targetIP, targetPort, req.Nonce)
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(HubVerifyResponse{
+				NodeID: nodeID,
+				Proof:  proof,
+			})
+		}))
+		t.Cleanup(srv.Close)
+		return srv
+	}
+
+	t.Run("deleted during verify is not resurrected", func(t *testing.T) {
+		hubMgr, err := NewHub(Options{
+			HubID:    "hub-cas-del",
+			HubName:  "CASHub",
+			Headless: true,
+			DataDir:  t.TempDir(),
+		})
+		if err != nil {
+			t.Fatalf("NewHub: %v", err)
+		}
+		defer hubMgr.Stop()
+
+		orig, err := hubMgr.Store().UpsertNode(NodeConfig{
+			ID:      "node-del",
+			Name:    "MacA",
+			BaseURL: "http://127.0.0.1:41001",
+			Token:   "tok-old-1",
+			Enabled: true,
+		})
+		if err != nil {
+			t.Fatalf("UpsertNode: %v", err)
+		}
+		srv := newVerifyServer(t, "hub-cas-del", orig.ID, orig.Token, func() {
+			if !hubMgr.Store().RemoveNode(orig.ID) {
+				t.Errorf("expected RemoveNode(%s) to succeed", orig.ID)
+			}
+		})
+		if ok := hubMgr.verifyAndMigrateNodeIP(orig, srv.URL, "MacA"); ok {
+			t.Fatalf("expected verifyAndMigrateNodeIP to abort for deleted node")
+		}
+		if _, exists := hubMgr.Store().GetNode(orig.ID); exists {
+			t.Fatalf("deleted node %s was resurrected by stale IP migration snapshot", orig.ID)
+		}
+	})
+
+	t.Run("disabled during verify is not re-enabled", func(t *testing.T) {
+		hubMgr, err := NewHub(Options{
+			HubID:    "hub-cas-dis",
+			HubName:  "CASHub",
+			Headless: true,
+			DataDir:  t.TempDir(),
+		})
+		if err != nil {
+			t.Fatalf("NewHub: %v", err)
+		}
+		defer hubMgr.Stop()
+
+		orig, err := hubMgr.Store().UpsertNode(NodeConfig{
+			ID:      "node-dis",
+			Name:    "MacB",
+			BaseURL: "http://127.0.0.1:41002",
+			Token:   "tok-old-2",
+			Enabled: true,
+		})
+		if err != nil {
+			t.Fatalf("UpsertNode: %v", err)
+		}
+		srv := newVerifyServer(t, "hub-cas-dis", orig.ID, orig.Token, func() {
+			disabled := orig
+			disabled.Enabled = false
+			if _, err := hubMgr.Store().UpsertNode(disabled); err != nil {
+				t.Errorf("disable node: %v", err)
+			}
+		})
+		if ok := hubMgr.verifyAndMigrateNodeIP(orig, srv.URL, "MacB"); ok {
+			t.Fatalf("expected verifyAndMigrateNodeIP to abort for disabled node")
+		}
+		cur, exists := hubMgr.Store().GetNode(orig.ID)
+		if !exists || cur.Enabled || cur.BaseURL != orig.BaseURL {
+			t.Fatalf("disabled node was mutated by stale snapshot: %+v", cur)
+		}
+	})
+
+	t.Run("token rotated during verify is not rolled back", func(t *testing.T) {
+		hubMgr, err := NewHub(Options{
+			HubID:    "hub-cas-tok",
+			HubName:  "CASHub",
+			Headless: true,
+			DataDir:  t.TempDir(),
+		})
+		if err != nil {
+			t.Fatalf("NewHub: %v", err)
+		}
+		defer hubMgr.Stop()
+
+		orig, err := hubMgr.Store().UpsertNode(NodeConfig{
+			ID:      "node-tok",
+			Name:    "MacC",
+			BaseURL: "http://127.0.0.1:41003",
+			Token:   "tok-old-3",
+			Enabled: true,
+		})
+		if err != nil {
+			t.Fatalf("UpsertNode: %v", err)
+		}
+		srv := newVerifyServer(t, "hub-cas-tok", orig.ID, orig.Token, func() {
+			rotated := orig
+			rotated.Token = "tok-rotated-new"
+			if _, err := hubMgr.Store().UpsertNode(rotated); err != nil {
+				t.Errorf("rotate token: %v", err)
+			}
+		})
+		if ok := hubMgr.verifyAndMigrateNodeIP(orig, srv.URL, "MacC"); ok {
+			t.Fatalf("expected verifyAndMigrateNodeIP to abort after token rotation")
+		}
+		cur, exists := hubMgr.Store().GetNode(orig.ID)
+		if !exists || cur.Token != "tok-rotated-new" || cur.BaseURL != orig.BaseURL {
+			t.Fatalf("rotated token was clobbered by stale snapshot: %+v", cur)
+		}
+	})
+
+	t.Run("concurrent rename is preserved when IP migration succeeds", func(t *testing.T) {
+		hubMgr, err := NewHub(Options{
+			HubID:    "hub-cas-name",
+			HubName:  "CASHub",
+			Headless: true,
+			DataDir:  t.TempDir(),
+		})
+		if err != nil {
+			t.Fatalf("NewHub: %v", err)
+		}
+		defer hubMgr.Stop()
+
+		orig, err := hubMgr.Store().UpsertNode(NodeConfig{
+			ID:      "node-name",
+			Name:    "OldName",
+			BaseURL: "http://127.0.0.1:41004",
+			Token:   "tok-same-4",
+			Enabled: true,
+		})
+		if err != nil {
+			t.Fatalf("UpsertNode: %v", err)
+		}
+		srv := newVerifyServer(t, "hub-cas-name", orig.ID, orig.Token, func() {
+			renamed := orig
+			renamed.Name = "RenamedStudio"
+			if _, err := hubMgr.Store().UpsertNode(renamed); err != nil {
+				t.Errorf("rename node: %v", err)
+			}
+		})
+		if ok := hubMgr.verifyAndMigrateNodeIP(orig, srv.URL, "BroadcastName"); !ok {
+			t.Fatalf("expected verifyAndMigrateNodeIP to succeed when only Name changed")
+		}
+		cur, exists := hubMgr.Store().GetNode(orig.ID)
+		if !exists || cur.BaseURL != NormalizeBaseURL(srv.URL) || cur.Name != "RenamedStudio" {
+			t.Fatalf("expected migrated URL with preserved Name=RenamedStudio, got %+v", cur)
+		}
+	})
+}
