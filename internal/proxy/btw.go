@@ -652,6 +652,22 @@ func extractSideQuestionBranchMessages(rawResp *upstreamTrajectoryResp, details 
 				answer += content
 				answerPreview = content
 			}
+		case "tools":
+			if t := strings.TrimSpace(msg.Thinking); t != "" {
+				if thinking != "" {
+					thinking += "\n\n"
+				}
+				thinking += t
+			} else if len(msg.ThinkingBlocks) > 0 {
+				for _, tb := range msg.ThinkingBlocks {
+					if t := strings.TrimSpace(tb.Text); t != "" {
+						if thinking != "" {
+							thinking += "\n\n"
+						}
+						thinking += t
+					}
+				}
+			}
 		case "thinking":
 			t := firstNonEmpty(msg.Thinking, msg.Content)
 			if t != "" {
@@ -1895,6 +1911,7 @@ func (p *Proxy) handleBtwList(w http.ResponseWriter, r *http.Request) {
 
 	port, token := p.ActiveUpstream()
 	items := p.collectSideQuestionEntries(r.Context(), parentID, port, token)
+	items = p.ApplySideQuestionEntriesTranslations(items, extractRequestLangHint(r), true)
 
 	writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 		"parentCascadeId": parentID,
@@ -2254,6 +2271,9 @@ func (p *Proxy) handleBtwStatus(w http.ResponseWriter, r *http.Request) {
 	details := p.ParseTrajectoryDetailsCached(rawResp)
 	entry, _ := defaultBtwTracker.getSide(sideID)
 
+	langHint := extractRequestLangHint(r)
+	liveTranslations := p.ApplyLiveTextTranslations(sideID, &details, langHint, true)
+
 	forkStepIndex, branchMsgs, question, thinking, answer, answerPreview, turnCount := extractSideQuestionBranchMessages(rawResp, details, entry)
 	if branchMsgs == nil {
 		branchMsgs = []CascadeMessageItem{}
@@ -2271,14 +2291,23 @@ func (p *Proxy) handleBtwStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	isRunning := details.Status == "CASCADE_RUN_STATUS_RUNNING"
-	title := firstNonEmpty(entry.Title, question, details.Title)
+	rawTitle := firstNonEmpty(entry.Title, question, details.Title)
+	title := rawTitle
+	if translated := p.ApplySideQuestionEntriesTranslations([]BtwSideQuestionEntry{{CascadeID: sideID, Title: rawTitle}}, langHint, true); len(translated) == 1 && strings.TrimSpace(translated[0].Title) != "" {
+		title = translated[0].Title
+	}
+	if title == rawTitle && strings.TrimSpace(details.Title) != "" && details.Title != rawTitle {
+		if tr, ok := liveTranslations[strings.TrimSpace(rawTitle)]; ok && tr != "" {
+			title = tr
+		}
+	}
 	insertText := formatBtwInsertText(sideID, title, question, answer)
 
 	if forkStepIndex >= 0 || answerPreview != "" || parentID != "" {
 		updated := entry
 		updated.CascadeID = sideID
 		updated.ParentCascadeID = parentID
-		updated.Title = firstNonEmpty(updated.Title, title)
+		updated.Title = firstNonEmpty(updated.Title, rawTitle)
 		updated.Question = firstNonEmpty(updated.Question, question)
 		updated.Status = details.Status
 		if forkStepIndex >= 0 {
@@ -2296,7 +2325,7 @@ func (p *Proxy) handleBtwStatus(w http.ResponseWriter, r *http.Request) {
 		defaultBtwTracker.record(updated)
 	}
 
-	writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+	resp := map[string]interface{}{
 		"cascadeId":       sideID,
 		"parentCascadeId": parentID,
 		"parentTitle":     parentTitle,
@@ -2316,7 +2345,17 @@ func (p *Proxy) handleBtwStatus(w http.ResponseWriter, r *http.Request) {
 		"messages":        branchMsgs,
 		"insertText":      insertText,
 		"totalSteps":      details.TotalSteps,
-	})
+	}
+	if details.ActivePlan != nil {
+		resp["activePlan"] = details.ActivePlan
+	}
+	if strings.TrimSpace(details.ActiveFocus) != "" {
+		resp["activeFocus"] = details.ActiveFocus
+	}
+	if len(liveTranslations) > 0 {
+		resp["liveTextTranslations"] = liveTranslations
+	}
+	writeJSONStatus(w, http.StatusOK, resp)
 }
 
 type btwStartDedupEntry struct {

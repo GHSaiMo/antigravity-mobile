@@ -610,11 +610,19 @@ func TestDesktopAIAssistScriptContracts(t *testing.T) {
 		"chapterTitleTranslateEnabled: false",
 		"voiceSummaryTranslateEnabled: false",
 		"nextPromptEnabled: false",
-		// T2-007: live 2.37.0 completed-turn + overview selectors
+		// T2-007: live 2.37.0+ completed-turn + overview + side-question selectors
 		`[data-testid="agent-response"]`,
 		`[data-testid="system-message-row"]`,
 		`[data-testid="artifact-row"]`,
 		`[data-testid="side-question-row"]`,
+		`[data-testid="side-question-tab-header-name"]`,
+		`[data-testid="side-question-tab-conversation"]`,
+		`[data-testid="side-question-panel"]`,
+		`[data-testid="side-question-answer"]`,
+		`[data-testid="side-question-question"]`,
+		`[data-testid="side-question-followup-thinking"]`,
+		`[data-testid="thinking-collapsible-content"]`,
+		`"side_question_title"`,
 		// T2-008: inline placeholder serialization & rehydration
 		"function queueProseBlock(",
 		"function applyTranslatedProseBlock(",

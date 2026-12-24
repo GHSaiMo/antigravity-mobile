@@ -3140,29 +3140,51 @@ func TestLiveSummaryTitleTranslations_RespectsBaselineAndAvoidsDoubleTranslate(t
 		},
 	}
 
-	// 1. Primary language (zh-Hans): cached historical title is overlaid with 0 LLM calls,
-	//    uncached historical title is NEVER scheduled, and new regular title is left to
-	//    gateway.title_auto (0 duplicate LLM calls from live_summary_title).
+	// 1. Primary language (zh-Hans): cached historical title & cached parent sideQuestionTitles
+	//    are overlaid with 0 LLM calls, uncached historical title is NEVER scheduled, and new
+	//    local regular + side-question titles are owned by gateway.title_auto (0 duplicate calls).
+	summaries["cid-parent-with-side"] = map[string]interface{}{
+		"summary":     "已有父对话",
+		"createdTime": enabledTime.Add(-1 * time.Hour).Format(time.RFC3339),
+		"annotations": map[string]interface{}{
+			"sideQuestionTitles": map[string]interface{}{
+				"cid-side-cached": "Historical Cached Title",
+			},
+		},
+	}
+	summaries["cid-new-sideq-local"] = map[string]interface{}{
+		"summary":        "Local Side Question Owned By Title Auto",
+		"isSideQuestion": true,
+		"createdTime":    enabledTime.Add(5 * time.Minute).Format(time.RFC3339),
+	}
 	p.ApplyLiveSummaryTitleTranslationsForLang(summaries, "zh-Hans")
 	time.Sleep(40 * time.Millisecond)
 	if got := summaries["cid-old-cached"]["summary"]; got != "历史已缓存标题" {
 		t.Fatalf("expected cached historical title overlay, got %v", got)
 	}
+	if ann, _ := summaries["cid-parent-with-side"]["annotations"].(map[string]interface{}); ann == nil {
+		t.Fatal("expected parent annotations present")
+	} else if sqt, _ := ann["sideQuestionTitles"].(map[string]interface{}); sqt == nil || sqt["cid-side-cached"] != "历史已缓存标题" {
+		t.Fatalf("expected cached parent sideQuestionTitles overlay, got %+v", sqt)
+	}
 	if calls.Load() != 0 {
 		t.Fatalf("expected 0 live_summary_title LLM calls for primary lang / historical baseline, got %d", calls.Load())
 	}
 
-	// 2. Post-enablement /btw side-question IS scheduled (since title_auto skips side-questions),
-	//    while pre-existing historical uncached titles are STILL skipped.
+	// 2. Post-enablement Remote Control mirror /btw side-question IS scheduled for read-only
+	//    live overlay (since gateway.title_auto cannot write back to peer machines), while
+	//    pre-existing historical uncached titles are STILL skipped.
 	summariesSideQ := map[string]map[string]interface{}{
 		"cid-old-uncached": {
-			"summary":     "Legacy Preexisting Conversation Title",
-			"createdTime": enabledTime.Add(-2 * time.Hour).Format(time.RFC3339),
+			"summary":                   "Legacy Preexisting Conversation Title",
+			"offlineRemoteControlCache": true,
+			"createdTime":               enabledTime.Add(-2 * time.Hour).Format(time.RFC3339),
 		},
-		"cid-new-sideq": {
-			"summary":        "Quick Side Question About Cache",
-			"isSideQuestion": true,
-			"createdTime":    enabledTime.Add(5 * time.Minute).Format(time.RFC3339),
+		"cid-new-sideq-rc": {
+			"summary":                   "Quick Side Question About Cache",
+			"isSideQuestion":            true,
+			"offlineRemoteControlCache": true,
+			"createdTime":               enabledTime.Add(5 * time.Minute).Format(time.RFC3339),
 		},
 	}
 	p.ApplyLiveSummaryTitleTranslationsForLang(summariesSideQ, "zh-Hans")
@@ -3171,7 +3193,7 @@ func TestLiveSummaryTitleTranslations_RespectsBaselineAndAvoidsDoubleTranslate(t
 		time.Sleep(10 * time.Millisecond)
 	}
 	if calls.Load() != 1 {
-		t.Fatalf("expected exactly 1 live_summary_title call for new side-question only, got %d", calls.Load())
+		t.Fatalf("expected exactly 1 live_summary_title call for remote-control new side-question only, got %d", calls.Load())
 	}
 	promptMu.Lock()
 	gotPrompt := lastPrompt
@@ -4836,5 +4858,255 @@ func TestAIAssist_OpenAITemperatureLockedFallbackAndCache(t *testing.T) {
 	}
 	if errHits.Load() != 1 || shouldOmitOpenAITemperature(errKey) {
 		t.Fatalf("expected 1 attempt and no cached temperature omission, hits=%d cached=%v", errHits.Load(), shouldOmitOpenAITemperature(errKey))
+	}
+}
+
+func TestSideQuestionSmartTranslation_TitleWritebackAndEndpoints(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	testutil.TempHome(t)
+
+	prevDebounce := titleTranslateDebounce
+	titleTranslateDebounce = 15 * time.Millisecond
+	t.Cleanup(func() { titleTranslateDebounce = prevDebounce })
+
+	parentID := "11111111-1111-4111-8111-111111111111"
+	oldSideID := "22222222-2222-4222-8222-222222222222"
+	newSideID := "33333333-3333-4333-8333-333333333333"
+	renamedSideID := "44444444-4444-4444-8444-444444444444"
+	t.Cleanup(func() {
+		defaultBtwTracker.remove(oldSideID)
+		defaultBtwTracker.remove(newSideID)
+		defaultBtwTracker.remove(renamedSideID)
+		ClearTrajectoryCache(parentID)
+		ClearTrajectoryCache(newSideID)
+	})
+
+	var updateMu sync.Mutex
+	var upstreamUpdates []map[string]interface{}
+	createdAfter := time.Now().UTC().Add(5 * time.Minute).Format(time.RFC3339)
+
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			_, _ = w.Write([]byte(`{"trajectorySummaries":{` +
+				`"` + parentID + `":{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Parent Main Chat","annotations":{"title":"主对话标题","sideQuestionCascadeIds":["` + oldSideID + `","` + newSideID + `"],"sideQuestionTitles":{"` + oldSideID + `":"Existing Sibling Side Question","` + newSideID + `":"Explain OAuth2 PKCE Flow"}}},` +
+				`"` + oldSideID + `":{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Existing Sibling Side Question","trajectoryType":"CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION","createdTime":"2026-01-01T00:00:00Z"},` +
+				`"` + newSideID + `":{"status":"CASCADE_RUN_STATUS_IDLE","summary":"Explain OAuth2 PKCE Flow","trajectoryType":"CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION","createdTime":"` + createdAfter + `"}` +
+				`}}`))
+		case strings.HasSuffix(r.URL.Path, "/UpdateConversationAnnotations"):
+			var body map[string]interface{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			updateMu.Lock()
+			upstreamUpdates = append(upstreamUpdates, body)
+			updateMu.Unlock()
+			_, _ = w.Write([]byte(`{}`))
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["cascadeId"] == newSideID {
+				_, _ = w.Write([]byte(`{"status":"CASCADE_RUN_STATUS_RUNNING","trajectory":{"cascadeId":"` + newSideID + `","trajectoryType":"CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION","summary":"Explain OAuth2 PKCE Flow","parentReferences":[{"conversationId":"` + parentID + `","trajectoryType":"CORTEX_TRAJECTORY_TYPE_CASCADE","stepIndex":1,"referenceType":"CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK"}],"steps":[` +
+					`{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"Parent prompt"}]}},` +
+					`{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"response":"Parent reply"}},` +
+					`{"type":"CORTEX_STEP_TYPE_SYSTEM_MESSAGE","systemMessage":{"eventType":"side_question_boundary","message":"side question"}},` +
+					`{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"Explain OAuth2 PKCE Flow"}]}},` +
+					`{"type":"CORTEX_STEP_TYPE_GENERIC","status":"CORTEX_STEP_STATUS_DONE","metadata":{"toolCall":{"name":"update_steps","argumentsJson":"{\"steps\":[{\"title\":\"Inspect auth middleware\",\"status\":\"in_progress\"}]}"}}},` +
+					`{"type":"CORTEX_STEP_TYPE_GENERIC","status":"CORTEX_STEP_STATUS_DONE","metadata":{"toolCall":{"name":"update_focus","argumentsJson":"{\"focus\":\"Checking PKCE token exchange\"}"}}},` +
+					`{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"thinking":"Need to verify PKCE verifier flow.","response":"Here is how PKCE works."}}` +
+					`]}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+
+	// Seed pre-existing parent entry BEFORE enabling title translation so oldSideID is baselined.
+	p.allTrajectories.mu.Lock()
+	p.allTrajectories.entries = map[string]json.RawMessage{
+		parentID: json.RawMessage(`{"summary":"Parent Main Chat","annotations":{"sideQuestionCascadeIds":["` + oldSideID + `"],"sideQuestionTitles":{"` + oldSideID + `":"Existing Sibling Side Question"}}}`),
+	}
+	p.allTrajectories.mu.Unlock()
+
+	on := true
+	off := false
+	zh := "zh-Hans"
+	builtin := AIAssistEngineBuiltin
+	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		EngineMode:               &builtin,
+		TitleTranslateEnabled:    &on,
+		StepPlanTranslateEnabled: &off,
+		FocusTranslateEnabled:    &off,
+		TitleTranslateLang:       &zh,
+	}); err != nil {
+		t.Fatalf("enable title translate: %v", err)
+	}
+	p.onTitleTranslateEnabled()
+
+	p.titleTranslator.mu.Lock()
+	baselinedOldSide := p.titleTranslator.baselineIDs[oldSideID]
+	p.titleTranslator.mu.Unlock()
+	if !baselinedOldSide {
+		t.Fatalf("expected pre-existing side question %s to be snapshotted into baselineIDs", oldSideID)
+	}
+
+	var llmCalls atomic.Int32
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		llmCalls.Add(1)
+		if strings.Contains(prompt, "JSON object") {
+			return `{"1":"解释 OAuth2 PKCE 流程"}`, nil
+		}
+		return "解释 OAuth2 PKCE 流程", nil
+	}
+
+	// 1. Trigger gateway.title_auto on summaries containing both old and new side questions + manually renamed side question.
+	p.MarkConversationTitleUserEdited(renamedSideID, "Manual Side Name")
+	summaries := map[string]map[string]interface{}{
+		parentID: {
+			"summary":     "Parent Main Chat",
+			"createdTime": "2026-01-01T00:00:00Z",
+			"annotations": map[string]interface{}{
+				"title":                  "主对话标题",
+				"sideQuestionCascadeIds": []interface{}{oldSideID, newSideID, renamedSideID},
+				"sideQuestionTitles": map[string]interface{}{
+					oldSideID:     "Existing Sibling Side Question",
+					newSideID:     "Explain OAuth2 PKCE Flow",
+					renamedSideID: "Manual Side Name",
+				},
+			},
+		},
+		oldSideID: {
+			"summary":        "Existing Sibling Side Question",
+			"trajectoryType": "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION",
+			"createdTime":    createdAfter, // even with recent time, baselineIDs blocks it
+		},
+		newSideID: {
+			"summary":        "Explain OAuth2 PKCE Flow",
+			"trajectoryType": "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION",
+			"createdTime":    createdAfter,
+		},
+		renamedSideID: {
+			"summary":        "Manual Side Name",
+			"trajectoryType": "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION",
+			"createdTime":    createdAfter,
+		},
+	}
+	p.MaybeAutoTranslateSummaries(summaries)
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		updateMu.Lock()
+		n := len(upstreamUpdates)
+		updateMu.Unlock()
+		if n >= 2 {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	updateMu.Lock()
+	updatesCopy := append([]map[string]interface{}(nil), upstreamUpdates...)
+	updateMu.Unlock()
+	if len(updatesCopy) < 2 {
+		t.Fatalf("expected 2 UpdateConversationAnnotations writes (side cascade + parent sideQuestionTitles), got %d: %+v", len(updatesCopy), updatesCopy)
+	}
+	var sawSideWrite, sawParentMergedWrite bool
+	for _, u := range updatesCopy {
+		ids, _ := u["cascadeIds"].([]interface{})
+		ann, _ := u["annotations"].(map[string]interface{})
+		if len(ids) == 1 && ids[0] == newSideID && ann["title"] == "解释 OAuth2 PKCE 流程" {
+			sawSideWrite = true
+		}
+		if len(ids) == 1 && ids[0] == parentID {
+			if _, hasParentTitle := ann["title"]; hasParentTitle {
+				t.Fatalf("parent sideQuestionTitles write must NEVER touch parent annotations.title: %+v", ann)
+			}
+			sqt, _ := ann["sideQuestionTitles"].(map[string]interface{})
+			if sqt != nil && sqt[newSideID] == "解释 OAuth2 PKCE 流程" && sqt[oldSideID] == "Existing Sibling Side Question" {
+				sawParentMergedWrite = true
+			}
+		}
+	}
+	if !sawSideWrite || !sawParentMergedWrite {
+		t.Fatalf("missing expected upstream writes (side=%v parentMerged=%v): %+v", sawSideWrite, sawParentMergedWrite, updatesCopy)
+	}
+
+	// 2. ApplyLiveTextTranslations translates SideQuestions[i].Title & BranchOrigin.ParentTitle
+	//    even when ONLY TitleTranslateEnabled is on (StepPlan & Focus OFF).
+	p.liveTextTranslator.mu.Lock()
+	p.liveTextTranslator.putLocked(makeLiveTextCacheKey(liveTextKindStep, "zh-Hans", "Parent Main Chat"), "主对话标题")
+	p.liveTextTranslator.mu.Unlock()
+	det := TrajectoryDetails{
+		Title: "Explain OAuth2 PKCE Flow",
+		BranchOrigin: &SideQuestionOrigin{
+			ParentCascadeID: parentID,
+			ParentTitle:     "Parent Main Chat",
+			IsSideQuestion:  true,
+		},
+		SideQuestions: []SideQuestionCardItem{
+			{CascadeID: newSideID, Title: "Explain OAuth2 PKCE Flow"},
+		},
+	}
+	p.ApplyLiveTextTranslations(newSideID, &det, "zh-Hans", false)
+	if det.Title != "解释 OAuth2 PKCE 流程" || det.SideQuestions[0].Title != "解释 OAuth2 PKCE 流程" || det.BranchOrigin.ParentTitle != "主对话标题" {
+		t.Fatalf("expected title/sideCard/parentTitle translated under TitleTranslateEnabled only, got title=%q sq=%q parent=%q",
+			det.Title, det.SideQuestions[0].Title, det.BranchOrigin.ParentTitle)
+	}
+
+	// 3. POST /gateway/ai-assist/translate accepts kind="side_question_title" under TitleTranslateEnabled only
+	//    (and reuses liveTextTranslator cache with 0 LLM calls!), while generic kind="title" stays rejected.
+	callsBefore := llmCalls.Load()
+	reqSQ := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(`{"client":"desktop","sourceModule":"desktop.side_question_title","targetLang":"zh-Hans","items":[{"id":"sq1","kind":"side_question_title","text":"Explain OAuth2 PKCE Flow"}]}`))
+	recSQ := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(recSQ, reqSQ)
+	var resSQ AIAssistTranslateResponse
+	_ = json.Unmarshal(recSQ.Body.Bytes(), &resSQ)
+	if resSQ.Translations["sq1"] != "解释 OAuth2 PKCE 流程" {
+		t.Fatalf("expected side_question_title cached translation, got %+v", resSQ)
+	}
+	if llmCalls.Load() != callsBefore {
+		t.Fatalf("expected 0 extra LLM calls on liveTextTranslator cross-cache hit, got +%d", llmCalls.Load()-callsBefore)
+	}
+
+	reqGen := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(`{"client":"desktop","sourceModule":"desktop.overview","targetLang":"zh-Hans","items":[{"id":"g1","kind":"title","text":"Generic Overview Goal"}]}`))
+	recGen := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(recGen, reqGen)
+	var resGen AIAssistTranslateResponse
+	_ = json.Unmarshal(recGen.Body.Bytes(), &resGen)
+	if len(resGen.Translations) != 0 {
+		t.Fatalf("expected generic title kind to stay gated when liveStatus is OFF, got %+v", resGen.Translations)
+	}
+
+	// 4. /gateway/btw/list and /gateway/btw/status overlay translated titles, steps, and focus.
+	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		StepPlanTranslateEnabled: &on,
+		FocusTranslateEnabled:    &on,
+	}); err != nil {
+		t.Fatalf("enable step/focus translate: %v", err)
+	}
+	p.liveTextTranslator.mu.Lock()
+	p.liveTextTranslator.putLocked(makeLiveTextCacheKey(liveTextKindStep, "zh-Hans", "Inspect auth middleware"), "检查鉴权中间件")
+	p.liveTextTranslator.putLocked(makeLiveTextCacheKey(liveTextKindFocus, "zh-Hans", "Checking PKCE token exchange"), "正在检查 PKCE 令牌交换")
+	p.liveTextTranslator.mu.Unlock()
+
+	listRec := httptest.NewRecorder()
+	p.HandleBtw(listRec, httptest.NewRequest(http.MethodGet, "/gateway/btw/list?cascadeId="+parentID+"&lang=zh", nil))
+	if listRec.Code != http.StatusOK || !strings.Contains(listRec.Body.String(), "解释 OAuth2 PKCE 流程") {
+		t.Fatalf("expected /gateway/btw/list to return translated side-question title, code=%d body=%s", listRec.Code, listRec.Body.String())
+	}
+
+	statusRec := httptest.NewRecorder()
+	p.HandleBtw(statusRec, httptest.NewRequest(http.MethodGet, "/gateway/btw/status?cascadeId="+newSideID+"&lang=zh", nil))
+	statusBody := statusRec.Body.String()
+	if statusRec.Code != http.StatusOK || !strings.Contains(statusBody, "解释 OAuth2 PKCE 流程") || !strings.Contains(statusBody, "检查鉴权中间件") || !strings.Contains(statusBody, "正在检查 PKCE 令牌交换") || !strings.Contains(statusBody, "Need to verify PKCE verifier flow.") {
+		t.Fatalf("expected /gateway/btw/status to return translated title/step/focus + thinking, code=%d body=%s", statusRec.Code, statusBody)
+	}
+
+	// 5. GET /gateway/cascade/messages?metaOnly=1 keeps cached translated Title.
+	metaRec := httptest.NewRecorder()
+	p.handleCascadeMessages(metaRec, httptest.NewRequest(http.MethodGet, "/gateway/cascade/messages?cascadeId="+newSideID+"&metaOnly=1&lang=zh", nil))
+	if metaRec.Code != http.StatusOK || !strings.Contains(metaRec.Body.String(), "解释 OAuth2 PKCE 流程") {
+		t.Fatalf("expected metaOnly response to keep translated title, code=%d body=%s", metaRec.Code, metaRec.Body.String())
 	}
 }

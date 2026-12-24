@@ -390,9 +390,10 @@ type Proxy struct {
 	nextPrompt             nextPromptEngine
 	aiAssistRateGuard      aiAssistRateLimiter
 	builtinPrimaryRejected atomic.Bool
-	lsModelResponseHook    func(ctx context.Context, prompt, modelEnum string) (string, error)
-	titleWriteHook         func(ctx context.Context, cascadeID, title string) error
-	ciActions              githubActionsState
+	lsModelResponseHook        func(ctx context.Context, prompt, modelEnum string) (string, error)
+	titleWriteHook             func(ctx context.Context, cascadeID, title string) error
+	sideQuestionTitleWriteHook func(ctx context.Context, parentCascadeID, sideCascadeID, title string) error
+	ciActions                  githubActionsState
 }
 
 const activeUserStatusTTL = 30 * time.Second

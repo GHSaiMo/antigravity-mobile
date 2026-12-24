@@ -731,7 +731,9 @@
     };
     document.addEventListener("pointerdown", (ev) => {
       markActivity();
-      const trig = ev.target && ev.target.closest ? ev.target.closest('[data-testid="thinking-collapsible-trigger"]') : null;
+      const trig = ev.target && ev.target.closest
+        ? (ev.target.closest('[data-testid="thinking-collapsible-trigger"]') || ev.target.closest('[data-testid="side-question-answer"] button[aria-expanded]'))
+        : null;
       if (trig) {
         // Clicking a collapsed trigger marks it as explicitly user-expanded
         if (trig.getAttribute("aria-expanded") !== "true") {

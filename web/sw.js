@@ -1,5 +1,5 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v242";
+const CACHE_NAME = "antigravity-mobile-v243";
 const ASSETS = [
   "/index.html",
   "/style.css?v=141",
@@ -49,11 +49,11 @@ const ASSETS = [
   "/js/swarm.js?v=17",
   "/js/egg.js?v=2",
   "/js/phase3.js?v=46",
-  "/js/v233.js?v=34",
+  "/js/v233.js?v=35",
   "/js/phase4.js?v=16",
   "/js/push_channels.js?v=8",
   "/js/guest_share_host.js?v=4",
-  "/js/init.js?v=110",
+  "/js/init.js?v=111",
   "/favicon.ico?v=4",
   "/icons/favicon-32.png?v=4",
   "/icons/apple-touch-icon.png?v=4",

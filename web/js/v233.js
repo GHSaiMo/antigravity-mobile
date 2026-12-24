@@ -1866,6 +1866,8 @@
 
   async function openBtwStatusDrawer(sideCascadeId) {
     if (!sideCascadeId) return;
+    const btwDlg = document.getElementById("dialog-btw");
+    if (btwDlg?.open && typeof btwDlg.close === "function") btwDlg.close();
     const reqSeq = ++btwStatusReqSeq;
     const tr = (s) => (typeof t === "function" ? t(s) : s);
     let overlay = document.getElementById("sheet-btw-status");
@@ -1910,10 +1912,26 @@
       const answer = String(d.answer || d.answerPreview || "").trim();
       const thinking = String(d.thinking || "").trim();
       const insertText = String(d.insertText || answer || "").trim();
+      const sideTitle = String(d.title || "").trim();
+      const hdrTitle = overlay.querySelector(".sheet-title");
+      if (hdrTitle) {
+        if (sideTitle) {
+          hdrTitle.setAttribute("data-i18n-skip", "1");
+          hdrTitle.textContent = sideTitle;
+        } else {
+          hdrTitle.removeAttribute("data-i18n-skip");
+          hdrTitle.textContent = tr("/btw 旁路问答详情");
+        }
+      }
       const turnHint = d.forkTurnNumber ? tr(`分叉自第 ${d.forkTurnNumber} 轮`) : "";
+      const thinkKey = `btw-think-${sideCascadeId}`;
+      const thinkChevronSvg = `<svg class="desktop-step-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>`;
+      const thinkInitialHtml = thinking
+        ? (typeof renderMarkdown === "function" ? renderMarkdown(thinking) : escapeHtmlLocal(thinking))
+        : "";
       bodyEl.innerHTML = `
         ${turnHint ? `<div style="font-size:12px;color:var(--ios-secondary-label,#8e8e93);">${escapeHtmlLocal(turnHint)}</div>` : ""}
-        ${thinking ? `<details style="border:0.5px solid var(--ios-separator-subtle,rgba(128,128,128,0.25));border-radius:10px;padding:8px 10px;"><summary style="font-size:12px;cursor:pointer;color:var(--ios-secondary-label,#8e8e93);">${escapeHtmlLocal(tr("查看思考过程"))}</summary><div style="margin-top:6px;font-size:12.5px;white-space:pre-wrap;line-height:1.5;">${escapeHtmlLocal(thinking)}</div></details>` : ""}
+        ${thinking ? `<details class="desktop-thinking-row" data-tr-key="${escapeHtmlLocal(thinkKey)}" data-running="${d.isRunning ? "1" : "0"}" style="border:0.5px solid var(--ios-separator-subtle,rgba(128,128,128,0.25));border-radius:10px;padding:8px 10px;"><summary class="desktop-step-summary" style="position:static;background:transparent;border-bottom:none;padding:0;min-height:22px;font-size:12px;cursor:pointer;color:var(--ios-secondary-label,#8e8e93);display:flex;align-items:center;gap:6px;">${thinkChevronSvg}<span>${escapeHtmlLocal(tr("查看思考过程"))}</span></summary><div class="desktop-thinking-body compact-markdown-body" data-i18n-skip="1" style="margin-top:6px;">${thinkInitialHtml}</div></details>` : ""}
         <div class="markdown-content" style="padding:12px;border-radius:12px;background:var(--ios-secondary-bg,#1c1c1e);border:0.5px solid var(--ios-separator-subtle,rgba(128,128,128,0.22));font-size:14px;line-height:1.55;">
           ${answer ? (typeof renderMarkdown === "function" ? renderMarkdown(answer) : escapeHtmlLocal(answer)) : `<span style="opacity:.65;">${escapeHtmlLocal(tr("仍在生成或暂无回复…"))}</span>`}
         </div>
@@ -1922,6 +1940,23 @@
           <button type="button" id="btn-btw-st-open" class="v233-btn" style="flex:1;padding:10px;">${escapeHtmlLocal(tr("进入完整支线"))}</button>
         </div>
       `;
+      const thinkDetails = bodyEl.querySelector("details.desktop-thinking-row");
+      if (thinkDetails) {
+        const thinkBody = thinkDetails.querySelector(":scope > .desktop-thinking-body");
+        if (thinkBody) thinkBody.dataset.rawText = thinking;
+        thinkDetails.addEventListener("toggle", () => {
+          if (thinkDetails.open) {
+            window.AIAssist?.hydrateOpenStepDetails?.(bodyEl, false);
+          }
+        });
+        thinkDetails.addEventListener("click", (e) => {
+          const pill = e.target?.closest?.(".step-tr-pill");
+          if (!pill) return;
+          e.preventDefault();
+          e.stopPropagation();
+          window.AIAssist?.toggleStepDetailBlock?.(thinkDetails);
+        });
+      }
       bodyEl.querySelector("#btn-btw-st-insert")?.addEventListener("click", () => {
         const inp = document.getElementById("chat-input");
         if (inp) {

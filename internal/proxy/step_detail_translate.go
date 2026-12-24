@@ -266,7 +266,7 @@ func (sd *stepDetailTranslatorState) setFailBackoffLocked(cacheKey string, until
 func normalizeStepDetailCacheKind(kind string) string {
 	cleanKind := strings.ToLower(strings.TrimSpace(kind))
 	switch cleanKind {
-	case "", "detail", "prose", "manual_reply", "tool_title", "thought", "artifact", "focus", "subagent", "task", "title":
+	case "", "detail", "prose", "manual_reply", "tool_title", "thought", "artifact", "focus", "subagent", "task", "title", "side_question_title":
 		return "text"
 	default:
 		return cleanKind
@@ -881,6 +881,10 @@ func evaluateStepDetailTranslateGate(prefs AIAssistPrefs, kinds []string, source
 			cat = "focus"
 			ok = liveStatusOn
 			reason = "liveStatusTranslateEnabled=false"
+		case "side_question_title":
+			cat = "title"
+			ok = prefs.TitleTranslateEnabled || liveStatusOn
+			reason = "titleOrLiveStatusTranslateEnabled=false"
 		case "subagent":
 			cat = "step_detail"
 			ok = prefs.StepDetailTranslateEnabled || liveStatusOn
@@ -1076,8 +1080,8 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 			k := makeLiveTextCacheKey(liveTextKindFocus, targetLang, trimmed)
 			liveCacheKeys = []string{k}
 			writeLiveKey = k
-		case "title", "task", "subagent":
-			// Reuse gateway-warmed step/title/subagent/running-task translations read-only (0 LLM cost).
+		case "title", "task", "subagent", "side_question_title":
+			// Reuse gateway-warmed step/title/subagent/running-task/side-question translations read-only (0 LLM cost).
 			if shortSingleLine {
 				liveCacheKeys = []string{
 					makeLiveTextCacheKey(liveTextKindStep, targetLang, trimmed),

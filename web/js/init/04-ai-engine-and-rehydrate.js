@@ -1332,6 +1332,24 @@
     hydrateOpenStepDetails(rootEl, forceVisualRefresh = false) {
       hydrateOpenStepDetailsWeb(rootEl, forceVisualRefresh);
     },
+    toggleStepDetailBlock(detailsEl) {
+      if (!detailsEl || !isStepDetailTranslateActiveWeb()) return;
+      const isThink = detailsEl.classList.contains("desktop-thinking-row");
+      const kind = isThink ? "thought" : "tool_body";
+      const blockKey = detailsEl.getAttribute("data-tr-key") || detailsEl.getAttribute("data-step-key") || "";
+      const bodyEl = isThink
+        ? detailsEl.querySelector(":scope > .desktop-thinking-body")
+        : detailsEl.querySelector(":scope > .desktop-step-detail-body .desktop-step-markdown");
+      const raw = bodyEl?.dataset.rawText ?? bodyEl?.textContent ?? "";
+      const { hasTr } = renderTranslatedParagraphsWeb(kind, raw, blockKey);
+      if (hasTr) {
+        stepDetailShowOriginal.set(blockKey, !Boolean(stepDetailShowOriginal.get(blockKey)));
+        updateStepDetailBlockVisualWeb(detailsEl);
+      } else if ((stepDetailActiveOps.get(blockKey) || 0) === 0) {
+        if (isThink) scheduleThinkingRowTranslationWeb(detailsEl, true);
+        else scheduleToolMarkdownTranslationWeb(detailsEl, true);
+      }
+    },
     shouldShowSmartTranslation() {
       return !resolveWebTitleTargetLanguage().isEnglish;
     },
@@ -1419,6 +1437,7 @@
       } catch (_) {}
       syncAIAssistUI();
       hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
+      hydrateOpenStepDetailsWeb(document.getElementById("btw-status-body"), true);
     },
     async patch(patchObj, opts = {}) {
       const optimistic = opts.optimistic !== false;
@@ -1427,6 +1446,7 @@
         aiAssistState.prefs = { ...aiAssistState.prefs, ...patchObj };
         syncAIAssistUI();
         hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
+        hydrateOpenStepDetailsWeb(document.getElementById("btw-status-body"), true);
       }
       try {
         const resp = await fetch("/gateway/ai-assist/prefs", {
@@ -1441,6 +1461,7 @@
             aiAssistState.prefs = prev;
             syncAIAssistUI(errMsg);
             hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
+            hydrateOpenStepDetailsWeb(document.getElementById("btw-status-body"), true);
           }
           return { ok: false, error: errMsg, data };
         }
@@ -1452,6 +1473,7 @@
         }
         syncAIAssistUI();
         hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
+        hydrateOpenStepDetailsWeb(document.getElementById("btw-status-body"), true);
         return { ok: true, data };
       } catch (_) {
         const errMsg = typeof t === "function" ? t("同步失败，请检查网关连接") : "同步失败，请检查网关连接";
@@ -1459,6 +1481,7 @@
           aiAssistState.prefs = prev;
           syncAIAssistUI(errMsg);
           hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
+          hydrateOpenStepDetailsWeb(document.getElementById("btw-status-body"), true);
         }
         return { ok: false, error: errMsg };
       }
@@ -1499,22 +1522,8 @@
       e.preventDefault();
       e.stopPropagation();
       const detailsEl = pill.closest("details.desktop-thinking-row, details.desktop-step-expandable");
-      if (!detailsEl || !isStepDetailTranslateActiveWeb()) return;
-      const isThink = detailsEl.classList.contains("desktop-thinking-row");
-      const kind = isThink ? "thought" : "tool_body";
-      const blockKey = detailsEl.getAttribute("data-tr-key") || detailsEl.getAttribute("data-step-key") || "";
-      const bodyEl = isThink
-        ? detailsEl.querySelector(":scope > .desktop-thinking-body")
-        : detailsEl.querySelector(":scope > .desktop-step-detail-body .desktop-step-markdown");
-      const raw = bodyEl?.dataset.rawText ?? bodyEl?.textContent ?? "";
-      const { hasTr } = renderTranslatedParagraphsWeb(kind, raw, blockKey);
-      if (hasTr) {
-        stepDetailShowOriginal.set(blockKey, !Boolean(stepDetailShowOriginal.get(blockKey)));
-        updateStepDetailBlockVisualWeb(detailsEl);
-      } else if ((stepDetailActiveOps.get(blockKey) || 0) === 0) {
-        if (isThink) scheduleThinkingRowTranslationWeb(detailsEl, true);
-        else scheduleToolMarkdownTranslationWeb(detailsEl, true);
-      }
+      if (!detailsEl) return;
+      window.AIAssist?.toggleStepDetailBlock?.(detailsEl);
     });
   }
 

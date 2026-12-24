@@ -547,7 +547,23 @@
 
       if (!batchItems.length) continue;
 
-      callTranslateAPI(sourceModule, kind, batchItems, false)
+      let batchCascadeId = "";
+      for (const info of nodesById.values()) {
+        if (info && info.entries && info.entries.length) {
+          const cid = resolveNodeCascadeId(info.entries[0].node);
+          if (cid) { batchCascadeId = cid; break; }
+        }
+      }
+      if (!batchCascadeId) {
+        for (const bInfo of blocksById.values()) {
+          if (bInfo && bInfo.entries && bInfo.entries.length) {
+            const cid = resolveNodeCascadeId(bInfo.entries[0].blk);
+            if (cid) { batchCascadeId = cid; break; }
+          }
+        }
+      }
+
+      callTranslateAPI(sourceModule, kind, batchItems, false, batchCascadeId)
         .then((translations) => {
           const stillActive = isKindEnabled(kind) && effectiveTargetLang() === lang;
           for (const it of batchItems) {
@@ -588,6 +604,18 @@
     }
   }
 
+  function resolveNodeCascadeId(node) {
+    const el = node && node.nodeType === 1 ? node : (node ? node.parentElement : null);
+    if (el && el.closest) {
+      const host = el.closest('[data-testid="side-question-tab-conversation"][data-cascade-id], [data-testid="side-question-panel"][data-cascade-id], [data-testid="side-question-row"][data-cascade-id]');
+      if (host) {
+        const cid = (host.getAttribute("data-cascade-id") || "").trim();
+        if (cid) return cid;
+      }
+    }
+    return getActiveCascadeId();
+  }
+
   function collectLeafTextNodes(rootEl) {
     const out = [];
     if (!rootEl) return out;
@@ -603,10 +631,10 @@
 
   function findThinkingPanel(triggerBtn) {
     if (!triggerBtn || triggerBtn.getAttribute("aria-expanded") !== "true") return null;
-    // j4 renders trigger button and content region inside the same wrapper div
+    // j4 / J0 renders trigger button and content region inside the same wrapper div
     let wrapper = triggerBtn.parentElement;
     for (let depth = 0; depth < 3 && wrapper; depth++) {
-      const panel = wrapper.querySelector(".cursor-edit, .border-l.border-border");
+      const panel = wrapper.querySelector('[data-testid="thinking-collapsible-content"], .cursor-edit, .border-l.border-border');
       if (panel && !triggerBtn.contains(panel)) return panel;
       wrapper = wrapper.parentElement;
     }
@@ -638,17 +666,45 @@
     return out;
   }
 
+  function getThoughtSourceNodes(panelEl) {
+    if (!panelEl) return [];
+    const nodes = [];
+    for (let i = 0; i < panelEl.children.length; i++) {
+      const ch = panelEl.children[i];
+      if (ch && ch.getAttribute("data-mgy-ai-ui") !== "1") {
+        nodes.push(ch);
+      }
+    }
+    return nodes;
+  }
+
+  function extractThoughtParagraphsFromNodes(sourceNodes) {
+    const out = [];
+    for (let i = 0; i < sourceNodes.length; i++) {
+      const node = sourceNodes[i];
+      if (!node) continue;
+      if (/^(P|LI|H1|H2|H3|H4|BLOCKQUOTE)$/.test(node.tagName || "")) {
+        const txt = (node.textContent || "").trim();
+        if (txt) out.push(txt);
+      } else {
+        const paras = extractThoughtParagraphs(node);
+        for (let j = 0; j < paras.length; j++) out.push(paras[j]);
+      }
+    }
+    return out;
+  }
+
   function ensureThoughtUI(panelEl, autoAllowed, isStreaming) {
     if (!panelEl || !panelEl.isConnected) return;
-    const sourceRoot = panelEl.firstElementChild;
-    if (!sourceRoot || sourceRoot.getAttribute("data-mgy-ai-ui") === "1") return;
+    const sourceNodes = getThoughtSourceNodes(panelEl);
+    if (!sourceNodes.length) return;
 
     // Remove any legacy pill bar if present
     const oldBar = panelEl.querySelector(':scope > [data-mgy-thought-bar="1"]');
     if (oldBar) oldBar.remove();
 
     const lang = effectiveTargetLang();
-    const paragraphs = extractThoughtParagraphs(sourceRoot);
+    const paragraphs = extractThoughtParagraphsFromNodes(sourceNodes);
     if (!paragraphs.length) return;
     const hasForeign = paragraphs.some((p) => needsTranslation(p, lang));
     if (!hasForeign) return;
@@ -661,11 +717,24 @@
         inFlightSet: new Set(),
         sealedTimer: null,
         tailTimer: null,
-        userToggledOriginal: false
+        userToggledOriginal: false,
+        boundSources: new WeakSet()
       };
       state.thoughtStates.set(panelEl, st);
     }
+    if (!st.boundSources) st.boundSources = new WeakSet();
     state.thoughtPanels.add(panelEl);
+
+    // Silent double-click peek to toggle original/translated without cluttering UI with buttons
+    const togglePeek = (ev) => {
+      const curLang = effectiveTargetLang();
+      const curParas = extractThoughtParagraphsFromNodes(getThoughtSourceNodes(panelEl));
+      if (!st.showingTr && !curParas.some((p) => state.cache.has(getCacheKey("thought", curLang, p)))) return;
+      ev.stopPropagation();
+      st.userToggledOriginal = !st.userToggledOriginal;
+      st.showingTr = !st.userToggledOriginal;
+      renderThoughtView(panelEl, st, trBody);
+    };
 
     let trBody = panelEl.querySelector(':scope > [data-mgy-thought-body="1"]');
     if (!trBody) {
@@ -674,21 +743,16 @@
       trBody.setAttribute("data-mgy-ai-ui", "1");
       trBody.title = L.peekTip;
       trBody.style.cssText = "display:none;font-size:13px;line-height:1.65;white-space:pre-wrap;word-break:break-word;cursor:text;";
-      if (!sourceRoot.title) sourceRoot.title = L.peekTip;
-      // Silent double-click peek to toggle original/translated without cluttering UI with buttons
-      const togglePeek = (ev) => {
-        const curLang = effectiveTargetLang();
-        const curParas = extractThoughtParagraphs(sourceRoot);
-        if (!st.showingTr && !curParas.some((p) => state.cache.has(getCacheKey("thought", curLang, p)))) return;
-        ev.stopPropagation();
-        st.userToggledOriginal = !st.userToggledOriginal;
-        st.showingTr = !st.userToggledOriginal;
-        renderThoughtView(panelEl, sourceRoot, st, trBody);
-      };
       trBody.addEventListener("dblclick", togglePeek);
-      sourceRoot.addEventListener("dblclick", togglePeek);
       panelEl.appendChild(trBody);
     }
+    sourceNodes.forEach((sn) => {
+      if (!sn.title) sn.title = L.peekTip;
+      if (!st.boundSources.has(sn)) {
+        st.boundSources.add(sn);
+        sn.addEventListener("dblclick", togglePeek);
+      }
+    });
 
     const sig = lang + "::" + paragraphs.join("\n\n");
     const changed = sig !== st.origSig;
@@ -700,11 +764,11 @@
     const hasAnyCached = paragraphs.some((p) => needsTranslation(p, lang) && state.cache.has(getCacheKey("thought", lang, p)));
     if (hasAnyCached && autoAllowed && !st.userToggledOriginal) {
       st.showingTr = true;
-      renderThoughtView(panelEl, sourceRoot, st, trBody);
+      renderThoughtView(panelEl, st, trBody);
     }
 
     if (!autoAllowed || st.userToggledOriginal) {
-      renderThoughtView(panelEl, sourceRoot, st, trBody);
+      renderThoughtView(panelEl, st, trBody);
       return;
     }
 
@@ -725,7 +789,7 @@
       st.sealedTimer = setTimeout(() => {
         st.sealedTimer = null;
         if (panelEl.isConnected && document.visibilityState === "visible" && !st.userToggledOriginal) {
-          triggerThoughtParagraphBatch(panelEl, sourceRoot, st, trBody, uncachedSealed, "desktop.thought_expand");
+          triggerThoughtParagraphBatch(panelEl, st, trBody, uncachedSealed, "desktop.thought_expand");
         }
       }, 80);
     }
@@ -745,14 +809,14 @@
             st.tailTimer = setTimeout(() => {
               st.tailTimer = null;
               if (!panelEl.isConnected || document.visibilityState !== "visible" || st.userToggledOriginal) return;
-              const latestParas = extractThoughtParagraphs(sourceRoot);
+              const latestParas = extractThoughtParagraphsFromNodes(getThoughtSourceNodes(panelEl));
               if (!latestParas.length) return;
               const latestIdx = latestParas.length - 1;
               const latestText = latestParas[latestIdx];
               if (!needsTranslation(latestText, lang)) return;
               const latestCk = getCacheKey("thought", lang, latestText);
               if (state.cache.has(latestCk) || st.inFlightSet.has(latestCk) || Date.now() < (state.failedUntil.get(latestCk) || 0)) return;
-              triggerThoughtParagraphBatch(panelEl, sourceRoot, st, trBody, [{ idx: latestIdx, text: latestText, ck: latestCk }], "desktop.thought_expand");
+              triggerThoughtParagraphBatch(panelEl, st, trBody, [{ idx: latestIdx, text: latestText, ck: latestCk }], "desktop.thought_expand");
             }, 2800);
           }
         }
@@ -764,10 +828,12 @@
     }
   }
 
-  function renderThoughtView(panelEl, sourceRoot, st, trBody) {
-    if (!panelEl || !sourceRoot || !trBody) return;
+  function renderThoughtView(panelEl, st, trBody) {
+    if (!panelEl || !trBody) return;
+    const sourceNodes = getThoughtSourceNodes(panelEl);
+    if (!sourceNodes.length) return;
     const lang = effectiveTargetLang();
-    const paragraphs = extractThoughtParagraphs(sourceRoot);
+    const paragraphs = extractThoughtParagraphsFromNodes(sourceNodes);
     const hasAnyCached = paragraphs.some((p) => needsTranslation(p, lang) && state.cache.has(getCacheKey("thought", lang, p)));
 
     if (st.showingTr && hasAnyCached && !st.userToggledOriginal) {
@@ -780,15 +846,15 @@
         pEl.textContent = tr;
         trBody.appendChild(pEl);
       });
-      sourceRoot.style.display = "none";
+      sourceNodes.forEach((sn) => { sn.style.display = "none"; });
       trBody.style.display = "block";
     } else {
-      sourceRoot.style.display = "";
+      sourceNodes.forEach((sn) => { sn.style.display = ""; });
       trBody.style.display = "none";
     }
   }
 
-  async function triggerThoughtParagraphBatch(panelEl, sourceRoot, st, trBody, entries, sourceModule) {
+  async function triggerThoughtParagraphBatch(panelEl, st, trBody, entries, sourceModule) {
     if (!entries || !entries.length) return;
     const items = [];
     const ckById = new Map();
@@ -802,9 +868,10 @@
     if (!items.length) return;
 
     try {
+      const panelCascadeId = resolveNodeCascadeId(panelEl);
       for (let off = 0; off < items.length; off += 16) {
         const chunk = items.slice(off, off + 16);
-        const translations = await callTranslateAPI(sourceModule, "thought", chunk, false);
+        const translations = await callTranslateAPI(sourceModule, "thought", chunk, false, panelCascadeId);
         for (const it of chunk) {
           const ck = ckById.get(it.id);
           const tr = translations && translations[it.id];
@@ -827,7 +894,7 @@
         st.inFlightSet.delete(ckById.get(it.id));
       }
       if (panelEl.isConnected) {
-        renderThoughtView(panelEl, sourceRoot, st, trBody);
+        renderThoughtView(panelEl, st, trBody);
       }
     }
   }
@@ -891,7 +958,7 @@
     };
 
     if (state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled) {
-      document.querySelectorAll('[data-testid="agent-loading"], [data-testid="ephemeral-tool-status"], [data-testid="side-question-tool-status"], [data-testid="side-question-waiting-status"]').forEach((bar) => {
+      document.querySelectorAll('[data-testid="agent-loading"], [data-testid="ephemeral-tool-status"], [data-testid="side-question-tool-status"], [data-testid="side-question-waiting-status"], [data-testid="side-question-followup-thinking"]').forEach((bar) => {
         if (!nearView(bar)) return;
         collectLeafTextNodes(bar).forEach((tn) => {
           addInlineTask(tn, "desktop.focus_live", "focus");
@@ -901,13 +968,28 @@
 
     const containers = document.querySelectorAll("[data-step-rows]");
     const agentResponses = document.querySelectorAll('[data-testid="agent-response"]');
-    // Strict per-toggle scopes: titleTranslateEnabled never triggers DOM scanning, and agent final reply
-    // bubbles are NEVER auto-translated (only process metadata: step plan, live status, thoughts, tools,
-    // subagents, and artifact cards under their respective switches).
+    const sideQuestionTabConvs = document.querySelectorAll('[data-testid="side-question-tab-conversation"]');
+    const sideQuestionPanels = document.querySelectorAll('[data-testid="side-question-panel"]');
+    // Strict per-toggle scopes: titleTranslateEnabled only scans dedicated side-question titles
+    // (never generic chat prose), and agent final reply bubbles are NEVER auto-translated (only
+    // process metadata: step plan, live status, thoughts, tools, subagents, artifact cards, and
+    // side-question titles/steps under their respective switches).
     const stepDetailOn = !!state.prefs.stepDetailTranslateEnabled;
     const liveStatusOn = !!(state.prefs.focusTranslateEnabled || state.prefs.stepPlanTranslateEnabled);
     const toolOrFocusOn = !!(state.prefs.stepDetailTranslateEnabled || state.prefs.focusTranslateEnabled);
     const subagentOn = !!(stepDetailOn || liveStatusOn);
+    const sideTitleOn = !!(state.prefs.titleTranslateEnabled || liveStatusOn);
+
+    if (state.prefs.stepPlanTranslateEnabled) {
+      // Scan [data-testid="step-plan-item"] globally so step plans inside [data-step-rows],
+      // worked-for-collapsible belowTrigger, Overview panel, and side-question tabs are all covered.
+      document.querySelectorAll('[data-testid="step-plan-item"]').forEach((li) => {
+        if (!nearView(li)) return;
+        collectLeafTextNodes(li).forEach((tn) => {
+          addInlineTask(tn, "desktop.step_plan", "step_plan");
+        });
+      });
+    }
 
     const scanCollapsibleHeaders = (root) => {
       if (!toolOrFocusOn) return;
@@ -921,33 +1003,25 @@
       });
     };
 
+    const collectThinkingTrigger = (btn) => {
+      if (!btn || btn.getAttribute("aria-expanded") !== "true") return;
+      const panel = findThinkingPanel(btn);
+      if (panel && !seenThoughtPanels.has(panel)) {
+        seenThoughtPanels.add(panel);
+        const userClicked = state.userExpandedTriggers.has(btn);
+        const inView = nearView(panel);
+        const trigTxt = (btn.textContent || "").trim();
+        const isStreaming = /(?:思考中|(?:^|[^已])思考\s*\d|Thinking|Riflessione…|Myśli…)/i.test(trigTxt);
+        const autoAllowed = stepDetailOn && (userClicked || (inView && userRecentlyActive));
+        thoughtTasks.push([panel, autoAllowed, isStreaming]);
+      }
+    };
+
     const scanThinkingTriggers = (root) => {
-      root.querySelectorAll('[data-testid="thinking-collapsible-trigger"]').forEach((btn) => {
-        if (btn.getAttribute("aria-expanded") === "true") {
-          const panel = findThinkingPanel(btn);
-          if (panel && !seenThoughtPanels.has(panel)) {
-            seenThoughtPanels.add(panel);
-            const userClicked = state.userExpandedTriggers.has(btn);
-            const inView = nearView(panel);
-            const trigTxt = (btn.textContent || "").trim();
-            const isStreaming = /思考中|思考\s*\d|Thinking|Riflessione…|Myśli…/i.test(trigTxt);
-            const autoAllowed = stepDetailOn && (userClicked || (inView && userRecentlyActive));
-            thoughtTasks.push([panel, autoAllowed, isStreaming]);
-          }
-        }
-      });
+      root.querySelectorAll('[data-testid="thinking-collapsible-trigger"]').forEach(collectThinkingTrigger);
     };
 
     containers.forEach((root) => {
-      if (state.prefs.stepPlanTranslateEnabled) {
-        root.querySelectorAll('[data-testid="step-plan-item"]').forEach((li) => {
-          if (!nearView(li)) return;
-          collectLeafTextNodes(li).forEach((tn) => {
-            addInlineTask(tn, "desktop.step_plan", "step_plan");
-          });
-        });
-      }
-
       scanCollapsibleHeaders(root);
       if (toolOrFocusOn) {
         root.querySelectorAll(":scope > div > .group.flex.w-full.min-w-0.items-center.min-h-8").forEach((row) => {
@@ -990,6 +1064,82 @@
       }
     });
 
+    // Side-question tab conversation body (Side Panel V2 subtrajectory view): ensure any collapsibles,
+    // thinking triggers, system messages, or subagent nodes mounted outside [data-step-rows] are covered.
+    sideQuestionTabConvs.forEach((sqConv) => {
+      if (!nearView(sqConv)) return;
+      scanCollapsibleHeaders(sqConv);
+      scanThinkingTriggers(sqConv);
+      if (toolOrFocusOn) {
+        sqConv.querySelectorAll('[data-testid="system-message-row"]').forEach((sysRow) => {
+          if (!nearView(sysRow)) return;
+          collectLeafTextNodes(sysRow).forEach((tn) => {
+            if (tn.parentElement && tn.parentElement.closest('button, kbd, [data-testid="tool-group-elapsed"], [data-testid="cascade-system-message-toolbar"]')) return;
+            addInlineTask(tn, "desktop.system_message", "tool_title");
+          });
+        });
+      }
+      if (subagentOn) {
+        sqConv.querySelectorAll('[data-testid="browser-subagent-step"], [data-testid="browser-subagent-thinking"], [data-testid="subagent-node"]').forEach((node) => {
+          if (!nearView(node)) return;
+          collectLeafTextNodes(node).forEach((tn) => {
+            addInlineTask(tn, "desktop.subagent_step", "subagent");
+          });
+        });
+      }
+    });
+
+    // Inline side-question panel (q9d): thinking collapsibles omit data-testid="thinking-collapsible-trigger"
+    // and render plain button[aria-expanded] paired with .border-l.border-border inside [data-testid="side-question-answer"].
+    sideQuestionPanels.forEach((sqPanel) => {
+      if (!nearView(sqPanel)) return;
+      scanCollapsibleHeaders(sqPanel);
+      scanThinkingTriggers(sqPanel);
+      const sqAns = sqPanel.querySelector('[data-testid="side-question-answer"]');
+      if (sqAns && nearView(sqAns)) {
+        sqAns.querySelectorAll('button[aria-expanded]').forEach((btn) => {
+          if (!nearView(btn)) return;
+          if (toolOrFocusOn && !seenCollapsibles.has(btn)) {
+            seenCollapsibles.add(btn);
+            collectLeafTextNodes(btn).forEach((tn) => {
+              addInlineTask(tn, "desktop.tool_group", "tool_title");
+            });
+          }
+          collectThinkingTrigger(btn);
+        });
+      }
+    });
+
+    // Side-question titles across all Desktop surfaces (Overview list, Side Panel New Tab list,
+    // Side Question Tab header name, and inline side-question panel header).
+    if (sideTitleOn) {
+      document.querySelectorAll('[data-testid="side-question-row"]').forEach((el) => {
+        if (!nearView(el)) return;
+        collectLeafTextNodes(el).forEach((tn) => {
+          if (tn.parentElement && tn.parentElement.closest('[data-testid="side-question-row-delete"], button, kbd')) return;
+          addInlineTask(tn, "desktop.side_question_title", "side_question_title");
+        });
+      });
+      document.querySelectorAll('[data-testid="side-question-tab-header-name"]').forEach((el) => {
+        if (!nearView(el)) return;
+        collectLeafTextNodes(el).forEach((tn) => {
+          if (tn.parentElement && tn.parentElement.closest('input, textarea, kbd')) return;
+          addInlineTask(tn, "desktop.side_question_title", "side_question_title");
+        });
+      });
+      sideQuestionPanels.forEach((sqPanel) => {
+        if (!nearView(sqPanel)) return;
+        const qEl = sqPanel.querySelector('[data-testid="side-question-question"]');
+        if (!qEl || !nearView(qEl)) return;
+        qEl.querySelectorAll(":scope > span.truncate").forEach((sp) => {
+          collectLeafTextNodes(sp).forEach((tn) => {
+            if (tn.parentElement && tn.parentElement.closest('[data-testid="side-question-quote-pill"], button, kbd')) return;
+            addInlineTask(tn, "desktop.side_question_title", "side_question_title");
+          });
+        });
+      });
+    }
+
     // Artifact cards ([data-testid="artifact-card"]) live inside [data-testid="turn-cards-container"],
     // which is mounted as a sibling OUTSIDE [data-step-rows]. Gated strictly by stepDetailTranslateEnabled.
     if (stepDetailOn) {
@@ -1005,9 +1155,9 @@
     if (liveStatusOn) {
       const ov = document.querySelector('[data-testid="overview-panel"], [data-testid="overview-panel-host"]');
       if (ov && nearView(ov)) {
-        ov.querySelectorAll('[data-testid="subagent-node"], [data-testid="doc-row-title"], [data-testid="overview-goals-body"], [data-testid="artifact-row"], [data-testid="side-question-row"]').forEach((el) => {
+        ov.querySelectorAll('[data-testid="subagent-node"], [data-testid="doc-row-title"], [data-testid="overview-goals-body"], [data-testid="artifact-row"]').forEach((el) => {
           collectLeafTextNodes(el).forEach((tn) => {
-            if (tn.parentElement && tn.parentElement.closest('[data-testid="side-question-row-delete"], button, kbd')) return;
+            if (tn.parentElement && tn.parentElement.closest('button, kbd')) return;
             addInlineTask(tn, "desktop.overview", "title");
           });
         });

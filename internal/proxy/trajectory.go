@@ -677,6 +677,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 	)
 
 	if isMetaOnly {
+		p.ApplyLiveTextTranslations(cascadeID, &details, extractRequestLangHint(r), false)
 		sugResponses, sugSource := p.ResolveOrScheduleNextPrompt(cascadeID, &details, rawResp, false)
 		lastMod := lastActivityAt
 		if lastMod == "" {

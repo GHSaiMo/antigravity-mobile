@@ -875,6 +875,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 	}
 
 	var keptSideQuestionIDs []string
+	var desktopSideForTranslate map[string]map[string]interface{}
 	var forkedStandaloneIDs []string
 	untitledIDs := make(map[string]bool)
 	rawTitlesForTranslate := make(map[string]rawSummaryTitles, len(summaries))
@@ -895,6 +896,17 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		isSideQ := isSideQuestionTrajectoryMap(s, id)
 		if isSideQ {
 			if !isApiClient || isWidgetLite {
+				if !isWidgetLite && autoTitleEnabled {
+					if desktopSideForTranslate == nil {
+						desktopSideForTranslate = make(map[string]map[string]interface{})
+					}
+					sCopy := shallowCopySummaryMap(s)
+					sCopy["isSideQuestion"] = true
+					if pid := sideParentByID[id]; pid != "" {
+						sCopy["branchParentId"] = pid
+					}
+					desktopSideForTranslate[id] = sCopy
+				}
 				delete(summaries, id)
 				continue
 			}
@@ -1374,7 +1386,10 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 
 	// Non-blocking auto-translation check for newly generated recent conversation titles.
 	if !isEnglishLangTag(langHint) && len(summaries) > 0 {
-		p.maybeAutoTranslateSummaries(summaries, rawTitlesForTranslate)
+		p.maybeAutoTranslateSummariesWithSideHints(summaries, rawTitlesForTranslate, sideParentByID, sideTitleByID)
+	}
+	if !isEnglishLangTag(langHint) && len(desktopSideForTranslate) > 0 {
+		p.maybeAutoTranslateSummariesWithSideHints(desktopSideForTranslate, nil, sideParentByID, sideTitleByID)
 	}
 	if len(summaries) > 0 {
 		p.ApplyLiveSummaryTitleTranslationsForLang(summaries, langHint)

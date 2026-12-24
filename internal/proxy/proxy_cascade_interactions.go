@@ -585,8 +585,9 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 		CascadeIDs  []string `json:"cascadeIds"`
 		CascadeID   string   `json:"cascadeId"`
 		Annotations struct {
-			Title            string  `json:"title"`
-			MarkedAsUnread   *bool   `json:"markedAsUnread,omitempty"`
+			Title                 string            `json:"title"`
+			SideQuestionTitles    map[string]string `json:"sideQuestionTitles,omitempty"`
+			MarkedAsUnread        *bool             `json:"markedAsUnread,omitempty"`
 			LastUserViewTime string  `json:"lastUserViewTime,omitempty"`
 			Pinned           *bool   `json:"pinned,omitempty"`
 			Archived         *bool   `json:"archived,omitempty"`
@@ -641,6 +642,7 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 
 		var effectiveReadViewTime time.Time
 		isTitleMutation := title != "" && title != "未命名会话"
+		isSideQuestionTitleMutation := len(payload.Annotations.SideQuestionTitles) > 0
 		isPinnedMutation := payload.Annotations.Pinned != nil
 		isArchivedMutation := payload.Annotations.Archived != nil
 		isStarredMutation := payload.Annotations.Starred != nil
@@ -735,7 +737,7 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 		fwdReq.URL.RawPath = ""
 		fwdReq.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 		fwdReq.ContentLength = int64(len(bodyBytes))
-		if pendingPermPreset != nil || isReadStateMutation || isTitleMutation || isPinnedMutation || isArchivedMutation || isStarredMutation || isProjectIDMutation {
+		if pendingPermPreset != nil || isReadStateMutation || isTitleMutation || isSideQuestionTitleMutation || isPinnedMutation || isArchivedMutation || isStarredMutation || isProjectIDMutation {
 			rw := newBufferedResponseWriter()
 			defer rw.release()
 			rp.ServeHTTP(rw, fwdReq)
@@ -770,6 +772,27 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 						p.summariesHub.PatchEntryTitle(port, cid, title)
 						MarkCascadeMutated(cid, 4*time.Second)
 						invalidateAnnotationCache(cid)
+					}
+				}
+				if isSideQuestionTitleMutation {
+					for rawSID, rawSTitle := range payload.Annotations.SideQuestionTitles {
+						sid := strings.TrimSpace(rawSID)
+						sTitle := strings.TrimSpace(rawSTitle)
+						if sid == "" || !cascadeIDRe.MatchString(sid) || sTitle == "" || sTitle == "未命名会话" {
+							continue
+						}
+						setCachedCascadeTitle(sid, sTitle)
+						p.MarkConversationTitleUserEdited(sid, sTitle)
+						if entry, ok := defaultBtwTracker.getSide(sid); ok {
+							entry.Title = sTitle
+							defaultBtwTracker.record(entry)
+						}
+						for _, pid := range activeIDs {
+							if pid != "" {
+								p.summariesHub.PatchEntrySideQuestionTitle(port, pid, sid, sTitle)
+							}
+						}
+						MarkCascadeMutated(sid, 4*time.Second)
 					}
 				}
 				if isPinnedMutation {

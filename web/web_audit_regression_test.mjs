@@ -2739,3 +2739,129 @@ test("AUDIT-WEB-L10N-RTL-2026: Dev Preview height, CI RTL/sys-dark/lang-switch, 
   assert.ok(p4Ver && swSrc.includes(`/js/phase4.js?v=${p4Ver}`), "sw.js must match core.js phase4.js version");
   assert.ok(wfVer && swSrc.includes(`/js/workflows.js?v=${wfVer}`), "sw.js must match core.js workflows.js version");
 });
+
+test("SIDE-QUESTION-TRANSLATE-223: openBtwStatusDrawer renders translated title and wires thinking block to AIAssist step-detail translation", async () => {
+  const v233Src = readWeb("js", "v233.js");
+  const initSrc = readWeb("js", "init.js");
+  const indexHtml = readWeb("index.html");
+  const swSrc = readWeb("sw.js");
+
+  // 1. Static contract & SW cache parity for v233.js and init.js
+  assert.ok(initSrc.includes("toggleStepDetailBlock(detailsEl)"), "init.js must expose AIAssist.toggleStepDetailBlock");
+  assert.ok(initSrc.includes('hydrateOpenStepDetailsWeb(document.getElementById("btw-status-body"), true)'), "init.js must refresh open /btw drawer on prefs/lang updates");
+  for (const assetPath of ["/js/v233.js", "/js/init.js"]) {
+    const htmlVer = (indexHtml.match(new RegExp(`${assetPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\?v=(\\d+)`)) || [])[1];
+    assert.ok(htmlVer && swSrc.includes(`${assetPath}?v=${htmlVer}`), `sw.js must match index.html version for ${assetPath}?v=${htmlVer}`);
+  }
+
+  // 2. Runtime behavior of openBtwStatusDrawer: translated title + thinking toggle/pill delegation
+  const hydrateCalls = [];
+  const toggleCalls = [];
+  const listeners = new Map();
+  const thinkBody = { dataset: {} };
+  const thinkDetails = {
+    open: false,
+    querySelector: (sel) => (sel === ":scope > .desktop-thinking-body" ? thinkBody : null),
+    addEventListener: (ev, fn) => { listeners.set(ev, fn); },
+  };
+  const hdrTitle = {
+    textContent: "",
+    attrs: new Map(),
+    setAttribute(k, v) { this.attrs.set(k, String(v)); },
+    removeAttribute(k) { this.attrs.delete(k); },
+  };
+  const bodyEl = {
+    innerHTML: "",
+    querySelector: (sel) => (sel === "details.desktop-thinking-row" ? thinkDetails : null),
+  };
+  const overlay = {
+    id: "btw-status-overlay",
+    className: "ios-sheet-overlay hidden",
+    classList: {
+      hidden: true,
+      remove(c) { if (c === "hidden") this.hidden = false; },
+      add(c) { if (c === "hidden") this.hidden = true; },
+      contains(c) { return c === "hidden" ? this.hidden : false; },
+    },
+    setAttribute() {},
+    addEventListener() {},
+    querySelector: (sel) => {
+      if (sel === ".sheet-title") return hdrTitle;
+      if (sel === "#btw-status-body") return bodyEl;
+      return null;
+    },
+  };
+
+  const ctx = {
+    window: {
+      addEventListener: () => {},
+      matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+      AIAssist: {
+        hydrateOpenStepDetails: (root, force) => hydrateCalls.push({ root, force }),
+        toggleStepDetailBlock: (el) => toggleCalls.push(el),
+      },
+    },
+    document: {
+      readyState: "complete",
+      body: { appendChild: () => {} },
+      documentElement: { setAttribute() {}, removeAttribute() {} },
+      addEventListener: () => {},
+      getElementById: (id) => (id === "btw-status-overlay" ? overlay : null),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: () => overlay,
+    },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        title: "解释 OAuth2 PKCE 流程",
+        forkTurnNumber: 2,
+        isRunning: false,
+        thinking: "Checking PKCE code verifier and challenge flow.",
+        answer: "PKCE binds the authorization code to a client secret verifier.",
+      }),
+    }),
+    renderMarkdown: (md) => `<p>${md}</p>`,
+    URL,
+    Map,
+    Set,
+    RegExp,
+    Number,
+    String,
+    Array,
+    Object,
+    encodeURIComponent,
+    decodeURIComponent,
+    console,
+  };
+  const instrumented = v233Src.replace("window.V233 = {", "window.__testOpenBtwStatusDrawer = openBtwStatusDrawer; window.V233 = {");
+  vm.runInNewContext(instrumented, ctx, { filename: "web/js/v233.js#side-question-223" });
+
+  await ctx.window.__testOpenBtwStatusDrawer("side-cid-223");
+  assert.equal(hdrTitle.textContent, "解释 OAuth2 PKCE 流程");
+  assert.equal(hdrTitle.attrs.get("data-i18n-skip"), "1");
+  assert.equal(thinkBody.dataset.rawText, "Checking PKCE code verifier and challenge flow.");
+  assert.ok(bodyEl.innerHTML.includes('class="desktop-thinking-row"'));
+  assert.ok(bodyEl.innerHTML.includes('class="desktop-thinking-body compact-markdown-body" data-i18n-skip="1"'));
+
+  // Expanding <details> invokes AIAssist.hydrateOpenStepDetails(bodyEl, false)
+  thinkDetails.open = true;
+  listeners.get("toggle")?.();
+  assert.equal(hydrateCalls.length, 1);
+  assert.equal(hydrateCalls[0].root, bodyEl);
+  assert.equal(hydrateCalls[0].force, false);
+
+  // Clicking .step-tr-pill delegates to AIAssist.toggleStepDetailBlock(thinkDetails)
+  let prevented = false;
+  let stopped = false;
+  listeners.get("click")?.({
+    target: { closest: (sel) => (sel === ".step-tr-pill" ? {} : null) },
+    preventDefault: () => { prevented = true; },
+    stopPropagation: () => { stopped = true; },
+  });
+  assert.equal(prevented, true);
+  assert.equal(stopped, true);
+  assert.deepEqual(toggleCalls, [thinkDetails]);
+});

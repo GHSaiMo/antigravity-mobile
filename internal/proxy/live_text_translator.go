@@ -706,6 +706,16 @@ func (p *Proxy) ApplyLiveTextTranslations(cascadeID string, details *TrajectoryD
 				if dt := strings.TrimSpace(details.Title); dt != "" && titleNeedsTranslation(dt, targetLang) {
 					addAuxStepPhrase(dt)
 				}
+				if details.BranchOrigin != nil {
+					if pt := strings.TrimSpace(details.BranchOrigin.ParentTitle); pt != "" && titleNeedsTranslation(pt, targetLang) {
+						addAuxStepPhrase(pt)
+					}
+				}
+				for _, sq := range details.SideQuestions {
+					if st := strings.TrimSpace(sq.Title); st != "" && titleNeedsTranslation(st, targetLang) {
+						addAuxStepPhrase(st)
+					}
+				}
 			}
 			if prefs.StepPlanTranslateEnabled {
 				collectPlan := func(plan *StepPlanItem) {
@@ -779,6 +789,18 @@ func (p *Proxy) ApplyLiveTextTranslations(cascadeID string, details *TrajectoryD
 			if tr, hit := p.lookupLiveTextTranslation(liveTextKindStep, targetLang, dt); hit && tr != "" {
 				recordApplied(dt, tr)
 				details.Title = tr
+			}
+		}
+		if details.BranchOrigin != nil {
+			if pt := strings.TrimSpace(details.BranchOrigin.ParentTitle); pt != "" {
+				if tr, hit := p.lookupLiveTextTranslation(liveTextKindStep, targetLang, pt); hit && tr != "" {
+					recordApplied(pt, tr)
+					if tr != pt {
+						originCopy := *details.BranchOrigin
+						originCopy.ParentTitle = tr
+						details.BranchOrigin = &originCopy
+					}
+				}
 			}
 		}
 	}
@@ -915,28 +937,28 @@ func (p *Proxy) ApplyLiveTextTranslations(cascadeID string, details *TrajectoryD
 				details.SubagentRole = tr
 			}
 		}
+	}
 
-		if len(details.SideQuestions) > 0 {
-			var sqCopy []SideQuestionCardItem
-			for i, sq := range details.SideQuestions {
-				st := strings.TrimSpace(sq.Title)
-				if st == "" {
-					continue
-				}
-				if tr, ok := p.lookupLiveTextTranslation(liveTextKindStep, targetLang, st); ok && tr != "" {
-					recordApplied(st, tr)
-					if tr != st {
-						if sqCopy == nil {
-							sqCopy = make([]SideQuestionCardItem, len(details.SideQuestions))
-							copy(sqCopy, details.SideQuestions)
-						}
-						sqCopy[i].Title = tr
+	if (prefs.TitleTranslateEnabled || prefs.StepPlanTranslateEnabled || prefs.FocusTranslateEnabled) && len(details.SideQuestions) > 0 {
+		var sqCopy []SideQuestionCardItem
+		for i, sq := range details.SideQuestions {
+			st := strings.TrimSpace(sq.Title)
+			if st == "" {
+				continue
+			}
+			if tr, ok := p.lookupLiveTextTranslation(liveTextKindStep, targetLang, st); ok && tr != "" {
+				recordApplied(st, tr)
+				if tr != st {
+					if sqCopy == nil {
+						sqCopy = make([]SideQuestionCardItem, len(details.SideQuestions))
+						copy(sqCopy, details.SideQuestions)
 					}
+					sqCopy[i].Title = tr
 				}
 			}
-			if sqCopy != nil {
-				details.SideQuestions = sqCopy
-			}
+		}
+		if sqCopy != nil {
+			details.SideQuestions = sqCopy
 		}
 	}
 
@@ -1296,6 +1318,35 @@ func (p *Proxy) ApplyLiveSummaryTitleTranslationsForLang(summaries map[string]ma
 			if t, ok := a["title"].(string); ok {
 				annTitle = strings.TrimSpace(t)
 			}
+			// 0-cost read-only overlay onto parent annotations.sideQuestionTitles when translations are cached.
+			if rawSQTitles, ok := a["sideQuestionTitles"].(map[string]interface{}); ok && len(rawSQTitles) > 0 {
+				var patchedSQ map[string]interface{}
+				for sid, rawTitle := range rawSQTitles {
+					st, _ := rawTitle.(string)
+					st = strings.TrimSpace(st)
+					if st == "" || !titleNeedsTranslation(st, targetLang) {
+						continue
+					}
+					if tr, hit := p.lookupLiveTextTranslation(liveTextKindStep, targetLang, st); hit && tr != "" && tr != st {
+						if patchedSQ == nil {
+							patchedSQ = make(map[string]interface{}, len(rawSQTitles))
+							for k, v := range rawSQTitles {
+								patchedSQ[k] = v
+							}
+						}
+						patchedSQ[sid] = tr
+					}
+				}
+				if patchedSQ != nil {
+					annCopy := make(map[string]interface{}, len(a))
+					for k, v := range a {
+						annCopy[k] = v
+					}
+					annCopy["sideQuestionTitles"] = patchedSQ
+					s["annotations"] = annCopy
+					ann = annCopy
+				}
+			}
 		}
 		summaryTitle, _ := s["summary"].(string)
 		summaryTitle = strings.TrimSpace(summaryTitle)
@@ -1348,9 +1399,12 @@ func (p *Proxy) ApplyLiveSummaryTitleTranslationsForLang(summaries map[string]ma
 		} else {
 			continue
 		}
-		// Regular conversations in the gateway's primary target language are translated once by
-		// gateway.title_auto (which also warms liveTextTranslator); do not double-bill here.
-		if !isSideQ && strings.EqualFold(targetLang, gwTitleLang) {
+		// Local conversations (including local /btw side-questions) in the gateway's primary target
+		// language are translated once by gateway.title_auto (which writes back upstream and warms
+		// liveTextTranslator); only schedule read-only live overlays here for secondary multi-device
+		// locales or Remote Control mirrors that gateway.title_auto cannot write back to.
+		isRC := isRemoteControlMirrorSummary(s) || p.IsRemoteControlCascade(id)
+		if !isRC && strings.EqualFold(targetLang, gwTitleLang) {
 			continue
 		}
 
@@ -1365,6 +1419,70 @@ func (p *Proxy) ApplyLiveSummaryTitleTranslationsForLang(summaries map[string]ma
 	if len(missing) > 0 {
 		p.scheduleStepPlanTranslationBatch("", missing, targetLang, targetLangName)
 	}
+}
+
+// ApplySideQuestionEntriesTranslations overlays cached translations onto /gateway/btw/list
+// side-question titles (copy-on-write) and optionally schedules uncached titles when Smart Translation
+// is enabled for titles, step plans, or focus status.
+func (p *Proxy) ApplySideQuestionEntriesTranslations(entries []BtwSideQuestionEntry, fallbackLang string, allowSchedule bool) []BtwSideQuestionEntry {
+	if p == nil || len(entries) == 0 {
+		return entries
+	}
+	prefs := p.AIAssistPrefs()
+	if !prefs.TitleTranslateEnabled && !prefs.StepPlanTranslateEnabled && !prefs.FocusTranslateEnabled {
+		return entries
+	}
+	if !p.IsTranslationAvailable() {
+		return entries
+	}
+	targetLang, targetLangName, ok := resolveLiveTranslateTargetLang(prefs, fallbackLang)
+	if !ok {
+		return entries
+	}
+
+	var copied []BtwSideQuestionEntry
+	var missing []string
+	seen := make(map[string]bool)
+	for i, it := range entries {
+		orig := strings.TrimSpace(it.Title)
+		if orig == "" {
+			continue
+		}
+		if tr, hit := p.lookupLiveTextTranslation(liveTextKindStep, targetLang, orig); hit && tr != "" {
+			if tr != orig {
+				if copied == nil {
+					copied = make([]BtwSideQuestionEntry, len(entries))
+					copy(copied, entries)
+				}
+				copied[i].Title = tr
+			}
+			continue
+		}
+		if !allowSchedule || len(missing) >= liveTextMaxTitleOverlayBatch {
+			continue
+		}
+		needs := false
+		if prefs.TitleTranslateEnabled && titleNeedsTranslation(orig, targetLang) {
+			needs = true
+		} else if (prefs.StepPlanTranslateEnabled || prefs.FocusTranslateEnabled) && liveTextNeedsTranslation(orig, targetLang) {
+			needs = true
+		}
+		if !needs {
+			continue
+		}
+		norm := normalizeLiveTextKey(orig)
+		if !seen[norm] {
+			seen[norm] = true
+			missing = append(missing, orig)
+		}
+	}
+	if len(missing) > 0 {
+		p.scheduleStepPlanTranslationBatch("", missing, targetLang, targetLangName)
+	}
+	if copied != nil {
+		return copied
+	}
+	return entries
 }
 
 // scheduleFocusTranslationDebounced coalesces rapid ephemeral update_focus changes per cascade

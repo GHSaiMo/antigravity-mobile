@@ -805,6 +805,7 @@
     syncAIAssistUI();
     window.AIAssist?.refresh?.();
     hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
+    hydrateOpenStepDetailsWeb(document.getElementById("btw-status-body"), true);
   });
   let lastAIAssistVisRefreshAt = Date.now();
   document.addEventListener("visibilitychange", () => {
