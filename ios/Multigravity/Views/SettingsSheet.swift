@@ -1372,7 +1372,7 @@ public struct SettingsSheet: View {
             && !settings.showConversationBranchBadge
             && settings.cardIconWorkspaceFilterEnabled
             && settings.weeklyPaceCursorEnabled
-            && !(gatewayStore.profiles.count > 1 && settings.showActiveHostAsHomeTitle)
+            && !settings.showActiveHostAsHomeTitle
         return isDefault ? String(localized: "默认") : String(localized: "自定义")
     }
 

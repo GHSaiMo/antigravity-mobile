@@ -563,7 +563,6 @@ internal fun ColumnScope.SettingsMainSystemSections(
         cardIconWorkspaceFilterEnabled,
         weeklyPaceCursor,
         showActiveHostAsHomeTitle,
-        hasMultipleGateways,
         currentLang
     ) {
         val isDefault = !groupConversationsByWorkspace &&
@@ -571,7 +570,7 @@ internal fun ColumnScope.SettingsMainSystemSections(
             !showConversationBranchBadge &&
             cardIconWorkspaceFilterEnabled &&
             weeklyPaceCursor &&
-            !(hasMultipleGateways && showActiveHostAsHomeTitle)
+            !showActiveHostAsHomeTitle
         if (isDefault) "默认".loc else "自定义".loc
     }
 

@@ -643,7 +643,7 @@ public final class AppSettings {
         }
     }
 
-    /// 多主机首页大标题显示当前活跃主机名（本机偏好，默认关闭；仅在已配对 ≥ 2 台主机且非演示模式时生效）
+    /// 首页大标题显示当前主机名（本机偏好，默认关闭；开启后首页大标题直接显示当前已连接主机名称）
     public var showActiveHostAsHomeTitle: Bool {
         didSet {
             UserDefaults.standard.set(showActiveHostAsHomeTitle, forKey: showActiveHostAsHomeTitleKey)

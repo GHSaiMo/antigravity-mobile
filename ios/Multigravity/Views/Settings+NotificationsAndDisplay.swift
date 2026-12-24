@@ -1005,19 +1005,15 @@ struct FilesAndStorageSettingsView: View {
 
 struct HomeListSettingsView: View {
     @State private var settings = AppSettings.shared
-    @State private var gatewayStore = GatewayProfileStore.shared
 
     var body: some View {
-        let isMultiHost = gatewayStore.profiles.count > 1 && !settings.isDemoMode
         Form {
             Section("标题与配额") {
-                if isMultiHost {
-                    settingsDisplayToggle(
-                        title: "首页大标题显示当前主机名",
-                        subtitle: "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。",
-                        isOn: $settings.showActiveHostAsHomeTitle
-                    )
-                }
+                settingsDisplayToggle(
+                    title: "首页大标题显示当前主机名",
+                    subtitle: "开启后，首页顶部大标题将直接显示当前主机名称；关闭则显示 Multigravity。",
+                    isOn: $settings.showActiveHostAsHomeTitle
+                )
                 settingsDisplayToggle(
                     title: "配额条匀速刻度针",
                     subtitle: "在首页与配额条上显示时间均速基准刻度针",

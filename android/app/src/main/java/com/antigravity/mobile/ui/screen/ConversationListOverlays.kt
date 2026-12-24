@@ -480,7 +480,6 @@ internal fun ConversationListQuotaHeaderSlot(
     selectedQuotaBucketFlow: kotlinx.coroutines.flow.StateFlow<com.antigravity.mobile.data.model.QuotaBucketKind>,
     showWeeklyPaceCursorFlow: kotlinx.coroutines.flow.StateFlow<Boolean>,
     linkSnapshot: com.antigravity.mobile.data.service.LinkSnapshot?,
-    isMultiHost: Boolean,
     showActiveHostAsHomeTitle: Boolean,
     onQuotaTap: () -> Unit,
     onToggleShowActiveHostAsHomeTitle: () -> Unit,
@@ -495,7 +494,6 @@ internal fun ConversationListQuotaHeaderSlot(
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
     var quickSettingsMenuExpanded by remember { mutableStateOf(false) }
-    val isHostTitleChecked = isMultiHost && showActiveHostAsHomeTitle
 
     Box(modifier = Modifier.fillMaxWidth()) {
         QuotaStatusBar(
@@ -520,36 +518,25 @@ internal fun ConversationListQuotaHeaderSlot(
             shape = RoundedCornerShape(12.dp)
         ) {
             DropdownMenuItem(
-                enabled = isMultiHost,
                 text = {
                     Text(
                         text = "首页大标题显示当前主机名".loc,
-                        color = when {
-                            !isMultiHost -> colors.textMuted.copy(alpha = 0.55f)
-                            isHostTitleChecked -> colors.accentIndigo
-                            else -> colors.textPrimary
-                        },
-                        fontWeight = if (isHostTitleChecked) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (showActiveHostAsHomeTitle) colors.accentIndigo else colors.textPrimary,
+                        fontWeight = if (showActiveHostAsHomeTitle) FontWeight.SemiBold else FontWeight.Normal,
                         fontSize = 14.sp
                     )
                 },
                 leadingIcon = {
                     Icon(
-                        imageVector = if (isHostTitleChecked) Icons.Default.Check else Icons.Default.Title,
+                        imageVector = if (showActiveHostAsHomeTitle) Icons.Default.Check else Icons.Default.WebAsset,
                         contentDescription = null,
-                        tint = when {
-                            !isMultiHost -> colors.textMuted.copy(alpha = 0.55f)
-                            isHostTitleChecked -> colors.accentIndigo
-                            else -> colors.textSecondary
-                        },
+                        tint = if (showActiveHostAsHomeTitle) colors.accentIndigo else colors.textSecondary,
                         modifier = Modifier.size(17.dp)
                     )
                 },
                 onClick = {
-                    if (isMultiHost) {
-                        quickSettingsMenuExpanded = false
-                        onToggleShowActiveHostAsHomeTitle()
-                    }
+                    quickSettingsMenuExpanded = false
+                    onToggleShowActiveHostAsHomeTitle()
                 }
             )
             DropdownMenuItem(

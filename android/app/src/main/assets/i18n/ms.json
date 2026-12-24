@@ -2923,7 +2923,7 @@
   "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "Pelaksana Orkestrator disegerakkan secara global dengan Antigravity desktop dan berundur secara automatik jika sepadan dengan model perancang.",
   "首页显示": "Paparan Utama",
   "首页大标题显示当前主机名": "Papar Hos Aktif sebagai Tajuk Utama",
-  "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。": "Apabila didayakan, tajuk besar Utama memaparkan nama hos aktif. Ia kembali kepada Multigravity secara automatik apabila hanya 1 hos tinggal.",
+  "开启后，首页顶部大标题将直接显示当前主机名称；关闭则显示 Multigravity。": "Apabila dihidupkan, tajuk besar Utama memaparkan nama hos semasa; apabila dimatikan, ia memaparkan Multigravity.",
   "网页工作台与 PWA": "Meja Kerja Web & PWA",
   "固定访问链接": "Pautan Akses Tetap",
   "复制链接": "Salin Pautan",

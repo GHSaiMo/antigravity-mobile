@@ -284,7 +284,7 @@ extension ConversationListView {
     }
 
     var resolvedHomeLargeTitle: String {
-        guard settings.showActiveHostAsHomeTitle, shouldUseCollapsedHostHeader else {
+        guard settings.showActiveHostAsHomeTitle, settings.isPaired, !settings.isDemoMode else {
             return "Multigravity"
         }
         let hostName = gatewayStore.activeProfile?.resolvedDisplayName
@@ -296,7 +296,7 @@ extension ConversationListView {
         let isMultiHost = shouldUseCollapsedHostHeader
         let titleText = isMultiHost
             ? (gatewayStore.activeProfile?.resolvedDisplayName ?? "Multigravity")
-            : "Multigravity"
+            : resolvedHomeLargeTitle
         let hasPendingAction = isMultiHost && gatewayStore.hasInactivePendingAction
         return CollapsedNavigationTitleView(
             navTitleState: navTitleState,
@@ -1191,12 +1191,9 @@ extension ConversationListView {
 
     @ViewBuilder
     func quotaBarQuickSettingsContextMenu() -> some View {
-        let isMultiHost = shouldUseCollapsedHostHeader
-
         Toggle(isOn: Binding(
-            get: { isMultiHost && settings.showActiveHostAsHomeTitle },
+            get: { settings.showActiveHostAsHomeTitle },
             set: { newValue in
-                guard isMultiHost else { return }
                 dismissHomeDiscoveryTooltips()
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
@@ -1206,10 +1203,9 @@ extension ConversationListView {
         )) {
             Label(
                 String(localized: "首页大标题显示当前主机名"),
-                systemImage: "textformat.size.larger"
+                systemImage: "rectangle.topthird.inset.filled"
             )
         }
-        .disabled(!isMultiHost)
 
         Toggle(isOn: Binding(
             get: { settings.weeklyPaceCursorEnabled },

@@ -205488,126 +205488,126 @@
         }
       }
     },
-    "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。": {
+    "开启后，首页顶部大标题将直接显示当前主机名称；关闭则显示 Multigravity。": {
       "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عند التفعيل، يعرض العنوان الرئيسي في الصفحة الرئيسية اسم المضيف الحالي؛ وعند الإيقاف يعرض Multigravity."
+          }
+        },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wenn aktiviert, zeigt der große Titel der Startseite den Namen des aktiven Hosts an. Bei nur noch 1 Host wird automatisch wieder Multigravity angezeigt."
+            "value": "Wenn aktiviert, zeigt der große Startseiten-Titel den aktuellen Hostnamen an; deaktiviert wird Multigravity angezeigt."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "When enabled, the Home large title displays the active host name. It automatically reverts to Multigravity when only 1 host remains."
+            "value": "When enabled, the Home large title displays the current host name; when disabled, it displays Multigravity."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Al activarlo, el título grande de Inicio muestra el nombre del equipo activo. Si solo queda 1 equipo, vuelve automáticamente a Multigravity."
+            "value": "Si está activado, el título grande de Inicio muestra el nombre del equipo actual; si está desactivado, muestra Multigravity."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Une fois activé, le grand titre de l'accueil affiche le nom de l'hôte actif. Il revient automatiquement à Multigravity lorsqu'il ne reste qu'un seul hôte."
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jika diaktifkan, judul besar di beranda menampilkan nama host aktif. Otomatis kembali ke Multigravity saat hanya tersisa 1 host."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "オンにすると、ホーム上部の大きなタイトルに現在接続中のホスト名が表示されます。ホストが1台のみになると自動的に Multigravity に戻ります。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "켜면 홈 상단 큰 제목에 현재 활성 호스트 이름이 표시됩니다. 호스트가 1대만 남으면 자동으로 Multigravity로 복원됩니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quando ativado, o título grande da tela inicial exibe o nome do host ativo. Ele volta automaticamente para Multigravity quando restar apenas 1 host."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Если включено, крупный заголовок главного экрана показывает имя активного хоста. При наличии только 1 хоста автоматически возвращается Multigravity."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "เมื่อเปิดใช้งาน ชื่อหัวข้อใหญ่ด้านบนหน้าแรกจะแสดงชื่อโฮสต์ที่ใช้งานอยู่ และจะกลับมาเป็น Multigravity อัตโนมัติเมื่อเหลือเพียง 1 โฮสต์"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Açıldığında ana sayfa büyük başlığı etkin sunucunun adını gösterir. Yalnızca 1 sunucu kaldığında otomatik olarak Multigravity olarak geri döner."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Khi bật, tiêu đề lớn ở đầu trang chủ sẽ hiển thị tên máy chủ đang hoạt động và tự động quay về Multigravity khi chỉ còn 1 máy chủ."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "開啟後，首頁頂部大標題將直接顯示目前活躍主機名稱；僅保留 1 台主機時自動恢復為 Multigravity。"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se attivo, il titolo grande della Home mostra il nome dell'host attivo. Torna automaticamente a Multigravity quando resta 1 solo host."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Po włączeniu duży tytuł na ekranie głównym wyświetla nazwę aktywnego hosta. Gdy zostanie tylko 1 host, automatycznie wraca do Multigravity."
-          }
-        },
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "عند التفعيل، يعرض العنوان الكبير في الشاشة الرئيسية اسم المضيف النشط، ويعود تلقائياً إلى Multigravity عند بقاء مضيف واحد فقط."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Коли увімкнено, великий заголовок на головній показує назву активного хоста. Якщо залишився лише 1 хост, автоматично повертається назва Multigravity."
+            "value": "Activé : le grand titre d'accueil affiche le nom de l'hôte actuel ; désactivé : il affiche Multigravity."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "כאשר אפשרות זו פעילה, הכותרת הראשית במסך הבית מציגה את שם המארח הפעיל. כשנותר מארח 1 בלבד, היא חוזרת אוטומטית ל-Multigravity."
+            "value": "כשהאפשרות פעילה, הכותרת הראשית במסך הבית מציגה את שם המארח הנוכחי; כשהיא כבויה, מוצג Multigravity."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saat aktif, judul besar Beranda menampilkan nama host saat ini; saat nonaktif, menampilkan Multigravity."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se attivo, il titolo grande della Home mostra il nome dell'host corrente; se disattivo, mostra Multigravity."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オンにするとホーム画面の大見出しに現在のホスト名を表示し、オフにすると Multigravity を表示します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "켜면 홈 상단 큰 제목에 현재 호스트 이름이 표시되며, 끄면 Multigravity가 표시됩니다."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apabila didayakan, tajuk besar Utama memaparkan nama hos aktif. Ia kembali kepada Multigravity secara automatik apabila hanya 1 hos tinggal."
+            "value": "Apabila dihidupkan, tajuk besar Utama memaparkan nama hos semasa; apabila dimatikan, ia memaparkan Multigravity."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gdy włączone, duży tytuł ekranu głównego wyświetla nazwę bieżącego hosta; gdy wyłączone, wyświetla Multigravity."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando ativado, o título grande da tela inicial exibe o nome do host atual; quando desativado, exibe Multigravity."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если включено, крупный заголовок на главной показывает имя текущего хоста; если выключено — Multigravity."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เมื่อเปิด หัวข้อใหญ่บนหน้าแรกจะแสดงชื่อโฮสต์ปัจจุบัน หากปิดจะแสดง Multigravity"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Açıkken ana sayfa büyük başlığı mevcut sunucu adını gösterir; kapalıyken Multigravity gösterilir."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Якщо увімкнено, великий заголовок головної показує ім'я поточного хоста; якщо вимкнено — Multigravity."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khi bật, tiêu đề lớn ở Trang chủ hiển thị tên máy chủ hiện tại; khi tắt, hiển thị Multigravity."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启后，首页顶部大标题将直接显示当前主机名称；关闭则显示 Multigravity。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開啟後，首頁頂部大標題將直接顯示目前主機名稱；關閉則顯示 Multigravity。"
           }
         }
       }

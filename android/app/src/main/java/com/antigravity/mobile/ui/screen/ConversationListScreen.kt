@@ -328,10 +328,9 @@ fun ConversationListScreen(
     val resolvedHomeLargeTitle = remember(
         showActiveHostAsHomeTitle,
         isDemoMode,
-        hasMultipleGateways,
         activeGateway?.resolvedDisplayName
     ) {
-        if (showActiveHostAsHomeTitle && !isDemoMode && hasMultipleGateways) {
+        if (showActiveHostAsHomeTitle && !isDemoMode && viewModel.prefs.isPaired()) {
             activeGateway?.resolvedDisplayName?.trim()?.takeIf { it.isNotEmpty() } ?: "Multigravity"
         } else {
             "Multigravity"
@@ -976,7 +975,7 @@ fun ConversationListScreen(
                             }
                         } else {
                             Text(
-                                text = "Multigravity",
+                                text = resolvedHomeLargeTitle,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 18.sp,
                                 color = colors.textPrimary,
@@ -1180,15 +1179,12 @@ fun ConversationListScreen(
                             showHomeStatusFilterBar = showHomeStatusFilterBar,
                             showConversationBranchBadge = showConversationBranchBadge,
                             cardIconWorkspaceFilterEnabled = cardIconWorkspaceFilterEnabled,
-                            isMultiHost = viewModel.prefs.isPaired() && !isDemoMode && hasMultipleGateways,
                             showActiveHostAsHomeTitle = showActiveHostAsHomeTitle,
                             onToggleShowActiveHostAsHomeTitle = {
-                                if (viewModel.prefs.isPaired() && !isDemoMode && hasMultipleGateways) {
-                                    dismissHomeDiscoveryTooltips()
-                                    swipedConversationId = null
-                                    haptic.light()
-                                    viewModel.prefs.showActiveHostAsHomeTitle = !showActiveHostAsHomeTitle
-                                }
+                                dismissHomeDiscoveryTooltips()
+                                swipedConversationId = null
+                                haptic.light()
+                                viewModel.prefs.showActiveHostAsHomeTitle = !showActiveHostAsHomeTitle
                             },
                             onToggleWeeklyPaceCursor = {
                                 dismissHomeDiscoveryTooltips()

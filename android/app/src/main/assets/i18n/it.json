@@ -2923,7 +2923,7 @@
   "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "L'esecutore Orchestrator si sincronizza globalmente con Antigravity desktop e passa automaticamente al successivo se coincide con il modello pianificatore.",
   "首页显示": "Visualizzazione Home",
   "首页大标题显示当前主机名": "Mostra host attivo come titolo Home",
-  "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。": "Se attivo, il titolo grande della Home mostra il nome dell'host attivo. Torna automaticamente a Multigravity quando resta 1 solo host.",
+  "开启后，首页顶部大标题将直接显示当前主机名称；关闭则显示 Multigravity。": "Se attivo, il titolo grande della Home mostra il nome dell'host corrente; se disattivo, mostra Multigravity.",
   "网页工作台与 PWA": "Workbench Web e PWA",
   "固定访问链接": "Link di accesso fisso",
   "复制链接": "Copia link",

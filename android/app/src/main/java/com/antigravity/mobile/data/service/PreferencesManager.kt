@@ -560,7 +560,7 @@ class PreferencesManager internal constructor(
     internal val _cardIconWorkspaceFilterEnabledFlow = MutableStateFlow(cardIconWorkspaceFilterEnabled)
     val cardIconWorkspaceFilterEnabledFlow: StateFlow<Boolean> = _cardIconWorkspaceFilterEnabledFlow.asStateFlow()
 
-    /** 多主机首页大标题显示当前活跃主机名（设备本地，默认关闭；仅在已配对 ≥ 2 台主机且非演示模式时生效） */
+    /** 首页大标题显示当前主机名（设备本地，默认关闭；开启后首页大标题直接显示当前已连接主机名称） */
     var showActiveHostAsHomeTitle: Boolean
         get() = prefs.getBoolean(KEY_SHOW_ACTIVE_HOST_AS_HOME_TITLE, false)
         set(value) {

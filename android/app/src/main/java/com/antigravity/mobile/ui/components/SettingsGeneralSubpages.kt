@@ -145,11 +145,6 @@ internal fun HomeListSubpageContent(prefs: PreferencesManager) {
     val cardIconWorkspaceFilterEnabled by prefs.cardIconWorkspaceFilterEnabledFlow.collectAsState()
     val weeklyPaceCursor by prefs.weeklyPaceCursorFlow.collectAsState()
     val showActiveHostAsHomeTitle by prefs.showActiveHostAsHomeTitleFlow.collectAsState()
-    val isDemoMode by prefs.isDemoModeFlow.collectAsState()
-    val gwStore = remember { com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull() }
-    val emptyProfiles = remember { kotlinx.coroutines.flow.MutableStateFlow<List<com.antigravity.mobile.data.model.GatewayProfile>>(emptyList()) }
-    val gwProfiles by (gwStore?.profilesFlow ?: emptyProfiles).collectAsState()
-    val isMultiHost = prefs.isPaired() && !isDemoMode && gwProfiles.size > 1
 
     Column(
         modifier = Modifier
@@ -167,23 +162,21 @@ internal fun HomeListSubpageContent(prefs: PreferencesManager) {
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
-                if (isMultiHost) {
-                    CompactSubpageToggleRow(
-                        title = "首页大标题显示当前主机名".loc,
-                        subtitle = "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。".loc,
-                        checked = showActiveHostAsHomeTitle,
-                        enabled = true,
-                        onCheckedChange = {
-                            haptic.light()
-                            prefs.showActiveHostAsHomeTitle = it
-                        }
-                    )
-                    HorizontalDivider(
-                        color = colors.separator.copy(alpha = 0.35f),
-                        thickness = 0.5.dp,
-                        modifier = Modifier.padding(start = 16.dp)
-                    )
-                }
+                CompactSubpageToggleRow(
+                    title = "首页大标题显示当前主机名".loc,
+                    subtitle = "开启后，首页顶部大标题将直接显示当前主机名称；关闭则显示 Multigravity。".loc,
+                    checked = showActiveHostAsHomeTitle,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.showActiveHostAsHomeTitle = it
+                    }
+                )
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
                 CompactSubpageToggleRow(
                     title = "配额条匀速刻度针".loc,
                     subtitle = "在首页与配额条上显示时间均速基准刻度针".loc,
