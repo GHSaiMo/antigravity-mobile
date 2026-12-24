@@ -1150,3 +1150,89 @@ func TestShouldMigrateUnderSevereCongestion(t *testing.T) {
 		t.Fatalf("expected emergency fallback to migrate back to zero-loss primary direct node even while busy")
 	}
 }
+
+func TestSortProbeResults_PermutationInvariantAndBoundedTieBreak(t *testing.T) {
+	base := []nodeProbeResult{
+		{node: NodeConfig{ID: "n0", Priority: 10}, rtt: 120 * time.Millisecond, successes: 3, attempts: 3, ok: true, idx: 0},
+		{node: NodeConfig{ID: "n1", Priority: 10}, rtt: 110 * time.Millisecond, successes: 3, attempts: 3, ok: true, idx: 1},
+		{node: NodeConfig{ID: "n2", Priority: 10}, rtt: 100 * time.Millisecond, successes: 3, attempts: 3, ok: true, idx: 2},
+		{node: NodeConfig{ID: "n3", Priority: 10}, rtt: 90 * time.Millisecond, successes: 3, attempts: 3, ok: true, idx: 3},
+	}
+
+	// Generate all 4! = 24 permutations to simulate arbitrary concurrent arrival order from probeNodeGroup.
+	var perms [][]int
+	var gen func(cur []int, used uint8)
+	gen = func(cur []int, used uint8) {
+		if len(cur) == len(base) {
+			cp := append([]int(nil), cur...)
+			perms = append(perms, cp)
+			return
+		}
+		for i := 0; i < len(base); i++ {
+			if used&(1<<i) != 0 {
+				continue
+			}
+			gen(append(cur, i), used|(1<<i))
+		}
+	}
+	gen(nil, 0)
+
+	minRTT := 90 * time.Millisecond
+	var wantOrder []string
+	for _, p := range perms {
+		in := make([]nodeProbeResult, len(base))
+		for i, k := range p {
+			in[i] = base[k]
+		}
+		sortProbeResults(in)
+		if in[0].node.ID != "n2" {
+			t.Fatalf("perm %v: expected winner n2 (100ms, smallest idx within 15ms of 90ms), got %s (%v)", p, in[0].node.ID, in[0].rtt)
+		}
+		if in[0].rtt > minRTT+15*time.Millisecond {
+			t.Fatalf("perm %v: winner %s (%v) exceeds minRTT+15ms (%v)", p, in[0].node.ID, in[0].rtt, minRTT+15*time.Millisecond)
+		}
+		gotOrder := make([]string, len(in))
+		for i, r := range in {
+			gotOrder[i] = r.node.ID
+		}
+		if wantOrder == nil {
+			wantOrder = gotOrder
+		} else {
+			for i := range wantOrder {
+				if gotOrder[i] != wantOrder[i] {
+					t.Fatalf("perm %v: output order %v differs from canonical order %v", p, gotOrder, wantOrder)
+				}
+			}
+		}
+	}
+
+	// Tie-break boundary: exact 15ms difference respects Dispatcher idx order; 16ms picks faster node.
+	tie15 := []nodeProbeResult{
+		{node: NodeConfig{ID: "faster-idx1", Priority: 10}, rtt: 50 * time.Millisecond, successes: 3, attempts: 3, ok: true, idx: 1},
+		{node: NodeConfig{ID: "pref-idx0", Priority: 10}, rtt: 65 * time.Millisecond, successes: 3, attempts: 3, ok: true, idx: 0},
+	}
+	sortProbeResults(tie15)
+	if tie15[0].node.ID != "pref-idx0" {
+		t.Fatalf("expected 15ms tie to keep Dispatcher-preferred idx 0, got %s", tie15[0].node.ID)
+	}
+
+	over15 := []nodeProbeResult{
+		{node: NodeConfig{ID: "pref-idx0", Priority: 10}, rtt: 66 * time.Millisecond, successes: 3, attempts: 3, ok: true, idx: 0},
+		{node: NodeConfig{ID: "faster-idx1", Priority: 10}, rtt: 50 * time.Millisecond, successes: 3, attempts: 3, ok: true, idx: 1},
+	}
+	sortProbeResults(over15)
+	if over15[0].node.ID != "faster-idx1" {
+		t.Fatalf("expected 16ms faster node to beat idx 0, got %s", over15[0].node.ID)
+	}
+
+	// Tier isolation: tie-break promotion must never pull in a fallback or severely lossy node.
+	mixed := []nodeProbeResult{
+		{node: NodeConfig{ID: "fallback-fast", Priority: 999}, rtt: 20 * time.Millisecond, successes: 3, attempts: 3, ok: true, idx: 0},
+		{node: NodeConfig{ID: "lossy-fast", Priority: 10}, rtt: 30 * time.Millisecond, successes: 1, attempts: 3, ok: true, idx: 1},
+		{node: NodeConfig{ID: "primary-healthy", Priority: 10}, rtt: 80 * time.Millisecond, successes: 3, attempts: 3, ok: true, idx: 2},
+	}
+	sortProbeResults(mixed)
+	if mixed[0].node.ID != "primary-healthy" {
+		t.Fatalf("expected healthy primary node to win over fallback and lossy peers, got %s", mixed[0].node.ID)
+	}
+}
