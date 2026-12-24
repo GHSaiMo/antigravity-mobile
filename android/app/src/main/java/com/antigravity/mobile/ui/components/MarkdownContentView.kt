@@ -75,7 +75,8 @@ fun MarkdownContentView(
     blockSpacing: Dp = 10.dp,
     isStreaming: Boolean = false,
     onQuoteSelection: ((String) -> Unit)? = null,
-    onSideQuestionSelection: ((String) -> Unit)? = null
+    onSideQuestionSelection: ((String) -> Unit)? = null,
+    onOpenMessageMenu: (() -> Unit)? = LocalMarkdownMessageMenuAction.current
 ) {
     val colors = AntigravityTheme.colors
     val isExport = LocalShareExport.current
@@ -134,7 +135,8 @@ fun MarkdownContentView(
     val body: @Composable () -> Unit = {
     CompositionLocalProvider(
         LocalMarkdownAvailableWidthDp provides measuredWidthDp,
-        LocalMarkdownDetailsOwnerId provides effectiveDetailsOwnerId
+        LocalMarkdownDetailsOwnerId provides effectiveDetailsOwnerId,
+        LocalMarkdownMessageMenuAction provides onOpenMessageMenu
     ) {
     Column(
         modifier = modifier

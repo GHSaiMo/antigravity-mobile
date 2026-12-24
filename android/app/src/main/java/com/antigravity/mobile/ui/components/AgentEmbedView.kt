@@ -290,7 +290,8 @@ fun AgentEmbedView(
                     color = colors.textPrimary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
+                    maxLines = 1,
+                    modifier = Modifier.markdownMessageMenuSemantics()
                 )
 
                 Box(

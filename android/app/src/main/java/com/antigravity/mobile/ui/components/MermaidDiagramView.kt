@@ -127,7 +127,8 @@ fun MermaidDiagramView(
                     color = colors.textMuted,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.markdownMessageMenuSemantics()
                 )
             }
 

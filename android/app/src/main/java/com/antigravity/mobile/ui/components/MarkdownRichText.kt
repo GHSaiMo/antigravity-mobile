@@ -34,6 +34,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -100,7 +104,8 @@ internal fun ParagraphBlockView(
                             colors = colors,
                             onClick = {
                                 onPlanClick?.invoke(segment.uri, segment.title)
-                            }
+                            },
+                            modifier = Modifier.markdownMessageMenuSemantics()
                         )
                     }
                 }
@@ -233,7 +238,8 @@ internal fun RichTextRenderer(
     baseFontSize: TextUnit = 15.sp,
     baseFontWeight: FontWeight = FontWeight.Normal,
     onPlanClick: ((String, String) -> Unit)? = null,
-    interactive: Boolean = true
+    interactive: Boolean = true,
+    isHeading: Boolean = false
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -247,6 +253,7 @@ internal fun RichTextRenderer(
     val isSelectable = LocalMarkdownSelectable.current
     val isExport = LocalShareExport.current
     val onLongPress = if (isSelectable) null else LocalMarkdownLongPress.current
+    val messageMenuAction = LocalMarkdownMessageMenuAction.current
 
     val effectiveFontScale = if (isExport) 1.0f else density.fontScale.coerceIn(0.75f, 1.8f)
     val mathFontSizeDp = baseFontSize.value * effectiveFontScale
@@ -649,6 +656,24 @@ internal fun RichTextRenderer(
                 }
             )
                     }
+                }
+            )
+            .then(
+                if (isHeading || (messageMenuAction != null && !isExport)) {
+                    val menuLabel = "更多操作".loc
+                    Modifier.semantics {
+                        if (isHeading) heading()
+                        if (messageMenuAction != null && !isExport) {
+                            customActions = listOf(
+                                CustomAccessibilityAction(menuLabel) {
+                                    messageMenuAction()
+                                    true
+                                }
+                            )
+                        }
+                    }
+                } else {
+                    Modifier
                 }
             ),
         style = TextStyle(

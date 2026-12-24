@@ -77,6 +77,10 @@ internal fun MathBlockView(
     }
 
     val shape = RoundedCornerShape(8.dp)
+    val formulaFallback = "公式".loc
+    val mathA11yLabel = remember(latex, formulaFallback) {
+        resolveMathFormulaAccessibilityLabel(latex, formulaFallback)
+    }
 
     DisableSelection {
         androidx.compose.runtime.CompositionLocalProvider(
@@ -86,8 +90,10 @@ internal fun MathBlockView(
             modifier = modifier
                 .fillMaxWidth()
                 .clip(shape)
+                .markdownMessageMenuSemantics()
                 .then(
                     if (isExport) Modifier else Modifier.combinedClickable(
+                        onLongClickLabel = "复制".loc,
                         onClick = {},
                         onLongClick = {
                             haptic.medium()
@@ -132,7 +138,7 @@ internal fun MathBlockView(
                     ) {
                         Image(
                             bitmap = formula.imageBitmap,
-                            contentDescription = null,
+                            contentDescription = mathA11yLabel,
                             contentScale = ContentScale.Fit,
                             colorFilter = colorFilter,
                             modifier = Modifier.size(
@@ -144,7 +150,7 @@ internal fun MathBlockView(
                 } else {
                     Image(
                         bitmap = formula.imageBitmap,
-                        contentDescription = null,
+                        contentDescription = mathA11yLabel,
                         contentScale = ContentScale.Fit,
                         colorFilter = colorFilter,
                         modifier = Modifier
@@ -180,3 +186,11 @@ internal fun MathBlockView(
         }
     }
 }
+
+internal fun resolveMathFormulaAccessibilityLabel(
+    latex: String,
+    fallback: String
+): String = MathSymbolProcessor
+    .cleanMathExpression(latex.replace("\\\\", " "))
+    .trim()
+    .ifBlank { fallback }

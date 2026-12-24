@@ -155,7 +155,8 @@ internal fun LatexCodeBlockView(
                         color = fileType.color,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.markdownMessageMenuSemantics()
                     )
                 }
 
