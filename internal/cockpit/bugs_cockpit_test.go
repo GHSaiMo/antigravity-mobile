@@ -1,6 +1,8 @@
 package cockpit
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -313,5 +315,57 @@ func TestBugsCockpit_TokenHistory_FastPathInvalidatesOnPlanTierChange(t *testing
 	}
 	if resp2.Summary.PlanTier != "Ultra" || resp2.Summary.PlanMonthlyUSD != 249.99 {
 		t.Fatalf("second PlanTier=%q PlanMonthlyUSD=%v, want Ultra/249.99", resp2.Summary.PlanTier, resp2.Summary.PlanMonthlyUSD)
+	}
+}
+
+func TestBugsCockpit_GetStorageKey_ReloadsOnDiskRotation(t *testing.T) {
+	cockpitDir := t.TempDir()
+	t.Setenv("COCKPIT_TOOLS_DATA_DIR", cockpitDir)
+	t.Setenv("COCKPIT_DATA_DIR", "")
+
+	keyPath := filepath.Join(cockpitDir, storageKeyFile)
+	key1 := bytes.Repeat([]byte{0x11}, 32)
+	key2 := bytes.Repeat([]byte{0x22}, 32)
+
+	if err := os.WriteFile(keyPath, []byte(base64.StdEncoding.EncodeToString(key1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t1 := time.Now().Add(-2 * time.Second)
+	if err := os.Chtimes(keyPath, t1, t1); err != nil {
+		t.Fatal(err)
+	}
+
+	got1, err := GetStorageKey()
+	if err != nil {
+		t.Fatalf("first GetStorageKey: %v", err)
+	}
+	if !bytes.Equal(got1, key1) {
+		t.Fatalf("first key mismatch")
+	}
+
+	// Rotate the key file on disk at the exact same path with same byte length (44 bytes base64)
+	// and a newer mtime.
+	if err := os.WriteFile(keyPath, []byte(base64.StdEncoding.EncodeToString(key2)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t2 := time.Now()
+	if err := os.Chtimes(keyPath, t2, t2); err != nil {
+		t.Fatal(err)
+	}
+
+	got2, err := GetStorageKey()
+	if err != nil {
+		t.Fatalf("second GetStorageKey: %v", err)
+	}
+	if !bytes.Equal(got2, key2) {
+		t.Fatalf("GetStorageKey returned stale cached key after on-disk rotation")
+	}
+
+	// Deleting the key file must fail instead of returning a stale cached key.
+	if err := os.Remove(keyPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := GetStorageKey(); err == nil {
+		t.Fatalf("expected error after storage key file removal, got nil")
 	}
 }

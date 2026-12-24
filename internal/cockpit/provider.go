@@ -1616,6 +1616,7 @@ func InvalidateQuotaCache() {
 	invalidateCockpitConfigCache()
 	invalidateModernAccountIndexCache()
 	invalidatePowerToolsStoreCache()
+	invalidateStorageKeyCache()
 }
 
 func loadCachedQuotaPayloadFile(cachePath string) (cachePayload, bool) {
