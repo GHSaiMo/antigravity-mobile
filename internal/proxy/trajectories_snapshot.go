@@ -628,7 +628,40 @@ func (p *Proxy) fetchAllTrajectoriesMaxAgeOpts(ctx context.Context, port int, to
 	return body, idx, err
 }
 
+// readAllTrajectoriesEntriesSubsetMaxAge ensures a fresh allTrajectories snapshot (within maxAge)
+// and invokes pick while holding s.mu so callers can extract a small subset of per-cascade raw
+// JSON entries without cloning the full 500+ map or marshaling a multi-MB combined body.
+// pick must only perform fast, lock-free map lookups (no JSON unmarshaling or nested locks).
+func (p *Proxy) readAllTrajectoriesEntriesSubsetMaxAge(
+	ctx context.Context,
+	port int,
+	token string,
+	maxAge time.Duration,
+	pick func(entries map[string]json.RawMessage),
+) error {
+	if port == 0 {
+		return fmt.Errorf("antigravity upstream not connected")
+	}
+	s := &p.allTrajectories
+	s.mu.Lock()
+	if s.entries != nil && s.port == port && s.token == token && time.Since(s.fetchedAt) < maxAge {
+		if pick != nil {
+			pick(s.entries)
+		}
+		s.mu.Unlock()
+		return nil
+	}
+	s.mu.Unlock()
+
+	_, _, _, err := p.fetchAllTrajectoriesMaxAgeInternalWithPick(ctx, port, token, maxAge, false, false, pick)
+	return err
+}
+
 func (p *Proxy) fetchAllTrajectoriesMaxAgeInternal(ctx context.Context, port int, token string, maxAge time.Duration, needBody bool, needEntries bool) ([]byte, map[string]json.RawMessage, *allTrajectoriesParsed, error) {
+	return p.fetchAllTrajectoriesMaxAgeInternalWithPick(ctx, port, token, maxAge, needBody, needEntries, nil)
+}
+
+func (p *Proxy) fetchAllTrajectoriesMaxAgeInternalWithPick(ctx context.Context, port int, token string, maxAge time.Duration, needBody bool, needEntries bool, pick func(entries map[string]json.RawMessage)) ([]byte, map[string]json.RawMessage, *allTrajectoriesParsed, error) {
 	if port == 0 {
 		return nil, nil, nil, fmt.Errorf("antigravity upstream not connected")
 	}
@@ -658,8 +691,11 @@ func (p *Proxy) fetchAllTrajectoriesMaxAgeInternal(ctx context.Context, port int
 			}
 			return marshaled, entriesCopy, idx, nil
 		}
-		if needEntries && s.entries == nil && s.body != nil {
+		if (needEntries || pick != nil) && s.entries == nil && s.body != nil {
 			s.entries, s.parsed = parseAllTrajectoriesWithEntries(s.body)
+		}
+		if pick != nil && s.entries != nil {
+			pick(s.entries)
 		}
 		b, idx := s.body, s.parsed
 		var entriesCopy map[string]json.RawMessage
@@ -781,9 +817,14 @@ func (p *Proxy) fetchAllTrajectoriesMaxAgeInternal(ctx context.Context, port int
 			return nil, nil, nil, f.err
 		}
 		var entriesCopy map[string]json.RawMessage
-		if needEntries && f.entries != nil {
+		if (needEntries || pick != nil) && f.entries != nil {
 			s.mu.Lock()
-			entriesCopy = cloneRawEntriesMap(f.entries)
+			if pick != nil {
+				pick(f.entries)
+			}
+			if needEntries {
+				entriesCopy = cloneRawEntriesMap(f.entries)
+			}
 			s.mu.Unlock()
 		}
 		if needBody && f.body == nil && f.entries != nil {

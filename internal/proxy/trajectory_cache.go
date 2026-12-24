@@ -1097,13 +1097,21 @@ func readAnnotationFields(cascadeID string) annotationFieldsCacheEntry {
 }
 
 func readAnnotationFieldsInDirs(candidates []string, cascadeID string) annotationFieldsCacheEntry {
+	if candidates == nil {
+		candidates = antigravityHomeCandidates()
+	}
+	return readAnnotationFieldsInDirsWithPrefix(candidates, candidatesCachePrefix(candidates), cascadeID)
+}
+
+func readAnnotationFieldsInDirsWithPrefix(candidates []string, prefix, cascadeID string) annotationFieldsCacheEntry {
 	if cascadeID == "" || !cascadeIDRe.MatchString(cascadeID) {
 		return annotationFieldsCacheEntry{}
 	}
 	if candidates == nil {
 		candidates = antigravityHomeCandidates()
+		prefix = candidatesCachePrefix(candidates)
 	}
-	cacheKey := candidatesCachePrefix(candidates) + "\x00" + cascadeID
+	cacheKey := prefix + "\x00" + cascadeID
 
 	defaultTrajCache.annotationFieldsCacheMu.RLock()
 	if entry, ok := defaultTrajCache.annotationFieldsCache[cacheKey]; ok {

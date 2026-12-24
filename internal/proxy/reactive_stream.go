@@ -583,10 +583,8 @@ func (p *Proxy) liveStreamAuxSignature(cascadeID string) string {
 		}
 	}
 	pendingCacheMu.RUnlock()
-	mqSig := p.ManagedQueueSignature(cascadeID)
+	mqSig, managedOn, qMode := p.liveStreamQueueAuxSnapshot(cascadeID)
 	strategy := p.GetMessageDeliveryStrategy()
-	managedOn := p.GetManagedQueueEnabled()
-	qMode := p.GetQueueMode(cascadeID)
 	return fmt.Sprintf("%d/%d:%d:%s:%s|%d:%s|%s|%s:%t:%s", used, maxTok, qCount, firstID, lastID, immCount, immLastID, mqSig, strategy, managedOn, qMode)
 }
 

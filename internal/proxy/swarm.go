@@ -506,11 +506,16 @@ func GetSwarmSignature(cascadeID string) string {
 	if swarmDir == "" {
 		return ""
 	}
+	return getSwarmSignatureResolved(swarmDir, coordID)
+}
+
+func getSwarmSignatureResolved(swarmDir, coordID string) string {
 	var mMod, mSize, bMod, bSize, vMod, pMod, pSize int64
 	membersPath := filepath.Join(swarmDir, "members.json")
-	if fi, err := os.Stat(membersPath); err == nil {
-		mMod = fi.ModTime().UnixNano()
-		mSize = fi.Size()
+	fiMembers, mStatErr := os.Stat(membersPath)
+	if mStatErr == nil && fiMembers != nil {
+		mMod = fiMembers.ModTime().UnixNano()
+		mSize = fiMembers.Size()
 	}
 	if fi, err := os.Stat(filepath.Join(swarmDir, "board.jsonl")); err == nil {
 		bMod = fi.ModTime().UnixNano()
@@ -524,7 +529,7 @@ func GetSwarmSignature(cascadeID string) string {
 	brainBase := swarmBrainBaseFromSwarmDir(swarmDir)
 
 	var tDigest uint64
-	if fiMembers, err := os.Stat(membersPath); err == nil && !fiMembers.IsDir() {
+	if mStatErr == nil && fiMembers != nil && !fiMembers.IsDir() {
 		cacheKey := brainBase + "\x00" + coordID
 		if members, mErr := loadCachedSwarmMembers(cacheKey, membersPath, fiMembers); mErr == nil {
 			_, vMod = resolveSwarmViewPath(brainBase, swarmDir, members)
@@ -614,6 +619,7 @@ func computeThrottledMembersTranscriptDigest(cacheKey, brainBase string, members
 type cachedSwarmMembersEntry struct {
 	modTime int64
 	size    int64
+	title   string
 	members map[string]rawSwarmMemberEntry
 }
 
@@ -642,26 +648,33 @@ type SwarmListSummary struct {
 }
 
 func loadCachedSwarmMembers(cacheKey, membersPath string, fi os.FileInfo) (map[string]rawSwarmMemberEntry, error) {
+	_, members, err := loadCachedSwarmMembersWithTitle(cacheKey, membersPath, fi)
+	return members, err
+}
+
+func loadCachedSwarmMembersWithTitle(cacheKey, membersPath string, fi os.FileInfo) (string, map[string]rawSwarmMemberEntry, error) {
 	modTime := fi.ModTime().UnixNano()
 	size := fi.Size()
 
 	swarmMembersCacheMu.RLock()
 	if entry, ok := swarmMembersCache[cacheKey]; ok && entry.modTime == modTime && entry.size == size {
+		title := entry.title
 		members := entry.members
 		swarmMembersCacheMu.RUnlock()
-		return members, nil
+		return title, members, nil
 	}
 	swarmMembersCacheMu.RUnlock()
 
 	data, err := os.ReadFile(membersPath)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	var raw struct {
+		Title   string                         `json:"title"`
 		Members map[string]rawSwarmMemberEntry `json:"members"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	if raw.Members == nil {
 		raw.Members = make(map[string]rawSwarmMemberEntry)
@@ -674,10 +687,11 @@ func loadCachedSwarmMembers(cacheKey, membersPath string, fi os.FileInfo) (map[s
 	swarmMembersCache[cacheKey] = cachedSwarmMembersEntry{
 		modTime: modTime,
 		size:    size,
+		title:   raw.Title,
 		members: raw.Members,
 	}
 	swarmMembersCacheMu.Unlock()
-	return raw.Members, nil
+	return raw.Title, raw.Members, nil
 }
 
 func swarmBrainBaseFromSwarmDir(swarmDir string) string {
@@ -701,17 +715,30 @@ func InspectSwarmCoordinatorForList(
 	rawMemberStatuses map[string]string,
 	rawMemberModTimes map[string]time.Time,
 ) *SwarmListSummary {
+	candidates := antigravityHomeCandidates()
+	return InspectSwarmCoordinatorForListInDirs(candidates, candidatesCachePrefix(candidates), coordID, rawMemberStatuses, rawMemberModTimes)
+}
+
+func InspectSwarmCoordinatorForListInDirs(
+	candidates []string,
+	candidatesPrefix string,
+	coordID string,
+	rawMemberStatuses map[string]string,
+	rawMemberModTimes map[string]time.Time,
+) *SwarmListSummary {
 	if coordID == "" || !cascadeIDRe.MatchString(coordID) {
 		return nil
 	}
-
-	candidates := antigravityHomeCandidates()
+	if candidates == nil {
+		candidates = antigravityHomeCandidates()
+		candidatesPrefix = candidatesCachePrefix(candidates)
+	}
 	isRunning := rawMemberStatuses[coordID] == "CASCADE_RUN_STATUS_RUNNING"
 	var modNano int64
 	if mt, ok := rawMemberModTimes[coordID]; ok && !mt.IsZero() {
 		modNano = mt.UnixNano()
 	}
-	missKey := candidatesCachePrefix(candidates) + "\x00" + coordID
+	missKey := candidatesPrefix + "\x00" + coordID
 	now := time.Now()
 	missTTL := swarmMissIdleTTL
 	if isRunning {
@@ -930,6 +957,21 @@ func inspectSwarmActivityForWatcherInDirs(
 	rawMemberModTimes map[string]time.Time,
 	now time.Time,
 ) *SwarmActivityState {
+	if candidates == nil {
+		candidates = antigravityHomeCandidates()
+	}
+	return inspectSwarmActivityForWatcherInDirsWithPrefix(candidates, candidatesCachePrefix(candidates), coordID, rawMemberStatuses, rawMemberBusy, rawMemberModTimes, now)
+}
+
+func inspectSwarmActivityForWatcherInDirsWithPrefix(
+	candidates []string,
+	candidatesPrefix string,
+	coordID string,
+	rawMemberStatuses map[string]string,
+	rawMemberBusy map[string]bool,
+	rawMemberModTimes map[string]time.Time,
+	now time.Time,
+) *SwarmActivityState {
 	if coordID == "" || !cascadeIDRe.MatchString(coordID) {
 		return nil
 	}
@@ -939,13 +981,14 @@ func inspectSwarmActivityForWatcherInDirs(
 
 	if candidates == nil {
 		candidates = antigravityHomeCandidates()
+		candidatesPrefix = candidatesCachePrefix(candidates)
 	}
 	isRunning := rawMemberStatuses[coordID] == "CASCADE_RUN_STATUS_RUNNING"
 	var modNano int64
 	if mt, ok := rawMemberModTimes[coordID]; ok && !mt.IsZero() {
 		modNano = mt.UnixNano()
 	}
-	missKey := candidatesCachePrefix(candidates) + "\x00" + coordID
+	missKey := candidatesPrefix + "\x00" + coordID
 	wallNow := time.Now()
 	missTTL := swarmMissIdleTTL
 	if isRunning {
@@ -1231,7 +1274,7 @@ func GetSwarmBrief(cascadeID string) *SwarmBrief {
 		return nil
 	}
 
-	sig := GetSwarmSignature(cascadeID)
+	sig := getSwarmSignatureResolved(swarmDir, coordID)
 	if sig != "" {
 		swarmBriefCacheMu.RLock()
 		if entry, ok := swarmBriefCache[coordID]; ok && entry.sig == sig {
@@ -1242,24 +1285,21 @@ func GetSwarmBrief(cascadeID string) *SwarmBrief {
 		swarmBriefCacheMu.RUnlock()
 	}
 
-	membersData, err := os.ReadFile(filepath.Join(swarmDir, "members.json"))
+	membersPath := filepath.Join(swarmDir, "members.json")
+	fiMembers, err := os.Stat(membersPath)
+	if err != nil || fiMembers.IsDir() {
+		return nil
+	}
+	brainBase := swarmBrainBaseFromSwarmDir(swarmDir)
+	cacheKey := brainBase + "\x00" + coordID
+	swarmTitle, rawMembersMap, err := loadCachedSwarmMembersWithTitle(cacheKey, membersPath, fiMembers)
 	if err != nil {
 		return nil
 	}
 
-	var rawMembers struct {
-		Title   string                         `json:"title"`
-		Members map[string]rawSwarmMemberEntry `json:"members"`
-	}
-	if err := json.Unmarshal(membersData, &rawMembers); err != nil {
-		return nil
-	}
-
-	brainBase := swarmBrainBaseFromSwarmDir(swarmDir)
-
-	total := len(rawMembers.Members)
+	total := len(rawMembersMap)
 	working := 0
-	for _, m := range rawMembers.Members {
+	for _, m := range rawMembersMap {
 		if m.Killed {
 			continue
 		}
@@ -1278,7 +1318,7 @@ func GetSwarmBrief(cascadeID string) *SwarmBrief {
 	brief := &SwarmBrief{
 		Active:        true,
 		CoordinatorID: coordID,
-		Title:         rawMembers.Title,
+		Title:         swarmTitle,
 		TotalMembers:  total,
 		WorkingCount:  working,
 	}
@@ -1287,7 +1327,7 @@ func GetSwarmBrief(cascadeID string) *SwarmBrief {
 	}
 
 	// Read view.json (primary or narrator fallback) for headline/phase/attention count
-	viewPath, _ := resolveSwarmViewPath(brainBase, swarmDir, rawMembers.Members)
+	viewPath, _ := resolveSwarmViewPath(brainBase, swarmDir, rawMembersMap)
 	if viewData, err := os.ReadFile(viewPath); err == nil && len(viewData) > 0 {
 		var v SwarmView
 		if err := json.Unmarshal(viewData, &v); err == nil {
@@ -1497,7 +1537,7 @@ func readMemberTranscriptSummary(transcriptPath string) memberTranscriptSummary 
 		}
 	}
 	if len(lines) == 0 {
-		return memberTranscriptSummary{}
+		return storeSummary(memberTranscriptSummary{})
 	}
 
 	type transcriptToolCall struct {
@@ -1527,8 +1567,27 @@ func readMemberTranscriptSummary(transcriptPath string) memberTranscriptSummary 
 		} `json:"errorMessage"`
 	}
 
-	var newest transcriptStep
-	if err := json.Unmarshal(lines[len(lines)-1], &newest); err != nil {
+	// Lazily decode each tail JSONL line at most once across newest, turn-end, and activity passes.
+	decoded := make([]*transcriptStep, len(lines))
+	decodeFailed := make([]bool, len(lines))
+	decodeLine := func(idx int) (*transcriptStep, bool) {
+		if decoded[idx] != nil {
+			return decoded[idx], true
+		}
+		if decodeFailed[idx] {
+			return nil, false
+		}
+		var st transcriptStep
+		if err := json.Unmarshal(lines[idx], &st); err != nil {
+			decodeFailed[idx] = true
+			return nil, false
+		}
+		decoded[idx] = &st
+		return &st, true
+	}
+
+	newest, ok := decodeLine(len(lines) - 1)
+	if !ok {
 		return memberTranscriptSummary{}
 	}
 	steps := len(lines)
@@ -1549,20 +1608,21 @@ func readMemberTranscriptSummary(transcriptPath string) memberTranscriptSummary 
 	}
 
 	// 1. Determine whether the member's turn has ended (turnEnded in main.mjs).
+	// Collect trailing GENERIC steps in reverse order with O(1) append (chronological index waitIdx maps to len-1-waitIdx).
 	idle := false
-	var trailingGeneric []transcriptStep
+	var trailingGenericRev []*transcriptStep
 	for i := len(lines) - 1; i >= 0; i-- {
-		var st transcriptStep
-		if err := json.Unmarshal(lines[i], &st); err != nil {
+		st, ok := decodeLine(i)
+		if !ok {
 			break
 		}
 		if st.Type == "GENERIC" {
-			trailingGeneric = append([]transcriptStep{st}, trailingGeneric...)
+			trailingGenericRev = append(trailingGenericRev, st)
 			continue
 		}
 		if st.Type == "PLANNER_RESPONSE" {
 			if len(st.ToolCalls) == 0 && st.ToolCall == nil {
-				idle = len(trailingGeneric) == 0 && (st.Status == "DONE" || st.Status == "")
+				idle = len(trailingGenericRev) == 0 && (st.Status == "DONE" || st.Status == "")
 			} else {
 				waitIdx := -1
 				for idx, tc := range st.ToolCalls {
@@ -1572,9 +1632,9 @@ func readMemberTranscriptSummary(transcriptPath string) memberTranscriptSummary 
 					}
 				}
 				if waitIdx >= 0 {
-					if len(trailingGeneric) >= len(st.ToolCalls) && trailingGeneric[waitIdx].Status == "DONE" {
+					if len(trailingGenericRev) >= len(st.ToolCalls) && trailingGenericRev[len(trailingGenericRev)-1-waitIdx].Status == "DONE" {
 						idle = true
-					} else if len(trailingGeneric) == 0 && len(st.ToolCalls) == 1 && st.Status == "DONE" {
+					} else if len(trailingGenericRev) == 0 && len(st.ToolCalls) == 1 && st.Status == "DONE" {
 						idle = true
 					}
 				}
@@ -1589,8 +1649,8 @@ func readMemberTranscriptSummary(transcriptPath string) memberTranscriptSummary 
 	// 2. Walk back to the newest planner step of the current turn for live activity.
 	var activity, activityKind string
 	for i := len(lines) - 1; i >= 0; i-- {
-		var st transcriptStep
-		if err := json.Unmarshal(lines[i], &st); err != nil {
+		st, ok := decodeLine(i)
+		if !ok {
 			continue
 		}
 		if st.Type == "USER_INPUT" {
@@ -1822,19 +1882,49 @@ func readSwarmBoardWindow(boardPath string, boardMod, boardSize int64, afterSeq,
 			defer boardFile.Close()
 			scanner := bufio.NewScanner(boardFile)
 			scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-			for scanner.Scan() {
-				line := bytes.TrimSpace(scanner.Bytes())
-				if len(line) == 0 {
-					continue
+			if beforeSeq > 0 && limit > 0 {
+				// Keep only the last `limit` matching messages in a fixed-size ring buffer
+				// instead of buffering the entire multi-thousand-line board.jsonl in memory.
+				ring := make([]SwarmBoardMessage, limit)
+				matched := 0
+				for scanner.Scan() {
+					line := bytes.TrimSpace(scanner.Bytes())
+					if len(line) == 0 {
+						continue
+					}
+					var msg SwarmBoardMessage
+					if json.Unmarshal(line, &msg) == nil && msg.Seq < beforeSeq {
+						ring[matched%limit] = msg
+						matched++
+					}
 				}
-				var msg SwarmBoardMessage
-				if json.Unmarshal(line, &msg) == nil {
-					if beforeSeq > 0 {
-						if msg.Seq < beforeSeq {
+				if matched > limit {
+					hasMoreBefore = true
+					start := matched % limit
+					messages = make([]SwarmBoardMessage, 0, limit)
+					messages = append(messages, ring[start:]...)
+					messages = append(messages, ring[:start]...)
+				} else if matched > 0 {
+					messages = ring[:matched]
+				}
+			} else {
+				for scanner.Scan() {
+					line := bytes.TrimSpace(scanner.Bytes())
+					if len(line) == 0 {
+						continue
+					}
+					var msg SwarmBoardMessage
+					if json.Unmarshal(line, &msg) == nil {
+						if beforeSeq > 0 {
+							if msg.Seq < beforeSeq {
+								messages = append(messages, msg)
+							}
+						} else if msg.Seq > afterSeq {
 							messages = append(messages, msg)
+							if limit > 0 && len(messages) >= limit {
+								break
+							}
 						}
-					} else if msg.Seq > afterSeq {
-						messages = append(messages, msg)
 					}
 				}
 			}
@@ -1981,34 +2071,31 @@ func GetSwarmSnapshotPagedWithUpstream(cascadeID string, afterSeq, beforeSeq, li
 		boardSize = fi.Size()
 	}
 
-	membersData, err := os.ReadFile(membersPath)
+	brainBase := swarmBrainBaseFromSwarmDir(swarmDir)
+	cacheKey := brainBase + "\x00" + coordID
+	swarmTitle, rawMembersMap, err := loadCachedSwarmMembersWithTitle(cacheKey, membersPath, fiMembers)
 	if err != nil {
 		return nil, false, err
 	}
-	var rawMembers struct {
-		Title   string                         `json:"title"`
-		Members map[string]rawSwarmMemberEntry `json:"members"`
-	}
-	if err := json.Unmarshal(membersData, &rawMembers); err != nil {
-		return nil, false, err
-	}
 
-	brainBase := swarmBrainBaseFromSwarmDir(swarmDir)
-
-	viewPath, viewMod := resolveSwarmViewPath(brainBase, swarmDir, rawMembers.Members)
-	plan, planMod, planSize := readSwarmPlan(swarmDir)
-	tDigest := computeMembersTranscriptDigest(brainBase, rawMembers.Members)
+	viewPath, viewMod := resolveSwarmViewPath(brainBase, swarmDir, rawMembersMap)
+	var planMod, planSize int64
+	if fiPlan, pErr := os.Stat(filepath.Join(swarmDir, "plan.json")); pErr == nil && !fiPlan.IsDir() {
+		planMod = fiPlan.ModTime().UnixNano()
+		planSize = fiPlan.Size()
+	}
+	tDigest := computeMembersTranscriptDigest(brainBase, rawMembersMap)
 
 	var upDigest uint64
 	if len(rawMemberStatuses) > 0 {
 		h := newFNV64()
-		names := make([]string, 0, len(rawMembers.Members))
-		for name := range rawMembers.Members {
+		names := make([]string, 0, len(rawMembersMap))
+		for name := range rawMembersMap {
 			names = append(names, name)
 		}
 		sort.Strings(names)
 		for _, name := range names {
-			cid := rawMembers.Members[name].ConversationID
+			cid := rawMembersMap[name].ConversationID
 			if st, ok := rawMemberStatuses[cid]; ok && st != "" {
 				h.str(name)
 				h.str(st)
@@ -2023,6 +2110,8 @@ func GetSwarmSnapshotPagedWithUpstream(cascadeID string, afterSeq, beforeSeq, li
 	if clientETag != "" && ifNoneMatchMatches(clientETag, currentETag) {
 		return nil, true, nil
 	}
+
+	plan, _, _ := readSwarmPlan(swarmDir)
 
 	// Read board.jsonl incrementally via cached byte offset so long-running swarms
 	// do not re-parse tens of megabytes of JSONL on every poll tick.
@@ -2042,9 +2131,9 @@ func GetSwarmSnapshotPagedWithUpstream(cascadeID string, afterSeq, beforeSeq, li
 		oldestSeq = messages[0].Seq
 	}
 
-	members := make([]SwarmMemberInfo, 0, len(rawMembers.Members))
+	members := make([]SwarmMemberInfo, 0, len(rawMembersMap))
 	workingCount := 0
-	for name, rm := range rawMembers.Members {
+	for name, rm := range rawMembersMap {
 		var trSum memberTranscriptSummary
 		if !rm.Killed && rm.ConversationID != "" && cascadeIDRe.MatchString(rm.ConversationID) {
 			tPath := filepath.Join(brainBase, rm.ConversationID, ".system_generated", "logs", "transcript.jsonl")
@@ -2115,7 +2204,7 @@ func GetSwarmSnapshotPagedWithUpstream(cascadeID string, afterSeq, beforeSeq, li
 		}
 	}
 
-	title := rawMembers.Title
+	title := swarmTitle
 	if title == "" {
 		title = "蜂群协作"
 	}

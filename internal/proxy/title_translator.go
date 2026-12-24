@@ -1107,6 +1107,76 @@ func extractFutureTitleCandidateInDirs(id string, s map[string]interface{}, raw 
 // MaybeAutoTranslateSummaries inspects conversation summaries from GetAllCascadeTrajectories
 // and asynchronously overwrites English titles of newly created conversations (created after
 // the option was enabled) with translated titles directly in Antigravity.
+// collectAutoTitlePerIDBypass identifies the subset of conversations in zombieCheck that could
+// still be queued by maybeAutoTranslateSummariesWithSideHints, so unchanged historical, baseline,
+// handled, archived, or already-target-language conversations can keep hitting the O(1) perIDCache
+// even when Smart Title Translation is enabled.
+func (p *Proxy) collectAutoTitlePerIDBypass(
+	zombieCheck map[string]map[string]interface{},
+	parsedEntries map[string]*cachedRawSummary,
+	now time.Time,
+) (bypass map[string]bool, baselineIDs map[string]bool, enabledAt time.Time, hasEnabledAt bool, gwTitleLang string) {
+	if p == nil {
+		return nil, nil, time.Time{}, false, ""
+	}
+	prefs := p.AIAssistPrefs()
+	gwTitleLang, _ = normalizeTitleTargetLang(prefs.TitleTranslateLang, prefs.TitleTranslateLangName)
+	enabledAt, hasEnabledAt = parseSummaryTimestamp(prefs.TitleTranslateEnabledAt)
+
+	ts := &p.titleTranslator
+	ts.mu.Lock()
+	ts.ensureInitLocked()
+	baselineIDs = ts.baselineIDs
+	if !prefs.TitleTranslateEnabled || isEnglishLangTag(gwTitleLang) || !hasEnabledAt {
+		ts.mu.Unlock()
+		return nil, baselineIDs, enabledAt, hasEnabledAt, gwTitleLang
+	}
+	for id := range zombieCheck {
+		cs := parsedEntries[id]
+		if cs == nil || cs.isSideQuestion || cs.archived || cs.isHiddenAlways {
+			continue
+		}
+		if ts.baselineIDs[id] || ts.handled[id] || ts.inFlightAuto[id] {
+			continue
+		}
+		if retryAt, backedOff := ts.failBackoff[id]; backedOff && now.Before(retryAt) {
+			continue
+		}
+		if _, queued := ts.pendingAuto[id]; queued {
+			continue
+		}
+		if _, hasTentative := ts.tentativeDiskEdits[id]; !hasTentative {
+			if !isSummaryAfterEnabledAt(cs.data, enabledAt) {
+				continue
+			}
+			// If the raw summary already carries title text and none of it needs translation
+			// into gwTitleLang, extractFutureTitleCandidateInDirs cannot mark it eligible.
+			if cs.hasTitle {
+				var annTitle, summaryTitle string
+				if ann, ok := cs.data["annotations"].(map[string]interface{}); ok && ann != nil {
+					if t, ok := ann["title"].(string); ok {
+						annTitle = strings.TrimSpace(t)
+					}
+				}
+				if sm, ok := cs.data["summary"].(string); ok {
+					summaryTitle = strings.TrimSpace(sm)
+				}
+				if (annTitle != "" || summaryTitle != "") &&
+					!titleNeedsTranslation(annTitle, gwTitleLang) &&
+					!titleNeedsTranslation(summaryTitle, gwTitleLang) {
+					continue
+				}
+			}
+		}
+		if bypass == nil {
+			bypass = make(map[string]bool)
+		}
+		bypass[id] = true
+	}
+	ts.mu.Unlock()
+	return bypass, baselineIDs, enabledAt, hasEnabledAt, gwTitleLang
+}
+
 func (p *Proxy) MaybeAutoTranslateSummaries(summaries map[string]map[string]interface{}) {
 	p.maybeAutoTranslateSummaries(summaries, nil)
 }
@@ -1155,13 +1225,21 @@ func (p *Proxy) maybeAutoTranslateSummariesWithSideHints(summaries map[string]ma
 
 	annHomeCandidates := p.antigravityHomeCandidates()
 	now := time.Now()
+	isCLIUpstream := p.isCLIUpstreamForVisibility()
+
+	type evalItem struct {
+		id         string
+		evalMap    map[string]interface{}
+		raw        *rawSummaryTitles
+		altSource  string
+		parentHint string
+	}
+
+	// Phase 1: pre-filter in-memory state under ts.mu without doing disk I/O.
 	ts := &p.titleTranslator
 	ts.mu.Lock()
-	defer ts.mu.Unlock()
 	ts.ensureInitLocked()
-
-	isCLIUpstream := p.isCLIUpstreamForVisibility()
-	added := 0
+	var toEval []evalItem
 	for id, s := range summaries {
 		if ts.baselineIDs[id] || ts.handled[id] || ts.inFlightAuto[id] {
 			continue
@@ -1172,7 +1250,8 @@ func (p *Proxy) maybeAutoTranslateSummariesWithSideHints(summaries map[string]ma
 		var raw *rawSummaryTitles
 		if rawTitles != nil {
 			if rt, ok := rawTitles[id]; ok {
-				raw = &rt
+				rtCopy := rt
+				raw = &rtCopy
 			}
 		}
 		if _, hasTentative := ts.tentativeDiskEdits[id]; hasTentative {
@@ -1224,17 +1303,57 @@ func (p *Proxy) maybeAutoTranslateSummariesWithSideHints(summaries map[string]ma
 				}
 			}
 		}
-		cand, eligible := extractFutureTitleCandidateInDirs(id, evalMap, raw, enabledAt, targetLang, annHomeCandidates)
+		toEval = append(toEval, evalItem{
+			id:         id,
+			evalMap:    evalMap,
+			raw:        raw,
+			altSource:  altSource,
+			parentHint: sideParentByID[id],
+		})
+	}
+	ts.mu.Unlock()
+
+	if len(toEval) == 0 {
+		return
+	}
+
+	// Phase 2: evaluate candidates (including disk annotation reads) outside ts.mu.
+	var eligibleCands []titleCandidate
+	for _, it := range toEval {
+		cand, eligible := extractFutureTitleCandidateInDirs(it.id, it.evalMap, it.raw, enabledAt, targetLang, annHomeCandidates)
 		if !eligible {
 			continue
 		}
 		if cand.IsSideQuestion {
-			if cand.ParentCascadeID == "" && sideParentByID[id] != "" {
-				cand.ParentCascadeID = sideParentByID[id]
+			if cand.ParentCascadeID == "" && it.parentHint != "" {
+				cand.ParentCascadeID = it.parentHint
 			}
-			if altSource != "" && altSource != cand.SourceTitle {
-				cand.AltSourceTitle = altSource
+			if it.altSource != "" && it.altSource != cand.SourceTitle {
+				cand.AltSourceTitle = it.altSource
 			}
+		}
+		eligibleCands = append(eligibleCands, cand)
+	}
+	if len(eligibleCands) == 0 {
+		return
+	}
+
+	// Phase 3: re-verify state under ts.mu and enqueue.
+	nowEnqueue := time.Now()
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	ts.ensureInitLocked()
+	added := 0
+	for _, cand := range eligibleCands {
+		id := cand.CascadeID
+		if ts.baselineIDs[id] || ts.handled[id] || ts.inFlightAuto[id] {
+			continue
+		}
+		if retryAt, backedOff := ts.failBackoff[id]; backedOff && nowEnqueue.Before(retryAt) {
+			continue
+		}
+		if _, queued := ts.pendingAuto[id]; queued {
+			continue
 		}
 		ts.pendingAuto[id] = cand
 		added++

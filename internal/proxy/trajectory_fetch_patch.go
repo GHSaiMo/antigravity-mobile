@@ -1095,25 +1095,57 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 	parsedEntries := decodeRawSummariesCached(rawEntries, sigByID)
 
 	summaries := make(map[string]map[string]interface{}, len(parsedEntries))
+	hierarchyByID := make(map[string]hierarchyMeta, len(parsedEntries))
 	needHierarchy := make(map[string]map[string]interface{})
+	var hierarchyOverridden map[string]bool
+
+	hierarchyMu.RLock()
 	for id, cs := range parsedEntries {
 		if isRemoteControlMirrorSummary(cs.data) {
 			continue
 		}
-		summaries[id] = cs.data
-		if cs.parentID == "" {
-			needHierarchy[id] = shallowCopySummaryMap(cs.data)
+		h, inCache := hierarchyCache[id]
+		if inCache && (h.parentID != "" || h.depth > 0 || h.hiddenAlways || h.defaultCLIProject || h.hasSubagentOrScript) {
+			hierarchyByID[id] = h
 		}
+		if cs.parentID == "" {
+			if inCache {
+				if h.parentID != "" {
+					enriched := shallowCopySummaryMap(cs.data)
+					enriched["parentConversationId"] = h.parentID
+					if h.depth > 0 {
+						enriched["nestingDepth"] = h.depth
+					}
+					if hierarchyOverridden == nil {
+						hierarchyOverridden = make(map[string]bool)
+					}
+					hierarchyOverridden[id] = true
+					summaries[id] = enriched
+					continue
+				}
+				if cs.status == "CASCADE_RUN_STATUS_RUNNING" {
+					needHierarchy[id] = shallowCopySummaryMap(cs.data)
+				}
+			} else {
+				needHierarchy[id] = shallowCopySummaryMap(cs.data)
+			}
+		}
+		summaries[id] = cs.data
 	}
+	hierarchyMu.RUnlock()
 
 	candidates := p.antigravityHomeCandidates()
+	candidatesPrefix := candidatesCachePrefix(candidates)
 
-	var hierarchyOverridden map[string]bool
 	if len(needHierarchy) > 0 {
 		hCtx, hCancel := context.WithTimeout(context.Background(), 2*time.Second)
 		EnrichSummariesHierarchyForDB(hCtx, p.getAntigravityDBPathInDirs(candidates), needHierarchy)
 		hCancel()
+		hierarchyMu.RLock()
 		for id, enriched := range needHierarchy {
+			if h, ok := hierarchyCache[id]; ok && (h.parentID != "" || h.depth > 0 || h.hiddenAlways || h.defaultCLIProject || h.hasSubagentOrScript) {
+				hierarchyByID[id] = h
+			}
 			if extractSummaryParentID(enriched) != "" {
 				if hierarchyOverridden == nil {
 					hierarchyOverridden = make(map[string]bool)
@@ -1122,6 +1154,7 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 				summaries[id] = enriched
 			}
 		}
+		hierarchyMu.RUnlock()
 	}
 
 	if zombies := p.filterDeletedZombieSummaries(summaries); len(zombies) > 0 {
@@ -1264,9 +1297,7 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 			continue
 		}
 		cs := parsedEntries[id]
-		hierarchyMu.RLock()
-		hMeta := hierarchyCache[id]
-		hierarchyMu.RUnlock()
+		hMeta := hierarchyByID[id]
 		if (cs != nil && !hierarchyOverridden[id] && cs.isHiddenAlways) ||
 			isHiddenConversationMap(s, id) ||
 			hMeta.hiddenAlways ||
@@ -1284,7 +1315,7 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 			if summaryDefCLI || hMeta.defaultCLIProject {
 				diskPID := ""
 				if summaryAnnPID == "" && !isCloudSummaryMap(s) && !p.IsCloudCascade(id) && !p.IsRemoteControlCascade(id) {
-					diskPID = readAnnotationFieldsInDirs(candidates, id).projectID
+					diskPID = readAnnotationFieldsInDirsWithPrefix(candidates, candidatesPrefix, id).projectID
 				}
 				if isDefaultCLISessionWithOverrides(summaryDefCLI, hMeta.defaultCLIProject, summaryAnnPID, diskPID) {
 					delete(summaries, id)
@@ -1316,14 +1347,17 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 	swarmStates := make(map[string]*SwarmActivityState)
 	hasIdleLiveSwarm := false
 	for id, s := range summaries {
-		if isCascadeArchivedInDirs(candidates, id, s) {
+		if isSummaryArchived(s) || (id != "" && func() bool {
+			af := readAnnotationFieldsInDirsWithPrefix(candidates, candidatesPrefix, id)
+			return af.hasArchived && af.archived
+		}()) {
 			archivedIDs[id] = true
 			continue
 		}
 		if s == nil {
 			continue
 		}
-		if sw := inspectSwarmActivityForWatcherInDirs(candidates, id, rawStatuses, rawBusy, rawModTimes, now); sw != nil && sw.HasSwarm {
+		if sw := inspectSwarmActivityForWatcherInDirsWithPrefix(candidates, candidatesPrefix, id, rawStatuses, rawBusy, rawModTimes, now); sw != nil && sw.HasSwarm {
 			swarmStates[id] = sw
 			if sw.IsActivelyWorking() {
 				runningSubagents[id] = true
