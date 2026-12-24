@@ -27,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -206,7 +208,8 @@ internal fun MarkdownVideoPreviewCard(
                 )
             )
             .border(0.8.dp, colors.border.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
-            .clickable { onClick() }
+            .markdownMessageMenuSemantics()
+            .clickable(role = androidx.compose.ui.semantics.Role.Button) { onClick() }
     ) {
         val safePoster = posterBitmap?.takeIf { ImageDecodeSafety.isBitmapSafeToDraw(it) }
         if (safePoster != null) {
@@ -386,10 +389,15 @@ internal fun MarkdownImageView(
             val state = painter.state
             when (state) {
                 is AsyncImagePainter.State.Loading -> {
+                    val loadingDesc = alt.ifBlank { "图片".loc }
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 120.dp, max = 160.dp),
+                            .heightIn(min = 120.dp, max = 160.dp)
+                            .semantics(mergeDescendants = true) {
+                                contentDescription = loadingDesc
+                            }
+                            .markdownMessageMenuSemantics(),
                         contentAlignment = Alignment.CenterStart
                     ) {
                         CircularProgressIndicator(
@@ -418,17 +426,22 @@ internal fun MarkdownImageView(
                             text = if (alt.isNotBlank()) alt else "图片加载失败".loc,
                             color = colors.textSecondary,
                             fontSize = 12.sp,
-                            maxLines = 2
+                            maxLines = 2,
+                            modifier = Modifier.markdownMessageMenuSemantics()
                         )
                     }
                     }
                 }
                 else -> {
                     SubcomposeAsyncImageContent(
-                        modifier = Modifier.combinedClickable(
-                            onClick = { onImageClick?.invoke(resolvedUrl) },
-                            onLongClick = { showMenu = true }
-                        )
+                        modifier = Modifier
+                            .markdownMessageMenuSemantics()
+                            .combinedClickable(
+                                role = androidx.compose.ui.semantics.Role.Button,
+                                onLongClickLabel = "保存图片".loc,
+                                onClick = { onImageClick?.invoke(resolvedUrl) },
+                                onLongClick = { showMenu = true }
+                            )
                     )
                 }
             }
@@ -450,7 +463,8 @@ internal fun FrontmatterCard(
             .clip(RoundedCornerShape(8.dp))
             .background(colors.surfaceVariant.copy(alpha = 0.4f))
             .border(0.5.dp, colors.border, RoundedCornerShape(8.dp))
-            .clickable { expanded = !expanded }
+            .markdownMessageMenuSemantics()
+            .clickable(role = androidx.compose.ui.semantics.Role.Button) { expanded = !expanded }
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
         DisableSelection {
