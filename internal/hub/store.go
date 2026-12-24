@@ -259,6 +259,41 @@ func (s *Store) UpsertNode(cfg NodeConfig) (NodeConfig, error) {
 	return cfg, nil
 }
 
+// UpdateVerifiedNodeBaseURL atomically migrates a node's BaseURL only if the node
+// still exists, remains enabled, and still matches expectedToken and expectedBaseURL.
+// Preserves all latest stored fields (such as a concurrent rename) instead of
+// overwriting the store with a pre-verification snapshot.
+func (s *Store) UpdateVerifiedNodeBaseURL(nodeID, expectedToken, expectedBaseURL, newBaseURL, fallbackName string) (NodeConfig, bool, error) {
+	id := SanitizeNodeID(nodeID)
+	expURL := NormalizeBaseURL(expectedBaseURL)
+	nextURL := NormalizeBaseURL(newBaseURL)
+	if id == "" || expectedToken == "" || expURL == "" || nextURL == "" {
+		return NodeConfig{}, false, nil
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	cur, ok := s.nodes[id]
+	if !ok || !cur.Enabled {
+		return NodeConfig{}, false, nil
+	}
+	if !ConstantTimeEquals(cur.Token, expectedToken) || NormalizeBaseURL(cur.BaseURL) != expURL {
+		return NodeConfig{}, false, nil
+	}
+	prev := cur
+	cur.BaseURL = nextURL
+	if strings.TrimSpace(cur.Name) == "" && strings.TrimSpace(fallbackName) != "" {
+		cur.Name = strings.TrimSpace(fallbackName)
+	}
+	s.nodes[id] = cur
+	if err := s.saveLocked(); err != nil {
+		s.nodes[id] = prev
+		return NodeConfig{}, false, err
+	}
+	return cur, true, nil
+}
+
 // RemoveNode deletes a node by ID or name. Returns true if removed.
 func (s *Store) RemoveNode(idOrName string) bool {
 	key := strings.TrimSpace(idOrName)

@@ -513,14 +513,14 @@ func (h *Hub) verifyAndMigrateNodeIP(existing NodeConfig, newBaseURL, newName st
 		return false
 	}
 
-	updated := existing
-	updated.BaseURL = newBaseURL
-	if strings.TrimSpace(updated.Name) == "" && strings.TrimSpace(newName) != "" {
-		updated.Name = strings.TrimSpace(newName)
-	}
-	saved, err := h.store.UpsertNode(updated)
+	saved, migrated, err := h.store.UpdateVerifiedNodeBaseURL(existing.ID, existing.Token, existing.BaseURL, newBaseURL, newName)
 	if err != nil {
 		slog.Warn("[Hub] Failed to save verified IP update for node", "node_id", existing.ID, "err", err)
+		return false
+	}
+	if !migrated {
+		slog.Info("[Hub] Skipped verified IP update because node state changed during verification",
+			"node_id", existing.ID, "old_url", existing.BaseURL, "new_url", newBaseURL)
 		return false
 	}
 	slog.Info("[Hub] Verified & updated LAN IP for paired node",
