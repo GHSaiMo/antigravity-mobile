@@ -548,10 +548,26 @@ func ArchiveConversationTokens(cascadeID string) {
 	ledger := getOrLoadTokenLedgerLocked(ledgerPath)
 	ledgerVersion := ledger.Version
 	existing, exists := ledger.Sessions[sessionKey]
+	var (
+		existingSize    int64
+		existingModNano int64
+		hasDefault      bool
+		needsV4         bool
+	)
+	if exists {
+		existingSize = existing.Size
+		existingModNano = existing.ModTimeNano
+		hasDefault = sessionHasDefaultModel(existing)
+		needsV4 = ledgerVersion < currentTokenHistoryLedgerVersion && sessionNeedsV4Reparse(existing)
+	}
 	historyMu.Unlock()
 
-	if exists && !sessionNeedsReparse(ledgerVersion, existing, job, targetSize, targetModNano) {
-		return
+	if exists && existingSize == targetSize && existingModNano == targetModNano {
+		needsBackfill := (hasDefault && (ledgerVersion < currentTokenHistoryLedgerVersion || conversationDBExists(job.convID, job.source))) ||
+			needsV4
+		if !needsBackfill {
+			return
+		}
 	}
 
 	scanCache := newTokenHistoryScanCache(false)
