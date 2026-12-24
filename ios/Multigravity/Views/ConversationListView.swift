@@ -27,6 +27,8 @@ public struct ConversationListView: View {
     @State var conversationDragState = ConversationOrderDragState()
     @State var showQRScanner = false
     @State var showManualInput = false
+    @State var showDemoDesktopSetupSheet = false
+    @State var showExitDemoAlert = false
     @State var showNewConversation = false
     @State var pendingCreatedConversation: ConversationItem? = nil
     @State var pendingChatLaunchActions: [String: HomeScreenQuickAction.ChatLaunchAction] = [:]
@@ -286,9 +288,8 @@ public struct ConversationListView: View {
                     },
                     onEasterEggTap: handleEasterEggTap
                 )
-                // Keep the welcome page readable on wide screens.
-                .frame(maxWidth: 640)
-                .frame(maxWidth: .infinity)
+                // OnboardingGuideView constrains its own inner column width so the ambient glow spans full screen.
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if usesDesktopWorkbench {
                 DesktopWorkbenchView(
                     targetCascadeID: desktopWorkbenchTargetCascadeID,

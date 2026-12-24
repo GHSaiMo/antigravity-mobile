@@ -135,6 +135,7 @@ fun ConversationListScreen(
     onConsumeOpenNewWorkspace: () -> Unit = {},
     onSelectSideQuestionFromSearch: ((parentId: String, sideId: String, sideTitle: String, lastModifiedTime: String?) -> Unit)? = null,
     onAddGateway: () -> Unit = {},
+    onManualPair: () -> Unit = {},
     isInSplitLayout: Boolean = false,
     selectedConversationId: String? = null,
     externalListState: LazyListState? = null,
@@ -198,6 +199,8 @@ fun ConversationListScreen(
 
     val showQuotaSheetState = remember { mutableStateOf(false) }
     var showQuotaSheet by showQuotaSheetState
+    var showDemoSetupSheet by remember { mutableStateOf(false) }
+    var showExitDemoAlert by remember { mutableStateOf(false) }
     val showBackgroundTasksSheetState = remember { mutableStateOf(false) }
     var showBackgroundTasksSheet by showBackgroundTasksSheetState
     val showNewConvSheetState = remember { mutableStateOf(false) }
@@ -483,6 +486,8 @@ fun ConversationListScreen(
         showWorkspaceDrawer ||
         showNewConvSheet ||
         showQuotaSheet ||
+        showDemoSetupSheet ||
+        showExitDemoAlert ||
         showBackgroundTasksSheet ||
         showEasterEgg ||
         gatewayPickerState.isPresented ||
@@ -539,6 +544,8 @@ fun ConversationListScreen(
             renamingGateway = null
             removingGateway = null
             showQuotaSheet = false
+            showDemoSetupSheet = false
+            showExitDemoAlert = false
             showBackgroundTasksSheet = false
             showNewConvSheet = false
             showSettingsSheet = false
@@ -580,6 +587,8 @@ fun ConversationListScreen(
             renamingGateway = null
             removingGateway = null
             showQuotaSheet = false
+            showDemoSetupSheet = false
+            showExitDemoAlert = false
             showBackgroundTasksSheet = false
             showSettingsSheet = false
             showWorkspaceDrawer = false
@@ -1063,6 +1072,11 @@ fun ConversationListScreen(
                             onHeroLongPressOpened = handleHeroLongPressOpened,
                             onSelectGatewayProfile = handleSelectGatewayProfile,
                             onAddGateway = onAddGateway,
+                            isDemoMode = isDemoMode,
+                            onDemoConnectScan = onAddGateway,
+                            onDemoOpenSetupGuide = { showDemoSetupSheet = true },
+                            onDemoManualPair = onManualPair,
+                            onDemoExit = { showExitDemoAlert = true },
                             onQuotaTap = {
                                 swipedConversationId = null
                                 showQuotaSheet = true
@@ -1726,6 +1740,56 @@ fun ConversationListScreen(
                     onSaveOrchestratorExecutorModel = { id -> viewModel.saveOrchestratorExecutorModel(id) }
                 )
             }
+        }
+
+        if (showDemoSetupSheet) {
+            DesktopGatewaySetupBottomSheet(
+                showAIPromptSection = true,
+                onDismiss = { showDemoSetupSheet = false },
+                onReadyToScan = {
+                    showDemoSetupSheet = false
+                    onAddGateway()
+                }
+            )
+        }
+
+        if (showExitDemoAlert) {
+            AlertDialog(
+                onDismissRequest = { showExitDemoAlert = false },
+                containerColor = colors.surface,
+                title = {
+                    Text(
+                        text = "确定退出演示模式？".loc,
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                },
+                text = {
+                    Text(
+                        text = "将退出演示模式并回到欢迎页，演示数据会被清除。".loc,
+                        color = colors.textSecondary
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showExitDemoAlert = false
+                            onNavigateToPair()
+                        }
+                    ) {
+                        Text(
+                            text = "退出演示".loc,
+                            color = colors.accentRed,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showExitDemoAlert = false }) {
+                        Text(text = "取消".loc, color = colors.textSecondary)
+                    }
+                }
+            )
         }
 
         val activeMismatch = gwVersionMismatch

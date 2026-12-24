@@ -124,10 +124,7 @@ fun PairingScreen(
             onManualInputTapped = { showManualInput = true },
             onDemoTapped = onDemoTapped,
             onEasterEggTap = handleEasterEggTap,
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
+            modifier = Modifier.fillMaxSize()
         )
 
         if (showEasterEgg) {

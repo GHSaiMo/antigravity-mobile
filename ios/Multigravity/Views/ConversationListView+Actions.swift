@@ -88,6 +88,7 @@ extension ConversationListView {
             || showNewConversation
             || showQRScanner
             || showManualInput
+            || showDemoDesktopSetupSheet
             || shareInbox.showSheet
             || showEasterEgg
     }
@@ -139,6 +140,8 @@ extension ConversationListView {
         }
         if showQRScanner { showQRScanner = false; hadModal = true }
         if showManualInput { showManualInput = false; hadModal = true }
+        if showDemoDesktopSetupSheet { showDemoDesktopSetupSheet = false; hadModal = true }
+        showExitDemoAlert = false
         if shareInbox.showSheet {
             pendingShareItem = nil
             shareInbox.showSheet = false

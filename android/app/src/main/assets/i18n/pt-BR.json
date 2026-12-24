@@ -3679,5 +3679,21 @@
   "已连上电脑端 mgy 网关，但本次请求参数未通过网关本地校验（非 Antigravity 上游拒绝）。": "Conectado ao gateway mgy do computador, mas os parâmetros da solicitação falharam na validação local do gateway (não foi rejeitado pelo Antigravity).",
   "该错误由电脑端 mgy 网关本地参数校验拦截，并非 Antigravity 服务端拒绝": "Este erro foi bloqueado pela validação local de parâmetros do gateway mgy, e não rejeitado pelo servidor Antigravity",
   "请检查当前操作的参数、名称或表单内容是否合法，或在电脑端运行 mgy update 升级网关后重试": "Verifique se os parâmetros, o nome ou os campos do formulário são válidos, ou execute mgy update no computador e tente novamente",
-  "可展开下方技术详情查看网关返回的具体错误码与说明": "Expanda os Detalhes Técnicos abaixo para ver o código de erro exato e a mensagem retornada pelo gateway"
+  "可展开下方技术详情查看网关返回的具体错误码与说明": "Expanda os Detalhes Técnicos abaixo para ver o código de erro exato e a mensagem retornada pelo gateway",
+  "Antigravity 电脑端开源移动伴侣": "Companheiro open-source para Antigravity",
+  "电脑端 mgy": "Desktop mgy",
+  "手机远程操控": "Controle móvel",
+  "发给电脑 AI 一键安装网关": "Pedir à IA do PC instalar",
+  "手动命令": "CLI",
+  "发送到电脑": "Enviar ao computador",
+  "电脑终端出码后扫码直连 · 不上传 OAuth 凭证": "Escaneie o QR · OAuth fica local",
+  "体验离线演示": "Testar demo offline",
+  "无需电脑": "Sem PC",
+  "GitHub 指南": "Guia GitHub",
+  "手动终端安装": "Instalação manual no terminal",
+  "在电脑终端粘贴并运行下方命令，即可安装并启动开源本地网关 mgy，终端将自动打印配对二维码。": "Execute o comando abaixo no terminal do computador para instalar e iniciar o gateway open-source mgy e exibir o QR code de pareamento.",
+  "电脑已出码？立即扫码配对": "QR pronto? Escanear agora",
+  "离线演示模式 · 本地示例数据": "Demo offline · Dados de exemplo",
+  "连接电脑": "Conectar",
+  "查看电脑端安装指引": "Guia de instalação no computador"
 }

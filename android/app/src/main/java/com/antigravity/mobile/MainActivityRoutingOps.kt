@@ -448,10 +448,18 @@ internal fun MainActivity.launchScannerOrFallback() {
 }
 
 internal fun MainActivity.pairAdditionalGateway(info: PairingInfo) {
+    val wasDemoMode = prefs.isDemoMode
     Toast.makeText(this, "正在连接并配对新主机...".loc, Toast.LENGTH_SHORT).show()
     lifecycleScope.launch {
         val pairRes = apiClient.pair(info)
         pairRes.onSuccess {
+            if (wasDemoMode) {
+                session.clearSplitDetail()
+                draftSyncManager.resetForGatewaySwitch()
+                draftSyncManager.pullAllOrIncremental(forceFull = true)
+                conversationListViewModel.startAutoRefresh()
+                conversationListViewModel.loadConversations(force = true)
+            }
             FcmTokenManager.refreshAndSyncIfPaired(applicationContext, prefs, apiClient, force = true)
         }.onFailure { err ->
             Toast.makeText(

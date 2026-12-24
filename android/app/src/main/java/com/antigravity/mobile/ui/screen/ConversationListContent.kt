@@ -226,6 +226,11 @@ internal fun ConversationListContent(
     onHeroLongPressOpened: () -> Unit,
     onSelectGatewayProfile: (GatewayProfile) -> Unit,
     onAddGateway: () -> Unit,
+    isDemoMode: Boolean = false,
+    onDemoConnectScan: () -> Unit = {},
+    onDemoOpenSetupGuide: () -> Unit = {},
+    onDemoManualPair: () -> Unit = {},
+    onDemoExit: () -> Unit = {},
     onQuotaTap: () -> Unit,
     onBackgroundTasksTap: () -> Unit,
     onRefresh: () -> Unit,
@@ -446,6 +451,19 @@ internal fun ConversationListContent(
                 CompatBanner(
                     text = compat.bannerText,
                     modifier = Modifier.padding(top = 6.dp)
+                )
+            }
+        }
+
+        // Demo Mode Ribbon (zero UI footprint for real paired users; gives Demo users a clear exit & pairing menu)
+        if (isDemoMode) {
+            item(key = "header_demo_ribbon", contentType = "header_demo_ribbon") {
+                DemoModeRibbonRow(
+                    onScan = onDemoConnectScan,
+                    onOpenSetupGuide = onDemoOpenSetupGuide,
+                    onManualPair = onDemoManualPair,
+                    onExitDemo = onDemoExit,
+                    modifier = Modifier.padding(bottom = 6.dp)
                 )
             }
         }

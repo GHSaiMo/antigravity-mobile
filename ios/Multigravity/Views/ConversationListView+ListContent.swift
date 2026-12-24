@@ -5,6 +5,78 @@ import SwiftUI
 
 
 extension ConversationListView {
+    var demoModeRibbonRow: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "play.circle.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(.indigo)
+
+            Text(String(localized: "离线演示模式 · 本地示例数据"))
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundColor(.primary.opacity(0.88))
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
+
+            Spacer(minLength: 4)
+
+            Menu {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    showQRScanner = true
+                } label: {
+                    Label(String(localized: "扫描电脑端配对二维码"), systemImage: "qrcode.viewfinder")
+                }
+
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    showDemoDesktopSetupSheet = true
+                } label: {
+                    Label(String(localized: "查看电脑端安装指引"), systemImage: "desktopcomputer")
+                }
+
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    showManualInput = true
+                } label: {
+                    Label(String(localized: "粘贴配对链接或手动输入"), systemImage: "link")
+                }
+
+                Divider()
+
+                Button(role: .destructive) {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    showExitDemoAlert = true
+                } label: {
+                    Label(String(localized: "退出演示模式"), systemImage: "rectangle.portrait.and.arrow.right")
+                }
+            } label: {
+                HStack(spacing: 3) {
+                    Text(String(localized: "连接电脑"))
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                    Image(systemName: "chevron.right")
+                        .flipsForRightToLeftLayoutDirection(true)
+                        .font(.system(size: 9.5, weight: .bold))
+                }
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundColor(.indigo)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Color.indigo.opacity(0.14)))
+            }
+            .buttonStyle(.borderless)
+            .layoutPriority(1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(Color(uiColor: .secondarySystemBackground))
+        .clipShape(Capsule())
+        .overlay(
+            Capsule()
+                .stroke(Color.indigo.opacity(0.28), lineWidth: 0.8)
+        )
+    }
+
     var globalBackgroundTasksCapsule: some View {
         let count = viewModel.globalBackgroundTasks.count
         let daemonCount = viewModel.globalBackgroundTasks.filter(\.isDaemon).count
@@ -320,6 +392,7 @@ extension ConversationListView {
         let showStatusFilter = settings.showHomeStatusFilterBar
         let showPinnedWorkbenchChrome = isQueryEmpty && (!viewModel.conversations.isEmpty || viewModel.selectedWorkspaceFilter == .archived) && (showWorkbenchToolbar || showStatusFilter)
         let embedsBackgroundTasksInToolbar = showPinnedWorkbenchChrome && showWorkbenchToolbar
+        let hasDemoRibbon = settings.isDemoMode
         let hasQuotaBar = viewModel.quotaResponse?.currentAccount?.resolvedQuotaDisplay(preferred: settings.selectedQuotaBucket) != nil
         let hasSyncWarning = !(viewModel.syncWarningMessage ?? "").isEmpty
         let activeWorkspaceFilter = viewModel.selectedWorkspaceFilter
@@ -328,7 +401,8 @@ extension ConversationListView {
         // triggers at the exact edge where the workbench chrome reaches the collapsed nav bar
         // (after the Quota bar and any top notices above it have scrolled smoothly out of view).
         let workbenchChromeRowIndex: Int? = showPinnedWorkbenchChrome
-            ? (hasQuotaBar ? 1 : 0)
+            ? (hasDemoRibbon ? 1 : 0)
+                + (hasQuotaBar ? 1 : 0)
                 + (hasSyncWarning ? 1 : 0)
                 + (activeWorkspaceFilter != nil ? 1 : 0)
                 + (hasHiddenPendingApproval ? 1 : 0)
@@ -344,6 +418,13 @@ extension ConversationListView {
             // during pull-to-refresh, so any top `safeAreaInset` / `safeAreaBar` stays fixed while the
             // large title slides behind/below it and slices the vertical scroll indicator in half.
             Section {
+                if hasDemoRibbon {
+                    demoModeRibbonRow
+                        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                }
+
                 if hasQuotaBar {
                     QuotaStatusBarView(account: viewModel.quotaResponse?.currentAccount, linkMonitor: viewModel.linkMonitor) {
                         showAccountQuota = true
