@@ -434,3 +434,156 @@ func TestRefreshEndpoint_TransientFailureRetainsLastGoodQuota(t *testing.T) {
 		t.Fatalf("expected stale LKG 74%% from POST /cockpit/refresh, got %+v", refreshed.CurrentAccount.Gemini5h)
 	}
 }
+
+func TestUpdateLiveQuotaCacheAfterClaim_InvalidatesPanelCacheAndBlocksStaleInflightWriteback(t *testing.T) {
+	t.Run("invalidates cached pre-claim quotaPanelCached immediately", func(t *testing.T) {
+		setupIsolatedGatewayQuotaTestEnv(t)
+
+		origFetcher := liveQuotaFetcher
+		t.Cleanup(func() { liveQuotaFetcher = origFetcher })
+
+		var calls atomic.Int32
+		liveQuotaFetcher = func(_ *http.Client, _ string, _ string) (*cockpit.AccountQuota, error) {
+			calls.Add(1)
+			return makeTestLiveAccount("claim@example.com", 0, time.Now().UnixMilli()), nil
+		}
+
+		p := proxy.NewProxy(inspector.NewInspector(10 * time.Second))
+		p.SetTestUpstream(19021, "tok-claim-1")
+
+		// 1. Populate both liveQuotaCached and quotaPanelCached with pre-claim 0%.
+		respBefore, _, hasLive, err := fetchQuotaPanelSnapshot(p, false)
+		if err != nil || !hasLive || respBefore == nil || respBefore.CurrentAccount == nil || respBefore.CurrentAccount.Gemini5h == nil {
+			t.Fatalf("pre-claim fetch failed: resp=%+v hasLive=%v err=%v", respBefore, hasLive, err)
+		}
+		if respBefore.CurrentAccount.Gemini5h.RemainingPercent != 0 {
+			t.Fatalf("expected pre-claim 0%%, got %.1f%%", respBefore.CurrentAccount.Gemini5h.RemainingPercent)
+		}
+
+		// 2. Apply authoritative post-claim 100% snapshot via updateLiveQuotaCacheAfterClaim.
+		postClaim := makeTestLiveAccount("claim@example.com", 100, time.Now().UnixMilli())
+		updateLiveQuotaCacheAfterClaim(p, postClaim)
+
+		// 3. Immediate fetchQuotaPanelSnapshot must reflect 100% without hitting stale 0% panel cache or re-fetching stale 0% upstream.
+		respAfter, _, hasLiveAfter, err := fetchQuotaPanelSnapshot(p, false)
+		if err != nil || !hasLiveAfter || respAfter == nil || respAfter.CurrentAccount == nil || respAfter.CurrentAccount.Gemini5h == nil {
+			t.Fatalf("post-claim fetch failed: resp=%+v hasLive=%v err=%v", respAfter, hasLiveAfter, err)
+		}
+		if respAfter.CurrentAccount.Gemini5h.RemainingPercent != 100 {
+			t.Fatalf("expected post-claim 100%% immediately, got %.1f%% (upstream calls=%d)", respAfter.CurrentAccount.Gemini5h.RemainingPercent, calls.Load())
+		}
+		if calls.Load() != 1 {
+			t.Fatalf("expected post-claim snapshot to serve from refreshed live cache (1 upstream call), got %d", calls.Load())
+		}
+	})
+
+	t.Run("blocks stale in-flight panel snapshot from poisoning cache after claim", func(t *testing.T) {
+		setupIsolatedGatewayQuotaTestEnv(t)
+
+		origFetcher := liveQuotaFetcher
+		t.Cleanup(func() { liveQuotaFetcher = origFetcher })
+
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		var calls atomic.Int32
+		liveQuotaFetcher = func(_ *http.Client, _ string, _ string) (*cockpit.AccountQuota, error) {
+			n := calls.Add(1)
+			if n == 1 {
+				close(entered)
+				<-release
+			}
+			return makeTestLiveAccount("claim@example.com", 0, time.Now().UnixMilli()), nil
+		}
+
+		p := proxy.NewProxy(inspector.NewInspector(10 * time.Second))
+		p.SetTestUpstream(19022, "tok-claim-2")
+
+		// 1. Start an in-flight pre-claim quotaPanelSnapshot that will resolve to 0%.
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_, _, _, _ = fetchQuotaPanelSnapshot(p, false)
+		}()
+		<-entered
+
+		// 2. While the stale 0% snapshot is in flight, claim succeeds and updates cache to 100%.
+		postClaim := makeTestLiveAccount("claim@example.com", 100, time.Now().UnixMilli())
+		updateLiveQuotaCacheAfterClaim(p, postClaim)
+
+		// 3. Let the stale pre-claim flight finish; it must NOT overwrite quotaPanelCached or liveQuotaLastGood with 0%.
+		close(release)
+		<-done
+
+		respAfter, _, hasLiveAfter, err := fetchQuotaPanelSnapshot(p, false)
+		if err != nil || !hasLiveAfter || respAfter == nil || respAfter.CurrentAccount == nil || respAfter.CurrentAccount.Gemini5h == nil {
+			t.Fatalf("post-claim fetch failed: resp=%+v hasLive=%v err=%v", respAfter, hasLiveAfter, err)
+		}
+		if respAfter.CurrentAccount.Gemini5h.RemainingPercent != 100 {
+			t.Fatalf("stale in-flight pre-claim snapshot poisoned cache: got %.1f%%, want 100%%", respAfter.CurrentAccount.Gemini5h.RemainingPercent)
+		}
+		lkg, _, ok := lookupLastGoodLiveQuota(p, 19022, "tok-claim-2", cockpit.CurrentAccountEpoch(), time.Now())
+		if !ok || lkg == nil || lkg.Gemini5h == nil || lkg.Gemini5h.RemainingPercent != 100 {
+			t.Fatalf("stale in-flight pre-claim snapshot poisoned last-known-good: ok=%v lkg=%+v", ok, lkg)
+		}
+	})
+
+	t.Run("stale post-claim fallback clears liveQuotaCached and only refreshes LKG", func(t *testing.T) {
+		setupIsolatedGatewayQuotaTestEnv(t)
+
+		origFetcher := liveQuotaFetcher
+		t.Cleanup(func() { liveQuotaFetcher = origFetcher })
+
+		var mode atomic.Int32
+		var calls atomic.Int32
+		liveQuotaFetcher = func(_ *http.Client, _ string, _ string) (*cockpit.AccountQuota, error) {
+			calls.Add(1)
+			if mode.Load() == 0 {
+				return makeTestLiveAccount("claim-stale@example.com", 0, time.Now().UnixMilli()), nil
+			}
+			return makeTestLiveAccount("claim-stale@example.com", 100, time.Now().UnixMilli()), nil
+		}
+
+		p := proxy.NewProxy(inspector.NewInspector(10 * time.Second))
+		p.SetTestUpstream(19023, "tok-claim-3")
+
+		// 1. Populate both caches with pre-claim 0%.
+		if resp, _, hasLive, err := fetchQuotaPanelSnapshot(p, false); err != nil || !hasLive || resp == nil {
+			t.Fatalf("pre-claim fetch failed: resp=%+v hasLive=%v err=%v", resp, hasLive, err)
+		}
+
+		// 2. Apply a partially-stale post-claim snapshot (e.g. LKG fallback with partial overlay).
+		partialStale := makeTestLiveAccount("claim-stale@example.com", 100, time.Now().UnixMilli())
+		partialStale.Claude5h = &cockpit.QuotaMetric{
+			RemainingFraction: 0.4,
+			RemainingPercent:  40,
+			IsStale:           true,
+			IsCachedFallback:  true,
+		}
+		updateLiveQuotaCacheAfterClaim(p, partialStale)
+
+		// liveQuotaCached must be cleared (not populated with stale metrics), while LKG gets 100%.
+		liveQuotaCacheMu.Lock()
+		cachedAfter := liveQuotaCached
+		liveQuotaCacheMu.Unlock()
+		if cachedAfter != nil {
+			t.Fatalf("expected liveQuotaCached to be cleared for stale post-claim fallback, got %+v", cachedAfter)
+		}
+		lkg, _, ok := lookupLastGoodLiveQuota(p, 19023, "tok-claim-3", cockpit.CurrentAccountEpoch(), time.Now())
+		if !ok || lkg == nil || lkg.Gemini5h == nil || lkg.Gemini5h.RemainingPercent != 100 {
+			t.Fatalf("expected LKG to reflect post-claim 100%%, ok=%v lkg=%+v", ok, lkg)
+		}
+
+		// 3. Next fetch must probe upstream (not serve stale fallback as fresh live cache).
+		mode.Store(1)
+		respAfter, _, hasLiveAfter, err := fetchQuotaPanelSnapshot(p, false)
+		if err != nil || !hasLiveAfter || respAfter == nil || respAfter.CurrentAccount == nil || respAfter.CurrentAccount.Gemini5h == nil {
+			t.Fatalf("post-claim recovery fetch failed: resp=%+v hasLive=%v err=%v", respAfter, hasLiveAfter, err)
+		}
+		if respAfter.CurrentAccount.Gemini5h.RemainingPercent != 100 {
+			t.Fatalf("expected recovered 100%%, got %.1f%%", respAfter.CurrentAccount.Gemini5h.RemainingPercent)
+		}
+		if calls.Load() != 2 {
+			t.Fatalf("expected 2 upstream calls (initial + probe after clearing stale cache), got %d", calls.Load())
+		}
+	})
+}
