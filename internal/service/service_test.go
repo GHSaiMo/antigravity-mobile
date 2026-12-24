@@ -432,6 +432,82 @@ func TestFollowLogsDetectsRotationWithEqualOrLargerSize(t *testing.T) {
 	}
 }
 
+type rotatingHookWriter struct {
+	mu      sync.Mutex
+	buf     bytes.Buffer
+	once    sync.Once
+	onWrite func()
+}
+
+func (w *rotatingHookWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	n, err := w.buf.Write(p)
+	w.mu.Unlock()
+	if w.onWrite != nil {
+		w.once.Do(w.onWrite)
+	}
+	return n, err
+}
+
+func (w *rotatingHookWriter) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.String()
+}
+
+func TestFollowLogsCapturesRotationDuringInitialOutputWrite(t *testing.T) {
+	origInterval := followLogsPollInterval
+	followLogsPollInterval = 15 * time.Millisecond
+	t.Cleanup(func() { followLogsPollInterval = origInterval })
+
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "service.log")
+	if err := os.WriteFile(logPath, []byte("old-line-1\nold-line-2\n"), 0o600); err != nil {
+		t.Fatalf("write initial log: %v", err)
+	}
+
+	rotatedContent := "new-line-1\nnew-line-2\nnew-line-3\n"
+	rotateErrCh := make(chan error, 1)
+	out := &rotatingHookWriter{
+		onWrite: func() {
+			if err := os.Rename(logPath, logPath+".1"); err != nil {
+				rotateErrCh <- err
+				return
+			}
+			rotateErrCh <- os.WriteFile(logPath, []byte(rotatedContent), 0o600)
+		},
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- FollowLogs(ctx, logPath, 1, out)
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(out.String(), rotatedContent) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := <-rotateErrCh; err != nil {
+		t.Fatalf("rotate during initial write: %v", err)
+	}
+	if !strings.Contains(out.String(), rotatedContent) {
+		cancel()
+		<-errCh
+		t.Fatalf("timed out waiting for %q after rotation during initial output write; got:\n%s", rotatedContent, out.String())
+	}
+
+	cancel()
+	if err := <-errCh; err != nil {
+		t.Fatalf("FollowLogs returned error: %v", err)
+	}
+}
+
 func TestEncodePowerShellCommandAndTaskStateCOMScript(t *testing.T) {
 	script := BuildWindowsTaskStateCOMScript("My'Task")
 	for _, want := range []string{

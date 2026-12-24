@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -668,6 +669,7 @@ func TestSecSSRF_AutomationsPluginsAndCloudFilesErrorSanitizationAndRemoteURI(t 
 	// Automations offline: symlink/write error must not leak absolute HOME directory path.
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 	scDir := filepath.Join(tmpHome, ".gemini", "config", "sidecars", "ro-job")
 	if err := os.MkdirAll(scDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -676,11 +678,30 @@ func TestSecSSRF_AutomationsPluginsAndCloudFilesErrorSanitizationAndRemoteURI(t 
 	if err := os.WriteFile(scFile, []byte(`{"builtin":"schedule","args":["0 * * * *","agentapi","new-conversation","--","hi"]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Make directory read-only so writeFileAtomicSync fails with *os.PathError containing tmpHome.
-	if err := os.Chmod(scDir, 0o500); err != nil {
-		t.Fatal(err)
+	// Force writeFileAtomicSync to fail with an OS path error containing tmpHome
+	// while keeping sidecar.json readable by readLocalSidecarJSON.
+	if runtime.GOOS == "windows" {
+		// On Windows, os.Chmod on a directory does not block file creation, whereas
+		// keeping an os.Open handle (no FILE_SHARE_DELETE) and setting read-only on
+		// sidecar.json allows shared reads while causing os.Rename replacement to fail.
+		lockF, err := os.Open(scFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(scFile, 0o400); err != nil {
+			_ = lockF.Close()
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_ = lockF.Close()
+			_ = os.Chmod(scFile, 0o600)
+		})
+	} else {
+		if err := os.Chmod(scDir, 0o500); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(scDir, 0o700) })
 	}
-	t.Cleanup(func() { _ = os.Chmod(scDir, 0o700) })
 
 	pOffline := &Proxy{}
 	recUpd := httptest.NewRecorder()

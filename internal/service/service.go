@@ -291,18 +291,27 @@ func ProbeHealth(port int) (healthy bool, version string) {
 
 // TailLogs reads up to the last n lines from path (bounded to the trailing 512 KiB).
 func TailLogs(path string, n int) ([]string, error) {
+	lines, _, _, err := tailLogsWithInfo(path, n)
+	return lines, err
+}
+
+// tailLogsWithInfo reads up to the last n lines from path and returns the
+// opened handle's os.FileInfo and end offset. Calling f.Stat() on the opened
+// handle eagerly resolves OS file identity (vol/idx on Windows, dev/ino on Unix)
+// so a subsequent rotation cannot fool Windows' lazy os.Stat/os.SameFile lookup.
+func tailLogsWithInfo(path string, n int) ([]string, os.FileInfo, int64, error) {
 	if n <= 0 {
 		n = 80
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, 0, err
 	}
 	defer f.Close()
 
 	fi, err := f.Stat()
 	if err != nil {
-		return nil, err
+		return nil, nil, 0, err
 	}
 	const maxRead int64 = 512 * 1024
 	start := int64(0)
@@ -310,12 +319,13 @@ func TailLogs(path string, n int) ([]string, error) {
 		start = fi.Size() - maxRead
 	}
 	if _, err := f.Seek(start, io.SeekStart); err != nil {
-		return nil, err
+		return nil, nil, 0, err
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, 2*maxRead))
 	if err != nil {
-		return nil, err
+		return nil, nil, 0, err
 	}
+	endOffset := start + int64(len(raw))
 	if start > 0 {
 		// Drop the partial first line when seeking into the middle of the file.
 		if idx := bytes.IndexByte(raw, '\n'); idx >= 0 {
@@ -332,12 +342,12 @@ func TailLogs(path string, n int) ([]string, error) {
 	if len(lines) > n {
 		lines = lines[len(lines)-n:]
 	}
-	return lines, nil
+	return lines, fi, endOffset, nil
 }
 
 // FollowLogs writes the last initialLines from path and streams subsequent appends until ctx is cancelled.
 func FollowLogs(ctx context.Context, path string, initialLines int, out io.Writer) error {
-	lines, err := TailLogs(path, initialLines)
+	lines, lastInfo, offset, err := tailLogsWithInfo(path, initialLines)
 	if err != nil {
 		return err
 	}
@@ -345,13 +355,6 @@ func FollowLogs(ctx context.Context, path string, initialLines int, out io.Write
 		if _, wErr := fmt.Fprintln(out, line); wErr != nil {
 			return wErr
 		}
-	}
-
-	var offset int64
-	var lastInfo os.FileInfo
-	if fi, err := os.Stat(path); err == nil {
-		offset = fi.Size()
-		lastInfo = fi
 	}
 
 	pollInterval := followLogsPollInterval
@@ -370,6 +373,10 @@ func FollowLogs(ctx context.Context, path string, initialLines int, out io.Write
 			if err != nil {
 				continue
 			}
+			// Eagerly resolve file identity before caching lastInfo: on Windows
+			// os.Stat defers GetFileInformationByHandle until os.SameFile, which
+			// re-opens path and would miss a rotation between ticks.
+			_ = os.SameFile(fi, fi)
 			if (lastInfo != nil && !os.SameFile(lastInfo, fi)) || fi.Size() < offset {
 				// File was rotated (new file identity) or truncated.
 				offset = 0
