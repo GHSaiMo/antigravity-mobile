@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -38,6 +39,17 @@ internal data class ForegroundNotificationBinding(
     val notification: Notification
 )
 
+internal data class ActiveLiveNotificationSnapshot(
+    val id: Int,
+    val tag: String?,
+    val channelId: String?,
+    val flags: Int,
+    val postTimeMs: Long,
+    val extraCascadeId: String?,
+    val extraGatewayId: String?,
+    val extraLiveState: String?
+)
+
 class LiveActivityNotificationManager(
     context: Context,
     private val prefs: PreferencesManager? = null,
@@ -54,6 +66,7 @@ class LiveActivityNotificationManager(
     private val activeStateLock = Any()
     private val activeCascadeIds = ConcurrentHashMap.newKeySet<String>()
     private val cascadeTitles = ConcurrentHashMap<String, String>()
+    private val cascadeGatewayIds = ConcurrentHashMap<String, String>()
     private val activityStartedAtMs = ConcurrentHashMap<String, Long>()
     private val activityBaselineSteps = ConcurrentHashMap<String, Int>()
     private val activePendingStepIndices = ConcurrentHashMap<String, Int>()
@@ -160,8 +173,17 @@ class LiveActivityNotificationManager(
     fun hasActiveActivities(): Boolean = activeCascadeIds.isNotEmpty()
 
     private fun resolveNotificationId(cascadeId: String): Int {
-        val hash = cascadeId.hashCode() and 0x7FFFFFFF
-        return if (hash == 0) 1001 else hash
+        return LiveActivityNotificationManager.resolveNotificationId(cascadeId)
+    }
+
+    private fun resolveCurrentGatewayId(): String? {
+        val activeProfId = com.antigravity.mobile.data.model.GatewayRuntimeState.activeProfileId
+        val fromRuntime = activeProfId?.let {
+            com.antigravity.mobile.data.model.GatewayRuntimeState.profile(it)?.gatewayId
+        }?.trim()?.takeIf { it.isNotEmpty() }
+        if (fromRuntime != null) return fromRuntime
+        return GatewayProfileStore.sharedOrNull()?.activeProfile?.gatewayId
+            ?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     private fun resolveAlertNotificationId(cascadeId: String): Int {
@@ -414,27 +436,34 @@ class LiveActivityNotificationManager(
         }
 
         val allowedNotifIds = allowedRunningIds.map { resolveNotificationId(it) }.toSet()
+        val trackedNotifIds = activeCascadeIds.map { resolveNotificationId(it) }.toSet()
+        val nowMs = System.currentTimeMillis()
 
         if (shouldStopService) {
             stopFallbackWatcher()
             AgentTaskForegroundService.detachAndStop(context, removeNotification = false)
         }
 
-        // Clean up actual system notifications in Android notification drawer
+        // Clean up actual system notifications in Android notification drawer (including zombie
+        // ended cards and stale orphaned notifications that survived process death).
         try {
             val activeNotifs = notificationManager.activeNotifications
             for (sbn in activeNotifs) {
-                val isLiveActivityChannel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    NotificationChannelManager.isLiveActivityChannelId(sbn.notification.channelId)
-                } else {
-                    true
-                }
-                // Preserve 4-second completion summary cards and any active foreground-bound notification.
+                val snapshot = snapshotFromStatusBarNotification(sbn)
                 val isPendingDismissCard = dismissRunnables.containsKey(sbn.id)
                 val isForegroundPinned = AgentTaskForegroundService.isForegroundFor(sbn.id)
-                if (isLiveActivityChannel && !allowedNotifIds.contains(sbn.id) && !isPendingDismissCard && !isForegroundPinned) {
+                if (shouldSweepOrphanLiveNotification(
+                        snapshot = snapshot,
+                        allowedNotifIds = allowedNotifIds,
+                        trackedNotifIds = trackedNotifIds,
+                        isPendingDismissCard = isPendingDismissCard,
+                        isForegroundPinned = isForegroundPinned,
+                        nowMs = nowMs
+                    )
+                ) {
                     dismissRunnables[sbn.id]?.let { handler.removeCallbacks(it) }
                     dismissRunnables.remove(sbn.id)
+                    promotionCheckRunnables.remove(sbn.id)?.let { handler.removeCallbacks(it) }
                     notificationManager.cancel(sbn.tag, sbn.id)
                 }
             }
@@ -564,6 +593,7 @@ class LiveActivityNotificationManager(
 
         val showStopButton = prefs?.liveActivityShowStopButton ?: true
         val showApprovalButtons = prefs?.liveActivityShowApprovalButtons ?: true
+        val effectiveGatewayId = cascadeGatewayIds[cascadeId] ?: resolveCurrentGatewayId()
 
         if (requestPromoted && Build.VERSION.SDK_INT >= LiveUpdateSupport.MIN_LIVE_UPDATE_SDK) {
             return LiveUpdateSupport.buildPromotedOngoingNotification(
@@ -585,7 +615,8 @@ class LiveActivityNotificationManager(
                 pendingStepIndex = pendingStepIndex,
                 pendingActionKind = pendingActionKind,
                 showStopButton = showStopButton,
-                showApprovalButtons = showApprovalButtons
+                showApprovalButtons = showApprovalButtons,
+                gatewayId = effectiveGatewayId
             )
         }
 
@@ -607,6 +638,7 @@ class LiveActivityNotificationManager(
             .setProgress(0, 0, true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .addExtras(buildLiveMetadataExtras(cascadeId, effectiveGatewayId, LIVE_STATE_ONGOING))
 
         if (hasPendingAction) {
             if (isReviewOnlyAction && !isHighRiskAction) {
@@ -709,6 +741,7 @@ class LiveActivityNotificationManager(
 
         recentlyEndedAtMs.remove(cascadeId)
         consecutivePollFailures.remove(cascadeId)
+        resolveCurrentGatewayId()?.let { cascadeGatewayIds[cascadeId] = it }
 
         val cleanedTitle = title.trim().takeIf {
             it.isNotBlank() && it != "未命名会话" && it != "未命名会话".loc && it != "会话详情" && it != "会话详情".loc
@@ -1024,6 +1057,7 @@ class LiveActivityNotificationManager(
         lastPublishedAtMs.remove(targetCascadeId)
         consecutivePollFailures.remove(targetCascadeId)
         val cachedTitle = cascadeTitles.remove(targetCascadeId).orEmpty()
+        val recordedGatewayId = cascadeGatewayIds.remove(targetCascadeId) ?: resolveCurrentGatewayId()
         val resolvedTitle = title?.trim()?.takeIf {
             it.isNotBlank() && it != "未命名会话" && it != "未命名会话".loc && it != "会话详情" && it != "会话详情".loc
         }
@@ -1089,24 +1123,27 @@ class LiveActivityNotificationManager(
                 .setSmallIcon(R.drawable.ic_stat_antigravity)
                 .build()
 
-            val builder = NotificationCompat.Builder(context, liveChannelId)
-                .setContentTitle(if (hideAllSummary) "Multigravity" else contentTitle)
-                .setContentText(if (hideAllSummary) "任务已结束".loc else redactNotificationSecrets(summary))
-                .setSubText("Antigravity Agent")
-                .setSmallIcon(R.drawable.ic_stat_antigravity)
-                .setColor(accentColor)
-                .setContentIntent(pendingIntent)
-                .setOngoing(false)
-                .setAutoCancel(true)
-                .setVisibility(endVisibility)
-                .apply {
-                    if (endVisibility == NotificationCompat.VISIBILITY_PRIVATE) {
-                        setPublicVersion(publicEnded)
+            val builder = applyEndedSummaryTimeout(
+                NotificationCompat.Builder(context, liveChannelId)
+                    .setContentTitle(if (hideAllSummary) "Multigravity" else contentTitle)
+                    .setContentText(if (hideAllSummary) "任务已结束".loc else redactNotificationSecrets(summary))
+                    .setSubText("Antigravity Agent")
+                    .setSmallIcon(R.drawable.ic_stat_antigravity)
+                    .setColor(accentColor)
+                    .setContentIntent(pendingIntent)
+                    .setOngoing(false)
+                    .setAutoCancel(true)
+                    .setVisibility(endVisibility)
+                    .apply {
+                        if (endVisibility == NotificationCompat.VISIBILITY_PRIVATE) {
+                            setPublicVersion(publicEnded)
+                        }
                     }
-                }
-                .setProgress(0, 0, false)
-                .setOnlyAlertOnce(true)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
+                    .setProgress(0, 0, false)
+                    .setOnlyAlertOnce(true)
+                    .setPriority(NotificationCompat.PRIORITY_LOW)
+                    .addExtras(buildLiveMetadataExtras(targetCascadeId, recordedGatewayId, LIVE_STATE_ENDED))
+            )
 
             try {
                 NotificationManagerCompat.from(context).notify(notifId, builder.build())
@@ -1143,7 +1180,7 @@ class LiveActivityNotificationManager(
         }
 
         if (showLiveEndCard) {
-            // Auto-dismiss the live progress bar after 4 seconds (parity with iOS Live Activity dismissal)
+            // Backup in-process dismissal alongside OS-level setTimeoutAfter(ENDED_NOTIFICATION_TIMEOUT_MS).
             dismissRunnables[notifId]?.let { handler.removeCallbacks(it) }
             val run = Runnable {
                 try {
@@ -1152,7 +1189,7 @@ class LiveActivityNotificationManager(
                 dismissRunnables.remove(notifId)
             }
             dismissRunnables[notifId] = run
-            handler.postDelayed(run, 4000L)
+            handler.postDelayed(run, ENDED_NOTIFICATION_TIMEOUT_MS)
         }
     }
 
@@ -1270,19 +1307,186 @@ class LiveActivityNotificationManager(
 
     /**
      * Triggers an immediate asynchronous status check for all active live activities
-     * (e.g., when MainActivity returns to foreground).
+     * and reconciles any orphaned ongoing system notifications that survived process death
+     * (e.g., when MainActivity returns to foreground or cold-starts).
      */
     fun refreshActiveActivitiesNow() {
-        if (activeCascadeIds.isEmpty()) return
+        val orphaned = findOrphanedOngoingSystemActivities()
+        if (activeCascadeIds.isEmpty() && orphaned.isEmpty()) return
         scope.launch {
             try {
-                pollActiveActivitiesOnce(forcePollActiveOpen = true)
+                if (activeCascadeIds.isNotEmpty()) {
+                    pollActiveActivitiesOnce(forcePollActiveOpen = true)
+                }
+                if (orphaned.isNotEmpty()) {
+                    reconcileOrphanedSystemActivities(orphaned)
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
                 Log.w(TAG, "Immediate active activity refresh failed: ${e.message}")
             }
         }
+    }
+
+    private fun findOrphanedOngoingSystemActivities(): List<ActiveLiveNotificationSnapshot> {
+        return try {
+            val trackedIds = activeCascadeIds.map { resolveNotificationId(it) }.toSet()
+            notificationManager.activeNotifications
+                .map { snapshotFromStatusBarNotification(it) }
+                .filter { snap ->
+                    val isLiveChannel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        NotificationChannelManager.isLiveActivityChannelId(snap.channelId)
+                    } else {
+                        true
+                    }
+                    isLiveChannel &&
+                        !trackedIds.contains(snap.id) &&
+                        !snap.extraCascadeId.isNullOrBlank() &&
+                        CacheManager.isValidCascadeId(snap.extraCascadeId) &&
+                        isOngoingLiveSnapshot(snap.flags, snap.extraLiveState)
+                }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private suspend fun reconcileOrphanedSystemActivities(orphaned: List<ActiveLiveNotificationSnapshot>) {
+        val client = resolveApiClient() ?: return
+        val nowMs = System.currentTimeMillis()
+        val store = GatewayProfileStore.sharedOrNull()
+        val activeGatewayId = resolveCurrentGatewayId()
+
+        for (snap in orphaned) {
+            val cid = snap.extraCascadeId?.trim().orEmpty()
+            if (cid.isEmpty() || activeCascadeIds.contains(cid)) continue
+
+            val ageMs = if (snap.postTimeMs > 0L) (nowMs - snap.postTimeMs) else 0L
+            if (ageMs >= MAX_ORPHAN_LIVE_NOTIFICATION_AGE_MS) {
+                try {
+                    notificationManager.cancel(snap.tag, snap.id)
+                } catch (_: Exception) {}
+                continue
+            }
+
+            val gw = snap.extraGatewayId?.trim()?.takeIf { it.isNotEmpty() }
+            val targetCtx = gw?.let { store?.profileMatchingGatewayId(it)?.id }?.let { store?.requestContext(it) }
+            if (shouldSkipOrphanReconcileForUnresolvedGateway(
+                    notifGatewayId = gw,
+                    activeGatewayId = activeGatewayId,
+                    hasResolvedTargetContext = targetCtx != null
+                )
+            ) {
+                continue
+            }
+            val result = if (targetCtx != null) {
+                client.fetchMessages(cid, limit = 5, context = targetCtx)
+            } else {
+                client.fetchMessages(cid, limit = 5)
+            }
+            result.onSuccess { payload ->
+                if (activeCascadeIds.contains(cid)) return@onSuccess
+                val statusRunning = LiveActivityStatusHelper.isStatusRunning(payload.status)
+                val pi = payload.pendingInteraction
+                if (statusRunning || pi != null) {
+                    if (gw == null || activeGatewayId == null || gw == activeGatewayId) {
+                        val msgs = payload.messages.orEmpty()
+                        val lastMsg = msgs.lastOrNull()
+                        val runningTasks = payload.runningTasks.orEmpty()
+                        val latestAction = when {
+                            pi != null -> pi.notificationSummaryText
+                                ?: if (pi.type.equals("ask_question", ignoreCase = true)) "询问用户".loc else "需要审批操作".loc
+                            runningTasks.hasBlockingTasks -> runningTasks.blockingTasks.firstOrNull()?.displayCommand?.ifBlank { "正在执行后台任务...".loc } ?: "正在执行后台任务...".loc
+                            lastMsg?.toolCalls?.isNotEmpty() == true -> "正在执行: ".loc + ToolLocalization.localizedName(lastMsg.toolCalls.lastOrNull()?.name ?: "操作".loc)
+                            else -> "正在执行任务...".loc
+                        }
+                        val resolvedTitle = payload.title?.takeIf {
+                            it.isNotBlank() && it != "未命名会话" && it != "未命名会话".loc && it != "会话详情" && it != "会话详情".loc
+                        }.orEmpty()
+                        val stepCount = maxOf(1, payload.totalSteps, msgs.count { !it.isUser })
+                        startOrUpdateActivity(
+                            title = resolvedTitle,
+                            cascadeId = cid,
+                            status = payload.status.ifBlank { if (pi != null) "WAITING_APPROVAL" else "RUNNING" },
+                            stepCount = stepCount,
+                            latestAction = latestAction,
+                            runningTaskCount = runningTasks.blockingTasks.size,
+                            hasPendingAction = pi != null,
+                            isOptimisticStart = false,
+                            isHighRiskAction = pi?.isHighRiskApproval == true,
+                            pendingStepIndex = pi?.stepIndex,
+                            pendingActionKind = pi?.type
+                        )
+                    }
+                } else {
+                    try {
+                        notificationManager.cancel(snap.tag, snap.id)
+                    } catch (_: Exception) {}
+                    if (gw == null || activeGatewayId == null || gw == activeGatewayId) {
+                        val isError = payload.hasError || LiveActivityStatusHelper.isStatusError(payload.status)
+                        val finalStatus = LiveActivityStatusHelper.resolveFinalStatus(isError, payload.canProceed)
+                        updateCachedConversationStatus(cid, finalStatus)
+                    }
+                }
+            }.onFailure { err ->
+                val msg = err.message.orEmpty()
+                if (msg.contains("404") || msg.contains("not found", ignoreCase = true)) {
+                    try {
+                        notificationManager.cancel(snap.tag, snap.id)
+                    } catch (_: Exception) {}
+                }
+            }
+        }
+    }
+
+    /**
+     * Dismisses an ongoing live-activity notification when a remote terminal or silent live-end
+     * FCM push arrives while this manager is alive in memory.
+     *
+     * Guardrails:
+     * - Never cancels an ongoing notification belonging to a different gatewayId.
+     * - Never yanks an already-ended 4-second summary card.
+     * - Also clears any orphaned ongoing OS notification matching cascadeId that survived an earlier process death.
+     */
+    fun dismissActivityForRemoteEnd(
+        cascadeId: String,
+        gatewayId: String? = null,
+        finalState: String? = null
+    ): Boolean {
+        val cid = cascadeId.trim()
+        if (cid.isEmpty()) return false
+        val canonicalTarget = NotificationAlertDedup.canonicalCascadeId(cid)
+        val normalizedFinal = normalizeRemoteFinalState(finalState)
+        val activeGatewayId = resolveCurrentGatewayId()
+
+        val matchedTrackedCid = synchronized(activeStateLock) {
+            when {
+                activeCascadeIds.contains(cid) -> cid
+                else -> activeCascadeIds.firstOrNull {
+                    NotificationAlertDedup.canonicalCascadeId(it) == canonicalTarget
+                }
+            }
+        }
+
+        if (matchedTrackedCid != null) {
+            val recordedGw = cascadeGatewayIds[matchedTrackedCid]
+            if (isGatewayMismatch(recordedGw, gatewayId)) {
+                return false
+            }
+            cancelActivity(matchedTrackedCid)
+            // Also sweep any matching OS notification posted under an alias/raw ID.
+            cancelOngoingSystemLiveNotifications(context, cid, gatewayId)
+            if (!isGatewayMismatch(activeGatewayId, gatewayId)) {
+                updateCachedConversationStatus(matchedTrackedCid, normalizedFinal)
+            }
+            return true
+        }
+
+        val cancelledOrphan = cancelOngoingSystemLiveNotifications(context, cid, gatewayId)
+        if (cancelledOrphan && !isGatewayMismatch(activeGatewayId, gatewayId)) {
+            updateCachedConversationStatus(cid, normalizedFinal)
+        }
+        return cancelledOrphan
     }
 
     private fun ensureFallbackWatcherRunning() {
@@ -1484,6 +1688,7 @@ class LiveActivityNotificationManager(
                 shouldStopService = activeCascadeIds.isEmpty()
             }
             cascadeTitles.remove(cascadeId)
+            cascadeGatewayIds.remove(cascadeId)
             activityStartedAtMs.remove(cascadeId)
             activityBaselineSteps.remove(cascadeId)
             activePendingStepIndices.remove(cascadeId)
@@ -1539,6 +1744,7 @@ class LiveActivityNotificationManager(
                 } catch (_: Exception) {}
             }
             cascadeTitles.clear()
+            cascadeGatewayIds.clear()
             activityStartedAtMs.clear()
             activityBaselineSteps.clear()
             activePendingStepIndices.clear()
@@ -1576,6 +1782,212 @@ class LiveActivityNotificationManager(
         private val BACKGROUND_WATCHER_BACKOFF_MS = longArrayOf(5_000L, 8_000L, 12_000L, 15_000L, 20_000L, 30_000L)
         const val CHANNEL_ID = NotificationChannelManager.CHANNEL_LIVE_ACTIVITY
         const val NOTIFICATION_ID = 1001
+        const val EXTRA_LIVE_CASCADE_ID = "com.antigravity.mobile.extra.LIVE_CASCADE_ID"
+        const val EXTRA_LIVE_GATEWAY_ID = "com.antigravity.mobile.extra.LIVE_GATEWAY_ID"
+        const val EXTRA_LIVE_STATE = "com.antigravity.mobile.extra.LIVE_STATE"
+        const val LIVE_STATE_ONGOING = "ongoing"
+        const val LIVE_STATE_ENDED = "ended"
+        internal const val ENDED_NOTIFICATION_TIMEOUT_MS = 4_000L
+        internal const val ZOMBIE_ENDED_CARD_GRACE_MS = 10_000L
+        internal const val MAX_ORPHAN_LIVE_NOTIFICATION_AGE_MS = 6L * 60L * 60L * 1000L
+
+        fun resolveNotificationId(cascadeId: String): Int {
+            val hash = cascadeId.hashCode() and 0x7FFFFFFF
+            return if (hash == 0) 1001 else hash
+        }
+
+        internal fun applyEndedSummaryTimeout(builder: NotificationCompat.Builder): NotificationCompat.Builder {
+            return builder.setTimeoutAfter(ENDED_NOTIFICATION_TIMEOUT_MS)
+        }
+
+        internal fun buildLiveMetadataExtras(
+            cascadeId: String,
+            gatewayId: String?,
+            liveState: String
+        ): Bundle {
+            return Bundle().apply {
+                putString(EXTRA_LIVE_CASCADE_ID, cascadeId)
+                putString(EXTRA_LIVE_STATE, liveState)
+                gatewayId?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                    putString(EXTRA_LIVE_GATEWAY_ID, it)
+                }
+            }
+        }
+
+        internal fun isGatewayMismatch(postedGatewayId: String?, incomingGatewayId: String?): Boolean {
+            val posted = postedGatewayId?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+            val incoming = incomingGatewayId?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+            return posted != incoming
+        }
+
+        internal fun shouldSkipOrphanReconcileForUnresolvedGateway(
+            notifGatewayId: String?,
+            activeGatewayId: String?,
+            hasResolvedTargetContext: Boolean
+        ): Boolean {
+            val gw = notifGatewayId?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+            if (hasResolvedTargetContext) return false
+            val active = activeGatewayId?.trim()?.takeIf { it.isNotEmpty() }
+            return active == null || gw != active
+        }
+
+        internal fun isOngoingLiveSnapshot(
+            flags: Int,
+            extraLiveState: String?,
+            sdkInt: Int = Build.VERSION.SDK_INT
+        ): Boolean {
+            if (extraLiveState.equals(LIVE_STATE_ENDED, ignoreCase = true)) {
+                return false
+            }
+            val hasOngoing = (flags and Notification.FLAG_ONGOING_EVENT) != 0
+            val hasPromoted = sdkInt >= LiveUpdateSupport.MIN_LIVE_UPDATE_SDK &&
+                (flags and Notification.FLAG_PROMOTED_ONGOING) != 0
+            return hasOngoing || hasPromoted
+        }
+
+        internal fun shouldCancelLiveNotificationForRemoteEnd(
+            snapshot: ActiveLiveNotificationSnapshot,
+            targetCascadeId: String,
+            incomingGatewayId: String?,
+            sdkInt: Int = Build.VERSION.SDK_INT
+        ): Boolean {
+            val cid = targetCascadeId.trim()
+            if (cid.isEmpty()) return false
+            if (sdkInt >= Build.VERSION_CODES.O && !NotificationChannelManager.isLiveActivityChannelId(snapshot.channelId)) {
+                return false
+            }
+            if (!isOngoingLiveSnapshot(snapshot.flags, snapshot.extraLiveState, sdkInt)) {
+                return false
+            }
+            if (isGatewayMismatch(snapshot.extraGatewayId, incomingGatewayId)) {
+                return false
+            }
+            val canonicalTarget = NotificationAlertDedup.canonicalCascadeId(cid)
+            val extraCid = snapshot.extraCascadeId?.trim()?.takeIf { it.isNotEmpty() }
+            if (extraCid != null) {
+                return extraCid == cid || NotificationAlertDedup.canonicalCascadeId(extraCid) == canonicalTarget
+            }
+            val expectedNotifId = resolveNotificationId(cid)
+            val canonicalNotifId = resolveNotificationId(canonicalTarget)
+            return snapshot.id == expectedNotifId || snapshot.id == canonicalNotifId
+        }
+
+        internal fun selectLiveNotificationsToCancelForRemoteEnd(
+            activeSnapshots: List<ActiveLiveNotificationSnapshot>,
+            targetCascadeId: String,
+            incomingGatewayId: String?,
+            sdkInt: Int = Build.VERSION.SDK_INT
+        ): List<ActiveLiveNotificationSnapshot> {
+            return activeSnapshots.filter { snap ->
+                shouldCancelLiveNotificationForRemoteEnd(
+                    snapshot = snap,
+                    targetCascadeId = targetCascadeId,
+                    incomingGatewayId = incomingGatewayId,
+                    sdkInt = sdkInt
+                )
+            }
+        }
+
+        internal fun shouldSweepOrphanLiveNotification(
+            snapshot: ActiveLiveNotificationSnapshot,
+            allowedNotifIds: Set<Int>,
+            trackedNotifIds: Set<Int>,
+            isPendingDismissCard: Boolean,
+            isForegroundPinned: Boolean,
+            nowMs: Long,
+            sdkInt: Int = Build.VERSION.SDK_INT
+        ): Boolean {
+            if (sdkInt >= Build.VERSION_CODES.O && !NotificationChannelManager.isLiveActivityChannelId(snapshot.channelId)) {
+                return false
+            }
+            if (isPendingDismissCard || isForegroundPinned) {
+                return false
+            }
+            val ongoing = isOngoingLiveSnapshot(snapshot.flags, snapshot.extraLiveState, sdkInt)
+            val ageMs = if (snapshot.postTimeMs > 0L) (nowMs - snapshot.postTimeMs) else 0L
+
+            // 1. Sweep zombie ended/non-ongoing cards left behind after process death past the 4s window.
+            if (!ongoing && ageMs >= ZOMBIE_ENDED_CARD_GRACE_MS) {
+                return true
+            }
+            // 2. Sweep stale orphaned ongoing notifications surviving process death past max age
+            //    (e.g., hours/weeks old) even if stale disk cache still lists the cascade as running.
+            if (!trackedNotifIds.contains(snapshot.id) && ageMs >= MAX_ORPHAN_LIVE_NOTIFICATION_AGE_MS) {
+                return true
+            }
+            return !allowedNotifIds.contains(snapshot.id)
+        }
+
+        private fun snapshotFromStatusBarNotification(
+            sbn: android.service.notification.StatusBarNotification
+        ): ActiveLiveNotificationSnapshot {
+            val notif = sbn.notification
+            val extras = notif?.extras
+            return ActiveLiveNotificationSnapshot(
+                id = sbn.id,
+                tag = sbn.tag,
+                channelId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) notif?.channelId else null,
+                flags = notif?.flags ?: 0,
+                postTimeMs = sbn.postTime,
+                extraCascadeId = extras?.getString(EXTRA_LIVE_CASCADE_ID),
+                extraGatewayId = extras?.getString(EXTRA_LIVE_GATEWAY_ID),
+                extraLiveState = extras?.getString(EXTRA_LIVE_STATE)
+            )
+        }
+
+        private fun normalizeRemoteFinalState(raw: String?): String {
+            return when (raw?.trim()?.uppercase().orEmpty()) {
+                "FAILED", "ERROR" -> "FAILED"
+                "PROCEED" -> "PROCEED"
+                "CANCELLED", "CANCELED" -> "CANCELLED"
+                else -> "COMPLETED"
+            }
+        }
+
+        /**
+         * Deterministically cancels matching ongoing OS live-activity notifications by cascadeId
+         * directly through [NotificationManager] without requiring an in-memory manager instance.
+         */
+        fun cancelOngoingSystemLiveNotifications(
+            context: Context,
+            cascadeId: String,
+            gatewayId: String? = null
+        ): Boolean {
+            val cid = cascadeId.trim()
+            if (cid.isEmpty()) return false
+            val appCtx = context.applicationContext
+            val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            val snapshots = try {
+                nm?.activeNotifications?.map { snapshotFromStatusBarNotification(it) }
+            } catch (_: Exception) {
+                null
+            }
+
+            if (snapshots != null) {
+                val matching = selectLiveNotificationsToCancelForRemoteEnd(
+                    activeSnapshots = snapshots,
+                    targetCascadeId = cid,
+                    incomingGatewayId = gatewayId
+                )
+                var cancelledAny = false
+                for (snap in matching) {
+                    try {
+                        nm?.cancel(snap.tag, snap.id)
+                        cancelledAny = true
+                    } catch (_: Exception) {}
+                }
+                return cancelledAny
+            }
+
+            // Fallback only if OS denied inspecting activeNotifications: deterministically cancel by ID.
+            val notifId = resolveNotificationId(cid)
+            return try {
+                NotificationManagerCompat.from(appCtx).cancel(notifId)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
 
         private val companionLock = Any()
 

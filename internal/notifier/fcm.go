@@ -39,6 +39,8 @@ type FCMNotification struct {
 type FCMPayload struct {
 	To           string            `json:"to"`
 	Priority     string            `json:"priority"` // "high" or "normal"
+	CollapseKey  string            `json:"collapse_key,omitempty"`
+	TimeToLive   int               `json:"time_to_live,omitempty"`
 	Notification *FCMNotification  `json:"notification,omitempty"`
 	Data         map[string]string `json:"data,omitempty"`
 }
@@ -66,26 +68,36 @@ type FCMRelayResponse struct {
 	Error        string `json:"error,omitempty"`
 }
 
+const fcmTerminalLiveEndDedupWindow = 5 * time.Second
+
+type fcmTerminalFlight struct {
+	done        chan struct{}
+	delivered   bool
+	deliveredAt time.Time
+}
+
 // FCMClient handles sending push notifications to Android devices running Multigravity.
 // By default it dispatches Data-only payloads through the unified stateless push relay
 // (POST <FCMRelayURL>/v1/push/fcm) with automatic failover to FCMRelayFallbackURL; when
 // an explicit legacy FCMEndpoint / FCMServerKey is configured, it preserves legacy direct mode.
 type FCMClient struct {
-	mu           sync.RWMutex
-	relayMode    bool
-	relayURL     string
-	relayAuthTok string
-	failover     *relayFailover
-	endpoint     string
-	serverKey    string
-	deviceToken  string
-	deviceLang   string
-	iconURL      string
-	redact       bool
-	store        *PushDeviceStore
-	client       *http.Client
-	nowFunc      func() time.Time
-	sem          chan struct{}
+	mu              sync.RWMutex
+	relayMode       bool
+	relayURL        string
+	relayAuthTok    string
+	failover        *relayFailover
+	endpoint        string
+	serverKey       string
+	deviceToken     string
+	deviceLang      string
+	iconURL         string
+	redact          bool
+	store           *PushDeviceStore
+	client          *http.Client
+	nowFunc         func() time.Time
+	sem             chan struct{}
+	terminalMu      sync.Mutex
+	terminalFlights map[string]*fcmTerminalFlight
 }
 
 // SetFallbackRelayURL overrides the standby push relay URL used on primary outage (502/503/504/52x).
@@ -272,6 +284,27 @@ func (f *FCMClient) ServerKey() string {
 	return f.serverKey
 }
 
+// HasLiveTargets reports whether this FCMClient has at least one Android device eligible
+// for silent Live Updates end-state synchronization pushes.
+func (f *FCMClient) HasLiveTargets() bool {
+	if f == nil {
+		return false
+	}
+	f.mu.RLock()
+	store := f.store
+	legacyToken := f.deviceToken
+	f.mu.RUnlock()
+	if store != nil {
+		if store.HasFCMLiveTargets() {
+			return true
+		}
+		if store.HasAnyFCMDevice() {
+			return false
+		}
+	}
+	return legacyToken != ""
+}
+
 // Endpoint returns the target FCM HTTP endpoint.
 func (f *FCMClient) Endpoint() string {
 	f.mu.RLock()
@@ -297,10 +330,15 @@ func (f *FCMClient) Send(ctx context.Context, payload PushPayload) error {
 		}
 	}
 
+	isLiveEnd := payload.Silent && strings.EqualFold(strings.TrimSpace(payload.Action), ActionEndLiveActivity)
 	var targets []FCMAlertTarget
 	hasStoredFCM := false
 	if store != nil {
-		targets = store.ListFCMTargets()
+		if isLiveEnd {
+			targets = store.ListFCMLiveTargets()
+		} else {
+			targets = store.ListFCMTargets()
+		}
 		hasStoredFCM = store.HasAnyFCMDevice()
 	}
 	if len(targets) == 0 && !hasStoredFCM && legacyToken != "" {
@@ -338,11 +376,41 @@ func (f *FCMClient) Send(ctx context.Context, payload PushPayload) error {
 		}
 	}
 
-	dispatchOne := func(t FCMAlertTarget) error {
-		if relayMode {
-			return f.sendOneRelay(ctx, store, t, payload)
+	if isLiveEnd {
+		filtered := make([]FCMAlertTarget, 0, len(targets))
+		for _, t := range targets {
+			if key, ok := fcmTerminalSyncKey(payload, t.Token); ok && f.wasTerminalFCMDelivered(ctx, key) {
+				continue
+			}
+			filtered = append(filtered, t)
 		}
-		return f.sendOne(ctx, endpoint, serverKey, iconURL, store, t, payload)
+		targets = filtered
+		if len(targets) == 0 {
+			return nil
+		}
+	}
+
+	dispatchOne := func(t FCMAlertTarget) error {
+		var (
+			termKey string
+			flight  *fcmTerminalFlight
+		)
+		if !payload.Silent {
+			if k, ok := fcmTerminalSyncKey(payload, t.Token); ok {
+				termKey = k
+				flight = f.beginTerminalFCMFlight(termKey)
+			}
+		}
+		var err error
+		if relayMode {
+			err = f.sendOneRelay(ctx, store, t, payload)
+		} else {
+			err = f.sendOne(ctx, endpoint, serverKey, iconURL, store, t, payload)
+		}
+		if flight != nil {
+			f.finishTerminalFCMFlight(termKey, flight, err == nil)
+		}
+		return err
 	}
 
 	if len(targets) == 1 {
@@ -464,11 +532,20 @@ func (f *FCMClient) sendOneRelay(
 		if gwID != "" {
 			data["gatewayId"] = gwID
 		}
+		if strings.EqualFold(action, ActionEndLiveActivity) && payload.Meta != nil {
+			if st := strings.TrimSpace(payload.Meta.ActionLabel); st != "" {
+				data["state"] = st
+			}
+		}
 		collapseKey := ""
 		if cascadeID != "" {
-			collapseKey = "dismiss-" + cascadeID
-			if len(collapseKey) > 64 {
-				collapseKey = collapseKey[:64]
+			if strings.EqualFold(action, ActionEndLiveActivity) {
+				collapseKey = sanitizeFCMCollapseKey("liveend-", cascadeID)
+			} else {
+				collapseKey = "dismiss-" + cascadeID
+				if len(collapseKey) > 64 {
+					collapseKey = collapseKey[:64]
+				}
 			}
 		}
 		relayReq = FCMRelayRequest{
@@ -781,10 +858,29 @@ func (f *FCMClient) sendOne(
 		if gwID != "" {
 			data["gatewayId"] = gwID
 		}
+		collapseKey := ""
+		ttlSec := 0
+		if strings.EqualFold(action, ActionEndLiveActivity) {
+			if payload.Meta != nil {
+				if st := strings.TrimSpace(payload.Meta.ActionLabel); st != "" {
+					data["state"] = st
+				}
+			}
+			cid := strings.TrimSpace(payload.CascadeID)
+			if cid == "" {
+				cid = extractCascadeIDFromURL(payload.URL)
+			}
+			if cid != "" {
+				collapseKey = sanitizeFCMCollapseKey("liveend-", cid)
+			}
+			ttlSec = 300
+		}
 		fcmMsg = FCMPayload{
-			To:       deviceToken,
-			Priority: "high",
-			Data:     data,
+			To:          deviceToken,
+			Priority:    "high",
+			CollapseKey: collapseKey,
+			TimeToLive:  ttlSec,
+			Data:        data,
 		}
 		logLabel = "silent:" + action
 	} else {
@@ -1092,4 +1188,153 @@ func resolveFCMSoundAndChannel(target FCMAlertTarget, payload PushPayload) resol
 		notifSound: notifSound,
 		channelID:  channelID,
 	}
+}
+
+func (f *FCMClient) nowTime() time.Time {
+	if f != nil && f.nowFunc != nil {
+		return f.nowFunc()
+	}
+	return time.Now()
+}
+
+func terminalStateForLoudFCMCategory(category string) (string, bool) {
+	lower := strings.ToLower(strings.TrimSpace(category))
+	if lower == "" {
+		return "", false
+	}
+	if lower == "antigravity_auto_compact" ||
+		lower == "quota_alert" ||
+		lower == "cockpit_alert" ||
+		strings.Contains(lower, "stall") ||
+		strings.Contains(lower, "cache_miss") {
+		return "", false
+	}
+	if strings.Contains(lower, "error") || strings.Contains(lower, "fail") {
+		return "FAILED", true
+	}
+	if strings.Contains(lower, "complete") || strings.Contains(lower, "done") || strings.Contains(lower, "finish") {
+		return "COMPLETED", true
+	}
+	return "", false
+}
+
+func fcmTerminalSyncKey(payload PushPayload, token string) (string, bool) {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		return "", false
+	}
+	cid := strings.TrimSpace(payload.CascadeID)
+	if cid == "" {
+		cid = extractCascadeIDFromURL(payload.URL)
+	}
+	if cid == "" {
+		return "", false
+	}
+
+	var normState string
+	if payload.Silent {
+		if !strings.EqualFold(strings.TrimSpace(payload.Action), ActionEndLiveActivity) {
+			return "", false
+		}
+		rawState := ""
+		if payload.Meta != nil {
+			rawState = payload.Meta.ActionLabel
+		}
+		normState = normalizeLiveEndState(rawState)
+	} else {
+		var ok bool
+		normState, ok = terminalStateForLoudFCMCategory(payload.Category)
+		if !ok {
+			return "", false
+		}
+	}
+
+	totalSteps := 0
+	if payload.Meta != nil && payload.Meta.TotalSteps > 0 {
+		totalSteps = payload.Meta.TotalSteps
+	}
+	return fmt.Sprintf("%s\x00%s\x00%d\x00%s", cid, normState, totalSteps, HashPushTarget("fcm", token)), true
+}
+
+func (f *FCMClient) beginTerminalFCMFlight(key string) *fcmTerminalFlight {
+	fl := &fcmTerminalFlight{done: make(chan struct{})}
+	now := f.nowTime()
+	f.terminalMu.Lock()
+	if f.terminalFlights == nil {
+		f.terminalFlights = make(map[string]*fcmTerminalFlight)
+	} else if len(f.terminalFlights) >= 256 {
+		for k, existing := range f.terminalFlights {
+			if existing != nil && !existing.deliveredAt.IsZero() && now.Sub(existing.deliveredAt) > fcmTerminalLiveEndDedupWindow {
+				delete(f.terminalFlights, k)
+			}
+		}
+	}
+	f.terminalFlights[key] = fl
+	f.terminalMu.Unlock()
+	return fl
+}
+
+func (f *FCMClient) finishTerminalFCMFlight(key string, fl *fcmTerminalFlight, delivered bool) {
+	if fl == nil {
+		return
+	}
+	now := f.nowTime()
+	f.terminalMu.Lock()
+	fl.delivered = delivered
+	fl.deliveredAt = now
+	if !delivered && f.terminalFlights[key] == fl {
+		delete(f.terminalFlights, key)
+	}
+	close(fl.done)
+	f.terminalMu.Unlock()
+}
+
+func (f *FCMClient) wasTerminalFCMDelivered(ctx context.Context, key string) bool {
+	f.terminalMu.Lock()
+	fl := f.terminalFlights[key]
+	f.terminalMu.Unlock()
+	if fl == nil {
+		return false
+	}
+	if ctx == nil {
+		<-fl.done
+	} else {
+		select {
+		case <-fl.done:
+		case <-ctx.Done():
+			return false
+		}
+	}
+	now := f.nowTime()
+	f.terminalMu.Lock()
+	defer f.terminalMu.Unlock()
+	if !fl.delivered || fl.deliveredAt.IsZero() {
+		return false
+	}
+	if now.Sub(fl.deliveredAt) <= fcmTerminalLiveEndDedupWindow {
+		return true
+	}
+	if f.terminalFlights[key] == fl {
+		delete(f.terminalFlights, key)
+	}
+	return false
+}
+
+func sanitizeFCMCollapseKey(prefix, rawID string) string {
+	var b strings.Builder
+	b.Grow(len(prefix) + len(rawID))
+	b.WriteString(prefix)
+	for i := 0; i < len(rawID); i++ {
+		c := rawID[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '_' || c == '.' || c == ':' || c == '-' {
+			b.WriteByte(c)
+		} else {
+			b.WriteByte('-')
+		}
+		if b.Len() >= 64 {
+			break
+		}
+	}
+	return b.String()
 }

@@ -566,7 +566,9 @@ func buildRouterWithOptions(
 			if tokenType != "preferences" {
 				cfg.FCMDeviceToken = pushToken
 				cfg.FCMEnabled = true
-				cfg.Enabled = true
+				if req.NotificationsEnabled == nil || *req.NotificationsEnabled {
+					cfg.Enabled = true
+				}
 			}
 			newNotif := notifier.NewNotifier(cfg)
 			gwID, gwName := p.GatewayIdentity()
@@ -593,6 +595,12 @@ func buildRouterWithOptions(
 		); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
+		}
+		if req.LiveActivitiesEnabled != nil {
+			if err := sink.UpdateFCMLiveActivitiesPreference(deviceID, req.LiveActivitiesEnabled); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
 		}
 
 		respPlatform := strings.TrimSpace(req.Platform)

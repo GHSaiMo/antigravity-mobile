@@ -34,9 +34,10 @@ type PushDeviceRecord struct {
 	ActivityTokens        map[string]string `json:"activity_tokens,omitempty"` // cascadeID -> update token
 	ActivityUpdatedAt     map[string]int64  `json:"activity_updated_at,omitempty"`
 	ActivityStartedAt     map[string]int64  `json:"activity_started_at,omitempty"` // cascadeID -> push-to-start unix ts for active working run
-	NotificationsEnabled  bool              `json:"notifications_enabled"`
-	LiveActivitiesEnabled bool              `json:"live_activities_enabled"`
-	SoundComplete         string            `json:"sound_complete,omitempty"`
+	NotificationsEnabled      bool              `json:"notifications_enabled"`
+	LiveActivitiesEnabled     bool              `json:"live_activities_enabled"`
+	FCMSilentLiveEndSupported bool              `json:"fcm_silent_live_end_supported,omitempty"`
+	SoundComplete             string            `json:"sound_complete,omitempty"`
 	SoundAction           string            `json:"sound_action,omitempty"`
 	SoundError            string            `json:"sound_error,omitempty"`
 	Lang                  string            `json:"lang,omitempty"`
@@ -604,12 +605,71 @@ func (s *PushDeviceStore) ListFCMTargets() []FCMAlertTarget {
 	return out
 }
 
+// UpdateFCMLiveActivitiesPreference records an Android device's Live Updates opt-in toggle
+// and marks the client as supporting silent end_live_activity FCM payloads (Android v1.4.0+).
+// Older Android clients (<= v1.3.9) never send live_activities_enabled and do not recognize
+// silent end_live_activity actions, so keeping FCMSilentLiveEndSupported=false prevents them
+// from displaying blank fallback notification banners.
+func (s *PushDeviceStore) UpdateFCMLiveActivitiesPreference(deviceID string, liveEnabled *bool) error {
+	deviceID = strings.TrimSpace(deviceID)
+	if deviceID == "" || liveEnabled == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, ok := s.devices[deviceID]
+	if !ok {
+		return nil
+	}
+	rec.LiveActivitiesEnabled = *liveEnabled
+	rec.FCMSilentLiveEndSupported = true
+	rec.UpdatedAt = time.Now()
+	return s.saveLocked()
+}
+
+// ListFCMLiveTargets returns all Android devices with an active FCM token, Live Updates enabled,
+// and explicit silent live-end capability (Android v1.4.0+), independent of the loud push toggle.
+func (s *PushDeviceStore) ListFCMLiveTargets() []FCMAlertTarget {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []FCMAlertTarget
+	for _, rec := range s.devices {
+		if rec.LiveActivitiesEnabled && rec.FCMSilentLiveEndSupported && rec.FCMDeviceToken != "" {
+			out = append(out, FCMAlertTarget{
+				DeviceID:         rec.DeviceID,
+				Token:            rec.FCMDeviceToken,
+				SoundComplete:    rec.SoundComplete,
+				SoundAction:      rec.SoundAction,
+				SoundError:       rec.SoundError,
+				Lang:             i18n.NormalizeLang(rec.Lang),
+				RawLocale:        rec.RawLocale,
+				ShowGatewayLabel: rec.ShowGatewayLabel,
+				GatewayLabel:     rec.GatewayLabel,
+			})
+		}
+	}
+	return out
+}
+
 // HasFCMTargets reports whether at least one Android device is subscribed to FCM notifications.
 func (s *PushDeviceStore) HasFCMTargets() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for _, rec := range s.devices {
 		if rec.NotificationsEnabled && rec.FCMDeviceToken != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// HasFCMLiveTargets reports whether at least one Android device has an FCM token with Live Updates
+// enabled and supports silent live-end payloads.
+func (s *PushDeviceStore) HasFCMLiveTargets() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, rec := range s.devices {
+		if rec.LiveActivitiesEnabled && rec.FCMSilentLiveEndSupported && rec.FCMDeviceToken != "" {
 			return true
 		}
 	}

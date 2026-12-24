@@ -331,6 +331,9 @@ internal fun ConversationListViewModel.handleConditionalConversationsSuccess(
             _usesServerArchivedPagination.value = true
             _archivedCount.value = it
         }
+        if (rawConversations.isNotEmpty()) {
+            liveActivityManager?.syncWithConversations(rawConversations)
+        }
         clearSyncWarningState()
         return
     }

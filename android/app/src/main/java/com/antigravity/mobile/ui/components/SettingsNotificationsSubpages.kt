@@ -377,6 +377,9 @@ internal fun LiveActivitiesSubpageContent(
                                     .sharedInstanceOrNull()
                                     ?.cancelActivity()
                             }
+                            com.antigravity.mobile.MultigravityApplication.appScope.launch {
+                                ApiClient.defaultInstance?.syncPushPreferencesToAllGateways(prefs)
+                            }
                         },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,

@@ -19,6 +19,16 @@ const (
 	cacheMissAlertMinStreak       = 3
 	cacheMissAlertMinTokens int64 = 120000
 	cacheMissAlertCooldown        = 1 * time.Hour
+
+	// ActionDismissApproval is the silent push action instructing mobile clients to dismiss approval banners.
+	ActionDismissApproval = "dismiss_approval"
+	// ActionEndLiveActivity is the silent FCM action instructing Android clients to clear/end stuck
+	// Live Updates / Fluid Cloud notifications when a task reaches a terminal state while backgrounded or killed.
+	ActionEndLiveActivity = "end_live_activity"
+	// CategoryLiveActivityEnd is the category accompanying silent Android live-end pushes.
+	CategoryLiveActivityEnd = "live_activity_end"
+
+	liveEndFCMCooldown = 30 * time.Second
 )
 
 // PushMeta carries structured, provider-agnostic context for rich external push cards
@@ -631,7 +641,7 @@ func (n *Notifier) AttachPushStore(store *PushDeviceStore) {
 			break
 		}
 	}
-	if fcmClient == nil && !n.cfg.FCMDisabled && (n.cfg.FCMEnabled || store.HasFCMTargets()) {
+	if fcmClient == nil && !n.cfg.FCMDisabled && (n.cfg.FCMEnabled || store.HasFCMTargets() || store.HasFCMLiveTargets()) {
 		fcmCfg := n.cfg
 		fcmCfg.FCMEnabled = true
 		fcmClient = NewFCMClient(fcmCfg)
@@ -719,8 +729,23 @@ func (n *Notifier) UpsertFCMDeviceWithSounds(
 		}
 	}
 
-	var fcmClient *FCMClient
 	hasTargets := store.HasFCMTargets()
+	hasLiveTargets := store.HasFCMLiveTargets()
+	fcmClient := n.ensureFCMClientAttached(store, cleanToken != "" || hasTargets || hasLiveTargets, hasTargets)
+
+	if fcmClient != nil && cleanToken != "" {
+		// Keep legacy single-token field updated as well for fallback diagnostics.
+		fcmClient.SetDeviceToken(cleanToken)
+		fcmClient.SetDeviceLang(lang)
+	}
+	return nil
+}
+
+func (n *Notifier) ensureFCMClientAttached(store *PushDeviceStore, shouldAttach, enableLoudNotifier bool) *FCMClient {
+	if n == nil {
+		return nil
+	}
+	var fcmClient *FCMClient
 	n.mu.Lock()
 	for _, s := range n.senders {
 		if fc, ok := s.(*FCMClient); ok {
@@ -728,24 +753,41 @@ func (n *Notifier) UpsertFCMDeviceWithSounds(
 			break
 		}
 	}
-	if fcmClient == nil && !n.cfg.FCMDisabled && (cleanToken != "" || hasTargets) {
+	if fcmClient == nil && !n.cfg.FCMDisabled && shouldAttach {
 		fcmCfg := n.cfg
 		fcmCfg.FCMEnabled = true
-		n.cfg.Enabled = true
+		if enableLoudNotifier {
+			n.cfg.Enabled = true
+		}
 		fcmClient = NewFCMClient(fcmCfg)
 		n.senders = append(n.senders, fcmClient)
-	} else if fcmClient != nil && !n.cfg.FCMDisabled && (cleanToken != "" || hasTargets) {
+	} else if fcmClient != nil && !n.cfg.FCMDisabled && enableLoudNotifier {
 		n.cfg.Enabled = true
 	}
 	n.mu.Unlock()
 
-	if fcmClient != nil {
+	if fcmClient != nil && store != nil {
 		fcmClient.SetPushStore(store)
-		if cleanToken != "" {
-			// Keep legacy single-token field updated as well for fallback diagnostics.
-			fcmClient.SetDeviceToken(cleanToken)
-			fcmClient.SetDeviceLang(lang)
-		}
+	}
+	return fcmClient
+}
+
+// UpdateFCMLiveActivitiesPreference updates an Android device's Live Updates opt-in toggle in PushDeviceStore,
+// marks the device as supporting silent live-end FCM payloads, and ensures an FCMClient is attached even when
+// loud push notifications are disabled and the gateway restarted while Live Updates was off.
+func (n *Notifier) UpdateFCMLiveActivitiesPreference(deviceID string, liveEnabled *bool) error {
+	if n == nil || liveEnabled == nil {
+		return nil
+	}
+	store := n.PushStore()
+	if store == nil {
+		return nil
+	}
+	if err := store.UpdateFCMLiveActivitiesPreference(deviceID, liveEnabled); err != nil {
+		return err
+	}
+	if store.HasFCMLiveTargets() {
+		n.ensureFCMClientAttached(store, true, store.HasFCMTargets())
 	}
 	return nil
 }
@@ -909,10 +951,14 @@ func (n *Notifier) EmitLiveUpdate(details *proxy.TrajectoryDetails) {
 	}
 }
 
-// EmitLiveEnd notifies the local Live Activity dispatcher and any upstream Hub relay hook
-// that a session has ended.
+// EmitLiveEnd notifies the local Live Activity dispatcher, paired Android FCM devices,
+// and any upstream Hub relay hook that a session has ended.
 func (n *Notifier) EmitLiveEnd(ctx context.Context, cascadeID, title, state string, totalSteps int) {
 	if n == nil {
+		return
+	}
+	cascadeID = strings.TrimSpace(cascadeID)
+	if cascadeID == "" {
 		return
 	}
 	n.mu.RLock()
@@ -922,8 +968,128 @@ func (n *Notifier) EmitLiveEnd(ctx context.Context, cascadeID, title, state stri
 	if la != nil && la.IsActive() {
 		la.EndSession(ctx, cascadeID, title, state, totalSteps)
 	}
+	n.dispatchFCMLiveEnd(ctx, cascadeID, state, totalSteps)
 	if hook != nil {
 		hook(cascadeID, title, state, totalSteps)
+	}
+}
+
+// EmitLiveEndImmediate immediately terminates any active iOS Live Activity (dismissal_date = now),
+// sends a silent FCM live-end signal to paired Android devices, and forwards live-end to any Hub relay.
+func (n *Notifier) EmitLiveEndImmediate(ctx context.Context, cascadeID, title, state string, totalSteps int) {
+	if n == nil {
+		return
+	}
+	cascadeID = strings.TrimSpace(cascadeID)
+	if cascadeID == "" {
+		return
+	}
+	n.mu.RLock()
+	la := n.liveActivity
+	hook := n.hubLiveEnd
+	n.mu.RUnlock()
+	if la != nil && la.HasStateForCascade(cascadeID) {
+		la.EndSessionImmediate(ctx, cascadeID, title, state, totalSteps)
+	}
+	n.dispatchFCMLiveEnd(ctx, cascadeID, state, totalSteps)
+	if hook != nil {
+		hook(cascadeID, title, state, totalSteps)
+	}
+}
+
+func normalizeLiveEndState(state string) string {
+	switch strings.ToUpper(strings.TrimSpace(state)) {
+	case "FAILED", "ERROR":
+		return "FAILED"
+	case "CANCELLED", "CANCELED":
+		return "CANCELLED"
+	default:
+		return "COMPLETED"
+	}
+}
+
+func (n *Notifier) dispatchFCMLiveEnd(ctx context.Context, cascadeID, state string, totalSteps int) {
+	if n == nil {
+		return
+	}
+	cascadeID = strings.TrimSpace(cascadeID)
+	if cascadeID == "" {
+		return
+	}
+
+	n.mu.RLock()
+	if n.cfg.FCMDisabled {
+		n.mu.RUnlock()
+		return
+	}
+	gwID := n.gatewayID
+	var fcmClients []*FCMClient
+	for _, s := range n.senders {
+		if fc, ok := s.(*FCMClient); ok {
+			fcmClients = append(fcmClients, fc)
+		}
+	}
+	n.mu.RUnlock()
+
+	if len(fcmClients) == 0 {
+		return
+	}
+	hasEligible := false
+	for _, fc := range fcmClients {
+		if fc.HasLiveTargets() {
+			hasEligible = true
+			break
+		}
+	}
+	if !hasEligible {
+		return
+	}
+
+	normState := normalizeLiveEndState(state)
+	dedupKey := fmt.Sprintf("liveend:%s:%s:%d", cascadeID, normState, totalSteps)
+	if !n.dedup.TryNotify(dedupKey, liveEndFCMCooldown) {
+		return
+	}
+
+	targetURL := fmt.Sprintf("antigravity://cascade/%s", cascadeID)
+	if gwID != "" {
+		targetURL = appendGatewayQueryParam(targetURL, gwID)
+	}
+	payload := PushPayload{
+		URL:       targetURL,
+		Category:  CategoryLiveActivityEnd,
+		CascadeID: cascadeID,
+		GatewayID: gwID,
+		Silent:    true,
+		Action:    ActionEndLiveActivity,
+		Meta: &PushMeta{
+			EventType:   CategoryLiveActivityEnd,
+			ActionLabel: normState,
+			TotalSteps:  totalSteps,
+		},
+	}
+
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	allFailed := true
+	var firstErr error
+	for _, fc := range fcmClients {
+		if !fc.HasLiveTargets() {
+			continue
+		}
+		if err := fc.Send(ctx, payload); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+		} else {
+			allFailed = false
+		}
+	}
+	if allFailed && firstErr != nil {
+		n.dedup.Remove(dedupKey)
+		slog.Warn("[Notifier] Silent FCM live-end dispatch failed",
+			"cascade_id", shortID(cascadeID), "state", normState, "err", firstErr)
 	}
 }
 
@@ -1047,6 +1213,62 @@ func (n *Notifier) HasLiveActivityTargets() bool {
 	hasHook := n.hubLiveUpdate != nil
 	n.mu.RUnlock()
 	return (la != nil && la.IsActive()) || hasHook
+}
+
+// HasFCMLiveEndTargets reports whether at least one Android FCM client/device can receive
+// silent Live Updates end-state synchronization pushes.
+func (n *Notifier) HasFCMLiveEndTargets() bool {
+	if n == nil {
+		return false
+	}
+	n.mu.RLock()
+	if n.cfg.FCMDisabled {
+		n.mu.RUnlock()
+		return false
+	}
+	store := n.pushStore
+	if store == nil && n.apns != nil {
+		store = n.apns.Store()
+	}
+	var fcmClients []*FCMClient
+	for _, s := range n.senders {
+		if fc, ok := s.(*FCMClient); ok {
+			fcmClients = append(fcmClients, fc)
+		}
+	}
+	n.mu.RUnlock()
+	if len(fcmClients) == 0 {
+		return false
+	}
+	if store != nil {
+		if store.HasFCMLiveTargets() {
+			return true
+		}
+		if store.HasAnyFCMDevice() {
+			return false
+		}
+	}
+	for _, fc := range fcmClients {
+		if fc.HasLiveTargets() {
+			return true
+		}
+	}
+	return false
+}
+
+// HasLiveEndTargets reports whether any Live Activity / Live Updates target (iOS APNs Live Activity,
+// Android FCM Live Updates sync, or upstream Hub relay) should receive terminal live-end signals.
+func (n *Notifier) HasLiveEndTargets() bool {
+	if n == nil {
+		return false
+	}
+	if n.HasLiveActivityTargets() {
+		return true
+	}
+	n.mu.RLock()
+	hasEndHook := n.hubLiveEnd != nil
+	n.mu.RUnlock()
+	return hasEndHook || n.HasFCMLiveEndTargets()
 }
 
 // CanActivateDynamically reports whether this Notifier can receive device push registrations
@@ -2712,12 +2934,10 @@ func (n *Notifier) OnCascadeAlertCleared(cascadeID, dismissKey, finalStatus stri
 		return
 	}
 	_ = n.NotifyDismissApproval(cascadeID, dismissKey)
-	if la := n.LiveActivity(); la != nil && la.HasStateForCascade(cascadeID) {
-		if strings.TrimSpace(finalStatus) == "" {
-			finalStatus = "COMPLETED"
-		}
-		la.EndSessionImmediate(context.Background(), cascadeID, "", finalStatus, 0)
+	if strings.TrimSpace(finalStatus) == "" {
+		finalStatus = "COMPLETED"
 	}
+	n.EmitLiveEndImmediate(context.Background(), cascadeID, "", finalStatus, 0)
 }
 
 func truncateString(s string, maxLen int) string {

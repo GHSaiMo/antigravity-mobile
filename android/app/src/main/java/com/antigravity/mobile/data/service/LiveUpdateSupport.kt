@@ -240,7 +240,8 @@ object LiveUpdateSupport {
         pendingStepIndex: Int?,
         pendingActionKind: String? = null,
         showStopButton: Boolean = true,
-        showApprovalButtons: Boolean = true
+        showApprovalButtons: Boolean = true,
+        gatewayId: String? = null
     ): Notification {
         val shortChipText = formatShortCriticalText(
             hasPendingAction = hasPendingAction,
@@ -269,6 +270,14 @@ object LiveUpdateSupport {
 
         val promotionExtras = Bundle().apply {
             putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true)
+            putString(LiveActivityNotificationManager.EXTRA_LIVE_CASCADE_ID, cascadeId)
+            putString(
+                LiveActivityNotificationManager.EXTRA_LIVE_STATE,
+                LiveActivityNotificationManager.LIVE_STATE_ONGOING
+            )
+            gatewayId?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                putString(LiveActivityNotificationManager.EXTRA_LIVE_GATEWAY_ID, it)
+            }
         }
 
         val builder = Notification.Builder(context, channelId)

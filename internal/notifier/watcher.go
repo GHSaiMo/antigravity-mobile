@@ -405,7 +405,7 @@ func (w *Watcher) Start(ctx context.Context) {
 	if alreadyRunning {
 		return
 	}
-	if !w.notifier.IsEnabled() && !w.notifier.HasLiveActivityTargets() && !w.notifier.CanActivateDynamically() && !w.hasPersistentCacheAudit() && !hasActivityHook {
+	if !w.notifier.IsEnabled() && !w.notifier.HasLiveEndTargets() && !w.notifier.CanActivateDynamically() && !w.hasPersistentCacheAudit() && !hasActivityHook {
 		return
 	}
 	w.mu.Lock()
@@ -798,6 +798,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 	activitySeen := false
 	hasAlert := w.notifier.IsEnabled()
 	hasLive := w.notifier.HasLiveActivityTargets()
+	hasLiveEnd := w.notifier.HasLiveEndTargets()
 	hasCacheAudit := w.notifier.IsCacheMissMonitoringActive() && (hasAlert || hasLive || w.hasPersistentCacheAudit())
 
 	var jobs []watcherDetailJob
@@ -818,9 +819,11 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 
 		if isArchivedSession(id, s) {
 			var prevPendingKey string
+			var wasActive bool
 			w.mu.Lock()
 			if prev, exists := w.knownSessions[id]; exists {
 				prevPendingKey = prev.pendingApprovalKey
+				wasActive = (prev.lastStatus == "CASCADE_RUN_STATUS_RUNNING" && !prev.baselineStaleRunning) || prev.waitingForBackground || prev.pendingApprovalKey != ""
 				delete(w.knownSessions, id)
 			}
 			w.mu.Unlock()
@@ -831,7 +834,12 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 					_ = w.notifier.NotifyDismissApproval(cid, dismissKey)
 				})
 			}
-			if hasLive {
+			if wasActive && hasLiveEnd {
+				cid, dTitle, st := id, title, steps
+				_ = w.dispatchAlert(func() {
+					w.notifier.EmitLiveEndImmediate(context.Background(), cid, dTitle, "COMPLETED", st)
+				})
+			} else if hasLive {
 				if la := w.notifier.LiveActivity(); la != nil && la.HasStateForCascade(id) {
 					cid, dTitle, st := id, title, steps
 					_ = w.dispatchAlert(func() {
@@ -918,7 +926,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 
 		hasVoice := proxy.IsVoiceCallActive(id)
 		hasAutoCompactInFlight, _, _ := w.proxy.AutoCompactInFlightInfo(id, now)
-		needsDetail := (hasAlert || hasLive || hasCacheAudit || hasVoice || hasAutoCompactInFlight) &&
+		needsDetail := (hasAlert || hasLive || hasLiveEnd || hasCacheAudit || hasVoice || hasAutoCompactInFlight) &&
 			(status == "CASCADE_RUN_STATUS_RUNNING" ||
 				(prevStatus == "CASCADE_RUN_STATUS_RUNNING" && status != "CASCADE_RUN_STATUS_RUNNING") ||
 				wasWaitingBg ||
@@ -1016,6 +1024,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 		title      string
 		steps      int
 		pendingKey string
+		wasActive  bool
 	}
 	var orphanChecks []orphanPendingCheck
 	var evictedKnown []evictedKnownSession
@@ -1028,17 +1037,18 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 			delete(w.knownSessions, id)
 			continue
 		}
+		isActive := (st.lastStatus == "CASCADE_RUN_STATUS_RUNNING" && !st.baselineStaleRunning) || st.waitingForBackground
 		if proxy.IsCascadeDeletedOrEvicted(id) {
 			evictedKnown = append(evictedKnown, evictedKnownSession{
 				id:         id,
 				title:      st.title,
 				steps:      st.lastSteps,
 				pendingKey: st.pendingApprovalKey,
+				wasActive:  isActive || st.pendingApprovalKey != "",
 			})
 			delete(w.knownSessions, id)
 			continue
 		}
-		isActive := (st.lastStatus == "CASCADE_RUN_STATUS_RUNNING" && !st.baselineStaleRunning) || st.waitingForBackground
 		if st.pendingApprovalKey == "" && !isActive {
 			continue
 		}
@@ -1057,7 +1067,12 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 			cid, dismissKey := ev.id, ev.pendingKey
 			_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
 		}
-		if hasLive {
+		if ev.wasActive && hasLiveEnd {
+			cid, dTitle, stSteps := ev.id, ev.title, ev.steps
+			_ = w.dispatchAlert(func() {
+				w.notifier.EmitLiveEndImmediate(context.Background(), cid, dTitle, "CANCELLED", stSteps)
+			})
+		} else if hasLive {
 			if la := w.notifier.LiveActivity(); la != nil && la.HasStateForCascade(ev.id) {
 				cid, dTitle, stSteps := ev.id, ev.title, ev.steps
 				_ = w.dispatchAlert(func() {
@@ -1072,13 +1087,11 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 				cid, dismissKey := oc.id, oc.pendingKey
 				_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
 			}
-			if hasLive {
-				if la := w.notifier.LiveActivity(); la != nil && la.HasStateForCascade(oc.id) {
-					cid, dTitle, stSteps := oc.id, oc.title, oc.steps
-					_ = w.dispatchAlert(func() {
-						la.EndSessionImmediate(context.Background(), cid, dTitle, "CANCELLED", stSteps)
-					})
-				}
+			if hasLiveEnd {
+				cid, dTitle, stSteps := oc.id, oc.title, oc.steps
+				_ = w.dispatchAlert(func() {
+					w.notifier.EmitLiveEndImmediate(context.Background(), cid, dTitle, "CANCELLED", stSteps)
+				})
 			}
 			w.mu.Lock()
 			if st, ok := w.knownSessions[oc.id]; ok && st == oc.prev {
@@ -1118,13 +1131,11 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 					cid, dismissKey := oc.id, oc.pendingKey
 					_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
 				}
-				if hasLive {
-					if la := w.notifier.LiveActivity(); la != nil && la.HasStateForCascade(oc.id) {
-						cid, dTitle, stSteps := oc.id, oc.title, oc.steps
-						_ = w.dispatchAlert(func() {
-							la.EndSessionImmediate(context.Background(), cid, dTitle, "CANCELLED", stSteps)
-						})
-					}
+				if hasLiveEnd {
+					cid, dTitle, stSteps := oc.id, oc.title, oc.steps
+					_ = w.dispatchAlert(func() {
+						w.notifier.EmitLiveEndImmediate(context.Background(), cid, dTitle, "CANCELLED", stSteps)
+					})
 				}
 			} else if retries > 3 && oc.pendingKey != "" && hasAlert {
 				cid, dismissKey := oc.id, oc.pendingKey
@@ -1540,7 +1551,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						dismissKey := job.prevPendingApprovalKey
 						_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
 					}
-						if hasLive && (!suppressStaleTerminal || w.notifier.HasActiveLiveActivityForCascade(cid)) {
+					if (!suppressStaleTerminal && hasLiveEnd) || (hasLive && w.notifier.HasActiveLiveActivityForCascade(cid)) {
 						if !w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "CANCELLED", st) }) {
 							enqueued = false
 						}
@@ -1606,7 +1617,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 									enqueued = false
 								}
 							}
-							if hasLive {
+							if hasLiveEnd {
 								finalState := "COMPLETED"
 								if isFailed {
 									finalState = "FAILED"
@@ -1652,7 +1663,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 					nextWaitingBg = false
 					nextWasWaitingSwarm = false
 					nextSwarmIdleSince = time.Time{}
-						if hasLive && !isChild && (!suppressStaleTerminal || w.notifier.HasActiveLiveActivityForCascade(id)) {
+					if !isChild && ((!suppressStaleTerminal && hasLiveEnd) || (hasLive && w.notifier.HasActiveLiveActivityForCascade(id))) {
 						cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
 						if totalSteps <= 0 {
 							totalSteps = steps
@@ -1746,7 +1757,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						}) {
 							enqueued = false
 						}
-						if hasLive && (!outcome.isCompact || w.notifier.HasActiveLiveActivityForCascade(id)) {
+						if hasLiveEnd && (!outcome.isCompact || w.notifier.HasActiveLiveActivityForCascade(id)) {
 							if !w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "FAILED", totalSteps) }) {
 								enqueued = false
 							}
@@ -1809,7 +1820,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 								}) {
 									enqueued = false
 								}
-								if hasLive && (!outcome.isCompact || w.notifier.HasActiveLiveActivityForCascade(id)) {
+								if hasLiveEnd && (!outcome.isCompact || w.notifier.HasActiveLiveActivityForCascade(id)) {
 									if !w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "FAILED", totalSteps) }) {
 										enqueued = false
 									}
@@ -1828,7 +1839,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 								}) {
 									enqueued = false
 								}
-								if hasLive {
+								if hasLiveEnd {
 									if !w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "COMPLETED", totalSteps) }) {
 										enqueued = false
 									}
@@ -1876,7 +1887,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						}
 						setPending("")
 						clearApprovalRetry()
-						if hasLive && !isChild {
+						if hasLiveEnd && !isChild {
 							cid, dTitle, totalSteps := id, details.Title, details.TotalSteps
 							if totalSteps <= 0 {
 								totalSteps = steps
@@ -1955,7 +1966,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 							}) {
 								enqueued = false
 							}
-							if hasLive && (!outcome.isCompact || w.notifier.HasActiveLiveActivityForCascade(id)) {
+							if hasLiveEnd && (!outcome.isCompact || w.notifier.HasActiveLiveActivityForCascade(id)) {
 								if !w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "FAILED", totalSteps) }) {
 									enqueued = false
 								}
@@ -1995,7 +2006,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 								}) {
 									enqueued = false
 								}
-								if hasLive && (!outcome.isCompact || w.notifier.HasActiveLiveActivityForCascade(id)) {
+								if hasLiveEnd && (!outcome.isCompact || w.notifier.HasActiveLiveActivityForCascade(id)) {
 									if !w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "FAILED", totalSteps) }) {
 										enqueued = false
 									}
@@ -2014,7 +2025,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 								}) {
 									enqueued = false
 								}
-								if hasLive {
+								if hasLiveEnd {
 									if !w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "COMPLETED", totalSteps) }) {
 										enqueued = false
 									}
@@ -2125,10 +2136,12 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						cid, dismissKey := id, job.prevPendingApprovalKey
 						_ = w.dispatchAlert(func() { _ = w.notifier.NotifyDismissApproval(cid, dismissKey) })
 					}
-					if hasLive {
+					if hasLive || hasLiveEnd {
 						if inProg, _ := IsCascadeInProgressWithSignals(details, progressSignals); inProg {
-							w.dispatchLiveUpdate(details)
-						} else if la := w.notifier.LiveActivity(); la != nil && la.HasStateForCascade(id) {
+							if hasLive {
+								w.dispatchLiveUpdate(details)
+							}
+						} else if hasLiveEnd {
 							finalStatus := "COMPLETED"
 							if hasActiveError(details) {
 								finalStatus = "FAILED"
@@ -2136,7 +2149,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 								finalStatus = "CANCELLED"
 							}
 							cid, dTitle, st := id, details.Title, details.TotalSteps
-							_ = w.dispatchAlert(func() { la.EndSession(context.Background(), cid, dTitle, finalStatus, st) })
+							_ = w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, finalStatus, st) })
 						}
 					}
 					setPending("")
@@ -2266,7 +2279,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 								if hasAlert {
 									_ = w.dispatchAlert(func() { _ = w.notifier.NotifyFailed(cid, dTitle, totalSteps) })
 								}
-								if hasLive && (!outcome.isCompact || w.notifier.HasActiveLiveActivityForCascade(id)) {
+								if hasLiveEnd && (!outcome.isCompact || w.notifier.HasActiveLiveActivityForCascade(id)) {
 									_ = w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "FAILED", totalSteps) })
 								}
 							}
@@ -2294,7 +2307,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 									if hasAlert {
 										_ = w.dispatchAlert(func() { _ = w.notifier.NotifyFailed(cid, dTitle, totalSteps) })
 									}
-									if hasLive && (!outcome.isCompact || w.notifier.HasActiveLiveActivityForCascade(id)) {
+									if hasLiveEnd && (!outcome.isCompact || w.notifier.HasActiveLiveActivityForCascade(id)) {
 										_ = w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "FAILED", totalSteps) })
 									}
 								} else {
@@ -2307,7 +2320,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 									if hasAlert {
 										_ = w.dispatchAlert(func() { _ = w.notifier.notifyCompletedWithPreview(cid, dTitle, totalSteps, replyPreview, true) })
 									}
-									if hasLive {
+									if hasLiveEnd {
 										_ = w.dispatchAlert(func() { w.notifier.EmitLiveEnd(context.Background(), cid, dTitle, "COMPLETED", totalSteps) })
 									}
 								}

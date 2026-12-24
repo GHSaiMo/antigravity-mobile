@@ -583,13 +583,13 @@ func (h *Hub) dispatchNodeEvent(node NodeConfig, ev NodeEventPayload) {
 		}
 
 	case "live_activity_end":
-		if h.opts.Notifier != nil && h.opts.Notifier.LiveActivity() != nil && ev.CascadeID != "" {
+		if h.opts.Notifier != nil && ev.CascadeID != "" {
 			title := ev.Title
 			prefix := "[" + nodeName + "] "
 			if nodeName != "" && title != "" && !strings.HasPrefix(title, prefix) {
 				title = prefix + title
 			}
-			go h.opts.Notifier.LiveActivity().EndSession(context.Background(), ev.CascadeID, title, ev.EndState, ev.TotalSteps)
+			go h.opts.Notifier.EmitLiveEnd(context.Background(), ev.CascadeID, title, ev.EndState, ev.TotalSteps)
 		}
 	}
 }
