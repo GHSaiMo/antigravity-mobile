@@ -383,7 +383,7 @@ extension ChatView {
                             }
                             // 仅当真实距底已超过 72pt 时才视为脱离底部并唤醒跳轮/回底按钮，
                             // 避免身处底部时轻微触摸抖动或回弹误弹出回底按钮。
-                            if liveDistanceFromBottom() >= 72 {
+                            if liveDistanceFromBottom() >= ChatScrollBottomPolicy.interruptRevealThreshold {
                                 if scrollHUD.isNearBottom {
                                     scrollHUD.isNearBottom = false
                                 }
@@ -531,12 +531,19 @@ extension ChatView {
         let settledDist = liveDistanceFromBottom()
         let isContentFittingIdle = isScrollContentFitting()
         let isLastRowReadyIdle = scrollHUD.includesTail
-        if settledDist <= 64 && (isContentFittingIdle || isLastRowReadyIdle) {
-            if scrollHUD.entryPhase != .anchoringTarget
-                && (isContentFittingIdle
-                    || (scrollHUD.hasUserManuallyScrolledThisVisit
-                        && scrollHUD.wasScrollingDownward
-                        && settledDist <= 24)) {
+        if ChatScrollBottomPolicy.isAtBottom(
+            distanceFromBottom: settledDist,
+            includesTail: isLastRowReadyIdle,
+            isContentFitting: isContentFittingIdle
+        ) {
+            if ChatScrollBottomPolicy.shouldRestoreFollowingBottom(
+                distanceFromBottom: settledDist,
+                includesTail: isLastRowReadyIdle,
+                isContentFitting: isContentFittingIdle,
+                hasUserManuallyScrolledThisVisit: scrollHUD.hasUserManuallyScrolledThisVisit,
+                wasScrollingDownward: scrollHUD.wasScrollingDownward,
+                isAnchoringTarget: scrollHUD.entryPhase == .anchoringTarget
+            ) {
                 focusMessageId = nil
                 scrollHUD.enterFollowingBottom()
                 ChatScrollBookmarkStore.shared.clear(for: viewModel.cascadeId)
@@ -655,18 +662,19 @@ extension ChatView {
             let anchorMaxY = effectiveVH + latest.quantizedDistanceFromBottom
             let isLastRowReady = scrollHUD.includesTail
             let isContentFitting = isLastRowReady && latest.contentHeight <= effectiveVH
-            let isAtTrueBottom = isContentFitting || (
-                isLastRowReady
-                && latest.quantizedDistanceFromBottom >= -32
-                && latest.quantizedDistanceFromBottom <= 24
+            let isAtTrueBottom = ChatScrollBottomPolicy.isWithinRefollowZone(
+                distanceFromBottom: latest.quantizedDistanceFromBottom,
+                includesTail: isLastRowReady,
+                isContentFitting: isContentFitting
             )
-            // 视觉「已在底部」阈值（<= 64pt，含底端橡皮筋回弹负值）：
-            // 无论是否曾中断自动跟底，只要处于最底部区间就绝不显示回底按钮
-            let isVisuallyAtBottom = isContentFitting || (
-                isLastRowReady
-                && latest.quantizedDistanceFromBottom <= 64
+            // 视觉与逻辑统一的「已在底部」阈值（<= 64pt，含底端橡皮筋回弹负值）：
+            // 与隐藏回底按钮、清理书签及下滑恢复跟底保持单一真源，消除 25~64pt 幽灵书签与僵尸态。
+            let isVisuallyAtBottom = ChatScrollBottomPolicy.isAtBottom(
+                distanceFromBottom: latest.quantizedDistanceFromBottom,
+                includesTail: isLastRowReady,
+                isContentFitting: isContentFitting
             )
-            // 仅当用户主动手动向下滑回真正最底端（<= 24pt）时，才恢复自动跟底；绝不在上滑/停驻时误重置
+            // 仅当用户主动手动向下滑回底部区间（<= 64pt）时，才恢复自动跟底并顺手清书签；绝不在上滑/停驻时误重置
             if isAtTrueBottom
                 && !isContentFitting
                 && scrollHUD.hasUserInteracted
@@ -759,6 +767,11 @@ extension ChatView {
                 // 确保同帧随后到达的 messages.last?.id 与 contentSize KVO 均走无动画原子贴底而非触发动画扫屏。
                 if entryBookmark == nil && (!entryIsUnread || (hasInitiallyAligned && scrollHUD.isAutoFollowing)) {
                     scrollHUD.rearmBottomEntrySettleIfUntouched(maxDuration: 0.45)
+                    if !scrollHUD.hasUserManuallyScrolledThisVisit && scrollHUD.isAutoFollowing {
+                        scrollHUD.bottomPinner?.armImmediateBottomSnapForWindowExpansion(
+                            duration: ChatScrollBottomPolicy.entryBottomSnapWindowDuration
+                        )
+                    }
                 }
                 // 统一收敛回单一进场对齐控制器（无动画原子贴底 + 续期稳定窗，绝不提前结束 settlingBottom 或启动多拍动画抢滚）。
                 DispatchQueue.main.async {
@@ -797,13 +810,13 @@ extension ChatView {
             .onChange(of: isInputFocused) { _, focused in
                 if focused {
                     initialKeyboardLatch = false
-                    if !scrollHUD.isNearBottom && liveDistanceFromBottom() >= 68 && !viewModel.messages.isEmpty {
+                    if !scrollHUD.isNearBottom && liveDistanceFromBottom() >= ChatScrollBottomPolicy.stepperWakeThreshold && !viewModel.messages.isEmpty {
                         wakeStepper()
                     }
                     armKeyboardBottomPinIfNearBottom(proxy: proxy, settleDelay: 0.35)
                 } else {
                     scrollHUD.cancelKeyboardBottomPin()
-                    if !scrollHUD.isNearBottom && liveDistanceFromBottom() >= 68 && !viewModel.messages.isEmpty {
+                    if !scrollHUD.isNearBottom && liveDistanceFromBottom() >= ChatScrollBottomPolicy.stepperWakeThreshold && !viewModel.messages.isEmpty {
                         wakeStepper()
                     }
                 }
@@ -912,7 +925,8 @@ extension ChatView {
 
     func expandInitialMessageWindowIfNeeded(
         deferOneFrameForSplit: Bool = false,
-        attempt: Int = 0
+        attempt: Int = 0,
+        busyRetryCount: Int = 0
     ) {
         guard !hasExpandedInitialMessageWindow, !isPoppingBack else { return }
         initialWindowExpandTask?.cancel()
@@ -936,7 +950,8 @@ extension ChatView {
                     guard !Task.isCancelled else { return }
                     expandInitialMessageWindowIfNeeded(
                         deferOneFrameForSplit: false,
-                        attempt: waitingForBootstrapLayout ? attempt + 1 : attempt
+                        attempt: waitingForBootstrapLayout ? attempt + 1 : attempt,
+                        busyRetryCount: busyRetryCount
                     )
                 }
                 return
@@ -945,7 +960,11 @@ extension ChatView {
             initialWindowExpandTask = Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 32_000_000)
                 guard !Task.isCancelled else { return }
-                expandInitialMessageWindowIfNeeded(deferOneFrameForSplit: false, attempt: attempt)
+                expandInitialMessageWindowIfNeeded(
+                    deferOneFrameForSplit: false,
+                    attempt: attempt,
+                    busyRetryCount: busyRetryCount
+                )
             }
             return
         }
@@ -958,13 +977,32 @@ extension ChatView {
             || sv?.isDragging == true
             || sv?.isDecelerating == true
         if isScrollingNow {
+            if ChatScrollBottomPolicy.shouldRetryWindowExpansion(
+                isScrollingNow: true,
+                busyRetryCount: busyRetryCount
+            ) {
+                let retryDelayNs = UInt64(ChatScrollBottomPolicy.expansionBusyRetryDelay * 1_000_000_000)
+                initialWindowExpandTask = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: retryDelayNs)
+                    guard !Task.isCancelled else { return }
+                    expandInitialMessageWindowIfNeeded(
+                        deferOneFrameForSplit: false,
+                        attempt: attempt,
+                        busyRetryCount: busyRetryCount + 1
+                    )
+                }
+            }
             return
         }
 
         if willExpandRows {
             if scrollHUD.isAutoFollowing {
-                scrollHUD.rearmBottomEntrySettleIfUntouched(maxDuration: 0.45)
-                scrollHUD.bottomPinner?.armImmediateBottomSnapForWindowExpansion()
+                scrollHUD.rearmBottomEntrySettleIfUntouched(
+                    maxDuration: ChatScrollBottomPolicy.expansionSnapWindowDuration
+                )
+                scrollHUD.bottomPinner?.armImmediateBottomSnapForWindowExpansion(
+                    duration: ChatScrollBottomPolicy.expansionSnapWindowDuration
+                )
             } else if scrollHUD.entryPhase != .anchoringTarget {
                 if scrollHUD.readingAnchor == nil,
                    let bookmark = scrollHUD.peekLiveBookmark(for: visibleRenderedMessages) {
@@ -1792,7 +1830,7 @@ extension ChatView {
     }
 
     func handleStepperScrollProgress(anchorMaxY: CGFloat, isNear: Bool) {
-        if isNear || viewModel.messages.isEmpty || liveDistanceFromBottom() < 64 {
+        if isNear || viewModel.messages.isEmpty || liveDistanceFromBottom() <= ChatScrollBottomPolicy.atBottomThreshold {
             hideStepperImmediately()
             scrollHUD.lastAnchorMaxY = anchorMaxY
             return
@@ -1828,8 +1866,8 @@ extension ChatView {
     func wakeStepper() {
         guard !viewModel.messages.isEmpty,
               !scrollHUD.isNearBottom,
-              liveDistanceFromBottom() >= 68 else {
-            if scrollHUD.isNearBottom || liveDistanceFromBottom() < 64 {
+              liveDistanceFromBottom() >= ChatScrollBottomPolicy.stepperWakeThreshold else {
+            if scrollHUD.isNearBottom || liveDistanceFromBottom() <= ChatScrollBottomPolicy.atBottomThreshold {
                 hideStepperImmediately()
             }
             return
@@ -1851,8 +1889,8 @@ extension ChatView {
     func dimStepperOnScrollDown() {
         guard !viewModel.messages.isEmpty,
               !scrollHUD.isNearBottom,
-              liveDistanceFromBottom() >= 68 else {
-            if scrollHUD.isNearBottom || liveDistanceFromBottom() < 64 {
+              liveDistanceFromBottom() >= ChatScrollBottomPolicy.stepperWakeThreshold else {
+            if scrollHUD.isNearBottom || liveDistanceFromBottom() <= ChatScrollBottomPolicy.atBottomThreshold {
                 hideStepperImmediately()
             }
             return

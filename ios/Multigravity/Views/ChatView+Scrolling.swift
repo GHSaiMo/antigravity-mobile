@@ -105,7 +105,11 @@ extension ChatView {
         }
 
         let distFromBottom = liveDistanceFromBottom()
-        let isAtBottomNow = isScrollContentFitting() || distFromBottom <= 48
+        let isAtBottomNow = ChatScrollBottomPolicy.isAtBottom(
+            distanceFromBottom: distFromBottom,
+            includesTail: scrollHUD.includesTail,
+            isContentFitting: isScrollContentFitting()
+        )
 
         // 未被用户手动打断：绝不写入书签；若已处于跟底态且本身无待保护旧书签，确保持久层干净
         guard scrollHUD.mode == .userBrowsing && scrollHUD.hasUserManuallyScrolledThisVisit else {
@@ -210,6 +214,9 @@ extension ChatView {
                 scrollHUD.entryPhase = .waitingData
                 scrollHUD.beginBottomEntrySettle(maxDuration: 0.65)
             }
+            scrollHUD.bottomPinner?.armImmediateBottomSnapForWindowExpansion(
+                duration: ChatScrollBottomPolicy.entryBottomSnapWindowDuration
+            )
             hideStepperImmediately()
             let isBottomReady = scrollHUD.includesTail
             if !isPostNetworkRefresh || !isBottomReady || liveDistanceFromBottom() > 1 {
@@ -221,7 +228,11 @@ extension ChatView {
 
     func syncPostEntryVisualState() {
         let dist = liveDistanceFromBottom()
-        let atBottom = isScrollContentFitting() || dist <= 48
+        let atBottom = ChatScrollBottomPolicy.isAtBottom(
+            distanceFromBottom: dist,
+            includesTail: scrollHUD.includesTail,
+            isContentFitting: isScrollContentFitting()
+        )
         if scrollHUD.isNearBottom != atBottom {
             scrollHUD.isNearBottom = atBottom
         }
