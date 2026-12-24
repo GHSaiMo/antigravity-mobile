@@ -818,6 +818,9 @@ func (h *Hub) runRemoteEventWatcher(ctx context.Context, node NodeConfig) {
 }
 
 func (h *Hub) handleRemoteSummariesDelta(node NodeConfig, rawDelta *proxy.SummariesDeltaPayload) {
+	if cur, ok := h.lookupNode(node.ID); ok && !cur.Enabled {
+		return
+	}
 	if rawDelta == nil || (len(rawDelta.Upserted) == 0 && len(rawDelta.Removed) == 0) {
 		h.BumpEvents()
 		return

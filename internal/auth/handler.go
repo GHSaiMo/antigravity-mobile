@@ -93,11 +93,13 @@ type AuthHandler struct {
 	onDeviceE2EEUpgraded func(allUpgraded bool)
 	onDevicePaired       func(device PairedDevice, totalDevices int)
 	policy               AuthPolicy
-	limiter              *RateLimiter // unauthenticated ws-ticket fallback limiter
-	endpointsLimiter     *RateLimiter // isolated limiter for GET /api/v1/auth/endpoints
-	pairLimiter          *RateLimiter // isolated limiter for POST /api/v1/auth/pair and /api/v1/e2ee/pair
-	sessionLimiter       *RateLimiter // isolated limiter for POST /api/v1/auth/session
-	wsTicketLimiter      *RateLimiter // isolated limiter for authenticated /api/v1/auth/ws-ticket
+	limiter          *RateLimiter // unauthenticated ws-ticket fallback limiter
+	endpointsLimiter *RateLimiter // isolated limiter for GET /api/v1/auth/endpoints
+	pairLimiter      *RateLimiter // isolated per-IP limiter for POST /api/v1/auth/pair and /api/v1/e2ee/pair
+	pairGlobalMu     sync.Mutex   // non-evictable global pairing window so IP floods cannot evict or bypass it
+	pairGlobalHits   []time.Time
+	sessionLimiter   *RateLimiter // isolated limiter for POST /api/v1/auth/session
+	wsTicketLimiter  *RateLimiter // isolated limiter for authenticated /api/v1/auth/ws-ticket
 }
 
 // NewAuthHandler creates a new AuthHandler.
@@ -972,6 +974,25 @@ func (h *AuthHandler) isAuthenticated(r *http.Request) bool {
 	return true
 }
 
+// rightmostForwardedProto returns the rightmost non-empty comma-separated X-Forwarded-Proto value
+// across all header lines so a client-prepended X-Forwarded-Proto header cannot override the value
+// appended by an upstream reverse proxy.
+func rightmostForwardedProto(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	vals := r.Header.Values("X-Forwarded-Proto")
+	for i := len(vals) - 1; i >= 0; i-- {
+		parts := strings.Split(vals[i], ",")
+		for j := len(parts) - 1; j >= 0; j-- {
+			if tok := strings.TrimSpace(parts[j]); tok != "" {
+				return tok
+			}
+		}
+	}
+	return ""
+}
+
 // IsRequestHTTPS reports whether the client reached us over HTTPS (directly or via a TLS-terminating
 // proxy/tunnel). The Secure cookie flag and HSTS header must follow the request, not the gateway's
 // primary endpoint: browsers silently drop Secure cookies received over plain-HTTP LAN access.
@@ -979,10 +1000,16 @@ func IsRequestHTTPS(r *http.Request) bool {
 	if r == nil {
 		return false
 	}
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+	if r.TLS != nil || strings.EqualFold(rightmostForwardedProto(r), "https") {
 		return true
 	}
-	return strings.Contains(strings.ToLower(r.Header.Get("CF-Visitor")), `"scheme":"https"`)
+	vals := r.Header.Values("CF-Visitor")
+	for i := len(vals) - 1; i >= 0; i-- {
+		if trimmed := strings.TrimSpace(vals[i]); trimmed != "" {
+			return strings.Contains(strings.ToLower(trimmed), `"scheme":"https"`)
+		}
+	}
+	return false
 }
 
 func requestIsHTTPS(r *http.Request) bool {
@@ -1054,13 +1081,34 @@ func (h *AuthHandler) hasValidToken(r *http.Request) bool {
 	return true
 }
 
+func (h *AuthHandler) allowPairGlobal(max int, window time.Duration) bool {
+	now := time.Now()
+	cutoff := now.Add(-window)
+	h.pairGlobalMu.Lock()
+	defer h.pairGlobalMu.Unlock()
+	kept := h.pairGlobalHits[:0]
+	for _, ts := range h.pairGlobalHits {
+		if ts.After(cutoff) {
+			kept = append(kept, ts)
+		}
+	}
+	if len(kept) >= max {
+		h.pairGlobalHits = kept
+		return false
+	}
+	h.pairGlobalHits = append(kept, now)
+	return true
+}
+
 func (h *AuthHandler) allowPairAttempt(r *http.Request) bool {
 	if h.pairLimiter == nil {
 		return true
 	}
 	clientIP := ExtractClientIP(r)
 	rateKey := RateLimitKeyIP(clientIP)
-	if !h.pairLimiter.Allow("pair:global", 40, time.Minute) || !h.pairLimiter.Allow("pair:"+rateKey, 8, time.Minute) {
+	// Evaluate per-IP limit BEFORE global limit so a single abusive IP can consume at most 8
+	// global tokens per minute rather than exhausting all 40 global tokens and locking out every user.
+	if !h.pairLimiter.Allow("pair:"+rateKey, 8, time.Minute) || !h.allowPairGlobal(40, time.Minute) {
 		auditWarn("RATE_LIMIT", "action", "pair", "ip", clientIP, "subnet", rateKey)
 		return false
 	}

@@ -312,7 +312,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	usesOfficialSpace := false
 	usesOfficialApp := false
 	for _, s := range cfg.AllowedSuffixes {
-		s = strings.ToLower(strings.TrimSpace(s))
+		s = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(s)), ".")
 		if s == "" {
 			continue
 		}
@@ -519,7 +519,7 @@ func (s *Server) isControlHostOrIP(host string) bool {
 }
 
 func (s *Server) isDomainAllowed(domain string) bool {
-	if s.reservedHosts[domain] {
+	if domain == "" || s.reservedHosts[domain] {
 		return false
 	}
 	if len(s.suffixes) == 0 {
@@ -978,6 +978,14 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
 
 	wsc := newWSNetConn(ws)
 	ycfg := defaultYamuxConfig()
+	backlog := s.cfg.MaxStreamsPerTunnel
+	if backlog < 16 {
+		backlog = 16
+	}
+	if backlog > 256 {
+		backlog = 256
+	}
+	ycfg.AcceptBacklog = backlog
 	sess, err := yamux.Server(wsc, ycfg)
 	if err != nil {
 		_ = wsc.Close()
@@ -1063,7 +1071,17 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
 
 	s.logger.Info("tunnel connected", "sid", claims.ShortID, "region", claims.Region, "slot", slotID, "conns", groupConns, "active_tunnels", total)
 
-	// Block until this yamux session closes, then remove only this connection from its group
+	// Block until this yamux session closes, and reject any unsolicited client-initiated stream
+	// immediately: in mgy-relay only the server opens streams toward the gateway. Leaving acceptCh
+	// unread would let a malicious tunnel peer pin AcceptBacklog * initialStreamWindow of RAM.
+	if stream, err := sess.AcceptStream(); err == nil && stream != nil {
+		s.logger.Warn("closing tunnel session after unsolicited client-initiated stream",
+			"sid", claims.ShortID, "slot", slotID)
+		_ = stream.Close()
+		_ = sess.Close()
+	} else if !sess.IsClosed() {
+		_ = sess.Close()
+	}
 	<-sess.CloseChan()
 	_ = wsc.Close()
 
@@ -1139,9 +1157,11 @@ func (s *Server) newTunnelGroupWithQuota(claims *TokenClaims, quota *sidQuotaSta
 			pr.Out.Header.Del("CF-Ray")
 			if s.isTrustedProxyPeer(pr.In.RemoteAddr) {
 				if cfRay := strings.TrimSpace(pr.In.Header.Get("CF-Ray")); cfRay != "" {
-					if cfIP := strings.TrimSpace(pr.In.Header.Get("CF-Connecting-IP")); cfIP != "" {
-						if parsed := net.ParseIP(strings.Trim(cfIP, "[]")); parsed != nil {
-							pr.Out.Header.Set("CF-Connecting-IP", parsed.String())
+					if cfVals := pr.In.Header.Values("CF-Connecting-IP"); len(cfVals) == 1 {
+						if cfIP := strings.TrimSpace(cfVals[0]); cfIP != "" {
+							if parsed := net.ParseIP(strings.Trim(cfIP, "[]")); parsed != nil {
+								pr.Out.Header.Set("CF-Connecting-IP", parsed.String())
+							}
 						}
 					}
 					pr.Out.Header.Set("CF-Ray", cfRay)
@@ -1436,7 +1456,7 @@ func normalizeHost(h string) string {
 	if host, _, err := net.SplitHostPort(h); err == nil {
 		h = host
 	}
-	return strings.ToLower(strings.Trim(h, "[]"))
+	return strings.TrimSuffix(strings.ToLower(strings.Trim(h, "[]")), ".")
 }
 
 func extractBearerToken(r *http.Request) string {
@@ -1469,9 +1489,11 @@ func (s *Server) isTrustedProxyPeer(remoteAddr string) bool {
 
 func (s *Server) extractClientIP(r *http.Request) string {
 	if s.isTrustedProxyPeer(r.RemoteAddr) && strings.TrimSpace(r.Header.Get("CF-Ray")) != "" {
-		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
-			if parsed := net.ParseIP(strings.Trim(cf, "[]")); parsed != nil {
-				return parsed.String()
+		if cfVals := r.Header.Values("CF-Connecting-IP"); len(cfVals) == 1 {
+			if cf := strings.TrimSpace(cfVals[0]); cf != "" {
+				if parsed := net.ParseIP(strings.Trim(cf, "[]")); parsed != nil {
+					return parsed.String()
+				}
 			}
 		}
 	}

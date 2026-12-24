@@ -810,7 +810,9 @@ func (s *AuthStore) SetDeviceE2EEKey(deviceID string, key []byte) error {
 		s.mu.Unlock()
 		return fmt.Errorf("device not found: %s", deviceID)
 	}
-	dev.E2EEKeyB64 = base64.RawURLEncoding.EncodeToString(key)
+	newKeyB64 := base64.RawURLEncoding.EncodeToString(key)
+	rotated := dev.E2EEKeyB64 != "" && dev.E2EEKeyB64 != newKeyB64
+	dev.E2EEKeyB64 = newKeyB64
 	dev.E2EEReady = true
 	s.devices[deviceID] = dev
 	if s.e2eeAEADs == nil {
@@ -818,8 +820,18 @@ func (s *AuthStore) SetDeviceE2EEKey(deviceID string, key []byte) error {
 	}
 	s.e2eeAEADs[deviceID] = aead
 	snap, seq := s.snapshotLocked()
+	rotateCb := s.onDeviceRotated
 	s.mu.Unlock()
-	return s.persistSnapshot(snap, seq)
+	err = s.persistSnapshot(snap, seq)
+	if rotated {
+		// Mirror AddDevice: rotating an existing E2EE key must immediately revoke stale sessions
+		// and tear down any active E2EE WebSockets still bound to the superseded key.
+		s.RevokeDeviceSessions(deviceID)
+		if rotateCb != nil {
+			rotateCb(deviceID)
+		}
+	}
+	return err
 }
 
 // GetDeviceE2EEKey returns a copy of the 32-byte AES-256-GCM key for deviceID, if configured.

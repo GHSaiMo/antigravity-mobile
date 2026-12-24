@@ -192,6 +192,10 @@ func (h *Hub) handleHubNodes(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		if !cfg.Enabled {
+			h.stopRemoteEventWatcher(cfg.ID)
+			h.purgeNodeIndices(cfg.ID)
+		}
 		h.probeNodeAndRefresh(cfg)
 		respNode := cfg
 		respNode.Token = ""
@@ -297,7 +301,8 @@ func (h *Hub) handleNodeRegister(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusForbidden, "forbidden: hub node registration is restricted to direct LAN callers")
 		return
 	}
-	if h.registerRL != nil && !h.registerRL.Allow("hub_reg:"+auth.ExtractClientIP(r), 20, time.Minute) {
+	rateKey := auth.RateLimitKeyIP(auth.ExtractClientIP(r))
+	if h.registerRL != nil && (!h.registerRL.Allow("hub_reg:"+rateKey, 20, time.Minute) || !h.registerRL.Allow("hub_reg:global", 60, time.Minute)) {
 		writeJSONError(w, http.StatusTooManyRequests, "too many registration attempts")
 		return
 	}
@@ -345,10 +350,16 @@ func (h *Hub) handleNodeRegister(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	// Block non-loopback LAN callers from registering Hub-local loopback addresses (Hub loopback SSRF).
+	// Block non-loopback LAN callers from registering Hub-local loopback addresses (including
+	// "localhost") or unverified mDNS *.local hostnames that could rebind to loopback/metadata/public IPs.
 	if parsedBase, pErr := url.Parse(baseURL); pErr == nil && !auth.IsLoopbackAddr(r.RemoteAddr) {
-		if auth.IsLoopbackAddr(parsedBase.Hostname()) {
+		host := parsedBase.Hostname()
+		if isLoopbackHost(host) {
 			writeJSONError(w, http.StatusForbidden, "forbidden: non-loopback caller cannot register loopback base_url")
+			return
+		}
+		if !auth.IsPrivateLANAddr(host) {
+			writeJSONError(w, http.StatusForbidden, "forbidden: non-loopback caller must register a literal private LAN IP")
 			return
 		}
 	}

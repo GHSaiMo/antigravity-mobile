@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -175,7 +176,7 @@ func (a *apnsDispatcher) dispatch(ctx context.Context, apnsEnv, token string, ex
 		if err != nil {
 			return http.StatusInternalServerError, map[string]any{
 				"ok":    false,
-				"error": "create apns request failed: " + err.Error(),
+				"error": "create apns request failed: " + redactUpstreamErr(err),
 			}, nil
 		}
 		req.Header.Set("Authorization", "bearer "+jwt)
@@ -259,7 +260,7 @@ func (a *apnsDispatcher) dispatch(ctx context.Context, apnsEnv, token string, ex
 
 	errMsg := "unknown"
 	if lastErr != nil {
-		errMsg = lastErr.Error()
+		errMsg = redactUpstreamErr(lastErr)
 	}
 	return http.StatusBadGateway, map[string]any{
 		"ok":     false,
@@ -267,6 +268,41 @@ func (a *apnsDispatcher) dispatch(ctx context.Context, apnsEnv, token string, ex
 		"source": "apns",
 		"error":  "apns upstream error: " + errMsg,
 	}, nil
+}
+
+// redactUpstreamErr drops the request URL embedded in *url.Error chains so transport failures
+// never echo APNs device tokens (URL path), FCM project paths, or OAuth URLs/queries back to
+// callers and their logs.
+func redactUpstreamErr(err error) string {
+	if err == nil {
+		return "unknown"
+	}
+	var (
+		uerr  *url.Error
+		op    string
+		cur   = err
+		found bool
+	)
+	for errors.As(cur, &uerr) {
+		found = true
+		if uerr.Op != "" {
+			op = uerr.Op
+		}
+		if uerr.Err == nil {
+			if op == "" {
+				return "transport error"
+			}
+			return op + ": transport error"
+		}
+		cur = uerr.Err
+	}
+	if found {
+		if op == "" {
+			return cur.Error()
+		}
+		return op + ": " + cur.Error()
+	}
+	return err.Error()
 }
 
 func isAPNsUnregisteredReason(reason string) bool {

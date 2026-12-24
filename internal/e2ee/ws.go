@@ -69,7 +69,7 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 		writeE2EEError(w, http.StatusTooManyRequests, "e2ee_decrypt_rate_limited")
 		return
 	}
-	releaseHandshakeSlot, acquired := h.acquirePendingWSHandshake()
+	releaseHandshakeSlot, acquired := h.acquirePendingWSHandshake(r)
 	if !acquired {
 		w.Header().Set("Retry-After", "1")
 		writeE2EEError(w, http.StatusTooManyRequests, "ws_handshake_busy")
@@ -251,13 +251,13 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if isTrustedOuterProxyHop(r) {
-		if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
+		if cfIP, multiCF := singleNonEmptyHeaderValue(r, "CF-Connecting-IP"); !multiCF && cfIP != "" {
 			innerHeaders.Set("CF-Connecting-IP", cfIP)
 		}
-		if cfRay := strings.TrimSpace(r.Header.Get("CF-Ray")); cfRay != "" {
+		if cfRay, multiRay := singleNonEmptyHeaderValue(r, "CF-Ray"); !multiRay && cfRay != "" {
 			innerHeaders.Set("CF-Ray", cfRay)
 		}
-		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		if xff := joinedHeaderValues(r, "X-Forwarded-For"); xff != "" {
 			innerHeaders.Set("X-Forwarded-For", xff)
 		}
 	} else if peerIP := outerPeerIP(r.RemoteAddr); peerIP != "" {

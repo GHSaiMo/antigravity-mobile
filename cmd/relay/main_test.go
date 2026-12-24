@@ -344,3 +344,47 @@ func TestPrintVersion(t *testing.T) {
 		t.Fatalf("injected version output = %q", buf.String())
 	}
 }
+
+func TestBuildServerTLSConfig_RejectsHalfConfiguredTLS(t *testing.T) {
+	for _, tc := range []struct {
+		name                             string
+		defCert, defKey, pushCert, pKey string
+	}{
+		{"default cert without key", "/nonexistent/cert.pem", "", "", ""},
+		{"default key without cert", "", "/nonexistent/key.pem", "", ""},
+		{"push cert without default TLS", "", "", "/nonexistent/push.crt", "/nonexistent/push.key"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, useTLS, err := buildServerTLSConfig(tc.defCert, tc.defKey, tc.pushCert, tc.pKey, []string{"push.example.com"})
+			if err == nil {
+				t.Fatalf("expected error for %s, got useTLS=%v err=nil", tc.name, useTLS)
+			}
+			if useTLS {
+				t.Fatalf("expected useTLS=false on error for %s", tc.name)
+			}
+		})
+	}
+}
+
+func TestRunHealthcheckCmd_DoesNotFollowRedirects(t *testing.T) {
+	targetHits := 0
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		targetHits++
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	}))
+	defer target.Close()
+
+	redir := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/healthz", http.StatusFound)
+	}))
+	defer redir.Close()
+
+	var out, errBuf bytes.Buffer
+	if err := runHealthcheckCmd([]string{"--url", redir.URL + "/healthz"}, &out, &errBuf); err == nil {
+		t.Fatal("expected error when /healthz returns 302 redirect")
+	}
+	if targetHits != 0 {
+		t.Fatalf("healthcheck followed redirect %d times, want 0", targetHits)
+	}
+}

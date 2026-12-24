@@ -348,13 +348,69 @@ func IsPrivateLANAddr(remoteAddr string) bool {
 	return ip.IsPrivate() || ip.IsLinkLocalUnicast()
 }
 
+func hasNonEmptyHeaderValue(r *http.Request, name string) bool {
+	if r == nil {
+		return false
+	}
+	for _, v := range r.Header.Values(name) {
+		if strings.TrimSpace(v) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// singleNonEmptyHeaderValue returns the sole non-empty value for header name.
+// If more than one non-empty value is present, multiple is true and val is "" (fail-closed).
+func singleNonEmptyHeaderValue(r *http.Request, name string) (val string, multiple bool) {
+	if r == nil {
+		return "", false
+	}
+	for _, raw := range r.Header.Values(name) {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		if val != "" {
+			return "", true
+		}
+		val = trimmed
+	}
+	return val, false
+}
+
+func joinedHeaderValues(r *http.Request, name string) string {
+	if r == nil {
+		return ""
+	}
+	vals := r.Header.Values(name)
+	if len(vals) == 0 {
+		return ""
+	}
+	if len(vals) == 1 {
+		return strings.TrimSpace(vals[0])
+	}
+	var b strings.Builder
+	for _, raw := range vals {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(trimmed)
+	}
+	return b.String()
+}
+
 // IsCloudflareRequest reports whether the request originated through a Cloudflare Tunnel.
 func IsCloudflareRequest(r *http.Request) bool {
 	if r == nil {
 		return false
 	}
-	return strings.TrimSpace(r.Header.Get("CF-Connecting-IP")) != "" ||
-		strings.TrimSpace(r.Header.Get("CF-Ray")) != ""
+	return hasNonEmptyHeaderValue(r, "CF-Connecting-IP") ||
+		hasNonEmptyHeaderValue(r, "CF-Ray")
 }
 
 // IsProxiedRequest reports whether the request carries any reverse-proxy or tunnel forwarding header.
@@ -375,7 +431,7 @@ func IsProxiedRequest(r *http.Request) bool {
 		"X-Forwarded-Proto",
 		"X-Forwarded-Host",
 	} {
-		if strings.TrimSpace(r.Header.Get(hdr)) != "" {
+		if hasNonEmptyHeaderValue(r, hdr) {
 			return true
 		}
 	}
@@ -416,28 +472,30 @@ func ExtractClientIP(r *http.Request) string {
 	// CIDR (MGY_TRUSTED_PROXY_CIDRS), or arrived over an authenticated in-process relay_v1 stream.
 	isTrustedHop := IsLoopbackAddr(ip) || ip == "localhost" || ip == "" || isGenuineRelay || isTrustedProxy
 	if isTrustedHop {
-		cfIP := CleanIP(strings.TrimSpace(r.Header.Get("CF-Connecting-IP")))
-		hasCFRay := strings.TrimSpace(r.Header.Get("CF-Ray")) != ""
-		fwd := strings.TrimSpace(r.Header.Get("X-Forwarded-For"))
-		realIP := strings.TrimSpace(r.Header.Get("X-Real-IP"))
+		rawCF, multiCF := singleNonEmptyHeaderValue(r, "CF-Connecting-IP")
+		cfIP := CleanIP(rawCF)
+		hasCFRay := hasNonEmptyHeaderValue(r, "CF-Ray")
+		fwd := joinedHeaderValues(r, "X-Forwarded-For")
+		realIP, multiRealIP := singleNonEmptyHeaderValue(r, "X-Real-IP")
 
 		// Authoritative Cloudflare Tunnel / CF-fronted relay requests carry CF-Ray (or on loopback/trusted proxy have no competing XFF/X-Real-IP).
 		// Behind a non-CF local reverse proxy or direct VPS relay (which appends X-Forwarded-For without CF-Ray), ignore client-forged CF-Connecting-IP.
+		// Duplicate conflicting CF-Connecting-IP headers fail closed instead of trusting the attacker-controlled first header.
 		if hasCFRay {
-			if cfIP != "" && net.ParseIP(cfIP) != nil {
+			if !multiCF && cfIP != "" && net.ParseIP(cfIP) != nil {
 				return cfIP
 			}
 			if !isGenuineRelay {
 				return ip
 			}
 		}
-		if !isGenuineRelay && cfIP != "" && net.ParseIP(cfIP) != nil && fwd == "" && realIP == "" {
+		if !isGenuineRelay && !multiCF && cfIP != "" && net.ParseIP(cfIP) != nil && fwd == "" && realIP == "" && !multiRealIP {
 			return cfIP
 		}
 
-		// Walk X-Forwarded-For right-to-left: skip intermediate hops that are themselves trusted
-		// proxies/loopback (chained reverse proxies), returning the first untrusted client IP.
-		// Fall back to the rightmost valid IP if all entries are trusted hops.
+		// Walk X-Forwarded-For right-to-left across all combined header values: skip intermediate hops
+		// that are themselves trusted proxies/loopback (chained reverse proxies), returning the first
+		// untrusted client IP. Fall back to the rightmost valid IP if all entries are trusted hops.
 		if fwd != "" {
 			parts := strings.Split(fwd, ",")
 			rightmostValid := ""
@@ -457,7 +515,7 @@ func ExtractClientIP(r *http.Request) string {
 				return rightmostValid
 			}
 		}
-		if !isGenuineRelay && realIP != "" {
+		if !isGenuineRelay && !multiRealIP && realIP != "" {
 			c := CleanIP(realIP)
 			if net.ParseIP(c) != nil {
 				return c

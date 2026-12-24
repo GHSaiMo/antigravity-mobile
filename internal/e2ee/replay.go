@@ -21,6 +21,8 @@ const (
 
 type replayEntry struct {
 	key       string
+	deviceID  string
+	tsMs      int64
 	expiresAt time.Time
 }
 
@@ -35,6 +37,12 @@ type ReplayGuard struct {
 	mu    sync.Mutex
 	order *list.List               // front = oldest, back = newest
 	index map[string]*list.Element // key -> element holding replayEntry
+	// evictFloor records, per device, the highest client timestamp of any entry that was
+	// capacity-evicted before its TTL. Once an unexpired (deviceID, reqID) is forgotten, any
+	// request for that device with tsMs <= floor can no longer be proven fresh and is rejected,
+	// so flooding the shared LRU (e.g. from a guest share or another device) cannot re-open
+	// a replay window for captured ciphertexts.
+	evictFloor map[string]int64
 }
 
 // NewReplayGuard creates a ReplayGuard with sensible defaults (±5m window, 10m TTL, 16384 max entries).
@@ -60,6 +68,7 @@ func NewReplayGuardWithOptions(window time.Duration, maxEntries int, nowFunc fun
 		nowFunc:    nowFunc,
 		order:      list.New(),
 		index:      make(map[string]*list.Element, 256),
+		evictFloor: make(map[string]int64),
 	}
 }
 
@@ -85,12 +94,17 @@ func (g *ReplayGuard) Check(deviceID, reqID string, tsMs int64) (string, int64) 
 		return ErrReplayClockSkew, nowMs
 	}
 
-	key := strings.TrimSpace(deviceID) + "\x00" + reqID
+	deviceID = strings.TrimSpace(deviceID)
+	key := deviceID + "\x00" + reqID
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
 	g.pruneExpiredLocked(now)
+
+	if floor, ok := g.evictFloor[deviceID]; ok && tsMs <= floor {
+		return ErrReplayDetected, nowMs
+	}
 
 	if elem, exists := g.index[key]; exists {
 		ent := elem.Value.(replayEntry)
@@ -109,10 +123,15 @@ func (g *ReplayGuard) Check(deviceID, reqID string, tsMs int64) (string, int64) 
 		old := front.Value.(replayEntry)
 		g.order.Remove(front)
 		delete(g.index, old.key)
+		if now.Before(old.expiresAt) && old.tsMs > g.evictFloor[old.deviceID] {
+			g.evictFloor[old.deviceID] = old.tsMs
+		}
 	}
 
 	elem := g.order.PushBack(replayEntry{
 		key:       key,
+		deviceID:  deviceID,
+		tsMs:      tsMs,
 		expiresAt: now.Add(g.ttl),
 	})
 	g.index[key] = elem
@@ -120,6 +139,15 @@ func (g *ReplayGuard) Check(deviceID, reqID string, tsMs int64) (string, int64) 
 }
 
 func (g *ReplayGuard) pruneExpiredLocked(now time.Time) {
+	// Floors older than the acceptance window are redundant: such timestamps already fail the skew check.
+	if len(g.evictFloor) > 0 {
+		minAccept := now.UnixMilli() - g.window.Milliseconds()
+		for dev, floor := range g.evictFloor {
+			if floor < minAccept {
+				delete(g.evictFloor, dev)
+			}
+		}
+	}
 	// Because TTL is fixed, entries expire strictly in FIFO order from the front.
 	for {
 		front := g.order.Front()

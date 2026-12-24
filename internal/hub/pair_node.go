@@ -200,6 +200,7 @@ func LoadHubLinks(dataDir string) ([]HubLink, error) {
 		}
 		return nil, err
 	}
+	_ = securefile.Restrict(path)
 	var doc persistedHubLinks
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, err
@@ -363,9 +364,11 @@ func (a *NodeAgent) WrapHandler(next http.Handler) http.Handler {
 
 		// If this request was authenticated with one of our Hub tokens and advertises a new Hub LAN URL,
 		// refresh the stored link URL so push/Live Activity relay follows Hub DHCP changes automatically.
-		if hubURL := NormalizeBaseURL(r.Header.Get(HeaderHubURL)); hubURL != "" && validateLANTargetURL(hubURL) == nil {
-			if tok := strings.TrimSpace(r.Header.Get(HeaderHubToken)); tok != "" {
-				a.TouchHubLinkURLByToken(tok, hubURL)
+		if isDirectLANOrLoopback(r) {
+			if hubURL := NormalizeBaseURL(r.Header.Get(HeaderHubURL)); hubURL != "" && validatePeerSuppliedLANURL(hubURL, r.RemoteAddr) == nil {
+				if tok := strings.TrimSpace(r.Header.Get(HeaderHubToken)); tok != "" {
+					a.TouchHubLinkURLByToken(tok, hubURL)
+				}
 			}
 		}
 
@@ -387,9 +390,10 @@ func (a *NodeAgent) HandleHubPairRequest(w http.ResponseWriter, r *http.Request)
 	}
 
 	clientIP := auth.ExtractClientIP(r)
+	rateKey := auth.RateLimitKeyIP(clientIP)
 	if a.pairLimiter != nil {
-		if !a.pairLimiter.Allow("req:global", hubPairReqGlobalPerMin, time.Minute) ||
-			!a.pairLimiter.Allow("req:"+clientIP, hubPairReqPerIPPerMin, time.Minute) {
+		if !a.pairLimiter.Allow("req:"+rateKey, hubPairReqPerIPPerMin, time.Minute) ||
+			!a.pairLimiter.Allow("req:global", hubPairReqGlobalPerMin, time.Minute) {
 			w.Header().Set("Retry-After", "60")
 			writeJSONError(w, http.StatusTooManyRequests, "too many hub pairing requests; please wait a minute")
 			return
@@ -411,7 +415,7 @@ func (a *NodeAgent) HandleHubPairRequest(w http.ResponseWriter, r *http.Request)
 		hubName = hubID
 	}
 	hubURL := NormalizeBaseURL(req.HubURL)
-	if hubURL != "" && validateLANTargetURL(hubURL) != nil {
+	if hubURL != "" && validatePeerSuppliedLANURL(hubURL, r.RemoteAddr) != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid hub_url: must be a direct LAN/loopback URL")
 		return
 	}
@@ -517,7 +521,8 @@ func (a *NodeAgent) HandleHubPairConfirm(w http.ResponseWriter, r *http.Request)
 	}
 
 	clientIP := auth.ExtractClientIP(r)
-	if a.pairLimiter != nil && !a.pairLimiter.Allow("confirm:"+clientIP, hubPairConfirmPerMin, time.Minute) {
+	rateKey := auth.RateLimitKeyIP(clientIP)
+	if a.pairLimiter != nil && !a.pairLimiter.Allow("confirm:"+rateKey, hubPairConfirmPerMin, time.Minute) {
 		w.Header().Set("Retry-After", "60")
 		writeJSONError(w, http.StatusTooManyRequests, "too many confirmation attempts; please wait")
 		return
@@ -544,7 +549,7 @@ func (a *NodeAgent) HandleHubPairConfirm(w http.ResponseWriter, r *http.Request)
 		hubName = hubID
 	}
 	hubURL := NormalizeBaseURL(req.HubURL)
-	if hubURL != "" && validateLANTargetURL(hubURL) != nil {
+	if hubURL != "" && validatePeerSuppliedLANURL(hubURL, r.RemoteAddr) != nil {
 		writeJSONError(w, http.StatusBadRequest, "invalid hub_url: must be a direct LAN/loopback URL")
 		return
 	}
@@ -674,7 +679,8 @@ func (a *NodeAgent) HandleHubVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	clientIP := auth.ExtractClientIP(r)
-	if a.pairLimiter != nil && !a.pairLimiter.Allow("verify:"+clientIP, hubVerifyPerIPPerMin, time.Minute) {
+	rateKey := auth.RateLimitKeyIP(clientIP)
+	if a.pairLimiter != nil && !a.pairLimiter.Allow("verify:"+rateKey, hubVerifyPerIPPerMin, time.Minute) {
 		w.Header().Set("Retry-After", "60")
 		writeJSONError(w, http.StatusTooManyRequests, "too many verify requests")
 		return

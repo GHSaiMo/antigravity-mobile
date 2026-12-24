@@ -3,7 +3,9 @@ package relay
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -510,8 +512,18 @@ func (p *PoolProvider) probeSeries(ctx context.Context, healthURL string, usePro
 		} else {
 			tr.Proxy = nil
 		}
+		if tr.TLSClientConfig == nil {
+			tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+		} else if tr.TLSClientConfig.MinVersion < tls.VersionTLS12 {
+			tr.TLSClientConfig.MinVersion = tls.VersionTLS12
+		}
 		ownedTransport = tr
-		client = &http.Client{Transport: tr}
+		client = &http.Client{
+			Transport: tr,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
 		defer ownedTransport.CloseIdleConnections()
 	}
 
@@ -1110,6 +1122,7 @@ func (p *PoolProvider) dialSlot(ctx context.Context, node NodeConfig, gen string
 	// back to ProxyFromEnvironment only when direct dial fails and an env proxy is set.
 	directDialer := websocket.Dialer{
 		Proxy:             nil,
+		TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
 		HandshakeTimeout:  10 * time.Second,
 		ReadBufferSize:    64 << 10,
 		WriteBufferSize:   64 << 10,
@@ -1123,6 +1136,7 @@ func (p *PoolProvider) dialSlot(ctx context.Context, node NodeConfig, gen string
 		}
 		proxyDialer := websocket.Dialer{
 			Proxy:             http.ProxyFromEnvironment,
+			TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12},
 			HandshakeTimeout:  15 * time.Second,
 			ReadBufferSize:    64 << 10,
 			WriteBufferSize:   64 << 10,
@@ -1132,12 +1146,13 @@ func (p *PoolProvider) dialSlot(ctx context.Context, node NodeConfig, gen string
 		ws, resp, err = proxyDialer.DialContext(ctx, targetEndpoint, hdr)
 	}
 	if err != nil {
+		safeErr := redactDialErr(err)
 		if resp != nil {
 			defer resp.Body.Close()
 			body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-			return nil, nil, 1, fmt.Errorf("dial %s:slot%d (HTTP %d): %w (%s)", node.ID, slot, resp.StatusCode, err, strings.TrimSpace(string(body)))
+			return nil, nil, 1, fmt.Errorf("dial %s:slot%d (HTTP %d): %w (%s)", node.ID, slot, resp.StatusCode, safeErr, strings.TrimSpace(string(body)))
 		}
-		return nil, nil, 1, fmt.Errorf("dial %s:slot%d: %w", node.ID, slot, err)
+		return nil, nil, 1, fmt.Errorf("dial %s:slot%d: %w", node.ID, slot, safeErr)
 	}
 	serverMax := parsePoolMaxConns(resp)
 	if resp != nil && resp.Body != nil {
@@ -1359,6 +1374,28 @@ func (p *PoolProvider) runNodeEpoch(parentCtx context.Context, node NodeConfig) 
 	retErr := lastErr
 	lastErrMu.Unlock()
 	return outageTriggered.Load(), retErr
+}
+
+func redactDialErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		safeURL := ue.URL
+		if parsed, parseErr := url.Parse(ue.URL); parseErr == nil {
+			parsed.User = nil
+			parsed.RawQuery = ""
+			parsed.Fragment = ""
+			safeURL = parsed.String()
+		}
+		return &url.Error{
+			Op:  ue.Op,
+			URL: safeURL,
+			Err: redactDialErr(ue.Err),
+		}
+	}
+	return err
 }
 
 func pipeStreamToTCP(ctx context.Context, stream *yamux.Stream, localAddr string) {

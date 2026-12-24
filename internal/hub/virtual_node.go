@@ -211,10 +211,7 @@ func (h *Hub) dialNodeContext(ctx context.Context, network, addr string) (net.Co
 			return rt.listener.DialContext(ctx)
 		}
 	}
-	return (&net.Dialer{
-		Timeout:   800 * time.Millisecond,
-		KeepAlive: 30 * time.Second,
-	}).DialContext(ctx, network, addr)
+	return dialNodeTCP(ctx, network, addr)
 }
 
 func (h *Hub) isVirtualNode(id string) bool {

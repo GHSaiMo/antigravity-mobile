@@ -3,6 +3,7 @@ package tunnel
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 
@@ -75,8 +76,19 @@ func SupportedCapabilities() []string {
 // Returns "" for custom self-hosted workers, BYO-Relay domains, or non-relay hostnames.
 func OfficialRelayPortalURL(workerURL, hostOrURL string) string {
 	w := strings.ToLower(strings.TrimSpace(workerURL))
-	if w != "" && !strings.Contains(w, "dispatcher.multigravity.app") && !strings.Contains(w, "dispatcher.jiuge.space") {
-		return ""
+	if w != "" {
+		rawWorker := w
+		if !strings.Contains(rawWorker, "://") {
+			rawWorker = "https://" + rawWorker
+		}
+		parsed, err := url.Parse(rawWorker)
+		if err != nil {
+			return ""
+		}
+		workerHost := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
+		if workerHost != "dispatcher.multigravity.app" && workerHost != "dispatcher.jiuge.space" {
+			return ""
+		}
 	}
 	h := strings.ToLower(strings.TrimSpace(hostOrURL))
 	h = strings.TrimPrefix(h, "https://")

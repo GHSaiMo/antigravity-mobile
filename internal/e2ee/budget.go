@@ -11,11 +11,12 @@ import (
 )
 
 const (
-	defaultPairRateLimitPerIP      = 12
-	defaultPairRateLimitGlobal     = 60
-	defaultDecryptFailLimitPerMin  = 20
-	defaultMaxPendingWSHandshakes  = 32
-	defaultMaxConcurrentLargeRPCs  = 4
+	defaultPairRateLimitPerIP          = 12
+	defaultPairRateLimitGlobal         = 60
+	defaultDecryptFailLimitPerMin      = 20
+	defaultMaxPendingWSHandshakes      = 32
+	defaultMaxPendingWSHandshakesPerIP = 8
+	defaultMaxConcurrentLargeRPCs      = 4
 	defaultMaxInflightLargeRPCBytes = int64(192 << 20) // 192 MiB total inflight large ciphertext budget
 	largeRPCBodyThreshold          = int64(1 << 20)   // 1 MiB threshold above which RPC reads draw from large-body budget
 	maxE2EERateLimiterEntries      = 4096
@@ -93,6 +94,62 @@ func outerPeerIP(remoteAddr string) string {
 	return strings.Trim(peer, "[]")
 }
 
+func hasNonEmptyHeaderValue(r *http.Request, name string) bool {
+	if r == nil {
+		return false
+	}
+	for _, v := range r.Header.Values(name) {
+		if strings.TrimSpace(v) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// singleNonEmptyHeaderValue returns the sole non-empty value for header name.
+// If more than one non-empty value is present, multiple is true and val is "" (fail-closed).
+func singleNonEmptyHeaderValue(r *http.Request, name string) (val string, multiple bool) {
+	if r == nil {
+		return "", false
+	}
+	for _, raw := range r.Header.Values(name) {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		if val != "" {
+			return "", true
+		}
+		val = trimmed
+	}
+	return val, false
+}
+
+func joinedHeaderValues(r *http.Request, name string) string {
+	if r == nil {
+		return ""
+	}
+	vals := r.Header.Values(name)
+	if len(vals) == 0 {
+		return ""
+	}
+	if len(vals) == 1 {
+		return strings.TrimSpace(vals[0])
+	}
+	var b strings.Builder
+	for _, raw := range vals {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(trimmed)
+	}
+	return b.String()
+}
+
 func extractClientIP(r *http.Request) string {
 	if r == nil {
 		return ""
@@ -101,15 +158,16 @@ func extractClientIP(r *http.Request) string {
 	isRelay := IsRelayTransport(r.Context()) && !IsForcedE2EEExternalTransport(r.Context())
 
 	if isTrustedOuterProxyHop(r) {
-		cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP"))
-		hasCFRay := strings.TrimSpace(r.Header.Get("CF-Ray")) != ""
-		xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For"))
-		realIP := strings.TrimSpace(r.Header.Get("X-Real-IP"))
+		cf, multiCF := singleNonEmptyHeaderValue(r, "CF-Connecting-IP")
+		hasCFRay := hasNonEmptyHeaderValue(r, "CF-Ray")
+		xff := joinedHeaderValues(r, "X-Forwarded-For")
+		realIP, multiRealIP := singleNonEmptyHeaderValue(r, "X-Real-IP")
 
 		// Authoritative Cloudflare Tunnel / CF-fronted relay requests carry CF-Ray.
 		// Ignore client-forged bare CF-Connecting-IP behind non-CF local proxies or direct VPS relays.
+		// Duplicate conflicting CF-Connecting-IP headers fail closed instead of trusting the first header.
 		if hasCFRay {
-			if cf != "" {
+			if !multiCF && cf != "" {
 				if addr, err := netip.ParseAddr(strings.Trim(cf, "[]")); err == nil {
 					return normalizeRateLimitIP(addr.String())
 				}
@@ -118,14 +176,14 @@ func extractClientIP(r *http.Request) string {
 				return normalizeRateLimitIP(peer)
 			}
 		}
-		if !isRelay && cf != "" && xff == "" && realIP == "" {
+		if !isRelay && !multiCF && cf != "" && xff == "" && realIP == "" && !multiRealIP {
 			if addr, err := netip.ParseAddr(strings.Trim(cf, "[]")); err == nil {
 				return normalizeRateLimitIP(addr.String())
 			}
 		}
-		// Walk X-Forwarded-For right-to-left: skip intermediate hops that are themselves loopback
-		// or configured trusted proxies (chained reverse proxies), returning the first untrusted
-		// client IP. Fall back to the rightmost valid IP if all entries are trusted hops.
+		// Walk X-Forwarded-For right-to-left across all combined header values: skip intermediate hops
+		// that are themselves loopback or configured trusted proxies (chained reverse proxies), returning
+		// the first untrusted client IP. Fall back to the rightmost valid IP if all entries are trusted hops.
 		if xff != "" {
 			parts := strings.Split(xff, ",")
 			rightmostValid := ""
@@ -148,7 +206,7 @@ func extractClientIP(r *http.Request) string {
 				return normalizeRateLimitIP(rightmostValid)
 			}
 		}
-		if !isRelay && realIP != "" {
+		if !isRelay && !multiRealIP && realIP != "" {
 			if addr, err := netip.ParseAddr(strings.Trim(realIP, "[]")); err == nil {
 				return normalizeRateLimitIP(addr.String())
 			}
@@ -472,20 +530,63 @@ func (h *Handler) recordDecryptFailure(r *http.Request, deviceID string) {
 	h.decryptFailLimiter.recordFailure(h.decryptFailKey(r, deviceID))
 }
 
-func (h *Handler) acquirePendingWSHandshake() (func(), bool) {
+func (h *Handler) acquirePendingWSHandshake(r *http.Request) (func(), bool) {
 	h.initBudgets()
-	if h.wsPendingSem == nil {
+	perIPCap := h.MaxPendingWSHandshakesPerIP
+	if perIPCap == 0 && h.MaxPendingWSHandshakes >= 0 {
+		perIPCap = defaultMaxPendingWSHandshakesPerIP
+	}
+	if h.wsPendingSem == nil && perIPCap <= 0 {
 		return func() {}, true
 	}
-	select {
-	case h.wsPendingSem <- struct{}{}:
-		var once sync.Once
-		return func() {
-			once.Do(func() {
-				<-h.wsPendingSem
-			})
-		}, true
-	default:
-		return nil, false
+
+	var ipKey string
+	if perIPCap > 0 {
+		ipKey = extractClientIP(r)
+		if ipKey == "" {
+			ipKey = "unknown"
+		}
+		h.wsPendingMu.Lock()
+		if h.wsPendingByIP == nil {
+			h.wsPendingByIP = make(map[string]int)
+		}
+		if h.wsPendingByIP[ipKey] >= perIPCap {
+			h.wsPendingMu.Unlock()
+			return nil, false
+		}
+		h.wsPendingByIP[ipKey]++
+		h.wsPendingMu.Unlock()
 	}
+
+	releaseIP := func() {
+		if perIPCap <= 0 {
+			return
+		}
+		h.wsPendingMu.Lock()
+		if n := h.wsPendingByIP[ipKey]; n <= 1 {
+			delete(h.wsPendingByIP, ipKey)
+		} else {
+			h.wsPendingByIP[ipKey] = n - 1
+		}
+		h.wsPendingMu.Unlock()
+	}
+
+	if h.wsPendingSem != nil {
+		select {
+		case h.wsPendingSem <- struct{}{}:
+		default:
+			releaseIP()
+			return nil, false
+		}
+	}
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			if h.wsPendingSem != nil {
+				<-h.wsPendingSem
+			}
+			releaseIP()
+		})
+	}, true
 }

@@ -14,10 +14,50 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
+	"antigravity-mobile/internal/auth"
 	"antigravity-mobile/internal/proxy"
 )
+
+func validateDialTargetIP(host, resolvedAddr string) error {
+	resolvedHost, _, err := net.SplitHostPort(resolvedAddr)
+	if err != nil {
+		resolvedHost = resolvedAddr
+	}
+	resolvedHost = strings.Trim(strings.TrimSpace(resolvedHost), "[]")
+	normalizedHost := strings.TrimRight(strings.ToLower(strings.Trim(strings.TrimSpace(host), "[]")), ".")
+	if isLoopbackHost(normalizedHost) {
+		if !auth.IsLoopbackAddr(resolvedHost) {
+			return fmt.Errorf("refusing non-loopback resolved IP %s for loopback host %q", resolvedHost, host)
+		}
+		return nil
+	}
+	if strings.HasSuffix(normalizedHost, ".local") {
+		if !auth.IsPrivateLANAddr(resolvedHost) && !auth.IsLoopbackAddr(resolvedHost) {
+			return fmt.Errorf("refusing non-LAN resolved IP %s for .local host %q", resolvedHost, host)
+		}
+	}
+	return nil
+}
+
+func dialNodeTCP(ctx context.Context, network, addr string) (net.Conn, error) {
+	dialer := &net.Dialer{
+		Timeout:   800 * time.Millisecond,
+		KeepAlive: 30 * time.Second,
+	}
+	if host, _, err := net.SplitHostPort(addr); err == nil {
+		normalizedHost := strings.TrimRight(strings.ToLower(strings.Trim(strings.TrimSpace(host), "[]")), ".")
+		if isLoopbackHost(normalizedHost) || strings.HasSuffix(normalizedHost, ".local") {
+			targetHost := normalizedHost
+			dialer.Control = func(_, resolvedAddr string, _ syscall.RawConn) error {
+				return validateDialTargetIP(targetHost, resolvedAddr)
+			}
+		}
+	}
+	return dialer.DialContext(ctx, network, addr)
+}
 
 // nodeTransport builds a tuned HTTP transport for fast LAN node communication.
 func newNodeTransport() *http.Transport {
@@ -26,10 +66,7 @@ func newNodeTransport() *http.Transport {
 
 func newNodeTransportWithDialer(dialCtx func(context.Context, string, string) (net.Conn, error)) *http.Transport {
 	if dialCtx == nil {
-		dialCtx = (&net.Dialer{
-			Timeout:   800 * time.Millisecond,
-			KeepAlive: 30 * time.Second,
-		}).DialContext
+		dialCtx = dialNodeTCP
 	}
 	return &http.Transport{
 		Proxy:                 nil, // LAN & virtual node traffic must NEVER traverse system HTTP proxies
@@ -59,6 +96,7 @@ func (h *Hub) applyNodeHeaders(dst http.Header, src http.Header, node NodeConfig
 		for k, vals := range src {
 			lk := strings.ToLower(strings.TrimSpace(k))
 			if isHopByHopHeader(lk) ||
+				isSensitiveForwardHeader(lk) ||
 				strings.EqualFold(k, "Authorization") ||
 				strings.EqualFold(k, "Cookie") ||
 				strings.EqualFold(k, "Host") ||
@@ -93,6 +131,36 @@ func isHopByHopHeader(k string) bool {
 	switch strings.ToLower(strings.TrimSpace(k)) {
 	case "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
 		"te", "trailer", "transfer-encoding", "upgrade", "proxy-connection":
+		return true
+	default:
+		return false
+	}
+}
+
+// isSensitiveForwardHeader identifies Hub-local credentials, internal E2EE headers, browser
+// origin/referer headers (which may leak Hub query tokens or trigger CSRF host mismatch on LAN
+// nodes), and reverse-proxy/tunnel forwarding metadata that must never leak to remote nodes.
+func isSensitiveForwardHeader(lowerKey string) bool {
+	if strings.HasPrefix(lowerKey, "x-mgy-e2ee-") {
+		return true
+	}
+	switch lowerKey {
+	case "x-codeium-csrf-token",
+		"x-antigravity-csrf-token",
+		"x-sidecar-token",
+		"x-admin-token",
+		"x-auth-token",
+		"x-device-token",
+		"x-forwarded-for",
+		"x-forwarded-host",
+		"x-forwarded-proto",
+		"x-real-ip",
+		"forwarded",
+		"cf-connecting-ip",
+		"cf-ray",
+		"cf-visitor",
+		"origin",
+		"referer":
 		return true
 	default:
 		return false
@@ -397,11 +465,16 @@ func isBlockedRemoteResponseHeader(lowerKey string) bool {
 
 func isRestrictiveSandboxCSP(raw string) bool {
 	v := strings.TrimSpace(raw)
-	if v == "" || strings.ContainsAny(v, "\r\n") {
+	if v == "" || strings.ContainsAny(v, "\r\n,") {
 		return false
 	}
 	hasDefaultNone := false
 	hasStrictSandbox := false
+	seenScriptSrc := false
+	seenScriptSrcElem := false
+	seenScriptSrcAttr := false
+	seenObjectSrc := false
+	seenBaseURI := false
 	for _, part := range strings.Split(v, ";") {
 		fields := strings.Fields(strings.ToLower(strings.TrimSpace(part)))
 		if len(fields) == 0 {
@@ -409,18 +482,45 @@ func isRestrictiveSandboxCSP(raw string) bool {
 		}
 		switch fields[0] {
 		case "default-src":
-			if len(fields) == 2 && fields[1] == "'none'" {
-				hasDefaultNone = true
-			}
-		case "sandbox":
-			// Only accept bare `sandbox` (reject `sandbox allow-scripts`, `sandbox allow-same-origin`, etc.).
-			if len(fields) == 1 {
-				hasStrictSandbox = true
-			}
-		case "script-src":
-			if len(fields) != 2 || fields[1] != "'none'" {
+			// Per CSP3 §2.2.1, duplicate directives are ignored (first wins), so reject any
+			// permissive or duplicate default-src instead of skipping it.
+			if hasDefaultNone || len(fields) != 2 || fields[1] != "'none'" {
 				return false
 			}
+			hasDefaultNone = true
+		case "sandbox":
+			// Only accept a single bare `sandbox` (reject `sandbox allow-scripts`, `sandbox allow-same-origin`, or duplicates).
+			if hasStrictSandbox || len(fields) != 1 {
+				return false
+			}
+			hasStrictSandbox = true
+		case "script-src":
+			if seenScriptSrc || len(fields) != 2 || fields[1] != "'none'" {
+				return false
+			}
+			seenScriptSrc = true
+		case "script-src-elem":
+			if seenScriptSrcElem || len(fields) != 2 || fields[1] != "'none'" {
+				return false
+			}
+			seenScriptSrcElem = true
+		case "script-src-attr":
+			if seenScriptSrcAttr || len(fields) != 2 || fields[1] != "'none'" {
+				return false
+			}
+			seenScriptSrcAttr = true
+		case "object-src":
+			if seenObjectSrc || len(fields) != 2 || fields[1] != "'none'" {
+				return false
+			}
+			seenObjectSrc = true
+		case "base-uri":
+			if seenBaseURI || len(fields) != 2 || fields[1] != "'none'" {
+				return false
+			}
+			seenBaseURI = true
+		case "report-uri", "report-to":
+			return false
 		}
 	}
 	return hasDefaultNone && hasStrictSandbox

@@ -21,9 +21,10 @@ import (
 )
 
 const (
-	hubNodesFilename   = "hub_nodes.json"
-	hubNodeFilename    = "hub_node.json"
-	DefaultJoinCodeTTL = 15 * time.Minute
+	hubNodesFilename          = "hub_nodes.json"
+	hubNodeFilename           = "hub_node.json"
+	DefaultJoinCodeTTL        = 15 * time.Minute
+	maxJoinCodeFailedAttempts = 5
 )
 
 var safeNodeIDRe = regexp.MustCompile(`[^a-zA-Z0-9._-]+`)
@@ -47,15 +48,16 @@ type NodeCredentials struct {
 
 // Store manages persisted Hub cluster nodes, shared secret, join code, and active node filter.
 type Store struct {
-	mu                sync.RWMutex
-	path              string
-	hubSecret         string
-	joinCode          string
-	joinCodeExpiresAt time.Time
-	joinCodeTTL       time.Duration
-	nowFn             func() time.Time
-	activeFilter      string
-	nodes             map[string]NodeConfig
+	mu                     sync.RWMutex
+	path                   string
+	hubSecret              string
+	joinCode               string
+	joinCodeExpiresAt      time.Time
+	joinCodeTTL            time.Duration
+	joinCodeFailedAttempts int
+	nowFn                  func() time.Time
+	activeFilter           string
+	nodes                  map[string]NodeConfig
 }
 
 // NewStore loads or initializes the Hub cluster store under dataDir.
@@ -82,6 +84,7 @@ func NewStore(dataDir, secretOverride string) (*Store, error) {
 	}
 
 	if raw, err := os.ReadFile(s.path); err == nil && len(raw) > 0 {
+		_ = securefile.Restrict(s.path)
 		var state persistedHubState
 		if err := json.Unmarshal(raw, &state); err == nil {
 			s.hubSecret = strings.TrimSpace(state.HubSecret)
@@ -184,6 +187,7 @@ func (s *Store) RotateJoinCode() string {
 	defer s.mu.Unlock()
 	s.joinCode = generateJoinCode(6)
 	s.joinCodeExpiresAt = s.now().Add(s.effectiveJoinCodeTTL())
+	s.joinCodeFailedAttempts = 0
 	return s.joinCode
 }
 
@@ -418,6 +422,14 @@ func (s *Store) RegisterNode(secret, joinCode, reqNodeToken string, cfg NodeConf
 		(s.joinCodeExpiresAt.IsZero() || !now.After(s.joinCodeExpiresAt)) &&
 		ConstantTimeEquals(code, strings.ToUpper(s.joinCode))
 	if !secretOK && !codeOK {
+		if code != "" && s.joinCode != "" && (s.joinCodeExpiresAt.IsZero() || !now.After(s.joinCodeExpiresAt)) {
+			s.joinCodeFailedAttempts++
+			if s.joinCodeFailedAttempts >= maxJoinCodeFailedAttempts {
+				s.joinCode = ""
+				s.joinCodeExpiresAt = time.Time{}
+				s.joinCodeFailedAttempts = 0
+			}
+		}
 		return NodeConfig{}, 401, fmt.Errorf("unauthorized: invalid hub secret or join code")
 	}
 
@@ -473,6 +485,7 @@ func (s *Store) RegisterNode(secret, joinCode, reqNodeToken string, cfg NodeConf
 		// Single-use join code: rotate immediately after a successful join.
 		s.joinCode = generateJoinCode(6)
 		s.joinCodeExpiresAt = now.Add(s.effectiveJoinCodeTTL())
+		s.joinCodeFailedAttempts = 0
 	}
 	return cfg, 200, nil
 }
@@ -492,6 +505,7 @@ func LoadOrCreateNodeCredentials(dataDir, defaultName string) (NodeCredentials, 
 	path := filepath.Join(dataDir, hubNodeFilename)
 	var creds NodeCredentials
 	if raw, err := os.ReadFile(path); err == nil && len(raw) > 0 {
+		_ = securefile.Restrict(path)
 		_ = json.Unmarshal(raw, &creds)
 	}
 	changed := false
@@ -615,6 +629,38 @@ func NormalizeBaseURL(raw string) string {
 	return u.String()
 }
 
+// redactStaticNodeSpec strips any trailing `|<token>` and URL userinfo before logging or
+// embedding a static node spec in error messages.
+func redactStaticNodeSpec(spec string) string {
+	raw := strings.TrimSpace(spec)
+	if raw == "" {
+		return ""
+	}
+	redactedToken := false
+	if idx := strings.LastIndex(raw, "|"); idx >= 0 {
+		raw = strings.TrimSpace(raw[:idx])
+		redactedToken = true
+	}
+	prefix := ""
+	target := raw
+	if idx := strings.Index(raw, "="); idx > 0 && !strings.Contains(raw[:idx], "://") {
+		prefix = raw[:idx+1]
+		target = strings.TrimSpace(raw[idx+1:])
+	}
+	if u, err := url.Parse(target); err == nil && u.User != nil {
+		target = u.Redacted()
+	} else if at := strings.Index(target, "@"); at >= 0 {
+		if schemeIdx := strings.Index(target, "://"); schemeIdx >= 0 && schemeIdx+3 < at {
+			target = target[:schemeIdx+3] + "[REDACTED]@" + target[at+1:]
+		}
+	}
+	out := prefix + target
+	if redactedToken {
+		out += "|[REDACTED]"
+	}
+	return out
+}
+
 // ParseStaticNodeSpec parses specs like:
 //   - "http://192.168.50.12:58900"
 //   - "M1=http://192.168.50.12:58900"
@@ -636,7 +682,7 @@ func ParseStaticNodeSpec(spec string) (NodeConfig, error) {
 	}
 	baseURL := NormalizeBaseURL(raw)
 	if baseURL == "" {
-		return NodeConfig{}, fmt.Errorf("invalid node url: %q", spec)
+		return NodeConfig{}, fmt.Errorf("invalid node url: %q", redactStaticNodeSpec(spec))
 	}
 	if name == "" {
 		if u, err := url.Parse(baseURL); err == nil {
@@ -669,7 +715,7 @@ func normalizeFilter(f string) string {
 func randomHex(nBytes int) string {
 	b := make([]byte, nBytes)
 	if _, err := rand.Read(b); err != nil {
-		return fmt.Sprintf("%x", time.Now().UnixNano())
+		panic(fmt.Errorf("hub: crypto/rand failed: %w", err))
 	}
 	return hex.EncodeToString(b)
 }
@@ -681,8 +727,7 @@ func generateJoinCode(length int) string {
 	for i := range out {
 		n, err := rand.Int(rand.Reader, max)
 		if err != nil {
-			out[i] = alphabet[int(time.Now().UnixNano()+int64(i))%len(alphabet)]
-			continue
+			panic(fmt.Errorf("hub: crypto/rand failed: %w", err))
 		}
 		out[i] = alphabet[n.Int64()]
 	}
