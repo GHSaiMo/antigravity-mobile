@@ -1209,7 +1209,7 @@ function initPullToRefresh() {
   const HOLD_HEIGHT_PX = 76;
   const CONVERGE_SEC = 0.54;
   const MIN_ACTIVE_MS = 880;
-  const EXIT_SEC = 0.62;
+  const EXIT_SEC = 0.66;
 
   // 7 whisper-light translucent rainbow spring coils (Red closest -> Indigo-Violet topmost; zero magenta)
   const COILS = [
@@ -1487,7 +1487,7 @@ function initPullToRefresh() {
         const lift = Math.max(0, liveSpan * spec.coilFrac + coilOsc[i]);
         const py = mainCenterY - lift;
         const revealK = smoothstep(1.5, 10.0 + spec.coilFrac * 18.0, lift);
-        if (lift > 0.8 && revealK > 0.01 && py > 2 && py < h - 2) {
+        if (lift > 0.8 && revealK > 0.01 && py + BASE_H * 0.6 > 0 && py < h - 2) {
           const stretchRatio = clamp((lift - spec.coilFrac * 42) / 95, 0, 1);
           const scaleK = clamp(lift / Math.max(12, spec.coilFrac * 56), 0, 1);
           const s = lerp(0.98, spec.scale, easeOutCubic(scaleK));
@@ -1499,11 +1499,10 @@ function initPullToRefresh() {
           phantomEls[i].setAttribute("opacity", "0");
         }
       }
-      const topEdgeFrost = 1 - smoothstep(4, 28, mainCenterY);
       lastRenderedMainY = mainCenterY;
       lastRenderedScaleX = mainScale;
       lastRenderedScaleY = mainScale;
-      setMainFrostBlur(Math.max(collapseFrost * 0.55, topEdgeFrost * 0.75));
+      setMainFrostBlur(collapseFrost * 0.35);
       setGroupTransform(mMainEl, cx, mainCenterY, mainScale, mainScale, mainAlpha);
     } else if (phase === "converging") {
       const elapsed = Math.max(0, (nowMs - phaseStartMs) / 1000);
@@ -1592,22 +1591,22 @@ function initPullToRefresh() {
       lastRenderedScaleY = 1 + breathW * 0.028;
       setGroupTransform(mMainEl, cx, mCenterY, lastRenderedScaleX, lastRenderedScaleY, collapseAlpha);
     } else if (phase === "completing") {
-      // Stage 4: Anti-Gravity Weightless Upward Float & Slow Frosted Dissolve
+      // Stage 4: Anti-Gravity Weightless Upward Float & Uniform Dissolve (zero mid-air mask or clipping)
       const elapsed = Math.max(0, (nowMs - phaseStartMs) / 1000);
       const t = clamp(elapsed / EXIT_SEC, 0, 1);
 
       hidePhantoms();
 
-      const lift = 0.35 * (t * t) + 0.65 * smoothstep(0, 1, t);
+      const lift = 0.30 * (t * t) + 0.70 * smoothstep(0, 1, t);
       const mCenterY = exitStartY - lift * exitLiftDistance;
       const launchBreath = Math.sin(clamp(t / 0.36, 0, 1) * Math.PI) * 0.032;
       const sx = lerp(exitStartScaleX, 0.86, lift) + launchBreath;
       const sy = lerp(exitStartScaleY, 0.88, lift) + launchBreath;
 
       const shimmerU = clamp(t / 0.42, 0, 1);
-      const fadeU = smoothstep(0.18, 0.96, t);
-      const mAlpha = Math.pow(Math.max(0, 1 - fadeU), 1.25);
-      const frostAmt = smoothstep(0.24, 0.92, t) * 0.85;
+      const fadeU = smoothstep(0.14, 0.96, t);
+      const mAlpha = Math.pow(Math.max(0, 1 - fadeU), 1.35);
+      const frostAmt = smoothstep(0.32, 0.96, t) * 0.38;
 
       const eu = clamp((t - 0.04) / 0.56, 0, 1);
       if (eu > 0 && eu < 1) {
@@ -1685,6 +1684,7 @@ function initPullToRefresh() {
     refreshBar.classList.remove("pulling", "refreshing");
     refreshBar.style.height = "0";
     refreshBar.style.opacity = "0";
+    if (svgEl) svgEl.style.height = "";
     hidePhantoms();
     if (ringEl) ringEl.setAttribute("opacity", "0");
     setShimmer(null);
@@ -1736,6 +1736,7 @@ function initPullToRefresh() {
       refreshBar.classList.add("pulling");
       refreshBar.style.height = `${pullDistance.toFixed(1)}px`;
       refreshBar.style.opacity = `${Math.min(1, pullDistance / 18).toFixed(3)}`;
+      if (svgEl && svgEl.style.height) svgEl.style.height = "";
 
       if (pullDistance >= TRIGGER_PX && !didFireThresholdHaptic) {
         didFireThresholdHaptic = true;
@@ -1828,12 +1829,13 @@ function initPullToRefresh() {
         exitStartY = lastRenderedMainY > 1 ? lastRenderedMainY : HOLD_HEIGHT_PX * 0.5;
         exitStartScaleX = lastRenderedScaleX;
         exitStartScaleY = lastRenderedScaleY;
-        exitLiftDistance = Math.min(54, Math.max(36, exitStartY + 10));
+        exitLiftDistance = 104;
+        if (svgEl) svgEl.style.height = `${HOLD_HEIGHT_PX}px`;
         phaseStartMs = performance.now();
         phase = "completing";
         startLoop();
 
-        await new Promise((resolve) => setTimeout(resolve, Math.round(EXIT_SEC * 520)));
+        await new Promise((resolve) => setTimeout(resolve, Math.round(EXIT_SEC * 360)));
         if (phase !== "completing") return;
         refreshBar.classList.remove("refreshing");
         refreshBar.style.height = "0";
@@ -1843,7 +1845,7 @@ function initPullToRefresh() {
           if (phase === "completing") {
             resetToIdle();
           }
-        }, Math.round(EXIT_SEC * 520));
+        }, Math.round(EXIT_SEC * 660) + 40);
       }
     } else {
       pullDistance = 0;

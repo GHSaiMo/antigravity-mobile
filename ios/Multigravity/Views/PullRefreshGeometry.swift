@@ -36,16 +36,39 @@ enum PullRefreshGeometry {
         return min(signedScrollPull, contentGap)
     }
 
-    /// Computes the top frosted-dissolve corridor height above `slotTopInHost`, staying 2pt clear of
-    /// the status bar / Dynamic Island bottom converted into the host view's coordinate space.
+    /// Computes the upward canvas headroom above `slotTopInHost` all the way to the top edge (`y = 0`)
+    /// of the host container so the floating M is never clipped or masked in mid-air before reaching
+    /// the top edge of the screen.
     static func computeTopBleed(
         slotTopInHost: CGFloat,
-        safeTopInHost: CGFloat,
-        maxBleed: CGFloat = 46.0
+        safeTopInHost: CGFloat = 0,
+        maxBleed: CGFloat = .greatestFiniteMagnitude
     ) -> CGFloat {
-        let clampedSafeTop = max(0, safeTopInHost)
-        let maxSafeBleed = max(0, slotTopInHost - (clampedSafeTop + 2.0))
-        return min(max(0, maxBleed), maxSafeBleed)
+        _ = safeTopInHost
+        let available = max(0, slotTopInHost)
+        return min(max(0, maxBleed), available)
+    }
+
+    /// Whole-logo uniform fade applied ONLY when the user manually scrolls the list upward past the
+    /// resting top (`signedSlotGap < 0`). Returns `1.0` for all `signedSlotGap >= 0` so active refresh
+    /// and normal upward lift-off never encounter a mid-air opacity curtain.
+    static func upwardScrollOpacity(
+        signedSlotGap: CGFloat,
+        topBleed: CGFloat
+    ) -> CGFloat {
+        guard signedSlotGap < 0 else { return 1.0 }
+        let fadeDistance = max(44.0, topBleed * 0.58)
+        let t = min(1.0, max(0.0, -signedSlotGap / fadeDistance))
+        let smooth = t * t * (3.0 - 2.0 * t)
+        return 1.0 - smooth
+    }
+
+    /// Continuous upward float distance during `.completing` exit. Always exceeds the open refresh slot
+    /// height by a generous margin so the M keeps floating upward smoothly even after UIKit collapses
+    /// the refresh inset back to `0pt`, dissolving cleanly without stalling at the nav bar edge.
+    static func resolveExitLiftDistance(signedSlotGap: CGFloat) -> CGFloat {
+        let base = max(96.0, max(0, signedSlotGap) + 46.0)
+        return min(128.0, base)
     }
 
     /// Base vertical offset of the hovering M center above the list top during `.converging` / `.refreshing`.

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshState
@@ -32,7 +31,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -57,16 +55,17 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 private const val M_ASPECT_RATIO = 1.6370f
 private const val BASE_M_HEIGHT_DP = 22.0f
-private const val TOP_BLEED_DP = 42.0f
+private const val PULL_COIL_HEADROOM_ABOVE_SLOT_DP = 30.0f
 private const val CONVERGE_DURATION_SEC = 0.54f
 private const val MIN_ACTIVE_DURATION_MS = 880L
-private const val EXIT_DURATION_SEC = 0.62f
-private const val EXIT_HOLD_MS = 225L
+private const val EXIT_DURATION_SEC = 0.66f
+private const val EXIT_HOLD_MS = 238L
 private const val HIDE_FRACTION_THRESHOLD = 0.015f
 
 private enum class AntigravityPullPhase {
@@ -162,11 +161,11 @@ private class RainbowSpringPhysicsState {
     var hasLastRenderedMainY: Boolean = false
     var lastRenderedScaleX: Float = 1f
     var lastRenderedScaleY: Float = 1f
-    var exitStartLocalYDp: Float = 72f
+    var exitStartOffsetFromSlotTopDp: Float = 36f
     var exitStartSignedGapDp: Float = 74f
     var exitMinSignedGapDp: Float = 74f
     var exitAnchorAboveListDp: Float = 36f
-    var exitLiftDistanceDp: Float = 54f
+    var exitLiftDistanceDp: Float = 118f
     var exitStartScaleX: Float = 1f
     var exitStartScaleY: Float = 1f
     private var hasSyncedPull = false
@@ -192,6 +191,7 @@ private class RainbowSpringPhysicsState {
         hasLastRenderedMainY = false
         lastRenderedScaleX = 1f
         lastRenderedScaleY = 1f
+        exitStartOffsetFromSlotTopDp = 36f
         exitStartSignedGapDp = 74f
         exitMinSignedGapDp = 74f
         exitAnchorAboveListDp = 36f
@@ -257,15 +257,16 @@ private class RainbowSpringPhysicsState {
         val fallbackY = currentListTopYDp - defaultAnchorDp
         exitStartSignedGapDp = signedSlotGapDp
         exitMinSignedGapDp = signedSlotGapDp
-        exitStartLocalYDp = if (hasLastRenderedMainY) {
+        val startLocalYDp = if (hasLastRenderedMainY) {
             min(lastRenderedMainYDp, currentListTopYDp - 14f)
         } else {
             fallbackY
         }
-        exitAnchorAboveListDp = max(18f, currentListTopYDp - exitStartLocalYDp)
+        exitStartOffsetFromSlotTopDp = startLocalYDp - topBleedDp
+        exitAnchorAboveListDp = max(18f, currentListTopYDp - startLocalYDp)
         exitStartScaleX = lastRenderedScaleX
         exitStartScaleY = lastRenderedScaleY
-        exitLiftDistanceDp = (max(exitStartLocalYDp, topBleedDp) - topBleedDp * 0.20f).coerceIn(48f, 64f)
+        exitLiftDistanceDp = max(96f, max(0f, signedSlotGapDp) + 46f).coerceIn(96f, 128f)
         resetCoils()
     }
 
@@ -304,7 +305,8 @@ private class RainbowSpringPhysicsState {
         if (!reduceMotion && deficit > 0.18f) {
             bloomExpandDurationSec = 0.16f + deficit * 0.08f
             val lowMainYDp = topBleedDp + max(BASE_M_HEIGHT_DP * 0.5f + 4f, initialSlotDp - 10f - BASE_M_HEIGHT_DP * 0.5f)
-            bloomTargetSpanDp = min(max(50f, lowMainYDp - (topBleedDp * 0.42f)), 72f)
+            val coilCeilingYDp = max(BASE_M_HEIGHT_DP * 0.5f, topBleedDp - PULL_COIL_HEADROOM_ABOVE_SLOT_DP)
+            bloomTargetSpanDp = min(max(50f, lowMainYDp - coilCeilingYDp), 72f)
             for (i in RAINBOW_COILS.indices) {
                 val spec = RAINBOW_COILS[i]
                 active[i] = true
@@ -375,7 +377,8 @@ private fun computePullMainCenterYDp(visibleSlotDp: Float, topBleedDp: Float, pr
 
 private fun computePullSpringSpanDp(visibleSlotDp: Float, mainCenterYDp: Float, topBleedDp: Float): Float {
     val effectiveY = max(0f, visibleSlotDp - 12f)
-    val headroom = max(0f, mainCenterYDp - (topBleedDp * 0.34f + BASE_M_HEIGHT_DP * 0.36f))
+    val coilCeilingYDp = max(BASE_M_HEIGHT_DP * 0.5f, topBleedDp - PULL_COIL_HEADROOM_ABOVE_SLOT_DP)
+    val headroom = max(0f, mainCenterYDp - coilCeilingYDp)
     val onset = smoothstep(0f, 12f, effectiveY)
     val rawSpan = min(headroom * 0.92f, effectiveY * 0.98f) * onset
     return if (rawSpan <= 116f) {
@@ -383,6 +386,12 @@ private fun computePullSpringSpanDp(visibleSlotDp: Float, mainCenterYDp: Float, 
     } else {
         116f + (1f - exp(-(rawSpan - 116f) / 52f)) * 48f
     }
+}
+
+private fun upwardScrollOpacity(signedSlotGapDp: Float, topBleedDp: Float): Float {
+    if (signedSlotGapDp >= 0f) return 1f
+    val fadeDistance = max(44f, topBleedDp * 0.58f)
+    return 1f - smoothstep(0f, fadeDistance, -signedSlotGapDp)
 }
 
 /**
@@ -411,6 +420,7 @@ fun AntigravityPullToRefreshBox(
     modifier: Modifier = Modifier,
     revealHeight: Dp = 92.dp,
     listScrollOffsetPxProvider: () -> Float = { 0f },
+    topBarOverlay: @Composable BoxScope.() -> Unit = {},
     content: @Composable BoxScope.() -> Unit,
 ) {
     val context = LocalContext.current
@@ -442,7 +452,7 @@ fun AntigravityPullToRefreshBox(
     var didFireThresholdHaptic by remember { mutableStateOf(false) }
     var upwardDismissPx by remember { mutableFloatStateOf(0f) }
 
-    val topBleedDp = min(TOP_BLEED_DP, topBarHeight.value).dp
+    val topBleedDp = topBarHeight
     val topBleedPx = with(density) { topBleedDp.toPx() }
     val revealPx = with(density) { revealHeight.toPx() }
     val dampedTranslationPx by remember(state, revealPx) {
@@ -715,9 +725,9 @@ fun AntigravityPullToRefreshBox(
                         reduceMotion = reduceMotion,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .padding(top = (topBarHeight - topBleedDp).coerceAtLeast(0.dp))
                             .fillMaxWidth()
-                            .height(visibleSlotDp + topBleedDp)
+                            .height(topBleedDp + visibleSlotDp)
+                            .clipToBounds()
                     )
                 }
             }
@@ -732,6 +742,7 @@ fun AntigravityPullToRefreshBox(
                 },
             content = content
         )
+        topBarOverlay()
     }
 }
 
@@ -752,11 +763,7 @@ private fun AntigravityPullRefreshCanvas(
     val echoPath = remember { Path() }
     val layerPaint = remember { Paint() }
 
-    Canvas(
-        modifier = modifier.graphicsLayer {
-            compositingStrategy = CompositingStrategy.Offscreen
-        }
-    ) {
+    Canvas(modifier = modifier) {
         @Suppress("UNUSED_EXPRESSION")
         frameTick // Observe frame invalidation for live spring physics redraws
         val w = size.width
@@ -778,14 +785,7 @@ private fun AntigravityPullRefreshCanvas(
 
         val pullCollapseAlpha = smoothstep(4f, 26f, visibleSlotDp)
         val pullCollapseFrost = 1f - smoothstep(10f, 42f, visibleSlotDp)
-
-        fun topEdgeVisibility(centerYDp: Float): Float {
-            return if (bleedDp > 10f) {
-                smoothstep(2f, max(14f, bleedDp * 0.85f), centerYDp)
-            } else {
-                smoothstep(-BASE_M_HEIGHT_DP * 0.35f, 14f, centerYDp)
-            }
-        }
+        val scrollFade = upwardScrollOpacity(signedSlotGapDp, bleedDp)
 
         if (reduceMotion) {
             val mCenterYDp = when (phase) {
@@ -808,7 +808,7 @@ private fun AntigravityPullRefreshCanvas(
                 AntigravityPullPhase.Converging,
                 AntigravityPullPhase.Refreshing -> 0.72f + 0.28f * sin(phaseElapsedSec * 3.0f)
                 AntigravityPullPhase.Completing -> (1f - (phaseElapsedSec / EXIT_DURATION_SEC).coerceIn(0f, 1f))
-            } * topEdgeVisibility(mCenterYDp)
+            } * scrollFade
             if (alpha > 0.01f) {
                 drawBrandM(
                     mPath = mPath,
@@ -827,14 +827,13 @@ private fun AntigravityPullRefreshCanvas(
             AntigravityPullPhase.Idle -> return@Canvas
 
             AntigravityPullPhase.Pulling -> {
-                if (pullCollapseAlpha <= 0.01f) return@Canvas
+                if (pullCollapseAlpha <= 0.01f || scrollFade <= 0.01f) return@Canvas
                 val p = pullFraction.coerceIn(0f, 2.6f)
                 val reveal = smoothstep(0.05f, 0.28f, p)
                 val mainScale = lerpF(0.84f, 1.0f, reveal)
                 val mainCenterYDp = computePullMainCenterYDp(visibleSlotDp, bleedDp, p) + min(0f, signedSlotGapDp)
                 if (mainCenterYDp + BASE_M_HEIGHT_DP * 0.70f <= 0f) return@Canvas
-                val topVis = topEdgeVisibility(mainCenterYDp)
-                val mainAlpha = smoothstep(0.05f, 0.22f, p) * pullCollapseAlpha * topVis
+                val mainAlpha = smoothstep(0.05f, 0.22f, p) * pullCollapseAlpha * scrollFade
                 val mainCenterY = mainCenterYDp * dpPx
                 val liveSpanDp = computePullSpringSpanDp(visibleSlotDp, mainCenterYDp, bleedDp)
 
@@ -844,7 +843,7 @@ private fun AntigravityPullRefreshCanvas(
                     val liftDp = max(0f, liveSpanDp * spec.coilFrac + springPhysics.oscDp[i])
                     if (liftDp <= 0.8f) continue
                     val py = mainCenterY - liftDp * dpPx
-                    if (py <= 2f * dpPx || py >= h - 2f * dpPx) continue
+                    if (py + baseH * 0.60f <= 0f || py >= h - 2f * dpPx) continue
 
                     val revealK = smoothstep(1.5f, 10.0f + spec.coilFrac * 18.0f, liftDp)
                     if (revealK <= 0.01f) continue
@@ -856,7 +855,7 @@ private fun AntigravityPullRefreshCanvas(
                     val sy = s * (1f + stretchRatio * 0.055f)
                     val c = if (isDark) spec.darkColor else spec.lightColor
                     val maxA = (if (isDark) spec.darkAlpha else spec.lightAlpha) * armedBoost
-                    val alpha = (revealK * maxA).coerceIn(0f, 0.56f) * pullCollapseAlpha * topVis
+                    val alpha = (revealK * maxA).coerceIn(0f, 0.56f) * pullCollapseAlpha * scrollFade
                     drawColoredOutline(
                         path = echoPath,
                         center = Offset(centerX, py),
@@ -868,7 +867,6 @@ private fun AntigravityPullRefreshCanvas(
                 }
 
                 if (mainAlpha > 0.01f) {
-                    val topEdgeFrost = 1f - smoothstep(bleedDp * 0.20f, bleedDp + 22f, mainCenterYDp)
                     springPhysics.lastRenderedMainYDp = mainCenterYDp
                     springPhysics.hasLastRenderedMainY = true
                     springPhysics.lastRenderedScaleX = mainScale
@@ -881,7 +879,7 @@ private fun AntigravityPullRefreshCanvas(
                         height = baseH * mainScale,
                         alpha = mainAlpha,
                         shimmerProgress = null,
-                        frostBlur = max(pullCollapseFrost * 0.65f, topEdgeFrost * 0.85f)
+                        frostBlur = pullCollapseFrost * 0.35f
                     )
                 }
             }
@@ -925,9 +923,8 @@ private fun AntigravityPullRefreshCanvas(
                 springPhysics.lastRenderedScaleY = mainScaleY
 
                 if (mainCenterYDp + BASE_M_HEIGHT_DP * 0.85f <= 0f) return@Canvas
-                val visibility = topEdgeVisibility(mainCenterYDp)
+                val visibility = scrollFade
                 if (visibility <= 0.01f) return@Canvas
-                val topEdgeFrost = 1f - smoothstep(bleedDp * 0.18f, bleedDp + 18f, mainCenterYDp)
 
                 val bloomVisibility = if (isBlooming) {
                     smoothstep(0f, 0.35f, (elapsed / max(bloomDur, 0.01f)).coerceIn(0f, 1f))
@@ -943,7 +940,7 @@ private fun AntigravityPullRefreshCanvas(
 
                     val liftDp = springPhysics.liftDp[i]
                     val py = mainCenterY - liftDp * dpPx
-                    if (py <= 1f * dpPx || py >= h - 1f * dpPx) continue
+                    if (py + baseH * 0.60f <= 0f || py >= h - 1f * dpPx) continue
                     val proximity = (abs(liftDp) / max(18f, spec.coilFrac * 70f)).coerceIn(0f, 1f)
                     val s = lerpF(1f, spec.scale, proximity)
                     val bloomStretch = if (isBlooming) (liftDp / 90f).coerceIn(0f, 1f) else 0f
@@ -992,8 +989,7 @@ private fun AntigravityPullRefreshCanvas(
                     width = baseW * mainScaleX,
                     height = baseH * mainScaleY,
                     alpha = visibility,
-                    shimmerProgress = mergeSheen,
-                    frostBlur = topEdgeFrost * 0.75f
+                    shimmerProgress = mergeSheen
                 )
             }
 
@@ -1019,9 +1015,8 @@ private fun AntigravityPullRefreshCanvas(
                 springPhysics.lastRenderedScaleY = sy
 
                 if (mCenterYDp + BASE_M_HEIGHT_DP * 0.85f <= 0f) return@Canvas
-                val visibility = topEdgeVisibility(mCenterYDp)
+                val visibility = scrollFade
                 if (visibility <= 0.01f) return@Canvas
-                val topEdgeFrost = 1f - smoothstep(bleedDp * 0.18f, bleedDp + 18f, mCenterYDp)
 
                 val cycle = (hoverAge % 1.35f) / 1.35f
                 if (cycle < 0.72f && idleBobDamping > 0.15f) {
@@ -1046,22 +1041,22 @@ private fun AntigravityPullRefreshCanvas(
                     width = baseW * sx,
                     height = baseH * sy,
                     alpha = visibility,
-                    shimmerProgress = null,
-                    frostBlur = topEdgeFrost * 0.75f
+                    shimmerProgress = null
                 )
             }
 
             AntigravityPullPhase.Completing -> {
-                // Stage 4: Anti-Gravity Weightless Upward Float & Slow Frosted Dissolve,
-                // constrained above the real moving list top so a rapid upward scroll always
-                // carries M upward off-screen instead of hovering over scrolled cards.
+                // Stage 4: Anti-Gravity Weightless Upward Float & Uniform Dissolve.
+                // Floats unobstructed all the way toward the top edge of the screen above the Top Bar
+                // with pure uniform alpha fade (zero mid-air mask or occlusion), staying above the list top.
                 val elapsed = phaseElapsedSec.coerceAtLeast(0f)
                 val t = (elapsed / EXIT_DURATION_SEC).coerceIn(0f, 1f)
 
-                val lift = 0.35f * (t * t) + 0.65f * smoothstep(0f, 1f, t)
-                val naturalYDp = springPhysics.exitStartLocalYDp - lift * springPhysics.exitLiftDistanceDp
+                val lift = 0.30f * (t * t) + 0.70f * smoothstep(0f, 1f, t)
+                val naturalYDp = (bleedDp + springPhysics.exitStartOffsetFromSlotTopDp) - lift * springPhysics.exitLiftDistanceDp
                 val anchoredListTopYDp = bleedDp + min(springPhysics.exitMinSignedGapDp, signedSlotGapDp)
-                val maxYAnchoredToListDp = anchoredListTopYDp - springPhysics.exitAnchorAboveListDp
+                val minClearanceAboveListDp = min(springPhysics.exitAnchorAboveListDp, BASE_M_HEIGHT_DP * 0.5f + 8f)
+                val maxYAnchoredToListDp = anchoredListTopYDp - minClearanceAboveListDp
                 val mCenterYDp = min(naturalYDp, maxYAnchoredToListDp)
                 if (mCenterYDp + BASE_M_HEIGHT_DP * 0.85f <= 0f) return@Canvas
                 val mCenterY = mCenterYDp * dpPx
@@ -1071,16 +1066,14 @@ private fun AntigravityPullRefreshCanvas(
                 val sy = lerpF(springPhysics.exitStartScaleY, 0.88f, lift) + launchBreath
 
                 val shimmerU = (t / 0.42f).coerceIn(0f, 1f)
-                val fadeU = smoothstep(0.18f, 0.96f, t)
-                val topVis = topEdgeVisibility(mCenterYDp)
-                val mAlpha = (1f - fadeU).let { it * sqrt(max(0f, it)) } * topVis
-                val topEdgeFrost = 1f - smoothstep(bleedDp * 0.15f, bleedDp * 0.95f, mCenterYDp)
-                val frostAmount = max(topEdgeFrost, smoothstep(0.24f, 0.92f, t)) * 0.85f
+                val fadeU = smoothstep(0.14f, 0.96f, t)
+                val mAlpha = (1f - fadeU).coerceAtLeast(0f).pow(1.35f) * scrollFade
+                val frostAmount = smoothstep(0.32f, 0.96f, t) * 0.38f
 
                 val eu = ((t - 0.04f) / 0.56f).coerceIn(0f, 1f)
-                if (eu > 0f && eu < 1f && topVis > 0.01f) {
+                if (eu > 0f && eu < 1f && scrollFade > 0.01f) {
                     val grow = easeOutCubic(eu)
-                    val fade = sin(eu * PI.toFloat()) * (1f - eu * 0.38f) * topVis
+                    val fade = sin(eu * PI.toFloat()) * (1f - eu * 0.38f) * scrollFade
                     val nc = if (isDark) Color(0.76f, 0.84f, 0.96f) else Color(0.45f, 0.50f, 0.58f)
                     drawColoredOutline(
                         path = echoPath,
@@ -1106,33 +1099,6 @@ private fun AntigravityPullRefreshCanvas(
                 }
             }
         }
-
-        // Fixed physical top frosted-glass dissolve corridor so the mist line never shifts while collapsing.
-        val topFadePx = min(topBleedPx * 0.72f, 30f * dpPx)
-        val topEnd = min(0.85f, topFadePx / h)
-        val botFeather = min(8f * dpPx, max(0f, h - topFadePx - 2f * dpPx))
-        val botStart = max(topEnd + 0.02f, 1f - botFeather / h)
-        val botMid = botStart + (1f - botStart) * 0.52f
-        val featherMask = Brush.verticalGradient(
-            colorStops = arrayOf(
-                0.00f to Color.Black.copy(alpha = 0.00f),
-                (topEnd * 0.28f) to Color.Black.copy(alpha = 0.08f),
-                (topEnd * 0.56f) to Color.Black.copy(alpha = 0.38f),
-                (topEnd * 0.81f) to Color.Black.copy(alpha = 0.82f),
-                topEnd to Color.Black.copy(alpha = 1.00f),
-                botStart to Color.Black.copy(alpha = 1.00f),
-                botMid to Color.Black.copy(alpha = 0.48f),
-                1.00f to Color.Black.copy(alpha = 0.00f),
-            ),
-            startY = 0f,
-            endY = h
-        )
-        drawRect(
-            brush = featherMask,
-            topLeft = Offset.Zero,
-            size = Size(w, h),
-            blendMode = BlendMode.DstIn
-        )
     }
 }
 

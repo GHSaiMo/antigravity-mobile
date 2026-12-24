@@ -26,7 +26,9 @@ enum PullRefreshGeometryTests {
         testContinuousCrossingAtZeroEvenWithNavBarLayoutLag()
         testRestingSubPixelNoiseStaysAtZero()
         testNilLargeTitleFallsBackToMinOfScrollAndContentGap()
-        testTopBleedUsesWindowSafeTopAcrossDevicesAndOffsetHosts()
+        testTopBleedReachesHostTopEdgeWithoutMidAirCutoff()
+        testUpwardScrollOpacityStaysFullAtRestAndDecaysSmoothlyOnScrollUp()
+        testExitLiftDistanceAlwaysExceedsCollapseTravel()
         testRefreshAnchorContinuousAcrossSettleReferenceGap()
         testCanvasFrameUpdateDebouncePreservesZeroTransitions()
         print("PullRefreshGeometryTests passed")
@@ -121,37 +123,70 @@ enum PullRefreshGeometryTests {
         )
     }
 
-    static func testTopBleedUsesWindowSafeTopAcrossDevicesAndOffsetHosts() {
-        // iPhone Dynamic Island + iOS 26 (safeTop=62, contentRow=54 -> slotTop=116)
+    static func testTopBleedReachesHostTopEdgeWithoutMidAirCutoff() {
+        // Canvas must extend all the way to y=0 (host top edge) on every device so there is never an invisible mid-air clipping edge.
         assertEqual(
             PullRefreshGeometry.computeTopBleed(slotTopInHost: 116.0, safeTopInHost: 62.0),
-            46.0,
-            "iPhone iOS 26 Dynamic Island should get full 46pt top bleed"
+            116.0,
+            "iPhone iOS 26 Dynamic Island should extend full 116pt to host top"
         )
-        // iPhone Dynamic Island + iOS 18 (safeTop=59, contentRow=44 -> slotTop=103)
         assertEqual(
             PullRefreshGeometry.computeTopBleed(slotTopInHost: 103.0, safeTopInHost: 59.0),
-            42.0,
-            "iPhone iOS 18 Dynamic Island should get 42pt top bleed"
+            103.0,
+            "iPhone iOS 18 Dynamic Island should extend full 103pt to host top"
         )
-        // iPhone SE (safeTop=20, contentRow=44 -> slotTop=64)
         assertEqual(
             PullRefreshGeometry.computeTopBleed(slotTopInHost: 64.0, safeTopInHost: 20.0),
-            42.0,
-            "iPhone SE should get 42pt top bleed"
+            64.0,
+            "iPhone SE should extend full 64pt to host top"
         )
-        // Offset sheet / Stage Manager host starting below status bar (converted safeTop < 0 clamped to 0)
         assertEqual(
             PullRefreshGeometry.computeTopBleed(slotTopInHost: 54.0, safeTopInHost: -20.0),
-            46.0,
-            "offset container should clamp negative safeTop to 0 and keep full bleed"
+            54.0,
+            "offset container should extend full 54pt to host top"
         )
-        // Zero slotTop (non-translucent bar below nav) must clamp safely to 0
         assertEqual(
             PullRefreshGeometry.computeTopBleed(slotTopInHost: 0.0, safeTopInHost: 54.0),
             0.0,
             "zero slotTop must yield zero bleed"
         )
+        assertEqual(
+            PullRefreshGeometry.computeTopBleed(slotTopInHost: -12.0),
+            0.0,
+            "negative slotTop must clamp to zero"
+        )
+    }
+
+    static func testUpwardScrollOpacityStaysFullAtRestAndDecaysSmoothlyOnScrollUp() {
+        // Active pull, refresh hold, and resting top must stay 1.0 (no spatial curtain).
+        for gap in [90.0 as CGFloat, 62.0, 20.0, 0.5, 0.0] {
+            assertEqual(
+                PullRefreshGeometry.upwardScrollOpacity(signedSlotGap: gap, topBleed: 116.0),
+                1.0,
+                "signedSlotGap=\(gap) must remain fully opaque"
+            )
+        }
+        // Manual upward scroll fades monotonically from 1.0 down to 0.0.
+        var prev: CGFloat = 1.0
+        for gap in stride(from: -1.0 as CGFloat, through: -80.0, by: -4.0) {
+            let cur = PullRefreshGeometry.upwardScrollOpacity(signedSlotGap: gap, topBleed: 116.0)
+            assertTrue(cur <= prev + 1e-4, "upward scroll fade must be monotonic at gap=\(gap)")
+            assertTrue(cur >= 0.0 && cur <= 1.0, "opacity out of bounds at gap=\(gap)")
+            prev = cur
+        }
+        assertEqual(
+            PullRefreshGeometry.upwardScrollOpacity(signedSlotGap: -80.0, topBleed: 116.0),
+            0.0,
+            "deep upward scroll should fade completely to 0"
+        )
+    }
+
+    static func testExitLiftDistanceAlwaysExceedsCollapseTravel() {
+        for gap in [0.0 as CGFloat, 30.0, 62.0, 74.0] {
+            let lift = PullRefreshGeometry.resolveExitLiftDistance(signedSlotGap: gap)
+            assertTrue(lift >= gap + 40.0, "exit lift (\(lift)) must exceed collapse gap (\(gap)) by >= 40pt so M keeps rising")
+            assertTrue(lift <= 128.0, "exit lift must stay bounded")
+        }
     }
 
     static func testRefreshAnchorContinuousAcrossSettleReferenceGap() {
