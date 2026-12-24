@@ -599,6 +599,33 @@ func runHubRemoveCmd(args []string) {
 	fmt.Print(i18n.SanitizeCLI(i18n.CatKV("gateway.hub_cli.removed_node_from_hub_p1", "p1", target)))
 }
 
+func fetchHubActiveFilter(client *http.Client, baseURL, adminToken string) (string, error) {
+	req, err := http.NewRequest(http.MethodGet, strings.TrimRight(baseURL, "/")+"/gateway/hub/filter", nil)
+	if err != nil {
+		return "", err
+	}
+	if adminToken != "" {
+		req.Header.Set("Authorization", "Bearer "+adminToken)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var out map[string]string
+	if err := json.Unmarshal(body, &out); err != nil {
+		return "", fmt.Errorf("invalid filter response: %w", err)
+	}
+	return out["active_filter"], nil
+}
+
 func runHubFilterCmd(args []string) {
 	fs := flag.NewFlagSet("hub filter", flag.ExitOnError)
 	portFlag := fs.Int("port", defaultPort(), "Hub port")
@@ -607,20 +634,16 @@ func runHubFilterCmd(args []string) {
 	target := strings.TrimSpace(fs.Arg(0))
 	if target == "" {
 		// Show current filter
-		u := fmt.Sprintf("http://127.0.0.1:%d/gateway/hub/filter", *portFlag)
-		req, _ := http.NewRequest(http.MethodGet, u, nil)
-		if tok := loadAdminTokenForCLI(); tok != "" {
-			req.Header.Set("Authorization", "Bearer "+tok)
-		}
-		resp, err := hubAdminHTTPClient().Do(req)
+		activeFilter, err := fetchHubActiveFilter(
+			hubAdminHTTPClient(),
+			fmt.Sprintf("http://127.0.0.1:%d", *portFlag),
+			loadAdminTokenForCLI(),
+		)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "❌ %v\n", err)
 			os.Exit(1)
 		}
-		defer resp.Body.Close()
-		var out map[string]string
-		_ = json.NewDecoder(resp.Body).Decode(&out)
-		fmt.Printf("Active Hub Filter: %s\n", out["active_filter"])
+		fmt.Printf("Active Hub Filter: %s\n", activeFilter)
 		return
 	}
 

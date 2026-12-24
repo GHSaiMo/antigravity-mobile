@@ -240,3 +240,40 @@ func TestProbeLiveGatewayHeaders(t *testing.T) {
 		t.Fatalf("LANURL = %q", got.LANURL)
 	}
 }
+
+func TestResolveCurrentGatewayAccessURLs_HonorsMultigravityTLSEnv(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/version" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"app_name":"Multigravity","version":"1.9.9"}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatalf("parse url: %v", err)
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		t.Fatalf("parse port: %v", err)
+	}
+
+	t.Setenv("CF_TUNNEL_ENABLED", "false")
+	t.Setenv("MGY_CUSTOM_RELAY_ENDPOINT", "")
+	t.Setenv("MGY_CUSTOM_RELAY_TOKEN", "")
+	t.Setenv("MGY_TLS_CERT", "")
+	t.Setenv("MGY_TLS_KEY", "")
+	t.Setenv("MGY_TLS_PORT", "")
+	t.Setenv("MULTIGRAVITY_TLS_CERT", "/tmp/test-cert.pem")
+	t.Setenv("MULTIGRAVITY_TLS_KEY", "/tmp/test-key.pem")
+	t.Setenv("MULTIGRAVITY_TLS_PORT", "59443")
+	t.Setenv("DDNS_HOST", "ddns.example.com")
+
+	info := resolveCurrentGatewayAccessURLs(port)
+	if info.CustomHTTPSURL != "https://ddns.example.com:59443" {
+		t.Fatalf("CustomHTTPSURL = %q, want https://ddns.example.com:59443", info.CustomHTTPSURL)
+	}
+}

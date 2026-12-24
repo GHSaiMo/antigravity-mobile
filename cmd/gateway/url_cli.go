@@ -145,20 +145,15 @@ func resolveCurrentGatewayAccessURLs(port int) gatewayAccessURLs {
 	if port <= 0 {
 		port = defaultPort()
 	}
-	tlsPort := 58943
-	if v := strings.TrimSpace(os.Getenv("MGY_TLS_PORT")); v != "" {
-		if p, err := strconv.Atoi(v); err == nil && p > 0 && p <= 65535 {
-			tlsPort = p
-		}
-	}
+	tlsCfg := config.GetTLSConfig()
 	return resolveGatewayAccessURLs(gatewayURLResolveDeps{
 		Port:           port,
 		CFConfig:       config.GetCloudflareConfig(),
 		CustomRelayCfg: config.GetCustomRelayConfig(),
 		DDNSHost:       strings.TrimSpace(os.Getenv("DDNS_HOST")),
-		TLSCert:        strings.TrimSpace(os.Getenv("MGY_TLS_CERT")),
-		TLSKey:         strings.TrimSpace(os.Getenv("MGY_TLS_KEY")),
-		TLSPort:        tlsPort,
+		TLSCert:        tlsCfg.CertFile,
+		TLSKey:         tlsCfg.KeyFile,
+		TLSPort:        tlsCfg.Port,
 		DetectLANIPv4: func() string {
 			return strings.TrimSpace(auth.DetectNetworkAddresses().LANIPv4)
 		},
