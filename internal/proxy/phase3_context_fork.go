@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -197,7 +198,7 @@ type ContextMentionItem struct {
 
 // validateContextLocalURI ensures a local file or directory URI/path attached as `@mention`
 // context is an absolute, non-root path that passes IsSafeReadableFilePath (blocking `.env`,
-// `~/.ssh`, `mcp_config.json`, symlinks escaping allowed roots, etc.).
+// `~/.ssh`, `mcp_config.json`, private-key `.key` headers, and symlinks escaping allowed roots).
 func validateContextLocalURI(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || strings.ContainsRune(trimmed, 0) {
@@ -206,24 +207,61 @@ func validateContextLocalURI(raw string) (string, error) {
 	if strings.Contains(trimmed, "://") && !(len(trimmed) >= len("file://") && strings.EqualFold(trimmed[:len("file://")], "file://")) {
 		return "", fmt.Errorf("invalid_argument: unsupported context URI scheme")
 	}
-	localPath := uriToFilePath(trimmed)
-	if localPath == "" || strings.ContainsRune(localPath, 0) {
+	localPath := stripWindowsLeadingSlashForOS(runtime.GOOS, uriToFilePath(trimmed))
+	if localPath == "" || strings.ContainsRune(localPath, 0) || !filepath.IsAbs(localPath) {
 		return "", fmt.Errorf("invalid_argument: invalid context file path")
 	}
 	cleanPath := filepath.Clean(localPath)
 	if isDriveRoot(cleanPath) || !IsSafeReadableFilePath(cleanPath) {
 		return "", fmt.Errorf("invalid_argument: context path not allowed")
 	}
+	resolved, ok := evalSymlinksExistingPrefixChecked(cleanPath)
+	if !ok || isDriveRoot(resolved) || !IsSafeReadableFilePath(resolved) {
+		return "", fmt.Errorf("invalid_argument: context path not allowed")
+	}
+	if isKeyExtensionPath(cleanPath) || isKeyExtensionPath(resolved) {
+		f, err := openRegularNoFollow(resolved)
+		if err == nil {
+			isPrivKey := isPrivateKeyFileHeader(f)
+			_ = f.Close()
+			if isPrivKey {
+				return "", fmt.Errorf("invalid_argument: context path not allowed")
+			}
+		} else if !os.IsNotExist(err) {
+			return "", fmt.Errorf("invalid_argument: context path not allowed")
+		}
+	}
+	if fi, lerr := os.Lstat(cleanPath); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return filePathToURI(resolved), nil
+	}
 	return filePathToURI(cleanPath), nil
 }
 
 func validateContextLinkURL(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", fmt.Errorf("invalid_argument: empty link url")
+	if trimmed == "" || len(trimmed) > 8192 || strings.ContainsAny(trimmed, "\r\n\x00") {
+		return "", fmt.Errorf("invalid_argument: unsupported link url")
 	}
 	u, err := url.Parse(trimmed)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	if err != nil || u.Host == "" || u.User != nil {
+		return "", fmt.Errorf("invalid_argument: unsupported link url")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", fmt.Errorf("invalid_argument: unsupported link url")
+	}
+	if portStr := u.Port(); portStr != "" {
+		pn, pErr := strconv.Atoi(portStr)
+		if pErr != nil || pn <= 0 || pn > 65535 {
+			return "", fmt.Errorf("invalid_argument: unsupported link url")
+		}
+	}
+	host := normalizeAIAssistHost(u.Hostname())
+	if host == "" || isBlockedMetadataHost(host) || isReservedInvalidHost(host) ||
+		isLoopbackAIAssistHost(host) || isNonCanonicalNumericIPv4Host(host) {
+		return "", fmt.Errorf("invalid_argument: unsupported link url")
+	}
+	if ip, ok := parseAIAssistIP(host); ok && (ip.IsLoopback() || isBlockedAIAssistIP(ip)) {
 		return "", fmt.Errorf("invalid_argument: unsupported link url")
 	}
 	return trimmed, nil
@@ -394,10 +432,138 @@ func sanitizeContextScopeItem(scopeItem map[string]interface{}) (map[string]inte
 	return nil, fmt.Errorf("invalid_argument: empty scopeItem")
 }
 
-// validateRawScopeItems ensures direct `items[].item.{file,directory,textBlock}` payloads cannot smuggle
-// sensitive or out-of-root local paths or oversized quotes past `contextItems` normalization.
+func validateScopeLocalPathFields(sub map[string]interface{}, keys []string, requireAtLeastOne bool) (bool, error) {
+	found := false
+	for _, k := range keys {
+		rawVal, exists := sub[k]
+		if !exists || rawVal == nil {
+			continue
+		}
+		s, ok := rawVal.(string)
+		if !ok {
+			return false, fmt.Errorf("invalid_argument: malformed context path field %q", k)
+		}
+		if strings.TrimSpace(s) == "" {
+			continue
+		}
+		normURI, err := validateContextLocalURI(s)
+		if err != nil {
+			return false, err
+		}
+		sub[k] = normURI
+		found = true
+	}
+	if requireAtLeastOne && !found {
+		return false, fmt.Errorf("invalid_argument: missing context file path")
+	}
+	return found, nil
+}
+
+func validateScopeFlexibleURIOrPathFields(sub map[string]interface{}, keys []string) error {
+	for _, k := range keys {
+		rawVal, exists := sub[k]
+		if !exists || rawVal == nil {
+			continue
+		}
+		s, ok := rawVal.(string)
+		if !ok {
+			return fmt.Errorf("invalid_argument: malformed context field %q", k)
+		}
+		trimmed := strings.TrimSpace(s)
+		if trimmed == "" {
+			continue
+		}
+		lower := strings.ToLower(trimmed)
+		if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+			normURL, err := validateContextLinkURL(trimmed)
+			if err != nil {
+				return err
+			}
+			sub[k] = normURL
+			continue
+		}
+		if isRemoteURI(trimmed) {
+			if !isSafeRemoteSearchPath(trimmed) {
+				return fmt.Errorf("invalid_argument: context path not allowed")
+			}
+			continue
+		}
+		normURI, err := validateContextLocalURI(trimmed)
+		if err != nil {
+			return err
+		}
+		sub[k] = normURI
+	}
+	return nil
+}
+
+func validateNoSmuggledScopePaths(v interface{}, depth int) error {
+	if depth > 8 {
+		return fmt.Errorf("invalid_argument: context scope item nested too deeply")
+	}
+	switch val := v.(type) {
+	case map[string]interface{}:
+		for k, child := range val {
+			lk := strings.ToLower(strings.TrimSpace(k))
+			if s, ok := child.(string); ok {
+				trimmed := strings.TrimSpace(s)
+				if trimmed == "" {
+					continue
+				}
+				switch lk {
+				case "absoluteuri", "absolute_uri", "filepath", "file_path", "rulepath", "rule_path", "localpath", "local_path":
+					if isRemoteURI(trimmed) {
+						if !isSafeRemoteSearchPath(trimmed) {
+							return fmt.Errorf("invalid_argument: context path not allowed")
+						}
+					} else if _, err := validateContextLocalURI(trimmed); err != nil {
+						return err
+					}
+					continue
+				case "url":
+					if _, err := validateContextLinkURL(trimmed); err != nil {
+						return err
+					}
+					continue
+				}
+				lower := strings.ToLower(trimmed)
+				if strings.HasPrefix(lower, "file://") {
+					if _, err := validateContextLocalURI(trimmed); err != nil {
+						return err
+					}
+				} else if isRemoteURI(trimmed) && !isSafeRemoteSearchPath(trimmed) {
+					return fmt.Errorf("invalid_argument: context path not allowed")
+				}
+				continue
+			}
+			if err := validateNoSmuggledScopePaths(child, depth+1); err != nil {
+				return err
+			}
+		}
+	case []interface{}:
+		for _, elem := range val {
+			if err := validateNoSmuggledScopePaths(elem, depth+1); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// validateRawScopeItems strictly allowlists and validates every `items[].item.<variant>` entry
+// so sensitive or out-of-root local paths cannot be smuggled past `contextItems` normalization
+// via alternate ContextScopeItem oneof variants (e.g. fileLineRange, codeContext, cciWithSubrange, rule).
 func validateRawScopeItems(rawMap map[string]interface{}) error {
+	_, err := validateRawScopeItemsWithChanged(rawMap)
+	return err
+}
+
+// validateRawScopeItemsWithChanged validates and normalizes raw `items[].item.<variant>` entries
+// and reports whether any scope item was present/normalized so callers know to re-marshal rawMap.
+func validateRawScopeItemsWithChanged(rawMap map[string]interface{}) (bool, error) {
 	items, _ := rawMap["items"].([]interface{})
+	pathKeys := []string{"absoluteUri", "absolute_uri", "uri", "path", "filePath", "file_path"}
+	normalized := false
 	for _, it := range items {
 		m, ok := it.(map[string]interface{})
 		if !ok {
@@ -407,52 +573,114 @@ func validateRawScopeItems(rawMap map[string]interface{}) error {
 		if !ok || inner == nil {
 			continue
 		}
-		for _, field := range []string{"file", "directory"} {
-			if rawSub, exists := inner[field]; exists {
-				sub, ok := rawSub.(map[string]interface{})
-				if !ok || sub == nil {
-					return fmt.Errorf("invalid_argument: malformed %s scope item", field)
-				}
+		keys := make([]string, 0, len(inner))
+		for k := range inner {
+			keys = append(keys, k)
+		}
+		for _, k := range keys {
+			rawSub := inner[k]
+			sub, ok := rawSub.(map[string]interface{})
+			if !ok || sub == nil {
+				return false, fmt.Errorf("invalid_argument: malformed %s scope item", k)
+			}
+			normalized = true
+			switch k {
+			case "file", "directory":
 				rawURI := extractScopeAbsoluteURI(sub)
 				normURI, err := validateContextLocalURI(rawURI)
 				if err != nil {
-					return err
+					return false, err
 				}
-				inner[field] = map[string]interface{}{"absoluteUri": normURI}
-			}
-		}
-		for _, tbKey := range []string{"textBlock", "text_block"} {
-			if rawTB, exists := inner[tbKey]; exists {
-				sub, ok := rawTB.(map[string]interface{})
-				if !ok || sub == nil {
-					return fmt.Errorf("invalid_argument: malformed %s scope item", tbKey)
+				if _, err := validateScopeLocalPathFields(sub, []string{"uri", "path", "filePath", "file_path"}, false); err != nil {
+					return false, err
 				}
+				inner[k] = map[string]interface{}{"absoluteUri": normURI}
+			case "textBlock", "text_block":
 				safeTB, err := sanitizeTextBlockScopeItem(sub)
 				if err != nil {
-					return err
+					return false, err
 				}
 				delete(inner, "text_block")
 				inner["textBlock"] = safeTB["textBlock"]
+			case "link":
+				rawURL, _ := sub["url"].(string)
+				normURL, err := validateContextLinkURL(rawURL)
+				if err != nil {
+					return false, err
+				}
+				linkObj := map[string]interface{}{"url": normURL}
+				if title, _ := sub["title"].(string); strings.TrimSpace(title) != "" {
+					linkObj["title"] = strings.TrimSpace(title)
+				}
+				inner["link"] = linkObj
+			case "fileLineRange", "file_line_range", "codeContext", "code_context":
+				found, err := validateScopeLocalPathFields(sub, pathKeys, false)
+				if err != nil {
+					return false, err
+				}
+				for _, nestedKey := range []string{"file", "cci"} {
+					if nested, exists := sub[nestedKey]; exists && nested != nil {
+						nm, ok := nested.(map[string]interface{})
+						if !ok {
+							return false, fmt.Errorf("invalid_argument: malformed %s.%s scope item", k, nestedKey)
+						}
+						nf, err := validateScopeLocalPathFields(nm, pathKeys, false)
+						if err != nil {
+							return false, err
+						}
+						if nf {
+							found = true
+						}
+					}
+				}
+				if !found {
+					return false, fmt.Errorf("invalid_argument: %s scope item missing valid file path", k)
+				}
+			case "cciWithSubrange", "cci_with_subrange":
+				found, err := validateScopeLocalPathFields(sub, pathKeys, false)
+				if err != nil {
+					return false, err
+				}
+				if nested, exists := sub["cci"]; exists && nested != nil {
+					nm, ok := nested.(map[string]interface{})
+					if !ok {
+						return false, fmt.Errorf("invalid_argument: malformed %s.cci scope item", k)
+					}
+					nf, err := validateScopeLocalPathFields(nm, pathKeys, false)
+					if err != nil {
+						return false, err
+					}
+					if nf {
+						found = true
+					}
+				}
+				if !found {
+					return false, fmt.Errorf("invalid_argument: %s scope item missing valid file path", k)
+				}
+			case "rule":
+				if _, err := validateScopeLocalPathFields(sub, append([]string{"rulePath", "rule_path"}, pathKeys...), true); err != nil {
+					return false, err
+				}
+			case "recipe", "dynamicContext", "dynamic_context":
+				if err := validateScopeFlexibleURIOrPathFields(sub, append([]string{"url"}, pathKeys...)); err != nil {
+					return false, err
+				}
+				if err := validateNoSmuggledScopePaths(sub, 0); err != nil {
+					return false, err
+				}
+			case "slashCommand", "slash_command":
+				// Validated and replaced server-side by expandSlashCommandsForLang.
+			case "conversation", "plugin", "knowledge", "slack", "github", "jira",
+				"googleDrive", "google_drive", "terminal", "browserPage", "browser_page":
+				if err := validateNoSmuggledScopePaths(sub, 0); err != nil {
+					return false, err
+				}
+			default:
+				return false, fmt.Errorf("invalid_argument: unsupported context scopeItem %q", k)
 			}
-		}
-		if rawLink, exists := inner["link"]; exists {
-			sub, ok := rawLink.(map[string]interface{})
-			if !ok || sub == nil {
-				return fmt.Errorf("invalid_argument: malformed link scope item")
-			}
-			rawURL, _ := sub["url"].(string)
-			normURL, err := validateContextLinkURL(rawURL)
-			if err != nil {
-				return err
-			}
-			linkObj := map[string]interface{}{"url": normURL}
-			if title, _ := sub["title"].(string); strings.TrimSpace(title) != "" {
-				linkObj["title"] = strings.TrimSpace(title)
-			}
-			inner["link"] = linkObj
 		}
 	}
-	return nil
+	return normalized, nil
 }
 
 // isTextBlockScopeItem reports whether an items[] entry is a ContextScopeItem.textBlock.
@@ -701,7 +929,7 @@ func (p *Proxy) HandleContextMentions(w http.ResponseWriter, r *http.Request) {
 				for _, item := range up.Items {
 					if item.File != nil && item.File.AbsoluteURI != "" {
 						fp := uriToFilePath(item.File.AbsoluteURI)
-						if !isRemoteURI(item.File.AbsoluteURI) && (strings.TrimSpace(fp) == "" || !isSafeSearchHitPath(fp, false)) {
+						if !isSafeSearchResultPath(item.File.AbsoluteURI, fp, false) || (!isRemoteURI(item.File.AbsoluteURI) && strings.TrimSpace(fp) == "") {
 							continue
 						}
 						addResult(ContextMentionItem{
@@ -715,7 +943,7 @@ func (p *Proxy) HandleContextMentions(w http.ResponseWriter, r *http.Request) {
 						})
 					} else if item.Directory != nil && item.Directory.AbsoluteURI != "" {
 						fp := uriToFilePath(item.Directory.AbsoluteURI)
-						if !isRemoteURI(item.Directory.AbsoluteURI) && (strings.TrimSpace(fp) == "" || !isSafeSearchHitPath(fp, true)) {
+						if !isSafeSearchResultPath(item.Directory.AbsoluteURI, fp, true) || (!isRemoteURI(item.Directory.AbsoluteURI) && strings.TrimSpace(fp) == "") {
 							continue
 						}
 						addResult(ContextMentionItem{
@@ -1227,14 +1455,14 @@ func (p *Proxy) HandleCreateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cleanPath, err := normalizeLocalWorkspacePath(req.Path)
-	if err != nil {
-		writeRPCError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	validPath, wsErr := validateWorkspaceDir(cleanPath, true)
+	validPath, wsErr := validateWorkspaceDir(req.Path, true)
 	if wsErr != nil {
-		writeRPCError(w, http.StatusForbidden, wsErr.Error())
+		status := http.StatusForbidden
+		switch wsErr.Error() {
+		case "无效的工作区路径", "工作区路径必须为绝对路径", "不能将系统根目录作为工作区", "工作区路径不是目录", "工作区目录不存在", "无法解析用户主目录":
+			status = http.StatusBadRequest
+		}
+		writeRPCError(w, status, wsErr.Error())
 		return
 	}
 
@@ -1361,51 +1589,6 @@ func detectLocalGitBranch(ctx context.Context, repoDir string) string {
 		return ""
 	}
 	return branch
-}
-
-func normalizeLocalWorkspacePath(raw string) (string, error) {
-	p := strings.TrimSpace(raw)
-	p = strings.Trim(p, `"'`)
-	p = strings.TrimSpace(p)
-	if p == "" {
-		return "", fmt.Errorf("请输入电脑本地路径")
-	}
-	if len(p) >= len("file://") && strings.EqualFold(p[:len("file://")], "file://") {
-		p = uriToPath(p)
-	}
-	p = stripWindowsLeadingSlashForOS(runtime.GOOS, p)
-	if runtime.GOOS == "windows" && isWindowsDriveRootPath(p) {
-		p = normalizeWindowsDriveRoot(p)
-	}
-	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
-		home, err := os.UserHomeDir()
-		if err != nil || home == "" {
-			return "", fmt.Errorf("无法解析用户主目录 ~")
-		}
-		if p == "~" {
-			p = home
-		} else {
-			p = filepath.Join(home, p[2:])
-		}
-	}
-	if !filepath.IsAbs(p) {
-		return "", fmt.Errorf("请输入绝对路径，例如 /Users/... 或 ~/...")
-	}
-	cleanPath := filepath.Clean(p)
-	if isDriveRoot(cleanPath) {
-		return "", fmt.Errorf("不能将系统根目录作为工作区")
-	}
-	fi, err := os.Stat(cleanPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return "", fmt.Errorf("本地路径不存在: %s", cleanPath)
-		}
-		return "", fmt.Errorf("无法访问该路径: %v", err)
-	}
-	if !fi.IsDir() {
-		return "", fmt.Errorf("该路径不是文件夹: %s", cleanPath)
-	}
-	return cleanPath, nil
 }
 
 func (p *Proxy) detectProjectFolderType(ctx context.Context, port int, cleanPath, folderURI string) (bool, string) {

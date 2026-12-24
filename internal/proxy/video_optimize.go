@@ -156,6 +156,7 @@ func probeVideoMetadata(ctx context.Context, ffprobePath, srcPath string) (video
 		probeCtx,
 		ffprobePath,
 		"-protocol_whitelist", "file",
+		"-format_whitelist", safeVideoFormatWhitelist,
 		"-v", "error",
 		"-select_streams", "v:0",
 		"-show_entries", "stream=width,height,avg_frame_rate,r_frame_rate,bit_rate,duration,codec_name:format=duration,bit_rate",
@@ -230,6 +231,7 @@ func runVideoTranscode(ctx context.Context, ffmpegPath, srcPath, dstPath, vf str
 		args := []string{
 			"-nostdin",
 			"-protocol_whitelist", "file",
+			"-format_whitelist", safeVideoFormatWhitelist,
 			"-y",
 			"-v", "error",
 			"-i", srcPath,

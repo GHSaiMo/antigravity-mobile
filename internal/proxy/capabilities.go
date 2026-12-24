@@ -89,6 +89,7 @@ var Features = []Feature{
 	{ID: "worktree_pr", RPCs: []string{"UpdatePRForWorktree"}},
 	{ID: "permissions", RPCs: []string{"JetboxWriteState", "UpdatePermissionSettings"}},
 	{ID: "terminals", RPCs: []string{"ListTerminals", "CreateTerminal", "StreamTerminalOutput", "SendTerminalInput", "CloseTerminal"}},
+	{ID: "security_policy_guards", RPCs: []string{"StreamTerminalShellCommand", "ValidateTerminalSetupScript", "SetUserSettings"}}, // 仅用于宿主机安全策略拦截，不影响客户端入口展示
 	{ID: "subagent_collab", RPCs: []string{"SendAgentMessage", "GetAgentTeamMetadata", "SkipBrowserSubagent"}},
 	{ID: "audio_narration", RPCs: []string{"StreamAudioTranscription", "SendAudioChunk", "EndAudioSession", "StartNarration", "SendNarrationTurn", "EndNarration"}},
 	{ID: "mcp_apps", RPCs: []string{"ToggleMcpServer", "RefreshMcpServers", "LaunchMcpApp", "GetMcpAppResource", "CallMcpAppTool"}},

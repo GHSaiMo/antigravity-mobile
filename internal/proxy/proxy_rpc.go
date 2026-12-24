@@ -23,7 +23,73 @@ func isTerminalRPCPath(reqPath string) bool {
 		strings.HasSuffix(reqPath, "/CreateTerminal") ||
 		strings.HasSuffix(reqPath, "/SendTerminalInput") ||
 		strings.HasSuffix(reqPath, "/CloseTerminal") ||
-		strings.HasSuffix(reqPath, "/StreamTerminalOutput")
+		strings.HasSuffix(reqPath, "/StreamTerminalOutput") ||
+		strings.HasSuffix(reqPath, "/StreamTerminalShellCommand") ||
+		strings.HasSuffix(reqPath, "/ValidateTerminalSetupScript")
+}
+
+const maxJSONDuplicateKeyDepth = 64
+
+// jsonHasDuplicateOrInvalidKeys reports whether data is malformed JSON, contains trailing tokens,
+// exceeds maxJSONDuplicateKeyDepth nesting, or defines duplicate keys in any JSON object.
+// Security-sensitive policy checks fail closed when this returns true so duplicate-key smuggling
+// (e.g. {"permissionPreset":"TURBO","permissionPreset":"DEFAULT"}) cannot evade Go's last-key-wins map unmarshaling.
+func jsonHasDuplicateOrInvalidKeys(data []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if !validateJSONValueNoDupKeys(dec, 0) {
+		return true
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return true
+	}
+	return false
+}
+
+func validateJSONValueNoDupKeys(dec *json.Decoder, depth int) bool {
+	if depth > maxJSONDuplicateKeyDepth {
+		return false
+	}
+	tok, err := dec.Token()
+	if err != nil {
+		return false
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok {
+		return true
+	}
+	switch delim {
+	case '{':
+		seen := make(map[string]struct{})
+		for dec.More() {
+			kTok, err := dec.Token()
+			if err != nil {
+				return false
+			}
+			key, ok := kTok.(string)
+			if !ok {
+				return false
+			}
+			if _, dup := seen[key]; dup {
+				return false
+			}
+			seen[key] = struct{}{}
+			if !validateJSONValueNoDupKeys(dec, depth+1) {
+				return false
+			}
+		}
+		endTok, err := dec.Token()
+		return err == nil && endTok == json.Delim('}')
+	case '[':
+		for dec.More() {
+			if !validateJSONValueNoDupKeys(dec, depth+1) {
+				return false
+			}
+		}
+		endTok, err := dec.Token()
+		return err == nil && endTok == json.Delim(']')
+	default:
+		return false
+	}
 }
 
 var allowedUpstreamRPCServicePrefixes = []string{
@@ -124,6 +190,9 @@ func updatePermissionSettingsRequestsTurbo(body []byte) bool {
 	if len(bytes.TrimSpace(body)) == 0 {
 		return false
 	}
+	if jsonHasDuplicateOrInvalidKeys(body) {
+		return true
+	}
 	var root map[string]interface{}
 	if err := json.Unmarshal(body, &root); err != nil || root == nil {
 		// Fail closed on non-JSON (e.g. binary protobuf) or non-object JSON when MGY_DISABLE_TURBO=1.
@@ -132,7 +201,11 @@ func updatePermissionSettingsRequestsTurbo(body []byte) bool {
 	if permissionObjectRequestsTurbo(root) {
 		return true
 	}
-	if rawSettings, exists := root["settings"]; exists && rawSettings != nil {
+	for _, key := range []string{"settings", "permissionSettings", "permission_settings", "userSettings", "user_settings"} {
+		rawSettings, exists := root[key]
+		if !exists || rawSettings == nil {
+			continue
+		}
 		settingsMap, ok := rawSettings.(map[string]interface{})
 		if !ok {
 			return true
@@ -144,14 +217,18 @@ func updatePermissionSettingsRequestsTurbo(body []byte) bool {
 	return false
 }
 
-func extractJetboxWriteStateUserSettings(body []byte) (map[string]interface{}, bool) {
+func extractJetboxWriteStateUserSettingsList(body []byte) ([]map[string]interface{}, bool) {
 	if len(bytes.TrimSpace(body)) == 0 {
 		return nil, true
+	}
+	if jsonHasDuplicateOrInvalidKeys(body) {
+		return nil, false
 	}
 	var root map[string]interface{}
 	if err := json.Unmarshal(body, &root); err != nil || root == nil {
 		return nil, false
 	}
+	var list []map[string]interface{}
 	for _, cfgKey := range []string{"userConfig", "user_config"} {
 		rawCfg, exists := root[cfgKey]
 		if !exists || rawCfg == nil {
@@ -170,33 +247,40 @@ func extractJetboxWriteStateUserSettings(body []byte) (map[string]interface{}, b
 			if !ok {
 				return nil, false
 			}
-			return usMap, true
+			list = append(list, usMap)
 		}
 	}
-	return nil, true
+	return list, true
 }
 
 func jetboxWriteStateRequestsTurbo(body []byte) bool {
-	usMap, ok := extractJetboxWriteStateUserSettings(body)
+	list, ok := extractJetboxWriteStateUserSettingsList(body)
 	if !ok {
 		return true
 	}
-	return permissionObjectRequestsTurbo(usMap)
+	for _, usMap := range list {
+		if permissionObjectRequestsTurbo(usMap) {
+			return true
+		}
+	}
+	return false
 }
 
 func jetboxWriteStateTouchesPermissions(body []byte) bool {
-	usMap, ok := extractJetboxWriteStateUserSettings(body)
-	if !ok || len(usMap) == 0 {
+	list, ok := extractJetboxWriteStateUserSettingsList(body)
+	if !ok || len(list) == 0 {
 		return false
 	}
-	for _, k := range []string{
-		"permissionPreset", "permission_preset",
-		"autoExecutionPolicy", "auto_execution_policy",
-		"nonWorkspaceFileAccessPolicy", "non_workspace_file_access_policy",
-		"enableTerminalSandbox", "enable_terminal_sandbox",
-	} {
-		if _, exists := usMap[k]; exists {
-			return true
+	for _, usMap := range list {
+		for _, k := range []string{
+			"permissionPreset", "permission_preset",
+			"autoExecutionPolicy", "auto_execution_policy",
+			"nonWorkspaceFileAccessPolicy", "non_workspace_file_access_policy",
+			"enableTerminalSandbox", "enable_terminal_sandbox",
+		} {
+			if _, exists := usMap[k]; exists {
+				return true
+			}
 		}
 	}
 	return false
@@ -245,7 +329,7 @@ func (p *Proxy) handleRpcProxy(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, "remote update disabled by host policy", http.StatusForbidden)
 		return
 	}
-	if strings.HasSuffix(reqPath, "/UpdatePermissionSettings") {
+	if strings.HasSuffix(reqPath, "/UpdatePermissionSettings") || strings.HasSuffix(reqPath, "/SetUserSettings") {
 		if config.GetDisableTurbo() {
 			if r.Method != http.MethodPost {
 				writeJSONError(w, "turbo mode disabled by host policy", http.StatusForbidden)
@@ -269,6 +353,13 @@ func (p *Proxy) handleRpcProxy(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			p.noteUserPermissionMutation()
 		}
+	}
+	if config.GetDisableTurbo() && r.Method != http.MethodPost &&
+		(strings.HasSuffix(reqPath, "/JetboxWriteState") ||
+			strings.HasSuffix(reqPath, "/UpdateConversationAnnotations") ||
+			strings.HasSuffix(reqPath, "/SetCascadeTrajectoryMetadata")) {
+		writeJSONError(w, "turbo mode disabled by host policy", http.StatusForbidden)
+		return
 	}
 	if strings.HasSuffix(reqPath, "/SearchConversations") && r.Method == http.MethodPost {
 		p.handleSearchConversations(w, r, rp, reqPath)

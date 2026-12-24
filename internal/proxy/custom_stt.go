@@ -15,7 +15,6 @@ import (
 	"log/slog"
 	"math"
 	"mime/multipart"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -134,22 +133,30 @@ func defaultDictationRefinePresets() []AIAssistEndpointPreset {
 }
 
 func isKeyOptionalSTTEndpoint(rawURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.User != nil {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return false
+	}
+	host := normalizeAIAssistHost(u.Hostname())
+	if host == "" || isBlockedMetadataHost(host) || isReservedInvalidHost(host) || isNonCanonicalNumericIPv4Host(host) {
+		return false
+	}
 	if isLocalhostEndpointURL(rawURL) {
 		return true
 	}
-	u, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil {
-		return false
-	}
-	host := strings.TrimSpace(u.Hostname())
-	ip := net.ParseIP(host)
-	if ip == nil {
+	ip, ok := parseAIAssistIP(host)
+	if !ok || isBlockedAIAssistIP(ip) {
 		return false
 	}
 	if ip.IsLoopback() || ip.IsPrivate() {
 		return true
 	}
-	// Allow Tailscale / CGNAT 100.64.0.0/10 LAN mesh endpoints without requiring an API key.
+	// Allow Tailscale / CGNAT 100.64.0.0/10 LAN mesh endpoints without requiring an API key
+	// (cloud metadata such as Alibaba IMDS 100.100.100.200 is already excluded above).
 	if ip4 := ip.To4(); ip4 != nil && ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
 		return true
 	}
@@ -289,9 +296,14 @@ func resolveDictationTranscriptionURL(rawBaseURL string) (string, error) {
 		return "", errors.New("empty dictation base URL")
 	}
 	u, err := url.Parse(trimmed)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+	scheme := ""
+	if u != nil {
+		scheme = strings.ToLower(u.Scheme)
+	}
+	if err != nil || (scheme != "http" && scheme != "https") || u.Hostname() == "" || u.User != nil {
 		return "", errors.New("invalid dictation base URL")
 	}
+	u.Scheme = scheme
 	cleanPath := strings.TrimRight(u.Path, "/")
 	lowerPath := strings.ToLower(cleanPath)
 	switch {
@@ -479,16 +491,16 @@ func (p *Proxy) callCustomSTTTranscription(ctx context.Context, cfg customDictat
 
 	resp, err := p.aiAssistHTTPClient().Do(req)
 	if err != nil {
-		return "", err
+		return "", errors.New(redactCustomAIAssistError(err, cfg.APIKey))
 	}
 	defer resp.Body.Close()
 
 	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
 	if err != nil {
-		return "", err
+		return "", errors.New(redactCustomAIAssistError(err, cfg.APIKey))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		detail := extractSTTErrorDetail(respBytes, resp.StatusCode)
+		detail := redactSecretString(redactSensitiveForAI(extractSTTErrorDetail(respBytes, resp.StatusCode)), cfg.APIKey)
 		if strings.HasPrefix(detail, "HTTP ") {
 			return "", fmt.Errorf("STT %s", detail)
 		}
@@ -503,9 +515,14 @@ func resolveDictationRefineChatURL(rawBaseURL string) (string, error) {
 		return "", errors.New("empty refine base URL")
 	}
 	u, err := url.Parse(trimmed)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+	scheme := ""
+	if u != nil {
+		scheme = strings.ToLower(u.Scheme)
+	}
+	if err != nil || (scheme != "http" && scheme != "https") || u.Hostname() == "" || u.User != nil {
 		return "", errors.New("invalid refine base URL")
 	}
+	u.Scheme = scheme
 	cleanPath := strings.TrimRight(u.Path, "/")
 	lowerPath := strings.ToLower(cleanPath)
 	switch {
@@ -654,19 +671,19 @@ func (p *Proxy) callDictationRefineLLM(ctx context.Context, refineCfg customDict
 
 		resp, err := p.aiAssistHTTPClient().Do(req)
 		if err != nil {
-			return "", err
+			return "", errors.New(redactCustomAIAssistError(err, refineCfg.APIKey))
 		}
 		respBytes, err = io.ReadAll(io.LimitReader(resp.Body, 256*1024))
 		_ = resp.Body.Close()
 		if err != nil {
-			return "", err
+			return "", errors.New(redactCustomAIAssistError(err, refineCfg.APIKey))
 		}
 		if attempt+1 < maxOpenAIChatFallbackAttempts &&
 			paramAttempt.handleRetry(resp.StatusCode, isOpenAITemperatureRejectionResponse(respBytes)) {
 			continue
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			detail := extractSTTErrorDetail(respBytes, resp.StatusCode)
+			detail := redactSecretString(redactSensitiveForAI(extractSTTErrorDetail(respBytes, resp.StatusCode)), refineCfg.APIKey)
 			return "", fmt.Errorf("Refine HTTP %d: %s", resp.StatusCode, detail)
 		}
 		break

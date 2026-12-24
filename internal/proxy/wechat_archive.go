@@ -5,12 +5,14 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
 	"io"
+	"log/slog"
 	"math"
 	"net/http"
 	"os"
@@ -26,6 +28,7 @@ import (
 	"unicode/utf8"
 
 	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/e2ee"
 	"antigravity-mobile/internal/procutil"
 )
 
@@ -90,7 +93,8 @@ func normalizeZipEntryPath(name string) string {
 	clean := strings.ReplaceAll(name, "\\", "/")
 	clean = strings.TrimPrefix(clean, "./")
 	clean = path.Clean(clean)
-	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
+	clean = strings.TrimLeft(clean, "/")
+	if clean == "" || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
 		return ""
 	}
 	return clean
@@ -447,10 +451,18 @@ func findWeChatLogEntry(files []*zip.File) *zip.File {
 	return best
 }
 
-const maxWeChatZipEntries = 10000
+const (
+	maxWeChatZipEntries                = 10000
+	maxWeChatZipTotalUncompressedBytes = uint64(2 * 1024 * 1024 * 1024) // 2 GiB aggregate declared cap
+	safeVideoFormatWhitelist           = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,flv,asf,mpeg,mpegts,ogg"
+)
 
 func openZipNoFollow(zipPath string) (*os.File, *zip.Reader, error) {
-	f, err := openRegularNoFollowWithValidator(zipPath, nil)
+	return openZipNoFollowWithValidator(zipPath, nil)
+}
+
+func openZipNoFollowWithValidator(zipPath string, validateFinalPath func(string) bool) (*os.File, *zip.Reader, error) {
+	f, err := openRegularNoFollowWithValidator(zipPath, validateFinalPath)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -471,11 +483,24 @@ func openZipNoFollow(zipPath string) (*os.File, *zip.Reader, error) {
 		_ = f.Close()
 		return nil, nil, fmt.Errorf("zip archive contains too many entries (%d > %d)", len(zr.File), maxWeChatZipEntries)
 	}
+	var totalUncompressed uint64
+	for _, entry := range zr.File {
+		if entry.UncompressedSize64 > maxWeChatZipTotalUncompressedBytes ||
+			totalUncompressed > maxWeChatZipTotalUncompressedBytes-entry.UncompressedSize64 {
+			_ = f.Close()
+			return nil, nil, fmt.Errorf("zip archive exceeds total uncompressed size limit")
+		}
+		totalUncompressed += entry.UncompressedSize64
+	}
 	return f, zr, nil
 }
 
 func ParseWeChatZipFile(zipPath string) (*WeChatChatArchive, error) {
-	zf, zr, err := openZipNoFollow(zipPath)
+	return parseWeChatZipFileWithValidator(zipPath, nil)
+}
+
+func parseWeChatZipFileWithValidator(zipPath string, validateFinalPath func(string) bool) (*WeChatChatArchive, error) {
+	zf, zr, err := openZipNoFollowWithValidator(zipPath, validateFinalPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open zip archive: %w", err)
 	}
@@ -546,10 +571,12 @@ const (
 )
 
 var (
-	zipMaterializeFlights flightGroup[string]
-	zipMediaSem           = make(chan struct{}, 2)
-	zipPruneMu            sync.Mutex
-	lastZipPruneAt        time.Time
+	zipMaterializeFlights     flightGroup[string]
+	zipMediaSem               = make(chan struct{}, 2)
+	zipPruneMu                sync.Mutex
+	zipPruneRunMu             sync.Mutex
+	lastZipPruneAt            time.Time
+	zipCacheWrittenSincePrune int64
 )
 
 func zipEntryCacheDir() string {
@@ -632,18 +659,40 @@ func CleanupZipEntryCache(dir string, ttl time.Duration, maxTotalBytes int64) in
 	return removed
 }
 
-func maybePruneZipEntryCacheAsync() {
+func maybePruneZipEntryCache(writtenBytes int64) {
+	now := time.Now()
+	syncPrune := false
+	asyncPrune := false
+
 	zipPruneMu.Lock()
-	if time.Since(lastZipPruneAt) < 5*time.Minute {
-		zipPruneMu.Unlock()
-		return
+	if writtenBytes > 0 {
+		zipCacheWrittenSincePrune += writtenBytes
 	}
-	lastZipPruneAt = time.Now()
+	switch {
+	case zipCacheWrittenSincePrune >= defaultZipCacheMaxBytes/2:
+		zipCacheWrittenSincePrune = 0
+		lastZipPruneAt = now
+		syncPrune = true
+	case zipCacheWrittenSincePrune >= defaultZipCacheMaxBytes/4 || time.Since(lastZipPruneAt) >= 5*time.Minute:
+		zipCacheWrittenSincePrune = 0
+		lastZipPruneAt = now
+		asyncPrune = true
+	}
 	zipPruneMu.Unlock()
 
-	safeGo("wechatArchive.cleanupZipCache", func() {
+	if syncPrune {
+		zipPruneRunMu.Lock()
 		_ = CleanupZipEntryCache(zipEntryCacheDir(), defaultZipCacheTTL, defaultZipCacheMaxBytes)
-	})
+		zipPruneRunMu.Unlock()
+		return
+	}
+	if asyncPrune {
+		safeGo("wechatArchive.cleanupZipCache", func() {
+			zipPruneRunMu.Lock()
+			_ = CleanupZipEntryCache(zipEntryCacheDir(), defaultZipCacheTTL, defaultZipCacheMaxBytes)
+			zipPruneRunMu.Unlock()
+		})
+	}
 }
 
 func materializeZipEntryFile(zipPath string, f *zip.File) (string, error) {
@@ -722,7 +771,7 @@ func materializeZipEntryFileLimited(zipPath string, f *zip.File, maxBytes int64)
 			_ = os.Remove(tmpPath)
 			return "", err
 		}
-		maybePruneZipEntryCacheAsync()
+		maybePruneZipEntryCache(n)
 		return cachePath, nil
 	})
 }
@@ -760,11 +809,43 @@ func isSafeVideoMagicHeader(head []byte) bool {
 	if len(head) < 4 {
 		return false
 	}
-	// ISO BMFF (MP4/MOV/M4V/3GP): box type at bytes 4..8
+	// ISO BMFF (MP4/MOV/M4V/3GP): box size at bytes 0..4, box type at bytes 4..8.
+	// Validate the big-endian box size and reject XML/DASH/HLS text prefixes so crafted
+	// manifests like "<!--skip-->\n<MPD ...>" cannot pass as ISO BMFF and invoke FFmpeg's dash demuxer.
 	if len(head) >= 8 {
 		box := string(head[4:8])
 		if box == "ftyp" || box == "moov" || box == "mdat" || box == "wide" || box == "free" || box == "skip" {
-			return true
+			lowerHead := bytes.ToLower(head)
+			if head[0] == '<' ||
+				bytes.Contains(lowerHead, []byte("<mpd")) ||
+				bytes.Contains(lowerHead, []byte("<?xml")) ||
+				bytes.Contains(lowerHead, []byte("#extm3u")) {
+				return false
+			}
+			sz := binary.BigEndian.Uint32(head[0:4])
+			switch box {
+			case "ftyp":
+				if sz >= 16 && sz <= 4096 {
+					return true
+				}
+			case "wide", "free", "skip":
+				if sz >= 8 && sz <= 65536 {
+					return true
+				}
+			case "moov", "mdat":
+				allWS := true
+				for _, b := range head[0:4] {
+					if b != ' ' && b != '\t' && b != '\r' && b != '\n' {
+						allWS = false
+						break
+					}
+				}
+				if sz == 0 ||
+					(sz == 1 && len(head) >= 16 && binary.BigEndian.Uint64(head[8:16]) >= 16) ||
+					(!allWS && sz >= 8 && sz < 0x20000000) {
+					return true
+				}
+			}
 		}
 	}
 	// EBML (WebM / Matroska)
@@ -831,7 +912,7 @@ func probeZipVideoDuration(zipPath string, f *zip.File) string {
 
 	if ffprobeBin := findMediaBinary("ffprobe"); ffprobeBin != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), mediaSubprocessTimeout)
-		cmd := procutil.HideWindow(exec.CommandContext(ctx, ffprobeBin, "-protocol_whitelist", "file", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", localPath))
+		cmd := procutil.HideWindow(exec.CommandContext(ctx, ffprobeBin, "-protocol_whitelist", "file", "-format_whitelist", safeVideoFormatWhitelist, "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", localPath))
 		out, err := cmd.Output()
 		cancel()
 		if err == nil {
@@ -846,7 +927,7 @@ func probeZipVideoDuration(zipPath string, f *zip.File) string {
 	}
 	if ffmpegBin := findMediaBinary("ffmpeg"); ffmpegBin != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), mediaSubprocessTimeout)
-		cmd := procutil.HideWindow(exec.CommandContext(ctx, ffmpegBin, "-nostdin", "-protocol_whitelist", "file", "-i", localPath))
+		cmd := procutil.HideWindow(exec.CommandContext(ctx, ffmpegBin, "-nostdin", "-protocol_whitelist", "file", "-format_whitelist", safeVideoFormatWhitelist, "-i", localPath))
 		out, _ := cmd.CombinedOutput()
 		cancel()
 		if m := ffmpegDurationRe.FindStringSubmatch(string(out)); m != nil {
@@ -905,7 +986,7 @@ func generateZipVideoThumb(ctx context.Context, zipPath string, f *zip.File) (st
 	_ = tmpFile.Chmod(0o600)
 	_ = tmpFile.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), mediaSubprocessTimeout)
-	cmd := procutil.HideWindow(exec.CommandContext(ctx, ffmpegBin, "-nostdin", "-protocol_whitelist", "file", "-y", "-ss", "0.1", "-i", localPath, "-vframes", "1", "-vf", "scale='min(480,iw)':-2", "-q:v", "4", tmpThumb))
+	cmd := procutil.HideWindow(exec.CommandContext(ctx, ffmpegBin, "-nostdin", "-protocol_whitelist", "file", "-format_whitelist", safeVideoFormatWhitelist, "-y", "-ss", "0.1", "-i", localPath, "-vframes", "1", "-vf", "scale='min(480,iw)':-2", "-q:v", "4", tmpThumb))
 	runErr := cmd.Run()
 	cancel()
 	if runErr != nil {
@@ -929,7 +1010,8 @@ func (p *Proxy) resolveSafeZipPath(ctx context.Context, uri, cascadeID string) (
 		if errors.Is(err, errAccessRestricted) {
 			return "", http.StatusForbidden, errors.New("access to file is restricted")
 		}
-		return "", http.StatusBadRequest, fmt.Errorf("failed to resolve file path: %w", err)
+		slog.Warn("[WeChatArchive] failed to resolve zip path", "err", err)
+		return "", http.StatusBadRequest, errors.New("failed to resolve file path")
 	}
 	if resolved, err := filepath.EvalSymlinks(filePath); err == nil {
 		filePath = resolved
@@ -965,15 +1047,21 @@ func (p *Proxy) HandleWeChatChatArchive(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	archive, err := ParseWeChatZipFile(filePath)
+	archive, err := parseWeChatZipFileWithValidator(filePath, IsSafeReadableFilePath)
 	if err != nil {
-		writeAttachmentError(w, http.StatusUnprocessableEntity, "parse_failed", err.Error())
+		if errors.Is(err, os.ErrPermission) {
+			writeAttachmentError(w, http.StatusForbidden, ErrCodeFileAccessRestricted, "access to file is restricted")
+			return
+		}
+		slog.Warn("[WeChatArchive] failed to parse zip archive", "err", err)
+		writeAttachmentError(w, http.StatusUnprocessableEntity, "parse_failed", "failed to parse zip archive")
 		return
 	}
 
 	data, err := json.Marshal(archive)
 	if err != nil {
-		writeAttachmentError(w, http.StatusInternalServerError, "encode_failed", err.Error())
+		slog.Warn("[WeChatArchive] failed to encode archive", "err", err)
+		writeAttachmentError(w, http.StatusInternalServerError, "encode_failed", "failed to encode archive")
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -1009,7 +1097,7 @@ func (p *Proxy) HandleZipEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	zf, zr, err := openZipNoFollow(filePath)
+	zf, zr, err := openZipNoFollowWithValidator(filePath, IsSafeReadableFilePath)
 	if err != nil {
 		if errors.Is(err, os.ErrPermission) {
 			w.Header().Set(HeaderMgyError, ErrCodeFileAccessRestricted)
@@ -1031,6 +1119,13 @@ func (p *Proxy) HandleZipEntry(w http.ResponseWriter, r *http.Request) {
 	if wantThumb {
 		if !isSafeZipVideoEntry(normPath, entryFile) {
 			http.Error(w, "thumbnail only supported for video entries", http.StatusBadRequest)
+			return
+		}
+		if r.Method == http.MethodHead {
+			thumbName := path.Base(normPath) + ".jpg"
+			applySafeFileServeHeaders(w, thumbName, "image/jpeg", false)
+			w.Header().Set("Cache-Control", "private, max-age=604800")
+			w.WriteHeader(http.StatusOK)
 			return
 		}
 		thumbPath, err := generateZipVideoThumb(r.Context(), filePath, entryFile)
@@ -1079,6 +1174,18 @@ func (p *Proxy) HandleZipEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Serve HEAD from ZIP metadata without decompressing or materializing up to 256 MiB to disk.
+	if r.Method == http.MethodHead {
+		applySafeFileServeHeaders(w, baseName, explicitCT, forceDownload)
+		w.Header().Set("Cache-Control", "private, max-age=604800, must-revalidate")
+		w.Header().Set("Content-Length", strconv.FormatInt(declaredSize, 10))
+		if !entryFile.Modified.IsZero() {
+			w.Header().Set("Last-Modified", entryFile.Modified.UTC().Format(http.TimeFormat))
+		}
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
 	if entryFile.UncompressedSize64 <= maxWeChatZipEntryMemBytes {
 		src, err := entryFile.Open()
 		if err != nil {
@@ -1104,8 +1211,16 @@ func (p *Proxy) HandleZipEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	localPath, err := materializeZipEntryFile(filePath, entryFile)
+	effectiveMax := effectiveZipEntryReadLimit(r, forceDownload, true)
+	localPath, err := materializeZipEntryFileLimited(filePath, entryFile, effectiveMax)
 	if err != nil {
+		if strings.Contains(err.Error(), "exceeds size limit") {
+			if enforceRawFileTransferLimits(w, r, effectiveMax+1, forceDownload, true) {
+				return
+			}
+			http.Error(w, "zip entry exceeds size limit", http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, "failed to extract zip entry", http.StatusInternalServerError)
 		return
 	}
@@ -1126,4 +1241,24 @@ func (p *Proxy) HandleZipEntry(w http.ResponseWriter, r *http.Request) {
 	applySafeFileServeHeaders(w, baseName, explicitCT, forceDownload)
 	w.Header().Set("Cache-Control", "private, max-age=604800, must-revalidate")
 	http.ServeContent(w, r, baseName, lfi.ModTime(), lf)
+}
+
+func effectiveZipEntryReadLimit(r *http.Request, forceDownload, checkInlineGuard bool) int64 {
+	limit := int64(maxWeChatZipEntryReadBytes)
+	isRelay := e2ee.IsRelayTransport(r.Context()) || e2ee.IsE2EEDecrypted(r.Context())
+	if isRelay && e2ee.MaxRelayResponseBytes > 0 && e2ee.MaxRelayResponseBytes < limit {
+		limit = e2ee.MaxRelayResponseBytes
+	}
+	prefs := GetActiveFileTransferPrefs()
+	if prefs.MaxDownloadMB > 0 {
+		if dlCap := int64(prefs.MaxDownloadMB) * 1024 * 1024; dlCap < limit {
+			limit = dlCap
+		}
+	}
+	if checkInlineGuard && !forceDownload && r.URL.Query().Get("inline_guard") == "1" && prefs.MaxPreviewMB > 0 {
+		if prevCap := int64(prefs.MaxPreviewMB) * 1024 * 1024; prevCap < limit {
+			limit = prevCap
+		}
+	}
+	return limit
 }

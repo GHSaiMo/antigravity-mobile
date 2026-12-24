@@ -311,6 +311,18 @@ func validateCloudReadPath(raw string) (string, error) {
 		if err != nil || u.Host == "" || u.Path == "" || u.RawQuery != "" || u.Fragment != "" {
 			return "", errAccessRestricted
 		}
+		if u.User != nil {
+			if _, hasPass := u.User.Password(); hasPass {
+				return "", errAccessRestricted
+			}
+		}
+		remoteHost := normalizeAIAssistHost(u.Hostname())
+		if remoteHost == "" || isBlockedMetadataHost(remoteHost) || isReservedInvalidHost(remoteHost) || isNonCanonicalNumericIPv4Host(remoteHost) {
+			return "", errAccessRestricted
+		}
+		if ip, ok := parseAIAssistIP(remoteHost); ok && isBlockedAIAssistIP(ip) {
+			return "", errAccessRestricted
+		}
 		if strings.ContainsAny(u.Path, "?#") {
 			return "", errAccessRestricted
 		}
@@ -773,7 +785,8 @@ func (p *Proxy) readSingleCloudURI(ctx context.Context, cascadeID, targetURI str
 			if status == http.StatusServiceUnavailable {
 				return nil, errCloudUpstreamOffline
 			}
-			return nil, err
+			slog.Warn("[Files] upstream cloud ReadFile failed", "err", logx.SanitizeDiagnosticLine(err.Error()))
+			return nil, errors.New("upstream ReadFile request failed")
 		}
 		if status != http.StatusOK {
 			if isUpstreamUnimplemented(status, body) && chunkIdx == 0 {
@@ -840,7 +853,8 @@ func (p *Proxy) readSingleCloudURIViaStatUri(ctx context.Context, cascadeID, tar
 		if status == http.StatusServiceUnavailable {
 			return nil, errCloudUpstreamOffline
 		}
-		return nil, err
+		slog.Warn("[Files] upstream cloud StatUri failed", "err", logx.SanitizeDiagnosticLine(err.Error()))
+		return nil, errors.New("upstream StatUri request failed")
 	}
 	if status != http.StatusOK {
 		if isUpstreamUnimplemented(status, body) {

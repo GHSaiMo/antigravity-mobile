@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"antigravity-mobile/internal/logx"
 )
 
 // PluginItem represents an installed or available plugin.
@@ -552,7 +554,7 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 					NeedsAuth:         pv.NeedsAuth,
 					NeedsAuthReason:   strings.TrimSpace(pv.NeedsAuthReason),
 					LastSignInError:   strings.TrimSpace(pv.LastSignInError),
-					SetupURL:          strings.TrimSpace(pv.SetupURL),
+					SetupURL:          sanitizeExternalHTTPURL(pv.SetupURL),
 					SetupInstructions: strings.TrimSpace(pv.SetupInstructions),
 					SignInPending:     pv.SignInPending,
 					Accounts:          pv.Accounts,
@@ -1010,7 +1012,8 @@ func (p *Proxy) HandleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 	installURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/InstallCustomization")
 	upReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, installURL, bytes.NewReader(bodyBytes))
 	if err != nil {
-		writeJSONError(w, "failed to build request: "+err.Error(), http.StatusInternalServerError)
+		slog.Warn("[Plugins] failed to build InstallCustomization request", "pluginId", pluginID, "err", logx.SanitizeDiagnosticLine(err.Error()))
+		writeJSONError(w, "failed to build install request", http.StatusInternalServerError)
 		return
 	}
 	upReq.Header.Set("Content-Type", "application/json")
@@ -1022,7 +1025,8 @@ func (p *Proxy) HandleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 	// Downloading & unpacking a marketplace customization can exceed mediumClient's 10s timeout.
 	resp, err := p.trajectoryHTTPClient().Do(upReq)
 	if err != nil {
-		writeJSONError(w, "install request failed: "+err.Error(), http.StatusBadGateway)
+		slog.Warn("[Plugins] InstallCustomization request failed", "pluginId", pluginID, "err", logx.SanitizeDiagnosticLine(err.Error()))
+		writeJSONError(w, "install request failed", http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()
@@ -1138,7 +1142,8 @@ func (p *Proxy) HandleRevokePluginPermissionGrant(w http.ResponseWriter, r *http
 	revokeURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/RevokePluginPermissionGrant")
 	upReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, revokeURL, bytes.NewReader(bodyBytes))
 	if err != nil {
-		writeJSONError(w, "failed to build request: "+err.Error(), http.StatusInternalServerError)
+		slog.Warn("[Plugins] failed to build RevokePluginPermissionGrant request", "err", logx.SanitizeDiagnosticLine(err.Error()))
+		writeJSONError(w, "failed to build revoke request", http.StatusInternalServerError)
 		return
 	}
 	upReq.Header.Set("Content-Type", "application/json")
@@ -1149,14 +1154,16 @@ func (p *Proxy) HandleRevokePluginPermissionGrant(w http.ResponseWriter, r *http
 
 	resp, err := p.mediumClient.Do(upReq)
 	if err != nil {
-		writeJSONError(w, "revoke request failed: "+err.Error(), http.StatusBadGateway)
+		slog.Warn("[Plugins] RevokePluginPermissionGrant request failed", "err", logx.SanitizeDiagnosticLine(err.Error()))
+		writeJSONError(w, "revoke request failed", http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
-		writeJSONError(w, fmt.Sprintf("revoke failed (%d): %s", resp.StatusCode, strings.TrimSpace(string(respBody))), resp.StatusCode)
+		msg := extractConnectErrorMessage(respBody, fmt.Sprintf("revoke failed (%d)", resp.StatusCode))
+		writeJSONError(w, msg, resp.StatusCode)
 		return
 	}
 
@@ -1214,7 +1221,8 @@ func (p *Proxy) HandleDismissPluginUpdates(w http.ResponseWriter, r *http.Reques
 	dismissURL := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/DismissMarketplacePluginUpdates")
 	upReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, dismissURL, bytes.NewReader(bodyBytes))
 	if err != nil {
-		writeJSONError(w, "failed to build request: "+err.Error(), http.StatusInternalServerError)
+		slog.Warn("[Plugins] failed to build DismissMarketplacePluginUpdates request", "err", logx.SanitizeDiagnosticLine(err.Error()))
+		writeJSONError(w, "failed to build dismiss updates request", http.StatusInternalServerError)
 		return
 	}
 	upReq.Header.Set("Content-Type", "application/json")
@@ -1225,7 +1233,8 @@ func (p *Proxy) HandleDismissPluginUpdates(w http.ResponseWriter, r *http.Reques
 
 	resp, err := p.mediumClient.Do(upReq)
 	if err != nil {
-		writeJSONError(w, "dismiss updates request failed: "+err.Error(), http.StatusBadGateway)
+		slog.Warn("[Plugins] DismissMarketplacePluginUpdates request failed", "err", logx.SanitizeDiagnosticLine(err.Error()))
+		writeJSONError(w, "dismiss updates request failed", http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()

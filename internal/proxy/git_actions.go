@@ -279,6 +279,7 @@ func runGit(parent context.Context, dir string, timeout time.Duration, args ...s
 	cmd.Env = append(os.Environ(),
 		"GIT_TERMINAL_PROMPT=0", // 绝不在无人值守的网关上等待用户名密码
 		"GIT_OPTIONAL_LOCKS=0",
+		"GIT_LITERAL_PATHSPECS=1", // 防止文件名中的 :(exclude)/glob 路径规范魔法
 		"LC_ALL=C",
 	)
 	out := &limitedBuffer{max: gitMaxOutput}
@@ -524,6 +525,16 @@ func gitCommit(ctx context.Context, repoRoot, message string, paths []string) (*
 	return res, nil
 }
 
+func isSafeGitPushBranchName(branch string) bool {
+	if branch == "" || strings.HasPrefix(branch, "-") || strings.HasPrefix(branch, "+") {
+		return false
+	}
+	if strings.Contains(branch, "..") || strings.Contains(branch, "@{") || strings.ContainsAny(branch, ": \t\r\n\x00\\~^?*[]") {
+		return false
+	}
+	return true
+}
+
 func gitPush(ctx context.Context, repoRoot string) (string, error) {
 	status, err := gitStatus(ctx, repoRoot)
 	if err != nil {
@@ -533,11 +544,11 @@ func gitPush(ctx context.Context, repoRoot string) (string, error) {
 		return "", errors.New("当前处于游离 HEAD，无法推送")
 	}
 	if status.Upstream == "" {
-		if status.Branch == "" || strings.HasPrefix(status.Branch, "-") {
+		if !isSafeGitPushBranchName(status.Branch) {
 			return "", fmt.Errorf("非法的分支名称: %q", status.Branch)
 		}
-		// 首次推送：只设置 upstream 到同名分支，不接受自定义 remote/refspec
-		return runGit(ctx, repoRoot, gitPushTimeout, "push", "--set-upstream", "--", "origin", status.Branch)
+		// 首次推送：显式 refs/heads/<branch> 防止 +refspec 强推或重映射，不接受自定义 remote/refspec
+		return runGit(ctx, repoRoot, gitPushTimeout, "push", "--set-upstream", "--", "origin", "refs/heads/"+status.Branch)
 	}
 	return runGit(ctx, repoRoot, gitPushTimeout, "push")
 }
@@ -1242,7 +1253,7 @@ func isAllowedGitHubPRHost(host string) bool {
 }
 
 func isValidGitHubPRRef(ref GitHubPullRequestRef) bool {
-	if ref.Number <= 0 || !isAllowedGitHubPRHost(ref.Host) {
+	if ref.Number <= 0 || !isSafeCIHost(ref.Host) {
 		return false
 	}
 	if ref.Owner == "." || ref.Owner == ".." || ref.Repo == "." || ref.Repo == ".." {
@@ -1550,11 +1561,11 @@ func findGitRepoRootFast(dir string) (string, string) {
 	foundRoot, foundBranch := "", ""
 	for i := 0; i < 4 && cur != "" && cur != string(filepath.Separator); i++ {
 		dotGit := filepath.Join(cur, ".git")
-		fi, err := os.Stat(dotGit)
-		if err == nil {
+		fi, err := os.Lstat(dotGit)
+		if err == nil && fi.Mode()&os.ModeSymlink == 0 {
 			gitDir := dotGit
 			if !fi.IsDir() {
-				if raw, err := os.ReadFile(dotGit); err == nil {
+				if raw, err := readRegularFileLimitedNoFollowWithValidator(dotGit, 4096, nil); err == nil {
 					line := strings.TrimSpace(string(raw))
 					if strings.HasPrefix(line, "gitdir:") {
 						target := strings.TrimSpace(strings.TrimPrefix(line, "gitdir:"))
@@ -1566,7 +1577,7 @@ func findGitRepoRootFast(dir string) (string, string) {
 				}
 			}
 			foundRoot = cur
-			if headBytes, err := os.ReadFile(filepath.Join(gitDir, "HEAD")); err == nil {
+			if headBytes, err := readRegularFileLimitedNoFollowWithValidator(filepath.Join(gitDir, "HEAD"), 4096, nil); err == nil {
 				head := strings.TrimSpace(string(headBytes))
 				if strings.HasPrefix(head, "ref: refs/heads/") {
 					foundBranch = strings.TrimPrefix(head, "ref: refs/heads/")

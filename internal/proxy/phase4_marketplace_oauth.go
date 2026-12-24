@@ -2,7 +2,9 @@ package proxy
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/logx"
 )
 
 // Phase 4: Marketplace search/featured, plugin uninstall, plugin auth account lifecycle,
@@ -52,9 +55,20 @@ type oauthLoopbackKey struct {
 	path string
 }
 
+type oauthLoopbackTargetWithState struct {
+	key   oauthLoopbackKey
+	state string
+}
+
+type oauthLoopbackStateBinding struct {
+	requireState bool
+	states       map[string]time.Time
+}
+
 const (
-	oauthLoopbackTargetTTL  = 15 * time.Minute
-	oauthLoopbackMaxTargets = 64
+	oauthLoopbackTargetTTL       = 15 * time.Minute
+	oauthLoopbackMaxTargets      = 64
+	oauthLoopbackMaxStatesPerKey = 8
 )
 
 func normalizeOAuthCallbackPath(rawPath string) string {
@@ -65,13 +79,57 @@ func normalizeOAuthCallbackPath(rawPath string) string {
 	return clean
 }
 
-func extractLoopbackOAuthTargets(rawAuthURL string) []oauthLoopbackKey {
+func isUnsafeOAuthCallbackPath(u *url.URL) bool {
+	if u == nil {
+		return true
+	}
+	lowerRawPath := strings.ToLower(u.RawPath)
+	return strings.Contains(u.Path, "..") || strings.ContainsAny(u.Path, "\\\x00\r\n") ||
+		strings.ContainsAny(u.RawPath, "\\\x00\r\n") ||
+		strings.Contains(lowerRawPath, "%2e") || strings.Contains(lowerRawPath, "%2f") ||
+		strings.Contains(lowerRawPath, "%5c") || strings.Contains(lowerRawPath, "%00")
+}
+
+// validateExternalOAuthAuthURL verifies that an upstream-supplied OAuth authorization URL
+// uses http/https with a valid non-metadata host and no embedded credentials or control chars,
+// blocking javascript:/data:/file: XSS or arbitrary URI scheme launches from untrusted MCP/plugin metadata.
+func validateExternalOAuthAuthURL(rawAuthURL string) error {
+	trimmed := strings.TrimSpace(rawAuthURL)
+	if trimmed == "" || len(trimmed) > 8192 || strings.ContainsAny(trimmed, "\r\n\x00") {
+		return errors.New("invalid OAuth authorization URL")
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return errors.New("invalid OAuth authorization URL")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "https" && scheme != "http" {
+		return errors.New("OAuth authorization URL must use http or https")
+	}
+	if u.User != nil {
+		return errors.New("OAuth authorization URL must not contain embedded credentials")
+	}
+	host := normalizeAIAssistHost(u.Hostname())
+	if host == "" || isBlockedMetadataHost(host) || isReservedInvalidHost(host) || isNonCanonicalNumericIPv4Host(host) {
+		return errors.New("OAuth authorization URL host is not allowed")
+	}
+	if ip, ok := parseAIAssistIP(host); ok && isBlockedAIAssistIP(ip) {
+		return errors.New("OAuth authorization URL target IP is not allowed")
+	}
+	return nil
+}
+
+func extractLoopbackOAuthTargetsWithState(rawAuthURL string) []oauthLoopbackTargetWithState {
+	if validateExternalOAuthAuthURL(rawAuthURL) != nil {
+		return nil
+	}
 	u, err := url.Parse(strings.TrimSpace(rawAuthURL))
 	if err != nil {
 		return nil
 	}
 	q := u.Query()
-	var targets []oauthLoopbackKey
+	outerState := strings.TrimSpace(q.Get("state"))
+	var targets []oauthLoopbackTargetWithState
 	for _, key := range []string{"redirect_uri", "redirect_url", "callback", "return_to"} {
 		val := strings.TrimSpace(q.Get(key))
 		if val == "" {
@@ -81,7 +139,7 @@ func extractLoopbackOAuthTargets(rawAuthURL string) []oauthLoopbackKey {
 		if rerr != nil {
 			continue
 		}
-		if !strings.EqualFold(ru.Scheme, "http") || ru.User != nil || strings.Contains(ru.Path, "..") {
+		if !strings.EqualFold(ru.Scheme, "http") || ru.User != nil || isUnsafeOAuthCallbackPath(ru) {
 			continue
 		}
 		h := strings.ToLower(ru.Hostname())
@@ -92,12 +150,31 @@ func extractLoopbackOAuthTargets(rawAuthURL string) []oauthLoopbackKey {
 		if perr != nil || portNum < 1024 || portNum > 65535 {
 			continue
 		}
-		targets = append(targets, oauthLoopbackKey{
-			port: portNum,
-			path: normalizeOAuthCallbackPath(ru.Path),
+		boundState := ""
+		if key == "redirect_uri" && outerState != "" && strings.TrimSpace(ru.Query().Get("state")) == "" {
+			boundState = outerState
+		}
+		targets = append(targets, oauthLoopbackTargetWithState{
+			key: oauthLoopbackKey{
+				port: portNum,
+				path: normalizeOAuthCallbackPath(ru.Path),
+			},
+			state: boundState,
 		})
 	}
 	return targets
+}
+
+func extractLoopbackOAuthTargets(rawAuthURL string) []oauthLoopbackKey {
+	withState := extractLoopbackOAuthTargetsWithState(rawAuthURL)
+	if len(withState) == 0 {
+		return nil
+	}
+	out := make([]oauthLoopbackKey, 0, len(withState))
+	for _, t := range withState {
+		out = append(out, t.key)
+	}
+	return out
 }
 
 func (p *Proxy) oauthNow() time.Time {
@@ -111,7 +188,7 @@ func (p *Proxy) registerLoopbackOAuthTargetsFromAuthURL(rawAuthURL string) {
 	if p == nil {
 		return
 	}
-	targets := extractLoopbackOAuthTargets(rawAuthURL)
+	targets := extractLoopbackOAuthTargetsWithState(rawAuthURL)
 	if len(targets) == 0 {
 		return
 	}
@@ -123,16 +200,25 @@ func (p *Proxy) registerLoopbackOAuthTargetsFromAuthURL(rawAuthURL string) {
 	if p.oauthLoopbackTargets == nil {
 		p.oauthLoopbackTargets = make(map[oauthLoopbackKey]time.Time)
 	}
+	if p.oauthLoopbackStates == nil {
+		p.oauthLoopbackStates = make(map[oauthLoopbackKey]*oauthLoopbackStateBinding)
+	}
 	for k, exp := range p.oauthLoopbackTargets {
 		if !now.Before(exp) {
 			delete(p.oauthLoopbackTargets, k)
+			delete(p.oauthLoopbackStates, k)
+		}
+	}
+	for k := range p.oauthLoopbackStates {
+		if _, ok := p.oauthLoopbackTargets[k]; !ok {
+			delete(p.oauthLoopbackStates, k)
 		}
 	}
 	for _, target := range targets {
-		if p.isProtectedLocalPort(target.port, "") {
+		if p.isProtectedLocalPort(target.key.port, "") {
 			continue
 		}
-		if _, exists := p.oauthLoopbackTargets[target]; !exists && len(p.oauthLoopbackTargets) >= oauthLoopbackMaxTargets {
+		if _, exists := p.oauthLoopbackTargets[target.key]; !exists && len(p.oauthLoopbackTargets) >= oauthLoopbackMaxTargets {
 			var oldestKey oauthLoopbackKey
 			var oldestExp time.Time
 			for k, exp := range p.oauthLoopbackTargets {
@@ -142,8 +228,58 @@ func (p *Proxy) registerLoopbackOAuthTargetsFromAuthURL(rawAuthURL string) {
 				}
 			}
 			delete(p.oauthLoopbackTargets, oldestKey)
+			delete(p.oauthLoopbackStates, oldestKey)
 		}
-		p.oauthLoopbackTargets[target] = expiresAt
+		p.oauthLoopbackTargets[target.key] = expiresAt
+
+		if target.state == "" {
+			// Do not downgrade an existing active state-bound target to state-less.
+			if binding := p.oauthLoopbackStates[target.key]; binding != nil && binding.requireState {
+				hasActive := false
+				for st, exp := range binding.states {
+					if !now.Before(exp) {
+						delete(binding.states, st)
+					} else {
+						hasActive = true
+					}
+				}
+				if hasActive {
+					continue
+				}
+			}
+			delete(p.oauthLoopbackStates, target.key)
+			continue
+		}
+		binding := p.oauthLoopbackStates[target.key]
+		if binding == nil {
+			binding = &oauthLoopbackStateBinding{
+				requireState: true,
+				states:       make(map[string]time.Time),
+			}
+			p.oauthLoopbackStates[target.key] = binding
+		} else {
+			binding.requireState = true
+			if binding.states == nil {
+				binding.states = make(map[string]time.Time)
+			}
+			for st, exp := range binding.states {
+				if !now.Before(exp) {
+					delete(binding.states, st)
+				}
+			}
+		}
+		if _, exists := binding.states[target.state]; !exists && len(binding.states) >= oauthLoopbackMaxStatesPerKey {
+			var oldestSt string
+			var oldestExp time.Time
+			for st, exp := range binding.states {
+				if oldestExp.IsZero() || exp.Before(oldestExp) {
+					oldestExp = exp
+					oldestSt = st
+				}
+			}
+			delete(binding.states, oldestSt)
+		}
+		binding.states[target.state] = expiresAt
 	}
 }
 
@@ -167,15 +303,63 @@ func (p *Proxy) isRegisteredLoopbackOAuthTarget(port int, rawPath string) bool {
 	}
 	if !now.Before(exp) {
 		delete(p.oauthLoopbackTargets, key)
+		delete(p.oauthLoopbackStates, key)
 		return false
 	}
 	return true
+}
+
+func (p *Proxy) verifyLoopbackOAuthState(port int, rawPath, callbackState string) bool {
+	if p == nil {
+		return false
+	}
+	key := oauthLoopbackKey{
+		port: port,
+		path: normalizeOAuthCallbackPath(rawPath),
+	}
+	now := p.oauthNow()
+	p.oauthLoopbackMu.Lock()
+	defer p.oauthLoopbackMu.Unlock()
+	if p.oauthLoopbackTargets == nil {
+		return false
+	}
+	exp, targetExists := p.oauthLoopbackTargets[key]
+	if !targetExists || !now.Before(exp) {
+		delete(p.oauthLoopbackTargets, key)
+		delete(p.oauthLoopbackStates, key)
+		return false
+	}
+	binding := p.oauthLoopbackStates[key]
+	if binding == nil || !binding.requireState {
+		return true
+	}
+	activeCount := 0
+	matched := false
+	got := []byte(strings.TrimSpace(callbackState))
+	for st, stExp := range binding.states {
+		if !now.Before(stExp) {
+			delete(binding.states, st)
+			continue
+		}
+		activeCount++
+		if len(got) > 0 && subtle.ConstantTimeCompare(got, []byte(st)) == 1 {
+			matched = true
+		}
+	}
+	if activeCount == 0 {
+		// Fail closed: a state-bound target whose states have all expired must never fall back to state-less.
+		delete(p.oauthLoopbackTargets, key)
+		delete(p.oauthLoopbackStates, key)
+		return false
+	}
+	return matched
 }
 
 func (p *Proxy) getOAuthLoopbackClient() *http.Client {
 	p.oauthLoopbackMu.Lock()
 	defer p.oauthLoopbackMu.Unlock()
 	if p.oauthLoopbackClient == nil {
+		dialer := &net.Dialer{Timeout: 5 * time.Second}
 		p.oauthLoopbackClient = &http.Client{
 			Timeout: 10 * time.Second,
 			Transport: &http.Transport{
@@ -183,6 +367,24 @@ func (p *Proxy) getOAuthLoopbackClient() *http.Client {
 				MaxIdleConns:          4,
 				IdleConnTimeout:       30 * time.Second,
 				ResponseHeaderTimeout: 10 * time.Second,
+				DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+					host, portStr, err := net.SplitHostPort(addr)
+					if err != nil {
+						return nil, err
+					}
+					ip, ok := parseAIAssistIP(host)
+					if !ok || !ip.IsLoopback() {
+						return nil, fmt.Errorf("loopback OAuth client refused non-loopback target")
+					}
+					portNum, pErr := strconv.Atoi(portStr)
+					if pErr != nil || portNum < 1024 || portNum > 65535 {
+						return nil, fmt.Errorf("loopback OAuth client refused out-of-range port")
+					}
+					if p != nil && p.isProtectedLocalPort(portNum, "") {
+						return nil, fmt.Errorf("loopback OAuth client refused protected local port")
+					}
+					return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), portStr))
+				},
 			},
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				return http.ErrUseLastResponse
@@ -193,26 +395,7 @@ func (p *Proxy) getOAuthLoopbackClient() *http.Client {
 }
 
 func isLoopbackOAuthURL(rawAuthURL string) bool {
-	u, err := url.Parse(strings.TrimSpace(rawAuthURL))
-	if err != nil {
-		return false
-	}
-	q := u.Query()
-	for _, key := range []string{"redirect_uri", "redirect_url", "callback", "return_to"} {
-		val := strings.TrimSpace(q.Get(key))
-		if val == "" {
-			continue
-		}
-		ru, rerr := url.Parse(val)
-		if rerr != nil {
-			continue
-		}
-		h := strings.ToLower(ru.Hostname())
-		if h == "127.0.0.1" || h == "localhost" || h == "::1" {
-			return true
-		}
-	}
-	return false
+	return len(extractLoopbackOAuthTargetsWithState(rawAuthURL)) > 0
 }
 
 func hasNonNullJSON(raw json.RawMessage) bool {
@@ -341,8 +524,8 @@ func parseMarketplaceCustomizations(raw []byte, installedIDs map[string]bool) ([
 			Kind:         kind,
 			InstallCount: parseFlexibleInt64(c.InstallCount),
 			UserCount:    parseFlexibleInt64(c.UserCount),
-			Homepage:     strings.TrimSpace(c.Homepage),
-			Repository:   strings.TrimSpace(c.Repository),
+			Homepage:     sanitizeExternalHTTPURL(c.Homepage),
+			Repository:   sanitizeExternalHTTPURL(c.Repository),
 			Logo:         strings.TrimSpace(c.Logo),
 			Marketplace:  strings.TrimSpace(c.Marketplace),
 			Installed:    installedIDs[id] || installedIDs[name],
@@ -380,8 +563,8 @@ func parseMarketplaceCustomizations(raw []byte, installedIDs map[string]bool) ([
 			Author:      extractMarketplaceAuthor(f.Author),
 			Version:     strings.TrimSpace(f.Version),
 			Kind:        kind,
-			Homepage:    strings.TrimSpace(f.Homepage),
-			Repository:  strings.TrimSpace(f.Repository),
+			Homepage:    sanitizeExternalHTTPURL(f.Homepage),
+			Repository:  sanitizeExternalHTTPURL(f.Repository),
 			Logo:        strings.TrimSpace(f.Logo),
 			Marketplace: strings.TrimSpace(f.Marketplace),
 			Installed:   installedIDs[id] || installedIDs[name],
@@ -686,6 +869,11 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		if authURL != "" {
+			if err := validateExternalOAuthAuthURL(authURL); err != nil {
+				slog.Warn("[PluginsAuth] rejected unsafe upstream authUrl", "err", logx.SanitizeDiagnosticLine(err.Error()))
+				writeRPCError(w, http.StatusBadGateway, "upstream returned an invalid authorization URL")
+				return
+			}
 			p.registerLoopbackOAuthTargetsFromAuthURL(authURL)
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
@@ -842,6 +1030,11 @@ func (p *Proxy) HandleMcpOAuth(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if authURL != "" {
+			if err := validateExternalOAuthAuthURL(authURL); err != nil {
+				slog.Warn("[McpOAuth] rejected unsafe upstream authUrl", "err", logx.SanitizeDiagnosticLine(err.Error()))
+				writeRPCError(w, http.StatusBadGateway, "upstream returned an invalid authorization URL")
+				return
+			}
 			p.registerLoopbackOAuthTargetsFromAuthURL(authURL)
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
@@ -963,22 +1156,41 @@ func (p *Proxy) validateLoopbackCallbackURLForLang(rawURL string, reqHost string
 	if p.isProtectedLocalPort(portNum, reqHost) {
 		return nil, fmt.Errorf("%s", i18n.CatFor(l, "proxy.phase4_marketplace_oauth.forwarding_to_protected_internal_ser"))
 	}
-	lowerRawPath := strings.ToLower(u.RawPath)
-	if strings.Contains(u.Path, "..") || strings.ContainsAny(u.Path, "\\\x00\r\n") ||
-		strings.ContainsAny(u.RawPath, "\\\x00\r\n") ||
-		strings.Contains(lowerRawPath, "%2e") || strings.Contains(lowerRawPath, "%2f") ||
-		strings.Contains(lowerRawPath, "%5c") || strings.Contains(lowerRawPath, "%00") {
+	if isUnsafeOAuthCallbackPath(u) {
 		return nil, fmt.Errorf("%s", i18n.CatFor(l, "proxy.phase4_marketplace_oauth.invalid_callback_path"))
 	}
 	u.RawPath = ""
+	u.Fragment = ""
 	if !p.isRegisteredLoopbackOAuthTarget(portNum, u.Path) {
 		return nil, fmt.Errorf("%s", i18n.CatFor(l, "proxy.phase4_marketplace_oauth.no_active_oauth_callback_target_matc"))
+	}
+	stateVals := u.Query()["state"]
+	if len(stateVals) > 1 {
+		return nil, fmt.Errorf("OAuth callback state mismatch or missing")
+	}
+	cbState := ""
+	if len(stateVals) == 1 {
+		cbState = stateVals[0]
+	}
+	if !p.verifyLoopbackOAuthState(portNum, u.Path, cbState) {
+		return nil, fmt.Errorf("OAuth callback state mismatch or missing")
 	}
 	// Normalize host to 127.0.0.1 so DNS cannot be abused.
 	if host == "localhost" {
 		u.Host = net.JoinHostPort("127.0.0.1", portStr)
 	}
 	return u, nil
+}
+
+func sanitizeOAuthForwardError(err error) string {
+	if err == nil {
+		return ""
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) && ue.Err != nil {
+		return ue.Err.Error()
+	}
+	return "connection failed"
 }
 
 func (p *Proxy) handleLoopbackOAuthCallbackForward(w http.ResponseWriter, r *http.Request) {
@@ -999,12 +1211,14 @@ func (p *Proxy) handleLoopbackOAuthCallbackForward(w http.ResponseWriter, r *htt
 	defer cancel()
 	fwdReq, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
-		writeRPCError(w, http.StatusBadRequest, err.Error())
+		writeRPCError(w, http.StatusBadRequest, "failed to construct OAuth callback request")
 		return
 	}
 	resp, err := p.getOAuthLoopbackClient().Do(fwdReq)
 	if err != nil {
-		writeRPCError(w, http.StatusBadGateway, i18n.CatKVFor(uiLang, "proxy.phase4_marketplace_oauth.failed_to_forward_to_local_oauth_lis", "p1", err))
+		safeErr := sanitizeOAuthForwardError(err)
+		slog.Warn("[OAuthForward] local OAuth callback forward failed", "target", target.Host+target.Path, "err", logx.SanitizeDiagnosticLine(safeErr))
+		writeRPCError(w, http.StatusBadGateway, i18n.CatKVFor(uiLang, "proxy.phase4_marketplace_oauth.failed_to_forward_to_local_oauth_lis", "p1", safeErr))
 		return
 	}
 	defer resp.Body.Close()

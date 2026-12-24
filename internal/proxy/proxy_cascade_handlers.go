@@ -592,7 +592,8 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 			writeJSONError(w, ctxItemErr.Error(), http.StatusBadRequest)
 			return
 		}
-		if rawScopeErr := validateRawScopeItems(rawMap); rawScopeErr != nil {
+		rawScopeNormalized, rawScopeErr := validateRawScopeItemsWithChanged(rawMap)
+		if rawScopeErr != nil {
 			cleanupStagedMediaPaths(rawMap)
 			slog.Warn("[Proxy] SendUserCascadeMessage rejected invalid scope item", "err", rawScopeErr)
 			writeJSONError(w, rawScopeErr.Error(), http.StatusBadRequest)
@@ -729,7 +730,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		_, hasCfgRaw := rawMap["cascadeConfigRaw"]
 		_, hasCascadeCfg := rawMap["cascadeConfig"]
 		_, hasText := rawMap["text"]
-		needsModification := targetModel != "" || hasModel || hasCfgRaw || hasCascadeCfg || hasText || attachmentsApplied || slashApplied || clientIDApplied || imagesDropped || contextItemsApplied || cloudDraftHydrated || cloudDraftStripped || draftScopeKeyStripped || blankMediaItemsStripped
+		needsModification := targetModel != "" || hasModel || hasCfgRaw || hasCascadeCfg || hasText || attachmentsApplied || slashApplied || clientIDApplied || imagesDropped || contextItemsApplied || rawScopeNormalized || cloudDraftHydrated || cloudDraftStripped || draftScopeKeyStripped || blankMediaItemsStripped
 
 		if !needsModification {
 			// No changes required — forward original bytes as-is.

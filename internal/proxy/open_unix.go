@@ -18,11 +18,22 @@ func openRegularNoFollowWithValidator(path string, validateFinalPath func(string
 		return nil, err
 	}
 	if validateFinalPath != nil {
-		finalPath := path
-		if resolved, rErr := filepath.EvalSymlinks(path); rErr == nil && resolved != "" {
-			finalPath = resolved
+		fdInfo, sErr := f.Stat()
+		if sErr != nil {
+			_ = f.Close()
+			return nil, sErr
 		}
-		if !validateFinalPath(finalPath) {
+		resolved, rErr := filepath.EvalSymlinks(path)
+		if rErr != nil || resolved == "" {
+			_ = f.Close()
+			return nil, os.ErrPermission
+		}
+		pathInfo, lErr := os.Lstat(resolved)
+		if lErr != nil || !os.SameFile(fdInfo, pathInfo) {
+			_ = f.Close()
+			return nil, os.ErrPermission
+		}
+		if !validateFinalPath(resolved) {
 			_ = f.Close()
 			return nil, os.ErrPermission
 		}

@@ -149,12 +149,17 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 	var validWSPath string
 	if !isCloudCreate && wsURI != "" && wsURI != "file://" {
 		if isRemoteURI(wsURI) {
-			if projectID == "" {
-				projectID = p.FindProjectIDForWorkspaces([]string{wsURI})
+			if !isSafeRemoteSearchPath(wsURI) {
+				http.Error(w, "Forbidden: invalid remote workspace URI", http.StatusForbidden)
+				return
 			}
-			if projectID == "" {
+			matchedProjectID := p.FindProjectIDForWorkspaces([]string{wsURI})
+			if matchedProjectID == "" {
 				http.Error(w, "Forbidden: unregistered remote workspace URI", http.StatusForbidden)
 				return
+			}
+			if projectID == "" {
+				projectID = matchedProjectID
 			}
 		} else {
 			resolvedWS, wsErr := validateWorkspaceDir(wsURI, false)

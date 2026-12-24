@@ -458,6 +458,9 @@ func (p *Proxy) resolveWorkspaceTargetForLang(ctx context.Context, cascadeID, wo
 	l := i18n.ResolveLang(lang)
 	if raw := strings.TrimSpace(workspaceURI); raw != "" {
 		if isRemoteURI(raw) {
+			if !isSafeRemoteSearchPath(raw) || p.FindProjectIDForWorkspaces([]string{raw}) == "" {
+				return "", "", fmt.Errorf("工作区路径不在允许访问的目录范围内")
+			}
 			return raw, "", nil
 		}
 		dir, verr := validateWorkspaceDir(raw, false)
@@ -485,7 +488,10 @@ func (p *Proxy) resolveWorkspaceTargetForLang(ctx context.Context, cascadeID, wo
 			continue
 		}
 		if isRemoteURI(u) {
-			return u, "", nil
+			if isSafeRemoteSearchPath(u) {
+				return u, "", nil
+			}
+			continue
 		}
 		if dir, perr := fileURIToLocalPath(u); perr == nil {
 			if validDir, verr := validateWorkspaceDir(dir, true); verr == nil {
@@ -494,6 +500,70 @@ func (p *Proxy) resolveWorkspaceTargetForLang(ctx context.Context, cascadeID, wo
 		}
 	}
 	return "", "", fmt.Errorf("%s", i18n.CatFor(l, "proxy.phase4_workspace_update.this_conversation_has_no_associated"))
+}
+
+// isSafeRemoteSearchPath validates a remote editor URI (vscode-remote:// or ssh://) against
+// traversal, query/fragment smuggling, OS system directories, and sensitive credential paths
+// while allowing legitimate LAN/internal SSH hosts.
+func isSafeRemoteSearchPath(raw string) bool {
+	s := strings.TrimSpace(raw)
+	if s == "" || !isRemoteURI(s) || strings.ContainsRune(s, 0) || strings.ContainsAny(s, "?#") {
+		return false
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	_, authority, pathPart, ok := parseRemoteURIAuthorityAndPath(s)
+	if !ok {
+		return false
+	}
+	if at := strings.LastIndexByte(authority, '@'); at >= 0 {
+		if strings.Contains(authority[:at], ":") {
+			return false
+		}
+		if strings.TrimSpace(authority[at+1:]) == "" {
+			return false
+		}
+	}
+	if strings.ContainsAny(pathPart, "?#") {
+		return false
+	}
+	if _, err := validateCloudReadPathCandidate(pathPart); err != nil {
+		return false
+	}
+	cur := pathPart
+	for pass := 0; pass < 3; pass++ {
+		next := decodePercentLenient(cur)
+		if next == cur {
+			break
+		}
+		if strings.ContainsAny(next, "?#") {
+			return false
+		}
+		if _, err := validateCloudReadPathCandidate(next); err != nil {
+			return false
+		}
+		cur = next
+	}
+	return true
+}
+
+func isSafeSearchResultPath(uri, pth string, isDir bool) bool {
+	if isRemoteURI(uri) {
+		return isSafeRemoteSearchPath(uri)
+	}
+	if isRemoteURI(pth) {
+		return isSafeRemoteSearchPath(pth)
+	}
+	if strings.TrimSpace(pth) != "" {
+		return isSafeSearchHitPath(pth, isDir)
+	}
+	if strings.TrimSpace(uri) != "" {
+		return isSafeSearchHitPath(uriToFilePath(uri), isDir)
+	}
+	return true
 }
 
 func shouldSkipSearchDir(name string) bool {
@@ -926,7 +996,7 @@ func (p *Proxy) HandleWorkspaceSearch(w http.ResponseWriter, r *http.Request) {
 					if pth == "" && localDir != "" && rel != "" {
 						pth = filepath.Join(localDir, filepath.FromSlash(rel))
 					}
-					if pth != "" && !isRemoteURI(uri) && !isRemoteURI(pth) && !isSafeSearchHitPath(pth, false) {
+					if !isSafeSearchResultPath(uri, pth, false) {
 						continue
 					}
 					if rel == "" && localDir != "" && pth != "" {
@@ -1013,7 +1083,7 @@ func (p *Proxy) HandleWorkspaceSearch(w http.ResponseWriter, r *http.Request) {
 					if pth == "" && localDir != "" && rel != "" {
 						pth = filepath.Join(localDir, filepath.FromSlash(rel))
 					}
-					if pth != "" && !isRemoteURI(pth) && !isSafeSearchHitPath(pth, m.IsDirectory) {
+					if !isSafeSearchResultPath("", pth, m.IsDirectory) {
 						continue
 					}
 					if rel == "" && localDir != "" && pth != "" {
@@ -1035,7 +1105,7 @@ func (p *Proxy) HandleWorkspaceSearch(w http.ResponseWriter, r *http.Request) {
 					if json.Unmarshal(rawItem, &s) == nil && strings.TrimSpace(s) != "" {
 						rawStr := strings.TrimSpace(s)
 						pth := uriToFilePath(rawStr)
-						if pth != "" && !isRemoteURI(rawStr) && !isRemoteURI(pth) && !isSafeSearchHitPath(pth, false) {
+						if !isSafeSearchResultPath(rawStr, pth, false) {
 							continue
 						}
 						rel := pth
@@ -1065,7 +1135,7 @@ func (p *Proxy) HandleWorkspaceSearch(w http.ResponseWriter, r *http.Request) {
 						if pth == "" && localDir != "" && rel != "" {
 							pth = filepath.Join(localDir, filepath.FromSlash(rel))
 						}
-						if pth != "" && !isRemoteURI(uri) && !isRemoteURI(pth) && !isSafeSearchHitPath(pth, obj.IsDirectory) {
+						if !isSafeSearchResultPath(uri, pth, obj.IsDirectory) {
 							continue
 						}
 						if uri == "" && pth != "" {
