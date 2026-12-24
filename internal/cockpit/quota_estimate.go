@@ -292,6 +292,9 @@ func RecordPoolUsageEvent(ts time.Time, model string, input, cacheRead, output i
 				return trimmed[i].TS < trimmed[j].TS
 			})
 			trimmed = append([]poolUsageEvent(nil), trimmed[len(trimmed)-targetKeep:]...)
+			if len(trimmed) > 0 && trimmed[0].TS > poolUsageState.CoverageStartMs {
+				poolUsageState.CoverageStartMs = trimmed[0].TS
+			}
 		}
 		poolUsageState.Events = trimmed
 		// Rebuild poolUsageSeenRIDs from retained events so the dedup set stays bounded.

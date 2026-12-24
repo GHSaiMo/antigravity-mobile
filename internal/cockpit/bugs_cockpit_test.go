@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -367,5 +368,55 @@ func TestBugsCockpit_GetStorageKey_ReloadsOnDiskRotation(t *testing.T) {
 	}
 	if _, err := GetStorageKey(); err == nil {
 		t.Fatalf("expected error after storage key file removal, got nil")
+	}
+}
+
+func TestBugsCockpit_PoolUsageEvictionAdvancesCoverageStartMs(t *testing.T) {
+	tempHome := t.TempDir()
+	t.Setenv("HOME", tempHome)
+	t.Setenv("USERPROFILE", tempHome)
+	ResetQuotaEstimateCaches()
+	t.Cleanup(ResetQuotaEstimateCaches)
+
+	now := time.Now().Truncate(time.Second)
+	cycleStart := now.Add(-6 * 24 * time.Hour)
+	resetAt := cycleStart.Add(168 * time.Hour)
+
+	// Record > poolUsageMaxEvents events spaced 10s apart starting at cycleStart.
+	// Overflow trimming evicts the oldest ~800+ events (~2.2 hours of cycle usage).
+	for i := 0; i <= poolUsageMaxEvents; i++ {
+		ts := cycleStart.Add(time.Duration(i) * 10 * time.Second)
+		RecordPoolUsageEvent(ts, "Gemini 4 Neon (High)", 1000, 0, 0, "evict-"+strconv.Itoa(i))
+	}
+
+	events, coverageStartMs := snapshotPoolUsageEvents()
+	if len(events) == 0 {
+		t.Fatal("expected retained events")
+	}
+	earliestRetained := events[0].TS
+	for _, ev := range events[1:] {
+		if ev.TS < earliestRetained {
+			earliestRetained = ev.TS
+		}
+	}
+	if coverageStartMs < earliestRetained {
+		t.Fatalf("CoverageStartMs=%d still precedes earliest retained event %d after eviction", coverageStartMs, earliestRetained)
+	}
+
+	// Because early events of this weekly cycle were evicted and the bucket was not observed from
+	// cycle start (frac=0.70), calibration must NOT mark EstReliable=true based on truncated usage.
+	frac := 0.70
+	resp := &CockpitQuotaResponse{
+		CurrentAccount: &AccountQuota{
+			ID:               "acc-evict",
+			Email:            "evict@example.com",
+			SubscriptionTier: "PRO",
+			GeminiWeekly:     makeMetric(&frac, resetAt.UTC().Format(time.RFC3339)),
+		},
+	}
+	ApplyQuotaTokenEstimates(resp, now)
+	if resp.CurrentAccount.GeminiWeekly.EstReliable {
+		t.Fatalf("expected EstReliable=false after early cycle events were evicted, got EstTotalTokens=%d",
+			resp.CurrentAccount.GeminiWeekly.EstTotalTokens)
 	}
 }
