@@ -604,45 +604,8 @@ func hashStepMode(s *TrajectoryStep, includePlannerText bool) uint64 {
 			h.num(0)
 		}
 		if s.Generic.Result != nil && s.Generic.Result.StepRenderInfo != nil {
-			ri := s.Generic.Result.StepRenderInfo
 			h.u8(1)
-			h.str(ri.Title)
-			h.str(ri.TitlePrefix)
-			h.str(ri.Markdown)
-			h.flag(ri.Hidden)
-			h.str(ri.AggregationKey)
-			h.num(len(ri.TitleParts))
-			for _, tp := range ri.TitleParts {
-				h.str(tp.Text)
-				if tp.File != nil {
-					h.str(tp.File.URI)
-					h.num(tp.File.StartLine)
-					h.num(tp.File.EndLine)
-				}
-				if tp.FileDiff != nil {
-					h.str(tp.FileDiff.URI)
-					if tp.FileDiff.DiffStats != nil {
-						h.num(tp.FileDiff.DiffStats.Additions)
-						h.num(tp.FileDiff.DiffStats.Deletions)
-					}
-				}
-			}
-			h.num(len(ri.ContentBlocks))
-			for _, cb := range ri.ContentBlocks {
-				h.str(cb.Markdown)
-				if cb.Terminal != nil {
-					h.str(cb.Terminal.Command)
-					h.str(cb.Terminal.Cwd)
-					h.str(cb.Terminal.Output)
-					h.num(cb.Terminal.NumLinesAbove)
-					if cb.Terminal.ExitCode != nil {
-						h.u8(1)
-						h.num(*cb.Terminal.ExitCode)
-					} else {
-						h.u8(0)
-					}
-				}
-			}
+			hashStepRenderInfo(&h, s.Generic.Result.StepRenderInfo, 0)
 		} else {
 			h.u8(0)
 		}
@@ -650,6 +613,68 @@ func hashStepMode(s *TrajectoryStep, includePlannerText bool) uint64 {
 		h.u8(0)
 	}
 	return uint64(h)
+}
+
+func hashStepRenderInfo(h *fnv64, ri *TrajectoryStepRenderInfo, depth int) {
+	if ri == nil || depth > maxStepRenderInfoAgentDepth {
+		return
+	}
+	h.str(ri.Title)
+	h.str(ri.TitlePrefix)
+	h.str(ri.Markdown)
+	h.flag(ri.Hidden)
+	h.str(ri.AggregationKey)
+	h.num(len(ri.TitleParts))
+	for _, tp := range ri.TitleParts {
+		h.str(tp.Text)
+		if tp.File != nil {
+			h.str(tp.File.URI)
+			h.num(tp.File.StartLine)
+			h.num(tp.File.EndLine)
+		}
+		if tp.FileDiff != nil {
+			h.str(tp.FileDiff.URI)
+			if tp.FileDiff.DiffStats != nil {
+				h.num(tp.FileDiff.DiffStats.Additions)
+				h.num(tp.FileDiff.DiffStats.Deletions)
+			}
+		}
+		if tp.Agent != nil {
+			h.str(tp.Agent.ConversationID)
+			h.str(tp.Agent.Title)
+			h.str(tp.Agent.Subtitle)
+		}
+	}
+	h.num(len(ri.ContentBlocks))
+	for _, cb := range ri.ContentBlocks {
+		h.str(cb.Markdown)
+		if cb.Terminal != nil {
+			h.str(cb.Terminal.Command)
+			h.str(cb.Terminal.Cwd)
+			h.str(cb.Terminal.Output)
+			h.num(cb.Terminal.NumLinesAbove)
+			if cb.Terminal.ExitCode != nil {
+				h.u8(1)
+				h.num(*cb.Terminal.ExitCode)
+			} else {
+				h.u8(0)
+			}
+		}
+		if cb.Agent != nil {
+			h.str(cb.Agent.ConversationID)
+			h.str(cb.Agent.Title)
+			h.str(cb.Agent.Subtitle)
+		}
+		if cb.Step != nil {
+			h.str(cb.Step.Status)
+			if cb.Step.RenderInfo != nil {
+				h.u8(1)
+				hashStepRenderInfo(h, cb.Step.RenderInfo, depth+1)
+			} else {
+				h.u8(0)
+			}
+		}
+	}
 }
 
 func hashTurnOutline(outline []TurnOutlineItem) uint64 {

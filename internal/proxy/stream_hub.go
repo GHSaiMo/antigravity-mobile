@@ -395,7 +395,7 @@ func (s *cascadeStreamSlot) run() {
 			(err != nil || (rawResp != nil && len(rawResp.Trajectory.Steps) == 0)) &&
 			port > 0 &&
 			!errors.Is(err, errUpstreamTrajectoryTooLarge) {
-			if p.IsCloudCascade(cascadeID) {
+			if p.IsCloudCascade(cascadeID) || p.IsRemoteControlCascade(cascadeID) {
 				if errors.Is(err, ErrUpstreamCascadeNotFound) {
 					p.maybeEvictNotFoundCascade(cascadeID)
 				}
@@ -501,7 +501,7 @@ func (s *cascadeStreamSlot) run() {
 		if time.Since(t2) > 100*time.Millisecond {
 			slog.Debug("stream perf: slow ParseTrajectoryDetails", "cascade_id", cascadeID, "took", time.Since(t2))
 		}
-		details.Subagents = p.enrichSubagentsWithView(details.Subagents, subFrame)
+		details.Subagents = p.enrichSubagentsForCascadeWithView(cascadeID, details.Subagents, subFrame)
 		for _, sa := range details.Subagents {
 			if sa.Status == subagentStatusRunning {
 				details.Status = "CASCADE_RUN_STATUS_RUNNING"

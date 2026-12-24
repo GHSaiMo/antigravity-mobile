@@ -507,3 +507,175 @@ func TestEnrichSubagents_LiveRPCModelFallbackAndSubagentSessionModel(t *testing.
 		t.Fatalf("generatorModelOf(M669) = (%q, %q), want (gemini-flash-worker-agy, Gemini 4 Hydrogen (Orchestrator))", id, name)
 	}
 }
+
+func TestBuildSubagents_ExtractsStepRenderInfoAgentsAndWorkflowPhases(t *testing.T) {
+	p := &Proxy{}
+	wfStep := parseStep(t, `{
+	  "type": "CORTEX_STEP_TYPE_GENERIC",
+	  "status": "CORTEX_STEP_STATUS_RUNNING",
+	  "metadata": {
+	    "sourceTrajectoryStepInfo": {"stepIndex": 9},
+	    "toolCall": {
+	      "name": "run_workflow",
+	      "argumentsJson": "{\"Description\":\"并行拉片第一季\",\"Script\":\"phase('S1')\"}"
+	    }
+	  },
+	  "generic": {
+	    "result": {
+	      "stepRenderInfo": {
+	        "title": "并行拉片第一季",
+	        "titleParts": [
+	          {"agent": {"conversationId": "wf-title-1", "title": "拉片S1第001-010集", "subtitle": "标题直引"}}
+	        ],
+	        "contentBlocks": [
+	          {"agent": {"conversationId": "wf-block-1", "title": "拉片S1第011-020集", "subtitle": "块直引"}},
+	          {
+	            "step": {
+	              "status": "CORTEX_STEP_STATUS_RUNNING",
+	              "renderInfo": {
+	                "title": "Parallel Batch",
+	                "contentBlocks": [
+	                  {"agent": {"conversationId": "wf-nested-1", "title": "拉片S1第021-030集", "subtitle": "嵌套阶段"}},
+	                  {"agent": {"conversationId": "child-a", "title": "Duplicate of invoke_subagent"}}
+	                ]
+	              }
+	            }
+	          }
+	        ]
+	      }
+	    }
+	  }
+	}`)
+
+	items := p.buildSubagents([]TrajectoryStep{parseStep(t, invokeSubagentStepJSON), wfStep})
+	if len(items) != 5 {
+		t.Fatalf("want 5 deduplicated subagents (2 invoke + 3 renderInfo), got %d: %+v", len(items), items)
+	}
+	// INVOKE_SUBAGENT entry retains priority over duplicate child-a inside StepRenderInfo.
+	if items[0].ConversationID != "child-a" || items[0].Role != "Embodied AI Researcher" {
+		t.Fatalf("expected invoke_subagent child-a preserved first, got %+v", items[0])
+	}
+	if items[2].ConversationID != "wf-title-1" || items[2].Title != "拉片S1第001-010集" || items[2].StepIndex != 9 {
+		t.Fatalf("unexpected titlePart agent: %+v", items[2])
+	}
+	if items[3].ConversationID != "wf-block-1" || items[3].Prompt != "块直引" {
+		t.Fatalf("unexpected contentBlock agent: %+v", items[3])
+	}
+	if items[4].ConversationID != "wf-nested-1" || items[4].Title != "拉片S1第021-030集" {
+		t.Fatalf("unexpected nested step agent: %+v", items[4])
+	}
+
+	// parseWorkflowFromStep attaches StepRenderInfo agents onto the active phase.
+	wf := parseWorkflowFromStep(wfStep, 9)
+	if wf == nil || len(wf.Phases) != 1 {
+		t.Fatalf("expected 1 workflow phase, got %+v", wf)
+	}
+	if len(wf.Phases[0].Subagents) != 4 {
+		t.Fatalf("expected 4 renderInfo subagents on workflow phase, got %d: %+v", len(wf.Phases[0].Subagents), wf.Phases[0].Subagents)
+	}
+	if wf.Phases[0].Subagents[0].ConversationID != "wf-title-1" || wf.Phases[0].Subagents[2].ConversationID != "wf-nested-1" {
+		t.Fatalf("unexpected phase subagents: %+v", wf.Phases[0].Subagents)
+	}
+}
+
+func TestEnrichSubagentsForCascade_MergesParentLinkedAndExcludesNonSubagents(t *testing.T) {
+	origResolve := resolveSubagentRuntimeModel
+	resolveSubagentRuntimeModel = func(string) string { return "" }
+	t.Cleanup(func() { resolveSubagentRuntimeModel = origResolve })
+
+	list := `{"trajectorySummaries":{
+		"main-wf":      {"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":12,"summary":"Write A Script"},
+		"wf-child-2":   {"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":7,"summary":"拉片S1第071-080集","createdTime":"2026-12-24T09:20:02Z","trajectoryMetadata":{"parentConversationId":"main-wf","subagentSpec":{"typeName":"self","role":"拉片S1第071-080集"}}},
+		"wf-child-1":   {"status":"CASCADE_RUN_STATUS_IDLE","stepCount":15,"summary":"拉片S1第011-020集","createdTime":"2026-12-24T09:20:01Z","trajectoryMetadata":{"parentConversationId":"main-wf","subagentSpec":{"typeName":"self","role":"拉片S1第011-020集"}}},
+		"wf-grand-1":   {"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":3,"summary":"Grandchild","createdTime":"2026-12-24T09:20:03Z","trajectoryMetadata":{"parentConversationId":"wf-child-2","rootConversationId":"main-wf"}},
+		"btw-side-1":   {"status":"CASCADE_RUN_STATUS_IDLE","stepCount":2,"summary":"Side Question","trajectoryType":"CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION","trajectoryMetadata":{"parentConversationId":"main-wf"}},
+		"battle-arm-1": {"status":"CASCADE_RUN_STATUS_IDLE","stepCount":4,"summary":"Battle Arm","trajectoryMetadata":{"parentConversationId":"main-wf","isBattleModeFork":true}},
+		"deleted-sub":  {"status":"CASCADE_RUN_STATUS_IDLE","stepCount":1,"summary":"Deleted Sub","trajectoryMetadata":{"parentConversationId":"main-wf"}}
+	}}`
+	_, p := newFakeSubagentUpstream(t, list)
+
+	RecordDeletedCascade("deleted-sub")
+	t.Cleanup(func() {
+		RemoveDeletedCascadeTombstone("deleted-sub")
+	})
+
+	view := p.newSubagentFrameView()
+	// Empty initial items (no INVOKE_SUBAGENT step in parent trajectory, matching run_workflow).
+	got := p.enrichSubagentsForCascadeWithView("main-wf", nil, view)
+	if len(got) != 2 {
+		t.Fatalf("want 2 direct workflow subagents, got %d: %+v", len(got), got)
+	}
+	if got[0].ConversationID != "wf-child-1" || got[0].Status != subagentStatusDone || got[0].Role != "拉片S1第011-020集" || got[0].TypeName != "self" {
+		t.Fatalf("first merged subagent mismatch (expected createdTime order): %+v", got[0])
+	}
+	if got[1].ConversationID != "wf-child-2" || got[1].Status != subagentStatusRunning || got[1].StepCount != 7 {
+		t.Fatalf("second merged subagent mismatch: %+v", got[1])
+	}
+
+	// Verify HandleSubagentStop allows stopping a run_workflow subagent and refuses the parent.
+	req := httptest.NewRequest(http.MethodPost, "/gateway/subagent/stop", strings.NewReader(`{"conversationId":"wf-child-2"}`))
+	rec := httptest.NewRecorder()
+	p.HandleSubagentStop(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 stopping workflow subagent, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestSubagentLiveSignature_TracksParentLinkedWorkflowSubagents(t *testing.T) {
+	origResolve := resolveSubagentRuntimeModel
+	resolveSubagentRuntimeModel = func(string) string { return "" }
+	t.Cleanup(func() { resolveSubagentRuntimeModel = origResolve })
+
+	list1 := `{"trajectorySummaries":{
+		"main-wf":    {"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":10,"summary":"Write A Script"},
+		"wf-child-1": {"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":5,"summary":"拉片S1第011-020集","trajectoryMetadata":{"parentConversationId":"main-wf"}}
+	}}`
+	f, p := newFakeSubagentUpstream(t, list1)
+
+	// Warm allTrajectories index (as done during initial fetch/Jetbox stream).
+	view1 := p.newSubagentFrameView()
+	_ = view1.ensureIndex()
+
+	parentRaw := &upstreamTrajectoryResp{}
+	parentRaw.Trajectory.CascadeID = "main-wf"
+	parentRaw.Trajectory.Steps = []TrajectoryStep{{Type: "CORTEX_STEP_TYPE_GENERIC", Status: "CORTEX_STEP_STATUS_RUNNING"}}
+
+	sig1 := p.subagentLiveSignatureWithView(parentRaw, view1)
+	if !strings.Contains(sig1, "wf-child-1:") {
+		t.Fatalf("expected signature to include parent-linked workflow subagent wf-child-1, got %q", sig1)
+	}
+
+	// Advance child step count and add a second workflow subagent -> signature must change.
+	f.setList(`{"trajectorySummaries":{
+		"main-wf":    {"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":10,"summary":"Write A Script"},
+		"wf-child-1": {"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":9,"summary":"拉片S1第011-020集","trajectoryMetadata":{"parentConversationId":"main-wf"}},
+		"wf-child-2": {"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":2,"summary":"拉片S1第021-030集","trajectoryMetadata":{"parentConversationId":"main-wf"}}
+	}}`)
+	p.invalidateAllTrajectories()
+	view2 := p.newSubagentFrameView()
+	_ = view2.ensureIndex()
+
+	sig2 := p.subagentLiveSignatureWithView(parentRaw, view2)
+	if sig2 == sig1 || !strings.Contains(sig2, "wf-child-2:") {
+		t.Fatalf("expected signature to change when workflow subagent progresses/spawns: sig1=%q sig2=%q", sig1, sig2)
+	}
+}
+
+func TestLoadTrajectory_SkipsRemoteControlCascade(t *testing.T) {
+	var loadCalls int
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/LoadTrajectory") {
+			loadCalls++
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	})
+	port, token := p.ActiveUpstream()
+	err := p.LoadTrajectory("rc~peer-inst-1~550e8400-e29b-41d4-a716-446655440000", port, token)
+	if err == nil {
+		t.Fatal("expected error skipping local LoadTrajectory for Remote Control cascade")
+	}
+	if loadCalls != 0 {
+		t.Fatalf("expected 0 upstream LoadTrajectory calls for rc~ cascade, got %d", loadCalls)
+	}
+}

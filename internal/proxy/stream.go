@@ -646,12 +646,28 @@ func hashStepLight(s *TrajectoryStep) uint64 {
 		h.num(len(ri.Title))
 		h.num(len(ri.Markdown))
 		h.num(len(ri.TitleParts))
+		for j := range ri.TitleParts {
+			if tp := &ri.TitleParts[j]; tp.Agent != nil {
+				h.str(tp.Agent.ConversationID)
+				h.str(tp.Agent.Title)
+			}
+		}
 		h.num(len(ri.ContentBlocks))
 		for j := range ri.ContentBlocks {
 			cb := &ri.ContentBlocks[j]
 			if cb.Terminal != nil {
 				h.num(len(cb.Terminal.Output))
 				h.num(len(cb.Terminal.Command))
+			}
+			if cb.Agent != nil {
+				h.str(cb.Agent.ConversationID)
+				h.str(cb.Agent.Title)
+			}
+			if cb.Step != nil {
+				h.str(cb.Step.Status)
+				if cb.Step.RenderInfo != nil {
+					h.num(len(cb.Step.RenderInfo.ContentBlocks))
+				}
 			}
 			h.num(len(cb.Markdown))
 		}

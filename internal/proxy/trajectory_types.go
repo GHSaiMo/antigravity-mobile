@@ -877,6 +877,18 @@ type TrajectoryDiffStats struct {
 	Deletions int `json:"deletions,omitempty"`
 }
 
+type TrajectoryStepRenderAgentRef struct {
+	ConversationID string `json:"conversationId,omitempty"`
+	Title          string `json:"title,omitempty"`
+	Subtitle       string `json:"subtitle,omitempty"`
+	LogURI         string `json:"logUri,omitempty"`
+}
+
+type TrajectoryStepRenderStepBlock struct {
+	RenderInfo *TrajectoryStepRenderInfo `json:"renderInfo,omitempty"`
+	Status     string                    `json:"status,omitempty"`
+}
+
 type TrajectoryTitlePart struct {
 	Text string `json:"text,omitempty"`
 	File *struct {
@@ -893,11 +905,7 @@ type TrajectoryTitlePart struct {
 		Label   string `json:"label,omitempty"`
 		Tooltip string `json:"tooltip,omitempty"`
 	} `json:"badge,omitempty"`
-	Agent *struct {
-		ConversationID string `json:"conversationId,omitempty"`
-		Title          string `json:"title,omitempty"`
-		Subtitle       string `json:"subtitle,omitempty"`
-	} `json:"agent,omitempty"`
+	Agent *TrajectoryStepRenderAgentRef `json:"agent,omitempty"`
 }
 
 type TrajectoryContentBlock struct {
@@ -909,6 +917,8 @@ type TrajectoryContentBlock struct {
 		Output        string `json:"output,omitempty"`
 		NumLinesAbove int    `json:"numLinesAbove,omitempty"`
 	} `json:"terminal,omitempty"`
+	Agent *TrajectoryStepRenderAgentRef  `json:"agent,omitempty"`
+	Step  *TrajectoryStepRenderStepBlock `json:"step,omitempty"`
 }
 
 type TrajectoryStepRenderInfo struct {

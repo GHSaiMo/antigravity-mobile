@@ -239,6 +239,7 @@ func (p *Proxy) fetchUpstreamTrajectoryWithContext(ctx context.Context, cascadeI
 	if (err != nil || (resp != nil && len(resp.Trajectory.Steps) == 0)) &&
 		!errors.Is(err, errUpstreamTrajectoryTooLarge) &&
 		!p.IsCloudCascade(cascadeID) &&
+		!p.IsRemoteControlCascade(cascadeID) &&
 		port > 0 {
 		if ctx != nil && ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -255,7 +256,7 @@ func (p *Proxy) fetchUpstreamTrajectoryWithContext(ctx context.Context, cascadeI
 		} else if errors.Is(err, ErrUpstreamCascadeNotFound) && errors.Is(loadErr, ErrUpstreamCascadeNotFound) {
 			p.maybeEvictNotFoundCascade(cascadeID)
 		}
-	} else if err != nil && p.IsCloudCascade(cascadeID) && errors.Is(err, ErrUpstreamCascadeNotFound) {
+	} else if err != nil && (p.IsCloudCascade(cascadeID) || p.IsRemoteControlCascade(cascadeID)) && errors.Is(err, ErrUpstreamCascadeNotFound) {
 		p.maybeEvictNotFoundCascade(cascadeID)
 	}
 	return resp, err
@@ -357,8 +358,8 @@ func (p *Proxy) LoadTrajectoryContext(ctx context.Context, cascadeID string, por
 	if cascadeID == "" || port == 0 {
 		return fmt.Errorf("invalid cascadeId or port")
 	}
-	if p.IsCloudCascade(cascadeID) {
-		return fmt.Errorf("cloud cascade %s is not stored on local disk", cascadeID)
+	if p.IsCloudCascade(cascadeID) || p.IsRemoteControlCascade(cascadeID) {
+		return fmt.Errorf("remote cascade %s is not stored on local disk", cascadeID)
 	}
 
 	url := p.upstreamURL(port, "/exa.language_server_pb.LanguageServerService/LoadTrajectory")

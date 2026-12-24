@@ -617,7 +617,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	subFrame := p.newSubagentFrameView()
-	details.Subagents = p.enrichSubagentsWithView(details.Subagents, subFrame)
+	details.Subagents = p.enrichSubagentsForCascadeWithView(cascadeID, details.Subagents, subFrame)
 	for _, sa := range details.Subagents {
 		if sa.Status == subagentStatusRunning {
 			details.Status = "CASCADE_RUN_STATUS_RUNNING"

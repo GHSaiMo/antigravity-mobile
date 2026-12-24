@@ -237,11 +237,21 @@ func parseSingleSummaryEntry(entry json.RawMessage) (uint64, subagentLive, bool)
 		StepCount            int               `json:"stepCount"`
 		WaitingSteps         []json.RawMessage `json:"waitingSteps"`
 		Summary              string            `json:"summary"`
+		CreatedTime          string            `json:"createdTime"`
+		TrajectoryType       string            `json:"trajectoryType"`
+		IsSideQuestion       bool              `json:"isSideQuestion"`
 		ParentConversationID string            `json:"parentConversationId"`
 		RootConversationID   string            `json:"rootConversationId"`
 		TrajectoryMetadata   struct {
 			ParentConversationID string `json:"parentConversationId"`
 			RootConversationID   string `json:"rootConversationId"`
+			CreatedAt            string `json:"createdAt"`
+			TrajectoryType       string `json:"trajectoryType"`
+			IsBattleModeFork     bool   `json:"isBattleModeFork"`
+			SubagentSpec         *struct {
+				TypeName string `json:"typeName"`
+				Role     string `json:"role"`
+			} `json:"subagentSpec"`
 		} `json:"trajectoryMetadata"`
 	}
 	if json.Unmarshal(entry, &s) == nil {
@@ -253,13 +263,31 @@ func parseSingleSummaryEntry(entry json.RawMessage) (uint64, subagentLive, bool)
 		if root == "" {
 			root = strings.TrimSpace(s.RootConversationID)
 		}
+		createdTime := strings.TrimSpace(s.CreatedTime)
+		if createdTime == "" {
+			createdTime = strings.TrimSpace(s.TrajectoryMetadata.CreatedAt)
+		}
+		typeName := ""
+		role := ""
+		if s.TrajectoryMetadata.SubagentSpec != nil {
+			typeName = strings.TrimSpace(s.TrajectoryMetadata.SubagentSpec.TypeName)
+			role = strings.TrimSpace(s.TrajectoryMetadata.SubagentSpec.Role)
+		}
+		isSideQ := s.IsSideQuestion ||
+			s.TrajectoryType == "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION" ||
+			s.TrajectoryMetadata.TrajectoryType == "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION"
 		return sig, subagentLive{
-			Status:       s.Status,
-			StepCount:    s.StepCount,
-			WaitingSteps: len(s.WaitingSteps),
-			Title:        s.Summary,
-			Parent:       parent,
-			Root:         root,
+			Status:         s.Status,
+			StepCount:      s.StepCount,
+			WaitingSteps:   len(s.WaitingSteps),
+			Title:          s.Summary,
+			Parent:         parent,
+			Root:           root,
+			TypeName:       typeName,
+			Role:           role,
+			CreatedTime:    createdTime,
+			IsSideQuestion: isSideQ,
+			IsBattleFork:   s.TrajectoryMetadata.IsBattleModeFork,
 		}, true
 	}
 	return sig, subagentLive{}, false

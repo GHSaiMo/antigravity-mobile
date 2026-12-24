@@ -1345,13 +1345,17 @@ func parseWorkflowFromStep(s TrajectoryStep, idx int) *WorkflowItem {
 		}
 	}
 
-	// 挂载当前步骤产生的 Subagents
+	// 挂载当前步骤产生的 Subagents（兼容 INVOKE_SUBAGENT 与 GENERIC StepRenderInfo）
+	var saItems []SubagentItem
+	seenSA := make(map[string]struct{})
 	if s.InvokeSubagent != nil && len(s.InvokeSubagent.Subagents) > 0 {
-		var saItems []SubagentItem
 		for saIdx, sa := range s.InvokeSubagent.Subagents {
 			cid := ""
 			if saIdx < len(s.InvokeSubagent.Results) {
-				cid = s.InvokeSubagent.Results[saIdx].ConversationID
+				cid = strings.TrimSpace(s.InvokeSubagent.Results[saIdx].ConversationID)
+			}
+			if cid != "" {
+				seenSA[cid] = struct{}{}
 			}
 			saItems = append(saItems, SubagentItem{
 				ConversationID: cid,
@@ -1364,16 +1368,26 @@ func parseWorkflowFromStep(s TrajectoryStep, idx int) *WorkflowItem {
 				Title:          sa.Role,
 			})
 		}
-		if len(wf.Phases) > 0 {
-			activeIdx := len(wf.Phases) - 1
-			for i := range wf.Phases {
-				if wf.Phases[i].Status == "running" {
-					activeIdx = i
-					break
-				}
+	}
+	if s.Generic != nil && s.Generic.Result != nil && s.Generic.Result.StepRenderInfo != nil {
+		var renderSA []SubagentItem
+		collectStepRenderInfoAgents(s.Generic.Result.StepRenderInfo, idx, seenSA, &renderSA, 0)
+		for i := range renderSA {
+			if renderSA[i].Status == "" {
+				renderSA[i].Status = wf.Status
 			}
-			wf.Phases[activeIdx].Subagents = append(wf.Phases[activeIdx].Subagents, saItems...)
 		}
+		saItems = append(saItems, renderSA...)
+	}
+	if len(saItems) > 0 && len(wf.Phases) > 0 {
+		activeIdx := len(wf.Phases) - 1
+		for i := range wf.Phases {
+			if wf.Phases[i].Status == "running" {
+				activeIdx = i
+				break
+			}
+		}
+		wf.Phases[activeIdx].Subagents = append(wf.Phases[activeIdx].Subagents, saItems...)
 	}
 
 	// 若尚未派生实例且源码含 agent(role=...) 声明，静态挂载预估子代理
