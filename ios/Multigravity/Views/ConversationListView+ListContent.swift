@@ -1063,6 +1063,7 @@ extension ConversationListView {
         settings.conversationGroupBy != .none
             || settings.showHomeStatusFilterBar
             || settings.showConversationBranchBadge
+            || settings.showFloatingQuickNewChatButton
     }
 
     var homeQuickViewMenuToolbarButton: some View {
@@ -1171,6 +1172,24 @@ extension ConversationListView {
             Label(
                 String(localized: "项目聚合"),
                 systemImage: "folder.badge.gearshape"
+            )
+        }
+
+        Divider()
+
+        Toggle(isOn: Binding(
+            get: { settings.showFloatingQuickNewChatButton },
+            set: { newValue in
+                dismissHomeDiscoveryTooltips()
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                    settings.showFloatingQuickNewChatButton = newValue
+                }
+            }
+        )) {
+            Label(
+                String(localized: "悬浮快捷新建按钮"),
+                systemImage: "plus.circle"
             )
         }
 
