@@ -701,17 +701,30 @@ func InspectSwarmCoordinatorForList(
 	rawMemberStatuses map[string]string,
 	rawMemberModTimes map[string]time.Time,
 ) *SwarmListSummary {
+	candidates := antigravityHomeCandidates()
+	return InspectSwarmCoordinatorForListInDirs(candidates, candidatesCachePrefix(candidates), coordID, rawMemberStatuses, rawMemberModTimes)
+}
+
+func InspectSwarmCoordinatorForListInDirs(
+	candidates []string,
+	candidatesPrefix string,
+	coordID string,
+	rawMemberStatuses map[string]string,
+	rawMemberModTimes map[string]time.Time,
+) *SwarmListSummary {
 	if coordID == "" || !cascadeIDRe.MatchString(coordID) {
 		return nil
 	}
-
-	candidates := antigravityHomeCandidates()
+	if candidates == nil {
+		candidates = antigravityHomeCandidates()
+		candidatesPrefix = candidatesCachePrefix(candidates)
+	}
 	isRunning := rawMemberStatuses[coordID] == "CASCADE_RUN_STATUS_RUNNING"
 	var modNano int64
 	if mt, ok := rawMemberModTimes[coordID]; ok && !mt.IsZero() {
 		modNano = mt.UnixNano()
 	}
-	missKey := candidatesCachePrefix(candidates) + "\x00" + coordID
+	missKey := candidatesPrefix + "\x00" + coordID
 	now := time.Now()
 	missTTL := swarmMissIdleTTL
 	if isRunning {
@@ -930,6 +943,21 @@ func inspectSwarmActivityForWatcherInDirs(
 	rawMemberModTimes map[string]time.Time,
 	now time.Time,
 ) *SwarmActivityState {
+	if candidates == nil {
+		candidates = antigravityHomeCandidates()
+	}
+	return inspectSwarmActivityForWatcherInDirsWithPrefix(candidates, candidatesCachePrefix(candidates), coordID, rawMemberStatuses, rawMemberBusy, rawMemberModTimes, now)
+}
+
+func inspectSwarmActivityForWatcherInDirsWithPrefix(
+	candidates []string,
+	candidatesPrefix string,
+	coordID string,
+	rawMemberStatuses map[string]string,
+	rawMemberBusy map[string]bool,
+	rawMemberModTimes map[string]time.Time,
+	now time.Time,
+) *SwarmActivityState {
 	if coordID == "" || !cascadeIDRe.MatchString(coordID) {
 		return nil
 	}
@@ -939,13 +967,14 @@ func inspectSwarmActivityForWatcherInDirs(
 
 	if candidates == nil {
 		candidates = antigravityHomeCandidates()
+		candidatesPrefix = candidatesCachePrefix(candidates)
 	}
 	isRunning := rawMemberStatuses[coordID] == "CASCADE_RUN_STATUS_RUNNING"
 	var modNano int64
 	if mt, ok := rawMemberModTimes[coordID]; ok && !mt.IsZero() {
 		modNano = mt.UnixNano()
 	}
-	missKey := candidatesCachePrefix(candidates) + "\x00" + coordID
+	missKey := candidatesPrefix + "\x00" + coordID
 	wallNow := time.Now()
 	missTTL := swarmMissIdleTTL
 	if isRunning {

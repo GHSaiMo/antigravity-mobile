@@ -397,6 +397,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 
 	isCLIUpstream := p.isCLIUpstreamForVisibility()
 	annHomeCandidates := p.antigravityHomeCandidates()
+	annHomePrefix := candidatesCachePrefix(annHomeCandidates)
 	rawStatuses := make(map[string]string, len(zombieCheck))
 	rawModTimes := make(map[string]time.Time, len(zombieCheck))
 	subagentIDs := make(map[string]bool)
@@ -444,7 +445,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			} else if !isCLIUpstream && (cs.isDefaultCLISession || hMeta.defaultCLIProject) {
 				diskPID := ""
 				if cs.annProjectID == "" && !isCloudSummaryMap(cs.data) && !p.IsCloudCascade(id) && !p.IsRemoteControlCascade(id) {
-					diskPID = readAnnotationFieldsInDirs(annHomeCandidates, id).projectID
+					diskPID = readAnnotationFieldsInDirsWithPrefix(annHomeCandidates, annHomePrefix, id).projectID
 				}
 				if isDefaultCLISessionWithOverrides(cs.isDefaultCLISession, hMeta.defaultCLIProject, cs.annProjectID, diskPID) {
 					isHidden = true
@@ -580,6 +581,17 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 	perIDGlobalGen := p.enrichedList.currentPerIDGen()
 	autoTitleEnabled := !isEnglishLangTag(langHint) && p.AIAssistPrefs().TitleTranslateEnabled && p.IsTranslationAvailable()
 	now := time.Now()
+	var (
+		autoTitleBypass    map[string]bool
+		titleBaselineIDs   map[string]bool
+		titleEnabledAt     time.Time
+		hasTitleEnabledAt  bool
+		gwTitleTargetLang  string
+	)
+	if autoTitleEnabled || (titleTransActive && reqTitleLang != "") {
+		autoTitleBypass, titleBaselineIDs, titleEnabledAt, hasTitleEnabledAt, gwTitleTargetLang =
+			p.collectAutoTitlePerIDBypass(zombieCheck, parsedEntries, now)
+	}
 
 	reusedPerID := make(map[string]*perIDEnrichedSummaryEntry, len(zombieCheck))
 	dirtySummaries := make(map[string]map[string]interface{})
@@ -600,7 +612,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		isCloud := isCloudSummaryMap(cs.data) || p.IsCloudCascade(id)
 		h.flag(isCloud)
 
-		annFields := readAnnotationFieldsInDirs(annHomeCandidates, id)
+		annFields := readAnnotationFieldsInDirsWithPrefix(annHomeCandidates, annHomePrefix, id)
 		isArch := cs.archived
 		if !isArch && annFields.hasArchived && annFields.archived {
 			isArch = true
@@ -654,7 +666,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 				h.u8(0)
 			}
 
-			if sw := InspectSwarmCoordinatorForList(id, rawStatuses, rawModTimes); sw != nil && sw.HasSwarm {
+			if sw := InspectSwarmCoordinatorForListInDirs(annHomeCandidates, annHomePrefix, id, rawStatuses, rawModTimes); sw != nil && sw.HasSwarm {
 				h.u8(1)
 				h.num(sw.TotalMembers)
 				h.num(sw.WorkingCount)
@@ -700,10 +712,19 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 				}
 				if effTitle != "" {
 					if tr, hit := p.lookupLiveTextTranslation(liveTextKindStep, reqTitleLang, effTitle); hit {
+						h.u8(1)
 						h.str(tr)
-					} else if titleNeedsTranslation(effTitle, reqTitleLang) {
-						// Translation missing: fall through to dirty path so translation gets scheduled.
-						return 0, false
+					} else {
+						h.u8(0)
+						// Only force dirty-path scheduling when ApplyLiveSummaryTitleTranslationsForLang
+						// would actually schedule a new LLM translation for this conversation.
+						if hasTitleEnabledAt &&
+							!titleBaselineIDs[id] &&
+							isSummaryAfterEnabledAt(cs.data, titleEnabledAt) &&
+							(isRemoteControlMirrorSummary(cs.data) || p.IsRemoteControlCascade(id) || !strings.EqualFold(reqTitleLang, gwTitleTargetLang)) &&
+							titleNeedsTranslation(effTitle, reqTitleLang) {
+							return 0, false
+						}
 					}
 				}
 			}
@@ -735,7 +756,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			!runningSubagentParents[id] &&
 			!waitingSubagentParents[id] &&
 			subagentLatestModTime[id].IsZero() &&
-			!autoTitleEnabled
+			(!autoTitleEnabled || !autoTitleBypass[id])
 
 		if canTryPerID {
 			if enrichSig, okSig := computeEnrichSig(id, cs); okSig {
@@ -794,8 +815,29 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 	// For side-question branches whose parent hit perIDCache, pull parent's summary map from
 	// parsedEntries/dirtySummaries cleanly when inheriting parent title/workspace/projectId.
 	var summaries = dirtySummaries
-	sidecarProjectIDs := fetchSidecarProjectIDs()
-	resolveWorkspace := p.BuildWorkspaceResolver()
+	var (
+		sidecarProjectIDsLoaded bool
+		sidecarProjectIDs       map[string]bool
+		resolveWorkspaceLoaded  bool
+		resolveWorkspaceFn      func(projectID string, workspaceURIs []string, sourceMetadata map[string]interface{}) resolvedWorkspaceInfo
+	)
+	isSidecarProjectID := func(pid string) bool {
+		if pid == "" {
+			return false
+		}
+		if !sidecarProjectIDsLoaded {
+			sidecarProjectIDsLoaded = true
+			sidecarProjectIDs = fetchSidecarProjectIDs()
+		}
+		return sidecarProjectIDs[pid]
+	}
+	resolveWorkspace := func(projectID string, workspaceURIs []string, sourceMetadata map[string]interface{}) resolvedWorkspaceInfo {
+		if !resolveWorkspaceLoaded {
+			resolveWorkspaceLoaded = true
+			resolveWorkspaceFn = p.BuildWorkspaceResolver()
+		}
+		return resolveWorkspaceFn(projectID, workspaceURIs, sourceMetadata)
+	}
 	var (
 		fallbackProjectsLoaded bool
 		fallbackProjects       []ProjectItem
@@ -978,7 +1020,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			}
 		}
 
-		annFields := readAnnotationFieldsInDirs(annHomeCandidates, id)
+		annFields := readAnnotationFieldsInDirsWithPrefix(annHomeCandidates, annHomePrefix, id)
 
 		// Backfill archived state from top-level archived flag or disk .pbtxt when upstream omits annotations.archived.
 		if ann, ok := s["annotations"].(map[string]interface{}); !ok || ann == nil || ann["archived"] == nil {
@@ -1190,7 +1232,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			s["workspaceName"] = "Chat"
 		} else {
 			resolvedPID, resolvedWSName := wsRes.ProjectID, wsRes.WorkspaceName
-			if annPID == "" && (curPID == "" || curPID == "outside-of-project" || sidecarProjectIDs[curPID]) && len(wsURIs) > 0 {
+			if annPID == "" && (curPID == "" || curPID == "outside-of-project" || isSidecarProjectID(curPID)) && len(wsURIs) > 0 {
 				if resolvedPID == "" {
 					resolvedPID = lazyMatchProjectID(wsURIs)
 					if resolvedPID != "" && resolvedWSName == "" {
