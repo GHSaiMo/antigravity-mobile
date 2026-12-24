@@ -7,7 +7,7 @@ import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,8 +35,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -72,7 +77,7 @@ private val weChatAvatarPalette = listOf(
     Color(0xFF2AC993)
 )
 
-@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WeChatChatArchiveSheet(
     item: WeChatArchiveSessionItem,
@@ -481,7 +486,6 @@ fun WeChatChatArchiveSheet(
     }
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun WeChatMessageRow(
     msg: WeChatChatMessage,
@@ -499,14 +503,34 @@ private fun WeChatMessageRow(
 ) {
     val avatarColor = weChatAvatarPalette[kotlin.math.abs(msg.colorIndex) % weChatAvatarPalette.size]
     val copyText = msg.text.ifBlank { msg.mediaName.orEmpty() }
+    val latestCopyText by rememberUpdatedState(copyText)
+    val latestOnLongPressCopy by rememberUpdatedState(onLongPressCopy)
+    val copyActionLabel = "复制".loc
+    val copyActionModifier = if (copyText.isNotBlank()) {
+        Modifier.semantics {
+            customActions = listOf(
+                CustomAccessibilityAction(copyActionLabel) {
+                    latestOnLongPressCopy(latestCopyText)
+                    true
+                }
+            )
+        }
+    } else {
+        Modifier
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .combinedClickable(
-                onClick = {},
-                onLongClick = { if (copyText.isNotBlank()) onLongPressCopy(copyText) }
-            )
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onLongPress = {
+                        if (latestCopyText.isNotBlank()) {
+                            latestOnLongPressCopy(latestCopyText)
+                        }
+                    }
+                )
+            }
     ) {
         Row(
             modifier = Modifier
@@ -568,7 +592,8 @@ private fun WeChatMessageRow(
                                     .widthIn(max = 190.dp)
                                     .heightIn(max = 240.dp)
                                     .clip(RoundedCornerShape(4.dp))
-                                    .clickable { onImageClick(msg.id) },
+                                    .then(copyActionModifier)
+                                    .clickable(role = Role.Button) { onImageClick(msg.id) },
                                 loading = {
                                     Box(
                                         modifier = Modifier.size(130.dp).background(cardBg),
@@ -578,11 +603,17 @@ private fun WeChatMessageRow(
                                     }
                                 },
                                 error = {
-                                    MissingMediaPlaceholder(Icons.Default.Image, "[图片] 加载失败".loc, cardBg, textMuted)
+                                    MissingMediaPlaceholder(
+                                        Icons.Default.Image,
+                                        "[图片] 加载失败".loc,
+                                        cardBg,
+                                        textMuted,
+                                        mergeDescendants = false
+                                    )
                                 }
                             )
                         } else {
-                            MissingMediaPlaceholder(Icons.Default.Image, "[图片] 未随记录导出".loc, cardBg, textMuted)
+                            MissingMediaPlaceholder(Icons.Default.Image, "[图片] 未随记录导出".loc, cardBg, textMuted, copyActionModifier)
                         }
                     }
 
@@ -596,7 +627,8 @@ private fun WeChatMessageRow(
                                     .height(220.dp)
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(Color(0xFF1C1C1E))
-                                    .clickable { onEntryClick(entry, msg.mediaName ?: "video.mp4") },
+                                    .then(copyActionModifier)
+                                    .clickable(role = Role.Button) { onEntryClick(entry, msg.mediaName ?: "video.mp4") },
                                 contentAlignment = Alignment.Center
                             ) {
                                 SubcomposeAsyncImage(
@@ -635,16 +667,16 @@ private fun WeChatMessageRow(
                                 }
                             }
                         } else {
-                            MissingMediaPlaceholder(Icons.Default.VideocamOff, "[视频] 未随记录导出".loc, cardBg, textMuted)
+                            MissingMediaPlaceholder(Icons.Default.VideocamOff, "[视频] 未随记录导出".loc, cardBg, textMuted, copyActionModifier)
                         }
                     }
 
                     "missing_image" -> {
-                        MissingMediaPlaceholder(Icons.Default.Image, "[图片] 未随记录导出".loc, cardBg, textMuted)
+                        MissingMediaPlaceholder(Icons.Default.Image, "[图片] 未随记录导出".loc, cardBg, textMuted, copyActionModifier)
                     }
 
                     "missing_video" -> {
-                        MissingMediaPlaceholder(Icons.Default.VideocamOff, "[视频] 未随记录导出".loc, cardBg, textMuted)
+                        MissingMediaPlaceholder(Icons.Default.VideocamOff, "[视频] 未随记录导出".loc, cardBg, textMuted, copyActionModifier)
                     }
 
                     "sticker" -> {
@@ -656,6 +688,7 @@ private fun WeChatMessageRow(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(cardBg)
+                                .then(copyActionModifier)
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
@@ -666,7 +699,8 @@ private fun WeChatMessageRow(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(cardBg)
-                                .clickable(enabled = !entry.isNullOrBlank()) {
+                                .then(copyActionModifier)
+                                .clickable(enabled = !entry.isNullOrBlank(), role = Role.Button) {
                                     if (!entry.isNullOrBlank()) onEntryClick(entry, msg.mediaName ?: "file")
                                 }
                                 .padding(10.dp),
@@ -712,7 +746,8 @@ private fun WeChatMessageRow(
                             text = annotated,
                             color = textPrimary,
                             fontSize = 15.5.sp,
-                            lineHeight = 22.sp
+                            lineHeight = 22.sp,
+                            modifier = copyActionModifier
                         )
                     }
                 }
@@ -732,10 +767,13 @@ private fun MissingMediaPlaceholder(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     cardBg: Color,
-    textMuted: Color
+    textMuted: Color,
+    modifier: Modifier = Modifier,
+    mergeDescendants: Boolean = true
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
+            .then(if (mergeDescendants) Modifier.semantics(mergeDescendants = true) {} else Modifier)
             .clip(RoundedCornerShape(6.dp))
             .background(cardBg)
             .padding(horizontal = 12.dp, vertical = 10.dp),

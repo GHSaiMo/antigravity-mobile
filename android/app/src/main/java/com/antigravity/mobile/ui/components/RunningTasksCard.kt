@@ -9,10 +9,9 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,7 +29,13 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -52,7 +57,6 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun RunningTasksCard(
     tasks: List<RunningTaskItem>,
@@ -186,7 +190,10 @@ fun RunningTasksCard(
                             modifier = Modifier
                                 .size(26.dp)
                                 .clip(CircleShape)
-                                .clickable {
+                                .semantics {
+                                    contentDescription = "停止任务".loc
+                                }
+                                .clickable(role = Role.Button) {
                                     haptic.medium()
                                     if (confirmBeforeStop) {
                                         pendingStopTask = singleTask
@@ -325,7 +332,10 @@ fun RunningTasksCard(
                                         modifier = Modifier
                                             .size(28.dp)
                                             .clip(CircleShape)
-                                            .clickable {
+                                            .semantics {
+                                                contentDescription = "停止任务".loc
+                                            }
+                                            .clickable(role = Role.Button) {
                                                 haptic.medium()
                                                 if (confirmBeforeStop) {
                                                     pendingStopTask = task
@@ -354,19 +364,21 @@ fun RunningTasksCard(
                             }
 
                             // Terminal-style command bubble (长按命令行复制，消除常驻复制按钮噪点)
+                            val copyCmdActionLabel = "复制".loc
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(colors.surfaceVariant.copy(alpha = 0.7f))
-                                    .combinedClickable(
-                                        onClick = {},
-                                        onLongClick = {
-                                            haptic.light()
-                                            clipboardManager.setText(AnnotatedString(rawCmd))
-                                            copiedTaskId = task.id
-                                        }
-                                    )
+                                    .pointerInput(task.id, rawCmd) {
+                                        detectTapGestures(
+                                            onLongPress = {
+                                                haptic.light()
+                                                clipboardManager.setText(AnnotatedString(rawCmd))
+                                                copiedTaskId = task.id
+                                            }
+                                        )
+                                    }
                                     .padding(horizontal = 8.dp, vertical = 6.dp)
                             ) {
                                 Column(
@@ -378,13 +390,23 @@ fun RunningTasksCard(
                                         fontSize = 11.sp,
                                         fontFamily = FontFamily.Monospace,
                                         maxLines = if (isCmdExpanded) Int.MAX_VALUE else 3,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.semantics {
+                                            customActions = listOf(
+                                                CustomAccessibilityAction(copyCmdActionLabel) {
+                                                    haptic.light()
+                                                    clipboardManager.setText(AnnotatedString(rawCmd))
+                                                    copiedTaskId = task.id
+                                                    true
+                                                }
+                                            )
+                                        }
                                     )
 
                                     if (isLong) {
                                         Row(
                                             modifier = Modifier
-                                                .clickable {
+                                                .clickable(role = Role.Button) {
                                                     expandedTaskIds = if (isCmdExpanded) {
                                                         expandedTaskIds - task.id
                                                     } else {

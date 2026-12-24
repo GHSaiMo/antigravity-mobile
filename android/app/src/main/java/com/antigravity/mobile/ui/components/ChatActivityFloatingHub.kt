@@ -13,12 +13,17 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -156,7 +161,6 @@ private data class HubDiffStats(
  *
  * Every Stop action strictly honors `confirmBeforeStop`.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ChatActivityFloatingHub(
     isExpanded: Boolean,
@@ -1136,7 +1140,10 @@ fun ChatActivityFloatingHub(
                                                             modifier = Modifier
                                                                 .size(26.dp)
                                                                 .clip(CircleShape)
-                                                                .clickable {
+                                                                .semantics {
+                                                                    contentDescription = "停止任务".loc
+                                                                }
+                                                                .clickable(role = Role.Button) {
                                                                     haptic.medium()
                                                                     if (task.isDaemon || confirmBeforeStop) {
                                                                         pendingStopTask = task
@@ -1164,19 +1171,21 @@ fun ChatActivityFloatingHub(
                                                     }
 
                                                     if (cleanCmd.isNotEmpty()) {
+                                                        val copyCmdActionLabel = "复制".loc
                                                         Box(
                                                             modifier = Modifier
                                                                 .fillMaxWidth()
                                                                 .clip(RoundedCornerShape(8.dp))
                                                                 .background(colors.surfaceVariant.copy(alpha = 0.75f))
-                                                                .combinedClickable(
-                                                                    onClick = {},
-                                                                    onLongClick = {
-                                                                        haptic.light()
-                                                                        clipboard.setText(AnnotatedString(cleanCmd))
-                                                                        copiedCommandId = task.id
-                                                                    }
-                                                                )
+                                                                .pointerInput(task.id, cleanCmd) {
+                                                                    detectTapGestures(
+                                                                        onLongPress = {
+                                                                            haptic.light()
+                                                                            clipboard.setText(AnnotatedString(cleanCmd))
+                                                                            copiedCommandId = task.id
+                                                                        }
+                                                                    )
+                                                                }
                                                                 .padding(horizontal = 8.dp, vertical = 5.dp)
                                                         ) {
                                                             Column(
@@ -1188,17 +1197,28 @@ fun ChatActivityFloatingHub(
                                                                     fontSize = 10.5.sp,
                                                                     fontFamily = FontFamily.Monospace,
                                                                     maxLines = if (isCmdExpanded) Int.MAX_VALUE else 2,
-                                                                    overflow = TextOverflow.Ellipsis
+                                                                    overflow = TextOverflow.Ellipsis,
+                                                                    modifier = Modifier.semantics {
+                                                                        customActions = listOf(
+                                                                            CustomAccessibilityAction(copyCmdActionLabel) {
+                                                                                haptic.light()
+                                                                                clipboard.setText(AnnotatedString(cleanCmd))
+                                                                                copiedCommandId = task.id
+                                                                                true
+                                                                            }
+                                                                        )
+                                                                    }
                                                                 )
                                                                 if (isLong) {
                                                                     Row(
-                                                                        modifier = Modifier.clickable {
-                                                                            expandedCommandIds = if (isCmdExpanded) {
-                                                                                expandedCommandIds - task.id
-                                                                            } else {
-                                                                                expandedCommandIds + task.id
-                                                                            }
-                                                                        },
+                                                                        modifier = Modifier
+                                                                            .clickable(role = Role.Button) {
+                                                                                expandedCommandIds = if (isCmdExpanded) {
+                                                                                    expandedCommandIds - task.id
+                                                                                } else {
+                                                                                    expandedCommandIds + task.id
+                                                                                }
+                                                                            },
                                                                         verticalAlignment = Alignment.CenterVertically,
                                                                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                                                                     ) {

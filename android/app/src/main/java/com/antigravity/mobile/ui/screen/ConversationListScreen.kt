@@ -27,6 +27,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import com.antigravity.mobile.data.model.GatewayProfile
 import com.antigravity.mobile.data.service.GatewayProfileStore
 import com.antigravity.mobile.data.service.GatewaySwitcher
@@ -839,6 +840,8 @@ fun ConversationListScreen(
                             .combinedClickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
+                                role = Role.Button,
+                                onLongClickLabel = "导出诊断报告 (.md)".loc,
                                 onClick = {
                                     dismissHomeDiscoveryTooltips()
                                     swipedConversationId = null
@@ -990,6 +993,8 @@ fun ConversationListScreen(
                             .combinedClickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
+                                role = Role.Button,
+                                onLongClickLabel = "新对话 · 不关联任何工作区".loc,
                                 onClick = {
                                     swipedConversationId = null
                                     val activeFilter = selectedWorkspaceFilter

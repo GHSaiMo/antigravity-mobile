@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -278,22 +279,26 @@ fun VoiceCallCard(
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 Box {
+                    val voicePickerLabel = "下次会话音色".loc
+                    val canPickVoice = prefs.isPaired() && !prefs.isDemoMode && voiceSettingsSupported != false
                     Box(
                         modifier = Modifier
                             .height(28.dp)
                             .clip(RoundedCornerShape(50))
                             .background(colors.surface)
                             .combinedClickable(
+                                role = Role.Button,
+                                onLongClickLabel = if (canPickVoice) voicePickerLabel else null,
                                 onClick = {
                                     haptic.light()
                                     voiceCall.cyclePlaybackSpeed()
                                 },
-                                onLongClick = {
-                                    if (prefs.isPaired() && !prefs.isDemoMode && voiceSettingsSupported != false) {
+                                onLongClick = if (canPickVoice) {
+                                    {
                                         haptic.medium()
                                         showVoiceMenu = true
                                     }
-                                }
+                                } else null
                             )
                             .padding(horizontal = 8.dp),
                         contentAlignment = Alignment.Center
@@ -391,7 +396,7 @@ fun VoiceCallCard(
                         .size(28.dp)
                         .clip(CircleShape)
                         .background(if (isMicMuted) redColor else colors.surface)
-                        .clickable {
+                        .clickable(role = Role.Button) {
                             haptic.light()
                             voiceCall.toggleMicMute()
                         },
@@ -410,7 +415,7 @@ fun VoiceCallCard(
                         .size(28.dp)
                         .clip(CircleShape)
                         .background(if (isSpeakerMuted) orangeColor else colors.surface)
-                        .clickable {
+                        .clickable(role = Role.Button) {
                             haptic.light()
                             voiceCall.toggleSpeakerMute()
                         },
@@ -430,7 +435,7 @@ fun VoiceCallCard(
                             .size(28.dp)
                             .clip(CircleShape)
                             .background(redColor.copy(alpha = 0.88f))
-                            .clickable {
+                            .clickable(role = Role.Button) {
                                 haptic.medium()
                                 onStopAgentTask()
                             },
