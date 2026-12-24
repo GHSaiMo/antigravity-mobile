@@ -267,7 +267,7 @@ func (s *Store) UpdateVerifiedNodeBaseURL(nodeID, expectedToken, expectedBaseURL
 	id := SanitizeNodeID(nodeID)
 	expURL := NormalizeBaseURL(expectedBaseURL)
 	nextURL := NormalizeBaseURL(newBaseURL)
-	if id == "" || expectedToken == "" || nextURL == "" {
+	if id == "" || expectedToken == "" || expURL == "" || nextURL == "" {
 		return NodeConfig{}, false, nil
 	}
 
@@ -281,13 +281,15 @@ func (s *Store) UpdateVerifiedNodeBaseURL(nodeID, expectedToken, expectedBaseURL
 	if !ConstantTimeEquals(cur.Token, expectedToken) || NormalizeBaseURL(cur.BaseURL) != expURL {
 		return NodeConfig{}, false, nil
 	}
+	prev := cur
 	cur.BaseURL = nextURL
 	if strings.TrimSpace(cur.Name) == "" && strings.TrimSpace(fallbackName) != "" {
 		cur.Name = strings.TrimSpace(fallbackName)
 	}
 	s.nodes[id] = cur
 	if err := s.saveLocked(); err != nil {
-		return cur, false, err
+		s.nodes[id] = prev
+		return NodeConfig{}, false, err
 	}
 	return cur, true, nil
 }
