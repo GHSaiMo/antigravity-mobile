@@ -2713,3 +2713,75 @@ func TestHub_SelfUpdateRoutesStayPinnedLocallyOnHeadlessHub(t *testing.T) {
 			localGetHits.Load(), localApplyHits.Load(), remoteSelfHits.Load())
 	}
 }
+
+func TestProbeCascadeOwner_NoDataRaceOnConcurrentHitAndNodeFailure(t *testing.T) {
+	testutil.TempHome(t)
+
+	hitSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/exa.language_server_pb.LanguageServerService/GetCascadeTrajectory":
+			var req map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			cid := req["cascadeId"]
+			if strings.HasPrefix(cid, "miss-") {
+				writeJSONError(w, http.StatusNotFound, "not found")
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"trajectory": map[string]any{"cascadeId": cid},
+			})
+		default:
+			writeJSONError(w, http.StatusNotFound, "not found")
+		}
+	}))
+	defer hitSrv.Close()
+
+	failSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/exa.language_server_pb.LanguageServerService/GetCascadeTrajectory":
+			writeJSONError(w, http.StatusServiceUnavailable, "language server offline")
+		default:
+			writeJSONError(w, http.StatusNotFound, "not found")
+		}
+	}))
+	defer failSrv.Close()
+
+	h, err := NewHub(Options{
+		HubID:            "hub-probe-race",
+		HubName:          "HubRace",
+		Headless:         true,
+		DataDir:          t.TempDir(),
+		StaticNodes:      []string{"n-hit=" + hitSrv.URL, "n-fail=" + failSrv.URL},
+		DisableDiscovery: true,
+		Inspector:        &stubInspector{healthy: false},
+		ListTimeout:      2 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+
+	// 1. Repeatedly probe distinct cascades where one node returns 200 and another returns 503.
+	//    Under -race, concurrent writes to the named return hadNodeFailure must not race with
+	//    the early return and defer read on hit.
+	for i := 0; i < 20; i++ {
+		cid := fmt.Sprintf("hit-race-%d", i)
+		nid, found, hadFail := h.probeCascadeOwner(context.Background(), cid, nil)
+		if !found || nid != "n-hit" {
+			t.Fatalf("iter %d: expected (n-hit, true), got (%q, %v, hadFail=%v)", i, nid, found, hadFail)
+		}
+		if hadFail {
+			t.Fatalf("iter %d: hit probe returned hadNodeFailure=true, want false", i)
+		}
+	}
+
+	// 2. When no node owns the cascade and a remote node fails with 503, probe must report
+	//    hadNodeFailure=true and skip negative caching.
+	nid, found, hadFail := h.probeCascadeOwner(context.Background(), "miss-503-cid", nil)
+	if found || nid != "" || !hadFail {
+		t.Fatalf("expected miss with failure (\"\", false, true), got (%q, %v, %v)", nid, found, hadFail)
+	}
+	if h.isCascadeNegativelyCached("miss-503-cid") {
+		t.Fatalf("expected miss-503-cid not to be negatively cached when a node failed")
+	}
+}

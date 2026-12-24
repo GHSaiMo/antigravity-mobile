@@ -765,7 +765,7 @@ func (h *Hub) probeCascadeOwner(ctx context.Context, cascadeID string, local htt
 
 	hitCh := make(chan string, 1)
 	var hitFound atomic.Bool
-	var failMu sync.Mutex
+	var anyNodeFailed atomic.Bool
 	recordHit := func(nid string) {
 		if hitFound.CompareAndSwap(false, true) {
 			hitCh <- nid
@@ -804,9 +804,7 @@ func (h *Hub) probeCascadeOwner(ctx context.Context, cascadeID string, local htt
 			)
 			if reqErr != nil {
 				if !hitFound.Load() && h.rootCtx.Err() == nil {
-					failMu.Lock()
-					hadNodeFailure = true
-					failMu.Unlock()
+					anyNodeFailed.Store(true)
 				}
 				return
 			}
@@ -819,9 +817,7 @@ func (h *Hub) probeCascadeOwner(ctx context.Context, cascadeID string, local htt
 				// (note: ConnectRPC NotFound can occasionally surface as 404 or 500 with not_found text).
 				lower := strings.ToLower(string(body))
 				if !strings.Contains(lower, "not found") && !strings.Contains(lower, "not_found") && !strings.Contains(lower, "does not exist") {
-					failMu.Lock()
-					hadNodeFailure = true
-					failMu.Unlock()
+					anyNodeFailed.Store(true)
 				}
 			}
 		}(n)
@@ -843,10 +839,7 @@ func (h *Hub) probeCascadeOwner(ctx context.Context, cascadeID string, local htt
 			h.indexCascade(cascadeID, nid)
 			return nid, true, false
 		default:
-			failMu.Lock()
-			failed := hadNodeFailure
-			failMu.Unlock()
-			return "", false, failed
+			return "", false, anyNodeFailed.Load()
 		}
 	}
 }
