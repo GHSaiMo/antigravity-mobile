@@ -994,7 +994,7 @@ func redactForwardedPushPayload(payload PushPayload) PushPayload {
 			}
 			return msgRedactedQuotaCopyFor(lang, lvl)
 		default:
-			isHighRisk := cat == "antigravity_action_high" || strings.EqualFold(payload.Level, "critical")
+			isHighRisk := isHighRiskPushPayload(payload)
 			kind := "generic"
 			switch {
 			case strings.Contains(actionLabel, "command") || strings.Contains(actionLabel, "run"):

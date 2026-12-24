@@ -99,13 +99,21 @@ func IsWithinQuietHours(prefs AlertPreferences, now time.Time) bool {
 }
 
 func isHighRiskPushPayload(payload PushPayload) bool {
-	if payload.Category == "antigravity_action_high" {
-		return true
-	}
 	if strings.EqualFold(strings.TrimSpace(payload.Level), "critical") {
 		return true
 	}
-	return false
+	if payload.Meta != nil {
+		if strings.EqualFold(strings.TrimSpace(payload.Meta.RiskLevel), "high") {
+			return true
+		}
+		if payload.Category == "antigravity_action_high" {
+			// Under MGY_PUSH_REDACT=1, routine approvals and NotifyProceed reuse category
+			// "antigravity_action_high" solely to suppress lock-screen quick-approve buttons;
+			// sanitized PushMeta still carries RiskLevel="high" only for genuine high-risk actions.
+			return false
+		}
+	}
+	return payload.Category == "antigravity_action_high"
 }
 
 // ShouldSuppressForQuietHours evaluates whether a push notification should be silenced

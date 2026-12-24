@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/proxy"
 )
 
 func TestQuietHoursPreferencesPersistenceAndValidation(t *testing.T) {
@@ -173,5 +174,82 @@ func TestNotifierQuietHoursEnforcementPolicies(t *testing.T) {
 	got = sender.snapshot()
 	if len(got) != 5 || !got[4].Silent {
 		t.Fatalf("none policy unexpected deliveries: %+v", got)
+	}
+}
+
+func TestQuietHoursHighRiskOnlyWithPushRedaction(t *testing.T) {
+	shanghai, _ := time.LoadLocation("Asia/Shanghai")
+	nightTime := time.Date(2026, 12, 22, 2, 0, 0, 0, shanghai)
+
+	sender := &capturePushSender{}
+	n := NewNotifierWithSender(config.NotificationConfig{Enabled: true, PushRedact: true}, sender)
+	n.SetDesktopPresenceDetector(NewDesktopPresenceDetectorWithProbe(func() DesktopPresenceSnapshot {
+		return DesktopPresenceSnapshot{Supported: false}
+	}))
+	store := NewAlertPreferencesStore("")
+	n.SetAlertPreferencesStore(store)
+	n.mu.Lock()
+	n.nowFunc = func() time.Time { return nightTime }
+	n.mu.Unlock()
+
+	on := true
+	tz := "Asia/Shanghai"
+	highRiskOnly := QuietHoursAllowHighRisk
+	_, _ = store.Update(AlertPreferencesPatch{
+		QuietHoursEnabled: &on,
+		QuietHoursAllow:   &highRiskOnly,
+		QuietHoursTZ:      &tz,
+	})
+
+	// 1. Under PushRedact=true, routine (non-high-risk) NotifyAction and NotifyProceed use
+	// Category="antigravity_action_high" to disable lock-screen Allow/Proceed buttons,
+	// but MUST still be suppressed during high_risk_only Quiet Hours.
+	if err := n.NotifyAction("c-red-low", "Routine Task", &proxy.PendingInteraction{
+		Type:      "run_command",
+		StepIndex: 1,
+		Target:    "go test ./...",
+	}); err != nil {
+		t.Fatalf("NotifyAction routine: %v", err)
+	}
+	if err := n.NotifyProceed("c-red-proc", "Plan", 3); err != nil {
+		t.Fatalf("NotifyProceed: %v", err)
+	}
+	if got := sender.snapshot(); len(got) != 0 {
+		t.Fatalf("expected redacted routine approval and proceed to be suppressed under high_risk_only quiet hours, got %+v", got)
+	}
+
+	// 2. Genuine high-risk approval (Meta.RiskLevel == "high") MUST still break through.
+	if err := n.NotifyAction("c-red-high", "Prod Cleanup", &proxy.PendingInteraction{
+		Type:      "run_command",
+		StepIndex: 2,
+		Target:    "rm -rf /tmp/prod",
+		ApprovalPreview: &proxy.ApprovalPreviewDetails{
+			RiskLevel: "high",
+		},
+	}); err != nil {
+		t.Fatalf("NotifyAction high-risk: %v", err)
+	}
+	got := sender.snapshot()
+	if len(got) != 1 || got[0].CascadeID != "c-red-high" {
+		t.Fatalf("expected genuine high-risk redacted approval to break through quiet hours, got %+v", got)
+	}
+
+	// 3. Forwarded redacted normal approval (Category="antigravity_action_high", Meta.RiskLevel="")
+	// from a redacted Node to a redacted Hub must NOT be escalated to High-Risk title/copy.
+	redactedNorm := redactForwardedPushPayload(PushPayload{
+		Category:  "antigravity_action_high",
+		CascadeID: "c-fwd-norm",
+		Meta:      &PushMeta{EventType: "run_command", ActionLabel: "run_command", RiskLevel: ""},
+	})
+	if redactedNorm.Title == msgTitleHighRiskApprovalFor("") {
+		t.Fatalf("expected forwarded redacted normal approval to keep standard approval title, got high-risk title %q", redactedNorm.Title)
+	}
+	redactedHigh := redactForwardedPushPayload(PushPayload{
+		Category:  "antigravity_action_high",
+		CascadeID: "c-fwd-high",
+		Meta:      &PushMeta{EventType: "run_command", ActionLabel: "run_command", RiskLevel: "high"},
+	})
+	if redactedHigh.Title != msgTitleHighRiskApprovalFor("") {
+		t.Fatalf("expected forwarded redacted high-risk approval to preserve high-risk title, got %q", redactedHigh.Title)
 	}
 }
