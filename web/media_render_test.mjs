@@ -1022,6 +1022,12 @@ test("parseMcpEmbedNamespace distinguishes explicit serverName from URI host and
   assert.match(scopedCardHtml, /data-mcp-server="github(?:_|&#95;)plugin"/);
   assert.match(scopedCardHtml, /<span class="agent-embed-title">actions\.html<\/span>/);
   assert.match(scopedCardHtml, /data-src="ui:\/\/github\/actions\.html\?tab&#61;runs&amp;serverName&#61;github(?:_|&#95;)plugin#mgy&#61;cid-1:3"/);
+
+  // Percent-encoded UTF-8 filename in <agent-embed> header title should display decoded Chinese cleanly
+  const encodedChineseHtml = media.renderMarkdown(
+    '<agent-embed src="file:///Users/dev/.gemini/antigravity/brain/cid/%E6%95%B0%E6%8D%AE%E5%88%86%E6%9E%90%E6%8A%A5%E5%91%8A.html#mgy=cid-1:4"></agent-embed>'
+  );
+  assert.match(encodedChineseHtml, /<span class="agent-embed-title">数据分析报告\.html<\/span>/);
 });
 
 test("loadAgentEmbedContent isolates cache by cascadeId even when bare ui:// src is shared", async () => {

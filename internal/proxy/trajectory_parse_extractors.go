@@ -2,10 +2,14 @@ package proxy
 
 import (
 	"encoding/json"
+	"net/url"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // extractAnsweredQuestionFromStep extracts a completed Q&A card from a CORTEX_STEP_TYPE_ASK_QUESTION step
@@ -149,14 +153,30 @@ func answeredQuestionFallbackText(aq *AnsweredQuestionItem) string {
 	return sb.String()
 }
 
-// formatArtifactTitle formats a markdown file URI into a human-friendly Title Case title.
+// formatArtifactTitle formats a markdown or HTML artifact file URI into a human-friendly Title Case title.
 func formatArtifactTitle(uri string) string {
-	clean := uri
-	if strings.HasPrefix(clean, "file://") {
-		clean = strings.TrimPrefix(clean, "file://")
+	clean := strings.TrimSpace(uri)
+	if len(clean) >= len("file://") && strings.EqualFold(clean[:len("file://")], "file://") {
+		rest := clean[len("file://"):]
+		if len(rest) >= len("localhost/") && strings.EqualFold(rest[:len("localhost/")], "localhost/") {
+			rest = rest[len("localhost"):]
+		}
+		clean = rest
 	}
-	base := filepath.Base(clean)
-	ext := filepath.Ext(base)
+	if strings.Contains(clean, "%") {
+		if unescaped, err := url.PathUnescape(clean); err == nil {
+			clean = unescaped
+		}
+	}
+	clean = strings.ReplaceAll(clean, "\\", "/")
+	if clean == "" || strings.HasSuffix(clean, "/") {
+		return ""
+	}
+	base := path.Base(clean)
+	if base == "" || base == "." || base == "/" {
+		return ""
+	}
+	ext := path.Ext(base)
 	name := strings.TrimSuffix(base, ext)
 
 	// Normalize underscores and hyphens to spaces
@@ -170,11 +190,12 @@ func formatArtifactTitle(uri string) string {
 		return "Walkthrough"
 	}
 
-	// Title-case words
+	// Title-case words by full Unicode rune so multi-byte UTF-8 (e.g. CJK/emoji) is never byte-split.
 	words := strings.Fields(name)
 	for i, w := range words {
-		if len(w) > 0 {
-			words[i] = strings.ToUpper(w[:1]) + w[1:]
+		r, size := utf8.DecodeRuneInString(w)
+		if size > 0 && !(r == utf8.RuneError && size == 1) {
+			words[i] = string(unicode.ToUpper(r)) + w[size:]
 		}
 	}
 	res := strings.Join(words, " ")

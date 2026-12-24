@@ -386,7 +386,12 @@ function extractImageFileName(rawPath) {
   clean = stripFileSchemeForGateway(clean);
   clean = stripTrailingLocalLocationSuffix(clean);
   const parts = clean.split(/[/\\]/);
-  const last = parts.pop() || "";
+  let last = parts.pop() || "";
+  if (last && last.includes("%")) {
+    try {
+      last = decodeURIComponent(last);
+    } catch (_) {}
+  }
   return last || _mdT("图片");
 }
 

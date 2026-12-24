@@ -114,6 +114,13 @@ public struct AgentEmbedView: View {
     }
     
     private var defaultTitle: String {
+        Self.resolveDefaultTitle(from: src)
+    }
+
+    internal nonisolated static func resolveDefaultTitle(
+        from src: String,
+        fallback: String = String(localized: "交互预览")
+    ) -> String {
         var clean = src.trimmingCharacters(in: CharacterSet(charactersIn: "`\"'()[]<>"))
         if let hashIdx = clean.firstIndex(of: "#") {
             clean = String(clean[..<hashIdx])
@@ -121,12 +128,14 @@ public struct AgentEmbedView: View {
         if let queryIdx = clean.firstIndex(of: "?") {
             clean = String(clean[..<queryIdx])
         }
-        let filename = (clean as NSString).lastPathComponent
+        clean = clean.replacingOccurrences(of: "\\", with: "/")
+        let rawFilename = (clean as NSString).lastPathComponent
+        let filename = rawFilename.removingPercentEncoding ?? rawFilename
         let nameWithoutExt = (filename as NSString).deletingPathExtension
         if !nameWithoutExt.isEmpty && nameWithoutExt != "interactive_preview" && nameWithoutExt != "widget" {
             return nameWithoutExt
         }
-        return String(localized: "交互预览")
+        return fallback
     }
     
     public var body: some View {

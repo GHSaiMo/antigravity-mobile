@@ -1,5 +1,6 @@
 package com.antigravity.mobile.ui.components
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -131,5 +132,37 @@ class GenerativeUIHtmlHelperTest {
             reporterScript = "<script></script>"
         )
         assertTrue(inline.contains(GenerativeUIHtmlHelper.STRICT_CSP_META_TAG))
+    }
+
+    @Test
+    fun resolveAgentEmbedDefaultTitleDecodesPercentEncodedAndWindowsPaths() {
+        assertEquals(
+            "数据分析报告",
+            resolveAgentEmbedDefaultTitle(
+                "file:///Users/dev/.gemini/antigravity/brain/cid/%E6%95%B0%E6%8D%AE%E5%88%86%E6%9E%90%E6%8A%A5%E5%91%8A.html?v=1#mgy=cid:1",
+                "交互预览"
+            )
+        )
+        assertEquals(
+            "C++_演示",
+            resolveAgentEmbedDefaultTitle(
+                """C:\Users\dev\brain\C++_%E6%BC%94%E7%A4%BA.html""",
+                "交互预览"
+            )
+        )
+        assertEquals(
+            "100%_report",
+            resolveAgentEmbedDefaultTitle(
+                "file:///Users/dev/100%_report.html",
+                "交互预览"
+            )
+        )
+        assertEquals(
+            "交互预览",
+            resolveAgentEmbedDefaultTitle(
+                "file:///Users/dev/interactive_preview.html",
+                "交互预览"
+            )
+        )
     }
 }

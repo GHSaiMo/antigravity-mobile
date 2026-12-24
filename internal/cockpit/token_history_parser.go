@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/procutil"
@@ -477,7 +479,12 @@ func prettifyModelSlug(slug string) string {
 		case "oss":
 			out = append(out, "OSS")
 		default:
-			out = append(out, strings.ToUpper(p[:1])+p[1:])
+			r, size := utf8.DecodeRuneInString(p)
+			if size > 0 && !(r == utf8.RuneError && size == 1) {
+				out = append(out, string(unicode.ToUpper(r))+p[size:])
+			} else {
+				out = append(out, p)
+			}
 		}
 	}
 	res := strings.Join(out, " ")

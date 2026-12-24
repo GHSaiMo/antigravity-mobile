@@ -982,6 +982,7 @@ func TestPrettifyModelSlug(t *testing.T) {
 		"claude-sonnet-4-6-thinking": "Claude Sonnet 4.6 (Thinking)",
 		"claude-opus-6-0-xhigh":     "Claude Opus 6.0 (XHigh)",
 		"gpt-oss-120b-medium":       "GPT OSS 120b (Medium)",
+		"自定义-模型-high":              "自定义 模型 (High)",
 	}
 	for slug, want := range cases {
 		if got := prettifyModelSlug(slug); got != want {
