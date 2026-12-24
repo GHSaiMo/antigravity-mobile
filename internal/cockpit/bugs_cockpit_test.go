@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
@@ -550,5 +551,351 @@ func BenchmarkBugsCockpit_ApplyQuotaTokenEstimates_8000Events(b *testing.B) {
 		acc := baseAcc
 		resp := &CockpitQuotaResponse{CurrentAccount: &acc}
 		ApplyQuotaTokenEstimatesReadOnly(resp, now)
+	}
+}
+
+func encodeSQLiteVarintTest(v uint64) []byte {
+	var tmp [9]byte
+	if v > (1<<56)-1 {
+		tmp[8] = byte(v & 0xff)
+		v >>= 8
+		for i := 7; i >= 0; i-- {
+			tmp[i] = byte(v&0x7f) | 0x80
+			v >>= 7
+		}
+		return tmp[:]
+	}
+	n := 0
+	for {
+		tmp[n] = byte(v & 0x7f)
+		v >>= 7
+		n++
+		if v == 0 {
+			break
+		}
+	}
+	out := make([]byte, n)
+	for i := 0; i < n; i++ {
+		b := tmp[n-1-i]
+		if i < n-1 {
+			b |= 0x80
+		}
+		out[i] = b
+	}
+	return out
+}
+
+func encodeSQLiteRecordTest(cols []any) []byte {
+	var hdrBody bytes.Buffer
+	var valBody bytes.Buffer
+	for _, c := range cols {
+		switch v := c.(type) {
+		case nil:
+			hdrBody.Write(encodeSQLiteVarintTest(0))
+		case int64:
+			switch {
+			case v == 0:
+				hdrBody.Write(encodeSQLiteVarintTest(8))
+			case v == 1:
+				hdrBody.Write(encodeSQLiteVarintTest(9))
+			case v >= -128 && v <= 127:
+				hdrBody.Write(encodeSQLiteVarintTest(1))
+				valBody.WriteByte(byte(int8(v)))
+			case v >= -32768 && v <= 32767:
+				hdrBody.Write(encodeSQLiteVarintTest(2))
+				var b [2]byte
+				binary.BigEndian.PutUint16(b[:], uint16(int16(v)))
+				valBody.Write(b[:])
+			case v >= -(1<<23) && v <= (1<<23)-1:
+				hdrBody.Write(encodeSQLiteVarintTest(3))
+				valBody.Write([]byte{byte(v >> 16), byte(v >> 8), byte(v)})
+			case v >= -(1<<31) && v <= (1<<31)-1:
+				hdrBody.Write(encodeSQLiteVarintTest(4))
+				var b [4]byte
+				binary.BigEndian.PutUint32(b[:], uint32(int32(v)))
+				valBody.Write(b[:])
+			case v >= -(1<<47) && v <= (1<<47)-1:
+				hdrBody.Write(encodeSQLiteVarintTest(5))
+				valBody.Write([]byte{
+					byte(v >> 40), byte(v >> 32), byte(v >> 24),
+					byte(v >> 16), byte(v >> 8), byte(v),
+				})
+			default:
+				hdrBody.Write(encodeSQLiteVarintTest(6))
+				var b [8]byte
+				binary.BigEndian.PutUint64(b[:], uint64(v))
+				valBody.Write(b[:])
+			}
+		case string:
+			hdrBody.Write(encodeSQLiteVarintTest(uint64(13 + 2*len(v))))
+			valBody.WriteString(v)
+		case []byte:
+			hdrBody.Write(encodeSQLiteVarintTest(uint64(12 + 2*len(v))))
+			valBody.Write(v)
+		}
+	}
+	// Header size includes its own varint length.
+	hLen := uint64(hdrBody.Len())
+	hdrSize := hLen + 1
+	for uint64(len(encodeSQLiteVarintTest(hdrSize)))+hLen != hdrSize {
+		hdrSize = uint64(len(encodeSQLiteVarintTest(hdrSize))) + hLen
+	}
+	var rec bytes.Buffer
+	rec.Write(encodeSQLiteVarintTest(hdrSize))
+	rec.Write(hdrBody.Bytes())
+	rec.Write(valBody.Bytes())
+	return rec.Bytes()
+}
+
+type syntheticStepRow struct {
+	rowID    int64
+	stepType int64
+	payload  []byte
+}
+
+func buildSyntheticStepsSQLiteDB(tb testing.TB, rows []syntheticStepRow) string {
+	tb.Helper()
+	const (
+		pageSize = 4096
+		xMax     = pageSize - 35
+		mMin     = ((pageSize - 12) * 32 / 255) - 23
+		chunkCap = pageSize - 4
+	)
+
+	pages := make([][]byte, 2) // page 1 = sqlite_master, page 2 = steps interior root
+	for i := range pages {
+		pages[i] = make([]byte, pageSize)
+	}
+	allocPage := func() uint32 {
+		pages = append(pages, make([]byte, pageSize))
+		return uint32(len(pages))
+	}
+
+	// Page 1: SQLite3 header + sqlite_master table leaf containing `steps` schema pointing to root page 2.
+	p1 := pages[0]
+	copy(p1[0:16], sqliteMagicHeader)
+	binary.BigEndian.PutUint16(p1[16:18], pageSize)
+	p1[18], p1[19] = 1, 1
+	p1[21], p1[22], p1[23] = 64, 32, 32
+	createSQL := "CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER NOT NULL, step_payload BLOB)"
+	masterRec := encodeSQLiteRecordTest([]any{"table", "steps", "steps", int64(2), createSQL})
+	var masterCell bytes.Buffer
+	masterCell.Write(encodeSQLiteVarintTest(uint64(len(masterRec))))
+	masterCell.Write(encodeSQLiteVarintTest(1))
+	masterCell.Write(masterRec)
+	cellOff := pageSize - masterCell.Len()
+	copy(p1[cellOff:], masterCell.Bytes())
+	p1[100] = 0x0d
+	binary.BigEndian.PutUint16(p1[103:105], 1)
+	binary.BigEndian.PutUint16(p1[105:107], uint16(cellOff))
+	binary.BigEndian.PutUint16(p1[108:110], uint16(cellOff))
+
+	// Build leaf pages for steps rows, spilling large payloads into real SQLite overflow chains.
+	type leafRef struct {
+		pageNum  uint32
+		maxRowID int64
+	}
+	var leaves []leafRef
+	curLeafNum := allocPage()
+	curLeaf := pages[curLeafNum-1]
+	curLeaf[0] = 0x0d
+	curContentOff := pageSize
+	var curCellOffs []uint16
+	var curMaxRowID int64
+
+	flushLeaf := func() {
+		binary.BigEndian.PutUint16(curLeaf[3:5], uint16(len(curCellOffs)))
+		binary.BigEndian.PutUint16(curLeaf[5:7], uint16(curContentOff))
+		for i, off := range curCellOffs {
+			binary.BigEndian.PutUint16(curLeaf[8+i*2:10+i*2], off)
+		}
+		leaves = append(leaves, leafRef{pageNum: curLeafNum, maxRowID: curMaxRowID})
+	}
+
+	for _, r := range rows {
+		rec := encodeSQLiteRecordTest([]any{nil, r.stepType, r.payload})
+		var cell bytes.Buffer
+		cell.Write(encodeSQLiteVarintTest(uint64(len(rec))))
+		cell.Write(encodeSQLiteVarintTest(uint64(r.rowID)))
+		if len(rec) <= xMax {
+			cell.Write(rec)
+		} else {
+			k := mMin + ((len(rec) - mMin) % chunkCap)
+			inlineLen := mMin
+			if k <= xMax {
+				inlineLen = k
+			}
+			cell.Write(rec[:inlineLen])
+			rem := rec[inlineLen:]
+			var firstOv uint32
+			var prevOv uint32
+			for len(rem) > 0 {
+				ovNum := allocPage()
+				if firstOv == 0 {
+					firstOv = ovNum
+				}
+				if prevOv != 0 {
+					binary.BigEndian.PutUint32(pages[prevOv-1][0:4], ovNum)
+				}
+				take := chunkCap
+				if take > len(rem) {
+					take = len(rem)
+				}
+				copy(pages[ovNum-1][4:4+take], rem[:take])
+				rem = rem[take:]
+				prevOv = ovNum
+			}
+			var ovPtr [4]byte
+			binary.BigEndian.PutUint32(ovPtr[:], firstOv)
+			cell.Write(ovPtr[:])
+		}
+
+		// Need room for header (8) + (cellCount+1)*2 pointers + cell payload.
+		neededEnd := 8 + (len(curCellOffs)+1)*2
+		if curContentOff-cell.Len() < neededEnd && len(curCellOffs) > 0 {
+			flushLeaf()
+			curLeafNum = allocPage()
+			curLeaf = pages[curLeafNum-1]
+			curLeaf[0] = 0x0d
+			curContentOff = pageSize
+			curCellOffs = nil
+		}
+		curContentOff -= cell.Len()
+		copy(curLeaf[curContentOff:], cell.Bytes())
+		curCellOffs = append(curCellOffs, uint16(curContentOff))
+		curMaxRowID = r.rowID
+	}
+	if len(curCellOffs) > 0 || len(leaves) == 0 {
+		flushLeaf()
+	}
+
+	// Page 2: interior page referencing all leaf pages.
+	p2 := pages[1]
+	p2[0] = 0x05
+	rightMost := leaves[len(leaves)-1].pageNum
+	binary.BigEndian.PutUint32(p2[8:12], rightMost)
+	intOff := pageSize
+	intCount := len(leaves) - 1
+	binary.BigEndian.PutUint16(p2[3:5], uint16(intCount))
+	for i := 0; i < intCount; i++ {
+		var c bytes.Buffer
+		var left [4]byte
+		binary.BigEndian.PutUint32(left[:], leaves[i].pageNum)
+		c.Write(left[:])
+		c.Write(encodeSQLiteVarintTest(uint64(leaves[i].maxRowID)))
+		intOff -= c.Len()
+		copy(p2[intOff:], c.Bytes())
+		binary.BigEndian.PutUint16(p2[12+i*2:14+i*2], uint16(intOff))
+	}
+	binary.BigEndian.PutUint16(p2[5:7], uint16(intOff))
+
+	var fileBuf bytes.Buffer
+	fileBuf.Grow(len(pages) * pageSize)
+	for _, p := range pages {
+		fileBuf.Write(p)
+	}
+	dbPath := filepath.Join(tb.TempDir(), "synthetic_steps.db")
+	if err := os.WriteFile(dbPath, fileBuf.Bytes(), 0o600); err != nil {
+		tb.Fatalf("write synthetic db: %v", err)
+	}
+	return dbPath
+}
+
+func TestBugsCockpit_ReadUserStepSlashUsagePureGo_OverflowRows(t *testing.T) {
+	largeNonUser := bytes.Repeat([]byte("/plan /swarm "), 4000) // ~52 KiB overflow payload
+	rows := []syntheticStepRow{
+		{rowID: 1, stepType: 15, payload: largeNonUser},
+		{rowID: 2, stepType: 14, payload: append([]byte{0x12, 0x10}, []byte("/grill-me test")...)},
+		{rowID: 3, stepType: 0, payload: largeNonUser},
+		{rowID: 4, stepType: 1, payload: largeNonUser},
+		{rowID: 5, stepType: 14, payload: append(bytes.Repeat([]byte("a"), 10000), []byte(" .../skills/mgy-growth-ops/SKILL.md")...)}, // USER_INPUT with overflow!
+		{rowID: 6, stepType: -14, payload: largeNonUser},
+		{rowID: 7, stepType: 100000, payload: largeNonUser},
+	}
+	dbPath := buildSyntheticStepsSQLiteDB(t, rows)
+
+	counts, err := readUserStepSlashUsagePureGo(dbPath)
+	if err != nil {
+		t.Fatalf("readUserStepSlashUsagePureGo: %v", err)
+	}
+	if counts["grill-me"] != 1 {
+		t.Errorf("grill-me = %d, want 1 (counts=%v)", counts["grill-me"], counts)
+	}
+	if counts["mgy-growth-ops"] != 1 {
+		t.Errorf("mgy-growth-ops = %d, want 1 (counts=%v)", counts["mgy-growth-ops"], counts)
+	}
+	if counts["plan"] != 0 || counts["swarm"] != 0 {
+		t.Errorf("non-user steps leaked into counts: %v", counts)
+	}
+}
+
+func BenchmarkBugsCockpit_ReadUserStepSlashUsagePureGo(b *testing.B) {
+	largeToolPayload := bytes.Repeat([]byte("tool output line with code and logs\n"), 1000) // ~36 KiB per row
+	rows := make([]syntheticStepRow, 0, 105)
+	for i := 1; i <= 105; i++ {
+		if i%21 == 0 {
+			rows = append(rows, syntheticStepRow{
+				rowID:    int64(i),
+				stepType: userInputStepType,
+				payload:  append([]byte{0x12, 0x18}, []byte("/plan review architecture")...),
+			})
+		} else {
+			rows = append(rows, syntheticStepRow{
+				rowID:    int64(i),
+				stepType: 15,
+				payload:  largeToolPayload,
+			})
+		}
+	}
+	dbPath := buildSyntheticStepsSQLiteDB(b, rows)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		counts, err := readUserStepSlashUsagePureGo(dbPath)
+		if err != nil || counts["plan"] != 5 {
+			b.Fatalf("unexpected result: counts=%v err=%v", counts, err)
+		}
+	}
+}
+
+func TestBugsCockpit_MatchSQLiteInlineIntCol(t *testing.T) {
+	cases := []struct {
+		name        string
+		cols        []any
+		colIdx      int
+		want        int64
+		wantMatched bool
+		wantDecided bool
+	}{
+		{name: "serial8_zero_match", cols: []any{nil, int64(0)}, colIdx: 1, want: 0, wantMatched: true, wantDecided: true},
+		{name: "serial8_zero_mismatch", cols: []any{nil, int64(0)}, colIdx: 1, want: 14, wantMatched: false, wantDecided: true},
+		{name: "serial9_one_match", cols: []any{nil, int64(1)}, colIdx: 1, want: 1, wantMatched: true, wantDecided: true},
+		{name: "serial1_int8_match", cols: []any{nil, int64(14)}, colIdx: 1, want: 14, wantMatched: true, wantDecided: true},
+		{name: "serial1_int8_neg_match", cols: []any{nil, int64(-14)}, colIdx: 1, want: -14, wantMatched: true, wantDecided: true},
+		{name: "serial2_int16", cols: []any{"skip", int64(1024)}, colIdx: 1, want: 1024, wantMatched: true, wantDecided: true},
+		{name: "serial3_int24_neg", cols: []any{"skip", int64(-100000)}, colIdx: 1, want: -100000, wantMatched: true, wantDecided: true},
+		{name: "serial4_int32", cols: []any{"skip", int64(1 << 25)}, colIdx: 1, want: 1 << 25, wantMatched: true, wantDecided: true},
+		{name: "serial5_int48_neg", cols: []any{"skip", int64(-(1 << 40))}, colIdx: 1, want: -(1 << 40), wantMatched: true, wantDecided: true},
+		{name: "serial6_int64", cols: []any{"skip", int64(1 << 55)}, colIdx: 1, want: 1 << 55, wantMatched: true, wantDecided: true},
+		{name: "serial0_null_fallback", cols: []any{nil, nil}, colIdx: 1, want: 0, wantMatched: false, wantDecided: false},
+		{name: "text_fallback", cols: []any{nil, "14"}, colIdx: 1, want: 14, wantMatched: false, wantDecided: false},
+		{name: "missing_col_fallback", cols: []any{nil}, colIdx: 2, want: 14, wantMatched: false, wantDecided: false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := encodeSQLiteRecordTest(tc.cols)
+			gotMatched, gotDecided := matchSQLiteInlineIntCol(rec, tc.colIdx, tc.want)
+			if gotMatched != tc.wantMatched || gotDecided != tc.wantDecided {
+				t.Fatalf("matchSQLiteInlineIntCol = (%v, %v), want (%v, %v)", gotMatched, gotDecided, tc.wantMatched, tc.wantDecided)
+			}
+		})
+	}
+
+	// Truncated inline prefix must conservatively return decided=false (fallback).
+	full := encodeSQLiteRecordTest([]any{nil, int64(1 << 25)})
+	if m, d := matchSQLiteInlineIntCol(full[:len(full)-1], 1, 1<<25); m || d {
+		t.Fatalf("truncated inline should return (false, false), got (%v, %v)", m, d)
 	}
 }

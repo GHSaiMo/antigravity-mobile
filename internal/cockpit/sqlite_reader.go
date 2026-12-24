@@ -385,9 +385,7 @@ func (db *pureSQLiteDB) readCellPayload(page []byte, pos int, payloadLen uint64)
 	}
 
 	if !hasOverflow {
-		out := make([]byte, inlineLen)
-		copy(out, page[pos:pos+inlineLen])
-		return out, nil
+		return page[pos : pos+inlineLen : pos+inlineLen], nil
 	}
 
 	if pos+inlineLen+4 > len(page) {
@@ -466,7 +464,8 @@ func decodeSQLiteRecordProjected(payload []byte, needed []bool) ([]any, error) {
 		return nil, errors.New("invalid sqlite record header size")
 	}
 	hdrEnd := int(hdrSizeU64)
-	var serialTypes []uint64
+	var serialBuf [16]uint64
+	serialTypes := serialBuf[:0]
 	for pos < hdrEnd {
 		st, next, ok := readSQLiteVarint(payload, pos)
 		if !ok || next > hdrEnd {
@@ -575,15 +574,112 @@ func decodeSQLiteRecordProjected(payload []byte, needed []bool) ([]any, error) {
 	return vals, nil
 }
 
+type sqliteInlineIntFilter struct {
+	colIdx int
+	want   int64
+	active bool
+}
+
+// matchSQLiteInlineIntCol checks whether an integer column in an inline leaf-cell payload
+// equals want without reading overflow pages or allocating a payload copy.
+// Returns (matched, decided); any non-integer/NULL/truncated case returns (false, false)
+// so callers fall back to full decoding.
+func matchSQLiteInlineIntCol(inline []byte, colIdx int, want int64) (matched bool, decided bool) {
+	if colIdx < 0 {
+		return false, false
+	}
+	hdrSizeU64, pos, ok := readSQLiteVarint(inline, 0)
+	if !ok || hdrSizeU64 < uint64(pos) || hdrSizeU64 > uint64(len(inline)) {
+		return false, false
+	}
+	hdrEnd := int(hdrSizeU64)
+	valPos := hdrEnd
+	for i := 0; i < colIdx; i++ {
+		if pos >= hdrEnd {
+			return false, false
+		}
+		st, next, ok := readSQLiteVarint(inline, pos)
+		if !ok || next > hdrEnd {
+			return false, false
+		}
+		n, valid := sqliteSerialTypeSize(st)
+		if !valid || n < 0 || n > len(inline)-valPos {
+			return false, false
+		}
+		valPos += n
+		pos = next
+	}
+	if pos >= hdrEnd {
+		return false, false
+	}
+	st, next, ok := readSQLiteVarint(inline, pos)
+	if !ok || next > hdrEnd {
+		return false, false
+	}
+	switch st {
+	case 8:
+		return want == 0, true
+	case 9:
+		return want == 1, true
+	case 1:
+		if valPos+1 > len(inline) {
+			return false, false
+		}
+		return int64(int8(inline[valPos])) == want, true
+	case 2:
+		if valPos+2 > len(inline) {
+			return false, false
+		}
+		return int64(int16(binary.BigEndian.Uint16(inline[valPos:valPos+2]))) == want, true
+	case 3:
+		if valPos+3 > len(inline) {
+			return false, false
+		}
+		v := int32(inline[valPos])<<16 | int32(inline[valPos+1])<<8 | int32(inline[valPos+2])
+		if inline[valPos]&0x80 != 0 {
+			v |= ^0xffffff
+		}
+		return int64(v) == want, true
+	case 4:
+		if valPos+4 > len(inline) {
+			return false, false
+		}
+		return int64(int32(binary.BigEndian.Uint32(inline[valPos:valPos+4]))) == want, true
+	case 5:
+		if valPos+6 > len(inline) {
+			return false, false
+		}
+		var u uint64
+		for j := 0; j < 6; j++ {
+			u = (u << 8) | uint64(inline[valPos+j])
+		}
+		if inline[valPos]&0x80 != 0 {
+			u |= ^uint64(0xffffffffffff)
+		}
+		return int64(u) == want, true
+	case 6:
+		if valPos+8 > len(inline) {
+			return false, false
+		}
+		return int64(binary.BigEndian.Uint64(inline[valPos:valPos+8])) == want, true
+	default:
+		return false, false
+	}
+}
+
 func (db *pureSQLiteDB) walkTableBTree(pageNum uint32, visited map[uint32]bool, onRow func(sqliteRow) error) error {
 	return db.walkTableBTreeProjected(pageNum, visited, nil, onRow)
 }
 
 func (db *pureSQLiteDB) walkTableBTreeProjected(pageNum uint32, visited map[uint32]bool, neededCols []bool, onRow func(sqliteRow) error) error {
-	return db.walkTableBTreeProjectedDepth(pageNum, visited, neededCols, 0, onRow)
+	return db.walkTableBTreeProjectedDepth(pageNum, visited, neededCols, sqliteInlineIntFilter{}, 0, onRow)
 }
 
-func (db *pureSQLiteDB) walkTableBTreeProjectedDepth(pageNum uint32, visited map[uint32]bool, neededCols []bool, depth int, onRow func(sqliteRow) error) error {
+func (db *pureSQLiteDB) walkTableBTreeProjectedFiltered(pageNum uint32, visited map[uint32]bool, neededCols []bool, filter sqliteInlineIntFilter, onRow func(sqliteRow) error) error {
+	return db.walkTableBTreeProjectedDepth(pageNum, visited, neededCols, filter, 0, onRow)
+}
+
+func (db *pureSQLiteDB) walkTableBTreeProjectedDepth(pageNum uint32, visited map[uint32]bool, neededCols []bool, filter sqliteInlineIntFilter, depth int, onRow func(sqliteRow) error) error {
 	if depth > maxSQLiteBTreeDepth {
 		return errors.New("sqlite btree depth limit exceeded")
 	}
@@ -621,11 +717,11 @@ func (db *pureSQLiteDB) walkTableBTreeProjectedDepth(pageNum uint32, visited map
 				return errors.New("interior cell out of bounds")
 			}
 			leftChild := binary.BigEndian.Uint32(page[cellOff : cellOff+4])
-			if err := db.walkTableBTreeProjectedDepth(leftChild, visited, neededCols, depth+1, onRow); err != nil {
+			if err := db.walkTableBTreeProjectedDepth(leftChild, visited, neededCols, filter, depth+1, onRow); err != nil {
 				return err
 			}
 		}
-		return db.walkTableBTreeProjectedDepth(rightMost, visited, neededCols, depth+1, onRow)
+		return db.walkTableBTreeProjectedDepth(rightMost, visited, neededCols, filter, depth+1, onRow)
 
 	case 0x0d: // Table B-Tree Leaf Page
 		if hdrOff+8+cellCount*2 > len(page) {
@@ -641,6 +737,14 @@ func (db *pureSQLiteDB) walkTableBTreeProjectedDepth(pageNum uint32, visited map
 			rowIDU64, p2, ok := readSQLiteVarint(page, p1)
 			if !ok {
 				return errors.New("invalid leaf cell rowid")
+			}
+			if filter.active && payloadLen <= maxSQLitePayload {
+				inl := db.inlinePayloadLen(payloadLen)
+				if p2 >= 0 && p2+inl <= len(page) {
+					if matched, decided := matchSQLiteInlineIntCol(page[p2:p2+inl], filter.colIdx, filter.want); decided && !matched {
+						continue
+					}
+				}
 			}
 			payload, err := db.readCellPayload(page, p2, payloadLen)
 			if err != nil {
@@ -913,7 +1017,11 @@ func readAccountSummariesPureGo(dbPath string) ([]indexedAccount, error) {
 	}
 	var rows []orderedAccount
 	visited := make(map[uint32]bool)
-	err = db.walkTableBTreeProjected(rootPage, visited, needed, func(row sqliteRow) error {
+	err = db.walkTableBTreeProjectedFiltered(rootPage, visited, needed, sqliteInlineIntFilter{
+		colIdx: colSource,
+		want:   antigravitySummarySource,
+		active: true,
+	}, func(row sqliteRow) error {
 		if colSource >= len(row.Values) || colPos >= len(row.Values) || colID >= len(row.Values) || colEmail >= len(row.Values) {
 			return nil
 		}
