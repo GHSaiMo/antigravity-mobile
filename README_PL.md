@@ -9,6 +9,7 @@
 
 > **Pełnostosowy mobilny i zdalny towarzysz dla Google Antigravity AI Agent.**  
 > Czaty w czasie rzeczywistym, zatwierdzanie decyzji, wieloagentowe przepływy pracy, wskaźniki zapełnienia kontekstu i monitorowanie limitów na iPhonie, iPhonie Duo, iPadzie, Androidzie lub w przeglądarce mobilnej — zawsze i wszędzie.  
+> ✨ **Najważniejsze funkcje**: natywne widżety **iOS i Android dla limitów 5h i tygodniowych**, **zatwierdzanie jednym stuknięciem z Dynamic Island i ekranu blokady**, **niezależna aplikacja Apple Watch (`v1.3.9`)** oraz **mobilny podgląd na żywo localhost z wyborem elementów** — 100% za darmo i MIT open-source w 20 językach.  
 > 🔒 **Oficjalny lokalny mostek ConnectRPC · Zero wyciągania poświadczeń**: lokalna bramka Go rozmawia bezpośrednio z oficjalnym środowiskiem uruchomieniowym Antigravity na Twoim komputerze przez lokalne **ConnectRPC** — **nigdy nie wyodrębnia tokenów Google OAuth, nigdy nie działa jako proxy API i nigdy nie prowadzi pulowania kont (account pooling)**. Trasy przez Relay wymuszają szyfrowanie zero-knowledge E2EE `mgy-e2ee-v1`, a opcjonalne sprawdzanie limitów kont zapasowych odbywa się wyłącznie na żądanie (lazy-load) bez żadnego odpytywania w tle.  
 > 
 > *Nazwa repozytorium to `antigravity-mobile`, oficjalna marka produktu to **Multigravity**, a globalne narzędzie CLI to **`mgy`**.*

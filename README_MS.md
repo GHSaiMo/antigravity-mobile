@@ -9,6 +9,7 @@
 
 > **Aplikasi Pendamping Mudah Alih & Kawalan Jauh Penuh untuk Ejen AI Google Antigravity.**  
 > Sembang masa nyata, kelulusan keputusan kritikal, aliran kerja berbilang ejen, penunjuk penggunaan konteks dan pemantauan kuota pada iPhone, iPhone Duo, iPad, Android atau pelayar mudah alih anda — bila-bila masa, di mana-mana jua.  
+> ✨ **Sorotan Utama**: Widget asli **iOS & Android untuk kuota 5 jam & mingguan**, **kelulusan satu ketikan melalui Dynamic Island & skrin kunci**, **Apple Watch kendiri (`v1.3.9`)**, serta **pratonton langsung localhost & pemilih elemen di telefon** — 100% percuma & sumber terbuka MIT dalam 20 bahasa.  
 > 🔒 **Jambatan ConnectRPC Setempat Rasmi · Tanpa Pengekstrakan Kelayakan**: Get laluan Go setempat berhubung terus dengan masa larian Antigravity rasmi pada komputer anda melalui **ConnectRPC** setempat — **tidak pernah mengekstrak token Google OAuth, tidak pernah bertindak sebagai perantara API pihak ketiga dan tidak pernah melakukan pengumpulan akaun (account pooling)**. Laluan Relay menguatkuasakan penyulitan hujung ke hujung tanpa pengetahuan `mgy-e2ee-v1` (E2EE), manakala semakan kuota pilihan bagi akaun sandaran dimuatkan secara malas atas permintaan tanpa tinjauan latar belakang.  
 > 
 > *Repositori ini dinamakan `antigravity-mobile`, jenama produk rasminya ialah **Multigravity**, dan alat CLI sejagatnya ialah **`mgy`**.*

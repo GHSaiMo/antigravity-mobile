@@ -9,6 +9,7 @@
 
 > **O Companheiro Móvel e Remoto Full-Stack para o Google Antigravity AI Agent.**  
 > Chats em tempo real, aprovações de decisões, fluxos multi-agente, níveis de contexto e monitoramento de cotas no seu iPhone, iPhone Duo, iPad, Android ou navegador móvel — em qualquer hora e lugar.  
+> ✨ **Destaques**: widgets nativos **iOS e Android para cotas de 5h e semanais**, **aprovações com um toque na Dynamic Island e tela de bloqueio**, **Apple Watch independente (`v1.3.9`)** e **pré-visualização ao vivo de localhost com seletor de elementos no celular** — 100% gratuito e open-source MIT em 20 idiomas.  
 > 🔒 **Ponte ConnectRPC Local Oficial · Zero Extração de Credenciais**: O gateway local em Go conversa diretamente com o runtime oficial do Antigravity rodando na sua própria máquina via **ConnectRPC** local — **sem nunca extrair tokens Google OAuth, sem atuar como proxy de API e sem account pooling automatizado**. Os caminhos via relay exigem criptografia ponta a ponta de conhecimento zero (`mgy-e2ee-v1`), e as verificações opcionais de cotas de contas reserva carregam apenas sob demanda (lazy-load), sem polling em segundo plano.  
 > 
 > *O repositório mantém o nome `antigravity-mobile`, a marca oficial do produto é **Multigravity**, e a ferramenta CLI global é **`mgy`**.*

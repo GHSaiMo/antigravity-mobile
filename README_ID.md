@@ -9,6 +9,7 @@
 
 > **Pendamping Mobile & Jarak Jauh Full-Stack untuk Google Antigravity AI Agent.**  
 > Chat real-time, persetujuan keputusan, workflow multi-agent, indikator batas konteks, dan pemantauan kuota di iPhone, iPhone Duo, iPad, Android, atau browser ponsel — kapan saja, di mana saja.  
+> ✨ **Keunggulan Utama**: Widget asli **iOS & Android untuk kuota 5 jam & mingguan**, **persetujuan satu ketukan lewat Dynamic Island & layar kunci**, **Apple Watch mandiri (`v1.3.9`)**, serta **pratinjau langsung localhost & pemilih elemen di ponsel** — 100% gratis & open-source MIT dalam 20 bahasa.  
 > 🔒 **Jembatan ConnectRPC Lokal Resmi · Tanpa Ekstraksi Kredensial**: Gateway Go lokal berkomunikasi langsung dengan runtime Antigravity resmi di komputer Anda melalui **ConnectRPC** lokal — **tidak pernah mengekstrak token OAuth Google, tidak pernah bertindak sebagai proksi API, dan tidak melakukan account pooling**. Jalur relay menegakkan enkripsi zero-knowledge E2EE (`mgy-e2ee-v1`), dan pemeriksaan kuota akun cadangan opsional dimuat sesuai permintaan (lazy-load) tanpa polling latar belakang.  
 > 
 > *Nama repositori ini adalah `antigravity-mobile`, merek produk resminya **Multigravity**, dan alat CLI globalnya **`mgy`**.*

@@ -9,6 +9,7 @@
 
 > **Ứng dụng đồng hành di động & điều khiển từ xa toàn diện cho Google Antigravity AI Agent.**  
 > Trò chuyện thời gian thực, phê duyệt quyết định, điều phối luồng đa tác tử, theo dõi mức ngữ cảnh và giám sát hạn mức trên iPhone, iPhone Duo, iPad, Android hoặc trình duyệt di động — mọi lúc, mọi nơi.  
+> ✨ **Điểm nổi bật**: widget gốc trên **iOS & Android theo dõi hạn mức 5 giờ và hàng tuần**, **phê duyệt một chạm qua Dynamic Island & màn hình khóa**, **ứng dụng Apple Watch độc lập (`v1.3.9`)** và **xem trước localhost trực tiếp cùng công cụ chọn phần tử trên di động** — miễn phí 100% & mã nguồn mở MIT với 20 ngôn ngữ.  
 > 🔒 **Cầu nối ConnectRPC cục bộ chính thức · Không thu thập thông tin đăng nhập**: Gateway Go cục bộ giao tiếp trực tiếp với runtime Antigravity chính thức đang chạy trên máy bạn qua **ConnectRPC** cục bộ — **tuyệt đối không trích xuất token Google OAuth, không hoạt động như API proxy và không gộp/xoay vòng nhóm tài khoản (account pooling)**. Đường truyền relay bắt buộc mã hóa đầu-cuối không biết dữ liệu (`mgy-e2ee-v1`), còn kiểm tra hạn mức tài khoản dự phòng tùy chọn chỉ tải theo yêu cầu (lazy-load), không thăm dò nền.  
 > 
 > *Kho mã nguồn giữ tên `antigravity-mobile`, thương hiệu sản phẩm chính thức là **Multigravity**, và công cụ dòng lệnh toàn cục là **`mgy`**.*

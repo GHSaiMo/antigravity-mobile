@@ -9,6 +9,7 @@
 
 > **面向 Google Antigravity（反重力 IDE / CLI）的 MIT 开源免费全栈原生手机端伴侣（iOS / Android / Web）。**  
 > 随时随地，在 iPhone、iPhone Duo、iPad、Android 或手机浏览器上实时对话、审批决策、调度多智能体工作流，并掌握上下文水位与配额消耗——电脑连外网时手机在国内**免代理直连**、**电脑切号手机免跟随切号**。  
+> ✨ **核心亮点**：原生 **iOS / Android 5 小时与每周额度桌面小组件**、**灵动岛与锁屏一键审批**、**独立 Apple Watch 伴侣（`v1.3.9`）**，以及**手机端 localhost 前端实时预览与网页元素拾取** —— MIT 开源免费、20 语原生界面。  
 > 🔒 **本机官方直连 · 零凭据提取**：本地 Go 网关通过官方本地 **ConnectRPC** 协议直连你电脑上运行的正版 Antigravity，**绝不提取 Google OAuth 凭据、非第三方 API 转发、不做账号池轮询**；远程链路强制 `mgy-e2ee-v1` 零知识端到端加密，可选多账号备用额度仅按需懒加载、不后台轮询。  
 > 
 > *代码仓库保持为 `antigravity-mobile`，产品对外正式品牌命名为 **Multigravity**，全局命令行工具为 **`mgy`**。*
