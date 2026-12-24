@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -940,6 +941,9 @@ func (n *Notifier) DispatchForwardedPush(ctx context.Context, payload PushPayloa
 	n.mu.RUnlock()
 	if hubGWID != "" {
 		payload.GatewayID = hubGWID
+		if payload.URL != "" {
+			payload.URL = replaceGatewayQueryParam(payload.URL, hubGWID)
+		}
 	}
 	if payload.GatewayName == "" {
 		payload.GatewayName = hubGWName
@@ -1102,6 +1106,22 @@ func appendGatewayQueryParam(rawURL, gatewayID string) string {
 		return rawURL + "&gw=" + gatewayID
 	}
 	return rawURL + "?gw=" + gatewayID
+}
+
+func replaceGatewayQueryParam(rawURL, gatewayID string) string {
+	rawURL = strings.TrimSpace(rawURL)
+	gatewayID = strings.TrimSpace(gatewayID)
+	if rawURL == "" || gatewayID == "" {
+		return rawURL
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return appendGatewayQueryParam(rawURL, gatewayID)
+	}
+	q := u.Query()
+	q.Set("gw", gatewayID)
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 // sendToAll dispatches payload to all active notification senders in parallel.
