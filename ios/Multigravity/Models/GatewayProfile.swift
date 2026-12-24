@@ -676,6 +676,33 @@ public final class GatewayProfileStore {
         }
     }
 
+    private static let widgetHostSyncQueue = DispatchQueue(label: "com.multigravity.widget_hosts_sync", qos: .utility)
+
+    public func widgetHostSummaries() -> [WidgetGatewayHostSummary] {
+        profiles.map { profile in
+            let cleanGw = profile.gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return WidgetGatewayHostSummary(
+                id: profile.id,
+                gatewayId: (cleanGw?.isEmpty == false ? cleanGw! : profile.id),
+                displayName: profile.resolvedDisplayName,
+                platform: profile.platform,
+                isActive: profile.id == activeProfileId
+            )
+        }
+    }
+
+    private func syncWidgetHostsAsync(reloadControls: Bool) {
+        let summaries = widgetHostSummaries()
+        Self.widgetHostSyncQueue.async {
+            let previous = QuotaWidgetStore.shared.loadGatewayHosts()
+            guard previous != summaries else { return }
+            QuotaWidgetStore.shared.saveGatewayHosts(summaries)
+            if reloadControls {
+                QuotaWidgetStore.shared.reloadControlCenterControls()
+            }
+        }
+    }
+
     private func persistToDisk() {
         let defaults = UserDefaults.standard
         if let data = try? JSONEncoder().encode(profiles) {
@@ -687,6 +714,7 @@ public final class GatewayProfileStore {
             defaults.removeObject(forKey: Self.activeProfileIdKey)
         }
         GatewayRuntimeState.shared.sync(activeProfileId: activeProfileId, profiles: profiles)
+        syncWidgetHostsAsync(reloadControls: true)
     }
 
     private func syncRuntimeAndKeychainScope() {

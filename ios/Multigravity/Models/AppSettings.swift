@@ -2322,6 +2322,19 @@ public final class AppSettings {
         let cfId = cfOrigin != nil ? cfAccessClientId : nil
         let cfSecret = cfOrigin != nil ? cfAccessClientSecret : nil
         let hasValidCF = (cfOrigin != nil && cfId != nil && cfSecret != nil)
+        let activeGwId = isDemoMode ? nil : (GatewayRuntimeState.shared.activeGatewayId ?? GatewayRuntimeState.shared.activeProfileId)
+        let hostSummaries: [WidgetGatewayHostSummary] = isDemoMode ? [] : GatewayRuntimeState.shared.allProfilesSnapshot()
+            .sorted { $0.createdAt < $1.createdAt }
+            .map { profile in
+                let resolvedGw = profile.gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines)
+                return WidgetGatewayHostSummary(
+                    id: profile.id,
+                    gatewayId: (resolvedGw?.isEmpty == false ? resolvedGw! : profile.id),
+                    displayName: profile.resolvedDisplayName,
+                    platform: profile.platform,
+                    isActive: profile.id == GatewayRuntimeState.shared.activeProfileId
+                )
+            }
         let config = QuotaWidgetEndpointConfig(
             candidateBaseURLs: urls,
             deviceToken: isDemoMode ? nil : deviceToken,
@@ -2336,7 +2349,8 @@ public final class AppSettings {
             paceCursorEnabled: shouldShowWeeklyPaceCursor,
             isEmailMasked: isEmailMasked,
             isDemoMode: isDemoMode,
-            isPaired: isPaired
+            isPaired: isPaired,
+            activeGatewayId: activeGwId
         )
         let demoMode = isDemoMode
         let syncGeneration = Self.widgetSyncGenerationLock.withLock { gen -> UInt64 in
@@ -2346,6 +2360,7 @@ public final class AppSettings {
         Self.widgetSyncQueue.async {
             guard Self.widgetSyncGenerationLock.withLock({ $0 }) == syncGeneration else { return }
             QuotaWidgetStore.shared.saveConfig(config)
+            QuotaWidgetStore.shared.saveGatewayHosts(hostSummaries)
             if demoMode {
                 let now = Date()
                 QuotaWidgetStore.shared.saveSnapshot(QuotaWidgetSnapshot.demoPlaceholder(now: now))

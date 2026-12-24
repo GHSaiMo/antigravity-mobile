@@ -23,6 +23,7 @@ public struct ConversationListView: View {
     @State var settingsInitialDestination: SettingsInitialDestination? = nil
     @State var desktopWorkbenchTargetCascadeID: String? = nil
     @State var gatewaySwitchRefreshTask: Task<Void, Never>? = nil
+    @State var pendingControlDeepLinkTask: Task<Void, Never>? = nil
     @State var versionGuard = GatewayVersionGuard.shared
     @State var conversationDragState = ConversationOrderDragState()
     @State var showQRScanner = false

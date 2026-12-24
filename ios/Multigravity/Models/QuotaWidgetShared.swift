@@ -26,11 +26,16 @@ nonisolated public enum QuotaWidgetConstants {
     public static let sharedKeychainAccount = "endpoint_secrets_v1"
     public static let widgetKind = "QuotaStatusWidget"
     public static let agentWidgetKind = "AgentStatusWidget"
+    public static let controlPendingApprovalsKind = "MultigravityPendingApprovalsControl"
+    public static let controlNewChatKind = "MultigravityNewChatControl"
+    public static let controlActiveSessionKind = "MultigravityActiveSessionControl"
+    public static let controlQuotaOverviewKind = "MultigravityQuotaOverviewControl"
     public static let deepLinkURL = URL(string: "antigravity://quota")!
     public static let conversationsDeepLinkURL = URL(string: "antigravity://conversations")!
     public static let snapshotFileName = "quota_widget_snapshot.json"
     public static let conversationsSnapshotFileName = "agent_conversations_widget_snapshot.json"
     public static let configFileName = "quota_widget_config.json"
+    public static let gatewayHostsFileName = "widget_gateway_hosts.json"
     public static let liveActivitySummaryVisibilityKey = "antigravity.live_activity_summary_visibility"
     public static let liveActivitySummaryVisibilityFileName = "live_activity_summary_visibility.txt"
     public static let liveActivityShowStopButtonKey = "antigravity.live_activity_show_stop_button"
@@ -68,9 +73,78 @@ nonisolated public enum QuotaWidgetConstants {
         return "com.ghsaimo.antigravity"
     }
 
-    public static func cascadeDeepLinkURL(id: String) -> URL {
+    public static func cascadeDeepLinkURL(id: String, gatewayId: String? = nil) -> URL {
         let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        return URL(string: "antigravity://cascade/\(encoded)") ?? conversationsDeepLinkURL
+        var comps = URLComponents(string: "antigravity://cascade/\(encoded)")
+        if let cleanGw = gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines), !cleanGw.isEmpty {
+            comps?.queryItems = [URLQueryItem(name: "gw", value: cleanGw)]
+        }
+        return comps?.url ?? conversationsDeepLinkURL(gatewayId: gatewayId)
+    }
+
+    public static func quotaDeepLinkURL(gatewayId: String? = nil) -> URL {
+        guard let cleanGw = gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines), !cleanGw.isEmpty else {
+            return deepLinkURL
+        }
+        var comps = URLComponents()
+        comps.scheme = "antigravity"
+        comps.host = "quota"
+        comps.queryItems = [URLQueryItem(name: "gw", value: cleanGw)]
+        return comps.url ?? deepLinkURL
+    }
+
+    public static func conversationsDeepLinkURL(gatewayId: String? = nil) -> URL {
+        guard let cleanGw = gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines), !cleanGw.isEmpty else {
+            return conversationsDeepLinkURL
+        }
+        var comps = URLComponents()
+        comps.scheme = "antigravity"
+        comps.host = "conversations"
+        comps.queryItems = [URLQueryItem(name: "gw", value: cleanGw)]
+        return comps.url ?? conversationsDeepLinkURL
+    }
+}
+
+/// Non-secret summary of a paired gateway host mirrored to the App Group container so
+/// iOS 18+ Control Center / Lock Screen controls can target specific hosts via `?gw=<gw>`
+/// without ever exposing credentials outside the shared Keychain.
+nonisolated public struct WidgetGatewayHostSummary: Codable, Hashable, Identifiable, Sendable {
+    public let id: String
+    public let gatewayId: String
+    public let displayName: String
+    public let platform: String?
+    public let isActive: Bool
+
+    public init(
+        id: String,
+        gatewayId: String,
+        displayName: String,
+        platform: String? = nil,
+        isActive: Bool = false
+    ) {
+        self.id = id
+        self.gatewayId = gatewayId
+        self.displayName = displayName
+        self.platform = platform
+        self.isActive = isActive
+    }
+
+    public var routingGatewayId: String {
+        let trimmed = gatewayId.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? id : trimmed
+    }
+
+    public var systemImageName: String {
+        switch platform?.lowercased() {
+        case "windows", "win":
+            return "pc"
+        case "linux":
+            return "server.rack"
+        case "darwin", "macos", "mac":
+            return "desktopcomputer"
+        default:
+            return "laptopcomputer"
+        }
     }
 }
 
@@ -238,6 +312,7 @@ nonisolated public struct QuotaWidgetSnapshot: Codable, Hashable, Sendable {
     public let selectedBucketRaw: String?
     public let paceCursorEnabled: Bool
     public let isEmailMasked: Bool
+    public let gatewayId: String?
     public let syncedAt: Date
 
     public init(
@@ -256,6 +331,7 @@ nonisolated public struct QuotaWidgetSnapshot: Codable, Hashable, Sendable {
         selectedBucketRaw: String? = nil,
         paceCursorEnabled: Bool = true,
         isEmailMasked: Bool = false,
+        gatewayId: String? = nil,
         syncedAt: Date
     ) {
         self.providerTitle = providerTitle
@@ -273,6 +349,7 @@ nonisolated public struct QuotaWidgetSnapshot: Codable, Hashable, Sendable {
         self.selectedBucketRaw = selectedBucketRaw
         self.paceCursorEnabled = paceCursorEnabled
         self.isEmailMasked = isEmailMasked
+        self.gatewayId = gatewayId
         self.syncedAt = syncedAt
     }
 
@@ -280,7 +357,7 @@ nonisolated public struct QuotaWidgetSnapshot: Codable, Hashable, Sendable {
         case providerTitle, isClaude, accountLabel, subscriptionTier, isFreeTier, isDemo
         case shortWindow, weeklyWindow
         case geminiShort, geminiWeekly, claudeShort, claudeWeekly
-        case selectedBucketRaw, paceCursorEnabled, isEmailMasked
+        case selectedBucketRaw, paceCursorEnabled, isEmailMasked, gatewayId
         case syncedAt
     }
 
@@ -301,6 +378,7 @@ nonisolated public struct QuotaWidgetSnapshot: Codable, Hashable, Sendable {
         let selectedBucketRaw = try c.decodeIfPresent(String.self, forKey: .selectedBucketRaw)
         let paceCursorEnabled = try c.decodeIfPresent(Bool.self, forKey: .paceCursorEnabled) ?? true
         let isEmailMasked = try c.decodeIfPresent(Bool.self, forKey: .isEmailMasked) ?? false
+        let gatewayId = try c.decodeIfPresent(String.self, forKey: .gatewayId)
         let syncedAt = try c.decode(Date.self, forKey: .syncedAt)
 
         self.init(
@@ -319,6 +397,7 @@ nonisolated public struct QuotaWidgetSnapshot: Codable, Hashable, Sendable {
             selectedBucketRaw: selectedBucketRaw,
             paceCursorEnabled: paceCursorEnabled,
             isEmailMasked: isEmailMasked,
+            gatewayId: gatewayId,
             syncedAt: syncedAt
         )
     }
@@ -345,6 +424,7 @@ nonisolated public struct QuotaWidgetSnapshot: Codable, Hashable, Sendable {
             selectedBucketRaw: nextBucket,
             paceCursorEnabled: config.paceCursorEnabled,
             isEmailMasked: config.isEmailMasked,
+            gatewayId: gatewayId ?? config.activeGatewayId,
             syncedAt: syncedAt
         )
     }
@@ -623,6 +703,7 @@ nonisolated public struct AgentConversationsWidgetSnapshot: Codable, Hashable, S
     public let pendingActionCount: Int
     public let totalCount: Int
     public let isDemo: Bool
+    public let gatewayId: String?
     public let syncedAt: Date
 
     public init(
@@ -631,6 +712,7 @@ nonisolated public struct AgentConversationsWidgetSnapshot: Codable, Hashable, S
         pendingActionCount: Int,
         totalCount: Int,
         isDemo: Bool,
+        gatewayId: String? = nil,
         syncedAt: Date
     ) {
         self.items = items
@@ -638,7 +720,23 @@ nonisolated public struct AgentConversationsWidgetSnapshot: Codable, Hashable, S
         self.pendingActionCount = pendingActionCount
         self.totalCount = totalCount
         self.isDemo = isDemo
+        self.gatewayId = gatewayId
         self.syncedAt = syncedAt
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case items, runningCount, pendingActionCount, totalCount, isDemo, gatewayId, syncedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        items = try c.decode([AgentWidgetConversationItem].self, forKey: .items)
+        runningCount = try c.decode(Int.self, forKey: .runningCount)
+        pendingActionCount = try c.decode(Int.self, forKey: .pendingActionCount)
+        totalCount = try c.decode(Int.self, forKey: .totalCount)
+        isDemo = try c.decodeIfPresent(Bool.self, forKey: .isDemo) ?? false
+        gatewayId = try c.decodeIfPresent(String.self, forKey: .gatewayId)
+        syncedAt = try c.decode(Date.self, forKey: .syncedAt)
     }
 
     public var topItem: AgentWidgetConversationItem? {
@@ -651,6 +749,7 @@ nonisolated public struct AgentConversationsWidgetSnapshot: Codable, Hashable, S
             && pendingActionCount == other.pendingActionCount
             && totalCount == other.totalCount
             && isDemo == other.isDemo
+            && gatewayId == other.gatewayId
     }
 
     /// Compares visible conversation structure & status while ignoring per-step `stepCount` / `lastModified` ticks,
@@ -659,6 +758,7 @@ nonisolated public struct AgentConversationsWidgetSnapshot: Codable, Hashable, S
         guard runningCount == other.runningCount,
               pendingActionCount == other.pendingActionCount,
               isDemo == other.isDemo,
+              gatewayId == other.gatewayId,
               items.count == other.items.count else {
             return false
         }
@@ -762,6 +862,7 @@ nonisolated public struct QuotaWidgetEndpointConfig: Codable, Sendable {
     public let isEmailMasked: Bool
     public let isDemoMode: Bool
     public let isPaired: Bool
+    public let activeGatewayId: String?
     public let updatedAt: Date
 
     public init(
@@ -779,6 +880,7 @@ nonisolated public struct QuotaWidgetEndpointConfig: Codable, Sendable {
         isEmailMasked: Bool = false,
         isDemoMode: Bool,
         isPaired: Bool,
+        activeGatewayId: String? = nil,
         updatedAt: Date = Date()
     ) {
         self.candidateBaseURLs = candidateBaseURLs
@@ -795,6 +897,7 @@ nonisolated public struct QuotaWidgetEndpointConfig: Codable, Sendable {
         self.isEmailMasked = isEmailMasked
         self.isDemoMode = isDemoMode
         self.isPaired = isPaired
+        self.activeGatewayId = activeGatewayId
         self.updatedAt = updatedAt
     }
 
@@ -803,7 +906,7 @@ nonisolated public struct QuotaWidgetEndpointConfig: Codable, Sendable {
         case cfAccessOrigin, cfAccessClientId, cfAccessClientSecret
         case preferClaude
         case selectedBucketRaw, paceCursorEnabled, isEmailMasked
-        case isDemoMode, isPaired, updatedAt
+        case isDemoMode, isPaired, activeGatewayId, updatedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -822,6 +925,7 @@ nonisolated public struct QuotaWidgetEndpointConfig: Codable, Sendable {
         isEmailMasked = try c.decodeIfPresent(Bool.self, forKey: .isEmailMasked) ?? false
         isDemoMode = try c.decodeIfPresent(Bool.self, forKey: .isDemoMode) ?? false
         isPaired = try c.decodeIfPresent(Bool.self, forKey: .isPaired) ?? false
+        activeGatewayId = try c.decodeIfPresent(String.self, forKey: .activeGatewayId)
         updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
     }
 
@@ -850,6 +954,7 @@ nonisolated public struct QuotaWidgetEndpointConfig: Codable, Sendable {
             isEmailMasked: isEmailMasked,
             isDemoMode: isDemoMode,
             isPaired: isPaired,
+            activeGatewayId: activeGatewayId,
             updatedAt: updatedAt
         )
     }
@@ -1502,6 +1607,10 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         containerURL?.appendingPathComponent(QuotaWidgetConstants.configFileName)
     }
 
+    private var gatewayHostsURL: URL? {
+        containerURL?.appendingPathComponent(QuotaWidgetConstants.gatewayHostsFileName)
+    }
+
     private var liveActivitySummaryVisibilityURL: URL? {
         containerURL?.appendingPathComponent(QuotaWidgetConstants.liveActivitySummaryVisibilityFileName)
     }
@@ -1589,6 +1698,29 @@ nonisolated public final class QuotaWidgetStore: Sendable {
 
     public func clearConversationsSnapshot() {
         guard let url = conversationsSnapshotURL else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    // MARK: Non-Secret Gateway Host List Persistence (for iOS 18+ ControlWidget host routing)
+
+    public func loadGatewayHosts() -> [WidgetGatewayHostSummary] {
+        guard let url = gatewayHostsURL,
+              let data = try? Data(contentsOf: url) else {
+            return []
+        }
+        return (try? JSONDecoder().decode([WidgetGatewayHostSummary].self, from: data)) ?? []
+    }
+
+    public func saveGatewayHosts(_ hosts: [WidgetGatewayHostSummary]) {
+        guard let url = gatewayHostsURL else { return }
+        guard let data = try? JSONEncoder().encode(hosts) else { return }
+        ensureParentDirectoryExcludedFromBackup(for: url)
+        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        Self.markExcludedFromBackup(url)
+    }
+
+    public func clearGatewayHosts() {
+        guard let url = gatewayHostsURL else { return }
         try? FileManager.default.removeItem(at: url)
     }
 
@@ -1698,6 +1830,7 @@ nonisolated public final class QuotaWidgetStore: Sendable {
 
         clearSnapshot()
         clearConversationsSnapshot()
+        clearGatewayHosts()
         if let url = configURL {
             try? FileManager.default.removeItem(at: url)
         }
@@ -1825,6 +1958,15 @@ nonisolated public final class QuotaWidgetStore: Sendable {
     public func reloadWidgetTimelines() {
         WidgetCenter.shared.reloadTimelines(ofKind: QuotaWidgetConstants.widgetKind)
         WidgetCenter.shared.reloadTimelines(ofKind: QuotaWidgetConstants.agentWidgetKind)
+        reloadControlCenterControls()
+    }
+
+    public func reloadControlCenterControls() {
+        #if os(iOS)
+        if #available(iOS 18.0, *) {
+            ControlCenter.shared.reloadAllControls()
+        }
+        #endif
     }
 
     private nonisolated struct ResetDateFormatters: @unchecked Sendable {
@@ -2323,7 +2465,7 @@ nonisolated public final class QuotaWidgetStore: Sendable {
                     guard let wire = try? JSONDecoder().decode(TrajectoriesWireResponse.self, from: data) else {
                         return nil
                     }
-                    return Self.buildConversationsSnapshot(from: wire, isDemo: false)
+                    return Self.buildConversationsSnapshot(from: wire, isDemo: false, gatewayId: config.activeGatewayId)
                 }
             }
 
@@ -2408,6 +2550,7 @@ nonisolated public final class QuotaWidgetStore: Sendable {
             selectedBucketRaw: config.selectedBucketRaw,
             paceCursorEnabled: config.paceCursorEnabled,
             isEmailMasked: config.isEmailMasked,
+            gatewayId: config.activeGatewayId,
             syncedAt: Date()
         )
     }
@@ -2431,7 +2574,8 @@ nonisolated public final class QuotaWidgetStore: Sendable {
 
     private static func buildConversationsSnapshot(
         from wire: TrajectoriesWireResponse,
-        isDemo: Bool
+        isDemo: Bool,
+        gatewayId: String? = nil
     ) -> AgentConversationsWidgetSnapshot {
         let summaries = wire.trajectorySummaries ?? [:]
         var mapped: [AgentWidgetConversationItem] = []
@@ -2522,12 +2666,13 @@ nonisolated public final class QuotaWidgetStore: Sendable {
             )
         }
 
-        return finalizeConversationsSnapshot(mapped, isDemo: isDemo)
+        return finalizeConversationsSnapshot(mapped, isDemo: isDemo, gatewayId: gatewayId)
     }
 
     public static func finalizeConversationsSnapshot(
         _ items: [AgentWidgetConversationItem],
         isDemo: Bool,
+        gatewayId: String? = nil,
         now: Date = Date()
     ) -> AgentConversationsWidgetSnapshot {
         let sorted = items.sorted { a, b in
@@ -2549,6 +2694,7 @@ nonisolated public final class QuotaWidgetStore: Sendable {
             pendingActionCount: pendingCount,
             totalCount: items.count,
             isDemo: isDemo,
+            gatewayId: gatewayId,
             syncedAt: now
         )
     }
@@ -2624,6 +2770,7 @@ nonisolated public final class QuotaWidgetStore: Sendable {
             selectedBucketRaw: preferredBucket.rawValue,
             paceCursorEnabled: paceCursorEnabled,
             isEmailMasked: isEmailMasked,
+            gatewayId: isDemo ? nil : (GatewayRuntimeState.shared.activeGatewayId ?? GatewayRuntimeState.shared.activeProfileId),
             syncedAt: Date()
         )
         let generation = quotaPublishGenerationLock.withLock { gen -> UInt64 in
@@ -2680,7 +2827,8 @@ nonisolated public final class QuotaWidgetStore: Sendable {
 
             guard self.conversationsPublishGenerationLock.withLock({ $0 }) == generation else { return }
             let now = Date()
-            let nextSnap = Self.finalizeConversationsSnapshot(mapped, isDemo: false, now: now)
+            let activeGw = GatewayRuntimeState.shared.activeGatewayId ?? GatewayRuntimeState.shared.activeProfileId
+            let nextSnap = Self.finalizeConversationsSnapshot(mapped, isDemo: false, gatewayId: activeGw, now: now)
             let prev = self.loadConversationsSnapshot()
             let structurallyUnchanged = prev.map { $0.isStructurallyEqual(to: nextSnap) } ?? false
 

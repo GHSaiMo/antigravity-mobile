@@ -19,6 +19,10 @@ private struct AgentActivityBundle18: WidgetBundle {
         AudioRecordingActivityWidget()
         QuotaStatusWidget()
         AgentStatusWidget()
+        PendingApprovalsControlWidget()
+        NewChatControlWidget()
+        ActiveSessionControlWidget()
+        QuotaOverviewControlWidget()
     }
 }
 

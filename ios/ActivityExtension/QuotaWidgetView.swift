@@ -175,31 +175,35 @@ private struct QuotaWidgetEntryView: View {
         }
     }
 
+    private var quotaDeepLink: URL {
+        QuotaWidgetConstants.quotaDeepLinkURL(gatewayId: entry.snapshot?.gatewayId)
+    }
+
     var body: some View {
         Group {
             switch family {
             case .accessoryInline:
                 QuotaInlineView(entry: entry)
-                    .widgetURL(QuotaWidgetConstants.deepLinkURL)
+                    .widgetURL(quotaDeepLink)
             case .accessoryCircular:
                 QuotaCircularView(entry: entry)
-                    .widgetURL(QuotaWidgetConstants.deepLinkURL)
+                    .widgetURL(quotaDeepLink)
             case .accessoryRectangular:
                 QuotaRectangularView(entry: entry)
-                    .widgetURL(QuotaWidgetConstants.deepLinkURL)
+                    .widgetURL(quotaDeepLink)
             case .systemSmall:
                 QuotaSmallHomeView(entry: entry)
-                    .widgetURL(QuotaWidgetConstants.deepLinkURL)
+                    .widgetURL(quotaDeepLink)
             case .systemMedium:
                 QuotaMediumHomeView(entry: entry)
-                    .widgetURL(QuotaWidgetConstants.deepLinkURL)
+                    .widgetURL(quotaDeepLink)
             case .systemLarge:
                 QuotaLargeHomeView(entry: entry)
             case .systemExtraLarge:
                 QuotaExtraLargeHomeView(entry: entry)
             default:
                 QuotaSmallHomeView(entry: entry)
-                    .widgetURL(QuotaWidgetConstants.deepLinkURL)
+                    .widgetURL(quotaDeepLink)
             }
         }
         .environment(\.layoutDirection, isWidgetRTLLocale() ? .rightToLeft : .leftToRight)
@@ -569,7 +573,7 @@ private struct QuotaLargeHomeView: View {
                 }
 
                 // Top Half: Replicated AccountQuotaSheet 2×2 Metric Grid (tapping opens Quota Sheet)
-                Link(destination: QuotaWidgetConstants.deepLinkURL) {
+                Link(destination: QuotaWidgetConstants.quotaDeepLinkURL(gatewayId: snap.gatewayId)) {
                     WidgetQuotaPanelGrid(
                         snapshot: snap,
                         providerPreference: entry.providerPreference,
@@ -599,12 +603,13 @@ private struct QuotaLargeHomeView: View {
                                     now: entry.date,
                                     showStepCount: false,
                                     verticalPadding: 7.5,
-                                    maxRowHeight: 50
+                                    maxRowHeight: 50,
+                                    gatewayId: entry.conversations?.gatewayId ?? snap.gatewayId
                                 )
                             }
                         }
                     } else {
-                        Link(destination: QuotaWidgetConstants.conversationsDeepLinkURL) {
+                        Link(destination: QuotaWidgetConstants.conversationsDeepLinkURL(gatewayId: entry.conversations?.gatewayId ?? snap.gatewayId)) {
                             HStack(spacing: 6) {
                                 Image(systemName: "bubble.left.and.text.bubble.right")
                                     .font(.system(size: 12, weight: .semibold))
@@ -652,7 +657,7 @@ private struct QuotaExtraLargeHomeView: View {
         if let snap = entry.snapshot {
             HStack(alignment: .top, spacing: 14) {
                 // Left Pane (~45%): Account Quota Panel Cards
-                Link(destination: QuotaWidgetConstants.deepLinkURL) {
+                Link(destination: QuotaWidgetConstants.quotaDeepLinkURL(gatewayId: snap.gatewayId)) {
                     VStack(alignment: .leading, spacing: 8.5) {
                         HStack(spacing: 6) {
                             Image(systemName: "bolt.fill")
@@ -715,7 +720,12 @@ private struct QuotaExtraLargeHomeView: View {
                     if let convs = entry.conversations, !convs.items.isEmpty {
                         VStack(spacing: 6) {
                             ForEach(Array(convs.items.prefix(5))) { item in
-                                WidgetConversationRow(item: item, now: entry.date, showStepCount: true)
+                                WidgetConversationRow(
+                                    item: item,
+                                    now: entry.date,
+                                    showStepCount: true,
+                                    gatewayId: convs.gatewayId ?? snap.gatewayId
+                                )
                             }
                         }
                     } else {
@@ -1454,6 +1464,7 @@ struct WidgetConversationRow: View {
     let showStepCount: Bool
     var verticalPadding: CGFloat = 6.5
     var maxRowHeight: CGFloat? = nil
+    var gatewayId: String? = nil
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.widgetRenderingMode) private var renderingMode
 
@@ -1486,7 +1497,7 @@ struct WidgetConversationRow: View {
     }
 
     var body: some View {
-        Link(destination: QuotaWidgetConstants.cascadeDeepLinkURL(id: item.id)) {
+        Link(destination: QuotaWidgetConstants.cascadeDeepLinkURL(id: item.id, gatewayId: gatewayId)) {
             HStack(alignment: .center, spacing: 8) {
                 Image(systemName: statusIconName)
                     .font(.system(size: item.isUnread && !item.isWorking && !item.needsAction ? 7 : 12.5, weight: .semibold))

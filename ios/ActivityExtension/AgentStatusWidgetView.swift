@@ -123,10 +123,11 @@ private struct AgentStatusWidgetEntryView: View {
     }
 
     private var smallDeepLinkURL: URL {
+        let gw = entry.snapshot?.gatewayId
         if let top = entry.snapshot?.topItem {
-            return QuotaWidgetConstants.cascadeDeepLinkURL(id: top.id)
+            return QuotaWidgetConstants.cascadeDeepLinkURL(id: top.id, gatewayId: gw)
         }
-        return QuotaWidgetConstants.conversationsDeepLinkURL
+        return QuotaWidgetConstants.conversationsDeepLinkURL(gatewayId: gw)
     }
 }
 
@@ -275,14 +276,14 @@ private struct AgentStatusMediumView: View {
                 if !snap.items.isEmpty {
                     VStack(spacing: 5) {
                         ForEach(Array(snap.items.prefix(3))) { item in
-                            CompactMediumConversationRow(item: item, now: entry.date)
+                            CompactMediumConversationRow(item: item, now: entry.date, gatewayId: snap.gatewayId)
                                 .frame(maxHeight: 34)
                         }
                     }
                     Spacer(minLength: 0)
                 } else {
                     Spacer()
-                    Link(destination: QuotaWidgetConstants.conversationsDeepLinkURL) {
+                    Link(destination: QuotaWidgetConstants.conversationsDeepLinkURL(gatewayId: snap.gatewayId)) {
                         HStack(spacing: 8) {
                             Image(systemName: "checkmark.circle")
                                 .font(.system(size: 16, weight: .semibold))
@@ -320,6 +321,7 @@ private struct AgentStatusMediumView: View {
 private struct CompactMediumConversationRow: View {
     let item: AgentWidgetConversationItem
     let now: Date
+    var gatewayId: String? = nil
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.widgetRenderingMode) private var renderingMode
 
@@ -352,7 +354,7 @@ private struct CompactMediumConversationRow: View {
     }
 
     var body: some View {
-        Link(destination: QuotaWidgetConstants.cascadeDeepLinkURL(id: item.id)) {
+        Link(destination: QuotaWidgetConstants.cascadeDeepLinkURL(id: item.id, gatewayId: gatewayId)) {
             HStack(spacing: 7) {
                 Image(systemName: statusIconName)
                     .font(.system(size: item.isUnread && !item.isWorking && !item.needsAction ? 6.5 : 11.5, weight: .semibold))
@@ -451,13 +453,14 @@ private struct AgentStatusLargeView: View {
                                 now: entry.date,
                                 showStepCount: true,
                                 verticalPadding: 5.5,
-                                maxRowHeight: 48
+                                maxRowHeight: 48,
+                                gatewayId: snap.gatewayId
                             )
                         }
                     }
                 } else {
                     Spacer()
-                    Link(destination: QuotaWidgetConstants.conversationsDeepLinkURL) {
+                    Link(destination: QuotaWidgetConstants.conversationsDeepLinkURL(gatewayId: snap.gatewayId)) {
                         HStack {
                             Spacer()
                             VStack(spacing: 8) {
