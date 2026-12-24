@@ -690,3 +690,126 @@ func TestAuditWave5_WatcherBtwKeepsSideQuestionActiveOnApprovalFailureAndResetsR
 		t.Fatalf("expected fetchRetryCount reset to 0 after /btw retry exhaustion, got %d", gotRetries)
 	}
 }
+
+func TestWatcherRetriesRunningApprovalOnQueueFullAndCarriedKeyInIdle(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	var (
+		mu     sync.Mutex
+		status = "CASCADE_RUN_STATUS_RUNNING"
+	)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		mu.Lock()
+		st := status
+		mu.Unlock()
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			_, _ = w.Write([]byte(`{"trajectorySummaries":{"c-qretry":{"summary":"QueueRetry","status":"` + st + `","stepCount":2}}}`))
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			_, _ = w.Write([]byte(`{"status":"` + st + `","trajectory":{"cascadeId":"c-qretry","steps":[
+				{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"items":[{"text":"run"}]}},
+				{"type":"CORTEX_STEP_TYPE_ASK_QUESTION","status":"CORTEX_STEP_STATUS_WAITING","askQuestion":{"questions":[{"id":"q1","question":"Continue?","options":[{"id":"o1","text":"Yes"}]}]},"requestedInteraction":{"askQuestion":{"questions":[{"id":"q1","question":"Continue?","options":[{"id":"o1","text":"Yes"}]}]}}}
+			]}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	port, _ := strconv.Atoi(u.Port())
+
+	t.Run("running_queue_full_retries_next_tick", func(t *testing.T) {
+		p := proxy.NewProxy(inspector.NewInspector(10 * time.Second))
+		p.SetTestUpstream(port, "tok")
+		defer p.Shutdown()
+
+		sender := &flakyApprovalSender{}
+		notif := NewNotifierWithSender(config.NotificationConfig{Enabled: true}, sender)
+		notif.SetDesktopPresenceDetector(NewDesktopPresenceDetectorWithProbe(func() DesktopPresenceSnapshot {
+			return DesktopPresenceSnapshot{Supported: false}
+		}))
+
+		curNow := time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC)
+		w := NewWatcher(p, notif)
+		w.nowFunc = func() time.Time { return curNow }
+
+		// 1. Baseline sync while RUNNING with pre-existing approval? No, start fresh post-baseline.
+		w.hasInitialSync = true
+		w.initialSyncAt = curNow.Add(-time.Minute)
+
+		// 2. Simulate full alert queue on RUNNING tick discovering ask_question.
+		fullCh := make(chan func(), 1)
+		fullCh <- func() {}
+		w.mu.Lock()
+		w.alertCh = fullCh
+		w.mu.Unlock()
+
+		proxy.ClearTrajectoryCache("c-qretry")
+		w.scanOnce()
+		if got := len(sender.snapshot()); got != 0 {
+			t.Fatalf("expected 0 pushes while alertCh is full, got %d", got)
+		}
+
+		// 3. Queue clears on the next tick -> approval must be retried immediately.
+		w.mu.Lock()
+		w.alertCh = nil
+		w.mu.Unlock()
+		curNow = curNow.Add(2 * time.Second)
+		proxy.ClearTrajectoryCache("c-qretry")
+		w.scanOnce()
+		if got := len(sender.snapshot()); got != 1 {
+			t.Fatalf("expected approval push retried after RUNNING queue-full drop, got %d pushes", got)
+		}
+	})
+
+	t.Run("idle_carried_pending_key_retries_when_retry_armed", func(t *testing.T) {
+		mu.Lock()
+		status = "CASCADE_RUN_STATUS_WAITING_FOR_USER"
+		mu.Unlock()
+
+		p := proxy.NewProxy(inspector.NewInspector(10 * time.Second))
+		p.SetTestUpstream(port, "tok")
+		defer p.Shutdown()
+
+		sender := &flakyApprovalSender{}
+		notif := NewNotifierWithSender(config.NotificationConfig{Enabled: true}, sender)
+		notif.SetDesktopPresenceDetector(NewDesktopPresenceDetectorWithProbe(func() DesktopPresenceSnapshot {
+			return DesktopPresenceSnapshot{Supported: false}
+		}))
+
+		curNow := time.Date(2026, 12, 24, 11, 0, 0, 0, time.UTC)
+		w := NewWatcher(p, notif)
+		w.nowFunc = func() time.Time { return curNow }
+		w.hasInitialSync = true
+		w.initialSyncAt = curNow.Add(-time.Minute)
+
+		// Fetch once to derive the exact approvalKey, then simulate the post-transition state
+		// where async RUNNING NotifyAction failed after the session moved to WAITING_FOR_USER:
+		// pendingApprovalKey is already populated AND pendingApprovalRetry=true after cooldown.
+		proxy.ClearTrajectoryCache("c-qretry")
+		det, err := p.FetchTrajectoryDetails("c-qretry", 0)
+		if err != nil || det == nil {
+			t.Fatalf("FetchTrajectoryDetails: %v", err)
+		}
+		appKey := approvalKeyForDetails(det)
+		if appKey == "" {
+			t.Fatal("expected non-empty approvalKey")
+		}
+		w.knownSessions["c-qretry"] = &sessionTrackingState{
+			lastStatus:           "CASCADE_RUN_STATUS_WAITING_FOR_USER",
+			lastSteps:            2,
+			pendingApprovalKey:   appKey,
+			pendingApprovalSince: curNow.Add(-time.Minute),
+			pendingApprovalRetry: true,
+			actionRetryAfter:     curNow.Add(-time.Second),
+			lastUpdated:          curNow.Add(-time.Minute),
+		}
+
+		proxy.ClearTrajectoryCache("c-qretry")
+		w.scanOnce()
+		if got := len(sender.snapshot()); got != 1 {
+			t.Fatalf("expected carried pendingApprovalKey with pendingApprovalRetry=true to retry in WAITING_FOR_USER, got %d pushes", got)
+		}
+	})
+}
