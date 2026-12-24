@@ -1280,6 +1280,7 @@
   "proxy.trajectory_l10n.git_permission_allow_s_on_branch_s": "הרשאת Git: לאפשר %s בענף %s?",
   "proxy.trajectory_l10n.github_permission_allow_p1": "הרשאת GitHub: לאפשר {p1}?",
   "proxy.trajectory_l10n.github_permission_allow_s_on_s": "הרשאת GitHub: לאפשר %s ב-%s?",
+  "proxy.trajectory_l10n.hub_window_required_hint": "הדפדפן המובנה של Antigravity מחייב ששיחה זו תהיה פתוחה בחלון Hub במחשב. עברו לשיחה זו (או פתחו אותה בחלון Hub נוסף) במחשב ונסו שוב, או השתמשו בכלי דפדפן עצמאי.",
   "proxy.trajectory_l10n.mcp_additional_input": "קלט נוסף עבור MCP",
   "proxy.trajectory_l10n.mcp_additional_input_p1": "קלט נוסף עבור MCP ({p1})",
   "proxy.trajectory_l10n.mcp_tool_call_approval": "אישור קריאה לכלי MCP",

@@ -20,6 +20,9 @@ func TestClassifyUpstreamErrorHeader(t *testing.T) {
 		{"payload too large", http.StatusRequestEntityTooLarge, `request body too large`, ErrCodePayloadTooLarge},
 		{"auth expired 401", http.StatusUnauthorized, `{"code":"unauthenticated","message":"invalid_grant"}`, ErrCodeUpstreamAuthExpired},
 		{"not found 404", http.StatusNotFound, `{"error":"cascade trajectory has been deleted"}`, ErrCodeUpstreamNotFound},
+		{"hub window required beats failed_precondition", http.StatusBadRequest, `{"code":"failed_precondition","message":"conversation is not open in any Hub window; please open this conversation in a Hub window and try again"}`, ErrCodeUpstreamHubWindowRequired},
+		{"hub window wrong window variant", http.StatusBadRequest, `{"code":"invalid_argument","message":"Conversation is not open in this Hub window"}`, ErrCodeUpstreamHubWindowRequired},
+		{"preserve hub window error code", http.StatusBadRequest, `{"code":"upstream_hub_window_required","message":"hub required"}`, ErrCodeUpstreamHubWindowRequired},
 		{"failed precondition 400", http.StatusBadRequest, `{"code":"failed_precondition","message":"model mismatch"}`, ErrCodeUpstreamFailedPrecond},
 		{"generic upstream 400", http.StatusBadRequest, `{"code":"invalid_argument","message":"bad field"}`, ErrCodeUpstreamInvalidArg},
 		{"plain text 400", http.StatusBadRequest, `bad request`, ErrCodeUpstreamInvalidArg},
@@ -63,6 +66,9 @@ func TestClassifyErrorKindExpanded(t *testing.T) {
 		want string
 	}{
 		{"", "none"},
+		{"Encountered error in step execution: conversation is not open in any Hub window; please open this conversation in a Hub window and try again", ErrKindHubWindowRequired},
+		{"HTTP 400 failed_precondition: conversation is not open in any Hub window", ErrKindHubWindowRequired},
+		{"WRONG_WINDOW: Conversation is not open in this Hub window", ErrKindHubWindowRequired},
 		{"API error: HTTP 400 prompt is too long (maximum context length)", "context_overflow"},
 		{"API error: 429 Resource has been exhausted", "rate_limited"},
 		{"API error: HTTP 401 unauthenticated invalid_grant", "auth_expired"},

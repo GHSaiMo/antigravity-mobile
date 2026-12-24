@@ -308,3 +308,139 @@ func TestHandleCascadeMessages_LocalizesToolsAndPendingInteractionPerRequest(t *
 		t.Errorf("zh pendingInteraction = %+v", zhResp.PendingInteraction)
 	}
 }
+
+func TestLocalizeTrajectoryMessagesForLang_HubWindowRequiredAll20Locales(t *testing.T) {
+	const rawErr = "Encountered error in step execution: conversation is not open in any Hub window; please open this conversation in a Hub window and try again"
+	const rawToolErr = "conversation is not open in any Hub window; please open this conversation in a Hub window and try again"
+
+	orig := []CascadeMessageItem{
+		{
+			ID:        "err-1",
+			Type:      "error",
+			Role:      "error",
+			Text:      rawErr,
+			Content:   rawErr,
+			ErrorKind: ErrKindHubWindowRequired,
+		},
+		{
+			ID:        "tools-1",
+			Type:      "tools",
+			Role:      "tools",
+			Text:      "已思考并执行 1 项操作",
+			Content:   "已思考并执行 1 项操作",
+			ToolCount: 1,
+			ToolDetails: []ToolDetailItem{
+				{
+					Name:      "webview_browser",
+					Status:    "error",
+					ErrorText: rawToolErr,
+				},
+			},
+		},
+	}
+
+	cjkAllowed := map[string]bool{
+		i18n.LangZh:     true,
+		i18n.LangZhHant: true,
+		i18n.LangJa:     true,
+	}
+
+	for _, lang := range i18n.AllLocales() {
+		wantHint := i18n.CatFor(lang, "proxy.trajectory_l10n.hub_window_required_hint")
+		if wantHint == "" || wantHint == "proxy.trajectory_l10n.hub_window_required_hint" {
+			t.Fatalf("(%s) missing catalog hint", lang)
+		}
+
+		got := localizeTrajectoryMessagesForLang(orig, lang)
+		if !strings.HasPrefix(got[0].Text, wantHint+"\n\n") || !strings.Contains(got[0].Text, rawErr) {
+			t.Errorf("(%s) error bubble text = %q, want prefix %q + raw error", lang, got[0].Text, wantHint)
+		}
+		if got[0].Content != got[0].Text {
+			t.Errorf("(%s) error bubble content mismatch: %q != %q", lang, got[0].Content, got[0].Text)
+		}
+
+		gotToolErr := got[1].ToolDetails[0].ErrorText
+		if !strings.HasPrefix(gotToolErr, wantHint+"\n\n") || !strings.Contains(gotToolErr, rawToolErr) {
+			t.Errorf("(%s) tool error text = %q, want prefix %q + raw error", lang, gotToolErr, wantHint)
+		}
+
+		gotTopErr := localizeErrorMessageForLang(rawErr, lang)
+		if gotTopErr != got[0].Text {
+			t.Errorf("(%s) localizeErrorMessageForLang = %q, want %q", lang, gotTopErr, got[0].Text)
+		}
+
+		if !cjkAllowed[lang] {
+			if containsHan([]byte(wantHint)) {
+				t.Errorf("(%s) hint leaked Han characters: %q", lang, wantHint)
+			}
+		}
+
+		// Idempotency: re-running localization must not duplicate the hint.
+		again := localizeTrajectoryMessagesForLang(got, lang)
+		if again[0].Text != got[0].Text || again[1].ToolDetails[0].ErrorText != gotToolErr {
+			t.Errorf("(%s) localization was not idempotent: err=%q tool=%q", lang, again[0].Text, again[1].ToolDetails[0].ErrorText)
+		}
+	}
+
+	// Copy-on-write safety: original shared slices must never be mutated.
+	if orig[0].Text != rawErr || orig[0].Content != rawErr {
+		t.Fatalf("orig error item mutated in place: %+v", orig[0])
+	}
+	if orig[1].ToolDetails[0].ErrorText != rawToolErr {
+		t.Fatalf("orig ToolDetails mutated in place: %+v", orig[1].ToolDetails[0])
+	}
+
+	// ParseTrajectoryDetails integration: both tool-step and error-message step get classified/localized end-to-end.
+	var rawResp upstreamTrajectoryResp
+	const rawJSON = `{
+		"status": "CASCADE_RUN_STATUS_ERROR",
+		"trajectory": {
+			"steps": [
+				{
+					"type": "CORTEX_STEP_TYPE_GENERIC_TOOL",
+					"status": "CORTEX_STEP_STATUS_ERROR",
+					"generic": {
+						"toolName": "webview_browser",
+						"args": {"action": "open", "url": "https://example.com"}
+					},
+					"error": {
+						"shortError": "conversation is not open in any Hub window; please open this conversation in a Hub window and try again"
+					}
+				},
+				{
+					"type": "CORTEX_STEP_TYPE_ERROR_MESSAGE",
+					"status": "CORTEX_STEP_STATUS_ERROR",
+					"errorMessage": {
+						"shouldShowUser": true,
+						"error": {
+							"shortError": "Encountered error in step execution: conversation is not open in any Hub window; please open this conversation in a Hub window and try again"
+						}
+					}
+				}
+			]
+		}
+	}`
+	if err := json.Unmarshal([]byte(rawJSON), &rawResp); err != nil {
+		t.Fatalf("json.Unmarshal rawResp: %v", err)
+	}
+	p := &Proxy{}
+	details := p.ParseTrajectoryDetails(&rawResp)
+	if len(details.AllMessages) < 2 {
+		t.Fatalf("expected tools + error messages from ParseTrajectoryDetails, got %+v", details.AllMessages)
+	}
+	errMsg := details.AllMessages[len(details.AllMessages)-1]
+	if errMsg.Type != "error" || errMsg.ErrorKind != ErrKindHubWindowRequired {
+		t.Fatalf("expected hub_window_required errorKind from ParseTrajectoryDetails, got %+v", errMsg)
+	}
+	zhLoc := localizeTrajectoryMessagesForLang(details.AllMessages, i18n.LangZh)
+	zhHint := i18n.CatFor(i18n.LangZh, "proxy.trajectory_l10n.hub_window_required_hint")
+	if !strings.HasPrefix(zhLoc[len(zhLoc)-1].Text, zhHint+"\n\n") {
+		t.Fatalf("expected zh localized error bubble hint, got %q", zhLoc[len(zhLoc)-1].Text)
+	}
+	if len(zhLoc[0].ToolDetails) == 0 || !strings.HasPrefix(zhLoc[0].ToolDetails[0].ErrorText, zhHint+"\n\n") {
+		t.Fatalf("expected zh localized tool detail ErrorText hint, got %+v", zhLoc[0].ToolDetails)
+	}
+	if !strings.HasPrefix(localizeErrorMessageForLang(details.ErrorMessage, i18n.LangZh), zhHint+"\n\n") {
+		t.Fatalf("expected zh localized top-level ErrorMessage hint, got %q", localizeErrorMessageForLang(details.ErrorMessage, i18n.LangZh))
+	}
+}

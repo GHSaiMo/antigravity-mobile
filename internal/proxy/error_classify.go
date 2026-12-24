@@ -10,8 +10,9 @@ import (
 
 const (
 	// Structured X-Mgy-Error header values for client-side friendly error diagnostics.
-	ErrCodeUpstreamInvalidArg      = "upstream_invalid_argument"
-	ErrCodeUpstreamFailedPrecond   = "upstream_failed_precondition"
+	ErrCodeUpstreamInvalidArg        = "upstream_invalid_argument"
+	ErrCodeUpstreamFailedPrecond     = "upstream_failed_precondition"
+	ErrCodeUpstreamHubWindowRequired = "upstream_hub_window_required"
 	ErrCodeUpstreamContextOverflow = "upstream_context_overflow"
 	ErrCodeUpstreamFiveHourLimit   = "upstream_five_hour_limit"
 	ErrCodeUpstreamRateLimited     = "upstream_rate_limited"
@@ -72,6 +73,7 @@ func classifyUpstreamErrorHeader(statusCode int, body []byte) string {
 	// Preserve already-known gateway / relay error codes if echoed verbatim.
 	switch codeField {
 	case ErrCodeUpstreamUnavailable,
+		ErrCodeUpstreamHubWindowRequired,
 		ErrCodeInvalidAttachments,
 		ErrCodeInvalidImage,
 		ErrCodeInvalidSlashCommand,
@@ -84,6 +86,10 @@ func classifyUpstreamErrorHeader(statusCode int, body []byte) string {
 		ErrCodeDraftStale,
 		ErrCodeDraftInFlight:
 		return codeField
+	}
+
+	if isHubWindowRequiredError(lower) {
+		return ErrCodeUpstreamHubWindowRequired
 	}
 
 	// Antigravity 2.39.0: surface personal Gemini API key errors directly rather than

@@ -1280,6 +1280,7 @@
   "proxy.trajectory_l10n.git_permission_allow_s_on_branch_s": "Git 권한 요청: %s 브랜치에서 %s 실행을 허용할까요?",
   "proxy.trajectory_l10n.github_permission_allow_p1": "GitHub 권한 요청: {p1} 작업을 허용할까요?",
   "proxy.trajectory_l10n.github_permission_allow_s_on_s": "GitHub 권한 요청: %s에서 %s 실행을 허용할까요?",
+  "proxy.trajectory_l10n.hub_window_required_hint": "Antigravity 내장 브라우저를 사용하려면 데스크톱 Hub 창에서 이 대화가 열려 있어야 합니다. 컴퓨터의 Antigravity에서 이 대화로 전환하거나 새 Hub 창에서 연 뒤 다시 시도하거나, 독립 실행형 브라우저 도구를 사용하세요.",
   "proxy.trajectory_l10n.mcp_additional_input": "MCP 추가 정보 입력",
   "proxy.trajectory_l10n.mcp_additional_input_p1": "MCP 추가 정보 ({p1})",
   "proxy.trajectory_l10n.mcp_tool_call_approval": "MCP 도구 호출 승인",

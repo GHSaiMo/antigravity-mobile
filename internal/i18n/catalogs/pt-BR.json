@@ -1280,6 +1280,7 @@
   "proxy.trajectory_l10n.git_permission_allow_s_on_branch_s": "Permissão Git: permitir %s na branch %s?",
   "proxy.trajectory_l10n.github_permission_allow_p1": "Permissão GitHub: permitir {p1}?",
   "proxy.trajectory_l10n.github_permission_allow_s_on_s": "Permissão GitHub: permitir %s em %s?",
+  "proxy.trajectory_l10n.hub_window_required_hint": "O navegador integrado do Antigravity exige que esta conversa esteja aberta em uma janela do Hub no computador. Alterne para esta conversa (ou abra-a em outra janela do Hub) no computador e tente novamente, ou use uma ferramenta de navegador independente.",
   "proxy.trajectory_l10n.mcp_additional_input": "Entrada adicional do MCP",
   "proxy.trajectory_l10n.mcp_additional_input_p1": "Entrada adicional do MCP ({p1})",
   "proxy.trajectory_l10n.mcp_tool_call_approval": "Confirmação de chamada de ferramenta MCP",

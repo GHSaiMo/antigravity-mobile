@@ -1280,6 +1280,7 @@
   "proxy.trajectory_l10n.git_permission_allow_s_on_branch_s": "Git 权限申请：允许向分支 %s 执行 %s？",
   "proxy.trajectory_l10n.github_permission_allow_p1": "GitHub 权限申请：允许 {p1} 操作？",
   "proxy.trajectory_l10n.github_permission_allow_s_on_s": "GitHub 权限申请：针对 %s 执行 %s？",
+  "proxy.trajectory_l10n.hub_window_required_hint": "Antigravity 内置浏览器要求电脑端 Hub 窗口打开当前会话。请在电脑端 Antigravity 切换至此会话（或新开一个 Hub 窗口打开本会话）后重试，或改用不依赖内置浏览器的外部工具。",
   "proxy.trajectory_l10n.mcp_additional_input": "MCP 补充信息输入",
   "proxy.trajectory_l10n.mcp_additional_input_p1": "MCP 补充信息 ({p1})",
   "proxy.trajectory_l10n.mcp_tool_call_approval": "MCP 工具调用确认",

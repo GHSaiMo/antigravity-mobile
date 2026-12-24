@@ -240,16 +240,14 @@ func localizeVoiceWorkMilestoneForLang(resolved, text string) string {
 
 // localizeTrajectoryMessagesForLang returns a copy-on-write slice of messages with synthetic
 // gateway-generated Chinese fallback strings ("💭 已深度思考", "已思考并执行 %d 项操作",
-// "动态工作流任务") localized for lang. It never mutates the input backing array (which may be
-// shared across requests via TrajectoryCache).
+// "动态工作流任务") localized for lang, and enriches known upstream-English actionable errors
+// (such as Antigravity's built-in browser Hub-window requirement) for all 20 locales including zh.
+// It never mutates the input backing array (which may be shared across requests via TrajectoryCache).
 func localizeTrajectoryMessagesForLang(msgs []CascadeMessageItem, lang string) []CascadeMessageItem {
 	if len(msgs) == 0 {
 		return msgs
 	}
 	resolved := i18n.ResolveLang(lang)
-	if resolved == i18n.LangZh {
-		return msgs
-	}
 
 	var out []CascadeMessageItem
 	ensureCopy := func() {
@@ -263,18 +261,38 @@ func localizeTrajectoryMessagesForLang(msgs []CascadeMessageItem, lang string) [
 		m := &msgs[i]
 		switch m.Type {
 		case "tools":
-			if !isSyntheticChineseToolsText(m.Text) && !isSyntheticChineseToolsText(m.Content) {
-				continue
+			if resolved != i18n.LangZh && (isSyntheticChineseToolsText(m.Text) || isSyntheticChineseToolsText(m.Content)) {
+				localized := formatToolsMessageTextForLang(resolved, m.ToolCount)
+				if m.Text != localized || m.Content != localized {
+					ensureCopy()
+					out[i].Text = localized
+					out[i].Content = localized
+				}
 			}
-			localized := formatToolsMessageTextForLang(resolved, m.ToolCount)
-			if m.Text == localized && m.Content == localized {
-				continue
+			if len(m.ToolDetails) > 0 {
+				var tdCopy []ToolDetailItem
+				for j := range m.ToolDetails {
+					errText := m.ToolDetails[j].ErrorText
+					if !isHubWindowRequiredError(errText) {
+						continue
+					}
+					enriched := enrichHubWindowRequiredErrorForLang(resolved, errText)
+					if enriched == errText {
+						continue
+					}
+					if tdCopy == nil {
+						tdCopy = make([]ToolDetailItem, len(m.ToolDetails))
+						copy(tdCopy, m.ToolDetails)
+					}
+					tdCopy[j].ErrorText = enriched
+				}
+				if tdCopy != nil {
+					ensureCopy()
+					out[i].ToolDetails = tdCopy
+				}
 			}
-			ensureCopy()
-			out[i].Text = localized
-			out[i].Content = localized
 		case "workflow":
-			if m.Text != "动态工作流任务" && m.Content != "动态工作流任务" {
+			if resolved == i18n.LangZh || (m.Text != "动态工作流任务" && m.Content != "动态工作流任务") {
 				continue
 			}
 			localized := formatWorkflowFallbackTextForLang(resolved)
@@ -289,14 +307,20 @@ func localizeTrajectoryMessagesForLang(msgs []CascadeMessageItem, lang string) [
 				out[i].Content = localized
 			}
 		case "error":
-			locText := localizeErrorRetryTextForLang(resolved, m.Text)
-			locContent := localizeErrorRetryTextForLang(resolved, m.Content)
+			locText := localizeErrorMessageForLang(m.Text, resolved)
+			locContent := locText
+			if m.Content != m.Text {
+				locContent = localizeErrorMessageForLang(m.Content, resolved)
+			}
 			if locText != m.Text || locContent != m.Content {
 				ensureCopy()
 				out[i].Text = locText
 				out[i].Content = locContent
 			}
 		case "user":
+			if resolved == i18n.LangZh {
+				continue
+			}
 			locText := localizeAttachmentUploadedFallbackForLang(resolved, m.Text)
 			locContent := localizeAttachmentUploadedFallbackForLang(resolved, m.Content)
 			if locText != m.Text || locContent != m.Content {
@@ -631,11 +655,24 @@ func formatRetriedCountForLang(resolved string, n int) string {
 	}
 }
 
+func enrichHubWindowRequiredErrorForLang(resolved, text string) string {
+	if !isHubWindowRequiredError(text) {
+		return text
+	}
+	hint := i18n.CatFor(resolved, "proxy.trajectory_l10n.hub_window_required_hint")
+	if hint == "" || hint == "proxy.trajectory_l10n.hub_window_required_hint" || strings.Contains(text, hint) {
+		return text
+	}
+	return hint + "\n\n" + strings.TrimSpace(text)
+}
+
 func localizeErrorMessageForLang(raw, lang string) string {
 	if raw == "" {
 		return raw
 	}
-	return localizeErrorRetryTextForLang(i18n.ResolveLang(lang), raw)
+	resolved := i18n.ResolveLang(lang)
+	out := localizeErrorRetryTextForLang(resolved, raw)
+	return enrichHubWindowRequiredErrorForLang(resolved, out)
 }
 
 func localizeErrorRetryTextForLang(resolved, text string) string {

@@ -1280,6 +1280,7 @@
   "proxy.trajectory_l10n.git_permission_allow_s_on_branch_s": "Git izni: %s dalında %s işlemine izin verilsin mi?",
   "proxy.trajectory_l10n.github_permission_allow_p1": "GitHub izni: {p1} işlemine izin verilsin mi?",
   "proxy.trajectory_l10n.github_permission_allow_s_on_s": "GitHub izni: %s üzerinde %s işlemine izin verilsin mi?",
+  "proxy.trajectory_l10n.hub_window_required_hint": "Antigravity yerleşik tarayıcısı, bu sohbetin masaüstündeki bir Hub penceresinde açık olmasını gerektirir. Bilgisayarınızda Antigravity içinde bu sohbete geçin (veya yeni bir Hub penceresinde açın) ve tekrar deneyin, ya da bağımsız bir tarayıcı aracı kullanın.",
   "proxy.trajectory_l10n.mcp_additional_input": "MCP ek bilgi girişi",
   "proxy.trajectory_l10n.mcp_additional_input_p1": "MCP ek bilgi ({p1})",
   "proxy.trajectory_l10n.mcp_tool_call_approval": "MCP araç çağrısı onayı",

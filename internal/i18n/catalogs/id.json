@@ -1280,6 +1280,7 @@
   "proxy.trajectory_l10n.git_permission_allow_s_on_branch_s": "Izin Git: izinkan %s pada cabang %s?",
   "proxy.trajectory_l10n.github_permission_allow_p1": "Izin GitHub: izinkan {p1}?",
   "proxy.trajectory_l10n.github_permission_allow_s_on_s": "Izin GitHub: izinkan %s pada %s?",
+  "proxy.trajectory_l10n.hub_window_required_hint": "Browser bawaan Antigravity mengharuskan percakapan ini terbuka di jendela Hub desktop. Beralihlah ke percakapan ini (atau buka di jendela Hub lain) di komputer Anda lalu coba lagi, atau gunakan alat browser mandiri.",
   "proxy.trajectory_l10n.mcp_additional_input": "Input tambahan MCP",
   "proxy.trajectory_l10n.mcp_additional_input_p1": "Info tambahan MCP ({p1})",
   "proxy.trajectory_l10n.mcp_tool_call_approval": "Konfirmasi pemanggilan alat MCP",

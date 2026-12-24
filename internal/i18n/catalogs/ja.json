@@ -1280,6 +1280,7 @@
   "proxy.trajectory_l10n.git_permission_allow_s_on_branch_s": "Git 権限申請: ブランチ %s で %s を許可しますか？",
   "proxy.trajectory_l10n.github_permission_allow_p1": "GitHub 権限申請: {p1} 操作を許可しますか？",
   "proxy.trajectory_l10n.github_permission_allow_s_on_s": "GitHub 権限申請: %s に対して %s を許可しますか？",
+  "proxy.trajectory_l10n.hub_window_required_hint": "Antigravity の内蔵ブラウザを使用するには、PC 側の Hub ウィンドウでこの会話を開いている必要があります。PC 上の Antigravity でこの会話に切り替える（または別の Hub ウィンドウで開く）か、独立したブラウザツールをご利用ください。",
   "proxy.trajectory_l10n.mcp_additional_input": "MCP 追加情報の入力",
   "proxy.trajectory_l10n.mcp_additional_input_p1": "MCP 追加情報 ({p1})",
   "proxy.trajectory_l10n.mcp_tool_call_approval": "MCP ツール呼び出しの確認",

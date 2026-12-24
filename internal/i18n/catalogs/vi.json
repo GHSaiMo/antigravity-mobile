@@ -1280,6 +1280,7 @@
   "proxy.trajectory_l10n.git_permission_allow_s_on_branch_s": "Quyền Git: cho phép %s trên nhánh %s?",
   "proxy.trajectory_l10n.github_permission_allow_p1": "Quyền GitHub: cho phép thao tác {p1}?",
   "proxy.trajectory_l10n.github_permission_allow_s_on_s": "Quyền GitHub: cho phép %s trên %s?",
+  "proxy.trajectory_l10n.hub_window_required_hint": "Trình duyệt tích hợp của Antigravity yêu cầu cuộc trò chuyện này phải đang mở trong một cửa sổ Hub trên máy tính. Hãy chuyển sang cuộc trò chuyện này (hoặc mở nó trong một cửa sổ Hub khác) trên máy tính rồi thử lại, hoặc dùng công cụ trình duyệt độc lập.",
   "proxy.trajectory_l10n.mcp_additional_input": "Nhập thông tin bổ sung MCP",
   "proxy.trajectory_l10n.mcp_additional_input_p1": "Thông tin bổ sung MCP ({p1})",
   "proxy.trajectory_l10n.mcp_tool_call_approval": "Xác nhận gọi công cụ MCP",

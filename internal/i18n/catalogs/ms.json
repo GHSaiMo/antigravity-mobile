@@ -1280,6 +1280,7 @@
   "proxy.trajectory_l10n.git_permission_allow_s_on_branch_s": "Kebenaran Git: benarkan %s pada cabang %s?",
   "proxy.trajectory_l10n.github_permission_allow_p1": "Kebenaran GitHub: benarkan {p1}?",
   "proxy.trajectory_l10n.github_permission_allow_s_on_s": "Kebenaran GitHub: benarkan %s pada %s?",
+  "proxy.trajectory_l10n.hub_window_required_hint": "Pelayar terbina dalam Antigravity memerlukan perbualan ini dibuka dalam tetingkap Hub desktop. Tukar kepada perbualan ini (atau bukanya dalam tetingkap Hub lain) pada komputer anda dan cuba lagi, atau gunakan alat pelayar kendiri.",
   "proxy.trajectory_l10n.mcp_additional_input": "Input tambahan MCP",
   "proxy.trajectory_l10n.mcp_additional_input_p1": "Maklumat tambahan MCP ({p1})",
   "proxy.trajectory_l10n.mcp_tool_call_approval": "Pengesahan panggilan alat MCP",

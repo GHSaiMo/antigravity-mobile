@@ -1280,6 +1280,7 @@
   "proxy.trajectory_l10n.git_permission_allow_s_on_branch_s": "Autorisation Git : autoriser %s sur la branche %s ?",
   "proxy.trajectory_l10n.github_permission_allow_p1": "Autorisation GitHub : autoriser {p1} ?",
   "proxy.trajectory_l10n.github_permission_allow_s_on_s": "Autorisation GitHub : autoriser %s sur %s ?",
+  "proxy.trajectory_l10n.hub_window_required_hint": "Le navigateur intégré d'Antigravity nécessite que cette conversation soit ouverte dans une fenêtre Hub sur l'ordinateur. Basculez vers cette conversation (ou ouvrez-la dans une autre fenêtre Hub) sur votre ordinateur puis réessayez, ou utilisez un outil de navigateur autonome.",
   "proxy.trajectory_l10n.mcp_additional_input": "Saisie supplémentaire MCP",
   "proxy.trajectory_l10n.mcp_additional_input_p1": "Informations supplémentaires MCP ({p1})",
   "proxy.trajectory_l10n.mcp_tool_call_approval": "Confirmation d'appel d'outil MCP",

@@ -1280,6 +1280,7 @@
   "proxy.trajectory_l10n.git_permission_allow_s_on_branch_s": "สิทธิ์ Git: อนุญาตให้ทำ %s บนบรานช์ %s หรือไม่?",
   "proxy.trajectory_l10n.github_permission_allow_p1": "สิทธิ์ GitHub: อนุญาตการดำเนินการ {p1} หรือไม่?",
   "proxy.trajectory_l10n.github_permission_allow_s_on_s": "สิทธิ์ GitHub: อนุญาตให้ทำ %s บน %s หรือไม่?",
+  "proxy.trajectory_l10n.hub_window_required_hint": "เบราว์เซอร์ในตัวของ Antigravity ต้องเปิดการสนทนานี้อยู่ในหน้าต่าง Hub บนคอมพิวเตอร์ กรุณาสลับไปยังการสนทนานี้ (หรือเปิดในหน้าต่าง Hub อีกบาน) บนคอมพิวเตอร์แล้วลองใหม่ หรือใช้เครื่องมือเบราว์เซอร์แบบแยกต่างหาก",
   "proxy.trajectory_l10n.mcp_additional_input": "กรอกข้อมูลเพิ่มเติมของ MCP",
   "proxy.trajectory_l10n.mcp_additional_input_p1": "ข้อมูลเพิ่มเติม MCP ({p1})",
   "proxy.trajectory_l10n.mcp_tool_call_approval": "ยืนยันการเรียกใช้เครื่องมือ MCP",

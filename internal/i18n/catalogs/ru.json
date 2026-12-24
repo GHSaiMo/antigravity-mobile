@@ -1280,6 +1280,7 @@
   "proxy.trajectory_l10n.git_permission_allow_s_on_branch_s": "Разрешение Git: разрешить %s в ветке %s?",
   "proxy.trajectory_l10n.github_permission_allow_p1": "Разрешение GitHub: разрешить {p1}?",
   "proxy.trajectory_l10n.github_permission_allow_s_on_s": "Разрешение GitHub: разрешить %s для %s?",
+  "proxy.trajectory_l10n.hub_window_required_hint": "Встроенный браузер Antigravity требует, чтобы этот диалог был открыт в окне Hub на компьютере. Переключитесь на этот диалог (или откройте его в отдельном окне Hub) на компьютере и повторите попытку, либо используйте отдельный браузерный инструмент.",
   "proxy.trajectory_l10n.mcp_additional_input": "Дополнительный ввод MCP",
   "proxy.trajectory_l10n.mcp_additional_input_p1": "Дополнительные данные MCP ({p1})",
   "proxy.trajectory_l10n.mcp_tool_call_approval": "Подтверждение вызова инструмента MCP",

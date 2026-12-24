@@ -1280,6 +1280,7 @@
   "proxy.trajectory_l10n.git_permission_allow_s_on_branch_s": "Дозвіл Git: дозволити %s у гілці %s?",
   "proxy.trajectory_l10n.github_permission_allow_p1": "Дозвіл GitHub: дозволити {p1}?",
   "proxy.trajectory_l10n.github_permission_allow_s_on_s": "Дозвіл GitHub: дозволити %s для %s?",
+  "proxy.trajectory_l10n.hub_window_required_hint": "Вбудований браузер Antigravity вимагає, щоб ця розмова була відкрита у вікні Hub на комп'ютері. Перемкніться на цю розмову (або відкрийте її в окремому вікні Hub) на комп'ютері й повторіть спробу, або скористайтеся окремим інструментом браузера.",
   "proxy.trajectory_l10n.mcp_additional_input": "Додаткове введення MCP",
   "proxy.trajectory_l10n.mcp_additional_input_p1": "Додаткові дані MCP ({p1})",
   "proxy.trajectory_l10n.mcp_tool_call_approval": "Підтвердження виклику інструмента MCP",

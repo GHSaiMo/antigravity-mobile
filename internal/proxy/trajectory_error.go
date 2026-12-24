@@ -158,12 +158,29 @@ func normalizeErrKey(s string) string {
 	return s
 }
 
+// ErrKindHubWindowRequired is returned by ClassifyErrorKind when Antigravity's built-in
+// webview_browser tool fails because the conversation is not open in any desktop Hub window.
+const ErrKindHubWindowRequired = "hub_window_required"
+
+func isHubWindowRequiredError(errText string) bool {
+	if errText == "" {
+		return false
+	}
+	s := strings.ToLower(errText)
+	return strings.Contains(s, "conversation is not open in any hub window") ||
+		strings.Contains(s, "conversation is not open in this hub window")
+}
+
 // ClassifyErrorKind classifies an error message into standard diagnostic categories:
-// "api_key_error", "context_overflow", "rolling_limit_5h", "rate_limited",
-// "auth_expired", "invalid_request", "upstream_overloaded", "network_error", "none", or ""
+// "hub_window_required", "api_key_error", "context_overflow", "rolling_limit_5h",
+// "rate_limited", "auth_expired", "invalid_request", "upstream_overloaded",
+// "network_error", "none", or ""
 func ClassifyErrorKind(errText string) string {
 	if errText == "" {
 		return "none"
+	}
+	if isHubWindowRequiredError(errText) {
+		return ErrKindHubWindowRequired
 	}
 	s := strings.ToLower(errText)
 	if strings.Contains(s, "api_key_invalid") ||
