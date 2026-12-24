@@ -1,6 +1,7 @@
 package com.antigravity.mobile.ui.screen
 
 import com.antigravity.mobile.ui.util.loc
+import androidx.compose.ui.semantics.Role
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.snapshotFlow
@@ -501,6 +502,12 @@ internal fun ChatScreenUiHost.ChatScreenTopBar() {
                         else -> "打开会话概览".loc
                     }
                     Box {
+                        val openPermissionMenu: () -> Unit = {
+                            showToolsPermissionTip = false
+                            com.antigravity.mobile.data.service.DiscoveryTooltipManager.markChatToolsPermissionTipSeen(context)
+                            haptic.medium()
+                            showPermissionMenu = true
+                        }
                         Box(
                             modifier = Modifier
                                 .heightIn(min = 40.dp)
@@ -515,6 +522,8 @@ internal fun ChatScreenUiHost.ChatScreenTopBar() {
                                 }
                                 .clip(CircleShape)
                                 .combinedClickable(
+                                    role = Role.Button,
+                                    onLongClickLabel = "Agent 权限模式".loc,
                                     onClick = {
                                         showToolsPermissionTip = false
                                         haptic.light()
@@ -525,12 +534,7 @@ internal fun ChatScreenUiHost.ChatScreenTopBar() {
                                             showMcpSkillsSheet = true
                                         }
                                     },
-                                    onLongClick = {
-                                        showToolsPermissionTip = false
-                                        com.antigravity.mobile.data.service.DiscoveryTooltipManager.markChatToolsPermissionTipSeen(context)
-                                        haptic.medium()
-                                        showPermissionMenu = true
-                                    }
+                                    onLongClick = openPermissionMenu
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
