@@ -290,6 +290,7 @@ func (c *trackedStreamConn) Close() error {
 }
 
 type tunnelGroup struct {
+	tenant       *relayTenant
 	domain       string
 	shortID      string
 	ownerHash    string

@@ -58,6 +58,8 @@ func main() {
 	allowedSuffixes := flag.String("allowed-suffixes", envOrDefaultAllowEmpty("MGY_RELAY_ALLOWED_SUFFIXES", ".jiuge.space"), "Comma-separated allowed tunnel domain suffixes (empty allows any non-reserved domain)")
 	reservedHosts := flag.String("reserved-hosts", strings.TrimSpace(os.Getenv("MGY_RELAY_RESERVED_HOSTS")), "Comma-separated additional reserved hostnames forbidden as user tunnels")
 	extraSigningSecretsRaw := flag.String("extra-signing-secrets", strings.TrimSpace(os.Getenv("MGY_RELAY_EXTRA_SIGNING_SECRETS")), "Comma-separated additional HMAC signing secrets accepted for verify-only rotation/cutover")
+	tenantsFile := flag.String("tenants-file", strings.TrimSpace(os.Getenv("MGY_RELAY_TENANTS_FILE")), "Optional path to JSON file configuring isolated secondary relay tenants")
+	tenantsInline := flag.String("tenants", strings.TrimSpace(os.Getenv("MGY_RELAY_TENANTS")), "Optional inline JSON configuring isolated secondary relay tenants")
 	trustedProxyCIDRsRaw := flag.String("trusted-proxy-cidrs", strings.TrimSpace(os.Getenv("MGY_RELAY_TRUSTED_PROXY_CIDRS")), "Comma-separated proxy/CDN CIDRs trusted to set CF-Connecting-IP and CF-Ray")
 	maxTunnels := flag.Int("max-tunnels", envIntOrDefault("MGY_RELAY_MAX_TUNNELS", 10000), "Maximum concurrent gateway tunnels")
 	maxStreams := flag.Int("max-streams", envIntOrDefault("MGY_RELAY_MAX_STREAMS_PER_TUNNEL", 64), "Maximum concurrent streams per tunnel")
@@ -109,6 +111,15 @@ func main() {
 	}
 
 	extraSigningSecrets := splitCSV(*extraSigningSecretsRaw)
+	extraTenants, tenantTLSSpecs, err := loadRelayTenantSpecs(*tenantsFile, *tenantsInline)
+	if err != nil {
+		logger.Error("failed to load relay tenants", "err", err)
+		os.Exit(1)
+	}
+	if err := validatePushTenantNoOverlap(pushHosts, extraTenants); err != nil {
+		logger.Error("push/tenant configuration conflict", "err", err)
+		os.Exit(1)
+	}
 
 	relaySrv, err := relay.NewServer(relay.ServerConfig{
 		SigningSecret:                 secret,
@@ -117,6 +128,7 @@ func main() {
 		AllowedSuffixes:               splitCSV(*allowedSuffixes),
 		ReservedHosts:                 reservedHostList,
 		TrustedProxyCIDRs:             trustedProxyCIDRs,
+		Tenants:                       extraTenants,
 		MaxTunnels:                    *maxTunnels,
 		MaxStreamsPerTunnel:           *maxStreams,
 		MaxRequestBodyBytes:           toBytesOrDisable(float64(*maxReqBodyMB), 1<<20),
@@ -172,16 +184,27 @@ func main() {
 		rootHandler = newHostDispatchHandler(relaySrv, pushSrv, pushHosts)
 	}
 
-	tlsConfig, useTLS, err := buildServerTLSConfig(
-		strings.TrimSpace(*tlsCert),
-		strings.TrimSpace(*tlsKey),
-		strings.TrimSpace(*pushTLSCert),
-		strings.TrimSpace(*pushTLSKey),
-		pushHosts,
-	)
+	sniRoutes := make([]sniCertSpec, 0, len(tenantTLSSpecs)+1)
+	if strings.TrimSpace(*pushTLSCert) != "" || strings.TrimSpace(*pushTLSKey) != "" {
+		sniRoutes = append(sniRoutes, sniCertSpec{
+			Label:      "push",
+			CertPath:   strings.TrimSpace(*pushTLSCert),
+			KeyPath:    strings.TrimSpace(*pushTLSKey),
+			ExactHosts: pushHosts,
+		})
+	}
+	sniRoutes = append(sniRoutes, tenantTLSSpecs...)
+
+	certMgr, useTLS, err := newSNICertManager(strings.TrimSpace(*tlsCert), strings.TrimSpace(*tlsKey), sniRoutes)
 	if err != nil {
 		logger.Error("failed to load TLS certificates", "err", err)
 		os.Exit(1)
+	}
+	var tlsConfig *tls.Config
+	if certMgr != nil {
+		tlsConfig = certMgr.TLSConfig()
+	} else {
+		tlsConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	}
 
 	httpSrv := &http.Server{
@@ -197,6 +220,27 @@ func main() {
 	stopCh := make(chan os.Signal, 1)
 	signal.Notify(stopCh, os.Interrupt, syscall.SIGTERM)
 
+	reloadStopCh := make(chan struct{})
+	if useTLS && certMgr != nil {
+		hupCh := make(chan os.Signal, 1)
+		signal.Notify(hupCh, syscall.SIGHUP)
+		go func() {
+			defer signal.Stop(hupCh)
+			for {
+				select {
+				case <-reloadStopCh:
+					return
+				case <-hupCh:
+					if rerr := certMgr.Reload(); rerr != nil {
+						logger.Error("TLS certificate reload on SIGHUP failed; keeping previous certs", "err", rerr)
+					} else {
+						logger.Info("TLS certificates reloaded via SIGHUP", "sni_routes", len(sniRoutes))
+					}
+				}
+			}
+		}()
+	}
+
 	go func() {
 		var srvErr error
 		if useTLS {
@@ -206,6 +250,8 @@ func main() {
 				"control_hosts", *controlHosts,
 				"allowed_suffixes", *allowedSuffixes,
 				"extra_signing_secrets_count", len(extraSigningSecrets),
+				"extra_tenants_count", len(extraTenants),
+				"sni_cert_routes", len(sniRoutes),
 				"push_hosts", strings.Join(pushHosts, ","),
 				"push_apns_ready", pushSrv != nil && pushSrv.APNsConfigured(),
 				"push_fcm_ready", pushSrv != nil && pushSrv.FCMConfigured(),
@@ -249,6 +295,7 @@ func main() {
 	}()
 
 	<-stopCh
+	close(reloadStopCh)
 	logger.Info("mgy-relay shutting down...")
 	relaySrv.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
@@ -289,6 +336,8 @@ Server Flags:
   -control-hosts     Comma-separated control hostnames (env: MGY_RELAY_CONTROL_HOSTS)
   -allowed-suffixes  Comma-separated allowed tunnel domain suffixes (env: MGY_RELAY_ALLOWED_SUFFIXES)
   -reserved-hosts    Comma-separated additional reserved hostnames (env: MGY_RELAY_RESERVED_HOSTS)
+  -tenants-file      JSON file configuring isolated secondary relay tenants + SNI certs (env: MGY_RELAY_TENANTS_FILE)
+  -tenants           Inline JSON configuring isolated secondary relay tenants (env: MGY_RELAY_TENANTS)
   -max-tunnels        Maximum concurrent gateway tunnels (default 10000, env: MGY_RELAY_MAX_TUNNELS)
   -max-streams        Maximum concurrent streams per tunnel (default 64, env: MGY_RELAY_MAX_STREAMS_PER_TUNNEL)
   -max-req-body-mb    Maximum HTTP request body size in MiB (default 80, env: MGY_RELAY_MAX_REQ_BODY_MB)
@@ -314,6 +363,7 @@ func runTokenCmd(args []string, stdout, stderr io.Writer) error {
 
 	domain := fs.String("domain", "", "Public tunnel hostname routed to this gateway (e.g. dev.example.com)")
 	secret := fs.String("secret", strings.TrimSpace(os.Getenv("MGY_RELAY_SIGNING_SECRET")), "Relay HMAC signing secret (defaults to MGY_RELAY_SIGNING_SECRET)")
+	prefix := fs.String("prefix", relay.DefaultTokenPrefix, "Bearer token prefix (e.g. mgyr1, mdxr1)")
 	shortID := fs.String("short-id", "", "Optional 8-char hex short ID (auto-generated if empty)")
 	ownerHash := fs.String("owner-hash", "", "Optional 16..64-char hex owner hash (auto-generated if empty)")
 	region := fs.String("region", "self", "Optional region label (e.g. self, home, office)")
@@ -360,12 +410,12 @@ func runTokenCmd(args []string, stdout, stderr io.Writer) error {
 		Region:    strings.ToLower(strings.TrimSpace(*region)),
 		IssuedAt:  time.Now().Unix(),
 	}
-	tok, err := relay.SignToken(cleanSecret, claims)
+	tok, err := relay.SignTokenWithPrefix(*prefix, cleanSecret, claims)
 	if err != nil {
 		return err
 	}
-	// Self-verify so invalid --domain / --short-id / --owner-hash fail immediately.
-	if _, err := relay.VerifyToken(cleanSecret, tok, time.Now(), 0); err != nil {
+	// Self-verify so invalid --domain / --short-id / --owner-hash / --prefix fail immediately.
+	if _, err := relay.VerifyTokenWithPrefixAny(*prefix, cleanSecret, nil, tok, time.Now(), 0); err != nil {
 		return fmt.Errorf("invalid token parameters: %w", err)
 	}
 

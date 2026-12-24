@@ -27,7 +27,7 @@ import (
 
 const (
 	TunnelUpgradePath                = "/_mgy_tunnel"
-	RelayVersion                     = "1.2.3"
+	RelayVersion                     = "1.3.0"
 	HeaderPoolMaxConns               = "X-Mgy-Relay-Pool-Max"
 	defaultMaxConnsPerTunnel         = 4
 	relayWSReadBufferSize            = 16 << 10 // TLS records cap at 16 KiB; avoids 64 KiB idle per-conn bloat
@@ -56,6 +56,7 @@ type ServerConfig struct {
 	MaxConnsPerTunnel        int           // max parallel yamux connections per gateway domain (default 4)
 	TokenMaxAge              time.Duration // 0 = no expiry (tokens are long-lived until rotated)
 	TrustedProxyCIDRs        []*net.IPNet  // optional additional proxy/CDN CIDRs trusted to set CF-Connecting-IP
+	Tenants                  []TenantConfig // optional isolated secondary tenants sharing this relay process
 	Logger                   *slog.Logger
 
 	// Per-SID anti-abuse guards (0 = safe default; < 0 = disabled).
@@ -111,15 +112,18 @@ func mustParseRelayCIDRs(raws []string) []*net.IPNet {
 }
 
 type Server struct {
-	cfg               ServerConfig
-	logger            *slog.Logger
-	startedAt         time.Time
-	controlHosts      map[string]bool
-	reservedHosts     map[string]bool
-	suffixes          []string
-	trustedProxyCIDRs []*net.IPNet
-	upgrader          websocket.Upgrader
-	proxyBufPool      *relayBufferPool
+	cfg                 ServerConfig
+	logger              *slog.Logger
+	startedAt           time.Time
+	defaultTenant       *relayTenant
+	tenants             []*relayTenant
+	controlHostToTenant map[string]*relayTenant
+	controlHosts        map[string]bool
+	reservedHosts       map[string]bool
+	suffixes            []string
+	trustedProxyCIDRs   []*net.IPNet
+	upgrader            websocket.Upgrader
+	proxyBufPool        *relayBufferPool
 
 	mu            sync.RWMutex
 	tunnels       map[string]*tunnelGroup // domain -> active tunnel group (1..N yamux conns)
@@ -318,75 +322,9 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		logger = slog.Default()
 	}
 
-	ctrl := make(map[string]bool, len(cfg.ControlHosts))
-	for _, h := range cfg.ControlHosts {
-		h = normalizeHost(h)
-		if h != "" {
-			ctrl[h] = true
-		}
-	}
-
-	var suffixes []string
-	usesOfficialSpace := false
-	usesOfficialApp := false
-	for _, s := range cfg.AllowedSuffixes {
-		s = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(s)), ".")
-		if s == "" {
-			continue
-		}
-		if !strings.HasPrefix(s, ".") {
-			s = "." + s
-		}
-		if s == ".jiuge.space" || strings.HasSuffix(s, ".jiuge.space") {
-			usesOfficialSpace = true
-		}
-		if s == ".multigravity.app" || strings.HasSuffix(s, ".multigravity.app") {
-			usesOfficialApp = true
-		}
-		suffixes = append(suffixes, s)
-	}
-	for h := range ctrl {
-		if h == "jiuge.space" || strings.HasSuffix(h, ".jiuge.space") {
-			usesOfficialSpace = true
-		}
-		if h == "multigravity.app" || strings.HasSuffix(h, ".multigravity.app") {
-			usesOfficialApp = true
-		}
-	}
-
-	reserved := make(map[string]bool)
-	if usesOfficialSpace {
-		for _, official := range []string{
-			"jiuge.space",
-			"www.jiuge.space",
-			"mgy.jiuge.space",
-			"dispatcher.jiuge.space",
-			"push.jiuge.space",
-			"relay.jiuge.space",
-			"hal9000.jiuge.space",
-		} {
-			reserved[official] = true
-		}
-	}
-	if usesOfficialApp {
-		for _, official := range []string{
-			"multigravity.app",
-			"www.multigravity.app",
-			"dispatcher.multigravity.app",
-			"push.multigravity.app",
-			"relay.multigravity.app",
-		} {
-			reserved[official] = true
-		}
-	}
-	for h := range ctrl {
-		reserved[h] = true
-	}
-	for _, h := range cfg.ReservedHosts {
-		h = normalizeHost(h)
-		if h != "" {
-			reserved[h] = true
-		}
+	defaultTenant, tenants, ctrlToTenant, reserved, err := buildRelayTenants(cfg)
+	if err != nil {
+		return nil, err
 	}
 
 	sidSweepInterval := cfg.SIDStatsSweepInterval
@@ -395,13 +333,16 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	}
 
 	srv := &Server{
-		cfg:               cfg,
-		logger:            logger,
-		startedAt:         time.Now(),
-		controlHosts:      ctrl,
-		reservedHosts:     reserved,
-		suffixes:          suffixes,
-		trustedProxyCIDRs: append(append([]*net.IPNet(nil), defaultRelayCloudflareCIDRs...), cfg.TrustedProxyCIDRs...),
+		cfg:                 cfg,
+		logger:              logger,
+		startedAt:           time.Now(),
+		defaultTenant:       defaultTenant,
+		tenants:             tenants,
+		controlHostToTenant: ctrlToTenant,
+		controlHosts:        defaultTenant.controlHosts,
+		reservedHosts:       reserved,
+		suffixes:            defaultTenant.suffixes,
+		trustedProxyCIDRs:   append(append([]*net.IPNet(nil), defaultRelayCloudflareCIDRs...), cfg.TrustedProxyCIDRs...),
 		upgrader: websocket.Upgrader{
 			ReadBufferSize:  relayWSReadBufferSize,
 			WriteBufferSize: relayWSWriteBufferSize,
@@ -427,11 +368,81 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	return srv, nil
 }
 
-// ActiveTunnels returns the number of currently connected gateways.
+// ActiveTunnels returns the total number of currently connected gateways across all tenants.
 func (s *Server) ActiveTunnels() int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return len(s.tunnels)
+}
+
+// TenantActiveTunnels returns the number of currently connected gateways for a specific tenant ID.
+func (s *Server) TenantActiveTunnels(tenantID string) int {
+	t := s.tenantByID(tenantID)
+	if t == nil {
+		return 0
+	}
+	return s.activeTunnelsForTenant(t)
+}
+
+// TenantActiveConns returns the number of live yamux connections for a specific tenant ID.
+func (s *Server) TenantActiveConns(tenantID string) int {
+	t := s.tenantByID(tenantID)
+	if t == nil {
+		return 0
+	}
+	return s.activeConnsForTenant(t)
+}
+
+func (s *Server) tenantByID(id string) *relayTenant {
+	norm := strings.ToLower(strings.TrimSpace(id))
+	if norm == "" || norm == "default" {
+		return s.defaultTenant
+	}
+	for _, t := range s.tenants {
+		if t.id == norm {
+			return t
+		}
+	}
+	return nil
+}
+
+func (s *Server) tenantTunnelCountLocked(t *relayTenant) int {
+	n := 0
+	for _, g := range s.tunnels {
+		if g != nil && g.tenant == t {
+			n++
+		}
+	}
+	return n
+}
+
+func (s *Server) activeTunnelsForTenant(t *relayTenant) int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.tenantTunnelCountLocked(t)
+}
+
+func (s *Server) activeConnsForTenant(t *relayTenant) int {
+	s.mu.RLock()
+	groups := make([]*tunnelGroup, 0, len(s.tunnels))
+	for _, g := range s.tunnels {
+		if g != nil && g.tenant == t {
+			groups = append(groups, g)
+		}
+	}
+	s.mu.RUnlock()
+
+	total := 0
+	for _, g := range groups {
+		g.mu.RLock()
+		for _, c := range g.conns {
+			if !c.session.IsClosed() {
+				total++
+			}
+		}
+		g.mu.RUnlock()
+	}
+	return total
 }
 
 // ActiveConns returns the total number of live yamux connections across all gateways.
@@ -509,16 +520,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	host := normalizeHost(r.Host)
 
-	// 1. Gateway reverse-tunnel registration endpoint
-	if r.URL.Path == TunnelUpgradePath && (s.isControlHostOrIP(host) || len(s.controlHosts) == 0) {
-		s.handleTunnelConnect(w, r)
+	// 1. Gateway reverse-tunnel registration endpoint (strictly tenant-scoped by control host + upgrade path)
+	if tenant := s.controlTenantForUpgrade(host, r.URL.Path); tenant != nil {
+		s.handleTunnelConnect(w, r, tenant)
 		return
 	}
 
 	// 2. Relay server health check (only on control hosts, loopback, or raw IP — NEVER hijack user tunnel /healthz!)
-	if (r.URL.Path == "/healthz" || r.URL.Path == "/") && s.isControlHostOrIP(host) {
-		s.handleHealthz(w, r)
-		return
+	if r.URL.Path == "/healthz" || r.URL.Path == "/" {
+		if tenant := s.controlTenantForHealthz(host); tenant != nil {
+			s.handleHealthz(w, r, tenant)
+			return
+		}
 	}
 
 	// 3. Forward public traffic to the registered gateway session for this Host
@@ -526,29 +539,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) isControlHost(host string) bool {
-	return s.controlHosts[host]
+	_, ok := s.controlHostToTenant[host]
+	return ok
 }
 
 func (s *Server) isControlHostOrIP(host string) bool {
-	if s.controlHosts[host] || host == "" || host == "localhost" {
-		return true
-	}
-	return net.ParseIP(host) != nil
+	return s.controlTenantForHealthz(host) != nil
 }
 
 func (s *Server) isDomainAllowed(domain string) bool {
-	if domain == "" || s.reservedHosts[domain] {
-		return false
-	}
-	if len(s.suffixes) == 0 {
-		return true
-	}
-	for _, suf := range s.suffixes {
-		if strings.HasSuffix(domain, suf) && len(domain) > len(suf) {
-			return true
-		}
-	}
-	return false
+	return s.publicTenantForHost(domain) != nil
 }
 
 // normalizeRateLimitIP canonicalizes IPv4/IPv6 client addresses and groups IPv6 clients
@@ -644,11 +644,15 @@ func (s *Server) allowRegisterIP(ip string) bool {
 
 // LegacyCFTunnels returns the number of active tunnels registered on legacy orange-cloud fallback domains.
 func (s *Server) LegacyCFTunnels() int {
+	return s.legacyCFTunnelsForTenant(s.defaultTenant)
+}
+
+func (s *Server) legacyCFTunnelsForTenant(t *relayTenant) int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	n := 0
-	for domain := range s.tunnels {
-		if isLegacyCFTunnelDomain(domain) {
+	for domain, g := range s.tunnels {
+		if g != nil && g.tenant == t && isLegacyCFTunnelDomain(domain) {
 			n++
 		}
 	}
@@ -713,6 +717,10 @@ func (s *Server) sweepIdleIPStatsLocked(now time.Time) int {
 }
 
 func (s *Server) getOrCreateIPQuota(rawIP string) *ipQuotaState {
+	return s.getOrCreateIPQuotaForTenant(s.defaultTenant, rawIP)
+}
+
+func (s *Server) getOrCreateIPQuotaForTenant(tenant *relayTenant, rawIP string) *ipQuotaState {
 	if s.ipQuotaCfg.dailySoftBytes <= 0 && s.ipQuotaCfg.dailyHardBytes <= 0 {
 		return nil
 	}
@@ -720,10 +728,11 @@ func (s *Server) getOrCreateIPQuota(rawIP string) *ipQuotaState {
 	if ipKey == "" {
 		return nil
 	}
+	mapKey := quotaKeyForTenant(tenant, ipKey)
 	now := time.Now()
 	s.ipStatsMu.Lock()
 	defer s.ipStatsMu.Unlock()
-	if st, ok := s.ipStats[ipKey]; ok {
+	if st, ok := s.ipStats[mapKey]; ok {
 		st.lastActiveUnix.Store(now.Unix())
 		return st
 	}
@@ -745,8 +754,8 @@ func (s *Server) getOrCreateIPQuota(rawIP string) *ipQuotaState {
 			}
 		}
 	}
-	st := newIPQuotaState(ipKey, s.ipQuotaCfg, s.logger, now)
-	s.ipStats[ipKey] = st
+	st := newIPQuotaState(mapKey, s.ipQuotaCfg, s.logger, now)
+	s.ipStats[mapKey] = st
 	return st
 }
 
@@ -793,12 +802,16 @@ type relayQuotaSnapshot struct {
 }
 
 func (s *Server) quotaMetrics(now time.Time) relayQuotaSnapshot {
-	// Snapshot live tunnel quota pointers without holding s.mu while iterating stats maps.
+	return s.quotaMetricsForTenant(s.defaultTenant, now)
+}
+
+func (s *Server) quotaMetricsForTenant(tenant *relayTenant, now time.Time) relayQuotaSnapshot {
+	// Snapshot live tunnel quota pointers for this tenant without holding s.mu while iterating stats maps.
 	activeSIDs := make(map[*sidQuotaState]*ipQuotaState)
 	activeIPs := make(map[*ipQuotaState]struct{})
 	s.mu.RLock()
 	for _, g := range s.tunnels {
-		if g == nil || !g.hasLiveConn() {
+		if g == nil || g.tenant != tenant || !g.hasLiveConn() {
 			continue
 		}
 		ipq := g.ipQuota.Load()
@@ -818,22 +831,24 @@ func (s *Server) quotaMetrics(now time.Time) relayQuotaSnapshot {
 	s.sidStatsMu.Lock()
 	for key, st := range s.sidStats {
 		isThrottled, sum := st.isSoftThrottled(now)
-		if isThrottled {
-			snap.throttledTunnels++
-		}
-		if sum > maxBytes {
-			maxBytes = sum
-		}
-		if ipq, isLive := activeSIDs[st]; isLive {
-			if sum > activeMaxBytes {
-				activeMaxBytes = sum
+		if quotaKeyBelongsToTenant(key, tenant) {
+			if isThrottled {
+				snap.throttledTunnels++
 			}
-			ipThrottled := false
-			if ipq != nil {
-				ipThrottled, _ = ipq.isSoftThrottled(now)
+			if sum > maxBytes {
+				maxBytes = sum
 			}
-			if isThrottled || ipThrottled {
-				snap.activeThrottledTunnels++
+			if ipq, isLive := activeSIDs[st]; isLive {
+				if sum > activeMaxBytes {
+					activeMaxBytes = sum
+				}
+				ipThrottled := false
+				if ipq != nil {
+					ipThrottled, _ = ipq.isSoftThrottled(now)
+				}
+				if isThrottled || ipThrottled {
+					snap.activeThrottledTunnels++
+				}
 			}
 		}
 		if sum == 0 && now.Unix()-st.lastActiveUnix.Load() > int64(sidQuotaIdleEvictWindow.Seconds()) {
@@ -847,14 +862,16 @@ func (s *Server) quotaMetrics(now time.Time) relayQuotaSnapshot {
 	s.ipStatsMu.Lock()
 	for key, st := range s.ipStats {
 		isThrottled, sum := st.isSoftThrottled(now)
-		if isThrottled {
-			snap.throttledIPs++
-			if _, isLive := activeIPs[st]; isLive {
-				snap.activeThrottledIPs++
+		if quotaKeyBelongsToTenant(key, tenant) {
+			if isThrottled {
+				snap.throttledIPs++
+				if _, isLive := activeIPs[st]; isLive {
+					snap.activeThrottledIPs++
+				}
 			}
-		}
-		if sum > maxIPBytes {
-			maxIPBytes = sum
+			if sum > maxIPBytes {
+				maxIPBytes = sum
+			}
 		}
 		if sum == 0 && now.Unix()-st.lastActiveUnix.Load() > int64(sidQuotaIdleEvictWindow.Seconds()) {
 			delete(s.ipStats, key)
@@ -875,30 +892,33 @@ func (s *Server) quotaMetrics(now time.Time) relayQuotaSnapshot {
 	return snap
 }
 
-func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request, tenant *relayTenant) {
+	if tenant == nil {
+		tenant = s.defaultTenant
+	}
 	now := time.Now()
-	curGen := s.healthzGen.Load()
-	s.healthzMu.Lock()
-	if len(s.healthzBody) > 0 && s.healthzCachedGen == curGen && now.Sub(s.healthzCachedAt) < relayHealthzCacheWindow {
-		cached := s.healthzBody
-		s.healthzMu.Unlock()
+	curGen := tenant.healthzGen.Load()
+	tenant.healthzMu.Lock()
+	if len(tenant.healthzBody) > 0 && tenant.healthzCachedGen == curGen && now.Sub(tenant.healthzCachedAt) < relayHealthzCacheWindow {
+		cached := tenant.healthzBody
+		tenant.healthzMu.Unlock()
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(cached)
 		return
 	}
-	s.healthzMu.Unlock()
+	tenant.healthzMu.Unlock()
 
-	qm := s.quotaMetrics(now)
+	qm := s.quotaMetricsForTenant(tenant, now)
 	payload := map[string]any{
 		"status":                         "ok",
-		"service":                        "mgy-relay",
+		"service":                        tenant.serviceName,
 		"version":                        RelayVersion,
-		"active_tunnels":                 s.ActiveTunnels(),
-		"active_conns":                   s.ActiveConns(),
-		"active_streams":                 s.activeStreams.Load(),
-		"total_streams":                  s.totalStreams.Load(),
+		"active_tunnels":                 s.activeTunnelsForTenant(tenant),
+		"active_conns":                   s.activeConnsForTenant(tenant),
+		"active_streams":                 tenant.activeStreams.Load(),
+		"total_streams":                  tenant.totalStreams.Load(),
 		"uptime_sec":                     int64(time.Since(s.startedAt).Seconds()),
 		"throttled_tunnels":              qm.throttledTunnels,
 		"top_tunnel_bytes_24h_mb":        qm.topTunnelMB,
@@ -907,20 +927,25 @@ func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 		"throttled_ips":                  qm.throttledIPs,
 		"active_throttled_ips":           qm.activeThrottledIPs,
 		"top_ip_bytes_24h_mb":            qm.topIPMB,
-		"legacy_cf_tunnels":              s.LegacyCFTunnels(),
+	}
+	if tenant.isDefault {
+		payload["legacy_cf_tunnels"] = s.legacyCFTunnelsForTenant(tenant)
+	} else {
+		payload["tenant"] = tenant.id
+		payload["max_tunnels"] = tenant.maxTunnels
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		writeRelayJSON(w, http.StatusOK, payload)
 		return
 	}
-	s.healthzMu.Lock()
-	if s.healthzGen.Load() == curGen {
-		s.healthzBody = raw
-		s.healthzCachedAt = time.Now()
-		s.healthzCachedGen = curGen
+	tenant.healthzMu.Lock()
+	if tenant.healthzGen.Load() == curGen {
+		tenant.healthzBody = raw
+		tenant.healthzCachedAt = time.Now()
+		tenant.healthzCachedGen = curGen
 	}
-	s.healthzMu.Unlock()
+	tenant.healthzMu.Unlock()
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -928,15 +953,18 @@ func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write(raw)
 }
 
-func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
-	// Reject requests missing a syntactically valid `Bearer mgyr1.*` token BEFORE touching ipRates
+func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request, tenant *relayTenant) {
+	if tenant == nil {
+		tenant = s.defaultTenant
+	}
+	// Reject requests missing a syntactically valid `Bearer <prefix>.*` token BEFORE touching ipRates
 	// so unauthenticated scanner traffic cannot churn the registration rate-limit table.
 	token := extractBearerToken(r)
 	if token == "" {
 		writeRelayJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing_token"})
 		return
 	}
-	if !hasValidTokenFormat(token) {
+	if !hasValidTokenFormatWithPrefix(tenant.tokenPrefix, token) {
 		writeRelayJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
 		return
 	}
@@ -947,13 +975,13 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	claims, err := VerifyTokenAny(s.cfg.SigningSecret, s.cfg.ExtraSigningSecrets, token, time.Now(), s.cfg.TokenMaxAge)
+	claims, err := VerifyTokenWithPrefixAny(tenant.tokenPrefix, tenant.signingSecret, tenant.extraSigningSecrets, token, time.Now(), tenant.tokenMaxAge)
 	if err != nil {
 		writeRelayJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
 		return
 	}
 
-	if !s.isDomainAllowed(claims.Domain) {
+	if !s.isDomainAllowedForTenant(tenant, claims.Domain) {
 		writeRelayJSON(w, http.StatusForbidden, map[string]string{"error": "domain_not_allowed"})
 		return
 	}
@@ -961,15 +989,15 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
 	// Verify capacity and owner binding BEFORE upgrading to WebSocket
 	s.mu.RLock()
 	existing := s.tunnels[claims.Domain]
-	curCount := len(s.tunnels)
+	curCount := s.tenantTunnelCountLocked(tenant)
 	s.mu.RUnlock()
 
 	if existing != nil {
-		if subtle.ConstantTimeCompare([]byte(existing.ownerHash), []byte(claims.OwnerHash)) != 1 {
+		if existing.tenant != tenant || subtle.ConstantTimeCompare([]byte(existing.ownerHash), []byte(claims.OwnerHash)) != 1 {
 			writeRelayJSON(w, http.StatusForbidden, map[string]string{"error": "domain_owner_mismatch"})
 			return
 		}
-	} else if curCount >= s.cfg.MaxTunnels {
+	} else if curCount >= tenant.maxTunnels {
 		writeRelayJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "relay_capacity_full"})
 		return
 	}
@@ -984,7 +1012,7 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
 	}
 
 	respHeader := http.Header{
-		HeaderPoolMaxConns: []string{strconv.Itoa(s.cfg.MaxConnsPerTunnel)},
+		tenant.poolMaxHeader: []string{strconv.Itoa(s.cfg.MaxConnsPerTunnel)},
 	}
 	ws, err := s.upgrader.Upgrade(w, r, respHeader)
 	if err != nil {
@@ -996,7 +1024,7 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
 
 	wsc := newWSNetConn(ws)
 	ycfg := defaultYamuxConfig()
-	backlog := s.cfg.MaxStreamsPerTunnel
+	backlog := tenant.maxStreamsPerTunnel
 	if backlog < 16 {
 		backlog = 16
 	}
@@ -1019,12 +1047,13 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
 
 	// Pre-fetch SID and IP quota buckets OUTSIDE s.mu.Lock() so quota map sweeps never stall
 	// concurrent handlePublicProxy RLock readers.
-	quotaKey := claims.ShortID
-	if quotaKey == "" {
-		quotaKey = claims.Domain
+	baseQuotaKey := claims.ShortID
+	if baseQuotaKey == "" {
+		baseQuotaKey = claims.Domain
 	}
+	quotaKey := quotaKeyForTenant(tenant, baseQuotaKey)
 	sidQuota := s.getOrCreateSIDQuota(quotaKey, claims.ShortID)
-	ipQuota := s.getOrCreateIPQuota(clientIP)
+	ipQuota := s.getOrCreateIPQuotaForTenant(tenant, clientIP)
 
 	// Register atomically into the domain's tunnelGroup.
 	// - Legacy clients (no ?conn= slot) replace all existing connections (1:1 backwards-compatible).
@@ -1038,18 +1067,18 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g := s.tunnels[claims.Domain]
-	if g != nil && subtle.ConstantTimeCompare([]byte(g.ownerHash), []byte(claims.OwnerHash)) != 1 {
+	if g != nil && (g.tenant != tenant || subtle.ConstantTimeCompare([]byte(g.ownerHash), []byte(claims.OwnerHash)) != 1) {
 		s.mu.Unlock()
 		_ = sess.Close()
 		return
 	}
 	if g == nil {
-		if len(s.tunnels) >= s.cfg.MaxTunnels {
+		if s.tenantTunnelCountLocked(tenant) >= tenant.maxTunnels {
 			s.mu.Unlock()
 			_ = sess.Close()
 			return
 		}
-		g = s.newTunnelGroupWithQuota(claims, sidQuota)
+		g = s.newTunnelGroupForTenant(tenant, claims, sidQuota)
 		s.tunnels[claims.Domain] = g
 	}
 	g.ipQuota.Store(ipQuota)
@@ -1079,22 +1108,23 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	groupConns := len(g.conns)
 	g.mu.Unlock()
-	total := len(s.tunnels)
+	total := s.tenantTunnelCountLocked(tenant)
 	s.mu.Unlock()
+	tenant.healthzGen.Add(1)
 	s.healthzGen.Add(1)
 
 	for _, prev := range toClose {
 		_ = prev.session.Close()
 	}
 
-	s.logger.Info("tunnel connected", "sid", claims.ShortID, "region", claims.Region, "slot", slotID, "conns", groupConns, "active_tunnels", total)
+	s.logger.Info("tunnel connected", "tenant", tenant.id, "sid", claims.ShortID, "region", claims.Region, "slot", slotID, "conns", groupConns, "active_tunnels", total)
 
 	// Block until this yamux session closes, and reject any unsolicited client-initiated stream
 	// immediately: in mgy-relay only the server opens streams toward the gateway. Leaving acceptCh
 	// unread would let a malicious tunnel peer pin AcceptBacklog * initialStreamWindow of RAM.
 	if stream, err := sess.AcceptStream(); err == nil && stream != nil {
 		s.logger.Warn("closing tunnel session after unsolicited client-initiated stream",
-			"sid", claims.ShortID, "slot", slotID)
+			"tenant", tenant.id, "sid", claims.ShortID, "slot", slotID)
 		_ = stream.Close()
 		_ = sess.Close()
 	} else if !sess.IsClosed() {
@@ -1121,11 +1151,12 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
 			delete(s.tunnels, claims.Domain)
 		}
 	}
-	remainingTunnels := len(s.tunnels)
+	remainingTunnels := s.tenantTunnelCountLocked(tenant)
 	s.mu.Unlock()
+	tenant.healthzGen.Add(1)
 	s.healthzGen.Add(1)
 
-	s.logger.Info("tunnel disconnected", "sid", claims.ShortID, "slot", slotID, "conns", remainingConns, "active_tunnels", remainingTunnels)
+	s.logger.Info("tunnel disconnected", "tenant", tenant.id, "sid", claims.ShortID, "slot", slotID, "conns", remainingConns, "active_tunnels", remainingTunnels)
 }
 
 func (s *Server) newTunnelGroup(claims *TokenClaims) *tunnelGroup {
@@ -1133,15 +1164,38 @@ func (s *Server) newTunnelGroup(claims *TokenClaims) *tunnelGroup {
 	if quotaKey == "" {
 		quotaKey = claims.Domain
 	}
-	return s.newTunnelGroupWithQuota(claims, s.getOrCreateSIDQuota(quotaKey, claims.ShortID))
+	return s.newTunnelGroupForTenant(s.defaultTenant, claims, s.getOrCreateSIDQuota(quotaKey, claims.ShortID))
 }
 
 func (s *Server) newTunnelGroupWithQuota(claims *TokenClaims, quota *sidQuotaState) *tunnelGroup {
+	return s.newTunnelGroupForTenant(s.defaultTenant, claims, quota)
+}
+
+func (s *Server) newTunnelGroupForTenant(tenant *relayTenant, claims *TokenClaims, quota *sidQuotaState) *tunnelGroup {
+	if tenant == nil {
+		tenant = s.defaultTenant
+	}
+	maxStreams := s.cfg.MaxStreamsPerTunnel
+	proxyHeader := "X-Mgy-Relay"
+	disableOfflineHTML := false
+	if tenant != nil {
+		if tenant.maxStreamsPerTunnel > 0 {
+			maxStreams = tenant.maxStreamsPerTunnel
+		}
+		if tenant.proxyHeader != "" {
+			proxyHeader = tenant.proxyHeader
+		}
+		disableOfflineHTML = tenant.disableOfflineHTML
+	}
+	if maxStreams <= 0 {
+		maxStreams = 64
+	}
 	g := &tunnelGroup{
+		tenant:       tenant,
 		domain:       claims.Domain,
 		shortID:      claims.ShortID,
 		ownerHash:    claims.OwnerHash,
-		sem:          make(chan struct{}, s.cfg.MaxStreamsPerTunnel),
+		sem:          make(chan struct{}, maxStreams),
 		quota:        quota,
 		maxStreamsIP: s.cfg.MaxStreamsPerIPPerTunnel,
 		ipStreams:    make(map[string]int),
@@ -1170,7 +1224,7 @@ func (s *Server) newTunnelGroupWithQuota(claims *TokenClaims, quota *sidQuotaSta
 			pr.SetURL(targetURL)
 			pr.Out.Host = pr.In.Host
 			pr.SetXForwarded()
-			pr.Out.Header.Set("X-Mgy-Relay", "1")
+			pr.Out.Header.Set(proxyHeader, "1")
 			pr.Out.Header.Del("CF-Connecting-IP")
 			pr.Out.Header.Del("CF-Ray")
 			if s.isTrustedProxyPeer(pr.In.RemoteAddr) {
@@ -1239,7 +1293,7 @@ func (s *Server) newTunnelGroupWithQuota(claims *TokenClaims, quota *sidQuotaSta
 			}
 			if errors.Is(err, errGatewayOffline) {
 				reqHost := normalizeHost(req.Host)
-				if shouldServeOfflineAutoHealHTML(req) {
+				if !disableOfflineHTML && shouldServeOfflineAutoHealHTML(req) {
 					if sid := extractOfficialRelayHostSID(reqHost); sid != "" {
 						writeOfflineAutoHealHTML(rw, sid, reqHost)
 						return
@@ -1289,7 +1343,8 @@ func (g *tunnelGroup) quotaRetryAfterSeconds(now time.Time) int {
 }
 
 func (s *Server) handlePublicProxy(w http.ResponseWriter, r *http.Request, host string) {
-	if !s.isDomainAllowed(host) {
+	tenant := s.publicTenantForHost(host)
+	if tenant == nil {
 		writeRelayJSON(w, http.StatusNotFound, map[string]string{"error": "unknown_host"})
 		return
 	}
@@ -1310,6 +1365,9 @@ func (s *Server) handlePublicProxy(w http.ResponseWriter, r *http.Request, host 
 	s.mu.RLock()
 	g := s.tunnels[host]
 	s.mu.RUnlock()
+	if g != nil && g.tenant != tenant {
+		g = nil
+	}
 
 	applyPublicCORS := func() {
 		if isRelayCORSPath(r.URL.Path) {
@@ -1322,7 +1380,7 @@ func (s *Server) handlePublicProxy(w http.ResponseWriter, r *http.Request, host 
 
 	if g == nil || !g.hasLiveConn() {
 		applyPublicCORS()
-		if shouldServeOfflineAutoHealHTML(r) {
+		if !tenant.disableOfflineHTML && shouldServeOfflineAutoHealHTML(r) {
 			if sid := extractOfficialRelayHostSID(host); sid != "" {
 				writeOfflineAutoHealHTML(w, sid, host)
 				return
@@ -1442,8 +1500,11 @@ func (s *Server) handlePublicProxy(w http.ResponseWriter, r *http.Request, host 
 
 	s.activeStreams.Add(1)
 	s.totalStreams.Add(1)
+	tenant.activeStreams.Add(1)
+	tenant.totalStreams.Add(1)
 	defer func() {
 		s.activeStreams.Add(-1)
+		tenant.activeStreams.Add(-1)
 	}()
 
 	g.proxy.ServeHTTP(w, r)
