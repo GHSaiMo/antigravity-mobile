@@ -1062,13 +1062,18 @@ extension ConversationListView {
     }
 
     var homeQuickViewMenuToolbarButton: some View {
+        // Use a semantic `Label` so iOS 26/27 bridges the bottom-bar `Menu` to a native
+        // `_UIButtonBarButton` covering the full 48×48 Liquid Glass circle (a styled bare `Image`
+        // falls back to a custom `HostingUIButton` at ~28.7×36pt, leaving dead rings around edges).
+        // `.menuOrder(.fixed)` keeps top-to-bottom order even when opening upward from `.bottomBar`.
         Menu {
             homeQuickViewMenuContent()
         } label: {
-            Image(systemName: "line.3.horizontal.decrease")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(hasActiveHomeQuickViewOption ? Color.indigo : Color.primary)
+            Label(String(localized: "列表展示"), systemImage: "line.3.horizontal.decrease")
+                .labelStyle(.iconOnly)
         }
+        .tint(hasActiveHomeQuickViewOption ? Color.indigo : Color.primary)
+        .menuOrder(.fixed)
         .accessibilityLabel(String(localized: "列表展示"))
         .accessibilityIdentifier("mgy.homeQuickViewMenuButton")
     }
@@ -1083,7 +1088,9 @@ extension ConversationListView {
                 .frame(width: 48, height: 48)
                 .contentShape(Circle())
         }
+        .menuOrder(.fixed)
         .buttonStyle(.plain)
+        .contentShape(Circle())
         .mgyGlassCircle()
         .accessibilityLabel(String(localized: "列表展示"))
         .accessibilityIdentifier("mgy.homeQuickViewMenuButton")
