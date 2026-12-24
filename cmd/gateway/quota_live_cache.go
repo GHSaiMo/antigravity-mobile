@@ -213,6 +213,18 @@ func applyLastGoodLiveQuotaFallback(p *proxy.Proxy, port int, token string, epoc
 	return true
 }
 
+func hasAnyStaleQuotaMetric(acc *cockpit.AccountQuota) bool {
+	if acc == nil {
+		return false
+	}
+	for _, m := range []*cockpit.QuotaMetric{acc.Claude5h, acc.ClaudeWeekly, acc.Gemini5h, acc.GeminiWeekly, acc.Gemini4Argon} {
+		if m != nil && (m.IsStale || m.IsCachedFallback) {
+			return true
+		}
+	}
+	return false
+}
+
 func updateLiveQuotaCacheAfterClaim(p *proxy.Proxy, live *cockpit.AccountQuota) {
 	if live == nil {
 		return
@@ -225,11 +237,38 @@ func updateLiveQuotaCacheAfterClaim(p *proxy.Proxy, live *cockpit.AccountQuota) 
 	epoch := cockpit.CurrentAccountEpoch()
 	now := time.Now()
 
+	// Bump the shared quota cache generation so any cached or in-flight pre-claim
+	// quotaPanelSnapshot / liveQuotaFlight cannot serve or write back stale limits.
+	cockpit.InvalidateQuotaCache()
+	newGen := cockpit.QuotaCacheGeneration()
+
 	liveQuotaCacheMu.Lock()
-	if liveQuotaCached != nil &&
+	if !hasAnyStaleQuotaMetric(live) && hasDisplayableQuotaBuckets(live) {
+		if liveQuotaCached != nil &&
+			liveQuotaCached.key.epoch == epoch &&
+			(port == 0 || (liveQuotaCached.key.port == port && liveQuotaCached.key.token == token)) {
+			liveQuotaCached.key.gen = newGen
+			liveQuotaCached.acc = cloneAccountQuota(live)
+			liveQuotaCached.email = live.Email
+			liveQuotaCached.expiresAt = now.Add(liveQuotaCacheTTL)
+		} else if port > 0 {
+			liveQuotaCached = &liveQuotaCacheEntry{
+				key: liveQuotaCacheKey{
+					port:  port,
+					token: token,
+					epoch: epoch,
+					gen:   newGen,
+				},
+				acc:            cloneAccountQuota(live),
+				email:          live.Email,
+				upstreamProbed: true,
+				expiresAt:      now.Add(liveQuotaCacheTTL),
+			}
+		}
+	} else if liveQuotaCached != nil &&
 		liveQuotaCached.key.epoch == epoch &&
 		(port == 0 || (liveQuotaCached.key.port == port && liveQuotaCached.key.token == token)) {
-		liveQuotaCached.acc = cloneAccountQuota(live)
+		liveQuotaCached = nil
 	}
 	if p != nil && hasDisplayableQuotaBuckets(live) {
 		liveQuotaLastGood = &liveQuotaLastGoodEntry{
@@ -243,6 +282,10 @@ func updateLiveQuotaCacheAfterClaim(p *proxy.Proxy, live *cockpit.AccountQuota) 
 		}
 	}
 	liveQuotaCacheMu.Unlock()
+
+	quotaPanelCacheMu.Lock()
+	quotaPanelCached = nil
+	quotaPanelCacheMu.Unlock()
 }
 
 func resetLiveQuotaCachesForTest() {
@@ -362,16 +405,16 @@ func fetchLiveQuotaDetailed(p *proxy.Proxy, logWarn bool) (*cockpit.AccountQuota
 			}
 		} else if acc != nil && currentEpoch == key.epoch {
 			if !usedStaleBuckets && hasDisplayableQuotaBuckets(acc) {
-				liveQuotaLastGood = &liveQuotaLastGoodEntry{
-					proxy:     p,
-					port:      port,
-					token:     token,
-					epoch:     key.epoch,
-					acc:       cloneAccountQuota(acc),
-					email:     email,
-					expiresAt: nowAfter.Add(liveQuotaLastGoodTTL),
-				}
 				if currentGen == key.gen {
+					liveQuotaLastGood = &liveQuotaLastGoodEntry{
+						proxy:     p,
+						port:      port,
+						token:     token,
+						epoch:     key.epoch,
+						acc:       cloneAccountQuota(acc),
+						email:     email,
+						expiresAt: nowAfter.Add(liveQuotaLastGoodTTL),
+					}
 					liveQuotaCached = &liveQuotaCacheEntry{
 						key:            key,
 						acc:            cloneAccountQuota(acc),
