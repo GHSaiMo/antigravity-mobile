@@ -92,8 +92,13 @@ func ImplicitTrustRequestOK(r *http.Request) bool {
 	}
 
 	isReadOnly := r.Method == http.MethodGet || r.Method == http.MethodHead
-	sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")))
-	sfm := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Mode")))
+	rawSFS, multiSFS := singleNonEmptyHeaderValue(r, "Sec-Fetch-Site")
+	rawSFM, multiSFM := singleNonEmptyHeaderValue(r, "Sec-Fetch-Mode")
+	if multiSFS || multiSFM {
+		return false
+	}
+	sfs := strings.ToLower(rawSFS)
+	sfm := strings.ToLower(rawSFM)
 	switch sfs {
 	case "", "same-origin", "none":
 		// Allowed
@@ -107,7 +112,10 @@ func ImplicitTrustRequestOK(r *http.Request) bool {
 		return false
 	}
 
-	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	origin, multiOrigin := singleNonEmptyHeaderValue(r, "Origin")
+	if multiOrigin {
+		return false
+	}
 	if origin == "" {
 		return true
 	}
@@ -115,7 +123,7 @@ func ImplicitTrustRequestOK(r *http.Request) bool {
 		return true
 	}
 	u, err := url.Parse(origin)
-	if err != nil || u.Hostname() == "" {
+	if err != nil || u.User != nil || u.Hostname() == "" {
 		return false // includes "null"
 	}
 	scheme := strings.ToLower(u.Scheme)
@@ -134,12 +142,12 @@ func ImplicitTrustRequestOK(r *http.Request) bool {
 
 func isConfiguredAllowedOrigin(origin string) bool {
 	u, err := url.Parse(strings.TrimSpace(origin))
-	if err != nil || u.Hostname() == "" {
+	if err != nil || u.User != nil || u.Hostname() == "" {
 		return false
 	}
 	for _, env := range []string{"MULTIGRAVITY_ALLOWED_ORIGINS", "ALLOWED_ORIGINS"} {
 		for _, o := range strings.Split(os.Getenv(env), ",") {
-			if au, err := url.Parse(strings.TrimSpace(o)); err == nil && au.Hostname() != "" {
+			if au, err := url.Parse(strings.TrimSpace(o)); err == nil && au.User == nil && au.Hostname() != "" {
 				if strings.EqualFold(au.Scheme, u.Scheme) && strings.EqualFold(au.Host, u.Host) {
 					return true
 				}
@@ -154,7 +162,7 @@ func sameOriginHost(u *url.URL, reqHost string) bool {
 }
 
 func sameOriginHostForRequest(u *url.URL, reqHost string, reqIsHTTPS, reqIsExplicitHTTP bool) bool {
-	if u == nil || u.Hostname() == "" {
+	if u == nil || u.User != nil || u.Hostname() == "" {
 		return false
 	}
 	scheme := strings.ToLower(u.Scheme)
@@ -209,7 +217,7 @@ func requestOriginSchemeHints(r *http.Request) (isHTTPS, isExplicitHTTP bool) {
 	if requestIsHTTPS(r) {
 		return true, false
 	}
-	if strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "http") {
+	if strings.EqualFold(rightmostForwardedProto(r), "http") {
 		return false, true
 	}
 	return false, false
@@ -225,12 +233,19 @@ func CookieWriteCSRFOK(r *http.Request) bool {
 		return true
 	}
 
-	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	origin, multiOrigin := singleNonEmptyHeaderValue(r, "Origin")
+	if multiOrigin {
+		return false
+	}
 	if origin != "" && isConfiguredAllowedOrigin(origin) {
 		return true
 	}
 
-	if sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); sfs != "" {
+	rawSFS, multiSFS := singleNonEmptyHeaderValue(r, "Sec-Fetch-Site")
+	if multiSFS {
+		return false
+	}
+	if sfs := strings.ToLower(rawSFS); sfs != "" {
 		if sfs != "same-origin" && sfs != "none" {
 			return false
 		}
@@ -243,18 +258,22 @@ func CookieWriteCSRFOK(r *http.Request) bool {
 			return false
 		}
 		u, err := url.Parse(origin)
-		if err != nil || u.Hostname() == "" {
+		if err != nil || u.User != nil || u.Hostname() == "" {
 			return false
 		}
 		return sameOriginHostForRequest(u, r.Host, reqHTTPS, reqExplicitHTTP)
 	}
 
-	if ref := strings.TrimSpace(r.Header.Get("Referer")); ref != "" {
+	ref, multiRef := singleNonEmptyHeaderValue(r, "Referer")
+	if multiRef {
+		return false
+	}
+	if ref != "" {
 		if isConfiguredAllowedOrigin(ref) {
 			return true
 		}
 		u, err := url.Parse(ref)
-		if err != nil || u.Hostname() == "" {
+		if err != nil || u.User != nil || u.Hostname() == "" {
 			return false
 		}
 		return sameOriginHostForRequest(u, r.Host, reqHTTPS, reqExplicitHTTP)
@@ -271,20 +290,24 @@ func CookieWSOriginOK(r *http.Request) bool {
 	if r == nil {
 		return false
 	}
-	origin := strings.TrimSpace(r.Header.Get("Origin"))
-	if origin == "" || origin == "null" {
+	origin, multiOrigin := singleNonEmptyHeaderValue(r, "Origin")
+	if multiOrigin || origin == "" || origin == "null" {
 		return false
 	}
 	if isConfiguredAllowedOrigin(origin) {
 		return true
 	}
-	if sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); sfs != "" {
+	rawSFS, multiSFS := singleNonEmptyHeaderValue(r, "Sec-Fetch-Site")
+	if multiSFS {
+		return false
+	}
+	if sfs := strings.ToLower(rawSFS); sfs != "" {
 		if sfs != "same-origin" && sfs != "none" {
 			return false
 		}
 	}
 	u, err := url.Parse(origin)
-	if err != nil || u.Hostname() == "" {
+	if err != nil || u.User != nil || u.Hostname() == "" {
 		return false
 	}
 	reqHTTPS, reqExplicitHTTP := requestOriginSchemeHints(r)

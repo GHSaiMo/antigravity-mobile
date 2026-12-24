@@ -831,13 +831,25 @@ func MaxBytesMiddlewareFunc(limitForRequest func(*http.Request) int64, next http
 	})
 }
 
+func hasWebSocketUpgradeHeader(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	for _, v := range r.Header.Values("Upgrade") {
+		if strings.Contains(strings.ToLower(v), "websocket") {
+			return true
+		}
+	}
+	return false
+}
+
 // isWebSocketSignal reports whether r looks like a WebSocket upgrade request or targets a
 // gateway WebSocket route. Used ONLY for restrictive CSWSH Origin checks on cookie auth.
 func isWebSocketSignal(r *http.Request) bool {
 	if r == nil || r.URL == nil {
 		return false
 	}
-	return strings.Contains(strings.ToLower(r.Header.Get("Upgrade")), "websocket") ||
+	return hasWebSocketUpgradeHeader(r) ||
 		isWebSocketPath(r.URL.Path)
 }
 
@@ -856,7 +868,7 @@ func isWebSocketQueryAuthAllowed(r *http.Request) bool {
 		return true
 	}
 	return (strings.HasPrefix(path, "/gateway/sidecar-ui/") || isDevPreviewProxyPath(path)) &&
-		strings.Contains(strings.ToLower(r.Header.Get("Upgrade")), "websocket")
+		hasWebSocketUpgradeHeader(r)
 }
 
 // isRawFileQueryAuthAllowed reports whether r is a canonical GET/HEAD request to the raw file or
