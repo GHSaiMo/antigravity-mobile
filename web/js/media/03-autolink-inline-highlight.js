@@ -454,6 +454,8 @@ const MD_LINK_INLINE_PREVIEW_EXTS = new Set([
 
 function renderInlineMarkdown(text) {
   if (!text) return "";
+  // Strip private-use sentinel characters from untrusted input before stashing placeholders.
+  text = String(text).replace(/[\uE010\uE011\uE014\uE015]/g, "");
   const cleanWxText = (s) => (typeof stripWeChatDisplayPrefix === "function" ? stripWeChatDisplayPrefix(s) : s);
 
   // Protect inline code spans from the very start so auto-links, HTML normalization,
@@ -730,12 +732,16 @@ function renderInlineMarkdown(text) {
     html = html.replace(/==((?:[^=]|=(?!=))+?)==/g, '<mark class="md-highlight" style="background: rgba(255, 214, 10, 0.28); color: inherit; padding: 0 3px; border-radius: 3px;">$1</mark>');
   }
 
-  // Restore protected component HTML blocks first, then inline code spans
-  if (protectedHtmlBlocks.length > 0) {
-    html = html.replace(/\uE014HTML(\d+)\uE015/g, (_, idx) => {
-      const entry = protectedHtmlBlocks[Number(idx)];
-      return entry ? entry.html : "";
-    });
+  // Restore protected component HTML blocks first (only in text segments outside HTML tags),
+  // then inline code spans.
+  if (protectedHtmlBlocks.length > 0 && html.includes("\uE014HTML")) {
+    html = html.split(/(<[^>]+>)/g).map((part, partIdx) => {
+      if (partIdx % 2 === 1 || !part || !part.includes("\uE014HTML")) return part;
+      return part.replace(/\uE014HTML(\d+)\uE015/g, (_, idx) => {
+        const entry = protectedHtmlBlocks[Number(idx)];
+        return entry ? entry.html : "";
+      });
+    }).join("");
   }
   if (renderedCodeSpans.length > 0) {
     const extractStandaloneClickableCodeUrl = (rawCode) => {

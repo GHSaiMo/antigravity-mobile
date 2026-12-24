@@ -64,8 +64,16 @@
           <div id="mgy-ai-logs-body" style="padding:12px 16px calc(18px + env(safe-area-inset-bottom, 0px));display:flex;flex-direction:column;gap:10px;max-height:78dvh;overflow-y:auto;"></div>
         </div>`;
       document.body.appendChild(overlay);
-      overlay.addEventListener("click", (e) => { if (e.target === overlay) overlay.classList.add("hidden"); });
-      overlay.querySelector("#btn-ai-logs-close")?.addEventListener("click", () => overlay.classList.add("hidden"));
+      const closeOverlay = () => {
+        overlay._loadSeq = (overlay._loadSeq || 0) + 1;
+        if (overlay._loadAbort) {
+          try { overlay._loadAbort.abort(); } catch (_) {}
+          overlay._loadAbort = null;
+        }
+        overlay.classList.add("hidden");
+      };
+      overlay.addEventListener("click", (e) => { if (e.target === overlay) closeOverlay(); });
+      overlay.querySelector("#btn-ai-logs-close")?.addEventListener("click", closeOverlay);
     }
 
     let statusFilter = "";
@@ -73,13 +81,20 @@
     const bodyEl = overlay.querySelector("#mgy-ai-logs-body");
 
     const load = async () => {
+      const mySeq = (overlay._loadSeq = (overlay._loadSeq || 0) + 1);
+      if (overlay._loadAbort) {
+        try { overlay._loadAbort.abort(); } catch (_) {}
+      }
+      const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+      overlay._loadAbort = ctrl;
       bodyEl.innerHTML = `<div class="sheet-state"><div class="ios-spinner"></div><p>${_esc(_t("加载翻译日志…"))}</p></div>`;
       try {
         const qs = new URLSearchParams({ limit: "100" });
         if (statusFilter) qs.set("status", statusFilter);
         if (moduleFilter) qs.set("module", moduleFilter);
-        const res = await fetch(`/gateway/ai-assist/logs?${qs.toString()}`, { credentials: "same-origin" });
+        const res = await fetch(`/gateway/ai-assist/logs?${qs.toString()}`, { credentials: "same-origin", signal: ctrl?.signal });
         const d = await res.json().catch(() => ({}));
+        if (overlay._loadSeq !== mySeq || overlay.classList?.contains?.("hidden")) return;
         const entries = Array.isArray(d.entries) ? d.entries : [];
         const byMod = d.byModule && typeof d.byModule === "object" ? Object.entries(d.byModule) : [];
         bodyEl.innerHTML = `
@@ -132,11 +147,15 @@
         bodyEl.querySelector("#btn-ai-logs-refresh")?.addEventListener("click", load);
         bodyEl.querySelector("#btn-ai-logs-clear")?.addEventListener("click", async () => {
           await fetch("/gateway/ai-assist/logs", { method: "DELETE", credentials: "same-origin" });
+          if (overlay._loadSeq !== mySeq || overlay.classList?.contains?.("hidden")) return;
           window.showToast?.(_t("已清空翻译日志"));
           load();
         });
       } catch (err) {
+        if (err?.name === "AbortError" || overlay._loadSeq !== mySeq || overlay.classList?.contains?.("hidden")) return;
         bodyEl.innerHTML = `<div class="p3-empty" style="color:var(--ios-red,#ff453a);">${_esc(err?.message || _t("加载失败"))}</div>`;
+      } finally {
+        if (overlay._loadAbort === ctrl) overlay._loadAbort = null;
       }
     };
 

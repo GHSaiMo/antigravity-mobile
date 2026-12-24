@@ -272,6 +272,9 @@
         for (const id of topOverlays) {
           const el = document.getElementById(id);
           if (el) {
+            if (typeof el._cleanup === "function") {
+              try { el._cleanup(); } catch (_) {}
+            }
             el.remove();
             return;
           }
@@ -297,6 +300,9 @@
             "sheet-changes": window.closeChangesSheet,
             "sheet-git": window.closeGitSheet,
             "sheet-workflows": window.closeWorkflowSheet,
+            "sheet-tools": () => window.Phase3?.closeToolsBoard?.(),
+            "sheet-sidecar-web": () => window.Phase3?.closeSidecarSheet?.(),
+            "sheet-markdown-viewer": () => window.closeMarkdownViewer?.(),
           };
           const closer = sheetClosers[topSheet.id];
           if (typeof closer === "function") {

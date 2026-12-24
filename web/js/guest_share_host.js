@@ -248,9 +248,7 @@
       return;
     }
     if (!currentShare || currentShare.cascadeId !== activeCid || currentShare.status === "revoked") {
-      if (!currentShare || currentShare.status !== "active") {
-        stopCountdownLoop();
-      }
+      stopCountdownLoop();
       if (lastBarRenderSig !== "" || !bar.classList.contains("hidden")) {
         lastBarRenderSig = "";
         bar.classList.add("hidden");
@@ -343,7 +341,8 @@
   function startCountdownLoop() {
     if (countdownTimer) return;
     countdownTimer = setInterval(() => {
-      if (!currentShare || currentShare.status !== "active") {
+      const activeCid = typeof activeCascadeId === "string" ? activeCascadeId : "";
+      if (!currentShare || currentShare.status !== "active" || (typeof activeCascadeId !== "undefined" && currentShare.cascadeId !== activeCid)) {
         stopCountdownLoop();
         return;
       }
@@ -360,7 +359,15 @@
     }, 1000);
   }
 
+  function isShareMutationStale(reqSeq, reqCid) {
+    if (reqSeq !== refreshSeq) return true;
+    if (typeof activeCascadeId !== "undefined" && reqCid && activeCascadeId !== reqCid) return true;
+    return false;
+  }
+
   async function patchShareMode(shareId, mode, extraBody) {
+    const reqSeq = refreshSeq;
+    const reqCid = currentShare?.cascadeId || (typeof activeCascadeId === "string" ? activeCascadeId : "");
     try {
       const res = await fetch(`/api/v1/shares/${encodeURIComponent(shareId)}`, {
         method: "PATCH",
@@ -368,10 +375,12 @@
         body: JSON.stringify(Object.assign({ mode }, extraBody || {})),
       });
       const data = await res.json().catch(() => ({}));
+      if (isShareMutationStale(reqSeq, reqCid)) return;
       if (res.status === 409 && data.error === "elevated_permission_confirmation_required") {
         // B3: Re-enabling collaborate while in Auto/Turbo requires explicit confirmation or strict fallback.
         const perm = data.permission_mode || "auto";
         const ok = await showElevatedRiskConfirm(perm, true);
+        if (isShareMutationStale(reqSeq, reqCid)) return;
         if (ok === "confirm") {
           return patchShareMode(shareId, "collaborate", { confirm_elevated_permission: true });
         }
@@ -390,11 +399,15 @@
       renderBar();
       showToast?.(mode === "readonly" ? tr("已切换为仅围观模式") : tr("已切换为协作模式"));
     } catch (_) {
-      showToast?.(tr("网络异常，更新分享权限失败"));
+      if (!isShareMutationStale(reqSeq, reqCid)) {
+        showToast?.(tr("网络异常，更新分享权限失败"));
+      }
     }
   }
 
   async function renewShare(shareId) {
+    const reqSeq = refreshSeq;
+    const reqCid = currentShare?.cascadeId || (typeof activeCascadeId === "string" ? activeCascadeId : "");
     try {
       const res = await fetch(`/api/v1/shares/${encodeURIComponent(shareId)}/renew`, {
         method: "POST",
@@ -402,6 +415,7 @@
         body: JSON.stringify({ ttl_seconds: 7200 }),
       });
       const data = await res.json().catch(() => ({}));
+      if (isShareMutationStale(reqSeq, reqCid)) return;
       if (!res.ok) {
         showToast?.(data.error || tr("延续分享失败"));
         return;
@@ -413,13 +427,18 @@
         ? tr("已延续 2 小时，并安全切回「请求审批」模式")
         : tr("已一键延续 2 小时（原链接自动恢复）"));
     } catch (_) {
-      showToast?.(tr("网络异常，延续分享失败"));
+      if (!isShareMutationStale(reqSeq, reqCid)) {
+        showToast?.(tr("网络异常，延续分享失败"));
+      }
     }
   }
 
   async function revokeShare(shareId) {
+    const reqSeq = refreshSeq;
+    const reqCid = currentShare?.cascadeId || (typeof activeCascadeId === "string" ? activeCascadeId : "");
     try {
       const res = await fetch(`/api/v1/shares/${encodeURIComponent(shareId)}`, { method: "DELETE" });
+      if (isShareMutationStale(reqSeq, reqCid)) return;
       if (!res.ok) {
         showToast?.(tr("撤销分享失败"));
         return;
@@ -429,7 +448,9 @@
       renderBar();
       showToast?.(tr("已撤销公网分享并恢复原会话权限"));
     } catch (_) {
-      showToast?.(tr("网络异常，撤销分享失败"));
+      if (!isShareMutationStale(reqSeq, reqCid)) {
+        showToast?.(tr("网络异常，撤销分享失败"));
+      }
     }
   }
 
@@ -529,6 +550,7 @@
       if (act === "cancel") { overlay.remove(); return; }
       if (act === "create") {
         actBtn.disabled = true;
+        const reqSeq = refreshSeq;
         try {
           const res = await fetch("/api/v1/shares", {
             method: "POST",
@@ -541,6 +563,10 @@
             }),
           });
           const data = await res.json().catch(() => ({}));
+          if (isShareMutationStale(reqSeq, cascadeId)) {
+            overlay.remove();
+            return;
+          }
           if (!res.ok) {
             showToast?.(data.error || tr("创建分享失败"));
             actBtn.disabled = false;
@@ -560,6 +586,10 @@
             showToast?.(tr("提示：当前网关开启了 MGY_RELAY_DISABLE_WEB=1，公网中继将拦截访客网页"), 4000);
           }
         } catch (_) {
+          if (isShareMutationStale(reqSeq, cascadeId)) {
+            overlay.remove();
+            return;
+          }
           showToast?.(tr("网络异常，创建分享失败"));
           actBtn.disabled = false;
         }

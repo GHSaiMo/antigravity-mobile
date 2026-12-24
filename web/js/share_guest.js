@@ -62,6 +62,18 @@
   let toastTimer = null;
   let lastRenderedQuestionSig = "";
   let lastRenderedMessagesHTML = "";
+  let lastRowHtmls = [];
+  let reconnectAttempt = 0;
+  const rowRenderCache = new Map();
+  const ROW_RENDER_CACHE_MAX = 400;
+  const GUEST_REVOKE_CLOSE_CODES = new Set([4401, 4001, 4003]);
+  const GUEST_REVOKE_CLOSE_REASONS = new Set([
+    "e2ee_open_decrypt_failed",
+    "device_revoked",
+    "devices_cleared",
+    "invalid_auth",
+    "share_revoked",
+  ]);
   const guestServerCaps = new Set();
 
   function parseGuestStrictIPv4(h) {
@@ -114,13 +126,47 @@
     }
   }
 
+  function nextReconnectBackoffMs() {
+    const exp = Math.min(reconnectAttempt, 4);
+    reconnectAttempt += 1;
+    return Math.min(30000, Math.round(2500 * Math.pow(2, exp)));
+  }
+
   function scheduleReconnect(delayMs) {
     clearReconnectTimer();
     if (!creds) return;
+    const waitMs = (typeof delayMs === "number" && Number.isFinite(delayMs) && delayMs > 0)
+      ? delayMs
+      : nextReconnectBackoffMs();
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
       refreshStateAndReconnect();
-    }, delayMs);
+    }, waitMs);
+  }
+
+  function handleWsClosePolicy(ev) {
+    const code = ev && typeof ev.code === "number" ? ev.code : 0;
+    const reason = ev && typeof ev.reason === "string" ? ev.reason.trim() : "";
+    const lowerReason = reason.toLowerCase();
+    if (GUEST_REVOKE_CLOSE_CODES.has(code) || (code === 1008 && GUEST_REVOKE_CLOSE_REASONS.has(lowerReason))) {
+      enterRevokedState();
+      return;
+    }
+    let overrideDelay = 0;
+    if (reason.startsWith("e2ee_replay_clock_skew:")) {
+      const parsedTs = parseInt(reason.slice("e2ee_replay_clock_skew:".length), 10);
+      if (Number.isFinite(parsedTs) && parsedTs > 0) {
+        clockOffsetMs = parsedTs - Date.now();
+        overrideDelay = 300;
+      }
+    } else if (code === 4429 || lowerReason.startsWith("e2ee_decrypt_rate_limited:")) {
+      const parsedSec = parseInt(lowerReason.split(":")[1] || "", 10);
+      const retrySec = Math.min(Math.max(Number.isFinite(parsedSec) && parsedSec > 0 ? parsedSec : 60, 1), 120);
+      overrideDelay = retrySec * 1000;
+    }
+    if (creds && shareState && shareState.status === "active") {
+      scheduleReconnect(overrideDelay);
+    }
   }
 
   function stopCountdownTimer() {
@@ -355,6 +401,7 @@
 
   function setCenterState(kind, icon, title, desc, pillText) {
     lastRenderedMessagesHTML = "";
+    lastRowHtmls = [];
     elMessages.classList.add("hidden");
     elBottom.classList.add("hidden");
     elClipNote.classList.add("hidden");
@@ -413,27 +460,80 @@
       elClipNote.textContent = tr("此对话从机主选定轮次起共享 · 更早历史已在服务端隐藏");
     }
 
-    const html = [];
-    for (const m of lastMessages) {
+    const langKey = window.I18n?.getLanguage?.() || "";
+    const renderRowHtml = (m) => {
+      const cacheKey = m.type === "user"
+        ? `u|${m.text || m.content || ""}`
+        : m.type === "agent"
+          ? `a|${m.text || m.content || ""}`
+          : m.type === "tools"
+            ? `t|${langKey}|${m.focusText || ""}|${m.toolCount || 0}`
+            : m.type === "error"
+              ? `e|${langKey}|${m.text || ""}`
+              : "";
+      if (!cacheKey) return "";
+      const hit = rowRenderCache.get(cacheKey);
+      if (hit !== undefined) return hit;
+      let built = "";
       if (m.type === "user") {
-        html.push(`<div class="row user"><div class="bubble">${escHtml(m.text || m.content || "")}</div></div>`);
+        built = `<div class="row user"><div class="bubble">${escHtml(m.text || m.content || "")}</div></div>`;
       } else if (m.type === "agent") {
-        html.push(`<div class="row agent"><div class="bubble">${renderSimpleMarkdown(m.text || m.content || "")}</div></div>`);
+        built = `<div class="row agent"><div class="bubble">${renderSimpleMarkdown(m.text || m.content || "")}</div></div>`;
       } else if (m.type === "tools") {
         const label = m.focusText || (m.toolCount ? tr("执行了 %d 项工具步骤").replace("%d", String(m.toolCount)) : tr("正在处理中…"));
-        html.push(`<div class="tool-chip">⚙️ ${escHtml(label)}</div>`);
+        built = `<div class="tool-chip">⚙️ ${escHtml(label)}</div>`;
       } else if (m.type === "error") {
-        html.push(`<div class="tool-chip">⚠️ ${escHtml(m.text || tr("执行出现异常"))}</div>`);
+        built = `<div class="tool-chip">⚠️ ${escHtml(m.text || tr("执行出现异常"))}</div>`;
       }
+      if (rowRenderCache.size >= ROW_RENDER_CACHE_MAX) {
+        const oldest = rowRenderCache.keys().next().value;
+        rowRenderCache.delete(oldest);
+      }
+      rowRenderCache.set(cacheKey, built);
+      return built;
+    };
+
+    const rowHtmls = [];
+    for (const m of lastMessages) {
+      const rowHtml = renderRowHtml(m);
+      if (rowHtml) rowHtmls.push(rowHtml);
     }
     if (isCascadeRunning) {
-      html.push(`<div class="tool-chip">● ${escHtml(tr("AI 正在思考与回复中…"))}</div>`);
+      rowHtmls.push(`<div class="tool-chip">● ${escHtml(tr("AI 正在思考与回复中…"))}</div>`);
     }
-    const nextHTML = html.join("");
+    const nextHTML = rowHtmls.join("");
     if (nextHTML !== lastRenderedMessagesHTML) {
       const nearBottom = !lastRenderedMessagesHTML || (elMessages.scrollHeight - elMessages.scrollTop - elMessages.clientHeight < 90);
+      const canPatchIncremental =
+        lastRowHtmls.length > 0 &&
+        typeof elMessages.insertAdjacentHTML === "function" &&
+        typeof elMessages.replaceChild === "function" &&
+        typeof elMessages.removeChild === "function" &&
+        elMessages.children &&
+        elMessages.children.length === lastRowHtmls.length;
+      if (canPatchIncremental) {
+        const common = Math.min(lastRowHtmls.length, rowHtmls.length);
+        for (let i = 0; i < common; i++) {
+          if (rowHtmls[i] !== lastRowHtmls[i]) {
+            const tmp = document.createElement("div");
+            tmp.innerHTML = rowHtmls[i];
+            if (tmp.firstElementChild && elMessages.children[i]) {
+              elMessages.replaceChild(tmp.firstElementChild, elMessages.children[i]);
+            }
+          }
+        }
+        if (rowHtmls.length > lastRowHtmls.length) {
+          elMessages.insertAdjacentHTML("beforeend", rowHtmls.slice(lastRowHtmls.length).join(""));
+        } else {
+          while (elMessages.children.length > rowHtmls.length && elMessages.lastElementChild) {
+            elMessages.removeChild(elMessages.lastElementChild);
+          }
+        }
+      } else {
+        elMessages.innerHTML = nextHTML;
+      }
       lastRenderedMessagesHTML = nextHTML;
-      elMessages.innerHTML = nextHTML;
+      lastRowHtmls = rowHtmls;
       if (nearBottom) {
         elMessages.scrollTop = elMessages.scrollHeight;
       }
@@ -654,33 +754,38 @@
     }
   }
 
+  async function pollRenewOnce(myTimer) {
+    if (renewPollTimer !== myTimer) return;
+    if (!creds) { stopRenewPoller(); return; }
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    if (renewPollInFlight) return;
+    renewPollInFlight = true;
+    try {
+      const res = await guestFetch("/gateway/guest/state", { method: "GET" });
+      if (renewPollTimer !== myTimer || !creds) return;
+      if (res.status === 401 || res.status === 403 || res.status === 404) {
+        enterRevokedState();
+        return;
+      }
+      if (res.status === 200 && res.json) {
+        shareState = res.json;
+        if (shareState.status === "active") {
+          stopRenewPoller();
+          showToast(tr("会话主已延续权限，正在重连…"));
+          updateHeader();
+          connectStream();
+        }
+      }
+    } catch (_) {
+    } finally {
+      renewPollInFlight = false;
+    }
+  }
+
   function startRenewPoller() {
     stopRenewPoller();
-    const myTimer = setInterval(async () => {
-      if (renewPollTimer !== myTimer) return;
-      if (!creds) { stopRenewPoller(); return; }
-      if (renewPollInFlight) return;
-      renewPollInFlight = true;
-      try {
-        const res = await guestFetch("/gateway/guest/state", { method: "GET" });
-        if (renewPollTimer !== myTimer || !creds) return;
-        if (res.status === 401 || res.status === 403 || res.status === 404) {
-          enterRevokedState();
-          return;
-        }
-        if (res.status === 200 && res.json) {
-          shareState = res.json;
-          if (shareState.status === "active") {
-            stopRenewPoller();
-            showToast(tr("会话主已延续权限，正在重连…"));
-            updateHeader();
-            connectStream();
-          }
-        }
-      } catch (_) {
-      } finally {
-        renewPollInFlight = false;
-      }
+    const myTimer = setInterval(() => {
+      pollRenewOnce(myTimer);
     }, 4500);
     renewPollTimer = myTimer;
   }
@@ -755,17 +860,7 @@
       ws.onclose = (ev) => {
         if (activeWS !== ws) return;
         activeWS = null;
-        let reconnectDelay = 2500;
-        if (ev && typeof ev.reason === "string" && ev.reason.startsWith("e2ee_replay_clock_skew:")) {
-          const parsedTs = parseInt(ev.reason.slice("e2ee_replay_clock_skew:".length), 10);
-          if (Number.isFinite(parsedTs) && parsedTs > 0) {
-            clockOffsetMs = parsedTs - Date.now();
-            reconnectDelay = 300;
-          }
-        }
-        if (creds && shareState && shareState.status === "active") {
-          scheduleReconnect(reconnectDelay);
-        }
+        handleWsClosePolicy(ev);
       };
       return;
     }
@@ -781,13 +876,13 @@
       tickRes = await guestFetch("/api/v1/auth/ws-ticket", { method: "POST" });
     } catch (_) {
       if (mySeq === wsConnectSeq && creds && shareState && shareState.status === "active") {
-        scheduleReconnect(3500);
+        scheduleReconnect();
       }
       return;
     }
     if (mySeq !== wsConnectSeq || !creds || !shareState || shareState.status !== "active") return;
     if (tickRes.status === 410) { enterExpiredState(); return; }
-    if (tickRes.status >= 500) { scheduleReconnect(3500); return; }
+    if (tickRes.status >= 500) { scheduleReconnect(); return; }
     if (tickRes.status !== 200 || !tickRes.json || !tickRes.json.ticket) { enterRevokedState(); return; }
     const ws = new WebSocket(`${wsProto}//${location.host}/gateway/cascade/stream?cascadeId=${encodeURIComponent(cid)}&format=messages&ticket=${encodeURIComponent(tickRes.json.ticket)}`);
     activeWS = ws;
@@ -795,17 +890,16 @@
       if (activeWS !== ws) return;
       try { handleStreamFrame(JSON.parse(ev.data)); } catch (_) {}
     };
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       if (activeWS !== ws) return;
       activeWS = null;
-      if (creds && shareState && shareState.status === "active") {
-        scheduleReconnect(2500);
-      }
+      handleWsClosePolicy(ev);
     };
   }
 
   function handleStreamFrame(frame) {
     if (!frame || typeof frame !== "object") return;
+    reconnectAttempt = 0;
     if (frame.type === "noop" || frame.type === "progress") return;
     if (frame.type === "guest_state") {
       if (frame.status === "expired") { enterExpiredState(); return; }
@@ -861,11 +955,11 @@
           enterRevokedState();
         }
       } else {
-        scheduleReconnect(3500);
+        scheduleReconnect();
       }
     } catch (_) {
       if (myRefreshSeq === refreshSeq && creds) {
-        scheduleReconnect(3500);
+        scheduleReconnect();
       }
     }
   }
@@ -937,6 +1031,13 @@
 
   if (typeof window.addEventListener === "function") {
     window.addEventListener("mgy:languagechange", syncStaticGuestI18n);
+  }
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && renewPollTimer) {
+        pollRenewOnce(renewPollTimer);
+      }
+    });
   }
 
   async function bootstrap() {

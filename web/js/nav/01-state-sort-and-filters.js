@@ -153,6 +153,7 @@ function renderRoute() {
   const scopeChanged = Boolean(lastRenderedScopeKey && lastRenderedScopeKey !== incomingScopeKey);
   if (scopeChanged || leavingCascade) {
     window.Phase3?.abortDictationOnScopeChange?.();
+    window.MgyComposerExtras?.stopAudioClipRecording?.(true);
   }
   if (scopeChanged) {
     if (typeof syncCurrentComposerToDraft === "function") {
@@ -180,6 +181,8 @@ function renderRoute() {
     lastRenderedScopeKey = targetScopeKey;
     if (changed) {
       SubagentManager.reset(); // 切换会话时清掉上一个会话的子代理 / 只读状态
+      window.CIRunsManager?.reset?.();
+      window.GuestShareHost?.reset?.();
       window.MgyTurnOutline?.reset?.();
       hasUserManuallySelectedModel = false;
       hasResolvedSessionModel = false;
@@ -367,6 +370,8 @@ function renderRoute() {
     lastRenderedScopeKey = targetScopeKey;
     closeActiveWs(true);
     SubagentManager.reset();
+    window.CIRunsManager?.reset?.();
+    window.GuestShareHost?.reset?.();
     if (typeof SwarmManager !== "undefined" && SwarmManager.reset) SwarmManager.reset();
     window.MgyTurnOutline?.reset?.();
     lastReturnedCascadeId = "";
@@ -510,6 +515,8 @@ function renderRoute() {
     lastRenderedScopeKey = "";
     closeActiveWs(true);
     SubagentManager.reset();
+    window.CIRunsManager?.reset?.();
+    window.GuestShareHost?.reset?.();
     if (typeof SwarmManager !== "undefined" && SwarmManager.reset) SwarmManager.reset();
     window.MgyTurnOutline?.reset?.();
     const isInWorkspaceFolders = Boolean(document.querySelector("#conversations-list .conv-ws-folder"));

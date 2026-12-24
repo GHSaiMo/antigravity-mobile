@@ -90,6 +90,7 @@
     firstSeenAnchorByKey: new Map(),
     openMenuKey: "",
     timerId: null,
+    reqSeq: 0,
   };
 
   function statusGlyphSvg(status, conclusion, size = 19) {
@@ -298,10 +299,22 @@
     </div>`;
   }
 
+  function isCascadeMismatch() {
+    if (typeof activeCascadeId === "undefined") return false;
+    const activeCid = typeof activeCascadeId === "string" ? activeCascadeId : "";
+    return Boolean(state.cascadeId && state.cascadeId !== activeCid);
+  }
+
   function ensureLiveTimer() {
-    const hasRunning = state.runs.some((r) => isActiveStatus(r.status));
+    const hasRunning = !isCascadeMismatch() && state.runs.some((r) => isActiveStatus(r.status));
     if (hasRunning && !state.timerId) {
       state.timerId = setInterval(() => {
+        if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+        if (isCascadeMismatch() || !state.runs.some((r) => isActiveStatus(r.status))) {
+          clearInterval(state.timerId);
+          state.timerId = null;
+          return;
+        }
         const streamEl = document.getElementById("messages-stream");
         if (!streamEl) return;
         streamEl.querySelectorAll(".ci-elapsed-wrap[data-ci-start]").forEach((el) => {
@@ -328,6 +341,8 @@
   async function refreshRun(key) {
     const run = findRunByKey(key);
     if (!run || state.refreshingKeys.has(key)) return;
+    const reqCid = state.cascadeId;
+    const reqSeq = state.reqSeq;
     state.refreshingKeys.add(key);
     mountInStream();
     try {
@@ -335,34 +350,42 @@
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          cascadeId: state.cascadeId || "",
+          cascadeId: reqCid || "",
           urls: run.url ? [run.url] : [],
           refresh: true,
         }),
       });
+      if (reqSeq !== state.reqSeq || reqCid !== state.cascadeId || isCascadeMismatch()) return;
       if (res.ok) {
         const data = await res.json();
+        if (reqSeq !== state.reqSeq || reqCid !== state.cascadeId || isCascadeMismatch()) return;
         if (Array.isArray(data.runs)) {
           state.runs = data.runs;
         }
       }
     } catch (_) {
     } finally {
-      state.refreshingKeys.delete(key);
-      mountInStream();
-      ensureLiveTimer();
+      if (reqSeq === state.reqSeq && reqCid === state.cascadeId) {
+        state.refreshingKeys.delete(key);
+        if (!isCascadeMismatch()) {
+          mountInStream();
+          ensureLiveTimer();
+        }
+      }
     }
   }
 
   async function toggleWatch(key, toggleAutoRepo) {
     const run = findRunByKey(key);
     if (!run) return;
+    const reqCid = state.cascadeId;
+    const reqSeq = state.reqSeq;
     const payload = {
       host: run.host || "github.com",
       owner: run.owner,
       repo: run.repo,
       runId: run.runId,
-      cascadeId: state.cascadeId || "",
+      cascadeId: reqCid || "",
     };
     if (toggleAutoRepo) {
       payload.autoWatchRepo = !run.autoWatchRepo;
@@ -375,8 +398,10 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+      if (reqSeq !== state.reqSeq || reqCid !== state.cascadeId || isCascadeMismatch()) return;
       if (res.ok) {
         const data = await res.json();
+        if (reqSeq !== state.reqSeq || reqCid !== state.cascadeId || isCascadeMismatch()) return;
         if (typeof data.watching === "boolean") run.watching = data.watching;
         if (typeof data.autoWatchRepo === "boolean") run.autoWatchRepo = data.autoWatchRepo;
         state.openMenuKey = "";
@@ -491,6 +516,11 @@
   function mountInStream(streamElOverride) {
     const streamEl = streamElOverride || document.getElementById("messages-stream");
     if (!streamEl) return;
+    if (isCascadeMismatch()) {
+      removeAllCIContainers(streamEl);
+      ensureLiveTimer();
+      return;
+    }
     const visibleRuns = state.runs.filter((r) => !state.hiddenKeys.has(runKey(r)));
     if (visibleRuns.length === 0) {
       removeAllCIContainers(streamEl);
@@ -684,8 +714,10 @@
   function syncFromServer(cascadeId, ciRuns) {
     const cid = String(cascadeId || "");
     if (cid !== state.cascadeId) {
+      state.reqSeq++;
       state.cascadeId = cid;
       state.openMenuKey = "";
+      state.refreshingKeys.clear();
       state.firstSeenAnchorByKey.clear();
     }
     if (Array.isArray(ciRuns)) {
@@ -718,9 +750,11 @@
     syncFromServer,
     mountInStream,
     reset() {
+      state.reqSeq++;
       state.cascadeId = "";
       state.runs = [];
       state.openMenuKey = "";
+      state.refreshingKeys.clear();
       state.firstSeenAnchorByKey.clear();
       ensureLiveTimer();
       removeAllCIContainers(document.getElementById("messages-stream"));

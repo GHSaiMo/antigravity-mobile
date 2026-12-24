@@ -675,7 +675,11 @@
         document.getElementById("btn-tools-refresh")?.addEventListener("click", () => this.renderToolsTab(true));
         sheet.querySelectorAll("#tools-tab-bar .p3-tab").forEach((t) => {
           t.addEventListener("click", () => {
-            this.toolsTab = t.getAttribute("data-tab") || "mcp";
+            const nextTab = t.getAttribute("data-tab") || "mcp";
+            if (this.toolsTab === "tasks" && nextTab !== "tasks") {
+              this._closeActiveTerminalStream();
+            }
+            this.toolsTab = nextTab;
             sheet.querySelectorAll("#tools-tab-bar .p3-tab").forEach((x) => x.classList.toggle("active", x === t));
             this.renderToolsTab(false);
           });
@@ -777,27 +781,46 @@
       this.openToolsBoard("automations");
     },
 
-    closeToolsBoard() {
-      document.getElementById("sheet-tools")?.classList.add("hidden");
+    _closeActiveTerminalStream() {
+      this._termStreamSeq = (this._termStreamSeq || 0) + 1;
+      this.activeTerminalId = null;
       if (this.activeTerminalWs) {
-        try { this.activeTerminalWs.close(); } catch (_) {}
+        const oldWs = this.activeTerminalWs;
         this.activeTerminalWs = null;
+        oldWs.onmessage = null;
+        oldWs.onerror = null;
+        oldWs.onclose = null;
+        try { oldWs.close(); } catch (_) {}
       }
+    },
+
+    closeToolsBoard() {
+      this._toolsTabSeq = (this._toolsTabSeq || 0) + 1;
+      document.getElementById("sheet-tools")?.classList.add("hidden");
+      this._closeActiveTerminalStream();
     },
 
     async renderToolsTab(forceRefresh) {
       const body = document.getElementById("tools-tab-body");
       if (!body) return;
+      const tabSeq = (this._toolsTabSeq = (this._toolsTabSeq || 0) + 1);
+      const requestedTab = this.toolsTab;
+      const isStaleTabRender = () =>
+        this._toolsTabSeq !== tabSeq ||
+        this.toolsTab !== requestedTab ||
+        Boolean(document.getElementById("sheet-tools")?.classList.contains("hidden"));
       body.innerHTML = `<div class="sheet-state"><div class="ios-spinner"></div><p>加载中…</p></div>`;
 
       try {
-        if (this.toolsTab === "mcp") {
+        if (requestedTab === "mcp") {
           const tr = (s) => (typeof t === "function" ? t(s) : s);
           if (forceRefresh) {
             await fetch("/gateway/mcp/refresh", { method: "POST" }).catch(() => {});
+            if (isStaleTabRender()) return;
           }
           const res = await fetch("/gateway/mcp/states");
           const data = await res.json().catch(() => ({}));
+          if (isStaleTabRender()) return;
           if (!res.ok) {
             body.innerHTML = `<div class="sheet-state"><p>${escapeHtml(data.error || tr("加载失败"))}</p></div>`;
             return;
@@ -978,7 +1001,7 @@
           return;
         }
 
-        if (this.toolsTab === "skills") {
+        if (requestedTab === "skills") {
           const wsUri = (typeof currentTrajectories === "object" && activeCascadeId && currentTrajectories[activeCascadeId]?.workspaceUris?.[0]) || "";
           const slashParams = [];
           if (typeof activeCascadeId !== "undefined" && activeCascadeId) slashParams.push(`cascadeId=${encodeURIComponent(activeCascadeId)}`);
@@ -990,6 +1013,7 @@
           ]);
           const scData = await scRes.json().catch(() => ({}));
           const memData = await memRes.json().catch(() => ({}));
+          if (isStaleTabRender()) return;
           const commands = Array.isArray(scData.commands) ? scData.commands : [];
           this.memories = Array.isArray(memData.items) ? memData.items : [];
 
@@ -1111,9 +1135,10 @@
           return;
         }
 
-        if (this.toolsTab === "plugins") {
+        if (requestedTab === "plugins") {
           const res = await fetch("/gateway/plugins");
           const data = await res.json();
+          if (isStaleTabRender()) return;
           const list = Array.isArray(data.plugins) ? data.plugins : (Array.isArray(data) ? data : []);
           const providers = Array.isArray(data.providers) ? data.providers : [];
           const grants = Array.isArray(data.permissionGrants) ? data.permissionGrants : [];
@@ -1416,9 +1441,10 @@
           return;
         }
 
-        if (this.toolsTab === "automations") {
+        if (requestedTab === "automations") {
           const res = await fetch("/gateway/automations");
           const data = await res.json();
+          if (isStaleTabRender()) return;
           const list = Array.isArray(data.schedules) ? data.schedules : (Array.isArray(data.automations) ? data.automations : []);
           const events = Array.isArray(data.events) ? data.events : [];
           this._automationsCache = list;
@@ -1630,7 +1656,7 @@
           return;
         }
 
-        if (this.toolsTab === "tasks") {
+        if (requestedTab === "tasks") {
           const tr = (s) => (typeof t === "function" ? t(s) : s);
           const [bgRes, termRes] = await Promise.all([
             fetch("/gateway/tasks/background").catch(() => null),
@@ -1638,6 +1664,7 @@
           ]);
           const bgData = bgRes ? await bgRes.json().catch(() => ({})) : {};
           const termData = termRes ? await termRes.json().catch(() => ({})) : {};
+          if (isStaleTabRender()) return;
           const bgTasks = Array.isArray(bgData.tasks) ? bgData.tasks : [];
           this.terminals = Array.isArray(termData.terminals) ? termData.terminals : [];
 
@@ -1649,6 +1676,7 @@
             : `/gateway/dev-preview/ports${forceRefresh ? "?refresh=1" : ""}`;
           const devPortsRes = await fetch(devPortsQuery).catch(() => null);
           const devPortsData = devPortsRes ? await devPortsRes.json().catch(() => ({})) : {};
+          if (isStaleTabRender()) return;
           const devPorts = Array.isArray(devPortsData.ports) ? devPortsData.ports : [];
 
           body.innerHTML = `
@@ -1831,6 +1859,7 @@
           });
         }
       } catch (err) {
+        if (isStaleTabRender()) return;
         body.innerHTML = `<div class="sheet-state warn"><p>加载失败: ${escapeHtml(err.message)}</p></div>`;
       }
     },
