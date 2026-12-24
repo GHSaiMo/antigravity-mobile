@@ -46,6 +46,7 @@ const (
 // relayBufferPool implements httputil.BufferPool using a sync.Pool of fixed-size byte slices.
 type ServerConfig struct {
 	SigningSecret            string
+	ExtraSigningSecrets      []string      // optional legacy/transition HMAC secrets accepted for verify-only zero-downtime rotation
 	ControlHosts             []string      // hosts that serve /healthz and /_mgy_tunnel (e.g. "relay.jiuge.space")
 	AllowedSuffixes          []string      // allowed tunnel domain suffixes (e.g. ".jiuge.space")
 	ReservedHosts            []string      // domains forbidden from being claimed as user tunnels
@@ -211,8 +212,25 @@ type ipBucket struct {
 
 // NewServer constructs a new mgy-relay HTTP/WebSocket handler.
 func NewServer(cfg ServerConfig) (*Server, error) {
-	if strings.TrimSpace(cfg.SigningSecret) == "" {
+	cfg.SigningSecret = strings.TrimSpace(cfg.SigningSecret)
+	if cfg.SigningSecret == "" {
 		return nil, fmt.Errorf("SigningSecret is required")
+	}
+	if len(cfg.ExtraSigningSecrets) > 0 {
+		cleanExtras := make([]string, 0, len(cfg.ExtraSigningSecrets))
+		seen := map[string]struct{}{cfg.SigningSecret: {}}
+		for _, raw := range cfg.ExtraSigningSecrets {
+			s := strings.TrimSpace(raw)
+			if s == "" {
+				continue
+			}
+			if _, ok := seen[s]; ok {
+				continue
+			}
+			seen[s] = struct{}{}
+			cleanExtras = append(cleanExtras, s)
+		}
+		cfg.ExtraSigningSecrets = cleanExtras
 	}
 	if cfg.MaxTunnels <= 0 {
 		cfg.MaxTunnels = 10000
@@ -929,7 +947,7 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	claims, err := VerifyToken(s.cfg.SigningSecret, token, time.Now(), s.cfg.TokenMaxAge)
+	claims, err := VerifyTokenAny(s.cfg.SigningSecret, s.cfg.ExtraSigningSecrets, token, time.Now(), s.cfg.TokenMaxAge)
 	if err != nil {
 		writeRelayJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid_token"})
 		return

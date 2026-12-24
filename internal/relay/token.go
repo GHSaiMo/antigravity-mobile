@@ -60,8 +60,35 @@ func SignToken(secret string, claims TokenClaims) (string, error) {
 // VerifyToken validates a `mgyr1.<payload_b64url>.<sig_b64url>` token in constant time.
 // If maxAge > 0, tokens older than maxAge are rejected.
 func VerifyToken(secret, rawToken string, now time.Time, maxAge time.Duration) (*TokenClaims, error) {
-	secret = strings.TrimSpace(secret)
-	if secret == "" {
+	return VerifyTokenAny(secret, nil, rawToken, now, maxAge)
+}
+
+// VerifyTokenAny validates a `mgyr1.<payload_b64url>.<sig_b64url>` token against
+// primarySecret first and then any non-empty extraSecrets (used during zero-downtime
+// key rotation or shared-fallback-endpoint node migrations). All signature comparisons
+// run in constant time.
+func VerifyTokenAny(primarySecret string, extraSecrets []string, rawToken string, now time.Time, maxAge time.Duration) (*TokenClaims, error) {
+	secrets := make([]string, 0, 1+len(extraSecrets))
+	if s := strings.TrimSpace(primarySecret); s != "" {
+		secrets = append(secrets, s)
+	}
+	for _, extra := range extraSecrets {
+		s := strings.TrimSpace(extra)
+		if s == "" {
+			continue
+		}
+		dup := false
+		for _, seen := range secrets {
+			if seen == s {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			secrets = append(secrets, s)
+		}
+	}
+	if len(secrets) == 0 {
 		return nil, errors.New("relay signing secret not configured")
 	}
 	rawToken = strings.TrimSpace(rawToken)
@@ -76,10 +103,17 @@ func VerifyToken(secret, rawToken string, now time.Time, maxAge time.Duration) (
 		return nil, errors.New("invalid token signature encoding")
 	}
 
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write([]byte(payloadB64))
-	expectedSig := mac.Sum(nil)
-	if !hmac.Equal(sigBytes, expectedSig) {
+	sigMatched := false
+	for _, secret := range secrets {
+		mac := hmac.New(sha256.New, []byte(secret))
+		mac.Write([]byte(payloadB64))
+		expectedSig := mac.Sum(nil)
+		if hmac.Equal(sigBytes, expectedSig) {
+			sigMatched = true
+			break
+		}
+	}
+	if !sigMatched {
 		return nil, errors.New("invalid token signature")
 	}
 

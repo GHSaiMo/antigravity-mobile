@@ -76,6 +76,89 @@ func TestTokenSignAndVerify(t *testing.T) {
 	}
 }
 
+func TestVerifyTokenAny_PrimaryAndExtraSecrets(t *testing.T) {
+	now := time.Unix(1795360000, 0)
+	primarySecret := "primary-sg4-secret-0123456789abcdef"
+	legacySecret := "legacy-lax-secret-fedcba9876543210"
+	unknownSecret := "attacker-secret-0000000000000000"
+
+	mkClaims := func(sid string) TokenClaims {
+		return TokenClaims{
+			Version:   1,
+			ShortID:   sid,
+			OwnerHash: "0123456789abcdef0123456789abcdef",
+			Domain:    "r-" + sid + ".jiuge.space",
+			Region:    "global",
+			IssuedAt:  now.Unix(),
+		}
+	}
+
+	primaryTok, err := SignToken(primarySecret, mkClaims("1111aaaa"))
+	if err != nil {
+		t.Fatalf("SignToken primary: %v", err)
+	}
+	legacyTok, err := SignToken(legacySecret, mkClaims("2222bbbb"))
+	if err != nil {
+		t.Fatalf("SignToken legacy: %v", err)
+	}
+	unknownTok, err := SignToken(unknownSecret, mkClaims("3333cccc"))
+	if err != nil {
+		t.Fatalf("SignToken unknown: %v", err)
+	}
+
+	extras := []string{"  ", primarySecret, legacySecret, legacySecret}
+
+	c1, err := VerifyTokenAny(primarySecret, extras, primaryTok, now.Add(time.Minute), 0)
+	if err != nil || c1.ShortID != "1111aaaa" {
+		t.Fatalf("expected primary token to pass, got claims=%+v err=%v", c1, err)
+	}
+
+	c2, err := VerifyTokenAny(primarySecret, extras, legacyTok, now.Add(time.Minute), 0)
+	if err != nil || c2.ShortID != "2222bbbb" {
+		t.Fatalf("expected legacy extra secret token to pass, got claims=%+v err=%v", c2, err)
+	}
+
+	if _, err := VerifyTokenAny(primarySecret, extras, unknownTok, now.Add(time.Minute), 0); err == nil {
+		t.Fatalf("expected unknown secret token to fail")
+	}
+
+	if _, err := VerifyTokenAny(primarySecret, extras, legacyTok, now.Add(2*time.Hour), time.Hour); err == nil {
+		t.Fatalf("expected expired legacy token to fail")
+	}
+
+	// End-to-end Server HTTP check: both primary and extra secrets are accepted on /_mgy_tunnel
+	// (getting past 401 auth into WebSocket upgrade check), while unknown tokens get 401.
+	srv, err := NewServer(ServerConfig{
+		SigningSecret:       primarySecret,
+		ExtraSigningSecrets: []string{"", legacySecret, primarySecret},
+		ControlHosts:        []string{"relay.multigravity.app"},
+		AllowedSuffixes:     []string{".jiuge.space"},
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	defer srv.Close()
+
+	sendAuth := func(tok string) int {
+		req := httptest.NewRequest(http.MethodGet, "https://relay.multigravity.app"+TunnelUpgradePath, nil)
+		req.Host = "relay.multigravity.app"
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rr := httptest.NewRecorder()
+		srv.ServeHTTP(rr, req)
+		return rr.Code
+	}
+
+	if code := sendAuth(primaryTok); code == http.StatusUnauthorized {
+		t.Fatalf("expected primary token to pass auth, got 401")
+	}
+	if code := sendAuth(legacyTok); code == http.StatusUnauthorized {
+		t.Fatalf("expected legacy extra secret token to pass auth, got 401")
+	}
+	if code := sendAuth(unknownTok); code != http.StatusUnauthorized {
+		t.Fatalf("expected unknown token to be rejected with 401, got %d", code)
+	}
+}
+
 func TestRelayEndToEnd_HTTP_Streaming_WebSocket_And_OwnerIsolation(t *testing.T) {
 	secret := "e2e-relay-secret"
 

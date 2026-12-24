@@ -57,6 +57,7 @@ func main() {
 	controlHosts := flag.String("control-hosts", envOrDefault("MGY_RELAY_CONTROL_HOSTS", "relay.jiuge.space"), "Comma-separated control hostnames")
 	allowedSuffixes := flag.String("allowed-suffixes", envOrDefaultAllowEmpty("MGY_RELAY_ALLOWED_SUFFIXES", ".jiuge.space"), "Comma-separated allowed tunnel domain suffixes (empty allows any non-reserved domain)")
 	reservedHosts := flag.String("reserved-hosts", strings.TrimSpace(os.Getenv("MGY_RELAY_RESERVED_HOSTS")), "Comma-separated additional reserved hostnames forbidden as user tunnels")
+	extraSigningSecretsRaw := flag.String("extra-signing-secrets", strings.TrimSpace(os.Getenv("MGY_RELAY_EXTRA_SIGNING_SECRETS")), "Comma-separated additional HMAC signing secrets accepted for verify-only rotation/cutover")
 	trustedProxyCIDRsRaw := flag.String("trusted-proxy-cidrs", strings.TrimSpace(os.Getenv("MGY_RELAY_TRUSTED_PROXY_CIDRS")), "Comma-separated proxy/CDN CIDRs trusted to set CF-Connecting-IP and CF-Ray")
 	maxTunnels := flag.Int("max-tunnels", envIntOrDefault("MGY_RELAY_MAX_TUNNELS", 10000), "Maximum concurrent gateway tunnels")
 	maxStreams := flag.Int("max-streams", envIntOrDefault("MGY_RELAY_MAX_STREAMS_PER_TUNNEL", 64), "Maximum concurrent streams per tunnel")
@@ -107,8 +108,11 @@ func main() {
 		reservedHostList = append(reservedHostList, pushHosts...)
 	}
 
+	extraSigningSecrets := splitCSV(*extraSigningSecretsRaw)
+
 	relaySrv, err := relay.NewServer(relay.ServerConfig{
 		SigningSecret:                 secret,
+		ExtraSigningSecrets:           extraSigningSecrets,
 		ControlHosts:                  splitCSV(*controlHosts),
 		AllowedSuffixes:               splitCSV(*allowedSuffixes),
 		ReservedHosts:                 reservedHostList,
@@ -201,6 +205,7 @@ func main() {
 				"listen", *listenAddr,
 				"control_hosts", *controlHosts,
 				"allowed_suffixes", *allowedSuffixes,
+				"extra_signing_secrets_count", len(extraSigningSecrets),
 				"push_hosts", strings.Join(pushHosts, ","),
 				"push_apns_ready", pushSrv != nil && pushSrv.APNsConfigured(),
 				"push_fcm_ready", pushSrv != nil && pushSrv.FCMConfigured(),
@@ -221,6 +226,7 @@ func main() {
 				"listen", *listenAddr,
 				"control_hosts", *controlHosts,
 				"allowed_suffixes", *allowedSuffixes,
+				"extra_signing_secrets_count", len(extraSigningSecrets),
 				"push_hosts", strings.Join(pushHosts, ","),
 				"push_apns_ready", pushSrv != nil && pushSrv.APNsConfigured(),
 				"push_fcm_ready", pushSrv != nil && pushSrv.FCMConfigured(),

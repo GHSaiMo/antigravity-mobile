@@ -1236,3 +1236,165 @@ func TestSortProbeResults_PermutationInvariantAndBoundedTieBreak(t *testing.T) {
 		t.Fatalf("expected healthy primary node to win over fallback and lossy peers, got %s", mixed[0].node.ID)
 	}
 }
+
+func TestPoolProvider_Auth401TriggersImmediateTokenRefreshAndCooldown(t *testing.T) {
+	oldSecret := "old-lax-secret-0123456789abcdef0123"
+	newSecret := "new-sg4-secret-fedcba9876543210fedc"
+
+	srv, err := NewServer(ServerConfig{
+		SigningSecret:   newSecret,
+		ControlHosts:    []string{"relay.multigravity.app"},
+		AllowedSuffixes: []string{".jiuge.space"},
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	defer srv.Close()
+
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Host = "relay.multigravity.app"
+		srv.ServeHTTP(w, r)
+	}))
+	defer ts.Close()
+
+	claims := TokenClaims{
+		Version:   1,
+		ShortID:   "a1b2c3d4",
+		OwnerHash: "0123456789abcdef0123456789abcdef",
+		Domain:    "r-a1b2c3d4.jiuge.space",
+		Region:    "global",
+		IssuedAt:  time.Now().Unix(),
+	}
+	staleTok, err := SignToken(oldSecret, claims)
+	if err != nil {
+		t.Fatalf("SignToken stale: %v", err)
+	}
+	freshTok, err := SignToken(newSecret, claims)
+	if err != nil {
+		t.Fatalf("SignToken fresh: %v", err)
+	}
+
+	wsEndpoint := "ws" + strings.TrimPrefix(ts.URL, "http") + TunnelUpgradePath
+	healthURL := ts.URL + "/healthz"
+
+	var refreshCalls atomic.Int32
+	connectedCh := make(chan NodeConfig, 2)
+	ln := NewStreamListener()
+	defer ln.Close()
+
+	pool, err := NewPoolProvider(PoolConfig{
+		Nodes: []NodeConfig{{
+			ID:        "lax-cf",
+			Region:    "global",
+			Priority:  999,
+			Endpoint:  wsEndpoint,
+			HealthURL: healthURL,
+			Subdomain: "r-a1b2c3d4.jiuge.space",
+			URL:       "https://r-a1b2c3d4.jiuge.space",
+			Token:     staleTok,
+		}},
+		Listener:            ln,
+		ConnsPerNode:        1,
+		RefreshInterval:     6 * time.Hour,
+		AuthRefreshCooldown: 5 * time.Second,
+		RefreshFunc: func(ctx context.Context) ([]NodeConfig, error) {
+			refreshCalls.Add(1)
+			// Simulate cutover where lax-cf was replaced by sg4-cf sharing the same endpoint.
+			return []NodeConfig{{
+				ID:        "sg4-cf",
+				Region:    "global",
+				Priority:  999,
+				Endpoint:  wsEndpoint,
+				HealthURL: healthURL,
+				Subdomain: "r-a1b2c3d4.jiuge.space",
+				URL:       "https://r-a1b2c3d4.jiuge.space",
+				Token:     freshTok,
+			}}, nil
+		},
+		OnConnected: func(node NodeConfig) {
+			select {
+			case connectedCh <- node:
+			default:
+			}
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewPoolProvider: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := pool.Start(ctx); err != nil {
+		t.Fatalf("pool.Start: %v", err)
+	}
+	defer pool.Stop()
+
+	select {
+	case node := <-connectedCh:
+		if node.ID != "sg4-cf" {
+			t.Fatalf("expected connected node sg4-cf after 401 refresh, got %s", node.ID)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timed out waiting for 401-triggered refresh and reconnect (refreshCalls=%d)", refreshCalls.Load())
+	}
+	if got := refreshCalls.Load(); got != 1 {
+		t.Fatalf("expected exactly 1 reactive refresh call, got %d", got)
+	}
+
+	// Verify cooldown prevents refresh storms when server persistently returns 401.
+	rejectSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = io.WriteString(w, `{"status":"ok"}`)
+			return
+		}
+		http.Error(w, `{"error":"invalid_token"}`, http.StatusUnauthorized)
+	}))
+	defer rejectSrv.Close()
+
+	var stormCalls atomic.Int32
+	ln2 := NewStreamListener()
+	defer ln2.Close()
+	pool2, err := NewPoolProvider(PoolConfig{
+		Nodes: []NodeConfig{{
+			ID:        "sg4-cf",
+			Region:    "global",
+			Priority:  999,
+			Endpoint:  "ws" + strings.TrimPrefix(rejectSrv.URL, "http") + TunnelUpgradePath,
+			HealthURL: rejectSrv.URL + "/healthz",
+			Subdomain: "r-a1b2c3d4.jiuge.space",
+			URL:       "https://r-a1b2c3d4.jiuge.space",
+			Token:     staleTok,
+		}},
+		Listener:            ln2,
+		ConnsPerNode:        1,
+		RefreshInterval:     6 * time.Hour,
+		AuthRefreshCooldown: 10 * time.Second,
+		RefreshFunc: func(ctx context.Context) ([]NodeConfig, error) {
+			stormCalls.Add(1)
+			return []NodeConfig{{
+				ID:        "sg4-cf",
+				Region:    "global",
+				Priority:  999,
+				Endpoint:  "ws" + strings.TrimPrefix(rejectSrv.URL, "http") + TunnelUpgradePath,
+				HealthURL: rejectSrv.URL + "/healthz",
+				Subdomain: "r-a1b2c3d4.jiuge.space",
+				URL:       "https://r-a1b2c3d4.jiuge.space",
+				Token:     staleTok,
+			}}, nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewPoolProvider pool2: %v", err)
+	}
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+	if err := pool2.Start(ctx2); err != nil {
+		t.Fatalf("pool2.Start: %v", err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	pool2.Stop()
+	if got := stormCalls.Load(); got != 1 {
+		t.Fatalf("expected cooldown to cap 401 refreshes to 1, got %d", got)
+	}
+}
