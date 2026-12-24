@@ -1212,10 +1212,10 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 			ancestor := resolveVisibleAncestor(id)
 			if ancestor != "" {
 				subagentAncestors[id] = ancestor
-				if waitingSteps, _ := s["waitingSteps"].([]interface{}); len(waitingSteps) > 0 {
+				if waitingSteps, _ := s["waitingSteps"].([]interface{}); len(waitingSteps) > 0 && isSubagentBusyFresh(rawStatuses[id], rawModTimes[id], now) {
 					waitingSubagentsByAncestor[ancestor] = append(waitingSubagentsByAncestor[ancestor], id)
 				}
-				if rawStatuses[id] == "CASCADE_RUN_STATUS_RUNNING" || rawStatuses[id] == "CASCADE_RUN_STATUS_BUSY" || (rawBusy[id] && isSubagentBusyFresh(rawStatuses[id], rawModTimes[id], now)) {
+				if rawStatuses[id] == "CASCADE_RUN_STATUS_RUNNING" || ((rawStatuses[id] == "CASCADE_RUN_STATUS_BUSY" || rawBusy[id]) && isSubagentBusyFresh(rawStatuses[id], rawModTimes[id], now)) {
 					activeSubagentsByAncestor[ancestor] = append(activeSubagentsByAncestor[ancestor], id)
 				} else {
 					idleSubagentsByAncestor[ancestor] = append(idleSubagentsByAncestor[ancestor], id)

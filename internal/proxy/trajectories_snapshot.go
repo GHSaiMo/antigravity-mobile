@@ -1495,7 +1495,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 		}
 		if subagentIDs[id] || parentMap[id] != "" || isSubagentTrajectoryMap(s, id) {
 			waitingSteps, _ := s["waitingSteps"].([]interface{})
-			if len(waitingSteps) > 0 {
+			if len(waitingSteps) > 0 && isSubagentBusyFresh(rawStatuses[id], rawModTimes[id], now) {
 				if anc := resolveAncestor(id); anc != "" {
 					waitingSubagentParents[anc] = true
 				}

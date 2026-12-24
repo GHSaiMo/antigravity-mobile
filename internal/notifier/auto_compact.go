@@ -86,6 +86,24 @@ func (w *Watcher) evaluateAutoCompact(
 		if !cfg.EnabledAt.IsZero() && (lastModAt.IsZero() || !lastModAt.After(cfg.EnabledAt)) {
 			continue
 		}
+		if cfg.Mode == proxy.AutoCompactModeNotify && !lastModAt.IsZero() {
+			if now.Sub(lastModAt) > proxy.AutoCompactNotifyMaxIdleAge {
+				continue
+			}
+			w.mu.RLock()
+			initSyncAt := w.initialSyncAt
+			w.mu.RUnlock()
+			if !initSyncAt.IsZero() && !cfg.EnabledAt.IsZero() {
+				preRestartGrace := cfg.SettleDuration
+				if cfg.IdleEnabled && cfg.IdleDuration > preRestartGrace {
+					preRestartGrace = cfg.IdleDuration
+				}
+				preRestartGrace += 15 * time.Minute
+				if initSyncAt.Sub(cfg.EnabledAt) > preRestartGrace && lastModAt.Before(initSyncAt.Add(-preRestartGrace)) {
+					continue
+				}
+			}
+		}
 
 		var idleSince time.Time
 		w.mu.RLock()

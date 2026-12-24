@@ -266,6 +266,17 @@ func TestEvaluateAutoCompactCandidateRulesAndGuardrails(t *testing.T) {
 	if dec.ShouldTrigger || dec.SkipReason != "already_notified" {
 		t.Fatalf("expected already_notified dedup, got %+v", dec)
 	}
+
+	// 11. Notify mode skips long-dormant (>24h) historical sessions even when modified after EnabledAt.
+	cfgNotifyOldEnable := cfgNotify
+	cfgNotifyOldEnable.EnabledAt = now.Add(-14 * 24 * time.Hour)
+	inDormant := baseInput()
+	inDormant.LastModifiedAt = now.Add(-36 * time.Hour)
+	inDormant.IdleSince = now.Add(-36 * time.Hour)
+	dec = EvaluateAutoCompactCandidate(cfgNotifyOldEnable, inDormant)
+	if dec.ShouldTrigger || dec.SkipReason != "stale_session" {
+		t.Fatalf("expected stale_session block for >24h dormant notify candidate, got %+v", dec)
+	}
 }
 
 func TestMatchesAutoCompactScopeSharedWithRehydrate(t *testing.T) {

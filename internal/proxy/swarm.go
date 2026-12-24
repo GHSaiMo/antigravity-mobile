@@ -565,12 +565,12 @@ type cachedSwarmBoardEntry struct {
 }
 
 const (
-	swarmLargeMemberThreshold     = 32
-	swarmLargeDigestThrottle      = 1500 * time.Millisecond
-	maxSwarmTranscriptCacheSize   = 1024
-	maxSwarmBoardCacheEntries     = 32
-	maxCachedBoardMessages        = 4000
-	defaultSwarmSnapshotMsgLimit  = 200
+	swarmLargeMemberThreshold    = 32
+	swarmLargeDigestThrottle     = 1500 * time.Millisecond
+	maxSwarmTranscriptCacheSize  = 1024
+	maxSwarmBoardCacheEntries    = 32
+	maxCachedBoardMessages       = 4000
+	defaultSwarmSnapshotMsgLimit = 200
 )
 
 var (
@@ -1041,13 +1041,23 @@ func inspectSwarmActivityForWatcherInDirs(
 		liveWorkers = append(liveWorkers, liveWorkerRef{name: name, entry: m})
 
 		tPath := ""
+		var transcriptMod time.Time
 		if brainBase != "" && cid != "" && cascadeIDRe.MatchString(cid) {
 			tPath = filepath.Join(brainBase, cid, ".system_generated", "logs", "transcript.jsonl")
 			if fiT, tErr := os.Stat(tPath); tErr == nil && !fiT.IsDir() {
-				recordActivity(fiT.ModTime())
+				transcriptMod = fiT.ModTime()
+				recordActivity(transcriptMod)
 			}
 		}
 
+		workerMod := rawMemberModTimes[cid]
+		workerFreshRef := workerMod
+		if transcriptMod.After(workerFreshRef) {
+			workerFreshRef = transcriptMod
+		}
+		if fiMembers != nil && fiMembers.ModTime().After(workerFreshRef) {
+			workerFreshRef = fiMembers.ModTime()
+		}
 		if rawSt, hasUpstream := rawMemberStatuses[cid]; hasUpstream && rawSt != "" {
 			if rawSt == "CASCADE_RUN_STATUS_RUNNING" {
 				if tPath != "" {
@@ -1058,14 +1068,21 @@ func inspectSwarmActivityForWatcherInDirs(
 				state.WorkingWorkerCount++
 				continue
 			}
-			if rawMemberBusy[cid] {
+			if rawMemberBusy[cid] && isSubagentBusyFresh(rawSt, workerFreshRef, now) {
 				state.BusyWorkerCount++
 			}
 			continue
 		}
 
 		if cid != "" && rawMemberBusy[cid] {
+			if isSubagentBusyFresh("", workerFreshRef, now) {
 			state.BusyWorkerCount++
+			}
+			continue
+		}
+		// Disk-only fallback (when upstream no longer lists this worker): guard against
+		// weeks-old crashed Swarms whose members.json/transcript stayed in "working".
+		if !workerFreshRef.IsZero() && now.Sub(workerFreshRef) > staleSubagentBusyMaxAge {
 			continue
 		}
 		wakeMode := strings.TrimSpace(m.WakeMode)

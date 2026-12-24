@@ -688,4 +688,46 @@ func TestInspectSwarmActivityForWatcher(t *testing.T) {
 	if st == nil || st.LiveWorkerCount != 0 || st.IsActivelyWorking() || !st.KilledWorkerIDs[workerID] {
 		t.Fatalf("expected LiveWorkerCount=0 and workerID in KilledWorkerIDs after killing workers, got %+v", st)
 	}
+
+	// 5. Stale (>6h) rawMemberBusy worker and stale disk-only wake_mode="working" worker must NOT report active.
+	staleTime := now.Add(-14 * 24 * time.Hour)
+	membersPath := filepath.Join(swarmDir, "members.json")
+	writeMembers(3, false)
+	if err := os.Chtimes(membersPath, staleTime, staleTime); err != nil {
+		t.Fatal(err)
+	}
+	st = InspectSwarmActivityForWatcher(
+		coordID,
+		map[string]string{coordID: "CASCADE_RUN_STATUS_IDLE", workerID: "CASCADE_RUN_STATUS_IDLE"},
+		map[string]bool{workerID: true},
+		map[string]time.Time{coordID: staleTime, workerID: staleTime},
+		now,
+	)
+	if st == nil || st.BusyWorkerCount != 0 || st.IsActivelyWorking() {
+		t.Fatalf("expected stale (>6h) rawMemberBusy worker NOT to mark Swarm active, got %+v", st)
+	}
+
+	staleWorkingPayload := fmt.Sprintf(`{
+		"title": "Stale Disk Swarm",
+		"members": {
+			"coordinator": {"conversation_id": %q, "role": "coordinator", "wake_mode": "mentions", "last_read_seq": 5, "killed": false},
+			"worker-e2e": {"conversation_id": %q, "role": "worker", "wake_mode": "working", "last_read_seq": 3, "killed": false}
+		}
+	}`, coordID, workerID)
+	if err := os.WriteFile(membersPath, []byte(staleWorkingPayload), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(membersPath, staleTime, staleTime); err != nil {
+		t.Fatal(err)
+	}
+	st = InspectSwarmActivityForWatcher(
+		coordID,
+		map[string]string{coordID: "CASCADE_RUN_STATUS_IDLE"},
+		map[string]bool{},
+		map[string]time.Time{coordID: staleTime},
+		now,
+	)
+	if st == nil || st.WorkingWorkerCount != 0 || st.IsActivelyWorking() {
+		t.Fatalf("expected stale (>6h) disk-only wake_mode=working worker NOT to mark Swarm active, got %+v", st)
+	}
 }

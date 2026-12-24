@@ -46,6 +46,7 @@ const (
 
 	// Built-in hard safety guardrails (not exposed as user knobs).
 	AutoCompactSessionCooldown         = 15 * time.Minute
+	AutoCompactNotifyMaxIdleAge        = 24 * time.Hour
 	AutoCompactMinStepsSinceCheckpoint = 6
 	AutoCompactMinReductionRatio       = 0.15
 	AutoCompactMaxHourlyTriggers       = 6
@@ -318,6 +319,11 @@ func EvaluateAutoCompactCandidate(cfg AutoCompactConfig, in AutoCompactEvalInput
 		if activityAt.IsZero() || !activityAt.After(cfg.EnabledAt) {
 			return AutoCompactDecision{SkipReason: "before_watermark"}
 		}
+	}
+	// For notify mode, ignore long-dormant historical sessions (>24h idle) so gateway restarts
+	// never re-broadcast stale compaction suggestions for 1-2 week old conversations.
+	if cfg.Mode == AutoCompactModeNotify && !activityAt.IsZero() && now.Sub(activityAt) > AutoCompactNotifyMaxIdleAge {
+		return AutoCompactDecision{SkipReason: "stale_session"}
 	}
 
 	// Minimum new steps since last checkpoint (or session start) to avoid redundant compactions.
