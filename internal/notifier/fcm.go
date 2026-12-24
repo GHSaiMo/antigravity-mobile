@@ -739,7 +739,7 @@ func (f *FCMClient) doFCMRelayOnce(ctx context.Context, endpoint, authToken stri
 	if parsed.Error == "" && resp.StatusCode >= 500 {
 		parsed.Error = strings.TrimSpace(string(respBody))
 	}
-	if resp.StatusCode == http.StatusNotFound ||
+	if (resp.StatusCode == http.StatusNotFound && strings.EqualFold(strings.TrimSpace(parsed.Source), "fcm")) ||
 		parsed.Reason == "UNREGISTERED" ||
 		parsed.Reason == "SENDER_ID_MISMATCH" {
 		parsed.Unregistered = true

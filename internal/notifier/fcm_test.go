@@ -798,3 +798,41 @@ func TestFCMUnregisteredClearsMirroredLegacyTokenAndStopsResending(t *testing.T)
 		}
 	})
 }
+
+func TestFCMRelayRoute404DoesNotWipeValidDeviceToken(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Simulate an older self-hosted push relay without /v1/push/fcm returning route 404.
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"ok":false,"error":"not found"}`))
+	}))
+	defer srv.Close()
+
+	store, err := NewPushDeviceStore("")
+	if err != nil {
+		t.Fatalf("NewPushDeviceStore: %v", err)
+	}
+	if err := store.UpsertFCMToken("and-valid", "valid_fcm_token_keep", "en", nil); err != nil {
+		t.Fatalf("UpsertFCMToken: %v", err)
+	}
+
+	client := NewFCMClient(config.NotificationConfig{
+		Enabled:     true,
+		FCMEnabled:  true,
+		FCMRelayURL: srv.URL,
+	})
+	client.SetPushStore(store)
+
+	err = client.Send(context.Background(), PushPayload{
+		Title:    "Done",
+		Body:     "Task finished",
+		Category: "antigravity_complete",
+	})
+	if err == nil {
+		t.Fatalf("expected relay route 404 to return an error, got nil")
+	}
+	targets := store.ListFCMTargets()
+	if len(targets) != 1 || targets[0].Token != "valid_fcm_token_keep" {
+		t.Fatalf("expected valid FCM token preserved on relay route 404, got targets=%+v", targets)
+	}
+}
