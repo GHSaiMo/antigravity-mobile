@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -780,5 +781,99 @@ func TestDesktopForegroundApprovalDeferAndEscalation(t *testing.T) {
 	apiPrefs := n.AlertPreferencesWithCapabilities()
 	if apiPrefs.DesktopForegroundSupported == nil || !*apiPrefs.DesktopForegroundSupported {
 		t.Fatalf("expected DesktopForegroundSupported=true, got %v", apiPrefs.DesktopForegroundSupported)
+	}
+}
+
+func TestDispatchApprovalPush_DoesNotClobberInFlightFireOnSideChannelReturn(t *testing.T) {
+	var (
+		snapMu sync.Mutex
+		snap   = DesktopPresenceSnapshot{
+			Supported:               true,
+			IdleDuration:            5 * time.Second,
+			ForegroundSupported:     true,
+			ForegroundApp:           "Antigravity",
+			ForegroundIsAntigravity: true,
+		}
+	)
+	sender := &presenceRecordingSender{}
+	n := NewNotifierWithSender(config.NotificationConfig{Enabled: true}, sender)
+	defer n.CloseDeferredApprovals()
+	n.SetDesktopPresenceDetector(NewDesktopPresenceDetectorWithProbe(func() DesktopPresenceSnapshot {
+		snapMu.Lock()
+		defer snapMu.Unlock()
+		return snap
+	}))
+
+	on := true
+	delay := 30
+	_, _ = n.UpdateAlertPreferences(AlertPreferencesPatch{
+		DesktopActiveMute:           &on,
+		DesktopActiveMuteApprovals:  &on,
+		DesktopApprovalDelaySeconds: &delay,
+	})
+
+	hubEntered := make(chan struct{})
+	hubRelease := make(chan struct{})
+	var hubCalls atomic.Int32
+	n.EnableHubRelay(senderFunc(func(ctx context.Context, payload PushPayload) error {
+		if hubCalls.Add(1) == 1 {
+			close(hubEntered)
+			<-hubRelease
+		}
+		return nil
+	}), nil, nil)
+
+	verifyEntered := make(chan struct{})
+	verifyRelease := make(chan struct{})
+	n.SetApprovalPendingVerifier(func(cascadeID, approvalKey string) (bool, *proxy.TrajectoryDetails) {
+		close(verifyEntered)
+		<-verifyRelease
+		return true, nil
+	})
+
+	pi := &proxy.PendingInteraction{StepIndex: 11, Type: "run_command", Target: "echo race"}
+	dedupKey := pendingInteractionDedupKey("casc-own", pi)
+
+	g1Done := make(chan struct{})
+	go func() {
+		defer close(g1Done)
+		_ = n.NotifyAction("casc-own", "Ownership Race", pi)
+	}()
+	<-hubEntered
+
+	// User switches away from Antigravity while G1 is still blocked in Hub side-channel I/O.
+	snapMu.Lock()
+	snap.ForegroundIsAntigravity = false
+	snap.ForegroundApp = "Chrome"
+	snapMu.Unlock()
+
+	g2Done := make(chan struct{})
+	go func() {
+		defer close(g2Done)
+		n.CheckDeferredApprovals()
+	}()
+	<-verifyEntered
+
+	// G1 returns from dispatchSideChannelsOnly while G2 is still inside verifyApprovalStillPending.
+	close(hubRelease)
+	<-g1Done
+
+	if !n.isApprovalDeferredOrInFlight(dedupKey) {
+		close(verifyRelease)
+		<-g2Done
+		t.Fatalf("expected %q to remain marked in-flight while fireDeferredApproval is verifying", dedupKey)
+	}
+
+	// Concurrent NotifyAction arriving while G2 is verifying must NOT duplicate side-channel or mobile push.
+	_ = n.NotifyAction("casc-own", "Ownership Race", pi)
+
+	close(verifyRelease)
+	<-g2Done
+
+	if got := hubCalls.Load(); got != 1 {
+		t.Fatalf("expected exactly 1 Hub relay call, got %d", got)
+	}
+	if got := sender.count(); got != 1 {
+		t.Fatalf("expected exactly 1 escalated mobile push, got %d", got)
 	}
 }
