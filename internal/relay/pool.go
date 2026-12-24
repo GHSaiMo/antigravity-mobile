@@ -359,6 +359,9 @@ type indexedNode struct {
 }
 
 func sortProbeResults(results []nodeProbeResult) {
+	// Sort by a strict total order so ranking is invariant to concurrent probe
+	// completion order (a ±15ms tolerance inside sort.Slice violates transitivity
+	// and can select arbitrarily slower nodes depending on arrival permutation).
 	sort.Slice(results, func(i, j int) bool {
 		if results[i].ok != results[j].ok {
 			return results[i].ok
@@ -375,13 +378,8 @@ func sortProbeResults(results []nodeProbeResult) {
 			if iFallback != jFallback {
 				return !iFallback
 			}
-			// Within 15ms tie, respect Dispatcher's region/priority order.
-			diff := results[i].rtt - results[j].rtt
-			if diff < -15*time.Millisecond {
-				return true
-			}
-			if diff > 15*time.Millisecond {
-				return false
+			if results[i].rtt != results[j].rtt {
+				return results[i].rtt < results[j].rtt
 			}
 		} else {
 			// When both failed, still keep primary direct nodes ahead of fallback nodes.
@@ -393,6 +391,32 @@ func sortProbeResults(results []nodeProbeResult) {
 		}
 		return results[i].idx < results[j].idx
 	})
+
+	// Within 15ms of the fastest node in the winning health/tier bucket, respect
+	// Dispatcher's region/priority order by promoting the lowest-idx tied peer to index 0.
+	if len(results) <= 1 || !results[0].ok {
+		return
+	}
+	bestRTT := results[0].rtt
+	bestSevere := results[0].severeLoss()
+	bestFallback := isFallbackNode(results[0].node)
+	winnerPos := 0
+	for i := 1; i < len(results); i++ {
+		if !results[i].ok ||
+			results[i].severeLoss() != bestSevere ||
+			isFallbackNode(results[i].node) != bestFallback ||
+			results[i].rtt-bestRTT > 15*time.Millisecond {
+			break
+		}
+		if results[i].idx < results[winnerPos].idx {
+			winnerPos = i
+		}
+	}
+	if winnerPos > 0 {
+		winner := results[winnerPos]
+		copy(results[1:winnerPos+1], results[0:winnerPos])
+		results[0] = winner
+	}
 }
 
 func (p *PoolProvider) probeNodeGroup(ctx context.Context, group []indexedNode) []nodeProbeResult {
