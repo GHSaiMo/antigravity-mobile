@@ -431,6 +431,122 @@ func TestAutoTitleEnabled_PerIDCacheHitsHistoricalAndTranslatesNew(t *testing.T)
 	}
 }
 
+func TestAutoTitleEnabled_PerIDCacheInvalidatesOnSideQuestionTitleTranslation(t *testing.T) {
+	setupIsolatedProxyHome(t)
+	p := &Proxy{
+		lsModelResponseHook: func(ctx context.Context, prompt, modelEnum string) (string, error) {
+			return "默认译文", nil
+		},
+	}
+	t.Cleanup(p.Shutdown)
+	on := true
+	zh := "zh-Hans"
+	builtin := AIAssistEngineBuiltin
+	if _, err := p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		EngineMode:            &builtin,
+		TitleTranslateEnabled: &on,
+		TitleTranslateLang:    &zh,
+	}); err != nil {
+		t.Fatalf("enable title translation: %v", err)
+	}
+	enabledAt, err := time.Parse(time.RFC3339, p.AIAssistPrefs().TitleTranslateEnabledAt)
+	if err != nil {
+		t.Fatalf("parse enabledAt: %v", err)
+	}
+
+	parentID := "22222222-3333-1111-1111-000000000001"
+	sideID := "22222222-3333-1111-1111-000000000002"
+	origSideTitle := "Explain OAuth2 PKCE Flow"
+	translatedSideTitle := "解释 OAuth2 PKCE 流程"
+
+	rawEntries := map[string]json.RawMessage{}
+	rawEntries[parentID], _ = json.Marshal(map[string]interface{}{
+		"status":           "CASCADE_RUN_STATUS_IDLE",
+		"stepCount":        12,
+		"summary":          "Historical Parent Session",
+		"createdTime":      enabledAt.Add(-2 * time.Hour).Format(time.RFC3339),
+		"lastModifiedTime": enabledAt.Add(-1 * time.Hour).Format(time.RFC3339),
+		"annotations": map[string]interface{}{
+			"title":                  "历史主对话",
+			"sideQuestionCascadeIds": []string{sideID},
+			"sideQuestionTitles": map[string]string{
+				sideID: origSideTitle,
+			},
+		},
+	})
+	idx := buildTrajectoriesIndexFromMap(rawEntries)
+
+	extractParentSideTitle := func(perID map[string]json.RawMessage) string {
+		t.Helper()
+		raw, ok := perID[parentID]
+		if !ok {
+			t.Fatalf("missing parent %q in enriched perID output", parentID)
+		}
+		var doc map[string]interface{}
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatalf("unmarshal parent: %v", err)
+		}
+		ann, _ := doc["annotations"].(map[string]interface{})
+		sqt, _ := ann["sideQuestionTitles"].(map[string]interface{})
+		got, _ := sqt[sideID].(string)
+		return got
+	}
+
+	// Pass 1: warms perIDCache with untranslated sideQuestionTitles.
+	_, perID1, _, _, err := p.enrichRawTrajectoriesEntries(context.Background(), rawEntries, nil, idx, 0, "", true, false, false, false, "zh-CN", false)
+	if err != nil {
+		t.Fatalf("pass 1 enrich: %v", err)
+	}
+	if got := extractParentSideTitle(perID1); got != origSideTitle {
+		t.Fatalf("pass 1 sideQuestionTitles[%s] = %q, want %q", sideID, got, origSideTitle)
+	}
+
+	// Pass 2: unchanged -> historical parent must hit perIDCache.
+	hitsBefore := p.enrichedList.perIDHits.Load()
+	if _, _, _, _, err := p.enrichRawTrajectoriesEntries(context.Background(), rawEntries, nil, idx, 0, "", true, false, false, false, "zh-CN", false); err != nil {
+		t.Fatalf("pass 2 enrich: %v", err)
+	}
+	if got := p.enrichedList.perIDHits.Load() - hitsBefore; got != 1 {
+		t.Fatalf("pass 2 expected 1 perIDCache hit for historical parent, got %d", got)
+	}
+
+	// Populate liveTextTranslator cache for the side question title without bumping perIDGen or changing raw JSON.
+	reqTitleLang, _, active := p.resolveLiveSummaryTitleTargetLang("zh-CN")
+	if !active || reqTitleLang == "" {
+		t.Fatalf("expected active live summary title target lang, got active=%v lang=%q", active, reqTitleLang)
+	}
+	p.liveTextTranslator.mu.Lock()
+	p.liveTextTranslator.ensureLoadedLocked()
+	p.liveTextTranslator.putLocked(makeLiveTextCacheKey(liveTextKindStep, reqTitleLang, origSideTitle), translatedSideTitle)
+	p.liveTextTranslator.mu.Unlock()
+
+	// Pass 3: enrichSig must change so stale perIDCache entry is bypassed and translated sideQuestionTitles is returned.
+	hitsBefore = p.enrichedList.perIDHits.Load()
+	_, perID3, _, _, err := p.enrichRawTrajectoriesEntries(context.Background(), rawEntries, nil, idx, 0, "", true, false, false, false, "zh-CN", false)
+	if err != nil {
+		t.Fatalf("pass 3 enrich: %v", err)
+	}
+	if got := p.enrichedList.perIDHits.Load() - hitsBefore; got != 0 {
+		t.Fatalf("pass 3 expected perIDCache miss after sideQuestionTitles translation arrived, got %d hits", got)
+	}
+	if got := extractParentSideTitle(perID3); got != translatedSideTitle {
+		t.Fatalf("pass 3 sideQuestionTitles[%s] = %q, want %q", sideID, got, translatedSideTitle)
+	}
+
+	// Pass 4: steady state -> perIDCache hits again and continues serving translated sideQuestionTitles.
+	hitsBefore = p.enrichedList.perIDHits.Load()
+	_, perID4, _, _, err := p.enrichRawTrajectoriesEntries(context.Background(), rawEntries, nil, idx, 0, "", true, false, false, false, "zh-CN", false)
+	if err != nil {
+		t.Fatalf("pass 4 enrich: %v", err)
+	}
+	if got := p.enrichedList.perIDHits.Load() - hitsBefore; got != 1 {
+		t.Fatalf("pass 4 expected 1 perIDCache hit on translated parent, got %d", got)
+	}
+	if got := extractParentSideTitle(perID4); got != translatedSideTitle {
+		t.Fatalf("pass 4 sideQuestionTitles[%s] = %q, want %q", sideID, got, translatedSideTitle)
+	}
+}
+
 func TestFetchWatcherCascadeSnapshot_HierarchyCacheParity(t *testing.T) {
 	setupIsolatedProxyHome(t)
 	parentID := "33333333-1111-1111-1111-000000000001"

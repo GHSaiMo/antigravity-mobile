@@ -592,6 +592,9 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		autoTitleBypass, titleBaselineIDs, titleEnabledAt, hasTitleEnabledAt, gwTitleTargetLang =
 			p.collectAutoTitlePerIDBypass(zombieCheck, parsedEntries, now)
 	}
+	if titleTransActive && reqTitleLang != "" {
+		p.liveTextTranslator.ensureLoaded(liveTextCacheFilePath())
+	}
 
 	reusedPerID := make(map[string]*perIDEnrichedSummaryEntry, len(zombieCheck))
 	dirtySummaries := make(map[string]map[string]interface{})
@@ -711,7 +714,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 					}
 				}
 				if effTitle != "" {
-					if tr, hit := p.lookupLiveTextTranslation(liveTextKindStep, reqTitleLang, effTitle); hit {
+					if tr, hit := p.liveTextTranslator.lookupLoaded(liveTextKindStep, reqTitleLang, effTitle); hit {
 						h.u8(1)
 						h.str(tr)
 					} else {
@@ -725,6 +728,25 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 							titleNeedsTranslation(effTitle, reqTitleLang) {
 							return 0, false
 						}
+					}
+				}
+				if len(cs.sideTitles) > 0 {
+					sids := make([]string, 0, len(cs.sideTitles))
+					for sid := range cs.sideTitles {
+						sids = append(sids, sid)
+					}
+					sort.Strings(sids)
+					for _, sid := range sids {
+						st := cs.sideTitles[sid]
+						h.str(sid)
+						if st != "" && titleNeedsTranslation(st, reqTitleLang) {
+							if tr, hit := p.liveTextTranslator.lookupLoaded(liveTextKindStep, reqTitleLang, st); hit && tr != "" && tr != st {
+								h.u8(1)
+								h.str(tr)
+								continue
+							}
+						}
+						h.u8(0)
 					}
 				}
 			}
