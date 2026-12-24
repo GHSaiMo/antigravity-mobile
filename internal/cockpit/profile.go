@@ -535,6 +535,9 @@ func buildUpdatedLegacyAuthStatus(existingRaw string, acc *CockpitAccountDetail,
 	trimmed := strings.TrimSpace(existingRaw)
 	if trimmed != "" {
 		_ = json.Unmarshal([]byte(trimmed), &doc)
+		if doc == nil {
+			doc = make(map[string]any)
+		}
 	}
 	email := strings.TrimSpace(acc.Email)
 	name := email

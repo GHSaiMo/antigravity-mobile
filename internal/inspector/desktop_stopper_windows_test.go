@@ -116,3 +116,69 @@ func TestStopDesktopAppWindows_GracefulKeepInMenuBarAndTrayFastFail(t *testing.T
 		t.Fatalf("case 6 expected ErrDesktopStopPermissionDenied, got %v", err)
 	}
 }
+
+func TestStopDesktopAppWindows_QueryFailureOrCancelDoesNotReportStopped(t *testing.T) {
+	origCIM := windowsStopQueryCIMFn
+	origTasklist := windowsStopTasklistFn
+	origGraceful := windowsStopGracefulPIDFn
+	origKeepCheck := windowsStopCheckKeepInMenuBarFn
+	origPoll := windowsStopPollInterval
+	t.Cleanup(func() {
+		windowsStopQueryCIMFn = origCIM
+		windowsStopTasklistFn = origTasklist
+		windowsStopGracefulPIDFn = origGraceful
+		windowsStopCheckKeepInMenuBarFn = origKeepCheck
+		windowsStopPollInterval = origPoll
+	})
+	windowsStopPollInterval = 10 * time.Millisecond
+	windowsStopCheckKeepInMenuBarFn = func(_ windowsStopTargets, _ string) bool { return false }
+
+	sampleCIM := `[{"ProcessId":6900,"Name":"Antigravity.exe","ExecutablePath":"C:\\Profiles\\work\\Antigravity.exe","CommandLine":"\"C:\\Profiles\\work\\Antigravity.exe\""}]`
+
+	// Case A: Context cancellation during wait fails CIM+tasklist -> must return context.Canceled, never nil.
+	ctx, cancel := context.WithCancel(context.Background())
+	queries := 0
+	windowsStopQueryCIMFn = func(c context.Context, _ string) (string, error) {
+		queries++
+		if queries == 1 {
+			return sampleCIM, nil
+		}
+		if c.Err() != nil {
+			return "", c.Err()
+		}
+		return sampleCIM, nil
+	}
+	windowsStopTasklistFn = func(c context.Context) (string, error) {
+		if c.Err() != nil {
+			return "", c.Err()
+		}
+		return "", errors.New("tasklist unavailable")
+	}
+	windowsStopGracefulPIDFn = func(_ context.Context, _ int) (string, error) {
+		cancel()
+		return "SUCCESS: Sent termination signal.", nil
+	}
+	if err := stopDesktopAppOS(ctx, DesktopStopOptions{WaitTimeout: 500 * time.Millisecond}, ""); !errors.Is(err, context.Canceled) {
+		t.Fatalf("case A expected context.Canceled, got %v", err)
+	}
+
+	// Case B: Strict profile mode where CIM fails during polling -> must NOT fall back to empty tasklist CSV and report nil.
+	queries = 0
+	windowsStopQueryCIMFn = func(_ context.Context, _ string) (string, error) {
+		queries++
+		if queries == 1 {
+			return sampleCIM, nil
+		}
+		return "", errors.New("WMI timeout")
+	}
+	windowsStopTasklistFn = func(_ context.Context) (string, error) {
+		return `"Antigravity.exe","6900","Console","1","120,000 K"`, nil
+	}
+	windowsStopGracefulPIDFn = func(_ context.Context, _ int) (string, error) {
+		return "SUCCESS: Sent termination signal.", nil
+	}
+	err := stopDesktopAppOS(context.Background(), DesktopStopOptions{WaitTimeout: 50 * time.Millisecond}, `C:\Profiles\work\Antigravity.exe`)
+	if !errors.Is(err, ErrDesktopStopTimedOut) {
+		t.Fatalf("case B expected ErrDesktopStopTimedOut when CIM fails in strict mode, got %v", err)
+	}
+}

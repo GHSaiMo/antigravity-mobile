@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -215,5 +216,55 @@ func TestSanitizeAndWebhookTargetHashNormalization(t *testing.T) {
 	clean := SanitizeTargetHashes([]string{h1, h1, "invalid:123", "apns:nothexzzzzzzzzzzzzzzzzzzzzzzzzzz"})
 	if len(clean) != 1 || clean[0] != h1 {
 		t.Fatalf("SanitizeTargetHashes = %v, want [%s]", clean, h1)
+	}
+}
+
+func TestDispatchForwardedPush_RewritesGatewayQueryParamToHubID(t *testing.T) {
+	hubCapture := &capturePushSender{}
+	hubNotif := NewNotifierWithSender(config.NotificationConfig{Enabled: true}, hubCapture)
+	hubNotif.SetGatewayIdentity("hub-gw-999", "Home Hub")
+	hubNotif.SetDesktopPresenceDetector(NewDesktopPresenceDetectorWithProbe(func() DesktopPresenceSnapshot {
+		return DesktopPresenceSnapshot{Supported: false}
+	}))
+
+	nodeCapture := &capturePushSender{}
+	nodeNotif := NewNotifierWithSender(config.NotificationConfig{Enabled: true}, nodeCapture)
+	nodeNotif.SetGatewayIdentity("node-gw-111", "Remote Node")
+	nodeNotif.SetDesktopPresenceDetector(NewDesktopPresenceDetectorWithProbe(func() DesktopPresenceSnapshot {
+		return DesktopPresenceSnapshot{Supported: false}
+	}))
+	nodeNotif.EnableHubRelay(senderFunc(func(ctx context.Context, payload PushPayload) error {
+		return hubNotif.DispatchForwardedPush(ctx, payload)
+	}), nil, nil)
+
+	// 1. Node dispatches approval with antigravity:// deep link; Node attaches gw=node-gw-111,
+	//    and Hub MUST rewrite gw= to hub-gw-999 while preserving action and step query params.
+	if err := nodeNotif.sendToAll(context.Background(), PushPayload{
+		Title:     "Approve",
+		Body:      "Run tests",
+		URL:       "antigravity://cascade/cid-url-1?action=review&step=4",
+		Category:  "antigravity_action",
+		CascadeID: "cid-url-1",
+	}); err != nil {
+		t.Fatalf("node sendToAll failed: %v", err)
+	}
+
+	got := hubCapture.snapshot()
+	if len(got) != 1 {
+		t.Fatalf("expected 1 Hub-dispatched payload, got %d", len(got))
+	}
+	if got[0].GatewayID != "hub-gw-999" {
+		t.Fatalf("expected GatewayID=hub-gw-999, got %q", got[0].GatewayID)
+	}
+	parsed, err := url.Parse(got[0].URL)
+	if err != nil {
+		t.Fatalf("url.Parse(%q): %v", got[0].URL, err)
+	}
+	q := parsed.Query()
+	if q.Get("gw") != "hub-gw-999" {
+		t.Fatalf("expected Hub-forwarded URL gw=hub-gw-999, got URL=%q (gw=%q)", got[0].URL, q.Get("gw"))
+	}
+	if q.Get("action") != "review" || q.Get("step") != "4" {
+		t.Fatalf("expected existing deep-link params preserved, got URL=%q", got[0].URL)
 	}
 }

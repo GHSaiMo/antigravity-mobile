@@ -84,17 +84,30 @@ func probeDesktopStopCapabilityOS() DesktopStopCapability {
 func stopDesktopAppOS(ctx context.Context, opts DesktopStopOptions, strictTarget string) error {
 	customApp := configuredDesktopAppPath()
 	selfPID := os.Getpid()
-	queryTargets := func() windowsStopTargets {
-		if raw, err := windowsStopQueryCIMFn(ctx, customApp); err == nil {
-			return parseWindowsStopTargets(raw, selfPID, customApp, strictTarget, opts.ConnectedPID)
+	queryTargets := func() (windowsStopTargets, error) {
+		raw, cimErr := windowsStopQueryCIMFn(ctx, customApp)
+		if cimErr == nil {
+			return parseWindowsStopTargets(raw, selfPID, customApp, strictTarget, opts.ConnectedPID), nil
+		}
+		// In strict profile mode, tasklist CSV cannot provide ExecutablePath so falling back
+		// would always return an empty target list and falsely look like "exited".
+		if strings.TrimSpace(strictTarget) != "" {
+			return windowsStopTargets{}, cimErr
 		}
 		if raw, err := windowsStopTasklistFn(ctx); err == nil {
-			return parseWindowsStopTasklistCSV(raw, selfPID, customApp, strictTarget)
+			return parseWindowsStopTasklistCSV(raw, selfPID, customApp, strictTarget), nil
+		} else {
+			return windowsStopTargets{}, err
 		}
-		return windowsStopTargets{}
 	}
 
-	targets := queryTargets()
+	targets, qErr := queryTargets()
+	if qErr != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return ErrDesktopStopNotRunning
+	}
 	if len(targets.AllTrackedPIDs) == 0 {
 		return ErrDesktopStopNotRunning
 	}
@@ -140,9 +153,12 @@ func stopDesktopAppOS(ctx context.Context, opts DesktopStopOptions, strictTarget
 	// If no process accepted WM_CLOSE (e.g. Antigravity is already hidden in the system tray
 	// with zero top-level windows), re-check once and fail fast instead of polling for the full timeout.
 	if !sentAny {
-		cur := queryTargets()
-		if len(cur.AllTrackedPIDs) == 0 {
+		cur, err := queryTargets()
+		if err == nil && len(cur.AllTrackedPIDs) == 0 {
 			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 		if len(cur.UserDataDirs) == 0 {
 			cur.UserDataDirs = targets.UserDataDirs
@@ -152,8 +168,8 @@ func stopDesktopAppOS(ctx context.Context, opts DesktopStopOptions, strictTarget
 
 	// Pure graceful wait — NEVER escalate to taskkill /F.
 	exited := waitUntilStopCondition(ctx, opts.WaitTimeout, windowsStopPollInterval, func() bool {
-		cur := queryTargets()
-		return len(cur.AllTrackedPIDs) == 0
+		cur, err := queryTargets()
+		return err == nil && len(cur.AllTrackedPIDs) == 0
 	})
 	if exited {
 		return nil

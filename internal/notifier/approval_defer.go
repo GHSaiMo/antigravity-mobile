@@ -341,7 +341,12 @@ func (n *Notifier) dispatchApprovalPush(dedupKey, cascadeID, approvalKey string,
 	if !claimed {
 		return nil
 	}
-	defer releaseClaim()
+	claimReleased := false
+	defer func() {
+		if !claimReleased {
+			releaseClaim()
+		}
+	}()
 
 	decision := n.evaluateApprovalDesktopSuppressionForCascade(false, cascadeID)
 	if !decision.suppressed {
@@ -405,6 +410,8 @@ func (n *Notifier) dispatchApprovalPush(dedupKey, cascadeID, approvalKey string,
 	entry.timer = time.AfterFunc(delay, func() {
 		n.fireDeferredApproval(dedupKey, "timeout")
 	})
+	delete(n.inFlightApprovals, dedupKey)
+	claimReleased = true
 	n.deferredApprovals[dedupKey] = entry
 	n.deferredMu.Unlock()
 

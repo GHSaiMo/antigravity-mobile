@@ -357,11 +357,11 @@ func (s *CLISupervisor) Wakeup() {
 	if s.state == CLISupervisorPaused {
 		s.state = CLISupervisorIdle
 	}
-	s.mu.Unlock()
 	select {
 	case <-s.pauseCh:
 	default:
 	}
+	s.mu.Unlock()
 	s.notifyWakeup()
 }
 
@@ -386,16 +386,18 @@ func (s *CLISupervisor) PauseManaged(ctx context.Context) (bool, error) {
 	if !started && !alreadyStopped {
 		s.state = CLISupervisorPaused
 	}
+	if started && !alreadyStopped {
+		select {
+		case s.pauseCh <- struct{}{}:
+		default:
+		}
+	}
 	s.mu.Unlock()
 
 	if !started || alreadyStopped {
 		return false, nil
 	}
 
-	select {
-	case s.pauseCh <- struct{}{}:
-	default:
-	}
 	s.notifyWakeup()
 
 	if !hadManaged {
@@ -445,15 +447,14 @@ func (s *CLISupervisor) RestartManaged() bool {
 	}
 	s.mu.Lock()
 	running := s.state == CLISupervisorRunning && s.activePID > 0 && s.activeProc != nil
+	if running {
+		select {
+		case s.reloadCh <- struct{}{}:
+		default:
+		}
+	}
 	s.mu.Unlock()
-	if !running {
-		return false
-	}
-	select {
-	case s.reloadCh <- struct{}{}:
-	default:
-	}
-	return true
+	return running
 }
 
 // PreferCLI reports whether this supervisor is configured to prefer Antigravity CLI over Desktop.
@@ -648,7 +649,11 @@ func (s *CLISupervisor) detectExternalCLIConflicts(excludePID int) []int {
 }
 
 func (s *CLISupervisor) runLoop(ctx context.Context) {
-	defer close(s.doneCh)
+	var probeWG sync.WaitGroup
+	defer func() {
+		probeWG.Wait()
+		close(s.doneCh)
+	}()
 
 	failCount := 0
 	skipExistingCheck := false
@@ -768,6 +773,16 @@ func (s *CLISupervisor) runLoop(ctx context.Context) {
 			failCount = 0
 			continue
 		}
+		// Discard any reload/pause tokens left over from an earlier process generation
+		// before publishing the newly spawned process as CLISupervisorRunning.
+		select {
+		case <-s.reloadCh:
+		default:
+		}
+		select {
+		case <-s.pauseCh:
+		default:
+		}
 		s.state = CLISupervisorRunning
 		s.activePID = pid
 		s.activeToken = token
@@ -790,7 +805,11 @@ func (s *CLISupervisor) runLoop(ctx context.Context) {
 
 		// Trigger fast initial probes so Inspector connects within ~1s instead of waiting for backoff.
 		probeCtx, cancelProbe := context.WithCancel(ctx)
-		go s.probeUntilConnected(probeCtx, pid)
+		probeWG.Add(1)
+		go func(pCtx context.Context, pPID int) {
+			defer probeWG.Done()
+			s.probeUntilConnected(pCtx, pPID)
+		}(probeCtx, pid)
 
 		waitCh := make(chan error, 1)
 		go func() {
@@ -916,6 +935,9 @@ func (s *CLISupervisor) probeUntilConnected(ctx context.Context, pid int) {
 			timer.Stop()
 			return
 		case <-timer.C:
+		}
+		if ctx.Err() != nil {
+			return
 		}
 		if cur := s.cfg.Inspector.Current(); cur != nil && cur.IsHealthy && cur.PID == pid {
 			return

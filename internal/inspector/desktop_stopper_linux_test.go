@@ -68,3 +68,33 @@ func TestStopDesktopAppLinux_GracefulTermAndNeverSigkill(t *testing.T) {
 		}
 	}
 }
+
+func TestStopDesktopAppLinux_PSFailureDuringWaitDoesNotReportStopped(t *testing.T) {
+	origPS := linuxStopPSFn
+	origSys := linuxStopSystemctlFn
+	origSig := linuxStopSignalFn
+	origPoll := linuxStopPollInterval
+	t.Cleanup(func() {
+		linuxStopPSFn = origPS
+		linuxStopSystemctlFn = origSys
+		linuxStopSignalFn = origSig
+		linuxStopPollInterval = origPoll
+	})
+	linuxStopPollInterval = 10 * time.Millisecond
+	linuxStopSystemctlFn = func(_ context.Context, _ ...string) error { return errors.New("inactive") }
+
+	calls := 0
+	linuxStopPSFn = func() (string, error) {
+		calls++
+		if calls == 1 {
+			return "  601 /opt/Antigravity/antigravity\n", nil
+		}
+		return "", errors.New("ps timed out")
+	}
+	linuxStopSignalFn = func(_ int, _ syscall.Signal) error { return nil }
+
+	err := stopDesktopAppOS(context.Background(), DesktopStopOptions{WaitTimeout: 50 * time.Millisecond}, "")
+	if !errors.Is(err, ErrDesktopStopTimedOut) {
+		t.Fatalf("expected ErrDesktopStopTimedOut when ps fails during wait, got %v", err)
+	}
+}

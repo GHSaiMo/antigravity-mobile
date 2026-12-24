@@ -284,7 +284,11 @@ func readUserStepSlashUsagePureGo(dbPath string) (map[string]int, error) {
 	counts := make(map[string]int)
 	visited := make(map[uint32]bool)
 	needed := makeNeededColsMask(stepTypeIdx, payloadIdx)
-	err = db.walkTableBTreeProjected(rootPage, visited, needed, func(row sqliteRow) error {
+	err = db.walkTableBTreeProjectedFiltered(rootPage, visited, needed, sqliteInlineIntFilter{
+		colIdx: stepTypeIdx,
+		want:   userInputStepType,
+		active: true,
+	}, func(row sqliteRow) error {
 		if stepTypeIdx >= len(row.Values) || payloadIdx >= len(row.Values) {
 			return nil
 		}

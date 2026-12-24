@@ -42,6 +42,83 @@ func (ts *gatewayTunnelState) stop(relayListener *relay.StreamListener) {
 	_ = relayListener.Close()
 }
 
+func (ts *gatewayTunnelState) replaceSecondary(ctx context.Context, next tunnel.Provider) bool {
+	ts.mu.Lock()
+	if ctx.Err() != nil {
+		ts.mu.Unlock()
+		if next != nil {
+			next.Stop()
+		}
+		return false
+	}
+	prev := ts.secondary
+	ts.secondary = next
+	ts.mu.Unlock()
+	if prev != nil {
+		prev.Stop()
+	}
+	return true
+}
+
+// cfRetireCoordinator schedules a one-at-a-time delayed retirement of the legacy
+// Cloudflare tunnel. Unlike sync.Once, if retirement is aborted during the drain
+// grace window (e.g. a legacy device pairs in the meantime), subsequent triggers
+// remain able to retry retirement once legacy devices are gone.
+type cfRetireCoordinator struct {
+	mu       sync.Mutex
+	inFlight bool
+	retired  bool
+	delay    time.Duration
+}
+
+func (c *cfRetireCoordinator) Retired() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.retired
+}
+
+func (c *cfRetireCoordinator) Trigger(
+	ctx context.Context,
+	reason string,
+	hasLegacy func() bool,
+	onRetire func(reason string) bool,
+) bool {
+	c.mu.Lock()
+	if c.retired || c.inFlight {
+		c.mu.Unlock()
+		return false
+	}
+	c.inFlight = true
+	delay := c.delay
+	c.mu.Unlock()
+
+	go func() {
+		defer func() {
+			c.mu.Lock()
+			c.inFlight = false
+			c.mu.Unlock()
+		}()
+		if delay > 0 {
+			timer := time.NewTimer(delay)
+			defer timer.Stop()
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+			}
+		}
+		if ctx.Err() != nil || (hasLegacy != nil && hasLegacy()) {
+			return
+		}
+		if onRetire != nil && onRetire(reason) {
+			c.mu.Lock()
+			c.retired = true
+			c.mu.Unlock()
+		}
+	}()
+	return true
+}
+
 type gatewayTunnelAsyncParams struct {
 	watcherCtx           context.Context
 	state                *gatewayTunnelState
@@ -119,7 +196,7 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 		lanExtra := netAddrs.LANIPv4
 		go func(cfgCopy config.CloudflareConfig, preloaded *tunnel.CFTunnelResult) {
 			var fallbackOnce sync.Once
-			var retireCFOnce sync.Once
+			retireCoord := &cfRetireCoordinator{delay: 30 * time.Second}
 			var liveTunnelQROnce sync.Once
 			var portalAnnounceMu sync.Mutex
 			announcedPortalURL := bannerShownPortalURL
@@ -279,17 +356,9 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 								slog.Warn("⚠️  [Fallback] Cloudflare 兜底隧道启动失败", "err", sErr)
 								return
 							}
-							ts.mu.Lock()
-							if watcherCtx.Err() != nil {
-								ts.mu.Unlock()
-								fbProv.Stop()
+							if !ts.replaceSecondary(watcherCtx, fbProv) {
 								return
 							}
-							if ts.secondary != nil {
-								ts.secondary.Stop()
-							}
-							ts.secondary = fbProv
-							ts.mu.Unlock()
 							authHandler.SetCloudEndpoint(fbProv.PublicURL(), tunnel.ModeCloudflare)
 							authHandler.SetPrimary(fbProv.Subdomain(), 443, true)
 							slog.Info("✅ [Fallback] Cloudflare 兜底隧道已自动激活", "url", fbProv.PublicURL())
@@ -527,41 +596,31 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 						announcePortalURLIfNew(relayProv.Subdomain())
 
 						triggerRetireCF := func(reason string) {
-							retireCFOnce.Do(func() {
-								go func() {
-									timer := time.NewTimer(30 * time.Second)
-									defer timer.Stop()
-									select {
-									case <-watcherCtx.Done():
-										return
-									case <-timer.C:
-									}
-									if authStore.HasLegacyNonE2EEDevices() || watcherCtx.Err() != nil {
-										return
-									}
-									ts.mu.Lock()
-									oldCF := ts.active
-									newPrimary := ts.secondary
-									if newPrimary != nil && newPrimary.Mode() == tunnel.ModeRelayV1 {
-										ts.active = newPrimary
-										ts.secondary = nil
-									} else {
-										oldCF = nil
-									}
-									ts.mu.Unlock()
-									if newPrimary != nil && oldCF != nil {
-										authHandler.SetCloudEndpoint(newPrimary.PublicURL(), tunnel.ModeRelayV1)
-										authHandler.SetPrimary(newPrimary.Subdomain(), 443, true)
-										authHandler.SetDualTrackRelayURL("")
-										oldCF.Stop()
-										_ = tunnel.InvalidateTunnelCache()
-										if poolProv, ok := newPrimary.(*relay.PoolProvider); ok && cfgCopy.Token == "" {
-											activeNode := poolProv.ActiveNode()
-											_ = tunnel.UpdateCachedRelayPool(&activeNode, relayRes.RelayNodes, relayRes)
-										}
-										slog.Info("✅ [DualTrack] 已平滑退役旧版 Cloudflare Tunnel，全面切换至 E2EE 中继节点池", "reason", reason)
-									}
-								}()
+							retireCoord.Trigger(watcherCtx, reason, authStore.HasLegacyNonE2EEDevices, func(r string) bool {
+								ts.mu.Lock()
+								oldCF := ts.active
+								newPrimary := ts.secondary
+								if newPrimary != nil && newPrimary.Mode() == tunnel.ModeRelayV1 {
+									ts.active = newPrimary
+									ts.secondary = nil
+								} else {
+									oldCF = nil
+								}
+								ts.mu.Unlock()
+								if newPrimary == nil || oldCF == nil {
+									return false
+								}
+								authHandler.SetCloudEndpoint(newPrimary.PublicURL(), tunnel.ModeRelayV1)
+								authHandler.SetPrimary(newPrimary.Subdomain(), 443, true)
+								authHandler.SetDualTrackRelayURL("")
+								oldCF.Stop()
+								_ = tunnel.InvalidateTunnelCache()
+								if poolProv, ok := newPrimary.(*relay.PoolProvider); ok && cfgCopy.Token == "" {
+									activeNode := poolProv.ActiveNode()
+									_ = tunnel.UpdateCachedRelayPool(&activeNode, relayRes.RelayNodes, relayRes)
+								}
+								slog.Info("✅ [DualTrack] 已平滑退役旧版 Cloudflare Tunnel，全面切换至 E2EE 中继节点池", "reason", r)
+								return true
 							})
 						}
 
@@ -582,9 +641,11 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 								case <-watcherCtx.Done():
 									return
 								case <-ticker.C:
+									if retireCoord.Retired() {
+										return
+									}
 									if !authStore.HasLegacyNonE2EEDevices() {
 										triggerRetireCF("legacy_devices_inactive_expired")
-										return
 									}
 								}
 							}

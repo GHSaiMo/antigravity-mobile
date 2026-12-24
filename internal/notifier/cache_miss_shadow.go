@@ -213,6 +213,7 @@ type CacheMissShadowAuditor struct {
 	flusherRunning bool
 	flushPending   bool
 	debounceTimer  *time.Timer
+	debounceGen    uint64
 	closed         bool
 	flushWg        sync.WaitGroup
 
@@ -349,6 +350,7 @@ func (a *CacheMissShadowAuditor) Close() error {
 	if a.debounceTimer != nil {
 		a.debounceTimer.Stop()
 		a.debounceTimer = nil
+		a.debounceGen++
 	}
 	dirty := a.dirty
 	a.mu.Unlock()
@@ -823,7 +825,11 @@ func (a *CacheMissShadowAuditor) scheduleFlushLocked(urgent bool, now time.Time)
 	if !urgent {
 		if a.lastFlushAt.IsZero() {
 			if a.debounceTimer == nil {
-				a.debounceTimer = time.AfterFunc(debounce, a.triggerDebouncedFlush)
+				a.debounceGen++
+				gen := a.debounceGen
+				a.debounceTimer = time.AfterFunc(debounce, func() {
+					a.triggerDebouncedFlush(gen)
+				})
 			}
 			return false
 		}
@@ -831,7 +837,11 @@ func (a *CacheMissShadowAuditor) scheduleFlushLocked(urgent bool, now time.Time)
 		if elapsed >= 0 && elapsed < debounce {
 			if a.debounceTimer == nil {
 				wait := debounce - elapsed
-				a.debounceTimer = time.AfterFunc(wait, a.triggerDebouncedFlush)
+				a.debounceGen++
+				gen := a.debounceGen
+				a.debounceTimer = time.AfterFunc(wait, func() {
+					a.triggerDebouncedFlush(gen)
+				})
 			}
 			return false
 		}
@@ -839,6 +849,7 @@ func (a *CacheMissShadowAuditor) scheduleFlushLocked(urgent bool, now time.Time)
 	if a.debounceTimer != nil {
 		a.debounceTimer.Stop()
 		a.debounceTimer = nil
+		a.debounceGen++
 	}
 	a.flushPending = true
 	if a.flusherRunning {
@@ -849,8 +860,12 @@ func (a *CacheMissShadowAuditor) scheduleFlushLocked(urgent bool, now time.Time)
 	return true
 }
 
-func (a *CacheMissShadowAuditor) triggerDebouncedFlush() {
+func (a *CacheMissShadowAuditor) triggerDebouncedFlush(gen uint64) {
 	a.mu.Lock()
+	if a.debounceGen != gen {
+		a.mu.Unlock()
+		return
+	}
 	a.debounceTimer = nil
 	if a.closed || !a.dirty {
 		a.mu.Unlock()

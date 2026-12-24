@@ -83,7 +83,7 @@ func lsCallJSONWithContext(ctx context.Context, client *http.Client, baseURL, to
 		return nil, err
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode != http.StatusOK {
 		if method == "ClaimBankedQuotaReset" {
 			var cerr struct {
@@ -98,6 +98,9 @@ func lsCallJSONWithContext(ctx context.Context, client *http.Client, baseURL, to
 			}
 		}
 		return nil, fmt.Errorf("%s status %d", method, resp.StatusCode)
+	}
+	if readErr != nil {
+		return nil, fmt.Errorf("%s read response: %w", method, readErr)
 	}
 	return body, nil
 }

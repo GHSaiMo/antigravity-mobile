@@ -250,3 +250,51 @@ func TestBuildRouterWithStandalonePassiveNodePairing(t *testing.T) {
 		t.Fatalf("expected 200 on /gateway/status after confirmation-code pairing, got %d: %s", authedRec.Code, authedRec.Body.String())
 	}
 }
+
+func TestFetchHubActiveFilter_ChecksStatusAndParsesBody(t *testing.T) {
+	t.Run("ok_response", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/gateway/hub/filter" {
+				http.NotFound(w, r)
+				return
+			}
+			if gotAuth := r.Header.Get("Authorization"); gotAuth != "Bearer admin-secret" {
+				t.Errorf("Authorization = %q, want Bearer admin-secret", gotAuth)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"active_filter":"node-1"}`))
+		}))
+		defer srv.Close()
+
+		got, err := fetchHubActiveFilter(srv.Client(), srv.URL, "admin-secret")
+		if err != nil {
+			t.Fatalf("fetchHubActiveFilter returned unexpected error: %v", err)
+		}
+		if got != "node-1" {
+			t.Fatalf("active_filter = %q, want node-1", got)
+		}
+	})
+
+	t.Run("non_200_returns_error", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		}))
+		defer srv.Close()
+
+		if _, err := fetchHubActiveFilter(srv.Client(), srv.URL, ""); err == nil || !strings.Contains(err.Error(), "HTTP 401") {
+			t.Fatalf("expected HTTP 401 error, got %v", err)
+		}
+	})
+
+	t.Run("invalid_json_returns_error", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("{not-json"))
+		}))
+		defer srv.Close()
+
+		if _, err := fetchHubActiveFilter(srv.Client(), srv.URL, ""); err == nil {
+			t.Fatalf("expected JSON decode error, got nil")
+		}
+	})
+}

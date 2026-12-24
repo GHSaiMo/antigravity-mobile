@@ -1390,14 +1390,18 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 								w.mu.Lock()
 								pState.pendingApprovalRetry = false
 								w.mu.Unlock()
-						_ = w.dispatchAlert(func() {
+						if !w.dispatchAlert(func() {
 							if nErr := w.notifier.NotifyAction(cid, dTitle, pi); nErr != nil {
 								w.mu.Lock()
 										pState.pendingApprovalRetry = true
 								pState.actionRetryAfter = w.now().Add(actionNotifyCooldown)
 								w.mu.Unlock()
 							}
-						})
+						}) {
+							w.mu.Lock()
+							pState.pendingApprovalRetry = true
+							w.mu.Unlock()
+						}
 							} else {
 								w.mu.Lock()
 								prev.pendingApprovalRetry = true
@@ -1413,14 +1417,18 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 								w.mu.Lock()
 								pState.pendingApprovalRetry = false
 								w.mu.Unlock()
-						_ = w.dispatchAlert(func() {
+						if !w.dispatchAlert(func() {
 							if nErr := w.notifier.NotifyProceed(cid, dTitle, totalSteps); nErr != nil {
 								w.mu.Lock()
 										pState.pendingApprovalRetry = true
 								pState.actionRetryAfter = w.now().Add(actionNotifyCooldown)
 								w.mu.Unlock()
 							}
-						})
+						}) {
+							w.mu.Lock()
+							pState.pendingApprovalRetry = true
+							w.mu.Unlock()
+						}
 							} else {
 								w.mu.Lock()
 								prev.pendingApprovalRetry = true
@@ -2133,7 +2141,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 					}
 					setPending("")
 					clearApprovalRetry()
-				} else if curPendingKey != job.prevPendingApprovalKey {
+				} else if curPendingKey != job.prevPendingApprovalKey || job.retryPendingApproval {
 					if hasLive {
 						w.dispatchLiveUpdate(details)
 					}

@@ -292,6 +292,9 @@ func RecordPoolUsageEvent(ts time.Time, model string, input, cacheRead, output i
 				return trimmed[i].TS < trimmed[j].TS
 			})
 			trimmed = append([]poolUsageEvent(nil), trimmed[len(trimmed)-targetKeep:]...)
+			if len(trimmed) > 0 && trimmed[0].TS > poolUsageState.CoverageStartMs {
+				poolUsageState.CoverageStartMs = trimmed[0].TS
+			}
 		}
 		poolUsageState.Events = trimmed
 		// Rebuild poolUsageSeenRIDs from retained events so the dedup set stays bounded.
@@ -434,6 +437,46 @@ func snapshotPoolUsageEvents() (events []poolUsageEvent, coverageStartMs int64) 
 	return events, coverageStartMs
 }
 
+type poolUsageWindowQuery struct {
+	startMs int64
+	active  bool
+}
+
+func sumPoolUsageWindows(queries *[5]poolUsageWindowQuery, endMs int64) (sums [5]int64, coverageStartMs int64) {
+	poolUsageMu.Lock()
+	ensurePoolUsageLoadedLocked()
+	coverageStartMs = poolUsageState.CoverageStartMs
+	events := poolUsageState.Events
+	for i := range events {
+		ev := &events[i]
+		if ev.TS > endMs {
+			continue
+		}
+		switch ev.Pool {
+		case "gemini_main":
+			if queries[0].active && ev.TS >= queries[0].startMs {
+				sums[0] += ev.Tokens
+			}
+			if queries[1].active && ev.TS >= queries[1].startMs {
+				sums[1] += ev.Tokens
+			}
+		case "claude":
+			if queries[2].active && ev.TS >= queries[2].startMs {
+				sums[2] += ev.Tokens
+			}
+			if queries[3].active && ev.TS >= queries[3].startMs {
+				sums[3] += ev.Tokens
+			}
+		case "gemini_4_argon":
+			if queries[4].active && ev.TS >= queries[4].startMs {
+				sums[4] += ev.Tokens
+			}
+		}
+	}
+	poolUsageMu.Unlock()
+	return sums, coverageStartMs
+}
+
 func ensureQuotaCalLoadedLocked() {
 	want := quotaCalFilePath()
 	if quotaCalLoaded && quotaCalPath == want {
@@ -533,7 +576,6 @@ func applyQuotaTokenEstimates(resp *CockpitQuotaResponse, now time.Time, allowPe
 		acctKey = "current"
 	}
 
-	events, coverageStartMs := snapshotPoolUsageEvents()
 	isUltra := strings.Contains(strings.ToUpper(acc.SubscriptionTier), "ULTRA")
 
 	type bucketSpec struct {
@@ -548,7 +590,7 @@ func applyQuotaTokenEstimates(resp *CockpitQuotaResponse, now time.Time, allowPe
 		argonDur = 5 * time.Hour
 	}
 
-	specs := []bucketSpec{
+	specs := [5]bucketSpec{
 		{key: "gemini_5h", pool: "gemini_main", windowDur: 5 * time.Hour, calTTL: quotaCalTTL5h, metric: &acc.Gemini5h},
 		{key: "gemini_weekly", pool: "gemini_main", windowDur: 168 * time.Hour, calTTL: quotaCalTTLWeekly, metric: &acc.GeminiWeekly},
 		{key: "claude_5h", pool: "claude", windowDur: 5 * time.Hour, calTTL: quotaCalTTL5h, metric: &acc.Claude5h},
@@ -557,12 +599,53 @@ func applyQuotaTokenEstimates(resp *CockpitQuotaResponse, now time.Time, allowPe
 	}
 
 	nowMs := now.UnixMilli()
+
+	// Precompute reset/cycle windows outside both locks so pool usage aggregation runs in a
+	// single zero-allocation pass under poolUsageMu and quotaCalMu only performs O(1) updates.
+	var (
+		queries        [5]poolUsageWindowQuery
+		parsedResetMs  [5]int64
+		parsedHasReset [5]bool
+		anyActive      bool
+	)
+	for i := range specs {
+		m := *specs[i].metric
+		if m == nil || m.IsPlaceholder {
+			continue
+		}
+		resetAt, hasReset := parseQuotaResetTime(m.ResetTime)
+		var resetMs int64
+		var cycleStartMs int64
+		if hasReset {
+			resetMs = resetAt.UnixMilli()
+			if resetMs > nowMs && time.Duration(resetMs-nowMs)*time.Millisecond <= specs[i].windowDur+5*time.Minute {
+				cycleStartMs = resetAt.Add(-specs[i].windowDur).UnixMilli()
+			}
+		}
+		if cycleStartMs == 0 {
+			cycleStartMs = now.Add(-specs[i].windowDur).UnixMilli()
+		}
+		parsedResetMs[i] = resetMs
+		parsedHasReset[i] = hasReset
+		queries[i] = poolUsageWindowQuery{startMs: cycleStartMs, active: true}
+		anyActive = true
+	}
+	if !anyActive {
+		for i := range resp.Accounts {
+			if resp.Accounts[i].ID == acc.ID || (acc.Email != "" && strings.EqualFold(resp.Accounts[i].Email, acc.Email)) {
+				resp.Accounts[i] = *acc
+			}
+		}
+		return
+	}
+
+	cycleSums, coverageStartMs := sumPoolUsageWindows(&queries, nowMs+60000)
 	calDirty := false
 
 	quotaCalMu.Lock()
 	ensureQuotaCalLoadedLocked()
 
-	for _, sp := range specs {
+	for i, sp := range specs {
 		m := *sp.metric
 		if m == nil || m.IsPlaceholder {
 			continue
@@ -580,18 +663,9 @@ func applyQuotaTokenEstimates(resp *CockpitQuotaResponse, now time.Time, allowPe
 			frac = 1
 		}
 
-		resetAt, hasReset := parseQuotaResetTime(cp.ResetTime)
-		var resetMs int64
-		var cycleStartMs int64
-		if hasReset {
-			resetMs = resetAt.UnixMilli()
-			if resetMs > nowMs && time.Duration(resetMs-nowMs)*time.Millisecond <= sp.windowDur+5*time.Minute {
-				cycleStartMs = resetAt.Add(-sp.windowDur).UnixMilli()
-			}
-		}
-		if cycleStartMs == 0 {
-			cycleStartMs = now.Add(-sp.windowDur).UnixMilli()
-		}
+		hasReset := parsedHasReset[i]
+		resetMs := parsedResetMs[i]
+		cycleStartMs := queries[i].startMs
 
 		calKey := acctKey + "|" + sp.key
 		prev, hasPrev := quotaCalEntries[calKey]
@@ -642,12 +716,7 @@ func applyQuotaTokenEstimates(resp *CockpitQuotaResponse, now time.Time, allowPe
 		hasCollectorCoverage := hasReset && coverageStartMs > 0 && coverageStartMs <= cycleStartMs+int64(5*time.Minute/time.Millisecond)
 		hasFullCoverage := hasReset && (observedFromStart || hasCollectorCoverage)
 
-		var cycleUsed int64
-		for _, ev := range events {
-			if ev.Pool == sp.pool && ev.TS >= cycleStartMs && ev.TS <= nowMs+60000 {
-				cycleUsed += ev.Tokens
-			}
-		}
+		cycleUsed := cycleSums[i]
 		cp.EstCycleUsedTokens = cycleUsed
 
 		nextEntry := prev

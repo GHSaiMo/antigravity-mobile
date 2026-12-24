@@ -224,6 +224,17 @@ func (f *FCMClient) SetDeviceToken(token string) {
 	f.deviceToken = strings.TrimSpace(token)
 }
 
+func (f *FCMClient) clearDeviceTokenIfMatch(badToken string) {
+	if f == nil || badToken == "" {
+		return
+	}
+	f.mu.Lock()
+	if f.deviceToken == badToken {
+		f.deviceToken = ""
+	}
+	f.mu.Unlock()
+}
+
 // DeviceToken returns the current device registration token.
 func (f *FCMClient) DeviceToken() string {
 	f.mu.RLock()
@@ -572,10 +583,11 @@ func (f *FCMClient) sendOneRelay(
 		return err
 	}
 	if parsed.Unregistered {
+		slog.Info("[FCM] 🧹 Clearing unregistered FCM device token", "device_id", target.DeviceID, "reason", parsed.Reason)
 		if store != nil && target.DeviceID != "" {
-			slog.Info("[FCM] 🧹 Clearing unregistered FCM device token", "device_id", target.DeviceID, "reason", parsed.Reason)
 			store.ClearFCMToken(target.DeviceID, deviceToken)
 		}
+		f.clearDeviceTokenIfMatch(deviceToken)
 		return nil
 	}
 	if !parsed.OK {
@@ -727,7 +739,7 @@ func (f *FCMClient) doFCMRelayOnce(ctx context.Context, endpoint, authToken stri
 	if parsed.Error == "" && resp.StatusCode >= 500 {
 		parsed.Error = strings.TrimSpace(string(respBody))
 	}
-	if resp.StatusCode == http.StatusNotFound ||
+	if (resp.StatusCode == http.StatusNotFound && strings.EqualFold(strings.TrimSpace(parsed.Source), "fcm")) ||
 		parsed.Reason == "UNREGISTERED" ||
 		parsed.Reason == "SENDER_ID_MISMATCH" {
 		parsed.Unregistered = true
@@ -898,12 +910,15 @@ func (f *FCMClient) sendOne(
 			return fmt.Errorf("fcm redirect blocked (%d)", resp.StatusCode)
 		}
 
+		rawBody := string(respBody)
 		if resp.StatusCode != http.StatusOK {
-			snippet := truncateString(SanitizePushText(string(respBody)), 240)
-			if store != nil && target.DeviceID != "" &&
-				(strings.Contains(snippet, "NotRegistered") || strings.Contains(snippet, "InvalidRegistration")) {
+			snippet := truncateString(SanitizePushText(rawBody), 240)
+			if strings.Contains(rawBody, "NotRegistered") || strings.Contains(rawBody, "InvalidRegistration") {
 				slog.Info("[FCM] 🧹 Clearing unregistered FCM device token", "device_id", target.DeviceID)
-				store.ClearFCMToken(target.DeviceID, deviceToken)
+				if store != nil && target.DeviceID != "" {
+					store.ClearFCMToken(target.DeviceID, deviceToken)
+				}
+				f.clearDeviceTokenIfMatch(deviceToken)
 				return nil
 			}
 			lastErr = fmt.Errorf("fcm server error %d: %s", resp.StatusCode, snippet)
@@ -923,10 +938,12 @@ func (f *FCMClient) sendOne(
 			continue
 		}
 
-		if store != nil && target.DeviceID != "" &&
-			(strings.Contains(string(respBody), `"NotRegistered"`) || strings.Contains(string(respBody), `"InvalidRegistration"`)) {
+		if strings.Contains(rawBody, `"NotRegistered"`) || strings.Contains(rawBody, `"InvalidRegistration"`) {
 			slog.Info("[FCM] 🧹 Clearing unregistered FCM device token", "device_id", target.DeviceID)
-			store.ClearFCMToken(target.DeviceID, deviceToken)
+			if store != nil && target.DeviceID != "" {
+				store.ClearFCMToken(target.DeviceID, deviceToken)
+			}
+			f.clearDeviceTokenIfMatch(deviceToken)
 			return nil
 		}
 

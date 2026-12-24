@@ -124,21 +124,43 @@ type CockpitAccountDetail struct {
 }
 
 var (
-	cachedStorageKey     []byte
-	cachedStorageKeyPath string
-	cachedStorageKeyMu   sync.RWMutex
+	cachedStorageKey        []byte
+	cachedStorageKeyPath    string
+	cachedStorageKeyModTime int64
+	cachedStorageKeySize    int64
+	cachedStorageKeyMu      sync.RWMutex
 )
 
-// GetStorageKey reads the 32-byte AES-256 key from secure-account-storage.key, caching it in memory.
+func invalidateStorageKeyCache() {
+	cachedStorageKeyMu.Lock()
+	clearBytes(cachedStorageKey)
+	cachedStorageKey = nil
+	cachedStorageKeyPath = ""
+	cachedStorageKeyModTime = 0
+	cachedStorageKeySize = 0
+	cachedStorageKeyMu.Unlock()
+}
+
+// GetStorageKey reads the 32-byte AES-256 key from secure-account-storage.key, caching it in memory
+// keyed by file path, mtime, and size so on-disk key rotation is picked up immediately.
 func GetStorageKey() ([]byte, error) {
 	dataDir, err := GetCockpitDataDir()
 	if err != nil {
 		return nil, err
 	}
 	keyPath := filepath.Join(dataDir, storageKeyFile)
+	info, err := os.Stat(keyPath)
+	if err != nil {
+		return nil, fmt.Errorf("read storage key file (%s): %w", keyPath, err)
+	}
+	modTime := info.ModTime().UnixNano()
+	size := info.Size()
 
 	cachedStorageKeyMu.RLock()
-	if len(cachedStorageKey) == 32 && cachedStorageKeyPath == keyPath {
+	if len(cachedStorageKey) == 32 &&
+		cachedStorageKeyPath == keyPath &&
+		cachedStorageKeyModTime == modTime &&
+		cachedStorageKeySize == size {
 		k := make([]byte, 32)
 		copy(k, cachedStorageKey)
 		cachedStorageKeyMu.RUnlock()
@@ -148,7 +170,10 @@ func GetStorageKey() ([]byte, error) {
 
 	cachedStorageKeyMu.Lock()
 	defer cachedStorageKeyMu.Unlock()
-	if len(cachedStorageKey) == 32 && cachedStorageKeyPath == keyPath {
+	if len(cachedStorageKey) == 32 &&
+		cachedStorageKeyPath == keyPath &&
+		cachedStorageKeyModTime == modTime &&
+		cachedStorageKeySize == size {
 		k := make([]byte, 32)
 		copy(k, cachedStorageKey)
 		return k, nil
@@ -165,10 +190,15 @@ func GetStorageKey() ([]byte, error) {
 	if len(keyBytes) != 32 {
 		return nil, fmt.Errorf("invalid storage key length: %d (expected 32)", len(keyBytes))
 	}
-	cachedStorageKey = keyBytes
-	cachedStorageKeyPath = keyPath
+	if int64(len(raw)) == size {
+		clearBytes(cachedStorageKey)
+		cachedStorageKey = keyBytes
+		cachedStorageKeyPath = keyPath
+		cachedStorageKeyModTime = modTime
+		cachedStorageKeySize = size
+	}
 	k := make([]byte, 32)
-	copy(k, cachedStorageKey)
+	copy(k, keyBytes)
 	return k, nil
 }
 

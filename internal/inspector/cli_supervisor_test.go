@@ -975,5 +975,175 @@ func TestCLISupervisorPauseManagedAndWakeup(t *testing.T) {
 	}
 }
 
+type blockingForceScanInspector struct {
+	enteredOnce sync.Once
+	entered     chan struct{}
+	release     chan struct{}
+}
+
+func (b *blockingForceScanInspector) Current() *InstanceInfo      { return nil }
+func (b *blockingForceScanInspector) Scan() *InstanceInfo         { return nil }
+func (b *blockingForceScanInspector) Start()                      {}
+func (b *blockingForceScanInspector) Stop()                       {}
+func (b *blockingForceScanInspector) OnUpdate(func(InstanceInfo)) {}
+func (b *blockingForceScanInspector) ForceScan() *InstanceInfo {
+	b.enteredOnce.Do(func() { close(b.entered) })
+	<-b.release
+	return nil
+}
+
+func TestCLISupervisorStaleReloadSignalDoesNotDoubleRestart(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
+	t.Setenv("MGY_PREFER_TARGET", "cli")
+	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MGY_EXCLUDE_HEADLESS", "")
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "")
+
+	oldOverride := daemonDirOverride
+	daemonDirOverride = filepath.Join(tmpHome, "empty-daemon")
+	defer func() { daemonDirOverride = oldOverride }()
+
+	var (
+		mu      sync.Mutex
+		starts  int
+		firstP  = newFakeManagedProc(8401, "")
+		secondP = newFakeManagedProc(8402, "")
+		thirdP  = newFakeManagedProc(8403, "")
+	)
+
+	sup := NewCLISupervisor(CLISupervisorConfig{
+		PreferCLI: true,
+	})
+	sup.backoffSteps = []time.Duration{15 * time.Millisecond}
+	sup.standbyTick = 25 * time.Millisecond
+	sup.resolveBinaryFn = func(string) (string, error) { return "/mock/bin/agy", nil }
+	sup.cliLockPIDFn = func() int { return 0 }
+	sup.startProcessFn = func(_ string, _ string) (cliManagedProcess, error) {
+		mu.Lock()
+		starts++
+		n := starts
+		mu.Unlock()
+		switch n {
+		case 1:
+			return firstP, nil
+		case 2:
+			// Simulate a stale reload token left in reloadCh from an earlier RestartManaged()
+			// call that raced with firstP exiting via waitCh.
+			select {
+			case sup.reloadCh <- struct{}{}:
+			default:
+			}
+			return secondP, nil
+		default:
+			return thirdP, nil
+		}
+	}
+
+	sup.Start(context.Background())
+	defer sup.Stop()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if st := sup.Status(); st.State == CLISupervisorRunning && st.PID == 8401 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if st := sup.Status(); st.State != CLISupervisorRunning || st.PID != 8401 {
+		t.Fatalf("expected initial PID 8401 running, got %+v", st)
+	}
+
+	// Crash firstP so runLoop starts secondP (while a stale reload token is buffered).
+	firstP.exitCh <- errors.New("exit status 1")
+
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if st := sup.Status(); st.State == CLISupervisorRunning && st.PID == 8402 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if st := sup.Status(); st.State != CLISupervisorRunning || st.PID != 8402 {
+		t.Fatalf("expected PID 8402 running after crash recovery, got %+v", st)
+	}
+
+	time.Sleep(80 * time.Millisecond)
+	mu.Lock()
+	gotStarts := starts
+	mu.Unlock()
+	if gotStarts != 2 || secondP.stopped.Load() != 0 {
+		t.Fatalf("stale reloadCh token caused spurious double restart: starts=%d secondStopped=%d", gotStarts, secondP.stopped.Load())
+	}
+}
+
+func TestCLISupervisorStopWaitsForProbeGoroutine(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
+	t.Setenv("MGY_PREFER_TARGET", "cli")
+	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MGY_EXCLUDE_HEADLESS", "")
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "")
+
+	oldOverride := daemonDirOverride
+	daemonDirOverride = filepath.Join(tmpHome, "empty-daemon")
+	defer func() { daemonDirOverride = oldOverride }()
+
+	insp := &blockingForceScanInspector{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	t.Cleanup(func() {
+		select {
+		case <-insp.release:
+		default:
+			close(insp.release)
+		}
+	})
+
+	proc := newFakeManagedProc(8501, "")
+	sup := NewCLISupervisor(CLISupervisorConfig{
+		PreferCLI: true,
+		Inspector: insp,
+	})
+	sup.probeDelays = []time.Duration{5 * time.Millisecond}
+	sup.resolveBinaryFn = func(string) (string, error) { return "/mock/bin/agy", nil }
+	sup.cliLockPIDFn = func() int { return 0 }
+	sup.startProcessFn = func(_ string, _ string) (cliManagedProcess, error) {
+		return proc, nil
+	}
+
+	sup.Start(context.Background())
+
+	select {
+	case <-insp.entered:
+	case <-time.After(2 * time.Second):
+		sup.Stop()
+		t.Fatal("probeUntilConnected never entered ForceScan")
+	}
+
+	stopDone := make(chan struct{})
+	go func() {
+		sup.Stop()
+		close(stopDone)
+	}()
+
+	select {
+	case <-stopDone:
+		t.Fatal("Stop() returned while probeUntilConnected goroutine was still executing ForceScan")
+	case <-time.After(60 * time.Millisecond):
+	}
+
+	close(insp.release)
+	select {
+	case <-stopDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Stop() did not finish after probeUntilConnected returned")
+	}
+}
+
+
 
 

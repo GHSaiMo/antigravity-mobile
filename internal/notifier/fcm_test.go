@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -714,5 +715,124 @@ func TestNotifier_FCMPreferenceOnlyUpdatePersistence(t *testing.T) {
 	}
 	if snap[1].Notification.ChannelID != "antigravity_error_silence" || snap[1].Notification.Sound != "" {
 		t.Errorf("silent error = %+v", snap[1].Notification)
+	}
+}
+
+func TestFCMUnregisteredClearsMirroredLegacyTokenAndStopsResending(t *testing.T) {
+	t.Run("relay_mode", func(t *testing.T) {
+		var hits atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"ok":false,"status":404,"reason":"UNREGISTERED","source":"fcm","unregistered":true}`))
+		}))
+		defer srv.Close()
+
+		store, err := NewPushDeviceStore("")
+		if err != nil {
+			t.Fatalf("NewPushDeviceStore: %v", err)
+		}
+		n := NewNotifier(config.NotificationConfig{
+			Enabled:     true,
+			FCMEnabled:  true,
+			FCMRelayURL: srv.URL,
+		})
+		n.AttachPushStore(store)
+		if err := n.UpsertFCMDevice("and-dead", "fcm_dead_tok_1", "en", nil, nil, ""); err != nil {
+			t.Fatalf("UpsertFCMDevice: %v", err)
+		}
+
+		// 1st push discovers UNREGISTERED and clears the dead token.
+		if err := n.NotifyCompleted("cas-dead-1", "Task 1", 1); err != nil {
+			t.Fatalf("1st NotifyCompleted should handle UNREGISTERED cleanly, got: %v", err)
+		}
+		if got := hits.Load(); got != 1 {
+			t.Fatalf("expected 1 relay hit on initial UNREGISTERED, got %d", got)
+		}
+		if store.HasAnyFCMDevice() {
+			t.Fatalf("expected store FCM token cleared after UNREGISTERED")
+		}
+
+		// 2nd push MUST NOT fall back to the mirrored legacy deviceToken and resend to relay.
+		_ = n.NotifyCompleted("cas-dead-2", "Task 2", 2)
+		if got := hits.Load(); got != 1 {
+			t.Fatalf("expected 0 additional relay hits after token was cleared, got %d total hits", got)
+		}
+	})
+
+	t.Run("legacy_direct_mode_long_body", func(t *testing.T) {
+		var hits atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits.Add(1)
+			w.WriteHeader(http.StatusBadRequest)
+			// Place NotRegistered past the 240-char snippet truncation threshold.
+			_, _ = w.Write([]byte(`{"padding":"` + strings.Repeat("x", 260) + `","error":"NotRegistered"}`))
+		}))
+		defer srv.Close()
+
+		store, err := NewPushDeviceStore("")
+		if err != nil {
+			t.Fatalf("NewPushDeviceStore: %v", err)
+		}
+		n := NewNotifier(config.NotificationConfig{
+			Enabled:      true,
+			FCMEnabled:   true,
+			FCMEndpoint:  srv.URL,
+			FCMServerKey: "legacy-key",
+		})
+		n.AttachPushStore(store)
+		if err := n.UpsertFCMDevice("and-legacy-dead", "fcm_legacy_dead_1", "en", nil, nil, ""); err != nil {
+			t.Fatalf("UpsertFCMDevice: %v", err)
+		}
+
+		if err := n.NotifyCompleted("cas-ld-1", "Task 1", 1); err != nil {
+			t.Fatalf("1st legacy NotifyCompleted should clear NotRegistered token, got: %v", err)
+		}
+		if store.HasAnyFCMDevice() {
+			t.Fatalf("expected store FCM token cleared after legacy NotRegistered")
+		}
+		_ = n.NotifyCompleted("cas-ld-2", "Task 2", 2)
+		if got := hits.Load(); got != 1 {
+			t.Fatalf("expected 0 additional direct FCM hits after token cleared, got %d total hits", got)
+		}
+	})
+}
+
+func TestFCMRelayRoute404DoesNotWipeValidDeviceToken(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Simulate an older self-hosted push relay without /v1/push/fcm returning route 404.
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"ok":false,"error":"not found"}`))
+	}))
+	defer srv.Close()
+
+	store, err := NewPushDeviceStore("")
+	if err != nil {
+		t.Fatalf("NewPushDeviceStore: %v", err)
+	}
+	if err := store.UpsertFCMToken("and-valid", "valid_fcm_token_keep", "en", nil); err != nil {
+		t.Fatalf("UpsertFCMToken: %v", err)
+	}
+
+	client := NewFCMClient(config.NotificationConfig{
+		Enabled:     true,
+		FCMEnabled:  true,
+		FCMRelayURL: srv.URL,
+	})
+	client.SetPushStore(store)
+
+	err = client.Send(context.Background(), PushPayload{
+		Title:    "Done",
+		Body:     "Task finished",
+		Category: "antigravity_complete",
+	})
+	if err == nil {
+		t.Fatalf("expected relay route 404 to return an error, got nil")
+	}
+	targets := store.ListFCMTargets()
+	if len(targets) != 1 || targets[0].Token != "valid_fcm_token_keep" {
+		t.Fatalf("expected valid FCM token preserved on relay route 404, got targets=%+v", targets)
 	}
 }

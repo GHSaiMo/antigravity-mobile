@@ -36,6 +36,8 @@ var (
 	ErrElevationRequired = errors.New("administrator privileges required")
 	// ErrUnsupportedPlatform indicates the host OS has no native service manager implementation.
 	ErrUnsupportedPlatform = errors.New("unsupported platform")
+
+	followLogsPollInterval = 400 * time.Millisecond
 )
 
 // InstallConfig defines how mgy should be registered with the OS service manager.
@@ -310,7 +312,7 @@ func TailLogs(path string, n int) ([]string, error) {
 	if _, err := f.Seek(start, io.SeekStart); err != nil {
 		return nil, err
 	}
-	raw, err := io.ReadAll(f)
+	raw, err := io.ReadAll(io.LimitReader(f, 2*maxRead))
 	if err != nil {
 		return nil, err
 	}
@@ -346,11 +348,17 @@ func FollowLogs(ctx context.Context, path string, initialLines int, out io.Write
 	}
 
 	var offset int64
+	var lastInfo os.FileInfo
 	if fi, err := os.Stat(path); err == nil {
 		offset = fi.Size()
+		lastInfo = fi
 	}
 
-	ticker := time.NewTicker(400 * time.Millisecond)
+	pollInterval := followLogsPollInterval
+	if pollInterval <= 0 {
+		pollInterval = 400 * time.Millisecond
+	}
+	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 
 	for {
@@ -362,16 +370,23 @@ func FollowLogs(ctx context.Context, path string, initialLines int, out io.Write
 			if err != nil {
 				continue
 			}
-			if fi.Size() < offset {
-				// File was truncated or rotated.
+			if (lastInfo != nil && !os.SameFile(lastInfo, fi)) || fi.Size() < offset {
+				// File was rotated (new file identity) or truncated.
 				offset = 0
 			}
+			lastInfo = fi
 			if fi.Size() == offset {
 				continue
 			}
 			f, err := os.Open(path)
 			if err != nil {
 				continue
+			}
+			if openedInfo, sErr := f.Stat(); sErr == nil {
+				if !os.SameFile(lastInfo, openedInfo) {
+					offset = 0
+				}
+				lastInfo = openedInfo
 			}
 			if _, err := f.Seek(offset, io.SeekStart); err == nil {
 				chunk, rErr := io.ReadAll(io.LimitReader(f, 1024*1024))
