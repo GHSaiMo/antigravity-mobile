@@ -329,11 +329,11 @@ var (
 	replOnboardingFeature    = []byte("onboarding:{feature:{enabled:!1,screens:[]}")
 	anchorInitialStepsSlice  = []byte("minBatchSize:15,multiplier:.5,maxBatchSize:50")
 	replInitialStepsSlice    = []byte("${1}-250${2}minBatchSize:50,multiplier:1,maxBatchSize:250${3}")
-	anchorToolGroupKey       = []byte("toolGroupCollapsible")
+	anchorToolGroupKey       = []byte(`type:"toolGroupCollapsible"`)
 	replToolGroupKey         = []byte(`${1}=${2}(${3}[${3}.length-1]?.metadata);${4}.push({type:"toolGroupCollapsible",key:${8}?"tools-active":` + "`tools-end-$${${1}>=0?${1}:`pos$${${5}}`}`" + `,steps:${3},debugMode:${6},isActive:${7},isRunning:${8},focus:${9}})`)
-	anchorSubagentGroupKey   = []byte("subagentGroupCollapsible")
+	anchorSubagentGroupKey   = []byte(`type:"subagentGroupCollapsible"`)
 	replSubagentGroupKey     = []byte(`${1}=${2}(${3}[${3}.length-1]?.metadata);${4}.push({type:"subagentGroupCollapsible",key:${1}>=0?` + "`subagent-group-$${${1}}`" + `:` + "`subagent-group-pos-$${${4}.length}`" + `,steps:${3}})`)
-	anchorJ4InitState        = []byte(".useRef)(")
+	anchorJ4InitState        = []byte(`.current=!0);var [`)
 	replJ4InitState          = []byte(`var _j4i=${10}!==void 0?${10}:${4};var [${1},${2}]=(0,${3}.useState)(_j4i);${5}=typeof ${5}==="function"?${5}(${1}):${5};var ${6}=${7}??(typeof ${5}==="string"?${5}:void 0);${7}=(0,${3}.useRef)(_j4i);${1}&&(${7}.current=!0);var [${8},${9}]=(0,${3}.useState)(${10}??!1);${10}!==void 0&&${10}!==${8}&&(${9}(${10}),${2}(${10}));`)
 	anchorJ4OpacityInit      = []byte("?requestAnimationFrame((")
 	replJ4OpacityInit        = []byte(`var [${1},${2}]=(0,${3}.useState)(${5});(0,${3}.useEffect)(()=>{${5}?requestAnimationFrame(()=>${2}(!0)):${2}(!1)},[${5}]);`)
@@ -343,7 +343,7 @@ func patchMainJSInto(buf *l10nPingPong) {
 	// Strip blocking Google Fonts stylesheet imports to eliminate 15-30s browser render lock.
 	// Replace the entire @import statement with a self-contained closed CSS comment so it never
 	// leaves an unclosed `/*` that would swallow subsequent SVG <style> rules (e.g. Mermaid vars).
-	buf.replaceRegexp(reGoogleFontsImport, anchorGoogleFontsImport, replGoogleFontsImport)
+	buf.replaceRegexpWindowed(reGoogleFontsImport, anchorGoogleFontsImport, replGoogleFontsImport, 2048)
 
 	// Immediately abort old conversation StreamAgentStateUpdates streams upon session switch.
 	// Upstream TrajectoriesContextProvider sets a 30-second delay (3E4 ms) in _scheduleGc
@@ -353,11 +353,11 @@ func patchMainJSInto(buf *l10nPingPong) {
 	// causing subsequent requests (and new session streams) to stall in browser queue for exactly 30 seconds.
 	// Replacing 3E4 with 0 ensures the previous conversation's stream AbortController aborts on the next event loop tick.
 	if !buf.replaceExact(oldDisposeGCFast, newDisposeGCFast) {
-		buf.replaceRegexp(reDisposeGC, anchorDisposeGC, replDisposeGC)
+		buf.replaceRegexpWindowed(reDisposeGC, anchorDisposeGC, replDisposeGC, 256)
 	}
 	// Antigravity 2.38.0+: devirtualized TrajectoriesContextProvider _scheduleGc helper
 	// (`c.gcTimer=setTimeout(()=>{a.JSC$...__states.get(b)===c&&c.holds<=0&&cub(a,b)},3E4)`).
-	buf.replaceRegexp(reDisposeGCV2, anchorDisposeGCV2, replDisposeGC)
+	buf.replaceRegexpWindowed(reDisposeGCV2, anchorDisposeGCV2, replDisposeGC, 512)
 
 	// Completely disable web onboarding / login redirect trap in main.js.
 	// When accessed via browser, upstream main.js enables onboarding screens [2, 7, 1, 8] or [7]
@@ -367,16 +367,16 @@ func patchMainJSInto(buf *l10nPingPong) {
 	// where it gets trapped because `c.login` prevents automatic redirection back to `/`.
 	// Neutralizing `q = !1` / `p = !1`, `hasOnboardingScreens: !1`, and disabling onboarding
 	// feature flags prevents any web redirection to /onboarding across minified variable renames.
-	buf.replaceRegexp(reOnboardingNeedCheck, anchorOnboardingNeed, replOnboardingNeed)
-	buf.replaceRegexp(reHasOnboardingScreens, anchorHasOnboarding, replHasOnboarding)
-	buf.replaceRegexp(reOnboardingFeature, anchorOnboardingFeature, replOnboardingFeature)
+	buf.replaceRegexpWindowed(reOnboardingNeedCheck, anchorOnboardingNeed, replOnboardingNeed, 256)
+	buf.replaceRegexpWindowed(reHasOnboardingScreens, anchorHasOnboarding, replHasOnboarding, 128)
+	buf.replaceRegexpWindowed(reOnboardingFeature, anchorOnboardingFeature, replOnboardingFeature, 512)
 
 	// Eliminate multi-flash & mid-screen layout jump when switching to long/active conversations.
-	buf.replaceRegexp(reInitialStepsSlice, anchorInitialStepsSlice, replInitialStepsSlice)
-	buf.replaceRegexp(reToolGroupKey, anchorToolGroupKey, replToolGroupKey)
-	buf.replaceRegexp(reSubagentGroupKey, anchorSubagentGroupKey, replSubagentGroupKey)
-	buf.replaceRegexp(reJ4InitState, anchorJ4InitState, replJ4InitState)
-	buf.replaceRegexp(reJ4OpacityInit, anchorJ4OpacityInit, replJ4OpacityInit)
+	buf.replaceRegexpWindowed(reInitialStepsSlice, anchorInitialStepsSlice, replInitialStepsSlice, 512)
+	buf.replaceRegexpWindowed(reToolGroupKey, anchorToolGroupKey, replToolGroupKey, 512)
+	buf.replaceRegexpWindowed(reSubagentGroupKey, anchorSubagentGroupKey, replSubagentGroupKey, 512)
+	buf.replaceRegexpWindowed(reJ4InitState, anchorJ4InitState, replJ4InitState, 512)
+	buf.replaceRegexpWindowed(reJ4OpacityInit, anchorJ4OpacityInit, replJ4OpacityInit, 512)
 }
 
 // PatchMainJS applies essential non-language runtime patches to upstream main.js
@@ -446,11 +446,10 @@ func translateLiteralWithMaps(data []byte, start, end int, anywhere, uiProp, hea
 	if len(content) < 2 {
 		return "", false
 	}
-	key := string(content)
-	trAny, inAny := anywhere[key]
-	trProp, inProp := uiProp[key]
-	trHdr, inHdr := headerProp[key]
-	trSafe, inSafe := safe[key]
+	trAny, inAny := anywhere[string(content)]
+	trProp, inProp := uiProp[string(content)]
+	trHdr, inHdr := headerProp[string(content)]
+	trSafe, inSafe := safe[string(content)]
 	if !inAny && !inProp && !inHdr && !inSafe {
 		return "", false
 	}

@@ -186,6 +186,14 @@ func (b *l10nPingPong) replaceRegexp(re *regexp.Regexp, anchor, repl []byte) boo
 	return changed
 }
 
+func (b *l10nPingPong) replaceRegexpWindowed(re *regexp.Regexp, anchor, repl []byte, window int) bool {
+	out, changed := replaceRegexpWindowedInto(b.cur, b.scratch, re, anchor, repl, window)
+	if changed {
+		b.commit(out)
+	}
+	return changed
+}
+
 func (b *l10nPingPong) applyPatchSet(exacts []staticReplacement, patches []l10nPatch) {
 	for _, p := range exacts {
 		b.replaceExact(p.old, p.new)
@@ -198,11 +206,87 @@ func (b *l10nPingPong) applyPatchSet(exacts []staticReplacement, patches []l10nP
 	}
 }
 
+// jsByteRarityRank scores byte rarity in minified JS bundles (lower = rarer) so exact search
+// can anchor SIMD bytes.IndexByte on a rare byte instead of letting Go's bytes.Index fall back
+// to scalar Rabin-Karp on >63B patterns or common 2-byte prefixes like `one:`, `case`, `return`.
+func jsByteRarityRank(c byte) uint8 {
+	if c >= 0x80 || c == '\\' || c == '`' || c == '~' || c == '@' || c == '#' || c == '%' || c == '^' || c == '$' {
+		return 0
+	}
+	if c == '?' || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+		return 1
+	}
+	if c == '"' || c == '\'' || c == ':' || c == '[' || c == ']' || c == '!' {
+		return 2
+	}
+	return 3
+}
+
+func pickRareNeedleOffset(sep []byte) int {
+	bestIdx := 0
+	bestRank := uint8(255)
+	for i, c := range sep {
+		r := jsByteRarityRank(c)
+		if r < bestRank {
+			bestRank = r
+			bestIdx = i
+			if r == 0 {
+				break
+			}
+		}
+	}
+	return bestIdx
+}
+
+func indexBytesExactFast(s, sep []byte) int {
+	n := len(sep)
+	if n == 0 {
+		return 0
+	}
+	if n > len(s) {
+		return -1
+	}
+	if n == 1 {
+		return bytes.IndexByte(s, sep[0])
+	}
+	// Short patterns with uncommon leading bytes already stay on stdlib SIMD fast path;
+	// use rare-byte SIMD scan for longer patterns or common JS prefixes.
+	if n <= 16 && jsByteRarityRank(sep[0]) <= 1 {
+		return bytes.Index(s, sep)
+	}
+	off := pickRareNeedleOffset(sep)
+	c := sep[off]
+	endLimit := len(s) - n + off + 1
+	pos := off
+	fails := 0
+	for pos < endLimit {
+		j := bytes.IndexByte(s[pos:endLimit], c)
+		if j < 0 {
+			return -1
+		}
+		matchPos := pos + j
+		cand := matchPos - off
+		if bytes.Equal(s[cand:cand+n], sep) {
+			return cand
+		}
+		pos = matchPos + 1
+		fails++
+		// Guard against adversarial inputs saturated with `c`: fall back to stdlib linear search.
+		if fails >= 64 && fails*16 > matchPos {
+			if idx := bytes.Index(s[cand+1:], sep); idx >= 0 {
+				return cand + 1 + idx
+			}
+			return -1
+		}
+	}
+	return -1
+}
+
 func replaceExactInto(src, dst, old, repl []byte) ([]byte, bool) {
 	if len(old) == 0 {
 		return bytes.ReplaceAll(src, old, repl), true
 	}
-	j := bytes.Index(src, old)
+	j := indexBytesExactFast(src, old)
 	if j < 0 {
 		return src, false
 	}
@@ -213,7 +297,7 @@ func replaceExactInto(src, dst, old, repl []byte) ([]byte, bool) {
 		out = append(out, src[last:pos]...)
 		out = append(out, repl...)
 		last = pos + len(old)
-		next := bytes.Index(src[last:], old)
+		next := indexBytesExactFast(src[last:], old)
 		if next < 0 {
 			break
 		}
@@ -223,7 +307,7 @@ func replaceExactInto(src, dst, old, repl []byte) ([]byte, bool) {
 }
 
 func replaceRegexpFullInto(src, dst []byte, re *regexp.Regexp, anchor, repl []byte) ([]byte, bool) {
-	if len(anchor) > 0 && !bytes.Contains(src, anchor) {
+	if len(anchor) > 0 && indexBytesExactFast(src, anchor) < 0 {
 		return src, false
 	}
 	matches := re.FindAllSubmatchIndex(src, -1)
@@ -236,6 +320,49 @@ func replaceRegexpFullInto(src, dst []byte, re *regexp.Regexp, anchor, repl []by
 		out = append(out, src[last:loc[0]]...)
 		out = re.Expand(out, repl, src, loc)
 		last = loc[1]
+	}
+	return append(out, src[last:]...), true
+}
+
+func replaceRegexpWindowedInto(src, dst []byte, re *regexp.Regexp, anchor, repl []byte, window int) ([]byte, bool) {
+	if window <= 0 || len(anchor) == 0 {
+		return replaceRegexpFullInto(src, dst, re, anchor, repl)
+	}
+
+	var out []byte
+	last, i := 0, 0
+	for {
+		j := indexBytesExactFast(src[i:], anchor)
+		if j < 0 {
+			break
+		}
+		pos := i + j
+		lo, hi := pos-window, pos+len(anchor)+window
+		if lo < last {
+			lo = last
+		}
+		if hi > len(src) {
+			hi = len(src)
+		}
+		loc := re.FindSubmatchIndex(src[lo:hi])
+		if loc == nil || lo+loc[1] <= pos {
+			i = pos + len(anchor)
+			continue
+		}
+		if out == nil {
+			out = ensureL10nScratch(dst, len(src))
+		}
+		out = append(out, src[last:lo+loc[0]]...)
+		out = re.Expand(out, repl, src[lo:hi], loc)
+		last = lo + loc[1]
+		if last <= i {
+			i++
+		} else {
+			i = last
+		}
+	}
+	if out == nil {
+		return src, false
 	}
 	return append(out, src[last:]...), true
 }
@@ -256,53 +383,14 @@ func (p *l10nPatch) applyInto(src, dst []byte) ([]byte, bool) {
 		repl = []byte(p.repl)
 	}
 
-	if p.window == 0 || len(anchor) == 0 {
-		return replaceRegexpFullInto(src, dst, p.re, anchor, repl)
-	}
-
-	var out []byte
-	last, i := 0, 0
-	for {
-		j := bytes.Index(src[i:], anchor)
-		if j < 0 {
-			break
-		}
-		pos := i + j
-		lo, hi := pos-p.window, pos+len(anchor)+p.window
-		if lo < last {
-			lo = last
-		}
-		if hi > len(src) {
-			hi = len(src)
-		}
-		loc := p.re.FindSubmatchIndex(src[lo:hi])
-		if loc == nil || lo+loc[1] <= pos {
-			i = pos + len(anchor)
-			continue
-		}
-		if out == nil {
-			out = ensureL10nScratch(dst, len(src))
-		}
-		out = append(out, src[last:lo+loc[0]]...)
-		out = p.re.Expand(out, repl, src[lo:hi], loc)
-		last = lo + loc[1]
-		if last <= i {
-			i++
-		} else {
-			i = last
-		}
-	}
-	if out == nil {
-		return src, false
-	}
-	return append(out, src[last:]...), true
+	return replaceRegexpWindowedInto(src, dst, p.re, anchor, repl, p.window)
 }
 
 // applyTplInto 使用 SIMD bytes.Index 直接匹配带非空前缀的 tpl 模板规则，全程无正则开销与堆分配。
 // 内部缓存下一个 '}' 位置并设线性扫描预算，防止重复未闭合前缀触发 O(N^2) 退化。
 func (p *l10nPatch) applyTplInto(src, dst []byte) ([]byte, bool) {
 	prefix := p.tplParts[0]
-	j := bytes.Index(src, prefix)
+	j := indexBytesExactFast(src, prefix)
 	if j < 0 {
 		return src, false
 	}
@@ -388,7 +476,7 @@ func (p *l10nPatch) applyTplInto(src, dst []byte) ([]byte, bool) {
 		if i >= len(src) {
 			break
 		}
-		next := bytes.Index(src[i:], prefix)
+		next := indexBytesExactFast(src[i:], prefix)
 		if next < 0 {
 			break
 		}

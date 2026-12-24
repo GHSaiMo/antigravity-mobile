@@ -1,12 +1,17 @@
 package proxy
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1024,5 +1029,138 @@ func TestReadSwarmBoardWindow_DiskFallbackRingAndEarlyExit(t *testing.T) {
 	msgsAfter, _, _, hasMoreAfter, _, _ := readSwarmBoardWindow(boardPath, fi.ModTime().UnixNano(), fi.Size(), 50, 0, 10)
 	if len(msgsAfter) != 10 || hasMoreAfter || msgsAfter[0].Seq != 51 || msgsAfter[9].Seq != 60 {
 		t.Fatalf("afterSeq early-exit mismatch: len=%d hasMore=%v first=%d last=%d", len(msgsAfter), hasMoreAfter, msgsAfter[0].Seq, msgsAfter[len(msgsAfter)-1].Seq)
+	}
+}
+
+func TestIndexBytesExactFast_ParityAndAdversarialFallback(t *testing.T) {
+	cases := []struct {
+		name string
+		s    []byte
+		sep  []byte
+	}{
+		{"empty_sep", []byte("abc"), nil},
+		{"empty_src", nil, []byte("abc")},
+		{"sep_longer_than_src", []byte("ab"), []byte("abc")},
+		{"single_byte_hit", []byte("xyzA123"), []byte("A")},
+		{"single_byte_miss", []byte("xyz123"), []byte("A")},
+		{"long_pattern_hit", append(bytes.Repeat([]byte("function f(a){return a;}"), 50), []byte(`one:"less than a second",other:"less than {{count}} seconds"`)...), []byte(`one:"less than a second",other:"less than {{count}} seconds"`)},
+		{"long_pattern_miss", bytes.Repeat([]byte("function f(a){return a;}"), 50), []byte(`one:"less than a second",other:"less than {{count}} seconds"`)},
+		{"rare_byte_saturated_adversarial", append(bytes.Repeat([]byte("?"), 4096), []byte("?needle!")...), []byte("?needle!")},
+		{"rare_byte_saturated_miss", bytes.Repeat([]byte("?"), 4096), []byte("?needle!")},
+		{"utf8_non_ascii_hit", []byte("abc中文needle结束"), []byte("中文needle")},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			want := bytes.Index(tc.s, tc.sep)
+			got := indexBytesExactFast(tc.s, tc.sep)
+			if got != want {
+				t.Fatalf("indexBytesExactFast = %d, want %d", got, want)
+			}
+		})
+	}
+}
+
+func TestPatchMainJS_WindowedParityAllRules(t *testing.T) {
+	// Verify every PatchMainJS rule (including consecutive occurrences & J4 state) still matches cleanly.
+	input := []byte(
+		`@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600');` +
+			`@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono");` +
+			`c.gcTimer=setTimeout(()=>{a.states.get(b)===c&&c.holds<=0&&fn(a,b)},3E4);` +
+			`var q=!p?.length||p.includes(2);return{hasOnboardingScreens:g,onboarding:{feature:{enabled:!0,screens:[2,7]}}};` +
+			`const s={startIndex:-50},b={startIndex:-1},c={startIndex:0,endIndexExclusive:0},d={expansion:{minBatchSize:15,multiplier:.5,maxBatchSize:50}};` +
+			`var [x,setX]=(0,R.useState)(init);l=typeof l==="function"?l(x):l;var z=y??(typeof l==="string"?l:void 0);y=(0,R.useRef)(z);x&&(y.current=!0);var [o,setO]=(0,R.useState)(!1);p!==void 0&&p!==o&&(setO(p),setX(p));` +
+			`var [vis,setVis]=(0,R.useState)(initVis);(0,R.useEffect)(()=>{open?requestAnimationFrame(()=>setVis(!0)):setVis(!1)},[open]);`,
+	)
+	out := PatchMainJS(input)
+	if bytes.Contains(out, []byte("fonts.googleapis.com/")) {
+		t.Fatalf("expected all Google Fonts imports stripped: %s", string(out))
+	}
+	if bytes.Contains(out, []byte(",3E4)")) {
+		t.Fatalf("expected gcTimer 3E4 patched to 0: %s", string(out))
+	}
+	if !bytes.Contains(out, []byte("q=!1")) || !bytes.Contains(out, []byte("hasOnboardingScreens:!1")) || !bytes.Contains(out, []byte("enabled:!1,screens:[]")) {
+		t.Fatalf("expected onboarding checks neutralized: %s", string(out))
+	}
+	if !bytes.Contains(out, []byte("startIndex:-250")) || !bytes.Contains(out, []byte("maxBatchSize:250")) {
+		t.Fatalf("expected initial steps slice expanded: %s", string(out))
+	}
+	if !bytes.Contains(out, []byte("var _j4i=")) {
+		t.Fatalf("expected J4 init state patched: %s", string(out))
+	}
+	if !bytes.Contains(out, []byte("useState)(open)")) {
+		t.Fatalf("expected J4 opacity init patched: %s", string(out))
+	}
+}
+
+func TestGuardedAIAssistClient_ReusesPooledProxyTransport(t *testing.T) {
+	// Start a local HTTPS backend + HTTP CONNECT proxy and verify 3 sequential requests
+	// to the same host reuse the pooled http.Transport and establish only 1 CONNECT tunnel.
+	backendSrv, pool := newSelfSignedHTTPSServerForHost(t, "edge.microsoft.com", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`["ok"]`))
+	}))
+	backendAddr := backendSrv.Listener.Addr().String()
+
+	var connectCount atomic.Int32
+	proxyLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxyLn.Close()
+	go func() {
+		for {
+			clientConn, aErr := proxyLn.Accept()
+			if aErr != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				br := bufio.NewReader(c)
+				req, rErr := http.ReadRequest(br)
+				if rErr != nil || req.Method != http.MethodConnect {
+					return
+				}
+				connectCount.Add(1)
+				up, dErr := net.Dial("tcp", backendAddr)
+				if dErr != nil {
+					return
+				}
+				defer up.Close()
+				_, _ = io.WriteString(c, "HTTP/1.1 200 Connection Established\r\n\r\n")
+				done := make(chan struct{}, 2)
+				go func() { _, _ = io.Copy(up, br); done <- struct{}{} }()
+				go func() { _, _ = io.Copy(c, up); done <- struct{}{} }()
+				<-done
+			}(clientConn)
+		}
+	}()
+
+	proxyURL, _ := url.Parse("http://" + proxyLn.Addr().String())
+	c := newGuardedAIAssistClient(nil)
+	rt := c.Transport.(*guardedAIAssistRoundTripper)
+	rt.proxyFunc = http.ProxyURL(proxyURL)
+	rt.directTransport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+	t.Cleanup(c.CloseIdleConnections)
+
+	for i := 0; i < 3; i++ {
+		req, _ := http.NewRequest(http.MethodPost, "https://edge.microsoft.com/translate/translatetext", strings.NewReader(`["Hello"]`))
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatalf("req %d failed: %v", i, err)
+		}
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("req %d status=%d", i, resp.StatusCode)
+		}
+	}
+	if got := connectCount.Load(); got != 1 {
+		t.Fatalf("expected 1 pooled CONNECT tunnel reused across 3 requests, got %d", got)
+	}
+	rt.proxyTrMu.Lock()
+	pooledCount := len(rt.proxyTransports)
+	rt.proxyTrMu.Unlock()
+	if pooledCount != 1 {
+		t.Fatalf("expected 1 pooled proxy transport, got %d", pooledCount)
 	}
 }
