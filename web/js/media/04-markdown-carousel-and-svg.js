@@ -1185,14 +1185,21 @@ const SVG_URL_PRESENTATION_ATTRS = new Set([
 ]);
 
 function decodeCssEscapesForSanitizer(cssText) {
-  return String(cssText || "")
-    .replace(/\u0000/g, "")
-    .replace(/\\([0-9a-fA-F]{1,6})\s?/g, (_, hex) => {
-      const cp = parseInt(hex, 16);
-      if (!Number.isFinite(cp) || cp <= 0 || cp > 0x10ffff) return "";
-      try { return String.fromCodePoint(cp); } catch (_) { return ""; }
-    })
-    .replace(/\\([^\r\n\f0-9a-fA-F])/g, "$1");
+  let out = String(cssText || "");
+  for (let pass = 0; pass < 16; pass++) {
+    const next = out
+      .replace(/\u0000/g, "")
+      .replace(/\\(?:\r\n|[\r\n\f])/g, "")
+      .replace(/\\([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?/g, (_, hex) => {
+        const cp = parseInt(hex, 16);
+        if (!Number.isFinite(cp) || cp <= 0 || cp > 0x10ffff) return "";
+        try { return String.fromCodePoint(cp); } catch (_) { return ""; }
+      })
+      .replace(/\\([^\r\n\f0-9a-fA-F])/g, "$1");
+    if (next === out) break;
+    out = next;
+  }
+  return out.replace(/\\/g, "");
 }
 
 function replaceCssFunctionCalls(cssText, fnNames, replacer) {
@@ -1335,6 +1342,69 @@ function scopeSvgCssBlock(cssText, scopeId, _depth = 0) {
       .map((sel) => (isAlreadyScopedToPrefix(sel) ? sel : `${prefix} ${sel}`))
       .join(", ");
 
+  const stripNestedCssBlocks = (declBody) => {
+    const s = String(declBody || "");
+    if (!s.includes("{") && !s.includes("}")) return s;
+    let res = "";
+    let segStart = 0;
+    let idx = 0;
+    const len = s.length;
+    let q = "";
+    while (idx < len) {
+      const ch = s[idx];
+      if (q) {
+        if (ch === "\\" && idx + 1 < len) { idx += 2; continue; }
+        if (ch === q || ch === "\n" || ch === "\r" || ch === "\f") q = "";
+        idx++;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        q = ch;
+        idx++;
+        continue;
+      }
+      if (ch === ";") {
+        res += s.slice(segStart, idx + 1);
+        idx++;
+        segStart = idx;
+        continue;
+      }
+      if (ch === "{") {
+        // Drop the entire nested selector/at-rule header (from segStart) and its balanced {...} block
+        // so CSS Nesting (e.g. `:root:has(&) body { ... }`) cannot break out of `#scopeId`.
+        let nestedDepth = 1;
+        let nq = "";
+        idx++;
+        while (idx < len && nestedDepth > 0) {
+          const nc = s[idx];
+          if (nq) {
+            if (nc === "\\" && idx + 1 < len) { idx += 2; continue; }
+            if (nc === nq || nc === "\n" || nc === "\r" || nc === "\f") nq = "";
+            idx++;
+            continue;
+          }
+          if (nc === '"' || nc === "'") { nq = nc; idx++; continue; }
+          if (nc === "{") nestedDepth++;
+          else if (nc === "}") nestedDepth--;
+          idx++;
+        }
+        segStart = idx;
+        continue;
+      }
+      if (ch === "}") {
+        res += s.slice(segStart, idx);
+        idx++;
+        segStart = idx;
+        continue;
+      }
+      idx++;
+    }
+    if (segStart < len) {
+      res += s.slice(segStart);
+    }
+    return res;
+  };
+
   let out = "";
   let i = 0;
   const n = cleaned.length;
@@ -1393,8 +1463,9 @@ function scopeSvgCssBlock(cssText, scopeId, _depth = 0) {
     } else if (lowerHeader.startsWith("@")) {
       continue;
     } else {
+      const flatBody = stripNestedCssBlocks(body);
       const scopedSel = scopeSelectorList(header);
-      if (scopedSel) out += `${scopedSel}{${body}}`;
+      if (scopedSel && flatBody.trim()) out += `${scopedSel}{${flatBody}}`;
     }
   }
   return out;

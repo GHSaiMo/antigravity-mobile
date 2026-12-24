@@ -2063,23 +2063,38 @@
       if (ttl) ttl.textContent = title || _t("Sidecar 界面");
       sc?.classList.remove("hidden");
       if (frame) {
+        const openSeq = (this._sidecarOpenSeq = (this._sidecarOpenSeq || 0) + 1);
+        if (this._sidecarFetchCtrl) {
+          try { this._sidecarFetchCtrl.abort(); } catch (_) {}
+          this._sidecarFetchCtrl = null;
+        }
         const isRelay = Boolean(window.__MGY_E2EE__ && typeof window.__MGY_E2EE__.isRelayOrigin === "function" && window.__MGY_E2EE__.isRelayOrigin());
         if (isRelay && isDevPreview) {
           if (typeof frame.removeAttribute === "function") frame.removeAttribute("src");
           frame.srcdoc = `<!doctype html><html dir="${docDir}"><body style="margin:0;background:#0b0e14;color:#94a3b8;font-family:-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;">${escapeHtml(_t("加载中…"))}</body></html>`;
-          fetch(safeUrl, { headers: { Accept: "text/html,*/*;q=0.8" } })
+          const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+          this._sidecarFetchCtrl = ctrl;
+          fetch(safeUrl, { headers: { Accept: "text/html,*/*;q=0.8" }, signal: ctrl?.signal })
             .then(async (res) => {
               const txt = await res.text();
-              if (sc?.classList.contains("hidden")) return;
+              if (this._sidecarOpenSeq !== openSeq || sc?.classList.contains("hidden")) return;
               if (!res.ok) {
                 frame.srcdoc = `<!doctype html><html dir="${docDir}"><body style="margin:0;padding:24px;background:#0b0e14;color:#f8fafc;font-family:-apple-system,sans-serif;"><h3>HTTP ${res.status}</h3><p style="color:#94a3b8;">${escapeHtml(txt.slice(0, 400))}</p></body></html>`;
+                return;
+              }
+              const ct = String(res.headers?.get?.("content-type") || "").split(";")[0].trim().toLowerCase();
+              if (ct && ct !== "text/html" && ct !== "application/xhtml+xml") {
+                frame.srcdoc = `<!doctype html><html dir="${docDir}"><body style="margin:0;padding:16px;background:#0b0e14;color:#e2e8f0;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;"><pre style="margin:0;white-space:pre-wrap;word-break:break-word;">${escapeHtml(txt)}</pre></body></html>`;
                 return;
               }
               frame.srcdoc = txt;
             })
             .catch((err) => {
-              if (sc?.classList.contains("hidden")) return;
+              if (err?.name === "AbortError" || this._sidecarOpenSeq !== openSeq || sc?.classList.contains("hidden")) return;
               frame.srcdoc = `<!doctype html><html dir="${docDir}"><body style="margin:0;padding:24px;background:#0b0e14;color:#f8fafc;font-family:-apple-system,sans-serif;"><h3>${escapeHtml(_t("预览失败"))}</h3><p style="color:#94a3b8;">${escapeHtml(err?.message || _t("加载失败"))}</p></body></html>`;
+            })
+            .finally(() => {
+              if (this._sidecarFetchCtrl === ctrl) this._sidecarFetchCtrl = null;
             });
         } else {
           if (typeof frame.removeAttribute === "function") frame.removeAttribute("srcdoc");
@@ -2089,6 +2104,11 @@
     },
 
     closeSidecarSheet() {
+      this._sidecarOpenSeq = (this._sidecarOpenSeq || 0) + 1;
+      if (this._sidecarFetchCtrl) {
+        try { this._sidecarFetchCtrl.abort(); } catch (_) {}
+        this._sidecarFetchCtrl = null;
+      }
       this._detachDevPreviewPickerFromFrame();
       this._elPicker.active = false;
       this._elPicker.isDevPreview = false;
@@ -2127,8 +2147,11 @@
         } catch (_) {}
         if (this._subagentDetailSeq !== openSeq || sd.classList.contains("hidden")) return;
         browserUrlForLive = bData.url || "";
-        const imgSrc = bData.imageBase64
-          ? (bData.imageBase64.startsWith("data:") ? bData.imageBase64 : `data:image/png;base64,${bData.imageBase64}`)
+        const rawImg = typeof bData.imageBase64 === "string" ? bData.imageBase64.trim() : "";
+        const imgSrc = rawImg
+          ? (rawImg.startsWith("data:")
+            ? (/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(rawImg) ? rawImg : "")
+            : `data:image/png;base64,${rawImg}`)
           : (bData.screenshotUri
             ? (typeof resolveMediaRawUrl === "function"
               ? resolveMediaRawUrl(bData.screenshotUri, cid)
