@@ -303,8 +303,9 @@ async function sendMessage(options = null) {
     DraftManager.clear(activeCascadeId);
     if (typeof clearSelectedSlash === "function") clearSelectedSlash();
     updateChatControls(isCascadeRunning(activeCascadeId), null, false);
+    const targetBtwCascadeId = activeCascadeId;
     const ok = await window.V233?.startBtwAndOpen?.({
-      parentCascadeId: activeCascadeId,
+      parentCascadeId: targetBtwCascadeId,
       question: q,
       media: mediaPayload,
       mediaAttachmentIds,
@@ -312,7 +313,14 @@ async function sendMessage(options = null) {
       contextItems: ctxItems,
       clientMessageId: btwClientMsgId,
     });
-    if (!ok) {
+    const revokeBtwMediaBlobs = () => {
+      if (typeof revokeMediaBlobUrl !== "function") return;
+      for (const img of imagesToSend) revokeMediaBlobUrl(img);
+      for (const att of attachmentsToSend) revokeMediaBlobUrl(att);
+    };
+    if (ok) {
+      revokeBtwMediaBlobs();
+    } else if (activeCascadeId === targetBtwCascadeId) {
       inputEl.value = text;
       pendingImages = imagesToSend;
       if (typeof pendingAttachments !== "undefined") pendingAttachments = attachmentsToSend;
@@ -324,6 +332,8 @@ async function sendMessage(options = null) {
         window.Phase3.restoreContextItems(ctxItems);
       }
       updateChatControls(isCascadeRunning(activeCascadeId), null, false);
+    } else {
+      revokeBtwMediaBlobs();
     }
     return;
   }

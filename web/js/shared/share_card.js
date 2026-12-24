@@ -1635,11 +1635,15 @@
     };
     document.addEventListener("keydown", onKeyDown);
 
-    const close = () => {
+    const cleanup = () => {
       document.removeEventListener("keydown", onKeyDown);
       releasePosterCanvas(currentCanvas);
       currentCanvas = null;
       if (previewImg) previewImg.removeAttribute("src");
+    };
+    overlay._cleanup = cleanup;
+    const close = () => {
+      cleanup();
       overlay.remove();
     };
     overlay.addEventListener("click", (e) => {

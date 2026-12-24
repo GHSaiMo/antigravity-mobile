@@ -1175,18 +1175,27 @@
           </div>` : ""}
         <div id="p4-ws-results" class="p4-search-results"><div class="p3-empty">${_esc(isCode ? _t("输入关键词检索工作区代码") : _t("输入文件名快速定位文件"))}</div></div>`;
 
+      let searchSeq = 0;
+      let searchAbort = null;
       const run = async () => {
         const q = document.getElementById("p4-ws-q")?.value.trim();
         const resEl = document.getElementById("p4-ws-results");
         if (!q || !resEl) return;
+        const mySeq = ++searchSeq;
+        if (searchAbort) {
+          try { searchAbort.abort(); } catch (_) {}
+        }
+        const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+        searchAbort = ctrl;
         resEl.innerHTML = `<div class="sheet-state"><div class="ios-spinner"></div><p>${_esc(_t("正在检索工作区…"))}</p></div>`;
         try {
           const endpoint = isCode ? "/gateway/search/code" : "/gateway/search/files";
           const payload = isCode
             ? { cascadeId, query: q, isRegex: !!document.getElementById("p4-ws-regex")?.checked, caseSensitive: !!document.getElementById("p4-ws-case")?.checked, maxResults: 60 }
             : { cascadeId, query: q, maxResults: 60 };
-          const r = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+          const r = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: ctrl?.signal });
           const d = await r.json().catch(() => ({}));
+          if (mySeq !== searchSeq || !resEl.isConnected) return;
           const hits = Array.isArray(d.results) ? d.results : [];
           if (!hits.length) {
             resEl.innerHTML = `<div class="p3-empty">${_esc(isCode ? _t("未找到匹配的代码片段") : _t("未找到匹配的文件"))}</div>`;
@@ -1210,7 +1219,10 @@
             });
           });
         } catch (err) {
+          if (err?.name === "AbortError" || mySeq !== searchSeq || !resEl.isConnected) return;
           resEl.innerHTML = `<div class="sheet-state warn"><p>${_esc(err.message)}</p></div>`;
+        } finally {
+          if (searchAbort === ctrl) searchAbort = null;
         }
       };
 
