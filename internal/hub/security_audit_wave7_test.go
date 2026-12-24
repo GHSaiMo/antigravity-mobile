@@ -181,23 +181,30 @@ func TestAudit_PeerSuppliedURL_BlocksLocalhostAndMDNSFromRemote(t *testing.T) {
 }
 
 func TestAudit_DialTargetIP_BlocksMDNSAndLocalhostRebinding(t *testing.T) {
-	// .local hostnames must NEVER connect to cloud metadata or public IPs.
-	if err := validateDialTargetIP("printer.local", "169.254.169.254:80"); err == nil {
-		t.Fatal("expected .local resolving to cloud metadata 169.254.169.254 to be blocked")
-	}
-	if err := validateDialTargetIP("printer.local", "8.8.8.8:443"); err == nil {
-		t.Fatal("expected .local resolving to public IP 8.8.8.8 to be blocked")
-	}
-	if err := validateDialTargetIP("printer.local", "192.168.50.12:58900"); err != nil {
-		t.Fatalf("expected .local resolving to private LAN IP to succeed, got: %v", err)
+	// .local hostnames (including FQDN trailing dot) must NEVER connect to cloud metadata or public IPs.
+	for _, host := range []string{"printer.local", "printer.local."} {
+		if err := validateDialTargetIP(host, "169.254.169.254:80"); err == nil {
+			t.Fatalf("expected %q resolving to cloud metadata 169.254.169.254 to be blocked", host)
+		}
+		if err := validateDialTargetIP(host, "8.8.8.8:443"); err == nil {
+			t.Fatalf("expected %q resolving to public IP 8.8.8.8 to be blocked", host)
+		}
+		if err := validateDialTargetIP(host, "192.168.50.12:58900"); err != nil {
+			t.Fatalf("expected %q resolving to private LAN IP to succeed, got: %v", host, err)
+		}
 	}
 
-	// localhost hostnames must ONLY connect to loopback IPs.
-	if err := validateDialTargetIP("localhost", "192.168.50.12:58900"); err == nil {
-		t.Fatal("expected localhost resolving to non-loopback IP to be blocked")
-	}
-	if err := validateDialTargetIP("localhost", "127.0.0.1:58900"); err != nil {
-		t.Fatalf("expected localhost resolving to 127.0.0.1 to succeed, got: %v", err)
+	// localhost hostnames (including FQDN trailing dot and subdomains) must ONLY connect to loopback IPs.
+	for _, host := range []string{"localhost", "localhost.", "sub.localhost."} {
+		if !isLoopbackHost(host) {
+			t.Fatalf("expected isLoopbackHost(%q) = true", host)
+		}
+		if err := validateDialTargetIP(host, "192.168.50.12:58900"); err == nil {
+			t.Fatalf("expected %q resolving to non-loopback IP to be blocked", host)
+		}
+		if err := validateDialTargetIP(host, "127.0.0.1:58900"); err != nil {
+			t.Fatalf("expected %q resolving to 127.0.0.1 to succeed, got: %v", host, err)
+		}
 	}
 }
 
@@ -635,6 +642,45 @@ func TestAudit_RegisterJoinCode_AttemptLockoutAndIPv6RateLimit(t *testing.T) {
 	}
 	if !regThrottled {
 		t.Fatal("expected IPv6 /64 rotation on /api/v1/hub/register to hit 429 Too Many Requests")
+	}
+
+	// 3. Single abusive LAN IP sending >60 requests must NOT exhaust global hub_reg or pair-request quota for other IPs.
+	for i := 0; i < 65; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/hub/register", strings.NewReader(`{"node_id":"flood","base_url":"http://192.168.50.90:58900","secret":"wrong"}`))
+		req.RemoteAddr = "192.168.50.90:50001"
+		rec := httptest.NewRecorder()
+		hubHandler.ServeHTTP(rec, req)
+	}
+	reqOtherHub := httptest.NewRequest(http.MethodPost, "/api/v1/hub/register", strings.NewReader(`{"node_id":"other","base_url":"http://192.168.50.91:58900","secret":"wrong"}`))
+	reqOtherHub.RemoteAddr = "192.168.50.91:50001"
+	recOtherHub := httptest.NewRecorder()
+	hubHandler.ServeHTTP(recOtherHub, reqOtherHub)
+	if recOtherHub.Code == http.StatusTooManyRequests {
+		t.Fatalf("other LAN IP was locked out of /api/v1/hub/register by single-IP flood (got 429)")
+	}
+
+	for i := 0; i < hubPairReqGlobalPerMin+5; i++ {
+		payload, _ := json.Marshal(HubPairRequestPayload{
+			HubID:   "hub-flood",
+			HubName: "Flood",
+			HubURL:  "http://192.168.50.92:58900",
+		})
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/hub/pair-request", bytes.NewReader(payload))
+		req.RemoteAddr = "192.168.50.92:50001"
+		rec := httptest.NewRecorder()
+		nodeHandler.ServeHTTP(rec, req)
+	}
+	otherPairPayload, _ := json.Marshal(HubPairRequestPayload{
+		HubID:   "hub-legit",
+		HubName: "Legit",
+		HubURL:  "http://192.168.50.93:58900",
+	})
+	reqOtherPair := httptest.NewRequest(http.MethodPost, "/api/v1/hub/pair-request", bytes.NewReader(otherPairPayload))
+	reqOtherPair.RemoteAddr = "192.168.50.93:50001"
+	recOtherPair := httptest.NewRecorder()
+	nodeHandler.ServeHTTP(recOtherPair, reqOtherPair)
+	if recOtherPair.Code == http.StatusTooManyRequests {
+		t.Fatalf("other LAN IP was locked out of /api/v1/hub/pair-request by single-IP flood (got 429)")
 	}
 }
 

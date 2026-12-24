@@ -392,8 +392,8 @@ func (a *NodeAgent) HandleHubPairRequest(w http.ResponseWriter, r *http.Request)
 	clientIP := auth.ExtractClientIP(r)
 	rateKey := auth.RateLimitKeyIP(clientIP)
 	if a.pairLimiter != nil {
-		if !a.pairLimiter.Allow("req:global", hubPairReqGlobalPerMin, time.Minute) ||
-			!a.pairLimiter.Allow("req:"+rateKey, hubPairReqPerIPPerMin, time.Minute) {
+		if !a.pairLimiter.Allow("req:"+rateKey, hubPairReqPerIPPerMin, time.Minute) ||
+			!a.pairLimiter.Allow("req:global", hubPairReqGlobalPerMin, time.Minute) {
 			w.Header().Set("Retry-After", "60")
 			writeJSONError(w, http.StatusTooManyRequests, "too many hub pairing requests; please wait a minute")
 			return

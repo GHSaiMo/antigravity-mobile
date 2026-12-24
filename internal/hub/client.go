@@ -27,13 +27,14 @@ func validateDialTargetIP(host, resolvedAddr string) error {
 		resolvedHost = resolvedAddr
 	}
 	resolvedHost = strings.Trim(strings.TrimSpace(resolvedHost), "[]")
-	if isLoopbackHost(host) {
+	normalizedHost := strings.TrimRight(strings.ToLower(strings.Trim(strings.TrimSpace(host), "[]")), ".")
+	if isLoopbackHost(normalizedHost) {
 		if !auth.IsLoopbackAddr(resolvedHost) {
 			return fmt.Errorf("refusing non-loopback resolved IP %s for loopback host %q", resolvedHost, host)
 		}
 		return nil
 	}
-	if strings.HasSuffix(strings.ToLower(strings.TrimSpace(host)), ".local") {
+	if strings.HasSuffix(normalizedHost, ".local") {
 		if !auth.IsPrivateLANAddr(resolvedHost) && !auth.IsLoopbackAddr(resolvedHost) {
 			return fmt.Errorf("refusing non-LAN resolved IP %s for .local host %q", resolvedHost, host)
 		}
@@ -47,9 +48,9 @@ func dialNodeTCP(ctx context.Context, network, addr string) (net.Conn, error) {
 		KeepAlive: 30 * time.Second,
 	}
 	if host, _, err := net.SplitHostPort(addr); err == nil {
-		lowerHost := strings.ToLower(strings.TrimSpace(host))
-		if isLoopbackHost(lowerHost) || strings.HasSuffix(lowerHost, ".local") {
-			targetHost := lowerHost
+		normalizedHost := strings.TrimRight(strings.ToLower(strings.Trim(strings.TrimSpace(host), "[]")), ".")
+		if isLoopbackHost(normalizedHost) || strings.HasSuffix(normalizedHost, ".local") {
+			targetHost := normalizedHost
 			dialer.Control = func(_, resolvedAddr string, _ syscall.RawConn) error {
 				return validateDialTargetIP(targetHost, resolvedAddr)
 			}

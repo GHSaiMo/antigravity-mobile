@@ -171,7 +171,7 @@ func isLoopbackHost(host string) bool {
 	if h == "" {
 		return false
 	}
-	lower := strings.ToLower(h)
+	lower := strings.TrimRight(strings.ToLower(h), ".")
 	if lower == "localhost" || strings.HasSuffix(lower, ".localhost") {
 		return true
 	}
@@ -187,7 +187,7 @@ func validateLANTargetURL(rawURL string) error {
 		return fmt.Errorf("unsupported scheme %q (expected http or https)", u.Scheme)
 	}
 	host := u.Hostname()
-	if isLoopbackHost(host) || strings.HasSuffix(strings.ToLower(host), ".local") {
+	if isLoopbackHost(host) || strings.HasSuffix(strings.TrimRight(strings.ToLower(host), "."), ".local") {
 		return nil
 	}
 	if auth.IsPrivateLANAddr(host) {

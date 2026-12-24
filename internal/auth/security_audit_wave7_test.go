@@ -115,6 +115,21 @@ func TestIsRequestHTTPSAndOriginScheme_RightmostForwardedProto(t *testing.T) {
 	if CookieWSOriginOK(rComma) {
 		t.Fatalf("CookieWSOriginOK allowed http:// Origin when rightmost X-Forwarded-Proto is https")
 	}
+
+	// Client-prepended CF-Visitor {"scheme":"https"} must NOT override proxy-appended {"scheme":"http"}.
+	rCFDowngrade := httptest.NewRequest(http.MethodGet, "/gateway/status", nil)
+	rCFDowngrade.Header.Add("CF-Visitor", `{"scheme":"https"}`)
+	rCFDowngrade.Header.Add("CF-Visitor", `{"scheme":"http"}`)
+	if IsRequestHTTPS(rCFDowngrade) {
+		t.Fatalf("IsRequestHTTPS(CF-Visitor [https, http]) = true, want false (rightmost wins)")
+	}
+
+	rCFUpgrade := httptest.NewRequest(http.MethodGet, "/gateway/status", nil)
+	rCFUpgrade.Header.Add("CF-Visitor", `{"scheme":"http"}`)
+	rCFUpgrade.Header.Add("CF-Visitor", `{"scheme":"https"}`)
+	if !IsRequestHTTPS(rCFUpgrade) {
+		t.Fatalf("IsRequestHTTPS(CF-Visitor [http, https]) = false, want true (rightmost wins)")
+	}
 }
 
 func TestHostcheck_RejectsDuplicateOriginSecFetchAndUserinfo(t *testing.T) {

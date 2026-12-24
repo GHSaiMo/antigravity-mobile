@@ -302,7 +302,7 @@ func (h *Hub) handleNodeRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rateKey := auth.RateLimitKeyIP(auth.ExtractClientIP(r))
-	if h.registerRL != nil && (!h.registerRL.Allow("hub_reg:global", 60, time.Minute) || !h.registerRL.Allow("hub_reg:"+rateKey, 20, time.Minute)) {
+	if h.registerRL != nil && (!h.registerRL.Allow("hub_reg:"+rateKey, 20, time.Minute) || !h.registerRL.Allow("hub_reg:global", 60, time.Minute)) {
 		writeJSONError(w, http.StatusTooManyRequests, "too many registration attempts")
 		return
 	}

@@ -1003,9 +1003,10 @@ func IsRequestHTTPS(r *http.Request) bool {
 	if r.TLS != nil || strings.EqualFold(rightmostForwardedProto(r), "https") {
 		return true
 	}
-	for _, v := range r.Header.Values("CF-Visitor") {
-		if strings.Contains(strings.ToLower(v), `"scheme":"https"`) {
-			return true
+	vals := r.Header.Values("CF-Visitor")
+	for i := len(vals) - 1; i >= 0; i-- {
+		if trimmed := strings.TrimSpace(vals[i]); trimmed != "" {
+			return strings.Contains(strings.ToLower(trimmed), `"scheme":"https"`)
 		}
 	}
 	return false
