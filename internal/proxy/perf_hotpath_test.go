@@ -835,3 +835,194 @@ func TestTitleTranslator_ConcurrentAutoAndLiveOverlay(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func BenchmarkSwarmSnapshot_ETag304(b *testing.B) {
+	home := testutil.TempHome(b)
+	coordID := "88888888-1111-2222-3333-444444444444"
+	swarmDir := filepath.Join(home, ".gemini", "antigravity", "brain", coordID, ".system_generated", "swarm")
+	if err := os.MkdirAll(swarmDir, 0o755); err != nil {
+		b.Fatal(err)
+	}
+	members := make(map[string]interface{}, 8)
+	for i := 0; i < 8; i++ {
+		wID := fmt.Sprintf("88888888-1111-2222-3333-%012d", i+1)
+		members[fmt.Sprintf("worker-%d", i)] = map[string]interface{}{
+			"conversation_id": wID,
+			"role":            "worker",
+			"model":           "gemini-4-neon-xhigh",
+			"wake_mode":       "waiting",
+		}
+	}
+	membersJSON, _ := json.Marshal(map[string]interface{}{"title": "Bench Swarm", "members": members})
+	_ = os.WriteFile(filepath.Join(swarmDir, "members.json"), membersJSON, 0o600)
+	planJSON := `{"goal":{"title":"Optimize hot path","summary":"Benchmark 304 fast path"},"phases":[{"id":"p1","title":"Phase 1","status":"done"},{"id":"p2","title":"Phase 2","status":"active"}]}`
+	_ = os.WriteFile(filepath.Join(swarmDir, "plan.json"), []byte(planJSON), 0o600)
+	_ = os.WriteFile(filepath.Join(swarmDir, "board.jsonl"), []byte(`{"seq":1,"agent":"coordinator","text":"start"}`+"\n"), 0o600)
+
+	snap, notMod, err := GetSwarmSnapshotPagedWithUpstream(coordID, 0, 0, 50, "", "", nil)
+	if err != nil || notMod || snap == nil || snap.ETag == "" {
+		b.Fatalf("warm snapshot failed: err=%v notMod=%v snap=%v", err, notMod, snap)
+	}
+	etag := snap.ETag
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_, nm, err := GetSwarmSnapshotPagedWithUpstream(coordID, 0, 0, 50, etag, "", nil)
+		if err != nil || !nm {
+			b.Fatalf("expected 304 hit: err=%v notMod=%v", err, nm)
+		}
+	}
+}
+
+func BenchmarkReadMemberTranscriptSummary_60Steps(b *testing.B) {
+	dir := b.TempDir()
+	tPath := filepath.Join(dir, "transcript.jsonl")
+	var sb strings.Builder
+	sb.WriteString(`{"step_index":0,"type":"PLANNER_RESPONSE","status":"DONE","thinking":"**Analyzing lock contention**\nchecking","tool_calls":[{"name":"read_file","args":{"Path":"/tmp/a.go"}}]}` + "\n")
+	for i := 1; i < 60; i++ {
+		fmt.Fprintf(&sb, `{"step_index":%d,"type":"GENERIC","status":"DONE","content":"tool output payload %s"}`+"\n", i, strings.Repeat("x", 512))
+	}
+	if err := os.WriteFile(tPath, []byte(sb.String()), 0o600); err != nil {
+		b.Fatal(err)
+	}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		// Force fresh parse on each iteration by clearing transcript cache entry.
+		swarmTranscriptCacheMu.Lock()
+		delete(swarmTranscriptCache, tPath)
+		swarmTranscriptCacheMu.Unlock()
+		sum := readMemberTranscriptSummary(tPath)
+		if sum.steps != 60 {
+			b.Fatalf("steps=%d, want 60", sum.steps)
+		}
+	}
+}
+
+func BenchmarkReadSwarmBoardWindow_LargeFallback(b *testing.B) {
+	dir := b.TempDir()
+	boardPath := filepath.Join(dir, "board.jsonl")
+	var sb strings.Builder
+	for seq := 1; seq <= 4500; seq++ {
+		fmt.Fprintf(&sb, `{"seq":%d,"agent":"worker-1","text":"message payload number %d with some body text"}`+"\n", seq, seq)
+	}
+	if err := os.WriteFile(boardPath, []byte(sb.String()), 0o600); err != nil {
+		b.Fatal(err)
+	}
+	fi, err := os.Stat(boardPath)
+	if err != nil {
+		b.Fatal(err)
+	}
+	// Warm swarmBoardCache so truncatedHead=true (4500 > 4000).
+	_, _, _, _, _, _ = readSwarmBoardWindow(boardPath, fi.ModTime().UnixNano(), fi.Size(), 0, 0, 50)
+
+	b.Run("beforeSeq_ring", func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			msgs, _, _, hasMore, _, _ := readSwarmBoardWindow(boardPath, fi.ModTime().UnixNano(), fi.Size(), 0, 4200, 20)
+			if len(msgs) != 20 || !hasMore || msgs[0].Seq != 4180 || msgs[19].Seq != 4199 {
+				b.Fatalf("unexpected beforeSeq result: len=%d hasMore=%v first=%d last=%d", len(msgs), hasMore, msgs[0].Seq, msgs[len(msgs)-1].Seq)
+			}
+		}
+	})
+	b.Run("afterSeq_early_exit", func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for i := 0; i < b.N; i++ {
+			msgs, _, _, _, _, _ := readSwarmBoardWindow(boardPath, fi.ModTime().UnixNano(), fi.Size(), 100, 0, 20)
+			if len(msgs) != 20 || msgs[0].Seq != 101 || msgs[19].Seq != 120 {
+				b.Fatalf("unexpected afterSeq result: len=%d", len(msgs))
+			}
+		}
+	})
+}
+
+func TestReadMemberTranscriptSummary_SwarmWaitOrderAndOversizedTailCache(t *testing.T) {
+	dir := t.TempDir()
+
+	// 1. Multi-tool call with swarm_wait at index 1 must inspect the matching chronological GENERIC step.
+	tPath := filepath.Join(dir, "wait_order.jsonl")
+	lines := strings.Join([]string{
+		`{"step_index":0,"type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"post_message"},{"name":"swarm_wait"}]}`,
+		`{"step_index":1,"type":"GENERIC","status":"RUNNING","content":"posting"}`,
+		`{"step_index":2,"type":"GENERIC","status":"DONE","content":"parked"}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(tPath, []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := readMemberTranscriptSummary(tPath)
+	if sum.status != "waiting" {
+		t.Fatalf("expected status=waiting when swarm_wait (idx 1) trailing generic is DONE, got %+v", sum)
+	}
+
+	// Flip idx 1 (swarm_wait result) to RUNNING while idx 0 is DONE -> must stay working.
+	tPath2 := filepath.Join(dir, "wait_running.jsonl")
+	lines2 := strings.Join([]string{
+		`{"step_index":0,"type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"post_message"},{"name":"swarm_wait"}]}`,
+		`{"step_index":1,"type":"GENERIC","status":"DONE","content":"posted"}`,
+		`{"step_index":2,"type":"GENERIC","status":"RUNNING","content":"waiting"}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(tPath2, []byte(lines2), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum2 := readMemberTranscriptSummary(tPath2)
+	if sum2.status != "working" {
+		t.Fatalf("expected status=working when swarm_wait (idx 1) trailing generic is RUNNING, got %+v", sum2)
+	}
+
+	// 2. Oversized single tail line (>256KB) discarded by tail-seek must still populate swarmTranscriptCache.
+	tPathBig := filepath.Join(dir, "oversized_tail.jsonl")
+	bigLine := `{"step_index":0,"type":"GENERIC","status":"DONE","content":"` + strings.Repeat("a", 300*1024) + `"}` + "\n"
+	if err := os.WriteFile(tPathBig, []byte(bigLine), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = readMemberTranscriptSummary(tPathBig)
+	swarmTranscriptCacheMu.RLock()
+	_, cached := swarmTranscriptCache[tPathBig]
+	swarmTranscriptCacheMu.RUnlock()
+	if !cached {
+		t.Fatal("expected oversized tail line result to be cached in swarmTranscriptCache")
+	}
+}
+
+func TestReadSwarmBoardWindow_DiskFallbackRingAndEarlyExit(t *testing.T) {
+	dir := t.TempDir()
+	boardPath := filepath.Join(dir, "board.jsonl")
+	var sb strings.Builder
+	for seq := 1; seq <= 4100; seq++ {
+		fmt.Fprintf(&sb, `{"seq":%d,"agent":"a","text":"m%d"}`+"\n", seq, seq)
+	}
+	if err := os.WriteFile(boardPath, []byte(sb.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(boardPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Populate cache (truncatedHead=true since 4100 > 4000).
+	_, latest, total, hasMoreHead, _, _ := readSwarmBoardWindow(boardPath, fi.ModTime().UnixNano(), fi.Size(), 0, 0, 50)
+	if latest != 4100 || total != 4100 || !hasMoreHead {
+		t.Fatalf("unexpected head read: latest=%d total=%d hasMore=%v", latest, total, hasMoreHead)
+	}
+
+	// 1. beforeSeq with >limit matches uses ring buffer and preserves exact order + hasMoreBefore=true.
+	msgs, _, _, hasMore, _, _ := readSwarmBoardWindow(boardPath, fi.ModTime().UnixNano(), fi.Size(), 0, 3500, 15)
+	if len(msgs) != 15 || !hasMore || msgs[0].Seq != 3485 || msgs[14].Seq != 3499 {
+		t.Fatalf("beforeSeq ring mismatch: len=%d hasMore=%v first=%d last=%d", len(msgs), hasMore, msgs[0].Seq, msgs[len(msgs)-1].Seq)
+	}
+
+	// 2. beforeSeq with <=limit matches returns exact prefix + hasMoreBefore=false.
+	msgsSmall, _, _, hasMoreSmall, _, _ := readSwarmBoardWindow(boardPath, fi.ModTime().UnixNano(), fi.Size(), 0, 10, 15)
+	if len(msgsSmall) != 9 || hasMoreSmall || msgsSmall[0].Seq != 1 || msgsSmall[8].Seq != 9 {
+		t.Fatalf("beforeSeq small mismatch: len=%d hasMore=%v", len(msgsSmall), hasMoreSmall)
+	}
+
+	// 3. afterSeq with limit exits early and returns exact forward slice.
+	msgsAfter, _, _, hasMoreAfter, _, _ := readSwarmBoardWindow(boardPath, fi.ModTime().UnixNano(), fi.Size(), 50, 0, 10)
+	if len(msgsAfter) != 10 || hasMoreAfter || msgsAfter[0].Seq != 51 || msgsAfter[9].Seq != 60 {
+		t.Fatalf("afterSeq early-exit mismatch: len=%d hasMore=%v first=%d last=%d", len(msgsAfter), hasMoreAfter, msgsAfter[0].Seq, msgsAfter[len(msgsAfter)-1].Seq)
+	}
+}
