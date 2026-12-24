@@ -169,6 +169,14 @@ func (h *Hub) handleAggregatedProjects(w http.ResponseWriter, r *http.Request, l
 	}
 	wg.Wait()
 
+	sort.Slice(results, func(i, j int) bool {
+		ri, rj := h.aggregationNodeRank(results[i].nodeID), h.aggregationNodeRank(results[j].nodeID)
+		if ri != rj {
+			return ri < rj
+		}
+		return results[i].nodeID < results[j].nodeID
+	})
+
 	merged := make([]proxy.ProjectItem, 0, 32)
 	for _, res := range results {
 		for _, item := range res.items {
@@ -231,11 +239,16 @@ func (h *Hub) handleAggregatedReadProjects(w http.ResponseWriter, r *http.Reques
 	remoteNodes := h.filteredRemoteNodes()
 	includeLocal := h.includeLocalInAggregation()
 
-	var allProjects []map[string]any
+	type rawReadProjectsResult struct {
+		nodeID   string
+		nodeName string
+		projects []map[string]any
+	}
+	var results []rawReadProjectsResult
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 
-	appendRaw := func(nodeID, nodeName string, raw []byte) {
+	collectRaw := func(nodeID, nodeName string, raw []byte) {
 		var env struct {
 			Projects []map[string]any `json:"projects"`
 		}
@@ -243,37 +256,12 @@ func (h *Hub) handleAggregatedReadProjects(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		mu.Lock()
-		defer mu.Unlock()
-		for _, prj := range env.Projects {
-			if prj == nil {
-				continue
-			}
-			if pid, _ := prj["projectId"].(string); pid != "" {
-				h.indexProjectID(pid, nodeID)
-				if nodeID != LocalNodeID {
-					prj["projectId"] = EncodeNodeProjectID(nodeID, pid)
-				}
-			}
-			if uris, ok := prj["workspaceUris"].([]any); ok {
-				for idx, u := range uris {
-					if us, _ := u.(string); us != "" {
-						h.indexWorkspace(us, nodeID)
-						if nodeID != LocalNodeID {
-							uris[idx] = AppendNodeHintToURI(us, nodeID)
-						}
-					}
-				}
-			}
-			if h.shouldPrefixNode(nodeID) {
-				if name, _ := prj["name"].(string); name != "" {
-					prefix := "[" + nodeName + "] "
-					if !strings.HasPrefix(name, prefix) {
-						prj["name"] = prefix + name
-					}
-				}
-			}
-			allProjects = append(allProjects, prj)
-		}
+		results = append(results, rawReadProjectsResult{
+			nodeID:   nodeID,
+			nodeName: nodeName,
+			projects: env.Projects,
+		})
+		mu.Unlock()
 	}
 
 	if includeLocal {
@@ -283,7 +271,7 @@ func (h *Hub) handleAggregatedReadProjects(w http.ResponseWriter, r *http.Reques
 			rec := httptest.NewRecorder()
 			local.ServeHTTP(rec, cloneLocalRequest(r, bodyBytes))
 			if rec.Code == http.StatusOK {
-				appendRaw(LocalNodeID, h.localNodeDisplayName(), rec.Body.Bytes())
+				collectRaw(LocalNodeID, h.localNodeDisplayName(), rec.Body.Bytes())
 			}
 		}()
 	}
@@ -300,14 +288,53 @@ func (h *Hub) handleAggregatedReadProjects(w http.ResponseWriter, r *http.Reques
 				"", bodyBytes, "application/json",
 			)
 			if reqErr == nil && code == http.StatusOK {
-				appendRaw(node.ID, node.Name, respBody)
+				collectRaw(node.ID, node.Name, respBody)
 			}
 		}(n)
 	}
 	wg.Wait()
 
-	if allProjects == nil {
-		allProjects = []map[string]any{}
+	sort.Slice(results, func(i, j int) bool {
+		ri, rj := h.aggregationNodeRank(results[i].nodeID), h.aggregationNodeRank(results[j].nodeID)
+		if ri != rj {
+			return ri < rj
+		}
+		return results[i].nodeID < results[j].nodeID
+	})
+
+	allProjects := make([]map[string]any, 0)
+	for _, res := range results {
+		prefixThisNode := h.shouldPrefixNode(res.nodeID)
+		for _, prj := range res.projects {
+			if prj == nil {
+				continue
+			}
+			if pid, _ := prj["projectId"].(string); pid != "" {
+				h.indexProjectID(pid, res.nodeID)
+				if res.nodeID != LocalNodeID {
+					prj["projectId"] = EncodeNodeProjectID(res.nodeID, pid)
+				}
+			}
+			if uris, ok := prj["workspaceUris"].([]any); ok {
+				for idx, u := range uris {
+					if us, _ := u.(string); us != "" {
+						h.indexWorkspace(us, res.nodeID)
+						if res.nodeID != LocalNodeID {
+							uris[idx] = AppendNodeHintToURI(us, res.nodeID)
+						}
+					}
+				}
+			}
+			if prefixThisNode {
+				if name, _ := prj["name"].(string); name != "" {
+					prefix := "[" + res.nodeName + "] "
+					if !strings.HasPrefix(name, prefix) {
+						prj["name"] = prefix + name
+					}
+				}
+			}
+			allProjects = append(allProjects, prj)
+		}
 	}
 	respBytes, _ := json.Marshal(map[string]any{"projects": allProjects})
 	w.Header().Set("Content-Type", "application/json")
@@ -1018,37 +1045,27 @@ func (h *Hub) handleAggregatedSearch(w http.ResponseWriter, r *http.Request, loc
 	remoteNodes := h.filteredRemoteNodes()
 	includeLocal := h.includeLocalInAggregation()
 
-	var merged []proxy.ConversationSearchResult
-	seen := make(map[string]bool)
+	type searchNodeResult struct {
+		nodeID   string
+		nodeName string
+		items    []proxy.ConversationSearchResult
+	}
+	var nodeResults []searchNodeResult
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 
-	appendResults := func(nodeID, nodeName string, raw []byte) {
+	collectResults := func(nodeID, nodeName string, raw []byte) {
 		var parsed proxy.ConversationSearchResponse
 		if json.Unmarshal(raw, &parsed) != nil {
 			return
 		}
 		mu.Lock()
-		defer mu.Unlock()
-		prefixThisNode := h.shouldPrefixNode(nodeID)
-		for _, item := range parsed.Results {
-			if item.CascadeID == "" || seen[item.CascadeID] {
-				continue
-			}
-			if !h.indexCascade(item.CascadeID, nodeID) {
-				// Another active node already owns this cascadeId; do not let a conflicting
-				// node hijack routing or shadow the real owner's search result.
-				continue
-			}
-			seen[item.CascadeID] = true
-			if item.ParentConversationID != "" {
-				h.indexCascade(item.ParentConversationID, nodeID)
-			}
-			if prefixThisNode {
-				item.WorkspaceName = prefixWorkspaceWithNode(nodeName, item.WorkspaceName)
-			}
-			merged = append(merged, item)
-		}
+		nodeResults = append(nodeResults, searchNodeResult{
+			nodeID:   nodeID,
+			nodeName: nodeName,
+			items:    parsed.Results,
+		})
+		mu.Unlock()
 	}
 
 	if includeLocal {
@@ -1058,7 +1075,7 @@ func (h *Hub) handleAggregatedSearch(w http.ResponseWriter, r *http.Request, loc
 			rec := httptest.NewRecorder()
 			local.ServeHTTP(rec, cloneLocalRequest(r, bodyBytes))
 			if rec.Code == http.StatusOK {
-				appendResults(LocalNodeID, h.localNodeDisplayName(), rec.Body.Bytes())
+				collectResults(LocalNodeID, h.localNodeDisplayName(), rec.Body.Bytes())
 			}
 		}()
 	}
@@ -1075,11 +1092,45 @@ func (h *Hub) handleAggregatedSearch(w http.ResponseWriter, r *http.Request, loc
 				"", bodyBytes, "application/json",
 			)
 			if reqErr == nil && code == http.StatusOK {
-				appendResults(node.ID, node.Name, respBody)
+				collectResults(node.ID, node.Name, respBody)
 			}
 		}(n)
 	}
 	wg.Wait()
+
+	// Sort deterministically (Local -> virtual -> remote by ID) before indexing so a faster
+	// compromised remote node can never beat local/virtual nodes on a cold cascadeIndex.
+	sort.Slice(nodeResults, func(i, j int) bool {
+		ri, rj := h.aggregationNodeRank(nodeResults[i].nodeID), h.aggregationNodeRank(nodeResults[j].nodeID)
+		if ri != rj {
+			return ri < rj
+		}
+		return nodeResults[i].nodeID < nodeResults[j].nodeID
+	})
+
+	var merged []proxy.ConversationSearchResult
+	seen := make(map[string]bool)
+	for _, res := range nodeResults {
+		prefixThisNode := h.shouldPrefixNode(res.nodeID)
+		for _, item := range res.items {
+			if item.CascadeID == "" || seen[item.CascadeID] {
+				continue
+			}
+			if !h.indexCascade(item.CascadeID, res.nodeID) {
+				// Another active node already owns this cascadeId; do not let a conflicting
+				// node hijack routing or shadow the real owner's search result.
+				continue
+			}
+			seen[item.CascadeID] = true
+			if item.ParentConversationID != "" {
+				h.indexCascade(item.ParentConversationID, res.nodeID)
+			}
+			if prefixThisNode {
+				item.WorkspaceName = prefixWorkspaceWithNode(res.nodeName, item.WorkspaceName)
+			}
+			merged = append(merged, item)
+		}
+	}
 
 	sort.SliceStable(merged, func(i, j int) bool {
 		return merged[i].LastModifiedTime > merged[j].LastModifiedTime
@@ -1103,11 +1154,16 @@ func (h *Hub) handleAggregatedBackgroundTasks(w http.ResponseWriter, r *http.Req
 	remoteNodes := h.filteredRemoteNodes()
 	includeLocal := h.includeLocalInAggregation()
 
-	var merged []proxy.GlobalBackgroundTaskItem
+	type bgTasksNodeResult struct {
+		nodeID   string
+		nodeName string
+		tasks    []proxy.GlobalBackgroundTaskItem
+	}
+	var nodeResults []bgTasksNodeResult
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 
-	appendTasks := func(nodeID, nodeName string, raw []byte) {
+	collectTasks := func(nodeID, nodeName string, raw []byte) {
 		var env struct {
 			Tasks []proxy.GlobalBackgroundTaskItem `json:"tasks"`
 		}
@@ -1115,23 +1171,12 @@ func (h *Hub) handleAggregatedBackgroundTasks(w http.ResponseWriter, r *http.Req
 			return
 		}
 		mu.Lock()
-		defer mu.Unlock()
-		prefixThisNode := h.shouldPrefixNode(nodeID)
-		for _, t := range env.Tasks {
-			if t.ConversationID != "" {
-				h.indexCascade(t.ConversationID, nodeID)
-			}
-			if t.TaskID != "" {
-				h.indexTask(t.TaskID, nodeID)
-			}
-			if t.LogURI != "" {
-				h.indexTask(t.LogURI, nodeID)
-			}
-			if prefixThisNode {
-				t.WorkspaceName = prefixWorkspaceWithNode(nodeName, t.WorkspaceName)
-			}
-			merged = append(merged, t)
-		}
+		nodeResults = append(nodeResults, bgTasksNodeResult{
+			nodeID:   nodeID,
+			nodeName: nodeName,
+			tasks:    env.Tasks,
+		})
+		mu.Unlock()
 	}
 
 	if includeLocal {
@@ -1141,7 +1186,7 @@ func (h *Hub) handleAggregatedBackgroundTasks(w http.ResponseWriter, r *http.Req
 			rec := httptest.NewRecorder()
 			local.ServeHTTP(rec, cloneLocalRequest(r, nil))
 			if rec.Code == http.StatusOK {
-				appendTasks(LocalNodeID, h.localNodeDisplayName(), rec.Body.Bytes())
+				collectTasks(LocalNodeID, h.localNodeDisplayName(), rec.Body.Bytes())
 			}
 		}()
 	}
@@ -1154,11 +1199,39 @@ func (h *Hub) handleAggregatedBackgroundTasks(w http.ResponseWriter, r *http.Req
 			defer cancel()
 			code, _, respBody, reqErr := h.doNodeRequest(ctx, h.listClient, node, http.MethodGet, "/gateway/tasks/background", "", nil, "")
 			if reqErr == nil && code == http.StatusOK {
-				appendTasks(node.ID, node.Name, respBody)
+				collectTasks(node.ID, node.Name, respBody)
 			}
 		}(n)
 	}
 	wg.Wait()
+
+	sort.Slice(nodeResults, func(i, j int) bool {
+		ri, rj := h.aggregationNodeRank(nodeResults[i].nodeID), h.aggregationNodeRank(nodeResults[j].nodeID)
+		if ri != rj {
+			return ri < rj
+		}
+		return nodeResults[i].nodeID < nodeResults[j].nodeID
+	})
+
+	var merged []proxy.GlobalBackgroundTaskItem
+	for _, res := range nodeResults {
+		prefixThisNode := h.shouldPrefixNode(res.nodeID)
+		for _, t := range res.tasks {
+			if t.ConversationID != "" && !h.indexCascade(t.ConversationID, res.nodeID) {
+				continue
+			}
+			if t.TaskID != "" && !h.indexTask(t.TaskID, res.nodeID) {
+				continue
+			}
+			if t.LogURI != "" && !h.indexTask(t.LogURI, res.nodeID) {
+				continue
+			}
+			if prefixThisNode {
+				t.WorkspaceName = prefixWorkspaceWithNode(res.nodeName, t.WorkspaceName)
+			}
+			merged = append(merged, t)
+		}
+	}
 
 	sort.SliceStable(merged, func(i, j int) bool {
 		if merged[i].StartTime != merged[j].StartTime {
@@ -1205,11 +1278,18 @@ func (h *Hub) handleBackgroundTaskLogRoute(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
-	if targetNodeID != "" && targetNodeID != LocalNodeID {
-		if node, ok := h.lookupNode(targetNodeID); ok && node.Enabled {
-			h.forwardHTTPToNode(w, r, node, "", nil, bodyBytes, nil)
+	if targetNodeID != "" && !strings.EqualFold(targetNodeID, LocalNodeID) {
+		node, ok := h.lookupNode(targetNodeID)
+		if !ok || !node.Enabled {
+			writeJSONError(w, http.StatusServiceUnavailable, fmt.Sprintf("node %s unavailable", targetNodeID))
 			return
 		}
+		h.forwardHTTPToNode(w, r, node, "", nil, bodyBytes, nil)
+		return
+	}
+	if h.opts.Headless || local == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "local node unavailable in headless hub mode")
+		return
 	}
 	local.ServeHTTP(w, r)
 }
@@ -1617,17 +1697,23 @@ func (h *Hub) handleHubSlashCommands(w http.ResponseWriter, r *http.Request, loc
 		fwdBody = []byte("{}")
 	}
 
-	// 1. Scoped single-node routing
+	// 1. Scoped single-node routing (fail closed when explicit/resolved target node is unavailable)
 	if targetNodeID != "" {
 		if strings.EqualFold(targetNodeID, LocalNodeID) {
-			if !h.opts.Headless {
-				local.ServeHTTP(w, r)
+			if h.opts.Headless || local == nil {
+				writeJSONError(w, http.StatusServiceUnavailable, "local node unavailable in headless hub mode")
 				return
 			}
-		} else if node, ok := h.lookupNode(targetNodeID); ok && node.Enabled {
-			h.forwardHTTPToNode(w, r, node, "/gateway/slash-commands", &forwardQ, fwdBody, nil)
+			local.ServeHTTP(w, r)
 			return
 		}
+		node, ok := h.lookupNode(targetNodeID)
+		if !ok || !node.Enabled {
+			writeJSONError(w, http.StatusServiceUnavailable, fmt.Sprintf("node %s unavailable", targetNodeID))
+			return
+		}
+		h.forwardHTTPToNode(w, r, node, "/gateway/slash-commands", &forwardQ, fwdBody, nil)
+		return
 	}
 
 	// 2. Unscoped path: aggregate across all active nodes (respecting activeFilter)

@@ -240,11 +240,11 @@ func NewHub(opts Options) (*Hub, error) {
 			}
 			nc, parseErr := ParseStaticNodeSpec(part)
 			if parseErr != nil {
-				slog.Warn("[Hub] Ignoring invalid static node spec", "spec", part, "err", parseErr)
+				slog.Warn("[Hub] Ignoring invalid static node spec", "spec", redactStaticNodeSpec(part), "err", parseErr)
 				continue
 			}
 			if _, err := store.UpsertNode(nc); err != nil {
-				slog.Warn("[Hub] Failed to store static node", "spec", part, "err", err)
+				slog.Warn("[Hub] Failed to store static node", "spec", redactStaticNodeSpec(part), "err", err)
 			}
 		}
 	}
@@ -271,8 +271,11 @@ func (h *Hub) Headless() bool { return h.opts.Headless }
 func (h *Hub) Start(ctx context.Context) {
 	if ctx != nil {
 		go func() {
-			<-ctx.Done()
-			h.Stop()
+			select {
+			case <-ctx.Done():
+				h.Stop()
+			case <-h.rootCtx.Done():
+			}
 		}()
 	}
 
@@ -502,7 +505,9 @@ func (h *Hub) ProbeAllNodes(ctx context.Context) {
 			h.nodeStates[node.ID] = st
 			h.stateMu.Unlock()
 
-			if st.Online {
+			if !node.Enabled {
+				h.stopRemoteEventWatcher(node.ID)
+			} else if st.Online {
 				h.ensureRemoteEventWatcher(node)
 			}
 			if !hadPrev || prev.Online != st.Online || prev.LSHealthy != st.LSHealthy {
@@ -524,7 +529,9 @@ func (h *Hub) probeNodeAndRefresh(node NodeConfig) {
 	h.stateMu.Lock()
 	h.nodeStates[node.ID] = st
 	h.stateMu.Unlock()
-	if st.Online {
+	if !node.Enabled {
+		h.stopRemoteEventWatcher(node.ID)
+	} else if st.Online {
 		h.ensureRemoteEventWatcher(node)
 	}
 	h.BumpEvents()
@@ -550,7 +557,7 @@ func (h *Hub) markNodeError(nodeID string, err error) {
 func (h *Hub) updateNodeDesktopState(nodeID string, lsHealthy bool) {
 	h.stateMu.Lock()
 	st, ok := h.nodeStates[nodeID]
-	if ok && st.LSHealthy != lsHealthy {
+	if ok && st.Enabled && st.LSHealthy != lsHealthy {
 		st.LSHealthy = lsHealthy
 		st.Online = true
 		st.LastSeen = time.Now()
