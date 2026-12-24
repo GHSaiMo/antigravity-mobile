@@ -1,6 +1,7 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/binary"
@@ -8,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 	"unicode/utf16"
 )
 
@@ -358,6 +361,74 @@ func TestTailAndFollowLogs(t *testing.T) {
 	}
 	if buf.String() != "line4\nline5\n" {
 		t.Fatalf("FollowLogs initial output = %q, want %q", buf.String(), "line4\nline5\n")
+	}
+}
+
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func TestFollowLogsDetectsRotationWithEqualOrLargerSize(t *testing.T) {
+	origInterval := followLogsPollInterval
+	followLogsPollInterval = 15 * time.Millisecond
+	t.Cleanup(func() { followLogsPollInterval = origInterval })
+
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "service.log")
+	if err := os.WriteFile(logPath, []byte("old-line-1\nold-line-2\n"), 0o600); err != nil {
+		t.Fatalf("write initial log: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var out syncBuffer
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- FollowLogs(ctx, logPath, 1, &out)
+	}()
+
+	waitFor := func(substr string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			if strings.Contains(out.String(), substr) {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for %q in output:\n%s", substr, out.String())
+	}
+
+	waitFor("old-line-2\n")
+
+	// Rotate the log file and immediately create a replacement that is larger than the
+	// previous file's size so a size-only check (fi.Size() < offset) would miss the head.
+	if err := os.Rename(logPath, logPath+".1"); err != nil {
+		t.Fatalf("rename log: %v", err)
+	}
+	rotatedContent := "new-line-1\nnew-line-2\nnew-line-3\n"
+	if err := os.WriteFile(logPath, []byte(rotatedContent), 0o600); err != nil {
+		t.Fatalf("write rotated log: %v", err)
+	}
+
+	waitFor(rotatedContent)
+	cancel()
+	if err := <-errCh; err != nil {
+		t.Fatalf("FollowLogs returned error: %v", err)
 	}
 }
 
