@@ -1,6 +1,7 @@
 package cockpit
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"sync"
@@ -112,5 +113,35 @@ func TestBugsCockpit_ArchiveConversationTokensNoConcurrentMapRace(t *testing.T) 
 		}
 		close(start)
 		wg.Wait()
+	}
+}
+
+func TestBugsCockpit_BuildUpdatedLegacyAuthStatus_NullJSONNoPanic(t *testing.T) {
+	name := "Alice"
+	acc := &CockpitAccountDetail{
+		Email: "alice@example.com",
+		Name:  &name,
+		Token: CockpitTokenData{AccessToken: "ya29.test-token"},
+	}
+
+	got, err := buildUpdatedLegacyAuthStatus("null", acc, []byte("proto-payload"))
+	if err != nil {
+		t.Fatalf("buildUpdatedLegacyAuthStatus(null) unexpected error: %v", err)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(got), &parsed); err != nil {
+		t.Fatalf("invalid JSON returned: %v (%q)", err, got)
+	}
+	if parsed["email"] != "alice@example.com" {
+		t.Errorf("email = %v, want alice@example.com", parsed["email"])
+	}
+	if parsed["name"] != "Alice" {
+		t.Errorf("name = %v, want Alice", parsed["name"])
+	}
+	if parsed["apiKey"] != "ya29.test-token" {
+		t.Errorf("apiKey = %v, want ya29.test-token", parsed["apiKey"])
+	}
+	if parsed["userStatusProtoBinaryBase64"] == "" || parsed["userStatusProtoBinaryBase64"] == nil {
+		t.Errorf("expected userStatusProtoBinaryBase64 to be populated")
 	}
 }
