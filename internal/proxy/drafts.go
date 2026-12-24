@@ -2192,8 +2192,19 @@ func (p *Proxy) HandleAttachmentRead(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "attachment not found", http.StatusNotFound)
 		return
 	}
-	f, err := openRegularNoFollow(att.Path)
+	resolvedInbox, inboxOK := evalSymlinksExistingPrefixChecked(inbox)
+	f, err := openRegularNoFollowWithValidator(att.Path, func(p string) bool {
+		if !inboxOK {
+			return false
+		}
+		rp, rpOK := evalSymlinksExistingPrefixChecked(p)
+		return rpOK && isPathWithinHome(resolvedInbox, rp) && !isBlockedSensitiveResolvedPath(rp)
+	})
 	if err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			http.Error(w, "access to file is restricted", http.StatusForbidden)
+			return
+		}
 		http.Error(w, "attachment not found", http.StatusNotFound)
 		return
 	}

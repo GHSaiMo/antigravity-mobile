@@ -935,7 +935,8 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if fl.err != nil {
-			http.Error(w, fl.err.Error(), fl.status)
+			slog.Warn("[DesktopStatic] upstream fetch failed", "path", reqPath, "status", fl.status, "err", fl.err)
+			http.Error(w, "failed to fetch upstream static asset", fl.status)
 			return
 		}
 		if fl.item == nil {
