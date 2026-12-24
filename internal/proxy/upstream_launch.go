@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/auth"
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/inspector"
@@ -590,8 +591,18 @@ func (p *Proxy) HandleUpstreamLaunch(w http.ResponseWriter, r *http.Request) {
 	}
 	uiLang := resolveRequestUILang(r)
 
-	// Reject unpaired TrustLAN synthetic identities (`lan-<ip>`); host process launching requires pairing or local admin.
-	if devID := p.resolveDeviceID(r); strings.HasPrefix(devID, "lan-") {
+	// Reject guest share identities and unpaired TrustLAN synthetic identities (`lan-<ip>`);
+	// host process launching requires pairing or local admin.
+	if _, isGuest := auth.GuestShareFromContext(r.Context()); isGuest {
+		writeJSONStatus(w, http.StatusForbidden, UpstreamLaunchResponse{
+			OK:      false,
+			Code:    "pairing_required",
+			Error:   "pairing_required",
+			Message: formatUpstreamLaunchErrorMessage(uiLang, "pairing_required"),
+		})
+		return
+	}
+	if devID := p.resolveDeviceID(r); strings.HasPrefix(devID, "lan-") || strings.HasPrefix(devID, auth.GuestDevicePrefix) {
 		writeJSONStatus(w, http.StatusForbidden, UpstreamLaunchResponse{
 			OK:      false,
 			Code:    "pairing_required",

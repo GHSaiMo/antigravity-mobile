@@ -5,6 +5,7 @@ import (
 	"compress/flate"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -12,11 +13,13 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/e2ee"
 	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/localtls"
@@ -687,7 +690,9 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Pump: Client -> Upstream (streaming — avoids loading full messages into memory)
+	policyGuard := newWSHostPolicyGuard()
+
+	// Pump: Client -> Upstream (streaming when no host policy is active; inspected fail-closed otherwise)
 	safeGo("ws.clientToUpstream", func() {
 		defer wg.Done()
 		defer closeBoth()
@@ -698,6 +703,58 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			clientConn.SetReadDeadline(time.Now().Add(wsTimeout))
+			if hasActiveHostWSPolicy() {
+				if msgType != websocket.TextMessage {
+					_ = clientWriter.WriteMessage(
+						websocket.CloseMessage,
+						websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "binary frames disabled under active host policy"),
+					)
+					break
+				}
+				frameBytes, readErr := io.ReadAll(r)
+				if readErr != nil {
+					break
+				}
+				decision := policyGuard.evaluateTextFrame(frameBytes)
+				switch decision.action {
+				case wsPolicyDropSilent:
+					continue
+				case wsPolicyRejectStream:
+					errFrame := buildConnectWSPolicyErrorFrame(decision.streamID, decision.reason)
+					if wErr := clientWriter.WriteMessage(websocket.TextMessage, errFrame); wErr != nil {
+						return
+					}
+					continue
+				case wsPolicyCloseConn:
+					_ = clientWriter.WriteMessage(
+						websocket.CloseMessage,
+						websocket.FormatCloseMessage(websocket.ClosePolicyViolation, decision.reason),
+					)
+					return
+				}
+
+				var pendingSendID uint64
+				if strings.HasSuffix(decision.procedure, "/SendUserCascadeMessage") || bytes.Contains(frameBytes[:min(len(frameBytes), initialMethodScanBytes)], []byte("SendUserCascadeMessage")) {
+					scanSlice := frameBytes
+					if len(scanSlice) > maxBinaryCascadeIDScanBytes {
+						scanSlice = scanSlice[:maxBinaryCascadeIDScanBytes]
+					}
+					sentCascadeID := extractCascadeIDFromBinaryBody(scanSlice)
+					sentStreamID := decision.streamID
+					if sentStreamID == "" {
+						sentStreamID = extractJSONStringField(scanSlice, "streamId")
+					}
+					if sentCascadeID != "" {
+						pendingSendID = enqueuePendingSend(sentStreamID, sentCascadeID, scanSlice)
+					}
+				}
+				if wErr := upstreamWriter.WriteMessage(msgType, frameBytes); wErr != nil {
+					cancelPendingSend(pendingSendID)
+					break
+				}
+				continue
+			}
+
 			upstreamWriter.BeginWrite()
 			w, err := upstreamConn.NextWriter(msgType)
 			if err != nil {
@@ -828,6 +885,7 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 			}
 
 			confirmOrAbortPendingSend(peekBuf.Bytes())
+			policyGuard.onUpstreamFrame(peekBuf.Bytes())
 
 			if peekBuf.Len() <= maxNormalizeSize {
 				// Entire message fit within 128KB — check for FILE_TYPE_ enum strings
@@ -893,6 +951,288 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 // wsProxyHeartbeatInterval controls the server-side WS proxy ping cadence (overridable in tests).
 var wsProxyHeartbeatInterval = 20 * time.Second
+
+const wsPolicyMaxTrackedStreams = 1024
+
+type wsPolicyAction int
+
+const (
+	wsPolicyAllow wsPolicyAction = iota
+	wsPolicyDropSilent
+	wsPolicyRejectStream
+	wsPolicyCloseConn
+)
+
+type wsPolicyDecision struct {
+	action    wsPolicyAction
+	streamID  string
+	procedure string
+	reason    string
+}
+
+type wsHostPolicyGuard struct {
+	mu             sync.Mutex
+	streamProcs    map[string]string
+	blockedStreams map[string]struct{}
+}
+
+func newWSHostPolicyGuard() *wsHostPolicyGuard {
+	return &wsHostPolicyGuard{
+		streamProcs:    make(map[string]string),
+		blockedStreams: make(map[string]struct{}),
+	}
+}
+
+func hasActiveHostWSPolicy() bool {
+	return config.GetDisableTerminal() || config.GetDisableTurbo() || config.GetDisableRemoteUpdate()
+}
+
+func isTurboProtectedRPCPath(reqPath string) bool {
+	return strings.HasSuffix(reqPath, "/UpdatePermissionSettings") ||
+		strings.HasSuffix(reqPath, "/SetUserSettings") ||
+		strings.HasSuffix(reqPath, "/JetboxWriteState") ||
+		strings.HasSuffix(reqPath, "/UpdateConversationAnnotations") ||
+		strings.HasSuffix(reqPath, "/SetCascadeTrajectoryMetadata")
+}
+
+func normalizeConnectWSProcedure(raw string) (string, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", true
+	}
+	if strings.ContainsAny(s, "\\\x00?# \t\r\n") || strings.Contains(s, "..") {
+		return "", false
+	}
+	if !strings.HasPrefix(s, "/") {
+		s = "/" + s
+	}
+	cleaned := path.Clean(s)
+	if cleaned == "/" || strings.Contains(cleaned, "..") {
+		return "", false
+	}
+	cleaned = strings.TrimPrefix(cleaned, "/api")
+	if cleaned == "" || !strings.HasPrefix(cleaned, "/") {
+		return "", false
+	}
+	return cleaned, true
+}
+
+func decodeOptionalStrictJSONString(env map[string]json.RawMessage, key string) (val string, present bool, ok bool) {
+	raw, exists := env[key]
+	if !exists {
+		return "", false, true
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return "", false, true
+	}
+	var s string
+	if err := json.Unmarshal(trimmed, &s); err != nil {
+		return "", true, false
+	}
+	return s, true, true
+}
+
+func wsPayloadRequestsTurboForProc(proc string, payload []byte) bool {
+	switch {
+	case strings.HasSuffix(proc, "/UpdatePermissionSettings"), strings.HasSuffix(proc, "/SetUserSettings"):
+		return updatePermissionSettingsRequestsTurbo(payload)
+	case strings.HasSuffix(proc, "/JetboxWriteState"):
+		return jetboxWriteStateRequestsTurbo(payload)
+	case strings.HasSuffix(proc, "/UpdateConversationAnnotations"), strings.HasSuffix(proc, "/SetCascadeTrajectoryMetadata"):
+		return annotationPayloadRequestsTurbo(payload)
+	default:
+		return false
+	}
+}
+
+func buildConnectWSPolicyErrorFrame(streamID, reason string) []byte {
+	frame := map[string]any{
+		"streamId":   streamID,
+		"type":       "end",
+		"statusCode": http.StatusForbidden,
+		"error": map[string]string{
+			"code":    "permission_denied",
+			"message": reason,
+		},
+	}
+	b, _ := json.Marshal(frame)
+	return b
+}
+
+func (g *wsHostPolicyGuard) onUpstreamFrame(respHead []byte) {
+	if g == nil || len(respHead) == 0 {
+		return
+	}
+	if extractJSONStringField(respHead, "type") != "end" {
+		return
+	}
+	sid := extractJSONStringField(respHead, "streamId")
+	if sid == "" {
+		return
+	}
+	g.mu.Lock()
+	delete(g.streamProcs, sid)
+	delete(g.blockedStreams, sid)
+	g.mu.Unlock()
+}
+
+func (g *wsHostPolicyGuard) evaluateTextFrame(frame []byte) wsPolicyDecision {
+	if len(bytes.TrimSpace(frame)) == 0 || jsonHasDuplicateOrInvalidKeys(frame) {
+		return wsPolicyDecision{action: wsPolicyCloseConn, reason: "malformed frame rejected under active host policy"}
+	}
+	var env map[string]json.RawMessage
+	if err := json.Unmarshal(frame, &env); err != nil || env == nil {
+		return wsPolicyDecision{action: wsPolicyCloseConn, reason: "malformed frame rejected under active host policy"}
+	}
+
+	sidCamel, hasCamelSID, ok := decodeOptionalStrictJSONString(env, "streamId")
+	if !ok {
+		return wsPolicyDecision{action: wsPolicyCloseConn, reason: "invalid streamId"}
+	}
+	sidSnake, hasSnakeSID, ok := decodeOptionalStrictJSONString(env, "stream_id")
+	if !ok {
+		return wsPolicyDecision{action: wsPolicyCloseConn, reason: "invalid stream_id"}
+	}
+	if hasCamelSID && hasSnakeSID && sidCamel != sidSnake {
+		return wsPolicyDecision{action: wsPolicyCloseConn, reason: "conflicting streamId fields"}
+	}
+	streamID := strings.TrimSpace(sidCamel)
+	if streamID == "" {
+		streamID = strings.TrimSpace(sidSnake)
+	}
+
+	rawType, _, ok := decodeOptionalStrictJSONString(env, "type")
+	if !ok {
+		return wsPolicyDecision{action: wsPolicyCloseConn, reason: "invalid frame type"}
+	}
+	frameType := strings.ToLower(strings.TrimSpace(rawType))
+
+	var normProc string
+	for _, pk := range []string{"procedure", "method", "path"} {
+		rawVal, present, ok := decodeOptionalStrictJSONString(env, pk)
+		if !ok {
+			return wsPolicyDecision{action: wsPolicyCloseConn, reason: "invalid procedure field"}
+		}
+		if !present || strings.TrimSpace(rawVal) == "" {
+			continue
+		}
+		cand, valid := normalizeConnectWSProcedure(rawVal)
+		if !valid {
+			if streamID != "" {
+				return wsPolicyDecision{action: wsPolicyRejectStream, streamID: streamID, reason: "invalid procedure path"}
+			}
+			return wsPolicyDecision{action: wsPolicyCloseConn, reason: "invalid procedure path"}
+		}
+		if normProc != "" && normProc != cand {
+			return wsPolicyDecision{action: wsPolicyCloseConn, reason: "conflicting procedure fields"}
+		}
+		normProc = cand
+	}
+
+	isExplicitUnary := false
+	if rawStream, exists := env["stream"]; exists {
+		trimmedStream := bytes.TrimSpace(rawStream)
+		if len(trimmedStream) > 0 && !bytes.Equal(trimmedStream, []byte("null")) {
+			var isStream bool
+			if err := json.Unmarshal(trimmedStream, &isStream); err != nil {
+				return wsPolicyDecision{action: wsPolicyCloseConn, reason: "invalid stream flag"}
+			}
+			isExplicitUnary = !isStream
+		}
+	}
+
+	payloadKeys := []string{"payload", "data", "message", "body", "request"}
+	hasAnyPayload := false
+	for _, pk := range payloadKeys {
+		if raw, exists := env[pk]; exists {
+			trimmed := bytes.TrimSpace(raw)
+			if len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
+				hasAnyPayload = true
+				break
+			}
+		}
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if streamID != "" {
+		if _, blocked := g.blockedStreams[streamID]; blocked {
+			if frameType == "end" || frameType == "cancel" {
+				delete(g.blockedStreams, streamID)
+			}
+			return wsPolicyDecision{action: wsPolicyDropSilent, streamID: streamID}
+		}
+	}
+
+	effectiveProc := normProc
+	if effectiveProc == "" && streamID != "" {
+		effectiveProc = g.streamProcs[streamID]
+	}
+
+	// Fail closed if a data/payload frame arrives without a known procedure while host policy is active.
+	if effectiveProc == "" && hasAnyPayload && frameType != "ping" && frameType != "pong" {
+		if streamID != "" {
+			return wsPolicyDecision{action: wsPolicyRejectStream, streamID: streamID, reason: "unknown stream rejected under active host policy"}
+		}
+		return wsPolicyDecision{action: wsPolicyCloseConn, reason: "unknown stream rejected under active host policy"}
+	}
+
+	rejectWith := func(reason string) wsPolicyDecision {
+		if streamID != "" {
+			delete(g.streamProcs, streamID)
+			if frameType != "end" && frameType != "cancel" {
+				if len(g.blockedStreams) >= wsPolicyMaxTrackedStreams {
+					return wsPolicyDecision{action: wsPolicyCloseConn, reason: reason}
+				}
+				g.blockedStreams[streamID] = struct{}{}
+			}
+			return wsPolicyDecision{action: wsPolicyRejectStream, streamID: streamID, procedure: effectiveProc, reason: reason}
+		}
+		return wsPolicyDecision{action: wsPolicyCloseConn, reason: reason}
+	}
+
+	if config.GetDisableTerminal() && isTerminalRPCPath(effectiveProc) {
+		return rejectWith("terminal access disabled by host policy")
+	}
+	if config.GetDisableRemoteUpdate() && strings.HasSuffix(effectiveProc, "/ApplyUpdate") {
+		return rejectWith("remote update disabled by host policy")
+	}
+	if config.GetDisableTurbo() && isTurboProtectedRPCPath(effectiveProc) {
+		for _, pk := range payloadKeys {
+			raw, exists := env[pk]
+			if !exists {
+				continue
+			}
+			trimmed := bytes.TrimSpace(raw)
+			if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+				continue
+			}
+			if wsPayloadRequestsTurboForProc(effectiveProc, trimmed) {
+				return rejectWith("turbo mode disabled by host policy")
+			}
+		}
+		// Also fail closed if turbo fields are smuggled at the top level of the WS envelope itself.
+		if wsPayloadRequestsTurboForProc(effectiveProc, frame) {
+			return rejectWith("turbo mode disabled by host policy")
+		}
+	}
+
+	// Update tracked stream map for multi-frame streaming RPCs.
+	if streamID != "" {
+		if frameType == "end" || frameType == "cancel" {
+			delete(g.streamProcs, streamID)
+		} else if normProc != "" && !isExplicitUnary {
+			if _, exists := g.streamProcs[streamID]; !exists && len(g.streamProcs) >= wsPolicyMaxTrackedStreams {
+				return wsPolicyDecision{action: wsPolicyRejectStream, streamID: streamID, reason: "too many concurrent streams under active host policy"}
+			}
+			g.streamProcs[streamID] = normProc
+		}
+	}
+
+	return wsPolicyDecision{action: wsPolicyAllow, streamID: streamID, procedure: effectiveProc}
+}
 
 // wsConnWriter coordinates write deadlines, concurrent frame writes, and heartbeat pings on a
 // single *websocket.Conn so concurrent writers (e.g. upstream voice relay + gateway fallback

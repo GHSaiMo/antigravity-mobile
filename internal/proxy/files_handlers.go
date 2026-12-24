@@ -150,8 +150,11 @@ func readFileContentFromResolvedPath(filePath string) (*FileContentResult, error
 		return nil, errAccessRestricted
 	}
 
-	f, err := openRegularNoFollow(filePath)
+	f, err := openRegularNoFollowWithValidator(filePath, IsSafeReadableFilePath)
 	if err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			return nil, errAccessRestricted
+		}
 		return nil, errFileNotFound
 	}
 	defer f.Close()
@@ -408,7 +411,7 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 		filePath = resolved
 	}
 	if !IsSafeReadableFilePath(filePath) {
-		slog.Info("[Files] denied raw download", "path", filePath, "uri", uri)
+		slog.Info("[Files] denied raw download", "file", fileLabel, "relay", relay)
 		w.Header().Set(HeaderMgyError, ErrCodeFileAccessRestricted)
 		http.Error(w, i18n.CatFor(resolveRequestUILang(r), "api.err.file_restricted"), http.StatusForbidden)
 		return
@@ -416,8 +419,14 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 	resolveElapsed := time.Since(resolveStartedAt)
 
 	openStartedAt := time.Now()
-	f, err := openRegularNoFollow(filePath)
+	f, err := openRegularNoFollowWithValidator(filePath, IsSafeReadableFilePath)
 	if err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			slog.Info("[Files] denied raw download", "file", fileLabel, "relay", relay)
+			w.Header().Set(HeaderMgyError, ErrCodeFileAccessRestricted)
+			http.Error(w, i18n.CatFor(resolveRequestUILang(r), "api.err.file_restricted"), http.StatusForbidden)
+			return
+		}
 		slog.Warn("[Files] raw open failed", "file", fileLabel, "status", http.StatusNotFound, "relay", relay, "ms", time.Since(startedAt).Milliseconds())
 		w.Header().Set(HeaderMgyError, ErrCodeFileNotFound)
 		http.Error(w, i18n.CatFor(resolveRequestUILang(r), "api.err.file_not_found"), http.StatusNotFound)
@@ -425,7 +434,7 @@ func (p *Proxy) HandleFileRaw(w http.ResponseWriter, r *http.Request) {
 	}
 	defer f.Close()
 	if isKeyExtensionPath(filePath) && isPrivateKeyFileHeader(f) {
-		slog.Info(fmt.Sprintf("[Files] denied raw download of private key header in %s", filePath))
+		slog.Info("[Files] denied raw download of private key header", "file", fileLabel, "relay", relay)
 		w.Header().Set(HeaderMgyError, ErrCodeFileAccessRestricted)
 		http.Error(w, i18n.CatFor(resolveRequestUILang(r), "api.err.file_restricted"), http.StatusForbidden)
 		return

@@ -531,37 +531,52 @@ func annotationPayloadRequestsTurbo(bodyBytes []byte) bool {
 	if len(trimmed) == 0 {
 		return false
 	}
-	var top map[string]json.RawMessage
-	if err := json.Unmarshal(trimmed, &top); err != nil {
+	if jsonHasDuplicateOrInvalidKeys(trimmed) {
 		return true
 	}
-	rawAnn, ok := top["annotations"]
-	if !ok || len(bytes.TrimSpace(rawAnn)) == 0 || bytes.Equal(bytes.TrimSpace(rawAnn), []byte("null")) {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &top); err != nil || top == nil {
+		return true
+	}
+	checkAnnObj := func(rawObj json.RawMessage) bool {
+		rawObj = bytes.TrimSpace(rawObj)
+		if len(rawObj) == 0 || bytes.Equal(rawObj, []byte("null")) {
+			return false
+		}
+		var ann map[string]json.RawMessage
+		if err := json.Unmarshal(rawObj, &ann); err != nil {
+			return true
+		}
+		for _, key := range []string{"permissionPreset", "permission_preset"} {
+			rawPreset, exists := ann[key]
+			if !exists {
+				continue
+			}
+			rawPreset = bytes.TrimSpace(rawPreset)
+			if len(rawPreset) == 0 || bytes.Equal(rawPreset, []byte("null")) {
+				continue
+			}
+			var presetStr string
+			if err := json.Unmarshal(rawPreset, &presetStr); err != nil {
+				// Non-string (e.g. numeric proto enum) fails closed when turbo is disabled.
+				return true
+			}
+			if _, err := strconv.Atoi(strings.TrimSpace(presetStr)); err == nil {
+				// Numeric-string enum fails closed for parity with permissionObjectRequestsTurbo.
+				return true
+			}
+			if isTurboOrAutoRunMode(presetStr) {
+				return true
+			}
+		}
 		return false
 	}
-	var ann map[string]json.RawMessage
-	if err := json.Unmarshal(rawAnn, &ann); err != nil {
+	if rawAnn, ok := top["annotations"]; ok && checkAnnObj(rawAnn) {
 		return true
 	}
-	for _, key := range []string{"permissionPreset", "permission_preset"} {
-		rawPreset, exists := ann[key]
-		if !exists {
-			continue
-		}
-		rawPreset = bytes.TrimSpace(rawPreset)
-		if len(rawPreset) == 0 || bytes.Equal(rawPreset, []byte("null")) {
-			continue
-		}
-		var presetStr string
-		if err := json.Unmarshal(rawPreset, &presetStr); err != nil {
-			// Non-string (e.g. numeric proto enum) fails closed when turbo is disabled.
-			return true
-		}
-		if _, err := strconv.Atoi(strings.TrimSpace(presetStr)); err == nil {
-			// Numeric-string enum fails closed for parity with permissionObjectRequestsTurbo.
-			return true
-		}
-		if isTurboOrAutoRunMode(presetStr) {
+	if rawMeta, ok := top["metadata"]; ok {
+		trimmedMeta := bytes.TrimSpace(rawMeta)
+		if len(trimmedMeta) > 0 && trimmedMeta[0] == '{' && checkAnnObj(trimmedMeta) {
 			return true
 		}
 	}

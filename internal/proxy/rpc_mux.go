@@ -66,10 +66,14 @@ func isRPCMuxBlockedHeader(name string) bool {
 	case "host", "cookie", "authorization", "proxy-authorization",
 		"content-length", "connection", "upgrade", "accept-encoding",
 		"transfer-encoding", "te", "trailer", "forwarded",
-		"x-real-ip", "x-sidecar-token":
+		"x-real-ip", "x-sidecar-token",
+		"x-device-token", "x-auth-token", "x-admin-token":
 		return true
 	}
 	return strings.HasPrefix(lower, "x-mgy-") ||
+		strings.HasPrefix(lower, "x-gateway-") ||
+		strings.HasPrefix(lower, "x-relay-") ||
+		strings.HasPrefix(lower, "x-hub-") ||
 		strings.HasPrefix(lower, "x-antigravity-") ||
 		strings.HasPrefix(lower, "x-forwarded-") ||
 		strings.HasPrefix(lower, "cf-")
