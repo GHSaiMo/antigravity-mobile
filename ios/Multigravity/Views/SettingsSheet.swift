@@ -532,20 +532,7 @@ public struct SettingsSheet: View {
                                 .foregroundColor(.secondary)
                         }
                     } else if pushManager.authorizationStatus == .denied {
-                        Button {
-                            if let url = URL(string: UIApplication.openSettingsURLString) {
-                                UIApplication.shared.open(url)
-                            }
-                        } label: {
-                            HStack {
-                                Text("推送通知")
-                                    .foregroundColor(.primary)
-                                Spacer()
-                                Text("前往系统设置开启")
-                                    .font(.subheadline)
-                                    .foregroundColor(.indigo)
-                            }
-                        }
+                        SystemSettingsRedirectRow(title: "推送通知")
                     } else if pushManager.authorizationStatus == .notDetermined {
                         Button {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -573,25 +560,21 @@ public struct SettingsSheet: View {
                             }
                     }
 
-                    NavigationLink {
-                        LiveActivitySettingsView()
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text("灵动岛与实时活动")
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.84)
-                                .layoutPriority(1)
-                            Spacer(minLength: 6)
-                            if PushPermissionSyncPolicy.shouldShowLiveActivitySystemSettingsPrompt(
-                                isDemoMode: settings.isDemoMode,
-                                systemEnabled: pushManager.liveActivityAuthorizationEnabled
-                            ) {
-                                Text("前往系统设置开启")
-                                    .font(.subheadline)
-                                    .foregroundColor(.indigo)
+                    if PushPermissionSyncPolicy.shouldShowLiveActivitySystemSettingsPrompt(
+                        isDemoMode: settings.isDemoMode,
+                        systemEnabled: pushManager.liveActivityAuthorizationEnabled
+                    ) {
+                        SystemSettingsRedirectRow(title: "灵动岛与实时活动")
+                    } else {
+                        NavigationLink {
+                            LiveActivitySettingsView()
+                        } label: {
+                            HStack(spacing: 8) {
+                                Text("灵动岛与实时活动")
                                     .lineLimit(1)
-                                    .minimumScaleFactor(0.78)
-                            } else {
+                                    .minimumScaleFactor(0.84)
+                                    .layoutPriority(1)
+                                Spacer(minLength: 6)
                                 Text(settings.enableLiveActivities ? String(localized: "已启用") : String(localized: "已关闭"))
                                     .font(.subheadline)
                                     .foregroundColor(.secondary)

@@ -1072,7 +1072,18 @@ public final class PushNotificationManager: NSObject {
 
         let ok = await sendPushTokenRequest(context: context, body: body)
         if ok && inFlightTokenRequests[inFlightKey]?.id == requestID {
+            let previousSignature = lastSyncedPreferencesSignaturesByProfile[context.profileId]
             lastSyncedPreferencesSignaturesByProfile[context.profileId] = signature
+            if PushPermissionSyncPolicy.shouldInvalidateTokenSignaturesAfterPreferencesSync(
+                previousPreferencesSignature: previousSignature,
+                newPreferencesSignature: signature
+            ) {
+                // Gateway preferences changed via token_type="preferences"; invalidate cached
+                // alert / push-to-start token signatures so a subsequent offline toggle-back
+                // still retries on foreground resume instead of matching a stale pre-toggle cache.
+                lastSyncedAlertSignaturesByProfile.removeValue(forKey: context.profileId)
+                lastSyncedStartSignaturesByProfile.removeValue(forKey: context.profileId)
+            }
         }
     }
 

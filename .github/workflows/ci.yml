@@ -246,6 +246,13 @@ jobs:
             ios/Tests/BalancedTextConcatTests.swift -o "$RUNNER_TEMP/balanced-text-concat-tests"
           "$RUNNER_TEMP/balanced-text-concat-tests"
 
+      - name: Run push permission sync policy regression tests
+        if: needs.changes.outputs.ios == 'true'
+        run: |
+          swiftc -parse-as-library ios/Multigravity/Services/PushPermissionSyncPolicy.swift \
+            ios/Tests/PushPermissionSyncPolicyTests.swift -o "$RUNNER_TEMP/push-permission-sync-policy-tests"
+          "$RUNNER_TEMP/push-permission-sync-policy-tests"
+
       - name: Build iOS (unsigned)
         if: needs.changes.outputs.ios == 'true'
         run: |

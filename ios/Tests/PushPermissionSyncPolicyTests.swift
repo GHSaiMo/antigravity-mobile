@@ -11,6 +11,7 @@ enum PushPermissionSyncPolicyTests {
         testNotificationStatusChangeSyncTriggers()
         testLiveActivityAuthChangeSyncTriggers()
         testLiveActivitySystemSettingsPromptGating()
+        testTokenSignatureInvalidationAfterPreferencesSync()
         print("PushPermissionSyncPolicyTests passed")
     }
 
@@ -235,5 +236,29 @@ enum PushPermissionSyncPolicyTests {
                 "must NEVER prompt in Demo Mode regardless of \(String(describing: state))"
             )
         }
+    }
+
+    private static func testTokenSignatureInvalidationAfterPreferencesSync() {
+        precondition(
+            PushPermissionSyncPolicy.shouldInvalidateTokenSignaturesAfterPreferencesSync(
+                previousPreferencesSignature: nil,
+                newPreferencesSignature: "p1|preferences|false|true"
+            ),
+            "initial preferences sync must invalidate any stale token signatures"
+        )
+        precondition(
+            PushPermissionSyncPolicy.shouldInvalidateTokenSignaturesAfterPreferencesSync(
+                previousPreferencesSignature: "p1|preferences|true|true",
+                newPreferencesSignature: "p1|preferences|true|false"
+            ),
+            "changed preferences signature must invalidate alert/start token signatures"
+        )
+        precondition(
+            !PushPermissionSyncPolicy.shouldInvalidateTokenSignaturesAfterPreferencesSync(
+                previousPreferencesSignature: "p1|preferences|true|false",
+                newPreferencesSignature: "p1|preferences|true|false"
+            ),
+            "identical preferences signature should not churn cached token signatures"
+        )
     }
 }

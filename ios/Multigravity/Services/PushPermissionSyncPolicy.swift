@@ -55,4 +55,11 @@ public enum PushPermissionSyncPolicy {
     ) -> Bool {
         !isDemoMode && systemEnabled == false
     }
+
+    public static func shouldInvalidateTokenSignaturesAfterPreferencesSync(
+        previousPreferencesSignature: String?,
+        newPreferencesSignature: String
+    ) -> Bool {
+        previousPreferencesSignature != newPreferencesSignature
+    }
 }
