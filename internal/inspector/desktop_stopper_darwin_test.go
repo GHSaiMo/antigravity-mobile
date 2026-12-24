@@ -82,3 +82,33 @@ func TestStopDesktopAppDarwin_OsascriptSuccessAndNoSigkillOnTimeout(t *testing.T
 		}
 	}
 }
+
+func TestStopDesktopAppDarwin_PSFailureDuringWaitDoesNotReportStopped(t *testing.T) {
+	origPS := darwinStopPSFn
+	origOSA := darwinStopOsascriptFn
+	origSig := darwinStopSignalFn
+	origPoll := darwinStopPollInterval
+	t.Cleanup(func() {
+		darwinStopPSFn = origPS
+		darwinStopOsascriptFn = origOSA
+		darwinStopSignalFn = origSig
+		darwinStopPollInterval = origPoll
+	})
+	darwinStopPollInterval = 10 * time.Millisecond
+
+	calls := 0
+	darwinStopPSFn = func() (string, error) {
+		calls++
+		if calls == 1 {
+			return "  501 /Applications/Antigravity.app/Contents/MacOS/Electron\n", nil
+		}
+		return "", errors.New("ps timed out")
+	}
+	darwinStopOsascriptFn = func(_ context.Context, _ string) error { return nil }
+	darwinStopSignalFn = func(_ int, _ syscall.Signal) error { return nil }
+
+	err := stopDesktopAppOS(context.Background(), DesktopStopOptions{WaitTimeout: 50 * time.Millisecond}, "")
+	if !errors.Is(err, ErrDesktopStopTimedOut) {
+		t.Fatalf("expected ErrDesktopStopTimedOut when ps fails during wait, got %v", err)
+	}
+}

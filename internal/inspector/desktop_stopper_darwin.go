@@ -75,15 +75,21 @@ func sendGracefulTermPIDsDarwin(pids []int) error {
 func stopDesktopAppOS(ctx context.Context, opts DesktopStopOptions, strictTarget string) error {
 	customApp := configuredDesktopAppPath()
 	selfPID := os.Getpid()
-	queryTargets := func() darwinStopTargets {
+	queryTargets := func() (darwinStopTargets, error) {
 		raw, err := darwinStopPSFn()
 		if err != nil {
-			return darwinStopTargets{}
+			return darwinStopTargets{}, err
 		}
-		return parseDarwinStopTargets(raw, selfPID, customApp, strictTarget, opts.ConnectedPID)
+		return parseDarwinStopTargets(raw, selfPID, customApp, strictTarget, opts.ConnectedPID), nil
 	}
 
-	targets := queryTargets()
+	targets, qErr := queryTargets()
+	if qErr != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return ErrDesktopStopNotRunning
+	}
 	if len(targets.AllTrackedPIDs) == 0 {
 		return ErrDesktopStopNotRunning
 	}
@@ -119,8 +125,8 @@ func stopDesktopAppOS(ctx context.Context, opts DesktopStopOptions, strictTarget
 	}
 
 	exited := waitUntilStopCondition(ctx, opts.WaitTimeout, darwinStopPollInterval, func() bool {
-		cur := queryTargets()
-		return len(cur.AllTrackedPIDs) == 0
+		cur, err := queryTargets()
+		return err == nil && len(cur.AllTrackedPIDs) == 0
 	})
 	if exited {
 		return nil

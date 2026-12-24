@@ -76,19 +76,25 @@ func sendGracefulTermPIDsLinux(pids []int) error {
 func stopDesktopAppOS(ctx context.Context, opts DesktopStopOptions, strictTarget string) error {
 	customApp := configuredDesktopAppPath()
 	selfPID := os.Getpid()
-	queryTargets := func() linuxStopTargets {
+	queryTargets := func() (linuxStopTargets, error) {
 		raw, err := linuxStopPSFn()
 		if err != nil {
-			return linuxStopTargets{}
+			return linuxStopTargets{}, err
 		}
-		return parseLinuxStopTargets(raw, selfPID, customApp, strictTarget, opts.ConnectedPID)
+		return parseLinuxStopTargets(raw, selfPID, customApp, strictTarget, opts.ConnectedPID), nil
 	}
 
 	var activeSvcs []string
 	if strictTarget == "" {
 		activeSvcs = activeLinuxStopServices(ctx)
 	}
-	targets := queryTargets()
+	targets, qErr := queryTargets()
+	if qErr != nil && len(activeSvcs) == 0 {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return ErrDesktopStopNotRunning
+	}
 	if len(activeSvcs) == 0 && len(targets.AllTrackedPIDs) == 0 {
 		return ErrDesktopStopNotRunning
 	}
@@ -118,8 +124,8 @@ func stopDesktopAppOS(ctx context.Context, opts DesktopStopOptions, strictTarget
 		if strictTarget == "" && len(activeLinuxStopServices(ctx)) > 0 {
 			return false
 		}
-		cur := queryTargets()
-		return len(cur.AllTrackedPIDs) == 0
+		cur, err := queryTargets()
+		return err == nil && len(cur.AllTrackedPIDs) == 0
 	})
 	if exited {
 		return nil
