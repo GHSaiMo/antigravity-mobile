@@ -85,12 +85,24 @@ enum LiveActivityZombieGuardTests {
                 !LiveActivityStalePolicy.shouldShowInteractiveActions(isStale: true, status: activeStatus),
                 "stale \(activeStatus) card must hide interactive approval/Stop buttons"
             )
+            precondition(
+                !LiveActivityStalePolicy.shouldShowStaleSyncPrompt(isStale: false, status: activeStatus),
+                "fresh \(activeStatus) card should keep live action text"
+            )
+            precondition(
+                LiveActivityStalePolicy.shouldShowStaleSyncPrompt(isStale: true, status: activeStatus),
+                "stale \(activeStatus) card should replace stale action text with sync prompt"
+            )
         }
 
         for terminal in ["COMPLETED", "FAILED", "CANCELLED"] {
             precondition(
                 LiveActivityStalePolicy.shouldShowInteractiveActions(isStale: true, status: terminal),
                 "terminal \(terminal) card is not stale-degraded"
+            )
+            precondition(
+                !LiveActivityStalePolicy.shouldShowStaleSyncPrompt(isStale: true, status: terminal),
+                "terminal \(terminal) card must never be replaced with sync prompt"
             )
         }
     }

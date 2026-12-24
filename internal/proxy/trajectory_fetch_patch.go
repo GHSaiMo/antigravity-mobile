@@ -876,7 +876,35 @@ func (p *Proxy) ParseTrajectoryDetailsCached(rawResp *upstreamTrajectoryResp) Tr
 
 // FetchTrajectoryDetails fetches and parses full trajectory details for a cascade.
 func (p *Proxy) FetchTrajectoryDetails(cascadeID string, maxAge time.Duration) (*TrajectoryDetails, error) {
-	return p.fetchTrajectoryDetailsWithHint(cascadeID, maxAge, watcherTailPatchHint{})
+	return p.fetchTrajectoryDetailsWithHintContext(context.Background(), cascadeID, maxAge, watcherTailPatchHint{})
+}
+
+// FetchTrajectoryDetailsContext fetches and parses full trajectory details for a cascade,
+// honoring caller cancellation/deadlines on upstream RPCs.
+func (p *Proxy) FetchTrajectoryDetailsContext(ctx context.Context, cascadeID string, maxAge time.Duration) (*TrajectoryDetails, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return p.fetchTrajectoryDetailsWithHintContext(ctx, cascadeID, maxAge, watcherTailPatchHint{})
+}
+
+// HasActiveSubagentOrSwarm reports whether cascadeID currently has running/waiting subagents
+// or actively working Swarm workers according to the cached watcher summary snapshot.
+func (p *Proxy) HasActiveSubagentOrSwarm(cascadeID string, maxAge time.Duration) bool {
+	if p == nil || strings.TrimSpace(cascadeID) == "" {
+		return false
+	}
+	snap, err := p.FetchWatcherCascadeSnapshot(maxAge, time.Now())
+	if err != nil || snap == nil {
+		return false
+	}
+	if snap.RunningSubagents[cascadeID] || snap.WaitingSubagents[cascadeID] {
+		return true
+	}
+	if sw := snap.SwarmStates[cascadeID]; sw != nil && sw.IsActivelyWorking() {
+		return true
+	}
+	return false
 }
 
 // FetchTrajectoryDetailsForRunningWatcher 在后台 Watcher 轮询稳态 RUNNING 会话时，
@@ -888,23 +916,27 @@ func (p *Proxy) FetchTrajectoryDetailsForRunningWatcher(
 	summaryStatus string,
 	summarySteps int,
 ) (*TrajectoryDetails, error) {
-	return p.fetchTrajectoryDetailsWithHint(cascadeID, maxAge, watcherTailPatchHint{
+	return p.fetchTrajectoryDetailsWithHintContext(context.Background(), cascadeID, maxAge, watcherTailPatchHint{
 		enabled:       true,
 		summaryStatus: summaryStatus,
 		summarySteps:  summarySteps,
 	})
 }
 
-func (p *Proxy) fetchTrajectoryDetailsWithHint(
+func (p *Proxy) fetchTrajectoryDetailsWithHintContext(
+	ctx context.Context,
 	cascadeID string,
 	maxAge time.Duration,
 	hint watcherTailPatchHint,
 ) (*TrajectoryDetails, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	port, token := p.ActiveUpstream()
 	if port == 0 {
 		return nil, fmt.Errorf("antigravity upstream not connected")
 	}
-	rawResp, err := p.fetchUpstreamTrajectoryWithMaxAgeHintContext(context.Background(), cascadeID, port, token, maxAge, hint)
+	rawResp, err := p.fetchUpstreamTrajectoryWithMaxAgeHintContext(ctx, cascadeID, port, token, maxAge, hint)
 	if err != nil {
 		return nil, err
 	}
@@ -916,7 +948,7 @@ func (p *Proxy) fetchTrajectoryDetailsWithHint(
 		} else {
 			subFrame = p.newWarmSubagentFrameView(port, token)
 		}
-		p.attachWaitingSubagentPendingInteraction(context.Background(), cascadeID, &details, subFrame, port, token)
+		p.attachWaitingSubagentPendingInteraction(ctx, cascadeID, &details, subFrame, port, token)
 	}
 	if isUntitledPlaceholderTitle(details.Title) {
 		if t := p.lookupCascadeTitle(cascadeID, port, token); t != "" {

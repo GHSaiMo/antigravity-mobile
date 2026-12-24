@@ -37,7 +37,8 @@ const (
 	liveActivityReconcileLateTokenDelay = 2 * time.Second
 	liveActivityLateEndHubFallbackTTL   = 10 * time.Minute
 	maxLiveActivityCoalesceWorkers      = 4
-	maxLiveActivitySendConcurrency     = 8
+	maxLiveActivityReconcileConcurrency = 16
+	maxLiveActivitySendConcurrency      = 8
 	// MaxLiveActivityCards caps concurrent Live Activity cards (WAITING_APPROVAL > most recently active).
 	MaxLiveActivityCards  = 3
 	liveActivityMemberTTL = 90 * time.Second
@@ -203,6 +204,10 @@ type LiveActivityDispatcher struct {
 	desktopMuteLoggedAt     map[string]time.Time
 	coalesceInFlight        map[string]bool
 	coalesceWorkers         int
+	reconcileMu             sync.Mutex
+	reconcileCancel         map[string]context.CancelFunc // "deviceID\x00cascadeID" -> cancel pending reconcile
+	reconcileGen            map[string]uint64             // "deviceID\x00cascadeID" -> monotonic generation
+	reconcileSem            chan struct{}
 }
 
 // SetStartDelay overrides the Push-to-Start debounce duration for non-pending running tasks.
@@ -411,6 +416,9 @@ func NewLiveActivityDispatcher(client *APNsRelayClient, enabled bool) *LiveActiv
 		members:                 make(map[string]*liveActivityMember),
 		pendingLatest:           make(map[string]*proxy.TrajectoryDetails),
 		coalesceInFlight:        make(map[string]bool),
+		reconcileCancel:         make(map[string]context.CancelFunc),
+		reconcileGen:            make(map[string]uint64),
+		reconcileSem:            make(chan struct{}, maxLiveActivityReconcileConcurrency),
 	}
 }
 
@@ -1696,10 +1704,77 @@ func (d *LiveActivityDispatcher) sendEndWithDismissDelay(ctx context.Context, ca
 	wg.Wait()
 }
 
+// ScheduleReconcileLateUpdateToken coalesces asynchronous late-token reconciliation per (deviceID, cascadeID)
+// under a bounded concurrency cap so repeated POST /api/v1/device/push-token bursts cannot fan out unbounded goroutines.
+func (d *LiveActivityDispatcher) ScheduleReconcileLateUpdateToken(
+	baseCtx context.Context,
+	deviceID, cascadeID, token string,
+	fetchDetails func(context.Context, string) (*proxy.TrajectoryDetails, error),
+	hasPendingImmediate func(string) bool,
+) {
+	deviceID = strings.TrimSpace(deviceID)
+	cascadeID = strings.TrimSpace(cascadeID)
+	token = strings.TrimSpace(token)
+	if !d.IsActive() || deviceID == "" || cascadeID == "" || token == "" {
+		return
+	}
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+
+	key := deviceID + "\x00" + cascadeID
+	reconcileCtx, cancel := context.WithTimeout(baseCtx, 15*time.Second)
+
+	d.reconcileMu.Lock()
+	if d.reconcileCancel == nil {
+		d.reconcileCancel = make(map[string]context.CancelFunc)
+	}
+	if d.reconcileGen == nil {
+		d.reconcileGen = make(map[string]uint64)
+	}
+	if d.reconcileSem == nil {
+		d.reconcileSem = make(chan struct{}, maxLiveActivityReconcileConcurrency)
+	}
+	if prevCancel := d.reconcileCancel[key]; prevCancel != nil {
+		prevCancel()
+	}
+	gen := d.reconcileGen[key] + 1
+	d.reconcileGen[key] = gen
+	d.reconcileCancel[key] = cancel
+	sem := d.reconcileSem
+	d.reconcileMu.Unlock()
+
+	go func() {
+		defer func() {
+			cancel()
+			d.reconcileMu.Lock()
+			if d.reconcileGen[key] == gen {
+				delete(d.reconcileCancel, key)
+			}
+			d.reconcileMu.Unlock()
+		}()
+
+		select {
+		case sem <- struct{}{}:
+			defer func() { <-sem }()
+		case <-reconcileCtx.Done():
+			return
+		}
+
+		var wrappedFetch func(string) (*proxy.TrajectoryDetails, error)
+		if fetchDetails != nil {
+			wrappedFetch = func(id string) (*proxy.TrajectoryDetails, error) {
+				return fetchDetails(reconcileCtx, id)
+			}
+		}
+		d.ReconcileLateUpdateToken(reconcileCtx, deviceID, cascadeID, token, wrappedFetch, hasPendingImmediate)
+	}()
+}
+
 // ReconcileLateUpdateToken checks whether a newly registered live_activity_update token
 // belongs to a cascade that already finished (e.g. a delayed Push-to-Start token uploaded
-// after EndSession already skipped it). When confirmed terminal/idle, it immediately sends
-// an APNs "end" push to that single target and removes the stale token.
+// after EndSession already skipped it). When confirmed terminal/idle for a non-foreground
+// device, it immediately sends an APNs "end" push to that single target and removes the stale token.
 func (d *LiveActivityDispatcher) ReconcileLateUpdateToken(
 	ctx context.Context,
 	deviceID, cascadeID, token string,
@@ -1728,8 +1803,9 @@ func (d *LiveActivityDispatcher) ReconcileLateUpdateToken(
 		return
 	}
 
-	defer d.lockCascade(cascadeID)()
-
+	// Fast pre-check before touching upstream RPC or acquiring the cascade stripe lock:
+	// skip rotated/removed tokens, actively tracked cascades, foreground devices (which
+	// already reconcile Live Activities locally via syncWithConversations), and queued Turn-2 sends.
 	target, ok := d.client.Store().GetLiveActivityToken(deviceID, cascadeID)
 	if !ok || target.Token != token {
 		return
@@ -1740,11 +1816,49 @@ func (d *LiveActivityDispatcher) ReconcileLateUpdateToken(
 		d.mu.Unlock()
 		return
 	}
-	meta, hasEndedMeta := d.endedMeta[cascadeID]
 	activeDevCheck := d.activeDeviceCheck
+	d.mu.Unlock()
+
+	if activeDevCheck != nil && activeDevCheck(deviceID) {
+		return
+	}
+	if hasPendingImmediate != nil && hasPendingImmediate(cascadeID) {
+		return
+	}
+
+	// Fetch upstream trajectory details outside cascadeStripes so a slow upstream RPC
+	// never blocks SyncFromDetails / EndSession for other cascades sharing this stripe.
+	var (
+		details  *proxy.TrajectoryDetails
+		fetchErr error
+	)
+	if fetchDetails != nil {
+		details, fetchErr = fetchDetails(cascadeID)
+	}
+	if ctx.Err() != nil {
+		return
+	}
+
+	defer d.lockCascade(cascadeID)()
+
+	curTarget, curOK := d.client.Store().GetLiveActivityToken(deviceID, cascadeID)
+	if !curOK || curTarget.Token != token {
+		return
+	}
+
+	d.mu.Lock()
+	if _, active := d.tracks[cascadeID]; active {
+		d.mu.Unlock()
+		return
+	}
+	meta, hasEndedMeta := d.endedMeta[cascadeID]
+	activeDevCheck = d.activeDeviceCheck
 	now := d.nowFunc()
 	d.mu.Unlock()
 
+	if activeDevCheck != nil && activeDevCheck(deviceID) {
+		return
+	}
 	if hasPendingImmediate != nil && hasPendingImmediate(cascadeID) {
 		return
 	}
@@ -1756,16 +1870,11 @@ func (d *LiveActivityDispatcher) ReconcileLateUpdateToken(
 		stepCount   int
 	)
 
-	var (
-		details  *proxy.TrajectoryDetails
-		fetchErr error
-	)
-	if fetchDetails != nil {
-		details, fetchErr = fetchDetails(cascadeID)
-	}
 	if fetchErr == nil && details != nil {
 		st := BuildContentState(details, now)
-		inProg, _ := IsCascadeInProgressWithSignals(details, CascadeProgressSignals{})
+		inProg, _ := IsCascadeInProgressWithSignals(details, CascadeProgressSignals{
+			HasRunningSubagents: details.HasRunningSubagents,
+		})
 		if !isTerminalLiveActivityStatus(st.Status) || inProg {
 			return
 		}
@@ -1777,8 +1886,7 @@ func (d *LiveActivityDispatcher) ReconcileLateUpdateToken(
 		if hasEndedMeta &&
 			!meta.endedAt.IsZero() &&
 			now.Sub(meta.endedAt) >= 0 &&
-			now.Sub(meta.endedAt) < liveActivityLateEndHubFallbackTTL &&
-			(activeDevCheck == nil || !activeDevCheck(deviceID)) {
+			now.Sub(meta.endedAt) < liveActivityLateEndHubFallbackTTL {
 			shouldEnd = true
 			title = meta.title
 			finalStatus = meta.finalStatus
@@ -1789,11 +1897,6 @@ func (d *LiveActivityDispatcher) ReconcileLateUpdateToken(
 	}
 
 	if !shouldEnd {
-		return
-	}
-
-	curTarget, curOK := d.client.Store().GetLiveActivityToken(deviceID, cascadeID)
-	if !curOK || curTarget.Token != token {
 		return
 	}
 

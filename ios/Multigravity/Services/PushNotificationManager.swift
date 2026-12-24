@@ -840,10 +840,6 @@ public final class PushNotificationManager: NSObject {
         }
     }
 
-    private func hasSyncedLiveActivityToken(_ token: String, profileId: String, cascadeId: String) -> Bool {
-        lastSyncedActivitySignatures["\(profileId):\(cascadeId)"]?.contains("|\(token)|") == true
-    }
-
     private func uploadLiveActivityTokenWithBackgroundProtection(
         context: GatewayRequestContext,
         token: String,
@@ -887,7 +883,7 @@ public final class PushNotificationManager: NSObject {
 
         let maxAttempts = 2
         for attempt in 1...maxAttempts {
-            await uploadToken(
+            let synced = await uploadToken(
                 context: context,
                 tokenType: "live_activity_update",
                 token: token,
@@ -895,7 +891,7 @@ public final class PushNotificationManager: NSObject {
                 showGatewayLabel: showGatewayLabel,
                 force: false
             )
-            if hasSyncedLiveActivityToken(token, profileId: context.profileId, cascadeId: cascadeId) {
+            if synced {
                 return
             }
             guard let delayNs = LiveActivityUploadPolicy.retryDelayNanoseconds(attempt: attempt, maxAttempts: maxAttempts) else {
@@ -1167,6 +1163,7 @@ public final class PushNotificationManager: NSObject {
         }
     }
 
+    @discardableResult
     private func uploadToken(
         context: GatewayRequestContext,
         tokenType: String,
@@ -1174,7 +1171,7 @@ public final class PushNotificationManager: NSObject {
         cascadeId: String?,
         showGatewayLabel: Bool,
         force: Bool
-    ) async {
+    ) async -> Bool {
         let settings = AppSettings.shared
         let langCode = Self.currentLanguageCode
         let notifEnabled = effectiveNotificationsEnabled
@@ -1185,14 +1182,14 @@ public final class PushNotificationManager: NSObject {
         let inFlightKey = "\(context.profileId)|\(tokenType)|\(cascadeId ?? "")"
 
         if !force {
-            if inFlightTokenRequests[inFlightKey]?.signature == signature { return }
+            if inFlightTokenRequests[inFlightKey]?.signature == signature { return false }
             switch tokenType {
             case "alert":
-                if lastSyncedAlertSignaturesByProfile[context.profileId] == signature { return }
+                if lastSyncedAlertSignaturesByProfile[context.profileId] == signature { return true }
             case "live_activity_start":
-                if lastSyncedStartSignaturesByProfile[context.profileId] == signature { return }
+                if lastSyncedStartSignaturesByProfile[context.profileId] == signature { return true }
             case "live_activity_update":
-                if let cid = cascadeId, lastSyncedActivitySignatures["\(context.profileId):\(cid)"] == signature { return }
+                if let cid = cascadeId, lastSyncedActivitySignatures["\(context.profileId):\(cid)"] == signature { return true }
             default:
                 break
             }
@@ -1245,7 +1242,9 @@ public final class PushNotificationManager: NSObject {
             default:
                 break
             }
+            return true
         }
+        return false
     }
 
     @discardableResult

@@ -501,4 +501,167 @@ func TestLiveActivityDispatcher_ReconcileLateUpdateToken(t *testing.T) {
 			t.Fatal("expected CleanupStaleTracks to prune expired store activity tokens")
 		}
 	})
+
+	t.Run("local_reconcile_protects_foreground_device_and_running_subagent_or_swarm", func(t *testing.T) {
+		store, disp, _, requests, mu, cleanup := newTestHarness(t, nil)
+		defer cleanup()
+
+		var fgDevices sync.Map
+		disp.SetActiveDeviceChecker(func(deviceID string) bool {
+			_, ok := fgDevices.Load(deviceID)
+			return ok
+		})
+
+		// 1. Active foreground device must NOT be ended via late-token reconcile even if local details transiently report IDLE.
+		tokFG := sampleHexToken("7001")
+		_ = store.UpsertLiveActivityToken("dev-fg-local", "ios", "casc-fg-local", tokFG, "production")
+		fgDevices.Store("dev-fg-local", true)
+		fetchCalled := false
+		disp.ReconcileLateUpdateToken(context.Background(), "dev-fg-local", "casc-fg-local", tokFG,
+			func(id string) (*proxy.TrajectoryDetails, error) {
+				fetchCalled = true
+				return &proxy.TrajectoryDetails{CascadeID: id, Status: "CASCADE_RUN_STATUS_IDLE", TotalSteps: 8}, nil
+			}, nil)
+		if fetchCalled {
+			t.Fatal("expected foreground device reconcile to skip upstream fetchDetails")
+		}
+		if _, ok := store.GetLiveActivityToken("dev-fg-local", "casc-fg-local"); !ok {
+			t.Fatal("expected foreground device token to stay intact on local path")
+		}
+
+		// 2. Background device whose cascade has active subagents/Swarm (HasRunningSubagents=true while parent is IDLE) must NOT be ended.
+		tokSub := sampleHexToken("7002")
+		_ = store.UpsertLiveActivityToken("dev-bg-sub", "ios", "casc-sub", tokSub, "production")
+		disp.ReconcileLateUpdateToken(context.Background(), "dev-bg-sub", "casc-sub", tokSub,
+			func(id string) (*proxy.TrajectoryDetails, error) {
+				return &proxy.TrajectoryDetails{
+					CascadeID:           id,
+					Status:              "CASCADE_RUN_STATUS_IDLE",
+					HasRunningSubagents: true,
+					TotalSteps:          12,
+				}, nil
+			}, nil)
+		if _, ok := store.GetLiveActivityToken("dev-bg-sub", "casc-sub"); !ok {
+			t.Fatal("expected cascade with active subagent/Swarm to stay intact")
+		}
+
+		mu.Lock()
+		defer mu.Unlock()
+		if len(*requests) != 0 {
+			t.Fatalf("expected 0 APNs end pushes for foreground or subagent-active cascades, got %+v", *requests)
+		}
+	})
+
+	t.Run("send_live_activity_410_preserves_rotated_update_token", func(t *testing.T) {
+		var (
+			rotatedOnce sync.Once
+			storeRef    *PushDeviceStore
+		)
+		tokOld := sampleHexToken("8001")
+		tokNew := sampleHexToken("8002")
+
+		store, disp, _, _, _, cleanup := newTestHarness(t, func(w http.ResponseWriter, r *http.Request) {
+			rotatedOnce.Do(func() {
+				_ = storeRef.UpsertLiveActivityToken("dev-410", "ios", "casc-410", tokNew, "production")
+			})
+			w.WriteHeader(http.StatusGone)
+			_, _ = w.Write([]byte(`{"ok":false,"status":410,"reason":"Unregistered","unregistered":true}`))
+		})
+		defer cleanup()
+		storeRef = store
+
+		_ = store.UpsertLiveActivityToken("dev-410", "ios", "casc-410", tokOld, "production")
+		err := disp.client.SendLiveActivity(context.Background(), APNsLiveActivityTarget{
+			DeviceID:  "dev-410",
+			CascadeID: "casc-410",
+			Token:     tokOld,
+			Env:       "production",
+		}, APNsLiveActivityRequest{
+			Event:    "end",
+			Priority: 10,
+		})
+		if !errors.Is(err, errAPNsTokenUnregistered) {
+			t.Fatalf("expected errAPNsTokenUnregistered, got %v", err)
+		}
+		got, ok := store.GetLiveActivityToken("dev-410", "casc-410")
+		if !ok || got.Token != tokNew {
+			t.Fatalf("expected rotated token %s to survive 410 for old token, got ok=%v target=%+v", tokNew, ok, got)
+		}
+	})
+
+	t.Run("list_targets_preserves_store_clock_for_update_ttl_and_expires_started_at", func(t *testing.T) {
+		t0 := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
+		store, err := NewPushDeviceStore("")
+		if err != nil {
+			t.Fatalf("NewPushDeviceStore: %v", err)
+		}
+		store.nowFunc = func() time.Time { return t0 }
+
+		startTok := sampleHexToken("9001")
+		updTok := sampleHexToken("9002")
+		_ = store.UpsertLiveActivityStartToken("dev-clk", "ios", startTok, "production", nil)
+		_ = store.UpsertLiveActivityToken("dev-clk", "ios", "casc-clk", updTok, "production")
+
+		// A caller passing a synthetic future clock must not falsely expire a fresh update token stamped by store.nowFunc.
+		future := t0.Add(25 * time.Hour)
+		targets := store.ListLiveActivityTargetsAt("casc-clk", true, future)
+		if len(targets) != 1 || targets[0].IsStart || targets[0].Token != updTok {
+			t.Fatalf("expected fresh update token to remain valid under store clock, got %+v", targets)
+		}
+
+		// Once store.nowFunc advances past 24h, ListLiveActivityTargets skips the expired update token and falls back to start.
+		store.MarkLiveActivityStarted("dev-clk", "casc-start-old", t0)
+		store.nowFunc = func() time.Time { return future }
+		targetsAfterTTL := store.ListLiveActivityTargets("casc-clk", true)
+		if len(targetsAfterTTL) != 1 || !targetsAfterTTL[0].IsStart || targetsAfterTTL[0].Token != startTok {
+			t.Fatalf("expected ListLiveActivityTargets to fall back to start token after 24h TTL, got %+v", targetsAfterTTL)
+		}
+		if store.HasLiveActivityStateForCascade("casc-start-old") {
+			t.Fatal("expected HasLiveActivityStateForCascade to ignore expired >24h ActivityStartedAt")
+		}
+	})
+
+	t.Run("schedule_reconcile_coalesces_duplicate_registrations", func(t *testing.T) {
+		store, disp, _, requests, mu, cleanup := newTestHarness(t, nil)
+		defer cleanup()
+
+		disp.reconcileLateTokenDelay = 40 * time.Millisecond
+		tok1 := sampleHexToken("9101")
+		tok2 := sampleHexToken("9102")
+		_ = store.UpsertLiveActivityToken("dev-sched", "ios", "casc-sched", tok1, "production")
+
+		doneCh := make(chan struct{}, 2)
+		disp.ScheduleReconcileLateUpdateToken(context.Background(), "dev-sched", "casc-sched", tok1,
+			func(_ context.Context, id string) (*proxy.TrajectoryDetails, error) {
+				return &proxy.TrajectoryDetails{CascadeID: id, Status: "CASCADE_RUN_STATUS_IDLE", TotalSteps: 4}, nil
+			}, nil)
+
+		// Immediately supersede with tok2 before the first delay elapses.
+		_ = store.UpsertLiveActivityToken("dev-sched", "ios", "casc-sched", tok2, "production")
+		disp.ScheduleReconcileLateUpdateToken(context.Background(), "dev-sched", "casc-sched", tok2,
+			func(_ context.Context, id string) (*proxy.TrajectoryDetails, error) {
+				doneCh <- struct{}{}
+				return &proxy.TrajectoryDetails{CascadeID: id, Status: "CASCADE_RUN_STATUS_IDLE", TotalSteps: 4}, nil
+			}, nil)
+
+		select {
+		case <-doneCh:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for scheduled reconcile")
+		}
+		// Wait briefly for sendEndToSingleTarget to finish.
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			if _, ok := store.GetLiveActivityToken("dev-sched", "casc-sched"); !ok {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+
+		mu.Lock()
+		defer mu.Unlock()
+		if len(*requests) != 1 || (*requests)[0].PushToken != tok2 {
+			t.Fatalf("expected exactly 1 coalesced end push for latest token tok2, got %+v", *requests)
+		}
+	})
 }

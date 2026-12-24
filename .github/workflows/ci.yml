@@ -253,6 +253,14 @@ jobs:
             ios/Tests/PushPermissionSyncPolicyTests.swift -o "$RUNNER_TEMP/push-permission-sync-policy-tests"
           "$RUNNER_TEMP/push-permission-sync-policy-tests"
 
+      - name: Run Live Activity zombie guard regression tests
+        if: needs.changes.outputs.ios == 'true'
+        run: |
+          swiftc -parse-as-library ios/ActivityExtension/LiveActivityStalePolicy.swift \
+            ios/Multigravity/Services/LiveActivityUploadPolicy.swift \
+            ios/Tests/LiveActivityZombieGuardTests.swift -o "$RUNNER_TEMP/live-activity-zombie-tests"
+          "$RUNNER_TEMP/live-activity-zombie-tests"
+
       - name: Build iOS (unsigned)
         if: needs.changes.outputs.ios == 'true'
         run: |

@@ -764,7 +764,7 @@ func (s *PushDeviceStore) HasLiveActivityStateForCascade(cascadeID string) bool 
 		if tok := rec.ActivityTokens[cascadeID]; tok != "" && !isActivityTokenExpired(rec, cascadeID, storeNow) {
 			return true
 		}
-		if rec.ActivityStartedAt[cascadeID] > 0 {
+		if startedTs := rec.ActivityStartedAt[cascadeID]; startedTs > 0 && storeNow.Sub(time.Unix(startedTs, 0)) < liveActivityUpdateTokenTTL {
 			return true
 		}
 	}
@@ -856,14 +856,20 @@ func (s *PushDeviceStore) ListAlertTargets() []APNsAlertTarget {
 // otherwise, if the device has a push-to-start token and includeStart is true (and no active run start was already sent),
 // it returns the start target (IsStart=true).
 func (s *PushDeviceStore) ListLiveActivityTargets(cascadeID string, includeStart bool) []APNsLiveActivityTarget {
-	return s.ListLiveActivityTargetsAt(cascadeID, includeStart, time.Now())
+	return s.ListLiveActivityTargetsAt(cascadeID, includeStart, s.now())
 }
 
-// ListLiveActivityTargetsAt behaves like ListLiveActivityTargets using an explicit reference clock.
+// ListLiveActivityTargetsAt behaves like ListLiveActivityTargets using an explicit reference clock
+// for ActivityStartedAt (which callers stamp via MarkLiveActivityStarted), while evaluating
+// ActivityTokens TTL against s.now() (the same clock UpsertLiveActivityToken uses to stamp ActivityUpdatedAt).
 func (s *PushDeviceStore) ListLiveActivityTargetsAt(cascadeID string, includeStart bool, now time.Time) []APNsLiveActivityTarget {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	storeNow := s.now()
+	refNow := now
+	if refNow.IsZero() {
+		refNow = storeNow
+	}
 	var out []APNsLiveActivityTarget
 	for _, rec := range s.devices {
 		if !rec.LiveActivitiesEnabled {
@@ -884,7 +890,7 @@ func (s *PushDeviceStore) ListLiveActivityTargetsAt(cascadeID string, includeSta
 				IsStart:          false,
 			})
 		} else if includeStart && rec.PushToStartToken != "" {
-			if startedTs := rec.ActivityStartedAt[cascadeID]; startedTs > 0 && now.Sub(time.Unix(startedTs, 0)) < liveActivityStartRunTTL {
+			if startedTs := rec.ActivityStartedAt[cascadeID]; startedTs > 0 && refNow.Sub(time.Unix(startedTs, 0)) < liveActivityStartRunTTL {
 				continue
 			}
 			out = append(out, APNsLiveActivityTarget{

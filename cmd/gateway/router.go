@@ -495,32 +495,48 @@ func buildRouterWithOptions(
 					cid := strings.TrimSpace(req.CascadeID)
 					devID := deviceID
 					tok := pushToken
-					baseCtx := opts.ShutdownCtx
-					if baseCtx == nil {
-						baseCtx = context.Background()
-					}
-					go func() {
-						reconcileCtx, cancel := context.WithTimeout(baseCtx, 15*time.Second)
-						defer cancel()
-						la.ReconcileLateUpdateToken(
-							reconcileCtx,
-							devID,
-							cid,
-							tok,
-							func(id string) (*proxy.TrajectoryDetails, error) {
-								if p == nil {
-									return nil, nil
+					cliP := opts.CLIProxy
+					la.ScheduleReconcileLateUpdateToken(
+						opts.ShutdownCtx,
+						devID,
+						cid,
+						tok,
+						func(reconcileCtx context.Context, id string) (*proxy.TrajectoryDetails, error) {
+							var (
+								owner   *proxy.Proxy
+								details *proxy.TrajectoryDetails
+								err     error
+							)
+							if p != nil {
+								details, err = p.FetchTrajectoryDetailsContext(reconcileCtx, id, 250*time.Millisecond)
+								if err == nil && details != nil {
+									owner = p
 								}
-								return p.FetchTrajectoryDetails(id, 250*time.Millisecond)
-							},
-							func(id string) bool {
-								if p == nil {
-									return false
+							}
+							if owner == nil && cliP != nil {
+								details, err = cliP.FetchTrajectoryDetailsContext(reconcileCtx, id, 250*time.Millisecond)
+								if err == nil && details != nil {
+									owner = cliP
 								}
-								return len(p.PeekCachedPendingImmediateMessages(id)) > 0
-							},
-						)
-					}()
+							}
+							if owner == nil || details == nil {
+								return details, err
+							}
+							if !details.HasRunningSubagents && owner.HasActiveSubagentOrSwarm(id, 2*time.Second) {
+								details.HasRunningSubagents = true
+							}
+							return details, nil
+						},
+						func(id string) bool {
+							if p != nil && len(p.PeekCachedPendingImmediateMessages(id)) > 0 {
+								return true
+							}
+							if cliP != nil && len(cliP.PeekCachedPendingImmediateMessages(id)) > 0 {
+								return true
+							}
+							return false
+						},
+					)
 				}
 			}
 

@@ -33,4 +33,10 @@ public nonisolated enum LiveActivityStalePolicy {
     public static func shouldShowInteractiveActions(isStale: Bool, status: String) -> Bool {
         !isStaleNonTerminal(isStale: isStale, status: status)
     }
+
+    /// Replace stale non-terminal action/task lines with the neutral sync prompt so an orphaned
+    /// card never keeps showing outdated "Running step N" or "Waiting for approval" wording.
+    public static func shouldShowStaleSyncPrompt(isStale: Bool, status: String) -> Bool {
+        isStaleNonTerminal(isStale: isStale, status: status)
+    }
 }

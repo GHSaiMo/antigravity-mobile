@@ -416,8 +416,7 @@ private struct AgentExpandedBottomView: View {
                         .foregroundColor(iconInfo.color)
                         .padding(.top, 1)
                     
-                    let rawAction = context.state.latestAction.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let displayAction = (isStaleNonTerminal && rawAction.isEmpty)
+                    let displayAction = LiveActivityStalePolicy.shouldShowStaleSyncPrompt(isStale: context.isStale, status: context.state.status)
                         ? String(localized: "点击打开 App 同步最近活跃对话与任务状态")
                         : context.state.latestAction
                     Text(renderMarkdownText(displayAction, defaultColor: isStaleNonTerminal ? Color.white.opacity(0.72) : Color.white.opacity(0.92), isDark: true))
@@ -601,6 +600,9 @@ private struct AgentSmallActivityView: View {
     }
 
     private var detailText: String {
+        if LiveActivityStalePolicy.shouldShowStaleSyncPrompt(isStale: context.isStale, status: context.state.status) {
+            return String(localized: "点击打开 App 同步最近活跃对话与任务状态")
+        }
         let trimmedAction = context.state.latestAction.trimmingCharacters(in: .whitespacesAndNewlines)
         if context.state.hasPendingAction {
             if !trimmedAction.isEmpty {
@@ -825,8 +827,7 @@ struct AgentLockScreenView: View {
                             .foregroundColor(iconInfo.color)
                             .padding(.top, 1.5)
                         
-                        let rawAction = context.state.latestAction.trimmingCharacters(in: .whitespacesAndNewlines)
-                        let displayAction = (isStaleNonTerminal && rawAction.isEmpty)
+                        let displayAction = LiveActivityStalePolicy.shouldShowStaleSyncPrompt(isStale: context.isStale, status: context.state.status)
                             ? String(localized: "点击打开 App 同步最近活跃对话与任务状态")
                             : context.state.latestAction
                         Text(renderMarkdownText(displayAction, defaultColor: isStaleNonTerminal ? secondaryTextColor : actionTextColor, isDark: isDark))

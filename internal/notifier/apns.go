@@ -580,7 +580,7 @@ func (c *APNsRelayClient) SendLiveActivity(ctx context.Context, target APNsLiveA
 			c.store.ClearLiveActivityStartToken(target.DeviceID, target.Token)
 		} else {
 			slog.Info("[APNs] 🧹 Clearing stale Live Activity token", "device_id", target.DeviceID, "cascade_id", shortID(target.CascadeID), "reason", resp.Reason)
-			c.store.RemoveLiveActivityToken(target.DeviceID, target.CascadeID)
+			c.store.RemoveLiveActivityTokenIfMatch(target.DeviceID, target.CascadeID, target.Token)
 		}
 		return errAPNsTokenUnregistered
 	}
