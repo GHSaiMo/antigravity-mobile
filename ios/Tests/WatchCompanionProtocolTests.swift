@@ -469,6 +469,23 @@ enum WatchCompanionProtocolTests {
             nil,
             "unrelated web URLs must be rejected"
         )
+        assertEqual(
+            WatchDeepLinkParser.parse(URL(string: "multigravity-watch://cascade/..%2Fadmin")!),
+            nil,
+            "path traversal cascadeId must be rejected"
+        )
+        assertEqual(
+            WatchDeepLinkParser.parse(URL(string: "multigravity-watch://cascade/a/b")!),
+            nil,
+            "multi-segment cascade path must be rejected"
+        )
+        assertEqual(
+            WatchDeepLinkParser.parse(URL(string: "multigravity-watch://cascade?id=..%2Fsecret")!),
+            nil,
+            "traversal query cascadeId must be rejected"
+        )
+        assertTrue(WatchDeepLinkParser.isValidCascadeId("conv-abc_123"), "alphanumeric dash/underscore cascadeId should be valid")
+        assertFalse(WatchDeepLinkParser.isValidCascadeId("../etc/passwd"), "traversal string must be invalid")
     }
 
     static func testMessageFormattingContextExtractionAndLegacyDetailDecode() {

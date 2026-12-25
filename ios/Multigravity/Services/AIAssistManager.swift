@@ -350,15 +350,8 @@ public final class AIAssistManager {
             return true
         }
         let h = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        if h == "localhost" || h == "127.0.0.1" || h == "::1" || h == "0.0.0.0" { return true }
-        if h.hasSuffix(".local") || h.hasSuffix(".lan") || h.hasSuffix(".ts.net") { return true }
-        if h.hasPrefix("10.") || h.hasPrefix("192.168.") || h.hasPrefix("127.") { return true }
-        let parts = h.split(separator: ".").compactMap { Int($0) }
-        if parts.count == 4 {
-            if parts[0] == 172 && parts[1] >= 16 && parts[1] <= 31 { return true }
-            if parts[0] == 100 && parts[1] >= 64 && parts[1] <= 127 { return true }
-        }
-        return false
+        if h == "0.0.0.0" || h.hasSuffix(".lan") { return true }
+        return NetworkTransport.isLocalOrPrivateHost(h)
     }
 
     public var dictationSummaryLabel: String {

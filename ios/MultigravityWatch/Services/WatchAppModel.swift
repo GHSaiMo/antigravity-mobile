@@ -827,7 +827,12 @@ public final class WatchAppModel {
         }
     }
 
-    public func sendQuickReply(cascadeId: String, text: String) async -> Bool {
+    public func sendQuickReply(
+        cascadeId: String,
+        text: String,
+        expectedStepIndex: Int? = nil,
+        questionOnly: Bool = false
+    ) async -> Bool {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return false }
         if isDemoMode {
@@ -840,12 +845,34 @@ public final class WatchAppModel {
             var params = companionRoutingParams()
             params["cascadeId"] = cascadeId
             params["text"] = clean
+            if let expectedStepIndex {
+                params["expectedStepIndex"] = expectedStepIndex
+            }
+            if questionOnly {
+                params["questionOnly"] = true
+            }
             do {
                 _ = try await WatchConnectivityClient.shared.sendCompanionRPC(action: "reply", params: params)
                 WKInterfaceDevice.current().play(.success)
                 showToast(WatchL10n.tr("已发送至会话"))
                 await refreshDashboard()
                 return true
+            } catch let bridgeErr as WatchCompanionBridgeError {
+                let shouldFallbackToStandalone: Bool
+                let isRemoteRejection: Bool
+                switch bridgeErr {
+                case .unsupported, .phoneUnreachable, .phoneUnpaired, .gatewayNotOnPhone, .invalidReply:
+                    shouldFallbackToStandalone = isStandalonePaired
+                    isRemoteRejection = false
+                case .remoteError:
+                    shouldFallbackToStandalone = false
+                    isRemoteRejection = true
+                }
+                if !shouldFallbackToStandalone {
+                    WKInterfaceDevice.current().play(.failure)
+                    showToast((questionOnly && isRemoteRejection) ? WatchL10n.tr("审批步骤已更新，请重新确认") : WatchL10n.tr("发送失败"))
+                    return false
+                }
             } catch {
                 if !isStandalonePaired {
                     WKInterfaceDevice.current().play(.failure)
@@ -858,6 +885,11 @@ public final class WatchAppModel {
         do {
             let latest = try await WatchGatewayClient.shared.fetchConversationDetail(profile: profile, cascadeId: cascadeId)
             if let pi = latest.pendingInteraction, pi.isSingleQuestion {
+                if let expected = expectedStepIndex, pi.stepIndex != expected {
+                    WKInterfaceDevice.current().play(.failure)
+                    showToast(WatchL10n.tr("审批步骤已更新，请重新确认"))
+                    return false
+                }
                 try await WatchGatewayClient.shared.submitInteraction(
                     profile: profile,
                     cascadeId: cascadeId,
@@ -865,6 +897,12 @@ public final class WatchAppModel {
                     allow: true,
                     writeInResponse: clean
                 )
+            } else if questionOnly {
+                // Guard against TOCTOU: an answer to a dismissed/already-answered question notification
+                // must never be sent as a brand-new unsolicited user prompt.
+                WKInterfaceDevice.current().play(.failure)
+                showToast(WatchL10n.tr("审批步骤已更新，请重新确认"))
+                return false
             } else {
                 try await WatchGatewayClient.shared.sendMessage(
                     profile: profile,
@@ -1020,7 +1058,7 @@ public final class WatchAppModel {
                 return
             }
             if let cid = ((info["cascadeId"] as? String) ?? (info["cascade_id"] as? String))?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !cid.isEmpty {
+               WatchDeepLinkParser.isValidCascadeId(cid) {
                 let gw = ((info["gatewayId"] as? String) ?? (info["gateway_id"] as? String))?.trimmingCharacters(in: .whitespacesAndNewlines)
                 openCascadeFromDeepLink(cascadeId: cid, gatewayId: gw?.isEmpty == true ? nil : gw)
                 return

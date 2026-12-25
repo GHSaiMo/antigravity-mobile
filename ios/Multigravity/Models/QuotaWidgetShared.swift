@@ -1,6 +1,7 @@
 import AppIntents
 import Compression
 import CryptoKit
+import Darwin
 import Foundation
 import os
 import Security
@@ -2015,28 +2016,52 @@ nonisolated public final class QuotaWidgetStore: Sendable {
     /// Max raw response size (2.5 MB) decoded inside `ActivityExtension` to stay safely below iOS's ~30 MB Jetsam ceiling.
     private static let maxExtensionPayloadBytes = 2_500_000
 
+    private static func isPrivateWidgetIPv4(_ addr: in_addr) -> Bool {
+        let ip = UInt32(bigEndian: addr.s_addr)
+        let a = (ip >> 24) & 0xFF
+        let b = (ip >> 16) & 0xFF
+        if a == 10 || a == 127 || a == 0 { return true }
+        if a == 172 && (16...31).contains(b) { return true }
+        if a == 192 && b == 168 { return true }
+        if a == 100 && (64...127).contains(b) { return true }
+        if a == 169 && b == 254 { return true }
+        return false
+    }
+
     private static func isLocalOrPrivateWidgetHost(_ rawHost: String) -> Bool {
-        let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+        var host = rawHost
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+            .lowercased()
+        while host.hasSuffix(".") { host.removeLast() }
         guard !host.isEmpty else { return false }
-        if host == "localhost" || host == "::1" || host.hasSuffix(".local") || host.hasSuffix(".internal") || host.hasSuffix(".ts.net") {
+        if host == "localhost" || host.hasSuffix(".local") || host.hasSuffix(".internal") || host.hasSuffix(".ts.net") {
             return true
         }
-        let parts = host.split(separator: ".")
-        if parts.count == 4 {
-            let octets = parts.compactMap { UInt8($0) }
-            if octets.count == 4 {
-                let (a, b) = (octets[0], octets[1])
-                if a == 10 || a == 127 { return true }
-                if a == 172 && (16...31).contains(b) { return true }
-                if a == 192 && b == 168 { return true }
-                if a == 100 && (64...127).contains(b) { return true }
-                if a == 169 && b == 254 { return true }
-            }
+        var v4 = in_addr()
+        if host.withCString({ inet_pton(AF_INET, $0, &v4) }) == 1 {
+            return isPrivateWidgetIPv4(v4)
         }
-        if host.contains(":") {
-            let lower = host.lowercased()
-            if lower.hasPrefix("fc") || lower.hasPrefix("fd") || lower.hasPrefix("fe80:") {
-                return true
+        var v6 = in6_addr()
+        if host.withCString({ inet_pton(AF_INET6, $0, &v6) }) == 1 {
+            return withUnsafeBytes(of: &v6) { raw -> Bool in
+                guard raw.count == 16 else { return false }
+                let bytes = Array(raw)
+                if bytes[0..<15].allSatisfy({ $0 == 0 }) && (bytes[15] == 0 || bytes[15] == 1) {
+                    return true
+                }
+                if (bytes[0] & 0xFE) == 0xFC { return true }
+                if bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0x80 { return true }
+                if bytes[0..<10].allSatisfy({ $0 == 0 }) && bytes[10] == 0xFF && bytes[11] == 0xFF {
+                    var mapped = in_addr()
+                    let rawIP = (UInt32(bytes[12]) << 24)
+                        | (UInt32(bytes[13]) << 16)
+                        | (UInt32(bytes[14]) << 8)
+                        | UInt32(bytes[15])
+                    mapped.s_addr = rawIP.bigEndian
+                    return isPrivateWidgetIPv4(mapped)
+                }
+                return false
             }
         }
         return false
@@ -2370,6 +2395,9 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         sessionConfig.timeoutIntervalForRequest = 2.8
         sessionConfig.timeoutIntervalForResource = 3.2
         sessionConfig.waitsForConnectivity = false
+        sessionConfig.httpShouldSetCookies = false
+        sessionConfig.httpCookieAcceptPolicy = .never
+        sessionConfig.httpCookieStorage = nil
         let redirectGuard = WidgetRedirectGuardDelegate()
         let session = URLSession(configuration: sessionConfig, delegate: redirectGuard, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
@@ -2435,6 +2463,9 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         sessionConfig.timeoutIntervalForRequest = 2.8
         sessionConfig.timeoutIntervalForResource = 3.2
         sessionConfig.waitsForConnectivity = false
+        sessionConfig.httpShouldSetCookies = false
+        sessionConfig.httpCookieAcceptPolicy = .never
+        sessionConfig.httpCookieStorage = nil
         let redirectGuard = WidgetRedirectGuardDelegate()
         let session = URLSession(configuration: sessionConfig, delegate: redirectGuard, delegateQueue: nil)
         defer { session.invalidateAndCancel() }

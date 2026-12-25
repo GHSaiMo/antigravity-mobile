@@ -35,6 +35,24 @@ nonisolated public final class WatchGatewayClient: Sendable {
         URL(string: "https://dispatcher.jiuge.space/api/relay/pool")!,
     ]
 
+    private final class WatchRedirectGuardDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void
+        ) {
+            let origURL = task.originalRequest?.url ?? response.url
+            if WatchGatewayClient.shouldAllowRedirect(originalURL: origURL, nextURL: request.url) {
+                completionHandler(request)
+            } else {
+                completionHandler(nil)
+            }
+        }
+    }
+
+    private let redirectGuard = WatchRedirectGuardDelegate()
     private let session: URLSession
 
     private init() {
@@ -42,24 +60,28 @@ nonisolated public final class WatchGatewayClient: Sendable {
         cfg.timeoutIntervalForRequest = 10.0
         cfg.timeoutIntervalForResource = 20.0
         cfg.waitsForConnectivity = false
-        self.session = URLSession(configuration: cfg)
+        cfg.httpShouldSetCookies = false
+        cfg.httpCookieAcceptPolicy = .never
+        cfg.httpCookieStorage = nil
+        self.session = URLSession(configuration: cfg, delegate: redirectGuard, delegateQueue: nil)
+    }
+
+    /// Allows HTTP redirects strictly within the exact same `(scheme, host, port)` origin with no userinfo.
+    public static func shouldAllowRedirect(originalURL: URL?, nextURL: URL?) -> Bool {
+        WatchNetworkSecurityPolicy.shouldAllowRedirect(originalURL: originalURL, nextURL: nextURL)
     }
 
     public static func isLocalOrPrivateHost(_ host: String) -> Bool {
-        let h = host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if h == "localhost" || h == "127.0.0.1" || h == "::1" || h.hasSuffix(".local") {
-            return true
-        }
-        if h.hasPrefix("10.") || h.hasPrefix("192.168.") || h.hasPrefix("100.") {
-            return true
-        }
-        if h.hasPrefix("172.") {
-            let parts = h.split(separator: ".")
-            if parts.count >= 2, let second = Int(parts[1]), (16...31).contains(second) {
-                return true
-            }
-        }
-        return false
+        WatchNetworkSecurityPolicy.isLocalOrPrivateHost(host)
+    }
+
+    /// Verifies that a pairing response's `e2ee_gateway_pub` matches the pinned QR `e2eePubKey`
+    /// whenever a pinned key is present (covering both encrypted relay pairing and cleartext LAN pairing).
+    public static func verifyPinnedGatewayPublicKey(pinnedPubKeyB64: String?, responsePubKeyB64: String?) -> Bool {
+        WatchNetworkSecurityPolicy.verifyPinnedGatewayPublicKey(
+            pinnedPubKeyB64: pinnedPubKeyB64,
+            responsePubKeyB64: responsePubKeyB64
+        )
     }
 
     private static let isoFormatterLock = NSLock()
@@ -377,23 +399,22 @@ nonisolated public final class WatchGatewayClient: Sendable {
             }
 
             let decoded = try JSONDecoder().decode(PairRespBody.self, from: payloadData)
+            let hasPinnedPub = ticket.e2eePubKey?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            if hasPinnedPub && !Self.verifyPinnedGatewayPublicKey(
+                pinnedPubKeyB64: ticket.e2eePubKey,
+                responsePubKeyB64: decoded.e2ee_gateway_pub
+            ) {
+                throw WatchGatewayError.pairingRejected(WatchL10n.tr("端到端加密网关公钥不匹配"))
+            }
             var derivedKeyB64: String? = nil
             if let gwPub = decoded.e2ee_gateway_pub, !gwPub.isEmpty,
                let saltB64 = decoded.e2ee_salt, !saltB64.isEmpty,
                let salt = WatchE2EECrypto.decodeBase64Flexible(saltB64), !salt.isEmpty {
-                if useEncryptedPair,
-                   let pinnedPub = ticket.e2eePubKey?.trimmingCharacters(in: .whitespacesAndNewlines),
-                   !pinnedPub.isEmpty,
-                   let pinnedBytes = WatchE2EECrypto.decodeBase64Flexible(pinnedPub),
-                   let respBytes = WatchE2EECrypto.decodeBase64Flexible(gwPub),
-                   pinnedBytes != respBytes {
-                    throw WatchGatewayError.pairingRejected(WatchL10n.tr("端到端加密网关公钥不匹配"))
-                }
                 let shared = try WatchE2EECrypto.sharedSecret(privateKey: activePriv, peerPubB64: gwPub)
                 let devKey = WatchE2EECrypto.deriveDeviceKey(sharedSecret: shared, salt: salt, deviceID: decoded.device_id)
                 derivedKeyB64 = WatchE2EECrypto.base64URLEncode(devKey)
             }
-            if useEncryptedPair && derivedKeyB64 == nil {
+            if (useEncryptedPair || hasPinnedPub) && derivedKeyB64 == nil {
                 throw WatchGatewayError.pairingRejected(WatchL10n.tr("端到端加密密钥派生失败"))
             }
 

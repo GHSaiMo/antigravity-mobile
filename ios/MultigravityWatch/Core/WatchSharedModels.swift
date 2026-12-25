@@ -1063,6 +1063,16 @@ nonisolated public enum WatchDeepLinkTarget: Equatable, Sendable {
 }
 
 nonisolated public enum WatchDeepLinkParser {
+    private static let safeCascadeIDRegex = try! NSRegularExpression(
+        pattern: #"^(?:local_draft_|draft_)?[A-Za-z0-9][A-Za-z0-9_-]{0,127}$"#
+    )
+
+    public static func isValidCascadeId(_ raw: String) -> Bool {
+        guard !raw.isEmpty, raw.utf8.count <= 145 else { return false }
+        let range = NSRange(raw.startIndex..<raw.endIndex, in: raw)
+        return safeCascadeIDRegex.firstMatch(in: raw, options: [], range: range) != nil
+    }
+
     public static func parse(_ url: URL) -> WatchDeepLinkTarget? {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             return nil
@@ -1089,9 +1099,11 @@ nonisolated public enum WatchDeepLinkParser {
         case "pending":
             return .pending
         case "cascade":
+            if pathSegments.count > 1 { return nil }
             let cid = (pathSegments.first ?? components.queryItems?.first(where: { $0.name == "id" || $0.name == "cascadeId" })?.value ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !cid.isEmpty else { return .home }
+            if cid.isEmpty { return .home }
+            guard isValidCascadeId(cid) else { return nil }
             return .cascade(cascadeId: cid, gatewayId: normalizedGw)
         default:
             return nil

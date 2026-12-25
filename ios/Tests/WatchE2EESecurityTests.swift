@@ -91,6 +91,9 @@ enum WatchE2EESecurityTests {
         testInvalidBase64JSONResponseThrowsInvalidEnvelope()
         testDeviceIDTrimmingAndSealRoundTrip()
         testPairEnvelopeEncryptAndDecryptRoundTrip()
+        testPrivateHostClassificationRejectsSpoofedPublicDomainsAndSupportsIPv6()
+        testRedirectGuardEnforcesExactSameOrigin()
+        testPinnedGatewayPublicKeyVerification()
         print("WatchE2EESecurityTests passed")
     }
 
@@ -262,5 +265,153 @@ enum WatchE2EESecurityTests {
         assertEqual(opened.status, 200, "pair response status mismatch")
         let decodedBody = try? JSONSerialization.jsonObject(with: opened.body) as? [String: String]
         assertEqual(decodedBody?["device_id"], "d1", "pair response body device_id mismatch")
+    }
+
+    static func testPrivateHostClassificationRejectsSpoofedPublicDomainsAndSupportsIPv6() {
+        // Public domains/IPs that previously matched weak prefix checks MUST return false.
+        let publicHosts = [
+            "10.attacker.com",
+            "192.168.evil.com",
+            "172.16.evil.com",
+            "100.attacker.com",
+            "100.1.2.3",          // Public IP outside CGNAT 100.64.0.0/10
+            "100.128.0.1",        // Above CGNAT 100.127.255.255
+            "172.15.0.1",
+            "172.32.0.1",
+            "8.8.8.8",
+            "r-deadbeef.hk3.multigravity.app",
+            "2606:4700:4700::1111",
+            "::ffff:8.8.8.8",
+            "",
+        ]
+        for host in publicHosts {
+            assertTrue(
+                !WatchNetworkSecurityPolicy.isLocalOrPrivateHost(host),
+                "public host '\(host)' must NOT be classified as local/private"
+            )
+        }
+
+        // Genuine local/private IPv4, IPv6, Tailscale, and mDNS hosts MUST return true.
+        let privateHosts = [
+            "localhost",
+            "LOCALHOST.",
+            "127.0.0.1",
+            "10.0.0.1",
+            "192.168.50.9",
+            "172.16.0.1",
+            "172.31.255.254",
+            "100.64.0.1",
+            "100.127.255.254",
+            "169.254.1.1",
+            "::1",
+            "[::1]",
+            "fd7a:115c:a1e0::1",
+            "[fd7a:115c:a1e0::1]",
+            "fc00::1",
+            "fe80::1",
+            "febf::1",
+            "::ffff:127.0.0.1",
+            "::ffff:10.0.0.5",
+            "macbook.local",
+            "dev.tail1234.ts.net",
+            "service.internal",
+        ]
+        for host in privateHosts {
+            assertTrue(
+                WatchNetworkSecurityPolicy.isLocalOrPrivateHost(host),
+                "private host '\(host)' must be classified as local/private"
+            )
+        }
+    }
+
+    static func testRedirectGuardEnforcesExactSameOrigin() {
+        let baseHTTPS = URL(string: "https://gw.example.com/api/v1/cockpit/quotas")!
+        assertTrue(
+            WatchNetworkSecurityPolicy.shouldAllowRedirect(
+                originalURL: baseHTTPS,
+                nextURL: URL(string: "https://gw.example.com/api/v1/cockpit/quotas/")!
+            ),
+            "same-origin HTTPS redirect should be allowed"
+        )
+        assertTrue(
+            WatchNetworkSecurityPolicy.shouldAllowRedirect(
+                originalURL: baseHTTPS,
+                nextURL: URL(string: "https://gw.example.com:443/v2/quotas")!
+            ),
+            "explicit default port 443 matching implicit 443 should be allowed"
+        )
+        assertTrue(
+            !WatchNetworkSecurityPolicy.shouldAllowRedirect(
+                originalURL: baseHTTPS,
+                nextURL: URL(string: "http://gw.example.com/api/v1/cockpit/quotas")!
+            ),
+            "HTTPS->HTTP downgrade redirect must be blocked"
+        )
+        assertTrue(
+            !WatchNetworkSecurityPolicy.shouldAllowRedirect(
+                originalURL: baseHTTPS,
+                nextURL: URL(string: "https://evil.example.com/steal")!
+            ),
+            "cross-origin redirect must be blocked"
+        )
+        assertTrue(
+            !WatchNetworkSecurityPolicy.shouldAllowRedirect(
+                originalURL: baseHTTPS,
+                nextURL: URL(string: "https://gw.example.com:8443/api")!
+            ),
+            "cross-port redirect must be blocked"
+        )
+        assertTrue(
+            !WatchNetworkSecurityPolicy.shouldAllowRedirect(
+                originalURL: baseHTTPS,
+                nextURL: URL(string: "https://user:pass@gw.example.com/api")!
+            ),
+            "redirect with userinfo must be blocked"
+        )
+        assertTrue(
+            !WatchNetworkSecurityPolicy.shouldAllowRedirect(
+                originalURL: baseHTTPS,
+                nextURL: URL(string: "http://127.0.0.1:58900/api")!
+            ),
+            "public->loopback SSRF redirect must be blocked"
+        )
+    }
+
+    static func testPinnedGatewayPublicKeyVerification() {
+        let (_, gwPub1) = WatchE2EECrypto.generateEphemeralKeyPair()
+        let (_, gwPub2) = WatchE2EECrypto.generateEphemeralKeyPair()
+
+        // No pinned key (manual URL pairing without QR pk) allows unpinned response.
+        assertTrue(
+            WatchNetworkSecurityPolicy.verifyPinnedGatewayPublicKey(pinnedPubKeyB64: nil, responsePubKeyB64: nil),
+            "nil pinned key should pass"
+        )
+        assertTrue(
+            WatchNetworkSecurityPolicy.verifyPinnedGatewayPublicKey(pinnedPubKeyB64: "   ", responsePubKeyB64: gwPub1),
+            "empty pinned key should pass"
+        )
+        // Exact match (including base64url vs standard base64 encoding of identical 65 bytes).
+        assertTrue(
+            WatchNetworkSecurityPolicy.verifyPinnedGatewayPublicKey(pinnedPubKeyB64: gwPub1, responsePubKeyB64: gwPub1),
+            "matching pinned key must pass"
+        )
+        // Mismatched attacker key (e.g. LAN MITM substitution) MUST fail.
+        assertTrue(
+            !WatchNetworkSecurityPolicy.verifyPinnedGatewayPublicKey(pinnedPubKeyB64: gwPub1, responsePubKeyB64: gwPub2),
+            "mismatched response key must fail"
+        )
+        // Stripped/nil response key when pinned key is present (LAN MITM downgrade) MUST fail.
+        assertTrue(
+            !WatchNetworkSecurityPolicy.verifyPinnedGatewayPublicKey(pinnedPubKeyB64: gwPub1, responsePubKeyB64: nil),
+            "missing response key when pinned key exists must fail"
+        )
+        assertTrue(
+            !WatchNetworkSecurityPolicy.verifyPinnedGatewayPublicKey(pinnedPubKeyB64: gwPub1, responsePubKeyB64: ""),
+            "empty response key when pinned key exists must fail"
+        )
+        assertTrue(
+            !WatchNetworkSecurityPolicy.verifyPinnedGatewayPublicKey(pinnedPubKeyB64: gwPub1, responsePubKeyB64: "bm90LTY1LWJ5dGVz"),
+            "invalid-length response key must fail"
+        )
     }
 }

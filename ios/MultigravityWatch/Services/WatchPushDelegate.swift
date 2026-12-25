@@ -32,7 +32,9 @@ public final class WatchAppDelegate: NSObject, WKApplicationDelegate {
         fetchCompletionHandler completionHandler: @escaping (WKBackgroundFetchResult) -> Void
     ) {
         let action = (userInfo["action"] as? String) ?? ""
-        let cascadeId = (userInfo["cascadeId"] as? String) ?? (userInfo["cascade_id"] as? String) ?? ""
+        let rawCascadeId = ((userInfo["cascadeId"] as? String) ?? (userInfo["cascade_id"] as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let cascadeId = WatchDeepLinkParser.isValidCascadeId(rawCascadeId) ? rawCascadeId : ""
         if action == "dismiss_approval", !cascadeId.isEmpty {
             UNUserNotificationCenter.current().getDeliveredNotifications { delivered in
                 let toRemove = delivered
@@ -140,18 +142,38 @@ extension WatchPushManager: UNUserNotificationCenterDelegate {
         completionHandler([.banner, .sound, .list])
     }
 
+    private nonisolated static func parseNonNegativeStepIndex(_ raw: Any?) -> Int? {
+        guard let raw else { return nil }
+        if raw is Bool { return nil }
+        if let intVal = raw as? Int {
+            return intVal >= 0 ? intVal : nil
+        }
+        if let numVal = raw as? NSNumber {
+            if CFGetTypeID(numVal) == CFBooleanGetTypeID() { return nil }
+            let intVal = numVal.intValue
+            guard numVal.doubleValue == Double(intVal), intVal >= 0 else { return nil }
+            return intVal
+        }
+        if let strVal = raw as? String {
+            let trimmed = strVal.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, let intVal = Int(trimmed), intVal >= 0 else { return nil }
+            return intVal
+        }
+        return nil
+    }
+
     nonisolated public func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let info = response.notification.request.content.userInfo
-        let cascadeId = (info["cascadeId"] as? String) ?? (info["cascade_id"] as? String) ?? ""
+        let rawCascadeId = ((info["cascadeId"] as? String) ?? (info["cascade_id"] as? String) ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let cascadeId = WatchDeepLinkParser.isValidCascadeId(rawCascadeId) ? rawCascadeId : ""
         let expectedStepIndex: Int? = {
-            for key in ["stepIndex", "step_index", "expectedStepIndex"] {
-                if let n = info[key] as? Int { return n }
-                if let num = info[key] as? NSNumber { return num.intValue }
-                if let s = info[key] as? String, let parsed = Int(s.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            for key in ["expectedStepIndex", "stepIndex", "step_index", "step"] {
+                if let parsed = Self.parseNonNegativeStepIndex(info[key]) {
                     return parsed
                 }
             }
@@ -181,7 +203,21 @@ extension WatchPushManager: UNUserNotificationCenterDelegate {
                         expectedStepIndex: expectedStepIndex,
                         fromNotificationBanner: true
                     )
-                case Self.actionReplyId, Self.actionReplyQuestionId:
+                case Self.actionReplyQuestionId:
+                    if let text = replyText, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        let ok = await WatchAppModel.shared.sendQuickReply(
+                            cascadeId: cascadeId,
+                            text: text,
+                            expectedStepIndex: expectedStepIndex,
+                            questionOnly: true
+                        )
+                        if !ok {
+                            WatchAppModel.shared.routeFromNotification(cascadeId: cascadeId, category: category)
+                        }
+                    } else {
+                        WatchAppModel.shared.routeFromNotification(cascadeId: cascadeId, category: category)
+                    }
+                case Self.actionReplyId:
                     if let text = replyText, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         _ = await WatchAppModel.shared.sendQuickReply(cascadeId: cascadeId, text: text)
                     } else {

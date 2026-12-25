@@ -766,4 +766,42 @@ nonisolated enum HTTP11Codec {
         }
         return output
     }
+
+    /// Validates one or more HTTP/1.1 `Content-Length` header values (rejecting negatives, non-digits,
+    /// conflicting values, or sizes exceeding `maxBytes`).
+    static func validatedContentLength(values: [String], maxBytes: Int) throws -> Int {
+        var resolved: Int?
+        for rawVal in values {
+            for part in rawVal.split(separator: ",", omittingEmptySubsequences: false) {
+                let trimmed = part.trimmingCharacters(in: .whitespaces)
+                guard !trimmed.isEmpty,
+                      trimmed.unicodeScalars.allSatisfy({ $0.value >= 0x30 && $0.value <= 0x39 }),
+                      let parsed = Int(trimmed),
+                      parsed >= 0 else {
+                    throw URLError(.cannotParseResponse)
+                }
+                guard parsed <= maxBytes else {
+                    throw URLError(.dataLengthExceedsMaximum)
+                }
+                if let prev = resolved, prev != parsed {
+                    throw URLError(.cannotParseResponse)
+                }
+                resolved = parsed
+            }
+        }
+        guard let resolved else {
+            throw URLError(.cannotParseResponse)
+        }
+        return resolved
+    }
+
+    /// Overflow-safe bound check for an incoming HTTP/1.1 chunked transfer-encoding chunk size.
+    static func validateNextChunkLength(_ chunkLen: Int, currentTotal: Int, maxBytes: Int) throws {
+        guard chunkLen >= 0, currentTotal >= 0, maxBytes >= 0 else {
+            throw URLError(.cannotParseResponse)
+        }
+        guard chunkLen <= maxBytes, currentTotal <= maxBytes - chunkLen else {
+            throw URLError(.dataLengthExceedsMaximum)
+        }
+    }
 }

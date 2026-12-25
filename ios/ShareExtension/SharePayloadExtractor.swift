@@ -1653,24 +1653,26 @@ nonisolated enum SharePayloadExtractor {
         return stripped.isEmpty ? nil : stripped
     }
 
+    private static let htmlBlockStripRegexes: [NSRegularExpression] = [
+        #"(?is)<script\b[^>]*>.*?</script>"#,
+        #"(?is)<style\b[^>]*>.*?</style>"#,
+        #"(?is)<!--.*?-->"#,
+    ].compactMap { try? NSRegularExpression(pattern: $0) }
+    private static let htmlBreakRegex = try? NSRegularExpression(pattern: #"(?i)<(?:br\s*/?|/p|/div|/li|/tr|/h[1-6])>"#)
+    private static let htmlTagRegex = try? NSRegularExpression(pattern: #"<[^>]+>"#)
+    private static let htmlNumericEntityRegex = try? NSRegularExpression(pattern: #"&#(?:x([0-9A-Fa-f]{1,6})|([0-9]{1,7}));"#)
+
     static func stripHTMLToPlainText(_ html: String) -> String {
         var text = html
-        let blockStripPatterns = [
-            #"(?is)<script\b[^>]*>.*?</script>"#,
-            #"(?is)<style\b[^>]*>.*?</style>"#,
-            #"(?is)<!--.*?-->"#,
-        ]
-        for pattern in blockStripPatterns {
-            if let regex = try? NSRegularExpression(pattern: pattern) {
-                let range = NSRange(text.startIndex..<text.endIndex, in: text)
-                text = regex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
-            }
+        for regex in htmlBlockStripRegexes {
+            let range = NSRange(text.startIndex..<text.endIndex, in: text)
+            text = regex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
         }
-        if let brRegex = try? NSRegularExpression(pattern: #"(?i)<(?:br\s*/?|/p|/div|/li|/tr|/h[1-6])>"#) {
+        if let brRegex = htmlBreakRegex {
             let range = NSRange(text.startIndex..<text.endIndex, in: text)
             text = brRegex.stringByReplacingMatches(in: text, range: range, withTemplate: "\n")
         }
-        if let tagRegex = try? NSRegularExpression(pattern: #"<[^>]+>"#) {
+        if let tagRegex = htmlTagRegex {
             let range = NSRange(text.startIndex..<text.endIndex, in: text)
             text = tagRegex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
         }
@@ -1699,7 +1701,7 @@ nonisolated enum SharePayloadExtractor {
     static func decodeHTMLEntities(_ input: String) -> String {
         guard input.contains("&") else { return input }
         var out = input
-        if let numRegex = try? NSRegularExpression(pattern: #"&#(?:x([0-9A-Fa-f]{1,6})|([0-9]{1,7}));"#) {
+        if let numRegex = htmlNumericEntityRegex {
             let ns = out as NSString
             let matches = numRegex.matches(in: out, range: NSRange(location: 0, length: ns.length))
             if !matches.isEmpty {

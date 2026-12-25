@@ -55,6 +55,33 @@ private nonisolated struct GuestShareConflictBody: Decodable, Sendable {
 }
 
 extension APIClient {
+    private static func validatedGuestShareURL(
+        baseURL: URL,
+        shareId: String,
+        trailingSegment: String? = nil
+    ) throws -> URL {
+        let cleanId = shareId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanId.isEmpty,
+              cleanId != ".",
+              cleanId != "..",
+              cleanId.utf8.count <= 128,
+              !cleanId.contains("/"),
+              !cleanId.contains("\\"),
+              !cleanId.contains("?"),
+              !cleanId.contains("#"),
+              !cleanId.contains("%"),
+              cleanId.unicodeScalars.allSatisfy({ $0.value >= 0x21 && $0.value != 0x7F }) else {
+            throw APIError.invalidURL
+        }
+        var url = baseURL
+            .appendingPathComponent("api/v1/shares")
+            .appendingPathComponent(cleanId)
+        if let trailingSegment, !trailingSegment.isEmpty {
+            url = url.appendingPathComponent(trailingSegment)
+        }
+        return url
+    }
+
     /// Fetches the active or grace-paused guest share for `cascadeId`, if any.
     public func fetchGuestShare(cascadeId: String, baseURL: URL) async throws -> GuestShareState? {
         if await MainActor.run(body: { AppSettings.shared.isDemoMode }) {
@@ -138,7 +165,7 @@ extension APIClient {
                 )
             }
         }
-        let url = baseURL.appendingPathComponent("api/v1/shares/\(shareId)")
+        let url = try Self.validatedGuestShareURL(baseURL: baseURL, shareId: shareId)
         var req = URLRequest(url: url)
         req.httpMethod = "PATCH"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -173,7 +200,7 @@ extension APIClient {
         if await MainActor.run(body: { AppSettings.shared.isDemoMode }) {
             return await MainActor.run { DemoGuestShareStore.shared.renew(shareId: shareId, ttlSeconds: ttlSeconds) }
         }
-        let url = baseURL.appendingPathComponent("api/v1/shares/\(shareId)/renew")
+        let url = try Self.validatedGuestShareURL(baseURL: baseURL, shareId: shareId, trailingSegment: "renew")
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -196,7 +223,7 @@ extension APIClient {
             await MainActor.run { DemoGuestShareStore.shared.revoke(shareId: shareId) }
             return
         }
-        let url = baseURL.appendingPathComponent("api/v1/shares/\(shareId)")
+        let url = try Self.validatedGuestShareURL(baseURL: baseURL, shareId: shareId)
         var req = URLRequest(url: url)
         req.httpMethod = "DELETE"
         req.timeoutInterval = 15

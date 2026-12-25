@@ -772,9 +772,11 @@ actor ActivityKitBridge {
                 if state == .ended || state == .dismissed {
                     let wasDismissed = (state == .dismissed)
                     let replacement: AgentScanRecord? = await runner.run {
-                        Activity<AgentActivityAttributes>.activities.compactMap { candidate -> AgentScanRecord? in
+                        let now = Date()
+                        return Activity<AgentActivityAttributes>.activities.compactMap { candidate -> AgentScanRecord? in
                             let candidateState = candidate.activityState
                             guard isActivityStateAlive(candidateState),
+                                  !isZombieActivity(state: candidateState, contentState: candidate.content.state, now: now),
                                   candidate.attributes.cascadeId == cascadeId,
                                   candidate.id != activityId else { return nil }
                             let snap = makeAgentSnapshot(from: candidate, state: candidateState)
@@ -1172,9 +1174,12 @@ actor ActivityKitBridge {
         } else {
             // Fallback lookup off @MainActor (e.g. cold-start AppIntent before initial reconcile completed).
             let found: AgentScanRecord? = await syncRunner.run {
-                Activity<AgentActivityAttributes>.activities.compactMap { candidate -> AgentScanRecord? in
+                let now = Date()
+                return Activity<AgentActivityAttributes>.activities.compactMap { candidate -> AgentScanRecord? in
                     let candidateState = candidate.activityState
-                    guard isActivityStateAlive(candidateState), candidate.attributes.cascadeId == cascadeId else { return nil }
+                    guard isActivityStateAlive(candidateState),
+                          !isZombieActivity(state: candidateState, contentState: candidate.content.state, now: now),
+                          candidate.attributes.cascadeId == cascadeId else { return nil }
                     let snap = makeAgentSnapshot(from: candidate, state: candidateState)
                     return AgentScanRecord(
                         box: UncheckedActivityBox(activity: candidate),

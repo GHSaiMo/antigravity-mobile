@@ -54,10 +54,13 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
         var listener: NWListener?
         var port: UInt16 = 0
         var isRunning: Bool = false
+        var isStarting: Bool = false
+        var startupGeneration: UInt64 = 0
         var secret: String = DesktopWorkbenchLoopbackProxy.generateSecretHex()
         var activeConnections: [ObjectIdentifier: NWConnection] = [:]
         var activeWebSockets: [ObjectIdentifier: GatewayWebSocketTask] = [:]
-        var startupFinish: (@Sendable (Result<UInt16, Error>) -> Void)? = nil
+        var startupWaiters: [@Sendable (Result<StartResult, Error>) -> Void] = []
+        var startupTimeoutItem: DispatchWorkItem? = nil
     }
 
     private let stateLock = OSAllocatedUnfairLock(initialState: State())
@@ -188,146 +191,209 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
     }
 
     /// Ensures the loopback listener is active. Returns `restarted = true` if a new listener/port was bound.
+    /// Concurrent callers during an in-flight startup coalesce onto the same `NWListener` instead of cancelling each other.
     public func ensureStarted() async throws -> StartResult {
-        let existing: UInt16? = stateLock.withLock { st in
-            if st.isRunning, st.port > 0, let l = st.listener, l.state == .ready {
-                return st.port
-            }
-            return nil
-        }
-        if let existing {
-            return StartResult(port: existing, restarted: false)
+        enum StartAction {
+            case alreadyRunning(UInt16)
+            case joinInFlight
+            case startNew(UInt64)
         }
 
-        stop()
+        return try await withCheckedThrowingContinuation { continuation in
+            let action: StartAction = stateLock.withLock { st in
+                if st.isRunning, st.port > 0, let l = st.listener, l.state == .ready {
+                    return .alreadyRunning(st.port)
+                }
+                if st.isStarting {
+                    st.startupWaiters.append { result in
+                        continuation.resume(with: result)
+                    }
+                    return .joinInFlight
+                }
+                st.isStarting = true
+                st.startupGeneration &+= 1
+                let generation = st.startupGeneration
+                st.startupWaiters.append { result in
+                    continuation.resume(with: result)
+                }
+                return .startNew(generation)
+            }
+
+            switch action {
+            case .alreadyRunning(let port):
+                continuation.resume(returning: StartResult(port: port, restarted: false))
+            case .joinInFlight:
+                return
+            case .startNew(let generation):
+                startNewListenerForPendingWaiters(generation: generation)
+            }
+        }
+    }
+
+    private func completeStartup(for listener: NWListener, generation: UInt64, result: Result<StartResult, Error>) {
+        let (waiters, timer, shouldCancelListener) = stateLock.withLock { st -> ([@Sendable (Result<StartResult, Error>) -> Void], DispatchWorkItem?, Bool) in
+            guard st.listener === listener, st.isStarting, st.startupGeneration == generation else {
+                return ([], nil, false)
+            }
+            st.isStarting = false
+            let t = st.startupTimeoutItem
+            st.startupTimeoutItem = nil
+            let w = st.startupWaiters
+            st.startupWaiters.removeAll()
+            switch result {
+            case .success(let startResult):
+                st.port = startResult.port
+                st.isRunning = true
+                return (w, t, false)
+            case .failure:
+                st.port = 0
+                st.isRunning = false
+                st.listener = nil
+                return (w, t, true)
+            }
+        }
+        timer?.cancel()
+        if shouldCancelListener {
+            listener.stateUpdateHandler = nil
+            listener.newConnectionHandler = nil
+            listener.cancel()
+        }
+        for waiter in waiters {
+            waiter(result)
+        }
+    }
+
+    private func startNewListenerForPendingWaiters(generation: UInt64) {
+        // Tear down any dead prior listener/sockets ONLY if this startup generation is still current,
+        // preventing an ABA race if `stop()` + a newer `ensureStarted()` interleaved before we acquired the lock.
+        let (stillCurrent, oldListener, oldConns, oldSockets, oldTimer) = stateLock.withLock { st -> (Bool, NWListener?, [NWConnection], [GatewayWebSocketTask], DispatchWorkItem?) in
+            guard st.isStarting, st.startupGeneration == generation else {
+                return (false, nil, [], [], nil)
+            }
+            let l = st.listener
+            let c = Array(st.activeConnections.values)
+            let ws = Array(st.activeWebSockets.values)
+            let t = st.startupTimeoutItem
+            st.listener = nil
+            st.port = 0
+            st.isRunning = false
+            st.startupTimeoutItem = nil
+            st.activeConnections.removeAll()
+            st.activeWebSockets.removeAll()
+            return (true, l, c, ws, t)
+        }
+        guard stillCurrent else { return }
+        oldTimer?.cancel()
+        oldListener?.stateUpdateHandler = nil
+        oldListener?.newConnectionHandler = nil
+        oldListener?.cancel()
+        for ws in oldSockets { ws.cancel() }
+        for c in oldConns { c.cancel() }
 
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
         params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.loopback), port: .any)
 
-        let listener = try NWListener(using: params)
+        let listener: NWListener
+        do {
+            listener = try NWListener(using: params)
+        } catch {
+            let waiters = stateLock.withLock { st -> [@Sendable (Result<StartResult, Error>) -> Void] in
+                guard st.isStarting, st.startupGeneration == generation else { return [] }
+                st.isStarting = false
+                let w = st.startupWaiters
+                st.startupWaiters.removeAll()
+                return w
+            }
+            for waiter in waiters {
+                waiter(.failure(error))
+            }
+            return
+        }
+
         let secret = Self.generateSecretHex()
-        stateLock.withLock { st in
+        let timeoutWork = DispatchWorkItem { [weak self] in
+            self?.completeStartup(for: listener, generation: generation, result: .failure(URLError(.timedOut)))
+        }
+
+        let registered = stateLock.withLock { st -> Bool in
+            guard st.isStarting, st.startupGeneration == generation else { return false }
             st.listener = listener
             st.port = 0
             st.isRunning = false
             st.secret = secret
+            st.startupTimeoutItem = timeoutWork
+            return true
+        }
+        guard registered else {
+            timeoutWork.cancel()
+            listener.cancel()
+            return
         }
 
-        let boundPort: UInt16 = try await withCheckedThrowingContinuation { continuation in
-            struct StartupSettlement: @unchecked Sendable {
-                var done = false
-                var timeoutItem: DispatchWorkItem?
-            }
-            let settlement = OSAllocatedUnfairLock(initialState: StartupSettlement())
-            let finish: @Sendable (Result<UInt16, Error>) -> Void = { [weak self] result in
-                let (shouldDeliver, timer) = settlement.withLock { st -> (Bool, DispatchWorkItem?) in
-                    if st.done { return (false, nil) }
-                    st.done = true
-                    let t = st.timeoutItem
-                    st.timeoutItem = nil
-                    return (true, t)
-                }
-                timer?.cancel()
-                guard shouldDeliver else { return }
-                self?.stateLock.withLock { st in
-                    if st.listener === listener {
-                        st.startupFinish = nil
-                    }
-                }
-                continuation.resume(with: result)
-            }
-            let registered = stateLock.withLock { st -> Bool in
-                guard st.listener === listener else { return false }
-                st.startupFinish = finish
-                return true
-            }
-            guard registered else {
+        listener.newConnectionHandler = { [weak self] conn in
+            self?.acceptConnection(conn)
+        }
+
+        listener.stateUpdateHandler = { [weak self] state in
+            guard let self else {
                 listener.cancel()
-                finish(.failure(URLError(.cancelled)))
                 return
             }
-
-            listener.newConnectionHandler = { [weak self] conn in
-                self?.acceptConnection(conn)
-            }
-
-            listener.stateUpdateHandler = { [weak self] state in
-                guard let self else {
-                    finish(.failure(URLError(.cancelled)))
-                    return
+            switch state {
+            case .ready:
+                if let rawPort = listener.port?.rawValue, rawPort > 0 {
+                    self.completeStartup(for: listener, generation: generation, result: .success(StartResult(port: rawPort, restarted: true)))
+                } else {
+                    self.completeStartup(for: listener, generation: generation, result: .failure(URLError(.cannotConnectToHost)))
                 }
-                switch state {
-                case .ready:
-                    if let rawPort = listener.port?.rawValue, rawPort > 0 {
-                        let stillCurrent = self.stateLock.withLock { st -> Bool in
-                            guard st.listener === listener else { return false }
-                            st.port = rawPort
-                            st.isRunning = true
-                            return true
-                        }
-                        if stillCurrent {
-                            finish(.success(rawPort))
-                        } else {
-                            finish(.failure(URLError(.cancelled)))
-                        }
-                    } else {
-                        finish(.failure(URLError(.cannotConnectToHost)))
+            case .failed(let error):
+                self.stateLock.withLock { st in
+                    if st.listener === listener && !st.isStarting {
+                        st.isRunning = false
+                        st.port = 0
                     }
-                case .failed(let error):
-                    self.stateLock.withLock { st in
-                        if st.listener === listener {
-                            st.isRunning = false
-                            st.port = 0
-                        }
-                    }
-                    finish(.failure(error))
-                case .cancelled:
-                    self.stateLock.withLock { st in
-                        if st.listener === listener {
-                            st.isRunning = false
-                            st.port = 0
-                        }
-                    }
-                    finish(.failure(URLError(.cancelled)))
-                default:
-                    break
                 }
-            }
-
-            listener.start(queue: listenerQueue)
-
-            let timeoutWork = DispatchWorkItem {
-                finish(.failure(URLError(.timedOut)))
-            }
-            let shouldScheduleTimeout = settlement.withLock { st -> Bool in
-                if st.done { return false }
-                st.timeoutItem = timeoutWork
-                return true
-            }
-            if shouldScheduleTimeout {
-                listenerQueue.asyncAfter(deadline: .now() + 5.0, execute: timeoutWork)
+                self.completeStartup(for: listener, generation: generation, result: .failure(error))
+            case .cancelled:
+                self.stateLock.withLock { st in
+                    if st.listener === listener && !st.isStarting {
+                        st.isRunning = false
+                        st.port = 0
+                    }
+                }
+                self.completeStartup(for: listener, generation: generation, result: .failure(URLError(.cancelled)))
+            default:
+                break
             }
         }
 
-        return StartResult(port: boundPort, restarted: true)
+        listener.start(queue: listenerQueue)
+        listenerQueue.asyncAfter(deadline: .now() + 5.0, execute: timeoutWork)
     }
 
     public func stop() {
-        let (listener, conns, sockets, pendingStartup) = stateLock.withLock { st -> (NWListener?, [NWConnection], [GatewayWebSocketTask], (@Sendable (Result<UInt16, Error>) -> Void)?) in
+        let (listener, conns, sockets, timer, waiters) = stateLock.withLock { st -> (NWListener?, [NWConnection], [GatewayWebSocketTask], DispatchWorkItem?, [@Sendable (Result<StartResult, Error>) -> Void]) in
             let l = st.listener
             let c = Array(st.activeConnections.values)
             let ws = Array(st.activeWebSockets.values)
-            let finish = st.startupFinish
+            let t = st.startupTimeoutItem
+            let w = st.startupWaiters
             st.listener = nil
             st.port = 0
             st.isRunning = false
-            st.startupFinish = nil
+            st.isStarting = false
+            st.startupGeneration &+= 1
+            st.startupTimeoutItem = nil
+            st.startupWaiters.removeAll()
             st.activeConnections.removeAll()
             st.activeWebSockets.removeAll()
-            return (l, c, ws, finish)
+            return (l, c, ws, t, w)
         }
-        pendingStartup?(.failure(URLError(.cancelled)))
+        timer?.cancel()
+        for waiter in waiters {
+            waiter(.failure(URLError(.cancelled)))
+        }
         listener?.stateUpdateHandler = nil
         listener?.newConnectionHandler = nil
         listener?.cancel()
@@ -1236,13 +1302,22 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
         }
 
         let body: Data
-        if let te = headers["transfer-encoding"]?.first?.lowercased(), te.contains("chunked") {
-            body = try await readChunkedBody(reader: reader)
-        } else if let clStr = headers["content-length"]?.first, let cl = Int(clStr), cl > 0 {
-            guard cl <= Self.maxRequestBodyBytes else {
-                throw URLError(.dataLengthExceedsMaximum)
+        let teValues = headers["transfer-encoding"] ?? []
+        let clValues = headers["content-length"] ?? []
+        if !teValues.isEmpty {
+            // RFC 9112 §6.3: reject ambiguous requests carrying both Transfer-Encoding and Content-Length.
+            guard clValues.isEmpty else {
+                throw URLError(.cannotParseResponse)
             }
-            body = try await reader.readExact(cl)
+            let joinedTE = teValues.joined(separator: ",").lowercased()
+            let codings = joinedTE.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            guard codings == ["chunked"] else {
+                throw URLError(.cannotParseResponse)
+            }
+            body = try await readChunkedBody(reader: reader)
+        } else if !clValues.isEmpty {
+            let cl = try HTTP11Codec.validatedContentLength(values: clValues, maxBytes: Self.maxRequestBodyBytes)
+            body = cl > 0 ? try await reader.readExact(cl) : Data()
         } else {
             body = Data()
         }
@@ -1266,7 +1341,14 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
                 throw URLError(.cannotParseResponse)
             }
             let hex = sizeLine.split(separator: ";").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
-            guard let chunkLen = Int(hex, radix: 16), chunkLen >= 0 else {
+            guard !hex.isEmpty,
+                  hex.unicodeScalars.allSatisfy({
+                      ($0.value >= 0x30 && $0.value <= 0x39)
+                          || ($0.value >= 0x41 && $0.value <= 0x46)
+                          || ($0.value >= 0x61 && $0.value <= 0x66)
+                  }),
+                  let chunkLen = Int(hex, radix: 16),
+                  chunkLen >= 0 else {
                 throw URLError(.cannotParseResponse)
             }
             if chunkLen == 0 {
@@ -1276,12 +1358,13 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
                 }
                 break
             }
-            guard out.count + chunkLen <= Self.maxRequestBodyBytes else {
-                throw URLError(.dataLengthExceedsMaximum)
-            }
+            try HTTP11Codec.validateNextChunkLength(chunkLen, currentTotal: out.count, maxBytes: Self.maxRequestBodyBytes)
             let chunk = try await reader.readExact(chunkLen)
             out.append(chunk)
-            _ = try await reader.readExact(2) // CRLF
+            let terminator = try await reader.readExact(2)
+            guard terminator == crlf else {
+                throw URLError(.cannotParseResponse)
+            }
         }
         return out
     }

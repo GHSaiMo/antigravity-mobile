@@ -52,7 +52,7 @@ private final class RenderedMathCacheEntry: NSObject {
 /// Stores a compact 24-byte little-endian header + lossless PNG bytes per SHA-256 cacheKey hash,
 /// backed by an in-memory filename index so cache misses incur zero filesystem syscalls while
 /// cache hits decode synchronously on the first frame after app relaunch or memory pressure.
-private final class KaTeXDiskCache: @unchecked Sendable {
+nonisolated private final class KaTeXDiskCache: @unchecked Sendable {
     private static let magic: [UInt8] = [0x4D, 0x47, 0x59, 0x4B] // "MGYK"
     private static let formatVersion: UInt8 = 3
     private static let headerSize = 24
@@ -171,6 +171,32 @@ private final class KaTeXDiskCache: @unchecked Sendable {
             return nil
         }
         return decoded
+    }
+
+    private func shouldSkipDiskLookup(forHash hash: String) -> Bool {
+        indexLock.lock()
+        let loaded = indexLoaded
+        let present = knownHashes.contains(hash)
+        indexLock.unlock()
+        return loaded && !present
+    }
+
+    /// Asynchronous L2 disk read executed on `ioQueue` so `Data(contentsOf:)` and PNG decoding
+    /// never block `@MainActor` during chat scrolling. Returns `nil` synchronously on O(1) index misses.
+    func readAsync(cacheKey: String) async -> RenderedMathFormula? {
+        guard directoryURL != nil else { return nil }
+        let hash = Self.hashKey(cacheKey)
+
+        if shouldSkipDiskLookup(forHash: hash) {
+            return nil
+        }
+
+        return await withCheckedContinuation { continuation in
+            ioQueue.async { [weak self] in
+                let result = self?.read(cacheKey: cacheKey)
+                continuation.resume(returning: result)
+            }
+        }
     }
 
     func writeAsync(formula: RenderedMathFormula, cacheKey: String) {
@@ -487,13 +513,18 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
         if let entry = cache.object(forKey: info.key as NSString) {
             return entry.formula
         }
-        if let diskHit = diskCache.read(cacheKey: info.key) {
+        if inFlightWaiters[info.key] == nil,
+           let diskHit = await diskCache.readAsync(cacheKey: info.key) {
             cache.setObject(
                 RenderedMathCacheEntry(diskHit),
                 forKey: info.key as NSString,
                 cost: Self.bitmapCostBytes(diskHit)
             )
             return diskHit
+        }
+        // Re-check L1 cache after suspending for async disk lookup in case a concurrent render completed.
+        if let entry = cache.object(forKey: info.key as NSString) {
+            return entry.formula
         }
 
         return await withCheckedContinuation { continuation in

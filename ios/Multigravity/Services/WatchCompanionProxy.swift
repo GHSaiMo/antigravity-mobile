@@ -378,6 +378,22 @@ public nonisolated final class WatchCompanionProxy: Sendable {
 
     // MARK: - Companion RPC Dispatcher (Watch -> iPhone `sendMessage`)
 
+    private static func parseNonNegativeStepIndex(_ raw: Any?) -> Int? {
+        guard let raw, !(raw is Bool) else { return nil }
+        if let i = raw as? Int { return i >= 0 ? i : nil }
+        if let n = raw as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() {
+            let i = n.intValue
+            return (n.doubleValue == Double(i) && i >= 0) ? i : nil
+        }
+        if let s = raw as? String {
+            let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, let i = Int(trimmed), i >= 0 {
+                return i
+            }
+        }
+        return nil
+    }
+
     public func handleCompanionRPC(_ payload: [String: Any]) async -> [String: Any] {
         let action = ((payload["action"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let requestedGatewayId = payload["gatewayId"] as? String
@@ -437,7 +453,7 @@ public nonisolated final class WatchCompanionProxy: Sendable {
             case "approval":
                 let cid = ((payload["cascadeId"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 let allow = (payload["allow"] as? Bool) ?? false
-                let expectedStep = (payload["expectedStepIndex"] as? Int) ?? (payload["expectedStepIndex"] as? NSNumber)?.intValue
+                let expectedStep = Self.parseNonNegativeStepIndex(payload["expectedStepIndex"])
                 let rejectHighRisk = (payload["rejectHighRisk"] as? Bool)
                     ?? (payload["rejectHighRisk"] as? NSNumber)?.boolValue
                     ?? false
@@ -453,8 +469,18 @@ public nonisolated final class WatchCompanionProxy: Sendable {
             case "reply":
                 let cid = ((payload["cascadeId"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 let text = ((payload["text"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let expectedStep = Self.parseNonNegativeStepIndex(payload["expectedStepIndex"])
+                let questionOnly = (payload["questionOnly"] as? Bool)
+                    ?? (payload["questionOnly"] as? NSNumber)?.boolValue
+                    ?? false
                 guard !cid.isEmpty, !text.isEmpty else { return ["status": "error", "error": "Missing reply parameters"] }
-                try await handleReply(cascadeId: cid, text: text, ctx: ctx)
+                try await handleReply(
+                    cascadeId: cid,
+                    text: text,
+                    expectedStepIndex: expectedStep,
+                    questionOnly: questionOnly,
+                    ctx: ctx
+                )
                 return ["status": "ok"]
             case "create_cascade":
                 let wsUri = ((payload["workspaceUri"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -914,7 +940,13 @@ public nonisolated final class WatchCompanionProxy: Sendable {
         }
     }
 
-    private func handleReply(cascadeId: String, text: String, ctx: GatewayRequestContext) async throws {
+    private func handleReply(
+        cascadeId: String,
+        text: String,
+        expectedStepIndex: Int? = nil,
+        questionOnly: Bool = false,
+        ctx: GatewayRequestContext
+    ) async throws {
         let encodedId = Self.encodeQueryValue(cascadeId)
         let (data, _) = try await sendToGateway(
             context: ctx,
@@ -924,6 +956,9 @@ public nonisolated final class WatchCompanionProxy: Sendable {
         )
         let latest = Self.decodeCompactDetail(cascadeId: cascadeId, from: data)
         if let pi = latest.pendingInteraction, pi.isSingleQuestion {
+            if let expectedStepIndex, pi.stepIndex != expectedStepIndex {
+                throw APIError.serverError(statusCode: 409, message: String(localized: "审批步骤已更新，请重新确认"))
+            }
             var payload: [String: Any] = [
                 "cascadeId": cascadeId,
                 "trajectoryId": pi.trajectoryId,
@@ -955,6 +990,8 @@ public nonisolated final class WatchCompanionProxy: Sendable {
                 body: body,
                 timeout: 10.0
             )
+        } else if questionOnly {
+            throw APIError.serverError(statusCode: 409, message: String(localized: "审批步骤已更新，请重新确认"))
         } else {
             var payload: [String: Any] = [
                 "cascadeId": cascadeId,

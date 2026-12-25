@@ -36,6 +36,9 @@ public final class ShareInbox {
     private var deliveries: [String: [SharedFile]] = [:]
     private var textDeliveries: [String: [String]] = [:]
     private var hasCleanedSystemInboxAtLaunch = false
+    @ObservationIgnored private var inFlightAppGroupBatchNames: Set<String> = []
+    @ObservationIgnored private var inFlightStagingCount: Int = 0
+    @ObservationIgnored private var stagingGeneration: UInt64 = 0
 
     public var hasStagedContent: Bool {
         !files.isEmpty || !(sharedText?.isEmpty ?? true)
@@ -49,8 +52,8 @@ public final class ShareInbox {
         !deliveries.isEmpty || !textDeliveries.isEmpty
     }
 
-    private static let maxStaged = 20
-    private static let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "heic", "heif", "gif", "webp", "bmp", "tiff", "tif"]
+    private nonisolated static let maxStaged = 20
+    private nonisolated static let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "heic", "heif", "gif", "webp", "bmp", "tiff", "tif"]
 
     private init() {}
 
@@ -61,6 +64,7 @@ public final class ShareInbox {
 
     /// Removes staging leftovers that no list or pending delivery refers to. Call at launch.
     public func cleanupStale() {
+        guard inFlightStagingCount == 0 else { return }
         let fm = FileManager.default
         let live = Set((files + deliveries.values.flatMap { $0 }).map { $0.url.deletingLastPathComponent().lastPathComponent })
         for dir in (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] where !live.contains(dir.lastPathComponent) {
@@ -77,15 +81,53 @@ public final class ShareInbox {
         }
     }
 
-    /// Moves files delivered by "open in" into staging and opens the destination sheet.
+    /// Moves files delivered by "open in" into staging off `@MainActor` and opens the destination sheet.
     public func receive(_ urls: [URL]) {
-        let descriptors = urls.filter(\.isFileURL).map {
-            IncomingFileDescriptor(url: $0, displayName: nil, forceImage: nil, oversizedBytes: nil)
+        let fileURLs = urls.filter(\.isFileURL)
+        guard !fileURLs.isEmpty else { return }
+        let maxRemaining = max(0, Self.maxStaged - files.count)
+        guard maxRemaining > 0 else { return }
+
+        // Acquire security-scoped grants synchronously before returning from `onOpenURL`, then release
+        // them on the background staging worker once POSIX file copying completes.
+        let descriptors: [IncomingFileDescriptor] = fileURLs.prefix(maxRemaining).map { url in
+            let scoped = url.startAccessingSecurityScopedResource()
+            return IncomingFileDescriptor(
+                url: url,
+                displayName: nil,
+                forceImage: nil,
+                oversizedBytes: nil,
+                hasPreAcquiredSecurityScope: scoped
+            )
         }
-        let added = stageFileDescriptors(descriptors)
-        guard !added.isEmpty else { return }
-        files.append(contentsOf: added)
-        showSheet = true
+        let rootDir = self.root
+        let preCap = AttachmentRules.configuredMaxUploadBytes
+        let generation = self.stagingGeneration
+        inFlightStagingCount += 1
+
+        Task { @MainActor [weak self] in
+            let staged = await Task.detached(priority: .userInitiated) {
+                ShareInbox.stageFileDescriptorsOffMain(
+                    descriptors,
+                    root: rootDir,
+                    maxCount: maxRemaining,
+                    maxCopyBytes: preCap
+                )
+            }.value
+            guard let self else {
+                Self.removeStagingDirectoriesOffMain(staged, inside: rootDir)
+                return
+            }
+            self.inFlightStagingCount = max(0, self.inFlightStagingCount - 1)
+            guard self.stagingGeneration == generation else {
+                Self.removeStagingDirectoriesOffMain(staged, inside: rootDir)
+                return
+            }
+            let added = self.finalizeStagedCandidates(staged)
+            guard !added.isEmpty else { return }
+            self.files.append(contentsOf: added)
+            self.showSheet = true
+        }
     }
 
     /// Stages shared plain text or URLs and opens the destination sheet.
@@ -121,7 +163,7 @@ public final class ShareInbox {
         try? fm.removeItem(at: inboxRoot)
     }
 
-    /// Ingests completed ShareExtension batches from the shared App Group container.
+    /// Ingests completed ShareExtension batches from the shared App Group container off `@MainActor`.
     @discardableResult
     public func receiveFromAppGroup(preferredBatchId: String? = nil) -> Bool {
         let fm = FileManager.default
@@ -135,94 +177,71 @@ public final class ShareInbox {
             return false
         }
 
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        let now = Date()
-
-        struct LoadedBatch {
-            let dir: URL
-            let manifest: ShareExtensionHandoff.Manifest
-        }
-
-        var loaded: [LoadedBatch] = []
+        // Claim ready batch directories synchronously on `@MainActor` so rapid duplicate
+        // `onOpenURL` / `didBecomeActive` callbacks never double-ingest the same batch.
+        var claimedDirs: [URL] = []
         for dir in candidates {
+            let dirName = dir.lastPathComponent
+            guard !inFlightAppGroupBatchNames.contains(dirName) else { continue }
             let manifestURL = dir.appendingPathComponent(ShareExtensionHandoff.manifestFileName)
             guard fm.fileExists(atPath: manifestURL.path) else { continue }
-            guard let data = try? Data(contentsOf: manifestURL),
-                  let manifest = try? decoder.decode(ShareExtensionHandoff.Manifest.self, from: data) else {
-                try? fm.removeItem(at: dir)
-                continue
-            }
-            if now.timeIntervalSince(manifest.createdAt) > ShareExtensionHandoff.maxBatchAge {
-                try? fm.removeItem(at: dir)
-                continue
-            }
-            loaded.append(LoadedBatch(dir: dir, manifest: manifest))
+            inFlightAppGroupBatchNames.insert(dirName)
+            claimedDirs.append(dir)
         }
+        guard !claimedDirs.isEmpty else { return false }
 
-        guard !loaded.isEmpty else { return false }
-        loaded.sort { lhs, rhs in
-            if lhs.manifest.createdAt != rhs.manifest.createdAt {
-                return lhs.manifest.createdAt < rhs.manifest.createdAt
-            }
-            if let preferred = preferredBatchId {
-                if lhs.manifest.id == preferred { return false }
-                if rhs.manifest.id == preferred { return true }
-            }
-            return lhs.manifest.id < rhs.manifest.id
-        }
+        let claimedNames = claimedDirs.map(\.lastPathComponent)
+        let rootDir = self.root
+        let preCap = AttachmentRules.configuredMaxUploadBytes
+        let maxRemaining = max(0, Self.maxStaged - files.count)
+        let generation = self.stagingGeneration
+        inFlightStagingCount += 1
 
-        var ingestedAnything = false
-        for batch in loaded {
-            let filesDir = batch.dir.appendingPathComponent(ShareExtensionHandoff.filesDirectoryName, isDirectory: true)
-            let descriptors: [IncomingFileDescriptor] = batch.manifest.files.compactMap { entry in
-                let safeDisplayName = Self.sanitizeSingleFileName(entry.originalName)
-                if let oversized = entry.oversizedBytes, oversized > 0, entry.storedName.isEmpty {
-                    let placeholderURL = filesDir.appendingPathComponent(safeDisplayName)
-                    return IncomingFileDescriptor(
-                        url: placeholderURL,
-                        displayName: safeDisplayName,
-                        forceImage: entry.isImage,
-                        oversizedBytes: oversized
-                    )
-                }
-                guard Self.isSafeSinglePathComponent(entry.storedName) else {
-                    return nil
-                }
-                let sourceURL = filesDir.appendingPathComponent(entry.storedName)
-                guard Self.isPathContained(sourceURL, inside: filesDir, resolveSymlinks: true) else {
-                    return nil
-                }
-                return IncomingFileDescriptor(
-                    url: sourceURL,
-                    displayName: safeDisplayName,
-                    forceImage: entry.isImage,
-                    oversizedBytes: entry.oversizedBytes
+        Task { @MainActor [weak self] in
+            let outcome = await Task.detached(priority: .userInitiated) {
+                ShareInbox.ingestAppGroupBatchesOffMain(
+                    batchDirs: claimedDirs,
+                    preferredBatchId: preferredBatchId,
+                    root: rootDir,
+                    maxCount: maxRemaining,
+                    maxCopyBytes: preCap
                 )
+            }.value
+
+            guard let self else {
+                Self.removeStagingDirectoriesOffMain(outcome.stagedFiles, inside: rootDir)
+                return
             }
-            let addedFiles = stageFileDescriptors(descriptors)
+            for name in claimedNames {
+                self.inFlightAppGroupBatchNames.remove(name)
+            }
+            self.inFlightStagingCount = max(0, self.inFlightStagingCount - 1)
+            guard self.stagingGeneration == generation else {
+                Self.removeStagingDirectoriesOffMain(outcome.stagedFiles, inside: rootDir)
+                return
+            }
+
+            var ingestedAnything = false
+            let addedFiles = self.finalizeStagedCandidates(outcome.stagedFiles)
             if !addedFiles.isEmpty {
-                files.append(contentsOf: addedFiles)
+                self.files.append(contentsOf: addedFiles)
                 ingestedAnything = true
             }
-            if let text = batch.manifest.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
-                if let existing = sharedText, !existing.isEmpty {
+            for text in outcome.texts {
+                if let existing = self.sharedText, !existing.isEmpty {
                     if !existing.contains(text) {
-                        sharedText = existing + "\n\n" + text
+                        self.sharedText = existing + "\n\n" + text
                     }
                 } else {
-                    sharedText = text
+                    self.sharedText = text
                 }
                 ingestedAnything = true
             }
-            // Remove batch immediately after staging so repeated foreground/openURL callbacks never double-ingest.
-            try? fm.removeItem(at: batch.dir)
+            if ingestedAnything {
+                self.showSheet = true
+            }
         }
-
-        if ingestedAnything {
-            showSheet = true
-        }
-        return ingestedAnything
+        return true
     }
 
     public func remove(_ id: String) {
@@ -243,15 +262,43 @@ public final class ShareInbox {
 
     public func discardAll() {
         let fm = FileManager.default
+        let discardedFiles = files
+        stagingGeneration &+= 1
         files = []
         sharedText = nil
         showSheet = false
         let protectedDirs = Set(deliveries.values.flatMap { $0 }.map { $0.url.deletingLastPathComponent().lastPathComponent })
+        if inFlightStagingCount > 0 {
+            // While background staging is running, delete only the already-staged discarded files'
+            // parent directories instead of sweeping `root`; superseded workers delete their own dirs on completion.
+            for f in discardedFiles {
+                let parentDir = f.url.deletingLastPathComponent()
+                if Self.isPathContained(parentDir, inside: root, resolveSymlinks: false),
+                   !protectedDirs.contains(parentDir.lastPathComponent) {
+                    try? fm.removeItem(at: parentDir)
+                }
+            }
+            return
+        }
         if protectedDirs.isEmpty {
             try? fm.removeItem(at: root)
         } else {
             for dir in (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
             where !protectedDirs.contains(dir.lastPathComponent) {
+                try? fm.removeItem(at: dir)
+            }
+        }
+    }
+
+    private nonisolated static func removeStagingDirectoriesOffMain(
+        _ candidates: [StagedFileCandidate],
+        inside root: URL
+    ) {
+        let dirs = candidates.compactMap(\.stagingDir)
+        guard !dirs.isEmpty else { return }
+        Task.detached(priority: .utility) {
+            let fm = FileManager.default
+            for dir in dirs where isPathContained(dir, inside: root, resolveSymlinks: false) {
                 try? fm.removeItem(at: dir)
             }
         }
@@ -302,7 +349,7 @@ public final class ShareInbox {
 
     // MARK: - Internal staging helpers
 
-    private static func isSafeSinglePathComponent(_ raw: String) -> Bool {
+    private nonisolated static func isSafeSinglePathComponent(_ raw: String) -> Bool {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               trimmed != ".",
@@ -315,7 +362,7 @@ public final class ShareInbox {
         return true
     }
 
-    private static func sanitizeSingleFileName(_ raw: String, fallback: String = "shared_file") -> String {
+    private nonisolated static func sanitizeSingleFileName(_ raw: String, fallback: String = "shared_file") -> String {
         let cleaned = raw
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "/", with: "_")
@@ -328,106 +375,274 @@ public final class ShareInbox {
         return cleaned
     }
 
-    private static func isPathContained(_ candidate: URL, inside directory: URL, resolveSymlinks: Bool) -> Bool {
+    private nonisolated static func isPathContained(_ candidate: URL, inside directory: URL, resolveSymlinks: Bool) -> Bool {
         ShareExtensionHandoff.isPathContained(candidate, inside: directory, resolveSymlinks: resolveSymlinks)
     }
 
-    private struct IncomingFileDescriptor {
+    private nonisolated struct IncomingFileDescriptor: Sendable {
         let url: URL
         let displayName: String?
         let forceImage: Bool?
         let oversizedBytes: Int64?
+        let hasPreAcquiredSecurityScope: Bool
     }
 
-    private func stageFileDescriptors(_ descriptors: [IncomingFileDescriptor]) -> [SharedFile] {
+    private nonisolated struct StagedFileCandidate: Sendable {
+        let name: String
+        let size: Int64
+        let url: URL
+        let stagingDir: URL?
+        let isImage: Bool
+        let preRejectKind: PreRejectKind?
+
+        enum PreRejectKind: Sendable {
+            case oversized(capMB: Int64)
+            case unreadable
+        }
+    }
+
+    private nonisolated struct AppGroupIngestOutcome: Sendable {
+        let stagedFiles: [StagedFileCandidate]
+        let texts: [String]
+    }
+
+    private nonisolated static func ingestAppGroupBatchesOffMain(
+        batchDirs: [URL],
+        preferredBatchId: String?,
+        root: URL,
+        maxCount: Int,
+        maxCopyBytes: Int64
+    ) -> AppGroupIngestOutcome {
         let fm = FileManager.default
-        var added: [SharedFile] = []
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let now = Date()
+
+        struct LoadedBatch {
+            let dir: URL
+            let manifest: ShareExtensionHandoff.Manifest
+        }
+
+        var loaded: [LoadedBatch] = []
+        for dir in batchDirs {
+            let manifestURL = dir.appendingPathComponent(ShareExtensionHandoff.manifestFileName)
+            guard fm.fileExists(atPath: manifestURL.path) else { continue }
+            guard let data = try? Data(contentsOf: manifestURL),
+                  let manifest = try? decoder.decode(ShareExtensionHandoff.Manifest.self, from: data) else {
+                try? fm.removeItem(at: dir)
+                continue
+            }
+            if now.timeIntervalSince(manifest.createdAt) > ShareExtensionHandoff.maxBatchAge {
+                try? fm.removeItem(at: dir)
+                continue
+            }
+            loaded.append(LoadedBatch(dir: dir, manifest: manifest))
+        }
+
+        guard !loaded.isEmpty else {
+            return AppGroupIngestOutcome(stagedFiles: [], texts: [])
+        }
+        loaded.sort { lhs, rhs in
+            if lhs.manifest.createdAt != rhs.manifest.createdAt {
+                return lhs.manifest.createdAt < rhs.manifest.createdAt
+            }
+            if let preferred = preferredBatchId {
+                if lhs.manifest.id == preferred { return false }
+                if rhs.manifest.id == preferred { return true }
+            }
+            return lhs.manifest.id < rhs.manifest.id
+        }
+
+        var allCandidates: [StagedFileCandidate] = []
+        var texts: [String] = []
+
+        for batch in loaded {
+            let remaining = max(0, maxCount - allCandidates.count)
+            if remaining > 0 {
+                let filesDir = batch.dir.appendingPathComponent(ShareExtensionHandoff.filesDirectoryName, isDirectory: true)
+                let descriptors: [IncomingFileDescriptor] = batch.manifest.files.compactMap { entry in
+                    let safeDisplayName = sanitizeSingleFileName(entry.originalName)
+                    if let oversized = entry.oversizedBytes, oversized > 0, entry.storedName.isEmpty {
+                        let placeholderURL = filesDir.appendingPathComponent(safeDisplayName)
+                        return IncomingFileDescriptor(
+                            url: placeholderURL,
+                            displayName: safeDisplayName,
+                            forceImage: entry.isImage,
+                            oversizedBytes: oversized,
+                            hasPreAcquiredSecurityScope: false
+                        )
+                    }
+                    guard isSafeSinglePathComponent(entry.storedName) else {
+                        return nil
+                    }
+                    let sourceURL = filesDir.appendingPathComponent(entry.storedName)
+                    guard isPathContained(sourceURL, inside: filesDir, resolveSymlinks: true) else {
+                        return nil
+                    }
+                    return IncomingFileDescriptor(
+                        url: sourceURL,
+                        displayName: safeDisplayName,
+                        forceImage: entry.isImage,
+                        oversizedBytes: entry.oversizedBytes,
+                        hasPreAcquiredSecurityScope: false
+                    )
+                }
+                let batchStaged = stageFileDescriptorsOffMain(
+                    descriptors,
+                    root: root,
+                    maxCount: remaining,
+                    maxCopyBytes: maxCopyBytes
+                )
+                allCandidates.append(contentsOf: batchStaged)
+            }
+            if let text = batch.manifest.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+                texts.append(text)
+            }
+            // Remove batch immediately after staging so repeated foreground/openURL callbacks never double-ingest.
+            try? fm.removeItem(at: batch.dir)
+        }
+
+        return AppGroupIngestOutcome(stagedFiles: allCandidates, texts: texts)
+    }
+
+    private nonisolated static func stageFileDescriptorsOffMain(
+        _ descriptors: [IncomingFileDescriptor],
+        root: URL,
+        maxCount: Int,
+        maxCopyBytes: Int64
+    ) -> [StagedFileCandidate] {
+        let fm = FileManager.default
+        var staged: [StagedFileCandidate] = []
+        let capMB = maxCopyBytes / 1024 / 1024
 
         for descriptor in descriptors {
-            guard files.count + added.count < Self.maxStaged else { break }
-
             let url = descriptor.url
-            let rawName = (descriptor.displayName?.isEmpty == false ? descriptor.displayName! : url.lastPathComponent)
-            let name = Self.sanitizeSingleFileName(rawName)
-            let ext = (name as NSString).pathExtension.lowercased()
-            let isImage = descriptor.forceImage ?? Self.imageExtensions.contains(ext)
-            let preCap = AttachmentRules.configuredMaxUploadBytes
+            let shouldStopScope = descriptor.hasPreAcquiredSecurityScope
+            let locallyScoped = shouldStopScope ? false : url.startAccessingSecurityScopedResource()
+            defer {
+                if shouldStopScope || locallyScoped {
+                    url.stopAccessingSecurityScopedResource()
+                }
+            }
+            guard staged.count < maxCount else { continue }
 
-            if let oversizedBytes = descriptor.oversizedBytes, oversizedBytes > preCap {
-                let mb = preCap / 1024 / 1024
-                added.append(SharedFile(
-                    id: UUID().uuidString,
+            let rawName = (descriptor.displayName?.isEmpty == false ? descriptor.displayName! : url.lastPathComponent)
+            let name = sanitizeSingleFileName(rawName)
+            let ext = (name as NSString).pathExtension.lowercased()
+            let isImage = descriptor.forceImage ?? imageExtensions.contains(ext)
+
+            if let oversizedBytes = descriptor.oversizedBytes, oversizedBytes > maxCopyBytes {
+                staged.append(StagedFileCandidate(
                     name: name,
                     size: oversizedBytes,
                     url: url,
+                    stagingDir: nil,
                     isImage: isImage,
-                    rejectReason: String(localized: "文件超过 \(mb)MB：\(name)", locale: AppUILanguage.westernDigitLocale)
+                    preRejectKind: .oversized(capMB: capMB)
                 ))
                 continue
             }
-
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
 
             let dir = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
             let target = dir.appendingPathComponent(name)
-            guard Self.isPathContained(target, inside: dir, resolveSymlinks: false) else {
+            guard isPathContained(target, inside: dir, resolveSymlinks: false) else {
                 try? fm.removeItem(at: dir)
                 continue
             }
 
-            let copyOutcome = Self.copyValidatedRegularFile(from: url, to: target, maxBytes: preCap)
+            let copyOutcome = copyValidatedRegularFile(from: url, to: target, maxBytes: maxCopyBytes)
             // The app's Documents/Inbox copy is ours to delete; anything else (in-place Files/iCloud access) must be left alone.
-            if Self.isInsideAppDocumentsInbox(url) { try? fm.removeItem(at: url) }
+            if isInsideAppDocumentsInbox(url) { try? fm.removeItem(at: url) }
 
-            let size: Int64
             switch copyOutcome {
             case .copied(let bytesWritten):
                 try? fm.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: target.path)
-                size = bytesWritten
+                staged.append(StagedFileCandidate(
+                    name: name,
+                    size: bytesWritten,
+                    url: target,
+                    stagingDir: dir,
+                    isImage: isImage,
+                    preRejectKind: nil
+                ))
             case .oversized(let reportedBytes):
                 try? fm.removeItem(at: dir)
-                let mb = preCap / 1024 / 1024
-                added.append(SharedFile(
-                    id: UUID().uuidString,
+                staged.append(StagedFileCandidate(
                     name: name,
                     size: reportedBytes,
                     url: url,
+                    stagingDir: nil,
                     isImage: isImage,
-                    rejectReason: String(localized: "文件超过 \(mb)MB：\(name)", locale: AppUILanguage.westernDigitLocale)
+                    preRejectKind: .oversized(capMB: capMB)
                 ))
-                continue
             case .rejected:
                 try? fm.removeItem(at: dir)
-                added.append(SharedFile(
-                    id: UUID().uuidString,
+                staged.append(StagedFileCandidate(
                     name: name,
                     size: 0,
                     url: target,
+                    stagingDir: nil,
                     isImage: false,
-                    rejectReason: String(localized: "无法读取文件：\(name)")
+                    preRejectKind: .unreadable
+                ))
+            }
+        }
+
+        return staged
+    }
+
+    private func finalizeStagedCandidates(_ candidates: [StagedFileCandidate]) -> [SharedFile] {
+        let fm = FileManager.default
+        var added: [SharedFile] = []
+        let remainingSlots = max(0, Self.maxStaged - files.count)
+
+        for candidate in candidates {
+            guard added.count < remainingSlots else {
+                if let dir = candidate.stagingDir {
+                    try? fm.removeItem(at: dir)
+                }
+                continue
+            }
+
+            if let preReject = candidate.preRejectKind {
+                let reason: String
+                switch preReject {
+                case .oversized(let capMB):
+                    reason = String(localized: "文件超过 \(capMB)MB：\(candidate.name)", locale: AppUILanguage.westernDigitLocale)
+                case .unreadable:
+                    reason = String(localized: "无法读取文件：\(candidate.name)")
+                }
+                added.append(SharedFile(
+                    id: UUID().uuidString,
+                    name: candidate.name,
+                    size: candidate.size,
+                    url: candidate.url,
+                    isImage: candidate.isImage,
+                    rejectReason: reason
                 ))
                 continue
             }
 
             let reason: String? = {
-                if size <= 0 { return String(localized: "文件为空：\(name)") }
-                if isImage {
+                if candidate.size <= 0 { return String(localized: "文件为空：\(candidate.name)") }
+                if candidate.isImage {
                     let imgCap = AttachmentRules.configuredMaxUploadBytes
-                    return size > imgCap
-                        ? String(localized: "文件超过 \(imgCap / 1024 / 1024)MB：\(name)", locale: AppUILanguage.westernDigitLocale)
+                    return candidate.size > imgCap
+                        ? String(localized: "文件超过 \(imgCap / 1024 / 1024)MB：\(candidate.name)", locale: AppUILanguage.westernDigitLocale)
                         : nil
                 }
-                return AttachmentRules.validate(name: name, size: size, existing: [])
+                return AttachmentRules.validate(name: candidate.name, size: candidate.size, existing: [])
             }()
-            if reason != nil { try? fm.removeItem(at: dir) }
+            if reason != nil, let dir = candidate.stagingDir {
+                try? fm.removeItem(at: dir)
+            }
             added.append(SharedFile(
                 id: UUID().uuidString,
-                name: name,
-                size: size,
-                url: target,
-                isImage: isImage,
+                name: candidate.name,
+                size: candidate.size,
+                url: candidate.url,
+                isImage: candidate.isImage,
                 rejectReason: reason
             ))
         }
@@ -435,7 +650,7 @@ public final class ShareInbox {
         return added
     }
 
-    private enum RegularFileCopyOutcome {
+    private nonisolated enum RegularFileCopyOutcome: Sendable {
         case copied(Int64)
         case oversized(Int64)
         case rejected
@@ -444,7 +659,7 @@ public final class ShareInbox {
     /// Opens `sourceURL` without following a final-component symlink (`O_NOFOLLOW`), verifies via `fstat`
     /// that the opened descriptor is a regular file (`S_IFREG`), and stream-copies up to `maxBytes` into
     /// a newly created regular file at `targetURL`. Rejects symlinks, directories, FIFOs, and sockets.
-    private static func copyValidatedRegularFile(
+    private nonisolated static func copyValidatedRegularFile(
         from sourceURL: URL,
         to targetURL: URL,
         maxBytes: Int64
@@ -525,7 +740,7 @@ public final class ShareInbox {
 
     /// Returns `true` only when `url` is a private copy inside this app's `Documents/Inbox` directory
     /// (safe to delete after handoff, unlike in-place Files/iCloud URLs from `LSSupportsOpeningDocumentsInPlace`).
-    public static func isInsideAppDocumentsInbox(_ url: URL) -> Bool {
+    public nonisolated static func isInsideAppDocumentsInbox(_ url: URL) -> Bool {
         guard url.isFileURL,
               let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
             return false

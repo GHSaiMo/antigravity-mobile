@@ -1516,17 +1516,23 @@ public final class PushNotificationManager: NSObject {
     }
 
     nonisolated private static func extractCascadeId(from userInfo: [AnyHashable: Any]) -> String? {
-        if let cid = userInfo["cascadeId"] as? String, !cid.isEmpty {
-            return cid
+        if let raw = userInfo["cascadeId"] as? String {
+            let cid = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if CacheManager.isValidCascadeId(cid) {
+                return cid
+            }
         }
-        if let cid = userInfo["cascade_id"] as? String, !cid.isEmpty {
-            return cid
+        if let raw = userInfo["cascade_id"] as? String {
+            let cid = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if CacheManager.isValidCascadeId(cid) {
+                return cid
+            }
         }
         if let urlStr = userInfo["url"] as? String,
-           let url = URL(string: urlStr),
+           let url = URL(string: urlStr.trimmingCharacters(in: .whitespacesAndNewlines)),
            url.host?.lowercased() == "cascade" {
             let trimmed = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            if !trimmed.isEmpty { return trimmed }
+            if CacheManager.isValidCascadeId(trimmed) { return trimmed }
         }
         return nil
     }
@@ -1652,11 +1658,11 @@ public final class PushNotificationManager: NSObject {
         }
 
         let app = UIApplication.shared
-        let bgBox = OSAllocatedUnfairLock<UIBackgroundTaskIdentifier>(initialState: .invalid)
+        let bgState = OSAllocatedUnfairLock<(id: UIBackgroundTaskIdentifier, expired: Bool)>(initialState: (.invalid, false))
         let endBgTaskOnce: @Sendable () -> Void = {
-            let id = bgBox.withLock { current -> UIBackgroundTaskIdentifier in
-                let prev = current
-                current = .invalid
+            let id = bgState.withLock { state -> UIBackgroundTaskIdentifier in
+                let prev = state.id
+                state.id = .invalid
                 return prev
             }
             guard id != .invalid else { return }
@@ -1671,9 +1677,19 @@ public final class PushNotificationManager: NSObject {
             }
         }
         let startedId = app.beginBackgroundTask(withName: "multigravity.quickApproval") {
+            bgState.withLock { $0.expired = true }
             endBgTaskOnce()
         }
-        bgBox.withLock { $0 = startedId }
+        let alreadyExpired = bgState.withLock { state -> Bool in
+            if state.expired {
+                return true
+            }
+            state.id = startedId
+            return false
+        }
+        if alreadyExpired && startedId != .invalid {
+            app.endBackgroundTask(startedId)
+        }
         defer { endBgTaskOnce() }
 
         let api = APIClient()

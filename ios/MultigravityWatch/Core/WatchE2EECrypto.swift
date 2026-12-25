@@ -1,5 +1,6 @@
 import Compression
 import CryptoKit
+import Darwin
 import Foundation
 import os
 import Security
@@ -292,5 +293,109 @@ nonisolated public final class WatchE2EECrypto: Sendable {
         }
         guard ok else { throw WatchE2EEError.invalidEnvelope }
         return output
+    }
+}
+
+/// Pure Foundation + Darwin security policy helpers shared by `WatchGatewayClient` and standalone unit tests.
+nonisolated public enum WatchNetworkSecurityPolicy {
+    /// Allows HTTP redirects strictly within the exact same `(scheme, host, port)` origin with no userinfo,
+    /// blocking cross-origin credential leakage (`x-device-token`, `CF-Access-*`, `X-Mgy-E2EE-Device`),
+    /// HTTPS->HTTP downgrades, and public->private SSRF redirects.
+    public static func shouldAllowRedirect(originalURL: URL?, nextURL: URL?) -> Bool {
+        guard let origURL = originalURL,
+              let nextURL = nextURL,
+              let s1 = origURL.scheme?.lowercased(),
+              let s2 = nextURL.scheme?.lowercased(),
+              (s1 == "https" || s1 == "http"),
+              s1 == s2,
+              let rawH1 = origURL.host,
+              let rawH2 = nextURL.host,
+              nextURL.user == nil,
+              nextURL.password == nil else {
+            return false
+        }
+        let h1 = rawH1.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+        let h2 = rawH2.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+        guard !h1.isEmpty, h1 == h2 else { return false }
+        let defaultPort = (s1 == "https") ? 443 : 80
+        return (origURL.port ?? defaultPort) == (nextURL.port ?? defaultPort)
+    }
+
+    private static func isPrivateIPv4(_ addr: in_addr) -> Bool {
+        let ip = UInt32(bigEndian: addr.s_addr)
+        let a = (ip >> 24) & 0xFF
+        let b = (ip >> 16) & 0xFF
+        if a == 10 || a == 127 || a == 0 { return true }
+        if a == 192 && b == 168 { return true }
+        if a == 172 && (16...31).contains(b) { return true }
+        if a == 169 && b == 254 { return true }
+        if a == 100 && (64...127).contains(b) { return true }
+        return false
+    }
+
+    public static func isLocalOrPrivateHost(_ host: String) -> Bool {
+        var h = host
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+            .lowercased()
+        while h.hasSuffix(".") { h.removeLast() }
+        guard !h.isEmpty else { return false }
+        if h == "localhost"
+            || h.hasSuffix(".local")
+            || h.hasSuffix(".internal")
+            || h.hasSuffix(".ts.net") {
+            return true
+        }
+
+        var v4 = in_addr()
+        if h.withCString({ inet_pton(AF_INET, $0, &v4) }) == 1 {
+            return isPrivateIPv4(v4)
+        }
+
+        var v6 = in6_addr()
+        if h.withCString({ inet_pton(AF_INET6, $0, &v6) }) == 1 {
+            return withUnsafeBytes(of: &v6) { raw -> Bool in
+                guard raw.count == 16 else { return false }
+                let bytes = Array(raw)
+                // ::1 (loopback) or :: (unspecified)
+                if bytes[0..<15].allSatisfy({ $0 == 0 }) && (bytes[15] == 0 || bytes[15] == 1) {
+                    return true
+                }
+                // fc00::/7 (ULA, including Tailscale fd7a:115c:a1e0::/48)
+                if (bytes[0] & 0xFE) == 0xFC { return true }
+                // fe80::/10 (link-local)
+                if bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0x80 { return true }
+                // ::ffff:0:0/96 (IPv4-mapped IPv6)
+                if bytes[0..<10].allSatisfy({ $0 == 0 }) && bytes[10] == 0xFF && bytes[11] == 0xFF {
+                    var mapped = in_addr()
+                    let rawIP = (UInt32(bytes[12]) << 24)
+                        | (UInt32(bytes[13]) << 16)
+                        | (UInt32(bytes[14]) << 8)
+                        | UInt32(bytes[15])
+                    mapped.s_addr = rawIP.bigEndian
+                    return isPrivateIPv4(mapped)
+                }
+                return false
+            }
+        }
+        return false
+    }
+
+    /// Verifies that a pairing response's `e2ee_gateway_pub` matches the pinned QR `e2eePubKey`
+    /// whenever a pinned key is present (covering both encrypted relay pairing and cleartext LAN pairing).
+    public static func verifyPinnedGatewayPublicKey(pinnedPubKeyB64: String?, responsePubKeyB64: String?) -> Bool {
+        guard let pinnedRaw = pinnedPubKeyB64?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !pinnedRaw.isEmpty else {
+            return true
+        }
+        guard let pinnedBytes = WatchE2EECrypto.decodeBase64Flexible(pinnedRaw),
+              pinnedBytes.count == 65,
+              let respRaw = responsePubKeyB64?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !respRaw.isEmpty,
+              let respBytes = WatchE2EECrypto.decodeBase64Flexible(respRaw),
+              respBytes.count == 65 else {
+            return false
+        }
+        return pinnedBytes == respBytes
     }
 }
