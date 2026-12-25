@@ -52,6 +52,7 @@ type NodeAgent struct {
 	client         *http.Client
 	explicitHubURL string
 
+	linksSaveMu  sync.Mutex // serializes hub_links.json mutations + disk writes (always acquired before mu)
 	mu           sync.RWMutex
 	creds        NodeCredentials
 	hubURL       string

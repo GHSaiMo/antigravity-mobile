@@ -830,15 +830,26 @@ func (a *NodeAgent) UpsertHubLink(link HubLink) error {
 		link.PairedAt = time.Now()
 	}
 
+	a.linksSaveMu.Lock()
+	defer a.linksSaveMu.Unlock()
+
 	a.mu.Lock()
 	if a.links == nil {
 		a.links = make(map[string]HubLink)
 	}
+	prev, hadPrev := a.links[link.HubID]
 	a.links[link.HubID] = link
 	snapshot := a.sortedLinksLocked()
 	a.mu.Unlock()
 
 	if err := SaveHubLinks(a.opts.DataDir, snapshot); err != nil {
+		a.mu.Lock()
+		if hadPrev {
+			a.links[link.HubID] = prev
+		} else {
+			delete(a.links, link.HubID)
+		}
+		a.mu.Unlock()
 		return err
 	}
 	a.ensureHubRelayEnabled()
@@ -865,6 +876,9 @@ func (a *NodeAgent) RevokeHubLink(idOrName string) (HubLink, bool) {
 	if key == "" {
 		return HubLink{}, false
 	}
+	a.linksSaveMu.Lock()
+	defer a.linksSaveMu.Unlock()
+
 	a.mu.Lock()
 	var removed HubLink
 	found := false
@@ -902,6 +916,9 @@ func (a *NodeAgent) TouchHubLinkURLByToken(token, hubURL string) {
 	if token == "" || hubURL == "" || validateLANTargetURL(hubURL) != nil {
 		return
 	}
+	a.linksSaveMu.Lock()
+	defer a.linksSaveMu.Unlock()
+
 	a.mu.Lock()
 	changed := false
 	for id, lk := range a.links {

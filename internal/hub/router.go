@@ -373,6 +373,76 @@ func (h *Hub) resolveDeviceID(r *http.Request) string {
 	return strings.TrimSpace(h.opts.DeviceIDResolver(r))
 }
 
+// isUnpairedLANCaller reports whether r carries a synthetic unpaired TrustLAN identity ("lan-*")
+// without a verified paired device credential or admin token.
+func (h *Hub) isUnpairedLANCaller(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	devID := h.resolveDeviceID(r)
+	if devID == "" {
+		if dev, ok := auth.DeviceFromContext(r.Context()); ok && dev != nil {
+			devID = strings.TrimSpace(dev.DeviceID)
+		}
+	}
+	if !strings.HasPrefix(devID, "lan-") {
+		return false
+	}
+	if tok := auth.ExtractToken(r); tok != "" {
+		if adminTok := strings.TrimSpace(auth.GetAdminToken()); adminTok != "" && auth.ConstantTimeTokenEquals(tok, adminTok) {
+			return false
+		}
+	}
+	return true
+}
+
+// rejectUnpairedLANRestrictedRoute enforces pairing-required guards before Hub or virtual-node
+// forwarding can strip synthetic "lan-*" identities behind X-Mgy-Hub-Token / admin-local.
+func (h *Hub) rejectUnpairedLANRestrictedRoute(w http.ResponseWriter, r *http.Request) bool {
+	if !h.isUnpairedLANCaller(r) {
+		return false
+	}
+	path := r.URL.Path
+	switch path {
+	case "/gateway/upstream/stop":
+		if r.Method == http.MethodPost {
+			writeJSON(w, http.StatusForbidden, proxy.UpstreamStopResponse{
+				OK:      false,
+				Code:    "pairing_required",
+				Error:   "pairing_required",
+				Message: "forbidden: pairing required to remotely quit Antigravity",
+			})
+			return true
+		}
+	case "/gateway/upstream/launch":
+		if r.Method == http.MethodPost {
+			writeJSON(w, http.StatusForbidden, proxy.UpstreamLaunchResponse{
+				OK:      false,
+				Code:    "pairing_required",
+				Error:   "pairing_required",
+				Message: "forbidden: pairing required to launch Antigravity",
+			})
+			return true
+		}
+	case "/api/v1/cockpit/switch", "/api/v1/cockpit/claim-banked-reset", "/api/v1/cockpit/auto-switch":
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			writeJSON(w, http.StatusForbidden, map[string]string{
+				"error": "forbidden: pairing required",
+				"code":  "PAIRING_REQUIRED",
+			})
+			return true
+		}
+	}
+	return false
+}
+
+// isCurrentEnabledNode reports whether node still matches the currently registered,
+// enabled configuration for node.ID (same BaseURL and Token).
+func (h *Hub) isCurrentEnabledNode(node NodeConfig) bool {
+	cur, ok := h.lookupNode(node.ID)
+	return ok && cur.Enabled && cur.BaseURL == node.BaseURL && cur.Token == node.Token
+}
+
 func (h *Hub) isDeviceValid(deviceID string) bool {
 	if h == nil || h.opts.DeviceValidator == nil {
 		return true
@@ -500,15 +570,31 @@ func (h *Hub) ProbeAllNodes(ctx context.Context) {
 			st := h.probeNode(ctx, node)
 
 			h.stateMu.Lock()
+			cur, exists := h.lookupNode(node.ID)
+			if !exists || cur.BaseURL != node.BaseURL || cur.Token != node.Token {
+				h.stateMu.Unlock()
+				if !exists {
+					h.stopRemoteEventWatcher(node.ID)
+				}
+				return
+			}
+			if !cur.Enabled {
+				st.Enabled = false
+				st.Online = false
+				st.LSHealthy = false
+				if st.LastError == "" {
+					st.LastError = "disabled"
+				}
+			}
 			prev, hadPrev := h.nodeStates[node.ID]
 			st.CascadeCount = prev.CascadeCount
 			h.nodeStates[node.ID] = st
 			h.stateMu.Unlock()
 
-			if !node.Enabled {
+			if !cur.Enabled {
 				h.stopRemoteEventWatcher(node.ID)
 			} else if st.Online {
-				h.ensureRemoteEventWatcher(node)
+				h.ensureRemoteEventWatcher(cur)
 			}
 			if !hadPrev || prev.Online != st.Online || prev.LSHealthy != st.LSHealthy {
 				changedMu.Lock()
@@ -527,18 +613,41 @@ func (h *Hub) ProbeAllNodes(ctx context.Context) {
 func (h *Hub) probeNodeAndRefresh(node NodeConfig) {
 	st := h.probeNode(h.rootCtx, node)
 	h.stateMu.Lock()
+	cur, exists := h.lookupNode(node.ID)
+	if !exists || cur.BaseURL != node.BaseURL || cur.Token != node.Token {
+		h.stateMu.Unlock()
+		if !exists {
+			h.stopRemoteEventWatcher(node.ID)
+		}
+		return
+	}
+	if !cur.Enabled {
+		st.Enabled = false
+		st.Online = false
+		st.LSHealthy = false
+		if st.LastError == "" {
+			st.LastError = "disabled"
+		}
+	}
+	prev := h.nodeStates[node.ID]
+	st.CascadeCount = prev.CascadeCount
 	h.nodeStates[node.ID] = st
 	h.stateMu.Unlock()
-	if !node.Enabled {
+	if !cur.Enabled {
 		h.stopRemoteEventWatcher(node.ID)
 	} else if st.Online {
-		h.ensureRemoteEventWatcher(node)
+		h.ensureRemoteEventWatcher(cur)
 	}
 	h.BumpEvents()
 }
 
 func (h *Hub) markNodeError(nodeID string, err error) {
 	h.stateMu.Lock()
+	cur, ok := h.lookupNode(nodeID)
+	if !ok || !cur.Enabled {
+		h.stateMu.Unlock()
+		return
+	}
 	st := h.nodeStates[nodeID]
 	wasOnline := st.Online
 	st.ID = nodeID
@@ -556,6 +665,11 @@ func (h *Hub) markNodeError(nodeID string, err error) {
 
 func (h *Hub) updateNodeDesktopState(nodeID string, lsHealthy bool) {
 	h.stateMu.Lock()
+	cur, exists := h.lookupNode(nodeID)
+	if !exists || !cur.Enabled {
+		h.stateMu.Unlock()
+		return
+	}
 	st, ok := h.nodeStates[nodeID]
 	if ok && st.Enabled && st.LSHealthy != lsHealthy {
 		st.LSHealthy = lsHealthy
@@ -1392,6 +1506,9 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 			path == "/api/v1/files/zip-entry" ||
 			strings.HasPrefix(path, "/static/artifacts/")
 		if isProtectedHubRoute && !requireHubDeviceAuth(w, r) {
+			return
+		}
+		if h.rejectUnpairedLANRestrictedRoute(w, r) {
 			return
 		}
 

@@ -548,6 +548,10 @@ func (h *Hub) handleWorkspaceOrCreationRoute(w http.ResponseWriter, r *http.Requ
 		r.URL.Path == "/gateway/worktree/create"
 
 	if !useRemote {
+		if h.opts.Headless || local == nil {
+			writeJSONError(w, http.StatusServiceUnavailable, "local node unavailable in headless hub mode")
+			return
+		}
 		if isCreation {
 			rec := httptest.NewRecorder()
 			local.ServeHTTP(rec, cloneLocalRequest(r, bodyBytes))
@@ -946,7 +950,7 @@ func (h *Hub) handleCrossNodeFile(w http.ResponseWriter, r *http.Request, local 
 
 	// Ambiguous file path: if non-headless, check local first; if missing locally (or headless),
 	// probe online remote nodes concurrently and serve the first 200/206 response!
-	if !h.opts.Headless {
+	if !h.opts.Headless && local != nil {
 		if r.URL.Path == "/api/v1/files/raw" {
 			// Avoid buffering large raw files when present locally: check path existence directly.
 			if localPath, err := proxy.ResolveLocalFilePath(rawURI, q.Get("cascade_id")); err == nil {
@@ -958,6 +962,11 @@ func (h *Hub) handleCrossNodeFile(w http.ResponseWriter, r *http.Request, local 
 		} else {
 			rec := httptest.NewRecorder()
 			local.ServeHTTP(rec, cloneLocalRequest(r, nil))
+			if rec.Code == http.StatusNotModified {
+				copyResponseHeaders(w.Header(), rec.Header(), false)
+				w.WriteHeader(rec.Code)
+				return
+			}
 			if rec.Code == http.StatusOK ||
 				rec.Code == http.StatusPartialContent ||
 				rec.Code == http.StatusUnsupportedMediaType ||
@@ -974,6 +983,10 @@ func (h *Hub) handleCrossNodeFile(w http.ResponseWriter, r *http.Request, local 
 	// Fallback parallel probe across online remote nodes
 	remoteNodes := h.filteredRemoteNodes()
 	if len(remoteNodes) == 0 {
+		if h.opts.Headless || local == nil {
+			writeJSONError(w, http.StatusNotFound, "file not found on any online node")
+			return
+		}
 		local.ServeHTTP(w, r)
 		return
 	}
@@ -981,24 +994,37 @@ func (h *Hub) handleCrossNodeFile(w http.ResponseWriter, r *http.Request, local 
 	probeCtx, cancel := context.WithTimeout(r.Context(), h.listTimeout)
 	defer cancel()
 
-	hitCh := make(chan NodeConfig, len(remoteNodes))
+	type fileProbeHit struct {
+		node        NodeConfig
+		probeMethod string
+		code        int
+		header      http.Header
+		body        []byte
+	}
+	hitCh := make(chan fileProbeHit, len(remoteNodes))
 	var wg sync.WaitGroup
 	for _, n := range remoteNodes {
 		wg.Add(1)
 		go func(node NodeConfig) {
 			defer wg.Done()
 			probeMethod := http.MethodGet
-			if r.URL.Path == "/api/v1/files/raw" {
+			if r.URL.Path == "/api/v1/files/raw" || r.Method == http.MethodHead {
 				probeMethod = http.MethodHead
 			}
 			cleanQuery, qErr := sanitizeNodeQuery(r.URL.RawQuery)
 			if qErr != nil {
 				return
 			}
-			code, _, _, err := h.doNodeRequest(probeCtx, h.listClient, node, probeMethod, r.URL.Path, cleanQuery, nil, "")
+			code, hdr, body, err := h.doNodeRequest(probeCtx, h.listClient, node, probeMethod, r.URL.Path, cleanQuery, nil, "")
 			if err == nil && (code == http.StatusOK || code == http.StatusPartialContent) {
 				select {
-				case hitCh <- node:
+				case hitCh <- fileProbeHit{
+					node:        node,
+					probeMethod: probeMethod,
+					code:        code,
+					header:      hdr,
+					body:        body,
+				}:
 					cancel()
 				default:
 				}
@@ -1010,16 +1036,32 @@ func (h *Hub) handleCrossNodeFile(w http.ResponseWriter, r *http.Request, local 
 		close(hitCh)
 	}()
 
-	if hitNode, ok := <-hitCh; ok {
-		h.forwardHTTPToNode(w, r, hitNode, "", overrideQuery, nil, nil)
+	if hit, ok := <-hitCh; ok {
+		// Reuse the winning GET probe response directly when it fits cleanly within the 32 MiB
+		// read limit and the client did not send Range or conditional validation headers, avoiding
+		// downloading the exact same remote file twice.
+		canReuseProbeBody := hit.probeMethod == http.MethodGet &&
+			r.Method == http.MethodGet &&
+			r.Header.Get("Range") == "" &&
+			r.Header.Get("If-None-Match") == "" &&
+			r.Header.Get("If-Modified-Since") == "" &&
+			len(hit.body) < 32<<20
+		if canReuseProbeBody {
+			copyRemoteResponseHeaders(w.Header(), hit.header, r.URL.Path, true)
+			w.Header().Set("Content-Length", strconv.Itoa(len(hit.body)))
+			w.WriteHeader(hit.code)
+			_, _ = w.Write(hit.body)
+		} else {
+			h.forwardHTTPToNode(w, r, hit.node, "", overrideQuery, nil, nil)
+		}
 		if elapsed := time.Since(startedAt); elapsed >= 2*time.Second {
-			slog.Warn("[Hub][Files] slow probed remote file forward", "path", r.URL.Path, "node", hitNode.ID, "ms", elapsed.Milliseconds())
+			slog.Warn("[Hub][Files] slow probed remote file forward", "path", r.URL.Path, "node", hit.node.ID, "ms", elapsed.Milliseconds())
 		}
 		return
 	}
 
 	slog.Warn("[Hub][Files] cross-node file probe missed", "path", r.URL.Path, "nodes", len(remoteNodes), "ms", time.Since(startedAt).Milliseconds())
-	if !h.opts.Headless {
+	if !h.opts.Headless && local != nil {
 		local.ServeHTTP(w, r)
 		return
 	}
@@ -1300,10 +1342,18 @@ func (h *Hub) handleHubPermissions(w http.ResponseWriter, r *http.Request, local
 			h.forwardHTTPToNode(w, r, remote, "", nil, nil, nil)
 			return
 		}
+		if h.opts.Headless || local == nil {
+			writeJSONError(w, http.StatusServiceUnavailable, "local node unavailable in headless hub mode")
+			return
+		}
 		local.ServeHTTP(w, r)
 		return
 	}
 	if r.Method != http.MethodPost {
+		if h.opts.Headless || local == nil {
+			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
 		local.ServeHTTP(w, r)
 		return
 	}
@@ -1345,7 +1395,7 @@ func (h *Hub) handleHubPermissions(w http.ResponseWriter, r *http.Request, local
 		}(n)
 	}
 
-	if !h.opts.Headless {
+	if !h.opts.Headless && local != nil {
 		rec := httptest.NewRecorder()
 		local.ServeHTTP(rec, cloneLocalRequest(r, bodyBytes))
 		wg.Wait()
@@ -1370,6 +1420,10 @@ func (h *Hub) handleHubPermissions(w http.ResponseWriter, r *http.Request, local
 func (h *Hub) handleHubAIAssistModels(w http.ResponseWriter, r *http.Request, local http.Handler) {
 	if remote, useRemote := h.pickDefaultTarget(); useRemote {
 		h.forwardHTTPToNode(w, r, remote, "", nil, nil, nil)
+		return
+	}
+	if h.opts.Headless || local == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "local node unavailable in headless hub mode")
 		return
 	}
 	local.ServeHTTP(w, r)

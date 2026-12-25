@@ -1000,9 +1000,28 @@ func loadCachedTunnelResultLocked(cachePath string) *CFTunnelResult {
 		return nil
 	}
 	var cached CFTunnelResult
-	if err := json.Unmarshal(data, &cached); err != nil || cached.Token == "" || cached.URL == "" {
+	if err := json.Unmarshal(data, &cached); err != nil {
 		return nil
 	}
+	if len(cached.RelayNodes) > 0 {
+		first := cached.RelayNodes[0]
+		if cached.Token == "" {
+			cached.Token = first.Token
+		}
+		if cached.URL == "" {
+			cached.URL = first.URL
+		}
+		if cached.Subdomain == "" {
+			cached.Subdomain = first.Subdomain
+		}
+		if cached.RelayEndpoint == "" {
+			cached.RelayEndpoint = first.Endpoint
+		}
+	}
+	if cached.Token == "" || cached.URL == "" {
+		return nil
+	}
+	cached.Mode = cached.EffectiveMode()
 	_ = securefile.Restrict(cachePath)
 	cached.Reused = true
 	return &cached
@@ -1250,10 +1269,14 @@ func RegisterOrFetchTunnelWithOptions(ctx context.Context, workerURL, inviteCode
 	}
 	result.Mode = result.EffectiveMode()
 
-	// 2. Cache result locally (unless SkipCache is set for dual-track or pool refresh calls)
+	// 2. Cache normalized result locally (unless SkipCache is set for dual-track or pool refresh calls)
 	if !opts.SkipCache {
+		cacheData := respData
+		if normalized, mErr := json.Marshal(&result); mErr == nil {
+			cacheData = normalized
+		}
 		tunnelCacheMu.Lock()
-		_ = writeTunnelCacheLocked(cachePath, respData)
+		_ = writeTunnelCacheLocked(cachePath, cacheData)
 		tunnelCacheMu.Unlock()
 	}
 	return &result, nil

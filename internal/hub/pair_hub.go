@@ -335,8 +335,16 @@ func (h *Hub) ConfirmPairWithTarget(ctx context.Context, in HubPairConfirmInput)
 		displayName = discName
 	}
 
+	nodeID := SanitizeNodeID(parsed.NodeID)
+	if isReservedBuiltInNodeID(nodeID) || h.isVirtualNode(nodeID) {
+		nodeID = SanitizeNodeID(displayName)
+		if isReservedBuiltInNodeID(nodeID) || h.isVirtualNode(nodeID) {
+			nodeID = "node-" + randomHex(4)
+		}
+	}
+
 	cfg, err := h.store.UpsertNode(NodeConfig{
-		ID:      parsed.NodeID,
+		ID:      nodeID,
 		Name:    displayName,
 		BaseURL: baseURL,
 		Token:   parsed.NodeToken,

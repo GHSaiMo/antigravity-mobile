@@ -305,7 +305,9 @@ func isStreamingHTTPResponse(reqPath string, respHeader http.Header) bool {
 
 func streamCopyWithFlush(w http.ResponseWriter, r io.Reader) {
 	flusher, canFlush := w.(http.Flusher)
-	buf := make([]byte, 32*1024)
+	bufPtr := hubWSCopyBufferPool.Get().(*[]byte)
+	defer hubWSCopyBufferPool.Put(bufPtr)
+	buf := *bufPtr
 	for {
 		n, readErr := r.Read(buf)
 		if n > 0 {

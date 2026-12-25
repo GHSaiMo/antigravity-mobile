@@ -176,12 +176,23 @@ func (h *Hub) handleHubNodes(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		if req.ID != "" && h.isVirtualNode(req.ID) {
+			writeJSONError(w, http.StatusBadRequest, "node id conflicts with built-in virtual node")
+			return
+		}
 		enabled := true
 		if req.Enabled != nil {
 			enabled = *req.Enabled
 		}
+		reqID := SanitizeNodeID(req.ID)
+		if isReservedBuiltInNodeID(reqID) || h.isVirtualNode(reqID) {
+			reqID = SanitizeNodeID(req.Name)
+			if isReservedBuiltInNodeID(reqID) || h.isVirtualNode(reqID) {
+				reqID = "node-" + randomHex(4)
+			}
+		}
 		cfg, err := h.store.UpsertNode(NodeConfig{
-			ID:      req.ID,
+			ID:      reqID,
 			Name:    req.Name,
 			BaseURL: baseURL,
 			Token:   strings.TrimSpace(req.Token),
@@ -219,12 +230,12 @@ func (h *Hub) handleHubNodes(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusBadRequest, "node id is required")
 			return
 		}
-		if h.isVirtualNode(id) {
-			writeJSONError(w, http.StatusBadRequest, "cannot remove built-in virtual node")
-			return
-		}
 		node, ok := h.store.GetNode(id)
-		if !ok {
+		if !ok || (h.isVirtualNode(id) && !strings.EqualFold(node.ID, id)) {
+			if h.isVirtualNode(id) {
+				writeJSONError(w, http.StatusBadRequest, "cannot remove built-in virtual node")
+				return
+			}
 			writeJSONError(w, http.StatusNotFound, "node not found")
 			return
 		}
@@ -369,10 +380,10 @@ func (h *Hub) handleNodeRegister(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = nodeID
 	}
-	if nodeID == "" || strings.EqualFold(nodeID, LocalNodeID) {
+	if isReservedBuiltInNodeID(nodeID) || h.isVirtualNode(nodeID) {
 		nodeID = SanitizeNodeID(name)
 	}
-	if nodeID == "" || strings.EqualFold(nodeID, LocalNodeID) {
+	if isReservedBuiltInNodeID(nodeID) || h.isVirtualNode(nodeID) {
 		nodeID = "node-" + randomHex(4)
 	}
 

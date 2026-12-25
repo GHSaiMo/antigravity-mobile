@@ -327,4 +327,33 @@ func TestCloudflareTunnelStop_WaitsForChildExit(t *testing.T) {
 	}
 }
 
+func TestTunnelCache_NormalizesRelayNodesOnlyPayload(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
+
+	// 1. Legacy on-disk cache with only relay_nodes populated (omitting top-level token/url) must still load.
+	dataDir := config.GetDataDir()
+	if err := os.MkdirAll(dataDir, 0700); err != nil {
+		t.Fatalf("mkdir dataDir: %v", err)
+	}
+	cacheFile := filepath.Join(dataDir, "cf_tunnel.json")
+	rawRelayOnly := `{"mode":"relay_v1","relay_nodes":[{"id":"node-1","endpoint":"wss://relay1.example.com/ws","token":"tok-relay-1","url":"https://sub1.example.com","subdomain":"sub1"}]}`
+	if err := os.WriteFile(cacheFile, []byte(rawRelayOnly), 0600); err != nil {
+		t.Fatalf("write cache file: %v", err)
+	}
+
+	loaded := LoadCachedTunnelResult()
+	if loaded == nil {
+		t.Fatal("LoadCachedTunnelResult returned nil for relay_nodes-only cache payload")
+	}
+	if loaded.Token != "tok-relay-1" || loaded.URL != "https://sub1.example.com" || loaded.Subdomain != "sub1" || loaded.RelayEndpoint != "wss://relay1.example.com/ws" {
+		t.Fatalf("unexpected backfilled cached result: %+v", loaded)
+	}
+	if !loaded.Reused {
+		t.Fatal("expected Reused=true for cached tunnel result")
+	}
+}
+
+
 

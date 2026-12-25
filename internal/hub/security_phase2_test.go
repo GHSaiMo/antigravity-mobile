@@ -446,7 +446,16 @@ func TestCrossNodeCascadeOwnershipFilteringAndExplicitNodeFailClosed(t *testing.
 	hubMgr.indexCascade("cid-node-a", "node-a")
 
 	// Remote node-b tries to hijack cid-local and remove cid-node-a via handleRemoteSummariesDelta.
-	nodeB := NodeConfig{ID: "node-b", Name: "NodeB", BaseURL: "http://192.168.50.22:58900", Enabled: true}
+	nodeB, err := hubMgr.Store().UpsertNode(NodeConfig{
+		ID:      "node-b",
+		Name:    "NodeB",
+		BaseURL: "http://192.168.50.22:58900",
+		Token:   "tok-node-b",
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("UpsertNode node-b: %v", err)
+	}
 	sub, unsub := hubMgr.events.subscribe(true, false)
 	defer unsub()
 

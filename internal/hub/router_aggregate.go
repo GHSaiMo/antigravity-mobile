@@ -92,18 +92,20 @@ func (h *Hub) handleAggregatedStatus(w http.ResponseWriter, r *http.Request, loc
 				if json.Unmarshal(body, &gs) == nil {
 					results[idx] = remoteRes{node: node, status: &gs, ok: true}
 					h.stateMu.Lock()
-					st := h.nodeStates[node.ID]
-					st.ID = node.ID
-					st.Name = node.Name
-					st.BaseURL = node.BaseURL
-					st.Enabled = node.Enabled
-					st.Online = true
-					st.LSHealthy = strings.EqualFold(gs.Status, "connected")
-					st.LastSeen = time.Now()
-					st.Summary = gs.Summary
-					st.CloudConversations = gs.CloudConversations
-					st.CloudBackend = gs.CloudBackend
-					h.nodeStates[node.ID] = st
+					if h.isCurrentEnabledNode(node) {
+						st := h.nodeStates[node.ID]
+						st.ID = node.ID
+						st.Name = node.Name
+						st.BaseURL = node.BaseURL
+						st.Enabled = node.Enabled
+						st.Online = true
+						st.LSHealthy = strings.EqualFold(gs.Status, "connected")
+						st.LastSeen = time.Now()
+						st.Summary = gs.Summary
+						st.CloudConversations = gs.CloudConversations
+						st.CloudBackend = gs.CloudBackend
+						h.nodeStates[node.ID] = st
+					}
 					h.stateMu.Unlock()
 				}
 			}(i, n)
@@ -523,16 +525,18 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 				return
 			}
 			h.stateMu.Lock()
-			st := h.nodeStates[node.ID]
-			st.ID = node.ID
-			st.Name = node.Name
-			st.BaseURL = node.BaseURL
-			st.Enabled = node.Enabled
-			st.Online = true
-			st.LSHealthy = true
-			st.LastSeen = time.Now()
-			st.CascadeCount = len(env.TrajectorySummaries)
-			h.nodeStates[node.ID] = st
+			if h.isCurrentEnabledNode(node) {
+				st := h.nodeStates[node.ID]
+				st.ID = node.ID
+				st.Name = node.Name
+				st.BaseURL = node.BaseURL
+				st.Enabled = node.Enabled
+				st.Online = true
+				st.LSHealthy = true
+				st.LastSeen = time.Now()
+				st.CascadeCount = len(env.TrajectorySummaries)
+				h.nodeStates[node.ID] = st
+			}
 			h.stateMu.Unlock()
 
 			mu.Lock()
@@ -936,8 +940,10 @@ func (h *Hub) handleAggregatedArchivedConversations(w http.ResponseWriter, r *ht
 		go func() {
 			defer wg.Done()
 			summaries, total, _, ok := fetchPaged(func(pageLimit, pageOffset int) (int, []byte, error) {
-				req := r.Clone(r.Context())
-				u := *r.URL
+				req := cloneLocalRequest(r, nil)
+				req.Header.Del("If-None-Match")
+				req.Header.Del("If-Modified-Since")
+				u := *req.URL
 				u.RawQuery = buildFanQuery(pageLimit, pageOffset)
 				req.URL = &u
 				rec := httptest.NewRecorder()

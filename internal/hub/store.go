@@ -207,6 +207,11 @@ func (s *Store) SetActiveFilter(filter string) string {
 	return s.activeFilter
 }
 
+func isReservedBuiltInNodeID(id string) bool {
+	id = strings.TrimSpace(id)
+	return id == "" || strings.EqualFold(id, LocalNodeID) || strings.EqualFold(id, LocalCLINodeID)
+}
+
 // UpsertNode adds or updates a remote node in the cluster store.
 func (s *Store) UpsertNode(cfg NodeConfig) (NodeConfig, error) {
 	cfg.BaseURL = NormalizeBaseURL(cfg.BaseURL)
@@ -222,9 +227,9 @@ func (s *Store) UpsertNode(cfg NodeConfig) (NodeConfig, error) {
 	}
 	cfg.Name = strings.TrimSpace(cfg.Name)
 	cfg.ID = SanitizeNodeID(cfg.ID)
-	if cfg.ID == "" || strings.EqualFold(cfg.ID, LocalNodeID) {
+	if isReservedBuiltInNodeID(cfg.ID) {
 		cfg.ID = SanitizeNodeID(cfg.Name)
-		if cfg.ID == "" || strings.EqualFold(cfg.ID, LocalNodeID) {
+		if isReservedBuiltInNodeID(cfg.ID) {
 			cfg.ID = "node-" + randomHex(4)
 		}
 	}
@@ -439,9 +444,9 @@ func (s *Store) RegisterNode(secret, joinCode, reqNodeToken string, cfg NodeConf
 	}
 	cfg.Name = strings.TrimSpace(cfg.Name)
 	cfg.ID = SanitizeNodeID(cfg.ID)
-	if cfg.ID == "" || strings.EqualFold(cfg.ID, LocalNodeID) {
+	if isReservedBuiltInNodeID(cfg.ID) {
 		cfg.ID = SanitizeNodeID(cfg.Name)
-		if cfg.ID == "" || strings.EqualFold(cfg.ID, LocalNodeID) {
+		if isReservedBuiltInNodeID(cfg.ID) {
 			cfg.ID = "node-" + randomHex(4)
 		}
 	}

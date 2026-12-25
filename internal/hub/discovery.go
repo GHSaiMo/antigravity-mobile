@@ -207,7 +207,7 @@ func (h *Hub) handleDiscoveryPacket(pkt DiscoveryPacket, remote *net.UDPAddr) {
 		return
 	}
 	nodeID := SanitizeNodeID(pkt.NodeID)
-	if nodeID == "" || nodeID == h.hubID || strings.EqualFold(nodeID, LocalNodeID) {
+	if isReservedBuiltInNodeID(nodeID) || nodeID == h.hubID || h.isVirtualNode(nodeID) {
 		return
 	}
 	ip := remote.IP.To4()

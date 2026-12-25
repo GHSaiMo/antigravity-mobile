@@ -663,6 +663,10 @@ func (h *Hub) ensureRemoteEventWatcher(node NodeConfig) {
 		return
 	}
 	h.watchMu.Lock()
+	if !h.isCurrentEnabledNode(node) {
+		h.watchMu.Unlock()
+		return
+	}
 	if h.nodeWatchers == nil {
 		h.nodeWatchers = make(map[string]nodeWatcherEntry)
 	}
@@ -702,7 +706,7 @@ func (h *Hub) runRemoteEventWatcher(ctx context.Context, node NodeConfig) {
 	hasRev := false
 
 	for {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || !h.isCurrentEnabledNode(node) {
 			return
 		}
 		wsURL, err := buildNodeWSURL(node.BaseURL, "/gateway/events", "delta=1")
@@ -754,6 +758,9 @@ func (h *Hub) runRemoteEventWatcher(ctx context.Context, node NodeConfig) {
 			_ = conn.SetReadDeadline(time.Now().Add(30 * time.Second))
 			_, msg, rErr := conn.ReadMessage()
 			if rErr != nil {
+				break
+			}
+			if !h.isCurrentEnabledNode(node) {
 				break
 			}
 			var frame hubEventsFrame
@@ -818,7 +825,7 @@ func (h *Hub) runRemoteEventWatcher(ctx context.Context, node NodeConfig) {
 }
 
 func (h *Hub) handleRemoteSummariesDelta(node NodeConfig, rawDelta *proxy.SummariesDeltaPayload) {
-	if cur, ok := h.lookupNode(node.ID); ok && !cur.Enabled {
+	if !h.isCurrentEnabledNode(node) {
 		return
 	}
 	if rawDelta == nil || (len(rawDelta.Upserted) == 0 && len(rawDelta.Removed) == 0) {

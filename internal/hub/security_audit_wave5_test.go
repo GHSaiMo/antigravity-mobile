@@ -251,15 +251,19 @@ func TestHubRemoteEventWatcher_PreservesLastRevAcrossReconnect(t *testing.T) {
 		return h.events.rev
 	}
 	revBefore := getRev()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go h.runRemoteEventWatcher(ctx, NodeConfig{
+	revNode, err := h.store.UpsertNode(NodeConfig{
 		ID:      "node-rev-1",
 		Name:    "NodeRev",
 		BaseURL: remote.URL,
 		Token:   "tok-rev",
 		Enabled: true,
 	})
+	if err != nil {
+		t.Fatalf("UpsertNode: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go h.runRemoteEventWatcher(ctx, revNode)
 
 	deadline := time.Now().Add(4 * time.Second)
 	for time.Now().Before(deadline) {
