@@ -951,6 +951,7 @@ func ClearTrajectoryCache(cascadeID string) {
 	defaultTrajCache.trajCacheMu.Unlock()
 	// Callers arriving after the invalidation must not join a fetch that may predate it.
 	trajFlights.forget(cascadeID)
+	resetSubagentLazyLoadCooldownsForCascade(cascadeID)
 
 	defaultTrajCache.cascadeTitlesMu.Lock()
 	delete(defaultTrajCache.cascadeTitles, cascadeID)

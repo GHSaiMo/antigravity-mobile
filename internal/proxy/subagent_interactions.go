@@ -24,12 +24,75 @@ const (
 	bubbledInteractionRouteTTL        = 24 * time.Hour
 	bubbledInteractionRouteMaxEntries = 2048
 	maxWaitingSubagentInteractionScan = 4
+	subagentLazyLoadCooldown          = 20 * time.Second
+	subagentLazyLoadMaxEntries        = 512
 )
+
+type subagentLazyLoadKey struct {
+	port    int
+	childID string
+}
 
 var (
 	bubbledInteractionMu     sync.RWMutex
 	bubbledInteractionRoutes = make(map[bubbledInteractionRouteKey]bubbledInteractionRouteEntry)
+
+	subagentLazyLoadMu        sync.Mutex
+	subagentLazyLoadAttemptAt = make(map[subagentLazyLoadKey]time.Time)
 )
+
+func acquireSubagentLazyLoadSlot(port int, childID string, bypassCooldown bool) bool {
+	childID = strings.TrimSpace(childID)
+	if port <= 0 || childID == "" {
+		return false
+	}
+	now := time.Now()
+	key := subagentLazyLoadKey{port: port, childID: childID}
+	subagentLazyLoadMu.Lock()
+	defer subagentLazyLoadMu.Unlock()
+	if !bypassCooldown {
+		if last, ok := subagentLazyLoadAttemptAt[key]; ok && now.Sub(last) < subagentLazyLoadCooldown {
+			return false
+		}
+	}
+	if len(subagentLazyLoadAttemptAt) >= subagentLazyLoadMaxEntries {
+		cutoff := now.Add(-subagentLazyLoadCooldown)
+		for k, ts := range subagentLazyLoadAttemptAt {
+			if ts.Before(cutoff) {
+				delete(subagentLazyLoadAttemptAt, k)
+			}
+		}
+		if len(subagentLazyLoadAttemptAt) >= subagentLazyLoadMaxEntries {
+			subagentLazyLoadAttemptAt = make(map[subagentLazyLoadKey]time.Time)
+		}
+	}
+	subagentLazyLoadAttemptAt[key] = now
+	return true
+}
+
+func clearSubagentLazyLoadCooldown(port int, childID string) {
+	childID = strings.TrimSpace(childID)
+	if port <= 0 || childID == "" {
+		return
+	}
+	subagentLazyLoadMu.Lock()
+	delete(subagentLazyLoadAttemptAt, subagentLazyLoadKey{port: port, childID: childID})
+	subagentLazyLoadMu.Unlock()
+}
+
+func resetSubagentLazyLoadCooldownsForCascade(childID string) {
+	childID = strings.TrimSpace(childID)
+	if childID == "" {
+		return
+	}
+	subagentLazyLoadMu.Lock()
+	for k := range subagentLazyLoadAttemptAt {
+		if k.childID == childID {
+			delete(subagentLazyLoadAttemptAt, k)
+		}
+	}
+	subagentLazyLoadMu.Unlock()
+}
 
 // RegisterBubbledInteractionRoute records that a PendingInteraction surfaced on parentCascadeID
 // with childTrajectoryID actually belongs to childCascadeID so HandleCascadeInteraction can
@@ -115,7 +178,7 @@ func isNonSubagentBranchCascade(cid string, idx *allTrajectoriesParsed) bool {
 		return true
 	}
 	if idx != nil {
-		if l, ok := idx.liveByID[cid]; ok && l.IsSideQuestion {
+		if l, ok := idx.liveByID[cid]; ok && (l.IsSideQuestion || l.IsStandaloneFork) {
 			return true
 		}
 	}
@@ -138,30 +201,39 @@ func promoteDetailsForActiveSubagents(details *TrajectoryDetails) {
 
 // fetchSubagentTrajectoryForInteraction fetches a child subagent trajectory and, if the
 // trajectory is currently unloaded in language_server memory (not_found or empty steps),
-// lazily invokes LoadTrajectoryContext once before retrying.
+// lazily invokes LoadTrajectoryContext once before retrying. Non-not_found upstream errors
+// (such as 5xx/timeouts) do not trigger LoadTrajectory, and failed or still-empty lazy loads
+// enter a per-(port, childID) cooldown so high-frequency pollers cannot amplify RPC storms.
 func (p *Proxy) fetchSubagentTrajectoryForInteraction(
 	ctx context.Context,
 	childID string,
 	port int,
 	token string,
 	maxAge time.Duration,
+	bypassCooldown bool,
 ) (*upstreamTrajectoryResp, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	resp, err := p.fetchUpstreamTrajectoryWithMaxAgeContext(ctx, childID, port, token, maxAge)
-	if (err != nil || (resp != nil && len(resp.Trajectory.Steps) == 0)) &&
+	needsLazyLoad := errors.Is(err, ErrUpstreamCascadeNotFound) ||
+		(err == nil && resp != nil && len(resp.Trajectory.Steps) == 0)
+	if needsLazyLoad &&
 		!errors.Is(err, errUpstreamTrajectoryTooLarge) &&
 		!p.IsCloudCascade(childID) &&
 		!p.IsRemoteControlCascade(childID) &&
 		port > 0 &&
-		ctx.Err() == nil {
+		ctx.Err() == nil &&
+		acquireSubagentLazyLoadSlot(port, childID, bypassCooldown) {
 		if loadErr := p.LoadTrajectoryContext(ctx, childID, port, token); loadErr == nil {
 			defaultTrajCache.trajCacheMu.Lock()
 			delete(defaultTrajCache.trajCache, childID)
 			defaultTrajCache.trajCacheMu.Unlock()
 			trajFlights.forget(childID)
 			if retryResp, retryErr := p.fetchUpstreamTrajectoryWithMaxAgeContext(ctx, childID, port, token, 0); retryErr == nil && retryResp != nil {
+				if len(retryResp.Trajectory.Steps) > 0 {
+					clearSubagentLazyLoadCooldown(port, childID)
+				}
 				return retryResp, nil
 			}
 		}
@@ -201,6 +273,10 @@ func collectWaitingSubagentDescendants(rootID string, idx *allTrajectoriesParsed
 		if lookupDirectSubagentChildren != nil {
 			if dbChildren := lookupDirectSubagentChildren(cur.id); len(dbChildren) > 0 {
 				for _, dc := range dbChildren {
+					dc = strings.TrimSpace(dc)
+					if dc == "" || IsDeletedCascade(dc) || IsCascadeDeletedOrEvicted(dc) || isNonSubagentBranchCascade(dc, idx) {
+						continue
+					}
 					registerSubagentLink(cur.id, dc)
 					children = append(children, dc)
 				}
@@ -260,6 +336,10 @@ func isDescendantCascade(rootID, candidateID string, idx *allTrajectoriesParsed)
 		if lookupDirectSubagentChildren != nil {
 			if dbChildren := lookupDirectSubagentChildren(cur.id); len(dbChildren) > 0 {
 				for _, dc := range dbChildren {
+					dc = strings.TrimSpace(dc)
+					if dc == "" || IsDeletedCascade(dc) || IsCascadeDeletedOrEvicted(dc) || isNonSubagentBranchCascade(dc, idx) {
+						continue
+					}
 					registerSubagentLink(cur.id, dc)
 					children = append(children, dc)
 				}
@@ -384,7 +464,7 @@ func (p *Proxy) attachWaitingSubagentPendingInteraction(
 	for i := 0; i < limit; i++ {
 		childID := candidates[i]
 		fetchCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		childRaw, err := p.fetchSubagentTrajectoryForInteraction(fetchCtx, childID, port, token, 500*time.Millisecond)
+		childRaw, err := p.fetchSubagentTrajectoryForInteraction(fetchCtx, childID, port, token, 500*time.Millisecond, false)
 		cancel()
 		if err != nil || childRaw == nil {
 			continue
@@ -486,7 +566,7 @@ func (p *Proxy) resolveInteractionTargetCascade(ctx context.Context, req Interac
 							return cid
 						}
 						fetchCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-						cRaw, cErr := p.fetchSubagentTrajectoryForInteraction(fetchCtx, cid, port, token, 2*time.Second)
+						cRaw, cErr := p.fetchSubagentTrajectoryForInteraction(fetchCtx, cid, port, token, 2*time.Second, true)
 						cancel()
 						if cErr == nil && cRaw != nil {
 							if strings.TrimSpace(cRaw.Trajectory.TrajectoryID) == trajID {

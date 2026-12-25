@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -311,6 +312,12 @@ func TestSubagentInteractions_ExcludesSideQuestionsAndPromotedStandaloneForks(t 
 		sideID     = "cid-btw-side-waiting"
 		promotedID = "cid-promoted-fork-waiting"
 	)
+	ClearSubagentTokenCaches()
+	invalidateRawSummaryParsedCache(parentID, sideID, promotedID)
+	t.Cleanup(func() {
+		ClearSubagentTokenCaches()
+		invalidateRawSummaryParsedCache(parentID, sideID, promotedID)
+	})
 	for _, cid := range []string{parentID, sideID, promotedID} {
 		ClearTrajectoryCache(cid)
 		id := cid
@@ -499,5 +506,357 @@ func TestSubagentInteractions_ColdStartRoutesDBLinkedDescendantWithSourceCascade
 	defer mu.Unlock()
 	if len(submitted) != 1 || submitted[0]["cascadeId"] != childID {
 		t.Fatalf("expected DB-linked sourceCascadeId routed to child %q on cold start, got %+v", childID, submitted)
+	}
+}
+
+func TestSubagentInteractions_LazyLoadSkipsNonNotFoundErrorsAndCoolsDownEmptyChildren(t *testing.T) {
+	testutil.TempHome(t)
+
+	const (
+		parentID     = "cid-parent-lazy-guard"
+		errChildID   = "cid-child-500-error"
+		emptyChildID = "cid-child-still-empty"
+	)
+	for _, cid := range []string{parentID, errChildID, emptyChildID} {
+		ClearTrajectoryCache(cid)
+		id := cid
+		t.Cleanup(func() { ClearTrajectoryCache(id) })
+	}
+
+	recentMod := time.Now().UTC().Add(-20 * time.Second).Format(time.RFC3339)
+	var errChildLoadCalls atomic.Int32
+	var emptyChildLoadCalls atomic.Int32
+
+	p, _ := newMockTLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			_, _ = w.Write([]byte(`{
+				"trajectorySummaries": {
+					"` + parentID + `": {
+						"summary": "Parent Guard",
+						"status": "CASCADE_RUN_STATUS_IDLE",
+						"stepCount": 2,
+						"lastModifiedTime": "` + recentMod + `"
+					},
+					"` + errChildID + `": {
+						"summary": "Transient 500 Child",
+						"status": "CASCADE_RUN_STATUS_WAITING_FOR_USER",
+						"stepCount": 2,
+						"parentConversationId": "` + parentID + `",
+						"waitingSteps": [{"stepIndex": 1}],
+						"lastModifiedTime": "` + recentMod + `"
+					},
+					"` + emptyChildID + `": {
+						"summary": "Empty Steps Child",
+						"status": "CASCADE_RUN_STATUS_WAITING_FOR_USER",
+						"stepCount": 1,
+						"parentConversationId": "` + parentID + `",
+						"waitingSteps": [{"stepIndex": 0}],
+						"lastModifiedTime": "` + recentMod + `"
+					}
+				}
+			}`))
+		case strings.HasSuffix(r.URL.Path, "/LoadTrajectory"):
+			var req struct {
+				CascadeID string `json:"cascadeId"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			switch req.CascadeID {
+			case errChildID:
+				errChildLoadCalls.Add(1)
+			case emptyChildID:
+				emptyChildLoadCalls.Add(1)
+			}
+			_, _ = w.Write([]byte(`{}`))
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			var req struct {
+				CascadeID string `json:"cascadeId"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			switch req.CascadeID {
+			case parentID:
+				_, _ = w.Write([]byte(`{
+					"status": "CASCADE_RUN_STATUS_IDLE",
+					"numTotalSteps": 2,
+					"trajectory": {
+						"trajectoryId": "traj-parent-lazy-guard",
+						"cascadeId": "` + parentID + `",
+						"steps": [
+							{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE", "userInput": {"userResponse": "Run"}}
+						]
+					}
+				}`))
+			case errChildID:
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"code":"internal","message":"transient backend overload"}`))
+			case emptyChildID:
+				_, _ = w.Write([]byte(`{
+					"status": "CASCADE_RUN_STATUS_WAITING_FOR_USER",
+					"numTotalSteps": 0,
+					"trajectory": {
+						"trajectoryId": "traj-child-still-empty",
+						"cascadeId": "` + emptyChildID + `",
+						"steps": []
+					}
+				}`))
+			default:
+				http.NotFound(w, r)
+			}
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+
+	for i := 0; i < 3; i++ {
+		rec := httptest.NewRecorder()
+		p.handleCascadeMessages(rec, httptest.NewRequest(http.MethodGet, "/gateway/cascade/messages?cascadeId="+parentID, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("poll #%d handleCascadeMessages status=%d body=%s", i, rec.Code, rec.Body.String())
+		}
+	}
+
+	if got := errChildLoadCalls.Load(); got != 0 {
+		t.Fatalf("non-not_found 500 error must NOT trigger LoadTrajectory, got %d calls", got)
+	}
+	if got := emptyChildLoadCalls.Load(); got != 1 {
+		t.Fatalf("still-empty child must enter lazy-load cooldown after 1 attempt across repeated polls, got %d calls", got)
+	}
+}
+
+func TestSubagentInteractions_ExcludesDesktopForkParentConversationIDInSummaryAndTraversal(t *testing.T) {
+	testutil.TempHome(t)
+	forkLineageMu.Lock()
+	forkLineageCache = nil
+	forkLineagePath = ""
+	forkLineageMu.Unlock()
+	defaultSummaryEnrichment.ResetForTest("")
+	ClearSubagentTokenCaches()
+
+	const (
+		parentID      = "cid-parent-desktop-fork"
+		desktopForkID = "cid-desktop-fork-untracked"
+	)
+	invalidateRawSummaryParsedCache(parentID, desktopForkID)
+	t.Cleanup(func() {
+		forkLineageMu.Lock()
+		forkLineageCache = nil
+		forkLineagePath = ""
+		forkLineageMu.Unlock()
+		defaultSummaryEnrichment.ResetForTest("")
+		ClearSubagentTokenCaches()
+		invalidateRawSummaryParsedCache(parentID, desktopForkID)
+		ClearTrajectoryCache(parentID)
+		ClearTrajectoryCache(desktopForkID)
+	})
+	ClearTrajectoryCache(parentID)
+	ClearTrajectoryCache(desktopForkID)
+
+	recentMod := time.Now().UTC().Add(-1 * time.Minute).Format(time.RFC3339)
+
+	// Note: desktopForkID is intentionally NOT recorded in fork_lineage.json or summary_enrichment.json;
+	// upstream emits both forkParentConversationId and trajectoryMetadata.parentConversationId.
+	p := newContractMockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			_, _ = w.Write([]byte(`{
+				"trajectorySummaries": {
+					"` + parentID + `": {
+						"summary": "Origin Parent",
+						"status": "CASCADE_RUN_STATUS_IDLE",
+						"stepCount": 4,
+						"lastModifiedTime": "` + recentMod + `"
+					},
+					"` + desktopForkID + `": {
+						"summary": "Desktop Native Fork",
+						"status": "CASCADE_RUN_STATUS_WAITING_FOR_USER",
+						"stepCount": 3,
+						"trajectoryType": "CORTEX_TRAJECTORY_TYPE_CASCADE",
+						"forkParentConversationId": "` + parentID + `",
+						"trajectoryMetadata": {"parentConversationId": "` + parentID + `"},
+						"waitingSteps": [{"stepIndex": 2}],
+						"lastModifiedTime": "` + recentMod + `"
+					}
+				}
+			}`))
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			var req struct {
+				CascadeID string `json:"cascadeId"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			switch req.CascadeID {
+			case parentID:
+				_, _ = w.Write([]byte(`{
+					"status": "CASCADE_RUN_STATUS_IDLE",
+					"numTotalSteps": 2,
+					"trajectory": {
+						"trajectoryId": "traj-parent-desktop-fork",
+						"cascadeId": "` + parentID + `",
+						"steps": [
+							{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE", "userInput": {"userResponse": "Hi"}},
+							{"type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE", "status": "CORTEX_STEP_STATUS_DONE", "plannerResponse": {"response": "Done"}}
+						]
+					}
+				}`))
+			case desktopForkID:
+				_, _ = w.Write([]byte(`{
+					"status": "CASCADE_RUN_STATUS_WAITING_FOR_USER",
+					"numTotalSteps": 2,
+					"trajectory": {
+						"trajectoryId": "traj-desktop-fork",
+						"cascadeId": "` + desktopForkID + `",
+						"steps": [
+							{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE"},
+							{
+								"type": "CORTEX_STEP_TYPE_RUN_COMMAND",
+								"status": "CORTEX_STEP_STATUS_WAITING",
+								"requestedInteraction": {"runCommand": {"commandLine": "echo fork-only"}}
+							}
+						]
+					}
+				}`))
+			default:
+				http.NotFound(w, r)
+			}
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+
+	// 1. Parent conversation must not bubble PendingInteraction or treat desktopForkID as a direct subagent.
+	recMsg := httptest.NewRecorder()
+	p.handleCascadeMessages(recMsg, httptest.NewRequest(http.MethodGet, "/gateway/cascade/messages?cascadeId="+parentID, nil))
+	if recMsg.Code != http.StatusOK {
+		t.Fatalf("handleCascadeMessages status=%d body=%s", recMsg.Code, recMsg.Body.String())
+	}
+	var msgResp CascadeMessagesResponse
+	if err := json.Unmarshal(recMsg.Body.Bytes(), &msgResp); err != nil {
+		t.Fatalf("decode messages: %v", err)
+	}
+	if msgResp.PendingInteraction != nil {
+		t.Fatalf("desktop native fork must NOT bubble PendingInteraction onto origin parent, got %+v", msgResp.PendingInteraction)
+	}
+	if msgResp.Status != "CASCADE_RUN_STATUS_IDLE" {
+		t.Fatalf("desktop native fork must NOT promote origin parent to RUNNING, got %q", msgResp.Status)
+	}
+	for _, sa := range msgResp.Subagents {
+		if sa.ConversationID == desktopForkID {
+			t.Fatalf("desktop native fork %q must NOT appear in parent Subagents list", desktopForkID)
+		}
+	}
+
+	// 2. computeGatewaySummary must keep parent idle (only the fork itself is pending/action, not parent).
+	gwSum := p.computeGatewaySummary(context.Background(), true)
+	if gwSum == nil {
+		t.Fatalf("expected non-nil GatewaySummary")
+	}
+	if gwSum.ActionCount != 1 {
+		t.Fatalf("expected ActionCount=1 (only the standalone fork itself, not propagated to parent), got %+v", gwSum)
+	}
+	if gwSum.RunningCount != 0 {
+		t.Fatalf("expected RunningCount=0 (parent not promoted by standalone fork), got %+v", gwSum)
+	}
+
+	// 3. GetAllCascadeTrajectories must keep desktopForkID visible and keep parent clean.
+	listReq := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader(`{}`))
+	listReq.Header.Set("X-Client-Type", "ios")
+	recList := httptest.NewRecorder()
+	p.ServeHTTP(recList, listReq)
+	if recList.Code != http.StatusOK {
+		t.Fatalf("GetAllCascadeTrajectories status=%d body=%s", recList.Code, recList.Body.String())
+	}
+	var listResp struct {
+		TrajectorySummaries map[string]map[string]interface{} `json:"trajectorySummaries"`
+	}
+	if err := json.Unmarshal(recList.Body.Bytes(), &listResp); err != nil {
+		t.Fatalf("decode list: %v", err)
+	}
+	if listResp.TrajectorySummaries[desktopForkID] == nil {
+		t.Fatalf("expected desktop native fork %q to remain visible in GetAllCascadeTrajectories", desktopForkID)
+	}
+	if parentSum := listResp.TrajectorySummaries[parentID]; parentSum != nil {
+		if parentSum["hasWaitingSubagents"] == true || parentSum["needsInput"] == true || parentSum["hasRunningSubagents"] == true {
+			t.Fatalf("origin parent must not inherit waiting/running flags from desktop native fork: %+v", parentSum)
+		}
+	}
+}
+
+func TestSubagentInteractions_DBLookupDoesNotPolluteSubagentLinksWithNonSubagents(t *testing.T) {
+	testutil.TempHome(t)
+	ClearSubagentTokenCaches()
+	t.Cleanup(ClearSubagentTokenCaches)
+
+	const (
+		parentID      = "cid-parent-db-clean"
+		sideID        = "cid-side-from-db"
+		desktopForkID = "cid-fork-from-db"
+		realSubID     = "cid-real-sub-from-db"
+	)
+
+	origLookup := lookupDirectSubagentChildren
+	t.Cleanup(func() {
+		lookupDirectSubagentChildren = origLookup
+	})
+	lookupDirectSubagentChildren = func(pid string) []string {
+		if pid == parentID {
+			return []string{sideID, desktopForkID, realSubID}
+		}
+		return nil
+	}
+
+	recent := time.Now().Add(-30 * time.Second)
+	idx := &allTrajectoriesParsed{
+		liveByID: map[string]subagentLive{
+			sideID: {
+				Status:         "CASCADE_RUN_STATUS_WAITING_FOR_USER",
+				WaitingSteps:   1,
+				LastModified:   recent,
+				IsSideQuestion: true,
+			},
+			desktopForkID: {
+				Status:           "CASCADE_RUN_STATUS_WAITING_FOR_USER",
+				WaitingSteps:     1,
+				LastModified:     recent,
+				IsStandaloneFork: true,
+			},
+			realSubID: {
+				Status:       "CASCADE_RUN_STATUS_WAITING_FOR_USER",
+				WaitingSteps: 1,
+				LastModified: recent,
+			},
+		},
+	}
+
+	waiting := collectWaitingSubagentDescendants(parentID, idx)
+	if len(waiting) != 1 || waiting[0] != realSubID {
+		t.Fatalf("expected only real subagent %q in waiting descendants, got %v", realSubID, waiting)
+	}
+	if isDescendantCascade(parentID, sideID, idx) || isDescendantCascade(parentID, desktopForkID, idx) {
+		t.Fatalf("side question / desktop fork must not match isDescendantCascade")
+	}
+	if !isDescendantCascade(parentID, realSubID, idx) {
+		t.Fatalf("real DB-linked subagent must match isDescendantCascade")
+	}
+	runningCnt, _ := inspectSubagentDescendants(parentID, idx)
+	if runningCnt != 1 {
+		t.Fatalf("expected runningCnt=1 (real subagent only), got %d", runningCnt)
+	}
+
+	links := snapshotSubagentLinks()[parentID]
+	for _, cid := range links {
+		if cid == sideID || cid == desktopForkID {
+			t.Fatalf("non-subagent %q leaked into global subagentLinksByParent: %v", cid, links)
+		}
+	}
+	foundReal := false
+	for _, cid := range links {
+		if cid == realSubID {
+			foundReal = true
+			break
+		}
+	}
+	if !foundReal {
+		t.Fatalf("expected real DB-linked subagent %q registered in subagentLinksByParent, got %v", realSubID, links)
 	}
 }

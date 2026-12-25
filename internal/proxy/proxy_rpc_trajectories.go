@@ -420,7 +420,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			rawModTimes[id] = cs.modTime
 		}
 		hMeta := hierarchyByID[id]
-		isNonSubBranch := cs.isSideQuestion || isKnownStandaloneCascade(id)
+		isNonSubBranch := cs.isSideQuestion || isKnownStandaloneCascade(id) || isStandaloneForkSummaryMap(cs.data)
 		isSub := !isNonSubBranch && (cs.isSubagent || hMeta.parentID != "" || hMeta.depth > 0 || hMeta.hasSubagentOrScript)
 		if isSub {
 			subagentIDs[id] = true
@@ -474,7 +474,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 	}
 	for pid, children := range snapshotSubagentLinks() {
 		for _, cid := range children {
-			if cs := parsedEntries[cid]; cs != nil && cs.isSideQuestion {
+			if cs := parsedEntries[cid]; cs != nil && (cs.isSideQuestion || isStandaloneForkSummaryMap(cs.data)) {
 				continue
 			}
 			if isKnownStandaloneCascade(cid) || defaultBtwTracker.isSideQuestion(cid) {
