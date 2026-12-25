@@ -868,8 +868,9 @@ func (p *Proxy) Shutdown() {
 	p.cancelAllCloneJobs()
 	p.cancelAllRemoteJobs()
 	p.titleTranslator.stopTimers()
-	p.liveTextTranslator.stopTimers()
 	p.stepDetailTranslator.stopTimers()
+	p.liveTextTranslator.stopTimers()
+	p.translationLogs.close()
 	_ = defaultProjectActivity.Flush()
 	_ = defaultSummaryEnrichment.Flush()
 

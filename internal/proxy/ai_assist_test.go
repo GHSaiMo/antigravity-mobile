@@ -129,6 +129,7 @@ func TestTitleTranslator_FutureOnlyOverwriteAndSkipExisting(t *testing.T) {
 	t.Cleanup(func() { titleTranslateDebounce = oldDebounce })
 
 	p := NewProxy(inspector.NewInspector(time.Second))
+	t.Cleanup(p.Shutdown)
 
 	// Seed an existing cached conversation ID (without createdTime) before enabling title translation.
 	p.allTrajectories.mu.Lock()
@@ -407,10 +408,11 @@ func TestTitleTranslator_LongTitleAbove36RunesEndToEnd(t *testing.T) {
 		}
 		http.NotFound(w, r)
 	}))
-	defer mockUpstream.Close()
+	t.Cleanup(mockUpstream.Close)
 
 	port := mockUpstream.Listener.Addr().(*net.TCPAddr).Port
 	p := NewProxy(inspector.NewInspector(5 * time.Second))
+	t.Cleanup(p.Shutdown)
 	p.mediumClient = mockUpstream.Client()
 	p.updateUpstream(inspector.InstanceInfo{
 		PID:       1234,
@@ -526,6 +528,75 @@ func TestTitleTranslator_LongTitleAbove36RunesEndToEnd(t *testing.T) {
 	}
 	if len(prompts) == 0 || !strings.Contains(prompts[0], titleBoth) || !strings.Contains(prompts[0], titleSummary) {
 		t.Fatalf("expected model prompt to receive full untruncated titles, got %v", prompts)
+	}
+}
+
+func TestTitleTranslator_ShutdownDrainsInFlightBatchBeforeTempDirCleanup(t *testing.T) {
+	dataDir := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", dataDir)
+	testutil.TempHome(t)
+
+	oldDebounce := titleTranslateDebounce
+	titleTranslateDebounce = 10 * time.Millisecond
+	t.Cleanup(func() { titleTranslateDebounce = oldDebounce })
+
+	p := NewProxy(inspector.NewInspector(time.Second))
+	t.Cleanup(p.Shutdown)
+
+	enableReq := httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/prefs",
+		strings.NewReader(`{"engineMode":"builtin","titleTranslateEnabled":true,"titleTranslateLang":"zh-Hans","titleTranslateLangName":"Simplified Chinese"}`))
+	enableRec := httptest.NewRecorder()
+	p.HandleAIAssistPrefs(enableRec, enableReq)
+	if enableRec.Code != http.StatusOK {
+		t.Fatalf("enable prefs status = %d: %s", enableRec.Code, enableRec.Body.String())
+	}
+
+	hookEntered := make(chan struct{}, 1)
+	var afterShutdown atomic.Bool
+	var exitedBeforeShutdown atomic.Bool
+	p.titleWriteHook = func(ctx context.Context, cascadeID, title string) error {
+		return nil
+	}
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		select {
+		case hookEntered <- struct{}{}:
+		default:
+		}
+		<-ctx.Done()
+		if !afterShutdown.Load() {
+			exitedBeforeShutdown.Store(true)
+		}
+		return "", ctx.Err()
+	}
+
+	futureStr := time.Now().Add(5 * time.Second).UTC().Format(time.RFC3339Nano)
+	p.MaybeAutoTranslateSummaries(map[string]map[string]interface{}{
+		"conv-shutdown-drain": {
+			"summary":          "Verify Shutdown Drains Background Translator",
+			"createdTime":      futureStr,
+			"lastModifiedTime": futureStr,
+		},
+	})
+
+	select {
+	case <-hookEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for background auto title batch to start")
+	}
+
+	// Shutdown must cancel the in-flight batch context and block until the background
+	// goroutine completely exits before returning (and before TempDir RemoveAll runs).
+	p.Shutdown()
+	afterShutdown.Store(true)
+
+	if !exitedBeforeShutdown.Load() {
+		t.Fatal("expected Shutdown() to wait for in-flight drainAutoTitleQueue goroutine to exit")
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, "translation_logs.jsonl")); err == nil {
+		t.Fatal("expected canceled shutdown batch not to create translation_logs.jsonl")
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, "live_text_translations.json")); err == nil {
+		t.Fatal("expected shutdown not to create live_text_translations.json")
 	}
 }
 
@@ -811,6 +882,7 @@ func TestLiveTextTranslator_SeparateTogglesCopyOnWriteAndLiveActivity(t *testing
 	testutil.TempHome(t)
 
 	p := NewProxy(inspector.NewInspector(time.Second))
+	t.Cleanup(p.Shutdown)
 	lang := "zh-Hans"
 	langName := "Simplified Chinese"
 	stepOn := true
@@ -976,6 +1048,7 @@ func TestTitleTranslator_OutputValidationFallbackAndNoTruncation(t *testing.T) {
 
 	// 3. When primary model echoes English, translator automatically retries on fallback model and succeeds.
 	p := NewProxy(inspector.NewInspector(time.Second))
+	t.Cleanup(p.Shutdown)
 	builtinMode := AIAssistEngineBuiltin
 	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{EngineMode: &builtinMode})
 	var mu sync.Mutex
@@ -1045,6 +1118,7 @@ func TestTitleTranslator_OutputValidationFallbackAndNoTruncation(t *testing.T) {
 
 	// 4. If ALL models echo untranslated English, must NOT overwrite titles.
 	p2 := NewProxy(inspector.NewInspector(time.Second))
+	t.Cleanup(p2.Shutdown)
 	_, _ = p2.aiAssistPrefs.Update(AIAssistPrefsPatch{EngineMode: &builtinMode})
 	wroteAny := false
 	p2.titleWriteHook = func(ctx context.Context, cascadeID, title string) error {
@@ -1068,6 +1142,7 @@ func TestLiveTextTranslator_RejectsEchoAndRetriesFallbackModel(t *testing.T) {
 	testutil.TempHome(t)
 
 	p := NewProxy(inspector.NewInspector(time.Second))
+	t.Cleanup(p.Shutdown)
 	lang := "zh-Hans"
 	langName := "Simplified Chinese"
 	stepOn := true
@@ -1430,6 +1505,7 @@ func TestAIAssistOnDemandStepDetailTranslate_CacheAndGate(t *testing.T) {
 	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
 
 	p := &Proxy{}
+	t.Cleanup(p.Shutdown)
 	calls := 0
 	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
 		calls++
@@ -1550,6 +1626,7 @@ func TestAIAssistStepDetailTranslate_CancelSafetyValidationAndMultiLocale(t *tes
 
 	// 3. Client context.Canceled must NEVER poison failBackoff
 	p := &Proxy{}
+	t.Cleanup(p.Shutdown)
 	on := true
 	zhLang := "zh-Hans"
 	builtin := AIAssistEngineBuiltin
@@ -2234,6 +2311,7 @@ func TestStepDetailTranslate_T2006DecouplingT2008PlaceholdersAndT2013CacheShellF
 
 	// 3. T2-006: Enabling ONLY titleTranslateEnabled MUST issue 0 LLM calls for prose/artifact/title/subagent/task
 	p := &Proxy{}
+	t.Cleanup(p.Shutdown)
 	calls := 0
 	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
 		calls++
@@ -2282,6 +2360,7 @@ func TestStepDetailTranslate_T2006DecouplingT2008PlaceholdersAndT2013CacheShellF
 func TestStepDetailTranslateStrictScopeGates(t *testing.T) {
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
 	p := &Proxy{}
+	t.Cleanup(p.Shutdown)
 	calls := 0
 	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
 		calls++
@@ -2718,10 +2797,11 @@ func TestLiveSummaryTitleTranslations_LocaleIsolationAndCachePartition(t *testin
 		}
 		http.NotFound(w, r)
 	}))
-	defer upstream.Close()
+	t.Cleanup(upstream.Close)
 
 	port := upstream.Listener.Addr().(*net.TCPAddr).Port
 	p := NewProxy(inspector.NewInspector(time.Second))
+	t.Cleanup(p.Shutdown)
 	p.mediumClient = upstream.Client()
 	p.updateUpstream(inspector.InstanceInfo{
 		PID:       1234,
@@ -3129,6 +3209,7 @@ func TestLiveSummaryTitleTranslations_RespectsBaselineAndAvoidsDoubleTranslate(t
 	testutil.TempHome(t)
 
 	p := NewProxy(inspector.NewInspector(time.Second))
+	t.Cleanup(p.Shutdown)
 	on := true
 	zh := "zh-Hans"
 	builtin := AIAssistEngineBuiltin
@@ -3248,6 +3329,7 @@ func TestStepDetail_CrossCacheReuseProperNounBackoffAndPackedChunks(t *testing.T
 	testutil.TempHome(t)
 
 	p := NewProxy(inspector.NewInspector(time.Second))
+	t.Cleanup(p.Shutdown)
 	on := true
 	zh := "zh-Hans"
 	builtin := AIAssistEngineBuiltin
@@ -3338,9 +3420,10 @@ func TestTitleTranslator_NoCustomAPISingleItemRetryExplosion(t *testing.T) {
 		// Valid JSON batch where item 0 succeeds and item 1 echoes unchanged proper noun "TestFlight"
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"[{\"i\":0,\"t\":\"修复翻译缓存\"},{\"i\":1,\"t\":\"TestFlight\"}]"}}]}`))
 	}))
-	defer mockAPI.Close()
+	t.Cleanup(mockAPI.Close)
 
 	p := NewProxy(inspector.NewInspector(time.Second))
+	t.Cleanup(p.Shutdown)
 	on := true
 	zh := "zh-Hans"
 	openai := AIAssistEngineOpenAI
@@ -3374,6 +3457,7 @@ func TestLiveTextTranslator_DebouncedFocusCoalescesRapidTransitions(t *testing.T
 	t.Cleanup(func() { liveTextFocusDebounce = prevDebounce })
 
 	p := NewProxy(inspector.NewInspector(time.Second))
+	t.Cleanup(p.Shutdown)
 	on := true
 	zh := "zh-Hans"
 	builtin := AIAssistEngineBuiltin
@@ -3430,6 +3514,7 @@ func TestAIAssistTranslate_VoiceSummaryGateAndPerClientLocale(t *testing.T) {
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
 	testutil.TempHome(t)
 	p := NewProxy(inspector.NewInspector(time.Second))
+	t.Cleanup(p.Shutdown)
 
 	var calls atomic.Int32
 	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
@@ -4060,8 +4145,15 @@ func TestTitleTranslator_DesktopWatcherAutoPersistedPbtxtDoesNotBlockAutoTransla
 	// Start real Desktop annotations watcher polling much faster than titleTranslateDebounce
 	// so scanPass() is guaranteed to observe every .pbtxt write BEFORE debounce fires.
 	watchCtx, watchCancel := context.WithCancel(context.Background())
-	defer watchCancel()
-	go p.startDesktopFocusWatcherWithInterval(watchCtx, 15*time.Millisecond)
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		p.startDesktopFocusWatcherWithInterval(watchCtx, 15*time.Millisecond)
+	}()
+	defer func() {
+		watchCancel()
+		<-watchDone
+	}()
 	time.Sleep(45 * time.Millisecond)
 
 	futureStr := time.Now().Add(5 * time.Second).UTC().Format(time.RFC3339Nano)
@@ -4236,8 +4328,15 @@ func TestTitleTranslator_DiskAheadOfJetboxRaceSelfHealsAndProtectsManualRenames(
 	}
 
 	watchCtx, watchCancel := context.WithCancel(context.Background())
-	defer watchCancel()
-	go p.startDesktopFocusWatcherWithInterval(watchCtx, 15*time.Millisecond)
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		p.startDesktopFocusWatcherWithInterval(watchCtx, 15*time.Millisecond)
+	}()
+	defer func() {
+		watchCancel()
+		<-watchDone
+	}()
 	time.Sleep(45 * time.Millisecond)
 
 	futureStr := time.Now().Add(5 * time.Second).UTC().Format(time.RFC3339Nano)
@@ -4576,12 +4675,13 @@ func TestTranslationLeakedPromptAndDirectMT(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"正在检查网关缓存驱逐行为。"}}]}`))
 	}))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
 	testutil.TempHome(t)
 
 	p := &Proxy{}
+	t.Cleanup(p.Shutdown)
 	on := true
 	mode := AIAssistEngineOpenAI
 	baseURL := srv.URL + "/v1"

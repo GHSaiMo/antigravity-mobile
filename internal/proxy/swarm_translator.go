@@ -571,6 +571,10 @@ func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string,
 	now := time.Now()
 	lt := &p.liveTextTranslator
 	lt.mu.Lock()
+	if lt.closed {
+		lt.mu.Unlock()
+		return nil
+	}
 	lt.ensureLoadedLocked()
 
 	var toTranslate []string
@@ -594,11 +598,14 @@ func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string,
 		toTranslate = append(toTranslate, orig)
 		toKeys = append(toKeys, key)
 	}
-	lt.mu.Unlock()
-
 	if len(toTranslate) == 0 {
+		lt.mu.Unlock()
 		return waitChs
 	}
+	baseCtx := lt.baseContextLocked()
+	lt.wg.Add(1)
+	lt.mu.Unlock()
+
 	waitChs = append(waitChs, batchDone)
 
 	snap := p.translationSnapshot()
@@ -612,6 +619,7 @@ func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string,
 			}
 			lt.mu.Unlock()
 			close(batchDone)
+			lt.wg.Done()
 		}()
 
 		startedAt := time.Now()
@@ -650,7 +658,7 @@ func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string,
 		useMachine := snap.UsesMachineRoute(targetLang)
 
 		for start := 0; start < len(toTranslate); start += swarmTranslateChunkSize {
-			if !snap.current(p) {
+			if baseCtx.Err() != nil || !snap.current(p) {
 				return
 			}
 			end := start + swarmTranslateChunkSize
@@ -662,7 +670,7 @@ func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string,
 			for j := range chunkItems {
 				chunkIdx[j] = start + j
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), swarmTranslateBatchTimeout)
+			ctx, cancel := context.WithTimeout(baseCtx, swarmTranslateBatchTimeout)
 			if useMachine {
 				rows, err := p.translateMachine(ctx, snap.machineRouteSnapshot(targetLang), targetLang, chunkItems)
 				cancel()
@@ -703,8 +711,8 @@ func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string,
 				missingIdx = append(missingIdx, i)
 			}
 		}
-		if !useMachine && snap.current(p) && !rateLimited && len(missingIdx) > 0 && len(missingIdx) <= swarmTranslateChunkSize {
-			fbCtx, fbCancel := context.WithTimeout(context.Background(), swarmTranslateBatchTimeout)
+		if !useMachine && baseCtx.Err() == nil && snap.current(p) && !rateLimited && len(missingIdx) > 0 && len(missingIdx) <= swarmTranslateChunkSize {
+			fbCtx, fbCancel := context.WithTimeout(baseCtx, swarmTranslateBatchTimeout)
 			if fbModel := p.ResolveTranslationFallbackModel(fbCtx, usedModel.Enum); fbModel != nil {
 				subItems := make([]string, len(missingIdx))
 				for j, idx := range missingIdx {
@@ -728,11 +736,14 @@ func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string,
 			fbCancel()
 		}
 
+		if baseCtx.Err() != nil {
+			return
+		}
 		updated := false
 		translatedCount := 0
 		var samples []TranslationLogSample
 		lt.mu.Lock()
-		if !snap.current(p) {
+		if lt.closed || !snap.current(p) {
 			lt.mu.Unlock()
 			return
 		}

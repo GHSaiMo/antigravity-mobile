@@ -45,6 +45,7 @@ func machineProxy(t *testing.T, transport machineTransport) *Proxy {
 			t.Error("consumed LLM quota")
 		}
 	})
+	t.Cleanup(p.Shutdown)
 	return p
 }
 
@@ -2056,6 +2057,7 @@ func TestMachineTransportErrorDiagnosticPreservedAndRedacted(t *testing.T) {
 
 	// 1. Bing Translate connection test surfaces the real transport error instead of opaque "translation request failed".
 	p := &Proxy{}
+	t.Cleanup(p.Shutdown)
 	p.aiAssistHTTPClient().Transport = failingMachineTransport(func(*http.Request) (*http.Response, error) {
 		return nil, fmt.Errorf("dial tcp: lookup edge.microsoft.com: no such host")
 	})

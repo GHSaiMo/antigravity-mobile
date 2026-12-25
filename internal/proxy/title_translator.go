@@ -58,6 +58,17 @@ type titleTranslatorState struct {
 	inFlightAuto       map[string]bool
 	debounceTmr        *time.Timer
 	autoRunning        bool
+	closed             bool
+	ctx                context.Context
+	cancel             context.CancelFunc
+	wg                 sync.WaitGroup
+}
+
+func (ts *titleTranslatorState) baseContextLocked() context.Context {
+	if ts.ctx == nil {
+		ts.ctx, ts.cancel = context.WithCancel(context.Background())
+	}
+	return ts.ctx
 }
 
 func (ts *titleTranslatorState) ensureInitLocked() {
@@ -83,11 +94,19 @@ func (ts *titleTranslatorState) ensureInitLocked() {
 
 func (ts *titleTranslatorState) stopTimers() {
 	ts.mu.Lock()
+	ts.closed = true
 	if ts.debounceTmr != nil {
 		ts.debounceTmr.Stop()
 		ts.debounceTmr = nil
 	}
+	ts.pendingAuto = nil
+	cancel := ts.cancel
 	ts.mu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+	ts.wg.Wait()
 }
 
 func pruneTitleBoolMapLocked(m map[string]bool, limit int) {
@@ -1238,6 +1257,10 @@ func (p *Proxy) maybeAutoTranslateSummariesWithSideHints(summaries map[string]ma
 	// Phase 1: pre-filter in-memory state under ts.mu without doing disk I/O.
 	ts := &p.titleTranslator
 	ts.mu.Lock()
+	if ts.closed {
+		ts.mu.Unlock()
+		return
+	}
 	ts.ensureInitLocked()
 	var toEval []evalItem
 	for id, s := range summaries {
@@ -1342,6 +1365,9 @@ func (p *Proxy) maybeAutoTranslateSummariesWithSideHints(summaries map[string]ma
 	nowEnqueue := time.Now()
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
+	if ts.closed {
+		return
+	}
 	ts.ensureInitLocked()
 	added := 0
 	for _, cand := range eligibleCands {
@@ -1390,6 +1416,10 @@ func (p *Proxy) maybeAutoTranslateRawSummaries(rawEntries map[string]json.RawMes
 	now := time.Now()
 	ts := &p.titleTranslator
 	ts.mu.Lock()
+	if ts.closed {
+		ts.mu.Unlock()
+		return
+	}
 	ts.ensureInitLocked()
 	var candidateRaw map[string]json.RawMessage
 	for id, raw := range rawEntries {
@@ -1526,6 +1556,10 @@ func (p *Proxy) maybeAutoTranslateWatcherSummaries(summaries map[string]map[stri
 	now := time.Now()
 	ts := &p.titleTranslator
 	ts.mu.Lock()
+	if ts.closed {
+		ts.mu.Unlock()
+		return
+	}
 	ts.ensureInitLocked()
 	var postEnableIDs []string
 	for id, s := range summaries {
@@ -1579,84 +1613,107 @@ func (p *Proxy) maybeAutoTranslateWatcherSummaries(summaries map[string]map[stri
 }
 
 func (p *Proxy) drainAutoTitleQueue() {
-	snap := p.translationSnapshot()
-	targetLang, targetLangName := normalizeTitleTargetLang(snap.lang, snap.langName)
-	available := snap.titleEnabled && !isEnglishLangTag(targetLang) && p.IsTranslationAvailable()
-
 	ts := &p.titleTranslator
 	ts.mu.Lock()
 	ts.ensureInitLocked()
-	if ts.autoRunning || len(ts.pendingAuto) == 0 {
-		ts.mu.Unlock()
-		return
-	}
-	if !available {
-		ts.pendingAuto = make(map[string]titleCandidate)
-		ts.mu.Unlock()
-		return
-	}
-	// 出队时按当前生效的目标语言重新过滤，避免防抖期间切换语言后仍按旧语言写回。
-	batch := make([]titleCandidate, 0, len(ts.pendingAuto))
-	for id, c := range ts.pendingAuto {
-		if ts.handled[id] {
-			delete(ts.pendingAuto, id)
-			continue
-		}
-		if _, tentative := ts.tentativeDiskEdits[id]; tentative {
-			delete(ts.pendingAuto, id)
-			continue
-		}
-		if !titleNeedsTranslation(c.SourceTitle, targetLang) {
-			delete(ts.pendingAuto, id)
-			continue
-		}
-		batch = append(batch, c)
-	}
-	if len(batch) == 0 {
+	if ts.closed || ts.autoRunning || len(ts.pendingAuto) == 0 {
 		ts.mu.Unlock()
 		return
 	}
 	ts.autoRunning = true
-	sort.Slice(batch, func(i, j int) bool {
-		return batch[i].LastModTime.After(batch[j].LastModTime)
-	})
-	if len(batch) > titleTranslateBatchSize {
-		batch = batch[:titleTranslateBatchSize]
-	}
-	for _, c := range batch {
-		delete(ts.pendingAuto, c.CascadeID)
-		ts.inFlightAuto[c.CascadeID] = true
-	}
+	ts.wg.Add(1)
+	baseCtx := ts.baseContextLocked()
 	ts.mu.Unlock()
 
 	defer func() {
 		ts.mu.Lock()
-		for _, c := range batch {
-			delete(ts.inFlightAuto, c.CascadeID)
-		}
 		ts.autoRunning = false
-		hasMore := len(ts.pendingAuto) > 0
 		ts.mu.Unlock()
-		if hasMore {
-			prefs := p.AIAssistPrefs()
-			if prefs.TitleTranslateEnabled {
-				l, _ := normalizeTitleTargetLang(prefs.TitleTranslateLang, prefs.TitleTranslateLangName)
-				if !isEnglishLangTag(l) {
-					safeGo("titleTranslator.drainQueue", p.drainAutoTitleQueue)
-				}
-			}
-		}
+		ts.wg.Done()
 	}()
 
-	ctx, cancel := context.WithTimeout(context.Background(), titleTranslateBatchTimeout)
-	defer cancel()
+	for {
+		if baseCtx.Err() != nil {
+			return
+		}
+		snap := p.translationSnapshot()
+		targetLang, targetLangName := normalizeTitleTargetLang(snap.lang, snap.langName)
+		available := snap.titleEnabled && !isEnglishLangTag(targetLang) && p.IsTranslationAvailable()
 
-	translated, _, err := p.translateAndApplyCandidatesWithSnapshot(ctx, batch, targetLang, targetLangName, snap)
-	if err != nil {
-		slog.Warn("[TitleTranslate] Auto-translate batch failed", "err", err)
-	}
-	if translated > 0 {
-		p.invalidateAllTrajectories()
+		ts.mu.Lock()
+		if ts.closed || len(ts.pendingAuto) == 0 {
+			ts.mu.Unlock()
+			return
+		}
+		if !available {
+			ts.pendingAuto = make(map[string]titleCandidate)
+			ts.mu.Unlock()
+			return
+		}
+		// 出队时按当前生效的目标语言重新过滤，避免防抖期间切换语言后仍按旧语言写回。
+		batch := make([]titleCandidate, 0, len(ts.pendingAuto))
+		for id, c := range ts.pendingAuto {
+			if ts.handled[id] {
+				delete(ts.pendingAuto, id)
+				continue
+			}
+			if _, tentative := ts.tentativeDiskEdits[id]; tentative {
+				delete(ts.pendingAuto, id)
+				continue
+			}
+			if !titleNeedsTranslation(c.SourceTitle, targetLang) {
+				delete(ts.pendingAuto, id)
+				continue
+			}
+			batch = append(batch, c)
+		}
+		if len(batch) == 0 {
+			ts.mu.Unlock()
+			return
+		}
+		sort.Slice(batch, func(i, j int) bool {
+			return batch[i].LastModTime.After(batch[j].LastModTime)
+		})
+		if len(batch) > titleTranslateBatchSize {
+			batch = batch[:titleTranslateBatchSize]
+		}
+		for _, c := range batch {
+			delete(ts.pendingAuto, c.CascadeID)
+			ts.inFlightAuto[c.CascadeID] = true
+		}
+		ts.mu.Unlock()
+
+		var (
+			translated int
+			err        error
+		)
+		func() {
+			defer func() {
+				ts.mu.Lock()
+				for _, c := range batch {
+					delete(ts.inFlightAuto, c.CascadeID)
+				}
+				ts.mu.Unlock()
+			}()
+			ctx, cancel := context.WithTimeout(baseCtx, titleTranslateBatchTimeout)
+			defer cancel()
+			translated, _, err = p.translateAndApplyCandidatesWithSnapshot(ctx, batch, targetLang, targetLangName, snap)
+		}()
+
+		ts.mu.Lock()
+		closed := ts.closed
+		hasMore := !closed && len(ts.pendingAuto) > 0
+		ts.mu.Unlock()
+
+		if err != nil && !errors.Is(err, context.Canceled) {
+			slog.Warn("[TitleTranslate] Auto-translate batch failed", "err", err)
+		}
+		if translated > 0 && !closed {
+			p.invalidateAllTrajectories()
+		}
+		if !hasMore {
+			return
+		}
 	}
 }
 
@@ -1854,7 +1911,7 @@ func (p *Proxy) translateAndApplyCandidatesWithSnapshot(ctx context.Context, can
 		llmCalls++
 		totalUsage.Add(usedModel.Usage)
 		if err != nil {
-			if snap.current(p) {
+			if !errors.Is(err, context.Canceled) && snap.current(p) {
 				p.markTitleBackoff(candidates[0].CascadeID)
 			}
 			return 0, 1, err
@@ -1871,7 +1928,7 @@ func (p *Proxy) translateAndApplyCandidatesWithSnapshot(ctx context.Context, can
 		llmCalls++
 		totalUsage.Add(usedModel.Usage)
 		if err != nil {
-			if snap.current(p) {
+			if !errors.Is(err, context.Canceled) && snap.current(p) {
 				for _, c := range candidates {
 					p.markTitleBackoff(c.CascadeID)
 				}
@@ -1902,9 +1959,9 @@ func (p *Proxy) translateAndApplyCandidatesWithSnapshot(ctx context.Context, can
 	// Retry any missing, malformed, or untranslated-echo items using a stronger fallback model.
 	// On custom APIs (fbModel == nil), NEVER explode into 1-by-1 retries for items the same model
 	// already returned cleanly in valid JSON; only recover up to 3 items when batch JSON itself failed.
-	if len(retryIndices) > 0 && !useMachine && snap.current(p) {
+	if len(retryIndices) > 0 && !useMachine && ctx.Err() == nil && snap.current(p) {
 		fbModel := p.ResolveTranslationFallbackModel(ctx, primaryModel.Enum)
-		if fbModel != nil || (batchParseFailed && len(candidates) > 1) {
+		if ctx.Err() == nil && (fbModel != nil || (batchParseFailed && len(candidates) > 1)) {
 			fbName := primaryModel.ID
 			if fbModel != nil {
 				fbName = fbModel.ID
@@ -1941,7 +1998,7 @@ func (p *Proxy) translateAndApplyCandidatesWithSnapshot(ctx context.Context, can
 					if firstErr == nil {
 						firstErr = fbErr
 					}
-					if !errors.Is(fbErr, ErrAIAssistRateLimited) {
+					if !errors.Is(fbErr, ErrAIAssistRateLimited) && !errors.Is(fbErr, context.Canceled) && ctx.Err() == nil {
 						singleRetryIndices = retryIndices
 					}
 				}
@@ -1955,7 +2012,7 @@ func (p *Proxy) translateAndApplyCandidatesWithSnapshot(ctx context.Context, can
 				singleRetryIndices = singleRetryIndices[:maxSingleTitleRetries]
 			}
 			for _, origIdx := range singleRetryIndices {
-				if !snap.current(p) {
+				if ctx.Err() != nil || !snap.current(p) {
 					break
 				}
 				c := candidates[origIdx]
@@ -1968,7 +2025,7 @@ func (p *Proxy) translateAndApplyCandidatesWithSnapshot(ctx context.Context, can
 					if firstErr == nil {
 						firstErr = oneErr
 					}
-					if errors.Is(oneErr, ErrAIAssistRateLimited) {
+					if errors.Is(oneErr, ErrAIAssistRateLimited) || errors.Is(oneErr, context.Canceled) || ctx.Err() != nil {
 						break
 					}
 					continue
@@ -1983,6 +2040,9 @@ func (p *Proxy) translateAndApplyCandidatesWithSnapshot(ctx context.Context, can
 	var samples []TranslationLogSample
 	skippedNotFound := 0
 	for i, c := range candidates {
+		if ctx.Err() != nil {
+			return translated, failed, ctx.Err()
+		}
 		if !snap.current(p) {
 			return translated, failed, context.Canceled
 		}
@@ -2024,6 +2084,9 @@ func (p *Proxy) translateAndApplyCandidatesWithSnapshot(ctx context.Context, can
 				samples = append(samples, TranslationLogSample{Source: c.SourceTitle, Translated: newTitle})
 			}
 		}
+	}
+	if ctx.Err() != nil {
+		return translated, failed, ctx.Err()
 	}
 	engMode, prov, mdl := snap.logMeta(primaryModel)
 	logStatus := "ok"

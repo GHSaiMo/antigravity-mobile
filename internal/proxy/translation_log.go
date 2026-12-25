@@ -73,10 +73,17 @@ type TranslationLogsResponse struct {
 
 type translationLogStore struct {
 	mu        sync.Mutex
+	closed    bool
 	loaded    bool
 	path      string
 	diskLines int
 	entries   []TranslationLogEntry // chronological oldest -> newest
+}
+
+func (s *translationLogStore) close() {
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
 }
 
 func translationLogsFilePath() string {
@@ -134,6 +141,9 @@ func (s *translationLogStore) ensureLoadedLocked() {
 func (s *translationLogStore) append(entry TranslationLogEntry) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
 
 	s.ensureLoadedLocked()
 	s.entries = append(s.entries, entry)

@@ -18,6 +18,7 @@ func newFakeLSProxy(t *testing.T, handler http.HandlerFunc) *Proxy {
 	t.Cleanup(srv.Close)
 	p := &Proxy{shortClient: srv.Client(), mediumClient: srv.Client(), longClient: srv.Client()}
 	p.SetTestUpstream(srv.Listener.Addr().(*net.TCPAddr).Port, "test-token")
+	t.Cleanup(p.Shutdown)
 	return p
 }
 

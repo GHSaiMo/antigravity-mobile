@@ -207,6 +207,7 @@ func TestSwarmSnapshotTranslation_EndToEndAndETag(t *testing.T) {
 	}
 
 	p := NewProxy(inspector.NewInspector(time.Second))
+	t.Cleanup(p.Shutdown)
 	var modelCalls atomic.Int32
 	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
 		modelCalls.Add(1)
@@ -357,6 +358,7 @@ func TestSwarmSnapshotTranslation_EndToEndAndETag(t *testing.T) {
 func TestAIAssistTranslate_SwarmBoardGate(t *testing.T) {
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
 	p := &Proxy{}
+	t.Cleanup(p.Shutdown)
 	calls := 0
 	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
 		calls++
