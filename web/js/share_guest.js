@@ -686,6 +686,8 @@
           renderBottomControls();
         } else if (res.status === 410) {
           enterExpiredState();
+        } else if (res.status === 401) {
+          enterRevokedState();
         } else {
           showToast((res.json && res.json.error) || tr("提交失败"));
           submitBtn.disabled = false;

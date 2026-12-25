@@ -22,7 +22,8 @@ const LocalQueueManager = {
     try { storedQueue = localStorage.getItem(`agy_queue_${cascadeId}`); } catch (_) {}
     if (storedQueue) {
       try {
-        this.queue = JSON.parse(storedQueue);
+        const parsed = JSON.parse(storedQueue);
+        this.queue = Array.isArray(parsed) ? parsed : [];
       } catch (e) {
         this.queue = [];
       }
@@ -828,6 +829,11 @@ const LocalQueueManager = {
         connectStreamWs(targetCascadeId);
       }
     } catch (err) {
+      if (this._cancelledClientIds) {
+        for (const it of items) {
+          if (it && it.clientMessageId) this._cancelledClientIds.delete(it.clientMessageId);
+        }
+      }
       const tempEl = document.getElementById(tempId);
       if (tempEl) tempEl.remove();
       if (activeCascadeId === targetCascadeId) {
@@ -1052,16 +1058,20 @@ const LocalQueueManager = {
     if (this.queueMode === next) return;
     this.queueMode = next;
     this.render();
-    if (!activeCascadeId) return;
+    const targetCascadeId = activeCascadeId;
+    if (!targetCascadeId) return;
+    const reqSeq = (this._queueModeSeq = (this._queueModeSeq || 0) + 1);
     try {
       const res = await fetch("/gateway/queue-mode", {
         method: "PUT",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cascadeId: activeCascadeId, mode: next }),
+        body: JSON.stringify({ cascadeId: targetCascadeId, mode: next }),
       });
+      if (reqSeq !== this._queueModeSeq || activeCascadeId !== targetCascadeId) return;
       if (res.ok) {
         const d = await res.json().catch(() => null);
+        if (reqSeq !== this._queueModeSeq || activeCascadeId !== targetCascadeId) return;
         if (d && d.mode) this.setQueueMode(d.mode);
       }
     } catch (_) {}

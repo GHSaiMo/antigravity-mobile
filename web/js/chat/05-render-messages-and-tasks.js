@@ -785,16 +785,28 @@ const RunningTasksManager = {
 
 function copyTaskCommandEl(el) {
   if (!el) return;
-  const cmd = el.getAttribute("data-cmd") || el.textContent || "";
+  const cmd = el.getAttribute("data-cmd") || el.dataset?.origLabel || el.textContent || "";
   if (!cmd) return;
-  navigator.clipboard?.writeText(cmd).then(() => {
-    const prevText = el.textContent;
+  const onCopied = () => {
+    if (!el.classList.contains("copied") && el.dataset) {
+      el.dataset.origLabel = el.textContent || cmd;
+    }
+    const restoreText = el.dataset?.origLabel || cmd;
     el.classList.add("copied");
-    el.textContent = "✓ 已复制命令";
-    setTimeout(() => {
+    el.textContent = typeof t === "function" ? t("✓ 已复制命令") : "✓ 已复制命令";
+    if (el._copyResetTimer) clearTimeout(el._copyResetTimer);
+    el._copyResetTimer = setTimeout(() => {
+      el._copyResetTimer = 0;
       el.classList.remove("copied");
-      el.textContent = prevText;
+      el.textContent = restoreText;
     }, 1300);
-  }).catch(() => {});
+  };
+  if (typeof window !== "undefined" && typeof window.copyTextToClipboard === "function") {
+    Promise.resolve(window.copyTextToClipboard(cmd)).then((ok) => {
+      if (ok !== false) onCopied();
+    }).catch(() => {});
+  } else {
+    navigator.clipboard?.writeText(cmd).then(onCopied).catch(() => {});
+  }
 }
 

@@ -408,7 +408,7 @@ const WeChatArchiveModal = (() => {
       const fileUrl = buildZipEntryUrl(currentUri, msg.media_entry, false);
       const sz = formatWeChatBytes(msg.media_size);
       return `
-        <a class="wx-file-card" href="${escapeHtml(fileUrl)}" target="_blank" rel="noopener">
+        <a class="wx-file-card" href="${escapeHtml(fileUrl)}" target="_blank" rel="noopener noreferrer">
           <div class="wx-file-name">${escapeHtml(msg.media_name || msg.text)}</div>
           ${sz ? `<div class="wx-file-size">${escapeHtml(sz)}</div>` : ""}
         </a>

@@ -331,10 +331,9 @@
           ? await copyTextToClipboard(currentShare.shareUrl)
           : (navigator.clipboard ? await navigator.clipboard.writeText(currentShare.shareUrl).then(() => true, () => false) : false);
         if (ok) {
-          const orig = btn.textContent;
           btn.textContent = "✓ " + tr("已复制");
           clearTimeout(copyFeedbackTimer);
-          copyFeedbackTimer = setTimeout(() => { btn.textContent = orig; }, 1500);
+          copyFeedbackTimer = setTimeout(() => { btn.textContent = tr("复制链接"); }, 1500);
           showToast?.(tr("分享链接已复制"));
         } else {
           showToast?.(tr("复制失败，请手动复制"));
@@ -665,6 +664,11 @@
         stopCountdownLoop();
         renderBar();
         return;
+      }
+      if (currentShare && currentShare.cascadeId !== cid) {
+        currentShare = null;
+        stopCountdownLoop();
+        renderBar();
       }
       try {
         const res = await fetch(`/api/v1/shares?cascade_id=${encodeURIComponent(cid)}`);

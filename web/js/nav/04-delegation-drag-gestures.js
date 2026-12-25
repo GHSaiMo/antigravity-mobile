@@ -934,14 +934,8 @@ function renderArchivedConversationsModalBody() {
       ev.stopPropagation();
       const cid = btn.getAttribute("data-arch-unarchive");
       if (!cid) return;
-      await toggleArchiveConversation(cid, false);
-      archivedPageState.items = archivedPageState.items.filter((x) => x.id !== cid);
-      if (typeof archivedPageState.total === "number" && archivedPageState.total > 0) {
-        archivedPageState.total -= 1;
-      }
-      if (typeof serverArchivedCount === "number" && serverArchivedCount > 0) {
-        serverArchivedCount -= 1;
-      }
+      const ok = await toggleArchiveConversation(cid, false);
+      if (!ok) return;
       renderArchivedConversationsModalBody();
     });
   });
@@ -1019,13 +1013,19 @@ async function confirmArchiveConversation() {
 }
 
 async function toggleArchiveConversation(id, archived) {
-  if (!id || currentTrajectories?.[id]?.isSideQuestion) return;
+  if (!id || currentTrajectories?.[id]?.isSideQuestion) return false;
   if (lastReturnedCascadeId === id) {
     lastReturnedCascadeId = "";
     syncReturnedConversationCard();
   }
   closeOtherCards();
-  const prev = currentTrajectories?.[id]?.annotations?.archived;
+  const prevServerArchivedCount = serverArchivedCount;
+  const prevArchivedItems = archivedPageState.items.slice();
+  const prevArchivedTotal = archivedPageState.total;
+  const hadTrajectory = Boolean(currentTrajectories && Object.prototype.hasOwnProperty.call(currentTrajectories, id));
+  const prevTrajectory = hadTrajectory && currentTrajectories[id]
+    ? { ...currentTrajectories[id], annotations: { ...(currentTrajectories[id].annotations || {}) } }
+    : null;
   if (serverArchivedCount !== null) {
     serverArchivedCount = Math.max(0, serverArchivedCount + (archived ? 1 : -1));
   }
@@ -1036,12 +1036,19 @@ async function toggleArchiveConversation(id, archived) {
       existing.annotations.archived = true;
       if (serverArchivedCount !== null) {
         archivedPageState.items = [{ id, ...existing }, ...archivedPageState.items.filter((x) => x.id !== id)];
+        if (typeof archivedPageState.total === "number") {
+          archivedPageState.total = Math.max(archivedPageState.items.length, archivedPageState.total + 1);
+        }
         delete currentTrajectories[id];
       }
     }
   } else {
+    const existedInArchived = archivedPageState.items.some((x) => x.id === id);
     const restored = archivedPageState.items.find((x) => x.id === id) || currentTrajectories?.[id];
     archivedPageState.items = archivedPageState.items.filter((x) => x.id !== id);
+    if (existedInArchived && typeof archivedPageState.total === "number" && archivedPageState.total > 0) {
+      archivedPageState.total -= 1;
+    }
     if (restored && currentTrajectories) {
       const copy = { ...restored, annotations: { ...(restored.annotations || {}), archived: false } };
       delete copy.id;
@@ -1056,13 +1063,22 @@ async function toggleArchiveConversation(id, archived) {
       mergeAnnotations: true,
     });
     showToast?.(archived ? "已归档会话" : "已取消归档");
+    return true;
   } catch (err) {
     console.error("Failed to update archive state:", err);
-    if (currentTrajectories && currentTrajectories[id]?.annotations) {
-      currentTrajectories[id].annotations.archived = prev;
+    serverArchivedCount = prevServerArchivedCount;
+    archivedPageState.items = prevArchivedItems;
+    archivedPageState.total = prevArchivedTotal;
+    if (currentTrajectories) {
+      if (hadTrajectory && prevTrajectory) {
+        currentTrajectories[id] = prevTrajectory;
+      } else {
+        delete currentTrajectories[id];
+      }
       renderConversationList(currentTrajectories, { forceReorder: true });
     }
     showToast?.("归档操作失败", 2600);
+    return false;
   }
 }
 
@@ -1183,22 +1199,6 @@ function initPullToRefresh() {
   const mMainEl = document.getElementById("ptr-m-main");
   const shimmerRectEl = document.getElementById("ptr-shimmer-rect");
   const shimmerGradEl = document.getElementById("ptr-shimmer-grad");
-
-  // Intent-driven prefetch on tap/pointerdown and desktop pointer hover (90ms debounce)
-  let hoverPrefetchTimer = null;
-  listEl.addEventListener("pointerdown", (e) => {
-    const wrapper = e.target.closest?.(".conv-card-wrapper[data-id]");
-    const cid = wrapper?.getAttribute("data-id");
-    if (cid) prefetchConversationOnIntent(cid);
-  }, { passive: true });
-  listEl.addEventListener("pointerover", (e) => {
-    if (e.pointerType !== "mouse") return;
-    const wrapper = e.target.closest?.(".conv-card-wrapper[data-id]");
-    const cid = wrapper?.getAttribute("data-id");
-    if (!cid) return;
-    clearTimeout(hoverPrefetchTimer);
-    hoverPrefetchTimer = setTimeout(() => prefetchConversationOnIntent(cid), 90);
-  }, { passive: true });
 
   const M_RAW_W = 832.48;
   const M_RAW_H = 508.53;

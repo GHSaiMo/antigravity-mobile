@@ -66,11 +66,16 @@ let fileIconTheme = null;
 let fileIconThemePromise = null;
 
 function loadFileIconThemeIfNeeded() {
-  if (fileIconTheme || fileIconThemePromise) return fileIconThemePromise;
+  if (fileIconTheme) return Promise.resolve(fileIconTheme);
+  if (fileIconThemePromise) return fileIconThemePromise;
   fileIconThemePromise = fetch("/icons/symbol-icon-theme.json")
-    .then(res => res.json())
+    .then(res => {
+      if (res && res.ok === false) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    })
     .then(data => { fileIconTheme = data; return data; })
     .catch(err => {
+      fileIconThemePromise = null;
       console.warn("Failed to load file icon theme:", err);
       return null;
     });

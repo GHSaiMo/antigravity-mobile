@@ -1983,8 +1983,21 @@
         const hit = deepElementFromPoint(e.clientX, e.clientY);
         if (hit) selectElement(hit);
       };
+      let overlayRaf = 0;
       const onScrollOrResize = () => {
-        if (this._elPicker.active && this._elPicker.selectedEl) updateOverlay();
+        if (!this._elPicker.active || !this._elPicker.selectedEl) return;
+        if (overlayRaf) return;
+        const raf = typeof win.requestAnimationFrame === "function"
+          ? win.requestAnimationFrame.bind(win)
+          : (typeof requestAnimationFrame === "function" ? requestAnimationFrame : null);
+        if (raf) {
+          overlayRaf = raf(() => {
+            overlayRaf = 0;
+            if (this._elPicker.active && this._elPicker.selectedEl) updateOverlay();
+          });
+        } else {
+          updateOverlay();
+        }
       };
 
       ensureOverlay();
@@ -2002,6 +2015,13 @@
       };
       this._elPicker.cleanup = () => {
         try {
+          if (overlayRaf) {
+            const caf = typeof win.cancelAnimationFrame === "function"
+              ? win.cancelAnimationFrame.bind(win)
+              : (typeof cancelAnimationFrame === "function" ? cancelAnimationFrame : null);
+            caf?.(overlayRaf);
+            overlayRaf = 0;
+          }
           doc.removeEventListener("touchstart", onTouchStart, true);
           doc.removeEventListener("touchmove", onTouchMove, true);
           doc.removeEventListener("touchend", onTouchEnd, true);

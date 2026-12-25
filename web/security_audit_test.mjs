@@ -593,18 +593,18 @@ test("media.js blocks /\\ in isSafeURL, hardens sanitizeSVG (<use> fragment-only
   assert.ok(rendered.includes("inline/plugin"));
 });
 
-test("embed_sandbox.html requires a non-empty #t= token before accepting render messages", () => {
+test("embed_sandbox.html requires a non-empty #t= token and valid origin before accepting render messages or posting ready", () => {
   const scriptMatch = sandboxHtml.match(/<script>([\s\S]*?)<\/script>/i);
   assert.ok(scriptMatch, "expected inline bootstrap script in embed_sandbox.html");
   const scriptSrc = scriptMatch[1];
 
-  const runSandbox = (hash) => {
+  const runSandbox = (hash, href = `https://app.example.com/js/embed_sandbox.html?v=3${hash}`) => {
     const listeners = [];
     const written = [];
     const posted = [];
     const parentWin = { postMessage: (msg, origin) => posted.push({ msg, origin }) };
     const win = {
-      location: { hash },
+      location: { hash, href },
       parent: parentWin,
       addEventListener: (ev, fn) => { if (ev === "message") listeners.push(fn); },
       removeEventListener: () => {},
@@ -614,21 +614,34 @@ test("embed_sandbox.html requires a non-empty #t= token before accepting render 
       write: (html) => written.push(html),
       close: () => {},
     };
-    const ctx = { window: win, location: win.location, document: doc, decodeURIComponent };
+    const ctx = { window: win, location: win.location, document: doc, decodeURIComponent, URL };
     vm.runInNewContext(scriptSrc, ctx, { filename: "web/js/embed_sandbox.html" });
     return { listeners, written, posted, parentWin };
   };
 
-  // Without #t= token, render message must be rejected
+  // Without #t= token, render message must be rejected and no ready posted
   const noToken = runSandbox("");
-  noToken.listeners[0]({ source: noToken.parentWin, data: { type: "mgy:embed-sandbox-render", token: "", html: "<p>hi</p>" } });
+  assert.equal(noToken.posted.length, 0);
+  noToken.listeners[0]({ origin: "https://app.example.com", source: noToken.parentWin, data: { type: "mgy:embed-sandbox-render", token: "", html: "<p>hi</p>" } });
   assert.equal(noToken.written.length, 0);
 
-  // With matching non-empty #t= token, render message succeeds
+  // Opaque/invalid location.href must fail closed: never broadcast token to "*" and never accept render
+  const opaque = runSandbox("#t=secret123", "about:srcdoc");
+  assert.equal(opaque.posted.length, 0, "opaque origin must never broadcast token with wildcard '*'");
+  opaque.listeners[0]({ origin: "https://app.example.com", source: opaque.parentWin, data: { type: "mgy:embed-sandbox-render", token: "secret123", html: "<p>nope</p>" } });
+  assert.equal(opaque.written.length, 0, "opaque origin must fail closed on render message");
+
+  // With matching non-empty #t= token and valid origin: posts ready only to exact origin, rejects foreign origin & wrong token, accepts exact origin + token
   const withToken = runSandbox("#t=abc123");
-  withToken.listeners[0]({ source: withToken.parentWin, data: { type: "mgy:embed-sandbox-render", token: "wrong", html: "<p>no</p>" } });
+  assert.equal(withToken.posted.length, 1);
+  assert.equal(withToken.posted[0].origin, "https://app.example.com");
+  assert.equal(withToken.posted[0].msg.type, "mgy:embed-sandbox-ready");
+  assert.equal(withToken.posted[0].msg.token, "abc123");
+  withToken.listeners[0]({ origin: "https://evil.example.com", source: withToken.parentWin, data: { type: "mgy:embed-sandbox-render", token: "abc123", html: "<p>evil</p>" } });
   assert.equal(withToken.written.length, 0);
-  withToken.listeners[0]({ source: withToken.parentWin, data: { type: "mgy:embed-sandbox-render", token: "abc123", html: "<p>ok</p>" } });
+  withToken.listeners[0]({ origin: "https://app.example.com", source: withToken.parentWin, data: { type: "mgy:embed-sandbox-render", token: "wrong", html: "<p>no</p>" } });
+  assert.equal(withToken.written.length, 0);
+  withToken.listeners[0]({ origin: "https://app.example.com", source: withToken.parentWin, data: { type: "mgy:embed-sandbox-render", token: "abc123", html: "<p>ok</p>" } });
   assert.deepEqual(withToken.written, ["<p>ok</p>"]);
 });
 

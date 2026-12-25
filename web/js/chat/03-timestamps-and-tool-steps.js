@@ -1090,6 +1090,7 @@ function clearChatMemoryCaches() {
   if (typeof chatScrollBookmarks !== "undefined" && chatScrollBookmarks?.clear) chatScrollBookmarks.clear();
   if (typeof delta2FallbackCascades !== "undefined" && delta2FallbackCascades?.clear) delta2FallbackCascades.clear();
   if (typeof scheduledTaskCascadeMap !== "undefined" && scheduledTaskCascadeMap?.clear) scheduledTaskCascadeMap.clear();
+  if (typeof voiceChatMessagesByCascade !== "undefined" && voiceChatMessagesByCascade?.clear) voiceChatMessagesByCascade.clear();
   if (typeof pendingOptimisticSendsByCascade !== "undefined") {
     for (const entry of pendingOptimisticSendsByCascade.values()) {
       revokeOptimisticEntryBlobUrls(entry);

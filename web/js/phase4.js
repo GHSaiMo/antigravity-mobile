@@ -208,6 +208,7 @@
 
     async openBrowserTab(tabId, navigateUrl, explicitCascadeId) {
       const openSeq = (this._bv.openSeq = (this._bv.openSeq || 0) + 1);
+      const prevCascadeId = this._bv.cascadeId;
       const cid = this._resolveBrowserCascadeId(explicitCascadeId || this._bv.cascadeId);
       this._bv.cascadeId = cid;
       this.setBrowserNotice("", false);
@@ -218,7 +219,7 @@
       if (this._bv.sessionId && this._bv.tabId) {
         if (this._bv.controlToken) {
           const relPayload = { sessionId: this._bv.sessionId, tabId: this._bv.tabId, controlToken: this._bv.controlToken };
-          if (cid) relPayload.cascadeId = cid;
+          if (prevCascadeId) relPayload.cascadeId = prevCascadeId;
           fetch("/gateway/browser/release", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1316,9 +1317,11 @@
       };
 
       const listEl = document.getElementById("p4-ssh-list");
+      const sshSeq = (this._sshRenderSeq = (this._sshRenderSeq || 0) + 1);
       try {
         const res = await fetch("/gateway/remotes");
         const data = await res.json().catch(() => ({}));
+        if (sshSeq !== this._sshRenderSeq || !listEl || listEl.isConnected === false) return;
         if (!res.ok || data.ok === false) {
           const msg = data.error || `HTTP ${res.status}`;
           listEl.innerHTML = `<div class="p3-empty" style="color:var(--error,#ef4444);">${_esc(msg)}</div>`;
@@ -1405,14 +1408,17 @@
           });
         });
       } catch (err) {
+        if (sshSeq !== this._sshRenderSeq || !listEl || listEl.isConnected === false) return;
         const msg = err?.message || _t("暂未配置 SSH 远端主机");
         listEl.innerHTML = `<div class="p3-empty" style="color:var(--error,#ef4444);">${_esc(msg)}</div>`;
       }
+      if (sshSeq !== this._sshRenderSeq || !listEl || listEl.isConnected === false) return;
       this.renderCloudRemoteExtras(container);
     },
 
     async renderCloudRemoteExtras(container) {
       if (!container) return;
+      const extrasSeq = (this._cloudExtrasSeq = (this._cloudExtrasSeq || 0) + 1);
       let extrasEl = container.querySelector("#p4-cloud-extras");
       if (!extrasEl) {
         extrasEl = document.createElement("div");
@@ -1425,6 +1431,7 @@
           fetch("/gateway/remote/skills").then((r) => r.json()).catch(() => ({})),
           fetch("/gateway/remote/plugins").then((r) => r.json()).catch(() => ({})),
         ]);
+        if (extrasSeq !== this._cloudExtrasSeq || extrasEl.isConnected === false) return;
         const localSkills = Array.isArray(skRes.localSkills) ? skRes.localSkills : [];
         const plugins = Array.isArray(plRes.plugins) ? plRes.plugins : [];
         const parts = [];
@@ -1782,13 +1789,16 @@
         </div>
         <div id="p4-mkt-list" class="p3-list"><div class="p3-empty">${_esc(_t("加载精选插件中…"))}</div></div>`;
 
+      let mktSeq = 0;
       const load = async (q) => {
         const listEl = document.getElementById("p4-mkt-list");
         if (!listEl) return;
+        const mySeq = ++mktSeq;
         const url = q ? `/gateway/marketplace/search?q=${encodeURIComponent(q)}&limit=20` : "/gateway/marketplace/featured";
         try {
           const r = await fetch(url);
           const d = await r.json().catch(() => ({}));
+          if (mySeq !== mktSeq || listEl.isConnected === false) return;
           if (r.status === 403 || d.code === "MARKETPLACE_DISABLED_BY_ADMIN" || d.marketplaceDisabled) {
             listEl.innerHTML = `<div class="p4-warn-box">${_esc(d.error || _t("该组织管理员已禁用插件市场"))}</div>`;
             return;
@@ -1839,6 +1849,7 @@
             });
           });
         } catch (_) {
+          if (mySeq !== mktSeq || listEl.isConnected === false) return;
           listEl.innerHTML = `<div class="p3-empty">${_esc(_t("加载插件市场失败"))}</div>`;
         }
       };

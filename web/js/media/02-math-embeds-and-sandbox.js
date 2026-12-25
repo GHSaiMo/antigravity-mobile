@@ -696,19 +696,206 @@ window.buildAntigravityThemeCss = function(isDark, mode = "inline", includeConta
 :where(img, svg, video) { max-width: 100%; }`;
 };
 
+function _findHtmlCommentEnd(src, start) {
+  // HTML5 comment tokenizer (§13.2.5.42-51): abrupt <!--> / <!--->, standard -->, and bang --!>
+  if (src[start + 4] === ">") return start + 5;
+  if (src.startsWith("->", start + 4)) return start + 6;
+  let p = start + 4;
+  while (p < src.length) {
+    const dash = src.indexOf("--", p);
+    if (dash === -1) return src.length;
+    if (src[dash + 2] === ">") return dash + 3;
+    if (src[dash + 2] === "!" && src[dash + 3] === ">") return dash + 4;
+    p = dash + 1;
+  }
+  return src.length;
+}
+
+function _findHtmlDoctypeEnd(src, start) {
+  // WHATWG HTML5 §13.2.5.58: '>' ALWAYS terminates a DOCTYPE token even inside quotes.
+  for (let j = start + 9; j < src.length; j++) {
+    const ch = src[j];
+    if (ch === "<") return -1;
+    if (ch === ">") return j + 1;
+  }
+  return -1;
+}
+
+function _findHtmlTagEnd(src, start) {
+  // Strict HTML5 start-tag attribute scanner. Returns index after closing '>',
+  // or -1 on malformed/ambiguous quotes or unclosed tag (caller fails closed).
+  let j = start + 1;
+  while (j < src.length && !/[\t\n\f\r />]/.test(src[j])) j++;
+  // States: 1=beforeAttrName, 2=attrName, 3=afterAttrName, 4=beforeAttrVal, 5=dqVal, 6=sqVal, 7=unqVal
+  let state = 1;
+  for (; j < src.length; j++) {
+    const ch = src[j];
+    if (state === 1) {
+      if (ch === ">" ) return j + 1;
+      if (ch === "/" || /[\t\n\f\r ]/.test(ch)) continue;
+      if (ch === '"' || ch === "'" || ch === "=" || ch === "<") return -1;
+      state = 2;
+    } else if (state === 2) {
+      if (ch === ">") return j + 1;
+      if (ch === "=") { state = 4; continue; }
+      if (ch === "/") { state = 1; continue; }
+      if (/[\t\n\f\r ]/.test(ch)) { state = 3; continue; }
+      if (ch === '"' || ch === "'" || ch === "<") return -1;
+    } else if (state === 3) {
+      if (ch === ">") return j + 1;
+      if (ch === "=") { state = 4; continue; }
+      if (ch === "/") { state = 1; continue; }
+      if (/[\t\n\f\r ]/.test(ch)) continue;
+      if (ch === '"' || ch === "'" || ch === "<") return -1;
+      state = 2;
+    } else if (state === 4) {
+      if (/[\t\n\f\r ]/.test(ch)) continue;
+      if (ch === '"') { state = 5; continue; }
+      if (ch === "'") { state = 6; continue; }
+      if (ch === ">") return j + 1;
+      if (ch === "<" || ch === "=") return -1;
+      state = 7;
+    } else if (state === 5) {
+      if (ch === '"') state = 1;
+    } else if (state === 6) {
+      if (ch === "'") state = 1;
+    } else if (state === 7) {
+      if (ch === ">") return j + 1;
+      if (/[\t\n\f\r ]/.test(ch)) { state = 1; continue; }
+      if (ch === '"' || ch === "'" || ch === "<" || ch === "=" || ch === "`") return -1;
+    }
+  }
+  return -1;
+}
+
+function _scanHtmlDocumentProlog(html) {
+  const src = String(html || "");
+  let i = src.startsWith("\uFEFF") ? 1 : 0;
+  let htmlTag = null;
+  let headTag = null;
+  let sawDoctype = false;
+
+  const skipTrivia = () => {
+    while (i < src.length) {
+      const ws = src.slice(i).match(/^[\t\n\f\r ]+/);
+      if (ws) {
+        i += ws[0].length;
+        continue;
+      }
+      if (src.startsWith("<!--", i)) {
+        i = _findHtmlCommentEnd(src, i);
+        continue;
+      }
+      if (!sawDoctype && !htmlTag && !headTag && /^<!doctype(?=[\t\n\f\r >])/i.test(src.slice(i, i + 10))) {
+        const dtEnd = _findHtmlDoctypeEnd(src, i);
+        if (dtEnd === -1) return false;
+        sawDoctype = true;
+        i = dtEnd;
+        continue;
+      }
+      break;
+    }
+    return true;
+  };
+
+  if (!skipTrivia()) return { htmlTag: null, headTag: null };
+  if (/^<html(?=[\t\n\f\r />])/i.test(src.slice(i, i + 6))) {
+    const end = _findHtmlTagEnd(src, i);
+    if (end === -1) return { htmlTag: null, headTag: null };
+    htmlTag = { start: i, end, attrs: src.slice(i + 5, end - 1), raw: src.slice(i, end) };
+    i = end;
+    if (!skipTrivia()) return { htmlTag: null, headTag: null };
+  }
+  if (/^<head(?=[\t\n\f\r />])/i.test(src.slice(i, i + 6))) {
+    const headEnd = _findHtmlTagEnd(src, i);
+    if (headEnd === -1) return { htmlTag: null, headTag: null };
+    let insertEnd = headEnd;
+    // Preserve leading <meta charset=...> directly after <head> when well-formed
+    let j = headEnd;
+    while (j < src.length && /[\t\n\f\r ]/.test(src[j])) j++;
+    if (/^<meta(?=[\t\n\f\r />])/i.test(src.slice(j, j + 6))) {
+      const metaEnd = _findHtmlTagEnd(src, j);
+      if (metaEnd !== -1) {
+        const metaRaw = src.slice(j, metaEnd);
+        if (/\bcharset\s*=/i.test(metaRaw) && !/\bhttp-equiv\s*=\s*["']?refresh\b/i.test(metaRaw)) {
+          insertEnd = metaEnd;
+        }
+      }
+    }
+    headTag = { start: i, end: insertEnd, raw: src.slice(i, insertEnd) };
+  }
+  return { htmlTag, headTag };
+}
+
+function _stripHtmlCommentsForProbe(html) {
+  const src = String(html || "");
+  let out = "";
+  let pos = 0;
+  while (pos < src.length) {
+    const idx = src.indexOf("<!--", pos);
+    if (idx === -1) {
+      out += src.slice(pos);
+      break;
+    }
+    out += src.slice(pos, idx);
+    pos = _findHtmlCommentEnd(src, idx);
+  }
+  return out;
+}
+
+function _removeViewportMetaOutsideComments(html) {
+  const src = String(html || "");
+  let out = "";
+  let pos = 0;
+  while (pos < src.length) {
+    const lt = src.indexOf("<", pos);
+    if (lt === -1) {
+      out += src.slice(pos);
+      break;
+    }
+    out += src.slice(pos, lt);
+    if (src.startsWith("<!--", lt)) {
+      const cEnd = _findHtmlCommentEnd(src, lt);
+      out += src.slice(lt, cEnd);
+      pos = cEnd;
+      continue;
+    }
+    if (/^<meta(?=[\t\n\f\r />])/i.test(src.slice(lt, lt + 6))) {
+      const mEnd = _findHtmlTagEnd(src, lt);
+      if (mEnd !== -1) {
+        const tag = src.slice(lt, mEnd);
+        if (/\bname\s*=\s*(?:"viewport"|'viewport'|viewport(?=[\t\n\f\r />]))/i.test(tag)) {
+          pos = mEnd;
+          continue;
+        }
+        out += tag;
+        pos = mEnd;
+        continue;
+      }
+    }
+    out += "<";
+    pos = lt + 1;
+  }
+  return out;
+}
+
 function applyHtmlRootThemeClass(html, isDark) {
   const darkClass = isDark ? "dark" : "light";
   const oppositeClass = isDark ? "light" : "dark";
-  return html.replace(/<html\b([^>]*)>/i, (_, attrs) => {
-    if (/\bclass\s*=\s*(["'])([^"']*)\1/i.test(attrs)) {
-      const updatedAttrs = attrs.replace(/(\bclass\s*=\s*)(["'])([^"']*)\2/i, (__, prefix, quote, existing) => {
-        const tokens = existing.split(/\s+/).filter(t => t && t !== oppositeClass && t !== darkClass);
-        return `${prefix}${quote}${[darkClass, ...tokens].join(" ")}${quote}`;
-      });
-      return `<html${updatedAttrs}>`;
-    }
-    return `<html class="${darkClass}"${attrs}>`;
-  });
+  const { htmlTag } = _scanHtmlDocumentProlog(html);
+  if (!htmlTag) return html;
+  const attrs = htmlTag.attrs;
+  let replacement;
+  if (/\bclass\s*=\s*(["'])([^"']*)\1/i.test(attrs)) {
+    const updatedAttrs = attrs.replace(/(\bclass\s*=\s*)(["'])([^"']*)\2/i, (__, prefix, quote, existing) => {
+      const tokens = existing.split(/\s+/).filter(t => t && t !== oppositeClass && t !== darkClass);
+      return `${prefix}${quote}${[darkClass, ...tokens].join(" ")}${quote}`;
+    });
+    replacement = `<html${updatedAttrs}>`;
+  } else {
+    replacement = `<html class="${darkClass}"${attrs}>`;
+  }
+  return html.slice(0, htmlTag.start) + replacement + html.slice(htmlTag.end);
 }
 
 const SANDBOX_IFRAME_CLIPBOARD_BRIDGE_JS = `(function() {
@@ -1106,14 +1293,14 @@ window.buildAntigravityThemedHtml = function(rawContent, isDark, options = {}) {
   const isGenUi = mode === "inline" ? true : window.usesAntigravityTheme(rawHtml);
 
   if (mode === "inline") {
-    rawHtml = rawHtml.replace(/<meta\s+[^>]*?name\s*=\s*["']viewport["'][^>]*>/gi, "");
+    rawHtml = _removeViewportMetaOutsideComments(rawHtml);
   }
   if (isGenUi) {
     rawHtml = applyHtmlRootThemeClass(rawHtml, isDark);
   }
 
   const cspMeta = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">`;
-  const hasViewport = /<meta\s+[^>]*?name\s*=\s*["']viewport["'][^>]*>/i.test(rawHtml);
+  const hasViewport = /<meta\s+[^>]*?name\s*=\s*["']viewport["'][^>]*>/i.test(_stripHtmlCommentsForProbe(rawHtml));
   const viewportMeta = mode === "inline"
     ? `<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">`
     : (hasViewport ? "" : `<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">`);
@@ -1152,11 +1339,12 @@ window.buildAntigravityThemedHtml = function(rawContent, isDark, options = {}) {
   </script>` : "";
 
   const injections = "\n" + [cspMeta, viewportMeta, themeStyle, clipboardBridgeScript, quoteBridgeScript, liveSyncScript].filter(Boolean).join("\n") + "\n";
-  if (/<head\b[^>]*>(?:\s*<meta\s+[^>]*charset[^>]*>)?/i.test(rawHtml)) {
-    return rawHtml.replace(/<head\b[^>]*>(?:\s*<meta\s+[^>]*charset[^>]*>)?/i, (m) => m + injections);
+  const prolog = _scanHtmlDocumentProlog(rawHtml);
+  if (prolog.headTag) {
+    return rawHtml.slice(0, prolog.headTag.end) + injections + rawHtml.slice(prolog.headTag.end);
   }
-  if (/<html\b[^>]*>/i.test(rawHtml)) {
-    return rawHtml.replace(/<html\b[^>]*>/i, (m) => m + `<head><meta charset="UTF-8">${injections}</head>`);
+  if (prolog.htmlTag) {
+    return rawHtml.slice(0, prolog.htmlTag.end) + `<head><meta charset="UTF-8">${injections}</head>` + rawHtml.slice(prolog.htmlTag.end);
   }
   const classAttr = isGenUi ? ` class="${isDark ? "dark" : "light"}"` : "";
   return `<!DOCTYPE html><html${classAttr}><head><meta charset="UTF-8">${injections}</head><body>${rawHtml}</body></html>`;

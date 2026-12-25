@@ -1031,6 +1031,7 @@ document.addEventListener("DOMContentLoaded", () => {
 // ==================== 方案 A 语音通话气泡（/voice/chats + 实时转录聚合） ====================
 
 const voiceChatMessagesByCascade = new Map();
+const MAX_VOICE_CHAT_CACHE_CASCADES = 64;
 
 function syncVoiceChatMessagesFromServer(cascadeId, serverMessages) {
   if (!cascadeId || !Array.isArray(serverMessages)) return;
@@ -1047,6 +1048,12 @@ function syncVoiceChatMessagesFromServer(cascadeId, serverMessages) {
     });
   }
   if (voiceItems.length > 0) {
+    if (voiceChatMessagesByCascade.has(cascadeId)) voiceChatMessagesByCascade.delete(cascadeId);
+    while (voiceChatMessagesByCascade.size >= MAX_VOICE_CHAT_CACHE_CASCADES) {
+      const oldest = voiceChatMessagesByCascade.keys().next().value;
+      if (oldest === undefined) break;
+      voiceChatMessagesByCascade.delete(oldest);
+    }
     voiceChatMessagesByCascade.set(cascadeId, voiceItems);
   } else {
     voiceChatMessagesByCascade.delete(cascadeId);

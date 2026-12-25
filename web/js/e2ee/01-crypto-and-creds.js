@@ -345,7 +345,7 @@
   async function generateEphemeralKeyPair() {
     const kp = await subtle.generateKey(
       { name: "ECDH", namedCurve: "P-256" },
-      true,
+      false,
       ["deriveBits"]
     );
     const rawPub = new Uint8Array(await subtle.exportKey("raw", kp.publicKey));

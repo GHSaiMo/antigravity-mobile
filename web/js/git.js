@@ -464,17 +464,19 @@ async function openWorktreeDiffViewer() {
 
 async function runWorktreeCheckout() {
   const tr = (s) => (typeof t === "function" ? t(s) : s);
+  const targetCascadeId = activeCascadeId;
   const worktreeDirUri = resolveActiveWorktreeDirUri();
-  if (!worktreeDirUri || gitState.working) return;
+  if (!targetCascadeId || !worktreeDirUri || gitState.working) return;
   const ok = await window.MgyDialog.confirm(
     tr(`将当前 Worktree (${gitState.status?.branch || ""}) 检出合并回主工作区？`),
     { title: tr("合并 Worktree 回主分支"), confirmText: tr("合并检出") }
   );
-  if (!ok) return;
+  if (!ok || activeCascadeId !== targetCascadeId || gitState.working) return;
   const delAfter = await window.MgyDialog.confirm(
     tr("合并完成后是否顺带清理删除此临时 Worktree 目录？"),
     { title: tr("合并后清理"), confirmText: tr("合并并删除"), cancelText: tr("保留 Worktree") }
   );
+  if (activeCascadeId !== targetCascadeId || gitState.working) return;
   gitState.working = true;
   gitState.actionError = "";
   renderGitSheet();
@@ -483,36 +485,46 @@ async function runWorktreeCheckout() {
       worktreeDirUri,
       deleteWorktreeAfterCheckout: Boolean(delAfter),
     });
+    if (activeCascadeId !== targetCascadeId) return;
     showToast?.(tr("Worktree 已检出合并回主分支"));
     if (delAfter) closeGitSheet();
   } catch (err) {
-    gitState.actionError = err?.message || tr("合并 Worktree 失败");
+    if (activeCascadeId === targetCascadeId) {
+      gitState.actionError = err?.message || tr("合并 Worktree 失败");
+    }
   } finally {
     gitState.working = false;
-    if (!delAfter) await refreshGitStatus();
+    if (activeCascadeId === targetCascadeId) {
+      if (!delAfter) await refreshGitStatus();
+      else renderGitSheet();
+    }
   }
 }
 
 async function runWorktreeDelete() {
   const tr = (s) => (typeof t === "function" ? t(s) : s);
+  const targetCascadeId = activeCascadeId;
   const worktreeDirUri = resolveActiveWorktreeDirUri();
-  if (!worktreeDirUri || gitState.working) return;
+  if (!targetCascadeId || !worktreeDirUri || gitState.working) return;
   const ok = await window.MgyDialog.confirm(
     tr(`确定永久删除当前 Worktree (${gitState.status?.branch || ""})？未提交的改动将丢失且不可撤销。`),
     { title: tr("删除 Worktree"), confirmText: tr("永久删除"), destructive: true }
   );
-  if (!ok) return;
+  if (!ok || activeCascadeId !== targetCascadeId || gitState.working) return;
   gitState.working = true;
   gitState.actionError = "";
   renderGitSheet();
   try {
     await postGatewayJson("/gateway/worktree/delete", { worktreeDirUri });
+    if (activeCascadeId !== targetCascadeId) return;
     showToast?.(tr("Worktree 已删除"));
     closeGitSheet();
   } catch (err) {
-    gitState.actionError = err?.message || tr("删除 Worktree 失败");
+    if (activeCascadeId === targetCascadeId) {
+      gitState.actionError = err?.message || tr("删除 Worktree 失败");
+    }
   } finally {
     gitState.working = false;
-    renderGitSheet();
+    if (activeCascadeId === targetCascadeId) renderGitSheet();
   }
 }

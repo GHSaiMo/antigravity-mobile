@@ -28,7 +28,14 @@ function loadJsQR() {
   PAIR_QR.jsqrPromise = new Promise((resolve, reject) => {
     const s = document.createElement("script");
     s.src = "/js/vendor/jsQR.js?v=1";
-    s.onload = () => (window.jsQR ? resolve(window.jsQR) : reject(new Error("二维码识别组件加载失败")));
+    s.onload = () => {
+      if (window.jsQR) {
+        resolve(window.jsQR);
+      } else {
+        PAIR_QR.jsqrPromise = null;
+        reject(new Error("二维码识别组件加载失败"));
+      }
+    };
     s.onerror = () => {
       PAIR_QR.jsqrPromise = null;
       reject(new Error("二维码识别组件加载失败"));

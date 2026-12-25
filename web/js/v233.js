@@ -1637,7 +1637,7 @@
   }
 
   function renderBtwPreviewMarkdown(raw) {
-    let text = normalizeCompactPreviewMarkdown(raw);
+    let text = normalizeCompactPreviewMarkdown(raw).replace(/[\uE020\uE021]/g, "");
     if (!text) return "";
     const codeSpans = [];
     text = text.replace(/`([^`]+)`/g, (_, code) => {

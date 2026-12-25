@@ -26,7 +26,7 @@
   window.addEventListener("message", function onMsg(e) {
     if (rendered) return;
     if (!window.parent || window.parent === window || e.source !== window.parent) return;
-    if (expectedOrigin && e.origin !== expectedOrigin) return;
+    if (!expectedOrigin || e.origin !== expectedOrigin) return;
     var d = e.data;
     if (!d || d.type !== "mgy:embed-sandbox-render" || typeof d.html !== "string") return;
     if (!token || d.token !== token) return;
@@ -37,8 +37,8 @@
     document.close();
   });
 
-  if (token && window.parent && window.parent !== window) {
-    window.parent.postMessage({ type: "mgy:embed-sandbox-ready", token: token }, expectedOrigin || "*");
+  if (token && expectedOrigin && window.parent && window.parent !== window) {
+    window.parent.postMessage({ type: "mgy:embed-sandbox-ready", token: token }, expectedOrigin);
   }
 })();
 </script>

@@ -757,7 +757,7 @@
         category: "api_key_error",
         severity: "error",
         title: tr("Gemini API 密钥请求失败"),
-        summary: rawMsg || tr("个人 Gemini API Key 调用失败，请检查密钥有效性与计费配额。"),
+        summary: cleanRaw || tr("个人 Gemini API Key 调用失败，请检查密钥有效性与计费配额。"),
         checks: [
           tr("前往 Antigravity 桌面端设置检查或重新填写个人密钥"),
           tr("确认对应 Google AI Studio 项目的计费与配额状态正常")

@@ -267,16 +267,19 @@ async function fetchCascadeChangesFull(id, offset = 0, limit = CHANGES_PAGE_LIMI
   return result;
 }
 
+let changesLoadMoreSeq = 0;
+
 async function loadMoreCascadeChanges() {
   const data = changesState.data;
   const id = activeCascadeId;
   if (!id || !data || !data.hasMore || changesState.loadingMore) return;
+  const reqSeq = ++changesLoadMoreSeq;
   changesState.loadingMore = true;
   renderChangesSheet();
   try {
     const nextOffset = Array.isArray(data.files) ? data.files.length : 0;
     const page = await fetchCascadeChangesFull(id, nextOffset, CHANGES_PAGE_LIMIT);
-    if (id !== activeCascadeId || changesState.data !== data) return;
+    if (reqSeq !== changesLoadMoreSeq || id !== activeCascadeId || changesState.data !== data) return;
     const existing = Array.isArray(data.files) ? data.files : [];
     const seen = new Set(existing.map((f) => f && f.fileUri).filter(Boolean));
     const added = (Array.isArray(page.files) ? page.files : []).filter((f) => !f || !f.fileUri || !seen.has(f.fileUri));
@@ -291,10 +294,12 @@ async function loadMoreCascadeChanges() {
       hasChanges: typeof page.hasChanges === "boolean" ? page.hasChanges : data.hasChanges,
     };
   } catch (err) {
-    if (id === activeCascadeId && typeof showToast === "function") showToast(err.message || "读取改动失败");
+    if (reqSeq === changesLoadMoreSeq && id === activeCascadeId && typeof showToast === "function") showToast(err.message || "读取改动失败");
   } finally {
-    changesState.loadingMore = false;
-    if (id === activeCascadeId) renderChangesSheet();
+    if (reqSeq === changesLoadMoreSeq) {
+      changesState.loadingMore = false;
+      if (id === activeCascadeId) renderChangesSheet();
+    }
   }
 }
 
@@ -308,6 +313,7 @@ async function openChangesSheet() {
   const sheet = document.getElementById("sheet-changes");
   if (!sheet) return;
   const reqSeq = ++changesOpenSeq;
+  changesLoadMoreSeq++;
   changesState.viewing = null;
   changesState.error = "";
   changesState.data = null;
