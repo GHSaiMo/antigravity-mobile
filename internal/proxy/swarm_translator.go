@@ -422,7 +422,7 @@ func swarmTextNeedsTranslation(raw, targetLang string) bool {
 		(strings.HasPrefix(t, "[") && strings.HasSuffix(t, "]")) {
 		return false
 	}
-	if looksLikeBareCodeToken(t) || looksLikeShellCommand(t) {
+	if looksLikeBareCodeToken(t) || looksLikeShellCommand(t) || looksLikeLowercaseIdentifierSlug(t) {
 		return false
 	}
 

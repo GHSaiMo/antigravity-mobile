@@ -310,13 +310,15 @@
   }
 
   function appendToggleRows(card, toggleDefs) {
-    toggleDefs.forEach(([key, title, subText]) => {
+    toggleDefs.forEach(([keyOrKeys, title, subText]) => {
+      const keys = Array.isArray(keyOrKeys) ? keyOrKeys : [keyOrKeys];
+      const primaryKey = keys[0];
       const row = document.createElement("div");
       row.className = "mgy-ai-row";
       const left = document.createElement("div");
       left.style.cssText = "min-width:0;flex:1 1 auto;";
       let hookBadgeHtml = "";
-      if (key === "postCompactRehydrateEnabled" && state.prefs[key] && state.status) {
+      if (primaryKey === "postCompactRehydrateEnabled" && state.prefs[primaryKey] && state.status) {
         const installed = !!state.status.rehydrateHookInstalled;
         hookBadgeHtml = `<span class="mgy-ai-badge ${installed ? "ok" : "skip"}" data-rehydrate-badge="1">${escHtml(installed ? L.hookReady : L.hookPending)}</span>`;
       }
@@ -325,19 +327,19 @@
       sw.type = "button";
       sw.className = "mgy-ai-switch";
       sw.setAttribute("role", "switch");
-      sw.setAttribute("aria-checked", state.prefs[key] ? "true" : "false");
+      sw.setAttribute("aria-checked", keys.some((k) => !!state.prefs[k]) ? "true" : "false");
       sw.innerHTML = `<span class="mgy-ai-switch-thumb"></span>`;
       sw.addEventListener("click", async () => {
         const prevVal = sw.getAttribute("aria-checked") === "true";
         const nextVal = !prevVal;
         sw.setAttribute("aria-checked", nextVal ? "true" : "false");
         const patch = {};
-        patch[key] = nextVal;
+        keys.forEach((k) => { patch[k] = nextVal; });
         try {
           await savePrefsPatch(patch);
           state.cache.clear();
           scheduleDomScan();
-          if (key === "postCompactRehydrateEnabled") {
+          if (primaryKey === "postCompactRehydrateEnabled") {
             const labelEl = left.querySelector(".mgy-ai-label");
             const oldBadge = labelEl && labelEl.querySelector("[data-rehydrate-badge]");
             if (oldBadge) oldBadge.remove();
@@ -825,10 +827,9 @@
     card1.innerHTML = `<div style="font-weight:600;font-size:12.5px;opacity:0.8;">${escHtml(L2.secTranslate)}</div>`;
     appendToggleRows(card1, [
       ["titleTranslateEnabled", L.tTitle, L.tTitleSub],
-      ["stepPlanTranslateEnabled", L.tStepPlan, L.tStepPlanSub],
-      ["focusTranslateEnabled", L.tFocus, L.tFocusSub],
-      ["stepDetailTranslateEnabled", L.tDetail, L.tDetailSub],
       ["chapterTitleTranslateEnabled", L.tChapter, L.tChapterSub],
+      [["stepPlanTranslateEnabled", "focusTranslateEnabled"], L.tLiveStatus, L.tLiveStatusSub],
+      ["stepDetailTranslateEnabled", L.tDetail, L.tDetailSub],
       ["swarmTranslateEnabled", L.tSwarm, L.tSwarmSub],
       ["voiceSummaryTranslateEnabled", L.tVoiceSummary, L.tVoiceSummarySub]
     ]);

@@ -317,6 +317,26 @@ func looksLikeBareCodeToken(t string) bool {
 	return hasLower && hasInternalUpper
 }
 
+// looksLikeLowercaseIdentifierSlug matches bare single-token lowercase ASCII identifiers
+// such as Swarm worker roster slugs ("verifier-core", "http-sec-fixer", "web", "worker",
+// "integrator", "coordinator"). Capitalized single status words ("Working", "Thinking",
+// "Implementation") return false and continue translating normally.
+func looksLikeLowercaseIdentifierSlug(t string) bool {
+	if t == "" || strings.ContainsAny(t, " \t\r\n") {
+		return false
+	}
+	if t[0] < 'a' || t[0] > 'z' {
+		return false
+	}
+	for i := 1; i < len(t); i++ {
+		c := t[i]
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
 var (
 	reNonProsePlaceholder     = regexp.MustCompile(`\[\[MGY_\d+\]\]`)
 	reNonProseMarkdownLinkURL = regexp.MustCompile(`\]\((?:https?:|file:|/)[^)\s]*\)`)
@@ -360,7 +380,7 @@ var unambiguousShellCmds = map[string]bool{
 }
 
 var ambiguousShellCmds = map[string]bool{
-	"go": true, "make": true, "find": true, "open": true, "cat": true, "head": true, "tail": true,
+	"go": true, "swarm": true, "make": true, "find": true, "open": true, "cat": true, "head": true, "tail": true,
 	"sort": true, "cut": true, "diff": true, "kill": true, "time": true, "watch": true, "test": true,
 	"set": true, "echo": true, "export": true, "source": true, "patch": true, "date": true, "touch": true,
 	"less": true, "more": true, "read": true, "wait": true, "sleep": true, "which": true, "ping": true, "env": true,
@@ -369,6 +389,10 @@ var ambiguousShellCmds = map[string]bool{
 var goSubcommands = map[string]bool{
 	"build": true, "test": true, "run": true, "mod": true, "get": true, "vet": true,
 	"fmt": true, "install": true, "tool": true, "env": true, "version": true, "generate": true, "work": true, "clean": true, "doc": true, "list": true,
+}
+
+var swarmSubcommands = map[string]bool{
+	"status": true, "models": true, "add": true, "model": true, "kill": true, "title": true,
 }
 
 func countUnquotedEnglishGlueWords(unquoted string) int {
@@ -447,6 +471,9 @@ func looksLikeShellCommand(t string) bool {
 		if cmd == "go" && idx+1 < len(fields) && goSubcommands[fields[idx+1]] && glueCount <= 1 {
 			return true
 		}
+		if cmd == "swarm" && idx+1 < len(fields) && swarmSubcommands[fields[idx+1]] && glueCount <= 1 {
+			return true
+		}
 		if (hasFlag || hasPipe || hasPath || hadEnvAssign || (cmd == "export" && idx+1 < len(fields) && strings.Contains(fields[idx+1], "="))) && glueCount <= 1 {
 			return true
 		}
@@ -482,7 +509,7 @@ func stepDetailNeedsTranslation(raw, targetLang string) bool {
 		(strings.HasPrefix(t, "[") && strings.HasSuffix(t, "]")) {
 		return false
 	}
-	if looksLikeBareCodeToken(t) || looksLikeShellCommand(t) {
+	if looksLikeBareCodeToken(t) || looksLikeShellCommand(t) || looksLikeLowercaseIdentifierSlug(t) {
 		return false
 	}
 

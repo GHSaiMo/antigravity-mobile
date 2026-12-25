@@ -99,11 +99,14 @@
     "tsc", "eslint", "prettier", "vite", "webpack", "esbuild", "playwright", "vitest", "jest", "mocha", "cypress", "mgy"
   ]);
   const AMBIGUOUS_SHELL_CMDS = new Set([
-    "go", "make", "find", "open", "cat", "head", "tail", "sort", "cut", "diff", "kill", "time", "watch", "test",
+    "go", "swarm", "make", "find", "open", "cat", "head", "tail", "sort", "cut", "diff", "kill", "time", "watch", "test",
     "set", "echo", "export", "source", "patch", "date", "touch", "less", "more", "read", "wait", "sleep", "which", "ping", "env"
   ]);
   const GO_SUBCMDS = new Set([
     "build", "test", "run", "mod", "get", "vet", "fmt", "install", "tool", "env", "version", "generate", "work", "clean", "doc", "list"
+  ]);
+  const SWARM_SUBCMDS = new Set([
+    "status", "models", "add", "model", "kill", "title"
   ]);
 
   function looksLikeShellCommand(raw) {
@@ -141,6 +144,7 @@
     }
     if (AMBIGUOUS_SHELL_CMDS.has(cmd)) {
       if (cmd === "go" && idx + 1 < fields.length && GO_SUBCMDS.has(fields[idx + 1]) && glueCount <= 1) return true;
+      if (cmd === "swarm" && idx + 1 < fields.length && SWARM_SUBCMDS.has(fields[idx + 1]) && glueCount <= 1) return true;
       if ((hasFlag || hasChain || hasPath || hadEnv || (cmd === "export" && idx + 1 < fields.length && fields[idx + 1].includes("="))) && glueCount <= 1) {
         return true;
       }
@@ -167,7 +171,7 @@
     if (!t || t.length < 4 || t.length > 2400) return false;
     if (isEnglishTarget(targetLang)) return false;
     if ((t.startsWith("{") && t.endsWith("}")) || (t.startsWith("[") && t.endsWith("]"))) return false;
-    if (!t.includes(" ") && (t.startsWith("/") || t.includes("/Users/") || t.includes("C:\\") || /[._/:\\]/.test(t))) return false;
+    if (!t.includes(" ") && (t.startsWith("/") || t.includes("/Users/") || t.includes("C:\\") || /[._/:\\]/.test(t) || /^[a-z][a-z0-9_-]*$/.test(t))) return false;
     if (looksLikeShellCommand(t)) return false;
 
     const prose = stripNonProseTokens(t);

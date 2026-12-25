@@ -655,34 +655,32 @@ func TestV238_HandleCascadeChangesPagination(t *testing.T) {
 func TestV238_DesktopL10nNew238StringsAllFourLanguages(t *testing.T) {
 	sample := []byte(`var cfg=[{label:"Same conversation each run",description:"Hide your name, email, and profile photo from the greeting, settings, and feedback screens."},{title:"Gemini API Key",tooltip:"Good voice call",subtitle:"Runs on this machine"}];`)
 
-	expectations := map[string][]string{
-		i18n.LangZh:     {"每次运行复用同一会话", "在欢迎页、设置与反馈界面中隐藏您的姓名、邮箱和头像。", "Gemini API 密钥", "通话体验良好", "在本机运行"},
-		i18n.LangZhHant: {"每次執行沿用同一對話", "在歡迎畫面、設定與意見回饋頁面中隱藏您的姓名、電子郵件與大頭貼。", "Gemini API 金鑰", "通話體驗良好", "在本機執行"},
-		i18n.LangJa:     {"毎回同じ会話を使用", "挨拶画面、設定、フィードバック画面で名前、メールアドレス、プロフィール写真を非表示にします。", "Gemini API キー", "良い音声通話", "このマシンで実行"},
-		i18n.LangTr:     {"Her çalıştırmada aynı sohbet", "Karşılama, ayarlar ve geri bildirim ekranlarında adınızı, e-postanızı ve profil fotoğrafınızı gizleyin.", "Gemini API Anahtarı", "İyi sesli arama", "Bu makinede çalışır"},
-		i18n.LangVi:     {"Dùng cùng một cuộc trò chuyện mỗi lần chạy", "Ẩn tên, email và ảnh đại diện của bạn khỏi màn hình chào mừng, cài đặt và phản hồi.", "Khóa API Gemini", "Cuộc gọi thoại tốt", "Chạy trên máy này"},
-		i18n.LangKo:     {"매 실행마다 같은 대화 사용", "환영 화면, 설정 및 피드백 화면에서 이름, 이메일 및 프로필 사진을 숨겨요.", "Gemini API 키", "좋은 음성 통화", "이 기기에서 실행"},
-		i18n.LangPtBR:   {"Mesma conversa a cada execução", "Oculte seu nome, e-mail e foto de perfil das telas de boas-vindas, configurações e feedback.", "Chave de API Gemini", "Boa chamada de voz", "Executa nesta máquina"},
-		i18n.LangRu:     {"Один и тот же диалог при каждом запуске", "Скрывайте имя, эл. почту и фото профиля на экранах приветствия, настроек и обратной связи.", "Ключ Gemini API", "Хороший голосовой звонок", "Выполняется на этом компьютере"},
-		i18n.LangEs:     {"Misma conversación en cada ejecución", "Oculta tu nombre, correo y foto de perfil en las pantallas de bienvenida, ajustes y comentarios.", "Clave de API de Gemini", "Buena llamada de voz", "Se ejecuta en este equipo"},
-		i18n.LangDe:     {"Bei jedem Lauf derselbe Chat", "Blende deinen Namen, deine E-Mail-Adresse und dein Profilfoto auf den Begrüßungs-, Einstellungs- und Feedback-Bildschirmen aus.", "Gemini API-Schlüssel", "Guter Sprachanruf", "Läuft auf diesem Gerät"},
-		i18n.LangFr:     {"Même conversation à chaque exécution", "Masquez votre nom, votre adresse e-mail et votre photo de profil des écrans d'accueil, de paramètres et de commentaires.", "Clé API Gemini", "Bon appel vocal", "S'exécute sur cette machine"},
-		i18n.LangId:     {"Percakapan yang sama setiap kali dijalankan", "Sembunyikan nama, email, dan foto profil Anda dari layar sapaan, pengaturan, dan masukan.", "Kunci API Gemini", "Panggilan suara baik", "Berjalan di perangkat ini"},
-		i18n.LangTh:     {"ใช้การสนทนาเดิมทุกครั้งที่เรียกใช้", "ซ่อนชื่อ อีเมล และรูปโปรไฟล์ของคุณจากหน้าจอต้อนรับ การตั้งค่า และข้อเสนอแนะ", "คีย์ API ของ Gemini", "การสนทนาด้วยเสียงดี", "ทำงานบนเครื่องนี้"},
-		i18n.LangIt:     {"Stessa conversazione a ogni esecuzione", "Nascondi nome, e-mail e foto profilo dalle schermate di benvenuto, impostazioni e feedback.", "Chiave API Gemini", "Buona chiamata vocale", "In esecuzione su questa macchina"},
-		i18n.LangPl:     {"Ta sama rozmowa przy każdym uruchomieniu", "Ukryj imię, adres e-mail i zdjęcie profilowe na ekranach powitalnym, ustawień i opinii.", "Klucz API Gemini", "Dobre połączenie głosowe", "Działa na tym komputerze"},
-		i18n.LangAr:     {"نفس المحادثة في كل تشغيل", "إخفاء اسمك وبريدك الإلكتروني وصورة ملفك الشخصي من شاشات الترحيب والإعدادات والملاحظات.", "مفتاح Gemini API", "مكالمة صوتية جيدة", "يعمل على هذا الجهاز"},
-		i18n.LangUk:     {"Та сама розмова під час кожного запуску", "Приховайте своє ім'я, електронну пошту та фото профілю на екранах привітання, налаштувань і відгуку.", "Ключ Gemini API", "Вдалий голосовий виклик", "Виконується на цьому комп'ютері"},
-		i18n.LangHe:     {"אותה שיחה בכל הרצה", "הסתר את שמך, כתובת האימייל ותמונת הפרופיל ממסכי הפתיחה, ההגדרות והמשוב.", "מפתח Gemini API", "שיחה קולית טובה", "פועל במחשב זה"},
-		i18n.LangMs:     {"Perbualan sama setiap kali dijalankan", "Sembunyikan nama, e-mel dan foto profil anda daripada skrin alu-aluan, tetapan dan maklum balas.", "Kunci API Gemini", "Panggilan suara baik", "Berjalan pada komputer ini"},
+	// Antigravity 2.41.1+/2.43.1 natively translates 18 languages via /i18n/<locale>.json;
+	// mgy preserves fallback main.js bundles strictly for ar and he (absent upstream).
+	fallbackExpectations := map[string][]string{
+		i18n.LangAr: {"نفس المحادثة في كل تشغيل", "إخفاء اسمك وبريدك الإلكتروني وصورة ملفك الشخصي من شاشات الترحيب والإعدادات والملاحظات.", "مفتاح Gemini API", "مكالمة صوتية جيدة", "يعمل على هذا الجهاز"},
+		i18n.LangHe: {"אותה שיחה בכל הרצה", "הסתר את שמך, כתובת האימייל ותמונת הפרופיל ממסכי הפתיחה, ההגדרות והמשוב.", "מפתח Gemini API", "שיחה קולית טובה", "פועל במחשב זה"},
 	}
 
-	for lang, wants := range expectations {
+	for lang, wants := range fallbackExpectations {
 		out := string(LocalizeMainJSForLang(sample, lang))
 		for _, want := range wants {
 			if !strings.Contains(out, want) {
 				t.Errorf("[%s] missing translated 2.38.0 string %q in:\n%s", lang, want, out)
 			}
+		}
+	}
+
+	// Native upstream locales must leave main.js string literals untouched.
+	for _, lang := range []string{
+		i18n.LangZh, i18n.LangZhHant, i18n.LangJa, i18n.LangTr, i18n.LangVi,
+		i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs, i18n.LangDe,
+		i18n.LangFr, i18n.LangId, i18n.LangTh, i18n.LangIt, i18n.LangPl,
+		i18n.LangUk, i18n.LangMs,
+	} {
+		out := string(LocalizeMainJSForLang(sample, lang))
+		if out != string(sample) {
+			t.Errorf("[%s] expected native upstream locale to preserve main.js literals, got:\n%s", lang, out)
 		}
 	}
 }

@@ -10,26 +10,13 @@ import (
 )
 
 func TestLocalizeMainJS(t *testing.T) {
-	input := []byte(`const a = "New Conversation"; const b = { text: "Settings", tooltip:"Projects" }; const c = "Ask anything, @ to mention" + ", / for actions"; const d = "No Model Selected"; const e = "@import url('https://fonts.googleapis.com/css2');";`)
+	// Native upstream languages (including zh) now receive runtime patches only in main.js;
+	// static UI text is served from Antigravity's official /i18n/<locale>.json catalogs.
+	input := []byte(`const a = "New Conversation"; const b = { text: "Settings", tooltip:"Projects" }; const e = "@import url('https://fonts.googleapis.com/css2');";`)
 	output := LocalizeMainJS(input)
 
-	if !bytes.Contains(output, []byte(`"新建会话"`)) {
-		t.Errorf("expected output to contain '新建会话', got: %s", string(output))
-	}
-	if !bytes.Contains(output, []byte(`text: "系统设置"`)) {
-		t.Errorf("expected output to contain 'text: \"系统设置\"', got: %s", string(output))
-	}
-	if !bytes.Contains(output, []byte(`tooltip:"工程项目"`)) {
-		t.Errorf("expected output to contain 'tooltip:\"工程项目\"', got: %s", string(output))
-	}
-	if !bytes.Contains(output, []byte(`"输入任意内容，@ 提及"`)) {
-		t.Errorf("expected output to contain '输入任意内容，@ 提及', got: %s", string(output))
-	}
-	if !bytes.Contains(output, []byte(`"，/ 触发指令"`)) {
-		t.Errorf("expected output to contain '，/ 触发指令', got: %s", string(output))
-	}
-	if !bytes.Contains(output, []byte(`"未选择模型"`)) {
-		t.Errorf("expected output to contain '未选择模型', got: %s", string(output))
+	if !bytes.Contains(output, []byte(`"New Conversation"`)) || !bytes.Contains(output, []byte(`text: "Settings"`)) {
+		t.Errorf("expected native zh main.js to preserve JS literals verbatim, got: %s", string(output))
 	}
 	if bytes.Contains(output, []byte(`@import url('https://fonts.googleapis.com/`)) {
 		t.Errorf("expected fonts.googleapis.com to be stripped from output, got: %s", string(output))
@@ -92,144 +79,80 @@ func TestLocalizeMainJS_DisableOnboarding(t *testing.T) {
 	}
 }
 
-func TestLocalizeMainJS_V237FixesAndFourLangParity(t *testing.T) {
-	// Covers T2-005 (l$b thinkingDisplayName, Plan ordering), T2-009 (zh-Hant & ja settings/home parity),
-	// T2-010 (o6 greetings + ARIA labels), and T2-014 (theme preset keys & System Prompt).
+func TestLocalizeMainJS_FallbackBundlesArAndHeParity(t *testing.T) {
+	// Arabic and Hebrew are not bundled in Antigravity's native /i18n/*.json archive,
+	// so their static fallback bundles must remain complete and in strict key parity.
 	snippet := []byte(
 		`const l$b={low:"Low",medium:"Medium",high:"High",xhigh:"Extra",max:"Max"};` +
 			`q.set(k,r.thinkingDisplayName||(Object.hasOwn(l$b,k)?l$b[k]:void 0)||k);` +
 			`const a1={"aria-label":` + "`Plan, ${b} of ${c} steps done`" + `};` +
 			`const a2={"aria-label":` + "`${S.done} of ${S.total} steps done`" + `};` +
-			`const o6=[{named:a=>` + "`Hey ${a}, what should we build today?`" + `,unnamed:"Hey there, what should we build today?"},{named:a=>` + "`Welcome back, ${a}. Where should we pick up?`" + `,unnamed:"Welcome back. Where should we pick up?"},{named:a=>` + "`Good to see you, ${a}. What's next?`" + `,unnamed:"Good to see you. What's next?"}];` +
-			`const aria={"aria-label":` + "`Select project, current: ${od}`" + `,b:` + "`Branch, current: ${br}`" + `};` +
+			`const o6=[{named:a=>` + "`Hey ${a}, what should we build today?`" + `,unnamed:"Hey there, what should we build today?"}];` +
 			`const hjc={close:"Close",add:"Add",toc:"Table of contents",arrow_back:"Back",refresh:"Refresh"};` +
-			`function o3d(a){switch(a){case 2:return"Light";case 3:return"Dark";default:return"System"}}` +
 			`const themes={"Default Dark":"#111","Default Light":"#fff","Tokyo Night":"#1a1b26"};` +
 			`const hide={hideBreakdownForGroups:f=["System Prompt"],ui:{label:"System Prompt",description:"Customize the look and feel of the app."}};`,
 	)
 
-	// zh
-	zhOut := string(LocalizeMainJSForLang(snippet, "zh"))
+	arOut := string(LocalizeMainJSForLang(snippet, i18n.LangAr))
 	for _, want := range []string{
-		`xhigh:"极高"`,
 		`(Object.hasOwn(l$b,k)?l$b[k]:void 0)||r.thinkingDisplayName`,
-		"`步骤计划，已完成 ${b} / ${c} 步`",
-		"`已完成 ${S.done} / ${S.total} 步`",
-		"`你好 ${a}，今天想一起做点什么？`",
-		`"你好，今天想一起做点什么？"`,
-		"`选择项目，当前：${od}`",
-		"`分支，当前：${br}`",
-		`close:"关闭"`,
-		`default:return"跟随系统"`,
 		`"Default Dark":"#111"`,
-		`"Default Light":"#fff"`,
-		`"Tokyo Night":"#1a1b26"`,
 		`["System Prompt"]`,
-		`label:"系统提示词"`,
 	} {
-		if !strings.Contains(zhOut, want) {
-			t.Errorf("[zh] missing %q in:\n%s", want, zhOut)
+		if !strings.Contains(arOut, want) {
+			t.Errorf("[ar] missing %q in:\n%s", want, arOut)
 		}
 	}
-	if strings.Contains(zhOut, "Plan, 已完成") {
-		t.Errorf("[zh] mixed-language Plan regression found: %s", zhOut)
+	if strings.Contains(arOut, `close:"Close"`) {
+		t.Errorf("[ar] failed to translate close label:\n%s", arOut)
 	}
 
-	// zh-Hant
-	hantOut := string(LocalizeMainJSForLang(snippet, "zh-Hant"))
+	heOut := string(LocalizeMainJSForLang(snippet, i18n.LangHe))
 	for _, want := range []string{
-		`xhigh:"極高"`,
 		`(Object.hasOwn(l$b,k)?l$b[k]:void 0)||r.thinkingDisplayName`,
-		"`步驟計畫，已完成 ${b} / ${c} 步`",
-		"`你好 ${a}，今天想一起打造什麼？`",
-		"`選擇專案，目前：${od}`",
-		"`分支，目前：${br}`",
-		`close:"關閉"`,
-		`default:return"跟隨系統"`,
-		`label:"系統提示詞"`,
-	} {
-		if !strings.Contains(hantOut, want) {
-			t.Errorf("[zh-Hant] missing %q in:\n%s", want, hantOut)
-		}
-	}
-
-	// ja
-	jaOut := string(LocalizeMainJSForLang(snippet, "ja"))
-	for _, want := range []string{
-		`xhigh:"極高"`,
-		`(Object.hasOwn(l$b,k)?l$b[k]:void 0)||r.thinkingDisplayName`,
-		"`プラン、${b} / ${c} ステップ完了`",
-		"`${a} さん、今日は何を作りましょうか？`",
-		"`プロジェクトを選択、現在：${od}`",
-		"`ブランチ、現在：${br}`",
-		`close:"閉じる"`,
-		`default:return"システム"`,
-		`label:"システムプロンプト"`,
-	} {
-		if !strings.Contains(jaOut, want) {
-			t.Errorf("[ja] missing %q in:\n%s", want, jaOut)
-		}
-	}
-
-	// tr
-	trOut := string(LocalizeMainJSForLang(snippet, "tr"))
-	for _, want := range []string{
-		`xhigh:"Ekstra"`,
-		`(Object.hasOwn(l$b,k)?l$b[k]:void 0)||r.thinkingDisplayName`,
-		"`Plan, ${b} / ${c} adım tamamlandı`",
-		"`Merhaba ${a}, bugün ne inşa edelim?`",
-		"`Proje seçin, mevcut: ${od}`",
-		"`Dal, mevcut: ${br}`",
-		`close:"Kapat"`,
-		`default:return"Sistem"`,
+		`"Default Dark":"#111"`,
 		`["System Prompt"]`,
-		`label:"Sistem İstemi"`,
 	} {
-		if !strings.Contains(trOut, want) {
-			t.Errorf("[tr] missing %q in:\n%s", want, trOut)
+		if !strings.Contains(heOut, want) {
+			t.Errorf("[he] missing %q in:\n%s", want, heOut)
 		}
 	}
-}
+	if strings.Contains(heOut, `close:"Close"`) {
+		t.Errorf("[he] failed to translate close label:\n%s", heOut)
+	}
 
-func TestL10nDesktopBundleParityZhHantJaTr(t *testing.T) {
-	if len(l10nExactPatchesTr) != len(l10nExactPatchesJa) || len(l10nExactPatchesTr) != len(l10nExactPatchesZhHant) {
-		t.Fatalf("exact patch count mismatch: tr=%d ja=%d zhHant=%d", len(l10nExactPatchesTr), len(l10nExactPatchesJa), len(l10nExactPatchesZhHant))
+	if len(l10nExactPatchesHe) != len(l10nExactPatchesAr) {
+		t.Fatalf("exact patch count mismatch: he=%d ar=%d", len(l10nExactPatchesHe), len(l10nExactPatchesAr))
 	}
-	for i := range l10nExactPatchesJa {
-		if !bytes.Equal(l10nExactPatchesTr[i].old, l10nExactPatchesJa[i].old) {
-			t.Errorf("exact patch[%d] old mismatch: tr=%q vs ja=%q", i, string(l10nExactPatchesTr[i].old), string(l10nExactPatchesJa[i].old))
+	for i := range l10nExactPatchesAr {
+		if !bytes.Equal(l10nExactPatchesHe[i].old, l10nExactPatchesAr[i].old) {
+			t.Errorf("exact patch[%d] old mismatch: he=%q vs ar=%q", i, string(l10nExactPatchesHe[i].old), string(l10nExactPatchesAr[i].old))
 		}
 	}
-	if len(l10nPatchesTr) != len(l10nPatchesJa) || len(l10nPatchesTr) != len(l10nPatchesZhHant) {
-		t.Fatalf("regex/tpl patch count mismatch: tr=%d ja=%d zhHant=%d", len(l10nPatchesTr), len(l10nPatchesJa), len(l10nPatchesZhHant))
+	if len(l10nPatchesHe) != len(l10nPatchesAr) {
+		t.Fatalf("regex/tpl patch count mismatch: he=%d ar=%d", len(l10nPatchesHe), len(l10nPatchesAr))
 	}
-	for i := range l10nPatchesJa {
-		if l10nPatchesTr[i].anchor != l10nPatchesJa[i].anchor {
-			t.Errorf("l10nPatch[%d] anchor mismatch: tr=%q vs ja=%q", i, l10nPatchesTr[i].anchor, l10nPatchesJa[i].anchor)
+	for i := range l10nPatchesAr {
+		if l10nPatchesHe[i].anchor != l10nPatchesAr[i].anchor {
+			t.Errorf("l10nPatch[%d] anchor mismatch: he=%q vs ar=%q", i, l10nPatchesHe[i].anchor, l10nPatchesAr[i].anchor)
 		}
 	}
-	checkMapParity := func(name string, jaMap, trMap, hantMap map[string]string) {
-		for k := range jaMap {
-			if v, ok := trMap[k]; !ok || strings.TrimSpace(v) == "" {
-				t.Errorf("%s: missing or empty TR key %q", name, k)
-			}
-			if v, ok := hantMap[k]; !ok || strings.TrimSpace(v) == "" {
-				t.Errorf("%s: missing or empty zh-Hant key %q", name, k)
+	checkMapParity := func(name string, arMap, heMap map[string]string) {
+		for k := range arMap {
+			if v, ok := heMap[k]; !ok || strings.TrimSpace(v) == "" {
+				t.Errorf("%s: missing or empty HE key %q", name, k)
 			}
 		}
-		for k, v := range trMap {
-			if _, ok := jaMap[k]; !ok {
-				t.Errorf("%s: unexpected extra TR key %q", name, k)
-			}
-			if strings.ContainsAny(v, "\"\r\n\\") {
-				t.Errorf("%s: TR value for %q is not splice-safe: %q", name, k, v)
+		for k := range heMap {
+			if _, ok := arMap[k]; !ok {
+				t.Errorf("%s: unexpected extra HE key %q", name, k)
 			}
 		}
 	}
-	checkMapParity("l10nAnywhere", l10nAnywhereJa, l10nAnywhereTr, l10nAnywhereZhHant)
-	checkMapParity("l10nUIProp", l10nUIPropJa, l10nUIPropTr, l10nUIPropZhHant)
-	checkMapParity("l10nSafe", l10nSafeJa, l10nSafeTr, l10nSafeZhHant)
-	checkMapParity("l10nHeaderProp", l10nHeaderPropJa, l10nHeaderPropTr, l10nHeaderPropZhHant)
+	checkMapParity("l10nAnywhere", l10nAnywhereAr, l10nAnywhereHe)
+	checkMapParity("l10nUIProp", l10nUIPropAr, l10nUIPropHe)
+	checkMapParity("l10nSafe", l10nSafeAr, l10nSafeHe)
+	checkMapParity("l10nHeaderProp", l10nHeaderPropAr, l10nHeaderPropHe)
 }
 
 func TestLocalizeMainJS_GoogleFontsImportPreservesMermaidCSS(t *testing.T) {
@@ -261,7 +184,7 @@ func TestLocalizeMainJS_GoogleFontsImportPreservesMermaidCSS(t *testing.T) {
 	}
 }
 
-func TestL10nV241KeysParityAcrossAll19NonEnglishLocales(t *testing.T) {
+func TestL10nV241KeysParityForFallbackLocalesAndSupplements(t *testing.T) {
 	keys := []string{
 		"Reveal",
 		"Refresh plan",
@@ -276,12 +199,6 @@ func TestL10nV241KeysParityAcrossAll19NonEnglishLocales(t *testing.T) {
 		"Plugin updates available",
 		"Dismiss update",
 	}
-	nonEnLangs := []string{
-		i18n.LangZh, i18n.LangZhHant, i18n.LangJa, i18n.LangTr, i18n.LangVi,
-		i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs, i18n.LangDe,
-		i18n.LangFr, i18n.LangId, i18n.LangTh, i18n.LangIt, i18n.LangPl,
-		i18n.LangAr, i18n.LangUk, i18n.LangHe, i18n.LangMs,
-	}
 
 	var jsSnippet strings.Builder
 	catalogIn := make(map[string]map[string]string, len(keys))
@@ -295,7 +212,8 @@ func TestL10nV241KeysParityAcrossAll19NonEnglishLocales(t *testing.T) {
 		t.Fatalf("marshal catalog: %v", err)
 	}
 
-	for _, lang := range nonEnLangs {
+	// Arabic and Hebrew fallback bundles must translate all 2.41.x keys in both main.js and chrome.i18n catalogs.
+	for _, lang := range []string{i18n.LangAr, i18n.LangHe} {
 		jsOut := string(LocalizeMainJSForLang(snippetBytes, lang))
 		catOut := LocalizeDesktopI18nCatalogForLang(catalogBytes, lang)
 		var decoded map[string]struct {
@@ -312,6 +230,30 @@ func TestL10nV241KeysParityAcrossAll19NonEnglishLocales(t *testing.T) {
 			if strings.TrimSpace(gotMsg) == "" || gotMsg == k {
 				t.Errorf("[%s] chrome.i18n catalog left 2.41.x key %q untranslated (got %q)", lang, k, gotMsg)
 			}
+		}
+	}
+
+	// All 17 non-English upstream-native locales must carry compact native catalog supplements.
+	nativeLangs := []string{
+		i18n.LangZh, i18n.LangZhHant, i18n.LangJa, i18n.LangTr, i18n.LangVi,
+		i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs, i18n.LangDe,
+		i18n.LangFr, i18n.LangId, i18n.LangTh, i18n.LangIt, i18n.LangPl,
+		i18n.LangUk, i18n.LangMs,
+	}
+	suppIn := []byte(`{"1":{"message":"Your quota for this model is running low."},"2":{"message":"Learn more"}}`)
+	for _, lang := range nativeLangs {
+		out := SupplementNativeDesktopI18nCatalogForLang(suppIn, lang)
+		var decoded map[string]struct {
+			Message string `json:"message"`
+		}
+		if err := json.Unmarshal(out, &decoded); err != nil {
+			t.Fatalf("[%s] unmarshal supplemented catalog: %v", lang, err)
+		}
+		if decoded["1"].Message == "" || decoded["1"].Message == "Your quota for this model is running low." {
+			t.Errorf("[%s] native supplement missed quota warning", lang)
+		}
+		if decoded["2"].Message == "" || decoded["2"].Message == "Learn more" {
+			t.Errorf("[%s] native supplement missed Learn more", lang)
 		}
 	}
 }

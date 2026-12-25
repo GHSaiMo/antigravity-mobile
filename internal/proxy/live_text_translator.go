@@ -488,6 +488,9 @@ func liveTextNeedsTranslation(raw, targetLang string) bool {
 	if strings.HasPrefix(t, "/") || strings.Contains(t, "/Users/") || strings.Contains(t, "/home/") || strings.Contains(t, `C:\`) {
 		return false
 	}
+	if looksLikeBareCodeToken(t) || looksLikeShellCommand(t) || looksLikeLowercaseIdentifierSlug(t) {
+		return false
+	}
 
 	var hanCount, kanaCount, hangulCount, latinCount, cyrillicCount, arabicCount, thaiCount, hebrewCount int
 	var firstLetter rune

@@ -12,21 +12,16 @@ import (
 	"antigravity-mobile/internal/i18n"
 )
 
-// Gateway-level localization of the desktop workbench bundle (main.js).
+// Gateway-level patching and fallback localization of the desktop workbench bundle (main.js)
+// and Antigravity 2.41.1+ chrome.i18n catalogs (/i18n/<locale>.json).
 //
-// The bundle is translated once on the server (and cached by HandleDesktopStatic), so the
-// browser never walks or mutates the DOM. Translation is a single linear pass over the
-// bundle: every double-quoted string literal is looked up in hash tables, so cost is
-// O(bundle size) regardless of how many phrases the dictionaries hold. (The former
-// implementation ran one bytes.ReplaceAll per phrase and took ~10s for ~3800 rules.)
-//
-// Dictionaries:
-//   - l10nAnywhere / l10nUIProp / l10nHeaderProp   (l10n_dict_legacy.go) migrated rules
-//   - l10nSafe / l10nTern / l10nStrict              (l10n_dict_extra.go)  broader UI coverage
-//   - l10nPatches                                   (l10n_patches.go)     dynamic, concatenated text
-//
-// Keys are the raw JS source between the quotes of a literal, so literals containing
-// escapes (\n, \", …) must be written with the same escapes.
+// Antigravity 2.41.1+ natively ships official 30-locale /i18n/<locale>.json catalogs covering
+// 18 of Multigravity's 20 languages (en, zh-CN, zh-TW, ja, ko, fr, de, it, es, pt-BR, ru,
+// id, th, tr, vi, pl, uk, ms). For those 18 native languages, HandleDesktopStatic serves the
+// upstream /i18n/<locale>.json directly (with a tiny multi-word supplement map for the few
+// remaining untranslated phrases) and only applies essential non-language runtime patches to
+// main.js. Full dictionary-based main.js / catalog fallback localization is retained strictly
+// for Arabic (ar) and Hebrew (he), which upstream does not yet bundle.
 
 var reDisposeGC = regexp.MustCompile(`(this\._disposeEntry\([a-zA-Z0-9_$]+\)\s*\}\s*,\s*)(?:3E4|30000)(\s*\))`)
 var reDisposeGCV2 = regexp.MustCompile(`(\b[a-zA-Z0-9_$]+\.gcTimer=setTimeout\(\(\)=>\{[a-zA-Z0-9_$]+\.[a-zA-Z0-9_$]+\.get\([a-zA-Z0-9_$]+\)===[a-zA-Z0-9_$]+&&[a-zA-Z0-9_$]+\.holds<=0&&[a-zA-Z0-9_$]+\([a-zA-Z0-9_$]+,[a-zA-Z0-9_$]+\)\},)(?:3E4|30000)(\))`)
@@ -53,14 +48,13 @@ var reSubagentGroupKey = regexp.MustCompile(`(\w+)=(\w+)\((\w+)\[0\]\?\.metadata
 var reJ4InitState = regexp.MustCompile(`var \[(\w+),(\w+)\]=\(0,(\w+)\.useState\)\((\w+)\);(\w+)=typeof \w+==="function"\?\w+\(\w+\):\w+;var (\w+)=(\w+)\?\?\(typeof \w+==="string"\?\w+:void 0\);\w+=\(0,\w+\.useRef\)\(\w+\);\w+&&\(\w+\.current=!0\);var \[(\w+),(\w+)\]=\(0,\w+\.useState\)\(!1\);(\w+)!==void 0&&\w+!==\w+&&\(\w+\(\w+\),\w+\(\w+\)\);`)
 var reJ4OpacityInit = regexp.MustCompile(`var \[(\w+),(\w+)\]=\(0,(\w+)\.useState\)\((\w+)\);\(0,\w+\.useEffect\)\(\(\)=>\{(\w+)\?requestAnimationFrame\(\(\)=>\w+\(!0\)\):\w+\(!1\)\},\[\w+\]\);`)
 
+//  5. Live elapsed timers ($_c tool-group-elapsed & thinking seconds): compensate client/server
+//     clock skew via window.__mgyServerNow across all 20 languages.
+var reElapsedTimerServerNow = regexp.MustCompile(`([a-zA-Z0-9_$]+)=\(\{startedAtMs:(\w+)\}\)=>\{var \[(\w+),(\w+)\]=\(0,(\w+)\.useState\)\(\(\)=>Date\.now\(\)\);(\w+)\(\(\)=>\w+\(Date\.now\(\)\),1E3\);`)
+var reThinkingTimerServerNow = regexp.MustCompile(`(\w+)\(Math\.floor\(\(Date\.now\(\)-(\w+)\)/1E3\)\)`)
+
 // l10nMaxLiteral bounds how far we look for a literal's closing quote.
 const l10nMaxLiteral = 600
-
-// uiPropKeys are the legacy property names whose string values l10nUIProp may translate.
-var uiPropKeys = map[string]bool{
-	"text": true, "label": true, "tooltip": true, "tooltipText": true,
-	"placeholder": true, "title": true, `"aria-label"`: true,
-}
 
 // uiKeyExact / uiKeySuffixes decide whether `key:"literal"` carries user-visible text.
 // The dictionaries are curated, so a generous key list is safe: a literal is only ever
@@ -211,132 +205,34 @@ func isObjectPropertyKey(data []byte, start, end int) bool {
 	return i >= 0 && (data[i] == '{' || data[i] == ',')
 }
 
-// translateLiteral returns the translation for the literal content at data[start:end+1].
-func translateLiteral(data []byte, start, end int) (string, bool) {
-	content := data[start+1 : end]
-	if len(content) < 2 {
-		return "", false
-	}
-	zhAny, inAny := l10nAnywhere[string(content)]
-	zhProp, inProp := l10nUIProp[string(content)]
-	zhHdr, inHdr := l10nHeaderProp[string(content)]
-	zhSafe, inSafe := l10nSafe[string(content)]
-	zhTern, inTern := l10nTern[string(content)]
-	zhStrict, inStrict := l10nStrict[string(content)]
-	if !inAny && !inProp && !inHdr && !inSafe && !inTern && !inStrict {
-		return "", false
-	}
-	ctx := literalContext(data, start, end)
-	if ctx.call {
-		return "", false
-	}
-	// Legacy anywhere-rules also translate ===/case operands (settings navigation uses its
-	// titles as ids), but NEVER rewrite object-literal property keys (`{"Key": ...}`).
-	if inAny && !isObjectPropertyKey(data, start, end) {
-		return zhAny, true
-	}
-	if ctx.compare {
-		return "", false
-	}
-	if inProp && uiPropKeys[ctx.key] {
-		return zhProp, true
-	}
-	if inHdr && ctx.key == "header" {
-		return zhHdr, true
-	}
-	uiKey := ctx.key != "" && isUIKey(ctx.key)
-	if inStrict && (uiKey || ctx.child) {
-		return zhStrict, true
-	}
-	if inTern && (uiKey || ctx.child || ctx.tern) {
-		return zhTern, true
-	}
-	if inSafe && (ctx.key == "" || uiKey) {
-		return zhSafe, true
-	}
-	return "", false
-}
-
-// translateStringLiterals does the single-pass dictionary translation.
-// Every `"` is tried as a literal opening so a stray quote inside a regex, template or
-// single-quoted string can never desynchronise the scan.
-func translateStringLiterals(data []byte) []byte {
-	return translateStringLiteralsInto(data, nil)
-}
-
-func translateStringLiteralsInto(data, dst []byte) []byte {
-	var out []byte
-	last := 0
-	i := 0
-	for i < len(data) {
-		q := bytes.IndexByte(data[i:], '"')
-		if q < 0 {
-			break
-		}
-		start := i + q
-		end := -1
-		limit := start + l10nMaxLiteral
-		if limit > len(data) {
-			limit = len(data)
-		}
-		for j := start + 1; j < limit; j++ {
-			c := data[j]
-			if c == '\\' {
-				j++
-				continue
-			}
-			if c == '\n' {
-				break
-			}
-			if c == '"' {
-				end = j
-				break
-			}
-		}
-		if end > 0 {
-			if zh, ok := translateLiteral(data, start, end); ok {
-				if out == nil {
-					out = ensureL10nScratch(dst, len(data))
-				}
-				out = append(out, data[last:start+1]...)
-				out = append(out, zh...)
-				last = end
-				i = end + 1
-				continue
-			}
-		}
-		i = start + 1
-	}
-	if out == nil {
-		return data
-	}
-	return append(out, data[last:]...)
-}
-
 var (
-	anchorGoogleFontsImport  = []byte("fonts.googleapis.com/")
-	replGoogleFontsImport    = []byte("/* @import disabled */")
-	oldDisposeGCFast         = []byte("this._disposeEntry(a)},3E4)")
-	newDisposeGCFast         = []byte("this._disposeEntry(a)},0)")
-	anchorDisposeGC          = []byte("this._disposeEntry(")
-	anchorDisposeGCV2        = []byte(".gcTimer=setTimeout(")
-	replDisposeGC            = []byte("${1}0${2}")
-	anchorOnboardingNeed     = []byte(".includes(2)")
-	replOnboardingNeed       = []byte("${1}=!1")
-	anchorHasOnboarding      = []byte("hasOnboardingScreens:")
-	replHasOnboarding        = []byte("hasOnboardingScreens:!1")
-	anchorOnboardingFeature  = []byte("onboarding:{feature:{enabled:!0,screens:[")
-	replOnboardingFeature    = []byte("onboarding:{feature:{enabled:!1,screens:[]}")
-	anchorInitialStepsSlice  = []byte("minBatchSize:15,multiplier:.5,maxBatchSize:50")
-	replInitialStepsSlice    = []byte("${1}-250${2}minBatchSize:50,multiplier:1,maxBatchSize:250${3}")
-	anchorToolGroupKey       = []byte(`type:"toolGroupCollapsible"`)
-	replToolGroupKey         = []byte(`${1}=${2}(${3}[${3}.length-1]?.metadata);${4}.push({type:"toolGroupCollapsible",key:${8}?"tools-active":` + "`tools-end-$${${1}>=0?${1}:`pos$${${5}}`}`" + `,steps:${3},debugMode:${6},isActive:${7},isRunning:${8},focus:${9}})`)
-	anchorSubagentGroupKey   = []byte(`type:"subagentGroupCollapsible"`)
-	replSubagentGroupKey     = []byte(`${1}=${2}(${3}[${3}.length-1]?.metadata);${4}.push({type:"subagentGroupCollapsible",key:${1}>=0?` + "`subagent-group-$${${1}}`" + `:` + "`subagent-group-pos-$${${4}.length}`" + `,steps:${3}})`)
-	anchorJ4InitState        = []byte(`.current=!0);var [`)
-	replJ4InitState          = []byte(`var _j4i=${10}!==void 0?${10}:${4};var [${1},${2}]=(0,${3}.useState)(_j4i);${5}=typeof ${5}==="function"?${5}(${1}):${5};var ${6}=${7}??(typeof ${5}==="string"?${5}:void 0);${7}=(0,${3}.useRef)(_j4i);${1}&&(${7}.current=!0);var [${8},${9}]=(0,${3}.useState)(${10}??!1);${10}!==void 0&&${10}!==${8}&&(${9}(${10}),${2}(${10}));`)
-	anchorJ4OpacityInit      = []byte("?requestAnimationFrame((")
-	replJ4OpacityInit        = []byte(`var [${1},${2}]=(0,${3}.useState)(${5});(0,${3}.useEffect)(()=>{${5}?requestAnimationFrame(()=>${2}(!0)):${2}(!1)},[${5}]);`)
+	anchorGoogleFontsImport    = []byte("fonts.googleapis.com/")
+	replGoogleFontsImport      = []byte("/* @import disabled */")
+	oldDisposeGCFast           = []byte("this._disposeEntry(a)},3E4)")
+	newDisposeGCFast           = []byte("this._disposeEntry(a)},0)")
+	anchorDisposeGC            = []byte("this._disposeEntry(")
+	anchorDisposeGCV2          = []byte(".gcTimer=setTimeout(")
+	replDisposeGC              = []byte("${1}0${2}")
+	anchorOnboardingNeed       = []byte(".includes(2)")
+	replOnboardingNeed         = []byte("${1}=!1")
+	anchorHasOnboarding        = []byte("hasOnboardingScreens:")
+	replHasOnboarding          = []byte("hasOnboardingScreens:!1")
+	anchorOnboardingFeature    = []byte("onboarding:{feature:{enabled:!0,screens:[")
+	replOnboardingFeature      = []byte("onboarding:{feature:{enabled:!1,screens:[]}")
+	anchorInitialStepsSlice    = []byte("minBatchSize:15,multiplier:.5,maxBatchSize:50")
+	replInitialStepsSlice      = []byte("${1}-250${2}minBatchSize:50,multiplier:1,maxBatchSize:250${3}")
+	anchorToolGroupKey         = []byte(`type:"toolGroupCollapsible"`)
+	replToolGroupKey           = []byte(`${1}=${2}(${3}[${3}.length-1]?.metadata);${4}.push({type:"toolGroupCollapsible",key:${8}?"tools-active":` + "`tools-end-$${${1}>=0?${1}:`pos$${${5}}`}`" + `,steps:${3},debugMode:${6},isActive:${7},isRunning:${8},focus:${9}})`)
+	anchorSubagentGroupKey     = []byte(`type:"subagentGroupCollapsible"`)
+	replSubagentGroupKey       = []byte(`${1}=${2}(${3}[${3}.length-1]?.metadata);${4}.push({type:"subagentGroupCollapsible",key:${1}>=0?` + "`subagent-group-$${${1}}`" + `:` + "`subagent-group-pos-$${${4}.length}`" + `,steps:${3}})`)
+	anchorJ4InitState          = []byte(`.current=!0);var [`)
+	replJ4InitState            = []byte(`var _j4i=${10}!==void 0?${10}:${4};var [${1},${2}]=(0,${3}.useState)(_j4i);${5}=typeof ${5}==="function"?${5}(${1}):${5};var ${6}=${7}??(typeof ${5}==="string"?${5}:void 0);${7}=(0,${3}.useRef)(_j4i);${1}&&(${7}.current=!0);var [${8},${9}]=(0,${3}.useState)(${10}??!1);${10}!==void 0&&${10}!==${8}&&(${9}(${10}),${2}(${10}));`)
+	anchorJ4OpacityInit        = []byte("?requestAnimationFrame((")
+	replJ4OpacityInit          = []byte(`var [${1},${2}]=(0,${3}.useState)(${5});(0,${3}.useEffect)(()=>{${5}?requestAnimationFrame(()=>${2}(!0)):${2}(!1)},[${5}]);`)
+	anchorElapsedTimerServer   = []byte("{startedAtMs:")
+	replElapsedTimerServer     = []byte(`${1}=({startedAtMs:${2}})=>{var _sn=()=>window.__mgyServerNow?window.__mgyServerNow():Date.now(),_m0=(0,${5}.useRef)(_sn()),[${3},${4}]=(0,${5}.useState)(_sn);${6}(()=>${4}(_sn()),1E3);${2}=Math.min(${2},_m0.current);`)
+	anchorThinkingTimerServer  = []byte("viewableAt;")
+	replThinkingTimerServer    = []byte(`${1}(Math.floor(((window.__mgyServerNow?window.__mgyServerNow():Date.now())-${2})/1E3))`)
 )
 
 func patchMainJSInto(buf *l10nPingPong) {
@@ -377,11 +273,16 @@ func patchMainJSInto(buf *l10nPingPong) {
 	buf.replaceRegexpWindowed(reSubagentGroupKey, anchorSubagentGroupKey, replSubagentGroupKey, 512)
 	buf.replaceRegexpWindowed(reJ4InitState, anchorJ4InitState, replJ4InitState, 512)
 	buf.replaceRegexpWindowed(reJ4OpacityInit, anchorJ4OpacityInit, replJ4OpacityInit, 512)
+
+	// Compensate browser/server clock skew on live elapsed and thinking timers across all locales.
+	buf.replaceRegexpWindowed(reElapsedTimerServerNow, anchorElapsedTimerServer, replElapsedTimerServer, 160)
+	buf.replaceRegexpWindowed(reThinkingTimerServerNow, anchorThinkingTimerServer, replThinkingTimerServer, 160)
 }
 
 // PatchMainJS applies essential non-language runtime patches to upstream main.js
 // (stripping blocking Google Fonts imports, eliminating the 30s session-switch stream GC stall,
-// and neutralizing web onboarding redirect traps) while leaving UI copy in pristine native English.
+// neutralizing web onboarding redirect traps, anti-flicker keys, and timer clock-skew sync)
+// while leaving UI copy in pristine native English.
 func PatchMainJS(data []byte) []byte {
 	var buf l10nPingPong
 	buf.init(data)
@@ -398,29 +299,111 @@ type l10nLangBundle struct {
 	safe       map[string]string
 }
 
+// l10nLangBundles holds full static fallback dictionaries strictly for languages not yet
+// bundled in Antigravity's native 30-locale /i18n/<locale>.json archive (ar, he).
 var l10nLangBundles = map[string]l10nLangBundle{
-	i18n.LangZhHant: {l10nExactPatchesZhHant, l10nPatchesZhHant, l10nAnywhereZhHant, l10nUIPropZhHant, l10nHeaderPropZhHant, l10nSafeZhHant},
-	i18n.LangJa:     {l10nExactPatchesJa, l10nPatchesJa, l10nAnywhereJa, l10nUIPropJa, l10nHeaderPropJa, l10nSafeJa},
-	i18n.LangTr:     {l10nExactPatchesTr, l10nPatchesTr, l10nAnywhereTr, l10nUIPropTr, l10nHeaderPropTr, l10nSafeTr},
-	i18n.LangVi:     {l10nExactPatchesVi, l10nPatchesVi, l10nAnywhereVi, l10nUIPropVi, l10nHeaderPropVi, l10nSafeVi},
-	i18n.LangKo:     {l10nExactPatchesKo, l10nPatchesKo, l10nAnywhereKo, l10nUIPropKo, l10nHeaderPropKo, l10nSafeKo},
-	i18n.LangPtBR:   {l10nExactPatchesPtBR, l10nPatchesPtBR, l10nAnywherePtBR, l10nUIPropPtBR, l10nHeaderPropPtBR, l10nSafePtBR},
-	i18n.LangRu:     {l10nExactPatchesRu, l10nPatchesRu, l10nAnywhereRu, l10nUIPropRu, l10nHeaderPropRu, l10nSafeRu},
-	i18n.LangEs:     {l10nExactPatchesEs, l10nPatchesEs, l10nAnywhereEs, l10nUIPropEs, l10nHeaderPropEs, l10nSafeEs},
-	i18n.LangDe:     {l10nExactPatchesDe, l10nPatchesDe, l10nAnywhereDe, l10nUIPropDe, l10nHeaderPropDe, l10nSafeDe},
-	i18n.LangFr:     {l10nExactPatchesFr, l10nPatchesFr, l10nAnywhereFr, l10nUIPropFr, l10nHeaderPropFr, l10nSafeFr},
-	i18n.LangId:     {l10nExactPatchesId, l10nPatchesId, l10nAnywhereId, l10nUIPropId, l10nHeaderPropId, l10nSafeId},
-	i18n.LangTh:     {l10nExactPatchesTh, l10nPatchesTh, l10nAnywhereTh, l10nUIPropTh, l10nHeaderPropTh, l10nSafeTh},
-	i18n.LangIt:     {l10nExactPatchesIt, l10nPatchesIt, l10nAnywhereIt, l10nUIPropIt, l10nHeaderPropIt, l10nSafeIt},
-	i18n.LangPl:     {l10nExactPatchesPl, l10nPatchesPl, l10nAnywherePl, l10nUIPropPl, l10nHeaderPropPl, l10nSafePl},
-	i18n.LangAr:     {l10nExactPatchesAr, l10nPatchesAr, l10nAnywhereAr, l10nUIPropAr, l10nHeaderPropAr, l10nSafeAr},
-	i18n.LangUk:     {l10nExactPatchesUk, l10nPatchesUk, l10nAnywhereUk, l10nUIPropUk, l10nHeaderPropUk, l10nSafeUk},
-	i18n.LangHe:     {l10nExactPatchesHe, l10nPatchesHe, l10nAnywhereHe, l10nUIPropHe, l10nHeaderPropHe, l10nSafeHe},
-	i18n.LangMs:     {l10nExactPatchesMs, l10nPatchesMs, l10nAnywhereMs, l10nUIPropMs, l10nHeaderPropMs, l10nSafeMs},
+	i18n.LangAr: {l10nExactPatchesAr, l10nPatchesAr, l10nAnywhereAr, l10nUIPropAr, l10nHeaderPropAr, l10nSafeAr},
+	i18n.LangHe: {l10nExactPatchesHe, l10nPatchesHe, l10nAnywhereHe, l10nUIPropHe, l10nHeaderPropHe, l10nSafeHe},
 }
 
-// LocalizeMainJSForLang applies PatchMainJS and optional static UI localization for lang ("zh" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de" | "fr" | "id" | "th" | "it" | "pl" | "ar" | "uk" | "he" | "ms").
-// English ("en") returns patched native upstream English without text rewriting.
+// nativeDesktopI18nSupplements holds a tiny set of genuinely untranslated multi-word English
+// phrases observed in Antigravity's official native /i18n/<locale>.json catalogs so
+// SupplementNativeDesktopI18nCatalogForLang can patch them without carrying ~1.2 MB of dead
+// pre-2.41 main.js literal dictionaries.
+var nativeDesktopI18nSupplements = map[string]map[string]string{
+	i18n.LangZh: {
+		"Your quota for this model is running low.": "此模型的可用配额即将耗尽。",
+		"Copy Link":             "复制分享链接",
+		"Verification required": "需要验证",
+		"Learn more":            "了解更多",
+		"Got it":                "知道了",
+	},
+	i18n.LangZhHant: {
+		"Your quota for this model is running low.": "此模型的剩餘額度偏低。",
+		"Copy Link":  "複製連結",
+		"Learn more": "瞭解更多",
+	},
+	i18n.LangJa: {
+		"Your quota for this model is running low.": "このモデルの残りクォータが少なくなっています。",
+		"Copy Link":  "リンクをコピー",
+		"Learn more": "詳しく見る",
+	},
+	i18n.LangKo: {
+		"Your quota for this model is running low.": "이 모델의 할당량이 거의 남지 않았어요.",
+		"Copy Link":  "링크 복사",
+		"Learn more": "자세히 알아보기",
+	},
+	i18n.LangTr: {
+		"Your quota for this model is running low.": "Bu model için kotanız azalıyor.",
+		"Copy Link":  "Bağlantıyı Kopyala",
+		"Learn more": "Daha fazla bilgi",
+	},
+	i18n.LangVi: {
+		"Your quota for this model is running low.": "Hạn mức của bạn cho mô hình này sắp hết.",
+		"Copy Link":  "Sao chép liên kết",
+		"Learn more": "Tìm hiểu thêm",
+	},
+	i18n.LangPtBR: {
+		"Your quota for this model is running low.": "Sua cota para este modelo está acabando.",
+		"Copy Link":  "Copiar Link",
+		"Learn more": "Saiba mais",
+	},
+	i18n.LangRu: {
+		"Your quota for this model is running low.": "Квота для этой модели заканчивается.",
+		"Copy Link":  "Копировать ссылку",
+		"Learn more": "Подробнее",
+	},
+	i18n.LangEs: {
+		"Your quota for this model is running low.": "Tu cuota para este modelo se está agotando.",
+		"Copy Link":  "Copiar enlace",
+		"Learn more": "Más información",
+	},
+	i18n.LangDe: {
+		"Your quota for this model is running low.": "Dein Kontingent für dieses Modell wird knapp.",
+		"Copy Link":  "Link kopieren",
+		"Learn more": "Mehr erfahren",
+	},
+	i18n.LangFr: {
+		"Your quota for this model is running low.": "Votre quota pour ce modèle est presque épuisé.",
+		"Copy Link":  "Copier le lien",
+		"Learn more": "En savoir plus",
+	},
+	i18n.LangId: {
+		"Your quota for this model is running low.": "Kuota Anda untuk model ini hampir habis.",
+		"Copy Link":  "Salin tautan",
+		"Learn more": "Pelajari selengkapnya",
+	},
+	i18n.LangTh: {
+		"Your quota for this model is running low.": "โควตาสำหรับโมเดลนี้ใกล้หมดแล้ว",
+		"Copy Link":  "คัดลอกลิงก์",
+		"Learn more": "เรียนรู้เพิ่มเติม",
+	},
+	i18n.LangIt: {
+		"Your quota for this model is running low.": "La quota per questo modello sta per esaurirsi.",
+		"Copy Link":  "Copia link",
+		"Learn more": "Scopri di più",
+	},
+	i18n.LangPl: {
+		"Your quota for this model is running low.": "Limit dla tego modelu jest na wyczerpaniu.",
+		"Copy Link":  "Kopiuj link",
+		"Learn more": "Dowiedz się więcej",
+	},
+	i18n.LangUk: {
+		"Your quota for this model is running low.": "Ваша квота для цієї моделі майже вичерпана.",
+		"Copy Link":  "Копіювати посилання",
+		"Learn more": "Дізнатися більше",
+	},
+	i18n.LangMs: {
+		"Your quota for this model is running low.": "Kuota anda untuk model ini semakin berkurangan.",
+		"Copy Link":  "Salin pautan",
+		"Learn more": "Ketahui lebih lanjut",
+	},
+}
+
+// LocalizeMainJSForLang applies PatchMainJS and static fallback main.js localization for
+// languages not yet bundled in Antigravity's native /i18n/<locale>.json (ar, he).
+// All 18 upstream-native languages (including en, zh, zh-Hant, ja, ...) receive runtime
+// patches cleanly while UI copy is served directly from Antigravity's native /i18n/<locale>.json.
 func LocalizeMainJSForLang(data []byte, lang string) []byte {
 	var buf l10nPingPong
 	buf.init(data)
@@ -429,11 +412,6 @@ func LocalizeMainJSForLang(data []byte, lang string) []byte {
 		return buf.cur
 	}
 	norm := i18n.NormalizeLang(lang)
-	if norm == i18n.LangZh {
-		// Patches match raw upstream text, so they run before the literal pass.
-		buf.applyPatchSet(l10nExactPatches, l10nPatches)
-		return translateStringLiteralsInto(buf.cur, buf.scratch)
-	}
 	if bundle, ok := l10nLangBundles[norm]; ok {
 		buf.applyPatchSet(bundle.exacts, bundle.patches)
 		return translateStringLiteralsWithMapsInto(buf.cur, buf.scratch, bundle.anywhere, bundle.uiProp, bundle.headerProp, bundle.safe)
@@ -612,20 +590,14 @@ func desktopI18nDictForLang(norm string) map[string]string {
 	}
 
 	var dict map[string]string
-	if norm == i18n.LangZh {
-		dict = make(map[string]string, len(l10nSafe)+len(l10nTern)+len(l10nStrict)+len(l10nHeaderProp)+len(l10nUIProp)+len(l10nAnywhere))
-		mergeL10nMapIntoCatalogDict(dict, l10nSafe)
-		mergeL10nMapIntoCatalogDict(dict, l10nTern)
-		mergeL10nMapIntoCatalogDict(dict, l10nStrict)
-		mergeL10nMapIntoCatalogDict(dict, l10nHeaderProp)
-		mergeL10nMapIntoCatalogDict(dict, l10nUIProp)
-		mergeL10nMapIntoCatalogDict(dict, l10nAnywhere)
-	} else if bundle, exists := l10nLangBundles[norm]; exists {
+	if bundle, exists := l10nLangBundles[norm]; exists {
 		dict = make(map[string]string, len(bundle.safe)+len(bundle.headerProp)+len(bundle.uiProp)+len(bundle.anywhere))
 		mergeL10nMapIntoCatalogDict(dict, bundle.safe)
 		mergeL10nMapIntoCatalogDict(dict, bundle.headerProp)
 		mergeL10nMapIntoCatalogDict(dict, bundle.uiProp)
 		mergeL10nMapIntoCatalogDict(dict, bundle.anywhere)
+	} else if supp, exists := nativeDesktopI18nSupplements[norm]; exists {
+		dict = supp
 	}
 
 	desktopI18nDictMu.Lock()

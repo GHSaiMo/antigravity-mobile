@@ -18,7 +18,7 @@ import (
 func TestLocalizeDesktopI18nCatalogForLang(t *testing.T) {
 	rawCatalog := `{
 		"1006144710795670375": {"message": "Add MCP Servers"},
-		"1081293549197705125": {"message": "Loading…"},
+		"1081293549197705125": {"message": "Thinking…"},
 		"2000000000000000001": {"message": "Agent Settings", "description": "Settings section header"},
 		"2000000000000000002": {"message": "Hello $USER$ in $1", "placeholders": {"user": {"content": "$1"}}},
 		"2000000000000000003": {"message": "Untranslated Unique Phrase 9981"},
@@ -31,11 +31,12 @@ func TestLocalizeDesktopI18nCatalogForLang(t *testing.T) {
 		t.Fatalf("expected English catalog to remain verbatim")
 	}
 
-	// Simplified Chinese translates known entries (including Unicode ellipsis \u2026) and preserves metadata/placeholders/unknown keys.
-	zhOut := LocalizeDesktopI18nCatalogForLang([]byte(rawCatalog), i18n.LangZh)
-	var zhMap map[string]json.RawMessage
-	if err := json.Unmarshal(zhOut, &zhMap); err != nil {
-		t.Fatalf("zh catalog invalid JSON: %v (raw=%s)", err, string(zhOut))
+	// Fallback-bundled Arabic and Hebrew translate full English chrome.i18n catalogs
+	// (including Unicode ellipsis \u2026) while preserving metadata, placeholders, and unknown keys.
+	arOut := LocalizeDesktopI18nCatalogForLang([]byte(rawCatalog), i18n.LangAr)
+	var arMap map[string]json.RawMessage
+	if err := json.Unmarshal(arOut, &arMap); err != nil {
+		t.Fatalf("ar catalog invalid JSON: %v (raw=%s)", err, string(arOut))
 	}
 	assertMsg := func(m map[string]json.RawMessage, id, want string) {
 		t.Helper()
@@ -47,49 +48,48 @@ func TestLocalizeDesktopI18nCatalogForLang(t *testing.T) {
 			t.Errorf("entry %s message = %q, want %q", id, got, want)
 		}
 	}
-	assertMsg(zhMap, "1006144710795670375", "添加 MCP 服务")
-	assertMsg(zhMap, "1081293549197705125", "加载中…")
-	assertMsg(zhMap, "2000000000000000001", "智能体设置")
-	assertMsg(zhMap, "2000000000000000002", "Hello $USER$ in $1")
-	assertMsg(zhMap, "2000000000000000003", "Untranslated Unique Phrase 9981")
+	assertMsg(arMap, "1006144710795670375", l10nAnywhereAr["Add MCP Servers"])
+	assertMsg(arMap, "1081293549197705125", l10nAnywhereAr["Thinking..."])
+	assertMsg(arMap, "2000000000000000001", l10nAnywhereAr["Agent Settings"])
+	assertMsg(arMap, "2000000000000000002", "Hello $USER$ in $1")
+	assertMsg(arMap, "2000000000000000003", "Untranslated Unique Phrase 9981")
 
 	var settingsEntry map[string]any
-	if err := json.Unmarshal(zhMap["2000000000000000001"], &settingsEntry); err != nil {
+	if err := json.Unmarshal(arMap["2000000000000000001"], &settingsEntry); err != nil {
 		t.Fatalf("settings entry invalid JSON: %v", err)
 	}
 	if settingsEntry["description"] != "Settings section header" {
 		t.Errorf("expected description metadata preserved, got %v", settingsEntry["description"])
 	}
 	var meta string
-	if err := json.Unmarshal(zhMap["_meta"], &meta); err != nil || meta != "v2.41.1" {
-		t.Errorf("expected non-object _meta preserved, got %s", string(zhMap["_meta"]))
+	if err := json.Unmarshal(arMap["_meta"], &meta); err != nil || meta != "v2.41.1" {
+		t.Errorf("expected non-object _meta preserved, got %s", string(arMap["_meta"]))
 	}
 
-	// Traditional Chinese & Japanese translate via l10nLangBundles.
-	zhHantOut := LocalizeDesktopI18nCatalogForLang([]byte(rawCatalog), i18n.LangZhHant)
-	var zhHantMap map[string]json.RawMessage
-	if err := json.Unmarshal(zhHantOut, &zhHantMap); err != nil {
-		t.Fatalf("zh-Hant catalog invalid JSON: %v", err)
+	heOut := LocalizeDesktopI18nCatalogForLang([]byte(rawCatalog), i18n.LangHe)
+	var heMap map[string]json.RawMessage
+	if err := json.Unmarshal(heOut, &heMap); err != nil {
+		t.Fatalf("he catalog invalid JSON: %v", err)
 	}
-	var hantEntry map[string]any
-	if err := json.Unmarshal(zhHantMap["2000000000000000001"], &hantEntry); err != nil {
-		t.Fatalf("zh-Hant entry invalid: %v", err)
+	var heEntry map[string]any
+	if err := json.Unmarshal(heMap["2000000000000000001"], &heEntry); err != nil {
+		t.Fatalf("he entry invalid: %v", err)
 	}
-	if got, _ := hantEntry["message"].(string); got == "" || got == "Agent Settings" {
-		t.Errorf("expected zh-Hant translation for Agent Settings, got %q", got)
+	if got, _ := heEntry["message"].(string); got == "" || got == "Agent Settings" {
+		t.Errorf("expected he translation for Agent Settings, got %q", got)
 	}
 
-	jaOut := LocalizeDesktopI18nCatalogForLang([]byte(rawCatalog), i18n.LangJa)
-	var jaMap map[string]json.RawMessage
-	if err := json.Unmarshal(jaOut, &jaMap); err != nil {
-		t.Fatalf("ja catalog invalid JSON: %v", err)
+	// Native-covered languages (zh, ja, ...) apply only their lightweight supplement map on fallback catalogs.
+	zhSupp := LocalizeDesktopI18nCatalogForLang([]byte(`{"1":{"message":"Learn more"},"2":{"message":"Untranslated Unique Phrase 9981"}}`), i18n.LangZh)
+	var zhSuppMap map[string]map[string]any
+	if err := json.Unmarshal(zhSupp, &zhSuppMap); err != nil {
+		t.Fatalf("zh supplement catalog invalid JSON: %v", err)
 	}
-	var jaEntry map[string]any
-	if err := json.Unmarshal(jaMap["2000000000000000001"], &jaEntry); err != nil {
-		t.Fatalf("ja entry invalid: %v", err)
+	if got := zhSuppMap["1"]["message"]; got != "了解更多" {
+		t.Errorf("zh supplement expected 了解更多, got %q", got)
 	}
-	if got, _ := jaEntry["message"].(string); got == "" || got == "Agent Settings" {
-		t.Errorf("expected ja translation for Agent Settings, got %q", got)
+	if got := zhSuppMap["2"]["message"]; got != "Untranslated Unique Phrase 9981" {
+		t.Errorf("zh supplement should leave unrelated key untouched, got %q", got)
 	}
 
 	// Malformed JSON fails open without panicking or corrupting payload.
@@ -183,37 +183,37 @@ func TestHandleDesktopStaticI18nCatalogAndHardening(t *testing.T) {
 		t.Errorf("unexpected English catalog body: %s", recEn.Body.String())
 	}
 
-	// 3. Valid /i18n/en.json?lang=zh returns localized catalog with distinct ETag and supports gzip + 304.
-	recZh := httptest.NewRecorder()
-	reqZh := httptest.NewRequest(http.MethodGet, "/i18n/en.json?v=deadbeef&lang=zh&_mgy_i18n=1", nil)
-	reqZh.Header.Set("Accept-Encoding", "gzip")
-	p.HandleDesktopStatic(recZh, reqZh)
-	if recZh.Code != http.StatusOK {
-		t.Fatalf("GET /i18n/en.json?lang=zh status=%d, want 200", recZh.Code)
+	// 3. Valid /i18n/en.json?lang=ar falls back to /i18n/en.json + Arabic dictionary with distinct ETag, gzip + 304.
+	recAr := httptest.NewRecorder()
+	reqAr := httptest.NewRequest(http.MethodGet, "/i18n/en.json?v=deadbeef&lang=ar&_mgy_i18n=1", nil)
+	reqAr.Header.Set("Accept-Encoding", "gzip")
+	p.HandleDesktopStatic(recAr, reqAr)
+	if recAr.Code != http.StatusOK {
+		t.Fatalf("GET /i18n/en.json?lang=ar status=%d, want 200", recAr.Code)
 	}
-	if recZh.Header().Get("ETag") == recEn.Header().Get("ETag") {
-		t.Errorf("expected distinct ETag for zh vs en catalog")
+	if recAr.Header().Get("ETag") == recEn.Header().Get("ETag") {
+		t.Errorf("expected distinct ETag for ar vs en catalog")
 	}
-	if recZh.Header().Get("Content-Encoding") != "gzip" {
-		t.Fatalf("expected gzip Content-Encoding, got %q", recZh.Header().Get("Content-Encoding"))
+	if recAr.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("expected gzip Content-Encoding, got %q", recAr.Header().Get("Content-Encoding"))
 	}
-	zr, err := gzip.NewReader(recZh.Body)
+	zr, err := gzip.NewReader(recAr.Body)
 	if err != nil {
 		t.Fatalf("gzip reader: %v", err)
 	}
-	zhBodyBytes, err := io.ReadAll(zr)
+	arBodyBytes, err := io.ReadAll(zr)
 	_ = zr.Close()
 	if err != nil {
-		t.Fatalf("read gunzipped zh body: %v", err)
+		t.Fatalf("read gunzipped ar body: %v", err)
 	}
-	if !strings.Contains(string(zhBodyBytes), `"添加 MCP 服务"`) || !strings.Contains(string(zhBodyBytes), `"1006144710795670376"`) {
-		t.Errorf("expected localized zh catalog preserving numeric IDs, got: %s", string(zhBodyBytes))
+	if !strings.Contains(string(arBodyBytes), l10nSafeAr["Add MCP Servers"]) || !strings.Contains(string(arBodyBytes), `"1006144710795670376"`) {
+		t.Errorf("expected localized ar catalog preserving numeric IDs, got: %s", string(arBodyBytes))
 	}
 
-	// Conditional 304 for zh ETag.
+	// Conditional 304 for ar ETag.
 	rec304 := httptest.NewRecorder()
-	req304 := httptest.NewRequest(http.MethodGet, "/i18n/en.json?lang=zh", nil)
-	req304.Header.Set("If-None-Match", recZh.Header().Get("ETag"))
+	req304 := httptest.NewRequest(http.MethodGet, "/i18n/en.json?lang=ar", nil)
+	req304.Header.Set("If-None-Match", recAr.Header().Get("ETag"))
 	p.HandleDesktopStatic(rec304, req304)
 	if rec304.Code != http.StatusNotModified {
 		t.Errorf("conditional 304 status=%d, want 304", rec304.Code)

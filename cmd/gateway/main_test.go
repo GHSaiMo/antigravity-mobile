@@ -1787,15 +1787,16 @@ func TestI18nRouteSeparationDesktopAndPWA(t *testing.T) {
 		t.Fatalf("GET /i18n/en.json served wrong payload (collided with PWA dict?): %s", rrDesk.Body.String())
 	}
 
-	// 2. Upstream `/i18n/en.json` over unauthenticated Relay transport (static asset bypass) MUST also reach upstream.
-	reqRelay := httptest.NewRequest(http.MethodGet, "https://r-0353c891.hk1.multigravity.app/i18n/en.json?v=a1b2c3&lang=zh&_mgy_i18n=1", nil)
+	// 2. Upstream `/i18n/en.json` over unauthenticated Relay transport (static asset bypass) MUST also reach upstream
+	// and apply fallback catalog localization for languages absent upstream (e.g. Arabic).
+	reqRelay := httptest.NewRequest(http.MethodGet, "https://r-0353c891.hk1.multigravity.app/i18n/en.json?v=a1b2c3&lang=ar&_mgy_i18n=1", nil)
 	reqRelay = reqRelay.WithContext(e2ee.WithRelayTransport(reqRelay.Context()))
 	rrRelay := httptest.NewRecorder()
 	router.ServeHTTP(rrRelay, reqRelay)
 	if rrRelay.Code != http.StatusOK {
 		t.Fatalf("Relay GET /i18n/en.json status=%d body=%s", rrRelay.Code, rrRelay.Body.String())
 	}
-	if !strings.Contains(rrRelay.Body.String(), `"添加 MCP 服务"`) || strings.Contains(rrRelay.Body.String(), `"dict"`) {
+	if !strings.Contains(rrRelay.Body.String(), `"إضافة خوادم MCP"`) || strings.Contains(rrRelay.Body.String(), `"dict"`) {
 		t.Fatalf("Relay GET /i18n/en.json unexpected payload: %s", rrRelay.Body.String())
 	}
 

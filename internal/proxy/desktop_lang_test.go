@@ -215,71 +215,39 @@ func TestResolveDesktopLangPrecedence(t *testing.T) {
 	}
 }
 
-func TestLocalizeMainJSForLang_Trilingual(t *testing.T) {
+func TestLocalizeMainJSForLang_NativeAndFallback(t *testing.T) {
 	sample := []byte(`const a = "New Conversation"; const b = { text: "Settings", label: "Automations" }; const c = "This Computer"; const d = "@import url('https://fonts.googleapis.com/css2');"; this._disposeEntry(a)},3E4);`)
 
-	// English: patches applied, zero Chinese characters, native English preserved
-	enOut := LocalizeMainJSForLang(sample, i18n.LangEn)
-	if containsHan(enOut) {
-		t.Fatalf("EN bundle must contain zero Han chars, got: %s", string(enOut))
-	}
-	if !bytes.Contains(enOut, []byte(`"New Conversation"`)) || !bytes.Contains(enOut, []byte(`text: "Settings"`)) {
-		t.Fatalf("EN bundle should preserve native English strings, got: %s", string(enOut))
-	}
-	if bytes.Contains(enOut, []byte(`fonts.googleapis.com`)) || !bytes.Contains(enOut, []byte(`this._disposeEntry(a)},0)`)) {
-		t.Fatalf("EN bundle must still apply runtime patches, got: %s", string(enOut))
-	}
-
-	// Japanese: Japanese strings applied, patches applied
-	jaOut := LocalizeMainJSForLang(sample, i18n.LangJa)
-	if !bytes.Contains(jaOut, []byte(`"新しい会話"`)) || !bytes.Contains(jaOut, []byte(`text: "設定"`)) || !bytes.Contains(jaOut, []byte(`"このPC"`)) {
-		t.Fatalf("JA bundle missing expected Japanese translations: %s", string(jaOut))
-	}
-	if bytes.Contains(jaOut, []byte(`新建会话`)) || bytes.Contains(jaOut, []byte(`系统设置`)) {
-		t.Fatalf("JA bundle leaked Chinese strings: %s", string(jaOut))
-	}
-
-	// Traditional Chinese: authentic Taiwan/HK strings applied, zero Simplified Chinese leakage
-	zhHantOut := LocalizeMainJSForLang(sample, i18n.LangZhHant)
-	if !bytes.Contains(zhHantOut, []byte(`"新增對話"`)) || !bytes.Contains(zhHantOut, []byte(`text: "系統設定"`)) || !bytes.Contains(zhHantOut, []byte(`"這部電腦"`)) {
-		t.Fatalf("ZH-HANT bundle missing expected Traditional Chinese translations: %s", string(zhHantOut))
-	}
-	if bytes.Contains(zhHantOut, []byte(`新建会话`)) || bytes.Contains(zhHantOut, []byte(`系统设置`)) {
-		t.Fatalf("ZH-HANT bundle leaked Simplified Chinese strings: %s", string(zhHantOut))
+	// All 18 upstream-native languages apply runtime patches (strip Google Fonts, fix 30s GC stall)
+	// while keeping JS string literals pristine (UI copy comes from upstream /i18n/<locale>.json).
+	for _, lang := range []string{
+		i18n.LangEn, i18n.LangZh, i18n.LangZhHant, i18n.LangJa, i18n.LangTr,
+		i18n.LangVi, i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs,
+		i18n.LangDe, i18n.LangFr, i18n.LangId, "in-ID", i18n.LangTh,
+		i18n.LangIt, i18n.LangPl, i18n.LangUk, i18n.LangMs,
+	} {
+		out := LocalizeMainJSForLang(sample, lang)
+		if containsHan(out) {
+			t.Fatalf("%s bundle must not rewrite main.js literals with Han chars, got: %s", lang, string(out))
+		}
+		if !bytes.Contains(out, []byte(`"New Conversation"`)) || !bytes.Contains(out, []byte(`text: "Settings"`)) {
+			t.Fatalf("%s bundle should preserve native JS literals, got: %s", lang, string(out))
+		}
+		if bytes.Contains(out, []byte(`fonts.googleapis.com`)) || !bytes.Contains(out, []byte(`this._disposeEntry(a)},0)`)) {
+			t.Fatalf("%s bundle must still apply runtime patches, got: %s", lang, string(out))
+		}
 	}
 
-	// Turkish: Turkish strings applied, patches applied, zero Chinese/Japanese leakage
-	trOut := LocalizeMainJSForLang(sample, i18n.LangTr)
-	if containsHan(trOut) {
-		t.Fatalf("TR bundle must contain zero Han chars, got: %s", string(trOut))
-	}
-	if !bytes.Contains(trOut, []byte(`"Yeni Sohbet"`)) || !bytes.Contains(trOut, []byte(`text: "Ayarlar"`)) || !bytes.Contains(trOut, []byte(`"Bu Bilgisayar"`)) {
-		t.Fatalf("TR bundle missing expected Turkish translations: %s", string(trOut))
-	}
-	if bytes.Contains(trOut, []byte(`fonts.googleapis.com`)) || !bytes.Contains(trOut, []byte(`this._disposeEntry(a)},0)`)) {
-		t.Fatalf("TR bundle must still apply runtime patches, got: %s", string(trOut))
-	}
-
-	// Vietnamese, Korean, Brazilian Portuguese, Russian, Spanish, German, French, Indonesian (incl. legacy in-ID), Thai: localized strings + runtime patches, zero Han leakage
+	// Arabic and Hebrew (not in upstream /i18n/*.json) apply both runtime patches and full static localization.
 	for _, tc := range []struct {
 		lang string
 		conv string
 		set  string
 		comp string
 	}{
-		{i18n.LangVi, `"Cuộc trò chuyện mới"`, `text: "Cài đặt"`, `"Máy tính này"`},
-		{i18n.LangKo, `"새 대화"`, `text: "설정"`, `"이 컴퓨터"`},
-		{i18n.LangPtBR, `"Nova Conversa"`, `text: "Configurações"`, `"Este Computador"`},
-		{i18n.LangRu, `"Новый чат"`, `text: "Настройки"`, `"Этот компьютер"`},
-		{i18n.LangEs, `"Nuevo chat"`, `text: "Ajustes"`, `"Este equipo"`},
-		{i18n.LangDe, `"Neuer Chat"`, `text: "Einstellungen"`, `"Dieser Computer"`},
-		{i18n.LangFr, `"Nouvelle conversation"`, `text: "Paramètres"`, `"Cet ordinateur"`},
-		{i18n.LangId, `"Percakapan baru"`, `text: "Pengaturan"`, `"Komputer ini"`},
-		{"in-ID", `"Percakapan baru"`, `text: "Pengaturan"`, `"Komputer ini"`},
-		{i18n.LangTh, `"การสนทนาใหม่"`, `text: "การตั้งค่า"`, `"คอมพิวเตอร์เครื่องนี้"`},
-		{i18n.LangIt, `"Nuova conversazione"`, `text: "Impostazioni"`, `"Questo computer"`},
-		{i18n.LangPl, `"Nowa rozmowa"`, `text: "Ustawienia"`, `"Ten komputer"`},
 		{i18n.LangAr, `"محادثة جديدة"`, `text: "الإعدادات"`, `"هذا الحاسوب"`},
+		{i18n.LangHe, `"שיחה חדשה"`, `text: "הגדרות"`, `"מחשב זה"`},
+		{"iw-IL", `"שיחה חדשה"`, `text: "הגדרות"`, `"מחשב זה"`},
 	} {
 		out := LocalizeMainJSForLang(sample, tc.lang)
 		if containsHan(out) {
@@ -291,12 +259,6 @@ func TestLocalizeMainJSForLang_Trilingual(t *testing.T) {
 		if bytes.Contains(out, []byte(`fonts.googleapis.com`)) || !bytes.Contains(out, []byte(`this._disposeEntry(a)},0)`)) {
 			t.Fatalf("%s bundle must still apply runtime patches, got: %s", tc.lang, string(out))
 		}
-	}
-
-	// Chinese: existing behavior preserved
-	zhOut := LocalizeMainJSForLang(sample, i18n.LangZh)
-	if !bytes.Contains(zhOut, []byte(`"新建会话"`)) || !bytes.Contains(zhOut, []byte(`text: "系统设置"`)) {
-		t.Fatalf("ZH bundle missing expected Chinese translations: %s", string(zhOut))
 	}
 }
 
@@ -671,10 +633,20 @@ func TestDesktopAIAssistScriptContracts(t *testing.T) {
 		"RE_LOCAL_COUNT_LABEL",
 		"FAIL_BACKOFF_MS",
 		"st.lastTailText",
+		// 6-toggle Desktop Smart Translation alignment (merged live status = stepPlan + focus)
+		`[["stepPlanTranslateEnabled", "focusTranslateEnabled"], L.tLiveStatus, L.tLiveStatusSub]`,
+		`tLiveStatus: "实时状态翻译"`,
+		`tLiveStatus: "Live Status Translation"`,
+		// Swarm command & lowercase roster slug noise filters
+		`const SWARM_SUBCMDS = new Set([`,
+		`/^[a-z][a-z0-9_-]*$/.test(t)`,
 	} {
 		if !strings.Contains(js, want) {
 			t.Fatalf("desktop_ai_assist.js missing expected contract %q", want)
 		}
+	}
+	if strings.Contains(js, "tStepPlan:") || strings.Contains(js, "tFocus:") {
+		t.Fatal("desktop_ai_assist.js must merge tStepPlan and tFocus into unified tLiveStatus (6-toggle parity)")
 	}
 	if strings.Contains(js, "opacity: 0.72;") {
 		t.Fatal("desktop_ai_assist.js must NOT keep low-contrast opacity: 0.72 on .mgy-dock-qcd (T1-004)")

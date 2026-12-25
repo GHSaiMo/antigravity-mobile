@@ -10,52 +10,22 @@ import (
 )
 
 func TestLocalizeMainJSCheckedPassesThroughAndTranslates(t *testing.T) {
+	// Native upstream-covered languages (zh, ja, de, etc.) apply runtime patches only and leave JS literals intact.
 	in := []byte(`x="Thinking..."`)
-	out := localizeMainJSChecked(in)
-	if string(out) == string(in) {
-		t.Fatalf("expected translation, got unchanged output")
+	for _, nativeLang := range []string{i18n.LangZh, i18n.LangZhHant, i18n.LangJa, i18n.LangTr, i18n.LangVi, i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs, i18n.LangDe, i18n.LangFr, i18n.LangId, "in-ID", i18n.LangTh, i18n.LangIt, "it-CH", i18n.LangPl, "pl-PL", i18n.LangUk, "uk-UA", i18n.LangMs, "ms-MY"} {
+		if got := localizeMainJSCheckedForLang(in, nativeLang); string(got) != string(in) {
+			t.Fatalf("native upstream lang %s should leave JS literal unchanged, got %q", nativeLang, string(got))
+		}
 	}
-	outHant := localizeMainJSCheckedForLang(in, i18n.LangZhHant)
-	if string(outHant) == string(in) {
-		t.Fatalf("expected zh-Hant translation, got unchanged output")
-	}
-	outJa := localizeMainJSCheckedForLang(in, i18n.LangJa)
-	if string(outJa) == string(in) {
-		t.Fatalf("expected ja translation, got unchanged output")
-	}
-	outTr := localizeMainJSCheckedForLang(in, i18n.LangTr)
-	if string(outTr) == string(in) {
-		t.Fatalf("expected tr translation, got unchanged output")
-	}
-	if string(outTr) != `x="Düşünüyor..."` {
-		t.Fatalf("expected Turkish translation for Thinking..., got %q", string(outTr))
-	}
+	// Fallback-bundled languages (ar, he) still translate main.js literals directly.
 	for _, tc := range []struct {
 		lang string
 		want string
 	}{
-		{i18n.LangVi, `x="Đang suy nghĩ..."`},
-		{i18n.LangKo, `x="생각 중..."`},
-		{i18n.LangPtBR, `x="Pensando..."`},
-		{i18n.LangRu, `x="Размышляю..."`},
-		{i18n.LangEs, `x="Pensando..."`},
-		{i18n.LangDe, `x="Denkt nach..."`},
-		{i18n.LangFr, `x="Réflexion..."`},
-		{i18n.LangId, `x="Sedang berpikir..."`},
-		{"in-ID", `x="Sedang berpikir..."`},
-		{i18n.LangTh, `x="กำลังคิด..."`},
-		{i18n.LangIt, `x="Riflessione..."`},
-		{"it-CH", `x="Riflessione..."`},
-		{i18n.LangPl, `x="Myśli..."`},
-		{"pl-PL", `x="Myśli..."`},
 		{i18n.LangAr, `x="يفكر..."`},
 		{"ar-SA", `x="يفكر..."`},
-		{i18n.LangUk, `x="Міркує..."`},
-		{"uk-UA", `x="Міркує..."`},
 		{i18n.LangHe, `x="חושב..."`},
 		{"iw-IL", `x="חושב..."`},
-		{i18n.LangMs, `x="Sedang berfikir..."`},
-		{"ms-MY", `x="Sedang berfikir..."`},
 	} {
 		got := localizeMainJSCheckedForLang(in, tc.lang)
 		if string(got) != tc.want {
@@ -68,7 +38,7 @@ func TestLocalizeMainJSCheckedPassesThroughAndTranslates(t *testing.T) {
 	}
 }
 
-func TestL10nDesktopBundleParityFrIdTh(t *testing.T) {
+func TestL10nDesktopBundleParityArHe(t *testing.T) {
 	langs := []struct {
 		code       string
 		exact      []staticReplacement
@@ -78,15 +48,8 @@ func TestL10nDesktopBundleParityFrIdTh(t *testing.T) {
 		safe       map[string]string
 		headerProp map[string]string
 	}{
-		{"fr", l10nExactPatchesFr, l10nPatchesFr, l10nAnywhereFr, l10nUIPropFr, l10nSafeFr, l10nHeaderPropFr},
-		{"id", l10nExactPatchesId, l10nPatchesId, l10nAnywhereId, l10nUIPropId, l10nSafeId, l10nHeaderPropId},
-		{"th", l10nExactPatchesTh, l10nPatchesTh, l10nAnywhereTh, l10nUIPropTh, l10nSafeTh, l10nHeaderPropTh},
-		{"it", l10nExactPatchesIt, l10nPatchesIt, l10nAnywhereIt, l10nUIPropIt, l10nSafeIt, l10nHeaderPropIt},
-		{"pl", l10nExactPatchesPl, l10nPatchesPl, l10nAnywherePl, l10nUIPropPl, l10nSafePl, l10nHeaderPropPl},
 		{"ar", l10nExactPatchesAr, l10nPatchesAr, l10nAnywhereAr, l10nUIPropAr, l10nSafeAr, l10nHeaderPropAr},
-		{"uk", l10nExactPatchesUk, l10nPatchesUk, l10nAnywhereUk, l10nUIPropUk, l10nSafeUk, l10nHeaderPropUk},
 		{"he", l10nExactPatchesHe, l10nPatchesHe, l10nAnywhereHe, l10nUIPropHe, l10nSafeHe, l10nHeaderPropHe},
-		{"ms", l10nExactPatchesMs, l10nPatchesMs, l10nAnywhereMs, l10nUIPropMs, l10nSafeMs, l10nHeaderPropMs},
 	}
 
 	forbidden := []string{"reverse proxy", "proxy inverse", "proxy inverso", "odwrotne proxy", "بروكسي عكسي", "وكيل عكسي", "зворотний проксі", "פרוקסי הפוך", "proksi songsang", "反代", "封号", "account ban", "blocco account", "blokada konta", "حظر الحساب", "تجميد الحساب", "حظر", "блокування акаунта", "блокування облікового запису", "חסימת חשבון", "sekatan akaun", "pilule", "gélule", "capsule"}
@@ -100,23 +63,23 @@ func TestL10nDesktopBundleParityFrIdTh(t *testing.T) {
 	}
 
 	for _, l := range langs {
-		if len(l.exact) != len(l10nExactPatchesDe) {
-			t.Fatalf("[%s] exact patch count = %d, want %d", l.code, len(l.exact), len(l10nExactPatchesDe))
+		if len(l.exact) != len(l10nExactPatchesAr) {
+			t.Fatalf("[%s] exact patch count = %d, want %d", l.code, len(l.exact), len(l10nExactPatchesAr))
 		}
-		for i := range l10nExactPatchesDe {
-			if !bytes.Equal(l.exact[i].old, l10nExactPatchesDe[i].old) {
-				t.Errorf("[%s] exact patch[%d] old mismatch: got %q, want %q", l.code, i, string(l.exact[i].old), string(l10nExactPatchesDe[i].old))
+		for i := range l10nExactPatchesAr {
+			if !bytes.Equal(l.exact[i].old, l10nExactPatchesAr[i].old) {
+				t.Errorf("[%s] exact patch[%d] old mismatch: got %q, want %q", l.code, i, string(l.exact[i].old), string(l10nExactPatchesAr[i].old))
 			}
 			if hasHan(string(l.exact[i].new)) {
 				t.Errorf("[%s] exact patch[%d] leaked Han chars: %q", l.code, i, string(l.exact[i].new))
 			}
 		}
-		if len(l.patches) != len(l10nPatchesDe) {
-			t.Fatalf("[%s] regex/tpl patch count = %d, want %d", l.code, len(l.patches), len(l10nPatchesDe))
+		if len(l.patches) != len(l10nPatchesAr) {
+			t.Fatalf("[%s] regex/tpl patch count = %d, want %d", l.code, len(l.patches), len(l10nPatchesAr))
 		}
-		for i := range l10nPatchesDe {
-			if l.patches[i].anchor != l10nPatchesDe[i].anchor {
-				t.Errorf("[%s] patch[%d] anchor mismatch: got %q, want %q", l.code, i, l.patches[i].anchor, l10nPatchesDe[i].anchor)
+		for i := range l10nPatchesAr {
+			if l.patches[i].anchor != l10nPatchesAr[i].anchor {
+				t.Errorf("[%s] patch[%d] anchor mismatch: got %q, want %q", l.code, i, l.patches[i].anchor, l10nPatchesAr[i].anchor)
 			}
 			if hasHan(l.patches[i].repl) {
 				t.Errorf("[%s] patch[%d] leaked Han chars: %q", l.code, i, l.patches[i].repl)
@@ -148,73 +111,29 @@ func TestL10nDesktopBundleParityFrIdTh(t *testing.T) {
 				}
 			}
 		}
-		checkMap("l10nAnywhere", l10nAnywhereDe, l.anywhere)
-		checkMap("l10nUIProp", l10nUIPropDe, l.uiProp)
-		checkMap("l10nSafe", l10nSafeDe, l.safe)
-		checkMap("l10nHeaderProp", l10nHeaderPropDe, l.headerProp)
+		checkMap("l10nAnywhere", l10nAnywhereAr, l.anywhere)
+		checkMap("l10nUIProp", l10nUIPropAr, l.uiProp)
+		checkMap("l10nSafe", l10nSafeAr, l.safe)
+		checkMap("l10nHeaderProp", l10nHeaderPropAr, l.headerProp)
 	}
 }
 
 func TestL10nUkHeMsQualityAndRPC(t *testing.T) {
-	// Ensure Ukrainian dictionaries contain zero Russian-only Cyrillic letters (ы, э, ё, ъ).
-	checkNoRussianChars := func(section, k, v string) {
+	// Ensure Ukrainian RPC dictionary contains zero Russian-only Cyrillic letters (ы, э, ё, ъ).
+	for k, v := range l10nRPCExactUk {
 		if strings.ContainsAny(v, "ыэёъЫЭЁЪ") {
-			t.Errorf("[uk] %s (%q) contains Russian-only letter: %q", section, k, v)
+			t.Errorf("[uk] rpcExact (%q) contains Russian-only letter: %q", k, v)
 		}
 	}
-	for i, p := range l10nExactPatchesUk {
-		checkNoRussianChars("exact", string(p.old), string(p.new))
-		_ = i
-	}
-	for _, p := range l10nPatchesUk {
-		checkNoRussianChars("patch", p.anchor, p.repl)
-	}
-	for k, v := range l10nAnywhereUk {
-		checkNoRussianChars("anywhere", k, v)
-	}
-	for k, v := range l10nUIPropUk {
-		checkNoRussianChars("uiProp", k, v)
-	}
-	for k, v := range l10nSafeUk {
-		checkNoRussianChars("safe", k, v)
-	}
-	for k, v := range l10nHeaderPropUk {
-		checkNoRussianChars("headerProp", k, v)
-	}
-	for k, v := range l10nRPCExactUk {
-		checkNoRussianChars("rpcExact", k, v)
-	}
-
-	// Ensure Malay dictionaries do not leak Indonesianisms.
+	// Ensure Malay RPC dictionary does not leak Indonesianisms.
 	idBad := []string{"pengaturan", "peramban", "unduh", "unggah", "perbarui", "pembaruan", "hapus", "berkas", "proyek", "akun", "berpikir", "detik", "menit"}
-	checkNoIndonesian := func(section, k, v string) {
+	for k, v := range l10nRPCExactMs {
 		lv := strings.ToLower(v)
 		for _, bad := range idBad {
 			if strings.Contains(lv, bad) {
-				t.Errorf("[ms] %s (%q) contains Indonesianism %q: %q", section, k, bad, v)
+				t.Errorf("[ms] rpcExact (%q) contains Indonesianism %q: %q", k, bad, v)
 			}
 		}
-	}
-	for _, p := range l10nExactPatchesMs {
-		checkNoIndonesian("exact", string(p.old), string(p.new))
-	}
-	for _, p := range l10nPatchesMs {
-		checkNoIndonesian("patch", p.anchor, p.repl)
-	}
-	for k, v := range l10nAnywhereMs {
-		checkNoIndonesian("anywhere", k, v)
-	}
-	for k, v := range l10nUIPropMs {
-		checkNoIndonesian("uiProp", k, v)
-	}
-	for k, v := range l10nSafeMs {
-		checkNoIndonesian("safe", k, v)
-	}
-	for k, v := range l10nHeaderPropMs {
-		checkNoIndonesian("headerProp", k, v)
-	}
-	for k, v := range l10nRPCExactMs {
-		checkNoIndonesian("rpcExact", k, v)
 	}
 
 	// Exercise RPC localization for uk, he (+ iw-IL), and ms (+ ms-MY).
@@ -261,7 +180,7 @@ func TestL10nUkHeMsQualityAndRPC(t *testing.T) {
 		t.Errorf("ms RPC output2 mismatch: %s", msOut2)
 	}
 
-	// Verify splice-safety (backticks, ${, line breaks) and delimiter balance across uk/he/ms exact & regex patches.
+	// Verify splice-safety (backticks, ${, line breaks) and delimiter balance across fallback bundles (ar, he).
 	badVal := func(v string) bool { return strings.ContainsAny(v, "\"\\`\n\r") || strings.Contains(v, "${") }
 	for _, set := range []struct {
 		code       string
@@ -272,12 +191,12 @@ func TestL10nUkHeMsQualityAndRPC(t *testing.T) {
 		wantSnips  []string
 	}{
 		{
-			code:       i18n.LangUk,
-			exact:      l10nExactPatchesUk,
-			patches:    l10nPatchesUk,
-			maps:       []map[string]string{l10nAnywhereUk, l10nUIPropUk, l10nSafeUk, l10nHeaderPropUk},
+			code:       i18n.LangAr,
+			exact:      l10nExactPatchesAr,
+			patches:    l10nPatchesAr,
+			maps:       []map[string]string{l10nAnywhereAr, l10nUIPropAr, l10nSafeAr, l10nHeaderPropAr},
 			settingsIn: `const m=new Map(x.map(a=>[a.screen,a.label]));function fn(k){return m.get(k)??k}`,
-			wantSnips:  []string{`Account:"Акаунт"`, `"щойно"`, `toLocaleDateString("uk-UA"`, "`Виконано ", `"Міркує…"`},
+			wantSnips:  []string{`Account:"الحساب"`, `"الآن"`, `toLocaleDateString("ar-u-nu-latn"`, `"يفكر…"`},
 		},
 		{
 			code:       i18n.LangHe,
@@ -286,14 +205,6 @@ func TestL10nUkHeMsQualityAndRPC(t *testing.T) {
 			maps:       []map[string]string{l10nAnywhereHe, l10nUIPropHe, l10nSafeHe, l10nHeaderPropHe},
 			settingsIn: `const m=new Map(x.map(a=>[a.screen,a.label]));function fn(k){return m.get(k)??k}`,
 			wantSnips:  []string{`Account:"חשבון"`, `"ממש עכשיו"`, `toLocaleDateString("he-IL"`, `"הורצה פקודה אחת"`, `"חושב…"`},
-		},
-		{
-			code:       i18n.LangMs,
-			exact:      l10nExactPatchesMs,
-			patches:    l10nPatchesMs,
-			maps:       []map[string]string{l10nAnywhereMs, l10nUIPropMs, l10nSafeMs, l10nHeaderPropMs},
-			settingsIn: `const m=new Map(x.map(a=>[a.screen,a.label]));function fn(k){return m.get(k)??k}`,
-			wantSnips:  []string{`Account:"Akaun"`, `"baru sahaja"`, `toLocaleDateString("ms-MY"`, "`Menjalankan ", `"Sedang berfikir…"`},
 		},
 	} {
 		for _, m := range set.maps {

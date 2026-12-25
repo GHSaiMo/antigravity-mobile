@@ -62,15 +62,15 @@ func legacyApplyPatchSet(data []byte, exacts []staticReplacement, patches []l10n
 	return out
 }
 
-// buildSyntheticPatchSample 构造覆盖全部 exact 规则、前缀/空前缀 tpl 规则和常见 rx 规则的测试样本。
+// buildSyntheticPatchSample 构造覆盖全部 fallback exact 规则、前缀/空前缀 tpl 规则和常见 rx 规则的测试样本。
 func buildSyntheticPatchSample() []byte {
 	var sb strings.Builder
 	sb.WriteString(`const boot = "New Conversation";`)
-	for _, e := range l10nExactPatches {
+	for _, e := range l10nExactPatchesAr {
 		sb.WriteString(";\n")
 		sb.Write(e.old)
 	}
-	for idx, p := range l10nPatches {
+	for idx, p := range l10nPatchesAr {
 		if len(p.tplParts) > 0 {
 			sb.WriteString(";\nconst t")
 			sb.WriteString(fmt.Sprintf("%d", idx))
@@ -91,25 +91,11 @@ func buildSyntheticPatchSample() []byte {
 	return []byte(sb.String())
 }
 
-func TestL10nPatchEngine_ByteForByteParityAcrossAll19Languages(t *testing.T) {
+func TestL10nPatchEngine_ByteForByteParityForFallbackBundles(t *testing.T) {
 	sample := buildSyntheticPatchSample()
 	origCopy := append([]byte(nil), sample...)
 
-	// 1. 简体中文
-	wantZh := legacyApplyPatchSet(sample, l10nExactPatches, l10nPatches)
-	gotZh := applyL10nPatches(sample)
-	if !bytes.Equal(wantZh, gotZh) {
-		t.Fatalf("[zh] byte-for-byte mismatch vs legacy engine (want len=%d, got len=%d)", len(wantZh), len(gotZh))
-	}
-
-	// 2. 其余 18 种语言全量校验
-	allLangs := []string{
-		i18n.LangZhHant, i18n.LangJa, i18n.LangTr, i18n.LangVi, i18n.LangKo,
-		i18n.LangPtBR, i18n.LangRu, i18n.LangEs, i18n.LangDe, i18n.LangFr,
-		i18n.LangId, i18n.LangTh, i18n.LangIt, i18n.LangPl, i18n.LangAr,
-		i18n.LangUk, i18n.LangHe, i18n.LangMs,
-	}
-	for _, lang := range allLangs {
+	for _, lang := range []string{i18n.LangAr, i18n.LangHe} {
 		bundle, ok := l10nLangBundles[lang]
 		if !ok {
 			t.Fatalf("missing bundle entry for lang %q", lang)
@@ -121,7 +107,7 @@ func TestL10nPatchEngine_ByteForByteParityAcrossAll19Languages(t *testing.T) {
 		}
 	}
 
-	// 3. 验证调用方原始输入切片绝未被就地修改
+	// 验证调用方原始输入切片绝未被就地修改
 	if !bytes.Equal(sample, origCopy) {
 		t.Fatal("input slice was mutated in place by l10n patch engine")
 	}
@@ -246,11 +232,10 @@ func TestL10nPatchEngine_EdgeCasesAndZeroMatchNoAlloc(t *testing.T) {
 		sharedCopy := append([]byte(nil), shared...)
 
 		wantSubstr := map[string]string{
-			i18n.LangZh:     `"新建会话"`,
-			i18n.LangZhHant: `"新增對話"`,
-			i18n.LangJa:     `"新しい会話"`,
-			i18n.LangDe:     `"Neuer Chat"`,
-			i18n.LangAr:     `"محادثة جديدة"`,
+			i18n.LangZh: `"New Conversation"`,
+			i18n.LangJa: `"New Conversation"`,
+			i18n.LangAr: `"محادثة جديدة"`,
+			i18n.LangHe: `"שיחה חדשה"`,
 		}
 		var wg sync.WaitGroup
 		for lang, substr := range wantSubstr {
@@ -269,14 +254,15 @@ func TestL10nPatchEngine_EdgeCasesAndZeroMatchNoAlloc(t *testing.T) {
 		}
 	})
 
-	// 2. 全程无命中输入：PatchMainJS 与 applyL10nPatches 均零拷贝、零分配返回原切片
+	// 2. 全程无命中输入：PatchMainJS 与 applyL10nPatchSet(ar) 均零拷贝、零分配返回原切片
 	inert := bytes.Repeat([]byte("const x = 1234567890;\n"), 4096)
 	inertCopy := append([]byte(nil), inert...)
+	applyAr := func(b []byte) []byte { return applyL10nPatchSet(b, l10nExactPatchesAr, l10nPatchesAr) }
 	if out := PatchMainJS(inert); len(out) != len(inert) || &out[0] != &inert[0] {
 		t.Fatalf("expected PatchMainJS no-match to return original backing slice unchanged (len=%d)", len(out))
 	}
-	if out := applyL10nPatches(inert); len(out) != len(inert) || &out[0] != &inert[0] {
-		t.Fatalf("expected applyL10nPatches no-match to return original backing slice unchanged (len=%d)", len(out))
+	if out := applyAr(inert); len(out) != len(inert) || &out[0] != &inert[0] {
+		t.Fatalf("expected applyAr no-match to return original backing slice unchanged (len=%d)", len(out))
 	}
 	// testing.AllocsPerRun counts process-wide MemStats.Mallocs; in full-package `go test ./...`
 	// runs, detached background goroutines from earlier proxy tests can briefly allocate during
@@ -304,7 +290,7 @@ func TestL10nPatchEngine_EdgeCasesAndZeroMatchNoAlloc(t *testing.T) {
 		t.Fatalf("expected 0 allocs on no-match %s, got min %.2f across 5 attempts", name, minAllocs)
 	}
 	assertZeroAllocs("PatchMainJS", PatchMainJS)
-	assertZeroAllocs("applyL10nPatches", applyL10nPatches)
+	assertZeroAllocs("applyL10nPatchSet(ar)", applyAr)
 	if !bytes.Equal(inert, inertCopy) {
 		t.Fatal("inert input slice was mutated")
 	}
@@ -332,7 +318,7 @@ func BenchmarkLocalizeMainJS_13MiB(b *testing.B) {
 	b.SetBytes(int64(len(data)))
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		out := LocalizeMainJSForLang(data, i18n.LangZh)
+		out := LocalizeMainJSForLang(data, i18n.LangAr)
 		if len(out) == 0 {
 			b.Fatal("empty output")
 		}

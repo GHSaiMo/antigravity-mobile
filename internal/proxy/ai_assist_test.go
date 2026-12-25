@@ -765,6 +765,28 @@ func TestLiveTextNeedsTranslation_MixedLanguageAndLocales(t *testing.T) {
 		// Paths & empty
 		{"/Users/hal9000/Projects/antigravity-mobile", "zh-Hans", false},
 		{"", "zh-Hans", false},
+		// Swarm roster slugs & swarm tool commands must be skipped (zero LLM noise)
+		{"verifier-core", "zh-Hans", false},
+		{"http-sec-fixer", "zh-Hans", false},
+		{"infra-vision-fixer", "zh-Hans", false},
+		{"core-focus-fixer", "zh-Hans", false},
+		{"store-kernel", "zh-Hans", false},
+		{"worker-sched", "zh-Hans", false},
+		{"delivery-guard", "zh-Hans", false},
+		{"log-analyst", "zh-Hans", false},
+		{"web", "zh-Hans", false},
+		{"integrator", "zh-Hans", false},
+		{"worker", "zh-Hans", false},
+		{"swarm add audit-paths", "zh-Hans", false},
+		{"swarm add perf-scan", "zh-Hans", false},
+		{"swarm models", "zh-Hans", false},
+		{"swarm status", "zh-Hans", false},
+		{"swarm kill worker-1", "zh-Hans", false},
+		// Capitalized status words & natural Swarm prose must still translate
+		{"Working", "zh-Hans", true},
+		{"Implementation", "zh-Hans", true},
+		{"Swarm status overview", "zh-Hans", true},
+		{"Swarm board translation", "zh-Hans", true},
 		// English target -> never translate
 		{"Update iOS layout, trackpad cursor, and HUD", "en", false},
 		{"更新 iOS 布局", "en-US", false},
@@ -2164,6 +2186,17 @@ func TestStepDetailTranslate_T2006DecouplingT2008PlaceholdersAndT2013CacheShellF
 		`kubectl get pods -n prod | grep CrashLoopBackOff`,
 		`$ go build ./cmd/gateway`,
 		`./scripts/deploy.sh --env=staging`,
+		`swarm add audit-paths`,
+		`swarm add monitor`,
+		`swarm add bugs-cockpit`,
+		`swarm models`,
+		`swarm status`,
+		`swarm kill worker-1`,
+		`verifier-core`,
+		`http-sec-fixer`,
+		`worker`,
+		`integrator`,
+		`web`,
 	} {
 		if stepDetailNeedsTranslation(cmd, "zh-Hans") {
 			t.Errorf("expected CLI command to be skipped by stepDetailNeedsTranslation: %q", cmd)
@@ -2174,6 +2207,10 @@ func TestStepDetailTranslate_T2006DecouplingT2008PlaceholdersAndT2013CacheShellF
 		"Go ahead and check the sidebar contrast.",
 		"Check the [[MGY_0]] file and run [[MGY_1]] before deploying to [[MGY_2]].",
 		"Reading configuration files and verifying step translation.",
+		"Swarm status overview",
+		"Swarm board translation",
+		"Working",
+		"Implementation",
 	} {
 		if !stepDetailNeedsTranslation(prose, "zh-Hans") {
 			t.Errorf("expected natural prose to require translation: %q", prose)
