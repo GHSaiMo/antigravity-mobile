@@ -27,7 +27,8 @@
 - **全栈安全加固、性能提速与多租户中继升级（Go 网关 / Hub / Relay / Web，`#224`–`#229`、`#234`）**：
   - **`mgy-relay` v1.3.0 多租户隔离（`#234`）**：支持多租户隔离、按租户 SNI 证书、`SIGHUP` 热重载及只验签备用密钥 + `401` 响应式池刷新；
   - **全链路安全审计闭环**：集中加固 Auth/E2EE/Hub/Proxy/Relay/Web 的 SSRF、WS/RPC 主机策略、OAuth state、SVG CSS 逃逸、Markdown 哨兵注入、Unix TOCTOU 与 FFmpeg/ZIP 边界限制；
-  - **核心热路径提速与并发修复**：`LocalizeMainJS` 提速 8.6 倍，优化 Swarm `304` 快路径与纯 Go SQLite 过滤；修复 UTF-8 产物标题截断乱码与嵌入 URI 解码，合并 `#224`–`#229` 并发竞态、Windows 日志轮转与推送通知竞态修复。
+  - **核心热路径提速与并发修复**：`LocalizeMainJS` 提速 8.6 倍，优化 Swarm `304` 快路径与纯 Go SQLite 过滤；修复 UTF-8 产物标题截断乱码与嵌入 URI 解码，合并 `#224`–`#229` 并发竞态、Windows 日志轮转与推送通知竞态修复；
+  - **陈旧会话误告警、灵动岛残留轮询与进程识别补强（`#235`）**：堵住基线/过期历史会话误触发告警、灵动岛 `ExistingOnly` 经 Hub 转发误升格 Push-to-Start 及超 12h 僵尸会话重复轮询边界；排除 `agy --hub` 误判为独立 CLI 进程（含 Windows/POSIX 进程识别）；精简桌面端 18 语种 l10n 冗余词库、对齐 6 开关设置弹窗并过滤 Swarm 翻译噪音。
 
 > 同步完整包含 `v1.4.0-beta.1` 全量更新（灵动岛僵尸卡片根治 `#222`、通知/灵动岛权限同步 `#220`、长对话扩窗贴底 `#221` 与长富文本防栈溢出、下拉刷新彩虹「M」修复 `#219`、Option A+ 新手引导、智能翻译覆盖 `/btw` `#223` 等）。
 
@@ -65,7 +66,8 @@
 - **Full-Stack Security Hardening, Performance Gains & Multi-Tenant Relay v1.3.0 (Gateway / Hub / Relay / Web, `#224`–`#229`, `#234`)**:
   - **`mgy-relay` v1.3.0 Multi-Tenant Isolation (`#234`)**: Added multi-tenant isolation, per-tenant SNI certs, `SIGHUP` hot-reload, verify-only extra signing secrets, and reactive `401` pool refresh;
   - **Comprehensive Security Audit Fixes**: Hardened SSRF, WS/RPC host policies, OAuth callback state, SVG CSS escape guards, Markdown sentinel protection, Unix no-follow TOCTOU, and FFmpeg/ZIP bounds across Auth/E2EE/Hub/Proxy/Relay/Web;
-  - **Performance & Concurrency Fixes**: Sped up `LocalizeMainJS` 8.6x, optimized Swarm `304` fast path and pure-Go SQLite filtering, fixed UTF-8 artifact title slicing mojibake and embed URI decoding, and resolved concurrency/notifier/Windows log-rotation fixes (`#224`–`#229`).
+  - **Performance & Concurrency Fixes**: Sped up `LocalizeMainJS` 8.6x, optimized Swarm `304` fast path and pure-Go SQLite filtering, fixed UTF-8 artifact title slicing mojibake and embed URI decoding, and resolved concurrency/notifier/Windows log-rotation fixes (`#224`–`#229`);
+  - **Stale-Session Notification, Live Activity & Process-Classification Hardening (`#235`)**: Closed residual stale-session alert, Hub `ExistingOnly` Live Activity push-to-start, and >12h zombie polling edge cases; excluded `agy --hub` from CLI process classification across POSIX/Windows; slimmed 18-locale desktop l10n dictionaries, aligned the 6-toggle desktop settings modal, and filtered Swarm translation noise.
 
 > Includes all cumulative changes from `v1.4.0-beta.1` (Live Activity zombie-card elimination `#222`, notification/LA permission sync `#220`, long-chat bottom pinning `#221`, balanced rich-text concat, pull-to-refresh "M" fix `#219`, Option A+ onboarding, and Smart Translation for `/btw` `#223`).
 
