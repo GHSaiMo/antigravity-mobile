@@ -252,7 +252,7 @@ make test           # Go 단위 및 통합 테스트 실행
 
 | 기능 | 공식 Antigravity Mobile & Web | 원격 데스크톱 (RDP / RustDesk / VNC) | 서드파티 멀티 에이전트 래퍼 | **Multigravity (네이티브 로컬 컴패니언 · MIT)** |
 | :--- | :--- | :--- | :--- | :--- |
-| **OS·기기·지역 지원** | iOS 26+ / Android 14+ 필수(Android Wi-Fi 태블릿 미지원); EEA·영국·스위스·Gemini Enterprise 제외 | 범용 화면 스트리밍 뷰어 | 별도 래퍼 UI (제품별 상이) | **iOS 17+ / iPad / iPhone Duo(App Store), Android 8.0+(폰·태블릿·서명 APK) 및 Web; EEA/영국/Enterprise 포함 전 세계 사용 가능** |
+| **OS·기기·지역 지원** | iOS 26+ / Android 14+ 필수(Android Wi-Fi 태블릿 미지원); EEA·영국·스위스·Gemini Enterprise 제외 | 범용 화면 스트리밍 뷰어 | 별도 래퍼 UI (제품별 상이) | **iOS 17+ / iPad / iPhone Duo(App Store), Android 8.0+(폰·태블릿·Google Play/서명 APK) 및 Web; EEA/영국/Enterprise 포함 전 세계 사용 가능** |
 | **언어 및 AI 어시스트** | 영어 UI 전용 | 데스크톱 화면 그대로 미러링 | 벤더별 상이 | **UI·푸시 20개 언어 네이티브 지원(한국어 포함) + 내장 AI 지연 번역 및 다음 프롬프트 제안** |
 | **잠금 화면 승인 & Dynamic Island** | 민감 정보 가림 일반 푸시만 지원; Dynamic Island·실시간 현황·홈 위젯 없음 | 없음 (화면 뷰어 실행 필요) | 제한적 / 플랫폼별 상이 | **네이티브 APNs 잠금 화면 원탭 허용/거부, Dynamic Island 실시간 단계, 실시간 현황, CarPlay 및 독립형 watchOS(`v1.3.9`)** |
 | **5시간/주간 할당량·캐시·멀티 계정** | 5시간/주간 위젯, 토큰 히트맵, 계정 빠른 전환 없음 | 데스크톱 화면에서만 확인 | Antigravity 실제 할당량 동기화 누락 잦음 | **5개 풀 5h/7d 게이지, iOS/Android 홈·잠금 위젯, 20주 히트맵, 컨텍스트 분석 및 본인 다계정 전환** |
@@ -263,13 +263,13 @@ make test           # Go 단위 및 통합 테스트 실행
 ## ❓ 자주 묻는 질문 (FAQ)
 
 - **Google 공식 Antigravity Mobile 앱이 출시되었는데, 왜 Multigravity를 선택하거나 함께 쓰나요?**  
-  Google은 2026년 12월 공식 네이티브 **Antigravity Mobile**(`iOS 26+` / `Android 14+`)을 출시했으며, 노트북을 끈 채 Google 클라우드에서 **Remote Agents**를 돌릴 때 매우 편리합니다. **Multigravity**(`GHSaiMo/antigravity-mobile`, [multigravity.app/ko.html](https://multigravity.app/ko.html))는 공식 앱과 충돌 없이 보완하는 **100% 무료 MIT 오픈소스·로컬 우선 파워 유저 워크벤치**로, **EEA·영국·스위스, Gemini Enterprise 또는 원격 제어가 잠긴 Workspace 환경**, **iOS 17–25·Android 8–13·Android 태블릿·Google Play 없는 직접 APK 설치**, **한국어 포함 20개 언어 네이티브 UI 및 AI 자동 번역**, **Dynamic Island 원탭 승인·잠금 화면 실시간 현황·iOS/Android 5h/7d 할당량 위젯·20주 히트맵·계정 전환**, 모바일 **PTY 터미널·Git Commit & Push·코드 되돌리기·양방향 음성·`/btw`·200MB 미디어/ZIP 업로드**, 그리고 LAN/Tailscale/IPv6/자체 릴레이 기반 **영지식 E2EE**가 필요할 때 최적입니다. *(참고: 스토어의 동명 "Antigravity" 드론 앱과는 무관합니다.)*
+  Google은 2026년 12월 공식 네이티브 **Antigravity Mobile**(`iOS 26+` / `Android 14+`)을 출시했으며, 노트북을 끈 채 Google 클라우드에서 **Remote Agents**를 돌릴 때 매우 편리합니다. **Multigravity**(`GHSaiMo/antigravity-mobile`, [multigravity.app/ko.html](https://multigravity.app/ko.html))는 공식 앱과 충돌 없이 보완하는 **100% 무료 MIT 오픈소스·로컬 우선 파워 유저 워크벤치**로, **EEA·영국·스위스, Gemini Enterprise 또는 원격 제어가 잠긴 Workspace 환경**, **iOS 17–25·Android 8–13·Android 태블릿·[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)(`v1.3.9`, 177개 지역) 또는 직접 서명 APK 설치**, **한국어·일본어·히브리어 포함 20개 언어 네이티브 UI 및 AI 자동 번역**, **Dynamic Island 원탭 승인·잠금 화면 실시간 현황·iOS/Android 5h/7d 할당량 위젯·20주 히트맵·계정 전환**, 모바일 **PTY 터미널·Git Commit & Push·코드 되돌리기·양방향 음성·`/btw`·200MB 미디어/ZIP 업로드**, 그리고 LAN/Tailscale/IPv6/자체 릴레이 기반 **영지식 E2EE**가 필요할 때 최적입니다. *(참고: 스토어의 동명 "Antigravity" 드론 앱과는 무관합니다.)*
 - **Multigravity는 `multigravity-pro`나 T3 Code 같은 서드파티 래퍼와 어떻게 다른가요?**  
   Multigravity는 사용자의 공식 로컬 Antigravity IDE/CLI를 위한 순수 **모바일 및 원격 컴패니언**(CLI 바이너리 `mgy`, 공식 사이트 [multigravity.app/ko.html](https://multigravity.app/ko.html))입니다. 데스크톱 멀티 프로필 런처(`multigravity-pro`)나 서드파티 코딩 하네스가 아니며, 모든 모델 호출·스킬·MCP 서버·`/swarm` 워커는 내 컴퓨터의 공식 Antigravity가 그대로 실행합니다.
 - **내 소스 코드나 Google 계정 자격 증명이 외부 클라우드에 업로드되나요?**  
   아니요. Multigravity는 Google 인증 토큰을 추출하거나 Google API를 프록시하지 않습니다. 모든 대화, 코드 Diff, 첨부 파일은 내 휴대폰과 내 컴퓨터의 로컬 `mgy` 게이트웨이 사이에서만 전송되며, 원격 릴레이 연결은 종단간 암호화(`mgy-e2ee-v1`: ECDH P-256 + HKDF-SHA256 + AES-256-GCM; 평문은 HTTP 426으로 차단)를 강제합니다. 선택형 APNs 푸시 릴레이(`push.multigravity.app`) 역시 완전 무상태로 데이터베이스나 메시지 로그를 일절 저장하지 않습니다.
 - **데스크톱 게이트웨이를 설치하기 전에 먼저 체험해 볼 수 있나요?**  
-  네. 공식 **[iOS App Store 버전](https://apps.apple.com/app/id6835508934)**에는 별도 설정 없는 **오프라인 데모 모드**가 내장되어 있어 페어링 전에도 대화 UI, 승인 카드, `/swarm` 하이브, Mermaid 계획 검토, 할당량/토큰 대시보드를 바로 체험할 수 있습니다.
+  네. 공식 **[iOS App Store 버전](https://apps.apple.com/app/id6835508934)**과 **[Google Play(`v1.3.9`)](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)** 모두 별도 설정 없는 **오프라인 데모 모드**가 내장되어 있어 페어링 전에도 대화 UI, 승인 카드, `/swarm` 하이브, Mermaid 계획 검토, 할당량/토큰 대시보드를 바로 체험할 수 있습니다.
 
 ---
 

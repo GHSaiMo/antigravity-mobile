@@ -252,7 +252,7 @@ make test           # Go のユニットテストおよび結合テストを実�
 
 | 比較項目 | 公式 Antigravity Mobile ＆ Web | リモートデスクトップ (RDP / RustDesk / VNC) | サードパーティ製ラッパー | **Multigravity（ネイティブ・ローカル伴走 · MIT）** |
 | :--- | :--- | :--- | :--- | :--- |
-| **対応 OS・端末・提供地域** | iOS 26+ / Android 14+ 必須（Android Wi-Fi タブレット非対応）；EEA・英国・スイス・Gemini Enterprise 非対応 | 汎用画面ストリーミング | 独自ラッパー UI（製品により異なる） | **iOS 17+ / iPad / iPhone Duo（App Store）、Android 8.0+（スマホ・タブレット・署名済み APK）＆ Web；EEA/英国/Enterprise 含む全世界で利用可** |
+| **対応 OS・端末・提供地域** | iOS 26+ / Android 14+ 必須（Android Wi-Fi タブレット非対応）；EEA・英国・スイス・Gemini Enterprise 非対応 | 汎用画面ストリーミング | 独自ラッパー UI（製品により異なる） | **iOS 17+ / iPad / iPhone Duo（App Store）、Android 8.0+（スマホ・タブレット・Google Play／署名済み APK）＆ Web；EEA/英国/Enterprise 含む全世界で利用可** |
 | **表示言語と AI アシスト** | 英語 UI のみ | デスクトップ画面のミラーリング | ベンダーにより異なる | **UI・通知とも 20 言語ネイティブ対応（日本語含む）＋ AI 遅延翻訳・次プロンプト提案を内蔵** |
 | **ロック画面承認 ＆ Dynamic Island** | 要約伏字の通常通知のみ；Dynamic Island・ライブアクティビティ・ウィジェット非対応 | なし（画面ビューアを開く必要あり） | 限定的・Dynamic Island 非対応が多い | **純正 APNs ロック画面ワンタップ承認、Dynamic Island リアルタイム進捗、ライブアクティビティ、CarPlay ＆ 独立 watchOS（`v1.3.9`）** |
 | **5h / 週間クォータ・キャッシュ・複数アカウント** | 5h/週間ウィジェット・トークンヒートマップ・アカウント切替なし | デスクトップ画面のみ | Antigravity 実クォータ同期が欠けがち | **全 5 プール 5h/7d 計器、iOS/Android ホーム＆ロック画面ウィジェット、20 週ヒートマップ、コンテキスト内訳 ＆ 複数アカウント手動切替** |
@@ -263,13 +263,13 @@ make test           # Go のユニットテストおよび結合テストを実�
 ## ❓ よくある質問（FAQ）
 
 - **Google 公式の Antigravity Mobile アプリが登場しましたが、Multigravity を選ぶ理由（併用メリット）は？**  
-  Google は 2026 年 12 月に公式ネイティブアプリ **Antigravity Mobile**（`iOS 26+` / `Android 14+`）を公開しました。PC を閉じたまま Google クラウド上の **Remote Agents** を使う用途では公式アプリが最適です。一方 **Multigravity**（`GHSaiMo/antigravity-mobile`、[multigravity.app/ja.html](https://multigravity.app/ja.html)）は公式と競合せず併用できる **100% 無料・MIT オープンソースのローカル優先パワーユーザー向けワークベンチ** で、次のニーズを埋めます：**EEA・英国・スイス、Gemini Enterprise、またはリモート制御が無効な Workspace 環境**での利用、**iOS 17〜25・Android 8〜13・Android タブレット・Google Play 非依存の署名済み APK**、**日本語を含む 20 言語ネイティブ UI と AI 自動翻訳**、**Dynamic Island ワンタップ承認・ロック画面ライブアクティビティ・iOS/Android 5h/週間クォータウィジェット・20 週ヒートマップ・アカウント切替**、モバイル完結の **PTY ターミナル・Git Commit & Push・ロールバック・全二重音声・`/btw`・200MB 動画/ZIP 添付**、そして **MIT 監査可能なゼロ知識 E2EE（LAN/Tailscale/IPv6/自前リレー）**。*（なお、ストア上の同名「Antigravity」ドローンアプリは別製品です。）*
+  Google は 2026 年 12 月に公式ネイティブアプリ **Antigravity Mobile**（`iOS 26+` / `Android 14+`）を公開しました。PC を閉じたまま Google クラウド上の **Remote Agents** を使う用途では公式アプリが最適です。一方 **Multigravity**（`GHSaiMo/antigravity-mobile`、[multigravity.app/ja.html](https://multigravity.app/ja.html)）は公式と競合せず併用できる **100% 無料・MIT オープンソースのローカル優先パワーユーザー向けワークベンチ** で、次のニーズを埋めます：**EEA・英国・スイス、Gemini Enterprise、またはリモート制御が無効な Workspace 環境**での利用、**iOS 17〜25・Android 8〜13・Android タブレット・[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)（`v1.3.9`・177 地域）または署名済み APK**、**日本語・ヘブライ語を含む 20 言語ネイティブ UI と AI 自動翻訳**、**Dynamic Island ワンタップ承認・ロック画面ライブアクティビティ・iOS/Android 5h/週間クォータウィジェット・20 週ヒートマップ・アカウント切替**、モバイル完結の **PTY ターミナル・Git Commit & Push・ロールバック・全二重音声・`/btw`・200MB 動画/ZIP 添付**、そして **MIT 監査可能なゼロ知識 E2EE（LAN/Tailscale/IPv6/自前リレー）**。*（なお、ストア上の同名「Antigravity」ドローンアプリは別製品です。）*
 - **デスクトップ向けマルチプロファイルツール（`multigravity-pro`）やサードパーティ製ラッパーとは何が違いますか？**  
   Multigravity は純正ローカル Antigravity IDE / CLI 専用の**モバイル＆リモートコンパニオン**（CLI バイナリ `mgy`）であり、デスクトップ複数起動スクリプトや外部 API ラッパーではありません。すべてのモデル推論・Skills・MCP・`/swarm` はお使いの PC 上の純正 Antigravity 内でそのまま実行されます。
 - **ソースコードや Google 認証情報が開発者サーバーに送信されることはありますか？**  
   ありません。Multigravity は Google 認証トークンを抽出せず、会話・差分・添付ファイルはすべてスマホとご自身の PC 上で動くローカル `mgy` ゲートウェイ間でのみ通信されます。リレー経路ではエンドツーエンド暗号化（`mgy-e2ee-v1`：ECDH P-256 + HKDF-SHA256 + AES-256-GCM、平文は HTTP 426 で拒否）を強制し、オプションの APNs 通知リレー（`push.multigravity.app`）もステートレスでログやデータベースを一切保持しません。
 - **PC 側ゲートウェイを入れる前にアプリを試せますか？**  
-  はい。[iOS App Store 正式版](https://apps.apple.com/app/id6835508934) には設定不要の**オフライン Demo モード**が内蔵されており、ペアリング前にチャット・高リスク承認・`/swarm` トポロジー・Mermaid 計画レビュー・クォータ画面をすぐ体験できます。
+  はい。[iOS App Store 正式版](https://apps.apple.com/app/id6835508934) と [Google Play 正式版（`v1.3.9`）](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) の両方に設定不要の**オフライン Demo モード**が内蔵されており、ペアリング前にチャット・高リスク承認・`/swarm` トポロジー・Mermaid 計画レビュー・クォータ画面をすぐ体験できます。
 
 ---
 

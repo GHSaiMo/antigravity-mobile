@@ -252,7 +252,7 @@ make test           # 執行 Go 單元與整合測試
 
 | 能力維度 | 官方 Antigravity Mobile 與 Web | 遠端桌面（RDP / RustDesk / VNC） | 第三方跨模型套殼用戶端 | **Multigravity（原生本機伴侶 · MIT）** |
 | :--- | :--- | :--- | :--- | :--- |
-| **系統版本、裝置與地區支援** | 強制 iOS 26+ / Android 14+（不支援 Android 平板）；不含歐盟 EEA、英國、瑞士與 Gemini Enterprise | 通用桌面畫面串流 | 獨立第三方前端（各異） | **iOS 17+ / iPad / iPhone Duo（App Store）、Android 8.0+（手機/平板/直裝簽章 APK）與 Web；全球含歐英瑞及企業/NAS 皆可用** |
+| **系統版本、裝置與地區支援** | 強制 iOS 26+ / Android 14+（不支援 Android 平板）；不含歐盟 EEA、英國、瑞士與 Gemini Enterprise | 通用桌面畫面串流 | 獨立第三方前端（各異） | **iOS 17+ / iPad / iPhone Duo（App Store）、Android 8.0+（手機/平板/Google Play 與直裝簽章 APK）與 Web；全球含歐英瑞及企業/NAS 皆可用** |
 | **介面語言與智慧輔助** | 純英文介面 | 僅鏡像電腦桌面 | 視廠商而定 | **全端與推播原生 20 種語言（含繁簡中文）+ 內建 AI 延遲翻譯與下一步提示詞建議** |
 | **鎖定畫面審批與系統級整合** | 脫敏一般推播；無動態島、無即時動態、無主畫面小工具 | 無（需切入畫面縮放） | 視平台實作，通常無動態島 | **原生 APNs 鎖定畫面一鍵允許/拒絕、遠端動態島即時步驟、即時動態、CarPlay 與獨立 watchOS 伴侶（`v1.3.9`）** |
 | **5h / 7 天額度、快取與多帳號** | 無 5h/每週額度儀表板與小工具、無熱力圖、不支援多帳號切換 | 僅能看電腦螢幕 | 常缺少 Antigravity 真實配額同步 | **全 5 池 5h/7d 均速儀表板、iOS/Android 桌面小工具、20 週熱力圖、上下文拆解與本人多帳號快切** |
@@ -263,13 +263,13 @@ make test           # 執行 Go 單元與整合測試
 ## ❓ 常見問題（FAQ）
 
 - **Google 已推出官方 Antigravity 手機 App，為什麼選擇 Multigravity（或如何搭配使用）？**  
-  Google 已於 2026 年 12 月推出官方原生 **Antigravity Mobile**（`iOS 26+` / `Android 14+`），若你的主要需求是電腦關機後在 Google 雲端沙盒執行 **Remote Agents**，官方 App 是極佳入口。**Multigravity**（開源專案 `GHSaiMo/antigravity-mobile`、官網 [multigravity.app/zh-hant.html](https://multigravity.app/zh-hant.html)）與其完全互補、零衝突，定位為 **100% 免費 MIT 開源、本機優先的全功能行動工作台**，特別適合以下場景：**歐盟 EEA / 英國 / 瑞士、Gemini Enterprise 或未開啟遠端權限的 Workspace 帳號**；**iOS 17–25、Android 8–13、Android 平板或免 Google Play 直裝簽章 APK**；需要**繁體中文等 20 語原生介面與 AI 自動翻譯**；需要**動態島一鍵審批、鎖定畫面即時動態、iOS/Android 5h/7 天額度小工具、20 週熱力圖與多帳號快切**；需要手機端 **PTY 終端機、Git Commit & Push、程式碼回滾、全雙工語音、`/btw` 支線與 200MB 影音/ZIP 上傳**；以及偏好 **MIT 開源可稽核與區網/Tailscale/IPv6/自建中繼零知識 E2EE** 的開發者。*（註：商店中同名的「Antigravity」為無人機軟體，與兩者均無關。）*
+  Google 已於 2026 年 12 月推出官方原生 **Antigravity Mobile**（`iOS 26+` / `Android 14+`），若你的主要需求是電腦關機後在 Google 雲端沙盒執行 **Remote Agents**，官方 App 是極佳入口。**Multigravity**（開源專案 `GHSaiMo/antigravity-mobile`、官網 [multigravity.app/zh-hant.html](https://multigravity.app/zh-hant.html)）與其完全互補、零衝突，定位為 **100% 免費 MIT 開源、本機優先的全功能行動工作台**，特別適合以下場景：**歐盟 EEA / 英國 / 瑞士、Gemini Enterprise 或未開啟遠端權限的 Workspace 帳號**；**iOS 17–25、Android 8–13、Android 平板或透過 [Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)（`v1.3.9`，177 國家／地區）與直裝簽章 APK 安裝**；需要**繁體中文、日語、希伯來語等 20 語原生介面與 AI 自動翻譯**；需要**動態島一鍵審批、鎖定畫面即時動態、iOS/Android 5h/7 天額度小工具、20 週熱力圖與多帳號快切**；需要手機端 **PTY 終端機、Git Commit & Push、程式碼回滾、全雙工語音、`/btw` 支線與 200MB 影音/ZIP 上傳**；以及偏好 **MIT 開源可稽核與區網/Tailscale/IPv6/自建中繼零知識 E2EE** 的開發者。*（註：商店中同名的「Antigravity」為無人機軟體，與兩者均無關。）*
 - **Multigravity 與桌面多開腳本（如 `multigravity-pro`）或第三方套殼工具有何區別？**  
   Multigravity 是專注**手機與跨端遠端操控**的原生行動伴侶（命令列工具為 `mgy`），與桌面多開腳本無關，也**不是**第三方 AI 套殼或 API 代理。所有模型呼叫、Skills、MCP 工具與 `/swarm` 編排仍 100% 在你電腦上的官方原版 Antigravity 內本機執行。
 - **程式碼或 Google 帳號憑證會上傳到開發者伺服器嗎？**  
   不會。Multigravity 不擷取 Google 登入憑證，也不直連 Google 後端；手機僅與你電腦本機執行的 `mgy` 閘道通訊。經公網中繼路徑傳輸時強制啟用 **`mgy-e2ee-v1` 端對端加密**（ECDH P-256 + HKDF-SHA256 + AES-256-GCM，明文直拒 HTTP 426）；選配 APNs 推播中繼（`push.multigravity.app`）完全無狀態，無資料庫、不記錄訊息正文。
 - **還沒安裝電腦端閘道前可以先體驗嗎？**  
-  可以。[iOS App Store 正式版](https://apps.apple.com/app/id6835508934) 內建零設定**離線 Demo 模式**，下載後 5 秒即可完整體驗對話流、高風險審批卡片、`/swarm` 蜂巢拓撲、Mermaid 計畫審閱與 5h／週額度看板。
+  可以。[iOS App Store 正式版](https://apps.apple.com/app/id6835508934) 與 [Google Play 正式版（`v1.3.9`）](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) 均內建零設定**離線 Demo 模式**，下載後 5 秒即可完整體驗對話流、高風險審批卡片、`/swarm` 蜂巢拓撲、Mermaid 計畫審閱與 5h／週額度看板。
 
 ---
 
