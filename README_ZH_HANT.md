@@ -334,8 +334,12 @@ make test           # 執行 Go 單元與整合測試
 Multigravity 從最初的靈感萌芽到如今的全端成型，離不開以下社群與夥伴的啟發、陪伴與貢獻：
 
 - **[@k7airos](https://github.com/k7airos)（阿康 · 早早集市群主）**：感謝阿康搭建並維繫的「早早集市」技術社群——2026 年 9 月，Multigravity 正是在群內圍繞 Antigravity 與 AI 工具的日常交流中萌生想法、手搓出首個原生原型並完成首次開源，也在這裡迎來了最早一批試用者與網路穿透方案的碰撞討論；阿康本人還提交了本儲存庫的首個社群 PR（[#1](https://github.com/GHSaiMo/antigravity-mobile/pull/1)），修復了 iOS 行動網路下自動切換 Tailscale/VPN 端點的關鍵路由問題。
-- **[@tuzkil](https://github.com/tuzkil)（BBB）**：貢獻了推播通知 E2EE 以及多節點聚合閘道（`mgy hub`）的核心設計思路，並深度參與了 Hub 架構與安全邊界的稽核回饋（[#54](https://github.com/GHSaiMo/antigravity-mobile/issues/54)）。
+- **[@tuzkil](https://github.com/tuzkil)（BBB）**：早期核心體驗與支持者，貢獻了推播通知 E2EE 以及多節點聚合閘道（`mgy hub`）的核心設計思路，並深度參與了 Hub 架構與安全邊界的稽核回饋（[#54](https://github.com/GHSaiMo/antigravity-mobile/issues/54)）。
+- **[@SKBL5694](https://github.com/SKBL5694)（白頭像）**：早期核心體驗與支持者（自儲存庫 [#2](https://github.com/GHSaiMo/antigravity-mobile/pull/2) 號 PR 起持續共建），在高頻真實使用中輸出了大量跨端深度問題定位（[#126](https://github.com/GHSaiMo/antigravity-mobile/issues/126)–[#128](https://github.com/GHSaiMo/antigravity-mobile/issues/128)），並主導貢獻了長對話打字卡頓根治、壓縮後上下文恢復（Post-Compact Rehydration）強化與專案級篩選、唯讀 Lifecycle Hooks 檢視器，以及 iOS 通知權限同步與動態島殭屍卡片治理等關鍵穩定性改進（[#4](https://github.com/GHSaiMo/antigravity-mobile/pull/4)、[#95](https://github.com/GHSaiMo/antigravity-mobile/pull/95)–[#100](https://github.com/GHSaiMo/antigravity-mobile/pull/100)、[#220](https://github.com/GHSaiMo/antigravity-mobile/pull/220)、[#222](https://github.com/GHSaiMo/antigravity-mobile/pull/222)、[#235](https://github.com/GHSaiMo/antigravity-mobile/pull/235) 等）。
+- **[@iamtmac](https://github.com/iamtmac)（39）**：早期核心體驗與支持者，早在 2026 年 11 月即參與真實環境排障並貢獻了外掛分頁相容性修復與 Cockpit Tools v1.4 SQLite 帳號索引適配（[#5](https://github.com/GHSaiMo/antigravity-mobile/pull/5)、[#6](https://github.com/GHSaiMo/antigravity-mobile/pull/6)），後續又持續深入底層，集中修復了 Hub 並發競態與節點 IP 遷移覆寫、Relay 探測排序、額度面板快取一致性、Inspector 行程失活判定及 Windows 日誌輪轉等一系列高價值邊界問題（[#224](https://github.com/GHSaiMo/antigravity-mobile/pull/224)–[#229](https://github.com/GHSaiMo/antigravity-mobile/pull/229)）。
 - **[@Miles0liu](https://github.com/Miles0liu)（白牙）**：核心開源貢獻者，對 Multigravity 全端演進尤其是 **iOS 前端互動與細節打磨** 做出了大量貢獻——涵蓋毛玻璃原地全螢幕輸入框、游標級 `@` 提及與防誤觸停止保護、底部回彈與捲動定位修復、單對話權限模式覆蓋、按需展開步驟／思考翻譯、120Hz 左滑精確時間軌與 AI 回覆耗時、對話拖曳排序，以及 iOS 18+ 向下相容、`@Observable` 渲染最佳化與自簽名工程支援；同時深度參與了跨裝置漫遊草稿引擎、自訂 AI 助手 API、Desktop／Web 工作台在地化與 Go 閘道並發安全及效能加固。
+
+同樣衷心感謝每一位為 Multigravity 提交程式碼、回饋問題、完善多語言文件或在社群分享經驗的 **[全體開源貢獻者](https://github.com/GHSaiMo/antigravity-mobile/graphs/contributors)**——正是大家的共同參與，讓這個專案持續打磨、不斷成長。
 
 ---
 
