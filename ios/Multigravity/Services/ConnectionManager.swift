@@ -186,23 +186,33 @@ public final class ConnectionManager {
     }
 
     private func setVerifiedLanEndpointKeys(_ keys: Set<String>, primary: String? = nil) {
-        verifiedLanEndpointKeys = keys
+        if verifiedLanEndpointKeys != keys {
+            verifiedLanEndpointKeys = keys
+        }
         let resolvedPrimary: String? = {
             if let primary, keys.contains(primary) { return primary }
             return keys.sorted().first
         }()
-        verifiedLanEndpointKey = resolvedPrimary
+        if verifiedLanEndpointKey != resolvedPrimary {
+            verifiedLanEndpointKey = resolvedPrimary
+        }
         NetworkStatus.shared.setVerifiedLanEndpoints(keys, primary: resolvedPrimary)
     }
 
     private func addVerifiedLanEndpointKey(_ key: String) {
-        verifiedLanEndpointKeys.insert(key)
-        verifiedLanEndpointKey = key
+        if !verifiedLanEndpointKeys.contains(key) {
+            verifiedLanEndpointKeys.insert(key)
+        }
+        if verifiedLanEndpointKey != key {
+            verifiedLanEndpointKey = key
+        }
         NetworkStatus.shared.addVerifiedLanEndpoint(key)
     }
 
     private func removeVerifiedLanEndpointKey(_ key: String) {
-        verifiedLanEndpointKeys.remove(key)
+        if verifiedLanEndpointKeys.contains(key) {
+            verifiedLanEndpointKeys.remove(key)
+        }
         if verifiedLanEndpointKey == key {
             verifiedLanEndpointKey = verifiedLanEndpointKeys.sorted().first
         }
@@ -210,9 +220,32 @@ public final class ConnectionManager {
     }
 
     private func clearVerifiedLanEndpointState() {
-        verifiedLanEndpointKey = nil
-        verifiedLanEndpointKeys.removeAll()
+        if verifiedLanEndpointKey != nil {
+            verifiedLanEndpointKey = nil
+        }
+        if !verifiedLanEndpointKeys.isEmpty {
+            verifiedLanEndpointKeys.removeAll()
+        }
         NetworkStatus.shared.clearVerifiedLanEndpoint()
+    }
+
+    private static func normalizedGatewayPlatform(_ raw: String) -> String {
+        let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch lower {
+        case "darwin", "macos", "mac": return "darwin"
+        case "windows", "win": return "windows"
+        case "linux": return "linux"
+        default: return lower
+        }
+    }
+
+    private func updateGatewayPlatformIfChanged(_ raw: String?, in settings: AppSettings) {
+        guard let raw, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let normalized = Self.normalizedGatewayPlatform(raw)
+        let current = settings.gatewayPlatform.map(Self.normalizedGatewayPlatform)
+        if current != normalized {
+            settings.gatewayPlatform = normalized
+        }
     }
     
     private let pathMonitor = NWPathMonitor()
@@ -818,14 +851,14 @@ public final class ConnectionManager {
             guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == startEpoch else { return false }
             self.endpointStatuses[status.urlString] = status
             if status.isReachable {
-                self.lastFailedLanProbeDate = nil
+                if self.lastFailedLanProbeDate != nil {
+                    self.lastFailedLanProbeDate = nil
+                }
                 self.lastProbeDate = Date()
                 if NetworkTransport.isLanOnlyHost(lan) {
                     self.addVerifiedLanEndpointKey(cleanLan)
                 }
-                if let plat = status.platform, !plat.isEmpty {
-                    settings.gatewayPlatform = plat
-                }
+                self.updateGatewayPlatformIfChanged(status.platform, in: settings)
                 if settings.isPaired && !E2EECrypto.shared.isReady {
                     Task {
                         await E2EECrypto.shared.silentUpgradeIfNeeded(reachableBaseURL: lan, expectedEpoch: startEpoch)
@@ -844,7 +877,9 @@ public final class ConnectionManager {
                     return false
                 }
                 let changed = Self.normalizedEndpointKey(settings.activeServerURL) != cleanLan
-                settings.activeServerURL = lan
+                if settings.activeServerURL != lan {
+                    settings.activeServerURL = lan
+                }
                 return changed
             } else {
                 self.lastFailedLanProbeDate = Date()
@@ -1062,7 +1097,9 @@ public final class ConnectionManager {
                     .compactMap { Self.normalizedEndpointKey($0.urlString) }
             )
             if !verifiedKeys.isEmpty {
-                lastFailedLanProbeDate = nil
+                if lastFailedLanProbeDate != nil {
+                    lastFailedLanProbeDate = nil
+                }
                 let fastestVerified = lanOnlyResults
                     .filter(\.isReachable)
                     .min(by: { $0.latencyMs < $1.latencyMs })
@@ -1078,7 +1115,7 @@ public final class ConnectionManager {
         
         // Update gateway platform from reachable endpoints
         if let plat = reachable.first(where: { $0.platform != nil && !$0.platform!.isEmpty })?.platform {
-            settings.gatewayPlatform = plat
+            updateGatewayPlatformIfChanged(plat, in: settings)
         }
 
         // Silent legacy-to-E2EE key negotiation for pre-1.2.5 paired devices (zero user interaction)
@@ -1209,7 +1246,9 @@ public final class ConnectionManager {
                 cleanLan = healedKey
                 if healedStatus.isReachable {
                     reachable.append(healedStatus)
-                    lastFailedLanProbeDate = nil
+                    if lastFailedLanProbeDate != nil {
+                        lastFailedLanProbeDate = nil
+                    }
                     if NetworkTransport.isLanOnlyHost(healedLan) {
                         addVerifiedLanEndpointKey(healedKey)
                     }
@@ -1290,7 +1329,9 @@ public final class ConnectionManager {
             rememberedKey: rememberedKey,
             fallbackCloudURL: allowedCloudURL
         )
-        lastElectionReasons = decision.nonSelectionReasons
+        if lastElectionReasons != decision.nonSelectionReasons {
+            lastElectionReasons = decision.nonSelectionReasons
+        }
         let selected = decision.selectedURL
         
         if let best = selected {
@@ -1301,7 +1342,9 @@ public final class ConnectionManager {
                 rememberPreferredEndpoint(best, gatewayId: expectedGwId)
             }
             let prev = settings.activeServerURL
-            settings.activeServerURL = best
+            if prev != best {
+                settings.activeServerURL = best
+            }
             if Self.normalizedEndpointKey(prev) != Self.normalizedEndpointKey(best) {
                 await AcceleratedConnectionPool.shared.evictAll()
                 let standbyNotes = routeCandidates

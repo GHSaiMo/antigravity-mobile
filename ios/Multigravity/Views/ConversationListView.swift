@@ -865,31 +865,22 @@ public struct ConversationListView: View {
                     Divider().ignoresSafeArea()
                 }
             }
-            NavigationStack {
-                ZStack {
-                    if let item = navigationPath.last {
-                        chatDestination(for: item)
-                            .id(item.id)
-                    } else {
-                        ContentUnavailableView {
-                            Label("选择一个会话", systemImage: "bubble.left.and.text.bubble.right")
-                        } description: {
-                            Text("从左侧选择会话查看，或新建一个会话")
-                        } actions: {
-                            Button("新建会话") { showNewConversation = true }
-                                .buttonStyle(.borderedProminent)
-                        }
-                    }
-                }
-                .navigationDestination(for: ConversationItem.self) { pushedItem in
+            SplitDetailNavigationColumn(
+                selectedItem: navigationPath.last,
+                isSidebarShown: showSidebar,
+                onToggleSidebar: {
+                    toggleSidebar()
+                },
+                onRequestNewConversation: {
+                    showNewConversation = true
+                },
+                detailContent: { item in
+                    chatDestination(for: item)
+                },
+                pushedContent: { pushedItem in
                     chatDestination(for: pushedItem, forceNonSplitDetail: true)
                 }
-                .toolbar {
-                    SidebarToggleToolbarItem(isShown: showSidebar) {
-                        toggleSidebar()
-                    }
-                }
-            }
+            )
         }
         .modifier(DisableVerticalToolbarIfAvailable())
     }
@@ -1163,4 +1154,51 @@ public struct ConversationListView: View {
         }
     }
 
+}
+
+/// Isolated right-column `NavigationStack(path:)` for iPad / wide split layout so parent
+/// `ConversationListView` state churn (search, list sync, sheets, settings probes) never
+/// re-polls `.navigationDestination(for: ConversationItem.self)` inside an unpathed stack.
+private struct SplitDetailNavigationColumn<DetailContent: View, PushedContent: View>: View {
+    let selectedItem: ConversationItem?
+    let isSidebarShown: Bool
+    let onToggleSidebar: () -> Void
+    let onRequestNewConversation: () -> Void
+    @ViewBuilder let detailContent: (ConversationItem) -> DetailContent
+    @ViewBuilder let pushedContent: (ConversationItem) -> PushedContent
+
+    @State private var detailPath: [ConversationItem] = []
+
+    var body: some View {
+        NavigationStack(path: $detailPath) {
+            ZStack {
+                if let item = selectedItem {
+                    detailContent(item)
+                } else {
+                    ContentUnavailableView {
+                        Label("选择一个会话", systemImage: "bubble.left.and.text.bubble.right")
+                    } description: {
+                        Text("从左侧选择会话查看，或新建一个会话")
+                    } actions: {
+                        Button("新建会话", action: onRequestNewConversation)
+                            .buttonStyle(.borderedProminent)
+                    }
+                }
+            }
+            .navigationDestination(for: ConversationItem.self) { pushedItem in
+                pushedContent(pushedItem)
+            }
+            .toolbar {
+                SidebarToggleToolbarItem(isShown: isSidebarShown, action: onToggleSidebar)
+            }
+        }
+        .onChange(of: selectedItem?.id) { oldID, newID in
+            guard oldID != newID, !detailPath.isEmpty else { return }
+            DispatchQueue.main.async {
+                if !detailPath.isEmpty {
+                    detailPath = []
+                }
+            }
+        }
+    }
 }

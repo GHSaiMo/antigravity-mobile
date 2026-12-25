@@ -36,7 +36,7 @@ public struct SettingsSheet: View {
     @State private var cfAccessSecretVisible: Bool = false
     @State private var cfAccessHasSaved: Bool = false
     @State private var cfAccessSavedFeedback: Bool = false
-    @State private var openedProfileId: String? = nil
+    @State private var openedProfileId: String?
     @State private var modelCatalog = ModelCatalogStore.shared
     @State private var showMcpSkillsSheet: Bool = false
     @State private var webSheetURL: IdentifiableURL? = nil
@@ -44,8 +44,8 @@ public struct SettingsSheet: View {
     @State private var showLicensesSheet: Bool = false
     @State private var desktopUpdateStatus: DesktopUpdateStatus? = nil
     @State private var gatewayUpdateStatus: GatewaySelfUpdateStatus? = nil
-    @State private var permissionPreset: String = AppSettings.shared.cachedPermissionPreset
-    @State private var confirmedPermissionPreset: String = AppSettings.shared.cachedPermissionPreset
+    @State private var permissionPreset: String
+    @State private var confirmedPermissionPreset: String
     @State private var showAutoPermissionConfirm: Bool = false
     @State private var permissionErrorMessage: String? = nil
     @State private var probeTask: Task<Void, Never>? = nil
@@ -69,6 +69,39 @@ public struct SettingsSheet: View {
         self.initialDestination = initialDestination
         self.onAddGateway = onAddGateway
         self.onUpstreamLaunched = onUpstreamLaunched
+        let appSettings = AppSettings.shared
+        let curLan = appSettings.lanServerURL ?? ""
+        let curCustom = appSettings.customServerURL ?? ""
+        let savedCfId = appSettings.cfAccessClientId ?? ""
+        let savedCfSecret = appSettings.cfAccessClientSecret ?? ""
+        let normCached = PermissionStateResponse.canonicalMode(from: appSettings.cachedPermissionPreset)
+        _openedProfileId = State(initialValue: GatewayProfileStore.shared.activeProfileId)
+        _lanAddress = State(initialValue: curLan)
+        _customAddress = State(initialValue: curCustom)
+        _initialLanAddress = State(initialValue: Self.normalizeURLString(curLan))
+        _initialCustomAddress = State(initialValue: Self.normalizeURLString(curCustom))
+        _cfAccessClientId = State(initialValue: savedCfId)
+        _cfAccessClientSecret = State(initialValue: savedCfSecret)
+        _cfAccessHasSaved = State(initialValue: !savedCfId.isEmpty && !savedCfSecret.isEmpty)
+        _permissionPreset = State(initialValue: normCached)
+        _confirmedPermissionPreset = State(initialValue: normCached)
+    }
+
+    private func desktopUpdateDestinationView(requestedProfileId: String?) -> some View {
+        let resolvedProfileId = requestedProfileId ?? openedProfileId ?? gatewayStore.activeProfileId
+        let matchesLoadedCache = (resolvedProfileId == nil || resolvedProfileId == openedProfileId)
+        return DesktopUpdateSheet(
+            targetProfileId: resolvedProfileId,
+            initialStatus: matchesLoadedCache ? desktopUpdateStatus : nil,
+            initialGatewayStatus: matchesLoadedCache ? gatewayUpdateStatus : nil,
+            onStatusUpdated: { dStatus, gStatus in
+                guard resolvedProfileId == nil || resolvedProfileId == GatewayProfileStore.shared.activeProfileId else {
+                    return
+                }
+                if let dStatus { desktopUpdateStatus = dStatus }
+                if let gStatus { gatewayUpdateStatus = gStatus }
+            }
+        )
     }
     
     private var pairedHostsDestinationView: some View {
@@ -791,7 +824,9 @@ public struct SettingsSheet: View {
                         let gwBehind = versionGuard.activeMismatch != nil
                         let anyHostUpdate = (desktopUpdateStatus?.hasUpdate == true) || (gatewayUpdateStatus?.hasUpdate == true) || gwBehind
                         let hasHostStatus = (desktopUpdateStatus != nil) || (gatewayUpdateStatus != nil)
-                        NavigationLink(value: SettingsInitialDestination.hostUpdates(profileId: gatewayStore.activeProfileId)) {
+                        NavigationLink {
+                            desktopUpdateDestinationView(requestedProfileId: gatewayStore.activeProfileId)
+                        } label: {
                             HStack(spacing: 6) {
                                 Text("宿主机更新")
                                 Spacer()
@@ -962,20 +997,7 @@ public struct SettingsSheet: View {
             .navigationDestination(for: SettingsInitialDestination.self) { dest in
                 switch dest {
                 case .hostUpdates(let requestedProfileId):
-                    let resolvedProfileId = requestedProfileId ?? openedProfileId ?? gatewayStore.activeProfileId
-                    let matchesLoadedCache = (resolvedProfileId == nil || resolvedProfileId == openedProfileId)
-                    DesktopUpdateSheet(
-                        targetProfileId: resolvedProfileId,
-                        initialStatus: matchesLoadedCache ? desktopUpdateStatus : nil,
-                        initialGatewayStatus: matchesLoadedCache ? gatewayUpdateStatus : nil,
-                        onStatusUpdated: { dStatus, gStatus in
-                            guard resolvedProfileId == nil || resolvedProfileId == GatewayProfileStore.shared.activeProfileId else {
-                                return
-                            }
-                            if let dStatus { desktopUpdateStatus = dStatus }
-                            if let gStatus { gatewayUpdateStatus = gStatus }
-                        }
-                    )
+                    desktopUpdateDestinationView(requestedProfileId: requestedProfileId)
                 case .pairedHosts:
                     pairedHostsDestinationView
                 case .networkDiagnostics:
@@ -997,23 +1019,14 @@ public struct SettingsSheet: View {
                     settings.isPaired && !settings.isDemoMode
                 }
                 if canOpenInitialDestination {
-                    navPath.append(dest)
+                    // Defer programmatic push past the initial `.onAppear` / NavigationRequestObserver frame.
+                    DispatchQueue.main.async {
+                        if navPath.isEmpty {
+                            navPath.append(dest)
+                        }
+                    }
                 }
             }
-            openedProfileId = GatewayProfileStore.shared.activeProfileId
-            let curLan = settings.lanServerURL ?? ""
-            let curCustom = settings.customServerURL ?? ""
-            lanAddress = curLan
-            customAddress = curCustom
-            initialLanAddress = normalizeURLString(curLan)
-            initialCustomAddress = normalizeURLString(curCustom)
-            reloadCFAccessFields()
-            if !settings.isDemoMode {
-                Task { await tipJar.loadProductsIfNeeded() }
-            }
-            let normCached = PermissionStateResponse.canonicalMode(from: settings.cachedPermissionPreset)
-            permissionPreset = normCached
-            confirmedPermissionPreset = normCached
         }
         .onChange(of: settings.lanServerURL) { _, newValue in
             guard openedProfileId == GatewayProfileStore.shared.activeProfileId else { return }
@@ -1061,6 +1074,11 @@ public struct SettingsSheet: View {
         }
         .task {
             DiagnosticLogStore.shared.setCurrentScreen("Settings")
+            // Let the sheet presentation transition and any dismissing split-search keyboard settle
+            // before mutating `@Observable` singletons read by `SettingsSheet`'s `NavigationStack`
+            // and the parent `ConversationListView` (prevents NavigationRequestObserver re-entrancy).
+            try? await Task.sleep(nanoseconds: 380_000_000)
+            guard !Task.isCancelled else { return }
             ActivityManager.shared.reconcileActiveActivities()
             async let authRefresh: Void = pushManager.refreshAuthorizationStatus()
             async let aiAssistRefresh: Void = aiAssist.fetchStatus()
@@ -1253,13 +1271,17 @@ public struct SettingsSheet: View {
         }
     }
 
-    private func normalizeURLString(_ raw: String) -> String {
+    private static func normalizeURLString(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard !trimmed.isEmpty else { return "" }
         if !trimmed.lowercased().hasPrefix("http://") && !trimmed.lowercased().hasPrefix("https://") {
             return "http://" + trimmed
         }
         return trimmed
+    }
+
+    private func normalizeURLString(_ raw: String) -> String {
+        Self.normalizeURLString(raw)
     }
 
     private func saveLanAddress() {
