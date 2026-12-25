@@ -111,26 +111,30 @@ type adaptiveConn struct {
 	br         *bufio.Reader
 	remoteAddr net.Addr
 
-	deadlineMu   sync.Mutex
-	readDeadline time.Time
+	deadlineMu    sync.Mutex
+	readDeadline  time.Time
+	sniffActive   bool
+	sniffDeadline time.Time
 }
 
 func (c *adaptiveConn) sniff() {
 	c.deadlineMu.Lock()
 	userDeadline := c.readDeadline
-	c.deadlineMu.Unlock()
-
 	sniffDeadline := time.Now().Add(c.headerTimeout)
 	if !userDeadline.IsZero() && userDeadline.Before(sniffDeadline) {
 		sniffDeadline = userDeadline
 	}
+	c.sniffActive = true
+	c.sniffDeadline = sniffDeadline
 	_ = c.Conn.SetReadDeadline(sniffDeadline)
+	c.deadlineMu.Unlock()
 
 	br := bufioReaderPool.Get().(*bufio.Reader)
 	br.Reset(c.Conn)
 	header, parseErr := proxyproto.Read(br)
 
 	c.deadlineMu.Lock()
+	c.sniffActive = false
 	restoreDeadline := c.readDeadline
 	c.sniffDone.Store(true)
 	_ = c.Conn.SetReadDeadline(restoreDeadline)
@@ -201,6 +205,10 @@ func (c *adaptiveConn) SetReadDeadline(t time.Time) error {
 	if c.sniffDone.Load() {
 		return c.Conn.SetReadDeadline(t)
 	}
+	if c.sniffActive && !t.IsZero() && t.Before(c.sniffDeadline) {
+		c.sniffDeadline = t
+		return c.Conn.SetReadDeadline(t)
+	}
 	return nil
 }
 
@@ -212,6 +220,10 @@ func (c *adaptiveConn) SetDeadline(t time.Time) error {
 		return err
 	}
 	if c.sniffDone.Load() {
+		return c.Conn.SetReadDeadline(t)
+	}
+	if c.sniffActive && !t.IsZero() && t.Before(c.sniffDeadline) {
+		c.sniffDeadline = t
 		return c.Conn.SetReadDeadline(t)
 	}
 	return nil

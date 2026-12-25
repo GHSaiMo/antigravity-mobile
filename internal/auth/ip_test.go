@@ -401,3 +401,25 @@ func TestDetectNetworkAddresses_EnvOverride(t *testing.T) {
 		t.Fatalf("expected LAN_IPV4 fallback override, got %q", got)
 	}
 }
+
+func TestCleanIPAndRateLimitKeyIP_BracketedBareIPv6(t *testing.T) {
+	if got := CleanIP("[2001:db8:abcd:0012:1:2:3:4]"); got != "2001:db8:abcd:0012:1:2:3:4" {
+		t.Fatalf("CleanIP bracketed bare IPv6 = %q, want stripped IPv6", got)
+	}
+	if got := RateLimitKeyIP("[2001:db8:abcd:0012:1:2:3:4]"); got != "2001:db8:abcd:12::/64" {
+		t.Fatalf("RateLimitKeyIP bracketed bare IPv6 = %q, want 2001:db8:abcd:12::/64", got)
+	}
+	if got := RateLimitKeyIP("[::1]"); got != "loopback" {
+		t.Fatalf("RateLimitKeyIP bracketed bare loopback = %q, want loopback", got)
+	}
+
+	t.Cleanup(func() { SetTrustedProxyCIDRs(nil) })
+	cidrs, err := ParseTrustedProxyCIDRs("fd00::10")
+	if err != nil {
+		t.Fatalf("ParseTrustedProxyCIDRs: %v", err)
+	}
+	SetTrustedProxyCIDRs(cidrs)
+	if !IsTrustedProxyAddr("[fd00::10]") {
+		t.Fatalf("expected IsTrustedProxyAddr to match bracketed bare IPv6")
+	}
+}

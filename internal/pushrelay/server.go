@@ -148,6 +148,7 @@ type Server struct {
 	fcm               *fcmDispatcher
 	throttle          *throttleStore
 	trustedProxyCIDRs []*net.IPNet
+	ownedTransport    *http.Transport
 	nowFunc           func() time.Time
 	logger            *slog.Logger
 	stats             *pushStatsCollector
@@ -162,29 +163,31 @@ func NewServer(cfg Config) (*Server, error) {
 	if nowFunc == nil {
 		nowFunc = time.Now
 	}
+	var ownedTransport *http.Transport
 	httpClient := cfg.HTTPClient
 	if httpClient == nil {
+		ownedTransport = &http.Transport{
+			Proxy: http.ProxyFromEnvironment,
+			DialContext: (&net.Dialer{
+				Timeout:   5 * time.Second,
+				KeepAlive: 30 * time.Second,
+			}).DialContext,
+			TLSClientConfig: &tls.Config{
+				MinVersion: tls.VersionTLS12,
+			},
+			ForceAttemptHTTP2:     true,
+			MaxIdleConns:          64,
+			MaxIdleConnsPerHost:   32,
+			IdleConnTimeout:       90 * time.Second,
+			TLSHandshakeTimeout:   5 * time.Second,
+			ResponseHeaderTimeout: 8 * time.Second,
+		}
 		httpClient = &http.Client{
 			Timeout: 10 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
-			Transport: &http.Transport{
-				Proxy: http.ProxyFromEnvironment,
-				DialContext: (&net.Dialer{
-					Timeout:   5 * time.Second,
-					KeepAlive: 30 * time.Second,
-				}).DialContext,
-				TLSClientConfig: &tls.Config{
-					MinVersion: tls.VersionTLS12,
-				},
-				ForceAttemptHTTP2:     true,
-				MaxIdleConns:          64,
-				MaxIdleConnsPerHost:   32,
-				IdleConnTimeout:       90 * time.Second,
-				TLSHandshakeTimeout:   5 * time.Second,
-				ResponseHeaderTimeout: 8 * time.Second,
-			},
+			Transport: ownedTransport,
 		}
 	}
 
@@ -208,6 +211,7 @@ func NewServer(cfg Config) (*Server, error) {
 		fcm:               fcmDisp,
 		throttle:          newThrottleStore(nowFunc),
 		trustedProxyCIDRs: append(append([]*net.IPNet(nil), defaultCloudflareCIDRs...), cfg.TrustedProxyCIDRs...),
+		ownedTransport:    ownedTransport,
 		nowFunc:           nowFunc,
 		logger:            logger,
 		stats:             newPushStatsCollector(nowFunc()),

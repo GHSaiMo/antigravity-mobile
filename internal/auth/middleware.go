@@ -341,27 +341,7 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 
 		e2eeDevID := e2ee.DecryptedDeviceID(r.Context())
 		// Never grant implicit localhost/LAN admin trust when a scoped guest credential or guest route is used.
-		explicitGuestReq := strings.HasPrefix(e2eeDevID, GuestDevicePrefix) ||
-			strings.HasPrefix(BearerToken(r), GuestTokenPrefix) ||
-			strings.HasPrefix(r.URL.Path, "/gateway/guest/")
-		if !explicitGuestReq {
-			if c, err := r.Cookie(DeviceCookieName); err == nil && strings.HasPrefix(strings.TrimSpace(c.Value), GuestTokenPrefix) {
-				explicitGuestReq = true
-			}
-		}
-		if !explicitGuestReq && r.URL != nil {
-			if tok := strings.TrimSpace(r.URL.Query().Get("auth_token")); strings.HasPrefix(tok, GuestTokenPrefix) {
-				explicitGuestReq = true
-			} else if tok := strings.TrimSpace(r.URL.Query().Get("token")); strings.HasPrefix(tok, GuestTokenPrefix) {
-				explicitGuestReq = true
-			} else if tick := strings.TrimSpace(r.URL.Query().Get("ticket")); tick != "" {
-				if strings.HasPrefix(tick, GuestWSTicketPrefix) {
-					explicitGuestReq = true
-				} else if td, ok := store.PeekWSTicketDevice(tick); ok && strings.HasPrefix(td, GuestDevicePrefix) {
-					explicitGuestReq = true
-				}
-			}
-		}
+		explicitGuestReq := isExplicitGuestRequest(r, store)
 		// 1. Genuine Localhost access (no pairing required)
 		// Implicit (address-based) trust is only granted when Host/Origin look legitimate AND no
 		// reverse-proxy forwarding headers or E2EE outer envelope are present (CRIT-01, HIGH-01).
@@ -900,6 +880,55 @@ func isWebSocketPath(path string) bool {
 		path == "/gateway/terminal/stream" ||
 		path == "/gateway/audio/dictate" ||
 		path == "/gateway/cascade/stream"
+}
+
+// isExplicitGuestRequest reports whether r carries any scoped guest share context,
+// credential (Bearer, Cookie, query token, or WS ticket), or targets /gateway/guest/.
+// Used to prevent scoped guest credentials from ever falling back to implicit localhost/LAN admin trust.
+func isExplicitGuestRequest(r *http.Request, store *AuthStore) bool {
+	if r == nil {
+		return false
+	}
+	if _, isGuest := GuestShareFromContext(r.Context()); isGuest {
+		return true
+	}
+	if dev, ok := DeviceFromContext(r.Context()); ok && dev != nil {
+		if dev.Platform == "guest" || strings.HasPrefix(dev.DeviceID, GuestDevicePrefix) {
+			return true
+		}
+	}
+	if strings.HasPrefix(e2ee.DecryptedDeviceID(r.Context()), GuestDevicePrefix) {
+		return true
+	}
+	if strings.HasPrefix(BearerToken(r), GuestTokenPrefix) {
+		return true
+	}
+	if r.URL != nil && strings.HasPrefix(r.URL.Path, "/gateway/guest/") {
+		return true
+	}
+	if c, err := r.Cookie(DeviceCookieName); err == nil && strings.HasPrefix(strings.TrimSpace(c.Value), GuestTokenPrefix) {
+		return true
+	}
+	if r.URL != nil && r.URL.RawQuery != "" {
+		q := r.URL.Query()
+		if tok := strings.TrimSpace(q.Get("auth_token")); strings.HasPrefix(tok, GuestTokenPrefix) {
+			return true
+		}
+		if tok := strings.TrimSpace(q.Get("token")); strings.HasPrefix(tok, GuestTokenPrefix) {
+			return true
+		}
+		if tick := strings.TrimSpace(q.Get("ticket")); tick != "" {
+			if strings.HasPrefix(tick, GuestWSTicketPrefix) {
+				return true
+			}
+			if store != nil {
+				if td, ok := store.PeekWSTicketDevice(tick); ok && strings.HasPrefix(td, GuestDevicePrefix) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // isGuestShareAllowedRequest enforces the hard endpoint + cascade_id allowlist for scoped guest share tokens.

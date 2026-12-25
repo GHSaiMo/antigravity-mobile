@@ -716,13 +716,14 @@ func (s *AuthStore) ValidateToken(rawToken string) (*PairedDevice, bool) {
 	return &devCopy, true
 }
 
-// CleanIP extracts the IP address from a remote address (which may contain a port).
+// CleanIP extracts the IP address from a remote address (which may contain a port or IPv6 brackets).
 func CleanIP(remoteAddr string) string {
-	host, _, err := net.SplitHostPort(remoteAddr)
+	s := strings.TrimSpace(remoteAddr)
+	host, _, err := net.SplitHostPort(s)
 	if err == nil {
-		return host
+		return strings.Trim(strings.TrimSpace(host), "[]")
 	}
-	return remoteAddr
+	return strings.Trim(s, "[]")
 }
 
 // UpdateLastSeen asynchronously updates the last seen timestamp and IP for a device.

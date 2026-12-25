@@ -819,3 +819,26 @@ func (w *lockedBufferWriter) Write(p []byte) (int, error) {
 	defer w.mu.Unlock()
 	return w.buf.Write(p)
 }
+
+func TestServerClose_ClosesOwnedTransportIdleConnections(t *testing.T) {
+	srv, err := NewServer(Config{})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	if srv.ownedTransport == nil {
+		t.Fatal("expected NewServer with nil HTTPClient to own its http.Transport")
+	}
+	// Close must be safe and idempotent.
+	srv.Close()
+	srv.Close()
+
+	// Caller-provided HTTPClient must NOT be claimed as ownedTransport.
+	srvExternal, err := NewServer(Config{HTTPClient: &http.Client{}})
+	if err != nil {
+		t.Fatalf("NewServer(external client): %v", err)
+	}
+	if srvExternal.ownedTransport != nil {
+		t.Fatal("expected caller-supplied HTTPClient not to be tracked as ownedTransport")
+	}
+	srvExternal.Close()
+}

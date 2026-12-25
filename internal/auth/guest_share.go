@@ -570,8 +570,14 @@ func (s *GuestShareStore) Renew(shareID string, ttl time.Duration) (*GuestShare,
 		return nil, ErrGuestShareNotFound
 	}
 	if !now.Before(sh.GraceExpiresAt) {
+		purged := cloneShareLocked(sh, now)
+		purged.Status = GuestShareStatusRevoked
+		onRevoked := s.onRevoked
 		s.removeLocked(sh)
 		s.mu.Unlock()
+		if onRevoked != nil {
+			onRevoked(purged)
+		}
 		return nil, ErrGuestShareNotFound
 	}
 	sh.Status = GuestShareStatusActive
@@ -694,9 +700,26 @@ func (s *GuestShareStore) GetByID(shareID string) (*GuestShare, bool) {
 	if s == nil {
 		return nil, false
 	}
+	id := strings.TrimSpace(shareID)
 	now := s.now()
+
+	// Fast path under RLock: serve misses and shares that need no expiry/purge transition
+	// without contending the exclusive write lock.
+	s.mu.RLock()
+	sh, ok := s.sharesByID[id]
+	if !ok {
+		s.mu.RUnlock()
+		return nil, false
+	}
+	if now.Before(sh.GraceExpiresAt) && (sh.Status != GuestShareStatusActive || now.Before(sh.ExpiresAt)) {
+		snap := cloneShareLocked(sh, now)
+		s.mu.RUnlock()
+		return snap, true
+	}
+	s.mu.RUnlock()
+
 	s.mu.Lock()
-	sh, ok := s.sharesByID[strings.TrimSpace(shareID)]
+	sh, ok = s.sharesByID[id]
 	if !ok {
 		s.mu.Unlock()
 		return nil, false

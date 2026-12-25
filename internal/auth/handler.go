@@ -1024,21 +1024,12 @@ func (h *AuthHandler) RequestAuthorized(r *http.Request) bool {
 	if r == nil {
 		return false
 	}
-	if _, isGuest := GuestShareFromContext(r.Context()); isGuest {
+	if isExplicitGuestRequest(r, h.store) {
 		return false
 	}
 	e2eeDevID := e2ee.DecryptedDeviceID(r.Context())
-	if strings.HasPrefix(e2eeDevID, GuestDevicePrefix) {
-		return false
-	}
 	if dev, ok := DeviceFromContext(r.Context()); ok && dev != nil && dev.DeviceID != "" {
-		if dev.Platform == "guest" || strings.HasPrefix(dev.DeviceID, GuestDevicePrefix) {
-			return false
-		}
 		return e2eeDevID == "" || dev.DeviceID == e2eeDevID
-	}
-	if strings.HasPrefix(ExtractToken(r), GuestTokenPrefix) {
-		return false
 	}
 	if e2eeDevID != "" {
 		return h.hasValidToken(r)
@@ -1827,6 +1818,10 @@ func (h *AuthHandler) isAuthorizedAdmin(r *http.Request) bool {
 	if e2ee.IsRelayTransport(r.Context()) || e2ee.IsE2EEDecrypted(r.Context()) {
 		return false
 	}
+	// Never allow a scoped guest share credential to fall back to implicit localhost admin trust.
+	if isExplicitGuestRequest(r, h.store) {
+		return false
+	}
 	adminToken := strings.TrimSpace(GetAdminToken())
 	if adminToken != "" {
 		// Query-string admin tokens are rejected (they leak via logs/Referer).
@@ -1864,14 +1859,7 @@ func (h *AuthHandler) HandleWSTicket(w http.ResponseWriter, r *http.Request) {
 	proxied := IsProxiedRequest(r)
 
 	e2eeDevID := e2ee.DecryptedDeviceID(r.Context())
-	isGuestCred := strings.HasPrefix(BearerToken(r), GuestTokenPrefix) ||
-		strings.HasPrefix(e2eeDevID, GuestDevicePrefix) ||
-		strings.HasPrefix(ExtractToken(r), GuestTokenPrefix)
-	if !isGuestCred {
-		if c, err := r.Cookie(DeviceCookieName); err == nil && strings.HasPrefix(strings.TrimSpace(c.Value), GuestTokenPrefix) {
-			isGuestCred = true
-		}
-	}
+	isGuestCred := isExplicitGuestRequest(r, h.store)
 	// Check if genuinely from localhost (no pairing required) or trusted LAN, gated by
 	// ImplicitTrustRequestOK, !IsProxiedRequest, and no relay/E2EE outer envelope to defeat
 	// DNS rebinding, CSRF, reverse-proxy spoofing, E2EE identity escalation, and guest cookie escalation.

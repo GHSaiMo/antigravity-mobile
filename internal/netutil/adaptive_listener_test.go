@@ -417,3 +417,51 @@ func TestAdaptiveConn_ConcurrentSetReadDeadlineWithSniffPreservesDeadline(t *tes
 		}
 	}
 }
+
+func TestAdaptiveConn_SetReadDeadlineUnblocksInFlightSniff(t *testing.T) {
+	baseListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer baseListener.Close()
+
+	adaptive := NewAdaptiveListener(baseListener)
+	adaptive.HeaderTimeout = 5 * time.Second
+	defer adaptive.Close()
+
+	client, err := net.Dial("tcp", baseListener.Addr().String())
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer client.Close()
+
+	srvConn, err := adaptive.Accept()
+	if err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+	defer srvConn.Close()
+
+	readErrCh := make(chan error, 1)
+	start := time.Now()
+	go func() {
+		buf := make([]byte, 32)
+		_, rerr := srvConn.Read(buf)
+		readErrCh <- rerr
+	}()
+
+	// Let sniff() enter proxyproto.Read, then apply an immediate past deadline (like http.Server shutdown).
+	time.Sleep(50 * time.Millisecond)
+	_ = srvConn.SetReadDeadline(time.Now())
+
+	select {
+	case rerr := <-readErrCh:
+		if rerr == nil {
+			t.Fatal("expected timeout error from interrupted sniff, got nil")
+		}
+		if elapsed := time.Since(start); elapsed > 1*time.Second {
+			t.Fatalf("SetReadDeadline did not unblock in-flight sniff promptly (took %v)", elapsed)
+		}
+	case <-time.After(1500 * time.Millisecond):
+		t.Fatal("in-flight sniff ignored earlier SetReadDeadline and blocked toward 5s HeaderTimeout")
+	}
+}

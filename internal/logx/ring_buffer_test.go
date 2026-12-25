@@ -258,3 +258,13 @@ func TestSanitizeDiagnosticLine_PreservesRetinaAndGitSSHWhileRedactingSingleDash
 		t.Fatalf("expected single-dash -token redacted, got %q", got)
 	}
 }
+
+func TestSanitizeDiagnosticLine_DevPreviewCookieShareFragmentAndAntigravityPairURI(t *testing.T) {
+	in := `agy_devpreview_st=devprev_sec_99 share_fragment=eyJ2IjoxLCJ0IjoibWd5Z19zZWNyZXQifQ uri=antigravity://pair?code=PAIR999&host=127.0.0.1`
+	got := SanitizeDiagnosticLine(in)
+	for _, secret := range []string{"devprev_sec_99", "eyJ2IjoxLCJ0IjoibWd5Z19zZWNyZXQifQ", "PAIR999"} {
+		if strings.Contains(got, secret) {
+			t.Fatalf("SanitizeDiagnosticLine leaked %q -> %q", secret, got)
+		}
+	}
+}

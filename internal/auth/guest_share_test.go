@@ -527,3 +527,135 @@ func TestGuestShareStore_SixHourPresetAndConfigurableBounds(t *testing.T) {
 		t.Fatalf("expected MaxGuestTurns=60, got %d", shTurns.MaxGuestTurns)
 	}
 }
+
+func TestGuestShareStore_RenewPastGraceInvokesOnRevoked(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	st := NewGuestShareStore()
+	defer st.Close()
+
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	st.SetClock(func() time.Time { return now })
+
+	var revoked []*GuestShare
+	st.SetCallbacks(nil, func(sh *GuestShare) {
+		revoked = append(revoked, sh)
+	}, nil)
+
+	sh, _, _, _, err := st.Create(CreateGuestShareParams{
+		CascadeID:                "cas-grace-renew",
+		FromStepIndex:            0,
+		TTL:                      10 * time.Minute,
+		OriginalPermissionPreset: "auto",
+		PermissionMode:           "strict",
+	})
+	if err != nil {
+		t.Fatalf("Create failed: %v", err)
+	}
+
+	// Jump directly past ExpiresAt + GuestShareGracePeriod without calling Sweep first.
+	now = now.Add(10*time.Minute + GuestShareGracePeriod + time.Second)
+	if _, err := st.Renew(sh.ShareID, 30*time.Minute); err != ErrGuestShareNotFound {
+		t.Fatalf("expected ErrGuestShareNotFound when renewing past grace, got %v", err)
+	}
+	if len(revoked) != 1 || revoked[0].ShareID != sh.ShareID || revoked[0].OriginalPermissionPreset != "auto" {
+		t.Fatalf("expected onRevoked fired once with preserved preset, got %+v", revoked)
+	}
+	if _, ok := st.GetByID(sh.ShareID); ok {
+		t.Fatalf("expected purged share to be removed from store")
+	}
+}
+
+func TestGuestCredentialsCannotEscalateLoopbackAdminEndpoints(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("MULTIGRAVITY_ADMIN_TOKEN", "")
+	store, err := NewAuthStore(filepath.Join(t.TempDir(), "auth_store.json"))
+	if err != nil {
+		t.Fatalf("NewAuthStore failed: %v", err)
+	}
+	defer store.Close()
+
+	victimID, victimTok, err := GenerateDeviceCredentials()
+	if err != nil {
+		t.Fatalf("GenerateDeviceCredentials: %v", err)
+	}
+	if err := store.AddDevice(PairedDevice{
+		DeviceID:  victimID,
+		TokenHash: HashToken(victimTok),
+		Platform:  "ios",
+	}); err != nil {
+		t.Fatalf("AddDevice: %v", err)
+	}
+
+	pm := NewPairingManager()
+	ah := NewAuthHandler(store, pm, "127.0.0.1", 58900, false)
+	defer ah.Close()
+	ah.SetAuthPolicy(AuthPolicy{ListenLoopback: true, TunnelEnabled: false})
+
+	sh, guestTok, _, _, err := store.GuestShares().Create(CreateGuestShareParams{
+		CascadeID:     "cas-guest-admin",
+		FromStepIndex: 0,
+		TTL:           time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("Create guest share: %v", err)
+	}
+	guestTicket, err := store.IssueWSTicket(sh.GuestDeviceID)
+	if err != nil {
+		t.Fatalf("IssueWSTicket: %v", err)
+	}
+
+	makeLoopbackReq := func(method, target string, authMode string) *http.Request {
+		r := httptest.NewRequest(method, target, nil)
+		r.Host = "127.0.0.1:58900"
+		r.RemoteAddr = "127.0.0.1:54321"
+		switch authMode {
+		case "bearer":
+			r.Header.Set("Authorization", "Bearer "+guestTok)
+		case "cookie":
+			r.AddCookie(&http.Cookie{Name: DeviceCookieName, Value: guestTok})
+		case "cookie_plus_dummy_bearer":
+			r.Header.Set("Authorization", "Bearer not-a-real-token")
+			r.AddCookie(&http.Cookie{Name: DeviceCookieName, Value: guestTok})
+		case "ticket":
+			if strings.Contains(target, "?") {
+				r.URL.RawQuery += "&ticket=" + guestTicket
+			} else {
+				r.URL.RawQuery = "ticket=" + guestTicket
+			}
+		}
+		return r
+	}
+
+	for _, mode := range []string{"bearer", "cookie", "cookie_plus_dummy_bearer", "ticket"} {
+		t.Run(mode, func(t *testing.T) {
+			if ah.isAuthorizedAdmin(makeLoopbackReq(http.MethodGet, "/api/v1/devices", mode)) {
+				t.Fatalf("guest %s must NOT pass isAuthorizedAdmin on loopback", mode)
+			}
+			if ah.RequestAuthorized(makeLoopbackReq(http.MethodGet, "/", mode)) {
+				t.Fatalf("guest %s must NOT pass RequestAuthorized on loopback", mode)
+			}
+
+			rec := httptest.NewRecorder()
+			ah.HandleDevices(rec, makeLoopbackReq(http.MethodDelete, "/api/v1/devices/all", mode))
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("DELETE /api/v1/devices/all with guest %s: got %d, want 401", mode, rec.Code)
+			}
+
+			recSess := httptest.NewRecorder()
+			ah.HandleNewPairingSession(recSess, makeLoopbackReq(http.MethodPost, "/api/v1/auth/session", mode))
+			if recSess.Code != http.StatusUnauthorized {
+				t.Fatalf("POST /api/v1/auth/session with guest %s: got %d, want 401", mode, recSess.Code)
+			}
+
+			recUnpair := httptest.NewRecorder()
+			ah.HandleUnpair(recUnpair, makeLoopbackReq(http.MethodPost, "/api/v1/auth/unpair?id="+victimID, mode))
+			if recUnpair.Code != http.StatusUnauthorized {
+				t.Fatalf("POST /api/v1/auth/unpair with guest %s: got %d, want 401", mode, recUnpair.Code)
+			}
+		})
+	}
+
+	if !store.HasDevice(victimID) {
+		t.Fatalf("victim paired device was deleted by guest credential")
+	}
+}

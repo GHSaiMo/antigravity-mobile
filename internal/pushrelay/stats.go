@@ -360,7 +360,8 @@ func (s *Server) FlushStats(skipIfEmpty bool, reason string) pushStatsSnapshot {
 	return snap
 }
 
-// Close stops the periodic stats logger (if enabled) and flushes any remaining non-empty window.
+// Close stops the periodic stats logger (if enabled), flushes any remaining non-empty window,
+// and closes idle connections on any internally owned HTTP transport.
 func (s *Server) Close() {
 	if s == nil {
 		return
@@ -369,6 +370,9 @@ func (s *Server) Close() {
 		if s.statsStopCh != nil {
 			close(s.statsStopCh)
 			<-s.statsDoneCh
+		}
+		if s.ownedTransport != nil {
+			s.ownedTransport.CloseIdleConnections()
 		}
 	})
 }
