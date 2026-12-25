@@ -127,6 +127,7 @@ type Server struct {
 
 	mu            sync.RWMutex
 	tunnels       map[string]*tunnelGroup // domain -> active tunnel group (1..N yamux conns)
+	tunnelChanged chan struct{}           // closed & replaced under mu whenever tunnels/conns register or unregister
 	activeStreams atomic.Int64
 	totalStreams  atomic.Int64
 
@@ -354,6 +355,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		},
 		proxyBufPool:     newRelayBufferPool(relayProxyCopyBufferSize),
 		tunnels:          make(map[string]*tunnelGroup),
+		tunnelChanged:    make(chan struct{}),
 		ipRates:          make(map[string]*ipBucket),
 		quotaCfg:         quotaCfg,
 		sidStats:         make(map[string]*sidQuotaState),
@@ -366,6 +368,43 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		go srv.runSIDStatsSweeper(sidSweepInterval)
 	}
 	return srv, nil
+}
+
+func (s *Server) broadcastTunnelChangeLocked() {
+	if s.tunnelChanged != nil {
+		close(s.tunnelChanged)
+		s.tunnelChanged = make(chan struct{})
+	}
+}
+
+func (s *Server) waitForTenantTunnel(ctx context.Context, tenantID, domain string) error {
+	normTenant := strings.ToLower(strings.TrimSpace(tenantID))
+	if normTenant == "" {
+		normTenant = "default"
+	}
+	normDomain := normalizeHost(domain)
+	for {
+		s.mu.RLock()
+		g := s.tunnels[normDomain]
+		ready := g != nil && g.tenant != nil && g.tenant.id == normTenant && g.hasLiveConn()
+		closed := s.closed
+		ch := s.tunnelChanged
+		s.mu.RUnlock()
+		if ready {
+			return nil
+		}
+		if closed {
+			return net.ErrClosed
+		}
+		if ch == nil {
+			return fmt.Errorf("relay server tunnel notification channel not initialized")
+		}
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 // ActiveTunnels returns the total number of currently connected gateways across all tenants.
@@ -481,6 +520,7 @@ func (s *Server) Close() {
 		groups = append(groups, g)
 	}
 	s.tunnels = make(map[string]*tunnelGroup)
+	s.broadcastTunnelChangeLocked()
 	s.mu.Unlock()
 
 	for _, g := range groups {
@@ -1109,6 +1149,7 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request, ten
 	groupConns := len(g.conns)
 	g.mu.Unlock()
 	total := s.tenantTunnelCountLocked(tenant)
+	s.broadcastTunnelChangeLocked()
 	s.mu.Unlock()
 	tenant.healthzGen.Add(1)
 	s.healthzGen.Add(1)
@@ -1152,6 +1193,7 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request, ten
 		}
 	}
 	remainingTunnels := s.tenantTunnelCountLocked(tenant)
+	s.broadcastTunnelChangeLocked()
 	s.mu.Unlock()
 	tenant.healthzGen.Add(1)
 	s.healthzGen.Add(1)

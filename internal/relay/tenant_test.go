@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -135,6 +136,9 @@ func dialTenantTunnel(t *testing.T, baseURL, controlHost, upgradePath, token str
 	}
 	dialer := websocket.Dialer{HandshakeTimeout: 5 * time.Second}
 	conn, resp, err := dialer.Dial(wsURL, hdr)
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
 	if err != nil {
 		return resp, nil
 	}
@@ -146,8 +150,14 @@ func dialTenantTunnel(t *testing.T, baseURL, controlHost, upgradePath, token str
 	}
 	ln := NewStreamListener()
 	httpSrv := &http.Server{Handler: handler}
-	go func() { _ = httpSrv.Serve(ln) }()
+	serveDone := make(chan struct{})
+	acceptDone := make(chan struct{})
 	go func() {
+		defer close(serveDone)
+		_ = httpSrv.Serve(ln)
+	}()
+	go func() {
+		defer close(acceptDone)
 		for {
 			stream, err := sess.AcceptStream()
 			if err != nil {
@@ -164,8 +174,19 @@ func dialTenantTunnel(t *testing.T, baseURL, controlHost, upgradePath, token str
 		_ = wsc.Close()
 		ln.Close()
 		_ = httpSrv.Close()
+		<-acceptDone
+		<-serveDone
 	}
 	return resp, cleanup
+}
+
+func waitForTenantTunnelReady(t *testing.T, srv *Server, tenantID, domain string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.waitForTenantTunnel(ctx, tenantID, domain); err != nil {
+		t.Fatalf("timed out waiting for tenant %q tunnel %q registration: %v", tenantID, domain, err)
+	}
 }
 
 func TestMultiTenantIsolationEndToEnd(t *testing.T) {
@@ -312,6 +333,7 @@ func TestMultiTenantIsolationEndToEnd(t *testing.T) {
 		t.Fatalf("mgy1 tunnel failed: %v", mgyResp)
 	}
 	defer cleanupMgy1()
+	waitForTenantTunnelReady(t, srv, "default", "r-"+sameSID+".hk4.multigravity.app")
 	if got := mgyResp.Header.Get("X-Mgy-Relay-Pool-Max"); got == "" {
 		t.Fatalf("expected X-Mgy-Relay-Pool-Max header on mgy upgrade")
 	}
@@ -321,6 +343,7 @@ func TestMultiTenantIsolationEndToEnd(t *testing.T) {
 		t.Fatalf("modex1 tunnel failed: %v", modexResp)
 	}
 	defer cleanupModex1()
+	waitForTenantTunnelReady(t, srv, "modex", "r-"+sameSID+".hk1.modex.page")
 	if got := modexResp.Header.Get("X-Modex-Relay-Pool-Max"); got == "" {
 		t.Fatalf("expected X-Modex-Relay-Pool-Max header on modex upgrade")
 	}
@@ -353,6 +376,7 @@ func TestMultiTenantIsolationEndToEnd(t *testing.T) {
 		t.Fatal("expected 2nd mgy tunnel to succeed independently of modex capacity cap")
 	}
 	defer cleanupMgy2()
+	waitForTenantTunnelReady(t, srv, "default", "r-44445555.hk4.multigravity.app")
 
 	if got := srv.TenantActiveTunnels("default"); got != 2 {
 		t.Fatalf("default active tunnels = %d, want 2", got)
@@ -362,13 +386,14 @@ func TestMultiTenantIsolationEndToEnd(t *testing.T) {
 	}
 
 	// 4. Verify public proxy routing + proxy headers
+	client := ts.Client()
 	callPublic := func(host, path, accept string) (*http.Response, string) {
 		req, _ := http.NewRequest(http.MethodGet, ts.URL+path, nil)
 		req.Host = host
 		if accept != "" {
 			req.Header.Set("Accept", accept)
 		}
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatalf("GET %s%s: %v", host, path, err)
 		}
@@ -413,7 +438,7 @@ func TestMultiTenantIsolationEndToEnd(t *testing.T) {
 	fetchHealthz := func(host string) map[string]any {
 		req, _ := http.NewRequest(http.MethodGet, ts.URL+"/healthz", nil)
 		req.Host = host
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatalf("GET %s/healthz: %v", host, err)
 		}
