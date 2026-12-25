@@ -52,6 +52,7 @@ Your Computer (mgy gateway) ──▶ Local Antigravity IDE / CLI
 > ⚠️ **Two distinct hostnames are required**: `mgy-relay` automatically adds every hostname in `MGY_RELAY_CONTROL_HOSTS` to its reserved list, so **the control host and the tunnel host cannot be the same domain**.
 
 3. **Firewall rules**: Allow inbound TCP **`443`** (HTTPS/WSS traffic). If you use Caddy for automatic TLS certificates, also allow TCP **`80`**.
+   - **No inbound port 80 (or both 80 & 443 blocked / using free domains)?** Follow the dedicated guide: [Self-Hosted Relay Without Port 80 (DNS-01 / 443 ALPN / Custom Port / Free Domains)](self_hosted_relay_no_port80_guide_en.md).
 
 ---
 
@@ -241,7 +242,7 @@ MGY_RELAY_TLS_CERT=/etc/mgy-relay/fullchain.pem
 MGY_RELAY_TLS_KEY=/etc/mgy-relay/privkey.pem
 ```
 
-> Tip: When renewing certificates with `acme.sh`, set `--reloadcmd "systemctl restart mgy-relay"` to apply updated certificates automatically.
+> Tip: When renewing certificates with `acme.sh`, you can reload TLS certificates with zero downtime via `SIGHUP` (`systemctl kill -s HUP mgy-relay` or `docker kill -s HUP mgy-relay`), or use `--reloadcmd "systemctl restart mgy-relay"`. For servers without port 80 or custom non-443 ports, see the [No-Port-80 Self-Hosted Relay Guide](self_hosted_relay_no_port80_guide_en.md).
 
 ---
 

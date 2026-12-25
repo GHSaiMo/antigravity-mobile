@@ -52,6 +52,7 @@
 > ⚠️ **必须准备两个不同的域名**：`mgy-relay` 会自动把控制域名（`MGY_RELAY_CONTROL_HOSTS`）设为保留主机，**禁止控制域名与隧道公网域名同名**。
 
 3. **服务器防火墙放行**：放行 TCP **`443`**（HTTPS/WSS 业务流量）；如使用 Caddy 自动申请证书，同时临时或常驻放行 TCP **`80`**。
+   - **没有公网 80 端口（甚至 80 和 443 均不可用 / 使用免费域名）？** 请直接查看专门配置说明：[无 80 端口自建中继配置指南（DNS-01 / 443 ALPN / 非标准端口 / 免费域名）](self_hosted_relay_no_port80_guide.md)。
 
 ---
 
@@ -240,7 +241,7 @@ MGY_RELAY_TLS_CERT=/etc/mgy-relay/fullchain.pem
 MGY_RELAY_TLS_KEY=/etc/mgy-relay/privkey.pem
 ```
 
-> 提示：使用 `acme.sh` 续期时，设置 `--reloadcmd "systemctl restart mgy-relay"` 即可自动刷新证书。
+> 提示：使用 `acme.sh` 续期时，可利用 `mgy-relay` 原生 `SIGHUP` 热重载证书（`systemctl kill -s HUP mgy-relay` 或 `docker kill -s HUP mgy-relay`），也可设置 `--reloadcmd "systemctl restart mgy-relay"`。若服务器无 80 端口或需使用非 443 高位端口，详见 [无 80 端口自建中继配置指南](self_hosted_relay_no_port80_guide.md)。
 
 ---
 
