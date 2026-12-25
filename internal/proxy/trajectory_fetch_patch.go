@@ -999,14 +999,17 @@ func summaryFieldInt(s map[string]interface{}, key string) int {
 	}
 }
 
-const staleSubagentBusyMaxAge = 6 * time.Hour
+const (
+	staleSubagentBusyMaxAge    = 6 * time.Hour
+	staleSubagentRunningMaxAge = 12 * time.Hour
+)
 
 func isSubagentBusyFresh(status string, modTime, now time.Time) bool {
-	if status == "CASCADE_RUN_STATUS_RUNNING" {
-		return true
-	}
 	if modTime.IsZero() || now.IsZero() {
 		return true
+	}
+	if status == "CASCADE_RUN_STATUS_RUNNING" {
+		return now.Sub(modTime) <= staleSubagentRunningMaxAge
 	}
 	return now.Sub(modTime) <= staleSubagentBusyMaxAge
 }
@@ -1280,7 +1283,7 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 				if waitingSteps, _ := s["waitingSteps"].([]interface{}); len(waitingSteps) > 0 && isSubagentBusyFresh(rawStatuses[id], rawModTimes[id], now) {
 					waitingSubagentsByAncestor[ancestor] = append(waitingSubagentsByAncestor[ancestor], id)
 				}
-				if rawStatuses[id] == "CASCADE_RUN_STATUS_RUNNING" || ((rawStatuses[id] == "CASCADE_RUN_STATUS_BUSY" || rawBusy[id]) && isSubagentBusyFresh(rawStatuses[id], rawModTimes[id], now)) {
+				if (rawStatuses[id] == "CASCADE_RUN_STATUS_RUNNING" || rawStatuses[id] == "CASCADE_RUN_STATUS_BUSY" || rawBusy[id]) && isSubagentBusyFresh(rawStatuses[id], rawModTimes[id], now) {
 					activeSubagentsByAncestor[ancestor] = append(activeSubagentsByAncestor[ancestor], id)
 				} else {
 					idleSubagentsByAncestor[ancestor] = append(idleSubagentsByAncestor[ancestor], id)

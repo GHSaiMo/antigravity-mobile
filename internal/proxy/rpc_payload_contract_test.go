@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/testutil"
@@ -641,6 +642,11 @@ func TestConnectRPC_PayloadDriftResilienceContract(t *testing.T) {
 	liveModels.invalidate()
 	t.Cleanup(func() { liveModels.invalidate() })
 
+	recentBase := time.Now().UTC().Add(-5 * time.Minute)
+	rootMod := recentBase.Format(time.RFC3339)
+	subMod := recentBase.Add(time.Minute).Format(time.RFC3339)
+	btwMod := recentBase.Add(2 * time.Minute).Format(time.RFC3339)
+	errMod := recentBase.Add(3 * time.Minute).Format(time.RFC3339)
 	p := newContractMockProxy(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
@@ -652,7 +658,7 @@ func TestConnectRPC_PayloadDriftResilienceContract(t *testing.T) {
 						"summary": "Parent Task",
 						"status": "CASCADE_RUN_STATUS_IDLE",
 						"stepCount": 5,
-						"lastModifiedTime": "2026-12-03T10:00:00Z",
+						"lastModifiedTime": "` + rootMod + `",
 						"annotations": {"sideQuestionCascadeIds": ["btw-1"], "sideQuestionTitles": {"btw-1": "Quick side check"}},
 						"futureNestedObject": {"experimental": true}
 					},
@@ -660,21 +666,21 @@ func TestConnectRPC_PayloadDriftResilienceContract(t *testing.T) {
 						"summary": "Running Child Subagent",
 						"status": "CASCADE_RUN_STATUS_RUNNING",
 						"stepCount": 2,
-						"lastModifiedTime": "2026-12-03T10:01:00Z",
+						"lastModifiedTime": "` + subMod + `",
 						"trajectoryMetadata": {"parentConversationId": "root-1", "nestingDepth": 1}
 					},
 					"btw-1": {
 						"summary": "Quick side check",
 						"status": "CASCADE_RUN_STATUS_IDLE",
 						"stepCount": 2,
-						"lastModifiedTime": "2026-12-03T10:02:00Z",
+						"lastModifiedTime": "` + btwMod + `",
 						"trajectoryMetadata": {"sourceMetadata": {"sideQuestion": true}}
 					},
 					"err-1": {
 						"summary": "Executor Crashed",
 						"status": "CASCADE_RUN_STATUS_IDLE",
 						"stepCount": 3,
-						"lastModifiedTime": "2026-12-03T10:03:00Z",
+						"lastModifiedTime": "` + errMod + `",
 						"latestExecutorTerminationReason": "EXECUTOR_TERMINATION_REASON_ERROR"
 					}
 				}

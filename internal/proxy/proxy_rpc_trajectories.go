@@ -520,6 +520,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		return ""
 	}
 
+	now := time.Now()
 	runningSubagentParents := make(map[string]bool)
 	waitingSubagentParents := make(map[string]bool)
 	subagentLatestModTime := make(map[string]time.Time)
@@ -535,10 +536,10 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		if ancestor == "" {
 			continue
 		}
-		if waitingSteps, _ := cs.data["waitingSteps"].([]interface{}); len(waitingSteps) > 0 {
+		if waitingSteps, _ := cs.data["waitingSteps"].([]interface{}); len(waitingSteps) > 0 && isSubagentBusyFresh(cs.status, cs.modTime, now) {
 			waitingSubagentParents[ancestor] = true
 		}
-		if cs.status == "CASCADE_RUN_STATUS_RUNNING" || cs.status == "CASCADE_RUN_STATUS_BUSY" {
+		if (cs.status == "CASCADE_RUN_STATUS_RUNNING" || cs.status == "CASCADE_RUN_STATUS_BUSY") && isSubagentBusyFresh(cs.status, cs.modTime, now) {
 			runningSubagentParents[ancestor] = true
 		}
 		if !cs.modTime.IsZero() {
@@ -580,7 +581,6 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 	}
 	perIDGlobalGen := p.enrichedList.currentPerIDGen()
 	autoTitleEnabled := !isEnglishLangTag(langHint) && p.AIAssistPrefs().TitleTranslateEnabled && p.IsTranslationAvailable()
-	now := time.Now()
 	var (
 		autoTitleBypass    map[string]bool
 		titleBaselineIDs   map[string]bool

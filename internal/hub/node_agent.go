@@ -161,12 +161,15 @@ func (a *NodeAgent) ensureHubRelayEnabled() {
 	notif.EnableHubRelay(
 		&nodePushRelaySender{agent: a},
 		func(details *proxy.TrajectoryDetails) {
-			a.forwardLiveActivity(details)
+			a.forwardLiveActivity(details, false)
 		},
 		func(cascadeID, title, state string, totalSteps int) {
 			a.forwardLiveActivityEnd(cascadeID, title, state, totalSteps)
 		},
 	)
+	notif.SetHubExistingLiveUpdateHook(func(details *proxy.TrajectoryDetails) {
+		a.forwardLiveActivity(details, true)
+	})
 	if onActivated != nil {
 		onActivated()
 	}
@@ -605,7 +608,7 @@ func (a *NodeAgent) postEventToTarget(ctx context.Context, tgt hubEventTarget, b
 	return nil
 }
 
-func (a *NodeAgent) forwardLiveActivity(details *proxy.TrajectoryDetails) {
+func (a *NodeAgent) forwardLiveActivity(details *proxy.TrajectoryDetails, existingOnly bool) {
 	if details == nil || details.CascadeID == "" {
 		return
 	}
@@ -616,9 +619,10 @@ func (a *NodeAgent) forwardLiveActivity(details *proxy.TrajectoryDetails) {
 	trimmed.QueuedMessages = nil
 	go func() {
 		_ = a.postEvent(context.Background(), NodeEventPayload{
-			Type:      "live_activity",
-			CascadeID: trimmed.CascadeID,
-			Details:   &trimmed,
+			Type:         "live_activity",
+			CascadeID:    trimmed.CascadeID,
+			Details:      &trimmed,
+			ExistingOnly: existingOnly,
 		})
 	}()
 }

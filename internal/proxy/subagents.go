@@ -267,6 +267,7 @@ type subagentLive struct {
 	TypeName           string
 	Role               string
 	CreatedTime        string
+	LastModified       time.Time
 	IsSideQuestion     bool
 	IsBattleFork       bool
 	RunningDescendants int
@@ -359,6 +360,7 @@ func inspectSubagentDescendants(rootID string, idx *allTrajectoriesParsed) (runn
 	visited := map[string]bool{rootID: true}
 	queue := []node{{id: rootID, depth: 0}}
 	inspected := 0
+	now := time.Now()
 	for len(queue) > 0 && inspected < 128 {
 		cur := queue[0]
 		queue = queue[1:]
@@ -389,7 +391,7 @@ func inspectSubagentDescendants(rootID string, idx *allTrajectoriesParsed) (runn
 			visited[cid] = true
 			inspected++
 			if l, ok := idx.liveByID[cid]; ok {
-				if l.Status == "CASCADE_RUN_STATUS_RUNNING" || l.Status == "CASCADE_RUN_STATUS_BUSY" || l.WaitingSteps > 0 {
+				if (l.Status == "CASCADE_RUN_STATUS_RUNNING" || l.Status == "CASCADE_RUN_STATUS_BUSY" || l.WaitingSteps > 0) && isSubagentBusyFresh(l.Status, l.LastModified, now) {
 					runningCount++
 					totalSteps += l.StepCount
 				}
@@ -657,12 +659,13 @@ func applyLive(it *SubagentItem, live map[string]subagentLive) {
 		if it.TypeName == "" && l.TypeName != "" {
 			it.TypeName = l.TypeName
 		}
-		if l.WaitingSteps > 0 {
+		now := time.Now()
+		if l.WaitingSteps > 0 && isSubagentBusyFresh(l.Status, l.LastModified, now) {
 			// Keep Status="running" for cross-client compatibility (Web/iOS/Android treat unknown statuses as done)
 			// while exposing Waiting=true for waiting-aware clients and diagnostics.
 			it.Status = subagentStatusRunning
 			it.Waiting = true
-		} else if l.Status == "CASCADE_RUN_STATUS_RUNNING" || l.Status == "CASCADE_RUN_STATUS_BUSY" {
+		} else if (l.Status == "CASCADE_RUN_STATUS_RUNNING" || l.Status == "CASCADE_RUN_STATUS_BUSY") && isSubagentBusyFresh(l.Status, l.LastModified, now) {
 			it.Status = subagentStatusRunning
 			it.Waiting = false
 		} else {

@@ -321,6 +321,9 @@ func TestSubagentWaitingInteraction_BubblesToParentAndRoutesSubmission(t *testin
 
 	var mu sync.Mutex
 	var submitted []map[string]interface{}
+	recentBase := time.Now().UTC().Add(-2 * time.Minute)
+	parentMod := recentBase.Format(time.RFC3339)
+	childMod := recentBase.Add(time.Second).Format(time.RFC3339)
 
 	p, _ := newMockTLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -332,7 +335,7 @@ func TestSubagentWaitingInteraction_BubblesToParentAndRoutesSubmission(t *testin
 						"summary": "Parent Task",
 						"status": "CASCADE_RUN_STATUS_IDLE",
 						"stepCount": 3,
-						"lastModifiedTime": "2026-12-23T13:00:00Z"
+						"lastModifiedTime": "` + parentMod + `"
 					},
 					"` + childID + `": {
 						"summary": "Browser Subagent",
@@ -340,7 +343,7 @@ func TestSubagentWaitingInteraction_BubblesToParentAndRoutesSubmission(t *testin
 						"stepCount": 4,
 						"parentConversationId": "` + parentID + `",
 						"waitingSteps": [{"stepIndex": 3}],
-						"lastModifiedTime": "2026-12-23T13:00:01Z"
+						"lastModifiedTime": "` + childMod + `"
 					}
 				}
 			}`))

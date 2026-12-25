@@ -115,6 +115,7 @@ func collectWaitingSubagentDescendants(rootID string, idx *allTrajectoriesParsed
 	queue := []node{{id: rootID, depth: 0}}
 	inspected := 0
 	var waiting []string
+	now := time.Now()
 	for len(queue) > 0 && inspected < 128 {
 		cur := queue[0]
 		queue = queue[1:]
@@ -147,7 +148,7 @@ func collectWaitingSubagentDescendants(rootID string, idx *allTrajectoriesParsed
 			}
 			visited[cid] = true
 			inspected++
-			if l, ok := idx.liveByID[cid]; ok && l.WaitingSteps > 0 {
+			if l, ok := idx.liveByID[cid]; ok && l.WaitingSteps > 0 && isSubagentBusyFresh(l.Status, l.LastModified, now) {
 				waiting = append(waiting, cid)
 			}
 			queue = append(queue, node{id: cid, depth: cur.depth + 1})

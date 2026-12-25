@@ -583,11 +583,15 @@ func TestEnrichSubagentsForCascade_MergesParentLinkedAndExcludesNonSubagents(t *
 	resolveSubagentRuntimeModel = func(string) string { return "" }
 	t.Cleanup(func() { resolveSubagentRuntimeModel = origResolve })
 
+	recentBase := time.Now().UTC().Add(-2 * time.Minute)
+	t1 := recentBase.Format(time.RFC3339)
+	t2 := recentBase.Add(time.Second).Format(time.RFC3339)
+	t3 := recentBase.Add(2 * time.Second).Format(time.RFC3339)
 	list := `{"trajectorySummaries":{
 		"main-wf":      {"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":12,"summary":"Write A Script"},
-		"wf-child-2":   {"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":7,"summary":"拉片S1第071-080集","createdTime":"2026-12-24T09:20:02Z","trajectoryMetadata":{"parentConversationId":"main-wf","subagentSpec":{"typeName":"self","role":"拉片S1第071-080集"}}},
-		"wf-child-1":   {"status":"CASCADE_RUN_STATUS_IDLE","stepCount":15,"summary":"拉片S1第011-020集","createdTime":"2026-12-24T09:20:01Z","trajectoryMetadata":{"parentConversationId":"main-wf","subagentSpec":{"typeName":"self","role":"拉片S1第011-020集"}}},
-		"wf-grand-1":   {"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":3,"summary":"Grandchild","createdTime":"2026-12-24T09:20:03Z","trajectoryMetadata":{"parentConversationId":"wf-child-2","rootConversationId":"main-wf"}},
+		"wf-child-2":   {"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":7,"summary":"拉片S1第071-080集","createdTime":"` + t2 + `","trajectoryMetadata":{"parentConversationId":"main-wf","subagentSpec":{"typeName":"self","role":"拉片S1第071-080集"}}},
+		"wf-child-1":   {"status":"CASCADE_RUN_STATUS_IDLE","stepCount":15,"summary":"拉片S1第011-020集","createdTime":"` + t1 + `","trajectoryMetadata":{"parentConversationId":"main-wf","subagentSpec":{"typeName":"self","role":"拉片S1第011-020集"}}},
+		"wf-grand-1":   {"status":"CASCADE_RUN_STATUS_RUNNING","stepCount":3,"summary":"Grandchild","createdTime":"` + t3 + `","trajectoryMetadata":{"parentConversationId":"wf-child-2","rootConversationId":"main-wf"}},
 		"btw-side-1":   {"status":"CASCADE_RUN_STATUS_IDLE","stepCount":2,"summary":"Side Question","trajectoryType":"CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION","trajectoryMetadata":{"parentConversationId":"main-wf"}},
 		"battle-arm-1": {"status":"CASCADE_RUN_STATUS_IDLE","stepCount":4,"summary":"Battle Arm","trajectoryMetadata":{"parentConversationId":"main-wf","isBattleModeFork":true}},
 		"deleted-sub":  {"status":"CASCADE_RUN_STATUS_IDLE","stepCount":1,"summary":"Deleted Sub","trajectoryMetadata":{"parentConversationId":"main-wf"}}
