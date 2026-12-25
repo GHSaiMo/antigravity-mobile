@@ -137,10 +137,11 @@ var (
 		netip.MustParsePrefix("198.51.100.0/24"), // TEST-NET-2
 		netip.MustParsePrefix("203.0.113.0/24"),  // TEST-NET-3
 		netip.MustParsePrefix("240.0.0.0/4"),     // RFC 1112 reserved / broadcast
-		// IPv6 NAT64 / tunneling / documentation / deprecated site-local ranges
-		netip.MustParsePrefix("64:ff9b::/96"),   // RFC 6052 well-known NAT64
-		netip.MustParsePrefix("64:ff9b:1::/48"), // RFC 8215 local-use NAT64
-		netip.MustParsePrefix("100::/64"),       // RFC 6666 discard-only
+		// IPv6 NAT64 / SIIT / tunneling / documentation / deprecated site-local ranges
+		netip.MustParsePrefix("64:ff9b::/96"),    // RFC 6052 well-known NAT64
+		netip.MustParsePrefix("64:ff9b:1::/48"),  // RFC 8215 local-use NAT64
+		netip.MustParsePrefix("::ffff:0:0:0/96"), // RFC 2765 SIIT IPv4-translated
+		netip.MustParsePrefix("100::/64"),        // RFC 6666 discard-only
 		netip.MustParsePrefix("2001::/32"),      // RFC 4380 Teredo
 		netip.MustParsePrefix("2001:db8::/32"),  // RFC 3849 documentation
 		netip.MustParsePrefix("2002::/16"),      // RFC 3056 6to4
@@ -352,6 +353,7 @@ func fetchFXURL(ctx context.Context, targetURL string) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		return nil, io.ErrUnexpectedEOF
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, 2<<20))

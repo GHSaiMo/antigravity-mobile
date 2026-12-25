@@ -259,6 +259,7 @@ func (p *Proxy) HandleTerminalStream(w http.ResponseWriter, r *http.Request) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		drainResponseBody(resp.Body)
 		_ = writeJSONMsg(map[string]interface{}{
 			"type":  "error",
 			"error": extractConnectErrorMessage(errBody, fmt.Sprintf("upstream HTTP %d", resp.StatusCode)),
@@ -667,6 +668,7 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		drainResponseBody(resp.Body)
 		msg := extractConnectErrorMessage(errBody, fmt.Sprintf("upstream HTTP %d", resp.StatusCode))
 		log.Printf("[Dictate] ❌ 上游 StreamAudioTranscription 返回 HTTP %d: %s", resp.StatusCode, msg)
 		friendlyMsg, errCode := classifyDictationError(uiLang, msg)
@@ -1104,6 +1106,7 @@ func (p *Proxy) tryUpstreamNarration(parent context.Context, text string) ([]byt
 	resp, err := p.upstreamClient().Do(req)
 	if err != nil || resp.StatusCode != http.StatusOK {
 		if resp != nil {
+			drainResponseBody(resp.Body)
 			resp.Body.Close()
 		}
 		return nil, ""

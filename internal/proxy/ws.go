@@ -1812,12 +1812,13 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 		delays := append([]time.Duration(nil), voicePostCloseRefreshDelays...)
 		if len(delays) > 0 {
 			cid, waitList := finalCascadeID, delays
+			stopCh := p.queueStopCh
 			safeGo("voiceWS.postCloseRefresh", func() {
 				var prev time.Duration
 				for _, d := range waitList {
 					step := d - prev
-					if step > 0 {
-						time.Sleep(step)
+					if step > 0 && !sleepWithStopCh(step, stopCh) {
+						return
 					}
 					prev = d
 					ClearTrajectoryCache(cid)
@@ -1827,12 +1828,33 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 				// Continue lightweight refresh while upstream async call summarization is still pending.
 				if voiceSummaryPollInterval > 0 {
 					for attempt := 0; attempt < voiceSummaryPollMaxAttempts && HasPendingVoiceSummary(cid); attempt++ {
-						time.Sleep(voiceSummaryPollInterval)
+						if !sleepWithStopCh(voiceSummaryPollInterval, stopCh) {
+							return
+						}
 						ClearVoiceChatsCache(cid)
 						p.notifyStreamTouch(cid)
 					}
 				}
 			})
 		}
+	}
+}
+
+func sleepWithStopCh(d time.Duration, stopCh <-chan struct{}) bool {
+	if d <= 0 {
+		select {
+		case <-stopCh:
+			return false
+		default:
+			return true
+		}
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-stopCh:
+		return false
+	case <-timer.C:
+		return true
 	}
 }

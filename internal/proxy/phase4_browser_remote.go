@@ -296,8 +296,10 @@ func (p *Proxy) validateBrowserNavigateURL(rawURL string, r *http.Request) (stri
 		}
 		portNum = pn
 	}
-	if isLoopbackAIAssistHost(host) && p != nil && p.isProtectedLocalPortForRequest(portNum, r) {
-		return "", fmt.Errorf("navigation to protected internal service port is forbidden")
+	if isLoopbackAIAssistHost(host) {
+		if devPreviewBlockedPorts[portNum] || (p != nil && p.isProtectedLocalPortForRequest(portNum, r)) {
+			return "", fmt.Errorf("navigation to protected internal service port is forbidden")
+		}
 	}
 	return trimmed, nil
 }

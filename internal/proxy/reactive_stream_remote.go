@@ -405,6 +405,7 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 		h.setRemoteBackendAvailable(p, port, gen, backend, true)
 		var prevRemoteIDs []string
 		var mergedSnap map[string]json.RawMessage
+		var rcSample map[string]json.RawMessage
 		stagingLen := len(staging)
 		genMatched := false
 		h.mu.Lock()
@@ -419,6 +420,14 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 				}
 			}
 			h.entriesByBackend[backend] = staging
+			if backend == backendTypeRemoteControl && stagingLen > 0 {
+				// Snapshot before unlocking h.mu because staging is now live in entriesByBackend[backend]
+				// and may be mutated concurrently by DeleteEntry / PatchEntry* / subsequent stream frames.
+				rcSample = make(map[string]json.RawMessage, len(staging))
+				for k, v := range staging {
+					rcSample[k] = v
+				}
+			}
 			if isCloudBackendType(backend) {
 				if h.cloudIDs == nil {
 					h.cloudIDs = make(map[string]string)
@@ -456,8 +465,8 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 			if len(mergedSnap) > 0 {
 				p.applyReactiveSummarySnapshotWithAuth(port, token, mergedSnap, false)
 			}
-			if backend == backendTypeRemoteControl && stagingLen > 0 {
-				logRemoteControlSummarySchemaSample(staging)
+			if len(rcSample) > 0 {
+				logRemoteControlSummarySchemaSample(rcSample)
 			}
 			h.broadcast()
 		}

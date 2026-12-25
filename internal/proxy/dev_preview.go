@@ -354,6 +354,68 @@ func shouldIncludeDevPreviewProbe(statusCode int, headers http.Header, snippetLo
 	return true
 }
 
+var devPreviewProbeHTTPClient = &http.Client{
+	Transport: devPreviewLoopbackTransport,
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
+
+// stripLoopbackProxySensitiveHeaders strips gateway authentication credentials, internal
+// routing headers, proxy/CDN forwarding/host-smuggling headers, and gateway-scoped cookies
+// before reverse-proxying to an untrusted local dev server or sidecar UI process.
+func stripLoopbackProxySensitiveHeaders(req *http.Request) {
+	if req == nil || req.Header == nil {
+		return
+	}
+	for k := range req.Header {
+		lk := strings.ToLower(k)
+		switch {
+		case lk == "authorization",
+			lk == "proxy-authorization",
+			lk == "x-device-token",
+			lk == "x-auth-token",
+			lk == "x-admin-token",
+			lk == "x-codeium-csrf-token",
+			lk == "x-sidecar-token",
+			lk == "forwarded",
+			lk == "x-forwarded-for",
+			lk == "x-forwarded-host",
+			lk == "x-forwarded-proto",
+			lk == "x-forwarded-port",
+			lk == "x-real-ip",
+			lk == "true-client-ip",
+			lk == "cdn-loop",
+			lk == "x-original-url",
+			lk == "x-rewrite-url",
+			strings.HasPrefix(lk, "x-mgy-"),
+			strings.HasPrefix(lk, "x-antigravity-"),
+			strings.HasPrefix(lk, "x-gateway-"),
+			strings.HasPrefix(lk, "x-relay-"),
+			strings.HasPrefix(lk, "x-hub-"),
+			strings.HasPrefix(lk, "x-forwarded-"),
+			strings.HasPrefix(lk, "cf-"):
+			delete(req.Header, k)
+		}
+	}
+	// Prevent httputil.ReverseProxy from synthesizing X-Forwarded-For after Director returns.
+	req.Header["X-Forwarded-For"] = nil
+
+	if cookies := req.Cookies(); len(cookies) > 0 {
+		req.Header.Del("Cookie")
+		for _, c := range cookies {
+			lowerName := strings.ToLower(strings.TrimSpace(c.Name))
+			if lowerName == "csrftoken" || lowerName == "csrf_token" ||
+				strings.HasPrefix(lowerName, "agy_") ||
+				strings.HasPrefix(lowerName, "mgy_") ||
+				strings.HasPrefix(lowerName, "__mgy_") {
+				continue
+			}
+			req.AddCookie(c)
+		}
+	}
+}
+
 func probeLocalDevServerPort(ctx context.Context, port int) (DevPreviewPortItem, bool) {
 	conn, err := dialLoopbackOnly(ctx, port, 180*time.Millisecond)
 	if err != nil {
@@ -364,12 +426,6 @@ func probeLocalDevServerPort(ctx context.Context, port int) (DevPreviewPortItem,
 	probeCtx, cancel := context.WithTimeout(ctx, 450*time.Millisecond)
 	defer cancel()
 
-	client := &http.Client{
-		Transport: devPreviewLoopbackTransport,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
 	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/", port), nil)
 	if err != nil {
 		return DevPreviewPortItem{}, false
@@ -378,13 +434,14 @@ func probeLocalDevServerPort(ctx context.Context, port int) (DevPreviewPortItem,
 	req.Header.Set("Accept", "text/html,application/xhtml+xml,*/*;q=0.8")
 	req.Header.Set("User-Agent", "Multigravity-DevPreview-Probe/1.0")
 
-	resp, err := client.Do(req)
+	resp, err := devPreviewProbeHTTPClient.Do(req)
 	if err != nil {
 		return DevPreviewPortItem{}, false
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 600 || isIgnoredDevPreviewSystemServer(resp.Header) {
+		drainResponseBody(resp.Body)
 		return DevPreviewPortItem{}, false
 	}
 	snippetBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 24*1024))
@@ -609,31 +666,8 @@ func (p *Proxy) HandleDevPreviewProxy(w http.ResponseWriter, r *http.Request) {
 		req.URL.RawPath = ""
 		req.URL.RawQuery = clientQuery.Encode()
 
-		// Strip gateway auth & internal headers before forwarding to the user's dev server.
-		req.Header.Del("Authorization")
-		req.Header.Del("Proxy-Authorization")
-		req.Header.Del("X-Mgy-Hub-Token")
-		req.Header.Del("X-Mgy-Hub-Forwarded")
-		req.Header.Del("X-Mgy-E2EE-Device")
-		req.Header.Del("X-Codeium-Csrf-Token")
-		for k := range req.Header {
-			lk := strings.ToLower(k)
-			if strings.HasPrefix(lk, "x-mgy-") || strings.HasPrefix(lk, "x-antigravity-") {
-				req.Header.Del(k)
-			}
-		}
-		// Strip gateway auth/session cookies while preserving the user's own app cookies if any.
-		if cookies := req.Cookies(); len(cookies) > 0 {
-			req.Header.Del("Cookie")
-			for _, c := range cookies {
-				lowerName := strings.ToLower(strings.TrimSpace(c.Name))
-				if lowerName == "csrftoken" || lowerName == "csrf_token" ||
-					strings.HasPrefix(lowerName, "agy_") || strings.HasPrefix(lowerName, "mgy_") {
-					continue
-				}
-				req.AddCookie(c)
-			}
-		}
+		// Strip gateway auth, forwarding/smuggling headers, and gateway cookies before forwarding.
+		stripLoopbackProxySensitiveHeaders(req)
 		if req.Header.Get("Origin") != "" {
 			req.Header.Set("Origin", localOrigin)
 		}

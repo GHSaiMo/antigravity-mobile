@@ -686,6 +686,58 @@ func hashStepLight(s *TrajectoryStep) uint64 {
 		h.num(len(s.InvokeSubagent.Subagents))
 		h.num(len(s.InvokeSubagent.Results))
 	}
+	if s.McpTool != nil {
+		h.u8(1)
+		h.str(s.McpTool.ServerName)
+		h.str(s.McpTool.ToolName)
+		h.num(len(s.McpTool.ResultString))
+		if s.McpTool.AppView != nil {
+			h.str(s.McpTool.AppView.ResourceURI)
+			h.num(len(s.McpTool.AppView.CallToolResultJSON))
+		}
+	}
+	if s.TaskBoundary != nil {
+		h.u8(1)
+		h.str(s.TaskBoundary.TaskName)
+		h.str(s.TaskBoundary.TaskStatus)
+		h.num(len(s.TaskBoundary.TaskSummary))
+		h.str(s.TaskBoundary.Mode)
+	}
+	if s.CaptureBrowserScreenshot != nil {
+		h.u8(1)
+		h.str(s.CaptureBrowserScreenshot.ScreenshotURI)
+		h.num(len(s.CaptureBrowserScreenshot.ImageBase64))
+		h.str(s.CaptureBrowserScreenshot.URL)
+	}
+	if s.AskQuestion != nil {
+		h.u8(1)
+		h.num(len(s.AskQuestion.Questions))
+		for i := range s.AskQuestion.Questions {
+			h.num(len(s.AskQuestion.Questions[i].SelectedOptionIDs))
+			h.num(len(s.AskQuestion.Questions[i].WriteInResponse))
+		}
+	}
+	if len(s.CompletedInteractions) > 0 {
+		h.num(len(s.CompletedInteractions))
+		for i := range s.CompletedInteractions {
+			ci := &s.CompletedInteractions[i]
+			if ci.Response != nil {
+				h.num(ci.Response.StepIndex)
+				if ci.Response.AskQuestion != nil {
+					h.num(len(ci.Response.AskQuestion.Responses))
+				}
+			}
+		}
+	}
+	if s.Checkpoint != nil {
+		h.u8(1)
+		h.num(len(s.Checkpoint.SessionSummary))
+		h.num(len(s.Checkpoint.CodeChangeSummary))
+		h.flag(s.Checkpoint.ModelSummarizationFailed)
+	}
+	if s.SuggestedResponses != nil {
+		h.num(len(s.SuggestedResponses.Suggestions))
+	}
 	return uint64(h)
 }
 
@@ -972,6 +1024,9 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	deltaState := streamDeltaState{deltaVersion: deltaVersion}
 
 	streamDeviceID := p.resolveDeviceID(r)
+	if isGuest && guestShare != nil && streamDeviceID == "" {
+		streamDeviceID = guestShare.GuestDeviceID
+	}
 	sanitizeWebSocketHeaders(r)
 
 	clientConn, err := streamUpgrader.Upgrade(w, r, nil)
@@ -1174,6 +1229,12 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 						})
 					default:
 						if firstFetchErrCount == 1 {
+							initDesktopModel := snap.desktopModel
+							initDesktopModelName := snap.desktopModelName
+							if isGuest {
+								initDesktopModel = ""
+								initDesktopModelName = ""
+							}
 							emitErr = emitJSON(StreamUpdatePayload{
 								Type:                   "init",
 								Rev:                    connStreamRev,
@@ -1181,8 +1242,8 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 								Title:                  streamTitle,
 								Status:                 "CASCADE_RUN_STATUS_IDLE",
 								Error:                  safeErr,
-								DesktopActiveModel:     snap.desktopModel,
-								DesktopActiveModelName: snap.desktopModelName,
+								DesktopActiveModel:     initDesktopModel,
+								DesktopActiveModelName: initDesktopModelName,
 							})
 						}
 					}

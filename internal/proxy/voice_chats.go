@@ -350,6 +350,7 @@ func (p *Proxy) fetchUpstreamVoiceChats(ctx context.Context, cascadeID string, p
 		defer resp.Body.Close()
 
 		if resp.StatusCode == http.StatusNotFound {
+			drainResponseBody(resp.Body)
 			markVoiceChatsStorageDisabled(port, 60*time.Second)
 			return nil, nil
 		}

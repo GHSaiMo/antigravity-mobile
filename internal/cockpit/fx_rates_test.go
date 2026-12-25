@@ -1,8 +1,12 @@
 package cockpit
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"math"
+	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
@@ -127,5 +131,66 @@ func TestSyncDynamicFXAndPricing_SkipsWriteWhenDataDirChangesMidFetch(t *testing
 	}
 	if _, err := os.Stat(filepath.Join(dirB, dynamicPricingFilename)); !os.IsNotExist(err) {
 		t.Fatalf("expected stale pricing sync not to write into switched dirB, stat err=%v", err)
+	}
+}
+
+type trackingReadCloser struct {
+	r      *bytes.Reader
+	read   int
+	closed bool
+}
+
+func (t *trackingReadCloser) Read(p []byte) (int, error) {
+	n, err := t.r.Read(p)
+	t.read += n
+	return n, err
+}
+
+func (t *trackingReadCloser) Close() error {
+	t.closed = true
+	return nil
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestFetchFXURL_DrainsNon200Body(t *testing.T) {
+	origClient := publicFXHTTPClient
+	body := &trackingReadCloser{r: bytes.NewReader([]byte(`{"error":"rate limited"}`))}
+	publicFXHTTPClient = &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusTooManyRequests,
+				Body:       body,
+				Header:     make(http.Header),
+			}, nil
+		}),
+	}
+	t.Cleanup(func() { publicFXHTTPClient = origClient })
+
+	_, err := fetchFXURL(context.Background(), "https://example.com/rates")
+	if err != io.ErrUnexpectedEOF {
+		t.Fatalf("fetchFXURL error = %v, want io.ErrUnexpectedEOF", err)
+	}
+	if !body.closed || body.read == 0 {
+		t.Fatalf("expected non-200 response body to be drained and closed, read=%d closed=%v", body.read, body.closed)
+	}
+}
+
+func TestIsNonPublicRedirectAddr_BlocksSIITAndNAT64(t *testing.T) {
+	for _, ipStr := range []string{
+		"64:ff9b::169.254.169.254",
+		"64:ff9b:1::127.0.0.1",
+		"::ffff:0:169.254.169.254",
+		"::ffff:0:127.0.0.1",
+	} {
+		addr := netip.MustParseAddr(ipStr)
+		if !isNonPublicRedirectAddr(addr) {
+			t.Errorf("expected %s to be blocked as non-public", ipStr)
+		}
+	}
+	if isNonPublicRedirectAddr(netip.MustParseAddr("1.1.1.1")) {
+		t.Fatal("expected public IPv4 1.1.1.1 to be allowed")
 	}
 }

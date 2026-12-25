@@ -963,6 +963,24 @@ func (p *Proxy) HandleMcpApp(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body)
 }
 
+func hasUnsafeSidecarRedirectRest(restPath, rawPath string) bool {
+	if strings.ContainsAny(restPath, "\\\x00\r\n") {
+		return true
+	}
+	for _, seg := range strings.Split(restPath, "/") {
+		if seg == ".." {
+			return true
+		}
+	}
+	if rawPath != "" {
+		lowerRaw := strings.ToLower(rawPath)
+		if strings.Contains(lowerRaw, "%2e") || strings.Contains(lowerRaw, "%5c") || strings.Contains(lowerRaw, "%00") {
+			return true
+		}
+	}
+	return false
+}
+
 // HandleSidecarUI reverse-proxies /gateway/sidecar-ui/<sidecarID>/* to the local sidecar web UI port.
 // Supports standalone sidecars ("my-sidecar"), namespaced plugin sidecars ("<plugin>/<folder>"),
 // and port-based canonical redirects ("_port/<port>/*") used by the Desktop Workbench iframe shim.
@@ -984,6 +1002,10 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 		if idx := strings.IndexByte(portRest, '/'); idx >= 0 {
 			portStr = portRest[:idx]
 			restPath = portRest[idx+1:]
+		}
+		if hasUnsafeSidecarRedirectRest(restPath, r.URL.RawPath) {
+			http.Error(w, "Invalid sidecar path", http.StatusBadRequest)
+			return
 		}
 		targetPort, err := strconv.Atoi(portStr)
 		if err != nil || targetPort < 1 || targetPort > 65535 {
@@ -1079,36 +1101,13 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 		req.URL.RawPath = ""
 		req.URL.RawQuery = clientQuery.Encode()
 
-		// Strip gateway auth, proxy auth, CSRF, and internal gateway headers before forwarding to sidecar.
-		req.Header.Del("Authorization")
-		req.Header.Del("Proxy-Authorization")
-		req.Header.Del("X-Mgy-Hub-Token")
-		req.Header.Del("X-Mgy-Hub-Forwarded")
-		req.Header.Del("X-Mgy-E2EE-Device")
-		req.Header.Del("X-Codeium-Csrf-Token")
-		for k := range req.Header {
-			lk := strings.ToLower(k)
-			if strings.HasPrefix(lk, "x-mgy-") || strings.HasPrefix(lk, "x-antigravity-") {
-				req.Header.Del(k)
-			}
-		}
+		// Strip gateway auth, forwarding/smuggling headers, and gateway cookies before forwarding to sidecar.
+		stripLoopbackProxySensitiveHeaders(req)
 		// Forward Antigravity's authoritative upstream sidecar token in X-Sidecar-Token so sidecars
 		// expecting preload.js's secureFetch header keep working without exposing the token in
 		// browser URLs or letting a client spoof/clobber it with a stale header.
 		if upstreamTok := upstreamQuery.Get("token"); upstreamTok != "" {
 			req.Header.Set("X-Sidecar-Token", upstreamTok)
-		}
-		// Strip gateway auth & upstream CSRF cookies before forwarding to local sidecar process.
-		if cookies := req.Cookies(); len(cookies) > 0 {
-			req.Header.Del("Cookie")
-			for _, c := range cookies {
-				lowerName := strings.ToLower(strings.TrimSpace(c.Name))
-				if lowerName == "csrftoken" || lowerName == "csrf_token" ||
-					strings.HasPrefix(lowerName, "agy_") || strings.HasPrefix(lowerName, "mgy_") {
-					continue
-				}
-				req.AddCookie(c)
-			}
 		}
 		// Rewrite browser Origin/Referer to the local sidecar origin (gateway AuthMiddleware has
 		// already enforced same-origin CSRF checks) so loopback-strict sidecars accept remote requests.

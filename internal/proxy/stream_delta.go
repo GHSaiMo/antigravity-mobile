@@ -162,6 +162,7 @@ func hashWorkflowItem(h *fnv64, wf *WorkflowItem) {
 	h.str(wf.ResultJSON)
 	h.str(wf.Status)
 	h.str(wf.Duration)
+	h.str(wf.Error)
 	h.num(len(wf.Logs))
 	for _, lg := range wf.Logs {
 		h.str(lg)
@@ -171,6 +172,7 @@ func hashWorkflowItem(h *fnv64, wf *WorkflowItem) {
 		ph := &wf.Phases[i]
 		h.str(ph.Name)
 		h.str(ph.Status)
+		h.str(ph.Duration)
 		h.num(len(ph.Logs))
 		for _, lg := range ph.Logs {
 			h.str(lg)
@@ -312,6 +314,13 @@ func hashMessageItemMode(m *CascadeMessageItem, includeTextAndThinking bool) uin
 		h.str(sc.Name)
 		h.str(sc.Icon)
 		h.str(sc.Kind)
+		h.str(sc.DefinitionPath)
+	}
+	h.num(len(m.Quotes))
+	for _, q := range m.Quotes {
+		h.str(q.Content)
+		h.str(q.Label)
+		h.str(q.DisplayLabel)
 	}
 	h.num(m.AttemptCount)
 	h.num(m.MaxAttempts)
@@ -323,6 +332,8 @@ func hashMessageItemMode(m *CascadeMessageItem, includeTextAndThinking bool) uin
 	h.str(m.CompletedAt)
 	h.i64(m.DurationMs)
 	h.str(m.ClientMessageID)
+	h.str(m.ErrorKind)
+	h.flag(m.IsOverflow)
 	h.flag(m.IsScheduledTask)
 	hashVoiceChatItem(&h, m.VoiceChat)
 	return uint64(h)
@@ -411,6 +422,60 @@ func hashStepMode(s *TrajectoryStep, includePlannerText bool) uint64 {
 		}
 		h.str(s.RunCommand.StdoutBuffer)
 		h.str(s.RunCommand.StderrBuffer)
+		h.num(s.RunCommand.StdoutLinesAbove)
+		h.num(s.RunCommand.StderrLinesAbove)
+	} else {
+		h.u8(0)
+	}
+	if s.ViewFile != nil {
+		h.u8(1)
+		h.str(s.ViewFile.AbsolutePathURI)
+		h.num(s.ViewFile.StartLine)
+		h.num(s.ViewFile.EndLine)
+	} else {
+		h.u8(0)
+	}
+	if s.GrepSearch != nil {
+		h.u8(1)
+		h.str(s.GrepSearch.Query)
+		h.num(s.GrepSearch.TotalResults)
+	} else {
+		h.u8(0)
+	}
+	if s.CodeSearch != nil {
+		h.u8(1)
+		h.str(s.CodeSearch.Query)
+	} else {
+		h.u8(0)
+	}
+	if s.Find != nil {
+		h.u8(1)
+		h.str(s.Find.Pattern)
+		h.num(s.Find.TotalResults)
+	} else {
+		h.u8(0)
+	}
+	if s.ListDirectory != nil {
+		h.u8(1)
+		h.str(s.ListDirectory.DirectoryPathURI)
+		h.num(len(s.ListDirectory.Results))
+		for i := range s.ListDirectory.Results {
+			h.str(s.ListDirectory.Results[i].Name)
+			h.flag(s.ListDirectory.Results[i].IsDir)
+		}
+	} else {
+		h.u8(0)
+	}
+	if s.SearchWeb != nil {
+		h.u8(1)
+		h.str(s.SearchWeb.Query)
+		h.str(s.SearchWeb.Domain)
+	} else {
+		h.u8(0)
+	}
+	if s.ReadURLContent != nil {
+		h.u8(1)
+		h.str(s.ReadURLContent.URL)
 	} else {
 		h.u8(0)
 	}
@@ -439,11 +504,60 @@ func hashStepMode(s *TrajectoryStep, includePlannerText bool) uint64 {
 		for i := range s.UserInput.Items {
 			it := &s.UserInput.Items[i]
 			h.str(it.Text)
-			if it.Item != nil && it.Item.SlashCommand != nil && it.Item.SlashCommand.Info != nil {
+			if it.Item != nil {
 				h.u8(1)
-				h.str(it.Item.SlashCommand.Info.Name)
-				h.str(it.Item.SlashCommand.Info.Type)
-				h.str(it.Item.SlashCommand.Info.Icon)
+				if it.Item.SlashCommand != nil && it.Item.SlashCommand.Info != nil {
+					h.u8(1)
+					h.str(it.Item.SlashCommand.Info.Name)
+					h.str(it.Item.SlashCommand.Info.Type)
+					h.str(it.Item.SlashCommand.Info.Icon)
+					h.str(it.Item.SlashCommand.Info.DefinitionPath)
+				} else {
+					h.u8(0)
+				}
+				if it.Item.Conversation != nil {
+					h.u8(1)
+					h.str(it.Item.Conversation.ID)
+					h.str(it.Item.Conversation.Title)
+				} else {
+					h.u8(0)
+				}
+				if it.Item.Link != nil {
+					h.u8(1)
+					h.str(it.Item.Link.URL)
+					h.str(it.Item.Link.Title)
+					h.str(it.Item.Link.DisplayLabel)
+				} else {
+					h.u8(0)
+				}
+				if it.Item.File != nil {
+					h.u8(1)
+					h.str(it.Item.File.AbsoluteURI)
+				} else {
+					h.u8(0)
+				}
+				if it.Item.Directory != nil {
+					h.u8(1)
+					h.str(it.Item.Directory.AbsoluteURI)
+				} else {
+					h.u8(0)
+				}
+				if it.Item.TextBlock != nil {
+					h.u8(1)
+					h.str(it.Item.TextBlock.Content)
+					h.str(it.Item.TextBlock.Label)
+					h.str(it.Item.TextBlock.DisplayLabel)
+					if it.Item.TextBlock.FileLineRange != nil {
+						h.u8(1)
+						h.str(it.Item.TextBlock.FileLineRange.AbsoluteURI)
+						h.num(it.Item.TextBlock.FileLineRange.StartLine)
+						h.num(it.Item.TextBlock.FileLineRange.EndLine)
+					} else {
+						h.u8(0)
+					}
+				} else {
+					h.u8(0)
+				}
 			} else {
 				h.u8(0)
 			}
@@ -494,9 +608,43 @@ func hashStepMode(s *TrajectoryStep, includePlannerText bool) uint64 {
 	} else {
 		h.u8(0)
 	}
+	if s.SuggestedResponses != nil {
+		h.u8(1)
+		h.num(len(s.SuggestedResponses.Suggestions))
+		for _, sg := range s.SuggestedResponses.Suggestions {
+			h.str(sg)
+		}
+	} else {
+		h.u8(0)
+	}
+	if s.TaskBoundary != nil {
+		h.u8(1)
+		h.str(s.TaskBoundary.TaskName)
+		h.str(s.TaskBoundary.TaskStatus)
+		h.str(s.TaskBoundary.TaskSummary)
+		h.str(s.TaskBoundary.Mode)
+	} else {
+		h.u8(0)
+	}
+	if s.CaptureBrowserScreenshot != nil {
+		h.u8(1)
+		h.str(s.CaptureBrowserScreenshot.ScreenshotURI)
+		h.str(s.CaptureBrowserScreenshot.ImageBase64)
+		h.str(s.CaptureBrowserScreenshot.URL)
+		h.str(s.CaptureBrowserScreenshot.PageTitle)
+	} else {
+		h.u8(0)
+	}
 	if s.CodeAction != nil {
 		h.u8(1)
 		h.flag(s.CodeAction.IsArtifactFile)
+		if s.CodeAction.DiffStats != nil {
+			h.u8(1)
+			h.num(s.CodeAction.DiffStats.Additions)
+			h.num(s.CodeAction.DiffStats.Deletions)
+		} else {
+			h.u8(0)
+		}
 		if s.CodeAction.ArtifactMetadata != nil {
 			h.u8(1)
 			h.str(s.CodeAction.ArtifactMetadata.Summary)
@@ -523,9 +671,27 @@ func hashStepMode(s *TrajectoryStep, includePlannerText bool) uint64 {
 		} else {
 			h.u8(0)
 		}
-		if s.CodeAction.ActionSpec != nil && s.CodeAction.ActionSpec.CreateFile != nil && s.CodeAction.ActionSpec.CreateFile.Path != nil {
+		if s.CodeAction.ActionSpec != nil {
 			h.u8(1)
-			h.str(s.CodeAction.ActionSpec.CreateFile.Path.AbsoluteURI)
+			if s.CodeAction.ActionSpec.CreateFile != nil && s.CodeAction.ActionSpec.CreateFile.Path != nil {
+				h.u8(1)
+				h.str(s.CodeAction.ActionSpec.CreateFile.Path.AbsoluteURI)
+				h.flag(s.CodeAction.ActionSpec.CreateFile.Overwrite)
+			} else {
+				h.u8(0)
+			}
+			if s.CodeAction.ActionSpec.EditFile != nil && s.CodeAction.ActionSpec.EditFile.Path != nil {
+				h.u8(1)
+				h.str(s.CodeAction.ActionSpec.EditFile.Path.AbsoluteURI)
+			} else {
+				h.u8(0)
+			}
+			if s.CodeAction.ActionSpec.DeleteFile != nil && s.CodeAction.ActionSpec.DeleteFile.Path != nil {
+				h.u8(1)
+				h.str(s.CodeAction.ActionSpec.DeleteFile.Path.AbsoluteURI)
+			} else {
+				h.u8(0)
+			}
 		} else {
 			h.u8(0)
 		}
@@ -540,11 +706,80 @@ func hashStepMode(s *TrajectoryStep, includePlannerText bool) uint64 {
 			q := &s.AskQuestion.Questions[i]
 			h.str(q.Question)
 			h.flag(q.IsMultiSelect)
+			h.num(len(q.Options))
+			for j := range q.Options {
+				h.str(q.Options[j].ID)
+				h.str(q.Options[j].Text)
+			}
 			h.num(len(q.SelectedOptionIDs))
 			for _, id := range q.SelectedOptionIDs {
 				h.str(id)
 			}
 			h.str(q.WriteInResponse)
+		}
+	} else {
+		h.u8(0)
+	}
+	h.num(len(s.CompletedInteractions))
+	for i := range s.CompletedInteractions {
+		ci := &s.CompletedInteractions[i]
+		if ci.Request != nil && ci.Request.AskQuestion != nil {
+			h.u8(1)
+			qs := ci.Request.AskQuestion.Questions
+			h.num(len(qs))
+			for j := range qs {
+				h.str(qs[j].Question)
+				h.flag(qs[j].IsMultiSelect)
+				h.num(len(qs[j].Options))
+				for k := range qs[j].Options {
+					h.str(qs[j].Options[k].ID)
+					h.str(qs[j].Options[k].Text)
+				}
+			}
+		} else {
+			h.u8(0)
+		}
+		if ci.Response != nil {
+			h.u8(1)
+			h.num(ci.Response.StepIndex)
+			if ci.Response.AskQuestion != nil {
+				h.u8(1)
+				resps := ci.Response.AskQuestion.Responses
+				h.num(len(resps))
+				for j := range resps {
+					h.num(len(resps[j].SelectedOptionIDs))
+					for _, id := range resps[j].SelectedOptionIDs {
+						h.str(id)
+					}
+					h.str(resps[j].WriteInResponse)
+				}
+			} else {
+				h.u8(0)
+			}
+		} else {
+			h.u8(0)
+		}
+	}
+	if s.McpTool != nil {
+		h.u8(1)
+		h.str(s.McpTool.ServerName)
+		h.str(s.McpTool.ToolName)
+		h.str(s.McpTool.ArgumentsJson)
+		if s.McpTool.ToolCall != nil {
+			h.u8(1)
+			h.str(s.McpTool.ToolCall.ID)
+			h.str(s.McpTool.ToolCall.Name)
+			h.str(s.McpTool.ToolCall.ArgumentsJson)
+		} else {
+			h.u8(0)
+		}
+		h.str(s.McpTool.ResultString)
+		if s.McpTool.AppView != nil {
+			h.u8(1)
+			h.str(s.McpTool.AppView.ResourceURI)
+			h.str(s.McpTool.AppView.CallToolResultJSON)
+		} else {
+			h.u8(0)
 		}
 	} else {
 		h.u8(0)
@@ -566,6 +801,7 @@ func hashStepMode(s *TrajectoryStep, includePlannerText bool) uint64 {
 	}
 	if s.Error != nil {
 		h.u8(1)
+		h.str(s.Error.UserErrorMessage)
 		h.str(s.Error.ShortError)
 		h.str(s.Error.FullError)
 	} else {
@@ -574,6 +810,25 @@ func hashStepMode(s *TrajectoryStep, includePlannerText bool) uint64 {
 	if s.SystemMessage != nil {
 		h.u8(1)
 		h.str(s.SystemMessage.Content)
+		h.str(s.SystemMessage.Message)
+		h.str(s.SystemMessage.EventType)
+		if s.SystemMessage.RenderInfo != nil {
+			h.u8(1)
+			h.str(s.SystemMessage.RenderInfo.Title)
+			h.str(s.SystemMessage.RenderInfo.Markdown)
+		} else {
+			h.u8(0)
+		}
+	} else {
+		h.u8(0)
+	}
+	if s.Checkpoint != nil {
+		h.u8(1)
+		h.str(s.Checkpoint.SessionSummary)
+		h.str(s.Checkpoint.CodeChangeSummary)
+		h.str(s.Checkpoint.UserIntent)
+		h.str(s.Checkpoint.MemorySummary)
+		h.flag(s.Checkpoint.ModelSummarizationFailed)
 	} else {
 		h.u8(0)
 	}

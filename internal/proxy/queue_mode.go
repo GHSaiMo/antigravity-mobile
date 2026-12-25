@@ -1112,6 +1112,21 @@ func (p *Proxy) EnqueueManagedQueueItemWithMediaIDs(cascadeID, clientMsgID, targ
 // EnqueueManagedQueueItemWithMediaIDsAndLang records the caller's resolved UI language alongside
 // the queued message so merged dispatch attachment tags match the user's locale.
 func (p *Proxy) EnqueueManagedQueueItemWithMediaIDsAndLang(cascadeID, clientMsgID, targetModel string, rawMap map[string]interface{}, hydratedMediaIDs []string, uiLang string) QueuedMessageItem {
+	item, _ := p.enqueueManagedQueueItemInternal(cascadeID, clientMsgID, targetModel, rawMap, hydratedMediaIDs, uiLang, 0)
+	return item
+}
+
+// tryEnqueueGuestManagedQueueItem atomically enforces maxGuestItems under queueCoordMu
+// before appending a guest-originated queue entry, preventing concurrent guest requests
+// from racing past the per-cascade guest queue limit.
+func (p *Proxy) tryEnqueueGuestManagedQueueItem(cascadeID, clientMsgID string, rawMap map[string]interface{}, maxGuestItems int) (QueuedMessageItem, bool) {
+	if maxGuestItems <= 0 {
+		return QueuedMessageItem{}, false
+	}
+	return p.enqueueManagedQueueItemInternal(cascadeID, clientMsgID, "", rawMap, nil, "", maxGuestItems)
+}
+
+func (p *Proxy) enqueueManagedQueueItemInternal(cascadeID, clientMsgID, targetModel string, rawMap map[string]interface{}, hydratedMediaIDs []string, uiLang string, maxGuestItems int) (QueuedMessageItem, bool) {
 	cid := strings.TrimSpace(cascadeID)
 	cmid := strings.TrimSpace(clientMsgID)
 	text, media, imageURLs := extractDisplayFromRawMessage(rawMap)
@@ -1173,11 +1188,23 @@ func (p *Proxy) EnqueueManagedQueueItemWithMediaIDsAndLang(cascadeID, clientMsgI
 		for _, existing := range managedQueues[cid] {
 			if existing.ClientMessageID == cmid {
 				queueCoordMu.Unlock()
-				return managedEntryToQueuedItem(existing)
+				return managedEntryToQueuedItem(existing), true
 			}
 		}
 	}
 	curList := managedQueues[cid]
+	if maxGuestItems > 0 {
+		guestCount := 0
+		for _, item := range curList {
+			if !item.InFlight && strings.HasPrefix(item.ClientMessageID, guestQueueClientMsgPrefix) {
+				guestCount++
+			}
+		}
+		if guestCount >= maxGuestItems {
+			queueCoordMu.Unlock()
+			return QueuedMessageItem{}, false
+		}
+	}
 	if len(curList) >= maxManagedQueueItemsPerCascade {
 		// Evict oldest non-in-flight entries so a single cascade cannot grow unbounded in RAM/disk.
 		trimmed := make([]managedQueueEntry, 0, len(curList))
@@ -1200,7 +1227,7 @@ func (p *Proxy) EnqueueManagedQueueItemWithMediaIDsAndLang(cascadeID, clientMsgI
 		p.ensureManagedQueueWatcherStarted()
 		p.notifyStreamTouch(cid)
 	}
-	return managedEntryToQueuedItem(entry)
+	return managedEntryToQueuedItem(entry), true
 }
 
 func managedEntryToQueuedItem(e managedQueueEntry) QueuedMessageItem {

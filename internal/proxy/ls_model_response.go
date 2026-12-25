@@ -363,6 +363,12 @@ func isResolvedProxyFakeIPSet(ips []net.IPAddr) bool {
 	return hasV4Fake || allKnownV6Fake
 }
 
+var (
+	aiAssistNAT64WellKnownPrefix = netip.MustParsePrefix("64:ff9b::/96")
+	aiAssistNAT64LocalPrefix     = netip.MustParsePrefix("64:ff9b:1::/48")
+	aiAssistSIITPrefix           = netip.MustParsePrefix("::ffff:0:0:0/96")
+)
+
 func isBlockedAIAssistIP(ip net.IP) bool {
 	if ip == nil {
 		return false
@@ -380,8 +386,23 @@ func isBlockedAIAssistIP(ip net.IP) bool {
 		if ip4.Equal(aliIMDS) || ip4.Equal(oracleIMDS) {
 			return true
 		}
-	} else if ip.Equal(awsIPv6IMDS) {
-		return true
+	} else {
+		if ip.Equal(awsIPv6IMDS) {
+			return true
+		}
+		if addr, ok := netip.AddrFromSlice(ip.To16()); ok {
+			addr = addr.Unmap()
+			if aiAssistNAT64LocalPrefix.Contains(addr) {
+				return true
+			}
+			if aiAssistNAT64WellKnownPrefix.Contains(addr) || aiAssistSIITPrefix.Contains(addr) {
+				b := addr.As16()
+				embedded := net.IPv4(b[12], b[13], b[14], b[15])
+				if embedded.IsLoopback() || embedded.IsUnspecified() || isBlockedAIAssistIP(embedded) {
+					return true
+				}
+			}
+		}
 	}
 	return ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()
 }
