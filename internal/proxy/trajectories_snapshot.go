@@ -239,10 +239,11 @@ func parseSingleSummaryEntry(entry json.RawMessage) (uint64, subagentLive, bool)
 		Summary              string            `json:"summary"`
 		CreatedTime          string            `json:"createdTime"`
 		LastModifiedTime     string            `json:"lastModifiedTime"`
-		TrajectoryType       string            `json:"trajectoryType"`
-		IsSideQuestion       bool              `json:"isSideQuestion"`
-		ParentConversationID string            `json:"parentConversationId"`
-		RootConversationID   string            `json:"rootConversationId"`
+		TrajectoryType           string            `json:"trajectoryType"`
+		IsSideQuestion           bool              `json:"isSideQuestion"`
+		ForkParentConversationID string            `json:"forkParentConversationId"`
+		ParentConversationID     string            `json:"parentConversationId"`
+		RootConversationID       string            `json:"rootConversationId"`
 		TrajectoryMetadata   struct {
 			ParentConversationID string `json:"parentConversationId"`
 			RootConversationID   string `json:"rootConversationId"`
@@ -291,9 +292,10 @@ func parseSingleSummaryEntry(entry json.RawMessage) (uint64, subagentLive, bool)
 			TypeName:       typeName,
 			Role:           role,
 			CreatedTime:    createdTime,
-			LastModified:   lastModified,
-			IsSideQuestion: isSideQ,
-			IsBattleFork:   s.TrajectoryMetadata.IsBattleModeFork,
+			LastModified:     lastModified,
+			IsSideQuestion:   isSideQ,
+			IsBattleFork:     s.TrajectoryMetadata.IsBattleModeFork,
+			IsStandaloneFork: strings.TrimSpace(s.ForkParentConversationID) != "",
 		}, true
 	}
 	return sig, subagentLive{}, false
@@ -1468,14 +1470,14 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 			if !cs.modTime.IsZero() {
 				rawModTimes[id] = cs.modTime
 			}
-			if cs.isSubagent {
+			if cs.isSubagent && !cs.isSideQuestion && !isKnownStandaloneCascade(id) && !isStandaloneForkSummaryMap(cs.data) {
 				subagentIDs[id] = true
-			}
-			if cs.parentID != "" {
-				parentMap[id] = cs.parentID
-			}
-			if cs.rootID != "" {
-				rootMap[id] = cs.rootID
+				if cs.parentID != "" {
+					parentMap[id] = cs.parentID
+				}
+				if cs.rootID != "" {
+					rootMap[id] = cs.rootID
+				}
 			}
 			continue
 		}
@@ -1490,16 +1492,22 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 		}
 		if isSubagentTrajectoryMap(s, id) {
 			subagentIDs[id] = true
-		}
-		if pid := extractSummaryParentID(s); pid != "" {
-			parentMap[id] = pid
-		}
-		if rid := extractSummaryRootID(s); rid != "" {
-			rootMap[id] = rid
+			if pid := extractSummaryParentID(s); pid != "" {
+				parentMap[id] = pid
+			}
+			if rid := extractSummaryRootID(s); rid != "" {
+				rootMap[id] = rid
+			}
 		}
 	}
 	for pid, children := range snapshotSubagentLinks() {
 		for _, cid := range children {
+			if cs := parsedEntries[cid]; cs != nil && (cs.isSideQuestion || isStandaloneForkSummaryMap(cs.data)) {
+				continue
+			}
+			if isKnownStandaloneCascade(cid) || defaultBtwTracker.isSideQuestion(cid) || isStandaloneForkSummaryMap(summariesView[cid]) {
+				continue
+			}
 			if parentMap[cid] == "" {
 				parentMap[cid] = pid
 			}
@@ -1540,7 +1548,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 		if s == nil || IsCascadeDeletedOrEvicted(id) {
 			continue
 		}
-		if subagentIDs[id] || parentMap[id] != "" || isSubagentTrajectoryMap(s, id) {
+		if (subagentIDs[id] || parentMap[id] != "" || isSubagentTrajectoryMap(s, id)) && !isSideQuestionTrajectoryMap(s, id) && !isKnownStandaloneCascade(id) && !isStandaloneForkSummaryMap(s) {
 			waitingSteps, _ := s["waitingSteps"].([]interface{})
 			if len(waitingSteps) > 0 && isSubagentBusyFresh(rawStatuses[id], rawModTimes[id], now) {
 				if anc := resolveAncestor(id); anc != "" {
@@ -1577,7 +1585,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 		}
 		cs := parsedEntries[id]
 		if cs != nil && !hierarchyOverridden[id] {
-			if cs.isSubagent || cs.isSideQuestion || cs.isHiddenAlways {
+			if (cs.isSubagent && !isKnownStandaloneCascade(id) && !isStandaloneForkSummaryMap(cs.data)) || cs.isSideQuestion || cs.isHiddenAlways {
 				continue
 			}
 		} else if isSubagentTrajectoryMap(rawS, id) || isSideQuestionTrajectoryMap(rawS, id) || isHiddenConversationMap(rawS, id) {

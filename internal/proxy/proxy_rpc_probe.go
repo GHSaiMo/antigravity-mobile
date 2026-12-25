@@ -384,7 +384,7 @@ func bumpSummaryLastModifiedTime(s map[string]interface{}, candidate time.Time) 
 
 // isSubagentTrajectoryMap checks if a trajectory summary map belongs to an internal subagent.
 func isSubagentTrajectoryMap(s map[string]interface{}, id string) bool {
-	if s == nil || isSideQuestionTrajectoryMap(s, id) {
+	if s == nil || isSideQuestionTrajectoryMap(s, id) || (id != "" && isKnownStandaloneCascade(id)) || isStandaloneForkSummaryMap(s) {
 		return false
 	}
 	if parent, ok := s["parentConversationId"].(string); ok && strings.TrimSpace(parent) != "" {

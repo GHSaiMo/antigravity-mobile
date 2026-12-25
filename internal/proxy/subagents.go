@@ -270,6 +270,7 @@ type subagentLive struct {
 	LastModified       time.Time
 	IsSideQuestion     bool
 	IsBattleFork       bool
+	IsStandaloneFork   bool
 	RunningDescendants int
 	DescendantSteps    int
 }
@@ -308,7 +309,7 @@ func directChildSubagentIDsForParent(parentID string, idx *allTrajectoriesParsed
 		if IsDeletedCascade(cid) || IsCascadeDeletedOrEvicted(cid) {
 			continue
 		}
-		if defaultBtwTracker.isSideQuestion(cid) || isTrackedStandaloneFork(cid) {
+		if defaultBtwTracker.isSideQuestion(cid) || isKnownStandaloneCascade(cid) {
 			continue
 		}
 		if swarmSet != nil {
@@ -317,7 +318,7 @@ func directChildSubagentIDsForParent(parentID string, idx *allTrajectoriesParsed
 			}
 		}
 		l, ok := idx.liveByID[cid]
-		if !ok || l.IsSideQuestion || l.IsBattleFork {
+		if !ok || l.IsSideQuestion || l.IsBattleFork || l.IsStandaloneFork {
 			continue
 		}
 		// Keep direct children only (avoid flattening grandchildren when Parent points elsewhere).
@@ -374,10 +375,16 @@ func inspectSubagentDescendants(rootID string, idx *allTrajectoriesParsed) (runn
 		if regKids := registeredDirectSubagentChildren(cur.id); len(regKids) > 0 {
 			children = append(children, regKids...)
 		}
-		if dbChildren := lookupDirectSubagentChildren(cur.id); len(dbChildren) > 0 {
-			for _, dc := range dbChildren {
-				registerSubagentLink(cur.id, dc)
-				children = append(children, dc)
+		if lookupDirectSubagentChildren != nil {
+			if dbChildren := lookupDirectSubagentChildren(cur.id); len(dbChildren) > 0 {
+				for _, dc := range dbChildren {
+					dc = strings.TrimSpace(dc)
+					if dc == "" || IsDeletedCascade(dc) || IsCascadeDeletedOrEvicted(dc) || isNonSubagentBranchCascade(dc, idx) {
+						continue
+					}
+					registerSubagentLink(cur.id, dc)
+					children = append(children, dc)
+				}
 			}
 		}
 		if swMembers := directSwarmMemberConversationIDs(cur.id); len(swMembers) > 0 {
@@ -385,7 +392,7 @@ func inspectSubagentDescendants(rootID string, idx *allTrajectoriesParsed) (runn
 		}
 		for _, cid := range children {
 			cid = strings.TrimSpace(cid)
-			if cid == "" || visited[cid] || IsDeletedCascade(cid) {
+			if cid == "" || visited[cid] || IsDeletedCascade(cid) || IsCascadeDeletedOrEvicted(cid) || isNonSubagentBranchCascade(cid, idx) {
 				continue
 			}
 			visited[cid] = true
