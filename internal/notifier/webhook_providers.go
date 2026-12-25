@@ -38,7 +38,15 @@ func computeFeishuSign(secret string, timestampSec int64) string {
 func feishuCardTemplate(payload PushPayload) string {
 	cat := strings.ToLower(strings.TrimSpace(payload.Category))
 	switch cat {
-	case "antigravity_action_high", "antigravity_error", "task_stall_alert", "antigravity_stall", "cache_miss_alert", "cockpit_alert":
+	case "antigravity_action_high":
+		if isHighRiskPushPayload(payload) {
+			return "red"
+		}
+		if payload.Meta != nil && strings.EqualFold(strings.TrimSpace(payload.Meta.EventType), "proceed") {
+			return "blue"
+		}
+		return "orange"
+	case "antigravity_error", "task_stall_alert", "antigravity_stall", "cache_miss_alert", "cockpit_alert":
 		return "red"
 	case "antigravity_action", "antigravity_action_review", "antigravity_action_question":
 		return "orange"
@@ -71,7 +79,7 @@ func buildCardMarkdownFields(payload PushPayload, lang string, redacted bool) st
 			lines = append(lines, fmt.Sprintf("**%s**: %s", msgFieldSessionFor(lang), meta.SessionTitle))
 		}
 	}
-	if payload.Category == "antigravity_action_high" || (meta != nil && meta.RiskLevel == "high") {
+	if isHighRiskPushPayload(payload) {
 		riskLine := fmt.Sprintf("**%s**: %s", msgFieldRiskFor(lang), msgRiskHighLabelFor(lang))
 		if !redacted && meta != nil && len(meta.RiskReasons) > 0 {
 			riskLine += " (" + strings.Join(meta.RiskReasons, ", ") + ")"
@@ -294,7 +302,7 @@ func buildTelegramHTML(payload PushPayload, lang string, redacted bool) string {
 
 	meta := payload.Meta
 	var bullets []string
-	if payload.Category == "antigravity_action_high" || (meta != nil && meta.RiskLevel == "high") {
+	if isHighRiskPushPayload(payload) {
 		line := "• <b>" + html.EscapeString(msgRiskHighLabelFor(lang)) + "</b>"
 		if !redacted && meta != nil && len(meta.RiskReasons) > 0 {
 			line += " · " + html.EscapeString(strings.Join(meta.RiskReasons, ", "))

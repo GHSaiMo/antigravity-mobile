@@ -76,6 +76,7 @@ type Watcher struct {
 	softBgHoldTTL           time.Duration
 	autoCompactEvalInterval time.Duration
 	lastAutoCompactEvalAt   time.Time
+	autoCompactMeterCache   map[string]autoCompactMeterCacheEntry
 	nowFunc                 func() time.Time
 }
 

@@ -159,6 +159,7 @@ type Notifier struct {
 	compactRunningChecker   func(details *proxy.TrajectoryDetails) bool
 	trajectoryAlertGuard    func(details *proxy.TrajectoryDetails, approvalKey string) (suppressAlert, suppressLiveStart, skipLive bool)
 	deferredMu           sync.Mutex
+	deferredClosed       bool
 	deferredApprovals    map[string]*deferredApproval
 	inFlightApprovals    map[string]struct{}
 	inFlightDeferredMeta map[string]*deferredApproval
@@ -1010,7 +1011,7 @@ func (n *Notifier) EmitLiveEnd(ctx context.Context, cascadeID, title, state stri
 	la := n.liveActivity
 	hook := n.hubLiveEnd
 	n.mu.RUnlock()
-	if la != nil && la.IsActive() {
+	if la != nil && (la.IsActive() || la.HasStateForCascade(cascadeID)) {
 		la.EndSession(ctx, cascadeID, title, state, totalSteps)
 	}
 	n.dispatchFCMLiveEnd(ctx, cascadeID, state, totalSteps)
@@ -1217,9 +1218,9 @@ func redactForwardedPushPayload(payload PushPayload) PushPayload {
 			case strings.Contains(actionLabel, "file") || strings.Contains(actionLabel, "write") || strings.Contains(actionLabel, "read"):
 				kind = "file"
 			case strings.Contains(actionLabel, "question"):
-				kind = "question"
+				kind = "ask_question"
 			case strings.Contains(actionLabel, "workflow"):
-				kind = "workflow"
+				kind = "workflow_approval"
 			}
 			if isHighRisk {
 				return msgTitleHighRiskApprovalFor(lang), msgRedactedActionBodyFor(lang, kind, true)
@@ -1241,6 +1242,9 @@ func redactForwardedPushPayload(payload PushPayload) PushPayload {
 		payload.Category = "antigravity_action_review"
 	}
 	payload.GatewayName = ""
+	if payload.URL != "" && !isAppDeepLinkURL(payload.URL) {
+		payload.URL = ""
+	}
 	if payload.Meta != nil {
 		payload.Meta = sanitizePushMeta(payload.Meta, true)
 	}
@@ -1360,10 +1364,31 @@ func (n *Notifier) IsEnabled() bool {
 	return n.webhook != nil && n.webhook.HasEnabledChannels()
 }
 
+// isAppDeepLinkURL reports whether rawURL is a safe app-internal deep link or relative path
+// accepted by pushrelay (antigravity://, agy://, multigravity://, or relative "/" not "//").
+func isAppDeepLinkURL(rawURL string) bool {
+	u := strings.TrimSpace(rawURL)
+	if u == "" || len(u) > 512 || strings.ContainsRune(u, '\\') || strings.Contains(u, "..") {
+		return false
+	}
+	for _, r := range u {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	if strings.HasPrefix(u, "/") {
+		return !strings.HasPrefix(u, "//")
+	}
+	lower := strings.ToLower(u)
+	return strings.HasPrefix(lower, "antigravity://") ||
+		strings.HasPrefix(lower, "agy://") ||
+		strings.HasPrefix(lower, "multigravity://")
+}
+
 func appendGatewayQueryParam(rawURL, gatewayID string) string {
 	rawURL = strings.TrimSpace(rawURL)
 	gatewayID = strings.TrimSpace(gatewayID)
-	if rawURL == "" || gatewayID == "" {
+	if rawURL == "" || gatewayID == "" || !isAppDeepLinkURL(rawURL) {
 		return rawURL
 	}
 	if strings.Contains(rawURL, "gw=") {
@@ -1378,7 +1403,7 @@ func appendGatewayQueryParam(rawURL, gatewayID string) string {
 func replaceGatewayQueryParam(rawURL, gatewayID string) string {
 	rawURL = strings.TrimSpace(rawURL)
 	gatewayID = strings.TrimSpace(gatewayID)
-	if rawURL == "" || gatewayID == "" {
+	if rawURL == "" || gatewayID == "" || !isAppDeepLinkURL(rawURL) {
 		return rawURL
 	}
 	u, err := url.Parse(rawURL)
@@ -2522,8 +2547,11 @@ func (n *Notifier) sendCacheMissPush(cascadeID, title string, streak int, missTo
 	cleanSessionTitle := SanitizePushText(title)
 	redacted := n.Redacted()
 	buildCacheMissCopy := func(lang string) (string, string) {
+		if redacted {
+			return msgTitleCacheMissAlertFor(lang), msgRedactedCacheMissBodyFor(lang)
+		}
 		nb := msgBodyCacheMissAlertFor(lang, streak, compactTokens)
-		if !redacted && cleanSessionTitle != "" && cleanSessionTitle != MsgUntitledSession {
+		if cleanSessionTitle != "" && cleanSessionTitle != MsgUntitledSession {
 			nb = formatSessionPrefixFor(lang, truncateString(cleanSessionTitle, 60), nb)
 		}
 		return msgTitleCacheMissAlertFor(lang), nb
@@ -2951,9 +2979,11 @@ func (n *Notifier) NotifyCIRunCompleted(cascadeID string, run proxy.CIRunItem) e
 		category = "antigravity_error"
 		eventType = "ci_failed"
 	}
-	targetURL := strings.TrimSpace(run.URL)
+	targetURL := ""
 	if cascadeID != "" {
 		targetURL = fmt.Sprintf("antigravity://cascade/%s", cascadeID)
+	} else if !redacted {
+		targetURL = strings.TrimSpace(run.URL)
 	}
 
 	payload := PushPayload{

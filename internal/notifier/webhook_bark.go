@@ -215,7 +215,12 @@ func resolveBarkLevelAndSound(payload PushPayload) (level, sound string) {
 		return "passive", "silence"
 	}
 	switch strings.ToLower(strings.TrimSpace(payload.Category)) {
-	case "antigravity_action_high", "antigravity_error", "cockpit_alert":
+	case "antigravity_action_high":
+		if isHighRiskPushPayload(payload) {
+			return "timeSensitive", "suspense"
+		}
+		return "timeSensitive", "alarm"
+	case "antigravity_error", "cockpit_alert":
 		return "timeSensitive", "suspense"
 	case "antigravity_action", "antigravity_action_review", "antigravity_action_question", "antigravity_proceed", "task_stall_alert", "antigravity_stall", "cache_miss_alert":
 		return "timeSensitive", "alarm"
@@ -320,7 +325,7 @@ func buildBarkMarkdown(payload PushPayload, lang string, redacted bool) string {
 
 	switch cat {
 	case "antigravity_action", "antigravity_action_high", "antigravity_action_review", "antigravity_action_question":
-		if cat == "antigravity_action_high" || (meta != nil && meta.RiskLevel == "high") {
+		if isHighRiskPushPayload(payload) {
 			badge := "**" + msgRiskHighLabelFor(lang) + "**"
 			if !redacted && meta != nil && len(meta.RiskReasons) > 0 {
 				badge += " · " + strings.Join(meta.RiskReasons, " / ")

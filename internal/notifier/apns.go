@@ -335,6 +335,10 @@ func (c *APNsRelayClient) Send(ctx context.Context, payload PushPayload) error {
 					}
 				}
 			}
+			apnsURL := strings.TrimSpace(payload.URL)
+			if !isAppDeepLinkURL(apnsURL) {
+				apnsURL = ""
+			}
 			req := APNsRelayAlertRequest{
 				DeviceToken:       t.Token,
 				Env:               t.Env,
@@ -349,7 +353,7 @@ func (c *APNsRelayClient) Send(ctx context.Context, payload PushPayload) error {
 				Category:          payload.Category,
 				CascadeID:         cascadeID,
 				GatewayID:         strings.TrimSpace(payload.GatewayID),
-				URL:               payload.URL,
+				URL:               apnsURL,
 			}
 			resp, err := c.postRelay(ctx, "/v1/push/alert", req, true)
 			if err != nil {

@@ -4,9 +4,12 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	_ "time/tzdata"
 )
+
+var quietHoursLocCache sync.Map // clean IANA tz name -> *time.Location
 
 const (
 	DefaultQuietHoursStart   = "23:00"
@@ -44,27 +47,37 @@ func NormalizeQuietHoursAllow(raw string) string {
 	}
 }
 
-// SanitizeQuietHoursTZ validates an optional IANA timezone name (empty = gateway host time.Local).
-func SanitizeQuietHoursTZ(raw string) string {
+func loadQuietHoursLocation(raw string) (string, *time.Location) {
 	clean := strings.TrimSpace(raw)
 	if clean == "" || strings.EqualFold(clean, "local") {
-		return ""
+		return "", nil
 	}
 	if len(clean) > 64 || strings.Contains(clean, "..") || strings.HasPrefix(clean, "/") || strings.ContainsRune(clean, 0) {
-		return ""
+		return "", nil
 	}
-	if _, err := time.LoadLocation(clean); err != nil {
-		return ""
+	if cached, ok := quietHoursLocCache.Load(clean); ok {
+		if loc, ok := cached.(*time.Location); ok && loc != nil {
+			return clean, loc
+		}
 	}
+	loc, err := time.LoadLocation(clean)
+	if err != nil || loc == nil {
+		return "", nil
+	}
+	quietHoursLocCache.Store(clean, loc)
+	return clean, loc
+}
+
+// SanitizeQuietHoursTZ validates an optional IANA timezone name (empty = gateway host time.Local).
+func SanitizeQuietHoursTZ(raw string) string {
+	clean, _ := loadQuietHoursLocation(raw)
 	return clean
 }
 
 // ResolveQuietHoursLocation returns the time.Location used to evaluate Quiet Hours.
 func ResolveQuietHoursLocation(tz string) *time.Location {
-	if clean := SanitizeQuietHoursTZ(tz); clean != "" {
-		if loc, err := time.LoadLocation(clean); err == nil && loc != nil {
-			return loc
-		}
+	if _, loc := loadQuietHoursLocation(tz); loc != nil {
+		return loc
 	}
 	return time.Local
 }

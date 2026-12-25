@@ -9,7 +9,18 @@ import (
 	"antigravity-mobile/internal/proxy"
 )
 
-const defaultAutoCompactEvalInterval = 15 * time.Second
+const (
+	defaultAutoCompactEvalInterval = 15 * time.Second
+	autoCompactMeterCacheTTL       = 5 * time.Minute
+	maxAutoCompactMeterRPCsPerPass = 8
+)
+
+type autoCompactMeterCacheEntry struct {
+	steps       int
+	lastModNano int64
+	meter       *proxy.ContextMeterItem
+	fetchedAt   time.Time
+}
 
 func (w *Watcher) effectiveAutoCompactEvalInterval() time.Duration {
 	if w != nil && w.autoCompactEvalInterval > 0 {
@@ -46,8 +57,16 @@ func (w *Watcher) evaluateAutoCompact(
 		return
 	}
 	w.lastAutoCompactEvalAt = now
+	if len(w.autoCompactMeterCache) > 0 {
+		for cid := range w.autoCompactMeterCache {
+			if _, stillPresent := summaries[cid]; !stillPresent {
+				delete(w.autoCompactMeterCache, cid)
+			}
+		}
+	}
 	w.mu.Unlock()
 
+	meterRPCsThisPass := 0
 	for id, s := range summaries {
 		status, _ := s["status"].(string)
 		if status != "CASCADE_RUN_STATUS_IDLE" && status != "CASCADE_RUN_STATUS_COMPLETED" {
@@ -134,7 +153,46 @@ func (w *Watcher) evaluateAutoCompact(
 		}
 
 		// Lightweight context meter check before doing full trajectory verification.
-		meter := w.proxy.FetchContextMeter(id)
+		// Memoize meter readings per (cascadeID, steps, lastModifiedTime) so static idle
+		// sessions do not fire redundant sequential FetchContextMeter RPCs every 15s while
+		// still re-running pure-Go EvaluateAutoCompactCandidate against current time & config.
+		lastModNano := int64(0)
+		if !lastModAt.IsZero() {
+			lastModNano = lastModAt.UnixNano()
+		}
+		var meter *proxy.ContextMeterItem
+		cacheHit := false
+		w.mu.RLock()
+		if cached, ok := w.autoCompactMeterCache[id]; ok &&
+			cached.steps == steps &&
+			cached.lastModNano == lastModNano &&
+			now.Sub(cached.fetchedAt) < autoCompactMeterCacheTTL {
+			meter = cached.meter
+			cacheHit = true
+		}
+		w.mu.RUnlock()
+
+		if !cacheHit {
+			if meterRPCsThisPass >= maxAutoCompactMeterRPCsPerPass {
+				continue
+			}
+			meterRPCsThisPass++
+			meter = w.proxy.FetchContextMeter(id)
+			if meter != nil && meter.UsedTokens > 0 {
+				meterCopy := *meter
+				w.mu.Lock()
+				if w.autoCompactMeterCache == nil {
+					w.autoCompactMeterCache = make(map[string]autoCompactMeterCacheEntry)
+				}
+				w.autoCompactMeterCache[id] = autoCompactMeterCacheEntry{
+					steps:       steps,
+					lastModNano: lastModNano,
+					meter:       &meterCopy,
+					fetchedAt:   now,
+				}
+				w.mu.Unlock()
+			}
+		}
 		if meter == nil || meter.UsedTokens <= 0 {
 			continue
 		}

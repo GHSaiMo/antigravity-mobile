@@ -525,9 +525,9 @@ func (f *FCMClient) sendOneRelay(
 			"cascadeId": cascadeID,
 			"silent":    "true",
 		}
-		if strings.TrimSpace(payload.URL) != "" {
-			data["url"] = payload.URL
-			data["deeplink"] = payload.URL
+		if u := strings.TrimSpace(payload.URL); isAppDeepLinkURL(u) {
+			data["url"] = u
+			data["deeplink"] = u
 		}
 		if gwID != "" {
 			data["gatewayId"] = gwID
@@ -601,9 +601,9 @@ func (f *FCMClient) sendOneRelay(
 			"category":         payload.Category,
 			"cascadeId":        cascadeID,
 		}
-		if strings.TrimSpace(payload.URL) != "" {
-			data["url"] = payload.URL
-			data["deeplink"] = payload.URL
+		if u := strings.TrimSpace(payload.URL); isAppDeepLinkURL(u) {
+			data["url"] = u
+			data["deeplink"] = u
 		}
 		if gwID != "" {
 			data["gatewayId"] = gwID

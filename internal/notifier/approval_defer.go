@@ -258,11 +258,15 @@ func (n *Notifier) isApprovalDeferredOrInFlight(dedupKey string) bool {
 	return deferred || inflight
 }
 
-func (n *Notifier) claimApprovalDispatch(dedupKey string) (func(), bool) {
+func (n *Notifier) claimApprovalDispatch(dedupKey, cascadeID, approvalKey string) (func(), bool) {
 	if n == nil || dedupKey == "" {
 		return func() {}, true
 	}
 	n.deferredMu.Lock()
+	if n.deferredClosed {
+		n.deferredMu.Unlock()
+		return nil, false
+	}
 	if n.dedup.IsNotified(dedupKey, 2*time.Hour) {
 		n.deferredMu.Unlock()
 		return nil, false
@@ -278,12 +282,23 @@ func (n *Notifier) claimApprovalDispatch(dedupKey string) (func(), bool) {
 	if n.inFlightApprovals == nil {
 		n.inFlightApprovals = make(map[string]struct{})
 	}
+	if n.inFlightDeferredMeta == nil {
+		n.inFlightDeferredMeta = make(map[string]*deferredApproval)
+	}
 	n.inFlightApprovals[dedupKey] = struct{}{}
+	n.inFlightDeferredMeta[dedupKey] = &deferredApproval{
+		dedupKey:    dedupKey,
+		cascadeID:   cascadeID,
+		approvalKey: approvalKey,
+	}
+	delete(n.cancelledInFlight, dedupKey)
 	n.deferredMu.Unlock()
 
 	return func() {
 		n.deferredMu.Lock()
 		delete(n.inFlightApprovals, dedupKey)
+		delete(n.inFlightDeferredMeta, dedupKey)
+		delete(n.cancelledInFlight, dedupKey)
 		n.deferredMu.Unlock()
 	}, true
 }
@@ -337,7 +352,7 @@ func (n *Notifier) clearEscalatedApproval(cascadeID string) {
 // dispatchApprovalPush handles NotifyAction and NotifyProceed with desktop foreground awareness
 // and delayed fallback push escalation.
 func (n *Notifier) dispatchApprovalPush(dedupKey, cascadeID, approvalKey string, payload PushPayload) error {
-	releaseClaim, claimed := n.claimApprovalDispatch(dedupKey)
+	releaseClaim, claimed := n.claimApprovalDispatch(dedupKey, cascadeID, approvalKey)
 	if !claimed {
 		return nil
 	}
@@ -350,7 +365,15 @@ func (n *Notifier) dispatchApprovalPush(dedupKey, cascadeID, approvalKey string,
 
 	decision := n.evaluateApprovalDesktopSuppressionForCascade(false, cascadeID)
 	if !decision.suppressed {
-		if !n.dedup.TryNotify(dedupKey, 2*time.Hour) {
+		n.deferredMu.Lock()
+		_, cancelled := n.cancelledInFlight[dedupKey]
+		if n.deferredClosed || cancelled {
+			n.deferredMu.Unlock()
+			return nil
+		}
+		ok := n.dedup.TryNotify(dedupKey, 2*time.Hour)
+		n.deferredMu.Unlock()
+		if !ok {
 			return nil
 		}
 		if err := n.sendToAllWithOptions(context.Background(), payload, sendDispatchOptions{skipDesktopMute: true}); err != nil {
@@ -365,7 +388,15 @@ func (n *Notifier) dispatchApprovalPush(dedupKey, cascadeID, approvalKey string,
 
 	// delaySec == 0 -> permanent mute while desktop active (no delayed fallback push).
 	if delaySec == 0 {
-		if !n.dedup.TryNotify(dedupKey, 2*time.Hour) {
+		n.deferredMu.Lock()
+		_, cancelled := n.cancelledInFlight[dedupKey]
+		if n.deferredClosed || cancelled {
+			n.deferredMu.Unlock()
+			return nil
+		}
+		ok := n.dedup.TryNotify(dedupKey, 2*time.Hour)
+		n.deferredMu.Unlock()
+		if !ok {
 			return nil
 		}
 		slog.Info(
@@ -396,7 +427,8 @@ func (n *Notifier) dispatchApprovalPush(dedupKey, cascadeID, approvalKey string,
 	}
 
 	n.deferredMu.Lock()
-	if n.dedup.IsNotified(dedupKey, 2*time.Hour) {
+	_, cancelled := n.cancelledInFlight[dedupKey]
+	if n.deferredClosed || cancelled || n.dedup.IsNotified(dedupKey, 2*time.Hour) {
 		n.deferredMu.Unlock()
 		return nil
 	}
@@ -411,6 +443,8 @@ func (n *Notifier) dispatchApprovalPush(dedupKey, cascadeID, approvalKey string,
 		n.fireDeferredApproval(dedupKey, "timeout")
 	})
 	delete(n.inFlightApprovals, dedupKey)
+	delete(n.inFlightDeferredMeta, dedupKey)
+	delete(n.cancelledInFlight, dedupKey)
 	claimReleased = true
 	n.deferredApprovals[dedupKey] = entry
 	n.deferredMu.Unlock()
@@ -673,6 +707,7 @@ func (n *Notifier) CloseDeferredApprovals() {
 		return
 	}
 	n.deferredMu.Lock()
+	n.deferredClosed = true
 	for dk, entry := range n.deferredApprovals {
 		if entry.timer != nil {
 			entry.timer.Stop()

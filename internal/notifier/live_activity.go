@@ -542,12 +542,29 @@ func (d *LiveActivityDispatcher) runCoalesceWorker() {
 	}
 }
 
-// HasStateForCascade reports whether any device holds a Live Activity update token or Push-to-Start marker for cascadeID.
+// HasStateForCascade reports whether any device holds a Live Activity update token,
+// Push-to-Start marker, or active in-memory track/member/pending update for cascadeID.
 func (d *LiveActivityDispatcher) HasStateForCascade(cascadeID string) bool {
-	if !d.IsActive() || strings.TrimSpace(cascadeID) == "" {
+	if d == nil || !d.enabled || d.client == nil || strings.TrimSpace(cascadeID) == "" {
 		return false
 	}
-	return d.client.Store().HasLiveActivityStateForCascade(cascadeID)
+	d.mu.Lock()
+	_, hasTrack := d.tracks[cascadeID]
+	_, hasMember := d.members[cascadeID]
+	d.mu.Unlock()
+	if hasTrack || hasMember {
+		return true
+	}
+	d.coalesceMu.Lock()
+	_, hasPending := d.pendingLatest[cascadeID]
+	d.coalesceMu.Unlock()
+	if hasPending {
+		return true
+	}
+	if store := d.client.Store(); store != nil {
+		return store.HasLiveActivityStateForCascade(cascadeID)
+	}
+	return false
 }
 
 // IsActive reports whether Live Activity pushing is enabled and at least one iOS device is subscribed.
@@ -1164,6 +1181,20 @@ func (d *LiveActivityDispatcher) syncFromDetails(ctx context.Context, details *p
 		planTotal = details.ActivePlan.TotalCount
 	}
 
+	// Precompute foreground status outside d.mu so external callbacks never run under d.mu.
+	var fgByDevice map[string]bool
+	if hasUpdateTarget && isForegroundDevice != nil {
+		fgByDevice = make(map[string]bool, len(eligibleTargets))
+		for _, t := range eligibleTargets {
+			if t.IsStart {
+				continue
+			}
+			if _, seen := fgByDevice[t.DeviceID]; !seen {
+				fgByDevice[t.DeviceID] = isForegroundDevice(t.DeviceID)
+			}
+		}
+	}
+
 	d.mu.Lock()
 	delete(d.endedMeta, cascadeID)
 	tr = d.tracks[cascadeID]
@@ -1226,7 +1257,7 @@ func (d *LiveActivityDispatcher) syncFromDetails(ctx context.Context, details *p
 			candidates = append(candidates, candidateTarget{target: t, critical: true})
 		} else {
 			if !devCritical {
-				if isForegroundDevice(t.DeviceID) {
+				if fgByDevice[t.DeviceID] {
 					// Foreground app is already connected over WS and managing ActivityKit locally;
 					// mark deferredSync so locking the phone promptly resyncs missed progress.
 					tr.deferredSyncByDevice[t.DeviceID] = true
@@ -1504,6 +1535,17 @@ func (d *LiveActivityDispatcher) syncFromDetails(ctx context.Context, details *p
 			case sem <- struct{}{}:
 				defer func() { <-sem }()
 			case <-ctx.Done():
+				d.mu.Lock()
+				if curTr := d.tracks[cascadeID]; curTr != nil {
+					if it.target.IsStart && curTr.startedAt[it.target.DeviceID].Equal(now) {
+						delete(curTr.startedAt, it.target.DeviceID)
+					}
+					if curTr.lastSentAtByDevice[it.target.DeviceID].Equal(now) {
+						delete(curTr.lastHashByDevice, it.target.DeviceID)
+						delete(curTr.lastSentAtByDevice, it.target.DeviceID)
+					}
+				}
+				d.mu.Unlock()
 				return
 			}
 			sendPrepared(it)
@@ -1514,7 +1556,7 @@ func (d *LiveActivityDispatcher) syncFromDetails(ctx context.Context, details *p
 
 // EndSession sends an APNs Live Activity "end" event for all devices holding an active update token for cascadeID.
 func (d *LiveActivityDispatcher) EndSession(ctx context.Context, cascadeID, title, finalStatus string, stepCount int) {
-	if !d.IsActive() || strings.TrimSpace(cascadeID) == "" {
+	if d == nil || !d.enabled || d.client == nil || strings.TrimSpace(cascadeID) == "" {
 		return
 	}
 
@@ -1548,7 +1590,9 @@ func (d *LiveActivityDispatcher) EndSession(ctx context.Context, cascadeID, titl
 	d.mu.Unlock()
 
 	// Clear persisted Push-to-Start run markers so a future working run in this conversation can Push-to-Start cleanly.
-	d.client.Store().ClearLiveActivityStartedForCascade(cascadeID)
+	if store := d.client.Store(); store != nil {
+		store.ClearLiveActivityStartedForCascade(cascadeID)
+	}
 
 	summary := ""
 	d.sendEnd(ctx, cascadeID, title, finalStatus, stepCount, summary, now, false)
@@ -1558,7 +1602,7 @@ func (d *LiveActivityDispatcher) EndSession(ctx context.Context, cascadeID, titl
 // without showing the cap-eviction message. Used when a conversation is archived or
 // its plan-proceed reminder is explicitly dismissed by the user.
 func (d *LiveActivityDispatcher) EndSessionImmediate(ctx context.Context, cascadeID, title, finalStatus string, stepCount int) {
-	if !d.IsActive() || strings.TrimSpace(cascadeID) == "" {
+	if d == nil || !d.enabled || d.client == nil || strings.TrimSpace(cascadeID) == "" {
 		return
 	}
 
@@ -1591,7 +1635,9 @@ func (d *LiveActivityDispatcher) EndSessionImmediate(ctx context.Context, cascad
 	d.endSeq[cascadeID]++
 	d.mu.Unlock()
 
-	d.client.Store().ClearLiveActivityStartedForCascade(cascadeID)
+	if store := d.client.Store(); store != nil {
+		store.ClearLiveActivityStartedForCascade(cascadeID)
+	}
 	d.sendEndWithDismissDelay(ctx, cascadeID, title, finalStatus, stepCount, now, 0, false)
 }
 
@@ -1621,6 +1667,9 @@ func (d *LiveActivityDispatcher) sendEnd(ctx context.Context, cascadeID, title, 
 }
 
 func (d *LiveActivityDispatcher) sendEndWithDismissDelay(ctx context.Context, cascadeID, title, finalStatus string, stepCount int, now time.Time, dismissDelay time.Duration, quiet bool) {
+	if d == nil || d.client == nil || d.client.Store() == nil {
+		return
+	}
 	targets := d.client.Store().ListLiveActivityTargetsAt(cascadeID, false, now)
 	if len(targets) == 0 {
 		return

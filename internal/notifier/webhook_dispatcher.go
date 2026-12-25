@@ -295,6 +295,46 @@ var (
 	}
 )
 
+// extractEmbeddedIPv4 extracts the embedded IPv4 address from NAT64 (RFC 6052 64:ff9b::/96,
+// RFC 8215 64:ff9b:1::/48), SIIT (RFC 2765 ::ffff:0:0/96), or deprecated IPv4-compatible (::/96)
+// IPv6 representations so SSRF/local-host policies cannot be bypassed via IPv6 translation prefixes.
+func extractEmbeddedIPv4(ip net.IP) net.IP {
+	if ip == nil || ip.To4() != nil || len(ip) != net.IPv6len {
+		return nil
+	}
+	// RFC 6052 well-known NAT64 prefix 64:ff9b::/96
+	if ip[0] == 0x00 && ip[1] == 0x64 && ip[2] == 0xff && ip[3] == 0x9b &&
+		ip[4] == 0 && ip[5] == 0 && ip[6] == 0 && ip[7] == 0 &&
+		ip[8] == 0 && ip[9] == 0 && ip[10] == 0 && ip[11] == 0 {
+		return net.IPv4(ip[12], ip[13], ip[14], ip[15])
+	}
+	// RFC 8215 local-use NAT64 prefix 64:ff9b:1::/48 (RFC 6052 /96 suffix carries IPv4 in bytes 12..15)
+	if ip[0] == 0x00 && ip[1] == 0x64 && ip[2] == 0xff && ip[3] == 0x9b &&
+		ip[4] == 0x00 && ip[5] == 0x01 {
+		return net.IPv4(ip[12], ip[13], ip[14], ip[15])
+	}
+	// RFC 2765 SIIT IPv4-translated prefix ::ffff:0:0/96
+	if ip[0] == 0 && ip[1] == 0 && ip[2] == 0 && ip[3] == 0 &&
+		ip[4] == 0 && ip[5] == 0 && ip[6] == 0 && ip[7] == 0 &&
+		ip[8] == 0xff && ip[9] == 0xff && ip[10] == 0x00 && ip[11] == 0x00 {
+		return net.IPv4(ip[12], ip[13], ip[14], ip[15])
+	}
+	// Deprecated IPv4-compatible ::/96 (excluding :: and ::1)
+	if ip[0] == 0 && ip[1] == 0 && ip[2] == 0 && ip[3] == 0 &&
+		ip[4] == 0 && ip[5] == 0 && ip[6] == 0 && ip[7] == 0 &&
+		ip[8] == 0 && ip[9] == 0 && ip[10] == 0 && ip[11] == 0 &&
+		(ip[12] != 0 || ip[13] != 0 || ip[14] != 0 || ip[15] > 1) {
+		return net.IPv4(ip[12], ip[13], ip[14], ip[15])
+	}
+	return nil
+}
+
+func isLocalUseNAT64IP(ip net.IP) bool {
+	return ip != nil && ip.To4() == nil && len(ip) == net.IPv6len &&
+		ip[0] == 0x00 && ip[1] == 0x64 && ip[2] == 0xff && ip[3] == 0x9b &&
+		ip[4] == 0x00 && ip[5] == 0x01
+}
+
 func isBlockedSSRFIP(ip net.IP) bool {
 	ip = normalizeIP(ip)
 	if ip == nil {
@@ -322,6 +362,9 @@ func isBlockedSSRFIP(ip net.IP) bool {
 	if awsIMDSv2IPv6 != nil && ip.Equal(awsIMDSv2IPv6) {
 		return true
 	}
+	if embedded := extractEmbeddedIPv4(ip); embedded != nil {
+		return isBlockedSSRFIP(embedded)
+	}
 	return false
 }
 
@@ -339,6 +382,12 @@ func isPrivateOrTailscaleIP(ip net.IP) bool {
 			return true
 		}
 		return false
+	}
+	if isLocalUseNAT64IP(ip) {
+		return true
+	}
+	if embedded := extractEmbeddedIPv4(ip); embedded != nil && isPrivateOrTailscaleIP(embedded) {
+		return true
 	}
 	// Tailscale IPv6 ULA fd7a:115c:a1e0::/48
 	if len(ip) == net.IPv6len &&
@@ -407,6 +456,9 @@ func isSelfHostIP(ip net.IP) bool {
 		return false
 	}
 	if ip.IsLoopback() {
+		return true
+	}
+	if embedded := extractEmbeddedIPv4(ip); embedded != nil && isSelfHostIP(embedded) {
 		return true
 	}
 	for _, ifaceIP := range cachedSelfHostIPs(time.Now()) {
@@ -569,25 +621,7 @@ func (d *WebhookDispatcher) doWebhookHTTP(req *http.Request) (*http.Response, er
 
 	// Collect all validated public IPs (IPv4 first, then IPv6) so dual-stack targets behind
 	// IPv4-only local/corporate proxies succeed and fall back cleanly on connect errors.
-	var ipv4s, ipv6s []net.IP
-	seenIPs := make(map[string]struct{}, len(ips))
-	for _, ipAddr := range ips {
-		norm := normalizeIP(ipAddr.IP)
-		if norm == nil {
-			continue
-		}
-		key := norm.String()
-		if _, dup := seenIPs[key]; dup {
-			continue
-		}
-		seenIPs[key] = struct{}{}
-		if norm.To4() != nil {
-			ipv4s = append(ipv4s, norm)
-		} else {
-			ipv6s = append(ipv6s, norm)
-		}
-	}
-	candidateIPs := append(ipv4s, ipv6s...)
+	candidateIPs := orderResolvedIPsIPv4First(ips)
 	if len(candidateIPs) == 0 {
 		return nil, fmt.Errorf("no valid IP addresses resolved for %q", origHost)
 	}
@@ -745,16 +779,57 @@ func (d *WebhookDispatcher) safeDialContext(dialer *net.Dialer) func(ctx context
 			}
 		}
 
+		orderedIPs := orderResolvedIPsIPv4First(ips)
+		if len(orderedIPs) == 0 {
+			return nil, fmt.Errorf("no valid IP addresses resolved for %q", cleanHost)
+		}
 		var lastErr error
-		for _, ipAddr := range ips {
-			conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ipAddr.IP.String(), portStr))
+		for idx, candidateIP := range orderedIPs {
+			attemptCtx := ctx
+			var cancelAttempt context.CancelFunc
+			if len(orderedIPs) > 1 && idx < len(orderedIPs)-1 {
+				perAttempt := 3 * time.Second
+				if dialer.Timeout > 0 && dialer.Timeout < perAttempt {
+					perAttempt = dialer.Timeout
+				}
+				attemptCtx, cancelAttempt = context.WithTimeout(ctx, perAttempt)
+			}
+			conn, dialErr := dialer.DialContext(attemptCtx, network, net.JoinHostPort(candidateIP.String(), portStr))
+			if cancelAttempt != nil {
+				cancelAttempt()
+			}
 			if dialErr == nil {
 				return conn, nil
 			}
 			lastErr = dialErr
+			if ctx.Err() != nil {
+				break
+			}
 		}
 		return nil, lastErr
 	}
+}
+
+func orderResolvedIPsIPv4First(ips []net.IPAddr) []net.IP {
+	var ipv4s, ipv6s []net.IP
+	seen := make(map[string]struct{}, len(ips))
+	for _, ipAddr := range ips {
+		norm := normalizeIP(ipAddr.IP)
+		if norm == nil {
+			continue
+		}
+		key := norm.String()
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		if norm.To4() != nil {
+			ipv4s = append(ipv4s, norm)
+		} else {
+			ipv6s = append(ipv6s, norm)
+		}
+	}
+	return append(ipv4s, ipv6s...)
 }
 
 // Send implements NotificationSender, fanning out payload to all enabled matching external push channels.
