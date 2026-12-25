@@ -19,4 +19,7 @@
     <string name="widget_agent_label">Chats activos</string>
     <string name="widget_agent_description">Supervisa aprobaciones pendientes y tareas de Agent en ejecución en tu pantalla de inicio y entra directo al chat.</string>
     <string name="widget_action_refresh">Actualizar</string>
+    <string name="tile_pending_approval_label">Aprobación</string>
+    <string name="tile_quick_new_chat_label">Nuevo rápido</string>
+    <string name="tile_active_session_label">Sesión activa</string>
 </resources>

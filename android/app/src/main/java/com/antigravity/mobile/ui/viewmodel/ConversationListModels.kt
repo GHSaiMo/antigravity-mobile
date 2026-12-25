@@ -144,6 +144,7 @@ data class WorkspaceSection(
     val workspaceName: String,
     val workspaceUri: String? = null,
     val projectId: String? = null,
+    val groupBy: com.antigravity.mobile.data.service.ConversationGroupBy = com.antigravity.mobile.data.service.ConversationGroupBy.PROJECT,
     val isPureChat: Boolean = false,
     val isScheduledTask: Boolean = false,
     val activeCount: Int = 0,
@@ -164,6 +165,8 @@ data class WorkspaceSection(
     val hasCustomOrder: Boolean = false
 ) {
     val id: String get() = folderId
+    val supportsProjectActions: Boolean
+        get() = groupBy == com.antigravity.mobile.data.service.ConversationGroupBy.PROJECT
 }
 
 /**
@@ -350,12 +353,15 @@ object WorkbenchGroupingEngine {
         collapsedFolderIds: Set<String>,
         expandedOverflowFolderKeys: Set<String>,
         manualConversationRanks: Map<String, List<String>>,
+        groupBy: com.antigravity.mobile.data.service.ConversationGroupBy = com.antigravity.mobile.data.service.ConversationGroupBy.PROJECT,
+        sortProjectFoldersByRecentActivity: Boolean = false,
         isArchivedScope: Boolean = false,
         isSearchOrStatusFiltered: Boolean = false,
         forceExpandedAll: Boolean = false,
         hasLocalDraft: (String) -> Boolean = { false },
         visibleCap: Int = DEFAULT_FOLDER_VISIBLE_CAP
     ): List<WorkspaceSection> {
+        if (groupBy == com.antigravity.mobile.data.service.ConversationGroupBy.NONE) return emptyList()
         val allGroups = ConversationListViewModel.groupConversationsWithBranches(items)
         if (allGroups.isEmpty()) return emptyList()
 
@@ -365,6 +371,7 @@ object WorkbenchGroupingEngine {
             val workspaceName: String,
             var workspaceUri: String?,
             var projectId: String?,
+            val sortRank: Int,
             val isPureChat: Boolean,
             var isScheduledTask: Boolean,
             var latestActivityMs: Long,
@@ -377,13 +384,52 @@ object WorkbenchGroupingEngine {
 
         for (group in allGroups) {
             val root = group.root
-            val folderId = root.manualFolderId
-            val isChat = folderId == ConversationItem.MANUAL_CHAT_FOLDER_ID || root.isPureChat
-            val title = if (isChat) {
-                "独立会话".loc
-            } else {
-                root.workspaceName.trim().ifEmpty { "工作区".loc }
+            val groupNeedsAction = root.status.needsAction || group.branches.any { it.status.needsAction }
+            val folderId: String
+            val title: String
+            val wsName: String
+            val sortRank: Int
+            val isChat: Boolean
+
+            when (groupBy) {
+                com.antigravity.mobile.data.service.ConversationGroupBy.PROJECT -> {
+                    folderId = root.manualFolderId
+                    isChat = folderId == ConversationItem.MANUAL_CHAT_FOLDER_ID || root.isPureChat
+                    title = if (isChat) "独立会话".loc else root.workspaceName.trim().ifEmpty { "工作区".loc }
+                    wsName = if (isChat) "Chat" else root.workspaceName
+                    sortRank = if (isChat) 1 else 0
+                }
+                com.antigravity.mobile.data.service.ConversationGroupBy.REPO -> {
+                    val b = root.resolvedRepoBucket
+                    folderId = b.id
+                    title = b.title
+                    wsName = b.title
+                    sortRank = b.sortRank
+                    isChat = b.id == "repo:__none__"
+                }
+                com.antigravity.mobile.data.service.ConversationGroupBy.ENVIRONMENT -> {
+                    val b = root.resolvedEnvironmentBucket
+                    folderId = b.id
+                    title = b.title
+                    wsName = b.title
+                    sortRank = b.sortRank
+                    isChat = false
+                }
+                com.antigravity.mobile.data.service.ConversationGroupBy.STATUS -> {
+                    val b = if (groupNeedsAction) {
+                        ConversationItem.GroupingBucket(id = "status:action", title = "待处理".loc, sortRank = 0)
+                    } else {
+                        root.resolvedStatusBucket
+                    }
+                    folderId = b.id
+                    title = b.title
+                    wsName = b.title
+                    sortRank = b.sortRank
+                    isChat = false
+                }
+                com.antigravity.mobile.data.service.ConversationGroupBy.NONE -> continue
             }
+
             val activityMs = maxOf(
                 root.lastModifiedEpochMs,
                 group.branches.maxOfOrNull { it.lastModifiedEpochMs } ?: 0L
@@ -397,7 +443,7 @@ object WorkbenchGroupingEngine {
                 if (existing.projectId.isNullOrBlank() && !root.projectId.isNullOrBlank()) {
                     existing.projectId = root.projectId
                 }
-                if (!isChat && root.isScheduledTask) {
+                if (groupBy == com.antigravity.mobile.data.service.ConversationGroupBy.PROJECT && !isChat && root.isScheduledTask) {
                     existing.isScheduledTask = true
                 }
                 if (activityMs > existing.latestActivityMs) existing.latestActivityMs = activityMs
@@ -410,11 +456,12 @@ object WorkbenchGroupingEngine {
                 buckets[folderId] = RawBucket(
                     folderId = folderId,
                     displayName = title,
-                    workspaceName = if (isChat) "Chat" else root.workspaceName,
+                    workspaceName = wsName,
                     workspaceUri = root.workspaceUri,
                     projectId = root.projectId,
+                    sortRank = sortRank,
                     isPureChat = isChat,
-                    isScheduledTask = !isChat && root.isScheduledTask,
+                    isScheduledTask = groupBy == com.antigravity.mobile.data.service.ConversationGroupBy.PROJECT && !isChat && root.isScheduledTask,
                     latestActivityMs = activityMs,
                     earliestCreatedMs = createdMs,
                     groups = mutableListOf(group)
@@ -428,14 +475,40 @@ object WorkbenchGroupingEngine {
             titleCounts[b.displayName] = (titleCounts[b.displayName] ?: 0) + 1
         }
 
-        val savedFolderSet = customFolderOrder.toHashSet()
+        val isProjectGroup = groupBy == com.antigravity.mobile.data.service.ConversationGroupBy.PROJECT
         val sortByCreation = sortOrder == PreferencesManager.SORT_ORDER_CREATED
+        val effectivePinnedSet = if (isProjectGroup) pinnedFolderIds else emptySet()
+        val applyCustomProjectOrder = isProjectGroup && !(!sortByCreation && sortProjectFoldersByRecentActivity)
+        val effectiveCustomOrder = if (applyCustomProjectOrder) customFolderOrder else emptyList()
+        val savedFolderSet = effectiveCustomOrder.toHashSet()
 
-        fun sortBaseline(list: List<RawBucket>): List<RawBucket> {
-            return list.sortedWith { a, b ->
-                val aBottomChat = a.isPureChat && !pinnedFolderIds.contains(a.folderId) && !savedFolderSet.contains(a.folderId)
-                val bBottomChat = b.isPureChat && !pinnedFolderIds.contains(b.folderId) && !savedFolderSet.contains(b.folderId)
-                if (aBottomChat != bBottomChat) return@sortedWith if (aBottomChat) 1 else -1
+        val orderedBuckets: List<RawBucket> = if (isProjectGroup) {
+            fun sortBaseline(list: List<RawBucket>): List<RawBucket> {
+                return list.sortedWith { a, b ->
+                    val aBottomChat = a.isPureChat && !effectivePinnedSet.contains(a.folderId) && !savedFolderSet.contains(a.folderId)
+                    val bBottomChat = b.isPureChat && !effectivePinnedSet.contains(b.folderId) && !savedFolderSet.contains(b.folderId)
+                    if (aBottomChat != bBottomChat) return@sortedWith if (aBottomChat) 1 else -1
+                    val aTime = if (sortByCreation) a.earliestCreatedMs else a.latestActivityMs
+                    val bTime = if (sortByCreation) b.earliestCreatedMs else b.latestActivityMs
+                    if (aTime != bTime) return@sortedWith bTime.compareTo(aTime)
+                    val nameCmp = a.displayName.compareTo(b.displayName, ignoreCase = true)
+                    if (nameCmp != 0) return@sortedWith nameCmp
+                    a.folderId.compareTo(b.folderId)
+                }
+            }
+
+            val pinnedBase = sortBaseline(rawList.filter { effectivePinnedSet.contains(it.folderId) })
+            val pinnedOrdered = applyingOrderedIds(effectiveCustomOrder, pinnedBase) { it.folderId }
+
+            val unpinnedBase = sortBaseline(rawList.filter { !effectivePinnedSet.contains(it.folderId) })
+            val chatAtBottom = unpinnedBase.filter { it.isPureChat && !savedFolderSet.contains(it.folderId) }
+            val regularUnpinned = unpinnedBase.filter { !(it.isPureChat && !savedFolderSet.contains(it.folderId)) }
+            val unpinnedOrdered = applyingOrderedIds(effectiveCustomOrder, regularUnpinned) { it.folderId } + chatAtBottom
+
+            pinnedOrdered + unpinnedOrdered
+        } else {
+            rawList.sortedWith { a, b ->
+                if (a.sortRank != b.sortRank) return@sortedWith a.sortRank.compareTo(b.sortRank)
                 val aTime = if (sortByCreation) a.earliestCreatedMs else a.latestActivityMs
                 val bTime = if (sortByCreation) b.earliestCreatedMs else b.latestActivityMs
                 if (aTime != bTime) return@sortedWith bTime.compareTo(aTime)
@@ -444,16 +517,6 @@ object WorkbenchGroupingEngine {
                 a.folderId.compareTo(b.folderId)
             }
         }
-
-        val pinnedBase = sortBaseline(rawList.filter { pinnedFolderIds.contains(it.folderId) })
-        val pinnedOrdered = applyingOrderedIds(customFolderOrder, pinnedBase) { it.folderId }
-
-        val unpinnedBase = sortBaseline(rawList.filter { !pinnedFolderIds.contains(it.folderId) })
-        val chatAtBottom = unpinnedBase.filter { it.isPureChat && !savedFolderSet.contains(it.folderId) }
-        val regularUnpinned = unpinnedBase.filter { !(it.isPureChat && !savedFolderSet.contains(it.folderId)) }
-        val unpinnedOrdered = applyingOrderedIds(customFolderOrder, regularUnpinned) { it.folderId } + chatAtBottom
-
-        val orderedBuckets = pinnedOrdered + unpinnedOrdered
         val overflowThreshold = visibleCap + 1
 
         return orderedBuckets.map { bucket ->
@@ -486,12 +549,12 @@ object WorkbenchGroupingEngine {
                 }
             }
 
-            val subtitle = if ((titleCounts[bucket.displayName] ?: 0) > 1) {
+            val subtitle = if (isProjectGroup && (titleCounts[bucket.displayName] ?: 0) > 1) {
                 shortenedFolderPath(bucket.workspaceUri, bucket.folderId)
             } else {
                 null
             }
-            val hasCustom = hasSavedOrder(
+            val hasCustom = isProjectGroup && hasSavedOrder(
                 folderId = bucket.folderId,
                 sample = bucket.groups.firstOrNull()?.root,
                 ranks = manualConversationRanks
@@ -502,8 +565,9 @@ object WorkbenchGroupingEngine {
                 displayName = bucket.displayName,
                 subtitle = subtitle,
                 workspaceName = bucket.workspaceName,
-                workspaceUri = bucket.workspaceUri,
-                projectId = bucket.projectId,
+                workspaceUri = if (isProjectGroup) bucket.workspaceUri else null,
+                projectId = if (isProjectGroup) bucket.projectId else null,
+                groupBy = groupBy,
                 isPureChat = bucket.isPureChat,
                 isScheduledTask = bucket.isScheduledTask,
                 activeCount = activeCount,
@@ -520,7 +584,7 @@ object WorkbenchGroupingEngine {
                 hiddenOverflowCount = hiddenGroups.size,
                 isCollapsed = collapsed,
                 isExpandedOverflow = isOverflowExpandedRaw && exceedsCap,
-                isPinned = pinnedFolderIds.contains(bucket.folderId),
+                isPinned = effectivePinnedSet.contains(bucket.folderId),
                 hasCustomOrder = hasCustom
             )
         }

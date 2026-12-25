@@ -184,6 +184,7 @@ internal fun PreferencesManager.switchStorageNamespaceImpl(namespace: String, pr
     _gatewayPlatformFlow.value = resolveGatewayPlatformFromMemory(cleanNs)
     hydrateGatewayPlatformFromCacheAsync(cleanNs)
     _gatewayBaseUrlFlow.value = gatewayBaseUrl
+    _quickNewChatTargetVersionFlow.value = _quickNewChatTargetVersionFlow.value + 1
 }
 
 internal fun PreferencesManager.enqueueSecurePrefsEdit(

@@ -44,6 +44,7 @@ import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.automirrored.filled.MenuOpen
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.ViewSidebar
+import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -702,6 +703,25 @@ internal fun ChatScreenUiHost.ChatScreenTopBar() {
                                         pendingTurboModeConfirm = false
                                         haptic.medium()
                                         showPromoteSideQuestionDialog = true
+                                    }
+                                )
+                            }
+                            if (uiState.parentConversationId.isNullOrBlank()) {
+                                DropdownMenuItem(
+                                    text = { Text("在此工作区新开会话".loc) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.AddComment,
+                                            contentDescription = "在此工作区新开会话".loc,
+                                            tint = colors.accentIndigo,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    onClick = {
+                                        showPermissionMenu = false
+                                        pendingTurboModeConfirm = false
+                                        haptic.light()
+                                        onStartNewSession()
                                     }
                                 )
                             }

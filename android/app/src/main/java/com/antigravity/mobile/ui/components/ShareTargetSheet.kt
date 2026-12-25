@@ -144,8 +144,12 @@ fun ShareTargetSheet(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(f.name, fontSize = 13.sp, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                f.rejectReason ?: if (com.antigravity.mobile.data.service.FileIconResolver.isWeChatChatArchive(f.name)) {
-                                    "微信聊天记录 · %s".loc(formatFileSize(f.size))
+                                f.rejectReason ?: if (f.isWeChatArchive || com.antigravity.mobile.data.service.FileIconResolver.isWeChatChatArchive(f.name)) {
+                                    if (f.archiveEntryCount > 0) {
+                                        "微信聊天记录 · %1\$d 项 · %2\$s".loc(f.archiveEntryCount, formatFileSize(f.size))
+                                    } else {
+                                        "微信聊天记录 · %s".loc(formatFileSize(f.size))
+                                    }
                                 } else {
                                     formatFileSize(f.size)
                                 },

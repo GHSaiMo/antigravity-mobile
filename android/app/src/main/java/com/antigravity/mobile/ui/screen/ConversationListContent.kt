@@ -181,6 +181,10 @@ internal fun ConversationListContent(
     onSelectSortOrder: (String) -> Unit = {},
     groupConversationsByWorkspace: Boolean = false,
     onToggleGrouping: () -> Unit = {},
+    conversationGroupBy: com.antigravity.mobile.data.service.ConversationGroupBy = if (groupConversationsByWorkspace) com.antigravity.mobile.data.service.ConversationGroupBy.PROJECT else com.antigravity.mobile.data.service.ConversationGroupBy.NONE,
+    sortProjectFoldersByRecentActivity: Boolean = false,
+    onSelectGroupBy: ((com.antigravity.mobile.data.service.ConversationGroupBy) -> Unit)? = null,
+    onToggleSortProjectsByRecentActivity: (() -> Unit)? = null,
     showHomeStatusFilterBar: Boolean = false,
     showConversationBranchBadge: Boolean = false,
     cardIconWorkspaceFilterEnabled: Boolean = true,
@@ -638,7 +642,11 @@ internal fun ConversationListContent(
                             onBackgroundTasksTap = onBackgroundTasksTap,
                             onToggleAllCollapse = { onToggleAllFoldersCollapse(headerSections) },
                             onSelectSortOrder = onSelectSortOrder,
-                            onToggleGrouping = onToggleGrouping
+                            onToggleGrouping = onToggleGrouping,
+                            conversationGroupBy = conversationGroupBy,
+                            sortProjectFoldersByRecentActivity = sortProjectFoldersByRecentActivity,
+                            onSelectGroupBy = onSelectGroupBy,
+                            onToggleSortProjectsByRecentActivity = onToggleSortProjectsByRecentActivity
                         )
                     } else if (hasGlobalTasks) {
                         if (groupConversationsByWorkspace) {

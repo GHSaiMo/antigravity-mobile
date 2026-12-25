@@ -19,4 +19,7 @@
     <string name="widget_agent_label">แชทที่ใช้งานอยู่</string>
     <string name="widget_agent_description">ติดตามงาน Agent ที่รออนุมัติและกำลังทำงานบนหน้าจอหลัก แตะเพื่อเข้าสู่แชทได้ทันที</string>
     <string name="widget_action_refresh">รีเฟรช</string>
+    <string name="tile_pending_approval_label">รออนุมัติ</string>
+    <string name="tile_quick_new_chat_label">สร้างด่วน</string>
+    <string name="tile_active_session_label">เซสชันปัจจุบัน</string>
 </resources>

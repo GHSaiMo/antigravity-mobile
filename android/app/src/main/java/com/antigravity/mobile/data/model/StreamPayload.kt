@@ -407,10 +407,12 @@ data class SubagentItem(
     val stepIndex: Int? = null,
     /** "running" | "done" | "gone"；网关尚未补全时为 null。 */
     val status: String? = null,
+    val waiting: Boolean? = null,
     val stepCount: Int? = null,
     val title: String? = null
 ) {
     val isRunning: Boolean get() = status == "running"
+    val isWaiting: Boolean get() = waiting == true
     val isGone: Boolean get() = status == "gone"
 
     /** 列表里展示的名字：优先角色，其次类型，最后用会话 ID 前 8 位兜底。 */
@@ -538,6 +540,7 @@ data class StreamUpdatePayload(
     val errorDismissed: Boolean = false,
     val interactionDismissed: Boolean = false,
     val proceedDismissed: Boolean = false,
+    val attentionRev: Long = 0L,
     val historyEpoch: String? = null,
     val incremental: Boolean = false,
     val deltaFromOffset: Int = 0,

@@ -19,4 +19,7 @@
     <string name="widget_agent_label">アクティブ会話</string>
     <string name="widget_agent_description">ホーム画面で承認待ちや実行中の Agent タスクを確認し、タップですぐに対話へ移動できます。</string>
     <string name="widget_action_refresh">更新</string>
+    <string name="tile_pending_approval_label">承認待ち</string>
+    <string name="tile_quick_new_chat_label">クイック新規</string>
+    <string name="tile_active_session_label">現在のセッション</string>
 </resources>

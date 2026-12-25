@@ -25,7 +25,9 @@ data class SharedFile(
     val path: String,
     val isImage: Boolean,
     /** Non-null when the file cannot be attached; it is shown in the sheet but never delivered. */
-    val rejectReason: String? = null
+    val rejectReason: String? = null,
+    val isWeChatArchive: Boolean = false,
+    val archiveEntryCount: Int = 0
 ) {
     val isDeliverable: Boolean get() = rejectReason == null
 }
@@ -163,7 +165,16 @@ object ShareInbox {
             val (name, declared) = queryNameAndSize(context, uri)
             val mime = context.contentResolver.getType(uri).orEmpty()
             val isImage = mime.startsWith("image/")
-            val safeName = sanitizeSharedFileName(name)
+            val rawSafeName = sanitizeSharedFileName(name)
+            val safeName = if (
+                !isImage &&
+                ShareZipArchiveValidator.isZipMimeType(mime) &&
+                !rawSafeName.lowercase().endsWith(".zip")
+            ) {
+                "$rawSafeName.zip"
+            } else {
+                rawSafeName
+            }
             val fileCap = if (isImage) AttachmentRules.MAX_FILE_BYTES
             else if (AttachmentRules.isLargeMediaName(safeName)) AttachmentRules.MAX_MEDIA_FILE_BYTES
             else AttachmentRules.MAX_FILE_BYTES
@@ -213,7 +224,7 @@ object ShareInbox {
                 } catch (_: Exception) {
                     -1L
                 }
-                val finalReason = when {
+                var finalReason = when {
                     reason != null -> reason
                     exceededCap -> "文件超过 %1\$dMB：%2\$s".loc(fileCap / 1024 / 1024, safeName)
                     copied < 0 -> "无法读取文件：%s".loc(safeName)
@@ -221,11 +232,35 @@ object ShareInbox {
                     isImage -> if (copied > fileCap) "文件超过 %1\$dMB：%2\$s".loc(fileCap / 1024 / 1024, safeName) else null
                     else -> AttachmentRules.validate(safeName, copied, emptyList())
                 }
+                var isWeChatArchive = false
+                var archiveEntryCount = 0
+                if (finalReason == null && !isImage && safeName.lowercase().endsWith(".zip")) {
+                    when (val inspection = ShareZipArchiveValidator.inspect(target, safeName)) {
+                        is ShareZipArchiveValidator.InspectionResult.Valid -> {
+                            isWeChatArchive = inspection.isWeChatChatArchive
+                            archiveEntryCount = inspection.entryCount
+                        }
+                        is ShareZipArchiveValidator.InspectionResult.Rejected -> {
+                            finalReason = inspection.reason
+                        }
+                    }
+                }
                 if (finalReason != null) {
                     target.delete()
                     dir.delete()
                 }
-                _files.update { it + SharedFile(UUID.randomUUID().toString(), safeName, copied.coerceAtLeast(0), target.absolutePath, isImage, finalReason) }
+                _files.update {
+                    it + SharedFile(
+                        id = UUID.randomUUID().toString(),
+                        name = safeName,
+                        size = copied.coerceAtLeast(0),
+                        path = target.absolutePath,
+                        isImage = isImage,
+                        rejectReason = finalReason,
+                        isWeChatArchive = isWeChatArchive,
+                        archiveEntryCount = archiveEntryCount
+                    )
+                }
                 staged++
             } finally {
                 activeStagingDirs.remove(dirId)

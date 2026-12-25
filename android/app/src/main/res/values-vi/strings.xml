@@ -19,4 +19,7 @@
     <string name="widget_agent_label">Chat hoạt động</string>
     <string name="widget_agent_description">Theo dõi tác vụ Agent đang chờ duyệt hoặc đang chạy trên màn hình chính và chạm để mở ngay cuộc trò chuyện.</string>
     <string name="widget_action_refresh">Làm mới</string>
+    <string name="tile_pending_approval_label">Chờ phê duyệt</string>
+    <string name="tile_quick_new_chat_label">Tạo nhanh</string>
+    <string name="tile_active_session_label">Phiên hoạt động</string>
 </resources>

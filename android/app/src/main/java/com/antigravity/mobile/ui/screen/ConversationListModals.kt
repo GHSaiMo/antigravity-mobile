@@ -361,6 +361,7 @@ internal fun ConversationListModalHost.ConversationListModals() {
             onRefreshProjects = { viewModel.loadProjects() },
             onSelectProject = { project ->
                 showNewConvSheet = false
+                viewModel.prefs.recordLastUsedQuickNewWorkspace(project)
                 val draftSession = viewModel.createLocalDraftSession(project)
                 val title = if (project.isPureChat) (if (project.isCloud) "云端对话".loc else "新对话".loc) else project.displayName
                 onSelectConversation(draftSession.id, title, true, false, com.antigravity.mobile.data.model.ConversationStatus.IDLE, null)
@@ -423,86 +424,22 @@ internal fun ConversationListModalHost.ConversationListModals() {
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                longPressedFolderSection = null
-                                startNewConversationInSection(section)
-                            }
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, tint = colors.accentIndigo, modifier = Modifier.size(18.dp))
-                        Text("在此工作区新建会话".loc, fontSize = 14.5.sp, color = colors.textPrimary)
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                longPressedFolderSection = null
-                                haptic.light()
-                                val targetFilter = if (section.isPureChat) {
-                                    WorkspaceFilter.Chat
-                                } else {
-                                    WorkspaceFilter.Workspace(section.workspaceName)
-                                }
-                                viewModel.selectWorkspaceFilter(targetFilter)
-                            }
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(Icons.Default.FilterList, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
-                        Text("仅看此工作区".loc, fontSize = 14.5.sp, color = colors.textPrimary)
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                longPressedFolderSection = null
-                                haptic.light()
-                                viewModel.togglePinFolder(section.folderId)
-                            }
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PushPin,
-                            contentDescription = null,
-                            tint = if (section.isPinned) colors.accentOrange else colors.textSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = if (section.isPinned) "取消置顶工作区".loc else "置顶工作区".loc,
-                            fontSize = 14.5.sp,
-                            color = colors.textPrimary
-                        )
-                    }
-                    if (canMoveUp) {
+                    if (section.supportsProjectActions) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable {
                                     longPressedFolderSection = null
-                                    haptic.light()
-                                    viewModel.moveFolder(section.folderId, down = false, sections = sectionsSnapshot)
+                                    startNewConversationInSection(section)
                                 }
                                 .padding(horizontal = 8.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Default.ArrowUpward, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
-                            Text("上移工作区".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                            Icon(Icons.Default.Add, contentDescription = null, tint = colors.accentIndigo, modifier = Modifier.size(18.dp))
+                            Text("在此工作区新建会话".loc, fontSize = 14.5.sp, color = colors.textPrimary)
                         }
-                    }
-                    if (canMoveDown) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -510,17 +447,20 @@ internal fun ConversationListModalHost.ConversationListModals() {
                                 .clickable {
                                     longPressedFolderSection = null
                                     haptic.light()
-                                    viewModel.moveFolder(section.folderId, down = true, sections = sectionsSnapshot)
+                                    val targetFilter = if (section.isPureChat) {
+                                        WorkspaceFilter.Chat
+                                    } else {
+                                        WorkspaceFilter.Workspace(section.workspaceName)
+                                    }
+                                    viewModel.selectWorkspaceFilter(targetFilter)
                                 }
                                 .padding(horizontal = 8.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Default.ArrowDownward, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
-                            Text("下移工作区".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                            Icon(Icons.Default.FilterList, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                            Text("仅看此工作区".loc, fontSize = 14.5.sp, color = colors.textPrimary)
                         }
-                    }
-                    if (viewModel.hasCustomFolderOrder) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -528,32 +468,95 @@ internal fun ConversationListModalHost.ConversationListModals() {
                                 .clickable {
                                     longPressedFolderSection = null
                                     haptic.light()
-                                    viewModel.resetCustomFolderOrder()
+                                    viewModel.togglePinFolder(section.folderId)
                                 }
                                 .padding(horizontal = 8.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
-                            Text("恢复默认工作区顺序".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                            Icon(
+                                imageVector = Icons.Default.PushPin,
+                                contentDescription = null,
+                                tint = if (section.isPinned) colors.accentOrange else colors.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (section.isPinned) "取消置顶工作区".loc else "置顶工作区".loc,
+                                fontSize = 14.5.sp,
+                                color = colors.textPrimary
+                            )
                         }
-                    }
-                    if (conversationSortOrder == PreferencesManager.SORT_ORDER_CREATED && section.hasCustomOrder) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable {
-                                    longPressedFolderSection = null
-                                    haptic.light()
-                                    viewModel.resetManualOrderForFolder(section.folderId)
-                                }
-                                .padding(horizontal = 8.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
-                            Text("恢复默认创建时间顺序".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                        if (canMoveUp) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        longPressedFolderSection = null
+                                        haptic.light()
+                                        viewModel.moveFolder(section.folderId, down = false, sections = sectionsSnapshot)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Default.ArrowUpward, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                                Text("上移工作区".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                            }
+                        }
+                        if (canMoveDown) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        longPressedFolderSection = null
+                                        haptic.light()
+                                        viewModel.moveFolder(section.folderId, down = true, sections = sectionsSnapshot)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Default.ArrowDownward, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                                Text("下移工作区".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                            }
+                        }
+                        if (viewModel.hasCustomFolderOrder) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        longPressedFolderSection = null
+                                        haptic.light()
+                                        viewModel.resetCustomFolderOrder()
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                                Text("恢复默认工作区顺序".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                            }
+                        }
+                        if (conversationSortOrder == PreferencesManager.SORT_ORDER_CREATED && section.hasCustomOrder) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        longPressedFolderSection = null
+                                        haptic.light()
+                                        viewModel.resetManualOrderForFolder(section.folderId)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(18.dp))
+                                Text("恢复默认创建时间顺序".loc, fontSize = 14.5.sp, color = colors.textPrimary)
+                            }
                         }
                     }
                     if (sectionsSnapshot.size > 1) {
@@ -577,7 +580,12 @@ internal fun ConversationListModalHost.ConversationListModals() {
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = if (allCollapsedNow) "展开全部工作区".loc else "折叠全部工作区".loc,
+                                text = when {
+                                    section.supportsProjectActions && allCollapsedNow -> "展开全部工作区".loc
+                                    section.supportsProjectActions -> "折叠全部工作区".loc
+                                    allCollapsedNow -> "全部展开".loc
+                                    else -> "全部收起".loc
+                                },
                                 fontSize = 14.5.sp,
                                 color = colors.textPrimary
                             )

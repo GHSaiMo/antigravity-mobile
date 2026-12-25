@@ -1878,8 +1878,24 @@ fun ChatScreen(
         val clean = uri.trim()
         val lower = clean.lowercase()
 
-        // 0. Native Sidecar UI links (sidecar://<id>/...)
-        if (lower.startsWith("sidecar://")) {
+        // 0. Native in-app conversation links (conversation://<cascadeId>)
+        if (lower.startsWith("conversation://")) {
+            val targetId = clean.substring("conversation://".length)
+                .trimStart('/')
+                .substringBefore('/')
+                .substringBefore('?')
+                .substringBefore('#')
+                .trim()
+            if (com.antigravity.mobile.data.service.CacheManager.isValidCascadeId(targetId)) {
+                haptic.light()
+                if (uiState.markdownViewerData != null) {
+                    viewModel.closeMarkdownViewer()
+                }
+                if (targetId != effectiveCascadeId) {
+                    onOpenConversation(targetId, title.ifBlank { "会话".loc })
+                }
+            }
+        } else if (lower.startsWith("sidecar://")) {
             val rest = clean.substring("sidecar://".length).trimStart('/')
             val sidecarId = rest.substringBefore('/').substringBefore('?').substringBefore('#').trim()
             if (sidecarId.equals("swarm", ignoreCase = true) || sidecarId.equals("swarm_board", ignoreCase = true)) {

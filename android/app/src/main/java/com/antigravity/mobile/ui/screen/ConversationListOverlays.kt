@@ -568,21 +568,24 @@ internal fun ConversationListQuotaHeaderSlot(
 @Composable
 internal fun HomeQuickViewMenuButton(
     groupConversationsByWorkspace: Boolean,
+    conversationGroupBy: com.antigravity.mobile.data.service.ConversationGroupBy = if (groupConversationsByWorkspace) com.antigravity.mobile.data.service.ConversationGroupBy.PROJECT else com.antigravity.mobile.data.service.ConversationGroupBy.NONE,
     showHomeStatusFilterBar: Boolean,
     showConversationBranchBadge: Boolean,
     cardIconWorkspaceFilterEnabled: Boolean,
+    showFloatingQuickNewChatButton: Boolean,
     archivedCount: Int,
     onToggleGrouping: () -> Unit,
     onToggleStatusFilterBar: () -> Unit,
     onToggleBranchBadge: () -> Unit,
     onToggleCardIconWorkspaceFilter: () -> Unit,
+    onToggleFloatingQuickNewChat: () -> Unit,
     onOpenArchived: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
     var menuExpanded by remember { mutableStateOf(false) }
-    val hasActiveOption = groupConversationsByWorkspace || showHomeStatusFilterBar || showConversationBranchBadge
+    val hasActiveOption = groupConversationsByWorkspace || showHomeStatusFilterBar || showConversationBranchBadge || showFloatingQuickNewChatButton
     val archivedLabel = if (archivedCount > 0) "${"已归档".loc} ($archivedCount)" else "已归档".loc
 
     Box(modifier = modifier) {
@@ -618,8 +621,13 @@ internal fun HomeQuickViewMenuButton(
         ) {
             DropdownMenuItem(
                 text = {
+                    val label = if (groupConversationsByWorkspace && conversationGroupBy != com.antigravity.mobile.data.service.ConversationGroupBy.PROJECT) {
+                        "${"列表分组".loc} · ${conversationGroupBy.displayName}"
+                    } else {
+                        "列表分组".loc
+                    }
                     Text(
-                        text = "列表分组".loc,
+                        text = label,
                         color = if (groupConversationsByWorkspace) colors.accentIndigo else colors.textPrimary,
                         fontWeight = if (groupConversationsByWorkspace) FontWeight.SemiBold else FontWeight.Normal,
                         fontSize = 14.sp
@@ -702,6 +710,33 @@ internal fun HomeQuickViewMenuButton(
                 onClick = {
                     menuExpanded = false
                     onToggleCardIconWorkspaceFilter()
+                }
+            )
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = colors.border,
+                modifier = Modifier.padding(vertical = 2.dp)
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "悬浮快捷新建按钮".loc,
+                        color = if (showFloatingQuickNewChatButton) colors.accentIndigo else colors.textPrimary,
+                        fontWeight = if (showFloatingQuickNewChatButton) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = 14.sp
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (showFloatingQuickNewChatButton) Icons.Default.Check else Icons.Default.AddCircleOutline,
+                        contentDescription = null,
+                        tint = if (showFloatingQuickNewChatButton) colors.accentIndigo else colors.textSecondary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                },
+                onClick = {
+                    menuExpanded = false
+                    onToggleFloatingQuickNewChat()
                 }
             )
             HorizontalDivider(

@@ -73,8 +73,10 @@ data class ApprovalPreviewDetails(
 
 @Serializable
 data class PendingInteraction(
-    val type: String = "", // "permission", "ask_question", "file_permission", "run_command"
+    val type: String = "", // "permission", "ask_question", "file_permission", "run_command", "send_command_input", ...
     val trajectoryId: String = "",
+    val sourceCascadeId: String? = null,
+    val sourceRole: String? = null,
     val stepIndex: Int = 0,
     val title: String = "",
     val target: String? = null,
@@ -121,6 +123,7 @@ data class PendingInteraction(
 @Serializable
 data class InteractionSubmitRequest(
     val cascadeId: String,
+    val sourceCascadeId: String? = null,
     val trajectoryId: String = "",
     val stepIndex: Int = 0,
     val expectedStepIndex: Int? = null,
@@ -134,16 +137,23 @@ data class InteractionSubmitRequest(
     val questionResponses: List<QuestionResponse>? = null
 ) {
     /**
-     * Encodes to JSON while omitting `"expectedStepIndex"` whenever [expectedStepIndex] is null
+     * Encodes to JSON while omitting `"expectedStepIndex"` / `"sourceCascadeId"` whenever null/blank
      * (even under [JsonConfig.instance] with `encodeDefaults = true`), keeping 100% wire compatibility
      * with older gateways.
      */
     internal fun toWireJson(json: Json = JsonConfig.instance): String {
         val obj = json.encodeToJsonElement(serializer(), this).jsonObject
-        val wireObj = if (expectedStepIndex != null) {
+        val omitExpected = expectedStepIndex == null
+        val omitSource = sourceCascadeId.isNullOrBlank()
+        val wireObj = if (!omitExpected && !omitSource) {
             obj
         } else {
-            JsonObject(obj.filterKeys { it != "expectedStepIndex" })
+            JsonObject(
+                obj.filterKeys { key ->
+                    !(omitExpected && key == "expectedStepIndex") &&
+                        !(omitSource && key == "sourceCascadeId")
+                }
+            )
         }
         return json.encodeToString(JsonObject.serializer(), wireObj)
     }

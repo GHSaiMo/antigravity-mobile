@@ -100,7 +100,10 @@ data class TrajectorySummary(
     val activeTier: Int? = null,
     val queuedCount: Int? = null,
     val cloud: Boolean? = null,
-    val remoteControlHost: String? = null
+    val remoteControlHost: String? = null,
+    val repoName: String? = null,
+    val environmentKind: String? = null,
+    val environmentName: String? = null
 ) {
     val isSubagent: Boolean
         get() {
@@ -253,8 +256,106 @@ data class ConversationItem(
     val actionKind: String? = null,
     val queuedCount: Int = 0,
     val isCloud: Boolean = false,
-    val remoteControlHost: String? = null
+    val remoteControlHost: String? = null,
+    val repoName: String? = null,
+    val environmentKind: String? = null,
+    val environmentName: String? = null
 ) {
+    data class GroupingBucket(
+        val id: String,
+        val title: String,
+        val sortRank: Int
+    )
+
+    val resolvedRepoName: String?
+        get() {
+            repoName?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+            val rawUri = workspaceUri?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val path = runCatching { java.net.URI(rawUri).path }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: rawUri.removePrefix("file://")
+            val trimmedPath = path.trim('/')
+            if (trimmedPath.isEmpty()) return null
+            if (trimmedPath.startsWith("home/antigravity") || trimmedPath.startsWith("tmp/") || trimmedPath == "tmp") {
+                return null
+            }
+            val segments = trimmedPath.split('/').filter { it.isNotEmpty() }
+            val last = segments.lastOrNull()?.takeIf { it.isNotEmpty() } ?: return null
+            if (segments.size >= 2) {
+                val parent = segments[segments.size - 2]
+                if (parent.endsWith("_worktrees") && parent.length > "_worktrees".length) {
+                    return parent.removeSuffix("_worktrees")
+                }
+            }
+            return last
+        }
+
+    val resolvedRepoBucket: GroupingBucket
+        get() {
+            val repo = resolvedRepoName
+            return if (repo != null) {
+                GroupingBucket(id = "repo:${repo.lowercase(Locale.ROOT)}", title = repo, sortRank = 0)
+            } else {
+                GroupingBucket(id = "repo:__none__", title = "无关联仓库".loc, sortRank = 1)
+            }
+        }
+
+    val resolvedEnvironmentBucket: GroupingBucket
+        get() {
+            val kind = environmentKind?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            val explicit = environmentName?.trim()?.takeIf { it.isNotEmpty() }
+            if (kind.isNotEmpty()) {
+                return when (kind) {
+                    "local" -> GroupingBucket(
+                        id = "env:local",
+                        title = if (explicit == null || explicit.equals("local", ignoreCase = true)) "本地".loc else explicit,
+                        sortRank = 0
+                    )
+                    "worktree" -> GroupingBucket(
+                        id = "env:worktree",
+                        title = if (explicit == null || explicit.equals("worktree", ignoreCase = true)) "Worktree" else explicit,
+                        sortRank = 1
+                    )
+                    "cloud" -> GroupingBucket(
+                        id = "env:cloud",
+                        title = if (explicit == null || explicit.equals("cloud", ignoreCase = true)) "云端".loc else explicit,
+                        sortRank = 2
+                    )
+                    "remote" -> {
+                        val label = explicit ?: "远程".loc
+                        GroupingBucket(id = "env:remote:${label.lowercase(Locale.ROOT)}", title = label, sortRank = 3)
+                    }
+                    "remote_control" -> {
+                        val label = explicit ?: normalizedRemoteControlHost ?: "远程".loc
+                        GroupingBucket(id = "env:remote_control:${label.lowercase(Locale.ROOT)}", title = label, sortRank = 4)
+                    }
+                    else -> {
+                        val label = explicit ?: kind
+                        GroupingBucket(id = "env:$kind", title = label, sortRank = 5)
+                    }
+                }
+            }
+            normalizedRemoteControlHost?.let { host ->
+                return GroupingBucket(id = "env:remote_control:${host.lowercase(Locale.ROOT)}", title = host, sortRank = 4)
+            }
+            if (isCloud) {
+                return GroupingBucket(id = "env:cloud", title = "云端".loc, sortRank = 2)
+            }
+            val uriLower = workspaceUri?.lowercase(Locale.ROOT).orEmpty()
+            if (uriLower.contains("_worktrees/") || uriLower.contains("/worktrees/")) {
+                return GroupingBucket(id = "env:worktree", title = "Worktree", sortRank = 1)
+            }
+            return GroupingBucket(id = "env:local", title = "本地".loc, sortRank = 0)
+        }
+
+    val resolvedStatusBucket: GroupingBucket
+        get() = when {
+            status.needsAction -> GroupingBucket(id = "status:action", title = "待处理".loc, sortRank = 0)
+            isWorking -> GroupingBucket(id = "status:running", title = "运行中".loc, sortRank = 1)
+            status.isError -> GroupingBucket(id = "status:error", title = "异常".loc, sortRank = 2)
+            isUnread -> GroupingBucket(id = "status:unread", title = "未读".loc, sortRank = 3)
+            status.isCancelled -> GroupingBucket(id = "status:cancelled", title = "已取消".loc, sortRank = 4)
+            else -> GroupingBucket(id = "status:completed", title = "已完成".loc, sortRank = 5)
+        }
     val displayTitle: String
         get() = title.ifBlank { "未命名会话".loc }
 
@@ -358,14 +459,23 @@ data class ConversationItem(
         val resolvedProject = projectId?.takeIf { it.isNotBlank() } ?: previous.projectId
         val resolvedUri = workspaceUri?.takeIf { it.isNotBlank() } ?: previous.workspaceUri
         val resolvedRemoteHost = remoteControlHost?.takeIf { it.isNotBlank() } ?: previous.remoteControlHost
-        if (resolvedCreated == createdTime && resolvedProject == projectId && resolvedUri == workspaceUri && resolvedRemoteHost == remoteControlHost) {
+        val resolvedRepo = repoName?.takeIf { it.isNotBlank() } ?: previous.repoName
+        val resolvedEnvKind = environmentKind?.takeIf { it.isNotBlank() } ?: previous.environmentKind
+        val resolvedEnvName = environmentName?.takeIf { it.isNotBlank() } ?: previous.environmentName
+        if (resolvedCreated == createdTime && resolvedProject == projectId && resolvedUri == workspaceUri &&
+            resolvedRemoteHost == remoteControlHost && resolvedRepo == repoName &&
+            resolvedEnvKind == environmentKind && resolvedEnvName == environmentName
+        ) {
             return this
         }
         return copy(
             createdTime = resolvedCreated,
             projectId = resolvedProject,
             workspaceUri = resolvedUri,
-            remoteControlHost = resolvedRemoteHost
+            remoteControlHost = resolvedRemoteHost,
+            repoName = resolvedRepo,
+            environmentKind = resolvedEnvKind,
+            environmentName = resolvedEnvName
         )
     }
 
@@ -531,7 +641,10 @@ data class ConversationItem(
                 actionKind = summary.actionKind?.trim()?.takeIf { it.isNotEmpty() },
                 queuedCount = (summary.queuedCount ?: 0).coerceAtLeast(0),
                 isCloud = summary.cloud == true,
-                remoteControlHost = summary.remoteControlHost?.trim()?.takeIf { it.isNotEmpty() }
+                remoteControlHost = summary.remoteControlHost?.trim()?.takeIf { it.isNotEmpty() },
+                repoName = summary.repoName?.trim()?.takeIf { it.isNotEmpty() },
+                environmentKind = summary.environmentKind?.trim()?.takeIf { it.isNotEmpty() },
+                environmentName = summary.environmentName?.trim()?.takeIf { it.isNotEmpty() }
             )
         }
 

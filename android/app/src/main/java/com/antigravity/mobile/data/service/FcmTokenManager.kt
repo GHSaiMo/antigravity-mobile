@@ -20,9 +20,92 @@ object FcmTokenManager {
     @Volatile
     private var appContext: Context? = null
     private val lastRefreshAttemptMs = AtomicLong(0L)
+    @Volatile
+    private var lastObservedSystemNotificationsEnabled: Boolean? = null
+    @Volatile
+    private var lastObservedPromotedLiveUpdatesEnabled: Boolean? = null
+    @Volatile
+    private var lastSyncedPreferencesSignature: String? = null
 
     fun init(context: Context) {
         appContext = context.applicationContext
+    }
+
+    /**
+     * Checks current Android system notification & Live Update promotion permission states and
+     * syncs effective push preferences to all paired gateways whenever system authorization or
+     * preference signature changes (e.g. after returning from Android system notification settings).
+     */
+    fun syncPermissionStateIfChanged(
+        context: Context? = appContext,
+        prefs: PreferencesManager? = null,
+        apiClient: ApiClient? = ApiClient.defaultInstance,
+        force: Boolean = false
+    ) {
+        val ctx = context?.applicationContext ?: appContext ?: return
+        val resolvedPrefs = prefs ?: PreferencesManager.shared(ctx)
+        if (DemoGateway.isEnabled || resolvedPrefs.isDemoMode) return
+        val store = GatewayProfileStore.getOrCreate(ctx, resolvedPrefs)
+        if (!resolvedPrefs.isPaired() && store.profiles.isEmpty()) return
+
+        val systemNotifEnabled = PushPermissionSyncPolicy.isSystemNotificationsEnabled(ctx)
+        val canPostPromoted = LiveUpdateSupport.canPostPromotedNotifications(ctx)
+        val prevNotif = lastObservedSystemNotificationsEnabled
+        val prevPromoted = lastObservedPromotedLiveUpdatesEnabled
+        lastObservedSystemNotificationsEnabled = systemNotifEnabled
+        lastObservedPromotedLiveUpdatesEnabled = canPostPromoted
+
+        val effectiveNotif = PushPermissionSyncPolicy.effectiveNotificationsEnabled(
+            userPreference = resolvedPrefs.enablePushNotifications,
+            systemNotificationsEnabled = systemNotifEnabled
+        )
+        val effectiveLive = PushPermissionSyncPolicy.effectiveLiveActivitiesEnabled(
+            userPreference = resolvedPrefs.enableLiveActivities,
+            systemNotificationsEnabled = systemNotifEnabled
+        )
+        val newSig = PushPermissionSyncPolicy.buildPreferencesSignature(
+            effectiveNotificationsEnabled = effectiveNotif,
+            effectiveLiveActivitiesEnabled = effectiveLive,
+            canPostPromoted = canPostPromoted,
+            langCode = com.antigravity.mobile.ui.util.L10n.currentLang.name,
+            soundComplete = resolvedPrefs.notificationCompleteSound,
+            soundAction = resolvedPrefs.notificationActionSound,
+            soundError = resolvedPrefs.notificationErrorSound
+        )
+
+        val notifChanged = PushPermissionSyncPolicy.shouldSyncOnNotificationStatusChange(
+            previousSystemEnabled = prevNotif,
+            currentSystemEnabled = systemNotifEnabled,
+            userNotificationPreference = resolvedPrefs.enablePushNotifications,
+            userLiveActivityPreference = resolvedPrefs.enableLiveActivities
+        )
+        val promotedChanged = PushPermissionSyncPolicy.shouldSyncOnPromotedLiveUpdateChange(
+            previousPromotedEnabled = prevPromoted,
+            currentPromotedEnabled = canPostPromoted,
+            userLiveActivityPreference = resolvedPrefs.enableLiveActivities,
+            systemNotificationsEnabled = systemNotifEnabled
+        )
+        val sigChanged = PushPermissionSyncPolicy.shouldInvalidateTokenSignaturesAfterPreferencesSync(
+            previousPreferencesSignature = lastSyncedPreferencesSignature,
+            newPreferencesSignature = newSig
+        )
+
+        if (!force && !notifChanged && !promotedChanged && !sigChanged) return
+        lastSyncedPreferencesSignature = newSig
+
+        val resolvedClient = apiClient ?: ApiClient.defaultInstance
+            ?: ApiClient(ctx, resolvedPrefs, ConnectionManager(ctx))
+
+        if (systemNotifEnabled && prevNotif == false) {
+            refreshAndSyncIfPaired(ctx, resolvedPrefs, resolvedClient, force = true)
+        }
+        MultigravityApplication.appScope.launch {
+            runCatching {
+                resolvedClient.syncPushPreferencesToAllGateways(resolvedPrefs)
+            }.onFailure { err ->
+                Log.w(TAG, "syncPermissionStateIfChanged failed: ${err.message}")
+            }
+        }
     }
 
     /**
@@ -97,12 +180,15 @@ object FcmTokenManager {
 
     private fun syncCachedTokenFallback(prefs: PreferencesManager, apiClient: ApiClient) {
         val cached = prefs.fcmPushToken?.trim().orEmpty()
-        if (cached.isEmpty()) return
         MultigravityApplication.appScope.launch {
             runCatching {
-                apiClient.syncPushTokenToAllGateways(cached)
+                if (cached.isNotEmpty()) {
+                    apiClient.syncPushTokenToAllGateways(cached)
+                } else {
+                    apiClient.syncPushPreferencesToAllGateways(prefs)
+                }
             }.onFailure { err ->
-                Log.w(TAG, "fallback cached FCM token sync failed: ${err.message}")
+                Log.w(TAG, "fallback cached FCM token/preferences sync failed: ${err.message}")
             }
         }
     }

@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.filled.SubdirectoryArrowRight
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -129,7 +130,7 @@ fun InteractionCard(
     val singleSpec = remember(interaction) { resolveSingleQuestionSpec(interaction) }
     val isPermissionType = interaction.type == "permission" || interaction.type == "file_permission"
     val isSingleMultiSelect = !hasMultipleQuestions && singleSpec.isMultiSelect
-    val interactionKey = "${interaction.trajectoryId}:${interaction.stepIndex}:${interaction.title.hashCode()}"
+    val interactionKey = "${interaction.sourceCascadeId.orEmpty()}:${interaction.trajectoryId}:${interaction.stepIndex}:${interaction.title.hashCode()}"
 
     // State for single question (single-select)
     var selectedOptionId by remember(interactionKey) {
@@ -260,7 +261,7 @@ fun InteractionCard(
         interaction.type == "elicitation" -> Icons.AutoMirrored.Filled.HelpOutline
         interaction.type == "permission" || interaction.type == "file_permission" -> Icons.Default.Lock
         interaction.type == "ask_question" -> Icons.AutoMirrored.Filled.HelpOutline
-        interaction.type == "run_command" -> Icons.Default.Terminal
+        interaction.type == "run_command" || interaction.type == "send_command_input" -> Icons.Default.Terminal
         else -> Icons.Default.Warning
     }
 
@@ -273,7 +274,7 @@ fun InteractionCard(
         interaction.type == "elicitation" -> colors.accentBlue
         interaction.type == "permission" || interaction.type == "file_permission" -> colors.accentBlue
         interaction.type == "ask_question" -> colors.accentOrange
-        interaction.type == "run_command" -> colors.accentOrange
+        interaction.type == "run_command" || interaction.type == "send_command_input" -> colors.accentOrange
         else -> colors.accentOrange
     }
 
@@ -290,7 +291,7 @@ fun InteractionCard(
         interaction.type == "elicitation" -> "补充信息".loc
         interaction.type == "permission" || interaction.type == "file_permission" -> "权限确认".loc
         interaction.type == "ask_question" -> "询问用户".loc
-        interaction.type == "run_command" -> "执行命令".loc
+        interaction.type == "run_command" || interaction.type == "send_command_input" -> "执行命令".loc
         else -> "需要确认".loc
     }
 
@@ -367,6 +368,34 @@ fun InteractionCard(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // Header: Compact pinned header + Expand/Collapse Pill (长问题正文移入统一滚动区，保证顶栏与底部按钮永远不被挤出)
+            val subagentSourceLabel = interaction.sourceCascadeId?.takeIf { it.isNotBlank() }?.let {
+                interaction.sourceRole?.trim()?.takeIf { role -> role.isNotEmpty() } ?: "子代理".loc
+            }
+            if (subagentSourceLabel != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(colors.accentIndigo.copy(alpha = 0.12f))
+                        .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SubdirectoryArrowRight,
+                        contentDescription = null,
+                        tint = colors.accentIndigo,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = subagentSourceLabel,
+                        color = colors.accentIndigo,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -228,6 +228,7 @@ data class ChatUiState(
     val showJustSyncedPill: Boolean = false,
     val errorDismissed: Boolean = false,
     val interactionDismissed: Boolean = false,
+    val proceedDismissed: Boolean = false,
     val messageDeliveryStates: Map<String, MessageDeliveryStatus> = emptyMap(),
     val inFlightQueueClientIds: Set<String> = emptySet(),
     val recentlyDeliveredQueueClientIds: Set<String> = emptySet(),
@@ -495,6 +496,48 @@ class ChatViewModel(
 
     var currentDraftProject: ProjectItem? = null
         internal set
+
+    /** 草稿转正式会话后保留真实工作区身份，避免「在此工作区新开会话」丢失工作区归属。 */
+    var materializedProject: ProjectItem? = null
+        internal set
+
+    val activeWorkspaceProject: ProjectItem?
+        get() = currentDraftProject ?: materializedProject
+
+    internal var lastAttentionRev: Long = 0L
+    internal var attentionDismissInFlightCount: Int = 0
+
+    internal data class ResolvedAttentionFlags(
+        val errorDismissed: Boolean,
+        val interactionDismissed: Boolean,
+        val proceedDismissed: Boolean
+    )
+
+    internal fun resolveIncomingAttentionFlags(
+        incomingErrorDismissed: Boolean,
+        incomingInteractionDismissed: Boolean,
+        incomingProceedDismissed: Boolean,
+        incomingRev: Long
+    ): ResolvedAttentionFlags {
+        val cur = _uiState.value
+        val staleRev = (incomingRev > 0L && incomingRev < lastAttentionRev) ||
+            (incomingRev <= 0L && lastAttentionRev > 0L)
+        if (staleRev || attentionDismissInFlightCount > 0) {
+            return ResolvedAttentionFlags(
+                errorDismissed = cur.errorDismissed || incomingErrorDismissed,
+                interactionDismissed = cur.interactionDismissed || incomingInteractionDismissed,
+                proceedDismissed = cur.proceedDismissed || incomingProceedDismissed
+            )
+        }
+        if (incomingRev > lastAttentionRev) {
+            lastAttentionRev = incomingRev
+        }
+        return ResolvedAttentionFlags(
+            errorDismissed = incomingErrorDismissed,
+            interactionDismissed = incomingInteractionDismissed,
+            proceedDismissed = incomingProceedDismissed
+        )
+    }
 
     internal var slashCommandsLoadedScopeKey: String = ""
     internal var slashCommandsInFlightScopeKey: String = ""

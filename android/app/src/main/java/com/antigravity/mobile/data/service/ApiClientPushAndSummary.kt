@@ -96,13 +96,22 @@ internal suspend fun ApiClient.registerPushTokenImpl(
     }
     val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
     val url = "$baseUrl/api/v1/device/push-token"
+    val systemNotifEnabled = PushPermissionSyncPolicy.isSystemNotificationsEnabled(context)
+    val effectiveNotifEnabled = PushPermissionSyncPolicy.effectiveNotificationsEnabled(
+        userPreference = prefs.enablePushNotifications,
+        systemNotificationsEnabled = systemNotifEnabled
+    )
+    val effectiveLiveEnabled = PushPermissionSyncPolicy.effectiveLiveActivitiesEnabled(
+        userPreference = prefs.enableLiveActivities,
+        systemNotificationsEnabled = systemNotifEnabled
+    )
     val payload = buildJsonObject {
         put("platform", platform)
         put("token", token)
         put("fcm_token", token)
         put("lang", currentPushLangCode())
-        put("notifications_enabled", prefs.enablePushNotifications)
-        put("live_activities_enabled", prefs.enableLiveActivities)
+        put("notifications_enabled", effectiveNotifEnabled)
+        put("live_activities_enabled", effectiveLiveEnabled)
         put("sound_complete", prefs.notificationCompleteSound)
         put("sound_action", prefs.notificationActionSound)
         put("sound_error", prefs.notificationErrorSound)
@@ -160,6 +169,15 @@ internal suspend fun ApiClient.registerPushTokenForContextImpl(
 ) : Result<Unit> = withContext(Dispatchers.IO) {
     val candidates = candidateUrlsFor(context)
     if (candidates.isEmpty()) return@withContext Result.failure(IllegalStateException("No gateway URL"))
+    val systemNotifEnabled = PushPermissionSyncPolicy.isSystemNotificationsEnabled(this@registerPushTokenForContextImpl.context)
+    val effectiveNotifEnabled = PushPermissionSyncPolicy.effectiveNotificationsEnabled(
+        userPreference = prefs.enablePushNotifications,
+        systemNotificationsEnabled = systemNotifEnabled
+    )
+    val effectiveLiveEnabled = PushPermissionSyncPolicy.effectiveLiveActivitiesEnabled(
+        userPreference = prefs.enableLiveActivities,
+        systemNotificationsEnabled = systemNotifEnabled
+    )
     val payload = buildJsonObject {
         put("platform", platform)
         put("token", fcmToken)
@@ -167,8 +185,8 @@ internal suspend fun ApiClient.registerPushTokenForContextImpl(
         put("lang", currentPushLangCode())
         put("show_gateway_label", showGatewayLabel)
         put("gateway_label", gatewayLabel)
-        put("notifications_enabled", prefs.enablePushNotifications)
-        put("live_activities_enabled", prefs.enableLiveActivities)
+        put("notifications_enabled", effectiveNotifEnabled)
+        put("live_activities_enabled", effectiveLiveEnabled)
         put("sound_complete", prefs.notificationCompleteSound)
         put("sound_action", prefs.notificationActionSound)
         put("sound_error", prefs.notificationErrorSound)
@@ -209,6 +227,15 @@ internal suspend fun ApiClient.registerPushTokenForContextImpl(
 internal suspend fun ApiClient.syncPushPreferencesToAllGatewaysImpl(
     prefs: PreferencesManager
 ) = withContext(Dispatchers.IO) {
+    val systemNotifEnabled = PushPermissionSyncPolicy.isSystemNotificationsEnabled(context)
+    val effectiveNotifEnabled = PushPermissionSyncPolicy.effectiveNotificationsEnabled(
+        userPreference = prefs.enablePushNotifications,
+        systemNotificationsEnabled = systemNotifEnabled
+    )
+    val effectiveLiveEnabled = PushPermissionSyncPolicy.effectiveLiveActivitiesEnabled(
+        userPreference = prefs.enableLiveActivities,
+        systemNotificationsEnabled = systemNotifEnabled
+    )
     val store = GatewayProfileStore.getOrCreate(context, prefs)
     val contexts = store.allRequestContexts()
     if (contexts.isNotEmpty()) {
@@ -220,8 +247,8 @@ internal suspend fun ApiClient.syncPushPreferencesToAllGatewaysImpl(
                 put("token_type", "preferences")
                 put("platform", "android")
                 put("lang", currentPushLangCode())
-                put("notifications_enabled", prefs.enablePushNotifications)
-                put("live_activities_enabled", prefs.enableLiveActivities)
+                put("notifications_enabled", effectiveNotifEnabled)
+                put("live_activities_enabled", effectiveLiveEnabled)
                 put("sound_complete", prefs.notificationCompleteSound)
                 put("sound_action", prefs.notificationActionSound)
                 put("sound_error", prefs.notificationErrorSound)
@@ -259,8 +286,8 @@ internal suspend fun ApiClient.syncPushPreferencesToAllGatewaysImpl(
         put("token_type", "preferences")
         put("platform", "android")
         put("lang", currentPushLangCode())
-        put("notifications_enabled", prefs.enablePushNotifications)
-        put("live_activities_enabled", prefs.enableLiveActivities)
+        put("notifications_enabled", effectiveNotifEnabled)
+        put("live_activities_enabled", effectiveLiveEnabled)
         put("sound_complete", prefs.notificationCompleteSound)
         put("sound_action", prefs.notificationActionSound)
         put("sound_error", prefs.notificationErrorSound)
@@ -468,6 +495,7 @@ internal suspend fun ApiClient.fetchMessagesImpl(
 
 internal suspend fun ApiClient.submitInteractionImpl(
     cascadeId: String,
+    sourceCascadeId: String? = null,
     trajectoryId: String,
     stepIndex: Int,
     type: String,
@@ -486,6 +514,7 @@ internal suspend fun ApiClient.submitInteractionImpl(
     if (candidates.isEmpty()) return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
     val bodyStr = InteractionSubmitRequest(
         cascadeId = cascadeId,
+        sourceCascadeId = sourceCascadeId?.trim()?.takeIf { it.isNotEmpty() },
         trajectoryId = trajectoryId,
         stepIndex = stepIndex,
         expectedStepIndex = expectedStepIndex,

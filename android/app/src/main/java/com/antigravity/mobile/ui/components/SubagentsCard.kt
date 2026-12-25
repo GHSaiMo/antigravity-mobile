@@ -10,6 +10,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -65,14 +67,15 @@ fun SubagentsCard(
     if (items.isEmpty()) return
 
     val runningCount = items.count { it.isRunning }
-    var isExpanded by remember { mutableStateOf(runningCount > 0) }
+    val waitingCount = items.count { it.isWaiting }
+    var isExpanded by remember { mutableStateOf(runningCount > 0 || waitingCount > 0) }
     var userToggled by remember { mutableStateOf(false) }
     var pendingStop by remember { mutableStateOf<SubagentItem?>(null) }
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
-    LaunchedEffect(runningCount > 0) {
+    LaunchedEffect(runningCount > 0 || waitingCount > 0) {
         if (!userToggled) {
-            isExpanded = runningCount > 0
+            isExpanded = runningCount > 0 || waitingCount > 0
         }
     }
 
@@ -209,7 +212,11 @@ fun SubagentsCard(
                 exit = shrinkVertically() + fadeOut()
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 200.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(top = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     items.forEachIndexed { index, item ->
@@ -301,7 +308,13 @@ private fun SubagentInfo(
                 modifier = Modifier
                     .size(7.dp)
                     .clip(CircleShape)
-                    .background(if (item.isRunning) colors.accentGreen else colors.textMuted.copy(alpha = 0.6f))
+                    .background(
+                        when {
+                            item.isWaiting -> colors.accentOrange
+                            item.isRunning -> colors.accentGreen
+                            else -> colors.textMuted.copy(alpha = 0.6f)
+                        }
+                    )
             )
             Text(
                 text = displayName,
@@ -312,6 +325,22 @@ private fun SubagentInfo(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false)
             )
+            if (item.isWaiting) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(colors.accentOrange.copy(alpha = 0.16f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "待确认".loc,
+                        color = colors.accentOrange,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
             localizeSubagentTypeBadge(item.typeName, displayName)?.let { type ->
                 Box(
                     modifier = Modifier

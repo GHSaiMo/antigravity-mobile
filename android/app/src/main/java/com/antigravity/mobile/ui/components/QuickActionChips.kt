@@ -97,6 +97,7 @@ fun QuickActionChips(
     onAddImageLongClick: (() -> Unit)? = null,
     suggestedResponses: List<String> = emptyList(),
     isPredictedSuggestion: Boolean = false,
+    suggestedReplyTapToSend: Boolean = false,
     onSelectSuggestion: (String) -> Unit = {},
     onSendSuggestion: (String) -> Unit = {},
     onDismissSuggestion: (String) -> Unit = {},
@@ -435,11 +436,12 @@ fun QuickActionChips(
             }
         }
 
-        // 1b. 建议回复气泡（短按填入输入框，长按 1.2 秒带进度条防呆直发；优先单行向右延伸挤出模型胶囊，占满可视宽度后再折行）
+        // 1b. 建议回复气泡（支持「轻点直接发送」开关：开启时轻点直接发送；关闭时轻点填框、长按 1.2 秒带进度条直发）
         suggestedResponses.forEach { suggestion ->
             SuggestedReplyChip(
                 text = suggestion,
                 isPredicted = isPredictedSuggestion,
+                tapToSend = suggestedReplyTapToSend,
                 maxBubbleWidth = maxSuggestionBubbleWidth,
                 onTapFill = {
                     onSelectSuggestion(suggestion)
@@ -956,11 +958,12 @@ fun QuickActionChips(
     }
 }
 
-/** 建议回复气泡按钮：优先沿首行向右延伸（可挤出模型胶囊），占满可视宽度后再折成多行完整展示，右上角带小叉；短按填入输入框，长按 1.2 秒带实时进度条防呆直发。 */
+/** 建议回复气泡按钮：优先沿首行向右延伸，占满可视宽度后再折成多行；关闭轻点直发时短按填框、长按 1.2 秒进度条直发，开启轻点直发时短按直接发送。 */
 @Composable
 private fun SuggestedReplyChip(
     text: String,
     isPredicted: Boolean,
+    tapToSend: Boolean,
     maxBubbleWidth: Dp,
     onTapFill: () -> Unit,
     onHoldSend: () -> Unit,
@@ -972,6 +975,7 @@ private fun SuggestedReplyChip(
     val shape = RoundedCornerShape(10.dp)
     val holdProgress = remember { Animatable(0f) }
     var isHoldEngaged by remember { mutableStateOf(false) }
+    val latestTapToSend by rememberUpdatedState(tapToSend)
     val latestOnTapFill by rememberUpdatedState(onTapFill)
     val latestOnHoldSend by rememberUpdatedState(onHoldSend)
     val scope = rememberCoroutineScope()
@@ -1013,7 +1017,7 @@ private fun SuggestedReplyChip(
                     color = colors.accentIndigo.copy(alpha = if (isHoldEngaged) 0.78f else 0.35f),
                     shape = shape
                 )
-                .pointerInput(text) {
+                .pointerInput(text, tapToSend) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val touchSlop = viewConfiguration.touchSlop
@@ -1021,22 +1025,24 @@ private fun SuggestedReplyChip(
                         var completed = false
                         var engaged = false
 
-                        val holdJob = scope.launch {
-                            delay(180L)
-                            engaged = true
-                            isHoldEngaged = true
-                            haptic.light()
-                            holdProgress.snapTo(0f)
-                            holdProgress.animateTo(
-                                targetValue = 1f,
-                                animationSpec = tween(durationMillis = 1020, easing = LinearEasing)
-                            )
-                            completed = true
-                            isHoldEngaged = false
-                            haptic.medium()
-                            latestOnHoldSend()
-                            holdProgress.snapTo(0f)
-                        }
+                        val holdJob = if (!latestTapToSend) {
+                            scope.launch {
+                                delay(180L)
+                                engaged = true
+                                isHoldEngaged = true
+                                haptic.light()
+                                holdProgress.snapTo(0f)
+                                holdProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(durationMillis = 1020, easing = LinearEasing)
+                                )
+                                completed = true
+                                isHoldEngaged = false
+                                haptic.medium()
+                                latestOnHoldSend()
+                                holdProgress.snapTo(0f)
+                            }
+                        } else null
 
                         while (true) {
                             val event = awaitPointerEvent()
@@ -1054,15 +1060,21 @@ private fun SuggestedReplyChip(
                             }
                         }
 
-                        holdJob.cancel()
+                        holdJob?.cancel()
                         if (!completed) {
                             isHoldEngaged = false
-                            scope.launch {
-                                holdProgress.animateTo(0f, animationSpec = tween(durationMillis = 160))
+                            if (!latestTapToSend) {
+                                scope.launch {
+                                    holdProgress.animateTo(0f, animationSpec = tween(durationMillis = 160))
+                                }
                             }
                             if (!cancelled && !engaged) {
                                 haptic.light()
-                                latestOnTapFill()
+                                if (latestTapToSend) {
+                                    latestOnHoldSend()
+                                } else {
+                                    latestOnTapFill()
+                                }
                             }
                         }
                     }

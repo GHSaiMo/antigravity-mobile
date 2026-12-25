@@ -99,6 +99,97 @@ fun rememberHaptic(): HapticManager {
     }
 }
 
+enum class ForegroundHapticKind {
+    COMPLETED,
+    ACTION_REQUIRED,
+    ERROR
+}
+
+/**
+ * Deduplicated foreground completion/attention haptic feedback (mirrors iOS `63c186fa`).
+ * Fires a subtle tactile cue via [Vibrator] even when the device is in silent/vibrate mode,
+ * suppressing duplicate triggers across WebSocket, HTTP polling, and foreground push within 12s.
+ */
+object ForegroundCompletionHaptic {
+    private const val DEDUP_WINDOW_MS = 12_000L
+
+    private data class Record(
+        val timestampMs: Long,
+        val stepCount: Int,
+        val kind: ForegroundHapticKind
+    )
+
+    private val lock = Any()
+    private val lastByCascade = LinkedHashMap<String, Record>()
+
+    internal fun shouldFire(
+        cascadeId: String,
+        stepCount: Int,
+        kind: ForegroundHapticKind,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        val cleanId = cascadeId.trim()
+        if (cleanId.isEmpty()) return false
+        synchronized(lock) {
+            val prev = lastByCascade[cleanId]
+            if (prev != null &&
+                nowMs - prev.timestampMs in 0L until DEDUP_WINDOW_MS &&
+                prev.stepCount == stepCount &&
+                prev.kind == kind
+            ) {
+                return false
+            }
+            lastByCascade[cleanId] = Record(nowMs, stepCount, kind)
+            if (lastByCascade.size > 64) {
+                val oldestKey = lastByCascade.keys.firstOrNull()
+                if (oldestKey != null) lastByCascade.remove(oldestKey)
+            }
+            return true
+        }
+    }
+
+    internal fun resetForTesting() {
+        synchronized(lock) { lastByCascade.clear() }
+    }
+
+    fun triggerIfNeeded(
+        context: Context?,
+        cascadeId: String,
+        stepCount: Int,
+        kind: ForegroundHapticKind
+    ) {
+        val appCtx = context?.applicationContext ?: return
+        if (!shouldFire(cascadeId, stepCount, kind)) return
+        try {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (appCtx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                appCtx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            } ?: return
+            if (!vibrator.hasVibrator()) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val effectId = when (kind) {
+                    ForegroundHapticKind.COMPLETED -> VibrationEffect.EFFECT_CLICK
+                    ForegroundHapticKind.ACTION_REQUIRED -> VibrationEffect.EFFECT_DOUBLE_CLICK
+                    ForegroundHapticKind.ERROR -> VibrationEffect.EFFECT_HEAVY_CLICK
+                }
+                vibrator.vibrate(VibrationEffect.createPredefined(effectId))
+            } else {
+                val durationMs = when (kind) {
+                    ForegroundHapticKind.COMPLETED -> 28L
+                    ForegroundHapticKind.ACTION_REQUIRED -> 48L
+                    ForegroundHapticKind.ERROR -> 65L
+                }
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
+            }
+        } catch (_: Exception) {
+        }
+    }
+}
+
+
 object HapticUtils {
     fun lightTap(context: Context) {
         try {

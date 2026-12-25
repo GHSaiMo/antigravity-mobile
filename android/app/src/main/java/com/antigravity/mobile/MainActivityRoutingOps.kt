@@ -180,9 +180,21 @@ internal fun MainActivity.handleShareIntent(intent: Intent?) {
     // Only external content:// URIs are accepted; reject file:// and this app's own FileProvider/providers
     // so external apps cannot abuse our UID to stage Multigravity's private cache/files.
     val safe = uris.filter { ShareInbox.isSafeExternalShareUri(this, it) }
-    val sharedText = if (intent.action == Intent.ACTION_SEND) {
+    val rawSharedText = if (intent.action == Intent.ACTION_SEND) {
         intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
     } else null
+    // WeChat and file managers often attach the bare `.zip` filename as EXTRA_TEXT alongside EXTRA_STREAM;
+    // suppress duplicate archive-title text when file URIs are already being staged.
+    val sharedText = if (
+        safe.isNotEmpty() &&
+        rawSharedText != null &&
+        !rawSharedText.contains('\n') &&
+        rawSharedText.lowercase().endsWith(".zip")
+    ) {
+        null
+    } else {
+        rawSharedText
+    }
     // Handled: do not re-process this intent on configuration change.
     setIntent(Intent(this, MainActivity::class.java))
     if (safe.isEmpty() && sharedText == null) {
@@ -567,9 +579,23 @@ internal fun MainActivity.handleDeepLink(intent: Intent) {
             }
             return
         }
+        val controlRoute = com.antigravity.mobile.data.service.ControlDeepLinkPolicy.parseControlRoute(scheme, host, gwParam)
+        if (controlRoute != null) {
+            handleControlDeepLinkRoute(controlRoute)
+            return
+        }
         val quickAction = HomeScreenQuickAction.fromUrlHost(host)
         if (quickAction != null) {
             switchGatewayIfNeeded(gwParam)
+            if (quickAction == HomeScreenQuickAction.NEW_CHAT) {
+                val target = com.antigravity.mobile.data.service.ControlNewChatTarget.parse(
+                    uri.getQueryParameter("target")
+                )
+                if (target != null) {
+                    handleTargetedNewChatDeepLink(target)
+                    return
+                }
+            }
             handleQuickAction(quickAction)
             return
         }
@@ -894,4 +920,167 @@ internal fun MainActivity.navigateToCascade(cascadeId: String) {
         Log.w("MainActivity", "Failed to navigate to cascade $cascadeId: ${e.message}")
     }
 }
+
+internal fun MainActivity.handleControlDeepLinkRoute(
+    route: com.antigravity.mobile.data.service.ParsedControlRoute
+) {
+    if (!prefs.isPaired()) {
+        dismissAllModals()
+        showQuickActionUnpairedAlertFlow.value = true
+        return
+    }
+    switchGatewayIfNeeded(route.gatewayId)
+    val candidates = conversationListViewModel.allConversations().map {
+        com.antigravity.mobile.data.service.ControlSessionCandidate.fromConversation(it)
+    }
+    when (route) {
+        is com.antigravity.mobile.data.service.ParsedControlRoute.PendingApproval -> {
+            val targetId = com.antigravity.mobile.data.service.ControlDeepLinkPolicy.selectNextPendingApprovalId(candidates)
+            if (targetId != null) {
+                navigateToCascade(targetId)
+            } else {
+                conversationListViewModel.loadConversations(force = true)
+                Toast.makeText(this, "当前暂无待审批操作".loc, Toast.LENGTH_SHORT).show()
+            }
+        }
+        is com.antigravity.mobile.data.service.ParsedControlRoute.ActiveSession -> {
+            val targetId = com.antigravity.mobile.data.service.ControlDeepLinkPolicy.selectActiveSessionId(candidates)
+            if (targetId != null) {
+                navigateToCascade(targetId)
+            } else {
+                conversationListViewModel.loadConversations(force = true)
+                Toast.makeText(this, "当前暂无活跃会话".loc, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+}
+
+internal fun MainActivity.handleTargetedNewChatDeepLink(
+    target: com.antigravity.mobile.data.service.ControlNewChatTarget
+) {
+    if (!prefs.isPaired()) {
+        dismissAllModals()
+        showQuickActionUnpairedAlertFlow.value = true
+        return
+    }
+    when (target) {
+        com.antigravity.mobile.data.service.ControlNewChatTarget.PURE_CHAT ->
+            openQuickActionPureChat(launchAction = null)
+        com.antigravity.mobile.data.service.ControlNewChatTarget.PICKER ->
+            navigateToNewWorkspace()
+        com.antigravity.mobile.data.service.ControlNewChatTarget.DEFAULT_WORKSPACE -> {
+            val projects = conversationListViewModel.projects.value.ifEmpty {
+                prefs.cachedProjectsJson?.let { raw ->
+                    runCatching {
+                        com.antigravity.mobile.data.service.JsonConfig.instance.decodeFromString<List<com.antigravity.mobile.data.model.ProjectItem>>(raw)
+                    }.getOrNull()
+                }.orEmpty()
+            }
+            val resolved = prefs.resolveQuickNewChatProject(projects)
+            if (resolved == null) {
+                navigateToNewWorkspace()
+            } else if (resolved.isPureChat) {
+                openQuickActionPureChat(launchAction = null)
+            } else {
+                prefs.recordLastUsedQuickNewWorkspace(resolved)
+                val navController = activeNavController ?: return
+                dismissAllModals()
+                if (navController.currentDestination?.route?.startsWith("chat/") == true) {
+                    if (isChatViewModelInitialized) {
+                        chatViewModel.detachActiveStreamForRouteExit()
+                    }
+                    navController.popBackStack("conversations", false)
+                }
+                val draft = conversationListViewModel.createLocalDraftSession(resolved)
+                val draftTitle = resolved.displayName
+                if (isSplitLayoutActive) {
+                    openSplitRootConversation(
+                        cascadeId = draft.id,
+                        title = draftTitle,
+                        isNew = true,
+                        isUnread = false,
+                        status = ConversationStatus.IDLE,
+                        lastModifiedTime = null
+                    )
+                } else {
+                    conversationListViewModel.clearReturnedConversation()
+                    conversationListViewModel.notifySessionFocus(draft.id)
+                    chatViewModel.prepareSession(
+                        cascadeId = draft.id,
+                        initialTitle = draftTitle,
+                        isNewConversation = true,
+                        workspaceName = resolved.name,
+                        isUnread = false,
+                        conversationStatus = ConversationStatus.IDLE,
+                        draftProject = resolved,
+                        lastModifiedTime = null
+                    )
+                    runCatching {
+                        navController.navigate(
+                            buildChatRoute(
+                                cascadeId = draft.id,
+                                title = draftTitle,
+                                isNew = true,
+                                isUnread = false,
+                                statusName = ConversationStatus.IDLE.name
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun MainActivity.resolveCurrentChatWorkspaceProject(): com.antigravity.mobile.data.model.ProjectItem {
+    chatViewModel.activeWorkspaceProject?.let { return it }
+    val state = chatViewModel.uiState.value
+    val conv = state.cascadeId.takeIf { it.isNotBlank() }?.let { conversationListViewModel.getConversation(it) }
+    if (conv?.isCloud == true) {
+        return com.antigravity.mobile.data.model.ProjectItem.cloudChat()
+    }
+    if (conv?.isPureChat == true) {
+        return com.antigravity.mobile.data.model.ProjectItem.PURE_CHAT
+    }
+    val projects = conversationListViewModel.projects.value.ifEmpty {
+        prefs.cachedProjectsJson?.let { raw ->
+            runCatching {
+                com.antigravity.mobile.data.service.JsonConfig.instance.decodeFromString<List<com.antigravity.mobile.data.model.ProjectItem>>(raw)
+            }.getOrNull()
+        }.orEmpty()
+    }.filter { !it.archived }
+
+    val itemPid = conv?.projectId?.trim().orEmpty().takeIf { it.isNotEmpty() && it != "outside-of-project" }
+    val itemUri = conv?.workspaceUri?.trim().orEmpty()
+    if (itemPid != null) {
+        projects.firstOrNull { !it.isPureChat && it.rawId == itemPid }?.let { return it }
+    }
+    if (itemUri.isNotEmpty()) {
+        projects.firstOrNull { !it.isPureChat && it.uri == itemUri }?.let { return it }
+    }
+    if (itemPid != null || itemUri.isNotEmpty()) {
+        val wsName = conv?.workspaceName?.takeIf { it.isNotBlank() } ?: state.workspaceName
+        val decodedPath = if (itemUri.startsWith("file://", ignoreCase = true)) {
+            runCatching { android.net.Uri.parse(itemUri).path.orEmpty() }.getOrDefault("")
+        } else {
+            ""
+        }
+        return com.antigravity.mobile.data.model.ProjectItem(
+            rawId = itemPid,
+            name = wsName.ifBlank { "Workspace" },
+            uri = itemUri,
+            path = decodedPath,
+            isWorkspace = itemUri.isNotEmpty(),
+            isVirtual = itemUri.isEmpty() && itemPid != null
+        )
+    }
+
+    val currentWs = state.workspaceName.trim()
+    if (currentWs.isNotEmpty() && !currentWs.equals("Chat", ignoreCase = true)) {
+        val nameMatches = projects.filter { !it.isPureChat && (it.name == currentWs || it.displayName == currentWs) }
+        if (nameMatches.size == 1) return nameMatches.first()
+    }
+    return com.antigravity.mobile.data.model.ProjectItem.PURE_CHAT
+}
+
 

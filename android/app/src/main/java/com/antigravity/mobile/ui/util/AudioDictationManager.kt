@@ -117,6 +117,42 @@ class AudioDictationManager(
     private val _isFinalizing = MutableStateFlow(false)
     val isFinalizing: StateFlow<Boolean> = _isFinalizing.asStateFlow()
 
+    /** Rolling 16-bar normalized RMS waveform levels (0f..1f) sampled at ~18 Hz during active dictation. */
+    private val _soundLevels = MutableStateFlow(List(16) { 0f })
+    val soundLevels: StateFlow<List<Float>> = _soundLevels.asStateFlow()
+
+    private var lastMeterUpdateMs: Long = 0L
+
+    private fun resetSoundLevels() {
+        lastMeterUpdateMs = 0L
+        _soundLevels.value = List(16) { 0f }
+    }
+
+    private fun pushPcmMeterSample(buf: ByteArray, length: Int) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastMeterUpdateMs < 55L) return
+        lastMeterUpdateMs = now
+        val samples = length / 2
+        if (samples <= 0) return
+        var sumSq = 0.0
+        var i = 0
+        while (i + 1 < length) {
+            val lo = buf[i].toInt() and 0xFF
+            val hi = buf[i + 1].toInt()
+            val sample = ((hi shl 8) or lo).toDouble() / 32768.0
+            sumSq += sample * sample
+            i += 2
+        }
+        val rms = kotlin.math.sqrt(sumSq / samples.toDouble()).toFloat()
+        // Perceptual boost so conversational speech fills ~0.25..0.95 cleanly without flat-lining.
+        val boosted = (kotlin.math.sqrt((rms * 4.5f).coerceIn(0f, 1f).toDouble()).toFloat()).coerceIn(0.08f, 1f)
+        val prev = _soundLevels.value
+        val next = ArrayList<Float>(prev.size)
+        for (idx in 1 until prev.size) next.add(prev[idx])
+        next.add(boosted)
+        _soundLevels.value = next
+    }
+
     private val _triggerSource = MutableStateFlow(DictationTriggerSource.NONE)
     val triggerSource: StateFlow<DictationTriggerSource> = _triggerSource.asStateFlow()
 
@@ -363,6 +399,7 @@ class AudioDictationManager(
                         break
                     }
                     if (read > 0) {
+                        pushPcmMeterSample(buf, read)
                         val ws = synchronized(stateLock) { webSocket }
                         ws?.send(buf.toByteString(0, read))
                     } else if (read < 0) {
@@ -390,6 +427,7 @@ class AudioDictationManager(
         _isDictating.value = false
         _isHoldToTalkActive.value = false
         _isCancellingHold.value = false
+        resetSoundLevels()
         val rec: AudioRecord?
         val releasedFlag: AtomicBoolean
         val job: Job?

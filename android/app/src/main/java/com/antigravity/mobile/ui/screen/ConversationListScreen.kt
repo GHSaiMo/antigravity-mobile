@@ -78,6 +78,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -140,7 +142,8 @@ fun ConversationListScreen(
     isInSplitLayout: Boolean = false,
     selectedConversationId: String? = null,
     externalListState: LazyListState? = null,
-    onOpenSettingsExternal: ((openHostUpdates: Boolean, targetProfileId: String?) -> Unit)? = null
+    onOpenSettingsExternal: ((openHostUpdates: Boolean, targetProfileId: String?) -> Unit)? = null,
+    focusSearchSignal: Int = 0
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -173,10 +176,18 @@ fun ConversationListScreen(
     )
     val conversationSortOrder by viewModel.prefs.conversationSortOrderFlow.collectAsStateWithLifecycle()
     val groupConversationsByWorkspace by viewModel.prefs.groupConversationsByWorkspaceFlow.collectAsStateWithLifecycle()
+    val conversationGroupBy by viewModel.prefs.conversationGroupByFlow.collectAsStateWithLifecycle()
+    val sortProjectFoldersByRecentActivity by viewModel.prefs.sortProjectFoldersByRecentActivityFlow.collectAsStateWithLifecycle()
     val showHomeStatusFilterBar by viewModel.prefs.showHomeStatusFilterBarFlow.collectAsStateWithLifecycle()
     val showConversationBranchBadge by viewModel.prefs.showConversationBranchBadgeFlow.collectAsStateWithLifecycle()
     val cardIconWorkspaceFilterEnabled by viewModel.prefs.cardIconWorkspaceFilterEnabledFlow.collectAsStateWithLifecycle()
     val showActiveHostAsHomeTitle by viewModel.prefs.showActiveHostAsHomeTitleFlow.collectAsStateWithLifecycle()
+    val showFloatingQuickNewChatButton by viewModel.prefs.showFloatingQuickNewChatButtonFlow.collectAsStateWithLifecycle()
+    val floatingQuickNewChatVerticalRatio by viewModel.prefs.floatingQuickNewChatVerticalRatioFlow.collectAsStateWithLifecycle()
+    val floatingQuickNewChatOnLeadingEdge by viewModel.prefs.floatingQuickNewChatOnLeadingEdgeFlow.collectAsStateWithLifecycle()
+    val quickNewChatTargetVersion by viewModel.prefs.quickNewChatTargetVersionFlow.collectAsStateWithLifecycle()
+    val cachedAndLoadedProjects by viewModel.projects.collectAsStateWithLifecycle()
+    val quickNewChatPickerState = remember { QuickNewChatSlidePickerState() }
     val isDemoMode by viewModel.prefs.isDemoModeFlow.collectAsStateWithLifecycle()
     val selectedStatusFilter by viewModel.selectedStatusFilter.collectAsStateWithLifecycle()
     val statusFilterCounts by viewModel.statusFilterCounts.collectAsStateWithLifecycle()
@@ -1002,6 +1013,7 @@ fun ConversationListScreen(
                                     val directProject = activeFilter?.let { viewModel.resolveProjectForFilter(it) }
                                     if (directProject != null) {
                                         haptic.light()
+                                        viewModel.prefs.recordLastUsedQuickNewWorkspace(directProject)
                                         val draftSession = viewModel.createLocalDraftSession(directProject)
                                         val title = if (directProject.isPureChat) "新对话".loc else directProject.displayName
                                         onSelectConversation(draftSession.id, title, true, false, com.antigravity.mobile.data.model.ConversationStatus.IDLE, null)
@@ -1175,6 +1187,26 @@ fun ConversationListScreen(
                                     viewModel.clearWorkspaceFilter()
                                 }
                                 viewModel.prefs.groupConversationsByWorkspace = nextGrouped
+                            },
+                            conversationGroupBy = conversationGroupBy,
+                            sortProjectFoldersByRecentActivity = sortProjectFoldersByRecentActivity,
+                            onSelectGroupBy = { mode ->
+                                dismissHomeDiscoveryTooltips()
+                                swipedConversationId = null
+                                haptic.light()
+                                if (mode != com.antigravity.mobile.data.service.ConversationGroupBy.NONE &&
+                                    selectedWorkspaceFilter != null &&
+                                    selectedWorkspaceFilter != WorkspaceFilter.Archived
+                                ) {
+                                    viewModel.clearWorkspaceFilter()
+                                }
+                                viewModel.prefs.conversationGroupBy = mode
+                            },
+                            onToggleSortProjectsByRecentActivity = {
+                                dismissHomeDiscoveryTooltips()
+                                swipedConversationId = null
+                                haptic.light()
+                                viewModel.prefs.sortProjectFoldersByRecentActivity = !sortProjectFoldersByRecentActivity
                             },
                             showHomeStatusFilterBar = showHomeStatusFilterBar,
                             showConversationBranchBadge = showConversationBranchBadge,
@@ -1362,6 +1394,12 @@ fun ConversationListScreen(
             // In tablet split mode, only lift with the software keyboard when the sidebar search
             // field itself holds focus so typing in the right-pane chat keeps this bar anchored.
             var isSearchFieldFocused by remember { mutableStateOf(false) }
+            val searchFocusRequester = remember { FocusRequester() }
+            LaunchedEffect(focusSearchSignal) {
+                if (focusSearchSignal > 0) {
+                    runCatching { searchFocusRequester.requestFocus() }
+                }
+            }
             val searchBarInsets = if (isInSplitLayout && !isSearchFieldFocused) {
                 WindowInsets.navigationBars
             } else {
@@ -1378,9 +1416,11 @@ fun ConversationListScreen(
             ) {
                 HomeQuickViewMenuButton(
                     groupConversationsByWorkspace = groupConversationsByWorkspace,
+                    conversationGroupBy = conversationGroupBy,
                     showHomeStatusFilterBar = showHomeStatusFilterBar,
                     showConversationBranchBadge = showConversationBranchBadge,
                     cardIconWorkspaceFilterEnabled = cardIconWorkspaceFilterEnabled,
+                    showFloatingQuickNewChatButton = showFloatingQuickNewChatButton,
                     archivedCount = archivedCount,
                     onToggleGrouping = {
                         dismissHomeDiscoveryTooltips()
@@ -1409,6 +1449,19 @@ fun ConversationListScreen(
                         swipedConversationId = null
                         haptic.light()
                         viewModel.prefs.cardIconWorkspaceFilterEnabled = !cardIconWorkspaceFilterEnabled
+                    },
+                    onToggleFloatingQuickNewChat = {
+                        dismissHomeDiscoveryTooltips()
+                        swipedConversationId = null
+                        haptic.light()
+                        val next = !showFloatingQuickNewChatButton
+                        viewModel.prefs.showFloatingQuickNewChatButton = next
+                        if (next && cachedAndLoadedProjects.isEmpty()) {
+                            viewModel.loadProjects()
+                        }
+                        if (!next && quickNewChatPickerState.isPresented) {
+                            quickNewChatPickerState.dismiss()
+                        }
                     },
                     onOpenArchived = {
                         dismissHomeDiscoveryTooltips()
@@ -1467,6 +1520,7 @@ fun ConversationListScreen(
                             },
                             modifier = Modifier
                                 .weight(1f)
+                                .focusRequester(searchFocusRequester)
                                 .onFocusChanged { state ->
                                     isSearchFieldFocused = state.isFocused
                                 }
@@ -1595,6 +1649,98 @@ fun ConversationListScreen(
                     )
                 }
             }
+        }
+
+        // 5.5 Floating Quick New Chat (+) button & slide-up workspace picker (iOS #193 parity)
+        LaunchedEffect(showFloatingQuickNewChatButton, hasBlockingHomeOverlay, showWorkspaceDrawer) {
+            if ((!showFloatingQuickNewChatButton || hasBlockingHomeOverlay || showWorkspaceDrawer) && quickNewChatPickerState.isPresented) {
+                quickNewChatPickerState.dismiss()
+            }
+        }
+        if (showFloatingQuickNewChatButton && !hasBlockingHomeOverlay && !showWorkspaceDrawer) {
+            val resolvedProjects = remember(cachedAndLoadedProjects, quickNewChatTargetVersion) {
+                if (cachedAndLoadedProjects.isNotEmpty()) {
+                    cachedAndLoadedProjects
+                } else {
+                    viewModel.prefs.cachedProjectsJson?.let { raw ->
+                        runCatching {
+                            com.antigravity.mobile.data.service.JsonConfig.instance.decodeFromString<List<ProjectItem>>(raw)
+                        }.getOrNull()
+                    }.orEmpty()
+                }
+            }
+            val openQuickTarget: (ProjectItem) -> Unit = { target ->
+                viewModel.prefs.recordLastUsedQuickNewWorkspace(target)
+                val draftSession = viewModel.createLocalDraftSession(target)
+                val title = if (target.isPureChat) {
+                    if (target.isCloud) "云端对话".loc else "新对话".loc
+                } else {
+                    target.displayName
+                }
+                onSelectConversation(
+                    draftSession.id,
+                    title,
+                    true,
+                    false,
+                    com.antigravity.mobile.data.model.ConversationStatus.IDLE,
+                    null
+                )
+            }
+            val handlePickerOption: (QuickNewChatPickerOption) -> Unit = { option ->
+                when (val act = option.action) {
+                    is QuickNewChatPickerAction.Project -> openQuickTarget(act.project)
+                    QuickNewChatPickerAction.PureChat -> openQuickTarget(ProjectItem.PURE_CHAT)
+                    QuickNewChatPickerAction.OpenAllPicker -> {
+                        viewModel.loadProjects()
+                        showNewConvSheet = true
+                    }
+                }
+            }
+            val targetNameSummary = remember(resolvedProjects, quickNewChatTargetVersion) {
+                viewModel.prefs.quickNewChatTargetSummary(resolvedProjects)
+            }
+            FloatingQuickNewChatButton(
+                pickerState = quickNewChatPickerState,
+                verticalRatio = floatingQuickNewChatVerticalRatio,
+                onLeadingEdge = floatingQuickNewChatOnLeadingEdge,
+                accessibilityTargetName = targetNameSummary,
+                bottomAvoidanceDp = 96f,
+                topAvoidanceDp = topBarHeight.value + 16f,
+                onPositionCommitted = { nextRatio, snapLeading ->
+                    viewModel.prefs.floatingQuickNewChatVerticalRatio = nextRatio
+                    viewModel.prefs.floatingQuickNewChatOnLeadingEdge = snapLeading
+                },
+                buildOptions = {
+                    val sectionKeys = (if (allWorkspaceSections.isNotEmpty()) allWorkspaceSections else workspaceSections)
+                        .filter { !it.isPureChat }
+                        .map { Triple(it.projectId, it.workspaceUri, it.workspaceName) }
+                    buildQuickNewChatPickerOptions(
+                        projects = resolvedProjects,
+                        sectionWorkspaceKeys = sectionKeys,
+                        prefs = viewModel.prefs,
+                        colors = colors
+                    )
+                },
+                onTap = {
+                    dismissHomeDiscoveryTooltips()
+                    swipedConversationId = null
+                    val target = viewModel.prefs.resolveQuickNewChatProject(resolvedProjects)
+                    if (target != null) {
+                        openQuickTarget(target)
+                    } else {
+                        viewModel.loadProjects()
+                        showNewConvSheet = true
+                    }
+                },
+                onSelectOption = handlePickerOption,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(510f)
+            )
+            QuickNewChatSlidePickerOverlay(
+                state = quickNewChatPickerState,
+                onSelect = handlePickerOption
+            )
         }
 
         // 6. Left-edge swipe gesture strip to open Workspace Quick Drawer (only when Workbench grouping is active & no blocking overlay is shown)

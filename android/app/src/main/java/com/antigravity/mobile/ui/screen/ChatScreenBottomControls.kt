@@ -557,6 +557,10 @@ internal fun ColumnScope.ChatScreenBottomControls(
                             } else {
                                 emptyList()
                             }
+                            val suggestedReplyTapToSend by (
+                                viewModel.prefs?.suggestedReplyTapToSendFlow
+                                    ?: remember { kotlinx.coroutines.flow.MutableStateFlow(false) }
+                            ).collectAsState()
                             QuickActionChips(
                                 activeModel = uiState.activeModel,
                                 onToggleModel = {
@@ -582,6 +586,7 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                 },
                                 suggestedResponses = visibleSuggestions,
                                 isPredictedSuggestion = uiState.isPredictedSuggestion,
+                                suggestedReplyTapToSend = suggestedReplyTapToSend,
                                 onSelectSuggestion = { chosen ->
                                     viewModel.dismissPredictedSuggestion(chosen)
                                     viewModel.onInputTextChanged(chosen)
@@ -890,6 +895,7 @@ internal fun ColumnScope.ChatScreenBottomControls(
                             val wechatVoiceBarActiveBar by voicePrefs.wechatVoiceBarActiveFlow.collectAsState()
                             val liveCommittedText by dictationManager.liveCommittedText.collectAsState()
                             val liveInterimText by dictationManager.liveInterimText.collectAsState()
+                            val dictationSoundLevels by dictationManager.soundLevels.collectAsState()
                             val isWeChatHoldOverlay = enableVoiceMode &&
                                 enableWeChatHoldToTalkBar &&
                                 wechatVoiceBarActiveBar &&
@@ -1011,11 +1017,9 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                                     )
                                                 }
                                                 else -> {
-                                                    Icon(
-                                                        imageVector = Icons.Default.GraphicEq,
-                                                        contentDescription = null,
-                                                        tint = colors.accentIndigo,
-                                                        modifier = Modifier.size(15.dp)
+                                                    DictationWaveformBars(
+                                                        levels = dictationSoundLevels,
+                                                        color = colors.accentIndigo
                                                     )
                                                     Text(
                                                         text = holdPromptText,
@@ -1067,19 +1071,15 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                                 )
                                             }
                                             isDictationHoldActive -> {
-                                                Icon(
-                                                    imageVector = Icons.Default.GraphicEq,
-                                                    contentDescription = null,
-                                                    tint = colors.accentIndigo,
-                                                    modifier = Modifier.size(15.dp)
+                                                DictationWaveformBars(
+                                                    levels = dictationSoundLevels,
+                                                    color = colors.accentIndigo
                                                 )
                                             }
                                             else -> {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(8.dp)
-                                                        .clip(CircleShape)
-                                                        .background(colors.accentRed)
+                                                DictationWaveformBars(
+                                                    levels = dictationSoundLevels,
+                                                    color = colors.accentRed
                                                 )
                                             }
                                         }
@@ -2163,6 +2163,48 @@ internal fun SendHoldCircleButton(
                 contentDescription = null,
                 tint = if (isEnabled) Color.White else colors.textSecondary.copy(alpha = 0.5f),
                 modifier = Modifier.size(if (isCharging) (iconSize - 1.dp) else iconSize)
+            )
+        }
+    }
+}
+
+@Composable
+internal fun DictationWaveformBars(
+    levels: List<Float>,
+    color: Color,
+    modifier: Modifier = Modifier,
+    barCount: Int = 12,
+    maxBarHeight: Dp = 14.dp,
+    minBarHeight: Dp = 3.dp
+) {
+    val sampled = remember(levels, barCount) {
+        if (levels.isEmpty()) {
+            List(barCount) { 0f }
+        } else if (levels.size >= barCount) {
+            levels.takeLast(barCount)
+        } else {
+            List(barCount - levels.size) { 0f } + levels
+        }
+    }
+    Row(
+        modifier = modifier.height(maxBarHeight),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+    ) {
+        sampled.forEachIndexed { idx, rawLevel ->
+            val clamped = rawLevel.coerceIn(0f, 1f)
+            val animatedLevel by animateFloatAsState(
+                targetValue = clamped,
+                animationSpec = tween(durationMillis = 80, easing = FastOutSlowInEasing),
+                label = "dictationBar_$idx"
+            )
+            val barHeight = minBarHeight + (maxBarHeight - minBarHeight) * animatedLevel
+            Box(
+                modifier = Modifier
+                    .width(2.dp)
+                    .height(barHeight)
+                    .clip(RoundedCornerShape(1.dp))
+                    .background(color.copy(alpha = 0.45f + 0.55f * animatedLevel))
             )
         }
     }

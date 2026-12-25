@@ -8,6 +8,7 @@ internal enum class SettingsSubpage {
     PAIRED_HOSTS,
     NETWORK_DIAGNOSTICS,
     HOME_LIST,
+    QUICK_NEW_CHAT_TARGET,
     CHAT_INTERFACE,
     INPUT_INTERACTION,
     FILES_AND_STORAGE,
@@ -33,6 +34,7 @@ internal enum class SettingsSubpage {
             PAIRED_HOSTS -> "已配对主机".loc
             NETWORK_DIAGNOSTICS -> "网络连接与诊断".loc
             HOME_LIST -> "首页界面".loc
+            QUICK_NEW_CHAT_TARGET -> "默认新建目标".loc
             CHAT_INTERFACE -> "对话界面".loc
             INPUT_INTERACTION -> "输入与交互".loc
             FILES_AND_STORAGE -> "文件与存储".loc

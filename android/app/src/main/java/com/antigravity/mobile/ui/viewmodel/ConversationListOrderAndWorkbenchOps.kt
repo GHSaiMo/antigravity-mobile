@@ -370,6 +370,9 @@ internal fun ConversationListViewModel.moveFolderImpl(folderId: String, down: Bo
     val moved = reordered.removeAt(from)
     reordered.add(neighbor, moved)
     if (reordered == peers) return
+    if (prefs.sortProjectFoldersByRecentActivity) {
+        prefs.sortProjectFoldersByRecentActivity = false
+    }
     gatewayCustomFolderOrder = WorkbenchGroupingEngine.merging(reordered, gatewayCustomFolderOrder)
     gatewayFolderOrderAnchored = true
     applyFilter()
@@ -401,6 +404,9 @@ internal fun ConversationListViewModel.moveFolderRelativeImpl(
     if (from < 0 || anchor < 0) return false
     val reordered = moveListItem(peers, from, anchor + if (after) 1 else 0)
     if (reordered == peers) return false
+    if (prefs.sortProjectFoldersByRecentActivity) {
+        prefs.sortProjectFoldersByRecentActivity = false
+    }
     gatewayCustomFolderOrder = WorkbenchGroupingEngine.merging(reordered, gatewayCustomFolderOrder)
     gatewayFolderOrderAnchored = true
     applyFilter()
@@ -834,7 +840,9 @@ internal fun ConversationListViewModel.updateWorkbenchDerivedState(
     val counts = WorkbenchGroupingEngine.computeStatusFilterCounts(scoped, hasLocalDraft)
     _statusFilterCounts.value = counts
 
-    val grouped = activeFilter == null && prefs.groupConversationsByWorkspace && query.isEmpty()
+    val groupBy = prefs.conversationGroupBy
+    val sortProjectsByRecent = prefs.sortProjectFoldersByRecentActivity
+    val grouped = activeFilter == null && groupBy != com.antigravity.mobile.data.service.ConversationGroupBy.NONE && query.isEmpty()
     _isGroupedByWorkspace.value = grouped
     if (grouped) {
         _lastReturnedConversationId.value = null
@@ -855,6 +863,8 @@ internal fun ConversationListViewModel.updateWorkbenchDerivedState(
             collapsedFolderIds = collapsedSet,
             expandedOverflowFolderKeys = expandedOverflowSet,
             manualConversationRanks = gatewayCustomConvOrder,
+            groupBy = groupBy,
+            sortProjectFoldersByRecentActivity = sortProjectsByRecent,
             isArchivedScope = isArchivedScope,
             isSearchOrStatusFiltered = statusFilterActive,
             forceExpandedAll = statusFilterActive,
@@ -870,6 +880,8 @@ internal fun ConversationListViewModel.updateWorkbenchDerivedState(
                 collapsedFolderIds = collapsedSet,
                 expandedOverflowFolderKeys = expandedOverflowSet,
                 manualConversationRanks = gatewayCustomConvOrder,
+                groupBy = groupBy,
+                sortProjectFoldersByRecentActivity = sortProjectsByRecent,
                 isArchivedScope = isArchivedScope,
                 isSearchOrStatusFiltered = false,
                 forceExpandedAll = false,
@@ -880,7 +892,7 @@ internal fun ConversationListViewModel.updateWorkbenchDerivedState(
         }
     } else {
         _workspaceSections.value = emptyList()
-        _allWorkspaceSections.value = if (prefs.groupConversationsByWorkspace && scoped.isNotEmpty() && !isArchivedScope) {
+        _allWorkspaceSections.value = if (groupBy != com.antigravity.mobile.data.service.ConversationGroupBy.NONE && scoped.isNotEmpty() && !isArchivedScope) {
             WorkbenchGroupingEngine.buildWorkspaceSections(
                 items = arrangeBranchTree(rawConversations.filter { !it.isArchived }),
                 sortOrder = prefs.conversationSortOrder,
@@ -889,6 +901,8 @@ internal fun ConversationListViewModel.updateWorkbenchDerivedState(
                 collapsedFolderIds = collapsedSet,
                 expandedOverflowFolderKeys = expandedOverflowSet,
                 manualConversationRanks = gatewayCustomConvOrder,
+                groupBy = groupBy,
+                sortProjectFoldersByRecentActivity = sortProjectsByRecent,
                 isArchivedScope = false,
                 isSearchOrStatusFiltered = false,
                 forceExpandedAll = false,

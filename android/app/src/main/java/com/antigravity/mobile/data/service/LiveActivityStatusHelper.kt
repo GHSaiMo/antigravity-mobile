@@ -14,7 +14,9 @@ object LiveActivityStatusHelper {
     fun isStatusRunning(status: String?): Boolean {
         if (status.isNullOrBlank()) return false
         return status.equals("CASCADE_RUN_STATUS_RUNNING", ignoreCase = true) ||
-            status.equals("RUNNING", ignoreCase = true)
+            status.equals("CASCADE_RUN_STATUS_BUSY", ignoreCase = true) ||
+            status.equals("RUNNING", ignoreCase = true) ||
+            status.equals("BUSY", ignoreCase = true)
     }
 
     fun isStatusError(status: String?): Boolean {

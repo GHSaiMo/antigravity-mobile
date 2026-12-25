@@ -302,13 +302,29 @@ internal fun ColumnScope.SettingsMainSystemSections(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
                 )
+                val liveSystemPrompt = com.antigravity.mobile.data.service.PushPermissionSyncPolicy
+                    .resolveLiveActivitySystemSettingsPrompt(
+                        isDemoMode = isDemoMode,
+                        sdkInt = Build.VERSION.SDK_INT,
+                        systemNotificationsEnabled = isNotificationPermissionGranted,
+                        liveActivitiesEnabled = enableLiveActivities,
+                        canPostPromoted = canPostPromotedNotifications
+                    )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = if (enableLiveActivities) "已开启".loc else "已关闭".loc,
-                        color = colors.textSecondary,
+                        text = when {
+                            !enableLiveActivities -> "已关闭".loc
+                            liveSystemPrompt != com.antigravity.mobile.data.service.PushPermissionSyncPolicy.LiveActivitySettingsPrompt.NONE -> "前往系统设置开启".loc
+                            else -> "已开启".loc
+                        },
+                        color = if (enableLiveActivities && liveSystemPrompt != com.antigravity.mobile.data.service.PushPermissionSyncPolicy.LiveActivitySettingsPrompt.NONE) {
+                            colors.accentIndigo
+                        } else {
+                            colors.textSecondary
+                        },
                         fontSize = 13.sp,
                         maxLines = 1,
                         softWrap = false

@@ -148,6 +148,8 @@ class MainActivity : ComponentActivity() {
     internal val pendingDeepLinkPairFlow = MutableStateFlow<PairingInfo?>(null)
     internal val showSplitNewConvSheetFlow = MutableStateFlow(false)
     internal val desktopWorkbenchTargetCascadeFlow = MutableStateFlow<String?>(null)
+    internal val openGlobalSettingsSignalFlow = MutableStateFlow(0)
+    internal val focusHomeSearchSignalFlow = MutableStateFlow(0)
     @Volatile
     internal var isSplitLayoutActive: Boolean = false
     @Volatile
@@ -428,6 +430,13 @@ class MainActivity : ComponentActivity() {
                     globalSettingsOpenHostUpdates = openHostUpdates
                     globalSettingsHostUpdatesProfileId = profileId
                     showGlobalSettingsSheet = true
+                }
+                val openGlobalSettingsSignal by openGlobalSettingsSignalFlow.collectAsState()
+                val focusHomeSearchSignal by focusHomeSearchSignalFlow.collectAsState()
+                LaunchedEffect(openGlobalSettingsSignal) {
+                    if (openGlobalSettingsSignal > 0 && prefs.isPaired()) {
+                        openGlobalSettings(false, null)
+                    }
                 }
                 LaunchedEffect(dismissModalsTrigger) {
                     if (dismissModalsTrigger > 0) {
@@ -749,7 +758,8 @@ class MainActivity : ComponentActivity() {
                                 onConsumeOpenNewWorkspace = { openNewWorkspaceRequestedFlow.value = false },
                                 onSelectSideQuestionFromSearch = handleSelectSideQuestion,
                                 externalListState = splitSidebarListState,
-                                onOpenSettingsExternal = openGlobalSettings
+                                onOpenSettingsExternal = openGlobalSettings,
+                                focusSearchSignal = focusHomeSearchSignal
                             )
                         } else {
                             val sidebarWidthDp = TabletSplitLayoutConfig.computeSidebarWidthDp(windowWidthDp)
@@ -789,7 +799,8 @@ class MainActivity : ComponentActivity() {
                                                 isInSplitLayout = true,
                                                 selectedConversationId = selectedSidebarId,
                                                 externalListState = splitSidebarListState,
-                                                onOpenSettingsExternal = openGlobalSettings
+                                                onOpenSettingsExternal = openGlobalSettings,
+                                                focusSearchSignal = focusHomeSearchSignal
                                             )
                                         }
                                         VerticalDivider(
@@ -886,12 +897,10 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 },
                                                 onStartNewSession = {
-                                                    val currentWs = chatViewModel.uiState.value.workspaceName
-                                                    val project = conversationListViewModel.projects.value.firstOrNull {
-                                                        !it.isPureChat && (it.name == currentWs || it.displayName == currentWs)
-                                                    } ?: com.antigravity.mobile.data.model.ProjectItem.PURE_CHAT
+                                                    val project = resolveCurrentChatWorkspaceProject()
+                                                    prefs.recordLastUsedQuickNewWorkspace(project)
                                                     val draft = conversationListViewModel.createLocalDraftSession(project)
-                                                    val draftTitle = if (project.isPureChat) "新对话".loc else project.displayName
+                                                    val draftTitle = if (project.isPureChat) (if (project.isCloud) "云端对话".loc else "新对话".loc) else project.displayName
                                                     openSplitRootConversation(
                                                         cascadeId = draft.id,
                                                         title = draftTitle,
@@ -1066,12 +1075,10 @@ class MainActivity : ComponentActivity() {
                                 }
                             },
                             onStartNewSession = {
-                                val currentWs = chatViewModel.uiState.value.workspaceName
-                                val project = conversationListViewModel.projects.value.firstOrNull {
-                                    !it.isPureChat && (it.name == currentWs || it.displayName == currentWs)
-                                } ?: com.antigravity.mobile.data.model.ProjectItem.PURE_CHAT
+                                val project = resolveCurrentChatWorkspaceProject()
+                                prefs.recordLastUsedQuickNewWorkspace(project)
                                 val draft = conversationListViewModel.createLocalDraftSession(project)
-                                val draftTitle = if (project.isPureChat) "新对话".loc else project.displayName
+                                val draftTitle = if (project.isPureChat) (if (project.isCloud) "云端对话".loc else "新对话".loc) else project.displayName
                                 chatViewModel.prepareSession(
                                     cascadeId = draft.id,
                                     initialTitle = draftTitle,
@@ -1508,6 +1515,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         com.antigravity.mobile.data.service.DiagnosticLogStore.markForegroundActive(applicationContext, true)
         if (::prefs.isInitialized && ::apiClient.isInitialized && prefs.isPaired()) {
+            FcmTokenManager.syncPermissionStateIfChanged(applicationContext, prefs, apiClient)
             lifecycleScope.launch(Dispatchers.IO) {
                 com.antigravity.mobile.data.service.DiagnosticLogStore.flushPendingReportsToGatewayIfNeeded(
                     applicationContext,
@@ -1579,6 +1587,67 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (::prefs.isInitialized) {
+            val shortcut = com.antigravity.mobile.data.service.KeyboardShortcutPolicy.resolve(
+                action = event.action,
+                keyCode = event.keyCode,
+                repeatCount = event.repeatCount,
+                isCtrlOrMetaPressed = event.isCtrlPressed || event.isMetaPressed,
+                isAltPressed = event.isAltPressed,
+                isShiftPressed = event.isShiftPressed,
+                isPaired = prefs.isPaired(),
+                isSplitLayoutActive = isSplitLayoutActive,
+                isDesktopWorkbenchActive = isDesktopWorkbenchActive
+            )
+            if (shortcut != null) {
+                when (shortcut) {
+                    com.antigravity.mobile.data.service.AppKeyboardShortcut.NEW_CONVERSATION -> {
+                        if (isSplitLayoutActive) {
+                            if (::conversationListViewModel.isInitialized) {
+                                conversationListViewModel.loadProjects()
+                            }
+                            showSplitNewConvSheetFlow.value = true
+                        } else {
+                            val nav = activeNavController
+                            if (nav?.currentDestination?.route?.startsWith("chat/") == true) {
+                                if (isChatViewModelInitialized) {
+                                    chatViewModel.detachActiveStreamForRouteExit()
+                                }
+                                nav.popBackStack("conversations", false)
+                            }
+                            openNewWorkspaceRequestedFlow.value = true
+                        }
+                    }
+                    com.antigravity.mobile.data.service.AppKeyboardShortcut.OPEN_SETTINGS -> {
+                        openGlobalSettingsSignalFlow.value = openGlobalSettingsSignalFlow.value + 1
+                    }
+                    com.antigravity.mobile.data.service.AppKeyboardShortcut.TOGGLE_SIDEBAR -> {
+                        if (isSplitLayoutActive && isSessionInitialized) {
+                            session.toggleSplitSidebar()
+                        }
+                    }
+                    com.antigravity.mobile.data.service.AppKeyboardShortcut.FOCUS_SEARCH -> {
+                        if (isSplitLayoutActive && isSessionInitialized && !session.splitSidebarVisible.value) {
+                            session.setSplitSidebarVisible(true)
+                        } else if (!isSplitLayoutActive) {
+                            val nav = activeNavController
+                            if (nav?.currentDestination?.route?.startsWith("chat/") == true) {
+                                if (isChatViewModelInitialized) {
+                                    chatViewModel.detachActiveStreamForRouteExit()
+                                }
+                                nav.popBackStack("conversations", false)
+                            }
+                        }
+                        focusHomeSearchSignalFlow.value = focusHomeSearchSignalFlow.value + 1
+                    }
+                }
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onPause() {

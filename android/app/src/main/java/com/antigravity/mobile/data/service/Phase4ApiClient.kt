@@ -499,13 +499,18 @@ suspend fun ApiClient.dismissAttention(
     kind: String = "all",
     totalSteps: Int = 0,
     restore: Boolean = false
-): Result<Unit> =
+): Result<Long> =
     p3PostJson("/gateway/cascade/attention/dismiss", buildJsonObject {
         put("cascadeId", cascadeId)
         put("kind", kind)
         if (totalSteps > 0) put("totalSteps", totalSteps)
         if (restore) put("restore", true)
-    }).map { Unit }
+    }).map { raw ->
+        runCatching {
+            val obj = json.parseToJsonElement(raw) as? kotlinx.serialization.json.JsonObject
+            (obj?.get("attentionRev") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: 0L
+        }.getOrDefault(0L)
+    }
 
 suspend fun ApiClient.fetchAIAssistLogs(
     limit: Int = 100,

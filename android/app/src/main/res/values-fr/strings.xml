@@ -19,4 +19,7 @@
     <string name="widget_agent_label">Chats actifs</string>
     <string name="widget_agent_description">Suivez les approbations en attente et les tâches Agent en cours sur l\'écran d\'accueil, puis ouvrez le chat en un geste.</string>
     <string name="widget_action_refresh">Actualiser</string>
+    <string name="tile_pending_approval_label">Approbation</string>
+    <string name="tile_quick_new_chat_label">Nouveau chat</string>
+    <string name="tile_active_session_label">Session active</string>
 </resources>

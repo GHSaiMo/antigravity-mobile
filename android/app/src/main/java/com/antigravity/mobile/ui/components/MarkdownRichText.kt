@@ -549,6 +549,12 @@ internal fun RichTextRenderer(
                                     return@let
                                 }
 
+                                val planClick = latestOnPlanClick
+                                if (url.startsWith("conversation://", ignoreCase = true)) {
+                                    planClick?.invoke(url, decodedTitle)
+                                    return@let
+                                }
+
                                 // Script and code files do not need to be accessible (safety filter).
                                 // Only inspect decodedTitle when the URL itself has no filename segment, so descriptive
                                 // link labels mentioning a source filename don't block opening .html / .md / .pdf targets.
@@ -559,7 +565,6 @@ internal fun RichTextRenderer(
                                     return@let
                                 }
 
-                                val planClick = latestOnPlanClick
                                 if (url.startsWith("sidecar://")) {
                                     if (planClick != null) {
                                         planClick(url, decodedTitle)
@@ -1497,7 +1502,8 @@ private fun scanMarkdownLinkEnd(text: String, start: Int): Int? {
 
 private fun scanAngleUrlEnd(text: String, start: Int): Int? {
     if (start >= text.length || text[start] != '<') return null
-    val hasScheme = text.startsWith("https://", start + 1, ignoreCase = true) ||
+    val hasScheme = text.startsWith("conversation://", start + 1, ignoreCase = true) ||
+        text.startsWith("https://", start + 1, ignoreCase = true) ||
         text.startsWith("http://", start + 1, ignoreCase = true) ||
         text.startsWith("file://", start + 1, ignoreCase = true) ||
         text.startsWith("sidecar://", start + 1, ignoreCase = true)
@@ -1838,6 +1844,7 @@ private fun scanBareUrlEnd(text: String, start: Int): Int? {
         if (prev.isLetterOrDigit() || prev == '_') return null
     }
     val schemeLen = when {
+        text.startsWith("conversation://", start, ignoreCase = true) -> 15
         text.startsWith("sidecar://", start, ignoreCase = true) -> 10
         text.startsWith("https://", start, ignoreCase = true) -> 8
         text.startsWith("http://", start, ignoreCase = true) || text.startsWith("file://", start, ignoreCase = true) -> 7

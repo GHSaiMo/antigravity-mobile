@@ -30,6 +30,7 @@ internal fun ChatViewModel.submitInteraction(
     viewModelScope.launch {
         val submitRes = apiClient.submitInteraction(
             cascadeId = cascadeId,
+            sourceCascadeId = interaction.sourceCascadeId,
             trajectoryId = interaction.trajectoryId,
             stepIndex = interaction.stepIndex,
             type = interaction.type,
@@ -65,6 +66,7 @@ internal fun ChatViewModel.skipInteraction(questionResponses: List<QuestionRespo
     viewModelScope.launch {
         apiClient.submitInteraction(
             cascadeId = cascadeId,
+            sourceCascadeId = interaction.sourceCascadeId,
             trajectoryId = interaction.trajectoryId,
             stepIndex = interaction.stepIndex,
             type = interaction.type,

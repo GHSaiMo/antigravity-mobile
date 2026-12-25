@@ -805,6 +805,7 @@ internal suspend fun ApiClient.triggerAutoCompactImpl(
 
 internal suspend fun ApiClient.submitInteractionImpl(
     cascadeId: String,
+    sourceCascadeId: String? = null,
     trajectoryId: String,
     stepIndex: Int,
     type: String,
@@ -823,6 +824,7 @@ internal suspend fun ApiClient.submitInteractionImpl(
 
     val reqObj = InteractionSubmitRequest(
         cascadeId = cascadeId,
+        sourceCascadeId = sourceCascadeId?.trim()?.takeIf { it.isNotEmpty() },
         trajectoryId = trajectoryId,
         stepIndex = stepIndex,
         expectedStepIndex = expectedStepIndex,

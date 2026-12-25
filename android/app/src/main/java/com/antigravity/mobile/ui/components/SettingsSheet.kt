@@ -930,6 +930,10 @@ fun SettingsSheet(
                                             onUpstreamLaunched = onUpstreamLaunched
                                         )
                                         SettingsSubpage.HOME_LIST -> HomeListSubpageContent(
+                                            prefs = prefs,
+                                            onOpenQuickNewChatTarget = { openSubpage(SettingsSubpage.QUICK_NEW_CHAT_TARGET) }
+                                        )
+                                        SettingsSubpage.QUICK_NEW_CHAT_TARGET -> QuickNewChatTargetSubpageContent(
                                             prefs = prefs
                                         )
                                         SettingsSubpage.CHAT_INTERFACE -> ChatInterfaceSubpageContent(

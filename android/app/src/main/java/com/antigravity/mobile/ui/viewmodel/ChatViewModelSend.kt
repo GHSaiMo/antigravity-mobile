@@ -832,6 +832,7 @@ internal fun ChatViewModel.sendMessage(
                 val isStillOnDraft = (_uiState.value.cascadeId == oldDraftId)
                 val effectiveDraftScopeKey = draftScopeKey ?: draftSyncManager?.scopeKeyFor(oldDraftId)
                 if (isStillOnDraft) {
+                    materializedProject = currentDraftProject ?: project
                     currentDraftProject = null
                 }
                 prefs?.let { p ->

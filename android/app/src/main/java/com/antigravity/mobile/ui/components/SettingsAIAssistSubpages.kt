@@ -312,6 +312,24 @@ internal fun AIAssistSubpageContent(
                         )
                     }
                 )
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
+                val appContext = LocalContext.current
+                val appPrefs = remember(appContext) { com.antigravity.mobile.data.service.PreferencesManager.shared(appContext) }
+                val tapToSend by appPrefs.suggestedReplyTapToSendFlow.collectAsState()
+                CompactSubpageToggleRow(
+                    title = "轻点提示词直接发送".loc,
+                    subtitle = "开启后轻点建议胶囊直接发送上屏；关闭时轻点填框、长按发送".loc,
+                    checked = tapToSend,
+                    enabled = true,
+                    onCheckedChange = { enabled ->
+                        haptic.light()
+                        appPrefs.suggestedReplyTapToSend = enabled
+                    }
+                )
             }
         }
 

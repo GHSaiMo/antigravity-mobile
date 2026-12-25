@@ -170,13 +170,8 @@ internal fun MainSettingsContent(
     val colors = AntigravityTheme.colors
     val localContext = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    fun checkSystemNotificationGranted(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(localContext, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        } else {
-            NotificationManagerCompat.from(localContext).areNotificationsEnabled()
-        }
-    }
+    fun checkSystemNotificationGranted(): Boolean =
+        com.antigravity.mobile.data.service.PushPermissionSyncPolicy.isSystemNotificationsEnabled(localContext)
     var isNotificationPermissionGranted by remember { mutableStateOf(checkSystemNotificationGranted()) }
     var canPostPromotedNotifications by remember {
         mutableStateOf(LiveUpdateSupport.canPostPromotedNotifications(localContext))
@@ -186,6 +181,11 @@ internal fun MainSettingsContent(
             if (event == Lifecycle.Event.ON_RESUME) {
                 isNotificationPermissionGranted = checkSystemNotificationGranted()
                 canPostPromotedNotifications = LiveUpdateSupport.canPostPromotedNotifications(localContext)
+                com.antigravity.mobile.data.service.FcmTokenManager.syncPermissionStateIfChanged(
+                    context = localContext,
+                    prefs = prefs,
+                    apiClient = ApiClient.defaultInstance
+                )
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

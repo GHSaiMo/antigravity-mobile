@@ -507,7 +507,17 @@ class ConversationListViewModel(
         }
         viewModelScope.launch {
             var initialized = false
-            prefs.groupConversationsByWorkspaceFlow.collect {
+            prefs.conversationGroupByFlow.collect {
+                if (initialized) {
+                    applyFilter()
+                } else {
+                    initialized = true
+                }
+            }
+        }
+        viewModelScope.launch {
+            var initialized = false
+            prefs.sortProjectFoldersByRecentActivityFlow.collect {
                 if (initialized) {
                     applyFilter()
                 } else {

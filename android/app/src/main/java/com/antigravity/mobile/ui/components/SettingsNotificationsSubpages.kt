@@ -306,13 +306,8 @@ internal fun LiveActivitiesSubpageContent(
     val localContext = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val isDemoMode = DemoGateway.isEnabled
-    fun checkSystemNotificationGranted(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(localContext, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        } else {
-            NotificationManagerCompat.from(localContext).areNotificationsEnabled()
-        }
-    }
+    fun checkSystemNotificationGranted(): Boolean =
+        com.antigravity.mobile.data.service.PushPermissionSyncPolicy.isSystemNotificationsEnabled(localContext)
     var isNotificationPermissionGranted by remember { mutableStateOf(checkSystemNotificationGranted()) }
     var canPostPromotedNotifications by remember {
         mutableStateOf(LiveUpdateSupport.canPostPromotedNotifications(localContext))
@@ -322,6 +317,11 @@ internal fun LiveActivitiesSubpageContent(
             if (event == Lifecycle.Event.ON_RESUME) {
                 isNotificationPermissionGranted = checkSystemNotificationGranted()
                 canPostPromotedNotifications = LiveUpdateSupport.canPostPromotedNotifications(localContext)
+                com.antigravity.mobile.data.service.FcmTokenManager.syncPermissionStateIfChanged(
+                    context = localContext,
+                    prefs = prefs,
+                    apiClient = ApiClient.defaultInstance
+                )
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -388,18 +388,38 @@ internal fun LiveActivitiesSubpageContent(
                     )
                 }
 
-                if (!isDemoMode && LiveUpdateSupport.shouldShowPromotionPermissionBanner(
+                val livePrompt = com.antigravity.mobile.data.service.PushPermissionSyncPolicy
+                    .resolveLiveActivitySystemSettingsPrompt(
+                        isDemoMode = isDemoMode,
                         sdkInt = Build.VERSION.SDK_INT,
-                        notificationsGranted = isNotificationPermissionGranted,
+                        systemNotificationsEnabled = isNotificationPermissionGranted,
                         liveActivitiesEnabled = enableLiveActivities,
                         canPostPromoted = canPostPromotedNotifications
                     )
-                ) {
+                if (livePrompt != com.antigravity.mobile.data.service.PushPermissionSyncPolicy.LiveActivitySettingsPrompt.NONE) {
                     HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { LiveUpdateSupport.openPromotionSettings(localContext) }
+                            .clickable {
+                                if (livePrompt == com.antigravity.mobile.data.service.PushPermissionSyncPolicy.LiveActivitySettingsPrompt.NOTIFICATIONS_DISABLED) {
+                                    val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                            putExtra(Settings.EXTRA_APP_PACKAGE, localContext.packageName)
+                                        }
+                                    } else {
+                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                            setData(Uri.fromParts("package", localContext.packageName, null))
+                                        }
+                                    }
+                                    if (localContext !is Activity) {
+                                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    runCatching { localContext.startActivity(intent) }
+                                } else {
+                                    LiveUpdateSupport.openPromotionSettings(localContext)
+                                }
+                            }
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -411,7 +431,11 @@ internal fun LiveActivitiesSubpageContent(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "系统「实时活动」未开启，点击前往系统设置开启".loc,
+                            text = if (livePrompt == com.antigravity.mobile.data.service.PushPermissionSyncPolicy.LiveActivitySettingsPrompt.NOTIFICATIONS_DISABLED) {
+                                "系统通知未开启，实时活动无法显示，点击前往系统设置开启".loc
+                            } else {
+                                "系统「实时活动」未开启，点击前往系统设置开启".loc
+                            },
                             color = colors.accentIndigo,
                             fontSize = 13.sp,
                             modifier = Modifier.weight(1f)
