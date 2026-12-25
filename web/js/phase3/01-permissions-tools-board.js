@@ -357,6 +357,7 @@
           };
         }
         this.renderPermissionUI();
+        window.GuestShareHost?.syncLivePermissionMode?.(cid, this.currentEffectiveMode());
         const isRunning = typeof isCascadeRunning === "function" && isCascadeRunning(cid);
         if (!normalized) {
           showToast?.(tr("当前会话已恢复跟随全局默认") + (isRunning ? tr("（下轮生效）") : ""));
@@ -523,6 +524,16 @@
         const left = Math.min(Math.max(12, anchorRect.left), Math.max(12, window.innerWidth - menuWidth - 12));
         menu.style.bottom = `${bottom}px`;
         menu.style.left = `${left}px`;
+      } else if (preferredPlacement === "below-left" && anchorRect) {
+        menu.style.bottom = "auto";
+        menu.style.right = "auto";
+        const menuWidth = menu.offsetWidth || Math.min(296, window.innerWidth - 24);
+        const top = Math.min((anchorRect.bottom || 56) + 6, Math.max(56, window.innerHeight - 310));
+        const isRtl = document.documentElement?.dir === "rtl";
+        const idealLeft = isRtl ? ((anchorRect.right ?? anchorRect.left) - menuWidth) : anchorRect.left;
+        const left = Math.min(Math.max(12, idealLeft), Math.max(12, window.innerWidth - menuWidth - 12));
+        menu.style.top = `${top}px`;
+        menu.style.left = `${left}px`;
       } else {
         menu.style.bottom = "auto";
         menu.style.left = "auto";
@@ -631,7 +642,8 @@
           !menu.classList.contains("hidden") &&
           !e.target.closest("#phase3-perm-menu") &&
           !e.target.closest("#btn-chat-tools") &&
-          !e.target.closest("#btn-perm-chip")
+          !e.target.closest("#btn-perm-chip") &&
+          !e.target.closest('[data-share-act="mode-collaborate"]')
         ) {
           menu.classList.add("hidden");
         }

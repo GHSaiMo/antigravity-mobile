@@ -6,9 +6,13 @@ import UIKit
 public struct GuestShareControlBar: View {
     public let share: GuestShareState
     public let livePermissionMode: String
+    public let effectiveGlobalPermissionMode: String
+    public let isPermissionOverridden: Bool
+    public let isTurnRunning: Bool
     public let isBusy: Bool
     public let onSelectCollaborate: () -> Void
     public let onSelectReadOnly: () -> Void
+    public let onSelectPermissionMode: ((String) -> Void)?
     public let onCopyLink: () -> Void
     public let onRenew: () -> Void
     public let onRevoke: () -> Void
@@ -18,18 +22,26 @@ public struct GuestShareControlBar: View {
     public init(
         share: GuestShareState,
         livePermissionMode: String,
+        effectiveGlobalPermissionMode: String = "strict",
+        isPermissionOverridden: Bool = false,
+        isTurnRunning: Bool = false,
         isBusy: Bool = false,
         onSelectCollaborate: @escaping () -> Void,
         onSelectReadOnly: @escaping () -> Void,
+        onSelectPermissionMode: ((String) -> Void)? = nil,
         onCopyLink: @escaping () -> Void,
         onRenew: @escaping () -> Void,
         onRevoke: @escaping () -> Void
     ) {
         self.share = share
         self.livePermissionMode = livePermissionMode
+        self.effectiveGlobalPermissionMode = effectiveGlobalPermissionMode
+        self.isPermissionOverridden = isPermissionOverridden
+        self.isTurnRunning = isTurnRunning
         self.isBusy = isBusy
         self.onSelectCollaborate = onSelectCollaborate
         self.onSelectReadOnly = onSelectReadOnly
+        self.onSelectPermissionMode = onSelectPermissionMode
         self.onCopyLink = onCopyLink
         self.onRenew = onRenew
         self.onRevoke = onRevoke
@@ -39,6 +51,7 @@ public struct GuestShareControlBar: View {
         let p = livePermissionMode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if p == "auto" || p == "smart_auto" { return "auto" }
         if p == "turbo" { return "turbo" }
+        if p == "strict" || p == "default" || p == "sandbox" { return "strict" }
         return share.normalizedPermissionMode
     }
 
@@ -165,33 +178,78 @@ public struct GuestShareControlBar: View {
         .disabled(isBusy)
     }
 
+    private func collaborateSegmentLabel(isRO: Bool, perm: String, fixed: Bool, showChevron: Bool) -> some View {
+        HStack(spacing: 3.5) {
+            Image(systemName: permIcon(perm))
+                .font(.system(size: 10.5, weight: .semibold))
+            Text(isRO ? permShortLabel(perm) : permCollabLabel(perm))
+                .font(.system(size: 12, weight: isRO ? .medium : .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.76)
+                .fixedSize(horizontal: fixed, vertical: false)
+            if showChevron {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .opacity(0.86)
+            }
+        }
+        .foregroundStyle(isRO ? Color.secondary : .white)
+        .padding(.horizontal, fixed ? 8 : 6.5)
+        .frame(height: 26)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(isRO ? Color.clear : permActiveFill(perm))
+        )
+    }
+
     private func modeSegmentedControl(isRO: Bool, perm: String, fixed: Bool) -> some View {
         HStack(spacing: 2) {
-            Button {
-                if isRO {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    onSelectCollaborate()
+            if !isRO, let onSelectPerm = onSelectPermissionMode {
+                let curCompact = PermissionStateResponse.compactChipLabel(forMode: perm)
+                let runningPermSuffix = isTurnRunning ? String(localized: " · 下轮生效") : ""
+                let globalCompact = PermissionStateResponse.compactChipLabel(forMode: effectiveGlobalPermissionMode)
+                Menu {
+                    Section(String(localized: "当前对话审核模式 (\(curCompact))\(runningPermSuffix)")) {
+                        Button {
+                            onSelectPerm("inherit")
+                        } label: {
+                            Label(
+                                String(localized: "跟随全局默认 (\(globalCompact))"),
+                                systemImage: !isPermissionOverridden ? "checkmark" : "arrow.triangle.branch"
+                            )
+                        }
+                        Button {
+                            onSelectPerm("strict")
+                        } label: {
+                            Label("请求审批 (沙箱)", systemImage: (isPermissionOverridden && perm == "strict") ? "checkmark" : "lock.shield")
+                        }
+                        Button {
+                            onSelectPerm("auto")
+                        } label: {
+                            Label("智能自动 (沙箱)", systemImage: (isPermissionOverridden && perm == "auto") ? "checkmark" : "sparkles")
+                        }
+                        Button {
+                            onSelectPerm("turbo")
+                        } label: {
+                            Label("全自动 (无沙箱)", systemImage: (isPermissionOverridden && perm == "turbo") ? "checkmark" : "bolt.shield")
+                        }
+                    }
+                } label: {
+                    collaborateSegmentLabel(isRO: false, perm: perm, fixed: fixed, showChevron: true)
                 }
-            } label: {
-                HStack(spacing: 3.5) {
-                    Image(systemName: permIcon(perm))
-                        .font(.system(size: 10.5, weight: .semibold))
-                    Text(isRO ? permShortLabel(perm) : permCollabLabel(perm))
-                        .font(.system(size: 12, weight: isRO ? .medium : .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.76)
-                        .fixedSize(horizontal: fixed, vertical: false)
+                .disabled(isBusy)
+            } else {
+                Button {
+                    if isRO {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        onSelectCollaborate()
+                    }
+                } label: {
+                    collaborateSegmentLabel(isRO: isRO, perm: perm, fixed: fixed, showChevron: false)
                 }
-                .foregroundStyle(isRO ? Color.secondary : .white)
-                .padding(.horizontal, fixed ? 8 : 6.5)
-                .frame(height: 26)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(isRO ? Color.clear : permActiveFill(perm))
-                )
+                .buttonStyle(.plain)
+                .disabled(isBusy)
             }
-            .buttonStyle(.plain)
-            .disabled(isBusy)
 
             Button {
                 if !isRO {
@@ -504,7 +562,7 @@ public struct GuestShareCreateModal: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("默认进入「请求审批」模式")
                                 .font(.system(size: 13, weight: .semibold))
-                            Text("本会话工具与终端操作均强制弹到你的 App 确认；分享期间可随时在顶部切「仅围观」或「撤销」，也可长按右上角调整权限。")
+                            Text("本会话工具与终端操作均强制弹到你的 App 确认；分享期间可随时点击顶部「审批协作」调整权限，或切「仅围观」「撤销」。")
                                 .font(.system(size: 12))
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -672,7 +730,7 @@ public struct GuestShareRiskConfirmModal: View {
                         icon: "bolt.shield.fill",
                         color: Color.red,
                         title: "Turbo 无沙箱同样强制二次确认",
-                        detail: "如需改回权限，随时长按右上角工具按钮"
+                        detail: "如需改回权限，随时点击顶部协作模式标签即可调整"
                     )
                 }
                 .padding(12)

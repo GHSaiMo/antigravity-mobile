@@ -957,3 +957,148 @@ test("MgyTurnOutline.getTurnNumberForStep resolves true turn number for windowed
   });
   assert.deepEqual(openedArgs, [["cid-windowed", 15, 6]]);
 });
+
+test("GuestShareHost opens inline permission menu from active collaborate pill and syncs live permission immediately", async () => {
+  const guestShareHostSource = fs.readFileSync(path.join(repoRoot, "web/js/guest_share_host.js"), "utf8");
+  const makeClassList = (initial = []) => {
+    const s = new Set(initial);
+    return {
+      add: (...c) => c.forEach((x) => s.add(x)),
+      remove: (...c) => c.forEach((x) => s.delete(x)),
+      toggle: (c, force) => (force === undefined ? (s.has(c) ? s.delete(c) : s.add(c)) : (force ? s.add(c) : s.delete(c))),
+      contains: (c) => s.has(c),
+    };
+  };
+
+  let barEl = null;
+  const permMenuEl = { id: "phase3-perm-menu", dataset: {}, classList: makeClassList(["p3-popover-menu", "hidden"]) };
+  const openCalls = [];
+  const fetchCalls = [];
+  const sandbox = {
+    console,
+    setTimeout,
+    clearTimeout,
+    setInterval: () => 1,
+    clearInterval: () => {},
+    activeCascadeId: "cid-inline-perm",
+    t: (s) => s,
+    showToast: () => {},
+    fetch: async (url, opts) => {
+      fetchCalls.push({ url, opts });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          share_id: "sh-inline",
+          cascade_id: "cid-inline-perm",
+          from_step_index: 2,
+          mode: "collaborate",
+          status: "active",
+          permission_mode: "strict",
+          remaining_seconds: 3600,
+        }),
+      };
+    },
+    Phase3: {
+      openPermMenu(rect, placement) {
+        openCalls.push({ rect, placement });
+        permMenuEl.classList.remove("hidden");
+      },
+    },
+    document: {
+      head: { appendChild: () => {} },
+      body: { appendChild: () => {} },
+      createElement: (tag) => {
+        const el = {
+          tagName: tag.toUpperCase(),
+          id: "",
+          className: "",
+          innerHTML: "",
+          textContent: "",
+          style: {},
+          classList: makeClassList(),
+          onclick: null,
+        };
+        if (tag === "div") barEl = el;
+        return el;
+      },
+      getElementById: (id) => {
+        if (id === "view-chat") return { insertBefore: (node) => { barEl = node; } };
+        if (id === "messages-stream") return { querySelector: () => null, querySelectorAll: () => [] };
+        if (id === "mgy-guest-share-bar") return barEl;
+        if (id === "phase3-perm-menu") return permMenuEl;
+        return null;
+      },
+      querySelectorAll: () => [],
+    },
+    window: null,
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(guestShareHostSource, sandbox, { filename: "web/js/guest_share_host.js" });
+
+  // 1. Active collaborate mode renders caret affordance & aria-haspopup="menu"
+  sandbox.GuestShareHost.onStreamUpdate({
+    cascadeId: "cid-inline-perm",
+    guestShare: {
+      shareId: "sh-inline",
+      cascadeId: "cid-inline-perm",
+      fromStepIndex: 2,
+      mode: "collaborate",
+      status: "active",
+      permissionMode: "strict",
+      remainingSeconds: 3600,
+    },
+  });
+  assert.ok(barEl.innerHTML.includes("mgy-share-seg-caret"), "active collaborate pill must render caret");
+  assert.ok(barEl.innerHTML.includes('aria-haspopup="menu"'), "active collaborate pill must set aria-haspopup=menu");
+
+  // 2. Clicking active collaborate pill opens Phase3 permission menu below-left, second click toggles closed
+  const fakeRect = { left: 16, right: 112, bottom: 92, top: 66 };
+  const fakeBtn = {
+    getAttribute: (k) => (k === "data-share-act" ? "mode-collaborate" : null),
+    getBoundingClientRect: () => fakeRect,
+  };
+  let stopped = 0;
+  await barEl.onclick({
+    target: { closest: (sel) => (sel === "[data-share-act]" ? fakeBtn : null) },
+    stopPropagation: () => { stopped += 1; },
+  });
+  assert.equal(openCalls.length, 1);
+  assert.equal(openCalls[0].placement, "below-left");
+  assert.equal(permMenuEl.dataset.anchor, "guest-share");
+  assert.equal(stopped, 1);
+  assert.equal(fetchCalls.length, 0, "clicking already-active collaborate pill must not PATCH mode");
+
+  await barEl.onclick({
+    target: { closest: (sel) => (sel === "[data-share-act]" ? fakeBtn : null) },
+    stopPropagation: () => { stopped += 1; },
+  });
+  assert.equal(permMenuEl.classList.contains("hidden"), true, "second click must toggle permission menu closed");
+
+  // 3. syncLivePermissionMode immediately updates bar class and Auto label
+  sandbox.GuestShareHost.syncLivePermissionMode("cid-inline-perm", "auto");
+  assert.ok(barEl.className.includes("is-auto"), "syncLivePermissionMode(auto) must update bar border class");
+  assert.ok(barEl.innerHTML.includes("Auto 协作"), "syncLivePermissionMode(auto) must update collaborate pill label");
+
+  // 4. Readonly mode hides caret and clicking collaborate pill still PATCHes mode instead of opening menu
+  sandbox.GuestShareHost.onStreamUpdate({
+    cascadeId: "cid-inline-perm",
+    guestShare: {
+      shareId: "sh-inline",
+      cascadeId: "cid-inline-perm",
+      fromStepIndex: 2,
+      mode: "readonly",
+      status: "active",
+      permissionMode: "strict",
+      remainingSeconds: 3600,
+    },
+  });
+  assert.equal(barEl.innerHTML.includes("mgy-share-seg-caret"), false, "readonly mode must not render caret");
+  await barEl.onclick({
+    target: { closest: (sel) => (sel === "[data-share-act]" ? fakeBtn : null) },
+    stopPropagation: () => {},
+  });
+  assert.equal(fetchCalls.length, 1, "clicking inactive collaborate pill in readonly mode must PATCH mode=collaborate");
+  assert.equal(openCalls.length, 1, "readonly -> collaborate click must not open permission menu");
+});

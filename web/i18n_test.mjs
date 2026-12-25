@@ -1236,10 +1236,12 @@ test("post-v1.3.7 20-language localization, Guest Share RTL/i18n, Token Poster c
   assert.ok(shareGuestSrc.includes('tr("审批协作")'), "share_guest.js must localize 审批协作");
   assert.ok(shareGuestSrc.includes('tr("已撤销")'), "share_guest.js must localize 已撤销");
 
-  // 3. guest_share_host.js fixes Turbo/Auto concatenation, navbar offset, languagechange listener
+  // 3. guest_share_host.js fixes Turbo/Auto concatenation, navbar offset, languagechange listener, inline perm menu trigger
   assert.ok(guestHostSrc.includes('"⚡ " + tr("Turbo 协作")'), "guest_share_host.js must not concatenate Turbo without space");
   assert.ok(guestHostSrc.includes('var(--navbar-height'), "guest_share_host.js share bar must offset below navbar");
   assert.ok(guestHostSrc.includes('mgy:languagechange'), "guest_share_host.js must re-render share bar on language switch");
+  assert.ok(guestHostSrc.includes('mgy-share-seg-caret'), "guest_share_host.js must show caret affordance on active collaborate pill");
+  assert.ok(guestHostSrc.includes('"below-left"'), "guest_share_host.js must anchor inline permission menu below-left");
 
   // 4. share_card.js handles Hebrew plural, Arabic tanwin before alef, and RTL ctx.direction
   assert.ok(shareCardSrc.includes("hebrewPlural"), "share_card.js must handle Hebrew dual/plural active days");
@@ -1255,6 +1257,7 @@ test("post-v1.3.7 20-language localization, Guest Share RTL/i18n, Token Poster c
     "1 小时",
     "2 小时 · 默认",
     "6 小时",
+    "本会话工具与终端操作将强制推到你的 App 确认；分享期间可点击顶部「审批协作」调整权限，或切「仅围观」「撤销」。",
     "审批协作",
     "Turbo 协作",
     "Auto 协作",

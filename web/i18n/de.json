@@ -3382,7 +3382,7 @@
     "AI 仍会记得本会话前文": "KI kennt weiterhin den vorherigen Kontext",
     "前面的消息不会展示给访客，但模型上下文仍包含历史对话。若前文含密码或密钥，建议新建对话后再分享。": "Frühere Nachrichten sind für Gäste unsichtbar, bleiben aber im Modellkontext. Falls sie Passwörter oder Schlüssel enthalten, starte vor dem Teilen lieber einen neuen Chat.",
     "默认进入「请求审批」模式": "Startet standardmäßig im Prüfmodus",
-    "本会话工具与终端操作将强制推到你的 App 确认；随时可切「仅围观」或「撤销」。": "Tool- und Terminalaktionen müssen in deiner App bestätigt werden; jederzeit auf „Nur Ansicht“ wechseln oder widerrufen.",
+    "本会话工具与终端操作将强制推到你的 App 确认；分享期间可点击顶部「审批协作」调整权限，或切「仅围观」「撤销」。": "Tool- und Terminalaktionen müssen in deiner App bestätigt werden; tippe während des Teilens oben auf „Mit Prüfung“ für Berechtigungen oder wechsle zu „Nur Ansicht“ / „Widerrufen“.",
     "创建并复制链接": "Erstellen & kopieren",
     "创建分享失败": "Freigabe konnte nicht erstellt werden",
     "已开启审批协作分享，链接已复制": "Freigabe mit Prüfung gestartet, Link kopiert",

@@ -3474,7 +3474,7 @@
   "AI 仍会记得本会话前文": "AI still remembers earlier context",
   "访客界面不会展示此消息之前的记录，但对话模型上下文仍包含更早轮次；如前文含敏感密钥或私密信息，请勿直接分享。": "Earlier messages are hidden from guests, but remain in the model's context. If they contain passwords, keys, or private info, start a new chat before sharing.",
   "默认进入「请求审批」模式": "Starts in Request Review mode by default",
-  "外链采用端到端加密，Agent 执行本地命令或改文件必须由你的手机审批；到期自动暂停，可一键延续 +2 小时或随时撤销。": "End-to-end encrypted link. Local commands and file edits require approval on your phone; auto-pauses on expiry with one-tap +2h extend or instant revoke.",
+  "外链采用端到端加密，Agent 执行本地命令或改文件必须由你的手机审批；分享期间可点顶部「审批协作」调整权限，到期自动暂停或随时撤销。": "End-to-end encrypted link. Local commands and file edits require approval on your phone; while sharing, tap \"Review\" at the top to adjust permissions, auto-pauses on expiry or revoke anytime.",
   "创建并复制链接": "Create & Copy Link",
   "已到期暂停": "Expired",
   "一键延续 +2h": "Extend +2h",

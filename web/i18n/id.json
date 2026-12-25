@@ -3382,7 +3382,7 @@
     "AI 仍会记得本会话前文": "AI tetap mengingat konteks sebelumnya",
     "前面的消息不会展示给访客，但模型上下文仍包含历史对话。若前文含密码或密钥，建议新建对话后再分享。": "Pesan sebelumnya disembunyikan dari tamu, tetapi tetap ada di konteks model. Jika berisi kata sandi atau kunci rahasia, buat obrolan baru sebelum berbagi.",
     "默认进入「请求审批」模式": "Dimulai dalam mode «Minta Tinjauan»",
-    "本会话工具与终端操作将强制推到你的 App 确认；随时可切「仅围观」或「撤销」。": "Aksi alat dan terminal wajib disetujui di aplikasi Anda; Anda dapat beralih ke «Hanya Lihat» atau «Cabut» kapan saja.",
+    "本会话工具与终端操作将强制推到你的 App 确认；分享期间可点击顶部「审批协作」调整权限，或切「仅围观」「撤销」。": "Aksi alat dan terminal wajib disetujui di aplikasi Anda; saat berbagi, ketuk «Perlu Tinjau» di atas untuk ubah izin, atau beralih ke «Hanya Lihat» / «Cabut».",
     "创建并复制链接": "Buat & Salin Tautan",
     "创建分享失败": "Gagal membuat berbagi",
     "已开启审批协作分享，链接已复制": "Berbagi dengan tinjauan aktif, tautan disalin",

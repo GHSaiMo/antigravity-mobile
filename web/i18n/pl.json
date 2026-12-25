@@ -3382,7 +3382,7 @@
     "AI 仍会记得本会话前文": "AI nadal pamięta wcześniejszy kontekst",
     "前面的消息不会展示给访客，但模型上下文仍包含历史对话。若前文含密码或密钥，建议新建对话后再分享。": "Wcześniejsze wiadomości są ukryte przed gościem, ale pozostają w kontekście modelu. Jeśli zawierają hasła lub klucze, rozpocznij nowy czat przed udostępnieniem.",
     "默认进入「请求审批」模式": "Domyślnie startuje w trybie zatwierdzania",
-    "本会话工具与终端操作将强制推到你的 App 确认；随时可切「仅围观」或「撤销」。": "Narzędzia i polecenia terminala wymagają zatwierdzenia w aplikacji; w każdej chwili możesz włączyć podgląd lub odwołać link.",
+    "本会话工具与终端操作将强制推到你的 App 确认；分享期间可点击顶部「审批协作」调整权限，或切「仅围观」「撤销」。": "Narzędzia i polecenia terminala wymagają zatwierdzenia w aplikacji; podczas udostępniania dotknij «Z zatwierdz.» u góry, aby zmienić uprawnienia, lub przełącz na «Podgląd» / «Cofnij».",
     "创建并复制链接": "Utwórz i skopiuj link",
     "创建分享失败": "Nie udało się utworzyć udostępniania",
     "已开启审批协作分享，链接已复制": "Włączono udostępnianie z zatwierdzaniem, link skopiowany",

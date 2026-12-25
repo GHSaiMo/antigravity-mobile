@@ -268,7 +268,14 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                         haptic.light()
                         viewModel.revokeGuestShare { msg -> phase3Notice = msg }
                     },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    effectiveGlobalPermissionMode = uiState.permissionState.effectiveGlobalMode,
+                    isPermissionOverridden = uiState.isConversationPermissionOverridden,
+                    isTurnRunning = uiState.isRunning,
+                    onSelectPermissionMode = { mode ->
+                        haptic.light()
+                        viewModel.setConversationPermissionMode(mode) { msg -> phase3Notice = msg }
+                    }
                 )
             }
 

@@ -20,6 +20,13 @@
     }
   }
 
+  function closeGuestSharePermMenu() {
+    const menu = document.getElementById("phase3-perm-menu");
+    if (menu && menu.dataset && menu.dataset.anchor === "guest-share") {
+      menu.classList.add("hidden");
+    }
+  }
+
   function ensureStyles() {
     if (stylesInjected) return;
     stylesInjected = true;
@@ -47,10 +54,14 @@
         flex-shrink: 1; min-width: 0; max-width: 100%;
       }
       .mgy-share-seg-btn {
+        display: inline-flex; align-items: center; gap: 3px;
         border: none; background: transparent; color: var(--text-secondary, #9ca3af);
         font-size: 12px; font-weight: 500; padding: 4px 7px; border-radius: 7px;
         cursor: pointer; white-space: nowrap; line-height: 1.25;
-        overflow: hidden; text-overflow: ellipsis; max-width: 168px;
+        overflow: hidden; text-overflow: ellipsis; max-width: 178px;
+      }
+      .mgy-share-seg-caret {
+        font-size: 9px; opacity: 0.85; line-height: 1; flex-shrink: 0;
       }
       .mgy-share-seg-btn.active-approval { background: #5e5ce6; color: #ffffff; font-weight: 600; }
       .mgy-share-seg-btn.active-auto { background: #d97706; color: #ffffff; font-weight: 600; }
@@ -249,6 +260,7 @@
     }
     if (!currentShare || currentShare.cascadeId !== activeCid || currentShare.status === "revoked") {
       stopCountdownLoop();
+      closeGuestSharePermMenu();
       if (lastBarRenderSig !== "" || !bar.classList.contains("hidden")) {
         lastBarRenderSig = "";
         bar.classList.add("hidden");
@@ -265,6 +277,9 @@
     const perm = sh.permissionMode || "strict";
     if (isExp) {
       stopCountdownLoop();
+      closeGuestSharePermMenu();
+    } else if (isRo) {
+      closeGuestSharePermMenu();
     }
     const activeLang = window.I18n?.getLanguage?.() || "zh-CN";
     const barSig = `${activeLang}|${activeCid}|${sh.shareId}|${sh.status}|${sh.mode}|${perm}|${sh.fromStepIndex}`;
@@ -292,11 +307,12 @@
         ? (perm === "turbo" ? "⚡ Turbo" : perm === "auto" ? "✨ Auto" : "🛡️ " + tr("审批"))
         : (perm === "turbo" ? "⚡ " + tr("Turbo 协作") : perm === "auto" ? "✨ " + tr("Auto 协作") : "🛡️ " + tr("审批协作"));
       const leftCls = isRo ? "" : (perm === "turbo" ? " active-turbo" : perm === "auto" ? " active-auto" : " active-approval");
+      const leftCaret = isRo ? "" : `<span class="mgy-share-seg-caret" aria-hidden="true">▾</span>`;
       const rightLabel = isRo ? "👁 " + tr("仅围观") : tr("围观");
       const rightCls = isRo ? " active-ro" : "";
       bar.innerHTML = `
         <div class="mgy-share-seg">
-          <button type="button" class="mgy-share-seg-btn${leftCls}" data-share-act="mode-collaborate">${esc(leftLabel)}</button>
+          <button type="button" class="mgy-share-seg-btn${leftCls}" data-share-act="mode-collaborate"${!isRo ? ' aria-haspopup="menu"' : ""}>${esc(leftLabel)}${leftCaret}</button>
           <button type="button" class="mgy-share-seg-btn${rightCls}" data-share-act="mode-readonly">${esc(rightLabel)}</button>
         </div>
         <span class="mgy-share-ttl" id="mgy-share-ttl">${esc(formatTTL(sh.remainingSeconds))}</span>
@@ -326,7 +342,18 @@
       } else if (act === "mode-readonly") {
         if (currentShare.mode !== "readonly") await patchShareMode(currentShare.shareId, "readonly");
       } else if (act === "mode-collaborate") {
-        if (currentShare.mode !== "collaborate") await patchShareMode(currentShare.shareId, "collaborate");
+        if (currentShare.mode !== "collaborate") {
+          await patchShareMode(currentShare.shareId, "collaborate");
+        } else if (window.Phase3 && typeof window.Phase3.openPermMenu === "function") {
+          if (typeof e.stopPropagation === "function") e.stopPropagation();
+          const menu = document.getElementById("phase3-perm-menu");
+          if (menu && !menu.classList.contains("hidden") && menu.dataset && menu.dataset.anchor === "guest-share") {
+            menu.classList.add("hidden");
+          } else {
+            if (menu && menu.dataset) menu.dataset.anchor = "guest-share";
+            window.Phase3.openPermMenu(btn.getBoundingClientRect(), "below-left");
+          }
+        }
       } else if (act === "renew") {
         await renewShare(currentShare.shareId);
       } else if (act === "revoke") {
@@ -528,7 +555,7 @@
           </div>
           <div style="border-top:1px solid rgba(255,255,255,0.08);padding-top:8px;">
             <div style="font-weight:600;">🛡️ ${esc(tr("默认进入「请求审批」模式"))}</div>
-            <div class="mgy-share-notice-muted">${esc(tr("本会话工具与终端操作将强制推到你的 App 确认；随时可切「仅围观」或「撤销」。"))}</div>
+            <div class="mgy-share-notice-muted">${esc(tr("本会话工具与终端操作将强制推到你的 App 确认；分享期间可点击顶部「审批协作」调整权限，或切「仅围观」「撤销」。"))}</div>
           </div>
         </div>
         <div class="mgy-share-modal-actions">
@@ -609,6 +636,14 @@
       if (effectiveTargetMode !== "auto" && effectiveTargetMode !== "turbo") return Promise.resolve(true);
       return showElevatedRiskConfirm(effectiveTargetMode, false).then((r) => r === "confirm");
     },
+    syncLivePermissionMode(cid, permMode) {
+      if (!currentShare || !cid || currentShare.cascadeId !== cid || currentShare.status !== "active") return;
+      const raw = String(permMode || "").trim().toLowerCase();
+      const normalized = (raw === "auto" || raw === "smart_auto") ? "auto" : (raw === "turbo" ? "turbo" : "strict");
+      if (currentShare.permissionMode === normalized) return;
+      currentShare.permissionMode = normalized;
+      renderBar();
+    },
     onStreamUpdate(payload) {
       if (!payload || !payload.cascadeId) return;
       const activeCid = typeof activeCascadeId === "string" ? activeCascadeId : "";
@@ -649,6 +684,7 @@
       lastBarRenderSig = "";
       lastActionButtonsHideState = null;
       stopCountdownLoop();
+      closeGuestSharePermMenu();
       if (copyFeedbackTimer) {
         clearTimeout(copyFeedbackTimer);
         copyFeedbackTimer = null;

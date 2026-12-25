@@ -3382,7 +3382,7 @@
     "AI 仍会记得本会话前文": "A IA ainda lembra o contexto anterior",
     "前面的消息不会展示给访客，但模型上下文仍包含历史对话。若前文含密码或密钥，建议新建对话后再分享。": "Mensagens anteriores ficam ocultas ao convidado, mas permanecem no contexto do modelo. Se contiverem senhas ou chaves, inicie uma nova conversa antes de compartilhar.",
     "默认进入「请求审批」模式": "Inicia por padrão em «Solicitar revisão»",
-    "本会话工具与终端操作将强制推到你的 App 确认；随时可切「仅围观」或「撤销」。": "Ações de ferramentas e terminal exigirão aprovação no seu app; alterne para «Só ver» ou «Revogar» a qualquer momento.",
+    "本会话工具与终端操作将强制推到你的 App 确认；分享期间可点击顶部「审批协作」调整权限，或切「仅围观」「撤销」。": "Ações de ferramentas e terminal exigirão aprovação no seu app; ao compartilhar, toque em «Com revisão» no topo para ajustar permissões ou alterne para «Só ver» / «Revogar».",
     "创建并复制链接": "Criar e copiar link",
     "创建分享失败": "Falha ao criar compartilhamento",
     "已开启审批协作分享，链接已复制": "Compartilhamento com revisão iniciado e link copiado",

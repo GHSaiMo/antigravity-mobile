@@ -3382,7 +3382,7 @@
     "AI 仍会记得本会话前文": "AI still remembers earlier context",
     "前面的消息不会展示给访客，但模型上下文仍包含历史对话。若前文含密码或密钥，建议新建对话后再分享。": "Earlier messages are hidden from guests, but remain in the model's context. If they contain passwords or secrets, start a new chat before sharing.",
     "默认进入「请求审批」模式": "Starts in Request Review mode by default",
-    "本会话工具与终端操作将强制推到你的 App 确认；随时可切「仅围观」或「撤销」。": "Tool and terminal actions require approval in your app; you can switch to View Only or Revoke anytime.",
+    "本会话工具与终端操作将强制推到你的 App 确认；分享期间可点击顶部「审批协作」调整权限，或切「仅围观」「撤销」。": "Tool and terminal actions require approval in your app; while sharing, tap \"Review\" at the top to adjust permissions, or switch to View Only / Revoke.",
     "创建并复制链接": "Create & Copy Link",
     "创建分享失败": "Failed to create share",
     "已开启审批协作分享，链接已复制": "Review-gated share started and link copied",

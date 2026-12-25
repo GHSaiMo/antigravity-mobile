@@ -3474,7 +3474,7 @@
   "AI 仍会记得本会话前文": "L'IA conserve le contexte précédent",
   "访客界面不会展示此消息之前的记录，但对话模型上下文仍包含更早轮次；如前文含敏感密钥或私密信息，请勿直接分享。": "Les messages précédents sont masqués pour l'invité mais restent dans le contexte du modèle. S'ils contiennent mots de passe, clés ou données privées, créez une nouvelle discussion.",
   "默认进入「请求审批」模式": "Démarre en mode « Demander validation »",
-  "外链采用端到端加密，Agent 执行本地命令或改文件必须由你的手机审批；到期自动暂停，可一键延续 +2 小时或随时撤销。": "Lien chiffré E2E. Les commandes et modifications locales exigent votre validation mobile ; pause auto à expiration, prolongation +2h ou révocation instantanée.",
+  "外链采用端到端加密，Agent 执行本地命令或改文件必须由你的手机审批；分享期间可点顶部「审批协作」调整权限，到期自动暂停或随时撤销。": "Lien chiffré E2E. Les commandes et modifications locales exigent votre validation mobile ; pendant le partage, touchez « Validé » en haut pour ajuster les droits ; pause auto à expiration ou révocation immédiate.",
   "创建并复制链接": "Créer et copier",
   "已到期暂停": "Expiré",
   "一键延续 +2h": "Prolonger +2h",

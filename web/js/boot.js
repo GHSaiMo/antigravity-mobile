@@ -89,7 +89,7 @@
     if (lang !== "zh-CN" && typeof fetch === "function") {
       window.__mgyI18nPreload = window.__mgyI18nPreload || {};
       if (!window.__mgyI18nPreload[lang]) {
-        window.__mgyI18nPreload[lang] = fetch("/mgy-i18n/" + encodeURIComponent(lang) + ".json?v=37", { credentials: "same-origin" })
+        window.__mgyI18nPreload[lang] = fetch("/mgy-i18n/" + encodeURIComponent(lang) + ".json?v=38", { credentials: "same-origin" })
           .then(function (r) { return r && r.ok ? r.json() : null; })
           .catch(function () { return null; });
       }

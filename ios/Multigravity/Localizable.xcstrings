@@ -455457,127 +455457,127 @@
         }
       }
     },
-    "如需改回权限，随时长按右上角工具按钮": {
+    "如需改回权限，随时点击顶部协作模式标签即可调整": {
       "extractionState": "manual",
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "اضغط مطولًا على أيقونة الأدوات بالأعلى في أي وقت لاستعادة الأذونات"
+            "value": "انقر على شارة وضع التعاون بالأعلى في أي وقت لاستعادة الأذونات"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Halte das Werkzeug-Symbol oben rechts gedrückt, um Rechte jederzeit zurückzusetzen"
+            "value": "Tippe oben jederzeit auf das Zusammenarbeits-Badge, um Rechte zurückzusetzen"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Long-press the top-right tools icon anytime to revert permissions"
+            "value": "Tap the top collaboration mode pill anytime to revert permissions"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mantén pulsado el icono de herramientas superior derecho para cambiar permisos"
+            "value": "Toca la etiqueta de colaboración superior en cualquier momento para cambiar permisos"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Maintenez l'icône d'outils en haut à droite pour rétablir les droits"
+            "value": "Touchez le badge de collaboration en haut à tout moment pour rétablir les droits"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "ניתן ללחוץ לחיצה ארוכה על סמל הכלים בפינה העליונה בכל עת להחזרת ההרשאות"
+            "value": "ניתן להקיש על תגית מצב השיתוף למעלה בכל עת להחזרת ההרשאות"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tekan lama ikon alat di kanan atas kapan saja untuk mengembalikan izin"
+            "value": "Ketuk label mode kolaborasi di atas kapan saja untuk mengembalikan izin"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tieni premuta l'icona strumenti in alto a destra per ripristinare i permessi"
+            "value": "Tocca il badge di collaborazione in alto in qualsiasi momento per ripristinare i permessi"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "権限を戻すには右上のツールアイコンを長押ししてください"
+            "value": "権限を戻すには上部の協働モードラベルをいつでもタップしてください"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "권한을 되돌리려면 우측 상단 도구 아이콘을 길게 누르세요"
+            "value": "권한을 되돌리려면 상단의 협업 모드 라벨을 언제든 탭하세요"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tekan lama ikon alat di kanan atas bila-bila masa untuk kembalikan kebenaran"
+            "value": "Ketik label mod kerjasama di atas bila-bila masa untuk kembalikan kebenaran"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Przytrzymaj ikonę narzędzi w prawym górnym rogu, aby przywrócić uprawnienia"
+            "value": "Dotknij etykiety trybu współpracy u góry w dowolnym momencie, aby przywrócić uprawnienia"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Segure o ícone de ferramentas no topo direito para alterar permissões"
+            "value": "Toque no rótulo de colaboração no topo quando quiser para alterar permissões"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Удерживайте значок инструментов сверху справа, чтобы вернуть права"
+            "value": "Нажмите на значок режима доступа сверху в любой момент, чтобы вернуть права"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "กดค้างปุ่มเครื่องมือมุมขวาบนได้ตลอดเวลาเพื่อเปลี่ยนสิทธิ์กลับ"
+            "value": "แตะป้ายโหมดร่วมมือด้านบนได้ตลอดเวลาเพื่อเปลี่ยนสิทธิ์กลับ"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "İzinleri geri almak için sağ üstteki araç simgesine uzun basın"
+            "value": "İzinleri geri almak için üstteki iş birliği etiketi üzerine istediğiniz zaman dokunun"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Утримуйте значок інструментів угорі праворуч, щоб змінити права"
+            "value": "Торкніться мітки режиму доступу угорі будь-коли, щоб змінити права"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nhấn giữ nút công cụ ở góc trên phải bất cứ lúc nào để đổi lại quyền"
+            "value": "Chạm nhãn chế độ cộng tác ở thanh trên bất cứ lúc nào để đổi lại quyền"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "如需改回权限，随时长按右上角工具按钮"
+            "value": "如需改回权限，随时点击顶部协作模式标签即可调整"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "如需改回權限，隨時長按右上角工具按鈕"
+            "value": "如需改回權限，隨時點擊頂部協作模式標籤即可調整"
           }
         }
       }
@@ -457705,127 +457705,127 @@
         }
       }
     },
-    "本会话工具与终端操作均强制弹到你的 App 确认；分享期间可随时在顶部切「仅围观」或「撤销」，也可长按右上角调整权限。": {
+    "本会话工具与终端操作均强制弹到你的 App 确认；分享期间可随时点击顶部「审批协作」调整权限，或切「仅围观」「撤销」。": {
       "extractionState": "manual",
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "تتطلب إجراءات الأدوات والطرفية موافقتك في التطبيق دائمًا؛ يمكنك التبديل بالأعلى إلى «عرض فقط» أو «إلغاء» في أي وقت، أو الضغط مطولًا على أيقونة الأدوات بالأعلى لتعديل الأذونات."
+            "value": "تتطلب إجراءات الأدوات والطرفية موافقتك في التطبيق دائمًا؛ أثناء المشاركة يمكنك النقر على «تعاون بموافقة» بالأعلى لتعديل الأذونات، أو التبديل إلى «عرض فقط» أو «إلغاء التفويض»."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tool- und Terminalaktionen müssen in deiner App bestätigt werden; wechsle oben jederzeit auf „Nur Ansicht“ oder „Widerrufen“, oder halte das Werkzeug-Symbol oben rechts für Rechte gedrückt."
+            "value": "Tool- und Terminalaktionen müssen in deiner App bestätigt werden; tippe während des Teilens oben auf „Mit Prüfung“ für Berechtigungen oder wechsle zu „Nur Ansicht“ / „Widerrufen“."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tool and terminal actions always require approval in your app; switch to View Only or Revoke at the top anytime, or long-press the top-right tools icon to change permissions."
+            "value": "Tool and terminal actions always require approval in your app; while sharing, tap \"Review\" at the top to adjust permissions, or switch to View Only / Revoke."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Las acciones de herramientas y terminal requerirán aprobación en tu app; cambia arriba a «Solo ver» o «Revocar» en cualquier momento, o mantén pulsado el icono de herramientas superior derecho."
+            "value": "Las acciones de herramientas y terminal requerirán aprobación en tu app; al compartir, toca «Con revisión» arriba para ajustar permisos o cambia a «Solo ver» / «Revocar»."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les outils et commandes terminal exigent votre validation dans l'app ; passez en lecture seule ou révoquez en haut à tout moment, ou maintenez l'icône d'outils en haut à droite."
+            "value": "Les outils et commandes terminal exigent votre validation dans l'app ; pendant le partage, touchez « Validé » en haut pour ajuster les droits, ou passez en « Lecture » / « Révoquer »."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "פעולות כלים וטרמינל תמיד דורשות אישור באפליקציה שלך; ניתן לעבור למעלה ל-\"צפייה בלבד\" או \"ביטול\" בכל עת, או ללחוץ לחיצה ארוכה על סמל הכלים בפינה העליונה לשינוי הרשאות."
+            "value": "פעולות כלים וטרמינל תמיד דורשות אישור באפליקציה שלך; במהלך השיתוף ניתן להקיש על «באישור» למעלה לשינוי הרשאות, או לעבור ל-«צפייה בלבד» / «שלילה»."
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aksi alat dan terminal wajib disetujui di aplikasi Anda; beralih ke «Hanya Lihat» atau «Cabut» di atas kapan saja, atau tekan lama ikon alat di kanan atas untuk ubah izin."
+            "value": "Aksi alat dan terminal wajib disetujui di aplikasi Anda; saat berbagi, ketuk «Perlu Tinjau» di atas untuk ubah izin, atau beralih ke «Hanya Lihat» / «Cabut»."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Azioni di strumenti e terminale richiedono conferma nella tua app; passa a «Solo vista» o «Revoca» in alto quando vuoi, oppure tieni premuto l'icona strumenti in alto a destra."
+            "value": "Azioni di strumenti e terminale richiedono conferma nella tua app; durante la condivisione tocca «Con approv.» in alto per cambiare i permessi, oppure passa a «Solo vista» / «Revoca»."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ツールや端末操作は必ずアプリで確認を求めます。共有中はいつでも上部で「閲覧のみ」や「取り消し」に切り替えられ、右上アイコンの長押しで権限変更も可能です。"
+            "value": "ツールや端末操作は必ずアプリで確認を求めます。共有中は上部の「承認協働」をタップして権限を変更でき、「閲覧のみ」や「取り消す」への切替も随時可能です。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "도구 및 터미널 작업은 반드시 앱에서 승인해야 합니다. 공유 중 언제든 상단에서 '보기 전용' 전환·'취소'를 하거나 우측 상단 아이콘을 길게 눌러 권한을 변경할 수 있습니다."
+            "value": "도구 및 터미널 작업은 반드시 앱에서 승인해야 합니다. 공유 중 상단의 '승인 협업'을 탭해 권한을 변경하거나 '보기 전용'·'철회'로 언제든 전환할 수 있습니다."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tindakan alat dan terminal wajib diluluskan dalam aplikasi anda; tukar ke «Lihat Sahaja» atau «Batal» di atas bila-bila masa, atau tekan lama ikon alat di kanan atas untuk ubah kebenaran."
+            "value": "Tindakan alat dan terminal wajib diluluskan dalam aplikasi anda; semasa berkongsi, ketik «Perlu Semak» di atas untuk ubah kebenaran, atau tukar ke «Lihat Sahaja» / «Batalkan»."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Narzędzia i terminal wymagają zatwierdzenia w aplikacji; u góry możesz zawsze włączyć podgląd lub odwołać link, albo przytrzymać ikonę narzędzi w prawym górnym rogu."
+            "value": "Narzędzia i terminal wymagają zatwierdzenia w aplikacji; podczas udostępniania dotknij «Z zatwierdz.» u góry, aby zmienić uprawnienia, lub przełącz na «Podgląd» / «Cofnij dostęp»."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ações de ferramentas e terminal exigem aprovação no seu app; alterne para «Só ver» ou «Revogar» no topo quando quiser, ou segure o ícone de ferramentas no topo direito."
+            "value": "Ações de ferramentas e terminal exigem aprovação no seu app; ao compartilhar, toque em «Com revisão» no topo para ajustar permissões ou alterne para «Só ver» / «Revogar»."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Действия инструментов и терминала требуют подтверждения в приложении; сверху можно в любой момент включить «Просмотр» или «Отозвать», а долгим нажатием на значок сверху справа — сменить права."
+            "value": "Действия инструментов и терминала требуют подтверждения в приложении; во время доступа нажмите «С проверкой» сверху для смены прав или выберите «Просмотр» / «Отозвать»."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "การทำงานของเครื่องมือและเทอร์มินัลต้องรอคุณอนุมัติในแอป สามารถสลับเป็น «ดูอย่างเดียว» หรือ «ยกเลิก» ที่ด้านบนได้ตลอด หรือกดค้างปุ่มเครื่องมือมุมขวาบนเพื่อปรับสิทธิ์"
+            "value": "การทำงานของเครื่องมือและเทอร์มินัลต้องรอคุณอนุมัติในแอป ระหว่างแชร์แตะ «แบบอนุมัติ» ด้านบนเพื่อปรับสิทธิ์ หรือสลับเป็น «ดูอย่างเดียว» / «เพิกถอน» ได้ตลอด"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Araç ve terminal işlemleri uygulamanızda onay gerektirir; üstten istediğiniz zaman «Salt Okunur»a geçebilir veya iptal edebilir, sağ üstteki araç simgesine uzun basarak izinleri değiştirebilirsiniz."
+            "value": "Araç ve terminal işlemleri uygulamanızda onay gerektirir; paylaşım sırasında izinleri değiştirmek için üstteki «Onaylı» etiketine dokunun ya da «Salt Okunur» / «Geri Çek» seçin."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Дії інструментів і термінала потребують підтвердження в застосунку; угорі можна будь-коли увімкнути «Перегляд» або «Відкликати», а тривалим натисканням значка вгорі праворуч — змінити права."
+            "value": "Дії інструментів і термінала потребують підтвердження в застосунку; під час доступу торкніться «Зі схваленням» угорі для зміни прав або виберіть «Перегляд» / «Відкликати»."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Thao tác công cụ và terminal luôn yêu cầu duyệt trên ứng dụng; có thể chuyển «Chỉ xem» hoặc «Thu hồi» ở thanh trên, hoặc nhấn giữ nút công cụ góc trên phải để đổi quyền."
+            "value": "Thao tác công cụ và terminal luôn yêu cầu duyệt trên ứng dụng; khi đang chia sẻ, chạm «Cần duyệt» ở thanh trên để đổi quyền, hoặc chuyển «Chỉ xem» / «Thu hồi»."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "本会话工具与终端操作均强制弹到你的 App 确认；分享期间可随时在顶部切「仅围观」或「撤销」，也可长按右上角调整权限。"
+            "value": "本会话工具与终端操作均强制弹到你的 App 确认；分享期间可随时点击顶部「审批协作」调整权限，或切「仅围观」「撤销」。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "本對話的工具與終端操作皆強制推送至你的 App 確認；分享期間可隨時在頂部切「僅瀏覽」或「撤銷」，也可長按右上角調整權限。"
+            "value": "本對話的工具與終端操作皆強制推送至你的 App 確認；分享期間可隨時點擊頂部「審核協作」調整權限，或切「僅瀏覽」「撤銷」。"
           }
         }
       }

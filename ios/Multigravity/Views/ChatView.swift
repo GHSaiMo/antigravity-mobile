@@ -446,12 +446,19 @@ public struct ChatView: View {
                                     GuestShareControlBar(
                                         share: share,
                                         livePermissionMode: viewModel.effectiveConversationPermissionMode,
+                                        effectiveGlobalPermissionMode: viewModel.permissionState.effectiveGlobalMode,
+                                        isPermissionOverridden: viewModel.isConversationPermissionOverridden,
+                                        isTurnRunning: viewModel.isRunning,
                                         isBusy: viewModel.isGuestShareBusy,
                                         onSelectCollaborate: {
                                             Task { await viewModel.switchGuestShareMode("collaborate") }
                                         },
                                         onSelectReadOnly: {
                                             Task { await viewModel.switchGuestShareMode("readonly") }
+                                        },
+                                        onSelectPermissionMode: { mode in
+                                            markChatToolsPermissionTipSeen()
+                                            Task { await viewModel.updateConversationPermissionMode(mode) }
                                         },
                                         onCopyLink: {
                                             viewModel.copyActiveGuestShareURL()

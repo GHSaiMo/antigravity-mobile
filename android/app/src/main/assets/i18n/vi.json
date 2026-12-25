@@ -3474,7 +3474,7 @@
   "AI 仍会记得本会话前文": "AI vẫn nhớ ngữ cảnh trước đó của cuộc trò chuyện",
   "访客界面不会展示此消息之前的记录，但对话模型上下文仍包含更早轮次；如前文含敏感密钥或私密信息，请勿直接分享。": "Tin nhắn trước đó được ẩn với khách nhưng vẫn nằm trong ngữ cảnh mô hình. Nếu có mật khẩu, khóa hoặc thông tin nhạy cảm, hãy tạo hội thoại mới trước khi chia sẻ.",
   "默认进入「请求审批」模式": "Mặc định bắt đầu ở chế độ «Yêu cầu duyệt»",
-  "外链采用端到端加密，Agent 执行本地命令或改文件必须由你的手机审批；到期自动暂停，可一键延续 +2 小时或随时撤销。": "Liên kết mã hóa đầu cuối. Lệnh cục bộ và sửa tệp bắt buộc duyệt trên điện thoại; tự tạm dừng khi hết hạn, gia hạn +2h hoặc thu hồi ngay bất kỳ lúc nào.",
+  "外链采用端到端加密，Agent 执行本地命令或改文件必须由你的手机审批；分享期间可点顶部「审批协作」调整权限，到期自动暂停或随时撤销。": "Liên kết mã hóa đầu cuối. Lệnh cục bộ và sửa tệp bắt buộc duyệt trên điện thoại; khi đang chia sẻ, chạm «Cần duyệt» ở thanh trên để đổi quyền; tự tạm dừng khi hết hạn hoặc thu hồi ngay bất kỳ lúc nào.",
   "创建并复制链接": "Tạo & sao chép link",
   "已到期暂停": "Đã hết hạn",
   "一键延续 +2h": "Gia hạn +2h",

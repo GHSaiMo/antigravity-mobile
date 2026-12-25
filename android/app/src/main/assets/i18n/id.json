@@ -3474,7 +3474,7 @@
   "AI 仍会记得本会话前文": "AI tetap mengingat konteks sebelumnya",
   "访客界面不会展示此消息之前的记录，但对话模型上下文仍包含更早轮次；如前文含敏感密钥或私密信息，请勿直接分享。": "Pesan sebelumnya disembunyikan dari tamu, tetapi tetap ada di konteks model. Jika berisi kata sandi, kunci, atau info sensitif, buat obrolan baru sebelum berbagi.",
   "默认进入「请求审批」模式": "Dimulai dalam mode «Minta Tinjauan»",
-  "外链采用端到端加密，Agent 执行本地命令或改文件必须由你的手机审批；到期自动暂停，可一键延续 +2 小时或随时撤销。": "Tautan terenkripsi E2E. Perintah dan edit file lokal wajib disetujui di ponsel; jeda otomatis saat berakhir, bisa perpanjang +2j atau cabut kapan saja.",
+  "外链采用端到端加密，Agent 执行本地命令或改文件必须由你的手机审批；分享期间可点顶部「审批协作」调整权限，到期自动暂停或随时撤销。": "Tautan terenkripsi E2E. Perintah dan edit file lokal wajib disetujui di ponsel; saat berbagi, ketuk «Perlu Tinjau» di atas untuk ubah izin; jeda otomatis saat berakhir atau cabut kapan saja.",
   "创建并复制链接": "Buat & Salin Tautan",
   "已到期暂停": "Berakhir",
   "一键延续 +2h": "Perpanjang +2j",
