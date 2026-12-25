@@ -1,71 +1,78 @@
-> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.4.0-beta.1`**
+> 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.4.0-beta.2`**
 >
 > - **永久测试通道地址**：[`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)（与正式版 `/releases/latest`、Homebrew Tap、WinGet 及正式版应用内更新**100% 物理隔离**）。
 > - **电脑端网关升级命令**：`mgy update --beta`（待后续 `v1.4.0` 正式版发布后执行 `mgy update` 即可无缝切回正式版）。
-> - **自建多架构中继镜像**：`ghcr.io/ghsaimo/mgy-relay:beta`（或 `:v1.4.0-beta.1`，`linux/amd64` + `linux/arm64`，与 `:latest` 完全隔离）。
-> - **Android 测试版**：下载下方 `Multigravity-v1.4.0-beta.1.apk`（`versionCode=110`，沿用私有固定正式签名，可直接覆盖升级；测试版在应用内自动追踪后续滚动测试版，正式版发布后自动切回正式通道）。
-> - **iOS / watchOS 测试版（`1.4.0 Build 143`）**：推荐直接加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（`1.4.0` 外部免审通道已解锁，直推包含灵动岛僵尸卡片根治、系统权限同步、长对话扩窗贴底、新版引导、快捷视图菜单热区与下拉刷新修复），亦可下载下方 `Multigravity-v1.4.0-beta.1-unsigned.ipa` 自签。
+> - **自建多架构中继镜像**：`ghcr.io/ghsaimo/mgy-relay:beta`（或 `:v1.4.0-beta.2`，`linux/amd64` + `linux/arm64`，与 `:latest` 完全隔离）。
+> - **Android 测试版**：下载下方 `Multigravity-v1.4.0-beta.2.apk`（`versionCode=111`，沿用私有固定正式签名，可直接覆盖升级；测试版在应用内自动追踪后续滚动测试版，正式版发布后自动切回正式通道）。
+> - **iOS / watchOS 测试版（`1.4.0 Build 144`）**：推荐直接加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（`1.4.0` 外部免审快车道已解锁，秒推至公测），亦可下载下方 `Multigravity-v1.4.0-beta.2-unsigned.ipa` 自签。
 
 ---
 
-## 🇨🇳 简体中文测试说明（`v1.4.0-beta.1`）
+## 🇨🇳 简体中文测试说明（`v1.4.0-beta.2`）
 
-### 🔥 本次 `v1.4.0-beta.1` 核心新增与修复（较 `v1.3.9` 正式版）
+### 🔥 本次 `v1.4.0-beta.2` 核心新增与修复（较 `v1.4.0-beta.1`）
 
-- **彻底根治 iOS 灵动岛 / 锁屏实时活动「僵尸卡片」（Go 网关 / iOS，PR `#222`）**：
-  - 引入陈旧实时活动卡片自动降级 UI、后台 Push Token 上报加固、迟到 Token 核对补偿（late-token reconcile）与 APNs `410` 失效 Token 守卫，防止任务结束后锁屏/灵动岛卡片长期残留卡死。
-- **iOS 系统通知与灵动岛权限状态同步加固（iOS / Go 网关，PR `#220`）**：
-  - 自动将 iOS 系统通知与灵动岛权限开关状态实时同步给网关，优化跳转系统设置页的引导排版，并在偏好同步后主动失效陈旧推送签名避免无声丢推。
-- **修复 iOS 打开已读老长对话扩窗停在中央（`#221`）与长富文本栈溢出崩溃**：
-  - 修复 `#221` 扩窗贴底回归，统一底部滚动阈值，打开已读且上次滑到底的历史长对话稳定停在最底部；
-  - 引入平衡二叉树拼接（`BalancedTextConcat`），根治超长富文本 SwiftUI `Text + Text` 嵌套引发的主线程栈溢出崩溃。
-- **三端下拉刷新彩虹「M」视觉修复（`#219`，iOS / Android / Web）**：
-  - 彻底消除 iOS 首页下拉刷新时顶部彩虹「M」图标的抖动与闪烁回归（`#219`），并移除 iOS / Android / Web 三端「M」起飞时的顶部遮罩裁切。
-- **全新 Option A+ 新手引导、Demo 模式连接条与离线手势指南（iOS / Android）**：
-  - 重做双端配对新手引导（Option A+），并在离线 Demo 模式顶部新增快捷连接引导条；
-  - 设置页手势指南支持按语言直达本地化页面，离线环境自动回退至原生手势指南页。
-- **智能翻译扩展覆盖 `/btw` 支线追问（Go 网关 / Desktop / Web，`#223`）**：
-  - 将智能翻译能力无缝延伸至 `/btw` 支线追问（Side Questions）的标题、流式摘要与桌面/Web 端 DOM 展示，并补齐缓存过滤与回归测试。
-- **三端底部搜索栏快捷视图菜单与工作流/子代理可见性补齐（iOS / Android / Web / Go 网关）**：
-  - 底部搜索栏右侧新增快捷视图菜单按钮，并顺滑迁移收敛原额度长按切换项（同步修复 iOS 菜单顺序与完整 48pt 点击热区）；
-  - 网关详情与实时流完整呈现 `run_workflow` 与父子关联子代理；防止陈旧历史会话重复触发过期告警通知；
-  - 允许中文/Unicode `sidecarId` 并区分网关 400 参数校验错误，针对跨会话远程触发内置浏览器（Hub-window）秒报错提供 20 语种明确指引。
+- **iOS 18+ 锁屏与控制中心快捷控件（iOS，`#232`）**：
+  - 原生新增 iOS 18+ 锁屏与控制中心（Control Center）控件，支持 `?gw=` 目标宿主机深链路由与多宿主机直达；同步修复 iPad 与紧凑尺寸小组件按 `displaySize` 自适应排版及 ExtraLarge 面板折叠问题。
+- **三端首页快捷视图左移、项目聚合开关与额度栏长按菜单（iOS / Android / Web）**：
+  - 将底部搜索栏快捷视图菜单按钮统一左移（iOS 26+ 双玻璃胶囊同步适配），在 iOS / Android 补齐「项目聚合」与「悬浮快捷新建按钮」开关，并恢复顶部额度栏长按快捷菜单（支持宿主机首页标题常驻切换与额度进度线开关）；
+  - 官网手势指南升级为离线缓存优先、无感秒开；双端新手引导垂直间距按视觉光学居中微调。
+- **iOS 语音听写与实时通话音频会话加固（iOS）**：
+  - 新增 `AVAudioSession` 逐级回退阶梯、音频路由稳定重试与多声道下混（multi-channel downmix），大幅提升蓝牙耳机/外接麦克风等复杂音频场景下的语音听写与语音通话稳定性。
+- **Apple Watch 独立端体验与防演示泄露修复（watchOS）**：
+  - 新增可读会话上下文视图，并修复正式生产环境下演示数据意外泄露的问题。
+- **Android 无障碍体验、实时通知终态同步与内存回收（Android / Go 网关，`#230` / `#231`）**：
+  - 全面增强 TalkBack / 屏幕阅读器在核心控件、面板与聊天气泡中的无障碍朗读体验，修复气泡朗读裁切并暴露整条消息快捷操作（`#230`、`#231`）；
+  - 跨后台与进程被杀场景同步 Android Live Updates 终态通知，彻底防止残留卡片；自动回收闲置 Mermaid WebView 释放内存。
+- **全栈安全加固、性能提速与多租户中继升级（Go 网关 / Hub / Relay / Web，`#224`–`#229`、`#234`）**：
+  - **`mgy-relay` v1.3.0 多租户隔离（`#234`）**：支持多租户隔离、按租户 SNI 证书、`SIGHUP` 热重载及只验签备用密钥 + `401` 响应式池刷新；
+  - **全链路安全审计闭环**：集中加固 Auth/E2EE/Hub/Proxy/Relay/Web 的 SSRF、WS/RPC 主机策略、OAuth state、SVG CSS 逃逸、Markdown 哨兵注入、Unix TOCTOU 与 FFmpeg/ZIP 边界限制；
+  - **核心热路径提速与并发修复**：`LocalizeMainJS` 提速 8.6 倍，优化 Swarm `304` 快路径与纯 Go SQLite 过滤；修复 UTF-8 产物标题截断乱码与嵌入 URI 解码，合并 `#224`–`#229` 并发竞态、Windows 日志轮转与推送通知竞态修复。
+
+> 同步完整包含 `v1.4.0-beta.1` 全量更新（灵动岛僵尸卡片根治 `#222`、通知/灵动岛权限同步 `#220`、长对话扩窗贴底 `#221` 与长富文本防栈溢出、下拉刷新彩虹「M」修复 `#219`、Option A+ 新手引导、智能翻译覆盖 `/btw` `#223` 等）。
 
 ### 📦 全端版本对照
 
-- **桌面/服务端网关 `mgy`**：`1.4.0-beta.1`
-- **自建中继镜像 `mgy-relay`**：`ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.4.0-beta.1`（`linux/amd64` + `linux/arm64`）
-- **Android**：`1.4.0-beta.1`（`versionCode 110`）
-- **iOS / watchOS**：`1.4.0`（Build `143`，`MGYReleaseVersion = 1.4.0-beta.1`，最低支持 iOS 17.0 / watchOS 11.0）
-- **Web / PWA**：Service Worker `v243`
+- **桌面/服务端网关 `mgy`**：`1.4.0-beta.2`
+- **自建中继镜像 `mgy-relay`**：`ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.4.0-beta.2`（`linux/amd64` + `linux/arm64`）
+- **Android**：`1.4.0-beta.2`（`versionCode 111`）
+- **iOS / watchOS**：`1.4.0`（Build `144`，`MGYReleaseVersion = 1.4.0-beta.2`，最低支持 iOS 17.0 / watchOS 11.0）
+- **Web / PWA**：Service Worker `v246`
 
 ---
 
-## 🇺🇸 English Release Notes (`v1.4.0-beta.1`)
+## 🇺🇸 English Release Notes (`v1.4.0-beta.2`)
 
 > - **Permanent Beta Channel**: [`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) — completely isolated from Stable (`/releases/latest`, Homebrew, WinGet, and stable in-app updaters).
 > - **Gateway CLI**: run `mgy update --beta` (run `mgy update` once `v1.4.0` Stable ships to return seamlessly to Stable).
-> - **Self-Hosted Relay Docker Image**: `ghcr.io/ghsaimo/mgy-relay:beta` (or `:v1.4.0-beta.1`, multi-arch `linux/amd64` + `linux/arm64`, isolated from `:latest`).
-> - **Android**: install `Multigravity-v1.4.0-beta.1.apk` below (same private release signing key, `versionCode=110`; beta builds auto-track rolling betas in-app and return to Stable automatically).
-> - **iOS / watchOS (`1.4.0 Build 143`)**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** (`1.4.0` fast-track external testing unlocked), or sideload `Multigravity-v1.4.0-beta.1-unsigned.ipa` below.
+> - **Self-Hosted Relay Docker Image**: `ghcr.io/ghsaimo/mgy-relay:beta` (or `:v1.4.0-beta.2`, multi-arch `linux/amd64` + `linux/arm64`, isolated from `:latest`).
+> - **Android**: install `Multigravity-v1.4.0-beta.2.apk` below (same private release signing key, `versionCode=111`; beta builds auto-track rolling betas in-app and return to Stable automatically).
+> - **iOS / watchOS (`1.4.0 Build 144`)**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** (`1.4.0` fast-track external testing unlocked), or sideload `Multigravity-v1.4.0-beta.2-unsigned.ipa` below.
 
-### 🔥 What's New & Fixed in `v1.4.0-beta.1` (since `v1.3.9` Stable)
+### 🔥 What's New & Fixed in `v1.4.0-beta.2` (since `v1.4.0-beta.1`)
 
-- **Eliminated Live Activity "Zombie Cards" (iOS & Gateway, PR `#222`)**: Added stale UI degradation, background push-token upload hardening, late-token reconciliation, and APNs `410` token guards so finished tasks never leave stuck Lock Screen / Dynamic Island cards.
-- **iOS Notification & Live Activity Permission Sync (iOS & Gateway, PR `#220`)**: Syncs iOS system notification and Live Activity permission states with the gateway, polishes the system-settings redirect layout, and invalidates stale push token signatures after preference changes.
-- **Long-Chat Bottom Pinning (`#221`) & Rich-Text Stack Overflow Fix (iOS)**: Keeps expanded historical long conversations pinned to the bottom with unified scroll thresholds (`#221`), and introduces balanced binary text concatenation (`BalancedTextConcat`) to eliminate SwiftUI `Text + Text` stack-overflow crashes on very long messages.
-- **Pull-to-Refresh Brand "M" Polish (`#219`, iOS / Android / Web)**: Fixed the iOS pull-to-refresh brand "M" jitter/blink regression (`#219`) and removed upper mask clipping during lift-off across all three platforms.
-- **Redesigned Option A+ Onboarding, Demo Connect Ribbon & Offline Gesture Guides (iOS / Android)**: Refreshed onboarding UX with a quick connect ribbon in Demo Mode and localized gesture guides backed by a native offline fallback.
-- **Smart Translation for Side Questions (`/btw`, `#223`, Gateway / Desktop / Web)**: Extended Smart Translation across `/btw` Side Questions streaming summaries, desktop UI, and Web PWA with regression coverage.
-- **Quick-View Search Trailing Menu & Gateway Workflow/Diagnostic Upgrades (iOS / Android / Web / Gateway)**:
-  - Added a trailing quick-view menu button on the bottom search bar and migrated quota long-press toggles (fixing iOS menu ordering and full 48pt hit target);
-  - Surfaced `run_workflow` and parent-linked subagents in trajectory details/live streams and prevented stale historical sessions from re-triggering alerts;
-  - Allowed Unicode `sidecarId` values, distinguished gateway HTTP 400 validation errors, and added 20-locale guidance for Hub-window browser errors.
+- **iOS 18+ Lock Screen & Control Center Controls (`#232`, iOS)**:
+  - Added native iOS 18+ Lock Screen and Control Center controls with `?gw=` multi-host deep-link routing; adapted iPad & compact widget layouts to `displaySize` and fixed ExtraLarge pane collapse.
+- **Home Quick-View Leading Layout, Project Aggregation & Quota Bar Long-Press Menu (iOS / Android / Web)**:
+  - Moved the bottom quick-view menu button to the left of the search bar across all three platforms, added Project Aggregation and floating Quick New Chat toggles, restored quota bar long-press menus (with permanent language-neutral host-title toggle and quota pace marker), made embedded gesture guides cache-first, and optically balanced onboarding vertical spacing.
+- **Hardened iOS Audio Session for Dictation & Voice Calls (iOS)**:
+  - Added an `AVAudioSession` fallback ladder, route-settle retry, and multi-channel downmix for reliable voice dictation and live voice calls across Bluetooth and external microphones.
+- **Apple Watch Session Context & Production Guard (watchOS)**:
+  - Added a readable session context view on watchOS and eliminated demo data leaks in production builds.
+- **Android Accessibility (`#230`, `#231`), Live Updates End-State Sync & Memory Reclamation (Android / Gateway)**:
+  - Improved TalkBack / screen-reader accessibility across core controls, panels, and chat bubbles with whole-message actions (`#230`, `#231`);
+  - Synced Android Live Updates end-states across backgrounding and process death, and reclaimed idle Mermaid WebViews to reduce memory footprint.
+- **Full-Stack Security Hardening, Performance Gains & Multi-Tenant Relay v1.3.0 (Gateway / Hub / Relay / Web, `#224`–`#229`, `#234`)**:
+  - **`mgy-relay` v1.3.0 Multi-Tenant Isolation (`#234`)**: Added multi-tenant isolation, per-tenant SNI certs, `SIGHUP` hot-reload, verify-only extra signing secrets, and reactive `401` pool refresh;
+  - **Comprehensive Security Audit Fixes**: Hardened SSRF, WS/RPC host policies, OAuth callback state, SVG CSS escape guards, Markdown sentinel protection, Unix no-follow TOCTOU, and FFmpeg/ZIP bounds across Auth/E2EE/Hub/Proxy/Relay/Web;
+  - **Performance & Concurrency Fixes**: Sped up `LocalizeMainJS` 8.6x, optimized Swarm `304` fast path and pure-Go SQLite filtering, fixed UTF-8 artifact title slicing mojibake and embed URI decoding, and resolved concurrency/notifier/Windows log-rotation fixes (`#224`–`#229`).
+
+> Includes all cumulative changes from `v1.4.0-beta.1` (Live Activity zombie-card elimination `#222`, notification/LA permission sync `#220`, long-chat bottom pinning `#221`, balanced rich-text concat, pull-to-refresh "M" fix `#219`, Option A+ onboarding, and Smart Translation for `/btw` `#223`).
 
 ### 📦 Version Alignment
 
-- **Gateway `mgy`**: `1.4.0-beta.1`
-- **Self-Hosted Relay Docker**: `ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.4.0-beta.1` (`linux/amd64` + `linux/arm64`)
-- **Android**: `1.4.0-beta.1` (`versionCode 110`)
-- **iOS / watchOS**: `1.4.0` (Build `143`, `MGYReleaseVersion = 1.4.0-beta.1`, iOS 17.0+ / watchOS 11.0+)
-- **Web / PWA**: Service Worker `v243`
+- **Gateway `mgy`**: `1.4.0-beta.2`
+- **Self-Hosted Relay Docker**: `ghcr.io/ghsaimo/mgy-relay:beta` / `:v1.4.0-beta.2` (`linux/amd64` + `linux/arm64`)
+- **Android**: `1.4.0-beta.2` (`versionCode 111`)
+- **iOS / watchOS**: `1.4.0` (Build `144`, `MGYReleaseVersion = 1.4.0-beta.2`, iOS 17.0+ / watchOS 11.0+)
+- **Web / PWA**: Service Worker `v246`
