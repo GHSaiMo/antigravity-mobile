@@ -158,9 +158,9 @@ fun OnboardingGuideView(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .heightIn(min = minHeight)
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                    .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(26.dp, Alignment.CenterVertically)
+                verticalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterVertically)
             ) {
                 Column(
                     modifier = Modifier
@@ -172,14 +172,14 @@ fun OnboardingGuideView(
                     // MARK: 1. Brand Hero + 0.5s Mental Model
                     Box(
                         modifier = Modifier
-                            .size(66.dp)
+                            .size(62.dp)
                             .shadow(
                                 elevation = if (isDark) 12.dp else 8.dp,
-                                shape = RoundedCornerShape(19.dp),
+                                shape = RoundedCornerShape(18.dp),
                                 ambientColor = if (isDark) OnboardingBrandDark.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.14f),
                                 spotColor = if (isDark) OnboardingBrandDark.copy(alpha = 0.35f) else Color.Black.copy(alpha = 0.14f)
                             )
-                            .clip(RoundedCornerShape(19.dp))
+                            .clip(RoundedCornerShape(18.dp))
                             .background(if (isDark) Color(0xFF1C1C1E) else Color.White)
                             .border(
                                 width = 1.dp,
@@ -190,7 +190,7 @@ fun OnboardingGuideView(
                                         listOf(Color.Black.copy(alpha = 0.04f), Color.Black.copy(alpha = 0.09f))
                                     }
                                 ),
-                                shape = RoundedCornerShape(19.dp)
+                                shape = RoundedCornerShape(18.dp)
                             )
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
@@ -203,15 +203,15 @@ fun OnboardingGuideView(
                         Image(
                             painter = painterResource(id = R.drawable.app_logo_transparent),
                             contentDescription = "Multigravity Logo",
-                            modifier = Modifier.size(42.dp)
+                            modifier = Modifier.size(40.dp)
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(11.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
                         text = "Multigravity",
-                        fontSize = 27.sp,
+                        fontSize = 26.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.4).sp,
                         color = colors.textPrimary,
@@ -310,17 +310,17 @@ fun OnboardingGuideView(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(26.dp))
+                    Spacer(modifier = Modifier.height(22.dp))
 
                     // MARK: 2. Single-Layer AI Quick-Setup Card
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(17.dp))
                             .background(cardSurfaceColor)
-                            .border(0.9.dp, cardBorderColor, RoundedCornerShape(18.dp))
+                            .border(0.9.dp, cardBorderColor, RoundedCornerShape(17.dp))
                             .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(11.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -531,10 +531,10 @@ fun OnboardingGuideView(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .height(51.dp)
                             .shadow(
                                 elevation = if (isDark) 8.dp else 6.dp,
-                                shape = RoundedCornerShape(15.dp),
+                                shape = RoundedCornerShape(14.5.dp),
                                 ambientColor = primaryBrandColor.copy(alpha = 0.25f),
                                 spotColor = primaryBrandColor.copy(alpha = 0.25f)
                             )
@@ -543,9 +543,9 @@ fun OnboardingGuideView(
                                 brush = Brush.verticalGradient(
                                     listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.02f))
                                 ),
-                                shape = RoundedCornerShape(15.dp)
+                                shape = RoundedCornerShape(14.5.dp)
                             ),
-                        shape = RoundedCornerShape(15.dp),
+                        shape = RoundedCornerShape(14.5.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = primaryBrandColor,
                             contentColor = Color.White
@@ -573,10 +573,10 @@ fun OnboardingGuideView(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(49.dp)
-                                .clip(RoundedCornerShape(15.dp))
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(14.5.dp))
                                 .background(cardSurfaceColor)
-                                .border(1.dp, colors.textPrimary.copy(alpha = if (isDark) 0.12f else 0.08f), RoundedCornerShape(15.dp))
+                                .border(1.dp, colors.textPrimary.copy(alpha = if (isDark) 0.12f else 0.08f), RoundedCornerShape(14.5.dp))
                                 .clickable {
                                     haptic.light()
                                     onDemoTapped()

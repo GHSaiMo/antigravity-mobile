@@ -82,148 +82,177 @@ public struct OnboardingGuideView: View {
             GeometryReader { geometry in
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: 0) {
-                        Spacer(minLength: 10)
+                        Spacer(minLength: 16)
 
-                        // MARK: 1. Brand Hero + 0.5s Mental Model
-                        VStack(spacing: 11) {
-                            logoBadge
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    onEasterEggTap?()
-                                }
-
-                            VStack(spacing: 5) {
-                                Text("Multigravity")
-                                    .font(.system(size: 27, weight: .bold))
-                                    .tracking(-0.4)
-                                    .foregroundColor(.primary)
-                                    .multilineTextAlignment(.center)
+                        VStack(spacing: 0) {
+                            // MARK: 1. Brand Hero + 0.5s Mental Model
+                            VStack(spacing: 10) {
+                                logoBadge
                                     .contentShape(Rectangle())
                                     .onTapGesture {
                                         onEasterEggTap?()
                                     }
 
-                                Text(String(localized: "Antigravity 电脑端开源移动伴侣"))
-                                    .font(.system(size: 14, weight: .medium))
-                                    .foregroundColor(.secondary)
-                                    .multilineTextAlignment(.center)
-                                    .padding(.horizontal, 16)
+                                VStack(spacing: 4) {
+                                    Text("Multigravity")
+                                        .font(.system(size: 26, weight: .bold))
+                                        .tracking(-0.4)
+                                        .foregroundColor(.primary)
+                                        .multilineTextAlignment(.center)
+                                        .contentShape(Rectangle())
+                                        .onTapGesture {
+                                            onEasterEggTap?()
+                                        }
+
+                                    Text(String(localized: "Antigravity 电脑端开源移动伴侣"))
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundColor(.secondary)
+                                        .multilineTextAlignment(.center)
+                                        .padding(.horizontal, 16)
+                                }
+
+                                architecturePill
                             }
 
-                            architecturePill
-                        }
+                            Spacer().frame(height: 22)
 
-                        Spacer(minLength: 20)
+                            // MARK: 2. Single-Layer AI Quick-Setup Card (Zero Nested Card-in-Card)
+                            aiInstallCard
+                                .padding(.horizontal, 20)
 
-                        // MARK: 2. Single-Layer AI Quick-Setup Card (Zero Nested Card-in-Card)
-                        aiInstallCard
-                            .padding(.horizontal, 20)
+                            Spacer().frame(height: 22)
 
-                        Spacer(minLength: 20)
-
-                        // MARK: 3. Thumb-Zone Action Stack (Always Above the Fold)
-                        VStack(spacing: 11) {
-                            HStack(spacing: 5) {
-                                Image(systemName: "checkmark.shield.fill")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundColor(.teal)
-                                Text(String(localized: "电脑终端出码后扫码直连 · 不上传 OAuth 凭证"))
-                                    .font(.system(size: 12))
-                                    .foregroundColor(.secondary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.82)
-                            }
-                            .padding(.bottom, 1)
-
-                            // Primary CTA: Scan QR
-                            Button(action: onScanTapped) {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "qrcode.viewfinder")
-                                        .font(.system(size: 17, weight: .semibold))
-                                    Text(String(localized: "扫描电脑端配对二维码"))
-                                        .font(.system(size: 16, weight: .semibold))
+                            // MARK: 3. Thumb-Zone Action Stack (Always Above the Fold)
+                            VStack(spacing: 0) {
+                                HStack(spacing: 5.5) {
+                                    Image(systemName: "checkmark.shield.fill")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundColor(.teal)
+                                    Text(String(localized: "电脑终端出码后扫码直连 · 不上传 OAuth 凭证"))
+                                        .font(.system(size: 12))
+                                        .foregroundColor(.secondary)
                                         .lineLimit(1)
-                                        .minimumScaleFactor(0.85)
+                                        .minimumScaleFactor(0.82)
                                 }
-                                .padding(.horizontal, 12)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 52)
-                                .foregroundColor(.white)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                        .fill(primaryBrandColor)
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                        .strokeBorder(
-                                            LinearGradient(
-                                                colors: [Color.white.opacity(0.22), Color.white.opacity(0.02)],
-                                                startPoint: .top,
-                                                endPoint: .bottom
-                                            ),
-                                            lineWidth: 0.75
+                                .padding(.bottom, 9)
+
+                                VStack(spacing: 10) {
+                                    // Primary CTA: Scan QR
+                                    Button(action: onScanTapped) {
+                                        HStack(spacing: 8) {
+                                            Image(systemName: "qrcode.viewfinder")
+                                                .font(.system(size: 17, weight: .semibold))
+                                            Text(String(localized: "扫描电脑端配对二维码"))
+                                                .font(.system(size: 16, weight: .semibold))
+                                                .lineLimit(1)
+                                                .minimumScaleFactor(0.85)
+                                        }
+                                        .padding(.horizontal, 12)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 51)
+                                        .foregroundColor(.white)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 14.5, style: .continuous)
+                                                .fill(primaryBrandColor)
                                         )
-                                )
-                                .shadow(
-                                    color: primaryBrandColor.opacity(colorScheme == .dark ? 0.26 : 0.18),
-                                    radius: 10,
-                                    x: 0,
-                                    y: 4
-                                )
-                            }
-                            .buttonStyle(OnboardingScaleButtonStyle())
-
-                            // Secondary CTA: Offline Demo (Guideline 2.1 compliant, above the fold)
-                            if let onDemoTapped {
-                                Button(action: onDemoTapped) {
-                                    HStack(spacing: 8) {
-                                        Image(systemName: "play.circle.fill")
-                                            .font(.system(size: 17, weight: .medium))
-                                            .foregroundColor(accentTextColor)
-                                        Text(String(localized: "体验离线演示"))
-                                            .font(.system(size: 15.5, weight: .semibold))
-                                            .foregroundColor(.primary)
-                                            .lineLimit(1)
-                                            .minimumScaleFactor(0.85)
-                                        Text(String(localized: "无需电脑"))
-                                            .font(.system(size: 11, weight: .semibold))
-                                            .foregroundColor(accentTextColor)
-                                            .lineLimit(1)
-                                            .fixedSize()
-                                            .padding(.horizontal, 7)
-                                            .padding(.vertical, 2.5)
-                                            .background(
-                                                Capsule()
-                                                    .fill(primaryBrandColor.opacity(colorScheme == .dark ? 0.20 : 0.10))
-                                            )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 14.5, style: .continuous)
+                                                .strokeBorder(
+                                                    LinearGradient(
+                                                        colors: [Color.white.opacity(0.22), Color.white.opacity(0.02)],
+                                                        startPoint: .top,
+                                                        endPoint: .bottom
+                                                    ),
+                                                    lineWidth: 0.75
+                                                )
+                                        )
+                                        .shadow(
+                                            color: primaryBrandColor.opacity(colorScheme == .dark ? 0.26 : 0.18),
+                                            radius: 10,
+                                            x: 0,
+                                            y: 4
+                                        )
                                     }
-                                    .padding(.horizontal, 12)
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 49)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                            .fill(cardSurfaceColor)
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 15, style: .continuous)
-                                            .stroke(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08), lineWidth: 1)
-                                    )
-                                }
-                                .buttonStyle(OnboardingScaleButtonStyle())
-                                .accessibilityIdentifier("demoModeButton")
-                            }
+                                    .buttonStyle(OnboardingScaleButtonStyle())
 
-                            // Tertiary quiet utility links
-                            HStack(spacing: 0) {
-                                if let onManualInputTapped {
-                                    Button(action: onManualInputTapped) {
-                                        HStack(spacing: 5) {
-                                            Image(systemName: "link")
-                                                .font(.system(size: 12, weight: .medium))
-                                            Text(String(localized: "粘贴配对链接或手动输入"))
+                                    // Secondary CTA: Offline Demo (Guideline 2.1 compliant, above the fold)
+                                    if let onDemoTapped {
+                                        Button(action: onDemoTapped) {
+                                            HStack(spacing: 8) {
+                                                Image(systemName: "play.circle.fill")
+                                                    .font(.system(size: 17, weight: .medium))
+                                                    .foregroundColor(accentTextColor)
+                                                Text(String(localized: "体验离线演示"))
+                                                    .font(.system(size: 15.5, weight: .semibold))
+                                                    .foregroundColor(.primary)
+                                                    .lineLimit(1)
+                                                    .minimumScaleFactor(0.85)
+                                                Text(String(localized: "无需电脑"))
+                                                    .font(.system(size: 11, weight: .semibold))
+                                                    .foregroundColor(accentTextColor)
+                                                    .lineLimit(1)
+                                                    .fixedSize()
+                                                    .padding(.horizontal, 7)
+                                                    .padding(.vertical, 2.5)
+                                                    .background(
+                                                        Capsule()
+                                                            .fill(primaryBrandColor.opacity(colorScheme == .dark ? 0.20 : 0.10))
+                                                    )
+                                            }
+                                            .padding(.horizontal, 12)
+                                            .frame(maxWidth: .infinity)
+                                            .frame(height: 48)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 14.5, style: .continuous)
+                                                    .fill(cardSurfaceColor)
+                                            )
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 14.5, style: .continuous)
+                                                    .stroke(Color.primary.opacity(colorScheme == .dark ? 0.12 : 0.08), lineWidth: 1)
+                                            )
+                                        }
+                                        .buttonStyle(OnboardingScaleButtonStyle())
+                                        .accessibilityIdentifier("demoModeButton")
+                                    }
+                                }
+
+                                // Tertiary quiet utility links
+                                HStack(spacing: 0) {
+                                    if let onManualInputTapped {
+                                        Button(action: onManualInputTapped) {
+                                            HStack(spacing: 5) {
+                                                Image(systemName: "link")
+                                                    .font(.system(size: 12, weight: .medium))
+                                                Text(String(localized: "粘贴配对链接或手动输入"))
+                                                    .font(.system(size: 13, weight: .medium))
+                                                    .lineLimit(1)
+                                                    .minimumScaleFactor(0.82)
+                                            }
+                                            .foregroundColor(.secondary)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 7)
+                                            .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+
+                                        Text("·")
+                                            .font(.system(size: 13, weight: .bold))
+                                            .foregroundColor(.secondary.opacity(0.45))
+                                    }
+
+                                    Button(action: {
+                                        if let url = URL(string: AppUILanguage.current.githubReadmeURLString) {
+                                            openURL(url)
+                                        }
+                                    }) {
+                                        HStack(spacing: 4) {
+                                            Text(String(localized: "GitHub 指南"))
                                                 .font(.system(size: 13, weight: .medium))
                                                 .lineLimit(1)
-                                                .minimumScaleFactor(0.82)
+                                                .fixedSize()
+                                            Image(systemName: "arrow.up.right")
+                                                .font(.system(size: 10.5, weight: .semibold))
+                                                .flipsForRightToLeftLayoutDirection(true)
                                         }
                                         .foregroundColor(.secondary)
                                         .padding(.horizontal, 10)
@@ -231,38 +260,15 @@ public struct OnboardingGuideView: View {
                                         .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
-
-                                    Text("·")
-                                        .font(.system(size: 13, weight: .bold))
-                                        .foregroundColor(.secondary.opacity(0.45))
                                 }
-
-                                Button(action: {
-                                    if let url = URL(string: AppUILanguage.current.githubReadmeURLString) {
-                                        openURL(url)
-                                    }
-                                }) {
-                                    HStack(spacing: 4) {
-                                        Text(String(localized: "GitHub 指南"))
-                                            .font(.system(size: 13, weight: .medium))
-                                            .lineLimit(1)
-                                            .fixedSize()
-                                        Image(systemName: "arrow.up.right")
-                                            .font(.system(size: 10.5, weight: .semibold))
-                                            .flipsForRightToLeftLayoutDirection(true)
-                                    }
-                                    .foregroundColor(.secondary)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 7)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
+                                .padding(.top, 9)
                             }
-                            .padding(.top, 1)
+                            .padding(.horizontal, 20)
                         }
-                        .padding(.horizontal, 20)
-                        .padding(.bottom, 14)
+
+                        Spacer(minLength: 16)
                     }
+                    .padding(.bottom, 24)
                     .frame(maxWidth: 460)
                     .frame(maxWidth: .infinity)
                     .frame(minHeight: geometry.size.height)
@@ -287,11 +293,11 @@ public struct OnboardingGuideView: View {
 
     private var logoBadge: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 19, style: .continuous)
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .fill(colorScheme == .dark ? Color(white: 0.11) : Color.white)
-                .frame(width: 66, height: 66)
+                .frame(width: 62, height: 62)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 19, style: .continuous)
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .strokeBorder(
                             LinearGradient(
                                 colors: colorScheme == .dark
@@ -315,7 +321,7 @@ public struct OnboardingGuideView: View {
             Image("AppLogoTransparent")
                 .resizable()
                 .aspectRatio(contentMode: .fit)
-                .frame(width: 42, height: 42)
+                .frame(width: 40, height: 40)
         }
     }
 
@@ -363,7 +369,7 @@ public struct OnboardingGuideView: View {
     }
 
     private var aiInstallCard: some View {
-        VStack(alignment: .leading, spacing: 11) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Image(systemName: "sparkles")
                     .font(.system(size: 12.5, weight: .semibold))
@@ -413,7 +419,7 @@ public struct OnboardingGuideView: View {
                 Text(agentInstallPrompt)
                     .font(.system(size: 12.5, weight: .regular))
                     .foregroundColor(.primary.opacity(0.90))
-                    .lineSpacing(3.5)
+                    .lineSpacing(3.0)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -484,15 +490,15 @@ public struct OnboardingGuideView: View {
                 .foregroundColor(.secondary.opacity(0.85))
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.top, -2)
+                .padding(.top, -1)
         }
         .padding(14)
         .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: 17, style: .continuous)
                 .fill(cardSurfaceColor)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: 17, style: .continuous)
                 .stroke(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.07), lineWidth: 0.9)
         )
     }
