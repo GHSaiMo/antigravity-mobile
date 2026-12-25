@@ -932,13 +932,36 @@ fun SidecarBrowserDialog(
         host.isNotEmpty() && E2eeCrypto.isRelayHost(host)
     }
 
-    val proxy = remember(launch.allowedPathPrefix) {
+    val proxy = remember(launch.allowedPathPrefix, launch.isDevPreview) {
         DesktopWorkbenchLoopbackProxy(
             apiClient = apiClient,
             prefs = prefs,
-            allowedPathPrefix = launch.allowedPathPrefix,
-            injectDesktopCookies = false
+            allowedPathPrefix = if (launch.isDevPreview) null else launch.allowedPathPrefix,
+            upstreamMountPrefix = if (launch.isDevPreview) launch.allowedPathPrefix else null,
+            injectDesktopCookies = false,
+            onDiagnosticEvent = if (launch.isDevPreview) {
+                { level, msg ->
+                    DiagnosticLogStore.record(
+                        tag = "DevPreview",
+                        message = "port=${launch.scopeSegment} $msg",
+                        level = level
+                    )
+                }
+            } else {
+                null
+            }
         )
+    }
+
+    val initialLoadTarget = remember(launch) {
+        if (launch.isDevPreview) {
+            DesktopWorkbenchLoopbackProxy.stripMountPrefixFromLocation(
+                launch.relativeTargetPath,
+                launch.allowedPathPrefix
+            ).let { if (it.startsWith("/")) it else "/" }
+        } else {
+            launch.relativeTargetPath
+        }
     }
 
     var pageTitle by remember(launch) { mutableStateOf(launch.title) }
@@ -947,7 +970,8 @@ fun SidecarBrowserDialog(
     var isLoading by remember { mutableStateOf(true) }
     var progress by remember { mutableStateOf(0.1f) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var lastRelativeTarget by remember(launch) { mutableStateOf(launch.relativeTargetPath) }
+    var lastRelativeTarget by remember(launch) { mutableStateOf(initialLoadTarget) }
+    val consoleErrorCount = remember(launch) { java.util.concurrent.atomic.AtomicInteger(0) }
     var bootstrapUrlToLoad by remember(launch) { mutableStateOf<String?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var webViewGeneration by remember(launch) { mutableIntStateOf(0) }
@@ -1032,7 +1056,7 @@ fun SidecarBrowserDialog(
     }
 
     LaunchedEffect(launch) {
-        startProxyAndLoad(launch.relativeTargetPath)
+        startProxyAndLoad(initialLoadTarget)
     }
 
     DisposableEffect(proxy) {
@@ -1226,9 +1250,15 @@ fun SidecarBrowserDialog(
                                 scope.launch {
                                     val ticket = apiClient.getWsTicket().getOrNull()
                                     val full = if (launch.isDevPreview) {
+                                        val cleanSub = if (lastRelativeTarget.startsWith("/")) lastRelativeTarget else "/$lastRelativeTarget"
+                                        val externalTarget = if (cleanSub == launch.allowedPathPrefix || cleanSub.startsWith("${launch.allowedPathPrefix}/")) {
+                                            cleanSub
+                                        } else {
+                                            "${launch.allowedPathPrefix}$cleanSub"
+                                        }
                                         SidecarUrlHelper.appendQueryParamPreservingFragment(
                                             baseUrl = base,
-                                            relativeTarget = lastRelativeTarget,
+                                            relativeTarget = externalTarget,
                                             key = "ticket",
                                             value = ticket
                                         )
@@ -1309,7 +1339,9 @@ fun SidecarBrowserDialog(
                                     ViewGroup.LayoutParams.MATCH_PARENT,
                                     ViewGroup.LayoutParams.MATCH_PARENT
                                 )
-                                wv.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                                if (!launch.isDevPreview) {
+                                    wv.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                                }
                                 runCatching {
                                     CookieManager.getInstance().setAcceptCookie(true)
                                     CookieManager.getInstance().setAcceptThirdPartyCookies(wv, false)
@@ -1347,6 +1379,23 @@ fun SidecarBrowserDialog(
                                         if (clean.isNotEmpty() && !clean.startsWith("127.0.0.1")) {
                                             pageTitle = clean
                                         }
+                                    }
+
+                                    override fun onConsoleMessage(consoleMessage: android.webkit.ConsoleMessage?): Boolean {
+                                        if (launch.isDevPreview &&
+                                            consoleMessage?.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR &&
+                                            consoleErrorCount.incrementAndGet() <= 8
+                                        ) {
+                                            val msg = consoleMessage.message().orEmpty().trim().take(200)
+                                            if (msg.isNotEmpty()) {
+                                                DiagnosticLogStore.record(
+                                                    tag = "DevPreview",
+                                                    message = "port=${launch.scopeSegment} console_error: $msg",
+                                                    level = "WARN"
+                                                )
+                                            }
+                                        }
+                                        return super.onConsoleMessage(consoleMessage)
                                     }
 
                                     override fun onShowFileChooser(
@@ -1425,7 +1474,15 @@ fun SidecarBrowserDialog(
                                                 val q = u.rawQuery?.let { "?$it" }.orEmpty()
                                                 val f = u.rawFragment?.let { "#$it" }.orEmpty()
                                                 val rel = "$p$q$f"
-                                                if (DesktopWorkbenchLoopbackProxy.isPathAllowedByScope(rel, launch.allowedPathPrefix)) {
+                                                if (launch.isDevPreview) {
+                                                    val stripped = DesktopWorkbenchLoopbackProxy.stripMountPrefixFromLocation(
+                                                        rel,
+                                                        launch.allowedPathPrefix
+                                                    )
+                                                    if (DesktopWorkbenchLoopbackProxy.isSafeRootMountedPath(stripped)) {
+                                                        lastRelativeTarget = stripped
+                                                    }
+                                                } else if (DesktopWorkbenchLoopbackProxy.isPathAllowedByScope(rel, launch.allowedPathPrefix)) {
                                                     lastRelativeTarget = rel
                                                 }
                                             }

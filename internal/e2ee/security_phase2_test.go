@@ -234,7 +234,7 @@ func TestHandleRPC_AllowlistsClientMgyHeadersAndEmitsClockSkewHeader(t *testing.
 	}
 	const devID = "dev-hdr-allow"
 
-	var gotQueueAware, gotDraftScope, gotLang, gotInteractionSource, gotHubToken, gotRelay string
+	var gotQueueAware, gotDraftScope, gotLang, gotInteractionSource, gotDevPreviewMount, gotHubToken, gotRelay string
 	var capabilities, spoof string
 	h := &Handler{
 		LookupAEAD: func(id string) (cipher.AEAD, bool) {
@@ -248,6 +248,7 @@ func TestHandleRPC_AllowlistsClientMgyHeadersAndEmitsClockSkewHeader(t *testing.
 			gotDraftScope = r.Header.Get("X-Mgy-Draft-Scope")
 			gotLang = r.Header.Get("X-Mgy-Lang")
 			gotInteractionSource = r.Header.Get("X-Mgy-Interaction-Source")
+			gotDevPreviewMount = r.Header.Get("X-Mgy-Dev-Preview-Mount")
 			capabilities = r.Header.Get("X-MGY-AI-Assist-Capabilities")
 			spoof = r.Header.Get("X-MGY-AI-Assist-Capabilities-Internal")
 			gotHubToken = r.Header.Get("X-Mgy-Hub-Token")
@@ -267,6 +268,7 @@ func TestHandleRPC_AllowlistsClientMgyHeadersAndEmitsClockSkewHeader(t *testing.
 			"X-Mgy-Draft-Scope":                     "mobile",
 			"X-Mgy-Lang":                            "ja",
 			"X-Mgy-Interaction-Source":              "android_card_submit",
+			"X-Mgy-Dev-Preview-Mount":               "root",
 			"X-Mgy-Hub-Token":                       "forged-hub-secret",
 			"X-Mgy-Relay":                           "1",
 		},
@@ -279,8 +281,8 @@ func TestHandleRPC_AllowlistsClientMgyHeadersAndEmitsClockSkewHeader(t *testing.
 	if rr.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d body=%s", rr.Code, rr.Body.String())
 	}
-	if gotQueueAware != "1" || gotDraftScope != "mobile" || gotLang != "ja" || gotInteractionSource != "android_card_submit" {
-		t.Fatalf("allowlisted client headers stripped: queue=%q scope=%q lang=%q src=%q", gotQueueAware, gotDraftScope, gotLang, gotInteractionSource)
+	if gotQueueAware != "1" || gotDraftScope != "mobile" || gotLang != "ja" || gotInteractionSource != "android_card_submit" || gotDevPreviewMount != "root" {
+		t.Fatalf("allowlisted client headers stripped: queue=%q scope=%q lang=%q src=%q devPreviewMount=%q", gotQueueAware, gotDraftScope, gotLang, gotInteractionSource, gotDevPreviewMount)
 	}
 	if gotHubToken != "" || gotRelay != "" {
 		t.Fatalf("restricted internal headers leaked: hubToken=%q relay=%q", gotHubToken, gotRelay)

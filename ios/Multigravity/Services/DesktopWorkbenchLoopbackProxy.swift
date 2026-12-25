@@ -26,6 +26,8 @@ import Security
 public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendable {
     public static let bootstrapPath = "/__mgy_app_boot"
     public static let sessionCookieName = "__mgy_loopback_sid"
+    public static let devPreviewMountHeader = "X-Mgy-Dev-Preview-Mount"
+    public static let upstreamSetCookiesHeader = "X-Mgy-Upstream-Set-Cookies"
     private static let wsGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
     private static let maxHeaderBytes = 64 * 1024
     private static let maxRequestBodyBytes = 64 * 1024 * 1024
@@ -64,17 +66,22 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
 
     private let resolveUpstreamEndpoints: @Sendable () async -> (primary: URL?, fallbackCloud: URL?)
     private let onDesktopStatusObserved: (@Sendable (String) -> Void)?
+    private let onDiagnosticEvent: (@Sendable (String, String) -> Void)?
     private let allowedPathPrefix: String?
+    private let upstreamMountPrefix: String?
     private let injectDesktopCookies: Bool
 
     public init(
         resolveUpstreamEndpoints: @escaping @Sendable () async -> (primary: URL?, fallbackCloud: URL?),
         onDesktopStatusObserved: (@Sendable (String) -> Void)? = nil,
         allowedPathPrefix: String? = nil,
-        injectDesktopCookies: Bool = true
+        upstreamMountPrefix: String? = nil,
+        injectDesktopCookies: Bool = true,
+        onDiagnosticEvent: (@Sendable (String, String) -> Void)? = nil
     ) {
         self.resolveUpstreamEndpoints = resolveUpstreamEndpoints
         self.onDesktopStatusObserved = onDesktopStatusObserved
+        self.onDiagnosticEvent = onDiagnosticEvent
         let cleanPrefix = allowedPathPrefix?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -82,6 +89,14 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
             self.allowedPathPrefix = "/\(cleanPrefix)"
         } else {
             self.allowedPathPrefix = nil
+        }
+        let cleanMount = upstreamMountPrefix?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if let cleanMount, !cleanMount.isEmpty {
+            self.upstreamMountPrefix = "/\(cleanMount)"
+        } else {
+            self.upstreamMountPrefix = nil
         }
         self.injectDesktopCookies = injectDesktopCookies
     }
@@ -139,7 +154,13 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
     public func bootstrapURL(targetPath: String) -> URL? {
         let (port, secret) = stateLock.withLock { ($0.isRunning ? $0.port : UInt16(0), $0.secret) }
         guard port > 0 else { return nil }
-        guard let safeTarget = Self.sanitizeScopedBootstrapTarget(targetPath, allowedPrefix: allowedPathPrefix) else {
+        let safeTarget: String?
+        if let upstreamMountPrefix {
+            safeTarget = Self.sanitizeRootBootstrapTarget(targetPath, mountPrefix: upstreamMountPrefix)
+        } else {
+            safeTarget = Self.sanitizeScopedBootstrapTarget(targetPath, allowedPrefix: allowedPathPrefix)
+        }
+        guard let safeTarget else {
             return nil
         }
         var comps = URLComponents()
@@ -430,19 +451,31 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
 
             let cookieSecret = Self.extractCookieValue(req.firstHeader("cookie"), name: Self.sessionCookieName)
             guard Self.constantTimeEquals(cookieSecret, secret) else {
+                onDiagnosticEvent?("WARN", "Loopback 403 unauthorized session path=\(Self.redactedLogPath(req.path))")
                 await sendSimpleResponse(conn, status: 403, reason: "Forbidden", body: "Unauthorized loopback session")
                 return
             }
 
-            guard Self.isPathAllowedByScope(req.path, allowedPrefix: allowedPathPrefix) else {
-                await sendSimpleResponse(conn, status: 403, reason: "Forbidden", body: "Path out of scope")
-                return
+            if let upstreamMountPrefix {
+                guard Self.isSafeRootMountedPath(req.path),
+                      Self.mapLocalTargetToUpstream(req.rawTarget, mountPrefix: upstreamMountPrefix) != nil else {
+                    onDiagnosticEvent?("WARN", "Loopback 403 invalid root-mount path=\(Self.redactedLogPath(req.path))")
+                    await sendSimpleResponse(conn, status: 403, reason: "Forbidden", body: "Path out of scope")
+                    return
+                }
+            } else {
+                guard Self.isPathAllowedByScope(req.path, allowedPrefix: allowedPathPrefix) else {
+                    onDiagnosticEvent?("WARN", "Loopback 403 out of scope path=\(Self.redactedLogPath(req.path))")
+                    await sendSimpleResponse(conn, status: 403, reason: "Forbidden", body: "Path out of scope")
+                    return
+                }
             }
 
             let isWS = req.firstHeader("upgrade")?.caseInsensitiveCompare("websocket") == .orderedSame
                 && (req.firstHeader("connection")?.lowercased().contains("upgrade") == true)
             if isWS {
                 guard Self.isValidLoopbackOriginHeader(req.firstHeader("origin"), expectedPort: expectedPort) else {
+                    onDiagnosticEvent?("WARN", "Loopback 403 invalid WS origin path=\(Self.redactedLogPath(req.path))")
                     await sendSimpleResponse(conn, status: 403, reason: "Forbidden", body: "Invalid WebSocket origin")
                     return
                 }
@@ -450,7 +483,8 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
                 return
             }
 
-            if Self.isSidecarEventStreamRequest(method: req.method, path: req.path, acceptHeader: req.firstHeader("accept")) {
+            let effectiveSSEPath = upstreamMountPrefix.flatMap { Self.mapLocalTargetToUpstream(req.path, mountPrefix: $0) } ?? req.path
+            if Self.isSidecarEventStreamRequest(method: req.method, path: effectiveSSEPath, acceptHeader: req.firstHeader("accept")) {
                 let handled = await handleSidecarSSEViaRPCMux(req: req, reader: reader, conn: conn)
                 if handled {
                     return
@@ -471,7 +505,13 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
             return
         }
         let target: String
-        if let allowedPathPrefix {
+        if let upstreamMountPrefix {
+            guard let rootTarget = Self.sanitizeRootBootstrapTarget(queryItems["target"], mountPrefix: upstreamMountPrefix) else {
+                await sendSimpleResponse(conn, status: 403, reason: "Forbidden", body: "Invalid bootstrap target")
+                return
+            }
+            target = rootTarget
+        } else if let allowedPathPrefix {
             guard let scoped = Self.sanitizeScopedBootstrapTarget(queryItems["target"], allowedPrefix: allowedPathPrefix) else {
                 await sendSimpleResponse(conn, status: 403, reason: "Forbidden", body: "Invalid bootstrap target")
                 return
@@ -503,15 +543,26 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
             return false
         }
 
+        let upstreamRawTarget: String
+        if let upstreamMountPrefix {
+            guard let mapped = Self.mapLocalTargetToUpstream(req.rawTarget, mountPrefix: upstreamMountPrefix) else {
+                await sendSimpleResponse(conn, status: 403, reason: "Forbidden", body: "Path out of scope")
+                return false
+            }
+            upstreamRawTarget = mapped
+        } else {
+            upstreamRawTarget = req.rawTarget
+        }
+
         let buildUpstreamRequest: (URL) -> URLRequest? = { base in
-            guard let targetURL = Self.buildUpstreamURL(base: base, rawTarget: req.rawTarget) else {
+            guard let targetURL = Self.buildUpstreamURL(base: base, rawTarget: upstreamRawTarget) else {
                 return nil
             }
             var urlReq = URLRequest(url: targetURL)
             urlReq.httpMethod = req.method.uppercased()
             urlReq.timeoutInterval = 120
             var hasAcceptLang = false
-            let isScopedSidecarOrPreview = (self.allowedPathPrefix != nil)
+            let isScopedSidecarOrPreview = (self.allowedPathPrefix != nil || self.upstreamMountPrefix != nil)
             for (k, values) in req.headers {
                 if Self.hopByHopRequestHeaders.contains(k) || k == "cookie" || k == "authorization" {
                     continue
@@ -523,6 +574,9 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
                 for v in values {
                     urlReq.addValue(v, forHTTPHeaderField: k)
                 }
+            }
+            if self.upstreamMountPrefix != nil {
+                urlReq.setValue("root", forHTTPHeaderField: Self.devPreviewMountHeader)
             }
             let forwardedCookie = Self.stripLoopbackCookie(
                 req.firstHeader("cookie"),
@@ -564,10 +618,12 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
                     (data, response) = try await NetworkTransport.shared.send(request: fallbackReq)
                     usedBase = fallbackBase
                 } catch let fallbackErr {
+                    onDiagnosticEvent?("ERROR", "HTTP forward failed (fallback) \(req.method) \(Self.redactedLogPath(req.path)): \(fallbackErr.localizedDescription)")
                     await sendSimpleResponse(conn, status: 502, reason: "Bad Gateway", body: fallbackErr.localizedDescription)
                     return false
                 }
             } else {
+                onDiagnosticEvent?("ERROR", "HTTP forward failed \(req.method) \(Self.redactedLogPath(req.path)): \(error.localizedDescription)")
                 await sendSimpleResponse(conn, status: 502, reason: "Bad Gateway", body: error.localizedDescription)
                 return false
             }
@@ -576,6 +632,13 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
         guard let http = response as? HTTPURLResponse else {
             await sendSimpleResponse(conn, status: 502, reason: "Bad Gateway", body: "Non-HTTP upstream response")
             return false
+        }
+
+        if http.statusCode >= 400 {
+            onDiagnosticEvent?(
+                http.statusCode >= 500 ? "ERROR" : "WARN",
+                "HTTP \(http.statusCode) \(req.method) \(Self.redactedLogPath(req.path))"
+            )
         }
 
         if let desktopStatus = http.value(forHTTPHeaderField: "X-Mgy-Desktop-Status")?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -603,8 +666,21 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
                 }
                 continue
             }
+            if lower == Self.upstreamSetCookiesHeader.lowercased() {
+                if upstreamMountPrefix != nil {
+                    for rawCookie in Self.parseUpstreamSetCookiesHeader(val) {
+                        if let clean = Self.sanitizeSetCookieForLoopback(rawCookie, rejectReservedGatewayCookies: true) {
+                            head += "Set-Cookie: \(clean)\r\n"
+                        }
+                    }
+                }
+                continue
+            }
             if lower == "location" {
-                let rewritten = Self.rewriteRedirectLocation(val, upstreamBase: usedBase)
+                var rewritten = Self.rewriteRedirectLocation(val, upstreamBase: usedBase)
+                if let upstreamMountPrefix {
+                    rewritten = Self.stripMountPrefixFromLocation(rewritten, mountPrefix: upstreamMountPrefix)
+                }
                 if !rewritten.isEmpty {
                     head += "Location: \(rewritten)\r\n"
                 }
@@ -671,8 +747,19 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
             return
         }
 
+        let upstreamWSTarget: String
+        if let upstreamMountPrefix {
+            guard let mapped = Self.mapLocalTargetToUpstream(req.rawTarget, mountPrefix: upstreamMountPrefix) else {
+                await sendSimpleResponse(conn, status: 403, reason: "Forbidden", body: "Path out of scope")
+                return
+            }
+            upstreamWSTarget = mapped
+        } else {
+            upstreamWSTarget = req.rawTarget
+        }
+
         let tryOpen: (URL) async -> GatewayWebSocketTask? = { base in
-            guard let wsURL = Self.buildUpstreamWSURL(base: base, rawTarget: req.rawTarget) else { return nil }
+            guard let wsURL = Self.buildUpstreamWSURL(base: base, rawTarget: upstreamWSTarget) else { return nil }
             var wsReq = URLRequest(url: wsURL)
             wsReq.timeoutInterval = 15
             let forwardedCookie = Self.stripLoopbackCookie(
@@ -683,6 +770,9 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
                 wsReq.setValue(forwardedCookie, forHTTPHeaderField: "Cookie")
             }
             wsReq.setValue(DeviceTitleTargetLanguage.current().bcp47Tag, forHTTPHeaderField: "Accept-Language")
+            if self.upstreamMountPrefix != nil {
+                wsReq.setValue("root", forHTTPHeaderField: Self.devPreviewMountHeader)
+            }
             if let token = KeychainHelper.shared.read(key: .deviceToken)?.trimmingCharacters(in: .whitespacesAndNewlines),
                !token.isEmpty {
                 wsReq.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -734,6 +824,7 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
         }
 
         guard let wsTask = upstreamWS else {
+            onDiagnosticEvent?("WARN", "WS upgrade failed path=\(Self.redactedLogPath(req.path))")
             await sendSimpleResponse(conn, status: 502, reason: "Bad Gateway", body: "Upstream WebSocket failed")
             return
         }
@@ -746,11 +837,16 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
         }
 
         let accept = Self.computeWebSocketAccept(clientKey: clientKey)
-        let handshake =
+        var handshake =
             "HTTP/1.1 101 Switching Protocols\r\n" +
             "Upgrade: websocket\r\n" +
             "Connection: Upgrade\r\n" +
-            "Sec-WebSocket-Accept: \(accept)\r\n\r\n"
+            "Sec-WebSocket-Accept: \(accept)\r\n"
+        if let negotiated = wsTask.negotiatedSubprotocol.map({ Self.sanitizeHTTPHeaderValue($0).trimmingCharacters(in: .whitespacesAndNewlines) }),
+           !negotiated.isEmpty {
+            handshake += "Sec-WebSocket-Protocol: \(negotiated)\r\n"
+        }
+        handshake += "\r\n"
         do {
             try await sendAll(conn, Data(handshake.utf8))
         } catch {
@@ -950,10 +1046,19 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
 
         let streamID: UInt32 = 1
         let safeHeaders = Self.filterRPCMuxSidecarHeaders(req.headers)
+        let upstreamSSETarget: String
+        if let upstreamMountPrefix {
+            guard let mapped = Self.mapLocalTargetToUpstream(req.rawTarget, mountPrefix: upstreamMountPrefix) else {
+                return false
+            }
+            upstreamSSETarget = mapped
+        } else {
+            upstreamSSETarget = req.rawTarget
+        }
         guard let openFrame = Self.encodeRPCMuxOpenFrame(
             streamID: streamID,
             method: "GET",
-            path: req.rawTarget,
+            path: upstreamSSETarget,
             headers: safeHeaders
         ) else {
             return false
@@ -1038,7 +1143,10 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
                     if lower == "content-type" { hasContentType = true }
                     let val = Self.sanitizeHTTPHeaderValue(String(describing: rawVal))
                     if lower == "location" {
-                        let rewritten = Self.rewriteRedirectLocation(val, upstreamBase: usedBase)
+                        var rewritten = Self.rewriteRedirectLocation(val, upstreamBase: usedBase)
+                        if let upstreamMountPrefix {
+                            rewritten = Self.stripMountPrefixFromLocation(rewritten, mountPrefix: upstreamMountPrefix)
+                        }
                         if !rewritten.isEmpty {
                             head += "Location: \(rewritten)\r\n"
                         }
@@ -1393,6 +1501,129 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
         return t
     }
 
+    static func isSafeRootMountedPath(_ rawPath: String) -> Bool {
+        let pathOnly: String = {
+            if let qIdx = rawPath.firstIndex(where: { $0 == "?" || $0 == "#" }) {
+                return String(rawPath[..<qIdx])
+            }
+            return rawPath
+        }()
+        if pathOnly.isEmpty || !pathOnly.hasPrefix("/") || pathOnly.hasPrefix("//") {
+            return false
+        }
+        if pathOnly.contains("\\") || pathOnly.contains("\r") || pathOnly.contains("\n") || pathOnly.contains("\0") {
+            return false
+        }
+        let lower = pathOnly.lowercased()
+        if lower.contains("%2e") || lower.contains("%5c") || lower.contains("%00") {
+            return false
+        }
+        let segments = pathOnly.split(separator: "/", omittingEmptySubsequences: false)
+        for seg in segments {
+            if seg == ".." || seg == "." {
+                return false
+            }
+        }
+        return true
+    }
+
+    static func sanitizeRootBootstrapTarget(_ raw: String?, mountPrefix: String) -> String? {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let candidate = trimmed.isEmpty ? "/" : trimmed
+        guard !candidate.contains("\r"), !candidate.contains("\n"), !candidate.contains("\0"), !candidate.contains("\\") else {
+            return nil
+        }
+        let stripped = stripMountPrefixFromLocation(candidate, mountPrefix: mountPrefix)
+        guard isSafeRootMountedPath(stripped) else {
+            return nil
+        }
+        return stripped
+    }
+
+    static func mapLocalTargetToUpstream(_ rawTarget: String, mountPrefix: String) -> String? {
+        guard !rawTarget.contains("#"),
+              !rawTarget.contains("\r"), !rawTarget.contains("\n"), !rawTarget.contains("\0"), !rawTarget.contains("\\") else {
+            return nil
+        }
+        let pathPart: String
+        let queryPart: String
+        if let qIdx = rawTarget.firstIndex(of: "?") {
+            pathPart = String(rawTarget[..<qIdx])
+            queryPart = String(rawTarget[qIdx...])
+        } else {
+            pathPart = rawTarget
+            queryPart = ""
+        }
+        guard isSafeRootMountedPath(pathPart) else { return nil }
+        // Collapse repeated internal slashes (e.g. Vite /@fs//...) so upstream canonical path checks pass.
+        var collapsed = ""
+        collapsed.reserveCapacity(pathPart.count)
+        var prevSlash = false
+        for ch in pathPart {
+            if ch == "/" {
+                if !prevSlash { collapsed.append(ch) }
+                prevSlash = true
+            } else {
+                collapsed.append(ch)
+                prevSlash = false
+            }
+        }
+        guard isSafeRootMountedPath(collapsed) else { return nil }
+        let normMount = "/" + mountPrefix.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let mappedPath: String
+        if collapsed == normMount || collapsed.hasPrefix(normMount + "/") {
+            // Backward compatibility: older gateways without root-mount support still emit prefixed links.
+            mappedPath = collapsed
+        } else {
+            mappedPath = normMount + collapsed
+        }
+        guard mappedPath == normMount || mappedPath.hasPrefix(normMount + "/"),
+              !mappedPath.contains("//") else {
+            return nil
+        }
+        return mappedPath + queryPart
+    }
+
+    static func stripMountPrefixFromLocation(_ location: String, mountPrefix: String) -> String {
+        let clean = Self.sanitizeHTTPHeaderValue(location).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clean.hasPrefix("/"), !clean.hasPrefix("//") else { return clean }
+        let normMount = "/" + mountPrefix.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if clean == normMount {
+            return "/"
+        }
+        if clean.hasPrefix(normMount + "/") {
+            let rest = String(clean.dropFirst(normMount.count))
+            return rest.isEmpty ? "/" : rest
+        }
+        if clean.hasPrefix(normMount + "?") || clean.hasPrefix(normMount + "#") {
+            return "/" + String(clean.dropFirst(normMount.count))
+        }
+        return clean
+    }
+
+    static func isReservedGatewayCookieName(_ name: String) -> Bool {
+        let lower = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lower.isEmpty { return true }
+        return lower == sessionCookieName
+            || lower == "csrftoken"
+            || lower == "csrf_token"
+            || lower.hasPrefix("agy_")
+            || lower.hasPrefix("mgy_")
+    }
+
+    static func parseUpstreamSetCookiesHeader(_ rawValue: String) -> [String] {
+        guard let data = rawValue.data(using: .utf8),
+              let arr = try? JSONSerialization.jsonObject(with: data) as? [String] else {
+            return []
+        }
+        return Array(arr.prefix(16))
+    }
+
+    private static func redactedLogPath(_ path: String) -> String {
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.count > 120 ? String(trimmed.prefix(120)) + "…" : trimmed
+    }
+
     static func isSidecarEventStreamRequest(method: String, path: String, acceptHeader: String?) -> Bool {
         guard method.uppercased() == "GET",
               (path.hasPrefix("/gateway/sidecar-ui/") || path.hasPrefix("/gateway/dev-preview/")),
@@ -1520,13 +1751,14 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
         return out
     }
 
-    static func sanitizeSetCookieForLoopback(_ rawSetCookie: String) -> String? {
+    static func sanitizeSetCookieForLoopback(_ rawSetCookie: String, rejectReservedGatewayCookies: Bool = false) -> String? {
         let trimmed = Self.sanitizeHTTPHeaderValue(rawSetCookie).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let parts = trimmed.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard let first = parts.first, let eq = first.firstIndex(of: "=") else { return nil }
         let name = String(first[..<eq]).trimmingCharacters(in: .whitespaces)
         if name == sessionCookieName { return nil }
+        if rejectReservedGatewayCookies && isReservedGatewayCookieName(name) { return nil }
         var rebuilt: [String] = [first]
         for attr in parts.dropFirst() {
             let lower = attr.lowercased()

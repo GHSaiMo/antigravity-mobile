@@ -26,8 +26,13 @@ import (
 )
 
 const (
-	devPreviewPathPrefix = "/gateway/dev-preview/"
-	devPreviewCacheTTL   = 2 * time.Second
+	devPreviewPathPrefix               = "/gateway/dev-preview/"
+	devPreviewCacheTTL                 = 2 * time.Second
+	devPreviewMountHeader              = "X-Mgy-Dev-Preview-Mount"
+	devPreviewUpstreamSetCookiesHeader = "X-Mgy-Upstream-Set-Cookies"
+	devPreviewMaxRewriteBytes          = 16 << 20
+	devPreviewMaxUpstreamSetCookies    = 16
+	devPreviewMaxUpstreamSetCookieLen  = 8192
 )
 
 type devPreviewPortRange struct {
@@ -78,8 +83,12 @@ var (
 	reDevPreviewHTMLRootAttr = regexp.MustCompile(`(?i)\b(src|href|action|poster)(\s*=\s*)(["'])(/[^"']*)(["'])`)
 	reDevPreviewHTMLTitle    = regexp.MustCompile(`(?is)<title\b[^>]*>(.*?)</title>`)
 	// Matches static & dynamic ES module specifiers starting with a single "/":
-	//   from "/src/App.tsx", import "/@vite/client", import("/src/chunk.js")
-	reDevPreviewJSImport = regexp.MustCompile(`(\b(?:from|import)\s*(?:\(\s*)?)(["'])(/[^"'\\\r\n]*)(["'])`)
+	//   from "/src/App.tsx", import "/@vite/client", import("/src/chunk.js"),
+	//   import(/* @vite-ignore */ "/src/chunk.js")
+	reDevPreviewJSImport = regexp.MustCompile(`(\b(?:from|import)\s*(?:\(\s*(?:/\*[^*]*\*+(?:[^/*][^*]*\*+)*/\s*)*)?)(["'])(/[^"'\\\r\n]*)(["'])`)
+	// Matches dynamic template-literal imports starting with a single "/":
+	//   import(`/src/${page}.tsx`)
+	reDevPreviewJSImportTpl = regexp.MustCompile(`(\bimport\s*\(\s*(?:/\*[^*]*\*+(?:[^/*][^*]*\*+)*/\s*)*)(` + "`" + `)(/[^` + "`" + `\\\r\n]*)(` + "`" + `)`)
 	// Matches CSS url("/...") / url('/...') / url(/...) and @import "/..."
 	reDevPreviewCSSURL    = regexp.MustCompile(`(?i)(url\(\s*)(["']?)(/[^)"'\r\n]*)(["']?\s*\))`)
 	reDevPreviewCSSImport = regexp.MustCompile(`(?i)(@import\s+)(["'])(/[^"'\r\n]*)(["'])`)
@@ -573,6 +582,7 @@ func (p *Proxy) HandleDevPreviewProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	rootMount := isDevPreviewRootMountRequest(r)
 	subPath := "/"
 	if rest != "" {
 		subPath = "/" + rest
@@ -645,6 +655,12 @@ func (p *Proxy) HandleDevPreviewProxy(w http.ResponseWriter, r *http.Request) {
 		req.Host = localHostHeader
 	}
 	rp.ModifyResponse = func(resp *http.Response) error {
+		resp.Header.Del(devPreviewUpstreamSetCookiesHeader)
+		if rootMount {
+			if encodedCookies := encodeSafeUpstreamSetCookies(resp.Header.Values("Set-Cookie")); encodedCookies != "" {
+				resp.Header.Set(devPreviewUpstreamSetCookiesHeader, encodedCookies)
+			}
+		}
 		resp.Header.Del("Set-Cookie")
 		resp.Header.Del("Service-Worker-Allowed")
 		resp.Header.Del("Access-Control-Allow-Origin")
@@ -664,17 +680,23 @@ func (p *Proxy) HandleDevPreviewProxy(w http.ResponseWriter, r *http.Request) {
 			resp.StatusCode >= 200 && resp.StatusCode < 300 &&
 			resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusResetContent {
 			ct := strings.ToLower(resp.Header.Get("Content-Type"))
-			switch {
-			case strings.Contains(ct, "text/html"):
-				injectedShimHash = rewriteDevPreviewHTMLResponse(resp, port, basePrefix)
-			case isDevPreviewJSContentType(ct):
-				rewriteDevPreviewTextBody(resp, func(src string) string {
-					return rewriteDevPreviewJSModuleImports(src, basePrefix)
-				})
-			case strings.Contains(ct, "text/css"):
-				rewriteDevPreviewTextBody(resp, func(src string) string {
-					return rewriteDevPreviewCSSPaths(src, basePrefix)
-				})
+			if rootMount {
+				if strings.Contains(ct, "text/html") {
+					injectedShimHash = rewriteDevPreviewRootMountHTMLResponse(resp, port)
+				}
+			} else {
+				switch {
+				case strings.Contains(ct, "text/html"):
+					injectedShimHash = rewriteDevPreviewHTMLResponse(resp, port, basePrefix)
+				case isDevPreviewJSContentType(ct):
+					rewriteDevPreviewTextBody(resp, func(src string) string {
+						return rewriteDevPreviewJSModuleImports(src, basePrefix)
+					})
+				case strings.Contains(ct, "text/css"):
+					rewriteDevPreviewTextBody(resp, func(src string) string {
+						return rewriteDevPreviewCSSPaths(src, basePrefix)
+					})
+				}
 			}
 		}
 
@@ -701,6 +723,60 @@ func (p *Proxy) HandleDevPreviewProxy(w http.ResponseWriter, r *http.Request) {
 		http.Error(rw, msg, http.StatusBadGateway)
 	}
 	rp.ServeHTTP(w, r)
+}
+
+func isDevPreviewRootMountRequest(r *http.Request) bool {
+	return r != nil && strings.EqualFold(strings.TrimSpace(r.Header.Get(devPreviewMountHeader)), "root")
+}
+
+func isReservedDevPreviewCookieName(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	if lower == "" {
+		return true
+	}
+	return lower == "csrftoken" ||
+		lower == "csrf_token" ||
+		lower == "__mgy_loopback_sid" ||
+		strings.HasPrefix(lower, "agy_") ||
+		strings.HasPrefix(lower, "mgy_")
+}
+
+func encodeSafeUpstreamSetCookies(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+	safe := make([]string, 0, len(values))
+	totalBytes := 0
+	for _, raw := range values {
+		if len(safe) >= devPreviewMaxUpstreamSetCookies {
+			break
+		}
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" || strings.ContainsAny(trimmed, "\r\n\x00") {
+			continue
+		}
+		eq := strings.IndexByte(trimmed, '=')
+		if eq <= 0 {
+			continue
+		}
+		name := strings.TrimSpace(trimmed[:eq])
+		if isReservedDevPreviewCookieName(name) {
+			continue
+		}
+		if totalBytes+len(trimmed) > devPreviewMaxUpstreamSetCookieLen {
+			break
+		}
+		safe = append(safe, trimmed)
+		totalBytes += len(trimmed)
+	}
+	if len(safe) == 0 {
+		return ""
+	}
+	b, err := json.Marshal(safe)
+	if err != nil {
+		return ""
+	}
+	return string(b)
 }
 
 func isDevPreviewJSContentType(ct string) bool {
@@ -746,8 +822,19 @@ func rewriteDevPreviewLocation(loc string, port int, basePrefix string) string {
 }
 
 func rewriteDevPreviewJSModuleImports(src, basePrefix string) string {
-	return reDevPreviewJSImport.ReplaceAllStringFunc(src, func(m string) string {
+	out := reDevPreviewJSImport.ReplaceAllStringFunc(src, func(m string) string {
 		sub := reDevPreviewJSImport.FindStringSubmatch(m)
+		if len(sub) != 5 || sub[2] != sub[4] {
+			return m
+		}
+		spec := sub[3]
+		if strings.HasPrefix(spec, "//") || strings.HasPrefix(spec, devPreviewPathPrefix) {
+			return m
+		}
+		return sub[1] + sub[2] + basePrefix + spec + sub[4]
+	})
+	return reDevPreviewJSImportTpl.ReplaceAllStringFunc(out, func(m string) string {
+		sub := reDevPreviewJSImportTpl.FindStringSubmatch(m)
 		if len(sub) != 5 || sub[2] != sub[4] {
 			return m
 		}
@@ -793,7 +880,7 @@ func readAndRewriteResponseBody(resp *http.Response, transform func(body string)
 	if enc != "" && enc != "identity" && enc != "gzip" {
 		return ""
 	}
-	const maxRewriteBytes = 4 << 20
+	const maxRewriteBytes = devPreviewMaxRewriteBytes
 	origBody := resp.Body
 	raw, err := io.ReadAll(io.LimitReader(origBody, maxRewriteBytes+1))
 	if err != nil || len(raw) > maxRewriteBytes {
@@ -868,24 +955,40 @@ func rewriteDevPreviewHTMLResponse(resp *http.Response, port int, basePrefix str
 		shim := `<script data-mgy-dev-preview-base>` + shimCode + `</script>`
 		sum := sha256.Sum256([]byte(shimCode))
 		shimHash := "sha256-" + base64.StdEncoding.EncodeToString(sum[:])
+		return insertDevPreviewHeadShim(htmlStr, shim), shimHash
+	})
+}
 
-		if loc := reSidecarHTMLHeadOpen.FindStringIndex(htmlStr); loc != nil {
-			insertPos := loc[1]
-			scanEnd := insertPos + 512
-			if scanEnd > len(htmlStr) {
-				scanEnd = len(htmlStr)
-			}
-			headPrefix := htmlStr[insertPos:scanEnd]
-			if stopLoc := reSidecarHTMLHeadTagStop.FindStringIndex(headPrefix); stopLoc != nil {
-				headPrefix = headPrefix[:stopLoc[0]]
-			}
-			if metaLoc := reSidecarHTMLMetaCharset.FindStringIndex(headPrefix); metaLoc != nil {
-				insertPos += metaLoc[1]
-			}
-			htmlStr = htmlStr[:insertPos] + shim + htmlStr[insertPos:]
-		} else {
-			htmlStr = shim + htmlStr
+func insertDevPreviewHeadShim(htmlStr, shim string) string {
+	if loc := reSidecarHTMLHeadOpen.FindStringIndex(htmlStr); loc != nil {
+		insertPos := loc[1]
+		scanEnd := insertPos + 512
+		if scanEnd > len(htmlStr) {
+			scanEnd = len(htmlStr)
 		}
-		return htmlStr, shimHash
+		headPrefix := htmlStr[insertPos:scanEnd]
+		if stopLoc := reSidecarHTMLHeadTagStop.FindStringIndex(headPrefix); stopLoc != nil {
+			headPrefix = headPrefix[:stopLoc[0]]
+		}
+		if metaLoc := reSidecarHTMLMetaCharset.FindStringIndex(headPrefix); metaLoc != nil {
+			insertPos += metaLoc[1]
+		}
+		return htmlStr[:insertPos] + shim + htmlStr[insertPos:]
+	}
+	return shim + htmlStr
+}
+
+// rewriteDevPreviewRootMountHTMLResponse serves native loopback-mounted WebViews running directly
+// at http://127.0.0.1:<ephemeral>/. It preserves all HTML/JS/CSS paths and History/Location SPA
+// routing verbatim, injecting only a minimal shim that redirects hardcoded localhost:<port>
+// fetch/XHR/EventSource/WebSocket calls (e.g. Vite directSocketHost) to the active loopback origin.
+func rewriteDevPreviewRootMountHTMLResponse(resp *http.Response, port int) string {
+	return readAndRewriteResponseBody(resp, func(htmlStr string) (string, string) {
+		portStr := strconv.Itoa(port)
+		shimCode := `(function(){var PORT=` + strconv.Quote(portStr) + `;function isLocalDevHost(h,p){var lh=String(h||"").toLowerCase();return (lh==="localhost"||lh==="127.0.0.1"||lh==="[::1]"||lh==="::1")&&String(p||"")===PORT;}function rwHttp(u){if(typeof u!=="string")return u;if(!/^(?:https?:)?\/\//i.test(u.trim()))return u;try{var p=new URL(u,location.href);if((p.protocol==="http:"||p.protocol==="https:")&&isLocalDevHost(p.hostname,p.port)){return location.origin+p.pathname+p.search+p.hash;}}catch(_){}return u;}function rwWs(u){var s=String(u);if(!/^(?:(?:wss?|https?):)?\/\//i.test(s.trim()))return s;try{var p=new URL(s,location.href);if(p.protocol==="http:")p.protocol="ws:";else if(p.protocol==="https:")p.protocol="wss:";if((p.protocol==="ws:"||p.protocol==="wss:")&&isLocalDevHost(p.hostname,p.port)){var proto=location.protocol==="https:"?"wss:":"ws:";return proto+"//"+location.host+p.pathname+p.search+p.hash;}}catch(_){}return s;}if(typeof window.fetch==="function"){var bf=window.fetch.bind(window);window.fetch=function(i,n){var isReq=!!(i&&typeof Request!=="undefined"&&i instanceof Request);var raw=typeof i==="string"?i:(isReq?i.url:(i&&typeof i.href==="string"?i.href:null));if(raw!==null){var nu=rwHttp(raw);if(nu!==raw){if(typeof i==="string")i=nu;else if(isReq)i=new Request(nu,i);else i=nu;}}return bf(i,n);};}if(typeof XMLHttpRequest!=="undefined"){var bo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){var a=Array.prototype.slice.call(arguments);var raw=typeof u==="string"?u:(u&&typeof u.href==="string"?u.href:null);if(raw!==null){var nu=rwHttp(raw);if(nu!==raw)a[1]=nu;}return bo.apply(this,a);};}if(typeof EventSource!=="undefined"){var BE=EventSource;var WE=function(u,o){return new BE(rwHttp(String(u)),o);};WE.prototype=BE.prototype;WE.CONNECTING=BE.CONNECTING!==undefined?BE.CONNECTING:0;WE.OPEN=BE.OPEN!==undefined?BE.OPEN:1;WE.CLOSED=BE.CLOSED!==undefined?BE.CLOSED:2;window.EventSource=WE;}if(typeof WebSocket!=="undefined"){var BW=WebSocket;var WW=function(u,pr){var nu=rwWs(u);return pr!==undefined?new BW(nu,pr):new BW(nu);};WW.prototype=BW.prototype;WW.CONNECTING=BW.CONNECTING!==undefined?BW.CONNECTING:0;WW.OPEN=BW.OPEN!==undefined?BW.OPEN:1;WW.CLOSED=BW.CLOSED!==undefined?BW.CLOSED:3;WW.CLOSING=BW.CLOSING!==undefined?BW.CLOSING:2;window.WebSocket=WW;}})();`
+		shim := `<script data-mgy-dev-preview-root>` + shimCode + `</script>`
+		sum := sha256.Sum256([]byte(shimCode))
+		shimHash := "sha256-" + base64.StdEncoding.EncodeToString(sum[:])
+		return insertDevPreviewHeadShim(htmlStr, shim), shimHash
 	})
 }

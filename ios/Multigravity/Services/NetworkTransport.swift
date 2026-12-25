@@ -416,6 +416,12 @@ public nonisolated final class NetworkTransport: Sendable {
             || origPath.hasPrefix("/api/v1/e2ee/")
             || origPath.hasPrefix("/api/v1/auth/pair")
 
+        if originalRequest?.value(forHTTPHeaderField: "X-Mgy-Dev-Preview-Mount")?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "root" {
+            // Root-mounted DevPreview loopback proxy handles 3xx Location rewriting and passes
+            // redirects directly to WKWebView so browser URL and SPA history stay in sync.
+            return nil
+        }
+
         if origIsSensitive {
             guard Self.isSameOrigin(origURL, targetURL) else {
                 return nil

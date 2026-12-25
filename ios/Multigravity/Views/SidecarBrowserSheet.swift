@@ -693,6 +693,18 @@ public struct DevPreviewLaunch: Identifiable, Equatable, Sendable {
     public let relativeTargetPath: String
     public let rawLocalURL: String
 
+    public var mountPrefix: String {
+        "/gateway/dev-preview/\(port)"
+    }
+
+    public var initialSubPath: String {
+        let stripped = DesktopWorkbenchLoopbackProxy.stripMountPrefixFromLocation(
+            relativeTargetPath,
+            mountPrefix: mountPrefix
+        )
+        return stripped.hasPrefix("/") ? stripped : "/"
+    }
+
     public init(
         id: UUID = UUID(),
         port: Int,
@@ -1350,6 +1362,40 @@ private enum DevPreviewElementPickerScript {
     """#
 }
 
+private enum DevPreviewDiagnosticScript {
+    static let handlerName = "mgyDevPreviewDiag"
+
+    static let installJS = #"""
+    (function(){
+      if (window.__MGY_DEV_PREVIEW_DIAG__) return;
+      window.__MGY_DEV_PREVIEW_DIAG__ = true;
+      var sent = 0;
+      function emit(kind, msg) {
+        if (sent >= 8) return;
+        sent++;
+        try {
+          if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mgyDevPreviewDiag) {
+            window.webkit.messageHandlers.mgyDevPreviewDiag.postMessage({
+              kind: String(kind || 'error'),
+              message: String(msg || '').slice(0, 220),
+              path: String(location.pathname || '/').slice(0, 120)
+            });
+          }
+        } catch (_) {}
+      }
+      window.addEventListener('error', function(e) {
+        var detail = (e && e.message) ? e.message : (e && e.target && e.target.tagName ? ('resource failed: ' + e.target.tagName) : 'script error');
+        emit('error', detail);
+      }, true);
+      window.addEventListener('unhandledrejection', function(e) {
+        var r = e && e.reason;
+        var detail = (r && r.message) ? r.message : String(r || 'unhandled rejection');
+        emit('rejection', detail);
+      });
+    })();
+    """#
+}
+
 private final class WeakDevPreviewScriptMessageHandler: NSObject, WKScriptMessageHandler {
     weak var controller: DevPreviewBrowserController?
 
@@ -1358,10 +1404,20 @@ private final class WeakDevPreviewScriptMessageHandler: NSObject, WKScriptMessag
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == DevPreviewElementPickerScript.handlerName,
-              message.frameInfo.isMainFrame,
+        guard message.frameInfo.isMainFrame,
               let dict = message.body as? [String: Any] else { return }
         let frameURL = message.frameInfo.request.url
+        if message.name == DevPreviewDiagnosticScript.handlerName {
+            Task { @MainActor [weak self] in
+                guard let controller = self?.controller,
+                      controller.isTrustedElementPickerOrigin(frameURL) else {
+                    return
+                }
+                controller.handleDiagnosticMessage(dict)
+            }
+            return
+        }
+        guard message.name == DevPreviewElementPickerScript.handlerName else { return }
         Task { @MainActor [weak self] in
             guard let controller = self?.controller,
                   controller.isTrustedElementPickerOrigin(frameURL) else {
@@ -1388,14 +1444,14 @@ private final class DevPreviewBrowserController: NSObject {
 
     private var proxy: DesktopWorkbenchLoopbackProxy?
     private weak var webView: WKWebView?
-    private var lastLoadedRelativeTarget: String
+    private var lastLoadedSubPath: String
     private var isStopped: Bool = false
     private var observations: [NSKeyValueObservation] = []
 
     init(launch: DevPreviewLaunch) {
         self.launch = launch
         self.pageTitle = launch.title
-        self.lastLoadedRelativeTarget = launch.relativeTargetPath
+        self.lastLoadedSubPath = launch.initialSubPath
         super.init()
     }
 
@@ -1457,7 +1513,7 @@ private final class DevPreviewBrowserController: NSObject {
             let res = try await p.ensureStarted()
             guard !isStopped else { return }
             if forceReload || res.restarted {
-                loadTarget(lastLoadedRelativeTarget)
+                loadTarget(lastLoadedSubPath)
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -1489,7 +1545,8 @@ private final class DevPreviewBrowserController: NSObject {
 
     func openInExternalBrowser() {
         guard !isRelayMode, let gwURL = AppSettings.shared.gatewayURL else { return }
-        let targetRel = lastLoadedRelativeTarget
+        let cleanSubPath = lastLoadedSubPath.hasPrefix("/") ? lastLoadedSubPath : "/\(lastLoadedSubPath)"
+        let targetRel = "\(launch.mountPrefix)\(cleanSubPath)"
         Task { @MainActor in
             let ticket = try? await APIClient.shared.fetchWSTicket(baseURL: gwURL)
             let baseStr = gwURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -1601,10 +1658,24 @@ private final class DevPreviewBrowserController: NSObject {
         )
     }
 
+    func handleDiagnosticMessage(_ dict: [String: Any]) {
+        let kind = ((dict["kind"] as? String) ?? "error").trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawMsg = ((dict["message"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let path = ((dict["path"] as? String) ?? "/").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rawMsg.isEmpty else { return }
+        let msg = rawMsg.count > 200 ? String(rawMsg.prefix(200)) + "…" : rawMsg
+        DiagnosticLogStore.shared.record(
+            tag: "DevPreview",
+            message: "port=\(launch.port) js_\(kind) path=\(path): \(msg)",
+            level: "WARN"
+        )
+    }
+
     func stop() {
         isStopped = true
         observations.removeAll()
         webView?.configuration.userContentController.removeScriptMessageHandler(forName: DevPreviewElementPickerScript.handlerName)
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: DevPreviewDiagnosticScript.handlerName)
         webView?.stopLoading()
         webView?.navigationDelegate = nil
         webView?.uiDelegate = nil
@@ -1615,6 +1686,7 @@ private final class DevPreviewBrowserController: NSObject {
 
     private func ensureProxy() -> DesktopWorkbenchLoopbackProxy {
         if let existing = proxy { return existing }
+        let port = launch.port
         let created = DesktopWorkbenchLoopbackProxy(
             resolveUpstreamEndpoints: {
                 await MainActor.run {
@@ -1625,8 +1697,15 @@ private final class DevPreviewBrowserController: NSObject {
                     return (primary: primary, fallbackCloud: cloudURL)
                 }
             },
-            allowedPathPrefix: "/gateway/dev-preview/\(launch.port)",
-            injectDesktopCookies: false
+            upstreamMountPrefix: launch.mountPrefix,
+            injectDesktopCookies: false,
+            onDiagnosticEvent: { level, message in
+                DiagnosticLogStore.shared.record(
+                    tag: "DevPreview",
+                    message: "port=\(port) \(message)",
+                    level: level
+                )
+            }
         )
         proxy = created
         return created
@@ -1641,8 +1720,9 @@ private final class DevPreviewBrowserController: NSObject {
         var rel = url.path.isEmpty ? "/" : url.path
         if let q = url.query, !q.isEmpty { rel += "?\(q)" }
         if let f = url.fragment, !f.isEmpty { rel += "#\(f)" }
-        if DesktopWorkbenchLoopbackProxy.isPathAllowedByScope(rel, allowedPrefix: "/gateway/dev-preview/\(launch.port)") {
-            lastLoadedRelativeTarget = rel
+        let stripped = DesktopWorkbenchLoopbackProxy.stripMountPrefixFromLocation(rel, mountPrefix: launch.mountPrefix)
+        if DesktopWorkbenchLoopbackProxy.isSafeRootMountedPath(stripped) {
+            lastLoadedSubPath = stripped
         }
     }
 }
@@ -1744,18 +1824,22 @@ private struct DevPreviewWebViewRepresentable: UIViewRepresentable {
         config.websiteDataStore = .nonPersistent()
         config.allowsInlineMediaPlayback = true
         config.defaultWebpagePreferences.allowsContentJavaScript = true
-        config.userContentController.add(
-            WeakDevPreviewScriptMessageHandler(controller: controller),
-            name: DevPreviewElementPickerScript.handlerName
-        )
+        let msgHandler = WeakDevPreviewScriptMessageHandler(controller: controller)
+        config.userContentController.add(msgHandler, name: DevPreviewElementPickerScript.handlerName)
+        config.userContentController.add(msgHandler, name: DevPreviewDiagnosticScript.handlerName)
+        config.userContentController.addUserScript(WKUserScript(
+            source: DevPreviewDiagnosticScript.installJS,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        ))
 
         let wv = WKWebView(frame: .zero, configuration: config)
         wv.navigationDelegate = controller
         wv.uiDelegate = controller
         wv.allowsBackForwardNavigationGestures = true
-        wv.isOpaque = false
-        wv.backgroundColor = .clear
-        wv.scrollView.backgroundColor = .clear
+        wv.isOpaque = true
+        wv.backgroundColor = .systemBackground
+        wv.scrollView.backgroundColor = .systemBackground
         controller.attach(webView: wv)
         return wv
     }

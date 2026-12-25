@@ -325,4 +325,89 @@ class DesktopWorkbenchLoopbackProxyTest {
             launch.relativeTargetPath
         )
     }
+
+    @Test
+    fun rootMountDevPreviewMappingLocationAndCookies_preserveSpaRoutingAndSecurity() {
+        val mountPrefix = "/gateway/dev-preview/5173"
+
+        // Safe root-mounted paths map cleanly under /gateway/dev-preview/5173
+        assertEquals(
+            "/gateway/dev-preview/5173/",
+            DesktopWorkbenchLoopbackProxy.mapLocalTargetToUpstream("/", mountPrefix)
+        )
+        assertEquals(
+            "/gateway/dev-preview/5173/razer-accounts/auto-purchase?tab=1",
+            DesktopWorkbenchLoopbackProxy.mapLocalTargetToUpstream("/razer-accounts/auto-purchase?tab=1", mountPrefix)
+        )
+        assertEquals(
+            "/gateway/dev-preview/5173/@vite/client",
+            DesktopWorkbenchLoopbackProxy.mapLocalTargetToUpstream("/@vite/client", mountPrefix)
+        )
+        assertEquals(
+            "/gateway/dev-preview/5173/node_modules/.vite/deps/react.js?v=123",
+            DesktopWorkbenchLoopbackProxy.mapLocalTargetToUpstream("/node_modules/.vite/deps/react.js?v=123", mountPrefix)
+        )
+        // Collapses repeated internal slashes (e.g. Vite /@fs//Users/...)
+        assertEquals(
+            "/gateway/dev-preview/5173/@fs/Users/dev/app.tsx",
+            DesktopWorkbenchLoopbackProxy.mapLocalTargetToUpstream("/@fs//Users/dev/app.tsx", mountPrefix)
+        )
+        // Old-gateway compatibility: already-prefixed paths are not double-prefixed
+        assertEquals(
+            "/gateway/dev-preview/5173/src/main.tsx",
+            DesktopWorkbenchLoopbackProxy.mapLocalTargetToUpstream("/gateway/dev-preview/5173/src/main.tsx", mountPrefix)
+        )
+
+        // Traversal and protocol-smuggling paths are rejected
+        val badTargets = listOf(
+            "",
+            "//evil.com/path",
+            "/../8080/secret",
+            "/foo/../../ports",
+            "/%2e%2e/ports",
+            "/a\\b",
+            "/a\r\nX-Evil: 1",
+            "/path#frag"
+        )
+        for (bad in badTargets) {
+            assertNull("Expected rejection for '$bad'", DesktopWorkbenchLoopbackProxy.mapLocalTargetToUpstream(bad, mountPrefix))
+        }
+
+        // Bootstrap target strips mountPrefix if provided and keeps query/fragment
+        assertEquals(
+            "/razer-accounts/auto-purchase?tab=1#top",
+            DesktopWorkbenchLoopbackProxy.sanitizeRootBootstrapTarget(
+                "/gateway/dev-preview/5173/razer-accounts/auto-purchase?tab=1#top",
+                mountPrefix
+            )
+        )
+        assertEquals(
+            "/",
+            DesktopWorkbenchLoopbackProxy.sanitizeRootBootstrapTarget("/gateway/dev-preview/5173", mountPrefix)
+        )
+        assertNull(DesktopWorkbenchLoopbackProxy.sanitizeRootBootstrapTarget("/../8080/", mountPrefix))
+
+        // Location header prefix stripping
+        assertEquals(
+            "/login?next=1",
+            DesktopWorkbenchLoopbackProxy.stripMountPrefixFromLocation("/gateway/dev-preview/5173/login?next=1", mountPrefix)
+        )
+        assertEquals(
+            "/",
+            DesktopWorkbenchLoopbackProxy.stripMountPrefixFromLocation("/gateway/dev-preview/5173/", mountPrefix)
+        )
+        assertEquals(
+            "https://oauth.example.com/auth",
+            DesktopWorkbenchLoopbackProxy.stripMountPrefixFromLocation("https://oauth.example.com/auth", mountPrefix)
+        )
+
+        // Upstream Set-Cookie JSON array decoding & reserved gateway cookie filtering
+        val rawCookies = """["app_sid=ok; Path=/; Secure; Domain=localhost; HttpOnly","agy_dt=evil; Path=/","mgy_tok=evil; Path=/","__mgy_loopback_sid=evil; Path=/","csrftoken=evil; Path=/","theme=dark; Path=/"]"""
+        val decoded = DesktopWorkbenchLoopbackProxy.parseUpstreamSetCookiesHeader(rawCookies)
+        assertEquals(6, decoded.size)
+        val sanitized = decoded.mapNotNull {
+            DesktopWorkbenchLoopbackProxy.sanitizeSetCookieForLoopback(it, rejectReservedGatewayCookies = true)
+        }
+        assertEquals(listOf("app_sid=ok; Path=/; HttpOnly", "theme=dark; Path=/"), sanitized)
+    }
 }

@@ -64,6 +64,12 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
         var s2cSeq: UInt64 = 0
         var nextPongID: UInt64 = 0
         var pendingPongs: [UInt64: @Sendable ((any Error)?) -> Void] = [:]
+        var selectedSubprotocol: String? = nil
+    }
+
+    /// Server-negotiated `Sec-WebSocket-Protocol` observed during WebSocket handshake (when available).
+    public var negotiatedSubprotocol: String? {
+        stateLock.withLock { $0.selectedSubprotocol }
     }
 
     private func failPendingPongs(with error: any Error) {
@@ -241,9 +247,15 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
                 guard let self else { return }
                 switch state {
                 case .ready:
+                    let negotiated = (conn.metadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata)?
+                        .selectedSubprotocol?
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
                     let fire = self.stateLock.withLock { st -> Bool in
                         guard !st.didOpen && !st.isCancelled else { return false }
                         st.didOpen = true
+                        if let negotiated, !negotiated.isEmpty {
+                            st.selectedSubprotocol = negotiated
+                        }
                         return true
                     }
                     if fire {
@@ -610,10 +622,24 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
         }
     }
 
-    fileprivate func notifySessionOpened(upgradeResponse: HTTPURLResponse? = nil) {
+    fileprivate func notifySessionOpened(upgradeResponse: HTTPURLResponse? = nil, selectedProtocol: String? = nil) {
+        let cleanProto = selectedProtocol?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let e2eeRequestedProto: String? = {
+            guard let e2ee = e2eeConfig else { return nil }
+            for (k, v) in e2ee.openHeaders where k.caseInsensitiveCompare("Sec-WebSocket-Protocol") == .orderedSame {
+                let first = v.split(separator: ",").first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if !first.isEmpty { return first }
+            }
+            return nil
+        }()
         let fire = stateLock.withLock { st -> Bool in
             guard !st.didOpen && !st.isCancelled else { return false }
             st.didOpen = true
+            if let cleanProto, !cleanProto.isEmpty {
+                st.selectedSubprotocol = cleanProto
+            } else if let e2eeRequestedProto {
+                st.selectedSubprotocol = e2eeRequestedProto
+            }
             return true
         }
         guard fire else { return }
@@ -818,7 +844,10 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
         }
 
         func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
-            lookupOwner(for: webSocketTask)?.notifySessionOpened(upgradeResponse: webSocketTask.response as? HTTPURLResponse)
+            lookupOwner(for: webSocketTask)?.notifySessionOpened(
+                upgradeResponse: webSocketTask.response as? HTTPURLResponse,
+                selectedProtocol: `protocol`
+            )
         }
 
         func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
