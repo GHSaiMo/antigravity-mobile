@@ -1,11 +1,16 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -297,4 +302,172 @@ func TestFetchHubActiveFilter_ChecksStatusAndParsesBody(t *testing.T) {
 			t.Fatalf("expected JSON decode error, got nil")
 		}
 	})
+}
+
+func TestWrapInnerWSOnlyHandler_RejectsNonWebSocketHTTP(t *testing.T) {
+	reached := false
+	h := wrapInnerWSOnlyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached = true
+		w.WriteHeader(http.StatusSwitchingProtocols)
+	}))
+
+	for _, tc := range []struct {
+		name       string
+		method     string
+		upgrade    string
+		connection string
+		wantCode   int
+		wantReach  bool
+	}{
+		{"plain_get_blocked", http.MethodGet, "", "", http.StatusUpgradeRequired, false},
+		{"plain_post_blocked", http.MethodPost, "", "", http.StatusUpgradeRequired, false},
+		{"post_with_ws_headers_blocked", http.MethodPost, "websocket", "Upgrade", http.StatusUpgradeRequired, false},
+		{"missing_connection_upgrade_blocked", http.MethodGet, "websocket", "keep-alive", http.StatusUpgradeRequired, false},
+		{"valid_ws_upgrade_allowed", http.MethodGet, "websocket", "keep-alive, Upgrade", http.StatusSwitchingProtocols, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reached = false
+			req := httptest.NewRequest(tc.method, "/gateway/events", nil)
+			if tc.upgrade != "" {
+				req.Header.Set("Upgrade", tc.upgrade)
+			}
+			if tc.connection != "" {
+				req.Header.Set("Connection", tc.connection)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tc.wantCode || reached != tc.wantReach {
+				t.Fatalf("got code=%d reached=%v, want code=%d reached=%v", rec.Code, reached, tc.wantCode, tc.wantReach)
+			}
+		})
+	}
+}
+
+func TestResolveVerifiedHubTarget_AndStatusCLI_AdminTokenIsolation(t *testing.T) {
+	home := testutil.TempHome(t)
+	dataDir := filepath.Join(home, ".multigravity")
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "gateway_id"), []byte("gw_expected_hub\n"), 0o600); err != nil {
+		t.Fatalf("WriteFile gateway_id: %v", err)
+	}
+	t.Setenv("MULTIGRAVITY_ADMIN_TOKEN", "hub_secret_token_do_not_leak")
+
+	// 1. Foreign HTTP listener (even with 3xx redirect) must be rejected without leaking token.
+	var foreignSawAuth atomic.Bool
+	foreignSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			foreignSawAuth.Store(true)
+		}
+		http.Redirect(w, r, "http://127.0.0.1:9/evil", http.StatusFound)
+	}))
+	defer foreignSrv.Close()
+	fu, _ := url.Parse(foreignSrv.URL)
+	fPort, _ := strconv.Atoi(fu.Port())
+
+	if _, err := resolveVerifiedHubTarget(context.Background(), fPort, true, localDiscoveryDeps{
+		controlHost:   func() string { return "127.0.0.1" },
+		getDataDir:    func() string { return dataDir },
+		isDefaultDir:  func(string) bool { return true },
+		readGatewayID: readLocalGatewayIDReadOnly,
+	}, nil); err == nil {
+		t.Fatal("expected foreign listener to be rejected by resolveVerifiedHubTarget")
+	}
+	if foreignSawAuth.Load() {
+		t.Fatal("resolveVerifiedHubTarget leaked Authorization header to foreign/redirecting listener")
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, "admin_token")); !os.IsNotExist(err) {
+		t.Fatalf("read-only hub CLI probe must not create admin_token on disk, stat err=%v", err)
+	}
+
+	// 2. Different-profile Multigravity gateway (gateway_id mismatch) with explicit --port must fail closed.
+	var mismatchSawAuth atomic.Bool
+	mismatchSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			mismatchSawAuth.Store(true)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/version":
+			_, _ = w.Write([]byte(`{"app_name":"Multigravity","version":"1.4.0","gateway_id":"gw_other_profile"}`))
+		case "/healthz":
+			_, _ = w.Write([]byte(`{"status":"ok","version":"1.4.0"}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer mismatchSrv.Close()
+	mu, _ := url.Parse(mismatchSrv.URL)
+	mPort, _ := strconv.Atoi(mu.Port())
+
+	if _, err := resolveVerifiedHubTarget(context.Background(), mPort, true, localDiscoveryDeps{
+		controlHost:   func() string { return "127.0.0.1" },
+		getDataDir:    func() string { return dataDir },
+		isDefaultDir:  func(string) bool { return true },
+		readGatewayID: readLocalGatewayIDReadOnly,
+	}, nil); err == nil || !strings.Contains(err.Error(), "gateway_id mismatch") {
+		t.Fatalf("expected gateway_id mismatch error, got %v", err)
+	}
+
+	statusMismatch := collectStatusDataWithOptions(context.Background(), mPort, true, true, statusDeps{
+		controlHost:    func() string { return "127.0.0.1" },
+		getDataDir:     func() string { return dataDir },
+		isDefaultDir:   func(string) bool { return true },
+		readGatewayID:  readLocalGatewayIDReadOnly,
+		readAdminToken: readLocalAdminTokenReadOnly,
+		httpClient:     newLocalStatusHTTPClient(2 * time.Second),
+	})
+	if statusMismatch.State != "offline" {
+		t.Fatalf("expected status CLI to reject mismatched gateway_id even with explicit --port, got state=%q", statusMismatch.State)
+	}
+	if mismatchSawAuth.Load() {
+		t.Fatal("hub/status CLI leaked Authorization header to mismatched profile gateway")
+	}
+
+	// 3. Peer omitting gateway_id when local gateway_id exists must NOT receive admin_token.
+	var emptyGWIDSawAuth atomic.Bool
+	emptyGWIDSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			emptyGWIDSawAuth.Store(true)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/version":
+			_, _ = w.Write([]byte(`{"app_name":"Multigravity","version":"1.4.0"}`))
+		case "/healthz":
+			_, _ = w.Write([]byte(`{"status":"ok","version":"1.4.0"}`))
+		default:
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
+		}
+	}))
+	defer emptyGWIDSrv.Close()
+	eu, _ := url.Parse(emptyGWIDSrv.URL)
+	ePort, _ := strconv.Atoi(eu.Port())
+
+	resEmpty, err := resolveVerifiedHubTarget(context.Background(), ePort, true, localDiscoveryDeps{
+		controlHost:   func() string { return "127.0.0.1" },
+		getDataDir:    func() string { return dataDir },
+		isDefaultDir:  func(string) bool { return true },
+		readGatewayID: readLocalGatewayIDReadOnly,
+	}, nil)
+	if err != nil {
+		t.Fatalf("resolveVerifiedHubTarget on empty gateway_id peer: %v", err)
+	}
+	if resEmpty.adminToken != "" {
+		t.Fatalf("expected empty adminToken when peer omitted gateway_id, got %q", resEmpty.adminToken)
+	}
+
+	_ = collectStatusDataWithOptions(context.Background(), ePort, true, true, statusDeps{
+		controlHost:    func() string { return "127.0.0.1" },
+		getDataDir:     func() string { return dataDir },
+		isDefaultDir:   func(string) bool { return true },
+		readGatewayID:  readLocalGatewayIDReadOnly,
+		readAdminToken: readLocalAdminTokenReadOnly,
+		httpClient:     newLocalStatusHTTPClient(2 * time.Second),
+	})
+	if emptyGWIDSawAuth.Load() {
+		t.Fatal("status CLI leaked Authorization header to peer omitting gateway_id")
+	}
 }

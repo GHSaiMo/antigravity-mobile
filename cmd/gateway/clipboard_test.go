@@ -2,9 +2,13 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSelectClipboardCommand(t *testing.T) {
@@ -135,4 +139,33 @@ func TestOutputPairingSession(t *testing.T) {
 			t.Fatalf("expected stderr warning with error message, got %q", errOut.String())
 		}
 	})
+}
+
+func TestRunClipboardCommand_DaemonHoldingStderrDoesNotHang(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	shPath, err := exec.LookPath("sh")
+	if err != nil {
+		return
+	}
+
+	// Simulate xclip / wl-copy: read stdin, spawn a background holder that inherits stderr
+	// for 5s, and exit 0 immediately in the parent process.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	start := time.Now()
+	runErr := runClipboardCommand(ctx, clipboardCmdSpec{
+		name: shPath,
+		args: []string{"-c", "cat >/dev/null; (sleep 5) & exit 0"},
+	}, "agy://pair?code=test")
+	elapsed := time.Since(start)
+
+	if runErr != nil {
+		t.Fatalf("runClipboardCommand failed on daemonizing clipboard helper: %v", runErr)
+	}
+	if elapsed > 1500*time.Millisecond {
+		t.Fatalf("runClipboardCommand hung waiting for daemonized child stderr pipe (took %v)", elapsed)
+	}
 }

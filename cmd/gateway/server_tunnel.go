@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"antigravity-mobile/internal/auth"
@@ -245,6 +246,7 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 				})
 			}
 
+			var dualTrackRetired atomic.Bool
 			makeRelayOpts := func(isDualTrack bool) tunnel.ProviderOptions {
 				return tunnel.ProviderOptions{
 					RelayListener: relayListener,
@@ -284,7 +286,7 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 						return nil, fmt.Errorf("no relay nodes returned")
 					},
 					OnEndpointChanged: func(node relay.NodeConfig) {
-						if isDualTrack && authHandler.DualTrackRelayURL() != "" {
+						if isDualTrack && !dualTrackRetired.Load() {
 							authHandler.SetDualTrackRelayURL(node.URL)
 						} else {
 							authHandler.SetCloudEndpoint(node.URL, tunnel.ModeRelayV1)
@@ -295,7 +297,7 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 						}
 					},
 					OnConnected: func(node relay.NodeConfig) {
-						if isDualTrack && authHandler.DualTrackRelayURL() != "" {
+						if isDualTrack && !dualTrackRetired.Load() {
 							authHandler.SetDualTrackRelayURL(node.URL)
 						} else {
 							// Tear down any active Cloudflare fallback tunnel once the primary E2EE relay pool recovers.
@@ -616,6 +618,7 @@ func startGatewayPublicTunnelAsync(tp gatewayTunnelAsyncParams) {
 								if newPrimary == nil || oldCF == nil {
 									return false
 								}
+								dualTrackRetired.Store(true)
 								authHandler.SetCloudEndpoint(newPrimary.PublicURL(), tunnel.ModeRelayV1)
 								authHandler.SetPrimary(newPrimary.Subdomain(), 443, true)
 								authHandler.SetDualTrackRelayURL("")

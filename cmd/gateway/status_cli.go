@@ -482,6 +482,7 @@ func collectStatusDataWithOptions(ctx context.Context, port int, portExplicit, n
 		E2EE    bool   `json:"e2ee"`
 	}
 	verifiedBase := ""
+	verifiedGatewayID := ""
 	nonMgyDetected := false
 	for i, target := range probeTargets {
 		candidateBase := formatLoopbackProbeURL(target.Host, target.Port)
@@ -501,8 +502,8 @@ func collectStatusDataWithOptions(ctx context.Context, port int, portExplicit, n
 			nonMgyDetected = true
 			continue
 		}
-		if !portExplicit && expectedGatewayID != "" && strings.TrimSpace(verResp.GatewayID) != "" &&
-			!strings.EqualFold(expectedGatewayID, strings.TrimSpace(verResp.GatewayID)) {
+		verGWID := strings.TrimSpace(verResp.GatewayID)
+		if expectedGatewayID != "" && verGWID != "" && !strings.EqualFold(expectedGatewayID, verGWID) {
 			continue
 		}
 		var hResp struct {
@@ -519,6 +520,7 @@ func collectStatusDataWithOptions(ctx context.Context, port int, portExplicit, n
 			healthResp.Version = strings.TrimSpace(verResp.Version)
 		}
 		verifiedBase = candidateBase
+		verifiedGatewayID = verGWID
 		data.Listen.Host = target.Host
 		data.Listen.Port = target.Port
 		data.Listen.ProbeURL = candidateBase
@@ -538,7 +540,9 @@ func collectStatusDataWithOptions(ctx context.Context, port int, portExplicit, n
 	data.E2EEEnabled = healthResp.E2EE
 
 	adminToken := ""
-	if deps.readAdminToken != nil {
+	// Only send admin_token when no local gateway_id exists yet OR the peer explicitly matched it.
+	gwIdentityVerified := expectedGatewayID == "" || strings.EqualFold(expectedGatewayID, verifiedGatewayID)
+	if gwIdentityVerified && deps.readAdminToken != nil {
 		adminToken = strings.TrimSpace(deps.readAdminToken())
 	}
 

@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -18,7 +19,6 @@ import (
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/hub"
 	"antigravity-mobile/internal/i18n"
-	"antigravity-mobile/internal/localtls"
 )
 
 type gatewayMode string
@@ -96,22 +96,86 @@ func printHubHelp() {
 }
 
 func loadAdminTokenForCLI() string {
-	tok := auth.GetAdminToken()
-	if tok == "" {
-		if path, _, err := auth.EnsureAdminToken(false); err == nil && path != "" {
-			if b, err := os.ReadFile(path); err == nil {
-				tok = strings.TrimSpace(string(b))
-			}
-		}
-	}
-	return tok
+	// Strictly read-only so CLI commands never create or mutate admin_token on disk.
+	return readLocalAdminTokenReadOnly()
 }
 
 func hubAdminHTTPClient() *http.Client {
-	return &http.Client{
-		Timeout:   8 * time.Second,
-		Transport: localtls.NewLoopbackTransport(),
+	return newLocalStatusHTTPClient(8 * time.Second)
+}
+
+type verifiedHubTarget struct {
+	client     *http.Client
+	baseURL    string
+	adminToken string
+	offline    bool
+}
+
+func resolveVerifiedHubTarget(ctx context.Context, port int, portExplicit bool, deps localDiscoveryDeps, readAdminToken func() string) (verifiedHubTarget, error) {
+	client := deps.httpClient
+	if client == nil {
+		client = hubAdminHTTPClient()
+		deps.httpClient = client
 	}
+	if deps.controlHost == nil {
+		deps.controlHost = localControlHost
+	}
+	if deps.getDataDir == nil {
+		deps.getDataDir = config.GetDataDir
+	}
+	if deps.isDefaultDir == nil {
+		deps.isDefaultDir = isDefaultGatewayDataDir
+	}
+	if deps.probeLockHeld == nil {
+		deps.probeLockHeld = probeInstanceLockHeld
+	}
+	if deps.readRuntime == nil {
+		deps.readRuntime = readRuntimeMetadata
+	}
+	if deps.readGatewayID == nil {
+		deps.readGatewayID = readLocalGatewayIDReadOnly
+	}
+	if readAdminToken == nil {
+		readAdminToken = readLocalAdminTokenReadOnly
+	}
+
+	disc := discoverLocalGateway(ctx, port, portExplicit, deps)
+	if disc.Probe.ForeignProcess {
+		return verifiedHubTarget{client: client}, fmt.Errorf("port %d is occupied by a non-Multigravity process; refusing to send admin credentials", disc.Probe.ForeignPort)
+	}
+	if disc.Probe.ProfileMismatch {
+		return verifiedHubTarget{client: client}, fmt.Errorf("gateway on port %d belongs to a different data directory (gateway_id mismatch); refusing to send admin credentials", disc.Probe.MismatchPort)
+	}
+	if disc.Probe.Target == nil {
+		return verifiedHubTarget{client: client, offline: true}, fmt.Errorf("no running Multigravity gateway detected on port %d", port)
+	}
+
+	expectedGWID := ""
+	if disc.RuntimeMeta != nil && strings.TrimSpace(disc.RuntimeMeta.GatewayID) != "" {
+		expectedGWID = strings.TrimSpace(disc.RuntimeMeta.GatewayID)
+	} else if disc.DataDir != "" {
+		expectedGWID = strings.TrimSpace(deps.readGatewayID(disc.DataDir))
+	}
+	adminTok := ""
+	if expectedGWID == "" || strings.EqualFold(expectedGWID, strings.TrimSpace(disc.Probe.GatewayID)) {
+		adminTok = strings.TrimSpace(readAdminToken())
+	}
+
+	return verifiedHubTarget{
+		client:     client,
+		baseURL:    strings.TrimRight(disc.Listen.ProbeURL, "/"),
+		adminToken: adminTok,
+	}, nil
+}
+
+func flagSetHasFlag(fs *flag.FlagSet, name string) bool {
+	found := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			found = true
+		}
+	})
+	return found
 }
 
 func runHubStatusCmd(args []string, forceScan bool) {
@@ -124,6 +188,7 @@ func runHubStatusCmd(args []string, forceScan bool) {
 	probeFlag := fs.Bool("probe", true, i18n.Cat("gateway.hub_cli.probe_node_health_before_printing"))
 	scanFlag := fs.Bool("scan", forceScan, i18n.Cat("gateway.hub_cli.actively_broadcast_lan_udp_discovery"))
 	_ = fs.Parse(args)
+	portExplicit := flagSetHasFlag(fs, "port")
 
 	params := url.Values{}
 	if *probeFlag {
@@ -137,12 +202,19 @@ func runHubStatusCmd(args []string, forceScan bool) {
 	if enc := params.Encode(); enc != "" {
 		q = "?" + enc
 	}
-	u := fmt.Sprintf("http://127.0.0.1:%d/gateway/hub/status%s", *portFlag, q)
-	req, _ := http.NewRequest(http.MethodGet, u, nil)
-	if tok := loadAdminTokenForCLI(); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
+	var resp *http.Response
+	target, err := resolveVerifiedHubTarget(context.Background(), *portFlag, portExplicit, localDiscoveryDeps{}, nil)
+	if err != nil && !target.offline {
+		fmt.Fprintf(os.Stderr, "❌ %v\n", err)
+		os.Exit(1)
 	}
-	resp, err := hubAdminHTTPClient().Do(req)
+	if err == nil {
+		req, _ := http.NewRequest(http.MethodGet, target.baseURL+"/gateway/hub/status"+q, nil)
+		if target.adminToken != "" {
+			req.Header.Set("Authorization", "Bearer "+target.adminToken)
+		}
+		resp, err = target.client.Do(req)
+	}
 	if err != nil {
 		// Offline fallback: read persisted ~/.multigravity/hub_nodes.json
 		store, sErr := hub.NewStore(config.GetDataDir(), "")
@@ -239,6 +311,7 @@ func runHubPairCmd(args []string) {
 	codeFlag := fs.String("code", "", i18n.Cat("gateway.hub_cli.submit_6_char_confirmation_code_dire"))
 	nameFlag := fs.String("name", "", i18n.Cat("gateway.hub_cli.optional_custom_display_name_for_thi"))
 	_ = fs.Parse(args)
+	portExplicit := flagSetHasFlag(fs, "port")
 
 	target := strings.TrimSpace(fs.Arg(0))
 	if target == "" {
@@ -246,12 +319,22 @@ func runHubPairCmd(args []string) {
 		os.Exit(1)
 	}
 
-	adminTok := loadAdminTokenForCLI()
-	client := hubAdminHTTPClient()
+	resolved, rErr := resolveVerifiedHubTarget(context.Background(), *portFlag, portExplicit, localDiscoveryDeps{}, nil)
+	if rErr != nil {
+		if !resolved.offline {
+			fmt.Fprintf(os.Stderr, "❌ %v\n", rErr)
+		} else {
+			i18n.CLIPrint(os.Stderr, i18n.CatKV("gateway.hub_cli.unable_to_connect_to_running_hub_por", "p1", *portFlag, "p2", rErr))
+		}
+		os.Exit(1)
+	}
+	adminTok := resolved.adminToken
+	client := resolved.client
+	baseURL := resolved.baseURL
 
 	// Fast path: user already obtained a 6-char code via `mgy pair -hub` on the target host.
 	if presetCode := hub.NormalizePairCode(*codeFlag); presetCode != "" {
-		cfg, _, err := confirmHubPairViaAPI(client, *portFlag, adminTok, hub.HubPairConfirmInput{
+		cfg, _, err := confirmHubPairViaAPI(client, baseURL, adminTok, hub.HubPairConfirmInput{
 			Target: target,
 			Code:   presetCode,
 			Name:   strings.TrimSpace(*nameFlag),
@@ -266,7 +349,7 @@ func runHubPairCmd(args []string) {
 
 	// Default interactive AirPlay-style flow: trigger a 6-char confirmation prompt on the target host's terminal.
 	startBody, _ := json.Marshal(map[string]string{"target": target})
-	startURL := fmt.Sprintf("http://127.0.0.1:%d/gateway/hub/pair/start", *portFlag)
+	startURL := baseURL + "/gateway/hub/pair/start"
 	startReq, _ := http.NewRequest(http.MethodPost, startURL, bytes.NewReader(startBody))
 	startReq.Header.Set("Content-Type", "application/json")
 	if adminTok != "" {
@@ -309,7 +392,7 @@ func runHubPairCmd(args []string) {
 			continue
 		}
 
-		cfg, remaining, cErr := confirmHubPairViaAPI(client, *portFlag, adminTok, hub.HubPairConfirmInput{
+		cfg, remaining, cErr := confirmHubPairViaAPI(client, baseURL, adminTok, hub.HubPairConfirmInput{
 			BaseURL:     started.BaseURL,
 			ChallengeID: started.ChallengeID,
 			Code:        code,
@@ -339,9 +422,9 @@ func runHubPairCmd(args []string) {
 	os.Exit(1)
 }
 
-func confirmHubPairViaAPI(client *http.Client, port int, adminTok string, in hub.HubPairConfirmInput) (hub.NodeConfig, int, error) {
+func confirmHubPairViaAPI(client *http.Client, baseURL, adminTok string, in hub.HubPairConfirmInput) (hub.NodeConfig, int, error) {
 	payload, _ := json.Marshal(in)
-	u := fmt.Sprintf("http://127.0.0.1:%d/gateway/hub/pair/confirm", port)
+	u := strings.TrimRight(baseURL, "/") + "/gateway/hub/pair/confirm"
 	req, _ := http.NewRequest(http.MethodPost, u, bytes.NewReader(payload))
 	req.Header.Set("Content-Type", "application/json")
 	if adminTok != "" {
@@ -388,13 +471,21 @@ func runHubLinksCmd(args []string) {
 	fs := flag.NewFlagSet("hub links", flag.ExitOnError)
 	portFlag := fs.Int("port", defaultPort(), i18n.Cat("gateway.hub_cli.local_gateway_port"))
 	_ = fs.Parse(args)
+	portExplicit := flagSetHasFlag(fs, "port")
 
-	u := fmt.Sprintf("http://127.0.0.1:%d/api/v1/hub/links", *portFlag)
-	req, _ := http.NewRequest(http.MethodGet, u, nil)
-	if tok := loadAdminTokenForCLI(); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
+	var resp *http.Response
+	target, err := resolveVerifiedHubTarget(context.Background(), *portFlag, portExplicit, localDiscoveryDeps{}, nil)
+	if err != nil && !target.offline {
+		fmt.Fprintf(os.Stderr, "❌ %v\n", err)
+		os.Exit(1)
 	}
-	resp, err := hubAdminHTTPClient().Do(req)
+	if err == nil {
+		req, _ := http.NewRequest(http.MethodGet, target.baseURL+"/api/v1/hub/links", nil)
+		if target.adminToken != "" {
+			req.Header.Set("Authorization", "Bearer "+target.adminToken)
+		}
+		resp, err = target.client.Do(req)
+	}
 	if err != nil {
 		// Offline fallback: read ~/.multigravity/hub_links.json
 		links, lErr := hub.LoadHubLinks(config.GetDataDir())
@@ -475,6 +566,7 @@ func runHubUnlinkCmd(args []string) {
 	fs := flag.NewFlagSet("hub unlink", flag.ExitOnError)
 	portFlag := fs.Int("port", defaultPort(), i18n.Cat("gateway.hub_cli.local_gateway_port"))
 	_ = fs.Parse(args)
+	portExplicit := flagSetHasFlag(fs, "port")
 
 	target := strings.TrimSpace(fs.Arg(0))
 	if target == "" {
@@ -482,12 +574,20 @@ func runHubUnlinkCmd(args []string) {
 		os.Exit(1)
 	}
 
-	u := fmt.Sprintf("http://127.0.0.1:%d/api/v1/hub/links/%s", *portFlag, url.PathEscape(target))
-	req, _ := http.NewRequest(http.MethodDelete, u, nil)
-	if tok := loadAdminTokenForCLI(); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
+	var resp *http.Response
+	resolved, err := resolveVerifiedHubTarget(context.Background(), *portFlag, portExplicit, localDiscoveryDeps{}, nil)
+	if err != nil && !resolved.offline {
+		fmt.Fprintf(os.Stderr, "❌ %v\n", err)
+		os.Exit(1)
 	}
-	resp, err := hubAdminHTTPClient().Do(req)
+	if err == nil {
+		u := fmt.Sprintf("%s/api/v1/hub/links/%s", resolved.baseURL, url.PathEscape(target))
+		req, _ := http.NewRequest(http.MethodDelete, u, nil)
+		if resolved.adminToken != "" {
+			req.Header.Set("Authorization", "Bearer "+resolved.adminToken)
+		}
+		resp, err = resolved.client.Do(req)
+	}
 	if err != nil {
 		removed, ok, rErr := hub.RemoveHubLinkOffline(config.GetDataDir(), target)
 		if rErr == nil && ok {
@@ -513,6 +613,7 @@ func runHubAddCmd(args []string) {
 	idFlag := fs.String("id", "", "Node ID")
 	tokenFlag := fs.String("token", "", "Node auth token (optional if sharing Hub secret)")
 	_ = fs.Parse(args)
+	portExplicit := flagSetHasFlag(fs, "port")
 
 	targetURL := strings.TrimSpace(fs.Arg(0))
 	if targetURL == "" && *idFlag == "" {
@@ -526,13 +627,20 @@ func runHubAddCmd(args []string) {
 		"url":   targetURL,
 		"token": *tokenFlag,
 	})
-	u := fmt.Sprintf("http://127.0.0.1:%d/gateway/hub/nodes", *portFlag)
-	req, _ := http.NewRequest(http.MethodPost, u, bytes.NewReader(payload))
-	req.Header.Set("Content-Type", "application/json")
-	if tok := loadAdminTokenForCLI(); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
+	var resp *http.Response
+	resolved, err := resolveVerifiedHubTarget(context.Background(), *portFlag, portExplicit, localDiscoveryDeps{}, nil)
+	if err != nil && !resolved.offline {
+		fmt.Fprintf(os.Stderr, "❌ %v\n", err)
+		os.Exit(1)
 	}
-	resp, err := hubAdminHTTPClient().Do(req)
+	if err == nil {
+		req, _ := http.NewRequest(http.MethodPost, resolved.baseURL+"/gateway/hub/nodes", bytes.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		if resolved.adminToken != "" {
+			req.Header.Set("Authorization", "Bearer "+resolved.adminToken)
+		}
+		resp, err = resolved.client.Do(req)
+	}
 	if err != nil {
 		// Offline fallback: write directly to hub_nodes.json
 		store, sErr := hub.NewStore(config.GetDataDir(), "")
@@ -568,6 +676,7 @@ func runHubRemoveCmd(args []string) {
 	fs := flag.NewFlagSet("hub remove", flag.ExitOnError)
 	portFlag := fs.Int("port", defaultPort(), "Hub port")
 	_ = fs.Parse(args)
+	portExplicit := flagSetHasFlag(fs, "port")
 
 	target := strings.TrimSpace(fs.Arg(0))
 	if target == "" {
@@ -575,12 +684,20 @@ func runHubRemoveCmd(args []string) {
 		os.Exit(1)
 	}
 
-	u := fmt.Sprintf("http://127.0.0.1:%d/gateway/hub/nodes/%s", *portFlag, url.PathEscape(target))
-	req, _ := http.NewRequest(http.MethodDelete, u, nil)
-	if tok := loadAdminTokenForCLI(); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
+	var resp *http.Response
+	resolved, err := resolveVerifiedHubTarget(context.Background(), *portFlag, portExplicit, localDiscoveryDeps{}, nil)
+	if err != nil && !resolved.offline {
+		fmt.Fprintf(os.Stderr, "❌ %v\n", err)
+		os.Exit(1)
 	}
-	resp, err := hubAdminHTTPClient().Do(req)
+	if err == nil {
+		u := fmt.Sprintf("%s/gateway/hub/nodes/%s", resolved.baseURL, url.PathEscape(target))
+		req, _ := http.NewRequest(http.MethodDelete, u, nil)
+		if resolved.adminToken != "" {
+			req.Header.Set("Authorization", "Bearer "+resolved.adminToken)
+		}
+		resp, err = resolved.client.Do(req)
+	}
 	if err != nil {
 		store, sErr := hub.NewStore(config.GetDataDir(), "")
 		if sErr == nil && store.RemoveNode(target) {
@@ -630,14 +747,21 @@ func runHubFilterCmd(args []string) {
 	fs := flag.NewFlagSet("hub filter", flag.ExitOnError)
 	portFlag := fs.Int("port", defaultPort(), "Hub port")
 	_ = fs.Parse(args)
+	portExplicit := flagSetHasFlag(fs, "port")
+
+	resolved, rErr := resolveVerifiedHubTarget(context.Background(), *portFlag, portExplicit, localDiscoveryDeps{}, nil)
+	if rErr != nil {
+		fmt.Fprintf(os.Stderr, "❌ %v\n", rErr)
+		os.Exit(1)
+	}
 
 	target := strings.TrimSpace(fs.Arg(0))
 	if target == "" {
 		// Show current filter
 		activeFilter, err := fetchHubActiveFilter(
-			hubAdminHTTPClient(),
-			fmt.Sprintf("http://127.0.0.1:%d", *portFlag),
-			loadAdminTokenForCLI(),
+			resolved.client,
+			resolved.baseURL,
+			resolved.adminToken,
 		)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "❌ %v\n", err)
@@ -648,13 +772,12 @@ func runHubFilterCmd(args []string) {
 	}
 
 	payload, _ := json.Marshal(map[string]string{"node_id": target})
-	u := fmt.Sprintf("http://127.0.0.1:%d/gateway/hub/filter", *portFlag)
-	req, _ := http.NewRequest(http.MethodPost, u, bytes.NewReader(payload))
+	req, _ := http.NewRequest(http.MethodPost, resolved.baseURL+"/gateway/hub/filter", bytes.NewReader(payload))
 	req.Header.Set("Content-Type", "application/json")
-	if tok := loadAdminTokenForCLI(); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
+	if resolved.adminToken != "" {
+		req.Header.Set("Authorization", "Bearer "+resolved.adminToken)
 	}
-	resp, err := hubAdminHTTPClient().Do(req)
+	resp, err := resolved.client.Do(req)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "❌ %v\n", err)
 		os.Exit(1)
