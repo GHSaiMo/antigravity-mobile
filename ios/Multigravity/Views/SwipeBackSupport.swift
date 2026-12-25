@@ -1199,6 +1199,18 @@ struct SwipeBackEnabler: UIViewRepresentable {
                     }
                 }
             }
+            let gestureKind: String
+            if gestureRecognizer === duoSafePanGesture {
+                gestureKind = "duoSafe"
+            } else if isContentPop(gestureRecognizer) {
+                gestureKind = "contentPop"
+            } else {
+                gestureKind = "edgePop"
+            }
+            DiagnosticLogStore.shared.record(
+                tag: "Nav",
+                message: "interactivePop began kind=\(gestureKind) depth=\(nav.viewControllers.count)"
+            )
             return true
         }
         

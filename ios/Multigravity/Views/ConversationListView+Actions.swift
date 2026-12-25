@@ -278,11 +278,19 @@ extension ConversationListView {
         } else if includeSideQuestionParent,
                   let parentItem = resolveParentConversationItem(for: item),
                   navigationPath.last?.id != parentItem.id {
+            DiagnosticLogStore.shared.record(
+                tag: "Nav",
+                message: "push chat depth=\(navigationPath.count)->2 split=false sideQuestion=true"
+            )
             navigationPath = [parentItem, item]
         } else {
             if navigationPath.last?.id == item.id {
                 return
             }
+            DiagnosticLogStore.shared.record(
+                tag: "Nav",
+                message: "push chat depth=\(navigationPath.count)->\(navigationPath.count + 1) split=false"
+            )
             navigationPath.append(item)
         }
     }

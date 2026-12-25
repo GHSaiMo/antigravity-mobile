@@ -148,3 +148,122 @@ nonisolated struct ChatBottomSnapGuard: Equatable, Sendable {
         deadline = 0
     }
 }
+
+/// Outcome of requesting a synchronous `UIScrollView.contentOffset` write from a layout or KVO pass.
+nonisolated enum ChatSyncOffsetWriteDecision: Equatable, Sendable {
+    /// Allowed to apply `contentOffset` synchronously in the current layout/KVO pass.
+    case allow
+    /// Circuit breaker just tripped on this attempt; caller must abort the synchronous write,
+    /// disarm synchronous snaps, and fall back to a single deferred async RunLoop turn.
+    case tripped(reason: String, writesInBurst: Int, sameTargetReplays: Int)
+    /// Breaker is currently in cooldown; caller must suppress synchronous writes until cooldown expires.
+    case suppressedInCooldown
+}
+
+/// Re-entrancy and layout-fight circuit breaker for synchronous `UIScrollView.contentOffset` writes
+/// triggered from `layoutSubviews`, `Layout.placeSubviews`, `contentOffset` KVO, or `contentSize` KVO.
+///
+/// Prevents infinite `CA::Layer::layout_if_needed` 100%-CPU spins (iOS Watchdog `0x8BADF00D`) when
+/// SwiftUI's `HostingScrollView` repeatedly reverts `contentOffset` within the same layout transaction,
+/// while preserving legitimate multi-pass bootstrap expansions (`1800 -> 11500 -> 13200 -> 13450pt`)
+/// and single-shot `HostingScrollView.updateContext` offset resets (Issues #218 / #221).
+nonisolated struct ChatSyncOffsetCircuitBreaker: Equatable, Sendable {
+    static let defaultBurstWindow: Double = 0.032
+    static let defaultMaxWritesPerBurst: Int = 6
+    static let defaultMaxSameTargetReplays: Int = 2
+    static let defaultCooldownDuration: Double = 0.25
+    static let targetMatchTolerance: CGFloat = 1.0
+    static let revertDeltaThreshold: CGFloat = 0.5
+
+    let burstWindow: Double
+    let maxWritesPerBurst: Int
+    let maxSameTargetReplays: Int
+    let cooldownDuration: Double
+
+    private(set) var burstStartTime: Double = 0
+    private(set) var writesInBurst: Int = 0
+    private(set) var sameTargetReplays: Int = 0
+    private(set) var lastWrittenTargetY: CGFloat? = nil
+    private(set) var cooldownUntil: Double = 0
+
+    init(
+        burstWindow: Double = defaultBurstWindow,
+        maxWritesPerBurst: Int = defaultMaxWritesPerBurst,
+        maxSameTargetReplays: Int = defaultMaxSameTargetReplays,
+        cooldownDuration: Double = defaultCooldownDuration
+    ) {
+        self.burstWindow = burstWindow
+        self.maxWritesPerBurst = max(1, maxWritesPerBurst)
+        self.maxSameTargetReplays = max(1, maxSameTargetReplays)
+        self.cooldownDuration = max(0, cooldownDuration)
+    }
+
+    func isInCooldown(now: Double) -> Bool {
+        cooldownUntil > 0 && now < cooldownUntil
+    }
+
+    /// Evaluates whether a synchronous `contentOffset.y = targetY` write from `currentOffsetY`
+    /// may execute inside the active layout/KVO pass.
+    mutating func evaluateSyncWrite(
+        now: Double,
+        currentOffsetY: CGFloat,
+        targetY: CGFloat
+    ) -> ChatSyncOffsetWriteDecision {
+        if isInCooldown(now: now) {
+            return .suppressedInCooldown
+        }
+
+        if burstStartTime <= 0 || (now - burstStartTime) > burstWindow {
+            burstStartTime = now
+            writesInBurst = 0
+            sameTargetReplays = 0
+            lastWrittenTargetY = nil
+        }
+
+        let isSameTargetRevert: Bool
+        if let prevTarget = lastWrittenTargetY,
+           abs(targetY - prevTarget) <= Self.targetMatchTolerance,
+           abs(currentOffsetY - prevTarget) >= Self.revertDeltaThreshold {
+            isSameTargetRevert = true
+        } else {
+            isSameTargetRevert = false
+        }
+
+        if isSameTargetRevert {
+            sameTargetReplays += 1
+        } else {
+            sameTargetReplays = 0
+        }
+
+        writesInBurst += 1
+
+        if sameTargetReplays >= maxSameTargetReplays {
+            cooldownUntil = now + cooldownDuration
+            return .tripped(
+                reason: "same_target_revert",
+                writesInBurst: writesInBurst,
+                sameTargetReplays: sameTargetReplays
+            )
+        }
+
+        if writesInBurst > maxWritesPerBurst {
+            cooldownUntil = now + cooldownDuration
+            return .tripped(
+                reason: "burst_limit",
+                writesInBurst: writesInBurst,
+                sameTargetReplays: sameTargetReplays
+            )
+        }
+
+        lastWrittenTargetY = targetY
+        return .allow
+    }
+
+    mutating func reset() {
+        burstStartTime = 0
+        writesInBurst = 0
+        sameTargetReplays = 0
+        lastWrittenTargetY = nil
+        cooldownUntil = 0
+    }
+}

@@ -978,6 +978,7 @@ extension ChatView {
         scrollHUD.viewLifecycleEpoch &+= 1
         scrollHUD.viewAppearTimestamp = CACurrentMediaTime()
         if isPoppingBack { isPoppingBack = false }
+        scrollHUD.isPoppingBack = false
         if !isViewAppeared { isViewAppeared = true }
         if scrollHUD.pendingPreserveScrollOnReturn {
             scrollHUD.pendingPreserveScrollOnReturn = false
@@ -1312,6 +1313,9 @@ extension ChatView {
     func handleBackButtonTap(trigger: String = "button") {
         guard !isPoppingBack else { return }
         isPoppingBack = true
+        scrollHUD.isPoppingBack = true
+        scrollHUD.bottomPinner?.clearImmediateBottomSnap()
+        scrollHUD.bottomPinner?.stopAllAnimations()
         autoFocusTask?.cancel()
         initialWindowExpandTask?.cancel()
         initialWindowExpandTask = nil
@@ -1335,12 +1339,11 @@ extension ChatView {
         let popEpoch = activeHUD.viewLifecycleEpoch
         let popAction = onRequestBack
         let splitDetail = isSplitDetail
-        if NavigationPopWorkaround.shouldDisableAnimatedPop(usesSplitLayout: splitDetail) {
-            DiagnosticLogStore.shared.record(
-                tag: "Nav",
-                message: "back trigger=\(trigger) route=\(popAction != nil ? "path" : "dismiss") duoGuard=on"
-            )
-        }
+        let duoGuardOn = NavigationPopWorkaround.shouldDisableAnimatedPop(usesSplitLayout: splitDetail)
+        DiagnosticLogStore.shared.record(
+            tag: "Nav",
+            message: "back trigger=\(trigger) route=\(popAction != nil ? "path" : "dismiss") duoGuard=\(duoGuardOn ? "on" : "off")"
+        )
         // Defer the stack pop to the next main RunLoop turn so UIKit responder teardown and
         // SwiftUI's toolbar Button action dispatch never re-enter NavigationStack synchronously.
         DispatchQueue.main.async {
@@ -1357,6 +1360,7 @@ extension ChatView {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
             guard activeHUD.viewLifecycleEpoch == popEpoch, isPoppingBack else { return }
             isPoppingBack = false
+            scrollHUD.isPoppingBack = false
         }
     }
 

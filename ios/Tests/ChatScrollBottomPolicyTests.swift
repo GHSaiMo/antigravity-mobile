@@ -29,6 +29,10 @@ enum ChatScrollBottomPolicyTests {
         testContentFittingAlwaysAtBottomAndClearsBookmark()
         testExpansionSnapGuardSurvivesMultiPassGrowthAndIsMonotonic()
         testWindowExpansionRetryIsBounded()
+        testCircuitBreakerAllowsMonotonicExpansionAndSingleHostingRevert()
+        testCircuitBreakerTripsOnRepeatedSameTargetTugOfWarAndRecoversAfterCooldown()
+        testCircuitBreakerTripsOnAlternatingTargetOscillation()
+        testCircuitBreakerResetsWindowAcrossFramesAndExplicitReset()
         print("ChatScrollBottomPolicyTests passed")
     }
 
@@ -285,6 +289,105 @@ enum ChatScrollBottomPolicyTests {
                 busyRetryCount: ChatScrollBottomPolicy.maxExpansionBusyRetries
             ),
             "must stop retrying once maxExpansionBusyRetries cap is reached"
+        )
+    }
+
+    static func testCircuitBreakerAllowsMonotonicExpansionAndSingleHostingRevert() {
+        var breaker = ChatSyncOffsetCircuitBreaker()
+
+        // 4 distinct monotonic expansion passes inside 10ms (Issue #221 bootstrap -> full history)
+        // must all pass synchronously without tripping.
+        let passes: [(Double, CGFloat, CGFloat)] = [
+            (10.000, 0, 1800),
+            (10.002, 1800, 11500),
+            (10.005, 11500, 13200),
+            (10.009, 13200, 13450),
+        ]
+        for (t, curY, targetY) in passes {
+            let decision = breaker.evaluateSyncWrite(now: t, currentOffsetY: curY, targetY: targetY)
+            assertTrue(decision == .allow, "monotonic expansion pass target=\(targetY) must be allowed")
+        }
+
+        // One genuine iOS 26 HostingScrollView.updateContext revert back to 9000pt is absorbed once.
+        let singleRevert = breaker.evaluateSyncWrite(now: 10.011, currentOffsetY: 9000, targetY: 13450)
+        assertTrue(singleRevert == .allow, "single HostingScrollView revert must be absorbed once")
+        assertTrue(!breaker.isInCooldown(now: 10.012), "breaker must not enter cooldown on single revert")
+    }
+
+    static func testCircuitBreakerTripsOnRepeatedSameTargetTugOfWarAndRecoversAfterCooldown() {
+        var breaker = ChatSyncOffsetCircuitBreaker()
+
+        // Initial write + 1st revert allowed; 2nd consecutive revert on the same target trips immediately.
+        assertTrue(
+            breaker.evaluateSyncWrite(now: 20.000, currentOffsetY: 0, targetY: 5000) == .allow,
+            "initial sync write must be allowed"
+        )
+        assertTrue(
+            breaker.evaluateSyncWrite(now: 20.001, currentOffsetY: 0, targetY: 5000) == .allow,
+            "first same-target revert replay must be allowed"
+        )
+        let third = breaker.evaluateSyncWrite(now: 20.002, currentOffsetY: 0, targetY: 5000)
+        assertTrue(
+            third == .tripped(reason: "same_target_revert", writesInBurst: 3, sameTargetReplays: 2),
+            "second consecutive same-target revert must trip circuit breaker immediately"
+        )
+
+        // Subsequent writes during 0.25s cooldown are suppressed silently.
+        assertTrue(breaker.isInCooldown(now: 20.100), "breaker must stay in cooldown at +0.10s")
+        assertTrue(
+            breaker.evaluateSyncWrite(now: 20.100, currentOffsetY: 0, targetY: 5000) == .suppressedInCooldown,
+            "writes during cooldown must be suppressed"
+        )
+
+        // After cooldown elapses, breaker recovers cleanly.
+        assertTrue(!breaker.isInCooldown(now: 20.260), "breaker must exit cooldown after 0.25s")
+        assertTrue(
+            breaker.evaluateSyncWrite(now: 20.260, currentOffsetY: 0, targetY: 5000) == .allow,
+            "sync writes must be allowed again after cooldown expires"
+        )
+    }
+
+    static func testCircuitBreakerTripsOnAlternatingTargetOscillation() {
+        var breaker = ChatSyncOffsetCircuitBreaker()
+
+        // Alternating 5000 <-> 5100 inside a single 32ms window bypasses same-target detection
+        // but must still trip on the burst cap (maxWritesPerBurst = 6 -> 7th write trips).
+        for step in 0..<6 {
+            let cur: CGFloat = (step % 2 == 0) ? 5100 : 5000
+            let target: CGFloat = (step % 2 == 0) ? 5000 : 5100
+            let d = breaker.evaluateSyncWrite(now: 30.0 + Double(step) * 0.001, currentOffsetY: cur, targetY: target)
+            assertTrue(d == .allow, "step \(step) within burst cap must be allowed")
+        }
+        let seventh = breaker.evaluateSyncWrite(now: 30.006, currentOffsetY: 5100, targetY: 5000)
+        assertTrue(
+            seventh == .tripped(reason: "burst_limit", writesInBurst: 7, sameTargetReplays: 0),
+            "7th oscillating sync write inside 32ms must trip burst_limit"
+        )
+    }
+
+    static func testCircuitBreakerResetsWindowAcrossFramesAndExplicitReset() {
+        var breaker = ChatSyncOffsetCircuitBreaker()
+
+        // Writes spaced 40ms apart (> 32ms burstWindow) start fresh windows and never trip.
+        for i in 0..<20 {
+            let t = 40.0 + Double(i) * 0.040
+            let d = breaker.evaluateSyncWrite(now: t, currentOffsetY: 0, targetY: 5000)
+            assertTrue(d == .allow, "writes spaced across frames must never spuriously trip (i=\(i))")
+        }
+
+        // Force a trip, then verify explicit reset() clears cooldown immediately (e.g. user touch / fresh visit).
+        _ = breaker.evaluateSyncWrite(now: 50.000, currentOffsetY: 0, targetY: 5000)
+        _ = breaker.evaluateSyncWrite(now: 50.001, currentOffsetY: 0, targetY: 5000)
+        let tripped = breaker.evaluateSyncWrite(now: 50.002, currentOffsetY: 0, targetY: 5000)
+        assertTrue(
+            tripped == .tripped(reason: "same_target_revert", writesInBurst: 3, sameTargetReplays: 2),
+            "precondition trip"
+        )
+        breaker.reset()
+        assertTrue(!breaker.isInCooldown(now: 50.003), "reset() must clear cooldown immediately")
+        assertTrue(
+            breaker.evaluateSyncWrite(now: 50.003, currentOffsetY: 0, targetY: 5000) == .allow,
+            "writes must resume immediately after reset()"
         )
     }
 }

@@ -746,6 +746,8 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
         private var lastMetrics: ListScrollMetrics? = nil
         private var lastPinned: Bool = false
         private var restingTopInset: CGFloat = 0
+        private var isRefreshInstallScheduled: Bool = false
+        private var isTransitionCompletionScheduled: Bool = false
         private let recomputeCoalescer = NextFrameCoalescer()
 
         init(
@@ -767,7 +769,32 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
 
         func ensureRefreshControlInstalledIfAttached() {
             guard let sv = scrollView, sv.window != nil else { return }
+            if let nav = sv.agy_nearestViewController?.navigationController,
+               let tc = nav.transitionCoordinator {
+                schedulePostTransitionReconcile(for: tc)
+                return
+            }
             installRefreshControlIfNeeded(on: sv)
+        }
+
+        private func scheduleRefreshControlSync() {
+            guard !isRefreshInstallScheduled else { return }
+            isRefreshInstallScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.isRefreshInstallScheduled = false
+                self.ensureRefreshControlInstalledIfAttached()
+            }
+        }
+
+        private func schedulePostTransitionReconcile(for tc: UIViewControllerTransitionCoordinator) {
+            guard !isTransitionCompletionScheduled else { return }
+            isTransitionCompletionScheduled = true
+            tc.animate(alongsideTransition: nil) { [weak self] _ in
+                guard let self else { return }
+                self.isTransitionCompletionScheduled = false
+                self.scheduleRecomputePinStateIfAttached()
+            }
         }
 
         private func installRefreshControlIfNeeded(on sv: UIScrollView) {
@@ -802,14 +829,17 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
         }
 
         private func recomputePinStateIfAttached() {
-            if workbenchRowIndex == nil {
-                if lastPinned {
-                    lastPinned = false
-                    workbenchPinState.update(isPinned: false)
-                }
-                return
+            if workbenchRowIndex == nil && lastPinned {
+                lastPinned = false
+                workbenchPinState.update(isPinned: false)
             }
             guard let sv = scrollView, sv.window != nil else { return }
+            if let nav = sv.agy_nearestViewController?.navigationController,
+               let tc = nav.transitionCoordinator {
+                schedulePostTransitionReconcile(for: tc)
+                return
+            }
+            installRefreshControlIfNeeded(on: sv)
             emitMetrics(from: sv)
         }
 
@@ -865,6 +895,8 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
 
         func detach() {
             recomputeCoalescer.cancel()
+            isRefreshInstallScheduled = false
+            isTransitionCompletionScheduled = false
             if let rc = refreshControl {
                 rc.detachOverlay()
                 if scrollView?.refreshControl === rc {
@@ -891,7 +923,23 @@ struct ListScrollMetricsBridge: UIViewRepresentable {
         private func emitMetrics(from sv: UIScrollView) {
             let visibleH = sv.bounds.height
             guard visibleH > 1 else { return }
-            installRefreshControlIfNeeded(on: sv)
+            // Never mutate refreshControl, host-container subviews, or overlayCanvas.frame synchronously
+            // inside KVO while UINavigationController is executing a push/pop transition (`layoutIfNeeded`).
+            if let nav = sv.agy_nearestViewController?.navigationController,
+               let tc = nav.transitionCoordinator {
+                schedulePostTransitionReconcile(for: tc)
+                return
+            }
+            let needsRefreshSync: Bool = {
+                if onPullRefresh == nil {
+                    return refreshControl != nil
+                }
+                guard let rc = refreshControl else { return true }
+                return sv.refreshControl !== rc || rc.needsOverlayAttachment(in: sv)
+            }()
+            if needsRefreshSync {
+                scheduleRefreshControlSync()
+            }
             let minY = -sv.adjustedContentInset.top
             let maxY = max(minY, sv.contentSize.height + sv.adjustedContentInset.bottom - visibleH)
             let rawY = sv.contentOffset.y

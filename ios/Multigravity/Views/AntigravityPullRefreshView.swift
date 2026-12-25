@@ -116,6 +116,18 @@ final class AntigravityRefreshControl: UIRefreshControl {
         }
     }
 
+    func needsOverlayAttachment(in scrollView: UIScrollView) -> Bool {
+        guard let container = scrollView.superview else { return false }
+        if trackedScrollView !== scrollView { return true }
+        if overlayCanvas.superview !== container { return true }
+        if let svIdx = container.subviews.firstIndex(of: scrollView),
+           let cIdx = container.subviews.firstIndex(of: overlayCanvas),
+           cIdx < svIdx {
+            return true
+        }
+        return false
+    }
+
     func attachOverlay(to scrollView: UIScrollView) {
         guard let container = scrollView.superview else { return }
         if trackedScrollView !== scrollView {
@@ -207,6 +219,11 @@ final class AntigravityRefreshControl: UIRefreshControl {
         lastSignedSlotGap = resolvedSignedGap
 
         var activeTopBleed: CGFloat = 0
+        let needsCanvasLayout = !overlayCanvas.isHidden
+            || isDragging
+            || overlayCanvas.isActiveCycle
+            || isRefreshing
+            || clampedPull > 1.0
         if slotFrame.width > 10 {
             // Extend the overlay canvas all the way to the top edge (`y = 0`) of `hostView` so the
             // floating brand M rises freely without hitting any mid-air clipping edge or upper mask;
@@ -214,16 +231,18 @@ final class AntigravityRefreshControl: UIRefreshControl {
             // over the Large Title or scrolled conversation cards.
             let topBleed = PullRefreshGeometry.computeTopBleed(slotTopInHost: slotFrame.minY)
             activeTopBleed = topBleed
-            let expandedFrame = CGRect(
-                x: slotFrame.minX,
-                y: slotFrame.minY - topBleed,
-                width: slotFrame.width,
-                height: clampedSlotH + topBleed
-            )
-            if PullRefreshGeometry.shouldUpdateCanvasFrame(current: overlayCanvas.frame, target: expandedFrame) {
-                overlayCanvas.frame = expandedFrame
+            if needsCanvasLayout {
+                let expandedFrame = CGRect(
+                    x: slotFrame.minX,
+                    y: slotFrame.minY - topBleed,
+                    width: slotFrame.width,
+                    height: clampedSlotH + topBleed
+                )
+                if PullRefreshGeometry.shouldUpdateCanvasFrame(current: overlayCanvas.frame, target: expandedFrame) {
+                    overlayCanvas.frame = expandedFrame
+                }
+                overlayCanvas.updateTopBleed(topBleed)
             }
-            overlayCanvas.updateTopBleed(topBleed)
         }
 
         let scrolledCompletelyOutOfView = resolvedSignedGap <= -(activeTopBleed + 24.0)
