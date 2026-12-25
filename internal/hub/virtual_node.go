@@ -384,21 +384,26 @@ func (h *Hub) AttachVirtualNodeNotifier(nodeID string, vp *proxy.Proxy, vn *noti
 	}
 	nodeName := rt.config.Name
 
+	emitLive := func(details *proxy.TrajectoryDetails, existingOnly bool) {
+		if details == nil || details.CascadeID == "" {
+			return
+		}
+		trimmed := *details
+		trimmed.Steps = nil
+		trimmed.AllMessages = nil
+		trimmed.QueuedMessages = nil
+		h.IngestVirtualNodeEvent(rt.config.ID, NodeEventPayload{
+			Type:         "live_activity",
+			CascadeID:    trimmed.CascadeID,
+			Details:      &trimmed,
+			ExistingOnly: existingOnly,
+		})
+	}
+
 	vn.EnableHubRelay(
 		&virtualPushRelaySender{hub: h, nodeID: rt.config.ID},
 		func(details *proxy.TrajectoryDetails) {
-			if details == nil || details.CascadeID == "" {
-				return
-			}
-			trimmed := *details
-			trimmed.Steps = nil
-			trimmed.AllMessages = nil
-			trimmed.QueuedMessages = nil
-			h.IngestVirtualNodeEvent(rt.config.ID, NodeEventPayload{
-				Type:      "live_activity",
-				CascadeID: trimmed.CascadeID,
-				Details:   &trimmed,
-			})
+			emitLive(details, false)
 		},
 		func(cascadeID, title, state string, totalSteps int) {
 			if cascadeID == "" {
@@ -413,6 +418,9 @@ func (h *Hub) AttachVirtualNodeNotifier(nodeID string, vp *proxy.Proxy, vn *noti
 			})
 		},
 	)
+	vn.SetHubExistingLiveUpdateHook(func(details *proxy.TrajectoryDetails) {
+		emitLive(details, true)
+	})
 
 	vn.SetWebAlertSink(func(kind, cascadeID, title, body string) {
 		if vp == nil {

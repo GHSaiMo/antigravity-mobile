@@ -360,6 +360,7 @@ func inspectSubagentDescendants(rootID string, idx *allTrajectoriesParsed) (runn
 	visited := map[string]bool{rootID: true}
 	queue := []node{{id: rootID, depth: 0}}
 	inspected := 0
+	now := time.Now()
 	for len(queue) > 0 && inspected < 128 {
 		cur := queue[0]
 		queue = queue[1:]
@@ -390,7 +391,7 @@ func inspectSubagentDescendants(rootID string, idx *allTrajectoriesParsed) (runn
 			visited[cid] = true
 			inspected++
 			if l, ok := idx.liveByID[cid]; ok {
-				if (l.Status == "CASCADE_RUN_STATUS_RUNNING" || l.Status == "CASCADE_RUN_STATUS_BUSY" || l.WaitingSteps > 0) && isSubagentBusyFresh(l.Status, l.LastModified, time.Now()) {
+				if (l.Status == "CASCADE_RUN_STATUS_RUNNING" || l.Status == "CASCADE_RUN_STATUS_BUSY" || l.WaitingSteps > 0) && isSubagentBusyFresh(l.Status, l.LastModified, now) {
 					runningCount++
 					totalSteps += l.StepCount
 				}

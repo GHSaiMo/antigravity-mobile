@@ -1516,3 +1516,350 @@ func TestWatcher_PositiveControlsUnaffected(t *testing.T) {
 		}
 	})
 }
+
+// Regression test for PR #235 review patch 1:
+// Both wasWaitingBg and hasSubagent baseline-seeded approvals must suppress Live Activity
+// Push-to-Start not only on Tick 2 (initial seed) but also on Tick 3+ while the approval
+// remains unchanged, while still firing alert + Push-to-Start when a new resource arrives.
+func TestWatcher_WasWaitingBgAndHasSubagentDoNotPushToStartOnTick3(t *testing.T) {
+	tmpHome := setupStaleResidualEnv(t)
+	const (
+		bgWaitCID  = "cid-patch-bgwait-tick3"
+		subWaitCID = "cid-patch-subagent-tick3"
+	)
+	for _, cid := range []string{bgWaitCID, subWaitCID} {
+		proxy.ClearTrajectoryCache(cid)
+		id := cid
+		t.Cleanup(func() { proxy.ClearTrajectoryCache(id) })
+	}
+
+	baseNow := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	recentMod := baseNow.Add(-2 * time.Minute).Format(time.RFC3339)
+	var mu sync.Mutex
+	curNow := baseNow
+	subActive := false
+	bgCmd := "echo baseline-bg"
+	subCmd := "echo baseline-sub"
+
+	mockUpstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		mu.Lock()
+		sActive, bCmd, sCmd := subActive, bgCmd, subCmd
+		mu.Unlock()
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"trajectorySummaries": map[string]any{
+					bgWaitCID: map[string]any{
+						"summary":             "Baseline Waiting BG Parent",
+						"status":              "CASCADE_RUN_STATUS_WAITING_FOR_USER",
+						"stepCount":           2,
+						"hasRunningSubagents": true,
+						"lastModifiedTime":    recentMod,
+					},
+					subWaitCID: map[string]any{
+						"summary":             "Baseline Waiting HasSubagent Parent",
+						"status":              "CASCADE_RUN_STATUS_WAITING_FOR_USER",
+						"stepCount":           2,
+						"hasRunningSubagents": sActive,
+						"lastModifiedTime":    recentMod,
+					},
+				},
+			})
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			var req struct {
+				CascadeID string `json:"cascadeId"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			cmdLine := bCmd
+			if req.CascadeID == subWaitCID {
+				cmdLine = sCmd
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":        "CASCADE_RUN_STATUS_WAITING_FOR_USER",
+				"numTotalSteps": 2,
+				"trajectory": map[string]any{
+					"trajectoryId": req.CascadeID,
+					"cascadeId":    req.CascadeID,
+					"steps": []any{
+						map[string]any{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE"},
+						map[string]any{
+							"type":                 "CORTEX_STEP_TYPE_RUN_COMMAND",
+							"status":               "CORTEX_STEP_STATUS_WAITING",
+							"requestedInteraction": map[string]any{"runCommand": map[string]any{"commandLine": cmdLine}},
+						},
+					},
+				},
+			})
+		case strings.HasSuffix(r.URL.Path, "/ListBackgroundTasks"):
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mockUpstream.Close()
+
+	var laMu sync.Mutex
+	var laReqs []APNsLiveActivityRequest
+	apnsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req APNsLiveActivityRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		laMu.Lock()
+		laReqs = append(laReqs, req)
+		laMu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer apnsSrv.Close()
+
+	store, err := NewPushDeviceStore(filepath.Join(tmpHome, "push_devices.json"))
+	if err != nil {
+		t.Fatalf("NewPushDeviceStore: %v", err)
+	}
+	_ = store.UpsertLiveActivityStartToken("dev-start-only", "ios", sampleHexToken("ee11"), "production", nil)
+	_ = store.UpsertLiveActivityToken("dev-existing", "ios", bgWaitCID, sampleHexToken("ee22"), "production")
+
+	port := mockUpstream.Listener.Addr().(*net.TCPAddr).Port
+	p := proxy.NewProxy(inspector.NewInspector(time.Hour))
+	defer p.Shutdown()
+	p.SetTestUpstream(port, "test-token")
+
+	sender := &mockSender{}
+	notif := NewNotifierWithSender(config.NotificationConfig{
+		Enabled:                 true,
+		APNSEnabled:             true,
+		APNSRelayURL:            apnsSrv.URL,
+		LiveActivityPushEnabled: true,
+	}, sender)
+	notif.AttachPushStore(store)
+	notif.AttachAPNsClient(NewAPNsRelayClient(apnsSrv.URL, store), true)
+	notif.LiveActivity().SetStartDelay(0)
+	notif.LiveActivity().nowFunc = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return curNow
+	}
+
+	w := NewWatcher(p, notif)
+	w.nowFunc = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return curNow
+	}
+
+	// Tick 1: baseline sync (bgWaitCID enters waitingForBackground=true & baselineWaiting=true;
+	// subWaitCID enters baselineWaiting=true with waitingForBackground=false).
+	w.scanOnceWithMaxAge(0)
+
+	// Tick 2: bgWaitCID seeds silently via wasWaitingBg; subWaitCID toggles hasRunningSubagents=true
+	// and seeds silently via else if job.hasSubagent (transitioning into waitingForBackground=true).
+	mu.Lock()
+	curNow = curNow.Add(5 * time.Second)
+	subActive = true
+	mu.Unlock()
+	w.scanOnceWithMaxAge(0)
+
+	// Ticks 3 & 4: BOTH sessions are now in wasWaitingBg with unchanged pendingApprovalKey ->
+	// MUST emit 0 alerts and 0 Push-to-Start events!
+	for i := 0; i < 2; i++ {
+		mu.Lock()
+		curNow = curNow.Add(5 * time.Second)
+		mu.Unlock()
+		proxy.ClearTrajectoryCache(bgWaitCID)
+		proxy.ClearTrajectoryCache(subWaitCID)
+		w.scanOnceWithMaxAge(0)
+	}
+
+	if got := sender.snapshot(); len(got) != 0 {
+		t.Fatalf("expected 0 alerts on baseline-seeded wasWaitingBg/hasSubagent ticks 2-4, got %+v", got)
+	}
+	laMu.Lock()
+	bgUpdates := 0
+	for _, req := range laReqs {
+		if req.Event == "start" {
+			laMu.Unlock()
+			t.Fatalf("expected 0 Push-to-Start on baseline-seeded wasWaitingBg/hasSubagent ticks 2-4, got %+v", req)
+		}
+		if req.Event == "update" && req.CollapseID == liveActivityCollapseID(bgWaitCID) {
+			bgUpdates++
+		}
+	}
+	laMu.Unlock()
+	if bgUpdates == 0 {
+		t.Fatal("expected existing update token for bgWaitCID to still receive live update")
+	}
+
+	// Tick 5 (Positive control): brand-new approval resource on bgWaitCID MUST alert + Push-to-Start!
+	mu.Lock()
+	curNow = curNow.Add(5 * time.Second)
+	bgCmd = "git push --dry-run"
+	mu.Unlock()
+	proxy.ClearTrajectoryCache(bgWaitCID)
+	w.scanOnceWithMaxAge(0)
+
+	if got := sender.snapshot(); len(got) != 1 || got[0].CascadeID != bgWaitCID {
+		t.Fatalf("expected 1 alert for new resource on bgWaitCID, got %+v", got)
+	}
+	laMu.Lock()
+	bgStarts := 0
+	for _, req := range laReqs {
+		if req.Event == "start" && req.Attributes != nil && req.Attributes.CascadeID == bgWaitCID {
+			bgStarts++
+		}
+	}
+	laMu.Unlock()
+	if bgStarts != 1 {
+		t.Fatalf("expected 1 Push-to-Start for new resource on bgWaitCID, got %d", bgStarts)
+	}
+}
+
+// Regression test for PR #235 review patch 3:
+// A >12h zombie RUNNING summary carrying stale waitingSteps whose details have no active
+// PendingInteraction must probe details at most once (not bypass baselineStaleProbed via
+// waitingNeedsDetail on Tick 3+) and must not keep bumping lastActivityAt.
+func TestWatcher_StaleRunningWithStaleWaitingStepsDoesNotRepollWhenDetailsHasNoPending(t *testing.T) {
+	setupStaleResidualEnv(t)
+	const cid = "cid-patch-zombie-stale-waitingsteps"
+	proxy.ClearTrajectoryCache(cid)
+	t.Cleanup(func() { proxy.ClearTrajectoryCache(cid) })
+
+	baseNow := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	curNow := baseNow
+	steps := 2
+	modTime := baseNow.Add(-14 * 24 * time.Hour)
+	var detailFetches atomic.Int32
+
+	mockUpstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		mu.Lock()
+		sc, mt := steps, modTime
+		mu.Unlock()
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"trajectorySummaries": map[string]any{
+					cid: map[string]any{
+						"summary":          "14d Zombie Running With Stale WaitingSteps",
+						"status":           "CASCADE_RUN_STATUS_RUNNING",
+						"stepCount":        sc,
+						"waitingSteps":     []any{map[string]any{"stepIndex": 1}},
+						"lastModifiedTime": mt.Format(time.RFC3339),
+					},
+				},
+			})
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			detailFetches.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status":        "CASCADE_RUN_STATUS_RUNNING",
+				"numTotalSteps": sc,
+				"trajectory": map[string]any{
+					"trajectoryId": cid,
+					"cascadeId":    cid,
+					"steps": []any{
+						map[string]any{"type": "CORTEX_STEP_TYPE_USER_INPUT", "status": "CORTEX_STEP_STATUS_DONE"},
+						map[string]any{"type": "CORTEX_STEP_TYPE_PLANNER_RESPONSE", "status": "CORTEX_STEP_STATUS_RUNNING", "plannerResponse": map[string]any{"thinking": "hung"}},
+					},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mockUpstream.Close()
+
+	port := mockUpstream.Listener.Addr().(*net.TCPAddr).Port
+	p := proxy.NewProxy(inspector.NewInspector(time.Hour))
+	defer p.Shutdown()
+	p.SetTestUpstream(port, "test-token")
+
+	sender := &mockSender{}
+	notif := NewNotifierWithSender(config.NotificationConfig{Enabled: true}, sender)
+	w := NewWatcher(p, notif)
+	w.nowFunc = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return curNow
+	}
+
+	// Tick 1: baseline sync.
+	w.scanOnceWithMaxAge(0)
+	idleAt1, isIdle1 := w.IdleSince()
+	if !isIdle1 {
+		t.Fatal("expected 14d zombie RUNNING session not to block IdleSince()")
+	}
+
+	// Tick 2: single initial detail probe finds no PendingInteraction -> latches baselineStaleProbed.
+	mu.Lock()
+	curNow = curNow.Add(5 * time.Second)
+	mu.Unlock()
+	w.scanOnceWithMaxAge(0)
+	if got := detailFetches.Load(); got != 1 {
+		t.Fatalf("expected exactly 1 detail fetch on Tick 2, got %d", got)
+	}
+
+	// Ticks 3 & 4: waitingNeedsDetail MUST NOT re-poll details or bump lastActivityAt.
+	for i := 0; i < 2; i++ {
+		mu.Lock()
+		curNow = curNow.Add(5 * time.Second)
+		mu.Unlock()
+		proxy.ClearTrajectoryCache(cid)
+		if r := w.scanOnceWithMaxAge(0); r != 0 {
+			t.Fatalf("expected 0 running on probed zombie tick, got %d", r)
+		}
+	}
+	if got := detailFetches.Load(); got != 1 {
+		t.Fatalf("expected probed zombie with stale waitingSteps NOT to repoll (want 1), got %d", got)
+	}
+	idleAt4, isIdle4 := w.IdleSince()
+	if !isIdle4 || !idleAt4.Equal(idleAt1) {
+		t.Fatalf("expected IdleSince() to stay anchored at %v without activity bump, got %v (idle=%v)", idleAt1, idleAt4, isIdle4)
+	}
+
+	// Positive control: genuine summary progress clears baselineStaleProbed and resumes polling.
+	mu.Lock()
+	curNow = curNow.Add(5 * time.Second)
+	steps = 3
+	modTime = curNow
+	mu.Unlock()
+	proxy.ClearTrajectoryCache(cid)
+	w.scanOnceWithMaxAge(0)
+	if got := detailFetches.Load(); got != 2 {
+		t.Fatalf("expected resumed zombie session to poll again (want 2), got %d", got)
+	}
+}
+
+// Regression test for PR #235 review patch 2 (Notifier side):
+// EmitExistingLiveUpdate must route exclusively to the existing-only Hub hook and must never
+// fall back to the Push-to-Start-capable hubLiveUpdate hook.
+func TestNotifier_EmitExistingLiveUpdateUsesExistingOnlyHubHook(t *testing.T) {
+	setupStaleResidualEnv(t)
+	n := NewNotifierWithSender(config.NotificationConfig{Enabled: true}, &mockSender{})
+
+	fullCalls := 0
+	existingCalls := 0
+	n.EnableHubRelay(nil, func(*proxy.TrajectoryDetails) {
+		fullCalls++
+	}, nil)
+
+	snap := &proxy.TrajectoryDetails{CascadeID: "cid-hub-existing-hook", Status: "CASCADE_RUN_STATUS_RUNNING"}
+
+	// Without SetHubExistingLiveUpdateHook, EmitExistingLiveUpdate must NOT fall back to hubLiveUpdate.
+	n.EmitExistingLiveUpdate(snap)
+	if fullCalls != 0 {
+		t.Fatalf("EmitExistingLiveUpdate must not fall back to Push-to-Start hubLiveUpdate, got %d calls", fullCalls)
+	}
+
+	// With SetHubExistingLiveUpdateHook wired, EmitExistingLiveUpdate uses it exclusively.
+	n.SetHubExistingLiveUpdateHook(func(*proxy.TrajectoryDetails) {
+		existingCalls++
+	})
+	n.EmitExistingLiveUpdate(snap)
+	if fullCalls != 0 || existingCalls != 1 {
+		t.Fatalf("expected fullCalls=0 existingCalls=1 after EmitExistingLiveUpdate, got full=%d existing=%d", fullCalls, existingCalls)
+	}
+
+	n.EmitLiveUpdate(snap)
+	if fullCalls != 1 || existingCalls != 1 {
+		t.Fatalf("expected fullCalls=1 existingCalls=1 after EmitLiveUpdate, got full=%d existing=%d", fullCalls, existingCalls)
+	}
+}

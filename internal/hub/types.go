@@ -168,9 +168,10 @@ type NodeEventPayload struct {
 	LocalizedSubtitles map[string]string    `json:"localized_subtitles,omitempty"` // lang -> subtitle
 
 	// Live Activity fields (when Type == "live_activity" or "live_activity_end")
-	Details    *proxy.TrajectoryDetails `json:"details,omitempty"`
-	EndState   string                   `json:"end_state,omitempty"`
-	TotalSteps int                      `json:"total_steps,omitempty"`
+	Details      *proxy.TrajectoryDetails `json:"details,omitempty"`
+	ExistingOnly bool                     `json:"existing_only,omitempty"`
+	EndState     string                   `json:"end_state,omitempty"`
+	TotalSteps   int                      `json:"total_steps,omitempty"`
 }
 
 // HubLink represents a Hub authorized on this machine via secondary confirmation code pairing.

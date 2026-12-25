@@ -146,9 +146,10 @@ type Notifier struct {
 	cacheMissAuditor *CacheMissShadowAuditor
 	gatewayID        string
 	gatewayName      string
-	hubRelaySender   NotificationSender
-	hubLiveUpdate      func(details *proxy.TrajectoryDetails)
-	hubLiveEnd         func(cascadeID, title, state string, totalSteps int)
+	hubRelaySender        NotificationSender
+	hubLiveUpdate         func(details *proxy.TrajectoryDetails)
+	hubExistingLiveUpdate func(details *proxy.TrajectoryDetails)
+	hubLiveEnd            func(cascadeID, title, state string, totalSteps int)
 	webAlertSink       func(kind, cascadeID, title, body string)
 	upstreamIsCLI      func() bool
 	upstreamAppID      func() proxy.DesktopAppIdentity
@@ -933,6 +934,18 @@ func (n *Notifier) EnableHubRelay(
 	n.mu.Unlock()
 }
 
+// SetHubExistingLiveUpdateHook registers an optional upstream Hub relay callback for
+// existing-only Live Activity updates (allowStart=false) so the Hub calls EnqueueExistingLatest
+// without promoting baseline-seeded or frozen updates back into Push-to-Start.
+func (n *Notifier) SetHubExistingLiveUpdateHook(fn func(details *proxy.TrajectoryDetails)) {
+	if n == nil {
+		return
+	}
+	n.mu.Lock()
+	n.hubExistingLiveUpdate = fn
+	n.mu.Unlock()
+}
+
 // SetTrajectoryAlertGuard registers an optional callback (wired by Watcher) that suppresses
 // stale/already-notified approval alerts and Live Activity Push-to-Start on direct
 // OnTrajectoryUpdate calls (WebSocket stream / polling) without affecting standalone Notifier tests.
@@ -965,14 +978,14 @@ func (n *Notifier) EmitLiveUpdate(details *proxy.TrajectoryDetails) {
 }
 
 // EmitExistingLiveUpdate forwards a live trajectory snapshot only to already-active Live Activities
-// (never issuing Push-to-Start), plus any attached upstream Hub relay hook.
+// (never issuing Push-to-Start), plus any attached existing-only upstream Hub relay hook.
 func (n *Notifier) EmitExistingLiveUpdate(details *proxy.TrajectoryDetails) {
 	if n == nil || details == nil {
 		return
 	}
 	n.mu.RLock()
 	la := n.liveActivity
-	hook := n.hubLiveUpdate
+	hook := n.hubExistingLiveUpdate
 	n.mu.RUnlock()
 	if la != nil && la.IsActive() {
 		la.EnqueueExistingLatest(details)
@@ -1242,7 +1255,7 @@ func (n *Notifier) HasLiveActivityTargets() bool {
 	}
 	n.mu.RLock()
 	la := n.liveActivity
-	hasHook := n.hubLiveUpdate != nil
+	hasHook := n.hubLiveUpdate != nil || n.hubExistingLiveUpdate != nil
 	n.mu.RUnlock()
 	return (la != nil && la.IsActive()) || hasHook
 }

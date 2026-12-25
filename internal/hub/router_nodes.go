@@ -578,7 +578,11 @@ func (h *Hub) dispatchNodeEvent(node NodeConfig, ev NodeEventPayload) {
 				if nodeName != "" && d.Title != "" && !strings.HasPrefix(d.Title, prefix) {
 					d.Title = prefix + d.Title
 				}
-				h.opts.Notifier.LiveActivity().EnqueueLatest(&d)
+				if ev.ExistingOnly {
+					h.opts.Notifier.LiveActivity().EnqueueExistingLatest(&d)
+				} else {
+					h.opts.Notifier.LiveActivity().EnqueueLatest(&d)
+				}
 			}
 		}
 

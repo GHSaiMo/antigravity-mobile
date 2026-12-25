@@ -381,7 +381,7 @@ func (w *Watcher) dispatchExistingLiveUpdate(details *proxy.TrajectoryDetails) {
 			la.SyncExistingFromDetails(context.Background(), &snap)
 		}
 		w.notifier.mu.RLock()
-		hook := w.notifier.hubLiveUpdate
+		hook := w.notifier.hubExistingLiveUpdate
 		w.notifier.mu.RUnlock()
 		if hook != nil {
 			hook(&snap)
@@ -996,7 +996,9 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 		sideQuestionAdvanced := isSideQ && status != "CASCADE_RUN_STATUS_RUNNING" &&
 			(freshPostSyncSideQ || (exists && (steps > prevSteps || (prevStatus == "CASCADE_RUN_STATUS_INITIAL" && prevRetries > 0 && prevRetries <= 3))))
 		retryPendingApproval := exists && prev.pendingApprovalRetry && now.After(cooldownUntil)
-		waitingNeedsDetail := isWaitingForUser && !prevBaselineWaiting && (prevPendingKey == "" || steps > prevSteps)
+		waitingNeedsDetail := isWaitingForUser && !prevBaselineWaiting &&
+			!(prevBaselineStaleRunning && prevBaselineStaleProbed) &&
+			(prevPendingKey == "" || steps > prevSteps)
 		runningNeedsDetail := status == "CASCADE_RUN_STATUS_RUNNING" && (!prevBaselineStaleRunning || !prevBaselineStaleProbed)
 
 		if (status == "CASCADE_RUN_STATUS_RUNNING" && !prevBaselineStaleRunning) ||
@@ -2198,7 +2200,8 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 					nextSwarmIdleSince = time.Time{}
 				} else {
 					curPendingKey := approvalKeyForDetails(details)
-						seededSilentBaseline := false
+					seededSilentBaseline := false
+					unchangedPendingApproval := false
 					if job.prevPendingApprovalKey != "" && curPendingKey == "" {
 						if hasAlert {
 							cid, dismissKey := id, job.prevPendingApprovalKey
@@ -2240,10 +2243,12 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						} else {
 							setPending(curPendingKey)
 						}
+					} else if curPendingKey != "" {
+						unchangedPendingApproval = true
 					}
 					runningCount++ // Still waiting, keep scan frequency fast (1500ms)
 					if hasLive {
-						if seededSilentBaseline {
+						if seededSilentBaseline || unchangedPendingApproval {
 							w.dispatchExistingLiveUpdate(details)
 						} else {
 							w.dispatchLiveUpdate(details)
@@ -2490,6 +2495,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 			if fetchErr == nil && details != nil {
 				curPendingKey := approvalKeyForDetails(details)
 				seededSilentBaseline := false
+				unchangedPendingApproval := false
 				if curPendingKey != "" && curPendingKey != job.prevPendingApprovalKey {
 					if nextBaselineWaiting && !job.summaryProgressed {
 						setPending(curPendingKey)
@@ -2522,6 +2528,8 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 					} else {
 						setPending(curPendingKey)
 					}
+				} else if curPendingKey != "" && !job.retryPendingApproval {
+					unchangedPendingApproval = true
 				}
 				if hasLive {
 					liveTarget := details
@@ -2530,7 +2538,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 						liveSnap.HasRunningSubagents = true
 						liveTarget = &liveSnap
 					}
-					if seededSilentBaseline {
+					if seededSilentBaseline || unchangedPendingApproval {
 						w.dispatchExistingLiveUpdate(liveTarget)
 					} else {
 						w.dispatchLiveUpdate(liveTarget)
@@ -2832,8 +2840,8 @@ func parseWatcherTimestamp(raw string) time.Time {
 }
 
 // latestTrajectoryStepTimestamp returns the newest non-zero timestamp across details.Steps
-// (checking the waiting PendingInteraction step first, then all step metadata timestamps,
-// and finally details.StartedAt as a fallback). Returns zero time when no timestamps are present.
+// (falling back to details.StartedAt when no step timestamps are present). Returns zero time
+// when no timestamps are available.
 func latestTrajectoryStepTimestamp(details *proxy.TrajectoryDetails) time.Time {
 	if details == nil {
 		return time.Time{}
@@ -2842,15 +2850,6 @@ func latestTrajectoryStepTimestamp(details *proxy.TrajectoryDetails) time.Time {
 	consider := func(raw string) {
 		if t := parseWatcherTimestamp(raw); !t.IsZero() && t.After(latest) {
 			latest = t
-		}
-	}
-	if details.PendingInteraction != nil {
-		idx := details.PendingInteraction.StepIndex
-		if idx >= 0 && idx < len(details.Steps) {
-			meta := details.Steps[idx].Metadata
-			consider(meta.CompletedAt)
-			consider(meta.StartedAt)
-			consider(meta.CreatedAt)
 		}
 	}
 	for i := range details.Steps {
