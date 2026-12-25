@@ -1103,6 +1103,9 @@ func inspectSwarmActivityForWatcherInDirsWithPrefix(
 		}
 		if rawSt, hasUpstream := rawMemberStatuses[cid]; hasUpstream && rawSt != "" {
 			if rawSt == "CASCADE_RUN_STATUS_RUNNING" {
+				if !isSubagentBusyFresh(rawSt, workerFreshRef, now) {
+					continue
+				}
 				if tPath != "" {
 					if st, _ := readMemberTranscriptActivity(tPath); st == "error" || st == "waiting" {
 						continue
@@ -1119,7 +1122,7 @@ func inspectSwarmActivityForWatcherInDirsWithPrefix(
 
 		if cid != "" && rawMemberBusy[cid] {
 			if isSubagentBusyFresh("", workerFreshRef, now) {
-			state.BusyWorkerCount++
+				state.BusyWorkerCount++
 			}
 			continue
 		}

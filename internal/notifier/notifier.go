@@ -156,6 +156,7 @@ type Notifier struct {
 	remoteHostResolver      func(cascadeID string) string
 	activeGuestShareChecker func(cascadeID string) bool
 	compactRunningChecker   func(details *proxy.TrajectoryDetails) bool
+	trajectoryAlertGuard    func(details *proxy.TrajectoryDetails, approvalKey string) (suppressAlert, suppressLiveStart, skipLive bool)
 	deferredMu           sync.Mutex
 	deferredApprovals    map[string]*deferredApproval
 	inFlightApprovals    map[string]struct{}
@@ -932,6 +933,18 @@ func (n *Notifier) EnableHubRelay(
 	n.mu.Unlock()
 }
 
+// SetTrajectoryAlertGuard registers an optional callback (wired by Watcher) that suppresses
+// stale/already-notified approval alerts and Live Activity Push-to-Start on direct
+// OnTrajectoryUpdate calls (WebSocket stream / polling) without affecting standalone Notifier tests.
+func (n *Notifier) SetTrajectoryAlertGuard(fn func(details *proxy.TrajectoryDetails, approvalKey string) (suppressAlert, suppressLiveStart, skipLive bool)) {
+	if n == nil {
+		return
+	}
+	n.mu.Lock()
+	n.trajectoryAlertGuard = fn
+	n.mu.Unlock()
+}
+
 // EmitLiveUpdate forwards a live trajectory snapshot to the local Live Activity dispatcher
 // and, if configured, to the upstream Hub relay hook.
 func (n *Notifier) EmitLiveUpdate(details *proxy.TrajectoryDetails) {
@@ -944,6 +957,25 @@ func (n *Notifier) EmitLiveUpdate(details *proxy.TrajectoryDetails) {
 	n.mu.RUnlock()
 	if la != nil && la.IsActive() {
 		la.EnqueueLatest(details)
+	}
+	if hook != nil {
+		snap := *details
+		hook(&snap)
+	}
+}
+
+// EmitExistingLiveUpdate forwards a live trajectory snapshot only to already-active Live Activities
+// (never issuing Push-to-Start), plus any attached upstream Hub relay hook.
+func (n *Notifier) EmitExistingLiveUpdate(details *proxy.TrajectoryDetails) {
+	if n == nil || details == nil {
+		return
+	}
+	n.mu.RLock()
+	la := n.liveActivity
+	hook := n.hubLiveUpdate
+	n.mu.RUnlock()
+	if la != nil && la.IsActive() {
+		la.EnqueueExistingLatest(details)
 	}
 	if hook != nil {
 		snap := *details
@@ -2651,13 +2683,25 @@ func (n *Notifier) OnTrajectoryUpdate(details *proxy.TrajectoryDetails) {
 		return
 	}
 
+	n.mu.RLock()
+	guard := n.trajectoryAlertGuard
+	n.mu.RUnlock()
+	var suppressAlert, suppressLiveStart, skipLive bool
+	if guard != nil {
+		suppressAlert, suppressLiveStart, skipLive = guard(details, approvalKeyForDetails(details))
+	}
+
 	// Sync Live Activity state via per-cascade single-slot latest-wins coalescer (excluding subagents
 	// and pure /compact compaction runs).
-	if n.HasLiveActivityTargets() &&
+	if !skipLive && n.HasLiveActivityTargets() &&
 		details.Status == "CASCADE_RUN_STATUS_RUNNING" &&
 		strings.TrimSpace(details.ParentConversation) == "" &&
 		!n.isCompactTurnRunningForLiveUpdate(details) {
-		n.EmitLiveUpdate(details)
+		if suppressLiveStart {
+			n.EmitExistingLiveUpdate(details)
+		} else {
+			n.EmitLiveUpdate(details)
+		}
 	}
 
 	// 2. Shadow-audit (or live-alert when explicitly opted in) repeated large-context prompt cache misses.
@@ -2684,7 +2728,7 @@ func (n *Notifier) OnTrajectoryUpdate(details *proxy.TrajectoryDetails) {
 		}
 	}
 
-	if !n.IsEnabled() {
+	if !n.IsEnabled() || suppressAlert {
 		return
 	}
 

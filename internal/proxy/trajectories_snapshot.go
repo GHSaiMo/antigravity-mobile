@@ -238,6 +238,7 @@ func parseSingleSummaryEntry(entry json.RawMessage) (uint64, subagentLive, bool)
 		WaitingSteps         []json.RawMessage `json:"waitingSteps"`
 		Summary              string            `json:"summary"`
 		CreatedTime          string            `json:"createdTime"`
+		LastModifiedTime     string            `json:"lastModifiedTime"`
 		TrajectoryType       string            `json:"trajectoryType"`
 		IsSideQuestion       bool              `json:"isSideQuestion"`
 		ParentConversationID string            `json:"parentConversationId"`
@@ -267,6 +268,10 @@ func parseSingleSummaryEntry(entry json.RawMessage) (uint64, subagentLive, bool)
 		if createdTime == "" {
 			createdTime = strings.TrimSpace(s.TrajectoryMetadata.CreatedAt)
 		}
+		lastModified := parseTimestampBestEffort(s.LastModifiedTime)
+		if lastModified.IsZero() && createdTime != "" {
+			lastModified = parseTimestampBestEffort(createdTime)
+		}
 		typeName := ""
 		role := ""
 		if s.TrajectoryMetadata.SubagentSpec != nil {
@@ -286,6 +291,7 @@ func parseSingleSummaryEntry(entry json.RawMessage) (uint64, subagentLive, bool)
 			TypeName:       typeName,
 			Role:           role,
 			CreatedTime:    createdTime,
+			LastModified:   lastModified,
 			IsSideQuestion: isSideQ,
 			IsBattleFork:   s.TrajectoryMetadata.IsBattleModeFork,
 		}, true

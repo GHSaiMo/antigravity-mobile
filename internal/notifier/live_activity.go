@@ -163,8 +163,15 @@ type liveActivityTrack struct {
 	lastPlanDone         int
 	lastPlanTotal        int
 	startedAt            map[string]time.Time // deviceID -> last push-to-start time for this cascade
+	startedSteps         map[string]int       // deviceID -> TotalSteps at last successful push-to-start
+	startedPendingKey    map[string]string    // deviceID -> approvalKey at last successful push-to-start
 	retryAfter           map[string]time.Time // deviceID -> earliest retry timestamp after push failure
 	failCount            map[string]int       // deviceID -> consecutive failure count
+}
+
+type liveActivityPendingSlot struct {
+	snap       *proxy.TrajectoryDetails
+	allowStart bool
 }
 
 type liveActivityEndedMeta struct {
@@ -195,7 +202,7 @@ type LiveActivityDispatcher struct {
 	cascadeStripes          [64]sync.Mutex                 // fixed striped locks for per-cascade send serialization
 	members                 map[string]*liveActivityMember // cascades admitted to hold a card (cap MaxLiveActivityCards)
 	coalesceMu              sync.Mutex
-	pendingLatest           map[string]*proxy.TrajectoryDetails
+	pendingLatest           map[string]liveActivityPendingSlot
 	detailsPreprocessor     func(ctx context.Context, details *proxy.TrajectoryDetails, fallbackLang string)
 	activeStreamCheck       func(deviceID, cascadeID string) bool
 	activeDeviceCheck       func(deviceID string) bool
@@ -415,7 +422,7 @@ func NewLiveActivityDispatcher(client *APNsRelayClient, enabled bool) *LiveActiv
 		endRetryAfter:           make(map[string]time.Time),
 		endFailCount:            make(map[string]int),
 		members:                 make(map[string]*liveActivityMember),
-		pendingLatest:           make(map[string]*proxy.TrajectoryDetails),
+		pendingLatest:           make(map[string]liveActivityPendingSlot),
 		coalesceInFlight:        make(map[string]bool),
 		reconcileCancel:         make(map[string]context.CancelFunc),
 		reconcileGen:            make(map[string]uint64),
@@ -460,6 +467,17 @@ func (d *LiveActivityDispatcher) lockCascade(cascadeID string) func() {
 // EnqueueLatest coalesces high-frequency trajectory updates per cascade (single-slot latest-wins)
 // and dispatches them asynchronously using a bounded, self-draining worker pool.
 func (d *LiveActivityDispatcher) EnqueueLatest(details *proxy.TrajectoryDetails) {
+	d.enqueueLatest(details, true)
+}
+
+// EnqueueExistingLatest coalesces updates for already-active Live Activities without ever
+// triggering a new Push-to-Start. If an unconsumed EnqueueLatest(allowStart=true) slot is already
+// pending for the same cascade, allowStart remains true (monotonic merge).
+func (d *LiveActivityDispatcher) EnqueueExistingLatest(details *proxy.TrajectoryDetails) {
+	d.enqueueLatest(details, false)
+}
+
+func (d *LiveActivityDispatcher) enqueueLatest(details *proxy.TrajectoryDetails, allowStart bool) {
 	if !d.IsActive() || details == nil || strings.TrimSpace(details.CascadeID) == "" {
 		return
 	}
@@ -477,12 +495,15 @@ func (d *LiveActivityDispatcher) EnqueueLatest(details *proxy.TrajectoryDetails)
 
 	d.coalesceMu.Lock()
 	if d.pendingLatest == nil {
-		d.pendingLatest = make(map[string]*proxy.TrajectoryDetails)
+		d.pendingLatest = make(map[string]liveActivityPendingSlot)
 	}
 	if d.coalesceInFlight == nil {
 		d.coalesceInFlight = make(map[string]bool)
 	}
-	d.pendingLatest[snap.CascadeID] = &snap
+	if prev, exists := d.pendingLatest[snap.CascadeID]; exists {
+		allowStart = prev.allowStart || allowStart
+	}
+	d.pendingLatest[snap.CascadeID] = liveActivityPendingSlot{snap: &snap, allowStart: allowStart}
 	if !d.coalesceInFlight[snap.CascadeID] && d.coalesceWorkers < maxLiveActivityCoalesceWorkers {
 		d.coalesceWorkers++
 		go d.runCoalesceWorker()
@@ -494,17 +515,17 @@ func (d *LiveActivityDispatcher) runCoalesceWorker() {
 	for {
 		d.coalesceMu.Lock()
 		var pickedID string
-		var pickedSnap *proxy.TrajectoryDetails
+		var pickedSlot liveActivityPendingSlot
 		for cid, s := range d.pendingLatest {
 			if !d.coalesceInFlight[cid] {
 				pickedID = cid
-				pickedSnap = s
+				pickedSlot = s
 				delete(d.pendingLatest, cid)
 				d.coalesceInFlight[cid] = true
 				break
 			}
 		}
-		if pickedSnap == nil {
+		if pickedSlot.snap == nil {
 			d.coalesceWorkers--
 			d.coalesceMu.Unlock()
 			return
@@ -512,7 +533,7 @@ func (d *LiveActivityDispatcher) runCoalesceWorker() {
 		d.coalesceMu.Unlock()
 
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-		d.SyncFromDetails(ctx, pickedSnap)
+		d.syncFromDetails(ctx, pickedSlot.snap, pickedSlot.allowStart)
 		cancel()
 
 		d.coalesceMu.Lock()
@@ -976,6 +997,8 @@ func (d *LiveActivityDispatcher) syncFromDetails(ctx context.Context, details *p
 			lastSentAtByDevice:   make(map[string]time.Time),
 			deferredSyncByDevice: make(map[string]bool),
 			startedAt:            make(map[string]time.Time),
+			startedSteps:         make(map[string]int),
+			startedPendingKey:    make(map[string]string),
 			retryAfter:           make(map[string]time.Time),
 			failCount:            make(map[string]int),
 		}
@@ -995,6 +1018,12 @@ func (d *LiveActivityDispatcher) syncFromDetails(ctx context.Context, details *p
 		}
 		if tr.deferredSyncByDevice == nil {
 			tr.deferredSyncByDevice = make(map[string]bool)
+		}
+		if tr.startedSteps == nil {
+			tr.startedSteps = make(map[string]int)
+		}
+		if tr.startedPendingKey == nil {
+			tr.startedPendingKey = make(map[string]string)
 		}
 	}
 	startDelay := d.startDelay
@@ -1149,12 +1178,15 @@ func (d *LiveActivityDispatcher) syncFromDetails(ctx context.Context, details *p
 			lastSentAtByDevice:   make(map[string]time.Time),
 			deferredSyncByDevice: make(map[string]bool),
 			startedAt:            make(map[string]time.Time),
+			startedSteps:         make(map[string]int),
+			startedPendingKey:    make(map[string]string),
 			retryAfter:           make(map[string]time.Time),
 			failCount:            make(map[string]int),
 		}
 		d.tracks[cascadeID] = tr
 	}
 
+	curPendingKey := approvalKeyForDetails(details)
 	planProgressed := tr.hasSentOnce && planTotal > 0 &&
 		(planDone > tr.lastPlanDone || (tr.lastPlanTotal == 0 && planTotal > 0))
 	runAge := now.Sub(tr.routineAnchorAt)
@@ -1178,8 +1210,18 @@ func (d *LiveActivityDispatcher) syncFromDetails(ctx context.Context, details *p
 			isCriticalLiveActivityStatusTransition(tr.lastStatusByDevice[t.DeviceID], baseState.Status)
 		if t.IsStart {
 			// Only remote-start once per working run (backed by both in-memory track and persisted store).
-			if lastStart, ok := tr.startedAt[t.DeviceID]; ok && now.Sub(lastStart) < liveActivityStartRunTTL {
-				continue
+			// Past liveActivityStartRunTTL (2h), keep suppressing Push-to-Start on the same unbroken
+			// track while TotalSteps and the pending approval key remain unchanged (prevents 2h zombie
+			// Dynamic Island repeats while still allowing new turns or same-step different-resource approvals).
+			if lastStart, ok := tr.startedAt[t.DeviceID]; ok {
+				if now.Sub(lastStart) < liveActivityStartRunTTL {
+					continue
+				}
+				if prevSteps, hasSteps := tr.startedSteps[t.DeviceID]; hasSteps &&
+					details.TotalSteps <= prevSteps &&
+					curPendingKey == tr.startedPendingKey[t.DeviceID] {
+					continue
+				}
 			}
 			candidates = append(candidates, candidateTarget{target: t, critical: true})
 		} else {
@@ -1362,6 +1404,8 @@ func (d *LiveActivityDispatcher) syncFromDetails(ctx context.Context, details *p
 			if curTr := d.tracks[cascadeID]; curTr != nil {
 				if target.IsStart {
 					delete(curTr.startedAt, target.DeviceID)
+					delete(curTr.startedSteps, target.DeviceID)
+					delete(curTr.startedPendingKey, target.DeviceID)
 				}
 				delete(curTr.lastHashByDevice, target.DeviceID)
 				delete(curTr.lastSentAtByDevice, target.DeviceID)
@@ -1404,6 +1448,16 @@ func (d *LiveActivityDispatcher) syncFromDetails(ctx context.Context, details *p
 		} else {
 			d.mu.Lock()
 			if curTr := d.tracks[cascadeID]; curTr != nil {
+				if target.IsStart {
+					if curTr.startedSteps == nil {
+						curTr.startedSteps = make(map[string]int)
+					}
+					if curTr.startedPendingKey == nil {
+						curTr.startedPendingKey = make(map[string]string)
+					}
+					curTr.startedSteps[target.DeviceID] = details.TotalSteps
+					curTr.startedPendingKey[target.DeviceID] = curPendingKey
+				}
 				if curTr.hasSentOnceByDevice == nil {
 					curTr.hasSentOnceByDevice = make(map[string]bool)
 				}

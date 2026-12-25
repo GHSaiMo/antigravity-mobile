@@ -48,6 +48,9 @@ func TestWatcher_NotifiesOnWaitingSubagentWhenParentIdle(t *testing.T) {
 
 	var mu sync.Mutex
 	childWaiting := false
+	recentBase := time.Now().UTC().Add(-2 * time.Minute)
+	parentMod := recentBase.Format(time.RFC3339)
+	childMod := recentBase.Add(5 * time.Second).Format(time.RFC3339)
 
 	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -67,7 +70,7 @@ func TestWatcher_NotifiesOnWaitingSubagentWhenParentIdle(t *testing.T) {
 						"summary": "Parent Orchestrator",
 						"status": "CASCADE_RUN_STATUS_IDLE",
 						"stepCount": 2,
-						"lastModifiedTime": "2026-12-23T13:05:00Z"
+						"lastModifiedTime": "` + parentMod + `"
 					},
 					"` + childID + `": {
 						"summary": "Browser Worker",
@@ -75,7 +78,7 @@ func TestWatcher_NotifiesOnWaitingSubagentWhenParentIdle(t *testing.T) {
 						"stepCount": 2,
 						"parentConversationId": "` + parentID + `",
 						"waitingSteps": ` + waitingJSON + `,
-						"lastModifiedTime": "2026-12-23T13:05:05Z"
+						"lastModifiedTime": "` + childMod + `"
 					}
 				}
 			}`))

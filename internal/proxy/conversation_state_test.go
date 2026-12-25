@@ -136,8 +136,11 @@ func TestComputeCanonicalSummaryState_PriorityAndBuckets(t *testing.T) {
 
 func TestIsSubagentBusyFresh_RejectsStaleIdleSubagent(t *testing.T) {
 	now := time.Date(2026, 12, 15, 22, 0, 0, 0, time.UTC)
-	if !isSubagentBusyFresh("CASCADE_RUN_STATUS_RUNNING", now.Add(-48*time.Hour), now) {
-		t.Fatal("actively RUNNING subagent must always be considered fresh")
+	if !isSubagentBusyFresh("CASCADE_RUN_STATUS_RUNNING", now.Add(-8*time.Hour), now) {
+		t.Fatal("actively RUNNING subagent within 12h must remain fresh")
+	}
+	if isSubagentBusyFresh("CASCADE_RUN_STATUS_RUNNING", now.Add(-48*time.Hour), now) {
+		t.Fatal("zombie >12h RUNNING subagent must not resurrect completed parent")
 	}
 	if !isSubagentBusyFresh("CASCADE_RUN_STATUS_IDLE", now.Add(-2*time.Hour), now) {
 		t.Fatal("recent IDLE busy subagent within 6h must remain active")
