@@ -137,22 +137,34 @@ func IsAntigravityCLIDataDir(dir string) bool {
 	return false
 }
 
-// IsAntigravityCLIProcess reports whether an executable path or command line belongs to the
-// Antigravity CLI binary (`agy` / `antigravity-cli`), as opposed to Antigravity Desktop's
-// `language_server` binary.
-func IsAntigravityCLIProcess(exePath, cmdline string) bool {
-	if IsAntigravityCLIBase(baseFromAnyOSPath(exePath)) {
-		return true
+// IsAntigravityIDEHubProcess reports whether an executable path and command line belong to
+// Antigravity IDE's `agy --hub` process (as opposed to standalone Antigravity CLI modes such as
+// `remote-control serve` or `server [run]`, or Desktop's `language_server` binary).
+func IsAntigravityIDEHubProcess(exePath, cmdline string) bool {
+	cmd := strings.TrimSpace(cmdline)
+	if cmd == "" || !hubArgRegex.MatchString(cmd) || remoteControlServeRegex.MatchString(cmd) {
+		return false
 	}
-	if cmd := strings.TrimSpace(cmdline); cmd != "" {
-		if IsAntigravityCLIBase(ExtractCmdExecutableBase(cmd)) {
-			return true
-		}
+	return IsAntigravityCLIBase(baseFromAnyOSPath(exePath)) || IsAntigravityCLIBase(ExtractCmdExecutableBase(cmd))
+}
+
+// IsAntigravityCLIProcess reports whether an executable path or command line belongs to the
+// standalone Antigravity CLI binary (`agy` / `antigravity-cli`), excluding Antigravity IDE's
+// `agy --hub` process and Antigravity Desktop's `language_server` binary.
+func IsAntigravityCLIProcess(exePath, cmdline string) bool {
+	cmd := strings.TrimSpace(cmdline)
+	if cmd != "" {
 		if remoteControlServeRegex.MatchString(cmd) {
 			return true
 		}
+		if hubArgRegex.MatchString(cmd) {
+			return false
+		}
+		if IsAntigravityCLIBase(ExtractCmdExecutableBase(cmd)) {
+			return true
+		}
 	}
-	return false
+	return IsAntigravityCLIBase(baseFromAnyOSPath(exePath))
 }
 
 // IsAntigravityProcessBase reports whether an executable basename belongs to an Antigravity
@@ -383,11 +395,11 @@ func applyPreferredTargetBoost(cmdline string, basePriority int) int {
 	}
 	isHeadless := headlessArgRegex.MatchString(cmdline)
 	isLS := strings.Contains(cmdline, "language_server")
-	base := ExtractCmdExecutableBase(cmdline)
-	isCLI := isAntigravityCLIBase(base)
+	isIDEHub := IsAntigravityIDEHubProcess("", cmdline)
 	isIDEApp := strings.Contains(cmdline, "Antigravity IDE.app/")
-	isDesktopApp := isLS && !isHeadless && !isIDEApp
-	isIDE := (isCLI && hubArgRegex.MatchString(cmdline)) || (isLS && !isHeadless && isIDEApp)
+	isDesktopApp := isLS && !isHeadless && !isIDEApp && !isIDEHub
+	isIDE := isIDEHub || (isLS && !isHeadless && isIDEApp)
+	isCLI := !isIDE && IsAntigravityCLIProcess("", cmdline)
 
 	switch prefer {
 	case "app":

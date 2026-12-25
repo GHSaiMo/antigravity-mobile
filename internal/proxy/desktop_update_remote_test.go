@@ -304,6 +304,14 @@ func TestHandleDesktopUpdateSkipsRemoteManifestForCLIUpstream(t *testing.T) {
 			ExecutablePath: "/usr/local/bin/agy",
 			CommandLine:    "/usr/local/bin/agy --csrf_token=abc remote-control serve",
 		},
+		1004: {
+			ExecutablePath: "/Users/alice/.gemini/bin/agy",
+			CommandLine:    "/Users/alice/.gemini/bin/agy --hub --hub-port=58123 --app_data_dir=antigravity",
+		},
+		1005: {
+			ExecutablePath: `C:\Users\alice\.gemini\bin\agy.exe`,
+			CommandLine:    `"C:\Users\alice\.gemini\bin\agy.exe" --hub --hub-port=58123 --app_data_dir=antigravity`,
+		},
 		2001: {
 			ExecutablePath: "/opt/Antigravity/resources/bin/language_server_linux_arm64",
 			CommandLine:    "/opt/Antigravity/resources/bin/language_server_linux_arm64 --csrf_token=abc",
@@ -396,6 +404,54 @@ func TestHandleDesktopUpdateSkipsRemoteManifestForCLIUpstream(t *testing.T) {
 			}
 			if !resp.OK || resp.CurrentVersion != "1.5.22" || resp.LatestVersion != "" || resp.UpdateAvailable {
 				t.Fatalf("unexpected CLI update response (must not compare against Desktop 2.37.x): %+v", resp)
+			}
+		})
+	}
+
+	// IDE agy --hub must report IsCLIUpstream()=false while still skipping the Electron Desktop App
+	// remote manifest check so its version line is never falsely compared against Antigravity.app.
+	for _, ideCase := range []struct {
+		name string
+		pid  int
+	}{
+		{name: "IDE agy --hub (POSIX)", pid: 1004},
+		{name: "IDE agy.exe --hub (Windows)", pid: 1005},
+	} {
+		t.Run(ideCase.name, func(t *testing.T) {
+			remoteCalled = 0
+			hostCurrentVer, hostLatestVer, hostUpdateAvail = "2.10.0", "", false
+			p.insp = &stubDiscoverer{info: &inspector.InstanceInfo{
+				PID:        ideCase.pid,
+				Port:       12345,
+				IsHealthy:  true,
+				Version:    "2.10.0",
+				AppDataDir: "/home/dev/.gemini/antigravity",
+				IsCLI:      false,
+			}}
+
+			if p.IsCLIUpstream() {
+				t.Fatalf("expected IsCLIUpstream() == false for %s", ideCase.name)
+			}
+
+			rec := httptest.NewRecorder()
+			p.HandleDesktopUpdate(rec, httptest.NewRequest(http.MethodGet, "/gateway/desktop/update?refresh=1", nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("expected 200, got %d %s", rec.Code, rec.Body.String())
+			}
+			var resp struct {
+				OK              bool   `json:"ok"`
+				CurrentVersion  string `json:"currentVersion"`
+				LatestVersion   string `json:"latestVersion"`
+				UpdateAvailable bool   `json:"updateAvailable"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("decode resp: %v", err)
+			}
+			if remoteCalled != 0 {
+				t.Fatalf("expected desktop remote manifest check to be skipped for %s, called %d times", ideCase.name, remoteCalled)
+			}
+			if !resp.OK || resp.CurrentVersion != "2.10.0" || resp.LatestVersion != "" || resp.UpdateAvailable {
+				t.Fatalf("unexpected IDE agy --hub update response: %+v", resp)
 			}
 		})
 	}

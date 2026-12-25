@@ -1144,6 +1144,96 @@ func TestCLISupervisorStopWaitsForProbeGoroutine(t *testing.T) {
 	}
 }
 
+func TestCLISupervisorHasSuitableExistingUpstream_AgyHubVsCLI(t *testing.T) {
+	t.Setenv("MGY_PREFER_TARGET", "cli")
+
+	cases := []struct {
+		name    string
+		info    *InstanceInfo
+		cmdline string
+		want    bool
+	}{
+		{
+			name: "IDE agy --hub is not a suitable CLI upstream",
+			info: &InstanceInfo{
+				PID:        9101,
+				Port:       59101,
+				IsHealthy:  true,
+				IsCLI:      false,
+				AppDataDir: "/Users/alice/.gemini/antigravity",
+			},
+			cmdline: `/Users/alice/.gemini/bin/agy --hub --hub-port=59101 --app_data_dir=antigravity`,
+			want:    false,
+		},
+		{
+			name: "Windows IDE agy.exe --hub is not a suitable CLI upstream",
+			info: &InstanceInfo{
+				PID:        9102,
+				Port:       59102,
+				IsHealthy:  true,
+				IsCLI:      false,
+				AppDataDir: `C:\Users\alice\.gemini\antigravity`,
+			},
+			cmdline: `"C:\Users\alice\.gemini\bin\agy.exe" --hub --hub-port=59102 --app_data_dir=antigravity`,
+			want:    false,
+		},
+		{
+			name: "agy remote-control serve is suitable CLI upstream via cmdline",
+			info: &InstanceInfo{
+				PID:       9103,
+				Port:      59103,
+				IsHealthy: true,
+				IsCLI:     false,
+			},
+			cmdline: `/usr/local/bin/agy --csrf_token=abc remote-control serve`,
+			want:    true,
+		},
+		{
+			name: "agy --csrf_token is suitable CLI upstream via cmdline",
+			info: &InstanceInfo{
+				PID:       9104,
+				Port:      59104,
+				IsHealthy: true,
+				IsCLI:     false,
+			},
+			cmdline: `/usr/local/bin/agy --csrf_token=abc`,
+			want:    true,
+		},
+		{
+			name: "agy server run is suitable CLI upstream via cmdline",
+			info: &InstanceInfo{
+				PID:       9105,
+				Port:      59105,
+				IsHealthy: true,
+				IsCLI:     false,
+			},
+			cmdline: `/usr/local/bin/agy server run`,
+			want:    true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			insp := NewInspector(time.Hour)
+			insp.update(tc.info)
+
+			sup := NewCLISupervisor(CLISupervisorConfig{
+				PreferCLI: true,
+				Inspector: insp,
+			})
+			sup.lookupCmdlineFn = func(pid int) string {
+				if pid == tc.info.PID {
+					return tc.cmdline
+				}
+				return ""
+			}
+			if got := sup.hasSuitableExistingUpstream(); got != tc.want {
+				t.Fatalf("hasSuitableExistingUpstream() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 
 
 

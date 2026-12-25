@@ -1,6 +1,7 @@
 package inspector
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -127,5 +128,52 @@ func TestProbeDaemonDirRejectsUnrelatedReusedPIDInvalidPortAndSymlinks(t *testin
 	st := ProbeDaemonDir(agDir)
 	if !st.Running || st.PID != 504 || st.HTTPSPort != 50504 || st.LSVersion != "2.40.0" {
 		t.Fatalf("expected agy daemon owner to match, got %+v", st)
+	}
+}
+
+func TestProbeDaemonDirRecognizesLiveAgyHub(t *testing.T) {
+	cases := []struct {
+		name    string
+		pid     int
+		port    int
+		cmdline string
+	}{
+		{
+			name:    "posix agy --hub",
+			pid:     601,
+			port:    50601,
+			cmdline: `/Users/alice/.gemini/bin/agy --hub --hub-port=50601 --app_data_dir=antigravity`,
+		},
+		{
+			name:    "windows agy.exe --hub",
+			pid:     602,
+			port:    50602,
+			cmdline: `"C:\Users\alice\.gemini\bin\agy.exe" --hub --hub-port=50602 --app_data_dir=antigravity`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			agDir := t.TempDir()
+			daemonDir := filepath.Join(agDir, "daemon")
+			if err := os.MkdirAll(daemonDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			body := fmt.Sprintf(`{"pid":%d,"httpsPort":%d,"lsVersion":"2.41.0"}`, tc.pid, tc.port)
+			if err := os.WriteFile(filepath.Join(daemonDir, "hub_ide.json"), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			orig := probeDaemonCmdlines
+			t.Cleanup(func() { probeDaemonCmdlines = orig })
+			probeDaemonCmdlines = func(pids []int) map[int]string {
+				return map[int]string{tc.pid: tc.cmdline}
+			}
+
+			st := ProbeDaemonDir(agDir)
+			if !st.Running || st.PID != tc.pid || st.HTTPSPort != tc.port || st.LSVersion != "2.41.0" {
+				t.Fatalf("ProbeDaemonDir() = %+v, want Running=true PID=%d Port=%d", st, tc.pid, tc.port)
+			}
+		})
 	}
 }

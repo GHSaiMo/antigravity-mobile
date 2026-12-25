@@ -643,19 +643,36 @@ func TestClassifyDaemonProcessCmdline(t *testing.T) {
 
 	t.Run("prefer_target_ide", func(t *testing.T) {
 		t.Setenv("MGY_PREFER_TARGET", "ide")
+		cliRemoteCmd := `/usr/local/bin/agy --csrf_token=5aacbcc0-cf40-4b94-8f17-986485a8d0d5 remote-control serve`
 		_, pApp := ClassifyDaemonProcessCmdline(appCmd)
-		_, pAgy := ClassifyDaemonProcessCmdline(agyHubCmd)
-		if pAgy <= pApp {
-			t.Errorf("under MGY_PREFER_TARGET=ide, expected agy --hub (%d) > Desktop App (%d)", pAgy, pApp)
+		_, pAgyHub := ClassifyDaemonProcessCmdline(agyHubCmd)
+		_, pCLI := ClassifyDaemonProcessCmdline(cliRemoteCmd)
+		if pAgyHub <= pApp {
+			t.Errorf("under MGY_PREFER_TARGET=ide, expected agy --hub (%d) > Desktop App (%d)", pAgyHub, pApp)
+		}
+		if pAgyHub <= pCLI {
+			t.Errorf("under MGY_PREFER_TARGET=ide, expected agy --hub (%d) > agy remote-control serve (%d)", pAgyHub, pCLI)
 		}
 	})
 
 	t.Run("prefer_target_cli", func(t *testing.T) {
 		t.Setenv("MGY_PREFER_TARGET", "cli")
+		cliRemoteCmd := `/usr/local/bin/agy --csrf_token=5aacbcc0-cf40-4b94-8f17-986485a8d0d5 remote-control serve`
+		cliCSRFCmd := `/usr/local/bin/agy --csrf_token=5aacbcc0-cf40-4b94-8f17-986485a8d0d5`
+		cliServerCmd := `/usr/local/bin/agy server run`
 		_, pApp := ClassifyDaemonProcessCmdline(appCmd)
-		_, pAgy := ClassifyDaemonProcessCmdline(agyHubCmd)
-		if pAgy <= pApp {
-			t.Errorf("under MGY_PREFER_TARGET=cli, expected agy --hub (%d) > Desktop App (%d)", pAgy, pApp)
+		_, pAgyHub := ClassifyDaemonProcessCmdline(agyHubCmd)
+		_, pCLIRemote := ClassifyDaemonProcessCmdline(cliRemoteCmd)
+		_, pCLICSRF := ClassifyDaemonProcessCmdline(cliCSRFCmd)
+		_, pCLIServer := ClassifyDaemonProcessCmdline(cliServerCmd)
+		if pCLIRemote <= pApp || pCLICSRF <= pApp || pCLIServer <= pApp {
+			t.Errorf("under MGY_PREFER_TARGET=cli, expected CLI priorities (remote=%d csrf=%d server=%d) > Desktop App (%d)", pCLIRemote, pCLICSRF, pCLIServer, pApp)
+		}
+		if pAgyHub >= pApp {
+			t.Errorf("under MGY_PREFER_TARGET=cli, expected IDE agy --hub (%d) NOT boosted above Desktop App (%d)", pAgyHub, pApp)
+		}
+		if pCLIRemote <= pAgyHub {
+			t.Errorf("under MGY_PREFER_TARGET=cli, expected agy remote-control serve (%d) > IDE agy --hub (%d)", pCLIRemote, pAgyHub)
 		}
 	})
 }
@@ -691,11 +708,11 @@ func TestDaemonDiscoveryPrefersDesktopAppOverNewerAgyHub(t *testing.T) {
 		t.Fatalf("expected Desktop App (PID 1001, port 51001) to win over newer agy --hub, got %+v", got)
 	}
 
-	// If Desktop App exits, inspector must seamlessly fail over to IDE agy --hub.
+	// If Desktop App exits, inspector must seamlessly fail over to IDE agy --hub with IsCLI=false.
 	alive[51001] = false
 	got2 := insp.Scan()
-	if got2 == nil || got2.PID != 1002 || got2.Port != 51002 {
-		t.Fatalf("expected failover to agy --hub (PID 1002, port 51002) after App exits, got %+v", got2)
+	if got2 == nil || got2.PID != 1002 || got2.Port != 51002 || got2.IsCLI {
+		t.Fatalf("expected failover to agy --hub (PID 1002, port 51002, IsCLI=false) after App exits, got %+v", got2)
 	}
 }
 
@@ -939,26 +956,121 @@ func TestDaemonDiscoveryPreferTargetEnv(t *testing.T) {
 	t.Run("prefer_ide", func(t *testing.T) {
 		t.Setenv("MGY_PREFER_TARGET", "ide")
 		got := mkInsp().Scan()
-		if got == nil || got.PID != 5002 {
-			t.Fatalf("MGY_PREFER_TARGET=ide => %+v, want PID 5002", got)
+		if got == nil || got.PID != 5002 || got.IsCLI {
+			t.Fatalf("MGY_PREFER_TARGET=ide => %+v, want PID 5002 with IsCLI=false", got)
 		}
 	})
 
 	t.Run("prefer_cli", func(t *testing.T) {
 		t.Setenv("MGY_PREFER_TARGET", "cli")
 		got := mkInsp().Scan()
-		if got == nil || got.PID != 5003 {
-			t.Fatalf("MGY_PREFER_TARGET=cli => %+v, want PID 5003", got)
+		if got == nil || got.PID != 5003 || !got.IsCLI {
+			t.Fatalf("MGY_PREFER_TARGET=cli => %+v, want PID 5003 with IsCLI=true", got)
 		}
 	})
 
 	t.Run("prefer_app", func(t *testing.T) {
 		t.Setenv("MGY_PREFER_TARGET", "app")
 		got := mkInsp().Scan()
-		if got == nil || got.PID != 5001 {
-			t.Fatalf("MGY_PREFER_TARGET=app => %+v, want PID 5001", got)
+		if got == nil || got.PID != 5001 || got.IsCLI {
+			t.Fatalf("MGY_PREFER_TARGET=app => %+v, want PID 5001 with IsCLI=false", got)
 		}
 	})
+}
+
+func TestParseWindowsProcessCandidates_AgyHubVsCLIAndElevatedFallback(t *testing.T) {
+	t.Setenv("MGY_EXCLUDE_HEADLESS", "")
+	t.Setenv("MGY_EXCLUDE_PROCESS_PATTERNS", "")
+	t.Setenv("MGY_PREFER_TARGET", "")
+
+	payload, err := json.Marshal([]winProcessInfo{
+		{
+			ProcessID:   100,
+			Name:        "Antigravity.exe",
+			CommandLine: `"C:\Users\dev\AppData\Local\Programs\Antigravity\Antigravity.exe"`,
+		},
+		{
+			ProcessID:   101,
+			Name:        "agy.exe",
+			CommandLine: `"C:\Users\dev\.gemini\bin\agy.exe" --hub --csrf_token=11111111-1111-4111-8111-111111111111 --app_data_dir=antigravity`,
+		},
+		{
+			ProcessID:   102,
+			Name:        "agy.exe",
+			CommandLine: `"C:\Users\dev\.local\bin\agy.exe" --csrf_token=22222222-2222-4222-8222-222222222222 remote-control serve`,
+		},
+		{
+			ProcessID:   103,
+			Name:        "agy.exe",
+			CommandLine: `"C:\Users\dev\.local\bin\agy.exe" --csrf_token=33333333-3333-4333-8333-333333333333`,
+		},
+		{
+			ProcessID:   104,
+			Name:        "agy.exe",
+			CommandLine: `"C:\Users\dev\.local\bin\agy.exe" server run`,
+		},
+		{
+			ProcessID:   105,
+			Name:        "language_server_windows_x64.exe",
+			CommandLine: `"C:\Users\dev\AppData\Local\Programs\Antigravity\resources\bin\language_server_windows_x64.exe" --csrf_token=44444444-4444-4444-8444-444444444444`,
+		},
+		{
+			ProcessID:   106,
+			Name:        "agy.exe",
+			CommandLine: "", // UAC elevated: CommandLine hidden, falls back to basename safely
+		},
+		{
+			ProcessID:   107,
+			Name:        "language_server_windows_x64.exe",
+			CommandLine: "", // UAC elevated LS
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal winProcessInfo: %v", err)
+	}
+
+	res := parseWindowsProcessCandidates(payload)
+	if res.Err != nil {
+		t.Fatalf("parseWindowsProcessCandidates err = %v", res.Err)
+	}
+	if !res.AppRunning || !res.AccessDenied {
+		t.Fatalf("expected AppRunning=true and AccessDenied=true, got %+v", res)
+	}
+
+	byPID := make(map[int]processCandidate, len(res.Candidates))
+	for _, c := range res.Candidates {
+		byPID[c.PID] = c
+	}
+
+	want := map[int]struct {
+		isCLI    bool
+		minPrio  int
+		maxPrio  int
+		hasToken bool
+	}{
+		101: {isCLI: false, minPrio: 1, maxPrio: 10, hasToken: true},  // agy.exe --hub -> IDE, not CLI
+		102: {isCLI: true, minPrio: 1, maxPrio: 10, hasToken: true},   // agy.exe remote-control serve -> CLI
+		103: {isCLI: true, minPrio: 1, maxPrio: 10, hasToken: true},   // agy.exe --csrf_token -> CLI
+		104: {isCLI: true, minPrio: 1, maxPrio: 10, hasToken: false},  // agy.exe server run -> CLI
+		105: {isCLI: false, minPrio: 1, maxPrio: 15, hasToken: true},  // language_server -> Desktop
+		106: {isCLI: true, minPrio: 0, maxPrio: 0, hasToken: false},   // elevated agy.exe fallback
+		107: {isCLI: false, minPrio: 0, maxPrio: 0, hasToken: false},  // elevated language_server fallback
+	}
+	for pid, exp := range want {
+		cand, ok := byPID[pid]
+		if !ok {
+			t.Fatalf("missing candidate PID %d in %+v", pid, res.Candidates)
+		}
+		if cand.IsCLI != exp.isCLI {
+			t.Errorf("PID %d IsCLI = %v, want %v", pid, cand.IsCLI, exp.isCLI)
+		}
+		if cand.Priority < exp.minPrio || cand.Priority > exp.maxPrio {
+			t.Errorf("PID %d Priority = %d, want [%d,%d]", pid, cand.Priority, exp.minPrio, exp.maxPrio)
+		}
+		if (cand.CSRFToken != "") != exp.hasToken {
+			t.Errorf("PID %d CSRFToken=%q hasToken=%v, want %v", pid, cand.CSRFToken, cand.CSRFToken != "", exp.hasToken)
+		}
+	}
 }
 
 func TestScanCooldownAndBackoff_MarkDeadCurrentInstanceUnhealthy(t *testing.T) {

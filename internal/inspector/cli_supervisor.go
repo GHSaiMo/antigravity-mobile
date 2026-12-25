@@ -516,7 +516,7 @@ func (s *CLISupervisor) hasSuitableExistingUpstream() bool {
 		return true
 	}
 	if cmdline := s.lookupCmdline(cur.PID); cmdline != "" {
-		if isAntigravityCLIBase(ExtractCmdExecutableBase(cmdline)) {
+		if IsAntigravityCLIProcess("", cmdline) {
 			return true
 		}
 	}

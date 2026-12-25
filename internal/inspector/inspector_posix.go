@@ -34,7 +34,10 @@ func (i *Inspector) findProcessCandidates(ctx context.Context) processScanResult
 	if err != nil {
 		return processScanResult{Err: fmt.Errorf("failed to run ps: %w", err)}
 	}
+	return parsePOSIXProcessCandidates(out)
+}
 
+func parsePOSIXProcessCandidates(out []byte) processScanResult {
 	var res processScanResult
 	seenPID := make(map[int]bool)
 
@@ -80,7 +83,7 @@ func (i *Inspector) findProcessCandidates(ctx context.Context) processScanResult
 			PID:       pid,
 			CSRFToken: csrfToken,
 			Priority:  priority,
-			IsCLI:     isAntigravityCLIBase(base),
+			IsCLI:     IsAntigravityCLIProcess("", line),
 		})
 	}
 

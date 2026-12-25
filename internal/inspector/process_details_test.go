@@ -154,21 +154,37 @@ func TestAntigravityCLIDetectionHelpers(t *testing.T) {
 	}
 
 	procCases := []struct {
-		exe, cmd string
-		want     bool
+		exe, cmd   string
+		wantCLI    bool
+		wantIDEHub bool
 	}{
-		{"/usr/local/bin/agy", "", true},
-		{`C:\Users\dev\.local\bin\agy.exe`, "", true},
-		{"/opt/bin/antigravity-cli", "", true},
-		{"", "/usr/bin/proxychains4 -q /usr/local/bin/agy --csrf_token=abc remote-control serve", true},
-		{"/opt/custom/bin/my-wrapper", "/opt/custom/bin/my-wrapper --csrf_token=abc remote-control serve", true},
-		{"/Applications/Antigravity.app/Contents/Resources/bin/language_server_darwin_arm64", "/Applications/Antigravity.app/Contents/Resources/bin/language_server_darwin_arm64 --host_bridge_url=http://127.0.0.1:1", false},
-		{"/opt/Antigravity/resources/bin/language_server_linux_arm64", "/opt/Antigravity/resources/bin/language_server_linux_arm64 --csrf_token=abc", false},
-		{"", "", false},
+		{"/usr/local/bin/agy", "", true, false},
+		{`C:\Users\dev\.local\bin\agy.exe`, "", true, false},
+		{"/opt/bin/antigravity-cli", "", true, false},
+		{"", "/usr/bin/proxychains4 -q /usr/local/bin/agy --csrf_token=abc remote-control serve", true, false},
+		{"/opt/custom/bin/my-wrapper", "/opt/custom/bin/my-wrapper --csrf_token=abc remote-control serve", true, false},
+		{"/usr/local/bin/agy", "/usr/local/bin/agy --csrf_token=abc", true, false},
+		{`C:\Users\dev\.local\bin\agy.exe`, `"C:\Users\dev\.local\bin\agy.exe" --csrf_token=abc`, true, false},
+		{"/usr/local/bin/agy", "/usr/local/bin/agy --hub-port=58123 --csrf_token=abc", true, false},
+		{"/usr/local/bin/agy", "/usr/local/bin/agy server run", true, false},
+		{"/usr/local/bin/agy", "/usr/local/bin/agy --hub remote-control serve", true, false},
+		{"/Users/alice/.gemini/bin/agy", "/Users/alice/.gemini/bin/agy --hub --hub-port=58123 --app_data_dir=antigravity", false, true},
+		{"", "/Users/alice/.gemini/bin/agy --hub --hub-port=58123 --app_data_dir=antigravity", false, true},
+		{"", "15000 /Users/alice/.gemini/bin/agy --hub --csrf_token=abc", false, true},
+		{"", "/usr/bin/proxychains4 -q /Users/alice/.gemini/bin/agy --hub --csrf_token=abc", false, true},
+		{`C:\Users\alice\.gemini\bin\agy.exe`, `"C:\Users\alice\.gemini\bin\agy.exe" --hub --hub-port=58123 --app_data_dir=antigravity`, false, true},
+		{`C:\Users\alice\.gemini\bin\agy.exe`, `"C:\Users\alice\.gemini\bin\agy.exe" --hub=true --csrf_token=abc`, false, true},
+		{"/Applications/Antigravity.app/Contents/Resources/bin/language_server_darwin_arm64", "/Applications/Antigravity.app/Contents/Resources/bin/language_server_darwin_arm64 --host_bridge_url=http://127.0.0.1:1", false, false},
+		{"/opt/Antigravity/resources/bin/language_server_linux_arm64", "/opt/Antigravity/resources/bin/language_server_linux_arm64 --csrf_token=abc", false, false},
+		{"/opt/Antigravity/resources/bin/language_server_linux_arm64", "/opt/Antigravity/resources/bin/language_server_linux_arm64 --hub", false, false},
+		{"", "", false, false},
 	}
 	for _, tc := range procCases {
-		if got := IsAntigravityCLIProcess(tc.exe, tc.cmd); got != tc.want {
-			t.Errorf("IsAntigravityCLIProcess(%q, %q) = %v, want %v", tc.exe, tc.cmd, got, tc.want)
+		if got := IsAntigravityCLIProcess(tc.exe, tc.cmd); got != tc.wantCLI {
+			t.Errorf("IsAntigravityCLIProcess(%q, %q) = %v, want %v", tc.exe, tc.cmd, got, tc.wantCLI)
+		}
+		if got := IsAntigravityIDEHubProcess(tc.exe, tc.cmd); got != tc.wantIDEHub {
+			t.Errorf("IsAntigravityIDEHubProcess(%q, %q) = %v, want %v", tc.exe, tc.cmd, got, tc.wantIDEHub)
 		}
 	}
 }

@@ -411,32 +411,39 @@ func (p *Proxy) invalidateDesktopRemoteUpdateCache() {
 // IsCLIUpstream reports whether the currently connected upstream instance is Antigravity CLI
 // (`agy` / `antigravity-cli`) rather than Antigravity Desktop or IDE.
 func (p *Proxy) IsCLIUpstream() bool {
-	isCLI, _ := p.inspectUpstreamUpdateTarget()
+	isCLI, _, _ := p.inspectUpstreamUpdateTarget()
 	return isCLI
 }
 
-// inspectUpstreamUpdateTarget reports whether the currently connected upstream instance is
-// Antigravity CLI (`agy` / `antigravity-cli`) rather than Antigravity Desktop, along with the
-// resolved executable path when available.
-func (p *Proxy) inspectUpstreamUpdateTarget() (isCLI bool, lsExePath string) {
+// inspectUpstreamUpdateTarget classifies the currently connected upstream process:
+//   - isCLI: true only for standalone Antigravity CLI (`agy` / `antigravity-cli`, excluding
+//     Antigravity IDE's `agy --hub`).
+//   - skipDesktopManifest: true when the Electron Desktop App remote auto-updater manifest
+//     (`app-update.yml` / `antigravity-hub-auto-updater`) does not apply to this upstream
+//     (standalone CLI or IDE's `agy --hub`, which uses a separate update channel/version line).
+//   - lsExePath: resolved executable path when available.
+func (p *Proxy) inspectUpstreamUpdateTarget() (isCLI bool, skipDesktopManifest bool, lsExePath string) {
 	if p == nil || p.insp == nil {
-		return false, ""
+		return false, false, ""
 	}
 	cur := p.insp.Current()
 	if cur == nil {
-		return false, ""
+		return false, false, ""
 	}
 	if cur.IsCLI || inspector.IsAntigravityCLIDataDir(cur.AppDataDir) {
-		return true, ""
+		return true, true, ""
 	}
 	if cur.PID > 0 {
 		details := lookupProcessDetails(cur.PID)
 		if inspector.IsAntigravityCLIProcess(details.ExecutablePath, details.CommandLine) {
-			return true, details.ExecutablePath
+			return true, true, details.ExecutablePath
 		}
-		return false, details.ExecutablePath
+		if inspector.IsAntigravityIDEHubProcess(details.ExecutablePath, details.CommandLine) {
+			return false, true, details.ExecutablePath
+		}
+		return false, false, details.ExecutablePath
 	}
-	return false, ""
+	return false, false, ""
 }
 
 // checkDesktopRemoteVersion verifies the latest Antigravity Desktop version directly against the
@@ -446,12 +453,13 @@ func (p *Proxy) inspectUpstreamUpdateTarget() (isCLI bool, lsExePath string) {
 // check and drops the pending version during download-progress or transient download errors, so
 // checking the remote manifest ensures mobile/web clients see the real latest version immediately.
 //
-// When connected to Antigravity CLI (`agy` / `antigravity-cli`), the Desktop manifest check is
-// skipped because CLI uses a separate version line (e.g. 1.5.x vs Desktop 2.37.x).
+// When connected to Antigravity CLI (`agy` / `antigravity-cli`) or Antigravity IDE's `agy --hub`,
+// the Desktop App manifest check is skipped because they use a separate update channel/version line
+// from Electron `Antigravity.app` (falling back to upstream GetUpdateStatus RPC only).
 func (p *Proxy) checkDesktopRemoteVersion(ctx context.Context, currentVersion string, force bool) (string, error) {
 	normCur := updater.NormalizeVersion(currentVersion)
-	isCLI, lsExePath := p.inspectUpstreamUpdateTarget()
-	if isCLI {
+	_, skipDesktopManifest, lsExePath := p.inspectUpstreamUpdateTarget()
+	if skipDesktopManifest {
 		return "", nil
 	}
 	if p.desktopRemoteUpdateCheckFn != nil {
