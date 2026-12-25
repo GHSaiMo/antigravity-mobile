@@ -3470,6 +3470,7 @@
   "30 分钟": "30 phút",
   "1 小时": "1 giờ",
   "2 小时 · 默认": "2 giờ · Mặc định",
+  "6 小时": "6 giờ",
   "AI 仍会记得本会话前文": "AI vẫn nhớ ngữ cảnh trước đó của cuộc trò chuyện",
   "访客界面不会展示此消息之前的记录，但对话模型上下文仍包含更早轮次；如前文含敏感密钥或私密信息，请勿直接分享。": "Tin nhắn trước đó được ẩn với khách nhưng vẫn nằm trong ngữ cảnh mô hình. Nếu có mật khẩu, khóa hoặc thông tin nhạy cảm, hãy tạo hội thoại mới trước khi chia sẻ.",
   "默认进入「请求审批」模式": "Mặc định bắt đầu ở chế độ «Yêu cầu duyệt»",

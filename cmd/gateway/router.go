@@ -321,6 +321,12 @@ func buildRouterWithOptions(
 	}
 
 	// Wire ephemeral single-conversation guest share store into Proxy (and CLIProxy if present).
+	if maxTTL := config.GetShareMaxTTL(); maxTTL > 0 {
+		authStore.GuestShares().SetMaxTTL(maxTTL)
+	}
+	if maxTurns := config.GetShareMaxTurns(); maxTurns > 0 {
+		authStore.GuestShares().SetMaxTurns(maxTurns)
+	}
 	explicitShareBaseURL := config.GetShareBaseURL()
 	shareBaseURLFn := func(r *http.Request) string {
 		if explicitShareBaseURL != "" {

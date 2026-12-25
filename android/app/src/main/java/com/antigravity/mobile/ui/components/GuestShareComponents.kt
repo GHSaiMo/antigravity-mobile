@@ -549,7 +549,7 @@ fun GuestShareStartDivider(
 
 /**
  * Mandatory secondary confirmation modal shown after tapping "从此处分享对话".
- * Offers TTL presets (30 分钟 / 1 小时 / 2 小时 · 默认), amber LLM context memory notice,
+ * Offers TTL presets (30 分钟 / 1 小时 / 2 小时 · 默认 / 6 小时) in a 2×2 grid, amber LLM context memory notice,
  * and indigo REQUEST_REVIEW safeguard notice.
  */
 @Composable
@@ -565,9 +565,10 @@ fun GuestShareCreateDialog(
     val currentLang = L10n.currentLang
     val ttlOptions = remember(currentLang) {
         listOf(
-            Triple(1800, "30 分钟".loc, 0.85f),
-            Triple(3600, "1 小时".loc, 0.85f),
-            Triple(7200, "2 小时 · 默认".loc, 1.30f)
+            1800 to "30 分钟".loc,
+            3600 to "1 小时".loc,
+            7200 to "2 小时 · 默认".loc,
+            21600 to "6 小时".loc
         )
     }
 
@@ -660,42 +661,49 @@ fun GuestShareCreateDialog(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        ttlOptions.forEach { (sec, label, chipWeight) ->
-                            val selected = selectedTtl == sec
-                            Surface(
-                                onClick = { selectedTtl = sec },
-                                modifier = Modifier.weight(chipWeight),
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (selected) {
-                                    colors.accentIndigo.copy(alpha = if (colors.isDark) 0.24f else 0.14f)
-                                } else {
-                                    colors.surfaceVariant.copy(alpha = 0.55f)
-                                },
-                                border = BorderStroke(
-                                    width = if (selected) 1.3.dp else 0.7.dp,
-                                    color = if (selected) colors.accentIndigo else colors.border.copy(alpha = 0.5f)
-                                )
+                        ttlOptions.chunked(2).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .heightIn(min = 38.dp)
-                                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = label,
-                                        color = if (selected) colors.accentIndigo else colors.textPrimary,
-                                        fontSize = 11.5.sp,
-                                        lineHeight = 14.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                        textAlign = TextAlign.Center
-                                    )
+                                rowItems.forEach { (sec, label) ->
+                                    val selected = selectedTtl == sec
+                                    Surface(
+                                        onClick = { selectedTtl = sec },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (selected) {
+                                            colors.accentIndigo.copy(alpha = if (colors.isDark) 0.24f else 0.14f)
+                                        } else {
+                                            colors.surfaceVariant.copy(alpha = 0.55f)
+                                        },
+                                        border = BorderStroke(
+                                            width = if (selected) 1.3.dp else 0.7.dp,
+                                            color = if (selected) colors.accentIndigo else colors.border.copy(alpha = 0.5f)
+                                        )
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .heightIn(min = 38.dp)
+                                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                color = if (selected) colors.accentIndigo else colors.textPrimary,
+                                                fontSize = 11.5.sp,
+                                                lineHeight = 14.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

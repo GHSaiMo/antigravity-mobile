@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"antigravity-mobile/internal/securefile"
 )
@@ -1208,6 +1209,67 @@ func GetShareBaseURL() string {
 		return scheme + "://" + u.Host
 	}
 	return ""
+}
+
+// GetShareMaxTTL returns the optional override for maximum guest share TTL
+// (MGY_SHARE_MAX_TTL or MULTIGRAVITY_SHARE_MAX_TTL). Accepts Go duration strings
+// (e.g. "6h", "12h", "90m") or positive integer seconds, clamped to [5m, 24h].
+// Returns 0 when unset or invalid so GuestShareStore keeps its built-in default (6h).
+func GetShareMaxTTL() time.Duration {
+	const (
+		minTTL = 5 * time.Minute
+		maxTTL = 24 * time.Hour
+	)
+	for _, key := range []string{"MGY_SHARE_MAX_TTL", "MULTIGRAVITY_SHARE_MAX_TTL"} {
+		raw := strings.TrimSpace(os.Getenv(key))
+		if raw == "" {
+			continue
+		}
+		var d time.Duration
+		if parsed, err := time.ParseDuration(raw); err == nil && parsed > 0 {
+			d = parsed
+		} else if secs, err := strconv.Atoi(raw); err == nil && secs > 0 {
+			d = time.Duration(secs) * time.Second
+		} else {
+			continue
+		}
+		if d < minTTL {
+			d = minTTL
+		}
+		if d > maxTTL {
+			d = maxTTL
+		}
+		return d
+	}
+	return 0
+}
+
+// GetShareMaxTurns returns the optional override for the per-cycle guest message turn cap
+// (MGY_SHARE_MAX_TURNS or MULTIGRAVITY_SHARE_MAX_TURNS), clamped to [5, 200].
+// Returns 0 when unset or invalid so GuestShareStore keeps its built-in default (30).
+func GetShareMaxTurns() int {
+	const (
+		minTurns = 5
+		maxTurns = 200
+	)
+	for _, key := range []string{"MGY_SHARE_MAX_TURNS", "MULTIGRAVITY_SHARE_MAX_TURNS"} {
+		raw := strings.TrimSpace(os.Getenv(key))
+		if raw == "" {
+			continue
+		}
+		n, err := strconv.Atoi(raw)
+		if err != nil || n <= 0 {
+			continue
+		}
+		if n < minTurns {
+			n = minTurns
+		}
+		if n > maxTurns {
+			n = maxTurns
+		}
+		return n
+	}
+	return 0
 }
 
 // GetTrustedProxyCIDRs returns the optional comma/whitespace-separated list of proxy/connector

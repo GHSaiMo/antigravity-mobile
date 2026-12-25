@@ -440,10 +440,11 @@ func (p *Proxy) HandleShares(w http.ResponseWriter, r *http.Request) {
 		if req.TTLCamel != nil {
 			ttlSec = *req.TTLCamel
 		}
-		ttl := auth.GuestShareDefaultTTL
+		var ttl time.Duration
 		if ttlSec > 0 {
-			ttl = auth.ClampGuestShareTTL(time.Duration(ttlSec) * time.Second)
+			ttl = time.Duration(ttlSec) * time.Second
 		}
+		ttl = st.ClampTTL(ttl)
 
 		// Record original permission preset and switch this single cascade to REQUEST_REVIEW ("strict").
 		_, origPreset := p.resolveCascadePermissionForShare(r.Context(), cid)
@@ -531,10 +532,11 @@ func (p *Proxy) HandleShareByID(w http.ResponseWriter, r *http.Request) {
 		if req.TTLCamel != nil {
 			ttlSec = *req.TTLCamel
 		}
-		ttl := auth.GuestShareDefaultTTL
+		var ttl time.Duration
 		if ttlSec > 0 {
-			ttl = auth.ClampGuestShareTTL(time.Duration(ttlSec) * time.Second)
+			ttl = time.Duration(ttlSec) * time.Second
 		}
+		ttl = st.ClampTTL(ttl)
 
 		existing, ok := st.GetByID(shareID)
 		if !ok || existing == nil {
@@ -777,10 +779,17 @@ func (p *Proxy) HandleGuestMessage(w http.ResponseWriter, r *http.Request) {
 				"message": guestRateLimitedMessage(uiLang),
 			})
 		case errors.Is(err, auth.ErrGuestShareTurnLimit):
+			maxTurns := sh.MaxGuestTurns
+			if fresh, exists := st.GetByID(sh.ShareID); exists && fresh != nil && fresh.MaxGuestTurns > 0 {
+				maxTurns = fresh.MaxGuestTurns
+			}
+			if maxTurns <= 0 {
+				maxTurns = st.MaxTurns()
+			}
 			writeJSONStatus(w, http.StatusTooManyRequests, map[string]any{
 				"error":           "turn_limit_reached",
-				"max_guest_turns": auth.GuestShareMaxTurns,
-				"message":         guestTurnLimitReachedMessage(uiLang, auth.GuestShareMaxTurns),
+				"max_guest_turns": maxTurns,
+				"message":         guestTurnLimitReachedMessage(uiLang, maxTurns),
 			})
 		default:
 			writeJSONError(w, err.Error(), http.StatusForbidden)

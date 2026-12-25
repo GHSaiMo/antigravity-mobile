@@ -184,6 +184,32 @@ func TestProxyGuestShareHandlers_B1B3B5AndRevertDelete(t *testing.T) {
 	if st.HasActiveShareForCascade("cas-demo-1") {
 		t.Fatalf("revert at/before FromStepIndex must auto-revoke share")
 	}
+
+	// 6. POST /api/v1/shares honors 6h preset and store-configured MaxTTL override (no double clamp)
+	req6h := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/v1/shares", bytes.NewBufferString(`{"cascade_id":"cas-demo-6h","from_step_index":0,"ttl_seconds":21600}`))
+	rec6h := httptest.NewRecorder()
+	p.HandleShares(rec6h, req6h)
+	if rec6h.Code != http.StatusCreated {
+		t.Fatalf("POST 6h share expected 201, got %d body=%s", rec6h.Code, rec6h.Body.String())
+	}
+	var created6h map[string]any
+	_ = json.Unmarshal(rec6h.Body.Bytes(), &created6h)
+	if ttlGot, _ := created6h["ttl_seconds"].(float64); int(ttlGot) != 21600 {
+		t.Fatalf("expected 6h share ttl_seconds=21600, got %v", created6h["ttl_seconds"])
+	}
+
+	st.SetMaxTTL(12 * time.Hour)
+	req12h := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/v1/shares", bytes.NewBufferString(`{"cascade_id":"cas-demo-12h","from_step_index":0,"ttl_seconds":43200}`))
+	rec12h := httptest.NewRecorder()
+	p.HandleShares(rec12h, req12h)
+	if rec12h.Code != http.StatusCreated {
+		t.Fatalf("POST 12h share expected 201, got %d body=%s", rec12h.Code, rec12h.Body.String())
+	}
+	var created12h map[string]any
+	_ = json.Unmarshal(rec12h.Body.Bytes(), &created12h)
+	if ttlGot, _ := created12h["ttl_seconds"].(float64); int(ttlGot) != 43200 {
+		t.Fatalf("expected overridden 12h share ttl_seconds=43200, got %v", created12h["ttl_seconds"])
+	}
 }
 
 func TestGuestShare_LocalizedErrorsAndApprovalWait20Langs(t *testing.T) {

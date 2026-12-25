@@ -73,7 +73,7 @@ object DemoGuestShareStore {
         fromTurnNumber: Int,
         ttlSeconds: Int
     ): GuestShareState = synchronized(lock) {
-        val clamped = ttlSeconds.coerceIn(300, 7200)
+        val clamped = ttlSeconds.coerceIn(300, 21600)
         val now = Instant.now()
         val exp = now.plusSeconds(clamped.toLong())
         val grace = exp.plusSeconds(12L * 3600L)
@@ -134,7 +134,7 @@ object DemoGuestShareStore {
             ?: return GuestShareRenewResult(GuestShareState(shareId = shareId), false)
         val cur = entry.value
         val wasElevated = cur.normalizedPermission == "auto" || cur.normalizedPermission == "turbo"
-        val clamped = ttlSeconds.coerceIn(300, 7200)
+        val clamped = ttlSeconds.coerceIn(300, 21600)
         val now = Instant.now()
         val exp = now.plusSeconds(clamped.toLong())
         val grace = exp.plusSeconds(12L * 3600L)

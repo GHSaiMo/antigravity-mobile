@@ -3470,6 +3470,7 @@
   "30 分钟": "30 min",
   "1 小时": "1 hora",
   "2 小时 · 默认": "2h · Padrão",
+  "6 小时": "6 horas",
   "AI 仍会记得本会话前文": "A IA ainda lembra o contexto anterior",
   "访客界面不会展示此消息之前的记录，但对话模型上下文仍包含更早轮次；如前文含敏感密钥或私密信息，请勿直接分享。": "Mensagens anteriores ficam ocultas ao convidado, mas permanecem no contexto do modelo. Se contiverem senhas, chaves ou dados sensíveis, inicie uma nova conversa antes de compartilhar.",
   "默认进入「请求审批」模式": "Inicia por padrão em «Solicitar revisão»",

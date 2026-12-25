@@ -3378,6 +3378,7 @@
     "30 分钟": "30 min",
     "1 小时": "1 ora",
     "2 小时 · 默认": "2h · Default",
+    "6 小时": "6 ore",
     "AI 仍会记得本会话前文": "L'IA ricorda comunque il contesto precedente",
     "前面的消息不会展示给访客，但模型上下文仍包含历史对话。若前文含密码或密钥，建议新建对话后再分享。": "I messaggi precedenti non sono visibili agli ospiti, ma restano nel contesto del modello. Se contengono password o chiavi, avvia una nuova chat prima di condividere.",
     "默认进入「请求审批」模式": "Parte in modalità «Richiedi revisione»",

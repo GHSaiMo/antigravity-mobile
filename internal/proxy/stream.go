@@ -466,6 +466,8 @@ func (p *StreamUpdatePayload) FingerprintWithStepLightHashes(stepLightHashes []u
 		b = strconv.AppendInt(b, int64(p.GuestShare.GuestTurnCount), 10)
 		b = append(b, ':')
 		b = strconv.AppendInt(b, int64(p.GuestShare.ActiveConns), 10)
+		b = append(b, ':')
+		b = append(b, p.GuestShare.ExpiresAt...)
 	}
 	if len(p.CIRuns) > 0 {
 		b = append(b, "|ci:"...)

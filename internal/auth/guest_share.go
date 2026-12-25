@@ -33,9 +33,12 @@ const (
 
 	GuestShareDefaultTTL    = 2 * time.Hour
 	GuestShareMinTTL        = 5 * time.Minute
-	GuestShareMaxTTL        = 2 * time.Hour
+	GuestShareMaxTTL        = 6 * time.Hour
+	GuestShareHardMaxTTL    = 24 * time.Hour
 	GuestShareGracePeriod   = 12 * time.Hour
 	GuestShareMaxTurns      = 30
+	GuestShareMinTurns      = 5
+	GuestShareHardMaxTurns  = 200
 	GuestShareMaxConns      = 5
 	GuestShareMaxQueueItems = 5
 	GuestShareMaxMsgChars   = 4000
@@ -143,6 +146,8 @@ type GuestShareStore struct {
 	shareIDByDevice    map[string]string
 	shareIDByTokenHash map[string]string
 	nowFn              func() time.Time
+	maxTTL             time.Duration
+	maxTurns           int
 
 	onExpired func(share *GuestShare)
 	onRevoked func(share *GuestShare)
@@ -160,6 +165,8 @@ func NewGuestShareStore() *GuestShareStore {
 		shareIDByDevice:    make(map[string]string),
 		shareIDByTokenHash: make(map[string]string),
 		nowFn:              time.Now,
+		maxTTL:             GuestShareMaxTTL,
+		maxTurns:           GuestShareMaxTurns,
 		stopCh:             make(chan struct{}),
 	}
 	go s.janitor()
@@ -227,18 +234,105 @@ func (s *GuestShareStore) janitor() {
 	}
 }
 
-// ClampGuestShareTTL bounds share durations to [5m, 2h], defaulting to 2h.
-func ClampGuestShareTTL(ttl time.Duration) time.Duration {
+// SetMaxTTL configures the per-store maximum share TTL (bounded to [5m, 24h]; <=0 resets to GuestShareMaxTTL).
+func (s *GuestShareStore) SetMaxTTL(d time.Duration) {
+	if s == nil {
+		return
+	}
+	if d <= 0 {
+		d = GuestShareMaxTTL
+	} else {
+		if d < GuestShareMinTTL {
+			d = GuestShareMinTTL
+		}
+		if d > GuestShareHardMaxTTL {
+			d = GuestShareHardMaxTTL
+		}
+	}
+	s.mu.Lock()
+	s.maxTTL = d
+	s.mu.Unlock()
+}
+
+// MaxTTL returns the active upper bound for share TTLs in this store.
+func (s *GuestShareStore) MaxTTL() time.Duration {
+	if s == nil {
+		return GuestShareMaxTTL
+	}
+	s.mu.RLock()
+	d := s.maxTTL
+	s.mu.RUnlock()
+	if d <= 0 {
+		return GuestShareMaxTTL
+	}
+	return d
+}
+
+// ClampTTL bounds ttl against this store's configured [GuestShareMinTTL, MaxTTL], defaulting to min(GuestShareDefaultTTL, MaxTTL).
+func (s *GuestShareStore) ClampTTL(ttl time.Duration) time.Duration {
+	return ClampGuestShareTTLWithMax(ttl, s.MaxTTL())
+}
+
+// SetMaxTurns configures the per-store guest message turn cap per share cycle (bounded to [5, 200]; <=0 resets to GuestShareMaxTurns).
+func (s *GuestShareStore) SetMaxTurns(n int) {
+	if s == nil {
+		return
+	}
+	if n <= 0 {
+		n = GuestShareMaxTurns
+	} else {
+		if n < GuestShareMinTurns {
+			n = GuestShareMinTurns
+		}
+		if n > GuestShareHardMaxTurns {
+			n = GuestShareHardMaxTurns
+		}
+	}
+	s.mu.Lock()
+	s.maxTurns = n
+	s.mu.Unlock()
+}
+
+// MaxTurns returns the configured guest message turn cap per share cycle.
+func (s *GuestShareStore) MaxTurns() int {
+	if s == nil {
+		return GuestShareMaxTurns
+	}
+	s.mu.RLock()
+	n := s.maxTurns
+	s.mu.RUnlock()
+	if n <= 0 {
+		return GuestShareMaxTurns
+	}
+	return n
+}
+
+// ClampGuestShareTTLWithMax bounds share durations to [5m, maxTTL], defaulting to min(2h, maxTTL).
+func ClampGuestShareTTLWithMax(ttl, maxTTL time.Duration) time.Duration {
+	if maxTTL <= 0 {
+		maxTTL = GuestShareMaxTTL
+	}
+	if maxTTL < GuestShareMinTTL {
+		maxTTL = GuestShareMinTTL
+	}
+	if maxTTL > GuestShareHardMaxTTL {
+		maxTTL = GuestShareHardMaxTTL
+	}
 	if ttl <= 0 {
-		return GuestShareDefaultTTL
+		ttl = GuestShareDefaultTTL
 	}
 	if ttl < GuestShareMinTTL {
 		return GuestShareMinTTL
 	}
-	if ttl > GuestShareMaxTTL {
-		return GuestShareMaxTTL
+	if ttl > maxTTL {
+		return maxTTL
 	}
 	return ttl
+}
+
+// ClampGuestShareTTL bounds share durations to [5m, GuestShareMaxTTL (6h)], defaulting to 2h.
+func ClampGuestShareTTL(ttl time.Duration) time.Duration {
+	return ClampGuestShareTTLWithMax(ttl, GuestShareMaxTTL)
 }
 
 // BuildGuestShareFragment encodes the zero-knowledge URL fragment payload placed after #g=.
@@ -296,7 +390,8 @@ func (s *GuestShareStore) Create(p CreateGuestShareParams) (share *GuestShare, r
 	if cid == "" || p.FromStepIndex < 0 {
 		return nil, "", "", nil, ErrGuestShareInvalidParams
 	}
-	ttl := ClampGuestShareTTL(p.TTL)
+	ttl := s.ClampTTL(p.TTL)
+	maxTurns := s.MaxTurns()
 
 	var idBytes [8]byte
 	if _, err := rand.Read(idBytes[:]); err != nil {
@@ -372,7 +467,7 @@ func (s *GuestShareStore) Create(p CreateGuestShareParams) (share *GuestShare, r
 		ExpiresAt:                exp,
 		GraceExpiresAt:           exp.Add(GuestShareGracePeriod),
 		TTLSeconds:               int(ttl.Seconds()),
-		MaxGuestTurns:            GuestShareMaxTurns,
+		MaxGuestTurns:            maxTurns,
 		tokenHash:                tokHash,
 		e2eeKey:                  keyBytes,
 		e2eeAEAD:                 gcm,
@@ -460,11 +555,12 @@ func (s *GuestShareStore) SetPermissionModeForCascade(cascadeID, permMode string
 	return snap, true
 }
 
-// Renew re-activates an expired (within 12h grace) or active share for up to 2h,
-// reusing the original link and E2EE key, resetting GuestTurnCount, and safely falling
-// PermissionMode back to "strict" (B1).
+// Renew re-activates an expired (within 12h grace) or active share clamped to the store's
+// configured max TTL, reusing the original link and E2EE key, resetting GuestTurnCount,
+// and safely falling PermissionMode back to "strict" (B1).
 func (s *GuestShareStore) Renew(shareID string, ttl time.Duration) (*GuestShare, error) {
-	ttl = ClampGuestShareTTL(ttl)
+	ttl = s.ClampTTL(ttl)
+	maxTurns := s.MaxTurns()
 	now := s.now()
 
 	s.mu.Lock()
@@ -483,6 +579,7 @@ func (s *GuestShareStore) Renew(shareID string, ttl time.Duration) (*GuestShare,
 	sh.ExpiresAt = now.Add(ttl)
 	sh.GraceExpiresAt = sh.ExpiresAt.Add(GuestShareGracePeriod)
 	sh.TTLSeconds = int(ttl.Seconds())
+	sh.MaxGuestTurns = maxTurns
 	sh.GuestTurnCount = 0
 	sh.rateWindow = nil
 	snap := cloneShareLocked(sh, now)

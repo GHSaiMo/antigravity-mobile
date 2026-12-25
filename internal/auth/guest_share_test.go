@@ -27,12 +27,12 @@ func TestGuestShareStore_LifecycleTTLGraceRenewAndCaps(t *testing.T) {
 		nil,
 	)
 
-	// 1. TTL clamped to 2h hard cap
+	// 1. TTL clamped to 6h default hard cap
 	sh, tok, keyB64, replaced, err := st.Create(CreateGuestShareParams{
 		CascadeID:                "cas-1",
 		FromStepIndex:            4,
 		FromTurnNumber:           2,
-		TTL:                      5 * time.Hour,
+		TTL:                      10 * time.Hour,
 		OriginalPermissionPreset: "auto",
 		PermissionMode:           "strict",
 	})
@@ -46,7 +46,7 @@ func TestGuestShareStore_LifecycleTTLGraceRenewAndCaps(t *testing.T) {
 		t.Fatalf("unexpected guest credentials: tok=%q keyLen=%d", tok, len(keyB64))
 	}
 	if sh.TTLSeconds != int(GuestShareMaxTTL.Seconds()) {
-		t.Fatalf("expected TTL clamped to 7200s, got %d", sh.TTLSeconds)
+		t.Fatalf("expected TTL clamped to %ds, got %d", int(GuestShareMaxTTL.Seconds()), sh.TTLSeconds)
 	}
 
 	// 2. Single active share per cascade preserves original pre-share permission preset
@@ -439,5 +439,91 @@ func TestGuestShare_DefaultTitleEmptyAndExpiredLocalized20Langs(t *testing.T) {
 	// Ensure i18n helper covers all 20 canonical codes directly.
 	if got := GuestShareExpiredMessage(i18n.LangHe); !strings.Contains(got, "יש לבקש") {
 		t.Errorf("he message = %q", got)
+	}
+}
+
+func TestGuestShareStore_SixHourPresetAndConfigurableBounds(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	st := NewGuestShareStore()
+	defer st.Close()
+
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	st.SetClock(func() time.Time { return now })
+
+	// 1. Default omitted TTL stays 2h, while 6h is accepted verbatim.
+	shDef, _, _, _, err := st.Create(CreateGuestShareParams{
+		CascadeID:     "cas-def",
+		FromStepIndex: 0,
+	})
+	if err != nil {
+		t.Fatalf("Create default TTL failed: %v", err)
+	}
+	if shDef.TTLSeconds != int(GuestShareDefaultTTL.Seconds()) {
+		t.Fatalf("expected default TTL 7200s, got %d", shDef.TTLSeconds)
+	}
+
+	sh6h, _, _, _, err := st.Create(CreateGuestShareParams{
+		CascadeID:     "cas-6h",
+		FromStepIndex: 0,
+		TTL:           6 * time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("Create 6h TTL failed: %v", err)
+	}
+	if sh6h.TTLSeconds != 21600 {
+		t.Fatalf("expected 6h TTL (21600s) accepted verbatim, got %d", sh6h.TTLSeconds)
+	}
+
+	// 2. Store-level SetMaxTTL can expand up to 24h hard ceiling or tighten below 2h.
+	st.SetMaxTTL(48 * time.Hour)
+	if st.MaxTTL() != GuestShareHardMaxTTL {
+		t.Fatalf("expected MaxTTL clamped to 24h hard cap, got %v", st.MaxTTL())
+	}
+	sh12h, _, _, _, err := st.Create(CreateGuestShareParams{
+		CascadeID:     "cas-12h",
+		FromStepIndex: 0,
+		TTL:           12 * time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("Create 12h TTL failed: %v", err)
+	}
+	if sh12h.TTLSeconds != 12*3600 {
+		t.Fatalf("expected 12h TTL (43200s), got %d", sh12h.TTLSeconds)
+	}
+
+	// Tightening MaxTTL below GuestShareDefaultTTL (e.g. 30m) must also clamp omitted/default TTL.
+	st.SetMaxTTL(30 * time.Minute)
+	shTight, _, _, _, err := st.Create(CreateGuestShareParams{
+		CascadeID:     "cas-tight",
+		FromStepIndex: 0,
+		TTL:           0,
+	})
+	if err != nil {
+		t.Fatalf("Create tight TTL failed: %v", err)
+	}
+	if shTight.TTLSeconds != 1800 {
+		t.Fatalf("expected omitted TTL clamped to configured MaxTTL 1800s, got %d", shTight.TTLSeconds)
+	}
+
+	// 3. Store-level SetMaxTurns bounds to [5, 200] and applies to created shares.
+	st.SetMaxTurns(2)
+	if st.MaxTurns() != GuestShareMinTurns {
+		t.Fatalf("expected MaxTurns floored to %d, got %d", GuestShareMinTurns, st.MaxTurns())
+	}
+	st.SetMaxTurns(500)
+	if st.MaxTurns() != GuestShareHardMaxTurns {
+		t.Fatalf("expected MaxTurns capped to %d, got %d", GuestShareHardMaxTurns, st.MaxTurns())
+	}
+	st.SetMaxTurns(60)
+	shTurns, _, _, _, err := st.Create(CreateGuestShareParams{
+		CascadeID:     "cas-turns",
+		FromStepIndex: 0,
+		TTL:           time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("Create custom turns failed: %v", err)
+	}
+	if shTurns.MaxGuestTurns != 60 {
+		t.Fatalf("expected MaxGuestTurns=60, got %d", shTurns.MaxGuestTurns)
 	}
 }

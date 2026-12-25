@@ -222,7 +222,7 @@ final class DemoGuestShareStore {
     }
 
     func create(cascadeId: String, fromStepIndex: Int, fromTurnNumber: Int, ttlSeconds: Int) -> GuestShareState {
-        let ttl = min(7200, max(300, ttlSeconds))
+        let ttl = min(21600, max(300, ttlSeconds))
         let exp = ISO8601DateFormatter().string(from: Date().addingTimeInterval(TimeInterval(ttl)))
         let sid = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12)).lowercased()
         let st = GuestShareState(
@@ -280,7 +280,7 @@ final class DemoGuestShareStore {
     }
 
     func renew(shareId: String, ttlSeconds: Int) -> GuestShareRenewResponse {
-        let ttl = min(7200, max(300, ttlSeconds))
+        let ttl = min(21600, max(300, ttlSeconds))
         let exp = ISO8601DateFormatter().string(from: Date().addingTimeInterval(TimeInterval(ttl)))
         let cur = sharesByCascade.values.first(where: { $0.shareId == shareId })
         let wasElevated = cur?.normalizedPermissionMode == "auto" || cur?.normalizedPermissionMode == "turbo"

@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"runtime"
 	"testing"
+	"time"
 
 	"antigravity-mobile/internal/securefile"
 	"antigravity-mobile/internal/testutil"
@@ -821,6 +822,63 @@ func TestGetShareBaseURL(t *testing.T) {
 		if got := GetShareBaseURL(); got != "" {
 			t.Fatalf("expected invalid %q rejected, got %q", bad, got)
 		}
+	}
+}
+
+func TestGetShareMaxTTLAndMaxTurns(t *testing.T) {
+	t.Setenv("MGY_SHARE_MAX_TTL", "")
+	t.Setenv("MULTIGRAVITY_SHARE_MAX_TTL", "")
+	if got := GetShareMaxTTL(); got != 0 {
+		t.Fatalf("expected 0 default when unset, got %v", got)
+	}
+
+	t.Setenv("MULTIGRAVITY_SHARE_MAX_TTL", "12h")
+	if got := GetShareMaxTTL(); got != 12*time.Hour {
+		t.Fatalf("expected 12h from MULTIGRAVITY_SHARE_MAX_TTL, got %v", got)
+	}
+
+	t.Setenv("MGY_SHARE_MAX_TTL", "21600")
+	if got := GetShareMaxTTL(); got != 6*time.Hour {
+		t.Fatalf("expected MGY_ precedence and seconds parsing 6h, got %v", got)
+	}
+
+	t.Setenv("MGY_SHARE_MAX_TTL", "72h")
+	if got := GetShareMaxTTL(); got != 24*time.Hour {
+		t.Fatalf("expected 24h hard ceiling, got %v", got)
+	}
+
+	t.Setenv("MGY_SHARE_MAX_TTL", "1m")
+	if got := GetShareMaxTTL(); got != 5*time.Minute {
+		t.Fatalf("expected 5m floor, got %v", got)
+	}
+
+	t.Setenv("MGY_SHARE_MAX_TTL", "invalid")
+	t.Setenv("MULTIGRAVITY_SHARE_MAX_TTL", "-10s")
+	if got := GetShareMaxTTL(); got != 0 {
+		t.Fatalf("expected invalid values ignored, got %v", got)
+	}
+
+	t.Setenv("MGY_SHARE_MAX_TURNS", "")
+	t.Setenv("MULTIGRAVITY_SHARE_MAX_TURNS", "")
+	if got := GetShareMaxTurns(); got != 0 {
+		t.Fatalf("expected 0 default max turns, got %d", got)
+	}
+	t.Setenv("MULTIGRAVITY_SHARE_MAX_TURNS", "60")
+	if got := GetShareMaxTurns(); got != 60 {
+		t.Fatalf("expected 60 max turns, got %d", got)
+	}
+	t.Setenv("MGY_SHARE_MAX_TURNS", "999")
+	if got := GetShareMaxTurns(); got != 200 {
+		t.Fatalf("expected 200 max turns ceiling, got %d", got)
+	}
+	t.Setenv("MGY_SHARE_MAX_TURNS", "2")
+	if got := GetShareMaxTurns(); got != 5 {
+		t.Fatalf("expected 5 max turns floor, got %d", got)
+	}
+	t.Setenv("MGY_SHARE_MAX_TURNS", "abc")
+	t.Setenv("MULTIGRAVITY_SHARE_MAX_TURNS", "0")
+	if got := GetShareMaxTurns(); got != 0 {
+		t.Fatalf("expected invalid max turns ignored, got %d", got)
 	}
 }
 

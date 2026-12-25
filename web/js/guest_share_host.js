@@ -107,7 +107,7 @@
       }
       .mgy-share-modal h3 { margin: 0; font-size: 16.5px; font-weight: 700; }
       .mgy-share-modal-sub { font-size: 12.5px; color: var(--text-secondary, #9ca3af); margin-top: 2px; }
-      .mgy-share-dur-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+      .mgy-share-dur-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
       .mgy-share-dur-btn {
         min-height: 36px; height: auto; padding: 6px 6px; border-radius: 10px;
         border: 1px solid rgba(255, 255, 255, 0.12);
@@ -518,6 +518,7 @@
             <button type="button" class="mgy-share-dur-btn" data-ttl="1800">${esc(tr("30 分钟"))}</button>
             <button type="button" class="mgy-share-dur-btn" data-ttl="3600">${esc(tr("1 小时"))}</button>
             <button type="button" class="mgy-share-dur-btn selected" data-ttl="7200">${esc(tr("2 小时 · 默认"))}</button>
+            <button type="button" class="mgy-share-dur-btn" data-ttl="21600">${esc(tr("6 小时"))}</button>
           </div>
         </div>
         <div class="mgy-share-notice-box">

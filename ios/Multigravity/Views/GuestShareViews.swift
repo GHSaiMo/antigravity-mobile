@@ -387,7 +387,7 @@ public struct GuestShareStartDivider: View {
     }
 }
 
-/// Secondary confirmation modal shown when host taps "从此处分享对话" (30m / 1h / 2h default + prior-context warning).
+/// Secondary confirmation modal shown when host taps "从此处分享对话" (30m / 1h / 2h default / 6h + prior-context warning).
 public struct GuestShareCreateModal: View {
     public let prompt: GuestShareCreatePrompt
     public let isSubmitting: Bool
@@ -465,10 +465,15 @@ public struct GuestShareCreateModal: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    HStack(spacing: 8) {
-                        durationButton("30 分钟", seconds: 1800)
-                        durationButton("1 小时", seconds: 3600)
-                        durationButton("2 小时 · 默认", seconds: 7200)
+                    VStack(spacing: 8) {
+                        HStack(spacing: 8) {
+                            durationButton("30 分钟", seconds: 1800)
+                            durationButton("1 小时", seconds: 3600)
+                        }
+                        HStack(spacing: 8) {
+                            durationButton("2 小时 · 默认", seconds: 7200)
+                            durationButton("6 小时", seconds: 21600)
+                        }
                     }
                 }
 
