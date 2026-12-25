@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -17,7 +18,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -365,11 +368,139 @@ func IsBinaryLockedError(err error) bool {
 		strings.Contains(lower, "lock violation")
 }
 
+var (
+	// replaceBinaryMu serializes end-to-end replaceBinaryForLang calls (including
+	// post-replace Windows sibling sync) so one goroutine cannot rename targetPath
+	// while another goroutine has targetPath open for reading via os.Open (which
+	// omits FILE_SHARE_DELETE on Windows).
+	replaceBinaryMu sync.Mutex
+	// copyFileMu is a pure leaf lock that serializes in-process target replacement
+	// renames/rollbacks in replaceBinaryTarget and replaceFileBestEffort.
+	// Lock ordering is strictly replaceBinaryMu -> copyFileMu (never reversed),
+	// and copyFileMu is never held while invoking another locking helper.
+	copyFileMu    sync.Mutex
+	backupPathSeq atomic.Uint64
+)
+
+const staleOldBackupMinAge = 10 * time.Minute
+
+func uniqueBackupPath(targetPath string) string {
+	var randBuf [4]byte
+	var suffix string
+	if _, err := rand.Read(randBuf[:]); err == nil {
+		suffix = hex.EncodeToString(randBuf[:])
+	} else {
+		suffix = fmt.Sprintf("%016x", time.Now().UnixNano())
+	}
+	seq := backupPathSeq.Add(1)
+	return fmt.Sprintf("%s.%d.%d.%d.%s.old", targetPath, os.Getpid(), time.Now().Unix(), seq, suffix)
+}
+
+func isASCIIHex(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isHex := (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+		if !isHex {
+			return false
+		}
+	}
+	return true
+}
+
+func parseBackupTimestamp(name, prefix, goos string) (time.Time, bool) {
+	const suffix = ".old"
+	if len(name) <= len(prefix)+len(suffix) {
+		return time.Time{}, false
+	}
+	if goos == "windows" {
+		if !strings.EqualFold(name[:len(prefix)], prefix) || !strings.EqualFold(name[len(name)-len(suffix):], suffix) {
+			return time.Time{}, false
+		}
+	} else {
+		if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, suffix) {
+			return time.Time{}, false
+		}
+	}
+	middle := name[len(prefix) : len(name)-len(suffix)]
+	parts := strings.Split(middle, ".")
+	if len(parts) != 4 {
+		return time.Time{}, false
+	}
+	if pid, err := strconv.Atoi(parts[0]); err != nil || pid <= 0 {
+		return time.Time{}, false
+	}
+	unixSec, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil || unixSec <= 0 {
+		return time.Time{}, false
+	}
+	if seq, err := strconv.ParseUint(parts[2], 10, 64); err != nil || seq == 0 {
+		return time.Time{}, false
+	}
+	if !isASCIIHex(parts[3]) {
+		return time.Time{}, false
+	}
+	return time.Unix(unixSec, 0), true
+}
+
+// cleanupStaleOldBackups removes legacy targetPath+".old" and aged unique
+// per-attempt backups left behind by previous Windows self-updates while the
+// replaced binary was still running. Age is parsed from the filename creation
+// timestamp (not file ModTime, which os.Rename preserves from the old binary)
+// so an in-flight backup from a concurrent process is never deleted.
+func cleanupStaleOldBackups(targetPath, goos string, now time.Time) {
+	_ = os.Remove(targetPath + ".old")
+	if goos != "windows" {
+		return
+	}
+
+	dir := filepath.Dir(targetPath)
+	base := filepath.Base(targetPath)
+	prefix := base + "."
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		createdAt, ok := parseBackupTimestamp(entry.Name(), prefix, goos)
+		if !ok {
+			continue
+		}
+		if now.Sub(createdAt) < staleOldBackupMinAge {
+			continue
+		}
+		_ = os.Remove(filepath.Join(dir, entry.Name()))
+	}
+}
+
 func replaceBinary(stagedPath, targetPath, goos string) error {
 	return replaceBinaryForLang(stagedPath, targetPath, goos, i18n.GetLang())
 }
 
 func replaceBinaryForLang(stagedPath, targetPath, goos, lang string) error {
+	replaceBinaryMu.Lock()
+	defer replaceBinaryMu.Unlock()
+
+	if err := replaceBinaryTarget(stagedPath, targetPath, goos, lang); err != nil {
+		return err
+	}
+	if goos == "windows" {
+		// Keep WindowsApps and ~/.local/bin copies in sync when installed via scripts/install.ps1.
+		// Runs after replaceBinaryTarget releases copyFileMu; lock order remains replaceBinaryMu -> copyFileMu.
+		syncWindowsAppsCopy(targetPath)
+	}
+	return nil
+}
+
+func replaceBinaryTarget(stagedPath, targetPath, goos, lang string) error {
+	copyFileMu.Lock()
+	defer copyFileMu.Unlock()
+
 	l := i18n.ResolveLang(lang)
 	if goos != "windows" {
 		if err := os.Rename(stagedPath, targetPath); err != nil {
@@ -386,29 +517,31 @@ func replaceBinaryForLang(stagedPath, targetPath, goos, lang string) error {
 	}
 
 	// Windows: a running .exe cannot be overwritten directly, but it can be renamed away.
-	oldPath := targetPath + ".old"
-	oldRemoveErr := os.Remove(oldPath)
-	oldStillExists := oldRemoveErr != nil && !os.IsNotExist(oldRemoveErr)
-	oldLocked := oldStillExists && (IsBinaryLockedError(oldRemoveErr) || isWindowsFileLocked(oldPath))
-
+	// Use a unique per-attempt backup path so concurrent callers (in-process or cross-process)
+	// cannot delete or clobber each other's rollback copy, and stale locked .old files from
+	// prior updates do not block subsequent updates.
+	oldPath := uniqueBackupPath(targetPath)
 	hadExisting := false
-	if _, err := os.Stat(targetPath); err == nil {
+	if err := os.Rename(targetPath, oldPath); err == nil {
 		hadExisting = true
-		if err := os.Rename(targetPath, oldPath); err != nil {
-			outErr := fmt.Errorf(i18n.CatFor(l, "updater.updater_install.failed_to_back_up_previous_binary_w"), err)
-			if oldLocked || IsBinaryLockedError(err) {
-				return wrapSentinelError(ErrBinaryLocked, outErr)
-			}
-			if isOSPermissionDeniedErrno(err) || (oldStillExists && isOSPermissionDeniedErrno(oldRemoveErr)) {
-				return wrapSentinelError(ErrPermissionDenied, outErr)
-			}
-			return outErr
+	} else if !os.IsNotExist(err) {
+		outErr := fmt.Errorf(i18n.CatFor(l, "updater.updater_install.failed_to_back_up_previous_binary_w"), err)
+		if IsBinaryLockedError(err) || isWindowsFileLocked(oldPath) {
+			return wrapSentinelError(ErrBinaryLocked, outErr)
 		}
+		if isOSPermissionDeniedErrno(err) {
+			return wrapSentinelError(ErrPermissionDenied, outErr)
+		}
+		return outErr
 	}
 
 	if err := os.Rename(stagedPath, targetPath); err != nil {
 		if hadExisting {
-			_ = os.Rename(oldPath, targetPath)
+			if rbErr := os.Rename(oldPath, targetPath); rbErr != nil {
+				if _, statErr := os.Stat(targetPath); statErr == nil {
+					_ = os.Remove(oldPath)
+				}
+			}
 		}
 		if IsBinaryLockedError(err) {
 			return wrapSentinelError(ErrBinaryLocked, err)
@@ -419,11 +552,8 @@ func replaceBinaryForLang(stagedPath, targetPath, goos, lang string) error {
 		return err
 	}
 
-	// Best-effort removal of old binary (may still be locked if mgy is running; cleaned up next update).
+	// Best-effort removal of old binary (may still be locked if mgy is running; cleaned up on a later update).
 	_ = os.Remove(oldPath)
-
-	// Keep WindowsApps and ~/.local/bin copies in sync when installed via scripts/install.ps1.
-	syncWindowsAppsCopy(targetPath)
 	return nil
 }
 
@@ -455,6 +585,7 @@ func syncWindowsSiblingCopy(targetPath, localAppData, homeDir string) {
 		if err != nil || fi.IsDir() {
 			continue
 		}
+		cleanupStaleOldBackups(cleanSibling, "windows", time.Now())
 		if err := copyFileBestEffort(cleanTarget, cleanSibling); err != nil {
 			slog.Warn("[Updater] failed to sync Windows sibling binary copy", "src", cleanTarget, "dst", cleanSibling, "err", err)
 		}
@@ -484,30 +615,59 @@ func copyFileBestEffort(src, dst string) error {
 		_ = out.Close()
 		return err
 	}
+	if err := in.Close(); err != nil {
+		_ = out.Close()
+		return err
+	}
 	if err := out.Close(); err != nil {
 		return err
 	}
 	if err := os.Chmod(tmp, 0755); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, dst); err != nil {
-		if runtime.GOOS != "windows" {
-			return err
-		}
-		// Windows refuses to overwrite a mapped running .exe in place, but allows renaming it aside
-		// to .old first (mirroring replaceBinary). Roll back .old -> dst if the second rename fails.
-		oldPath := dst + ".old"
-		_ = os.Remove(oldPath)
-		if mvErr := os.Rename(dst, oldPath); mvErr != nil {
-			return fmt.Errorf("rename running sibling aside: %w (direct rename: %v)", mvErr, err)
-		}
-		if mvErr := os.Rename(tmp, dst); mvErr != nil {
-			_ = os.Rename(oldPath, dst)
-			return fmt.Errorf("install sibling after rename-aside: %w", mvErr)
-		}
-		_ = os.Remove(oldPath)
+	if err := replaceFileBestEffort(tmp, dst, runtime.GOOS, os.Rename); err != nil {
+		return err
 	}
 	cleanup = false
+	return nil
+}
+
+func replaceFileBestEffort(tmp, dst, goos string, renameFn func(oldpath, newpath string) error) error {
+	copyFileMu.Lock()
+	defer copyFileMu.Unlock()
+
+	err := renameFn(tmp, dst)
+	if err == nil {
+		return nil
+	}
+	if goos != "windows" {
+		return err
+	}
+
+	// Windows refuses to overwrite a mapped running .exe in place, but allows renaming it aside
+	// to a unique per-attempt .old backup first (mirroring replaceBinaryTarget).
+	// Using a unique backup path (never shared dst+".old") ensures concurrent processes cannot
+	// delete or clobber each other's rollback copy.
+	oldPath := uniqueBackupPath(dst)
+	if mvErr := renameFn(dst, oldPath); mvErr != nil {
+		if os.IsNotExist(mvErr) {
+			if retryErr := renameFn(tmp, dst); retryErr == nil {
+				return nil
+			} else {
+				return fmt.Errorf("install sibling after missing dst: %w (initial rename: %v)", retryErr, err)
+			}
+		}
+		return fmt.Errorf("rename running sibling aside: %w (direct rename: %v)", mvErr, err)
+	}
+	if mvErr := renameFn(tmp, dst); mvErr != nil {
+		if rbErr := renameFn(oldPath, dst); rbErr != nil {
+			if _, statErr := os.Stat(dst); statErr == nil {
+				_ = os.Remove(oldPath)
+			}
+		}
+		return fmt.Errorf("install sibling after rename-aside: %w", mvErr)
+	}
+	_ = os.Remove(oldPath)
 	return nil
 }
 

@@ -388,8 +388,8 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 		return nil, outErr
 	}
 
-	// Best-effort cleanup of leftover backup from a previous Windows self-update.
-	_ = os.Remove(targetPath + ".old")
+	// Best-effort cleanup of leftover backups from previous Windows self-updates.
+	cleanupStaleOldBackups(targetPath, o.GOOS, time.Now())
 
 	assets, err := assetCandidatesForLang(o.GOOS, o.GOARCH, l)
 	if err != nil {
