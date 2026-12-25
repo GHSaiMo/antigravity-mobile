@@ -1468,7 +1468,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 			if !cs.modTime.IsZero() {
 				rawModTimes[id] = cs.modTime
 			}
-			if cs.isSubagent {
+			if cs.isSubagent && !cs.isSideQuestion && !isKnownStandaloneCascade(id) {
 				subagentIDs[id] = true
 			}
 			if cs.parentID != "" {
@@ -1500,6 +1500,12 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 	}
 	for pid, children := range snapshotSubagentLinks() {
 		for _, cid := range children {
+			if cs := parsedEntries[cid]; cs != nil && cs.isSideQuestion {
+				continue
+			}
+			if isKnownStandaloneCascade(cid) || defaultBtwTracker.isSideQuestion(cid) {
+				continue
+			}
 			if parentMap[cid] == "" {
 				parentMap[cid] = pid
 			}
@@ -1540,7 +1546,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 		if s == nil || IsCascadeDeletedOrEvicted(id) {
 			continue
 		}
-		if subagentIDs[id] || parentMap[id] != "" || isSubagentTrajectoryMap(s, id) {
+		if (subagentIDs[id] || parentMap[id] != "" || isSubagentTrajectoryMap(s, id)) && !isSideQuestionTrajectoryMap(s, id) && !isKnownStandaloneCascade(id) {
 			waitingSteps, _ := s["waitingSteps"].([]interface{})
 			if len(waitingSteps) > 0 && isSubagentBusyFresh(rawStatuses[id], rawModTimes[id], now) {
 				if anc := resolveAncestor(id); anc != "" {

@@ -153,6 +153,12 @@ func isSummarySubagentMap(s map[string]interface{}) bool {
 	if summaryBool(s, "isSideQuestion") {
 		return false
 	}
+	if fp, _ := s["forkParentConversationId"].(string); strings.TrimSpace(fp) != "" {
+		return false
+	}
+	if bp, _ := s["branchParentId"].(string); strings.TrimSpace(bp) != "" && summaryInt(s, "forkStepIndex") < 0 {
+		return false
+	}
 	if summaryBool(s, "isSubagent") {
 		return true
 	}

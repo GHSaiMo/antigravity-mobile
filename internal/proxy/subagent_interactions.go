@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -100,6 +101,74 @@ func LookupBubbledInteractionTarget(parentCascadeID, childTrajectoryID string) s
 	return entry.childCascadeID
 }
 
+// isNonSubagentBranchCascade reports whether cid is an independent /btw side question or
+// standalone/promoted fork that happens to carry parentConversationId in summary metadata,
+// and therefore must not be traversed or bubbled as an internal child subagent.
+func isNonSubagentBranchCascade(cid string, idx *allTrajectoriesParsed) bool {
+	if cid == "" {
+		return false
+	}
+	if isKnownStandaloneCascade(cid) {
+		return true
+	}
+	if defaultBtwTracker.isSideQuestion(cid) {
+		return true
+	}
+	if idx != nil {
+		if l, ok := idx.liveByID[cid]; ok && l.IsSideQuestion {
+			return true
+		}
+	}
+	return false
+}
+
+// promoteDetailsForActiveSubagents marks details as actively running via child subagents
+// and clears any parent-turn HasError/ErrorMessage so clients (such as iOS APIClient, which
+// coerces hasError=true back to CASCADE_RUN_STATUS_ERROR and drops pendingInteraction) and
+// Live Activity error checks do not treat an active or waiting-approval subagent run as errored.
+func promoteDetailsForActiveSubagents(details *TrajectoryDetails) {
+	if details == nil {
+		return
+	}
+	details.HasRunningSubagents = true
+	details.Status = "CASCADE_RUN_STATUS_RUNNING"
+	details.HasError = false
+	details.ErrorMessage = ""
+}
+
+// fetchSubagentTrajectoryForInteraction fetches a child subagent trajectory and, if the
+// trajectory is currently unloaded in language_server memory (not_found or empty steps),
+// lazily invokes LoadTrajectoryContext once before retrying.
+func (p *Proxy) fetchSubagentTrajectoryForInteraction(
+	ctx context.Context,
+	childID string,
+	port int,
+	token string,
+	maxAge time.Duration,
+) (*upstreamTrajectoryResp, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	resp, err := p.fetchUpstreamTrajectoryWithMaxAgeContext(ctx, childID, port, token, maxAge)
+	if (err != nil || (resp != nil && len(resp.Trajectory.Steps) == 0)) &&
+		!errors.Is(err, errUpstreamTrajectoryTooLarge) &&
+		!p.IsCloudCascade(childID) &&
+		!p.IsRemoteControlCascade(childID) &&
+		port > 0 &&
+		ctx.Err() == nil {
+		if loadErr := p.LoadTrajectoryContext(ctx, childID, port, token); loadErr == nil {
+			defaultTrajCache.trajCacheMu.Lock()
+			delete(defaultTrajCache.trajCache, childID)
+			defaultTrajCache.trajCacheMu.Unlock()
+			trajFlights.forget(childID)
+			if retryResp, retryErr := p.fetchUpstreamTrajectoryWithMaxAgeContext(ctx, childID, port, token, 0); retryErr == nil && retryResp != nil {
+				return retryResp, nil
+			}
+		}
+	}
+	return resp, err
+}
+
 // collectWaitingSubagentDescendants walks the descendant tree of rootID (BFS, depth <= 16)
 // and returns non-deleted descendant cascade IDs whose live summary reports WaitingSteps > 0.
 func collectWaitingSubagentDescendants(rootID string, idx *allTrajectoriesParsed) []string {
@@ -129,10 +198,12 @@ func collectWaitingSubagentDescendants(rootID string, idx *allTrajectoriesParsed
 		if regKids := registeredDirectSubagentChildren(cur.id); len(regKids) > 0 {
 			children = append(children, regKids...)
 		}
-		if dbChildren := lookupDirectSubagentChildren(cur.id); len(dbChildren) > 0 {
-			for _, dc := range dbChildren {
-				registerSubagentLink(cur.id, dc)
-				children = append(children, dc)
+		if lookupDirectSubagentChildren != nil {
+			if dbChildren := lookupDirectSubagentChildren(cur.id); len(dbChildren) > 0 {
+				for _, dc := range dbChildren {
+					registerSubagentLink(cur.id, dc)
+					children = append(children, dc)
+				}
 			}
 		}
 		if swMembers := directSwarmMemberConversationIDs(cur.id); len(swMembers) > 0 {
@@ -143,7 +214,7 @@ func collectWaitingSubagentDescendants(rootID string, idx *allTrajectoriesParsed
 		}
 		for _, cid := range children {
 			cid = strings.TrimSpace(cid)
-			if cid == "" || visited[cid] || IsDeletedCascade(cid) || IsCascadeDeletedOrEvicted(cid) {
+			if cid == "" || visited[cid] || IsDeletedCascade(cid) || IsCascadeDeletedOrEvicted(cid) || isNonSubagentBranchCascade(cid, idx) {
 				continue
 			}
 			visited[cid] = true
@@ -186,12 +257,20 @@ func isDescendantCascade(rootID, candidateID string, idx *allTrajectoriesParsed)
 		if regKids := registeredDirectSubagentChildren(cur.id); len(regKids) > 0 {
 			children = append(children, regKids...)
 		}
+		if lookupDirectSubagentChildren != nil {
+			if dbChildren := lookupDirectSubagentChildren(cur.id); len(dbChildren) > 0 {
+				for _, dc := range dbChildren {
+					registerSubagentLink(cur.id, dc)
+					children = append(children, dc)
+				}
+			}
+		}
 		if swMembers := directSwarmMemberConversationIDs(cur.id); len(swMembers) > 0 {
 			children = append(children, swMembers...)
 		}
 		for _, cid := range children {
 			cid = strings.TrimSpace(cid)
-			if cid == "" || visited[cid] {
+			if cid == "" || visited[cid] || IsDeletedCascade(cid) || IsCascadeDeletedOrEvicted(cid) || isNonSubagentBranchCascade(cid, idx) {
 				continue
 			}
 			if cid == candidateID {
@@ -305,7 +384,7 @@ func (p *Proxy) attachWaitingSubagentPendingInteraction(
 	for i := 0; i < limit; i++ {
 		childID := candidates[i]
 		fetchCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-		childRaw, err := p.fetchUpstreamTrajectoryWithMaxAgeContext(fetchCtx, childID, port, token, 500*time.Millisecond)
+		childRaw, err := p.fetchSubagentTrajectoryForInteraction(fetchCtx, childID, port, token, 500*time.Millisecond)
 		cancel()
 		if err != nil || childRaw == nil {
 			continue
@@ -340,10 +419,7 @@ func (p *Proxy) attachWaitingSubagentPendingInteraction(
 
 		RegisterBubbledInteractionRoute(cascadeID, cloned.TrajectoryID, childID)
 		details.PendingInteraction = &cloned
-		details.HasRunningSubagents = true
-		if details.Status != "CASCADE_RUN_STATUS_RUNNING" {
-			details.Status = "CASCADE_RUN_STATUS_RUNNING"
-		}
+		promoteDetailsForActiveSubagents(details)
 		_, _, interDim, attRev := SnapshotAttentionDismiss(cascadeID, details.TotalSteps)
 		details.InteractionDismissed = interDim
 		details.AttentionDismissed = details.ProceedDismissed || details.ErrorDismissed || details.InteractionDismissed
@@ -409,7 +485,10 @@ func (p *Proxy) resolveInteractionTargetCascade(ctx context.Context, req Interac
 							RegisterBubbledInteractionRoute(parentID, trajID, cid)
 							return cid
 						}
-						if cRaw, cErr := p.fetchUpstreamTrajectoryWithMaxAgeContext(ctx, cid, port, token, 2*time.Second); cErr == nil && cRaw != nil {
+						fetchCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+						cRaw, cErr := p.fetchSubagentTrajectoryForInteraction(fetchCtx, cid, port, token, 2*time.Second)
+						cancel()
+						if cErr == nil && cRaw != nil {
 							if strings.TrimSpace(cRaw.Trajectory.TrajectoryID) == trajID {
 								RegisterBubbledInteractionRoute(parentID, trajID, cid)
 								return cid

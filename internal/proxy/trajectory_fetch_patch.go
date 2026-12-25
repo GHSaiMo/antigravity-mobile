@@ -1185,7 +1185,7 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 			if !cs.modTime.IsZero() {
 				rawModTimes[id] = cs.modTime
 			}
-			if cs.isSubagent {
+			if cs.isSubagent && !cs.isSideQuestion && !isKnownStandaloneCascade(id) {
 				subagentIDs[id] = true
 				if cs.parentID != "" {
 					subagentParents[id] = cs.parentID
@@ -1226,6 +1226,12 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 	}
 	for pid, children := range snapshotSubagentLinks() {
 		for _, cid := range children {
+			if cs := parsedEntries[cid]; cs != nil && cs.isSideQuestion {
+				continue
+			}
+			if isKnownStandaloneCascade(cid) || defaultBtwTracker.isSideQuestion(cid) {
+				continue
+			}
 			if subagentParents[cid] == "" {
 				subagentParents[cid] = pid
 			}

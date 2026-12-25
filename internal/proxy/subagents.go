@@ -374,10 +374,12 @@ func inspectSubagentDescendants(rootID string, idx *allTrajectoriesParsed) (runn
 		if regKids := registeredDirectSubagentChildren(cur.id); len(regKids) > 0 {
 			children = append(children, regKids...)
 		}
-		if dbChildren := lookupDirectSubagentChildren(cur.id); len(dbChildren) > 0 {
-			for _, dc := range dbChildren {
-				registerSubagentLink(cur.id, dc)
-				children = append(children, dc)
+		if lookupDirectSubagentChildren != nil {
+			if dbChildren := lookupDirectSubagentChildren(cur.id); len(dbChildren) > 0 {
+				for _, dc := range dbChildren {
+					registerSubagentLink(cur.id, dc)
+					children = append(children, dc)
+				}
 			}
 		}
 		if swMembers := directSwarmMemberConversationIDs(cur.id); len(swMembers) > 0 {
@@ -385,7 +387,7 @@ func inspectSubagentDescendants(rootID string, idx *allTrajectoriesParsed) (runn
 		}
 		for _, cid := range children {
 			cid = strings.TrimSpace(cid)
-			if cid == "" || visited[cid] || IsDeletedCascade(cid) {
+			if cid == "" || visited[cid] || IsDeletedCascade(cid) || IsCascadeDeletedOrEvicted(cid) || isNonSubagentBranchCascade(cid, idx) {
 				continue
 			}
 			visited[cid] = true

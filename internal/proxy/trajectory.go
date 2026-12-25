@@ -620,14 +620,12 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 	details.Subagents = p.enrichSubagentsForCascadeWithView(cascadeID, details.Subagents, subFrame)
 	for _, sa := range details.Subagents {
 		if sa.Status == subagentStatusRunning {
-			details.Status = "CASCADE_RUN_STATUS_RUNNING"
-			details.HasRunningSubagents = true
+			promoteDetailsForActiveSubagents(&details)
 			break
 		}
 	}
 	if !details.HasRunningSubagents && subFrame.hasRunningDescendant(cascadeID) {
-		details.Status = "CASCADE_RUN_STATUS_RUNNING"
-		details.HasRunningSubagents = true
+		promoteDetailsForActiveSubagents(&details)
 	}
 	if !isMetaOnly && details.PendingInteraction == nil {
 		p.attachWaitingSubagentPendingInteraction(r.Context(), cascadeID, &details, subFrame, port, token)
