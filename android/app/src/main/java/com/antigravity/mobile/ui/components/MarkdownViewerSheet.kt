@@ -196,8 +196,12 @@ fun MarkdownViewerSheet(
     } else {
         effectiveContent
     }
-    val renderedLatexMarkdown = remember(effectiveContent, isLatexDocument) {
-        if (isLatexDocument) LaTeXDocumentConverter.toMarkdown(effectiveContent) else ""
+    val renderedLatexMarkdown by produceState(initialValue = "", effectiveContent, isLatexDocument) {
+        value = if (isLatexDocument) {
+            withContext(Dispatchers.Default) { LaTeXDocumentConverter.toMarkdown(effectiveContent) }
+        } else {
+            ""
+        }
     }
 
     ModalBottomSheet(

@@ -158,7 +158,7 @@ private class PhotoSlideSelectionSession(
     var hitLimitNotified: Boolean = false
 )
 
-private object VideoThumbnailCache {
+internal object VideoThumbnailCache {
     private val cache = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
@@ -166,6 +166,9 @@ private object VideoThumbnailCache {
     fun get(key: String): Bitmap? = cache.get(key)
     fun put(key: String, bitmap: Bitmap) {
         cache.put(key, bitmap)
+    }
+    fun trimMemory() {
+        cache.evictAll()
     }
 }
 

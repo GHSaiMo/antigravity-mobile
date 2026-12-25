@@ -138,4 +138,36 @@ class GestureGuideUrlTest {
         )
         assertTrue(upgradedStore.loadHtml("zh-gestures.html", isDark = true)!!.toString(Charsets.UTF_8).contains(">v3-bundled<"))
     }
+
+    @Test
+    fun cacheStoreDefersBaselineReconciliationOutOfInitAndBoundsStreamReads() {
+        var manifestReads = 0
+        val cacheDir = File(tempFolder.root, "lazy_guide_cache")
+        val store = GestureGuideCacheStore(
+            cacheDir = cacheDir,
+            assetReader = { name ->
+                if (name == "gestures-manifest.json") manifestReads++
+                when (name) {
+                    "gestures-manifest.json" -> """{"baselineVersion":"base-lazy"}""".toByteArray()
+                    "gestures.css" -> ":root { --ok: 1; }".toByteArray()
+                    else -> null
+                }
+            },
+            httpFetcher = { _, _ -> GestureGuideFetchResult.Failed }
+        )
+        // Construction (invoked on Main during Compose remember) must perform zero disk/asset I/O.
+        assertEquals(0, manifestReads)
+        assertFalse(cacheDir.exists())
+
+        // First asset read reconciles baseline lazily and serves CSS.
+        assertNotNull(store.loadCss())
+        assertEquals(1, manifestReads)
+        assertTrue(File(cacheDir, "baseline.txt").isFile)
+
+        // Streaming reader rejects payloads exceeding MAX_ASSET_BYTES without reading unbounded data.
+        val exactOk = ByteArray(1024) { 0x41 }
+        assertEquals(1024, GestureGuideCacheStore.readBoundedBytes(exactOk.inputStream(), maxBytes = 1024)?.size)
+        val tooLarge = ByteArray(1025) { 0x41 }
+        assertEquals(null, GestureGuideCacheStore.readBoundedBytes(tooLarge.inputStream(), maxBytes = 1024))
+    }
 }

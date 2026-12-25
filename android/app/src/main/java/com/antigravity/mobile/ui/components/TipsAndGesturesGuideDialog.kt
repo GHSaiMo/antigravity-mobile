@@ -75,13 +75,14 @@ fun TipsAndGesturesSubpageContent(isDemo: Boolean) {
 
     var webViewRef by remember(lang) { mutableStateOf<WebView?>(null) }
     var lastAppliedDark by remember(lang) { mutableStateOf(isDark) }
+    var renderCrashed by remember(lang) { mutableStateOf(false) }
 
     // Background silent refresh using If-None-Match (ETag).
     // Only hot-reloads if live bytes actually changed AND the user has not interacted or scrolled yet.
     LaunchedEffect(lang, isDemo) {
         if (isDemo) return@LaunchedEffect
         val changed = store.refreshIfNeeded(lang)
-        if (!changed) return@LaunchedEffect
+        if (!changed || renderCrashed) return@LaunchedEffect
         val view = webViewRef ?: return@LaunchedEffect
         view.evaluateJavascript(
             "document.documentElement.dataset.userInteracted !== '1' && window.scrollY < 24"
@@ -114,7 +115,14 @@ fun TipsAndGesturesSubpageContent(isDemo: Boolean) {
                     view.settings.apply {
                         allowFileAccess = false
                         allowContentAccess = false
+                        @Suppress("DEPRECATION")
+                        allowFileAccessFromFileURLs = false
+                        @Suppress("DEPRECATION")
+                        allowUniversalAccessFromFileURLs = false
                         javaScriptEnabled = true
+                        domStorageEnabled = false
+                        databaseEnabled = false
+                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                         cacheMode = WebSettings.LOAD_NO_CACHE
                         setSupportZoom(false)
                         builtInZoomControls = false
@@ -167,10 +175,13 @@ fun TipsAndGesturesSubpageContent(isDemo: Boolean) {
                             view: WebView,
                             detail: RenderProcessGoneDetail
                         ): Boolean {
-                            webViewRef = null
+                            renderCrashed = true
+                            if (webViewRef === view) webViewRef = null
+                            WebViewSafety.releaseSafeWebView(view)
                             return true
                         }
                     }
+                    renderCrashed = false
                     webViewRef = view
                     lastAppliedDark = darkRef.get()
                     view.loadUrl(initialUrl)
@@ -183,7 +194,7 @@ fun TipsAndGesturesSubpageContent(isDemo: Boolean) {
                     }
                 },
                 update = { view ->
-                    if (view is WebView && lastAppliedDark != isDark) {
+                    if (view is WebView && !renderCrashed && lastAppliedDark != isDark) {
                         lastAppliedDark = isDark
                         val theme = if (isDark) "dark" else "light"
                         view.evaluateJavascript("document.documentElement.dataset.theme='$theme'", null)

@@ -480,21 +480,21 @@ fun QuickActionChips(
                 )
             }
         }
-        val xhighRimAngle: Float = if (isXHighActive && ValueAnimator.areAnimatorsEnabled()) {
-            val transition = rememberInfiniteTransition(label = "chip_xhigh_rim")
-            val a by transition.animateFloat(
-                initialValue = 0f,
-                targetValue = 360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 7200, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "chip_rim_angle"
-            )
-            a
-        } else {
-            35f
-        }
+        val xhighRimAngleState: androidx.compose.runtime.State<Float>? =
+            if (isXHighActive && ValueAnimator.areAnimatorsEnabled()) {
+                val transition = rememberInfiniteTransition(label = "chip_xhigh_rim")
+                transition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 7200, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart
+                    ),
+                    label = "chip_rim_angle"
+                )
+            } else {
+                null
+            }
         val chipShape = RoundedCornerShape(10.dp)
         val quotaAccount by ModelPickerQuotaCache.account.collectAsState()
         val quotaEnabled by ModelPickerQuotaCache.enabled.collectAsState()
@@ -550,7 +550,7 @@ fun QuickActionChips(
                                 val strokePx = 1.35.dp.toPx()
                                 val radiusPx = 10.dp.toPx()
                                 val innerRadius = (radiusPx - strokePx / 2f).coerceAtLeast(0f)
-                                val rad = xhighRimAngle * (PI / 180.0)
+                                val rad = (xhighRimAngleState?.value ?: 35f) * (PI / 180.0)
                                 val dx = (cos(rad) * size.width * 0.65).toFloat()
                                 val dy = (sin(rad) * size.height * 1.4).toFloat()
                                 val rimBrush = Brush.linearGradient(

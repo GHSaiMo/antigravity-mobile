@@ -5,11 +5,13 @@ import android.content.res.Configuration
 import com.antigravity.mobile.data.service.FcmTokenManager
 import com.antigravity.mobile.data.service.GatewayVersionGuard
 import com.antigravity.mobile.data.service.HomeScreenQuickAction
+import com.antigravity.mobile.data.service.PreferencesManager
 import com.antigravity.mobile.ui.components.KaTeXRenderEngine
 import com.antigravity.mobile.ui.util.L10n
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Process-level Application entry point ensuring shared lightweight singletons (such as the
@@ -23,6 +25,11 @@ class MultigravityApplication : Application() {
         KaTeXRenderEngine.init(this)
         FcmTokenManager.init(this)
         GatewayVersionGuard.init(this)
+        // Warm EncryptedSharedPreferences (Keystore/Tink AEAD) and cached model catalog off the
+        // Main thread so cold-start Activity.onCreate() avoids blocking on TEE IPC / disk JSON decode.
+        appScope.launch {
+            runCatching { PreferencesManager.shared(this@MultigravityApplication) }
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

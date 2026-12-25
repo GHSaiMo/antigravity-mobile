@@ -141,7 +141,7 @@ fun TerminalRunningIndicator(
     color: Color = AntigravityTheme.colors.accentGreen
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "TerminalCaretBlink")
-    val caretAlpha by infiniteTransition.animateFloat(
+    val caretAlphaState = infiniteTransition.animateFloat(
         initialValue = 1f,
         targetValue = 0f,
         animationSpec = infiniteRepeatable(
@@ -156,6 +156,7 @@ fun TerminalRunningIndicator(
         ),
         label = "CaretAlpha"
     )
+    val promptPath = androidx.compose.runtime.remember { Path() }
 
     Canvas(modifier = modifier.size(size)) {
         val scale = this.size.width / 16f
@@ -166,14 +167,14 @@ fun TerminalRunningIndicator(
         )
 
         // 1. 终端提示符 >
-        val promptPath = Path().apply {
-            moveTo(3.7f * scale, 5.2f * scale)
-            lineTo(6.7f * scale, 8.0f * scale)
-            lineTo(3.7f * scale, 10.8f * scale)
-        }
+        promptPath.reset()
+        promptPath.moveTo(3.7f * scale, 5.2f * scale)
+        promptPath.lineTo(6.7f * scale, 8.0f * scale)
+        promptPath.lineTo(3.7f * scale, 10.8f * scale)
         drawPath(promptPath, color = color, style = stroke)
 
         // 2. 闪烁下划线光标 _
+        val caretAlpha = caretAlphaState.value
         if (caretAlpha > 0.05f) {
             drawLine(
                 color = color.copy(alpha = caretAlpha),
@@ -299,9 +300,10 @@ fun DraftBadge(modifier: Modifier = Modifier) {
 @Composable
 fun UnreadDot(modifier: Modifier = Modifier) {
     val colors = AntigravityTheme.colors
+    val accentBlue = colors.accentBlue
     val infiniteTransition = rememberInfiniteTransition(label = "UnreadPulseTransition")
 
-    val pulseScale by infiniteTransition.animateFloat(
+    val pulseScaleState = infiniteTransition.animateFloat(
         initialValue = 1.0f,
         targetValue = 1.55f,
         animationSpec = infiniteRepeatable(
@@ -311,7 +313,7 @@ fun UnreadDot(modifier: Modifier = Modifier) {
         label = "PulseScale"
     )
 
-    val pulseAlpha by infiniteTransition.animateFloat(
+    val pulseAlphaState = infiniteTransition.animateFloat(
         initialValue = 0.35f,
         targetValue = 0.02f,
         animationSpec = infiniteRepeatable(
@@ -321,31 +323,21 @@ fun UnreadDot(modifier: Modifier = Modifier) {
         label = "PulseAlpha"
     )
 
-    Box(
-        modifier = modifier.size(16.dp),
-        contentAlignment = Alignment.Center
-    ) {
+    Canvas(modifier = modifier.size(16.dp)) {
         // Pulsing breathing outer aura
-        Box(
-            modifier = Modifier
-                .size(14.dp)
-                .scale(pulseScale)
-                .clip(CircleShape)
-                .background(colors.accentBlue.copy(alpha = pulseAlpha))
+        drawCircle(
+            color = accentBlue.copy(alpha = pulseAlphaState.value),
+            radius = 7.dp.toPx() * pulseScaleState.value
         )
         // Static soft base halo
-        Box(
-            modifier = Modifier
-                .size(12.dp)
-                .clip(CircleShape)
-                .background(colors.accentBlue.copy(alpha = 0.18f))
+        drawCircle(
+            color = accentBlue.copy(alpha = 0.18f),
+            radius = 6.dp.toPx()
         )
         // Core crisp dot
-        Box(
-            modifier = Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(colors.accentBlue)
+        drawCircle(
+            color = accentBlue,
+            radius = 3.dp.toPx()
         )
     }
 }

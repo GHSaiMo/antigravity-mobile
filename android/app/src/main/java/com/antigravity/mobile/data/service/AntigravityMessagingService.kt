@@ -25,15 +25,20 @@ class AntigravityMessagingService : FirebaseMessagingService() {
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
-        val prefs = PreferencesManager.shared(applicationContext)
+        val appCtx = applicationContext
+        val prefs = PreferencesManager.shared(appCtx)
         prefs.fcmPushToken = token
 
-        val store = GatewayProfileStore.getOrCreate(applicationContext, prefs)
+        val store = GatewayProfileStore.getOrCreate(appCtx, prefs)
         if (prefs.isPaired() || store.profiles.isNotEmpty()) {
             val apiClient = ApiClient.defaultInstance
-                ?: ApiClient(applicationContext, prefs, ConnectionManager(applicationContext))
-            scope.launch {
-                apiClient.syncPushTokenToAllGateways(token)
+                ?: ApiClient(appCtx, prefs, ConnectionManager(appCtx))
+            // Run on bounded process-lifetime appScope because FirebaseMessagingService may stop
+            // and invoke onDestroy() immediately after onNewToken() returns, cancelling service scope.
+            com.antigravity.mobile.MultigravityApplication.appScope.launch {
+                kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+                    apiClient.syncPushTokenToAllGateways(token)
+                }
             }
         }
     }

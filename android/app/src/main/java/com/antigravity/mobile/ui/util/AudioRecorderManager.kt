@@ -163,6 +163,12 @@ class AudioRecorderManager(private val context: Context) {
             if (!started) {
                 return false
             }
+            val stillCurrent = synchronized(stateLock) {
+                !isDisposed && gen == sessionGeneration && mediaRecorder != null
+            }
+            if (!stillCurrent) {
+                return false
+            }
             _isRecording.value = true
             _isPaused.value = false
             _durationSeconds.value = 0

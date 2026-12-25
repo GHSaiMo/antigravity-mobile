@@ -132,10 +132,8 @@ class ConnectionManager(private val context: Context) {
     private val httpConnectionPool: ConnectionPool
         get() = SharedOkHttpClient.connectionPool
 
-    private val probeDispatcher = okhttp3.Dispatcher().apply {
-        maxRequests = 32
-        maxRequestsPerHost = 8
-    }
+    private val probeDispatcher: okhttp3.Dispatcher
+        get() = SharedOkHttpClient.probeDispatcher
 
     // Short timeout for LAN probes so off-network Wi-Fi failover stays snappy;
     // longer timeout for public HTTPS / cellular relay-pool discovery & cold TLS handshakes.

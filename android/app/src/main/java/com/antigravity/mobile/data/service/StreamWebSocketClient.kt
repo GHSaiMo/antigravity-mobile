@@ -492,6 +492,12 @@ class StreamWebSocketClient(
                     scheduleReconnect()
                 }
             }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                // Acknowledge server-initiated graceful close so OkHttp completes the closing
+                // handshake and delivers onClosed() (including E2EE auth-failure close codes).
+                runCatching { webSocket.close(1000, null) }
+            }
         })
         val installed = synchronized(stateLock) {
             if (!isClosed && gen == connectionGeneration) {

@@ -1282,7 +1282,9 @@ fun ConversationListScreen(
                                     firstCardWorkspaceIconBoundsInRoot = rect
                                 }
                             },
-                            contentResults = run {
+                            contentResults = if (contentResults.isEmpty()) {
+                                emptyList()
+                            } else {
                                 val visibleIds = state.conversations.mapTo(HashSet(state.conversations.size)) { it.id }
                                 val seenHitIds = HashSet<String>(contentResults.size)
                                 contentResults.filter { hit ->

@@ -244,13 +244,16 @@ fun AttachmentFileChip(
     }
 }
 
-private data class VideoThumbResult(val bitmap: Bitmap?, val durationLabel: String?)
+internal data class VideoThumbResult(val bitmap: Bitmap?, val durationLabel: String?)
 
-private object AndroidVideoThumbCache {
+internal object AndroidVideoThumbCache {
     private val lru = android.util.LruCache<String, VideoThumbResult>(32)
     fun get(key: String): VideoThumbResult? = lru.get(key)
     fun put(key: String, res: VideoThumbResult) {
         lru.put(key, res)
+    }
+    fun trimMemory() {
+        lru.evictAll()
     }
 }
 

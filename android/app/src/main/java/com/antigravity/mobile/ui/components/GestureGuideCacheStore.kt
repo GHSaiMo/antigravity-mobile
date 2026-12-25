@@ -42,11 +42,9 @@ internal class GestureGuideCacheStore(
 
     private val lock = Any()
     private val memoryCache = ConcurrentHashMap<String, ByteArray>()
-    private val baselineVersion: String = readBaselineVersion(assetReader)
-
-    init {
-        reconcileBaselineIfNeeded()
-    }
+    private val baselineVersion: String by lazy { readBaselineVersion(assetReader) }
+    @Volatile
+    private var baselineReconciled: Boolean = false
 
     fun loadHtml(filename: String, isDark: Boolean): ByteArray? {
         val raw = readAsset(htmlSpec(filename)) ?: readAsset(htmlSpec("gestures.html")) ?: return null
@@ -110,19 +108,20 @@ internal class GestureGuideCacheStore(
         didVisualContentChange
     }
 
-    private fun reconcileBaselineIfNeeded() {
-        synchronized(lock) {
-            val marker = File(cacheDir, "baseline.txt")
-            val stored = runCatching { marker.takeIf { it.isFile }?.readText(Charsets.UTF_8)?.trim() }.getOrNull()
-            if (stored != baselineVersion) {
-                runCatching { cacheDir.deleteRecursively() }
-                runCatching {
-                    cacheDir.mkdirs()
-                    writeAtomic(marker, baselineVersion.toByteArray(Charsets.UTF_8))
-                }
-                memoryCache.clear()
+    private fun ensureBaselineReconciledLocked() {
+        if (baselineReconciled) return
+        val version = baselineVersion
+        val marker = File(cacheDir, "baseline.txt")
+        val stored = runCatching { marker.takeIf { it.isFile }?.readText(Charsets.UTF_8)?.trim() }.getOrNull()
+        if (stored != version) {
+            runCatching { cacheDir.deleteRecursively() }
+            runCatching {
+                cacheDir.mkdirs()
+                writeAtomic(marker, version.toByteArray(Charsets.UTF_8))
             }
+            memoryCache.clear()
         }
+        baselineReconciled = true
     }
 
     private fun diskFile(spec: AssetSpec): File = File(cacheDir, spec.cacheRelativePath)
@@ -130,10 +129,12 @@ internal class GestureGuideCacheStore(
     private fun etagFile(spec: AssetSpec): File = File(cacheDir, "${spec.cacheRelativePath}.etag")
 
     private fun hasDiskCache(spec: AssetSpec): Boolean = synchronized(lock) {
+        ensureBaselineReconciledLocked()
         diskFile(spec).isFile
     }
 
     private fun readDiskEtagIfCached(spec: AssetSpec): String? = synchronized(lock) {
+        ensureBaselineReconciledLocked()
         if (!diskFile(spec).isFile) return null
         val tagFile = etagFile(spec)
         if (!tagFile.isFile) return null
@@ -141,8 +142,11 @@ internal class GestureGuideCacheStore(
     }
 
     private fun readAsset(spec: AssetSpec): ByteArray? {
-        memoryCache[spec.cacheRelativePath]?.let { return it }
+        if (baselineReconciled) {
+            memoryCache[spec.cacheRelativePath]?.let { return it }
+        }
         synchronized(lock) {
+            ensureBaselineReconciledLocked()
             memoryCache[spec.cacheRelativePath]?.let { return it }
             val file = diskFile(spec)
             if (file.isFile) {
@@ -160,6 +164,7 @@ internal class GestureGuideCacheStore(
 
     private fun writeDiskAsset(bytes: ByteArray, etag: String?, spec: AssetSpec) {
         synchronized(lock) {
+            ensureBaselineReconciledLocked()
             memoryCache[spec.cacheRelativePath] = bytes
             val target = diskFile(spec)
             runCatching {
@@ -208,7 +213,7 @@ internal class GestureGuideCacheStore(
         private var sharedInstance: GestureGuideCacheStore? = null
 
         private val defaultHttpClient: OkHttpClient by lazy {
-            OkHttpClient.Builder()
+            com.antigravity.mobile.data.service.SharedOkHttpClient.newBuilder()
                 .connectTimeout(8, TimeUnit.SECONDS)
                 .readTimeout(10, TimeUnit.SECONDS)
                 .callTimeout(12, TimeUnit.SECONDS)
@@ -245,6 +250,20 @@ internal class GestureGuideCacheStore(
             return BASELINE_JSON_REGEX.find(text)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "v1"
         }
 
+        internal fun readBoundedBytes(input: java.io.InputStream, maxBytes: Int = MAX_ASSET_BYTES): ByteArray? {
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val read = input.read(buf)
+                if (read < 0) break
+                total += read
+                if (total > maxBytes) return null
+                out.write(buf, 0, read)
+            }
+            return out.toByteArray()
+        }
+
         private fun fetchWithOkHttp(url: String, ifNoneMatch: String?): GestureGuideFetchResult {
             val reqBuilder = Request.Builder()
                 .url(url)
@@ -260,8 +279,8 @@ internal class GestureGuideCacheStore(
                             val body = resp.body ?: return GestureGuideFetchResult.Failed
                             val contentLen = body.contentLength()
                             if (contentLen > MAX_ASSET_BYTES) return GestureGuideFetchResult.Failed
-                            val bytes = body.bytes()
-                            if (bytes.size > MAX_ASSET_BYTES) return GestureGuideFetchResult.Failed
+                            val bytes = body.byteStream().use { readBoundedBytes(it, MAX_ASSET_BYTES) }
+                                ?: return GestureGuideFetchResult.Failed
                             GestureGuideFetchResult.Ok(
                                 bytes = bytes,
                                 etag = resp.header("ETag")?.trim()

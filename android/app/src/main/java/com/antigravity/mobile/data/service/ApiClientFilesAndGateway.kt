@@ -244,9 +244,12 @@ internal suspend fun ApiClient.downloadFileConditionalImpl(
  * Unpairs this device from the gateway and cleans up server-side state.
  */
 
-internal suspend fun ApiClient.unpairImpl() : Result<Unit> = withContext(Dispatchers.IO) {
-    val baseUrl = currentBaseUrl?.trim()?.trimEnd('/')
-    val token = prefs.deviceToken
+internal suspend fun ApiClient.unpairImpl(
+    baseUrlOverride: String? = null,
+    tokenOverride: String? = null
+) : Result<Unit> = withContext(Dispatchers.IO) {
+    val baseUrl = (baseUrlOverride ?: currentBaseUrl)?.trim()?.trimEnd('/')
+    val token = tokenOverride ?: prefs.deviceToken
     if (baseUrl.isNullOrBlank() || token.isNullOrBlank()) {
         return@withContext Result.success(Unit)
     }
@@ -254,7 +257,11 @@ internal suspend fun ApiClient.unpairImpl() : Result<Unit> = withContext(Dispatc
     try {
         val endpoint = "$baseUrl/api/v1/auth/unpair"
         val body = "{}".toRequestBody(jsonMediaType)
-        val request = buildAuthorizedRequest(endpoint)
+        val reqBuilder = buildAuthorizedRequest(endpoint)
+        if (!tokenOverride.isNullOrBlank()) {
+            reqBuilder.header("Authorization", "Bearer $token")
+        }
+        val request = reqBuilder
             .post(body)
             .build()
 

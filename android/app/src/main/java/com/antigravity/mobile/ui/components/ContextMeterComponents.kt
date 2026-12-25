@@ -70,20 +70,24 @@ fun ContextRingCapsule(
         else -> colors.accentGreen
     }
     val shouldPulse = isRunning && (meter.isOverflow || pct >= 90.0)
-    val pulseTransition = rememberInfiniteTransition(label = "contextPulse")
-    val pulseAlpha by pulseTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = if (shouldPulse) 0.55f else 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 700, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "contextPulseAlpha"
-    )
+    val pulseAlphaState = if (shouldPulse) {
+        val pulseTransition = rememberInfiniteTransition(label = "contextPulse")
+        pulseTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.55f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "contextPulseAlpha"
+        )
+    } else {
+        null
+    }
 
     Row(
         modifier = modifier
-            .graphicsLayer { alpha = pulseAlpha }
+            .graphicsLayer { alpha = pulseAlphaState?.value ?: 1f }
             .clip(CircleShape)
             .background(ringColor.copy(alpha = 0.12f))
             .border(0.6.dp, ringColor.copy(alpha = 0.35f), CircleShape)

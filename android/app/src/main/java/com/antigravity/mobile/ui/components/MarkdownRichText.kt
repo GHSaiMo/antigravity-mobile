@@ -257,8 +257,7 @@ internal fun RichTextRenderer(
 
     val effectiveFontScale = if (isExport) 1.0f else density.fontScale.coerceIn(0.75f, 1.8f)
     val mathFontSizeDp = baseFontSize.value * effectiveFontScale
-    val availableWidthDp = LocalMarkdownAvailableWidthDp.current
-        ?: (LocalConfiguration.current.screenWidthDp - 44).coerceAtLeast(160).toFloat()
+    val availableWidthProvider = LocalMarkdownAvailableWidthDp.current
     val complexFormulas = remember(text) { MathSymbolProcessor.complexInlineFormulas(text) }
     var inlineMathMap by remember(text, mathFontSizeDp, colors.isDark) {
         val initial: Map<String, RenderedMathFormula> = if (complexFormulas.isEmpty()) {
@@ -352,6 +351,14 @@ internal fun RichTextRenderer(
     }
 
     val isStreamingTail = LocalMarkdownStreamingTail.current
+    // Defer reading measured width state unless inline KaTeX math bitmaps are present so standard
+    // text-only bubbles do not double-compose when MarkdownContentView measures its initial width.
+    val availableWidthDp = if (inlineMathMap.isEmpty()) {
+        0f
+    } else {
+        availableWidthProvider()
+            ?: (LocalConfiguration.current.screenWidthDp - 44).coerceAtLeast(160).toFloat()
+    }
     val renderData = remember(text, colors, baseFontSize, baseFontWeight, inlineMathMap, density.fontScale, mathFontSizeDp, availableWidthDp, isStreamingTail) {
         RichTextRenderCache.getOrCompute(
             rawText = text,

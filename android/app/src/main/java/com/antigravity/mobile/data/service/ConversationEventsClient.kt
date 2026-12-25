@@ -236,6 +236,7 @@ class ConversationEventsClient(
     }
 
     /** Drops the current socket (if any) and reconnects immediately. */
+    @Synchronized
     fun reconnect() {
         if (!_snapshot.value.started) return
         stop(forceCancel = true)
@@ -243,6 +244,7 @@ class ConversationEventsClient(
     }
 
     /** Foreground check: reconnect right away when the heartbeat went stale instead of trusting an old green dot. */
+    @Synchronized
     fun reconnectIfStale(maxAgeMs: Long = LinkHealth.ATTENTION_AFTER_MS) {
         val s = _snapshot.value
         if (!s.started) return

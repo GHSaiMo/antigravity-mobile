@@ -545,7 +545,7 @@ internal fun ChatScreenUiHost.ChatScreenTopBar() {
                                     uiState.swarmBrief?.active == true
                                 if (showCompactTopBarBadge) {
                                     val pulseTransition = rememberInfiniteTransition(label = "topBarTaskBadgeDot")
-                                    val dotAlpha by pulseTransition.animateFloat(
+                                    val dotAlphaState = pulseTransition.animateFloat(
                                         initialValue = 0.42f,
                                         targetValue = 1.0f,
                                         animationSpec = infiniteRepeatable(
@@ -574,7 +574,7 @@ internal fun ChatScreenUiHost.ChatScreenTopBar() {
                                             Box(
                                                 modifier = Modifier
                                                     .size(6.5.dp)
-                                                    .alpha(dotAlpha)
+                                                    .graphicsLayer { alpha = dotAlphaState.value }
                                                     .clip(CircleShape)
                                                     .background(colors.accentGreen)
                                             )

@@ -45,6 +45,7 @@ import com.antigravity.mobile.ui.util.ShareImageUtils
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -69,6 +70,7 @@ import com.antigravity.mobile.data.service.ApiClient
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import coil.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.OutputStream
@@ -153,9 +155,8 @@ fun ImageViewerSheet(
         offsetYAnim.snapTo(0f)
     }
 
-    val bgAlpha = remember(dismissOffsetY.value) {
-        val dragDist = kotlin.math.abs(dismissOffsetY.value)
-        (1f - (dragDist / 400f)).coerceIn(0.2f, 1f)
+    val isZoomedOut by remember {
+        derivedStateOf { scaleAnim.value <= 1.01f }
     }
 
     val springSpec = remember {
@@ -201,7 +202,11 @@ fun ImageViewerSheet(
                         viewerPositionKey = key
                     }
                 }
-                .background(Color.Black.copy(alpha = bgAlpha))
+                .drawBehind {
+                    val dragDist = kotlin.math.abs(dismissOffsetY.value)
+                    val bgAlpha = (1f - (dragDist / 400f)).coerceIn(0.2f, 1f)
+                    drawRect(Color.Black.copy(alpha = bgAlpha))
+                }
                 .draggable(
                     state = rememberDraggableState { delta ->
                         coroutineScope.launch {
@@ -209,7 +214,7 @@ fun ImageViewerSheet(
                         }
                     },
                     orientation = Orientation.Vertical,
-                    enabled = (scaleAnim.value <= 1.01f && editingTarget == null),
+                    enabled = (isZoomedOut && editingTarget == null),
                     onDragStopped = { velocity ->
                         if (kotlin.math.abs(dismissOffsetY.value) > 180f || kotlin.math.abs(velocity) > 800f) {
                             onDismiss()
@@ -222,12 +227,16 @@ fun ImageViewerSheet(
                 )
         ) {
             // Dismiss drag and bounce-back watcher
-            LaunchedEffect(scaleAnim.value) {
-                if (scaleAnim.value < 1.0f && !scaleAnim.isRunning) {
-                    scaleAnim.animateTo(1.0f, springSpec)
-                    offsetXAnim.animateTo(0f, springSpec)
-                    offsetYAnim.animateTo(0f, springSpec)
-                }
+            LaunchedEffect(scaleAnim) {
+                snapshotFlow { scaleAnim.value < 1.0f && !scaleAnim.isRunning }
+                    .distinctUntilChanged()
+                    .collect { needsBounceBack ->
+                        if (needsBounceBack) {
+                            scaleAnim.animateTo(1.0f, springSpec)
+                            offsetXAnim.animateTo(0f, springSpec)
+                            offsetYAnim.animateTo(0f, springSpec)
+                        }
+                    }
             }
 
             // Paged image display container
@@ -236,7 +245,7 @@ fun ImageViewerSheet(
                 modifier = Modifier
                     .fillMaxSize()
                     .offset { IntOffset(0, dismissOffsetY.value.toInt()) },
-                userScrollEnabled = (scaleAnim.value <= 1.01f)
+                userScrollEnabled = isZoomedOut
             ) { page ->
                 val item = effectiveItems.getOrNull(page)
                 val isCurrent = (page == pagerState.currentPage)
@@ -328,14 +337,21 @@ fun ImageViewerSheet(
                         val bubbleKey = remember(imgUrl) {
                             ApiClient.mediaCacheKey(ApiClient.withImagePreview(imgUrl, ApiClient.IMAGE_PREVIEW_THUMB))
                         }
-                        val fallbackThumb = remember(item.bytes) {
-                            com.antigravity.mobile.ui.util.ImageDecodeSafety.safeDecodeBitmapBytes(
-                                bytes = item.bytes,
-                                maxDimension = com.antigravity.mobile.ui.util.ImageDecodeSafety.FALLBACK_THUMB_MAX_DIM
-                            )
+                        var needFallbackThumb by remember(item.bytes, fullKey) { mutableStateOf(false) }
+                        val fallbackThumb by produceState<Bitmap?>(initialValue = null, item.bytes, needFallbackThumb) {
+                            value = if (needFallbackThumb && item.bytes != null) {
+                                withContext(Dispatchers.Default) {
+                                    com.antigravity.mobile.ui.util.ImageDecodeSafety.safeDecodeBitmapBytes(
+                                        bytes = item.bytes,
+                                        maxDimension = com.antigravity.mobile.ui.util.ImageDecodeSafety.FALLBACK_THUMB_MAX_DIM
+                                    )
+                                }
+                            } else {
+                                null
+                            }
                         }
-                        SubcomposeAsyncImage(
-                            model = ImageRequest.Builder(context)
+                        val fullRequest = remember(context, fullUrl, fullKey, bubbleKey) {
+                            ImageRequest.Builder(context)
                                 .data(fullUrl)
                                 .size(
                                     com.antigravity.mobile.ui.util.ImageDecodeSafety.DEFAULT_PREVIEW_MAX_DIM,
@@ -346,7 +362,10 @@ fun ImageViewerSheet(
                                 .memoryCacheKey(fullKey)
                                 .placeholderMemoryCacheKey(bubbleKey)
                                 .crossfade(false)
-                                .build(),
+                                .build()
+                        }
+                        SubcomposeAsyncImage(
+                            model = fullRequest,
                             contentDescription = "Full image preview",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize()
@@ -355,19 +374,27 @@ fun ImageViewerSheet(
                             if (state is AsyncImagePainter.State.Loading) {
                                 if (state.painter != null) {
                                     SubcomposeAsyncImageContent()
-                                } else if (com.antigravity.mobile.ui.util.ImageDecodeSafety.isBitmapSafeToDraw(fallbackThumb)) {
-                                    Image(
-                                        bitmap = fallbackThumb!!.asImageBitmap(),
-                                        contentDescription = "Full image preview",
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
                                 } else {
-                                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp)
+                                    if (item.bytes != null && !needFallbackThumb) {
+                                        SideEffect { needFallbackThumb = true }
+                                    }
+                                    if (com.antigravity.mobile.ui.util.ImageDecodeSafety.isBitmapSafeToDraw(fallbackThumb)) {
+                                        Image(
+                                            bitmap = fallbackThumb!!.asImageBitmap(),
+                                            contentDescription = "Full image preview",
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp)
+                                        }
                                     }
                                 }
                             } else if (state is AsyncImagePainter.State.Error) {
+                                if (item.bytes != null && !needFallbackThumb) {
+                                    SideEffect { needFallbackThumb = true }
+                                }
                                 LaunchedEffect(state) {
                                     com.antigravity.mobile.data.service.DiagnosticLogStore.recordError(
                                         "ImageViewer",

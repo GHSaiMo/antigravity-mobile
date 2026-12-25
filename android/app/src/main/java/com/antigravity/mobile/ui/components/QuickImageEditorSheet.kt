@@ -1191,10 +1191,12 @@ internal fun QuickImageEditorContent(
         cropRect.toPixelRect(baseBitmap.width, baseBitmap.height)
     }
 
-    // Keep Markup preview bitmap aligned whenever undo/redo/reset changes cropRect while in Markup mode
+    // Keep Markup preview bitmap aligned off-main whenever mode or cropRect changes (including undo/redo/reset)
     LaunchedEffect(baseBitmap, mode, cropRect) {
         if (mode == QuickEditorMode.MARKUP) {
-            croppedDisplayBitmap = QuickImageEditorRenderer.renderCroppedPreview(baseBitmap, cropRect)
+            croppedDisplayBitmap = withContext(Dispatchers.Default) {
+                QuickImageEditorRenderer.renderCroppedPreview(baseBitmap, cropRect)
+            }
         }
     }
 
@@ -1205,9 +1207,6 @@ internal fun QuickImageEditorContent(
     fun switchMode(target: QuickEditorMode) {
         if (mode == target || isDraggingCrop || isExporting) return
         haptic.light()
-        if (target == QuickEditorMode.MARKUP) {
-            croppedDisplayBitmap = QuickImageEditorRenderer.renderCroppedPreview(baseBitmap, cropRect)
-        }
         mode = target
     }
 
@@ -1216,9 +1215,6 @@ internal fun QuickImageEditorContent(
         haptic.light()
         val restored = editorHistory.undo() ?: return
         cropRect = restored.cropRect
-        if (mode == QuickEditorMode.MARKUP) {
-            croppedDisplayBitmap = QuickImageEditorRenderer.renderCroppedPreview(baseBitmap, restored.cropRect)
-        }
         historyVersion += 1
     }
 
@@ -1227,9 +1223,6 @@ internal fun QuickImageEditorContent(
         haptic.light()
         val restored = editorHistory.redo() ?: return
         cropRect = restored.cropRect
-        if (mode == QuickEditorMode.MARKUP) {
-            croppedDisplayBitmap = QuickImageEditorRenderer.renderCroppedPreview(baseBitmap, restored.cropRect)
-        }
         historyVersion += 1
     }
 

@@ -73,10 +73,12 @@ import androidx.compose.ui.layout.positionInWindow
 import android.content.Context
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -114,7 +116,7 @@ fun StepPlanDotSpinner(
     modifier: Modifier = Modifier
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "stepPlanDots")
-    val phase by infiniteTransition.animateFloat(
+    val phaseState = infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
@@ -123,47 +125,25 @@ fun StepPlanDotSpinner(
         ),
         label = "stepPlanDotPhase"
     )
-    val dotSize = 3.5.dp
-    val gap = 2.dp
     val offsets = remember { floatArrayOf(0f, 0.2f / 1.4f, 0.4f / 1.4f, 0.6f / 1.4f) }
 
-    fun dotAlpha(idx: Int): Float {
-        val shifted = ((phase - offsets[idx]) % 1f + 1f) % 1f
-        val wave = (0.5 - 0.5 * cos(shifted * 2.0 * PI)).toFloat()
-        return 0.26f + 0.62f * wave
-    }
+    Canvas(modifier = modifier.size(size)) {
+        val phase = phaseState.value
+        val dotRadius = 1.75.dp.toPx()
+        val halfStep = (3.5.dp.toPx() + 2.dp.toPx()) / 2f
+        val cx = this.size.width / 2f
+        val cy = this.size.height / 2f
 
-    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
-        Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                Box(
-                    modifier = Modifier
-                        .size(dotSize)
-                        .clip(CircleShape)
-                        .background(color.copy(alpha = dotAlpha(0)))
-                )
-                Box(
-                    modifier = Modifier
-                        .size(dotSize)
-                        .clip(CircleShape)
-                        .background(color.copy(alpha = dotAlpha(1)))
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                Box(
-                    modifier = Modifier
-                        .size(dotSize)
-                        .clip(CircleShape)
-                        .background(color.copy(alpha = dotAlpha(2)))
-                )
-                Box(
-                    modifier = Modifier
-                        .size(dotSize)
-                        .clip(CircleShape)
-                        .background(color.copy(alpha = dotAlpha(3)))
-                )
-            }
+        fun dotAlpha(idx: Int): Float {
+            val shifted = ((phase - offsets[idx]) % 1f + 1f) % 1f
+            val wave = (0.5 - 0.5 * cos(shifted * 2.0 * PI)).toFloat()
+            return 0.26f + 0.62f * wave
         }
+
+        drawCircle(color.copy(alpha = dotAlpha(0)), dotRadius, Offset(cx - halfStep, cy - halfStep))
+        drawCircle(color.copy(alpha = dotAlpha(1)), dotRadius, Offset(cx + halfStep, cy - halfStep))
+        drawCircle(color.copy(alpha = dotAlpha(2)), dotRadius, Offset(cx - halfStep, cy + halfStep))
+        drawCircle(color.copy(alpha = dotAlpha(3)), dotRadius, Offset(cx + halfStep, cy + halfStep))
     }
 }
 
@@ -933,7 +913,7 @@ fun ActiveFocusToolRow(
     }
 
     val infiniteTransition = rememberInfiniteTransition(label = "focusBreath")
-    val textAlpha by infiniteTransition.animateFloat(
+    val textAlphaState = infiniteTransition.animateFloat(
         initialValue = 0.62f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
@@ -976,11 +956,13 @@ fun ActiveFocusToolRow(
         ) {
             Text(
                 text = resolvedFocusText,
-                color = colors.textSecondary.copy(alpha = textAlpha),
+                color = colors.textSecondary,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .graphicsLayer { alpha = textAlphaState.value }
             )
             if (startMs != null) {
                 Text(

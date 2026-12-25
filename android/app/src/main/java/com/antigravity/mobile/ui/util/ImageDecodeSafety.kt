@@ -63,7 +63,11 @@ object ImageDecodeSafety {
             }
 
             if (decoded == null) return null
-            ensureWithinDisplayLimits(decoded, targetMax)
+            val safe = ensureWithinDisplayLimits(decoded, targetMax)
+            if (safe !== decoded && !decoded.isRecycled) {
+                runCatching { decoded.recycle() }
+            }
+            safe
         } catch (t: Throwable) {
             DiagnosticLogStore.recordError("ImageDecode", "safeDecodeBitmapBytes failed (len=${bytes.size})", t)
             null
@@ -92,10 +96,20 @@ object ImageDecodeSafety {
             return bitmap
         }
         return try {
-            val ratio = targetMax.toFloat() / maxSide.toFloat()
+            val dimRatio = targetMax.toFloat() / maxSide.toFloat()
+            val byteRatio = if (byteCount > MAX_SAFE_BYTE_COUNT) {
+                kotlin.math.sqrt(MAX_SAFE_BYTE_COUNT.toDouble() / byteCount.toDouble()).toFloat()
+            } else {
+                1f
+            }
+            val ratio = minOf(dimRatio, byteRatio).coerceAtMost(1f)
             val targetW = (bitmap.width * ratio).toInt().coerceAtLeast(1)
             val targetH = (bitmap.height * ratio).toInt().coerceAtLeast(1)
-            Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+            if (targetW == bitmap.width && targetH == bitmap.height) {
+                if (isBitmapSafeToDraw(bitmap)) bitmap else null
+            } else {
+                Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+            }
         } catch (t: Throwable) {
             DiagnosticLogStore.recordError(
                 "ImageDecode",

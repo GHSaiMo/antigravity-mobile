@@ -485,6 +485,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                             val submitRes = if (targetCtx != null) {
                                 apiClient.submitInteraction(
                                     cascadeId = cascadeId,
+                                    sourceCascadeId = interaction.sourceCascadeId,
                                     trajectoryId = interaction.trajectoryId,
                                     stepIndex = interaction.stepIndex,
                                     type = interaction.type,
@@ -502,6 +503,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                             } else {
                                 apiClient.submitInteraction(
                                     cascadeId = cascadeId,
+                                    sourceCascadeId = interaction.sourceCascadeId,
                                     trajectoryId = interaction.trajectoryId,
                                     stepIndex = interaction.stepIndex,
                                     type = interaction.type,

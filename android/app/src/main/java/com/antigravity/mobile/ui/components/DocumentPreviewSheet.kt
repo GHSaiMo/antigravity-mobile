@@ -1300,13 +1300,114 @@ private fun HtmlDocumentViewer(file: File, colors: AppColors = AntigravityTheme.
 
 private data class PptxSlide(
     val slideNumber: Int,
-    val bitmap: Bitmap? = null,
+    val imageEntryName: String? = null,
     val categoryBadge: String? = null,
     val title: String? = null,
     val subtitle: String? = null,
     val items: List<String> = emptyList(),
     val isDarkTheme: Boolean = true
 )
+
+/**
+ * Lazy, byte-budgeted PPTX slide image decoder preventing OOM when opening image-heavy
+ * presentations (up to 100 slides) by decoding only visible slides into a 48 MiB LRU cache.
+ */
+private class LazyPptxImageHolder(file: File) {
+    private val zipFile = ZipFile(file)
+    private val mutex = Mutex()
+    @Volatile
+    private var isClosed = false
+    private var resourcesClosed = false
+    private val imageCache = object : android.util.LruCache<String, Bitmap>(48 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int {
+            return ((value.allocationByteCount + 1023) / 1024).coerceIn(1, 48 * 1024)
+        }
+    }
+
+    private fun closeResourcesLocked() {
+        if (resourcesClosed) return
+        resourcesClosed = true
+        runCatching { zipFile.close() }
+    }
+
+    suspend fun getOrDecodeSlide(entryName: String): Bitmap? = withContext(Dispatchers.IO) {
+        if (isClosed) return@withContext null
+        imageCache.get(entryName)?.let { if (!it.isRecycled) return@withContext it }
+        mutex.withLock {
+            if (isClosed) {
+                closeResourcesLocked()
+                return@withLock null
+            }
+            imageCache.get(entryName)?.let { if (!it.isRecycled) return@withLock it }
+            try {
+                val entry = runCatching { zipFile.getEntry(entryName) }.getOrNull() ?: return@withLock null
+                if (entry.size > MAX_PPTX_IMAGE_ENTRY_BYTES) return@withLock null
+                val bytes = runCatching {
+                    zipFile.getInputStream(entry).use { input ->
+                        readBoundedZipStream(input, MAX_PPTX_IMAGE_ENTRY_BYTES, MAX_PPTX_IMAGE_ENTRY_BYTES)
+                    }
+                }.getOrNull() ?: return@withLock null
+
+                val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOptions)
+
+                var sampleSize = 1
+                val targetWidth = 1440
+                val targetHeight = 2560
+                if (boundsOptions.outWidth > 0 && boundsOptions.outHeight > 0) {
+                    while (boundsOptions.outWidth / (sampleSize * 2) >= targetWidth ||
+                        boundsOptions.outHeight / (sampleSize * 2) >= targetHeight
+                    ) {
+                        sampleSize *= 2
+                    }
+                }
+                val decodeOptions = BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                val bmp = try {
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions)
+                } catch (_: OutOfMemoryError) {
+                    imageCache.evictAll()
+                    val retryOpts = BitmapFactory.Options().apply {
+                        inSampleSize = sampleSize * 2
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    }
+                    runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, retryOpts) }.getOrNull()
+                }
+                if (bmp != null) {
+                    if (isClosed) {
+                        runCatching { bmp.recycle() }
+                        return@withLock null
+                    }
+                    imageCache.put(entryName, bmp)
+                }
+                bmp
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                DiagnosticLogStore.recordError("DocumentPreviewSheet", "PPTX slide image decode failed ($entryName)", t)
+                null
+            } finally {
+                if (isClosed) {
+                    closeResourcesLocked()
+                }
+            }
+        }
+    }
+
+    fun close() {
+        isClosed = true
+        if (mutex.tryLock()) {
+            try {
+                closeResourcesLocked()
+            } finally {
+                mutex.unlock()
+            }
+        }
+        imageCache.evictAll()
+    }
+}
 
 /**
  * PPTX Document Viewer.
@@ -1360,6 +1461,7 @@ private fun PptxDocumentViewer(file: File, colors: AppColors) {
     val context = LocalContext.current
     val haptic = rememberHaptic()
     var slides by remember { mutableStateOf<List<PptxSlide>>(emptyList()) }
+    var imageHolder by remember { mutableStateOf<LazyPptxImageHolder?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -1369,12 +1471,15 @@ private fun PptxDocumentViewer(file: File, colors: AppColors) {
             // avoiding RenderThread/HWUI "Canvas: trying to use a recycled bitmap" crashes during
             // dismiss animations; on API 26+ NativeAllocationRegistry reclaims pixels automatically.
             slides = emptyList()
+            imageHolder?.close()
+            imageHolder = null
         }
     }
 
     LaunchedEffect(file) {
         withContext(Dispatchers.IO) {
             val parsedSlides = mutableListOf<PptxSlide>()
+            var openedImageHolder: LazyPptxImageHolder? = null
             try {
                 var remainingBudget = MAX_PPTX_TOTAL_DECOMPRESSED_BYTES
                 fun readEntryBytes(zip: ZipFile, entry: java.util.zip.ZipEntry, maxEntryBytes: Long): ByteArray {
@@ -1438,36 +1543,16 @@ private fun PptxDocumentViewer(file: File, colors: AppColors) {
                 }
 
                 if (slideImageEntries.isNotEmpty()) {
-                    // Render pure image slides if present with memory-safe downsampling and slide count cap
+                    // Record slide image entry names for lazy on-demand decoding in LazyColumn.
                     val sortedKeys = slideImageEntries.keys.sorted().take(MAX_PPTX_SLIDES)
                     for (num in sortedKeys) {
                         val entry = slideImageEntries[num]!!
-                        val bytes = readEntryBytes(zip, entry, MAX_PPTX_IMAGE_ENTRY_BYTES)
-                        
-                        val boundsOptions = BitmapFactory.Options().apply {
-                            inJustDecodeBounds = true
+                        if (entry.size <= MAX_PPTX_IMAGE_ENTRY_BYTES) {
+                            parsedSlides.add(PptxSlide(slideNumber = num, imageEntryName = entry.name))
                         }
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOptions)
-
-                        var sampleSize = 1
-                        val targetWidth = 1440
-                        val targetHeight = 2560
-                        if (boundsOptions.outWidth > 0 && boundsOptions.outHeight > 0) {
-                            while (boundsOptions.outWidth / (sampleSize * 2) >= targetWidth ||
-                                boundsOptions.outHeight / (sampleSize * 2) >= targetHeight
-                            ) {
-                                sampleSize *= 2
-                            }
-                        }
-
-                        val decodeOptions = BitmapFactory.Options().apply {
-                            inSampleSize = sampleSize
-                            inPreferredConfig = Bitmap.Config.RGB_565
-                        }
-                        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions)
-                        if (bmp != null) {
-                            parsedSlides.add(PptxSlide(slideNumber = num, bitmap = bmp))
-                        }
+                    }
+                    if (parsedSlides.isNotEmpty()) {
+                        openedImageHolder = LazyPptxImageHolder(file)
                     }
                 } else {
                     // Parse structured XML slides from ppt/slides/slide{N}.xml (numerical order)
@@ -1543,14 +1628,16 @@ private fun PptxDocumentViewer(file: File, colors: AppColors) {
                 }
 
                 withContext(Dispatchers.Main) {
+                    imageHolder?.close()
+                    imageHolder = openedImageHolder
                     slides = parsedSlides
                     isLoading = false
                 }
             } catch (ce: CancellationException) {
-                parsedSlides.forEach { it.bitmap?.let { bmp -> if (!bmp.isRecycled) runCatching { bmp.recycle() } } }
+                openedImageHolder?.close()
                 throw ce
             } catch (t: Throwable) {
-                parsedSlides.forEach { it.bitmap?.let { bmp -> if (!bmp.isRecycled) runCatching { bmp.recycle() } } }
+                openedImageHolder?.close()
                 DiagnosticLogStore.recordError("DocumentPreviewSheet", "Failed to parse PPTX preview", t)
                 withContext(Dispatchers.Main) {
                     errorMessage = t.localizedMessage ?: "无法解析幻灯片".loc
@@ -1578,24 +1665,43 @@ private fun PptxDocumentViewer(file: File, colors: AppColors) {
             itemsIndexed(
                 slides,
                 key = { idx, slide -> "slide_${slide.slideNumber}_$idx" },
-                contentType = { _, slide -> if (slide.bitmap != null) "pptx_img" else "pptx_card" }
+                contentType = { _, slide -> if (slide.imageEntryName != null) "pptx_img" else "pptx_card" }
             ) { _, slide ->
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    val bmp = slide.bitmap
-                    if (bmp != null && !bmp.isRecycled) {
-                        val imgBitmap = remember(bmp) { bmp.asImageBitmap() }
-                        Image(
-                            bitmap = imgBitmap,
-                            contentDescription = "幻灯片 %d".loc(slide.slideNumber),
-                            contentScale = ContentScale.FillWidth,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-                        )
+                    val entryName = slide.imageEntryName
+                    val holder = imageHolder
+                    if (entryName != null && holder != null) {
+                        val bmp by produceState<Bitmap?>(initialValue = null, entryName, holder) {
+                            value = holder.getOrDecodeSlide(entryName)
+                        }
+                        val currentBmp = bmp
+                        if (currentBmp != null && !currentBmp.isRecycled) {
+                            val imgBitmap = remember(currentBmp) { currentBmp.asImageBitmap() }
+                            Image(
+                                bitmap = imgBitmap,
+                                contentDescription = "幻灯片 %d".loc(slide.slideNumber),
+                                contentScale = ContentScale.FillWidth,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(200.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(colors.surfaceVariant.copy(alpha = 0.35f))
+                                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(color = colors.accentIndigo, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                            }
+                        }
                     } else {
                         // Presentation Slide Widescreen Card
                         val cardBg = if (slide.isDarkTheme) Color(0xFF0F172A) else colors.surfaceVariant.copy(alpha = 0.5f)
@@ -1805,7 +1911,13 @@ private class LazyPdfHolder(
     @Volatile
     private var isClosed = false
     private var resourcesClosed = false
-    private val pageCache = object : android.util.LruCache<Int, Bitmap>(12) {}
+    // Byte-budgeted LRU (48 MiB measured in KiB) so high-res ARGB_8888 pages (~19 MB each)
+    // never accumulate ~230 MB in native bitmap memory.
+    private val pageCache = object : android.util.LruCache<Int, Bitmap>(48 * 1024) {
+        override fun sizeOf(key: Int, value: Bitmap): Int {
+            return ((value.allocationByteCount + 1023) / 1024).coerceIn(1, 48 * 1024)
+        }
+    }
 
     private fun closeResourcesLocked() {
         if (resourcesClosed) return
@@ -2772,31 +2884,35 @@ private fun OfficeDocumentFallback(
 }
 
 private fun openInExternalApp(context: Context, file: File, displayTitle: String = file.name) {
-    try {
-        val safeName = resolveExportFileName(displayTitle, file)
+    val safeName = resolveExportFileName(displayTitle, file)
+    com.antigravity.mobile.MultigravityApplication.appScope.launch(Dispatchers.IO) {
         val openFile = stageCleanShareFile(context, file, safeName)
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            openFile
-        )
-        val mimeType = com.antigravity.mobile.data.service.FlavorFileOpenPolicy.externalOpenMimeType(
-            openFile.extension,
-            getMimeType(openFile)
-        )
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, mimeType)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        val chooser = Intent.createChooser(intent, "打开文件".loc).apply {
-            if (context !is android.app.Activity) {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        withContext(Dispatchers.Main) {
+            try {
+                val uri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    openFile
+                )
+                val mimeType = com.antigravity.mobile.data.service.FlavorFileOpenPolicy.externalOpenMimeType(
+                    openFile.extension,
+                    getMimeType(openFile)
+                )
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, mimeType)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                val chooser = Intent.createChooser(intent, "打开文件".loc).apply {
+                    if (context !is android.app.Activity) {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                }
+                context.startActivity(chooser)
+            } catch (e: Exception) {
+                Toast.makeText(context, "未找到可打开此文件的应用: %s".loc(e.message.orEmpty()), Toast.LENGTH_SHORT).show()
             }
         }
-        context.startActivity(chooser)
-    } catch (e: Exception) {
-        Toast.makeText(context, "未找到可打开此文件的应用: %s".loc(e.message.orEmpty()), Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -2831,26 +2947,30 @@ private fun stageCleanShareFile(context: Context, source: File, cleanName: Strin
 }
 
 internal fun shareDocument(context: Context, file: File, title: String) {
-    try {
-        val safeName = resolveExportFileName(title, file)
+    val safeName = resolveExportFileName(title, file)
+    com.antigravity.mobile.MultigravityApplication.appScope.launch(Dispatchers.IO) {
         val shareFile = stageCleanShareFile(context, file, safeName)
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            shareFile
-        )
-        val rawMime = getMimeType(shareFile)
-        val mimeType = if (rawMime == "*/*") "application/octet-stream" else rawMime
-        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = mimeType
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, safeName)
-            clipData = android.content.ClipData.newRawUri(safeName, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        withContext(Dispatchers.Main) {
+            try {
+                val uri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    shareFile
+                )
+                val rawMime = getMimeType(shareFile)
+                val mimeType = if (rawMime == "*/*") "application/octet-stream" else rawMime
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = mimeType
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, safeName)
+                    clipData = android.content.ClipData.newRawUri(safeName, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                com.antigravity.mobile.ui.util.ShareImageUtils.startShare(context, shareIntent, "分享文件".loc)
+            } catch (e: Exception) {
+                Toast.makeText(context, "分享失败: %s".loc(e.message.orEmpty()), Toast.LENGTH_SHORT).show()
+            }
         }
-        com.antigravity.mobile.ui.util.ShareImageUtils.startShare(context, shareIntent, "分享文件".loc)
-    } catch (e: Exception) {
-        Toast.makeText(context, "分享失败: %s".loc(e.message.orEmpty()), Toast.LENGTH_SHORT).show()
     }
 }
 

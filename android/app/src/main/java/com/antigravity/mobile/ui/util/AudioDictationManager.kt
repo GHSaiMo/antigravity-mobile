@@ -345,6 +345,10 @@ class AudioDictationManager(
                 } catch (_: Exception) {}
             }
 
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                runCatching { webSocket.close(1000, null) }
+            }
+
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 if (gen != sessionGeneration) return
                 synchronized(stateLock) {
@@ -373,12 +377,17 @@ class AudioDictationManager(
                 }
             }
         })
-        synchronized(stateLock) {
-            if (gen == sessionGeneration) {
+        val stillActiveForCapture = synchronized(stateLock) {
+            if (gen == sessionGeneration && !isDisposed && !releasedFlag.get() && audioRecord === record) {
                 webSocket = openedWs
+                true
             } else {
                 runCatching { openedWs.close(1000, "stale") }
+                false
             }
+        }
+        if (!stillActiveForCapture) {
+            return
         }
 
         try {
@@ -599,9 +608,12 @@ class AudioDictationManager(
                 finalizationDeferred = CompletableDeferred()
             }
         }
-        try {
+        val sentEnd = try {
             ws.send("""{"type":"end"}""")
         } catch (_: Exception) {
+            false
+        }
+        if (!sentEnd) {
             synchronized(stateLock) {
                 if (gen == sessionGeneration) {
                     hadTransportDisconnectInSession = true
@@ -953,7 +965,7 @@ class NarrationAudioPlayer(private val context: Context, private val apiClient: 
         }
     }
 
-    fun stop() {
+    fun stop(notifyFinished: Boolean = true) {
         playGeneration += 1L
         playJob?.cancel()
         playJob = null
@@ -968,7 +980,9 @@ class NarrationAudioPlayer(private val context: Context, private val apiClient: 
         _statusLabel.value = ""
         val cb = activeOnFinished
         activeOnFinished = null
-        cb?.invoke()
+        if (notifyFinished) {
+            cb?.invoke()
+        }
     }
 
     fun dispose() {

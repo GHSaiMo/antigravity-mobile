@@ -742,10 +742,18 @@ private fun MessageShareCard(
                 Spacer(Modifier.width(8.dp))
                 Text("Multigravity", color = colors.textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
-                val qr = remember { buildQrBitmap(LANDING_URL) }
+                val qr by produceState(initialValue = cachedLandingQrBitmap) {
+                    if (value == null) {
+                        val generated = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                            getOrBuildLandingQrBitmap()
+                        }
+                        value = generated
+                    }
+                }
                 if (qr != null) {
+                    val qrImage = remember(qr) { qr!!.asImageBitmap() }
                     Image(
-                        bitmap = qr.asImageBitmap(),
+                        bitmap = qrImage,
                         contentDescription = LANDING_URL,
                         filterQuality = androidx.compose.ui.graphics.FilterQuality.None,
                         modifier = Modifier
@@ -761,6 +769,16 @@ private fun MessageShareCard(
 }
 
 private const val LANDING_URL = "https://multigravity.app"
+
+@Volatile
+private var cachedLandingQrBitmap: Bitmap? = null
+
+private fun getOrBuildLandingQrBitmap(): Bitmap? {
+    cachedLandingQrBitmap?.takeIf { !it.isRecycled }?.let { return it }
+    val created = buildQrBitmap(LANDING_URL) ?: return null
+    cachedLandingQrBitmap = created
+    return created
+}
 
 /** 用 zxing 本地生成落地页二维码（黑白位图）。 */
 private fun buildQrBitmap(text: String, size: Int = 320): Bitmap? = try {
@@ -784,7 +802,8 @@ private fun buildQrBitmap(text: String, size: Int = 320): Bitmap? = try {
 
 private fun com.antigravity.mobile.data.model.GatewayMessageItem.hasQuestionContent(): Boolean {
     val (body, files) = com.antigravity.mobile.data.service.AttachmentRules.parseBlock(effectiveText)
-    val hasImages = !imageUrls?.filter { com.antigravity.mobile.data.service.FileIconResolver.isImage(it) }.isNullOrEmpty() || effectiveImageDataList.isNotEmpty()
+    val hasImages = !imageUrls?.filter { com.antigravity.mobile.data.service.FileIconResolver.isImage(it) }.isNullOrEmpty() ||
+        imageDataList.isNotEmpty() || !media.isNullOrEmpty()
     return body.isNotBlank() || files.isNotEmpty() || hasImages
 }
 

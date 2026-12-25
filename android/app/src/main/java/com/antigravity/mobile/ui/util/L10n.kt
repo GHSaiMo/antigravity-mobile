@@ -75,6 +75,21 @@ object L10n {
     private val TRADITIONAL_ZH_COUNTRIES = setOf("TW", "HK", "MO")
     private const val PATTERN_MISS_CACHE_MAX_ENTRIES = 512
 
+    private fun prewarmLangAndFallbackLocked(lang: AppLang) {
+        val targets = if (lang != AppLang.ZH && lang != AppLang.EN) {
+            listOf(lang, AppLang.EN)
+        } else {
+            listOf(lang)
+        }
+        for (target in targets) {
+            val code = assetCodeFor(target) ?: continue
+            val hasOverride = code in overrideCodes
+            if (hasOverride || !loadedDicts.containsKey(target)) {
+                loadDictFor(target, forceReload = hasOverride)
+            }
+        }
+    }
+
     /**
      * 绑定 ApplicationContext，供运行时按需从 `assets/i18n/<lang>.json`（或 `filesDir/i18n/<lang>.json` 覆盖层）
      * 读取语言包。本方法仅保存引用并在后台 IO 线程预热当前语种，不在主线程做同步磁盘 IO。
@@ -85,14 +100,7 @@ object L10n {
         if (!prewarmStarted.compareAndSet(false, true)) return
         prewarmScope.launch {
             scanOverrideDir(ctx)
-            val lang = currentLang
-            val code = assetCodeFor(lang)
-            if (code != null) {
-                val hasOverride = code in overrideCodes
-                if (hasOverride || !loadedDicts.containsKey(lang)) {
-                    loadDictFor(lang, forceReload = hasOverride)
-                }
-            }
+            prewarmLangAndFallbackLocked(currentLang)
         }
     }
 
@@ -104,12 +112,7 @@ object L10n {
             if (!overrideDirScanned) {
                 scanOverrideDir(ctx)
             }
-            val lang = currentLang
-            val code = assetCodeFor(lang) ?: return@launch
-            val hasOverride = code in overrideCodes
-            if (hasOverride || !loadedDicts.containsKey(lang)) {
-                loadDictFor(lang, forceReload = hasOverride)
-            }
+            prewarmLangAndFallbackLocked(currentLang)
         }
     }
 
@@ -212,13 +215,17 @@ object L10n {
     }
 
     private fun parseLocaleJson(raw: String): Map<String, String> {
-        val root = Json.parseToJsonElement(raw) as? JsonObject ?: return emptyMap()
-        val map = HashMap<String, String>(root.size + 16)
-        for ((k, v) in root) {
-            val str = runCatching { v.jsonPrimitive.contentOrNull }.getOrNull() ?: continue
-            map[k] = str
+        return try {
+            Json.decodeFromString<Map<String, String>>(raw)
+        } catch (_: Exception) {
+            val root = Json.parseToJsonElement(raw) as? JsonObject ?: return emptyMap()
+            val map = HashMap<String, String>(root.size + 16)
+            for ((k, v) in root) {
+                val str = runCatching { v.jsonPrimitive.contentOrNull }.getOrNull() ?: continue
+                map[k] = str
+            }
+            map
         }
-        return map
     }
 
     private fun loadDictFor(lang: AppLang, forceReload: Boolean = false): Map<String, String> {
@@ -280,6 +287,7 @@ object L10n {
         languagePref = normalized
         resolvedLangCache = null
         _currentLangFlow.value = normalized
+        prewarmCurrentLangAsync()
     }
 
     fun getLanguagePreference(): String = languagePref

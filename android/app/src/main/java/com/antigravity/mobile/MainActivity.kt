@@ -1727,6 +1727,9 @@ class MainActivity : ComponentActivity() {
             com.antigravity.mobile.ui.components.RichTextRenderCache.trimMemory()
             com.antigravity.mobile.ui.components.AgentEmbedCache.clear()
             com.antigravity.mobile.ui.components.GitHubPRStatusCache.clear()
+            com.antigravity.mobile.ui.components.VideoThumbnailCache.trimMemory()
+            com.antigravity.mobile.ui.components.AndroidVideoThumbCache.trimMemory()
+            com.antigravity.mobile.ui.viewmodel.PendingOptimisticSendStore.trimExpired()
         }
     }
 

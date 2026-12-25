@@ -1263,7 +1263,10 @@ class ApiClient(
     // region Delegates -> ApiClientFilesAndGateway.kt
     suspend fun downloadFile(uri: String, targetFile: java.io.File, cascadeId: String? = null, onProgress: ((progress: Float, written: Long, total: Long) -> Unit)? = null) : Result<java.io.File> = downloadFileImpl(uri, targetFile, cascadeId, onProgress)
     suspend fun downloadFileConditional(uri: String, targetFile: java.io.File, cascadeId: String? = null, ifNoneMatch: String? = null, onProgress: ((progress: Float, written: Long, total: Long) -> Unit)? = null) : Result<DownloadedFileResult> = downloadFileConditionalImpl(uri, targetFile, cascadeId, ifNoneMatch, onProgress)
-    suspend fun unpair() : Result<Unit> = unpairImpl()
+    suspend fun unpair(
+        baseUrlOverride: String? = null,
+        tokenOverride: String? = null
+    ) : Result<Unit> = unpairImpl(baseUrlOverride, tokenOverride)
     suspend fun getRevertPreview(cascadeId: String, stepIndex: Int) : Result<RevertPreviewResponse> = getRevertPreviewImpl(cascadeId, stepIndex)
     suspend fun executeRevert(cascadeId: String, stepIndex: Int, conversationOnly: Boolean = false) : Result<Unit> = executeRevertImpl(cascadeId, stepIndex, conversationOnly)
     fun resetCompatRefreshThrottle() = resetCompatRefreshThrottleImpl()

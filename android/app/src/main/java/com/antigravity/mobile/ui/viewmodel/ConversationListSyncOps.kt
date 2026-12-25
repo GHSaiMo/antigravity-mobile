@@ -254,6 +254,16 @@ internal fun ConversationListViewModel.onDemoModeEnteredImpl() {
 internal fun ConversationListViewModel.startAutoRefreshImpl() {
     if (!prefs.isPaired()) return
     if (pollJob?.isActive == true) return
+    // Ensure no stale collector jobs survive if a prior pollJob exited without calling stopAutoRefresh().
+    eventsJob?.cancel()
+    summariesDeltaJob?.cancel()
+    accountSwitchJob?.cancel()
+    quotaChangedJob?.cancel()
+    draftEventsJob?.cancel()
+    draftsRefreshJob?.cancel()
+    draftConnectJob?.cancel()
+    uiPrefsEventsJob?.cancel()
+    orderEventsJob?.cancel()
     eventsClient.start()
     eventsJob = viewModelScope.launch {
         eventsClient.changes.collect { refreshConversationsFromServer() }
@@ -314,7 +324,10 @@ internal fun ConversationListViewModel.startAutoRefreshImpl() {
                 val hasRunning = rawConversations.any { it.status.isRunning || it.status.needsAction }
                 kotlinx.coroutines.delay(if (hasRunning) 4000L else 10000L)
             }
-            if (!prefs.isPaired()) break
+            if (!prefs.isPaired()) {
+                stopAutoRefresh()
+                break
+            }
             refreshConversationsFromServer()
         }
     }

@@ -89,6 +89,15 @@ object LaTeXDocumentConverter {
     private val itemSplitRegex = Regex("""\\item(?:\[([^\]]*)\])?\s*""")
     private val multiNewlineRegex = Regex("""\n{3,}""")
     private val backtickRunRegex = Regex("""`+""")
+    private val hrefCmdRegex = Regex("""\\href\s*\{""")
+    private val headerFormatCmdRegex = Regex("""\\(?:textbf|textit|emph|texttt|textsc|Large|large|huge|bf|it)\b""")
+    private val whitespaceRunRegex = Regex("""\s+""")
+    private val newlineRunRegex = Regex("""\n+""")
+    private val stashedInlineRestoreRegex = Regex("""\uE032TEXINL(\d+)\uE033""")
+    private val stashedBlockRestoreRegex = Regex("""\uE030TEXBLK(\d+)\uE031""")
+    private val oneArgCmdRegexCache = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+    private val headerFieldRegexCache = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+    private val listEnvRegexCache = java.util.concurrent.ConcurrentHashMap<String, Regex>()
 
     fun isLatexDocumentPath(pathOrName: String): Boolean {
         val clean = pathOrName.trim().substringBefore('#').substringBefore('?').lowercase()
@@ -262,7 +271,9 @@ object LaTeXDocumentConverter {
         cmdPattern: String,
         formatter: (String) -> String
     ): String {
-        val re = Regex("""\\(?:$cmdPattern)\*?(?:\[[^\]]*\])?\s*\{""")
+        val re = oneArgCmdRegexCache.computeIfAbsent(cmdPattern) {
+            Regex("""\\(?:$it)\*?(?:\[[^\]]*\])?\s*\{""")
+        }
         val sb = StringBuilder(str.length)
         var cursor = 0
         while (cursor < str.length) {
@@ -293,7 +304,7 @@ object LaTeXDocumentConverter {
 
     private fun replaceLatexHrefCommand(str: String): String {
         if (!str.contains("\\href")) return str
-        val re = Regex("""\\href\s*\{""")
+        val re = hrefCmdRegex
         val sb = StringBuilder(str.length)
         var cursor = 0
         while (cursor < str.length) {
@@ -327,15 +338,17 @@ object LaTeXDocumentConverter {
     }
 
     private fun extractLatexHeaderField(preamble: String, cmdName: String): String {
-        val re = Regex("""\\$cmdName(?:\[[^\]]*\])?\s*\{""")
+        val re = headerFieldRegexCache.computeIfAbsent(cmdName) {
+            Regex("""\\$it(?:\[[^\]]*\])?\s*\{""")
+        }
         val m = re.find(preamble) ?: return ""
         val parsed = readBalancedBraces(preamble, m.range.last) ?: return ""
         return parsed.content
             .replace("\\\\", " ")
-            .replace(Regex("""\\(?:textbf|textit|emph|texttt|textsc|Large|large|huge|bf|it)\b"""), "")
+            .replace(headerFormatCmdRegex, "")
             .replace("{", "")
             .replace("}", "")
-            .replace(Regex("""\s+"""), " ")
+            .replace(whitespaceRunRegex, " ")
             .trim()
     }
 
@@ -348,7 +361,9 @@ object LaTeXDocumentConverter {
     }
 
     private fun convertListEnv(src: String, envName: String): String {
-        val re = Regex("""\\begin\{$envName\}(?:\[[^\]]*\])?([\s\S]*?)\\end\{$envName\}""")
+        val re = listEnvRegexCache.computeIfAbsent(envName) {
+            Regex("""\\begin\{$it\}(?:\[[^\]]*\])?([\s\S]*?)\\end\{$it\}""")
+        }
         return re.replace(src) { match ->
             val inner = match.groupValues[1]
             val itemMatches = itemSplitRegex.findAll(inner).toList()
@@ -359,7 +374,7 @@ object LaTeXDocumentConverter {
                 val label = itemMatches[i].groupValues[1].trim()
                 val bodyStart = itemMatches[i].range.last + 1
                 val bodyEnd = if (i + 1 < itemMatches.size) itemMatches[i + 1].range.first else inner.length
-                val itemBody = inner.substring(bodyStart, bodyEnd).trim().replace(Regex("""\n+"""), " ")
+                val itemBody = inner.substring(bodyStart, bodyEnd).trim().replace(newlineRunRegex, " ")
                 if (itemBody.isEmpty() && label.isEmpty()) continue
                 val prefix = if (envName == "enumerate") "${itemNum++}. " else "- "
                 val labelMd = if (label.isNotEmpty()) "**$label** " else ""
@@ -549,13 +564,13 @@ object LaTeXDocumentConverter {
 
         // Restore stashed inline math & blocks
         if (stashedInline.isNotEmpty()) {
-            body = Regex("""\uE032TEXINL(\d+)\uE033""").replace(body) { m ->
+            body = stashedInlineRestoreRegex.replace(body) { m ->
                 val idx = m.groupValues[1].toIntOrNull() ?: -1
                 stashedInline.getOrNull(idx) ?: ""
             }
         }
         if (stashedBlocks.isNotEmpty()) {
-            body = Regex("""\uE030TEXBLK(\d+)\uE031""").replace(body) { m ->
+            body = stashedBlockRestoreRegex.replace(body) { m ->
                 val idx = m.groupValues[1].toIntOrNull() ?: -1
                 stashedBlocks.getOrNull(idx) ?: ""
             }

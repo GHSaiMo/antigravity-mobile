@@ -110,7 +110,7 @@ class LiveActivityNotificationManager(
     @Volatile private var activeCascadeId: String? = null
     @Volatile private var promotedCascadeId: String? = null
     @Volatile private var isNotificationActive: Boolean = false
-    @Volatile private var lastActionNotifiedForCascade: String? = null
+    private val actionNotifiedCascades = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var isAppInForeground: Boolean = true
     private var fallbackWatcherJob: Job? = null
 
@@ -973,9 +973,9 @@ class LiveActivityNotificationManager(
             else -> "正在执行...".loc
         }
         val pushEnabled = (prefs ?: PreferencesManager.shared(context.applicationContext)).enablePushNotifications
-        if (hasPendingAction && lastActionNotifiedForCascade != cascadeId) {
+        if (hasPendingAction && !actionNotifiedCascades.contains(cascadeId)) {
             if (!pushEnabled) return
-            lastActionNotifiedForCascade = cascadeId
+            if (!actionNotifiedCascades.add(cascadeId)) return
             val reviewLink = if (effectivePendingStepIndex != null) {
                 "antigravity://cascade/$cascadeId?action=review&step=$effectivePendingStepIndex"
             } else {
@@ -999,8 +999,7 @@ class LiveActivityNotificationManager(
                 soundCategory = AlertSoundCategory.ACTION,
                 expectedStepIndex = effectivePendingStepIndex
             )
-        } else if (!hasPendingAction && lastActionNotifiedForCascade == cascadeId) {
-            lastActionNotifiedForCascade = null
+        } else if (!hasPendingAction && actionNotifiedCascades.remove(cascadeId)) {
             dismissAlert(cascadeId)
         }
     }
@@ -1175,8 +1174,9 @@ class LiveActivityNotificationManager(
             }
         }
 
-        if (activeCascadeId == null || lastActionNotifiedForCascade == targetCascadeId) {
-            lastActionNotifiedForCascade = null
+        actionNotifiedCascades.remove(targetCascadeId)
+        if (activeCascadeId == null) {
+            actionNotifiedCascades.clear()
         }
 
         if (showLiveEndCard) {
@@ -1689,6 +1689,7 @@ class LiveActivityNotificationManager(
             }
             cascadeTitles.remove(cascadeId)
             cascadeGatewayIds.remove(cascadeId)
+            actionNotifiedCascades.remove(cascadeId)
             activityStartedAtMs.remove(cascadeId)
             activityBaselineSteps.remove(cascadeId)
             activePendingStepIndices.remove(cascadeId)
@@ -1731,7 +1732,7 @@ class LiveActivityNotificationManager(
                 activeCascadeId = null
                 promotedCascadeId = null
                 isNotificationActive = false
-                lastActionNotifiedForCascade = null
+                actionNotifiedCascades.clear()
             }
             stopFallbackWatcher()
             AgentTaskForegroundService.detachAndStop(context, removeNotification = true)

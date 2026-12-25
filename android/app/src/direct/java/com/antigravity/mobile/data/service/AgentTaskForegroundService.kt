@@ -45,15 +45,20 @@ class AgentTaskForegroundService : Service() {
     private var isInForeground: Boolean = false
 
     @Volatile
+    private var isStopping: Boolean = false
+
+    @Volatile
     private var lastStartId: Int = -1
 
     override fun onCreate() {
         super.onCreate()
+        isStopping = false
         instance = this
         NotificationChannelManager.createNotificationChannels(applicationContext)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        isStopping = false
         lastStartId = startId
         val action = intent?.action ?: ACTION_START_OR_UPDATE
         if (action == ACTION_STOP) {
@@ -185,64 +190,78 @@ class AgentTaskForegroundService : Service() {
     internal fun stopForegroundAndSelf(
         removeNotification: Boolean,
         expectedStartId: Int? = null,
-        exitingWatcher: Job? = null
+        exitingWatcher: Job? = null,
+        awaitIfOffMain: Boolean = false
     ) {
+        val latch = if (awaitIfOffMain && Looper.myLooper() != Looper.getMainLooper()) {
+            java.util.concurrent.CountDownLatch(1)
+        } else {
+            null
+        }
         val stopBlock: () -> Unit = {
-            if (expectedStartId == null || expectedStartId < 0 || expectedStartId == lastStartId) {
-                val wasInForeground: Boolean
-                val jobToCancel: Job?
-                synchronized(watcherLock) {
-                    wasInForeground = isInForeground
-                    isInForeground = false
-                    jobToCancel = watcherJob
-                    watcherJob = null
-                    foregroundNotifId = 0
-                    foregroundCascadeId = null
-                }
-                jobToCancel?.cancel()
-                if (wasInForeground) {
+            try {
+                if (expectedStartId == null || expectedStartId < 0 || expectedStartId == lastStartId) {
+                    val wasInForeground: Boolean
+                    val jobToCancel: Job?
+                    synchronized(watcherLock) {
+                        isStopping = true
+                        wasInForeground = isInForeground
+                        isInForeground = false
+                        jobToCancel = watcherJob
+                        watcherJob = null
+                        foregroundNotifId = 0
+                        foregroundCascadeId = null
+                    }
+                    jobToCancel?.cancel()
+                    if (wasInForeground) {
+                        try {
+                            val flags = if (removeNotification) {
+                                ServiceCompat.STOP_FOREGROUND_REMOVE
+                            } else {
+                                ServiceCompat.STOP_FOREGROUND_DETACH
+                            }
+                            ServiceCompat.stopForeground(this, flags)
+                        } catch (e: Exception) {
+                            Log.w(TAG, "stopForeground failed: ${e.message}")
+                        }
+                    }
                     try {
-                        val flags = if (removeNotification) {
-                            ServiceCompat.STOP_FOREGROUND_REMOVE
+                        if (expectedStartId != null && expectedStartId >= 0) {
+                            stopSelfResult(expectedStartId)
                         } else {
-                            ServiceCompat.STOP_FOREGROUND_DETACH
+                            stopSelf()
                         }
-                        ServiceCompat.stopForeground(this, flags)
-                    } catch (e: Exception) {
-                        Log.w(TAG, "stopForeground failed: ${e.message}")
-                    }
-                }
-                try {
-                    if (expectedStartId != null && expectedStartId >= 0) {
-                        stopSelfResult(expectedStartId)
-                    } else {
-                        stopSelf()
-                    }
-                } catch (_: Exception) {}
-            } else {
-                val needsWatcher = synchronized(watcherLock) {
-                    if (!isInForeground) {
-                        false
-                    } else if (watcherJob == null || watcherJob === exitingWatcher || watcherJob?.isActive != true) {
-                        // A newer onStartCommand arrived while the previous watcher was exiting;
-                        // replace the exiting job reference and re-ensure a live watcher is active.
-                        if (watcherJob === exitingWatcher) {
-                            watcherJob = null
+                    } catch (_: Exception) {}
+                } else {
+                    val needsWatcher = synchronized(watcherLock) {
+                        if (!isInForeground) {
+                            false
+                        } else if (watcherJob == null || watcherJob === exitingWatcher || watcherJob?.isActive != true) {
+                            // A newer onStartCommand arrived while the previous watcher was exiting;
+                            // replace the exiting job reference and re-ensure a live watcher is active.
+                            if (watcherJob === exitingWatcher) {
+                                watcherJob = null
+                            }
+                            true
+                        } else {
+                            false
                         }
-                        true
-                    } else {
-                        false
+                    }
+                    if (needsWatcher) {
+                        LiveActivityNotificationManager.sharedInstanceOrNull()?.let { ensureWatcherRunning(it) }
                     }
                 }
-                if (needsWatcher) {
-                    LiveActivityNotificationManager.sharedInstanceOrNull()?.let { ensureWatcherRunning(it) }
-                }
+            } finally {
+                latch?.countDown()
             }
         }
         if (Looper.myLooper() == Looper.getMainLooper()) {
             stopBlock()
         } else {
-            mainHandler.post(stopBlock)
+            val posted = mainHandler.post(stopBlock)
+            if (posted && latch != null) {
+                runCatching { latch.await(250L, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            }
         }
     }
 
@@ -260,11 +279,12 @@ class AgentTaskForegroundService : Service() {
     override fun onTimeout(startId: Int, fgsType: Int) {
         // Android 15+ (API 35+) enforces a 6h/24h cumulative runtime limit on dataSync foreground
         // services and throws RemoteServiceException if the service fails to stop promptly.
+        // Always stop unconditionally (expectedStartId = null) even if lastStartId has advanced.
         Log.w(
             TAG,
             "Foreground service reached system time limit (startId=$startId, fgsType=$fgsType); detaching and stopping"
         )
-        stopForegroundAndSelf(removeNotification = false, expectedStartId = startId)
+        stopForegroundAndSelf(removeNotification = false, expectedStartId = null)
     }
 
     override fun onDestroy() {
@@ -325,7 +345,7 @@ class AgentTaskForegroundService : Service() {
             notification: Notification
         ): Boolean {
             val runningService = instance
-            if (runningService != null) {
+            if (runningService != null && !runningService.isStopping) {
                 if (!runningService.isInForeground) {
                     return runningService.rebindForegroundInternal(cascadeId, notifId, notification)
                 }
@@ -357,14 +377,17 @@ class AgentTaskForegroundService : Service() {
             notifId: Int,
             notification: Notification
         ): Boolean {
-            val runningService = instance ?: return false
+            val runningService = instance?.takeIf { !it.isStopping } ?: return false
             return runningService.rebindForegroundInternal(cascadeId, notifId, notification)
         }
 
         fun detachAndStop(context: Context, removeNotification: Boolean = false) {
             val runningService = instance
             if (runningService != null) {
-                runningService.stopForegroundAndSelf(removeNotification = removeNotification)
+                runningService.stopForegroundAndSelf(
+                    removeNotification = removeNotification,
+                    awaitIfOffMain = true
+                )
                 return
             }
             // If service is not currently instantiated, nothing to detach synchronously.

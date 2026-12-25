@@ -721,10 +721,20 @@ internal fun ConversationListViewModel.unpairActiveGatewayImpl(onAllRemoved: () 
 
 internal fun ConversationListViewModel.unpairImpl(onComplete: () -> Unit = {}) {
     val client = apiClient
-    viewModelScope.launch {
+    // Snapshot endpoint/credentials BEFORE prefs.clear() wipes them synchronously below,
+    // and dispatch on bounded appScope so the server-side unpair survives ViewModel teardown.
+    val store = com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull()
+    val unpairCtx = store?.activeProfileId?.let { store.requestContext(it) }
+    val snapBaseUrl = client.currentBaseUrl?.trim()?.trimEnd('/')
+    val snapToken = prefs.deviceToken
+    com.antigravity.mobile.MultigravityApplication.appScope.launch {
         try {
             withTimeoutOrNull(3000) {
-                client.unpair()
+                if (unpairCtx != null) {
+                    client.unpairContext(unpairCtx)
+                } else {
+                    client.unpair(baseUrlOverride = snapBaseUrl, tokenOverride = snapToken)
+                }
             }
         } catch (e: Exception) {
             Log.w("ConversationListVM", "Gateway unpair failed: ${e.message}")

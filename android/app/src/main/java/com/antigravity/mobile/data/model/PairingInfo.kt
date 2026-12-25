@@ -261,8 +261,24 @@ data class PairingInfo(
             return sb.toString().takeIf { it.isNotEmpty() }
         }
 
+        private fun isSafePairingHost(raw: String): Boolean {
+            if (raw.isEmpty() || raw.length > 255) return false
+            for (ch in raw) {
+                if (ch.isWhitespace() || ch.code <= 0x1F || ch.code == 0x7F) return false
+                if (ch == '@' || ch == '/' || ch == '\\' || ch == '?' || ch == '#') return false
+            }
+            return true
+        }
+
         fun parseFromUri(uriString: String): PairingInfo? {
-            val trimmed = extractPairingUri(uriString) ?: uriString.trim()
+            val rawTrimmed = uriString.trim()
+            val rawLower = rawTrimmed.lowercase()
+            val isDirectSingleLineUri = !rawTrimmed.any { it.isWhitespace() } && (
+                rawLower.startsWith("agy://pair?") ||
+                    rawLower.startsWith("multigravity://pair?") ||
+                    rawLower.startsWith("antigravity://pair?")
+                )
+            val trimmed = if (isDirectSingleLineUri) rawTrimmed else (extractPairingUri(uriString) ?: rawTrimmed)
             val lower = trimmed.lowercase()
             if (!lower.startsWith("agy://pair") &&
                 !lower.startsWith("multigravity://pair") &&
@@ -282,18 +298,39 @@ data class PairingInfo(
                 key to decoded
             }
 
-            val rawHost = params["host"] ?: return null
-            val port = params["port"]?.toIntOrNull() ?: 443
-            val code = params["code"] ?: return null
-            val lan = params["lan"]
-            val lanPort = params["lan_port"]?.toIntOrNull()?.takeIf { it in 1..65535 }
-            val ddns = params["ddns"]
-            val relay = params["relay"]
+            val rawHost = params["host"]?.trim() ?: return null
+            if (!isSafePairingHost(rawHost)) return null
+
+            val port = if (params.containsKey("port")) {
+                params["port"]?.trim()?.toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
+            } else {
+                443
+            }
+
+            val rawCode = params["code"] ?: return null
+            if (rawCode.any { it.code <= 0x1F || it.code == 0x7F }) return null
+            val code = rawCode.trim()
+            if (code.isEmpty()) return null
+
+            val rawLan = params["lan"]?.trim()?.takeIf { it.isNotEmpty() }
+            val lan = rawLan
+                ?.takeIf { isSafePairingHost(it) }
+                ?.takeIf {
+                    val bare = it.removePrefix("[").removeSuffix("]")
+                    ConnectionManager.isPrivateOrTailscaleHost(bare)
+                }
+            val lanPort = if (lan != null) {
+                params["lan_port"]?.trim()?.toIntOrNull()?.takeIf { it in 1..65535 }
+            } else {
+                null
+            }
+            val ddns = params["ddns"]?.trim()?.takeIf { it.isNotEmpty() && isSafePairingHost(it) }
+            val relay = params["relay"]?.trim()?.takeIf { it.isNotEmpty() && isSafePairingHost(it) }
             val os = params["os"]
             val platform = params["platform"]
             val e2eePubKey = params["pk"]?.trim()?.takeIf { it.isNotEmpty() }
 
-            var host = rawHost.trim()
+            var host = rawHost
             if (!host.contains(".") && !host.contains(":") && !host.equals("localhost", ignoreCase = true)) {
                 host = "$host.jiuge.space"
             }
@@ -301,7 +338,7 @@ data class PairingInfo(
             val ssl = params["ssl"]?.let { it == "1" || it.equals("true", ignoreCase = true) }
                 ?: (port == 443 || !ConnectionManager.isPrivateOrTailscaleHost(host))
 
-            var cleanRelay = relay?.trim()
+            var cleanRelay = relay
             if (cleanRelay != null && !cleanRelay.contains(".") && !cleanRelay.contains(":") && !cleanRelay.equals("localhost", ignoreCase = true)) {
                 cleanRelay = "$cleanRelay.jiuge.space"
             }

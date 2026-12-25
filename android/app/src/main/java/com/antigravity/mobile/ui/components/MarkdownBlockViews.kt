@@ -94,7 +94,7 @@ internal val LocalMarkdownLongPress = compositionLocalOf<(() -> Unit)?> { null }
 internal val LocalMarkdownMessageMenuAction = compositionLocalOf<(() -> Unit)?> { null }
 internal val LocalInsideSelectionContainer = compositionLocalOf { false }
 internal val LocalMarkdownStreamingTail = compositionLocalOf { false }
-internal val LocalMarkdownAvailableWidthDp = compositionLocalOf<Float?> { null }
+internal val LocalMarkdownAvailableWidthDp = compositionLocalOf<() -> Float?> { { null } }
 internal val LocalMarkdownDetailsOwnerId = compositionLocalOf<String?> { null }
 internal val LocalMarkdownDetailsScopePath = compositionLocalOf { "" }
 internal val LocalMarkdownDetailsNestingDepth = compositionLocalOf { 0 }
@@ -589,7 +589,7 @@ internal fun BulletListBlockView(
     indents: List<Int> = emptyList()
 ) {
     val bodyScale = if (LocalShareExport.current) 1.0f else LocalMarkdownBodyScale.current
-    val parentAvailW = LocalMarkdownAvailableWidthDp.current
+    val parentAvailWProvider = LocalMarkdownAvailableWidthDp.current
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items.forEachIndexed { idx, item ->
             val level = indents.getOrElse(idx) { 0 }.coerceIn(0, 4)
@@ -600,7 +600,9 @@ internal fun BulletListBlockView(
                 else -> "▪"
             }
             val startPadDp = level * 14f * bodyScale
-            val itemAvailW = parentAvailW?.let { (it - startPadDp - 22f).coerceAtLeast(120f) }
+            val itemAvailWProvider = remember(parentAvailWProvider, startPadDp) {
+                { parentAvailWProvider()?.let { (it - startPadDp - 22f).coerceAtLeast(120f) } }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -618,7 +620,7 @@ internal fun BulletListBlockView(
                     )
                 }
                 Box(modifier = Modifier.weight(1f)) {
-                    CompositionLocalProvider(LocalMarkdownAvailableWidthDp provides itemAvailW) {
+                    CompositionLocalProvider(LocalMarkdownAvailableWidthDp provides itemAvailWProvider) {
                         ParagraphBlockView(
                             text = parsed.content,
                             colors = colors,
@@ -639,8 +641,10 @@ internal fun OrderedListBlockView(
     onPlanClick: ((String, String) -> Unit)?
 ) {
     val bodyScale = if (LocalShareExport.current) 1.0f else LocalMarkdownBodyScale.current
-    val parentAvailW = LocalMarkdownAvailableWidthDp.current
-    val itemAvailW = parentAvailW?.let { (it - 28f).coerceAtLeast(120f) }
+    val parentAvailWProvider = LocalMarkdownAvailableWidthDp.current
+    val itemAvailWProvider = remember(parentAvailWProvider) {
+        { parentAvailWProvider()?.let { (it - 28f).coerceAtLeast(120f) } }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items.forEachIndexed { idx, item ->
             val parsed = parseTaskListItem(item)
@@ -661,7 +665,7 @@ internal fun OrderedListBlockView(
                     )
                 }
                 Box(modifier = Modifier.weight(1f)) {
-                    CompositionLocalProvider(LocalMarkdownAvailableWidthDp provides itemAvailW) {
+                    CompositionLocalProvider(LocalMarkdownAvailableWidthDp provides itemAvailWProvider) {
                         ParagraphBlockView(
                             text = displayContent,
                             colors = colors,
@@ -821,7 +825,7 @@ internal fun DetailsBlockView(
 ) {
     val isExport = LocalShareExport.current
     val bodyScale = if (isExport) 1.0f else LocalMarkdownBodyScale.current
-    val parentAvailW = LocalMarkdownAvailableWidthDp.current
+    val parentAvailWProvider = LocalMarkdownAvailableWidthDp.current
     val ownerId = LocalMarkdownDetailsOwnerId.current.orEmpty()
     val parentScope = LocalMarkdownDetailsScopePath.current
     val nestingDepth = LocalMarkdownDetailsNestingDepth.current
@@ -860,7 +864,9 @@ internal fun DetailsBlockView(
     )
 
     val shape = RoundedCornerShape(8.dp)
-    val childAvailW = parentAvailW?.let { (it - 24f).coerceAtLeast(140f) }
+    val childAvailWProvider = remember(parentAvailWProvider) {
+        { parentAvailWProvider()?.let { (it - 24f).coerceAtLeast(140f) } }
+    }
 
     Column(
         modifier = modifier
@@ -926,7 +932,7 @@ internal fun DetailsBlockView(
                     ) {
                         if (nestingDepth < MAX_DETAILS_NESTING_DEPTH) {
                             CompositionLocalProvider(
-                                LocalMarkdownAvailableWidthDp provides childAvailW,
+                                LocalMarkdownAvailableWidthDp provides childAvailWProvider,
                                 LocalMarkdownDetailsScopePath provides childScope,
                                 LocalMarkdownDetailsNestingDepth provides (nestingDepth + 1)
                             ) {

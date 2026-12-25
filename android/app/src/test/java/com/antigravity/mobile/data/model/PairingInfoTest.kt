@@ -223,4 +223,41 @@ class PairingInfoTest {
         assertFalse(pureCellLoopback.lanOnlyOnCellular)
         assertEquals(listOf("http://127.0.0.1:58993"), pureCellLoopback.candidates)
     }
+
+    @Test
+    fun parseFromUriRejectsSpoofedHostsInvalidPortsAndPublicLanHijack() {
+        // Userinfo / path / fragment injection in host must be rejected (both raw and percent-encoded)
+        assertNull(PairingInfo.parseFromUri("agy://pair?code=c1&host=192.168.1.50@evil.com&port=58900"))
+        assertNull(PairingInfo.parseFromUri("agy://pair?code=c1&host=192.168.1.50%40evil.com&port=58900"))
+        assertNull(PairingInfo.parseFromUri("agy://pair?code=c1&host=good.local/evil&port=58900"))
+        assertNull(PairingInfo.parseFromUri("agy://pair?code=c1&host=good.local%23evil&port=58900"))
+
+        // Explicit out-of-range or non-numeric ports must be rejected
+        assertNull(PairingInfo.parseFromUri("agy://pair?code=c1&host=192.168.1.50&port=0"))
+        assertNull(PairingInfo.parseFromUri("agy://pair?code=c1&host=192.168.1.50&port=-5"))
+        assertNull(PairingInfo.parseFromUri("agy://pair?code=c1&host=192.168.1.50&port=70000"))
+        assertNull(PairingInfo.parseFromUri("agy://pair?code=c1&host=192.168.1.50&port=abc"))
+
+        // Blank or control-char code must be rejected
+        assertNull(PairingInfo.parseFromUri("agy://pair?code=&host=192.168.1.50&port=58900"))
+        assertNull(PairingInfo.parseFromUri("agy://pair?code=abc%0d%0a&host=192.168.1.50&port=58900"))
+
+        // Public lan= must be stripped so crafted deep-links cannot display host=my-mac.local
+        // in the confirmation dialog while secretly prioritizing https://evil.com first!
+        val hijacked = PairingInfo.parseFromUri(
+            "agy://pair?code=c1&host=my-mac.local&port=58900&ssl=1&lan=evil.com&lan_port=443"
+        )
+        assertNotNull(hijacked)
+        assertNull("Public lan= must be dropped", hijacked!!.lanHost)
+        assertNull("lan_port must be dropped when lan= is rejected", hijacked.lanPort)
+        assertEquals(listOf("https://my-mac.local:58900"), hijacked.candidateBaseUrls())
+
+        // Spoofed ddns/relay values containing '@' or '/' are dropped while primary host remains safe
+        val spoofedSecondary = PairingInfo.parseFromUri(
+            "agy://pair?code=c1&host=192.168.1.50&port=58900&ddns=ok@evil.com&relay=r-1/evil"
+        )
+        assertNotNull(spoofedSecondary)
+        assertNull(spoofedSecondary!!.ddnsHost)
+        assertNull(spoofedSecondary.relayHost)
+    }
 }

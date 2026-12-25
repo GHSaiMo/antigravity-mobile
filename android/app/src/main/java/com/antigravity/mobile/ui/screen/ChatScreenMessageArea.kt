@@ -1607,10 +1607,14 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                 }
 
                 // 浮动快速定位导航条 (Prompt Jump Stepper)
+                val latestStepperNearBottomState = rememberUpdatedState(latestStepperNearBottom)
+                val latestInputFocusedState = rememberUpdatedState(latestInputFocused)
+                val latestMessagesEmptyState = rememberUpdatedState(latestMessagesEmpty)
+                val currentTurnIndexState = rememberUpdatedState(currentTurnIndex)
                 val isStepperVisible by remember {
                     derivedStateOf {
-                        !latestStepperNearBottom && (
-                            (latestInputFocused && !latestMessagesEmpty) ||
+                        !latestStepperNearBottomState.value && (
+                            (latestInputFocusedState.value && !latestMessagesEmptyState.value) ||
                                 animatedStepperAlphaState.value > 0.01f
                             )
                     }
@@ -1618,7 +1622,7 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                 if (isStepperVisible) {
                     val canJumpTop by remember {
                         derivedStateOf {
-                            currentTurnIndex > 1 ||
+                            currentTurnIndexState.value > 1 ||
                                 listState.firstVisibleItemIndex > 0 ||
                                 listState.firstVisibleItemScrollOffset > 480
                         }

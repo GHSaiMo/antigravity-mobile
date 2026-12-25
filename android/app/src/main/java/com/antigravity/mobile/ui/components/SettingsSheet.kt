@@ -1344,9 +1344,12 @@ fun SettingsSheet(
                         com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull()
                             ?.clearActiveLocalCache(context)
                             ?: run {
-                                com.antigravity.mobile.data.service.CacheManager.shared(context).clearAllSessions()
-                                com.antigravity.mobile.data.service.DocumentCacheManager(context).clearCache()
                                 com.antigravity.mobile.data.service.AIAssistCache.clearStepDetailCache()
+                                val appCtx = context.applicationContext
+                                com.antigravity.mobile.MultigravityApplication.appScope.launch {
+                                    runCatching { com.antigravity.mobile.data.service.CacheManager.shared(appCtx).clearAllSessions() }
+                                    runCatching { com.antigravity.mobile.data.service.DocumentCacheManager(appCtx).clearCache() }
+                                }
                             }
                         Toast.makeText(context, "本地缓存已清空".loc, Toast.LENGTH_SHORT).show()
                     },

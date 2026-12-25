@@ -445,15 +445,17 @@ class ConversationListViewModel(
 
     @Volatile internal var lastNotifiedRouteUrl: String? = null
     internal val routeChangeListener: (String) -> Unit = { newUrl ->
-        if (prefs.isPaired() && !ConnectionManager.isSameEndpoint(lastNotifiedRouteUrl, newUrl)) {
-            lastNotifiedRouteUrl = newUrl
-            conversationsListETag = null
-            Log.d("ConvListVM", "Route changed to $newUrl; reconnecting events and refreshing list/quota")
-            eventsClient.reconnect()
-            loadConversations(force = true)
-            draftSyncManager?.pullAllOrIncremental()
-            loadQuotas()
-            refreshModelCatalogIfNeeded(force = false)
+        viewModelScope.launch {
+            if (prefs.isPaired() && !ConnectionManager.isSameEndpoint(lastNotifiedRouteUrl, newUrl)) {
+                lastNotifiedRouteUrl = newUrl
+                conversationsListETag = null
+                Log.d("ConvListVM", "Route changed to $newUrl; reconnecting events and refreshing list/quota")
+                eventsClient.reconnect()
+                loadConversations(force = true)
+                draftSyncManager?.pullAllOrIncremental()
+                loadQuotas()
+                refreshModelCatalogIfNeeded(force = false)
+            }
         }
     }
 

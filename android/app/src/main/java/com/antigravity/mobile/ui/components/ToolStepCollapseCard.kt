@@ -62,12 +62,14 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.State
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -1164,9 +1166,9 @@ private fun DesktopThinkingStepRow(
         label = "desktopThinkChevron"
     )
 
-    val textAlpha = if (isRunning) {
+    val textAlphaState: State<Float>? = if (isRunning) {
         val transition = rememberInfiniteTransition(label = "thinkBreath")
-        val a by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0.55f,
             targetValue = 1.0f,
             animationSpec = infiniteRepeatable(
@@ -1175,9 +1177,8 @@ private fun DesktopThinkingStepRow(
             ),
             label = "thinkBreathAlpha"
         )
-        a
     } else {
-        1.0f
+        null
     }
 
     val title = remember(duration, isRunning, currentLang) {
@@ -1231,10 +1232,15 @@ private fun DesktopThinkingStepRow(
             ) {
                 Text(
                     text = title,
-                    color = colors.textSecondary.copy(alpha = textAlpha),
+                    color = colors.textSecondary,
                     fontSize = 12.5.sp,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (textAlphaState != null) {
+                        Modifier.graphicsLayer { alpha = textAlphaState.value }
+                    } else {
+                        Modifier
+                    }
                 )
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -1386,9 +1392,9 @@ private fun DesktopToolStepRow(
         label = "desktopStepChevron"
     )
 
-    val textAlpha = if (isRunning) {
+    val textAlphaState: State<Float>? = if (isRunning) {
         val transition = rememberInfiniteTransition(label = "stepBreath")
-        val a by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0.55f,
             targetValue = 1.0f,
             animationSpec = infiniteRepeatable(
@@ -1397,9 +1403,8 @@ private fun DesktopToolStepRow(
             ),
             label = "stepBreathAlpha"
         )
-        a
     } else {
-        1.0f
+        null
     }
 
     val prefixLabel = remember(norm.prefix, currentLang) {
@@ -1466,12 +1471,18 @@ private fun DesktopToolStepRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
+            val breathModifier = if (textAlphaState != null) {
+                Modifier.graphicsLayer { alpha = textAlphaState.value }
+            } else {
+                Modifier
+            }
             if (prefixLabel.isNotEmpty()) {
                 Text(
                     text = prefixLabel,
-                    color = colors.textSecondary.copy(alpha = textAlpha),
+                    color = colors.textSecondary,
                     fontSize = 12.5.sp,
-                    maxLines = 1
+                    maxLines = 1,
+                    modifier = breathModifier
                 )
             }
 
@@ -1479,17 +1490,17 @@ private fun DesktopToolStepRow(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.5.dp),
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier.weight(1f, fill = false).then(breathModifier)
                 ) {
                     Icon(
                         imageVector = if (norm.kind == "list") Icons.Default.Folder else Icons.Default.Description,
                         contentDescription = null,
-                        tint = colors.textSecondary.copy(alpha = 0.85f * textAlpha),
+                        tint = colors.textSecondary.copy(alpha = 0.85f),
                         modifier = Modifier.size(13.dp)
                     )
                     Text(
                         text = norm.fileName + DesktopToolFormatter.lineRangeSuffix(norm.startLine, norm.endLine),
-                        color = colors.textSecondary.copy(alpha = textAlpha),
+                        color = colors.textSecondary,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
@@ -1522,30 +1533,30 @@ private fun DesktopToolStepRow(
             } else if (norm.title.isNotEmpty()) {
                 Text(
                     text = translatedHeaderTitle ?: norm.title,
-                    color = colors.textSecondary.copy(alpha = textAlpha),
+                    color = colors.textSecondary,
                     fontSize = 12.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier.weight(1f, fill = false).then(breathModifier)
                 )
             } else if (!norm.command.isNullOrBlank()) {
                 Text(
                     text = norm.command,
-                    color = colors.textSecondary.copy(alpha = textAlpha),
+                    color = colors.textSecondary,
                     fontSize = 11.5.sp,
                     fontFamily = FontFamily.Monospace,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier.weight(1f, fill = false).then(breathModifier)
                 )
             } else if (prefixLabel.isEmpty()) {
                 Text(
                     text = ToolLocalization.localizedName(detail.name.ifBlank { "tool_call" }),
-                    color = colors.textSecondary.copy(alpha = textAlpha),
+                    color = colors.textSecondary,
                     fontSize = 12.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier.weight(1f, fill = false).then(breathModifier)
                 )
             }
 

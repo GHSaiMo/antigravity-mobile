@@ -587,9 +587,12 @@ class DraftSyncManager(
         debounceJobs.remove(scopeKey)?.cancel()
         val startEpoch = GatewayRuntimeState.epoch
         debounceJobs[scopeKey] = scope.launch {
+            val selfJob = coroutineContext[Job]
             delay(TEXT_DEBOUNCE_MS)
             if (GatewayRuntimeState.epoch != startEpoch) return@launch
-            debounceJobs.remove(scopeKey)
+            if (selfJob != null) {
+                debounceJobs.remove(scopeKey, selfJob)
+            }
             pushScopeInternal(localId, scopeKey, force = false)
         }
     }
@@ -1997,17 +2000,13 @@ class DraftSyncManager(
             }
         }
         return try {
-            val res = deferred.await()
-            if (res == null) {
-                inFlightImageUploads.remove(key, deferred)
-            }
-            res
+            deferred.await()
         } catch (ce: CancellationException) {
-            inFlightImageUploads.remove(key, deferred)
             throw ce
         } catch (_: Exception) {
-            inFlightImageUploads.remove(key, deferred)
             null
+        } finally {
+            inFlightImageUploads.remove(key, deferred)
         }
     }
 

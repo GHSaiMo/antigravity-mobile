@@ -2389,7 +2389,7 @@ class VoiceCallManager(private val context: Context) {
         }
         val gen = callGeneration
         if (fallbackNarrationPlayer?.isPlaying?.value == true) {
-            scope.launch { fallbackNarrationPlayer?.stop() }
+            scope.launch { fallbackNarrationPlayer?.stop(notifyFinished = false) }
         }
         val level = computePcm16Rms(pcmBytes, gain = 4.5f).coerceIn(0.16f, 1.0f)
         val wasSpeaking = _isAgentSpeaking.value

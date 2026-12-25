@@ -21,6 +21,16 @@ object SharedOkHttpClient {
         maxRequestsPerHost = 12
     }
 
+    /**
+     * Dedicated process-wide Dispatcher shared across all [ConnectionManager] probe clients so
+     * failover health probes never starve or deadlock [dispatcher], while preventing cold-start
+     * receivers/services/widgets from leaking new ThreadPoolExecutors per ConnectionManager.
+     */
+    val probeDispatcher: Dispatcher = Dispatcher().apply {
+        maxRequests = 32
+        maxRequestsPerHost = 8
+    }
+
     val root: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectionPool(connectionPool)

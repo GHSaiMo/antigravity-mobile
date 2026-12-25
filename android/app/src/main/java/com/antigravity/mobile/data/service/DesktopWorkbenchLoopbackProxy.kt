@@ -87,6 +87,11 @@ class DesktopWorkbenchLoopbackProxy(
         ?.trim('/')
         ?.takeIf { it.isNotEmpty() }
         ?.let { "/$it" }
+    internal sealed class BodyFraming {
+        data object Chunked : BodyFraming()
+        data class Fixed(val length: Int) : BodyFraming()
+    }
+
     companion object {
         private const val TAG = "DesktopLoopbackProxy"
         const val BOOTSTRAP_PATH = "/__mgy_app_boot"
@@ -450,10 +455,86 @@ class DesktopWorkbenchLoopbackProxy(
             return rebuilt.joinToString("; ")
         }
 
+        @Throws(IOException::class)
+        internal fun resolveRequestBodyFraming(headers: Map<String, List<String>>): BodyFraming {
+            val rawTe = headers["transfer-encoding"]
+            val rawCl = headers["content-length"]
+            val hasTe = !rawTe.isNullOrEmpty()
+            val hasCl = !rawCl.isNullOrEmpty()
+            if (hasTe && hasCl) {
+                throw IOException("Conflicting Transfer-Encoding and Content-Length headers")
+            }
+            if (hasTe) {
+                val teTokens = rawTe!!.flatMap { it.split(',') }.map { it.trim().lowercase(Locale.US) }
+                if (teTokens.isEmpty() || teTokens.any { it.isEmpty() } || teTokens.size != 1 || teTokens.first() != "chunked") {
+                    throw IOException("Unsupported Transfer-Encoding: ${rawTe.joinToString(",")}")
+                }
+                return BodyFraming.Chunked
+            }
+            if (!hasCl) {
+                return BodyFraming.Fixed(0)
+            }
+            val clTokens = rawCl!!.flatMap { it.split(',') }.map { it.trim() }
+            if (clTokens.isEmpty()) {
+                throw IOException("Empty Content-Length header")
+            }
+            var resolvedLength: Long? = null
+            for (rawVal in clTokens) {
+                if (rawVal.isEmpty() || rawVal.any { it !in '0'..'9' }) {
+                    throw IOException("Malformed Content-Length: '$rawVal'")
+                }
+                val parsed = rawVal.toLongOrNull() ?: throw IOException("Malformed Content-Length: '$rawVal'")
+                if (resolvedLength != null && resolvedLength != parsed) {
+                    throw IOException("Conflicting Content-Length headers")
+                }
+                resolvedLength = parsed
+            }
+            val cl = resolvedLength ?: 0L
+            if (cl < 0L || cl > MAX_REQUEST_BODY_BYTES.toLong()) {
+                throw IOException("Request body too large: $cl")
+            }
+            return BodyFraming.Fixed(cl.toInt())
+        }
+
+        @Throws(IOException::class)
+        internal fun readChunkedBody(input: InputStream): ByteArray {
+            val out = ByteArrayOutputStream()
+            while (true) {
+                val sizeLine = readCrLfLineWithLimit(input, MAX_LINE_BYTES)
+                    ?: throw EOFException("Unexpected EOF in chunk size")
+                val hex = sizeLine.substringBefore(';').trim()
+                if (hex.isEmpty() || hex.any { it !in '0'..'9' && it !in 'a'..'f' && it !in 'A'..'F' }) {
+                    throw IOException("Invalid chunk size: '$hex'")
+                }
+                val chunkLen = hex.toIntOrNull(16) ?: throw IOException("Invalid chunk size: '$hex'")
+                if (chunkLen == 0) {
+                    var trailerCount = 0
+                    while (true) {
+                        val trailer = readCrLfLineWithLimit(input, MAX_LINE_BYTES)
+                            ?: throw EOFException("Unexpected EOF in chunked trailers")
+                        if (trailer.isEmpty()) break
+                        if (++trailerCount > 256) throw IOException("Too many chunked trailers")
+                    }
+                    break
+                }
+                if (chunkLen > MAX_REQUEST_BODY_BYTES || out.size().toLong() + chunkLen.toLong() > MAX_REQUEST_BODY_BYTES.toLong()) {
+                    throw IOException("Chunked body exceeds limit")
+                }
+                val chunk = ByteArray(chunkLen)
+                readFully(input, chunk)
+                out.write(chunk)
+                val trailing = readCrLfLineWithLimit(input, MAX_LINE_BYTES)
+                if (trailing == null || trailing.isNotEmpty()) {
+                    throw IOException("Malformed chunk terminator")
+                }
+            }
+            return out.toByteArray()
+        }
+
         internal fun sanitizeBootstrapTarget(rawTarget: String?): String {
             val t = rawTarget?.trim().orEmpty()
             if (t.isEmpty() || !t.startsWith("/") || t.startsWith("//") ||
-                t.contains('\r') || t.contains('\n') || t.contains('\\')
+                t.contains('\r') || t.contains('\n') || t.contains('\\') || t.contains('\u0000')
             ) {
                 return "/?view=desktop&embed=app"
             }
@@ -1097,7 +1178,8 @@ class DesktopWorkbenchLoopbackProxy(
                 if (lower in HOP_BY_HOP_RESPONSE_HEADERS) continue
                 val value = sanitizeHeaderValue(resp.headers.value(i))
                 if (lower == "set-cookie") {
-                    sanitizeSetCookieForLoopback(value)?.let { cleanCookie ->
+                    val rejectReserved = normalizedUpstreamMountPrefix != null || normalizedAllowedPrefix != null
+                    sanitizeSetCookieForLoopback(value, rejectReservedGatewayCookies = rejectReserved)?.let { cleanCookie ->
                         sb.append("Set-Cookie: ").append(sanitizeHeaderValue(cleanCookie)).append("\r\n")
                     }
                     continue
@@ -1752,53 +1834,16 @@ class DesktopWorkbenchLoopbackProxy(
         input: BufferedInputStream,
         headers: Map<String, List<String>>
     ): ByteArray {
-        val te = headers["transfer-encoding"]?.firstOrNull()?.lowercase(Locale.US)
-        return if (te != null && te.contains("chunked")) {
-            readChunkedBody(input)
-        } else {
-            val cl = headers["content-length"]?.firstOrNull()?.toIntOrNull() ?: 0
-            if (cl < 0 || cl > MAX_REQUEST_BODY_BYTES) {
-                throw IOException("Request body too large: $cl")
-            }
-            if (cl > 0) {
-                val buf = ByteArray(cl)
+        return when (val framing = resolveRequestBodyFraming(headers)) {
+            BodyFraming.Chunked -> readChunkedBody(input)
+            is BodyFraming.Fixed -> if (framing.length > 0) {
+                val buf = ByteArray(framing.length)
                 readFully(input, buf)
                 buf
             } else {
                 ByteArray(0)
             }
         }
-    }
-
-    @Throws(IOException::class)
-    private fun readChunkedBody(input: BufferedInputStream): ByteArray {
-        val out = ByteArrayOutputStream()
-        while (true) {
-            val sizeLine = readCrLfLineBounded(input) ?: throw EOFException("Unexpected EOF in chunk size")
-            val hex = sizeLine.substringBefore(';').trim()
-            val chunkLen = hex.toIntOrNull(16) ?: throw IOException("Invalid chunk size: $hex")
-            if (chunkLen < 0) {
-                throw IOException("Negative chunk size: $hex")
-            }
-            if (chunkLen == 0) {
-                // Consume trailing headers until blank line
-                var trailerCount = 0
-                while (true) {
-                    val trailer = readCrLfLineBounded(input) ?: break
-                    if (trailer.isEmpty()) break
-                    if (++trailerCount > 256) throw IOException("Too many chunked trailers")
-                }
-                break
-            }
-            if (chunkLen > MAX_REQUEST_BODY_BYTES || out.size().toLong() + chunkLen.toLong() > MAX_REQUEST_BODY_BYTES.toLong()) {
-                throw IOException("Chunked body exceeds limit")
-            }
-            val chunk = ByteArray(chunkLen)
-            readFully(input, chunk)
-            out.write(chunk)
-            readCrLfLineBounded(input) // trailing CRLF after chunk data
-        }
-        return out.toByteArray()
     }
 
     @Throws(IOException::class)

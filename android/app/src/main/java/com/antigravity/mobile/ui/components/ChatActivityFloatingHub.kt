@@ -85,6 +85,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.AnnotatedString
@@ -404,7 +405,7 @@ fun ChatActivityFloatingHub(
                     .padding(top = 8.dp, end = 12.dp)
             ) {
                 val pulseTransition = rememberInfiniteTransition(label = "hubLiveDot")
-                val dotAlpha by pulseTransition.animateFloat(
+                val dotAlphaState = pulseTransition.animateFloat(
                     initialValue = 0.45f,
                     targetValue = 1.0f,
                     animationSpec = infiniteRepeatable(
@@ -439,7 +440,7 @@ fun ChatActivityFloatingHub(
                     Box(
                         modifier = Modifier
                             .size(7.dp)
-                            .alpha(dotAlpha)
+                            .graphicsLayer { alpha = dotAlphaState.value }
                             .clip(CircleShape)
                             .background(dotColor)
                     )

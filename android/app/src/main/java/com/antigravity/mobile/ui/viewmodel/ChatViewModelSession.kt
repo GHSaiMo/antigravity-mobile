@@ -30,7 +30,25 @@ internal object PendingOptimisticSendStore {
     )
 
     private const val RECORD_TTL_MS = 210_000L
+    private const val MAX_RECORDS = 32
     private val records = java.util.concurrent.ConcurrentHashMap<String, Record>()
+
+    fun trimExpired(nowMs: Long = System.currentTimeMillis()) {
+        for ((k, rec) in records.entries) {
+            if (!rec.isInFlight && nowMs - rec.sentAtMs > RECORD_TTL_MS) {
+                records.remove(k, rec)
+            }
+        }
+        if (records.size > MAX_RECORDS) {
+            val evictable = records.entries
+                .filter { !it.value.isInFlight }
+                .sortedBy { it.value.sentAtMs }
+            val excess = records.size - MAX_RECORDS
+            for (entry in evictable.take(excess)) {
+                records.remove(entry.key, entry.value)
+            }
+        }
+    }
 
     fun record(
         cascadeId: String,
@@ -39,12 +57,14 @@ internal object PendingOptimisticSendStore {
         knownServerMessageIds: Set<String>
     ) {
         if (cascadeId.isBlank()) return
+        val nowMs = System.currentTimeMillis()
+        trimExpired(nowMs)
         records[cascadeId] = Record(
             cascadeId = cascadeId,
             message = message,
             preSendMaxStepIndex = preSendMaxStepIndex,
             knownServerMessageIds = knownServerMessageIds,
-            sentAtMs = System.currentTimeMillis(),
+            sentAtMs = nowMs,
             isInFlight = true,
             deliveryStatus = MessageDeliveryStatus.SENDING,
             deliveredAtMs = null

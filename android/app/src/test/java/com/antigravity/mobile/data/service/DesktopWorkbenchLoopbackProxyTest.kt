@@ -410,4 +410,83 @@ class DesktopWorkbenchLoopbackProxyTest {
         }
         assertEquals(listOf("app_sid=ok; Path=/; HttpOnly", "theme=dark; Path=/"), sanitized)
     }
+
+    @Test
+    fun requestBodyFramingAndNulBootstrapTarget_rejectSmugglingAndMalformedHeaders() {
+        assertEquals(
+            "/?view=desktop&embed=app",
+            DesktopWorkbenchLoopbackProxy.sanitizeBootstrapTarget("/ok\u0000evil")
+        )
+
+        // Valid cases
+        assertEquals(
+            DesktopWorkbenchLoopbackProxy.BodyFraming.Fixed(0),
+            DesktopWorkbenchLoopbackProxy.resolveRequestBodyFraming(emptyMap())
+        )
+        assertEquals(
+            DesktopWorkbenchLoopbackProxy.BodyFraming.Fixed(128),
+            DesktopWorkbenchLoopbackProxy.resolveRequestBodyFraming(mapOf("content-length" to listOf("128")))
+        )
+        assertEquals(
+            DesktopWorkbenchLoopbackProxy.BodyFraming.Fixed(128),
+            DesktopWorkbenchLoopbackProxy.resolveRequestBodyFraming(mapOf("content-length" to listOf("128", "128")))
+        )
+        assertEquals(
+            DesktopWorkbenchLoopbackProxy.BodyFraming.Chunked,
+            DesktopWorkbenchLoopbackProxy.resolveRequestBodyFraming(mapOf("transfer-encoding" to listOf("chunked")))
+        )
+
+        // Smuggling / desync rejection cases
+        val invalidHeaderSets = listOf(
+            mapOf("transfer-encoding" to listOf("chunked"), "content-length" to listOf("5")),
+            mapOf("transfer-encoding" to listOf(""), "content-length" to listOf("5")),
+            mapOf("transfer-encoding" to listOf("")),
+            mapOf("transfer-encoding" to listOf("chunked,")),
+            mapOf("transfer-encoding" to listOf("gzip, chunked")),
+            mapOf("transfer-encoding" to listOf("identity")),
+            mapOf("content-length" to listOf("")),
+            mapOf("content-length" to listOf(",")),
+            mapOf("content-length" to listOf("10, ")),
+            mapOf("content-length" to listOf("10", "20")),
+            mapOf("content-length" to listOf("-1")),
+            mapOf("content-length" to listOf("+10")),
+            mapOf("content-length" to listOf("abc")),
+            mapOf("content-length" to listOf("999999999999999999999999")),
+            mapOf("content-length" to listOf("${64 * 1024 * 1024 + 1}"))
+        )
+        for (headers in invalidHeaderSets) {
+            val threw = try {
+                DesktopWorkbenchLoopbackProxy.resolveRequestBodyFraming(headers)
+                false
+            } catch (_: java.io.IOException) {
+                true
+            }
+            assertTrue("Expected IOException for invalid framing headers: $headers", threw)
+        }
+
+        // Valid chunked body with chunk extension
+        val validChunked = "5;ext=1\r\nhello\r\n0\r\n\r\n".toByteArray(Charsets.ISO_8859_1)
+        assertEquals(
+            "hello",
+            DesktopWorkbenchLoopbackProxy.readChunkedBody(ByteArrayInputStream(validChunked)).toString(Charsets.UTF_8)
+        )
+
+        // Malformed chunked bodies: signed '+5', non-empty trailing bytes after chunk data, premature EOF after chunk
+        val invalidChunkedBodies = listOf(
+            "+5\r\nhello\r\n0\r\n\r\n",
+            "-1\r\n0\r\n\r\n",
+            "5\r\nhelloGARBAGE\r\n0\r\n\r\n",
+            "5\r\nhello",
+            "5\r\nhello\r\n0\r\n"
+        )
+        for (raw in invalidChunkedBodies) {
+            val threw = try {
+                DesktopWorkbenchLoopbackProxy.readChunkedBody(ByteArrayInputStream(raw.toByteArray(Charsets.ISO_8859_1)))
+                false
+            } catch (_: java.io.IOException) {
+                true
+            }
+            assertTrue("Expected IOException for malformed chunked body: ${raw.replace("\r\n", "\\r\\n")}", threw)
+        }
+    }
 }

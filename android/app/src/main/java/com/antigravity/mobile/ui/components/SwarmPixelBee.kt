@@ -299,11 +299,13 @@ private object PixelBeeBitmapCache {
 
     fun getBitmap(name: String, pose: SwarmBeePose, frame: Int): Bitmap {
         val f = if (pose == SwarmBeePose.WORKING) (frame % 2) else 0
-        val key = "$name|${pose.name}|$f"
+        // Visuals depend only on discrete hue bucket (12 palette hues + coordinator), pose, and frame.
+        val hueBucket = getHue(name).toInt()
+        val key = "$hueBucket|${pose.name}|$f"
         cache[key]?.let { return it }
 
         val bmp = renderBee(name, pose, f)
-        cache[key] = bmp
+        cache.putIfAbsent(key, bmp)?.let { return it }
         return bmp
     }
 
