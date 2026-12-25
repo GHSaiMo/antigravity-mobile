@@ -313,6 +313,55 @@ func TestAuditBatch3_ProbeCascadeOwnerPrioritizesLocalOverFasterRemote(t *testin
 	}
 }
 
+func TestAuditBatch3_ProbeCascadeOwnerConcurrentMultiHitNoRace(t *testing.T) {
+	makeHitServer := func(cid string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"trajectory":{"cascadeId":"` + cid + `","steps":[{"status":"CORTEX_STEP_STATUS_DONE"}]}}`))
+		}))
+	}
+	r1 := makeHitServer("cid-multi-hit")
+	defer r1.Close()
+	r2 := makeHitServer("cid-multi-hit")
+	defer r2.Close()
+	r3 := makeHitServer("cid-multi-hit")
+	defer r3.Close()
+
+	h, err := NewHub(Options{
+		HubID:            "hub-probe-multi-hit",
+		HubName:          "Hub",
+		DataDir:          t.TempDir(),
+		DisableDiscovery: true,
+		ListTimeout:      2 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+
+	for _, node := range []NodeConfig{
+		{ID: "remote-b", Name: "RemoteB", BaseURL: r1.URL, Token: "tok-b", Enabled: true},
+		{ID: "remote-a", Name: "RemoteA", BaseURL: r2.URL, Token: "tok-a", Enabled: true},
+		{ID: "remote-c", Name: "RemoteC", BaseURL: r3.URL, Token: "tok-c", Enabled: true},
+	} {
+		if _, err := h.store.UpsertNode(node); err != nil {
+			t.Fatalf("UpsertNode %s: %v", node.ID, err)
+		}
+	}
+
+	localMiss := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})
+
+	for i := 0; i < 20; i++ {
+		cid := "cid-multi-hit-" + string(rune('a'+i))
+		owner, ok, failed := h.probeCascadeOwner(context.Background(), cid, localMiss)
+		if !ok || failed || owner == "" || owner == LocalNodeID {
+			t.Fatalf("iter %d: probeCascadeOwner owner=%q ok=%v failed=%v", i, owner, ok, failed)
+		}
+	}
+}
+
 func TestAuditBatch3_NodeAgentHubLinksSaveSerializedAndRollbackOnError(t *testing.T) {
 	dir := t.TempDir()
 	agent, err := NewNodeAgent(NodeAgentOptions{

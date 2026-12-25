@@ -306,40 +306,83 @@ func TestFetchHubActiveFilter_ChecksStatusAndParsesBody(t *testing.T) {
 
 func TestWrapInnerWSOnlyHandler_RejectsNonWebSocketHTTP(t *testing.T) {
 	reached := false
+	sawForwardedProto := ""
 	h := wrapInnerWSOnlyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reached = true
+		sawForwardedProto = r.Header.Get("X-Forwarded-Proto")
 		w.WriteHeader(http.StatusSwitchingProtocols)
 	}))
 
 	for _, tc := range []struct {
 		name       string
 		method     string
+		path       string
 		upgrade    string
 		connection string
+		wsKey      string
+		wsVersion  string
 		wantCode   int
 		wantReach  bool
 	}{
-		{"plain_get_blocked", http.MethodGet, "", "", http.StatusUpgradeRequired, false},
-		{"plain_post_blocked", http.MethodPost, "", "", http.StatusUpgradeRequired, false},
-		{"post_with_ws_headers_blocked", http.MethodPost, "websocket", "Upgrade", http.StatusUpgradeRequired, false},
-		{"missing_connection_upgrade_blocked", http.MethodGet, "websocket", "keep-alive", http.StatusUpgradeRequired, false},
-		{"valid_ws_upgrade_allowed", http.MethodGet, "websocket", "keep-alive, Upgrade", http.StatusSwitchingProtocols, true},
+		{"plain_get_blocked", http.MethodGet, "/gateway/events", "", "", "", "", http.StatusUpgradeRequired, false},
+		{"plain_post_blocked", http.MethodPost, "/gateway/events", "", "", "", "", http.StatusUpgradeRequired, false},
+		{"post_with_ws_headers_blocked", http.MethodPost, "/gateway/events", "websocket", "Upgrade", "dGhlIHNhbXBsZSBub25jZQ==", "13", http.StatusUpgradeRequired, false},
+		{"missing_connection_upgrade_blocked", http.MethodGet, "/gateway/events", "websocket", "keep-alive", "dGhlIHNhbXBsZSBub25jZQ==", "13", http.StatusUpgradeRequired, false},
+		{"missing_ws_key_blocked", http.MethodGet, "/gateway/events", "websocket", "Upgrade", "", "13", http.StatusUpgradeRequired, false},
+		{"wrong_ws_version_blocked", http.MethodGet, "/gateway/events", "websocket", "Upgrade", "dGhlIHNhbXBsZSBub25jZQ==", "8", http.StatusUpgradeRequired, false},
+		{"rest_devices_with_ws_headers_blocked", http.MethodGet, "/api/v1/devices", "websocket", "Upgrade", "dGhlIHNhbXBsZSBub25jZQ==", "13", http.StatusUpgradeRequired, false},
+		{"rest_status_with_ws_headers_blocked", http.MethodGet, "/gateway/status", "websocket", "Upgrade", "dGhlIHNhbXBsZSBub25jZQ==", "13", http.StatusUpgradeRequired, false},
+		{"traversal_to_rest_blocked", http.MethodGet, "/gateway/dev-preview/../status", "websocket", "Upgrade", "dGhlIHNhbXBsZSBub25jZQ==", "13", http.StatusUpgradeRequired, false},
+		{"valid_ws_upgrade_events_allowed", http.MethodGet, "/gateway/events", "websocket", "keep-alive, Upgrade", "dGhlIHNhbXBsZSBub25jZQ==", "13", http.StatusSwitchingProtocols, true},
+		{"valid_ws_upgrade_dev_preview_allowed", http.MethodGet, "/gateway/dev-preview/3000/ws", "websocket", "Upgrade", "dGhlIHNhbXBsZSBub25jZQ==", "13", http.StatusSwitchingProtocols, true},
+		{"valid_ws_upgrade_sidecar_allowed", http.MethodGet, "/gateway/sidecar-ui/mcp/ws", "websocket", "Upgrade", "dGhlIHNhbXBsZSBub25jZQ==", "13", http.StatusSwitchingProtocols, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			reached = false
-			req := httptest.NewRequest(tc.method, "/gateway/events", nil)
+			sawForwardedProto = ""
+			req := httptest.NewRequest(tc.method, tc.path, nil)
 			if tc.upgrade != "" {
 				req.Header.Set("Upgrade", tc.upgrade)
 			}
 			if tc.connection != "" {
 				req.Header.Set("Connection", tc.connection)
 			}
+			if tc.wsKey != "" {
+				req.Header.Set("Sec-WebSocket-Key", tc.wsKey)
+			}
+			if tc.wsVersion != "" {
+				req.Header.Set("Sec-WebSocket-Version", tc.wsVersion)
+			}
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
 			if rec.Code != tc.wantCode || reached != tc.wantReach {
 				t.Fatalf("got code=%d reached=%v, want code=%d reached=%v", rec.Code, reached, tc.wantCode, tc.wantReach)
 			}
+			if tc.wantReach && sawForwardedProto != "https" {
+				t.Fatalf("expected X-Forwarded-Proto=https stamped on allowed WS request, got %q", sawForwardedProto)
+			}
 		})
+	}
+
+	// Direct unauthenticated localhost WS request on innerWSServer MUST NOT gain implicit admin trust.
+	authStore, err := auth.NewAuthStore(filepath.Join(t.TempDir(), "devices.json"))
+	if err != nil {
+		t.Fatalf("NewAuthStore: %v", err)
+	}
+	defer authStore.Close()
+	innerAuthed := wrapInnerWSOnlyHandler(auth.AuthMiddlewareWithPolicy(authStore, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusSwitchingProtocols)
+	}), auth.AuthPolicy{TrustLAN: true}))
+	unauthReq := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:58900/gateway/events", nil)
+	unauthReq.RemoteAddr = "127.0.0.1:54321"
+	unauthReq.Header.Set("Upgrade", "websocket")
+	unauthReq.Header.Set("Connection", "Upgrade")
+	unauthReq.Header.Set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+	unauthReq.Header.Set("Sec-WebSocket-Version", "13")
+	unauthRec := httptest.NewRecorder()
+	innerAuthed.ServeHTTP(unauthRec, unauthReq)
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("direct unauthenticated localhost WS on innerWSServer got status=%d, want 401", unauthRec.Code)
 	}
 }
 

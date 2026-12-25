@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -1345,19 +1346,54 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 }
 
 // wrapInnerWSOnlyHandler restricts the internal MGY_FORCE_E2EE=1 loopback WS listener strictly
-// to WebSocket upgrade requests so local SSRF cannot invoke REST endpoints on the unwrapped router.
+// to canonical WebSocket upgrade requests on WS-capable paths, and stamps X-Forwarded-Proto: https
+// so direct local callers cannot invoke REST endpoints or obtain implicit localhost admin trust.
 func wrapInnerWSOnlyHandler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || !hasInnerWSUpgradeHeaders(r) {
+		if r.Method != http.MethodGet || !hasInnerWSUpgradeHeaders(r) || !isInnerWSAllowedPath(r.URL) {
 			http.Error(w, "websocket upgrade required", http.StatusUpgradeRequired)
 			return
 		}
+		// Force AuthMiddleware's proxied-request path (matching e2ee.HandleWS) so the
+		// internal loopback WS listener can never grant implicit unauthenticated localhost admin trust.
+		r.Header.Set("X-Forwarded-Proto", "https")
 		next.ServeHTTP(w, r)
 	})
 }
 
+func isInnerWSAllowedPath(u *url.URL) bool {
+	if u == nil {
+		return false
+	}
+	p := u.Path
+	if !e2ee.IsCanonicalCleanPath(p) {
+		return false
+	}
+	if u.RawPath != "" && !e2ee.IsCanonicalCleanPath(u.RawPath) {
+		return false
+	}
+	switch p {
+	case "/connect-websocket",
+		"/voice/ws",
+		"/gateway/events",
+		"/gateway/rpc-mux",
+		"/gateway/terminal/stream",
+		"/gateway/audio/dictate",
+		"/gateway/cascade/stream":
+		return true
+	}
+	return strings.HasPrefix(p, "/gateway/sidecar-ui/") ||
+		strings.HasPrefix(p, "/gateway/dev-preview/")
+}
+
 func hasInnerWSUpgradeHeaders(r *http.Request) bool {
 	if r == nil {
+		return false
+	}
+	if strings.TrimSpace(r.Header.Get("Sec-WebSocket-Key")) == "" {
+		return false
+	}
+	if strings.TrimSpace(r.Header.Get("Sec-WebSocket-Version")) != "13" {
 		return false
 	}
 	hasUpgrade := false

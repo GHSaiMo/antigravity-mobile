@@ -826,6 +826,7 @@ func (h *Hub) probeCascadeOwner(ctx context.Context, cascadeID string, local htt
 			}
 		}
 		shouldSignal := false
+		shouldCancel := false
 		if !winnerDecided {
 			if hasHit {
 				higherPending := 0
@@ -835,6 +836,7 @@ func (h *Hub) probeCascadeOwner(ctx context.Context, cascadeID string, local htt
 				if higherPending == 0 {
 					winnerDecided = true
 					shouldSignal = true
+					shouldCancel = true
 				}
 			} else if pendingByRank[0]+pendingByRank[1]+pendingByRank[2] == 0 {
 				winnerDecided = true
@@ -843,7 +845,7 @@ func (h *Hub) probeCascadeOwner(ctx context.Context, cascadeID string, local htt
 		}
 		resMu.Unlock()
 		if shouldSignal {
-			if hasHit {
+			if shouldCancel {
 				cancel()
 			}
 			select {
