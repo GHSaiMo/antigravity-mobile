@@ -9,7 +9,9 @@ import com.antigravity.mobile.data.service.ConnectionStatus
 import com.antigravity.mobile.data.service.DemoGateway
 import com.antigravity.mobile.data.service.LiveActivityStatusHelper
 import com.antigravity.mobile.data.service.dismissAttention
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -310,6 +312,8 @@ internal fun ChatViewModel.clearBackgroundStateWithoutReconnect() {
     isAppInBackground = false
     backgroundDisconnectJob?.cancel()
     backgroundDisconnectJob = null
+    foregroundResumeJob?.cancel()
+    foregroundResumeJob = null
 }
 
 internal fun ChatViewModel.detachActiveStreamForRouteExit(expectedCascadeId: String? = null) {
@@ -321,6 +325,9 @@ internal fun ChatViewModel.detachActiveStreamForRouteExit(expectedCascadeId: Str
     clearBackgroundStateWithoutReconnect()
     fetchJob?.cancel()
     fetchJob = null
+    refreshJob?.cancel()
+    refreshJob = null
+    _isRefreshing.value = false
     stopRunningFallbackPolling()
     wsJob?.cancel()
     wsJob = null
@@ -334,6 +341,9 @@ internal fun ChatViewModel.resetSession() {
     clearBackgroundStateWithoutReconnect()
     fetchJob?.cancel()
     fetchJob = null
+    refreshJob?.cancel()
+    refreshJob = null
+    _isRefreshing.value = false
     runningFallbackPollJob?.cancel()
     runningFallbackPollJob = null
     undoPreviewJob?.cancel()
@@ -509,6 +519,9 @@ internal fun ChatViewModel.prepareSession(
     clearBackgroundStateWithoutReconnect()
     fetchJob?.cancel()
     fetchJob = null
+    refreshJob?.cancel()
+    refreshJob = null
+    _isRefreshing.value = false
     runningFallbackPollJob?.cancel()
     runningFallbackPollJob = null
     undoPreviewJob?.cancel()
@@ -699,6 +712,9 @@ internal fun ChatViewModel.initSession(
     if (isDifferentSession) {
         fetchJob?.cancel()
         fetchJob = null
+        refreshJob?.cancel()
+        refreshJob = null
+        _isRefreshing.value = false
         wsClient.disconnect()
     wsClient.lastConnectedRouteKey = null
         pendingOptimisticQueueItems.clear()
@@ -844,10 +860,19 @@ internal fun ChatViewModel.initSession(
     }
 
     // Hydrate cold disk cache on Dispatchers.IO first, then fetch latest messages via HTTP
-    fetchJob = viewModelScope.launch {
+    val expectedGeneration = sessionGeneration
+    fetchJob?.cancel()
+    val nextFetchJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
+        val selfJob = coroutineContext[Job]
         if (!isNewConversation && _uiState.value.messages.isEmpty()) {
             val coldCached = withContext(Dispatchers.IO) { cacheManager?.loadSession(cascadeId) }
-            if (coldCached != null && _uiState.value.cascadeId == cascadeId && _uiState.value.messages.isEmpty()) {
+            if (coldCached != null &&
+                fetchJob === selfJob &&
+                sessionGeneration == expectedGeneration &&
+                !isStreamDetached &&
+                _uiState.value.cascadeId == cascadeId &&
+                _uiState.value.messages.isEmpty()
+            ) {
                 _uiState.value = buildStateFromCachedSession(
                     cascadeId = cascadeId,
                     cached = coldCached,
@@ -891,7 +916,11 @@ internal fun ChatViewModel.initSession(
             knownEpoch = knownEpoch
         )
             .onSuccess { payload ->
-                if (_uiState.value.cascadeId == cascadeId) {
+                if (fetchJob === selfJob &&
+                    sessionGeneration == expectedGeneration &&
+                    !isStreamDetached &&
+                    _uiState.value.cascadeId == cascadeId
+                ) {
                     val incoming = payload.messages ?: emptyList()
                     val isIncrementalDelta = payload.incremental && !payload.truncated && deltaAfterOffset != null
                     val currentClientMaxStep = maxStepIndexOf(_uiState.value.messages)
@@ -1099,7 +1128,11 @@ internal fun ChatViewModel.initSession(
                 }
             }
             .onFailure { error ->
-                if (_uiState.value.cascadeId == cascadeId) {
+                if (fetchJob === selfJob &&
+                    sessionGeneration == expectedGeneration &&
+                    !isStreamDetached &&
+                    _uiState.value.cascadeId == cascadeId
+                ) {
                     if (isCancellationThrowable(error)) {
                         _uiState.value = _uiState.value.copy(
                             isLoading = false,
@@ -1127,7 +1160,12 @@ internal fun ChatViewModel.initSession(
                         deferredCachedPillJob?.cancel()
                         deferredCachedPillJob = viewModelScope.launch {
                             kotlinx.coroutines.delay(750L)
-                            if (_uiState.value.cascadeId == cascadeId && !_uiState.value.isSyncingLive && _uiState.value.messages.isNotEmpty()) {
+                            if (sessionGeneration == expectedGeneration &&
+                                !isStreamDetached &&
+                                _uiState.value.cascadeId == cascadeId &&
+                                !_uiState.value.isSyncingLive &&
+                                _uiState.value.messages.isNotEmpty()
+                            ) {
                                 _uiState.value = _uiState.value.copy(syncFailureWhileCached = "已显示缓存".loc)
                             }
                         }
@@ -1135,6 +1173,13 @@ internal fun ChatViewModel.initSession(
                 }
             }
     }
+    fetchJob = nextFetchJob
+    nextFetchJob.invokeOnCompletion {
+        if (fetchJob === nextFetchJob) {
+            fetchJob = null
+        }
+    }
+    nextFetchJob.start()
 
     wsClient.lastConnectedRouteKey = wsClient.currentEffectiveRouteKey()
     wsClient.connect(cascadeId)
@@ -1259,22 +1304,33 @@ internal fun ChatViewModel.resolveAwaitingForPayload(
 
 internal fun ChatViewModel.handleAppBackgrounded(graceMsOverride: Long? = null) {
     isAppInBackground = true
+    foregroundResumeJob?.cancel()
+    foregroundResumeJob = null
     backgroundDisconnectJob?.cancel()
     val state = _uiState.value
     val targetCascadeId = state.cascadeId
     val expectedGeneration = sessionGeneration
     val graceMs = graceMsOverride ?: if (state.isRunning || state.isAwaitingResponse) 25_000L else 8_000L
-    backgroundDisconnectJob = viewModelScope.launch {
-        delay(graceMs)
-        if (isAppInBackground &&
-            !isStreamDetached &&
-            sessionGeneration == expectedGeneration &&
-            _uiState.value.cascadeId == targetCascadeId
-        ) {
-            wsClient.disconnect(intentional = true)
-            stopRunningFallbackPolling()
+    val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+        val selfJob = coroutineContext[Job]
+        try {
+            backgroundGraceDelay(graceMs)
+            if (isAppInBackground &&
+                !isStreamDetached &&
+                sessionGeneration == expectedGeneration &&
+                _uiState.value.cascadeId == targetCascadeId
+            ) {
+                wsClient.disconnect(intentional = true)
+                stopRunningFallbackPolling()
+            }
+        } finally {
+            if (backgroundDisconnectJob === selfJob) {
+                backgroundDisconnectJob = null
+            }
         }
     }
+    backgroundDisconnectJob = job
+    job.start()
 }
 
 internal fun ChatViewModel.handleAppForegrounded() {
@@ -1283,6 +1339,8 @@ internal fun ChatViewModel.handleAppForegrounded() {
     isAppInBackground = false
     backgroundDisconnectJob?.cancel()
     backgroundDisconnectJob = null
+    foregroundResumeJob?.cancel()
+    foregroundResumeJob = null
 
     val nowMs = System.currentTimeMillis()
     if (nowMs - wsClient.lastResumeAtMs <= 1_000L) return
@@ -1295,87 +1353,118 @@ internal fun ChatViewModel.handleAppForegrounded() {
         liveActivityManager?.dismissAlert(activeCid)
     }
 
-    viewModelScope.launch {
-        val cm = wsClient.connectionManager
-        val p = prefs
-        cm?.noteForegroundResume()
-        var switchedToLan = false
-        if (cm != null && p != null && p.isPaired() && !p.isDemoMode && !DemoGateway.isEnabled) {
-            switchedToLan = cm.probeLanFastIfNeeded(p, force = false)
-            if (!switchedToLan) {
-                val lastProbe = cm.lastProbeTime.value
-                val probeStale = lastProbe == null || (System.currentTimeMillis() - lastProbe) > 15_000L
-                val hasDirectCandidate = ConnectionManager.normalizedEndpointKey(p.lanServerUrl) != null ||
-                    (!p.customServerUrl.isNullOrBlank() && ConnectionManager.isPrivateOrTailscaleHost(ConnectionManager.extractHost(p.customServerUrl!!)))
-                val activeIsPrivateDirect = !p.gatewayBaseUrl.isNullOrBlank() &&
-                    ConnectionManager.isPrivateOrTailscaleHost(ConnectionManager.extractHost(p.gatewayBaseUrl!!))
-                val needsVpnLanCheck = cm.isVpnActive && !cm.isDirectWifi && hasDirectCandidate && !activeIsPrivateDirect
-                val streamNotConnected = !isDraftCid && wsClient.connectionStatus.value != ConnectionStatus.CONNECTED
-                if (probeStale || needsVpnLanCheck || streamNotConnected) {
-                    launch(Dispatchers.IO) {
-                        cm.probeEndpoints(p)
+    val expectedGeneration = sessionGeneration
+    val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+        val selfJob = coroutineContext[Job]
+        try {
+            val cm = wsClient.connectionManager
+            val p = prefs
+            cm?.noteForegroundResume()
+            var switchedToLan = false
+            if (cm != null && p != null && p.isPaired() && !p.isDemoMode && !DemoGateway.isEnabled) {
+                switchedToLan = cm.probeLanFastIfNeeded(p, force = false)
+                if (!switchedToLan) {
+                    val lastProbe = cm.lastProbeTime.value
+                    val probeStale = lastProbe == null || (System.currentTimeMillis() - lastProbe) > 15_000L
+                    val hasDirectCandidate = ConnectionManager.normalizedEndpointKey(p.lanServerUrl) != null ||
+                        (!p.customServerUrl.isNullOrBlank() && ConnectionManager.isPrivateOrTailscaleHost(ConnectionManager.extractHost(p.customServerUrl!!)))
+                    val activeIsPrivateDirect = !p.gatewayBaseUrl.isNullOrBlank() &&
+                        ConnectionManager.isPrivateOrTailscaleHost(ConnectionManager.extractHost(p.gatewayBaseUrl!!))
+                    val needsVpnLanCheck = cm.isVpnActive && !cm.isDirectWifi && hasDirectCandidate && !activeIsPrivateDirect
+                    val streamNotConnected = !isDraftCid && wsClient.connectionStatus.value != ConnectionStatus.CONNECTED
+                    if (probeStale || needsVpnLanCheck || streamNotConnected) {
+                        launch(Dispatchers.IO) {
+                            cm.probeEndpoints(p)
+                        }
                     }
                 }
             }
+
+            if (isDraftCid ||
+                sessionGeneration != expectedGeneration ||
+                _uiState.value.cascadeId != activeCid ||
+                isAppInBackground ||
+                isStreamDetached
+            ) {
+                return@launch
+            }
+
+            val currentRouteKey = wsClient.currentEffectiveRouteKey()
+            val routeChanged = currentRouteKey != null && currentRouteKey != wsClient.lastConnectedRouteKey
+            wsClient.lastConnectedRouteKey = currentRouteKey
+
+            val healthy = hadActiveGraceWindow && wsClient.connectionStatus.value == ConnectionStatus.CONNECTED
+            val shouldForceReconnect = switchedToLan || routeChanged || !healthy
+            if (shouldForceReconnect) {
+                wsClient.connect(activeCid, force = true)
+            } else {
+                reconnectWebSocketIfDisconnected()
+            }
+            ensureWebSocketObserving()
+            ensureRunningFallbackPolling()
+            refresh()
+        } finally {
+            if (foregroundResumeJob === selfJob) {
+                foregroundResumeJob = null
+            }
         }
-
-        if (isDraftCid || _uiState.value.cascadeId != activeCid || isAppInBackground || isStreamDetached) return@launch
-
-        val currentRouteKey = wsClient.currentEffectiveRouteKey()
-        val routeChanged = currentRouteKey != null && currentRouteKey != wsClient.lastConnectedRouteKey
-        wsClient.lastConnectedRouteKey = currentRouteKey
-
-        val healthy = hadActiveGraceWindow && wsClient.connectionStatus.value == ConnectionStatus.CONNECTED
-        val shouldForceReconnect = switchedToLan || routeChanged || !healthy
-        if (shouldForceReconnect) {
-            wsClient.connect(activeCid, force = true)
-        } else {
-            reconnectWebSocketIfDisconnected()
-        }
-        ensureWebSocketObserving()
-        ensureRunningFallbackPolling()
-        refresh()
     }
+    foregroundResumeJob = job
+    job.start()
 }
 
 internal fun ChatViewModel.ensureRunningFallbackPolling() {
     if (isAppInBackground || isStreamDetached) return
-    val cid = _uiState.value.cascadeId
+    val initialState = _uiState.value
+    val cid = initialState.cascadeId
     if (cid.isBlank() || cid.startsWith("local_draft_") || cid.startsWith("draft_")) return
+    val shouldStart = initialState.isRunning ||
+        initialState.isAwaitingResponse ||
+        (liveActivityManager?.hasNotification(cid) == true)
+    if (!shouldStart) return
     if (runningFallbackPollJob?.isActive == true) return
 
-    runningFallbackPollJob = viewModelScope.launch {
-        while (isActive && !isAppInBackground && !isStreamDetached) {
-            val state = _uiState.value
-            val currentCid = state.cascadeId
-            if (currentCid.isBlank() || currentCid.startsWith("local_draft_") || currentCid.startsWith("draft_")) {
-                break
+    val expectedGeneration = sessionGeneration
+    val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+        val selfJob = coroutineContext[Job]
+        try {
+            while (isActive && !isAppInBackground && !isStreamDetached && sessionGeneration == expectedGeneration) {
+                val state = _uiState.value
+                val currentCid = state.cascadeId
+                if (currentCid.isBlank() || currentCid.startsWith("local_draft_") || currentCid.startsWith("draft_")) {
+                    break
+                }
+                val shouldPoll = state.isRunning ||
+                    state.isAwaitingResponse ||
+                    (liveActivityManager?.hasNotification(currentCid) == true)
+                if (!shouldPoll) {
+                    break
+                }
+                val wsConnected = wsClient.connectionStatus.value == ConnectionStatus.CONNECTED
+                delay(if (wsConnected) 10_000L else 3_500L)
+                if (isAppInBackground || isStreamDetached || sessionGeneration != expectedGeneration) break
+                val afterDelayState = _uiState.value
+                if (afterDelayState.cascadeId != currentCid) break
+                val stillShouldPoll = afterDelayState.isRunning ||
+                    afterDelayState.isAwaitingResponse ||
+                    (liveActivityManager?.hasNotification(currentCid) == true)
+                if (!stillShouldPoll) break
+                // Suspend redundant HTTP fetchMessages polling while the WebSocket stream is actively delivering frames.
+                if (wsClient.hasRecentFrame(withinMs = 20_000L)) {
+                    continue
+                }
+                if (!_isRefreshing.value) {
+                    refresh()
+                }
             }
-            val shouldPoll = state.isRunning ||
-                state.isAwaitingResponse ||
-                (liveActivityManager?.hasNotification(currentCid) == true)
-            if (!shouldPoll) {
-                break
-            }
-            val wsConnected = wsClient.connectionStatus.value == ConnectionStatus.CONNECTED
-            delay(if (wsConnected) 10_000L else 3_500L)
-            if (isAppInBackground || isStreamDetached) break
-            val afterDelayState = _uiState.value
-            if (afterDelayState.cascadeId != currentCid) break
-            val stillShouldPoll = afterDelayState.isRunning ||
-                afterDelayState.isAwaitingResponse ||
-                (liveActivityManager?.hasNotification(currentCid) == true)
-            if (!stillShouldPoll) break
-            // Suspend redundant HTTP fetchMessages polling while the WebSocket stream is actively delivering frames.
-            if (wsClient.hasRecentFrame(withinMs = 20_000L)) {
-                continue
-            }
-            if (!_isRefreshing.value) {
-                refresh()
+        } finally {
+            if (runningFallbackPollJob === selfJob) {
+                runningFallbackPollJob = null
             }
         }
-        runningFallbackPollJob = null
     }
+    runningFallbackPollJob = job
+    job.start()
 }
 
 internal fun ChatViewModel.stopRunningFallbackPolling() {
@@ -1389,7 +1478,7 @@ internal fun ChatViewModel.ensureWebSocketObserving() {
     wsJob = viewModelScope.launch {
         launch {
             wsClient.connectionStatus.collect { status ->
-                _uiState.value = _uiState.value.copy(connectionStatus = status)
+                _uiState.update { it.copy(connectionStatus = status) }
             }
         }
 
@@ -1673,12 +1762,19 @@ internal fun ChatViewModel.refresh(onComplete: (() -> Unit)? = null) {
         onComplete?.invoke()
         return
     }
+    val expectedGeneration = sessionGeneration
+    refreshJob?.cancel()
     _isRefreshing.value = true
-    viewModelScope.launch {
+    val job = viewModelScope.launch(start = CoroutineStart.LAZY) {
+        val selfJob = coroutineContext[Job]
         try {
             apiClient.fetchMessages(cid, limit = 25)
                 .onSuccess { payload ->
-                    if (_uiState.value.cascadeId == cid) {
+                    if (refreshJob === selfJob &&
+                        sessionGeneration == expectedGeneration &&
+                        !isStreamDetached &&
+                        _uiState.value.cascadeId == cid
+                    ) {
                         val incoming = payload.messages ?: emptyList()
                         val currentClientMaxStep = maxStepIndexOf(_uiState.value.messages)
                         val incomingMaxStep = maxStepIndexOf(incoming)
@@ -1858,10 +1954,15 @@ internal fun ChatViewModel.refresh(onComplete: (() -> Unit)? = null) {
                     }
                 }
         } finally {
-            _isRefreshing.value = false
+            if (refreshJob === selfJob) {
+                refreshJob = null
+                _isRefreshing.value = false
+            }
             onComplete?.invoke()
         }
     }
+    refreshJob = job
+    job.start()
 }
 
 internal fun ChatViewModel.loadOlderMessages() {

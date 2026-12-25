@@ -3,17 +3,22 @@ package com.antigravity.mobile.ui.viewmodel
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import com.antigravity.mobile.data.model.GatewayRuntimeState
 import com.antigravity.mobile.data.service.ApiClient
 import com.antigravity.mobile.data.service.ConnectionStatus
 import com.antigravity.mobile.data.service.DemoGateway
 import com.antigravity.mobile.data.service.PreferencesManager
 import com.antigravity.mobile.data.service.StreamWebSocketClient
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -22,6 +27,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 
 class ChatLifecycleBackgroundStateTest {
 
@@ -32,6 +38,7 @@ class ChatLifecycleBackgroundStateTest {
     fun setUp() {
         GatewayRuntimeState.sync(null, emptyList())
         ChatViewModel.activeOpenCascadeId = null
+        ApiClient.currentCascadeId = null
         DemoGateway.isEnabled = true
         DemoGateway.reset()
     }
@@ -40,43 +47,116 @@ class ChatLifecycleBackgroundStateTest {
     fun tearDown() {
         DemoGateway.isEnabled = false
         ChatViewModel.activeOpenCascadeId = null
+        ApiClient.currentCascadeId = null
     }
 
-    private fun createHarness(name: String): Triple<ChatViewModel, StreamWebSocketClient, PreferencesManager> {
+    private class GraceGate(val requestedMs: Long) {
+        private val releaseSignal = CompletableDeferred<Unit>()
+        val entered = CompletableDeferred<Unit>()
+        @Volatile
+        var wasCancelled: Boolean = false
+            private set
+
+        suspend fun await() {
+            entered.complete(Unit)
+            try {
+                releaseSignal.await()
+            } catch (ce: CancellationException) {
+                wasCancelled = true
+                throw ce
+            }
+        }
+
+        fun release() {
+            releaseSignal.complete(Unit)
+        }
+    }
+
+    private data class TestHarness(
+        val vm: ChatViewModel,
+        val wsClient: StreamWebSocketClient,
+        val prefs: PreferencesManager,
+        val graceGates: CopyOnWriteArrayList<GraceGate>,
+        private val store: ViewModelStore
+    ) {
+        fun close() {
+            // Cancel viewModelScope and invoke onCleared() before tearing down wsClient/DemoGateway
+            // so no in-flight fetch/read coroutines leak across tests.
+            store.clear()
+            wsClient.close()
+        }
+    }
+
+    private fun createHarness(name: String): TestHarness {
         val ctx = FakeContext(tempFolder.newFolder(name))
         val prefs = PreferencesManager(ctx).apply { enterDemoMode() }
         val apiClient = ApiClient(ctx, prefs, connectionManager = null)
         val wsClient = StreamWebSocketClient(prefs, connectionManager = null)
-        val vm = ChatViewModel(
-            apiClient = apiClient,
-            wsClient = wsClient,
-            prefs = prefs
-        )
-        return Triple(vm, wsClient, prefs)
+        val graceGates = CopyOnWriteArrayList<GraceGate>()
+        val store = ViewModelStore()
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return ChatViewModel(
+                    apiClient = apiClient,
+                    wsClient = wsClient,
+                    prefs = prefs
+                ).apply {
+                    backgroundGraceDelay = { graceMs ->
+                        val gate = GraceGate(graceMs)
+                        graceGates.add(gate)
+                        gate.await()
+                    }
+                } as T
+            }
+        }
+        val vm = ViewModelProvider(store, factory)[ChatViewModel::class.java]
+        return TestHarness(vm, wsClient, prefs, graceGates, store)
+    }
+
+    private suspend fun ChatViewModel.awaitInitialFetch() {
+        fetchJob?.join()
+    }
+
+    private suspend fun ChatViewModel.awaitForegroundResume() {
+        foregroundResumeJob?.join()
+        refreshJob?.join()
     }
 
     @Test
     fun `prepareSession cancels orphaned backgroundDisconnectJob and clears isAppInBackground`() = runBlocking {
-        val (vm, wsClient, _) = createHarness("prepare-clears-bg")
+        val harness = createHarness("prepare-clears-bg")
+        val vm = harness.vm
+        val wsClient = harness.wsClient
         try {
             vm.prepareSession("demo-chat-a")
             vm.initSession("demo-chat-a")
+            vm.awaitInitialFetch()
             assertEquals(ConnectionStatus.CONNECTED, wsClient.connectionStatus.value)
 
             // Simulate an orphaned background grace timer from Chat A.
             vm.handleAppBackgrounded(graceMsOverride = 60L)
+            val orphanedJob = vm.backgroundDisconnectJob
+            assertNotNull(orphanedJob)
             assertTrue(vm.isAppInBackground)
-            assertTrue(vm.backgroundDisconnectJob?.isActive == true)
+            assertTrue(orphanedJob!!.isActive)
+            val gate = harness.graceGates.single()
+            gate.entered.await()
+            assertEquals(60L, gate.requestedMs)
 
             // Enter Chat B within the grace window.
             vm.prepareSession("demo-chat-b")
             vm.initSession("demo-chat-b")
+            vm.awaitInitialFetch()
             assertFalse("prepareSession/initSession must reset isAppInBackground", vm.isAppInBackground)
             assertNull("prepareSession/initSession must cancel orphaned backgroundDisconnectJob", vm.backgroundDisconnectJob)
+            assertTrue("Orphaned backgroundDisconnectJob must be cancelled", orphanedJob.isCancelled)
+            assertTrue("Orphaned grace delay gate must observe cancellation", gate.wasCancelled)
             assertEquals(ConnectionStatus.CONNECTED, wsClient.connectionStatus.value)
 
-            // Wait past Chat A's 60ms grace window: Chat B's WS must stay alive.
-            delay(150L)
+            // Deterministically complete the cancelled timer past Chat A's grace window: Chat B's WS must stay alive.
+            gate.release()
+            orphanedJob.join()
             assertEquals(
                 "Orphaned backgroundDisconnectJob from Chat A must not kill Chat B's WebSocket",
                 ConnectionStatus.CONNECTED,
@@ -92,57 +172,78 @@ class ChatLifecycleBackgroundStateTest {
             )
             vm.stopRunningFallbackPolling()
         } finally {
-            wsClient.close()
+            harness.close()
         }
     }
 
     @Test
     fun `initSession without prepareSession clears background state and keeps subagent WS alive`() = runBlocking {
-        val (vm, wsClient, _) = createHarness("init-clears-bg")
+        val harness = createHarness("init-clears-bg")
+        val vm = harness.vm
+        val wsClient = harness.wsClient
         try {
             vm.initSession("demo-parent")
+            vm.awaitInitialFetch()
             assertEquals(ConnectionStatus.CONNECTED, wsClient.connectionStatus.value)
 
             vm.handleAppBackgrounded(graceMsOverride = 60L)
+            val orphanedJob = vm.backgroundDisconnectJob
+            assertNotNull(orphanedJob)
             assertTrue(vm.isAppInBackground)
+            val gate = harness.graceGates.single()
+            gate.entered.await()
 
             // Subagent navigation enters initSession directly without prepareSession.
             vm.initSession("demo-subagent")
+            vm.awaitInitialFetch()
             assertFalse(vm.isAppInBackground)
             assertNull(vm.backgroundDisconnectJob)
+            assertTrue(orphanedJob!!.isCancelled)
             assertEquals(ConnectionStatus.CONNECTED, wsClient.connectionStatus.value)
 
-            delay(150L)
+            gate.release()
+            orphanedJob.join()
             assertEquals(ConnectionStatus.CONNECTED, wsClient.connectionStatus.value)
         } finally {
-            wsClient.close()
+            harness.close()
         }
     }
 
     @Test
     fun `resetSession cancels pending backgroundDisconnectJob and clears isAppInBackground`() = runBlocking {
-        val (vm, wsClient, _) = createHarness("reset-clears-bg")
+        val harness = createHarness("reset-clears-bg")
+        val vm = harness.vm
         try {
             vm.prepareSession("demo-chat-a")
             vm.initSession("demo-chat-a")
+            vm.awaitInitialFetch()
             vm.handleAppBackgrounded(graceMsOverride = 60L)
+            val pendingJob = vm.backgroundDisconnectJob
+            assertNotNull(pendingJob)
             assertTrue(vm.isAppInBackground)
+            val gate = harness.graceGates.single()
+            gate.entered.await()
 
             vm.resetSession()
             assertFalse(vm.isAppInBackground)
             assertNull(vm.backgroundDisconnectJob)
+            assertTrue(pendingJob!!.isCancelled)
+            assertTrue(gate.wasCancelled)
             assertFalse(vm.isStreamDetached)
         } finally {
-            wsClient.close()
+            harness.close()
         }
     }
 
     @Test
     fun `handleBack detaches Chat A stream without leaking isAppInBackground and allows immediate Chat B or re-entry`() = runBlocking {
-        val (vm, wsClient, _) = createHarness("back-navigation")
+        val harness = createHarness("back-navigation")
+        val vm = harness.vm
+        val wsClient = harness.wsClient
         try {
             vm.prepareSession("demo-chat-a")
             vm.initSession("demo-chat-a")
+            vm.awaitInitialFetch()
             assertEquals(ConnectionStatus.CONNECTED, wsClient.connectionStatus.value)
 
             vm._uiState.value = vm._uiState.value.copy(isRunning = true)
@@ -164,6 +265,7 @@ class ChatLifecycleBackgroundStateTest {
             // Entering Chat B immediately reconnects WS and re-enables fallback polling.
             vm.prepareSession("demo-chat-b")
             vm.initSession("demo-chat-b")
+            vm.awaitInitialFetch()
             assertFalse(vm.isStreamDetached)
             assertFalse(vm.isAppInBackground)
             assertEquals(ConnectionStatus.CONNECTED, wsClient.connectionStatus.value)
@@ -178,54 +280,82 @@ class ChatLifecycleBackgroundStateTest {
             assertEquals(ConnectionStatus.DISCONNECTED, wsClient.connectionStatus.value)
             vm.prepareSession("demo-chat-b")
             vm.initSession("demo-chat-b")
+            vm.awaitInitialFetch()
             assertFalse(vm.isStreamDetached)
             assertEquals(ConnectionStatus.CONNECTED, wsClient.connectionStatus.value)
         } finally {
-            wsClient.close()
+            harness.close()
         }
     }
 
     @Test
     fun `genuine app background disconnects after grace window and foreground cancels within grace window`() = runBlocking {
-        val (vm, wsClient, _) = createHarness("real-bg-fg")
+        val harness = createHarness("real-bg-fg")
+        val vm = harness.vm
+        val wsClient = harness.wsClient
         try {
             vm.prepareSession("demo-chat-a")
             vm.initSession("demo-chat-a")
+            vm.awaitInitialFetch()
             assertEquals(ConnectionStatus.CONNECTED, wsClient.connectionStatus.value)
 
             // Staying backgrounded past grace window disconnects WS.
             vm.handleAppBackgrounded(graceMsOverride = 60L)
-            delay(150L)
+            val firstBgJob = vm.backgroundDisconnectJob
+            assertNotNull(firstBgJob)
+            val firstGate = harness.graceGates[0]
+            firstGate.entered.await()
+            assertEquals(60L, firstGate.requestedMs)
+            // Before grace expires, WS must remain connected.
+            assertEquals(ConnectionStatus.CONNECTED, wsClient.connectionStatus.value)
+
+            // Expire grace window deterministically.
+            firstGate.release()
+            firstBgJob!!.join()
             assertTrue(vm.isAppInBackground)
+            assertNull(vm.backgroundDisconnectJob)
             assertEquals(ConnectionStatus.DISCONNECTED, wsClient.connectionStatus.value)
 
             // Returning to foreground clears background flag and reconnects WS.
             wsClient.lastResumeAtMs = 0L
             vm.handleAppForegrounded()
-            delay(50L)
+            vm.awaitForegroundResume()
             assertFalse(vm.isAppInBackground)
             assertEquals(ConnectionStatus.CONNECTED, wsClient.connectionStatus.value)
 
             // Returning within grace window cancels disconnect and preserves WS.
             vm.handleAppBackgrounded(graceMsOverride = 120L)
-            delay(20L)
+            val secondBgJob = vm.backgroundDisconnectJob
+            assertNotNull(secondBgJob)
+            val secondGate = harness.graceGates[1]
+            secondGate.entered.await()
+            assertEquals(120L, secondGate.requestedMs)
+            assertEquals(ConnectionStatus.CONNECTED, wsClient.connectionStatus.value)
+
             wsClient.lastResumeAtMs = 0L
             vm.handleAppForegrounded()
-            delay(180L)
+            assertTrue("Foregrounding within grace window must cancel pending disconnect timer", secondBgJob!!.isCancelled)
+            assertTrue(secondGate.wasCancelled)
+            secondGate.release()
+            secondBgJob.join()
+            vm.awaitForegroundResume()
             assertFalse(vm.isAppInBackground)
             assertNull(vm.backgroundDisconnectJob)
             assertEquals(ConnectionStatus.CONNECTED, wsClient.connectionStatus.value)
         } finally {
-            wsClient.close()
+            harness.close()
         }
     }
 
     @Test
     fun `clearBackgroundStateWithoutReconnect clears flag without reviving detached chat WS`() = runBlocking {
-        val (vm, wsClient, _) = createHarness("clear-bg-no-reconnect")
+        val harness = createHarness("clear-bg-no-reconnect")
+        val vm = harness.vm
+        val wsClient = harness.wsClient
         try {
             vm.prepareSession("demo-chat-a")
             vm.initSession("demo-chat-a")
+            vm.awaitInitialFetch()
             vm.detachActiveStreamForRouteExit("demo-chat-a")
             assertEquals(ConnectionStatus.DISCONNECTED, wsClient.connectionStatus.value)
 
@@ -235,7 +365,54 @@ class ChatLifecycleBackgroundStateTest {
             assertNull(vm.backgroundDisconnectJob)
             assertEquals(ConnectionStatus.DISCONNECTED, wsClient.connectionStatus.value)
         } finally {
-            wsClient.close()
+            harness.close()
+        }
+    }
+
+    @Test
+    fun `handleBack cancels in-flight fetch and refresh jobs and prevents detached state clobber`() = runBlocking {
+        val harness = createHarness("detach-cancels-inflight")
+        val vm = harness.vm
+        val wsClient = harness.wsClient
+        try {
+            vm.prepareSession("demo-chat-a")
+            vm.initSession("demo-chat-a")
+            val inFlightFetch = vm.fetchJob
+            vm.refresh()
+            val inFlightRefresh = vm.refreshJob
+
+            vm.handleBack("demo-chat-a", "")
+            inFlightFetch?.join()
+            inFlightRefresh?.join()
+
+            assertTrue(vm.isStreamDetached)
+            assertNull(vm.fetchJob)
+            assertNull(vm.refreshJob)
+            assertFalse(vm.isRefreshing.value)
+            assertEquals(ConnectionStatus.DISCONNECTED, wsClient.connectionStatus.value)
+            assertNull(vm.runningFallbackPollJob)
+        } finally {
+            harness.close()
+        }
+    }
+
+    @Test
+    fun `ensureRunningFallbackPolling does not retain completed job when session is idle`() = runBlocking {
+        val harness = createHarness("idle-poll-no-stale-job")
+        val vm = harness.vm
+        try {
+            vm.prepareSession("demo-chat-a")
+            vm.initSession("demo-chat-a")
+            vm.awaitInitialFetch()
+
+            vm._uiState.value = vm._uiState.value.copy(isRunning = false, isAwaitingResponse = false)
+            vm.ensureRunningFallbackPolling()
+            assertNull(
+                "Idle session must not launch or retain a completed runningFallbackPollJob",
+                vm.runningFallbackPollJob
+            )
+        } finally {
+            harness.close()
         }
     }
 

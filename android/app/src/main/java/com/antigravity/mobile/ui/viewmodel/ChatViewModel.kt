@@ -652,13 +652,17 @@ class ChatViewModel(
     var onConversationUpdated: ((ConversationItem) -> Unit)? = null
     var onConversationDeleted: ((String) -> Unit)? = null
 
-    internal var wsJob: Job? = null
-    internal var fetchJob: Job? = null
-    internal var runningFallbackPollJob: Job? = null
-    internal var backgroundDisconnectJob: Job? = null
-    internal var isAppInBackground: Boolean = false
-    internal var isStreamDetached: Boolean = false
-    internal var sessionGeneration: Long = 0L
+    @Volatile internal var wsJob: Job? = null
+    @Volatile internal var fetchJob: Job? = null
+    @Volatile internal var refreshJob: Job? = null
+    @Volatile internal var foregroundResumeJob: Job? = null
+    @Volatile internal var runningFallbackPollJob: Job? = null
+    @Volatile internal var backgroundDisconnectJob: Job? = null
+    @Volatile internal var isAppInBackground: Boolean = false
+    @Volatile internal var isStreamDetached: Boolean = false
+    @Volatile internal var sessionGeneration: Long = 0L
+    /** Injectable delay used by background grace timer so unit tests can drive expiry deterministically. */
+    internal var backgroundGraceDelay: suspend (Long) -> Unit = { delayMs -> delay(delayMs) }
     internal var mentionSearchJob: Job? = null
     internal var undoPreviewJob: Job? = null
     internal var pendingOptimisticMessageId: String? = null
@@ -1263,12 +1267,17 @@ class ChatViewModel(
         runningFallbackPollJob = null
         backgroundDisconnectJob?.cancel()
         backgroundDisconnectJob = null
+        foregroundResumeJob?.cancel()
+        foregroundResumeJob = null
         isAppInBackground = false
         isStreamDetached = true
         wsJob?.cancel()
         wsJob = null
         fetchJob?.cancel()
         fetchJob = null
+        refreshJob?.cancel()
+        refreshJob = null
+        _isRefreshing.value = false
         justSyncedDismissJob?.cancel()
         justSyncedDismissJob = null
         deferredCachedPillJob?.cancel()
