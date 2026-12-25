@@ -661,6 +661,43 @@ public struct ConversationListView: View {
                 }
                 if #available(iOS 26.0, *) {
                     if !usesSplitLayout {
+                        #if compiler(>=6.4.1)
+                        if #available(iOS 27.1, *) {
+                            VerticalBarHostNetworkToolbarContent(
+                                isPaired: settings.isPaired,
+                                isDemoMode: settings.isDemoMode,
+                                linkMonitor: viewModel.linkMonitor,
+                                onOpenSettingsRoot: {
+                                    dismissHomeDiscoveryTooltips()
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    settingsInitialDestination = nil
+                                    showSettings = true
+                                },
+                                onOpenPairedHosts: {
+                                    dismissHomeDiscoveryTooltips()
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    settingsInitialDestination = .pairedHosts
+                                    showSettings = true
+                                },
+                                onOpenNetworkDiagnostics: {
+                                    dismissHomeDiscoveryTooltips()
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    settingsInitialDestination = .networkDiagnostics
+                                    showSettings = true
+                                },
+                                onSelectGatewayProfile: { profile in
+                                    dismissHomeDiscoveryTooltips()
+                                    resetEasterEggTapStreak()
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    _ = GatewaySwitcher.shared.switchTo(
+                                        profileId: profile.id,
+                                        currentConversations: viewModel.conversations,
+                                        showToast: true
+                                    )
+                                }
+                            )
+                        }
+                        #endif
                         ToolbarItem(placement: .bottomBar) {
                             homeQuickViewMenuToolbarButton
                         }

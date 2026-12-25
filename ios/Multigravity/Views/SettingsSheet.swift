@@ -6,6 +6,8 @@ import UserNotifications
 
 public enum SettingsInitialDestination: Hashable, Sendable {
     case hostUpdates(profileId: String? = nil)
+    case pairedHosts
+    case networkDiagnostics
 }
 
 public struct SettingsSheet: View {
@@ -69,6 +71,25 @@ public struct SettingsSheet: View {
         self.onUpstreamLaunched = onUpstreamLaunched
     }
     
+    private var pairedHostsDestinationView: some View {
+        PairedHostsSettingsView(
+            onAddGateway: {
+                if let onAddGateway {
+                    onAddGateway()
+                    dismiss()
+                } else {
+                    dismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        NotificationCenter.default.post(name: .requestAddGatewayFromSettings, object: nil)
+                    }
+                }
+            },
+            onDismissSettings: {
+                dismiss()
+            }
+        )
+    }
+
     public var body: some View {
         NavigationStack(path: $navPath) {
             Form {
@@ -94,22 +115,7 @@ public struct SettingsSheet: View {
                 ) {
                     if canManageHosts {
                         NavigationLink {
-                            PairedHostsSettingsView(
-                                onAddGateway: {
-                                    if let onAddGateway {
-                                        onAddGateway()
-                                        dismiss()
-                                    } else {
-                                        dismiss()
-                                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                                            NotificationCenter.default.post(name: .requestAddGatewayFromSettings, object: nil)
-                                        }
-                                    }
-                                },
-                                onDismissSettings: {
-                                    dismiss()
-                                }
-                            )
+                            pairedHostsDestinationView
                         } label: {
                             HStack(spacing: 8) {
                                 Text("已配对主机")
@@ -970,6 +976,13 @@ public struct SettingsSheet: View {
                             if let gStatus { gatewayUpdateStatus = gStatus }
                         }
                     )
+                case .pairedHosts:
+                    pairedHostsDestinationView
+                case .networkDiagnostics:
+                    NetworkDiagnosticsSettingsView(
+                        linkMonitor: linkMonitor,
+                        onUpstreamLaunched: onUpstreamLaunched
+                    )
                 }
             }
         }
@@ -977,7 +990,13 @@ public struct SettingsSheet: View {
         .onAppear {
             if !hasAppliedInitialDestination, let dest = initialDestination {
                 hasAppliedInitialDestination = true
-                if settings.isPaired && !settings.isDemoMode {
+                let canOpenInitialDestination: Bool = switch dest {
+                case .networkDiagnostics:
+                    settings.isPaired
+                case .hostUpdates, .pairedHosts:
+                    settings.isPaired && !settings.isDemoMode
+                }
+                if canOpenInitialDestination {
                     navPath.append(dest)
                 }
             }

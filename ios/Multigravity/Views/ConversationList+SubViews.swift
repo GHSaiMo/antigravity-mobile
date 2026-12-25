@@ -93,6 +93,163 @@ struct SharePendingDeliveryPillV27: View {
         .padding(.bottom, toolbarVerticalEdge != nil ? 16 : 76)
     }
 }
+
+/// iPhone Duo (iOS 27.1+ vertical side-bar mode) quick access button positioned directly above
+/// Filter and Search in `.bottomBar`. Completely omitted on standard iPhones, iPads, and Duo
+/// unfolded split layout where `toolbarVerticalEdge == nil`.
+/// - Tap: opens Settings directly at Paired Hosts & Network (Sections 1–2).
+/// - Long-press: quick menu for multi-host switching and direct jumps to Paired Hosts / Network Diagnostics.
+@available(iOS 27.1, *)
+struct VerticalBarHostNetworkToolbarContent: ToolbarContent {
+    @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
+
+    let isPaired: Bool
+    let isDemoMode: Bool
+    let linkMonitor: ConversationEventsClient
+    let onOpenSettingsRoot: () -> Void
+    let onOpenPairedHosts: () -> Void
+    let onOpenNetworkDiagnostics: () -> Void
+    let onSelectGatewayProfile: (GatewayProfile) -> Void
+
+    @ToolbarContentBuilder
+    var body: some ToolbarContent {
+        if toolbarVerticalEdge != nil && isPaired {
+            ToolbarItem(placement: .bottomBar) {
+                VerticalBarHostNetworkQuickButton(
+                    isDemoMode: isDemoMode,
+                    linkMonitor: linkMonitor,
+                    onOpenSettingsRoot: onOpenSettingsRoot,
+                    onOpenPairedHosts: onOpenPairedHosts,
+                    onOpenNetworkDiagnostics: onOpenNetworkDiagnostics,
+                    onSelectGatewayProfile: onSelectGatewayProfile
+                )
+            }
+            ToolbarSpacer(.fixed, placement: .bottomBar)
+        }
+    }
+}
+
+@available(iOS 27.1, *)
+private struct VerticalBarHostNetworkQuickButton: View {
+    let isDemoMode: Bool
+    let linkMonitor: ConversationEventsClient
+    let onOpenSettingsRoot: () -> Void
+    let onOpenPairedHosts: () -> Void
+    let onOpenNetworkDiagnostics: () -> Void
+    let onSelectGatewayProfile: (GatewayProfile) -> Void
+
+    private var gatewayStore: GatewayProfileStore { GatewayProfileStore.shared }
+
+    var body: some View {
+        Menu {
+            if !isDemoMode && gatewayStore.hasMultipleGateways {
+                Section(String(localized: "已配对主机")) {
+                    ForEach(gatewayStore.profiles) { profile in
+                        let isActive = gatewayStore.activeProfileId == profile.id
+                        Button {
+                            guard !isActive else { return }
+                            onSelectGatewayProfile(profile)
+                        } label: {
+                            if isActive {
+                                Label(profile.resolvedDisplayName, systemImage: "checkmark")
+                            } else {
+                                Label(profile.resolvedDisplayName, systemImage: profile.platformIconName)
+                            }
+                        }
+                    }
+                }
+                Divider()
+            }
+
+            if !isDemoMode {
+                Button {
+                    onOpenPairedHosts()
+                } label: {
+                    Label(String(localized: "已配对主机"), systemImage: "desktopcomputer")
+                }
+            }
+
+            Button {
+                onOpenNetworkDiagnostics()
+            } label: {
+                Label(String(localized: "网络连接与诊断"), systemImage: "wifi")
+            }
+
+            Button {
+                onOpenSettingsRoot()
+            } label: {
+                Label(String(localized: "设置"), systemImage: "gearshape")
+            }
+        } label: {
+            VerticalBarHostNetworkIconView(
+                isDemoMode: isDemoMode,
+                linkMonitor: linkMonitor
+            )
+        } primaryAction: {
+            onOpenSettingsRoot()
+        }
+        .tint(Color.primary)
+        .menuOrder(.fixed)
+        .accessibilityIdentifier("mgy.duoHostNetworkQuickButton")
+    }
+}
+
+/// Isolated status icon view so heartbeat transitions never re-evaluate the parent list body.
+/// Schedules only discrete link-health transition dates (no 1Hz/60Hz ProMotion wakeups).
+@available(iOS 27.1, *)
+private struct VerticalBarHostNetworkIconView: View {
+    let isDemoMode: Bool
+    let linkMonitor: ConversationEventsClient
+
+    private func nextTransitionDates() -> [Date] {
+        guard !isDemoMode, linkMonitor.isStarted else { return [] }
+        let now = Date()
+        var dates: [Date] = [now]
+        if !linkMonitor.isConnected {
+            if let started = linkMonitor.startedAt {
+                let deadline = started.addingTimeInterval(LinkHealthState.connectingGrace + 0.1)
+                if deadline > now { dates.append(deadline) }
+            }
+        } else if linkMonitor.supportsBeat, let last = linkMonitor.lastBeatAt {
+            let warn = last.addingTimeInterval(LinkHealthState.attentionAfter + 0.1)
+            let drop = last.addingTimeInterval(LinkHealthState.disconnectedAfter + 0.1)
+            if warn > now { dates.append(warn) }
+            if drop > now { dates.append(drop) }
+        }
+        return dates
+    }
+
+    private func resolvedStatus(at now: Date) -> (dotColor: Color, statusLabel: String) {
+        if isDemoMode {
+            return (.green, String(localized: "演示模式"))
+        }
+        let state = linkMonitor.linkState(at: now)
+        return (state.dotColor, state.title)
+    }
+
+    var body: some View {
+        let dates = nextTransitionDates()
+        TimelineView(.explicit(dates)) { context in
+            let status = resolvedStatus(at: context.date)
+            ZStack(alignment: .topTrailing) {
+                Image(systemName: "network")
+                    .font(.system(size: 17, weight: .semibold))
+                Circle()
+                    .fill(status.dotColor)
+                    .frame(width: 8, height: 8)
+                    .overlay(
+                        Circle()
+                            .stroke(Color(uiColor: .systemBackground), lineWidth: 1.5)
+                    )
+                    .offset(x: 4, y: -3)
+            }
+            .frame(width: 32, height: 32)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(String(localized: "已配对主机")) · \(String(localized: "网络"))")
+            .accessibilityValue(status.statusLabel)
+        }
+    }
+}
 #endif
 
 /// Row interactions: long-press native context menu with Pin, Mute, Rename, Archive, Copy Session ID, and Delete.
