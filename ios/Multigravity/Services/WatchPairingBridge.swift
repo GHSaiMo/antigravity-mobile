@@ -247,7 +247,7 @@ public final class WatchPairingBridge: NSObject {
             }
         case "open_cascade":
             if let cid = (payload["cascadeId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !cid.isEmpty {
+               CacheManager.isValidCascadeId(cid) {
                 let gwId = (payload["gatewayId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
                 PushNotificationManager.shared.route(.cascade(cascadeId: cid, gatewayId: gwId?.isEmpty == true ? nil : gwId))
             }

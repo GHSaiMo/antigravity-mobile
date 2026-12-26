@@ -62,7 +62,7 @@ public enum SidecarURLBuilder {
     ) -> SidecarPanelLaunch? {
         let cleanRaw = rawURLString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard cleanRaw.lowercased().hasPrefix("sidecar://") else { return nil }
-        guard !cleanRaw.contains("\r"), !cleanRaw.contains("\n"), !cleanRaw.contains("\0"), !cleanRaw.contains("\\") else {
+        guard !HTTP11Codec.containsASCIIControlCharacter(cleanRaw), !cleanRaw.contains("\\") else {
             return nil
         }
 
@@ -115,7 +115,11 @@ public enum SidecarURLBuilder {
         var comps = URLComponents()
         comps.path = baseRelPath
         if let rawQuery, !rawQuery.isEmpty {
-            comps.percentEncodedQuery = rawQuery
+            if HTTP11Codec.isValidPercentEncoded(rawQuery, allowed: .urlQueryAllowed) {
+                comps.percentEncodedQuery = rawQuery
+            } else {
+                comps.query = rawQuery
+            }
         }
         var items = (comps.queryItems ?? []).filter { item in
             let lk = item.name.lowercased()
@@ -128,7 +132,11 @@ public enum SidecarURLBuilder {
         items.append(URLQueryItem(name: "mgy_theme", value: isLightTheme ? "light" : "dark"))
         comps.queryItems = items
         if let rawFragment, !rawFragment.isEmpty {
-            comps.percentEncodedFragment = rawFragment
+            if HTTP11Codec.isValidPercentEncoded(rawFragment, allowed: .urlFragmentAllowed) {
+                comps.percentEncodedFragment = rawFragment
+            } else {
+                comps.fragment = rawFragment
+            }
         }
         guard let relativeTarget = comps.string,
               DesktopWorkbenchLoopbackProxy.isPathAllowedByScope(relativeTarget, allowedPrefix: "/gateway/sidecar-ui/\(scopeSeg)") else {
@@ -369,6 +377,9 @@ private final class SidecarBrowserController: NSObject {
     func stop() {
         isStopped = true
         observations.removeAll()
+        if let wv = webView {
+            MGYWebViewClipboardBridge.removeUserInteractionTracker(from: wv)
+        }
         webView?.stopLoading()
         webView?.navigationDelegate = nil
         webView?.uiDelegate = nil
@@ -443,7 +454,9 @@ extension SidecarBrowserController: WKNavigationDelegate, WKUIDelegate {
         if (scheme == "http" || scheme == "https"),
            isMainFrame,
            navigationAction.navigationType == .linkActivated {
-            UIApplication.shared.open(url)
+            if MGYWebViewClipboardBridge.hasRecentUserTouch(on: webView) {
+                _ = MGYWebViewClipboardBridge.presentSafariLink(from: webView, url: url)
+            }
             decisionHandler(.cancel)
             return
         }
@@ -459,8 +472,10 @@ extension SidecarBrowserController: WKNavigationDelegate, WKUIDelegate {
         guard let url = navigationAction.request.url else { return nil }
         if isOwnOrigin(url) {
             webView.load(navigationAction.request)
-        } else if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
-            UIApplication.shared.open(url)
+        } else if let scheme = url.scheme?.lowercased(),
+                  (scheme == "http" || scheme == "https"),
+                  MGYWebViewClipboardBridge.hasRecentUserTouch(on: webView) {
+            _ = MGYWebViewClipboardBridge.presentSafariLink(from: webView, url: url)
         }
         return nil
     }
@@ -512,11 +527,16 @@ private struct SidecarWebViewRepresentable: UIViewRepresentable {
         wv.isOpaque = false
         wv.backgroundColor = .clear
         wv.scrollView.backgroundColor = .clear
+        MGYWebViewClipboardBridge.installUserInteractionTracker(on: wv)
         controller.attach(webView: wv)
         return wv
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {}
+
+    static func dismantleUIView(_ uiView: WKWebView, coordinator: ()) {
+        MGYWebViewClipboardBridge.removeUserInteractionTracker(from: uiView)
+    }
 }
 
 public struct SidecarBrowserSheet: View {
@@ -1754,11 +1774,14 @@ private final class DevPreviewBrowserController: NSObject {
     func stop() {
         isStopped = true
         observations.removeAll()
-        webView?.configuration.userContentController.removeScriptMessageHandler(forName: DevPreviewElementPickerScript.handlerName)
-        webView?.configuration.userContentController.removeScriptMessageHandler(forName: DevPreviewDiagnosticScript.handlerName)
-        webView?.stopLoading()
-        webView?.navigationDelegate = nil
-        webView?.uiDelegate = nil
+        if let wv = webView {
+            MGYWebViewClipboardBridge.removeUserInteractionTracker(from: wv)
+            wv.configuration.userContentController.removeScriptMessageHandler(forName: DevPreviewElementPickerScript.handlerName)
+            wv.configuration.userContentController.removeScriptMessageHandler(forName: DevPreviewDiagnosticScript.handlerName)
+            wv.stopLoading()
+            wv.navigationDelegate = nil
+            wv.uiDelegate = nil
+        }
         webView = nil
         proxy?.stop()
         proxy = nil
@@ -1839,7 +1862,9 @@ extension DevPreviewBrowserController: WKNavigationDelegate, WKUIDelegate {
         if (scheme == "http" || scheme == "https"),
            isMainFrame,
            navigationAction.navigationType == .linkActivated {
-            UIApplication.shared.open(url)
+            if MGYWebViewClipboardBridge.hasRecentUserTouch(on: webView) {
+                _ = MGYWebViewClipboardBridge.presentSafariLink(from: webView, url: url)
+            }
             decisionHandler(.cancel)
             return
         }
@@ -1855,8 +1880,10 @@ extension DevPreviewBrowserController: WKNavigationDelegate, WKUIDelegate {
         guard let url = navigationAction.request.url else { return nil }
         if isOwnOrigin(url) {
             webView.load(navigationAction.request)
-        } else if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
-            UIApplication.shared.open(url)
+        } else if let scheme = url.scheme?.lowercased(),
+                  (scheme == "http" || scheme == "https"),
+                  MGYWebViewClipboardBridge.hasRecentUserTouch(on: webView) {
+            _ = MGYWebViewClipboardBridge.presentSafariLink(from: webView, url: url)
         }
         return nil
     }
@@ -1920,11 +1947,18 @@ private struct DevPreviewWebViewRepresentable: UIViewRepresentable {
         wv.isOpaque = true
         wv.backgroundColor = .systemBackground
         wv.scrollView.backgroundColor = .systemBackground
+        MGYWebViewClipboardBridge.installUserInteractionTracker(on: wv)
         controller.attach(webView: wv)
         return wv
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {}
+
+    static func dismantleUIView(_ uiView: WKWebView, coordinator: ()) {
+        MGYWebViewClipboardBridge.removeUserInteractionTracker(from: uiView)
+        uiView.configuration.userContentController.removeScriptMessageHandler(forName: DevPreviewElementPickerScript.handlerName)
+        uiView.configuration.userContentController.removeScriptMessageHandler(forName: DevPreviewDiagnosticScript.handlerName)
+    }
 }
 
 public struct DevPreviewSheet: View {

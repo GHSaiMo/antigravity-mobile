@@ -10,7 +10,15 @@ public final class DraftFileStore: @unchecked Sendable {
     private let lock = NSLock()
     private var storageNamespace: String = ""
     private var hasFilesCache: [String: Bool] = [:]
+    private static let maxHasFilesCacheEntries = 512
     private var existingDraftDirs: Set<String>? = nil
+
+    private func setHasFilesCachedLocked(_ key: String, _ present: Bool) {
+        if hasFilesCache[key] == nil && hasFilesCache.count >= Self.maxHasFilesCacheEntries {
+            hasFilesCache.removeAll(keepingCapacity: true)
+        }
+        hasFilesCache[key] = present
+    }
 
     private func safeKey(_ key: String) -> String {
         let cleaned = key
@@ -116,12 +124,12 @@ public final class DraftFileStore: @unchecked Sendable {
         let dir = rootLocked.appendingPathComponent(safe, isDirectory: true)
         let meta = dir.appendingPathComponent("meta.json")
         if files.isEmpty {
-            hasFilesCache[key] = false
+            setHasFilesCachedLocked(key, false)
             existingDraftDirs?.remove(safe)
             try? FileManager.default.removeItem(at: dir)
             return
         }
-        hasFilesCache[key] = true
+        setHasFilesCachedLocked(key, true)
         existingDraftDirs?.insert(safe)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(files) {
@@ -153,6 +161,10 @@ public final class DraftFileStore: @unchecked Sendable {
     public func load(key: String) -> [DraftFile] {
         guard !key.isEmpty else { return [] }
         lock.lock(); defer { lock.unlock() }
+        return loadLocked(key: key)
+    }
+
+    private func loadLocked(key: String) -> [DraftFile] {
         let dir = directoryLocked(for: key)
         guard let data = try? Data(contentsOf: dir.appendingPathComponent("meta.json")),
               let files = try? JSONDecoder().decode([DraftFile].self, from: data) else { return [] }
@@ -168,22 +180,17 @@ public final class DraftFileStore: @unchecked Sendable {
     
     public func hasFiles(for key: String) -> Bool {
         guard !key.isEmpty else { return false }
-        lock.lock()
+        lock.lock(); defer { lock.unlock() }
         if let cached = hasFilesCache[key] {
-            lock.unlock()
             return cached
         }
         let dirs = ensureExistingDirsLoadedLocked()
         if !dirs.contains(safeKey(key)) {
-            hasFilesCache[key] = false
-            lock.unlock()
+            setHasFilesCachedLocked(key, false)
             return false
         }
-        lock.unlock()
-        let present = !load(key: key).isEmpty
-        lock.lock()
-        hasFilesCache[key] = present
-        lock.unlock()
+        let present = !loadLocked(key: key).isEmpty
+        setHasFilesCachedLocked(key, present)
         return present
     }
 
@@ -206,7 +213,7 @@ public final class DraftFileStore: @unchecked Sendable {
     public func clear(key: String) {
         guard !key.isEmpty else { return }
         lock.lock(); defer { lock.unlock() }
-        hasFilesCache[key] = false
+        setHasFilesCachedLocked(key, false)
         existingDraftDirs?.remove(safeKey(key))
         try? FileManager.default.removeItem(at: directoryLocked(for: key))
     }

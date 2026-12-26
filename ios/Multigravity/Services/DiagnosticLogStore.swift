@@ -255,11 +255,14 @@ public final class DiagnosticLogStore: @unchecked Sendable {
     private nonisolated static let urlUserinfoRegex = try? NSRegularExpression(
         pattern: "(?i)([a-z][a-z0-9+.\\-]*://)([^\\s/@:]+:[^\\s/@]+)@"
     )
+    private nonisolated static let loopbackBootSecretRegex = try? NSRegularExpression(
+        pattern: "(?i)(/__mgy_app_boot\\?[^\\s\"']*\\bs=)([^&\\s\"']+)"
+    )
     private nonisolated static let querySecretRegex = try? NSRegularExpression(
-        pattern: "(?i)([?&](?:token|auth_token|access_token|refresh_token|device_token|relay_token|session_token|code|pk|secret|key|api_key|apikey|auth|csrf|sig|signature|x-amz-signature|x-amz-credential|x-amz-security-token)=)([^&\\s\"']+)"
+        pattern: "(?i)([?&](?:token|ticket|auth_token|access_token|refresh_token|device_token|relay_token|session_token|code|pk|secret|client_secret|key|api_key|apikey|auth|csrf|sig|signature|cf_access_client_id|cf_access_client_secret|x-amz-signature|x-amz-credential|x-amz-security-token)=)([^&\\s\"']+)"
     )
     private nonisolated static let sensitiveKVRegex = try? NSRegularExpression(
-        pattern: "(?i)([\"']?\\b(?:[a-z0-9_\\-]*[_\\-](?:token|secret|key)|token|csrf|secret|password|passwd|apikey|jwt|sig|signature|cf-access-client-id|x-auth-token|x-admin-token|x-antigravity-token|x-device-token|x-api-key|x-codeium-csrf-token|x-amz-signature|pk|pair_code|pairing_code)\\b[\"']?\\s*[:=]\\s*[\"']?)([^\\s\"&,;'\\]\\}]+)"
+        pattern: "(?i)([\"']?\\b(?:[a-z0-9_\\-]*[_\\-](?:token|secret|key)|token|ticket|csrf|secret|client_secret|password|passwd|apikey|jwt|sig|signature|__mgy_loopback_sid|cf-access-client-id|cf-access-client-secret|x-auth-token|x-admin-token|x-antigravity-token|x-device-token|x-api-key|x-codeium-csrf-token|x-amz-signature|pk|pair_code|pairing_code)\\b[\"']?\\s*[:=]\\s*[\"']?)([^\\s\"&,;'\\]\\}]+)"
     )
     private nonisolated static let cliTokenFlagRegex = try? NSRegularExpression(
         pattern: "(?i)(--[a-z0-9_\\-]*(?:token|secret|key|password|passwd|auth|csrf)[a-z0-9_\\-]*(?:\\s*=\\s*|\\s+)[\"']?)([^\\s\"'&;]+)"
@@ -1561,6 +1564,9 @@ public final class DiagnosticLogStore: @unchecked Sendable {
         }
         if let rx = urlUserinfoRegex {
             s = rx.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "$1<redacted>@")
+        }
+        if let rx = loopbackBootSecretRegex {
+            s = rx.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "$1<redacted>")
         }
         if let rx = querySecretRegex {
             s = rx.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "$1<redacted>")

@@ -36,6 +36,10 @@ enum HTTP11CodecFramingTests {
     static func main() {
         testChunkedLengthOverflowRejectedWithoutTrap()
         testContentLengthValidation()
+        testStrictHexChunkSizeRejectedEverywhere()
+        testResponseAccumulatorCumulativeChunkBudget()
+        testSafePercentEncodedAndQueryParsingNeverTraps()
+        testASCIIControlCharacterDetection()
         print("HTTP11CodecFramingTests passed")
     }
 
@@ -92,5 +96,72 @@ enum HTTP11CodecFramingTests {
         assertThrowsURLError(.dataLengthExceedsMaximum, "oversized Content-Length must be rejected") {
             _ = try HTTP11Codec.validatedContentLength(values: ["\(maxBody + 1)"], maxBytes: maxBody)
         }
+    }
+
+    static func testStrictHexChunkSizeRejectedEverywhere() {
+        assertEqual(HTTP11Codec.parseStrictHexChunkSize("0"), 0, "zero hex")
+        assertEqual(HTTP11Codec.parseStrictHexChunkSize("1aF"), 0x1AF, "mixed-case hex")
+        assertEqual(HTTP11Codec.parseStrictHexChunkSize("+4"), nil, "signed +4 must be rejected")
+        assertEqual(HTTP11Codec.parseStrictHexChunkSize("-1"), nil, "signed -1 must be rejected")
+        assertEqual(HTTP11Codec.parseStrictHexChunkSize("0x10"), nil, "0x prefix must be rejected")
+        assertEqual(HTTP11Codec.parseStrictHexChunkSize(""), nil, "empty must be rejected")
+
+        let signedBody = Data("+4\r\nTEST\r\n0\r\n\r\n".utf8)
+        assertThrowsURLError(.cannotParseResponse, "decodeChunkedBody must reject signed hex chunk size") {
+            _ = try HTTP11Codec.decodeChunkedBody(signedBody)
+        }
+
+        var streamDecoder = HTTP11Codec.ChunkedStreamDecoder()
+        assertThrowsURLError(.cannotParseResponse, "ChunkedStreamDecoder must reject signed hex chunk size") {
+            try streamDecoder.feed(signedBody) { _ in }
+        }
+
+        var acc = HTTP11Codec.ResponseAccumulator()
+        let rawResp = Data("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n+4\r\nTEST\r\n0\r\n\r\n".utf8)
+        let done = acc.append(rawResp)
+        assertEqual(done, true, "ResponseAccumulator must terminate on malformed signed chunk size")
+        assertEqual(acc.hasMalformedHeader, true, "ResponseAccumulator must flag signed chunk size as malformed")
+    }
+
+    static func testResponseAccumulatorCumulativeChunkBudget() {
+        // Two 33 MiB chunk declarations exceed 64 MiB cumulative maxBodyBytes even though each < 64 MiB.
+        let halfPlusHex = String(33 * 1024 * 1024, radix: 16)
+        let payload = Data(repeating: 0x41, count: 33 * 1024 * 1024)
+        var acc = HTTP11Codec.ResponseAccumulator()
+        var headAndFirst = Data("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n\(halfPlusHex)\r\n".utf8)
+        headAndFirst.append(payload)
+        headAndFirst.append(Data("\r\n\(halfPlusHex)\r\n".utf8))
+        let done = acc.append(headAndFirst)
+        assertEqual(done, true, "ResponseAccumulator must stop when cumulative chunk bytes exceed maxBodyBytes")
+        assertEqual(acc.hasMalformedHeader, true, "ResponseAccumulator must flag cumulative chunk overflow as malformed")
+    }
+
+    static func testSafePercentEncodedAndQueryParsingNeverTraps() {
+        assertEqual(HTTP11Codec.isValidPercentEncoded("a=1&b=hello%20world", allowed: .urlQueryAllowed), true, "valid encoded query")
+        assertEqual(HTTP11Codec.isValidPercentEncoded("a=%ZZ", allowed: .urlQueryAllowed), false, "invalid %ZZ escape")
+        assertEqual(HTTP11Codec.isValidPercentEncoded("a=%2", allowed: .urlQueryAllowed), false, "truncated %2 escape")
+        assertEqual(HTTP11Codec.isValidPercentEncoded("q=中文", allowed: .urlQueryAllowed), false, "unencoded unicode")
+        assertEqual(HTTP11Codec.isValidPercentEncoded("a=[1 2]", allowed: .urlQueryAllowed), false, "unencoded brackets/spaces")
+
+        // Valid percent-encoded query
+        let valid = HTTP11Codec.safeParseQueryParams("s=abc123&target=%2Fgateway%2Fsidecar-ui%2Fdemo%2F%3Fx%3D1")
+        assertEqual(valid["s"], "abc123", "valid s param")
+        assertEqual(valid["target"], "/gateway/sidecar-ui/demo/?x=1", "valid decoded target param")
+
+        // Previously fatalError-inducing malformed queries must parse cleanly without trapping.
+        let malformed = HTTP11Codec.safeParseQueryParams("s=abc123&bad=%ZZ&trunc=%2&uni=中文&raw=[1 2]")
+        assertEqual(malformed["s"], "abc123", "malformed fallback preserves valid key")
+        assertEqual(malformed["bad"], "%ZZ", "malformed fallback preserves invalid escape safely")
+        assertEqual(malformed["trunc"], "%2", "malformed fallback preserves truncated escape safely")
+        assertEqual(malformed["uni"], "中文", "malformed fallback preserves unicode safely")
+        assertEqual(malformed["raw"], "[1 2]", "malformed fallback preserves raw brackets safely")
+    }
+
+    static func testASCIIControlCharacterDetection() {
+        assertEqual(HTTP11Codec.containsASCIIControlCharacter("/normal/path?a=1&q=中文"), false, "normal path has no control chars")
+        assertEqual(HTTP11Codec.containsASCIIControlCharacter("/bad\0path"), true, "NUL must be flagged")
+        assertEqual(HTTP11Codec.containsASCIIControlCharacter("/bad\r\nX-Injected: 1"), true, "CRLF must be flagged")
+        assertEqual(HTTP11Codec.containsASCIIControlCharacter("/bad\u{0B}tab"), true, "VT control char must be flagged")
+        assertEqual(HTTP11Codec.containsASCIIControlCharacter("/bad\u{7F}del"), true, "DEL must be flagged")
     }
 }

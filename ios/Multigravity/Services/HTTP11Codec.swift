@@ -136,6 +136,7 @@ nonisolated enum HTTP11Codec {
         private var framing: Framing?
         private var chunkCursor = 0
         private var chunkPhase: ChunkPhase = .readingSize
+        private var accumulatedChunkBytes = 0
         private var skippedInterimCount = 0
         private static let maxInterimResponses = 8
         private(set) var hasMalformedHeader = false
@@ -220,6 +221,7 @@ nonisolated enum HTTP11Codec {
                 }
                 chunkCursor = end.upperBound
                 chunkPhase = .readingSize
+                accumulatedChunkBytes = 0
             }
             guard let start = bodyStart, let framing else { return false }
             switch framing {
@@ -259,7 +261,7 @@ nonisolated enum HTTP11Codec {
                     let hexPart = lineStr.split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false)
                         .first
                         .map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
-                    guard !hexPart.isEmpty, let chunkSize = Int(hexPart, radix: 16), chunkSize >= 0 else {
+                    guard let chunkSize = HTTP11Codec.parseStrictHexChunkSize(hexPart) else {
                         hasMalformedHeader = true
                         mustCloseConnection = true
                         chunkPhase = .done
@@ -268,6 +270,19 @@ nonisolated enum HTTP11Codec {
                     if chunkSize == 0 {
                         chunkPhase = .readingTrailers
                     } else {
+                        do {
+                            try HTTP11Codec.validateNextChunkLength(
+                                chunkSize,
+                                currentTotal: accumulatedChunkBytes,
+                                maxBytes: HTTP11Codec.maxBodyBytes
+                            )
+                        } catch {
+                            hasMalformedHeader = true
+                            mustCloseConnection = true
+                            chunkPhase = .done
+                            return true
+                        }
+                        accumulatedChunkBytes += chunkSize
                         chunkPhase = .readingData(remaining: chunkSize)
                     }
                 case .readingData(let remaining):
@@ -580,7 +595,7 @@ nonisolated enum HTTP11Codec {
                     let hexPart = lineStr.split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false)
                         .first
                         .map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
-                    guard !hexPart.isEmpty, let chunkSize = Int(hexPart, radix: 16), chunkSize >= 0 else {
+                    guard let chunkSize = HTTP11Codec.parseStrictHexChunkSize(hexPart) else {
                         throw URLError(.cannotParseResponse)
                     }
                     if chunkSize == 0 {
@@ -641,8 +656,9 @@ nonisolated enum HTTP11Codec {
             if sizeStr.isEmpty {
                 throw URLError(.cannotParseResponse)
             }
-            let hexStr = sizeStr.split(separator: ";").first.map(String.init) ?? sizeStr
-            guard let chunkSize = Int(hexStr.trimmingCharacters(in: .whitespaces), radix: 16), chunkSize >= 0 else {
+            let hexStr = (sizeStr.split(separator: ";").first.map(String.init) ?? sizeStr)
+                .trimmingCharacters(in: .whitespaces)
+            guard let chunkSize = parseStrictHexChunkSize(hexStr) else {
                 throw URLError(.cannotParseResponse)
             }
             if chunkSize == 0 {
@@ -803,5 +819,94 @@ nonisolated enum HTTP11Codec {
         guard chunkLen <= maxBytes, currentTotal <= maxBytes - chunkLen else {
             throw URLError(.dataLengthExceedsMaximum)
         }
+    }
+
+    /// Strict RFC 9112 §7.1 chunk-size parser (`1*HEXDIG`): rejects leading signs (`+`/`-`) and non-hex characters.
+    static func parseStrictHexChunkSize(_ raw: String) -> Int? {
+        guard !raw.isEmpty,
+              raw.unicodeScalars.allSatisfy({
+                  ($0.value >= 0x30 && $0.value <= 0x39)
+                      || ($0.value >= 0x41 && $0.value <= 0x46)
+                      || ($0.value >= 0x61 && $0.value <= 0x66)
+              }),
+              let parsed = Int(raw, radix: 16),
+              parsed >= 0 else {
+            return nil
+        }
+        return parsed
+    }
+
+    /// Returns true if `raw` contains any ASCII C0 control character (`0x00...0x1F`) or DEL (`0x7F`).
+    static func containsASCIIControlCharacter(_ raw: String) -> Bool {
+        raw.unicodeScalars.contains { scalar in
+            let v = scalar.value
+            return v < 0x20 || v == 0x7F
+        }
+    }
+
+    /// Validates that `raw` contains only ASCII characters allowed by `allowed` and well-formed `%XX` escapes
+    /// so assigning `URLComponents.percentEncodedQuery` or `percentEncodedFragment` cannot trigger a Foundation `fatalError`.
+    static func isValidPercentEncoded(_ raw: String, allowed: CharacterSet) -> Bool {
+        let bytes = Array(raw.utf8)
+        var i = 0
+        while i < bytes.count {
+            let b = bytes[i]
+            if b == 0x25 { // '%'
+                guard i + 2 < bytes.count else { return false }
+                let h1 = bytes[i + 1]
+                let h2 = bytes[i + 2]
+                let isHex: (UInt8) -> Bool = {
+                    ($0 >= 0x30 && $0 <= 0x39)
+                        || ($0 >= 0x41 && $0 <= 0x46)
+                        || ($0 >= 0x61 && $0 <= 0x66)
+                }
+                guard isHex(h1), isHex(h2) else { return false }
+                i += 3
+                continue
+            }
+            guard b < 0x80,
+                  let scalar = UnicodeScalar(Int(b)),
+                  allowed.contains(scalar) else {
+                return false
+            }
+            i += 1
+        }
+        return true
+    }
+
+    /// Parses a raw HTTP query string into key/value pairs without ever crashing on malformed percent-escapes
+    /// or non-ASCII/unencoded characters (where `URLComponents.percentEncodedQuery = raw` would `fatalError`).
+    static func safeParseQueryParams(_ rawQuery: String?) -> [String: String] {
+        guard let rawQuery, !rawQuery.isEmpty else { return [:] }
+        if isValidPercentEncoded(rawQuery, allowed: .urlQueryAllowed) {
+            var comps = URLComponents()
+            comps.percentEncodedQuery = rawQuery
+            var out: [String: String] = [:]
+            for item in comps.queryItems ?? [] {
+                out[item.name] = item.value ?? ""
+            }
+            return out
+        }
+        var out: [String: String] = [:]
+        for pair in rawQuery.split(separator: "&", omittingEmptySubsequences: true) {
+            let rawName: Substring
+            let rawValue: Substring
+            if let eq = pair.firstIndex(of: "=") {
+                rawName = pair[..<eq]
+                rawValue = pair[pair.index(after: eq)...]
+            } else {
+                rawName = pair
+                rawValue = ""
+            }
+            let decodeComponent: (Substring) -> String = { sub in
+                let s = String(sub)
+                return s.removingPercentEncoding ?? s
+            }
+            let name = decodeComponent(rawName)
+            if !name.isEmpty {
+                out[name] = decodeComponent(rawValue)
+            }
+        }
+        return out
     }
 }

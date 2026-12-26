@@ -262,69 +262,105 @@ public nonisolated final class CloudflareAnycastAccelerator: @unchecked Sendable
         let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(ip), port: .https)
         let connection = NWConnection(to: endpoint, using: params)
         let startTime = Date().timeIntervalSince1970
+        let queue = DispatchQueue.global(qos: .utility)
 
-        return await withCheckedContinuation { continuation in
-            let stateLock = OSAllocatedUnfairLock(initialState: (finished: false, sent: false))
+        let stateLock = OSAllocatedUnfairLock<(
+            finished: Bool,
+            sent: Bool,
+            continuation: CheckedContinuation<ProbeResult, Never>?,
+            timeoutItem: DispatchWorkItem?
+        )>(initialState: (false, false, nil, nil))
 
-            @Sendable func complete(_ result: ProbeResult) {
-                let shouldRun = stateLock.withLock { state -> Bool in
+        @Sendable func complete(_ result: ProbeResult) {
+            let pending: (CheckedContinuation<ProbeResult, Never>?, DispatchWorkItem?)? = stateLock.withLock { state in
+                if state.finished { return nil }
+                state.finished = true
+                let cont = state.continuation
+                let item = state.timeoutItem
+                state.continuation = nil
+                state.timeoutItem = nil
+                return (cont, item)
+            }
+            guard let (cont, item) = pending else { return }
+            item?.cancel()
+            connection.stateUpdateHandler = nil
+            connection.cancel()
+            cont?.resume(returning: result)
+        }
+
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let alreadyFinished = stateLock.withLock { state -> Bool in
+                    if state.finished { return true }
+                    state.continuation = continuation
+                    return false
+                }
+                if alreadyFinished {
+                    continuation.resume(returning: .failed)
+                    return
+                }
+
+                let timeoutItem = DispatchWorkItem {
+                    complete(.failed)
+                }
+                let shouldScheduleTimeout = stateLock.withLock { state -> Bool in
                     if state.finished { return false }
-                    state.finished = true
+                    state.timeoutItem = timeoutItem
                     return true
                 }
-                guard shouldRun else { return }
-                connection.cancel()
-                continuation.resume(returning: result)
-            }
-
-            connection.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    let shouldSend = stateLock.withLock { s -> Bool in
-                        if s.finished || s.sent { return false }
-                        s.sent = true
-                        return true
-                    }
-                    guard shouldSend else { return }
-                    connection.send(content: requestData, completion: .contentProcessed { sendErr in
-                        if sendErr != nil {
-                            complete(.failed)
-                            return
-                        }
-                        connection.receive(minimumIncompleteLength: 1, maximumLength: 512) { data, _, _, recvErr in
-                            if recvErr != nil {
-                                complete(.failed)
-                                return
-                            }
-                            guard let data, !data.isEmpty,
-                                  let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .ascii) else {
-                                complete(.failed)
-                                return
-                            }
-                            let firstLine = text.components(separatedBy: "\r\n").first ?? text
-                            let statusCode = firstLine.split(separator: " ").dropFirst().first.flatMap { Int($0) } ?? -1
-                            let elapsedMs = (Date().timeIntervalSince1970 - startTime) * 1000
-                            if statusCode == 200 {
-                                complete(.ok(elapsedMs))
-                            } else if statusCode == 403 || Self.isError1034Text(text) {
-                                complete(.restricted)
-                            } else {
-                                complete(.failed)
-                            }
-                        }
-                    })
-                case .failed, .cancelled:
-                    complete(.failed)
-                default:
-                    break
+                guard shouldScheduleTimeout else {
+                    timeoutItem.cancel()
+                    return
                 }
-            }
 
-            connection.start(queue: DispatchQueue.global(qos: .utility))
+                connection.stateUpdateHandler = { state in
+                    switch state {
+                    case .ready:
+                        let shouldSend = stateLock.withLock { s -> Bool in
+                            if s.finished || s.sent { return false }
+                            s.sent = true
+                            return true
+                        }
+                        guard shouldSend else { return }
+                        connection.send(content: requestData, completion: .contentProcessed { sendErr in
+                            if sendErr != nil {
+                                complete(.failed)
+                                return
+                            }
+                            connection.receive(minimumIncompleteLength: 1, maximumLength: 512) { data, _, _, recvErr in
+                                if recvErr != nil {
+                                    complete(.failed)
+                                    return
+                                }
+                                guard let data, !data.isEmpty,
+                                      let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .ascii) else {
+                                    complete(.failed)
+                                    return
+                                }
+                                let firstLine = text.components(separatedBy: "\r\n").first ?? text
+                                let statusCode = firstLine.split(separator: " ").dropFirst().first.flatMap { Int($0) } ?? -1
+                                let elapsedMs = (Date().timeIntervalSince1970 - startTime) * 1000
+                                if statusCode == 200 {
+                                    complete(.ok(elapsedMs))
+                                } else if statusCode == 403 || Self.isError1034Text(text) {
+                                    complete(.restricted)
+                                } else {
+                                    complete(.failed)
+                                }
+                            }
+                        })
+                    case .failed, .cancelled:
+                        complete(.failed)
+                    default:
+                        break
+                    }
+                }
 
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeoutSeconds) {
-                complete(.failed)
+                connection.start(queue: queue)
+                queue.asyncAfter(deadline: .now() + timeoutSeconds, execute: timeoutItem)
             }
+        } onCancel: {
+            complete(.failed)
         }
     }
 }

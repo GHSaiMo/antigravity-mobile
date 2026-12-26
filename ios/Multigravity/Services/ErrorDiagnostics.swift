@@ -2019,15 +2019,17 @@ public enum LinkDiagnosticRunner {
 
     private static let reportSanitizeRules: [(regex: NSRegularExpression, replacement: String)] = [
         ("(?i)(Bearer\\s+)[A-Za-z0-9._~+/=-]+", "$1[REDACTED]"),
-        ("(?i)((?:Authorization|X-Mgy-Token|X-Mgy-E2EE-Device|CF-Access-Client-Id|CF-Access-Client-Secret)\\s*:\\s*)[^\\r\\n]+", "$1[REDACTED]"),
-        ("(?i)([?&]|\\b)(token|t|pk|secret|key|auth|csrf|password|authorization)=([^&\\s,;]+)", "$1$2=[REDACTED]"),
+        ("(?i)((?:Authorization|X-Mgy-Token|X-Mgy-E2EE-Device|X-Antigravity-Token|X-Device-Token|X-Auth-Token|CF-Access-Client-Id|CF-Access-Client-Secret|Cookie|Set-Cookie)\\s*:\\s*)[^\\r\\n]+", "$1[REDACTED]"),
+        ("(?i)(/__mgy_app_boot\\?[^\\s\"']*\\bs=)([^&\\s\"']+)", "$1[REDACTED]"),
+        ("(?i)([?&]|\\b)(token|ticket|t|pk|secret|key|auth|csrf|password|authorization|__mgy_loopback_sid)=([^&\\s,;\"']+)", "$1$2=[REDACTED]"),
+        ("(?<![A-Za-z0-9_])(?:mgyr1\\.[A-Za-z0-9._\\-+/=]{8,}|tok_[A-Za-z0-9._\\-]{8,}|eyJ[A-Za-z0-9_\\-]{6,}\\.[A-Za-z0-9_\\-]{6,}\\.[A-Za-z0-9_\\-]{6,})", "[REDACTED]"),
         ("(?i)\\br-[a-f0-9]{6,}\\.", "r-[REDACTED].")
     ].compactMap { pattern, replacement in
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
         return (regex, replacement)
     }
 
-    private static func sanitizeForReport(_ input: String) -> String {
+    static func sanitizeForReport(_ input: String) -> String {
         guard !input.isEmpty else { return input }
         var out = input
         for (regex, replacement) in reportSanitizeRules {
@@ -2041,7 +2043,7 @@ public enum LinkDiagnosticRunner {
         var lines: [String] = []
         lines.append("[Multigravity Network Diagnostic]")
         if !routeSummary.isEmpty {
-            lines.append("Route: \(routeSummary)")
+            lines.append("Route: \(sanitizeForReport(routeSummary))")
         }
         if !hops.isEmpty {
             lines.append("Link Probe:")
@@ -2054,7 +2056,7 @@ public enum LinkDiagnosticRunner {
                 case .running, .pending: mark = "SKIP"
                 }
                 let lat = hop.latencyMs.map { " (\($0)ms)" } ?? ""
-                lines.append("- [\(mark)] \(hop.title)\(lat): \(hop.detail)")
+                lines.append("- [\(mark)] \(hop.title)\(lat): \(sanitizeForReport(hop.detail))")
             }
         }
         return lines.joined(separator: "\n")

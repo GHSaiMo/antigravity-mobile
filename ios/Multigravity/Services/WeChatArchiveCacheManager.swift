@@ -12,7 +12,19 @@ public final class WeChatArchiveCacheManager: @unchecked Sendable {
     /// Default cache expiration interval: 7 days.
     public static let defaultTTL: TimeInterval = 7 * 24 * 60 * 60
 
-    public var ttl: TimeInterval = WeChatArchiveCacheManager.defaultTTL
+    private var _ttl: TimeInterval = WeChatArchiveCacheManager.defaultTTL
+    public var ttl: TimeInterval {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return _ttl
+        }
+        set {
+            lock.lock()
+            _ttl = newValue
+            lock.unlock()
+        }
+    }
 
     private nonisolated struct CachedArchiveEnvelope: Codable, Sendable {
         let savedAt: Date
@@ -40,7 +52,9 @@ public final class WeChatArchiveCacheManager: @unchecked Sendable {
     private var memArchives: [String: CachedArchiveEnvelope] = [:]
     private var memArchiveOrder: [String] = []
     private var mediaKeysByArchive: [String: Set<String>] = [:]
+    private var mediaKeysByArchiveOrder: [String] = []
     private static let maxMemArchives = 8
+    private static let maxTrackedMediaKeyArchives = 64
 
     private func insertMemArchiveLocked(_ envelope: CachedArchiveEnvelope, forKey key: String) {
         memArchives[key] = envelope
@@ -51,6 +65,24 @@ public final class WeChatArchiveCacheManager: @unchecked Sendable {
         while memArchiveOrder.count > Self.maxMemArchives {
             let evicted = memArchiveOrder.removeFirst()
             memArchives.removeValue(forKey: evicted)
+        }
+    }
+
+    private func trackMediaKeyLocked(_ mediaKey: String, forArchive archiveKey: String) {
+        mediaKeysByArchive[archiveKey, default: []].insert(mediaKey)
+        if let idx = mediaKeysByArchiveOrder.firstIndex(of: archiveKey) {
+            mediaKeysByArchiveOrder.remove(at: idx)
+        }
+        mediaKeysByArchiveOrder.append(archiveKey)
+        while mediaKeysByArchiveOrder.count > Self.maxTrackedMediaKeyArchives {
+            let evicted = mediaKeysByArchiveOrder.removeFirst()
+            if let oldKeys = mediaKeysByArchive.removeValue(forKey: evicted) {
+                #if canImport(UIKit)
+                for mk in oldKeys {
+                    memImages.removeObject(forKey: mk as NSString)
+                }
+                #endif
+            }
         }
     }
 
@@ -90,11 +122,13 @@ public final class WeChatArchiveCacheManager: @unchecked Sendable {
         memArchives.removeAll()
         memArchiveOrder.removeAll()
         mediaKeysByArchive.removeAll()
+        mediaKeysByArchiveOrder.removeAll()
         #if canImport(UIKit)
         memImages.removeAllObjects()
         #endif
+        let targetRoot = rootDir(forNamespace: namespace)
         lock.unlock()
-        ensureDirectories()
+        ensureDirectories(at: targetRoot)
     }
 
     public func clearStorage(forNamespace namespace: String) {
@@ -103,6 +137,7 @@ public final class WeChatArchiveCacheManager: @unchecked Sendable {
             memArchives.removeAll()
             memArchiveOrder.removeAll()
             mediaKeysByArchive.removeAll()
+            mediaKeysByArchiveOrder.removeAll()
             #if canImport(UIKit)
             memImages.removeAllObjects()
             #endif
@@ -146,9 +181,10 @@ public final class WeChatArchiveCacheManager: @unchecked Sendable {
         }
     }
 
-    private func ensureDirectories() {
-        try? fileManager.createDirectory(at: archivesDirectory, withIntermediateDirectories: true)
-        try? fileManager.createDirectory(at: mediaDirectory, withIntermediateDirectories: true)
+    private func ensureDirectories(at root: URL? = nil) {
+        let targetRoot = root ?? rootDirectory
+        try? fileManager.createDirectory(at: targetRoot.appendingPathComponent("archives", isDirectory: true), withIntermediateDirectories: true)
+        try? fileManager.createDirectory(at: targetRoot.appendingPathComponent("media", isDirectory: true), withIntermediateDirectories: true)
     }
 
     public func handleMemoryWarning() {
@@ -156,6 +192,7 @@ public final class WeChatArchiveCacheManager: @unchecked Sendable {
         memArchives.removeAll()
         memArchiveOrder.removeAll()
         mediaKeysByArchive.removeAll()
+        mediaKeysByArchiveOrder.removeAll()
         #if canImport(UIKit)
         memImages.removeAllObjects()
         #endif
@@ -305,12 +342,15 @@ public final class WeChatArchiveCacheManager: @unchecked Sendable {
         lock.lock()
         let targetNS = storageNamespace
         removeMemArchiveLocked(forKey: key)
+        mediaKeysByArchiveOrder.removeAll { $0 == key }
         #if canImport(UIKit)
         if let keys = mediaKeysByArchive.removeValue(forKey: key) {
             for mk in keys {
                 memImages.removeObject(forKey: mk as NSString)
             }
         }
+        #else
+        mediaKeysByArchive.removeValue(forKey: key)
         #endif
         lock.unlock()
 
@@ -323,18 +363,22 @@ public final class WeChatArchiveCacheManager: @unchecked Sendable {
     public func invalidateMedia(uri: String, cascadeId: String?) {
         let key = archiveKey(uri: uri, cascadeId: cascadeId)
         lock.lock()
+        let targetNS = storageNamespace
+        mediaKeysByArchiveOrder.removeAll { $0 == key }
         #if canImport(UIKit)
         if let keys = mediaKeysByArchive.removeValue(forKey: key) {
             for mk in keys {
                 memImages.removeObject(forKey: mk as NSString)
             }
         }
+        #else
+        mediaKeysByArchive.removeValue(forKey: key)
         #endif
         lock.unlock()
 
         ioQueue.async { [weak self] in
             guard let self else { return }
-            let dir = self.archiveMediaDirURL(forKey: key)
+            let dir = self.archiveMediaDirURL(forKey: key, namespace: targetNS)
             try? self.fileManager.removeItem(at: dir)
         }
     }
@@ -436,7 +480,7 @@ public final class WeChatArchiveCacheManager: @unchecked Sendable {
         let box = CachedImageBox(image: image, savedAt: savedAt)
         memImages.setObject(box, forKey: mediaKey as NSString, cost: min(max(cost, 1), 10 * 1024 * 1024))
         lock.lock()
-        mediaKeysByArchive[archiveKey, default: []].insert(mediaKey)
+        trackMediaKeyLocked(mediaKey, forArchive: archiveKey)
         lock.unlock()
     }
     #endif
@@ -446,9 +490,12 @@ public final class WeChatArchiveCacheManager: @unchecked Sendable {
     /// Clears all cached WeChat archives and media from memory and disk.
     public func clearCache() {
         lock.lock()
+        let targetNS = storageNamespace
+        let targetRoot = rootDir(forNamespace: targetNS)
         memArchives.removeAll()
         memArchiveOrder.removeAll()
         mediaKeysByArchive.removeAll()
+        mediaKeysByArchiveOrder.removeAll()
         #if canImport(UIKit)
         memImages.removeAllObjects()
         #endif
@@ -456,8 +503,13 @@ public final class WeChatArchiveCacheManager: @unchecked Sendable {
 
         ioQueue.async { [weak self] in
             guard let self else { return }
-            try? self.fileManager.removeItem(at: self.rootDirectory)
-            self.ensureDirectories()
+            if targetNS.isEmpty {
+                try? self.fileManager.removeItem(at: targetRoot.appendingPathComponent("archives", isDirectory: true))
+                try? self.fileManager.removeItem(at: targetRoot.appendingPathComponent("media", isDirectory: true))
+            } else {
+                try? self.fileManager.removeItem(at: targetRoot)
+            }
+            self.ensureDirectories(at: targetRoot)
         }
     }
 
@@ -470,10 +522,14 @@ public final class WeChatArchiveCacheManager: @unchecked Sendable {
     private func pruneExpiredEntriesSync() {
         let now = Date()
         let currentTTL = ttl
+        let targetNS = currentNamespace()
+        let targetRoot = rootDir(forNamespace: targetNS)
+        let targetArchivesDir = targetRoot.appendingPathComponent("archives", isDirectory: true)
+        let targetMediaDir = targetRoot.appendingPathComponent("media", isDirectory: true)
 
         // 1. Prune expired archive JSON files (and their media folders)
         if let files = try? fileManager.contentsOfDirectory(
-            at: archivesDirectory,
+            at: targetArchivesDir,
             includingPropertiesForKeys: [.contentModificationDateKey],
             options: [.skipsHiddenFiles]
         ) {
@@ -491,14 +547,14 @@ public final class WeChatArchiveCacheManager: @unchecked Sendable {
                     isExpired = true
                 }
                 if isExpired {
-                    removeArchiveFromDiskSync(key: key)
+                    removeArchiveFromDiskSync(key: key, namespace: targetNS)
                 }
             }
         }
 
         // 2. Prune expired or orphaned media files
         if let dirs = try? fileManager.contentsOfDirectory(
-            at: mediaDirectory,
+            at: targetMediaDir,
             includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles]
         ) {

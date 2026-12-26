@@ -123,7 +123,12 @@ extension APIClient {
         let relPath = pathPart.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         components?.path = "/" + [existingPath, relPath].filter { !$0.isEmpty }.joined(separator: "/")
         if cleanPath.count == 2 {
-            components?.percentEncodedQuery = String(cleanPath[1])
+            let rawQuery = String(cleanPath[1])
+            if HTTP11Codec.isValidPercentEncoded(rawQuery, allowed: .urlQueryAllowed) {
+                components?.percentEncodedQuery = rawQuery
+            } else {
+                components?.query = rawQuery
+            }
         }
         guard let wsURL = components?.url else { return nil }
         var req = URLRequest(url: wsURL)
