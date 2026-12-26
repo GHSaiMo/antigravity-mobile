@@ -14,7 +14,7 @@ public struct ConversationListView: View {
     @State var isCompactSearchPresented: Bool = false
     @State var pendingSplitSearchFocus: Bool = false
     @State var splitSearchFocusTask: Task<Void, Never>? = nil
-    @State var swipedBranchChildId: String? = nil
+    @State var branchSwipeCoordinator = BranchChildSwipeCoordinator()
     @State var layoutGeometry = AdaptiveLayoutGeometry()
     @State var chatSessionStore = ChatSessionStore.shared
     @State var settings = AppSettings.shared

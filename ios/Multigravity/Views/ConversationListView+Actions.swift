@@ -20,7 +20,7 @@ extension ConversationListView {
             .contentShape(Rectangle())
             .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 14, style: .continuous))
             .onTapGesture {
-                swipedBranchChildId = nil
+                branchSwipeCoordinator.closeAll()
                 openConversation(item)
             }
             .modifier(RowActions(

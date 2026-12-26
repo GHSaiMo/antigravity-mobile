@@ -123,8 +123,9 @@ struct HorizontalSwipePanGesture: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        let tx = recognizer.translation(in: recognizer.view).x
-        let vx = recognizer.velocity(in: recognizer.view).x
+        let coordView = recognizer.view?.window ?? recognizer.view
+        let tx = recognizer.translation(in: coordView).x
+        let vx = recognizer.velocity(in: coordView).x
         switch recognizer.state {
         case .began:
             onBegan()
@@ -145,11 +146,13 @@ struct HorizontalSwipePanGesture: UIGestureRecognizerRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = gestureRecognizer as? UIPanGestureRecognizer, let view = pan.view else {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer,
+                  let view = pan.view else {
                 return false
             }
-            let vel = pan.velocity(in: view)
-            let trans = pan.translation(in: view)
+            let coordView = view.window ?? view
+            let vel = pan.velocity(in: coordView)
+            let trans = pan.translation(in: coordView)
             let absVX = abs(vel.x)
             let absVY = abs(vel.y)
             let isHorizontal: Bool
@@ -190,7 +193,7 @@ struct BranchChildHorizontalSwipeModifier: ViewModifier {
             )
         } else {
             content.simultaneousGesture(
-                DragGesture(minimumDistance: 14, coordinateSpace: .local)
+                DragGesture(minimumDistance: 14, coordinateSpace: .global)
                     .onChanged { value in
                         let dx = value.translation.width
                         let dy = value.translation.height
@@ -220,7 +223,111 @@ struct BranchChildHorizontalSwipeModifier: ViewModifier {
     }
 }
 
+/// 隔离管理抽屉内旁路子卡片的单开互斥状态：
+/// 避免作为 `ConversationListView.@State` 在开合/切行瞬间触发整张首页会话列表重建。
+@Observable
+@MainActor
+final class BranchChildSwipeCoordinator {
+    var openRowId: String? = nil
+
+    var hasOpenRow: Bool {
+        openRowId != nil
+    }
+
+    func setOpen(_ id: String) {
+        if openRowId != id {
+            openRowId = id
+        }
+    }
+
+    func closeIfMatching(_ id: String) {
+        if openRowId == id {
+            openRowId = nil
+        }
+    }
+
+    func closeOtherThan(_ id: String) {
+        if let current = openRowId, current != id {
+            openRowId = nil
+        }
+    }
+
+    func closeAll() {
+        if openRowId != nil {
+            openRowId = nil
+        }
+    }
+}
+
+@Observable
+@MainActor
+private final class BranchChildSwipeRowMotionState {
+    var offsetX: CGFloat = 0
+    @ObservationIgnored var dragStartOffset: CGFloat = 0
+}
+
+private struct BranchChildSwipeForegroundOffsetView<Content: View>: View {
+    let motion: BranchChildSwipeRowMotionState
+    let content: Content
+
+    var body: some View {
+        content
+            .offset(x: motion.offsetX)
+    }
+}
+
+/// 常驻底层删除动作层：避免跨 `-0.5pt` 时结构插删引发外层 `VerticalRevealLayout` 与 `List` self-sizing 重排。
+private struct BranchChildSwipeTrailingActionView: View {
+    let motion: BranchChildSwipeRowMotionState
+    let maxTrailingReveal: CGFloat
+    let onDelete: () -> Void
+
+    var body: some View {
+        let revealed = max(0, -motion.offsetX)
+        let progress = min(1, revealed / maxTrailingReveal)
+        HStack(spacing: 0) {
+            Spacer(minLength: 0)
+            Button {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                onDelete()
+            } label: {
+                Image(systemName: "trash.fill")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(width: 30, height: 30)
+                    .background(Color.red)
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .scaleEffect(0.72 + 0.28 * progress)
+            .opacity(revealed > 0.5 ? Double(min(1, progress * 1.4)) : 0)
+            .allowsHitTesting(revealed > 12)
+            .frame(width: maxTrailingReveal)
+        }
+    }
+}
+
+private struct BranchChildSwipeExternalCloseObserver: View {
+    let rowId: String
+    let coordinator: BranchChildSwipeCoordinator
+    let motion: BranchChildSwipeRowMotionState
+
+    var body: some View {
+        let isOpen = coordinator.openRowId == rowId
+        Color.clear
+            .allowsHitTesting(false)
+            .onChange(of: isOpen) { _, open in
+                if !open && motion.offsetX != 0 {
+                    withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
+                        motion.offsetX = 0
+                    }
+                }
+            }
+    }
+}
+
 /// Embedded child side-question card inside the recessed branch drawer with Tap, Long-Press Context Menu (Copy ID / Delete), and trailing Delete swipe.
+/// Isolates high-frequency drag `offsetX` into leaf offset/action subviews so dragging never re-evaluates card content, `statusBadge()`, or `.contextMenu`.
 struct BranchChildSwipeRow<StatusBadge: View>: View {
     @Environment(\.colorScheme) private var colorScheme
 
@@ -228,17 +335,14 @@ struct BranchChildSwipeRow<StatusBadge: View>: View {
     let hasDraft: Bool
     let isSelected: Bool
     var isRecentlyReturned: Bool = false
-    let isSwipedOpen: Bool
-    let onSwipeStateChanged: (Bool) -> Void
-    let onWillBeginSwipe: () -> Void
+    let swipeCoordinator: BranchChildSwipeCoordinator
     let onTap: () -> Void
     let onCopyId: () -> Void
     let onDelete: () -> Void
     let isSplit: Bool
     @ViewBuilder let statusBadge: () -> StatusBadge
 
-    @State private var offsetX: CGFloat = 0
-    @State private var dragStartOffset: CGFloat = 0
+    @State private var motion = BranchChildSwipeRowMotionState()
 
     private let maxTrailingReveal: CGFloat = 52
 
@@ -251,145 +355,141 @@ struct BranchChildSwipeRow<StatusBadge: View>: View {
             ? Color.white.opacity(0.08)
             : Color.black.opacity(0.065)
 
-        ZStack {
-            if offsetX < -0.5 {
-                HStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    Button {
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        closeSwipe()
-                        onDelete()
-                    } label: {
-                        Image(systemName: "trash.fill")
-                            .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundColor(.white)
-                            .frame(width: 30, height: 30)
-                            .background(Color.red)
-                            .clipShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .frame(width: maxTrailingReveal)
-                }
-            }
+        let cardForeground = HStack(alignment: .center, spacing: 5) {
+            Text(item.title)
+                .font(.system(size: 13.5, weight: .medium))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .foregroundColor(.primary)
 
-            HStack(alignment: .center, spacing: 5) {
-                Text(item.title)
-                    .font(.system(size: 13.5, weight: .medium))
+            Spacer(minLength: 4)
+
+            if !item.relativeTimeString.isEmpty {
+                Text(item.relativeTimeString)
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
                     .lineLimit(1)
-                    .truncationMode(.tail)
-                    .foregroundColor(.primary)
-
-                Spacer(minLength: 4)
-
-                if !item.relativeTimeString.isEmpty {
-                    Text(item.relativeTimeString)
-                        .font(.system(size: 11))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                }
-
-                statusBadge()
+                    .fixedSize(horizontal: true, vertical: false)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8.5)
-            .background {
-                ZStack {
-                    cardBackground
-                    if !isSelected && isRecentlyReturned {
-                        RecentlyReturnedCardStyle.surfaceOverlay(for: colorScheme)
-                    }
-                }
-            }
-            .overlay(
-                cardShape.strokeBorder(
-                    (!isSelected && isRecentlyReturned)
-                        ? RecentlyReturnedCardStyle.borderColor(for: colorScheme)
-                        : cardBorder,
-                    lineWidth: (!isSelected && isRecentlyReturned) ? 0.75 : 0.5
-                )
-            )
-            .overlay {
-                if isSelected {
-                    cardShape.fill(Color.accentColor.opacity(0.10))
-                    cardShape.stroke(Color.accentColor.opacity(0.55), lineWidth: 1.5)
-                }
-            }
-            .clipShape(cardShape)
-            .animation(.easeOut(duration: 0.18), value: isRecentlyReturned)
-            .shadow(
-                color: colorScheme == .dark ? .clear : Color.black.opacity(0.035),
-                radius: 1.5,
-                x: 0,
-                y: 0.5
-            )
-            .contentShape(cardShape)
-            .offset(x: offsetX)
-            .onTapGesture {
-                if abs(offsetX) > 1 {
-                    closeSwipe()
+
+            statusBadge()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8.5)
+        .background {
+            ZStack {
+                if colorScheme == .dark {
+                    cardShape.fill(cardBackground)
                 } else {
-                    onTap()
+                    cardShape
+                        .fill(cardBackground)
+                        .shadow(color: Color.black.opacity(0.035), radius: 1.5, x: 0, y: 0.5)
+                }
+                if !isSelected && isRecentlyReturned {
+                    cardShape.fill(RecentlyReturnedCardStyle.surfaceOverlay(for: colorScheme))
                 }
             }
-            .modifier(
-                BranchChildHorizontalSwipeModifier(
-                    canSwipeRight: { offsetX < -0.5 },
-                    onBegan: {
-                        onWillBeginSwipe()
-                        dragStartOffset = offsetX
-                    },
-                    onChanged: { tx in
-                        let raw = dragStartOffset + tx
-                        if raw > 0 {
-                            offsetX = 0
-                        } else if raw < -maxTrailingReveal {
-                            offsetX = -maxTrailingReveal + (raw + maxTrailingReveal) * 0.22
-                        } else {
-                            offsetX = raw
-                        }
-                    },
-                    onEnded: { _, vx in
-                        let target: CGFloat
-                        if vx < -420 || offsetX < -maxTrailingReveal * 0.45 {
-                            target = -maxTrailingReveal
-                        } else {
-                            target = 0
-                        }
-                        if target != 0 && dragStartOffset == 0 {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        }
-                        withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
-                            offsetX = target
-                        }
-                        onSwipeStateChanged(target != 0)
-                    }
-                )
+        }
+        .overlay(
+            cardShape.strokeBorder(
+                (!isSelected && isRecentlyReturned)
+                    ? RecentlyReturnedCardStyle.borderColor(for: colorScheme)
+                    : cardBorder,
+                lineWidth: (!isSelected && isRecentlyReturned) ? 0.75 : 0.5
             )
-            .modifier(RowActions(
-                isSplit: isSplit,
-                item: item,
-                onCopyId: onCopyId,
-                onDelete: onDelete
-            ))
-            .contentShape(.hoverEffect, cardShape)
-            .hoverEffect(.highlight)
+        )
+        .overlay {
+            if isSelected {
+                cardShape.fill(Color.accentColor.opacity(0.10))
+                cardShape.stroke(Color.accentColor.opacity(0.55), lineWidth: 1.5)
+            }
+        }
+        .animation(.easeOut(duration: 0.18), value: isRecentlyReturned)
+        .contentShape(cardShape)
+        .onTapGesture {
+            if abs(motion.offsetX) > 1 {
+                closeSwipe()
+            } else {
+                onTap()
+            }
+        }
+        .modifier(
+            BranchChildHorizontalSwipeModifier(
+                canSwipeRight: { motion.offsetX < -0.5 },
+                onBegan: {
+                    swipeCoordinator.closeOtherThan(item.id)
+                    motion.dragStartOffset = motion.offsetX
+                },
+                onChanged: { tx in
+                    let raw = motion.dragStartOffset + tx
+                    if raw > 0 {
+                        motion.offsetX = 0
+                    } else if raw < -maxTrailingReveal {
+                        motion.offsetX = -maxTrailingReveal + (raw + maxTrailingReveal) * 0.22
+                    } else {
+                        motion.offsetX = raw
+                    }
+                },
+                onEnded: { _, vx in
+                    let target: CGFloat
+                    if vx < -420 || motion.offsetX < -maxTrailingReveal * 0.45 {
+                        target = -maxTrailingReveal
+                    } else {
+                        target = 0
+                    }
+                    if target != 0 && motion.dragStartOffset == 0 {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    }
+                    withAnimation(.snappy(duration: 0.24, extraBounce: 0)) {
+                        motion.offsetX = target
+                    }
+                    if target != 0 {
+                        swipeCoordinator.setOpen(item.id)
+                    } else {
+                        swipeCoordinator.closeIfMatching(item.id)
+                    }
+                }
+            )
+        )
+        .modifier(RowActions(
+            isSplit: isSplit,
+            item: item,
+            onCopyId: onCopyId,
+            onDelete: onDelete
+        ))
+        .contentShape(.hoverEffect, cardShape)
+        .hoverEffect(.highlight)
+
+        ZStack {
+            BranchChildSwipeTrailingActionView(
+                motion: motion,
+                maxTrailingReveal: maxTrailingReveal,
+                onDelete: {
+                    closeSwipe()
+                    onDelete()
+                }
+            )
+
+            BranchChildSwipeForegroundOffsetView(
+                motion: motion,
+                content: cardForeground
+            )
         }
         .clipShape(cardShape)
-        .onChange(of: isSwipedOpen) { _, open in
-            if !open && offsetX != 0 {
-                withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
-                    offsetX = 0
-                }
-            }
-        }
+        .background(
+            BranchChildSwipeExternalCloseObserver(
+                rowId: item.id,
+                coordinator: swipeCoordinator,
+                motion: motion
+            )
+        )
     }
 
     private func closeSwipe() {
         withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
-            offsetX = 0
+            motion.offsetX = 0
         }
-        onSwipeStateChanged(false)
+        swipeCoordinator.closeIfMatching(item.id)
     }
 }
 

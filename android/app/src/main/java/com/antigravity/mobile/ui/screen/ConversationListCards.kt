@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -123,6 +124,44 @@ import com.antigravity.mobile.ui.viewmodel.WorkspaceFilter
 import com.antigravity.mobile.ui.viewmodel.WorkspaceFilterOption
 import com.antigravity.mobile.ui.viewmodel.WorkspaceSection
 
+@Stable
+internal class SwipedConversationCoordinator {
+    var openConversationId by mutableStateOf<String?>(null)
+        private set
+
+    val hasOpenCard: Boolean
+        get() = openConversationId != null
+
+    fun setOpen(id: String) {
+        if (openConversationId != id) {
+            openConversationId = id
+        }
+    }
+
+    fun closeIfMatching(id: String) {
+        if (openConversationId == id) {
+            openConversationId = null
+        }
+    }
+
+    fun closeOtherThan(id: String) {
+        if (openConversationId != null && openConversationId != id) {
+            openConversationId = null
+        }
+    }
+
+    fun closeAll() {
+        if (openConversationId != null) {
+            openConversationId = null
+        }
+    }
+}
+
+private class SwipeCardAnimHolder {
+    var animJob: kotlinx.coroutines.Job? = null
+    var activeTarget: Float? = null
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 
 @Composable
@@ -133,8 +172,8 @@ internal fun BranchGroupDrawer(
     hasDraftFor: (String) -> Boolean,
     lastReturnedConversationId: String? = null,
     selectedConversationId: String? = null,
-    swipedConversationId: String?,
-    onSwipedConversationIdChange: (String?) -> Unit,
+    swipeCoordinator: SwipedConversationCoordinator,
+    onSwipeOpenedHint: (() -> Unit)? = null,
     onToggle: () -> Unit,
     onSelectChild: (ConversationItem) -> Unit,
     onLongClickChild: (ConversationItem) -> Unit,
@@ -435,18 +474,8 @@ internal fun BranchGroupDrawer(
                                 isEmbeddedBranchChild = true,
                                 isRecentlyReturned = (lastReturnedConversationId == child.id),
                                 isSelectedInSplit = (selectedConversationId != null && selectedConversationId == child.id),
-                                isSwiped = (swipedConversationId == child.id),
-                                onSwipeOpened = { onSwipedConversationIdChange(child.id) },
-                                onSwipeClosed = {
-                                    if (swipedConversationId == child.id) {
-                                        onSwipedConversationIdChange(null)
-                                    }
-                                },
-                                onStartDrag = {
-                                    if (swipedConversationId != null && swipedConversationId != child.id) {
-                                        onSwipedConversationIdChange(null)
-                                    }
-                                },
+                                swipeCoordinator = swipeCoordinator,
+                                onSwipeOpenedHint = onSwipeOpenedHint,
                                 onClick = { onSelectChild(child) },
                                 onWorkspaceTap = { onSelectChild(child) },
                                 onLongClick = { onLongClickChild(child) },
@@ -486,6 +515,112 @@ internal fun BranchGroupDrawer(
 
 
 @Composable
+private fun BoxScope.SwipeCardBackgroundActions(
+    offsetPxState: FloatState,
+    canPin: Boolean,
+    canArchive: Boolean,
+    isPinned: Boolean,
+    isArchived: Boolean,
+    isEmbeddedBranchChild: Boolean,
+    leadingWidthDp: Dp,
+    trailingWidthDp: Dp,
+    actionCircleSize: Dp,
+    actionIconSize: Dp,
+    onTriggerPin: () -> Unit,
+    onTriggerArchive: () -> Unit,
+    onTriggerDelete: () -> Unit
+) {
+    val colors = AntigravityTheme.colors
+    val showLeftAction by remember(canPin) {
+        derivedStateOf { canPin && offsetPxState.floatValue > 0.5f }
+    }
+    val showRightActions by remember {
+        derivedStateOf { offsetPxState.floatValue < -0.5f }
+    }
+
+    // Background Left: iOS-style circular orange pin button (isolated so toggling never recomposes foreground card)
+    if (showLeftAction) {
+        Box(
+            modifier = Modifier.matchParentSize(),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(leadingWidthDp)
+                    .fillMaxHeight(),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(actionCircleSize)
+                        .clip(CircleShape)
+                        .background(if (isPinned) colors.textMuted else colors.accentOrange)
+                        .clickable(onClick = onTriggerPin),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PushPin,
+                        contentDescription = if (isPinned) "取消置顶".loc else "置顶".loc,
+                        tint = Color.White,
+                        modifier = Modifier.size(actionIconSize)
+                    )
+                }
+            }
+        }
+    }
+
+    // Background Right: archive + delete circular buttons (isolated so toggling never recomposes foreground card)
+    if (showRightActions) {
+        Box(
+            modifier = Modifier.matchParentSize(),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            Row(
+                modifier = Modifier
+                    .width(trailingWidthDp)
+                    .fillMaxHeight()
+                    .padding(horizontal = if (isEmbeddedBranchChild) 6.dp else 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isEmbeddedBranchChild) 8.dp else 10.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (canArchive) {
+                    Box(
+                        modifier = Modifier
+                            .size(actionCircleSize)
+                            .clip(CircleShape)
+                            .background(if (isArchived) colors.accentIndigo else Color(0xFF64748B))
+                            .clickable(onClick = onTriggerArchive),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isArchived) Icons.Default.Unarchive else Icons.Default.Archive,
+                            contentDescription = if (isArchived) "取消归档".loc else "归档".loc,
+                            tint = Color.White,
+                            modifier = Modifier.size(if (isEmbeddedBranchChild) 15.dp else 19.dp)
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(actionCircleSize)
+                        .clip(CircleShape)
+                        .background(colors.accentRed)
+                        .clickable(onClick = onTriggerDelete),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "删除".loc,
+                        tint = Color.White,
+                        modifier = Modifier.size(actionIconSize)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun SwipeableConversationCard(
     conversation: ConversationItem,
     hasDraft: Boolean,
@@ -495,10 +630,8 @@ internal fun SwipeableConversationCard(
     isSelectedInSplit: Boolean = false,
     showConversationBranchBadge: Boolean = false,
     conversationSortOrder: String = PreferencesManager.SORT_ORDER_RECENT,
-    isSwiped: Boolean,
-    onSwipeOpened: () -> Unit,
-    onSwipeClosed: () -> Unit,
-    onStartDrag: () -> Unit,
+    swipeCoordinator: SwipedConversationCoordinator,
+    onSwipeOpenedHint: (() -> Unit)? = null,
     onClick: () -> Unit,
     onWorkspaceTap: (() -> Unit)? = null,
     onWorkspaceIconBoundsChanged: ((Rect) -> Unit)? = null,
@@ -508,7 +641,6 @@ internal fun SwipeableConversationCard(
     onArchive: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val colors = AntigravityTheme.colors
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
     val canPin = !conversation.isSideQuestion
@@ -524,23 +656,42 @@ internal fun SwipeableConversationCard(
     val clipShape = RoundedCornerShape(if (isEmbeddedBranchChild) 10.dp else 14.dp)
     val maxLeftRevealPx = if (canPin) with(density) { leadingWidthDp.toPx() } else 0f
     val maxRightRevealPx = with(density) { trailingWidthDp.toPx() }
-    val offsetX = remember { Animatable(0f) }
-    val showLeftAction by remember(canPin) {
-        derivedStateOf { canPin && offsetX.value > 0.5f }
-    }
-    val showRightActions by remember {
-        derivedStateOf { offsetX.value < -0.5f }
-    }
+    val offsetPxState = remember { mutableFloatStateOf(0f) }
+    val animHolder = remember { SwipeCardAnimHolder() }
     val haptic = com.antigravity.mobile.ui.util.rememberHaptic()
-    val latestOnStartDrag by rememberUpdatedState(onStartDrag)
-    val latestOnSwipeOpened by rememberUpdatedState(onSwipeOpened)
-    val latestOnSwipeClosed by rememberUpdatedState(onSwipeClosed)
-    var cardCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val latestOnSwipeOpenedHint by rememberUpdatedState(onSwipeOpenedHint)
 
-    LaunchedEffect(isSwiped) {
-        if (!isSwiped && offsetX.value != 0f) {
-            offsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
+    fun animateOffsetTo(target: Float) {
+        if (animHolder.activeTarget == target && animHolder.animJob?.isActive == true) {
+            return
         }
+        animHolder.animJob?.cancel()
+        animHolder.activeTarget = target
+        animHolder.animJob = coroutineScope.launch {
+            try {
+                animate(
+                    initialValue = offsetPxState.floatValue,
+                    targetValue = target,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
+                ) { value, _ ->
+                    offsetPxState.floatValue = value
+                }
+            } finally {
+                if (animHolder.activeTarget == target) {
+                    animHolder.activeTarget = null
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(swipeCoordinator, conversation.id) {
+        snapshotFlow { swipeCoordinator.openConversationId == conversation.id }
+            .distinctUntilChanged()
+            .collect { isOpen ->
+                if (!isOpen && offsetPxState.floatValue != 0f) {
+                    animateOffsetTo(0f)
+                }
+            }
     }
 
     Box(
@@ -549,133 +700,58 @@ internal fun SwipeableConversationCard(
             .clip(clipShape),
         contentAlignment = Alignment.Center
     ) {
-        // Background Left: iOS-style circular orange pin button (only composed while swiping right)
-        if (showLeftAction) {
-            Box(
-                modifier = Modifier.matchParentSize(),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(leadingWidthDp)
-                        .fillMaxHeight(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(actionCircleSize)
-                            .clip(CircleShape)
-                            .background(if (conversation.isPinned) colors.textMuted else colors.accentOrange)
-                            .clickable {
-                                haptic.medium()
-                                onSwipeClosed()
-                                coroutineScope.launch {
-                                    offsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
-                                }
-                                onPin()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PushPin,
-                            contentDescription = if (conversation.isPinned) "取消置顶".loc else "置顶".loc,
-                            tint = Color.White,
-                            modifier = Modifier.size(actionIconSize)
-                        )
-                    }
-                }
+        SwipeCardBackgroundActions(
+            offsetPxState = offsetPxState,
+            canPin = canPin,
+            canArchive = canArchive,
+            isPinned = conversation.isPinned,
+            isArchived = conversation.isArchived,
+            isEmbeddedBranchChild = isEmbeddedBranchChild,
+            leadingWidthDp = leadingWidthDp,
+            trailingWidthDp = trailingWidthDp,
+            actionCircleSize = actionCircleSize,
+            actionIconSize = actionIconSize,
+            onTriggerPin = {
+                haptic.medium()
+                swipeCoordinator.closeIfMatching(conversation.id)
+                animateOffsetTo(0f)
+                onPin()
+            },
+            onTriggerArchive = {
+                haptic.medium()
+                swipeCoordinator.closeIfMatching(conversation.id)
+                animateOffsetTo(0f)
+                onArchive()
+            },
+            onTriggerDelete = {
+                haptic.medium()
+                swipeCoordinator.closeIfMatching(conversation.id)
+                animateOffsetTo(0f)
+                onDelete()
             }
-        }
+        )
 
-        // Background Right: archive + delete circular buttons (only composed while swiping left)
-        if (showRightActions) {
-            Box(
-                modifier = Modifier.matchParentSize(),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                Row(
-                    modifier = Modifier
-                        .width(trailingWidthDp)
-                        .fillMaxHeight()
-                        .padding(horizontal = if (isEmbeddedBranchChild) 6.dp else 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(if (isEmbeddedBranchChild) 8.dp else 10.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (canArchive) {
-                        Box(
-                            modifier = Modifier
-                                .size(actionCircleSize)
-                                .clip(CircleShape)
-                                .background(if (conversation.isArchived) colors.accentIndigo else Color(0xFF64748B))
-                                .clickable {
-                                    haptic.medium()
-                                    onSwipeClosed()
-                                    coroutineScope.launch {
-                                        offsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
-                                    }
-                                    onArchive()
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (conversation.isArchived) Icons.Default.Unarchive else Icons.Default.Archive,
-                                contentDescription = if (conversation.isArchived) "取消归档".loc else "归档".loc,
-                                tint = Color.White,
-                                modifier = Modifier.size(if (isEmbeddedBranchChild) 15.dp else 19.dp)
-                            )
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(actionCircleSize)
-                            .clip(CircleShape)
-                            .background(colors.accentRed)
-                            .clickable {
-                                haptic.medium()
-                                onSwipeClosed()
-                                coroutineScope.launch {
-                                    offsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
-                                }
-                                onDelete()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = "删除".loc,
-                            tint = Color.White,
-                            modifier = Modifier.size(actionIconSize)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Foreground Card
+        // Foreground Card: pure GPU graphicsLayer translationX avoids per-frame Layout/Placement
+        // and eliminates onGloballyPositioned SnapshotState writes during horizontal drag.
         val swipeIsRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
         val swipeDirSign = if (swipeIsRtl) -1f else 1f
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
-                .onGloballyPositioned { cardCoordinates = it }
-                .pointerInput(canPin, maxLeftRevealPx, maxRightRevealPx, swipeIsRtl) {
-                    fun PointerInputChange.rootPosition(): Offset {
-                        val coords = cardCoordinates
-                        return if (coords != null && coords.isAttached) {
-                            coords.localToRoot(position)
-                        } else {
-                            position
-                        }
-                    }
+                .graphicsLayer {
+                    translationX = offsetPxState.floatValue * swipeDirSign
+                }
+                .pointerInput(conversation.id, canPin, maxLeftRevealPx, maxRightRevealPx, swipeIsRtl) {
+                    fun PointerInputChange.containerPosition(): Offset =
+                        Offset(position.x + offsetPxState.floatValue * swipeDirSign, position.y)
 
                     val horizontalSlopPx = computeSwipeHorizontalSlopPx(viewConfiguration.touchSlop, density.density)
                     val verticalSlopPx = viewConfiguration.touchSlop
 
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        val downRoot = down.rootPosition()
-                        val startOffsetPx = offsetX.value
+                        val downPos = down.containerPosition()
+                        val startOffsetPx = offsetPxState.floatValue
                         val (minOffsetPx, maxOffsetPx) = resolveConversationSwipeDragBounds(
                             startOffsetPx = startOffsetPx,
                             canPin = canPin,
@@ -683,10 +759,10 @@ internal fun SwipeableConversationCard(
                             maxRightRevealPx = maxRightRevealPx
                         )
                         val velocityTracker = VelocityTracker()
-                        velocityTracker.addPosition(down.uptimeMillis, downRoot)
+                        velocityTracker.addPosition(down.uptimeMillis, downPos)
 
                         var locked = false
-                        var lockOriginRootX = downRoot.x
+                        var lockOriginX = downPos.x
                         var initialClamped = startOffsetPx
 
                         while (true) {
@@ -695,10 +771,10 @@ internal fun SwipeableConversationCard(
                             if (!change.pressed || change.isConsumed) {
                                 return@awaitEachGesture
                             }
-                            val curRoot = change.rootPosition()
-                            velocityTracker.addPosition(change.uptimeMillis, curRoot)
-                            val totalDx = (curRoot.x - downRoot.x) * swipeDirSign
-                            val totalDy = curRoot.y - downRoot.y
+                            val curPos = change.containerPosition()
+                            velocityTracker.addPosition(change.uptimeMillis, curPos)
+                            val totalDx = (curPos.x - downPos.x) * swipeDirSign
+                            val totalDy = curPos.y - downPos.y
                             when (
                                 classifySwipeDirectionLock(
                                     totalDx = totalDx,
@@ -711,9 +787,9 @@ internal fun SwipeableConversationCard(
                             ) {
                                 SwipeDirectionLock.LOCK_HORIZONTAL -> {
                                     locked = true
-                                    val rawDx = curRoot.x - downRoot.x
-                                    lockOriginRootX = downRoot.x + sign(rawDx) * horizontalSlopPx
-                                    initialClamped = (startOffsetPx + (curRoot.x - lockOriginRootX) * swipeDirSign)
+                                    val rawDx = curPos.x - downPos.x
+                                    lockOriginX = downPos.x + sign(rawDx) * horizontalSlopPx
+                                    initialClamped = (startOffsetPx + (curPos.x - lockOriginX) * swipeDirSign)
                                         .coerceIn(minOffsetPx, maxOffsetPx)
                                     change.consume()
                                     break
@@ -725,11 +801,11 @@ internal fun SwipeableConversationCard(
 
                         if (!locked) return@awaitEachGesture
 
-                        latestOnStartDrag()
+                        animHolder.animJob?.cancel()
+                        animHolder.activeTarget = null
+                        swipeCoordinator.closeOtherThan(conversation.id)
                         var latestTargetOffset = initialClamped
-                        coroutineScope.launch {
-                            offsetX.snapTo(initialClamped)
-                        }
+                        offsetPxState.floatValue = initialClamped
 
                         var cancelled = false
                         try {
@@ -744,15 +820,13 @@ internal fun SwipeableConversationCard(
                                     change.consume()
                                     break
                                 }
-                                val curRoot = change.rootPosition()
-                                velocityTracker.addPosition(change.uptimeMillis, curRoot)
-                                val clamped = (startOffsetPx + (curRoot.x - lockOriginRootX) * swipeDirSign)
+                                val curPos = change.containerPosition()
+                                velocityTracker.addPosition(change.uptimeMillis, curPos)
+                                val clamped = (startOffsetPx + (curPos.x - lockOriginX) * swipeDirSign)
                                     .coerceIn(minOffsetPx, maxOffsetPx)
                                 latestTargetOffset = clamped
                                 change.consume()
-                                coroutineScope.launch {
-                                    offsetX.snapTo(clamped)
-                                }
+                                offsetPxState.floatValue = clamped
                             }
                         } catch (e: CancellationException) {
                             cancelled = true
@@ -769,17 +843,16 @@ internal fun SwipeableConversationCard(
                                 density = density.density
                             )
                             val wasClosed = abs(startOffsetPx) <= 1f
-                            coroutineScope.launch {
-                                if (targetOffset != 0f) {
-                                    if (wasClosed) {
-                                        haptic.light()
-                                    }
-                                    latestOnSwipeOpened()
-                                } else {
-                                    latestOnSwipeClosed()
+                            if (targetOffset != 0f) {
+                                if (wasClosed) {
+                                    haptic.light()
                                 }
-                                offsetX.animateTo(targetOffset, spring(stiffness = Spring.StiffnessMediumLow))
+                                latestOnSwipeOpenedHint?.invoke()
+                                swipeCoordinator.setOpen(conversation.id)
+                            } else {
+                                swipeCoordinator.closeIfMatching(conversation.id)
                             }
+                            animateOffsetTo(targetOffset)
                         }
                     }
                 }
@@ -794,22 +867,18 @@ internal fun SwipeableConversationCard(
                 showConversationBranchBadge = showConversationBranchBadge,
                 conversationSortOrder = conversationSortOrder,
                 onClick = {
-                    if (offsetX.value != 0f) {
-                        onSwipeClosed()
-                        coroutineScope.launch {
-                            offsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
-                        }
+                    if (offsetPxState.floatValue != 0f) {
+                        swipeCoordinator.closeIfMatching(conversation.id)
+                        animateOffsetTo(0f)
                     } else {
                         onClick()
                     }
                 },
                 onWorkspaceTap = onWorkspaceTap?.let { tap ->
                     {
-                        if (offsetX.value != 0f) {
-                            onSwipeClosed()
-                            coroutineScope.launch {
-                                offsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
-                            }
+                        if (offsetPxState.floatValue != 0f) {
+                            swipeCoordinator.closeIfMatching(conversation.id)
+                            animateOffsetTo(0f)
                         } else {
                             tap()
                         }
@@ -817,11 +886,9 @@ internal fun SwipeableConversationCard(
                 },
                 onWorkspaceIconBoundsChanged = onWorkspaceIconBoundsChanged,
                 onLongClick = {
-                    if (offsetX.value != 0f) {
-                        onSwipeClosed()
-                        coroutineScope.launch {
-                            offsetX.animateTo(0f, spring(stiffness = Spring.StiffnessMediumLow))
-                        }
+                    if (offsetPxState.floatValue != 0f) {
+                        swipeCoordinator.closeIfMatching(conversation.id)
+                        animateOffsetTo(0f)
                     } else if (!conversation.isDraft) {
                         haptic.longPress()
                         onLongClick()

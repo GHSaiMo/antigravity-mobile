@@ -142,7 +142,7 @@ extension ConversationListView {
             .onTapGesture {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 conversationDragState.reset()
-                swipedBranchChildId = nil
+                branchSwipeCoordinator.closeAll()
                 withAnimation(.snappy(duration: 0.25, extraBounce: 0)) {
                     viewModel.toggleFolderCollapse(section.id)
                 }
@@ -445,7 +445,7 @@ extension ConversationListView {
         return VStack(spacing: 0) {
             Button {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                swipedBranchChildId = nil
+                branchSwipeCoordinator.closeAll()
                 withAnimation(.snappy(duration: 0.28, extraBounce: 0)) {
                     viewModel.toggleBranchGroup(parentId: parentId, hasAction: aggregateStatus == .action)
                 }
@@ -581,32 +581,20 @@ extension ConversationListView {
                             hasDraft: childHasDraft,
                             isSelected: usesSplitLayout && selectedConversationID == child.id,
                             isRecentlyReturned: isRecentlyReturnedCard(child.id),
-                            isSwipedOpen: swipedBranchChildId == child.id,
-                            onSwipeStateChanged: { isOpen in
-                                if isOpen {
-                                    swipedBranchChildId = child.id
-                                } else if swipedBranchChildId == child.id {
-                                    swipedBranchChildId = nil
-                                }
-                            },
-                            onWillBeginSwipe: {
-                                if swipedBranchChildId != nil && swipedBranchChildId != child.id {
-                                    swipedBranchChildId = nil
-                                }
-                            },
+                            swipeCoordinator: branchSwipeCoordinator,
                             onTap: {
-                                if swipedBranchChildId != nil {
-                                    swipedBranchChildId = nil
+                                if branchSwipeCoordinator.hasOpenRow {
+                                    branchSwipeCoordinator.closeAll()
                                 } else {
                                     openConversation(child)
                                 }
                             },
                             onCopyId: {
-                                swipedBranchChildId = nil
+                                branchSwipeCoordinator.closeAll()
                                 copyConversationId(child.id)
                             },
                             onDelete: {
-                                swipedBranchChildId = nil
+                                branchSwipeCoordinator.closeAll()
                                 presentRowConfirmation(.delete(child), delay: 0.08)
                             },
                             isSplit: usesSplitLayout,
