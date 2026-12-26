@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -19,6 +20,7 @@ jobs:
     outputs:
       android: ${{ steps.filter.outputs.android }}
       ios: ${{ steps.filter.outputs.ios }}
+      ios_cloud: ${{ steps.filter.outputs.ios_cloud }}
       go_windows: ${{ steps.filter.outputs.go_windows }}
       relay_docker: ${{ steps.filter.outputs.relay_docker }}
     steps:
@@ -39,6 +41,11 @@ jobs:
           set_all() {
             echo "android=$1" >> "$GITHUB_OUTPUT"
             echo "ios=$1" >> "$GITHUB_OUTPUT"
+            if [ "$1" = "true" ] && [ "${GITHUB_EVENT_NAME}" != "pull_request" ]; then
+              echo "ios_cloud=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "ios_cloud=false" >> "$GITHUB_OUTPUT"
+            fi
             echo "go_windows=$1" >> "$GITHUB_OUTPUT"
             echo "relay_docker=$1" >> "$GITHUB_OUTPUT"
           }
@@ -92,7 +99,7 @@ jobs:
           if grep -Eq '^(android/|\.github/workflows/ci\.yml$)' <<< "$CHANGED"; then
             ANDROID=true
           fi
-          if grep -Eq '^(ios/|\.github/workflows/ci\.yml$)' <<< "$CHANGED"; then
+          if grep -Eq '^(ios/|scripts/test-ios-.*\.sh$|\.github/workflows/ci\.yml$)' <<< "$CHANGED"; then
             IOS=true
           fi
           if grep -Eq '^(cmd/|internal/|web/|go\.(mod|sum)$|\.gitattributes$|\.github/workflows/ci\.yml$)' <<< "$CHANGED"; then
@@ -102,11 +109,17 @@ jobs:
             RELAY_DOCKER=true
           fi
 
+          IOS_CLOUD=false
+          if [ "${IOS}" = "true" ] && [ "${GITHUB_EVENT_NAME}" != "pull_request" ]; then
+            IOS_CLOUD=true
+          fi
+
           echo "android=${ANDROID}" >> "$GITHUB_OUTPUT"
           echo "ios=${IOS}" >> "$GITHUB_OUTPUT"
+          echo "ios_cloud=${IOS_CLOUD}" >> "$GITHUB_OUTPUT"
           echo "go_windows=${GO_WINDOWS}" >> "$GITHUB_OUTPUT"
           echo "relay_docker=${RELAY_DOCKER}" >> "$GITHUB_OUTPUT"
-          echo "Decision -> android=${ANDROID}, ios=${IOS}, go_windows=${GO_WINDOWS}, relay_docker=${RELAY_DOCKER}"
+          echo "Decision -> android=${ANDROID}, ios=${IOS}, ios_cloud=${IOS_CLOUD}, go_windows=${GO_WINDOWS}, relay_docker=${RELAY_DOCKER}"
 
   build:
     runs-on: ubuntu-latest
@@ -219,64 +232,24 @@ jobs:
 
   ios:
     needs: [changes]
-    runs-on: ${{ needs.changes.outputs.ios == 'true' && 'macos-latest' || 'ubuntu-latest' }}
+    runs-on: ${{ needs.changes.outputs.ios_cloud == 'true' && 'macos-latest' || 'ubuntu-latest' }}
     steps:
-      - name: Skip iOS build (no iOS changes)
-        if: needs.changes.outputs.ios != 'true'
-        run: echo "No iOS files changed; skipping xcodebuild."
+      - name: Skip cloud iOS build on PR or unchanged iOS surface
+        if: needs.changes.outputs.ios_cloud != 'true'
+        run: |
+          if [ "${{ needs.changes.outputs.ios }}" = "true" ]; then
+            echo "iOS cloud xcodebuild runs post-merge on main (and via workflow_dispatch) to avoid macos-latest queue timeouts on PRs."
+            echo "Verify locally before merging with: bash scripts/test-ios-local.sh"
+          else
+            echo "No iOS files changed; skipping xcodebuild."
+          fi
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: needs.changes.outputs.ios == 'true'
+        if: needs.changes.outputs.ios_cloud == 'true'
 
-      - name: Run ShareExtension regression tests
-        if: needs.changes.outputs.ios == 'true'
-        run: bash scripts/test-ios-share-extension.sh
-
-      - name: Run chat window regression tests
-        if: needs.changes.outputs.ios == 'true'
-        run: |
-          swiftc -parse-as-library ios/Multigravity/Views/ChatMessageWindow.swift \
-            ios/Tests/ChatMessageWindowTests.swift -o "$RUNNER_TEMP/chat-window-tests"
-          "$RUNNER_TEMP/chat-window-tests"
-
-      - name: Run balanced Text concatenation regression tests
-        if: needs.changes.outputs.ios == 'true'
-        run: |
-          swiftc -parse-as-library ios/Multigravity/Views/BalancedTextConcat.swift \
-            ios/Tests/BalancedTextConcatTests.swift -o "$RUNNER_TEMP/balanced-text-concat-tests"
-          "$RUNNER_TEMP/balanced-text-concat-tests"
-
-      - name: Run push permission sync policy regression tests
-        if: needs.changes.outputs.ios == 'true'
-        run: |
-          swiftc -parse-as-library ios/Multigravity/Services/PushPermissionSyncPolicy.swift \
-            ios/Tests/PushPermissionSyncPolicyTests.swift -o "$RUNNER_TEMP/push-permission-sync-policy-tests"
-          "$RUNNER_TEMP/push-permission-sync-policy-tests"
-
-      - name: Run Live Activity zombie guard regression tests
-        if: needs.changes.outputs.ios == 'true'
-        run: |
-          swiftc -parse-as-library ios/ActivityExtension/LiveActivityStalePolicy.swift \
-            ios/Multigravity/Services/LiveActivityUploadPolicy.swift \
-            ios/Multigravity/Services/LiveActivityRetentionPolicy.swift \
-            ios/Tests/LiveActivityZombieGuardTests.swift -o "$RUNNER_TEMP/live-activity-zombie-tests"
-          "$RUNNER_TEMP/live-activity-zombie-tests"
-
-      - name: Run audio input session policy regression tests
-        if: needs.changes.outputs.ios == 'true'
-        run: |
-          swiftc -parse-as-library ios/Multigravity/Services/AudioInputSessionPolicy.swift \
-            ios/Tests/AudioInputSessionPolicyTests.swift -o "$RUNNER_TEMP/audio-input-session-policy-tests"
-          "$RUNNER_TEMP/audio-input-session-policy-tests"
-
-      - name: Build iOS (unsigned)
-        if: needs.changes.outputs.ios == 'true'
-        run: |
-          xcodebuild \
-            -project ios/Multigravity.xcodeproj \
-            -scheme Multigravity \
-            -destination 'generic/platform=iOS' \
-            build CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
+      - name: Run iOS regression tests and unsigned xcodebuild
+        if: needs.changes.outputs.ios_cloud == 'true'
+        run: bash scripts/test-ios-local.sh --no-clean
 
   relay-docker:
     needs: [changes]
