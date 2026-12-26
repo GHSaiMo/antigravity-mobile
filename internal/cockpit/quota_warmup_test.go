@@ -3,14 +3,23 @@ package cockpit
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"antigravity-mobile/internal/testutil"
 )
 
-func TestQuotaWarmup_DefaultsAndNormalization(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+func isolateQuotaWarmupTestEnv(t *testing.T) {
+	t.Helper()
+	home := testutil.TempHome(t)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", filepath.Join(home, ".multigravity"))
 	ResetQuotaWarmupForTest()
 	t.Cleanup(ResetQuotaWarmupForTest)
+}
+
+func TestQuotaWarmup_DefaultsAndNormalization(t *testing.T) {
+	isolateQuotaWarmupTestEnv(t)
 
 	resp := GetQuotaWarmupResponse()
 	if resp.Config.Enabled {
@@ -58,9 +67,7 @@ func TestQuotaWarmup_DefaultsAndNormalization(t *testing.T) {
 }
 
 func TestQuotaWarmup_SmartModeGuardrailsAndTrigger(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	ResetQuotaWarmupForTest()
-	t.Cleanup(ResetQuotaWarmupForTest)
+	isolateQuotaWarmupTestEnv(t)
 
 	enabled := true
 	capVal := 2
@@ -157,9 +164,7 @@ func TestQuotaWarmup_SmartModeGuardrailsAndTrigger(t *testing.T) {
 }
 
 func TestQuotaWarmup_ScheduledSlotsAndErrorBackoff(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	ResetQuotaWarmupForTest()
-	t.Cleanup(ResetQuotaWarmupForTest)
+	isolateQuotaWarmupTestEnv(t)
 
 	enabled := true
 	mode := QuotaWarmupModeScheduled
