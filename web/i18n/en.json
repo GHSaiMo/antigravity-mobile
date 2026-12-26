@@ -3577,7 +3577,14 @@
     "请检查当前操作的参数、名称或表单内容是否合法，或在电脑端运行 mgy update 升级网关后重试": "Check that the parameters, name, or form fields are valid, or run mgy update on your computer and try again",
     "可展开下方技术详情查看网关返回的具体错误码与说明": "Expand Technical Details below to inspect the exact gateway error code and message",
     "已归档": "Archived",
-    "已固定": "Pinned"
+    "已固定": "Pinned",
+    "审批与提问": "Approvals & Questions",
+    "命令审批、方案确认或 Agent 提问时提醒": "Notify on command approvals, plan reviews, or agent questions",
+    "任务正常执行完毕时提醒": "Notify when a run finishes successfully",
+    "任务失败与异常": "Task Failed",
+    "任务执行失败或异常终止时提醒": "Notify when a run fails or stops with an error",
+    "已关闭审批与提问提醒，Agent 等待授权或提问时不会推送通知，请留意会话进度避免长时间挂起。": "Approval and question alerts are off. You won't be notified when an agent waits for permission or input.",
+    "可按需关闭「任务完成」，仅在需要审批、提问或任务失败时接收推送。": "Turn off Task Completed to receive alerts only when approvals, questions, or errors need your attention."
   },
   "rules": [
     [

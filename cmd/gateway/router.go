@@ -684,7 +684,9 @@ func buildRouterWithOptions(
 		updated.DesktopPresenceSupported = &supported
 		updated.DesktopForegroundSupported = &fgSupported
 		slog.Info("[PushPrefs] Updated notification alert preferences",
+			"task_approval", updated.TaskApproval,
 			"task_completion", updated.TaskCompletion,
+			"task_error", updated.TaskError,
 			"task_stall", updated.TaskStall,
 			"cache_miss", updated.CacheMiss,
 			"cache_miss_mode", updated.CacheMissMode,

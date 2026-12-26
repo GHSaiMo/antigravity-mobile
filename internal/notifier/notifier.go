@@ -1787,7 +1787,7 @@ func pendingInteractionDedupKey(cascadeID string, pi *proxy.PendingInteraction) 
 }
 
 func (n *Notifier) NotifyAction(cascadeID, title string, pi *proxy.PendingInteraction) error {
-	if !n.IsEnabled() || pi == nil || proxy.IsCascadeMuted(cascadeID) {
+	if !n.IsEnabled() || !n.AlertPreferences().TaskApproval || pi == nil || proxy.IsCascadeMuted(cascadeID) {
 		return nil
 	}
 
@@ -2004,7 +2004,7 @@ func (n *Notifier) NotifyAction(cascadeID, title string, pi *proxy.PendingIntera
 
 // NotifyProceed sends an alert when an implementation plan has completed and waits for Proceed.
 func (n *Notifier) NotifyProceed(cascadeID, title string, totalSteps int) error {
-	if !n.IsEnabled() || proxy.IsCascadeMuted(cascadeID) {
+	if !n.IsEnabled() || !n.AlertPreferences().TaskApproval || proxy.IsCascadeMuted(cascadeID) {
 		return nil
 	}
 
@@ -2218,7 +2218,7 @@ func (n *Notifier) notifyCompletedWithPreview(cascadeID, title string, totalStep
 
 // NotifyFailed sends a notification when a cascade fails or terminates abnormally.
 func (n *Notifier) NotifyFailed(cascadeID, title string, totalSteps int) error {
-	if !n.IsEnabled() || !n.AlertPreferences().TaskCompletion || proxy.IsCascadeMuted(cascadeID) {
+	if !n.IsEnabled() || !n.AlertPreferences().TaskError || proxy.IsCascadeMuted(cascadeID) {
 		return nil
 	}
 

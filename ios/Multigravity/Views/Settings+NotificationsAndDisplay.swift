@@ -92,14 +92,28 @@ struct NotificationAlertsSettingsView: View {
         }
     }
 
+    private var showsTaskApprovalToggle: Bool {
+        settings.isDemoMode || pushManager.alertPreferences.supportsTaskApproval
+    }
+
+    private var showsSplitTaskErrorToggle: Bool {
+        settings.isDemoMode || pushManager.alertPreferences.supportsTaskError
+    }
+
     private var taskSectionFooterText: String {
         let prefs = pushManager.alertPreferences
+        if showsTaskApprovalToggle && !prefs.taskApproval {
+            return String(localized: "已关闭审批与提问提醒，Agent 等待授权或提问时不会推送通知，请留意会话进度避免长时间挂起。")
+        }
         if prefs.desktopActiveMute && prefs.desktopActiveMuteApprovals {
             if supportsApprovalDelayPicker && prefs.desktopApprovalDelaySeconds > 0 {
                 let summary = Self.approvalDelaySummaryLabel(for: prefs.desktopApprovalDelaySeconds)
                 return String(localized: "已开启在席待审批延时补推（\(summary)），Antigravity 在前台时暂缓，超时未批或离席自动补推。")
             }
             return String(localized: "已开启「待审批也一起静默」，人在电脑前时审批与提问也会暂停推送，锁屏或离席后自动恢复。")
+        }
+        if showsTaskApprovalToggle && showsSplitTaskErrorToggle {
+            return String(localized: "可按需关闭「任务完成」，仅在需要审批、提问或任务失败时接收推送。")
         }
         return String(localized: "审批请求与 Agent 提问在推送开启时始终提醒，确保离席不漏批。")
     }
@@ -126,12 +140,35 @@ struct NotificationAlertsSettingsView: View {
                 header: Text("任务与会话提醒"),
                 footer: Text(taskSectionFooterText)
             ) {
-                alertToggleRow(
-                    title: String(localized: "任务完成与失败"),
-                    subtitle: String(localized: "任务执行完毕或异常终止时提醒"),
-                    key: "task_completion",
-                    isOn: pushManager.alertPreferences.taskCompletion
-                )
+                if showsTaskApprovalToggle {
+                    alertToggleRow(
+                        title: String(localized: "审批与提问"),
+                        subtitle: String(localized: "命令审批、方案确认或 Agent 提问时提醒"),
+                        key: "task_approval",
+                        isOn: pushManager.alertPreferences.taskApproval
+                    )
+                }
+                if showsSplitTaskErrorToggle {
+                    alertToggleRow(
+                        title: String(localized: "任务完成"),
+                        subtitle: String(localized: "任务正常执行完毕时提醒"),
+                        key: "task_completion",
+                        isOn: pushManager.alertPreferences.taskCompletion
+                    )
+                    alertToggleRow(
+                        title: String(localized: "任务失败与异常"),
+                        subtitle: String(localized: "任务执行失败或异常终止时提醒"),
+                        key: "task_error",
+                        isOn: pushManager.alertPreferences.taskError
+                    )
+                } else {
+                    alertToggleRow(
+                        title: String(localized: "任务完成与失败"),
+                        subtitle: String(localized: "任务执行完毕或异常终止时提醒"),
+                        key: "task_completion",
+                        isOn: pushManager.alertPreferences.taskCompletion
+                    )
+                }
                 alertToggleRow(
                     title: String(localized: "长任务疑似卡死"),
                     subtitle: String(localized: "连续 \(stallThresholdMinutes) 分钟无新输出或步骤推进时提醒", locale: AppUILanguage.westernDigitLocale),

@@ -1,5 +1,5 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v250";
+const CACHE_NAME = "antigravity-mobile-v251";
 const ASSETS = [
   "/index.html",
   "/style.css?v=142",
@@ -13,9 +13,9 @@ const ASSETS = [
   "/js/vendor/katex/fonts/KaTeX_AMS-Regular.woff2",
   "/js/vendor/katex/fonts/KaTeX_Size1-Regular.woff2",
   "/js/vendor/katex/fonts/KaTeX_Size2-Regular.woff2",
-  "/js/boot.js?v=36",
+  "/js/boot.js?v=37",
   "/js/embed_sandbox.html?v=3",
-  "/js/i18n.js?v=79",
+  "/js/i18n.js?v=80",
   "/js/shared/mgy_dialog.js?v=5",
   "/js/shared/text_interactions.js?v=4",
   "/js/shared/browser_alerts.js?v=8",
@@ -53,7 +53,7 @@ const ASSETS = [
   "/js/phase4.js?v=17",
   "/js/push_channels.js?v=8",
   "/js/guest_share_host.js?v=7",
-  "/js/init.js?v=112",
+  "/js/init.js?v=113",
   "/favicon.ico?v=4",
   "/icons/favicon-32.png?v=4",
   "/icons/apple-touch-icon.png?v=4",

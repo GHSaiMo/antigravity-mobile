@@ -775,7 +775,33 @@ internal fun NotificationAlertsSubpageContent(
         ms: String
     ): String = t20Alerts(zh, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de, fr, id, th, it, pl, ar, uk, he, ms)
 
-    val taskSectionFooter = if (alertPrefs.desktopActiveMute && alertPrefs.desktopActiveMuteApprovals) {
+    val showTaskApprovalToggle = !isPaired || DemoGateway.isEnabled || alertPrefs.supportsTaskApproval
+    val showSplitTaskErrorToggle = !isPaired || DemoGateway.isEnabled || alertPrefs.supportsTaskError
+
+    val taskSectionFooter = if (showTaskApprovalToggle && !alertPrefs.taskApproval) {
+        t20(
+            "已关闭审批与提问提醒，Agent 等待授权或提问时不会推送通知，请留意会话进度避免长时间挂起。",
+            "已關閉審核與提問提醒，Agent 等待授權或提問時不會推播通知，請留意對話進度避免長時間掛起。",
+            "Approval and question alerts are off. You won't be notified when an agent waits for permission or input.",
+            "承認と質問の通知はオフです。Agent が許可や入力を待っていても通知されないため、進行状況にご注意ください。",
+            "Onay ve soru bildirimleri kapalı. Ajan izin veya yanıt beklerken bildirim gönderilmez.",
+            "Đã tắt thông báo phê duyệt và câu hỏi. Bạn sẽ không nhận thông báo khi Agent chờ cấp quyền hoặc phản hồi.",
+            "승인 및 질문 알림이 꺼져 있습니다. 에이전트가 권한이나 답변을 기다려도 푸시 알림이 오지 않습니다.",
+            "Alertas de aprovação e perguntas estão desativados. Você não será notificado quando o agente aguardar permissão ou resposta.",
+            "Уведомления об одобрениях и вопросах выключены. Вы не получите оповещение, когда агент ждёт подтверждения или ответа.",
+            "Las alertas de aprobaciones y preguntas están desactivadas. No recibirás avisos cuando el agente espere permiso o respuesta.",
+            "Freigabe- und Fragen-Benachrichtigungen sind aus. Du wirst nicht benachrichtigt, wenn der Agent auf Bestätigung oder Eingabe wartet.",
+            "Les alertes d'approbation et de questions sont désactivées. Vous ne serez pas notifié lorsque l'agent attend une autorisation ou une réponse.",
+            "Notifikasi persetujuan dan pertanyaan dimatikan. Anda tidak akan diberi tahu saat agen menunggu izin atau jawaban.",
+            "ปิดการแจ้งเตือนการอนุมัติและคำถามแล้ว ระบบจะไม่แจ้งเตือนเมื่อเอเจนต์รอสิทธิ์หรือคำตอบ",
+            "Gli avvisi di approvazione e domande sono disattivati. Non riceverai notifiche quando l'agente attende conferma o risposta.",
+            "Powiadomienia o zatwierdzeniach i pytaniach są wyłączone. Nie otrzymasz alertu, gdy agent czeka na zgodę lub odpowiedź.",
+            "تم إيقاف تنبيهات الموافقات والأسئلة. لن يصلك إشعار عندما ينتظر الوكيل الإذن أو الإجابة.",
+            "Сповіщення про схвалення та питання вимкнено. Ви не отримаєте повідомлення, коли агент чекатиме на дозвіл або відповідь.",
+            "התראות אישורים ושאלות כבויות. לא תקבל התראה כשהסוכן ממתין להרשאה או לתשובה.",
+            "Amaran kelulusan dan soalan dimatikan. Anda tidak akan diberitahu apabila ejen menunggu kebenaran atau jawapan."
+        )
+    } else if (alertPrefs.desktopActiveMute && alertPrefs.desktopActiveMuteApprovals) {
         if (supportsDelayPicker && alertPrefs.desktopApprovalDelaySeconds > 0) {
             val summary = desktopApprovalDelaySummary20(alertPrefs.desktopApprovalDelaySeconds)
             t20(
@@ -824,6 +850,29 @@ internal fun NotificationAlertsSubpageContent(
                 "Redaman kelulusan aktif: kelulusan dan soalan dijeda semasa anda di komputer dan disambung semula apabila dikunci atau anda beredar."
             )
         }
+    } else if (showTaskApprovalToggle && showSplitTaskErrorToggle) {
+        t20(
+            "可按需关闭「任务完成」，仅在需要审批、提问或任务失败时接收推送。",
+            "可按需關閉「任務完成」，僅在需要審核、提問或任務失敗時接收推播。",
+            "Turn off Task Completed to receive alerts only when approvals, questions, or errors need your attention.",
+            "「タスク完了」をオフにすると、承認・質問・失敗時のみ通知を受け取れます。",
+            "Yalnızca onay, soru veya hata durumlarında bildirim almak için Görev Tamamlandı seçeneğini kapatabilirsiniz.",
+            "Tắt Hoàn tất tác vụ để chỉ nhận thông báo khi cần phê duyệt, trả lời câu hỏi hoặc có lỗi.",
+            "'작업 완료'를 끄면 승인·질문 또는 오류 발생 시에만 푸시 알림을 받을 수 있습니다.",
+            "Desative Tarefa Concluída para receber alertas apenas quando aprovações, perguntas ou erros exigirem sua atenção.",
+            "Отключите «Задача завершена», чтобы получать уведомления только об одобрениях, вопросах и ошибках.",
+            "Desactiva Tarea completada para recibir avisos solo cuando haya aprobaciones, preguntas o errores.",
+            "Deaktiviere „Aufgabe abgeschlossen“, um nur bei Freigaben, Fragen oder Fehlern benachrichtigt zu werden.",
+            "Désactivez Tâche terminée pour ne recevoir d'alertes qu'en cas d'approbation, de question ou d'erreur.",
+            "Matikan Tugas Selesai untuk hanya menerima notifikasi saat ada persetujuan, pertanyaan, atau error.",
+            "ปิด \"งานเสร็จสิ้น\" เพื่อรับการแจ้งเตือนเฉพาะเมื่อต้องอนุมัติ ตอบคำถาม หรือเกิดข้อผิดพลาด",
+            "Disattiva Attività completata per ricevere avvisi solo in caso di approvazioni, domande o errori.",
+            "Wyłącz Zadanie ukończone, aby otrzymywać powiadomienia tylko o zatwierdzeniach, pytaniach lub błędach.",
+            "أوقف «اكتمال المهمة» لتلقّي التنبيهات فقط عند الموافقات أو الأسئلة أو الأخطاء.",
+            "Вимкніть «Завдання завершено», щоб отримувати сповіщення лише про схвалення, питання або помилки.",
+            "כבו את \"משימה הושלמה\" כדי לקבל התראות רק כשנדרש אישור, תשובה או כשמתרחשת שגיאה.",
+            "Matikan Tugasan Selesai untuk menerima pemberitahuan hanya bagi kelulusan, soalan atau ralat."
+        )
     } else {
         t20(
             "审批请求与 Agent 提问在通知开启时始终提醒，确保离席不漏批。",
@@ -868,37 +917,145 @@ internal fun NotificationAlertsSubpageContent(
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
-                CompactSubpageToggleRow(
-                    title = t20("任务完成与失败", "任務完成與失敗", "Task Completed & Failed", "タスク完了・失敗", "Görev Tamamlandı / Başarısız", "Hoàn tất & Lỗi tác vụ", "작업 완료 및 실패", "Tarefa Concluída e Falha", "Завершение и сбои задач", "Tareas completadas y fallidas", "Abgeschlossen & Fehlgeschlagen", "Tâche terminée ou échouée", "Tugas Selesai & Gagal", "งานเสร็จสิ้นและล้มเหลว", "Attività completate o fallite", "Ukończone i nieudane zadania", "اكتمال المهام وفشلها", "Завершення та збої завдань", "השלמת משימות וכישלונות", "Tugasan Selesai & Gagal"),
-                    subtitle = t20(
-                        "任务执行完毕或异常终止时提醒",
-                        "任務執行完畢或異常終止時提醒",
-                        "Notify when a run finishes or stops with an error",
-                        "タスク完了またはエラー停止時に通知",
-                        "Bir çalışma bittiğinde veya hatayla durduğunda bildir",
-                        "Thông báo khi tác vụ hoàn tất hoặc dừng do lỗi",
-                        "작업이 완료되거나 오류로 중단될 때 알림",
-                        "Notificar quando uma execução terminar ou parar com erro",
-                        "Уведомлять при завершении или ошибке задачи",
-                        "Notificar cuando una ejecución termine o falle con error",
-                        "Benachrichtigen, wenn ein Lauf endet oder fehlschlägt",
-                        "Notifier à la fin d'une tâche ou en cas d'erreur",
-                        "Beri tahu saat tugas selesai atau berhenti karena error",
-                        "แจ้งเตือนเมื่องานเสร็จสิ้นหรือหยุดจากข้อผิดพลาด",
-                        "Avvisa al termine di un'esecuzione o in caso di errore",
-                        "Powiadom, gdy przebieg zakończy się lub przerwie błędem",
-                        "التنبيه عند انتهاء التشغيل أو توقّفه بسبب خطأ",
-                        "Сповіщати про завершення запуску або зупинку через помилку",
-                        "התראה כאשר הרצה מסתיימת או נעצרת עם שגיאה",
-                        "Beritahu apabila tugasan selesai atau terhenti kerana ralat"
-                    ),
-                    checked = alertPrefs.taskCompletion,
-                    enabled = true,
-                    onCheckedChange = {
-                        haptic.light()
-                        onToggle("task_completion", it)
-                    }
-                )
+                if (showTaskApprovalToggle) {
+                    CompactSubpageToggleRow(
+                        title = t20("审批与提问", "審核與提問", "Approvals & Questions", "承認と質問", "Onaylar ve Sorular", "Phê duyệt & Câu hỏi", "승인 및 질문", "Aprovações e Perguntas", "Одобрения и вопросы", "Aprobaciones y preguntas", "Freigaben & Fragen", "Approbations et questions", "Persetujuan & Pertanyaan", "การอนุมัติและคำถาม", "Approvazioni e domande", "Zatwierdzenia i pytania", "الموافقات والأسئلة", "Схвалення та питання", "אישורים ושאלות", "Kelulusan & Soalan"),
+                        subtitle = t20(
+                            "命令审批、方案确认或 Agent 提问时提醒",
+                            "命令審核、方案確認或 Agent 提問時提醒",
+                            "Notify on command approvals, plan reviews, or agent questions",
+                            "コマンド承認、計画確認、または Agent からの質問時に通知",
+                            "Komut onayları, plan incelemeleri veya ajan sorularında bildir",
+                            "Thông báo khi cần phê duyệt lệnh, duyệt kế hoạch hoặc Agent đặt câu hỏi",
+                            "명령 승인, 계획 확인 또는 에이전트 질문 시 알림",
+                            "Notificar em aprovações de comando, revisões de plano ou perguntas do agente",
+                            "Уведомлять о запросах на одобрение команд, планов и вопросах агента",
+                            "Notificar en aprobaciones de comandos, revisión de planes o preguntas del agente",
+                            "Bei Befehlsfreigaben, Planprüfungen oder Agenten-Fragen benachrichtigen",
+                            "Notifier lors des approbations de commandes, validations de plan ou questions de l'agent",
+                            "Beri tahu saat persetujuan perintah, tinjauan rencana, atau pertanyaan agen",
+                            "แจ้งเตือนเมื่อต้องอนุมัติคำสั่ง ยืนยันแผน หรือเมื่อเอเจนต์ถามคำถาม",
+                            "Avvisa per approvazioni comandi, revisioni piani o domande dell'agente",
+                            "Powiadom o zatwierdzeniach poleceń, przeglądach planów i pytaniach agenta",
+                            "التنبيه عند موافقات الأوامر أو مراجعة الخطط أو أسئلة الوكيل",
+                            "Сповіщати про запити схвалення команд, планів і питання агента",
+                            "התראה על אישורי פקודות, בדיקת תוכניות או שאלות מהסוכן",
+                            "Beritahu untuk kelulusan arahan, semakan pelan atau soalan ejen"
+                        ),
+                        checked = alertPrefs.taskApproval,
+                        enabled = true,
+                        onCheckedChange = {
+                            haptic.light()
+                            onToggle("task_approval", it)
+                        }
+                    )
+                    HorizontalDivider(
+                        color = colors.separator.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
+                }
+                if (showSplitTaskErrorToggle) {
+                    CompactSubpageToggleRow(
+                        title = t20("任务完成", "任務完成", "Task Completed", "タスク完了", "Görev Tamamlandı", "Hoàn tất tác vụ", "작업 완료", "Tarefa Concluída", "Задача завершена", "Tarea completada", "Aufgabe abgeschlossen", "Tâche terminée", "Tugas Selesai", "งานเสร็จสิ้น", "Attività completata", "Zadanie ukończone", "اكتمال المهمة", "Завдання завершено", "משימה הושלמה", "Tugasan Selesai"),
+                        subtitle = t20(
+                            "任务正常执行完毕时提醒",
+                            "任務正常執行完畢時提醒",
+                            "Notify when a run finishes successfully",
+                            "タスクが正常に完了したときに通知",
+                            "Bir çalışma başarıyla tamamlandığında bildir",
+                            "Thông báo khi tác vụ hoàn tất thành công",
+                            "작업이 정상적으로 완료될 때 알림",
+                            "Notificar quando uma execução terminar com sucesso",
+                            "Уведомлять при успешном завершении задачи",
+                            "Notificar cuando una ejecución termine correctamente",
+                            "Benachrichtigen, wenn ein Lauf erfolgreich endet",
+                            "Notifier lorsqu'une exécution se termine avec succès",
+                            "Beri tahu saat tugas selesai dengan sukses",
+                            "แจ้งเตือนเมื่องานเสร็จสมบูรณ์",
+                            "Avvisa quando un'esecuzione termina correttamente",
+                            "Powiadom, gdy przebieg zakończy się pomyślnie",
+                            "التنبيه عند انتهاء التشغيل بنجاح",
+                            "Сповіщати про успішне завершення запуску",
+                            "התראה כאשר הרצה מסתיימת בהצלחה",
+                            "Beritahu apabila tugasan selesai dengan jayanya"
+                        ),
+                        checked = alertPrefs.taskCompletion,
+                        enabled = true,
+                        onCheckedChange = {
+                            haptic.light()
+                            onToggle("task_completion", it)
+                        }
+                    )
+                    HorizontalDivider(
+                        color = colors.separator.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
+                    CompactSubpageToggleRow(
+                        title = t20("任务失败与异常", "任務失敗與異常", "Task Failed", "タスク失敗・エラー", "Görev Başarısız", "Tác vụ thất bại & lỗi", "작업 실패 및 오류", "Falha na Tarefa", "Сбой и ошибки задачи", "Fallo de tarea", "Aufgabe fehlgeschlagen", "Échec de tâche", "Tugas Gagal & Error", "งานล้มเหลวและข้อผิดพลาด", "Attività non riuscita", "Błąd zadania", "فشل المهمة والأخطاء", "Збій і помилки завдання", "כישלון ושגיאת משימה", "Tugasan Gagal & Ralat"),
+                        subtitle = t20(
+                            "任务执行失败或异常终止时提醒",
+                            "任務執行失敗或異常終止時提醒",
+                            "Notify when a run fails or stops with an error",
+                            "タスクが失敗またはエラーで停止したときに通知",
+                            "Bir çalışma başarısız olduğunda veya hatayla durduğunda bildir",
+                            "Thông báo khi tác vụ thất bại hoặc dừng do lỗi",
+                            "작업이 실패하거나 오류로 중단될 때 알림",
+                            "Notificar quando uma execução falhar ou parar com erro",
+                            "Уведомлять при сбое или аварийной остановке задачи",
+                            "Notificar cuando una ejecución falle o se detenga con error",
+                            "Benachrichtigen, wenn ein Lauf fehlschlägt oder mit Fehler stoppt",
+                            "Notifier lorsqu'une exécution échoue ou s'arrête sur une erreur",
+                            "Beri tahu saat tugas gagal atau berhenti karena error",
+                            "แจ้งเตือนเมื่องานล้มเหลวหรือหยุดจากข้อผิดพลาด",
+                            "Avvisa quando un'esecuzione fallisce o si arresta con un errore",
+                            "Powiadom, gdy przebieg nie powiedzie się lub przerwie błędem",
+                            "التنبيه عند فشل التشغيل أو توقّفه بسبب خطأ",
+                            "Сповіщати про збій запуску або зупинку через помилку",
+                            "התראה כאשר הרצה נכשלת או נעצרת עם שגיאה",
+                            "Beritahu apabila tugasan gagal atau terhenti kerana ralat"
+                        ),
+                        checked = alertPrefs.taskError,
+                        enabled = true,
+                        onCheckedChange = {
+                            haptic.light()
+                            onToggle("task_error", it)
+                        }
+                    )
+                } else {
+                    CompactSubpageToggleRow(
+                        title = t20("任务完成与失败", "任務完成與失敗", "Task Completed & Failed", "タスク完了・失敗", "Görev Tamamlandı / Başarısız", "Hoàn tất & Lỗi tác vụ", "작업 완료 및 실패", "Tarefa Concluída e Falha", "Завершение и сбои задач", "Tareas completadas y fallidas", "Abgeschlossen & Fehlgeschlagen", "Tâche terminée ou échouée", "Tugas Selesai & Gagal", "งานเสร็จสิ้นและล้มเหลว", "Attività completate o fallite", "Ukończone i nieudane zadania", "اكتمال المهام وفشلها", "Завершення та збої завдань", "השלמת משימות וכישלונות", "Tugasan Selesai & Gagal"),
+                        subtitle = t20(
+                            "任务执行完毕或异常终止时提醒",
+                            "任務執行完畢或異常終止時提醒",
+                            "Notify when a run finishes or stops with an error",
+                            "タスク完了またはエラー停止時に通知",
+                            "Bir çalışma bittiğinde veya hatayla durduğunda bildir",
+                            "Thông báo khi tác vụ hoàn tất hoặc dừng do lỗi",
+                            "작업이 완료되거나 오류로 중단될 때 알림",
+                            "Notificar quando uma execução terminar ou parar com erro",
+                            "Уведомлять при завершении или ошибке задачи",
+                            "Notificar cuando una ejecución termine o falle con error",
+                            "Benachrichtigen, wenn ein Lauf endet oder fehlschlägt",
+                            "Notifier à la fin d'une tâche ou en cas d'erreur",
+                            "Beri tahu saat tugas selesai atau berhenti karena error",
+                            "แจ้งเตือนเมื่องานเสร็จสิ้นหรือหยุดจากข้อผิดพลาด",
+                            "Avvisa al termine di un'esecuzione o in caso di errore",
+                            "Powiadom, gdy przebieg zakończy się lub przerwie błędem",
+                            "التنبيه عند انتهاء التشغيل أو توقّفه بسبب خطأ",
+                            "Сповіщати про завершення запуску або зупинку через помилку",
+                            "התראה כאשר הרצה מסתיימת או נעצרת עם שגיאה",
+                            "Beritahu apabila tugasan selesai atau terhenti kerana ralat"
+                        ),
+                        checked = alertPrefs.taskCompletion,
+                        enabled = true,
+                        onCheckedChange = {
+                            haptic.light()
+                            onToggle("task_completion", it)
+                        }
+                    )
+                }
                 HorizontalDivider(
                     color = colors.separator.copy(alpha = 0.35f),
                     thickness = 0.5.dp,

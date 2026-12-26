@@ -517,7 +517,9 @@
 
   // Gateway Smart Alert Preferences (二级页「提醒内容」实时同步)
   const alertKeys = [
+    "task_approval",
     "task_completion",
+    "task_error",
     "task_stall",
     "cache_miss",
     "quota_low",
@@ -525,7 +527,9 @@
     "quota_anomaly",
   ];
   let currentAlertPrefs = {
+    task_approval: true,
     task_completion: true,
+    task_error: true,
     task_stall: true,
     cache_miss: true,
     cache_miss_mode: "shadow",
@@ -539,6 +543,8 @@
     quiet_hours_allow: "high_risk_only",
     quiet_hours_tz: "",
   };
+  let taskApprovalSupported = true;
+  let taskErrorSupported = true;
   let muteAppPushSupported = false;
   let quietHoursSupported = false;
 
@@ -554,14 +560,49 @@
     const p4 = (zhHans, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de, fr, id, th, it, pl, ar, uk, he, ms) => window.I18n?.pick
       ? window.I18n.pick(zhHans, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de, fr, id, th, it, pl, ar, uk, he, ms)
       : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (tr || en) : (window.I18n?.isVi?.() ? (vi || en) : (window.I18n?.isKo?.() ? (ko || en) : (window.I18n?.isPtBR?.() ? (ptBR || en) : (window.I18n?.isRu?.() ? (ru || en) : (window.I18n?.isEs?.() ? (es || en) : (window.I18n?.isDe?.() ? (de || en) : (window.I18n?.isFr?.() ? (fr || en) : (window.I18n?.isId?.() ? (id || en) : (window.I18n?.isTh?.() ? (th || en) : (window.I18n?.isIt?.() ? (it || en) : (window.I18n?.isPl?.() ? (pl || en) : (window.I18n?.isAr?.() ? (ar || en) : (window.I18n?.isUk?.() ? (uk || en) : (window.I18n?.isHe?.() ? (he || en) : (window.I18n?.isMs?.() ? (ms || en) : en)))))))))))))))))));
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
     const isCacheMissLive = String(currentAlertPrefs.cache_miss_mode || "shadow").toLowerCase() === "live";
+    const taskApprovalRow = document.getElementById("settings-alert-task-approval-row");
+    if (taskApprovalRow) {
+      taskApprovalRow.classList.toggle("hidden", !taskApprovalSupported);
+    }
+    const taskErrorRow = document.getElementById("settings-alert-task-error-row");
+    if (taskErrorRow) {
+      taskErrorRow.classList.toggle("hidden", !taskErrorSupported);
+    }
+    const taskCompTitle = document.getElementById("settings-alert-task-completion-title");
+    const taskCompDesc = document.getElementById("settings-alert-task-completion-desc");
+    if (taskCompTitle) {
+      const k = taskErrorSupported ? "任务完成" : "任务完成与失败";
+      taskCompTitle.setAttribute("data-i18n", k);
+      taskCompTitle.textContent = tr(k);
+    }
+    if (taskCompDesc) {
+      const k = taskErrorSupported ? "任务正常执行完毕时提醒" : "任务执行完毕或异常终止时提醒";
+      taskCompDesc.setAttribute("data-i18n", k);
+      taskCompDesc.textContent = tr(k);
+    }
+    const taskFooterEl = document.getElementById("settings-alert-task-footer");
+    if (taskFooterEl) {
+      let fk = "审批请求与 Agent 提问在推送开启时始终提醒，确保离席不漏批。";
+      if (taskApprovalSupported && currentAlertPrefs.task_approval === false) {
+        fk = "已关闭审批与提问提醒，Agent 等待授权或提问时不会推送通知，请留意会话进度避免长时间挂起。";
+      } else if (taskApprovalSupported && taskErrorSupported) {
+        fk = "可按需关闭「任务完成」，仅在需要审批、提问或任务失败时接收推送。";
+      }
+      taskFooterEl.setAttribute("data-i18n", fk);
+      taskFooterEl.textContent = tr(fk);
+    }
     const cacheMissRow = document.getElementById("settings-alert-cache-miss-row");
     if (cacheMissRow) {
       cacheMissRow.classList.toggle("hidden", !isCacheMissLive);
     }
-    const visibleAlertKeys = isCacheMissLive
-      ? alertKeys
-      : alertKeys.filter((k) => k !== "cache_miss");
+    const visibleAlertKeys = alertKeys.filter((k) => {
+      if (k === "task_approval" && !taskApprovalSupported) return false;
+      if (k === "task_error" && !taskErrorSupported) return false;
+      if (k === "cache_miss" && !isCacheMissLive) return false;
+      return true;
+    });
     let enabled = 0;
     for (const k of alertKeys) {
       const el = document.querySelector(`#settings-sub-alerts input[data-alert-key="${k}"]`);
@@ -697,9 +738,14 @@
         if (resp && resp.ok) {
           const data = await resp.json();
           if (data && typeof data === "object") {
+            taskApprovalSupported = typeof data.task_approval === "boolean";
+            taskErrorSupported = typeof data.task_error === "boolean";
             muteAppPushSupported = typeof data.mute_app_push_when_external_active === "boolean";
             quietHoursSupported = typeof data.quiet_hours_enabled === "boolean";
             currentAlertPrefs = { ...currentAlertPrefs, ...data };
+            if (!taskErrorSupported) {
+              currentAlertPrefs.task_error = currentAlertPrefs.task_completion !== false;
+            }
             if (!muteAppPushSupported) {
               delete currentAlertPrefs.mute_app_push_when_external_active;
             }
@@ -733,6 +779,12 @@
         }
         const data = await resp.json();
         if (data && typeof data === "object") {
+          if (typeof data.task_approval === "boolean") {
+            taskApprovalSupported = true;
+          }
+          if (typeof data.task_error === "boolean") {
+            taskErrorSupported = true;
+          }
           if (typeof data.mute_app_push_when_external_active === "boolean") {
             muteAppPushSupported = true;
           }

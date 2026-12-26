@@ -499,7 +499,7 @@ func (n *Notifier) fireDeferredApproval(dedupKey, trigger string) {
 		n.deferredMu.Unlock()
 	}()
 
-	if !n.IsEnabled() || proxy.IsCascadeMuted(entry.cascadeID) {
+	if !n.IsEnabled() || !n.AlertPreferences().TaskApproval || proxy.IsCascadeMuted(entry.cascadeID) {
 		return
 	}
 
@@ -576,6 +576,17 @@ func (n *Notifier) CheckDeferredApprovals() {
 	n.deferredMu.Unlock()
 
 	prefs := n.AlertPreferences()
+	if !prefs.TaskApproval {
+		n.deferredMu.Lock()
+		for k, e := range n.deferredApprovals {
+			if e.timer != nil {
+				e.timer.Stop()
+			}
+			delete(n.deferredApprovals, k)
+		}
+		n.deferredMu.Unlock()
+		return
+	}
 	now := n.now()
 
 	// Determine whether desktop suppression still holds right now.

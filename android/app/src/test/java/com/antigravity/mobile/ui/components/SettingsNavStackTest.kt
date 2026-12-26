@@ -227,4 +227,34 @@ class SettingsNavStackTest {
         assertEquals(SettingsSubpage.LIVE_ACTIVITIES, popBack.poppedPage)
         assertEquals(SettingsSubpage.MAIN, popBack.nextStack.current)
     }
+
+    @Test
+    fun granularTaskAlertPreferencesDecodeLegacyAndNewGatewayPayloads() {
+        val legacy = com.antigravity.mobile.data.service.ApiClient.AlertPreferencesPayload.decodeFromJson(
+            """{"task_completion":false,"task_stall":true,"quota_low":true,"quota_bonus_reset":true,"quota_anomaly":true}"""
+        )
+        assertFalse(legacy.supportsTaskApproval)
+        assertFalse(legacy.supportsTaskError)
+        assertTrue(legacy.taskApproval)
+        assertFalse(legacy.taskCompletion)
+        assertFalse(legacy.taskError)
+        assertEquals(5, legacy.visibleTotalCount)
+        assertEquals(4, legacy.enabledCount)
+
+        val split = com.antigravity.mobile.data.service.ApiClient.AlertPreferencesPayload.decodeFromJson(
+            """{"task_approval":true,"task_completion":false,"task_error":true,"task_stall":true,"quota_low":true,"quota_bonus_reset":true,"quota_anomaly":true}"""
+        )
+        assertTrue(split.supportsTaskApproval)
+        assertTrue(split.supportsTaskError)
+        assertTrue(split.taskApproval)
+        assertFalse(split.taskCompletion)
+        assertTrue(split.taskError)
+        assertEquals(7, split.visibleTotalCount)
+        assertEquals(6, split.enabledCount)
+
+        val mutedApproval = split.withUpdated("task_approval", false).withUpdated("task_error", false)
+        assertFalse(mutedApproval.taskApproval)
+        assertFalse(mutedApproval.taskError)
+        assertEquals(4, mutedApproval.enabledCount)
+    }
 }

@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -26,7 +27,7 @@ func TestAlertPreferencesStorePersistenceAndPartialUpdate(t *testing.T) {
 	store := NewAlertPreferencesStore(path)
 
 	got := store.Get()
-	if !got.TaskCompletion || !got.TaskStall || got.CacheMiss || got.CacheMissMode != CacheMissModeOff || !got.QuotaLow || !got.QuotaBonusReset || !got.QuotaAnomaly {
+	if !got.TaskApproval || !got.TaskCompletion || !got.TaskError || !got.TaskStall || got.CacheMiss || got.CacheMissMode != CacheMissModeOff || !got.QuotaLow || !got.QuotaBonusReset || !got.QuotaAnomaly {
 		t.Fatalf("expected standard alerts enabled and cache_miss off by default, got %+v", got)
 	}
 	if got.StallMinutes != defaultStallAlertMinutes {
@@ -34,34 +35,51 @@ func TestAlertPreferencesStorePersistenceAndPartialUpdate(t *testing.T) {
 	}
 
 	updated, err := store.Update(AlertPreferencesPatch{
+		TaskCompletion:  boolPtr(false),
 		TaskStall:       boolPtr(false),
 		QuotaBonusReset: boolPtr(false),
 	})
 	if err != nil {
 		t.Fatalf("Update failed: %v", err)
 	}
-	if updated.TaskStall || updated.QuotaBonusReset || updated.CacheMiss {
-		t.Fatalf("expected TaskStall, QuotaBonusReset & CacheMiss disabled, got %+v", updated)
+	if updated.TaskCompletion || updated.TaskStall || updated.QuotaBonusReset || updated.CacheMiss {
+		t.Fatalf("expected TaskCompletion, TaskStall, QuotaBonusReset & CacheMiss disabled, got %+v", updated)
 	}
-	if !updated.TaskCompletion || !updated.QuotaLow || !updated.QuotaAnomaly {
-		t.Fatalf("unrelated preferences should remain true, got %+v", updated)
+	if !updated.TaskApproval || !updated.TaskError || !updated.QuotaLow || !updated.QuotaAnomaly {
+		t.Fatalf("unrelated preferences (including TaskApproval & TaskError) should remain true, got %+v", updated)
 	}
 
 	// Reload from disk to verify persistence across gateway restarts
 	reloaded := NewAlertPreferencesStore(path).Get()
-	if reloaded.TaskStall || reloaded.QuotaBonusReset || reloaded.CacheMiss {
+	if reloaded.TaskCompletion || reloaded.TaskStall || reloaded.QuotaBonusReset || reloaded.CacheMiss {
 		t.Fatalf("expected persisted disabled flags after reload, got %+v", reloaded)
 	}
-	if !reloaded.TaskCompletion || !reloaded.QuotaLow || !reloaded.QuotaAnomaly {
+	if !reloaded.TaskApproval || !reloaded.TaskError || !reloaded.QuotaLow || !reloaded.QuotaAnomaly {
 		t.Fatalf("expected persisted enabled flags after reload, got %+v", reloaded)
+	}
+
+	// Legacy disk migration: pre-split file without task_error/task_approval inherits task_completion for task_error and keeps task_approval=true
+	legacyPath := filepath.Join(t.TempDir(), "legacy_prefs.json")
+	if err := os.WriteFile(legacyPath, []byte(`{"task_completion":false,"task_stall":true}`), 0o600); err != nil {
+		t.Fatalf("write legacy prefs failed: %v", err)
+	}
+	migrated := NewAlertPreferencesStore(legacyPath).Get()
+	if migrated.TaskCompletion || migrated.TaskError {
+		t.Fatalf("expected legacy task_completion=false to migrate task_error=false, got %+v", migrated)
+	}
+	if !migrated.TaskApproval || !migrated.TaskStall {
+		t.Fatalf("expected legacy migration to keep task_approval=true and task_stall=true, got %+v", migrated)
 	}
 }
 
 func TestNotifierRespectsAlertPreferencesAcrossCategories(t *testing.T) {
 	n, s := newQuotaTestNotifier()
 
+	// Workflow 1: approvals + errors ONLY (silence routine task completion, stall, cache miss, quota)
 	_, _ = n.UpdateAlertPreferences(AlertPreferencesPatch{
+		TaskApproval:    boolPtr(true),
 		TaskCompletion:  boolPtr(false),
+		TaskError:       boolPtr(true),
 		TaskStall:       boolPtr(false),
 		CacheMiss:       boolPtr(false),
 		QuotaLow:        boolPtr(false),
@@ -70,7 +88,6 @@ func TestNotifierRespectsAlertPreferencesAcrossCategories(t *testing.T) {
 	})
 
 	_ = n.NotifyCompleted("c1", "Demo", 5)
-	_ = n.NotifyFailed("c1", "Demo", 5)
 	_ = n.NotifyStallAlert("c1", "Demo", 10, 5)
 	_ = n.NotifyCacheMissAlert("c1", "Demo", 4, 180000)
 	_ = n.NotifyQuotaAlertWithLevel("warn", "k-warn", "Low", "Body")
@@ -79,13 +96,30 @@ func TestNotifierRespectsAlertPreferencesAcrossCategories(t *testing.T) {
 	_ = n.NotifyQuotaAlertWithLevel("anomaly", "k-anom", "Drop", "Body")
 
 	if len(s.sent) != 0 {
-		t.Fatalf("expected 0 alerts when all optional categories disabled, got %d: %+v", len(s.sent), s.sent)
+		t.Fatalf("expected 0 alerts for disabled categories, got %d: %+v", len(s.sent), s.sent)
 	}
 
-	// Interactive approval request must STILL fire (always follows master push switch)
+	// Failure and approval alerts must still fire independently of TaskCompletion
+	_ = n.NotifyFailed("c1", "Demo", 5)
 	_ = n.NotifyAction("c1", "Demo", &proxy.PendingInteraction{Type: "run_command", Target: "go test", StepIndex: 3})
-	if len(s.sent) != 1 {
-		t.Fatalf("expected approval alert to bypass optional category toggles, got %d", len(s.sent))
+	_ = n.NotifyProceed("c1", "Demo", 6)
+	if len(s.sent) != 3 {
+		t.Fatalf("expected 3 alerts (failed + action + proceed), got %d: %+v", len(s.sent), s.sent)
+	}
+	if s.sent[0].Category != "antigravity_error" || s.sent[1].Category != "antigravity_action" || s.sent[2].Category != "antigravity_proceed" {
+		t.Fatalf("unexpected alert categories: %+v", s.sent)
+	}
+
+	// Workflow 2: disabling TaskApproval and TaskError suppresses both approvals/proceed and failures
+	_, _ = n.UpdateAlertPreferences(AlertPreferencesPatch{
+		TaskApproval: boolPtr(false),
+		TaskError:    boolPtr(false),
+	})
+	_ = n.NotifyFailed("c2", "Demo", 5)
+	_ = n.NotifyAction("c2", "Demo", &proxy.PendingInteraction{Type: "run_command", Target: "ls", StepIndex: 4})
+	_ = n.NotifyProceed("c2", "Demo", 7)
+	if len(s.sent) != 3 {
+		t.Fatalf("expected 0 new alerts when TaskApproval and TaskError disabled, got %d: %+v", len(s.sent), s.sent)
 	}
 
 	// Re-enable only bonus_reset and task_stall
@@ -97,10 +131,10 @@ func TestNotifierRespectsAlertPreferencesAcrossCategories(t *testing.T) {
 	_ = n.NotifyQuotaAlertWithLevel("bonus_reset", "k-bonus-2", "Reset", "Body")
 	_ = n.NotifyStallAlert("c2", "Long Task", 8, 12)
 
-	if len(s.sent) != 3 {
-		t.Fatalf("expected 3 total pushes (action + bonus_reset + stall), got %d: %+v", len(s.sent), s.sent)
+	if len(s.sent) != 5 {
+		t.Fatalf("expected 5 total pushes (failed + action + proceed + bonus_reset + stall), got %d: %+v", len(s.sent), s.sent)
 	}
-	if s.sent[1].Category != "quota_alert" || s.sent[2].Category != "task_stall_alert" {
+	if s.sent[3].Category != "quota_alert" || s.sent[4].Category != "task_stall_alert" {
 		t.Fatalf("unexpected alert categories: %+v", s.sent)
 	}
 }

@@ -210,7 +210,18 @@ fun SettingsSheet(
     var showClearCacheAlert by remember { mutableStateOf(false) }
     var showMcpSkillsSheet by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
-    var alertPrefs by remember { mutableStateOf(ApiClient.AlertPreferencesPayload()) }
+    var alertPrefs by remember {
+        mutableStateOf(
+            if (!prefs.isPaired() || DemoGateway.isEnabled) {
+                ApiClient.AlertPreferencesPayload(
+                    supportsTaskApproval = true,
+                    supportsTaskError = true
+                )
+            } else {
+                ApiClient.AlertPreferencesPayload()
+            }
+        )
+    }
     var alertPrefsError by remember { mutableStateOf<String?>(null) }
     var pushChannels by remember { mutableStateOf<List<ExternalPushChannel>>(emptyList()) }
     var pushChannelsLoading by remember { mutableStateOf(false) }
@@ -325,7 +336,9 @@ fun SettingsSheet(
                 val res = ApiClient.defaultInstance?.updateAlertPreference(key, value)
                 if (res != null && res.isSuccess) {
                     val decoded = res.getOrThrow()
-                    val unsupported = (key.startsWith("desktop_") && !decoded.supportsDesktopActiveMute) ||
+                    val unsupported = (key == "task_approval" && !decoded.supportsTaskApproval) ||
+                        (key == "task_error" && !decoded.supportsTaskError) ||
+                        (key.startsWith("desktop_") && !decoded.supportsDesktopActiveMute) ||
                         (key == "mute_app_push_when_external_active" && !decoded.supportsMuteAppPushWhenExternalActive)
                     if (unsupported) {
                         alertPrefs = prev

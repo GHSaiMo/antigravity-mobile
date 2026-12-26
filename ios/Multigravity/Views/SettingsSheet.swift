@@ -1663,8 +1663,8 @@ extension SettingsSheet {
                 ("ai", String(localized: "AI 辅助与生命周期 Hooks"), "ai assist hooks prompt rehydrate engine api key 钩子 回灌 提示词 智能辅助 推理引擎"),
                 ("liveActivity", String(localized: "灵动岛与实时活动"), "live activity dynamic island lock screen stop approve button summary 灵动岛 实时活动 锁屏 停止 审批 按钮 标题 摘要"),
                 ("alerts", String(localized: "提醒内容"), ExternalPushChannelType.isSimplifiedChineseLocale
-                    ? "notification alert push bark feishu dingtalk webhook 通知 提醒 推送 外部推送 飞书 钉钉"
-                    : "notification alert push telegram discord slack webhook 通知 提醒 推送 外部推送"),
+                    ? "notification alert push approval error fail bark feishu dingtalk webhook 通知 提醒 推送 审批 提问 失败 错误 异常 外部推送 飞书 钉钉"
+                    : "notification alert push approval error fail telegram discord slack webhook 通知 提醒 推送 审批 提问 失败 错误 异常 外部推送"),
                 ("sounds", String(localized: "通知提示音"), "sound ringtone audio 提示音 声音 铃声"),
                 ("network", String(localized: "网络连接与诊断"), "network lan custom url probe diagnostics 网络 诊断 局域网 测速"),
                 ("files", String(localized: "文件与存储"), "files storage cache preview download 文件 存储 缓存 预览 下载"),

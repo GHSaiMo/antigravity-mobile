@@ -3577,7 +3577,14 @@
     "请检查当前操作的参数、名称或表单内容是否合法，或在电脑端运行 mgy update 升级网关后重试": "Kiểm tra xem tham số, tên hoặc nội dung biểu mẫu có hợp lệ không, hoặc chạy mgy update trên máy tính để cập nhật gateway rồi thử lại",
     "可展开下方技术详情查看网关返回的具体错误码与说明": "Mở rộng Chi tiết kỹ thuật bên dưới để xem mã lỗi và thông báo cụ thể từ gateway",
     "已归档": "Đã lưu trữ",
-    "已固定": "Đã ghim"
+    "已固定": "Đã ghim",
+    "审批与提问": "Phê duyệt & Câu hỏi",
+    "命令审批、方案确认或 Agent 提问时提醒": "Thông báo khi cần phê duyệt lệnh, duyệt kế hoạch hoặc Agent đặt câu hỏi",
+    "任务正常执行完毕时提醒": "Thông báo khi tác vụ hoàn tất thành công",
+    "任务失败与异常": "Tác vụ thất bại & lỗi",
+    "任务执行失败或异常终止时提醒": "Thông báo khi tác vụ thất bại hoặc dừng do lỗi",
+    "已关闭审批与提问提醒，Agent 等待授权或提问时不会推送通知，请留意会话进度避免长时间挂起。": "Đã tắt thông báo phê duyệt và câu hỏi. Bạn sẽ không nhận thông báo khi Agent chờ cấp quyền hoặc phản hồi.",
+    "可按需关闭「任务完成」，仅在需要审批、提问或任务失败时接收推送。": "Tắt Hoàn tất tác vụ để chỉ nhận thông báo khi cần phê duyệt, trả lời câu hỏi hoặc có lỗi."
   },
   "rules": [
     [

@@ -18,10 +18,11 @@ const (
 	stallAlertCooldown         = 1 * time.Hour
 )
 
-// AlertPreferences controls which optional push notification categories are enabled on the gateway.
-// Interactive approval requests and agent questions always follow the master push switch.
+// AlertPreferences controls which push notification categories are enabled on the gateway.
 type AlertPreferences struct {
+	TaskApproval               bool   `json:"task_approval"`
 	TaskCompletion             bool   `json:"task_completion"`
+	TaskError                  bool   `json:"task_error"`
 	TaskStall                  bool   `json:"task_stall"`
 	CacheMiss                  bool   `json:"cache_miss"`
 	CacheMissMode              string `json:"cache_miss_mode,omitempty"` // "shadow" | "live" | "off"
@@ -45,7 +46,9 @@ type AlertPreferences struct {
 
 // AlertPreferencesPatch supports partial updates from mobile/web settings clients.
 type AlertPreferencesPatch struct {
+	TaskApproval                  *bool   `json:"task_approval,omitempty"`
 	TaskCompletion                *bool   `json:"task_completion,omitempty"`
+	TaskError                     *bool   `json:"task_error,omitempty"`
 	TaskStall                     *bool   `json:"task_stall,omitempty"`
 	CacheMiss                     *bool   `json:"cache_miss,omitempty"`
 	QuotaLow                      *bool   `json:"quota_low,omitempty"`
@@ -143,7 +146,9 @@ func DefaultAlertPreferences() AlertPreferences {
 	stallMins := DefaultStallAlertMinutes()
 	cacheMissMode := CacheMissAlertMode()
 	return AlertPreferences{
+		TaskApproval:                true,
 		TaskCompletion:              true,
+		TaskError:                   true,
 		TaskStall:                   stallMins > 0,
 		CacheMiss:                   cacheMissMode != CacheMissModeOff,
 		CacheMissMode:               cacheMissMode,
@@ -195,11 +200,22 @@ func (s *AlertPreferencesStore) loadFromDisk() {
 		return
 	}
 	applyAlertPreferencesPatch(&s.prefs, patch)
+	// One-time legacy migration: older notification_prefs.json files used task_completion
+	// to gate both completed and failed tasks. If task_error is omitted on disk, inherit task_completion.
+	if patch.TaskError == nil && patch.TaskCompletion != nil {
+		s.prefs.TaskError = *patch.TaskCompletion
+	}
 }
 
 func applyAlertPreferencesPatch(dst *AlertPreferences, p AlertPreferencesPatch) {
+	if p.TaskApproval != nil {
+		dst.TaskApproval = *p.TaskApproval
+	}
 	if p.TaskCompletion != nil {
 		dst.TaskCompletion = *p.TaskCompletion
+	}
+	if p.TaskError != nil {
+		dst.TaskError = *p.TaskError
 	}
 	if p.TaskStall != nil {
 		dst.TaskStall = *p.TaskStall
@@ -287,7 +303,9 @@ func (s *AlertPreferencesStore) Update(patch AlertPreferencesPatch) (AlertPrefer
 		return out, nil
 	}
 	diskPayload := AlertPreferences{
+		TaskApproval:                  next.TaskApproval,
 		TaskCompletion:                next.TaskCompletion,
+		TaskError:                     next.TaskError,
 		TaskStall:                     next.TaskStall,
 		CacheMiss:                     next.CacheMiss,
 		QuotaLow:                      next.QuotaLow,

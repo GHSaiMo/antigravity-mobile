@@ -3577,7 +3577,14 @@
     "请检查当前操作的参数、名称或表单内容是否合法，或在电脑端运行 mgy update 升级网关后重试": "Semak sama ada parameter, nama atau medan borang adalah sah, atau jalankan mgy update pada komputer dan cuba lagi",
     "可展开下方技术详情查看网关返回的具体错误码与说明": "Kembangkan Butiran Teknikal di bawah untuk melihat kod ralat dan mesej tepat yang dikembalikan oleh gateway",
     "已归档": "Diarkibkan",
-    "已固定": "Disematkan"
+    "已固定": "Disematkan",
+    "审批与提问": "Kelulusan & Soalan",
+    "命令审批、方案确认或 Agent 提问时提醒": "Beritahu untuk kelulusan arahan, semakan pelan atau soalan ejen",
+    "任务正常执行完毕时提醒": "Beritahu apabila tugasan selesai dengan jayanya",
+    "任务失败与异常": "Tugasan Gagal & Ralat",
+    "任务执行失败或异常终止时提醒": "Beritahu apabila tugasan gagal atau terhenti kerana ralat",
+    "已关闭审批与提问提醒，Agent 等待授权或提问时不会推送通知，请留意会话进度避免长时间挂起。": "Amaran kelulusan dan soalan dimatikan. Anda tidak akan diberitahu apabila ejen menunggu kebenaran atau jawapan.",
+    "可按需关闭「任务完成」，仅在需要审批、提问或任务失败时接收推送。": "Matikan Tugasan Selesai untuk menerima pemberitahuan hanya bagi kelulusan, soalan atau ralat."
   },
   "rules": [
     [
