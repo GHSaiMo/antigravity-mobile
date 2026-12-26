@@ -913,11 +913,14 @@ struct ArchivedConversationsModalSheet: View {
                                                 Text(String(localized: "取消归档"))
                                                     .font(.system(size: 12, weight: .semibold))
                                                     .foregroundStyle(.primary.opacity(0.82))
+                                                    .lineLimit(1)
+                                                    .fixedSize(horizontal: true, vertical: false)
                                                     .padding(.horizontal, 10)
                                                     .padding(.vertical, 5)
                                                     .background(Color(uiColor: .secondarySystemFill), in: Capsule())
                                             }
                                             .buttonStyle(.borderless)
+                                            .layoutPriority(1)
                                         }
                                     }
                                     .padding(.vertical, 3)

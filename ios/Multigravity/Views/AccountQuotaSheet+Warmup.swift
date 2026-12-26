@@ -77,11 +77,14 @@ extension AccountQuotaSheet {
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundColor(.primary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.80)
+                        .allowsTightening(true)
                     Spacer(minLength: 6)
                     Text(pill.label)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(pill.tint)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
@@ -172,6 +175,8 @@ extension AccountQuotaSheet {
                                     Text("生效时段")
                                         .font(.system(size: 12.5))
                                         .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.80)
                                     Spacer(minLength: 4)
                                     DatePicker(
                                         "",
@@ -323,7 +328,9 @@ extension AccountQuotaSheet {
                                 Text("每日最多触发")
                                     .font(.system(size: 12.5))
                                     .foregroundColor(.secondary)
-                                Spacer()
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.80)
+                                Spacer(minLength: 6)
                                 HStack(spacing: 6) {
                                     ForEach([1, 2, 3], id: \.self) { count in
                                         let selected = cfg.maxTriggersPerDay == count
@@ -334,6 +341,9 @@ extension AccountQuotaSheet {
                                             Text("\(count) 次")
                                                 .font(.system(size: 11.5, weight: selected ? .semibold : .medium, design: .monospaced))
                                                 .monospacedDigit()
+                                                .lineLimit(1)
+                                                .minimumScaleFactor(0.85)
+                                                .fixedSize(horizontal: true, vertical: false)
                                                 .foregroundColor(selected ? warmupTealAccent : .secondary)
                                                 .padding(.horizontal, 10)
                                                 .padding(.vertical, 5)
@@ -383,7 +393,7 @@ extension AccountQuotaSheet {
                                     } else if let ts = st.lastTriggerAt, ts > 0 {
                                         let d = Date(timeIntervalSince1970: Double(ts) / 1000.0)
                                         let tStr = d.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: AppUILanguage.westernDigitLocale))
-                                        let durStr = st.lastTriggerDurationMs.map { String(format: "%.1fs", Double($0) / 1000.0) } ?? ""
+                                        let durStr = st.lastTriggerDurationMs.map { String(format: "%.1fs", locale: Locale(identifier: "en_US_POSIX"), Double($0) / 1000.0) } ?? ""
                                         Text(durStr.isEmpty
                                              ? String(localized: "上次预热：\(tStr) · 今日 \(st.triggersToday)/\(cfg.maxTriggersPerDay)")
                                              : String(localized: "上次预热：\(tStr)（\(durStr)）· 今日 \(st.triggersToday)/\(cfg.maxTriggersPerDay)"))
@@ -540,7 +550,7 @@ extension AccountQuotaSheet {
                 quotaWarmupResponse = resp
             }
             if let dur = resp.triggerResult?.durationMs {
-                let sec = String(format: "%.1fs", Double(dur) / 1000.0)
+                let sec = String(format: "%.1fs", locale: Locale(identifier: "en_US_POSIX"), Double(dur) / 1000.0)
                 warmupManualFeedback = resp.triggerResult?.cleanupOk == true
                     ? String(localized: "预热成功（\(sec)）· 临时会话已清理")
                     : String(localized: "预热已发送（\(sec)）")

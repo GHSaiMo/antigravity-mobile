@@ -233,17 +233,44 @@ public struct OnboardingGuideView: View {
                                     }
                                 }
 
-                                // Tertiary quiet utility links
-                                HStack(spacing: 0) {
-                                    if let onManualInputTapped {
-                                        Button(action: onManualInputTapped) {
-                                            HStack(spacing: 5) {
-                                                Image(systemName: "link")
-                                                    .font(.system(size: 12, weight: .medium))
-                                                Text(String(localized: "粘贴配对链接或手动输入"))
+                                // Tertiary quiet utility links (adapt cleanly to 2 centered lines on verbose locales)
+                                ViewThatFits(in: .horizontal) {
+                                    HStack(spacing: 0) {
+                                        if let onManualInputTapped {
+                                            Button(action: onManualInputTapped) {
+                                                HStack(spacing: 5) {
+                                                    Image(systemName: "link")
+                                                        .font(.system(size: 12, weight: .medium))
+                                                    Text(String(localized: "粘贴配对链接或手动输入"))
+                                                        .font(.system(size: 13, weight: .medium))
+                                                        .lineLimit(1)
+                                                        .fixedSize(horizontal: true, vertical: false)
+                                                }
+                                                .foregroundColor(.secondary)
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 7)
+                                                .contentShape(Rectangle())
+                                            }
+                                            .buttonStyle(.plain)
+
+                                            Text("·")
+                                                .font(.system(size: 13, weight: .bold))
+                                                .foregroundColor(.secondary.opacity(0.45))
+                                        }
+
+                                        Button(action: {
+                                            if let url = URL(string: AppUILanguage.current.githubReadmeURLString) {
+                                                openURL(url)
+                                            }
+                                        }) {
+                                            HStack(spacing: 4) {
+                                                Text(String(localized: "GitHub 指南"))
                                                     .font(.system(size: 13, weight: .medium))
                                                     .lineLimit(1)
-                                                    .minimumScaleFactor(0.82)
+                                                    .fixedSize()
+                                                Image(systemName: "arrow.up.right")
+                                                    .font(.system(size: 10.5, weight: .semibold))
+                                                    .flipsForRightToLeftLayoutDirection(true)
                                             }
                                             .foregroundColor(.secondary)
                                             .padding(.horizontal, 10)
@@ -251,32 +278,48 @@ public struct OnboardingGuideView: View {
                                             .contentShape(Rectangle())
                                         }
                                         .buttonStyle(.plain)
-
-                                        Text("·")
-                                            .font(.system(size: 13, weight: .bold))
-                                            .foregroundColor(.secondary.opacity(0.45))
                                     }
 
-                                    Button(action: {
-                                        if let url = URL(string: AppUILanguage.current.githubReadmeURLString) {
-                                            openURL(url)
+                                    VStack(spacing: 2) {
+                                        if let onManualInputTapped {
+                                            Button(action: onManualInputTapped) {
+                                                HStack(spacing: 5) {
+                                                    Image(systemName: "link")
+                                                        .font(.system(size: 12, weight: .medium))
+                                                    Text(String(localized: "粘贴配对链接或手动输入"))
+                                                        .font(.system(size: 13, weight: .medium))
+                                                        .lineLimit(1)
+                                                        .minimumScaleFactor(0.78)
+                                                }
+                                                .foregroundColor(.secondary)
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 5)
+                                                .contentShape(Rectangle())
+                                            }
+                                            .buttonStyle(.plain)
                                         }
-                                    }) {
-                                        HStack(spacing: 4) {
-                                            Text(String(localized: "GitHub 指南"))
-                                                .font(.system(size: 13, weight: .medium))
-                                                .lineLimit(1)
-                                                .fixedSize()
-                                            Image(systemName: "arrow.up.right")
-                                                .font(.system(size: 10.5, weight: .semibold))
-                                                .flipsForRightToLeftLayoutDirection(true)
+
+                                        Button(action: {
+                                            if let url = URL(string: AppUILanguage.current.githubReadmeURLString) {
+                                                openURL(url)
+                                            }
+                                        }) {
+                                            HStack(spacing: 4) {
+                                                Text(String(localized: "GitHub 指南"))
+                                                    .font(.system(size: 13, weight: .medium))
+                                                    .lineLimit(1)
+                                                    .fixedSize()
+                                                Image(systemName: "arrow.up.right")
+                                                    .font(.system(size: 10.5, weight: .semibold))
+                                                    .flipsForRightToLeftLayoutDirection(true)
+                                            }
+                                            .foregroundColor(.secondary)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 4)
+                                            .contentShape(Rectangle())
                                         }
-                                        .foregroundColor(.secondary)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 7)
-                                        .contentShape(Rectangle())
+                                        .buttonStyle(.plain)
                                     }
-                                    .buttonStyle(.plain)
                                 }
                                 .padding(.top, 9)
                             }
@@ -369,6 +412,7 @@ public struct OnboardingGuideView: View {
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundColor(.primary.opacity(0.84))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.82)
             }
 
             HStack(spacing: 3) {
@@ -391,6 +435,7 @@ public struct OnboardingGuideView: View {
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundColor(.primary.opacity(0.84))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.82)
             }
         }
         .padding(.horizontal, 12)
@@ -403,50 +448,76 @@ public struct OnboardingGuideView: View {
     }
 
     private var aiInstallCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 6) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundColor(accentTextColor)
-
-                Text(String(localized: "发给电脑 AI 一键安装网关"))
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
-
-                Text(String(localized: "推荐"))
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(accentTextColor)
+        let manualCliButton = Button(action: {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            showManualSheet = true
+        }) {
+            HStack(spacing: 2.5) {
+                Text(String(localized: "手动命令"))
+                    .font(.system(size: 12, weight: .medium))
                     .lineLimit(1)
                     .fixedSize()
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(
-                        Capsule()
-                            .fill(primaryBrandColor.opacity(colorScheme == .dark ? 0.22 : 0.10))
-                    )
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .flipsForRightToLeftLayoutDirection(true)
+            }
+            .foregroundColor(.secondary)
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
 
-                Spacer(minLength: 4)
+        let recommendedPill = Text(String(localized: "推荐"))
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundColor(accentTextColor)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(
+                Capsule()
+                    .fill(primaryBrandColor.opacity(colorScheme == .dark ? 0.22 : 0.10))
+            )
 
-                Button(action: {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    showManualSheet = true
-                }) {
-                    HStack(spacing: 2.5) {
-                        Text(String(localized: "手动命令"))
-                            .font(.system(size: 12, weight: .medium))
-                            .lineLimit(1)
-                            .fixedSize()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .flipsForRightToLeftLayoutDirection(true)
-                    }
-                    .foregroundColor(.secondary)
-                    .padding(.vertical, 2)
-                    .contentShape(Rectangle())
+        return VStack(alignment: .leading, spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(accentTextColor)
+
+                    Text(String(localized: "发给电脑 AI 一键安装网关"))
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+
+                    recommendedPill
+
+                    Spacer(minLength: 4)
+
+                    manualCliButton
                 }
-                .buttonStyle(.plain)
+
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundColor(accentTextColor)
+
+                        Text(String(localized: "发给电脑 AI 一键安装网关"))
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(.primary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.84)
+
+                        Spacer(minLength: 6)
+
+                        manualCliButton
+                    }
+
+                    recommendedPill
+                }
             }
 
             Button(action: copyAgentPrompt) {

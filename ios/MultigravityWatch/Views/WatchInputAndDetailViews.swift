@@ -642,6 +642,7 @@ struct WatchQuotaGatewayView: View {
                         } else {
                             HStack(spacing: 6) {
                                 Image(systemName: "iphone.and.arrow.forward")
+                                    .flipsForRightToLeftLayoutDirection(true)
                                     .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(MgyWatchColors.indigoBright)
                                 Text(WatchL10n.tr("通过 iPhone 自动连接"))

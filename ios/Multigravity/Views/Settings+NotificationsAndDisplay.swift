@@ -187,20 +187,35 @@ struct NotificationAlertsSettingsView: View {
                 NavigationLink {
                     AutoCompactSettingsView()
                 } label: {
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(String(localized: "上下文压缩建议"))
-                            Text(String(localized: "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值"))
-                                .font(.caption)
-                                .foregroundColor(.secondary)
+                    VStack(alignment: .leading, spacing: 3) {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) {
+                                Text(String(localized: "上下文压缩建议"))
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                Spacer(minLength: 8)
+                                Text(aiAssist.prefs.autoCompactSummaryText)
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(String(localized: "上下文压缩建议"))
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text(aiAssist.prefs.autoCompactSummaryText)
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.82)
+                            }
                         }
-                        Spacer(minLength: 8)
-                        Text(aiAssist.prefs.autoCompactSummaryText)
-                            .font(.subheadline)
+                        Text(String(localized: "上下文达阈值或闲置冷却时提醒，点击配置模式与阈值"))
+                            .font(.caption)
                             .foregroundColor(.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.82)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    .padding(.vertical, 1)
                 }
                 .disabled(settings.isDemoMode)
             }
@@ -1541,31 +1556,67 @@ struct FontSizeSettingsView: View {
                 Divider()
 
                 VStack(spacing: 12) {
-                    HStack(alignment: .center, spacing: 8) {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text("\(scale.percent)%")
-                                .font(.title3.weight(.bold).monospacedDigit())
-                                .foregroundStyle(.primary)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .center, spacing: 8) {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text("\(scale.percent)%")
+                                    .font(.title3.weight(.bold).monospacedDigit())
+                                    .foregroundStyle(.primary)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                Text("\(bodyLabel) \(bodyPt)pt · \(codeLabel) \(codePt)pt")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                            }
+                            Spacer(minLength: 8)
+                            if scale != .standard {
+                                Button {
+                                    settings.fontSizeScale = .standard
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                } label: {
+                                    Text("恢复默认")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.indigo)
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(Color.indigo.opacity(0.12), in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(alignment: .center, spacing: 8) {
+                                Text("\(scale.percent)%")
+                                    .font(.title3.weight(.bold).monospacedDigit())
+                                    .foregroundStyle(.primary)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                Spacer(minLength: 8)
+                                if scale != .standard {
+                                    Button {
+                                        settings.fontSizeScale = .standard
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    } label: {
+                                        Text("恢复默认")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.indigo)
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.82)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(Color.indigo.opacity(0.12), in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
                             Text("\(bodyLabel) \(bodyPt)pt · \(codeLabel) \(codePt)pt")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                        }
-                        Spacer(minLength: 8)
-                        if scale != .standard {
-                            Button {
-                                settings.fontSizeScale = .standard
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            } label: {
-                                Text("恢复默认")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.indigo)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(Color.indigo.opacity(0.12), in: Capsule())
-                            }
-                            .buttonStyle(.plain)
+                                .minimumScaleFactor(0.80)
                         }
                     }
 
@@ -1581,12 +1632,12 @@ struct FontSizeSettingsView: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(selectedIdx <= 0)
+                        .accessibilityLabel(Text("缩小字号"))
 
                         SteppedFontSizeSlider(
                             stepCount: steps.count,
                             selectedIndex: selectedIdx,
                             baselineIndex: baselineIndex,
-                            isRTL: layoutDirection == .rightToLeft,
                             onSelectIndex: { selectStep($0) }
                         )
                         .accessibilityLabel(Text("字号缩放"))
@@ -1610,6 +1661,7 @@ struct FontSizeSettingsView: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(selectedIdx >= steps.count - 1)
+                        .accessibilityLabel(Text("放大字号"))
                     }
 
                     GeometryReader { labelGeo in
@@ -1624,9 +1676,10 @@ struct FontSizeSettingsView: View {
                         ]
                         ZStack(alignment: .topLeading) {
                             ForEach(anchors, id: \.0) { idx, label in
-                                let rawFrac = CGFloat(idx) / maxStep
-                                let visualFrac = (layoutDirection == .rightToLeft) ? (1 - rawFrac) : rawFrac
-                                let x = thumbInset + usable * visualFrac
+                                // SwiftUI automatically mirrors .position(x:) in RTL layoutDirection,
+                                // so logical fraction [0..1] aligns 90% under small A and 130% under large A.
+                                let frac = CGFloat(idx) / maxStep
+                                let x = thumbInset + usable * frac
                                 Text(label)
                                     .font(.system(size: 11, weight: idx == baselineIndex ? .semibold : .regular).monospacedDigit())
                                     .foregroundStyle(idx == baselineIndex ? Color.indigo : Color.secondary)
@@ -1657,10 +1710,10 @@ struct FontSizeSettingsView: View {
 }
 
 private struct SteppedFontSizeSlider: View {
+    @Environment(\.layoutDirection) private var layoutDirection
     let stepCount: Int
     let selectedIndex: Int
     let baselineIndex: Int
-    let isRTL: Bool
     let onSelectIndex: (Int) -> Void
 
     var body: some View {
@@ -1670,11 +1723,12 @@ private struct SteppedFontSizeSlider: View {
             let trackWidth = max(1, geo.size.width - thumbSize)
             let maxStep = max(1, stepCount - 1)
             let fraction = CGFloat(selectedIndex) / CGFloat(maxStep)
-            let visualFraction = isRTL ? (1 - fraction) : fraction
-            let thumbX = horizontalInset + trackWidth * visualFraction
+            // SwiftUI mirrors visual layout (ZStack(.leading), .padding(.leading), .position(x:))
+            // automatically in RTL, while DragGesture.value.location.x stays in physical LTR space.
+            let thumbX = horizontalInset + trackWidth * fraction
             let activeWidth = max(4, trackWidth * fraction)
 
-            ZStack(alignment: isRTL ? .trailing : .leading) {
+            ZStack(alignment: .leading) {
                 Capsule()
                     .fill(Color(uiColor: .tertiarySystemFill))
                     .frame(height: 4)
@@ -1683,12 +1737,11 @@ private struct SteppedFontSizeSlider: View {
                 Capsule()
                     .fill(Color.indigo)
                     .frame(width: activeWidth, height: 4)
-                    .padding(isRTL ? .trailing : .leading, horizontalInset)
+                    .padding(.leading, horizontalInset)
 
                 ForEach(0..<stepCount, id: \.self) { idx in
                     let idxFrac = CGFloat(idx) / CGFloat(maxStep)
-                    let tickVisualFrac = isRTL ? (1 - idxFrac) : idxFrac
-                    let x = horizontalInset + trackWidth * tickVisualFrac
+                    let x = horizontalInset + trackWidth * idxFrac
                     let isBaseline = (idx == baselineIndex)
                     let isPassed = (idx <= selectedIndex)
                     Capsule()
@@ -1715,10 +1768,12 @@ private struct SteppedFontSizeSlider: View {
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
-                        let clampedX = min(max(value.location.x - horizontalInset, 0), trackWidth)
-                        let rawRatio = clampedX / trackWidth
-                        let logicalRatio = isRTL ? (1 - rawRatio) : rawRatio
-                        let snapped = Int((logicalRatio * CGFloat(maxStep)).rounded())
+                        let logicalX = (layoutDirection == .rightToLeft)
+                            ? (geo.size.width - value.location.x)
+                            : value.location.x
+                        let clampedX = min(max(logicalX - horizontalInset, 0), trackWidth)
+                        let ratio = clampedX / trackWidth
+                        let snapped = Int((ratio * CGFloat(maxStep)).rounded())
                         onSelectIndex(max(0, min(maxStep, snapped)))
                     }
             )
