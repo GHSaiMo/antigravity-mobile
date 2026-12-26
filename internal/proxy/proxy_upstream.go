@@ -19,6 +19,7 @@ import (
 
 	"antigravity-mobile/internal/cockpit"
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/logx"
 )
 
 func (p *Proxy) ActiveUpstream() (int, string) {
@@ -447,10 +448,10 @@ func (p *Proxy) GetActiveUserStatusContext(ctx context.Context) (email string, n
 		if !suppressExternal && (emailChanged || tierChanged) {
 			reason := "external_switch"
 			if emailChanged {
-				slog.Info("[Proxy] Detected external account switch via GetActiveUserStatus", "from", prevObserved, "to", lower, "tier", normTier)
+				slog.Info("[Proxy] Detected external account switch via GetActiveUserStatus", "from", logx.MaskEmail(prevObserved), "to", logx.MaskEmail(lower), "tier", normTier)
 			} else {
 				reason = "tier_changed"
-				slog.Info("[Proxy] Detected account subscription tier change via GetActiveUserStatus", "email", lower, "fromTier", prevTier, "toTier", normTier)
+				slog.Info("[Proxy] Detected account subscription tier change via GetActiveUserStatus", "email", logx.MaskEmail(lower), "fromTier", prevTier, "toTier", normTier)
 			}
 			p.InvalidateAllAccountCachesWithTier(email, normTier, reason)
 			// Re-populate the fresh user email we just retrieved.
@@ -530,10 +531,10 @@ func (p *Proxy) ObserveLiveAccountStatus(email, tier string) {
 	if !suppressExternal && (emailChanged || tierChanged) {
 		reason := "external_switch"
 		if emailChanged {
-			slog.Info("[Proxy] Detected external account switch", "from", prev, "to", lower, "tier", normTier)
+			slog.Info("[Proxy] Detected external account switch", "from", logx.MaskEmail(prev), "to", logx.MaskEmail(lower), "tier", normTier)
 		} else {
 			reason = "tier_changed"
-			slog.Info("[Proxy] Detected account subscription tier change", "email", lower, "fromTier", prevTier, "toTier", normTier)
+			slog.Info("[Proxy] Detected account subscription tier change", "email", logx.MaskEmail(lower), "fromTier", prevTier, "toTier", normTier)
 		}
 		p.InvalidateAllAccountCachesWithTier(trimmed, normTier, reason)
 	}
@@ -630,7 +631,7 @@ func (p *Proxy) TriggerModelAndTierRecheck(reason string) {
 		afterSig := liveModels.selectableOptionSignature(p.IsCLIUpstream())
 		if beforeSig != "" && afterSig != "" && beforeSig != afterSig {
 			slog.Info("[Proxy] Live selectable model catalog changed after model error recheck",
-				"reason", reason, "email", email)
+				"reason", reason, "email", logx.MaskEmail(email))
 			p.invalidateAllTrajectories()
 			p.BroadcastAccountSwitched(email, cockpit.BumpAccountEpoch(), "models_changed")
 		}

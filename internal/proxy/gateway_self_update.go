@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/auth"
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/updater"
@@ -394,6 +395,26 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	uiLang := resolveRequestUILang(r)
+	// Reject guest share identities and unpaired TrustLAN synthetic identities (`lan-<ip>`);
+	// triggering host binary download/overwrite/restart requires pairing or local admin.
+	if _, isGuest := auth.GuestShareFromContext(r.Context()); isGuest {
+		writeJSONStatus(w, http.StatusForbidden, map[string]interface{}{
+			"ok":      false,
+			"code":    "pairing_required",
+			"error":   "pairing_required",
+			"message": formatUpstreamLaunchErrorMessage(uiLang, "pairing_required"),
+		})
+		return
+	}
+	if devID := p.resolveDeviceID(r); strings.HasPrefix(devID, "lan-") || strings.HasPrefix(devID, auth.GuestDevicePrefix) {
+		writeJSONStatus(w, http.StatusForbidden, map[string]interface{}{
+			"ok":      false,
+			"code":    "pairing_required",
+			"error":   "pairing_required",
+			"message": formatUpstreamLaunchErrorMessage(uiLang, "pairing_required"),
+		})
+		return
+	}
 	var req struct {
 		Confirm bool   `json:"confirm"`
 		Channel string `json:"channel"`

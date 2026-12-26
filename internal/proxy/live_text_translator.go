@@ -413,10 +413,10 @@ func (p *Proxy) liveTextTranslateSignature(cascadeID string) string {
 		return ""
 	}
 	lt := &p.liveTextTranslator
-	lt.mu.Lock()
+	lt.mu.RLock()
 	pv := lt.prefsVersion
 	cv := lt.cascadeVersion[cascadeID]
-	lt.mu.Unlock()
+	lt.mu.RUnlock()
 	return fmt.Sprintf("%d:%d", pv, cv)
 }
 

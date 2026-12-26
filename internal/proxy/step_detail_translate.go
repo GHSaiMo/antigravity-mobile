@@ -60,7 +60,7 @@ type AIAssistTranslateResponse struct {
 // stepDetailTranslatorState holds a dedicated on-demand translation cache isolated from
 // live_text_translations.json so long thinking paragraphs cannot bloat or evict Live Activity phrases.
 type stepDetailTranslatorState struct {
-	mu          sync.Mutex
+	mu          sync.RWMutex
 	flushMu     sync.Mutex
 	loaded      bool
 	cachePath   string
@@ -86,14 +86,57 @@ func (sd *stepDetailTranslatorState) baseContextLocked() context.Context {
 }
 
 func (sd *stepDetailTranslatorState) isClosed() bool {
-	sd.mu.Lock()
+	sd.mu.RLock()
 	closed := sd.closed
-	sd.mu.Unlock()
+	sd.mu.RUnlock()
 	return closed
 }
 
 func stepDetailCacheFilePath() string {
 	return filepath.Join(config.GetDataDir(), "step_detail_translations.json")
+}
+
+// ensureLoaded performs cold disk read + JSON unmarshal outside sd.mu so concurrent
+// callers never block behind up to 6 MiB of disk I/O on startup.
+func (sd *stepDetailTranslatorState) ensureLoaded(want string) {
+	sd.mu.RLock()
+	loaded := sd.loaded && sd.cachePath == want
+	sd.mu.RUnlock()
+	if loaded {
+		return
+	}
+
+	var parsed map[string]liveTextCacheEntry
+	if data, err := os.ReadFile(want); err == nil {
+		if err := json.Unmarshal(data, &parsed); err != nil {
+			slog.Warn("[StepDetailTranslate] Failed to parse step_detail_translations.json, starting fresh", "err", err)
+			parsed = nil
+		}
+	}
+
+	sd.mu.Lock()
+	defer sd.mu.Unlock()
+	if sd.loaded && sd.cachePath == want {
+		return
+	}
+	sd.cachePath = want
+	sd.totalBytes = 0
+	if sd.inFlight == nil {
+		sd.inFlight = make(map[string]chan struct{})
+	}
+	if sd.failBackoff == nil {
+		sd.failBackoff = make(map[string]time.Time)
+	}
+	if parsed != nil {
+		sd.cache = parsed
+		for k, v := range parsed {
+			sd.totalBytes += len(k) + len(v.Translated) + 48
+		}
+		sd.evictIfNeededLocked()
+	} else {
+		sd.cache = make(map[string]liveTextCacheEntry)
+	}
+	sd.loaded = true
 }
 
 func (sd *stepDetailTranslatorState) ensureLoadedLocked() {
@@ -1156,6 +1199,10 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 	if limit > stepDetailMaxBatchItems {
 		limit = stepDetailMaxBatchItems
 	}
+
+	// Cold-load translation caches from disk outside locks to avoid stalling concurrent callers.
+	sd.ensureLoaded(stepDetailCacheFilePath())
+	lt.ensureLoaded(liveTextCacheFilePath())
 
 	sd.mu.Lock()
 	sd.ensureLoadedLocked()

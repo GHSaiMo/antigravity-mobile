@@ -41,6 +41,15 @@ var (
 	errListBackgroundTasksUnimplemented = errors.New("ListBackgroundTasks unimplemented")
 )
 
+func clearBackgroundTasksCache(p *Proxy) {
+	if p == nil {
+		return
+	}
+	bgTasksCacheMu.Lock()
+	delete(bgTasksCache, p)
+	bgTasksCacheMu.Unlock()
+}
+
 func computeBackgroundTasksSignature(tasks []GlobalBackgroundTaskItem) string {
 	if len(tasks) == 0 {
 		return ""

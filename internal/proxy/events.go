@@ -829,10 +829,12 @@ func (p *Proxy) runEventsDetector(ctx context.Context, nudge <-chan struct{}) {
 			run()
 		case <-nudge:
 			if wait := nudgeSpacing - time.Since(lastCheck); wait > 0 {
+				waitTimer := time.NewTimer(wait)
 				select {
 				case <-ctx.Done():
+					waitTimer.Stop()
 					return
-				case <-time.After(wait):
+				case <-waitTimer.C:
 				}
 			}
 			run()

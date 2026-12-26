@@ -451,7 +451,7 @@ func (p *Proxy) HandleGetAutomations(w http.ResponseWriter, r *http.Request) {
 					if sid == "" {
 						sid = sc.ID
 					}
-					if sid == "" {
+					if sid == "" || !isSafeSidecarID(sid) {
 						continue
 					}
 
@@ -1197,10 +1197,14 @@ func (p *Proxy) HandleGetAutomationLogs(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	agDir := p.resolveAntigravityHomeDir()
 	logsDir := p.resolveAntigravitySubPath("sidecar_data", sid, "logs")
-	if agDir == "" || logsDir == "" {
+	agDir := matchingAntigravityAnchor(p.antigravityHomeCandidatesFresh(), logsDir)
+	if logsDir == "" {
 		writeJSONError(w, "cannot determine user home", http.StatusInternalServerError)
+		return
+	}
+	if agDir == "" {
+		writeJSONError(w, "access restricted", http.StatusForbidden)
 		return
 	}
 	if err := ensureNoSymlinkBelowAnchor(agDir, logsDir); err != nil {
@@ -1599,18 +1603,57 @@ func readLocalSidecarEventsForLang(sidecarID, displayName string, limit int, lan
 	return out
 }
 
+func matchingAntigravityAnchor(candidates []string, target string) string {
+	if target == "" {
+		return ""
+	}
+	cleanTarget := filepath.Clean(target)
+	for _, cand := range candidates {
+		cand = strings.TrimSpace(cand)
+		if cand == "" {
+			continue
+		}
+		cleanCand := filepath.Clean(cand)
+		if isPathUnderDirForOS(runtime.GOOS, cleanTarget, cleanCand) {
+			return cleanCand
+		}
+	}
+	return ""
+}
+
+const maxSidecarEventFileBytes = 256 * 1024
+
 func readLocalSidecarEventRecordsForLang(sidecarID, displayName string, limit int, lang string) []sidecarEventWithTS {
-	return readLocalSidecarEventRecordsInDirForLang(resolveAntigravitySubPath("sidecar_data", sidecarID, "events"), sidecarID, displayName, limit, lang)
+	if !isSafeSidecarID(sidecarID) {
+		return make([]sidecarEventWithTS, 0)
+	}
+	eventsDir := resolveAntigravitySubPath("sidecar_data", sidecarID, "events")
+	anchor := matchingAntigravityAnchor(antigravityHomeCandidates(), eventsDir)
+	if anchor == "" || ensureNoSymlinkBelowAnchor(anchor, eventsDir) != nil {
+		return make([]sidecarEventWithTS, 0)
+	}
+	return readLocalSidecarEventRecordsInDirForLang(eventsDir, sidecarID, displayName, limit, lang)
 }
 
 func (p *Proxy) readLocalSidecarEventRecordsForLang(sidecarID, displayName string, limit int, lang string) []sidecarEventWithTS {
-	return readLocalSidecarEventRecordsInDirForLang(p.resolveAntigravitySubPath("sidecar_data", sidecarID, "events"), sidecarID, displayName, limit, lang)
+	if !isSafeSidecarID(sidecarID) {
+		return make([]sidecarEventWithTS, 0)
+	}
+	eventsDir := p.resolveAntigravitySubPath("sidecar_data", sidecarID, "events")
+	anchor := matchingAntigravityAnchor(p.antigravityHomeCandidatesFresh(), eventsDir)
+	if anchor == "" || ensureNoSymlinkBelowAnchor(anchor, eventsDir) != nil {
+		return make([]sidecarEventWithTS, 0)
+	}
+	return readLocalSidecarEventRecordsInDirForLang(eventsDir, sidecarID, displayName, limit, lang)
 }
 
 func readLocalSidecarEventRecordsInDirForLang(eventsDir, sidecarID, displayName string, limit int, lang string) []sidecarEventWithTS {
 	resolvedLang := i18n.ResolveLang(lang)
 	events := make([]sidecarEventWithTS, 0)
 	if eventsDir == "" {
+		return events
+	}
+	if fi, err := os.Lstat(eventsDir); err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
 		return events
 	}
 	entries, err := os.ReadDir(eventsDir)
@@ -1621,7 +1664,7 @@ func readLocalSidecarEventRecordsInDirForLang(eventsDir, sidecarID, displayName 
 	// Filter and sort entries by filename descending (filenames start with YYYYMMDD_HHMMSS)
 	var jsonFiles []os.DirEntry
 	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".json") {
+		if !e.IsDir() && e.Type()&os.ModeSymlink == 0 && strings.HasSuffix(e.Name(), ".json") {
 			jsonFiles = append(jsonFiles, e)
 		}
 	}
@@ -1639,9 +1682,16 @@ func readLocalSidecarEventRecordsInDirForLang(eventsDir, sidecarID, displayName 
 		friendlyName = sidecarID
 	}
 
+	resolvedEventsDir, err := filepath.EvalSymlinks(eventsDir)
+	if err != nil || resolvedEventsDir == "" {
+		resolvedEventsDir = filepath.Clean(eventsDir)
+	}
+
 	for _, f := range jsonFiles {
 		filePath := filepath.Join(eventsDir, f.Name())
-		data, err := os.ReadFile(filePath)
+		data, err := readRegularFileLimitedNoFollowWithValidator(filePath, maxSidecarEventFileBytes, func(finalPath string) bool {
+			return isPathUnderDirForOS(runtime.GOOS, finalPath, resolvedEventsDir)
+		})
 		if err != nil {
 			continue
 		}
@@ -1996,10 +2046,16 @@ var nextRunRegex = regexp.MustCompile(`\(at\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\
 // stale log entries after editing a schedule). If cronExpr cannot be parsed, it falls back
 // to sidecar.log only when the logged timestamp is still in the future.
 func resolveNextRunAt(sidecarID, cronExpr string, now time.Time) string {
+	if !isSafeSidecarID(sidecarID) {
+		return resolveNextRunAtFromLogPath("", cronExpr, now)
+	}
 	return resolveNextRunAtFromLogPath(resolveAntigravitySubPath("sidecar_data", sidecarID, "logs", "sidecar.log"), cronExpr, now)
 }
 
 func (p *Proxy) resolveNextRunAt(sidecarID, cronExpr string, now time.Time) string {
+	if !isSafeSidecarID(sidecarID) {
+		return resolveNextRunAtFromLogPath("", cronExpr, now)
+	}
 	return resolveNextRunAtFromLogPath(p.resolveAntigravitySubPath("sidecar_data", sidecarID, "logs", "sidecar.log"), cronExpr, now)
 }
 
@@ -2023,6 +2079,9 @@ func extractNextRunFromLog(sidecarID string) string {
 }
 
 func extractNextRunFromLogTime(sidecarID string) (time.Time, bool) {
+	if !isSafeSidecarID(sidecarID) {
+		return time.Time{}, false
+	}
 	return extractNextRunFromLogPathTime(resolveAntigravitySubPath("sidecar_data", sidecarID, "logs", "sidecar.log"))
 }
 

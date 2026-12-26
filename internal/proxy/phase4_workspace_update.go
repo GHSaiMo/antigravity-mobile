@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/auth"
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/inspector"
@@ -40,8 +41,59 @@ func isValidChangelogVersion(version string) bool {
 	return safeChangelogVersionRe.MatchString(version)
 }
 
+func isAllowedDarwinAntigravityChangelogPath(resolved string) bool {
+	if runtime.GOOS != "darwin" || resolved == "" || isDriveRoot(resolved) || hasUnsafeWindowsPathSyntax(resolved, runtime.GOOS) {
+		return false
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return false
+	}
+	agAppSupport := filepath.Join(home, "Library", "Application Support", "Antigravity")
+	underAG := isPathUnderDirForOS("darwin", resolved, agAppSupport)
+	if !underAG {
+		if ev, evalErr := filepath.EvalSymlinks(agAppSupport); evalErr == nil && ev != "" {
+			underAG = isPathUnderDirForOS("darwin", resolved, filepath.Clean(ev))
+		}
+	}
+	if !underAG {
+		return false
+	}
+	slashPath := strings.ToLower(filepath.ToSlash(resolved))
+	// Reject sensitive subdirectories/state inside Antigravity's Application Support dir.
+	for _, blocked := range []string{
+		"/user/globalstorage/",
+		"/user/workspacestorage/",
+		"/cookies",
+		"/local storage/",
+		"/session storage/",
+		"/indexeddb/",
+		"/network/",
+		"/backuproot/",
+	} {
+		if strings.Contains(slashPath, blocked) {
+			return false
+		}
+	}
+	for _, sd := range sensitiveDirSubstrings {
+		if sd == "/library/application support/" {
+			continue
+		}
+		if strings.Contains(slashPath, sd) || strings.HasSuffix(slashPath, strings.TrimSuffix(sd, "/")) {
+			return false
+		}
+	}
+	return true
+}
+
 func isAllowedChangelogResolvedPath(resolved string) bool {
-	if resolved == "" || isBlockedSensitiveResolvedPath(resolved) || isDriveRoot(resolved) {
+	if resolved == "" || isDriveRoot(resolved) {
+		return false
+	}
+	if isAllowedDarwinAntigravityChangelogPath(resolved) {
+		return true
+	}
+	if isBlockedSensitiveResolvedPath(resolved) {
 		return false
 	}
 	// Check Antigravity data dirs, system temp dirs, cache/config dirs, and standard app install dirs.
@@ -81,7 +133,6 @@ func isAllowedChangelogResolvedPath(resolved string) bool {
 		addRoot(filepath.Join("/", "Applications"))
 		if home, err := os.UserHomeDir(); err == nil && home != "" {
 			addRoot(filepath.Join(home, "Applications"))
-			addRoot(filepath.Join(home, "Library", "Application Support"))
 		}
 	case "linux":
 		addRoot("/opt")
@@ -364,6 +415,26 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		if config.GetDisableRemoteUpdate() {
 			writeJSONError(w, "remote update disabled by host policy", http.StatusForbidden)
+			return
+		}
+		// Reject guest share identities and unpaired TrustLAN synthetic identities (`lan-<ip>`);
+		// triggering host desktop update/restart requires pairing or local admin.
+		if _, isGuest := auth.GuestShareFromContext(r.Context()); isGuest {
+			writeJSONStatus(w, http.StatusForbidden, map[string]interface{}{
+				"ok":      false,
+				"code":    "pairing_required",
+				"error":   "pairing_required",
+				"message": formatUpstreamLaunchErrorMessage(uiLang, "pairing_required"),
+			})
+			return
+		}
+		if devID := p.resolveDeviceID(r); strings.HasPrefix(devID, "lan-") || strings.HasPrefix(devID, auth.GuestDevicePrefix) {
+			writeJSONStatus(w, http.StatusForbidden, map[string]interface{}{
+				"ok":      false,
+				"code":    "pairing_required",
+				"error":   "pairing_required",
+				"message": formatUpstreamLaunchErrorMessage(uiLang, "pairing_required"),
+			})
 			return
 		}
 		var req struct {

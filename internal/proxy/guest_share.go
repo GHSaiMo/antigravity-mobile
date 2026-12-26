@@ -447,11 +447,17 @@ func (p *Proxy) HandleShares(w http.ResponseWriter, r *http.Request) {
 		ttl = st.ClampTTL(ttl)
 
 		// Record original permission preset and switch this single cascade to REQUEST_REVIEW ("strict").
-		_, origPreset := p.resolveCascadePermissionForShare(r.Context(), cid)
+		// Fail closed if the conversation is currently elevated (auto/turbo) and downgrading to strict fails,
+		// so we never issue an active collaborate share while upstream stays auto-executing.
+		effBefore, origPreset := p.resolveCascadePermissionForShare(r.Context(), cid)
 		permWarning := ""
 		if err := p.setCascadePermissionPresetInternal(r.Context(), cid, "strict"); err != nil {
 			slog.Warn("[GuestShare] Failed to force REQUEST_REVIEW on share create",
 				"cascadeId", shortCascadeID(cid), "err", err)
+			if effBefore == "auto" || effBefore == "turbo" {
+				writeJSONError(w, fmt.Sprintf("failed to reset conversation permission to strict before creating share: %v", err), http.StatusBadGateway)
+				return
+			}
 			permWarning = err.Error()
 		}
 		effAfter, _ := p.resolveCascadePermissionForShare(r.Context(), cid)

@@ -893,6 +893,8 @@ func (p *Proxy) Shutdown() {
 	p.stepDetailTranslator.stopTimers()
 	p.liveTextTranslator.stopTimers()
 	p.translationLogs.close()
+	clearBackgroundTasksCache(p)
+	invalidateAdminControlsCache(p)
 	_ = defaultProjectActivity.Flush()
 	_ = defaultSummaryEnrichment.Flush()
 

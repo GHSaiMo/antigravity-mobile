@@ -18,6 +18,7 @@ const (
 	enrichedListCacheTTL          = 2 * time.Second
 	maxSummariesDeltaItems        = 25
 	maxSummariesDeltaBytes        = 256 * 1024
+	maxEnrichedListVariants       = 24
 	maxPerIDEnrichedCacheEntries  = 8192
 	perIDEnrichedActiveTTL        = 15 * time.Second
 	perIDEnrichedArchivedTTL      = 60 * time.Second
@@ -254,12 +255,37 @@ func (c *enrichedListCache) put(key enrichedListCacheKey, respBytes []byte, etag
 	if c.variants == nil {
 		c.variants = make(map[string]*enrichedListCacheEntry, 4)
 	}
+	now := time.Now()
+	if _, exists := c.variants[key.variant]; !exists && len(c.variants) >= maxEnrichedListVariants {
+		for k, v := range c.variants {
+			if v == nil || now.Sub(v.cachedAt) >= enrichedListCacheTTL {
+				delete(c.variants, k)
+			}
+		}
+		if len(c.variants) >= maxEnrichedListVariants {
+			var oldestKey string
+			var oldestAt time.Time
+			for k, v := range c.variants {
+				if oldestKey == "" || v == nil || v.cachedAt.Before(oldestAt) {
+					oldestKey = k
+					if v != nil {
+						oldestAt = v.cachedAt
+					} else {
+						oldestAt = time.Time{}
+					}
+				}
+			}
+			if oldestKey != "" {
+				delete(c.variants, oldestKey)
+			}
+		}
+	}
 	c.variants[key.variant] = &enrichedListCacheEntry{
 		key:           key,
 		respBytes:     respBytes,
 		etag:          etag,
 		archivedCount: archivedCount,
-		cachedAt:      time.Now(),
+		cachedAt:      now,
 	}
 }
 

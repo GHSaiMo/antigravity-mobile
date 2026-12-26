@@ -529,9 +529,14 @@ func (s *cascadeStreamSlot) run() {
 				cards, _ := p.buildSideQuestionCardsForLangFast(cascadeID, details.AllMessages, streamUILang)
 				details.SideQuestions = cards
 				cid, pPort, pTok := cascadeID, port, token
+				slotCtx := s.ctx
 				safeGo("streamHub.sideQuestions", func() {
-					p.collectSideQuestionEntries(context.Background(), cid, pPort, pTok)
-					p.notifyStreamTouch(cid)
+					bgCtx, bgCancel := context.WithTimeout(slotCtx, 10*time.Second)
+					defer bgCancel()
+					p.collectSideQuestionEntries(bgCtx, cid, pPort, pTok)
+					if slotCtx.Err() == nil {
+						p.notifyStreamTouch(cid)
+					}
 				})
 			} else {
 				details.SideQuestions = p.buildSideQuestionCardsForLang(s.ctx, cascadeID, details.AllMessages, port, token, streamUILang)
@@ -590,8 +595,11 @@ func (s *cascadeStreamSlot) run() {
 				baseMeta = cachedMeta
 			} else {
 				cid, pPort, pTok := cascadeID, port, token
+				slotCtx := s.ctx
 				safeGo("streamHub.generatorMetadata", func() {
-					if m := p.fetchUpstreamGeneratorMetadata(cid, pPort, pTok); m != nil {
+					bgCtx, bgCancel := context.WithTimeout(slotCtx, 10*time.Second)
+					defer bgCancel()
+					if m := p.fetchUpstreamGeneratorMetadataContext(bgCtx, cid, pPort, pTok); m != nil && slotCtx.Err() == nil {
 						p.notifyStreamTouch(cid)
 					}
 				})

@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -888,42 +889,114 @@ func isGitHubActionsDisabled() bool {
 // Fast Local Git Metadata Extraction (Zero Process Spawns on Hot Path)
 // ---------------------------------------------------------------------------
 
-// readGitDirFast resolves .git directory (handling worktrees where .git is a file).
+const (
+	ciMaxGitMetaFileBytes   = 4 * 1024
+	ciMaxGitConfigFileBytes = 256 * 1024
+	ciMaxPackedRefsBytes    = 4 * 1024 * 1024
+	ciMaxAutoWatchRepos     = 128
+)
+
+var ciValidHexSHARe = regexp.MustCompile(`^[0-9a-fA-F]{7,64}$`)
+
+func isValidGitRefPath(refPath string) bool {
+	if !strings.HasPrefix(refPath, "refs/") || len(refPath) > 512 {
+		return false
+	}
+	if strings.ContainsRune(refPath, 0) || strings.ContainsRune(refPath, '\\') {
+		return false
+	}
+	for _, seg := range strings.Split(refPath, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+func isSafeGitMetaDir(dir string) bool {
+	if dir == "" || strings.ContainsRune(dir, 0) {
+		return false
+	}
+	fi, err := os.Lstat(dir)
+	if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil || resolved == "" {
+		return false
+	}
+	return !isBlockedSensitiveResolvedPath(resolved)
+}
+
+func firstTrimmedLine(raw []byte) string {
+	s := string(raw)
+	if idx := strings.IndexAny(s, "\r\n"); idx >= 0 {
+		s = s[:idx]
+	}
+	return strings.TrimSpace(s)
+}
+
+// readGitDirFast resolves .git directory (handling worktrees where .git is a file)
+// without following symlinks or reading unbounded files.
 func readGitDirFast(repoRoot string) string {
 	dotGit := filepath.Join(repoRoot, ".git")
-	fi, err := os.Stat(dotGit)
-	if err != nil {
+	fi, err := os.Lstat(dotGit)
+	if err != nil || fi.Mode()&os.ModeSymlink != 0 {
 		return ""
 	}
 	if fi.IsDir() {
+		if !isSafeGitMetaDir(dotGit) {
+			return ""
+		}
 		return dotGit
 	}
-	raw, err := os.ReadFile(dotGit)
+	if !fi.Mode().IsRegular() {
+		return ""
+	}
+	raw, err := readRegularFileLimitedNoFollowWithValidator(dotGit, ciMaxGitMetaFileBytes, nil)
 	if err != nil {
 		return ""
 	}
-	line := strings.TrimSpace(string(raw))
+	line := firstTrimmedLine(raw)
 	if !strings.HasPrefix(line, "gitdir:") {
 		return ""
 	}
 	target := strings.TrimSpace(strings.TrimPrefix(line, "gitdir:"))
+	if target == "" || strings.ContainsRune(target, 0) {
+		return ""
+	}
 	if !filepath.IsAbs(target) {
 		target = filepath.Join(repoRoot, target)
 	}
-	return filepath.Clean(target)
+	cleanTarget := filepath.Clean(target)
+	if !isSafeGitMetaDir(cleanTarget) {
+		return ""
+	}
+	return cleanTarget
 }
 
 func readGitCommonDirFast(gitDir string) string {
 	if gitDir == "" {
 		return ""
 	}
-	if raw, err := os.ReadFile(filepath.Join(gitDir, "commondir")); err == nil {
-		rel := strings.TrimSpace(string(raw))
-		if rel != "" {
-			if !filepath.IsAbs(rel) {
-				return filepath.Clean(filepath.Join(gitDir, rel))
+	resolvedGitDir, err := filepath.EvalSymlinks(gitDir)
+	if err != nil || resolvedGitDir == "" {
+		resolvedGitDir = filepath.Clean(gitDir)
+	}
+	commonFile := filepath.Join(gitDir, "commondir")
+	if raw, err := readRegularFileLimitedNoFollowWithValidator(commonFile, ciMaxGitMetaFileBytes, func(finalPath string) bool {
+		return isPathUnderDirForOS(runtime.GOOS, finalPath, resolvedGitDir)
+	}); err == nil {
+		rel := firstTrimmedLine(raw)
+		if rel != "" && !strings.ContainsRune(rel, 0) {
+			target := rel
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(gitDir, target)
 			}
-			return filepath.Clean(rel)
+			cleanTarget := filepath.Clean(target)
+			if isSafeGitMetaDir(cleanTarget) {
+				return cleanTarget
+			}
 		}
 	}
 	return gitDir
@@ -933,13 +1006,22 @@ func readGitHeadRefAndSHAFast(gitDir, commonDir string) (branch, sha string) {
 	if gitDir == "" {
 		return "", ""
 	}
-	headBytes, err := os.ReadFile(filepath.Join(gitDir, "HEAD"))
+	resolvedGitDir, err := filepath.EvalSymlinks(gitDir)
+	if err != nil || resolvedGitDir == "" {
+		resolvedGitDir = filepath.Clean(gitDir)
+	}
+	headBytes, err := readRegularFileLimitedNoFollowWithValidator(filepath.Join(gitDir, "HEAD"), ciMaxGitMetaFileBytes, func(finalPath string) bool {
+		return isPathUnderDirForOS(runtime.GOOS, finalPath, resolvedGitDir)
+	})
 	if err != nil {
 		return "", ""
 	}
-	head := strings.TrimSpace(string(headBytes))
+	head := firstTrimmedLine(headBytes)
 	if strings.HasPrefix(head, "ref: ") {
 		refPath := strings.TrimSpace(strings.TrimPrefix(head, "ref: "))
+		if !isValidGitRefPath(refPath) {
+			return "", ""
+		}
 		if strings.HasPrefix(refPath, "refs/heads/") {
 			branch = strings.TrimPrefix(refPath, "refs/heads/")
 		}
@@ -947,9 +1029,19 @@ func readGitHeadRefAndSHAFast(gitDir, commonDir string) (branch, sha string) {
 			if base == "" {
 				continue
 			}
-			if b, err := os.ReadFile(filepath.Join(base, filepath.FromSlash(refPath))); err == nil {
-				s := strings.TrimSpace(string(b))
-				if len(s) >= 7 {
+			refFile, jErr := joinUnder(base, filepath.FromSlash(refPath))
+			if jErr != nil {
+				continue
+			}
+			resolvedBase, rErr := filepath.EvalSymlinks(base)
+			if rErr != nil || resolvedBase == "" {
+				resolvedBase = filepath.Clean(base)
+			}
+			if b, err := readRegularFileLimitedNoFollowWithValidator(refFile, ciMaxGitMetaFileBytes, func(finalPath string) bool {
+				return isPathUnderDirForOS(runtime.GOOS, finalPath, resolvedBase)
+			}); err == nil {
+				s := firstTrimmedLine(b)
+				if ciValidHexSHARe.MatchString(s) {
 					sha = s
 					return branch, sha
 				}
@@ -957,14 +1049,20 @@ func readGitHeadRefAndSHAFast(gitDir, commonDir string) (branch, sha string) {
 		}
 		// Fallback to packed-refs
 		if commonDir != "" {
-			if packed, err := os.ReadFile(filepath.Join(commonDir, "packed-refs")); err == nil {
+			resolvedCommon, rErr := filepath.EvalSymlinks(commonDir)
+			if rErr != nil || resolvedCommon == "" {
+				resolvedCommon = filepath.Clean(commonDir)
+			}
+			if packed, err := readRegularFileLimitedNoFollowWithValidator(filepath.Join(commonDir, "packed-refs"), ciMaxPackedRefsBytes, func(finalPath string) bool {
+				return isPathUnderDirForOS(runtime.GOOS, finalPath, resolvedCommon)
+			}); err == nil {
 				for _, ln := range strings.Split(string(packed), "\n") {
 					ln = strings.TrimSpace(ln)
 					if ln == "" || strings.HasPrefix(ln, "#") || strings.HasPrefix(ln, "^") {
 						continue
 					}
 					fields := strings.Fields(ln)
-					if len(fields) == 2 && fields[1] == refPath {
+					if len(fields) == 2 && fields[1] == refPath && ciValidHexSHARe.MatchString(fields[0]) {
 						sha = fields[0]
 						return branch, sha
 					}
@@ -973,7 +1071,7 @@ func readGitHeadRefAndSHAFast(gitDir, commonDir string) (branch, sha string) {
 		}
 		return branch, ""
 	}
-	if len(head) >= 7 && len(head) <= 64 {
+	if ciValidHexSHARe.MatchString(head) {
 		return "", head
 	}
 	return "", ""
@@ -983,7 +1081,13 @@ func readGitOriginURLFast(commonDir string) string {
 	if commonDir == "" {
 		return ""
 	}
-	raw, err := os.ReadFile(filepath.Join(commonDir, "config"))
+	resolvedCommon, rErr := filepath.EvalSymlinks(commonDir)
+	if rErr != nil || resolvedCommon == "" {
+		resolvedCommon = filepath.Clean(commonDir)
+	}
+	raw, err := readRegularFileLimitedNoFollowWithValidator(filepath.Join(commonDir, "config"), ciMaxGitConfigFileBytes, func(finalPath string) bool {
+		return isPathUnderDirForOS(runtime.GOOS, finalPath, resolvedCommon)
+	})
 	if err != nil {
 		return ""
 	}
@@ -1080,6 +1184,14 @@ func (p *Proxy) RecordCascadeGitPush(cascadeID, repoRoot string) {
 		for k, v := range p.ciActions.pushSignals {
 			if now.Sub(v.PushedAt) > ciPushFreshWindow {
 				delete(p.ciActions.pushSignals, k)
+			}
+		}
+		if len(p.ciActions.pushSignals) >= ciMaxCacheEntries {
+			for k := range p.ciActions.pushSignals {
+				delete(p.ciActions.pushSignals, k)
+				if len(p.ciActions.pushSignals) <= ciMaxCacheEntries/2 {
+					break
+				}
 			}
 		}
 	}
@@ -1895,6 +2007,14 @@ func (p *Proxy) fetchSingleCIRun(ctx context.Context, ref CIRunRef, forceRefresh
 				delete(p.ciActions.runCache, k)
 			}
 		}
+		if len(p.ciActions.runCache) >= ciMaxCacheEntries {
+			for k := range p.ciActions.runCache {
+				delete(p.ciActions.runCache, k)
+				if len(p.ciActions.runCache) <= ciMaxCacheEntries/2 {
+					break
+				}
+			}
+		}
 	}
 	p.ciActions.runCache[cacheKey] = ciCachedRunEntry{Run: cloneCIRunItem(item), FetchedAt: now}
 	p.ciActions.mu.Unlock()
@@ -1908,7 +2028,7 @@ func (p *Proxy) fetchRepoRecentWorkflowRuns(ctx context.Context, host, owner, re
 	base := p.githubAPIBase(host)
 	q := url.Values{}
 	q.Set("per_page", "10")
-	if sha := strings.TrimSpace(headSHA); sha != "" {
+	if sha := strings.TrimSpace(headSHA); ciValidHexSHARe.MatchString(sha) {
 		q.Set("head_sha", sha)
 	} else if br := strings.TrimSpace(branch); br != "" {
 		q.Set("branch", br)
@@ -2214,6 +2334,14 @@ func (p *Proxy) storeCascadeCIRuns(cascadeID string, runs []CIRunItem, sigFP str
 				delete(p.ciActions.cascadeCache, k)
 			}
 		}
+		if len(p.ciActions.cascadeCache) >= ciMaxCacheEntries {
+			for k := range p.ciActions.cascadeCache {
+				delete(p.ciActions.cascadeCache, k)
+				if len(p.ciActions.cascadeCache) <= ciMaxCacheEntries/2 {
+					break
+				}
+			}
+		}
 	}
 	// Preserve previously resolved timeline anchors when refreshing runs in the same cascade,
 	// so runner start latency or re-polls never shift an already-placed CI card.
@@ -2319,6 +2447,14 @@ func (p *Proxy) scheduleCIRetryProbe(cid, sigFP string, sig detectedCascadeCISig
 		for k, ts := range p.ciActions.retryProbes {
 			if now.Sub(ts) > ciRetryDedupTTL {
 				delete(p.ciActions.retryProbes, k)
+			}
+		}
+		if len(p.ciActions.retryProbes) >= ciMaxCacheEntries {
+			for k := range p.ciActions.retryProbes {
+				delete(p.ciActions.retryProbes, k)
+				if len(p.ciActions.retryProbes) <= ciMaxCacheEntries/2 {
+					break
+				}
 			}
 		}
 	}
@@ -2470,6 +2606,14 @@ func (p *Proxy) cachedCIRunsForCascade(details *TrajectoryDetails) []CIRunItem {
 							for k, v := range p.ciActions.errorBackoff {
 								if nowB.After(v.until) {
 									delete(p.ciActions.errorBackoff, k)
+								}
+							}
+							if len(p.ciActions.errorBackoff) >= ciMaxCacheEntries {
+								for k := range p.ciActions.errorBackoff {
+									delete(p.ciActions.errorBackoff, k)
+									if len(p.ciActions.errorBackoff) <= ciMaxCacheEntries/2 {
+										break
+									}
 								}
 							}
 						}
@@ -2919,6 +3063,17 @@ func (p *Proxy) dispatchCIRunNotification(cascadeID string, run CIRunItem) {
 				delete(p.ciActions.notifiedKeys, k)
 			}
 		}
+		if len(p.ciActions.notifiedKeys) > ciMaxCacheEntries {
+			for k := range p.ciActions.notifiedKeys {
+				if k == dedupKey {
+					continue
+				}
+				delete(p.ciActions.notifiedKeys, k)
+				if len(p.ciActions.notifiedKeys) <= ciMaxCacheEntries/2 {
+					break
+				}
+			}
+		}
 	}
 	p.ciActions.mu.Unlock()
 
@@ -3147,6 +3302,14 @@ func (p *Proxy) HandleGitHubActionsWatch(w http.ResponseWriter, r *http.Request)
 			p.ciActions.autoWatchRepos = make(map[string]bool)
 		}
 		if *req.AutoWatchRepo {
+			if _, exists := p.ciActions.autoWatchRepos[repoKey]; !exists && len(p.ciActions.autoWatchRepos) >= ciMaxAutoWatchRepos {
+				for k := range p.ciActions.autoWatchRepos {
+					delete(p.ciActions.autoWatchRepos, k)
+					if len(p.ciActions.autoWatchRepos) <= ciMaxAutoWatchRepos/2 {
+						break
+					}
+				}
+			}
 			p.ciActions.autoWatchRepos[repoKey] = true
 		} else {
 			delete(p.ciActions.autoWatchRepos, repoKey)
