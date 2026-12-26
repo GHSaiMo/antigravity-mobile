@@ -886,6 +886,8 @@ function updateLoadEarlierStepsBanner(streamEl, cascadeId) {
 
 let chatSyncState = "live"; // "live" | "syncing" | "error" | "retrying"
 let chatJustSyncedTimer = null;
+let chatSyncDimTimer = null;
+const WEB_CACHED_SYNC_DIM_DELAY_MS = 280;
 function setChatSyncPillState(state) {
   const prevState = chatSyncState;
   const activeSend = Boolean(
@@ -900,9 +902,24 @@ function setChatSyncPillState(state) {
   chatSyncState = state;
   const pill = document.getElementById("chat-sync-pill");
   const streamEl = document.getElementById("messages-stream");
+  if (chatSyncDimTimer) {
+    clearTimeout(chatSyncDimTimer);
+    chatSyncDimTimer = null;
+  }
   if (streamEl) {
     const dimCached = !activeSend && (state === "syncing" || state === "retrying") && Boolean(streamEl.querySelector(".message-row"));
-    streamEl.classList.toggle("is-syncing-cached", dimCached);
+    if (dimCached) {
+      if (!streamEl.classList.contains("is-syncing-cached")) {
+        chatSyncDimTimer = setTimeout(() => {
+          chatSyncDimTimer = null;
+          if ((chatSyncState === "syncing" || chatSyncState === "retrying") && streamEl.querySelector(".message-row")) {
+            streamEl.classList.add("is-syncing-cached");
+          }
+        }, WEB_CACHED_SYNC_DIM_DELAY_MS);
+      }
+    } else {
+      streamEl.classList.remove("is-syncing-cached");
+    }
   }
   if (state === "live" && (prevState === "syncing" || prevState === "retrying") && streamEl && streamEl.querySelector(".message-row")) {
     const ctx = chatEntryScrollContext;
@@ -1109,11 +1126,27 @@ async function connectStreamWs(cascadeId, opts = {}) {
         }
 
         if (data.type === "noop") {
+          if (typeof cancelStaleCacheRevealTimer === "function") cancelStaleCacheRevealTimer();
+          if (typeof chatEntryScrollContext === "object" && chatEntryScrollContext && chatEntryScrollContext.cascadeId === cascadeId) {
+            chatEntryScrollContext.isCacheKnownStale = false;
+          }
           setChatSyncPillState("live");
           if (typeof data.rev === "number" && data.rev > 0) {
             saveStreamResumeState(cascadeId, data.rev, ws.__steps, ws.__messages);
           }
+          const noopStreamEl = document.getElementById("messages-stream");
+          if (noopStreamEl && !noopStreamEl.querySelector(".message-row")) {
+            const cachedSteps = ws.__steps || (typeof getSessionStepsCache === "function" ? getSessionStepsCache(cascadeId)?.steps : null);
+            if (Array.isArray(cachedSteps) && cachedSteps.length > 0) {
+              const noopRunning = typeof isCascadeRunning === "function" ? isCascadeRunning(cascadeId) : false;
+              renderMessages(cachedSteps, noopRunning);
+            }
+          }
           return;
+        }
+        if (typeof cancelStaleCacheRevealTimer === "function") cancelStaleCacheRevealTimer();
+        if (typeof chatEntryScrollContext === "object" && chatEntryScrollContext && chatEntryScrollContext.cascadeId === cascadeId) {
+          chatEntryScrollContext.isCacheKnownStale = false;
         }
         setChatSyncPillState("live");
 
@@ -1353,6 +1386,10 @@ async function loadChat(cascadeId, isBackgroundPoll = false) {
     if (reqSeq !== loadChatSeq) return;
     if (isBackgroundPoll && activeWs && activeWs.readyState === WebSocket.OPEN && activeWs.__cascadeId === cascadeId && activeWs.__steps) {
       return;
+    }
+    if (typeof cancelStaleCacheRevealTimer === "function") cancelStaleCacheRevealTimer();
+    if (typeof chatEntryScrollContext === "object" && chatEntryScrollContext && chatEntryScrollContext.cascadeId === cascadeId) {
+      chatEntryScrollContext.isCacheKnownStale = false;
     }
     setChatSyncPillState("live");
     const traj = data.trajectory || {};

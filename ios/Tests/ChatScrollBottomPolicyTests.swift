@@ -33,6 +33,8 @@ enum ChatScrollBottomPolicyTests {
         testCircuitBreakerTripsOnRepeatedSameTargetTugOfWarAndRecoversAfterCooldown()
         testCircuitBreakerTripsOnAlternatingTargetOscillation()
         testCircuitBreakerResetsWindowAcrossFramesAndExplicitReset()
+        testKnownStaleSnapshotAndPrefetchCooldownPolicy()
+        testPostSyncBottomSnapRearmGuardForNewUnreadReply()
         print("ChatScrollBottomPolicyTests passed")
     }
 
@@ -388,6 +390,133 @@ enum ChatScrollBottomPolicyTests {
         assertTrue(
             breaker.evaluateSyncWrite(now: 50.003, currentOffsetY: 0, targetY: 5000) == .allow,
             "writes must resume immediately after reset()"
+        )
+    }
+
+    static func testKnownStaleSnapshotAndPrefetchCooldownPolicy() {
+        // Step count grew on server -> known stale
+        assertTrue(
+            ChatScrollBottomPolicy.isCachedSnapshotKnownStale(
+                expectedStepCount: 44,
+                cachedStepCount: 34,
+                expectedIsRunning: false,
+                cachedIsRunning: false
+            ),
+            "higher server stepCount must mark cached snapshot stale"
+        )
+        // Running -> idle transition -> known stale even if stepCount unchanged/unknown
+        assertTrue(
+            ChatScrollBottomPolicy.isCachedSnapshotKnownStale(
+                expectedStepCount: 0,
+                cachedStepCount: 0,
+                expectedIsRunning: false,
+                cachedIsRunning: true
+            ),
+            "running -> idle transition must mark cached snapshot stale"
+        )
+        // Equal stepCount & same idle state -> fresh
+        assertTrue(
+            !ChatScrollBottomPolicy.isCachedSnapshotKnownStale(
+                expectedStepCount: 44,
+                cachedStepCount: 44,
+                expectedIsRunning: false,
+                cachedIsRunning: false
+            ),
+            "matching stepCount and idle status must be treated as fresh"
+        )
+        // Unknown expected stepCount (0) with matching idle status -> fresh (never false-positive hide offline cache)
+        assertTrue(
+            !ChatScrollBottomPolicy.isCachedSnapshotKnownStale(
+                expectedStepCount: 0,
+                cachedStepCount: 34,
+                expectedIsRunning: false,
+                cachedIsRunning: false
+            ),
+            "unknown expectedStepCount (0) must not false-positive mark cache stale"
+        )
+
+        // Prefetch cooldown bypasses 5.0s / 3.5s down to 0.6s when cache is known stale.
+        assertEqual(
+            ChatScrollBottomPolicy.effectivePrefetchCooldown(
+                isWorking: false,
+                baseRunningCooldown: 3.5,
+                baseIdleCooldown: 5.0,
+                isCacheKnownStale: true
+            ),
+            ChatScrollBottomPolicy.urgentPrefetchCooldown,
+            "known-stale idle conversation must use urgent prefetch cooldown"
+        )
+        assertEqual(
+            ChatScrollBottomPolicy.effectivePrefetchCooldown(
+                isWorking: true,
+                baseRunningCooldown: 3.5,
+                baseIdleCooldown: 5.0,
+                isCacheKnownStale: false
+            ),
+            3.5,
+            "up-to-date running conversation keeps running cooldown"
+        )
+        assertEqual(
+            ChatScrollBottomPolicy.effectivePrefetchCooldown(
+                isWorking: false,
+                baseRunningCooldown: 3.5,
+                baseIdleCooldown: 5.0,
+                isCacheKnownStale: false
+            ),
+            5.0,
+            "up-to-date idle conversation keeps idle cooldown"
+        )
+    }
+
+    static func testPostSyncBottomSnapRearmGuardForNewUnreadReply() {
+        // When an unread conversation arrives with a NEW latest agent message ID (different from
+        // the old cached anchor), MUST NOT re-arm bottom snap before jumping to the new reply start.
+        assertTrue(
+            !ChatScrollBottomPolicy.shouldRearmBottomSnapOnSyncEnd(
+                hasBookmark: false,
+                isUnreadEntry: true,
+                targetIsBottom: false,
+                targetUnreadAgentId: "agent-new-turn",
+                lastAppliedEntryAnchorId: "agent-old-turn",
+                isAutoFollowing: true
+            ),
+            "new unread reply must not re-arm bottom snap even if old short reply had entered followingBottom"
+        )
+        // When the unread reply is the SAME short reply already anchored and followingBottom, re-arm is allowed.
+        assertTrue(
+            ChatScrollBottomPolicy.shouldRearmBottomSnapOnSyncEnd(
+                hasBookmark: false,
+                isUnreadEntry: true,
+                targetIsBottom: false,
+                targetUnreadAgentId: "agent-same-short",
+                lastAppliedEntryAnchorId: "agent-same-short",
+                isAutoFollowing: true
+            ),
+            "same short unread reply already in followingBottom may keep bottom snap"
+        )
+        // Regular bottom-targeted entry without bookmark re-arms bottom snap.
+        assertTrue(
+            ChatScrollBottomPolicy.shouldRearmBottomSnapOnSyncEnd(
+                hasBookmark: false,
+                isUnreadEntry: false,
+                targetIsBottom: true,
+                targetUnreadAgentId: nil,
+                lastAppliedEntryAnchorId: nil,
+                isAutoFollowing: true
+            ),
+            "regular bottom-targeted entry re-arms bottom snap"
+        )
+        // Bookmarked entry never re-arms bottom snap.
+        assertTrue(
+            !ChatScrollBottomPolicy.shouldRearmBottomSnapOnSyncEnd(
+                hasBookmark: true,
+                isUnreadEntry: false,
+                targetIsBottom: true,
+                targetUnreadAgentId: nil,
+                lastAppliedEntryAnchorId: nil,
+                isAutoFollowing: true
+            ),
+            "bookmarked entry must never re-arm bottom snap"
         )
     }
 }

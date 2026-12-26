@@ -177,6 +177,7 @@ function prepareChatEntryScrollContext(cascadeId, summary) {
     cascadeId,
     bookmark: chatScrollBookmarks.get(cascadeId) || null,
     isUnreadOnEntry,
+    isCacheKnownStale: false,
     hasUserManuallyScrolled: false,
     hasAppliedAnchor: false,
     lastAppliedAnchorId: null,

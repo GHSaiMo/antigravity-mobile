@@ -155,12 +155,14 @@ internal fun ChatViewModel.rehydratePendingOptimisticSendIfNeeded(cascadeId: Str
             isRunning = isActiveRun,
             isAwaitingResponse = isActiveRun,
             isShowingCachedMessages = false,
+            isEntryCacheKnownStale = false,
             isSyncingLive = false,
             isLatestMessageError = false
         )
-    } else if (refreshedState.isSyncingLive || refreshedState.isShowingCachedMessages) {
+    } else if (refreshedState.isSyncingLive || refreshedState.isShowingCachedMessages || refreshedState.isEntryCacheKnownStale) {
         _uiState.value = refreshedState.copy(
             isShowingCachedMessages = false,
+            isEntryCacheKnownStale = false,
             isSyncingLive = false
         )
     }
@@ -502,12 +504,15 @@ internal fun ChatViewModel.prepareSession(
     conversationStatus: ConversationStatus? = null,
     draftProject: ProjectItem? = null,
     lastModifiedTime: String? = null,
-    isScheduledTask: Boolean = false
+    isScheduledTask: Boolean = false,
+    expectedStepCount: Int = 0
 ) {
     com.antigravity.mobile.data.service.ApiClient.currentCascadeId = cascadeId
     this.currentLastModifiedTime = lastModifiedTime
     this.isUnreadOnEntry = isUnread
     this.initialConversationStatus = conversationStatus
+    this.expectedStepCountOnEntry = expectedStepCount
+    this.hasDeliveredFirstLiveSyncTick = false
     val isDraftEntry = cascadeId.isBlank() || cascadeId.startsWith("local_draft_") || cascadeId.startsWith("draft_")
     val localViewed = if (!isDraftEntry) (prefs?.getLastViewTime(cascadeId) ?: 0L) else 0L
     this.localViewTimeOnEntry = localViewed
@@ -571,8 +576,16 @@ internal fun ChatViewModel.prepareSession(
     } else emptyList()
 
     // Restore instant memory cache if warm; hydrate cold disk session/images on Dispatchers.IO
+    val hasPendingSendOnPrepare = !isDraft && (PendingOptimisticSendStore.activeRecord(cascadeId) != null)
     val memCached = if (!isDraft) cacheManager?.getMemoryCachedSession(cascadeId) else null
     if (memCached != null) {
+        val staleCache = !hasPendingSendOnPrepare && memCached.messages.isNotEmpty() &&
+            com.antigravity.mobile.ui.screen.isCachedSnapshotKnownStale(
+                expectedStepCount = expectedStepCount,
+                cachedStepCount = memCached.stepCount,
+                expectedIsRunning = conversationStatus?.isRunning == true,
+                cachedIsRunning = LiveActivityStatusHelper.isStatusRunning(memCached.status)
+            )
         _uiState.value = buildStateFromCachedSession(
             cascadeId = cascadeId,
             cached = memCached,
@@ -582,6 +595,8 @@ internal fun ChatViewModel.prepareSession(
             isDraft = isDraft,
             attachments = attachments,
             isScheduledTask = isScheduledTask
+        ).copy(
+            isEntryCacheKnownStale = staleCache
         )
     } else {
         _uiState.value = ChatUiState(
@@ -644,6 +659,15 @@ internal fun ChatViewModel.prepareSession(
             }
             if (coldSession != null && _uiState.value.messages.all { it.id.startsWith("opt_") || it.id.startsWith("optimistic-") }) {
                 val cur = _uiState.value
+                val coldStale = !hasDeliveredFirstLiveSyncTick &&
+                    !hasPendingSendOnPrepare &&
+                    coldSession.messages.isNotEmpty() &&
+                    com.antigravity.mobile.ui.screen.isCachedSnapshotKnownStale(
+                        expectedStepCount = expectedStepCountOnEntry,
+                        cachedStepCount = coldSession.stepCount,
+                        expectedIsRunning = initialConversationStatus?.isRunning == true,
+                        cachedIsRunning = LiveActivityStatusHelper.isStatusRunning(coldSession.status)
+                    )
                 _uiState.value = buildStateFromCachedSession(
                     cascadeId = cascadeId,
                     cached = coldSession,
@@ -654,6 +678,7 @@ internal fun ChatViewModel.prepareSession(
                     attachments = resolvedAttachments,
                     isScheduledTask = isScheduledTask
                 ).copy(
+                    isEntryCacheKnownStale = coldStale,
                     selectedFiles = cur.selectedFiles,
                     selectedSlashCommands = cur.selectedSlashCommands,
                     selectedContextItems = cur.selectedContextItems,
@@ -679,12 +704,17 @@ internal fun ChatViewModel.initSession(
     workspaceName: String? = null,
     isUnread: Boolean = false,
     conversationStatus: ConversationStatus? = null,
-    draftProject: ProjectItem? = null
+    draftProject: ProjectItem? = null,
+    expectedStepCount: Int = 0
 ) {
     val isDifferentSession = _uiState.value.cascadeId != cascadeId
     val isDraft = cascadeId.isBlank() || cascadeId.startsWith("local_draft_") || cascadeId.startsWith("draft_")
     if (isDifferentSession) {
         sessionGeneration++
+        this.expectedStepCountOnEntry = expectedStepCount
+        this.hasDeliveredFirstLiveSyncTick = false
+    } else if (expectedStepCount > 0 && this.expectedStepCountOnEntry <= 0) {
+        this.expectedStepCountOnEntry = expectedStepCount
     }
     isStreamDetached = false
     clearBackgroundStateWithoutReconnect()
@@ -735,6 +765,13 @@ internal fun ChatViewModel.initSession(
         val hasPendingSend = !isDraft && (PendingOptimisticSendStore.activeRecord(cascadeId) != null || _uiState.value.hasActiveSendDelivery)
         val memCached = if (!isDraft) cacheManager?.getMemoryCachedSession(cascadeId) else null
         if (memCached != null) {
+            val staleCache = !hasPendingSend && memCached.messages.isNotEmpty() &&
+                com.antigravity.mobile.ui.screen.isCachedSnapshotKnownStale(
+                    expectedStepCount = expectedStepCountOnEntry,
+                    cachedStepCount = memCached.stepCount,
+                    expectedIsRunning = conversationStatus?.isRunning == true,
+                    cachedIsRunning = LiveActivityStatusHelper.isStatusRunning(memCached.status)
+                )
             _uiState.value = buildStateFromCachedSession(
                 cascadeId = cascadeId,
                 cached = memCached,
@@ -745,6 +782,7 @@ internal fun ChatViewModel.initSession(
                 attachments = attachments
             ).copy(
                 isShowingCachedMessages = !hasPendingSend,
+                isEntryCacheKnownStale = staleCache,
                 isSyncingLive = !hasPendingSend,
                 syncFailureWhileCached = null
             )
@@ -873,6 +911,16 @@ internal fun ChatViewModel.initSession(
                 _uiState.value.cascadeId == cascadeId &&
                 _uiState.value.messages.isEmpty()
             ) {
+                val coldPendingSend = PendingOptimisticSendStore.activeRecord(cascadeId) != null || _uiState.value.hasActiveSendDelivery
+                val coldStale = !hasDeliveredFirstLiveSyncTick &&
+                    !coldPendingSend &&
+                    coldCached.messages.isNotEmpty() &&
+                    com.antigravity.mobile.ui.screen.isCachedSnapshotKnownStale(
+                        expectedStepCount = expectedStepCountOnEntry,
+                        cachedStepCount = coldCached.stepCount,
+                        expectedIsRunning = initialConversationStatus?.isRunning == true,
+                        cachedIsRunning = LiveActivityStatusHelper.isStatusRunning(coldCached.status)
+                    )
                 _uiState.value = buildStateFromCachedSession(
                     cascadeId = cascadeId,
                     cached = coldCached,
@@ -882,8 +930,9 @@ internal fun ChatViewModel.initSession(
                     isDraft = isDraft,
                     attachments = _uiState.value.selectedImages
                 ).copy(
-                    isShowingCachedMessages = true,
-                    isSyncingLive = true,
+                    isShowingCachedMessages = !coldPendingSend,
+                    isEntryCacheKnownStale = coldStale,
+                    isSyncingLive = !coldPendingSend,
                     syncFailureWhileCached = null
                 )
             }
@@ -926,7 +975,7 @@ internal fun ChatViewModel.initSession(
                     val currentClientMaxStep = maxStepIndexOf(_uiState.value.messages)
                     val incomingMaxStep = maxStepIndexOf(incoming)
                     if (!isIncrementalDelta && _uiState.value.messages.isNotEmpty() && shouldIgnoreStaleStepRegression(incomingMaxStep, currentClientMaxStep)) {
-                        _uiState.value = _uiState.value.copy(isLoading = false)
+                        _uiState.value = _uiState.value.copy(isLoading = false, isEntryCacheKnownStale = false)
                         return@onSuccess
                     }
                     prefs?.updateDesktopActiveModel(payload.desktopActiveModel, payload.desktopActiveModelName)
@@ -973,6 +1022,7 @@ internal fun ChatViewModel.initSession(
                         isLoading = false,
                         loadingProgressPercent = 100,
                         isShowingCachedMessages = false,
+                        isEntryCacheKnownStale = false,
                         isSyncingLive = false,
                         syncFailureWhileCached = null,
                         isRetryingSync = false,
@@ -1124,6 +1174,7 @@ internal fun ChatViewModel.initSession(
                     notifyConversationUpdated()
                     saveSessionToCache()
                     triggerJustSyncedPillIfNeeded(wasSyncVisible)
+                    hasDeliveredFirstLiveSyncTick = true
                     _entryLoadCompletedTick.value++
                 }
             }
@@ -1136,6 +1187,7 @@ internal fun ChatViewModel.initSession(
                     if (isCancellationThrowable(error)) {
                         _uiState.value = _uiState.value.copy(
                             isLoading = false,
+                            isEntryCacheKnownStale = false,
                             isSyncingLive = false,
                             isRetryingSync = false
                         )
@@ -1146,6 +1198,7 @@ internal fun ChatViewModel.initSession(
                     if (!hasCached) {
                         _uiState.value = _uiState.value.copy(
                             isLoading = false,
+                            isEntryCacheKnownStale = false,
                             isSyncingLive = false,
                             isRetryingSync = false,
                             errorMessage = msg,
@@ -1154,6 +1207,7 @@ internal fun ChatViewModel.initSession(
                     } else {
                         _uiState.value = _uiState.value.copy(
                             isLoading = false,
+                            isEntryCacheKnownStale = false,
                             isSyncingLive = false,
                             isRetryingSync = false
                         )
@@ -1571,12 +1625,14 @@ internal fun ChatViewModel.ensureWebSocketObserving() {
                 val nextOffset = if (hasEarliest) 0 else if (hasExpandedHistory) _uiState.value.nextOffset else (if (payload.nextOffset > 0) payload.nextOffset else _uiState.value.nextOffset)
                 val resolvedOutline = if (msgs.isEmpty()) emptyList() else (payload.turnOutline ?: _uiState.value.turnOutline)
 
+                val wasKnownStale = _uiState.value.isEntryCacheKnownStale
                 val wasSyncVisible = _uiState.value.isSyncingLive || _uiState.value.isShowingCachedMessages || _uiState.value.syncFailureWhileCached != null || _uiState.value.isRetryingSync
                 val activeRunningTasks = filterRunningTasks(payload.runningTasks)
                 _uiState.value = _uiState.value.copy(
                     isLoading = false,
                     loadingProgressPercent = 100,
                     isShowingCachedMessages = false,
+                    isEntryCacheKnownStale = false,
                     isSyncingLive = false,
                     syncFailureWhileCached = null,
                     isRetryingSync = false,
@@ -1665,6 +1721,10 @@ internal fun ChatViewModel.ensureWebSocketObserving() {
                 )
                 if (wasSyncVisible) {
                     triggerJustSyncedPillIfNeeded(true)
+                }
+                if (!hasDeliveredFirstLiveSyncTick || wasKnownStale) {
+                    hasDeliveredFirstLiveSyncTick = true
+                    _entryLoadCompletedTick.value++
                 }
                 if (payload.parentConversationId.isNullOrBlank()) {
                     val interactionChanged = effectiveInteraction != null && (

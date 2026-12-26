@@ -645,6 +645,11 @@ extension ChatViewModel {
             }
             }
         }
+        if !self.hasDeliveredFirstLiveSyncTick || self.isEntryCacheKnownStale {
+            self.isEntryCacheKnownStale = false
+            self.hasDeliveredFirstLiveSyncTick = true
+            self.liveSyncCompletedTick &+= 1
+        }
         
         let previouslyRunning = self.isRunning
         let wasAwaiting = self.isAwaitingResponse

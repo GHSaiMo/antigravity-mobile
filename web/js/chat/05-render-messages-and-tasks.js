@@ -24,11 +24,16 @@ function renderMessages(steps, isRunning = false, options = null) {
 
   if (activeCascadeId && !(options && options.isPreviewFromMessages)) {
     const prevCache = typeof getSessionStepsCache === "function" ? getSessionStepsCache(activeCascadeId) : null;
+    const computedTotalSteps = Math.max(
+      Number(winState && winState.totalSteps) || 0,
+      baseStepsOffset + (Array.isArray(steps) ? steps.length : 0)
+    );
     setSessionStepsCache(activeCascadeId, {
       ...(prevCache && typeof prevCache === "object" ? prevCache : {}),
       steps: steps || [],
       isRunning,
       stepsOffset: baseStepsOffset,
+      totalSteps: computedTotalSteps,
     });
   }
 
@@ -415,8 +420,9 @@ function renderMessages(steps, isRunning = false, options = null) {
       } else {
         const newEl = document.createElement("div");
         newEl.id = item.id;
-        // Smooth entrance for newly arriving live messages (skip during prepend of older history)
-        newEl.className = preserveScrollOnPrepend ? rowClass : (rowClass + " message-entering");
+        // Smooth entrance only for genuinely incremental live rows (never bulk initial/cache/session-switch renders)
+        const skipEntranceAnim = preserveScrollOnPrepend || isSessionSwitch || !hasInitiallyAligned || isFromCache;
+        newEl.className = skipEntranceAnim ? rowClass : (rowClass + " message-entering");
         newEl.setAttribute("data-fp", fp);
         if (item.index !== undefined) newEl.setAttribute("data-step-index", String(item.index));
         const newItemTs = item.type === "tools" ? (item.startedAt || item.timestamp || "") : (item.timestamp || item.startedAt || "");
@@ -495,9 +501,13 @@ function renderMessages(steps, isRunning = false, options = null) {
   if (!hasInitiallyAligned) {
     hasInitiallyAligned = true;
     prevWasRunning = isRunning;
-    const target = resolveWebEntryScrollTarget(streamEl, items, isRunning);
+    const isStaleFallback = isFromCache && Boolean(chatEntryScrollContext && chatEntryScrollContext.cascadeId === activeCascadeId && chatEntryScrollContext.isCacheKnownStale);
+    const rawTarget = resolveWebEntryScrollTarget(streamEl, items, isRunning);
+    const target = (isStaleFallback && rawTarget.type === "unreadAgentStart")
+      ? { type: "bottom" }
+      : rawTarget;
     if (chatEntryScrollContext && chatEntryScrollContext.cascadeId === activeCascadeId) {
-      const isAnchored = target.type === "bookmark" || target.type === "unreadAgentStart";
+      const isAnchored = !isStaleFallback && (target.type === "bookmark" || target.type === "unreadAgentStart");
       chatEntryScrollContext.hasAppliedAnchor = isAnchored;
       chatEntryScrollContext.lastAppliedAnchorId = isAnchored ? (target.messageId || null) : null;
       if (!isFromCache) {

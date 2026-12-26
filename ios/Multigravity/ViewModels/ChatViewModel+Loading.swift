@@ -699,6 +699,13 @@ extension ChatViewModel {
             }()
             self.initialConversationStatus = convStatus
             cacheManager.updateConversationStatus(cascadeId: cascadeId, status: convStatus)
+            if self.isEntryCacheKnownStale {
+                self.isEntryCacheKnownStale = false
+            }
+            if !self.hasDeliveredFirstLiveSyncTick || !isBackgroundPoll {
+                self.hasDeliveredFirstLiveSyncTick = true
+                self.liveSyncCompletedTick &+= 1
+            }
             
             // If awaiting response, check if agent has completed response
             if self.isAwaitingResponse && !isTrajectoryError {
@@ -797,6 +804,9 @@ extension ChatViewModel {
             if Self.isCancellationError(error) {
                 isLoading = false
                 return
+            }
+            if self.isEntryCacheKnownStale {
+                self.isEntryCacheKnownStale = false
             }
             if messages.isEmpty {
                 if !isBackgroundPoll {

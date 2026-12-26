@@ -746,4 +746,62 @@ class ChatScrollGuardTest {
             )
         )
     }
+
+    @Test
+    fun staleCacheDetectionAndUrgentPrefetchCooldownBypassMultiSecondThrottle() {
+        // Higher server stepCount marks cache stale
+        assertTrue(
+            isCachedSnapshotKnownStale(
+                expectedStepCount = 44,
+                cachedStepCount = 34,
+                expectedIsRunning = false,
+                cachedIsRunning = false
+            )
+        )
+        // Running -> idle transition marks cache stale even when stepCount is unknown
+        assertTrue(
+            isCachedSnapshotKnownStale(
+                expectedStepCount = 0,
+                cachedStepCount = 0,
+                expectedIsRunning = false,
+                cachedIsRunning = true
+            )
+        )
+        // Equal stepCount and idle status is fresh
+        assertFalse(
+            isCachedSnapshotKnownStale(
+                expectedStepCount = 44,
+                cachedStepCount = 44,
+                expectedIsRunning = false,
+                cachedIsRunning = false
+            )
+        )
+        // Unknown expectedStepCount (0) on idle cache never false-positives stale
+        assertFalse(
+            isCachedSnapshotKnownStale(
+                expectedStepCount = 0,
+                cachedStepCount = 34,
+                expectedIsRunning = false,
+                cachedIsRunning = false
+            )
+        )
+
+        // Known-stale cache bypasses 3.5s/5.0s cooldown down to 600ms floor
+        assertEquals(
+            URGENT_PREFETCH_COOLDOWN_MS,
+            effectiveActivePrefetchCooldownMs(isHot = false, isCacheKnownStale = true)
+        )
+        assertEquals(
+            URGENT_PREFETCH_COOLDOWN_MS,
+            effectiveActivePrefetchCooldownMs(isHot = true, isCacheKnownStale = true)
+        )
+        assertEquals(
+            3_500L,
+            effectiveActivePrefetchCooldownMs(isHot = true, isCacheKnownStale = false)
+        )
+        assertEquals(
+            5_000L,
+            effectiveActivePrefetchCooldownMs(isHot = false, isCacheKnownStale = false)
+        )
+    }
 }

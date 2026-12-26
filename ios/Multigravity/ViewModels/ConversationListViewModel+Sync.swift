@@ -274,17 +274,32 @@ extension ConversationListViewModel {
             if activePrefetchLastSig[item.id] == sig {
                 continue
             }
-            let cooldown = item.isWorking ? Self.activePrefetchCooldownRunning : Self.activePrefetchCooldownIdle
-            if let prev = activePrefetchLastAt[item.id], now.timeIntervalSince(prev) < cooldown {
-                continue
-            }
-            if let cached = cacheManager.loadMemoryCachedSession(for: item.id),
+            let cached = cacheManager.loadMemoryCachedSession(for: item.id)
+            let cachedIsRunning = cached.map { ChatViewModel.isRunningCascadeStatus($0.status) } ?? false
+            if let cached,
                !item.isWorking,
                cached.stepCount >= item.stepCount,
                cached.stepCount > 0,
                !cached.messages.isEmpty,
-               (cached.status == "CASCADE_RUN_STATUS_RUNNING") == item.isWorking {
+               cachedIsRunning == item.isWorking {
                 activePrefetchLastSig[item.id] = sig
+                continue
+            }
+            let cacheKnownStale = cached.map {
+                ChatScrollBottomPolicy.isCachedSnapshotKnownStale(
+                    expectedStepCount: item.stepCount,
+                    cachedStepCount: $0.stepCount,
+                    expectedIsRunning: item.isWorking,
+                    cachedIsRunning: cachedIsRunning
+                )
+            } ?? (item.stepCount > 0)
+            let cooldown = ChatScrollBottomPolicy.effectivePrefetchCooldown(
+                isWorking: item.isWorking,
+                baseRunningCooldown: Self.activePrefetchCooldownRunning,
+                baseIdleCooldown: Self.activePrefetchCooldownIdle,
+                isCacheKnownStale: cacheKnownStale
+            )
+            if let prev = activePrefetchLastAt[item.id], now.timeIntervalSince(prev) < cooldown {
                 continue
             }
             candidates.append((item, sig))

@@ -236,7 +236,7 @@ extension ChatView {
 
     @ViewBuilder
     var chatLiveSyncPill: some View {
-        if !viewModel.messages.isEmpty && !viewModel.isDraftConversation {
+        if !viewModel.messages.isEmpty && !viewModel.isDraftConversation && !isAwaitingEntryReveal {
             if viewModel.syncFailureWhileCached {
                 HStack(spacing: 7) {
                     Image(systemName: "icloud.and.arrow.down")
@@ -324,6 +324,15 @@ extension ChatView {
         return applyScrollMessageAndFocusHandlers(step3, proxy: proxy)
     }
 
+    var isSyncingCachedChat: Bool {
+        !viewModel.messages.isEmpty
+            && !viewModel.isDraftConversation
+            && viewModel.isShowingCachedMessages
+            && viewModel.isSyncingLive
+            && !viewModel.syncFailureWhileCached
+            && !viewModel.hasActiveSendDelivery
+    }
+
     private func messagesScrollCore(proxy: ScrollViewProxy, viewportWidth: CGFloat, viewportHeight: CGFloat) -> some View {
         let _ = gestureReleaseTick
         let window = messageWindow
@@ -333,19 +342,14 @@ extension ChatView {
         }
         let resolvedListWidth = horizontalSizeClass == .regular ? min(viewportWidth, chatReadableMaxWidth) : viewportWidth
         let agentMarkdownWidth = max(resolvedListWidth - 88, 200)
-        let isSyncingCachedChat = !viewModel.messages.isEmpty
-            && !viewModel.isDraftConversation
-            && viewModel.isShowingCachedMessages
-            && viewModel.isSyncingLive
-            && !viewModel.syncFailureWhileCached
-            && !viewModel.hasActiveSendDelivery
         return ScrollView(.vertical, showsIndicators: true) {
             messagesList(proxy: proxy, viewportHeight: viewportHeight, window: window)
                 .environment(\.markdownAvailableWidth, agentMarkdownWidth)
                 .environment(\.chatGestureFreeze, scrollHUD.gestureFreeze)
                 .frame(width: resolvedListWidth)
                 .frame(maxWidth: .infinity)
-                .opacity(isSyncingCachedChat ? 0.62 : 1.0)
+                .opacity(isAwaitingEntryReveal ? 0.0 : (showDelayedCachedDim ? 0.62 : 1.0))
+                .animation(.easeInOut(duration: 0.16), value: showDelayedCachedDim)
                 .coordinateSpace(name: "ChatScrollContentSpace")
                 .background(
                     ChatScrollBottomPinner(
@@ -730,11 +734,119 @@ extension ChatView {
                     markCurrentMessagesSettled()
                 }
             }
+            .task(id: isSyncingCachedChat && !isAwaitingEntryReveal) {
+                guard isSyncingCachedChat && !isAwaitingEntryReveal else {
+                    if showDelayedCachedDim { showDelayedCachedDim = false }
+                    return
+                }
+                try? await Task.sleep(nanoseconds: UInt64(ChatScrollBottomPolicy.cachedSyncDimDelay * 1_000_000_000))
+                guard !Task.isCancelled, isSyncingCachedChat, !isAwaitingEntryReveal else { return }
+                showDelayedCachedDim = true
+            }
+            .task(id: isAwaitingEntryReveal) {
+                guard isAwaitingEntryReveal else { return }
+                let graceSec = viewModel.isEntryCacheKnownStale
+                    ? ChatScrollBottomPolicy.staleEntryRevealGraceDuration
+                    : ChatScrollBottomPolicy.anchorEntryRevealGraceDuration
+                try? await Task.sleep(nanoseconds: UInt64(graceSec * 1_000_000_000))
+                guard !Task.isCancelled, isAwaitingEntryReveal else { return }
+                if !viewModel.messages.isEmpty && !scrollHUD.hasUserManuallyScrolledThisVisit {
+                    commitEntryAlignmentIfNeeded(
+                        proxy: proxy,
+                        isPostNetworkRefresh: !viewModel.isEntryCacheKnownStale,
+                        allowStaleFallback: true
+                    )
+                }
+                withAnimation(.easeOut(duration: 0.14)) {
+                    isAwaitingEntryReveal = false
+                }
+            }
+            .onChange(of: viewModel.isEntryCacheKnownStale) { wasStale, isStale in
+                if isStale && !wasStale
+                    && !hasInitiallyAligned
+                    && viewModel.liveSyncCompletedTick == 0
+                    && !scrollHUD.hasUserManuallyScrolledThisVisit
+                    && !viewModel.messages.isEmpty {
+                    isAwaitingEntryReveal = true
+                } else if wasStale && !isStale
+                    && isAwaitingEntryReveal
+                    && viewModel.liveSyncCompletedTick == 0 {
+                    // Offline / network failure fallback before any live frame arrived: reveal cached messages cleanly.
+                    if !viewModel.messages.isEmpty && !scrollHUD.hasUserManuallyScrolledThisVisit {
+                        commitEntryAlignmentIfNeeded(proxy: proxy, isPostNetworkRefresh: false, allowStaleFallback: true)
+                    }
+                    withAnimation(.easeOut(duration: 0.14)) {
+                        isAwaitingEntryReveal = false
+                    }
+                }
+            }
+            .onChange(of: viewModel.liveSyncCompletedTick) { _, _ in
+                guard !viewModel.messages.isEmpty else {
+                    if isAwaitingEntryReveal { isAwaitingEntryReveal = false }
+                    return
+                }
+                markCurrentMessagesSettled()
+                let resolvedTarget = resolveEntryScrollTarget()
+                let targetUnreadId: String? = {
+                    if case .unreadAgentStart(let id) = resolvedTarget { return id }
+                    return nil
+                }()
+                let shouldRearmBottom = ChatScrollBottomPolicy.shouldRearmBottomSnapOnSyncEnd(
+                    hasBookmark: entryBookmark != nil,
+                    isUnreadEntry: entryIsUnread,
+                    targetIsBottom: resolvedTarget == .bottom,
+                    targetUnreadAgentId: targetUnreadId,
+                    lastAppliedEntryAnchorId: scrollHUD.lastAppliedEntryAnchorId,
+                    isAutoFollowing: scrollHUD.isAutoFollowing
+                )
+                if shouldRearmBottom {
+                    scrollHUD.rearmBottomEntrySettleIfUntouched(maxDuration: 0.45)
+                    if !scrollHUD.hasUserManuallyScrolledThisVisit && scrollHUD.isAutoFollowing {
+                        scrollHUD.bottomPinner?.armImmediateBottomSnapForWindowExpansion(
+                            duration: ChatScrollBottomPolicy.entryBottomSnapWindowDuration
+                        )
+                    }
+                }
+                commitEntryAlignmentIfNeeded(proxy: proxy, isPostNetworkRefresh: true)
+                if isAwaitingEntryReveal {
+                    switch resolvedTarget {
+                    case .unreadAgentStart(let anchorId):
+                        if scrollHUD.lastAppliedEntryAnchorId == anchorId {
+                            isAwaitingEntryReveal = false
+                        } else {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) {
+                                if isAwaitingEntryReveal && !viewModel.isEntryCacheKnownStale {
+                                    isAwaitingEntryReveal = false
+                                }
+                            }
+                        }
+                    case .bookmark(let bm):
+                        if scrollHUD.lastAppliedEntryAnchorId == bm.anchorMessageId {
+                            isAwaitingEntryReveal = false
+                        } else {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) {
+                                if isAwaitingEntryReveal && !viewModel.isEntryCacheKnownStale {
+                                    isAwaitingEntryReveal = false
+                                }
+                            }
+                        }
+                    case .bottom:
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.032) {
+                            if isAwaitingEntryReveal && !viewModel.isEntryCacheKnownStale {
+                                isAwaitingEntryReveal = false
+                            }
+                        }
+                    }
+                }
+            }
             .onChange(of: initialLoadCompletedTick) { _, _ in
                 guard !viewModel.messages.isEmpty else { return }
                 markCurrentMessagesSettled()
                 DispatchQueue.main.async {
                     commitEntryAlignmentIfNeeded(proxy: proxy, isPostNetworkRefresh: true)
+                    if isAwaitingEntryReveal && !viewModel.isEntryCacheKnownStale {
+                        isAwaitingEntryReveal = false
+                    }
                 }
             }
             .onChange(of: viewModel.isLoading) { _, loading in
@@ -763,9 +875,22 @@ extension ChatView {
                     return
                 }
                 markCurrentMessagesSettled()
+                let resolvedTarget = resolveEntryScrollTarget()
+                let targetUnreadId: String? = {
+                    if case .unreadAgentStart(let id) = resolvedTarget { return id }
+                    return nil
+                }()
                 // 同步续期原进场稳定窗（仅修改 @ObservationIgnored 字段，零重入开销），
-                // 确保同帧随后到达的 messages.last?.id 与 contentSize KVO 均走无动画原子贴底而非触发动画扫屏。
-                if entryBookmark == nil && (!entryIsUnread || (hasInitiallyAligned && scrollHUD.isAutoFollowing)) {
+                // 确保同帧随后到达的 messages.last?.id 与 contentSize KVO 均走无动画原子贴底而非触发动画扫屏；
+                // 但若新快照带来了更新的未读 Agent 回复，严禁先抢跑贴底再跳回回复开头。
+                if ChatScrollBottomPolicy.shouldRearmBottomSnapOnSyncEnd(
+                    hasBookmark: entryBookmark != nil,
+                    isUnreadEntry: entryIsUnread,
+                    targetIsBottom: resolvedTarget == .bottom,
+                    targetUnreadAgentId: targetUnreadId,
+                    lastAppliedEntryAnchorId: scrollHUD.lastAppliedEntryAnchorId,
+                    isAutoFollowing: scrollHUD.isAutoFollowing
+                ) {
                     scrollHUD.rearmBottomEntrySettleIfUntouched(maxDuration: 0.45)
                     if !scrollHUD.hasUserManuallyScrolledThisVisit && scrollHUD.isAutoFollowing {
                         scrollHUD.bottomPinner?.armImmediateBottomSnapForWindowExpansion(
@@ -1003,7 +1128,13 @@ extension ChatView {
                 scrollHUD.bottomPinner?.armImmediateBottomSnapForWindowExpansion(
                     duration: ChatScrollBottomPolicy.expansionSnapWindowDuration
                 )
-            } else if scrollHUD.entryPhase != .anchoringTarget {
+            } else if scrollHUD.entryPhase == .anchoringTarget {
+                if let anchor = scrollHUD.pendingAnchor ?? scrollHUD.readingAnchor {
+                    scrollHUD.bottomPinner?.armPendingRefillCompensation(for: anchor)
+                    focusMessageId = anchor.messageId
+                }
+                scrollHUD.bottomPinner?.scheduleReadingAlignment()
+            } else {
                 if scrollHUD.readingAnchor == nil,
                    let bookmark = scrollHUD.peekLiveBookmark(for: visibleRenderedMessages) {
                     scrollHUD.readingAnchor = ChatPendingAnchor(bookmark: bookmark)
@@ -1514,6 +1645,9 @@ extension ChatView {
            !scrollHUD.hasUserManuallyScrolledThisVisit,
            scrollHUD.bottomPinner?.applyPendingAnchorIfReady(using: span) == true {
             syncPostEntryVisualState()
+            if isAwaitingEntryReveal && !viewModel.isEntryCacheKnownStale {
+                isAwaitingEntryReveal = false
+            }
         }
     }
     

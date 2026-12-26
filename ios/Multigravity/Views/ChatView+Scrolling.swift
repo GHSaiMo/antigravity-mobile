@@ -136,7 +136,11 @@ extension ChatView {
     /// 进场单次落位入口（幂等、无定时器轮询打架）：
     /// - 用户一旦触屏（`hasUserManuallyScrolledThisVisit`）立即永久让位；
     /// - `isPostNetworkRefresh == true` 用于首包网络快照回包后的精确收口（缓存漏掉的新消息/新未读回复补齐，或确认清理失效旧书签）。
-    func commitEntryAlignmentIfNeeded(proxy: ScrollViewProxy, isPostNetworkRefresh: Bool = false) {
+    func commitEntryAlignmentIfNeeded(
+        proxy: ScrollViewProxy,
+        isPostNetworkRefresh: Bool = false,
+        allowStaleFallback: Bool = false
+    ) {
         ensureFreshVisitPrepared()
         guard !viewModel.messages.isEmpty else { return }
         guard !preserveScrollOnReturn,
@@ -145,7 +149,21 @@ extension ChatView {
             return
         }
 
-        let target = resolveEntryScrollTarget()
+        // While holding a known-stale cached snapshot invisible awaiting the first live WS/HTTP frame,
+        // skip pre-network alignment so we never lock `lastAppliedEntryAnchorId` onto an outdated reply.
+        if !isPostNetworkRefresh && !allowStaleFallback && isAwaitingEntryReveal && viewModel.isEntryCacheKnownStale {
+            return
+        }
+
+        let rawTarget = resolveEntryScrollTarget()
+        let isStaleUnreadFallback: Bool = {
+            guard !isPostNetworkRefresh && (viewModel.isEntryCacheKnownStale || (allowStaleFallback && viewModel.syncFailureWhileCached)) else {
+                return false
+            }
+            if case .unreadAgentStart = rawTarget { return true }
+            return false
+        }()
+        let target: ChatEntryScrollTarget = isStaleUnreadFallback ? .bottom : rawTarget
 
         if isPostNetworkRefresh {
             switch target {

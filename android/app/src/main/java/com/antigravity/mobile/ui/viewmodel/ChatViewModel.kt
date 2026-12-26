@@ -222,6 +222,7 @@ data class ChatUiState(
     val loadingStageLabel: String = "",
     val loadingStepDetail: String = "",
     val isShowingCachedMessages: Boolean = false,
+    val isEntryCacheKnownStale: Boolean = false,
     val isSyncingLive: Boolean = false,
     val syncFailureWhileCached: String? = null,
     val isRetryingSync: Boolean = false,
@@ -484,6 +485,9 @@ class ChatViewModel(
 
     var initialConversationStatus: ConversationStatus? = null
         internal set
+
+    internal var expectedStepCountOnEntry: Int = 0
+    internal var hasDeliveredFirstLiveSyncTick: Boolean = false
 
     var hasVisitedLocallyOnEntry: Boolean = false
         internal set

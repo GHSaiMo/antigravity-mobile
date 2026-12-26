@@ -1458,8 +1458,9 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
 
                 // Subtle dynamic live-sync / cached / green synced status pill directly above input bar
                 val hideGenericSyncForSend = uiState.hasActiveSendDelivery && uiState.syncFailureWhileCached == null
+                val hideSyncDuringEntryReveal = listJumpAlphaState.value <= 0.01f
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = uiState.messages.isNotEmpty() && !hideGenericSyncForSend && (uiState.isSyncingLive || uiState.syncFailureWhileCached != null || uiState.showJustSyncedPill),
+                    visible = uiState.messages.isNotEmpty() && !hideGenericSyncForSend && !hideSyncDuringEntryReveal && (uiState.isSyncingLive || uiState.syncFailureWhileCached != null || uiState.showJustSyncedPill),
                     enter = slideInVertically { it } + fadeIn(),
                     exit = slideOutVertically { it } + fadeOut(),
                     modifier = Modifier

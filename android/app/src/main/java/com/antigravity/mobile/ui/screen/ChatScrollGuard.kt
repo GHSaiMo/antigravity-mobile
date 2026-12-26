@@ -421,3 +421,48 @@ internal fun shouldReconcileEntryAfterLiveSync(
     if (hasUserManuallyScrolledThisVisit || preserveScrollOnReturn) return false
     return true
 }
+
+/** Max wait (ms) to keep a known-stale cached session invisible on entry while awaiting the first live snapshot. */
+internal const val STALE_ENTRY_REVEAL_GRACE_MS = 420L
+
+/** Short safety cap (ms) while waiting for Frame-0 unread/bookmark scroll alignment on a fresh cache. */
+internal const val ANCHOR_ENTRY_REVEAL_GRACE_MS = 120L
+
+/** Grace delay (ms) before dimming cached messages to 0.62 alpha while live sync is in flight. */
+internal const val CACHED_SYNC_DIM_DELAY_MS = 280L
+
+/** Anti-storm floor (ms) for active-task auto-prefetch when local cache is proven behind the server. */
+internal const val URGENT_PREFETCH_COOLDOWN_MS = 600L
+
+/**
+ * Returns true when conversation list metadata proves the locally cached session snapshot is behind
+ * the server (higher stepCount or just transitioned from running to idle).
+ */
+internal fun isCachedSnapshotKnownStale(
+    expectedStepCount: Int,
+    cachedStepCount: Int,
+    expectedIsRunning: Boolean,
+    cachedIsRunning: Boolean
+): Boolean {
+    if (expectedStepCount > 0 && cachedStepCount > 0 && expectedStepCount > cachedStepCount) {
+        return true
+    }
+    if (!expectedIsRunning && cachedIsRunning) {
+        return true
+    }
+    return false
+}
+
+/**
+ * Computes effective background prefetch cooldown: bypasses the multi-second idle/running cooldown
+ * down to [URGENT_PREFETCH_COOLDOWN_MS] whenever local cache is known stale.
+ */
+internal fun effectiveActivePrefetchCooldownMs(
+    isHot: Boolean,
+    isCacheKnownStale: Boolean,
+    baseHotCooldownMs: Long = 3_500L,
+    baseIdleCooldownMs: Long = 5_000L
+): Long {
+    if (isCacheKnownStale) return URGENT_PREFETCH_COOLDOWN_MS
+    return if (isHot) baseHotCooldownMs else baseIdleCooldownMs
+}

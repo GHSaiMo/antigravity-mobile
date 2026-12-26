@@ -531,20 +531,6 @@ fun ChatScreen(
     var highlightedTurnMessageId by highlightedTurnMessageIdState
     val activeTurnJumpJobState = remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var activeTurnJumpJob by activeTurnJumpJobState
-    val isSyncingCachedChat = uiState.messages.isNotEmpty() &&
-        uiState.isShowingCachedMessages &&
-        uiState.isSyncingLive &&
-        uiState.syncFailureWhileCached == null &&
-        !uiState.hasActiveSendDelivery
-    val listJumpAlphaState = androidx.compose.animation.core.animateFloatAsState(
-        targetValue = when {
-            jumpTransitionDimmed -> 0.35f
-            isSyncingCachedChat -> 0.62f
-            else -> 1.0f
-        },
-        animationSpec = androidx.compose.animation.core.tween(durationMillis = 220),
-        label = "listJumpAlpha"
-    )
     val chatStickyCollapseState = remember(cascadeId) { com.antigravity.mobile.ui.components.ChatStickyCollapseState() }
     LaunchedEffect(highlightedTurnMessageId) {
         val currentId = highlightedTurnMessageId ?: return@LaunchedEffect
@@ -621,6 +607,63 @@ fun ChatScreen(
             && !hasConsumedUnreadEntry
             && initialStatus?.isRunning != true
             && isUnreadOnEntry
+    }
+    val isAwaitingEntryRevealState = remember(cascadeId) {
+        val initialStale = !isSessionMismatched &&
+            uiState.isEntryCacheKnownStale &&
+            uiState.messages.isNotEmpty() &&
+            !preserveScrollOnReturn
+        val initialAnchorWait = !isSessionMismatched &&
+            !preserveScrollOnReturn &&
+            !hasInitiallyAligned &&
+            uiState.messages.isNotEmpty() &&
+            (entryIsUnread || entryBookmark != null)
+        mutableStateOf(initialStale || initialAnchorWait)
+    }
+    var isAwaitingEntryReveal by isAwaitingEntryRevealState
+    val isSyncingCachedChat = uiState.messages.isNotEmpty() &&
+        uiState.isShowingCachedMessages &&
+        uiState.isSyncingLive &&
+        uiState.syncFailureWhileCached == null &&
+        !uiState.hasActiveSendDelivery
+    var showDelayedCachedDim by remember(cascadeId) { mutableStateOf(false) }
+    LaunchedEffect(isSyncingCachedChat, isAwaitingEntryReveal) {
+        if (!isSyncingCachedChat || isAwaitingEntryReveal) {
+            showDelayedCachedDim = false
+            return@LaunchedEffect
+        }
+        delay(CACHED_SYNC_DIM_DELAY_MS)
+        showDelayedCachedDim = true
+    }
+    LaunchedEffect(uiState.isEntryCacheKnownStale, isSessionMismatched) {
+        if (!isSessionMismatched &&
+            uiState.isEntryCacheKnownStale &&
+            !hasInitiallyAligned &&
+            !preserveScrollOnReturn &&
+            uiState.messages.isNotEmpty()
+        ) {
+            isAwaitingEntryReveal = true
+        }
+    }
+    LaunchedEffect(isAwaitingEntryReveal, uiState.isEntryCacheKnownStale) {
+        if (!isAwaitingEntryReveal) return@LaunchedEffect
+        val graceMs = if (uiState.isEntryCacheKnownStale) STALE_ENTRY_REVEAL_GRACE_MS else ANCHOR_ENTRY_REVEAL_GRACE_MS
+        delay(graceMs)
+        isAwaitingEntryReveal = false
+    }
+    val dimAlphaState = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = when {
+            jumpTransitionDimmed -> 0.35f
+            showDelayedCachedDim -> 0.62f
+            else -> 1.0f
+        },
+        animationSpec = androidx.compose.animation.core.tween(durationMillis = 180),
+        label = "listJumpDimAlpha"
+    )
+    val listJumpAlphaState = remember {
+        derivedStateOf {
+            if (isAwaitingEntryReveal) 0f else dimAlphaState.value
+        }
     }
     val hasAppliedEntryBookmarkState = remember(cascadeId) { mutableStateOf(false) }
     var hasAppliedEntryBookmark by hasAppliedEntryBookmarkState
@@ -1838,6 +1881,7 @@ fun ChatScreen(
         userDragTickState = userDragTickState,
         entryBookmark = entryBookmark,
         entryIsUnread = entryIsUnread,
+        isAwaitingEntryRevealState = isAwaitingEntryRevealState,
         hasAppliedEntryBookmarkState = hasAppliedEntryBookmarkState,
         lastAppliedEntryAnchorIdState = lastAppliedEntryAnchorIdState,
         wasUserScrollingDownState = wasUserScrollingDownState,

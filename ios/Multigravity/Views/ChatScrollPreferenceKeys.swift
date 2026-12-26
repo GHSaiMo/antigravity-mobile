@@ -389,7 +389,8 @@ final class ChatScrollHUDState {
     func prepareForFreshVisit(
         bookmark: ChatScrollBookmark?,
         preferUnreadReplyStart: Bool = false,
-        hasInitialMessages: Bool = false
+        hasInitialMessages: Bool = false,
+        initialUnreadAgentId: String? = nil
     ) {
         readingAnchor = nil
         pendingRefillCompensation = nil
@@ -418,8 +419,17 @@ final class ChatScrollHUDState {
         lockedTurnIndex = nil
         if preferUnreadReplyStart {
             mode = .userBrowsing
-            entryPhase = .waitingData
-            pendingAnchor = nil
+            if let unreadId = initialUnreadAgentId, !unreadId.isEmpty {
+                entryPhase = .anchoringTarget
+                pendingAnchor = ChatPendingAnchor(
+                    messageId: unreadId,
+                    offsetFromTop: 8,
+                    isUnreadReplyStart: true
+                )
+            } else {
+                entryPhase = .waitingData
+                pendingAnchor = nil
+            }
             isNearBottom = false
         } else if let bm = bookmark {
             mode = .userBrowsing

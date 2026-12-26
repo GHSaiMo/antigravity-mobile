@@ -353,7 +353,8 @@ internal fun MainActivity.openSplitRootConversation(
     conversationListViewModel.notifySessionFocus(cascadeId)
     val wsName = conversationListViewModel.getWorkspaceName(cascadeId)
     val draftProject = conversationListViewModel.getDraftProject(cascadeId)
-    val convScheduled = conversationListViewModel.getConversation(cascadeId)?.isScheduledTask == true
+    val convItem = conversationListViewModel.getConversation(cascadeId)
+    val convScheduled = convItem?.isScheduledTask == true
     chatViewModel.prepareSession(
         cascadeId = cascadeId,
         initialTitle = title,
@@ -363,7 +364,8 @@ internal fun MainActivity.openSplitRootConversation(
         conversationStatus = status,
         draftProject = draftProject,
         lastModifiedTime = lastModifiedTime,
-        isScheduledTask = convScheduled
+        isScheduledTask = convScheduled,
+        expectedStepCount = convItem?.stepCount ?: 0
     )
     conversationListViewModel.markConversationAsRead(cascadeId)
     session.selectSplitRoot(

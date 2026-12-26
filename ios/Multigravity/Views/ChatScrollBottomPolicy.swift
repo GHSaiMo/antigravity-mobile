@@ -46,6 +46,77 @@ nonisolated enum ChatScrollBottomPolicy {
     static let expansionBusyRetryDelay: Double = 0.12
     static let maxExpansionBusyRetries: Int = 12
 
+    /// Maximum time (s) to hold a known-stale cached conversation invisible on entry while waiting
+    /// for the first live WS/HTTP snapshot so freshly updated conversations paint once with the
+    /// latest messages at the exact target scroll offset instead of flashing old content & double-jumping.
+    /// Sized slightly above the ~350ms NavigationStack push transition to cover both LAN and normal relay RTTs
+    /// while still revealing cached messages cleanly under half a second when offline.
+    static let staleEntryRevealGraceDuration: Double = 0.45
+
+    /// Short safety cap (s) while waiting for Frame-0 unread/bookmark anchor measurement on a fresh cache.
+    static let anchorEntryRevealGraceDuration: Double = 0.12
+
+    /// Grace delay (s) before visually dimming cached messages to 0.62 opacity while live sync is
+    /// in flight, preventing abrupt 1.0 -> 0.62 -> 1.0 flashes on fast LAN/Wi-Fi re-entries.
+    static let cachedSyncDimDelay: Double = 0.28
+
+    /// Anti-storm floor (s) for background active-task prefetch when the list summary proves local
+    /// cache is already stale (stepCount grew or conversation just transitioned from running to idle).
+    static let urgentPrefetchCooldown: Double = 0.6
+
+    /// Returns `true` when the conversation list metadata proves a locally cached session snapshot
+    /// is already behind the server (newer stepCount or just finished running).
+    static func isCachedSnapshotKnownStale(
+        expectedStepCount: Int,
+        cachedStepCount: Int,
+        expectedIsRunning: Bool,
+        cachedIsRunning: Bool
+    ) -> Bool {
+        if expectedStepCount > 0 && cachedStepCount > 0 && expectedStepCount > cachedStepCount {
+            return true
+        }
+        if !expectedIsRunning && cachedIsRunning {
+            return true
+        }
+        return false
+    }
+
+    /// Computes the effective cooldown for background active-task prefetch: bypasses the multi-second
+    /// idle/running cooldown down to `urgentPrefetchCooldown` whenever local cache is known stale.
+    static func effectivePrefetchCooldown(
+        isWorking: Bool,
+        baseRunningCooldown: Double,
+        baseIdleCooldown: Double,
+        isCacheKnownStale: Bool
+    ) -> Double {
+        if isCacheKnownStale {
+            return urgentPrefetchCooldown
+        }
+        return isWorking ? baseRunningCooldown : baseIdleCooldown
+    }
+
+    /// Guards post-sync bottom-snap re-arming so an unread entry whose fresh snapshot delivers a
+    /// NEW unread Agent reply never snaps to the bottom before jumping back up to the reply start.
+    static func shouldRearmBottomSnapOnSyncEnd(
+        hasBookmark: Bool,
+        isUnreadEntry: Bool,
+        targetIsBottom: Bool,
+        targetUnreadAgentId: String?,
+        lastAppliedEntryAnchorId: String?,
+        isAutoFollowing: Bool
+    ) -> Bool {
+        guard !hasBookmark else { return false }
+        if targetIsBottom { return true }
+        if isUnreadEntry,
+           let targetUnreadAgentId,
+           !targetUnreadAgentId.isEmpty,
+           targetUnreadAgentId == lastAppliedEntryAnchorId,
+           isAutoFollowing {
+            return true
+        }
+        return false
+    }
+
     /// Returns `true` when the viewport is considered visually and logically at the bottom.
     static func isAtBottom(
         distanceFromBottom: CGFloat,

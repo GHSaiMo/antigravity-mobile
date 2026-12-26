@@ -54,6 +54,35 @@ window.selectCascadeConversation = function (cascadeId) {
 let lastRenderedScopeKey = "";
 let lastReturnedCascadeId = "";
 
+const WEB_STALE_CACHE_REVEAL_GRACE_MS = 360;
+let webStaleCacheRevealTimer = null;
+
+function cancelStaleCacheRevealTimer() {
+  if (webStaleCacheRevealTimer) {
+    clearTimeout(webStaleCacheRevealTimer);
+    webStaleCacheRevealTimer = null;
+  }
+}
+if (typeof window !== "undefined") {
+  window.cancelStaleCacheRevealTimer = cancelStaleCacheRevealTimer;
+}
+
+function scheduleStaleCacheRevealFallback(cascadeId, cachedSnapshot, delayMs = WEB_STALE_CACHE_REVEAL_GRACE_MS) {
+  cancelStaleCacheRevealTimer();
+  if (!cascadeId || !cachedSnapshot || !Array.isArray(cachedSnapshot.steps) || cachedSnapshot.steps.length === 0) {
+    return;
+  }
+  webStaleCacheRevealTimer = setTimeout(() => {
+    webStaleCacheRevealTimer = null;
+    if (activeCascadeId !== cascadeId) return;
+    const streamEl = document.getElementById("messages-stream");
+    if (streamEl && streamEl.querySelector(".message-row")) return;
+    if (typeof hasInitiallyAligned === "boolean" && hasInitiallyAligned) return;
+    renderMessages(cachedSnapshot.steps, Boolean(cachedSnapshot.isRunning), { isFromCache: true });
+    if (typeof setChatSyncPillState === "function") setChatSyncPillState("syncing");
+  }, Math.max(0, Number(delayMs) || 0));
+}
+
 function isDraftHash(hash) {
   return hash === "#draft" || hash.startsWith("#draft=");
 }
@@ -152,6 +181,7 @@ function renderRoute() {
   }
   const scopeChanged = Boolean(lastRenderedScopeKey && lastRenderedScopeKey !== incomingScopeKey);
   if (scopeChanged || leavingCascade) {
+    if (typeof cancelStaleCacheRevealTimer === "function") cancelStaleCacheRevealTimer();
     window.Phase3?.abortDictationOnScopeChange?.();
     window.MgyComposerExtras?.stopAudioClipRecording?.(true);
   }
@@ -291,9 +321,30 @@ function renderRoute() {
 
       const streamEl = document.getElementById("messages-stream");
       const cached = sessionStepsCache[activeCascadeId];
+      const entryOpenedAt = Date.now();
+      const entrySummary = currentTrajectories?.[activeCascadeId] || null;
+      const isWarmCacheStale = Boolean(
+        cached &&
+        cached.steps &&
+        cached.steps.length > 0 &&
+        typeof isCachedStepsKnownStale === "function" &&
+        isCachedStepsKnownStale(cached, entrySummary)
+      );
       if (cached && cached.steps && cached.steps.length > 0) {
-        renderMessages(cached.steps, cached.isRunning, { isFromCache: true });
-        if (typeof setChatSyncPillState === "function") setChatSyncPillState("syncing");
+        if (isWarmCacheStale) {
+          if (typeof chatEntryScrollContext === "object" && chatEntryScrollContext && chatEntryScrollContext.cascadeId === activeCascadeId) {
+            chatEntryScrollContext.isCacheKnownStale = true;
+          }
+          if (streamEl) {
+            streamEl.innerHTML = "";
+            streamEl.__currentCascadeId = null;
+            streamEl.classList.remove("is-syncing-cached");
+          }
+          scheduleStaleCacheRevealFallback(newCascadeId, cached, WEB_STALE_CACHE_REVEAL_GRACE_MS);
+        } else {
+          renderMessages(cached.steps, cached.isRunning, { isFromCache: true });
+          if (typeof setChatSyncPillState === "function") setChatSyncPillState("syncing");
+        }
       } else {
         // P1 / B-3: Query IndexedDB persistent cache first to eliminate loading spinner on cold visits
         PersistentStepsCache.get(activeCascadeId).then(persisted => {
@@ -306,6 +357,23 @@ function renderRoute() {
           if (alreadyLoadedLive) return;
           if (persisted && persisted.steps && persisted.steps.length > 0) {
             setSessionStepsCache(newCascadeId, persisted);
+            const isColdStale = typeof isCachedStepsKnownStale === "function" &&
+              isCachedStepsKnownStale(persisted, currentTrajectories?.[newCascadeId] || null);
+            if (isColdStale) {
+              if (typeof chatEntryScrollContext === "object" && chatEntryScrollContext && chatEntryScrollContext.cascadeId === newCascadeId) {
+                chatEntryScrollContext.isCacheKnownStale = true;
+              }
+              const remainingGrace = Math.max(0, WEB_STALE_CACHE_REVEAL_GRACE_MS - (Date.now() - entryOpenedAt));
+              if (remainingGrace > 16) {
+                if (streamEl) {
+                  streamEl.innerHTML = "";
+                  streamEl.__currentCascadeId = null;
+                  streamEl.classList.remove("is-syncing-cached");
+                }
+                scheduleStaleCacheRevealFallback(newCascadeId, persisted, remainingGrace);
+                return;
+              }
+            }
             renderMessages(persisted.steps, persisted.isRunning, { isFromCache: true });
             if (typeof setChatSyncPillState === "function") setChatSyncPillState("syncing");
           } else if (streamEl && (!streamEl.children.length || streamEl.querySelector(".loading-state"))) {

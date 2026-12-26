@@ -508,7 +508,17 @@ internal fun ConversationListViewModel.scheduleActiveTasksAutoPrefetch(items: Li
         val sig = "${item.status.name}|${item.stepCount}|${item.lastModifiedTime.orEmpty()}|${item.isUnread}|${item.queuedCount}"
         val lastAt = lastActivePrefetchAtMs[item.id] ?: 0L
         val lastSig = lastActivePrefetchSig[item.id]
-        val cooldownMs = if (isHot) 3_500L else 5_000L
+        val existingCached = cacheManager.getMemoryCachedSession(item.id)
+        val isCacheKnownStale = existingCached != null && com.antigravity.mobile.ui.screen.isCachedSnapshotKnownStale(
+            expectedStepCount = item.stepCount,
+            cachedStepCount = existingCached.stepCount,
+            expectedIsRunning = item.isWorking,
+            cachedIsRunning = com.antigravity.mobile.data.service.LiveActivityStatusHelper.isStatusRunning(existingCached.status)
+        )
+        val cooldownMs = com.antigravity.mobile.ui.screen.effectiveActivePrefetchCooldownMs(
+            isHot = isHot,
+            isCacheKnownStale = isCacheKnownStale
+        )
         // Only re-fetch when unchanged if actively running/waiting; never loop-fetch unchanged idle/unread chats.
         if (lastSig == sig) {
             if (!isHot) return@filter false

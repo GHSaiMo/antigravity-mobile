@@ -314,6 +314,7 @@ internal class ChatScreenEffectsHost(
     userDragTickState: MutableIntState,
     val entryBookmark: com.antigravity.mobile.ui.viewmodel.ChatScrollBookmark?,
     val entryIsUnread: Boolean,
+    isAwaitingEntryRevealState: MutableState<Boolean>,
     hasAppliedEntryBookmarkState: MutableState<Boolean>,
     lastAppliedEntryAnchorIdState: MutableState<String?>,
     wasUserScrollingDownState: MutableState<Boolean>,
@@ -365,6 +366,7 @@ internal class ChatScreenEffectsHost(
     var hasUserInteracted: Boolean by hasUserInteractedState
     var hasUserManuallyScrolledThisVisit: Boolean by hasUserManuallyScrolledThisVisitState
     var userDragTick: Int by userDragTickState
+    var isAwaitingEntryReveal: Boolean by isAwaitingEntryRevealState
     var hasAppliedEntryBookmark: Boolean by hasAppliedEntryBookmarkState
     var lastAppliedEntryAnchorId: String? by lastAppliedEntryAnchorIdState
     var wasUserScrollingDown: Boolean by wasUserScrollingDownState
@@ -879,7 +881,15 @@ internal fun ChatScreenEffectsHost.ChatScreenLifecycleAndScrollEffects() {
             return
         }
 
-        val target = resolveEntryTarget()
+        val rawTarget = resolveEntryTarget()
+        val target = if (!isPostNetworkRefresh &&
+            (state.isEntryCacheKnownStale || state.syncFailureWhileCached != null) &&
+            rawTarget is EntryScrollTarget.UnreadAgentStart
+        ) {
+            EntryScrollTarget.Bottom
+        } else {
+            rawTarget
+        }
         if (isPostNetworkRefresh) {
             when (target) {
                 is EntryScrollTarget.UnreadAgentStart -> {
@@ -946,8 +956,21 @@ internal fun ChatScreenEffectsHost.ChatScreenLifecycleAndScrollEffects() {
     }
 
     // Phase 1: 单次确定性进场对齐（等待本会话消息与 LazyColumn 条目就绪后一次性落位，杜绝多阶段定时器连跳）
-    LaunchedEffect(rawUiState.cascadeId, uiState.messages.isNotEmpty(), effectiveCascadeId, hasInitiallyAligned, preserveScrollOnReturn) {
+    LaunchedEffect(
+        rawUiState.cascadeId,
+        uiState.messages.isNotEmpty(),
+        effectiveCascadeId,
+        hasInitiallyAligned,
+        preserveScrollOnReturn,
+        uiState.isEntryCacheKnownStale,
+        isAwaitingEntryReveal
+    ) {
         if (!isSessionMismatched && uiState.messages.isNotEmpty() && !hasInitiallyAligned && !preserveScrollOnReturn) {
+            // Known-stale cached snapshot is held invisible until first live WS/HTTP frame lands
+            // (or the 420ms offline fallback clears isAwaitingEntryReveal); skip locking stale unread anchors.
+            if (uiState.isEntryCacheKnownStale && isAwaitingEntryReveal) {
+                return@LaunchedEffect
+            }
             withTimeoutOrNull(600) {
                 snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 }
             }
@@ -970,6 +993,9 @@ internal fun ChatScreenEffectsHost.ChatScreenLifecycleAndScrollEffects() {
                 previousMessageCount = viewModel.uiState.value.messages.size
                 hasInitiallyAligned = true
                 hasConsumedUnreadEntry = true
+                if (isAwaitingEntryReveal && !viewModel.uiState.value.isEntryCacheKnownStale) {
+                    isAwaitingEntryReveal = false
+                }
             }
         }
     }
@@ -997,6 +1023,9 @@ internal fun ChatScreenEffectsHost.ChatScreenLifecycleAndScrollEffects() {
             if (!latestIsSessionMismatched) {
                 hasInitiallyAligned = true
                 hasConsumedUnreadEntry = true
+                if (isAwaitingEntryReveal && !viewModel.uiState.value.isEntryCacheKnownStale) {
+                    isAwaitingEntryReveal = false
+                }
             }
         }
     }
@@ -1026,6 +1055,9 @@ internal fun ChatScreenEffectsHost.ChatScreenLifecycleAndScrollEffects() {
                         }
                     }
                 }
+            }
+            if (!latestIsSessionMismatched && isAwaitingEntryReveal && !viewModel.uiState.value.isEntryCacheKnownStale) {
+                isAwaitingEntryReveal = false
             }
         }
         wasSyncingLive = nowSyncing
