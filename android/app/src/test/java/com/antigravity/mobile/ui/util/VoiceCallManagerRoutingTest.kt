@@ -308,4 +308,237 @@ class VoiceCallManagerRoutingTest {
             )
         )
     }
+
+    @Test
+    fun echoGateDoesNotStackExtraTailWhenPlaybackHeadStallsPastSafetyCap() {
+        val estEndMs = 1_000L
+        val capExceededNowMs = estEndMs + VoiceCallManager.PLAYBACK_HEAD_SAFETY_CAP_MS + 1L
+        val speakerActiveNow = VoiceCallManager.isSpeakerActivelyPlaying(
+            isAgentSpeaking = false,
+            isFallbackNarrating = false,
+            hasJitterBuffered = false,
+            unplayedTrackFrames = 512L,
+            nowMs = capExceededNowMs,
+            estimatedPlaybackEndAtMs = estEndMs
+        )
+        assertFalse(speakerActiveNow)
+
+        val effectiveLastActive = VoiceCallManager.resolveEchoGateLastActiveMs(
+            speakerActiveNow = speakerActiveNow,
+            unplayedTrackFrames = 512L,
+            nowMs = capExceededNowMs,
+            estimatedPlaybackEndAtMs = estEndMs,
+            lastSpeakerActiveAtMs = capExceededNowMs - 10L
+        )
+        assertEquals(estEndMs, effectiveLastActive)
+        assertFalse(
+            VoiceCallManager.shouldGateMicForSpeakerEcho(
+                enableEchoGate = true,
+                isSpeakerMuted = false,
+                speakerActiveNow = false,
+                nowMs = capExceededNowMs,
+                lastSpeakerActiveAtMs = effectiveLastActive
+            )
+        )
+
+        // Normal drain (unplayedTrackFrames == 0) preserves the standard 280ms room-echo hangover
+        val normalDrainLast = VoiceCallManager.resolveEchoGateLastActiveMs(
+            speakerActiveNow = false,
+            unplayedTrackFrames = 0L,
+            nowMs = 1_100L,
+            estimatedPlaybackEndAtMs = estEndMs,
+            lastSpeakerActiveAtMs = 1_000L
+        )
+        assertEquals(1_000L, normalDrainLast)
+        assertTrue(
+            VoiceCallManager.shouldGateMicForSpeakerEcho(
+                enableEchoGate = true,
+                isSpeakerMuted = false,
+                speakerActiveNow = false,
+                nowMs = 1_100L,
+                lastSpeakerActiveAtMs = normalDrainLast
+            )
+        )
+    }
+
+    @Test
+    fun playbackQueueBuffersUntilJitterThresholdOrTimeoutAndPreservesOrder() {
+        var nowMs = 1_000L
+        val queue = VoicePlaybackQueue(
+            minJitterBytes = 7200,
+            jitterTimeoutMs = 120L,
+            maxQueuedBytes = 32_768,
+            idleRebufferMs = 450L,
+            clockMs = { nowMs }
+        )
+        assertFalse(queue.hasPendingAudio())
+        assertEquals(null to -1L, queue.pollStep())
+
+        // Sub-threshold chunk enters jitter wait
+        val c1 = ByteArray(3600) { 1 }
+        val gen1 = queue.enqueue(c1)
+        assertTrue(gen1 >= 0L)
+        assertTrue(queue.hasPendingAudio())
+        assertTrue(queue.isJitterBufferingForTest())
+        assertEquals(null to 120L, queue.pollStep())
+
+        // Still waiting before timeout
+        nowMs += 80L
+        assertEquals(null to 40L, queue.pollStep())
+
+        // Second chunk reaches 7200B threshold -> releases immediately in FIFO order
+        val c2 = ByteArray(3600) { 2 }
+        queue.enqueue(c2)
+        assertFalse(queue.isJitterBufferingForTest())
+
+        val (first, wait1) = queue.pollStep()
+        assertEquals(0L, wait1)
+        assertEquals(1.toByte(), first!!.pcmBytes[0])
+        assertEquals(gen1, first.flushGeneration)
+        assertTrue(queue.hasPendingAudio())
+        queue.finishWrite(first.flushGeneration, estimatedPlaybackEndAtMs = nowMs + 75L)
+
+        val (second, wait2) = queue.pollStep()
+        assertEquals(0L, wait2)
+        assertEquals(2.toByte(), second!!.pcmBytes[0])
+        queue.finishWrite(second.flushGeneration, estimatedPlaybackEndAtMs = nowMs + 150L)
+        assertFalse(queue.hasPendingAudio())
+    }
+
+    @Test
+    fun playbackQueueFlushesShortUtteranceAfterJitterTimeout() {
+        var nowMs = 5_000L
+        val queue = VoicePlaybackQueue(
+            minJitterBytes = 7200,
+            jitterTimeoutMs = 120L,
+            maxQueuedBytes = 32_768,
+            idleRebufferMs = 450L,
+            clockMs = { nowMs }
+        )
+        queue.enqueue(ByteArray(1200) { 7 })
+        assertEquals(null to 120L, queue.pollStep())
+
+        nowMs += 120L
+        val (item, waitMs) = queue.pollStep()
+        assertEquals(0L, waitMs)
+        assertEquals(1200, item!!.pcmBytes.size)
+        assertEquals(7.toByte(), item.pcmBytes[0])
+        queue.finishWrite(item.flushGeneration, estimatedPlaybackEndAtMs = nowMs + 25L)
+    }
+
+    @Test
+    fun playbackQueueAvoidsMidSentenceRebufferingButRearmsAfterRealTurnPause() {
+        var nowMs = 10_000L
+        val queue = VoicePlaybackQueue(
+            minJitterBytes = 7200,
+            jitterTimeoutMs = 120L,
+            maxQueuedBytes = 65_536,
+            idleRebufferMs = 450L,
+            clockMs = { nowMs }
+        )
+        queue.enqueue(ByteArray(7200) { 1 })
+        val (first, _) = queue.pollStep()
+        // AudioTrack will finish playing at nowMs + 150ms = 10_150ms
+        queue.finishWrite(first!!.flushGeneration, estimatedPlaybackEndAtMs = nowMs + 150L)
+
+        // Next mid-sentence chunk arrives 200ms after estimated playback end (< 450ms idle threshold)
+        nowMs = 10_350L
+        queue.enqueue(ByteArray(2400) { 2 })
+        assertFalse("Should not re-enter jitter pre-buffering on brief clause pause", queue.isJitterBufferingForTest())
+        val (midChunk, midWait) = queue.pollStep()
+        assertEquals(0L, midWait)
+        assertEquals(2.toByte(), midChunk!!.pcmBytes[0])
+        queue.finishWrite(midChunk.flushGeneration, estimatedPlaybackEndAtMs = nowMs + 50L)
+
+        // After a genuine turn silence (>= 450ms past playback end), jitter pre-buffering re-arms
+        nowMs = 10_900L
+        queue.enqueue(ByteArray(2400) { 3 })
+        assertTrue("Should re-arm jitter pre-buffering after real turn pause", queue.isJitterBufferingForTest())
+        assertEquals(null to 120L, queue.pollStep())
+    }
+
+    @Test
+    fun playbackQueueClearBumpsGenerationInvalidatesInFlightAndBoundsMemory() {
+        var nowMs = 20_000L
+        val queue = VoicePlaybackQueue(
+            minJitterBytes = 4000,
+            jitterTimeoutMs = 120L,
+            maxQueuedBytes = 8000,
+            idleRebufferMs = 450L,
+            clockMs = { nowMs }
+        )
+        // Bounded FIFO eviction keeps newest chunks without blocking
+        queue.enqueue(ByteArray(4000) { 1 })
+        queue.enqueue(ByteArray(4000) { 2 })
+        queue.enqueue(ByteArray(4000) { 3 })
+        assertEquals(8000, queue.queuedBytesForTest())
+        val (item, _) = queue.pollStep()
+        assertEquals(2.toByte(), item!!.pcmBytes[0])
+        assertTrue(queue.hasPendingAudio())
+
+        // Interrupt/clear bumps flushGeneration and drops remaining queued chunks + active flag immediately
+        val nextGen = queue.clear()
+        assertTrue(nextGen > item.flushGeneration)
+        assertEquals(0, queue.queuedBytesForTest())
+        assertFalse(queue.hasPendingAudio())
+        assertTrue(queue.isJitterBufferingForTest())
+
+        // Stale finishWrite must not affect new generation state
+        queue.finishWrite(item.flushGeneration, estimatedPlaybackEndAtMs = nowMs + 500L)
+        assertFalse(queue.hasPendingAudio())
+
+        // Stop signals worker exit cleanly and rejects subsequent enqueues
+        val stopGen = queue.stop()
+        assertTrue(stopGen > nextGen)
+        assertEquals(-1L, queue.enqueue(ByteArray(1000) { 9 }))
+        assertEquals(null to 0L, queue.pollStep())
+    }
+
+    @Test
+    fun playbackQueueDecouplesProducerFromBlockedConsumerAndExitsCleanlyOnStop() {
+        val queue = VoicePlaybackQueue(
+            minJitterBytes = 100,
+            jitterTimeoutMs = 50L,
+            maxQueuedBytes = 1024,
+            idleRebufferMs = 450L,
+            clockMs = { System.nanoTime() / 1_000_000L }
+        )
+        val consumerBlocked = java.util.concurrent.CountDownLatch(1)
+        val releaseConsumer = java.util.concurrent.CountDownLatch(1)
+        val consumedOrder = java.util.Collections.synchronizedList(mutableListOf<Byte>())
+        val worker = Thread {
+            while (true) {
+                val item = queue.takeNextOrWait() ?: break
+                consumedOrder.add(item.pcmBytes[0])
+                if (item.pcmBytes[0] == 1.toByte()) {
+                    consumerBlocked.countDown()
+                    releaseConsumer.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                }
+                queue.finishWrite(item.flushGeneration)
+            }
+        }.apply { isDaemon = true; start() }
+
+        // First chunk reaches threshold and blocks inside consumer's simulated AudioTrack.write()
+        queue.enqueue(ByteArray(100) { 1 })
+        assertTrue("Consumer should pick up first chunk promptly", consumerBlocked.await(2, java.util.concurrent.TimeUnit.SECONDS))
+
+        // Producer (simulated OkHttp reader thread) enqueues additional chunks without blocking
+        val startNs = System.nanoTime()
+        queue.enqueue(ByteArray(100) { 2 })
+        queue.enqueue(ByteArray(100) { 3 })
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+        assertTrue("Enqueue must stay non-blocking while consumer is blocked (took ${elapsedMs}ms)", elapsedMs < 100L)
+
+        // Unblock consumer and confirm FIFO drain + clean thread exit on stop()
+        releaseConsumer.countDown()
+        val deadline = System.currentTimeMillis() + 2_000L
+        while (consumedOrder.size < 3 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10)
+        }
+        assertEquals(listOf<Byte>(1, 2, 3), consumedOrder)
+
+        queue.stop()
+        worker.join(2_000L)
+        assertFalse("Playback worker thread must exit cleanly after stop()", worker.isAlive)
+    }
 }

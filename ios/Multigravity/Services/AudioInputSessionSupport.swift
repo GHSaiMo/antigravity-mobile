@@ -134,6 +134,7 @@ nonisolated extension AVAudioInputNode {
 /// into mono Float32 before resampling so `AVAudioConverter` initialization never fails.
 nonisolated final class MonoPCM16Converter {
     private let targetFormat: AVAudioFormat
+    private var configuredInputFormat: AVAudioFormat?
     private var directConverter: AVAudioConverter?
     private var monoInputFormat: AVAudioFormat?
     private var monoConverter: AVAudioConverter?
@@ -155,7 +156,16 @@ nonisolated final class MonoPCM16Converter {
         monoConverter?.reset()
     }
 
+    private func matchesConfiguredFormat(_ format: AVAudioFormat) -> Bool {
+        guard let configured = configuredInputFormat else { return false }
+        return abs(configured.sampleRate - format.sampleRate) < 0.5 &&
+            configured.channelCount == format.channelCount &&
+            configured.commonFormat == format.commonFormat &&
+            configured.isInterleaved == format.isInterleaved
+    }
+
     private func configure(for inputFormat: AVAudioFormat) -> Bool {
+        configuredInputFormat = nil
         directConverter = nil
         monoInputFormat = nil
         monoConverter = nil
@@ -166,6 +176,7 @@ nonisolated final class MonoPCM16Converter {
 
         if inputFormat.channelCount <= 2,
            let direct = AVAudioConverter(from: inputFormat, to: targetFormat) {
+            configuredInputFormat = inputFormat
             directConverter = direct
             return true
         }
@@ -178,12 +189,14 @@ nonisolated final class MonoPCM16Converter {
                interleaved: false
            ),
            let conv = AVAudioConverter(from: monoFmt, to: targetFormat) {
+            configuredInputFormat = inputFormat
             monoInputFormat = monoFmt
             monoConverter = conv
             return true
         }
 
         if let direct = AVAudioConverter(from: inputFormat, to: targetFormat) {
+            configuredInputFormat = inputFormat
             directConverter = direct
             return true
         }
@@ -192,10 +205,31 @@ nonisolated final class MonoPCM16Converter {
     }
 
     func convert(buffer: AVAudioPCMBuffer) -> (buffer: AVAudioPCMBuffer?, status: AVAudioConverterOutputStatus, error: NSError?) {
-        guard buffer.frameLength > 0, buffer.format.sampleRate.isFinite, buffer.format.sampleRate > 0 else {
+        guard buffer.frameLength > 0,
+              buffer.format.sampleRate.isFinite,
+              buffer.format.sampleRate > 0,
+              buffer.format.channelCount > 0 else {
             return (nil, .error, nil)
         }
 
+        if !matchesConfiguredFormat(buffer.format) {
+            _ = configure(for: buffer.format)
+        }
+
+        let first = convertOnce(buffer: buffer)
+        if first.status != .error && first.error == nil && first.buffer != nil {
+            return first
+        }
+
+        // Rebuild/reset in place and retry the same buffer once so route or format transitions
+        // do not drop the tap frame that triggered the converter error.
+        if !configure(for: buffer.format) {
+            reset()
+        }
+        return convertOnce(buffer: buffer)
+    }
+
+    private func convertOnce(buffer: AVAudioPCMBuffer) -> (buffer: AVAudioPCMBuffer?, status: AVAudioConverterOutputStatus, error: NSError?) {
         let sourceBuffer: AVAudioPCMBuffer
         let activeConverter: AVAudioConverter
 
@@ -213,7 +247,7 @@ nonisolated final class MonoPCM16Converter {
         }
 
         let ratio = targetFormat.sampleRate / max(1.0, sourceBuffer.format.sampleRate)
-        let cap = AVAudioFrameCount(max(256, Int(Double(sourceBuffer.frameLength) * ratio) + 64))
+        let cap = AVAudioFrameCount(max(256, Int(ceil(Double(sourceBuffer.frameLength) * ratio)) + 256))
         guard let outBuf = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: cap) else {
             return (nil, .error, nil)
         }

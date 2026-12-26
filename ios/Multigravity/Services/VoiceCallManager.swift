@@ -701,7 +701,6 @@ public final class VoiceCallManager {
     @ObservationIgnored private var audioConfigObserver: NSObjectProtocol?
     @ObservationIgnored private var audioHWFormatSignature: String = ""
     @ObservationIgnored private var isSettingUpAudioEngine: Bool = false
-    @ObservationIgnored private var pendingPlaybackBuffers: Int = 0
     @ObservationIgnored private var playbackGeneration: UInt64 = 0
     @ObservationIgnored private var lastSoundLevelPushUptime: TimeInterval = 0
     nonisolated private static let minSoundLevelInterval: TimeInterval = 0.055 // ~18 Hz
@@ -710,11 +709,7 @@ public final class VoiceCallManager {
     @ObservationIgnored nonisolated private let audioQueueState = VoiceAudioQueueState()
 
     // Jitter Buffer for smooth audio playback against network jitter
-    private static let minJitterBytes: Int = 7200   // ~150ms @ 24kHz 16-bit mono
-    private static let jitterTimeoutNs: UInt64 = 120_000_000 // 120ms timeout
-    @ObservationIgnored private var jitterBuffer: [Data] = []
-    @ObservationIgnored private var jitterBufferedBytes: Int = 0
-    @ObservationIgnored private var isJitterBuffering: Bool = true
+    @ObservationIgnored private var playbackBufferState = VoicePlaybackBufferState()
     @ObservationIgnored private var jitterFlushTask: Task<Void, Never>?
 
     @ObservationIgnored private var durationTimer: Timer?
@@ -958,9 +953,9 @@ public final class VoiceCallManager {
 
         jitterFlushTask?.cancel()
         jitterFlushTask = nil
-        jitterBuffer.removeAll()
-        jitterBufferedBytes = 0
-        isJitterBuffering = true
+        agentSpeakingDecayTask?.cancel()
+        agentSpeakingDecayTask = nil
+        playbackBufferState.reset()
 
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
 
@@ -994,9 +989,7 @@ public final class VoiceCallManager {
 
         jitterFlushTask?.cancel()
         jitterFlushTask = nil
-        jitterBuffer.removeAll()
-        jitterBufferedBytes = 0
-        isJitterBuffering = true
+        playbackBufferState.reset()
 
         connectionWatchdogTask?.cancel()
         connectionWatchdogTask = nil
@@ -1281,9 +1274,10 @@ public final class VoiceCallManager {
         playerNode = nil
         playbackFormat = nil
         audioHWFormatSignature = ""
-        pendingPlaybackBuffers = 0
         playbackGeneration &+= 1
-        isJitterBuffering = true
+        agentSpeakingDecayTask?.cancel()
+        agentSpeakingDecayTask = nil
+        playbackBufferState.markEngineDetached()
     }
 
     private func scheduleAudioEngineBuild(isInitialStart: Bool) {
@@ -1365,7 +1359,7 @@ public final class VoiceCallManager {
                             self.recoverAudioEngineAfterInterruption(forceRebuild: true)
                         }
                     }
-                    if !self.jitterBuffer.isEmpty && (self.jitterBufferedBytes >= Self.minJitterBytes || self.jitterFlushTask == nil) {
+                    if self.playbackBufferState.hasBufferedAudio && (self.playbackBufferState.bufferedBytes >= VoicePlaybackBufferState.minJitterBytes || self.jitterFlushTask == nil) {
                         self.flushJitterBuffer()
                     }
                 }
@@ -1515,9 +1509,7 @@ public final class VoiceCallManager {
                     let result = converter.convert(buffer: buffer)
                     guard result.status != .error, result.error == nil,
                           let convertedBuffer = result.buffer else {
-                        if !converter.rebuild(for: buffer.format) {
-                            converter.reset()
-                        }
+                        converter.reset()
                         return
                     }
 
@@ -1615,33 +1607,46 @@ public final class VoiceCallManager {
         }
     }
 
+    private var isPlaybackEngineReady: Bool {
+        playbackFormat != nil && playerNode != nil && audioEngine?.isRunning == true
+    }
+
     private func enqueuePCM24k(_ pcmData: Data) {
         guard !pcmData.isEmpty else { return }
 
-        // If in pre-buffering state, accumulate into jitter buffer to absorb network jitter
-        if isJitterBuffering {
-            jitterBuffer.append(pcmData)
-            jitterBufferedBytes += pcmData.count
+        // New audio arrived; cancel any pending idle-decay timer so brief mid-sentence pauses
+        // never prematurely clear `isAgentSpeaking` or re-arm jitter pre-buffering.
+        agentSpeakingDecayTask?.cancel()
+        agentSpeakingDecayTask = nil
 
+        let engineReady = isPlaybackEngineReady
+        switch playbackBufferState.enqueue(pcmData, engineReady: engineReady) {
+        case .buffered:
+            if !engineReady && !isSettingUpAudioEngine && isInCall && !isAppInBackground {
+                recoverAudioEngineAfterInterruption()
+            }
+        case .bufferedNeedsTimer:
             if jitterFlushTask == nil {
                 jitterFlushTask = Task { [weak self] in
-                    try? await Task.sleep(nanoseconds: Self.jitterTimeoutNs)
+                    try? await Task.sleep(nanoseconds: VoicePlaybackBufferState.jitterTimeoutNs)
                     guard let self, !Task.isCancelled else { return }
                     self.flushJitterBuffer()
                 }
             }
-
-            if jitterBufferedBytes >= Self.minJitterBytes {
-                flushJitterBuffer()
+        case .flushNow(let merged):
+            jitterFlushTask?.cancel()
+            jitterFlushTask = nil
+            guard let format = playbackFormat, let player = playerNode, audioEngine?.isRunning == true else { return }
+            scheduleSinglePCMBuffer(merged, format: format, player: player)
+            if !player.isPlaying {
+                player.play()
             }
-            return
-        }
-
-        // Actively playing: schedule buffer directly
-        guard let format = playbackFormat, let player = playerNode else { return }
-        scheduleSinglePCMBuffer(pcmData, format: format, player: player)
-        if !player.isPlaying {
-            player.play()
+        case .scheduleDirectly(let chunk):
+            guard let format = playbackFormat, let player = playerNode, audioEngine?.isRunning == true else { return }
+            scheduleSinglePCMBuffer(chunk, format: format, player: player)
+            if !player.isPlaying {
+                player.play()
+            }
         }
     }
 
@@ -1649,32 +1654,18 @@ public final class VoiceCallManager {
         jitterFlushTask?.cancel()
         jitterFlushTask = nil
 
-        guard let format = playbackFormat, let player = playerNode else {
-            if !isSettingUpAudioEngine {
-                isJitterBuffering = false
-                jitterBuffer.removeAll()
-                jitterBufferedBytes = 0
-            } else {
-                isJitterBuffering = true
-                if jitterBufferedBytes > 128_000 {
-                    // Bound pre-start jitter buffer while audioEngine is initializing off-main.
-                    while jitterBufferedBytes > 64_000, !jitterBuffer.isEmpty {
-                        jitterBufferedBytes -= jitterBuffer.removeFirst().count
-                    }
-                }
-            }
+        let engineReady = isPlaybackEngineReady
+        guard let merged = playbackBufferState.flushOnTimeout(
+            engineReady: engineReady,
+            isSettingUpEngine: isSettingUpAudioEngine
+        ) else {
             return
         }
-        isJitterBuffering = false
-
-        let chunks = jitterBuffer
-        jitterBuffer.removeAll()
-        jitterBufferedBytes = 0
-
-        for chunk in chunks {
-            scheduleSinglePCMBuffer(chunk, format: format, player: player)
+        guard let format = playbackFormat, let player = playerNode, audioEngine?.isRunning == true else {
+            return
         }
 
+        scheduleSinglePCMBuffer(merged, format: format, player: player)
         if !player.isPlaying {
             player.play()
         }
@@ -1706,19 +1697,18 @@ public final class VoiceCallManager {
         }
         pushSoundLevel(visualLevel)
 
-        pendingPlaybackBuffers += 1
+        playbackBufferState.markBufferScheduled()
         let playbackGen = playbackGeneration
-        player.scheduleBuffer(buffer) { [weak self] in
+        player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, self.playbackGeneration == playbackGen else { return }
-                self.pendingPlaybackBuffers = max(0, self.pendingPlaybackBuffers - 1)
-                if self.pendingPlaybackBuffers == 0 {
-                    self.isJitterBuffering = true
+                let shouldStartDecay = self.playbackBufferState.markBufferPlayedBack()
+                if shouldStartDecay {
                     self.agentSpeakingDecayTask?.cancel()
                     self.agentSpeakingDecayTask = Task { [weak self] in
-                        try? await Task.sleep(nanoseconds: 250_000_000)
+                        try? await Task.sleep(nanoseconds: VoicePlaybackBufferState.idleRebufferDelayNs)
                         guard let self, !Task.isCancelled, self.playbackGeneration == playbackGen else { return }
-                        if self.pendingPlaybackBuffers == 0 && self.isAgentSpeaking {
+                        if self.playbackBufferState.completeIdleDecay() && self.isAgentSpeaking {
                             self.isAgentSpeaking = false
                         }
                     }
@@ -1733,13 +1723,10 @@ public final class VoiceCallManager {
         agentSpeakingDecayTask = nil
         jitterFlushTask?.cancel()
         jitterFlushTask = nil
-        jitterBuffer.removeAll()
-        jitterBufferedBytes = 0
-        isJitterBuffering = true
+        playbackBufferState.reset()
 
         guard let player = playerNode else { return }
         player.stop()
-        pendingPlaybackBuffers = 0
         if isAgentSpeaking {
             isAgentSpeaking = false
         }
@@ -2114,7 +2101,7 @@ public final class VoiceCallManager {
         ) { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, self.socketGeneration == gen else { return }
-                if self.pendingPlaybackBuffers == 0 {
+                if self.playbackBufferState.pendingBuffers == 0 && !self.playbackBufferState.hasBufferedAudio {
                     self.isAgentSpeaking = false
                 }
             }

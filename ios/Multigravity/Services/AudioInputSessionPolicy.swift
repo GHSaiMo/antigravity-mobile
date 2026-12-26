@@ -237,3 +237,135 @@ public nonisolated enum AudioInputSessionPolicy {
         return ownedCategory == currentCategory && ownedMode == currentMode
     }
 }
+
+/// Pure Foundation state machine governing iOS real-time voice downlink jitter buffering.
+/// Keeps `isJitterBuffering == false` across brief mid-sentence buffer drains so short
+/// inter-clause pauses or 20–250ms network jitter never inject artificial 120ms re-buffering
+/// dropouts, and only re-arms pre-buffering after a genuine silence window or explicit clear.
+public nonisolated struct VoicePlaybackBufferState: Equatable, Sendable {
+    public static let minJitterBytes: Int = 7200                // ~150ms @ 24kHz 16-bit mono
+    public static let maxPrestartBufferedBytes: Int = 128_000   // ~2.67s cap while engine boots/rebuilds
+    public static let trimmedPrestartTargetBytes: Int = 64_000
+    public static let jitterTimeoutNs: UInt64 = 120_000_000     // 120ms max initial pre-buffer wait
+    public static let idleRebufferDelayNs: UInt64 = 350_000_000 // 350ms silence before re-arming jitter buffer
+
+    public enum EnqueueDecision: Equatable, Sendable {
+        case buffered
+        case bufferedNeedsTimer
+        case flushNow(Data)
+        case scheduleDirectly(Data)
+    }
+
+    public private(set) var isJitterBuffering: Bool = true
+    public private(set) var pendingBuffers: Int = 0
+    public private(set) var bufferedChunks: [Data] = []
+    public private(set) var bufferedBytes: Int = 0
+
+    public init() {}
+
+    public var hasBufferedAudio: Bool {
+        !bufferedChunks.isEmpty
+    }
+
+    public mutating func reset() {
+        bufferedChunks.removeAll()
+        bufferedBytes = 0
+        pendingBuffers = 0
+        isJitterBuffering = true
+    }
+
+    /// Called when the audio engine detaches for a route change / rebuild: resets in-flight
+    /// scheduled count and re-arms jitter buffering while preserving bounded pre-buffered chunks.
+    public mutating func markEngineDetached() {
+        pendingBuffers = 0
+        isJitterBuffering = true
+        trimBufferedIfNeeded()
+    }
+
+    public mutating func enqueue(_ pcmData: Data, engineReady: Bool) -> EnqueueDecision {
+        guard !pcmData.isEmpty else { return .buffered }
+
+        if !engineReady {
+            isJitterBuffering = true
+            bufferedChunks.append(pcmData)
+            bufferedBytes += pcmData.count
+            trimBufferedIfNeeded()
+            return .buffered
+        }
+
+        if isJitterBuffering {
+            bufferedChunks.append(pcmData)
+            bufferedBytes += pcmData.count
+            if bufferedBytes >= Self.minJitterBytes {
+                isJitterBuffering = false
+                return .flushNow(takeMergedBufferedData())
+            }
+            return .bufferedNeedsTimer
+        }
+
+        return .scheduleDirectly(pcmData)
+    }
+
+    public mutating func flushOnTimeout(engineReady: Bool, isSettingUpEngine: Bool) -> Data? {
+        guard engineReady else {
+            if !isSettingUpEngine {
+                isJitterBuffering = false
+                bufferedChunks.removeAll()
+                bufferedBytes = 0
+            } else {
+                isJitterBuffering = true
+                trimBufferedIfNeeded()
+            }
+            return nil
+        }
+
+        isJitterBuffering = false
+        guard !bufferedChunks.isEmpty else { return nil }
+        return takeMergedBufferedData()
+    }
+
+    public mutating func markBufferScheduled() {
+        pendingBuffers += 1
+    }
+
+    /// Invoked when a scheduled buffer completes playback (`.dataPlayedBack`).
+    /// Does NOT immediately re-arm `isJitterBuffering`; returns `true` when playback has drained
+    /// and the caller should start the idle decay timer (`idleRebufferDelayNs`).
+    public mutating func markBufferPlayedBack() -> Bool {
+        pendingBuffers = max(0, pendingBuffers - 1)
+        return pendingBuffers == 0 && bufferedChunks.isEmpty
+    }
+
+    /// Invoked when the idle decay timer finishes without new audio arriving.
+    /// Re-arms `isJitterBuffering` for the next utterance and returns `true` if still idle.
+    public mutating func completeIdleDecay() -> Bool {
+        guard pendingBuffers == 0 && bufferedChunks.isEmpty else {
+            return false
+        }
+        isJitterBuffering = true
+        return true
+    }
+
+    private mutating func trimBufferedIfNeeded() {
+        guard bufferedBytes > Self.maxPrestartBufferedBytes else { return }
+        while bufferedBytes > Self.trimmedPrestartTargetBytes, !bufferedChunks.isEmpty {
+            bufferedBytes -= bufferedChunks.removeFirst().count
+        }
+    }
+
+    private mutating func takeMergedBufferedData() -> Data {
+        defer {
+            bufferedChunks.removeAll()
+            bufferedBytes = 0
+        }
+        if bufferedChunks.count == 1, let only = bufferedChunks.first {
+            return only
+        }
+        var merged = Data()
+        merged.reserveCapacity(bufferedBytes)
+        for chunk in bufferedChunks {
+            merged.append(chunk)
+        }
+        return merged
+    }
+}
