@@ -974,54 +974,6 @@ struct LiveRowEntranceModifier: ViewModifier {
     }
 }
 
-/// One-shot bottom-up spring entrance for a user message just submitted from the composer
-/// or dispatched immediately from the queue. Anchored at `.bottomTrailing` with compositor-only
-/// transforms (`opacity`, `scaleEffect`, `offset`) so it feels launched from the input bar
-/// without cross-container coordinate drift during keyboard dismissal.
-struct UserSendEntranceModifier: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let animate: Bool
-    let onConsume: () -> Void
-    @State private var appeared: Bool
-
-    init(animate: Bool, onConsume: @escaping () -> Void) {
-        self.animate = animate
-        self.onConsume = onConsume
-        self._appeared = State(initialValue: !animate)
-    }
-
-    func body(content: Content) -> some View {
-        let offsetY: CGFloat = (!appeared && !reduceMotion) ? 22 : 0
-        let scale: CGFloat = (!appeared && !reduceMotion) ? 0.94 : 1.0
-        content
-            .opacity(appeared ? 1 : 0)
-            .scaleEffect(scale, anchor: .bottomTrailing)
-            .offset(y: offsetY)
-            .onAppear {
-                guard animate else {
-                    if !appeared { appeared = true }
-                    return
-                }
-                onConsume()
-                guard !appeared else { return }
-                if reduceMotion {
-                    withAnimation(.easeOut(duration: 0.14)) {
-                        appeared = true
-                    }
-                } else {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86, blendDuration: 0)) {
-                        appeared = true
-                    }
-                }
-            }
-            .onChange(of: animate) { _, shouldAnimate in
-                if !shouldAnimate && !appeared {
-                    appeared = true
-                }
-            }
-    }
-}
-
 public struct DesktopToolTimelineListView: View {
     private static let initialVisibleEntries = 80
     private static let visibleStepIncrement = 80

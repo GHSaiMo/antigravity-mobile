@@ -307,23 +307,6 @@ class ChatViewModel(
     internal var deferredCachedPillJob: kotlinx.coroutines.Job? = null
     internal val deliveryClearJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
     internal val queueDeliveryClearJobs = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Job>()
-    private val pendingUserSendEntranceKeys = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
-
-    internal fun registerUserSendEntrance(message: GatewayMessageItem) {
-        if (!message.isUser) return
-        synchronized(pendingUserSendEntranceKeys) {
-            if (pendingUserSendEntranceKeys.size >= 32) {
-                pendingUserSendEntranceKeys.clear()
-            }
-            pendingUserSendEntranceKeys.add(message.stableRenderKey)
-        }
-    }
-
-    fun consumeUserSendEntrance(renderKey: String): Boolean {
-        synchronized(pendingUserSendEntranceKeys) {
-            return pendingUserSendEntranceKeys.remove(renderKey)
-        }
-    }
 
     internal fun deliveryKeysFor(msg: GatewayMessageItem): List<String> {
         val keys = mutableListOf<String>()

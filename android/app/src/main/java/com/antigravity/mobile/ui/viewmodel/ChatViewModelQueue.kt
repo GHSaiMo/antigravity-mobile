@@ -486,7 +486,6 @@ internal fun ChatViewModel.sendQueuedMessageNow(item: QueuedMessageItem) {
     )
     pendingOptimisticMessageId = optId
     awaitingStartedAtMs = now
-    registerUserSendEntrance(optMsg)
     _uiState.value = _uiState.value.copy(
         messages = _uiState.value.messages + optMsg,
         isRunning = true,
@@ -725,7 +724,6 @@ internal fun ChatViewModel.sendAllQueuedMergedNow() {
     )
     pendingOptimisticMessageId = optId
     awaitingStartedAtMs = now
-    registerUserSendEntrance(optMsg)
     _uiState.value = _uiState.value.copy(
         messages = _uiState.value.messages + optMsg,
         isRunning = true,

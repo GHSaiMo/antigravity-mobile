@@ -38,7 +38,6 @@ function renderMessages(steps, isRunning = false, options = null) {
   }
 
   const items = mergeVoiceItemsIntoWebRenderItems(groupSteps(steps || [], baseStepsOffset), voiceItemsForSession);
-  let promotedFromOptimisticItemId = null;
   if (activeCascadeId && pendingOptimisticSendsByCascade.has(activeCascadeId)) {
     const pending = pendingOptimisticSendsByCascade.get(activeCascadeId);
     const expired = !pending || (Date.now() - (pending.sentAt || 0) > PENDING_OPTIMISTIC_TTL_MS);
@@ -49,7 +48,6 @@ function renderMessages(steps, isRunning = false, options = null) {
       if (!expired) {
         for (let idx = items.length - 1; idx >= 0; idx--) {
           if (items[idx] && items[idx].type === "user") {
-            promotedFromOptimisticItemId = items[idx].id;
             const elapsed = pending.deliveredAt ? (Date.now() - pending.deliveredAt) : 0;
             scheduleRecentlyDeliveredUserMessage(activeCascadeId, items[idx].id, 3500 - elapsed);
             break;
@@ -139,22 +137,6 @@ function renderMessages(steps, isRunning = false, options = null) {
       const bannerEl = buildLoadEarlierStepsBannerEl(activeCascadeId);
       if (bannerEl) fragment.appendChild(bannerEl);
     }
-    const animateInitialDraftUserSend = Boolean(
-      activeCascadeId &&
-      typeof window.consumeNewlyCreatedCascadeForSendAnim === "function" &&
-      items.some((it) => it && it.type === "user") &&
-      window.consumeNewlyCreatedCascadeForSendAnim(activeCascadeId)
-    );
-    let initialDraftUserTargetIdx = -1;
-    if (animateInitialDraftUserSend) {
-      for (let idx = items.length - 1; idx >= 0; idx--) {
-        if (items[idx] && items[idx].type === "user") {
-          initialDraftUserTargetIdx = idx;
-          break;
-        }
-      }
-    }
-    let initialDraftUserEl = null;
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       const isLastItem = (i === items.length - 1);
@@ -182,7 +164,7 @@ function renderMessages(steps, isRunning = false, options = null) {
 
       const newEl = document.createElement("div");
       newEl.id = item.id;
-      newEl.className = i === initialDraftUserTargetIdx ? (rowClass + " message-send-entering") : rowClass;
+      newEl.className = rowClass;
       newEl.setAttribute("data-fp", fp);
       if (item.index !== undefined) newEl.setAttribute("data-step-index", String(item.index));
       const itemTs = item.type === "tools" ? (item.startedAt || item.timestamp || "") : (item.timestamp || item.startedAt || "");
@@ -191,9 +173,6 @@ function renderMessages(steps, isRunning = false, options = null) {
       newEl.innerHTML = itemHtml;
       if (itemHtml.includes("agent-embed-card")) {
         newEl.classList.add("has-live-embed");
-      }
-      if (i === initialDraftUserTargetIdx) {
-        initialDraftUserEl = newEl;
       }
       fragment.appendChild(newEl);
     }
@@ -208,9 +187,6 @@ function renderMessages(steps, isRunning = false, options = null) {
     }
 
     streamEl.replaceChildren(fragment);
-    if (initialDraftUserEl && typeof window.armUserSendEntranceElement === "function") {
-      window.armUserSendEntranceElement(initialDraftUserEl);
-    }
     hasDOMChanges = true;
   } else {
     // Incremental diffing for live streaming updates within the same active session
@@ -222,12 +198,8 @@ function renderMessages(steps, isRunning = false, options = null) {
     if (hasEarlierBanner) currentChildIds.add("load-earlier-steps-banner");
 
     // Remove nodes that no longer exist
-    let removedTempUserRow = false;
     Array.from(streamEl.children).forEach(child => {
       if (!currentChildIds.has(child.id)) {
-        if (child.id && child.id.startsWith("temp-user-")) {
-          removedTempUserRow = true;
-        }
         child.remove();
         hasDOMChanges = true;
       }
@@ -448,12 +420,9 @@ function renderMessages(steps, isRunning = false, options = null) {
       } else {
         const newEl = document.createElement("div");
         newEl.id = item.id;
-        // Smooth entrance only for genuinely incremental live rows (never bulk initial/cache/session-switch renders
-        // or server confirmation swaps replacing a just-animated optimistic `temp-user-*` bubble)
+        // Smooth entrance only for genuinely incremental live rows (never bulk initial/cache/session-switch renders)
         const skipEntranceAnim = preserveScrollOnPrepend || isSessionSwitch || !hasInitiallyAligned || isFromCache;
-        const isOptimisticPromotion = (promotedFromOptimisticItemId && item.id === promotedFromOptimisticItemId)
-          || (removedTempUserRow && item.type === "user" && isLastItem);
-        newEl.className = (skipEntranceAnim || isOptimisticPromotion) ? rowClass : (rowClass + " message-entering");
+        newEl.className = skipEntranceAnim ? rowClass : (rowClass + " message-entering");
         newEl.setAttribute("data-fp", fp);
         if (item.index !== undefined) newEl.setAttribute("data-step-index", String(item.index));
         const newItemTs = item.type === "tools" ? (item.startedAt || item.timestamp || "") : (item.timestamp || item.startedAt || "");

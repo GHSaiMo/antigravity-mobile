@@ -1569,10 +1569,6 @@ extension ChatView {
                 && !(settledMessageIds?.contains(message.id) ?? true)
                 && !(settledMessageIds?.contains(message.stableRenderId) ?? true)
         ))
-        .modifier(UserSendEntranceModifier(
-            animate: viewModel.shouldAnimateUserSendEntrance(for: message),
-            onConsume: { viewModel.consumeUserSendEntrance(for: message) }
-        ))
         .background(
             ChatRowFrameProbe(messageId: message.id, scrollHUD: scrollHUD) { span in
                 handlePendingAnchorSpan(span, for: message.id)

@@ -933,7 +933,6 @@ extension ChatViewModel {
             return quoted.isEmpty ? nil : quoted
         }()
         let optimisticMsg = ChatMessage(id: optId, sender: .user, content: displayText, imageDataList: sendImages, timestamp: MessageTimestampFormatter.isoNow(), slashCommands: optSlashMentions, quotes: optQuotes, clientMessageId: clientMessageId)
-        registerUserSendEntrance(for: optimisticMsg)
         messages.append(optimisticMsg)
         self.setMessageDeliveryStatus(.sending, forKeys: deliveryKeys(for: optimisticMsg))
         self.isShowingCachedMessages = false

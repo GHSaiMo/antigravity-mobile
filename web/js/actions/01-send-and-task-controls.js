@@ -234,107 +234,6 @@ function isSendTimeoutOrDispatchedError(e) {
   );
 }
 
-function prefersReducedMotionWeb() {
-  try {
-    return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-  } catch (_) {
-    return false;
-  }
-}
-
-function clearAndCollapseComposerInput(inputEl) {
-  if (!inputEl) return;
-  if (typeof inputEl.__mgyCancelCollapse === "function") {
-    inputEl.__mgyCancelCollapse();
-  }
-  const prevHeight = inputEl.offsetHeight || 0;
-  inputEl.value = "";
-  if (prefersReducedMotionWeb() || prevHeight <= 0) {
-    inputEl.style.height = "auto";
-    return;
-  }
-  inputEl.style.height = "auto";
-  const targetHeight = inputEl.offsetHeight || 0;
-  if (prevHeight - targetHeight <= 2) {
-    return;
-  }
-  inputEl.style.height = `${prevHeight}px`;
-  inputEl.classList.add("is-collapsing");
-  // Force style resolution for the starting height before stepping to target height
-  void inputEl.offsetHeight;
-  let cleaned = false;
-  let timer = null;
-  const finish = () => {
-    if (cleaned) return;
-    cleaned = true;
-    if (timer) clearTimeout(timer);
-    inputEl.removeEventListener("input", onUserInput);
-    inputEl.removeEventListener("transitionend", onTransitionEnd);
-    inputEl.classList.remove("is-collapsing");
-    if (!inputEl.value) {
-      inputEl.style.height = "auto";
-    }
-    if (inputEl.__mgyCancelCollapse === finish) {
-      inputEl.__mgyCancelCollapse = null;
-    }
-  };
-  const onUserInput = () => {
-    if (inputEl.value) finish();
-  };
-  const onTransitionEnd = (ev) => {
-    if (ev && ev.target === inputEl && ev.propertyName === "height") {
-      finish();
-    }
-  };
-  inputEl.__mgyCancelCollapse = finish;
-  inputEl.addEventListener("input", onUserInput, { passive: true });
-  inputEl.addEventListener("transitionend", onTransitionEnd);
-  inputEl.style.height = `${targetHeight}px`;
-  timer = setTimeout(finish, 190);
-}
-
-function armUserSendEntranceElement(rowEl) {
-  if (!rowEl || !rowEl.classList) return;
-  if (!rowEl.classList.contains("message-send-entering")) {
-    rowEl.classList.add("message-send-entering");
-  }
-  const cleanup = () => {
-    rowEl.classList.remove("message-send-entering");
-  };
-  const bubbleCol = rowEl.querySelector(".bubble-col") || rowEl;
-  const timer = setTimeout(cleanup, 400);
-  if (typeof bubbleCol.getAnimations === "function") {
-    requestAnimationFrame(() => {
-      const anims = bubbleCol.getAnimations();
-      if (!anims || anims.length === 0) {
-        clearTimeout(timer);
-        cleanup();
-        return;
-      }
-      Promise.allSettled(anims.map((a) => a.finished)).then(() => {
-        clearTimeout(timer);
-        cleanup();
-      });
-    });
-  }
-}
-
-const newlyCreatedCascadeSendAnimMap = new Map();
-function markNewlyCreatedCascadeForSendAnim(cascadeId) {
-  if (!cascadeId) return;
-  newlyCreatedCascadeSendAnimMap.set(cascadeId, Date.now() + 5000);
-}
-function consumeNewlyCreatedCascadeForSendAnim(cascadeId) {
-  if (!cascadeId || !newlyCreatedCascadeSendAnimMap.has(cascadeId)) return false;
-  const expiresAt = newlyCreatedCascadeSendAnimMap.get(cascadeId) || 0;
-  newlyCreatedCascadeSendAnimMap.delete(cascadeId);
-  return expiresAt >= Date.now();
-}
-
-window.armUserSendEntranceElement = armUserSendEntranceElement;
-window.markNewlyCreatedCascadeForSendAnim = markNewlyCreatedCascadeForSendAnim;
-window.consumeNewlyCreatedCascadeForSendAnim = consumeNewlyCreatedCascadeForSendAnim;
-
 async function sendMessage(options = null) {
   if ((!activeCascadeId && !activeDraftSession) || isSendingMessage) return;
 
@@ -484,13 +383,9 @@ async function sendMessage(options = null) {
       clearSelectedSlash();
     }
 
+    inputEl.value = "";
     clearTimeout(draftDebounceTimer);
-    if (typeof clearAndCollapseComposerInput === "function") {
-      clearAndCollapseComposerInput(inputEl);
-    } else {
-      inputEl.value = "";
-      inputEl.style.height = "auto";
-    }
+    inputEl.style.height = "auto";
 
     const streamEl = document.getElementById("messages-stream");
     if (streamEl) {
@@ -605,9 +500,6 @@ async function sendMessage(options = null) {
       } catch (_) {}
       if (typeof markChatScrollBookmarkAtBottom === "function") {
         markChatScrollBookmarkAtBottom(newCascadeId);
-      }
-      if (typeof markNewlyCreatedCascadeForSendAnim === "function") {
-        markNewlyCreatedCascadeForSendAnim(newCascadeId);
       }
 
       navigateTo("#c=" + newCascadeId);
@@ -756,13 +648,9 @@ async function sendMessage(options = null) {
     : null;
 
   if (!preserveDraft && inputEl) {
+    inputEl.value = "";
+    inputEl.style.height = "auto";
     clearTimeout(draftDebounceTimer);
-    if (typeof clearAndCollapseComposerInput === "function") {
-      clearAndCollapseComposerInput(inputEl);
-    } else {
-      inputEl.value = "";
-      inputEl.style.height = "auto";
-    }
     if (window.MgyDraftsSync && targetConvScope) {
       // Gateway's SendUserCascadeMessage emits authoritative MarkDraftSent tombstone;
       // clear locally immediately without racing a duplicate PUT clear.
@@ -984,16 +872,13 @@ async function sendMessage(options = null) {
     ? window.buildUserDeliveryStatusHtml("sending")
     : "";
   streamEl.insertAdjacentHTML("beforeend", `
-    <div id="${tempId}" class="message-row user message-send-entering">
+    <div id="${tempId}" class="message-row user">
       <div class="bubble-col">
         <div class="bubble">${imgHtml}${quotesHtml}${attPreviewHtml}${textHtml}</div>
         ${sendingStatusHtml}
       </div>
     </div>
   `);
-  if (typeof armUserSendEntranceElement === "function") {
-    armUserSendEntranceElement(document.getElementById(tempId));
-  }
   autoFollowStream = true;
   userIsNearBottom = true;
   if (typeof markChatScrollBookmarkAtBottom === "function") {

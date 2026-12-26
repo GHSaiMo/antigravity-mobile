@@ -754,7 +754,6 @@ internal fun ChatViewModel.sendMessage(
     awaitingStartedAtMs = System.currentTimeMillis()
     hasObservedServerRunningForAwaiting = false
     val baselineStepCount = _uiState.value.stepCount
-    registerUserSendEntrance(optimisticUserMsg)
     _uiState.value = _uiState.value.copy(
         messages = _uiState.value.messages + optimisticUserMsg,
         isRunning = true,
