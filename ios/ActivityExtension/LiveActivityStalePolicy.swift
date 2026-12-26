@@ -40,3 +40,46 @@ public nonisolated enum LiveActivityStalePolicy {
         isStaleNonTerminal(isStale: isStale, status: status)
     }
 }
+
+/// Canonical status classification shared by compact Dynamic Island views (standard horizontal
+/// and iOS 27 limited-width vertical pills on iPhone Duo / landscape / dual Live Activities)
+/// as well as full-state `keylineTint` styling.
+public nonisolated enum DynamicIslandCompactStatus: Equatable, Sendable {
+    case stale
+    case pendingApproval
+    case failed
+    case cancelled
+    case completed
+    case runningTasks(count: Int)
+    case running(stepCount: Int)
+
+    public static func resolve(
+        isStale: Bool,
+        status: String,
+        hasPendingAction: Bool,
+        runningTaskCount: Int,
+        stepCount: Int
+    ) -> DynamicIslandCompactStatus {
+        if LiveActivityStalePolicy.isStaleNonTerminal(isStale: isStale, status: status) {
+            return .stale
+        }
+        let normalized = status.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        switch normalized {
+        case "FAILED":
+            return .failed
+        case "CANCELLED":
+            return .cancelled
+        case "COMPLETED":
+            return .completed
+        default:
+            break
+        }
+        if hasPendingAction || normalized == "WAITING_APPROVAL" {
+            return .pendingApproval
+        }
+        if runningTaskCount > 0 {
+            return .runningTasks(count: runningTaskCount)
+        }
+        return .running(stepCount: max(1, stepCount))
+    }
+}

@@ -9,6 +9,7 @@ enum LiveActivityZombieGuardTests {
         testStalePolicyTerminalStatusRecognition()
         testStalePolicyNonTerminalDegradationAndTerminalPreservation()
         testStalePolicyTimerFreezeAndInteractiveActionHiding()
+        testDynamicIslandCompactStatusResolution()
         testUploadPolicyForegroundPreservesExactOrder()
         testUploadPolicyBackgroundPrioritizesFastPathAndActiveURL()
         testUploadPolicyBackgroundKeepsVerifiedLanInFastPath()
@@ -105,6 +106,45 @@ enum LiveActivityZombieGuardTests {
                 "terminal \(terminal) card must never be replaced with sync prompt"
             )
         }
+    }
+
+    private static func testDynamicIslandCompactStatusResolution() {
+        precondition(
+            DynamicIslandCompactStatus.resolve(isStale: true, status: "RUNNING", hasPendingAction: true, runningTaskCount: 2, stepCount: 5) == .stale,
+            "stale non-terminal activity must resolve to .stale"
+        )
+        precondition(
+            DynamicIslandCompactStatus.resolve(isStale: true, status: "FAILED", hasPendingAction: true, runningTaskCount: 1, stepCount: 5) == .failed,
+            "terminal FAILED must survive stale flag and stale hasPendingAction"
+        )
+        precondition(
+            DynamicIslandCompactStatus.resolve(isStale: true, status: " cancelled ", hasPendingAction: false, runningTaskCount: 0, stepCount: 5) == .cancelled,
+            "terminal CANCELLED must survive stale flag and normalize whitespace/case"
+        )
+        precondition(
+            DynamicIslandCompactStatus.resolve(isStale: true, status: "COMPLETED", hasPendingAction: true, runningTaskCount: 0, stepCount: 7) == .completed,
+            "terminal COMPLETED must take precedence over stale flag and pending bit"
+        )
+        precondition(
+            DynamicIslandCompactStatus.resolve(isStale: false, status: "RUNNING", hasPendingAction: true, runningTaskCount: 2, stepCount: 5) == .pendingApproval,
+            "pending action must take precedence over running tasks"
+        )
+        precondition(
+            DynamicIslandCompactStatus.resolve(isStale: false, status: "waiting_approval", hasPendingAction: false, runningTaskCount: 0, stepCount: 5) == .pendingApproval,
+            "WAITING_APPROVAL status must resolve to .pendingApproval"
+        )
+        precondition(
+            DynamicIslandCompactStatus.resolve(isStale: false, status: "TASK_RUNNING", hasPendingAction: false, runningTaskCount: 2, stepCount: 5) == .runningTasks(count: 2),
+            "active background tasks must resolve to .runningTasks"
+        )
+        precondition(
+            DynamicIslandCompactStatus.resolve(isStale: false, status: "RUNNING", hasPendingAction: false, runningTaskCount: 0, stepCount: 142) == .running(stepCount: 142),
+            "default active run must resolve to .running with step count"
+        )
+        precondition(
+            DynamicIslandCompactStatus.resolve(isStale: false, status: "RUNNING", hasPendingAction: false, runningTaskCount: 0, stepCount: 0) == .running(stepCount: 1),
+            "non-positive stepCount must clamp to 1"
+        )
     }
 
     // MARK: - LiveActivityUploadPolicy

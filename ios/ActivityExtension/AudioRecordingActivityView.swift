@@ -32,9 +32,7 @@ public struct AudioRecordingActivityWidget: Widget {
             } compactLeading: {
                 compactLeadingView(context: context)
             } compactTrailing: {
-                compactTrailingView(context: context)
-                    .environment(\.layoutDirection, .leftToRight)
-                    .applyWidgetWesternDigits()
+                AudioRecordingCompactTrailingHost(state: context.state)
             } minimal: {
                 minimalView(context: context)
             }
@@ -51,32 +49,6 @@ public struct AudioRecordingActivityWidget: Widget {
             .resizable()
             .aspectRatio(contentMode: .fit)
             .frame(width: 20, height: 13)
-    }
-    
-    @ViewBuilder
-    private func compactTrailingView(context: ActivityViewContext<AudioRecordingActivityAttributes>) -> some View {
-        if context.state.isPaused {
-            Text(formatRecordingDuration(context.state.pausedDuration))
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .foregroundColor(.orange)
-                .frame(width: context.state.pausedDuration >= 3600 ? 62 : 44, alignment: .trailing)
-        } else {
-            let isOverHour = Date().timeIntervalSince(context.state.recordingStartDate) >= 3600
-            Text(isOverHour ? "0:00:00" : "00:00")
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .hidden()
-                .overlay(
-                    Text(context.state.recordingStartDate, style: .timer)
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundColor(.white)
-                        .applyWidgetWesternDigits(),
-                    alignment: .trailing
-                )
-                .frame(width: isOverHour ? 62 : 44, alignment: .trailing)
-        }
     }
     
     @ViewBuilder
@@ -164,6 +136,81 @@ public struct AudioRecordingActivityWidget: Widget {
         .padding(.horizontal, 4)
         .padding(.top, 6)
         .padding(.bottom, 2)
+    }
+}
+
+// MARK: - Audio Recording Compact Trailing Adaptive Host
+
+private struct AudioRecordingCompactTrailingHost: View {
+    let state: AudioRecordingActivityAttributes.ContentState
+
+    var body: some View {
+        if #available(iOS 27.0, *) {
+            AudioRecordingCompactTrailingAdaptive(state: state)
+        } else {
+            AudioRecordingCompactTrailingContent(state: state, isLimitedInWidth: false)
+        }
+    }
+}
+
+@available(iOS 27.0, *)
+private struct AudioRecordingCompactTrailingAdaptive: View {
+    let state: AudioRecordingActivityAttributes.ContentState
+    @Environment(\.isDynamicIslandLimitedInWidth) private var isLimitedInWidth
+
+    var body: some View {
+        AudioRecordingCompactTrailingContent(state: state, isLimitedInWidth: isLimitedInWidth)
+    }
+}
+
+private struct AudioRecordingCompactTrailingContent: View {
+    let state: AudioRecordingActivityAttributes.ContentState
+    let isLimitedInWidth: Bool
+
+    var body: some View {
+        Group {
+            if isLimitedInWidth {
+                if state.isPaused {
+                    Text(formatRecordingDuration(state.pausedDuration))
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundColor(.orange)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.62)
+                } else {
+                    Text(state.recordingStartDate, style: .timer)
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.62)
+                        .multilineTextAlignment(.center)
+                }
+            } else if state.isPaused {
+                Text(formatRecordingDuration(state.pausedDuration))
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundColor(.orange)
+                    .frame(width: state.pausedDuration >= 3600 ? 62 : 44, alignment: .trailing)
+            } else {
+                let isOverHour = Date().timeIntervalSince(state.recordingStartDate) >= 3600
+                Text(isOverHour ? "0:00:00" : "00:00")
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .hidden()
+                    .overlay(
+                        Text(state.recordingStartDate, style: .timer)
+                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundColor(.white)
+                            .applyWidgetWesternDigits(),
+                        alignment: .trailing
+                    )
+                    .frame(width: isOverHour ? 62 : 44, alignment: .trailing)
+            }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+        .applyWidgetWesternDigits()
     }
 }
 
