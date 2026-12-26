@@ -301,6 +301,10 @@ private final class SidecarBrowserController: NSObject {
 
     func startAndLoad(forceReload: Bool = false) async {
         guard !isStopped else { return }
+        if ConnectionManager.shared.isDirectWifi {
+            _ = await ConnectionManager.shared.probeLanFastIfNeeded(force: false, timeout: 0.45)
+            guard !isStopped else { return }
+        }
         let p = ensureProxy()
         do {
             let res = try await p.ensureStarted()
@@ -1507,6 +1511,10 @@ private final class DevPreviewBrowserController: NSObject {
             """
             webView?.loadHTMLString(html, baseURL: nil)
             return
+        }
+        if ConnectionManager.shared.isDirectWifi {
+            _ = await ConnectionManager.shared.probeLanFastIfNeeded(force: false, timeout: 0.45)
+            guard !isStopped else { return }
         }
         let p = ensureProxy()
         do {

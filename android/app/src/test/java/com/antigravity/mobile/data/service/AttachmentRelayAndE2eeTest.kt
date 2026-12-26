@@ -518,4 +518,79 @@ class AttachmentRelayAndE2eeTest {
         assertTrue("Progress must stay <= 0.95f during wire read", progressEvents.all { it in 0f..0.95f })
         assertTrue("Final wire progress should reach 0.95f", progressEvents.last() >= 0.94f)
     }
+
+    @Test
+    fun e2eeCrypto_classifiesTransient429AndPacesLegacyRelayBursts() {
+        E2eeCrypto.relayBurstPacer.clearAll()
+        try {
+            assertEquals(
+                E2eeCrypto.OuterTransientRateLimitKind.RELAY_BACKPRESSURE,
+                E2eeCrypto.classifyOuterTransientRateLimit(429, null, """{"error":"tunnel_rate_limited"}""")
+            )
+            assertEquals(
+                E2eeCrypto.OuterTransientRateLimitKind.RELAY_BACKPRESSURE,
+                E2eeCrypto.classifyOuterTransientRateLimit(429, null, """{"error":"tunnel_ip_busy"}""")
+            )
+            assertEquals(
+                E2eeCrypto.OuterTransientRateLimitKind.RELAY_BACKPRESSURE,
+                E2eeCrypto.classifyOuterTransientRateLimit(429, null, """{"error":"tunnel_busy"}""")
+            )
+            assertEquals(
+                E2eeCrypto.OuterTransientRateLimitKind.GATEWAY_RPC_BUSY,
+                E2eeCrypto.classifyOuterTransientRateLimit(429, "e2ee_rpc_busy", """{"error":"e2ee_rpc_busy"}""")
+            )
+            assertNull(E2eeCrypto.classifyOuterTransientRateLimit(429, "e2ee_decrypt_rate_limited", """{"error":"e2ee_decrypt_rate_limited"}"""))
+            assertNull(E2eeCrypto.classifyOuterTransientRateLimit(429, null, """{"error":"tunnel_quota_exceeded"}"""))
+            assertNull(E2eeCrypto.classifyOuterTransientRateLimit(429, null, """{"error":"custom_app_limit"}"""))
+            assertNull(E2eeCrypto.classifyOuterTransientRateLimit(503, null, """{"error":"tunnel_rate_limited"}"""))
+
+            // Idempotency guard: GET/HEAD/safe RPCs may retry e2ee_rpc_busy; raw mutating POSTs may not.
+            val getReq = Request.Builder().url("https://mgy.example.com/gateway/dev-preview/5173/src/api/company.ts").get().build()
+            val mutatingPost = Request.Builder()
+                .url("https://mgy.example.com/gateway/dev-preview/5173/api/orders")
+                .post("{}".toRequestBody("application/json".toMediaType()))
+                .build()
+            assertTrue(E2eeCrypto.isIdempotentForTransientRetry(getReq))
+            assertFalse(E2eeCrypto.isIdempotentForTransientRetry(mutatingPost))
+
+            // Backoff progression respects Retry-After > 1 and clamps at 2500ms.
+            assertEquals(220L, E2eeCrypto.transientRateLimitBackoffMs(attempt = 0, retryAfterHeader = "1", jitterUnit = 0.0))
+            assertEquals(2000L, E2eeCrypto.transientRateLimitBackoffMs(attempt = 0, retryAfterHeader = "2", jitterUnit = 0.0))
+            assertEquals(2500L, E2eeCrypto.transientRateLimitBackoffMs(attempt = 3, retryAfterHeader = "60", jitterUnit = 1.0))
+
+            // Adaptive burst pacer: zero delay when idle, monotonically spaced slots after throttle, auto-clears on expiry.
+            val host = "mgy.fjiabinc.icu"
+            val t0 = 5_000_000L
+            assertEquals(0L, E2eeCrypto.relayBurstPacer.reserveDelayMs(host, nowMs = t0))
+            E2eeCrypto.relayBurstPacer.recordThrottle(host, nowMs = t0)
+            val d1 = E2eeCrypto.relayBurstPacer.reserveDelayMs(host, nowMs = t0)
+            val d2 = E2eeCrypto.relayBurstPacer.reserveDelayMs(host, nowMs = t0)
+            val d3 = E2eeCrypto.relayBurstPacer.reserveDelayMs(host, nowMs = t0)
+            assertEquals(E2eeCrypto.RelayBurstPacer.INITIAL_PAUSE_MS, d1)
+            assertEquals(d1 + E2eeCrypto.RelayBurstPacer.SLOT_INTERVAL_MS, d2)
+            assertEquals(d2 + E2eeCrypto.RelayBurstPacer.SLOT_INTERVAL_MS, d3)
+            assertEquals(0L, E2eeCrypto.relayBurstPacer.reserveDelayMs(host, nowMs = t0 + E2eeCrypto.RelayBurstPacer.PACING_WINDOW_MS + 1L))
+
+            // LAN hosts are never paced.
+            E2eeCrypto.relayBurstPacer.recordThrottle("192.168.1.59", nowMs = t0)
+            assertEquals(0L, E2eeCrypto.relayBurstPacer.reserveDelayMs("192.168.1.59", nowMs = t0))
+        } finally {
+            E2eeCrypto.relayBurstPacer.clearAll()
+        }
+    }
+
+    @Test
+    fun loopbackProxy_extractsSafeDiagnosticErrorCodeOnly() {
+        assertEquals(
+            "tunnel_rate_limited",
+            DesktopWorkbenchLoopbackProxy.extractSafeDiagnosticErrorCode(null, """{"error":"tunnel_rate_limited"}""")
+        )
+        assertEquals(
+            "e2ee_rpc_busy",
+            DesktopWorkbenchLoopbackProxy.extractSafeDiagnosticErrorCode("e2ee_rpc_busy", """{"error":"ignored"}""")
+        )
+        assertNull(
+            DesktopWorkbenchLoopbackProxy.extractSafeDiagnosticErrorCode("bad\r\nheader", """{"error":"contains spaces & secrets"}""")
+        )
+    }
 }

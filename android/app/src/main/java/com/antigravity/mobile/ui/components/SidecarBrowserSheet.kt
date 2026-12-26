@@ -89,6 +89,7 @@ import com.antigravity.mobile.ui.util.loc
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayInputStream
 import java.net.URI
 import java.util.Locale
@@ -936,6 +937,7 @@ fun SidecarBrowserDialog(
         DesktopWorkbenchLoopbackProxy(
             apiClient = apiClient,
             prefs = prefs,
+            connectionManager = apiClient.connectionManager,
             allowedPathPrefix = if (launch.isDevPreview) null else launch.allowedPathPrefix,
             upstreamMountPrefix = if (launch.isDevPreview) launch.allowedPathPrefix else null,
             injectDesktopCookies = false,
@@ -1039,6 +1041,13 @@ fun SidecarBrowserDialog(
         errorMessage = null
         isLoading = true
         scope.launch {
+            if (apiClient.connectionManager?.isDirectWifi == true) {
+                runCatching {
+                    withTimeoutOrNull(450L) {
+                        apiClient.connectionManager.probeLanFastIfNeeded(prefs, force = false)
+                    }
+                }
+            }
             val bootUrl = withContext(Dispatchers.IO) {
                 runCatching {
                     proxy.ensureStarted()

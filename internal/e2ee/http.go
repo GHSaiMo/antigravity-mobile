@@ -438,7 +438,7 @@ type Handler struct {
 	DecryptFailLimitPerMin      int   // default 20/min per (IP, deviceID)
 	MaxPendingWSHandshakes      int   // default 32 concurrent pre-Frame-0 WS handshakes globally
 	MaxPendingWSHandshakesPerIP int   // default 8 concurrent pre-Frame-0 WS handshakes per IP
-	MaxConcurrentLargeRPCs      int   // default 4 concurrent >1 MiB ciphertext RPC reads
+	MaxConcurrentLargeRPCs      int   // default 8 concurrent >1 MiB ciphertext RPC reads/responses
 	MaxInflightLargeRPCBytes    int64 // default 192 MiB total inflight >1 MiB ciphertext budget
 
 	replayInitOnce sync.Once

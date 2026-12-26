@@ -125,6 +125,54 @@ let swAesKey = null;
 let swAesKeyB64 = null;
 let swClockOffsetMs = 0;
 const swDecryptRateLimitUntilByDevice = new Map();
+const SW_MAX_TRANSIENT_429_RETRIES = 4;
+const SW_RELAY_BURST_PACING_WINDOW_MS = 3500;
+const SW_RELAY_BURST_SLOT_INTERVAL_MS = 45;
+const SW_RELAY_BURST_INITIAL_PAUSE_MS = 140;
+const SW_RELAY_BURST_MAX_HORIZON_MS = 6000;
+let swRelayBurstPacedUntil = 0;
+let swRelayBurstNextSlot = 0;
+
+function swRecordRelayBurstThrottle() {
+  const now = Date.now();
+  swRelayBurstPacedUntil = Math.max(swRelayBurstPacedUntil, now + SW_RELAY_BURST_PACING_WINDOW_MS);
+  const minNext = now + SW_RELAY_BURST_INITIAL_PAUSE_MS;
+  const maxNext = now + SW_RELAY_BURST_MAX_HORIZON_MS;
+  swRelayBurstNextSlot = Math.min(Math.max(swRelayBurstNextSlot, minNext), maxNext);
+}
+
+function swReserveRelayBurstDelayMs() {
+  const now = Date.now();
+  if (now >= swRelayBurstPacedUntil) {
+    swRelayBurstPacedUntil = 0;
+    swRelayBurstNextSlot = 0;
+    return 0;
+  }
+  const maxHorizon = now + SW_RELAY_BURST_MAX_HORIZON_MS;
+  const slot = Math.min(Math.max(now, swRelayBurstNextSlot), maxHorizon);
+  swRelayBurstNextSlot = Math.min(slot + SW_RELAY_BURST_SLOT_INTERVAL_MS, maxHorizon);
+  return Math.max(0, slot - now);
+}
+
+function swComputeTransient429BackoffMs(attempt, retryAfterHeader) {
+  const bases = [220, 450, 850, 1350];
+  const idx = Math.max(0, Math.min(attempt, bases.length - 1));
+  let delayMs = bases[idx] + Math.floor(Math.random() * 250);
+  const parsedSec = parseInt(String(retryAfterHeader || "").trim(), 10);
+  if (Number.isFinite(parsedSec) && parsedSec > 1) {
+    delayMs = Math.max(delayMs, Math.min(parsedSec * 1000, 2500));
+  }
+  return Math.min(delayMs, 2500);
+}
+
+function swIsTransientOuter429Code(errCode) {
+  return (
+    errCode === "tunnel_busy" ||
+    errCode === "tunnel_ip_busy" ||
+    errCode === "tunnel_rate_limited" ||
+    errCode === "e2ee_rpc_busy"
+  );
+}
 
 let swDbPromise = null;
 
@@ -259,9 +307,9 @@ async function swInflateRaw(u8) {
 function shouldBridgeRelayE2EEPath(pathname, method, request) {
   const m = String(method || "GET").toUpperCase();
   if (m !== "GET" && m !== "HEAD") return false;
-  if (pathname.startsWith("/gateway/sidecar-ui/")) {
+  if (pathname.startsWith("/gateway/sidecar-ui/") || /^\/gateway\/dev-preview\/\d+(?:\/|$)/.test(pathname)) {
     // Do not trap SSE streams inside unary buffered /api/v1/e2ee/rpc (which would hang until
-    // relay timeout); Sidecar SSE is bridged via dedicated E2EE WebSocket /gateway/rpc-mux.
+    // relay timeout); Sidecar/DevPreview SSE is bridged via dedicated E2EE WebSocket /gateway/rpc-mux.
     const accept = request && request.headers && typeof request.headers.get === "function"
       ? String(request.headers.get("accept") || "").toLowerCase()
       : "";
@@ -276,7 +324,7 @@ function shouldBridgeRelayE2EEPath(pathname, method, request) {
   );
 }
 
-async function fetchViaRelayE2EE(request, url, retriedClockSkew = false) {
+async function fetchViaRelayE2EE(request, url, retriedClockSkew = false, rateLimitAttempt = 0) {
   const creds = await loadSwCreds();
   if (!creds || !creds.deviceId || !creds.keyB64 || !self.crypto || !self.crypto.subtle) {
     if (isSwRelayOrigin(url)) {
@@ -312,6 +360,10 @@ async function fetchViaRelayE2EE(request, url, retriedClockSkew = false) {
     if (until > 0) {
       swDecryptRateLimitUntilByDevice.delete(devKey);
     }
+  }
+  const swPaceDelayMs = swReserveRelayBurstDelayMs();
+  if (swPaceDelayMs > 0) {
+    await new Promise((r) => setTimeout(r, swPaceDelayMs));
   }
   const method = String(request.method || "GET").toUpperCase();
   const headersObj = {};
@@ -391,6 +443,16 @@ async function fetchViaRelayE2EE(request, url, retriedClockSkew = false) {
         if (until > prev) {
           swDecryptRateLimitUntilByDevice.set(devKey, until);
         }
+        return outerResp;
+      }
+      if (swIsTransientOuter429Code(errCode) && rateLimitAttempt < SW_MAX_TRANSIENT_429_RETRIES) {
+        swRecordRelayBurstThrottle();
+        const backoffMs = swComputeTransient429BackoffMs(
+          rateLimitAttempt,
+          outerResp.headers?.get?.("Retry-After")
+        );
+        await new Promise((r) => setTimeout(r, backoffMs));
+        return await fetchViaRelayE2EE(request, url, retriedClockSkew, rateLimitAttempt + 1);
       }
     }
     if (outerResp.status === 401) {
@@ -401,7 +463,7 @@ async function fetchViaRelayE2EE(request, url, retriedClockSkew = false) {
           isClockSkew = true;
           if (!retriedClockSkew && typeof errJson.server_ts_ms === "number" && errJson.server_ts_ms > 0) {
             swClockOffsetMs = errJson.server_ts_ms - Date.now();
-            return await fetchViaRelayE2EE(request, url, true);
+            return await fetchViaRelayE2EE(request, url, true, rateLimitAttempt);
           }
         }
       } catch (_) {}
@@ -509,6 +571,8 @@ self.addEventListener("message", (event) => {
   swAesKey = null;
   swAesKeyB64 = null;
   swDecryptRateLimitUntilByDevice.clear();
+  swRelayBurstPacedUntil = 0;
+  swRelayBurstNextSlot = 0;
   const tasks = [idbSetCreds(swCredsCache)];
   if (typeof data.forceE2EE === "boolean") {
     swForceE2EE = data.forceE2EE;

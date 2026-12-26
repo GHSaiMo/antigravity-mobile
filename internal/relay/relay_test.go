@@ -1557,6 +1557,7 @@ func TestRelayServer_LegacyCFTunnelMetricsAndRolling24h(t *testing.T) {
 			cancel()
 			t.Fatalf("timeout connecting %s", domain)
 		}
+		waitForTenantTunnelReady(t, srv, "default", domain)
 		return cl, cancel
 	}
 
@@ -1923,6 +1924,10 @@ func TestRelayServer_PerClientIPStreamCapPreventsTunnelStarvation(t *testing.T) 
 		close(releaseCh)
 		t.Fatalf("3rd concurrent stream from same IP status = %d, want 429", resp3.StatusCode)
 	}
+	if resp3.Header.Get("Retry-After") != "1" {
+		close(releaseCh)
+		t.Fatalf("3rd concurrent stream Retry-After = %q, want 1", resp3.Header.Get("Retry-After"))
+	}
 
 	// Meanwhile, a DIFFERENT legitimate client IP MUST still succeed!
 	reqOther, _ := http.NewRequest(http.MethodGet, relayHTTP.URL+"/fast", nil)
@@ -2155,6 +2160,7 @@ func TestRelayPerIPQuotaPreventsSIDChurnBypass(t *testing.T) {
 			cancel()
 			t.Fatalf("timeout connecting %s", domain)
 		}
+		waitForTenantTunnelReady(t, srv, "default", domain)
 		return cl, cancel
 	}
 
@@ -2332,5 +2338,34 @@ func TestRelayHealthzDistinguishesActiveVsHistoricalThrottled(t *testing.T) {
 	}
 	if int(hz2["active_throttled_tunnels"].(float64)) != 0 || hz2["active_top_tunnel_bytes_24h_mb"].(float64) != 0 {
 		t.Fatalf("after disconnect expected active_throttled=0 active_top=0, got %v", hz2)
+	}
+}
+
+func TestRelayServer_DefaultRPSBurstAccommodatesDevPreviewWaterfall(t *testing.T) {
+	const secret = "devpreview-rps-burst-secret"
+	srv, err := NewServer(ServerConfig{
+		SigningSecret:   secret,
+		ControlHosts:    []string{"ctl.dp.multigravity.app"},
+		AllowedSuffixes: []string{".dp.multigravity.app"},
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	defer srv.Close()
+
+	if srv.quotaCfg.rps != defaultPerTunnelRPS || srv.quotaCfg.rps < 120 {
+		t.Fatalf("default PerTunnelRPS = %v, want >= 120", srv.quotaCfg.rps)
+	}
+	if srv.quotaCfg.rpsBurst != defaultPerTunnelRPSBurst || srv.quotaCfg.rpsBurst < 300 {
+		t.Fatalf("default PerTunnelRPSBurst = %d, want >= 300", srv.quotaCfg.rpsBurst)
+	}
+
+	// Simulate a 200-module Vite cold load arriving within a single millisecond against default limits.
+	now := time.Now()
+	q := newSIDQuotaState("sid-devpreview", srv.quotaCfg, nil, now)
+	for i := 0; i < 200; i++ {
+		if !q.allowRequest(now) {
+			t.Fatalf("request %d/200 unexpectedly tripped default per-tunnel RPS burst (%d)", i+1, srv.quotaCfg.rpsBurst)
+		}
 	}
 }

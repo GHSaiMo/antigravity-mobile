@@ -16,7 +16,7 @@ const (
 	defaultDecryptFailLimitPerMin      = 20
 	defaultMaxPendingWSHandshakes      = 32
 	defaultMaxPendingWSHandshakesPerIP = 8
-	defaultMaxConcurrentLargeRPCs      = 4
+	defaultMaxConcurrentLargeRPCs      = 8
 	defaultMaxInflightLargeRPCBytes = int64(192 << 20) // 192 MiB total inflight large ciphertext budget
 	largeRPCBodyThreshold          = int64(1 << 20)   // 1 MiB threshold above which RPC reads draw from large-body budget
 	maxE2EERateLimiterEntries      = 4096

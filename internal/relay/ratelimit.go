@@ -22,8 +22,8 @@ const (
 	defaultPerTunnelThrottledBytesPerSec int64   = 256 << 10       // 256 KiB/s (~2 Mbps) when soft-throttled
 	defaultPerIPDailySoftBytes           int64   = 6 << 30         // 6 GiB / 24h aggregated per gateway IP -> soft-throttle all SIDs
 	defaultPerIPDailyHardBytes           int64   = 20 << 30        // 20 GiB / 24h aggregated per gateway IP -> hard 429 cutoff
-	defaultPerTunnelRPS                  float64 = 30              // 30 req/s sustained per SID
-	defaultPerTunnelRPSBurst             int     = 60              // 60 req burst per SID
+	defaultPerTunnelRPS                  float64 = 120             // 120 req/s sustained per SID (accommodates Vite/Next unbundled ESM DevPreview waterfalls)
+	defaultPerTunnelRPSBurst             int     = 300             // 300 req burst per SID
 	ratePaceChunkSize                            = 32 << 10        // pace in <= 32 KiB chunks for smooth backpressure
 	streamAccountBatchBytes                      = 16 << 10        // batch per-stream accounting flushes at >= 16 KiB
 	streamAccountFlushInterval                   = 250 * time.Millisecond

@@ -26,6 +26,13 @@ nonisolated extension NetworkTransport {
             let (synthData, synthHTTP) = E2EECrypto.shared.makeSyntheticDecryptRateLimitResponse(url: originalURL, remainingSeconds: remainingCooldown)
             return (synthData, decorateResponse(synthHTTP, url: originalURL, data: synthData, forcedCellular: preferCellular, trustedByE2EE: false, authenticatedRequest: false, fromOuterE2EELayer: true, requestEpoch: reqEpoch), 429)
         }
+        let paceDelay = relayBurstPacer.reserveDelaySeconds(for: hostForLimit)
+        if paceDelay > 0 {
+            try await Task.sleep(nanoseconds: UInt64(paceDelay * 1_000_000_000))
+            guard GatewayRuntimeState.shared.epoch == reqEpoch else {
+                throw CancellationError()
+            }
+        }
         var outerReq = wrapped.outerRequest
         CloudflareAccessAuth.applyHeaders(to: &outerReq)
         let (outerData, outerResp, usedCellular) = try await sendRaw(outerReq, preferCellular: preferCellular)
@@ -75,12 +82,12 @@ nonisolated extension NetworkTransport {
         return (innerData, decorateResponse(innerResp, url: originalURL, forcedCellular: usedCellular, trustedByE2EE: true, authenticatedRequest: true, requestEpoch: reqEpoch), 200)
     }
 
-    /// When on Wi-Fi and a public relay fails or returns 502/503, prefer switching to local LAN
-    /// directly instead of spending seconds migrating across remote VPS pool nodes.
-    func tryLanFastFallback(for req: URLRequest, reqEpoch: UInt64) async -> (Data, URLResponse)? {
+    /// When on Wi-Fi and a public relay fails or returns 502/503/429, prefer switching to local LAN
+    /// directly instead of spending seconds migrating across remote VPS pool nodes or throttling over relay.
+    func tryLanFastFallback(for req: URLRequest, reqEpoch: UInt64, forceProbe: Bool = true) async -> (Data, URLResponse)? {
         guard !isCellular && isWifi, !Task.isCancelled, GatewayRuntimeState.shared.epoch == reqEpoch else { return nil }
         guard let origHost = req.url?.host, !Self.isLocalOrPrivateHost(origHost) else { return nil }
-        let switched = await ConnectionManager.shared.probeLanFastIfNeeded(force: true, timeout: 0.65)
+        let switched = await ConnectionManager.shared.probeLanFastIfNeeded(force: forceProbe, timeout: 0.65)
         guard GatewayRuntimeState.shared.epoch == reqEpoch else { return nil }
         let lanBase: URL? = await MainActor.run {
             guard GatewayRuntimeState.shared.epoch == reqEpoch else { return nil }
@@ -163,22 +170,64 @@ nonisolated extension NetworkTransport {
             return (firstResult.data, firstResult.response)
         }
 
-        let classification = Self.isOuterRelayRetryableStatus(outerStatus, data: firstResult.data)
+        let firstHeaders = (firstResult.response as? HTTPURLResponse)?.allHeaderFields
+        let classification = Self.isOuterRelayRetryableStatus(outerStatus, headers: firstHeaders, data: firstResult.data)
         let canRetry = classification.retryable && (classification.preGateway || Self.isIdempotentForTransientRetry(req))
         guard canRetry, !Task.isCancelled, GatewayRuntimeState.shared.epoch == reqEpoch else {
             return (firstResult.data, firstResult.response)
         }
 
-        // On Wi-Fi, if the cloud relay/tunnel returned 502/503/530, immediately prefer local LAN over remote relay retry.
-        if (outerStatus == 503 || outerStatus == 502 || outerStatus == 530), let lanRes = await tryLanFastFallback(for: req, reqEpoch: reqEpoch) {
-            return lanRes
+        // On Wi-Fi, if the cloud relay/tunnel returned 502/503/530 (or relay-layer 429 backpressure),
+        // prefer local LAN directly. Use non-forced probe on 429 so remote Wi-Fi respects the 30s cooldown.
+        if outerStatus == 503 || outerStatus == 502 || outerStatus == 530 {
+            if let lanRes = await tryLanFastFallback(for: req, reqEpoch: reqEpoch, forceProbe: true) {
+                return lanRes
+            }
+        } else if outerStatus == 429 {
+            relayBurstPacer.recordThrottle(host: originalURL.host ?? "")
+            if classification.preGateway,
+               let lanRes = await tryLanFastFallback(for: req, reqEpoch: reqEpoch, forceProbe: false) {
+                return lanRes
+            }
         }
 
         var latest = firstResult
         var latestStatus = outerStatus
 
-        // 1. Fast same-node retry for 502/429/edge blips (immediately rotates onto a healthy yamux slot).
-        if latestStatus != 503 && latestStatus != 530 {
+        // 1. Transient 429 backpressure (`tunnel_rate_limited` / `tunnel_ip_busy` / `tunnel_busy` / `e2ee_rpc_busy`):
+        //    retry with jittered backoff + per-host adaptive pacing so unbundled Vite/Next ESM waterfalls survive legacy relays.
+        if latestStatus == 429 {
+            for attempt in 0..<Self.maxTransientRateLimitRetries {
+                let retryAfterHdr = (latest.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")
+                let backoff = Self.transientRateLimitBackoffSeconds(attempt: attempt, retryAfterHeader: retryAfterHdr)
+                try await Task.sleep(nanoseconds: UInt64(backoff * 1_000_000_000))
+                guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == reqEpoch else {
+                    return (latest.data, latest.response)
+                }
+                guard let retried = try? await sendOverE2EEOnce(req, preferCellular: preferCellular, reqEpoch: reqEpoch) else {
+                    break
+                }
+                latest = retried
+                if retried.outerStatus == 200 {
+                    Task { @MainActor in ConnectionManager.shared.recordTransportSuccess(for: originalURL, reqEpoch: reqEpoch) }
+                    return (retried.data, retried.response)
+                }
+                guard let nextStatus = retried.outerStatus else {
+                    break
+                }
+                latestStatus = nextStatus
+                if nextStatus != 429 {
+                    break
+                }
+                let nextHeaders = (retried.response as? HTTPURLResponse)?.allHeaderFields
+                let nextClass = Self.isOuterRelayRetryableStatus(nextStatus, headers: nextHeaders, data: retried.data)
+                guard nextClass.retryable && (nextClass.preGateway || Self.isIdempotentForTransientRetry(req)) else {
+                    break
+                }
+                relayBurstPacer.recordThrottle(host: originalURL.host ?? "")
+            }
+        } else if latestStatus != 503 && latestStatus != 530 {
+            // 1b. Fast same-node retry for 502/edge blips (immediately rotates onto a healthy yamux slot).
             try await Task.sleep(nanoseconds: 250_000_000)
             guard GatewayRuntimeState.shared.epoch == reqEpoch else {
                 return (latest.data, latest.response)
@@ -384,14 +433,21 @@ nonisolated extension NetworkTransport {
             )
         }
 
-        let classification = Self.isOuterRelayRetryableStatus(outerStatus, data: firstResult.data)
+        let firstUploadHeaders = (firstResult.response as? HTTPURLResponse)?.allHeaderFields
+        let classification = Self.isOuterRelayRetryableStatus(outerStatus, headers: firstUploadHeaders, data: firstResult.data)
         guard classification.retryable, !Task.isCancelled, GatewayRuntimeState.shared.epoch == reqEpoch else {
             return (firstResult.data, firstResult.response)
         }
 
-        // For non-preGateway blips (e.g. 502 where gateway might have already recorded req_id), re-wrap with a fresh req_id.
+        // For non-preGateway blips (e.g. 502 or e2ee_rpc_busy where gateway might have already recorded req_id), re-wrap with a fresh req_id.
         if !classification.preGateway && !retriedFreshEnvelope {
-            try await Task.sleep(nanoseconds: 250_000_000)
+            let delaySec: TimeInterval = (outerStatus == 429)
+                ? Self.transientRateLimitBackoffSeconds(
+                    attempt: 0,
+                    retryAfterHeader: (firstResult.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")
+                )
+                : 0.25
+            try await Task.sleep(nanoseconds: UInt64(delaySec * 1_000_000_000))
             guard GatewayRuntimeState.shared.epoch == reqEpoch else {
                 return (firstResult.data, firstResult.response)
             }
@@ -410,8 +466,38 @@ nonisolated extension NetworkTransport {
         var latest = firstResult
         var latestStatus = outerStatus
 
-        // 1. Fast same-node retry for 429 tunnel_busy (preGateway; never reached mgy replay cache).
-        if latestStatus != 503 && latestStatus != 530 {
+        // 1. Fast same-node retries for transient 429 backpressure (preGateway; never reached mgy replay cache).
+        if latestStatus == 429 {
+            relayBurstPacer.recordThrottle(host: hostForLimit)
+            for attemptIndex in 0..<Self.maxTransientRateLimitRetries {
+                let retryAfterHdr = (latest.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")
+                let backoff = Self.transientRateLimitBackoffSeconds(attempt: attemptIndex, retryAfterHeader: retryAfterHdr)
+                try await Task.sleep(nanoseconds: UInt64(backoff * 1_000_000_000))
+                guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == reqEpoch else {
+                    return (latest.data, latest.response)
+                }
+                guard let retried = try? await attempt(wrapped.outerRequest) else {
+                    break
+                }
+                latest = retried
+                if retried.outerStatus == 200 {
+                    return (retried.data, retried.response)
+                }
+                guard let nextStatus = retried.outerStatus else {
+                    break
+                }
+                latestStatus = nextStatus
+                if nextStatus != 429 {
+                    break
+                }
+                let nextHeaders = (retried.response as? HTTPURLResponse)?.allHeaderFields
+                let nextClass = Self.isOuterRelayRetryableStatus(nextStatus, headers: nextHeaders, data: retried.data)
+                guard nextClass.retryable && nextClass.preGateway else {
+                    break
+                }
+                relayBurstPacer.recordThrottle(host: hostForLimit)
+            }
+        } else if latestStatus != 503 && latestStatus != 530 {
             try await Task.sleep(nanoseconds: 250_000_000)
             guard GatewayRuntimeState.shared.epoch == reqEpoch else {
                 return (latest.data, latest.response)
@@ -863,7 +949,11 @@ nonisolated extension NetworkTransport {
         }
 
         let errSnippet = Self.readBoundedFilePrefix(at: latest.fileURL, maxBytes: 4096) ?? Data()
-        let classification = Self.isOuterRelayRetryableStatus(latest.outerStatus, data: errSnippet)
+        let classification = Self.isOuterRelayRetryableStatus(
+            latest.outerStatus,
+            headers: latest.response.allHeaderFields,
+            data: errSnippet
+        )
         // HTTP 524 already waited for Cloudflare's full origin timeout (~100s); surface immediately
         // so the user sees the timeout + retry UI instead of hanging through another full timeout window.
         guard classification.retryable, latest.outerStatus != 524, !Task.isCancelled, GatewayRuntimeState.shared.epoch == reqEpoch else {
@@ -871,7 +961,42 @@ nonisolated extension NetworkTransport {
             return (latest.fileURL, latest.response)
         }
 
-        if latest.outerStatus != 503 && latest.outerStatus != 530 {
+        if latest.outerStatus == 429 {
+            relayBurstPacer.recordThrottle(host: originalURL.host ?? "")
+            for attemptIndex in 0..<Self.maxTransientRateLimitRetries {
+                let backoff = Self.transientRateLimitBackoffSeconds(
+                    attempt: attemptIndex,
+                    retryAfterHeader: latest.response.value(forHTTPHeaderField: "Retry-After")
+                )
+                try await Task.sleep(nanoseconds: UInt64(backoff * 1_000_000_000))
+                guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == reqEpoch else {
+                    transferredFile = true
+                    return (latest.fileURL, latest.response)
+                }
+                guard let attempt = try? await downloadOverE2EEOnce(req, reqEpoch: reqEpoch, onProgress: onProgress) else {
+                    break
+                }
+                try? FileManager.default.removeItem(at: latest.fileURL)
+                latest = attempt
+                if latest.outerStatus == 200 {
+                    transferredFile = true
+                    return (latest.fileURL, latest.response)
+                }
+                if latest.outerStatus != 429 {
+                    break
+                }
+                let nextSnippet = Self.readBoundedFilePrefix(at: latest.fileURL, maxBytes: 4096) ?? Data()
+                let nextClass = Self.isOuterRelayRetryableStatus(
+                    latest.outerStatus,
+                    headers: latest.response.allHeaderFields,
+                    data: nextSnippet
+                )
+                guard nextClass.retryable else {
+                    break
+                }
+                relayBurstPacer.recordThrottle(host: originalURL.host ?? "")
+            }
+        } else if latest.outerStatus != 503 && latest.outerStatus != 530 {
             try await Task.sleep(nanoseconds: 250_000_000)
             guard GatewayRuntimeState.shared.epoch == reqEpoch else {
                 transferredFile = true

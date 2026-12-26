@@ -2002,6 +2002,24 @@ test("sw.js skips Accept: text/event-stream on /gateway/sidecar-ui/ so SSE never
     }),
     true
   );
+  assert.equal(
+    sandbox.shouldBridgeRelayE2EEPath("/gateway/dev-preview/5173/src/api/company.ts", "GET", {
+      headers: new Headers({ Accept: "*/*" }),
+    }),
+    true
+  );
+  assert.equal(
+    sandbox.shouldBridgeRelayE2EEPath("/gateway/dev-preview/5173/events", "GET", {
+      headers: new Headers({ Accept: "text/event-stream" }),
+    }),
+    false
+  );
+  assert.equal(
+    sandbox.shouldBridgeRelayE2EEPath("/gateway/dev-preview/ports", "GET", {
+      headers: new Headers({ Accept: "application/json" }),
+    }),
+    false
+  );
 });
 
 test("#11.6 actions.js clearWebCache preserves agy_e2ee_*/mgy_e2ee_* credentials and dirty offline drafts without calling localStorage.clear()", () => {

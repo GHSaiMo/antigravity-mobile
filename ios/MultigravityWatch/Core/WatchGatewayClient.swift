@@ -207,7 +207,10 @@ nonisolated public final class WatchGatewayClient: Sendable {
         case 502, 520, 521, 522, 523, 524:
             return (true, false)
         case 429:
-            return (snippet.contains("tunnel_busy"), false)
+            let isRelayBusy = snippet.contains("tunnel_busy")
+                || snippet.contains("tunnel_ip_busy")
+                || snippet.contains("tunnel_rate_limited")
+            return (isRelayBusy, false)
         default:
             return (false, false)
         }

@@ -304,7 +304,9 @@ object RelayPoolResolver {
             }
             530 -> true to true
             502, 520, 521, 522, 523, 524 -> true to false
-            429 -> snippet.contains("tunnel_busy") to false
+            429 -> (snippet.contains("tunnel_busy") ||
+                snippet.contains("tunnel_ip_busy") ||
+                snippet.contains("tunnel_rate_limited")) to false
             else -> false to false
         }
     }

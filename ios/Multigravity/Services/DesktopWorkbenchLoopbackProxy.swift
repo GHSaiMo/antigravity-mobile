@@ -701,9 +701,11 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
         }
 
         if http.statusCode >= 400 {
+            let errTag = Self.extractSafeDiagnosticErrorCode(headers: http.allHeaderFields, data: data)
+            let errPart = errTag.map { " (\($0))" } ?? ""
             onDiagnosticEvent?(
                 http.statusCode >= 500 ? "ERROR" : "WARN",
-                "HTTP \(http.statusCode) \(req.method) \(Self.redactedLogPath(req.path))"
+                "HTTP \(http.statusCode)\(errPart) \(req.method) \(Self.redactedLogPath(req.path))"
             )
         }
 
@@ -1705,6 +1707,34 @@ public nonisolated final class DesktopWorkbenchLoopbackProxy: @unchecked Sendabl
     private static func redactedLogPath(_ path: String) -> String {
         let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.count > 120 ? String(trimmed.prefix(120)) + "…" : trimmed
+    }
+
+    static func extractSafeDiagnosticErrorCode(headers: [AnyHashable: Any], data: Data) -> String? {
+        func sanitize(_ raw: String?) -> String? {
+            guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !trimmed.isEmpty, trimmed.count <= 48 else {
+                return nil
+            }
+            for scalar in trimmed.unicodeScalars {
+                let v = scalar.value
+                let ok = (v >= 0x30 && v <= 0x39)
+                    || (v >= 0x41 && v <= 0x5A)
+                    || (v >= 0x61 && v <= 0x7A)
+                    || v == 0x5F || v == 0x2D || v == 0x3A
+                if !ok { return nil }
+            }
+            return trimmed
+        }
+        if let hdrVal = headers.first(where: { String(describing: $0.key).caseInsensitiveCompare("X-Mgy-Error") == .orderedSame })?.value,
+           let clean = sanitize(String(describing: hdrVal)) {
+            return clean
+        }
+        if !data.isEmpty,
+           let obj = try? JSONSerialization.jsonObject(with: Data(data.prefix(512))) as? [String: Any],
+           let code = sanitize(obj["error"] as? String) {
+            return code
+        }
+        return nil
     }
 
     static func isSidecarEventStreamRequest(method: String, path: String, acceptHeader: String?) -> Bool {

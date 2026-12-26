@@ -356,6 +356,26 @@ class DesktopWorkbenchLoopbackProxy(
             return if (clean.length > 120) clean.take(120) + "…" else clean
         }
 
+        internal fun extractSafeDiagnosticErrorCode(mgyErrorHeader: String?, bodySnippet: String?): String? {
+            fun sanitize(raw: String?): String? {
+                val trimmed = raw?.trim().orEmpty()
+                if (trimmed.isEmpty() || trimmed.length > 48) return null
+                for (ch in trimmed) {
+                    val ok = ch in '0'..'9' || ch in 'A'..'Z' || ch in 'a'..'z' || ch == '_' || ch == '-' || ch == ':'
+                    if (!ok) return null
+                }
+                return trimmed
+            }
+            sanitize(mgyErrorHeader)?.let { return it }
+            if (!bodySnippet.isNullOrBlank()) {
+                runCatching {
+                    val obj = Json.parseToJsonElement(bodySnippet).jsonObject
+                    sanitize(obj["error"]?.jsonPrimitive?.contentOrNull)?.let { return it }
+                }
+            }
+            return null
+        }
+
         internal fun isSidecarEventStreamRequest(method: String, path: String, acceptHeader: String?): Boolean {
             if (!method.equals("GET", ignoreCase = true)) return false
             if (!path.startsWith("/gateway/sidecar-ui/") && !path.startsWith("/gateway/dev-preview/")) return false
@@ -1150,9 +1170,12 @@ class DesktopWorkbenchLoopbackProxy(
 
         response.use { resp ->
             if (resp.code >= 400) {
+                val snippet = runCatching { resp.peekBody(512).string() }.getOrNull()
+                val errTag = extractSafeDiagnosticErrorCode(resp.header("X-Mgy-Error"), snippet)
+                val errPart = if (errTag != null) " ($errTag)" else ""
                 onDiagnosticEvent?.invoke(
                     if (resp.code >= 500) "ERROR" else "WARN",
-                    "HTTP ${resp.code} ${req.method} ${redactedLogPath(req.path)}"
+                    "HTTP ${resp.code}$errPart ${req.method} ${redactedLogPath(req.path)}"
                 )
             }
             resp.header("X-Mgy-Desktop-Status")?.trim()?.takeIf { it.isNotEmpty() }?.let { status ->

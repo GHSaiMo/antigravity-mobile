@@ -322,6 +322,67 @@ public nonisolated final class NetworkTransport: Sendable {
     let fallbackSession: URLSession
     let extendedTimeoutSession: URLSession
     let sharedDownloadSession: SharedFileDownloadSession
+    let relayBurstPacer = RelayBurstPacer()
+
+    /// Lightweight per-host adaptive pacer activated briefly after a relay or E2EE transient 429
+    /// (`tunnel_rate_limited`, `tunnel_ip_busy`, `tunnel_busy`, `e2ee_rpc_busy`).
+    /// Zero overhead in steady state; when active, spaces outbound E2EE dispatches (~22 req/s)
+    /// so unbundled Vite/Next DevPreview module waterfalls glide cleanly through legacy 30 req/s relays.
+    nonisolated final class RelayBurstPacer: Sendable {
+        static let pacingWindowSeconds: TimeInterval = 3.5
+        static let slotIntervalSeconds: TimeInterval = 0.045
+        static let initialPauseSeconds: TimeInterval = 0.14
+        static let maxQueueHorizonSeconds: TimeInterval = 6.0
+        private static let maxTrackedHosts = 32
+
+        private struct HostState {
+            var pacedUntil: TimeInterval
+            var nextSlot: TimeInterval
+        }
+
+        private let lock = OSAllocatedUnfairLock(initialState: [String: HostState]())
+
+        func recordThrottle(host: String, now: TimeInterval = CFAbsoluteTimeGetCurrent()) {
+            let clean = NetworkTransport.extractHost(from: host)
+            guard !clean.isEmpty, !NetworkTransport.isLocalOrPrivateHost(clean) else { return }
+            lock.withLock { map in
+                if map.count >= Self.maxTrackedHosts && map[clean] == nil {
+                    map = map.filter { $0.value.pacedUntil > now }
+                    if map.count >= Self.maxTrackedHosts,
+                       let oldestKey = map.min(by: { $0.value.pacedUntil < $1.value.pacedUntil })?.key {
+                        map.removeValue(forKey: oldestKey)
+                    }
+                }
+                let prev = map[clean]
+                let pacedUntil = max(prev?.pacedUntil ?? 0, now + Self.pacingWindowSeconds)
+                let minNext = now + Self.initialPauseSeconds
+                let maxNext = now + Self.maxQueueHorizonSeconds
+                let nextSlot = min(max(prev?.nextSlot ?? 0, minNext), maxNext)
+                map[clean] = HostState(pacedUntil: pacedUntil, nextSlot: nextSlot)
+            }
+        }
+
+        func reserveDelaySeconds(for host: String, now: TimeInterval = CFAbsoluteTimeGetCurrent()) -> TimeInterval {
+            let clean = NetworkTransport.extractHost(from: host)
+            guard !clean.isEmpty else { return 0 }
+            return lock.withLock { map in
+                guard var st = map[clean] else { return 0 }
+                if now >= st.pacedUntil {
+                    map.removeValue(forKey: clean)
+                    return 0
+                }
+                let maxHorizon = now + Self.maxQueueHorizonSeconds
+                let slot = min(max(now, st.nextSlot), maxHorizon)
+                st.nextSlot = min(slot + Self.slotIntervalSeconds, maxHorizon)
+                map[clean] = st
+                return max(0, slot - now)
+            }
+        }
+
+        func clearAll() {
+            lock.withLock { $0.removeAll() }
+        }
+    }
     
     public var isCellular: Bool {
         NetworkStatus.shared.isCellular
@@ -1083,10 +1144,84 @@ public nonisolated final class NetworkTransport: Sendable {
         return safeReadSuffixes.contains(where: { path.hasSuffix($0) })
     }
 
-    static func isRelayTunnelBusy(statusCode: Int, data: Data) -> Bool {
-        guard statusCode == 429 else { return false }
+    enum OuterTransientRateLimitKind: Equatable, Sendable {
+        /// Relay-layer backpressure (`tunnel_busy`, `tunnel_ip_busy`, `tunnel_rate_limited`):
+        /// rejected before reaching the `mgy` gateway, safe to retry any method.
+        case relayBackpressure
+        /// Gateway E2EE large-RPC backpressure (`e2ee_rpc_busy`):
+        /// safe to retry idempotent requests (GET/HEAD/OPTIONS/safe reads).
+        case gatewayRPCBusy
+    }
+
+    static let maxTransientRateLimitRetries = 4
+
+    static func outerErrorCode(headers: [AnyHashable: Any]? = nil, data: Data) -> String {
+        if let headers,
+           let hdr = headers.first(where: { String(describing: $0.key).caseInsensitiveCompare("X-Mgy-Error") == .orderedSame })?.value {
+            let clean = String(describing: hdr).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !clean.isEmpty { return clean }
+        }
+        if !data.isEmpty,
+           let obj = try? JSONSerialization.jsonObject(with: Data(data.prefix(512))) as? [String: Any],
+           let err = obj["error"] as? String {
+            let clean = err.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !clean.isEmpty { return clean }
+        }
+        return ""
+    }
+
+    static func classifyOuterTransientRateLimit(
+        statusCode: Int,
+        headers: [AnyHashable: Any]? = nil,
+        data: Data
+    ) -> OuterTransientRateLimitKind? {
+        guard statusCode == 429 else { return nil }
+        let code = outerErrorCode(headers: headers, data: data)
+        if !code.isEmpty {
+            switch code {
+            case "tunnel_busy", "tunnel_ip_busy", "tunnel_rate_limited":
+                return .relayBackpressure
+            case "e2ee_rpc_busy":
+                return .gatewayRPCBusy
+            case "e2ee_decrypt_rate_limited", "tunnel_quota_exceeded":
+                return nil
+            default:
+                break
+            }
+        }
         let snippet = String(data: data.prefix(256), encoding: .utf8)?.lowercased() ?? ""
-        return snippet.contains("tunnel_busy")
+        if snippet.contains("e2ee_decrypt_rate_limited") || snippet.contains("tunnel_quota_exceeded") {
+            return nil
+        }
+        if snippet.contains("tunnel_busy") || snippet.contains("tunnel_ip_busy") || snippet.contains("tunnel_rate_limited") {
+            return .relayBackpressure
+        }
+        if snippet.contains("e2ee_rpc_busy") {
+            return .gatewayRPCBusy
+        }
+        return nil
+    }
+
+    static func isRelayTunnelBusy(statusCode: Int, headers: [AnyHashable: Any]? = nil, data: Data) -> Bool {
+        classifyOuterTransientRateLimit(statusCode: statusCode, headers: headers, data: data) == .relayBackpressure
+    }
+
+    static func transientRateLimitBackoffSeconds(
+        attempt: Int,
+        retryAfterHeader: String? = nil,
+        jitterUnit: Double = Double.random(in: 0.0...1.0)
+    ) -> TimeInterval {
+        let bases: [TimeInterval] = [0.22, 0.45, 0.85, 1.35]
+        let idx = max(0, min(attempt, bases.count - 1))
+        let clampedJitter = max(0.0, min(1.0, jitterUnit))
+        var delay = bases[idx] + clampedJitter * 0.25
+        // mgy-relay sets Retry-After: 1 due to HTTP integer-second granularity even though token bucket
+        // refills sub-second; honor Retry-After > 1 (capped to 2.5s) while letting attempt 0 recover fast.
+        if let raw = retryAfterHeader?.trimmingCharacters(in: .whitespacesAndNewlines),
+           let parsed = Int(raw), parsed > 1 {
+            delay = max(delay, min(TimeInterval(parsed), 2.5))
+        }
+        return min(delay, 2.5)
     }
 
     static func isGatewayUpstreamUnavailableResponse(statusCode: Int, headers: [AnyHashable: Any]? = nil, data: Data) -> Bool {
@@ -1103,10 +1238,14 @@ public nonisolated final class NetworkTransport: Sendable {
             snippet.contains("language_server not connected")
     }
 
-    static func isOuterRelayRetryableStatus(_ statusCode: Int, data: Data) -> (retryable: Bool, preGateway: Bool) {
+    static func isOuterRelayRetryableStatus(
+        _ statusCode: Int,
+        headers: [AnyHashable: Any]? = nil,
+        data: Data
+    ) -> (retryable: Bool, preGateway: Bool) {
         switch statusCode {
         case 503:
-            if isGatewayUpstreamUnavailableResponse(statusCode: statusCode, data: data) {
+            if isGatewayUpstreamUnavailableResponse(statusCode: statusCode, headers: headers, data: data) {
                 return (false, false)
             }
             // Relay `gateway_offline` / `relay_capacity_full` (or edge 503): never reached mgy gateway.
@@ -1115,7 +1254,14 @@ public nonisolated final class NetworkTransport: Sendable {
             // Cloudflare Argo Tunnel offline (e.g. error code 1033 after legacy CF tunnel retirement): never reached mgy gateway.
             return (true, true)
         case 429:
-            return isRelayTunnelBusy(statusCode: statusCode, data: data) ? (true, true) : (false, false)
+            switch classifyOuterTransientRateLimit(statusCode: statusCode, headers: headers, data: data) {
+            case .relayBackpressure:
+                return (true, true)
+            case .gatewayRPCBusy:
+                return (true, false)
+            case nil:
+                return (false, false)
+            }
         case 502, 520, 521, 522, 523, 524:
             // Relay `gateway_unreachable` (e.g. single dead yamux slot) or Cloudflare edge blip.
             return (true, false)

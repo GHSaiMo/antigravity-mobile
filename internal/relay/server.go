@@ -68,8 +68,8 @@ type ServerConfig struct {
 	PerTunnelThrottledBytesPerSec int64         // downgraded bandwidth when soft-throttled (default 256 KiB/s)
 	PerIPDailySoftBytes           int64         // rolling 24h bytes aggregated per gateway source IP triggering soft-throttle (default 6 GiB; <0 disables)
 	PerIPDailyHardBytes           int64         // rolling 24h bytes aggregated per gateway source IP triggering hard 429 cutoff (default 20 GiB; <0 disables)
-	PerTunnelRPS                  float64       // sustained per-SID HTTP request rate limit (default 30 req/s)
-	PerTunnelRPSBurst             int           // per-SID request burst allowance (default 60)
+	PerTunnelRPS                  float64       // sustained per-SID HTTP request rate limit (default 120 req/s)
+	PerTunnelRPSBurst             int           // per-SID request burst allowance (default 300)
 	SIDStatsSweepInterval         time.Duration // optional background idle sidStats eviction cadence (default 10m; <0 disables background ticker)
 }
 
@@ -1485,6 +1485,7 @@ func (s *Server) handlePublicProxy(w http.ResponseWriter, r *http.Request, host 
 	clientIPKey := normalizeRateLimitIP(s.extractClientIP(r))
 	if !g.acquireIPSlot(clientIPKey) {
 		applyPublicCORS()
+		w.Header().Set("Retry-After", "1")
 		writeRelayJSON(w, http.StatusTooManyRequests, map[string]string{
 			"error": "tunnel_ip_busy",
 		})
@@ -1497,6 +1498,7 @@ func (s *Server) handlePublicProxy(w http.ResponseWriter, r *http.Request, host 
 		defer func() { <-g.sem }()
 	default:
 		applyPublicCORS()
+		w.Header().Set("Retry-After", "1")
 		writeRelayJSON(w, http.StatusTooManyRequests, map[string]string{
 			"error": "tunnel_busy",
 		})

@@ -138,6 +138,7 @@ object E2eeCrypto {
         wsSeqHosts.clear()
         clockOffsetsMs.clear()
         decryptRateLimitUntilMs.clear()
+        relayBurstPacer.clearAll()
         lastUpgradeAttemptMs.set(0L)
     }
 
@@ -254,6 +255,162 @@ object E2eeCrypto {
         val parsed = rawHeader?.trim()?.toLongOrNull()
         val effective = if (parsed != null && parsed > 0L) parsed else defaultSeconds
         return effective.coerceIn(1L, 120L)
+    }
+
+    enum class OuterTransientRateLimitKind {
+        /** Relay-layer backpressure (`tunnel_busy`, `tunnel_ip_busy`, `tunnel_rate_limited`): pre-gateway, safe for any method. */
+        RELAY_BACKPRESSURE,
+        /** Gateway E2EE large-RPC backpressure (`e2ee_rpc_busy`): safe for idempotent methods only. */
+        GATEWAY_RPC_BUSY
+    }
+
+    internal const val MAX_TRANSIENT_RATE_LIMIT_RETRIES = 4
+
+    /**
+     * Lightweight per-host adaptive pacer activated briefly after transient relay/E2EE 429 responses.
+     * Zero overhead in steady state; when active, spaces outbound E2EE dispatches (~22 req/s) so
+     * unbundled Vite/Next DevPreview ESM waterfalls glide cleanly through legacy 30 req/s relays.
+     */
+    internal class RelayBurstPacer {
+        companion object {
+            const val PACING_WINDOW_MS = 3_500L
+            const val SLOT_INTERVAL_MS = 45L
+            const val INITIAL_PAUSE_MS = 140L
+            const val MAX_QUEUE_HORIZON_MS = 6_000L
+            private const val MAX_TRACKED_HOSTS = 32
+        }
+
+        private data class HostState(
+            var pacedUntilMs: Long,
+            var nextSlotMs: Long
+        )
+
+        private val lock = Any()
+        private val states = LinkedHashMap<String, HostState>()
+
+        fun recordThrottle(host: String, nowMs: Long = System.currentTimeMillis()) {
+            val clean = ConnectionManager.extractHost(host)
+            if (clean.isEmpty() || ConnectionManager.isLanHost(clean) || ConnectionManager.isTailscaleHost(clean)) {
+                return
+            }
+            synchronized(lock) {
+                if (states.size >= MAX_TRACKED_HOSTS && !states.containsKey(clean)) {
+                    val it = states.entries.iterator()
+                    while (it.hasNext()) {
+                        if (it.next().value.pacedUntilMs <= nowMs) it.remove()
+                    }
+                    if (states.size >= MAX_TRACKED_HOSTS) {
+                        val oldestKey = states.entries.minByOrNull { it.value.pacedUntilMs }?.key
+                        if (oldestKey != null) states.remove(oldestKey)
+                    }
+                }
+                val prev = states[clean]
+                val pacedUntil = maxOf(prev?.pacedUntilMs ?: 0L, nowMs + PACING_WINDOW_MS)
+                val minNext = nowMs + INITIAL_PAUSE_MS
+                val maxNext = nowMs + MAX_QUEUE_HORIZON_MS
+                val nextSlot = maxOf(prev?.nextSlotMs ?: 0L, minNext).coerceAtMost(maxNext)
+                states[clean] = HostState(pacedUntil, nextSlot)
+            }
+        }
+
+        fun reserveDelayMs(host: String, nowMs: Long = System.currentTimeMillis()): Long {
+            val clean = ConnectionManager.extractHost(host)
+            if (clean.isEmpty()) return 0L
+            synchronized(lock) {
+                val st = states[clean] ?: return 0L
+                if (nowMs >= st.pacedUntilMs) {
+                    states.remove(clean)
+                    return 0L
+                }
+                val maxHorizon = nowMs + MAX_QUEUE_HORIZON_MS
+                val slot = maxOf(nowMs, st.nextSlotMs).coerceAtMost(maxHorizon)
+                st.nextSlotMs = (slot + SLOT_INTERVAL_MS).coerceAtMost(maxHorizon)
+                return (slot - nowMs).coerceAtLeast(0L)
+            }
+        }
+
+        fun clearAll() {
+            synchronized(lock) { states.clear() }
+        }
+    }
+
+    internal val relayBurstPacer = RelayBurstPacer()
+
+    internal fun extractOuterErrorCode(mgyErrorHeader: String?, bodySnippet: String?): String {
+        val hdr = mgyErrorHeader?.trim()?.lowercase().orEmpty()
+        if (hdr.isNotEmpty()) return hdr
+        if (!bodySnippet.isNullOrBlank()) {
+            runCatching {
+                val obj = JSONObject(bodySnippet)
+                val err = obj.optString("error", "").trim().lowercase()
+                if (err.isNotEmpty()) return err
+            }
+        }
+        return ""
+    }
+
+    internal fun classifyOuterTransientRateLimit(
+        statusCode: Int,
+        mgyErrorHeader: String?,
+        bodySnippet: String?
+    ): OuterTransientRateLimitKind? {
+        if (statusCode != 429) return null
+        val code = extractOuterErrorCode(mgyErrorHeader, bodySnippet)
+        if (code.isNotEmpty()) {
+            return when (code) {
+                "tunnel_busy", "tunnel_ip_busy", "tunnel_rate_limited" -> OuterTransientRateLimitKind.RELAY_BACKPRESSURE
+                "e2ee_rpc_busy" -> OuterTransientRateLimitKind.GATEWAY_RPC_BUSY
+                "e2ee_decrypt_rate_limited", "tunnel_quota_exceeded" -> null
+                else -> null
+            }
+        }
+        val lower = bodySnippet?.take(256)?.lowercase().orEmpty()
+        if (lower.contains("e2ee_decrypt_rate_limited") || lower.contains("tunnel_quota_exceeded")) {
+            return null
+        }
+        if (lower.contains("tunnel_busy") || lower.contains("tunnel_ip_busy") || lower.contains("tunnel_rate_limited")) {
+            return OuterTransientRateLimitKind.RELAY_BACKPRESSURE
+        }
+        if (lower.contains("e2ee_rpc_busy")) {
+            return OuterTransientRateLimitKind.GATEWAY_RPC_BUSY
+        }
+        return null
+    }
+
+    internal fun transientRateLimitBackoffMs(
+        attempt: Int,
+        retryAfterHeader: String? = null,
+        jitterUnit: Double = secureRandom.nextDouble()
+    ): Long {
+        val bases = longArrayOf(220L, 450L, 850L, 1350L)
+        val idx = attempt.coerceIn(0, bases.lastIndex)
+        val clampedJitter = jitterUnit.coerceIn(0.0, 1.0)
+        var delayMs = bases[idx] + (clampedJitter * 250.0).toLong()
+        val parsedSec = retryAfterHeader?.trim()?.toLongOrNull()
+        if (parsedSec != null && parsedSec > 1L) {
+            delayMs = maxOf(delayMs, (parsedSec * 1000L).coerceAtMost(2500L))
+        }
+        return delayMs.coerceAtMost(2500L)
+    }
+
+    internal fun isIdempotentForTransientRetry(request: Request): Boolean {
+        if (request.body?.isOneShot() == true) return false
+        val method = request.method.uppercase()
+        if (method == "GET" || method == "HEAD" || method == "OPTIONS") return true
+        if (!request.header("X-Client-Message-Id").isNullOrBlank()) return true
+        if (!request.header("Idempotency-Key").isNullOrBlank()) return true
+        val path = request.url.encodedPath
+        if (path.endsWith("/api/v1/attachments")) return true
+        return path.endsWith("/GetAllCascadeTrajectories") ||
+            path.endsWith("/GetCascadeTrajectory") ||
+            path.endsWith("/GetCascadeTrajectorySteps") ||
+            path.endsWith("/GetAuthStatus") ||
+            path.endsWith("/GetCascadeNuxes") ||
+            path.endsWith("/GetUserStatus") ||
+            path.endsWith("/SearchConversations") ||
+            path.endsWith("/GetModelConfigs") ||
+            path.endsWith("/GetAvailableCascadePlugins") ||
+            path.endsWith("/GetMcpServerStates")
     }
 
     fun isDecryptRateLimitedResponse(
@@ -765,13 +922,40 @@ class E2eeTransportInterceptor(
         }
     }
 
+    private fun sleepInterruptibleForRetry(
+        chain: Interceptor.Chain,
+        delayMs: Long,
+        explicitCtx: com.antigravity.mobile.data.model.GatewayRequestContext?,
+        reqEpoch: Long
+    ) {
+        if (delayMs <= 0L) return
+        var remaining = delayMs
+        while (remaining > 0L) {
+            if (chain.call().isCanceled()) {
+                throw IOException("Canceled")
+            }
+            if (explicitCtx == null && com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != reqEpoch) {
+                throw IOException("Gateway switched during E2EE request")
+            }
+            val step = minOf(remaining, 50L)
+            try {
+                Thread.sleep(step)
+            } catch (ie: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException("Interrupted during E2EE backoff", ie)
+            }
+            remaining -= step
+        }
+    }
+
     private fun executeEncrypted(
         chain: Interceptor.Chain,
         original: Request,
         forceLegacyJson: Boolean,
         explicitCtx: com.antigravity.mobile.data.model.GatewayRequestContext? = null,
         reqEpoch: Long = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch,
-        retriedClockSkew: Boolean = false
+        retriedClockSkew: Boolean = false,
+        rateLimitRetryAttempt: Int = 0
     ): Response {
         val url = original.url
         if (explicitCtx == null &&
@@ -789,6 +973,10 @@ class E2eeTransportInterceptor(
         val remainingCooldownMs = E2eeCrypto.remainingDecryptRateLimitMs(url.host, deviceId)
         if (remainingCooldownMs > 0L) {
             return E2eeCrypto.buildSyntheticDecryptRateLimitResponse(original, remainingCooldownMs)
+        }
+        val paceDelayMs = E2eeCrypto.relayBurstPacer.reserveDelayMs(url.host)
+        if (paceDelayMs > 0L) {
+            sleepInterruptibleForRetry(chain, paceDelayMs, explicitCtx, reqEpoch)
         }
         val pathWithQuery = buildString {
             append(url.encodedPath.ifEmpty { "/" })
@@ -1017,18 +1205,67 @@ class E2eeTransportInterceptor(
             }
             if (outerResp.code == 429) {
                 val errHdr = outerResp.header("X-Mgy-Error")
-                val snippet = if (errHdr.isNullOrBlank()) {
-                    try {
-                        outerResp.peekBody(256).string()
-                    } catch (_: Exception) {
-                        ""
-                    }
-                } else {
+                val snippet = try {
+                    outerResp.peekBody(512).string()
+                } catch (_: Exception) {
                     ""
                 }
                 if (E2eeCrypto.isDecryptRateLimitedResponse(429, errHdr, snippet)) {
                     val retrySec = E2eeCrypto.parseRetryAfterSeconds(outerResp.header("Retry-After"))
                     E2eeCrypto.recordDecryptRateLimit(url.host, deviceId, retrySec)
+                    return outerResp
+                }
+                val transientKind = E2eeCrypto.classifyOuterTransientRateLimit(429, errHdr, snippet)
+                val canRetryBody = original.body?.isOneShot() != true
+                val canRetryMethod = when (transientKind) {
+                    E2eeCrypto.OuterTransientRateLimitKind.RELAY_BACKPRESSURE -> canRetryBody
+                    E2eeCrypto.OuterTransientRateLimitKind.GATEWAY_RPC_BUSY -> E2eeCrypto.isIdempotentForTransientRetry(original)
+                    null -> false
+                }
+                if (transientKind != null && canRetryMethod && rateLimitRetryAttempt < E2eeCrypto.MAX_TRANSIENT_RATE_LIMIT_RETRIES) {
+                    val retryAfterHdr = outerResp.header("Retry-After")
+                    E2eeCrypto.relayBurstPacer.recordThrottle(url.host)
+                    if (rateLimitRetryAttempt == 0 &&
+                        explicitCtx == null &&
+                        transientKind == E2eeCrypto.OuterTransientRateLimitKind.RELAY_BACKPRESSURE &&
+                        connectionManager != null
+                    ) {
+                        val lanFallback = connectionManager.probeLanFastBlocking(prefs, reqEpoch, force = false)
+                        if (!lanFallback.isNullOrBlank()) {
+                            val lanUrl = RouteFailoverInterceptor.buildFallbackUrl(original.url, lanFallback)
+                            if (lanUrl != null) {
+                                val lanReq = original.newBuilder()
+                                    .url(lanUrl)
+                                    .removeHeader(CloudflareAccessAuth.HEADER_CLIENT_ID)
+                                    .removeHeader(CloudflareAccessAuth.HEADER_CLIENT_SECRET)
+                                    .build()
+                                val lanResp = try {
+                                    chain.proceed(lanReq)
+                                } catch (_: Exception) {
+                                    null
+                                }
+                                if (lanResp != null) {
+                                    outerResp.close()
+                                    return lanResp
+                                }
+                            }
+                        }
+                    }
+                    outerResp.close()
+                    val backoffMs = E2eeCrypto.transientRateLimitBackoffMs(
+                        attempt = rateLimitRetryAttempt,
+                        retryAfterHeader = retryAfterHdr
+                    )
+                    sleepInterruptibleForRetry(chain, backoffMs, explicitCtx, reqEpoch)
+                    return executeEncrypted(
+                        chain = chain,
+                        original = original,
+                        forceLegacyJson = forceLegacyJson,
+                        explicitCtx = explicitCtx,
+                        reqEpoch = reqEpoch,
+                        retriedClockSkew = retriedClockSkew,
+                        rateLimitRetryAttempt = rateLimitRetryAttempt + 1
+                    )
                 }
             }
             return outerResp

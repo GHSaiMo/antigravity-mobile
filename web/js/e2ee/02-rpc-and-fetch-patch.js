@@ -121,10 +121,109 @@
     }
   }
 
-  async function executeEncryptedRPC(parsedUrl, reqNorm, creds, retriedClockSkew) {
+  const MAX_TRANSIENT_429_RETRIES = 4;
+  const RELAY_BURST_PACING_WINDOW_MS = 3500;
+  const RELAY_BURST_SLOT_INTERVAL_MS = 45;
+  const RELAY_BURST_INITIAL_PAUSE_MS = 140;
+  const RELAY_BURST_MAX_HORIZON_MS = 6000;
+  let relayBurstPacedUntil = 0;
+  let relayBurstNextSlot = 0;
+
+  function recordRelayBurstThrottle() {
+    const now = Date.now();
+    relayBurstPacedUntil = Math.max(relayBurstPacedUntil, now + RELAY_BURST_PACING_WINDOW_MS);
+    const minNext = now + RELAY_BURST_INITIAL_PAUSE_MS;
+    const maxNext = now + RELAY_BURST_MAX_HORIZON_MS;
+    relayBurstNextSlot = Math.min(Math.max(relayBurstNextSlot, minNext), maxNext);
+  }
+
+  function reserveRelayBurstDelayMs() {
+    const now = Date.now();
+    if (now >= relayBurstPacedUntil) {
+      relayBurstPacedUntil = 0;
+      relayBurstNextSlot = 0;
+      return 0;
+    }
+    const maxHorizon = now + RELAY_BURST_MAX_HORIZON_MS;
+    const slot = Math.min(Math.max(now, relayBurstNextSlot), maxHorizon);
+    relayBurstNextSlot = Math.min(slot + RELAY_BURST_SLOT_INTERVAL_MS, maxHorizon);
+    return Math.max(0, slot - now);
+  }
+
+  function sleepAbortable(ms, signal) {
+    if (ms <= 0) return Promise.resolve();
+    if (signal && signal.aborted) {
+      const err = new Error("The operation was aborted.");
+      err.name = "AbortError";
+      return Promise.reject(err);
+    }
+    return new Promise((resolve, reject) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        const err = new Error("The operation was aborted.");
+        err.name = "AbortError";
+        reject(err);
+      };
+      const timer = setTimeout(() => {
+        if (signal && typeof signal.removeEventListener === "function") {
+          signal.removeEventListener("abort", onAbort);
+        }
+        resolve();
+      }, ms);
+      if (signal && typeof signal.addEventListener === "function") {
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
+    });
+  }
+
+  function classifyOuterTransient429(errCode) {
+    switch (errCode) {
+      case "tunnel_busy":
+      case "tunnel_ip_busy":
+      case "tunnel_rate_limited":
+        return "relay";
+      case "e2ee_rpc_busy":
+        return "rpc_busy";
+      default:
+        return "";
+    }
+  }
+
+  function isIdempotentForTransientRetry(method, pathname, headersObj) {
+    const m = String(method || "GET").toUpperCase();
+    if (m === "GET" || m === "HEAD" || m === "OPTIONS") return true;
+    if (headersObj && typeof headersObj === "object") {
+      for (const k of Object.keys(headersObj)) {
+        const lk = k.toLowerCase();
+        if ((lk === "x-client-message-id" || lk === "idempotency-key") && String(headersObj[k] || "").trim()) {
+          return true;
+        }
+      }
+    }
+    const p = String(pathname || "");
+    if (p.endsWith("/api/v1/attachments")) return true;
+    return /\/(?:GetAllCascadeTrajectories|GetCascadeTrajectory|GetCascadeTrajectorySteps|GetAuthStatus|GetCascadeNuxes|GetUserStatus|SearchConversations|GetModelConfigs|GetAvailableCascadePlugins|GetMcpServerStates)$/.test(p);
+  }
+
+  function computeTransient429BackoffMs(attempt, retryAfterHeader) {
+    const bases = [220, 450, 850, 1350];
+    const idx = Math.max(0, Math.min(attempt, bases.length - 1));
+    let delayMs = bases[idx] + Math.floor(Math.random() * 250);
+    const parsedSec = parseInt(String(retryAfterHeader || "").trim(), 10);
+    if (Number.isFinite(parsedSec) && parsedSec > 1) {
+      delayMs = Math.max(delayMs, Math.min(parsedSec * 1000, 2500));
+    }
+    return Math.min(delayMs, 2500);
+  }
+
+  async function executeEncryptedRPC(parsedUrl, reqNorm, creds, retriedClockSkew, rateLimitAttempt = 0) {
     const activeCooldownMs = remainingDecryptRateLimitMs(creds.deviceId);
     if (activeCooldownMs > 0) {
       return buildSyntheticDecryptRateLimitResponse(activeCooldownMs);
+    }
+    const paceDelayMs = reserveRelayBurstDelayMs();
+    if (paceDelayMs > 0) {
+      await sleepAbortable(paceDelayMs, reqNorm.signal);
     }
     const method = reqNorm.method || "GET";
     const pathWithQuery = (parsedUrl.pathname || "/") + (parsedUrl.search || "");
@@ -230,6 +329,20 @@
         }
         if (errCode === "e2ee_decrypt_rate_limited") {
           recordDecryptRateLimit(creds.deviceId, parseRetryAfterSeconds(outerResp, 60));
+          return outerResp;
+        }
+        const transientKind = classifyOuterTransient429(errCode);
+        const canRetryTransient =
+          transientKind === "relay" ||
+          (transientKind === "rpc_busy" && isIdempotentForTransientRetry(method, parsedUrl.pathname, headersObj));
+        if (canRetryTransient && rateLimitAttempt < MAX_TRANSIENT_429_RETRIES) {
+          recordRelayBurstThrottle();
+          const backoffMs = computeTransient429BackoffMs(
+            rateLimitAttempt,
+            outerResp.headers?.get?.("Retry-After")
+          );
+          await sleepAbortable(backoffMs, reqNorm.signal);
+          return await executeEncryptedRPC(parsedUrl, reqNorm, creds, retriedClockSkew, rateLimitAttempt + 1);
         }
       }
       if (outerResp.status === 401) {
