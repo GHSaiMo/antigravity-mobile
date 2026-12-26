@@ -1692,9 +1692,12 @@ class MainActivity : ComponentActivity() {
         if (!isChangingConfigurations) {
             val powerManager = getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
             val keyguardManager = getSystemService(android.content.Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+            val hasCallFgs = com.antigravity.mobile.data.service.VoiceCallForegroundService.isSupported &&
+                com.antigravity.mobile.data.service.VoiceCallForegroundService.isActiveOrPending
             val keepScreenOffVoice = com.antigravity.mobile.ui.util.VoiceCallManager.shouldKeepFullDuplexOnBackground(
                 isScreenOff = powerManager != null && !powerManager.isInteractive,
-                isKeyguardLocked = keyguardManager?.isKeyguardLocked == true
+                isKeyguardLocked = keyguardManager?.isKeyguardLocked == true,
+                hasForegroundServiceSupport = hasCallFgs
             )
             com.antigravity.mobile.ui.util.VoiceCallManager.getInstance(applicationContext)
                 .onAppBackgrounded(isScreenOff = keepScreenOffVoice)

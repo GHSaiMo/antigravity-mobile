@@ -369,3 +369,54 @@ public nonisolated struct VoicePlaybackBufferState: Equatable, Sendable {
         return merged
     }
 }
+
+/// Pure Foundation policy governing iOS voice-call background grace recovery when running
+/// without `UIBackgroundModes: audio` (zero extra App Store background-audio review friction).
+public nonisolated enum VoiceBackgroundRecoveryPolicy {
+    public static let defaultAutoResumeWindowSeconds: TimeInterval = 45
+
+    public enum ForegroundAudioAction: Equatable, Sendable {
+        case none
+        case recover
+        case forceRebuild
+    }
+
+    /// When iOS suspends or tears down an active socket while the app is backgrounded/locked
+    /// (often milliseconds before the `beginBackgroundTask` expiration handler fires), preserve
+    /// a brief auto-resume snapshot instead of surfacing a spurious disconnect failure.
+    public static func shouldSuspendForBackgroundResume(
+        isInCall: Bool,
+        isAppInBackground: Bool,
+        hasActiveBaseURL: Bool
+    ) -> Bool {
+        isInCall && isAppInBackground && hasActiveBaseURL
+    }
+
+    /// Determines whether returning to the foreground within the grace window must resume a
+    /// paused player node or rebuild the audio engine after background route/config changes.
+    public static func foregroundAudioAction(
+        engineRunning: Bool,
+        playerPlaying: Bool,
+        isSettingUpEngine: Bool,
+        needsRecovery: Bool,
+        needsForceRebuild: Bool
+    ) -> ForegroundAudioAction {
+        if needsForceRebuild {
+            return .forceRebuild
+        }
+        if isSettingUpEngine {
+            return .none
+        }
+        if needsRecovery || !engineRunning || !playerPlaying {
+            return .recover
+        }
+        return .none
+    }
+
+    public static func shouldAutoResumeAfterBackgroundSuspend(
+        elapsedSeconds: TimeInterval,
+        maxResumeWindowSeconds: TimeInterval = defaultAutoResumeWindowSeconds
+    ) -> Bool {
+        elapsedSeconds.isFinite && elapsedSeconds >= 0 && elapsedSeconds <= maxResumeWindowSeconds
+    }
+}

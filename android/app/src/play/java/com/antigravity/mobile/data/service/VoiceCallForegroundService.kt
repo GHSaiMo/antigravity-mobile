@@ -9,7 +9,9 @@ import android.content.Context
  * to preserve zero foreground-service policy friction during Play Production onboarding.
  */
 object VoiceCallForegroundService {
+    const val isSupported: Boolean = false
     val isRunning: Boolean = false
+    val isActiveOrPending: Boolean = false
 
     fun startOrUpdate(
         context: Context,

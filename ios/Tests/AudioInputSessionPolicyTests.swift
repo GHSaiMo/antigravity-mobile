@@ -275,6 +275,74 @@ enum AudioInputSessionPolicyTests {
             assertEq(state.bufferedBytes, 0)
         }
 
+        // 12. VoiceBackgroundRecoveryPolicy preserves brief auto-resume on background socket drops and repairs paused/stale audio on foreground return.
+        do {
+            assertTrue(VoiceBackgroundRecoveryPolicy.shouldSuspendForBackgroundResume(isInCall: true, isAppInBackground: true, hasActiveBaseURL: true))
+            assertTrue(!VoiceBackgroundRecoveryPolicy.shouldSuspendForBackgroundResume(isInCall: true, isAppInBackground: false, hasActiveBaseURL: true))
+            assertTrue(!VoiceBackgroundRecoveryPolicy.shouldSuspendForBackgroundResume(isInCall: false, isAppInBackground: true, hasActiveBaseURL: true))
+            assertTrue(!VoiceBackgroundRecoveryPolicy.shouldSuspendForBackgroundResume(isInCall: true, isAppInBackground: true, hasActiveBaseURL: false))
+
+            assertEq(
+                VoiceBackgroundRecoveryPolicy.foregroundAudioAction(
+                    engineRunning: true,
+                    playerPlaying: true,
+                    isSettingUpEngine: false,
+                    needsRecovery: false,
+                    needsForceRebuild: false
+                ),
+                .none
+            )
+            assertEq(
+                VoiceBackgroundRecoveryPolicy.foregroundAudioAction(
+                    engineRunning: true,
+                    playerPlaying: false,
+                    isSettingUpEngine: false,
+                    needsRecovery: false,
+                    needsForceRebuild: false
+                ),
+                .recover,
+                "paused playerNode after background interruption must recover even if engine.isRunning is true"
+            )
+            assertEq(
+                VoiceBackgroundRecoveryPolicy.foregroundAudioAction(
+                    engineRunning: true,
+                    playerPlaying: true,
+                    isSettingUpEngine: false,
+                    needsRecovery: true,
+                    needsForceRebuild: true
+                ),
+                .forceRebuild,
+                "background route or engine configuration change must trigger forceRebuild on foreground return"
+            )
+            assertEq(
+                VoiceBackgroundRecoveryPolicy.foregroundAudioAction(
+                    engineRunning: false,
+                    playerPlaying: false,
+                    isSettingUpEngine: true,
+                    needsRecovery: true,
+                    needsForceRebuild: false
+                ),
+                .none,
+                "in-flight engine setup is not interrupted unless a forceRebuild was queued"
+            )
+            assertEq(
+                VoiceBackgroundRecoveryPolicy.foregroundAudioAction(
+                    engineRunning: false,
+                    playerPlaying: false,
+                    isSettingUpEngine: true,
+                    needsRecovery: true,
+                    needsForceRebuild: true
+                ),
+                .forceRebuild
+            )
+
+            assertTrue(VoiceBackgroundRecoveryPolicy.shouldAutoResumeAfterBackgroundSuspend(elapsedSeconds: 0))
+            assertTrue(VoiceBackgroundRecoveryPolicy.shouldAutoResumeAfterBackgroundSuspend(elapsedSeconds: 45))
+            assertTrue(!VoiceBackgroundRecoveryPolicy.shouldAutoResumeAfterBackgroundSuspend(elapsedSeconds: 45.1))
+            assertTrue(!VoiceBackgroundRecoveryPolicy.shouldAutoResumeAfterBackgroundSuspend(elapsedSeconds: -1))
+            assertTrue(!VoiceBackgroundRecoveryPolicy.shouldAutoResumeAfterBackgroundSuspend(elapsedSeconds: .nan))
+        }
+
         print("AudioInputSessionPolicyTests: ALL PASSED")
     }
 }

@@ -2,7 +2,11 @@ package com.antigravity.mobile.ui.util
 
 import com.antigravity.mobile.ui.util.loc
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -18,6 +22,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import com.antigravity.mobile.data.service.ApiClient
@@ -1161,10 +1166,46 @@ class VoiceCallManager(private val context: Context) {
             return if (parsed > 0L) parsed else null
         }
 
+        internal const val UNLOCK_STANDBY_GRACE_MS = 1_200L
+
         internal fun shouldKeepFullDuplexOnBackground(
+            isScreenOff: Boolean,
+            isKeyguardLocked: Boolean,
+            hasForegroundServiceSupport: Boolean = true
+        ): Boolean = hasForegroundServiceSupport && (isScreenOff || isKeyguardLocked)
+
+        /**
+         * 息屏全双工通话后用户解锁并直接切入桌面/其他 App（未回到 MainActivity）：
+         * 亮屏且已解锁超过短暂宽限仍未回到本应用前台时，自动转入后台静音待机防外放窜音。
+         */
+        internal fun shouldTransitionScreenOffToStandbyAfterUnlock(
+            isInCall: Boolean,
+            isScreenOffCall: Boolean,
+            isAppBackgrounded: Boolean,
+            isActivityForeground: Boolean,
+            isScreenInteractive: Boolean,
+            isKeyguardLocked: Boolean
+        ): Boolean = isInCall &&
+            isScreenOffCall &&
+            !isAppBackgrounded &&
+            !isActivityForeground &&
+            isScreenInteractive &&
+            !isKeyguardLocked
+
+        /**
+         * 用户在后台待机通知栏手动取消静音时，仅在屏幕实际熄灭或锁屏态下才标记为息屏通话。
+         */
+        internal fun shouldMarkScreenOffOnNotificationUnmute(
             isScreenOff: Boolean,
             isKeyguardLocked: Boolean
         ): Boolean = isScreenOff || isKeyguardLocked
+
+        /**
+         * 按当前有效音频路由选择实体音量键绑定流：媒体外放/有线媒体模式绑定 STREAM_MUSIC，
+         * 通话/蓝牙 HFP 模式绑定 STREAM_VOICE_CALL。
+         */
+        internal fun resolveVolumeControlStream(useMediaPlayback: Boolean): Int =
+            if (useMediaPlayback) AudioManager.STREAM_MUSIC else AudioManager.STREAM_VOICE_CALL
 
         fun resolvePlanModelInt(modelIdOrEnum: String?): Int {
             val raw = modelIdOrEnum?.trim().orEmpty()
@@ -1236,6 +1277,9 @@ class VoiceCallManager(private val context: Context) {
 
     private val _isMediaEchoGateActive = MutableStateFlow(false)
     val isMediaEchoGateActive: StateFlow<Boolean> = _isMediaEchoGateActive.asStateFlow()
+
+    private val _preferredVolumeControlStream = MutableStateFlow(AudioManager.STREAM_VOICE_CALL)
+    val preferredVolumeControlStream: StateFlow<Int> = _preferredVolumeControlStream.asStateFlow()
 
     private val _soundLevels = MutableStateFlow(List(18) { 0.12f })
     val soundLevels: StateFlow<List<Float>> = _soundLevels.asStateFlow()
@@ -1327,6 +1371,8 @@ class VoiceCallManager(private val context: Context) {
     @Volatile
     private var isScreenOffCall = false
     @Volatile
+    private var isActivityForeground = true
+    @Volatile
     private var audioMode = VoiceAudioMode.FOREGROUND_CALL
     @Volatile
     private var activeAudioProfile = EffectiveVoiceAudioProfile(useMediaPlayback = false, enableEchoGate = false)
@@ -1349,6 +1395,9 @@ class VoiceCallManager(private val context: Context) {
     private var audioFocusRequest: AudioFocusRequest? = null
     private var duckAudioFocusRequest: AudioFocusRequest? = null
     private var duckReleaseJob: Job? = null
+    private var unlockStandbyCheckJob: Job? = null
+    private val screenUnlockReceiverLock = Any()
+    private var screenUnlockReceiver: BroadcastReceiver? = null
     private var fallbackNarrationPlayer: NarrationAudioPlayer? = null
     private var audioDeviceCallback: AudioDeviceCallback? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -1449,9 +1498,11 @@ class VoiceCallManager(private val context: Context) {
         _soundLevels.value = List(18) { 0.12f }
         isAppBackgrounded = false
         isScreenOffCall = false
+        isActivityForeground = true
         audioMode = VoiceAudioMode.FOREGROUND_CALL
         activeAudioProfile = EffectiveVoiceAudioProfile(useMediaPlayback = false, enableEchoGate = false)
         _isMediaEchoGateActive.value = false
+        _preferredVolumeControlStream.value = AudioManager.STREAM_VOICE_CALL
         trackWrittenFrames = 0L
         estimatedPlaybackEndAtMs = 0L
         lastSpeakerActiveAtMs = 0L
@@ -1460,6 +1511,9 @@ class VoiceCallManager(private val context: Context) {
         preBackgroundMicMuted = false
         duckReleaseJob?.cancel()
         duckReleaseJob = null
+        unlockStandbyCheckJob?.cancel()
+        unlockStandbyCheckJob = null
+        unregisterScreenUnlockReceiver()
         agentSpeakingDecayJobRef.getAndSet(null)?.cancel()
         fallbackNarrationPlayer?.stop()
 
@@ -1513,6 +1567,9 @@ class VoiceCallManager(private val context: Context) {
         agentSpeakingDecayJobRef.getAndSet(null)?.cancel()
         duckReleaseJob?.cancel()
         duckReleaseJob = null
+        unlockStandbyCheckJob?.cancel()
+        unlockStandbyCheckJob = null
+        unregisterScreenUnlockReceiver()
         micCaptureJob?.cancel()
         micCaptureJob = null
         fallbackNarrationPlayer?.stop()
@@ -1521,6 +1578,7 @@ class VoiceCallManager(private val context: Context) {
         audioMode = VoiceAudioMode.FOREGROUND_CALL
         activeAudioProfile = EffectiveVoiceAudioProfile(useMediaPlayback = false, enableEchoGate = false)
         _isMediaEchoGateActive.value = false
+        _preferredVolumeControlStream.value = AudioManager.STREAM_VOICE_CALL
         trackWrittenFrames = 0L
         estimatedPlaybackEndAtMs = 0L
         lastSpeakerActiveAtMs = 0L
@@ -1593,8 +1651,21 @@ class VoiceCallManager(private val context: Context) {
             } else {
                 // User explicitly unmuted from notification controls while in background standby:
                 // promote back into active full-duplex audio so mic capture & speaker routing work immediately.
+                val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                val keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                val screenOffOrLocked = shouldMarkScreenOffOnNotificationUnmute(
+                    isScreenOff = powerManager != null && !powerManager.isInteractive,
+                    isKeyguardLocked = keyguardManager?.isKeyguardLocked == true
+                )
                 isAppBackgrounded = false
-                isScreenOffCall = true
+                isScreenOffCall = screenOffOrLocked
+                if (screenOffOrLocked) {
+                    registerScreenUnlockReceiverIfNeeded()
+                } else {
+                    unlockStandbyCheckJob?.cancel()
+                    unlockStandbyCheckJob = null
+                    unregisterScreenUnlockReceiver()
+                }
                 duckReleaseJob?.cancel()
                 duckReleaseJob = null
                 ioScope.launch {
@@ -1652,14 +1723,16 @@ class VoiceCallManager(private val context: Context) {
 
     /**
      * Activity 进入 onStop 时调用：
-     * - 息屏/锁屏（isScreenOff=true）且当前并非已处于后台待机：保持全双工通话不断流，
-     *   严格尊重用户手动静音状态，不销毁 AudioRecord/AudioTrack，通过前台服务 + PARTIAL_WAKE_LOCK 兜底保活；
-     * - 切入其他前台 App（isScreenOff=false，如抖音/YouTube）：
-     *   1. 自动静音麦克风（记住用户原静音态），物理停采 AudioRecord 彻底防外放窜音；
+     * - 息屏/锁屏（isScreenOff=true，且已由调用方确认具备前台服务保活能力）且当前并非已处于后台待机：
+     *   保持全双工通话不断流，严格尊重用户手动静音状态，不销毁 AudioRecord/AudioTrack，
+     *   通过前台服务 + PARTIAL_WAKE_LOCK 兜底保活，并监听解锁广播防止解锁后直切其他 App 窜音；
+     * - 切入其他前台 App（isScreenOff=false，如抖音/YouTube）或当前变体无 FGS 保活能力：
+     *   1. 自动静音麦克风（记住用户原静音态），物理停采 AudioRecord 彻底防外放窜音与无 FGS 静默黑洞；
      *   2. 释放通讯音频焦点并切回 MODE_NORMAL，让视频/蓝牙 A2DP 恢复完整音质；
-     *   3. 通过 direct 变体前台服务保持 /voice/ws 长连，待 AI 汇报时再短时压低混音播报。
+     *   3. 在 direct 变体下通过前台服务保持 /voice/ws 长连，待 AI 汇报时再短时压低混音播报。
      */
     fun onAppBackgrounded(isScreenOff: Boolean = false) {
+        isActivityForeground = false
         if (!_isInCall.value || !audioPipelineActive) return
         if (isScreenOff) {
             if (isAppBackgrounded) {
@@ -1667,10 +1740,29 @@ class VoiceCallManager(private val context: Context) {
                 return
             }
             isScreenOffCall = true
+            registerScreenUnlockReceiverIfNeeded()
             syncForegroundServiceNotification()
             return
         }
+        enterStandbyFromBackground()
+    }
+
+    /**
+     * 当系统超时或外部原因强制终止语音前台服务时调用：若当前仍处于息屏全双工且未回到前台，
+     * 立即切入后台静音待机释放 AudioRecord，避免失去 FGS 后陷入无声采集僵尸态。
+     */
+    fun onForegroundServiceStopped() {
+        if (!_isInCall.value || !audioPipelineActive) return
+        if (isScreenOffCall && !isAppBackgrounded && !isActivityForeground) {
+            enterStandbyFromBackground()
+        }
+    }
+
+    private fun enterStandbyFromBackground() {
         if (isAppBackgrounded) return
+        unlockStandbyCheckJob?.cancel()
+        unlockStandbyCheckJob = null
+        unregisterScreenUnlockReceiver()
         isScreenOffCall = false
         isAppBackgrounded = true
         preBackgroundMicMuted = _isMicMuted.value
@@ -1686,12 +1778,83 @@ class VoiceCallManager(private val context: Context) {
         syncForegroundServiceNotification()
     }
 
+    private fun registerScreenUnlockReceiverIfNeeded() {
+        synchronized(screenUnlockReceiverLock) {
+            if (screenUnlockReceiver != null) return
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context?, intent: Intent?) {
+                    val action = intent?.action ?: return
+                    if (!_isInCall.value || !isScreenOffCall || isAppBackgrounded || isActivityForeground) return
+                    if (action == Intent.ACTION_SCREEN_ON) {
+                        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                        if (km?.isKeyguardLocked == true) {
+                            // User merely lit the lock screen to glance at notifications; stay in screen-off call.
+                            return
+                        }
+                    }
+                    if (action == Intent.ACTION_USER_PRESENT || action == Intent.ACTION_SCREEN_ON) {
+                        scheduleUnlockStandbyCheck()
+                    }
+                }
+            }
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_USER_PRESENT)
+                addAction(Intent.ACTION_SCREEN_ON)
+            }
+            try {
+                // Per Android 14+ official guidance, receivers listening exclusively to protected
+                // system broadcasts (ACTION_USER_PRESENT / ACTION_SCREEN_ON) omit export flags.
+                context.applicationContext.registerReceiver(receiver, filter)
+                screenUnlockReceiver = receiver
+            } catch (e: Exception) {
+                Log.w("VoiceCallManager", "Failed to register screen unlock receiver: ${e.message}")
+            }
+        }
+    }
+
+    private fun unregisterScreenUnlockReceiver() {
+        val receiver = synchronized(screenUnlockReceiverLock) {
+            val current = screenUnlockReceiver
+            screenUnlockReceiver = null
+            current
+        } ?: return
+        try {
+            context.applicationContext.unregisterReceiver(receiver)
+        } catch (_: Exception) {}
+    }
+
+    private fun scheduleUnlockStandbyCheck() {
+        val gen = callGeneration
+        unlockStandbyCheckJob?.cancel()
+        unlockStandbyCheckJob = scope.launch {
+            delay(UNLOCK_STANDBY_GRACE_MS)
+            if (gen != callGeneration) return@launch
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            val shouldStandby = shouldTransitionScreenOffToStandbyAfterUnlock(
+                isInCall = _isInCall.value && audioPipelineActive,
+                isScreenOffCall = isScreenOffCall,
+                isAppBackgrounded = isAppBackgrounded,
+                isActivityForeground = isActivityForeground,
+                isScreenInteractive = pm == null || pm.isInteractive,
+                isKeyguardLocked = km?.isKeyguardLocked == true
+            )
+            if (shouldStandby) {
+                enterStandbyFromBackground()
+            }
+        }
+    }
+
     /**
      * 应用从后台/其他媒体 App（如抖音、YouTube）或锁屏亮屏切回前台时调用：
      * - 从其他 App 切回：恢复退后台前麦克风状态、重新申请语音焦点与首选路由；
      * - 从息屏通话亮屏回到前台：仅清除息屏标记并做轻量健康校验，不打断正在进行的通话音频。
      */
     fun onAppForegrounded() {
+        isActivityForeground = true
+        unlockStandbyCheckJob?.cancel()
+        unlockStandbyCheckJob = null
+        unregisterScreenUnlockReceiver()
         if (!_isInCall.value || !audioPipelineActive) return
         val wasBg = isAppBackgrounded
         isAppBackgrounded = false
@@ -2232,6 +2395,7 @@ class VoiceCallManager(private val context: Context) {
         }
         activeAudioProfile = desiredProfile
         _isMediaEchoGateActive.value = desiredProfile.enableEchoGate
+        _preferredVolumeControlStream.value = resolveVolumeControlStream(desiredProfile.useMediaPlayback)
         audioMode = VoiceAudioMode.FOREGROUND_CALL
         abandonDuckAudioFocus(audioManager)
         requestVoiceAudioFocus(audioManager, useMediaAttributes = desiredProfile.useMediaPlayback)
@@ -2285,6 +2449,7 @@ class VoiceCallManager(private val context: Context) {
             }
             activeAudioProfile = desiredProfile
             _isMediaEchoGateActive.value = desiredProfile.enableEchoGate
+            _preferredVolumeControlStream.value = resolveVolumeControlStream(desiredProfile.useMediaPlayback)
             if (audioManager != null) {
                 requestVoiceAudioFocus(audioManager, useMediaAttributes = desiredProfile.useMediaPlayback)
                 applyActiveAudioRouting(audioManager, desiredProfile, null)

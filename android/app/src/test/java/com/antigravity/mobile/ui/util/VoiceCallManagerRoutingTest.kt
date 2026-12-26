@@ -1,6 +1,7 @@
 package com.antigravity.mobile.ui.util
 
 import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import com.antigravity.mobile.data.service.PreferencesManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -492,6 +493,117 @@ class VoiceCallManagerRoutingTest {
         assertTrue(stopGen > nextGen)
         assertEquals(-1L, queue.enqueue(ByteArray(1000) { 9 }))
         assertEquals(null to 0L, queue.pollStep())
+    }
+
+    @Test
+    fun requiresForegroundServiceSupportForScreenOffFullDuplex() {
+        assertFalse(
+            VoiceCallManager.shouldKeepFullDuplexOnBackground(
+                isScreenOff = true,
+                isKeyguardLocked = false,
+                hasForegroundServiceSupport = false
+            )
+        )
+        assertFalse(
+            VoiceCallManager.shouldKeepFullDuplexOnBackground(
+                isScreenOff = false,
+                isKeyguardLocked = true,
+                hasForegroundServiceSupport = false
+            )
+        )
+        assertFalse(
+            VoiceCallManager.shouldKeepFullDuplexOnBackground(
+                isScreenOff = true,
+                isKeyguardLocked = true,
+                hasForegroundServiceSupport = false
+            )
+        )
+        assertTrue(
+            VoiceCallManager.shouldKeepFullDuplexOnBackground(
+                isScreenOff = true,
+                isKeyguardLocked = false,
+                hasForegroundServiceSupport = true
+            )
+        )
+    }
+
+    @Test
+    fun transitionsScreenOffCallToStandbyOnlyWhenUnlockedOutsideApp() {
+        // Unlocked into home/other app while Activity stays stopped -> must transition to standby
+        assertTrue(
+            VoiceCallManager.shouldTransitionScreenOffToStandbyAfterUnlock(
+                isInCall = true,
+                isScreenOffCall = true,
+                isAppBackgrounded = false,
+                isActivityForeground = false,
+                isScreenInteractive = true,
+                isKeyguardLocked = false
+            )
+        )
+        // Merely glancing at lock screen (still locked) -> stay in screen-off full duplex
+        assertFalse(
+            VoiceCallManager.shouldTransitionScreenOffToStandbyAfterUnlock(
+                isInCall = true,
+                isScreenOffCall = true,
+                isAppBackgrounded = false,
+                isActivityForeground = false,
+                isScreenInteractive = true,
+                isKeyguardLocked = true
+            )
+        )
+        // Screen turned off again before grace expired -> stay in screen-off full duplex
+        assertFalse(
+            VoiceCallManager.shouldTransitionScreenOffToStandbyAfterUnlock(
+                isInCall = true,
+                isScreenOffCall = true,
+                isAppBackgrounded = false,
+                isActivityForeground = false,
+                isScreenInteractive = false,
+                isKeyguardLocked = false
+            )
+        )
+        // Unlocked back into Multigravity foreground -> stay active
+        assertFalse(
+            VoiceCallManager.shouldTransitionScreenOffToStandbyAfterUnlock(
+                isInCall = true,
+                isScreenOffCall = true,
+                isAppBackgrounded = false,
+                isActivityForeground = true,
+                isScreenInteractive = true,
+                isKeyguardLocked = false
+            )
+        )
+        // Already in standby or explicitly unmuted while unlocked -> no redundant transition
+        assertFalse(
+            VoiceCallManager.shouldTransitionScreenOffToStandbyAfterUnlock(
+                isInCall = true,
+                isScreenOffCall = false,
+                isAppBackgrounded = false,
+                isActivityForeground = false,
+                isScreenInteractive = true,
+                isKeyguardLocked = false
+            )
+        )
+        assertFalse(
+            VoiceCallManager.shouldTransitionScreenOffToStandbyAfterUnlock(
+                isInCall = true,
+                isScreenOffCall = true,
+                isAppBackgrounded = true,
+                isActivityForeground = false,
+                isScreenInteractive = true,
+                isKeyguardLocked = false
+            )
+        )
+    }
+
+    @Test
+    fun marksScreenOffOnNotificationUnmuteAndBindsMatchingVolumeStream() {
+        assertTrue(VoiceCallManager.shouldMarkScreenOffOnNotificationUnmute(isScreenOff = true, isKeyguardLocked = false))
+        assertTrue(VoiceCallManager.shouldMarkScreenOffOnNotificationUnmute(isScreenOff = false, isKeyguardLocked = true))
+        assertFalse(VoiceCallManager.shouldMarkScreenOffOnNotificationUnmute(isScreenOff = false, isKeyguardLocked = false))
+
+        assertEquals(AudioManager.STREAM_VOICE_CALL, VoiceCallManager.resolveVolumeControlStream(useMediaPlayback = false))
+        assertEquals(AudioManager.STREAM_MUSIC, VoiceCallManager.resolveVolumeControlStream(useMediaPlayback = true))
     }
 
     @Test

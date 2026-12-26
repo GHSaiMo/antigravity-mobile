@@ -725,6 +725,8 @@ public final class VoiceCallManager {
     @ObservationIgnored private var isAppInBackground: Bool = false
     @ObservationIgnored private var autoMutedForBackground: Bool = false
     @ObservationIgnored private var preBackgroundMicMuted: Bool = false
+    @ObservationIgnored private var needsForegroundAudioRecovery: Bool = false
+    @ObservationIgnored private var needsForegroundAudioForceRebuild: Bool = false
     @ObservationIgnored private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
     @ObservationIgnored private var pendingResumeContext: (cascadeId: String, modelIdOrEnum: String?, baseURL: URL, suspendedAt: Date)?
     @ObservationIgnored private var fallbackNarrationPlayer: NarrationAudioPlayer?
@@ -799,7 +801,11 @@ public final class VoiceCallManager {
     private func handleWillEnterForeground() {
         endBackgroundTaskIfNeeded()
         let wasBg = isAppInBackground
+        let pendingRecovery = needsForegroundAudioRecovery
+        let pendingForceRebuild = needsForegroundAudioForceRebuild
         isAppInBackground = false
+        needsForegroundAudioRecovery = false
+        needsForegroundAudioForceRebuild = false
 
         if isInCall {
             if wasBg && autoMutedForBackground {
@@ -807,8 +813,20 @@ public final class VoiceCallManager {
                 audioEngine?.inputNode.isVoiceProcessingInputMuted = isMicMuted
                 autoMutedForBackground = false
             }
-            if audioEngine?.isRunning != true {
-                recoverAudioEngineAfterInterruption()
+            let action = VoiceBackgroundRecoveryPolicy.foregroundAudioAction(
+                engineRunning: audioEngine?.isRunning == true,
+                playerPlaying: playerNode?.isPlaying == true,
+                isSettingUpEngine: isSettingUpAudioEngine,
+                needsRecovery: pendingRecovery,
+                needsForceRebuild: pendingForceRebuild
+            )
+            switch action {
+            case .forceRebuild:
+                recoverAudioEngineAfterInterruption(forceRebuild: true)
+            case .recover:
+                recoverAudioEngineAfterInterruption(forceRebuild: false)
+            case .none:
+                break
             }
             return
         }
@@ -816,7 +834,8 @@ public final class VoiceCallManager {
         if let resume = pendingResumeContext {
             pendingResumeContext = nil
             // Only auto-resume if the user returned within a brief switch (<= 45s after OS background expiration).
-            if Date().timeIntervalSince(resume.suspendedAt) <= 45 {
+            let elapsed = Date().timeIntervalSince(resume.suspendedAt)
+            if VoiceBackgroundRecoveryPolicy.shouldAutoResumeAfterBackgroundSuspend(elapsedSeconds: elapsed) {
                 startCall(
                     cascadeId: resume.cascadeId,
                     modelIdOrEnum: resume.modelIdOrEnum,
@@ -826,20 +845,31 @@ public final class VoiceCallManager {
         }
     }
 
+    @discardableResult
+    private func suspendCallForBackgroundResumeIfPossible() -> Bool {
+        guard VoiceBackgroundRecoveryPolicy.shouldSuspendForBackgroundResume(
+            isInCall: isInCall,
+            isAppInBackground: isAppInBackground,
+            hasActiveBaseURL: activeBaseURL != nil
+        ), let url = activeBaseURL else {
+            return false
+        }
+        pendingResumeContext = (
+            cascadeId: activeCascadeId,
+            modelIdOrEnum: activeModelIdOrEnum,
+            baseURL: url,
+            suspendedAt: Date()
+        )
+        endCall(preserveFailure: false, keepPendingResume: true)
+        return true
+    }
+
     private func beginBackgroundGraceTaskIfNeeded() {
         guard backgroundTaskID == .invalid else { return }
         backgroundTaskID = UIApplication.shared.beginBackgroundTask(withName: "MultigravityVoiceCallGrace") { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                if self.isInCall, let url = self.activeBaseURL {
-                    self.pendingResumeContext = (
-                        cascadeId: self.activeCascadeId,
-                        modelIdOrEnum: self.activeModelIdOrEnum,
-                        baseURL: url,
-                        suspendedAt: Date()
-                    )
-                    self.endCall(preserveFailure: false, keepPendingResume: true)
-                }
+                _ = self.suspendCallForBackgroundResumeIfPossible()
                 self.endBackgroundTaskIfNeeded()
             }
         }
@@ -858,9 +888,14 @@ public final class VoiceCallManager {
         case .began:
             playerNode?.pause()
             audioEngine?.inputNode.isVoiceProcessingInputMuted = true
+            if isAppInBackground {
+                needsForegroundAudioRecovery = true
+            }
         case .ended:
             if !isAppInBackground {
                 recoverAudioEngineAfterInterruption()
+            } else {
+                needsForegroundAudioRecovery = true
             }
         @unknown default:
             break
@@ -873,10 +908,18 @@ public final class VoiceCallManager {
         case .newDeviceAvailable, .oldDeviceUnavailable:
             if !isAppInBackground {
                 recoverAudioEngineAfterInterruption(forceRebuild: true)
+            } else {
+                needsForegroundAudioRecovery = true
+                needsForegroundAudioForceRebuild = true
             }
         case .categoryChange, .override:
-            if !isAppInBackground && !isSettingUpAudioEngine && audioEngine?.isRunning != true {
-                recoverAudioEngineAfterInterruption(forceRebuild: true)
+            if !isAppInBackground {
+                if !isSettingUpAudioEngine && audioEngine?.isRunning != true {
+                    recoverAudioEngineAfterInterruption(forceRebuild: true)
+                }
+            } else {
+                needsForegroundAudioRecovery = true
+                needsForegroundAudioForceRebuild = true
             }
         default:
             break
@@ -930,6 +973,8 @@ public final class VoiceCallManager {
         isAppInBackground = (UIApplication.shared.applicationState == .background)
         autoMutedForBackground = false
         preBackgroundMicMuted = false
+        needsForegroundAudioRecovery = false
+        needsForegroundAudioForceRebuild = false
         fallbackNarrationPlayer?.stop()
         endBackgroundTaskIfNeeded()
         isInCall = true
@@ -981,6 +1026,8 @@ public final class VoiceCallManager {
         isAppInBackground = false
         autoMutedForBackground = false
         preBackgroundMicMuted = false
+        needsForegroundAudioRecovery = false
+        needsForegroundAudioForceRebuild = false
         if !keepPendingResume {
             pendingResumeContext = nil
         }
@@ -1201,6 +1248,9 @@ public final class VoiceCallManager {
     func handleSocketDidClose(generation gen: UInt64) {
         guard self.socketGeneration == gen else { return }
         if !isIntentionallyClosed {
+            if suspendCallForBackgroundResumeIfPossible() {
+                return
+            }
             endCall()
         }
     }
@@ -1208,6 +1258,10 @@ public final class VoiceCallManager {
     func handleSocketDidFail(error: Error, generation gen: UInt64) {
         guard self.socketGeneration == gen else { return }
         if !isIntentionallyClosed {
+            if suspendCallForBackgroundResumeIfPossible() {
+                print("[VoiceCall] WS dropped while backgrounded; armed auto-resume: \(error)")
+                return
+            }
             print("[VoiceCall] WS failed: \(error)")
             callState = .failed(String(localized: "语音连接中断"))
             endCall(preserveFailure: true)
@@ -1240,6 +1294,10 @@ public final class VoiceCallManager {
 
                 case .failure(let error):
                     if !self.isIntentionallyClosed {
+                        if self.suspendCallForBackgroundResumeIfPossible() {
+                            print("[VoiceCall] WS receive interrupted while backgrounded; armed auto-resume: \(error)")
+                            return
+                        }
                         print("[VoiceCall] WS receive error: \(error)")
                         self.callState = .failed(String(localized: "语音通话已断开"))
                         self.endCall(preserveFailure: true)
@@ -1352,8 +1410,12 @@ public final class VoiceCallManager {
                             guard let self,
                                   let installedEngine,
                                   self.audioEngine === installedEngine,
-                                  self.isInCall,
-                                  !self.isAppInBackground else {
+                                  self.isInCall else {
+                                return
+                            }
+                            if self.isAppInBackground {
+                                self.needsForegroundAudioRecovery = true
+                                self.needsForegroundAudioForceRebuild = true
                                 return
                             }
                             self.recoverAudioEngineAfterInterruption(forceRebuild: true)

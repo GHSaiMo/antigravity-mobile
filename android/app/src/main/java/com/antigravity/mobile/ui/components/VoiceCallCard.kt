@@ -30,7 +30,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -43,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -89,16 +87,6 @@ fun VoiceCallCard(
                     voiceSettingsSupported = false
                 }
             }
-        }
-    }
-
-    // 语音通话期间保持屏幕常亮活跃，避免手机自动休眠/熄屏断流
-    val currentView = LocalView.current
-    DisposableEffect(currentView) {
-        val previous = currentView.keepScreenOn
-        currentView.keepScreenOn = true
-        onDispose {
-            currentView.keepScreenOn = previous
         }
     }
 

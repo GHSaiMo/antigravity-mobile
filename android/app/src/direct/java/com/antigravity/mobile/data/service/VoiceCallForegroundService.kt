@@ -9,8 +9,11 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -35,26 +38,68 @@ class VoiceCallForegroundService : Service() {
     private var isInForeground: Boolean = false
     private val wakeLockGuard = Any()
     private var partialWakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+    private val wakeLockRenewHandler = Handler(Looper.getMainLooper())
+    private val wakeLockRenewRunnable = object : Runnable {
+        override fun run() {
+            if (!isInForeground) return
+            ensureWakeLockHeld()
+            scheduleWakeLockRenewal()
+        }
+    }
+
+    private fun scheduleWakeLockRenewal() {
+        wakeLockRenewHandler.removeCallbacks(wakeLockRenewRunnable)
+        if (isInForeground) {
+            wakeLockRenewHandler.postDelayed(wakeLockRenewRunnable, WAKE_LOCK_RENEW_INTERVAL_MS)
+        }
+    }
 
     private fun ensureWakeLockHeld() {
         synchronized(wakeLockGuard) {
             try {
-                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
-                val wl = partialWakeLock ?: pm.newWakeLock(
-                    PowerManager.PARTIAL_WAKE_LOCK,
-                    "Multigravity:VoiceCallKeepAlive"
-                ).apply {
-                    setReferenceCounted(false)
-                    partialWakeLock = this
+                val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                if (pm != null) {
+                    val wl = partialWakeLock ?: pm.newWakeLock(
+                        PowerManager.PARTIAL_WAKE_LOCK,
+                        "Multigravity:VoiceCallKeepAlive"
+                    ).apply {
+                        setReferenceCounted(false)
+                        partialWakeLock = this
+                    }
+                    wl.acquire(WAKE_LOCK_TIMEOUT_MS)
                 }
-                wl.acquire(WAKE_LOCK_TIMEOUT_MS)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to acquire voice call WakeLock: ${e.message}")
             }
+            try {
+                val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                if (wm != null) {
+                    val lock = wifiLock ?: run {
+                        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                        } else {
+                            @Suppress("DEPRECATION")
+                            WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                        }
+                        wm.createWifiLock(mode, "Multigravity:VoiceCallWifiKeepAlive").apply {
+                            setReferenceCounted(false)
+                            wifiLock = this
+                        }
+                    }
+                    if (!lock.isHeld) {
+                        lock.acquire()
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to acquire voice call WifiLock: ${e.message}")
+            }
         }
+        scheduleWakeLockRenewal()
     }
 
     private fun releaseWakeLock() {
+        wakeLockRenewHandler.removeCallbacks(wakeLockRenewRunnable)
         synchronized(wakeLockGuard) {
             try {
                 val wl = partialWakeLock
@@ -64,6 +109,15 @@ class VoiceCallForegroundService : Service() {
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to release voice call WakeLock: ${e.message}")
+            }
+            try {
+                val lock = wifiLock
+                wifiLock = null
+                if (lock != null && lock.isHeld) {
+                    lock.release()
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to release voice call WifiLock: ${e.message}")
             }
         }
     }
@@ -139,9 +193,11 @@ class VoiceCallForegroundService : Service() {
         }
 
         if (!postOrPromoteNotification(notif)) {
+            isPendingStart = false
             stopSelfResult(startId)
             return START_NOT_STICKY
         }
+        isPendingStart = false
         ensureWakeLockHeld()
         return START_NOT_STICKY
     }
@@ -263,6 +319,7 @@ class VoiceCallForegroundService : Service() {
 
     private fun stopForegroundAndSelf(startId: Int? = null) {
         releaseWakeLock()
+        isPendingStart = false
         val wasForeground = isInForeground
         isInForeground = false
         if (wasForeground) {
@@ -287,10 +344,12 @@ class VoiceCallForegroundService : Service() {
     override fun onTimeout(startId: Int, fgsType: Int) {
         Log.w(TAG, "VoiceCallForegroundService timed out (startId=$startId, fgsType=$fgsType); stopping")
         stopForegroundAndSelf(startId)
+        VoiceCallManager.getInstance(applicationContext).onForegroundServiceStopped()
     }
 
     override fun onDestroy() {
         releaseWakeLock()
+        isPendingStart = false
         isInForeground = false
         if (instance === this) {
             instance = null
@@ -304,6 +363,7 @@ class VoiceCallForegroundService : Service() {
         private const val TAG = "VoiceCallFGS"
         private const val NOTIFICATION_ID = 1102
         private const val WAKE_LOCK_TIMEOUT_MS = 2L * 60L * 60L * 1000L
+        private const val WAKE_LOCK_RENEW_INTERVAL_MS = 90L * 60L * 1000L
         const val ACTION_START_OR_UPDATE = "com.antigravity.mobile.action.VOICE_CALL_START_OR_UPDATE"
         const val ACTION_TOGGLE_MIC = "com.antigravity.mobile.action.VOICE_CALL_TOGGLE_MIC"
         const val ACTION_END_CALL = "com.antigravity.mobile.action.VOICE_CALL_END"
@@ -314,11 +374,19 @@ class VoiceCallForegroundService : Service() {
         const val EXTRA_AGENT_SPEAKING = "extra_agent_speaking"
         const val EXTRA_SCREEN_OFF_ACTIVE = "extra_screen_off_active"
 
+        const val isSupported: Boolean = true
+
         @Volatile
         private var instance: VoiceCallForegroundService? = null
 
+        @Volatile
+        private var isPendingStart: Boolean = false
+
         val isRunning: Boolean
             get() = instance?.isInForeground == true
+
+        val isActiveOrPending: Boolean
+            get() = isRunning || isPendingStart
 
         fun startOrUpdate(
             context: Context,
@@ -356,15 +424,18 @@ class VoiceCallForegroundService : Service() {
                 putExtra(EXTRA_SCREEN_OFF_ACTIVE, isScreenOffActive)
             }
             return try {
+                isPendingStart = true
                 ContextCompat.startForegroundService(appContext, intent)
                 true
             } catch (e: Exception) {
+                isPendingStart = false
                 Log.w(TAG, "Unable to start VoiceCallForegroundService: ${e.message}")
                 false
             }
         }
 
         fun stop(context: Context) {
+            isPendingStart = false
             val running = instance
             if (running != null) {
                 running.stopForegroundAndSelf()
