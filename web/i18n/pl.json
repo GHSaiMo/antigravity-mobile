@@ -3576,7 +3576,8 @@
     "该错误由电脑端 mgy 网关本地参数校验拦截，并非 Antigravity 服务端拒绝": "Ten błąd wynika z lokalnej walidacji parametrów w Gateway mgy, a nie z odrzucenia przez serwer Antigravity",
     "请检查当前操作的参数、名称或表单内容是否合法，或在电脑端运行 mgy update 升级网关后重试": "Sprawdź, czy parametry, nazwa lub pola formularza są prawidłowe, albo uruchom mgy update na komputerze i spróbuj ponownie",
     "可展开下方技术详情查看网关返回的具体错误码与说明": "Rozwiń Szczegóły techniczne poniżej, aby zobaczyć dokładny kod błędu i komunikat zwrócony przez Gateway",
-    "已归档": "Zarchiwizowane"
+    "已归档": "Zarchiwizowane",
+    "已固定": "Przypięte"
   },
   "rules": [
     [

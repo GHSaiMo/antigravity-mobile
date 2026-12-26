@@ -307,13 +307,16 @@ func summaryAnnotationProjectID(s map[string]interface{}) string {
 	return ""
 }
 
-// isDefaultCLISessionMap reports whether s belongs to Antigravity's synthetic CLI default project
-// ("default-cli-project") and has not been explicitly moved to another project via annotations.projectId
-// or resumed interactively in Desktop.
+// isDefaultCLISessionMap reports whether s is a CLI-originated session
+// (source == CORTEX_TRAJECTORY_SOURCE_CLI) belonging to Antigravity's synthetic CLI default project
+// ("default-cli-project") that has not been explicitly moved to another project via
+// annotations.projectId or resumed interactively in Desktop.
+// Ordinary Desktop conversations (source == "" or non-CLI) may legitimately live in
+// default-cli-project and remain visible in Desktop's sidebar, so they must never be flagged here.
 // On Desktop upstreams, Antigravity Desktop hides these CLI-only sessions from the conversation list;
 // on CLI upstreams (agy), interactive sessions in default-cli-project remain visible.
 func isDefaultCLISessionMap(s map[string]interface{}, id string) bool {
-	if s == nil || isSideQuestionTrajectoryMap(s, id) || isSummaryInteractivelyResumed(s) {
+	if s == nil || isSideQuestionTrajectoryMap(s, id) || isSummaryInteractivelyResumed(s) || !isCLISourceSummaryMap(s) {
 		return false
 	}
 	if annPID := summaryAnnotationProjectID(s); annPID != "" {
@@ -336,10 +339,15 @@ func isDefaultCLISessionMap(s map[string]interface{}, id string) bool {
 	return false
 }
 
-// isDefaultCLISessionWithOverrides evaluates whether a session should be treated as a
-// default-cli-project entry after accounting for upstream annotations.projectId, disk .pbtxt
-// project_id overrides, live upstream trajectoryMetadata.projectId, and SQLite hints.
+// isDefaultCLISessionWithOverrides evaluates whether a CLI-originated session should still be
+// treated as a default-cli-project entry after accounting for upstream annotations.projectId,
+// disk .pbtxt project_id overrides, live upstream trajectoryMetadata.projectId, and SQLite hints.
+// Overrides may only preserve or clear a CLI-sourced default-cli-project classification; they
+// never manufacture one for ordinary non-CLI Desktop conversations.
 func isDefaultCLISessionWithOverrides(summaryDefaultCLI, sqliteDefaultCLI bool, summaryAnnPID, diskAnnPID, summaryMetaPID string) bool {
+	if !summaryDefaultCLI && !sqliteDefaultCLI {
+		return false
+	}
 	if pid := strings.TrimSpace(summaryAnnPID); pid != "" {
 		return pid == defaultCLIProjectID
 	}
@@ -349,7 +357,7 @@ func isDefaultCLISessionWithOverrides(summaryDefaultCLI, sqliteDefaultCLI bool, 
 	if pid := strings.TrimSpace(summaryMetaPID); pid != "" {
 		return pid == defaultCLIProjectID
 	}
-	return summaryDefaultCLI || sqliteDefaultCLI
+	return true
 }
 
 func isHiddenForUpstreamMode(hiddenAlways, defaultCLISession, isCLIUpstream bool) bool {
@@ -496,10 +504,12 @@ func classifyPureSummaryRowVisibility(row cockpit.PureConversationSummaryRow) (h
 		row.CLIInvocationMode == 2 ||
 		isSubagentSourceValue(row.Source) ||
 		(isCLISourceValue(row.Source) && row.InteractionMode == 2))
-	if annPID := strings.TrimSpace(row.AnnotationsProjectID); annPID != "" {
-		defaultCLI = annPID == defaultCLIProjectID
-	} else {
-		defaultCLI = strings.TrimSpace(row.ProjectID) == defaultCLIProjectID
+	if isCLISourceValue(row.Source) {
+		if annPID := strings.TrimSpace(row.AnnotationsProjectID); annPID != "" {
+			defaultCLI = annPID == defaultCLIProjectID
+		} else {
+			defaultCLI = strings.TrimSpace(row.ProjectID) == defaultCLIProjectID
+		}
 	}
 	return hiddenAlways, defaultCLI, hasSubagentOrScript
 }
@@ -512,6 +522,7 @@ func isUpstreamSummaryItemHidden(cid string, sum upstreamTrajectorySummaryItem, 
 	if isSubagentSourceValue(sum.Source) {
 		return true
 	}
+	isCLISrc := isCLISourceValue(sum.Source) || (sum.TrajectoryMetadata != nil && isCLISourceValue(sum.TrajectoryMetadata.Source))
 	if sum.TrajectoryMetadata != nil {
 		meta := sum.TrajectoryMetadata
 		if meta.IsBattleModeFork {
@@ -523,11 +534,11 @@ func isUpstreamSummaryItemHidden(cid string, sum upstreamTrajectorySummaryItem, 
 		if sourceMetadataHasToolOrigin(meta.SourceMetadata) && meta.RootConversationID != "" && meta.RootConversationID != cid {
 			return true
 		}
-		if !resumed && isCLISourceValue(sum.Source) && isNonInteractiveModeValue(meta.InteractionMode) {
+		if !resumed && isCLISrc && isNonInteractiveModeValue(meta.InteractionMode) {
 			return true
 		}
 	}
-	if !isCLIUpstream && !resumed {
+	if !isCLIUpstream && !resumed && isCLISrc {
 		pid, movedOutside := effectiveSummaryProjectID(sum)
 		if !movedOutside {
 			if pid == defaultCLIProjectID || (pid == "" && strings.TrimSpace(sum.ProjectID) == defaultCLIProjectID) {

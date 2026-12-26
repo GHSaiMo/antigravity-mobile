@@ -1882,6 +1882,7 @@ type upstreamTrajectorySummaryItem struct {
 		InteractivelyResumed bool   `json:"interactivelyResumed,omitempty"`
 	} `json:"annotations"`
 	TrajectoryMetadata *struct {
+		Source               interface{}            `json:"source,omitempty"`
 		ProjectID            string                 `json:"projectId,omitempty"`
 		WorkspaceUris        []string               `json:"workspaceUris"`
 		ParentConversationID string                 `json:"parentConversationId,omitempty"`

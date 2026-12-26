@@ -57,6 +57,7 @@ type archivedSummaryProbe struct {
 		WorkspaceFolderAbsoluteURI string `json:"workspaceFolderAbsoluteUri"`
 	} `json:"workspaces"`
 	TrajectoryMetadata *struct {
+		Source               interface{}            `json:"source"`
 		ParentConversationID string                 `json:"parentConversationId"`
 		RootConversationID   string                 `json:"rootConversationId"`
 		IsBattleModeFork     bool                   `json:"isBattleModeFork"`
@@ -84,6 +85,7 @@ func (p *archivedSummaryProbe) isHiddenForUpstream(id string, isCLIUpstream bool
 		isSubagentSourceValue(p.Source) || hMeta.hasSubagentOrScript {
 		return true
 	}
+	isCLISrc := isCLISourceValue(p.Source) || (p.TrajectoryMetadata != nil && isCLISourceValue(p.TrajectoryMetadata.Source))
 	if m := p.TrajectoryMetadata; m != nil {
 		if !resumed && isSourceMetadataHidden(m.SourceMetadata) {
 			return true
@@ -97,10 +99,10 @@ func (p *archivedSummaryProbe) isHiddenForUpstream(id string, isCLIUpstream bool
 				return true
 			}
 		}
-		if !resumed && isCLISourceValue(p.Source) && (isNonInteractiveModeValue(m.InteractionMode) || isNonInteractiveModeValue(p.InteractionMode)) {
+		if !resumed && isCLISrc && (isNonInteractiveModeValue(m.InteractionMode) || isNonInteractiveModeValue(p.InteractionMode)) {
 			return true
 		}
-	} else if !resumed && isCLISourceValue(p.Source) && isNonInteractiveModeValue(p.InteractionMode) {
+	} else if !resumed && isCLISrc && isNonInteractiveModeValue(p.InteractionMode) {
 		return true
 	}
 	if !isCLIUpstream && !resumed {
@@ -116,10 +118,12 @@ func (p *archivedSummaryProbe) isHiddenForUpstream(id string, isCLIUpstream bool
 			summaryMetaPID = strings.TrimSpace(p.ProjectID)
 		}
 		summaryDefCLI := false
-		if summaryAnnPID != "" {
-			summaryDefCLI = summaryAnnPID == defaultCLIProjectID
-		} else if summaryMetaPID == defaultCLIProjectID {
-			summaryDefCLI = true
+		if isCLISrc {
+			if summaryAnnPID != "" {
+				summaryDefCLI = summaryAnnPID == defaultCLIProjectID
+			} else if summaryMetaPID == defaultCLIProjectID {
+				summaryDefCLI = true
+			}
 		}
 		if isDefaultCLISessionWithOverrides(summaryDefCLI, hMeta.defaultCLIProject, summaryAnnPID, diskAnnPID, summaryMetaPID) {
 			return true
@@ -338,11 +342,12 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 			continue
 		}
 		diskAnnPID := ""
+		probeIsCLISrc := isCLISourceValue(probe.Source) || (probe.TrajectoryMetadata != nil && isCLISourceValue(probe.TrajectoryMetadata.Source))
 		if !isCLIUpstream && (probe.Annotations == nil || strings.TrimSpace(probe.Annotations.ProjectID) == "") &&
 			!probe.Cloud && !p.IsCloudCascade(id) && !p.IsRemoteControlCascade(id) &&
 			(hMeta.defaultCLIProject ||
-				(probe.TrajectoryMetadata != nil && strings.TrimSpace(probe.TrajectoryMetadata.ProjectID) == defaultCLIProjectID) ||
-				strings.TrimSpace(probe.ProjectID) == defaultCLIProjectID) {
+				(probeIsCLISrc && ((probe.TrajectoryMetadata != nil && strings.TrimSpace(probe.TrajectoryMetadata.ProjectID) == defaultCLIProjectID) ||
+					strings.TrimSpace(probe.ProjectID) == defaultCLIProjectID))) {
 			diskAnnPID = readAnnotationFieldsInDirs(annHomeCandidates, id).projectID
 		}
 		if probe.isHiddenForUpstream(id, isCLIUpstream, diskAnnPID, hMeta) {

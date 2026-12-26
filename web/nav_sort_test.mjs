@@ -249,3 +249,192 @@ test("side questions never show unread state, keep active statuses, and restore 
   assert.equal(isConversationUnread(promotedStandalone), true);
   assert.equal(getConversationActiveTier(promotedStandalone), 3);
 });
+
+function loadNavRenderHarness() {
+  const storage = new Map();
+  const pushedPatches = [];
+  const listEl = {
+    innerHTML: "",
+    childElementCount: 0,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+    classList: { contains: () => false, add: () => {}, remove: () => {} },
+  };
+  const stickyEl = {
+    innerHTML: "",
+    classList: { add: () => {}, remove: () => {}, contains: () => false },
+  };
+  const sandbox = {
+    console,
+    Date,
+    RegExp,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Math,
+    Promise,
+    Error,
+    JSON,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    setInterval: () => 1,
+    clearInterval: () => {},
+    requestAnimationFrame: (cb) => cb(),
+    window: {
+      addEventListener: () => {},
+      matchMedia: () => ({ matches: true }),
+      I18n: { isZhHans: () => true, isZh: () => true, getLang: () => "zh-CN" },
+      WorkbenchPrefs: {
+        folderCollapse: () => false,
+        filterOverflow: () => false,
+        branchBadge: () => false,
+        isFloatingComposerEnabled: () => false,
+      },
+      MgyDraftsSync: { listSessionDrafts: () => [] },
+    },
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    },
+    document: {
+      getElementById: (id) => {
+        if (id === "conversations-list") return listEl;
+        if (id === "conversations-sticky-header") return stickyEl;
+        return null;
+      },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+      body: { classList: { contains: () => false, add: () => {}, remove: () => {} } },
+    },
+    navigator: { onLine: true },
+    location: { origin: "https://example.invalid", search: "", pathname: "/" },
+    fetch: (url, opts = {}) => {
+      if (url === "/gateway/conversation-order" && opts.method === "POST") {
+        pushedPatches.push(JSON.parse(opts.body));
+      }
+      return Promise.resolve({ ok: true, json: async () => ({}) });
+    },
+    t: (s) => s,
+    escapeHtml: (s) => String(s ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;"),
+    DraftManager: { has: () => false, getDraft: () => null },
+    isConversationListActive: () => true,
+    formatConversationTitle: (ann, sum, fb) => ann?.title || sum || fb || "Untitled",
+    formatRelativeTime: () => "1m",
+    formatConvPrBadge: () => "",
+    isSubagentSummary: () => false,
+    renderCloudIconHtml: () => "",
+    renderSideQuestionIconHtml: () => "",
+    renderScheduledAlarmIconHtml: () => "",
+    renderMutedBellIconHtml: () => "",
+    scheduleWebActiveTasksPrefetch: () => {},
+    syncSplitSelectedCard: () => {},
+    syncReturnedConversationCard: () => {},
+    updateAppBadgeFromList: () => {},
+    activeCascadeId: "",
+    activeDraftSession: null,
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.self = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(navSource, sandbox, { filename: "web/js/nav.js" });
+  return { sandbox, listEl, storage, pushedPatches };
+}
+
+test("PWA grouped mode extracts cross-project pinned conversations into top Pinned section without duplicating and keeps collapse local-only", () => {
+  const { sandbox, listEl, storage, pushedPatches } = loadNavRenderHarness();
+  const orderState = sandbox.window.gatewayOrderState;
+  orderState.pinnedConversationOrder = ["pin-chat", "pin-alpha"];
+  orderState.customFolderOrder = ["project:proj-old", "project:proj-new"];
+  orderState.folderOrderAnchored = false;
+  sandbox.localStorage.setItem("mgy_group_by_workspace", "1");
+
+  const summaries = {
+    "pin-alpha": {
+      summary: "Pinned In Alpha",
+      status: "CASCADE_RUN_STATUS_IDLE",
+      lastModifiedTime: "2026-12-26T08:00:00Z",
+      workspaceName: "AlphaRepo",
+      trajectoryMetadata: { projectId: "proj-alpha" },
+      annotations: { pinned: true, title: "Pinned In Alpha" },
+    },
+    "pin-chat": {
+      summary: "Pinned Standalone",
+      status: "CASCADE_RUN_STATUS_IDLE",
+      lastModifiedTime: "2026-12-25T08:00:00Z",
+      workspaceName: "Chat",
+      trajectoryMetadata: { projectId: "outside-of-project" },
+      annotations: { pinned: true, title: "Pinned Standalone" },
+    },
+    "reg-new": {
+      summary: "Recent Project Conv",
+      status: "CASCADE_RUN_STATUS_IDLE",
+      lastModifiedTime: "2026-12-26T09:00:00Z",
+      workspaceName: "NewRepo",
+      trajectoryMetadata: { projectId: "proj-new" },
+    },
+    "reg-old": {
+      summary: "Older Project Conv",
+      status: "CASCADE_RUN_STATUS_IDLE",
+      lastModifiedTime: "2026-12-24T09:00:00Z",
+      workspaceName: "OldRepo",
+      trajectoryMetadata: { projectId: "proj-old" },
+    },
+  };
+
+  sandbox.renderConversationList(summaries, { forceReorder: true });
+  const html = listEl.innerHTML;
+
+  // 1. Top dedicated Pinned section appears first with cross-project pinnedConversationOrder.
+  const folderMatches = Array.from(html.matchAll(/<section[^>]*data-ws-folder-key="([^"]+)"/g), (m) => m[1]);
+  assert.deepEqual(folderMatches, ["__pinned__", "project:proj-new", "project:proj-old"]);
+  assert.match(html, /data-ws-folder-key="__pinned__"[^>]*data-ws-pinned-section="1"/);
+  assert.doesNotMatch(html, /data-ws-folder-pin="__pinned__"/);
+
+  // 2. Pinned conversations appear once (inside __pinned__, never duplicated in project folders below).
+  const slotMatches = Array.from(
+    html.matchAll(/data-drag-conv-id="([^"]+)"\s+data-drag-folder-key="([^"]+)"/g),
+    (m) => [m[1], m[2]]
+  );
+  assert.deepEqual(slotMatches, [
+    ["pin-chat", "__pinned__"],
+    ["pin-alpha", "__pinned__"],
+    ["reg-new", "project:proj-new"],
+    ["reg-old", "project:proj-old"],
+  ]);
+
+  // 3. Collapsing __pinned__ is strictly local-only and never pushes gateway order state.
+  sandbox.setWsFolderCollapsed("__pinned__", true);
+  assert.equal(sandbox.isWsFolderCollapsed("__pinned__"), true);
+  assert.equal(storage.get("mgy_pinned_convs_collapsed"), "1");
+  assert.equal(pushedPatches.length, 0);
+  assert.deepEqual(Array.from(orderState.collapsedFolderIds), []);
+
+  // Re-render reflects collapsed Pinned section without showing its cards.
+  sandbox.renderConversationList(summaries, { forceReorder: false });
+  assert.doesNotMatch(listEl.innerHTML, /data-drag-conv-id="pin-chat"/);
+  assert.match(listEl.innerHTML, /class="conv-ws-folder is-pinned-convs-section is-collapsed"/);
+
+  // 4. Anchoring customFolderOrder switches folder order to customFolderOrder while keeping __pinned__ first.
+  sandbox.setWsFolderCollapsed("__pinned__", false);
+  orderState.folderOrderAnchored = true;
+  sandbox.renderConversationList(summaries, { forceReorder: true });
+  const anchoredFolders = Array.from(listEl.innerHTML.matchAll(/<section[^>]*data-ws-folder-key="([^"]+)"/g), (m) => m[1]);
+  assert.deepEqual(anchoredFolders, ["__pinned__", "project:proj-old", "project:proj-new"]);
+
+  // 5. When no conversations are pinned, no Pinned section is rendered (zero UI change).
+  const unpinnedOnly = { "reg-new": summaries["reg-new"], "reg-old": summaries["reg-old"] };
+  sandbox.renderConversationList(unpinnedOnly, { forceReorder: true });
+  assert.doesNotMatch(listEl.innerHTML, /data-ws-pinned-section="1"/);
+  assert.doesNotMatch(listEl.innerHTML, /data-ws-folder-key="__pinned__"/);
+});

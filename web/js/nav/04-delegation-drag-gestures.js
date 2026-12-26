@@ -393,13 +393,13 @@ function scrollAndHighlightMovedFolder(listEl, folderKey) {
 }
 
 function reorderWorkspaceFolderKeys(listEl, fromKey, toKeyOrDelta) {
-  if (!listEl || !fromKey) return false;
+  if (!listEl || !fromKey || isPinnedConvsSectionKey(fromKey)) return false;
   listEl.classList.remove("is-folder-drag-collapsing");
   const pinnedSet = new Set(gatewayOrderState.pinnedFolderIds || []);
   const isPinned = pinnedSet.has(fromKey);
-  const peerKeys = Array.from(listEl.querySelectorAll(".conv-ws-folder[data-ws-folder-key]"))
+  const peerKeys = Array.from(listEl.querySelectorAll('.conv-ws-folder[data-ws-folder-key]:not([data-ws-pinned-section="1"])'))
     .map((el) => el.getAttribute("data-ws-folder-key"))
-    .filter((k) => Boolean(k) && pinnedSet.has(k) === isPinned);
+    .filter((k) => Boolean(k) && !isPinnedConvsSectionKey(k) && pinnedSet.has(k) === isPinned);
   const fromIdx = peerKeys.indexOf(fromKey);
   if (fromIdx < 0) return false;
   const toIdx = typeof toKeyOrDelta === "number"
@@ -424,7 +424,7 @@ function reorderWorkspaceFolderKeys(listEl, fromKey, toKeyOrDelta) {
 }
 
 function toggleWorkspaceFolderPin(key) {
-  if (!key) return;
+  if (!key || isPinnedConvsSectionKey(key)) return;
   const set = new Set(gatewayOrderState.pinnedFolderIds || []);
   if (set.has(key)) set.delete(key);
   else set.add(key);
@@ -436,12 +436,12 @@ function toggleWorkspaceFolderPin(key) {
 }
 
 function openWorkspaceFolderActionSheet(listEl, key, name) {
-  if (!window.MgyDialog?.actionSheet || !listEl || !key) return;
+  if (!window.MgyDialog?.actionSheet || !listEl || !key || isPinnedConvsSectionKey(key)) return;
   const pinnedSet = new Set(gatewayOrderState.pinnedFolderIds || []);
   const isPinned = pinnedSet.has(key);
-  const peerKeys = Array.from(listEl.querySelectorAll(".conv-ws-folder[data-ws-folder-key]"))
+  const peerKeys = Array.from(listEl.querySelectorAll('.conv-ws-folder[data-ws-folder-key]:not([data-ws-pinned-section="1"])'))
     .map((el) => el.getAttribute("data-ws-folder-key"))
-    .filter((k) => Boolean(k) && pinnedSet.has(k) === isPinned);
+    .filter((k) => Boolean(k) && !isPinnedConvsSectionKey(k) && pinnedSet.has(k) === isPinned);
   const idx = peerKeys.indexOf(key);
   const _t = (s) => (typeof t === "function" ? t(s) : s);
   const actions = [];
@@ -478,11 +478,12 @@ function bindConversationDragAndFolderControls(listEl) {
   listEl.addEventListener("touchstart", (e) => {
     const head = e.target.closest?.("[data-ws-folder-toggle]");
     if (!head || e.target.closest?.("[data-ws-folder-pin]") || e.touches.length !== 1) return;
+    const key = head.getAttribute("data-ws-folder-toggle");
+    if (!key || isPinnedConvsSectionKey(key)) return;
     suppressClickAfterLongPress = false;
     lpStartX = e.touches[0].clientX;
     lpStartY = e.touches[0].clientY;
     clearLP();
-    const key = head.getAttribute("data-ws-folder-toggle");
     const name = head.getAttribute("data-ws-folder-name") || "";
     lpTimer = setTimeout(() => {
       lpTimer = null;
@@ -503,10 +504,12 @@ function bindConversationDragAndFolderControls(listEl) {
   listEl.addEventListener("contextmenu", (e) => {
     const head = e.target.closest?.("[data-ws-folder-toggle]");
     if (!head || e.target.closest?.("[data-ws-folder-pin]")) return;
+    const key = head.getAttribute("data-ws-folder-toggle");
+    if (!key || isPinnedConvsSectionKey(key)) return;
     e.preventDefault();
     openWorkspaceFolderActionSheet(
       listEl,
-      head.getAttribute("data-ws-folder-toggle"),
+      key,
       head.getAttribute("data-ws-folder-name") || ""
     );
   });
@@ -530,7 +533,9 @@ function bindConversationDragAndFolderControls(listEl) {
     if (!key) return;
     const currentlyCollapsed = isWsFolderCollapsed(key);
     setWsFolderCollapsed(key, !currentlyCollapsed);
-    persistCollapsedWsFolders();
+    if (!isPinnedConvsSectionKey(key)) {
+      persistCollapsedWsFolders();
+    }
     renderConversationList(currentTrajectories || {}, { forceReorder: false });
   });
 
@@ -552,13 +557,14 @@ function bindConversationDragAndFolderControls(listEl) {
       return;
     }
     const head = e.target.closest?.(".conv-ws-folder-head");
-    const sec = head?.closest?.(".conv-ws-folder[data-ws-folder-key]");
+    const sec = head?.closest?.('.conv-ws-folder[data-ws-folder-key]:not([data-ws-pinned-section="1"])');
     if (!head || !sec) return;
     if (e.target.closest?.("[data-ws-folder-pin]")) {
       e.preventDefault();
       return;
     }
     const folderKey = sec.getAttribute("data-ws-folder-key");
+    if (!folderKey || isPinnedConvsSectionKey(folderKey)) return;
     dragPayload = { type: "folder", key: folderKey };
     sec.classList.add("is-dragging");
     if (e.dataTransfer) {
@@ -610,10 +616,10 @@ function bindConversationDragAndFolderControls(listEl) {
       return;
     }
     if (dragPayload.type === "folder") {
-      const sec = e.target.closest?.(".conv-ws-folder[data-ws-folder-key]");
+      const sec = e.target.closest?.('.conv-ws-folder[data-ws-folder-key]:not([data-ws-pinned-section="1"])');
       if (!sec) return;
       const folderKey = sec.getAttribute("data-ws-folder-key");
-      if (!folderKey || folderKey === dragPayload.key) return;
+      if (!folderKey || isPinnedConvsSectionKey(folderKey) || folderKey === dragPayload.key) return;
       const pinnedSet = new Set(gatewayOrderState.pinnedFolderIds || []);
       if (pinnedSet.has(dragPayload.key) !== pinnedSet.has(folderKey)) return;
       e.preventDefault();
@@ -688,13 +694,13 @@ function bindConversationDragAndFolderControls(listEl) {
       return;
     }
     if (dragPayload.type === "folder") {
-      const sec = e.target.closest?.(".conv-ws-folder[data-ws-folder-key]");
+      const sec = e.target.closest?.('.conv-ws-folder[data-ws-folder-key]:not([data-ws-pinned-section="1"])');
       if (!sec) return;
       const folderKey = sec.getAttribute("data-ws-folder-key");
       e.preventDefault();
       sec.classList.remove("is-drop-target");
       const fromKey = dragPayload.key;
-      if (!fromKey || !folderKey || fromKey === folderKey) {
+      if (!fromKey || !folderKey || isPinnedConvsSectionKey(fromKey) || isPinnedConvsSectionKey(folderKey) || fromKey === folderKey) {
         flushPendingListRenderAfterDrag();
         return;
       }

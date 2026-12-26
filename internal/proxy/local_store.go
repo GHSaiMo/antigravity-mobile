@@ -1174,7 +1174,7 @@ func EnrichSummariesHierarchyForDB(ctx context.Context, dbPath string, summaries
 					parentID:          pid,
 					depth:             depth,
 					hiddenAlways:      hiddenAlways,
-					defaultCLIProject: strings.TrimSpace(r.ProjectID) == defaultCLIProjectID,
+					defaultCLIProject: !isSideQ && isCLISourceValue(r.Source) && strings.TrimSpace(r.ProjectID) == defaultCLIProjectID,
 					isStandaloneFork:  isStandalone,
 				}
 				if pid != "" {

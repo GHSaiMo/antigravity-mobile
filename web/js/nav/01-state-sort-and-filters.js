@@ -1415,6 +1415,28 @@ window.setConversationSortOrder = setConversationSortOrder;
 
 const CONV_GROUP_STORAGE_KEY = "mgy_group_by_workspace";
 const CONV_COLLAPSED_FOLDERS_KEY = "mgy_collapsed_ws_folders";
+const PINNED_CONVS_SECTION_KEY = "__pinned__";
+const PINNED_CONVS_COLLAPSED_STORAGE_KEY = "mgy_pinned_convs_collapsed";
+let pinnedConvsSectionCollapsed = false;
+try {
+  pinnedConvsSectionCollapsed = localStorage.getItem(PINNED_CONVS_COLLAPSED_STORAGE_KEY) === "1";
+} catch (_) {}
+function isPinnedConvsSectionKey(folderKey) {
+  return folderKey === PINNED_CONVS_SECTION_KEY;
+}
+function isPinnedConvsSectionCollapsed() {
+  return Boolean(pinnedConvsSectionCollapsed);
+}
+function setPinnedConvsSectionCollapsed(collapsed) {
+  pinnedConvsSectionCollapsed = Boolean(collapsed);
+  try {
+    if (pinnedConvsSectionCollapsed) {
+      localStorage.setItem(PINNED_CONVS_COLLAPSED_STORAGE_KEY, "1");
+    } else {
+      localStorage.removeItem(PINNED_CONVS_COLLAPSED_STORAGE_KEY);
+    }
+  } catch (_) {}
+}
 const gatewayOrderState = {
   folderOrderAnchored: false,
   pinnedFolderIds: [],
