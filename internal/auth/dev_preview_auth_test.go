@@ -103,6 +103,34 @@ func TestDevPreviewTicketAndScopedCookieAuth(t *testing.T) {
 	if rec6.Code != http.StatusOK {
 		t.Fatalf("/gateway/dev-preview/ports with Bearer status=%d body=%s", rec6.Code, strings.TrimSpace(rec6.Body.String()))
 	}
+
+	// 6. TokenSourceFromContext distinguishes Bearer auth vs query-token auth for safe ?token= handling.
+	var gotSource TokenSource
+	sourceMW := AuthMiddlewareWithPolicy(store, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotSource = TokenSourceFromContext(r.Context())
+		w.WriteHeader(http.StatusOK)
+	}), AuthPolicy{})
+
+	reqBearer := httptest.NewRequest(http.MethodGet, "/gateway/dev-preview/5173/?token=viteWsTok123", nil)
+	reqBearer.RemoteAddr = "203.0.113.10:12345"
+	reqBearer.Header.Set("Authorization", "Bearer "+rawToken)
+	reqBearer.Header.Set("Upgrade", "websocket")
+	reqBearer.Header.Set("Connection", "Upgrade")
+	recBearer := httptest.NewRecorder()
+	sourceMW.ServeHTTP(recBearer, reqBearer)
+	if recBearer.Code != http.StatusOK || gotSource != TokenSourceBearer {
+		t.Fatalf("bearer WS auth status=%d source=%v, want 200 TokenSourceBearer", recBearer.Code, gotSource)
+	}
+
+	reqQuery := httptest.NewRequest(http.MethodGet, "/gateway/events?token="+rawToken, nil)
+	reqQuery.RemoteAddr = "203.0.113.10:12345"
+	reqQuery.Header.Set("Upgrade", "websocket")
+	reqQuery.Header.Set("Connection", "Upgrade")
+	recQuery := httptest.NewRecorder()
+	sourceMW.ServeHTTP(recQuery, reqQuery)
+	if recQuery.Code != http.StatusOK || gotSource != TokenSourceQuery {
+		t.Fatalf("query WS auth status=%d source=%v, want 200 TokenSourceQuery", recQuery.Code, gotSource)
+	}
 }
 
 func TestSecurityHeaders_DevPreviewVsControlAPI(t *testing.T) {

@@ -39,7 +39,18 @@ type contextKey string
 const (
 	// DeviceContextKey is the context key for the authenticated PairedDevice.
 	DeviceContextKey contextKey = "auth_device"
+	// TokenSourceContextKey records which credential channel authenticated the request.
+	TokenSourceContextKey contextKey = "auth_token_source"
 )
+
+// TokenSourceFromContext returns the TokenSource that authenticated the request, if any.
+func TokenSourceFromContext(ctx context.Context) TokenSource {
+	if ctx == nil {
+		return TokenSourceNone
+	}
+	src, _ := ctx.Value(TokenSourceContextKey).(TokenSource)
+	return src
+}
 
 // TokenSource identifies where an authentication token was extracted from.
 type TokenSource int
@@ -383,6 +394,7 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 		var device *PairedDevice
 		var guestShare *GuestShare
 		var guestStatusReason string
+		var authTokenSource TokenSource
 		var ok bool
 
 		// Hub inter-node token authentication (validated in constant time via Hub/NodeAgent callback).
@@ -492,6 +504,7 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 
 		if !ok || device == nil {
 			token, source := ExtractTokenWithSource(r)
+			authTokenSource = source
 			if token == "" {
 				auditWarn("AUTH_FAILURE", "reason", "missing_token", "ip", ExtractClientIP(r), "path", r.URL.Path)
 				writeAuthJSONError(w, r, http.StatusUnauthorized, "missing_token", "api.err.missing_token")
@@ -600,6 +613,9 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 				return
 			}
 			ctx := context.WithValue(r.Context(), DeviceContextKey, device)
+			if authTokenSource != TokenSourceNone {
+				ctx = context.WithValue(ctx, TokenSourceContextKey, authTokenSource)
+			}
 			ctx = context.WithValue(ctx, GuestShareContextKey, guestShare)
 			next.ServeHTTP(w, r.WithContext(ctx))
 			return
@@ -610,6 +626,9 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 
 		// Attach authenticated device to request context
 		ctx := context.WithValue(r.Context(), DeviceContextKey, device)
+		if authTokenSource != TokenSourceNone {
+			ctx = context.WithValue(ctx, TokenSourceContextKey, authTokenSource)
+		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

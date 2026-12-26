@@ -1374,21 +1374,45 @@ private enum DevPreviewDiagnosticScript {
       if (window.__MGY_DEV_PREVIEW_DIAG__) return;
       window.__MGY_DEV_PREVIEW_DIAG__ = true;
       var sent = 0;
+      var emptyChecked = false;
       function emit(kind, msg) {
-        if (sent >= 8) return;
+        if (sent >= 12) return;
         sent++;
         try {
           if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.mgyDevPreviewDiag) {
             window.webkit.messageHandlers.mgyDevPreviewDiag.postMessage({
               kind: String(kind || 'error'),
-              message: String(msg || '').slice(0, 220),
+              message: String(msg || '').replace(/[\r\n]+/g, ' ').slice(0, 220),
               path: String(location.pathname || '/').slice(0, 120)
             });
           }
         } catch (_) {}
       }
+      function safeSrcPath(el) {
+        try {
+          var raw = el && el.getAttribute && (el.getAttribute('src') || el.getAttribute('href'));
+          if (!raw) return '';
+          var u = new URL(raw, location.href);
+          return u.pathname ? (' (' + u.pathname.slice(0, 100) + ')') : '';
+        } catch (_) { return ''; }
+      }
+      function formatArg(a) {
+        if (a === null || a === undefined) return '';
+        if (typeof a === 'string') return a;
+        if (typeof a === 'object') {
+          if (typeof a.message === 'string' && a.message) {
+            return (a.name ? (a.name + ': ') : '') + a.message;
+          }
+          try { return JSON.stringify(a).slice(0, 140); } catch (_) {}
+        }
+        try { return String(a); } catch (_) { return ''; }
+      }
       window.addEventListener('error', function(e) {
-        var detail = (e && e.message) ? e.message : (e && e.target && e.target.tagName ? ('resource failed: ' + e.target.tagName) : 'script error');
+        var detail = (e && e.message)
+          ? e.message
+          : (e && e.target && e.target.tagName
+              ? ('resource failed: ' + e.target.tagName + safeSrcPath(e.target))
+              : 'script error');
         emit('error', detail);
       }, true);
       window.addEventListener('unhandledrejection', function(e) {
@@ -1396,6 +1420,43 @@ private enum DevPreviewDiagnosticScript {
         var detail = (r && r.message) ? r.message : String(r || 'unhandled rejection');
         emit('rejection', detail);
       });
+      try {
+        if (typeof console !== 'undefined' && typeof console.error === 'function') {
+          var origErr = console.error;
+          console.error = function() {
+            try {
+              var parts = [];
+              for (var i = 0; i < arguments.length && i < 4; i++) {
+                var s = formatArg(arguments[i]).trim();
+                if (s) parts.push(s);
+              }
+              if (parts.length > 0) emit('console_error', parts.join(' '));
+            } catch (_) {}
+            return origErr.apply(this, arguments);
+          };
+        }
+      } catch (_) {}
+      function checkEmptyDom() {
+        if (emptyChecked) return;
+        emptyChecked = true;
+        try {
+          var body = document.body;
+          if (!body) {
+            emit('empty_dom', 'no body readyState=' + document.readyState);
+            return;
+          }
+          var txt = (body.innerText || '').trim();
+          if (txt.length > 0) return;
+          if (body.querySelector && body.querySelector('canvas,svg,img,video,iframe,input,button,textarea')) return;
+          var mount = document.getElementById('app') || document.getElementById('root') || document.getElementById('__nuxt') || document.getElementById('__next');
+          var mountState = mount ? ('#' + mount.id + '(children=' + mount.childNodes.length + ')') : 'none';
+          var modScripts = document.querySelectorAll ? document.querySelectorAll('script[type="module"]').length : 0;
+          emit('empty_dom', 'body_empty mount=' + mountState + ' module_scripts=' + modScripts + ' readyState=' + document.readyState);
+        } catch (_) {}
+      }
+      window.addEventListener('load', function() {
+        setTimeout(checkEmptyDom, 1800);
+      }, { once: true });
     })();
     """#
 }
@@ -1667,9 +1728,20 @@ private final class DevPreviewBrowserController: NSObject {
     }
 
     func handleDiagnosticMessage(_ dict: [String: Any]) {
-        let kind = ((dict["kind"] as? String) ?? "error").trimmingCharacters(in: .whitespacesAndNewlines)
-        let rawMsg = ((dict["message"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let path = ((dict["path"] as? String) ?? "/").trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawKind = ((dict["kind"] as? String) ?? "error").trimmingCharacters(in: .whitespacesAndNewlines)
+        let filteredKind = String(rawKind.unicodeScalars.filter { s in
+            let v = s.value
+            return (v >= 0x30 && v <= 0x39) || (v >= 0x41 && v <= 0x5A) || (v >= 0x61 && v <= 0x7A) || v == 0x5F
+        }.prefix(24))
+        let kind = filteredKind.isEmpty ? "error" : filteredKind
+        let rawMsg = ((dict["message"] as? String) ?? "")
+            .replacingOccurrences(of: "\r", with: " ")
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let path = ((dict["path"] as? String) ?? "/")
+            .replacingOccurrences(of: "\r", with: "")
+            .replacingOccurrences(of: "\n", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !rawMsg.isEmpty else { return }
         let msg = rawMsg.count > 200 ? String(rawMsg.prefix(200)) + "…" : rawMsg
         DiagnosticLogStore.shared.record(

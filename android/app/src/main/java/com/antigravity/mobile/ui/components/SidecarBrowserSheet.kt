@@ -974,6 +974,8 @@ fun SidecarBrowserDialog(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var lastRelativeTarget by remember(launch) { mutableStateOf(initialLoadTarget) }
     val consoleErrorCount = remember(launch) { java.util.concurrent.atomic.AtomicInteger(0) }
+    val emptyDomCheckCount = remember(launch) { java.util.concurrent.atomic.AtomicInteger(0) }
+    var emptyDomProbeRunnable by remember(launch) { mutableStateOf<Runnable?>(null) }
     var bootstrapUrlToLoad by remember(launch) { mutableStateOf<String?>(null) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var webViewGeneration by remember(launch) { mutableIntStateOf(0) }
@@ -1071,6 +1073,8 @@ fun SidecarBrowserDialog(
     DisposableEffect(proxy) {
         onDispose {
             isDialogDisposed.set(true)
+            emptyDomProbeRunnable?.let { mainHandler.removeCallbacks(it) }
+            emptyDomProbeRunnable = null
             pendingFileCallback?.onReceiveValue(null)
             pendingFileCallback = null
             releaseCurrentWebView()
@@ -1464,6 +1468,8 @@ fun SidecarBrowserDialog(
 
                                     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                         super.onPageStarted(view, url, favicon)
+                                        emptyDomProbeRunnable?.let { mainHandler.removeCallbacks(it) }
+                                        emptyDomProbeRunnable = null
                                         isLoading = true
                                         errorMessage = null
                                         selectedElement = null
@@ -1476,10 +1482,12 @@ fun SidecarBrowserDialog(
                                         isLoading = false
                                         canGoBack = view?.canGoBack() == true
                                         canGoForward = view?.canGoForward() == true
+                                        var loadedPathForDiag: String? = null
                                         if (url != null && proxy.isOwnOrigin(url) && !url.contains(DesktopWorkbenchLoopbackProxy.BOOTSTRAP_PATH)) {
                                             runCatching {
                                                 val u = URI(url)
                                                 val p = u.rawPath?.takeIf { it.isNotEmpty() } ?: "/"
+                                                loadedPathForDiag = p.take(120)
                                                 val q = u.rawQuery?.let { "?$it" }.orEmpty()
                                                 val f = u.rawFragment?.let { "#$it" }.orEmpty()
                                                 val rel = "$p$q$f"
@@ -1495,6 +1503,51 @@ fun SidecarBrowserDialog(
                                                     lastRelativeTarget = rel
                                                 }
                                             }
+                                        }
+                                        if (launch.isDevPreview &&
+                                            view != null &&
+                                            loadedPathForDiag != null &&
+                                            errorMessage == null &&
+                                            emptyDomCheckCount.get() < 4
+                                        ) {
+                                            emptyDomProbeRunnable?.let { mainHandler.removeCallbacks(it) }
+                                            val diagPath = loadedPathForDiag!!
+                                            val probe = Runnable {
+                                                if (isDialogDisposed.get() || errorMessage != null || webViewRef !== view) return@Runnable
+                                                if (!proxy.isOwnOrigin(view.url)) return@Runnable
+                                                view.evaluateJavascript(
+                                                    """
+                                                    (function(){
+                                                      try {
+                                                        var b = document.body;
+                                                        if (!b) return 'no body readyState=' + document.readyState;
+                                                        if ((b.innerText || '').trim().length > 0) return '';
+                                                        if (b.querySelector && b.querySelector('canvas,svg,img,video,iframe,input,button,textarea')) return '';
+                                                        var m = document.getElementById('app') || document.getElementById('root') || document.getElementById('__nuxt') || document.getElementById('__next');
+                                                        var ms = m ? ('#' + m.id + '(children=' + m.childNodes.length + ')') : 'none';
+                                                        var mods = document.querySelectorAll ? document.querySelectorAll('script[type="module"]').length : 0;
+                                                        return 'body_empty mount=' + ms + ' module_scripts=' + mods + ' readyState=' + document.readyState;
+                                                      } catch (_) { return ''; }
+                                                    })();
+                                                    """.trimIndent()
+                                                ) { rawResult ->
+                                                    val clean = rawResult
+                                                        ?.trim()
+                                                        ?.removeSurrounding("\"")
+                                                        ?.replace("\\\"", "\"")
+                                                        ?.trim()
+                                                        .orEmpty()
+                                                    if (clean.isNotEmpty() && clean != "null" && emptyDomCheckCount.incrementAndGet() <= 4) {
+                                                        DiagnosticLogStore.record(
+                                                            tag = "DevPreview",
+                                                            message = "port=${launch.scopeSegment} empty_dom path=$diagPath: ${clean.take(200)}",
+                                                            level = "WARN"
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            emptyDomProbeRunnable = probe
+                                            mainHandler.postDelayed(probe, 1800L)
                                         }
                                         if (launch.isDevPreview && isPickerActiveRef.value) {
                                             syncPickerToWebView(true, view)

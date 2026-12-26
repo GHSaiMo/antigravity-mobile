@@ -197,3 +197,141 @@ func TestHandleWS_PreAuthNonBinaryFrameTripsDecryptRateLimit(t *testing.T) {
 		t.Fatalf("expected 3rd dial after 2 pre-auth non-binary failures to be 429, got status=%d err=%v", status, err)
 	}
 }
+
+func TestHandleWS_DevPreviewViteTokenAllowedWhenPrimaryAuthValid(t *testing.T) {
+	keyA := make([]byte, KeySize)
+	for i := range keyA {
+		keyA[i] = byte(i + 97)
+	}
+	const (
+		devA = "dev-ws-vite-a"
+		devB = "dev-ws-vite-b"
+		tokA = "tok_ws_vite_a_secret"
+		tokB = "tok_ws_vite_b_secret"
+	)
+
+	var innerDials atomic.Int32
+	gotURIs := make(chan string, 4)
+	inner := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		innerDials.Add(1)
+		gotURIs <- r.URL.RequestURI()
+		up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+		conn, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _, _ = conn.ReadMessage()
+	}))
+	defer inner.Close()
+
+	h := &Handler{
+		LookupKey: func(id string) ([]byte, bool) {
+			if id == devA {
+				return keyA, true
+			}
+			return nil, false
+		},
+		ValidateToken: func(tok string) (string, bool) {
+			switch tok {
+			case tokA:
+				return devA, true
+			case tokB:
+				return devB, true
+			default:
+				return "", false
+			}
+		},
+		LocalWSAddr: func() string { return strings.TrimPrefix(inner.URL, "http://") },
+	}
+
+	outerSrv := httptest.NewServer(http.HandlerFunc(h.HandleWS))
+	defer outerSrv.Close()
+	wsURL := "ws" + strings.TrimPrefix(outerSrv.URL, "http") + "/api/v1/e2ee/ws?d=" + devA
+
+	dialAndSendOpen := func(frame WSOpenFrame) (*websocket.Conn, error) {
+		c, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+		if err != nil {
+			return nil, err
+		}
+		openRaw, _ := json.Marshal(frame)
+		enc0, err := Encrypt(keyA, openRaw, FrameAAD(devA, "ws-open"))
+		if err != nil {
+			c.Close()
+			return nil, err
+		}
+		if err := c.WriteMessage(websocket.BinaryMessage, enc0); err != nil {
+			c.Close()
+			return nil, err
+		}
+		return c, nil
+	}
+
+	// 1. Cross-device gateway token in ?token= MUST STILL be rejected even on /gateway/dev-preview/.
+	c1, err := dialAndSendOpen(WSOpenFrame{
+		Path:    "/gateway/dev-preview/5173/?token=" + tokB,
+		Headers: map[string]string{"Authorization": "Bearer " + tokA},
+	})
+	if err != nil {
+		t.Fatalf("dial c1: %v", err)
+	}
+	_ = c1.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, _, err = c1.ReadMessage()
+	c1.Close()
+	if ce, ok := err.(*websocket.CloseError); !ok || ce.Text != "invalid_auth" {
+		t.Fatalf("cross-device token on dev-preview: got %v, want invalid_auth", err)
+	}
+
+	// 2. Unauthenticated ?token=<viteWsToken> (without Bearer/Cookie/ticket) MUST be rejected.
+	c2, err := dialAndSendOpen(WSOpenFrame{
+		Path: "/gateway/dev-preview/5173/?token=vT39wxKH8INW",
+	})
+	if err != nil {
+		t.Fatalf("dial c2: %v", err)
+	}
+	_ = c2.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, _, err = c2.ReadMessage()
+	c2.Close()
+	if ce, ok := err.(*websocket.CloseError); !ok || ce.Text != "invalid_auth" {
+		t.Fatalf("unauthenticated vite token on dev-preview: got %v, want invalid_auth", err)
+	}
+
+	// 3. Non-dev-preview route (/gateway/events) with unknown ?token= MUST still be rejected.
+	c3, err := dialAndSendOpen(WSOpenFrame{
+		Path:    "/gateway/events?token=vT39wxKH8INW",
+		Headers: map[string]string{"Authorization": "Bearer " + tokA},
+	})
+	if err != nil {
+		t.Fatalf("dial c3: %v", err)
+	}
+	_ = c3.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, _, err = c3.ReadMessage()
+	c3.Close()
+	if ce, ok := err.(*websocket.CloseError); !ok || ce.Text != "invalid_auth" {
+		t.Fatalf("unknown query token on /gateway/events: got %v, want invalid_auth", err)
+	}
+	if innerDials.Load() != 0 {
+		t.Fatalf("rejected attempts dialed loopback %d times", innerDials.Load())
+	}
+
+	// 4. Valid Bearer tokA + Vite 6 HMR ?token=vT39wxKH8INW on /gateway/dev-preview/5173/ succeeds and preserves ?token=.
+	c4, err := dialAndSendOpen(WSOpenFrame{
+		Path: "/gateway/dev-preview/5173/?token=vT39wxKH8INW",
+		Headers: map[string]string{
+			"Authorization":          "Bearer " + tokA,
+			"Sec-WebSocket-Protocol": "vite-hmr",
+		},
+	})
+	if err != nil {
+		t.Fatalf("dial c4: %v", err)
+	}
+	defer c4.Close()
+	select {
+	case uri := <-gotURIs:
+		if uri != "/gateway/dev-preview/5173/?token=vT39wxKH8INW" {
+			t.Fatalf("inner WS URI = %q, want /gateway/dev-preview/5173/?token=vT39wxKH8INW", uri)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for Vite HMR dev-preview inner WS dial")
+	}
+}

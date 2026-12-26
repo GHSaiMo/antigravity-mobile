@@ -1253,14 +1253,24 @@ const deviceCookieName = "agy_dt"
 // an inner E2EE HTTP request (Authorization: Bearer, Cookie: agy_dt, and query auth_token/token)
 // so HandleRPC can reject any cross-device credential mismatched against X-Mgy-E2EE-Device.
 func extractInnerAuthTokens(headers map[string]string, innerPath string) []string {
-	var tokens []string
+	headerOrCookie, queryTokens := extractInnerAuthTokensSplit(headers, innerPath)
+	if len(queryTokens) == 0 {
+		return headerOrCookie
+	}
+	out := make([]string, 0, len(headerOrCookie)+len(queryTokens))
+	out = append(out, headerOrCookie...)
+	out = append(out, queryTokens...)
+	return out
+}
+
+func extractInnerAuthTokensSplit(headers map[string]string, innerPath string) (headerOrCookieTokens, queryTokens []string) {
 	for k, v := range headers {
 		trimmedKey := strings.TrimSpace(k)
 		if strings.EqualFold(trimmedKey, "Authorization") {
 			val := strings.TrimSpace(v)
 			if len(val) > 7 && strings.EqualFold(val[:7], "Bearer ") {
 				if tok := strings.TrimSpace(val[7:]); tok != "" {
-					tokens = append(tokens, tok)
+					headerOrCookieTokens = append(headerOrCookieTokens, tok)
 				}
 			}
 			continue
@@ -1270,7 +1280,7 @@ func extractInnerAuthTokens(headers map[string]string, innerPath string) []strin
 			for _, c := range probeReq.Cookies() {
 				if c.Name == deviceCookieName {
 					if tok := strings.TrimSpace(c.Value); tok != "" {
-						tokens = append(tokens, tok)
+						headerOrCookieTokens = append(headerOrCookieTokens, tok)
 					}
 				}
 			}
@@ -1286,10 +1296,10 @@ func extractInnerAuthTokens(headers map[string]string, innerPath string) []strin
 		for _, key := range []string{"auth_token", "token"} {
 			for _, raw := range q[key] {
 				if tok := strings.TrimSpace(raw); tok != "" {
-					tokens = append(tokens, tok)
+					queryTokens = append(queryTokens, tok)
 				}
 			}
 		}
 	}
-	return tokens
+	return headerOrCookieTokens, queryTokens
 }

@@ -161,8 +161,9 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 	// cross-device Cookie/Header/Query/Ticket smuggling cannot authenticate as another device or admin.
 	openQuery := parsedOpenURL.Query()
 	ticketVal := strings.TrimSpace(openQuery.Get("ticket"))
-	allTokens := extractInnerAuthTokens(openReq.Headers, openReq.Path)
-	hasTicketOnly := ticketVal != "" && len(allTokens) == 0 && h.PeekTicketDevice != nil
+	headerOrCookieTokens, queryTokens := extractInnerAuthTokensSplit(openReq.Headers, openReq.Path)
+	isUpstreamProxyWS := isUpstreamProxyWSPath(parsedOpenURL.Path)
+	hasValidTicket := false
 	if ticketVal != "" {
 		if h.PeekTicketDevice != nil {
 			ticketDevID, valid := h.PeekTicketDevice(ticketVal)
@@ -170,22 +171,44 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 				_ = outerWS.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "invalid_auth"))
 				return
 			}
+			hasValidTicket = true
 		} else if h.ValidateToken != nil {
 			// Fail closed: ticket ownership cannot be verified when auth validation is enabled without PeekTicketDevice.
 			_ = outerWS.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "invalid_auth"))
 			return
 		}
 	}
+	hasTicketOnly := hasValidTicket && len(headerOrCookieTokens) == 0 && (len(queryTokens) == 0 || isUpstreamProxyWS)
 	if h.ValidateToken != nil {
-		if len(allTokens) > 0 {
-			for _, rawToken := range allTokens {
-				tokDevID, valid := h.ValidateToken(rawToken)
-				if !valid || tokDevID != deviceID {
-					_ = outerWS.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "invalid_auth"))
-					return
+		for _, rawToken := range headerOrCookieTokens {
+			tokDevID, valid := h.ValidateToken(rawToken)
+			if !valid || tokDevID != deviceID {
+				_ = outerWS.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "invalid_auth"))
+				return
+			}
+		}
+		hasVerifiedPrimaryAuth := len(headerOrCookieTokens) > 0 || hasValidTicket
+		if len(queryTokens) > 0 {
+			if isUpstreamProxyWS && hasVerifiedPrimaryAuth {
+				// On proxied dev-preview/sidecar WebSockets (e.g. Vite 6 HMR /?token=<wsToken>),
+				// allow upstream non-gateway ?token= values when the socket already authenticated
+				// via Bearer/Cookie/ticket, while STILL blocking any cross-device gateway token smuggling.
+				for _, rawToken := range queryTokens {
+					if tokDevID, valid := h.ValidateToken(rawToken); valid && tokDevID != deviceID {
+						_ = outerWS.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "invalid_auth"))
+						return
+					}
+				}
+			} else {
+				for _, rawToken := range queryTokens {
+					tokDevID, valid := h.ValidateToken(rawToken)
+					if !valid || tokDevID != deviceID {
+						_ = outerWS.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "invalid_auth"))
+						return
+					}
 				}
 			}
-		} else if !hasTicketOnly {
+		} else if !hasVerifiedPrimaryAuth {
 			_ = outerWS.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "missing_auth"))
 			return
 		}
@@ -576,6 +599,36 @@ func stripSidecarSessionCookie(rawCookie string) string {
 		kept = append(kept, c.Name+"="+c.Value)
 	}
 	return strings.Join(kept, "; ")
+}
+
+func isUpstreamProxyWSPath(p string) bool {
+	if !IsCanonicalCleanPath(p) {
+		return false
+	}
+	if strings.HasPrefix(p, "/gateway/sidecar-ui/") && len(p) > len("/gateway/sidecar-ui/") {
+		return true
+	}
+	const devPrefix = "/gateway/dev-preview/"
+	if !strings.HasPrefix(p, devPrefix) {
+		return false
+	}
+	rest := p[len(devPrefix):]
+	if rest == "" {
+		return false
+	}
+	portSeg := rest
+	if idx := strings.IndexByte(rest, '/'); idx >= 0 {
+		portSeg = rest[:idx]
+	}
+	if len(portSeg) == 0 || len(portSeg) > 5 {
+		return false
+	}
+	for i := 0; i < len(portSeg); i++ {
+		if portSeg[i] < '0' || portSeg[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // localWSOrigin returns a canonical same-origin Origin header matching Gorilla WebSocket's
