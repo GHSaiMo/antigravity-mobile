@@ -68,9 +68,11 @@ extension APIClient {
                    GatewayRuntimeState.shared.isGatewayIdOwnedByInactiveProfile(decodedGwId) {
                     return
                 }
-                if let plat = decoded.platform ?? decoded.os {
-                    AppSettings.shared.gatewayPlatform = plat
-                }
+                let resolvedPlat = ConnectionRoutePolicy.resolvedGatewayPlatform(
+                    os: decoded.os,
+                    platform: decoded.platform
+                )
+                AppSettings.shared.updateGatewayPlatformIfChanged(resolvedPlat)
                 GatewayVersionGuard.shared.observeGatewayStatus(
                     decoded,
                     expectedEpoch: reqEpoch,

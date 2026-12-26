@@ -507,4 +507,36 @@ public nonisolated enum ConnectionRoutePolicy {
             activeInterfaceNames: activeNames.sorted()
         )
     }
+
+    /// Canonicalizes gateway platform / OS strings (e.g. `"macOS (Chaos Stress Gateway)"`, `"darwin"`,
+    /// `"Windows 11"`, `"win32"`, `"Linux"`) into stable identifiers (`"darwin"`, `"windows"`, `"linux"`,
+    /// or lowercased fallback) so `/api/v1/pair`, `/gateway/status`, and endpoint probes never flip-flop
+    /// `@Observable` state across `AppSettings` and `GatewayProfileStore`.
+    public static func normalizedGatewayPlatform(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        let lower = trimmed.lowercased()
+        if lower == "darwin" || lower == "macos" || lower == "mac"
+            || lower.hasPrefix("macos ") || lower.hasPrefix("macos(")
+            || lower.hasPrefix("darwin ") || lower.hasPrefix("darwin(")
+            || lower.hasPrefix("mac os") {
+            return "darwin"
+        }
+        if lower == "windows" || lower == "win" || lower == "win32" || lower == "win64"
+            || lower.hasPrefix("windows ") || lower.hasPrefix("windows(") {
+            return "windows"
+        }
+        if lower == "linux"
+            || lower.hasPrefix("linux ") || lower.hasPrefix("linux(") {
+            return "linux"
+        }
+        return lower
+    }
+
+    /// Resolves a canonical gateway platform preferring `os` (`runtime.GOOS`) when present and falling
+    /// back to `platform` so verbose descriptive `platform` labels never override canonical OS values.
+    public static func resolvedGatewayPlatform(os: String?, platform: String?) -> String? {
+        normalizedGatewayPlatform(os) ?? normalizedGatewayPlatform(platform)
+    }
 }

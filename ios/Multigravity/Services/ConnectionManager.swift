@@ -229,23 +229,8 @@ public final class ConnectionManager {
         NetworkStatus.shared.clearVerifiedLanEndpoint()
     }
 
-    private static func normalizedGatewayPlatform(_ raw: String) -> String {
-        let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        switch lower {
-        case "darwin", "macos", "mac": return "darwin"
-        case "windows", "win": return "windows"
-        case "linux": return "linux"
-        default: return lower
-        }
-    }
-
     private func updateGatewayPlatformIfChanged(_ raw: String?, in settings: AppSettings) {
-        guard let raw, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        let normalized = Self.normalizedGatewayPlatform(raw)
-        let current = settings.gatewayPlatform.map(Self.normalizedGatewayPlatform)
-        if current != normalized {
-            settings.gatewayPlatform = normalized
-        }
+        settings.updateGatewayPlatformIfChanged(raw)
     }
     
     private let pathMonitor = NWPathMonitor()

@@ -210,7 +210,7 @@ public final class AppSettings {
 
     /// Guard flag set during atomic gateway profile switches so intermediate property assignments
     /// do not recursively write back or trigger redundant route-change broadcasts.
-    private var isApplyingGatewayProfile: Bool = false
+    @ObservationIgnored private var isApplyingGatewayProfile: Bool = false
 
     private func mirrorToActiveGatewayProfileIfNeeded() {
         guard !isApplyingGatewayProfile, !isDemoMode else { return }
@@ -837,16 +837,20 @@ public final class AppSettings {
         }
     }
     
+    public nonisolated static func normalizedGatewayPlatform(_ raw: String?) -> String? {
+        ConnectionRoutePolicy.normalizedGatewayPlatform(raw)
+    }
+
+    public func updateGatewayPlatformIfChanged(_ raw: String?) {
+        guard let normalized = Self.normalizedGatewayPlatform(raw) else { return }
+        if gatewayPlatform != normalized {
+            gatewayPlatform = normalized
+        }
+    }
+
     public var gatewayPlatform: String? {
         didSet {
-            if let val = gatewayPlatform?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-                let normalized: String
-                switch val {
-                case "darwin", "macos", "mac": normalized = "darwin"
-                case "windows", "win": normalized = "windows"
-                case "linux": normalized = "linux"
-                default: normalized = val
-                }
+            if let normalized = Self.normalizedGatewayPlatform(gatewayPlatform) {
                 UserDefaults.standard.set(normalized, forKey: gatewayPlatformKey)
             } else {
                 UserDefaults.standard.removeObject(forKey: gatewayPlatformKey)
@@ -856,10 +860,10 @@ public final class AppSettings {
     }
 
     public var gatewayPlatformDisplayName: String {
-        switch gatewayPlatform?.lowercased() {
-        case "windows", "win":
+        switch Self.normalizedGatewayPlatform(gatewayPlatform) {
+        case "windows":
             return String(localized: "Windows 网关")
-        case "darwin", "macos", "mac":
+        case "darwin":
             return String(localized: "Mac 网关")
         case "linux":
             return String(localized: "Linux 网关")
@@ -2200,7 +2204,8 @@ public final class AppSettings {
         if self.customServerURL != profile.customServerURL { self.customServerURL = profile.customServerURL }
         let nextActiveURL = profile.activeServerURL ?? (profile.rawServerURL.isEmpty ? nil : profile.rawServerURL)
         if self.activeServerURL != nextActiveURL { self.activeServerURL = nextActiveURL }
-        if self.gatewayPlatform != profile.platform { self.gatewayPlatform = profile.platform }
+        let normalizedProfilePlatform = Self.normalizedGatewayPlatform(profile.platform)
+        if self.gatewayPlatform != normalizedProfilePlatform { self.gatewayPlatform = normalizedProfilePlatform }
         if self.workspaceNotes != profile.workspaceNotes { self.workspaceNotes = profile.workspaceNotes }
         if self.cachedPermissionPreset != profile.cachedPermissionPreset { self.cachedPermissionPreset = profile.cachedPermissionPreset }
         if self.lastRemoteUIPrefsUpdatedAtMs != 0 { self.lastRemoteUIPrefsUpdatedAtMs = 0 }
@@ -2621,7 +2626,7 @@ public final class AppSettings {
         self.showAlwaysContextMeter = defaults.object(forKey: showAlwaysContextMeterKey) == nil
             ? true
             : defaults.bool(forKey: showAlwaysContextMeterKey)
-        self.gatewayPlatform = UserDefaults.standard.string(forKey: gatewayPlatformKey)
+        self.gatewayPlatform = Self.normalizedGatewayPlatform(UserDefaults.standard.string(forKey: gatewayPlatformKey))
         self.workspaceNotes = (UserDefaults.standard.dictionary(forKey: workspaceNotesKey) as? [String: String]) ?? [:]
         self.cachedPermissionPreset = UserDefaults.standard.string(forKey: cachedPermissionPresetKey) ?? "strict"
         self.showInputBarPermissionChip = UserDefaults.standard.bool(forKey: showInputBarPermissionChipKey)

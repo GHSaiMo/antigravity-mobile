@@ -104,16 +104,17 @@ extension APIClient {
             if let activeId = GatewayProfileStore.shared.activeProfileId {
                 let gwId = json["gateway_id"] as? String
                 let gwName = json["gateway_name"] as? String
-                let plat = json["platform"] as? String
+                let plat = ConnectionRoutePolicy.resolvedGatewayPlatform(
+                    os: json["os"] as? String,
+                    platform: json["platform"] as? String
+                )
                 GatewayProfileStore.shared.backfillGatewayMetadata(
                     profileId: activeId,
                     gatewayId: gwId,
                     gatewayName: gwName,
                     platform: plat
                 )
-                if let plat, !plat.isEmpty, AppSettings.shared.gatewayPlatform != plat {
-                    AppSettings.shared.gatewayPlatform = plat
-                }
+                AppSettings.shared.updateGatewayPlatformIfChanged(plat)
             }
         }
         return isConnected

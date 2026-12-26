@@ -452,11 +452,11 @@ public final class ConversationListViewModel {
     static let reorderCooldownSeconds: TimeInterval = 8.0
     var lastReorderUptime: TimeInterval = 0
     var pendingReorderTask: Task<Void, Never>? = nil
-    var lastCompatRefresh: Date = .distantPast
-    var isRefreshingCompat: Bool = false
-    var accountSwitchCompatTask: Task<Void, Never>? = nil
-    var lastResumeTime: Date = .distantPast
-    var lastNotifiedRouteURL: String? = nil
+    @ObservationIgnored var lastCompatRefresh: Date = .distantPast
+    @ObservationIgnored var isRefreshingCompat: Bool = false
+    @ObservationIgnored var accountSwitchCompatTask: Task<Void, Never>? = nil
+    @ObservationIgnored var lastResumeTime: Date = .distantPast
+    @ObservationIgnored var lastNotifiedRouteURL: String? = nil
     struct OrderSyncField: OptionSet {
         let rawValue: Int
         static let orderMode               = OrderSyncField(rawValue: 1 << 0)

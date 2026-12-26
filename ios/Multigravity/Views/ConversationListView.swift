@@ -554,27 +554,6 @@ public struct ConversationListView: View {
     }
     
     var selectedConversationID: String? { navigationPath.last?.id }
-    
-    /// Opens a conversation: replaces the detail on iPad, pushes on iPhone.
-    func compatBanner(_ text: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(.red)
-                .padding(.top, 2)
-            Text(text)
-                .font(.system(size: 13.5))
-                .foregroundColor(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.red.opacity(0.35), lineWidth: 1))
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
-    }
 
     var hardwareKeyboardShortcuts: some View {
         ZStack {
@@ -614,10 +593,9 @@ public struct ConversationListView: View {
     var listWithChrome: some View {
         pairedContentView
             .safeAreaInset(edge: .top, spacing: 0) {
-                // 升级自检：基础能力缺失时在首页顶部提示（任何状态下可见，包括加载失败）
-                if GatewayCompatStore.shared.compat.isIncompatible {
-                    compatBanner(GatewayCompatStore.shared.compat.bannerText)
-                }
+                // 升级自检：独立子视图隔离 GatewayCompatStore 观察，避免 /gateway/status 仅把
+                // checked 从 false 改为 true（横幅仍隐藏）时触发整个 ConversationListView / NavigationStack 重建。
+                GatewayCompatBannerInset()
             }
             .navigationTitle(resolvedHomeLargeTitle)
             .modifier(ConversationSearch(
@@ -1169,6 +1147,34 @@ public struct ConversationListView: View {
         }
     }
 
+}
+
+/// Isolated observer for `GatewayCompatStore.shared.compat` so non-incompatible status refreshes
+/// (`checked: false -> true`, `coreOk: true`) never invalidate `ConversationListView` or its `NavigationStack`.
+private struct GatewayCompatBannerInset: View {
+    private let compatStore = GatewayCompatStore.shared
+
+    var body: some View {
+        if compatStore.compat.isIncompatible {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.red)
+                    .padding(.top, 2)
+                Text(compatStore.compat.bannerText)
+                    .font(.system(size: 13.5))
+                    .foregroundColor(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.red.opacity(0.35), lineWidth: 1))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+        }
+    }
 }
 
 /// Isolated right-column `NavigationStack(path:)` for iPad / wide split layout so parent

@@ -150,8 +150,16 @@ struct MultigravityApp: App {
                     let res = try await PairingService.shared.pair(with: info)
                     logChaosAutoPair("success attempt=\(attempt) deviceId=\(res.deviceId)")
                     await MainActor.run {
-                        AppSettings.shared.refreshPairedState()
+                        if !AppSettings.shared.isPaired {
+                            AppSettings.shared.refreshPairedState()
+                        }
                         ConnectionManager.shared.ensureStarted()
+                    }
+                    // Yield past the initial OnboardingGuideView -> NavigationStack mount pass before
+                    // broadcasting `.networkRoutingPreferenceChanged` so list loading & compat refresh
+                    // never collide with NavigationRequestObserver on the first paired frame.
+                    try? await Task.sleep(nanoseconds: 120_000_000)
+                    await MainActor.run {
                         NotificationCenter.default.post(name: .networkRoutingPreferenceChanged, object: nil)
                     }
                     return

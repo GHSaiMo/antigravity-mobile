@@ -41,6 +41,7 @@ enum ConnectionRoutePolicyTests {
         testFastWifiLanDoesNotDowngradeFasterActivePrivateCustom()
         testVPNDetectionRejectsSystemUtunAndCarrierIPSecFalsePositives()
         testVPNDetectionRecognizesRealFullAndSplitTunnelVPNs()
+        testGatewayPlatformNormalizationAndResolution()
         print("ConnectionRoutePolicyTests passed")
     }
 
@@ -570,5 +571,39 @@ enum ConnectionRoutePolicyTests {
         )
         assertTrue(systemIKEv2.active, "user IKEv2/IPsec VPN routed via NWPath .other must be detected")
         assertEqual(systemIKEv2.activeInterfaceNames, ["ipsec0"], "IKEv2 ipsec0 should be reported")
+    }
+
+    static func testGatewayPlatformNormalizationAndResolution() {
+        assertEqual(ConnectionRoutePolicy.normalizedGatewayPlatform("darwin"), "darwin", "canonical darwin preserved")
+        assertEqual(ConnectionRoutePolicy.normalizedGatewayPlatform("macOS"), "darwin", "macOS maps to darwin")
+        assertEqual(ConnectionRoutePolicy.normalizedGatewayPlatform("macOS (Chaos Stress Gateway)"), "darwin", "verbose macOS label maps to darwin")
+        assertEqual(ConnectionRoutePolicy.normalizedGatewayPlatform("Mac OS X 15.2"), "darwin", "Mac OS label maps to darwin")
+        assertEqual(ConnectionRoutePolicy.normalizedGatewayPlatform("  Windows 11  "), "windows", "verbose Windows label maps to windows")
+        assertEqual(ConnectionRoutePolicy.normalizedGatewayPlatform("win32"), "windows", "win32 maps to windows")
+        assertEqual(ConnectionRoutePolicy.normalizedGatewayPlatform("Linux (Ubuntu 24.04)"), "linux", "verbose Linux label maps to linux")
+        assertEqual(ConnectionRoutePolicy.normalizedGatewayPlatform("   "), nil, "blank platform normalizes to nil")
+        assertEqual(ConnectionRoutePolicy.normalizedGatewayPlatform(nil), nil, "nil platform normalizes to nil")
+
+        // Prefer canonical `os` over descriptive `platform`, fall back to `platform` when `os` is empty/nil.
+        assertEqual(
+            ConnectionRoutePolicy.resolvedGatewayPlatform(os: "darwin", platform: "macOS (Chaos Stress Gateway)"),
+            "darwin",
+            "status os+platform resolves identically to pair platform"
+        )
+        assertEqual(
+            ConnectionRoutePolicy.resolvedGatewayPlatform(os: "linux", platform: "Ubuntu 24.04"),
+            "linux",
+            "canonical os takes precedence over distro-only platform label"
+        )
+        assertEqual(
+            ConnectionRoutePolicy.resolvedGatewayPlatform(os: nil, platform: "Windows (Desktop)"),
+            "windows",
+            "falls back to normalized platform when os is absent"
+        )
+        assertEqual(
+            ConnectionRoutePolicy.resolvedGatewayPlatform(os: "", platform: "macOS (Chaos Stress Gateway)"),
+            "darwin",
+            "falls back to normalized platform when os is empty"
+        )
     }
 }

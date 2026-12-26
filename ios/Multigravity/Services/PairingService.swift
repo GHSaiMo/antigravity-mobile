@@ -802,7 +802,10 @@ public final class PairingService: Sendable {
                 .nilIfEmpty
                 ?? GatewayProfileStore.deriveGatewayId(fromE2EEPubKeyB64: decoded.e2ee_gateway_pub ?? info.e2eePubKey)
             let resolvedGatewayName = decoded.gateway_name?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
-            let resolvedPlatform = decoded.platform ?? decoded.os ?? info.platform ?? info.os
+            let resolvedPlatform = ConnectionRoutePolicy.resolvedGatewayPlatform(
+                os: decoded.os ?? info.os,
+                platform: decoded.platform ?? info.platform
+            )
             let hasE2EEKey = (derivedE2EEKeyB64 != nil)
             
             // Classify endpoints and persist profile on MainActor
@@ -928,8 +931,25 @@ public final class PairingService: Sendable {
 
                 ActivityManager.shared.startRemoteTokenObservers()
                 PushNotificationManager.shared.syncAllTokensIfPaired(force: true)
+                let pairEpoch = GatewayRuntimeState.shared.epoch
                 Task {
+                    // Let the newly mounted root NavigationStack settle past its initial layout pass
+                    // before presenting the system notification permission prompt (whose scene
+                    // deactivation can collide with SwiftUI's NavigationRequestObserver).
+                    try? await Task.sleep(nanoseconds: 550_000_000)
+                    guard !Task.isCancelled,
+                          GatewayRuntimeState.shared.epoch == pairEpoch,
+                          AppSettings.shared.isPaired,
+                          !AppSettings.shared.isDemoMode else {
+                        return
+                    }
                     await PushNotificationManager.shared.refreshAuthorizationStatus()
+                    guard !Task.isCancelled,
+                          GatewayRuntimeState.shared.epoch == pairEpoch,
+                          AppSettings.shared.isPaired,
+                          !AppSettings.shared.isDemoMode else {
+                        return
+                    }
                     if PushNotificationManager.shared.authorizationStatus == .notDetermined {
                         _ = await PushNotificationManager.shared.requestAuthorizationAndRegister()
                     }

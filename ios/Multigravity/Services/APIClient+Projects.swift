@@ -37,7 +37,7 @@ extension APIClient {
         if let inferredPlatform {
             Task { @MainActor in
                 if AppSettings.shared.gatewayPlatform == nil {
-                    AppSettings.shared.gatewayPlatform = inferredPlatform
+                    AppSettings.shared.updateGatewayPlatformIfChanged(inferredPlatform)
                 }
             }
         }
@@ -146,7 +146,7 @@ extension APIClient {
         let decoded = try Self.makeProjectsDecoder().decode(LocalDirsResponse.self, from: data)
         if let platform = decoded.platform, !platform.isEmpty {
             Task { @MainActor in
-                AppSettings.shared.gatewayPlatform = platform
+                AppSettings.shared.updateGatewayPlatformIfChanged(platform)
             }
         }
         return decoded
