@@ -2635,7 +2635,11 @@ public final class AppSettings {
             self.conversationGroupBy = savedGroupedBool ? savedLastActiveGroupBy : .none
             self.groupConversationsByWorkspace = savedGroupedBool
         }
-        self.sortProjectFoldersByRecentActivity = defaults.bool(forKey: sortProjectFoldersByRecentActivityKey)
+        if defaults.object(forKey: sortProjectFoldersByRecentActivityKey) == nil {
+            self.sortProjectFoldersByRecentActivity = true
+        } else {
+            self.sortProjectFoldersByRecentActivity = defaults.bool(forKey: sortProjectFoldersByRecentActivityKey)
+        }
         self.showHomeStatusFilterBar = defaults.bool(forKey: showHomeStatusFilterBarKey)
         self.showConversationBranchBadge = defaults.bool(forKey: showConversationBranchBadgeKey)
         if defaults.object(forKey: cardIconWorkspaceFilterEnabledKey) == nil {

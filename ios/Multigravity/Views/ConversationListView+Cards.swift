@@ -99,7 +99,7 @@ extension ConversationListView {
                 }
 
                 Text(section.title)
-                    .font(.system(size: 13.5, weight: .semibold, design: workspaceDisplayFontDesign(for: section.title, preferDefault: section.isPureChat || section.groupBy == .status || section.groupBy == .environment)))
+                    .font(.system(size: 13.5, weight: .semibold, design: workspaceDisplayFontDesign(for: section.title, preferDefault: section.isPinnedSection || section.isPureChat || section.groupBy == .status || section.groupBy == .environment)))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .truncationMode(.tail)

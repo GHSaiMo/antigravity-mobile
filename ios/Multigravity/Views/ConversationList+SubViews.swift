@@ -1362,7 +1362,14 @@ struct WorkspaceDrawerPanelContent: View {
                     .minimumScaleFactor(0.76)
                     .allowsTightening(true)
 
-                Text("\(sections.count)")
+                let headerBadgeCount: Int = {
+                    if sections.first?.groupBy == .project {
+                        let projectsOnly = sections.filter { !$0.isPinnedSection }.count
+                        return projectsOnly > 0 ? projectsOnly : sections.count
+                    }
+                    return sections.count
+                }()
+                Text("\(headerBadgeCount)")
                     .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 7)
@@ -1417,14 +1424,14 @@ struct WorkspaceDrawerPanelContent: View {
                                     ZStack {
                                         RoundedRectangle(cornerRadius: 9, style: .continuous)
                                             .fill(
-                                                section.isPinned
+                                                (section.isPinned || section.isPinnedSection)
                                                     ? Color.orange.opacity(0.15)
                                                     : Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.06)
                                             )
                                             .frame(width: 30, height: 30)
-                                        Image(systemName: section.groupBy == .project ? (section.isPureChat ? "bubble.left.and.bubble.right.fill" : "folder.fill") : section.iconName)
+                                        Image(systemName: section.isPinnedSection ? "pin.fill" : (section.groupBy == .project ? (section.isPureChat ? "bubble.left.and.bubble.right.fill" : "folder.fill") : section.iconName))
                                             .font(.system(size: 12.5, weight: .semibold))
-                                            .foregroundStyle(section.isPinned ? Color.orange : Color.indigo)
+                                            .foregroundStyle((section.isPinned || section.isPinnedSection) ? Color.orange : Color.indigo)
                                     }
 
                                     VStack(alignment: .leading, spacing: 2) {
@@ -1435,7 +1442,7 @@ struct WorkspaceDrawerPanelContent: View {
                                                     .foregroundStyle(.orange)
                                             }
                                             Text(section.title)
-                                                .font(.system(size: 14, weight: .semibold, design: workspaceDisplayFontDesign(for: section.title, preferDefault: section.isPureChat)))
+                                                .font(.system(size: 14, weight: .semibold, design: workspaceDisplayFontDesign(for: section.title, preferDefault: section.isPinnedSection || section.isPureChat)))
                                                 .foregroundStyle(.primary)
                                                 .lineLimit(1)
                                             if section.isScheduledTask {

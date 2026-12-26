@@ -75,10 +75,12 @@ internal fun ConversationListViewModel.syncConversationOrderFromGatewayImpl() {
                         gatewayCustomConvOrder.any { it.key != "__flat__" && it.value.isNotEmpty() }
                 if (hasLocalCustomOrder) {
                     val gatewayMode = if (prefs.conversationSortOrder == PreferencesManager.SORT_ORDER_CREATED) "creation" else "activity"
-                    val collapsedNow = _collapsedFolderIds.value.sorted()
+                    val collapsedNow = _collapsedFolderIds.value
+                        .filterNot { isLocalOnlySectionId(it) }
+                        .sorted()
                     val expandedNow = (_allWorkspaceSections.value.map { it.folderId } + _workspaceSections.value.map { it.folderId })
                         .distinct()
-                        .filterNot { it in _collapsedFolderIds.value }
+                        .filterNot { isLocalOnlySectionId(it) || it in _collapsedFolderIds.value }
                         .sorted()
                     apiClient.updateConversationOrder(
                         orderMode = gatewayMode,
@@ -188,14 +190,17 @@ internal fun ConversationListViewModel.pushConversationOrderPatch(
     }
 }
 
+internal fun isLocalOnlySectionId(folderId: String): Boolean =
+    folderId == WorkbenchGroupingEngine.PINNED_CONVERSATIONS_SECTION_ID
+
 internal fun ConversationListViewModel.pushFolderCollapseState(knownFolderIds: Set<String> = emptySet()) {
-    val collapsed = _collapsedFolderIds.value
+    val collapsed = _collapsedFolderIds.value.filterNot { isLocalOnlySectionId(it) }.toSet()
     val allKnown = LinkedHashSet<String>()
-    _allWorkspaceSections.value.forEach { allKnown.add(it.folderId) }
-    _workspaceSections.value.forEach { allKnown.add(it.folderId) }
-    allKnown.addAll(gatewayExpandedFolderIds)
-    allKnown.addAll(gatewayCollapsedFolderIds)
-    allKnown.addAll(knownFolderIds)
+    _allWorkspaceSections.value.forEach { if (!isLocalOnlySectionId(it.folderId)) allKnown.add(it.folderId) }
+    _workspaceSections.value.forEach { if (!isLocalOnlySectionId(it.folderId)) allKnown.add(it.folderId) }
+    allKnown.addAll(gatewayExpandedFolderIds.filterNot { isLocalOnlySectionId(it) })
+    allKnown.addAll(gatewayCollapsedFolderIds.filterNot { isLocalOnlySectionId(it) })
+    allKnown.addAll(knownFolderIds.filterNot { isLocalOnlySectionId(it) })
     allKnown.addAll(collapsed)
     val collapsedList = collapsed.sorted()
     val expandedList = allKnown.filterNot { it in collapsed }.sorted()
@@ -205,7 +210,8 @@ internal fun ConversationListViewModel.pushFolderCollapseState(knownFolderIds: S
         expandedFolderIds = expandedList,
         collapsedFolderIds = collapsedList,
         onReapplyLocalDelta = {
-            _collapsedFolderIds.value = collapsed
+            val localOnlyCollapsed = _collapsedFolderIds.value.filter { isLocalOnlySectionId(it) }.toSet()
+            _collapsedFolderIds.value = collapsed + localOnlyCollapsed
             gatewayCollapsedFolderIds = collapsedList
             gatewayExpandedFolderIds = expandedList
             applyFilter()
@@ -237,9 +243,10 @@ internal fun ConversationListViewModel.applyRemoteConversationOrder(
     if (!skipCollapse) {
         gatewayExpandedFolderIds = remote.expandedFolderIds
         gatewayCollapsedFolderIds = remote.collapsedFolderIds
-        val remoteCollapsed = remote.collapsedFolderIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-        val remoteExpanded = remote.expandedFolderIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-        _collapsedFolderIds.value = remoteCollapsed - remoteExpanded
+        val remoteCollapsed = remote.collapsedFolderIds.map { it.trim() }.filter { it.isNotEmpty() && !isLocalOnlySectionId(it) }.toSet()
+        val remoteExpanded = remote.expandedFolderIds.map { it.trim() }.filter { it.isNotEmpty() && !isLocalOnlySectionId(it) }.toSet()
+        val localOnlyCollapsed = _collapsedFolderIds.value.filter { isLocalOnlySectionId(it) }.toSet()
+        _collapsedFolderIds.value = (remoteCollapsed - remoteExpanded) + localOnlyCollapsed
     }
     if ("orderMode" !in excludingFields) {
         val mappedOrder = if (remote.orderMode == "creation") {
@@ -295,14 +302,18 @@ internal fun ConversationListViewModel.toggleFolderCollapseImpl(folderId: String
     val cur = _collapsedFolderIds.value
     _collapsedFolderIds.value = if (folderId in cur) cur - folderId else cur + folderId
     applyFilter()
-    pushFolderCollapseState(setOf(folderId))
+    if (!isLocalOnlySectionId(folderId)) {
+        pushFolderCollapseState(setOf(folderId))
+    }
 }
 
 internal fun ConversationListViewModel.expandFolderIfCollapsedImpl(folderId: String) {
     if (_collapsedFolderIds.value.contains(folderId)) {
         _collapsedFolderIds.value = _collapsedFolderIds.value - folderId
         applyFilter()
-        pushFolderCollapseState(setOf(folderId))
+        if (!isLocalOnlySectionId(folderId)) {
+            pushFolderCollapseState(setOf(folderId))
+        }
     }
 }
 
@@ -321,7 +332,10 @@ internal fun ConversationListViewModel.toggleAllFoldersCollapseImpl(sections: Li
         _collapsedFolderIds.value + ids
     }
     applyFilter()
-    pushFolderCollapseState(ids)
+    val syncIds = ids.filterNotTo(HashSet()) { isLocalOnlySectionId(it) }
+    if (syncIds.isNotEmpty()) {
+        pushFolderCollapseState(syncIds)
+    }
 }
 
 internal fun ConversationListViewModel.toggleFolderOverflowImpl(
@@ -354,7 +368,8 @@ internal fun ConversationListViewModel.togglePinFolderImpl(folderId: String) {
 
 internal fun ConversationListViewModel.canMoveFolderImpl(folderId: String, down: Boolean, sections: List<WorkspaceSection>): Boolean {
     val target = sections.firstOrNull { it.folderId == folderId } ?: return false
-    val peers = sections.filter { it.isPinned == target.isPinned }
+    if (!target.supportsProjectActions) return false
+    val peers = sections.filter { it.supportsProjectActions && it.isPinned == target.isPinned }
     val idx = peers.indexOfFirst { it.folderId == folderId }
     if (idx < 0) return false
     return (idx + if (down) 1 else -1) in peers.indices
@@ -362,7 +377,8 @@ internal fun ConversationListViewModel.canMoveFolderImpl(folderId: String, down:
 
 internal fun ConversationListViewModel.moveFolderImpl(folderId: String, down: Boolean, sections: List<WorkspaceSection>) {
     val target = sections.firstOrNull { it.folderId == folderId } ?: return
-    val peers = sections.filter { it.isPinned == target.isPinned }.map { it.folderId }
+    if (!target.supportsProjectActions) return
+    val peers = sections.filter { it.supportsProjectActions && it.isPinned == target.isPinned }.map { it.folderId }
     val from = peers.indexOf(folderId)
     val neighbor = from + if (down) 1 else -1
     if (from < 0 || neighbor !in peers.indices) return
@@ -397,8 +413,9 @@ internal fun ConversationListViewModel.moveFolderRelativeImpl(
     if (sourceFolderId == targetFolderId) return false
     val source = sections.firstOrNull { it.folderId == sourceFolderId } ?: return false
     val target = sections.firstOrNull { it.folderId == targetFolderId } ?: return false
+    if (!source.supportsProjectActions || !target.supportsProjectActions) return false
     if (source.isPinned != target.isPinned) return false
-    val peers = sections.filter { it.isPinned == target.isPinned }.map { it.folderId }
+    val peers = sections.filter { it.supportsProjectActions && it.isPinned == target.isPinned }.map { it.folderId }
     val from = peers.indexOf(sourceFolderId)
     val anchor = peers.indexOf(targetFolderId)
     if (from < 0 || anchor < 0) return false
@@ -495,7 +512,7 @@ internal fun ConversationListViewModel.reorderablePeersOf(item: ConversationItem
     val visible = (uiState.value as? ConversationListUiState.Success)?.conversations.orEmpty()
     return groupConversationsWithBranches(visible)
         .map { it.root }
-        .filter { !it.isDraft && it.manualFolderId == item.manualFolderId && it.isPinned == item.isPinned }
+        .filter { !it.isDraft && !it.isArchived && it.isPinned == item.isPinned && (item.isPinned || it.manualFolderId == item.manualFolderId) }
 }
 
 internal fun ConversationListViewModel.canMoveConversationInFolderImpl(item: ConversationItem, down: Boolean): Boolean {
@@ -863,6 +880,7 @@ internal fun ConversationListViewModel.updateWorkbenchDerivedState(
             collapsedFolderIds = collapsedSet,
             expandedOverflowFolderKeys = expandedOverflowSet,
             manualConversationRanks = gatewayCustomConvOrder,
+            pinnedConversationOrder = gatewayPinnedConvOrder,
             groupBy = groupBy,
             sortProjectFoldersByRecentActivity = sortProjectsByRecent,
             isArchivedScope = isArchivedScope,
@@ -880,6 +898,7 @@ internal fun ConversationListViewModel.updateWorkbenchDerivedState(
                 collapsedFolderIds = collapsedSet,
                 expandedOverflowFolderKeys = expandedOverflowSet,
                 manualConversationRanks = gatewayCustomConvOrder,
+                pinnedConversationOrder = gatewayPinnedConvOrder,
                 groupBy = groupBy,
                 sortProjectFoldersByRecentActivity = sortProjectsByRecent,
                 isArchivedScope = isArchivedScope,
@@ -901,6 +920,7 @@ internal fun ConversationListViewModel.updateWorkbenchDerivedState(
                 collapsedFolderIds = collapsedSet,
                 expandedOverflowFolderKeys = expandedOverflowSet,
                 manualConversationRanks = gatewayCustomConvOrder,
+                pinnedConversationOrder = gatewayPinnedConvOrder,
                 groupBy = groupBy,
                 sortProjectFoldersByRecentActivity = sortProjectsByRecent,
                 isArchivedScope = false,

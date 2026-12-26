@@ -3754,5 +3754,6 @@
   "系统通知未开启，实时活动无法显示，点击前往系统设置开启": "Le notifiche di sistema sono disattivate; le attività live non possono apparire. Tocca per aprire le impostazioni.",
   "继续运行中会话": "Riprendi sessione attiva",
   "请先配对网关": "Abbina prima un gateway",
-  "跳转待处理会话": "Vai ad approvazione in attesa"
+  "跳转待处理会话": "Vai ad approvazione in attesa",
+  "已固定": "Fissati"
 }

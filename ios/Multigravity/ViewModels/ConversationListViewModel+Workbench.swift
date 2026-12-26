@@ -22,6 +22,7 @@ extension ConversationListViewModel {
         public let isPureChat: Bool
         public let isScheduledTask: Bool
         public let isPinned: Bool
+        public let isPinnedSection: Bool
         public let isCollapsed: Bool
         public let groups: [BranchGroup]
         public let visibleGroups: [BranchGroup]
@@ -30,7 +31,7 @@ extension ConversationListViewModel {
         public let hasCustomOrder: Bool
 
         public var supportsProjectActions: Bool {
-            groupBy == .project
+            groupBy == .project && !isPinnedSection
         }
 
         public var totalConversationCount: Int {
@@ -57,9 +58,9 @@ extension ConversationListViewModel {
             if nonProjectExpandedFolderIDs.contains(folderID) {
                 return false
             }
-            // Status and environment modes only have a small fixed set of buckets; default them open
-            // unless explicitly collapsed locally. Repo folders default collapsed.
-            if folderID.hasPrefix("status:") || folderID.hasPrefix("env:") {
+            // Pinned conversations, status, and environment buckets default open unless explicitly
+            // collapsed locally. Repo folders default collapsed.
+            if folderID == Self.pinnedConversationsSectionID || folderID.hasPrefix("status:") || folderID.hasPrefix("env:") {
                 return false
             }
             return true
@@ -275,13 +276,13 @@ extension ConversationListViewModel {
     }
 
     public func reorderableFolderPeerCount(for folderID: String, in sections: [WorkspaceSection]) -> Int {
-        guard let target = sections.first(where: { $0.id == folderID }) else { return 0 }
-        return sections.filter { $0.isPinned == target.isPinned }.count
+        guard let target = sections.first(where: { $0.id == folderID }), target.supportsProjectActions else { return 0 }
+        return sections.filter { $0.supportsProjectActions && $0.isPinned == target.isPinned }.count
     }
 
     public func canMoveFolder(_ folderID: String, down: Bool, in sections: [WorkspaceSection]) -> Bool {
-        guard let target = sections.first(where: { $0.id == folderID }) else { return false }
-        let peers = sections.filter { $0.isPinned == target.isPinned }
+        guard let target = sections.first(where: { $0.id == folderID }), target.supportsProjectActions else { return false }
+        let peers = sections.filter { $0.supportsProjectActions && $0.isPinned == target.isPinned }
         guard let idx = peers.firstIndex(where: { $0.id == folderID }) else { return false }
         return peers.indices.contains(idx + (down ? 1 : -1))
     }
@@ -296,7 +297,8 @@ extension ConversationListViewModel {
             let existingOrderSet = Set(nextOrder)
             let oppositePeers = sections
                 .filter { section in
-                    section.isPinned != movedIsPinned
+                    section.supportsProjectActions
+                        && section.isPinned != movedIsPinned
                         && !(section.isPureChat && !existingOrderSet.contains(section.id))
                 }
                 .map(\.id)
@@ -313,8 +315,8 @@ extension ConversationListViewModel {
     }
 
     public func moveFolder(_ folderID: String, down: Bool, in sections: [WorkspaceSection]) {
-        guard let target = sections.first(where: { $0.id == folderID }) else { return }
-        let peers = sections.filter { $0.isPinned == target.isPinned }.map(\.id)
+        guard let target = sections.first(where: { $0.id == folderID }), target.supportsProjectActions else { return }
+        let peers = sections.filter { $0.supportsProjectActions && $0.isPinned == target.isPinned }.map(\.id)
         guard let from = peers.firstIndex(of: folderID) else { return }
         let neighbor = from + (down ? 1 : -1)
         guard peers.indices.contains(neighbor) else { return }
@@ -337,10 +339,12 @@ extension ConversationListViewModel {
               sourceFolderID != targetFolderID,
               let source = sections.first(where: { $0.id == sourceFolderID }),
               let target = sections.first(where: { $0.id == targetFolderID }),
+              source.supportsProjectActions,
+              target.supportsProjectActions,
               source.isPinned == target.isPinned else {
             return false
         }
-        let peers = sections.filter { $0.isPinned == target.isPinned }.map(\.id)
+        let peers = sections.filter { $0.supportsProjectActions && $0.isPinned == target.isPinned }.map(\.id)
         guard let from = peers.firstIndex(of: sourceFolderID),
               let anchor = peers.firstIndex(of: targetFolderID) else {
             return false
@@ -382,6 +386,30 @@ extension ConversationListViewModel {
         let allGroups = Self.groupConversationsWithBranches(items)
         guard !allGroups.isEmpty else { return [] }
 
+        // In Project grouping (outside Archived scope), aggregate all pinned root conversations
+        // into a dedicated top "Pinned" section matching Desktop Antigravity & Desktop Web,
+        // without duplicating them inside their originating project folders below.
+        let extractPinnedSection = groupBy == .project && selectedWorkspaceFilter != .archived
+        let pinnedGroupsRaw: [BranchGroup]
+        let bucketInputGroups: [BranchGroup]
+        if extractPinnedSection {
+            var pinned: [BranchGroup] = []
+            var regular: [BranchGroup] = []
+            regular.reserveCapacity(allGroups.count)
+            for group in allGroups {
+                if group.root.isPinned && !group.root.isDraft && !group.root.isArchived {
+                    pinned.append(group)
+                } else {
+                    regular.append(group)
+                }
+            }
+            pinnedGroupsRaw = pinned
+            bucketInputGroups = regular
+        } else {
+            pinnedGroupsRaw = []
+            bucketInputGroups = allGroups
+        }
+
         struct RawBucket {
             let id: String
             let title: String
@@ -402,7 +430,7 @@ extension ConversationListViewModel {
         var bucketOrder: [String] = []
         var buckets: [String: RawBucket] = [:]
 
-        for (idx, group) in allGroups.enumerated() {
+        for (idx, group) in bucketInputGroups.enumerated() {
             let root = group.root
             let activity = group.branches.reduce(root.serverLastModified) { max($0, $1.serverLastModified) }
             let created = root.serverCreatedAt
@@ -580,7 +608,47 @@ extension ConversationListViewModel {
         let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || selectedStatusFilter != .all
         let ranks = manualOrder
 
-        return orderedBuckets.map { bucket in
+        var resultSections: [WorkspaceSection] = []
+        resultSections.reserveCapacity(orderedBuckets.count + (pinnedGroupsRaw.isEmpty ? 0 : 1))
+
+        if !pinnedGroupsRaw.isEmpty {
+            let orderedPinned = ConversationManualOrder.applyingOrderedIDs(
+                pinnedConversationOrder,
+                to: pinnedGroupsRaw,
+                id: \.root.id
+            )
+            let pinnedID = Self.pinnedConversationsSectionID
+            let collapsed = selectedStatusFilter != .all ? false : isFolderCollapsed(pinnedID)
+            let isOverflowExpanded = expandedOverflowFolderIDs.contains(overflowFolderKey(pinnedID))
+            let shouldTruncate = !isSearching
+                && !isOverflowExpanded
+                && orderedPinned.count >= Self.folderOverflowThreshold
+            let visible = shouldTruncate ? Array(orderedPinned.prefix(Self.folderPreviewLimit)) : orderedPinned
+            let hidden = shouldTruncate ? Array(orderedPinned.dropFirst(Self.folderPreviewLimit)) : []
+            let pinnedTitle = String(localized: "已固定")
+            resultSections.append(WorkspaceSection(
+                id: pinnedID,
+                title: pinnedTitle,
+                subtitle: nil,
+                workspaceName: pinnedTitle,
+                workspaceURI: nil,
+                projectID: nil,
+                groupBy: groupBy,
+                iconName: "pin.fill",
+                isPureChat: false,
+                isScheduledTask: false,
+                isPinned: false,
+                isPinnedSection: true,
+                isCollapsed: collapsed,
+                groups: orderedPinned,
+                visibleGroups: visible,
+                hiddenGroups: hidden,
+                isOverflowExpanded: isOverflowExpanded && orderedPinned.count >= Self.folderOverflowThreshold,
+                hasCustomOrder: false
+            ))
+        }
+
+        resultSections.append(contentsOf: orderedBuckets.map { bucket in
             let collapsed = selectedStatusFilter != .all ? false : isFolderCollapsed(bucket.id)
             let isOverflowExpanded = expandedOverflowFolderIDs.contains(overflowFolderKey(bucket.id))
             let shouldTruncate = !isSearching
@@ -611,6 +679,7 @@ extension ConversationListViewModel {
                 isPureChat: bucket.isPureChat,
                 isScheduledTask: bucket.isScheduledTask,
                 isPinned: pinnedSet.contains(bucket.id),
+                isPinnedSection: false,
                 isCollapsed: collapsed,
                 groups: bucket.groups,
                 visibleGroups: visible,
@@ -618,7 +687,8 @@ extension ConversationListViewModel {
                 isOverflowExpanded: isOverflowExpanded && bucket.groups.count >= Self.folderOverflowThreshold,
                 hasCustomOrder: hasCustom
             )
-        }
+        })
+        return resultSections
     }
 
     public struct StatusFilterCounts: Equatable, Sendable {
@@ -815,7 +885,7 @@ extension ConversationListViewModel {
                     appendDisplayGroupRows(
                         section.visibleGroups,
                         allFolderGroups: section.groups,
-                        isInWorkspaceFolder: true,
+                        isInWorkspaceFolder: !section.isPinnedSection,
                         overflowFolderID: section.isOverflowExpanded ? section.id : nil,
                         activeDraftIDs: activeDraftIDs,
                         into: &rows
@@ -843,16 +913,23 @@ extension ConversationListViewModel {
         var rows: [ListDisplayRow] = []
         rows.reserveCapacity(groups.count * 2)
         var byFolder: [String: [BranchGroup]] = [:]
+        var pinnedFlatGroups: [BranchGroup] = []
         for g in groups {
-            byFolder[g.root.manualFolderID, default: []].append(g)
+            if g.root.isPinned {
+                pinnedFlatGroups.append(g)
+            } else {
+                byFolder[g.root.manualFolderID, default: []].append(g)
+            }
         }
         var peerIndexByID: [String: (index: Int, count: Int)] = [:]
+        let pinnedIDs = pinnedFlatGroups.filter { !$0.root.isDraft }.map(\.root.id)
+        for (i, id) in pinnedIDs.enumerated() {
+            peerIndexByID[id] = (i, pinnedIDs.count)
+        }
         for (_, folderGroups) in byFolder {
-            for pinned in [true, false] {
-                let ids = folderGroups.filter { !$0.root.isDraft && $0.root.isPinned == pinned }.map(\.root.id)
-                for (i, id) in ids.enumerated() {
-                    peerIndexByID[id] = (i, ids.count)
-                }
+            let ids = folderGroups.filter { !$0.root.isDraft }.map(\.root.id)
+            for (i, id) in ids.enumerated() {
+                peerIndexByID[id] = (i, ids.count)
             }
         }
         for group in groups {

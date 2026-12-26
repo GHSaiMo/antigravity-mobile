@@ -1075,6 +1075,10 @@ public final class ConversationListViewModel {
             searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    func canReorderConversation(_ item: ConversationItem) -> Bool {
+        (settings.conversationListOrder == .creationTime || item.isPinned) && canDragReorderConversations
+    }
+
     var canDragReorderConversations: Bool {
         selectedStatusFilter == .all &&
             (selectedWorkspaceFilter != nil || settings.conversationGroupBy == .project) &&

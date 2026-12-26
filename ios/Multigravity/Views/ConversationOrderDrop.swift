@@ -129,7 +129,8 @@ struct ConversationOrderDrop<Card: View>: View {
                               source.epoch == GatewayRuntimeState.shared.epoch else {
                             return false
                         }
-                        return source.folderID == item.manualFolderID && source.isPinned == item.isPinned
+                        guard source.isPinned == item.isPinned else { return false }
+                        return source.isPinned ? true : (source.folderID == item.manualFolderID)
                     },
                     onUpdateLocation: { location in
                         let next = location.map { $0.y >= max(rowHeightBox.value, 1) * 0.5 }

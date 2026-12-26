@@ -384,7 +384,8 @@ fun WorkspaceSectionsToolbar(
     onSelectSortOrder: (String) -> Unit,
     onToggleGrouping: () -> Unit,
     conversationGroupBy: ConversationGroupBy = if (isGroupedByWorkspace) ConversationGroupBy.PROJECT else ConversationGroupBy.NONE,
-    sortProjectFoldersByRecentActivity: Boolean = false,
+    sortProjectFoldersByRecentActivity: Boolean = true,
+    hasMultipleSections: Boolean = sectionCount > 1,
     onSelectGroupBy: ((ConversationGroupBy) -> Unit)? = null,
     onToggleSortProjectsByRecentActivity: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -393,7 +394,7 @@ fun WorkspaceSectionsToolbar(
     val isCreation = conversationSortOrder == PreferencesManager.SORT_ORDER_CREATED
     var sortMenuExpanded by remember { mutableStateOf(false) }
     val countLabel = if (conversationGroupBy == ConversationGroupBy.PROJECT) {
-        "%d 个工作区".loc(sectionCount)
+        if (sectionCount == 0) "已固定".loc else "%d 个工作区".loc(sectionCount)
     } else {
         "%d 个分组".loc(sectionCount)
     }
@@ -423,7 +424,7 @@ fun WorkspaceSectionsToolbar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                if (isGroupedByWorkspace && sectionCount > 1) {
+                if (isGroupedByWorkspace && hasMultipleSections) {
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
@@ -723,10 +724,10 @@ fun WorkspaceSectionsToolbar(
             if (backgroundTaskCount > 0) {
                 add(Tier(2, compactDrawer = false, compactBg = true, iconOnlyCollapse = showCollapseToggle))
             }
-            if (isGroupedByWorkspace && sectionCount > 1 && backgroundTaskCount > 0) {
+            if (isGroupedByWorkspace && hasMultipleSections && backgroundTaskCount > 0) {
                 add(Tier(3, compactDrawer = true, compactBg = false, iconOnlyCollapse = showCollapseToggle))
             }
-            if (isGroupedByWorkspace && sectionCount > 1) {
+            if (isGroupedByWorkspace && hasMultipleSections) {
                 add(Tier(4, compactDrawer = true, compactBg = backgroundTaskCount > 0, iconOnlyCollapse = showCollapseToggle))
             }
         }
@@ -1055,7 +1056,7 @@ fun WorkspaceFolderHeaderRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            val useMonospace = (section.groupBy == ConversationGroupBy.PROJECT && !section.isPureChat) ||
+            val useMonospace = (section.groupBy == ConversationGroupBy.PROJECT && !section.isPureChat && !section.isPinnedSection) ||
                 (section.groupBy == ConversationGroupBy.REPO && section.folderId != "repo:none")
             Text(
                 text = section.displayName,
@@ -1141,32 +1142,38 @@ internal fun groupByIcon(groupBy: ConversationGroupBy): ImageVector = when (grou
     ConversationGroupBy.NONE -> Icons.Default.Menu
 }
 
-internal fun sectionGroupIcon(section: WorkspaceSection): ImageVector = when (section.groupBy) {
-    ConversationGroupBy.PROJECT -> if (section.isPureChat) Icons.Default.ChatBubbleOutline else Icons.Default.Folder
-    ConversationGroupBy.REPO -> if (section.folderId == "repo:none") Icons.Default.ChatBubbleOutline else Icons.AutoMirrored.Filled.CallSplit
-    ConversationGroupBy.ENVIRONMENT -> if (section.folderId.startsWith("env:cloud")) Icons.Default.Cloud else Icons.Default.LaptopMac
-    ConversationGroupBy.STATUS -> when (section.folderId) {
-        "status:action" -> Icons.Default.NotificationsActive
-        "status:running" -> Icons.Default.PlayArrow
-        "status:error" -> Icons.Default.Warning
-        "status:unread" -> Icons.Default.MarkChatUnread
-        else -> Icons.Default.CheckCircle
+internal fun sectionGroupIcon(section: WorkspaceSection): ImageVector {
+    if (section.isPinnedSection) return Icons.Default.PushPin
+    return when (section.groupBy) {
+        ConversationGroupBy.PROJECT -> if (section.isPureChat) Icons.Default.ChatBubbleOutline else Icons.Default.Folder
+        ConversationGroupBy.REPO -> if (section.folderId == "repo:none") Icons.Default.ChatBubbleOutline else Icons.AutoMirrored.Filled.CallSplit
+        ConversationGroupBy.ENVIRONMENT -> if (section.folderId.startsWith("env:cloud")) Icons.Default.Cloud else Icons.Default.LaptopMac
+        ConversationGroupBy.STATUS -> when (section.folderId) {
+            "status:action" -> Icons.Default.NotificationsActive
+            "status:running" -> Icons.Default.PlayArrow
+            "status:error" -> Icons.Default.Warning
+            "status:unread" -> Icons.Default.MarkChatUnread
+            else -> Icons.Default.CheckCircle
+        }
+        ConversationGroupBy.NONE -> Icons.Default.Folder
     }
-    ConversationGroupBy.NONE -> Icons.Default.Folder
 }
 
-internal fun sectionGroupTint(section: WorkspaceSection, colors: AntigravityColors): Color = when (section.groupBy) {
-    ConversationGroupBy.PROJECT -> if (section.isPinned) colors.accentOrange else colors.accentIndigo
-    ConversationGroupBy.REPO -> if (section.folderId == "repo:none") colors.textSecondary else colors.accentIndigo
-    ConversationGroupBy.ENVIRONMENT -> if (section.folderId.startsWith("env:cloud")) colors.accentBlue else colors.accentIndigo
-    ConversationGroupBy.STATUS -> when (section.folderId) {
-        "status:action" -> colors.accentBlue
-        "status:running" -> colors.accentGreen
-        "status:error" -> colors.accentRed
-        "status:unread" -> colors.accentBlue
-        else -> colors.textSecondary
+internal fun sectionGroupTint(section: WorkspaceSection, colors: AntigravityColors): Color {
+    if (section.isPinnedSection) return colors.accentOrange
+    return when (section.groupBy) {
+        ConversationGroupBy.PROJECT -> if (section.isPinned) colors.accentOrange else colors.accentIndigo
+        ConversationGroupBy.REPO -> if (section.folderId == "repo:none") colors.textSecondary else colors.accentIndigo
+        ConversationGroupBy.ENVIRONMENT -> if (section.folderId.startsWith("env:cloud")) colors.accentBlue else colors.accentIndigo
+        ConversationGroupBy.STATUS -> when (section.folderId) {
+            "status:action" -> colors.accentBlue
+            "status:running" -> colors.accentGreen
+            "status:error" -> colors.accentRed
+            "status:unread" -> colors.accentBlue
+            else -> colors.textSecondary
+        }
+        ConversationGroupBy.NONE -> colors.accentIndigo
     }
-    ConversationGroupBy.NONE -> colors.accentIndigo
 }
 
 /**

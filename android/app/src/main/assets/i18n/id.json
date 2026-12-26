@@ -3754,5 +3754,6 @@
   "系统通知未开启，实时活动无法显示，点击前往系统设置开启": "Notifikasi sistem mati sehingga aktivitas langsung tidak dapat tampil. Ketuk untuk membuka pengaturan sistem.",
   "继续运行中会话": "Lanjutkan sesi aktif",
   "请先配对网关": "Pasangkan gateway dahulu",
-  "跳转待处理会话": "Buka persetujuan tertunda"
+  "跳转待处理会话": "Buka persetujuan tertunda",
+  "已固定": "Disematkan"
 }

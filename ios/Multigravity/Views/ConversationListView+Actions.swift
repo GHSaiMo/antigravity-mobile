@@ -14,7 +14,7 @@ extension ConversationListView {
         peerIndex: Int,
         peerCount: Int
     ) -> some View {
-        let canManualMove = !item.isSideQuestion && !item.isDraft && viewModel.canReorderConversations && peerCount >= 2
+        let canManualMove = !item.isSideQuestion && !item.isDraft && viewModel.canReorderConversation(item) && peerCount >= 2
         let card = conversationCard(for: item, isInWorkspaceFolder: isInWorkspaceFolder, precomputedHasDraft: hasDraft)
             .modifier(FirstCardPeekOffsetModifier(state: firstCardPeekState, isEnabled: isFirstPeekCard))
             .contentShape(Rectangle())
@@ -1515,9 +1515,9 @@ extension ConversationListView {
         let epoch = GatewayRuntimeState.shared.epoch
         switch rows[fromIndex] {
         case .workspaceHeader(let draggedSection, _):
-            guard viewModel.canDragReorderFolders else { return }
+            guard viewModel.canDragReorderFolders, draggedSection.supportsProjectActions else { return }
             let peerHeaders: [(rowIdx: Int, section: ConversationListViewModel.WorkspaceSection)] = rows.enumerated().compactMap { idx, row in
-                if case .workspaceHeader(let sec, _) = row, sec.isPinned == draggedSection.isPinned {
+                if case .workspaceHeader(let sec, _) = row, sec.supportsProjectActions, sec.isPinned == draggedSection.isPinned {
                     return (idx, sec)
                 }
                 return nil
@@ -1556,8 +1556,8 @@ extension ConversationListView {
             let peerConvs: [(rowIdx: Int, item: ConversationItem)] = rows.enumerated().compactMap { idx, row in
                 if case .conversation(let item, _, _, _, _, _) = row,
                    !item.isDraft,
-                   item.manualFolderID == draggedItem.manualFolderID,
-                   item.isPinned == draggedItem.isPinned {
+                   item.isPinned == draggedItem.isPinned,
+                   (draggedItem.isPinned || item.manualFolderID == draggedItem.manualFolderID) {
                     return (idx, item)
                 }
                 return nil
