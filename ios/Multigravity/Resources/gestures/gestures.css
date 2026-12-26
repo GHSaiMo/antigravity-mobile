@@ -252,7 +252,7 @@ details p { max-width: 72ch; padding-bottom: 1em; font-size: 1rem }
   }
 }
 .screen svg { width: 17px; height: 17px }
-.bar,.answer,.composer,.option,.result strong,.times,.exports,.chips,.chip,.chat small,.tools,.tools span { display: flex; align-items: center }
+.bar,.answer,.composer,.option,.result strong,.exports,.chips,.chip,.chat small,.tools,.tools span { display: flex; align-items: center }
 .bar { justify-content: space-between; gap: 6px; margin-bottom: 15px }
 .bar b { font-size: 15px; font-weight: 640; text-align: center }
 .bar svg,.composer svg,.chips > svg { padding: 6px; background: var(--pad); color: var(--blue); width: 29px; height: 29px; border-radius: 50%; stroke-width: 2.2 }
@@ -275,10 +275,11 @@ details p { max-width: 72ch; padding-bottom: 1em; font-size: 1rem }
 .option.chosen { color: var(--blue); font-weight: 640; background: var(--bubble); padding-inline-end: 34px }
 .result { opacity: 0; inset: 50% auto auto 50%; width: min(90%,296px); padding: 17px; transform: translate(-50%,-50%) }
 .result strong { justify-content: center; gap: 6px; text-align: center; font-size: 14px }
-.times,.exports { gap: 6px; justify-content: center; font-size: 12px; text-align: center }
-.times { margin-block: 18px }
-.times b,.times span,.exports b { background: var(--pad); border-radius: 9px; padding: 7px 9px }
-.times b { background: var(--bubble); color: var(--blue) }
+.times { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; margin-block: 14px; font-size: 12px; text-align: center }
+.times b,.times span { display: grid; place-items: center; min-height: 30px; background: var(--pad); border-radius: 9px; padding: 6px; line-height: 1.2 }
+.times b { background: var(--bubble); color: var(--blue); font-weight: 640 }
+.exports { gap: 6px; justify-content: center; font-size: 12px; text-align: center }
+.exports b { background: var(--pad); border-radius: 9px; padding: 7px 9px }
 .confirm,.exports b:last-child { border-radius: 10px; color: #fff; background: #315fd2; padding: 9px; text-align: center; font-weight: 600 }
 .postcard { margin: 10px 0; background: var(--pad); border-radius: 12px; padding: 9px; font-size: 12px; overflow-wrap: anywhere }
 .postcard b { color: var(--blue) }
@@ -521,6 +522,8 @@ details p { max-width: 72ch; padding-bottom: 1em; font-size: 1rem }
 @media (max-width: 380px) {
   .screen { font-size: 12px; padding-inline: 10px }
   .option { font-size: 12px; gap: 6px; padding-inline-start: 7px }
+  .times { font-size: 11px; margin-block: 11px }
+  .times b,.times span { padding: 5px 4px; min-height: 28px }
   .view-menu { width: calc(100% - 24px); inset-inline-start: 12px }
   .fab-menu { width: min(76%, 194px); inset-inline-end: 12px }
   .home-bar { inset-inline: 12px }
