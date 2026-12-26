@@ -201,13 +201,21 @@ struct AIAssistTranslationLogsSheet: View {
         }
     }
 
-    private func shortTime(_ iso: String) -> String {
+    private static let isoParser: ISO8601DateFormatter = {
         let fmt = ISO8601DateFormatter()
-        if let d = fmt.date(from: iso) {
-            let out = DateFormatter()
-            out.locale = Locale(identifier: "en_US_POSIX")
-            out.dateFormat = "HH:mm:ss"
-            return out.string(from: d)
+        return fmt
+    }()
+
+    private static let clockFormatter: DateFormatter = {
+        let out = DateFormatter()
+        out.locale = Locale(identifier: "en_US_POSIX")
+        out.dateFormat = "HH:mm:ss"
+        return out
+    }()
+
+    private func shortTime(_ iso: String) -> String {
+        if let d = Self.isoParser.date(from: iso) {
+            return Self.clockFormatter.string(from: d)
         }
         return iso
     }

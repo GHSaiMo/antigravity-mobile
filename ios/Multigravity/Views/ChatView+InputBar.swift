@@ -595,7 +595,7 @@ extension ChatView {
                                 ZStack(alignment: .topTrailing) {
                                     Button {
                                         isInputFocused = false
-                                        let draftImages = viewModel.selectedImageData.compactMap { UIImage(data: $0) }.map { IdentifiableImage(image: $0) }
+                                        let draftImages = viewModel.selectedImageData.map { IdentifiableImage(imageData: $0) }
                                         previewDraftGallery = ImageGalleryData(items: draftImages, initialIndex: index)
                                     } label: {
                                         Image(uiImage: uiImage)
@@ -753,7 +753,7 @@ extension ChatView {
                                     ZStack(alignment: .topTrailing) {
                                         Button {
                                             isInputFocused = false
-                                            let draftImages = viewModel.selectedImageData.compactMap { UIImage(data: $0) }.map { IdentifiableImage(image: $0) }
+                                            let draftImages = viewModel.selectedImageData.map { IdentifiableImage(imageData: $0) }
                                             previewDraftGallery = ImageGalleryData(items: draftImages, initialIndex: index)
                                         } label: {
                                             Image(uiImage: uiImage)
@@ -1130,7 +1130,7 @@ extension ChatView {
             },
             onPreviewImageAt: { index in
                 isInputFocused = false
-                let draftImages = viewModel.selectedImageData.compactMap { UIImage(data: $0) }.map { IdentifiableImage(image: $0) }
+                let draftImages = viewModel.selectedImageData.map { IdentifiableImage(imageData: $0) }
                 previewDraftGallery = ImageGalleryData(items: draftImages, initialIndex: index)
             },
             onPreviewVideo: { videoItem in

@@ -9,6 +9,7 @@ enum ConversationListSyncPolicyTests {
         testResolvedIfNoneMatchNormalAndBypass()
         testFormatCachedSyncFailureDetail()
         testFormatFailureClockTime()
+        testFormatFailureClockTimeConcurrentTimeZones()
         testLocalCancellationBoundary()
         testCoordinatorNormal304And200Path()
         testCoordinatorRetrySyncRaceWithBackgroundPoll()
@@ -155,6 +156,26 @@ enum ConversationListSyncPolicyTests {
         precondition(t1 == "10:05:09", "Unexpected time: \(t1)")
         precondition(t2 == "10:05:16", "Unexpected time: \(t2)")
         precondition(t1 != t2)
+    }
+
+    private static func testFormatFailureClockTimeConcurrentTimeZones() {
+        // Verify the cached lock-guarded DateFormatter never corrupts outputs under concurrent multi-timezone formatting.
+        let refDate = Date(timeIntervalSince1970: 1_700_000_000) // 2023-11-14 22:13:20 UTC
+        let utc = TimeZone(secondsFromGMT: 0)!
+        let shanghai = TimeZone(secondsFromGMT: 8 * 3600)!
+        let group = DispatchGroup()
+        let queue = DispatchQueue(label: "test.conv.clock.concurrent", attributes: .concurrent)
+        for i in 0..<64 {
+            group.enter()
+            queue.async {
+                defer { group.leave() }
+                let tz = (i % 2 == 0) ? utc : shanghai
+                let expected = (i % 2 == 0) ? "22:13:20" : "06:13:20"
+                let actual = ConversationListSyncPolicy.formatFailureClockTime(refDate, timeZone: tz)
+                precondition(actual == expected, "Concurrent clock format mismatch: expected \(expected), got \(actual)")
+            }
+        }
+        group.wait()
     }
 
     private static func testLocalCancellationBoundary() {

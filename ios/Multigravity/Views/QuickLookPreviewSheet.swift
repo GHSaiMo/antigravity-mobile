@@ -2630,9 +2630,10 @@ public final class ImageActivityItemSource: NSObject, UIActivityItemSource {
         let isWeChat = typeString.contains("tencent") || typeString.contains("xin")
         
         if isWeChat {
-            // Check if image is extremely tall (e.g. > 3000px) which will crash WeChat's 60MB extension sandbox
-            if let data = try? Data(contentsOf: fileURL),
-               let source = CGImageSourceCreateWithData(data as CFData, nil),
+            // Stream image dimensions via CGImageSourceCreateWithURL (zero full-file RAM copy)
+            // to guard WeChat's ~60MB share extension sandbox against oversized images (> 3000px).
+            let sourceOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
+            if let source = CGImageSourceCreateWithURL(fileURL as CFURL, sourceOpts as CFDictionary),
                let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
                let height = properties[kCGImagePropertyPixelHeight] as? Int,
                let width = properties[kCGImagePropertyPixelWidth] as? Int,
@@ -2643,14 +2644,15 @@ public final class ImageActivityItemSource: NSObject, UIActivityItemSource {
                 let options: [CFString: Any] = [
                     kCGImageSourceThumbnailMaxPixelSize: maxDim,
                     kCGImageSourceCreateThumbnailFromImageAlways: true,
-                    kCGImageSourceCreateThumbnailWithTransform: true
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceShouldCacheImmediately: true
                 ]
                 if let cgDownscaled = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
                     let downscaledImg = UIImage(cgImage: cgDownscaled)
                     if let jpegData = downscaledImg.jpegData(compressionQuality: 0.85) {
                         let tempPath = (NSTemporaryDirectory() as NSString).appendingPathComponent("wechat_\(fileURL.lastPathComponent).jpg")
                         let tempURL = URL(fileURLWithPath: tempPath)
-                        try? jpegData.write(to: tempURL)
+                        try? jpegData.write(to: tempURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
                         return tempURL
                     }
                 }
@@ -2665,13 +2667,14 @@ public final class ImageActivityItemSource: NSObject, UIActivityItemSource {
         let metadata = LPLinkMetadata()
         metadata.title = title
         
-        // Pre-render a lightweight 300px thumbnail so WeChat and system share sheet don't decode the entire huge image for preview
-        if let data = try? Data(contentsOf: fileURL),
-           let source = CGImageSourceCreateWithData(data as CFData, nil) {
+        // Stream a lightweight 300px thumbnail directly from disk without loading the full file into memory on the main thread
+        let sourceOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        if let source = CGImageSourceCreateWithURL(fileURL as CFURL, sourceOpts as CFDictionary) {
             let options: [CFString: Any] = [
                 kCGImageSourceThumbnailMaxPixelSize: 300,
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true
             ]
             if let cgThumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
                 let thumb = UIImage(cgImage: cgThumb)

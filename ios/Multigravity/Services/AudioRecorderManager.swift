@@ -136,13 +136,17 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
         }
     }
     
-    private func beginRecording(generation gen: UInt64) {
-        let tempDir = FileManager.default.temporaryDirectory
+    private static let recordingFilenameDateFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd_HHmmss"
+        return formatter
+    }()
+
+    private func beginRecording(generation gen: UInt64) {
+        let tempDir = FileManager.default.temporaryDirectory
         let prefix = String(localized: "录音_")
-        let fileName = "\(prefix)\(formatter.string(from: Date())).m4a"
+        let fileName = "\(prefix)\(Self.recordingFilenameDateFormatter.string(from: Date())).m4a"
         let fileURL = tempDir.appendingPathComponent(fileName)
         let queue = self.audioSessionQueue
 

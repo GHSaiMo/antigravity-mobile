@@ -257,11 +257,19 @@ struct TokenPosterSnapshot {
         }
     }
 
-    private static func formatGroupedInt(_ value: Int64) -> String {
+    private static let groupedIntFormatter: NumberFormatter = {
         let nf = NumberFormatter()
         nf.locale = posix
         nf.numberStyle = .decimal
-        return nf.string(from: NSNumber(value: value)) ?? "\(value)"
+        return nf
+    }()
+
+    private static let gregorianCalendar = Calendar(identifier: .gregorian)
+    private static var cachedPeakDateLocaleId: String = ""
+    private static var cachedPeakDateFormatter: DateFormatter?
+
+    private static func formatGroupedInt(_ value: Int64) -> String {
+        groupedIntFormatter.string(from: NSNumber(value: value)) ?? "\(value)"
     }
 
     private static func formatPeakDate(_ rawDate: String?, lang: AppUILanguage) -> String {
@@ -269,7 +277,7 @@ struct TokenPosterSnapshot {
               let date = Self.isoDayFormatter.date(from: String(rawDate.prefix(10))) else {
             return "—"
         }
-        let cal = Calendar(identifier: .gregorian)
+        let cal = gregorianCalendar
         let month = cal.component(.month, from: date)
         let day = cal.component(.day, from: date)
         switch lang {
@@ -279,10 +287,18 @@ struct TokenPosterSnapshot {
             return "\(month)월 \(day)일"
         default:
             let locale = AppUILanguage.westernDigitLocale
-            let df = DateFormatter()
-            df.locale = locale
-            df.calendar = cal
-            df.dateFormat = DateFormatter.dateFormat(fromTemplate: "MMMd", options: 0, locale: locale) ?? "MMM d"
+            let df: DateFormatter
+            if let existing = cachedPeakDateFormatter, cachedPeakDateLocaleId == locale.identifier {
+                df = existing
+            } else {
+                let created = DateFormatter()
+                created.locale = locale
+                created.calendar = cal
+                created.dateFormat = DateFormatter.dateFormat(fromTemplate: "MMMd", options: 0, locale: locale) ?? "MMM d"
+                cachedPeakDateFormatter = created
+                cachedPeakDateLocaleId = locale.identifier
+                df = created
+            }
             return sanitizeWesternDigits(df.string(from: date))
         }
     }

@@ -122,15 +122,24 @@ public nonisolated enum ConversationListSyncPolicy {
         return cleanTitle
     }
 
-    /// Formats a compact 24-hour `HH:mm:ss` failure timestamp using Western digits
-    /// so repeated retries visibly tick even within the same minute.
-    public static func formatFailureClockTime(_ date: Date, timeZone: TimeZone = .current) -> String {
+    private static let failureClockLock = NSLock()
+    private static let failureClockFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
         formatter.dateFormat = "HH:mm:ss"
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    /// Formats a compact 24-hour `HH:mm:ss` failure timestamp using Western digits
+    /// so repeated retries visibly tick even within the same minute.
+    public static func formatFailureClockTime(_ date: Date, timeZone: TimeZone = .current) -> String {
+        failureClockLock.lock()
+        defer { failureClockLock.unlock() }
+        if failureClockFormatter.timeZone != timeZone {
+            failureClockFormatter.timeZone = timeZone
+        }
+        return failureClockFormatter.string(from: date)
     }
 
     private static func sanitizeSingleLine(_ text: String) -> String {

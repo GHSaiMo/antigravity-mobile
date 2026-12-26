@@ -47,15 +47,25 @@ struct ShareCardContext: Equatable {
         return (fallback, ModelDefaultsLogic.isClaude(activeModel))
     }
 
+    private static let startedAtFormatterLock = NSLock()
+    private static let startedAtISOFraction: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    private static let startedAtISOPlain: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
     /// ISO-8601 → 本地时区的 Date；解析失败返回 nil（界面直接不显示，不拿分享时间冒充）。
     static func parseStartedAt(_ iso: String?) -> Date? {
         guard let raw = iso?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
-        let withFraction = ISO8601DateFormatter()
-        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = withFraction.date(from: raw) { return d }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        return plain.date(from: raw)
+        startedAtFormatterLock.lock()
+        defer { startedAtFormatterLock.unlock() }
+        if let d = startedAtISOFraction.date(from: raw) { return d }
+        return startedAtISOPlain.date(from: raw)
     }
 
     /// 把 `gemini-3.8-flash-high` / `claude-opus-4-6-thinking` 这类内部模型 ID 转成展示名。
