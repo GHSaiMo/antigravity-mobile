@@ -692,6 +692,7 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	policyGuard := newWSHostPolicyGuard()
 
+	const maxWSSendPayloadScanBytes = 256 * 1024
 	// Pump: Client -> Upstream (streaming when no host policy is active; inspected fail-closed otherwise)
 	safeGo("ws.clientToUpstream", func() {
 		defer wg.Done()
@@ -736,8 +737,8 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 				var pendingSendID uint64
 				if strings.HasSuffix(decision.procedure, "/SendUserCascadeMessage") || bytes.Contains(frameBytes[:min(len(frameBytes), initialMethodScanBytes)], []byte("SendUserCascadeMessage")) {
 					scanSlice := frameBytes
-					if len(scanSlice) > maxBinaryCascadeIDScanBytes {
-						scanSlice = scanSlice[:maxBinaryCascadeIDScanBytes]
+					if len(scanSlice) > maxWSSendPayloadScanBytes {
+						scanSlice = scanSlice[:maxWSSendPayloadScanBytes]
 					}
 					sentCascadeID := extractCascadeIDFromBinaryBody(scanSlice)
 					sentStreamID := decision.streamID
@@ -780,9 +781,10 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 						scanBuf = append(scanBuf, chunk[:take]...)
 						if bytes.Contains(scanBuf, []byte("SendUserCascadeMessage")) {
 							isSendMsg = true
-							// Capture any remaining bytes from this chunk up to 64 KB.
-							if n > take && len(scanBuf) < maxBinaryCascadeIDScanBytes {
-								extraRoom := maxBinaryCascadeIDScanBytes - len(scanBuf)
+							// Capture any remaining bytes from this chunk up to 256 KB so
+							// large slash-command modelFacingText payloads don't truncate trailing text items.
+							if n > take && len(scanBuf) < maxWSSendPayloadScanBytes {
+								extraRoom := maxWSSendPayloadScanBytes - len(scanBuf)
 								extra := chunk[take:]
 								if len(extra) > extraRoom {
 									extra = extra[:extraRoom]
@@ -790,8 +792,8 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 								scanBuf = append(scanBuf, extra...)
 							}
 						}
-					} else if isSendMsg && len(scanBuf) < maxBinaryCascadeIDScanBytes {
-						room := maxBinaryCascadeIDScanBytes - len(scanBuf)
+					} else if isSendMsg && len(scanBuf) < maxWSSendPayloadScanBytes {
+						room := maxWSSendPayloadScanBytes - len(scanBuf)
 						take := n
 						if take > room {
 							take = room

@@ -72,6 +72,16 @@
       if (st.serverDraft.workspaceName) payload.workspaceName = st.serverDraft.workspaceName;
       if (st.serverDraft.title) payload.title = st.serverDraft.title;
     }
+    if (!isEmpty && scopeKey.startsWith("new:project:") && (!payload.workspaceUri || !payload.workspaceName)) {
+      const pid = scopeKey.slice(12);
+      const projMeta = lookupProjectMetadata(pid);
+      if (projMeta) {
+        if (!payload.workspaceUri && projMeta.workspaceUri) payload.workspaceUri = projMeta.workspaceUri;
+        if (!payload.workspaceName && projMeta.workspaceName) payload.workspaceName = projMeta.workspaceName;
+      } else {
+        refreshProjectsCacheIfNeeded(false);
+      }
+    }
     return { payload, text, textHash: sha256TextPrefix(payload.text), attSig: attachmentsSignature(atts), isEmpty };
   }
 

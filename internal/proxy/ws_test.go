@@ -827,4 +827,96 @@ func TestHandleWebSocket_PrimingHTTPProbeAndE2EERPC(t *testing.T) {
 	}
 }
 
+func TestConnectWebSocketSlashCommandLargeModelFacingTextClearsNewDraft(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	draftsMu.Lock()
+	draftsLoaded = false
+	draftsPath = ""
+	draftsGlobalRev = 0
+	draftsStore = make(map[string]*RoamingDraft)
+	draftsMu.Unlock()
+
+	const (
+		streamUUID    = "77777777-8888-4999-8aaa-bbbbbbbbbbbb"
+		realCascadeID = "88888888-9999-4aaa-8bbb-cccccccccccc"
+	)
+
+	upstreamSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		for {
+			mt, msg, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			sid := extractJSONStringField(msg, "streamId")
+			_ = conn.WriteMessage(mt, []byte(`{"streamId":"`+sid+`","type":"data","payload":{}}`))
+			_ = conn.WriteMessage(mt, []byte(`{"streamId":"`+sid+`","type":"end","statusCode":200}`))
+		}
+	}))
+	defer upstreamSrv.Close()
+	u, _ := url.Parse(upstreamSrv.URL)
+	upstreamPort, _ := strconv.Atoi(u.Port())
+
+	p := NewProxy(&stubDiscoverer{info: &inspector.InstanceInfo{
+		PID:          2099,
+		Port:         upstreamPort,
+		CSRFToken:    "tok",
+		DiscoveredAt: time.Now(),
+		IsHealthy:    true,
+	}})
+
+	_ = doDraftPut(t, p, map[string]any{
+		"scopeKey":      "new:project:linepulse",
+		"baseRev":       0,
+		"deviceId":      "desk-1",
+		"workspaceName": "LinePulse",
+		"text":          "/release 6.3.1",
+	})
+	_ = doDraftPut(t, p, map[string]any{
+		"scopeKey": "new:project:other",
+		"baseRev":  0,
+		"deviceId": "desk-1",
+		"text":     "/release 6.3.2",
+	})
+
+	gw := httptest.NewServer(http.HandlerFunc(p.HandleWebSocket))
+	defer gw.Close()
+	client, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(gw.URL, "http")+"/connect-websocket", nil)
+	if err != nil {
+		t.Fatalf("dial gateway ws: %v", err)
+	}
+	defer client.Close()
+
+	// 90 KB modelFacingText exceeds the old 64 KB cap before the trailing {"text":" 6.3.1"} item!
+	hugeSkillPrompt := strings.Repeat("release-step ", 7000)
+	jsonReq := `{"streamId":"` + streamUUID + `","type":"start","procedure":"/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage","stream":false,"payload":{"cascadeId":"` + realCascadeID + `","items":[{"item":{"slashCommand":{"info":{"name":"release","modelFacingText":"` + hugeSkillPrompt + `"}}}},{"text":" 6.3.1"}]}}`
+	if err := client.WriteMessage(websocket.TextMessage, []byte(jsonReq)); err != nil {
+		t.Fatal(err)
+	}
+	_ = client.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, _, _ = client.ReadMessage()
+	_, _, _ = client.ReadMessage()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		draftsMu.Lock()
+		lp := cloneDraft(draftsStore["new:project:linepulse"])
+		other := cloneDraft(draftsStore["new:project:other"])
+		draftsMu.Unlock()
+		if lp != nil && lp.Deleted && lp.DeletedReason == "sent" {
+			if other == nil || other.Deleted {
+				t.Fatalf("unrelated '/release 6.3.2' draft must NOT be cleared, got %+v", other)
+			}
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatal("expected new:project:linepulse '/release 6.3.1' draft to be tombstoned after 90KB WS slash command send")
+}
+
 

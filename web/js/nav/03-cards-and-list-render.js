@@ -343,7 +343,26 @@ function renderRoamingDraftCardHtml(draft) {
   const wsPath = wsUri.startsWith("file://")
     ? (() => { try { return decodeURIComponent(wsUri.slice(7)); } catch (_) { return wsUri.slice(7); } })()
     : wsUri;
-  const rawDraftWs = String(draft.workspaceName || "").trim() || (wsPath ? wsPath.split("/").filter(Boolean).pop() : "");
+  let rawDraftWs = String(draft.workspaceName || "").trim() || (wsPath ? wsPath.split("/").filter(Boolean).pop() : "");
+  if ((!rawDraftWs || rawDraftWs === "Chat") && draft.scopeKey.startsWith("new:project:")) {
+    const scopePid = draft.scopeKey.slice("new:project:".length).trim();
+    if (scopePid && scopePid !== "outside-of-project") {
+      let resolvedName = "";
+      if (typeof currentTrajectories === "object" && currentTrajectories) {
+        for (const sum of Object.values(currentTrajectories)) {
+          const pid = String(sum?.trajectoryMetadata?.projectId || sum?.projectId || "").trim();
+          if (pid === scopePid) {
+            const candidate = String(sum?.workspaceName || "").trim();
+            if (candidate && candidate !== "Chat") {
+              resolvedName = candidate;
+              break;
+            }
+          }
+        }
+      }
+      rawDraftWs = resolvedName || scopePid;
+    }
+  }
   const isChat = !rawDraftWs || rawDraftWs === "Chat";
   const wsName = isChat ? tr("对话") : rawDraftWs;
   const wsIconHtml = isChat

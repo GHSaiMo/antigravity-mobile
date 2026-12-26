@@ -66,6 +66,7 @@ type CreateCascadeRequest struct {
 	EnvironmentID string `json:"environmentId,omitempty"`
 	Cloud         bool   `json:"cloud,omitempty"`
 	Backend       string `json:"backend,omitempty"`
+	DraftScopeKey string `json:"draftScopeKey,omitempty"`
 }
 
 // CreateCascadeResponse represents result of starting a new cascade.
@@ -454,9 +455,13 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 				msgReq.Header.Set("x-codeium-csrf-token", token)
 			}
 			if msgResp, err := p.mediumClient.Do(msgReq); err == nil {
+				statusOK := msgResp.StatusCode >= 200 && msgResp.StatusCode < 300
 				drainResponseBody(msgResp.Body)
 				msgResp.Body.Close()
 				ClearTrajectoryCache(cascadeID)
+				if statusOK {
+					p.MarkDraftSentFromPayload(cascadeID, msgBytes, strings.TrimSpace(req.DraftScopeKey))
+				}
 				if verboseRPC {
 					slog.Info(fmt.Sprintf("[Proxy] Dispatched initial prompt to cascade %s", shortCascadeID(cascadeID)))
 				}

@@ -2,6 +2,7 @@
 
   const nativeFetch = window.fetch.bind(window);
   const SEND_MSG_RE = /\/exa\.language_server_pb\.[^/]+\/SendUserCascadeMessage(?:\?|$)/;
+  const START_CASCADE_RE = /\/exa\.language_server_pb\.[^/]+\/StartCascade(?:\?|$)/;
 
   function collectEmbeddedAttachmentInfo(rawObj) {
     const embeddedIds = new Set();
@@ -68,6 +69,19 @@
       const isReq = typeof Request !== "undefined" && input instanceof Request;
       const rawUrl = typeof input === "string" ? input : (isReq ? input.url : String(input || ""));
       const method = String((init && init.method) || (isReq && input.method) || "GET").toUpperCase();
+      if (method === "POST" && START_CASCADE_RE.test(rawUrl)) {
+        noteHomeStartCascade("");
+        return nativeFetch.apply(window, arguments).then((res) => {
+          if (res && res.ok && typeof res.clone === "function") {
+            res.clone().json().then((d) => {
+              if (d && typeof d.cascadeId === "string" && d.cascadeId.trim()) {
+                bindHomeSubmitCascadeId(d.cascadeId.trim());
+              }
+            }).catch(() => {});
+          }
+          return res;
+        });
+      }
       if (method === "POST" && SEND_MSG_RE.test(rawUrl)) {
         const bodyText = await readFetchBodyText(input, init);
         if (bodyText && bodyText.trim().startsWith("{")) {
@@ -79,14 +93,20 @@
             const activeLk = getActiveLocalKey();
             const resumedScope = resumedScopeByLocalKey.get(activeLk) || "";
             const activeNaturalScope = mapLocalKeyToScopeKey(activeLk);
-            const isSendingFromHome = !getActiveCascadeId() && (activeNaturalScope === "new:home" || activeNaturalScope.startsWith("new:project:"));
+            const isSendingFromHomeNow = !getActiveCascadeId() && isHomeOrProjectScope(activeNaturalScope);
+            const pendingHome = resolvePendingHomeScopesForSend(targetCid);
+            const isSendingFromHome = isSendingFromHomeNow || pendingHome.isFromHomeSubmit;
+            const effectiveResumedScope = resumedScope || pendingHome.resumedScope;
 
             // Candidate scopes whose roaming attachments belong to this message
             const candidateScopes = [];
-            if (resumedScope) candidateScopes.push(resumedScope);
+            if (effectiveResumedScope) candidateScopes.push(effectiveResumedScope);
             candidateScopes.push(convScope);
-            if (isSendingFromHome && activeNaturalScope && !candidateScopes.includes(activeNaturalScope)) {
+            if (isSendingFromHomeNow && activeNaturalScope && !candidateScopes.includes(activeNaturalScope)) {
               candidateScopes.push(activeNaturalScope);
+            }
+            for (const hs of pendingHome.scopes) {
+              if (hs && !candidateScopes.includes(hs)) candidateScopes.push(hs);
             }
 
             const { embeddedIds, embeddedShas } = collectEmbeddedAttachmentInfo(payload);
@@ -105,7 +125,7 @@
               }
             }
 
-            const extraDraftScopeKey = resumedScope || (isSendingFromHome ? activeNaturalScope : "");
+            const extraDraftScopeKey = effectiveResumedScope || (isSendingFromHomeNow ? activeNaturalScope : (pendingHome.scopes[0] || ""));
             let modified = false;
             if (toAttach.length > 0) {
               const existing = Array.isArray(payload.attachments) ? payload.attachments : [];
@@ -149,7 +169,15 @@
 
             return fetchPromise.then((res) => {
               if (res && res.ok) {
-                markScopesSentLocally(candidateScopes, activeLk, resumedScope, isSendingFromHome, false);
+                markScopesSentLocally(candidateScopes, activeLk, effectiveResumedScope, isSendingFromHome, false);
+                // If there are additional source home/project scopes beyond the single extraDraftScopeKey,
+                // issue authoritative sent tombstones for them as well.
+                for (const sk of candidateScopes) {
+                  if (sk !== convScope && sk !== extraDraftScopeKey) {
+                    sendSentDeleteFallback(sk);
+                  }
+                }
+                if (isSendingFromHome) clearPendingHomeSubmit();
               }
               return res;
             });
@@ -160,20 +188,27 @@
           const activeLk = getActiveLocalKey();
           const resumedScope = resumedScopeByLocalKey.get(activeLk) || "";
           const activeNaturalScope = mapLocalKeyToScopeKey(activeLk);
-          const isSendingFromHome = !getActiveCascadeId() && (activeNaturalScope === "new:home" || activeNaturalScope.startsWith("new:project:"));
+          const isSendingFromHomeNow = !getActiveCascadeId() && isHomeOrProjectScope(activeNaturalScope);
           const headSlice = typeof bodyText === "string" ? bodyText.slice(0, MAX_WS_SCAN_BYTES) : "";
           const cidFieldMatch = headSlice.match(/"cascadeId"\s*:\s*"([^"]+)"/);
           const uuidMatch = cidFieldMatch ? null : headSlice.match(/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/);
           const targetCid = (cidFieldMatch && cidFieldMatch[1]) || (uuidMatch && uuidMatch[0]) || getActiveCascadeId();
+          const pendingHome = resolvePendingHomeScopesForSend(targetCid);
+          const isSendingFromHome = isSendingFromHomeNow || pendingHome.isFromHomeSubmit;
+          const effectiveResumedScope = resumedScope || pendingHome.resumedScope;
           const candidateScopes = [];
-          if (resumedScope) candidateScopes.push(resumedScope);
+          if (effectiveResumedScope) candidateScopes.push(effectiveResumedScope);
           if (targetCid) candidateScopes.push("conv:" + targetCid);
-          if (isSendingFromHome && activeNaturalScope && !candidateScopes.includes(activeNaturalScope)) {
+          if (isSendingFromHomeNow && activeNaturalScope && !candidateScopes.includes(activeNaturalScope)) {
             candidateScopes.push(activeNaturalScope);
+          }
+          for (const hs of pendingHome.scopes) {
+            if (hs && !candidateScopes.includes(hs)) candidateScopes.push(hs);
           }
           return nativeFetch.apply(window, arguments).then((res) => {
             if (res && res.ok && candidateScopes.length > 0) {
-              markScopesSentLocally(candidateScopes, activeLk, resumedScope, isSendingFromHome, true);
+              markScopesSentLocally(candidateScopes, activeLk, effectiveResumedScope, isSendingFromHome, true);
+              if (isSendingFromHome) clearPendingHomeSubmit();
             }
             return res;
           });
@@ -182,6 +217,22 @@
     } catch (_) {}
     return nativeFetch.apply(window, arguments);
   };
+
+  function sendSentDeleteFallback(sk) {
+    if (!sk) return;
+    const qs = new URLSearchParams({
+      scopeKey: sk,
+      reason: "sent",
+      deviceId: DEVICE_ID,
+      deviceLabel: DEVICE_LABEL,
+      force: "1",
+    });
+    nativeFetch(`${DRAFTS_ENDPOINT}?${qs.toString()}`, {
+      method: "DELETE",
+      credentials: "same-origin",
+      keepalive: true,
+    }).catch(() => {});
+  }
 
   function markScopesSentLocally(candidateScopes, activeLk, resumedScope, isSendingFromHome, sendDeleteFallback) {
     for (const sk of candidateScopes) {
@@ -204,77 +255,175 @@
       lastAppliedToEditorByScope.delete(sk);
       pendingWsSendByScope.delete(sk);
       if (sendDeleteFallback) {
-        const qs = new URLSearchParams({
-          scopeKey: sk,
-          reason: "sent",
-          deviceId: DEVICE_ID,
-          deviceLabel: DEVICE_LABEL,
-          force: "1",
-        });
-        nativeFetch(`${DRAFTS_ENDPOINT}?${qs.toString()}`, {
-          method: "DELETE",
-          credentials: "same-origin",
-          keepalive: true,
-        }).catch(() => {});
+        sendSentDeleteFallback(sk);
       }
     }
-    if (resumedScope) resumedScopeByLocalKey.delete(activeLk);
+    if (resumedScope) {
+      resumedScopeByLocalKey.delete(activeLk);
+      resumedScopeByLocalKey.delete("__home__");
+    }
     if (isSendingFromHome) writeLocalDraftEntry("__home__", null);
     userEditedCurrentRoute = false;
     renderAllUI();
   }
 
-  // Also intercept /connect-websocket SendUserCascadeMessage frames so Desktop Web cancels
-  // any pending debounce push while the send is in flight, WITHOUT prematurely wiping local draft
-  // before server confirmation (Gateway WS drafts_changed sent tombstone confirms and clears).
+  // Also intercept /connect-websocket StartCascade & SendUserCascadeMessage frames:
+  // - On StartCascade from home/project: cancel pending debounce push and record pendingHomeSubmit so
+  //   a subsequent history.pushState("/c/<newId>") never flushes the soon-to-be-sent draft!
+  // - On SendUserCascadeMessage: cancel pending debounce push WITHOUT prematurely wiping local draft
+  //   before server confirmation; when the matching streamId receives a clean upstream "end" frame,
+  //   authoritatively clear local state + send DELETE /gateway/drafts?reason=sent fallback for home/project scopes.
   try {
     if (typeof WebSocket !== "undefined" && WebSocket.prototype && typeof WebSocket.prototype.send === "function") {
       const origWSSend = WebSocket.prototype.send;
       const sendMarkerBytes = utf8Bytes("SendUserCascadeMessage");
-      const bytesContainSendMarker = (u8) => {
-        if (!u8 || u8.length < sendMarkerBytes.length) return false;
-        outer: for (let i = 0; i <= u8.length - sendMarkerBytes.length; i++) {
-          for (let j = 0; j < sendMarkerBytes.length; j++) {
-            if (u8[i + j] !== sendMarkerBytes[j]) continue outer;
+      const startMarkerBytes = utf8Bytes("StartCascade");
+      const wsTrackerBySocket = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+
+      const bytesContainMarker = (u8, markerBytes) => {
+        if (!u8 || u8.length < markerBytes.length) return false;
+        outer: for (let i = 0; i <= u8.length - markerBytes.length; i++) {
+          for (let j = 0; j < markerBytes.length; j++) {
+            if (u8[i + j] !== markerBytes[j]) continue outer;
           }
           return true;
         }
         return false;
       };
-      const containsSendMarkerSync = (data) => {
-        if (typeof data === "string") return data.slice(0, MAX_WS_SCAN_BYTES).includes("SendUserCascadeMessage");
+      const readWsHeadText = (data) => {
+        try {
+          if (typeof data === "string") return data.slice(0, MAX_WS_SCAN_BYTES);
+          if (data instanceof ArrayBuffer) return new TextDecoder().decode(new Uint8Array(data, 0, Math.min(data.byteLength, MAX_WS_SCAN_BYTES)));
+          if (ArrayBuffer.isView(data)) return new TextDecoder().decode(new Uint8Array(data.buffer, data.byteOffset, Math.min(data.byteLength, MAX_WS_SCAN_BYTES)));
+        } catch (_) {}
+        return "";
+      };
+      const containsMarkerSync = (data, markerStr, markerBytes) => {
+        if (typeof data === "string") return data.slice(0, MAX_WS_SCAN_BYTES).includes(markerStr);
         let u8 = null;
         if (data instanceof ArrayBuffer) u8 = new Uint8Array(data, 0, Math.min(data.byteLength, MAX_WS_SCAN_BYTES));
         else if (ArrayBuffer.isView(data)) u8 = new Uint8Array(data.buffer, data.byteOffset, Math.min(data.byteLength, MAX_WS_SCAN_BYTES));
-        return bytesContainSendMarker(u8);
+        return bytesContainMarker(u8, markerBytes);
       };
-      const extractWsCascadeId = (data) => {
+      const extractFieldFromHead = (head, re1, re2) => {
+        if (!head) return "";
+        const m = head.match(re1) || (re2 ? head.match(re2) : null);
+        return (m && m[1]) ? m[1].trim() : "";
+      };
+      const extractWsCascadeIdFromHead = (head) => extractFieldFromHead(head, /"cascadeId"\s*:\s*"([^"]+)"/, /"cascade_id"\s*:\s*"([^"]+)"/);
+      const extractWsStreamIdFromHead = (head) => extractFieldFromHead(head, /"streamId"\s*:\s*"([^"]+)"/);
+
+      const ensureSocketTracker = (sock) => {
+        if (!wsTrackerBySocket || !sock || typeof sock.addEventListener !== "function") return null;
+        let tracker = wsTrackerBySocket.get(sock);
+        if (tracker) return tracker;
+        tracker = {
+          startStreams: new Map(), // streamId -> createdAtMs
+          sendStreams: new Map(),  // streamId -> { scopes, activeLk, resumedScope, isSendingFromHome, createdAtMs }
+        };
+        wsTrackerBySocket.set(sock, tracker);
         try {
-          let head = "";
-          if (typeof data === "string") head = data.slice(0, MAX_WS_SCAN_BYTES);
-          else if (data instanceof ArrayBuffer) head = new TextDecoder().decode(new Uint8Array(data, 0, Math.min(data.byteLength, MAX_WS_SCAN_BYTES)));
-          else if (ArrayBuffer.isView(data)) head = new TextDecoder().decode(new Uint8Array(data.buffer, data.byteOffset, Math.min(data.byteLength, MAX_WS_SCAN_BYTES)));
-          if (!head) return "";
-          const m = head.match(/"cascadeId"\s*:\s*"([^"]+)"/) || head.match(/"cascade_id"\s*:\s*"([^"]+)"/);
-          return (m && m[1]) ? m[1].trim() : "";
-        } catch (_) {
-          return "";
+          sock.addEventListener("message", (ev) => {
+            if (!tracker || (tracker.startStreams.size === 0 && tracker.sendStreams.size === 0)) return;
+            const raw = ev && ev.data;
+            if (typeof raw !== "string" || raw.length === 0 || raw[0] !== "{") return;
+            const sid = extractWsStreamIdFromHead(raw.slice(0, 4096));
+            if (!sid) return;
+
+            if (tracker.startStreams.has(sid)) {
+              let parsed = null;
+              try { parsed = JSON.parse(raw); } catch (_) {}
+              const cid = (parsed && parsed.payload && typeof parsed.payload.cascadeId === "string" && parsed.payload.cascadeId.trim())
+                || extractWsCascadeIdFromHead(raw.slice(0, 4096));
+              if (cid) bindHomeSubmitCascadeId(cid);
+              if (parsed && (parsed.type === "end" || parsed.error || (typeof parsed.statusCode === "number" && parsed.statusCode >= 400))) {
+                tracker.startStreams.delete(sid);
+              }
+              return;
+            }
+
+            const sendInfo = tracker.sendStreams.get(sid);
+            if (!sendInfo) return;
+            let parsed = null;
+            try { parsed = JSON.parse(raw); } catch (_) { return; }
+            if (!parsed || typeof parsed !== "object") return;
+            const hasErr = Boolean(
+              parsed.error ||
+              (typeof parsed.statusCode === "number" && parsed.statusCode >= 400) ||
+              (typeof parsed.status === "number" && parsed.status >= 400)
+            );
+            if (hasErr) {
+              tracker.sendStreams.delete(sid);
+              for (const sk of sendInfo.scopes) pendingWsSendByScope.delete(sk);
+              checkTrackedNativeRemovals();
+              renderAttachmentsBar();
+              return;
+            }
+            if (parsed.type === "end") {
+              tracker.sendStreams.delete(sid);
+              markScopesSentLocally(sendInfo.scopes, sendInfo.activeLk, sendInfo.resumedScope, sendInfo.isSendingFromHome, true);
+              if (sendInfo.isSendingFromHome) clearPendingHomeSubmit();
+            }
+          });
+        } catch (_) {}
+        return tracker;
+      };
+
+      const pruneStaleWsStreams = (tracker) => {
+        if (!tracker) return;
+        const now = Date.now();
+        for (const [k, ts] of tracker.startStreams.entries()) {
+          if (now - ts > 30000) tracker.startStreams.delete(k);
+        }
+        for (const [k, info] of tracker.sendStreams.entries()) {
+          if (now - info.createdAtMs > 30000) tracker.sendStreams.delete(k);
         }
       };
-      const onWsSendDetected = (explicitCid) => {
+
+      const onWsStartCascadeDetected = (sock, streamId) => {
+        noteHomeStartCascade("");
+        if (streamId) {
+          const tracker = ensureSocketTracker(sock);
+          if (tracker) {
+            pruneStaleWsStreams(tracker);
+            tracker.startStreams.set(streamId, Date.now());
+          }
+        }
+      };
+
+      const onWsSendDetected = (sock, explicitCid, streamId) => {
         const activeLk = getActiveLocalKey();
         const resumedScope = resumedScopeByLocalKey.get(activeLk) || "";
         const activeNaturalScope = mapLocalKeyToScopeKey(activeLk);
         const activeCid = explicitCid || getActiveCascadeId();
-        const isSendingFromHome = !getActiveCascadeId() && (activeNaturalScope === "new:home" || activeNaturalScope.startsWith("new:project:"));
+        const isSendingFromHomeNow = !getActiveCascadeId() && isHomeOrProjectScope(activeNaturalScope);
+        const pendingHome = resolvePendingHomeScopesForSend(activeCid);
+        const isSendingFromHome = isSendingFromHomeNow || pendingHome.isFromHomeSubmit;
+        const effectiveResumedScope = resumedScope || pendingHome.resumedScope;
         const scopes = [];
-        if (resumedScope) scopes.push(resumedScope);
+        if (effectiveResumedScope) scopes.push(effectiveResumedScope);
         if (activeCid) scopes.push("conv:" + activeCid);
-        if (isSendingFromHome && activeNaturalScope && !scopes.includes(activeNaturalScope)) scopes.push(activeNaturalScope);
+        if (isSendingFromHomeNow && activeNaturalScope && !scopes.includes(activeNaturalScope)) scopes.push(activeNaturalScope);
+        for (const hs of pendingHome.scopes) {
+          if (hs && !scopes.includes(hs)) scopes.push(hs);
+        }
         const until = Date.now() + 6000;
         for (const sk of scopes) {
           cancelPushScope(sk);
           pendingWsSendByScope.set(sk, until);
+        }
+        if (streamId && scopes.length > 0) {
+          const tracker = ensureSocketTracker(sock);
+          if (tracker) {
+            pruneStaleWsStreams(tracker);
+            tracker.sendStreams.set(streamId, {
+              scopes: [...scopes],
+              activeLk,
+              resumedScope: effectiveResumedScope,
+              isSendingFromHome,
+              createdAtMs: Date.now(),
+            });
+          }
         }
         // Immediately hide roaming attachment bar during the ~20ms in-flight WS send so it never
         // flashes when Antigravity unmounts native attachment chips right before Gateway tombstone arrives.
@@ -307,15 +456,24 @@
       WebSocket.prototype.send = function (data) {
         try {
           if (typeof this.url === "string" && this.url.includes("/connect-websocket")) {
+            const sock = this;
             if (typeof Blob !== "undefined" && data instanceof Blob) {
               data.slice(0, MAX_WS_SCAN_BYTES).arrayBuffer().then((buf) => {
                 const u8 = new Uint8Array(buf);
-                if (bytesContainSendMarker(u8)) {
-                  onWsSendDetected(extractWsCascadeId(u8));
+                if (bytesContainMarker(u8, sendMarkerBytes)) {
+                  const head = readWsHeadText(u8);
+                  onWsSendDetected(sock, extractWsCascadeIdFromHead(head), extractWsStreamIdFromHead(head));
+                } else if (bytesContainMarker(u8, startMarkerBytes)) {
+                  const head = readWsHeadText(u8);
+                  onWsStartCascadeDetected(sock, extractWsStreamIdFromHead(head));
                 }
               }).catch(() => {});
-            } else if (containsSendMarkerSync(data)) {
-              onWsSendDetected(extractWsCascadeId(data));
+            } else if (containsMarkerSync(data, "SendUserCascadeMessage", sendMarkerBytes)) {
+              const head = readWsHeadText(data);
+              onWsSendDetected(sock, extractWsCascadeIdFromHead(head), extractWsStreamIdFromHead(head));
+            } else if (containsMarkerSync(data, "StartCascade", startMarkerBytes)) {
+              const head = readWsHeadText(data);
+              onWsStartCascadeDetected(sock, extractWsStreamIdFromHead(head));
             }
           }
         } catch (_) {}
@@ -361,6 +519,12 @@
       if (!initialBootPullDone && !hasRecentRealUserInput()) continue;
       const nextEntry = nextMap[lk];
       if (!nextEntry) {
+        // When Antigravity natively clears "__home__" right after navigating to a newly created chat,
+        // record that native clear so a subsequent SendUserCascadeMessage can still associate and clear
+        // the home/project scope even if StartCascade used an unrecognized transport.
+        if (lk === "__home__" && isPendingHomeSubmitActive()) {
+          pendingHomeSubmit.nativeHomeCleared = true;
+        }
         // Ignore Antigravity's native eviction / route-switch cleanup when user is not actively clearing this composer!
         if ((isInRouteStorageGrace() && !userEditedCurrentRoute) || lk !== activeLk || !isComposerFocused()) continue;
         const emptyHash = sha256TextPrefix("");
@@ -583,8 +747,27 @@
     // never causes duplicate attachment rendering alongside native Antigravity composer thumbnails.
     if (prevScope && prevScope !== nextScope) {
       trackedNativeAttachments = trackedNativeAttachments.filter((t) => t.scopeKey !== prevScope);
+      let skipFlushPrevHome = false;
+      if (isHomeOrProjectScope(prevScope) && nextScope && nextScope.startsWith("conv:")) {
+        const nextCid = nextScope.slice(5);
+        if (isPendingHomeSubmitActive() && pendingHomeSubmit.fromStartCascade) {
+          bindHomeSubmitCascadeId(nextCid);
+          cancelPushScope(prevScope);
+          skipFlushPrevHome = true;
+        } else {
+          pendingHomeSubmit = {
+            naturalScope: prevScope,
+            resumedScope: resumedScopeByLocalKey.get("__home__") || "",
+            scopeKey: resumedScopeByLocalKey.get("__home__") || prevScope,
+            cascadeId: nextCid,
+            startedAt: Date.now(),
+            fromStartCascade: false,
+            nativeHomeCleared: false,
+          };
+        }
+      }
       const prevSt = scopeStates.get(prevScope);
-      if (prevSt && !prevSt.conflict && !prevSt.deleted) {
+      if (!skipFlushPrevHome && prevSt && !prevSt.conflict && !prevSt.deleted) {
         if (lastLiveEditorSnap && lastLiveEditorSnap.scopeKey === prevScope && lastLiveEditorSnap.text !== prevSt.text) {
           const snapHash = sha256TextPrefix(lastLiveEditorSnap.text);
           if (snapHash !== prevSt.lastSyncedTextHash) {
@@ -603,6 +786,10 @@
           });
         }
       }
+    }
+
+    if (nextScope && nextScope.startsWith("new:project:")) {
+      refreshProjectsCacheIfNeeded(false);
     }
 
     // Fetch fresh draft state for newly active conversation so cross-device updates appear immediately.
@@ -625,6 +812,10 @@
     if (isProgrammaticHydrating || applyingRemoteStorage) return;
     const sk = getActiveEffectiveScopeKey();
     if (!sk) return;
+    if (isHomeOrProjectScope(sk) && isPendingHomeSubmitActive() && pendingHomeSubmit.fromStartCascade) {
+      cancelPushScope(sk);
+      return;
+    }
     const st = scopeStates.get(sk);
     if (!st || st.conflict || st.deleted) return;
     const snap = readLiveEditorSnapshot();

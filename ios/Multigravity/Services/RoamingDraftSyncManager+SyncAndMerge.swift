@@ -574,9 +574,31 @@ extension RoamingDraftSyncManager {
                 removedAttachmentIdsByScope[scopeKey] = remote.removedAttachmentIds
                 richTextByScope[scopeKey] = remote.richText
             }
-            // Ensure session entry exists locally for remote session:* / new:* scopes.
-            if Self.isSessionLikeScope(scopeKey), CacheManager.shared.getLocalDraftSession(id: localKey) == nil {
-                await adoptRemoteDraftSilently(remote, localKey: localKey, baseURL: baseURL, reqEpoch: reqEpoch, namespace: namespace)
+            // Ensure session entry exists locally (and refreshes workspace attribution) for remote session:* / new:* scopes.
+            if Self.isSessionLikeScope(scopeKey) {
+                if let existingSession = CacheManager.shared.getLocalDraftSession(id: localKey) {
+                    let resolvedProject = resolveProject(
+                        scopeKey: scopeKey,
+                        workspaceUri: remote.workspaceUri,
+                        workspaceName: remote.workspaceName,
+                        fallback: existingSession.project
+                    )
+                    if existingSession.project.isPureChat && !resolvedProject.isPureChat {
+                        let upgraded = LocalDraftSession(
+                            id: existingSession.id,
+                            project: resolvedProject,
+                            draftText: existingSession.draftText,
+                            draftImages: existingSession.draftImages,
+                            draftSlashCommands: existingSession.draftSlashCommands,
+                            createdAt: existingSession.createdAt,
+                            updatedAt: existingSession.updatedAt
+                        )
+                        CacheManager.shared.saveLocalDraftSession(upgraded)
+                        NotificationCenter.default.post(name: .conversationDraftChanged, object: localKey)
+                    }
+                } else {
+                    await adoptRemoteDraftSilently(remote, localKey: localKey, baseURL: baseURL, reqEpoch: reqEpoch, namespace: namespace)
+                }
             }
             return
         }
@@ -744,6 +766,7 @@ extension RoamingDraftSyncManager {
         if Self.isSessionLikeScope(scopeKey) {
             let existingSession = CacheManager.shared.getLocalDraftSession(id: localKey)
             let resolvedProject = resolveProject(
+                scopeKey: scopeKey,
                 workspaceUri: remote.workspaceUri,
                 workspaceName: remote.workspaceName,
                 fallback: existingSession?.project
@@ -1381,14 +1404,30 @@ extension RoamingDraftSyncManager {
         )
     }
 
-    func resolveProject(workspaceUri: String, workspaceName: String, fallback: ProjectItem?) -> ProjectItem {
+    func resolveProject(scopeKey: String = "", workspaceUri: String, workspaceName: String, fallback: ProjectItem?) -> ProjectItem {
         let trimmedUri = workspaceUri.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedName = workspaceName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmedUri.isEmpty && (trimmedName.isEmpty || trimmedName == "Chat") {
+        let scopeProjectId: String = {
+            guard scopeKey.hasPrefix("new:project:") else { return "" }
+            let pid = String(scopeKey.dropFirst("new:project:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            return (!pid.isEmpty && pid != "outside-of-project") ? pid : ""
+        }()
+        if trimmedUri.isEmpty && (trimmedName.isEmpty || trimmedName == "Chat") && scopeProjectId.isEmpty {
             if let fallback, fallback.isPureChat { return fallback }
             return .pureChat
         }
         let projects = ProjectCacheManager.shared.loadProjects()
+        if !scopeProjectId.isEmpty {
+            if let match = projects.first(where: {
+                $0.rawId == scopeProjectId
+                    || $0.id == scopeProjectId
+                    || $0.uri == scopeProjectId
+                    || $0.path == scopeProjectId
+                    || $0.name == scopeProjectId
+            }) {
+                return match
+            }
+        }
         if !trimmedUri.isEmpty {
             if let match = projects.first(where: { $0.uri == trimmedUri || $0.path == trimmedUri }) {
                 return match
@@ -1401,26 +1440,42 @@ extension RoamingDraftSyncManager {
             }
             let derivedName = !trimmedName.isEmpty ? trimmedName : ((normalizedPath as NSString).lastPathComponent)
             return ProjectItem(
-                rawId: nil,
+                rawId: scopeProjectId.isEmpty ? nil : scopeProjectId,
                 name: derivedName.isEmpty ? "Workspace" : derivedName,
                 uri: trimmedUri,
                 path: normalizedPath,
                 isWorkspace: true
             )
         }
-        if let match = projects.first(where: { $0.name == trimmedName || $0.displayName == trimmedName }) {
-            return match
+        if !trimmedName.isEmpty && trimmedName != "Chat" {
+            if let match = projects.first(where: { $0.name == trimmedName || $0.displayName == trimmedName }) {
+                return match
+            }
+            if let fallback, !fallback.isPureChat, fallback.name == trimmedName {
+                return fallback
+            }
+            return ProjectItem(
+                rawId: scopeProjectId.isEmpty ? nil : scopeProjectId,
+                name: trimmedName,
+                uri: "",
+                path: trimmedName,
+                isWorkspace: true
+            )
         }
-        if let fallback, !fallback.isPureChat, fallback.name == trimmedName {
-            return fallback
+        if !scopeProjectId.isEmpty {
+            if let fallback, !fallback.isPureChat, (fallback.rawId == scopeProjectId || fallback.id == scopeProjectId) {
+                return fallback
+            }
+            return ProjectItem(
+                rawId: scopeProjectId,
+                name: scopeProjectId,
+                uri: "",
+                path: "",
+                isWorkspace: false,
+                isVirtual: true
+            )
         }
-        return ProjectItem(
-            rawId: nil,
-            name: trimmedName,
-            uri: "",
-            path: trimmedName,
-            isWorkspace: true
-        )
+        return .pureChat
     }
 
     // MARK: - Deterministic OR-Set & Text Merge Helpers

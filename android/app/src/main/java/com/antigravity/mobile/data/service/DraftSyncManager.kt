@@ -1916,7 +1916,7 @@ class DraftSyncManager(
     ) {
         val existing = prefs.getLocalDraftSession(localId)
         val ts = updatedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis()
-        val project = resolveProjectForRemoteDraft(workspaceUri, workspaceName, existing?.project)
+        val project = resolveProjectForRemoteDraft(workspaceUri, workspaceName, existing?.project, scopeKey)
         val updated = if (existing != null) {
             existing.copy(
                 project = project,
@@ -1939,14 +1939,20 @@ class DraftSyncManager(
         scopeKeyToLocalId[scopeKey] = localId
     }
 
-    private fun resolveProjectForRemoteDraft(
+    internal fun resolveProjectForRemoteDraft(
         workspaceUri: String,
         workspaceName: String,
-        fallback: ProjectItem?
+        fallback: ProjectItem?,
+        scopeKey: String = ""
     ): ProjectItem {
         val cleanUri = workspaceUri.trim()
         val cleanName = workspaceName.trim()
-        if (cleanUri.isEmpty() && (cleanName.isEmpty() || cleanName.equals("Chat", ignoreCase = true))) {
+        val scopePid = if (scopeKey.startsWith("new:project:")) {
+            scopeKey.removePrefix("new:project:").trim().takeIf { it.isNotEmpty() && it != "outside-of-project" } ?: ""
+        } else {
+            ""
+        }
+        if (cleanUri.isEmpty() && (cleanName.isEmpty() || cleanName.equals("Chat", ignoreCase = true)) && scopePid.isEmpty()) {
             return fallback ?: ProjectItem.PURE_CHAT
         }
         val cachedProjects = try {
@@ -1959,26 +1965,34 @@ class DraftSyncManager(
         } catch (_: Exception) {
             emptyList()
         }
+        if (scopePid.isNotEmpty()) {
+            cachedProjects.firstOrNull {
+                it.rawId == scopePid || it.id == scopePid || it.uri == scopePid || it.path == scopePid || it.name == scopePid
+            }?.let { return it }
+        }
         if (cleanUri.isNotEmpty()) {
             cachedProjects.firstOrNull { it.uri == cleanUri }?.let { return it }
         }
-        if (cleanName.isNotEmpty()) {
+        if (cleanName.isNotEmpty() && !cleanName.equals("Chat", ignoreCase = true)) {
             cachedProjects.firstOrNull { it.name == cleanName || it.displayName == cleanName }?.let { return it }
         }
         if (fallback != null && !fallback.isPureChat && (cleanUri.isEmpty() || fallback.uri == cleanUri)) {
             return fallback
         }
-        val derivedName = cleanName.ifBlank {
-            cleanUri.trimEnd('/').substringAfterLast('/').ifBlank { "Chat" }
-        }
-        return if (cleanUri.isEmpty() && derivedName == "Chat") {
+        val derivedName = cleanName.takeIf { it.isNotBlank() && !it.equals("Chat", ignoreCase = true) }
+            ?: cleanUri.trimEnd('/').substringAfterLast('/').ifBlank {
+                scopePid.ifBlank { "Chat" }
+            }
+        return if (cleanUri.isEmpty() && scopePid.isEmpty() && derivedName == "Chat") {
             ProjectItem.PURE_CHAT
         } else {
             ProjectItem(
+                rawId = scopePid.ifBlank { null },
                 name = derivedName,
                 uri = cleanUri,
                 path = cleanUri.removePrefix("file://"),
-                isWorkspace = cleanUri.isNotEmpty()
+                isWorkspace = cleanUri.isNotEmpty(),
+                isVirtual = cleanUri.isEmpty() && scopePid.isNotEmpty()
             )
         }
     }
