@@ -519,6 +519,49 @@ func TestWave6_WebhookProxiedMultiIPSharesBudgetAndReadsBodyCleanly(t *testing.T
 		t.Fatalf("proxied response body truncated/cancelled prematurely: %q", string(buf[:n]))
 	}
 
+	// 1b. Verify a 6-IP proxied webhook whose first IP responds in ~300ms (under Timeout=1s,
+	// where splitting 1s/6 would have prematurely aborted & duplicated the POST) succeeds on
+	// attempt 1 with hits == 1 and an intact response body.
+	var slowOKHits atomic.Int32
+	slowOKProxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		slowOKHits.Add(1)
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(300 * time.Millisecond):
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true,"attempt":"first-ip-preserved"}`))
+	}))
+	defer slowOKProxySrv.Close()
+	slowOKProxyURL, _ := url.Parse(slowOKProxySrv.URL)
+	proxyFromEnvFn = func(*http.Request) (*url.URL, error) { return slowOKProxyURL, nil }
+	lookupIPAddrFn = func(_ context.Context, _ string) ([]net.IPAddr, error) {
+		return []net.IPAddr{
+			{IP: net.ParseIP("93.184.216.11")},
+			{IP: net.ParseIP("93.184.216.12")},
+			{IP: net.ParseIP("93.184.216.13")},
+			{IP: net.ParseIP("93.184.216.14")},
+			{IP: net.ParseIP("93.184.216.15")},
+			{IP: net.ParseIP("93.184.216.16")},
+		}, nil
+	}
+	d.client.Timeout = 1 * time.Second
+	reqMultiOK, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, "http://webhook.example.test/hook", strings.NewReader(`{"x":11}`))
+	respMultiOK, errMultiOK := d.doWebhookHTTP(reqMultiOK)
+	if errMultiOK != nil {
+		t.Fatalf("6-IP proxied POST responding in 300ms under 1s timeout failed: %v", errMultiOK)
+	}
+	defer respMultiOK.Body.Close()
+	bufMulti := make([]byte, 256)
+	nMulti, _ := respMultiOK.Body.Read(bufMulti)
+	if !strings.Contains(string(bufMulti[:nMulti]), "first-ip-preserved") {
+		t.Fatalf("6-IP proxied response body corrupted: %q", string(bufMulti[:nMulti]))
+	}
+	if slowOKHits.Load() != 1 {
+		t.Fatalf("expected exactly 1 proxied POST attempt (no duplicate retry), got %d", slowOKHits.Load())
+	}
+
 	// 2. Verify multi-IP stalled proxy shares a single overall timeout budget (no N*Timeout multiplication).
 	var slowHits atomic.Int32
 	slowProxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

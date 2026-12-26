@@ -635,9 +635,24 @@ func (d *WebhookDispatcher) doWebhookHTTP(req *http.Request) (*http.Response, er
 		}
 	}
 
+	if len(candidateIPs) > maxWebhookCandidateIPs {
+		candidateIPs = candidateIPs[:maxWebhookCandidateIPs]
+	}
+
 	dialer := d.dialer
 	if dialer == nil {
 		dialer = &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
+	}
+	tlsHandshakeTimeout := 5 * time.Second
+	if len(candidateIPs) > 1 {
+		// Mirror direct mode's 3s connect cap when failing over across multiple IPs, without
+		// truncating the HTTP POST round-trip or response body read below d.client.Timeout.
+		dialCopy := *dialer
+		if dialCopy.Timeout == 0 || dialCopy.Timeout > 3*time.Second {
+			dialCopy.Timeout = 3 * time.Second
+		}
+		dialer = &dialCopy
+		tlsHandshakeTimeout = 3 * time.Second
 	}
 
 	var baseTLSCfg *tls.Config
@@ -662,7 +677,7 @@ func (d *WebhookDispatcher) doWebhookHTTP(req *http.Request) (*http.Response, er
 		DialContext:         dialer.DialContext,
 		DisableKeepAlives:   true,
 		ForceAttemptHTTP2:   true,
-		TLSHandshakeTimeout: 5 * time.Second,
+		TLSHandshakeTimeout: tlsHandshakeTimeout,
 		TLSClientConfig:     targetTLSCfg,
 	}
 	if strings.EqualFold(proxyURL.Scheme, "https") {
@@ -703,10 +718,6 @@ func (d *WebhookDispatcher) doWebhookHTTP(req *http.Request) (*http.Response, er
 		}
 	}()
 
-	if len(candidateIPs) > maxWebhookCandidateIPs {
-		candidateIPs = candidateIPs[:maxWebhookCandidateIPs]
-	}
-
 	isHTTPForwardProxy := strings.EqualFold(proxyURL.Scheme, "http") || strings.EqualFold(proxyURL.Scheme, "https")
 	var lastErr error
 	for idx, pinnedIP := range candidateIPs {
@@ -716,45 +727,14 @@ func (d *WebhookDispatcher) doWebhookHTTP(req *http.Request) (*http.Response, er
 			}
 			break
 		}
-		attemptCtx := sharedCtx
-		var attemptCancel context.CancelFunc
-		if len(candidateIPs) > 1 {
-			remaining := len(candidateIPs) - idx
-			if deadline, ok := sharedCtx.Deadline(); ok {
-				remDur := time.Until(deadline)
-				if remDur <= 0 {
-					if lastErr == nil {
-						lastErr = context.DeadlineExceeded
-					}
-					break
-				}
-				perAttempt := remDur
-				if remaining > 1 {
-					perAttempt = remDur / time.Duration(remaining)
-					if perAttempt < 2*time.Second && remDur > 2*time.Second {
-						perAttempt = 2 * time.Second
-					}
-					if perAttempt > 4*time.Second {
-						perAttempt = 4 * time.Second
-					}
-				}
-				attemptCtx, attemptCancel = context.WithTimeout(sharedCtx, perAttempt)
-			}
-		}
-		cloned := req.Clone(attemptCtx)
+		cloned := req.Clone(sharedCtx)
 		if idx > 0 {
 			if req.Body != nil && req.Body != http.NoBody {
 				if req.GetBody == nil {
-					if attemptCancel != nil {
-						attemptCancel()
-					}
 					break
 				}
 				bodyCopy, bodyErr := req.GetBody()
 				if bodyErr != nil {
-					if attemptCancel != nil {
-						attemptCancel()
-					}
 					return nil, bodyErr
 				}
 				cloned.Body = bodyCopy
@@ -780,17 +760,9 @@ func (d *WebhookDispatcher) doWebhookHTTP(req *http.Request) (*http.Response, er
 			transferredCancel = true
 			resp.Body = &cancelOnCloseReadCloser{
 				ReadCloser: resp.Body,
-				cancel: func() {
-					if attemptCancel != nil {
-						attemptCancel()
-					}
-					sharedCancel()
-				},
+				cancel:     sharedCancel,
 			}
 			return resp, nil
-		}
-		if attemptCancel != nil {
-			attemptCancel()
 		}
 		lastErr = doErr
 		if sharedCtx.Err() != nil || strings.Contains(strings.ToLower(doErr.Error()), "redirect") {
