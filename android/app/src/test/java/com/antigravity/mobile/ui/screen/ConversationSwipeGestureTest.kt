@@ -253,4 +253,50 @@ class ConversationSwipeGestureTest {
             0.01f
         )
     }
+
+    @Test
+    fun archivedRowOnlyAllowsLeftSwipeToDeleteTray() {
+        val archivedDeleteRevealPx = 64f * density // 192px
+
+        // Bounds disallow any rightward reveal (no pin/unarchive swipe tray)
+        assertEquals(
+            -archivedDeleteRevealPx to 0f,
+            resolveConversationSwipeDragBounds(
+                startOffsetPx = 0f,
+                canPin = false,
+                maxLeftRevealPx = 0f,
+                maxRightRevealPx = archivedDeleteRevealPx
+            )
+        )
+
+        // Deliberate leftward drag past 55% opens the single delete tray
+        assertEquals(
+            -archivedDeleteRevealPx,
+            resolveConversationSwipeTargetOffset(
+                startOffsetPx = 0f,
+                currentOffsetPx = -40f * density,
+                velocityPxPerSec = -200f,
+                canPin = false,
+                maxLeftRevealPx = 0f,
+                maxRightRevealPx = archivedDeleteRevealPx,
+                density = density
+            ),
+            0.01f
+        )
+
+        // Rightward fling from open delete tray settles cleanly at 0
+        assertEquals(
+            0f,
+            resolveConversationSwipeTargetOffset(
+                startOffsetPx = -archivedDeleteRevealPx,
+                currentOffsetPx = -40f * density,
+                velocityPxPerSec = 2200f,
+                canPin = false,
+                maxLeftRevealPx = 0f,
+                maxRightRevealPx = archivedDeleteRevealPx,
+                density = density
+            ),
+            0.01f
+        )
+    }
 }
