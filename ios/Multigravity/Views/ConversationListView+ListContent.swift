@@ -1188,7 +1188,7 @@ extension ConversationListView {
             }
         )) {
             Label(
-                String(localized: "悬浮快捷新建按钮"),
+                String(localized: "快捷新建按钮"),
                 systemImage: "plus.circle"
             )
         }

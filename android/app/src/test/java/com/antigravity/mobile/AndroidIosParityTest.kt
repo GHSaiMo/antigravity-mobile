@@ -473,6 +473,7 @@ class AndroidIosParityTest {
         val prevLocale = Locale.getDefault()
         val parityKeys = listOf(
             "悬浮快捷新建按钮",
+            "快捷新建按钮",
             "默认新建目标",
             "在此工作区新开会话",
             "轻点提示词直接发送",

@@ -720,7 +720,7 @@ internal fun HomeQuickViewMenuButton(
             DropdownMenuItem(
                 text = {
                     Text(
-                        text = "悬浮快捷新建按钮".loc,
+                        text = "快捷新建按钮".loc,
                         color = if (showFloatingQuickNewChatButton) colors.accentIndigo else colors.textPrimary,
                         fontWeight = if (showFloatingQuickNewChatButton) FontWeight.SemiBold else FontWeight.Normal,
                         fontSize = 14.sp
