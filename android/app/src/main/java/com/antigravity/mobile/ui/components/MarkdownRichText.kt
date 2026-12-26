@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
@@ -431,6 +432,48 @@ internal fun extractActionableRichTextLinks(
     return result
 }
 
+internal fun resolveAccessibleLinkPickerSubtitle(
+    link: RichTextAccessibleLink,
+    hasDuplicateDisplayLabel: Boolean
+): String? {
+    val primary = if (link.isExternalWeb) {
+        extractDisplayHost(canonicalWebUrlString(link.url))
+    } else {
+        FileIconResolver.extractFileNameFromUri(link.url).ifBlank { link.url }
+    }.replace('\r', ' ').replace('\n', ' ').trim()
+
+    if (!hasDuplicateDisplayLabel) {
+        return primary.takeIf { it.isNotEmpty() && !it.equals(link.displayLabel, ignoreCase = true) }
+    }
+
+    val detailed = if (link.isExternalWeb) {
+        val canonical = canonicalWebUrlString(link.url).trim()
+        val host = extractDisplayHost(canonical)
+        val afterScheme = canonical.substringAfter("://", "")
+        val pathIdx = afterScheme.indexOfAny(charArrayOf('/', '?', '#'))
+        val suffix = if (pathIdx >= 0) afterScheme.substring(pathIdx) else ""
+        if (suffix.isNotEmpty() && suffix != "/") "$host$suffix" else host
+    } else {
+        val cleanRaw = FileIconResolver.extractCleanFilePath(link.url)
+        val clean = (if (cleanRaw.startsWith("file://", ignoreCase = true)) cleanRaw.substring(7) else cleanRaw)
+            .replace('\\', '/')
+            .trimEnd('/')
+        val segments = clean.split('/').filter { it.isNotEmpty() }
+        if (segments.size >= 2) {
+            val parent = decodeLinkTitlePreservingPlus(segments[segments.size - 2])
+            val leaf = decodeLinkTitlePreservingPlus(segments.last())
+            "$parent/$leaf"
+        } else {
+            decodeLinkTitlePreservingPlus(clean).ifBlank { link.url }
+        }
+    }.replace('\r', ' ').replace('\n', ' ').trim()
+
+    if (detailed.isNotEmpty() && !detailed.equals(link.displayLabel, ignoreCase = true)) {
+        return detailed
+    }
+    return primary.takeIf { it.isNotEmpty() && !it.equals(link.displayLabel, ignoreCase = true) }
+}
+
 @Composable
 internal fun AccessibleLinkPickerDialog(
     links: List<RichTextAccessibleLink>,
@@ -438,79 +481,82 @@ internal fun AccessibleLinkPickerDialog(
     onSelect: (RichTextAccessibleLink) -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = colors.surface,
-        titleContentColor = colors.textPrimary,
-        textContentColor = colors.textPrimary,
-        title = {
-            Text(
-                text = "打开链接".loc,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.textPrimary
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                links.forEach { link ->
-                    val subtitle = remember(link) {
-                        val candidate = if (link.isExternalWeb) {
-                            extractDisplayHost(canonicalWebUrlString(link.url))
-                        } else {
-                            FileIconResolver.extractFileNameFromUri(link.url)
-                                .ifBlank { link.url }
-                        }.trim()
-                        candidate.takeIf {
-                            it.isNotEmpty() && !it.equals(link.displayLabel, ignoreCase = true)
+    val duplicateDisplayLabels = remember(links) {
+        val counts = HashMap<String, Int>(links.size)
+        for (link in links) {
+            val key = link.displayLabel.trim().lowercase(java.util.Locale.ROOT)
+            counts[key] = (counts[key] ?: 0) + 1
+        }
+        counts.filterValues { it > 1 }.keys
+    }
+    DisableSelection {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            containerColor = colors.surface,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textPrimary,
+            title = {
+                Text(
+                    text = "打开链接".loc,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    links.forEach { link ->
+                        val hasDuplicate = link.displayLabel.trim().lowercase(java.util.Locale.ROOT) in duplicateDisplayLabels
+                        val subtitle = remember(link, hasDuplicate) {
+                            resolveAccessibleLinkPickerSubtitle(link, hasDuplicate)
                         }
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(colors.surfaceVariant.copy(alpha = 0.65f))
-                            .clickable(role = Role.Button) {
-                                onDismiss()
-                                onSelect(link)
-                            }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
-                    ) {
-                        Text(
-                            text = link.displayLabel,
-                            color = colors.accentBlue,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (subtitle != null) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.surfaceVariant.copy(alpha = 0.65f))
+                                .clickable(role = Role.Button) {
+                                    onDismiss()
+                                    onSelect(link)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
+                        ) {
                             Text(
-                                text = subtitle,
-                                color = colors.textSecondary,
-                                fontSize = 12.sp,
-                                maxLines = 1,
+                                text = link.displayLabel,
+                                color = colors.accentBlue,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            if (subtitle != null) {
+                                Text(
+                                    text = subtitle,
+                                    color = colors.textSecondary,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
+            },
+            confirmButton = {
+                TextButton(onClick = onDismiss) {
+                    Text("取消".loc, color = colors.textSecondary)
+                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消".loc, color = colors.textSecondary)
-            }
-        }
-    )
+        )
+    }
 }
 
 /**

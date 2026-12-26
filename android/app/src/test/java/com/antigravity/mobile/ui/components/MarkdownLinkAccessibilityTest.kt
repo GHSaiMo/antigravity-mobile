@@ -321,6 +321,38 @@ class MarkdownLinkAccessibilityTest {
     }
 
     @Test
+    fun resolveAccessibleLinkPickerSubtitle_disambiguatesDuplicateBasenamesAndSameHostUrls() {
+        val uniqueDoc = RichTextAccessibleLink(
+            url = "file:///Users/dev/a/README.md",
+            label = "README.md",
+            decodedTitle = "README.md",
+            displayLabel = "README.md",
+            isExternalWeb = false,
+            start = 0,
+            end = 9
+        )
+        assertNull(resolveAccessibleLinkPickerSubtitle(uniqueDoc, hasDuplicateDisplayLabel = false))
+        assertEquals("a/README.md", resolveAccessibleLinkPickerSubtitle(uniqueDoc, hasDuplicateDisplayLabel = true))
+
+        val dupDocB = uniqueDoc.copy(url = "file:///Users/dev/docs%20v2/README.md")
+        assertEquals("docs v2/README.md", resolveAccessibleLinkPickerSubtitle(dupDocB, hasDuplicateDisplayLabel = true))
+
+        val sameHostA = RichTextAccessibleLink(
+            url = "https://user:pass@docs.example.com/v1/guide",
+            label = "文档",
+            decodedTitle = "文档",
+            displayLabel = "文档",
+            isExternalWeb = true,
+            start = 0,
+            end = 2
+        )
+        val sameHostB = sameHostA.copy(url = "https://docs.example.com/v2/guide")
+        assertEquals("docs.example.com", resolveAccessibleLinkPickerSubtitle(sameHostA, hasDuplicateDisplayLabel = false))
+        assertEquals("docs.example.com/v1/guide", resolveAccessibleLinkPickerSubtitle(sameHostA, hasDuplicateDisplayLabel = true))
+        assertEquals("docs.example.com/v2/guide", resolveAccessibleLinkPickerSubtitle(sameHostB, hasDuplicateDisplayLabel = true))
+    }
+
+    @Test
     fun linkAccessibilityLabelsAreLocalizedAndSafeAcrossAllLocales() {
         val keys = listOf("打开", "打开链接", "取消", "更多操作")
         val original = L10n.getLanguagePreference()
