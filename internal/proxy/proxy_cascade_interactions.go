@@ -811,12 +811,18 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 					}
 				}
 				if isPinnedMutation {
+					pinnedVal := *payload.Annotations.Pinned
 					for _, cid := range activeIDs {
-						if cid != "" {
-							writeAnnotationPinnedInDir(p.resolveAnnotationWriteDirForCascade(cid), cid, *payload.Annotations.Pinned)
+						if cid == "" {
+							continue
 						}
+						if !p.IsCloudCascade(cid) && !p.IsRemoteControlCascade(cid) {
+							writeAnnotationPinnedInDir(p.resolveAnnotationWriteDirForCascade(cid), cid, pinnedVal)
+						}
+						p.summariesHub.PatchEntryPinned(port, cid, pinnedVal)
+						MarkCascadeMutated(cid, 4*time.Second)
 					}
-					p.SyncPinnedConversationFromAnnotation(activeIDs, *payload.Annotations.Pinned)
+					p.SyncPinnedConversationFromAnnotation(activeIDs, pinnedVal)
 				}
 				if isArchivedMutation {
 					for _, cid := range activeIDs {

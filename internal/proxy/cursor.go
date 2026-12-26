@@ -561,10 +561,11 @@ func (p *Proxy) startDesktopFocusWatcherWithInterval(ctx context.Context, interv
 
 			isFocusSuppressed := isSuppressed || (cid == mobileID && now.Sub(mobileTime) < 2*time.Second)
 
-			// Propagate Desktop annotation updates (title renames, read/unread, archive/star, new .pbtxt)
+			// Propagate Desktop annotation updates (title renames, read/unread, pin/archive/star, new .pbtxt)
 			// to gateway caches & /gateway/events even while a mobile client holds an active chat stream
 			// open or during the short mobile focus anti-reflection window.
 			if !firstPass && cascadeIDRe.MatchString(cid) && !IsCascadeDeletedOrEvicted(cid) {
+				prevAnn := readAnnotationFieldsInDirs(candidates, cid)
 				invalidateAnnotationCache(cid)
 				annFields := readAnnotationFieldsInDirs(candidates, cid)
 				patchedRead := false
@@ -579,6 +580,13 @@ func (p *Proxy) startDesktopFocusWatcherWithInterval(ctx context.Context, interv
 					}
 					patchedRead = p.summariesHub.PatchEntryReadState(port, cid, annFields.lastUserViewTime, markedPtr)
 				}
+				patchedPinned := false
+				if annFields.hasPinned {
+					patchedPinned = p.summariesHub.PatchEntryPinned(port, cid, annFields.pinned)
+				} else if prevAnn.hasPinned && prevAnn.pinned {
+					patchedPinned = p.summariesHub.PatchEntryPinned(port, cid, false)
+				}
+				pinnedChanged := (prevAnn.hasPinned && prevAnn.pinned) != (annFields.hasPinned && annFields.pinned)
 				patchedTitle := false
 				titleChanged := false
 				trimmedTitle := strings.TrimSpace(annFields.title)
@@ -599,8 +607,9 @@ func (p *Proxy) startDesktopFocusWatcherWithInterval(ctx context.Context, interv
 				missingFromHub := p.summariesHub.IsLive() && len(p.summariesHub.LookupRaw(cid)) == 0
 				hasAnyField := annFields.hasLastUserViewTime || annFields.hasMarkedAsUnread ||
 					(trimmedTitle != "" && trimmedTitle != "未命名会话") ||
+					annFields.hasPinned || (prevAnn.hasPinned && prevAnn.pinned) ||
 					annFields.hasArchived || annFields.hasStarred || annFields.permissionPreset != ""
-				if patchedRead || patchedTitle || titleChanged || missingFromHub || (!isFocusSuppressed && hasAnyField) {
+				if patchedRead || patchedTitle || patchedPinned || pinnedChanged || titleChanged || missingFromHub || (!isFocusSuppressed && hasAnyField) {
 					anyAnnotationChanged = true
 				}
 			}

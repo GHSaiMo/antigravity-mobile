@@ -232,3 +232,75 @@ INSERT INTO conversation_summaries VALUES ('cli-resumed', 'Resumed CLI', 'hi', 4
 		t.Fatalf("cli-resumed mismatch: %+v", cr)
 	}
 }
+
+func TestReadConversationSummariesPureGo_ParsesAnnotationsPinnedAndArchived(t *testing.T) {
+	sqliteBin, err := exec.LookPath("sqlite3")
+	if err != nil {
+		t.Skip("sqlite3 not installed")
+	}
+
+	// annotations (f15): f4=archived (optional bool), f12=pinned (optional bool)
+	rawPinnedTrue := encodeProtoBytesField(15, encodeProtoVarintField(12, 1))
+	rawPinnedFalse := encodeProtoBytesField(15, encodeProtoVarintField(12, 0))
+	rawArchivedTrue := encodeProtoBytesField(15, append(encodeProtoVarintField(4, 1), encodeProtoVarintField(12, 0)...))
+	rawArchivedFalse := encodeProtoBytesField(15, encodeProtoVarintField(4, 0))
+	rawNone := encodeProtoBytesField(15, encodeProtoBytesField(1, []byte("Plain")))
+
+	dbPath := filepath.Join(t.TempDir(), "conversation_summaries.db")
+	sql := fmt.Sprintf(`
+CREATE TABLE conversation_summaries (
+	conversation_id TEXT PRIMARY KEY,
+	title TEXT NOT NULL DEFAULT '',
+	preview TEXT NOT NULL DEFAULT '',
+	step_count INTEGER NOT NULL DEFAULT 0,
+	last_modified_time DATETIME NOT NULL,
+	workspace_uris TEXT NOT NULL DEFAULT '[]',
+	status TEXT NOT NULL DEFAULT '',
+	source TEXT NOT NULL DEFAULT '',
+	project_id TEXT NOT NULL DEFAULT '',
+	agent_name TEXT NOT NULL DEFAULT '',
+	parent_conversation_id TEXT NOT NULL DEFAULT '',
+	nesting_depth INTEGER NOT NULL DEFAULT 0,
+	raw_summary BLOB
+);
+INSERT INTO conversation_summaries VALUES ('c-pin-true', 'Pin True', 'hi', 2, '2026-12-26T01:00:00Z', '[]', 'IDLE', '', 'proj-1', '', '', 0, X'%s');
+INSERT INTO conversation_summaries VALUES ('c-pin-false', 'Pin False', 'hi', 2, '2026-12-26T02:00:00Z', '[]', 'IDLE', '', 'proj-1', '', '', 0, X'%s');
+INSERT INTO conversation_summaries VALUES ('c-arch-true', 'Arch True', 'hi', 2, '2026-12-26T03:00:00Z', '[]', 'IDLE', '', 'proj-1', '', '', 0, X'%s');
+INSERT INTO conversation_summaries VALUES ('c-arch-false', 'Arch False', 'hi', 2, '2026-12-26T04:00:00Z', '[]', 'IDLE', '', 'proj-1', '', '', 0, X'%s');
+INSERT INTO conversation_summaries VALUES ('c-none', 'Plain', 'hi', 2, '2026-12-26T05:00:00Z', '[]', 'IDLE', '', 'proj-1', '', '', 0, X'%s');
+`,
+		hex.EncodeToString(rawPinnedTrue),
+		hex.EncodeToString(rawPinnedFalse),
+		hex.EncodeToString(rawArchivedTrue),
+		hex.EncodeToString(rawArchivedFalse),
+		hex.EncodeToString(rawNone),
+	)
+	if out, err := exec.Command(sqliteBin, dbPath, sql).CombinedOutput(); err != nil {
+		t.Fatalf("seed sqlite db: %v (%s)", err, string(out))
+	}
+
+	rows, err := ReadConversationSummariesPureGo(dbPath)
+	if err != nil {
+		t.Fatalf("ReadConversationSummariesPureGo: %v", err)
+	}
+	byID := make(map[string]PureConversationSummaryRow, len(rows))
+	for _, r := range rows {
+		byID[r.ConversationID] = r
+	}
+
+	if r := byID["c-pin-true"]; !r.HasAnnotationsPinned || !r.AnnotationsPinned || r.HasAnnotationsArchived {
+		t.Fatalf("c-pin-true mismatch: %+v", r)
+	}
+	if r := byID["c-pin-false"]; !r.HasAnnotationsPinned || r.AnnotationsPinned {
+		t.Fatalf("c-pin-false mismatch: %+v", r)
+	}
+	if r := byID["c-arch-true"]; !r.HasAnnotationsArchived || !r.AnnotationsArchived || !r.HasAnnotationsPinned || r.AnnotationsPinned {
+		t.Fatalf("c-arch-true mismatch: %+v", r)
+	}
+	if r := byID["c-arch-false"]; !r.HasAnnotationsArchived || r.AnnotationsArchived || r.HasAnnotationsPinned {
+		t.Fatalf("c-arch-false mismatch: %+v", r)
+	}
+	if r := byID["c-none"]; r.HasAnnotationsPinned || r.AnnotationsPinned || r.HasAnnotationsArchived || r.AnnotationsArchived {
+		t.Fatalf("c-none mismatch: %+v", r)
+	}
+}

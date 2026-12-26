@@ -1000,6 +1000,9 @@ conn.close()
 		if archived, found := readAnnotationArchived(cid); found || archived {
 			t.Fatalf("readAnnotationArchived matched inside quoted title: found=%v archived=%v", found, archived)
 		}
+		if pinned, found := readAnnotationPinned(cid); found || pinned {
+			t.Fatalf("readAnnotationPinned matched inside quoted title: found=%v pinned=%v", found, pinned)
+		}
 		if starred, found := readAnnotationStarred(cid); found || starred {
 			t.Fatalf("readAnnotationStarred matched inside quoted title: found=%v starred=%v", found, starred)
 		}
@@ -1027,6 +1030,9 @@ conn.close()
 		if archived, found := readAnnotationArchived(cid); !found || !archived {
 			t.Fatalf("expected archived=true, got found=%v archived=%v (raw=%q)", found, archived, rawStr)
 		}
+		if pinned, found := readAnnotationPinned(cid); !found || !pinned {
+			t.Fatalf("expected pinned=true, got found=%v pinned=%v (raw=%q)", found, pinned, rawStr)
+		}
 		if starred, found := readAnnotationStarred(cid); !found || !starred {
 			t.Fatalf("expected starred=true, got found=%v starred=%v (raw=%q)", found, starred, rawStr)
 		}
@@ -1036,6 +1042,7 @@ conn.close()
 
 		// Updating & clearing permission_preset must only touch the top-level field, never the title.
 		writeAnnotationArchived(cid, false)
+		writeAnnotationPinned(cid, false)
 		writeAnnotationPermissionPreset(cid, "AGENT_PERMISSION_PRESET_DEFAULT")
 		if preset := readAnnotationPermissionPreset(cid); preset != "AGENT_PERMISSION_PRESET_DEFAULT" {
 			t.Fatalf("expected updated preset=AGENT_PERMISSION_PRESET_DEFAULT, got %q", preset)
@@ -1049,6 +1056,9 @@ conn.close()
 		}
 		if archived, found := readAnnotationArchived(cid); !found || archived {
 			t.Fatalf("expected archived=false after update, got found=%v archived=%v", found, archived)
+		}
+		if pinned, found := readAnnotationPinned(cid); !found || pinned {
+			t.Fatalf("expected pinned=false after update, got found=%v pinned=%v", found, pinned)
 		}
 	})
 }

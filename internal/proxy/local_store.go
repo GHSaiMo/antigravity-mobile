@@ -1349,6 +1349,12 @@ func fetchSummariesViaPureGo(dbPath string) (map[string]map[string]interface{}, 
 		if strings.TrimSpace(r.AnnotationsProjectID) != "" {
 			ann["projectId"] = strings.TrimSpace(r.AnnotationsProjectID)
 		}
+		if r.HasAnnotationsArchived && r.AnnotationsArchived {
+			ann["archived"] = true
+		}
+		if r.HasAnnotationsPinned && r.AnnotationsPinned {
+			ann["pinned"] = true
+		}
 		if r.InteractivelyResumed {
 			ann["interactivelyResumed"] = true
 		}

@@ -1355,6 +1355,10 @@ type PureConversationSummaryRow struct {
 	ParentConversationID     string
 	NestingDepth             int
 	AnnotationsProjectID     string
+	HasAnnotationsPinned     bool
+	AnnotationsPinned        bool
+	HasAnnotationsArchived   bool
+	AnnotationsArchived      bool
 	ForkParentConversationID string
 	InteractivelyResumed     bool
 	HideFromConversationList bool
@@ -1371,6 +1375,10 @@ type rawSummaryProtoHints struct {
 	rootConversationID       string
 	projectID                string
 	annotationsProjectID     string
+	hasAnnotationsPinned     bool
+	annotationsPinned        bool
+	hasAnnotationsArchived   bool
+	annotationsArchived      bool
 	forkParentConversationID string
 	interactivelyResumed     bool
 	nestingDepth             int
@@ -1524,6 +1532,22 @@ func parseAnnotationsProtoHints(buf []byte, out *rawSummaryProtoHints) {
 		wt := tag & 7
 		pos = next
 		switch {
+		case fn == 4 && wt == 0: // archived: optional bool
+			v, n2, ok2 := readProtoVarint(buf, pos)
+			if !ok2 {
+				return
+			}
+			out.hasAnnotationsArchived = true
+			out.annotationsArchived = v != 0
+			pos = n2
+		case fn == 12 && wt == 0: // pinned: optional bool
+			v, n2, ok2 := readProtoVarint(buf, pos)
+			if !ok2 {
+				return
+			}
+			out.hasAnnotationsPinned = true
+			out.annotationsPinned = v != 0
+			pos = n2
 		case fn == 23 && wt == 2: // project_id: string
 			l, n2, ok2 := readProtoVarint(buf, pos)
 			if !ok2 || l > uint64(len(buf)-n2) {
@@ -1884,6 +1908,10 @@ func ReadConversationSummariesPureGo(dbPath string) ([]PureConversationSummaryRo
 			ParentConversationID:     pid,
 			NestingDepth:             depth,
 			AnnotationsProjectID:     hints.annotationsProjectID,
+			HasAnnotationsPinned:     hints.hasAnnotationsPinned,
+			AnnotationsPinned:        hints.annotationsPinned,
+			HasAnnotationsArchived:   hints.hasAnnotationsArchived,
+			AnnotationsArchived:      hints.annotationsArchived,
 			ForkParentConversationID: hints.forkParentConversationID,
 			InteractivelyResumed:     hints.interactivelyResumed,
 			HideFromConversationList: hideFromList,

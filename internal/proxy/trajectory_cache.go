@@ -90,11 +90,13 @@ type metadataCacheEntry struct {
 }
 
 // annotationFieldsCacheEntry caches all parsed fields from a single .pbtxt annotation file read
-// so title, archived, starred, permission_preset, and read-state share one parse and one cache lookup.
+// so title, archived, pinned, starred, permission_preset, and read-state share one parse and one cache lookup.
 type annotationFieldsCacheEntry struct {
 	title               string
 	hasArchived         bool
 	archived            bool
+	hasPinned           bool
+	pinned              bool
 	hasStarred          bool
 	starred             bool
 	permissionPreset    string
@@ -1044,6 +1046,25 @@ func invalidateAnnotationCache(cascadeID string) {
 	defaultTrajCache.annotationFieldsCacheMu.Unlock()
 }
 
+// invalidateAnnotationFieldsEntry evicts only cascadeID from annotationFieldsCache without
+// clearing annotationDirIndex, so live upstream summary deltas for an existing local session
+// immediately re-read its updated .pbtxt (e.g. Desktop direct unpin) without extra ReadDir scans.
+func invalidateAnnotationFieldsEntry(cascadeID string) {
+	if cascadeID == "" {
+		return
+	}
+	defaultTrajCache.annotationFieldsCacheMu.Lock()
+	if defaultTrajCache.annotationFieldsCache != nil {
+		suffix := "\x00" + cascadeID
+		for k := range defaultTrajCache.annotationFieldsCache {
+			if k == cascadeID || strings.HasSuffix(k, suffix) {
+				delete(defaultTrajCache.annotationFieldsCache, k)
+			}
+		}
+	}
+	defaultTrajCache.annotationFieldsCacheMu.Unlock()
+}
+
 func annotationFileExistsInDir(annDir, filename string) bool {
 	now := time.Now()
 	defaultTrajCache.annotationFieldsCacheMu.RLock()
@@ -1168,6 +1189,10 @@ func readAnnotationFieldsInDirsWithPrefix(candidates []string, prefix, cascadeID
 			if spans := findPbtxtTopLevelFields(s, "archived", isPbtxtBoolVal); len(spans) > 0 {
 				parsed.hasArchived = true
 				parsed.archived = spans[len(spans)-1].val == "true"
+			}
+			if spans := findPbtxtTopLevelFields(s, "pinned", isPbtxtBoolVal); len(spans) > 0 {
+				parsed.hasPinned = true
+				parsed.pinned = spans[len(spans)-1].val == "true"
 			}
 			if spans := findPbtxtTopLevelFields(s, "starred", isPbtxtBoolVal); len(spans) > 0 {
 				parsed.hasStarred = true
@@ -1648,6 +1673,15 @@ func writeAnnotationPinnedInDir(baseDir, cascadeID string, pinned bool) {
 		}
 	}
 	invalidateAnnotationCache(cascadeID)
+}
+
+func readAnnotationPinned(cascadeID string) (bool, bool) {
+	return readAnnotationPinnedInDirs(nil, cascadeID)
+}
+
+func readAnnotationPinnedInDirs(candidates []string, cascadeID string) (bool, bool) {
+	f := readAnnotationFieldsInDirs(candidates, cascadeID)
+	return f.pinned, f.hasPinned
 }
 
 func writeAnnotationStarred(cascadeID string, starred bool) {

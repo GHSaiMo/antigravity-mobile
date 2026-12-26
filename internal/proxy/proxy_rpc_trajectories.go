@@ -704,7 +704,9 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		h.flag(IsErrorDismissed(id, cs.stepCount))
 		h.flag(IsInteractionDismissed(id, cs.stepCount))
 		isCloud := isCloudSummaryMap(cs.data) || p.IsCloudCascade(id)
+		isRC := !isCloud && (isRemoteControlMirrorSummary(cs.data) || p.IsRemoteControlCascade(id))
 		h.flag(isCloud)
+		h.flag(isRC)
 
 		annFields := readAnnotationFieldsInDirsWithPrefix(annHomeCandidates, annHomePrefix, id)
 		isArch := cs.archived
@@ -720,6 +722,11 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 				h.u8(0)
 			}
 			if !isCloud {
+				if !isRC && annFields.hasPinned && annFields.pinned {
+					h.u8(1)
+				} else {
+					h.u8(0)
+				}
 				if annFields.hasLastUserViewTime || annFields.hasMarkedAsUnread {
 					if annFields.hasLastUserViewTime {
 						h.i64(annFields.lastUserViewTime.UnixNano())
@@ -1172,7 +1179,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			}
 		}
 
-		// Backfill starred state from disk .pbtxt when upstream omits the field (skip archived sessions).
+		// Backfill starred, pinned, and read state from disk .pbtxt when upstream omits them (skip archived sessions).
 		if !isSummaryArchived(s) {
 			if ann, ok := s["annotations"].(map[string]interface{}); !ok || ann == nil || ann["starred"] == nil {
 				if annFields.hasStarred && annFields.starred {
@@ -1183,7 +1190,19 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 					s["annotations"] = ann
 				}
 			}
-			if !isCloudSummaryMap(s) && !p.IsCloudCascade(id) && !p.IsRemoteControlCascade(id) {
+			isLocalOwned := !isCloudSummaryMap(s) && !p.IsCloudCascade(id) && !p.IsRemoteControlCascade(id) && !isRemoteControlMirrorSummary(s)
+			if !isSideQ && isLocalOwned {
+				if ann, ok := s["annotations"].(map[string]interface{}); !ok || ann == nil || ann["pinned"] == nil {
+					if annFields.hasPinned && annFields.pinned {
+						if ann == nil {
+							ann = make(map[string]interface{})
+						}
+						ann["pinned"] = true
+						s["annotations"] = ann
+					}
+				}
+			}
+			if isLocalOwned {
 				overlayDiskReadStateInDirs(annHomeCandidates, id, s)
 			}
 		}

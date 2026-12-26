@@ -1003,6 +1003,9 @@ func (p *Proxy) applyReactiveSummaryUpdatesForBackendGen(port int, token, backen
 	}
 	for id := range deltaRaw {
 		ClearExternallyEvictedCascade(id)
+		if !isInitial && backend == backendTypeLocal {
+			invalidateAnnotationFieldsEntry(id)
+		}
 	}
 	if len(removed) > 0 {
 		for _, id := range removed {

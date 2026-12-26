@@ -1050,6 +1050,9 @@ func isRawSummaryFresher(candidate, existing json.RawMessage) bool {
 		diskTitleMatchesUpstreamSummary(cur.annTitle(), candSum) {
 		return true
 	}
+	if cand.Annotations != nil && cand.Annotations.Pinned != nil && *cand.Annotations.Pinned != cur.pinned() {
+		return true
+	}
 	if !curViewStrictlyNewer {
 		if cand.annTitle() == "" && cur.annTitle() == "" {
 			if candSum := cand.summaryTitle(); candSum != "" && candSum != cur.summaryTitle() {

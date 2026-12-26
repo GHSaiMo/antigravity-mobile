@@ -661,6 +661,72 @@ func (h *reactiveSummariesHub) PatchEntryTitle(port int, id, title string) bool 
 	return false
 }
 
+// PatchEntryPinned updates an existing cached summary's annotations.pinned in-place so
+// pin/unpin mutations from UpdateConversationAnnotations or Desktop disk annotations
+// propagate immediately without waiting for JetboxSubscribeToSummaries or a 20s reconcile.
+func (h *reactiveSummariesHub) PatchEntryPinned(port int, id string, pinned bool) bool {
+	if id == "" {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if port > 0 && h.port != 0 && h.port != port {
+		return false
+	}
+
+	patchRaw := func(raw json.RawMessage) (json.RawMessage, bool) {
+		if len(raw) == 0 {
+			return nil, false
+		}
+		var m map[string]interface{}
+		if err := json.Unmarshal(raw, &m); err != nil || m == nil {
+			return nil, false
+		}
+		ann, _ := m["annotations"].(map[string]interface{})
+		curPinned := false
+		hasCur := false
+		if ann != nil {
+			curPinned, hasCur = ann["pinned"].(bool)
+		}
+		if (!hasCur && !pinned) || (hasCur && curPinned == pinned) {
+			return nil, false
+		}
+		if ann == nil {
+			ann = make(map[string]interface{})
+		}
+		ann["pinned"] = pinned
+		m["annotations"] = ann
+		b, err := json.Marshal(m)
+		if err != nil {
+			return nil, false
+		}
+		return json.RawMessage(b), true
+	}
+
+	anyChanged := false
+	for _, bm := range h.entriesByBackend {
+		if raw, ok := bm[id]; ok {
+			if updated, did := patchRaw(raw); did {
+				bm[id] = updated
+				anyChanged = true
+			}
+		}
+	}
+	if anyChanged {
+		h.rebuildMergedEntriesLocked()
+		return true
+	}
+	if h.entries != nil {
+		if raw, ok := h.entries[id]; ok {
+			if updated, did := patchRaw(raw); did {
+				h.entries[id] = updated
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // PatchEntrySideQuestionTitle patches annotations.sideQuestionTitles[sideID] on parentID in place
 // (only when sideID is currently linked to parentID so deleted/promoted branches are never revived).
 func (h *reactiveSummariesHub) PatchEntrySideQuestionTitle(port int, parentID, sideID, title string) bool {
