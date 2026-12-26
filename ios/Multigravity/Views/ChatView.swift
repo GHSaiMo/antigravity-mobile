@@ -131,6 +131,7 @@ public struct ChatView: View {
     @State var pendingLaunchActionTask: Task<Void, Never>? = nil
     @State var shownModelTipThisVisit = false
     @State var showModelLongPressTip = false
+    @State var modelDiscoveryTooltipAnchor: CGRect = .zero
     @State var modelLongPressTipTask: Task<Void, Never>? = nil
     @State var showFavoriteModelsTip = false
     @State var favoriteModelsTipTask: Task<Void, Never>? = nil
@@ -588,6 +589,15 @@ public struct ChatView: View {
                 }
             }
             .overlay {
+                CoordinateSpaceAnchorView { view in
+                    modelPickerState.rootCoordinateView = view
+                    permissionPickerState.rootCoordinateView = view
+                    workflowPickerState.rootCoordinateView = view
+                    commitPickerState.rootCoordinateView = view
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .allowsHitTesting(false)
+
                 ModelSlidePickerOverlay(state: modelPickerState, isRunning: viewModel.isRunning) { modelId in
                     withAnimation(.easeInOut(duration: 0.15)) {
                         viewModel.selectModel(modelId)

@@ -29,6 +29,7 @@ public final class PermissionSlidePickerState {
     public var isPresented: Bool = false
     public var isInteractiveTapMode: Bool = false
     public var anchorRect: CGRect = .zero
+    @ObservationIgnored public weak var rootCoordinateView: UIView?
     public var containerSize: CGSize = .zero
     public var options: [PermissionSlidePickerOption] = []
     public var activeMode: String = "strict"
@@ -501,22 +502,16 @@ public struct PermissionChipButton: View {
         .animation(.easeInOut(duration: 0.15), value: effectiveMode)
         .animation(.easeInOut(duration: 0.15), value: isOverridden)
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .onGeometryChange(for: CGRect.self) { proxy in
-            let r = proxy.frame(in: .named("chatRoot"))
-            return CGRect(x: r.origin.x.rounded(), y: r.origin.y.rounded(), width: r.size.width.rounded(), height: r.size.height.rounded())
-        } action: { newRect in
-            guard pickerState.anchorRect != newRect else { return }
-            DispatchQueue.main.async {
-                if pickerState.anchorRect != newRect {
-                    pickerState.anchorRect = newRect
-                }
-            }
-        }
         .overlay {
             ChipLongPressSlideGestureOverlay(
                 isLongPressEnabled: true,
+                deferPressFeedbackInScrollView: true,
                 minimumPressDuration: 0.22,
                 anchorRectProvider: { pickerState.anchorRect },
+                coordinateSpaceViewProvider: { pickerState.rootCoordinateView },
+                onLongPressAnchorResolved: { rect in
+                    pickerState.anchorRect = rect
+                },
                 onPressingChanged: { pressing in
                     isPressing = pressing
                 },

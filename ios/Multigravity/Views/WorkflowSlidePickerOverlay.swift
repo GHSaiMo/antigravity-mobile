@@ -7,6 +7,7 @@ public final class WorkflowSlidePickerState {
     public var isPresented: Bool = false
     public var isInteractiveTapMode: Bool = false
     public var anchorRect: CGRect = .zero
+    @ObservationIgnored public weak var rootCoordinateView: UIView?
     public var containerSize: CGSize = .zero
     public var quickTemplates: [WorkflowTemplateRecord] = []
     public var hoveredIndex: Int? = nil
@@ -381,22 +382,16 @@ public struct WorkflowChipButton: View {
             .scaleEffect(isPressing ? 0.96 : 1.0)
             .animation(.easeOut(duration: 0.12), value: isPressing)
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .onGeometryChange(for: CGRect.self) { proxy in
-                let r = proxy.frame(in: .named("chatRoot"))
-                return CGRect(x: r.origin.x.rounded(), y: r.origin.y.rounded(), width: r.size.width.rounded(), height: r.size.height.rounded())
-            } action: { newRect in
-                guard pickerState.anchorRect != newRect else { return }
-                DispatchQueue.main.async {
-                    if pickerState.anchorRect != newRect {
-                        pickerState.anchorRect = newRect
-                    }
-                }
-            }
             .overlay {
                 ChipLongPressSlideGestureOverlay(
                     isLongPressEnabled: true,
+                    deferPressFeedbackInScrollView: true,
                     minimumPressDuration: 0.22,
                     anchorRectProvider: { pickerState.anchorRect },
+                    coordinateSpaceViewProvider: { pickerState.rootCoordinateView },
+                    onLongPressAnchorResolved: { rect in
+                        pickerState.anchorRect = rect
+                    },
                     onPressingChanged: { pressing in
                         isPressing = pressing
                     },

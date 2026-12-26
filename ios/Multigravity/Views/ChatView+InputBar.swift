@@ -439,6 +439,10 @@ extension ChatView {
                         },
                         onLongPressUsed: {
                             markModelLongPressTipSeen()
+                        },
+                        onAnchorMounted: {
+                            scheduleModelLongPressTipIfNeeded()
+                            scheduleFavoriteModelsTipIfNeeded()
                         }
                     )
 
@@ -927,6 +931,10 @@ extension ChatView {
                                 },
                                 onLongPressUsed: {
                                     markModelLongPressTipSeen()
+                                },
+                                onAnchorMounted: {
+                                    scheduleModelLongPressTipIfNeeded()
+                                    scheduleFavoriteModelsTipIfNeeded()
                                 }
                             )
 

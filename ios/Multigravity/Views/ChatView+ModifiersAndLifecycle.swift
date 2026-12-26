@@ -218,9 +218,9 @@ extension ChatView {
     var modelChipDiscoveryTooltipOverlay: some View {
         if (showModelLongPressTip || showFavoriteModelsTip),
            !modelPickerState.isPresented,
-           modelPickerState.anchorRect.width > 0 {
+           modelDiscoveryTooltipAnchor.width > 0 {
             let containerW: CGFloat = modelPickerState.containerSize.width > 0 ? modelPickerState.containerSize.width : 390
-            let anchor = modelPickerState.anchorRect
+            let anchor = modelDiscoveryTooltipAnchor
             if anchor.minX >= -4 && anchor.maxX <= containerW + 4 {
                 let isLongPress = showModelLongPressTip
                 let maxBubbleW: CGFloat = min(280, max(180, containerW - 24))
@@ -269,12 +269,6 @@ extension ChatView {
                 if presented {
                     markModelLongPressTipSeen()
                     dismissFavoriteModelsTip()
-                }
-            }
-            .onChange(of: modelPickerState.anchorRect.width > 0) { _, hasAnchor in
-                if hasAnchor {
-                    scheduleModelLongPressTipIfNeeded()
-                    scheduleFavoriteModelsTipIfNeeded()
                 }
             }
             .onChange(of: ModelCatalogStore.shared.catalog?.isLive ?? false) { _, isLive in
@@ -1099,7 +1093,7 @@ extension ChatView {
         modelLongPressTipTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 600_000_000)
             let containerW = modelPickerState.containerSize.width > 0 ? modelPickerState.containerSize.width : 390
-            let anchor = modelPickerState.anchorRect
+            let anchor = modelPickerState.currentAnchorRectInRoot()
             guard !Task.isCancelled,
                   isViewAppeared,
                   !AppSettings.shared.isDemoMode,
@@ -1113,6 +1107,7 @@ extension ChatView {
                 return
             }
             shownModelTipThisVisit = true
+            modelDiscoveryTooltipAnchor = anchor
             DiscoveryTooltipStore.shared.markModelLongPressUsed()
             withAnimation(.spring(response: 0.38, dampingFraction: 0.75)) {
                 showModelLongPressTip = true
@@ -1182,7 +1177,7 @@ extension ChatView {
                 return
             }
             let containerW = modelPickerState.containerSize.width > 0 ? modelPickerState.containerSize.width : 390
-            let anchor = modelPickerState.anchorRect
+            let anchor = modelPickerState.currentAnchorRectInRoot()
             guard !Task.isCancelled,
                   isViewAppeared,
                   !AppSettings.shared.isDemoMode,
@@ -1206,6 +1201,7 @@ extension ChatView {
                 return
             }
             shownModelTipThisVisit = true
+            modelDiscoveryTooltipAnchor = anchor
             DiscoveryTooltipStore.shared.markFavoriteModelsSettingUsed()
             DiscoveryTooltipStore.shared.markChatTipShownThisSession()
             withAnimation(.spring(response: 0.38, dampingFraction: 0.75)) {

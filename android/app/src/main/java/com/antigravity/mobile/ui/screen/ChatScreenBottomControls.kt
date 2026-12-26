@@ -563,6 +563,7 @@ internal fun ColumnScope.ChatScreenBottomControls(
                             ).collectAsState()
                             QuickActionChips(
                                 activeModel = uiState.activeModel,
+                                isAnimatingModelChip = uiState.isRunning || uiState.isAwaitingResponse,
                                 onToggleModel = {
                                     permissionSlidePickerState.dismiss()
                                     workflowSlidePickerState.dismiss()

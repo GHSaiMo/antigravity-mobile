@@ -60,6 +60,7 @@ import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -85,10 +86,20 @@ import com.antigravity.mobile.data.service.ModelPickerQuotaCache
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.theme.modelProviderAccent
 
+private class ChipCoordsHolder(
+    var coords: LayoutCoordinates? = null
+) {
+    fun currentBoundsInRoot(): Rect {
+        val c = coords
+        return if (c != null && c.isAttached) c.boundsInRoot() else Rect.Zero
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun QuickActionChips(
     activeModel: String,
+    isAnimatingModelChip: Boolean = false,
     onToggleModel: () -> Unit,
     onSelectModel: (String) -> Unit = {},
     modelCatalog: ModelsResponse? = null,
@@ -147,10 +158,12 @@ fun QuickActionChips(
     val haptic = com.antigravity.mobile.ui.util.rememberHaptic()
     val hapticFeedback = LocalHapticFeedback.current
     val density = LocalDensity.current
-    var chipBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
-    var permissionChipBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
-    var workflowChipBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
-    var commitChipBoundsInRoot by remember { mutableStateOf(Rect.Zero) }
+    val modelChipCoords = remember { ChipCoordsHolder() }
+    val permissionChipCoords = remember { ChipCoordsHolder() }
+    val workflowChipCoords = remember { ChipCoordsHolder() }
+    val commitChipCoords = remember { ChipCoordsHolder() }
+    var hasModelChipLaidOut by remember { mutableStateOf(false) }
+    var favoriteTipAnchorBounds by remember { mutableStateOf(Rect.Zero) }
     var rowViewportWidthDp by remember { mutableStateOf(0.dp) }
     val latestWorkflowTemplates by rememberUpdatedState(workflowTemplates)
     val latestOnLongPressTipShown by rememberUpdatedState(onLongPressTipShown)
@@ -214,7 +227,7 @@ fun QuickActionChips(
         modelCatalog?.live,
         modelCatalog?.modelPreferences?.customized,
         shownModelTipThisVisit,
-        chipBoundsInRoot.width > 0f
+        hasModelChipLaidOut
     ) {
         val isCustomized = modelCatalog?.modelPreferences?.customized == true
         if (isCustomized) {
@@ -222,7 +235,7 @@ fun QuickActionChips(
             showFavoriteModelsTip = false
             return@LaunchedEffect
         }
-        if (!canShowFavoriteModelsTip || chipBoundsInRoot.width <= 0f) {
+        if (!canShowFavoriteModelsTip || !hasModelChipLaidOut) {
             showFavoriteModelsTip = false
             return@LaunchedEffect
         }
@@ -241,9 +254,10 @@ fun QuickActionChips(
         kotlinx.coroutines.delay(750)
         val liveNow = modelCatalog?.live == true
         val customizedNow = modelCatalog?.modelPreferences?.customized == true
+        val currentAnchor = modelChipCoords.currentBoundsInRoot()
         if (!showLongPressTip &&
             modelSlidePickerState?.isPresented != true &&
-            chipBoundsInRoot.width > 0f &&
+            currentAnchor.width > 0f &&
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 com.antigravity.mobile.data.service.DiscoveryTooltipManager.canShowFavoriteModelsTip(
                     context = context,
@@ -257,6 +271,7 @@ fun QuickActionChips(
                 context = context,
                 markSessionShown = true
             )
+            favoriteTipAnchorBounds = currentAnchor
             showFavoriteModelsTip = true
             latestOnFavoriteModelsTipShown()
             kotlinx.coroutines.delay(5500)
@@ -481,7 +496,7 @@ fun QuickActionChips(
             }
         }
         val xhighRimAngleState: androidx.compose.runtime.State<Float>? =
-            if (isXHighActive && ValueAnimator.areAnimatorsEnabled()) {
+            if (isXHighActive && isAnimatingModelChip && ValueAnimator.areAnimatorsEnabled()) {
                 val transition = rememberInfiniteTransition(label = "chip_xhigh_rim")
                 transition.animateFloat(
                     initialValue = 0f,
@@ -514,9 +529,10 @@ fun QuickActionChips(
                 modifier = Modifier
                     .heightIn(min = chipMinHeight)
                     .onGloballyPositioned { coords ->
-                        val rect = coords.boundsInRoot()
-                        chipBoundsInRoot = rect
-                        modelSlidePickerState?.anchorRect = rect
+                        modelChipCoords.coords = coords
+                        if (!hasModelChipLaidOut && coords.size.width > 0) {
+                            hasModelChipLaidOut = true
+                        }
                     }
                     .then(
                         if (isXHighActive) {
@@ -550,14 +566,23 @@ fun QuickActionChips(
                                 val strokePx = 1.35.dp.toPx()
                                 val radiusPx = 10.dp.toPx()
                                 val innerRadius = (radiusPx - strokePx / 2f).coerceAtLeast(0f)
-                                val rad = (xhighRimAngleState?.value ?: 35f) * (PI / 180.0)
-                                val dx = (cos(rad) * size.width * 0.65).toFloat()
-                                val dy = (sin(rad) * size.height * 1.4).toFloat()
-                                val rimBrush = Brush.linearGradient(
-                                    colors = xhighRimColors,
-                                    start = Offset(center.x - dx, center.y - dy),
-                                    end = Offset(center.x + dx, center.y + dy)
-                                )
+                                val angle = xhighRimAngleState?.value
+                                val rimBrush = if (angle != null) {
+                                    val rad = angle * (PI / 180.0)
+                                    val dx = (cos(rad) * size.width * 0.65).toFloat()
+                                    val dy = (sin(rad) * size.height * 1.4).toFloat()
+                                    Brush.linearGradient(
+                                        colors = xhighRimColors,
+                                        start = Offset(center.x - dx, center.y - dy),
+                                        end = Offset(center.x + dx, center.y + dy)
+                                    )
+                                } else {
+                                    Brush.linearGradient(
+                                        colors = xhighRimColors,
+                                        start = Offset.Zero,
+                                        end = Offset(size.width, size.height)
+                                    )
+                                }
                                 drawRoundRect(
                                     brush = rimBrush,
                                     topLeft = Offset(strokePx / 2f, strokePx / 2f),
@@ -596,6 +621,7 @@ fun QuickActionChips(
                                 permissionSlidePickerState?.dismiss()
                                 workflowSlidePickerState?.dismiss()
                                 commitSlidePickerState?.dismiss()
+                                modelSlidePickerState.anchorRect = modelChipCoords.currentBoundsInRoot()
                                 modelSlidePickerState.open(
                                     activeModel = activeModel,
                                     options = modelCatalog?.models.orEmpty()
@@ -603,9 +629,12 @@ fun QuickActionChips(
                             },
                             onDrag = { change, _ ->
                                 change.consume()
+                                val anchor = modelChipCoords.currentBoundsInRoot()
+                                    .takeIf { it != Rect.Zero }
+                                    ?: modelSlidePickerState.anchorRect
                                 val rootPoint = Offset(
-                                    x = chipBoundsInRoot.left + change.position.x,
-                                    y = chipBoundsInRoot.top + change.position.y
+                                    x = anchor.left + change.position.x,
+                                    y = anchor.top + change.position.y
                                 )
                                 modelSlidePickerState.updateDrag(rootPoint, density, hapticFeedback)
                             },
@@ -703,10 +732,10 @@ fun QuickActionChips(
             } else if (showFavoriteModelsTip &&
                 canShowFavoriteModelsTip &&
                 modelSlidePickerState?.isPresented != true &&
-                chipBoundsInRoot.width > 0f
+                favoriteTipAnchorBounds.width > 0f
             ) {
                 DiscoveryTooltipBubble(
-                    anchorBoundsInRoot = chipBoundsInRoot,
+                    anchorBoundsInRoot = favoriteTipAnchorBounds,
                     icon = Icons.Default.Tune,
                     text = "在设置页可设置常用模型".loc,
                     arrowEdge = TooltipArrowEdge.BOTTOM,
@@ -727,11 +756,14 @@ fun QuickActionChips(
                 effectiveMode = effectivePermissionMode,
                 isOverridden = isPermissionOverridden,
                 pickerState = permissionSlidePickerState,
-                onBoundsChanged = { rect ->
-                    permissionChipBoundsInRoot = rect
-                    permissionSlidePickerState?.anchorRect = rect
+                onCoordinatesChanged = { coords ->
+                    permissionChipCoords.coords = coords
                 },
-                boundsProvider = { permissionChipBoundsInRoot },
+                boundsProvider = {
+                    permissionChipCoords.currentBoundsInRoot()
+                        .takeIf { it != Rect.Zero }
+                        ?: (permissionSlidePickerState?.anchorRect ?: Rect.Zero)
+                },
                 onTapCycle = {
                     if (permissionSlidePickerState?.isPresented == true) {
                         permissionSlidePickerState.dismiss()
@@ -749,6 +781,7 @@ fun QuickActionChips(
                     commitSlidePickerState?.dismiss()
                 },
                 onOpenPicker = {
+                    permissionSlidePickerState?.anchorRect = permissionChipCoords.currentBoundsInRoot()
                     permissionSlidePickerState?.open(
                         effectiveMode = latestEffectivePermissionMode,
                         isOverridden = latestIsPermissionOverridden,
@@ -778,9 +811,7 @@ fun QuickActionChips(
                 modifier = Modifier
                     .heightIn(min = chipMinHeight)
                     .onGloballyPositioned { coords ->
-                        val rect = coords.boundsInRoot()
-                        workflowChipBoundsInRoot = rect
-                        workflowSlidePickerState?.anchorRect = rect
+                        workflowChipCoords.coords = coords
                     }
                     .clip(RoundedCornerShape(10.dp))
                     .background(colors.surface)
@@ -805,13 +836,17 @@ fun QuickActionChips(
                                 modelSlidePickerState?.dismiss()
                                 permissionSlidePickerState?.dismiss()
                                 commitSlidePickerState?.dismiss()
+                                workflowSlidePickerState.anchorRect = workflowChipCoords.currentBoundsInRoot()
                                 workflowSlidePickerState.open(latestWorkflowTemplates)
                             },
                             onDrag = { change, _ ->
                                 change.consume()
+                                val anchor = workflowChipCoords.currentBoundsInRoot()
+                                    .takeIf { it != Rect.Zero }
+                                    ?: workflowSlidePickerState.anchorRect
                                 val rootPoint = Offset(
-                                    x = workflowChipBoundsInRoot.left + change.position.x,
-                                    y = workflowChipBoundsInRoot.top + change.position.y
+                                    x = anchor.left + change.position.x,
+                                    y = anchor.top + change.position.y
                                 )
                                 workflowSlidePickerState.updateDrag(rootPoint, density, hapticFeedback)
                             },
@@ -845,9 +880,7 @@ fun QuickActionChips(
             val commitModifier = Modifier
                 .heightIn(min = chipMinHeight)
                 .onGloballyPositioned { coords ->
-                    val rect = coords.boundsInRoot()
-                    commitChipBoundsInRoot = rect
-                    commitSlidePickerState?.anchorRect = rect
+                    commitChipCoords.coords = coords
                 }
                 .clip(RoundedCornerShape(10.dp))
                 .background(colors.surface)
@@ -869,13 +902,17 @@ fun QuickActionChips(
                                     modelSlidePickerState?.dismiss()
                                     permissionSlidePickerState?.dismiss()
                                     workflowSlidePickerState?.dismiss()
+                                    commitSlidePickerState.anchorRect = commitChipCoords.currentBoundsInRoot()
                                     commitSlidePickerState.open()
                                 },
                                 onDrag = { change, _ ->
                                     change.consume()
+                                    val anchor = commitChipCoords.currentBoundsInRoot()
+                                        .takeIf { it != Rect.Zero }
+                                        ?: commitSlidePickerState.anchorRect
                                     val rootPoint = Offset(
-                                        x = commitChipBoundsInRoot.left + change.position.x,
-                                        y = commitChipBoundsInRoot.top + change.position.y
+                                        x = anchor.left + change.position.x,
+                                        y = anchor.top + change.position.y
                                     )
                                     commitSlidePickerState.updateDrag(rootPoint, density, hapticFeedback)
                                 },
@@ -1163,7 +1200,7 @@ private fun ConversationPermissionChip(
     effectiveMode: String,
     isOverridden: Boolean,
     pickerState: PermissionSlidePickerState?,
-    onBoundsChanged: (Rect) -> Unit,
+    onCoordinatesChanged: (LayoutCoordinates) -> Unit,
     boundsProvider: () -> Rect,
     onTapCycle: () -> Unit,
     onWillOpen: () -> Unit,
@@ -1192,7 +1229,7 @@ private fun ConversationPermissionChip(
         modifier = Modifier
             .heightIn(min = chipMinHeight)
             .onGloballyPositioned { coords ->
-                onBoundsChanged(coords.boundsInRoot())
+                onCoordinatesChanged(coords)
             }
             .clip(RoundedCornerShape(10.dp))
             .background(bgColor)

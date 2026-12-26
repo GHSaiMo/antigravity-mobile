@@ -1,6 +1,49 @@
 import SwiftUI
 import UIKit
 
+/// Lightweight non-interactive UIView placed inside the exact overlay container of a SwiftUI
+/// `.coordinateSpace(name:)` root so chips inside nested `ScrollView(.horizontal)` can resolve
+/// their live frame on demand via `UIView.convert(_:to:)` without per-frame `.onGeometryChange`
+/// updates during horizontal scrolling.
+public struct CoordinateSpaceAnchorView: UIViewRepresentable {
+    let onViewAttached: (UIView) -> Void
+
+    public init(onViewAttached: @escaping (UIView) -> Void) {
+        self.onViewAttached = onViewAttached
+    }
+
+    public func makeUIView(context: Context) -> AnchorUIView {
+        let view = AnchorUIView()
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = false
+        view.onWindowAttached = onViewAttached
+        onViewAttached(view)
+        return view
+    }
+
+    public func updateUIView(_ uiView: AnchorUIView, context: Context) {
+        uiView.onWindowAttached = onViewAttached
+        if uiView.window != nil {
+            onViewAttached(uiView)
+        }
+    }
+
+    public static func dismantleUIView(_ uiView: AnchorUIView, coordinator: ()) {
+        uiView.onWindowAttached = nil
+    }
+
+    public final class AnchorUIView: UIView {
+        var onWindowAttached: ((UIView) -> Void)?
+
+        public override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil {
+                onWindowAttached?(self)
+            }
+        }
+    }
+}
+
 /// UIKit-backed tap + long-press-then-drag overlay for quick-action chips inside `ScrollView(.horizontal)`.
 ///
 /// Unlike SwiftUI's `.gesture(LongPressGesture.sequenced(before: DragGesture(minimumDistance: 0)))`,
@@ -10,8 +53,12 @@ import UIKit
 public struct ChipLongPressSlideGestureOverlay: UIViewRepresentable {
     let isLongPressEnabled: Bool
     let isPanEnabled: Bool
+    let deferPressFeedbackInScrollView: Bool
     let minimumPressDuration: TimeInterval
     let anchorRectProvider: () -> CGRect
+    let coordinateSpaceViewProvider: (() -> UIView?)?
+    let onHostViewAttached: ((UIView) -> Void)?
+    let onLongPressAnchorResolved: ((CGRect) -> Void)?
     let onPressingChanged: (Bool) -> Void
     let onTap: () -> Void
     let onLongPressBegan: (CGPoint) -> Void
@@ -26,8 +73,12 @@ public struct ChipLongPressSlideGestureOverlay: UIViewRepresentable {
     public init(
         isLongPressEnabled: Bool = true,
         isPanEnabled: Bool = false,
+        deferPressFeedbackInScrollView: Bool = false,
         minimumPressDuration: TimeInterval = 0.22,
         anchorRectProvider: @escaping () -> CGRect,
+        coordinateSpaceViewProvider: (() -> UIView?)? = nil,
+        onHostViewAttached: ((UIView) -> Void)? = nil,
+        onLongPressAnchorResolved: ((CGRect) -> Void)? = nil,
         onPressingChanged: @escaping (Bool) -> Void = { _ in },
         onTap: @escaping () -> Void,
         onLongPressBegan: @escaping (CGPoint) -> Void,
@@ -41,8 +92,12 @@ public struct ChipLongPressSlideGestureOverlay: UIViewRepresentable {
     ) {
         self.isLongPressEnabled = isLongPressEnabled
         self.isPanEnabled = isPanEnabled
+        self.deferPressFeedbackInScrollView = deferPressFeedbackInScrollView
         self.minimumPressDuration = minimumPressDuration
         self.anchorRectProvider = anchorRectProvider
+        self.coordinateSpaceViewProvider = coordinateSpaceViewProvider
+        self.onHostViewAttached = onHostViewAttached
+        self.onLongPressAnchorResolved = onLongPressAnchorResolved
         self.onPressingChanged = onPressingChanged
         self.onTap = onTap
         self.onLongPressBegan = onLongPressBegan
@@ -63,8 +118,12 @@ public struct ChipLongPressSlideGestureOverlay: UIViewRepresentable {
         let view = ChipGestureHostView()
         view.backgroundColor = .clear
         view.isMultipleTouchEnabled = false
+        view.deferPressFeedbackInScrollView = deferPressFeedbackInScrollView
         view.onPressingChanged = { pressing in
             context.coordinator.parent.onPressingChanged(pressing)
+        }
+        view.onWindowAttached = { hostView in
+            context.coordinator.parent.onHostViewAttached?(hostView)
         }
 
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
@@ -87,6 +146,7 @@ public struct ChipLongPressSlideGestureOverlay: UIViewRepresentable {
         view.addGestureRecognizer(tap)
         view.addGestureRecognizer(lp)
         view.addGestureRecognizer(pan)
+        context.coordinator.hostView = view
         context.coordinator.tapRecognizer = tap
         context.coordinator.longPressRecognizer = lp
         context.coordinator.panRecognizer = pan
@@ -95,35 +155,120 @@ public struct ChipLongPressSlideGestureOverlay: UIViewRepresentable {
 
     public func updateUIView(_ uiView: ChipGestureHostView, context: Context) {
         context.coordinator.parent = self
+        context.coordinator.hostView = uiView
         context.coordinator.longPressRecognizer?.isEnabled = isLongPressEnabled
         context.coordinator.longPressRecognizer?.minimumPressDuration = minimumPressDuration
         context.coordinator.panRecognizer?.isEnabled = isPanEnabled
+        uiView.deferPressFeedbackInScrollView = deferPressFeedbackInScrollView
         uiView.onPressingChanged = { pressing in
             context.coordinator.parent.onPressingChanged(pressing)
+        }
+        uiView.onWindowAttached = { hostView in
+            context.coordinator.parent.onHostViewAttached?(hostView)
         }
     }
 
     public final class ChipGestureHostView: UIView {
+        var deferPressFeedbackInScrollView: Bool = false
         var onPressingChanged: ((Bool) -> Void)?
+        var onWindowAttached: ((UIView) -> Void)?
+        private var touchDownLocation: CGPoint?
+        private var pendingPressWorkItem: DispatchWorkItem?
+        private var isPressFeedbackActive: Bool = false
+        private weak var lastReportedWindow: UIWindow?
+
+        private func enclosingScrollView() -> UIScrollView? {
+            var current = superview
+            while let v = current {
+                if let sv = v as? UIScrollView {
+                    return sv
+                }
+                current = v.superview
+            }
+            return nil
+        }
+
+        func cancelPressFeedback() {
+            pendingPressWorkItem?.cancel()
+            pendingPressWorkItem = nil
+            touchDownLocation = nil
+            if isPressFeedbackActive {
+                isPressFeedbackActive = false
+                onPressingChanged?(false)
+            }
+        }
+
+        public override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if let win = window {
+                if lastReportedWindow !== win {
+                    lastReportedWindow = win
+                    onWindowAttached?(self)
+                }
+            } else {
+                cancelPressFeedback()
+            }
+        }
 
         public override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
             super.touchesBegan(touches, with: event)
-            onPressingChanged?(true)
+            pendingPressWorkItem?.cancel()
+            pendingPressWorkItem = nil
+            touchDownLocation = touches.first?.location(in: self)
+
+            if deferPressFeedbackInScrollView {
+                // Skip press-scale SwiftUI invalidation while scrolling or during the initial
+                // horizontal pan takeover window so dragging across a chip stays 120Hz jank-free.
+                if let sv = enclosingScrollView(), sv.isDragging || sv.isDecelerating {
+                    return
+                }
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self else { return }
+                    self.pendingPressWorkItem = nil
+                    guard self.touchDownLocation != nil else { return }
+                    if let sv = self.enclosingScrollView(), sv.isDragging || sv.isDecelerating {
+                        return
+                    }
+                    if !self.isPressFeedbackActive {
+                        self.isPressFeedbackActive = true
+                        self.onPressingChanged?(true)
+                    }
+                }
+                pendingPressWorkItem = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.055, execute: work)
+            } else if !isPressFeedbackActive {
+                isPressFeedbackActive = true
+                onPressingChanged?(true)
+            }
+        }
+
+        public override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+            super.touchesMoved(touches, with: event)
+            guard pendingPressWorkItem != nil,
+                  let down = touchDownLocation,
+                  let current = touches.first?.location(in: self) else {
+                return
+            }
+            if hypot(current.x - down.x, current.y - down.y) > 6 {
+                pendingPressWorkItem?.cancel()
+                pendingPressWorkItem = nil
+            }
         }
 
         public override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
             super.touchesEnded(touches, with: event)
-            onPressingChanged?(false)
+            cancelPressFeedback()
         }
 
         public override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
             super.touchesCancelled(touches, with: event)
-            onPressingChanged?(false)
+            cancelPressFeedback()
         }
     }
 
     public final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var parent: ChipLongPressSlideGestureOverlay
+        weak var hostView: ChipGestureHostView?
         weak var tapRecognizer: UITapGestureRecognizer?
         weak var longPressRecognizer: UILongPressGestureRecognizer?
         weak var panRecognizer: UIPanGestureRecognizer?
@@ -145,7 +290,28 @@ public struct ChipLongPressSlideGestureOverlay: UIViewRepresentable {
             return nil
         }
 
+        private func resolveAnchorRect(for view: UIView?) -> CGRect? {
+            guard let view,
+                  let rootView = parent.coordinateSpaceViewProvider?(),
+                  view.window != nil,
+                  rootView.window != nil else {
+                return nil
+            }
+            let r = view.convert(view.bounds, to: rootView)
+            return CGRect(
+                x: r.origin.x.rounded(),
+                y: r.origin.y.rounded(),
+                width: r.size.width.rounded(),
+                height: r.size.height.rounded()
+            )
+        }
+
         private func rootPoint(from recognizer: UIGestureRecognizer) -> CGPoint {
+            if let rootView = parent.coordinateSpaceViewProvider?(),
+               recognizer.view?.window != nil,
+               rootView.window != nil {
+                return recognizer.location(in: rootView)
+            }
             let local = recognizer.location(in: recognizer.view)
             let anchor = parent.anchorRectProvider()
             return CGPoint(x: anchor.minX + local.x, y: anchor.minY + local.y)
@@ -153,7 +319,7 @@ public struct ChipLongPressSlideGestureOverlay: UIViewRepresentable {
 
         @objc func handleTap(_ recognizer: UITapGestureRecognizer) {
             guard recognizer.state == .ended, !isLongPressActive, !isPanActive else { return }
-            parent.onPressingChanged(false)
+            hostView?.cancelPressFeedback()
             parent.onTap()
         }
 
@@ -164,7 +330,7 @@ public struct ChipLongPressSlideGestureOverlay: UIViewRepresentable {
             switch recognizer.state {
             case .began:
                 isPanActive = true
-                parent.onPressingChanged(false)
+                hostView?.cancelPressFeedback()
                 parent.onPanBegan?()
                 parent.onPanChanged?(translation)
             case .changed:
@@ -187,7 +353,7 @@ public struct ChipLongPressSlideGestureOverlay: UIViewRepresentable {
             switch recognizer.state {
             case .began:
                 isLongPressActive = true
-                parent.onPressingChanged(false)
+                hostView?.cancelPressFeedback()
                 // Cancel any in-flight horizontal pan on the enclosing ScrollView so upward/sideways
                 // dragging into the slide picker menu never jitters the chip strip.
                 if let sv = enclosingScrollView(of: recognizer.view) {
@@ -196,6 +362,9 @@ public struct ChipLongPressSlideGestureOverlay: UIViewRepresentable {
                         pan.isEnabled = false
                         pan.isEnabled = true
                     }
+                }
+                if let resolved = resolveAnchorRect(for: recognizer.view) {
+                    parent.onLongPressAnchorResolved?(resolved)
                 }
                 parent.onLongPressBegan(rootPoint(from: recognizer))
             case .changed:
