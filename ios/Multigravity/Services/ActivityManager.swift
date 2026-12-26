@@ -40,6 +40,9 @@ public final class ActivityManager {
 
     private var activityStartDates: [String: Date] = [:]
     private var locallyDismissedCascadeIds: Set<String> = []
+    private var retainedCompletedTasks: [String: Task<Void, Never>] = [:]
+    private var retainedCompletedAtByCascade: [String: Date] = [:]
+    private var viewedCascadeBySession: [String: String] = [:]
 
     /// Semantic snapshot + trailing-edge throttle state per cascadeId so streaming frames
     /// (3-4/sec) do not flood ActivityKit / SpringBoard XPC while idle or mid-step.
@@ -351,6 +354,7 @@ public final class ActivityManager {
                           cascadeGenerationByCascade[cid] == startCascadeGens[cid] else { continue }
                     activeSnapshotsByCascade.removeValue(forKey: cid)
                     activityStartDates.removeValue(forKey: cid)
+                    clearRetainedCompletion(for: cid)
                 }
             }
 
@@ -367,6 +371,7 @@ public final class ActivityManager {
                         gatewayId: entry.snapshot.gatewayId
                     )
                 }
+                reconcileRetainedStateIfNeeded(for: entry.snapshot)
             }
         }
 
@@ -413,24 +418,27 @@ public final class ActivityManager {
         let cid = snapshot.cascadeId
         locallyDismissedCascadeIds.remove(cid)
         didCleanupWhileDisabled = false
+        let resolvedSnapshot: AgentActivitySnapshot
         if let existing = activeSnapshotsByCascade[cid],
            existing.activityId == snapshot.activityId,
-           existing.contentState.lastUpdated > snapshot.contentState.lastUpdated {
+           existing.contentState.lastUpdated.timeIntervalSinceReferenceDate > snapshot.contentState.lastUpdated.timeIntervalSinceReferenceDate {
             // Preserve newer optimistic state already enqueued by MainActor.
-            activeSnapshotsByCascade[cid] = snapshot.updatingContentState(existing.contentState)
+            resolvedSnapshot = snapshot.updatingContentState(existing.contentState)
         } else {
-            activeSnapshotsByCascade[cid] = snapshot
+            resolvedSnapshot = snapshot
         }
-        if activityStartDates[cid] == nil, let startedAt = snapshot.contentState.startedAt {
+        activeSnapshotsByCascade[cid] = resolvedSnapshot
+        if activityStartDates[cid] == nil, let startedAt = resolvedSnapshot.contentState.startedAt {
             activityStartDates[cid] = startedAt
         }
         if let hex = tokenHex {
             PushNotificationManager.shared.updateLiveActivityToken(
                 cascadeId: cid,
                 tokenHex: hex,
-                gatewayId: snapshot.gatewayId
+                gatewayId: resolvedSnapshot.gatewayId
             )
         }
+        reconcileRetainedStateIfNeeded(for: resolvedSnapshot)
     }
 
     func applyLiveActivityToken(
@@ -487,6 +495,7 @@ public final class ActivityManager {
               globalEndAllGeneration == globalGen else { return }
         activeSnapshotsByCascade.removeValue(forKey: cascadeId)
         activityStartDates.removeValue(forKey: cascadeId)
+        clearRetainedCompletion(for: cascadeId)
         pendingThrottledUpdateTasks.removeValue(forKey: cascadeId)?.cancel()
         pendingThrottledStates.removeValue(forKey: cascadeId)
         lastPushedSignatureByCascade.removeValue(forKey: cascadeId)
@@ -522,6 +531,7 @@ public final class ActivityManager {
 
         let endedSnapshot = activeSnapshotsByCascade.removeValue(forKey: cascadeId)
         activityStartDates.removeValue(forKey: cascadeId)
+        clearRetainedCompletion(for: cascadeId)
         pendingThrottledUpdateTasks.removeValue(forKey: cascadeId)?.cancel()
         pendingThrottledStates.removeValue(forKey: cascadeId)
         lastPushedSignatureByCascade.removeValue(forKey: cascadeId)
@@ -646,14 +656,31 @@ public final class ActivityManager {
             return
         }
 
-        // Cap concurrent cards: needs-action sessions outrank routine ones.
+        // Cap concurrent cards: retained completed/failed cards yield first to ANY active run;
+        // otherwise needs-action sessions outrank routine running sessions.
         if activeSnapshotsByCascade.count >= Self.maxConcurrentCards {
-            guard hasPendingAction else { return }
-            let victim = activeSnapshotsByCascade
-                .filter { !$0.value.contentState.hasPendingAction }
-                .min { (activityStartDates[$0.key] ?? .distantPast) < (activityStartDates[$1.key] ?? .distantPast) }?.key
-            guard let victim else { return }
-            endActivity(for: victim, finalStatus: "COMPLETED", dismissalPolicy: .immediate)
+            let retainedVictim = activeSnapshotsByCascade.keys
+                .filter { isRetainedCompleted(for: $0) }
+                .min {
+                    let lhs = retainedCompletedAtByCascade[$0]?.timeIntervalSinceReferenceDate ?? -.greatestFiniteMagnitude
+                    let rhs = retainedCompletedAtByCascade[$1]?.timeIntervalSinceReferenceDate ?? -.greatestFiniteMagnitude
+                    return lhs < rhs
+                }
+            if let victim = retainedVictim {
+                let victimStatus = activeSnapshotsByCascade[victim]?.contentState.status ?? "COMPLETED"
+                endActivity(for: victim, finalStatus: victimStatus, dismissalPolicy: .immediate)
+            } else {
+                guard hasPendingAction else { return }
+                let victim = activeSnapshotsByCascade
+                    .filter { !$0.value.contentState.hasPendingAction }
+                    .min {
+                        let lhs = activityStartDates[$0.key]?.timeIntervalSinceReferenceDate ?? -.greatestFiniteMagnitude
+                        let rhs = activityStartDates[$1.key]?.timeIntervalSinceReferenceDate ?? -.greatestFiniteMagnitude
+                        return lhs < rhs
+                    }?.key
+                guard let victim else { return }
+                endActivity(for: victim, finalStatus: "COMPLETED", dismissalPolicy: .immediate)
+            }
         }
 
         // Guard against re-entrant duplicate requests for the same cascade.
@@ -770,6 +797,9 @@ public final class ActivityManager {
         }
 
         let cidKey = snapshot.cascadeId
+        if !LiveActivityRetentionPolicy.shouldRetainTerminalStatus(status) {
+            clearRetainedCompletion(for: cidKey)
+        }
         let signature = LiveActivityUpdateSignature(
             title: resolvedTitle,
             status: status,
@@ -895,15 +925,169 @@ public final class ActivityManager {
         }
     }
 
+    private func clearRetainedCompletion(for cascadeId: String) {
+        retainedCompletedTasks.removeValue(forKey: cascadeId)?.cancel()
+        retainedCompletedAtByCascade.removeValue(forKey: cascadeId)
+    }
+
+    public func isRetainedCompleted(for cascadeId: String) -> Bool {
+        let cid = cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cid.isEmpty else { return false }
+        if retainedCompletedAtByCascade[cid] != nil {
+            return true
+        }
+        if let snap = activeSnapshotsByCascade[cid] {
+            return LiveActivityRetentionPolicy.shouldRetainTerminalStatus(snap.contentState.status)
+        }
+        return false
+    }
+
+    public func isConversationViewed(_ cascadeId: String) -> Bool {
+        let cid = cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cid.isEmpty else { return false }
+        return viewedCascadeBySession.values.contains(cid)
+    }
+
+    /// Idempotent session-keyed visibility tracking for mounted `ChatView` instances.
+    /// Entering or promoting a conversation immediately dismisses any retained COMPLETED/FAILED Live Activity.
+    public func setViewedConversation(sessionKey: String, cascadeId: String?) {
+        let key = sessionKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return }
+        let cid = (cascadeId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cid.isEmpty,
+              !cid.hasPrefix("local_draft_"),
+              !cid.hasPrefix("draft_") else {
+            viewedCascadeBySession.removeValue(forKey: key)
+            return
+        }
+        viewedCascadeBySession[key] = cid
+        dismissCompletedActivityIfRead(for: cid)
+    }
+
+    public func clearViewedConversation(sessionKey: String) {
+        let key = sessionKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { return }
+        viewedCascadeBySession.removeValue(forKey: key)
+    }
+
+    /// Immediately dismisses a retained COMPLETED/FAILED Live Activity when the conversation is
+    /// opened or marked read. Active running / approval Live Activities are never affected.
+    public func dismissCompletedActivityIfRead(for cascadeId: String) {
+        let cid = cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cid.isEmpty, isRetainedCompleted(for: cid) else { return }
+        let finalStatus = activeSnapshotsByCascade[cid]?.contentState.status ?? "COMPLETED"
+        endActivity(for: cid, finalStatus: finalStatus, dismissalPolicy: .immediate)
+    }
+
+    private func armRetainedCompletionTimer(for cascadeId: String, finalStatus: String, duration: TimeInterval) {
+        retainedCompletedTasks.removeValue(forKey: cascadeId)?.cancel()
+        guard duration > 0.1 else {
+            endActivity(for: cascadeId, finalStatus: finalStatus, dismissalPolicy: .immediate)
+            return
+        }
+        let delayNs = UInt64(duration * 1_000_000_000)
+        retainedCompletedTasks[cascadeId] = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: delayNs)
+            guard let self, !Task.isCancelled else { return }
+            self.retainedCompletedTasks.removeValue(forKey: cascadeId)
+            guard self.isRetainedCompleted(for: cascadeId) else { return }
+            self.endActivity(for: cascadeId, finalStatus: finalStatus, dismissalPolicy: .immediate)
+        }
+    }
+
+    private func reconcileRetainedStateIfNeeded(for snapshot: AgentActivitySnapshot) {
+        let cid = snapshot.cascadeId
+        let status = snapshot.contentState.status
+        guard LiveActivityRetentionPolicy.shouldRetainTerminalStatus(status) else {
+            clearRetainedCompletion(for: cid)
+            return
+        }
+        if UIApplication.shared.applicationState == .active && isConversationViewed(cid) {
+            endActivity(for: cid, finalStatus: status, dismissalPolicy: .immediate)
+            return
+        }
+        let remaining = LiveActivityRetentionPolicy.remainingRetentionSeconds(
+            completedAt: snapshot.contentState.lastUpdated
+        )
+        if remaining <= 0 {
+            endActivity(for: cid, finalStatus: status, dismissalPolicy: .immediate)
+            return
+        }
+        if retainedCompletedAtByCascade[cid] == nil {
+            retainedCompletedAtByCascade[cid] = snapshot.contentState.lastUpdated
+        }
+        if retainedCompletedTasks[cid] == nil {
+            armRetainedCompletionTimer(for: cid, finalStatus: status, duration: remaining)
+        }
+    }
+
+    /// Transitions an active Live Activity to a retained COMPLETED/FAILED state (keeping Dynamic
+    /// Island and Lock Screen showing the checkmark/error badge for 60s) unless the user is
+    /// already viewing the conversation in foreground or the terminal status is CANCELLED.
+    public func completeActivity(
+        for cascadeId: String,
+        finalStatus: String = "COMPLETED",
+        stepCount: Int? = nil,
+        title: String? = nil
+    ) {
+        let cid = cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cid.isEmpty, hasActiveActivity(for: cid) else { return }
+
+        let normalizedStatus = finalStatus.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let viewedNow = UIApplication.shared.applicationState == .active && isConversationViewed(cid)
+        guard LiveActivityRetentionPolicy.shouldRetainTerminalStatus(normalizedStatus), !viewedNow else {
+            endActivity(for: cid, finalStatus: normalizedStatus, dismissalPolicy: .immediate)
+            return
+        }
+
+        if retainedCompletedAtByCascade[cid] != nil {
+            if retainedCompletedTasks[cid] == nil {
+                let remaining = LiveActivityRetentionPolicy.remainingRetentionSeconds(
+                    completedAt: retainedCompletedAtByCascade[cid] ?? Date()
+                )
+                armRetainedCompletionTimer(for: cid, finalStatus: normalizedStatus, duration: remaining)
+            }
+            return
+        }
+
+        let snapshot = activeSnapshotsByCascade[cid]
+        let resolvedSteps = max(1, stepCount ?? snapshot?.contentState.stepCount ?? 1)
+        let resolvedTitle = title ?? snapshot?.contentState.conversationTitle
+        retainedCompletedAtByCascade[cid] = Date()
+        updateActivity(
+            cascadeId: cid,
+            title: resolvedTitle,
+            status: normalizedStatus,
+            stepCount: resolvedSteps,
+            latestAction: Self.localizedEndSummary(for: normalizedStatus),
+            runningTaskCount: 0,
+            runningTasks: [],
+            activeTaskTitle: nil,
+            activeTaskCommand: nil,
+            hasPendingAction: false,
+            pendingStepIndex: nil,
+            pendingActionKind: nil
+        )
+        armRetainedCompletionTimer(
+            for: cid,
+            finalStatus: normalizedStatus,
+            duration: LiveActivityRetentionPolicy.completedRetentionSeconds
+        )
+    }
+
     public func endActivity(
         for cascadeId: String? = nil,
         finalStatus: String = "COMPLETED",
-        dismissalPolicy: ActivityUIDismissalPolicy = .after(Date().addingTimeInterval(4)),
+        dismissalPolicy: ActivityUIDismissalPolicy? = nil,
         suppressAutoRestart: Bool = false
     ) {
+        let resolvedPolicy = dismissalPolicy
+            ?? (finalStatus.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "CANCELLED"
+                ? .immediate
+                : .after(Date().addingTimeInterval(4)))
         guard let targetCascadeId = cascadeId?.trimmingCharacters(in: .whitespacesAndNewlines),
               !targetCascadeId.isEmpty else {
-            endAllActivities(finalStatus: finalStatus, dismissalPolicy: dismissalPolicy)
+            endAllActivities(finalStatus: finalStatus, dismissalPolicy: resolvedPolicy)
             return
         }
 
@@ -911,6 +1095,7 @@ public final class ActivityManager {
         startingCascadeIds.remove(targetCascadeId)
         let endedSnapshot = activeSnapshotsByCascade.removeValue(forKey: targetCascadeId)
         activityStartDates.removeValue(forKey: targetCascadeId)
+        clearRetainedCompletion(for: targetCascadeId)
         pendingThrottledUpdateTasks.removeValue(forKey: targetCascadeId)?.cancel()
         pendingThrottledStates.removeValue(forKey: targetCascadeId)
         lastPushedSignatureByCascade.removeValue(forKey: targetCascadeId)
@@ -934,7 +1119,7 @@ public final class ActivityManager {
                 generation: generation,
                 finalStatus: finalStatus,
                 summary: summary,
-                dismissalPolicy: SendableDismissalPolicy(value: dismissalPolicy)
+                dismissalPolicy: SendableDismissalPolicy(value: resolvedPolicy)
             )
         )
     }
@@ -953,6 +1138,9 @@ public final class ActivityManager {
         activeSnapshotsByCascade.removeAll()
         activityStartDates.removeAll()
         locallyDismissedCascadeIds.removeAll()
+        for (_, t) in retainedCompletedTasks { t.cancel() }
+        retainedCompletedTasks.removeAll()
+        retainedCompletedAtByCascade.removeAll()
         for (_, t) in pendingThrottledUpdateTasks { t.cancel() }
         pendingThrottledUpdateTasks.removeAll()
         pendingThrottledStates.removeAll()
@@ -1024,23 +1212,77 @@ public final class ActivityManager {
                     if !isProceedSuppressed {
                         locallyDismissedCascadeIds.remove(cid)
                     }
+                    if isProceedSuppressed {
+                        endActivity(
+                            for: cid,
+                            finalStatus: "COMPLETED",
+                            dismissalPolicy: .immediate,
+                            suppressAutoRestart: true
+                        )
+                        continue
+                    }
+                    if item.status.isCancelled {
+                        endActivity(for: cid, finalStatus: "CANCELLED", dismissalPolicy: .immediate)
+                        continue
+                    }
+                    let finalStatus = item.status.isError ? "FAILED" : "COMPLETED"
+                    let viewedLocally = UIApplication.shared.applicationState == .active && isConversationViewed(cid)
+                    if isRetainedCompleted(for: cid) {
+                        let retainedAt = retainedCompletedAtByCascade[cid] ?? snapshot.contentState.lastUpdated
+                        if LiveActivityRetentionPolicy.shouldDismissRetainedForReadSync(
+                            isError: item.status.isError,
+                            isUnread: item.isUnread,
+                            lastUserViewDate: item.lastUserViewDate,
+                            retainedAt: retainedAt,
+                            isViewedInForeground: viewedLocally
+                        ) {
+                            endActivity(for: cid, finalStatus: finalStatus, dismissalPolicy: .immediate)
+                        }
+                        continue
+                    }
                     if let startedAt = activityStartDates[cid],
                        now.timeIntervalSince(startedAt) < Self.optimisticStartGraceSeconds {
                         continue
                     }
-                    let finalStatus = item.status.isError ? "FAILED" : "COMPLETED"
-                    endActivity(
-                        for: cid,
-                        finalStatus: finalStatus,
-                        dismissalPolicy: isProceedSuppressed ? .immediate : .after(Date().addingTimeInterval(4)),
-                        suppressAutoRestart: isProceedSuppressed
+                    let alreadyReadRef = item.lastModified ?? now
+                    let alreadyRead = LiveActivityRetentionPolicy.shouldDismissRetainedForReadSync(
+                        isError: item.status.isError,
+                        isUnread: item.isUnread,
+                        lastUserViewDate: item.lastUserViewDate,
+                        retainedAt: alreadyReadRef,
+                        isViewedInForeground: viewedLocally
                     )
+                    if alreadyRead {
+                        endActivity(for: cid, finalStatus: finalStatus, dismissalPolicy: .immediate)
+                    } else {
+                        completeActivity(
+                            for: cid,
+                            finalStatus: finalStatus,
+                            stepCount: item.stepCount,
+                            title: item.title
+                        )
+                    }
                 } else {
-                    let currentTitle = snapshot.contentState.conversationTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let incomingTitle = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if (currentTitle.isEmpty || currentTitle == "未命名会话" || currentTitle == "Multigravity Agent"),
-                       !incomingTitle.isEmpty, incomingTitle != "未命名会话" {
-                        updateTitle(cascadeId: cid, newTitle: incomingTitle)
+                    if isRetainedCompleted(for: cid) {
+                        let activeStatus = item.status.needsAction ? "WAITING_APPROVAL" : "RUNNING"
+                        let activeAction = item.status.needsAction
+                            ? String(localized: "等待用户确认")
+                            : String(localized: "正在执行任务...")
+                        updateActivity(
+                            cascadeId: cid,
+                            title: item.title,
+                            status: activeStatus,
+                            stepCount: max(1, item.stepCount),
+                            latestAction: activeAction,
+                            hasPendingAction: item.status.needsAction
+                        )
+                    } else {
+                        let currentTitle = snapshot.contentState.conversationTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let incomingTitle = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if (currentTitle.isEmpty || currentTitle == "未命名会话" || currentTitle == "Multigravity Agent"),
+                           !incomingTitle.isEmpty, incomingTitle != "未命名会话" {
+                            updateTitle(cascadeId: cid, newTitle: incomingTitle)
+                        }
                     }
                 }
             } else if !conversations.isEmpty {

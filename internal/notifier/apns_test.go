@@ -308,19 +308,36 @@ func TestLiveActivityDispatcher_StartThrottleCriticalAndEnd(t *testing.T) {
 	}
 	mu.Unlock()
 
-	// 6. EndSession sends event="end" with dismissal_date and removes active cascade token
+	// 6. EndSession retains COMPLETED state via priority=10 update, then DismissRetainedSession
+	//    (or retention timer expiry) sends immediate event="end" and clears the active cascade token.
 	curTime = curTime.Add(10 * time.Second)
 	disp.EndSession(context.Background(), "casc-live-1", "Fix Build", "COMPLETED", 5)
 
 	mu.Lock()
-	if len(requests) != 5 || requests[4].Event != "end" || requests[4].DismissalDate <= curTime.Unix() {
+	if len(requests) != 5 || requests[4].Event != "update" || requests[4].Priority != 10 || requests[4].ContentState.Status != "COMPLETED" || requests[4].StaleDate <= curTime.Unix() {
 		mu.Unlock()
-		t.Fatalf("expected end event with dismissal_date, got %+v", requests)
+		t.Fatalf("expected retained COMPLETED update event with stale_date, got %+v", requests)
+	}
+	mu.Unlock()
+
+	if remaining := store.ListLiveActivityTargets("casc-live-1", false); len(remaining) != 1 {
+		t.Fatalf("expected active cascade token to remain during retention window, got %+v", remaining)
+	}
+
+	curTime = curTime.Add(5 * time.Second)
+	if !disp.DismissRetainedSession(context.Background(), "casc-live-1", curTime) {
+		t.Fatalf("expected DismissRetainedSession to dismiss retained COMPLETED session")
+	}
+
+	mu.Lock()
+	if len(requests) != 6 || requests[5].Event != "end" || requests[5].DismissalDate != curTime.Unix() {
+		mu.Unlock()
+		t.Fatalf("expected immediate end event after read-sync dismissal, got %+v", requests)
 	}
 	mu.Unlock()
 
 	if remaining := store.ListLiveActivityTargets("casc-live-1", false); len(remaining) != 0 {
-		t.Errorf("expected active cascade token to be cleared after EndSession, got %+v", remaining)
+		t.Errorf("expected active cascade token to be cleared after retained end, got %+v", remaining)
 	}
 }
 

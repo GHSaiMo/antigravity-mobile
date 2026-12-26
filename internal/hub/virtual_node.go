@@ -421,6 +421,33 @@ func (h *Hub) AttachVirtualNodeNotifier(nodeID string, vp *proxy.Proxy, vn *noti
 	vn.SetHubExistingLiveUpdateHook(func(details *proxy.TrajectoryDetails) {
 		emitLive(details, true)
 	})
+	vn.SetHubLiveEndImmediateHook(func(cascadeID, title, state string, totalSteps int) {
+		if cascadeID == "" {
+			return
+		}
+		h.IngestVirtualNodeEvent(rt.config.ID, NodeEventPayload{
+			Type:       "live_activity_end",
+			CascadeID:  cascadeID,
+			Title:      title,
+			EndState:   state,
+			TotalSteps: totalSteps,
+			Immediate:  true,
+		})
+	})
+	vn.SetHubCascadeReadHook(func(cascadeID string, readAt time.Time) {
+		if cascadeID == "" {
+			return
+		}
+		var readAtNano int64
+		if !readAt.IsZero() {
+			readAtNano = readAt.UnixNano()
+		}
+		h.IngestVirtualNodeEvent(rt.config.ID, NodeEventPayload{
+			Type:           "cascade_read",
+			CascadeID:      cascadeID,
+			ReadAtUnixNano: readAtNano,
+		})
+	})
 
 	vn.SetWebAlertSink(func(kind, cascadeID, title, body string) {
 		if vp == nil {

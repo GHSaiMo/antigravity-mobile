@@ -302,6 +302,9 @@ extension APIClient {
             }
         }
         CacheManager.shared.markConversationAsRead(cascadeId: cascadeId, at: effectiveViewDate)
+        await MainActor.run {
+            ActivityManager.shared.dismissCompletedActivityIfRead(for: cascadeId)
+        }
         
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

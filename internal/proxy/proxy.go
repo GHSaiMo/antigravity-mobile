@@ -88,6 +88,14 @@ type CascadeAlertClearSink interface {
 	OnCascadeAlertCleared(cascadeID, dismissKey, finalStatus string)
 }
 
+// CascadeReadSyncSink is an optional extension of NotificationSink invoked when
+// a conversation is opened or marked read (via UpdateConversationAnnotations,
+// mobile focus, or Desktop .pbtxt annotations), allowing the notifier to
+// immediately dismiss any retained completed/failed Live Activity.
+type CascadeReadSyncSink interface {
+	OnCascadeRead(cascadeID string, readAt time.Time)
+}
+
 type flightCall[T any] struct {
 	done chan struct{}
 	val  T

@@ -423,12 +423,22 @@ func TestDesktopActiveMuteLiveActivityStart(t *testing.T) {
 	}
 	mu.Unlock()
 
-	// 3c. Desktop becomes active again, but EndSession MUST still pass so cards never stall on Lock Screen.
+	// 3c. Desktop becomes active again, but EndSession MUST still pass so cards transition to
+	//     COMPLETED immediately and then auto-dismiss (never stalled by DesktopActiveMute).
 	snap = DesktopPresenceSnapshot{Supported: true, ScreenLocked: false, IdleDuration: 1 * time.Second}
 	curTime = curTime.Add(10 * time.Second)
 	disp.EndSession(context.Background(), "casc-mute-1", "Build Feature", "COMPLETED", 4)
 	mu.Lock()
-	if len(requests) != 3 || requests[2].Event != "end" {
+	if len(requests) != 3 || requests[2].Event != "update" || requests[2].ContentState.Status != "COMPLETED" {
+		mu.Unlock()
+		t.Fatalf("expected Live Activity retained COMPLETED update to pass while desktop active, got %+v", requests)
+	}
+	mu.Unlock()
+	if !disp.DismissRetainedSession(context.Background(), "casc-mute-1", curTime) {
+		t.Fatalf("expected retained session to dismiss immediately on read-sync while desktop active")
+	}
+	mu.Lock()
+	if len(requests) != 4 || requests[3].Event != "end" {
 		mu.Unlock()
 		t.Fatalf("expected Live Activity end to pass while desktop active, got %+v", requests)
 	}
@@ -448,7 +458,7 @@ func TestDesktopActiveMuteLiveActivityStart(t *testing.T) {
 	curTime = curTime.Add(10 * time.Second)
 	disp.SyncFromDetails(context.Background(), approvalDetails)
 	mu.Lock()
-	if len(requests) != 4 || requests[3].Event != "start" {
+	if len(requests) != 5 || requests[4].Event != "start" {
 		mu.Unlock()
 		t.Fatalf("expected approval Push-to-Start allowed when DesktopActiveMuteApprovals=false, got %+v", requests)
 	}
@@ -474,7 +484,7 @@ func TestDesktopActiveMuteLiveActivityStart(t *testing.T) {
 	curTime = curTime.Add(10 * time.Second)
 	disp.SyncFromDetails(context.Background(), approvalDetails2)
 	mu.Lock()
-	if len(requests) != 4 {
+	if len(requests) != 5 {
 		mu.Unlock()
 		t.Fatalf("expected approval Push-to-Start suppressed when DesktopActiveMuteApprovals=true, got %+v", requests)
 	}

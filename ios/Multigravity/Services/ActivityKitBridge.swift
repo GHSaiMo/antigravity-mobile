@@ -228,10 +228,11 @@ nonisolated func isZombieActivity(
     if state == .stale {
         return true
     }
-    if isTerminalActivityStatus(contentState.status) {
-        return now.timeIntervalSince(contentState.lastUpdated) > 60
-    }
-    return false
+    return LiveActivityRetentionPolicy.isExpiredTerminalZombie(
+        status: contentState.status,
+        lastUpdated: contentState.lastUpdated,
+        now: now
+    )
 }
 
 nonisolated func encodePushTokenHex(_ data: Data?) -> String? {
@@ -1198,7 +1199,10 @@ actor ActivityKitBridge {
         }
 
         guard let targetBox else { return }
-        await targetBox.activity.update(.init(state: state, staleDate: nil))
+        let staleDate: Date? = LiveActivityRetentionPolicy.shouldRetainTerminalStatus(state.status)
+            ? Date().addingTimeInterval(LiveActivityRetentionPolicy.completedRetentionSeconds + LiveActivityRetentionPolicy.terminalZombieGraceSeconds)
+            : nil
+        await targetBox.activity.update(.init(state: state, staleDate: staleDate))
     }
 
     private func performEndAgent(

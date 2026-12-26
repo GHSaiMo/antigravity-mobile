@@ -289,6 +289,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
     public let isCloud: Bool
     public private(set) var createdAt: Date?
     public let lastModified: Date?
+    public let lastUserViewDate: Date?
     public let isSubagent: Bool
     public let isUnread: Bool
     public let draftProject: ProjectItem?
@@ -359,6 +360,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         case isCloud
         case createdAt
         case lastModified
+        case lastUserViewDate
         case isSubagent
         case isUnread
         case draftProject
@@ -405,6 +407,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.isCloud = try container.decodeIfPresent(Bool.self, forKey: .isCloud) ?? false
         self.createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
         self.lastModified = try container.decodeIfPresent(Date.self, forKey: .lastModified)
+        self.lastUserViewDate = try container.decodeIfPresent(Date.self, forKey: .lastUserViewDate)
         let decodedSideQuestion = try container.decodeIfPresent(Bool.self, forKey: .isSideQuestion) ?? false
         self.isSubagent = try container.decodeIfPresent(Bool.self, forKey: .isSubagent) ?? false
         self.isUnread = decodedSideQuestion ? false : (try container.decodeIfPresent(Bool.self, forKey: .isUnread) ?? false)
@@ -456,6 +459,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         if isCloud { try container.encode(isCloud, forKey: .isCloud) }
         try container.encodeIfPresent(createdAt, forKey: .createdAt)
         try container.encodeIfPresent(lastModified, forKey: .lastModified)
+        try container.encodeIfPresent(lastUserViewDate, forKey: .lastUserViewDate)
         try container.encode(isSubagent, forKey: .isSubagent)
         try container.encode(isUnread, forKey: .isUnread)
         try container.encodeIfPresent(draftProject, forKey: .draftProject)
@@ -523,6 +527,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             isCloud: self.isCloud,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
+            lastUserViewDate: self.lastUserViewDate,
             isSubagent: self.isSubagent,
             isUnread: self.isUnread,
             draftProject: self.draftProject,
@@ -570,6 +575,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             isCloud: self.isCloud,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
+            lastUserViewDate: self.lastUserViewDate,
             isSubagent: self.isSubagent,
             isUnread: self.isUnread,
             draftProject: self.draftProject,
@@ -618,6 +624,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             isCloud: self.isCloud,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
+            lastUserViewDate: self.lastUserViewDate,
             isSubagent: self.isSubagent,
             isUnread: effectiveArchived ? false : self.isUnread,
             draftProject: self.draftProject,
@@ -665,6 +672,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             isCloud: self.isCloud,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
+            lastUserViewDate: self.lastUserViewDate,
             isSubagent: self.isSubagent,
             isUnread: (self.isSideQuestion || self.isArchived || self.isWorking || self.status.needsAction || self.status.isError) ? false : unread,
             draftProject: self.draftProject,
@@ -712,6 +720,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             isCloud: self.isCloud,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
+            lastUserViewDate: self.lastUserViewDate,
             isSubagent: self.isSubagent,
             isUnread: self.isUnread,
             draftProject: self.draftProject,
@@ -759,6 +768,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             isCloud: self.isCloud,
             createdAt: self.createdAt,
             lastModified: self.lastModified,
+            lastUserViewDate: self.lastUserViewDate,
             isSubagent: self.isSubagent,
             isUnread: self.isUnread,
             draftProject: self.draftProject,
@@ -1010,6 +1020,12 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         let isSideQ = summary.isSideQuestion == true
         let effectiveArchived = isSideQ ? false : (summary.annotations?.archived == true)
         
+        let parsedServerViewDate: Date? = {
+            guard let uvStr = summary.annotations?.lastUserViewTime, !uvStr.isEmpty else { return nil }
+            return Self.ISO8601Parser.shared.parse(uvStr)
+        }()
+        self.lastUserViewDate = parsedServerViewDate
+
         // Canonical unread calculation (aligned with Go gateway + 14-day cold-start window):
         // Side questions never display unread state (aligned with Antigravity Desktop semantics).
         let isWorkingNow = self.status.isRunning || self.hasRunningTasks || self.hasRunningSubagents || self.swarmWorkingCount > 0
@@ -1031,11 +1047,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
                     unread = serverUnread
                 }
             } else if let modDate = self.lastModified {
-                var serverViewDate: Date? = nil
-                if let uvStr = summary.annotations?.lastUserViewTime {
-                    serverViewDate = Self.ISO8601Parser.shared.parse(uvStr)
-                }
-                let effectiveDate = [serverViewDate, localViewDate].compactMap { $0 }.max()
+                let effectiveDate = [parsedServerViewDate, localViewDate].compactMap { $0 }.max()
                 if let eff = effectiveDate {
                     unread = modDate > eff
                 } else if self.stepCount > 0 {
@@ -1093,6 +1105,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         isCloud: Bool = false,
         createdAt: Date? = nil,
         lastModified: Date? = Date(),
+        lastUserViewDate: Date? = nil,
         isSubagent: Bool = false,
         isUnread: Bool = false,
         draftProject: ProjectItem? = nil,
@@ -1136,6 +1149,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.isCloud = isCloud || (draftProject?.isCloud == true)
         self.createdAt = createdAt
         self.lastModified = lastModified
+        self.lastUserViewDate = lastUserViewDate
         self.isSubagent = isSubagent
         self.isUnread = isSideQuestion ? false : isUnread
         self.draftProject = draftProject

@@ -72,11 +72,14 @@ extension ChatView {
                 viewModel.inputText = merged
                 viewModel.focusInputTrigger &+= 1
             }
-            .onChange(of: viewModel.cascadeId) { oldId, _ in
+            .onChange(of: viewModel.cascadeId) { oldId, newId in
                 showSharedBranchContext = false
                 showPromoteSideQuestionDialog = false
                 pendingExternalLink = nil
                 expandedComposerState.dismiss(animated: false)
+                if isViewAppeared && !viewModel.isSideQuestionSession {
+                    ActivityManager.shared.setViewedConversation(sessionKey: sessionKey, cascadeId: newId)
+                }
                 if !oldId.isEmpty {
                     RoamingDraftSyncManager.shared.flushDraftNow(localKey: oldId)
                 }
@@ -870,6 +873,9 @@ extension ChatView {
                 PushNotificationManager.shared.clearDeliveredNotifications(for: viewModel.cascadeId, approvalOnly: true)
             }
             if isViewAppeared {
+                if !viewModel.isSideQuestionSession {
+                    ActivityManager.shared.setViewedConversation(sessionKey: sessionKey, cascadeId: viewModel.cascadeId)
+                }
                 syncConversationReadStateUpstream()
             }
             viewModel.restoreDraftsIfNeeded()
@@ -980,6 +986,9 @@ extension ChatView {
         }
         if !viewModel.cascadeId.isEmpty {
             PushNotificationManager.shared.clearDeliveredNotifications(for: viewModel.cascadeId)
+            if !viewModel.isSideQuestionSession {
+                ActivityManager.shared.setViewedConversation(sessionKey: sessionKey, cascadeId: viewModel.cascadeId)
+            }
         }
         if preserveScrollOnReturn {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { preserveScrollOnReturn = false }
@@ -1390,6 +1399,7 @@ extension ChatView {
     }
 
     func handleViewDisappear() {
+        ActivityManager.shared.clearViewedConversation(sessionKey: sessionKey)
         let isStillActiveHUD = sessionStore.isActiveScrollHUD(scrollHUD, for: sessionKey)
         // 离开前再同步采集一次当前阅读锚点（滚动停稳时已实时更新，此处仅在仍为当前活跃 HUD 且底层 UIScrollView 仍挂载时补采）。
         if isStillActiveHUD {

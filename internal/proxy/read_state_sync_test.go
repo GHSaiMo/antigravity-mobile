@@ -443,3 +443,132 @@ func TestReadStateSync_OverlayDiskReadStateMonotonicAndDesktopWatcherPushesDelta
 		t.Fatalf("expected /gateway/events to push isUnread=false after Desktop updated annotations/%s.pbtxt", cid)
 	}
 }
+
+type recordingReadSyncSink struct {
+	mu     sync.Mutex
+	events []struct {
+		cascadeID string
+		readAt    time.Time
+	}
+	ch chan struct{}
+}
+
+func (s *recordingReadSyncSink) OnTrajectoryUpdate(*TrajectoryDetails) {}
+
+func (s *recordingReadSyncSink) OnCascadeRead(cascadeID string, readAt time.Time) {
+	s.mu.Lock()
+	s.events = append(s.events, struct {
+		cascadeID string
+		readAt    time.Time
+	}{cascadeID: cascadeID, readAt: readAt})
+	s.mu.Unlock()
+	select {
+	case s.ch <- struct{}{}:
+	default:
+	}
+}
+
+func TestReadStateSync_NotifiesCascadeReadSinkOnAnnotationsFocusAndDesktopDisk(t *testing.T) {
+	ClearNewestAnnotationCache()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+
+	const cid = "22222222-3333-4444-5555-666666666661"
+	annDir := filepath.Join(home, ".gemini", "antigravity", "annotations")
+	if err := os.MkdirAll(annDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	sink := &recordingReadSyncSink{ch: make(chan struct{}, 8)}
+	p := &Proxy{}
+	p.SetNotificationSink(sink)
+
+	okHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	})
+
+	// 1. UpdateConversationAnnotations with markedAsUnread=false triggers OnCascadeRead.
+	viewISO := time.Now().UTC().Format(time.RFC3339Nano)
+	reqRead := httptest.NewRequest(
+		http.MethodPost,
+		"/api/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations",
+		strings.NewReader(fmt.Sprintf(`{"cascadeIds":[%q],"annotations":{"markedAsUnread":false,"lastUserViewTime":%q},"mergeAnnotations":true}`, cid, viewISO)),
+	)
+	recRead := httptest.NewRecorder()
+	p.handleUpdateConversationAnnotations(recRead, reqRead, okHandler, "/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations")
+	if recRead.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", recRead.Code)
+	}
+	select {
+	case <-sink.ch:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for OnCascadeRead after UpdateConversationAnnotations(read)")
+	}
+
+	// 2. Manual markedAsUnread=true MUST NOT trigger OnCascadeRead.
+	reqUnread := httptest.NewRequest(
+		http.MethodPost,
+		"/api/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations",
+		strings.NewReader(fmt.Sprintf(`{"cascadeIds":[%q],"annotations":{"markedAsUnread":true},"mergeAnnotations":true}`, cid)),
+	)
+	recUnread := httptest.NewRecorder()
+	p.handleUpdateConversationAnnotations(recUnread, reqUnread, okHandler, "/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations")
+	if recUnread.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", recUnread.Code)
+	}
+	select {
+	case <-sink.ch:
+		t.Fatal("markedAsUnread=true must not trigger OnCascadeRead")
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	// 3. POST /gateway/cascade/focus triggers OnCascadeRead.
+	reqFocus := httptest.NewRequest(http.MethodPost, "/gateway/cascade/focus", strings.NewReader(fmt.Sprintf(`{"cascadeId":%q,"source":"ios"}`, cid)))
+	recFocus := httptest.NewRecorder()
+	p.handleFocusSession(recFocus, reqFocus)
+	if recFocus.Code != http.StatusOK {
+		t.Fatalf("expected 200 from handleFocusSession, got %d", recFocus.Code)
+	}
+	select {
+	case <-sink.ch:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for OnCascadeRead after handleFocusSession")
+	}
+
+	// 4. Desktop .pbtxt last_user_view_time update triggers OnCascadeRead with the disk view time.
+	annPath := filepath.Join(annDir, cid+".pbtxt")
+	tOld := time.Now().UTC().Add(-2 * time.Minute).Truncate(time.Second)
+	tNew := time.Now().UTC().Truncate(time.Second)
+	if err := os.WriteFile(annPath, []byte(fmt.Sprintf("title:\"Test\" last_user_view_time:{seconds:%d nanos:0} marked_as_unread:false\n", tOld.Unix())), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	watchCtx, watchCancel := context.WithCancel(context.Background())
+	defer watchCancel()
+	go p.startDesktopFocusWatcherWithInterval(watchCtx, 30*time.Millisecond)
+	time.Sleep(80 * time.Millisecond)
+
+	if err := os.WriteFile(annPath, []byte(fmt.Sprintf("title:\"Test\" last_user_view_time:{seconds:%d nanos:0} marked_as_unread:false\n", tNew.Unix())), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	futureMtime := time.Now().Add(2 * time.Second)
+	_ = os.Chtimes(annPath, futureMtime, futureMtime)
+
+	select {
+	case <-sink.ch:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for OnCascadeRead after Desktop .pbtxt update")
+	}
+
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	if len(sink.events) != 3 {
+		t.Fatalf("expected 3 OnCascadeRead events (read annotation, focus, desktop .pbtxt), got %d: %+v", len(sink.events), sink.events)
+	}
+	if !sink.events[2].readAt.Equal(tNew) {
+		t.Fatalf("expected desktop .pbtxt readAt %v, got %v", tNew, sink.events[2].readAt)
+	}
+}

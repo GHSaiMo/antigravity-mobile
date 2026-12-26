@@ -420,20 +420,31 @@ func TestLiveActivityBuildContentStateAndEndLocalization(t *testing.T) {
 		TotalSteps: 4,
 	})
 	disp.EndSession(context.Background(), "cid-la", "Refactor", "COMPLETED", 4)
+	disp.DismissRetainedSession(context.Background(), "cid-la", now)
 
 	mu.Lock()
 	defer mu.Unlock()
-	var sawJaUpdate, sawZhHantUpdate, sawTrUpdate, sawEnUpdate, sawJaEnd, sawZhHantEnd, sawTrEnd, sawEnEnd bool
+	var sawJaRun, sawZhHantRun, sawTrRun, sawEnRun bool
+	var sawJaRetained, sawZhHantRetained, sawTrRetained, sawEnRetained bool
+	var sawJaEnd, sawZhHantEnd, sawTrEnd, sawEnEnd bool
 	for _, r := range reqs {
 		switch {
-		case r.Event == "update" && r.PushToken == tokJa:
-			sawJaUpdate = r.ContentState.LatestAction == "ステップ 4 を実行中..."
-		case r.Event == "update" && r.PushToken == tokZhHant:
-			sawZhHantUpdate = r.ContentState.LatestAction == "正在執行第 4 步..."
-		case r.Event == "update" && r.PushToken == tokTr:
-			sawTrUpdate = r.ContentState.LatestAction == "Adım 4 çalışıyor..." && !hasHanRune(r.ContentState.LatestAction)
-		case r.Event == "update" && r.PushToken == tokEn:
-			sawEnUpdate = r.ContentState.LatestAction == "Running step 4..." && !hasHanRune(r.ContentState.LatestAction)
+		case r.Event == "update" && r.ContentState.Status == "RUNNING" && r.PushToken == tokJa:
+			sawJaRun = r.ContentState.LatestAction == "ステップ 4 を実行中..."
+		case r.Event == "update" && r.ContentState.Status == "RUNNING" && r.PushToken == tokZhHant:
+			sawZhHantRun = r.ContentState.LatestAction == "正在執行第 4 步..."
+		case r.Event == "update" && r.ContentState.Status == "RUNNING" && r.PushToken == tokTr:
+			sawTrRun = r.ContentState.LatestAction == "Adım 4 çalışıyor..." && !hasHanRune(r.ContentState.LatestAction)
+		case r.Event == "update" && r.ContentState.Status == "RUNNING" && r.PushToken == tokEn:
+			sawEnRun = r.ContentState.LatestAction == "Running step 4..." && !hasHanRune(r.ContentState.LatestAction)
+		case r.Event == "update" && r.ContentState.Status == "COMPLETED" && r.PushToken == tokJa:
+			sawJaRetained = r.ContentState.LatestAction == "タスク完了"
+		case r.Event == "update" && r.ContentState.Status == "COMPLETED" && r.PushToken == tokZhHant:
+			sawZhHantRetained = r.ContentState.LatestAction == "任務已完成"
+		case r.Event == "update" && r.ContentState.Status == "COMPLETED" && r.PushToken == tokTr:
+			sawTrRetained = r.ContentState.LatestAction == "Görev tamamlandı" && !hasHanRune(r.ContentState.LatestAction)
+		case r.Event == "update" && r.ContentState.Status == "COMPLETED" && r.PushToken == tokEn:
+			sawEnRetained = r.ContentState.LatestAction == "Task completed" && !hasHanRune(r.ContentState.LatestAction)
 		case r.Event == "end" && r.PushToken == tokJa:
 			sawJaEnd = r.ContentState.LatestAction == "タスク完了"
 		case r.Event == "end" && r.PushToken == tokZhHant:
@@ -444,9 +455,13 @@ func TestLiveActivityBuildContentStateAndEndLocalization(t *testing.T) {
 			sawEnEnd = r.ContentState.LatestAction == "Task completed" && !hasHanRune(r.ContentState.LatestAction)
 		}
 	}
-	if !sawJaUpdate || !sawZhHantUpdate || !sawTrUpdate || !sawEnUpdate || !sawJaEnd || !sawZhHantEnd || !sawTrEnd || !sawEnEnd {
-		t.Fatalf("expected localized Live Activity updates & ends, got jaUp=%v zhHantUp=%v trUp=%v enUp=%v jaEnd=%v zhHantEnd=%v trEnd=%v enEnd=%v reqs=%+v",
-			sawJaUpdate, sawZhHantUpdate, sawTrUpdate, sawEnUpdate, sawJaEnd, sawZhHantEnd, sawTrEnd, sawEnEnd, reqs)
+	if !sawJaRun || !sawZhHantRun || !sawTrRun || !sawEnRun ||
+		!sawJaRetained || !sawZhHantRetained || !sawTrRetained || !sawEnRetained ||
+		!sawJaEnd || !sawZhHantEnd || !sawTrEnd || !sawEnEnd {
+		t.Fatalf("expected localized Live Activity running/retained/end pushes, got run=(%v,%v,%v,%v) retained=(%v,%v,%v,%v) end=(%v,%v,%v,%v) reqs=%+v",
+			sawJaRun, sawZhHantRun, sawTrRun, sawEnRun,
+			sawJaRetained, sawZhHantRetained, sawTrRetained, sawEnRetained,
+			sawJaEnd, sawZhHantEnd, sawTrEnd, sawEnEnd, reqs)
 	}
 }
 

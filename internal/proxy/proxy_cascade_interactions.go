@@ -842,6 +842,12 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 					}
 				}
 				if isReadStateMutation {
+					isExplicitMarkUnread := payload.Annotations.MarkedAsUnread != nil && *payload.Annotations.MarkedAsUnread
+					isMarkRead := !isExplicitMarkUnread && ((payload.Annotations.MarkedAsUnread != nil && !*payload.Annotations.MarkedAsUnread) || !effectiveReadViewTime.IsZero())
+					readAt := effectiveReadViewTime
+					if readAt.IsZero() {
+						readAt = time.Now()
+					}
 					for _, cid := range activeIDs {
 						if cid == "" {
 							continue
@@ -849,6 +855,9 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 						p.summariesHub.PatchEntryReadState(port, cid, effectiveReadViewTime, payload.Annotations.MarkedAsUnread)
 						MarkCascadeMutated(cid, 4*time.Second)
 						invalidateAnnotationCache(cid)
+						if isMarkRead {
+							p.notifyCascadeRead(cid, readAt)
+						}
 					}
 				}
 				if isProjectIDMutation {

@@ -30,6 +30,7 @@ type sessionTrackingState struct {
 	lastStatus            string
 	lastSteps             int
 	lastSummaryModNano    int64
+	lastSummaryReadNano   int64
 	runStartSteps         int
 	title                 string
 	waitingForBackground  bool
@@ -832,7 +833,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 								} else if isCanceledRunStatus(details.Status) || isCanceledRunStatus(summaryStatus) {
 									finalStatus = "CANCELLED"
 								}
-								la.EndSession(context.Background(), cid, details.Title, finalStatus, details.TotalSteps)
+								la.EndSessionImmediate(context.Background(), cid, details.Title, finalStatus, details.TotalSteps)
 								return
 							}
 							fallbackStatus := "COMPLETED"
@@ -841,7 +842,7 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 							} else if summaryStatus == "CASCADE_RUN_STATUS_FAILED" || summaryStatus == "CASCADE_RUN_STATUS_ERROR" {
 								fallbackStatus = "FAILED"
 							}
-							la.EndSession(context.Background(), cid, dTitle, fallbackStatus, st)
+							la.EndSessionImmediate(context.Background(), cid, dTitle, fallbackStatus, st)
 						})
 					}
 				}
@@ -871,6 +872,8 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 	hasAlert := w.notifier.IsEnabled()
 	hasLive := w.notifier.HasLiveActivityTargets()
 	hasLiveEnd := w.notifier.HasLiveEndTargets()
+	hasHubReadHook := w.notifier.HasHubCascadeReadHook()
+	localLA := w.notifier.LiveActivity()
 	hasCacheAudit := w.notifier.IsCacheMissMonitoringActive() && (hasAlert || hasLive || w.hasPersistentCacheAudit())
 
 	var jobs []watcherDetailJob
@@ -922,8 +925,35 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 			continue
 		}
 
+		// Cross-device read-sync dismissal via reactive summaries stream: if this conversation
+		// holds a retained COMPLETED/FAILED Live Activity and upstream annotations report a read
+		// timestamp at/after completion (and not markedAsUnread), dismiss immediately.
+		summaryReadTime, summaryHasRead := extractSummaryReadTime(s)
+		if localLA != nil && summaryHasRead {
+			if completedAt, retained := localLA.RetainedCompletedAt(id); retained &&
+				!summaryReadTime.Before(completedAt.Add(-liveActivityReadSyncClockSkewTolerance)) {
+				cid, rt := id, summaryReadTime
+				_ = w.dispatchAlert(func() {
+					w.notifier.OnCascadeRead(cid, rt)
+				})
+			}
+		}
+
 		w.mu.Lock()
 		prev, exists := w.knownSessions[id]
+		if exists && hasHubReadHook && summaryHasRead {
+			readNano := summaryReadTime.UnixNano()
+			prevReadNano := prev.lastSummaryReadNano
+			if readNano > prevReadNano {
+				prev.lastSummaryReadNano = readNano
+				if prevReadNano > 0 || (!prev.idleSince.IsZero() && !summaryReadTime.Before(prev.idleSince.Add(-liveActivityReadSyncClockSkewTolerance))) {
+					cid, rt := id, summaryReadTime
+					_ = w.dispatchAlert(func() {
+						w.notifier.OnCascadeRead(cid, rt)
+					})
+				}
+			}
+		}
 		freshPostSyncSideQ := false
 		if !exists {
 			// Do not re-insert unchanged idle/evicted historical sessions into knownSessions;
@@ -2838,6 +2868,24 @@ func parseWatcherTimestamp(raw string) time.Time {
 		return t
 	}
 	return time.Time{}
+}
+
+func extractSummaryReadTime(s map[string]interface{}) (time.Time, bool) {
+	if s == nil {
+		return time.Time{}, false
+	}
+	ann, ok := s["annotations"].(map[string]interface{})
+	if !ok || ann == nil {
+		return time.Time{}, false
+	}
+	if marked, ok := ann["markedAsUnread"].(bool); ok && marked {
+		return time.Time{}, false
+	}
+	raw, _ := ann["lastUserViewTime"].(string)
+	if t := parseWatcherTimestamp(raw); !t.IsZero() {
+		return t, true
+	}
+	return time.Time{}, false
 }
 
 // latestTrajectoryStepTimestamp returns the newest non-zero timestamp across details.Steps

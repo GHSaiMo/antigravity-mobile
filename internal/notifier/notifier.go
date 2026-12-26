@@ -150,6 +150,8 @@ type Notifier struct {
 	hubLiveUpdate         func(details *proxy.TrajectoryDetails)
 	hubExistingLiveUpdate func(details *proxy.TrajectoryDetails)
 	hubLiveEnd            func(cascadeID, title, state string, totalSteps int)
+	hubLiveEndImmediate   func(cascadeID, title, state string, totalSteps int)
+	hubCascadeRead        func(cascadeID string, readAt time.Time)
 	webAlertSink       func(kind, cascadeID, title, body string)
 	upstreamIsCLI      func() bool
 	upstreamAppID      func() proxy.DesktopAppIdentity
@@ -947,6 +949,40 @@ func (n *Notifier) SetHubExistingLiveUpdateHook(fn func(details *proxy.Trajector
 	n.mu.Unlock()
 }
 
+// SetHubLiveEndImmediateHook registers an optional upstream Hub relay callback for
+// immediate Live Activity termination (e.g. archive, proceed dismiss, or stop) so the Hub
+// bypasses completed retention and ends the card immediately.
+func (n *Notifier) SetHubLiveEndImmediateHook(fn func(cascadeID, title, state string, totalSteps int)) {
+	if n == nil {
+		return
+	}
+	n.mu.Lock()
+	n.hubLiveEndImmediate = fn
+	n.mu.Unlock()
+}
+
+// SetHubCascadeReadHook registers an optional upstream Hub relay callback invoked when a
+// conversation is marked read on this node so the Hub can dismiss any retained completed
+// Live Activity immediately.
+func (n *Notifier) SetHubCascadeReadHook(fn func(cascadeID string, readAt time.Time)) {
+	if n == nil {
+		return
+	}
+	n.mu.Lock()
+	n.hubCascadeRead = fn
+	n.mu.Unlock()
+}
+
+// HasHubCascadeReadHook reports whether a node-to-Hub read-sync hook is attached.
+func (n *Notifier) HasHubCascadeReadHook() bool {
+	if n == nil {
+		return false
+	}
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	return n.hubCascadeRead != nil
+}
+
 // SetTrajectoryAlertGuard registers an optional callback (wired by Watcher) that suppresses
 // stale/already-notified approval alerts and Live Activity Push-to-Start on direct
 // OnTrajectoryUpdate calls (WebSocket stream / polling) without affecting standalone Notifier tests.
@@ -1032,13 +1068,16 @@ func (n *Notifier) EmitLiveEndImmediate(ctx context.Context, cascadeID, title, s
 	}
 	n.mu.RLock()
 	la := n.liveActivity
+	immHook := n.hubLiveEndImmediate
 	hook := n.hubLiveEnd
 	n.mu.RUnlock()
 	if la != nil && la.HasStateForCascade(cascadeID) {
 		la.EndSessionImmediate(ctx, cascadeID, title, state, totalSteps)
 	}
 	n.dispatchFCMLiveEnd(ctx, cascadeID, state, totalSteps)
-	if hook != nil {
+	if immHook != nil {
+		immHook(cascadeID, title, state, totalSteps)
+	} else if hook != nil {
 		hook(cascadeID, title, state, totalSteps)
 	}
 }
@@ -3025,6 +3064,31 @@ func (n *Notifier) OnCascadeAlertCleared(cascadeID, dismissKey, finalStatus stri
 		finalStatus = "COMPLETED"
 	}
 	n.EmitLiveEndImmediate(context.Background(), cascadeID, "", finalStatus, 0)
+}
+
+// OnCascadeRead implements proxy.CascadeReadSyncSink to immediately dismiss any retained
+// COMPLETED/FAILED Live Activity when the conversation is opened/read on another device.
+// Active/running Live Activities are untouched.
+func (n *Notifier) OnCascadeRead(cascadeID string, readAt time.Time) {
+	if n == nil {
+		return
+	}
+	cascadeID = strings.TrimSpace(cascadeID)
+	if cascadeID == "" {
+		return
+	}
+	n.mu.RLock()
+	la := n.liveActivity
+	readHook := n.hubCascadeRead
+	n.mu.RUnlock()
+	if la != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		la.DismissRetainedSession(ctx, cascadeID, readAt)
+		cancel()
+	}
+	if readHook != nil {
+		readHook(cascadeID, readAt)
+	}
 }
 
 func truncateString(s string, maxLen int) string {

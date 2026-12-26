@@ -583,6 +583,24 @@ func (p *Proxy) notifyCascadeAlertCleared(cascadeID, dismissKey, finalStatus str
 	}
 }
 
+func (p *Proxy) notifyCascadeRead(cascadeID string, readAt time.Time) {
+	if p == nil {
+		return
+	}
+	cascadeID = strings.TrimSpace(cascadeID)
+	if cascadeID == "" {
+		return
+	}
+	p.mu.RLock()
+	sink := p.notifier
+	p.mu.RUnlock()
+	if reader, ok := sink.(CascadeReadSyncSink); ok && reader != nil {
+		safeGo("proxy.onCascadeRead", func() {
+			reader.OnCascadeRead(cascadeID, readAt)
+		})
+	}
+}
+
 // HandleDismissProceed serves POST /gateway/cascade/proceed/dismiss.
 // It suppresses recurring Lock Screen / Dynamic Island / list-badge "Action Needed" reminders
 // for an implementation plan awaiting Proceed without destroying the in-chat Proceed button.

@@ -404,6 +404,8 @@ func (p *Proxy) handleFocusSession(w http.ResponseWriter, r *http.Request) {
 	}
 
 	p.SetMobileFocus(cascadeID, title)
+	now := time.Now()
+	p.notifyCascadeRead(cascadeID, now)
 
 	// Pre-warm cache for the newly focused cascade
 	cid := cascadeID
@@ -411,7 +413,6 @@ func (p *Proxy) handleFocusSession(w http.ResponseWriter, r *http.Request) {
 		p.prewarmCascadeCache(cid)
 	})
 
-	now := time.Now()
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
@@ -579,6 +580,9 @@ func (p *Proxy) startDesktopFocusWatcherWithInterval(ctx context.Context, interv
 						markedPtr = &v
 					}
 					patchedRead = p.summariesHub.PatchEntryReadState(port, cid, annFields.lastUserViewTime, markedPtr)
+					if annFields.hasLastUserViewTime && !(annFields.hasMarkedAsUnread && annFields.markedAsUnread) {
+						p.notifyCascadeRead(cid, annFields.lastUserViewTime)
+					}
 				}
 				patchedPinned := false
 				if annFields.hasPinned {

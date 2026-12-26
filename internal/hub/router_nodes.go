@@ -604,7 +604,20 @@ func (h *Hub) dispatchNodeEvent(node NodeConfig, ev NodeEventPayload) {
 			if nodeName != "" && title != "" && !strings.HasPrefix(title, prefix) {
 				title = prefix + title
 			}
-			go h.opts.Notifier.EmitLiveEnd(context.Background(), ev.CascadeID, title, ev.EndState, ev.TotalSteps)
+			if ev.Immediate {
+				go h.opts.Notifier.EmitLiveEndImmediate(context.Background(), ev.CascadeID, title, ev.EndState, ev.TotalSteps)
+			} else {
+				go h.opts.Notifier.EmitLiveEnd(context.Background(), ev.CascadeID, title, ev.EndState, ev.TotalSteps)
+			}
+		}
+
+	case "cascade_read":
+		if h.opts.Notifier != nil && ev.CascadeID != "" {
+			var readAt time.Time
+			if ev.ReadAtUnixNano > 0 {
+				readAt = time.Unix(0, ev.ReadAtUnixNano)
+			}
+			go h.opts.Notifier.OnCascadeRead(ev.CascadeID, readAt)
 		}
 	}
 }

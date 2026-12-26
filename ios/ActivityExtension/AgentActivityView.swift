@@ -293,16 +293,31 @@ public struct AgentActivityWidgetLegacy: Widget {
                 .background(Color.cyan.opacity(0.25))
                 .cornerRadius(5)
         } else {
-            let isRunning = context.state.status == "RUNNING"
-            Text(isRunning ? String(localized: "Agent 执行中") : String(localized: "已就绪"))
+            let badge = Self.expandedStatusBadgeStyle(for: context.state.status)
+            Text(badge.label)
                 .font(.system(size: 11.5, weight: .bold))
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
-                .foregroundColor(isRunning ? Color(red: 0.6, green: 0.72, blue: 1.0) : .green)
+                .foregroundColor(badge.fg)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
-                .background((isRunning ? Color.indigo : Color.green).opacity(0.25))
+                .background(badge.bg)
                 .cornerRadius(5)
+        }
+    }
+
+    private static func expandedStatusBadgeStyle(for status: String) -> (label: String, fg: Color, bg: Color) {
+        switch status.uppercased() {
+        case "COMPLETED":
+            return (String(localized: "已完成"), AgentDynamicIslandStyle.doneGreen, Color.green.opacity(0.25))
+        case "FAILED":
+            return (String(localized: "失败"), AgentDynamicIslandStyle.errorRed, Color.red.opacity(0.25))
+        case "CANCELLED":
+            return (String(localized: "已停止"), Color.white.opacity(0.75), Color.white.opacity(0.14))
+        case "RUNNING", "TASK_RUNNING":
+            return (String(localized: "Agent 执行中"), Color(red: 0.6, green: 0.72, blue: 1.0), Color.indigo.opacity(0.25))
+        default:
+            return (String(localized: "已就绪"), .green, Color.green.opacity(0.25))
         }
     }
 }
@@ -1222,6 +1237,16 @@ struct AgentLockScreenView: View {
                     .font(.system(size: 26))
                     .foregroundColor(Color(red: 0.48, green: 0.96, blue: 0.60))
                     .shadow(color: textShadowColor, radius: 2, x: 0, y: 1)
+            } else if context.state.status == "FAILED" {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 26))
+                    .foregroundColor(Color(red: 1.0, green: 0.42, blue: 0.42))
+                    .shadow(color: textShadowColor, radius: 2, x: 0, y: 1)
+            } else if context.state.status == "CANCELLED" {
+                Image(systemName: "stop.circle.fill")
+                    .font(.system(size: 24))
+                    .foregroundColor(Color.white.opacity(0.76))
+                    .shadow(color: textShadowColor, radius: 2, x: 0, y: 1)
             } else {
                 Image("AppLogoTransparent")
                     .renderingMode(.original)
@@ -1262,22 +1287,29 @@ struct AgentLockScreenView: View {
                 .background(Color(red: 0.04, green: 0.20, blue: 0.30).opacity(0.58))
                 .cornerRadius(5)
         } else {
-            let isRunning = context.state.status == "RUNNING"
-            Text(isRunning ? String(localized: "Agent 执行中") : String(localized: "已就绪"))
+            let badge = lockScreenStatusBadgeStyle(for: context.state.status)
+            Text(badge.label)
                 .font(.system(size: 11.5, weight: .bold))
-                .foregroundColor(
-                    isRunning
-                        ? Color(red: 0.68, green: 0.80, blue: 1.0)
-                        : Color(red: 0.48, green: 0.96, blue: 0.60)
-                )
+                .foregroundColor(badge.fg)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
-                .background(
-                    isRunning
-                        ? Color(red: 0.10, green: 0.14, blue: 0.34).opacity(0.58)
-                        : Color(red: 0.04, green: 0.22, blue: 0.11).opacity(0.58)
-                )
+                .background(badge.bg)
                 .cornerRadius(5)
+        }
+    }
+
+    private func lockScreenStatusBadgeStyle(for status: String) -> (label: String, fg: Color, bg: Color) {
+        switch status.uppercased() {
+        case "COMPLETED":
+            return (String(localized: "已完成"), Color(red: 0.48, green: 0.96, blue: 0.60), Color(red: 0.04, green: 0.22, blue: 0.11).opacity(0.58))
+        case "FAILED":
+            return (String(localized: "失败"), Color(red: 1.0, green: 0.56, blue: 0.56), Color(red: 0.32, green: 0.06, blue: 0.08).opacity(0.62))
+        case "CANCELLED":
+            return (String(localized: "已停止"), Color.white.opacity(0.78), Color.white.opacity(0.14))
+        case "RUNNING", "TASK_RUNNING":
+            return (String(localized: "Agent 执行中"), Color(red: 0.68, green: 0.80, blue: 1.0), Color(red: 0.10, green: 0.14, blue: 0.34).opacity(0.58))
+        default:
+            return (String(localized: "已就绪"), Color(red: 0.48, green: 0.96, blue: 0.60), Color(red: 0.04, green: 0.22, blue: 0.11).opacity(0.58))
         }
     }
     

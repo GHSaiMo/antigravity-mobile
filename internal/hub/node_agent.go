@@ -165,11 +165,17 @@ func (a *NodeAgent) ensureHubRelayEnabled() {
 			a.forwardLiveActivity(details, false)
 		},
 		func(cascadeID, title, state string, totalSteps int) {
-			a.forwardLiveActivityEnd(cascadeID, title, state, totalSteps)
+			a.forwardLiveActivityEnd(cascadeID, title, state, totalSteps, false)
 		},
 	)
 	notif.SetHubExistingLiveUpdateHook(func(details *proxy.TrajectoryDetails) {
 		a.forwardLiveActivity(details, true)
+	})
+	notif.SetHubLiveEndImmediateHook(func(cascadeID, title, state string, totalSteps int) {
+		a.forwardLiveActivityEnd(cascadeID, title, state, totalSteps, true)
+	})
+	notif.SetHubCascadeReadHook(func(cascadeID string, readAt time.Time) {
+		a.forwardCascadeRead(cascadeID, readAt)
 	})
 	if onActivated != nil {
 		onActivated()
@@ -628,7 +634,7 @@ func (a *NodeAgent) forwardLiveActivity(details *proxy.TrajectoryDetails, existi
 	}()
 }
 
-func (a *NodeAgent) forwardLiveActivityEnd(cascadeID, title, state string, totalSteps int) {
+func (a *NodeAgent) forwardLiveActivityEnd(cascadeID, title, state string, totalSteps int, immediate bool) {
 	if cascadeID == "" {
 		return
 	}
@@ -639,6 +645,24 @@ func (a *NodeAgent) forwardLiveActivityEnd(cascadeID, title, state string, total
 			Title:      title,
 			EndState:   state,
 			TotalSteps: totalSteps,
+			Immediate:  immediate,
+		})
+	}()
+}
+
+func (a *NodeAgent) forwardCascadeRead(cascadeID string, readAt time.Time) {
+	if cascadeID == "" {
+		return
+	}
+	var readAtNano int64
+	if !readAt.IsZero() {
+		readAtNano = readAt.UnixNano()
+	}
+	go func() {
+		_ = a.postEvent(context.Background(), NodeEventPayload{
+			Type:           "cascade_read",
+			CascadeID:      cascadeID,
+			ReadAtUnixNano: readAtNano,
 		})
 	}()
 }

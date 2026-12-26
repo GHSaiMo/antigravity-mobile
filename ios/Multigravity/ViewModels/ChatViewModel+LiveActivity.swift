@@ -117,7 +117,12 @@ extension ChatViewModel {
         } else {
             if activityManager.hasActiveActivity(for: cascadeId) {
                 let finalStatus = self.hasErrorState ? "FAILED" : "COMPLETED"
-                activityManager.endActivity(for: cascadeId, finalStatus: finalStatus)
+                activityManager.completeActivity(
+                    for: cascadeId,
+                    finalStatus: finalStatus,
+                    stepCount: self.stepCount,
+                    title: currentTitle
+                )
             }
         }
     }

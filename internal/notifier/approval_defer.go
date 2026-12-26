@@ -721,6 +721,9 @@ func (n *Notifier) CloseDeferredApprovals() {
 		n.cancelledInFlight[dk] = struct{}{}
 	}
 	n.deferredMu.Unlock()
+	if la := n.LiveActivity(); la != nil {
+		la.StopRetainedTimers()
+	}
 }
 
 // CleanupDeferredState prunes aged escalated-approval markers and expired deferred entries.
