@@ -424,9 +424,9 @@
     if (IS_FR || IS_IT || IS_ES || IS_PT_BR || IS_MS) return "<1min";
     if (IS_ID) return "<1mnt";
     if (IS_TH) return "<1น.";
-    if (IS_AR) return "<1د";
+    if (IS_AR) return "\u2066<1د\u2069";
     if (IS_UK) return "<1хв";
-    if (IS_HE) return "<1ד׳";
+    if (IS_HE) return "\u2066<1ד׳\u2069";
     if (IS_VI) return "<1p";
     if (IS_KO) return "<1분";
     if (IS_TR) return "<1dk";

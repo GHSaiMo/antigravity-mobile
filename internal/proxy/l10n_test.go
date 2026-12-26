@@ -240,7 +240,7 @@ func TestL10nV241KeysParityForFallbackLocalesAndSupplements(t *testing.T) {
 		i18n.LangFr, i18n.LangId, i18n.LangTh, i18n.LangIt, i18n.LangPl,
 		i18n.LangUk, i18n.LangMs,
 	}
-	suppIn := []byte(`{"1":{"message":"Your quota for this model is running low."},"2":{"message":"Learn more"}}`)
+	suppIn := []byte(`{"1":{"message":"Your quota for this model is running low."},"2":{"message":"Learn more"},"3":{"message":"Verification required"},"4":{"message":"Got it"}}`)
 	for _, lang := range nativeLangs {
 		out := SupplementNativeDesktopI18nCatalogForLang(suppIn, lang)
 		var decoded map[string]struct {
@@ -249,11 +249,15 @@ func TestL10nV241KeysParityForFallbackLocalesAndSupplements(t *testing.T) {
 		if err := json.Unmarshal(out, &decoded); err != nil {
 			t.Fatalf("[%s] unmarshal supplemented catalog: %v", lang, err)
 		}
-		if decoded["1"].Message == "" || decoded["1"].Message == "Your quota for this model is running low." {
-			t.Errorf("[%s] native supplement missed quota warning", lang)
-		}
-		if decoded["2"].Message == "" || decoded["2"].Message == "Learn more" {
-			t.Errorf("[%s] native supplement missed Learn more", lang)
+		for id, orig := range map[string]string{
+			"1": "Your quota for this model is running low.",
+			"2": "Learn more",
+			"3": "Verification required",
+			"4": "Got it",
+		} {
+			if got := decoded[id].Message; strings.TrimSpace(got) == "" || got == orig {
+				t.Errorf("[%s] native supplement missed %q (got %q)", lang, orig, got)
+			}
 		}
 	}
 }

@@ -619,7 +619,8 @@
 
   function formatFileLimitOption(v, isDownload) {
     if (isDownload && v === 0) return T.fileUnlimited;
-    const base = v >= 1024 && v % 1024 === 0 ? `${v / 1024} GB` : `${v} MB`;
+    const rawBase = v >= 1024 && v % 1024 === 0 ? `${v / 1024} GB` : `${v} MB`;
+    const base = IS_RTL ? `\u2066${rawBase}\u2069` : rawBase;
     if (isDownload && v === RELAY_MAX_SINGLE_FILE_MB) return `${base} (${T.fileRelayCapTag})`;
     if (v > RELAY_MAX_SINGLE_FILE_MB) return `${base} (${T.fileLanOnlyTag})`;
     return base;

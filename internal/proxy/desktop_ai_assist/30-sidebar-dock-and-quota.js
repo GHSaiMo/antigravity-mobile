@@ -455,14 +455,18 @@
         transform: rotate(90deg);
       }
       #mgy-desktop-quota-title {
-        flex: 0 0 auto;
+        flex: 0 1 auto;
+        min-width: 0;
         white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
       #mgy-desktop-quota-summary {
-        display: inline-flex;
+        display: none;
         align-items: center;
         margin-inline-start: auto;
         min-width: 0;
+        max-width: 140px;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -470,18 +474,11 @@
         font-weight: 500;
         font-variant-numeric: tabular-nums;
         color: var(--mgy-dock-ink-3);
-        opacity: 0;
-        transform: translateX(4px);
         pointer-events: none;
-        transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1), transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
-      }
-      [dir="rtl"] #mgy-desktop-quota-summary {
-        transform: translateX(-4px);
       }
       #mgy-desktop-quota-card.is-collapsed #mgy-desktop-quota-summary.has-data,
       [dir="rtl"] #mgy-desktop-quota-card.is-collapsed #mgy-desktop-quota-summary.has-data {
-        opacity: 1;
-        transform: translateX(0);
+        display: inline-flex;
       }
       #mgy-desktop-quota-refresh {
         flex: 0 0 auto;
@@ -559,7 +556,7 @@
         line-height: 1.2;
       }
       .mgy-dock-qwin {
-        flex: 0 0 32px;
+        flex: 0 0 44px;
         color: var(--mgy-dock-ink-3);
         white-space: nowrap;
         overflow: hidden;

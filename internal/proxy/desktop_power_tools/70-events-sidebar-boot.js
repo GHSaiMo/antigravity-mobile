@@ -821,6 +821,7 @@
       bar.id = "mgy-sidebar-status-bar";
       bar.setAttribute("data-mgy-ai-ui", "1");
       bar.setAttribute("data-mgy-drafts-ui", "1");
+      if (IS_RTL) bar.setAttribute("dir", "rtl");
       bar.innerHTML = `
         <div class="mgy-sf-track" role="tablist">
           <span class="mgy-sf-thumb" aria-hidden="true"></span>

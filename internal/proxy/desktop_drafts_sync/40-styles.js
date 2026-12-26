@@ -234,6 +234,7 @@
       .mgy-dr-card-actions {
         display: flex;
         align-items: center;
+        flex-wrap: wrap;
         gap: 6px;
         margin-top: 2px;
       }

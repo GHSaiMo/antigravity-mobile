@@ -217,9 +217,9 @@
     if (!pop.querySelector("[data-ol-list]")) {
       pop.innerHTML = `
         <div style="padding:10px 12px;border-bottom:1px solid var(--mgy-border);display:flex;flex-direction:column;gap:8px;flex-shrink:0;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-            <span style="font-weight:600;font-size:12.5px;color:var(--mgy-ink);">${esc(T.outlineTitle)} <span data-ol-count style="color:var(--mgy-ink-3);font-weight:400;"></span></span>
-            <div style="display:inline-flex;align-items:center;gap:4px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px 8px;flex-wrap:wrap;">
+            <span style="font-weight:600;font-size:12.5px;color:var(--mgy-ink);min-width:0;white-space:nowrap;">${esc(T.outlineTitle)} <span data-ol-count style="color:var(--mgy-ink-3);font-weight:400;"></span></span>
+            <div style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0;">
               <button data-ol-top type="button" class="mgy-ghost-sm">${ICONS.toTop}<span>${esc(T.jumpTop)}</span></button>
               <button data-ol-bot type="button" class="mgy-ghost-sm">${ICONS.toBottom}<span>${esc(T.jumpBottom)}</span></button>
             </div>
@@ -516,11 +516,11 @@
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;">
           <span style="font-weight:600;color:${active ? "var(--mgy-accent)" : "var(--mgy-ink-2)"};">#${idx}</span>
           <div style="display:flex;align-items:center;gap:6px;min-width:0;">
-            ${metaParts.length ? `<span style="color:var(--mgy-ink-3);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(metaParts.join(" · "))}</span>` : ""}
+            ${metaParts.length ? `<span style="color:var(--mgy-ink-3);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${metaParts.map((p) => `<bdi>${esc(p)}</bdi>`).join(" · ")}</span>` : ""}
             ${timeLabel ? `<span class="mgy-turn-time">${esc(timeLabel)}</span>` : ""}
           </div>
         </div>
-        <div style="font-size:12px;line-height:1.38;color:var(--mgy-ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word;">${esc(summary)}</div>
+        <div dir="auto" style="font-size:12px;line-height:1.38;color:var(--mgy-ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word;">${esc(summary)}</div>
       </div>
     `;
   }

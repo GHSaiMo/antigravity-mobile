@@ -148,6 +148,7 @@
       btn.id = "mgy-drafts-inbox-btn";
       btn.setAttribute("data-mgy-ai-ui", "1");
       btn.setAttribute("data-mgy-drafts-ui", "1");
+      if (IS_RTL) btn.setAttribute("dir", "rtl");
       btn.addEventListener("click", (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
@@ -254,7 +255,7 @@
             <div class="mgy-dr-card-atts">
               ${atts.slice(0, 4).map((a) => isImageAttachment(a)
                 ? `<img class="mgy-dr-mini-thumb" src="${ATTACHMENTS_ENDPOINT}/${encodeURIComponent(a.attachmentId)}?preview=thumb" alt="${esc(a.filename)}" title="${esc(a.filename)}" />`
-                : `<span class="mgy-dr-mini-file" title="${esc(a.filename)}">${ICONS.file}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(a.filename)}</span></span>`
+                : `<span class="mgy-dr-mini-file" title="${esc(a.filename)}">${ICONS.file}<span dir="ltr" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(a.filename)}</span></span>`
               ).join("")}
               ${atts.length > 4 ? `<span class="mgy-dr-pill neutral">+${atts.length - 4}</span>` : ""}
             </div>` : "";
@@ -263,10 +264,10 @@
               <div class="mgy-dr-card-top">
                 <span class="mgy-dr-pill">${esc(scopeLabel)}</span>
                 ${devLabel ? `<span class="mgy-dr-pill neutral">${esc(devLabel)}</span>` : ""}
-                ${subTitle ? `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;">${esc(subTitle)}</span>` : ""}
+                ${subTitle ? `<span dir="auto" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;">${esc(subTitle)}</span>` : ""}
                 ${rel ? `<span style="margin-inline-start:auto;flex-shrink:0;">${esc(rel)}</span>` : ""}
               </div>
-              <div class="mgy-dr-card-text">${esc(previewText)}</div>
+              <div class="mgy-dr-card-text" dir="auto">${esc(previewText)}</div>
               ${attHtml}
               <div class="mgy-dr-card-actions">
                 <button type="button" class="mgy-dr-btn primary" data-dr-resume="${esc(sk)}">${ICONS.arrowDownLeft}<span>${esc(T.resumeBtn)}</span></button>

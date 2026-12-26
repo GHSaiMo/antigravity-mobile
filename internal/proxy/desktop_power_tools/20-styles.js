@@ -384,13 +384,16 @@
         display: inline-flex;
         align-items: center;
         gap: 4px;
-        height: 24px;
-        padding: 0 7px;
+        min-height: 24px;
+        padding: 3px 7px;
         border-radius: 6px;
         border: 1px solid var(--mgy-border);
         background: transparent;
         color: var(--mgy-ink-2);
         font-size: 11px;
+        line-height: 1.2;
+        white-space: nowrap;
+        flex-shrink: 0;
         cursor: pointer;
         transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
       }
@@ -516,8 +519,8 @@
         transition: transform 150ms ease-in, opacity 140ms ease-in;
       }
       .mgy-sc-sidebar {
-        width: 216px;
-        flex: 0 0 216px;
+        width: 232px;
+        flex: 0 0 232px;
         min-height: 0;
         overflow-y: auto;
         background: var(--mgy-surface-sub);
@@ -610,17 +613,23 @@
         display: flex;
         align-items: center;
         gap: 9px;
-        height: 33px;
-        padding: 0 10px;
+        min-height: 33px;
+        padding: 6px 10px;
         border-radius: 8px;
         border: none;
         background: transparent;
         color: var(--mgy-ink-2);
         font-size: 12.5px;
         font-weight: 500;
+        line-height: 1.28;
         cursor: pointer;
         text-align: start;
         transition: color 180ms var(--mgy-ease), background-color 140ms var(--mgy-ease);
+      }
+      .mgy-sc-nav-btn > span:not(.mgy-sc-nav-dot) {
+        min-width: 0;
+        flex: 1 1 auto;
+        overflow-wrap: break-word;
       }
       .mgy-sc-nav-btn:hover:not(.active) {
         background: var(--mgy-surface-hover);
