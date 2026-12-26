@@ -396,6 +396,9 @@ func (h *Hub) isUnpairedLANCaller(r *http.Request) bool {
 	return true
 }
 
+// desktopUpdateApplySubpath is a sub-route under the manifest-tracked /gateway/desktop prefix.
+const desktopUpdateApplySubpath = "/gateway/desktop/update/apply"
+
 // rejectUnpairedLANRestrictedRoute enforces pairing-required guards before Hub or virtual-node
 // forwarding can strip synthetic "lan-*" identities behind X-Mgy-Hub-Token / admin-local.
 func (h *Hub) rejectUnpairedLANRestrictedRoute(w http.ResponseWriter, r *http.Request) bool {
@@ -428,7 +431,7 @@ func (h *Hub) rejectUnpairedLANRestrictedRoute(w http.ResponseWriter, r *http.Re
 			Message: "forbidden: pairing required to launch Antigravity",
 		})
 		return true
-	case "/gateway/desktop/update/apply":
+	case desktopUpdateApplySubpath:
 		if r.Method != http.MethodPost || !h.isUnpairedLANCaller(r) {
 			return false
 		}
