@@ -118,6 +118,25 @@ public final class ChatViewModel {
     /// (e.g. `ChatToolbarPrincipalView` inside `.toolbar`) do not re-evaluate on every streaming token.
     public internal(set) var turnsCount: Int = 0
     @ObservationIgnored var latestTurnIndex: Int = 1
+    /// Stable render IDs of locally-submitted user messages awaiting their one-shot send entrance transition.
+    /// Kept `@ObservationIgnored` so consuming an entrance never triggers redundant view invalidations.
+    @ObservationIgnored private var pendingUserSendEntranceIds: Set<String> = []
+
+    public func registerUserSendEntrance(for message: ChatMessage) {
+        guard message.isUser else { return }
+        if pendingUserSendEntranceIds.count >= 32 {
+            pendingUserSendEntranceIds.removeAll(keepingCapacity: true)
+        }
+        pendingUserSendEntranceIds.insert(message.stableRenderId)
+    }
+
+    public func shouldAnimateUserSendEntrance(for message: ChatMessage) -> Bool {
+        message.isUser && pendingUserSendEntranceIds.contains(message.stableRenderId)
+    }
+
+    public func consumeUserSendEntrance(for message: ChatMessage) {
+        pendingUserSendEntranceIds.remove(message.stableRenderId)
+    }
     @ObservationIgnored var isSuppressingTurnCountSync: Bool = false
     
     /// messages / turnOutline / chapterTitles 每次赋值（含整体替换与原地修改）都会递增的版本号，

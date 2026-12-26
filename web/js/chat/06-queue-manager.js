@@ -533,10 +533,13 @@ const LocalQueueManager = {
         : "";
       const textHtml = renderedQueueText ? `<div>${renderedQueueText}</div>` : "";
       streamEl.insertAdjacentHTML("beforeend", `
-        <div id="${tempId}" class="message-row user">
-          <div class="bubble">${textHtml}</div>
+        <div id="${tempId}" class="message-row user message-send-entering">
+          <div class="bubble-col">
+            <div class="bubble">${textHtml}</div>
+          </div>
         </div>
       `);
+      window.armUserSendEntranceElement?.(document.getElementById(tempId));
       autoFollowStream = true;
       userIsNearBottom = true;
       markProgrammaticStreamScroll(220);
@@ -769,10 +772,13 @@ const LocalQueueManager = {
     const tempId = `temp-user-merged-${Date.now()}`;
     if (streamEl && mergedText) {
       streamEl.insertAdjacentHTML("beforeend", `
-        <div id="${tempId}" class="message-row user">
-          <div class="bubble"><div>${escapeHtml(mergedText).replace(/\n/g, "<br>")}</div></div>
+        <div id="${tempId}" class="message-row user message-send-entering">
+          <div class="bubble-col">
+            <div class="bubble"><div>${escapeHtml(mergedText).replace(/\n/g, "<br>")}</div></div>
+          </div>
         </div>
       `);
+      window.armUserSendEntranceElement?.(document.getElementById(tempId));
       autoFollowStream = true;
       userIsNearBottom = true;
       markProgrammaticStreamScroll(220);

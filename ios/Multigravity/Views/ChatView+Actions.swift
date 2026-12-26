@@ -114,7 +114,9 @@ extension ChatView {
         }
         scrollHUD.enterFollowingBottom(clearEntrySettle: true)
         viewModel.armPostSendStopGuard(duration: 0.65)
-        viewModel.clearCurrentDraftForSubmission()
+        withAnimation(.easeOut(duration: 0.16)) {
+            viewModel.clearCurrentDraftForSubmission()
+        }
         Task {
             _ = await viewModel.sendMessage(
                 text: text,

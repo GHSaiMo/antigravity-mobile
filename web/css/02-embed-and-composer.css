@@ -949,6 +949,16 @@ html.mgy-floating-composer .ios-input-bar .textfield-wrapper.has-inline-mic {
   display: block;
 }
 
+.textfield-wrapper textarea.is-collapsing {
+  overflow-y: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .textfield-wrapper textarea.is-collapsing {
+    transition: height 0.15s ease-out;
+  }
+}
+
 .textfield-wrapper textarea::placeholder {
   color: var(--ios-secondary-label);
 }

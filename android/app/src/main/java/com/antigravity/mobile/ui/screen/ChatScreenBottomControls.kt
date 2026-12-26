@@ -1444,6 +1444,12 @@ internal fun ColumnScope.ChatScreenBottomControls(
                                                         Modifier
                                                     }
                                                 )
+                                                .animateContentSize(
+                                                    animationSpec = tween(
+                                                        durationMillis = 150,
+                                                        easing = FastOutSlowInEasing
+                                                    )
+                                                )
                                         ) {
                                             Box(
                                                 modifier = Modifier

@@ -100,9 +100,11 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import android.animation.ValueAnimator
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -1314,8 +1316,16 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                                             timeText = railTime,
                                             durationText = railDuration
                                         ) {
+                                            val shouldAnimateSendEntrance = remember(rawMsg.stableRenderKey) {
+                                                rawMsg.isUser && viewModel.consumeUserSendEntrance(rawMsg.stableRenderKey)
+                                            }
+                                            val sendEntranceModifier = rememberUserSendEntranceModifier(
+                                                renderKey = rawMsg.stableRenderKey,
+                                                shouldAnimate = shouldAnimateSendEntrance
+                                            )
                                             MessageBubble(
                                                 message = msg,
+                                                modifier = sendEntranceModifier,
                                                 isActiveToolBatch = isStreamingOrRunning && rawMsg.id == lastMsg?.id,
                                                 isActivePlan = rawMsg.id == activePlanId,
                                                 isStreaming = isLastAgentStreaming,
@@ -1865,5 +1875,56 @@ internal fun ColumnScope.ChatScreenMessageArea(host: ChatScreenUiHost) {
                     )
                 }
             }
+    }
+}
+
+/**
+ * One-shot compositor-only (`graphicsLayer`) bottom-up spring entrance for a newly sent user bubble.
+ * Intentionally avoids `LazyItemScope.animateItem(...)` to prevent Compose Foundation 1.7.0
+ * programmatic-scroll flicker (b/348660669) and zero-layout-reflow interference with LazyColumn.
+ */
+@Composable
+private fun rememberUserSendEntranceModifier(
+    renderKey: String,
+    shouldAnimate: Boolean
+): Modifier {
+    if (!shouldAnimate) return Modifier
+    val density = LocalDensity.current
+    val startOffsetPx = remember(density) { with(density) { 22.dp.toPx() } }
+    val animatorsEnabled = remember {
+        try {
+            ValueAnimator.areAnimatorsEnabled()
+        } catch (_: Throwable) {
+            true
+        }
+    }
+    val motionProgress = remember(renderKey) { Animatable(if (animatorsEnabled) 0f else 1f) }
+    val alphaProgress = remember(renderKey) { Animatable(if (animatorsEnabled) 0f else 1f) }
+    LaunchedEffect(renderKey, animatorsEnabled) {
+        if (!animatorsEnabled) {
+            motionProgress.snapTo(1f)
+            alphaProgress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        launch {
+            alphaProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing)
+            )
+        }
+        motionProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(dampingRatio = 0.86f, stiffness = 460f)
+        )
+    }
+    return Modifier.graphicsLayer {
+        val mp = motionProgress.value
+        val ap = alphaProgress.value
+        translationY = (1f - mp) * startOffsetPx
+        val s = 0.94f + 0.06f * mp
+        scaleX = s
+        scaleY = s
+        alpha = ap.coerceIn(0f, 1f)
+        transformOrigin = TransformOrigin(1f, 1f)
     }
 }

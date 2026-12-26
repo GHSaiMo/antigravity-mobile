@@ -1004,6 +1004,52 @@ html[lang="ko"] {
   animation: fadeIn 0.18s ease-out forwards;
 }
 
+/* One-shot bottom-up spring entrance for a user message just sent from the composer or queue.
+   Applied to `.bubble-col` with individual transform properties (`translate`, `scale`) so it stays
+   on the compositor thread and never collides with outer `.message-row` / `.msg-swipe-content`
+   horizontal timestamp-swipe transforms. `opacity` uses `ease-out` separately (never spring). */
+.message-row.user.message-send-entering .bubble-col {
+  --mgy-send-spring: linear(
+    0, 0.145 10%, 0.399 20%, 0.629 30%, 0.795 40%, 0.9 50%,
+    0.958 60%, 0.988 70%, 1.001 80%, 1.005 90%, 1
+  );
+  transform-origin: right bottom;
+  opacity: 1;
+  translate: 0 0;
+  scale: 1;
+  transition-property: opacity, translate, scale;
+  transition-duration: 0.15s, 0.3s, 0.3s;
+  /* Standard cubic-bezier fallback before physics-based linear() spring override */
+  transition-timing-function: ease-out, cubic-bezier(0.22, 1, 0.36, 1), cubic-bezier(0.22, 1, 0.36, 1);
+  transition-timing-function: ease-out, var(--mgy-send-spring), var(--mgy-send-spring);
+}
+
+@starting-style {
+  .message-row.user.message-send-entering .bubble-col {
+    opacity: 0;
+    translate: 0 20px;
+    scale: 0.94;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message-row.user.message-send-entering .bubble-col {
+    translate: none;
+    scale: none;
+    transition-property: opacity;
+    transition-duration: 0.12s;
+    transition-timing-function: ease-out;
+  }
+
+  @starting-style {
+    .message-row.user.message-send-entering .bubble-col {
+      opacity: 0;
+      translate: none;
+      scale: none;
+    }
+  }
+}
+
 .message-row.user {
   justify-content: flex-end;
   padding-left: 40px;

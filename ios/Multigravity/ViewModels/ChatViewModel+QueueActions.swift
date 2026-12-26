@@ -70,6 +70,7 @@ extension ChatViewModel {
             imageUrls: cleanImageUrls,
             clientMessageId: clientMessageId
         )
+        registerUserSendEntrance(for: optMsg)
         self.messages.append(optMsg)
         self.setMessageDeliveryStatus(.sending, forKeys: deliveryKeys(for: optMsg))
         triggerScrollToBottom()
@@ -363,6 +364,7 @@ extension ChatViewModel {
             imageUrls: combinedImageUrls,
             clientMessageId: clientMessageId
         )
+        registerUserSendEntrance(for: optMsg)
         self.messages.append(optMsg)
         self.setMessageDeliveryStatus(.sending, forKeys: deliveryKeys(for: optMsg))
         triggerScrollToBottom()
