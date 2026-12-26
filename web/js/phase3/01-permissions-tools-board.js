@@ -1802,7 +1802,7 @@
               const d = await r.json().catch(() => ({}));
               if (d.terminalId) this.openTerminalStream(d.terminalId);
             } catch (err) {
-              showToast?.(err?.message || "创建终端失败", 2400);
+              showToast?.(err?.message || tr("创建终端失败"), 2400);
             }
             this.renderToolsTab(false);
           });
@@ -1826,7 +1826,7 @@
                   if (this.terminalTitles) delete this.terminalTitles[tid];
                 }
               } catch (err) {
-                showToast?.(err?.message || "关闭终端失败", 2400);
+                showToast?.(err?.message || tr("关闭终端失败"), 2400);
               }
               this.renderToolsTab(false);
             });

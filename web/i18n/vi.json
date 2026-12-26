@@ -3584,7 +3584,7 @@
     "任务失败与异常": "Tác vụ thất bại & lỗi",
     "任务执行失败或异常终止时提醒": "Thông báo khi tác vụ thất bại hoặc dừng do lỗi",
     "已关闭审批与提问提醒，Agent 等待授权或提问时不会推送通知，请留意会话进度避免长时间挂起。": "Đã tắt thông báo phê duyệt và câu hỏi. Bạn sẽ không nhận thông báo khi Agent chờ cấp quyền hoặc phản hồi.",
-    "可按需关闭「任务完成」，仅在需要审批、提问或任务失败时接收推送。": "Tắt Hoàn tất tác vụ để chỉ nhận thông báo khi cần phê duyệt, trả lời câu hỏi hoặc có lỗi.",
+    "可按需关闭「任务完成」，仅在需要审批、提问或任务失败时接收推送。": "Tắt Tác vụ hoàn tất để chỉ nhận thông báo khi cần phê duyệt, trả lời câu hỏi hoặc có lỗi.",
     "5h 额度自动预热": "Tự động kích hoạt khung 5g",
     "开启 5h 额度自动预热": "Bật tự động kích hoạt khung 5g",
     "5h 倒计时未启动时，自动发 1 条极轻请求开表并立即清理临时会话": "Gửi 1 yêu cầu siêu nhẹ để bắt đầu đồng hồ 5g khi rảnh, rồi xóa ngay phiên tạm",
@@ -3631,7 +3631,16 @@
     "拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。": "Kéo thanh trượt hoặc chạm vào các vạch để xem trước cách chữ xuống dòng trong bong bóng trò chuyện.",
     "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Cân bằng số ký tự mỗi dòng và độ thoáng khi đọc, đồng thời thu phóng văn bản và khối mã theo tỷ lệ.",
     "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Bước mịn**: Điều chỉnh mượt mà giữa `100%` và `115%`, tránh xuống dòng dày đặc.",
-    "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Đồng bộ mã**: Cỡ chữ đơn cách co giãn theo tỷ lệ giúp nhật ký và Diff luôn gọn rõ."
+    "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Đồng bộ mã**: Cỡ chữ đơn cách co giãn theo tỷ lệ giúp nhật ký và Diff luôn gọn rõ.",
+    "冷却中": "Đang chờ hồi",
+    "缩小字号": "Giảm cỡ chữ",
+    "放大字号": "Tăng cỡ chữ",
+    "扫描失败：": "Quét thất bại: ",
+    "创建终端失败": "Không thể tạo terminal",
+    "关闭终端失败": "Không thể đóng terminal",
+    "1 次": "1 lần",
+    "2 次": "2 lần",
+    "3 次": "3 lần"
   },
   "rules": [
     [

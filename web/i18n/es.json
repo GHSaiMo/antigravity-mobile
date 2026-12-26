@@ -195,7 +195,7 @@
     "Search members": "Buscar miembros",
     "Sidecar 界面": "Interfaz Sidecar",
     "Token 历史": "Historial de tokens",
-    "Token 历史看板": "Tablero de historial de tokens",
+    "Token 历史看板": "Historial de tokens",
     "Token 消耗分析报告": "Informe de uso de tokens",
     "Token 结构分布 (本轮)": "Desglose de tokens (turno)",
     "ULTRA": "ULTRA",
@@ -3631,7 +3631,16 @@
     "拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。": "Arrastra el deslizador o toca una marca para ver en vivo el ajuste de línea y la lectura dentro de la burbuja.",
     "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Equilibra caracteres por línea y comodidad visual, ajustando texto y bloques de código en proporción.",
     "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Pasos finos**: Ajusta con suavidad entre `100%` y `115%` sin saturar los saltos de línea.",
-    "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Código sincronizado**: La fuente monoespaciada escala en proporción para mantener claros logs y diffs."
+    "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Código sincronizado**: La fuente monoespaciada escala en proporción para mantener claros logs y diffs.",
+    "冷却中": "Espera",
+    "缩小字号": "Reducir tamaño de texto",
+    "放大字号": "Aumentar tamaño de texto",
+    "扫描失败：": "Error al escanear: ",
+    "创建终端失败": "Error al crear el terminal",
+    "关闭终端失败": "Error al cerrar el terminal",
+    "1 次": "1×",
+    "2 次": "2×",
+    "3 次": "3×"
   },
   "rules": [
     [

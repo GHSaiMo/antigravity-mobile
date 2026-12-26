@@ -3580,9 +3580,9 @@
     "已固定": "Przypięte",
     "审批与提问": "Zatwierdzenia i pytania",
     "命令审批、方案确认或 Agent 提问时提醒": "Powiadom o zatwierdzeniach poleceń, przeglądach planów i pytaniach agenta",
-    "任务正常执行完毕时提醒": "Powiadom, gdy przebieg zakończy się pomyślnie",
+    "任务正常执行完毕时提醒": "Powiadom, gdy zadanie zakończy się pomyślnie",
     "任务失败与异常": "Błąd zadania",
-    "任务执行失败或异常终止时提醒": "Powiadom, gdy przebieg nie powiedzie się lub przerwie błędem",
+    "任务执行失败或异常终止时提醒": "Powiadom, gdy zadanie nie powiedzie się lub przerwie błędem",
     "已关闭审批与提问提醒，Agent 等待授权或提问时不会推送通知，请留意会话进度避免长时间挂起。": "Powiadomienia o zatwierdzeniach i pytaniach są wyłączone. Nie otrzymasz alertu, gdy agent czeka na zgodę lub odpowiedź.",
     "可按需关闭「任务完成」，仅在需要审批、提问或任务失败时接收推送。": "Wyłącz Zadanie ukończone, aby otrzymywać powiadomienia tylko o zatwierdzeniach, pytaniach lub błędach.",
     "5h 额度自动预热": "Auto-rozgrzewka limitu 5h",
@@ -3631,7 +3631,16 @@
     "拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。": "Przeciągnij suwak lub stuknij podziałkę, aby na żywo sprawdzić zawijanie wierszy i czytelność w dymku.",
     "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Równoważy liczbę znaków w wierszu i komfort czytania, proporcjonalnie skalując tekst i bloki kodu.",
     "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Płynne kroki**: Precyzyjna regulacja między `100%` a `115%` bez zbyt częstego łamania wierszy.",
-    "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Zsynchronizowany kod**: Czcionka o stałej szerokości skaluje się proporcjonalnie, zachowując czytelność logów i diffów."
+    "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Zsynchronizowany kod**: Czcionka o stałej szerokości skaluje się proporcjonalnie, zachowując czytelność logów i diffów.",
+    "冷却中": "Pauza",
+    "缩小字号": "Zmniejsz rozmiar tekstu",
+    "放大字号": "Zwiększ rozmiar tekstu",
+    "扫描失败：": "Skanowanie nie powiodło się: ",
+    "创建终端失败": "Nie udało się utworzyć terminala",
+    "关闭终端失败": "Nie udało się zamknąć terminala",
+    "1 次": "1×",
+    "2 次": "2×",
+    "3 次": "3×"
   },
   "rules": [
     [

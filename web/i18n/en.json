@@ -3631,7 +3631,16 @@
     "拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。": "Drag the slider or tap a notch to preview how each text size wraps inside chat bubbles.",
     "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Balances characters per line with reading comfort while scaling body prose and code blocks together.",
     "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Fine steps**: Adjust smoothly between `100%` and `115%` without sudden cramped line wraps.",
-    "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Synced code**: Monospace text scales proportionally so logs and diffs stay crisp and compact."
+    "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Synced code**: Monospace text scales proportionally so logs and diffs stay crisp and compact.",
+    "冷却中": "Cooldown",
+    "缩小字号": "Decrease text size",
+    "放大字号": "Increase text size",
+    "扫描失败：": "Scan failed: ",
+    "创建终端失败": "Failed to create terminal",
+    "关闭终端失败": "Failed to close terminal",
+    "1 次": "1×",
+    "2 次": "2×",
+    "3 次": "3×"
   },
   "rules": [
     [
