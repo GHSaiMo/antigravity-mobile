@@ -73,10 +73,11 @@ func (c *Client) Start(ctx context.Context) error {
 		return nil
 	}
 	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
 	c.cancel = cancel
-	c.done = make(chan struct{})
+	c.done = done
 	c.running = true
-	go c.runLoop(runCtx)
+	go c.runLoop(runCtx, done)
 	return nil
 }
 
@@ -100,9 +101,11 @@ func (c *Client) Stop() {
 		_ = sess.Close()
 	}
 	if done != nil {
+		timer := time.NewTimer(3 * time.Second)
+		defer timer.Stop()
 		select {
 		case <-done:
-		case <-time.After(3 * time.Second):
+		case <-timer.C:
 		}
 	}
 }
@@ -111,8 +114,8 @@ func (c *Client) PublicURL() string { return c.cfg.PublicURL }
 func (c *Client) Subdomain() string { return c.cfg.Subdomain }
 func (c *Client) Mode() string      { return "relay_v1" }
 
-func (c *Client) runLoop(ctx context.Context) {
-	defer close(c.done)
+func (c *Client) runLoop(ctx context.Context, done chan struct{}) {
+	defer close(done)
 
 	failures := 0
 	for {

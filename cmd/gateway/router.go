@@ -1516,8 +1516,13 @@ func resolvePairedStreamDeviceID(r *http.Request, store *auth.AuthStore) string 
 		}
 		if r.URL != nil {
 			if ticket := strings.TrimSpace(r.URL.Query().Get("ticket")); ticket != "" {
-				if dev, ok := store.ValidateWSTicket(ticket); ok && dev != nil && strings.TrimSpace(dev.DeviceID) != "" {
-					return strings.TrimSpace(dev.DeviceID)
+				// Use non-destructive PeekWSTicketDevice instead of ValidateWSTicket:
+				// resolvePairedStreamDeviceID may be called multiple times for the same request
+				// (e.g., Hub.WrapHandler's LAN-restriction check followed by HandleEvents/bridgeWSToNode),
+				// and consuming the one-time ticket on the first call breaks WS device tracking
+				// and instant revocation teardown (DisconnectDevice).
+				if devID, ok := store.PeekWSTicketDevice(ticket); ok && strings.TrimSpace(devID) != "" {
+					return strings.TrimSpace(devID)
 				}
 			}
 		}

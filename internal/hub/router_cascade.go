@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"antigravity-mobile/internal/e2ee"
 	"antigravity-mobile/internal/proxy"
 )
 
@@ -117,10 +118,9 @@ func (h *Hub) handleCascadeRoutedRequest(w http.ResponseWriter, r *http.Request,
 	isMutatingHTTP := !isWebSocketUpgrade(r) && r.Body != nil &&
 		(r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch || r.Method == http.MethodDelete)
 	if cascadeID == "" && isMutatingHTTP {
-		var err error
-		bodyBytes, err = io.ReadAll(io.LimitReader(r.Body, 50<<20))
-		if err != nil {
-			writeJSONError(w, http.StatusBadRequest, "failed to read request body")
+		var ok bool
+		bodyBytes, ok = readHubBodyWithLimit(w, r, int64(e2ee.MaxRelayPayloadBytes), "failed to read request body")
+		if !ok {
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
@@ -201,10 +201,9 @@ func (h *Hub) handleCascadeRoutedRequest(w http.ResponseWriter, r *http.Request,
 	var hubDraftSentPayload []byte
 	if useRemote && isMutatingHTTP && isRemoteDraftOrAttachmentPath(r.URL.Path) {
 		if bodyBytes == nil && r.Body != nil {
-			var err error
-			bodyBytes, err = io.ReadAll(io.LimitReader(r.Body, 50<<20))
-			if err != nil {
-				writeJSONError(w, http.StatusBadRequest, "failed to read request body")
+			var ok bool
+			bodyBytes, ok = readHubBodyWithLimit(w, r, int64(e2ee.MaxRelayPayloadBytes), "failed to read request body")
+			if !ok {
 				return
 			}
 			r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
@@ -398,9 +397,8 @@ func (h *Hub) handleHubQueueMode(w http.ResponseWriter, r *http.Request, local h
 		local.ServeHTTP(w, r)
 		return
 	}
-	bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, 16*1024))
-	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "failed reading body")
+	bodyBytes, ok := readHubBodyWithLimit(w, r, 16*1024, "failed reading body")
+	if !ok {
 		return
 	}
 	var req struct {

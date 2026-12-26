@@ -63,7 +63,12 @@ func downloadFileWithSHA256(
 	if err != nil {
 		return "", err
 	}
-	defer out.Close()
+	outClosed := false
+	defer func() {
+		if !outClosed {
+			_ = out.Close()
+		}
+	}()
 
 	startTime := time.Now()
 	var (
@@ -190,6 +195,10 @@ func downloadFileWithSHA256(
 	if err := out.Sync(); err != nil {
 		return "", err
 	}
+	outClosed = true
+	if err := out.Close(); err != nil {
+		return "", err
+	}
 	return hex.EncodeToString(hasher.Sum(nil)), nil
 }
 
@@ -263,7 +272,8 @@ func extractBinaryFromZipForLang(archivePath, destPath, goos, lang string) error
 	defer zr.Close()
 
 	for _, f := range zr.File {
-		if f.FileInfo().IsDir() {
+		mode := f.Mode()
+		if f.FileInfo().IsDir() || mode&os.ModeSymlink != 0 || (mode.Type() != 0 && !mode.IsRegular()) {
 			continue
 		}
 		if !isCandidateBinaryName(f.Name, goos) {

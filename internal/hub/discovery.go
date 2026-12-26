@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"antigravity-mobile/internal/auth"
 )
 
 const (
@@ -199,8 +201,30 @@ func (h *Hub) triggerDiscoveryProbe() {
 	}
 }
 
+func isPrivateOrLoopbackIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	s := ip.String()
+	return auth.IsLoopbackAddr(s) || auth.IsPrivateLANAddr(s)
+}
+
+func isPrivateOrLoopbackUDPAddr(remote *net.UDPAddr) bool {
+	if remote == nil || remote.IP == nil {
+		return false
+	}
+	return isPrivateOrLoopbackIP(remote.IP)
+}
+
+func shouldRespondToDiscoveryProbe(pkt DiscoveryPacket, remote *net.UDPAddr) bool {
+	if pkt.Type != pktTypeHubProbe && pkt.Type != pktTypeHubAnnounce {
+		return false
+	}
+	return isPrivateOrLoopbackUDPAddr(remote)
+}
+
 func (h *Hub) handleDiscoveryPacket(pkt DiscoveryPacket, remote *net.UDPAddr) {
-	if pkt.Type != pktTypeNodeAnnounce || remote == nil || remote.IP == nil {
+	if pkt.Type != pktTypeNodeAnnounce || !isPrivateOrLoopbackUDPAddr(remote) {
 		return
 	}
 	if pkt.Port <= 0 || pkt.Port > 65535 {
@@ -408,11 +432,11 @@ func StartNodeDiscoveryResponder(ctx context.Context, cfg NodeAnnouncerConfig) {
 			if !ok {
 				continue
 			}
-			if pkt.Type == pktTypeHubProbe || pkt.Type == pktTypeHubAnnounce {
-				if data := buildPacket(); len(data) > 0 && remote != nil {
+			if shouldRespondToDiscoveryProbe(pkt, remote) {
+				if data := buildPacket(); len(data) > 0 {
 					_, _ = conn.WriteToUDP(data, remote)
 				}
-				if !cfg.PassiveOnly && cfg.OnHubFound != nil && pkt.HubURL != "" && remote != nil && remote.IP != nil {
+				if !cfg.PassiveOnly && cfg.OnHubFound != nil && pkt.HubURL != "" {
 					normURL := NormalizeBaseURL(pkt.HubURL)
 					if normURL != "" && hubURLMatchesUDPSource(normURL, remote.IP) {
 						cfg.OnHubFound(normURL, pkt.Name)
@@ -426,7 +450,7 @@ func StartNodeDiscoveryResponder(ctx context.Context, cfg NodeAnnouncerConfig) {
 // hubURLMatchesUDPSource ensures a UDP-advertised HubURL points to the exact LAN IP that sent the
 // UDP datagram, blocking third-party UDP spoofing/SSRF redirects to unrelated hosts.
 func hubURLMatchesUDPSource(hubURL string, sourceIP net.IP) bool {
-	if sourceIP == nil {
+	if !isPrivateOrLoopbackIP(sourceIP) {
 		return false
 	}
 	u, err := url.Parse(hubURL)

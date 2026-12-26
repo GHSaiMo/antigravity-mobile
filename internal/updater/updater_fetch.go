@@ -763,12 +763,23 @@ func parseSHA256Digest(raw string) (string, bool) {
 	return hash, true
 }
 
+func sanitizeRedirectURL(u *url.URL) string {
+	if u == nil {
+		return ""
+	}
+	cp := *u
+	cp.User = nil
+	cp.RawQuery = ""
+	cp.Fragment = ""
+	return cp.String()
+}
+
 func enforceHTTPSRedirect(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return errors.New("stopped after 10 redirects")
 	}
 	if !strings.EqualFold(req.URL.Scheme, "https") {
-		return fmt.Errorf("refusing redirect to non-HTTPS URL: %s", req.URL.String())
+		return fmt.Errorf("refusing redirect to non-HTTPS URL: %s", sanitizeRedirectURL(req.URL))
 	}
 	host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(req.URL.Hostname())), ".")
 	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") {

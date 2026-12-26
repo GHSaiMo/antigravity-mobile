@@ -990,8 +990,20 @@ func (s *GuestShareStore) AcquireConn(shareID string) (release func(), err error
 		s.mu.Unlock()
 		return nil, ErrGuestShareNotFound
 	}
-	if sh.Status != GuestShareStatusActive || !now.Before(sh.ExpiresAt) {
+	expNow, purgedNow := s.lazyTransitionLocked(sh, now)
+	onExpired, onRevoked := s.onExpired, s.onRevoked
+	if purgedNow != nil {
 		s.mu.Unlock()
+		if onRevoked != nil {
+			onRevoked(purgedNow)
+		}
+		return nil, ErrGuestShareNotFound
+	}
+	if sh.Status != GuestShareStatusActive {
+		s.mu.Unlock()
+		if expNow != nil && onExpired != nil {
+			onExpired(expNow)
+		}
 		return nil, ErrGuestShareExpired
 	}
 	if sh.ActiveConns >= GuestShareMaxConns {

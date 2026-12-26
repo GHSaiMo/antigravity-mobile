@@ -731,10 +731,8 @@ func (h *Hub) runRemoteEventWatcher(ctx context.Context, node NodeConfig) {
 			_ = resp.Body.Close()
 		}
 		if err != nil {
-			select {
-			case <-ctx.Done():
+			if !waitContextTimer(ctx, backoff) {
 				return
-			case <-time.After(backoff):
 			}
 			backoff *= 2
 			if backoff > maxBackoff {
@@ -816,11 +814,20 @@ func (h *Hub) runRemoteEventWatcher(ctx context.Context, node NodeConfig) {
 		close(doneCh)
 		_ = conn.Close()
 
-		select {
-		case <-ctx.Done():
+		if !waitContextTimer(ctx, backoff) {
 			return
-		case <-time.After(backoff):
 		}
+	}
+}
+
+func waitContextTimer(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
 	}
 }
 

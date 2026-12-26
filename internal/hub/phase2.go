@@ -123,7 +123,7 @@ func (h *Hub) handleAggregatedProjects(w http.ResponseWriter, r *http.Request, l
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 
-	if includeLocal {
+	if includeLocal && local != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -227,9 +227,8 @@ func (h *Hub) handleAggregatedProjects(w http.ResponseWriter, r *http.Request, l
 }
 
 func (h *Hub) handleAggregatedReadProjects(w http.ResponseWriter, r *http.Request, local http.Handler) {
-	bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, 256*1024))
-	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "failed to read request body")
+	bodyBytes, ok := readHubBodyWithLimit(w, r, 256*1024, "failed to read request body")
+	if !ok {
 		return
 	}
 	if len(bytes.TrimSpace(bodyBytes)) == 0 {
@@ -264,7 +263,7 @@ func (h *Hub) handleAggregatedReadProjects(w http.ResponseWriter, r *http.Reques
 		mu.Unlock()
 	}
 
-	if includeLocal {
+	if includeLocal && local != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -352,10 +351,9 @@ func (h *Hub) handleWorkspaceOrCreationRoute(w http.ResponseWriter, r *http.Requ
 	var bodyBytes []byte
 	var rawMap map[string]any
 	if r.Body != nil && (r.Method == http.MethodPost || r.Method == http.MethodPut || r.Method == http.MethodPatch) {
-		var err error
-		bodyBytes, err = io.ReadAll(io.LimitReader(r.Body, 5<<20))
-		if err != nil {
-			writeJSONError(w, http.StatusBadRequest, "failed to read request body")
+		var ok bool
+		bodyBytes, ok = readHubBodyWithLimit(w, r, 5<<20, "failed to read request body")
+		if !ok {
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
@@ -622,6 +620,10 @@ func (h *Hub) handleHubAttachmentUpload(w http.ResponseWriter, r *http.Request, 
 	// Default path: stage attachment in Hub's local inbox (works even in headless mode without local LS!)
 	// and index its local path so SendUserCascadeMessage can lazily replicate it to whichever remote node
 	// ultimately owns the target conversation.
+	if local == nil {
+		writeJSONError(w, http.StatusServiceUnavailable, "local attachment handler unavailable")
+		return
+	}
 	rec := httptest.NewRecorder()
 	local.ServeHTTP(rec, cloneLocalRequest(r, nil))
 	respBytes := rec.Body.Bytes()
@@ -1073,9 +1075,8 @@ func (h *Hub) handleCrossNodeFile(w http.ResponseWriter, r *http.Request, local 
 // =========================================================================
 
 func (h *Hub) handleAggregatedSearch(w http.ResponseWriter, r *http.Request, local http.Handler) {
-	bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, 64*1024))
-	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "failed to read search body")
+	bodyBytes, ok := readHubBodyWithLimit(w, r, 64*1024, "failed to read search body")
+	if !ok {
 		return
 	}
 	var req struct {
@@ -1110,7 +1111,7 @@ func (h *Hub) handleAggregatedSearch(w http.ResponseWriter, r *http.Request, loc
 		mu.Unlock()
 	}
 
-	if includeLocal {
+	if includeLocal && local != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -1221,7 +1222,7 @@ func (h *Hub) handleAggregatedBackgroundTasks(w http.ResponseWriter, r *http.Req
 		mu.Unlock()
 	}
 
-	if includeLocal {
+	if includeLocal && local != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -1288,9 +1289,8 @@ func (h *Hub) handleAggregatedBackgroundTasks(w http.ResponseWriter, r *http.Req
 }
 
 func (h *Hub) handleBackgroundTaskLogRoute(w http.ResponseWriter, r *http.Request, local http.Handler) {
-	bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, 16*1024))
-	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "failed to read request body")
+	bodyBytes, ok := readHubBodyWithLimit(w, r, 16*1024, "failed to read request body")
+	if !ok {
 		return
 	}
 	r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
@@ -1358,9 +1358,8 @@ func (h *Hub) handleHubPermissions(w http.ResponseWriter, r *http.Request, local
 		return
 	}
 
-	bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, 64*1024))
-	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "failed to read permissions body")
+	bodyBytes, ok := readHubBodyWithLimit(w, r, 64*1024, "failed to read permissions body")
+	if !ok {
 		return
 	}
 	r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
@@ -1525,6 +1524,10 @@ func (h *Hub) handleHubAIAssistPrefs(w http.ResponseWriter, r *http.Request, loc
 		return
 	}
 	if r.Method != http.MethodPost && r.Method != http.MethodPatch && r.Method != http.MethodPut {
+		if h.opts.Headless || local == nil {
+			writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
 		local.ServeHTTP(w, r)
 		return
 	}
@@ -1614,7 +1617,7 @@ func (h *Hub) handleHubAIAssistPrefs(w http.ResponseWriter, r *http.Request, loc
 		}(n)
 	}
 
-	if !h.opts.Headless {
+	if !h.opts.Headless && local != nil {
 		rec := httptest.NewRecorder()
 		local.ServeHTTP(rec, cloneLocalRequest(r, bodyBytes))
 		wg.Wait()
@@ -1659,10 +1662,9 @@ func (h *Hub) handleHubSlashCommands(w http.ResponseWriter, r *http.Request, loc
 	var bodyBytes []byte
 	var rawMap map[string]any
 	if r.Method == http.MethodPost && r.Body != nil {
-		var err error
-		bodyBytes, err = io.ReadAll(io.LimitReader(r.Body, 64*1024))
-		if err != nil {
-			writeJSONError(w, http.StatusBadRequest, "failed to read request body")
+		var ok bool
+		bodyBytes, ok = readHubBodyWithLimit(w, r, 64*1024, "failed to read request body")
+		if !ok {
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(bodyBytes))

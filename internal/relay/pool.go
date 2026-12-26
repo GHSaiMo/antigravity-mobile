@@ -226,17 +226,33 @@ func (p *PoolProvider) Start(ctx context.Context) error {
 		return nil
 	}
 	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
 	p.cancel = cancel
-	p.done = make(chan struct{})
+	p.done = done
 	p.running = true
 	nodesSnap := append([]NodeConfig(nil), p.nodes...)
 	p.mu.Unlock()
 
 	// Pick lowest-RTT healthy node before establishing initial tunnel
 	bestNode, bestRTT := p.selectFastestNode(runCtx, nodesSnap)
+
+	p.mu.Lock()
+	if !p.running || p.done != done || runCtx.Err() != nil {
+		if p.done == done {
+			p.running = false
+		}
+		p.mu.Unlock()
+		close(done)
+		if err := runCtx.Err(); err != nil {
+			return err
+		}
+		return context.Canceled
+	}
+	p.mu.Unlock()
+
 	p.setActiveNode(bestNode, bestRTT)
 
-	go p.supervise(runCtx)
+	go p.supervise(runCtx, done)
 	if p.cfg.RefreshFunc != nil {
 		go p.refreshLoop(runCtx)
 	}
@@ -266,9 +282,11 @@ func (p *PoolProvider) Stop() {
 	}
 	p.closeAllSessions()
 	if done != nil {
+		timer := time.NewTimer(3 * time.Second)
+		defer timer.Stop()
 		select {
 		case <-done:
-		case <-time.After(3 * time.Second):
+		case <-timer.C:
 		}
 	}
 }
@@ -728,8 +746,8 @@ func hasEnvProxyForURL(rawURL string) bool {
 	return err == nil && proxyURL != nil
 }
 
-func (p *PoolProvider) supervise(ctx context.Context) {
-	defer close(p.done)
+func (p *PoolProvider) supervise(ctx context.Context, done chan struct{}) {
+	defer close(done)
 
 	consecutiveOnNode := 0
 	totalConsecutiveFailures := 0

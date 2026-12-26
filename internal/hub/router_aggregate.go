@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -34,7 +33,7 @@ func (h *Hub) handleAggregatedStatus(w http.ResponseWriter, r *http.Request, loc
 
 	var localStatus proxy.GatewayStatus
 	hasLocal := false
-	if !h.opts.Headless {
+	if !h.opts.Headless && local != nil {
 		rec := httptest.NewRecorder()
 		local.ServeHTTP(rec, cloneLocalRequest(r, nil))
 		if rec.Code == http.StatusOK && json.Unmarshal(rec.Body.Bytes(), &localStatus) == nil {
@@ -342,9 +341,8 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, 5<<20))
-	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "failed to read request body")
+	bodyBytes, ok := readHubBodyWithLimit(w, r, 5<<20, "failed to read request body")
+	if !ok {
 		return
 	}
 	trimmedBody := bytes.TrimSpace(bodyBytes)
@@ -387,6 +385,10 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 		case <-fl.done:
 			if fl.err != nil {
 				writeJSONError(w, http.StatusInternalServerError, fl.err.Error())
+				return
+			}
+			if fl.snap == nil {
+				writeJSONError(w, http.StatusInternalServerError, "trajectory aggregation aborted")
 				return
 			}
 			writeTrajAggSnapshot(w, r, fl.snap)

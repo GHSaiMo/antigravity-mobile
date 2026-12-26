@@ -424,6 +424,16 @@ func (h *Hub) rejectUnpairedLANRestrictedRoute(w http.ResponseWriter, r *http.Re
 			})
 			return true
 		}
+	case "/gateway/desktop/update/apply":
+		if r.Method == http.MethodPost {
+			writeJSON(w, http.StatusForbidden, map[string]any{
+				"ok":      false,
+				"code":    "pairing_required",
+				"error":   "pairing_required",
+				"message": "forbidden: pairing required to apply desktop updates",
+			})
+			return true
+		}
 	case "/api/v1/cockpit/switch", "/api/v1/cockpit/claim-banked-reset", "/api/v1/cockpit/auto-switch",
 		"/api/v1/cockpit/quota-warmup", "/api/v1/cockpit/quota-warmup/trigger":
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -1774,6 +1784,27 @@ func (h *Hub) handleGuestHubRequest(w http.ResponseWriter, r *http.Request, loca
 		writeJSONError(w, http.StatusForbidden, "forbidden: endpoint not permitted for guest share")
 		return
 	}
+}
+
+// readHubBodyWithLimit reads up to maxBytes from r.Body, returning HTTP 413 if the body exceeds
+// maxBytes instead of silently truncating payloads into malformed JSON.
+func readHubBodyWithLimit(w http.ResponseWriter, r *http.Request, maxBytes int64, readErrMsg string) ([]byte, bool) {
+	if r == nil || r.Body == nil {
+		return nil, true
+	}
+	bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, maxBytes+1))
+	if err != nil {
+		if readErrMsg == "" {
+			readErrMsg = "failed to read request body"
+		}
+		writeJSONError(w, http.StatusBadRequest, readErrMsg)
+		return nil, false
+	}
+	if int64(len(bodyBytes)) > maxBytes {
+		writeJSONError(w, http.StatusRequestEntityTooLarge, "request body too large")
+		return nil, false
+	}
+	return bodyBytes, true
 }
 
 func isRPCMethod(path, method string) bool {
