@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -471,5 +472,198 @@ func TestWindowsDirectHelperCreationFlagsOmitsDetachedProcess(t *testing.T) {
 	wantBreak := uint32(winCreateNewProcessGroup | winCreateNoWindow | winCreateBreakawayFromJob)
 	if withBreak != wantBreak {
 		t.Fatalf("flags(true)=0x%x, want 0x%x", withBreak, wantBreak)
+	}
+}
+
+func TestSelfRestartHelperArgsRoundTripAndValidation(t *testing.T) {
+	probeArgs := buildSelfRestartHelperArgs(selfRestartHelperConfig{Probe: true})
+	if strings.Join(probeArgs, "|") != "__self-restart-helper|--probe" {
+		t.Fatalf("probeArgs = %v", probeArgs)
+	}
+	parsedProbe, err := parseSelfRestartHelperArgs(probeArgs[1:])
+	if err != nil || !parsedProbe.Probe {
+		t.Fatalf("parseSelfRestartHelperArgs(probe) = (%+v, %v)", parsedProbe, err)
+	}
+
+	orig := selfRestartHelperConfig{
+		WaitPID:      42190,
+		TaskName:     "MultigravityGateway",
+		OnceTaskName: "MultigravityGatewayRestartOnce-42190-1798300000",
+		ReadyPath:    `C:\Users\Alice's PC\中文\.multigravity\logs\mgy-restart-ready-1.ok`,
+		LogPath:      `C:\Users\Alice's PC\中文\.multigravity\logs\service.log`,
+		WorkDir:      `C:\Users\Alice's PC\中文\.multigravity`,
+		GatewayArgs:  []string{"run", "-qr=false", "-log-file", `C:\Users\Alice's PC\logs\service.log`},
+	}
+	argv := buildSelfRestartHelperArgs(orig)
+	if len(argv) == 0 || argv[0] != selfRestartHelperSubcommand {
+		t.Fatalf("argv[0] = %v, want %q", argv, selfRestartHelperSubcommand)
+	}
+	parsed, err := parseSelfRestartHelperArgs(argv[1:])
+	if err != nil {
+		t.Fatalf("parseSelfRestartHelperArgs failed: %v", err)
+	}
+	if parsed.WaitPID != orig.WaitPID ||
+		parsed.TaskName != orig.TaskName ||
+		parsed.OnceTaskName != orig.OnceTaskName ||
+		parsed.ReadyPath != orig.ReadyPath ||
+		parsed.LogPath != orig.LogPath ||
+		parsed.WorkDir != orig.WorkDir ||
+		strings.Join(parsed.GatewayArgs, "|") != strings.Join(orig.GatewayArgs, "|") {
+		t.Fatalf("round-trip mismatch:\n got=%+v\nwant=%+v", parsed, orig)
+	}
+
+	// Security guard: reject unknown flags (no arbitrary --target / --exe LOLBin flag) and control chars.
+	for _, bad := range [][]string{
+		{"--target", `C:\Windows\System32\calc.exe`},
+		{"--wait-pid", "-5"},
+		{"--wait-pid", "abc"},
+		{"--task", "Bad\nTask"},
+		{"--ready", "bad\rpath"},
+	} {
+		if _, err := parseSelfRestartHelperArgs(bad); err == nil {
+			t.Fatalf("expected error for invalid args %v", bad)
+		}
+	}
+}
+
+func TestWindowsRestartUniqueOnceTaskNameAndNativeLaunch(t *testing.T) {
+	ts := time.Unix(1798300123, 0).UTC()
+	got := windowsRestartUniqueOnceTaskName("MultigravityGateway", 9876, ts)
+	if got != "MultigravityGatewayRestartOnce-9876-1798300123" {
+		t.Fatalf("windowsRestartUniqueOnceTaskName = %q", got)
+	}
+	if got2 := windowsRestartUniqueOnceTaskName("", -1, ts); got2 != "MultigravityGatewayRestartOnce-0-1798300123" {
+		t.Fatalf("windowsRestartUniqueOnceTaskName default = %q", got2)
+	}
+
+	target := `C:\Users\Alice Smith\.local\bin\mgy.exe`
+	hArgs := buildSelfRestartHelperArgs(selfRestartHelperConfig{
+		WaitPID:  1234,
+		TaskName: "MultigravityGateway",
+	})
+	exe, argStr, cmdLine := buildWindowsNativeHelperLaunch(target, hArgs, `C:\Windows\System32\conhost.exe`, true)
+	if exe != `C:\Windows\System32\conhost.exe` {
+		t.Fatalf("wrapped exe = %q", exe)
+	}
+	if !strings.HasPrefix(argStr, `--headless "C:\Users\Alice Smith\.local\bin\mgy.exe" __self-restart-helper`) {
+		t.Fatalf("wrapped argStr = %q", argStr)
+	}
+	if !strings.HasPrefix(cmdLine, `C:\Windows\System32\conhost.exe --headless`) {
+		t.Fatalf("wrapped cmdLine = %q", cmdLine)
+	}
+
+	exeDirect, argDirect, cmdDirect := buildWindowsNativeHelperLaunch(target, hArgs, `C:\Windows\System32\conhost.exe`, false)
+	if exeDirect != target || !strings.HasPrefix(argDirect, "__self-restart-helper") || !strings.HasPrefix(cmdDirect, `"C:\Users\Alice Smith\.local\bin\mgy.exe" __self-restart-helper`) {
+		t.Fatalf("direct launch mismatch: exe=%q arg=%q cmd=%q", exeDirect, argDirect, cmdDirect)
+	}
+}
+
+func TestBuildWindowsOneShotNativeTaskScriptAndFallbackGuards(t *testing.T) {
+	hArgs := buildSelfRestartHelperArgs(selfRestartHelperConfig{
+		WaitPID:      5555,
+		TaskName:     "MultigravityGateway",
+		OnceTaskName: "MultigravityGatewayRestartOnce-5555-1798300123",
+		LogPath:      `C:\Users\O'Brien\.multigravity\logs\service.log`,
+		GatewayArgs:  []string{"run", "-qr=false"},
+	})
+	script := buildWindowsOneShotNativeTaskScript(
+		"MultigravityGateway",
+		"MultigravityGatewayRestartOnce-5555-1798300123",
+		`C:\Users\O'Brien\.local\bin\mgy.exe`,
+		hArgs,
+		`C:\Windows\System32\conhost.exe`,
+	)
+	for _, want := range []string{
+		`$mgyExe = 'C:\Users\O''Brien\.local\bin\mgy.exe'`,
+		`__self-restart-helper --wait-pid 5555 --task MultigravityGateway`,
+		`--once-task MultigravityGatewayRestartOnce-5555-1798300123`,
+		`$td.Settings.ExecutionTimeLimit = 'PT0S'`,
+		`$curUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name`,
+		`if ([int]$td.Principal.LogonType -ne 3 -or [int]$td.Principal.RunLevel -ne 0 -or $td.Principal.UserId -ne $curUser)`,
+		`$td.Principal.UserId = $curUser`,
+		`$td.Principal.LogonType = 3`,
+		`$td.Principal.RunLevel = 0`,
+		`$folder.RegisterTaskDefinition('MultigravityGatewayRestartOnce-5555-1798300123', $td, 6, $null, $null, 3)`,
+		winOneShotOKMarker,
+	} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("native one-shot task script missing %q:\n%s", want, script)
+		}
+	}
+	// Regression guard: native one-shot task must NOT invoke powershell.exe as the scheduled action.
+	if strings.Contains(script, "powershell.exe") {
+		t.Fatalf("native one-shot task script must not invoke powershell.exe as the task action:\n%s", script)
+	}
+	// Regression guard: PowerShell one-shot fallback must also reset RunLevel/UserId even when LogonType==3.
+	psScript := buildWindowsOneShotTaskScript("MultigravityGateway", "MultigravityGatewayRestartOnce", windowsStagedHelper{CommandArg: "$x=1"}, `C:\Windows\System32\conhost.exe`)
+	if !strings.Contains(psScript, "if ([int]$td.Principal.LogonType -ne 3 -or [int]$td.Principal.RunLevel -ne 0 -or $td.Principal.UserId -ne $curUser)") {
+		t.Fatalf("PowerShell one-shot task script missing RunLevel/UserId fallback condition:\n%s", psScript)
+	}
+}
+
+func TestWaitForWindowsHelperReadyDistinguishesReapedPID(t *testing.T) {
+	dir := t.TempDir()
+	readyPath, err := createWindowsRestartReadyFile(dir)
+	if err != nil {
+		t.Fatalf("createWindowsRestartReadyFile: %v", err)
+	}
+	defer os.Remove(readyPath)
+
+	err = waitForWindowsHelperReady(readyPath, 2*time.Second, 15*time.Millisecond, func() (bool, uint32) {
+		return true, ^uint32(0)
+	})
+	if err == nil || !strings.Contains(err.Error(), "pid already reaped") {
+		t.Fatalf("expected pid already reaped error, got %v", err)
+	}
+}
+
+func TestSignalWindowsHelperReadyMarkerAbortsWhenRemoved(t *testing.T) {
+	dir := t.TempDir()
+	readyPath, err := createWindowsRestartReadyFile(dir)
+	if err != nil {
+		t.Fatalf("createWindowsRestartReadyFile: %v", err)
+	}
+	// Normal path: pre-created marker file exists -> write succeeds.
+	if err := signalWindowsHelperReadyMarker(readyPath); err != nil {
+		t.Fatalf("signalWindowsHelperReadyMarker(existing) = %v", err)
+	}
+	if !isWindowsRestartReadyMarkerSet(readyPath) {
+		t.Fatalf("expected ready marker to be written")
+	}
+
+	// Timeout/abort path: parent removed readyPath before switching fallback -> helper aborts
+	// without recreating the deleted file.
+	if err := os.Remove(readyPath); err != nil {
+		t.Fatalf("remove readyPath: %v", err)
+	}
+	err = signalWindowsHelperReadyMarker(readyPath)
+	if !errors.Is(err, errSelfRestartReadyMarkerAborted) {
+		t.Fatalf("signalWindowsHelperReadyMarker(removed) = %v, want %v", err, errSelfRestartReadyMarkerAborted)
+	}
+	if _, statErr := os.Stat(readyPath); !os.IsNotExist(statErr) {
+		t.Fatalf("aborted helper must not recreate removed readyPath, statErr=%v", statErr)
+	}
+
+	// Legacy PowerShell helper must also guard against recreating a parent-removed ready marker.
+	psReady := buildWindowsHelperReadyLines(`C:\Users\O'Brien\ready.ok`)
+	if !strings.Contains(psReady, `if (-not (Test-Path -LiteralPath 'C:\Users\O''Brien\ready.ok'))`) || !strings.Contains(psReady, "exit 0") {
+		t.Fatalf("PowerShell ready lines missing parent-removal abort guard:\n%s", psReady)
+	}
+}
+
+func TestShouldAttachWindowsTaskInJobFallback(t *testing.T) {
+	if !shouldAttachWindowsTaskInJobFallback("", true) {
+		t.Fatalf("expected default instance in-job fallback to attach task name")
+	}
+	if shouldAttachWindowsTaskInJobFallback("work", true) {
+		t.Fatalf("isolated --profile instance must not attach default task name")
+	}
+	if shouldAttachWindowsTaskInJobFallback("", false) {
+		t.Fatalf("custom --data-dir instance must not attach default task name")
+	}
+
+	delLines := buildWindowsDeleteOnceTaskLines("O'BrienTaskOnce-1-2")
+	if !strings.Contains(delLines, `DeleteTask('O''BrienTaskOnce-1-2', 0)`) || !strings.Contains(delLines, `/tn 'O''BrienTaskOnce-1-2' /f`) {
+		t.Fatalf("unexpected delete once-task cleanup script:\n%s", delLines)
 	}
 }

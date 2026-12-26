@@ -475,6 +475,10 @@ func escapePowerShellSingleQuoteContent(raw string) string {
 // the registered scheduled task to userID's exact Windows SID. This allows a non-elevated
 // LeastPrivilege mgy.exe service process to query and restart its own Admin-registered task
 // during remote self-update without relaxing RunLevel=LeastPrivilege.
+//
+// Windows Task Scheduler commonly stores task DACLs in non-canonical order (inherited ACEs
+// preceding explicit ACEs), causing .NET DiscretionaryAcl.AddAccess to throw
+// InvalidOperationException unless the DACL is canonicalized first.
 func BuildWindowsTaskGrantUserExecuteACLScript(taskName, userID string) string {
 	escTask := escapePowerShellSingleQuoteContent(taskName)
 	escUser := escapePowerShellSingleQuoteContent(userID)
@@ -487,6 +491,21 @@ func BuildWindowsTaskGrantUserExecuteACLScript(taskName, userID string) string {
 			"$sid = (New-Object System.Security.Principal.NTAccount('%s')).Translate([System.Security.Principal.SecurityIdentifier])\n"+
 			"$sddl = $task.GetSecurityDescriptor(0x4)\n"+
 			"$sd = New-Object System.Security.AccessControl.CommonSecurityDescriptor($false, $false, $sddl)\n"+
+			"if (-not $sd.DiscretionaryAcl.IsCanonical) {\n"+
+			"  $raw = New-Object System.Security.AccessControl.RawAcl($sd.DiscretionaryAcl.Revision, $sd.DiscretionaryAcl.Count)\n"+
+			"  $exp = @(); $inh = @()\n"+
+			"  foreach ($ace in $sd.DiscretionaryAcl) {\n"+
+			"    if ($ace.IsInherited) { $inh += $ace } else { $exp += $ace }\n"+
+			"  }\n"+
+			"  $denyTypes = @([System.Security.AccessControl.AceType]::AccessDenied, [System.Security.AccessControl.AceType]::AccessDeniedObject, [System.Security.AccessControl.AceType]::AccessDeniedCallback, [System.Security.AccessControl.AceType]::AccessDeniedCallbackObject)\n"+
+			"  $allowTypes = @([System.Security.AccessControl.AceType]::AccessAllowed, [System.Security.AccessControl.AceType]::AccessAllowedObject, [System.Security.AccessControl.AceType]::AccessAllowedCallback, [System.Security.AccessControl.AceType]::AccessAllowedCallbackObject)\n"+
+			"  foreach ($grp in @($exp, $inh)) {\n"+
+			"    foreach ($a in $grp) { if ($denyTypes -contains $a.AceType) { $raw.InsertAce($raw.Count, $a) } }\n"+
+			"    foreach ($a in $grp) { if ($allowTypes -contains $a.AceType) { $raw.InsertAce($raw.Count, $a) } }\n"+
+			"    foreach ($a in $grp) { if (($denyTypes -notcontains $a.AceType) -and ($allowTypes -notcontains $a.AceType)) { $raw.InsertAce($raw.Count, $a) } }\n"+
+			"  }\n"+
+			"  $sd.DiscretionaryAcl = New-Object System.Security.AccessControl.DiscretionaryAcl($false, $false, $raw)\n"+
+			"}\n"+
 			"$sd.DiscretionaryAcl.AddAccess([System.Security.AccessControl.AccessControlType]::Allow, $sid, 0x1200A9, [System.Security.AccessControl.InheritanceFlags]::None, [System.Security.AccessControl.PropagationFlags]::None)\n"+
 			"$newSddl = $sd.GetSddlForm([System.Security.AccessControl.AccessControlSections]::Access)\n"+
 			"$task.SetSecurityDescriptor($newSddl, 0)\n"+
