@@ -1079,6 +1079,71 @@ func buildRouterWithOptions(
 		}
 		writeJSON(w, http.StatusOK, resp)
 	})
+	rootMux.HandleFunc("GET /api/v1/cockpit/quota-warmup", func(w http.ResponseWriter, r *http.Request) {
+		setJSONDeadline(w)
+		writeJSON(w, http.StatusOK, cockpit.GetQuotaWarmupResponse())
+	})
+	rootMux.HandleFunc("POST /api/v1/cockpit/quota-warmup", func(w http.ResponseWriter, r *http.Request) {
+		setJSONDeadline(w)
+		if rejectUnpairedLAN(w, r, "forbidden: pairing required to modify quota warmup settings") {
+			return
+		}
+		var patch cockpit.QuotaWarmupConfigPatch
+		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&patch); err != nil {
+			writeGatewayAPIError(w, r, http.StatusBadRequest, "invalid_request", "api.err.invalid_request")
+			return
+		}
+		resp, err := cockpit.UpdateQuotaWarmupConfig(patch)
+		if err != nil {
+			slog.Warn("[QuotaWarmup] failed to update config", "err", err)
+			writeGatewayAPIError(w, r, http.StatusInternalServerError, "save_quota_warmup_failed", "api.err.save_auto_switch_failed")
+			return
+		}
+		writeJSON(w, http.StatusOK, resp)
+	})
+	rootMux.HandleFunc("POST /api/v1/cockpit/quota-warmup/trigger", func(w http.ResponseWriter, r *http.Request) {
+		if rejectUnpairedLAN(w, r, "forbidden: pairing required to trigger quota warmup") {
+			return
+		}
+		qp := activeQuotaProxy(p, opts.CLIProxy)
+		if qp == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+				"error": "Antigravity language server unavailable",
+				"code":  "UPSTREAM_UNAVAILABLE",
+			})
+			return
+		}
+		liveEmail, _, _ := qp.GetActiveUserStatus()
+		resp, err := cockpit.TriggerQuotaWarmupNow(r.Context(), cockpit.QuotaWarmupRuntime{
+			ExecuteWarmup: func(ctx context.Context, modelID string) (cockpit.QuotaWarmupExecResult, error) {
+				return qp.RunQuotaWarmup(ctx, modelID)
+			},
+			RefreshAfter: func(ctx context.Context) {
+				cockpit.InvalidateQuotaCache()
+				_, _, _, _ = fetchQuotaPanelSnapshot(qp, false)
+				qp.BroadcastQuotaChanged(liveEmail, cockpit.CurrentAccountEpoch(), "quota_warmup_manual")
+			},
+		})
+		if err != nil {
+			if errors.Is(err, cockpit.ErrQuotaWarmupAlreadyRunning) {
+				writeJSON(w, http.StatusConflict, map[string]string{
+					"error": err.Error(),
+					"code":  "WARMUP_ALREADY_RUNNING",
+				})
+				return
+			}
+			if errors.Is(err, cockpit.ErrQuotaWarmupUnavailable) {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]string{
+					"error": err.Error(),
+					"code":  "UPSTREAM_UNAVAILABLE",
+				})
+				return
+			}
+			writeJSON(w, http.StatusBadGateway, resp)
+			return
+		}
+		writeJSON(w, http.StatusOK, resp)
+	})
 
 	// Shared proxy, file, attachment, WebSocket, and ConnectRPC routes
 	registerProxyRoutes(rootMux, p)

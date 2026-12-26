@@ -1053,6 +1053,187 @@ public struct AutoSwitchResponse: Codable, Sendable, Equatable {
     }
 }
 
+public struct QuotaWarmupConfig: Codable, Sendable, Equatable {
+    public var enabled: Bool
+    public var mode: String // "smart" | "scheduled"
+    public var activeStart: String // "HH:MM"
+    public var activeEnd: String // "HH:MM"
+    public var scheduledTimes: [String]
+    public var maxTriggersPerDay: Int
+    public var minWeeklyRemainingPct: Double
+    public var modelId: String
+
+    public init(
+        enabled: Bool = false,
+        mode: String = "smart",
+        activeStart: String = "07:30",
+        activeEnd: String = "20:00",
+        scheduledTimes: [String] = ["07:30", "12:35", "17:40"],
+        maxTriggersPerDay: Int = 2,
+        minWeeklyRemainingPct: Double = 5.0,
+        modelId: String = "gemini-4-hydrogen-low"
+    ) {
+        self.enabled = enabled
+        self.mode = mode
+        self.activeStart = activeStart
+        self.activeEnd = activeEnd
+        self.scheduledTimes = scheduledTimes
+        self.maxTriggersPerDay = maxTriggersPerDay
+        self.minWeeklyRemainingPct = minWeeklyRemainingPct
+        self.modelId = modelId
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case enabled, mode
+        case activeStart = "active_start"
+        case activeEnd = "active_end"
+        case scheduledTimes = "scheduled_times"
+        case maxTriggersPerDay = "max_triggers_per_day"
+        case minWeeklyRemainingPct = "min_weekly_remaining_pct"
+        case modelId = "model_id"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        self.mode = try c.decodeIfPresent(String.self, forKey: .mode) ?? "smart"
+        self.activeStart = try c.decodeIfPresent(String.self, forKey: .activeStart) ?? "07:30"
+        self.activeEnd = try c.decodeIfPresent(String.self, forKey: .activeEnd) ?? "20:00"
+        self.scheduledTimes = try c.decodeIfPresent([String].self, forKey: .scheduledTimes) ?? ["07:30", "12:35", "17:40"]
+        self.maxTriggersPerDay = try c.decodeIfPresent(Int.self, forKey: .maxTriggersPerDay) ?? 2
+        self.minWeeklyRemainingPct = try c.decodeIfPresent(Double.self, forKey: .minWeeklyRemainingPct) ?? 5.0
+        self.modelId = try c.decodeIfPresent(String.self, forKey: .modelId) ?? "gemini-4-hydrogen-low"
+    }
+}
+
+public struct QuotaWarmupStatus: Codable, Sendable, Equatable {
+    public let state: String
+    public let reason: String?
+    public let lastCheckAt: Int64?
+    public let lastTriggerAt: Int64?
+    public let lastTriggerDurationMs: Int64?
+    public let lastTriggerModel: String?
+    public let lastTriggerError: String?
+    public let lastCleanupOk: Bool
+    public let lastManual: Bool
+    public let triggersToday: Int
+    public let triggersTodayDate: String?
+    public let nextCheckHint: String?
+
+    public init(
+        state: String = "disabled",
+        reason: String? = nil,
+        lastCheckAt: Int64? = nil,
+        lastTriggerAt: Int64? = nil,
+        lastTriggerDurationMs: Int64? = nil,
+        lastTriggerModel: String? = nil,
+        lastTriggerError: String? = nil,
+        lastCleanupOk: Bool = false,
+        lastManual: Bool = false,
+        triggersToday: Int = 0,
+        triggersTodayDate: String? = nil,
+        nextCheckHint: String? = nil
+    ) {
+        self.state = state
+        self.reason = reason
+        self.lastCheckAt = lastCheckAt
+        self.lastTriggerAt = lastTriggerAt
+        self.lastTriggerDurationMs = lastTriggerDurationMs
+        self.lastTriggerModel = lastTriggerModel
+        self.lastTriggerError = lastTriggerError
+        self.lastCleanupOk = lastCleanupOk
+        self.lastManual = lastManual
+        self.triggersToday = triggersToday
+        self.triggersTodayDate = triggersTodayDate
+        self.nextCheckHint = nextCheckHint
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case state, reason
+        case lastCheckAt = "last_check_at"
+        case lastTriggerAt = "last_trigger_at"
+        case lastTriggerDurationMs = "last_trigger_duration_ms"
+        case lastTriggerModel = "last_trigger_model"
+        case lastTriggerError = "last_trigger_error"
+        case lastCleanupOk = "last_cleanup_ok"
+        case lastManual = "last_manual"
+        case triggersToday = "triggers_today"
+        case triggersTodayDate = "triggers_today_date"
+        case nextCheckHint = "next_check_hint"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.state = try c.decodeIfPresent(String.self, forKey: .state) ?? "disabled"
+        self.reason = try c.decodeIfPresent(String.self, forKey: .reason)
+        self.lastCheckAt = try c.decodeIfPresent(Int64.self, forKey: .lastCheckAt)
+        self.lastTriggerAt = try c.decodeIfPresent(Int64.self, forKey: .lastTriggerAt)
+        self.lastTriggerDurationMs = try c.decodeIfPresent(Int64.self, forKey: .lastTriggerDurationMs)
+        self.lastTriggerModel = try c.decodeIfPresent(String.self, forKey: .lastTriggerModel)
+        self.lastTriggerError = try c.decodeIfPresent(String.self, forKey: .lastTriggerError)
+        self.lastCleanupOk = try c.decodeIfPresent(Bool.self, forKey: .lastCleanupOk) ?? false
+        self.lastManual = try c.decodeIfPresent(Bool.self, forKey: .lastManual) ?? false
+        self.triggersToday = try c.decodeIfPresent(Int.self, forKey: .triggersToday) ?? 0
+        self.triggersTodayDate = try c.decodeIfPresent(String.self, forKey: .triggersTodayDate)
+        self.nextCheckHint = try c.decodeIfPresent(String.self, forKey: .nextCheckHint)
+    }
+}
+
+public struct QuotaWarmupTriggerResult: Codable, Sendable, Equatable {
+    public let ok: Bool
+    public let modelId: String?
+    public let modelEnum: String?
+    public let durationMs: Int64?
+    public let cleanupOk: Bool
+    public let error: String?
+
+    enum CodingKeys: String, CodingKey {
+        case ok, error
+        case modelId = "model_id"
+        case modelEnum = "model_enum"
+        case durationMs = "duration_ms"
+        case cleanupOk = "cleanup_ok"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.ok = try c.decodeIfPresent(Bool.self, forKey: .ok) ?? false
+        self.modelId = try c.decodeIfPresent(String.self, forKey: .modelId)
+        self.modelEnum = try c.decodeIfPresent(String.self, forKey: .modelEnum)
+        self.durationMs = try c.decodeIfPresent(Int64.self, forKey: .durationMs)
+        self.cleanupOk = try c.decodeIfPresent(Bool.self, forKey: .cleanupOk) ?? false
+        self.error = try c.decodeIfPresent(String.self, forKey: .error)
+    }
+}
+
+public struct QuotaWarmupResponse: Codable, Sendable, Equatable {
+    public let config: QuotaWarmupConfig
+    public let status: QuotaWarmupStatus
+    public let triggerResult: QuotaWarmupTriggerResult?
+
+    enum CodingKeys: String, CodingKey {
+        case config, status
+        case triggerResult = "trigger_result"
+    }
+
+    public init(
+        config: QuotaWarmupConfig = QuotaWarmupConfig(),
+        status: QuotaWarmupStatus = QuotaWarmupStatus(),
+        triggerResult: QuotaWarmupTriggerResult? = nil
+    ) {
+        self.config = config
+        self.status = status
+        self.triggerResult = triggerResult
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.config = try c.decodeIfPresent(QuotaWarmupConfig.self, forKey: .config) ?? QuotaWarmupConfig()
+        self.status = try c.decodeIfPresent(QuotaWarmupStatus.self, forKey: .status) ?? QuotaWarmupStatus()
+        self.triggerResult = try c.decodeIfPresent(QuotaWarmupTriggerResult.self, forKey: .triggerResult)
+    }
+}
+
 public struct TokenHistoryResponse: Codable, Sendable, Equatable {
     public let updatedAt: Int64
     public let summary: TokenHistorySummary

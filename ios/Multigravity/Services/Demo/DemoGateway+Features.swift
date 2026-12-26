@@ -310,6 +310,91 @@ extension DemoGateway {
         var updatedAt: String
     }
 
+    // MARK: - Demo 5h Quota Auto-Warmup State
+
+    static var demoWarmupEnabled: Bool = false
+    static var demoWarmupMode: String = "smart"
+    static var demoWarmupStart: String = "07:30"
+    static var demoWarmupEnd: String = "20:00"
+    static var demoWarmupSlots: [String] = ["07:30", "12:35", "17:40"]
+    static var demoWarmupMaxPerDay: Int = 2
+    static var demoWarmupTriggersToday: Int = 0
+    static var demoWarmupLastTriggerAt: Int64 = 0
+    static var demoWarmupLastDurationMs: Int64 = 0
+
+    func quotaWarmupPayload(triggerResult: [String: Any]? = nil) -> [String: Any] {
+        lock.lock()
+        defer { lock.unlock() }
+        let state: String
+        if !Self.demoWarmupEnabled {
+            state = "disabled"
+        } else if Self.demoWarmupTriggersToday >= Self.demoWarmupMaxPerDay {
+            state = "daily_cap_reached"
+        } else if Self.demoWarmupLastTriggerAt > 0 {
+            state = "triggered"
+        } else {
+            state = "watching"
+        }
+        var status: [String: Any] = [
+            "state": state,
+            "triggers_today": Self.demoWarmupTriggersToday,
+            "last_cleanup_ok": Self.demoWarmupLastTriggerAt > 0
+        ]
+        if Self.demoWarmupLastTriggerAt > 0 {
+            status["last_trigger_at"] = Self.demoWarmupLastTriggerAt
+            status["last_trigger_duration_ms"] = Self.demoWarmupLastDurationMs
+            status["last_trigger_model"] = "gemini-4-hydrogen-low"
+        } else if Self.demoWarmupMode == "scheduled", let first = Self.demoWarmupSlots.first {
+            status["next_check_hint"] = first
+        }
+        var out: [String: Any] = [
+            "config": [
+                "enabled": Self.demoWarmupEnabled,
+                "mode": Self.demoWarmupMode,
+                "active_start": Self.demoWarmupStart,
+                "active_end": Self.demoWarmupEnd,
+                "scheduled_times": Self.demoWarmupSlots,
+                "max_triggers_per_day": Self.demoWarmupMaxPerDay,
+                "min_weekly_remaining_pct": 5.0,
+                "model_id": "gemini-4-hydrogen-low"
+            ],
+            "status": status
+        ]
+        if let triggerResult {
+            out["trigger_result"] = triggerResult
+        }
+        return out
+    }
+
+    func updateQuotaWarmup(patch: [String: Any]) -> [String: Any] {
+        lock.lock()
+        if let v = patch["enabled"] as? Bool { Self.demoWarmupEnabled = v }
+        if let v = patch["mode"] as? String, v == "smart" || v == "scheduled" { Self.demoWarmupMode = v }
+        if let v = patch["active_start"] as? String, !v.isEmpty { Self.demoWarmupStart = v }
+        if let v = patch["active_end"] as? String, !v.isEmpty { Self.demoWarmupEnd = v }
+        if let arr = patch["scheduled_times"] as? [String], !arr.isEmpty {
+            Self.demoWarmupSlots = Array(Set(arr)).sorted().prefix(4).map { $0 }
+        }
+        if let v = patch["max_triggers_per_day"] as? Int, (1...4).contains(v) { Self.demoWarmupMaxPerDay = v }
+        lock.unlock()
+        return quotaWarmupPayload()
+    }
+
+    func triggerQuotaWarmup() -> [String: Any] {
+        lock.lock()
+        Self.demoWarmupTriggersToday += 1
+        Self.demoWarmupLastTriggerAt = Int64(Date().timeIntervalSince1970 * 1000)
+        Self.demoWarmupLastDurationMs = 3180
+        lock.unlock()
+        return quotaWarmupPayload(triggerResult: [
+            "ok": true,
+            "model_id": "gemini-4-hydrogen-low",
+            "model_enum": "MODEL_PLACEHOLDER_M527",
+            "duration_ms": 3180,
+            "cleanup_ok": true
+        ])
+    }
+
     static var demoModelPrefsByAccount: [String: DemoModelPrefEntry] = [:]
     static var demoModelPrefsDefault: DemoModelPrefEntry? = nil
 

@@ -95,24 +95,45 @@ func startGatewayQuotaGuardian(gp gatewayQuotaGuardianParams) *cockpit.QuotaAler
 				liveTier = q.CurrentAccount.SubscriptionTier
 			}
 			p.ObserveLiveAccountStatus(liveEmail, liveTier)
+			isBusyFn := func() bool {
+				w, cw := gp.getWatcher()
+				if w != nil {
+					if _, idle := w.IdleSince(); !idle {
+						return true
+					}
+				}
+				if cw != nil {
+					if _, idle := cw.IdleSince(); !idle {
+						return true
+					}
+				}
+				return false
+			}
+			qp := activeQuotaProxy(p, cliProxy)
+			cockpit.EvaluateQuotaWarmup(watcherCtx, q, liveEmail, cockpit.QuotaWarmupRuntime{
+				IsBusy: isBusyFn,
+				IsSwitching: func() bool {
+					return p.IsOwnedAccountSwitchActive() || (cliProxy != nil && cliProxy.IsOwnedAccountSwitchActive())
+				},
+				ExecuteWarmup: func(ctx context.Context, modelID string) (cockpit.QuotaWarmupExecResult, error) {
+					if qp == nil {
+						return cockpit.QuotaWarmupExecResult{}, cockpit.ErrQuotaWarmupUnavailable
+					}
+					return qp.RunQuotaWarmup(ctx, modelID)
+				},
+				RefreshAfter: func(ctx context.Context) {
+					cockpit.InvalidateQuotaCache()
+					if qp != nil {
+						_, _, _, _ = fetchQuotaPanelSnapshot(qp, false)
+						qp.BroadcastQuotaChanged(liveEmail, cockpit.CurrentAccountEpoch(), "quota_warmup")
+					}
+				},
+			})
 			if config.StrictAntigravityDataDirEnabled() {
 				return
 			}
 			cockpit.EvaluateAutoSwitch(q, liveEmail, cockpit.AutoSwitchRuntime{
-				IsBusy: func() bool {
-					w, cw := gp.getWatcher()
-					if w != nil {
-						if _, idle := w.IdleSince(); !idle {
-							return true
-						}
-					}
-					if cw != nil {
-						if _, idle := cw.IdleSince(); !idle {
-							return true
-						}
-					}
-					return false
-				},
+				IsBusy: isBusyFn,
 				SwitchAccount: func(accountID string) error {
 					savedPermMode := p.CaptureGlobalPermissionForSwitch(watcherCtx)
 					doneSwitch := p.BeginOwnedAccountSwitch()

@@ -718,7 +718,231 @@ function renderQuotaSheet(data) {
         loadAndRenderAutoSwitchCard(autoWrap);
       }
     }
+
+    const warmupWrap = document.getElementById("quota-warmup-wrap");
+    if (warmupWrap) {
+      const isFreeTier = String(currentAcc?.subscription_tier || "").trim().toUpperCase() === "FREE";
+      loadAndRenderQuotaWarmupCard(warmupWrap, { isFreeTier });
+    }
   }
+}
+
+let cachedQuotaWarmupState = null;
+let quotaWarmupTriggerInFlight = false;
+let quotaWarmupFeedbackText = "";
+
+async function loadAndRenderQuotaWarmupCard(container, opts = {}) {
+  if (!container) return;
+  if (!cachedQuotaWarmupState || opts.force) {
+    try {
+      const resp = await fetch("/api/v1/cockpit/quota-warmup");
+      if (resp.ok) {
+        cachedQuotaWarmupState = await resp.json();
+      }
+    } catch (_) {}
+  }
+  renderQuotaWarmupCard(container, cachedQuotaWarmupState, opts);
+}
+
+function renderQuotaWarmupCard(container, state, opts = {}) {
+  if (!container) return;
+  const tr = (s) => (window.I18n?.t ? window.I18n.t(s) : s);
+  const isFreeTier = Boolean(opts.isFreeTier);
+  const cfg = state?.config || {
+    enabled: false,
+    mode: "smart",
+    active_start: "07:30",
+    active_end: "20:00",
+    scheduled_times: ["07:30", "12:35", "17:40"],
+    max_triggers_per_day: 2,
+    min_weekly_remaining_pct: 5,
+    model_id: "gemini-4-hydrogen-low",
+  };
+  const st = state?.status || { state: "disabled", triggers_today: 0 };
+  const wasOpen = Boolean(container.querySelector("details")?.open);
+  const isEnabled = Boolean(cfg.enabled);
+  const slots = Array.isArray(cfg.scheduled_times) && cfg.scheduled_times.length > 0
+    ? cfg.scheduled_times
+    : ["07:30", "12:35", "17:40"];
+
+  const statusInfo = (() => {
+    if (!isEnabled) return { label: tr("未开启"), cls: "" };
+    switch (st.state) {
+      case "running": return { label: tr("预热中…"), cls: "amber" };
+      case "window_active": return { label: tr("窗口运行中"), cls: "teal" };
+      case "triggered": return { label: `${tr("已触发")} ${st.triggers_today || 0}/${cfg.max_triggers_per_day || 2}`, cls: "green" };
+      case "outside_window": return { label: tr("时段外"), cls: "" };
+      case "daily_cap_reached": return { label: tr("今日达上限"), cls: "amber" };
+      case "weekly_low": return { label: tr("周额度偏低"), cls: "amber" };
+      case "free_tier": return { label: tr("无 5h 窗口"), cls: "" };
+      case "cooldown": return { label: tr("冷却中"), cls: "teal" };
+      case "error": return { label: tr("预热异常"), cls: "err" };
+      default: return { label: cfg.mode === "scheduled" ? tr("定时守候") : tr("智能守候"), cls: "teal" };
+    }
+  })();
+
+  const modeDesc = cfg.mode === "scheduled"
+    ? tr("到点时若 Gemini 5h 尚未激活则自动开表；已在倒计时中则自动跳过")
+    : tr("在生效时段内，只要 Gemini 5h 满额且未倒计时即自动开表；运行中自动跳过");
+
+  const statusMeta = (() => {
+    if (quotaWarmupFeedbackText) {
+      return `<div class="quota-warmup-feedback">${escapeHtml(quotaWarmupFeedbackText)}</div>`;
+    }
+    if (st.last_trigger_at > 0) {
+      const d = new Date(st.last_trigger_at);
+      const hhmm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+      const dur = st.last_trigger_duration_ms > 0 ? ` (${(st.last_trigger_duration_ms / 1000).toFixed(1)}s)` : "";
+      return `<div class="quota-warmup-meta">${escapeHtml(tr("上次预热"))}: ${escapeHtml(hhmm)}${escapeHtml(dur)} · ${escapeHtml(tr("今日"))} ${st.triggers_today || 0}/${cfg.max_triggers_per_day || 2}</div>`;
+    }
+    const hint = st.next_check_hint ? ` · ${tr("下次检查")} ${st.next_check_hint}` : "";
+    return `<div class="quota-warmup-meta">${escapeHtml(tr("今日已触发"))} ${st.triggers_today || 0}/${cfg.max_triggers_per_day || 2}${escapeHtml(hint)}</div>`;
+  })();
+
+  const level2Html = (isEnabled && !isFreeTier) ? `
+    <div class="quota-warmup-advanced">
+      <div class="quota-autoswitch-sublabel">${escapeHtml(tr("触发模式"))}</div>
+      <div class="quota-warmup-seg">
+        <button type="button" class="quota-warmup-seg-btn ${cfg.mode !== "scheduled" ? "active" : ""}" data-wu-mode="smart">${escapeHtml(tr("智能接续"))}</button>
+        <button type="button" class="quota-warmup-seg-btn ${cfg.mode === "scheduled" ? "active" : ""}" data-wu-mode="scheduled">${escapeHtml(tr("定时打卡"))}</button>
+      </div>
+      <div class="quota-warmup-desc">${escapeHtml(modeDesc)}</div>
+
+      ${cfg.mode !== "scheduled" ? `
+        <div class="quota-warmup-inline">
+          <span class="quota-autoswitch-sublabel">${escapeHtml(tr("生效时段"))}</span>
+          <div class="quota-warmup-time-range">
+            <input type="time" class="quota-warmup-time-input" data-wu-start value="${escapeHtml(cfg.active_start || "07:30")}" />
+            <span>–</span>
+            <input type="time" class="quota-warmup-time-input" data-wu-end value="${escapeHtml(cfg.active_end || "20:00")}" />
+          </div>
+        </div>
+      ` : `
+        <div class="quota-warmup-slots-head">
+          <span class="quota-autoswitch-sublabel">${escapeHtml(tr("打卡时间点"))} (${slots.length}/4)</span>
+          ${slots.length < 4 ? `<div class="quota-warmup-add-wrap"><input type="time" class="quota-warmup-time-input" data-wu-new-slot value="09:00" /><button type="button" class="quota-warmup-add-btn" data-wu-add-slot>+ ${escapeHtml(tr("添加"))}</button></div>` : ""}
+        </div>
+        <div class="quota-autoswitch-chips">
+          ${slots.map((s) => `<span class="quota-warmup-slot-pill"><span>${escapeHtml(s)}</span>${slots.length > 1 ? `<button type="button" class="quota-warmup-slot-rm" data-wu-rm-slot="${escapeHtml(s)}">×</button>` : ""}</span>`).join("")}
+        </div>
+      `}
+
+      <div class="quota-warmup-inline">
+        <span class="quota-autoswitch-sublabel">${escapeHtml(tr("每日最多触发"))}</span>
+        <div class="quota-autoswitch-chips">
+          ${[1, 2, 3].map((n) => `<button type="button" class="quota-as-chip ${Number(cfg.max_triggers_per_day || 2) === n ? "active-teal" : ""}" data-wu-cap="${n}">${n} ${escapeHtml(tr("次"))}</button>`).join("")}
+        </div>
+      </div>
+
+      <div class="quota-warmup-guardrails">
+        <div>• ${escapeHtml(tr("轻量模型：Gemini 4 Hydrogen (Low) · 精准命中 5h 池"))}</div>
+        <div>• ${escapeHtml(tr("无痕清理：收到回复后即删临时会话，零历史残留"))}</div>
+        <div>• ${escapeHtml(tr("安全护栏：周额度 ≤5% 或任务运行中自动跳过"))}</div>
+      </div>
+
+      <div class="quota-warmup-status-row">
+        <div>
+          ${statusMeta}
+          ${st.last_trigger_error ? `<div class="quota-warmup-err">${escapeHtml(st.last_trigger_error)}</div>` : ""}
+        </div>
+        <button type="button" class="quota-warmup-test-btn" data-wu-trigger${quotaWarmupTriggerInFlight ? " disabled" : ""}>${escapeHtml(quotaWarmupTriggerInFlight ? tr("预热中…") : tr("立即测试"))}</button>
+      </div>
+
+      <div class="quota-warmup-disclaimer">
+        ⚠ ${escapeHtml(tr("主动向模型发请求会消耗极少量周额度；电脑休眠或退出 Antigravity 时不会触发。请按需开启并自行评估上游策略风险。"))}
+      </div>
+    </div>
+  ` : (isFreeTier
+      ? `<div class="quota-warmup-desc">${escapeHtml(tr("当前免费版账号无 5h 滚动窗口，暂不适用"))}</div>`
+      : `<div class="quota-warmup-desc">${escapeHtml(tr("默认关闭 · 开启后可配置智能接续时段、定时打卡与每日上限"))}</div>`);
+
+  container.innerHTML = `
+    <details class="quota-autoswitch-details quota-warmup-details ${isEnabled ? "enabled" : ""}"${wasOpen ? " open" : ""}>
+      <summary class="quota-autoswitch-summary">
+        <span class="quota-warmup-title">🔥 ${escapeHtml(tr("5h 额度自动预热"))}</span>
+        <span class="quota-autoswitch-badge ${statusInfo.cls}">${escapeHtml(statusInfo.label)}</span>
+      </summary>
+      <div class="quota-autoswitch-body">
+        <label class="quota-autoswitch-row">
+          <div class="quota-warmup-master-text">
+            <div>${escapeHtml(tr("开启 5h 额度自动预热"))}</div>
+            <div class="quota-warmup-desc">${escapeHtml(tr("5h 倒计时未启动时，自动发 1 条极轻请求开表并立即清理临时会话"))}</div>
+          </div>
+          <input type="checkbox" class="ios-switch-input" data-wu-field="enabled"${isEnabled ? " checked" : ""}${isFreeTier ? " disabled" : ""} />
+        </label>
+        ${level2Html}
+      </div>
+    </details>
+  `;
+
+  async function patchWarmup(patch) {
+    quotaWarmupFeedbackText = "";
+    try {
+      const resp = await fetch("/api/v1/cockpit/quota-warmup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (resp.ok) {
+        cachedQuotaWarmupState = await resp.json();
+        renderQuotaWarmupCard(container, cachedQuotaWarmupState, opts);
+      }
+    } catch (_) {}
+  }
+
+  container.querySelector('[data-wu-field="enabled"]')?.addEventListener("change", (e) => {
+    patchWarmup({ enabled: Boolean(e.target.checked) });
+  });
+  container.querySelectorAll("[data-wu-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => patchWarmup({ mode: btn.getAttribute("data-wu-mode") }));
+  });
+  container.querySelector("[data-wu-start]")?.addEventListener("change", (e) => {
+    if (e.target.value) patchWarmup({ active_start: e.target.value });
+  });
+  container.querySelector("[data-wu-end]")?.addEventListener("change", (e) => {
+    if (e.target.value) patchWarmup({ active_end: e.target.value });
+  });
+  container.querySelector("[data-wu-add-slot]")?.addEventListener("click", () => {
+    const val = container.querySelector("[data-wu-new-slot]")?.value;
+    if (!val) return;
+    const next = Array.from(new Set([...slots, val])).sort().slice(0, 4);
+    patchWarmup({ scheduled_times: next });
+  });
+  container.querySelectorAll("[data-wu-rm-slot]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const target = btn.getAttribute("data-wu-rm-slot");
+      const next = slots.filter((s) => s !== target);
+      if (next.length > 0) patchWarmup({ scheduled_times: next });
+    });
+  });
+  container.querySelectorAll("[data-wu-cap]").forEach((btn) => {
+    btn.addEventListener("click", () => patchWarmup({ max_triggers_per_day: Number(btn.getAttribute("data-wu-cap")) }));
+  });
+  container.querySelector("[data-wu-trigger]")?.addEventListener("click", async () => {
+    if (quotaWarmupTriggerInFlight) return;
+    quotaWarmupTriggerInFlight = true;
+    quotaWarmupFeedbackText = "";
+    renderQuotaWarmupCard(container, cachedQuotaWarmupState, opts);
+    try {
+      const resp = await fetch("/api/v1/cockpit/quota-warmup/trigger", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const data = await resp.json().catch(() => null);
+      if (data?.config && data?.status) {
+        cachedQuotaWarmupState = data;
+      }
+      if (resp.ok) {
+        const dur = data?.trigger_result?.duration_ms ? `${(data.trigger_result.duration_ms / 1000).toFixed(1)}s` : "";
+        quotaWarmupFeedbackText = dur
+          ? `${tr("预热成功")} (${dur}) · ${tr("临时会话已清理")}`
+          : tr("预热成功 · 临时会话已清理");
+        if (typeof fetchCockpitQuotas === "function") {
+          fetchCockpitQuotas({ force: false }).catch(() => {});
+        }
+      }
+    } catch (_) {} finally {
+      quotaWarmupTriggerInFlight = false;
+      renderQuotaWarmupCard(container, cachedQuotaWarmupState, opts);
+    }
+  });
 }
 
 let cachedAutoSwitchState = null;

@@ -776,6 +776,12 @@ fun AccountQuotaSheet(
                     }
                 }
 
+                // Section 3: 5h 额度自动预热（面板最底部 · 默认关闭 · 渐进式展开）
+                QuotaWarmupCollapsibleCard(
+                    isFreeTier = current?.isFreeTier == true,
+                    onWarmupTriggered = onLazyRefresh
+                )
+
                 // Footer: Updated at time
                 quotaData?.updatedAt?.takeIf { it > 0 }?.let { timestamp ->
                     val date = Date(timestamp)

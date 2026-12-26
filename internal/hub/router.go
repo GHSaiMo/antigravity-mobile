@@ -424,7 +424,8 @@ func (h *Hub) rejectUnpairedLANRestrictedRoute(w http.ResponseWriter, r *http.Re
 			})
 			return true
 		}
-	case "/api/v1/cockpit/switch", "/api/v1/cockpit/claim-banked-reset", "/api/v1/cockpit/auto-switch":
+	case "/api/v1/cockpit/switch", "/api/v1/cockpit/claim-banked-reset", "/api/v1/cockpit/auto-switch",
+		"/api/v1/cockpit/quota-warmup", "/api/v1/cockpit/quota-warmup/trigger":
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			writeJSON(w, http.StatusForbidden, map[string]string{
 				"error": "forbidden: pairing required",

@@ -28,6 +28,13 @@ public struct AccountQuotaSheet: View {
     @State var autoSwitchResponse: AutoSwitchResponse? = nil
     @State var isAutoSwitchExpanded: Bool = false
     @State var isSavingAutoSwitch: Bool = false
+    @State var quotaWarmupResponse: QuotaWarmupResponse? = nil
+    @State var isQuotaWarmupExpanded: Bool = false
+    @State var isSavingQuotaWarmup: Bool = false
+    @State var isTriggeringQuotaWarmup: Bool = false
+    @State var warmupManualFeedback: String? = nil
+    @State var isAddingWarmupSlot: Bool = false
+    @State var newWarmupSlotDate: Date = AccountQuotaSheet.dateFromHHMM("09:00")
     @State var pendingBankedResetAccount: CockpitAccountQuota? = nil
     @State var pendingBankedReset: BankedQuotaReset? = nil
     @State var pendingBankedResetTotalCount: Int = 0
@@ -239,6 +246,7 @@ public struct AccountQuotaSheet: View {
                 .padding(.vertical, 10)
                 .background(Color(uiColor: .systemGroupedBackground))
 
+                ScrollViewReader { scrollProxy in
                 ScrollView {
                     VStack(spacing: 18) {
                         if selectedTab == 1 {
@@ -367,6 +375,9 @@ public struct AccountQuotaSheet: View {
                                     autoSwitchSectionCard
                                 }
                             }
+
+                            quotaWarmupSectionCard
+                                .id("quotaWarmupCard")
                             
                             if let updated = quotaResponse?.updatedAt, updated > 0 {
                                 let date = Date(timeIntervalSince1970: Double(updated) / 1000.0)
@@ -375,10 +386,34 @@ public struct AccountQuotaSheet: View {
                                     .font(.system(size: 11))
                                     .foregroundColor(.secondary.opacity(0.7))
                                     .padding(.top, 4)
+                                    .id("quotaWarmupBottom")
+                            } else {
+                                Color.clear
+                                    .frame(height: 1)
+                                    .id("quotaWarmupBottom")
                             }
                         }
                     }
                     .padding(16)
+                }
+                .onChange(of: isQuotaWarmupExpanded) { _, expanded in
+                    if expanded {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                            withAnimation(.easeInOut(duration: 0.25)) {
+                                scrollProxy.scrollTo("quotaWarmupBottom", anchor: .bottom)
+                            }
+                        }
+                    }
+                }
+                .onChange(of: quotaWarmupResponse?.config.enabled) { oldVal, newVal in
+                    if newVal == true && oldVal != true && isQuotaWarmupExpanded {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                            withAnimation(.easeInOut(duration: 0.28)) {
+                                scrollProxy.scrollTo("quotaWarmupBottom", anchor: .bottom)
+                            }
+                        }
+                    }
+                }
                 }
             }
             .background(Color(uiColor: .systemGroupedBackground))
@@ -451,6 +486,7 @@ public struct AccountQuotaSheet: View {
             .presentationDragIndicator(.visible)
             .task {
                 await loadAutoSwitchConfig()
+                await loadQuotaWarmupConfig()
                 guard let onAppearFetch = onAppearFetch else { return }
                 await onAppearFetch()
                 while !Task.isCancelled {
