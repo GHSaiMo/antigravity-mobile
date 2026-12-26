@@ -97,6 +97,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
@@ -721,7 +722,7 @@ fun MessageBubble(
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(colors.surface)
                                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-                                    .clickable { onPlanClick?.invoke(f.path, f.name) }
+                                    .clickable(role = Role.Button) { onPlanClick?.invoke(f.path, f.name) }
                                     .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1079,75 +1080,68 @@ fun MessageBubble(
                             scale = bodyScale
                         )
                     }
-                    val hasSkillDefLinks = remember(userAnnotatedText) {
-                        userAnnotatedText.getStringAnnotations(
-                            tag = SlashCommandTextRenderer.SKILL_DEF_ANNOTATION_TAG,
-                            start = 0,
-                            end = userAnnotatedText.length
-                        ).isNotEmpty()
-                    }
-                    val hasWebUrlLinks = remember(userAnnotatedText) {
-                        userAnnotatedText.getStringAnnotations(
-                            tag = SlashCommandTextRenderer.WEB_URL_ANNOTATION_TAG,
-                            start = 0,
-                            end = userAnnotatedText.length
-                        ).isNotEmpty()
-                    }
+                    val hasPlanClick = onPlanClick != null
+                    val latestOnPlanClick by rememberUpdatedState(onPlanClick)
                     var userTextLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
                     val userHaptic = rememberHaptic()
                     val latestUserTextCallbacks by rememberUpdatedState(LocalTextInteractionCallbacks.current)
-                    val userTextLinkModifier = if ((hasSkillDefLinks && onPlanClick != null) || hasWebUrlLinks) {
-                        Modifier.pointerInput(userAnnotatedText, onPlanClick) {
+                    val isUserBubbleExport = LocalShareExport.current
+                    val userActionableLinks = remember(userAnnotatedText, hasPlanClick, isUserBubbleExport) {
+                        if (isUserBubbleExport) {
+                            emptyList()
+                        } else {
+                            extractActionableUserBubbleLinks(
+                                annotatedString = userAnnotatedText,
+                                hasPlanClick = hasPlanClick
+                            )
+                        }
+                    }
+                    var showUserLinkPickerDialog by remember(userActionableLinks) { mutableStateOf(false) }
+
+                    fun openUserBubbleLink(link: RichTextAccessibleLink) {
+                        if (link.isExternalWeb) {
+                            val canonicalUrl = canonicalWebUrlString(link.url)
+                            if (isExternalWebUrl(canonicalUrl) && isSafeExternalHttpUrl(canonicalUrl)) {
+                                val onExternalTap = latestUserTextCallbacks.onExternalLinkTapped
+                                if (onExternalTap != null) {
+                                    userHaptic.light()
+                                    onExternalTap(PendingExternalLinkAction(url = canonicalUrl, label = null))
+                                } else {
+                                    try {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(canonicalUrl)).apply {
+                                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                        }
+                                        context.startActivity(intent)
+                                    } catch (_: Exception) {}
+                                }
+                            } else if (isSafeExternalHttpUrl(canonicalUrl)) {
+                                try {
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(canonicalUrl)).apply {
+                                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                    }
+                                    context.startActivity(intent)
+                                } catch (_: Exception) {}
+                            }
+                        } else {
+                            latestOnPlanClick?.invoke(link.url, link.decodedTitle)
+                        }
+                    }
+
+                    val userTextLinkModifier = if (userActionableLinks.isNotEmpty()) {
+                        Modifier.pointerInput(userAnnotatedText, hasPlanClick) {
                             detectTapGestures(
                                 onTap = { pos ->
                                     val layout = userTextLayoutResult
                                     if (layout != null) {
                                         val offset = layout.getOffsetForPosition(pos)
-                                        val webHit = userAnnotatedText.getStringAnnotations(
-                                            tag = SlashCommandTextRenderer.WEB_URL_ANNOTATION_TAG,
-                                            start = offset,
-                                            end = offset
-                                        ).firstOrNull()
-                                        if (webHit != null) {
-                                            val canonicalUrl = canonicalWebUrlString(webHit.item)
-                                            if (isExternalWebUrl(canonicalUrl) && isSafeExternalHttpUrl(canonicalUrl)) {
-                                                val onExternalTap = latestUserTextCallbacks.onExternalLinkTapped
-                                                if (onExternalTap != null) {
-                                                    userHaptic.light()
-                                                    onExternalTap(PendingExternalLinkAction(url = canonicalUrl, label = null))
-                                                } else {
-                                                    try {
-                                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(canonicalUrl)).apply {
-                                                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                                                        }
-                                                        context.startActivity(intent)
-                                                    } catch (_: Exception) {}
-                                                }
-                                            } else if (isSafeExternalHttpUrl(canonicalUrl)) {
-                                                try {
-                                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(canonicalUrl)).apply {
-                                                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                                                    }
-                                                    context.startActivity(intent)
-                                                } catch (_: Exception) {}
-                                            }
+                                        val tappedLink = resolveUserBubbleLinkAtOffset(
+                                            annotatedString = userAnnotatedText,
+                                            offset = offset,
+                                            hasPlanClick = latestOnPlanClick != null
+                                        )
+                                        if (tappedLink != null) {
+                                            openUserBubbleLink(tappedLink)
                                             return@detectTapGestures
-                                        }
-                                        if (onPlanClick != null) {
-                                            val hit = userAnnotatedText.getStringAnnotations(
-                                                tag = SlashCommandTextRenderer.SKILL_DEF_ANNOTATION_TAG,
-                                                start = offset,
-                                                end = offset
-                                            ).firstOrNull()
-                                            if (hit != null) {
-                                                val parts = hit.item.split("\n", limit = 2)
-                                                val defPath = parts.getOrNull(0).orEmpty()
-                                                val skillName = parts.getOrNull(1).orEmpty().ifBlank { "SKILL.md" }
-                                                if (defPath.isNotBlank()) {
-                                                    onPlanClick(defPath, "$skillName · SKILL.md")
-                                                    return@detectTapGestures
-                                                }
-                                            }
                                         }
                                     }
                                     focusManager.clearFocus()
@@ -1163,13 +1157,70 @@ fun MessageBubble(
                     }
 
                     val openUserContextMenu: () -> Unit = { showContextMenu = true }
-                    val userMenuActionModifier = Modifier.semantics {
-                        customActions = listOf(
-                            CustomAccessibilityAction("更多操作".loc) {
-                                openUserContextMenu()
-                                true
+                    val userMenuActionModifier = if (isUserBubbleExport) {
+                        Modifier
+                    } else {
+                        Modifier.semantics {
+                            customActions = listOf(
+                                CustomAccessibilityAction("更多操作".loc) {
+                                    openUserContextMenu()
+                                    true
+                                }
+                            )
+                        }
+                    }
+                    val userTextSemanticsModifier = if (isUserBubbleExport) {
+                        Modifier
+                    } else {
+                        val menuLabel = "更多操作".loc
+                        val openPrefix = if (userActionableLinks.isNotEmpty()) "打开".loc else ""
+                        val openLinkLabel = if (userActionableLinks.isNotEmpty()) "打开链接".loc else ""
+                        val linkActionEntries = if (userActionableLinks.size > 1) {
+                            buildAccessibleLinkCustomActionEntries(
+                                links = userActionableLinks,
+                                openPrefix = openPrefix,
+                                fallbackOpenLinkLabel = openLinkLabel,
+                                reservedLabels = setOf(menuLabel)
+                            )
+                        } else {
+                            emptyList()
+                        }
+                        Modifier.semantics {
+                            if (userActionableLinks.size == 1) {
+                                val singleLink = userActionableLinks[0]
+                                onClick(
+                                    label = formatRichTextLinkActionLabel(
+                                        openPrefix = openPrefix,
+                                        fallbackOpenLinkLabel = openLinkLabel,
+                                        displayLabel = singleLink.displayLabel
+                                    )
+                                ) {
+                                    openUserBubbleLink(singleLink)
+                                    true
+                                }
+                            } else if (userActionableLinks.size > 1) {
+                                onClick(label = openLinkLabel) {
+                                    showUserLinkPickerDialog = true
+                                    true
+                                }
                             }
-                        )
+                            customActions = buildList {
+                                linkActionEntries.forEach { entry ->
+                                    add(
+                                        CustomAccessibilityAction(entry.label) {
+                                            openUserBubbleLink(entry.link)
+                                            true
+                                        }
+                                    )
+                                }
+                                add(
+                                    CustomAccessibilityAction(menuLabel) {
+                                        openUserContextMenu()
+                                        true
+                                    }
+                                )
+                            }
+                        }
                     }
                     if (isCollapsibleLongPrompt) {
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -1205,7 +1256,7 @@ fun MessageBubble(
                                             fontSize = (15.5f * bodyScale).sp,
                                             lineHeight = (21f * bodyScale).sp,
                                             onTextLayout = { userTextLayoutResult = it },
-                                            modifier = userTextLinkModifier.then(userMenuActionModifier)
+                                            modifier = userTextLinkModifier.then(userTextSemanticsModifier)
                                         )
                                     } else {
                                         // 视觉上折叠为局部预览，同时保留完整文本语义供读屏软件直接一口气朗读全文
@@ -1225,7 +1276,7 @@ fun MessageBubble(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .then(userTextLinkModifier)
-                                                    .then(userMenuActionModifier)
+                                                    .then(userTextSemanticsModifier)
                                             )
                                             Box(
                                                 modifier = Modifier
@@ -1324,10 +1375,19 @@ fun MessageBubble(
                                     fontSize = (15.5f * bodyScale).sp,
                                     lineHeight = (21f * bodyScale).sp,
                                     onTextLayout = { userTextLayoutResult = it },
-                                    modifier = userTextLinkModifier.then(userMenuActionModifier)
+                                    modifier = userTextLinkModifier.then(userTextSemanticsModifier)
                                 )
                             }
                         }
+                    }
+
+                    if (showUserLinkPickerDialog && userActionableLinks.size > 1) {
+                        AccessibleLinkPickerDialog(
+                            links = userActionableLinks,
+                            colors = colors,
+                            onSelect = { openUserBubbleLink(it) },
+                            onDismiss = { showUserLinkPickerDialog = false }
+                        )
                     }
 
                     DropdownMenu(
@@ -1457,6 +1517,7 @@ fun MessageBubble(
                 // Agent Bubble: Card background, textPrimary, 18.dp radius with subtle soft shadow
                 // 非流式状态下：长按文字直接原位选字；长按气泡边缘或文字行尾空白处弹出菜单（菜单内仍保留「选择文本」兜底）
                 var showAgentMenu by remember { mutableStateOf(false) }
+                val hasAgentMenu = hasAgentBubbleContextMenu(displayText) && !LocalShareExport.current
                 val allowDirectSelection = !isStreaming && !LocalShareExport.current
                 Column(
                     modifier = Modifier
@@ -1470,12 +1531,16 @@ fun MessageBubble(
                         .clip(RoundedCornerShape(18.dp))
                         .background(colors.agentBubbleBg)
                         .border(0.5.dp, colors.border, RoundedCornerShape(18.dp))
-                        .pointerInput(Unit) {
+                        .pointerInput(hasAgentMenu) {
                             detectTapGestures(
                                 onTap = { focusManager.clearFocus() },
-                                onLongPress = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    showAgentMenu = true
+                                onLongPress = if (hasAgentMenu) {
+                                    {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        showAgentMenu = true
+                                    }
+                                } else {
+                                    null
                                 }
                             )
                         }
@@ -1704,12 +1769,26 @@ fun MessageBubble(
                     }
 
                     if (hasArtifacts) {
+                        val artifactMenuModifier = if (hasAgentMenu) {
+                            val artifactMenuLabel = "更多操作".loc
+                            Modifier.semantics {
+                                customActions = listOf(
+                                    CustomAccessibilityAction(artifactMenuLabel) {
+                                        showAgentMenu = true
+                                        true
+                                    }
+                                )
+                            }
+                        } else {
+                            Modifier
+                        }
                         message.artifacts!!.forEach { artifact ->
                             ArtifactPreviewCard(
                                 artifact = artifact,
                                 onClick = {
                                     onPlanClick?.invoke(artifact.uri, artifact.title)
-                                }
+                                },
+                                modifier = artifactMenuModifier
                             )
                         }
                     }
@@ -1867,7 +1946,7 @@ fun ArtifactPreviewCard(
             .clip(RoundedCornerShape(12.dp))
             .background(colors.surfaceVariant.copy(alpha = 0.85f))
             .border(0.8.dp, colors.border.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-            .clickable {
+            .clickable(role = Role.Button) {
                 haptic.medium()
                 onClick()
             }
@@ -1941,6 +2020,108 @@ fun SimpleMarkdownContent(
     )
 }
 
+
+internal fun hasAgentBubbleContextMenu(displayText: String): Boolean {
+    return displayText.isNotBlank()
+}
+
+private fun resolveUserWebUrlAnnotation(
+    annotatedString: AnnotatedString,
+    ann: AnnotatedString.Range<String>
+): RichTextAccessibleLink? {
+    val canonicalUrl = canonicalWebUrlString(ann.item.trim())
+    if (!isSafeExternalHttpUrl(canonicalUrl)) return null
+    val labelText = annotatedString.text
+        .substring(ann.start.coerceIn(0, annotatedString.length), ann.end.coerceIn(0, annotatedString.length))
+        .trim()
+        .ifEmpty { extractDisplayHost(canonicalUrl) }
+    return RichTextAccessibleLink(
+        url = canonicalUrl,
+        label = null,
+        decodedTitle = labelText,
+        displayLabel = labelText,
+        isExternalWeb = true,
+        start = ann.start,
+        end = ann.end
+    )
+}
+
+private fun resolveUserSkillDefAnnotation(
+    ann: AnnotatedString.Range<String>
+): RichTextAccessibleLink? {
+    val parts = ann.item.split("\n", limit = 2)
+    val defPath = parts.getOrNull(0).orEmpty().trim()
+    val skillName = parts.getOrNull(1).orEmpty().ifBlank { "SKILL.md" }
+    if (defPath.isBlank()) return null
+    val title = "$skillName · SKILL.md"
+    return RichTextAccessibleLink(
+        url = defPath,
+        label = title,
+        decodedTitle = title,
+        displayLabel = title,
+        isExternalWeb = false,
+        start = ann.start,
+        end = ann.end
+    )
+}
+
+internal fun resolveUserBubbleLinkAtOffset(
+    annotatedString: AnnotatedString,
+    offset: Int,
+    hasPlanClick: Boolean
+): RichTextAccessibleLink? {
+    if (annotatedString.isEmpty()) return null
+    val safeOffset = offset.coerceIn(0, annotatedString.length)
+    annotatedString.getStringAnnotations(
+        tag = SlashCommandTextRenderer.WEB_URL_ANNOTATION_TAG,
+        start = safeOffset,
+        end = safeOffset
+    ).firstOrNull()?.let { ann ->
+        resolveUserWebUrlAnnotation(annotatedString, ann)?.let { return it }
+    }
+    if (hasPlanClick) {
+        annotatedString.getStringAnnotations(
+            tag = SlashCommandTextRenderer.SKILL_DEF_ANNOTATION_TAG,
+            start = safeOffset,
+            end = safeOffset
+        ).firstOrNull()?.let { ann ->
+            resolveUserSkillDefAnnotation(ann)?.let { return it }
+        }
+    }
+    return null
+}
+
+internal fun extractActionableUserBubbleLinks(
+    annotatedString: AnnotatedString,
+    hasPlanClick: Boolean
+): List<RichTextAccessibleLink> {
+    if (annotatedString.isEmpty()) return emptyList()
+    val candidates = ArrayList<RichTextAccessibleLink>()
+
+    annotatedString.getStringAnnotations(
+        tag = SlashCommandTextRenderer.WEB_URL_ANNOTATION_TAG,
+        start = 0,
+        end = annotatedString.length
+    ).forEach { ann ->
+        resolveUserWebUrlAnnotation(annotatedString, ann)?.let { candidates.add(it) }
+    }
+
+    if (hasPlanClick) {
+        annotatedString.getStringAnnotations(
+            tag = SlashCommandTextRenderer.SKILL_DEF_ANNOTATION_TAG,
+            start = 0,
+            end = annotatedString.length
+        ).forEach { ann ->
+            resolveUserSkillDefAnnotation(ann)?.let { candidates.add(it) }
+        }
+    }
+
+    if (candidates.size <= 1) return candidates
+    val seen = HashSet<String>(candidates.size)
+    return candidates
+        .sortedBy { it.start }
+        .filter { seen.add(it.url) }
+}
 
 private data class ShareCardRequest(
     val content: String,

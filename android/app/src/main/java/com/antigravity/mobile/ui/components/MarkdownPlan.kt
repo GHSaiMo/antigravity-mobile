@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -218,7 +219,7 @@ fun PlanButtonView(
             .clip(RoundedCornerShape(8.dp))
             .background(colors.accentBlue.copy(alpha = 0.12f))
             .border(1.dp, colors.accentBlue.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-            .clickable {
+            .clickable(role = Role.Button) {
                 haptic.light()
                 onClick()
             }
