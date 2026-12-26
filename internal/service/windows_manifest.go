@@ -475,6 +475,10 @@ func escapePowerShellSingleQuoteContent(raw string) string {
 // the registered scheduled task to userID's exact Windows SID. This allows a non-elevated
 // LeastPrivilege mgy.exe service process to query and restart its own Admin-registered task
 // during remote self-update without relaxing RunLevel=LeastPrivilege.
+//
+// Windows Task Scheduler commonly stores task DACLs in non-canonical order (inherited ACEs
+// preceding explicit ACEs), causing .NET DiscretionaryAcl.AddAccess to throw
+// InvalidOperationException unless the DACL is canonicalized first.
 func BuildWindowsTaskGrantUserExecuteACLScript(taskName, userID string) string {
 	escTask := escapePowerShellSingleQuoteContent(taskName)
 	escUser := escapePowerShellSingleQuoteContent(userID)
@@ -487,6 +491,24 @@ func BuildWindowsTaskGrantUserExecuteACLScript(taskName, userID string) string {
 			"$sid = (New-Object System.Security.Principal.NTAccount('%s')).Translate([System.Security.Principal.SecurityIdentifier])\n"+
 			"$sddl = $task.GetSecurityDescriptor(0x4)\n"+
 			"$sd = New-Object System.Security.AccessControl.CommonSecurityDescriptor($false, $false, $sddl)\n"+
+			"if (-not $sd.DiscretionaryAcl.IsCanonical) {\n"+
+			"  $canon = New-Object System.Security.AccessControl.DiscretionaryAcl($false, $false, 0)\n"+
+			"  $exp = @(); $inh = @()\n"+
+			"  foreach ($ace in $sd.DiscretionaryAcl) {\n"+
+			"    if ($ace.IsInherited) { $inh += $ace } else { $exp += $ace }\n"+
+			"  }\n"+
+			"  foreach ($grp in @($exp, $inh)) {\n"+
+			"    foreach ($t in @([System.Security.AccessControl.AceType]::AccessDenied, [System.Security.AccessControl.AceType]::AccessAllowed)) {\n"+
+			"      foreach ($a in $grp) {\n"+
+			"        if ($a.AceType -eq $t) {\n"+
+			"          $ct = if ($t -eq [System.Security.AccessControl.AceType]::AccessDenied) { [System.Security.AccessControl.AccessControlType]::Deny } else { [System.Security.AccessControl.AccessControlType]::Allow }\n"+
+			"          $canon.AddAccess($ct, $a.SecurityIdentifier, $a.AccessMask, $a.InheritanceFlags, $a.PropagationFlags)\n"+
+			"        }\n"+
+			"      }\n"+
+			"    }\n"+
+			"  }\n"+
+			"  $sd.DiscretionaryAcl = $canon\n"+
+			"}\n"+
 			"$sd.DiscretionaryAcl.AddAccess([System.Security.AccessControl.AccessControlType]::Allow, $sid, 0x1200A9, [System.Security.AccessControl.InheritanceFlags]::None, [System.Security.AccessControl.PropagationFlags]::None)\n"+
 			"$newSddl = $sd.GetSddlForm([System.Security.AccessControl.AccessControlSections]::Access)\n"+
 			"$task.SetSecurityDescriptor($newSddl, 0)\n"+

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"os/user"
@@ -322,7 +323,11 @@ func (m *windowsManager) registerTaskXML(ctx context.Context, cfg InstallConfig,
 
 func (m *windowsManager) grantTaskUserExecuteACL(ctx context.Context, userID string) {
 	encoded := EncodePowerShellCommand(BuildWindowsTaskGrantUserExecuteACLScript(m.taskName, userID))
-	_, _ = runHiddenStdout(ctx, 10*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded)
+	out, err := runHiddenCmd(ctx, 10*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded)
+	if err != nil || !strings.Contains(out, "MGY_ACL_OK") {
+		slog.Warn("⚠️ [Service] 授予计划任务执行权限失败，非提权远程自更新可能回退直启",
+			"task", m.taskName, "user", userID, "err", err, "out", strings.TrimSpace(out))
+	}
 }
 
 func (m *windowsManager) Uninstall(ctx context.Context) (bool, error) {

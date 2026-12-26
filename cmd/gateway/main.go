@@ -84,6 +84,12 @@ func main() {
 		return
 	}
 
+	// Fast-path: internal Windows out-of-job self-restart helper (`mgy __self-restart-helper`)
+	// must run before loading gateway config, i18n, or acquiring the instance lock.
+	if len(os.Args) >= 2 && os.Args[1] == selfRestartHelperSubcommand {
+		os.Exit(runSelfRestartHelperCmd(os.Args[2:]))
+	}
+
 	// 0. Initialize CLI language early from --lang / env so even flag parse errors are localized.
 	i18n.Init(preScanLangFlag(os.Args[1:]))
 
