@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Local & CI unified iOS verification gate (zero DerivedData retained on disk).
+# Usage:
+#   bash scripts/test-ios-local.sh              # Run all 6 Swift/ShareExtension regression suites + clean unsigned xcodebuild
+#   bash scripts/test-ios-local.sh --tests-only # Run only the 6 fast regression suites (~4s)
+#   bash scripts/test-ios-local.sh --no-clean   # Run all 6 regression suites + incremental unsigned xcodebuild (used by CI)
+
+ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT_DIR"
+
+TESTS_ONLY=false
+CLEAN_BUILD=true
+
+for arg in "$@"; do
+  case "$arg" in
+    --tests-only)
+      TESTS_ONLY=true
+      ;;
+    --no-clean)
+      CLEAN_BUILD=false
+      ;;
+    -h|--help)
+      sed -n '3,9p' "$0" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $arg" >&2
+      exit 2
+      ;;
+  esac
+done
+
+if [ -z "${DEVELOPER_DIR:-}" ] && [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
+  export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
+fi
+
+TMP_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/mgy-ios-tests.XXXXXX")"
+DD_DIR=""
+cleanup() {
+  rm -rf "$TMP_DIR"
+  if [ -n "$DD_DIR" ]; then
+    rm -rf "$DD_DIR"
+  fi
+}
+trap cleanup EXIT
+
+echo "▶ [1/7] ShareExtension regression tests"
+bash scripts/test-ios-share-extension.sh
+
+echo "▶ [2/7] ChatMessageWindow regression tests"
+swiftc -parse-as-library \
+  ios/Multigravity/Views/ChatMessageWindow.swift \
+  ios/Tests/ChatMessageWindowTests.swift \
+  -o "$TMP_DIR/chat-window-tests"
+"$TMP_DIR/chat-window-tests"
+
+echo "▶ [3/7] BalancedTextConcat regression tests"
+swiftc -parse-as-library \
+  ios/Multigravity/Views/BalancedTextConcat.swift \
+  ios/Tests/BalancedTextConcatTests.swift \
+  -o "$TMP_DIR/balanced-text-concat-tests"
+"$TMP_DIR/balanced-text-concat-tests"
+
+echo "▶ [4/7] PushPermissionSyncPolicy regression tests"
+swiftc -parse-as-library \
+  ios/Multigravity/Services/PushPermissionSyncPolicy.swift \
+  ios/Tests/PushPermissionSyncPolicyTests.swift \
+  -o "$TMP_DIR/push-permission-sync-policy-tests"
+"$TMP_DIR/push-permission-sync-policy-tests"
+
+echo "▶ [5/7] LiveActivityZombieGuard regression tests"
+swiftc -parse-as-library \
+  ios/ActivityExtension/LiveActivityStalePolicy.swift \
+  ios/Multigravity/Services/LiveActivityUploadPolicy.swift \
+  ios/Multigravity/Services/LiveActivityRetentionPolicy.swift \
+  ios/Tests/LiveActivityZombieGuardTests.swift \
+  -o "$TMP_DIR/live-activity-zombie-tests"
+"$TMP_DIR/live-activity-zombie-tests"
+
+echo "▶ [6/7] AudioInputSessionPolicy regression tests"
+swiftc -parse-as-library \
+  ios/Multigravity/Services/AudioInputSessionPolicy.swift \
+  ios/Tests/AudioInputSessionPolicyTests.swift \
+  -o "$TMP_DIR/audio-input-session-policy-tests"
+"$TMP_DIR/audio-input-session-policy-tests"
+
+if [ "$TESTS_ONLY" = "true" ]; then
+  echo "✅ All 6 iOS regression test suites passed (--tests-only)."
+  exit 0
+fi
+
+DD_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/mgy-ios-dd.XXXXXX")"
+if [ "$CLEAN_BUILD" = "true" ]; then
+  echo "▶ [7/7] Headless unsigned xcodebuild (clean build, DerivedData -> $DD_DIR)"
+  xcodebuild \
+    -project ios/Multigravity.xcodeproj \
+    -scheme Multigravity \
+    -destination 'generic/platform=iOS' \
+    -derivedDataPath "$DD_DIR" \
+    clean build \
+    CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
+else
+  echo "▶ [7/7] Headless unsigned xcodebuild (build, DerivedData -> $DD_DIR)"
+  xcodebuild \
+    -project ios/Multigravity.xcodeproj \
+    -scheme Multigravity \
+    -destination 'generic/platform=iOS' \
+    -derivedDataPath "$DD_DIR" \
+    build \
+    CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
+fi
+
+echo "✅ iOS local gate passed (6 regression suites + unsigned xcodebuild, zero DerivedData retained)."
