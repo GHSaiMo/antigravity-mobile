@@ -100,7 +100,7 @@ func pruneHierarchyCacheLocked() {
 		return
 	}
 	for cid, meta := range hierarchyCache {
-		if IsDeletedCascade(cid) || (meta.parentID == "" && !meta.hiddenAlways && !meta.defaultCLIProject && !meta.hasSubagentOrScript) {
+		if IsDeletedCascade(cid) || (meta.parentID == "" && !meta.hiddenAlways && !meta.defaultCLIProject && !meta.hasSubagentOrScript && !meta.isStandaloneFork && !meta.interactivelyResumed) {
 			delete(hierarchyCache, cid)
 			if len(hierarchyCache) <= maxHierarchyCacheEntries*3/4 {
 				return
@@ -116,11 +116,32 @@ func pruneHierarchyCacheLocked() {
 }
 
 type hierarchyMeta struct {
-	parentID            string
-	depth               int
-	hiddenAlways        bool
-	defaultCLIProject   bool
-	hasSubagentOrScript bool
+	parentID             string
+	depth                int
+	hiddenAlways         bool
+	defaultCLIProject    bool
+	hasSubagentOrScript  bool
+	isStandaloneFork     bool
+	interactivelyResumed bool
+}
+
+func isHierarchyDBStampStale(dbPath string) bool {
+	if strings.TrimSpace(dbPath) == "" {
+		return false
+	}
+	curStampVal, hasStampVal := readSQLiteDBStampKey(dbPath)
+	if !hasStampVal {
+		return false
+	}
+	hierarchyMu.RLock()
+	defer hierarchyMu.RUnlock()
+	if hierarchyDBStamp == "" {
+		return true
+	}
+	if prevVal, ok := hierarchyDBStampByPath[dbPath]; ok {
+		return curStampVal != prevVal
+	}
+	return curStampVal != hierarchyDBStampVal
 }
 
 type sqliteDBStampKey struct {
@@ -819,6 +840,8 @@ func seedHierarchyCacheFromSummaries(summaries map[string]map[string]interface{}
 		pruneHierarchyCacheLocked()
 	}
 	for cid, s := range summaries {
+		isSideQ := isSideQuestionTrajectoryMap(s, cid)
+		isStandalone := (cid != "" && isKnownStandaloneCascade(cid)) || isStandaloneForkSummaryMap(s)
 		pid, _ := s["parentConversationId"].(string)
 		depth := 0
 		switch d := s["nestingDepth"].(type) {
@@ -827,17 +850,23 @@ func seedHierarchyCacheFromSummaries(summaries map[string]map[string]interface{}
 		case float64:
 			depth = int(d)
 		}
+		if isSideQ || isStandalone {
+			pid = ""
+			depth = 0
+		}
 		if len(hierarchyCache) >= maxHierarchyCacheEntries {
 			if _, exists := hierarchyCache[cid]; !exists {
 				pruneHierarchyCacheLocked()
 			}
 		}
 		hierarchyCache[cid] = hierarchyMeta{
-			parentID:            pid,
-			depth:               depth,
-			hiddenAlways:        isHiddenConversationMap(s, cid),
-			defaultCLIProject:   isDefaultCLISessionMap(s, cid),
-			hasSubagentOrScript: isSubagentTrajectoryMap(s, cid),
+			parentID:             pid,
+			depth:                depth,
+			hiddenAlways:         isHiddenConversationMap(s, cid),
+			defaultCLIProject:    isDefaultCLISessionMap(s, cid),
+			hasSubagentOrScript:  !isSideQ && !isStandalone && isSubagentTrajectoryMap(s, cid),
+			isStandaloneFork:     isStandalone,
+			interactivelyResumed: isSummaryInteractivelyResumed(s),
 		}
 		if pid != "" {
 			registerSubagentLink(pid, cid)
@@ -975,30 +1004,54 @@ func EnrichSummariesHierarchyForDB(ctx context.Context, dbPath string, summaries
 		if pureRows, pureErr := readConversationSummariesPureGo(dbPath); pureErr == nil {
 			res = make(map[string]hierarchyMeta, len(pureRows))
 			for _, r := range pureRows {
+				isStandalone := (!r.IsSideQuestion && strings.TrimSpace(r.ForkParentConversationID) != "") || isKnownStandaloneCascade(r.ConversationID)
 				hiddenAlways, defaultCLI, hasSub := classifyPureSummaryRowVisibility(r)
-				res[r.ConversationID] = hierarchyMeta{
-					parentID:            r.ParentConversationID,
-					depth:               r.NestingDepth,
-					hiddenAlways:        hiddenAlways,
-					defaultCLIProject:   defaultCLI,
-					hasSubagentOrScript: hasSub,
+				pid := r.ParentConversationID
+				depth := r.NestingDepth
+				if r.IsSideQuestion || isStandalone {
+					pid = ""
+					depth = 0
+					hasSub = false
+					if isStandalone {
+						hiddenAlways = false
+					}
 				}
-				if r.ParentConversationID != "" {
-					registerSubagentLink(r.ParentConversationID, r.ConversationID)
+				res[r.ConversationID] = hierarchyMeta{
+					parentID:             pid,
+					depth:                depth,
+					hiddenAlways:         hiddenAlways,
+					defaultCLIProject:    defaultCLI,
+					hasSubagentOrScript:  hasSub,
+					isStandaloneFork:     isStandalone,
+					interactivelyResumed: r.InteractivelyResumed,
+				}
+				if pid != "" {
+					registerSubagentLink(pid, r.ConversationID)
 				}
 			}
 		} else if rows, cliErr := fetchHierarchyViaSQLiteCLI(context.Background(), dbPath); cliErr == nil {
 			// Detached context so one cancelled waiter never aborts a shared singleflight DB scan.
 			res = make(map[string]hierarchyMeta, len(rows))
 			for _, r := range rows {
-				res[r.ConversationID] = hierarchyMeta{
-					parentID:          r.ParentConversationID,
-					depth:             r.NestingDepth,
-					hiddenAlways:      isSubagentSourceValue(r.Source),
-					defaultCLIProject: strings.TrimSpace(r.ProjectID) == defaultCLIProjectID,
+				isSideQ := defaultBtwTracker.isSideQuestion(r.ConversationID)
+				isStandalone := isKnownStandaloneCascade(r.ConversationID)
+				pid := r.ParentConversationID
+				depth := r.NestingDepth
+				hiddenAlways := isSubagentSourceValue(r.Source)
+				if isSideQ || isStandalone {
+					pid = ""
+					depth = 0
+					hiddenAlways = false
 				}
-				if r.ParentConversationID != "" {
-					registerSubagentLink(r.ParentConversationID, r.ConversationID)
+				res[r.ConversationID] = hierarchyMeta{
+					parentID:          pid,
+					depth:             depth,
+					hiddenAlways:      hiddenAlways,
+					defaultCLIProject: strings.TrimSpace(r.ProjectID) == defaultCLIProjectID,
+					isStandaloneFork:  isStandalone,
+				}
+				if pid != "" {
+					registerSubagentLink(pid, r.ConversationID)
 				}
 			}
 		} else {
@@ -1009,6 +1062,8 @@ func EnrichSummariesHierarchyForDB(ctx context.Context, dbPath string, summaries
 			}
 			res = make(map[string]hierarchyMeta, len(localSummaries))
 			for cid, loc := range localSummaries {
+				isSideQ := isSideQuestionTrajectoryMap(loc, cid)
+				isStandalone := (cid != "" && isKnownStandaloneCascade(cid)) || isStandaloneForkSummaryMap(loc)
 				pid, _ := loc["parentConversationId"].(string)
 				depth := 0
 				switch d := loc["nestingDepth"].(type) {
@@ -1017,12 +1072,18 @@ func EnrichSummariesHierarchyForDB(ctx context.Context, dbPath string, summaries
 				case float64:
 					depth = int(d)
 				}
+				if isSideQ || isStandalone {
+					pid = ""
+					depth = 0
+				}
 				res[cid] = hierarchyMeta{
-					parentID:            pid,
-					depth:               depth,
-					hiddenAlways:        isHiddenConversationMap(loc, cid),
-					defaultCLIProject:   isDefaultCLISessionMap(loc, cid),
-					hasSubagentOrScript: isSubagentTrajectoryMap(loc, cid),
+					parentID:             pid,
+					depth:                depth,
+					hiddenAlways:         isHiddenConversationMap(loc, cid),
+					defaultCLIProject:    isDefaultCLISessionMap(loc, cid),
+					hasSubagentOrScript:  !isSideQ && !isStandalone && isSubagentTrajectoryMap(loc, cid),
+					isStandaloneFork:     isStandalone,
+					interactivelyResumed: isSummaryInteractivelyResumed(loc),
 				}
 				if pid != "" {
 					registerSubagentLink(pid, cid)
@@ -1151,16 +1212,29 @@ func snapshotLocalVisibilityMeta(dbPath string) map[string]hierarchyMeta {
 		}
 		res := make(map[string]hierarchyMeta, len(pureRows))
 		for _, r := range pureRows {
+			isStandalone := (!r.IsSideQuestion && strings.TrimSpace(r.ForkParentConversationID) != "") || isKnownStandaloneCascade(r.ConversationID)
 			hiddenAlways, defaultCLI, hasSub := classifyPureSummaryRowVisibility(r)
-			res[r.ConversationID] = hierarchyMeta{
-				parentID:            r.ParentConversationID,
-				depth:               r.NestingDepth,
-				hiddenAlways:        hiddenAlways,
-				defaultCLIProject:   defaultCLI,
-				hasSubagentOrScript: hasSub,
+			pid := r.ParentConversationID
+			depth := r.NestingDepth
+			if r.IsSideQuestion || isStandalone {
+				pid = ""
+				depth = 0
+				hasSub = false
+				if isStandalone {
+					hiddenAlways = false
+				}
 			}
-			if r.ParentConversationID != "" {
-				registerSubagentLink(r.ParentConversationID, r.ConversationID)
+			res[r.ConversationID] = hierarchyMeta{
+				parentID:             pid,
+				depth:                depth,
+				hiddenAlways:         hiddenAlways,
+				defaultCLIProject:    defaultCLI,
+				hasSubagentOrScript:  hasSub,
+				isStandaloneFork:     isStandalone,
+				interactivelyResumed: r.InteractivelyResumed,
+			}
+			if pid != "" {
+				registerSubagentLink(pid, r.ConversationID)
 			}
 		}
 		hierarchyMu.Lock()
@@ -1264,6 +1338,26 @@ func fetchSummariesViaPureGo(dbPath string) (map[string]map[string]interface{}, 
 		if title == "" {
 			title = "未命名会话"
 		}
+		isStandaloneFork := !r.IsSideQuestion && strings.TrimSpace(r.ForkParentConversationID) != ""
+		parentID := r.ParentConversationID
+		depth := r.NestingDepth
+		if r.IsSideQuestion || isStandaloneFork {
+			parentID = ""
+			depth = 0
+		}
+		ann := map[string]interface{}{
+			"title": title,
+		}
+		if strings.TrimSpace(r.AnnotationsProjectID) != "" {
+			ann["projectId"] = strings.TrimSpace(r.AnnotationsProjectID)
+		}
+		if r.InteractivelyResumed {
+			ann["interactivelyResumed"] = true
+		}
+		trajAnn := make(map[string]interface{}, len(ann))
+		for k, v := range ann {
+			trajAnn[k] = v
+		}
 		entry := map[string]interface{}{
 			"cascadeId":            r.ConversationID,
 			"status":               normalizeLocalSummaryStatus(r.Status),
@@ -1271,15 +1365,17 @@ func fetchSummariesViaPureGo(dbPath string) (map[string]map[string]interface{}, 
 			"stepCount":            r.StepCount,
 			"summary":              r.Preview,
 			"workspaceUris":        parseLocalWorkspaceURIs(r.WorkspaceURIs),
-			"parentConversationId": r.ParentConversationID,
-			"nestingDepth":         r.NestingDepth,
+			"parentConversationId": parentID,
+			"nestingDepth":         depth,
+			"annotations":          ann,
 			"trajectory": map[string]interface{}{
-				"cascadeId": r.ConversationID,
-				"summary":   r.Preview,
-				"annotations": map[string]interface{}{
-					"title": title,
-				},
+				"cascadeId":   r.ConversationID,
+				"summary":     r.Preview,
+				"annotations": trajAnn,
 			},
+		}
+		if isStandaloneFork {
+			entry["forkParentConversationId"] = strings.TrimSpace(r.ForkParentConversationID)
 		}
 		if r.Source != "" {
 			entry["source"] = r.Source
@@ -1386,6 +1482,13 @@ func fetchSummariesViaSQLiteCLI(ctx context.Context, dbPath string) (map[string]
 		if title == "" {
 			title = "未命名会话"
 		}
+		isStandaloneFork := isKnownStandaloneCascade(r.ConversationID)
+		parentID := r.ParentConversationID
+		depth := r.NestingDepth
+		if isStandaloneFork || defaultBtwTracker.isSideQuestion(r.ConversationID) {
+			parentID = ""
+			depth = 0
+		}
 		entry := map[string]interface{}{
 			"cascadeId":            r.ConversationID,
 			"status":               normalizeLocalSummaryStatus(r.Status),
@@ -1393,8 +1496,8 @@ func fetchSummariesViaSQLiteCLI(ctx context.Context, dbPath string) (map[string]
 			"stepCount":            r.StepCount,
 			"summary":              r.Preview,
 			"workspaceUris":        parseLocalWorkspaceURIs(r.WorkspaceURIs),
-			"parentConversationId": r.ParentConversationID,
-			"nestingDepth":         r.NestingDepth,
+			"parentConversationId": parentID,
+			"nestingDepth":         depth,
 			"trajectory": map[string]interface{}{
 				"cascadeId": r.ConversationID,
 				"summary":   r.Preview,

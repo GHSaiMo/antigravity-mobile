@@ -142,13 +142,14 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 				if isUpstreamSummaryItemHidden(cid, sum, isCLIUpstream) {
 					continue
 				}
+				isStandalone := strings.TrimSpace(sum.ForkParentConversationID) != "" || isKnownStandaloneCascade(cid)
 				if sum.TrajectoryMetadata != nil {
 					meta := sum.TrajectoryMetadata
-					if meta.ParentConversationID != "" ||
+					if !isStandalone && (meta.ParentConversationID != "" ||
 						meta.SubagentSpec != nil ||
-						meta.AgentScript != nil ||
+						isSubagentAgentScriptValue(meta.AgentScript) ||
 						meta.NestingDepth > 0 ||
-						(meta.RootConversationID != "" && meta.RootConversationID != cid) {
+						(meta.RootConversationID != "" && meta.RootConversationID != cid)) {
 						continue
 					}
 					if _, _, isSidecar := extractSidecarSourceInfo(meta.SourceMetadata); isSidecar {

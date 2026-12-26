@@ -659,3 +659,504 @@ INSERT INTO conversation_summaries VALUES ('%s', 'Hidden Batch', 'needle match',
 		t.Fatalf("extractFutureTitleCandidate must skip one-shot CLI PRINT tasks")
 	}
 }
+
+func TestV139Regression_StandaloneForkMainConvAndMainAgentScriptStayVisibleAndSanitized(t *testing.T) {
+	sqliteBin, err := exec.LookPath("sqlite3")
+	if err != nil {
+		t.Skip("sqlite3 not installed")
+	}
+
+	home := testutil.TempHome(t)
+	agDir := filepath.Join(home, ".gemini", "antigravity")
+	if err := os.MkdirAll(agDir, 0o755); err != nil {
+		t.Fatalf("mkdir antigravity: %v", err)
+	}
+
+	hierarchyMu.Lock()
+	clear(hierarchyCache)
+	hierarchyDBStamp = ""
+	clear(hierarchyDBStampByPath)
+	hierarchyMu.Unlock()
+	rawSummaryParsedMu.Lock()
+	clear(rawSummaryParsedCache)
+	rawSummaryParsedMu.Unlock()
+	subagentLinksMu.Lock()
+	clear(subagentLinksByParent)
+	subagentLinksMu.Unlock()
+	defaultSummaryEnrichment.ResetForTest(filepath.Join(t.TempDir(), "summary_enrichment.json"))
+	t.Cleanup(func() {
+		hierarchyMu.Lock()
+		clear(hierarchyCache)
+		hierarchyDBStamp = ""
+		clear(hierarchyDBStampByPath)
+		hierarchyMu.Unlock()
+		rawSummaryParsedMu.Lock()
+		clear(rawSummaryParsedCache)
+		rawSummaryParsedMu.Unlock()
+		subagentLinksMu.Lock()
+		clear(subagentLinksByParent)
+		subagentLinksMu.Unlock()
+		defaultSummaryEnrichment.ResetForTest("")
+	})
+
+	idMain1234 := "12341234-1234-1234-1234-123412341234"
+	idSide456 := "45645645-4564-4564-4564-456456456456"
+	idMainScript := "23452345-2345-2345-2345-234523452345"
+	idCLIResumed := "34563456-3456-3456-3456-345634563456"
+	idStaleSQLiteCLI := "56785678-5678-5678-5678-567856785678"
+	idArchivedFork := "67896789-6789-6789-6789-678967896789"
+	origRoot := "99999999-9999-9999-9999-999999999999"
+
+	// Build raw_summary blobs matching Antigravity Desktop SQLite rows:
+	// 1. Main 1234 is a standalone forked conversation whose raw_summary has parent/tool/script + fork_parent_conversation_id.
+	srcMetaFork := append(testEncodeProtoBytesField(1, testEncodeProtoBytesField(1, []byte(origRoot))), testEncodeProtoVarintField(3, 1)...)
+	trajMetaFork := append(testEncodeProtoBytesField(4, testEncodeProtoBytesField(1, []byte("helper"))),
+		testEncodeProtoBytesField(5, []byte(origRoot))...)
+	trajMetaFork = append(trajMetaFork, testEncodeProtoBytesField(6, []byte(origRoot))...)
+	trajMetaFork = append(trajMetaFork, testEncodeProtoBytesField(12, srcMetaFork)...)
+	trajMetaFork = append(trajMetaFork, testEncodeProtoVarintField(17, 1)...)
+	rawMain1234 := append(testEncodeProtoBytesField(17, trajMetaFork), testEncodeProtoBytesField(24, []byte(origRoot))...)
+
+	// 2. Main conversation with main_agent=true AgentScriptItem.
+	mainScript := append(testEncodeProtoBytesField(1, []byte("desktop-main")), testEncodeProtoVarintField(13, 1)...)
+	rawMainScript := testEncodeProtoBytesField(17, testEncodeProtoBytesField(4, mainScript))
+
+	// 3. CLI session that SQLite still marks default-cli-project + PRINT, while live upstream has interactivelyResumed=true.
+	rawCLIPrint := append(
+		testEncodeProtoBytesField(17, append(
+			testEncodeProtoBytesField(12, testEncodeProtoVarintField(11, 1)),
+			testEncodeProtoBytesField(18, []byte("default-cli-project"))...,
+		)),
+		testEncodeProtoVarintField(20, 17)...,
+	)
+
+	dbPath := filepath.Join(agDir, "conversation_summaries.db")
+	sql := fmt.Sprintf(`
+CREATE TABLE conversation_summaries (
+	conversation_id TEXT PRIMARY KEY,
+	title TEXT NOT NULL DEFAULT '',
+	preview TEXT NOT NULL DEFAULT '',
+	step_count INTEGER NOT NULL DEFAULT 0,
+	last_modified_time DATETIME NOT NULL,
+	workspace_uris TEXT NOT NULL DEFAULT '[]',
+	status TEXT NOT NULL DEFAULT '',
+	source TEXT NOT NULL DEFAULT '',
+	project_id TEXT NOT NULL DEFAULT '',
+	agent_name TEXT NOT NULL DEFAULT '',
+	parent_conversation_id TEXT NOT NULL DEFAULT '',
+	nesting_depth INTEGER NOT NULL DEFAULT 0,
+	raw_summary BLOB
+);
+INSERT INTO conversation_summaries VALUES ('%s', '主对话1234', '主对话1234', 8, '2026-12-26T06:00:00Z', '[]', 'IDLE', '', 'proj-real', '', '%s', 1, X'%s');
+INSERT INTO conversation_summaries VALUES ('%s', '分支456', '分支456', 4, '2026-12-26T06:01:00Z', '[]', 'IDLE', '', 'proj-real', '', '%s', 1, X'%s');
+INSERT INTO conversation_summaries VALUES ('%s', 'Main Script Chat', 'ok', 6, '2026-12-26T06:02:00Z', '[]', 'IDLE', '', 'proj-real', 'desktop-main', '', 0, X'%s');
+INSERT INTO conversation_summaries VALUES ('%s', 'CLI Resumed Chat', 'ok', 5, '2026-12-26T06:03:00Z', '[]', 'IDLE', 'CORTEX_TRAJECTORY_SOURCE_CLI', 'default-cli-project', '', '', 0, X'%s');
+INSERT INTO conversation_summaries VALUES ('%s', 'Moved Out of CLI SQLite Stale', 'ok', 5, '2026-12-26T06:04:00Z', '[]', 'IDLE', 'CORTEX_TRAJECTORY_SOURCE_CLI', 'default-cli-project', '', '', 0, NULL);
+INSERT INTO conversation_summaries VALUES ('%s', 'Archived Fork Main', 'ok', 5, '2026-12-26T06:05:00Z', '[]', 'IDLE', '', 'proj-real', '', '%s', 1, X'%s');
+`,
+		idMain1234, origRoot, hex.EncodeToString(rawMain1234),
+		idSide456, idMain1234, hex.EncodeToString(testEncodeProtoVarintField(22, 22)),
+		idMainScript, hex.EncodeToString(rawMainScript),
+		idCLIResumed, hex.EncodeToString(rawCLIPrint),
+		idStaleSQLiteCLI,
+		idArchivedFork, origRoot, hex.EncodeToString(rawMain1234),
+	)
+	if out, err := exec.Command(sqliteBin, dbPath, sql).CombinedOutput(); err != nil {
+		t.Fatalf("seed db: %v (%s)", err, string(out))
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	upstreamSummaries := map[string]interface{}{
+		idMain1234: map[string]interface{}{
+			"summary":                  "主对话1234",
+			"stepCount":                8,
+			"status":                   "CASCADE_RUN_STATUS_IDLE",
+			"lastModifiedTime":         now,
+			"forkParentConversationId": origRoot,
+			"parentConversationId":     origRoot,
+			"nestingDepth":             1,
+			"annotations": map[string]interface{}{
+				"title":                  "主对话1234",
+				"sideQuestionCascadeIds": []string{idSide456},
+				"sideQuestionTitles":     map[string]string{idSide456: "分支456"},
+			},
+			"trajectoryMetadata": map[string]interface{}{
+				"projectId":            "proj-real",
+				"parentConversationId": origRoot,
+				"nestingDepth":         1,
+				"isBattleModeFork":     true,
+				"subagentSpec":         map[string]interface{}{"role": "inherited"},
+				"agentScript":          map[string]interface{}{"name": "helper"},
+			},
+		},
+		idSide456: map[string]interface{}{
+			"summary":          "分支456",
+			"stepCount":        4,
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"lastModifiedTime": now,
+			"trajectoryType":   "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION",
+			"trajectoryMetadata": map[string]interface{}{
+				"projectId": "proj-real",
+			},
+		},
+		idMainScript: map[string]interface{}{
+			"summary":          "Main Script Chat",
+			"stepCount":        6,
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"lastModifiedTime": now,
+			"trajectoryMetadata": map[string]interface{}{
+				"projectId":   "proj-real",
+				"agentScript": map[string]interface{}{"name": "desktop-main", "mainAgent": true},
+			},
+		},
+		idCLIResumed: map[string]interface{}{
+			"summary":          "CLI Resumed Chat",
+			"stepCount":        5,
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"lastModifiedTime": now,
+			"source":           "CORTEX_TRAJECTORY_SOURCE_CLI",
+			"annotations": map[string]interface{}{
+				"interactivelyResumed": true,
+			},
+			"trajectoryMetadata": map[string]interface{}{
+				"projectId":       "default-cli-project",
+				"interactionMode": "INTERACTION_MODE_NON_INTERACTIVE",
+				"sourceMetadata": map[string]interface{}{
+					"cliInvocationMode":        "CLI_INVOCATION_MODE_PRINT",
+					"hideFromConversationList": true,
+				},
+			},
+		},
+		idStaleSQLiteCLI: map[string]interface{}{
+			"summary":          "Moved Out of CLI SQLite Stale",
+			"stepCount":        5,
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"lastModifiedTime": now,
+			"source":           "CORTEX_TRAJECTORY_SOURCE_CLI",
+			"trajectoryMetadata": map[string]interface{}{
+				"projectId": "proj-real",
+			},
+		},
+		idArchivedFork: map[string]interface{}{
+			"summary":                  "Archived Fork Main",
+			"stepCount":                5,
+			"status":                   "CASCADE_RUN_STATUS_IDLE",
+			"lastModifiedTime":         now,
+			"forkParentConversationId": origRoot,
+			"annotations": map[string]interface{}{
+				"archived": true,
+			},
+			"trajectoryMetadata": map[string]interface{}{
+				"projectId":            "proj-real",
+				"parentConversationId": origRoot,
+			},
+		},
+	}
+
+	p := newFakeTypedLSProxy(t, inspector.InstanceInfo{
+		IsCLI:      false,
+		AppDataDir: agDir,
+	}, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"trajectorySummaries": upstreamSummaries})
+		case strings.HasSuffix(r.URL.Path, "/SearchConversations"):
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(ConversationSearchResponse{
+				Results: []ConversationSearchResult{
+					{CascadeID: idMain1234, Title: "主对话1234", Snippet: "hit"},
+					{CascadeID: idMainScript, Title: "Main Script Chat", Snippet: "hit"},
+					{CascadeID: idCLIResumed, Title: "CLI Resumed Chat", Snippet: "hit"},
+					{CascadeID: idStaleSQLiteCLI, Title: "Moved Out of CLI SQLite Stale", Snippet: "hit"},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader(`{}`))
+	rec := httptest.NewRecorder()
+	p.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GetAllCascadeTrajectories status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		TrajectorySummaries map[string]map[string]interface{} `json:"trajectorySummaries"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode resp: %v", err)
+	}
+
+	// 1. All 4 active main conversations + side question 456 must stay visible.
+	for _, wantID := range []string{idMain1234, idSide456, idMainScript, idCLIResumed, idStaleSQLiteCLI} {
+		if _, ok := resp.TrajectorySummaries[wantID]; !ok {
+			t.Fatalf("expected conversation %s to remain visible in GetAllCascadeTrajectories", wantID)
+		}
+	}
+
+	// 2. Main 1234 must have ALL client-subagent-triggering fields stripped so shipped iOS v1.3.9
+	//    (Conversation.isSubagent) cannot drop 1234 and orphan side question 456.
+	main1234 := resp.TrajectorySummaries[idMain1234]
+	if _, has := main1234["parentConversationId"]; has {
+		t.Errorf("1234 leaked top-level parentConversationId to mobile clients: %+v", main1234)
+	}
+	if _, has := main1234["nestingDepth"]; has {
+		t.Errorf("1234 leaked top-level nestingDepth to mobile clients: %+v", main1234)
+	}
+	if meta, _ := main1234["trajectoryMetadata"].(map[string]interface{}); meta != nil {
+		for _, forbidden := range []string{"parentConversationId", "nestingDepth", "isBattleModeFork", "subagentSpec", "agentScript"} {
+			if _, has := meta[forbidden]; has {
+				t.Errorf("1234 leaked trajectoryMetadata.%s to mobile clients: %+v", forbidden, meta)
+			}
+		}
+	}
+
+	// 3. Main script chat must have non-subagent agentScript stripped so Swift container.contains(.agentScript) won't hide it.
+	mainScriptSum := resp.TrajectorySummaries[idMainScript]
+	if meta, _ := mainScriptSum["trajectoryMetadata"].(map[string]interface{}); meta != nil {
+		if _, has := meta["agentScript"]; has {
+			t.Errorf("main-script chat leaked agentScript to mobile clients: %+v", meta)
+		}
+	}
+
+	// 4. Side question 456 remains properly paired with visible parent 1234.
+	side456 := resp.TrajectorySummaries[idSide456]
+	if side456["isSideQuestion"] != true || side456["branchParentId"] != idMain1234 || side456["branchParentTitle"] != "主对话1234" {
+		t.Errorf("side question 456 pairing mismatch: %+v", side456)
+	}
+
+	// 5. subagentLinksByParent must not be polluted by standalone fork 1234 or side question 456.
+	links := snapshotSubagentLinks()
+	for pid, children := range links {
+		for _, cid := range children {
+			if cid == idMain1234 || cid == idSide456 || cid == idArchivedFork {
+				t.Errorf("subagentLinksByParent[%s] unexpectedly polluted with non-subagent %s", pid, cid)
+			}
+		}
+	}
+
+	// 6. computeGatewaySummary must count all 4 active main conversations (not drop via hMeta).
+	if gs := p.computeGatewaySummary(context.Background(), true); gs == nil || gs.TotalActive != 4 {
+		t.Fatalf("computeGatewaySummary TotalActive = %+v, want 4", gs)
+	}
+
+	// 7. FetchWatcherCascadeSnapshot must retain all 4 active main conversations + side question 456.
+	watcherSnap, err := p.FetchWatcherCascadeSnapshot(0, time.Now())
+	if err != nil {
+		t.Fatalf("FetchWatcherCascadeSnapshot: %v", err)
+	}
+	for _, wantID := range []string{idMain1234, idSide456, idMainScript, idCLIResumed, idStaleSQLiteCLI} {
+		if _, ok := watcherSnap.Summaries[wantID]; !ok {
+			t.Errorf("FetchWatcherCascadeSnapshot unexpectedly dropped %s", wantID)
+		}
+	}
+
+	// 8. Archived standalone fork must remain visible in /gateway/conversations/archived.
+	archReq := httptest.NewRequest(http.MethodGet, "/gateway/conversations/archived?limit=50&offset=0", nil)
+	archRec := httptest.NewRecorder()
+	p.HandleGetArchivedConversations(archRec, archReq)
+	if archRec.Code != http.StatusOK {
+		t.Fatalf("archived status=%d body=%s", archRec.Code, archRec.Body.String())
+	}
+	var archResp struct {
+		Total      int      `json:"total"`
+		OrderedIDs []string `json:"orderedIds"`
+	}
+	if err := json.Unmarshal(archRec.Body.Bytes(), &archResp); err != nil {
+		t.Fatalf("decode archived resp: %v", err)
+	}
+	if archResp.Total != 1 || len(archResp.OrderedIDs) != 1 || archResp.OrderedIDs[0] != idArchivedFork {
+		t.Fatalf("archived standalone fork missing: %+v", archResp)
+	}
+
+	// 9. SearchConversations must keep all 4 visible main conversations.
+	searchReq := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/SearchConversations", strings.NewReader(`{"query":"hit","limit":20}`))
+	searchRec := httptest.NewRecorder()
+	p.ServeHTTP(searchRec, searchReq)
+	if searchRec.Code != http.StatusOK {
+		t.Fatalf("search status=%d body=%s", searchRec.Code, searchRec.Body.String())
+	}
+	var searchResp ConversationSearchResponse
+	if err := json.Unmarshal(searchRec.Body.Bytes(), &searchResp); err != nil {
+		t.Fatalf("decode search resp: %v", err)
+	}
+	if len(searchResp.Results) != 4 {
+		t.Fatalf("search results = %+v, want all 4 visible main conversations", searchResp.Results)
+	}
+}
+
+func TestV139Regression_OrphanDesktopPromotedSideQuestionClearsIsSideQuestionMonotonically(t *testing.T) {
+	testutil.TempHome(t)
+
+	defaultSummaryEnrichment.ResetForTest(filepath.Join(t.TempDir(), "summary_enrichment.json"))
+	forkLineageMu.Lock()
+	forkLineageCache = nil
+	forkLineagePath = ""
+	forkLineageMu.Unlock()
+	rawSummaryParsedMu.Lock()
+	clear(rawSummaryParsedCache)
+	rawSummaryParsedMu.Unlock()
+	t.Cleanup(func() {
+		defaultSummaryEnrichment.ResetForTest("")
+		rawSummaryParsedMu.Lock()
+		clear(rawSummaryParsedCache)
+		rawSummaryParsedMu.Unlock()
+	})
+
+	const orphanPromotedID = "45600000-0000-0000-0000-000000000456"
+	const ephemeralSideID = "ephemeral-side-456"
+
+	// Out-of-order parentReferences test: promoted cascade whose upstream trajectoryType stayed
+	// SIDE_QUESTION and whose only parent reference is the deleted ephemeral side question.
+	var steps []TrajectoryStep
+	if err := json.Unmarshal([]byte(`[
+		{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"Parent Q1"}]}},
+		{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"response":"Parent A1"}},
+		{"type":"CORTEX_STEP_TYPE_SYSTEM_MESSAGE","systemMessage":{"eventType":"side_question_boundary","message":"Above is the conversation history from the parent conversation; what follows is a side question (/btw) branched from that conversation."}},
+		{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"Side Q 456"}]}},
+		{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"response":"Side A 456"}},
+		{"type":"CORTEX_STEP_TYPE_SYSTEM_MESSAGE","systemMessage":{"eventType":"fork_notice","message":"<fork_notice>\nThis conversation was branched from a previous conversation (ID: ephemeral-side-456).\nThis conversation was promoted from a side question (/btw); the side-question guardrail above no longer applies.\n</fork_notice>"}},
+		{"type":"CORTEX_STEP_TYPE_USER_INPUT","userInput":{"items":[{"text":"Now standalone"}]}},
+		{"type":"CORTEX_STEP_TYPE_PLANNER_RESPONSE","plannerResponse":{"response":"Confirmed standalone"}}
+	]`), &steps); err != nil {
+		t.Fatal(err)
+	}
+
+	rawTraj := &upstreamTrajectoryResp{}
+	if err := json.Unmarshal([]byte(fmt.Sprintf(`{
+		"status": "CASCADE_RUN_STATUS_IDLE",
+		"trajectory": {
+			"cascadeId": %q,
+			"trajectoryType": "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION",
+			"metadata": {"parentConversationId": %q}
+		}
+	}`, orphanPromotedID, ephemeralSideID)), rawTraj); err != nil {
+		t.Fatal(err)
+	}
+	rawTraj.Trajectory.Steps = steps
+	rawTraj.Trajectory.ParentReferences = []TrajectoryParentReference{
+		{ConversationID: ephemeralSideID, TrajectoryType: "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION", StepIndex: 4, ReferenceType: "CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK"},
+	}
+
+	origin, standalonePromoted := extractBranchOriginDetailed(rawTraj, steps)
+	if origin != nil {
+		t.Fatalf("expected nil BranchOrigin when only ephemeral side ref exists, got %+v", origin)
+	}
+	if !standalonePromoted {
+		t.Fatalf("expected standalonePromoted=true for orphan Desktop-promoted cascade")
+	}
+
+	// Out-of-order parentReferences (higher StepIndex ref first) must still detect own fork_notice.
+	rawOutOfOrder := *rawTraj
+	rawOutOfOrder.Trajectory.ParentReferences = []TrajectoryParentReference{
+		{ConversationID: ephemeralSideID, TrajectoryType: "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION", StepIndex: 6, ReferenceType: "CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK"},
+		{ConversationID: "older-main-1234", TrajectoryType: "CORTEX_TRAJECTORY_TYPE_CASCADE", StepIndex: 1, ReferenceType: "CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK"},
+	}
+	if o2, sp2 := extractBranchOriginDetailed(&rawOutOfOrder, steps[:6]); !sp2 || o2 == nil || o2.IsSideQuestion || o2.ParentCascadeID != "older-main-1234" {
+		t.Fatalf("out-of-order parentReferences failed: origin=%+v standalonePromoted=%v", o2, sp2)
+	}
+
+	// ParseTrajectoryDetails must not classify the promoted cascade as a subagent session even if metadata had parentConversationId.
+	pParse := &Proxy{}
+	details := pParse.ParseTrajectoryDetails(rawTraj)
+	if !details.StandalonePromoted {
+		t.Fatalf("ParseTrajectoryDetails expected StandalonePromoted=true")
+	}
+	if details.ParentConversation != "" {
+		t.Fatalf("ParseTrajectoryDetails leaked subagent ParentConversation=%q for promoted cascade", details.ParentConversation)
+	}
+
+	// End-to-end list check: orphan promoted cascade is placed OUTSIDE Top-5 most recent,
+	// yet P4 side-question reconciliation probes it, clears isSideQuestion, and preserves standalone state monotonically.
+	var mu sync.Mutex
+	stepCount := len(steps)
+	modTime := time.Now().UTC().Add(-10 * time.Minute).Format(time.RFC3339)
+
+	p := newFakeTypedLSProxy(t, inspector.InstanceInfo{IsCLI: false}, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			mu.Lock()
+			curSteps := stepCount
+			curMod := modTime
+			mu.Unlock()
+			sums := map[string]interface{}{
+				orphanPromotedID: map[string]interface{}{
+					"summary":          "分支456",
+					"stepCount":        curSteps,
+					"status":           "CASCADE_RUN_STATUS_IDLE",
+					"lastModifiedTime": curMod,
+					"trajectoryType":   "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION",
+				},
+			}
+			// Add 6 newer conversations so orphanPromotedID is strictly outside Top-5 recent.
+			for i := 0; i < 6; i++ {
+				id := fmt.Sprintf("00000000-0000-0000-0000-00000000000%d", i+1)
+				sums[id] = map[string]interface{}{
+					"summary":          fmt.Sprintf("Recent %d", i+1),
+					"stepCount":        3,
+					"status":           "CASCADE_RUN_STATUS_IDLE",
+					"lastModifiedTime": time.Now().UTC().Add(-time.Duration(i+1) * time.Second).Format(time.RFC3339),
+				}
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"trajectorySummaries": sums})
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(rawTraj)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+
+	// First request triggers P4 background probe (and fast-path wait) -> clears isSideQuestion.
+	fetchSummaries := func() map[string]map[string]interface{} {
+		req := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader(`{}`))
+		rec := httptest.NewRecorder()
+		p.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		var out struct {
+			TrajectorySummaries map[string]map[string]interface{} `json:"trajectorySummaries"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		return out.TrajectorySummaries
+	}
+
+	// Wait briefly if async P4 probe completed just after fast-path wait window.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		sums := fetchSummaries()
+		if item := sums[orphanPromotedID]; item != nil && item["isSideQuestion"] != true {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("orphan promoted cascade never cleared isSideQuestion: %+v", sums[orphanPromotedID])
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+
+	if !defaultSummaryEnrichment.HasKnownStandaloneOrigin(orphanPromotedID) {
+		t.Fatalf("expected HasKnownStandaloneOrigin=true for orphan promoted cascade")
+	}
+
+	// Advance stepCount + lastModifiedTime (invalidating GetFresh) -> must NOT regress back to isSideQuestion=true.
+	mu.Lock()
+	stepCount += 2
+	modTime = time.Now().UTC().Add(-1 * time.Minute).Format(time.RFC3339)
+	mu.Unlock()
+	p.invalidateAllTrajectories()
+
+	sumsAfter := fetchSummaries()
+	itemAfter := sumsAfter[orphanPromotedID]
+	if itemAfter == nil {
+		t.Fatalf("orphan promoted cascade disappeared after step advancement")
+	}
+	if itemAfter["isSideQuestion"] == true {
+		t.Fatalf("orphan promoted cascade regressed back to isSideQuestion=true after step advancement: %+v", itemAfter)
+	}
+}

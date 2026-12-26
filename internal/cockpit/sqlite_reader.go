@@ -1354,6 +1354,9 @@ type PureConversationSummaryRow struct {
 	AgentName                string
 	ParentConversationID     string
 	NestingDepth             int
+	AnnotationsProjectID     string
+	ForkParentConversationID string
+	InteractivelyResumed     bool
 	HideFromConversationList bool
 	CLIInvocationMode        int
 	InteractionMode          int
@@ -1367,6 +1370,9 @@ type rawSummaryProtoHints struct {
 	parentConversationID     string
 	rootConversationID       string
 	projectID                string
+	annotationsProjectID     string
+	forkParentConversationID string
+	interactivelyResumed     bool
 	nestingDepth             int
 	interactionMode          int
 	hideFromConversationList bool
@@ -1464,6 +1470,86 @@ func parseSourceMetadataProtoHints(buf []byte, out *rawSummaryProtoHints) {
 	}
 }
 
+func parseAgentScriptProtoHints(buf []byte) (hidden, subagent, mainAgent bool) {
+	pos := 0
+	for pos < len(buf) {
+		tag, next, ok := readProtoVarint(buf, pos)
+		if !ok || tag == 0 {
+			return
+		}
+		fn := tag >> 3
+		wt := tag & 7
+		pos = next
+		switch {
+		case fn == 10 && wt == 0: // hidden: bool
+			v, n2, ok2 := readProtoVarint(buf, pos)
+			if !ok2 {
+				return
+			}
+			hidden = v != 0
+			pos = n2
+		case fn == 12 && wt == 0: // subagent: bool
+			v, n2, ok2 := readProtoVarint(buf, pos)
+			if !ok2 {
+				return
+			}
+			subagent = v != 0
+			pos = n2
+		case fn == 13 && wt == 0: // main_agent: bool
+			v, n2, ok2 := readProtoVarint(buf, pos)
+			if !ok2 {
+				return
+			}
+			mainAgent = v != 0
+			pos = n2
+		default:
+			n2, ok2 := skipProtoField(buf, pos, wt)
+			if !ok2 {
+				return
+			}
+			pos = n2
+		}
+	}
+	return
+}
+
+func parseAnnotationsProtoHints(buf []byte, out *rawSummaryProtoHints) {
+	pos := 0
+	for pos < len(buf) {
+		tag, next, ok := readProtoVarint(buf, pos)
+		if !ok || tag == 0 {
+			return
+		}
+		fn := tag >> 3
+		wt := tag & 7
+		pos = next
+		switch {
+		case fn == 23 && wt == 2: // project_id: string
+			l, n2, ok2 := readProtoVarint(buf, pos)
+			if !ok2 || l > uint64(len(buf)-n2) {
+				return
+			}
+			out.annotationsProjectID = strings.TrimSpace(string(buf[n2 : n2+int(l)]))
+			pos = n2 + int(l)
+		case fn == 26 && wt == 0: // interactively_resumed: bool
+			v, n2, ok2 := readProtoVarint(buf, pos)
+			if !ok2 {
+				return
+			}
+			if v != 0 {
+				out.interactivelyResumed = true
+			}
+			pos = n2
+		default:
+			n2, ok2 := skipProtoField(buf, pos, wt)
+			if !ok2 {
+				return
+			}
+			pos = n2
+		}
+	}
+}
+
 func parseTrajectoryMetadataProtoHints(buf []byte, out *rawSummaryProtoHints) {
 	pos := 0
 	for pos < len(buf) {
@@ -1481,7 +1567,10 @@ func parseTrajectoryMetadataProtoHints(buf []byte, out *rawSummaryProtoHints) {
 				return
 			}
 			if l > 0 {
-				out.hasAgentScript = true
+				hidden, subagent, mainAgent := parseAgentScriptProtoHints(buf[n2 : n2+int(l)])
+				if !(mainAgent && !subagent && !hidden) {
+					out.hasAgentScript = true
+				}
 			}
 			pos = n2 + int(l)
 		case fn == 5 && wt == 2: // parent_conversation_id
@@ -1567,6 +1656,13 @@ func parseRawSummaryProtoHints(raw []byte) rawSummaryProtoHints {
 		wt := tag & 7
 		pos = next
 		switch {
+		case fn == 15 && wt == 2: // annotations
+			l, n2, ok2 := readProtoVarint(raw, pos)
+			if !ok2 || l > uint64(len(raw)-n2) {
+				return out
+			}
+			parseAnnotationsProtoHints(raw[n2:n2+int(l)], &out)
+			pos = n2 + int(l)
 		case fn == 17 && wt == 2: // trajectory_metadata
 			l, n2, ok2 := readProtoVarint(raw, pos)
 			if !ok2 || l > uint64(len(raw)-n2) {
@@ -1588,6 +1684,13 @@ func parseRawSummaryProtoHints(raw []byte) rawSummaryProtoHints {
 			}
 			out.trajectoryType = int(v)
 			pos = n2
+		case fn == 24 && wt == 2: // fork_parent_conversation_id
+			l, n2, ok2 := readProtoVarint(raw, pos)
+			if !ok2 || l > uint64(len(raw)-n2) {
+				return out
+			}
+			out.forkParentConversationID = strings.TrimSpace(string(raw[n2 : n2+int(l)]))
+			pos = n2 + int(l)
 		default:
 			n2, ok2 := skipProtoField(raw, pos, wt)
 			if !ok2 {
@@ -1756,13 +1859,14 @@ func ReadConversationSummariesPureGo(dbPath string) ([]PureConversationSummaryRo
 			projectID = hints.projectID
 		}
 		isSideQ := hints.trajectoryType == 22
-		hasSubOrScript := !isSideQ && (hints.hasSubagentSpec ||
+		isStandaloneFork := !isSideQ && hints.forkParentConversationID != ""
+		hasSubOrScript := !isSideQ && !isStandaloneFork && (hints.hasSubagentSpec ||
 			hints.hasAgentScript ||
 			hints.isBattleModeFork ||
 			(hints.hasToolSource && hints.rootConversationID != "" && hints.rootConversationID != cid))
-		hideFromList := !isSideQ && hints.hideFromConversationList
+		hideFromList := !isSideQ && !isStandaloneFork && !hints.interactivelyResumed && hints.hideFromConversationList
 		cliInvMode := 0
-		if !isSideQ {
+		if !isSideQ && !isStandaloneFork && !hints.interactivelyResumed {
 			cliInvMode = hints.cliInvocationMode
 		}
 
@@ -1779,6 +1883,9 @@ func ReadConversationSummariesPureGo(dbPath string) ([]PureConversationSummaryRo
 			AgentName:                agentName,
 			ParentConversationID:     pid,
 			NestingDepth:             depth,
+			AnnotationsProjectID:     hints.annotationsProjectID,
+			ForkParentConversationID: hints.forkParentConversationID,
+			InteractivelyResumed:     hints.interactivelyResumed,
 			HideFromConversationList: hideFromList,
 			CLIInvocationMode:        cliInvMode,
 			InteractionMode:          hints.interactionMode,

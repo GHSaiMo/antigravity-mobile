@@ -693,6 +693,70 @@ func isHubSummaryHiddenSourceMeta(sm map[string]any) bool {
 	return false
 }
 
+func isHubSummaryStandaloneFork(summary map[string]any) bool {
+	if summary == nil {
+		return false
+	}
+	if fp, _ := summary["forkParentConversationId"].(string); strings.TrimSpace(fp) != "" {
+		return true
+	}
+	if bp, _ := summary["branchParentId"].(string); strings.TrimSpace(bp) != "" {
+		switch fi := summary["forkStepIndex"].(type) {
+		case float64:
+			if int(fi) < 0 {
+				return true
+			}
+		case int:
+			if fi < 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isHubSummaryInteractivelyResumed(summary map[string]any) bool {
+	if summary == nil {
+		return false
+	}
+	if b, _ := summary["interactivelyResumed"].(bool); b {
+		return true
+	}
+	if b, _ := summary["interactively_resumed"].(bool); b {
+		return true
+	}
+	if ann, ok := summary["annotations"].(map[string]any); ok && ann != nil {
+		if b, _ := ann["interactivelyResumed"].(bool); b {
+			return true
+		}
+		if b, _ := ann["interactively_resumed"].(bool); b {
+			return true
+		}
+	}
+	return false
+}
+
+func isHubSubagentAgentScript(v any) bool {
+	if v == nil {
+		return false
+	}
+	if m, ok := v.(map[string]any); ok && m != nil {
+		if b, _ := m["hidden"].(bool); b {
+			return true
+		}
+		if b, _ := m["subagent"].(bool); b {
+			return true
+		}
+		if b, _ := m["mainAgent"].(bool); b {
+			return false
+		}
+		if b, _ := m["main_agent"].(bool); b {
+			return false
+		}
+	}
+	return true
+}
+
 func isHubSummarySubagent(summary map[string]any) bool {
 	if summary == nil {
 		return false
@@ -700,8 +764,14 @@ func isHubSummarySubagent(summary map[string]any) bool {
 	if isSQ, _ := summary["isSideQuestion"].(bool); isSQ {
 		return false
 	}
-	if b, _ := summary["hideFromConversationList"].(bool); b {
-		return true
+	if isHubSummaryStandaloneFork(summary) {
+		return false
+	}
+	resumed := isHubSummaryInteractivelyResumed(summary)
+	if !resumed {
+		if b, _ := summary["hideFromConversationList"].(bool); b {
+			return true
+		}
 	}
 	if src, ok := summary["source"].(string); ok {
 		up := strings.ToUpper(strings.TrimSpace(src))
@@ -725,24 +795,26 @@ func isHubSummarySubagent(summary map[string]any) bool {
 		if depth, ok := meta["nestingDepth"].(float64); ok && depth > 0 {
 			return true
 		}
-		if meta["subagentSpec"] != nil || meta["agentScript"] != nil {
+		if meta["subagentSpec"] != nil || isHubSubagentAgentScript(meta["agentScript"]) {
 			return true
 		}
-		if sm, ok := meta["sourceMetadata"].(map[string]any); ok && isHubSummaryHiddenSourceMeta(sm) {
-			return true
-		}
-		if src, ok := summary["source"].(string); ok {
-			upSrc := strings.ToUpper(strings.TrimSpace(src))
-			if upSrc == "CORTEX_TRAJECTORY_SOURCE_CLI" || upSrc == "CLI" {
-				switch im := meta["interactionMode"].(type) {
-				case string:
-					upIM := strings.ToUpper(strings.TrimSpace(im))
-					if upIM == "INTERACTION_MODE_NON_INTERACTIVE" || upIM == "NON_INTERACTIVE" {
-						return true
-					}
-				case float64:
-					if int(im) == 2 {
-						return true
+		if !resumed {
+			if sm, ok := meta["sourceMetadata"].(map[string]any); ok && isHubSummaryHiddenSourceMeta(sm) {
+				return true
+			}
+			if src, ok := summary["source"].(string); ok {
+				upSrc := strings.ToUpper(strings.TrimSpace(src))
+				if upSrc == "CORTEX_TRAJECTORY_SOURCE_CLI" || upSrc == "CLI" {
+					switch im := meta["interactionMode"].(type) {
+					case string:
+						upIM := strings.ToUpper(strings.TrimSpace(im))
+						if upIM == "INTERACTION_MODE_NON_INTERACTIVE" || upIM == "NON_INTERACTIVE" {
+							return true
+						}
+					case float64:
+						if int(im) == 2 {
+							return true
+						}
 					}
 				}
 			}

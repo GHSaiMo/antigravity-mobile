@@ -397,8 +397,17 @@ func resolveSideQuestionForkStepIndex(steps []TrajectoryStep, requested int) (in
 // system messages, persisted fork lineage, and in-memory tracker metadata to determine whether a
 // trajectory is an active /btw side question or a standalone forked/promoted branch.
 func extractBranchOrigin(rawResp *upstreamTrajectoryResp, steps []TrajectoryStep) *SideQuestionOrigin {
+	origin, _ := extractBranchOriginDetailed(rawResp, steps)
+	return origin
+}
+
+// extractBranchOriginDetailed returns both the resolved BranchOrigin (if any non-ephemeral parent
+// reference or side-question origin exists) and standalonePromoted=true whenever persisted fork
+// lineage or a trajectory-owned <fork_notice> proves this cascade is a standalone promoted/forked
+// conversation (even for orphan promotions whose only parent reference was the deleted side chat).
+func extractBranchOriginDetailed(rawResp *upstreamTrajectoryResp, steps []TrajectoryStep) (*SideQuestionOrigin, bool) {
 	if rawResp == nil {
-		return nil
+		return nil, false
 	}
 	cid := strings.TrimSpace(rawResp.Trajectory.CascadeID)
 	trajType := strings.TrimSpace(rawResp.Trajectory.TrajectoryType)
@@ -406,16 +415,16 @@ func extractBranchOrigin(rawResp *upstreamTrajectoryResp, steps []TrajectoryStep
 	forkRec, hasForkLineage := lookupForkLineage(cid)
 
 	maxParentRefStepIndex := -1
-	lastParentRefConvID := ""
+	maxParentRefConvID := ""
 	for _, ref := range rawResp.Trajectory.ParentReferences {
 		refConvID := strings.TrimSpace(ref.ConversationID)
 		if refConvID == "" || refConvID == cid {
 			continue
 		}
-		if ref.StepIndex > maxParentRefStepIndex {
+		if ref.StepIndex >= maxParentRefStepIndex {
 			maxParentRefStepIndex = ref.StepIndex
+			maxParentRefConvID = refConvID
 		}
-		lastParentRefConvID = refConvID
 	}
 
 	// A fork_notice proves this trajectory is a standalone forked/promoted conversation when it
@@ -427,7 +436,7 @@ func extractBranchOrigin(rawResp *upstreamTrajectoryResp, steps []TrajectoryStep
 		(trajType != "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION" ||
 			maxParentRefStepIndex < 0 ||
 			analysis.lastForkNoticeIdx > maxParentRefStepIndex ||
-			(analysis.lastForkNoticeSourceID != "" && analysis.lastForkNoticeSourceID == lastParentRefConvID))
+			(analysis.lastForkNoticeSourceID != "" && analysis.lastForkNoticeSourceID == maxParentRefConvID))
 
 	isStandalonePromoted := hasForkLineage || isOwnForkNotice
 	isSide := !isStandalonePromoted && (trajType == "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION" ||
@@ -499,7 +508,7 @@ func extractBranchOrigin(rawResp *upstreamTrajectoryResp, steps []TrajectoryStep
 	}
 
 	if !hasForkRef && !isSide {
-		return nil
+		return nil, isStandalonePromoted
 	}
 
 	forkTurnNumber := 0
@@ -538,7 +547,7 @@ func extractBranchOrigin(rawResp *upstreamTrajectoryResp, steps []TrajectoryStep
 		ForkStepIndex:   effectiveForkStepIndex,
 		ForkTurnNumber:  forkTurnNumber,
 		IsSideQuestion:  isSide,
-	}
+	}, isStandalonePromoted
 }
 
 func getCachedCascadeTitleAny(cascadeID string) string {

@@ -103,6 +103,74 @@ func mapBoolField(m map[string]interface{}, keys ...string) bool {
 	return false
 }
 
+// isSubagentAgentScriptValue reports whether an agentScript field represents a subagent/hidden
+// script rather than a visible top-level main-agent script (mainAgent=true, subagent=false, hidden=false).
+func isSubagentAgentScriptValue(v interface{}) bool {
+	if v == nil {
+		return false
+	}
+	if m, ok := v.(map[string]interface{}); ok && m != nil {
+		if mapBoolField(m, "hidden") || mapBoolField(m, "subagent") {
+			return true
+		}
+		if mapBoolField(m, "mainAgent", "main_agent") {
+			return false
+		}
+	}
+	return true
+}
+
+func isSubagentAgentScriptRaw(raw json.RawMessage) bool {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return false
+	}
+	var parsed interface{}
+	if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
+		return true
+	}
+	return isSubagentAgentScriptValue(parsed)
+}
+
+// isSummaryInteractivelyResumed reports whether upstream ConversationAnnotations marked this
+// conversation as interactively resumed in Desktop (annotations.interactivelyResumed == true).
+func isSummaryInteractivelyResumed(s map[string]interface{}) bool {
+	if s == nil {
+		return false
+	}
+	if mapBoolField(s, "interactivelyResumed", "interactively_resumed") {
+		return true
+	}
+	if ann, ok := s["annotations"].(map[string]interface{}); ok && ann != nil {
+		if mapBoolField(ann, "interactivelyResumed", "interactively_resumed") {
+			return true
+		}
+	}
+	return false
+}
+
+// summaryMetaProjectID returns the live trajectoryMetadata.projectId (or top-level projectId) if set.
+func summaryMetaProjectID(s map[string]interface{}) string {
+	if s == nil {
+		return ""
+	}
+	if meta, ok := s["trajectoryMetadata"].(map[string]interface{}); ok && meta != nil {
+		if pid, ok := meta["projectId"].(string); ok && strings.TrimSpace(pid) != "" {
+			return strings.TrimSpace(pid)
+		}
+		if pid, ok := meta["project_id"].(string); ok && strings.TrimSpace(pid) != "" {
+			return strings.TrimSpace(pid)
+		}
+	}
+	if pid, ok := s["projectId"].(string); ok && strings.TrimSpace(pid) != "" {
+		return strings.TrimSpace(pid)
+	}
+	if pid, ok := s["project_id"].(string); ok && strings.TrimSpace(pid) != "" {
+		return strings.TrimSpace(pid)
+	}
+	return ""
+}
+
 // isSourceMetadataHidden inspects trajectoryMetadata.sourceMetadata (Connect ProtoJSON,
 // snake_case, or payload-wrapped) and reports whether upstream explicitly hid this
 // conversation from the list or recorded a one-shot CLI invocation mode (`agy -p` / `stream-json`).
@@ -184,23 +252,27 @@ func isCLISourceSummaryMap(s map[string]interface{}) bool {
 // from conversation lists across both Desktop and CLI upstreams (e.g. hideFromConversationList,
 // one-shot `agy -p` / `stream-json` CLI invocations, non-interactive CLI runs, subagent source,
 // or tool-spawned child cascades such as run_workflow).
-// Side questions (/btw) are never treated as hidden.
+// Side questions (/btw) and standalone forked/promoted conversations are never treated as hidden;
+// sessions marked interactivelyResumed in Desktop annotations are never hidden by CLI/list-hide flags.
 func isHiddenConversationMap(s map[string]interface{}, id string) bool {
-	if s == nil || isSideQuestionTrajectoryMap(s, id) {
+	if s == nil || isSideQuestionTrajectoryMap(s, id) || (id != "" && isKnownStandaloneCascade(id)) || isStandaloneForkSummaryMap(s) {
 		return false
 	}
-	if mapBoolField(s, "hideFromConversationList", "hide_from_conversation_list") {
-		return true
-	}
-	if isOneShotCLIInvocationModeValue(s["cliInvocationMode"]) ||
-		isOneShotCLIInvocationModeValue(s["cli_invocation_mode"]) {
-		return true
+	resumed := isSummaryInteractivelyResumed(s)
+	if !resumed {
+		if mapBoolField(s, "hideFromConversationList", "hide_from_conversation_list") {
+			return true
+		}
+		if isOneShotCLIInvocationModeValue(s["cliInvocationMode"]) ||
+			isOneShotCLIInvocationModeValue(s["cli_invocation_mode"]) {
+			return true
+		}
 	}
 	if isSubagentSourceValue(s["source"]) {
 		return true
 	}
 	if sm := extractSummarySourceMeta(s); sm != nil {
-		if isSourceMetadataHidden(sm) {
+		if !resumed && isSourceMetadataHidden(sm) {
 			return true
 		}
 		if sourceMetadataHasToolOrigin(sm) {
@@ -209,7 +281,7 @@ func isHiddenConversationMap(s map[string]interface{}, id string) bool {
 			}
 		}
 	}
-	if isCLISourceSummaryMap(s) {
+	if !resumed && isCLISourceSummaryMap(s) {
 		if isNonInteractiveModeValue(s["interactionMode"]) || isNonInteractiveModeValue(s["interaction_mode"]) {
 			return true
 		}
@@ -236,11 +308,12 @@ func summaryAnnotationProjectID(s map[string]interface{}) string {
 }
 
 // isDefaultCLISessionMap reports whether s belongs to Antigravity's synthetic CLI default project
-// ("default-cli-project") and has not been explicitly moved to another project via annotations.projectId.
+// ("default-cli-project") and has not been explicitly moved to another project via annotations.projectId
+// or resumed interactively in Desktop.
 // On Desktop upstreams, Antigravity Desktop hides these CLI-only sessions from the conversation list;
 // on CLI upstreams (agy), interactive sessions in default-cli-project remain visible.
 func isDefaultCLISessionMap(s map[string]interface{}, id string) bool {
-	if s == nil || isSideQuestionTrajectoryMap(s, id) {
+	if s == nil || isSideQuestionTrajectoryMap(s, id) || isSummaryInteractivelyResumed(s) {
 		return false
 	}
 	if annPID := summaryAnnotationProjectID(s); annPID != "" {
@@ -264,13 +337,16 @@ func isDefaultCLISessionMap(s map[string]interface{}, id string) bool {
 }
 
 // isDefaultCLISessionWithOverrides evaluates whether a session should be treated as a
-// default-cli-project entry after accounting for both upstream summary fields, disk .pbtxt
-// project_id overrides (user explicitly moved it out of default-cli-project), and SQLite hints.
-func isDefaultCLISessionWithOverrides(summaryDefaultCLI, sqliteDefaultCLI bool, summaryAnnPID, diskAnnPID string) bool {
+// default-cli-project entry after accounting for upstream annotations.projectId, disk .pbtxt
+// project_id overrides, live upstream trajectoryMetadata.projectId, and SQLite hints.
+func isDefaultCLISessionWithOverrides(summaryDefaultCLI, sqliteDefaultCLI bool, summaryAnnPID, diskAnnPID, summaryMetaPID string) bool {
 	if pid := strings.TrimSpace(summaryAnnPID); pid != "" {
 		return pid == defaultCLIProjectID
 	}
 	if pid := strings.TrimSpace(diskAnnPID); pid != "" {
+		return pid == defaultCLIProjectID
+	}
+	if pid := strings.TrimSpace(summaryMetaPID); pid != "" {
 		return pid == defaultCLIProjectID
 	}
 	return summaryDefaultCLI || sqliteDefaultCLI
@@ -329,21 +405,110 @@ func isHiddenRawSummaryForMode(id string, raw json.RawMessage, isCLIUpstream boo
 	return isHiddenTrajectoryMapForMode(m, id, isCLIUpstream)
 }
 
+func (p *Proxy) isHiddenRawSummaryForModeWithDisk(id string, raw json.RawMessage, isCLIUpstream bool, candidates []string, prefix string) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var m map[string]interface{}
+	if json.Unmarshal(raw, &m) != nil || m == nil {
+		return false
+	}
+	if isHiddenConversationMap(m, id) {
+		return true
+	}
+	if !isCLIUpstream && isDefaultCLISessionMap(m, id) {
+		annPID := summaryAnnotationProjectID(m)
+		if annPID == "" && len(candidates) > 0 && !isCloudSummaryMap(m) && (p == nil || (!p.IsCloudCascade(id) && !p.IsRemoteControlCascade(id))) {
+			diskPID := readAnnotationFieldsInDirsWithPrefix(candidates, prefix, id).projectID
+			if !isDefaultCLISessionWithOverrides(true, false, annPID, diskPID, summaryMetaProjectID(m)) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// sanitizeVisibleSummaryForClients strips subagent-only hierarchy/script markers from visible
+// conversations (standalone forks, promoted side questions, or main-agent scripts) before
+// sending them to mobile/Web clients. Shipped clients (e.g. iOS v1.3.9 Conversation.isSubagent)
+// unconditionally drop any non-side-question entry carrying parentConversationId, nestingDepth,
+// isBattleModeFork, subagentSpec, or agentScript.
+func sanitizeVisibleSummaryForClients(s map[string]interface{}, isNonSubBranch bool) {
+	if s == nil {
+		return
+	}
+	if isNonSubBranch {
+		delete(s, "parentConversationId")
+		delete(s, "nestingDepth")
+	}
+	meta, ok := s["trajectoryMetadata"].(map[string]interface{})
+	if !ok || meta == nil {
+		return
+	}
+	needCopy := false
+	if isNonSubBranch {
+		for _, k := range [...]string{"parentConversationId", "nestingDepth", "isBattleModeFork", "subagentSpec", "agentScript"} {
+			if _, exists := meta[k]; exists {
+				needCopy = true
+				break
+			}
+		}
+	} else {
+		if script, exists := meta["agentScript"]; exists && !isSubagentAgentScriptValue(script) {
+			needCopy = true
+		} else if spec, exists := meta["subagentSpec"]; exists && spec == nil {
+			needCopy = true
+		}
+	}
+	if !needCopy {
+		return
+	}
+	cpMeta := make(map[string]interface{}, len(meta))
+	for k, v := range meta {
+		cpMeta[k] = v
+	}
+	if isNonSubBranch {
+		delete(cpMeta, "parentConversationId")
+		delete(cpMeta, "nestingDepth")
+		delete(cpMeta, "isBattleModeFork")
+		delete(cpMeta, "subagentSpec")
+		delete(cpMeta, "agentScript")
+	} else {
+		if script, exists := cpMeta["agentScript"]; exists && !isSubagentAgentScriptValue(script) {
+			delete(cpMeta, "agentScript")
+		}
+		if spec, exists := cpMeta["subagentSpec"]; exists && spec == nil {
+			delete(cpMeta, "subagentSpec")
+		}
+	}
+	s["trajectoryMetadata"] = cpMeta
+}
+
 func classifyPureSummaryRowVisibility(row cockpit.PureConversationSummaryRow) (hiddenAlways, defaultCLI, hasSubagentOrScript bool) {
-	if row.IsSideQuestion {
+	if row.IsSideQuestion || row.InteractivelyResumed {
 		return false, false, false
 	}
-	hasSubagentOrScript = row.HasSubagentOrScript
-	hiddenAlways = row.HideFromConversationList ||
+	isStandalone := strings.TrimSpace(row.ForkParentConversationID) != "" || isKnownStandaloneCascade(row.ConversationID)
+	hasSubagentOrScript = !isStandalone && row.HasSubagentOrScript
+	hiddenAlways = !isStandalone && (row.HideFromConversationList ||
 		row.CLIInvocationMode == 1 ||
 		row.CLIInvocationMode == 2 ||
 		isSubagentSourceValue(row.Source) ||
-		(isCLISourceValue(row.Source) && row.InteractionMode == 2)
-	defaultCLI = strings.TrimSpace(row.ProjectID) == defaultCLIProjectID
+		(isCLISourceValue(row.Source) && row.InteractionMode == 2))
+	if annPID := strings.TrimSpace(row.AnnotationsProjectID); annPID != "" {
+		defaultCLI = annPID == defaultCLIProjectID
+	} else {
+		defaultCLI = strings.TrimSpace(row.ProjectID) == defaultCLIProjectID
+	}
 	return hiddenAlways, defaultCLI, hasSubagentOrScript
 }
 
 func isUpstreamSummaryItemHidden(cid string, sum upstreamTrajectorySummaryItem, isCLIUpstream bool) bool {
+	if strings.TrimSpace(sum.ForkParentConversationID) != "" || (cid != "" && isKnownStandaloneCascade(cid)) {
+		return false
+	}
+	resumed := sum.Annotations != nil && sum.Annotations.InteractivelyResumed
 	if isSubagentSourceValue(sum.Source) {
 		return true
 	}
@@ -352,17 +517,17 @@ func isUpstreamSummaryItemHidden(cid string, sum upstreamTrajectorySummaryItem, 
 		if meta.IsBattleModeFork {
 			return true
 		}
-		if isSourceMetadataHidden(meta.SourceMetadata) {
+		if !resumed && isSourceMetadataHidden(meta.SourceMetadata) {
 			return true
 		}
 		if sourceMetadataHasToolOrigin(meta.SourceMetadata) && meta.RootConversationID != "" && meta.RootConversationID != cid {
 			return true
 		}
-		if isCLISourceValue(sum.Source) && isNonInteractiveModeValue(meta.InteractionMode) {
+		if !resumed && isCLISourceValue(sum.Source) && isNonInteractiveModeValue(meta.InteractionMode) {
 			return true
 		}
 	}
-	if !isCLIUpstream {
+	if !isCLIUpstream && !resumed {
 		pid, movedOutside := effectiveSummaryProjectID(sum)
 		if !movedOutside {
 			if pid == defaultCLIProjectID || (pid == "" && strings.TrimSpace(sum.ProjectID) == defaultCLIProjectID) {
@@ -390,6 +555,9 @@ func (p *Proxy) loadLocalHiddenCascadeIDsForMode(ctx context.Context, dbPath str
 		if cid == "" {
 			continue
 		}
+		if hm.isStandaloneFork || hm.interactivelyResumed || isKnownStandaloneCascade(cid) {
+			continue
+		}
 		if hm.parentID != "" || hm.depth > 0 || hm.hasSubagentOrScript || hm.hiddenAlways {
 			hidden[cid] = true
 			continue
@@ -399,7 +567,7 @@ func (p *Proxy) loadLocalHiddenCascadeIDsForMode(ctx context.Context, dbPath str
 			if len(candidates) > 0 {
 				diskPID = readAnnotationFieldsInDirs(candidates, cid).projectID
 			}
-			if isDefaultCLISessionWithOverrides(false, true, "", diskPID) {
+			if isDefaultCLISessionWithOverrides(false, true, "", diskPID, "") {
 				hidden[cid] = true
 			}
 		}
@@ -428,23 +596,50 @@ func (p *Proxy) filterHiddenSearchResults(ctx context.Context, results []Convers
 			out = append(out, item)
 			continue
 		}
-		if localHidden[cid] {
-			continue
-		}
 		if raw := p.LookupSummaryRaw(cid); len(raw) > 0 {
 			var m map[string]interface{}
 			if json.Unmarshal(raw, &m) == nil && m != nil {
-				if isSubagentTrajectoryMap(m, cid) || isHiddenTrajectoryMapForMode(m, cid, isCLI) {
+				isNonSub := isSideQuestionTrajectoryMap(m, cid) || isKnownStandaloneCascade(cid) || isStandaloneForkSummaryMap(m)
+				if !isNonSub && (isSubagentTrajectoryMap(m, cid) || isHiddenTrajectoryMapForMode(m, cid, isCLI)) {
 					continue
 				}
-			}
-		} else {
-			hierarchyMu.RLock()
-			hm, hasH := hierarchyCache[cid]
-			hierarchyMu.RUnlock()
-			if hasH && (hm.parentID != "" || hm.depth > 0 || hm.hasSubagentOrScript || isHiddenForUpstreamMode(hm.hiddenAlways, hm.defaultCLIProject, isCLI)) {
+				if isNonSub || isSummaryInteractivelyResumed(m) {
+					out = append(out, item)
+					continue
+				}
+				if localHidden[cid] {
+					// Respect live upstream projectId override if SQLite was stale default-cli-project.
+					hierarchyMu.RLock()
+					hm := hierarchyCache[cid]
+					hierarchyMu.RUnlock()
+					if hm.parentID != "" || hm.depth > 0 || hm.hasSubagentOrScript || hm.hiddenAlways {
+						continue
+					}
+					if !isCLI && hm.defaultCLIProject {
+						summaryAnnPID := summaryAnnotationProjectID(m)
+						summaryMetaPID := summaryMetaProjectID(m)
+						diskPID := ""
+						if summaryAnnPID == "" {
+							diskPID = readAnnotationFieldsInDirs(p.antigravityHomeCandidates(), cid).projectID
+						}
+						if isDefaultCLISessionWithOverrides(isDefaultCLISessionMap(m, cid), true, summaryAnnPID, diskPID, summaryMetaPID) {
+							continue
+						}
+					}
+				}
+				out = append(out, item)
 				continue
 			}
+		}
+		if localHidden[cid] {
+			continue
+		}
+		hierarchyMu.RLock()
+		hm, hasH := hierarchyCache[cid]
+		hierarchyMu.RUnlock()
+		if hasH && !hm.isStandaloneFork && !hm.interactivelyResumed && !isKnownStandaloneCascade(cid) &&
+			(hm.parentID != "" || hm.depth > 0 || hm.hasSubagentOrScript || isHiddenForUpstreamMode(hm.hiddenAlways, hm.defaultCLIProject, isCLI)) {
+			continue
 		}
 		out = append(out, item)
 	}

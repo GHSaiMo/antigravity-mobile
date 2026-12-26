@@ -254,6 +254,7 @@ func hashSummaryEnrichmentEntry(h *fnv64, e SummaryEnrichment, ok bool) {
 	h.flag(e.HasRunningTasks)
 	h.flag(e.HasRunningSubagents)
 	h.str(e.FallbackTitle)
+	h.flag(e.StandalonePromoted)
 	if e.BranchOrigin != nil {
 		h.u8(1)
 		h.str(e.BranchOrigin.ParentCascadeID)
@@ -351,14 +352,18 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 	// can populate hierarchyCache (gated by Phase 1 sqliteDBStamp + singleflight).
 	hierarchyByID := make(map[string]hierarchyMeta)
 	needHierarchy := make(map[string]map[string]interface{})
+	hasCachedVisibilityFlags := false
 	hierarchyMu.RLock()
 	for id, cs := range parsedEntries {
 		if cs.parentID != "" {
 			continue
 		}
 		if h, ok := hierarchyCache[id]; ok {
-			if h.parentID != "" || h.depth > 0 || h.hiddenAlways || h.defaultCLIProject || h.hasSubagentOrScript {
+			if h.parentID != "" || h.depth > 0 || h.hiddenAlways || h.defaultCLIProject || h.hasSubagentOrScript || h.isStandaloneFork || h.interactivelyResumed {
 				hierarchyByID[id] = h
+				if h.hiddenAlways || h.defaultCLIProject || h.hasSubagentOrScript {
+					hasCachedVisibilityFlags = true
+				}
 			}
 			if cs.status == "CASCADE_RUN_STATUS_RUNNING" {
 				needHierarchy[id] = shallowCopySummaryMap(cs.data)
@@ -368,22 +373,38 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		}
 	}
 	hierarchyMu.RUnlock()
+	dbPath := p.getAntigravityDBPath()
 	if len(needHierarchy) > 0 {
-		EnrichSummariesHierarchyForDB(listCtx, p.getAntigravityDBPath(), needHierarchy)
+		EnrichSummariesHierarchyForDB(listCtx, dbPath, needHierarchy)
 		hierarchyMu.RLock()
 		for id, m := range needHierarchy {
 			h := hierarchyCache[id]
-			if h.parentID == "" {
-				h.parentID = extractSummaryParentID(m)
+			if !h.isStandaloneFork {
+				if h.parentID == "" {
+					h.parentID = extractSummaryParentID(m)
+				}
+				if h.depth == 0 {
+					h.depth = summaryStepCount(m["nestingDepth"])
+				}
 			}
-			if h.depth == 0 {
-				h.depth = summaryStepCount(m["nestingDepth"])
-			}
-			if h.parentID != "" || h.depth > 0 || h.hiddenAlways || h.defaultCLIProject || h.hasSubagentOrScript {
+			if h.parentID != "" || h.depth > 0 || h.hiddenAlways || h.defaultCLIProject || h.hasSubagentOrScript || h.isStandaloneFork || h.interactivelyResumed {
 				hierarchyByID[id] = h
 			}
 		}
 		hierarchyMu.RUnlock()
+	} else if hasCachedVisibilityFlags && isHierarchyDBStampStale(dbPath) {
+		if refreshed := snapshotLocalVisibilityMeta(dbPath); len(refreshed) > 0 {
+			for id, cs := range parsedEntries {
+				if cs.parentID != "" {
+					continue
+				}
+				if h, ok := refreshed[id]; ok && (h.parentID != "" || h.depth > 0 || h.hiddenAlways || h.defaultCLIProject || h.hasSubagentOrScript || h.isStandaloneFork || h.interactivelyResumed) {
+					hierarchyByID[id] = h
+				} else {
+					delete(hierarchyByID, id)
+				}
+			}
+		}
 	}
 
 	// Build zombie-filtered ID set without mutating shared cached raw maps.
@@ -420,7 +441,8 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			rawModTimes[id] = cs.modTime
 		}
 		hMeta := hierarchyByID[id]
-		isNonSubBranch := cs.isSideQuestion || isKnownStandaloneCascade(id) || isStandaloneForkSummaryMap(cs.data)
+		isNonSubBranch := cs.isSideQuestion || isKnownStandaloneCascade(id) || isStandaloneForkSummaryMap(cs.data) || hMeta.isStandaloneFork
+		resumed := cs.isInteractivelyResumed || hMeta.interactivelyResumed
 		isSub := !isNonSubBranch && (cs.isSubagent || hMeta.parentID != "" || hMeta.depth > 0 || hMeta.hasSubagentOrScript)
 		if isSub {
 			subagentIDs[id] = true
@@ -440,15 +462,15 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			}
 		}
 		isHidden := false
-		if !cs.isSideQuestion {
-			if cs.isHiddenAlways || hMeta.hiddenAlways {
+		if !isNonSubBranch {
+			if cs.isHiddenAlways || (!resumed && hMeta.hiddenAlways) {
 				isHidden = true
-			} else if !isCLIUpstream && (cs.isDefaultCLISession || hMeta.defaultCLIProject) {
+			} else if !isCLIUpstream && !resumed && (cs.isDefaultCLISession || hMeta.defaultCLIProject) {
 				diskPID := ""
 				if cs.annProjectID == "" && !isCloudSummaryMap(cs.data) && !p.IsCloudCascade(id) && !p.IsRemoteControlCascade(id) {
 					diskPID = readAnnotationFieldsInDirsWithPrefix(annHomeCandidates, annHomePrefix, id).projectID
 				}
-				if isDefaultCLISessionWithOverrides(cs.isDefaultCLISession, hMeta.defaultCLIProject, cs.annProjectID, diskPID) {
+				if isDefaultCLISessionWithOverrides(cs.isDefaultCLISession, hMeta.defaultCLIProject, cs.annProjectID, diskPID, cs.metaProjectID) {
 					isHidden = true
 				}
 			}
@@ -672,6 +694,8 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 				h.u8(2)
 				h.str(standaloneOrigin.ParentCascadeID)
 				h.str(standaloneOrigin.ParentTitle)
+			} else if defaultSummaryEnrichment.HasKnownStandaloneOrigin(id) {
+				h.u8(3)
 			} else {
 				h.u8(0)
 			}
@@ -831,11 +855,14 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			continue
 		}
 		if hMeta, hasH := hierarchyByID[id]; hasH {
-			if hMeta.parentID != "" {
-				decoded["parentConversationId"] = hMeta.parentID
-			}
-			if hMeta.depth > 0 {
-				decoded["nestingDepth"] = hMeta.depth
+			isNonSubBranch := cs.isSideQuestion || isKnownStandaloneCascade(id) || isStandaloneForkSummaryMap(decoded) || hMeta.isStandaloneFork
+			if !isNonSubBranch {
+				if hMeta.parentID != "" {
+					decoded["parentConversationId"] = hMeta.parentID
+				}
+				if hMeta.depth > 0 {
+					decoded["nestingDepth"] = hMeta.depth
+				}
 			}
 		}
 		dirtySummaries[id] = decoded
@@ -965,6 +992,10 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 		}
 
 		isSideQ := isSideQuestionTrajectoryMap(s, id)
+		isNonSubBranch := isSideQ || isKnownStandaloneCascade(id) || isStandaloneForkSummaryMap(s) || hierarchyByID[id].isStandaloneFork
+		if isApiClient {
+			sanitizeVisibleSummaryForClients(s, isNonSubBranch)
+		}
 		if isSideQ {
 			if !isApiClient || isWidgetLite {
 				if !isWidgetLite && autoTitleEnabled {
@@ -1779,6 +1810,30 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			}
 		}
 
+		// P4 side-question promotion reconciliation: isSummaryLikelyUnread skips side questions,
+		// so probe up to 8 recent uncached non-archived side questions to discover Desktop
+		// promotions whose upstream summary kept stale trajectoryType=SIDE_QUESTION.
+		var sideQuestionUncached []recentItem
+		for id, s := range summaries {
+			if isSummaryArchived(s) || inspectedFresh[id] || candidateSeen[id] {
+				continue
+			}
+			if summaryBool(s, "isSideQuestion") {
+				sideQuestionUncached = append(sideQuestionUncached, recentItem{id: id, t: rawModTimes[id]})
+			}
+		}
+		if len(sideQuestionUncached) > 0 {
+			sort.Slice(sideQuestionUncached, func(i, j int) bool {
+				if !sideQuestionUncached[i].t.Equal(sideQuestionUncached[j].t) {
+					return sideQuestionUncached[i].t.After(sideQuestionUncached[j].t)
+				}
+				return sideQuestionUncached[i].id < sideQuestionUncached[j].id
+			})
+			for i := 0; i < len(sideQuestionUncached) && i < 8; i++ {
+				addCandidate(sideQuestionUncached[i].id, 4)
+			}
+		}
+
 		sort.Slice(orderedCandidates, func(i, j int) bool {
 			if orderedCandidates[i].priority != orderedCandidates[j].priority {
 				return orderedCandidates[i].priority < orderedCandidates[j].priority
@@ -2010,7 +2065,7 @@ func applyTrajectoryDetailsToSummary(s map[string]interface{}, cid string, detai
 		s["status"] = "CASCADE_RUN_STATUS_RUNNING"
 	}
 	if details.BranchOrigin != nil {
-		effectiveSide := details.BranchOrigin.IsSideQuestion && !isExplicitNonSideSummary(s) && !isTrackedStandaloneFork(cid)
+		effectiveSide := details.BranchOrigin.IsSideQuestion && !details.StandalonePromoted && !isExplicitNonSideSummary(s) && !isTrackedStandaloneFork(cid)
 		if effectiveSide {
 			s["isSideQuestion"] = true
 			if details.BranchOrigin.ParentCascadeID != "" {
@@ -2036,5 +2091,7 @@ func applyTrajectoryDetailsToSummary(s map[string]interface{}, cid string, detai
 			}
 			s["forkStepIndex"] = -1
 		}
+	} else if details.StandalonePromoted {
+		delete(s, "isSideQuestion")
 	}
 }

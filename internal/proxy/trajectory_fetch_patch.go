@@ -1110,12 +1110,13 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 			continue
 		}
 		h, inCache := hierarchyCache[id]
-		if inCache && (h.parentID != "" || h.depth > 0 || h.hiddenAlways || h.defaultCLIProject || h.hasSubagentOrScript) {
+		if inCache && (h.parentID != "" || h.depth > 0 || h.hiddenAlways || h.defaultCLIProject || h.hasSubagentOrScript || h.isStandaloneFork || h.interactivelyResumed) {
 			hierarchyByID[id] = h
 		}
 		if cs.parentID == "" {
 			if inCache {
-				if h.parentID != "" {
+				isNonSub := cs.isSideQuestion || isKnownStandaloneCascade(id) || isStandaloneForkSummaryMap(cs.data) || h.isStandaloneFork
+				if !isNonSub && h.parentID != "" {
 					enriched := shallowCopySummaryMap(cs.data)
 					enriched["parentConversationId"] = h.parentID
 					if h.depth > 0 {
@@ -1148,10 +1149,11 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 		hCancel()
 		hierarchyMu.RLock()
 		for id, enriched := range needHierarchy {
-			if h, ok := hierarchyCache[id]; ok && (h.parentID != "" || h.depth > 0 || h.hiddenAlways || h.defaultCLIProject || h.hasSubagentOrScript) {
+			if h, ok := hierarchyCache[id]; ok && (h.parentID != "" || h.depth > 0 || h.hiddenAlways || h.defaultCLIProject || h.hasSubagentOrScript || h.isStandaloneFork || h.interactivelyResumed) {
 				hierarchyByID[id] = h
 			}
-			if extractSummaryParentID(enriched) != "" {
+			isNonSub := isSideQuestionTrajectoryMap(enriched, id) || isKnownStandaloneCascade(id) || isStandaloneForkSummaryMap(enriched) || hierarchyByID[id].isStandaloneFork
+			if !isNonSub && extractSummaryParentID(enriched) != "" {
 				if hierarchyOverridden == nil {
 					hierarchyOverridden = make(map[string]bool)
 				}
@@ -1309,26 +1311,30 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 		}
 		cs := parsedEntries[id]
 		hMeta := hierarchyByID[id]
-		if (cs != nil && !hierarchyOverridden[id] && cs.isHiddenAlways) ||
+		isStandalone := isKnownStandaloneCascade(id) || isStandaloneForkSummaryMap(s) || hMeta.isStandaloneFork
+		resumed := (cs != nil && !hierarchyOverridden[id] && cs.isInteractivelyResumed) || isSummaryInteractivelyResumed(s) || hMeta.interactivelyResumed
+		if !isStandalone && ((cs != nil && !hierarchyOverridden[id] && cs.isHiddenAlways) ||
 			isHiddenConversationMap(s, id) ||
-			hMeta.hiddenAlways ||
-			hMeta.hasSubagentOrScript {
+			(!resumed && hMeta.hiddenAlways) ||
+			hMeta.hasSubagentOrScript) {
 			delete(summaries, id)
 			continue
 		}
-		if !isCLIUpstream {
+		if !isCLIUpstream && !isStandalone && !resumed {
 			summaryDefCLI := isDefaultCLISessionMap(s, id)
 			summaryAnnPID := summaryAnnotationProjectID(s)
+			summaryMetaPID := summaryMetaProjectID(s)
 			if cs != nil && !hierarchyOverridden[id] {
 				summaryDefCLI = cs.isDefaultCLISession
 				summaryAnnPID = cs.annProjectID
+				summaryMetaPID = cs.metaProjectID
 			}
 			if summaryDefCLI || hMeta.defaultCLIProject {
 				diskPID := ""
 				if summaryAnnPID == "" && !isCloudSummaryMap(s) && !p.IsCloudCascade(id) && !p.IsRemoteControlCascade(id) {
 					diskPID = readAnnotationFieldsInDirsWithPrefix(candidates, candidatesPrefix, id).projectID
 				}
-				if isDefaultCLISessionWithOverrides(summaryDefCLI, hMeta.defaultCLIProject, summaryAnnPID, diskPID) {
+				if isDefaultCLISessionWithOverrides(summaryDefCLI, hMeta.defaultCLIProject, summaryAnnPID, diskPID, summaryMetaPID) {
 					delete(summaries, id)
 					continue
 				}

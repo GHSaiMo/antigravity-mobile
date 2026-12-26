@@ -66,16 +66,18 @@ type cachedRawSummary struct {
 	hasTitle            bool
 	hasAnnTitle         bool
 	archived            bool
-	isSubagent          bool
-	isSideQuestion      bool
-	isHiddenAlways      bool
-	isDefaultCLISession bool
-	annProjectID        string
-	parentID            string
-	rootID              string
-	permissionPreset    string
-	sideChildIDs        []string
-	sideTitles          map[string]string
+	isSubagent             bool
+	isSideQuestion         bool
+	isHiddenAlways         bool
+	isDefaultCLISession    bool
+	isInteractivelyResumed bool
+	annProjectID           string
+	metaProjectID          string
+	parentID               string
+	rootID                 string
+	permissionPreset       string
+	sideChildIDs           []string
+	sideTitles             map[string]string
 }
 
 const maxRawSummaryParsedCacheEntries = 4096
@@ -97,17 +99,19 @@ func decodeSingleRawSummary(id string, raw json.RawMessage, rawHash uint64) *cac
 		return nil
 	}
 	cs := &cachedRawSummary{
-		rawHash:             rawHash,
-		data:                m,
-		isSubagent:          isSubagentTrajectoryMap(m, id),
-		isSideQuestion:      isSideQuestionTrajectoryMap(m, id),
-		isHiddenAlways:      isHiddenConversationMap(m, id),
-		isDefaultCLISession: isDefaultCLISessionMap(m, id),
-		annProjectID:        summaryAnnotationProjectID(m),
-		parentID:            extractSummaryParentID(m),
-		rootID:              extractSummaryRootID(m),
-		archived:            isSummaryArchived(m),
-		stepCount:           summaryStepCount(m["stepCount"]),
+		rawHash:                rawHash,
+		data:                   m,
+		isSubagent:             isSubagentTrajectoryMap(m, id),
+		isSideQuestion:         isSideQuestionTrajectoryMap(m, id),
+		isHiddenAlways:         isHiddenConversationMap(m, id),
+		isDefaultCLISession:    isDefaultCLISessionMap(m, id),
+		isInteractivelyResumed: isSummaryInteractivelyResumed(m),
+		annProjectID:           summaryAnnotationProjectID(m),
+		metaProjectID:          summaryMetaProjectID(m),
+		parentID:               extractSummaryParentID(m),
+		rootID:                 extractSummaryRootID(m),
+		archived:               isSummaryArchived(m),
+		stepCount:              summaryStepCount(m["stepCount"]),
 	}
 	if st, ok := m["status"].(string); ok {
 		cs.status = st
@@ -1224,6 +1228,8 @@ func (p *Proxy) fetchAllTrajectoriesComplete(ctx context.Context, port int, toke
 				}
 				if len(env.TrajectorySummaries) > 0 {
 					isCLIUpstream := p.isCLIUpstreamForVisibility()
+					annCandidates := p.antigravityHomeCandidates()
+					annPrefix := candidatesCachePrefix(annCandidates)
 					var promoted map[string]json.RawMessage
 					for id, raw := range env.TrajectorySummaries {
 						if IsCascadeDeletedOrEvicted(id) {
@@ -1231,7 +1237,7 @@ func (p *Proxy) fetchAllTrajectoriesComplete(ctx context.Context, port int, toke
 							continue
 						}
 						prev, exists := hubEntries[id]
-						if !exists && isHiddenRawSummaryForMode(id, raw, isCLIUpstream) {
+						if !exists && p.isHiddenRawSummaryForModeWithDisk(id, raw, isCLIUpstream, annCandidates, annPrefix) {
 							// Do not resurrect hidden / one-shot CLI tasks from GetAllCascadeTrajectories
 							// when upstream JetboxSubscribeToSummaries intentionally omitted them.
 							continue
@@ -1594,21 +1600,25 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 		hierarchyMu.RLock()
 		hMeta := hierarchyCache[id]
 		hierarchyMu.RUnlock()
-		if hMeta.hasSubagentOrScript || hMeta.hiddenAlways {
+		isStandalone := isKnownStandaloneCascade(id) || isStandaloneForkSummaryMap(rawS) || hMeta.isStandaloneFork
+		resumed := (cs != nil && !hierarchyOverridden[id] && cs.isInteractivelyResumed) || isSummaryInteractivelyResumed(rawS) || hMeta.interactivelyResumed
+		if !isStandalone && (hMeta.hasSubagentOrScript || (!resumed && hMeta.hiddenAlways)) {
 			continue
 		}
 		summaryDefCLI := isDefaultCLISessionMap(rawS, id)
 		summaryAnnPID := summaryAnnotationProjectID(rawS)
+		summaryMetaPID := summaryMetaProjectID(rawS)
 		if cs != nil && !hierarchyOverridden[id] {
 			summaryDefCLI = cs.isDefaultCLISession
 			summaryAnnPID = cs.annProjectID
+			summaryMetaPID = cs.metaProjectID
 		}
-		if !isCLIUpstream && (summaryDefCLI || hMeta.defaultCLIProject) {
+		if !isCLIUpstream && !isStandalone && !resumed && (summaryDefCLI || hMeta.defaultCLIProject) {
 			diskPID := ""
 			if summaryAnnPID == "" && !isCloudSummaryMap(rawS) && !p.IsCloudCascade(id) && !p.IsRemoteControlCascade(id) {
 				diskPID = readAnnotationFieldsInDirs(candidates, id).projectID
 			}
-			if isDefaultCLISessionWithOverrides(summaryDefCLI, hMeta.defaultCLIProject, summaryAnnPID, diskPID) {
+			if isDefaultCLISessionWithOverrides(summaryDefCLI, hMeta.defaultCLIProject, summaryAnnPID, diskPID, summaryMetaPID) {
 				continue
 			}
 		}

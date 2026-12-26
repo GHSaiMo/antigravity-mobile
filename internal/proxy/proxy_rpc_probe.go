@@ -410,7 +410,7 @@ func isSubagentTrajectoryMap(s map[string]interface{}, id string) bool {
 	if spec, ok := meta["subagentSpec"]; ok && spec != nil {
 		return true
 	}
-	if script, ok := meta["agentScript"]; ok && script != nil {
+	if isSubagentAgentScriptValue(meta["agentScript"]) {
 		return true
 	}
 	if depth, ok := meta["nestingDepth"].(float64); ok && depth > 0 {

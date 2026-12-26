@@ -72,6 +72,65 @@ func TestIsHubSummarySubagent_FiltersHiddenAndOneShotCLI(t *testing.T) {
 			},
 			want: false,
 		},
+		{
+			name: "standalone fork stays visible even with inherited parent and script",
+			sum: map[string]any{
+				"forkParentConversationId": "orig-parent",
+				"parentConversationId":     "orig-parent",
+				"nestingDepth":             float64(1),
+				"trajectoryMetadata": map[string]any{
+					"parentConversationId": "orig-parent",
+					"agentScript":          map[string]any{"name": "helper"},
+				},
+			},
+			want: false,
+		},
+		{
+			name: "promoted branch with negative forkStepIndex stays visible",
+			sum: map[string]any{
+				"branchParentId": "parent-1234",
+				"forkStepIndex":  float64(-1),
+				"trajectoryMetadata": map[string]any{
+					"parentConversationId": "parent-1234",
+				},
+			},
+			want: false,
+		},
+		{
+			name: "mainAgent script stays visible",
+			sum: map[string]any{
+				"trajectoryMetadata": map[string]any{
+					"agentScript": map[string]any{"name": "default-main", "mainAgent": true},
+				},
+			},
+			want: false,
+		},
+		{
+			name: "subagent script with mainAgent=true and subagent=true stays hidden",
+			sum: map[string]any{
+				"trajectoryMetadata": map[string]any{
+					"agentScript": map[string]any{"name": "helper", "mainAgent": true, "subagent": true},
+				},
+			},
+			want: true,
+		},
+		{
+			name: "interactivelyResumed CLI session stays visible",
+			sum: map[string]any{
+				"source": "CORTEX_TRAJECTORY_SOURCE_CLI",
+				"annotations": map[string]any{
+					"interactivelyResumed": true,
+				},
+				"trajectoryMetadata": map[string]any{
+					"interactionMode": "INTERACTION_MODE_NON_INTERACTIVE",
+					"sourceMetadata": map[string]any{
+						"cliInvocationMode":        "CLI_INVOCATION_MODE_PRINT",
+						"hideFromConversationList": true,
+					},
+				},
+			},
+			want: false,
+		},
 	}
 
 	for _, tc := range cases {

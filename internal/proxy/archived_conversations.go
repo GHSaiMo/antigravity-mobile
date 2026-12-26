@@ -36,14 +36,16 @@ type archivedSummaryProbe struct {
 	Cloud                    bool        `json:"cloud"`
 	Archived                 *bool       `json:"archived"`
 	IsSideQuestion           bool        `json:"isSideQuestion"`
+	ForkParentConversationID string      `json:"forkParentConversationId"`
 	ParentConversationID     string      `json:"parentConversationId"`
 	RootConversationID       string      `json:"rootConversationId"`
 	NestingDepth             int         `json:"nestingDepth"`
 	WorkspaceURIs            []string    `json:"workspaceUris"`
 	Annotations              *struct {
-		Title     string `json:"title"`
-		Archived  *bool  `json:"archived"`
-		ProjectID string `json:"projectId"`
+		Title                string `json:"title"`
+		Archived             *bool  `json:"archived"`
+		ProjectID            string `json:"projectId"`
+		InteractivelyResumed bool   `json:"interactivelyResumed"`
 	} `json:"annotations"`
 	Trajectory *struct {
 		Annotations *struct {
@@ -69,12 +71,21 @@ type archivedSummaryProbe struct {
 	} `json:"trajectoryMetadata"`
 }
 
+func (p *archivedSummaryProbe) isStandaloneFork(id string) bool {
+	return strings.TrimSpace(p.ForkParentConversationID) != "" || (id != "" && isKnownStandaloneCascade(id))
+}
+
 func (p *archivedSummaryProbe) isHiddenForUpstream(id string, isCLIUpstream bool, diskAnnPID string, hMeta hierarchyMeta) bool {
-	if p.HideFromConversationList || isOneShotCLIInvocationModeValue(p.CLIInvocationMode) || isSubagentSourceValue(p.Source) || hMeta.hiddenAlways || hMeta.hasSubagentOrScript {
+	if p.isStandaloneFork(id) || hMeta.isStandaloneFork {
+		return false
+	}
+	resumed := (p.Annotations != nil && p.Annotations.InteractivelyResumed) || hMeta.interactivelyResumed
+	if (!resumed && (p.HideFromConversationList || isOneShotCLIInvocationModeValue(p.CLIInvocationMode) || hMeta.hiddenAlways)) ||
+		isSubagentSourceValue(p.Source) || hMeta.hasSubagentOrScript {
 		return true
 	}
 	if m := p.TrajectoryMetadata; m != nil {
-		if isSourceMetadataHidden(m.SourceMetadata) {
+		if !resumed && isSourceMetadataHidden(m.SourceMetadata) {
 			return true
 		}
 		if sourceMetadataHasToolOrigin(m.SourceMetadata) {
@@ -86,33 +97,41 @@ func (p *archivedSummaryProbe) isHiddenForUpstream(id string, isCLIUpstream bool
 				return true
 			}
 		}
-		if isCLISourceValue(p.Source) && (isNonInteractiveModeValue(m.InteractionMode) || isNonInteractiveModeValue(p.InteractionMode)) {
+		if !resumed && isCLISourceValue(p.Source) && (isNonInteractiveModeValue(m.InteractionMode) || isNonInteractiveModeValue(p.InteractionMode)) {
 			return true
 		}
-	} else if isCLISourceValue(p.Source) && isNonInteractiveModeValue(p.InteractionMode) {
+	} else if !resumed && isCLISourceValue(p.Source) && isNonInteractiveModeValue(p.InteractionMode) {
 		return true
 	}
-	if !isCLIUpstream {
+	if !isCLIUpstream && !resumed {
 		summaryAnnPID := ""
 		if p.Annotations != nil {
 			summaryAnnPID = strings.TrimSpace(p.Annotations.ProjectID)
 		}
+		summaryMetaPID := ""
+		if p.TrajectoryMetadata != nil {
+			summaryMetaPID = strings.TrimSpace(p.TrajectoryMetadata.ProjectID)
+		}
+		if summaryMetaPID == "" {
+			summaryMetaPID = strings.TrimSpace(p.ProjectID)
+		}
 		summaryDefCLI := false
 		if summaryAnnPID != "" {
 			summaryDefCLI = summaryAnnPID == defaultCLIProjectID
-		} else if p.TrajectoryMetadata != nil && strings.TrimSpace(p.TrajectoryMetadata.ProjectID) == defaultCLIProjectID {
-			summaryDefCLI = true
-		} else if strings.TrimSpace(p.ProjectID) == defaultCLIProjectID {
+		} else if summaryMetaPID == defaultCLIProjectID {
 			summaryDefCLI = true
 		}
-		if isDefaultCLISessionWithOverrides(summaryDefCLI, hMeta.defaultCLIProject, summaryAnnPID, diskAnnPID) {
+		if isDefaultCLISessionWithOverrides(summaryDefCLI, hMeta.defaultCLIProject, summaryAnnPID, diskAnnPID, summaryMetaPID) {
 			return true
 		}
 	}
 	return false
 }
 
-func (p *archivedSummaryProbe) isSubagent() bool {
+func (p *archivedSummaryProbe) isSubagent(id string) bool {
+	if p.isStandaloneFork(id) {
+		return false
+	}
 	if strings.TrimSpace(p.ParentConversationID) != "" || p.NestingDepth > 0 {
 		return true
 	}
@@ -126,7 +145,7 @@ func (p *archivedSummaryProbe) isSubagent() bool {
 	if len(m.SubagentSpec) > 0 && string(bytes.TrimSpace(m.SubagentSpec)) != "null" {
 		return true
 	}
-	if len(m.AgentScript) > 0 && string(bytes.TrimSpace(m.AgentScript)) != "null" {
+	if isSubagentAgentScriptRaw(m.AgentScript) {
 		return true
 	}
 	return false
@@ -289,13 +308,16 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 	}
 	localVisMeta := snapshotLocalVisibilityMeta(p.getAntigravityDBPath())
 	for cid, entry := range localVisMeta {
+		if entry.isStandaloneFork || isKnownStandaloneCascade(cid) {
+			continue
+		}
 		if entry.parentID != "" || entry.depth > 0 || entry.hasSubagentOrScript {
 			knownSubagentIDs[cid] = struct{}{}
 		}
 	}
 	hierarchyMu.RLock()
 	for cid, entry := range hierarchyCache {
-		if entry.parentID != "" || entry.depth > 0 || entry.hasSubagentOrScript {
+		if !entry.isStandaloneFork && !isKnownStandaloneCascade(cid) && (entry.parentID != "" || entry.depth > 0 || entry.hasSubagentOrScript) {
 			knownSubagentIDs[cid] = struct{}{}
 		}
 		if _, has := localVisMeta[cid]; !has {
@@ -318,13 +340,13 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 		if err := json.Unmarshal(raw, &probe); err != nil {
 			continue
 		}
-		if probe.isSideQuestion(id) || probe.isSubagent() {
-			continue
-		}
-		if _, isKnownSub := knownSubagentIDs[id]; isKnownSub {
+		if probe.isSideQuestion(id) || probe.isSubagent(id) {
 			continue
 		}
 		hMeta := localVisMeta[id]
+		if _, isKnownSub := knownSubagentIDs[id]; isKnownSub && !probe.isStandaloneFork(id) && !hMeta.isStandaloneFork {
+			continue
+		}
 		diskAnnPID := ""
 		if !isCLIUpstream && (probe.Annotations == nil || strings.TrimSpace(probe.Annotations.ProjectID) == "") &&
 			!probe.Cloud && !p.IsCloudCascade(id) && !p.IsRemoteControlCascade(id) &&

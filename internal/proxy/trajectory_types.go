@@ -1393,6 +1393,7 @@ type TrajectoryDetails struct {
 	SubagentRole       string                 `json:"subagentRole,omitempty"`
 	SubagentModel      string                 `json:"subagentModel,omitempty"`
 	BranchOrigin       *SideQuestionOrigin    `json:"branchOrigin,omitempty"`
+	StandalonePromoted bool                   `json:"-"`
 	SideQuestions      []SideQuestionCardItem `json:"sideQuestions,omitempty"`
 	ActiveModel        string                 `json:"activeModel,omitempty"`
 	ActiveModelName    string               `json:"activeModelName,omitempty"`

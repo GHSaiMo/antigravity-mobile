@@ -1463,7 +1463,7 @@ func (p *Proxy) maybeAutoTranslateRawSummaries(rawEntries map[string]json.RawMes
 	}
 	hierarchyMu.RLock()
 	for id := range parsedEntries {
-		if hm, ok := hierarchyCache[id]; ok && (hm.parentID != "" || hm.depth > 0) {
+		if hm, ok := hierarchyCache[id]; ok && !hm.isStandaloneFork && (hm.parentID != "" || hm.depth > 0) {
 			knownSubagents[id] = struct{}{}
 		}
 	}
@@ -1476,16 +1476,18 @@ func (p *Proxy) maybeAutoTranslateRawSummaries(rawEntries map[string]json.RawMes
 		if cs == nil || cs.data == nil || !cs.hasTitle || cs.isSubagent || cs.archived || cs.isHiddenAlways {
 			continue
 		}
-		if !isCLIUpstream && cs.isDefaultCLISession {
+		isNonSub := cs.isSideQuestion || isKnownStandaloneCascade(id) || isStandaloneForkSummaryMap(cs.data)
+		if !isCLIUpstream && !isNonSub && !cs.isInteractivelyResumed && cs.isDefaultCLISession {
 			continue
 		}
-		if _, isSub := knownSubagents[id]; isSub {
+		if _, isSub := knownSubagents[id]; isSub && !isNonSub {
 			continue
 		}
 		hierarchyMu.RLock()
 		hm, hasH := hierarchyCache[id]
 		hierarchyMu.RUnlock()
-		if hasH && (hm.hasSubagentOrScript || hm.hiddenAlways || (!isCLIUpstream && hm.defaultCLIProject && cs.annProjectID == "")) {
+		resumed := cs.isInteractivelyResumed || hm.interactivelyResumed
+		if hasH && !isNonSub && !hm.isStandaloneFork && (hm.hasSubagentOrScript || (!resumed && hm.hiddenAlways) || (!isCLIUpstream && !resumed && hm.defaultCLIProject && cs.annProjectID == "" && (cs.metaProjectID == "" || cs.metaProjectID == defaultCLIProjectID))) {
 			continue
 		}
 		if !isSummaryAfterEnabledAt(cs.data, enabledAt) {
@@ -1522,7 +1524,10 @@ func (p *Proxy) maybeAutoTranslateRawSummaries(rawEntries map[string]json.RawMes
 			hierarchyMu.RLock()
 			hm := hierarchyCache[id]
 			hierarchyMu.RUnlock()
-			if hm.hasSubagentOrScript || hm.hiddenAlways || (!isCLIUpstream && hm.defaultCLIProject && summaryAnnotationProjectID(enriched) == "") {
+			isNonSub := isSideQuestionTrajectoryMap(enriched, id) || isKnownStandaloneCascade(id) || isStandaloneForkSummaryMap(enriched) || hm.isStandaloneFork
+			resumed := isSummaryInteractivelyResumed(enriched) || hm.interactivelyResumed
+			metaPID := summaryMetaProjectID(enriched)
+			if !isNonSub && (hm.hasSubagentOrScript || (!resumed && hm.hiddenAlways) || (!isCLIUpstream && !resumed && hm.defaultCLIProject && summaryAnnotationProjectID(enriched) == "" && (metaPID == "" || metaPID == defaultCLIProjectID))) {
 				delete(eligible, id)
 			}
 		}

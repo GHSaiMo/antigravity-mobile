@@ -39,6 +39,7 @@ type SummaryEnrichment struct {
 	HasRunningSubagents bool                `json:"hasRunningSubagents,omitempty"`
 	FallbackTitle       string              `json:"fallbackTitle,omitempty"`
 	BranchOrigin        *SideQuestionOrigin `json:"branchOrigin,omitempty"`
+	StandalonePromoted  bool                `json:"standalonePromoted,omitempty"`
 	UpdatedAtUnix       int64               `json:"updatedAtUnix"`
 	FetchedAt           time.Time           `json:"-"`
 }
@@ -53,7 +54,8 @@ func (e SummaryEnrichment) listSignalsEqual(other SummaryEnrichment, wasUntitled
 		e.DerivedStatus != other.DerivedStatus ||
 		e.RunningTaskCount != other.RunningTaskCount ||
 		e.HasRunningTasks != other.HasRunningTasks ||
-		e.HasRunningSubagents != other.HasRunningSubagents {
+		e.HasRunningSubagents != other.HasRunningSubagents ||
+		e.StandalonePromoted != other.StandalonePromoted {
 		return false
 	}
 	if wasUntitled && e.FallbackTitle != other.FallbackTitle {
@@ -75,7 +77,8 @@ func (e SummaryEnrichment) listSignalsEqual(other SummaryEnrichment, wasUntitled
 
 func (e SummaryEnrichment) hasListVisibleSignal(wasUntitled bool) bool {
 	if e.HasError || e.NeedsInput || e.HasPendingInteract || e.CanProceed ||
-		e.RunningTaskCount > 0 || e.HasRunningTasks || e.HasRunningSubagents || e.BranchOrigin != nil {
+		e.RunningTaskCount > 0 || e.HasRunningTasks || e.HasRunningSubagents ||
+		e.BranchOrigin != nil || e.StandalonePromoted {
 		return true
 	}
 	if wasUntitled && e.FallbackTitle != "" {
@@ -361,10 +364,26 @@ func (s *SummaryEnrichmentStore) GetKnownStandaloneOrigin(cid string) (*SideQues
 	return &cp, true
 }
 
-// HasKnownStandaloneOrigin reports whether cid is persisted/cached with a non-side-question BranchOrigin.
+// HasKnownStandaloneOrigin reports whether cid is persisted/cached as a standalone promoted or
+// forked conversation (either via a non-side-question BranchOrigin or StandalonePromoted flag).
 func (s *SummaryEnrichmentStore) HasKnownStandaloneOrigin(cid string) bool {
-	_, ok := s.GetKnownStandaloneOrigin(cid)
-	return ok
+	if cid == "" {
+		return false
+	}
+	s.mu.RLock()
+	path := s.resolvePathLocked()
+	if s.loadedPath == path {
+		entry, ok := s.entries[cid]
+		s.mu.RUnlock()
+		return ok && (entry.StandalonePromoted || (entry.BranchOrigin != nil && !entry.BranchOrigin.IsSideQuestion))
+	}
+	s.mu.RUnlock()
+
+	s.ensureLoaded()
+	s.mu.RLock()
+	entry, ok := s.entries[cid]
+	s.mu.RUnlock()
+	return ok && (entry.StandalonePromoted || (entry.BranchOrigin != nil && !entry.BranchOrigin.IsSideQuestion))
 }
 
 // GetFresh returns the cached enrichment if it still matches the live upstream summary's
@@ -472,6 +491,7 @@ func buildSummaryEnrichment(
 		cp := *details.BranchOrigin
 		originCopy = &cp
 	}
+	standalonePromoted := details.StandalonePromoted || (originCopy != nil && !originCopy.IsSideQuestion)
 	return SummaryEnrichment{
 		CascadeID:           cid,
 		StepCount:           effectiveSteps,
@@ -489,6 +509,7 @@ func buildSummaryEnrichment(
 		HasRunningSubagents: details.HasRunningSubagents,
 		FallbackTitle:       fallbackTitle,
 		BranchOrigin:        originCopy,
+		StandalonePromoted:  standalonePromoted,
 		UpdatedAtUnix:       now.Unix(),
 		FetchedAt:           now,
 	}
@@ -521,8 +542,9 @@ func (s *SummaryEnrichmentStore) RecordFromDetails(
 		next.RawStatus = prev.RawStatus
 	}
 
-	becameStandalone := next.BranchOrigin != nil && !next.BranchOrigin.IsSideQuestion &&
-		(!existed || prev.BranchOrigin == nil || prev.BranchOrigin.IsSideQuestion)
+	nextStandalone := next.StandalonePromoted || (next.BranchOrigin != nil && !next.BranchOrigin.IsSideQuestion)
+	prevStandalone := existed && (prev.StandalonePromoted || (prev.BranchOrigin != nil && !prev.BranchOrigin.IsSideQuestion))
+	becameStandalone := nextStandalone && !prevStandalone
 
 	var listChanged bool
 	if existed {
@@ -682,7 +704,7 @@ func ApplySummaryEnrichmentToMap(s map[string]interface{}, entry SummaryEnrichme
 		s["status"] = "CASCADE_RUN_STATUS_RUNNING"
 	}
 	if entry.BranchOrigin != nil {
-		effectiveSide := entry.BranchOrigin.IsSideQuestion && !isExplicitNonSideSummary(s) && !isTrackedStandaloneFork(entry.CascadeID)
+		effectiveSide := entry.BranchOrigin.IsSideQuestion && !entry.StandalonePromoted && !isExplicitNonSideSummary(s) && !isTrackedStandaloneFork(entry.CascadeID)
 		if effectiveSide {
 			s["isSideQuestion"] = true
 			if entry.BranchOrigin.ParentCascadeID != "" {
@@ -708,6 +730,8 @@ func ApplySummaryEnrichmentToMap(s map[string]interface{}, entry SummaryEnrichme
 			}
 			s["forkStepIndex"] = -1
 		}
+	} else if entry.StandalonePromoted {
+		delete(s, "isSideQuestion")
 	}
 }
 

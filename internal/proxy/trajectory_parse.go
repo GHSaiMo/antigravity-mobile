@@ -62,7 +62,7 @@ func (p *Proxy) ParseTrajectoryDetailsWithCache(rawResp *upstreamTrajectoryResp,
 		wsURI = rawResp.Trajectory.WorkspaceUris[0]
 	}
 
-	branchOrigin := extractBranchOrigin(rawResp, steps)
+	branchOrigin, standalonePromoted := extractBranchOriginDetailed(rawResp, steps)
 	title := resolveTrajectoryTitleWithOrigin(rawResp, steps, branchOrigin)
 
 	lastUserInputIdx := lastUserInputIndex(steps)
@@ -72,6 +72,12 @@ func (p *Proxy) ParseTrajectoryDetailsWithCache(rawResp *upstreamTrajectoryResp,
 	runningTasks := buildRunningTasks(steps)
 	subagents := p.buildSubagents(steps)
 	parentID, subagentRole := subagentIdentity(rawResp)
+	if standalonePromoted || branchOrigin != nil ||
+		isKnownStandaloneCascade(rawResp.Trajectory.CascadeID) ||
+		rawResp.Trajectory.TrajectoryType == "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION" {
+		parentID = ""
+		subagentRole = ""
+	}
 	subagentModel := ""
 	if parentID != "" {
 		if m := strings.TrimSpace(resolveSubagentRuntimeModel(rawResp.Trajectory.CascadeID)); m != "" {
@@ -133,6 +139,7 @@ func (p *Proxy) ParseTrajectoryDetailsWithCache(rawResp *upstreamTrajectoryResp,
 		SubagentRole:         subagentRole,
 		SubagentModel:        subagentModel,
 		BranchOrigin:         branchOrigin,
+		StandalonePromoted:   standalonePromoted,
 		ActiveModel:          activeModel,
 		ActiveModelName:      activeModelName,
 		ModelDisplayName:     modelDisplayName,

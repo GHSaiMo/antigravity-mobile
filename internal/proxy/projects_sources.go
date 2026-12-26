@@ -1866,11 +1866,13 @@ func fetchProjectsFromStateDB() []ProjectItem {
 }
 
 type upstreamTrajectorySummaryItem struct {
-	LastModifiedTime string      `json:"lastModifiedTime"`
-	Source           interface{} `json:"source,omitempty"`
-	ProjectID        string      `json:"projectId,omitempty"`
-	Annotations      *struct {
-		ProjectID string `json:"projectId,omitempty"`
+	LastModifiedTime         string      `json:"lastModifiedTime"`
+	Source                   interface{} `json:"source,omitempty"`
+	ProjectID                string      `json:"projectId,omitempty"`
+	ForkParentConversationID string      `json:"forkParentConversationId,omitempty"`
+	Annotations              *struct {
+		ProjectID            string `json:"projectId,omitempty"`
+		InteractivelyResumed bool   `json:"interactivelyResumed,omitempty"`
 	} `json:"annotations"`
 	TrajectoryMetadata *struct {
 		ProjectID            string                 `json:"projectId,omitempty"`

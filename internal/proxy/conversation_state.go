@@ -187,10 +187,10 @@ func isSummarySubagentMap(s map[string]interface{}) bool {
 		if summaryInt(meta, "nestingDepth") > 0 {
 			return true
 		}
-		if _, hasSpec := meta["subagentSpec"]; hasSpec {
+		if spec, ok := meta["subagentSpec"]; ok && spec != nil {
 			return true
 		}
-		if _, hasScript := meta["agentScript"]; hasScript {
+		if isSubagentAgentScriptValue(meta["agentScript"]) {
 			return true
 		}
 	}
