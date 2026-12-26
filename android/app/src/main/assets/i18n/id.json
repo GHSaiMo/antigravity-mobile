@@ -1343,7 +1343,7 @@
   "置顶": "Sematkan",
   "搜索": "Cari",
   "详情": "Rincian",
-  "确认执行方案 (Proceed)": "Proceed",
+  "确认执行方案 (Proceed)": "Lanjutkan",
   "上一个": "Sebelumnya",
   "下一个": "Berikutnya",
   "上一条": "Sebelumnya",
@@ -3813,5 +3813,6 @@
   "拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。": "Geser pengatur atau ketuk tanda untuk melihat pratinjau pemenggalan baris dan keterbacaan di gelembung chat.",
   "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Menyeimbangkan jumlah karakter per baris dan kenyamanan baca, serta menskalakan teks dan blok kode secara proporsional.",
   "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Langkah halus**: Atur dengan mulus antara `100%` dan `115%` tanpa pemenggalan baris berlebihan.",
-  "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Kode selaras**: Ukuran huruf monospace ikut diskalakan agar log dan Diff tetap ringkas dan jelas."
+  "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Kode selaras**: Ukuran huruf monospace ikut diskalakan agar log dan Diff tetap ringkas dan jelas.",
+  "冷却中": "Jeda"
 }

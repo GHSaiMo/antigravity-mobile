@@ -922,7 +922,7 @@
   "确认删除记忆条目？": "Xóa mục bộ nhớ?",
   "确认开启": "Bật",
   "确认恢复": "Xác nhận đặt lại",
-  "确认执行 (Proceed)": "Proceed",
+  "确认执行 (Proceed)": "Tiếp tục",
   "确认提交并推送": "Commit & Push",
   "确认提交并推送？": "Commit & Push?",
   "确认撤回": "Xác nhận hoàn nguyên",
@@ -1343,7 +1343,7 @@
   "置顶": "Ghim",
   "搜索": "Tìm kiếm",
   "详情": "Chi tiết",
-  "确认执行方案 (Proceed)": "Proceed",
+  "确认执行方案 (Proceed)": "Tiếp tục",
   "上一个": "Trước",
   "下一个": "Tiếp",
   "上一条": "Trước",
@@ -2924,7 +2924,7 @@
   "首页显示": "Hiển thị trang chủ",
   "首页大标题显示当前主机名": "Hiển thị tên máy chủ hiện tại làm tiêu đề trang chủ",
   "开启后，首页顶部大标题将直接显示当前主机名称；关闭则显示 Multigravity。": "Khi bật, tiêu đề lớn ở Trang chủ hiển thị tên máy chủ hiện tại; khi tắt, hiển thị Multigravity.",
-  "网页工作台与 PWA": "Web Workbench & PWA",
+  "网页工作台与 PWA": "Bàn làm việc Web & PWA",
   "固定访问链接": "Liên kết truy cập cố định",
   "复制链接": "Sao chép liên kết",
   "浏览器打开": "Mở trình duyệt",
@@ -3813,5 +3813,6 @@
   "拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。": "Kéo thanh trượt hoặc chạm vào các vạch để xem trước cách chữ xuống dòng trong bong bóng trò chuyện.",
   "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Cân bằng số ký tự mỗi dòng và độ thoáng khi đọc, đồng thời thu phóng văn bản và khối mã theo tỷ lệ.",
   "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Bước mịn**: Điều chỉnh mượt mà giữa `100%` và `115%`, tránh xuống dòng dày đặc.",
-  "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Đồng bộ mã**: Cỡ chữ đơn cách co giãn theo tỷ lệ giúp nhật ký và Diff luôn gọn rõ."
+  "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Đồng bộ mã**: Cỡ chữ đơn cách co giãn theo tỷ lệ giúp nhật ký và Diff luôn gọn rõ.",
+  "冷却中": "Đang chờ"
 }

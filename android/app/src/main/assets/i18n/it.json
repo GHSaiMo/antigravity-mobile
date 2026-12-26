@@ -3785,7 +3785,7 @@
   "时段外": "Fuori fascia",
   "今日达上限": "Limite raggiunto",
   "周额度偏低": "Settimanale bassa",
-  "无 5h 窗口": "Nessuna 5h",
+  "无 5h 窗口": "Senza finestra 5h",
   "预热异常": "Errore",
   "预热失败": "Pre-attivazione fallita",
   "预热成功 · 临时会话已清理": "Attivato · Chat temporanea eliminata",
@@ -3813,5 +3813,6 @@
   "拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。": "Trascina il cursore o tocca una tacca per vedere in anteprima come va a capo il testo nei fumetti.",
   "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Bilancia caratteri per riga e comfort di lettura, scalando testo e blocchi di codice in proporzione.",
   "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Passi fini**: Regola in modo graduale tra `100%` e `115%` evitando troppi a capo.",
-  "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Codice sincronizzato**: Il testo monospace scala in proporzione mantenendo log e diff chiari e compatti."
+  "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Codice sincronizzato**: Il testo monospace scala in proporzione mantenendo log e diff chiari e compatti.",
+  "冷却中": "In pausa"
 }

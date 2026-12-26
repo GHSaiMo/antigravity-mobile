@@ -70,7 +70,7 @@
   "Agent 记忆": "Pamięć agenta",
   "Agent 记忆与规则库 (%lld)": "Pamięć i reguły agenta (%lld)",
   "Cron 调度表达式": "Harmonogram Cron",
-  "Git 分支": "Git Branch",
+  "Git 分支": "Gałąź Git",
   "Git 操作失败": "Operacja Git nie powiodła się",
   "Linux 网关": "Bramka Linux",
   "Live · 共 %lld 条消息": "Live · wiadomości: %lld",
@@ -2676,7 +2676,7 @@
   "输入": "Wejście",
   "输出": "Wyjście",
   "思考": "Myślenie",
-  "缓存命中": "Cache Hit",
+  "缓存命中": "Trafienie cache",
   "工作区": "Przestrzeń robocza",
   "配额": "Limit",
   "工作台模式": "Tryb Workbench",
@@ -3683,8 +3683,8 @@
   "可展开下方技术详情查看网关返回的具体错误码与说明": "Rozwiń Szczegóły techniczne poniżej, aby zobaczyć dokładny kod błędu i komunikat zwrócony przez Gateway",
   "Antigravity 电脑端开源移动伴侣": "Otwarty towarzysz mobilny dla Antigravity",
   "电脑端 mgy": "Komputer mgy",
-  "手机远程操控": "Zdalny telefon",
-  "发给电脑 AI 一键安装网关": "Poproś AI na komputerze",
+  "手机远程操控": "Sterowanie z telefonu",
+  "发给电脑 AI 一键安装网关": "Zainstaluj przez AI na PC",
   "手动命令": "CLI",
   "发送到电脑": "Wyślij na komputer",
   "电脑终端出码后扫码直连 · 不上传 OAuth 凭证": "Zeskanuj QR · OAuth zostaje lokalnie",
@@ -3813,5 +3813,6 @@
   "拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。": "Przeciągnij suwak lub stuknij podziałkę, aby na żywo sprawdzić zawijanie wierszy i czytelność w dymku.",
   "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Równoważy liczbę znaków w wierszu i komfort czytania, proporcjonalnie skalując tekst i bloki kodu.",
   "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Płynne kroki**: Precyzyjna regulacja między `100%` a `115%` bez zbyt częstego łamania wierszy.",
-  "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Zsynchronizowany kod**: Czcionka o stałej szerokości skaluje się proporcjonalnie, zachowując czytelność logów i diffów."
+  "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Zsynchronizowany kod**: Czcionka o stałej szerokości skaluje się proporcjonalnie, zachowując czytelność logów i diffów.",
+  "冷却中": "Przerwa"
 }

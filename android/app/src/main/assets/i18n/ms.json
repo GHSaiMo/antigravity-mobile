@@ -3813,5 +3813,6 @@
   "拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。": "Seret peluncur atau ketik tanda untuk pratonton pembalutan baris dan keselesaan bacaan dalam gelembung.",
   "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Mengimbangi bilangan aksara setiap baris dan keselesaan bacaan, melaraskan teks dan blok kod secara berkadar.",
   "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Langkah halus**: Laras dengan lancar antara `100%` dan `115%` tanpa pembalutan baris terlalu padat.",
-  "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Kod disegerakkan**: Fon jarak tetap diskalakan berkadar supaya log dan Diff kekal padat dan jelas."
+  "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Kod disegerakkan**: Fon jarak tetap diskalakan berkadar supaya log dan Diff kekal padat dan jelas.",
+  "冷却中": "Tempoh rehat"
 }

@@ -3053,4 +3053,104 @@ class L10nTest {
             }
         }
     }
+
+    @Test
+    fun testPostV139AuditRegressionsAndPluralsAcross20Locales() {
+        val prevLocale = Locale.getDefault()
+        try {
+            // 1. "冷却中" (AccountQuotaWarmup cooldown badge) must be translated in all 19 non-ZH packs
+            for (lang in L10n.AppLang.values()) {
+                if (lang == L10n.AppLang.ZH) continue
+                L10n.setLanguagePreference(L10n.assetCodeFor(lang)!!)
+                val translated = "冷却中".loc
+                assertNotEquals("冷却中 must not leak raw Simplified Chinese in $lang", "冷却中", translated)
+                assertTrue("冷却中 must be non-blank in $lang", translated.isNotBlank())
+            }
+
+            // 2. "%d 次" (5h warmup daily cap 1/2/3) grammar in RU, UK, AR
+            L10n.setLanguagePreference("ru")
+            assertEquals("1 раз", "%d 次".loc(1))
+            assertEquals("2 раза", "%d 次".loc(2))
+            assertEquals("3 раза", "%d 次".loc(3))
+            assertEquals("5 раз", "%d 次".loc(5))
+            assertEquals("1 группа", "%d 个分组".loc(1))
+            assertEquals("2 группы", "%d 个分组".loc(2))
+            assertEquals("5 групп", "%d 个分组".loc(5))
+
+            L10n.setLanguagePreference("uk")
+            assertEquals("1 раз", "%d 次".loc(1))
+            assertEquals("2 рази", "%d 次".loc(2))
+            assertEquals("3 рази", "%d 次".loc(3))
+            assertEquals("Мало на тиждень", "周额度偏低".loc)
+            assertEquals("1 група", "%d 个分组".loc(1))
+            assertEquals("2 групи", "%d 个分组".loc(2))
+            assertEquals("5 груп", "%d 个分组".loc(5))
+
+            L10n.setLanguagePreference("ar")
+            assertEquals("مرة", "%d 次".loc(1))
+            assertEquals("مرتان", "%d 次".loc(2))
+            assertEquals("3 مرات", "%d 次".loc(3))
+            assertEquals("مجموعة واحدة", "%d 个分组".loc(1))
+            assertEquals("مجموعتان", "%d 个分组".loc(2))
+            assertEquals("3 مجموعات", "%d 个分组".loc(3))
+            assertEquals("الوكيل: ", "智能体: ".loc)
+            assertEquals("إصابة التخزين المؤقت", "缓存命中".loc)
+            assertTrue("ar warmup ≤5% must be LRI/PDI isolated", "安全护栏：周额度 ≤5% 或任务运行中自动跳过".loc.contains("\u2066≤5%\u2069"))
+            assertTrue("ar warmup model must be LRI/PDI isolated", "轻量模型：Gemini 4 Hydrogen (Low) · 精准命中 5h 池".loc.contains("\u2066Gemini 4 Hydrogen (Low)\u2069"))
+            assertTrue("ar context ≥ 70% must be LRI/PDI isolated", "占用 < 70% 时隐藏顶栏胶囊，≥ 70% 自动恢复预警".loc.contains("\u2066≥ 70%\u2069"))
+            assertTrue("ar /compact must be LRI/PDI isolated", "一键压缩 /compact".loc.contains("\u2066(/compact)\u2069"))
+
+            L10n.setLanguagePreference("he")
+            assertEquals("קבוצה אחת", "%d 个分组".loc(1))
+            assertEquals("שתי קבוצות", "%d 个分组".loc(2))
+            assertEquals("סוכן: ", "智能体: ".loc)
+            assertTrue("he warmup ≤5% must be LRI/PDI isolated", "安全护栏：周额度 ≤5% 或任务运行中自动跳过".loc.contains("\u2066≤5%\u2069"))
+            assertTrue("he warmup model must be LRI/PDI isolated", "轻量模型：Gemini 4 Hydrogen (Low) · 精准命中 5h 池".loc.contains("\u2066Gemini 4 Hydrogen (Low)\u2069"))
+            assertTrue("he /compact must be LRI/PDI isolated", "一键压缩 /compact".loc.contains("\u2066(/compact)\u2069"))
+            assertEquals("\u20663×\u2069", "%d 次".loc(3))
+
+            L10n.setLanguagePreference("en")
+            assertEquals("1 group", "%d 个分组".loc(1))
+            assertEquals("3 groups", "%d 个分组".loc(3))
+            assertEquals("WeChat Chat Archive · 1 item · 2 MB", "微信聊天记录 · %1\$d 项 · %2\$s".loc(1, "2 MB"))
+            assertEquals("WeChat Chat Archive · 4 items · 2 MB", "微信聊天记录 · %1\$d 项 · %2\$s".loc(4, "2 MB"))
+
+            // 3. Cross-locale terminology & leakage fixes
+            L10n.setLanguagePreference("zh-Hant")
+            assertEquals("快捷新建對話", "快捷新建会话".loc)
+            assertEquals("臨時對話已清理", "临时会话已清理".loc)
+            assertEquals("視窗執行中", "窗口运行中".loc)
+
+            L10n.setLanguagePreference("pt-BR")
+            assertEquals("Arquivadas", "已归档".loc)
+            assertEquals("Prosseguir", "确认执行 (Proceed)".loc)
+            assertEquals("1 grupo", "%d 个分组".loc(1))
+
+            L10n.setLanguagePreference("pl")
+            assertEquals("Gałąź Git", "Git 分支".loc)
+            assertEquals("Sterowanie z telefonu", "手机远程操控".loc)
+            assertEquals("Zainstaluj przez AI na PC", "发给电脑 AI 一键安装网关".loc)
+            assertEquals("1 grupa", "%d 个分组".loc(1))
+            assertEquals("2 grupy", "%d 个分组".loc(2))
+
+            L10n.setLanguagePreference("ko")
+            assertEquals("mgy 게이트웨이", "mgy 网关".loc)
+            assertEquals("진행", "确认执行 (Proceed)".loc)
+
+            L10n.setLanguagePreference("vi")
+            assertEquals("Tiếp tục", "确认执行 (Proceed)".loc)
+            assertEquals("Bàn làm việc Web & PWA", "网页工作台与 PWA".loc)
+
+            L10n.setLanguagePreference("de")
+            assertEquals("Auto (Intelligent)", "Auto（智能自动）".loc)
+            assertEquals("1 Gruppe", "%d 个分组".loc(1))
+            assertEquals("An PC senden", "发送到电脑".loc)
+
+            L10n.setLanguagePreference("it")
+            assertEquals("Senza finestra 5h", "无 5h 窗口".loc)
+        } finally {
+            Locale.setDefault(prevLocale)
+            L10n.setLanguagePreference("system")
+        }
+    }
 }

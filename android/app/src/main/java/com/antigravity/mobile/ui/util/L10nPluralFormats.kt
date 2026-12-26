@@ -37,7 +37,9 @@ internal object L10nPluralFormats {
         "%1\$d 项等待 @%2\$s" to "%1\$d waiting on @%2\$s",
         "%d 天" to "%d day",
         "%1\$d 行 · %2\$s 字" to "%1\$d line · %2\$s chars",
-        "%d 个活跃标签" to "%d active tab"
+        "%d 个活跃标签" to "%d active tab",
+        "%d 个分组" to "%d group",
+        "微信聊天记录 · %1\$d 项 · %2\$s" to "WeChat Chat Archive · %1\$d item · %2\$s"
     )
 
     val ptBRSingularFormats: Map<String, String> = mapOf(
@@ -76,7 +78,9 @@ internal object L10nPluralFormats {
         "%1\$d 项等待 @%2\$s" to "%1\$d aguardando @%2\$s",
         "%d 天" to "%d dia",
         "%1\$d 行 · %2\$s 字" to "%1\$d linha · %2\$s caracteres",
-        "%d 个活跃标签" to "%d aba ativa"
+        "%d 个活跃标签" to "%d aba ativa",
+        "%d 个分组" to "%d grupo",
+        "微信聊天记录 · %1\$d 项 · %2\$s" to "Arquivo de chat WeChat · %1\$d item · %2\$s"
     )
 
     val ruOneFormats: Map<String, String> = mapOf(
@@ -115,7 +119,9 @@ internal object L10nPluralFormats {
         "%1\$d 项等待 @%2\$s" to "%1\$d ждёт @%2\$s",
         "%d 天" to "%d день",
         "%1\$d 行 · %2\$s 字" to "%1\$d строка · %2\$s симв.",
-        "%d 个活跃标签" to "%d активн. вкладка"
+        "%d 个活跃标签" to "%d активн. вкладка",
+        "%d 个分组" to "%d группа",
+        "%d 次" to "%d раз"
     )
 
     val ruFewFormats: Map<String, String> = mapOf(
@@ -154,7 +160,9 @@ internal object L10nPluralFormats {
         "%1\$d 项等待 @%2\$s" to "%1\$d ждут @%2\$s",
         "%d 天" to "%d дня",
         "%1\$d 行 · %2\$s 字" to "%1\$d строки · %2\$s симв.",
-        "%d 个活跃标签" to "%d активн. вкладки"
+        "%d 个活跃标签" to "%d активн. вкладки",
+        "%d 个分组" to "%d группы",
+        "%d 次" to "%d раза"
     )
 
     val esSingularFormats: Map<String, String> = mapOf(
@@ -193,7 +201,9 @@ internal object L10nPluralFormats {
         "%1\$d 项等待 @%2\$s" to "%1\$d esperando a @%2\$s",
         "%d 天" to "%d día",
         "%1\$d 行 · %2\$s 字" to "%1\$d línea · %2\$s caracteres",
-        "%d 个活跃标签" to "%d pestaña activa"
+        "%d 个活跃标签" to "%d pestaña activa",
+        "%d 个分组" to "%d grupo",
+        "微信聊天记录 · %1\$d 项 · %2\$s" to "Historial de WeChat · %1\$d elemento · %2\$s"
     )
 
     val deSingularFormats: Map<String, String> = mapOf(
@@ -232,7 +242,9 @@ internal object L10nPluralFormats {
         "%1\$d 项等待 @%2\$s" to "%1\$d wartet auf @%2\$s",
         "%d 天" to "%d Tag",
         "%1\$d 行 · %2\$s 字" to "%1\$d Zeile · %2\$s Zeichen",
-        "%d 个活跃标签" to "%d aktiver Tab"
+        "%d 个活跃标签" to "%d aktiver Tab",
+        "%d 个分组" to "%d Gruppe",
+        "微信聊天记录 · %1\$d 项 · %2\$s" to "WeChat-Chatarchiv · %1\$d Eintrag · %2\$s"
     )
 
     val frSingularFormats: Map<String, String> = mapOf(
@@ -271,7 +283,9 @@ internal object L10nPluralFormats {
         "%1\$d 项等待 @%2\$s" to "%1\$d en attente de @%2\$s",
         "%d 天" to "%d jour",
         "%1\$d 行 · %2\$s 字" to "%1\$d ligne · %2\$s car.",
-        "%d 个活跃标签" to "%d onglet actif"
+        "%d 个活跃标签" to "%d onglet actif",
+        "%d 个分组" to "%d groupe",
+        "微信聊天记录 · %1\$d 项 · %2\$s" to "Archive WeChat · %1\$d élément · %2\$s"
     )
 
     val itSingularFormats: Map<String, String> = mapOf(
@@ -310,7 +324,9 @@ internal object L10nPluralFormats {
         "%1\$d 项等待 @%2\$s" to "%1\$d in attesa di @%2\$s",
         "%d 天" to "%d giorno",
         "%1\$d 行 · %2\$s 字" to "%1\$d riga · %2\$s caratteri",
-        "%d 个活跃标签" to "%d scheda attiva"
+        "%d 个活跃标签" to "%d scheda attiva",
+        "%d 个分组" to "%d gruppo",
+        "微信聊天记录 · %1\$d 项 · %2\$s" to "Archivio chat WeChat · %1\$d elemento · %2\$s"
     )
 
     val plOneFormats: Map<String, String> = mapOf(
@@ -349,7 +365,8 @@ internal object L10nPluralFormats {
         "%1\$d 项等待 @%2\$s" to "%1\$d czeka na @%2\$s",
         "%d 天" to "%d dzień",
         "%1\$d 行 · %2\$s 字" to "%1\$d wiersz · %2\$s znaków",
-        "%d 个活跃标签" to "%d aktywna karta"
+        "%d 个活跃标签" to "%d aktywna karta",
+        "%d 个分组" to "%d grupa"
     )
 
     val plFewFormats: Map<String, String> = mapOf(
@@ -388,7 +405,8 @@ internal object L10nPluralFormats {
         "%1\$d 项等待 @%2\$s" to "%1\$d czekają na @%2\$s",
         "%d 天" to "%d dni",
         "%1\$d 行 · %2\$s 字" to "%1\$d wiersze · %2\$s znaków",
-        "%d 个活跃标签" to "%d aktywne karty"
+        "%d 个活跃标签" to "%d aktywne karty",
+        "%d 个分组" to "%d grupy"
     )
 
     val arZeroFormats: Map<String, String> = mapOf(
@@ -427,7 +445,8 @@ internal object L10nPluralFormats {
         "%1\$d 项等待 @%2\$s" to "0 بانتظار @%2\$s",
         "%d 天" to "0 أيام",
         "%1\$d 行 · %2\$s 字" to "0 أسطر · %2\$s حرف",
-        "%d 个活跃标签" to "0 علامات تبويب نشطة"
+        "%d 个活跃标签" to "0 علامات تبويب نشطة",
+        "%d 个分组" to "0 مجموعات"
     )
 
     val arOneFormats: Map<String, String> = mapOf(
@@ -466,7 +485,9 @@ internal object L10nPluralFormats {
         "%1\$d 项等待 @%2\$s" to "عنصر واحد بانتظار @%2\$s",
         "%d 天" to "يوم واحد",
         "%1\$d 行 · %2\$s 字" to "سطر واحد · %2\$s حرف",
-        "%d 个活跃标签" to "علامة تبويب نشطة واحدة"
+        "%d 个活跃标签" to "علامة تبويب نشطة واحدة",
+        "%d 个分组" to "مجموعة واحدة",
+        "%d 次" to "مرة"
     )
 
     val arTwoFormats: Map<String, String> = mapOf(
@@ -505,7 +526,9 @@ internal object L10nPluralFormats {
         "%1\$d 项等待 @%2\$s" to "عنصران بانتظار @%2\$s",
         "%d 天" to "يومان",
         "%1\$d 行 · %2\$s 字" to "سطران · %2\$s حرف",
-        "%d 个活跃标签" to "علامتا تبويب نشطتان"
+        "%d 个活跃标签" to "علامتا تبويب نشطتان",
+        "%d 个分组" to "مجموعتان",
+        "%d 次" to "مرتان"
     )
 
     val arFewFormats: Map<String, String> = mapOf(
@@ -544,7 +567,9 @@ internal object L10nPluralFormats {
         "%1\$d 项等待 @%2\$s" to "%1\$d عناصر بانتظار @%2\$s",
         "%d 天" to "%d أيام",
         "%1\$d 行 · %2\$s 字" to "%1\$d أسطر · %2\$s حرف",
-        "%d 个活跃标签" to "%d علامات تبويب نشطة"
+        "%d 个活跃标签" to "%d علامات تبويب نشطة",
+        "%d 个分组" to "%d مجموعات",
+        "%d 次" to "%d مرات"
     )
 
     val arManyFormats: Map<String, String> = mapOf(
@@ -583,7 +608,9 @@ internal object L10nPluralFormats {
         "%1\$d 项等待 @%2\$s" to "%1\$d عنصراً بانتظار @%2\$s",
         "%d 天" to "%d يومًا",
         "%1\$d 行 · %2\$s 字" to "%1\$d سطراً · %2\$s حرف",
-        "%d 个活跃标签" to "%d علامة تبويب نشطة"
+        "%d 个活跃标签" to "%d علامة تبويب نشطة",
+        "%d 个分组" to "%d مجموعة",
+        "%d 次" to "%d مرة"
     )
 
     val arOtherFormats: Map<String, String> = mapOf(
@@ -622,7 +649,9 @@ internal object L10nPluralFormats {
         "%1\$d 项等待 @%2\$s" to "%1\$d عنصر بانتظار @%2\$s",
         "%d 天" to "%d يوم",
         "%1\$d 行 · %2\$s 字" to "%1\$d سطر · %2\$s حرف",
-        "%d 个活跃标签" to "%d علامة تبويب نشطة"
+        "%d 个活跃标签" to "%d علامة تبويب نشطة",
+        "%d 个分组" to "%d مجموعة",
+        "%d 次" to "%d مرة"
     )
 
     val ukOneFormats: Map<String, String> = mapOf(
@@ -661,7 +690,9 @@ internal object L10nPluralFormats {
         "%1\$d 项等待 @%2\$s" to "%1\$d чекає на @%2\$s",
         "%d 天" to "%d день",
         "%1\$d 行 · %2\$s 字" to "%1\$d рядок · %2\$s симв.",
-        "%d 个活跃标签" to "%d активна вкладка"
+        "%d 个活跃标签" to "%d активна вкладка",
+        "%d 个分组" to "%d група",
+        "%d 次" to "%d раз"
     )
 
     val ukFewFormats: Map<String, String> = mapOf(
@@ -700,7 +731,9 @@ internal object L10nPluralFormats {
         "%1\$d 项等待 @%2\$s" to "%1\$d чекають на @%2\$s",
         "%d 天" to "%d дні",
         "%1\$d 行 · %2\$s 字" to "%1\$d рядки · %2\$s симв.",
-        "%d 个活跃标签" to "%d активні вкладки"
+        "%d 个活跃标签" to "%d активні вкладки",
+        "%d 个分组" to "%d групи",
+        "%d 次" to "%d рази"
     )
 
     val heOneFormats: Map<String, String> = mapOf(
@@ -739,7 +772,9 @@ internal object L10nPluralFormats {
         "%1\$d 项等待 @%2\$s" to "פריט אחד ממתין ל-@%2\$s",
         "%d 天" to "יום 1",
         "%1\$d 行 · %2\$s 字" to "שורה אחת · %2\$s תווים",
-        "%d 个活跃标签" to "לשונית פעילה אחת"
+        "%d 个活跃标签" to "לשונית פעילה אחת",
+        "%d 个分组" to "קבוצה אחת",
+        "微信聊天记录 · %1\$d 项 · %2\$s" to "ארכיון צ'אט WeChat · פריט אחד · %2\$s"
     )
 
     val heTwoFormats: Map<String, String> = mapOf(
@@ -747,7 +782,8 @@ internal object L10nPluralFormats {
         "每 %d 小时" to "כל שעתיים",
         "%d 天" to "יומיים",
         "%1\$d 行 · %2\$s 字" to "שתי שורות · %2\$s תווים",
-        "%d 个活跃标签" to "שתי לשוניות פעילות"
+        "%d 个活跃标签" to "שתי לשוניות פעילות",
+        "%d 个分组" to "שתי קבוצות"
     )
 
 }

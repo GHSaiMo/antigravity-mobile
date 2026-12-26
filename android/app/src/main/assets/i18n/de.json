@@ -3496,7 +3496,7 @@
   "分享中切换 Auto 风险确认": "Aktive Freigabe · Zu „Smart Auto“ wechseln?",
   "本会话正在对外分享 · 目标权限：%s": "Chat wird extern geteilt · Ziel: %s",
   "Turbo（全自动无沙箱）": "Turbo (ohne Sandbox)",
-  "Auto（智能自动）": "Auto (Smart Auto)",
+  "Auto（智能自动）": "Auto (Intelligent)",
   "• 访客发出的指令可能触发 Agent 不经审批直接执行本机终端命令或修改工作区外文件。": "• Eingaben von Gästen können ohne Freigabe lokale Terminalbefehle ausführen oder Dateien außerhalb des Workspace ändern.",
   "• 访客发出的指令可能触发 Agent 在沙箱内自动读写文件或执行常规命令，无需逐条手机审批。": "• Eingaben von Gästen können Dateien und Standardbefehle in der Sandbox ohne einzelne Bestätigung ausführen.",
   "• 请确保你完全信任该分享链接的持有者，并在旁实时关注协作过程；随时可在顶部栏切回「仅围观」或一键撤销。": "• Vertraue dem Empfänger voll und behalte die Sitzung im Blick; wechsle oben jederzeit auf „Nur Ansicht“ oder widerrufe den Link.",
@@ -3686,7 +3686,7 @@
   "手机远程操控": "Mobil-Steuerung",
   "发给电脑 AI 一键安装网关": "Desktop-KI installieren lassen",
   "手动命令": "CLI",
-  "发送到电脑": "An Computer senden",
+  "发送到电脑": "An PC senden",
   "电脑终端出码后扫码直连 · 不上传 OAuth 凭证": "Desktop-QR scannen · OAuth bleibt lokal",
   "体验离线演示": "Offline-Demo testen",
   "无需电脑": "Ohne PC",
@@ -3813,5 +3813,6 @@
   "拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。": "Ziehe den Regler oder tippe auf eine Markierung, um Zeilenumbruch und Lesbarkeit live in der Blase zu prüfen.",
   "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Hält Zeichen pro Zeile und Lesekomfort im Gleichgewicht und skaliert Fließtext und Codeblöcke proportional.",
   "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Feine Stufen**: Sanfte Anpassung zwischen `100%` und `115%` ohne zu häufige Umbrüche.",
-  "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Code synchron**: Festbreitenschrift skaliert proportional, sodass Logs und Diffs kompakt und klar bleiben."
+  "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Code synchron**: Festbreitenschrift skaliert proportional, sodass Logs und Diffs kompakt und klar bleiben.",
+  "冷却中": "Abkühlung"
 }

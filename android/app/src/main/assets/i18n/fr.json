@@ -3813,5 +3813,6 @@
   "拖滑块或点刻度，实时预览不同字号在气泡里的换行与阅读观感。": "Faites glisser le curseur ou touchez un repère pour prévisualiser le retour à la ligne dans les bulles.",
   "当前字号兼顾单行字数与阅读呼吸感，正文与代码块按比例同步微调。": "Équilibre densité par ligne et confort de lecture en ajustant texte et blocs de code proportionnellement.",
   "- **平滑过渡**：在 `100%` 与 `115%` 之间细腻调节，避免一步放大后换行过密。": "- **Paliers fins** : Réglage progressif entre `100%` et `115%` sans retours à la ligne trop serrés.",
-  "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Code synchronisé** : La police monospace s'adapte en proportion pour garder journaux et diffs lisibles."
+  "- **代码联动**：等宽字号按比例缩放，查看日志与 Diff 时仍保持紧凑清晰。": "- **Code synchronisé** : La police monospace s'adapte en proportion pour garder journaux et diffs lisibles.",
+  "冷却中": "En pause"
 }
