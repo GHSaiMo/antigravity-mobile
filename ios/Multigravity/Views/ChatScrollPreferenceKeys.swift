@@ -189,7 +189,7 @@ final class ChatLayoutPlacementNotifier: Equatable, @unchecked Sendable {
         guard Thread.isMainThread else { return }
         MainActor.assumeIsolated {
             guard let hud = scrollHUD, !hud.isPoppingBack else { return }
-            if hud.readingAnchor != nil || hud.pendingRefillCompensation != nil {
+            if hud.layoutAnchor != nil || hud.pendingRefillCompensation != nil {
                 hud.bottomPinner?.alignReadingPosition(fromSyncLayoutOrKVO: true)
                 hud.bottomPinner?.scheduleReadingAlignment()
             } else if hud.isAutoFollowing, let pinner = hud.bottomPinner, pinner.isImmediateBottomSnapArmed {
@@ -242,6 +242,16 @@ final class ChatScrollHUDState {
     @ObservationIgnored var hasAppliedEntryAnchorOnce: Bool = false
     /// 本次进场已成功落位的锚点消息 ID（用于区分“缓存里旧 Agent”与“网络新拉回的最新未读 Agent”）。
     @ObservationIgnored var lastAppliedEntryAnchorId: String? = nil
+    /// A short unread reply follows the bottom while its anchor is still settling.
+    /// Until the anchor is released it blocks the normal bottom snap, so keep its
+    /// measured top (clamped to the bottom) through the same layout pass as a refill.
+    var layoutAnchor: ChatPendingAnchor? {
+        if !isAutoFollowing { return readingAnchor }
+        guard entryPhase == .anchoringTarget, let pendingAnchor,
+              pendingAnchor.isUnreadReplyStart,
+              pendingAnchor.messageId == lastAppliedEntryAnchorId else { return nil }
+        return pendingAnchor
+    }
     /// 本次进入会话后，用户是否**亲手**触摸/拖动/滚轮/目录跳轮干预过滚动。
     @ObservationIgnored var hasUserManuallyScrolledThisVisit: Bool = false
     /// 各消息行挂载的轻量 UIKit 位置探针：按需直接用 `UIView.convert(_:to:)` 读取坐标，
@@ -1075,7 +1085,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         }
 
         func scheduleReadingAlignment() {
-            guard scrollHUD.readingAnchor != nil || scrollHUD.pendingRefillCompensation != nil,
+            guard scrollHUD.layoutAnchor != nil || scrollHUD.pendingRefillCompensation != nil,
                   !readingAlignmentScheduled else { return }
             readingAlignmentScheduled = true
             DispatchQueue.main.async { [weak self] in
@@ -1098,9 +1108,8 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             if fromSyncLayoutOrKVO && syncOffsetCircuitBreaker.isInCooldown(now: CACurrentMediaTime()) {
                 return
             }
-            if !scrollHUD.isAutoFollowing,
-               !scrollHUD.isScrollMoving,
-               let anchor = scrollHUD.readingAnchor,
+            if !scrollHUD.isScrollMoving,
+               let anchor = scrollHUD.layoutAnchor,
                let sv = scrollView, sv.window != nil,
                let row = scrollHUD.rowProbeViews[anchor.messageId]?.view,
                row.window === sv.window, row.isDescendant(of: sv), row.bounds.height > 0 {
@@ -2191,7 +2200,7 @@ struct ChatRowFrameProbe: UIViewRepresentable {
             if hud.rowProbeViews[messageId]?.view !== self {
                 hud.rowProbeViews[messageId] = WeakUIViewBox(self)
             }
-            if hud.readingAnchor?.messageId == messageId || hud.pendingRefillCompensation?.anchor.messageId == messageId {
+            if hud.layoutAnchor?.messageId == messageId || hud.pendingRefillCompensation?.anchor.messageId == messageId {
                 if allowSyncAlignment && !hud.isPoppingBack {
                     hud.bottomPinner?.alignReadingPosition(fromSyncLayoutOrKVO: true)
                 }

@@ -46,15 +46,50 @@ nonisolated enum ChatScrollBottomPolicy {
     static let expansionBusyRetryDelay: Double = 0.12
     static let maxExpansionBusyRetries: Int = 12
 
-    /// Maximum time (s) to hold a known-stale cached conversation invisible on entry while waiting
-    /// for the first live WS/HTTP snapshot so freshly updated conversations paint once with the
-    /// latest messages at the exact target scroll offset instead of flashing old content & double-jumping.
-    /// Sized slightly above the ~350ms NavigationStack push transition to cover both LAN and normal relay RTTs
-    /// while still revealing cached messages cleanly under half a second when offline.
+    /// Covers a normal push transition. Offline entries fall back to cache at this point.
     static let staleEntryRevealGraceDuration: Double = 0.45
+
+    /// A slow initial request may still be fetching the unread reply over a relay.
+    /// Bound the wait to the existing initial-sync settle window, even if the request stalls.
+    static let initialSyncSettleDuration: Double = 1.8
 
     /// Short safety cap (s) while waiting for Frame-0 unread/bookmark anchor measurement on a fresh cache.
     static let anchorEntryRevealGraceDuration: Double = 0.12
+
+    enum EntryWait: Equatable {
+        case snapshot
+        case anchor
+
+        var timeout: Double {
+            self == .snapshot ? staleEntryRevealGraceDuration : anchorEntryRevealGraceDuration
+        }
+
+        func shouldWaitForUnreadSync(isUnread: Bool, isSyncing: Bool, isConnected: Bool) -> Bool {
+            self == .snapshot && isUnread && isSyncing && isConnected
+        }
+    }
+
+    /// Derive this during render. A disk restore or WS snapshot can arrive before
+    /// the ScrollView exists, so an onChange handler cannot protect its first frame.
+    static func entryWait(
+        hasRevealed: Bool,
+        hasMessages: Bool,
+        cacheIsStale: Bool,
+        needsAnchor: Bool
+    ) -> EntryWait? {
+        guard !hasRevealed, hasMessages else { return nil }
+        if cacheIsStale { return .snapshot }
+        return needsAnchor ? .anchor : nil
+    }
+
+    /// HTTP and WS race on entry. An older snapshot can populate the offline
+    /// fallback but cannot identify the start of a reply it doesn't contain.
+    static func isBehindUnreadEntry(
+        isUnread: Bool, expectedSteps: Int, incomingSteps: Int?, isReset: Bool
+    ) -> Bool {
+        guard isUnread, !isReset, let incomingSteps, incomingSteps > 0 else { return false }
+        return incomingSteps < expectedSteps
+    }
 
     /// Grace delay (s) before visually dimming cached messages to 0.62 opacity while live sync is
     /// in flight, preventing abrupt 1.0 -> 0.62 -> 1.0 flashes on fast LAN/Wi-Fi re-entries.

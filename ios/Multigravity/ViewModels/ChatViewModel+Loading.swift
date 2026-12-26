@@ -47,11 +47,24 @@ extension ChatViewModel {
         }
     }
 
+    /// Both init and performLoadMessages can win the asynchronous disk read.
+    /// Publish freshness alongside the cached rows, before their first render.
+    private func updateEntryCacheFreshness(_ cached: CachedChatSession) {
+        guard !hasDeliveredFirstLiveSyncTick else { return }
+        isEntryCacheKnownStale = !cached.messages.isEmpty && ChatScrollBottomPolicy.isCachedSnapshotKnownStale(
+            expectedStepCount: expectedStepCountOnEntry,
+            cachedStepCount: cached.stepCount,
+            expectedIsRunning: initialConversationStatus?.isRunning == true,
+            cachedIsRunning: Self.isRunningCascadeStatus(cached.status)
+        )
+    }
+
     func applyCachedSessionSnapshot(
         _ cached: CachedChatSession,
         cascadeId: String,
         resolvedCacheManager: CacheManager
     ) {
+        updateEntryCacheFreshness(cached)
         if let ws = cached.workspaceName, !ws.isEmpty, ws != "Chat" {
             self.workspaceName = ws
         }
@@ -286,9 +299,10 @@ extension ChatViewModel {
             }
         }
         // Fallback to cache if messages empty (loaded off MainActor via ioQueue)
-        if messages.isEmpty,
+        if messages.isEmpty, !hasDeliveredFirstLiveSyncTick,
            let cached = await cacheManager.loadSessionAsync(for: cascadeId),
-           messages.isEmpty {
+           cached.cascadeId == cascadeId, messages.isEmpty, !hasDeliveredFirstLiveSyncTick {
+            updateEntryCacheFreshness(cached)
             if let ws = cached.workspaceName, !ws.isEmpty, ws != "Chat" {
                 self.workspaceName = ws
             }
@@ -377,6 +391,7 @@ extension ChatViewModel {
             // historyEpoch, request only the delta after our known message count to save bandwidth.
             let nonOptimisticCount = self.messages.filter { $0.id != self.pendingOptimisticMessageId && !$0.id.hasPrefix("optimistic-") }.count
             let useIncremental = !self.hasMore && nonOptimisticCount > 0 && self.historyEpoch != nil && self.pendingOptimisticMessageId == nil
+            let startedDuringEntry = !hasDeliveredFirstLiveSyncTick
             let result = try await apiClient.fetchMessages(
                 cascadeId: targetCascadeId,
                 limit: 15,
@@ -390,11 +405,21 @@ extension ChatViewModel {
                 self.isSyncingLive = false
                 return
             }
+            let isLagging = startedDuringEntry && ChatScrollBottomPolicy.isBehindUnreadEntry(
+                isUnread: isUnreadOnEntry, expectedSteps: expectedStepCountOnEntry,
+                incomingSteps: result.totalSteps, isReset: result.truncated
+            )
+            if isLagging && hasDeliveredFirstLiveSyncTick && stepCount >= expectedStepCountOnEntry {
+                // The concurrent WS already delivered the reply. Don't let an
+                // older HTTP request replace it or roll back its history epoch.
+                isLoading = false
+                return
+            }
             if let ep = result.historyEpoch, !ep.isEmpty {
                 self.historyEpoch = ep
             }
             let wasSyncPillVisible = self.isSyncingLive || self.isShowingCachedMessages || self.syncFailureWhileCached || self.isRetryingSync
-            self.markLiveSyncCompleted(wasVisible: wasSyncPillVisible)
+            self.markLiveSyncCompleted(wasVisible: wasSyncPillVisible && !isLagging)
             let clientMaxStep = self.messages.compactMap { self.extractStepIndex(from: $0) }.max() ?? -1
             let serverMaxStep = result.messages.compactMap { self.extractStepIndex(from: $0) }.max() ?? -1
             if !self.messages.isEmpty && self.shouldIgnoreStaleStepRegression(
@@ -699,13 +724,7 @@ extension ChatViewModel {
             }()
             self.initialConversationStatus = convStatus
             cacheManager.updateConversationStatus(cascadeId: cascadeId, status: convStatus)
-            if self.isEntryCacheKnownStale {
-                self.isEntryCacheKnownStale = false
-            }
-            if !self.hasDeliveredFirstLiveSyncTick || !isBackgroundPoll {
-                self.hasDeliveredFirstLiveSyncTick = true
-                self.liveSyncCompletedTick &+= 1
-            }
+            recordEntrySnapshot(isLagging: isLagging, isForegroundFetch: !isBackgroundPoll)
             
             // If awaiting response, check if agent has completed response
             if self.isAwaitingResponse && !isTrajectoryError {

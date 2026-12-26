@@ -151,9 +151,7 @@ extension ChatView {
 
         // While holding a known-stale cached snapshot invisible awaiting the first live WS/HTTP frame,
         // skip pre-network alignment so we never lock `lastAppliedEntryAnchorId` onto an outdated reply.
-        if !isPostNetworkRefresh && !allowStaleFallback && isAwaitingEntryReveal && viewModel.isEntryCacheKnownStale {
-            return
-        }
+        if !allowStaleFallback && entryWait == .snapshot { return }
 
         let rawTarget = resolveEntryScrollTarget()
         let isStaleUnreadFallback: Bool = {
@@ -164,6 +162,21 @@ extension ChatView {
             return false
         }()
         let target: ChatEntryScrollTarget = isStaleUnreadFallback ? .bottom : rawTarget
+
+        // A completed fetch only selects the target. SwiftUI may not have mounted
+        // that row yet. The row probe will release the viewport if it arrives later.
+        defer {
+            if entryWait == .anchor {
+                switch target {
+                case .unreadAgentStart(let id):
+                    if scrollHUD.lastAppliedEntryAnchorId == id { hasRevealedEntry = true }
+                case .bookmark(let bookmark):
+                    if scrollHUD.lastAppliedEntryAnchorId == bookmark.anchorMessageId { hasRevealedEntry = true }
+                case .bottom:
+                    hasRevealedEntry = true
+                }
+            }
+        }
 
         if isPostNetworkRefresh {
             switch target {
@@ -193,6 +206,14 @@ extension ChatView {
         case .unreadAgentStart(let agentId):
             // 新未读回复优先生效，顺手清掉旧轮次留下的过时书签
             ChatScrollBookmarkStore.shared.clear(for: viewModel.cascadeId)
+            if scrollHUD.pendingAnchor?.messageId != agentId {
+                // An old reader can force ChatMessageWindow to retain the wrong
+                // slice, preventing the new reply's probe from ever mounting.
+                scrollHUD.cancelEntryPhaseTask()
+                scrollHUD.readingAnchor = nil
+                scrollHUD.pendingRefillCompensation = nil
+                scrollHUD.bottomPinner?.clearImmediateBottomSnap()
+            }
             scrollHUD.mode = .userBrowsing
             scrollHUD.entryPhase = .anchoringTarget
             scrollHUD.pendingAnchor = ChatPendingAnchor(

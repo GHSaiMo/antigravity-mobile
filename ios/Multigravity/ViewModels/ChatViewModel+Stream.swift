@@ -217,9 +217,14 @@ extension ChatViewModel {
             // return early before mutating stepCount/metadata/disk cache.
             return
         }
-        // Live WS frame arrived: clear any stale cache / sync banner immediately and briefly show green "已同步".
-        let wasSyncPillVisible = self.isSyncingLive || self.isShowingCachedMessages || self.syncFailureWhileCached || self.isRetryingSync
-        self.markLiveSyncCompleted(wasVisible: wasSyncPillVisible)
+        let isLagging = !hasDeliveredFirstLiveSyncTick && ChatScrollBottomPolicy.isBehindUnreadEntry(
+            isUnread: isUnreadOnEntry, expectedSteps: expectedStepCountOnEntry,
+            incomingSteps: payload.totalSteps, isReset: false
+        )
+        if !isLagging {
+            let wasSyncPillVisible = self.isSyncingLive || self.isShowingCachedMessages || self.syncFailureWhileCached || self.isRetryingSync
+            self.markLiveSyncCompleted(wasVisible: wasSyncPillVisible)
+        }
         let staleAttentionFrame = self.shouldIgnoreStaleAttentionFrame(
             incomingRev: payload.attentionRev ?? 0,
             incomingSteps: payload.totalSteps ?? self.stepCount
@@ -645,11 +650,7 @@ extension ChatViewModel {
             }
             }
         }
-        if !self.hasDeliveredFirstLiveSyncTick || self.isEntryCacheKnownStale {
-            self.isEntryCacheKnownStale = false
-            self.hasDeliveredFirstLiveSyncTick = true
-            self.liveSyncCompletedTick &+= 1
-        }
+        recordEntrySnapshot(isLagging: isLagging, isForegroundFetch: false)
         
         let previouslyRunning = self.isRunning
         let wasAwaiting = self.isAwaitingResponse

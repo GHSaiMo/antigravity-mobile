@@ -120,10 +120,10 @@ public struct ChatView: View {
     let onRequestBack: (() -> Void)?
     let onStartNewConversationInCurrentWorkspace: ((ProjectItem?) -> Void)?
     @State var initialLoadCompletedTick: Int = 0
-    /// Holds the message viewport at opacity 0 while awaiting either a fresh live snapshot for a
-    /// known-stale cache (up to 450ms) or the Frame-0 unread/bookmark anchor lock (~16ms), eliminating
-    /// stale-content flashes and two-stage scroll jumps on freshly updated conversations.
-    @State var isAwaitingEntryReveal: Bool
+    /// One-way latch for this visit. Loading, cache hydration and live data can
+    /// each mount the message list for the first time.
+    @State var hasRevealedEntry = false
+    @State var keepEntryLoader = false
     /// Delayed dim state for cached messages during slow live sync (>280ms); avoids fast-sync 0.62 opacity flashes.
     @State var showDelayedCachedDim: Bool = false
     @State var hasAutoFocused = false
@@ -212,7 +212,6 @@ public struct ChatView: View {
             _viewModel = State(initialValue: retained.viewModel)
             _scrollHUD = State(initialValue: freshHUD)
             _hasInitiallyAligned = State(initialValue: false)
-            _isAwaitingEntryReveal = State(initialValue: restoredBookmark != nil && !retained.viewModel.messages.isEmpty)
             return
         }
 
@@ -231,7 +230,6 @@ public struct ChatView: View {
         if conversation.isDraft {
             initialHUD.prepareForFreshVisit(bookmark: resolvedBookmark, preferUnreadReplyStart: resolvedIsUnread)
             _scrollHUD = State(initialValue: initialHUD)
-            _isAwaitingEntryReveal = State(initialValue: false)
             self.shouldAutoFocus = true
             _focusMessageId = State(initialValue: resolvedBookmark?.anchorMessageId)
             _initialKeyboardLatch = State(initialValue: initialLaunchAction == nil && !(AppSettings.shared.isWeChatHoldToTalkEnabled && AppSettings.shared.wechatVoiceBarActive))
@@ -294,7 +292,6 @@ public struct ChatView: View {
             let initialUnreadId: String? = (!staleOnEntry && resolvedIsUnread && !vm.messages.isEmpty)
                 ? vm.latestAgentMessageId
                 : nil
-            let hasInitialBookmarkAnchor = !staleOnEntry && !resolvedIsUnread && resolvedBookmark != nil && !vm.messages.isEmpty
             initialHUD.prepareForFreshVisit(
                 bookmark: resolvedBookmark,
                 preferUnreadReplyStart: resolvedIsUnread,
@@ -302,7 +299,6 @@ public struct ChatView: View {
                 initialUnreadAgentId: initialUnreadId
             )
             _scrollHUD = State(initialValue: initialHUD)
-            _isAwaitingEntryReveal = State(initialValue: staleOnEntry || initialUnreadId != nil || hasInitialBookmarkAnchor)
             let initialFocusId: String? = staleOnEntry
                 ? nil
                 : (initialUnreadId ?? resolvedBookmark?.anchorMessageId)
@@ -347,7 +343,6 @@ public struct ChatView: View {
             _viewModel = State(initialValue: retained.viewModel)
             _scrollHUD = State(initialValue: freshHUD)
             _hasInitiallyAligned = State(initialValue: false)
-            _isAwaitingEntryReveal = State(initialValue: restoredBookmark != nil && !retained.viewModel.messages.isEmpty)
         } else {
             self.restoredFromSessionStore = false
             self.shouldAutoFocus = true
@@ -358,7 +353,6 @@ public struct ChatView: View {
             initialHUD.prepareForFreshVisit(bookmark: nil, preferUnreadReplyStart: false)
             _hasMountedScrollSession = State(initialValue: true)
             _scrollHUD = State(initialValue: initialHUD)
-            _isAwaitingEntryReveal = State(initialValue: false)
             _viewModel = State(initialValue: ChatViewModel(
                 draftSession: draftSession
             ))
@@ -372,7 +366,6 @@ public struct ChatView: View {
         _entryBookmark = State(initialValue: nil)
         _entryIsUnread = State(initialValue: false)
         _hasExpandedInitialMessageWindow = State(initialValue: true)
-        _isAwaitingEntryReveal = State(initialValue: false)
         self.sessionStore = resolvedStore
         self.sessionKey = ""
         self.restoredFromSessionStore = false

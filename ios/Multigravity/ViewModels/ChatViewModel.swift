@@ -1245,6 +1245,19 @@ public final class ChatViewModel {
     public var liveSyncCompletedTick: Int = 0
     @ObservationIgnored var hasDeliveredFirstLiveSyncTick: Bool = false
     @ObservationIgnored var expectedStepCountOnEntry: Int = 0
+
+    func recordEntrySnapshot(isLagging: Bool, isForegroundFetch: Bool) {
+        if isLagging {
+            isEntryCacheKnownStale = true
+            return
+        }
+        if isEntryCacheKnownStale { isEntryCacheKnownStale = false }
+        if !hasDeliveredFirstLiveSyncTick || isForegroundFetch {
+            hasDeliveredFirstLiveSyncTick = true
+            liveSyncCompletedTick &+= 1
+        }
+    }
+
     /// True while showing cached messages before the first live server snapshot confirms freshness.
     public var isShowingCachedMessages: Bool = false
     /// True while fetching live updates on top of cached messages (drives subtle animated sync pill).
@@ -1864,12 +1877,6 @@ public final class ChatViewModel {
         
         // Instant restore from memory cache if warm; otherwise hydrate off-main-thread
         if let cached = memCachedSession {
-            self.isEntryCacheKnownStale = !cached.messages.isEmpty && ChatScrollBottomPolicy.isCachedSnapshotKnownStale(
-                expectedStepCount: expectedStepCount,
-                cachedStepCount: cached.stepCount,
-                expectedIsRunning: conversationStatus?.isRunning == true,
-                cachedIsRunning: Self.isRunningCascadeStatus(cached.status)
-            )
             self.applyCachedSessionSnapshot(cached, cascadeId: cascadeId, resolvedCacheManager: resolvedCacheManager)
         } else if !cascadeId.isEmpty && !isDraftCascade && !isNewConversation {
             // 首帧即进入加载态，避免无内存缓存时先闪出空 ScrollView 消耗掉 .defaultScrollAnchor(.bottom)
@@ -1877,16 +1884,8 @@ public final class ChatViewModel {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 guard let coldCached = await resolvedCacheManager.loadSessionAsync(for: cascadeId) else { return }
-                guard self.cascadeId == cascadeId,
+                guard self.cascadeId == cascadeId, !self.hasDeliveredFirstLiveSyncTick,
                       self.messages.allSatisfy({ $0.id.hasPrefix("optimistic-") }) else { return }
-                if !self.hasDeliveredFirstLiveSyncTick && !coldCached.messages.isEmpty {
-                    self.isEntryCacheKnownStale = ChatScrollBottomPolicy.isCachedSnapshotKnownStale(
-                        expectedStepCount: self.expectedStepCountOnEntry,
-                        cachedStepCount: coldCached.stepCount,
-                        expectedIsRunning: self.initialConversationStatus?.isRunning == true,
-                        cachedIsRunning: Self.isRunningCascadeStatus(coldCached.status)
-                    )
-                }
                 self.applyCachedSessionSnapshot(coldCached, cascadeId: cascadeId, resolvedCacheManager: resolvedCacheManager)
                 if !self.hasUserManuallySelectedModel, !self.hasResolvedSessionModel, let cfg = coldCached.cascadeConfigRaw {
                     self.syncModel(from: ModelDefaultsLogic.extractModelEnum(fromConfig: cfg) ?? cfg)

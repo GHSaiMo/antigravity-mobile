@@ -34,6 +34,8 @@ enum ChatScrollBottomPolicyTests {
         testCircuitBreakerTripsOnAlternatingTargetOscillation()
         testCircuitBreakerResetsWindowAcrossFramesAndExplicitReset()
         testKnownStaleSnapshotAndPrefetchCooldownPolicy()
+        testColdUnreadEntryDoesNotExposeOldRows()
+        testUnreadEntrySyncOrderingAndFallback()
         testPostSyncBottomSnapRearmGuardForNewUnreadReply()
         print("ChatScrollBottomPolicyTests passed")
     }
@@ -466,6 +468,50 @@ enum ChatScrollBottomPolicyTests {
             5.0,
             "up-to-date idle conversation keeps idle cooldown"
         )
+    }
+
+    static func testColdUnreadEntryDoesNotExposeOldRows() {
+        // When the loader is replaced by a ScrollView its first observation can
+        // already be either the disk cache or the live snapshot.
+        func wait(_ messages: Int, stale: Bool = false, anchor: Bool = true,
+                  revealed: Bool = false) -> ChatScrollBottomPolicy.EntryWait? {
+            ChatScrollBottomPolicy.entryWait(
+                hasRevealed: revealed, hasMessages: messages > 0,
+                cacheIsStale: stale, needsAnchor: anchor
+            )
+        }
+        assertTrue(wait(0) == nil, "network loading must not consume the anchor timeout")
+        assertTrue(wait(22, stale: true) == .snapshot, "first mounted disk rows must stay hidden")
+        assertTrue(wait(24) == .anchor, "live data must wait for the new reply's layout")
+        assertTrue(wait(24, revealed: true) == nil, "measured replies stay visible")
+        assertTrue(wait(22, stale: true, revealed: true) == nil, "offline fallback must not re-hide")
+        assertTrue(wait(24, anchor: false) == nil, "normal read entries display immediately")
+        assertTrue(wait(22, stale: true, anchor: false) == .snapshot,
+                   "stale bottom entries also need the snapshot")
+    }
+
+    static func testUnreadEntrySyncOrderingAndFallback() {
+        func behind(_ steps: Int?, unread: Bool = true, reset: Bool = false) -> Bool {
+            ChatScrollBottomPolicy.isBehindUnreadEntry(
+                isUnread: unread, expectedSteps: 24, incomingSteps: steps, isReset: reset
+            )
+        }
+        assertTrue(behind(22), "neither WS nor HTTP may reveal the previous turn as the unread reply")
+        assertTrue(!behind(24) && !behind(25), "a current or newer snapshot can select the reply")
+        assertTrue(!behind(22, reset: true) && !behind(0), "explicit truncation and empty resets must work")
+        assertTrue(!behind(nil) && !behind(22, unread: false), "legacy and read snapshots remain usable")
+
+        typealias Wait = ChatScrollBottomPolicy.EntryWait
+        assertTrue(Wait.snapshot.shouldWaitForUnreadSync(isUnread: true, isSyncing: true, isConnected: true),
+                   "a slow unread fetch must not expose stale rows at the normal timeout")
+        assertTrue(!Wait.snapshot.shouldWaitForUnreadSync(isUnread: true, isSyncing: true, isConnected: false),
+                   "offline cache must be available without the extended delay")
+        assertTrue(!Wait.snapshot.shouldWaitForUnreadSync(isUnread: true, isSyncing: false, isConnected: true),
+                   "a failed fetch must not extend the wait")
+        assertTrue(!Wait.anchor.shouldWaitForUnreadSync(isUnread: true, isSyncing: true, isConnected: true),
+                   "layout must never inherit the network deadline")
+        assertTrue(ChatScrollBottomPolicy.initialSyncSettleDuration > Wait.snapshot.timeout,
+                   "the extra network wait must have a positive duration")
     }
 
     static func testPostSyncBottomSnapRearmGuardForNewUnreadReply() {

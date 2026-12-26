@@ -49,12 +49,17 @@ trap cleanup EXIT
 echo "▶ [1/7] ShareExtension regression tests"
 bash scripts/test-ios-share-extension.sh
 
-echo "▶ [2/7] ChatMessageWindow regression tests"
+echo "▶ [2/7] Chat message window and entry scroll regression tests"
 swiftc -parse-as-library \
   ios/Multigravity/Views/ChatMessageWindow.swift \
   ios/Tests/ChatMessageWindowTests.swift \
   -o "$TMP_DIR/chat-window-tests"
 "$TMP_DIR/chat-window-tests"
+swiftc -parse-as-library \
+  ios/Multigravity/Views/ChatScrollBottomPolicy.swift \
+  ios/Tests/ChatScrollBottomPolicyTests.swift \
+  -o "$TMP_DIR/chat-scroll-tests"
+"$TMP_DIR/chat-scroll-tests"
 
 echo "▶ [3/7] BalancedTextConcat regression tests"
 swiftc -parse-as-library \
