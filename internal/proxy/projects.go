@@ -32,6 +32,11 @@ type ProjectItem struct {
 
 const projectsListCacheTTL = 5 * time.Second
 
+type projectArchiveOverride struct {
+	archived bool
+	at       time.Time
+}
+
 func cloneProjectItems(src []ProjectItem) []ProjectItem {
 	if src == nil {
 		return nil
@@ -65,6 +70,194 @@ func (p *Proxy) invalidateProjectsCache() {
 	invalidateWorkspaceRootsCache()
 }
 
+// recordProjectArchiveOverride stores an immediate in-memory archived state override
+// after a successful SetProjectArchived mutation so trajectory list and summary filtering
+// reflect the change at 0ms latency even before the next ReadProjects/GetAllProjects call.
+func (p *Proxy) recordProjectArchiveOverride(projectID string, archived bool) {
+	if p == nil {
+		return
+	}
+	pid := strings.TrimSpace(projectID)
+	if pid == "" || pid == "outside-of-project" {
+		return
+	}
+	now := time.Now()
+	p.projectsCacheMu.Lock()
+	if p.projectArchiveOverrides == nil {
+		p.projectArchiveOverrides = make(map[string]projectArchiveOverride, 4)
+	}
+	p.projectArchiveOverrides[pid] = projectArchiveOverride{
+		archived: archived,
+		at:       now,
+	}
+	p.projectsCacheMu.Unlock()
+}
+
+func parseReadProjectsArchivedMap(raw []byte) map[string]bool {
+	if len(raw) == 0 {
+		return nil
+	}
+	var readResp struct {
+		Projects []struct {
+			ID       string `json:"id"`
+			Archived bool   `json:"archived"`
+		} `json:"projects"`
+	}
+	if err := json.Unmarshal(raw, &readResp); err != nil || len(readResp.Projects) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(readResp.Projects))
+	for _, prj := range readResp.Projects {
+		pid := strings.TrimSpace(prj.ID)
+		if pid == "" || pid == "outside-of-project" {
+			continue
+		}
+		out[pid] = prj.Archived
+	}
+	return out
+}
+
+func archivedProjectSetFromList(items []ProjectItem) map[string]bool {
+	var out map[string]bool
+	for _, prj := range items {
+		pid := strings.TrimSpace(prj.ID)
+		if pid == "" || pid == "outside-of-project" || !prj.Archived {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]bool, 4)
+		}
+		out[pid] = true
+	}
+	return out
+}
+
+func equalArchivedProjectSets(a, b map[string]bool) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k := range a {
+		if !b[k] {
+			return false
+		}
+	}
+	return true
+}
+
+// archivedProjectIDsAndSig returns the authoritative set of currently archived project IDs
+// together with a stable FNV-64a fingerprint (0 when no projects are archived).
+// It reconciles local ~/.gemini/config/projects/*.json, cached ReadProjects responses,
+// cached GetAllProjects snapshots, and immediate SetProjectArchived overrides by timestamp
+// without issuing any upstream RPCs or extra disk stat calls on hot paths.
+func (p *Proxy) archivedProjectIDsAndSig() (map[string]bool, uint64) {
+	type archivedEntry struct {
+		archived bool
+		at       time.Time
+	}
+	stateByID := make(map[string]archivedEntry, 16)
+
+	// 1. Local disk project configs (includes archived projects even if their folder was moved/deleted).
+	if snap := loadGeminiConfigSnapshot(); snap != nil {
+		for _, cand := range snap.projectCandidates {
+			pid := strings.TrimSpace(cand.item.ID)
+			if pid == "" || pid == "outside-of-project" {
+				continue
+			}
+			var modAt time.Time
+			if cand.item.LastActive != nil {
+				modAt = *cand.item.LastActive
+			}
+			if cur, exists := stateByID[pid]; !exists || (!modAt.IsZero() && modAt.After(cur.at)) || (modAt.Equal(cur.at) && cand.item.Archived) {
+				stateByID[pid] = archivedEntry{archived: cand.item.Archived, at: modAt}
+			}
+		}
+	}
+
+	if p != nil {
+		p.projectsCacheMu.RLock()
+		readArchived := p.lastReadProjectsArchived
+		readRaw := p.lastReadProjectsResp
+		readAt := p.lastReadProjectsAt
+		cachedList := p.cachedProjectsList
+		cachedAt := p.cachedProjectsAt
+		var overrides map[string]projectArchiveOverride
+		if len(p.projectArchiveOverrides) > 0 {
+			overrides = make(map[string]projectArchiveOverride, len(p.projectArchiveOverrides))
+			for k, v := range p.projectArchiveOverrides {
+				overrides[k] = v
+			}
+		}
+		p.projectsCacheMu.RUnlock()
+
+		// Handle tests or callers that populate lastReadProjectsResp directly without setting lastReadProjectsArchived.
+		if readArchived == nil && len(readRaw) > 0 {
+			readArchived = parseReadProjectsArchivedMap(readRaw)
+		}
+		for pid, arch := range readArchived {
+			cur, exists := stateByID[pid]
+			if !exists || readAt.IsZero() || !readAt.Before(cur.at) {
+				at := readAt
+				if at.IsZero() {
+					at = cur.at
+				}
+				stateByID[pid] = archivedEntry{archived: arch, at: at}
+			}
+		}
+
+		for _, prj := range cachedList {
+			pid := strings.TrimSpace(prj.ID)
+			if pid == "" || pid == "outside-of-project" {
+				continue
+			}
+			cur, exists := stateByID[pid]
+			if !exists || cachedAt.IsZero() || !cachedAt.Before(cur.at) {
+				at := cachedAt
+				if at.IsZero() {
+					at = cur.at
+				}
+				stateByID[pid] = archivedEntry{archived: prj.Archived, at: at}
+			}
+		}
+
+		for pid, ov := range overrides {
+			cur, exists := stateByID[pid]
+			if !exists || !ov.at.Before(cur.at) {
+				stateByID[pid] = archivedEntry{archived: ov.archived, at: ov.at}
+			}
+		}
+	}
+
+	var archivedIDs map[string]bool
+	for pid, st := range stateByID {
+		if !st.archived {
+			continue
+		}
+		if archivedIDs == nil {
+			archivedIDs = make(map[string]bool, 4)
+		}
+		archivedIDs[pid] = true
+	}
+	if len(archivedIDs) == 0 {
+		return nil, 0
+	}
+
+	keys := make([]string, 0, len(archivedIDs))
+	for pid := range archivedIDs {
+		keys = append(keys, pid)
+	}
+	sort.Strings(keys)
+	h := newFNV64()
+	h.num(len(keys))
+	for _, k := range keys {
+		h.str(k)
+	}
+	sig := uint64(h)
+	if sig == 0 {
+		sig = 1
+	}
+	return archivedIDs, sig
+}
+
 // GetAllProjects discovers all projects (both active and archived) from local IDE database,
 // upstream ReadProjects/ListProjects, and trajectory history.
 func (p *Proxy) GetAllProjects() ([]ProjectItem, error) {
@@ -96,15 +289,26 @@ func (p *Proxy) GetAllProjects() ([]ProjectItem, error) {
 	p.projectsCacheMu.RUnlock()
 
 	items, err := p.projectsFlights.do(cacheKey, func() ([]ProjectItem, error) {
+		buildStart := time.Now()
 		res, buildErr := p.buildProjectsList(port, token)
 		if buildErr != nil {
 			return nil, buildErr
 		}
 		p.projectsCacheMu.Lock()
+		prevArchived := archivedProjectSetFromList(p.cachedProjectsList)
+		nextArchived := archivedProjectSetFromList(res)
 		p.cachedProjectsKey = cacheKey
 		p.cachedProjectsList = cloneProjectItems(res)
 		p.cachedProjectsAt = time.Now()
+		for pid, ov := range p.projectArchiveOverrides {
+			if ov.at.Before(buildStart) {
+				delete(p.projectArchiveOverrides, pid)
+			}
+		}
 		p.projectsCacheMu.Unlock()
+		if !equalArchivedProjectSets(prevArchived, nextArchived) {
+			p.enrichedList.bumpPerIDGen()
+		}
 		return res, nil
 	})
 	if err != nil {
@@ -749,13 +953,14 @@ func (p *Proxy) BuildWorkspaceResolver() func(projectID string, workspaceURIs []
 
 	byID := make(map[string]string, len(cfgProjects))
 	type uriEntry struct {
-		id   string
-		name string
+		id       string
+		name     string
+		archived bool
 	}
 	byURI := make(map[string]uriEntry, len(cfgProjects))
 	byPath := make(map[string]uriEntry, len(cfgProjects))
 
-	register := func(id, name, uri, path string) {
+	register := func(id, name, uri, path string, archived bool) {
 		id = strings.TrimSpace(id)
 		if isPlaceholderID(id) {
 			return
@@ -793,24 +998,24 @@ func (p *Proxy) BuildWorkspaceResolver() func(projectID string, workspaceURIs []
 			}
 		}
 		if normURI != "" && disp != "" {
-			if _, exists := byURI[normURI]; !exists {
-				byURI[normURI] = uriEntry{id: id, name: disp}
+			if cur, exists := byURI[normURI]; !exists || (cur.archived && !archived) {
+				byURI[normURI] = uriEntry{id: id, name: disp, archived: archived}
 			}
 		}
 		if cleanPath != "" && disp != "" {
-			if _, exists := byPath[cleanPath]; !exists {
-				byPath[cleanPath] = uriEntry{id: id, name: disp}
+			if cur, exists := byPath[cleanPath]; !exists || (cur.archived && !archived) {
+				byPath[cleanPath] = uriEntry{id: id, name: disp, archived: archived}
 			}
 		}
 	}
 
 	for _, prj := range cfgProjects {
-		register(prj.ID, prj.Name, prj.URI, prj.Path)
+		register(prj.ID, prj.Name, prj.URI, prj.Path, prj.Archived)
 	}
 	// Register Antigravity 2.0 virtual projects (URI-less custom projects with projectResources: {})
 	// so their conversations resolve their real project name instead of collapsing into "Chat".
 	for pid, vName := range fetchGeminiConfigVirtualProjectNames() {
-		register(pid, vName, "", "")
+		register(pid, vName, "", "", false)
 	}
 
 	for _, prj := range readProjects {
@@ -826,17 +1031,17 @@ func (p *Proxy) BuildWorkspaceResolver() func(projectID string, workspaceURIs []
 				}
 				if u != "" {
 					hasResources = true
-					register(prj.ID, prj.Name, u, "")
+					register(prj.ID, prj.Name, u, "", prj.Archived)
 				}
 			}
 		}
 		if !hasResources && prj.Name != "" {
-			register(prj.ID, prj.Name, "", "")
+			register(prj.ID, prj.Name, "", "", prj.Archived)
 		}
 	}
 	for _, prj := range cachedProjects {
 		if (prj.IsCloud || prj.IsVirtual) && prj.ID != "" && prj.Name != "" {
-			register(prj.ID, prj.Name, "", "")
+			register(prj.ID, prj.Name, "", "", prj.Archived)
 		}
 	}
 

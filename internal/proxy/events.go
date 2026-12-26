@@ -788,6 +788,9 @@ func (p *Proxy) checkEventsOnce(ctx context.Context) {
 		idx = sweptIdx
 	}
 	if sig, ok := idx.computeListSignature(); ok {
+		if _, archProjSig := p.archivedProjectIDsAndSig(); archProjSig != 0 {
+			sig ^= archProjSig*0x9e3779b97f4a7c15 ^ (archProjSig >> 17)
+		}
 		p.observeListSignature(cctx, sig)
 	}
 }
