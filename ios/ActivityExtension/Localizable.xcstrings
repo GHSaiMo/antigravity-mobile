@@ -14881,7 +14881,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ana Bilgisayar"
+            "value": "Sunucu"
           }
         },
         "uk": {
@@ -15005,7 +15005,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Geçerli Ana Bilgisayar"
+            "value": "Mevcut Sunucu"
           }
         },
         "uk": {
@@ -15129,7 +15129,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hedef Ana Bilgisayarı Seç"
+            "value": "Hedef Sunucuyu Seç"
           }
         },
         "uk": {
@@ -15253,7 +15253,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu denetimin hedefleyeceği ana bilgisayarı seçin veya varsayılan olarak etkin ana bilgisayarı izleyin."
+            "value": "Bu denetimin hedefleyeceği sunucuyu seçin veya varsayılan olarak etkin sunucuyu izleyin."
           }
         },
         "uk": {

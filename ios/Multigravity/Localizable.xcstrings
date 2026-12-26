@@ -126017,7 +126017,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "إخفاء مؤشر السياق تحت 70%؛ إظهاره تلقائيًا عند ≥ 70%"
+            "value": "إخفاء مؤشر السياق تحت 70%؛ إظهاره تلقائيًا عند ⁦≥ 70%⁩"
           }
         },
         "uk": {
@@ -129004,7 +129004,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Зведіть або розведіть пальці для масштабування"
+            "value": "Масштабуйте щипком"
           }
         },
         "he": {
@@ -150717,7 +150717,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "اضغط على الزر بجانب شريط البحث في الرئيسية لتبديل تجميع القائمة وتصفية الحالة وشارة الفرع وتجميع حسب المشروع بسرعة أو عرض المؤرشفة."
+            "value": "اضغط على الزر بجانب شريط البحث في الرئيسية لتبديل تجميع القائمة وتصفية الحالة وشارة Branch وتجميع حسب المشروع بسرعة أو عرض مؤرشف."
           }
         },
         "de": {
@@ -150735,7 +150735,7 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca el botón a la izquierda de la barra de búsqueda en Inicio para alternar rápidamente Agrupar lista, Filtro de estado, Insignia de rama, Agrupación por proyecto o ver Archivadas."
+            "value": "Toca el botón a la izquierda de la barra de búsqueda en Inicio para alternar rápidamente Agrupar lista, Filtro de estado, Insignia de rama, Agrupación por proyecto o ver Archivado."
           }
         },
         "fr": {
@@ -150747,7 +150747,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "הקש על הכפתור לצד שורת החיפוש במסך הבית כדי להפעיל או לכבות במהירות קיבוץ רשימה, סינון סטטוס, תגית ענף, קיבוץ לפי פרויקט או לצפות בפריטים בארכיון."
+            "value": "הקש על הכפתור לצד שורת החיפוש במסך הבית כדי להפעיל או לכבות במהירות קיבוץ רשימה, סינון סטטוס, תגית Branch, קיבוץ לפי פרויקט או לצפות בפריטים בארכיון."
           }
         },
         "id": {
@@ -150759,7 +150759,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tocca il pulsante a sinistra della barra di ricerca nella Home per attivare o disattivare rapidamente Raggruppamento elenco, Filtro di stato, Badge Branch, Aggregazione progetto o visualizzare Archiviate."
+            "value": "Tocca il pulsante a sinistra della barra di ricerca nella Home per attivare o disattivare rapidamente Raggruppamento elenco, Filtro stato, Badge Branch, Aggregazione progetto o visualizzare Archiviato."
           }
         },
         "ja": {
@@ -150777,19 +150777,19 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ketik butang di sebelah kiri bar carian pada Utama untuk menogol Pengumpulan Senarai, Penapis Status, Lencana Cawangan, Kumpulan Projek atau melihat Diarkibkan dengan pantas."
+            "value": "Ketik butang di sebelah kiri bar carian pada Utama untuk menogol Pengumpulan Senarai, Penapis Status, Lencana Cabang, Kumpulan Projek atau melihat Diarkibkan dengan pantas."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dotknij przycisku po lewej stronie paska wyszukiwania na ekranie głównym, aby szybko przełączać „Grupowanie listy”, „Filtr statusu”, „Znacznik gałęzi”, „Agregacja projektu” lub wyświetlić „Zarchiwizowane”."
+            "value": "Dotknij przycisku po lewej stronie paska wyszukiwania na ekranie głównym, aby szybko przełączać „Grupowanie listy”, „Filtr statusu”, „Etykieta Branch”, „Agregacja projektu” lub wyświetlić „Zarchiwizowano”."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toque no botão à esquerda da barra de busca na tela inicial para alternar rapidamente Agrupar lista, Filtro de status, Selo de branch, Agregação de projeto ou ver Arquivada."
+            "value": "Toque no botão à esquerda da barra de busca na tela inicial para alternar rapidamente Agrupar lista, Filtro de status, Selo de branch, Agregação de projeto ou ver Arquivadas."
           }
         },
         "ru": {
@@ -150807,13 +150807,13 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ana ekranda arama çubuğunun solundaki düğmeye dokunarak Liste Gruplama, Durum Filtresi, Dal Etiketi, Proje Toplama seçeneklerini hızla açıp kapatabilir veya Arşivlenenler bölümünü görüntüleyebilirsiniz."
+            "value": "Ana ekranda arama çubuğunun solundaki düğmeye dokunarak Liste Gruplama, Durum Filtresi, Dal Etiketi, Proje Toplama seçeneklerini hızla açıp kapatabilir veya Arşivlendi bölümünü görüntüleyebilirsiniz."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Торкніться кнопки ліворуч від рядка пошуку на головному екрані, щоб швидко перемикати «Групування списку», «Фільтр стану», «Позначка гілки», «Агрегація за проєктом» або переглянути «В архіві»."
+            "value": "Торкніться кнопки ліворуч від рядка пошуку на головному екрані, щоб швидко перемикати «Групування списку», «Фільтр статусів», «Бейдж гілки», «Агрегація за проєктом» або переглянути «В архіві»."
           }
         },
         "vi": {
@@ -188099,7 +188099,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Arquivada"
+            "value": "Arquivadas"
           }
         },
         "ru": {
@@ -439879,7 +439879,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "عرض نسبة استهلاك السياق دائماً في الشريط العلوي؛ وعند الإيقاف تظهر فقط عند ≥ 70% أو عند التنبيهات"
+            "value": "عرض نسبة استهلاك السياق دائماً في الشريط العلوي؛ وعند الإيقاف تظهر فقط عند ⁦≥ 70%⁩ أو عند التنبيهات"
           }
         },
         "uk": {
@@ -457989,13 +457989,13 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "פעולות כלים וטרמינל תמיד דורשות אישור באפליקציה שלך; במהלך השיתוף ניתן להקיש על «באישור» למעלה לשינוי הרשאות, או לעבור ל-«צפייה בלבד» / «שלילה»."
+            "value": "פעולות כלים וטרמינל תמיד דורשות אישור באפליקציה שלך; במהלך השיתוף ניתן להקיש על \"באישור\" למעלה לשינוי הרשאות, או לעבור ל-\"צפייה בלבד\" / \"שלילה\"."
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aksi alat dan terminal wajib disetujui di aplikasi Anda; saat berbagi, ketuk «Perlu Tinjau» di atas untuk ubah izin, atau beralih ke «Hanya Lihat» / «Cabut»."
+            "value": "Aksi alat dan terminal wajib disetujui di aplikasi Anda; saat berbagi, ketuk \"Perlu Tinjau\" di atas untuk ubah izin, atau beralih ke \"Hanya Lihat\" / \"Cabut\"."
           }
         },
         "it": {
@@ -458019,19 +458019,19 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tindakan alat dan terminal wajib diluluskan dalam aplikasi anda; semasa berkongsi, ketik «Perlu Semak» di atas untuk ubah kebenaran, atau tukar ke «Lihat Sahaja» / «Batalkan»."
+            "value": "Tindakan alat dan terminal wajib diluluskan dalam aplikasi anda; semasa berkongsi, ketik \"Perlu Semak\" di atas untuk ubah kebenaran, atau tukar ke \"Lihat Sahaja\" / \"Batalkan\"."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Narzędzia i terminal wymagają zatwierdzenia w aplikacji; podczas udostępniania dotknij «Z zatwierdz.» u góry, aby zmienić uprawnienia, lub przełącz na «Podgląd» / «Cofnij dostęp»."
+            "value": "Narzędzia i terminal wymagają zatwierdzenia w aplikacji; podczas udostępniania dotknij „Z zatwierdz.” u góry, aby zmienić uprawnienia, lub przełącz na „Podgląd” / „Cofnij dostęp”."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ações de ferramentas e terminal exigem aprovação no seu app; ao compartilhar, toque em «Com revisão» no topo para ajustar permissões ou alterne para «Só ver» / «Revogar»."
+            "value": "Ações de ferramentas e terminal exigem aprovação no seu app; ao compartilhar, toque em “Com revisão” no topo para ajustar permissões ou alterne para “Só ver” / “Revogar”."
           }
         },
         "ru": {
@@ -458043,13 +458043,13 @@
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "การทำงานของเครื่องมือและเทอร์มินัลต้องรอคุณอนุมัติในแอป ระหว่างแชร์แตะ «แบบอนุมัติ» ด้านบนเพื่อปรับสิทธิ์ หรือสลับเป็น «ดูอย่างเดียว» / «เพิกถอน» ได้ตลอด"
+            "value": "การทำงานของเครื่องมือและเทอร์มินัลต้องรอคุณอนุมัติในแอป ระหว่างแชร์แตะ \"แบบอนุมัติ\" ด้านบนเพื่อปรับสิทธิ์ หรือสลับเป็น \"ดูอย่างเดียว\" / \"เพิกถอน\" ได้ตลอด"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Araç ve terminal işlemleri uygulamanızda onay gerektirir; paylaşım sırasında izinleri değiştirmek için üstteki «Onaylı» etiketine dokunun ya da «Salt Okunur» / «Geri Çek» seçin."
+            "value": "Araç ve terminal işlemleri uygulamanızda onay gerektirir; paylaşım sırasında izinleri değiştirmek için üstteki \"Onaylı\" etiketine dokunun ya da \"Salt Okunur\" / \"Geri Çek\" seçin."
           }
         },
         "uk": {
@@ -458061,7 +458061,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Thao tác công cụ và terminal luôn yêu cầu duyệt trên ứng dụng; khi đang chia sẻ, chạm «Cần duyệt» ở thanh trên để đổi quyền, hoặc chuyển «Chỉ xem» / «Thu hồi»."
+            "value": "Thao tác công cụ và terminal luôn yêu cầu duyệt trên ứng dụng; khi đang chia sẻ, chạm \"Cần duyệt\" ở thanh trên để đổi quyền, hoặc chuyển \"Chỉ xem\" / \"Thu hồi\"."
           }
         },
         "zh-Hans": {
@@ -458745,7 +458745,7 @@
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dimulai dalam mode «Minta Tinjauan»"
+            "value": "Dimulai dalam mode \"Minta Tinjauan\""
           }
         },
         "it": {
@@ -458769,7 +458769,7 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bermula dalam mod «Minta Semakan»"
+            "value": "Bermula dalam mod \"Minta Semakan\""
           }
         },
         "pl": {
@@ -458781,7 +458781,7 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Inicia por padrão em «Solicitar revisão»"
+            "value": "Inicia por padrão em “Solicitar revisão”"
           }
         },
         "ru": {
@@ -458793,13 +458793,13 @@
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "เริ่มต้นด้วยโหมด «ขออนุมัติ» เป็นค่าเริ่มต้น"
+            "value": "เริ่มต้นด้วยโหมด \"ขออนุมัติ\" เป็นค่าเริ่มต้น"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Varsayılan olarak «Onay İste» modunda başlar"
+            "value": "Varsayılan olarak \"Onay İste\" modunda başlar"
           }
         },
         "uk": {
@@ -458811,7 +458811,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mặc định bắt đầu ở chế độ «Yêu cầu duyệt»"
+            "value": "Mặc định bắt đầu ở chế độ \"Yêu cầu duyệt\""
           }
         },
         "zh-Hans": {
@@ -483656,7 +483656,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zdalny telefon"
+            "value": "Steruj z telefonu"
           }
         },
         "pt-BR": {
@@ -483781,7 +483781,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Poproś AI na komputerze"
+            "value": "Zainstaluj przez AI na PC"
           }
         },
         "pt-BR": {
@@ -485677,7 +485677,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ana Bilgisayar"
+            "value": "Sunucu"
           }
         },
         "uk": {
@@ -485801,7 +485801,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Geçerli Ana Bilgisayar"
+            "value": "Mevcut Sunucu"
           }
         },
         "uk": {
@@ -485925,7 +485925,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hedef Ana Bilgisayarı Seç"
+            "value": "Hedef Sunucuyu Seç"
           }
         },
         "uk": {
@@ -486049,7 +486049,7 @@
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu denetimin hedefleyeceği ana bilgisayarı seçin veya varsayılan olarak etkin ana bilgisayarı izleyin."
+            "value": "Bu denetimin hedefleyeceği sunucuyu seçin veya varsayılan olarak etkin sunucuyu izleyin."
           }
         },
         "uk": {
@@ -488439,13 +488439,13 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "أوقف «اكتمال المهمة» لتلقّي التنبيهات فقط عند الموافقات أو الأسئلة أو الأخطاء."
+            "value": "أوقف «اكتملت المهمة» لتلقّي التنبيهات فقط عند الموافقات أو الأسئلة أو الأخطاء."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deaktiviere „Aufgabe abgeschlossen“, um nur bei Freigaben, Fragen oder Fehlern benachrichtigt zu werden."
+            "value": "Deaktiviere „Aufgabe erledigt“, um nur bei Freigaben, Fragen oder Fehlern benachrichtigt zu werden."
           }
         },
         "en": {
@@ -488469,7 +488469,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "כבו את \"משימה הושלמה\" כדי לקבל התראות רק כשנדרש אישור, תשובה או כשמתרחשת שגיאה."
+            "value": "כבו את \"המשימה הושלמה\" כדי לקבל התראות רק כשנדרש אישור, תשובה או כשמתרחשת שגיאה."
           }
         },
         "id": {
@@ -488499,7 +488499,7 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Matikan Tugasan Selesai untuk menerima pemberitahuan hanya bagi kelulusan, soalan atau ralat."
+            "value": "Matikan Tugas Selesai untuk menerima pemberitahuan hanya bagi kelulusan, soalan atau ralat."
           }
         },
         "pl": {
@@ -488511,13 +488511,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Desative Tarefa Concluída para receber alertas apenas quando aprovações, perguntas ou erros exigirem sua atenção."
+            "value": "Desative Tarefa concluída para receber alertas apenas quando aprovações, perguntas ou erros exigirem sua atenção."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Отключите «Задача завершена», чтобы получать уведомления только об одобрениях, вопросах и ошибках."
+            "value": "Отключите «Задача выполнена», чтобы получать уведомления только об одобрениях, вопросах и ошибках."
           }
         },
         "th": {
@@ -488541,7 +488541,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tắt Hoàn tất tác vụ để chỉ nhận thông báo khi cần phê duyệt, trả lời câu hỏi hoặc có lỗi."
+            "value": "Tắt Tác vụ hoàn tất để chỉ nhận thông báo khi cần phê duyệt, trả lời câu hỏi hoặc có lỗi."
           }
         },
         "zh-Hans": {
@@ -488925,7 +488925,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "5h 倒數未啟動時，自動發 1 條極輕請求開表並立即清理臨時會話"
+            "value": "5h 倒數未啟動時，自動發 1 條極輕請求開表並立即清理臨時對話"
           }
         }
       }
@@ -489173,7 +489173,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "目前免費版帳號無 5h 滾動視窗，暫不適用"
+            "value": "目前免費版帳號無 5h 滾動週期，暫不適用"
           }
         }
       }
@@ -490299,7 +490299,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "أخف نموذج في حزمة 5 ساعات: Gemini 4 Hydrogen (Low)"
+            "value": "أخف نموذج في حزمة 5 ساعات: ⁦Gemini 4 Hydrogen (Low)⁩"
           }
         },
         "de": {
@@ -490329,7 +490329,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "המודל הקל ביותר במאגר 5 השעות: Gemini 4 Hydrogen (Low)"
+            "value": "המודל הקל ביותר במאגר 5 השעות: ⁦Gemini 4 Hydrogen (Low)⁩"
           }
         },
         "id": {
@@ -490537,7 +490537,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "無痕清理：收到回覆後即刪臨時會話，零歷史殘留"
+            "value": "無痕清理：收到回覆後即刪臨時對話，零歷史殘留"
           }
         }
       }
@@ -490547,7 +490547,7 @@
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "حماية: يتخطى عند انخفاض الحصة الأسبوعية ≤5% أو أثناء تشغيل مهمة"
+            "value": "حماية: يتخطى عند انخفاض الحصة الأسبوعية ⁦≤5%⁩ أو أثناء تشغيل مهمة"
           }
         },
         "de": {
@@ -490577,7 +490577,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "הגנה: מדלג כשהמכסה השבועית ≤5% או כשמשימה רצה"
+            "value": "הגנה: מדלג כשהמכסה השבועית ⁦≤5%⁩ או כשמשימה רצה"
           }
         },
         "id": {
@@ -491281,7 +491281,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "視窗運行中"
+            "value": "計時運行中"
           }
         }
       }
@@ -491635,7 +491635,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Низький тиждень"
+            "value": "Мало на тиждень"
           }
         },
         "vi": {
@@ -491705,7 +491705,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nessuna 5h"
+            "value": "Nessuna finestra 5h"
           }
         },
         "ja": {
@@ -491765,7 +491765,7 @@
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Không có 5g"
+            "value": "Không khung 5g"
           }
         },
         "zh-Hans": {
@@ -491777,7 +491777,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "無 5h 視窗"
+            "value": "無 5h 週期"
           }
         }
       }
@@ -492149,7 +492149,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "預熱成功 · 臨時會話已清理"
+            "value": "預熱成功 · 臨時對話已清理"
           }
         }
       }
@@ -493141,7 +493141,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "臨時會話已清理"
+            "value": "臨時對話已清理"
           }
         }
       }
@@ -493397,9 +493397,45 @@
     "%lld 次": {
       "localizations": {
         "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld مرة"
+          "variations": {
+            "plural": {
+              "zero": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld مرة"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "مرة"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "مرتان"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld مرات"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld مرة"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld مرة"
+                }
+              }
+            }
           }
         },
         "de": {
@@ -493429,7 +493465,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld×"
+            "value": "⁦%lld×⁩"
           }
         },
         "id": {
@@ -493475,9 +493511,33 @@
           }
         },
         "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld раз"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld раз"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld раза"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld раз"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld раз"
+                }
+              }
+            }
           }
         },
         "th": {
@@ -493493,9 +493553,33 @@
           }
         },
         "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld раз"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld раз"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld рази"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld разів"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld разів"
+                }
+              }
+            }
           }
         },
         "vi": {
@@ -494133,7 +494217,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "預熱成功 (%@) · 臨時會話已清理"
+            "value": "預熱成功 (%@) · 臨時對話已清理"
           }
         }
       }
@@ -495374,6 +495458,254 @@
           "stringUnit": {
             "state": "translated",
             "value": "- **Kod disegerakkan**: Fon jarak tetap diskalakan berkadar supaya log dan Diff kekal padat dan jelas."
+          }
+        }
+      }
+    },
+    "缩小字号": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تصغير حجم الخط"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Textgröße verkleinern"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decrease text size"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reducir tamaño de texto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réduire la taille du texte"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקטנת גודל הטקסט"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perkecil ukuran teks"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Riduci dimensione testo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字サイズを小さくする"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "글자 크기 줄이기"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kecilkan saiz teks"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zmniejsz rozmiar tekstu"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diminuir tamanho do texto"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уменьшить размер текста"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ลดขนาดตัวอักษร"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metin boyutunu küçült"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зменшити розмір тексту"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giảm cỡ chữ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缩小字号"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "縮小字體"
+          }
+        }
+      }
+    },
+    "放大字号": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تكبير حجم الخط"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Textgröße vergrößern"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Increase text size"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aumentar tamaño de texto"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agrandir la taille du texte"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הגדלת גודל הטקסט"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perbesar ukuran teks"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aumenta dimensione testo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文字サイズを大きくする"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "글자 크기 키우기"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Besarkan saiz teks"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Powiększ rozmiar tekstu"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aumentar tamanho do texto"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Увеличить размер текста"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เพิ่มขนาดตัวอักษร"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Metin boyutunu büyüt"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Збільшити розмір тексту"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tăng cỡ chữ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放大字号"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放大字體"
           }
         }
       }
