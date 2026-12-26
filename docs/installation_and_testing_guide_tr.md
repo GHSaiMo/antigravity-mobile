@@ -2,7 +2,7 @@
 
 > 🌐 [简体中文](installation_and_testing_guide.md) | [繁體中文](installation_and_testing_guide_zh_hant.md) | [English](installation_and_testing_guide_en.md) | [日本語](installation_and_testing_guide_ja.md) | **Türkçe**
 
-Bu rehber, **macOS, Linux ve Windows** üzerinde **Multigravity (`mgy`)** masaüstü/sunucu gateway'inin (güncel kararlı sürüm: **`v1.3.0`**) tam yaşam döngüsünü kapsar: tek satırlık kurulum ve kendi kendini güncelleme, yapılandırma düzeni, yerel doğrulama akışları, arka plan servisleri, temiz kaldırma ve sorun giderme.
+Bu rehber, **macOS, Linux ve Windows** üzerinde **Multigravity (`mgy`)** masaüstü/sunucu gateway'inin (güncel kararlı sürüm: **`v1.3.9`**) tam yaşam döngüsünü kapsar: tek satırlık kurulum ve kendi kendini güncelleme, yapılandırma düzeni, yerel doğrulama akışları, arka plan servisleri, temiz kaldırma ve sorun giderme.
 
 ---
 
@@ -23,44 +23,61 @@ Bu rehber, **macOS, Linux ve Windows** üzerinde **Multigravity (`mgy`)** masaü
 
 Kurulum betikleri işletim sistemi/CPU mimarisini ve yerel proxy'leri otomatik algılar, gerektiğinde yansıya sorunsuz geçiş yapar (`mgy` gateway CLI çıktısı ise `MGY_LANG=tr` veya `--lang tr` ile yerel Türkçe dahil 5 dili destekler):
 
-#### 🍎 macOS / 🐧 Linux / 🪟 Windows (Git Bash)
-```bash
-# Resmi GitHub kaynağı (küresel olarak önerilen)
-curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
+Bilgisayarı veya sunucuyu çevrimiçi tutun. Antigravity masaüstü uygulamasında oturum açın ve uygulamayı açık bırakın. Grafik arayüzü olmayan sistemlerde CLI sunucusunu başlatın. Yalnızca `agy` arayüzünü açmak yetmez. [Antigravity CLI](agy_cli_guide_tr.md)
 
-# Çin Anakarası yansı hızlandırması
-curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
+**[Homebrew](https://github.com/GHSaiMo/homebrew-tap)** · `brew install GHSaiMo/tap/mgy`
+
+#### 🍎 macOS / 🐧 Linux / 🪟 Windows (Git Bash)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
 ```
 
 #### 🪟 Windows (PowerShell / Windows Terminal)
-```powershell
-# Resmi GitHub kaynağı
-irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
 
-# Çin Anakarası yansı hızlandırması
-irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
+.\install.ps1
+```
+
+**[Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** · Günlük kullanım için kararlı sürümü seçin. Test dosyalarını Beta sayfasında kontrol edin. iOS için TestFlight kullanın. Sürümler gruba göre değişebilir.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash -s -- --beta
+```
+
+```powershell
+.\install.ps1 -Beta
 ```
 
 #### 🔄 Mevcut Kurulumları Kendi Kendine Güncelleme
-```bash
-mgy update                  # SHA-256 doğrulamalı en son kararlı sürümü indirir
-mgy update v1.3.0           # Belirli bir sürümü kurar (aynı etiketi yeniden indirmek için -force ekleyin)
-mgy service restart         # Güncelleme sonrası arka plan servisini yeniden başlatır
-```
-> Uzaktan masaüstü gateway güncellemelerini doğrudan mobil uygulamada **Ayarlar → Hakkında → Ana Makine Güncellemeleri** altından da tetikleyebilirsiniz.
 
-#### 💻 Kaynak Koddan Derleme ve Kurulum (Go 1.26+ Gerektirir)
-```bash
-# Önerilen: son Git etiket sürümünü otomatik gömer ve macOS'ta ad-hoc imzalar
-make install-local
+Bağımsız kurulumda `mgy update` daha yeni kararlı sürümü, `mgy update --beta` test sürümünü seçer. Yeni Beta otomatik olarak eski sürüme dönmez. Sonraki kararlı sürümü bekleyin veya elle dönüşten önce yedek alıp uyumluluğu kontrol edin. Homebrew için `brew upgrade mgy` kullanın.
 
-# Veya manuel derleyin:
+Geri dönmeden önce ayarları yedekleyip sürüm notlarını ve uyumluluğu kontrol edin. Yalnızca bağımsız kurulumda `mgy update <tag>` içindeki etiketi geçerli bir etiketle değiştirin. Homebrew kurulumu için `brew uninstall mgy` kullanın.
+
+#### 💻 Kaynak Koddan Derleme ve Kurulum (Go 1.26.9 Gerektirir)
+
+Uygun Go araç zincirini veya otomatik seçimi kullanın. `make test` cmd ve internal paketlerini, `go test ./...` ayrıca web paketini sınar. [go.mod](../go.mod)
+
+Hedef etiketteki temiz çalışma dizininde sürümü Git’ten alın. Etiketsiz kayıtlarda geliştirme derlemesi kullanın. Bu komutlar yüklü ağ geçidini değiştirmeden yerel bir dosya oluşturur.
+
+```bash
 # macOS / Linux
-go build -ldflags="-s -w -X 'main.Version=1.3.0'" -o ~/.local/bin/mgy ./cmd/gateway
-codesign -s - -f ~/.local/bin/mgy 2>/dev/null || true
+tag="$(git describe --tags --match 'v[0-9]*' --exact-match HEAD)" &&
+  go build -ldflags="-s -w -X main.Version=${tag#v}" -o ./mgy ./cmd/gateway
+```
 
-# Windows (PowerShell)
-go build -ldflags="-s -w -X 'main.Version=1.3.0'" -o "$HOME\.local\bin\mgy.exe" ./cmd/gateway
+```powershell
+$tag = git describe --tags --match 'v[0-9]*' --exact-match HEAD
+if ($LASTEXITCODE -ne 0) { throw "HEAD has no version tag" }
+go build -ldflags="-s -w -X main.Version=$($tag.Substring(1))" -o .\mgy.exe ./cmd/gateway
+```
+
+```bash
+# Development
+go build -o ./mgy-dev ./cmd/gateway
+go test ./...
 ```
 
 ---
@@ -126,22 +143,25 @@ Tüm gateway yapılandırması, kimlik bilgileri ve günlükler `~/.multigravity
 ## 3. Yerel Doğrulama ve Test Senaryoları
 
 ### Senaryo 1: Temiz Çevrimiçi Kurulum ve Sürüm Kontrolü
+
+Aşağıdaki komutları ihtiyaca göre ayrı çalıştırın. Hizmeti kurmadan önce ön plandaki işlemi durdurun. İlk kurulum testi için geçici kullanıcı veya sanal makine kullanın.
+
 ```bash
-rm -f ~/.local/bin/mgy
-curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
-which mgy
-mgy version   # Beklenen: 1.3.0 (veya güncel en son kararlı sürüm)
+mgy version
+mgy service status
 ```
 
+[Kararlı sürüm · v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Beta · version.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
+
 ### Senaryo 2: Sıfırdan İlk Çalıştırma
-```bash
-rm -rf ~/.multigravity
-mgy --lang tr
-```
-Beklenen davranış:
-- `~/.multigravity/.env` ve `admin_token` dosyalarını otomatik oluşturur;
-- **`cloudflared` indirmeden** doğrudan çok bölgeli sıfır bilgi E2EE relay havuzuna bağlanır;
-- **Kalıcı özel alt alan adınızı (`https://<8hex>.multigravity.app`)** ve tek kullanımlık eşleştirme QR kodunu yazdırır.
+
+Bir kurulum yöntemi seçin. `mgy` komutunu ön planda çalışır bırakın. Hizmet çalışıyorsa doğrudan eşleştirmeye geçin. Varsayılan aktarıcı için cloudflared elle yapılandırılmaz. Kurulum aracı yedek olarak indirebilir.
+
+Uygulamada QR kodunu tarayın veya ağ geçidinin gösterdiği adresi tarayıcıda açın. İlk ön plan çalıştırmasında eşleşmiş cihaz yoksa kod görünür. Süresi dolduysa, görünmüyorsa veya hizmet çalışıyorsa ana makinede `mgy service status` ve ardından `mgy pair` çalıştırın.
+
+Doğru makinede bir sohbet açın. Liste boşsa çalışma alanını, hesabı ve bağlantıyı kontrol edin. Kod varsayılan olarak 5 dakika ve tek kullanım için geçerlidir. Bağlantıyı ve QR kodunu gizli tutun.
+
+Eşleştirme için telefonda Google parolanız gerekmez. Aktarıcıdan geçen oturumlar cihazınız ile ağ geçidiniz arasında uçtan uca şifrelenir. Kendi ağ geçidinizle eşleştirin. İsteğe bağlı hesap değiştirme özelliği yerel OAuth kimlik bilgilerini okuyabilir, yenilemek için Google’a bağlanabilir ve Antigravity’yi yeniden başlatabilir. İstekleri seçilen model sağlayıcısı işleyebilir. [Privacy](../PRIVACY.md) · [Security](../SECURITY.md)
 
 ### Senaryo 3: 5G Hücresel ve PC Masaüstü Çalışma Alanı Kontrolü
 1. **Mobil hücresel test**: Telefonunuzda Wi-Fi'ı kapatın (5G/4G kullanın), Multigravity ile QR kodu tarayın ve **Ayarlar → Ağ** altında uzak E2EE relay göstergesinin yeşil olduğunu doğrulayın;
@@ -149,56 +169,44 @@ Beklenen davranış:
 3. **Düz metin düşürme kontrolü**: Relay uç noktalarına şifresiz isteklerin reddedildiğini (`HTTP 426`) doğrulayın.
 
 ### Senaryo 4: Temel CLI ve Otomatik Başlayan Arka Plan Servisi
-```bash
-mgy pair                   # Yeni 5 dakikalık QR ve 6 karakterli kod üretir (Hub kodu için -hub)
-mgy list                   # Eşleştirilmiş mobil/web cihazlarını listeler
-mgy clear all              # Tüm eşleştirilmiş cihazların yetkisini kaldırır (veya: mgy clear <dev_id>)
-mgy cockpit                # Cockpit kota raporlama ve düşük riskli yenileme politikasını yapılandırır
-mgy hub scan               # Çoklu makine Hub birleştirmesi için LAN mgy makinelerini keşfeder
 
-# Yerel OS otomatik başlayan servisi (macOS launchd / Linux systemd / yönetici izni gerektirmeyen yedekli Windows Task Scheduler)
-mgy service install        # Arka plan servisini kaydeder ve başlatır
-mgy service status         # Servis durumunu ve yerel sağlık yoklamasını kontrol eder
-mgy service logs -f        # ~/.multigravity/logs/service.log dosyasını canlı takip eder
-mgy service restart        # Güncelleme veya .env düzenlemesi sonrası yeniden başlatır
-mgy service uninstall      # Arka plan servisini durdurur ve kaldırır
-```
+Aşağıdaki komutları ihtiyaca göre ayrı çalıştırın. Hizmeti kurmadan önce ön plandaki işlemi durdurun. İlk kurulum testi için geçici kullanıcı veya sanal makine kullanın.
+
+- `mgy pair` · Yeni 5 dakikalık QR ve 6 karakterli kod üretir (Hub kodu için -hub)
+- `mgy list` · Eşleştirilmiş mobil/web cihazlarını listeler
+- `mgy cockpit` · Cockpit kota raporlama ve düşük riskli yenileme politikasını yapılandırır
+- `mgy hub scan` · Çoklu makine Hub birleştirmesi için LAN mgy makinelerini keşfeder
+- `mgy service install` · Arka plan servisini kaydeder ve başlatır
+- `mgy service status` · Servis durumunu ve yerel sağlık yoklamasını kontrol eder
+- `mgy service logs -f` · ~/.multigravity/logs/service.log dosyasını canlı takip eder
+- `mgy service restart` · Güncelleme veya .env düzenlemesi sonrası yeniden başlatır
+- `mgy service uninstall` · Arka plan servisini durdurur ve kaldırır
 
 ---
 
 ## 4. Tam Kaldırma
 
-### Seçenek A: Tek Satırlık Çevrimiçi Kaldırıcı (Önerilen)
+> **Kaldırma** · Yalnızca başlangıç hizmetini kaldırmak için `mgy service uninstall` çalıştırın. Ön plandaki işlemleri ayrıca durdurun. Betikler varsayılan olarak ayarları ve eşleştirmeleri siler, diğer cloudflared tünellerini durdurabilir. Önce indirip inceleyin. Örnekler hem ayarları hem cloudflared aracını korur.
+
+macOS / Linux / Git Bash · [uninstall.sh](../scripts/uninstall.sh)
+
 ```bash
-# macOS / Linux / Git Bash
-curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.sh | bash
+curl -fsSLo uninstall.sh https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.sh
+less uninstall.sh
+bash ./uninstall.sh --keep-config --keep-cf
 ```
+
+Windows PowerShell · [uninstall.ps1](../scripts/uninstall.ps1)
+
 ```powershell
-# Windows PowerShell
-irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.ps1 | iex
-```
-*(Çin Anakarasında URL'nin başına `https://ghfast.top/` ekleyin.)*
-
-### Seçenek B: Yerel Kaldırma Bayrakları
-```bash
-# macOS / Linux / Git Bash
-./scripts/uninstall.sh                # Tam temiz kaldırma
-./scripts/uninstall.sh --keep-config  # ~/.multigravity yapılandırma dizinini korur
-./scripts/uninstall.sh --keep-cf      # Eski cloudflared ikili dosyasını korur
-
-# Windows PowerShell
-.\scripts\uninstall.ps1
-.\scripts\uninstall.ps1 -KeepConfig
-.\scripts\uninstall.ps1 -KeepCloudflared
+Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.ps1 -OutFile .\uninstall.ps1
+Get-Content .\uninstall.ps1
+.\uninstall.ps1 -KeepConfig -KeepCloudflared
 ```
 
-### Seçenek C: Manuel Temizlik
-```bash
-mgy service uninstall 2>/dev/null || true
-pkill -f mgy || true
-rm -f ~/.local/bin/mgy /usr/local/bin/mgy /opt/homebrew/bin/mgy 2>/dev/null || true
-rm -rf ~/.multigravity
-```
+Ayar ve eşleştirmeleri de silmek için yedek aldıktan ve diğer tünelleri kontrol ettikten sonra iki koruma bayrağını da kaldırın. Yalnızca motoru korumak yapılandırma klasöründeki kopyayı saklamayabilir.
+
+Geri dönmeden önce ayarları yedekleyip sürüm notlarını ve uyumluluğu kontrol edin. Yalnızca bağımsız kurulumda `mgy update <tag>` içindeki etiketi geçerli bir etiketle değiştirin. Homebrew kurulumu için `brew uninstall mgy` kullanın.
 
 ### Kabuk PATH Temizliği (İsteğe Bağlı)
 `~/.local/bin` dizinini kullanan başka aracınız yoksa `~/.zshrc` veya `~/.bashrc` dosyasını düzenleyip `# Multigravity CLI PATH` ve `export PATH="$HOME/.local/bin:$PATH"` satırlarını kaldırın.
@@ -207,12 +215,16 @@ rm -rf ~/.multigravity
 
 ## 5. Resmi Sürüm Paket Matrisi
 
-[`.github/workflows/release.yml`](../.github/workflows/release.yml) tarafından oluşturulan her resmi sürüm **8 doğrulanmış paket** yayınlar:
+**[v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/v1.3.9)** · 1 APK + 6 × `mgy` + `checksums.txt` · [release.yml](../.github/workflows/release.yml)
+
+Yalnızca Beta sayfasındaki Assets bölümünde `*-unsigned.ipa` varsa kendiniz imzalayabilirsiniz. Bu sürümlerde resmî APNs bildirimleri ve uzaktan Canlı Etkinlik güncellemeleri yoktur. [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [iOS](ios_build_guide_tr.md)
+
+Google Play sürümü mağazadan güncellenir, sistem seçicisini ve standart FCM bildirimlerini kullanır. Direct uygulama içi güncelleme, yerleşik seçici ve dataSync ön plan hizmeti sunar. Beta APK, Direct kanalındadır. Paketler ayrıdır. Mevcut kurulumun güncellenmesi aynı kanalı, uyumlu imzayı ve geçerli sürüm kodunu gerektirir. Direct v1.2.6 ve önceki sürümlerin imzası farklıdır. Önce yedek alın, sonra bir kez kaldırıp yeniden kurun.
 
 | Paket | Hedef Platform | Notlar |
 | :--- | :--- | :--- |
-| `Multigravity-v<ver>.apk` | Android | Özel release anahtarımızla imzalı doğrudan sürüm APK'sı (uygulama içi SHA-256 güncelleyici ve Obtainium destekli) |
-| `Multigravity-v<ver>-unsigned.ipa` | iOS | Sideload için imzasız IPA (resmi derlemeler App Store ve TestFlight üzerinden dağıtılır) |
+| `Multigravity-v1.3.9.apk` | Android | Özel release anahtarımızla imzalı doğrudan sürüm APK'sı (uygulama içi SHA-256 güncelleyici ve Obtainium destekli) |
+| `checksums.txt` | SHA-256 | `shasum -a 256 <file>` / `Get-FileHash -Algorithm SHA256 <file>` |
 | `multigravity-darwin-arm64.tar.gz` | macOS Apple Silicon | Tek mimari ikili dosya |
 | `multigravity-darwin-amd64.tar.gz` | macOS Intel | Tek mimari ikili dosya |
 | `multigravity-darwin-universal.tar.gz` | macOS Universal | Birleşik arm64 + amd64 fat ikili dosya |
@@ -223,6 +235,8 @@ rm -rf ~/.multigravity
 ---
 
 ## 6. Sıkça Sorulan Sorular ve Sorun Giderme
+
+Betikleri proje deposundan alın. GitHub’a ulaşılamıyorsa arşivi güvenilir bir ağdan indirin ve resmî SHA-256 değerlerini karşılaştırın. İkili dosya doğrulaması üçüncü taraf aynadaki betiğin güvenilirliğini kanıtlamaz. [GitHub](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
 
 ### S1: Kurulumdan hemen sonra `mgy: command not found` hatası mı alıyorsunuz?
 Yeni bir terminal sekmesi açın veya kabuk profilinizi yeniden yükleyin (`source ~/.zshrc` veya `source ~/.bashrc`).

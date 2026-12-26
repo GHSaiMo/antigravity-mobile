@@ -7,6 +7,8 @@ If your home broadband, campus network, office intranet, or cloud host has **IPv
 > **Version requirements**: Desktop gateway `mgy >= v1.3.0` (first introduced in `v1.2.9-hotfix.1` and now built into all stable releases). **Disabled by default (IPv4-only `tcp4`)**, opt-in with zero impact on existing users.  
 > **Mobile apps**: iOS / Android work out-of-the-box with **DDNS + HTTPS** direct connections.
 
+> For standalone installs, `mgy update` selects a newer stable version and `mgy update --beta` selects a beta. A newer beta will not downgrade automatically. Wait for a later stable release or back up and verify compatibility before a manual rollback. With Homebrew use `brew upgrade mgy`.
+
 ---
 
 ## Table of Contents
@@ -29,7 +31,7 @@ If your home broadband, campus network, office intranet, or cloud host has **IPv
 Run the following command on the computer hosting `mgy`:
 
 ```bash
-# Update to the latest stable release (v1.3.0+, with built-in IPv6 dual-stack & native TLS)
+# Stable · https://github.com/GHSaiMo/antigravity-mobile/releases/latest
 mgy update
 
 # Confirm the installed version

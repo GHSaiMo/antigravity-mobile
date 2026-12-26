@@ -9,7 +9,9 @@ Tüm uzak Multigravity trafiğinizin **yalnızca kendi sunucunuz (VPS / bulut su
 - **Resmi relay'lerden tamamen bağımsız**: Yapılandırıldıktan sonra masaüstü `mgy` gateway'iniz resmi dağıtıcıyla iletişimi keser ve `cloudflared` indirmez; telefonunuz çevrimdışı olsa bile resmi relay havuzuna bağlanmaz;
 - **Zorunlu sıfır bilgi E2EE (`mgy-e2ee-v1`)**: VPS'iniz yalnızca AES-256-GCM şifreli metin iletir; relay üzerinden gelen herhangi bir düz metin istek masaüstü gateway'iniz tarafından `HTTP 426` ile reddedilir.
 
-> **Sürüm gereksinimleri**: Masaüstü gateway `mgy >= v1.2.8` ve iOS / Android uygulaması `>= v1.2.8` (en son kararlı **`v1.3.0`** önerilir).
+> **Sürüm gereksinimleri**: Masaüstü gateway `mgy >= v1.2.8` ve iOS / Android uygulaması `>= v1.2.8` (en son kararlı **`v1.3.9`** önerilir).
+
+> Bağımsız kurulumda `mgy update` daha yeni kararlı sürümü, `mgy update --beta` test sürümünü seçer. Yeni Beta otomatik olarak eski sürüme dönmez. Sonraki kararlı sürümü bekleyin veya elle dönüşten önce yedek alıp uyumluluğu kontrol edin. Homebrew için `brew upgrade mgy` kullanın.
 
 ---
 
@@ -18,7 +20,7 @@ Tüm uzak Multigravity trafiğinizin **yalnızca kendi sunucunuz (VPS / bulut su
 1. [Mimari ve Ön Koşullar](#1-mimari-ve-ön-koşullar)
 2. [Bölüm 1: Relay Sunucunuzu (VPS) Kurun](#2-bölüm-1-relay-sunucunuzu-vps-kurun)
 3. [Bölüm 2: Masaüstü Gateway'ini (`mgy`) Yapılandırın](#3-bölüm-2-masaüstü-gatewayini-mgy-yapılandırın)
-4. [Bölüm 3: Telefonunuzu ve Web İstemcisini Yapılandırın](#4-bölüm-3-telefonunuzu-ve-web-istemcisini-yapılandırın)
+4. [Bölüm 3: Telefonunuzu ve Web İstemcisini Yapılandırın](#4-bölüm-3-telefonunuzu-ve-web-i%CC%87stemcisini-yapılandırın)
 5. [Bölüm 4: Çoklu Bilgisayar, APNs Bildirimleri ve Gizlilik Sıkılaştırması](#5-bölüm-4-çoklu-bilgisayar-apns-bildirimleri-ve-gizlilik-sıkılaştırması)
 6. [Bayraklar ve Ortam Değişkeni Başvurusu](#6-bayraklar-ve-ortam-değişkeni-başvurusu)
 7. [Sorun Giderme (SSS)](#7-sorun-giderme-sss)
@@ -454,17 +456,17 @@ Tek bir `mgy-relay` örneği Worker gerekmeden birden fazla bilgisayara hizmet v
    ```
 4. Her bilgisayarın 3 satırını kendi `~/.multigravity/.env` dosyasına ekleyin, `mgy`'yi yeniden başlatın ve telefonunuzda **`+ Makine Ekle`** ile her QR kodu tarayın.
 
-### 5.2 iOS Uzak Bildirimleri (APNs) ve Sıfır Resmi Temas
+### 5.2 APNs / FCM · Gizlilik
 
-BYO-Relay etkinken **sohbet mesajlarının, diff'lerin, dosyaların ve terminal trafiğinin %100'ü telefonunuz, VPS'iniz ve bilgisayarınız arasında kalır**. Varsayılan olarak resmi bir uç noktayı kullanmaya devam eden tek isteğe bağlı özellik iOS App Store uzak bildirim / Live Activity güncellemeleridir (`https://push.multigravity.app`); çünkü Apple, APNs `.p8` bildirim anahtarını resmi App Store Bundle ID'sine bağlar.
+BYO-Relay oturumların aktarım yolunu belirler. Sistem bildirimleri, model sağlayıcıları, isteğe bağlı entegrasyonlar ve güncelleme kontrollerinin bağlantıları ayrıdır.
 
-Masaüstü `~/.multigravity/.env` dosyanızda tercih ettiğiniz politikayı seçin:
+Bildirimler açıksa aktarıcı içeriği kısa süre işler ve Apple veya Google iletir. Sıkı maskeleme varsayılan olarak kapalıdır. `MGY_PUSH_REDACT=1` ayarlayın veya bildirimleri kapatın. Harici yapay zekâ ve webhook hizmetleri yapılandırdığınız verileri alır. [Gizlilik](../PRIVACY.md) · [APNs](../scripts/cloudflare-apns-worker/README.md)
 
 | Politika | Ayar | Davranış |
 | :--- | :--- | :--- |
 | **Bildirimleri koru (varsayılan)** | *(yok)* | Durumsuz bildirim relay'i üzerinden kilit ekranı onayları ve Live Activity güncellemeleri (veritabanı yok, günlük yok) |
 | **Bildirimleri koru + içeriği gizle (önerilen)** | `MGY_PUSH_REDACT=1` | Başlıkları, komutları, yolları ve makine adlarını temizler; yalnızca uyarı kategorisi ve sayısal ilerleme (örn. `3/5`) gönderir |
-| **Sıfır resmi temas** | `APNS_ENABLED=0` | APNs relay isteklerini tamamen kapatır (herhangi bir resmi alan adına **0 bayt**). APNs'i kendiniz barındırmak için iOS uygulamasını kendi Apple Developer hesabınızla yeniden imzalayın ve [scripts/cloudflare-apns-worker/](../scripts/cloudflare-apns-worker/README.md) dağıtın |
+| APNs | `APNS_ENABLED=0` | APNs yolunu kapatır. Diğer hizmetler ağ istekleri gönderebilir. |
 
 ### 5.3 İsteğe Bağlı Güvenlik Sıkılaştırması (Masaüstü `.env`)
 

@@ -9,7 +9,9 @@
 - **彻底脱离官方中继**：配置后电脑端 `mgy` 不再连接官方调度器，也不下载 `cloudflared`，手机端断连时也不会回拨官方节点池；
 - **强制零知识端到端加密（`mgy-e2ee-v1`）**：即使走公网中继，你的 VPS 也仅转发 AES-256-GCM 密文，任何明文请求会被电脑端网关直接拒绝（`HTTP 426`）。
 
-> **版本要求**：电脑端网关 `mgy >= v1.2.8`、手机端 iOS / Android App `>= v1.2.8`（推荐使用最新正式版 **`v1.3.0`**）。
+> **版本要求**：电脑端网关 `mgy >= v1.2.8`、手机端 iOS / Android App `>= v1.2.8`（推荐使用最新正式版 **`v1.3.9`**）。
+
+> 独立安装用 `mgy update` 获取更新的正式版，用 `mgy update --beta` 获取测试版。高版本 Beta 不会自动降级，建议等更新的正式版。手动回退前先备份并核对配置兼容性。Homebrew 用户用 `brew upgrade mgy`。
 
 ---
 
@@ -421,7 +423,7 @@ curl -i https://dev.example.com/api/v1/version
    ```bash
    curl -s https://ctl.example.com/healthz
    ```
-   可以看到 `total_streams` 随手机操作实时递增，即证明所有远程流量 100% 经由你的服务器中转。
+   `total_streams` 随手机操作递增时，可确认该中继收到了本次请求。
 
 ### 4.4 手机端自动路由优先级
 
@@ -461,17 +463,17 @@ https://dev.example.com
    ```
 4. 将对应 3 行分别写入两台电脑的 `~/.multigravity/.env`，重启并各自用手机「+ 添加主机」扫码即可在一台手机上自由切换两台电脑。
 
-### 5.2 关于 iOS 远程推送（APNs）与「彻底零官方请求」
+### 5.2 APNs / FCM · 隐私
 
-启用 BYO-Relay 后，**所有对话、代码、文件和终端流量均已 100% 仅走你的服务器**。唯一仍可能触及官方域名的，是 iOS App Store 版的远程锁屏推送与灵动岛刷新（因 Apple APNs `.p8` 推送密钥与官方 App Bundle ID 绑定，默认走无状态转发节点 `https://push.multigravity.app`）。
+自建中继只决定会话的中继路径。系统通知、模型服务、可选集成和更新检查各有独立的网络路径。
 
-你可以按自己的隐私偏好在电脑端 `~/.multigravity/.env` 中三选一：
+开启系统通知后，推送中继会短暂处理通知内容，再交给 Apple 或 Google 投递。严格脱敏默认关闭，可设置 `MGY_PUSH_REDACT=1` 或关闭推送。外部 AI 和 Webhook 按配置接收相应内容。 [隐私](../PRIVACY.md) · [APNs](../scripts/cloudflare-apns-worker/README.md)
 
 | 策略 | 配置项 | 效果 |
 | :--- | :--- | :--- |
 | **保留推送（默认）** | 无需配置 | 支持锁屏审批与灵动岛实时更新；推送中继无数据库、不落盘 |
 | **保留推送 + 强脱敏（推荐）** | `MGY_PUSH_REDACT=1` | 擦除会话标题、命令原文、路径与机器名，只发送通知类别与纯数字进度（如 `3/5`） |
-| **彻底关闭官方推送** | `APNS_ENABLED=0` | 电脑端**零字节**请求任何官方域名（若需自建推送，可用个人 Apple 开发者账号重签 iOS App 并部署仓库内 [scripts/cloudflare-apns-worker/](../scripts/cloudflare-apns-worker/README.md)） |
+| APNs | `APNS_ENABLED=0` | 关闭 APNs 路径。其他服务仍可能发起网络请求。 |
 
 ### 5.3 其他可选安全加固（电脑端 `.env`）
 

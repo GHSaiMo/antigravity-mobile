@@ -15,6 +15,23 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  documentation:
+    name: Documentation and release examples
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check localized READMEs, guides, RPC snapshot and release notes
+        run: python3 scripts/check-docs.py
+      - name: Check installer examples and release fixtures offline
+        run: |
+          bash -n scripts/install.sh
+          bash -n scripts/uninstall.sh
+          python3 scripts/test-install-docs.py -v
+          python3 scripts/test-docs.py -v
+
   changes:
     runs-on: ubuntu-latest
     outputs:

@@ -7,6 +7,8 @@
 > **适用版本**：网关 `mgy >= v1.3.0`（最早引入于 `v1.2.9-hotfix.1`，现已完整内置于正式版），**默认保持纯 IPv4 (`tcp4`) 关闭状态**，按需手动开启，对现有用户零影响。  
 > **手机端**：iOS / Android 无需额外配置即可直接使用 **DDNS + HTTPS** 方式直连。
 
+> 独立安装用 `mgy update` 获取更新的正式版，用 `mgy update --beta` 获取测试版。高版本 Beta 不会自动降级，建议等更新的正式版。手动回退前先备份并核对配置兼容性。Homebrew 用户用 `brew upgrade mgy`。
+
 ---
 
 ## 目录
@@ -29,7 +31,7 @@
 在运行 `mgy` 的电脑终端执行：
 
 ```bash
-# 升级到最新正式版（v1.3.0+，内置 IPv6 双栈与原生 TLS 支持）
+# 正式版 · https://github.com/GHSaiMo/antigravity-mobile/releases/latest
 mgy update
 
 # 查看当前版本号

@@ -2,17 +2,16 @@
 
 > 🌐 [简体中文](ios_build_guide.md) | [繁體中文](ios_build_guide_zh_hant.md) | **English** | [日本語](ios_build_guide_ja.md) | [Türkçe](ios_build_guide_tr.md)
 
-> 💡 **End users do not need to build from source**: Multigravity for iOS is officially live on the **[Apple App Store](https://apps.apple.com/app/id6835508934)** (with **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** and `Multigravity-v1.3.0-unsigned.ipa` in GitHub Releases). Follow this guide if you want to compile from source, customize the app, or debug on a physical device.
+> [App Store](https://apps.apple.com/app/id6835508934) · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
+>
+> Use Stable for everyday work. Check the rolling Beta release for available builds. For iOS tests, use TestFlight. Availability varies by group. Self-signing is available only if Beta Assets lists `*-unsigned.ipa`. Self-signed builds lack official APNs push and remote Live Activity updates.
 
 ---
 
 ## 🛠️ 1. Prerequisites
 
-- **macOS**: macOS Sequoia (15.0) or newer
-- **Xcode**: Xcode 16.0+ (for `v1.3.0`, latest Xcode 26 / 27 is recommended for full Liquid Glass and **iPhone Duo** foldable SDK support)
-- **Deployment Target**: **iOS 18.0+** (graceful iOS 18 fallbacks, iOS 26 Liquid Glass styling, and iOS 27.1+ iPhone Duo hinge-aware split layouts)
-- **Device**: Physical iPhone / iPad (iOS 18.0+) or Xcode Simulator (iOS 18.0+)
-- **Apple ID**: Works with a free personal Apple ID (7-day local debugging) or a paid Apple Developer Program membership
+- **iOS 17.0+ · iPadOS 17.0+ · watchOS 11.0+**
+- **Xcode** · Use a macOS and Xcode combination with SDKs for the project’s Swift, iOS and watchOS targets. Deployment minimums describe supported devices, not the required SDK.
 
 > **Note on self-signing & push notifications**: Re-signing with a free Apple ID or custom Bundle ID disables official remote APNs push and remote Live Activity updates (LAN/relay E2EE chat and foreground updates continue to work normally). To self-host APNs with your own paid Developer account, see [scripts/cloudflare-apns-worker/](../scripts/cloudflare-apns-worker/README.md).
 
@@ -20,11 +19,11 @@
 
 ## 📂 2. Project Structure
 
-The native iOS project lives under `ios/` with two targets — the main app and the Widget / Live Activity extension:
+`Multigravity` · `ActivityExtension` · `ShareExtension` · `MultigravityWatch` · `MultigravityWatchWidgets`
 
 ```text
 ios/
-├── Multigravity.xcodeproj          # Xcode project (Multigravity + ActivityExtension targets)
+├── Multigravity.xcodeproj          # Multigravity + ActivityExtension + ShareExtension + watchOS
 ├── Info.plist                      # Main app Info.plist
 ├── ActivityExtension-Info.plist    # Dynamic Island / Live Activity / Widget extension Info.plist
 ├── Multigravity/                   # Main SwiftUI app source & assets
@@ -34,11 +33,14 @@ ios/
 │   ├── Views/                      # Chat, approvals, Swarm hive, quotas, Settings & iPhone Duo layouts
 │   ├── Resources/                  # Bundled offline KaTeX/mhchem & notification sounds
 │   └── Assets.xcassets/            # AppIcon & color assets
+├── ShareExtension/
+├── MultigravityWatch/
+├── MultigravityWatchWidgets/
 └── ActivityExtension/              # WidgetKit & ActivityKit extension
     ├── AgentActivityView.swift     # Dynamic Island & Lock Screen Live Activity (with 3-mode privacy)
     ├── AgentStatusWidgetView.swift # Active Chats Home Screen widget
     ├── QuotaWidgetView.swift       # Full-size 5h/7d Quota widgets (incl. CarPlay & StandBy)
-    └── Localizable.xcstrings       # 5-language String Catalog
+    └── Localizable.xcstrings       # String Catalog
 ```
 
 ---
@@ -56,15 +58,16 @@ ios/
 
 ## ✍️ 4. One-Setting Bundle ID (`APP_BUNDLE_ID_BASE`) & Signing
 
-Starting in `v1.3.0`, both targets share a single parameterized build setting — **`APP_BUNDLE_ID_BASE`** (default: `com.ghsaimo.antigravity`) — so you never have to hunt down multiple identifiers:
+Starting in `v1.3.0`, the app and embedded targets share a single parameterized build setting — **`APP_BUNDLE_ID_BASE`** (default: `com.ghsaimo.antigravity`) — so you never have to hunt down multiple identifiers:
 
 1. Select the top-level blue **`Multigravity`** project icon in Xcode's Project Navigator;
 2. Open **PROJECT ➔ Multigravity ➔ Build Settings**, search for **`APP_BUNDLE_ID_BASE`**, and replace it with your own unique reverse-DNS prefix (e.g., `com.yourname.multigravity`):
    - `Multigravity` resolves to `$(APP_BUNDLE_ID_BASE)`;
    - `ActivityExtension` resolves to `$(APP_BUNDLE_ID_BASE).ActivityExtension`.
-3. Under **Signing & Capabilities** for both `Multigravity` and `ActivityExtension`:
-   - Enable **Automatically manage signing** and select your **Team**;
-   - *Free personal Apple ID only*: remove the `Push Notifications` capability if Xcode flags entitlement restrictions, and optionally remove `ActivityExtension` from Embed Foundation Extensions if you only need to debug the main app.
+   - `ShareExtension` → `$(APP_BUNDLE_ID_BASE).ShareExtension`
+   - `MultigravityWatch` → `$(APP_BUNDLE_ID_BASE).watchkitapp`
+   - `MultigravityWatchWidgets` → `$(APP_BUNDLE_ID_BASE).watchkitapp.widgets`
+3. Check Signing & Capabilities for every embedded target. Select your team and verify the App Groups, push and provisioning profiles it supports.
 
 ---
 
@@ -103,8 +106,10 @@ Seeing `** BUILD SUCCEEDED **` confirms the iOS project compiles cleanly.
 
 ## 🔑 7. Launch Gateway & Pair
 
-1. Start the desktop gateway in your terminal:
-   ```bash
-   mgy
-   ```
-2. Open Multigravity on your iPhone (explore offline Demo Mode anytime, or tap **Scan QR Code** to scan the terminal QR code) to establish an end-to-end encrypted session in 1–2 seconds.
+Keep your computer or server online with the Antigravity desktop app open and signed in. For a headless host, start the CLI server. Opening the `agy` terminal interface alone is insufficient. [CLI](agy_cli_guide_en.md)
+
+Choose one installer. Run `mgy` in the foreground and leave it running. If the service is already running, skip to pairing. [mgy](installation_and_testing_guide_en.md)
+
+Scan the QR code in the app or open the address printed by the gateway in a browser. The first foreground launch shows a code when no device is paired. If it expires or the gateway runs as a service, check `mgy service status` and run `mgy pair` on the host.
+
+Open a chat on the expected host. If the list is empty, check the workspace, account and connection. Keep pairing links and QR codes private. Each works once for five minutes by default.

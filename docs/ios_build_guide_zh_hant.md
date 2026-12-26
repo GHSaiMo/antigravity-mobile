@@ -2,17 +2,16 @@
 
 > 🌐 [简体中文](ios_build_guide.md) | **繁體中文** | [English](ios_build_guide_en.md) | [日本語](ios_build_guide_ja.md) | [Türkçe](ios_build_guide_tr.md)
 
-> 💡 **一般用戶無須自行編譯**：iOS 版已正式上架 **[Apple App Store](https://apps.apple.com/app/id6835508934)**（並提供 **[TestFlight 公開測試](https://testflight.apple.com/join/YM7f4aSK)** 與 GitHub Releases 中的 `Multigravity-v1.3.0-unsigned.ipa`）。本指南面向希望從原始碼編譯、二次開發或自行重簽實機除錯的開發者。
+> [App Store](https://apps.apple.com/app/id6835508934) · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
+>
+> 日常使用建議選正式版。滾動測試版以 Beta 頁面當次附件為準。iOS 測試優先使用 TestFlight，可用版本視測試群組而定。 只有 Beta 頁面的 Assets 列出 `*-unsigned.ipa` 時才提供自行簽署的安裝包。自行簽署的版本無法使用官方 APNs 推播和遠端即時動態更新。
 
 ---
 
 ## 🛠️ 1. 環境準備需求
 
-- **作業系統**：macOS Sequoia (15.0) 或更新版本
-- **開發工具**：Xcode 16.0+（目前 `v1.3.0` 建議使用最新 Xcode 26 / 27，以完整支援 Liquid Glass 視覺與 **iPhone Duo** 摺疊形態 SDK）
-- **部署目標**：**iOS 18.0+**（自動相容 iOS 18 備援樣式、iOS 26 Liquid Glass 及 iOS 27.1+ iPhone Duo 摺痕分欄）
-- **除錯裝置**：實體 iPhone / iPad（iOS 18.0+）或 Xcode Simulator（iOS 18.0+）
-- **Apple ID**：支援個人免費 Apple 帳號（7 天效期本機除錯）或付費 Apple Developer Program 帳號
+- **iOS 17.0+ · iPadOS 17.0+ · watchOS 11.0+**
+- **Xcode** · 選用含專案所需 Swift、iOS 與 watchOS SDK 的 Xcode 和相容的 macOS。裝置的最低系統版本與建置所需 SDK 須分開判斷。
 
 > **關於自簽與推播權限**：使用個人免費 Apple ID 或非官方 Bundle ID 重簽時，無法接收官方 APNs 遠端推播與遠端動態島更新（區網／公網 E2EE 對話與前景體驗完全正常）。如需自建 APNs 推播，可搭配付費開發者帳號部署 [scripts/cloudflare-apns-worker/](../scripts/cloudflare-apns-worker/README.md)。
 
@@ -20,11 +19,11 @@
 
 ## 📂 2. 專案目錄結構
 
-iOS 原生用戶端位於倉庫根目錄的 `ios/` 下，包含主 App 與 Widget/Live Activity 擴充兩個 Target：
+`Multigravity` · `ActivityExtension` · `ShareExtension` · `MultigravityWatch` · `MultigravityWatchWidgets`
 
 ```text
 ios/
-├── Multigravity.xcodeproj          # Xcode 主專案（含 Multigravity & ActivityExtension 雙 Target）
+├── Multigravity.xcodeproj          # Multigravity + ActivityExtension + ShareExtension + watchOS
 ├── Info.plist                      # 主應用 Info.plist
 ├── ActivityExtension-Info.plist    # 動態島 / 鎖定螢幕即時活動 / 小工具擴充 Info.plist
 ├── Multigravity/                   # 主應用 SwiftUI 原始碼與資源
@@ -34,11 +33,14 @@ ios/
 │   ├── Views/                      # 對話流、審批卡片、Swarm 蜂群、額度看板、設定與 iPhone Duo 排版
 │   ├── Resources/                  # 離線 KaTeX/mhchem 資源與提示音效
 │   └── Assets.xcassets/            # 應用程式圖示與配色資產
+├── ShareExtension/
+├── MultigravityWatch/
+├── MultigravityWatchWidgets/
 └── ActivityExtension/              # WidgetKit & ActivityKit 擴充
     ├── AgentActivityView.swift     # 動態島 & 鎖定螢幕即時活動視圖（含三檔摘要隱私控制）
     ├── AgentStatusWidgetView.swift # 活躍對話監控小工具
     ├── QuotaWidgetView.swift       # 全尺寸 5h/7d 額度小工具（含 CarPlay / StandBy）
-    └── Localizable.xcstrings       # 五語在地化字串
+    └── Localizable.xcstrings       # String Catalog
 ```
 
 ---
@@ -62,8 +64,10 @@ ios/
 2. 切換至 **PROJECT ➔ Multigravity ➔ Build Settings**，搜尋 **`APP_BUNDLE_ID_BASE`** 並改為你的專屬前綴（例如 `com.yourname.multigravity`）：
    - 主 Target `Multigravity` 自動套用為 `$(APP_BUNDLE_ID_BASE)`；
    - 擴充 Target `ActivityExtension` 自動套用為 `$(APP_BUNDLE_ID_BASE).ActivityExtension`。
-3. 分別於 `Multigravity` 與 `ActivityExtension` 的 **Signing & Capabilities** 勾選 **Automatically manage signing** 並選取你的 **Team**：
-   - *免費個人 Apple ID*：若出現 Push Notifications / App Groups 權限錯誤，移除 `Push Notifications` 能力即可；僅需除錯主 App 時也可暫時自 Embed Foundation Extensions 移除 `ActivityExtension`。
+   - `ShareExtension` → `$(APP_BUNDLE_ID_BASE).ShareExtension`
+   - `MultigravityWatch` → `$(APP_BUNDLE_ID_BASE).watchkitapp`
+   - `MultigravityWatchWidgets` → `$(APP_BUNDLE_ID_BASE).watchkitapp.widgets`
+3. 逐一檢查各內嵌目標的 Signing & Capabilities，選擇自己的團隊，並確認團隊可用的 App Groups、推播能力與描述檔。
 
 ---
 
@@ -102,8 +106,10 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
 
 ## 🔑 7. 啟動閘道並掃碼配對
 
-1. 於電腦終端機啟動 Multigravity 閘道：
-   ```bash
-   mgy
-   ```
-2. 開啟手機上的 Multigravity App（可先體驗零設定離線 Demo 模式，或點擊 **「掃碼配對」** 掃描終端機 QR Code），1～2 秒即可建立端對端加密連線。
+讓電腦或伺服器保持連線，開啟 Antigravity 桌面應用程式並登入。若無桌面環境，請先啟動 CLI 服務。只開啟 `agy` 互動介面還不夠。 [CLI](agy_cli_guide_zh_hant.md)
+
+選一種方式安裝閘道，在前景執行 `mgy` 並保持視窗開啟。服務已在執行時可直接配對。 [mgy](installation_and_testing_guide_zh_hant.md)
+
+用 App 掃描 QR 碼，或在瀏覽器開啟閘道顯示的網址。首次在前景啟動且尚無配對裝置時會顯示 QR 碼。若已逾時、未顯示或閘道以服務方式執行，請在主機執行 `mgy service status` 檢查狀態，再執行 `mgy pair`。
+
+連上正確的主機後，試著開啟一則對話。若清單空白，請確認工作區、登入帳號和連線。配對碼預設 5 分鐘內限用一次，QR 碼與連結請僅在自己的裝置上使用。

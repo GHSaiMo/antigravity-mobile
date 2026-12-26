@@ -2,17 +2,16 @@
 
 > 🌐 [简体中文](ios_build_guide.md) | [繁體中文](ios_build_guide_zh_hant.md) | [English](ios_build_guide_en.md) | **日本語** | [Türkçe](ios_build_guide_tr.md)
 
-> 💡 **一般ユーザーの方はビルド不要です**：iOS 版は **[Apple App Store](https://apps.apple.com/app/id6835508934)** にて正式配信中です（**[TestFlight パブリックベータ](https://testflight.apple.com/join/YM7f4aSK)** および GitHub Releases の `Multigravity-v1.3.0-unsigned.ipa` も提供）。本ガイドはソースコードからのビルド・カスタマイズ・実機デバッグを行う開発者向けです。
+> [App Store](https://apps.apple.com/app/id6835508934) · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
+>
+> 普段は正式版をおすすめします。テスト版の配布物は Beta ページを確認してください。iOS のテストは TestFlight を推奨します。利用できるビルドはグループごとに異なります。 自己署名用ファイルは Beta の Assets に `*-unsigned.ipa` がある場合のみ入手できます。自己署名版では公式の APNs 通知とライブアクティビティのリモート更新は使えません。
 
 ---
 
 ## 🛠️ 1. 開発環境の要件
 
-- **macOS**：macOS Sequoia (15.0) 以降
-- **Xcode**：Xcode 16.0 以降（現行 `v1.3.0` では Liquid Glass および **iPhone Duo** 折りたたみ SDK フル対応のため最新 Xcode 26 / 27 を推奨）
-- **デプロイ対象**：**iOS 18.0+**（iOS 18 フォールバック、iOS 26 Liquid Glass、iOS 27.1+ iPhone Duo 折り目揃え分割表示に対応）
-- **デバッグ端末**：実機 iPhone / iPad（iOS 18.0+）または Xcode Simulator（iOS 18.0+）
-- **Apple ID**：無料の個人 Apple ID（7 日間有効のローカルデバッグ）または有料の Apple Developer Program アカウント
+- **iOS 17.0+ · iPadOS 17.0+ · watchOS 11.0+**
+- **Xcode** · プロジェクトで必要な Swift、iOS、watchOS SDK に対応した Xcode と macOS を使います。端末の最低 OS とビルド用 SDK の要件は別です。
 
 > **自己署名とプッシュ通知について**：無料の個人 Apple ID や独自 Bundle ID で再署名した場合、公式の遠隔 APNs 通知・Dynamic Island リモート更新は受信できません（LAN / E2EE リレー経由のチャットやフォアグラウンド動作は通常どおり利用可能です）。APNs も自前運用する場合は、有料アカウントと [scripts/cloudflare-apns-worker/](../scripts/cloudflare-apns-worker/README.md) を組み合わせてください。
 
@@ -20,11 +19,11 @@
 
 ## 📂 2. プロジェクト構成
 
-iOS ネイティブプロジェクトは `ios/` 配下にあり、メインアプリとウィジェット／ライブアクティビティ拡張の 2 ターゲットで構成されます：
+`Multigravity` · `ActivityExtension` · `ShareExtension` · `MultigravityWatch` · `MultigravityWatchWidgets`
 
 ```text
 ios/
-├── Multigravity.xcodeproj          # Xcode プロジェクト（Multigravity + ActivityExtension）
+├── Multigravity.xcodeproj          # Multigravity + ActivityExtension + ShareExtension + watchOS
 ├── Info.plist                      # メインアプリ Info.plist
 ├── ActivityExtension-Info.plist    # Dynamic Island / ライブアクティビティ / ウィジェット拡張 Info.plist
 ├── Multigravity/                   # メイン SwiftUI ソース＆リソース
@@ -34,11 +33,14 @@ ios/
 │   ├── Views/                      # チャット・承認カード・Swarm・クォータ・設定・iPhone Duo レイアウト
 │   ├── Resources/                  # オフライン KaTeX/mhchem および通知サウンド
 │   └── Assets.xcassets/            # アプリアイコン・カラーアセット
+├── ShareExtension/
+├── MultigravityWatch/
+├── MultigravityWatchWidgets/
 └── ActivityExtension/              # WidgetKit & ActivityKit 拡張
     ├── AgentActivityView.swift     # Dynamic Island＆ロック画面ライブアクティビティ（3 段階プライバシー対応）
     ├── AgentStatusWidgetView.swift # アクティブチャット監視ウィジェット
     ├── QuotaWidgetView.swift       # 全サイズ 5h/7d クォータウィジェット（CarPlay / StandBy 対応）
-    └── Localizable.xcstrings       # 5 言語ローカライズカタログ
+    └── Localizable.xcstrings       # String Catalog
 ```
 
 ---
@@ -62,8 +64,10 @@ ios/
 2. **PROJECT ➔ Multigravity ➔ Build Settings** で **`APP_BUNDLE_ID_BASE`** を検索し、ご自身のユニークなプレフィックス（例：`com.yourname.multigravity`）へ変更：
    - `Multigravity` は自動的に `$(APP_BUNDLE_ID_BASE)` に更新；
    - `ActivityExtension` は自動的に `$(APP_BUNDLE_ID_BASE).ActivityExtension` に更新。
-3. `Multigravity` と `ActivityExtension` それぞれの **Signing & Capabilities** で **Automatically manage signing** をオンにし、ご自身の **Team** を選択します：
-   - *無料個人 Apple ID の場合*：Push Notifications などの権限エラーが出る場合は `Push Notifications` Capability を削除してください。メインアプリのみ試す場合は Embed Foundation Extensions から `ActivityExtension` を一時除外することもできます。
+   - `ShareExtension` → `$(APP_BUNDLE_ID_BASE).ShareExtension`
+   - `MultigravityWatch` → `$(APP_BUNDLE_ID_BASE).watchkitapp`
+   - `MultigravityWatchWidgets` → `$(APP_BUNDLE_ID_BASE).watchkitapp.widgets`
+3. 埋め込む全ターゲットの Signing & Capabilities で自分のチームを選択し、App Groups、プッシュ機能とプロビジョニングプロファイルを確認してください。
 
 ---
 
@@ -102,8 +106,10 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
 
 ## 🔑 7. ゲートウェイ起動＆QR ペアリング
 
-1. PC 側ターミナルでゲートウェイを起動：
-   ```bash
-   mgy
-   ```
-2. iPhone で Multigravity を開き（未接続でもオフライン Demo モードを試せます）、**「QR コードをスキャン」** からターミナルの QR コードを読み取れば 1〜2 秒で E2EE 接続が完了します。
+PC またはサーバーをオンラインに保ち、Antigravity デスクトップアプリにログインして起動したままにします。ヘッドレス環境では CLI サーバーを起動してください。`agy` の対話画面を開くだけでは接続できません。 [CLI](agy_cli_guide_ja.md)
+
+いずれかの方法でゲートウェイをインストールし、`mgy` をフォアグラウンドで実行したままにします。すでにサービスが動いている場合はペアリングに進みます。 [mgy](installation_and_testing_guide_ja.md)
+
+アプリで QR コードを読み取るか、ゲートウェイが表示する URL をブラウザーで開きます。未登録の状態で初めて起動すると QR コードが表示されます。期限切れ、表示されない場合、サービス稼働中はホストで `mgy service status` を確認して `mgy pair` を実行します。
+
+目的のホストの会話を開いてみましょう。一覧が空ならワークスペース、アカウント、接続を確認します。コードは既定で 5 分間、1 回のみ有効です。QR コードやリンクを他人と共有しないでください。

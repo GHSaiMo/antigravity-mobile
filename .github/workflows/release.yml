@@ -557,6 +557,17 @@ jobs:
           echo "✅ 已生成 release-assets/checksums.txt:"
           cat release-assets/checksums.txt
 
+      - name: Verify release files before changing the rolling channel
+        env:
+          VERSION_TAG: ${{ needs.resolve-meta.outputs.version_tag }}
+          RELEASE_TAG: ${{ needs.resolve-meta.outputs.release_tag }}
+          BUILD_IOS_IPA: ${{ needs.resolve-meta.outputs.build_ios_ipa }}
+        run: |
+          set -euo pipefail
+          channel=stable
+          if [ "$RELEASE_TAG" = beta ]; then channel=beta; fi
+          python3 scripts/release_assets.py --directory release-assets --tag "$VERSION_TAG" --channel "$channel" --ipa "$BUILD_IOS_IPA"
+
       - name: Update Rolling Beta Tag & Clean Stale Beta Assets
         if: needs.resolve-meta.outputs.release_tag == 'beta'
         env:
@@ -600,25 +611,25 @@ jobs:
             else
               mkdir -p release-meta
               BODY_PATH="release-meta/prerelease_body.md"
-              IPA_LINE_ZH=""
-              IPA_LINE_EN=""
+              IPA_LINE_ZH="- iOS [TestFlight](https://testflight.apple.com/join/YM7f4aSK) 以测试组当前可用构建为准。"
+              IPA_LINE_EN="- iOS builds vary by group on [TestFlight](https://testflight.apple.com/join/YM7f4aSK)."
               if [ "$BUILD_IOS_IPA" = "true" ]; then
-                IPA_LINE_ZH="- **iOS 侧载 / 自签（巨魔 / AltStore / SideStore / Sideloadly）**：下载下方 \`Multigravity-${VERSION_TAG}-unsigned.ipa\`（无官方远程 APNs 推送；免费 Apple ID 自签时移除扩展即可）。日常推荐优先使用 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（国区可用，带完整 APNs 与灵动岛）。"
-                IPA_LINE_EN="- **iOS Sideload (TrollStore / AltStore / SideStore / Sideloadly)**: download \`Multigravity-${VERSION_TAG}-unsigned.ipa\` below (self-signed builds do not receive official remote APNs push; remove extensions with a free Apple ID). For everyday testing, **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** is recommended."
+                IPA_LINE_ZH="- **iOS 侧载 / 自签（巨魔 / AltStore / SideStore / Sideloadly）**：下载下方 \`Multigravity-${VERSION_TAG}-unsigned.ipa\`（自签版无官方 APNs 和远程实时活动更新）。日常推荐优先使用 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**，可用构建以测试组为准。"
+                IPA_LINE_EN="- **iOS Sideload (TrollStore / AltStore / SideStore / Sideloadly)**: download \`Multigravity-${VERSION_TAG}-unsigned.ipa\` below (self-signed builds lack official APNs notifications and remote Live Activity updates). For everyday testing, **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** is recommended."
               fi
               cat > "$BODY_PATH" <<EOF
           > 🧪 **常驻测试版通道 / Rolling Beta Channel — 当前版本 \`${VERSION_TAG}\`**
           >
           > - 本通道为永久固定的测试版入口（\`releases/tag/beta\`），**不会自动推送给正式版用户**（\`mgy update\`、Android 应用内更新与默认安装脚本均仅追踪正式版）。
-          > - **网关 CLI 追更测试版**：运行 \`mgy update --beta\`（或首次安装 \`MGY_CHANNEL=beta curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash\`）；切回正式版只需运行 \`mgy update\`（或在正式版发布后自动无缝升回）。
-          > - **Android 测试安装**：直接下载下方 \`Multigravity-${VERSION_TAG}.apk\` 覆盖安装（与正式版同私有签名，正式版发布后应用内更新会自动拉回正式版）。
+          > - **网关 CLI 追更测试版**：运行 \`mgy update --beta\`（或首次安装 \`curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash -s -- --beta\`）；等待更新的正式版发布后再运行 \`mgy update\`。
+          > - **Android 测试安装**：直接下载下方 \`Multigravity-${VERSION_TAG}.apk\` 覆盖安装（仅适用于 Direct，覆盖安装需签名和版本号匹配）。
           > ${IPA_LINE_ZH}
           >
           > ---
           >
           > - This is the permanent **Rolling Beta Channel** (\`releases/tag/beta\`) and **will not be pushed to stable users** (\`mgy update\`, Android in-app updater, and default install scripts track Stable only).
           > - **Gateway CLI**: run \`mgy update --beta\` to track the latest beta, or \`mgy update\` when a newer stable release ships.
-          > - **Android**: download and install \`Multigravity-${VERSION_TAG}.apk\` below (signed with the same private release key for seamless in-place upgrades back to Stable).
+          > - **Android**: download and install \`Multigravity-${VERSION_TAG}.apk\` below (Direct only, subject to signing and version-code checks).
           > ${IPA_LINE_EN}
           EOF
               GEN_NOTES="true"
@@ -644,6 +655,18 @@ jobs:
           prerelease: ${{ needs.resolve-meta.outputs.is_prerelease }}
           generate_release_notes: ${{ steps.notes.outputs.generate_release_notes }}
           make_latest: ${{ needs.resolve-meta.outputs.make_latest }}
+
+      - name: Check uploaded release and asset digests
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_TAG: ${{ needs.resolve-meta.outputs.version_tag }}
+          RELEASE_TAG: ${{ needs.resolve-meta.outputs.release_tag }}
+          BUILD_IOS_IPA: ${{ needs.resolve-meta.outputs.build_ios_ipa }}
+        run: |
+          set -euo pipefail
+          channel=stable
+          if [ "$RELEASE_TAG" = beta ]; then channel=beta; fi
+          python3 scripts/release_assets.py --directory release-assets --tag "$VERSION_TAG" --channel "$channel" --ipa "$BUILD_IOS_IPA" --verify-remote
 
       - name: Mark Rolling Beta Release Superseded by New Stable
         if: needs.resolve-meta.outputs.is_prerelease != 'true'

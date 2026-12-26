@@ -1,10 +1,10 @@
 > 🧪 **常驻测试版通道 / Rolling Beta Channel — `v1.4.0-beta.4`**
 >
-> - **永久测试通道地址**：[`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)（与正式版 `/releases/latest`、Homebrew Tap、WinGet 及正式版应用内更新**100% 物理隔离**）。
-> - **电脑端网关升级命令**：`mgy update --beta`（待后续 `v1.4.0` 正式版发布后执行 `mgy update` 即可无缝切回正式版）。
+> - **滚动测试通道** · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) 与正式版分开发布，实际下载项以当次 Assets 为准。
+> - **独立版网关** · `mgy update --beta` 选择测试版。等更新的正式版发布后再用 `mgy update`，不会自动降级。Homebrew 用户用 `brew upgrade mgy` 获取正式版。
 > - **自建多架构中继镜像**：`ghcr.io/ghsaimo/mgy-relay:beta`（或 `:v1.4.0-beta.4`，`linux/amd64` + `linux/arm64`，与 `:latest` 完全隔离）。
-> - **Android 测试版**：下载下方 `Multigravity-v1.4.0-beta.4.apk`（`versionCode=113`，沿用私有固定正式签名，可直接覆盖升级；测试版在应用内自动追踪后续滚动测试版，正式版发布后自动切回正式通道）。
-> - **iOS / watchOS 测试版（`1.4.0 Build 146`）**：推荐直接加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（`1.4.0` 外部免审快车道已解锁，秒推至公测）。
+> - **Android Direct** · `Multigravity-v1.4.0-beta.4.apk`（`versionCode=113`）适用于 Direct，覆盖安装需签名一致且版本号允许。Google Play 版由商店更新。
+> - **iOS / watchOS（`1.4.0 Build 146`）** · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) 以测试组实际可见构建为准。仅当 Beta 的 Assets 列出 `*-unsigned.ipa` 时才有自签包，自签版无官方 APNs 和远程实时活动更新。
 
 ---
 
@@ -13,7 +13,7 @@
 ### 🔥 本次 `v1.4.0-beta.4` 核心新增与修复（较 `v1.4.0-beta.3`）
 
 - **可选 5h 额度自动预热开关（Go 网关 / iOS / Android / Web，`#247`）**：
-  - 全端新增默认关闭、渐进式披露的 **5h 额度自动预热** 配置，按需轻触开表，同时做好安全护栏与周额度保护。
+  - 全端新增默认关闭、渐进式披露的 **5h 额度自动预热** 配置，启用后会发起请求，可能消耗额度。
 - **推送通知按任务事件精细拆分控制（Go 网关 / iOS / Android / Web，`#245`）**：
   - 将任务通知细分为 **审批与提问（`task_approval`）**、**任务完成（`task_completion`）** 与 **任务失败（`task_error`）** 三个独立开关，支持旧版网关能力降级兼容与 20 语种同步。
 - **灵动岛终态留驻 60 秒与跨端已读自动消散（Go 网关 / iOS，`#241`）**：
@@ -47,16 +47,16 @@
 
 ## 🇺🇸 English Release Notes (`v1.4.0-beta.4`)
 
-> - **Permanent Beta Channel**: [`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) — completely isolated from Stable (`/releases/latest`, Homebrew, WinGet, and stable in-app updaters).
-> - **Gateway CLI**: run `mgy update --beta` (run `mgy update` once `v1.4.0` Stable ships to return seamlessly to Stable).
+> - **Rolling channel** · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) is published separately from Stable. Check Assets for the files included in each build.
+> - **Standalone gateway** · `mgy update --beta` selects Beta. Run `mgy update` once a newer stable build ships. It will not downgrade. Homebrew users get Stable with `brew upgrade mgy`.
 > - **Self-Hosted Relay Docker Image**: `ghcr.io/ghsaimo/mgy-relay:beta` (or `:v1.4.0-beta.4`, multi-arch `linux/amd64` + `linux/arm64`, isolated from `:latest`).
-> - **Android**: install `Multigravity-v1.4.0-beta.4.apk` below (same private release signing key, `versionCode=113`; beta builds auto-track rolling betas in-app and return to Stable automatically).
-> - **iOS / watchOS (`1.4.0 Build 146`)**: join **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** (`1.4.0` fast-track external testing unlocked).
+> - **Android Direct** · `Multigravity-v1.4.0-beta.4.apk` (`versionCode=113`) can update compatible Direct installations subject to signature and version-code checks. Update the Google Play package through the store.
+> - **iOS / watchOS (`1.4.0 Build 146`)** · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) availability depends on your group. Self-sign only if Beta Assets lists `*-unsigned.ipa`. Self-signed builds lack official APNs notifications and remote Live Activity updates.
 
 ### 🔥 What's New & Fixed in `v1.4.0-beta.4` (since `v1.4.0-beta.3`)
 
 - **Opt-In 5h Quota Auto-Warmup (Gateway / iOS / Android / Web, `#247`)**:
-  - Added an opt-in (off by default, progressively disclosed) 5-hour quota warmup toggle across all clients with safety guardrails.
+  - Added an opt-in (off by default, progressively disclosed) 5-hour quota warmup toggle. Enabling it sends requests that may consume quota.
 - **Granular Push Notification Alert Toggles (Gateway / iOS / Android / Web, `#245`)**:
   - Split task alerts into independent **Approvals & Questions (`task_approval`)**, **Task Completed (`task_completion`)**, and **Task Failed (`task_error`)** switches with legacy gateway fallback and full 20-locale parity.
 - **60s Terminal Live Activity Retention & Cross-Device Read-Sync Dismissal (Gateway / iOS, `#241`)**:

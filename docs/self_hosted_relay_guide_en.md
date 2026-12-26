@@ -9,7 +9,9 @@ If you want all remote Multigravity traffic to route **exclusively through your 
 - **Completely detached from official relays**: Once configured, your desktop `mgy` gateway stops contacting the official dispatcher and skips downloading `cloudflared`, and your phone will never phone home to the official relay pool even when offline;
 - **Mandatory zero-knowledge E2EE (`mgy-e2ee-v1`)**: Your VPS only forwards AES-256-GCM ciphertext; any plaintext request arriving over the relay is rejected by your desktop gateway with `HTTP 426`.
 
-> **Version requirements**: Desktop gateway `mgy >= v1.2.8` and iOS / Android app `>= v1.2.8` (latest stable **`v1.3.0`** recommended).
+> **Version requirements**: Desktop gateway `mgy >= v1.2.8` and iOS / Android app `>= v1.2.8` (latest stable **`v1.3.9`** recommended).
+
+> For standalone installs, `mgy update` selects a newer stable version and `mgy update --beta` selects a beta. A newer beta will not downgrade automatically. Wait for a later stable release or back up and verify compatibility before a manual rollback. With Homebrew use `brew upgrade mgy`.
 
 ---
 
@@ -456,17 +458,17 @@ One `mgy-relay` instance can serve multiple computers with no Worker required:
    ```
 4. Add each computer's 3 lines to its `~/.multigravity/.env`, restart `mgy`, and scan each QR code via **`+ Add Host`** on your phone.
 
-### 5.2 iOS Remote Push (APNs) & Zero Official Contact
+### 5.2 APNs / FCM · Privacy
 
-With BYO-Relay enabled, **100% of chat messages, diffs, files, and terminal traffic stays between your phone, your VPS, and your computer**. The only optional feature that still defaults to an official endpoint is iOS App Store remote push / Live Activity updates (`https://push.multigravity.app`), because Apple ties the APNs `.p8` push key to the official App Store Bundle ID.
+BYO-Relay controls the relay path for sessions. System notifications, model providers, optional integrations and update checks use separate paths.
 
-Choose your preferred policy in your desktop `~/.multigravity/.env`:
+Optional notifications pass through a push relay that briefly processes the payload before Apple or Google delivers it. Strict redaction is off by default. Set `MGY_PUSH_REDACT=1` or disable push. External AI services and webhooks receive the data you configure. [Privacy](../PRIVACY.md) · [APNs](../scripts/cloudflare-apns-worker/README.md)
 
 | Policy | Setting | Behavior |
 | :--- | :--- | :--- |
 | **Keep push (default)** | *(none)* | Lock-screen approvals & Live Activity updates via stateless push relay (no DB, no logs) |
 | **Keep push + redact content (recommended)** | `MGY_PUSH_REDACT=1` | Strips titles, commands, paths, and hostnames; sends only alert category and numeric progress (e.g., `3/5`) |
-| **Zero official contact** | `APNS_ENABLED=0` | Completely disables APNs relay requests (**0 bytes** to any official domain). To self-host APNs, re-sign the iOS app with your own Apple Developer account and deploy [scripts/cloudflare-apns-worker/](../scripts/cloudflare-apns-worker/README.md) |
+| APNs | `APNS_ENABLED=0` | Disable the APNs path. Other services may still make network requests. |
 
 ### 5.3 Optional Security Hardening (Desktop `.env`)
 

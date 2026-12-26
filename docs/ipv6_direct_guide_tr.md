@@ -7,6 +7,8 @@ Ev internetinizde, kampüs ağınızda, ofis intranetinizde veya bulut sunucunuz
 > **Sürüm gereksinimleri**: Masaüstü gateway `mgy >= v1.3.0` (ilk kez `v1.2.9-hotfix.1` ile eklendi ve artık tüm kararlı sürümlerde yerleşiktir). **Varsayılan olarak kapalıdır (yalnızca IPv4 `tcp4`)**, isteğe bağlı etkinleştirilir ve mevcut kullanıcıları etkilemez.  
 > **Mobil uygulamalar**: iOS / Android, **DDNS + HTTPS** doğrudan bağlantılarıyla kutudan çıktığı gibi çalışır.
 
+> Bağımsız kurulumda `mgy update` daha yeni kararlı sürümü, `mgy update --beta` test sürümünü seçer. Yeni Beta otomatik olarak eski sürüme dönmez. Sonraki kararlı sürümü bekleyin veya elle dönüşten önce yedek alıp uyumluluğu kontrol edin. Homebrew için `brew upgrade mgy` kullanın.
+
 ---
 
 ## İçindekiler
@@ -18,7 +20,7 @@ Ev internetinizde, kampüs ağınızda, ofis intranetinizde veya bulut sunucunuz
 5. [Seçenek 2: DDNS + HTTP/TLS Proxy (Caddy / Nginx / Lucky)](#5-seçenek-2-ddns--httptls-proxy-caddy--nginx--lucky)
 6. [Seçenek 3: Tailscale / Özel LAN IPv6 Doğrudan Bağlantı](#6-seçenek-3-tailscale--özel-lan-ipv6-doğrudan-bağlantı)
 7. [Mobil Uygulama Kurulumu ve Otomatik Yönlendirme Önceliği](#7-mobil-uygulama-kurulumu-ve-otomatik-yönlendirme-önceliği)
-8. [İleri Düzey Seçenekler: Saf Doğrudan / Zorunlu E2EE / Otomatik Servis](#8-ileri-düzey-seçenekler-saf-doğrudan--zorunlu-e2ee--otomatik-servis)
+8. [İleri Düzey Seçenekler: Saf Doğrudan / Zorunlu E2EE / Otomatik Servis](#8-i%CC%87leri-düzey-seçenekler-saf-doğrudan--zorunlu-e2ee--otomatik-servis)
 9. [CLI Bayrakları ve Ortam Değişkenleri Başvurusu](#9-cli-bayrakları-ve-ortam-değişkenleri-başvurusu)
 10. [Sıkça Sorulan Sorular ve Sorun Giderme](#10-sıkça-sorulan-sorular-ve-sorun-giderme)
 
@@ -29,7 +31,7 @@ Ev internetinizde, kampüs ağınızda, ofis intranetinizde veya bulut sunucunuz
 `mgy` barındıran bilgisayarda aşağıdaki komutu çalıştırın:
 
 ```bash
-# En son kararlı sürüme güncelleyin (v1.3.0+, yerleşik IPv6 çift yığın ve yerel TLS ile)
+# Kararlı sürüm · https://github.com/GHSaiMo/antigravity-mobile/releases/latest
 mgy update
 
 # Kurulu sürümü doğrulayın

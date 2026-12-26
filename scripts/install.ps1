@@ -1,8 +1,9 @@
 ﻿# Multigravity (mgy) Windows One-Line Installer (zh / en / ja)
 # Usage:
-#   irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
-#   $env:MGY_LANG="ja"; irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
-#   $env:MGY_CHANNEL="beta"; irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
+#   Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
+#   .\install.ps1
+#   .\install.ps1 -Lang ja
+#   .\install.ps1 -Beta
 param(
     [string]$Lang = "",
     [string]$Channel = "",

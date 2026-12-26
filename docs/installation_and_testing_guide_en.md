@@ -2,7 +2,7 @@
 
 > 🌐 [简体中文](installation_and_testing_guide.md) | [繁體中文](installation_and_testing_guide_zh_hant.md) | **English** | [日本語](installation_and_testing_guide_ja.md) | [Türkçe](installation_and_testing_guide_tr.md)
 
-This guide covers the full lifecycle of the **Multigravity (`mgy`)** desktop/server gateway (current stable release: **`v1.3.0`**) across **macOS, Linux, and Windows**, including one-line installation and self-updates, configuration layout, local verification workflows, background daemons, clean uninstallation, and troubleshooting.
+This guide covers the full lifecycle of the **Multigravity (`mgy`)** desktop/server gateway (current stable release: **`v1.3.9`**) across **macOS, Linux, and Windows**, including one-line installation and self-updates, configuration layout, local verification workflows, background daemons, clean uninstallation, and troubleshooting.
 
 ---
 
@@ -21,46 +21,63 @@ This guide covers the full lifecycle of the **Multigravity (`mgy`)** desktop/ser
 
 ### 1.1 Recommended Install Commands
 
-Both installers provide native **English / 简体中文 / 日本語** output (override via `MGY_LANG=en|zh|ja` or `--lang`), detect OS/CPU architecture and local proxies automatically, and fall back gracefully if needed:
+English / 简体中文 / 日本語 · Bash `--lang en` · PowerShell `-Lang en` · `MGY_LANG`
+
+Keep your computer or server online with the Antigravity desktop app open and signed in. For a headless host, start the CLI server. Opening the `agy` terminal interface alone is insufficient. [Antigravity CLI](agy_cli_guide_en.md)
+
+**[Homebrew](https://github.com/GHSaiMo/homebrew-tap)** · `brew install GHSaiMo/tap/mgy`
 
 #### 🍎 macOS / 🐧 Linux / 🪟 Windows (Git Bash)
-```bash
-# Official GitHub source (recommended globally)
-curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
 
-# Mainland China mirror acceleration
-curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
+```bash
+curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
 ```
 
 #### 🪟 Windows (PowerShell / Windows Terminal)
-```powershell
-# Official GitHub source
-irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
 
-# Mainland China mirror acceleration
-irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
+.\install.ps1
+```
+
+**[Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** · Use Stable for everyday work. Check the rolling Beta release for available builds. For iOS tests, use TestFlight. Availability varies by group.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash -s -- --beta
+```
+
+```powershell
+.\install.ps1 -Beta
 ```
 
 #### 🔄 Self-Update Existing Installations
-```bash
-mgy update                  # Fetch latest stable release with SHA-256 verification
-mgy update v1.3.0           # Install a specific version (add -force to re-download the same tag)
-mgy service restart         # Restart the background daemon after updating
-```
-> You can also trigger remote desktop gateway updates directly from the mobile app under **Settings → About → Host Updates**.
 
-#### 💻 Build & Install from Source (Requires Go 1.26+)
-```bash
-# Recommended: automatically embeds latest Git tag version & ad-hoc signs on macOS
-make install-local
+For standalone installs, `mgy update` selects a newer stable version and `mgy update --beta` selects a beta. A newer beta will not downgrade automatically. Wait for a later stable release or back up and verify compatibility before a manual rollback. With Homebrew use `brew upgrade mgy`.
 
-# Or build manually:
+Back up the configuration before rollback. Inspect the target release and verify compatibility. Substitute an existing tag in `mgy update <tag>` only on standalone installations. Homebrew installations use `brew uninstall mgy` to remove the binary.
+
+#### 💻 Build & Install from Source (Requires Go 1.26.9)
+
+Use a matching Go toolchain or enable automatic toolchain selection. `make test` covers cmd and internal. Use `go test ./...` to include web. [go.mod](../go.mod)
+
+On a clean checkout of the intended tag, derive the version from Git. Use a development build on untagged commits. These commands write a local binary without replacing the installed gateway.
+
+```bash
 # macOS / Linux
-go build -ldflags="-s -w -X 'main.Version=1.3.0'" -o ~/.local/bin/mgy ./cmd/gateway
-codesign -s - -f ~/.local/bin/mgy 2>/dev/null || true
+tag="$(git describe --tags --match 'v[0-9]*' --exact-match HEAD)" &&
+  go build -ldflags="-s -w -X main.Version=${tag#v}" -o ./mgy ./cmd/gateway
+```
 
-# Windows (PowerShell)
-go build -ldflags="-s -w -X 'main.Version=1.3.0'" -o "$HOME\.local\bin\mgy.exe" ./cmd/gateway
+```powershell
+$tag = git describe --tags --match 'v[0-9]*' --exact-match HEAD
+if ($LASTEXITCODE -ne 0) { throw "HEAD has no version tag" }
+go build -ldflags="-s -w -X main.Version=$($tag.Substring(1))" -o .\mgy.exe ./cmd/gateway
+```
+
+```bash
+# Development
+go build -o ./mgy-dev ./cmd/gateway
+go test ./...
 ```
 
 ---
@@ -126,22 +143,25 @@ All gateway configuration, credentials, and logs reside in `~/.multigravity/` (`
 ## 3. Local Verification & Testing Playbook
 
 ### Scenario 1: Fresh Online Install & Version Check
+
+Run the following commands individually as needed. Stop the foreground instance before installing the service. Use a disposable account or VM for a fresh install test.
+
 ```bash
-rm -f ~/.local/bin/mgy
-curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
-which mgy
-mgy version   # Expected: 1.3.0 (or current latest stable)
+mgy version
+mgy service status
 ```
 
+[Stable · v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Beta · version.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
+
 ### Scenario 2: Clean-Slate First Run
-```bash
-rm -rf ~/.multigravity
-mgy
-```
-Expected behavior:
-- Automatically generates `~/.multigravity/.env` and `admin_token`;
-- Connects straight to the multi-region zero-knowledge E2EE relay pool with **no `cloudflared` download**;
-- Prints your **permanent dedicated subdomain (`https://<8hex>.multigravity.app`)** and one-time pairing QR code.
+
+Choose one installer. Run `mgy` in the foreground and leave it running. If the service is already running, skip to pairing. The default relay needs no manual cloudflared setup. The installer may download it for fallback.
+
+Scan the QR code in the app or open the address printed by the gateway in a browser. The first foreground launch shows a code when no device is paired. If it expires or the gateway runs as a service, check `mgy service status` and run `mgy pair` on the host.
+
+Open a chat on the expected host. If the list is empty, check the workspace, account and connection. Keep pairing links and QR codes private. Each works once for five minutes by default.
+
+Pairing requires no Google password on the phone. Relay sessions are end-to-end encrypted between your device and your gateway. Pair with your own gateway. Optional account switching can read local OAuth credentials, contact Google to refresh them and restart Antigravity. The selected model provider may process requests. [Privacy](../PRIVACY.md) · [Security](../SECURITY.md)
 
 ### Scenario 3: Cellular 5G & PC Desktop Workbench Check
 1. **Mobile cellular test**: Turn off Wi-Fi on your phone (use 5G/4G), scan the QR code with Multigravity, and verify the remote E2EE relay indicator is green under **Settings → Network**;
@@ -149,56 +169,44 @@ Expected behavior:
 3. **Plaintext downgrade check**: Verify unencrypted requests over relay endpoints are rejected (`HTTP 426`).
 
 ### Scenario 4: Core CLI & Auto-Start Background Service
-```bash
-mgy pair                   # Generate a new 5-minute QR & 6-char code (-hub for Hub code)
-mgy list                   # List paired mobile/web devices
-mgy clear all              # Revoke all paired devices (or: mgy clear <dev_id>)
-mgy cockpit                # Configure Cockpit quota reporting & low-risk refresh policy
-mgy hub scan               # Discover LAN mgy hosts for multi-host Hub aggregation
 
-# Native OS auto-start daemon (macOS launchd / Linux systemd / Windows Task Scheduler with zero-admin fallback)
-mgy service install        # Register and start the background service
-mgy service status         # Check service state and local health probe
-mgy service logs -f        # Tail ~/.multigravity/logs/service.log
-mgy service restart        # Restart after upgrading or editing .env
-mgy service uninstall      # Stop and remove the background service
-```
+Run the following commands individually as needed. Stop the foreground instance before installing the service. Use a disposable account or VM for a fresh install test.
+
+- `mgy pair` · Generate a new 5-minute QR & 6-char code (-hub for Hub code)
+- `mgy list` · List paired mobile/web devices
+- `mgy cockpit` · Configure Cockpit quota reporting & low-risk refresh policy
+- `mgy hub scan` · Discover LAN mgy hosts for multi-host Hub aggregation
+- `mgy service install` · Register and start the background service
+- `mgy service status` · Check service state and local health probe
+- `mgy service logs -f` · Tail ~/.multigravity/logs/service.log
+- `mgy service restart` · Restart after upgrading or editing .env
+- `mgy service uninstall` · Stop and remove the background service
 
 ---
 
 ## 4. Complete Uninstallation
 
-### Option A: One-Line Online Uninstaller (Recommended)
+> **Uninstall** · Use `mgy service uninstall` to remove only the startup service. Stop foreground sessions separately. By default the scripts delete settings and pairings and can stop unrelated cloudflared tunnels. Download and review the script first. These examples keep both settings and cloudflared.
+
+macOS / Linux / Git Bash · [uninstall.sh](../scripts/uninstall.sh)
+
 ```bash
-# macOS / Linux / Git Bash
-curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.sh | bash
+curl -fsSLo uninstall.sh https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.sh
+less uninstall.sh
+bash ./uninstall.sh --keep-config --keep-cf
 ```
+
+Windows PowerShell · [uninstall.ps1](../scripts/uninstall.ps1)
+
 ```powershell
-# Windows PowerShell
-irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.ps1 | iex
-```
-*(In Mainland China, prepend `https://ghfast.top/` to the URL.)*
-
-### Option B: Local Uninstaller Flags
-```bash
-# macOS / Linux / Git Bash
-./scripts/uninstall.sh                # Full clean uninstall
-./scripts/uninstall.sh --keep-config  # Keep ~/.multigravity config directory
-./scripts/uninstall.sh --keep-cf      # Keep legacy cloudflared binary
-
-# Windows PowerShell
-.\scripts\uninstall.ps1
-.\scripts\uninstall.ps1 -KeepConfig
-.\scripts\uninstall.ps1 -KeepCloudflared
+Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.ps1 -OutFile .\uninstall.ps1
+Get-Content .\uninstall.ps1
+.\uninstall.ps1 -KeepConfig -KeepCloudflared
 ```
 
-### Option C: Manual Cleanup
-```bash
-mgy service uninstall 2>/dev/null || true
-pkill -f mgy || true
-rm -f ~/.local/bin/mgy /usr/local/bin/mgy /opt/homebrew/bin/mgy 2>/dev/null || true
-rm -rf ~/.multigravity
-```
+To remove settings and pairings as well, omit both retention flags only after backing up and checking other tunnels. Keeping the engine alone may not preserve a copy inside the configuration directory.
+
+Back up the configuration before rollback. Inspect the target release and verify compatibility. Substitute an existing tag in `mgy update <tag>` only on standalone installations. Homebrew installations use `brew uninstall mgy` to remove the binary.
 
 ### Clean Up Shell PATH (Optional)
 Edit `~/.zshrc` or `~/.bashrc` and remove the `# Multigravity CLI PATH` and `export PATH="$HOME/.local/bin:$PATH"` lines if no other tools use `~/.local/bin`.
@@ -207,12 +215,16 @@ Edit `~/.zshrc` or `~/.bashrc` and remove the `# Multigravity CLI PATH` and `exp
 
 ## 5. Official Release Asset Matrix
 
-Every official release built by [`.github/workflows/release.yml`](../.github/workflows/release.yml) publishes **8 verified assets**:
+**[v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/v1.3.9)** · 1 APK + 6 × `mgy` + `checksums.txt` · [release.yml](../.github/workflows/release.yml)
+
+Self-signing is available only if Beta Assets lists `*-unsigned.ipa`. Self-signed builds lack official APNs push and remote Live Activity updates. [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [iOS](ios_build_guide_en.md)
+
+Google Play handles updates, uses the system picker and standard notifications via FCM. Direct includes in-app updates, an inline picker and a dataSync foreground service. Beta APKs belong to Direct. The packages are separate. In-place updates require the same channel, compatible signatures and an allowed version code. Back up before migrating from Direct v1.2.6 or earlier. The old signature requires a one-time uninstall and reinstall.
 
 | Asset | Target Platform | Notes |
 | :--- | :--- | :--- |
-| `Multigravity-v<ver>.apk` | Android | Direct release APK signed with our private release key (in-app SHA-256 updater & Obtainium supported) |
-| `Multigravity-v<ver>-unsigned.ipa` | iOS | Unsigned IPA for sideloading (official builds ship via App Store & TestFlight) |
+| `Multigravity-v1.3.9.apk` | Android | Direct release APK signed with our private release key (in-app SHA-256 updater & Obtainium supported) |
+| `checksums.txt` | SHA-256 | `shasum -a 256 <file>` / `Get-FileHash -Algorithm SHA256 <file>` |
 | `multigravity-darwin-arm64.tar.gz` | macOS Apple Silicon | Single-arch binary |
 | `multigravity-darwin-amd64.tar.gz` | macOS Intel | Single-arch binary |
 | `multigravity-darwin-universal.tar.gz` | macOS Universal | Combined arm64 + amd64 fat binary |
@@ -223,6 +235,8 @@ Every official release built by [`.github/workflows/release.yml`](../.github/wor
 ---
 
 ## 6. FAQ & Troubleshooting
+
+Get scripts from the project repository. If GitHub is unavailable, download a release archive through a trusted connection and compare its SHA-256 with the official checksums. A binary checksum does not authenticate a script obtained from a third-party mirror. [GitHub](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
 
 ### Q1: `mgy: command not found` right after installation?
 Open a new terminal tab or reload your shell profile (`source ~/.zshrc` or `source ~/.bashrc`).

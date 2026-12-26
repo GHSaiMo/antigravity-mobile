@@ -1,33 +1,33 @@
 # 🚀 Multigravity v1.3.9
 
-> 🎉 **Multigravity（反重力智能体移动伴侣）`v1.3.9` 正式发布！**  
-> - **Apple Watch / iOS**：`1.3.9 (Build 140)` 已通过审核并在 **[App Store](https://apps.apple.com/app/id6835508934)** 同步上架！全新推出 **原生 Apple Watch 伴侣应用与 5h/7d 双窗口表盘复杂功能（#200）**（靠近 iPhone 免配对自动连接 + 支持手表独立 Wi-Fi/蜂窝直连、高危二步确认审批、听写/预设快捷回复、语音发任务与 20 语种同步）；同时实现 **超长对话两阶段秒开（#213）与数千步重型会话顺滑起滑零跳动（#218）**、**跨段落行内自由划词（复制/引用/支线追问）**、**7 套可自定义消息气泡配色（#206）**、**宿主机 Localhost 前端开发预览与网页元素拾取** 及 **全量 18 类上游交互与子代理权限卡覆盖**。  
-> - **Android**：现已正式上架 **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)**（`v1.3.9` / `versionCode 109`，覆盖海外 177 个国家/地区，内置离线演示模式）；国内或无 Play 环境可直接下载下方 `Multigravity-v1.3.9.apk` 或在应用内一键覆盖升级，正式上线 **7 套可自定义消息气泡配色（#206）**、**Localhost 前端预览与网页元素拾取**、**原生文本选区「引用 / 支线追问」**、**发送键长按 380ms 切换排队/直发**、**原生有道智云翻译（#205）**、**固定 LAN 防覆写与多直连自动择优**、**E2EE 大视频/大文件分块流式下载**、**子代理全 18 类审批卡**、**下拉刷新彩虹「M」Y 轴锚定** 及全端 20 语种与 RTL 精修。  
-> - **Go 网关 / Hub / Relay / Web**：正式版 `v1.3.9` 同步发布至 GitHub Releases、Homebrew Tap、WinGet 与多架构容器镜像 **`ghcr.io/ghsaimo/mgy-relay`（#204）**，完整对齐 **Antigravity `2.43.0` 与 Gemini Helium**，新增 **原生有道智云翻译（#205）**、**优雅远程停止/重启 Antigravity 及 Windows 菜单栏驻留诊断（#203）**、**桌面等待页零闪烁与一键启动按钮（#208）**、**英文 `mgy cockpit` / `cloudflare` 向导与 `mgy cockpit remove`（#209/#210）**、**Cockpit 直连切号与自动切换修复（#211）**、**可选富文本任务完成推送 `MGY_PUSH_RICH_COMPLETION`（#215）**、**勿扰时段与 `/compact` 自动压缩静默**，并集中修复 **#202 / #207 / #212 / #214 / #216 / #217 / `browser_upload` 权限** 等 20+ 项社区高频痛点。
+> 🎉 **Multigravity（反重力智能体移动伴侣）`v1.3.9` 正式发布！**
+> - **Apple Watch / iOS**：`1.3.9 (Build 140)` 已通过审核并在 **[App Store](https://apps.apple.com/app/id6835508934)** 同步上架！全新推出 **原生 Apple Watch 伴侣应用与 5h/7d 双窗口表盘复杂功能（#200）**（靠近 iPhone 免配对自动连接 + 支持手表独立 Wi-Fi/蜂窝直连、高危二步确认审批、听写/预设快捷回复、语音发任务与 20 语种同步）；同时实现 **超长对话两阶段秒开（#213）与数千步重型会话顺滑起滑零跳动（#218）**、**跨段落行内自由划词（复制/引用/支线追问）**、**7 套可自定义消息气泡配色（#206）**、**宿主机 Localhost 前端开发预览与网页元素拾取** 及 **全量 18 类上游交互与子代理权限卡覆盖**。
+> - **Android**：现已正式上架 **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)**（`v1.3.9` / `versionCode 109`，内置离线演示模式）；国内或无 Play 环境可直接下载下方 `Multigravity-v1.3.9.apk`，已安装兼容 Direct 版的用户可在应用内更新，正式上线 **7 套可自定义消息气泡配色（#206）**、**Localhost 前端预览与网页元素拾取**、**原生文本选区「引用 / 支线追问」**、**发送键长按 380ms 切换排队/直发**、**原生有道智云翻译（#205）**、**固定 LAN 防覆写与多直连自动择优**、**E2EE 大视频/大文件分块流式下载**、**子代理全 18 类审批卡**、**下拉刷新彩虹「M」Y 轴锚定** 及全端 20 语种与 RTL 精修。
+> - **Go 网关 / Hub / Relay / Web**：正式版 `v1.3.9` 同步发布至 GitHub Releases、Homebrew Tap 与多架构容器镜像 **`ghcr.io/ghsaimo/mgy-relay`（#204）**，适配 **Antigravity `2.43.0` 与 Gemini Helium**，新增 **原生有道智云翻译（#205）**、**优雅远程停止/重启 Antigravity 及 Windows 菜单栏驻留诊断（#203）**、**桌面等待页零闪烁与一键启动按钮（#208）**、**英文 `mgy cockpit` / `cloudflare` 向导与 `mgy cockpit remove`（#209/#210）**、**Cockpit 直连切号与自动切换修复（#211）**、**可选富文本任务完成推送 `MGY_PUSH_RICH_COMPLETION`（#215）**、**勿扰时段与 `/compact` 自动压缩静默**，并集中修复 **#202 / #207 / #212 / #214 / #216 / #217 / `browser_upload` 权限** 等 20+ 项社区高频痛点。
 >
-> 🎉 **Multigravity（反重力智慧代理行動伴侶）`v1.3.9` 正式發布！**  
-> - **Apple Watch / iOS**：`1.3.9 (Build 140)` 已於 **[App Store](https://apps.apple.com/app/id6835508934)** 同步上架，推出**全新原生 Apple Watch 伴侶應用與 5h/7d 雙窗錶面組件（#200）**、**超長對話秒開與重型會話順滑捲動（#213/#218）**、**跨段落行內自由選取**、**7 款訊息氣泡配色（#206）** 與 **Localhost 網頁預覽／元素選取**。  
-> - **Go 閘道 / Android / Web**：Android 現已正式上架 **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)**（`177` 國家/地區），並同步於 GitHub Releases、Homebrew、WinGet 與多架構 **`ghcr.io/ghsaimo/mgy-relay`（#204）** 發布；`Multigravity-v1.3.9.apk`（`versionCode 109`）與閘道完整對齊 **Antigravity `2.43.0` & Gemini Helium**，新增有道智雲翻譯（#205）、遠端停止 Antigravity（#203）、英文 `mgy cockpit` 向導與卸載（#209/#210）、全量 18 類子代理審批卡，並修復切號（#211）、排序回彈（#212）、標題翻譯競態（#214）與草稿 `@` 標記清洗（#217）。
+> 🎉 **Multigravity（反重力智慧代理行動伴侶）`v1.3.9` 正式發布！**
+> - **Apple Watch / iOS**：`1.3.9 (Build 140)` 已於 **[App Store](https://apps.apple.com/app/id6835508934)** 同步上架，推出**全新原生 Apple Watch 伴侶應用與 5h/7d 雙窗錶面組件（#200）**、**超長對話秒開與重型會話順滑捲動（#213/#218）**、**跨段落行內自由選取**、**7 款訊息氣泡配色（#206）** 與 **Localhost 網頁預覽／元素選取**。
+> - **Go 閘道 / Android / Web**：Android 現已正式上架 **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)**，並同步於 GitHub Releases、Homebrew 與多架構 **`ghcr.io/ghsaimo/mgy-relay`（#204）** 發布；`Multigravity-v1.3.9.apk`（`versionCode 109`）與閘道支援 **Antigravity `2.43.0` & Gemini Helium**，新增有道智雲翻譯（#205）、遠端停止 Antigravity（#203）、英文 `mgy cockpit` 向導與卸載（#209/#210）、全量 18 類子代理審批卡，並修復切號（#211）、排序回彈（#212）、標題翻譯競態（#214）與草稿 `@` 標記清洗（#217）。 [WinGet #515730](https://github.com/microsoft/winget-pkgs/pull/515730) 已送出收錄申請，尚待合併和索引。
 >
-> 🎉 **Multigravity `v1.3.9` is now live!**  
-> - **Apple Watch & iOS**: `1.3.9 (Build 140)` is approved and rolling out on the **[App Store](https://apps.apple.com/app/id6835508934)** (iOS 17.0+ / watchOS 11.0+, available worldwide including EEA, UK & Switzerland)! Introducing the **native Apple Watch companion app & dual 5h+7d watch-face complications (#200)** (zero-pairing iPhone companion mode + standalone Wi-Fi/Cellular E2EE mode, 2-step high-risk approvals, dictation/preset quick replies, voice prompts, and 20-language sync), **instant long-chat transitions (#213) & zero-jank heavy-chat scrolling (#218)**, **cross-paragraph inline selection (Copy / Quote / Side Question)**, **7 customizable user bubble color presets (#206)**, **localhost dev preview with DOM element picker**, and **full coverage of all 18 upstream & subagent interaction cards**.  
-> - **Android**: Now officially live on **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)** (`v1.3.9` / `versionCode 109` across 177 countries and regions with built-in offline Demo Mode), or download `Multigravity-v1.3.9.apk` below / upgrade in-app — featuring **7 bubble color presets (#206)**, **localhost dev preview & web element picker**, **native Quote / Side Question selection actions**, **380ms hold-to-send queue/immediate toggle**, **Youdao Cloud translation (#205)**, **pinned LAN preservation & fastest multi-direct election**, **chunked large E2EE media downloads**, **full 18-type subagent approval cards**, and **20-language RTL polish**.  
-> - **Go Gateway / Hub / Relay / Web**: `v1.3.9` ships to GitHub Releases, Homebrew Tap, WinGet, and multi-arch Docker **`ghcr.io/ghsaimo/mgy-relay` (#204)** with full **Antigravity `2.43.0` & Gemini Helium parity**, **native Youdao Cloud translation (#205)**, **remote graceful Antigravity stop & Windows menu-bar diagnostics (#203)**, **flicker-free waiting screen with Start Antigravity (#208)**, **English `mgy cockpit` / `cloudflare` wizards & `mgy cockpit remove` (#209/#210)**, **Cockpit direct account switching & auto-switch fixes (#211)**, **opt-in rich completion pushes `MGY_PUSH_RICH_COMPLETION` (#215)**, **Quiet Hours & silent `/compact`**, plus fixes for **#202, #207, #212, #214, #216, #217, and `browser_upload` permissions**.
+> 🎉 **Multigravity `v1.3.9` is now live!**
+> - **Apple Watch & iOS**: `1.3.9 (Build 140)` is approved and rolling out on the **[App Store](https://apps.apple.com/app/id6835508934)** (iOS 17.0+ / watchOS 11.0+, available worldwide including EEA, UK & Switzerland)! Introducing the **native Apple Watch companion app & dual 5h+7d watch-face complications (#200)** (zero-pairing iPhone companion mode + standalone Wi-Fi/Cellular E2EE mode, 2-step high-risk approvals, dictation/preset quick replies, voice prompts, and 20-language sync), **instant long-chat transitions (#213) & zero-jank heavy-chat scrolling (#218)**, **cross-paragraph inline selection (Copy / Quote / Side Question)**, **7 customizable user bubble color presets (#206)**, **localhost dev preview with DOM element picker**, and **full coverage of all 18 upstream & subagent interaction cards**.
+> - **Android**: Now officially live on **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)** (`v1.3.9` / `versionCode 109` with built-in offline Demo Mode), or download `Multigravity-v1.3.9.apk` below or update in-app on compatible Direct builds — featuring **7 bubble color presets (#206)**, **localhost dev preview & web element picker**, **native Quote / Side Question selection actions**, **380ms hold-to-send queue/immediate toggle**, **Youdao Cloud translation (#205)**, **pinned LAN preservation & fastest multi-direct election**, **chunked large E2EE media downloads**, **full 18-type subagent approval cards**, and **20-language RTL polish**.
+> - **Go Gateway / Hub / Relay / Web**: `v1.3.9` ships to GitHub Releases, Homebrew Tap and multi-arch Docker **`ghcr.io/ghsaimo/mgy-relay` (#204)** with support for **Antigravity `2.43.0` & Gemini Helium**, **native Youdao Cloud translation (#205)**, **remote graceful Antigravity stop & Windows menu-bar diagnostics (#203)**, **flicker-free waiting screen with Start Antigravity (#208)**, **English `mgy cockpit` / `cloudflare` wizards & `mgy cockpit remove` (#209/#210)**, **Cockpit direct account switching & auto-switch fixes (#211)**, **opt-in rich completion pushes `MGY_PUSH_RICH_COMPLETION` (#215)**, **Quiet Hours & silent `/compact`**, plus fixes for **#202, #207, #212, #214, #216, #217, and `browser_upload` permissions**.
 >
-> 🎉 **Multigravity `v1.3.9` 正式リリース！**  
-> - **Apple Watch & iOS**：`1.3.9 (Build 140)` が **[App Store](https://apps.apple.com/app/id6835508934)** で配信開始！**Apple Watch ネイティブアプリ＆5h/7d 二重文字盤コンプリケーション（#200）**、**長文チャットの高速表示＆滑らかスクロール（#213/#218）**、**7 色の吹き出しテーマ（#206）**、**段落跨ぎテキスト選択**、**localhost プレビュー＆要素ピッカー**、**全 18 種承認カード**を搭載。  
-> - **Go ゲートウェイ / Android / Web**：Android 版が **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)**（177 の国と地域）で正式配信開始！GitHub Releases・Homebrew・WinGet・マルチアーキ **`ghcr.io/ghsaimo/mgy-relay`（#204）** と `Multigravity-v1.3.9.apk`（`versionCode 109`）を同時公開。**Antigravity `2.43.0` & Gemini Helium 完全対応**、英語ウィザード＆`mgy cockpit remove`（#209/#210）、Cockpit 切替修正（#211）、フォルダ並替保持（#212）、タイトル翻訳競合修正（#214）など 20 件以上の改善を収録。
+> 🎉 **Multigravity `v1.3.9` 正式リリース！**
+> - **Apple Watch & iOS**：`1.3.9 (Build 140)` が **[App Store](https://apps.apple.com/app/id6835508934)** で配信開始！**Apple Watch ネイティブアプリ＆5h/7d 二重文字盤コンプリケーション（#200）**、**長文チャットの高速表示＆滑らかスクロール（#213/#218）**、**7 色の吹き出しテーマ（#206）**、**段落跨ぎテキスト選択**、**localhost プレビュー＆要素ピッカー**、**全 18 種承認カード**を搭載。
+> - **Go ゲートウェイ / Android / Web**：Android 版が **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)**で正式配信開始！GitHub Releases・Homebrew・マルチアーキ **`ghcr.io/ghsaimo/mgy-relay`（#204）** と `Multigravity-v1.3.9.apk`（`versionCode 109`）を同時公開。**Antigravity `2.43.0` & Gemini Helium 対応**、英語ウィザード＆`mgy cockpit remove`（#209/#210）、Cockpit 切替修正（#211）、フォルダ並替保持（#212）、タイトル翻訳競合修正（#214）など 20 件以上の改善を収録。 [WinGet #515730](https://github.com/microsoft/winget-pkgs/pull/515730) は登録申請中です。マージと検索への反映をお待ちください。
 >
-> 🎉 **Multigravity `v1.3.9` yayında!**  
-> - **Apple Watch & iOS**: `1.3.9 (Build 140)` **[App Store](https://apps.apple.com/app/id6835508934)** üzerinde yayında — **yerel Apple Watch uygulaması & 5s/7g çift pencere kadranları (#200)**, **anında uzun sohbet açılışı & akıcı kaydırma (#213/#218)**, **7 balon renk teması (#206)**, **localhost önizleme & öğe seçici** ve **18 üst akış/alt ajan onay kartı**.  
-> - **Go Ağ Geçidi / Android / Web**: Android uygulaması artık **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)** üzerinde 177 ülke/bölgede yayında! `Multigravity-v1.3.9.apk` (`versionCode 109`) ve çoklu mimari **`ghcr.io/ghsaimo/mgy-relay` (#204)** ile birlikte **Antigravity `2.43.0` & Gemini Helium uyumu**, uzaktan durdurma (#203), Youdao çeviri (#205), Cockpit düzeltmeleri (#209–#211) ve 20 dil RTL cilası.
+> 🎉 **Multigravity `v1.3.9` yayında!**
+> - **Apple Watch & iOS**: `1.3.9 (Build 140)` **[App Store](https://apps.apple.com/app/id6835508934)** üzerinde yayında — **yerel Apple Watch uygulaması & 5s/7g çift pencere kadranları (#200)**, **anında uzun sohbet açılışı & akıcı kaydırma (#213/#218)**, **7 balon renk teması (#206)**, **localhost önizleme & öğe seçici** ve **18 üst akış/alt ajan onay kartı**.
+> - **Go Ağ Geçidi / Android / Web**: Android uygulaması artık **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)** üzerinde yayında! `Multigravity-v1.3.9.apk` (`versionCode 109`) ve çoklu mimari **`ghcr.io/ghsaimo/mgy-relay` (#204)** ile birlikte **Antigravity `2.43.0` & Gemini Helium uyumu**, uzaktan durdurma (#203), Youdao çeviri (#205), Cockpit düzeltmeleri (#209–#211) ve 20 dil RTL cilası. [WinGet #515730](https://github.com/microsoft/winget-pkgs/pull/515730) başvurusu gönderildi, birleştirme ve dizine ekleme bekleniyor.
 
 ---
 
 ## 🇨🇳 简体中文更新说明
 
-> 💡 **Android 升级说明**：`v1.3.9`（`versionCode 109`）沿用自 `v1.2.7` 起启用的独立私有正式签名（SHA-256: `79:D8:15:B5:05:C1:81:44:AE:72:E7:30:38:02:43:A6:5B:FD:C6:3D:5E:13:4E:77:70:EB:3D:90:2D:35:5C:A9`）。当前为 `v1.2.7`～`v1.3.8` 或 `v1.3.9-beta.*` 的用户可直接在 App 内「设置 → 关于 → 版本」一键覆盖升级（测试版用户将自动平滑切回正式版通道）。  
-> 💡 **网关 CLI 升级**：正式版用户运行 `mgy update`（Homebrew 用户 `brew upgrade mgy`，WinGet 用户 `winget upgrade GHSaiMo.Multigravity`）；此前切至 `v1.3.9-beta.*` 的用户运行 `mgy update` 即可无缝切回 `v1.3.9` 正式版。
+> 💡 **Android 升级说明**：`v1.3.9`（`versionCode 109`）沿用自 `v1.2.7` 起启用的独立私有正式签名（SHA-256: `79:D8:15:B5:05:C1:81:44:AE:72:E7:30:38:02:43:A6:5B:FD:C6:3D:5E:13:4E:77:70:EB:3D:90:2D:35:5C:A9`）。仅 Direct 同渠道、签名一致且版本码允许时可在应用内升级。Google Play 版请通过商店更新。
+> **独立版网关** · `mgy update` 只升级到更高的正式版。高版本 Beta 请等待后续正式版。Homebrew 用 `brew upgrade mgy`。Windows 可用 PowerShell 或下方 ZIP。[WinGet #515730](https://github.com/microsoft/winget-pkgs/pull/515730) 已提交，尚待合并和索引。
 
 ### ⌚ 全新原生 Apple Watch 伴侣应用与 5h/7d 双窗口表盘（#200）
 
@@ -51,7 +51,7 @@
 
 - **全量 18 类上游交互与子代理权限卡覆盖**：冒泡等待中的子代理交互请求、完整覆盖上游全部 18 种交互确认类型并解耦客户端 running 状态门禁；修复 `browser_upload` 省略未修改 `editedTarget` 与一次性作用域导致授权无效的问题。
 - **Antigravity `2.43.0`、Gemini Helium 与运维能力补齐**：
-  - 完整对齐 Antigravity `2.43.0` 对话排序/RPC 快照与 Gemini Helium 模型配额展示，新增勿扰时段与 `/compact` 自动压缩完成通知静默；
+  - 适配 Antigravity `2.43.0` 对话排序/RPC 快照与 Gemini Helium 模型配额展示，新增勿扰时段与 `/compact` 自动压缩完成通知静默；
   - 新增官方多架构 Docker 镜像 **`ghcr.io/ghsaimo/mgy-relay`** 与一键 Compose 自建指南（#204）；
   - 新增优雅远程停止/退出 Antigravity 及 Windows「在菜单栏中保留」超时诊断提示（#203），以及可选富文本任务完成推送 `MGY_PUSH_RICH_COMPLETION`（#215）；
   - 桌面端未启动时的等待页改为静态轮询零闪烁并提供「启动 Antigravity」按钮（#208）；`mgy cockpit` 与 `mgy cloudflare` 向导新增完整英文 CLI 本地化与 `mgy cockpit remove` 安全卸载清理子命令（#209 / #210）。
@@ -62,8 +62,8 @@
 
 ### 📦 全端版本对照
 
-- **桌面/服务端网关 `mgy`**：`1.3.9`（GitHub Releases / Homebrew Tap / WinGet 自动同步；配套多架构 `ghcr.io/ghsaimo/mgy-relay:v1.3.9` & `:latest`）
-- **Android**：`1.3.9`（`versionCode 109`，**[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)** 177 国家/地区正式上架 + 固定私有正式签名 Direct APK，含 7 套气泡配色、Localhost 预览与元素拾取、原生划词引用、长按切换排队/直发、有道智云翻译、大文件 E2EE 流式下载与全 18 类审批卡）
+- **桌面/服务端网关 `mgy`**：`1.3.9`（GitHub Releases / Homebrew Tap；配套多架构 `ghcr.io/ghsaimo/mgy-relay:v1.3.9` & `:latest`）
+- **Android**：`1.3.9`（`versionCode 109`，**[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)** 正式上架 + 固定私有正式签名 Direct APK，含 7 套气泡配色、Localhost 预览与元素拾取、原生划词引用、长按切换排队/直发、有道智云翻译、大文件 E2EE 流式下载与全 18 类审批卡）
 - **iOS & watchOS**：`1.3.9`（Build `140`，App Store 已过审上架，最低支持 **iOS 17.0+ / watchOS 11.0+**，全球含欧洲 EEA/UK/CH 可用；含原生 Apple Watch 伴侣与 5h/7d 双窗表盘、长对话秒开与顺滑滚屏、跨段选词、7 套气泡配色、Localhost 预览与全 18 类审批卡）
 - **Web / PWA**：Service Worker `v240`（20 语种 + Localhost 预览与元素拾取 + 静态等待页 + 7 套气泡配色）
 
@@ -82,8 +82,8 @@
 
 ## 🇺🇸 English Release Notes
 
-> 💡 **Android Upgrade Note**: `v1.3.9` (`versionCode 109`) uses the same private release signing key introduced in `v1.2.7` (SHA-256: `79:D8:15:B5:05:C1:81:44:AE:72:E7:30:38:02:43:A6:5B:FD:C6:3D:5E:13:4E:77:70:EB:3D:90:2D:35:5C:A9`). Users on `v1.2.7`–`v1.3.8` or `v1.3.9-beta.*` can upgrade seamlessly in-app via **Settings → About → Version** (beta installs return to Stable automatically).  
-> 💡 **Gateway CLI Upgrade**: Run `mgy update` (Homebrew: `brew upgrade mgy`, WinGet: `winget upgrade GHSaiMo.Multigravity`). Beta users can also run `mgy update` to transition seamlessly back to `v1.3.9` Stable.
+> 💡 **Android Upgrade Note**: `v1.3.9` (`versionCode 109`) uses the same private release signing key introduced in `v1.2.7` (SHA-256: `79:D8:15:B5:05:C1:81:44:AE:72:E7:30:38:02:43:A6:5B:FD:C6:3D:5E:13:4E:77:70:EB:3D:90:2D:35:5C:A9`). Use the Direct in-app updater only for the same package with compatible signing and version codes. Update the Google Play build through the store.
+> **Standalone gateway** · `mgy update` installs a newer stable version. If your beta is newer, wait for a later stable release. Homebrew users should run `brew upgrade mgy`. On Windows use PowerShell or the ZIP below. [WinGet #515730](https://github.com/microsoft/winget-pkgs/pull/515730) was submitted and awaits merge and indexing.
 
 ### ⌚ Native Apple Watch Companion App & Dual 5h+7d Watch-Face Complications (#200)
 
@@ -118,8 +118,8 @@
 
 ### 📦 Version Alignment
 
-- **Gateway `mgy`**: `1.3.9` (auto-synced to Homebrew Tap, WinGet & multi-arch `ghcr.io/ghsaimo/mgy-relay:v1.3.9` / `:latest`)
-- **Android**: `1.3.9` (`versionCode 109`, live on **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)** across 177 countries/regions + private-key signed Direct APK, 7 bubble themes, localhost dev preview & element picker, native Quote/Side Question selection, hold-to-send toggle, Youdao Cloud translation, chunked large E2EE downloads, full 18-type approval cards)
+- **Gateway `mgy`**: `1.3.9` (Homebrew Tap & multi-arch `ghcr.io/ghsaimo/mgy-relay:v1.3.9` / `:latest`)
+- **Android**: `1.3.9` (`versionCode 109`, live on **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)** + private-key signed Direct APK, 7 bubble themes, localhost dev preview & element picker, native Quote/Side Question selection, hold-to-send toggle, Youdao Cloud translation, chunked large E2EE downloads, full 18-type approval cards)
 - **iOS & watchOS**: `1.3.9` (Build `140`, approved & rolling out on App Store, **iOS 17.0+ / watchOS 11.0+**, worldwide incl. EEA/UK/CH; native Apple Watch companion & dual 5h+7d complications, instant long-chat opening & smooth heavy scrolling, cross-paragraph selection, 7 bubble themes, localhost preview, full 18-type approvals)
 - **Web / PWA**: Service Worker `v240` (20 languages + localhost preview & element picker + flicker-free wait state + 7 bubble themes)
 

@@ -2,17 +2,16 @@
 
 > 🌐 [简体中文](ios_build_guide.md) | [繁體中文](ios_build_guide_zh_hant.md) | [English](ios_build_guide_en.md) | [日本語](ios_build_guide_ja.md) | **Türkçe**
 
-> 💡 **Son kullanıcıların kaynak koddan derlemesi gerekmez**: iOS için Multigravity resmi olarak **[Apple App Store](https://apps.apple.com/app/id6835508934)** üzerinde yayındadır (**[TestFlight Herkese Açık Beta](https://testflight.apple.com/join/YM7f4aSK)** ve GitHub Releases içindeki `Multigravity-v1.3.0-unsigned.ipa` ile birlikte). Uygulamayı kaynak koddan derlemek, özelleştirmek veya fiziksel cihazda hata ayıklamak istiyorsanız bu rehberi izleyin.
+> [App Store](https://apps.apple.com/app/id6835508934) · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
+>
+> Günlük kullanım için kararlı sürümü seçin. Test dosyalarını Beta sayfasında kontrol edin. iOS için TestFlight kullanın. Sürümler gruba göre değişebilir. Yalnızca Beta sayfasındaki Assets bölümünde `*-unsigned.ipa` varsa kendiniz imzalayabilirsiniz. Bu sürümlerde resmî APNs bildirimleri ve uzaktan Canlı Etkinlik güncellemeleri yoktur.
 
 ---
 
 ## 🛠️ 1. Ön Koşullar
 
-- **macOS**: macOS Sequoia (15.0) veya üzeri
-- **Xcode**: Xcode 16.0+ (`v1.3.0` için tam Liquid Glass ve **iPhone Duo** katlanabilir ekran SDK desteği adına en güncel Xcode 26 / 27 önerilir)
-- **Dağıtım Hedefi (Deployment Target)**: **iOS 18.0+** (zarif iOS 18 geri dönüşleri, iOS 26 Liquid Glass stili ve iOS 27.1+ iPhone Duo menteşe duyarlı bölünmüş düzenler)
-- **Cihaz**: Fiziksel iPhone / iPad (iOS 18.0+) veya Xcode Simulator (iOS 18.0+)
-- **Apple ID**: Ücretsiz kişisel Apple ID (7 günlük yerel hata ayıklama) veya ücretli Apple Developer Program üyeliği ile çalışır
+- **iOS 17.0+ · iPadOS 17.0+ · watchOS 11.0+**
+- **Xcode** · Projenin gerektirdiği Swift, iOS ve watchOS SDK’larını içeren bir Xcode ve uyumlu macOS kullanın. Cihazların minimum işletim sistemi ile derleme SDK’sı ayrı gereksinimlerdir.
 
 > **Kendi kendine imzalama ve anlık bildirimler hakkında not**: Ücretsiz bir Apple ID veya özel Bundle ID ile yeniden imzalamak, resmi uzak APNs bildirimlerini ve uzak Live Activity güncellemelerini devre dışı bırakır (LAN/relay E2EE sohbeti ve ön plan güncellemeleri normal çalışmaya devam eder). Kendi ücretli Geliştirici hesabınızla APNs barındırmak için bkz. [scripts/cloudflare-apns-worker/](../scripts/cloudflare-apns-worker/README.md).
 
@@ -20,11 +19,11 @@
 
 ## 📂 2. Proje Yapısı
 
-Yerel iOS projesi `ios/` altında iki hedefle yer alır — ana uygulama ve Widget / Live Activity uzantısı:
+`Multigravity` · `ActivityExtension` · `ShareExtension` · `MultigravityWatch` · `MultigravityWatchWidgets`
 
 ```text
 ios/
-├── Multigravity.xcodeproj          # Xcode projesi (Multigravity + ActivityExtension hedefleri)
+├── Multigravity.xcodeproj          # Multigravity + ActivityExtension + ShareExtension + watchOS
 ├── Info.plist                      # Ana uygulama Info.plist
 ├── ActivityExtension-Info.plist    # Dynamic Island / Live Activity / Widget uzantısı Info.plist
 ├── Multigravity/                   # Ana SwiftUI uygulama kaynak kodu ve varlıkları
@@ -34,11 +33,14 @@ ios/
 │   ├── Views/                      # Sohbet, onaylar, Swarm hive, kotalar, Ayarlar ve iPhone Duo düzenleri
 │   ├── Resources/                  # Gömülü çevrimdışı KaTeX/mhchem ve bildirim sesleri
 │   └── Assets.xcassets/            # AppIcon ve renk varlıkları
+├── ShareExtension/
+├── MultigravityWatch/
+├── MultigravityWatchWidgets/
 └── ActivityExtension/              # WidgetKit ve ActivityKit uzantısı
     ├── AgentActivityView.swift     # Dynamic Island ve Kilit Ekranı Live Activity (3 modlu gizlilik ile)
     ├── AgentStatusWidgetView.swift # Aktif Sohbetler Ana Ekran widget'ı
     ├── QuotaWidgetView.swift       # Tam boyutlu 5s/7g Kota widget'ları (CarPlay ve StandBy dahil)
-    └── Localizable.xcstrings       # 5 dilli String Catalog
+    └── Localizable.xcstrings       # String Catalog
 ```
 
 ---
@@ -62,9 +64,10 @@ ios/
 2. **PROJECT ➔ Multigravity ➔ Build Settings** bölümünü açın, **`APP_BUNDLE_ID_BASE`** arayın ve kendi benzersiz ters-DNS ön ekinizle değiştirin (örn. `com.adiniz.multigravity`):
    - `Multigravity`, `$(APP_BUNDLE_ID_BASE)` olarak çözümlenir;
    - `ActivityExtension`, `$(APP_BUNDLE_ID_BASE).ActivityExtension` olarak çözümlenir.
-3. Hem `Multigravity` hem `ActivityExtension` için **Signing & Capabilities** altında:
-   - **Automatically manage signing** seçeneğini etkinleştirin ve **Team** seçin;
-   - *Yalnızca ücretsiz kişisel Apple ID*: Xcode yetkilendirme kısıtlaması bildirirse `Push Notifications` özelliğini kaldırın ve yalnızca ana uygulamada hata ayıklayacaksanız isteğe bağlı olarak `ActivityExtension` öğesini Embed Foundation Extensions bölümünden çıkarın.
+   - `ShareExtension` → `$(APP_BUNDLE_ID_BASE).ShareExtension`
+   - `MultigravityWatch` → `$(APP_BUNDLE_ID_BASE).watchkitapp`
+   - `MultigravityWatchWidgets` → `$(APP_BUNDLE_ID_BASE).watchkitapp.widgets`
+3. Tüm gömülü hedeflerde Signing & Capabilities bölümünden ekibinizi seçip desteklenen App Groups, bildirim yetkileri ve profilleri kontrol edin.
 
 ---
 
@@ -103,8 +106,10 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild \
 
 ## 🔑 7. Gateway'i Başlatın ve Eşleştirin
 
-1. Terminalinizde masaüstü gateway'ini başlatın:
-   ```bash
-   mgy
-   ```
-2. iPhone'unuzda Multigravity'yi açın (istediğiniz zaman çevrimdışı Demo Modunu keşfedebilir veya terminaldeki QR kodu taramak için **QR Kod Tara** seçeneğine dokunabilirsiniz) ve 1–2 saniye içinde uçtan uca şifreli oturum kurun.
+Bilgisayarı veya sunucuyu çevrimiçi tutun. Antigravity masaüstü uygulamasında oturum açın ve uygulamayı açık bırakın. Grafik arayüzü olmayan sistemlerde CLI sunucusunu başlatın. Yalnızca `agy` arayüzünü açmak yetmez. [CLI](agy_cli_guide_tr.md)
+
+Bir kurulum yöntemi seçin. `mgy` komutunu ön planda çalışır bırakın. Hizmet çalışıyorsa doğrudan eşleştirmeye geçin. [mgy](installation_and_testing_guide_tr.md)
+
+Uygulamada QR kodunu tarayın veya ağ geçidinin gösterdiği adresi tarayıcıda açın. İlk ön plan çalıştırmasında eşleşmiş cihaz yoksa kod görünür. Süresi dolduysa, görünmüyorsa veya hizmet çalışıyorsa ana makinede `mgy service status` ve ardından `mgy pair` çalıştırın.
+
+Doğru makinede bir sohbet açın. Liste boşsa çalışma alanını, hesabı ve bağlantıyı kontrol edin. Kod varsayılan olarak 5 dakika ve tek kullanım için geçerlidir. Bağlantıyı ve QR kodunu gizli tutun.

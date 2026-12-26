@@ -112,10 +112,14 @@ class Mgy < Formula
 
   def caveats
     <<~EOS
-      Start the Multigravity gateway and print your pairing QR code:
+      For a new installation, start the gateway in a private terminal:
         mgy
 
-      Install as a background service (auto-start on login):
+      Already running? Check status and pair locally (keep the code private):
+        mgy service status
+        mgy pair
+
+      For auto-start, stop the foreground process first, then run:
         mgy service install
 
       Upgrade later with Homebrew:

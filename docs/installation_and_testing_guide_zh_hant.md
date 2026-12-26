@@ -2,7 +2,7 @@
 
 > 🌐 [简体中文](installation_and_testing_guide.md) | **繁體中文** | [English](installation_and_testing_guide_en.md) | [日本語](installation_and_testing_guide_ja.md) | [Türkçe](installation_and_testing_guide_tr.md)
 
-本文件系統性介紹 **Multigravity (`mgy`)** 閘道（目前穩定版本 **`v1.3.0`**）於 **macOS / Linux / Windows** 的完整生命週期管理，涵蓋**一鍵安裝與升級、設定與資料目錄規範、本機自測方案、背景自啟服務、乾淨解除安裝與常見問題排查**。
+本文件系統性介紹 **Multigravity (`mgy`)** 閘道（目前穩定版本 **`v1.3.9`**）於 **macOS / Linux / Windows** 的完整生命週期管理，涵蓋**一鍵安裝與升級、設定與資料目錄規範、本機自測方案、背景自啟服務、乾淨解除安裝與常見問題排查**。
 
 ---
 
@@ -23,44 +23,61 @@
 
 安裝腳本支援依語系自動切換輸出（可由 `MGY_LANG` 或 `--lang` 指定），自動偵測系統架構與本機代理並於 GitHub 直連或鏡像之間自動切換：
 
-#### 🍎 macOS / 🐧 Linux / 🪟 Windows (Git Bash)
-```bash
-# GitHub 官方源（海外與台港推薦）
-curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
+讓電腦或伺服器保持連線，開啟 Antigravity 桌面應用程式並登入。若無桌面環境，請先啟動 CLI 服務。只開啟 `agy` 互動介面還不夠。 [Antigravity CLI](agy_cli_guide_zh_hant.md)
 
-# 中國大陸鏡像加速源
-curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
+**[Homebrew](https://github.com/GHSaiMo/homebrew-tap)** · `brew install GHSaiMo/tap/mgy`
+
+#### 🍎 macOS / 🐧 Linux / 🪟 Windows (Git Bash)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
 ```
 
 #### 🪟 Windows (PowerShell / Windows Terminal)
-```powershell
-# GitHub 官方源
-irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
 
-# 中國大陸鏡像加速源
-irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
+.\install.ps1
+```
+
+**[Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** · 日常使用建議選正式版。滾動測試版以 Beta 頁面當次附件為準。iOS 測試優先使用 TestFlight，可用版本視測試群組而定。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash -s -- --beta
+```
+
+```powershell
+.\install.ps1 -Beta
 ```
 
 #### 🔄 已安裝用戶一鍵自更新
-```bash
-mgy update                  # 自動檢查最新正式版並經 SHA-256 校驗覆蓋升級
-mgy update v1.3.0           # 指定安裝特定版本（重複拉取可加 -force）
-mgy service restart         # 若採背景服務模式，升級後重啟套用
-```
-> 手機端亦可在 **設定 → 關於 → 主機更新** 遠端一鍵觸發電腦端 `mgy` 自更新。
 
-#### 💻 本機原始碼編譯安裝（需要 Go 1.26+）
-```bash
-# 建議直接使用 Makefile（自動注入最新 Git Tag 版本號並於 macOS 執行 Ad-hoc 簽章）
-make install-local
+獨立安裝時，以 `mgy update` 取得更新的正式版，以 `mgy update --beta` 取得測試版。較新的 Beta 不會自動降版，建議等待更新的正式版。手動降版前請先備份並檢查設定相容性。Homebrew 使用者請執行 `brew upgrade mgy`。
 
-# 或手動編譯：
+降版前請備份設定，閱讀目標版本說明並確認相容性。僅獨立安裝可將 `mgy update <tag>` 中的預留位置換成實際標籤。透過 Homebrew 安裝的程式請以 `brew uninstall mgy` 移除。
+
+#### 💻 本機原始碼編譯安裝（需要 Go 1.26.9）
+
+使用相符的 Go 工具鏈或啟用自動選擇。`make test` 涵蓋 cmd 和 internal，`go test ./...` 也會執行 web 的 Go 測試。 [go.mod](../go.mod)
+
+在目標標籤的乾淨工作目錄中，透過 Git 讀取版本。未標記的提交請使用開發建置。以下指令只在目前目錄產生檔案，不覆寫已安裝的閘道。
+
+```bash
 # macOS / Linux
-go build -ldflags="-s -w -X 'main.Version=1.3.0'" -o ~/.local/bin/mgy ./cmd/gateway
-codesign -s - -f ~/.local/bin/mgy 2>/dev/null || true
+tag="$(git describe --tags --match 'v[0-9]*' --exact-match HEAD)" &&
+  go build -ldflags="-s -w -X main.Version=${tag#v}" -o ./mgy ./cmd/gateway
+```
 
-# Windows (PowerShell)
-go build -ldflags="-s -w -X 'main.Version=1.3.0'" -o "$HOME\.local\bin\mgy.exe" ./cmd/gateway
+```powershell
+$tag = git describe --tags --match 'v[0-9]*' --exact-match HEAD
+if ($LASTEXITCODE -ne 0) { throw "HEAD has no version tag" }
+go build -ldflags="-s -w -X main.Version=$($tag.Substring(1))" -o .\mgy.exe ./cmd/gateway
+```
+
+```bash
+# Development
+go build -o ./mgy-dev ./cmd/gateway
+go test ./...
 ```
 
 ---
@@ -126,19 +143,25 @@ flowchart TD
 ## 3. 本機開發與功能自測方案
 
 ### 情境一：線上安裝與版本驗收
+
+以下指令請視需要個別執行。安裝服務前請先結束前景程序。首次安裝測試請使用臨時系統帳號或虛擬機。
+
 ```bash
-rm -f ~/.local/bin/mgy
-curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
-which mgy
-mgy version   # 預期輸出 1.3.0（或目前最新正式版）
+mgy version
+mgy service status
 ```
 
+[正式版 · v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Beta · version.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
+
 ### 情境二：純淨首次啟動（Clean Slate Test）
-```bash
-rm -rf ~/.multigravity
-mgy
-```
-預期結果：自動產生 `~/.multigravity/.env` 與 `admin_token`、免下載 `cloudflared` 自動接入多地域 E2EE 中繼池，並於看板顯示**永久專屬公網子網域（`https://<8位ID>.multigravity.app`）**與一次性配對 QR Code。
+
+選一種方式安裝閘道，在前景執行 `mgy` 並保持視窗開啟。服務已在執行時可直接配對。 預設中繼無須手動設定 cloudflared，安裝程式可能下載它作為備援。
+
+用 App 掃描 QR 碼，或在瀏覽器開啟閘道顯示的網址。首次在前景啟動且尚無配對裝置時會顯示 QR 碼。若已逾時、未顯示或閘道以服務方式執行，請在主機執行 `mgy service status` 檢查狀態，再執行 `mgy pair`。
+
+連上正確的主機後，試著開啟一則對話。若清單空白，請確認工作區、登入帳號和連線。配對碼預設 5 分鐘內限用一次，QR 碼與連結請僅在自己的裝置上使用。
+
+一般配對無須在手機輸入 Google 密碼。經中繼傳送的對話會在裝置與自己的閘道之間進行端對端加密。 與自己的閘道配對即可。選用的帳號切換功能會視需要讀取本機 OAuth 憑證，可能連線至 Google 更新憑證並重新啟動 Antigravity。模型請求可能交由所選服務商處理。 [Privacy](../PRIVACY.md) · [Security](../SECURITY.md)
 
 ### 情境三：外網 5G 與 PC 桌面工作台連通性驗證
 1. **手機端驗證**：關閉 Wi-Fi 切換至 5G/4G 行動網路，開啟 Multigravity App 掃碼，確認「設定 → 網路連線」顯示遠端 E2EE 中繼在線；
@@ -146,56 +169,44 @@ mgy
 3. **明文防降級驗證**：測試明文存取業務介面回傳 `HTTP 426`。
 
 ### 情境四：常用 CLI 與開機背景常駐服務
-```bash
-mgy pair                   # 產生新的 5 分鐘有效配對 QR Code 與 6 位碼（-hub 簽發 Hub 碼）
-mgy list                   # 查看已配對裝置
-mgy clear all              # 解除所有裝置配對（或 mgy clear <dev_id>）
-mgy cockpit                # 設定 Cockpit 報表服務與低風控更新策略
-mgy hub scan               # 掃描區網內可聚合的 mgy 主機
 
-# 跨平台開機自啟背景服務（macOS launchd / Linux systemd / Windows 工作排程，支援零系統管理員權限備援）
-mgy service install        # 註冊並立即啟動背景服務
-mgy service status         # 查看服務狀態與本機探活
-mgy service logs -f        # 即時追蹤 ~/.multigravity/logs/service.log
-mgy service restart        # 升級或修改 .env 後重啟服務
-mgy service uninstall      # 停止並移除背景服務
-```
+以下指令請視需要個別執行。安裝服務前請先結束前景程序。首次安裝測試請使用臨時系統帳號或虛擬機。
+
+- `mgy pair` · 產生新的 5 分鐘有效配對 QR Code 與 6 位碼（-hub 簽發 Hub 碼）
+- `mgy list` · 查看已配對裝置
+- `mgy cockpit` · 設定 Cockpit 報表服務與低風控更新策略
+- `mgy hub scan` · 掃描區網內可聚合的 mgy 主機
+- `mgy service install` · 註冊並立即啟動背景服務
+- `mgy service status` · 查看服務狀態與本機探活
+- `mgy service logs -f` · 即時追蹤 ~/.multigravity/logs/service.log
+- `mgy service restart` · 升級或修改 .env 後重啟服務
+- `mgy service uninstall` · 停止並移除背景服務
 
 ---
 
 ## 4. 完整解除安裝方案
 
-### 方法 A：一鍵線上徹底解除安裝（推薦）
+> **解除安裝** · 若只要移除開機服務，請執行 `mgy service uninstall`，前景程序需另行停止。解除安裝指令碼預設會刪除設定及配對紀錄，也可能停止其他 cloudflared 通道。請先下載並檢閱指令碼。以下範例會同時保留設定與 cloudflared。
+
+macOS / Linux / Git Bash · [uninstall.sh](../scripts/uninstall.sh)
+
 ```bash
-# macOS / Linux / Git Bash
-curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.sh | bash
+curl -fsSLo uninstall.sh https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.sh
+less uninstall.sh
+bash ./uninstall.sh --keep-config --keep-cf
 ```
+
+Windows PowerShell · [uninstall.ps1](../scripts/uninstall.ps1)
+
 ```powershell
-# Windows PowerShell
-irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.ps1 | iex
-```
-*（中國大陸環境可在 URL 前加上 `https://ghfast.top/`）*
-
-### 方法 B：本機腳本與進階保留選項
-```bash
-# macOS / Linux / Git Bash
-./scripts/uninstall.sh                # 徹底解除安裝
-./scripts/uninstall.sh --keep-config  # 保留 ~/.multigravity 設定目錄
-./scripts/uninstall.sh --keep-cf      # 保留舊版 cloudflared 二進位檔
-
-# Windows PowerShell
-.\scripts\uninstall.ps1
-.\scripts\uninstall.ps1 -KeepConfig
-.\scripts\uninstall.ps1 -KeepCloudflared
+Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.ps1 -OutFile .\uninstall.ps1
+Get-Content .\uninstall.ps1
+.\uninstall.ps1 -KeepConfig -KeepCloudflared
 ```
 
-### 方法 C：手動命令列清理
-```bash
-mgy service uninstall 2>/dev/null || true
-pkill -f mgy || true
-rm -f ~/.local/bin/mgy /usr/local/bin/mgy /opt/homebrew/bin/mgy 2>/dev/null || true
-rm -rf ~/.multigravity
-```
+如需同時刪除設定與配對，請先備份並確認其他通道不受影響，再省略兩項保留參數。只保留引擎時，設定位於同一目錄內的副本仍可能一併刪除。
+
+降版前請備份設定，閱讀目標版本說明並確認相容性。僅獨立安裝可將 `mgy update <tag>` 中的預留位置換成實際標籤。透過 Homebrew 安裝的程式請以 `brew uninstall mgy` 移除。
 
 ### 清理 Shell PATH（選填）
 若不再需要 `~/.local/bin`，可從 `~/.zshrc` 或 `~/.bashrc` 移除 `# Multigravity CLI PATH` 與 `export PATH="$HOME/.local/bin:$PATH"` 兩行。
@@ -204,12 +215,16 @@ rm -rf ~/.multigravity
 
 ## 5. 官方版本發布資產規範
 
-每次正式 Release（由 [`.github/workflows/release.yml`](../.github/workflows/release.yml) 自動建置）固定發布 **8 個核心資產**：
+**[v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/v1.3.9)** · 1 APK + 6 × `mgy` + `checksums.txt` · [release.yml](../.github/workflows/release.yml)
+
+只有 Beta 頁面的 Assets 列出 `*-unsigned.ipa` 時才提供自行簽署的安裝包。自行簽署的版本無法使用官方 APNs 推播和遠端即時動態更新。 [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [iOS](ios_build_guide_zh_hant.md)
+
+Google Play 版由商店更新，使用系統相簿與標準 FCM 通知。Direct 直裝版提供 App 內更新、內嵌相簿和 dataSync 前景服務。Beta APK 屬於 Direct。兩者套件名稱不同，僅同一管道、簽章相符且版本號允許時才能覆蓋安裝。 從 Direct v1.2.6 或更舊版本移轉時，舊簽章不相容，請先備份，再解除安裝並重新安裝一次。
 
 | 資產檔名 | 目標平台 | 說明 |
 | :--- | :--- | :--- |
-| `Multigravity-v<ver>.apk` | Android | 獨立私有正式簽章 Direct 直裝包（內建 SHA-256 校驗應用內更新與 Obtainium） |
-| `Multigravity-v<ver>-unsigned.ipa` | iOS | 未簽章 IPA（供自簽側載；正式版同步上架 App Store & TestFlight） |
+| `Multigravity-v1.3.9.apk` | Android | 獨立私有正式簽章 Direct 直裝包（內建 SHA-256 校驗應用內更新與 Obtainium） |
+| `checksums.txt` | SHA-256 | `shasum -a 256 <file>` / `Get-FileHash -Algorithm SHA256 <file>` |
 | `multigravity-darwin-arm64.tar.gz` | macOS Apple Silicon | 單架構輕量執行檔 |
 | `multigravity-darwin-amd64.tar.gz` | macOS Intel | 單架構輕量執行檔 |
 | `multigravity-darwin-universal.tar.gz` | macOS 通用包 | arm64 + amd64 通用執行檔 |
@@ -220,6 +235,8 @@ rm -rf ~/.multigravity
 ---
 
 ## 6. 常見問題與故障排查（FAQ）
+
+請從專案儲存庫取得指令碼。無法存取 GitHub 時，可透過可信網路下載發行壓縮檔，並與官方 SHA-256 校驗值比對。執行檔校驗無法保證第三方鏡像提供的指令碼可信。 [GitHub](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
 
 ### Q1: 安裝後輸入 `mgy` 提示 `command not found`？
 請新開終端機分頁，或執行 `source ~/.zshrc`（bash 為 `source ~/.bashrc`）。

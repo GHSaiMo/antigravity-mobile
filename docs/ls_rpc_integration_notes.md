@@ -1,15 +1,21 @@
 # language_server RPC 接入说明（实测版）
 
-> **Current Baseline / 当前基线**：Antigravity **`2.36.0`**（2026-11-30，基线文件 [`internal/proxy/testdata/ls_rpc_methods.txt`](../internal/proxy/testdata/ls_rpc_methods.txt) 共 **370 个 RPC**）。  
-> *English summary*: Technical notes on Antigravity `language_server` ConnectRPC probing (`scripts/ls-rpc-probe.sh`), binary method extraction (`scripts/ls-rpc-snapshot.sh`), and offline contract tests (`internal/proxy/ls_rpc_contract_test.go`). Sections §1–§5 preserve the original 2026-10 empirical records; see **§6** for the `v1.3.0` / Antigravity `2.36.0` updates.
+> **Current baseline / 当前基线** · Antigravity `2.43.0` · 2026-12-23 · [435 methods](../internal/proxy/testdata/ls_rpc_methods.txt)
 >
-> 方法清单与形状均来自对本机真实运行的 `language_server` 的**只读探测**（`scripts/ls-rpc-probe.sh`），字段以实测为准；升级 Antigravity 后请先跑 `scripts/ls-rpc-snapshot.sh` 再对照本文。
+> **2026-12-26** · Antigravity App `2.43.1` 本机复核 435 个方法，新增 0、移除 0。比对的是方法名，字段、权限、配额行为和端到端体验需要单独回归。桌面 App、IDE、CLI 和移动端版本各自独立。
+>
+> The App `2.43.1` binary exposed the same 435 RPC names. This check covers method names only. Verify request fields, permissions and behavior separately. Sections 1–6 document earlier observations at the versions and dates recorded there.
+
+```bash
+LC_ALL=C scripts/ls-rpc-snapshot.sh --diff /Applications/Antigravity.app/Contents/Resources/bin/language_server
+go test ./internal/proxy -run 'Test(ReferencedRPCsExistInLanguageServerBaseline|FeatureTableRPCsExistInBaseline|FeatureTableCoversEveryReferencedRPC)'
+```
 
 ## 0. 工具与回归保护
 
 | 工具 | 作用 |
 |---|---|
-| `scripts/ls-rpc-snapshot.sh` | 从二进制抽取 `LanguageServerServiceHandler.<Method>` 清单（当前基线 **370 个**），与基线 `internal/proxy/testdata/ls_rpc_methods.txt` 比对：列出新增/消失，**已使用的 RPC 消失时退出码为 1**。升级核对完后 `--update` 刷新基线 |
+| `scripts/ls-rpc-snapshot.sh` | 从二进制抽取 `LanguageServerServiceHandler.<Method>` 清单（数量见页首），与基线 `internal/proxy/testdata/ls_rpc_methods.txt` 比对：列出新增/消失，**已使用的 RPC 消失时退出码为 1**。升级核对完后 `--update` 刷新基线 |
 | `internal/proxy/ls_rpc_contract_test.go` | 离线契约测试：Go/Web/Android/iOS 源码里引用的 RPC 名必须在基线中，拼错或被移除会让 `go test` 失败 |
 | `scripts/ls-rpc-probe.sh` | 对本机 language_server 发 ConnectRPC(JSON) 请求，用于探测形状；只探测只读方法 |
 

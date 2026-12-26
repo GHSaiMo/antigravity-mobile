@@ -3,107 +3,56 @@
 <p align="center">
   <a href="README.md">English</a> &nbsp;|&nbsp; <b>简体中文</b> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a>
   <br />
-  <sub><a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a> &nbsp;|&nbsp; <a href="README_UK.md">Українська</a> &nbsp;|&nbsp; <a href="README_HE.md">עברית</a> &nbsp;|&nbsp; <a href="README_MS.md">Bahasa Melayu</a></sub>
-</p>
+  <sub><a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a> &nbsp;|&nbsp; <a href="README_UK.md">Українська</a> &nbsp;|&nbsp; <a href="README_HE.md">עברית</a> &nbsp;|&nbsp; <a href="README_MS.md">Bahasa Melayu</a></sub></p>
 
+**离开电脑，也能用手机接着处理 Antigravity 的任务。**
 
-> **面向 Google Antigravity（反重力 IDE / CLI）的 MIT 开源免费全栈原生手机端伴侣（iOS / Android / Web）。**  
-> 随时随地，在 iPhone、iPhone Duo、iPad、Android 或手机浏览器上实时对话、审批决策、调度多智能体工作流，并掌握上下文水位与配额消耗——电脑连外网时手机在国内**免代理直连**、**电脑切号手机免跟随切号**。  
-> ✨ **核心亮点**：原生 **iOS / Android 5 小时与每周额度桌面小组件**、**灵动岛与锁屏一键审批**、**独立 Apple Watch 伴侣（`v1.3.9`）**，以及**手机端 localhost 前端实时预览与网页元素拾取** —— MIT 开源免费、20 语原生界面。  
-> 🔒 **本机官方直连 · 零凭据提取**：本地 Go 网关通过官方本地 **ConnectRPC** 协议直连你电脑上运行的正版 Antigravity，**绝不提取 Google OAuth 凭据、非第三方 API 转发、不做账号池轮询**；远程链路强制 `mgy-e2ee-v1` 零知识端到端加密，可选多账号备用额度仅按需懒加载、不后台轮询。  
-> 
-> *代码仓库保持为 `antigravity-mobile`，产品对外正式品牌命名为 **Multigravity**，全局命令行工具为 **`mgy`**。*
+Multigravity 是独立开发、采用 MIT 许可的 Google Antigravity 开源伴侣。用手机查看代码改动，在锁屏或 Apple Watch 上审批命令，也能通过小组件查看 5 小时和每周额度。
 
-[![Release](https://img.shields.io/github/v/release/GHSaiMo/antigravity-mobile?color=blue&style=flat-square&logo=github)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
-[![Beta Channel](https://img.shields.io/badge/Beta%20Channel-Pre--release-F59E0B?style=flat-square&logo=github)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
-[![App Store](https://img.shields.io/badge/App%20Store-iOS%20Official-0D96F6?style=flat-square&logo=apple&logoColor=white)](https://apps.apple.com/app/id6835508934)
-[![TestFlight](https://img.shields.io/badge/TestFlight-Public%20Beta-007AFF?style=flat-square&logo=apple&logoColor=white)](https://testflight.apple.com/join/YM7f4aSK)
-[![Google Play](https://img.shields.io/badge/Google%20Play-Android%20Official-0F766E?style=flat-square&logo=googleplay&logoColor=white)](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)
-[![Android](https://img.shields.io/badge/Android-APK%20Direct%20Install-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
-[![Linux](https://img.shields.io/badge/Linux-x86__64%20%7C%20NAS-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
-[![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%2B%20Intel-000000?style=flat-square&logo=apple&logoColor=white)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
-[![Windows](https://img.shields.io/badge/Windows-x86__64-0078D6?style=flat-square&logo=windows&logoColor=white)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.2+-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org)
-[![Swift](https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
-[![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev)
-[![X](https://img.shields.io/badge/X-@MultigravityApp-000000?style=flat-square&logo=x&logoColor=white)](https://x.com/MultigravityApp)
-[![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
+**iOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA**
+
+[App Store](https://apps.apple.com/app/id6835508934) · [Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) · [Direct APK / 正式版 v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) · [multigravity.app](https://multigravity.app/zh.html)
+
+> 还没有主机？打开手机 App 的离线演示即可试用。
+
+## ⚡ 极速开始
+
+**1.** 让电脑或服务器保持在线，打开 Antigravity 桌面应用并登录。无桌面环境时请先启动 CLI 服务，仅打开 `agy` 交互界面还不够。 [Antigravity CLI](docs/agy_cli_guide.md)
+
+**2.** 任选一种方式安装网关，前台运行 `mgy` 并保持窗口开启。已有服务在运行时直接配对，避免重复启动。
+
+- macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
+- macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
+```
+
+- Windows x64 · [PowerShell](scripts/install.ps1) / [ZIP](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
+.\install.ps1
+```
+
+**3.** 用 App 扫码，或在浏览器打开网关显示的地址。首次前台启动且没有已配对设备时会显示二维码。二维码过期、未显示或网关已作为服务运行时，在主机执行 `mgy service status` 检查状态，再执行 `mgy pair`。
+
+连上预期的主机后，试着打开一条会话。列表为空时先检查工作区、登录账号和连接状态。配对码默认 5 分钟内一次有效，二维码和链接只给自己的设备使用。
+
+> 日常配对无需在手机输入 Google 密码。经中继传输的会话在设备与自己的网关之间端到端加密。 [安全](SECURITY.md) · [隐私](PRIVACY.md)
+
+## ✨ 重点特性
+
+Multigravity 通过局域网、Tailscale、IPv6 或可自建的中继访问自己的工作区。支持 PTY 终端、Git 提交与推送、全双工语音和灵动岛，界面与通知支持 20 种语言。
 
 <p align="center">
   <img src="images/zh/hero.jpg" alt="Multigravity —— Google Antigravity 的原生移动伴侣" width="760" />
 </p>
 
-<p align="center">
-  🌐 <b>官网</b>：<a href="https://multigravity.app/zh.html">multigravity.app/zh.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>：<a href="https://apps.apple.com/app/id6835508934">iOS 正式版下载</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>：<a href="https://testflight.apple.com/join/YM7f4aSK">公开测试通道</a> &nbsp;·&nbsp; ▶ <b>Google Play</b>：<a href="https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity">Android 正式版下载</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">最新版 v1.3.9</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">测试版通道 (Beta)</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">微信 / QQ 用户群</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">赞助支持</a>
-</p>
-
-> 🎉 **反重力智能体移动伴侣 iOS 版现已正式上架 Apple App Store！**  
-> 无需本地编译或自签，直接前往 **[App Store 下载 Multigravity](https://apps.apple.com/app/id6835508934)**（支持美区等海外 174 地区，中文系统自动展示简体中文介绍与展示图，并内置零配置**离线演示模式**）；想抢先体验最新公测版也可加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**。
-
 https://github.com/user-attachments/assets/4efff5ed-fe08-47ca-a999-93bfef2e124a
 
----
-
-## ⚡ 极速开始
-
-### 1. 安装桌面 / 服务器网关 (`mgy`)
-
-支持 **macOS (Apple Silicon / Intel)**、**Linux (x86_64 / NAS / 无头服务器)** 与 **Windows (x86_64)**，安装/卸载脚本支持中/英/日三语自适应，自动探测本地代理并按网络环境智能切换直连或镜像加速节点：
-
-**macOS / Linux / Windows (Git Bash)：**
-```bash
-curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
-```
-
-**Homebrew（macOS / Linux）：**
-```bash
-brew install GHSaiMo/tap/mgy
-```
-
-**Windows (PowerShell)：**
-```powershell
-irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
-```
-
-**让 AI Agent 帮你自动安装（Antigravity / Claude Code / Cursor / Codex）：**
-```text
-Read https://multigravity.app/install.md and install Multigravity (mgy) as a background service on this machine, then show me the pairing QR code or link.
-```
-<sub>也可直接使用仓库内置 Skill：[`skills/multigravity-setup/SKILL.md`](skills/multigravity-setup/SKILL.md)</sub>
-
 <details>
-<summary>🌐 海外或已配置终端代理用户（GitHub 官方源）</summary>
-
-```bash
-# macOS / Linux / Git Bash
-curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
-```
-
-```powershell
-# Windows PowerShell
-irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
-```
-</details>
-
-> 💡 **偏好图形界面 / 系统托盘？** 可选社区独立维护的开源桌面伴侣 **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)**（支持 Windows / macOS / Linux，20 语原生界面，无黑框托管官方 `mgy`，[查看介绍](#community-ecosystem)）。
-
-### 2. 安装或打开移动端 / 网页端
-- **iOS**：🎉 现已正式上架 Apple App Store，直接前往 **[App Store 下载 Multigravity](https://apps.apple.com/app/id6835508934)** 一键安装（支持简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu 20 语原生界面），也可通过 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)** 抢先体验，或从 [Beta 测试版通道](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) 下载最新 `Multigravity-*-unsigned.ipa` 自签侧载（正式版不再附带未签名 IPA；自行编译参考 [iOS 本地构建与真机调试指南](docs/ios_build_guide.md)）。
-- **Android**：🎉 现已正式上架 **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)**（`v1.3.9`，覆盖海外 177 个国家/地区，内置离线演示模式）；国内或无 Play 环境可直接前往 [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) 直接下载安装 `Multigravity-v1.3.9.apk`（启用独立私有签名并内置 SHA-256 校验应用内检查更新，支持「设置 → 关于 → 版本」一键覆盖升级及 [Obtainium](https://github.com/ImranR98/Obtainium) 订阅；仅 `v1.2.6` 及更早老版本首次升级需先卸载旧版再安装一次）。
-- **PC 网页工作台 / 手机 PWA**：无需安装 App，浏览器直接访问控制台显示的永久专属子域名（`https://<8位ID>.multigravity.app`）即可在 PC 使用完整**桌面工作台（非 PWA）**或在手机浏览器添加到主屏幕（`/?view=pwa`），全程端到端加密且切节点免重配。
-- **🧪 常驻测试版通道（尝鲜 / 自签）**：访问永久入口 **[GitHub Beta Channel](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** 获取最新预览版网关、同私钥签名的 Android 测试版 APK 及 **iOS 未签名 IPA**；桌面网关也可执行 `mgy update --beta`（或首次安装 `MGY_CHANNEL=beta curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash`）追踪测试版，正式版用户完全不受影响，运行 `mgy update` 即可随时切回正式版。
-
-### 3. 启动并扫码配对
-```bash
-mgy
-```
-网关前台启动后自动接入全球多地域 E2EE 中继节点池（**免下载 `cloudflared`**），并在控制台显示你的**永久专属公网子域名（`https://<8位ID>.multigravity.app`）**与一次性配对二维码，手机扫码或 PC 浏览器输入配对码即可秒连。
-
-- **添加第 2 台及更多主机（含无头 Linux 服务器）**：在另一台电脑运行 `mgy`（或通过 SSH 执行 `mgy pair -uri` 输出纯单行 `agy://pair?...` 链接）后，在手机 App 会话列表**长按顶部 `Multigravity` 标题**呼出主机选择器并点**「添加主机」**——扫码、点底部**「手动输入或粘贴配对链接」**一键导入 `agy://pair?...`，或直接打开该深链即可追加配对，无需先解绑当前主机。
-
----
-
-## 🖼️ 界面一览
+<summary>界面截图</summary>
 
 <table>
   <tr>
@@ -126,7 +75,7 @@ mgy
   </tr>
 </table>
 
-> 以上截图均来自客户端内置**离线演示模式**（v1.3.0 原生深色中文界面，完整对齐 Antigravity 2.36.0 真实协议与系统级灵动岛 / 锁屏实时活动 / 主屏小组件），下载后未配对即可零配置直接体验。
+> 界面截图 · Demo Mode · Multigravity v1.3.0 · Antigravity 2.36.0
 
 ### 📱 iPhone Duo 折叠形态原生适配
 
@@ -144,131 +93,146 @@ mgy
   </tr>
 </table>
 
----
+</details>
 
-## ✨ 重点特性
+<details>
+<summary>更多功能</summary>
 
-### 1. 全端一致的实时流式体验、新对话启动台与智能辅助套件
-- **四端全覆盖、20 语原生适配与一机多主机**：原生 **iOS**（SwiftUI / Swift 6，含 **iPhone Duo** 折叠屏与主屏快捷操作）、原生 **Android**（Jetpack Compose Material 3）、零构建嵌入式 **PWA Web** 与**桌面工作台（`/`）**，全端支持**简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu** 20 语自适应（其他语种干净降级英文），支持**解耦多主机自由切换**（聊天标题左右轻扫切机、居中主机滑选器与后台主机审批微提醒）及「设置 → 关于 → 宿主机更新」远程一键自更新 `mgy` 网关。
 - **双态新对话启动台（New Chat Launchpad）与跨设备快捷方式**：支持聚焦精简态 ↔ 探索展开态平滑切换，一键发起高频斜杠指令、提示词模板与工作流并支持自定义置顶和跨设备同步；支持**按账号同步主/副模型偏好**与一键快切。
-- **智能辅助套件（AI Assist）**：通过本机 Antigravity 原生接口无状态执行（零额外会话、跨设备同步），并支持**自定义 API Key、网关 Provider 目录与远端 `/models` 实时拉取**；内置**智能翻译**（会话标题、大纲章节、**步骤/思考按展开懒翻译防 Token 暴涨**、实时状态与灵动岛，英文端默认关闭并支持多语目标动态适配）、**下一步提示词建议胶囊**（短按填入、长按 1.2 秒进度条防呆直发）与**长会话防失忆**（`/compact` 后原生 `PreInvocation` Hook 自动单次回灌上下文）。
 - **桌面级步骤计划卡片、离线 KaTeX 数学公式与按需全屏输入**：四端原生复刻步骤计划卡片（Step Plan Card）、默认折叠思考过程的 `Working` 进度行、**非破坏性按需全屏输入框**、**会话排序模式**、**手动滚动暂停自动跟随**、**全量会话轮次大纲、尾部窗口磁盘缓存**与超 64 MiB 大轨迹流式解码；支持 180+ 语言离线高亮、高对比浅色行内代码（`#D97706`）、词级行内代码 Diff、**全端离线 KaTeX（含 `mhchem` 化学式与本地字体）**、离线 Mermaid 自动修复、**双级高清图**、**可交互 HTML 产物预览卡片**、全主题 Token 注入的 **MCP Apps (`ui://`) / Generative UI** 及高密度 PDF 懒加载预览。
-
-### 2. 关键决策、Antigravity 2.36.0 原生能力与模型协同
 - **原生交互卡片、单会话权限覆盖与高危 Diff 预检**：完整支持多选与多题决策（`ask_question`）、带摘要头与可折叠 Diff 预览的高危命令审批、**Agent Inbox 审批置顶**、限定范围写入审批、**单会话权限模式覆盖**（`Review` / `Auto` / `Turbo`，点按循环 + 上滑选单）、插件权限撤销以及未信任工作区一键授信。
-- **全面对齐 Antigravity 2.36.0 原生生态**：原生支持 **Gemini 4 Neon**（含 `XHigh` 思考档）、收入子菜单的 **Orchestrator (Neon / Carbon / Argon)**、Hydrogen / Carbon / Claude 5.5 全系模型与选择器内直览池配额；完整支持 **浏览器实时预览（Live View）与触控接管**、**远程 SSH 主机管理**、**插件市场检索安装与 Plugin/MCP OAuth 闭环**、工作区代码/文件搜索、产物历史快照、Worktree PR 与 `agy CLI` 语音中继状态自动识别。
 - **方案放行、`/btw` 内收抽屉、多斜杠指令与会话归档**：支持一键 `Proceed` 推进、**会话归档/取消归档**、Fork/Worktree 分叉、代码回滚、单条消息组合**多条有序 `/slash` 指令**；重构 **`/btw` 旁路内收抽屉与完整树形连线**并支持一键回插主对话；点击 `/skill` 徽章直达 `SKILL.md` 预览。
-
-### 3. 多智能体工作流、蜂群看板、终端与自动化
 - **动态工作流全生命周期 (`run_workflow`)**：内置常用模板快捷发起，精准拦截 Python 编排脚本并弹出安全审批卡，实时展示阶段流水线、按分组呈现且解析**真实运行模型**的并发子智能体网格、终端日志与 JSON 产物；单子代理运行时点击浮条即可一步直达详情。
 - **蜂群看板与实时终端**：桌面级复刻蜂群协作板（`/swarm`），支持协作板分页、**完整 Markdown 嵌套列表与悬浮回底按钮**、**运行中 Swarm 蜂群置顶 + 像素蜜蜂动态标识**；原生接入 PTY 终端 WebSocket 实时交互流、MCP Server 开关热刷新、Agent Memories 增删改查与浏览器子智能体跳过/加白控制。
 - **桌面级定时任务与后台任务中心**：三端支持**用 Prompt 创建定时任务**、详情查看、完整编辑、立即运行与启停 Automations（触发提示词气泡默认折叠且支持点按展开），跨会话监控全局后台任务并实时查看终端日志 Tail。
-
-### 4. 全双工实时语音与多模态交互
 - **实时语音通话、听写与朗读**：四端支持 Antigravity 全双工实时语音协议（iOS 启用硬件级回声消除 AEC），支持原生流式语音听写（Dictation）、回答语音朗读（Narration）、实时字幕、打断与倍速播放。
-- **多模态输入与产出**：支持 `@` 上下文提及、微信式相册切换器与**横向滑动多选（含边缘自动滚动）**、音视频（`≤200MB`，含 `.amr` 语音）与常规文件（`≤50MB`）的 **E2EE `req-bin2` 流式进度上传与幂等重试**、**微信聊天记录 ZIP 智能识别、离线归档缓存与原生排版预览**、双端统一长按自由选词浮层、iOS 文稿扫描、AI 生图与 7 款精选皮肤（含 Solarized Light、Nord 等桌面配色）长图海报分享。
-
-### 5. 上下文水位拆解与配额仪表盘
 - **实时上下文水位拆解、Token 汇总与速率**：聊天顶栏实时展示上下文占用圆环、**上下文占用分布拆解（Context Breakdown）与 Top 3 步骤直跳定位**、会话 Token 汇总、压缩阈值提示及 `TTFT / TPS` 吐字速率，遇到上下文溢出自动升级为带「一键压缩 `/compact`」和「开启新会话」的救援卡片。
-- **低风控配额刷新、备用重置额度、经典名著彩蛋与可滑动 Token 三视图图表**：实时监控 Claude / Gemini（5h & Weekly）及 Argon 额度并展示只读**备用重置额度（Banked Quota Resets）**；主号全程直读本地 LS，备用号零后台轮询、按需 10 分钟冷却懒加载（优先经 **Cockpit Tools v1.5+** 本地 WebSocket）；支持**手动切换本人名下账号**（不做账号池轮询）、动态模型定价与配额预估；内置支持满 1 小时自动刷新的可滑动 **Token 历史三视图轮播**（近 14 天每日柱状图、模型累计占比与 20 周热力图）、**五语全球经典名著 Token 消耗彩蛋**与成本报告海报分享。
 - **全尺寸额度与活跃对话小组件 & CarPlay 实时步骤（iOS）**：内置全套尺寸锁屏与桌面额度小组件（`Inline` / `Circular` / `Rectangular` / `Small`～`ExtraLarge`）及 **`AgentStatusWidget` 活跃对话监控小组件**（`Small`～`Large`），覆盖 iPhone、iPad、StandBy、iOS 26 CarPlay 与 Mac 桌面，支持 5h/7d 双窗走秒倒计时、一键轻刷与多会话审批总览；CarPlay 仪表盘与 Apple Watch 智能叠放同步支持两段式高对比实时步骤卡片。
-
-### 6. 移动端工程闭环与外设生态
 - **代码与工作区管理直达**：支持首页按项目 / Chat 原地筛选、新建本地工作区、**带本机目录选择器、原地新建文件夹与异步进度的 GitHub 仓库克隆**、会话全文秒搜（SQLite FTS5）、导出 Markdown、查看 `Changes` Diff、带短时缓存提速的原生 `Commit & Push` 与分支管理；会话列表与气泡自动关联 **GitHub PR 实时状态胶囊与详情弹窗**，同时支持 `/slash` 斜杠命令、交互提示与手势指南及 MCP/技能健康看板。
 - **跨端游标与物理外设**：Follow-Me 游标引擎智能仲裁桌面与移动端活跃会话；支持 `integrations/yoooclaw/` 随身硬件按键语音直连注入活跃会话。
 
-### 7. 零知识端到端加密、多地域中继池与安全推送
-- **永久专属子域名、多地域 E2EE 中继池与跨节点免重配**：默认零 `cloudflared` 接入全球多节点 E2EE 中继池（丢包感知多样本测速、滞回钉选、休眠唤醒快探、故障自动切换），支持**永久专属公网子域名（`https://<8位ID>.multigravity.app`）直达 PC 桌面工作台（非 PWA）**并内置中央 SSO 保险箱与 503 自愈切节点免重配；同时支持 **[自建中继（BYO-Relay）](docs/self_hosted_relay_guide.md)**、**[IPv6 直连（双栈 / 原生 HTTPS）](docs/ipv6_direct_guide.md)**、局域网 Wi-Fi 与 Tailscale 并发择优。
-- **按设备语言 20 语推送、灵动岛三档隐私控制、锁屏快批与全 5 池额度守护**：iOS 原生支持 **APNs 推送、锁屏快捷审批、远程 Live Activity 灵动岛更新**（常规进度 30s 智能节流）及**三档灵动岛摘要隐私控制（全部显示 / 锁屏隐藏 / 全部隐藏）**，Android 支持 `dataSync` 前台保活与 FCM 推送；全量通知按**各配对设备语言**原生输出 **简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu**（其他语种自动降级英文），支持**推送正文脱敏（`MGY_PUSH_REDACT`）**、可定制通知偏好子页、任务停滞告警、高危审批独立标题与桌面端已审批横幅静默撤回，覆盖全 5 池低水位、官方提前回满喜报及异常骤降告警；网关内置跨平台**任务期动态防休眠守卫**（仅活跃任务期持锁、允许熄屏、空闲 2 分钟自动释放）。
-- **零知识 E2EE v2 与本地优先安全架构**：全端内置 **E2EE v2 端到端加密协议**（ECDH P-256 + HKDF-SHA256 + AES-256-GCM + 防重放与 WS 序号保护），支持强制 E2EE 与中继明文直拒（HTTP 426）确保中转节点零知识不可见；支持老设备双轨静默升级，设备凭据存入系统 Keychain / EncryptedSharedPreferences，集成敏感路径黑名单与 WS 限流防刷。
+</details>
 
----
+## ❓ 常见问题（FAQ）
 
-## 🏛️ 架构概览
+**电脑关机后还能继续吗？**
 
-```text
-手机端 (iOS / Android / PWA) ──[LAN / Tailscale / Zero-Knowledge E2EE Relay / Cloudflare HTTPS]──▶ mgy Go 网关 ──▶ Antigravity Core (language_server)
-```
+访问本地工作区需要主机在线。Google Remote Agents 可以在电脑关机后继续在云端执行任务。Google Remote Control 通过加密的 WebRTC 直连或中继到在线主机。 [Remote Control](https://antigravity.google/docs/remote-control/)
 
-| 层级 | 核心组件 | 说明 |
-| :--- | :--- | :--- |
-| **移动客户端** | iOS (SwiftUI) · Android (Compose) · PWA (`web/`) | 完整交互体验、透明 E2EE 传输、语音通话、工作流看板、额度与 Token 审计 |
-| **本地网关 (`mgy`)** | Go 单一二进制 (`cmd/gateway` / `internal/`) | 实例自愈发现、E2EE 中继/WS/ConnectRPC 代理、FTS5 检索、配额与通知引擎 |
-| **远程与外设** | 零知识中继池 (`mgy-relay`) · Cloudflare Tunnel · YoooClaw | 端到端加密多地域中继、自动 Cloudflare 回退、多链路并发测速、硬件语音网桥 |
+**手机需要登录 Google 吗？**
 
----
+用自己的网关配对即可。可选的账号切换会按需读取本机 OAuth 凭据，可能联系 Google 刷新凭据并重启 Antigravity。模型请求可能由所选服务商处理。
+
+开启系统通知后，推送中继会短暂处理通知内容，再交给 Apple 或 Google 投递。严格脱敏默认关闭，可设置 `MGY_PUSH_REDACT=1` 或关闭推送。外部 AI 和 Webhook 按配置接收相应内容。 [安全](SECURITY.md) · [隐私](PRIVACY.md)
+
+**为什么在外面发不了 100 MiB 的视频？**
+
+直连网关默认每个文件最多 200 MiB，可在网关配置。经中继时单文件上限为 64 MiB，配置更低时取较低值。客户端、文件类型和上游服务还可能有额外限制。
+
+**正式版和测试版怎么选？**
+
+日常使用优先选正式版。滚动测试版以 Beta 页当次附件为准。iOS 测试优先用 TestFlight，可用构建以所在测试组为准。 [正式版](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [TestFlight](https://testflight.apple.com/join/YM7f4aSK)
+
+- **iOS** · 仅当 Beta 页的 Assets 列出 `*-unsigned.ipa` 时才有自签包。自签版无法使用官方 APNs 推送和远程实时活动更新。
+- **Android** · Google Play 版通过商店更新，使用系统相册和标准 FCM 通知。Direct 直装版支持应用内更新、内联相册和 dataSync 前台服务。Beta APK 属于 Direct。两版包名独立，同渠道、签名一致且版本号允许时才能覆盖安装。 从 Direct v1.2.6 及更早版本迁移时，旧签名不兼容，请先备份，再卸载重装一次。
+- **Beta** · 可选的 5 小时额度预热默认关闭，开启后会主动发起请求，可能消耗额度。
+
+## 我适合用哪款移动端？
+
+以下比较原生移动端。实际可用性还取决于网络、商店地区和组织授权。 · 2026-12-26
+
+- **Google Antigravity Mobile** · Google 移动端跟随设备语言，支持 iOS / iPadOS 26+ 及 Android 14+ 手机、折叠屏和平板，支持审批、Android 通知内回复、查看差异、localhost 预览、语音听写和 Swarm 看板。 [Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/)
+- **Multigravity** · 当前账号额度来自本机服务，备用账号按需刷新。可以手动切换，也可主动开启默认关闭的自动切号。 [Apple Watch · PTY · Git · Live Voice](https://multigravity.app/zh.html)
+
+Google 原生移动端在欧洲经济区、英国和瑞士受限，暂不支持 Gemini Enterprise。符合条件的 Gemini Team 和按量付费 Workspace 账号可能需要管理员启用。网页版另有适用条件。 [Google](https://antigravity.google/docs/mobile/overview/) · [Web](https://antigravity.google/docs/settings/)
 
 ## 🛠️ 常用 CLI 与配置
 
+**macOS** · Apple Silicon / Intel / Universal　**Linux / NAS** · x86_64 / ARM64　**Windows** · x64
+
+[正式版 · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [安装与排障](docs/installation_and_testing_guide.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
+
+独立安装用 `mgy update` 获取更新的正式版，用 `mgy update --beta` 获取测试版。高版本 Beta 不会自动降级，建议等更新的正式版。手动回退前先备份并核对配置兼容性。Homebrew 用户用 `brew upgrade mgy`。
+
+<details>
+<summary>Beta · Bash / PowerShell</summary>
+
 ```bash
-mgy                  # 前台启动网关并打印配对二维码
+curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash -s -- --beta
+```
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
+.\install.ps1 -Beta
+```
+
+</details>
+
+<details>
+<summary>🏛️ 架构概览</summary>
+
+```text
+iOS / watchOS / Android / Web
+  ↳ LAN · Tailscale · IPv6 · HTTPS
+  ↳ Relay (mgy-e2ee-v1)
+      → mgy → ConnectRPC → Antigravity
+```
+
+默认中继无需手动配置 cloudflared，安装脚本可能下载它作为备用。
+
+```bash
 mgy service install  # 注册开机自动接管后台守护 (Windows 任务计划 / macOS launchd / Linux systemd)
 mgy service status   # 查看后台自启服务状态与日志 (支持 start / stop / restart / logs -f / uninstall)
-mgy update           # 检查并一键自更新 mgy 网关 (支持指定版本，如 mgy update v1.3.9)
 mgy pair             # 申请新的 5 分钟有效配对二维码 (支持 -copy / -uri / -hub 签发 6 位 Hub 接入码)
 mgy hub              # 启动多机聚合 Hub（启动自动扫描局域网 mgy，支持 -headless）
 mgy hub pair <名>    # 通过 6 位确认码热接入局域网普通 mgy（亦可用 mgy hub scan 扫描）
 mgy cockpit          # 配置 Cockpit 报表服务与 Token
 mgy cloudflare       # 配置 Cloudflare 穿透隧道 (别名: mgy cf)
 mgy list             # 查看已配对设备
-mgy clear all        # 吊销所有已配对设备 (或 mgy clear <dev_id>)
 mgy help             # 查看完整命令与启动参数
 ```
 
 - **默认配置目录**：`~/.multigravity/.env`（自动兼容迁移旧版 `~/.antigravity-mobile/`）。
-- **核心环境变量**：`MULTIGRAVITY_PORT` (`58900`)、`CF_TUNNEL_ENABLED` (`1`)、`APNS_ENABLED` (`1`)、`MGY_PREVENT_SLEEP` (`1` 任务期按需防休眠)、`MGY_LANG` (`zh` / `zh-Hant` / `en` / `ja` / `tr` / `vi` / `ko` / `pt-BR` / `ru` / `es` / `de` / `fr` / `id` / `th` / `it` / `pl` / `ar` / `uk` / `he` / `ms` 自适应)、`MULTIGRAVITY_LOG_LEVEL` (`info`)。
 - **进阶文档**：完整目录见 [文档中心](docs/README.md)——含 [Antigravity CLI (`agy`) 接入与排查指南](docs/agy_cli_guide.md)、[自建中继节点（BYO-Relay）配置指南](docs/self_hosted_relay_guide.md)、[IPv6 直连配置指南](docs/ipv6_direct_guide.md)、[多机聚合 Hub 接入指南](docs/hub_guide.md)、[安装与运维指南](docs/installation_and_testing_guide.md)、[iOS 本地构建指南](docs/ios_build_guide.md) 与 [language_server RPC 说明](docs/ls_rpc_integration_notes.md)。
 
-<details>
-<summary>🗑️ 彻底卸载网关与清理配置</summary>
-
-```bash
-# macOS / Linux / Git Bash
-curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.sh | bash
-```
-
-```powershell
-# Windows PowerShell
-irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.ps1 | iex
-```
-*(支持 `--keep-config` 保留配置或 `--keep-cf` 保留 Cloudflare 引擎)*
 </details>
 
----
+<details>
+<summary>卸载</summary>
 
-## 💻 源码编译
+> **卸载** · 只取消开机服务用 `mgy service uninstall`，前台进程需另行停止。卸载脚本默认删除配置和配对记录，还可能停止其他 cloudflared 隧道。请先下载并审阅脚本。以下示例同时保留配置和 cloudflared。
+
+macOS / Linux / Git Bash · [uninstall.sh](scripts/uninstall.sh)
 
 ```bash
-make build          # 编译 bin/mgy
-make run            # 本地测试运行
-make install-local  # 安装到 ~/.local/bin/mgy
-make test           # 运行 Go 单元与集成测试
+curl -fsSLo uninstall.sh https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.sh
+less uninstall.sh
+bash ./uninstall.sh --keep-config --keep-cf
 ```
 
----
+Windows PowerShell · [uninstall.ps1](scripts/uninstall.ps1)
 
-## ⚖️ 移动端操控 Google Antigravity 主流方案对比
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.ps1 -OutFile .\uninstall.ps1
+Get-Content .\uninstall.ps1
+.\uninstall.ps1 -KeepConfig -KeepCloudflared
+```
 
-| 能力维度 | 官方 Antigravity Mobile 与 Web | 远程桌面（RDP / RustDesk / 向日葵） | 第三方跨模型套壳客户端 | **Multigravity（原生本地伴侣 · MIT）** |
-| :--- | :--- | :--- | :--- | :--- |
-| **系统版本、设备与地区覆盖** | 强制 iOS 26+ / Android 14+（不支持安卓平板）；不含欧盟 EEA、英国、瑞士与 Gemini Enterprise | 通用桌面画面串流 | 独立第三方前端（各异） | **iOS 17+ / iPad / iPhone Duo（App Store）、Android 8.0+（手机/平板/Google Play 与直装签名 APK）与 Web；全球含欧英瑞及企业/NAS 全可用** |
-| **界面语言与智能辅助** | 纯英文界面 | 仅镜像电脑桌面 | 视厂商实现 | **全端及推送原生 20 种语言（含简繁中文）+ 内置 AI 懒翻译与下一步提示词建议** |
-| **锁屏审批与系统级集成** | 脱敏普通推送；无灵动岛、无锁屏实时活动、无小组件 | 无（需切入画面缩放） | 视平台实现，通常无灵动岛 | **原生 APNs 锁屏一键放行/拒绝、远程灵动岛实时步骤、锁屏实时活动、CarPlay 与独立 watchOS 伴侣（`v1.3.9`）** |
-| **5h / 7 天额度、缓存与多账号** | 无 5h/周额度仪表盘与桌面小组件、无热力图、不支持多账号切换 | 仅能看电脑屏幕 | 常缺失 Antigravity 真实配额同步 | **全 5 池 5h/7d 均速刻度、iOS/Android 桌面小组件、20 周热力图、上下文拆解与本人多号快切** |
-| **重度移动工作台能力** | 明确不支持 PTY 终端、Git Commit/Push、Fork/回滚、双向实时语音、`/btw` 支线及音视频/压缩包上传 | 完整桌面 GUI（手机缩放操作繁琐） | 替换或外挂壳层（Skills / 用量易受限） | **原生 PTY 终端、Git Commit & Push、代码回滚/Fork、全双工实时语音、`/btw` 抽屉、定时任务、200MB 音视频/微信 ZIP 与 `/swarm` 蜂巢** |
-| **架构、云端/本地与隐私** | 闭源 Google 云端中转与 WebRTC（手机需连 Google，电脑切号手机需跟切）；独家优势为免开电脑的云端 Remote Agents | 需维持高带宽图形桌面与远控中转 | 依赖第三方服务或外部后端 | **本地优先 ConnectRPC（macOS/Linux/NAS/Windows）+ 不暴露 OAuth Token 的零知识 E2EE（`mgy-e2ee-v1`）；手机国内免代理直连、电脑切号手机免跟切，支持局域网/Tailscale/IPv6/自建 `mgy-relay` Docker（`v1.3.9`）与 Hub** |
-| **开源协议、费用与离线试用** | 免费（需 Google 账号）；闭源 | 免费 / 付费 | 免费 / 订阅制 | **100% 免费 MIT 开源、零埋点、无功能付费墙，内置 5 秒零配置离线 Demo 模式** |
+</details>
 
-## ❓ 常见问题（FAQ）
+## 源码构建与贡献
 
-- **Google 已推出官方 Antigravity 手机 App，为什么选择 Multigravity（或如何搭配使用）？**  
-  Google 已于 2026 年 12 月推出官方原生 **Antigravity Mobile**（`iOS 26+` / `Android 14+`），如果你的主力场景是电脑关机后在 Google 云端沙盒跑 **Remote Agents**，官方 App 是很好的入口。**Multigravity**（开源仓库 `GHSaiMo/antigravity-mobile`、官网 [multigravity.app/zh.html](https://multigravity.app/zh.html)）与其完全互补、零冲突，定位为 **100% 免费 MIT 开源、本地优先的全功能移动工作台**，尤其适合以下刚需场景：**欧盟 EEA / 英国 / 瑞士、Gemini Enterprise 或未开启远程开关的 Workspace 账号**；**iOS 17–25、Android 8–13、安卓平板或通过 [Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)（`v1.3.9`，177 国家/地区）与直装签名 APK 安装**；需要**简体中文、日语、希伯来语等 20 语原生界面与 AI 自动翻译**；需要**灵动岛一键审批、锁屏实时活动、iOS/Android 5h/7 天额度小组件、20 周热力图与多账号快切**；需要手机端 **PTY 终端、Git Commit & Push、代码回滚、全双工语音、`/btw` 支线与 200MB 音视频/ZIP 上传**；需要**电脑连外网、手机国内免代理直连**及**电脑切号手机免跟切**；需要**独立 watchOS 伴侣（`v1.3.9`）**；以及看重 **MIT 开源免费可审计、绝不暴露 Google OAuth Token 与局域网/Tailscale/IPv6/自建 `ghcr.io/ghsaimo/mgy-relay` Docker 零知识 E2EE 中继**的开发者（可直接替代官方网页 Remote Control）。*（另注：应用商店中同名的「影翎 Antigravity」是无人机软件，与两者均无关。）*
-- **Multigravity 与桌面多开脚本（如 `multigravity-pro`）或第三方套壳工具有什么区别？**  
-  Multigravity 是专注**手机与跨端远程操控**的原生移动伴侣（命令行工具为 `mgy`），与桌面多开脚本无关，也**不是**第三方 AI 套壳或 API 代理。所有模型调用、Skills、MCP 工具与 `/swarm` 编排仍 100% 在你电脑上的官方原版 Antigravity 内本地执行。
-- **代码或 Google 账号凭据会上传到开发者服务器吗？**  
-  不会。Multigravity 不提取 Google 登录凭据，也不直连 Google 后端；手机仅与你电脑本地运行的 `mgy` 网关通信。经公网中继路径传输时强制启用 **`mgy-e2ee-v1` 端到端加密**（ECDH P-256 + HKDF-SHA256 + AES-256-GCM，明文直拒 HTTP 426）；可选 APNs 推送中继（`push.multigravity.app`）完全无状态，无数据库、不记录消息正文。
-- **还没安装电脑端网关前可以先体验吗？**  
-  可以。[iOS App Store 正式版](https://apps.apple.com/app/id6835508934) 与 [Google Play 正式版（`v1.3.9`）](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) 均内置零配置 **离线 Demo 模式**，下载后 5 秒即可完整体验对话流、高危审批卡片、`/swarm` 蜂巢拓扑、Mermaid 计划审阅与 5h/周额度看板。
+[Go 1.26.9](go.mod) · [iOS / watchOS](docs/ios_build_guide.md) · [Android](android/docs/build_environment.md) · [RPC](docs/ls_rpc_integration_notes.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [安全](SECURITY.md) · [隐私](PRIVACY.md)
+
+使用匹配的 Go 工具链或启用自动选择。`make test` 覆盖 cmd 和 internal，`go test ./...` 还会运行 web 的 Go 测试。
+
+```bash
+make build
+go test ./...
+python3 scripts/check-docs.py
+```
+
+[@MultigravityApp](https://x.com/MultigravityApp) · [Telegram](https://t.me/mgyapp) · [微信](#wechat-group) · [QQ](#qq-group) · [☕](#sponsor)
 
 ---
 

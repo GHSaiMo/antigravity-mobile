@@ -7,6 +7,8 @@
 > **適用版本**：閘道 `mgy >= v1.3.0`（最早於 `v1.2.9-hotfix.1` 引入，現已完整內建於正式版），**預設維持純 IPv4 (`tcp4`) 關閉狀態**，按需手動開啟，對現有用戶零影響。  
 > **手機端**：iOS / Android 無須額外設定即可直接使用 **DDNS + HTTPS** 方式直連。
 
+> 獨立安裝時，以 `mgy update` 取得更新的正式版，以 `mgy update --beta` 取得測試版。較新的 Beta 不會自動降版，建議等待更新的正式版。手動降版前請先備份並檢查設定相容性。Homebrew 使用者請執行 `brew upgrade mgy`。
+
 ---
 
 ## 目錄
@@ -29,7 +31,7 @@
 在執行 `mgy` 的電腦終端機執行：
 
 ```bash
-# 升級至最新正式版（v1.3.0+，內建 IPv6 雙堆疊與原生 TLS 支援）
+# 正式版 · https://github.com/GHSaiMo/antigravity-mobile/releases/latest
 mgy update
 
 # 查看目前版本號

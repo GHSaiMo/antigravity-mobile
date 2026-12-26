@@ -3,109 +3,56 @@
 <p align="center">
   <a href="README.md">English</a> &nbsp;|&nbsp; <a href="README_ZH.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a>
   <br />
-  <sub><a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a> &nbsp;|&nbsp; <a href="README_UK.md">Українська</a> &nbsp;|&nbsp; <a href="README_HE.md">עברית</a> &nbsp;|&nbsp; <b>Bahasa Melayu</b></sub>
-</p>
+  <sub><a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a> &nbsp;|&nbsp; <a href="README_UK.md">Українська</a> &nbsp;|&nbsp; <a href="README_HE.md">עברית</a> &nbsp;|&nbsp; <b>Bahasa Melayu</b></sub></p>
 
+**Teruskan kerja dengan Antigravity apabila anda jauh dari meja.**
 
-> **Aplikasi Pendamping Mudah Alih & Kawalan Jauh Penuh untuk Ejen AI Google Antigravity.**  
-> Sembang masa nyata, kelulusan keputusan kritikal, aliran kerja berbilang ejen, penunjuk penggunaan konteks dan pemantauan kuota pada iPhone, iPhone Duo, iPad, Android atau pelayar mudah alih anda — bila-bila masa, di mana-mana jua.  
-> ✨ **Sorotan Utama**: Widget asli **iOS & Android untuk kuota 5 jam & mingguan**, **kelulusan satu ketikan melalui Dynamic Island & skrin kunci**, **Apple Watch kendiri (`v1.3.9`)**, serta **pratonton langsung localhost & pemilih elemen di telefon** — 100% percuma & sumber terbuka MIT dalam 20 bahasa.  
-> 🔒 **Jambatan ConnectRPC Setempat Rasmi · Tanpa Pengekstrakan Kelayakan**: Get laluan Go setempat berhubung terus dengan masa larian Antigravity rasmi pada komputer anda melalui **ConnectRPC** setempat — **tidak pernah mengekstrak token Google OAuth, tidak pernah bertindak sebagai perantara API pihak ketiga dan tidak pernah melakukan pengumpulan akaun (account pooling)**. Laluan Relay menguatkuasakan penyulitan hujung ke hujung tanpa pengetahuan `mgy-e2ee-v1` (E2EE), manakala semakan kuota pilihan bagi akaun sandaran dimuatkan secara malas atas permintaan tanpa tinjauan latar belakang.  
-> 
-> *Repositori ini dinamakan `antigravity-mobile`, jenama produk rasminya ialah **Multigravity**, dan alat CLI sejagatnya ialah **`mgy`**.*
+Multigravity ialah aplikasi pendamping bebas dan sumber terbuka bagi Google Antigravity di bawah lesen MIT. Semak perubahan pada telefon, luluskan arahan melalui skrin kunci atau Apple Watch dan pantau kuota lima jam serta mingguan dalam widget.
 
-[![Release](https://img.shields.io/github/v/release/GHSaiMo/antigravity-mobile?color=blue&style=flat-square&logo=github)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
-[![Beta Channel](https://img.shields.io/badge/Beta%20Channel-Pre--release-F59E0B?style=flat-square&logo=github)](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
-[![App Store](https://img.shields.io/badge/App%20Store-iOS%20Official-0D96F6?style=flat-square&logo=apple&logoColor=white)](https://apps.apple.com/app/id6835508934)
-[![TestFlight](https://img.shields.io/badge/TestFlight-Public%20Beta-007AFF?style=flat-square&logo=apple&logoColor=white)](https://testflight.apple.com/join/YM7f4aSK)
-[![Google Play](https://img.shields.io/badge/Google%20Play-Android%20Official-0F766E?style=flat-square&logo=googleplay&logoColor=white)](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)
-[![Android](https://img.shields.io/badge/Android-APK%20Direct%20Install-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
-[![Linux](https://img.shields.io/badge/Linux-x86__64%20%7C%20NAS-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
-[![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20%2B%20Intel-000000?style=flat-square&logo=apple&logoColor=white)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
-[![Windows](https://img.shields.io/badge/Windows-x86__64-0078D6?style=flat-square&logo=windows&logoColor=white)](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.2+-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org)
-[![Swift](https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
-[![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev)
-[![X](https://img.shields.io/badge/X-@MultigravityApp-000000?style=flat-square&logo=x&logoColor=white)](https://x.com/MultigravityApp)
-[![Telegram](https://img.shields.io/badge/Telegram-@mgyapp-26A5E4?style=flat-square&logo=telegram&logoColor=white)](https://t.me/mgyapp)
-[![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)](LICENSE)
+**iOS 17+ · watchOS 11+ · Android 8.0+ · Web / PWA**
+
+[App Store](https://apps.apple.com/app/id6835508934) · [Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) · [Direct APK / Versi stabil v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [TestFlight](https://testflight.apple.com/join/YM7f4aSK) · [multigravity.app](https://multigravity.app/ms.html)
+
+> Belum ada hos? Cuba mod demo luar talian dalam aplikasi mudah alih.
+
+## ⚡ Mula Pantas
+
+**1.** Pastikan komputer atau pelayan dalam talian dengan aplikasi desktop Antigravity terbuka dan akaun dilog masuk. Pada hos tanpa antara muka grafik, mulakan pelayan CLI. Membuka antara muka interaktif `agy` sahaja tidak mencukupi. [Antigravity CLI](docs/agy_cli_guide_en.md)
+
+**2.** Pilih satu kaedah pemasangan dan biarkan `mgy` berjalan di latar depan. Jika perkhidmatan sudah berjalan, teruskan ke pemadanan.
+
+- macOS / Linux · Homebrew　`brew install GHSaiMo/tap/mgy`
+- macOS / Linux / Git Bash · [install.sh](scripts/install.sh)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
+```
+
+- Windows x64 · [PowerShell](scripts/install.ps1) / [ZIP](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
+.\install.ps1
+```
+
+**3.** Imbas kod QR dalam aplikasi atau buka alamat gerbang dalam pelayar. Kod muncul semasa pelancaran pertama di latar depan jika tiada peranti dipadankan. Jika kod tamat tempoh, tidak muncul atau perkhidmatan sedang berjalan, semak `mgy service status` kemudian jalankan `mgy pair` pada hos.
+
+Buka perbualan pada hos yang betul. Jika senarai kosong, semak ruang kerja, akaun dan sambungan. Secara lalai, kod sah untuk sekali penggunaan dalam 5 minit. Rahsiakan kod QR dan pautan.
+
+> Pemadanan tidak memerlukan kata laluan Google pada telefon. Sesi melalui geganti disulitkan hujung ke hujung antara peranti dan gerbang anda. [Keselamatan](SECURITY.md) · [Privasi](PRIVACY.md)
+
+## ✨ Ciri Utama
+
+Multigravity bersambung ke ruang kerja melalui LAN, Tailscale, IPv6 atau geganti yang boleh dihoskan sendiri. Gunakan terminal PTY, Git Commit / Push, suara dupleks penuh dan Dynamic Island. Antara muka dan pemberitahuan menyokong 20 bahasa.
 
 <p align="center">
   <img src="images/ms/hero.jpg" alt="Multigravity — Aplikasi Pendamping Mudah Alih Asli untuk Google Antigravity" width="760" />
 </p>
 
-<p align="center">
-  🌐 <b>Laman Web Rasmi</b>: <a href="https://multigravity.app/ms.html">multigravity.app/ms.html</a> &nbsp;·&nbsp; 📱 <b>Panduan Mudah Alih</b>: <a href="https://multigravity.app/ms-mobile-guide.html">ms-mobile-guide.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>: <a href="https://apps.apple.com/app/id6835508934">Muat Turun untuk iOS</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>: <a href="https://testflight.apple.com/join/YM7f4aSK">Beta Awam</a> &nbsp;·&nbsp; ▶ <b>Google Play</b>: <a href="https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity">Muat turun untuk Android</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">Keluaran Terkini v1.3.9</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">Saluran Beta</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; ✈️ <a href="https://t.me/mgyapp">Telegram</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">Kumpulan WeChat</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">Tajaan</a>
-</p>
-
-> 🎉 **Multigravity untuk iOS kini tersedia secara rasmi di Apple App Store!**  
-> Tidak perlu penyusunan manual atau tandatangan sendiri. Muat turun terus dari **[App Store](https://apps.apple.com/app/id6835508934)** (tersedia di 174 negara dan wilayah, termasuk Malaysia, Singapura, Brunei dan AS; dilengkapi **Mod Demo luar talian** terbina dalam tanpa sebarang konfigurasi) atau sertai **[Beta Awam TestFlight](https://testflight.apple.com/join/YM7f4aSK)** untuk mencuba keluaran terkini lebih awal.
-
 https://github.com/user-attachments/assets/8d749764-5300-45be-bdee-d72bfb8e5019
 
----
-
-## ⚡ Mula Pantas
-
-### 1. Pasang Get Laluan Desktop / Pelayan (`mgy`)
-
-Menyokong **macOS (Apple Silicon / Intel)**, **Linux (x86_64 / NAS / pelayan tanpa skrin)** dan **Windows (x86_64)** dengan output pemasang dan penyahpasang asli dalam bahasa **English / 简体中文 / 日本語**. Mengesan tetapan sambungan setempat secara automatik lalu memilih muat turun terus dari GitHub atau pelayan cermin dipercepat berdasarkan wilayah dan capaian:
-
-**Homebrew (macOS / Linux — disyorkan):**
-```bash
-brew install GHSaiMo/tap/mgy
-```
-
-**Skrip satu baris (macOS / Linux / Windows Git Bash):**
-```bash
-curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
-```
-
-**Windows (PowerShell):**
-```powershell
-irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
-```
-
-**Biarkan Ejen AI anda memasangnya secara automatik (Antigravity / Claude Code / Cursor / Codex):**
-```text
-Read https://multigravity.app/install.md and install Multigravity (mgy) as a background service on this machine, then show me the pairing QR code or link.
-```
-<sub>Atau muatkan kemahiran ejen terbina dalam secara langsung: [`skills/multigravity-setup/SKILL.md`](skills/multigravity-setup/SKILL.md)</sub>
-
 <details>
-<summary>🇨🇳 Untuk pengguna di Tanah Besar China (Pecutan pelayan cermin)</summary>
-
-```bash
-# macOS / Linux / Git Bash
-curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
-```
-
-```powershell
-# Windows PowerShell
-irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
-```
-</details>
-
-> 💡 **Lebih gemar antaramuka grafik & dulang sistem?** Cuba aplikasi pendamping desktop sumber terbuka yang diselenggara secara bebas oleh komuniti, **[Multigravity Desktop](https://github.com/HelloWorldGitHub114/multigravity-desktop)** (menyokong Windows / macOS / Linux, antaramuka & dulang sistem dalam 20 bahasa, mengurus `mgy` rasmi tanpa tetingkap konsol — [ketahui lanjut](#community-ecosystem)).
-
-### 2. Pasang atau Buka Klien Mudah Alih / Web
-- **iOS**: 🎉 Dilancarkan secara rasmi di Apple App Store! Pasang terus dengan satu ketikan melalui **[App Store](https://apps.apple.com/app/id6835508934)** (antara muka asli dalam **20 bahasa: 简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu**), sertai **[Beta Awam TestFlight](https://testflight.apple.com/join/YM7f4aSK)**, atau muat sisi `Multigravity-*-unsigned.ipa` terkini daripada **[Saluran Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (IPA tanpa tandatangan hanya diedarkan melalui saluran Beta; versi stabil iOS diedarkan melalui App Store; untuk membina daripada kod sumber, rujuk [Panduan Binaan Setempat & Penyahpepijatan Peranti iOS](docs/ios_build_guide_en.md)).
-- **Android**: 🎉 Tersedia secara rasmi di **[Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)** (`v1.3.9` di 177 negara/wilayah dengan Mod Demo Luar Talian); atau muat turun `Multigravity-v1.3.9.apk` terus dari [GitHub Releases](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) (ditandatangani dengan kekunci keluaran peribadi kami berserta kemas kini dalam aplikasi yang disahkan SHA-256 di bawah **Tetapan → Perihal → Versi** serta penjejakan melalui [Obtainium](https://github.com/ImranR98/Obtainium); pengguna `v1.2.7`–`v1.3.8` boleh naik taraf terus di tempat, manakala pengguna `v1.2.6` atau lebih awal perlu nyahpasang sekali sebelum pemasangan baharu).
-- **Web Desktop PC / PWA Mudah Alih**: Tidak perlu memasang aplikasi. Buka subdomain khusus kekal anda (`https://<8hex>.multigravity.app`) yang dipaparkan dalam konsol `mgy` untuk menggunakan **Desktop Workbench penuh (bukan PWA)** pada PC atau tambah PWA mudah alih (`/?view=pwa`) ke Skrin Utama — disulitkan E2EE sepenuhnya dan menjejak pertukaran nod secara automatik tanpa gandingan semula.
-- **🧪 Saluran Beta Berterusan (Pratonton / Muat Sisi)**: Layari **[Saluran Beta GitHub](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** untuk mendapatkan fail perduaan get laluan pratonton terkini, APK Beta Android yang ditandatangani kekunci sama serta **IPA iOS tanpa tandatangan**. Pada desktop, jalankan `mgy update --beta` (atau pasang dengan `MGY_CHANNEL=beta`) untuk mengikuti keluaran beta — pengguna saluran Stabil tidak terjejas dan boleh kembali ke Stabil pada bila-bila masa melalui `mgy update`.
-- **📖 Panduan Lengkap Bahasa Melayu**: Baca [Panduan Menggunakan Google Antigravity pada Telefon Pintar](https://multigravity.app/ms-mobile-guide.html) untuk butiran lengkap pemasangan, gandingan dan perbandingan kaedah.
-
-### 3. Lancarkan & Imbas Kod QR untuk Gandingan
-```bash
-mgy
-```
-Apabila dilancarkan di latar depan, `mgy` bersambung secara automatik ke kolam Relay E2EE berbilang wilayah (**tidak memerlukan `cloudflared`**), memaparkan **subdomain khusus kekal anda (`https://<8hex>.multigravity.app`)**, dan mencetak kod QR gandingan sekali guna untuk imbasan telefon pintar atau pelayar PC.
-
-- **Menggandingkan Hos Kedua atau Pelayan Linux Tanpa Skrin**: Jalankan `mgy` pada mesin tambahan (atau `mgy pair -uri` melalui SSH bagi mendapatkan URI `agy://pair?...` satu baris). Dalam senarai sembang aplikasi mudah alih, **tekan lama tajuk atas `Multigravity`** untuk membuka pemilih hos lalu ketik **Tambah Hos** — imbas kod QR, ketik **Masukkan atau Tampal Pautan Gandingan** di bahagian bawah bagi mengimport URI `agy://pair?...` penuh dalam satu ketikan, atau buka terus pautan dalam `agy://pair?...` tanpa menyahgandingkan hos sedia ada anda.
-
----
-
-## 🖼️ Galeri Antara Muka
+<summary>Tangkapan skrin</summary>
 
 <table>
   <tr>
@@ -128,7 +75,7 @@ Apabila dilancarkan di latar depan, `mgy` bersambung secara automatik ke kolam R
   </tr>
 </table>
 
-> *Semua tangkapan skrin di atas diambil daripada **Mod Demo luar talian** terbina dalam (antara muka gelap asli Bahasa Melayu, sejajar dengan protokol Antigravity 2.39.0 berserta iOS Dynamic Island, Aktiviti Langsung Skrin Kunci dan Widget Skrin Utama) — cuba serta-merta sebelum menggandingkan peranti.*
+> Tangkapan skrin · Demo Mode · Antigravity 2.39.0
 
 ### 📱 Sokongan Asli Peranti Boleh Lipat iPhone Duo
 
@@ -146,131 +93,146 @@ Dibina khusus untuk **iPhone Duo** dan iOS 27.1+: skrin luaran yang padat memanf
   </tr>
 </table>
 
----
+</details>
 
-## ✨ Ciri Utama
+<details>
+<summary>Ciri lain</summary>
 
-### 1. Penstriman Masa Nyata Seragam, Panel Pelancar & Suit AI Assist Merentas Semua Platform
-- **Liputan 4 Platform, Antara Muka Asli 20 Bahasa & Berbilang Get Laluan Terasing**: **iOS** asli (SwiftUI / Swift 6, lengkap dengan penyesuaian boleh lipat **iPhone Duo** & Tindakan Pantas Skrin Utama), **Android** asli (Jetpack Compose Material 3), **PWA Web** terbenam tanpa langkah binaan serta **Desktop Workbench (`/`)** — menyokong pengesanan automatik **20 bahasa (`简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu`)** dengan sandaran kemas kepada Bahasa Inggeris bagi bahasa lain, **pertukaran berbilang hos terasing** (leret mendatar pada tajuk, pemilih hos berpusat & makluman kelulusan bagi hos tidak aktif) serta **kemas kini kendiri get laluan `mgy` jarak jauh satu ketikan** di bawah **Tetapan → Perihal → Kemas Kini Hos**.
 - **Panel Pelancar Sembang Baharu Dua Keadaan & Penyegerakan Model Mengikut Akaun**: Bertukar lancar antara paparan Fokus Padat dan Teroka Luas dengan arahan slash tersemat, templat prompt, pelancar aliran kerja dan pintasan yang disegerakkan merentas peranti; menyegerakkan **pilihan model utama & sekunder bagi setiap akaun** di semua peranti anda.
-- **Suit AI Assist**: Dikuasakan tanpa keadaan melalui Antigravity RPC setempat (sifar sesi tambahan, suis disegerakkan merentas peranti) dengan sokongan **kunci API tersuai, katalog pembekal get laluan dan pemilihan `/models` jauh secara langsung**: **Terjemahan Pintar** (terjemahan automatik tajuk, bab rangka, **terjemahan malas langkah/pemikiran hanya apabila dikembangkan bagi mengelakkan lonjakan token**, Fokus Langsung & Aktiviti Langsung iOS — dimatikan secara lalai pada peranti Bahasa Inggeris dan menyasarkan Bahasa Melayu atau bahasa sistem secara dinamik), **Cadangan Prompt Seterusnya** (cip sebaris dengan ketik-untuk-isi dan tahan 1.2 saat untuk hantar) serta **Pemulihan Konteks Selepas `/compact`** (cangkuk setempat ringan `PreInvocation` yang memulihkan konteks terkini sekali selepas `/compact`).
 - **Kad Pelan Langkah Bertaraf Desktop, KaTeX Luar Talian & Penyunting Skrin Penuh Atas Permintaan**: **Kad Pelan Langkah** asli, baris kemajuan `Working` boleh kembang, **penyunting skrin penuh atas permintaan tanpa kehilangan draf**, **mod isihan sembang**, **jeda tatalan automatik semasa tatalan manual**, **rangka pusingan sesi penuh, cache cakera tetingkap hujung** dan penyahkodan trajektori strim >64 MiB; penyorotan sintaks untuk 180+ bahasa, kod sebaris kontras tinggi dalam mod cerah (`#D97706`), perbezaan kod sebaris peringkat perkataan, **paparan formula matematik KaTeX luar talian (dengan `mhchem` & fon terbenam)**, pembaikan automatik Mermaid, **pratonton imej HD dua tahap**, **kad pratonton artifak HTML interaktif**, **MCP Apps (`ui://`) / Generative UI** mengikut tema dan pratonton PDF muatan malas.
-
-### 2. Keputusan Kritikal, Keupayaan Antigravity 2.39.0 & Sinergi Model
 - **Kad Keputusan Interaktif, Kebenaran Mengikut Sembang & Pratonton Diff Berisiko Tinggi**: Sokongan penuh `ask_question` pilihan tunggal & **berbilang pilihan**, kelulusan arahan berisiko tinggi dengan pengepala ringkasan dan pratonton diff boleh lipat, **penyematan kelulusan dalam Agent Inbox**, kelulusan tulis berskop, **penggantian mod kebenaran bagi setiap sembang** (`Review` / `Auto` / `Turbo` melalui ketik pusingan atau pemilih gelongsor), pembatalan kebenaran pemalam dan pengesahan ruang kerja tidak dipercayai dalam satu ketikan.
-- **Kesetaraan Penuh Antigravity 2.39.0**: Sokongan asli untuk **Gemini 4 Neon** (tahap usaha `XHigh`), **Orchestrator (Neon / Carbon / Argon)** yang dihimpunkan dalam submenu, serta model Hydrogen, Carbon dan Claude 5.5 dengan baki kuota kolam dipaparkan terus dalam pemilih; ditambah **Paparan Langsung Pelayar (Browser Live View) & pengambilalihan sentuhan**, **pengurusan hos SSH jauh**, **penemuan Marketplace & pelengkapan aliran OAuth pemalam/MCP**, carian fail/kod ruang kerja, gambar kilat artifak, PR berasaskan Worktree dan pengesanan automatik geganti suara `agy CLI`.
 - **Kelulusan Pelan, Laci Cawangan `/btw`, Pelbagai Arahan Slash & Pengarkiban**: Pelaksanaan pelan satu ketikan dengan butang **Teruskan** (`Proceed`), **pengarkiban sembang**, percabangan Fork/Worktree, pemulihan kod terdahulu serta **pelbagai arahan `/slash` tersusun** dalam satu mesej; **laci cawangan `/btw` yang direka bentuk semula dengan struktur pokok** serta sisipan satu ketikan ke sembang utama, dan pil `/skill` dengan pratonton ketik.
-
-### 3. Aliran Kerja Berbilang Ejen, Papan Swarm, Terminal & Automasi
 - **Kitaran Hayat Aliran Kerja Dinamik (`run_workflow`)**: Mula pantas daripada templat aliran kerja terbina dalam; pintas skrip orkestrasi Python dengan kad kelulusan keselamatan; paparan langsung saluran paip peringkat, grid terkumpul sub-ejen selari yang memaparkan **model masa larian sebenar** setiap ejen, log terminal serta artifak JSON berstruktur. Ketik bar status sub-ejen aktif untuk terus masuk ke butirannya.
 - **Papan Swarm & Terminal Langsung**: Papan kerjasama Swarm (`/swarm`) bertaraf desktop dengan penomboran halaman, **senarai bersarang Markdown penuh & butang terapung tatal ke bawah**, serta **sesi Swarm aktif diangkat ke atas dengan lencana lebah piksel beranimasi**; strim WebSocket terminal PTY asli, suis pelayan MCP dinamik, pengurusan penuh Memori Ejen (Agent Memories CRUD) dan kawalan sub-ejen pelayar.
 - **Automasi Sejajar Desktop & Pusat Tugas Sejagat**: Cipta automasi merentas semua platform melalui **Cipta dengan Prompt** atau penyunting cron (dengan gelembung prompt tugas berjadual yang dilipat secara lalai dan dibuka dengan ketikan, sandaran imbasan setempat luar talian serta pencetus **Jalankan Sekarang**); pantau tugas latar belakang sejagat dengan aliran log terminal secara langsung.
-
-### 4. Suara Masa Nyata Dupleks Penuh & Interaksi Pelbagai Mod
 - **Panggilan Suara Masa Nyata, Rencana Suara & Bacaan Audio**: Protokol suara masa nyata dupleks penuh Antigravity disokong pada semua platform (iOS menyertakan Pembatalan Gema Akustik / AEC peringkat perkakasan); rencana suara penstriman, bacaan audio jawapan, sari kata langsung, sampukan perbualan semula jadi dan kawalan kelajuan main balik.
-- **Input Pelbagai Mod & Artifak**: Menyokong sebutan konteks `@`, penukar album dengan **pilihan berbilang secara leret & tatalan automatik di tepi**, muat naik audio/video (`≤200 MB`, termasuk klip suara `.amr`) dan fail am (`≤50 MB`) melalui **penstriman E2EE `req-bin2` dengan kemajuan sebenar dan cubaan semula idempoten**; **pengekstrakan pintar arkib ZIP sejarah sembang WeChat dengan cache luar talian dan tipografi asli**; tetingkap pemilihan teks bebas seragam merentas platform; pengimbasan dokumen pada iOS; penjanaan imej AI; serta perkongsian poster imej panjang satu ketikan dengan 7 tema pilihan (termasuk Solarized Light, Nord dan lain-lain).
-
-### 5. Pecahan Konteks & Papan Pemuka Kuota
 - **Pecahan Konteks Masa Nyata, Ringkasan Token & Daya Pemprosesan**: Bar atas sembang memaparkan cincin penggunaan konteks masa nyata, **semakan Pecahan Konteks (Context Breakdown) dengan lompatan terus ke 3 langkah penggunaan tertinggi**, ringkasan token sesi, petunjuk ambang pemampatan dan kadar `TTFT / TPS`, berserta kad penyelamat automatik `/compact` satu ketikan apabila menghampiri had.
-- **Muat Semula Kuota Berisiko Rendah, Baki Tetapan Semula Tersimpan, Perbandingan Buku Klasik & Carta Token Boleh Leret**: Pemantauan kuota langsung untuk Claude / Gemini (5h & Mingguan) dan Argon dengan paparan baca sahaja bagi **Baki Tetapan Semula Kuota Tersimpan (Banked Quota Resets)**; akaun aktif membaca terus daripada LS setempat manakala akaun sandaran bebas tinjauan latar belakang dengan **muat semula malas atas permintaan 10 minit** melalui WebSocket setempat **Cockpit Tools v1.5+**. Menyokong **pertukaran manual antara akaun milik anda sendiri** (tiada pengumpulan akaun automatik), anggaran kos/kuota dinamik, **karusel Sejarah Token 3 paparan boleh leret**, **perbandingan penggunaan token dengan buku klasik dunia dalam 5 bahasa** dan poster laporan WYSIWYG.
 - **Widget Penuh Kuota & Sembang Aktif + Aktiviti Langsung CarPlay (iOS)**: Suit WidgetKit lengkap merangkumi `QuotaStatusWidget` (`Inline` / `Circular` / `Rectangular` / `Small`–`ExtraLarge`) dan **`AgentStatusWidget` (Sembang Aktif `Small`–`Large`)** pada iPhone, iPad, StandBy, Widget CarPlay iOS 26 dan Desktop macOS — memaparkan baki 5h/7d masa nyata, kiraan detik tetapan semula, muat semula satu ketikan dan status berbilang sesi; papan pemuka CarPlay serta Smart Stack Apple Watch turut memaparkan langkah pelaksanaan langsung dua baris berkontras tinggi dan makluman kelulusan.
-
-### 6. Gelung Kejuruteraan Mudah Alih & Ekosistem Perkakasan
 - **Pengurusan Kod & Ruang Kerja**: Penapisan projek dan sembang sebaris pada senarai utama, penciptaan ruang kerja setempat, **pengklonan repositori GitHub yang direka bentuk semula dengan pemilih direktori setempat, `mkdir`, kemajuan tak segerak & pendaftaran automatik**, carian teks penuh pantas merentas semua sembang (SQLite FTS5), eksport Markdown, semakan diff dalam **Perubahan** (`Changes`), `git status` pantas bercache + `Commit & Push` asli serta pengurusan cabang **Git**. Senarai sembang dan gelembung mesej secara automatik memaparkan **pil status GitHub PR masa nyata dan tetingkap butiran**, di samping arahan `/slash`, Panduan Petua & Gerak Isyarat serta papan kesihatan MCP/kemahiran.
 - **Kursor Merentas Peranti & Peranti Perkakasan**: Enjin kursor Follow-Me menyelaraskan sesi aktif secara pintar antara desktop dengan telefon pintar. Integrasi perkakasan melalui `integrations/yoooclaw/` membolehkan butang tekan-untuk-bercakap (Push-to-Talk) boleh pakai menyuntik suara terus ke dalam sesi aktif.
 
-### 7. Penyulitan E2EE Tanpa Pengetahuan, Kolam Relay Berbilang Wilayah & Pemberitahuan Selamat
-- **Subdomain Khusus Kekal, Kolam Relay E2EE Berbilang Wilayah & SSO Tanpa Gandingan Semula**: Bersambung serta-merta ke kolam Relay E2EE berbilang VPS tanpa pengetahuan tanpa pergantungan pada `cloudflared` (pengukuran RTT berbilang sampel peka kehilangan paket, pengekalan berhisteresis, semakan pantas semasa terjaga dan peralihan kegagalan automatik), menyediakan **subdomain kekal anda (`https://<8hex>.multigravity.app`) untuk capaian terus ke Desktop Workbench PC (bukan PWA)** dengan peti besi SSO berpusat dan pemulihan automatik ralat 503 apabila nod bertukar; turut menyokong **[BYO-Relay](docs/self_hosted_relay_guide_en.md)**, **[IPv6 Direct (Dual-Stack / HTTPS Asli)](docs/ipv6_direct_guide_en.md)**, Wi-Fi LAN dan Tailscale.
-- **Pemberitahuan 20 Bahasa Mengikut Peranti, Privasi Aktiviti Langsung 3 Mod, Kelulusan Skrin Kunci & Penjaga 5 Kolam Kuota**: **APNs iOS asli, Kelulusan Pantas Skrin Kunci & Aktiviti Langsung** (dengan kawalan kadar APNs rutin 30 saat dan **privasi ringkasan Aktiviti Langsung 3 mod: Tunjukkan Semua / Sembunyi di Skrin Kunci / Sembunyikan Semua**) serta **FCM Android**, di samping saluran **Bark**, **Pushover** dan **Gotify**, disetempatkan **mengikut bahasa setiap peranti digandingkan** dalam **20 bahasa (`简体中文 / 繁體中文 / English / 日本語 / Türkçe / Tiếng Việt / 한국어 / Português (BR) / Русский / Español / Deutsch / Français / Bahasa Indonesia / ไทย / Italiano / Polski / العربية / Українська / עברית / Bahasa Melayu`)** dengan sandaran kemas kepada Bahasa Inggeris; menyokong **penyembunyian teks pemberitahuan (`MGY_PUSH_REDACT`)**, keutamaan pemberitahuan boleh disesuaikan, amaran tugas terhenti, tajuk khas bagi tindakan berisiko tinggi, penyingkiran senyap sepanduk yang sudah diselesaikan pada desktop, semua 5 kolam kuota dan pencegahan mod tidur hos semasa tugas dijalankan.
-- **E2EE v2 Tanpa Pengetahuan & Keselamatan Utamakan Setempat**: Melaksanakan **E2EE v2** (ECDH P-256 + HKDF-SHA256 + AES-256-GCM dengan perlindungan ulang tayang dan kawalan jujukan WebSocket), penguatkuasaan Force-E2EE serta penolakan tegas teks biasa pada laluan Relay (`HTTP 426`), storan kekunci dalam Keychain / EncryptedSharedPreferences, senarai hitam laluan sensitif dan pengehadan kadar WebSocket.
+</details>
 
----
+## ❓ Soalan Lazim (FAQ)
 
-## 🏛️ Gambaran Keseluruhan Seni Bina
+**Bolehkah saya mematikan komputer?**
 
-```text
-Mobile Clients (iOS / Android / PWA) ──[LAN / Tailscale / Zero-Knowledge E2EE Relay / Cloudflare HTTPS]──▶ mgy Go Gateway ──▶ Antigravity Core (language_server)
-```
+Ruang kerja setempat memerlukan hos dalam talian. Google Remote Agents boleh terus berjalan dalam awan semasa komputer dimatikan. Google Remote Control bersambung ke hos dalam talian melalui WebRTC yang disulitkan secara terus atau melalui geganti. [Remote Control](https://antigravity.google/docs/remote-control/)
 
-| Lapisan | Komponen Teras | Penerangan |
-| :--- | :--- | :--- |
-| **Klien Mudah Alih & Web** | iOS (SwiftUI) · Android (Compose) · PWA (`web/`) | Antara muka sembang lengkap, pengangkutan E2EE telus, panggilan suara, papan aliran kerja, audit kuota & token |
-| **Get Laluan Setempat (`mgy`)** | Satu Fail Perduaan Go (`cmd/gateway` / `internal/`) | Penemuan tika pulih kendiri, jambatan Relay E2EE / WS / ConnectRPC, carian FTS5, enjin kuota & pemberitahuan |
-| **Capaian Jauh & Perkakasan** | Zero-Knowledge Relay (`mgy-relay`) · Cloudflare Tunnel · YoooClaw | Kolam Relay E2EE berbilang wilayah, sandaran Cloudflare automatik, ujian kependaman selari, jambatan suara perkakasan |
+**Perlukah saya log masuk ke Google pada telefon?**
 
----
+Padankan peranti dengan gerbang sendiri. Pilihan pertukaran akaun boleh membaca kelayakan OAuth setempat, menghubungi Google untuk memperbaharuinya dan memulakan semula Antigravity. Penyedia model pilihan anda mungkin memproses permintaan.
+
+Jika pemberitahuan diaktifkan, geganti memproses kandungan seketika sebelum dihantar oleh Apple atau Google. Penyamaran ketat dimatikan secara lalai. Tetapkan `MGY_PUSH_REDACT=1` atau matikan pemberitahuan. Perkhidmatan AI luaran dan webhook menerima data mengikut tetapan. [Keselamatan](SECURITY.md) · [Privasi](PRIVACY.md)
+
+**Mengapa muat naik 100 MiB gagal apabila di luar rumah?**
+
+Had lalai sambungan terus ialah 200 MiB setiap fail dan boleh diubah. Melalui geganti, hadnya 64 MiB atau nilai lebih rendah yang ditetapkan. Klien, jenis fail dan perkhidmatan destinasi mungkin mengenakan had tambahan.
+
+**Versi mana yang patut saya gunakan?**
+
+Pilih versi stabil untuk kegunaan harian. Semak fail ujian di halaman Beta. Untuk iOS, gunakan TestFlight. Ketersediaan bergantung pada kumpulan. [Versi stabil](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [TestFlight](https://testflight.apple.com/join/YM7f4aSK)
+
+- **iOS** · Tandatangan sendiri hanya tersedia jika Assets di halaman Beta menyenaraikan `*-unsigned.ipa`. Binaan ini tidak menerima pemberitahuan APNs rasmi atau kemas kini jauh Aktiviti Langsung.
+- **Android** · Google Play mengurus kemas kini, menggunakan pemilih sistem dan pemberitahuan FCM standard. Direct menawarkan kemas kini dalam aplikasi, pemilih terbina dalam dan perkhidmatan dataSync di latar depan. APK Beta tergolong dalam Direct. Pakej berasingan. Kemas kini di tempat memerlukan saluran sama, tandatangan sepadan dan kod versi yang dibenarkan. Direct v1.2.6 dan versi lama mempunyai tandatangan berbeza. Buat sandaran sebelum menyahpasang dan memasang semula sekali.
+- **Beta** · Pemanasan awal tetingkap lima jam dimatikan secara lalai. Apabila diaktifkan, permintaan yang dihantar mungkin menggunakan kuota.
+
+## Aplikasi mudah alih mana yang sesuai?
+
+Perbandingan aplikasi asli. Akses turut bergantung pada rangkaian, rantau kedai dan dasar organisasi. · 2026-12-26
+
+- **Google Antigravity Mobile** · Aplikasi Google mengikut bahasa peranti dan menyokong iOS / iPadOS 26+ serta telefon, peranti boleh lipat dan tablet Android 14+. Ciri termasuk kelulusan, balasan daripada pemberitahuan Android, perbezaan kod, pratonton localhost, imlak dan Swarm. [Google](https://antigravity.google/docs/mobile/overview/) · [Workflows](https://antigravity.google/docs/mobile/workflows/)
+- **Multigravity** · Kuota akaun aktif datang daripada perkhidmatan setempat dan akaun sandaran disegar semula atas permintaan. Tukar secara manual atau aktifkan pertukaran automatik yang dimatikan secara lalai. [Apple Watch · PTY · Git · Live Voice](https://multigravity.app/ms.html)
+
+Aplikasi asli Google tertakluk pada sekatan di EEA, UK dan Switzerland. Gemini Enterprise tidak disokong pada peranti mudah alih. Akaun Gemini Team dan Workspace bayar ikut penggunaan yang layak mungkin memerlukan kelulusan pentadbir. Web mempunyai syarat tersendiri. [Google](https://antigravity.google/docs/mobile/overview/) · [Web](https://antigravity.google/docs/settings/)
 
 ## 🛠️ Arahan CLI & Konfigurasi
 
+**macOS** · Apple Silicon / Intel / Universal　**Linux / NAS** · x86_64 / ARM64　**Windows** · x64
+
+[Versi stabil · checksums.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Pemasangan dan penyelesaian masalah](docs/installation_and_testing_guide_en.md) · [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [AI · mgy](skills/multigravity-setup/SKILL.md)
+
+Bagi pemasangan kendiri, `mgy update` mencari versi stabil lebih baharu dan `mgy update --beta` versi ujian. Beta yang lebih baharu tidak diturunkan secara automatik. Tunggu versi stabil seterusnya atau sandarkan dan semak keserasian sebelum kembali secara manual. Untuk Homebrew gunakan `brew upgrade mgy`.
+
+<details>
+<summary>Beta · Bash / PowerShell</summary>
+
 ```bash
-mgy                  # Jalankan get laluan di latar depan dan cetak kod QR gandingan (Bahasa Melayu: mgy --lang ms)
+curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash -s -- --beta
+```
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
+.\install.ps1 -Beta
+```
+
+</details>
+
+<details>
+<summary>🏛️ Gambaran Keseluruhan Seni Bina</summary>
+
+```text
+iOS / watchOS / Android / Web
+  ↳ LAN · Tailscale · IPv6 · HTTPS
+  ↳ Relay (mgy-e2ee-v1)
+      → mgy → ConnectRPC → Antigravity
+```
+
+Geganti lalai tidak memerlukan konfigurasi cloudflared secara manual. Pemasang mungkin memuat turunnya sebagai sandaran.
+
+```bash
 mgy service install  # Daftar perkhidmatan latar belakang auto-mula asli (Windows Task Scheduler / macOS launchd / Linux systemd)
 mgy service status   # Semak status perkhidmatan & log (menyokong start / stop / restart / logs -f / uninstall)
-mgy update           # Semak & kemas kini get laluan mgy secara kendiri (menyokong versi tertentu, cth. mgy update v1.3.9)
 mgy pair             # Jana kod QR gandingan baharu (menyokong -copy / -uri / -hub bagi kod Hub 6 aksara)
 mgy hub              # Jalankan Hub berbilang hos (mengimbas hos mgy LAN secara automatik; menyokong -headless)
 mgy hub pair <name>  # Gandingkan hos mgy LAN yang dikesan dengan kod pengesahan 6 aksara
 mgy cockpit          # Konfigurasi perkhidmatan pelaporan Cockpit dan token capaian
 mgy cloudflare       # Konfigurasi terowong Cloudflare (alias: mgy cf)
 mgy list             # Senaraikan peranti yang digandingkan
-mgy clear all        # Batalkan semua peranti digandingkan (atau: mgy clear <dev_id>)
 mgy help             # Paparkan senarai penuh arahan dan pilihan permulaan
 ```
 
 - **Laluan Konfigurasi Lalai**: `~/.multigravity/.env` (memindahkan direktori lama `~/.antigravity-mobile/` secara automatik).
-- **Pemboleh Ubah Persekitaran Teras**: `MULTIGRAVITY_PORT` (`58900`), `CF_TUNNEL_ENABLED` (`1`), `APNS_ENABLED` (`1`), `MGY_PREVENT_SLEEP` (`1` — kawalan cegah tidur hos semasa tugas berjalan), `MGY_LANG` (`zh` / `zh-Hant` / `en` / `ja` / `tr` / `vi` / `ko` / `pt-BR` / `ru` / `es` / `de` / `fr` / `id` / `th` / `it` / `pl` / `ar` / `uk` / `he` / `ms`, pengesanan automatik), `MULTIGRAVITY_LOG_LEVEL` (`info`).
 - **Dokumentasi Lanjutan**: Layari [Pusat Dokumentasi](docs/README.md) — termasuk [Panduan Integrasi & Penyelesaian Masalah Antigravity CLI (`agy`)](docs/agy_cli_guide_en.md), [Panduan Relay Hos Sendiri (BYO-Relay)](docs/self_hosted_relay_guide_en.md), [Panduan IPv6 Direct](docs/ipv6_direct_guide_en.md), [Panduan Hub Berbilang Hos](docs/hub_guide_en.md), [Panduan Pemasangan & Operasi](docs/installation_and_testing_guide_en.md), [Panduan Binaan iOS](docs/ios_build_guide_en.md) dan [Nota Integrasi RPC `language_server`](docs/ls_rpc_integration_notes.md).
 
-<details>
-<summary>🗑️ Nyahpasang Get Laluan Sepenuhnya & Bersihkan Konfigurasi</summary>
-
-```bash
-# macOS / Linux / Git Bash
-curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.sh | bash
-```
-
-```powershell
-# Windows PowerShell
-irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.ps1 | iex
-```
-*(Menyokong `--keep-config` untuk mengekalkan konfigurasi atau `--keep-cf` untuk mengekalkan enjin Cloudflare)*
 </details>
 
----
+<details>
+<summary>Nyahpasang</summary>
 
-## 💻 Membina Daripada Kod Sumber
+> **Nyahpasang** · Gunakan `mgy service uninstall` untuk membuang perkhidmatan permulaan sahaja. Hentikan proses latar depan secara berasingan. Secara lalai skrip memadam tetapan serta rekod pemadanan dan boleh menghentikan terowong cloudflared lain. Muat turun dan semak skrip dahulu. Contoh ini mengekalkan tetapan dan cloudflared.
+
+macOS / Linux / Git Bash · [uninstall.sh](scripts/uninstall.sh)
 
 ```bash
-make build          # Susun bin/mgy
-make run            # Jalankan tika ujian setempat
-make install-local  # Pasang fail perduaan ke ~/.local/bin/mgy
-make test           # Jalankan ujian unit dan integrasi Go
+curl -fsSLo uninstall.sh https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.sh
+less uninstall.sh
+bash ./uninstall.sh --keep-config --keep-cf
 ```
 
----
+Windows PowerShell · [uninstall.ps1](scripts/uninstall.ps1)
 
-## ⚖️ Perbandingan: Cara Menggunakan Google Antigravity pada Telefon Pintar
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.ps1 -OutFile .\uninstall.ps1
+Get-Content .\uninstall.ps1
+.\uninstall.ps1 -KeepConfig -KeepCloudflared
+```
 
-| Keupayaan | Antigravity Mobile & Web Rasmi | Desktop Jauh (RDP / RustDesk / VNC) | Pembalut Berbilang Ejen Pihak Ketiga | **Multigravity (Pendamping Setempat Natif · MIT)** |
-| :--- | :--- | :--- | :--- | :--- |
-| **OS, Peranti & Sokongan Wilayah** | Wajib iOS 26+ / Android 14+ (tiada tablet Android Wi-Fi); kecuali EEA, UK, Switzerland & Gemini Enterprise | Penonton penstriman skrin am | UI pembalut berasingan (berbeza) | **iOS 17+ / iPad / iPhone Duo (App Store), Android 8.0+ (telefon & tablet, Google Play & APK bertandatangan) & Web; tersedia global termasuk EEA/UK/Enterprise** |
-| **Bahasa & AI Assist** | Antara muka bahasa Inggeris sahaja | Mencerminkan UI desktop | Bergantung pada pembekal | **20 bahasa natif UI & pemberitahuan (termasuk Bahasa Melayu) + terjemahan pintar AI Assist & cadangan prom** |
-| **Kelulusan Skrin Kunci & Dynamic Island** | Pemberitahuan tolak biasa disembunyikan; tiada Dynamic Island, Live Activities atau widget | Tiada (perlu buka penonton skrin) | Terhad / berbeza mengikut platform | **Benarkan/Tolak APNs skrin kunci, langkah langsung Dynamic Island, Live Activities, CarPlay & watchOS kendiri (`v1.3.9`)** |
-| **Kuota 5j/7h, Cache & Berbilang Akaun** | Tiada widget kuota 5j/mingguan, peta haba token atau penukaran berbilang akaun | Skrin desktop sahaja | Sering tiada penyegerakan kuota Antigravity | **Tolok 5 kumpulan 5j/7h, widget natif iOS/Android, peta haba 20 minggu, pecahan konteks & tukar akaun pantas** |
-| **Alat Workbench Pengguna Kuasa** | Tiada terminal PTY, Git Commit/Push, Fork/Undur, Live Voice, `/btw` atau muat naik audio/video/ZIP | GUI desktop penuh (perlu cubit zum) | Mengganti/membalut harness / MCP / skills | **Terminal PTY, Git Commit & Push, Undur/Fork, panggilan suara dupleks, laci `/btw`, Automasi, media/ZIP 200MB & `/swarm` Hive** |
-| **Seni Bina, Awan vs Setempat & Privasi** | Sumber tertutup geganti awan Google & WebRTC; ada Cloud Remote Agents tanpa komputer riba (Workspace dimatikan secara lalai) | Perlukan sesi grafik terbuka & geganti pembekal | Bergantung pada API / pelayan luar | **ConnectRPC hos kendiri (macOS/Linux/NAS/Windows) + E2EE (`mgy-e2ee-v1`) tanpa mendedahkan token OAuth; kekal berpasangan apabila tukar akaun PC, LAN/Tailscale/IPv6/Docker `mgy-relay` (`v1.3.9`) & Hub** |
-| **Lesen, Kos & Pratonton Luar Talian** | Percuma (dengan Akaun Google); sumber tertutup | Percuma / Berbayar | Percuma / Langganan | **100% Percuma & sumber terbuka MIT, sifar telemetri, tiada dinding bayaran, Mod Demo luar talian 5 saat terbina** |
+</details>
 
-## ❓ Soalan Lazim (FAQ)
+## Bina daripada sumber dan sumbang
 
-- **Google telah melancarkan aplikasi rasmi Antigravity Mobile — mengapa pilih Multigravity (atau guna kedua-duanya bersama)?**  
-  Google melancarkan **Antigravity Mobile** natif pada Disember 2026 (`iOS 26+` / `Android 14+`), sangat sesuai jika anda mengutamakan **Remote Agents** awan Google ketika komputer riba ditutup. **Multigravity** (`GHSaiMo/antigravity-mobile`, [multigravity.app/ms.html](https://multigravity.app/ms.html)) melengkapinya tanpa konflik sebagai **meja kerja mudah alih setempat-dahulu 100% percuma dan sumber terbuka MIT** apabila anda perlukan: ketersediaan di **EEA / UK / Switzerland**, **Gemini Enterprise**, atau Workspace terhad; sokongan **iOS 17–25**, **Android 8–13**, **tablet Android**, atau pasang melalui [Google Play](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity) (`v1.3.9`, 177 wilayah) atau APK bertandatangan; **20 bahasa natif (termasuk Bahasa Melayu, Jepun & Ibrani)** & terjemahan AI; **kelulusan satu ketik Dynamic Island**, Live Activities dan **widget kuota 5j/7h iOS/Android**; **terminal PTY, Git Commit & Push, undur kod, suara dupleks, `/btw` dan muat naik media/ZIP 200MB** pada telefon; atau **E2EE pengetahuan sifar** boleh diaudit melalui LAN, Tailscale, IPv6 atau geganti hos sendiri. *(Nota: aplikasi "Antigravity" lain di gedung adalah aplikasi dron.)*
-- **Apakah perbezaan Multigravity berbanding `multigravity-pro` atau pembalut pihak ketiga seperti T3 Code?**  
-  Multigravity ialah semata-mata **pendamping mudah alih & kawalan jauh** (alat CLI `mgy`, laman web rasmi [multigravity.app/ms.html](https://multigravity.app/ms.html)) bagi Antigravity IDE/CLI setempat rasmi anda — ia **bukan** pelancar berbilang profil desktop (`multigravity-pro`) dan **bukan** persekitaran pengaturcaraan pihak ketiga. Tika rasmi Antigravity pada komputer anda sendiri melaksanakan setiap panggilan model, kemahiran, pelayan MCP dan pekerja `/swarm` secara asli.
-- **Adakah Multigravity memuat naik kod sumber atau kelayakan akaun Google saya ke awan pihak ketiga?**  
-  Tidak. Multigravity tidak mengekstrak token pengesahan Google dan tidak menyalurkan permintaan Google API melalui pelayan luar. Semua sembang, perubahan diff dan lampiran kekal di antara telefon anda dengan get laluan `mgy` setempat yang berjalan pada komputer anda. Sambungan Relay jauh menguatkuasakan penyulitan hujung ke hujung (`mgy-e2ee-v1`: ECDH P-256 + HKDF-SHA256 + AES-256-GCM; teks biasa ditolak dengan HTTP 426). Geganti pemberitahuan APNs pilihan (`push.multigravity.app`) adalah tanpa keadaan serta tidak menyimpan pangkalan data atau log mesej.
-- **Bolehkah saya mencuba Multigravity sebelum memasang get laluan desktop?**  
-  Ya. Keluaran rasmi **[iOS di App Store](https://apps.apple.com/app/id6835508934)** dan **[Google Play (`v1.3.9`)](https://play.google.com/store/apps/details?id=com.ghsaimo.multigravity)** menyertakan **Mod Demo luar talian** tanpa sebarang konfigurasi supaya anda boleh meneroka antara muka sembang, kad kelulusan, topologi sarang `/swarm`, semakan pelan Mermaid serta papan pemuka kuota dan token serta-merta sebelum gandingan.
+[Go 1.26.9](go.mod) · [iOS / watchOS](docs/ios_build_guide_en.md) · [Android](android/docs/build_environment.md) · [RPC](docs/ls_rpc_integration_notes.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [Keselamatan](SECURITY.md) · [Privasi](PRIVACY.md)
+
+Gunakan alatan Go yang sepadan atau aktifkan pemilihan automatik. `make test` menguji cmd dan internal. `go test ./...` turut merangkumi web.
+
+```bash
+make build
+go test ./...
+python3 scripts/check-docs.py
+```
+
+[@MultigravityApp](https://x.com/MultigravityApp) · [Telegram](https://t.me/mgyapp) · [WeChat](#wechat-group) · [☕](#sponsor)
 
 ---
 

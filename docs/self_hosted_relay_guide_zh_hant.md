@@ -9,7 +9,9 @@
 - **徹底脫離官方中繼**：設定後電腦端 `mgy` 不再連線官方調度器，也不下載 `cloudflared`，手機端斷線時亦不會回撥官方節點池；
 - **強制零知識端對端加密（`mgy-e2ee-v1`）**：即使經過公網中繼，你的 VPS 也僅轉發 AES-256-GCM 密文，任何明文請求皆會被電腦端閘道直接拒絕（`HTTP 426`）。
 
-> **版本要求**：電腦端閘道 `mgy >= v1.2.8`、手機端 iOS / Android App `>= v1.2.8`（建議使用最新正式版 **`v1.3.0`**）。
+> **版本要求**：電腦端閘道 `mgy >= v1.2.8`、手機端 iOS / Android App `>= v1.2.8`（建議使用最新正式版 **`v1.3.9`**）。
+
+> 獨立安裝時，以 `mgy update` 取得更新的正式版，以 `mgy update --beta` 取得測試版。較新的 Beta 不會自動降版，建議等待更新的正式版。手動降版前請先備份並檢查設定相容性。Homebrew 使用者請執行 `brew upgrade mgy`。
 
 ---
 
@@ -317,7 +319,7 @@ MGY_CUSTOM_RELAY_PUBLIC_URL=https://dev.example.com
 
 ## 3. 第二部分：設定電腦端閘道（`mgy`）
 
-### 3.1 確認閘道版本 `>= v1.2.8`（建議 `v1.3.0`）
+### 3.1 確認閘道版本 `>= v1.2.8`（建議 `v1.3.9`）
 
 ```bash
 mgy version
@@ -434,17 +436,17 @@ curl -i https://dev.example.com/api/v1/version
    ```
 4. 分別寫入各台電腦的 `~/.multigravity/.env`，重啟後用手機 **「+ 新增主機」** 逐一掃碼即可。
 
-### 5.2 關於 iOS 遠端推播（APNs）與「徹底零官方請求」
+### 5.2 APNs / FCM · 隱私權
 
-啟用 BYO-Relay 後，**所有對話、程式碼、檔案與終端機流量皆已 100% 僅走你的伺服器**。唯一預設仍可能連向官方端點的，是 iOS App Store 版的鎖定螢幕推播與動態島更新（`https://push.multigravity.app`，因 Apple APNs `.p8` 憑證與官方 Bundle ID 綁定）。
+自架中繼只決定對話的中繼路徑。系統通知、模型服務、選用整合與更新檢查各有獨立的網路路徑。
 
-你可依隱私需求於電腦端 `~/.multigravity/.env` 三選一：
+開啟系統通知後，推播中繼會短暫處理通知內容，再由 Apple 或 Google 傳送。嚴格遮蔽預設關閉，可設定 `MGY_PUSH_REDACT=1` 或停用推播。外部 AI 和 Webhook 會依設定接收相應內容。 [隱私權](../PRIVACY.md) · [APNs](../scripts/cloudflare-apns-worker/README.md)
 
 | 策略 | 設定項 | 效果 |
 | :--- | :--- | :--- |
 | **保留推播（預設）** | 無須設定 | 支援鎖定螢幕審批與動態島即時更新；推播中繼無資料庫、不落盤 |
 | **保留推播 + 強脫敏（推薦）** | `MGY_PUSH_REDACT=1` | 擦除對話標題、指令原文、路徑與主機名，僅送出通知類別與純數字進度（如 `3/5`） |
-| **徹底關閉官方推播** | `APNS_ENABLED=0` | 電腦端**零位元組**請求任何官方網域（如需自建推播，可以個人 Apple 開發者帳號重簽 iOS App 並部署 [scripts/cloudflare-apns-worker/](../scripts/cloudflare-apns-worker/README.md)） |
+| APNs | `APNS_ENABLED=0` | 關閉 APNs 路徑。其他服務仍可能發出網路請求。 |
 
 ### 5.3 其他可選安全加固（電腦端 `.env`）
 

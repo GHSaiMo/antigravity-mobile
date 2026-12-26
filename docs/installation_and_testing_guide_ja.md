@@ -2,7 +2,7 @@
 
 > 🌐 [简体中文](installation_and_testing_guide.md) | [繁體中文](installation_and_testing_guide_zh_hant.md) | [English](installation_and_testing_guide_en.md) | **日本語** | [Türkçe](installation_and_testing_guide_tr.md)
 
-本ガイドでは、**Multigravity (`mgy`)** ゲートウェイ（現行安定版：**`v1.3.0`**）の **macOS / Linux / Windows** におけるインストール、自動アップデート、設定ディレクトリ構造、動作確認手順、常駐サービス化、アンインストールおよびトラブルシューティングをまとめています。
+本ガイドでは、**Multigravity (`mgy`)** ゲートウェイ（現行安定版：**`v1.3.9`**）の **macOS / Linux / Windows** におけるインストール、自動アップデート、設定ディレクトリ構造、動作確認手順、常駐サービス化、アンインストールおよびトラブルシューティングをまとめています。
 
 ---
 
@@ -23,44 +23,61 @@
 
 インストールスクリプトは **日本語 / English / 简体中文** のネイティブ表示に対応しており（`MGY_LANG=ja|en|zh` または `--lang` で明示指定可能）、OS・CPU アーキテクチャとローカルプロキシを自動判定します：
 
-#### 🍎 macOS / 🐧 Linux / 🪟 Windows (Git Bash)
-```bash
-# GitHub 公式ソース（日本・グローバル推奨）
-curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
+PC またはサーバーをオンラインに保ち、Antigravity デスクトップアプリにログインして起動したままにします。ヘッドレス環境では CLI サーバーを起動してください。`agy` の対話画面を開くだけでは接続できません。 [Antigravity CLI](agy_cli_guide_ja.md)
 
-# 中国本土向け高速ミラー
-curl -fsSL https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
+**[Homebrew](https://github.com/GHSaiMo/homebrew-tap)** · `brew install GHSaiMo/tap/mgy`
+
+#### 🍎 macOS / 🐧 Linux / 🪟 Windows (Git Bash)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
 ```
 
 #### 🪟 Windows (PowerShell / Windows Terminal)
-```powershell
-# GitHub 公式ソース
-irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
 
-# 中国本土向け高速ミラー
-irm https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 -OutFile .\install.ps1
+.\install.ps1
+```
+
+**[Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** · 普段は正式版をおすすめします。テスト版の配布物は Beta ページを確認してください。iOS のテストは TestFlight を推奨します。利用できるビルドはグループごとに異なります。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash -s -- --beta
+```
+
+```powershell
+.\install.ps1 -Beta
 ```
 
 #### 🔄 既存環境のワンコマンド自己更新
-```bash
-mgy update                  # 最新安定版を SHA-256 検証付きで上書き更新
-mgy update v1.3.0           # バージョン指定インストール（同一タグ再取得は -force）
-mgy service restart         # バックグラウンドサービス運用時は更新後に再起動
-```
-> スマホアプリ内の **設定 → バージョン情報 → ホスト更新** から、遠隔で PC 側 `mgy` を更新することもできます。
 
-#### 💻 ソースからのビルド＆インストール（Go 1.26+ が必要）
-```bash
-# 推奨：Makefile 経由（最新 Git Tag を自動埋め込み＆macOS Ad-hoc 署名）
-make install-local
+単体で導入した場合は `mgy update` で新しい正式版、`mgy update --beta` でテスト版を取得します。新しい Beta から自動でダウングレードされません。次の正式版を待つか、手動で戻す前にバックアップと設定の互換性を確認してください。Homebrew は `brew upgrade mgy` を使います。
 
-# 手動ビルドの場合：
+戻す前に設定をバックアップし、対象リリースの説明と互換性を確認してください。単体で導入した場合のみ `mgy update <tag>` のタグを実在するものに置き換えます。Homebrew の削除は `brew uninstall mgy` を使います。
+
+#### 💻 ソースからのビルド＆インストール（Go 1.26.9 が必要）
+
+対応する Go ツールチェーンまたは自動選択を使います。`make test` は cmd と internal、`go test ./...` は web もテストします。 [go.mod](../go.mod)
+
+変更のない対象タグの作業ツリーで Git からバージョンを取得します。タグのないコミットは開発ビルドを使います。以下のコマンドは現在のディレクトリに出力し、導入済みのゲートウェイは上書きしません。
+
+```bash
 # macOS / Linux
-go build -ldflags="-s -w -X 'main.Version=1.3.0'" -o ~/.local/bin/mgy ./cmd/gateway
-codesign -s - -f ~/.local/bin/mgy 2>/dev/null || true
+tag="$(git describe --tags --match 'v[0-9]*' --exact-match HEAD)" &&
+  go build -ldflags="-s -w -X main.Version=${tag#v}" -o ./mgy ./cmd/gateway
+```
 
-# Windows (PowerShell)
-go build -ldflags="-s -w -X 'main.Version=1.3.0'" -o "$HOME\.local\bin\mgy.exe" ./cmd/gateway
+```powershell
+$tag = git describe --tags --match 'v[0-9]*' --exact-match HEAD
+if ($LASTEXITCODE -ne 0) { throw "HEAD has no version tag" }
+go build -ldflags="-s -w -X main.Version=$($tag.Substring(1))" -o .\mgy.exe ./cmd/gateway
+```
+
+```bash
+# Development
+go build -o ./mgy-dev ./cmd/gateway
+go test ./...
 ```
 
 ---
@@ -126,22 +143,25 @@ flowchart TD
 ## 3. ローカル動作確認チェックリスト
 
 ### シナリオ 1：オンラインインストール＆バージョン確認
+
+必要なコマンドだけを個別に実行します。サービスの登録前に前景のプロセスを停止してください。初回テストは一時ユーザーまたは仮想マシンで行います。
+
 ```bash
-rm -f ~/.local/bin/mgy
-curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash
-which mgy
-mgy version   # 1.3.0（または最新安定版）が表示されること
+mgy version
+mgy service status
 ```
 
+[正式版 · v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/latest) · [Beta · version.txt](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)
+
 ### シナリオ 2：クリーン状態での初回起動
-```bash
-rm -rf ~/.multigravity
-mgy
-```
-確認ポイント：
-- `~/.multigravity/.env` と `admin_token` が自動生成されること；
-- `cloudflared` をダウンロードせずにマルチリージョン E2EE リレープールへ自動接続すること；
-- **固定専用サブドメイン（`https://<8桁ID>.multigravity.app`）**とワンタイム QR コードが表示されること。
+
+いずれかの方法でゲートウェイをインストールし、`mgy` をフォアグラウンドで実行したままにします。すでにサービスが動いている場合はペアリングに進みます。 標準の中継に cloudflared の手動設定は不要です。予備としてインストーラーがダウンロードすることがあります。
+
+アプリで QR コードを読み取るか、ゲートウェイが表示する URL をブラウザーで開きます。未登録の状態で初めて起動すると QR コードが表示されます。期限切れ、表示されない場合、サービス稼働中はホストで `mgy service status` を確認して `mgy pair` を実行します。
+
+目的のホストの会話を開いてみましょう。一覧が空ならワークスペース、アカウント、接続を確認します。コードは既定で 5 分間、1 回のみ有効です。QR コードやリンクを他人と共有しないでください。
+
+通常のペアリングでスマホに Google パスワードを入力する必要はありません。中継経由のセッションは端末と自分のゲートウェイ間でエンドツーエンド暗号化されます。 自分のゲートウェイとペアリングします。任意のアカウント切り替え機能はローカルの OAuth 認証情報を読み、必要に応じて Google で更新し、Antigravity を再起動することがあります。モデルへのリクエストは選択した事業者が処理する場合があります。 [Privacy](../PRIVACY.md) · [Security](../SECURITY.md)
 
 ### シナリオ 3：5G 外出先アクセス＆PC デスクトップワークベンチ確認
 1. **スマホ回線テスト**：スマホの Wi-Fi をオフにして 5G/4G で QR コードをスキャンし、「設定 → ネットワーク接続」で E2EE リレーがオンラインになることを確認；
@@ -149,56 +169,44 @@ mgy
 3. **平文ダウングレード拒否確認**：リレー経路への平文アクセスが `HTTP 426` で拒否されることを確認。
 
 ### シナリオ 4：主要 CLI・自動起動バックグラウンドサービス
-```bash
-mgy pair                   # 5 分有効な新規 QR コード＆6 桁コード発行（-hub で Hub コード）
-mgy list                   # ペアリング済みデバイス一覧
-mgy clear all              # 全デバイス失効（個別：mgy clear <dev_id>）
-mgy cockpit                # Cockpit クォータ設定と低リスク更新ポリシー
-mgy hub scan               # LAN 内の集約対象 mgy ホストをスキャン
 
-# OS ネイティブ自動起動サービス（macOS launchd / Linux systemd / Windows タスクスケジューラ・管理者権限不要フォールバック対応）
-mgy service install        # 自動起動サービスを登録して即時起動
-mgy service status         # サービス状態とローカルポート疎通確認
-mgy service logs -f        # ~/.multigravity/logs/service.log をリアルタイム追跡
-mgy service restart        # 更新・.env 変更後の再起動
-mgy service uninstall      # 自動起動サービスの停止＆解除
-```
+必要なコマンドだけを個別に実行します。サービスの登録前に前景のプロセスを停止してください。初回テストは一時ユーザーまたは仮想マシンで行います。
+
+- `mgy pair` · 5 分有効な新規 QR コード＆6 桁コード発行（-hub で Hub コード）
+- `mgy list` · ペアリング済みデバイス一覧
+- `mgy cockpit` · Cockpit クォータ設定と低リスク更新ポリシー
+- `mgy hub scan` · LAN 内の集約対象 mgy ホストをスキャン
+- `mgy service install` · 自動起動サービスを登録して即時起動
+- `mgy service status` · サービス状態とローカルポート疎通確認
+- `mgy service logs -f` · ~/.multigravity/logs/service.log をリアルタイム追跡
+- `mgy service restart` · 更新・.env 変更後の再起動
+- `mgy service uninstall` · 自動起動サービスの停止＆解除
 
 ---
 
 ## 4. 完全アンインストール手順
 
-### 方法 A：ワンライン完全アンインストール（推奨）
+> **アンインストール** · 自動起動だけを解除するには `mgy service uninstall` を使い、前景のプロセスは別途停止します。削除スクリプトは既定で設定とペアリングを削除し、ほかの cloudflared トンネルも停止する可能性があります。先に保存して内容を確認してください。以下は設定と cloudflared の両方を残す例です。
+
+macOS / Linux / Git Bash · [uninstall.sh](../scripts/uninstall.sh)
+
 ```bash
-# macOS / Linux / Git Bash
-curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.sh | bash
+curl -fsSLo uninstall.sh https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.sh
+less uninstall.sh
+bash ./uninstall.sh --keep-config --keep-cf
 ```
+
+Windows PowerShell · [uninstall.ps1](../scripts/uninstall.ps1)
+
 ```powershell
-# Windows PowerShell
-irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.ps1 | iex
-```
-*（中国本土環境では URL 先頭に `https://ghfast.top/` を付与してください）*
-
-### 方法 B：ローカルスクリプト＆オプション指定
-```bash
-# macOS / Linux / Git Bash
-./scripts/uninstall.sh                # 完全削除
-./scripts/uninstall.sh --keep-config  # ~/.multigravity 設定を保持
-./scripts/uninstall.sh --keep-cf      # 旧 cloudflared バイナリを保持
-
-# Windows PowerShell
-.\scripts\uninstall.ps1
-.\scripts\uninstall.ps1 -KeepConfig
-.\scripts\uninstall.ps1 -KeepCloudflared
+Invoke-WebRequest https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/uninstall.ps1 -OutFile .\uninstall.ps1
+Get-Content .\uninstall.ps1
+.\uninstall.ps1 -KeepConfig -KeepCloudflared
 ```
 
-### 方法 C：手動削除
-```bash
-mgy service uninstall 2>/dev/null || true
-pkill -f mgy || true
-rm -f ~/.local/bin/mgy /usr/local/bin/mgy /opt/homebrew/bin/mgy 2>/dev/null || true
-rm -rf ~/.multigravity
-```
+設定とペアリングも消すには、バックアップと他のトンネルの確認後に両方の保持オプションを省略します。エンジンのみ保持しても設定ディレクトリ内のファイルが消えることがあります。
+
+戻す前に設定をバックアップし、対象リリースの説明と互換性を確認してください。単体で導入した場合のみ `mgy update <tag>` のタグを実在するものに置き換えます。Homebrew の削除は `brew uninstall mgy` を使います。
 
 ### シェル PATH の削除（任意）
 `~/.local/bin` を他ツールで使用していない場合は、`~/.zshrc` または `~/.bashrc` から `# Multigravity CLI PATH` と `export PATH="$HOME/.local/bin:$PATH"` を削除してください。
@@ -207,12 +215,16 @@ rm -rf ~/.multigravity
 
 ## 5. 公式リリース配布アセット一覧
 
-[`.github/workflows/release.yml`](../.github/workflows/release.yml) により、各正式リリースでは以下 **8 点の検証済みアセット**が公開されます：
+**[v1.3.9](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/v1.3.9)** · 1 APK + 6 × `mgy` + `checksums.txt` · [release.yml](../.github/workflows/release.yml)
+
+自己署名用ファイルは Beta の Assets に `*-unsigned.ipa` がある場合のみ入手できます。自己署名版では公式の APNs 通知とライブアクティビティのリモート更新は使えません。 [Beta](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) · [iOS](ios_build_guide_ja.md)
+
+Google Play 版はストア更新、システムの写真選択、標準の FCM 通知を使います。Direct 版はアプリ内更新、内蔵の写真選択、dataSync フォアグラウンドサービスに対応。Beta APK は Direct 版です。パッケージが異なるため、上書きには同一経路、互換性のある署名とバージョンコードが必要です。 Direct v1.2.6 以前は署名が異なります。バックアップ後に一度アンインストールし、再インストールしてください。
 
 | ファイル名 | 対象プラットフォーム | 備考 |
 | :--- | :--- | :--- |
-| `Multigravity-v<ver>.apk` | Android | 独立プライベート署名 Direct APK（アプリ内 SHA-256 更新＆Obtainium 対応） |
-| `Multigravity-v<ver>-unsigned.ipa` | iOS | サイドロード用未署名 IPA（公式版は App Store / TestFlight 配信） |
+| `Multigravity-v1.3.9.apk` | Android | 独立プライベート署名 Direct APK（アプリ内 SHA-256 更新＆Obtainium 対応） |
+| `checksums.txt` | SHA-256 | `shasum -a 256 <file>` / `Get-FileHash -Algorithm SHA256 <file>` |
 | `multigravity-darwin-arm64.tar.gz` | macOS Apple Silicon | 単一アーキテクチャバイナリ |
 | `multigravity-darwin-amd64.tar.gz` | macOS Intel | 単一アーキテクチャバイナリ |
 | `multigravity-darwin-universal.tar.gz` | macOS Universal | arm64 + amd64 ユニバーサルバイナリ |
@@ -223,6 +235,8 @@ rm -rf ~/.multigravity
 ---
 
 ## 6. よくある質問とトラブルシューティング（FAQ）
+
+スクリプトはプロジェクトのリポジトリから取得してください。GitHub に接続できない場合は信頼できる回線でアーカイブを取得し、公式の SHA-256 と照合します。バイナリの検証だけでは第三者ミラーのスクリプトの信頼性は確認できません。 [GitHub](https://github.com/GHSaiMo/antigravity-mobile/releases/latest)
 
 ### Q1: インストール直後に `mgy: command not found` と出る
 新しいターミナルタブを開くか、`source ~/.zshrc`（bash は `source ~/.bashrc`）を実行してください。

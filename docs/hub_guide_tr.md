@@ -6,15 +6,17 @@
 
 Aynı zamanda Hub'a bağlı her sıradan `mgy` makinesi **tüm bağımsız gateway işlevselliğini korur**: başka bir telefon hiçbir çakışma olmadan o bilgisayarla doğrudan eşleşip bağlanabilir.
 
-> **Önerilen sürüm**: Katılan tüm makineleri en son kararlı sürüm olan **`v1.3.0`** sürümüne güncelleyin (`mgy update`).
+> **Önerilen sürüm**: Katılan tüm makineleri en son kararlı sürüm olan **`v1.3.9`** sürümüne güncelleyin (`mgy update`).
+
+> Bağımsız kurulumda `mgy update` daha yeni kararlı sürümü, `mgy update --beta` test sürümünü seçer. Yeni Beta otomatik olarak eski sürüme dönmez. Sonraki kararlı sürümü bekleyin veya elle dönüşten önce yedek alıp uyumluluğu kontrol edin. Homebrew için `brew upgrade mgy` kullanın.
 
 ---
 
 ## İçindekiler
 
-1. [Mimari ve Mod Seçimi: `mgy hub` ve Uygulama İçi Çoklu Makine Geçişi](#1-mimari-ve-mod-seçimi-mgy-hub-ve-uygulama-içi-çoklu-makine-geçişi)
+1. [Mimari ve Mod Seçimi: `mgy hub` ve Uygulama İçi Çoklu Makine Geçişi](#1-mimari-ve-mod-seçimi-mgy-hub-ve-uygulama-i%CC%87çi-çoklu-makine-geçişi)
 2. [Önerilen Kurulum: Standart `mgy` + 6 Karakterli Onay Kodu](#2-önerilen-kurulum-standart-mgy--6-karakterli-onay-kodu)
-3. [İleri Düzey Kurulum: Özel `mgy node` ve Paylaşılan Küme Sırrı](#3-ileri-düzey-kurulum-özel-mgy-node-ve-paylaşılan-küme-sırrı)
+3. [İleri Düzey Kurulum: Özel `mgy node` ve Paylaşılan Küme Sırrı](#3-i%CC%87leri-düzey-kurulum-özel-mgy-node-ve-paylaşılan-küme-sırrı)
 4. [Günlük CLI Başvuru Tablosu](#4-günlük-cli-başvuru-tablosu)
 5. [Ortam Değişkenleri ve Kalıcı Dosyalar](#5-ortam-değişkenleri-ve-kalıcı-dosyalar)
 6. [Güvenlik Modeli ve Ağ Sınırları](#6-güvenlik-modeli-ve-ağ-sınırları)
@@ -220,7 +222,7 @@ mgy hub -headless -no-discovery \
 ## 7. Sıkça Sorulan Sorular ve Sorun Giderme
 
 - **`mgy hub` veya `mgy hub scan` LAN üzerindeki diğer `mgy` makinelerini bulamıyor mu?**
-  1. Hedef makinelerin `-host 127.0.0.1` veya `-no-discovery` olmadan en güncel kararlı `mgy` (`v1.3.0`) sürümünü çalıştırdığından emin olun;
+  1. Hedef makinelerin `-host 127.0.0.1` veya `-no-discovery` olmadan en güncel kararlı `mgy` (`v1.3.9`) sürümünü çalıştırdığından emin olun;
   2. Her iki makinenin aynı L2 alt ağında olduğunu ve yönlendirici/ofis Wi-Fi **AP Isolation (İstemci Yalıtımı)** ayarının kapalı olduğunu doğrulayın;
   3. macOS **Yerel Ağ** izninin veya Windows Güvenlik Duvarının `mgy` uygulamasına (TCP `58900` ve UDP `58901`) izin verdiğini doğrulayın ve TUN proxy araçlarının (Clash/Surge) LAN rotalarını yönlendirip yönlendirmediğini kontrol edin;
   4. UDP yayını engelli olsa bile doğrudan IP ile eşleştirme yapabilirsiniz: `mgy hub pair 192.168.50.99`.

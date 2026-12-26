@@ -43,9 +43,10 @@ We aim to acknowledge reports within **48 hours** and coordinate a fix and discl
 
 ## Security Architecture Overview
 
-- **Local-first & zero cloud storage**: All conversations, workspace files, pairing secrets, and credentials stay on your own computer and paired devices.
-- **Zero-knowledge E2EE relay (`mgy-e2ee-v1`)**: When connecting over remote relay routes (official relay pool or self-hosted `BYO-Relay`), all application HTTP and WebSocket payloads are end-to-end encrypted between the client and your local `mgy` gateway; relay nodes forward opaque ciphertext only.
-- **Optional stateless push relay**: APNs and FCM HTTP v1 delivery uses a stateless relay with no database and no persistent message logs, and supports payload redaction (`MGY_PUSH_REDACT=1`) or full opt-out.
+- **Pairing and model use**. Normal pairing uses a short-lived code from your own gateway. No Google password is required on the phone. The host runs Antigravity and connects via local ConnectRPC. The configured model provider can receive prompts, context and attachments for processing.
+- **Optional account management**. Manual switching and opt-in automatic switching (off by default) can access local OAuth credentials, refresh them with Google when needed and restart Antigravity. See the [account backend guide](docs/powertools_account_backend_guide_en.md). Standby quota requests and switching are separate actions.
+- **Relay sessions**. Application messages sent via the official relay or a self-hosted relay use `mgy-e2ee-v1` between the client and your gateway. The relay still sees transport metadata. Static Web assets, direct LAN traffic and notification delivery have different trust boundaries. `req-bin2` and `bin2` describe binary frames within this protocol.
+- **Optional services**. The push relay briefly processes notification contents before delivery by APNs or FCM. Strict redaction (`MGY_PUSH_REDACT=1`) is off by default and takes precedence over rich completion previews. Configured external models, translation or speech providers and webhooks may receive selected text, audio or event data. See the [privacy policy](PRIVACY.md).
 - **Verified releases**: GitHub Releases publish SHA-256 `checksums.txt`, and Android direct APKs are signed with a pinned private release key verified in CI and in the in-app updater.
 
 ---
@@ -261,7 +262,7 @@ To allow zero-install browser access over relays, `RelayGuardMiddleware` allows 
 
 When push notifications or iOS Live Activities are enabled, your gateway sends transient notification JSON payloads to the push relay (`push.multigravity.app`, failing over to `push-cf.multigravity.app`) so it can sign and forward them to Apple APNs or Google FCM HTTP v1.
 - The push relay stores no database and logs no message content, **but** it briefly processes notification title/body text in memory (and Apple/Google receive the delivered push payload).
-- For sensitive environments, set **`MGY_PUSH_REDACT=1`** (strips titles, commands, file paths, and hostnames—sending only alert category and numeric progress such as `3/5`), self-host the push relay, or disable push completely (`APNS_ENABLED=0` and `FCM_ENABLED=0`).
+- For sensitive environments, set **`MGY_PUSH_REDACT=1`** (removes sensitive fields such as titles, commands, file paths and hostnames), self-host the push relay, or disable push completely (`APNS_ENABLED=0` and `FCM_ENABLED=0`).
 
 ### 4.6 Direct IPv6 & Public Port Exposure
 
