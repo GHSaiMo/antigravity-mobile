@@ -173,6 +173,12 @@ class DesktopWorkbenchLoopbackProxy(
             return clean == "http://127.0.0.1:$expectedPort"
         }
 
+        internal fun combineCookieHeaderValues(values: List<String>?): String? {
+            if (values.isNullOrEmpty()) return null
+            val parts = values.mapNotNull { it.trim().takeIf { s -> s.isNotEmpty() } }
+            return if (parts.isEmpty()) null else parts.joinToString("; ")
+        }
+
         internal fun extractCookieValue(cookieHeader: String?, name: String): String? {
             if (cookieHeader.isNullOrBlank()) return null
             val parts = cookieHeader.split(';')
@@ -221,8 +227,31 @@ class DesktopWorkbenchLoopbackProxy(
             return kept.joinToString("; ")
         }
 
+        internal fun isSafeOriginFormTarget(rawTarget: String): Boolean {
+            if (rawTarget.isEmpty() || !rawTarget.startsWith("/") || rawTarget.startsWith("//")) {
+                return false
+            }
+            for (ch in rawTarget) {
+                val c = ch.code
+                if (c < 0x20 || c == 0x7F || ch == ' ' || ch == '#' || ch == '\\') {
+                    return false
+                }
+            }
+            return true
+        }
+
+        internal fun hasForbiddenHeaderValueChars(raw: String): Boolean {
+            for (ch in raw) {
+                val c = ch.code
+                if (ch == '\r' || ch == '\n' || ch == '\u0000' || (c < 0x20 && ch != '\t') || c == 0x7F) {
+                    return true
+                }
+            }
+            return false
+        }
+
         internal fun isPathAllowedByScope(rawPath: String, allowedPrefix: String?): Boolean {
-            if (allowedPrefix.isNullOrBlank()) return true
+            if (allowedPrefix.isNullOrBlank()) return isSafeOriginFormTarget(rawPath)
             val qIdx = rawPath.indexOfAny(charArrayOf('?', '#'))
             val pathOnly = if (qIdx >= 0) rawPath.substring(0, qIdx) else rawPath
             if (pathOnly.isEmpty() || !pathOnly.startsWith("/") || pathOnly.startsWith("//") || pathOnly.contains("//")) {
@@ -964,6 +993,9 @@ class DesktopWorkbenchLoopbackProxy(
     ) {
         fun firstHeader(name: String): String? =
             headers[name.lowercase(Locale.US)]?.firstOrNull()
+
+        fun combinedCookieHeader(): String? =
+            combineCookieHeaderValues(headers["cookie"])
     }
 
     private data class ParsedHttpRequest(
@@ -976,6 +1008,9 @@ class DesktopWorkbenchLoopbackProxy(
     ) {
         fun firstHeader(name: String): String? =
             headers[name.lowercase(Locale.US)]?.firstOrNull()
+
+        fun combinedCookieHeader(): String? =
+            combineCookieHeaderValues(headers["cookie"])
     }
 
     private fun handleClientSocket(socket: Socket) {
@@ -1002,12 +1037,18 @@ class DesktopWorkbenchLoopbackProxy(
                 return
             }
 
+            if (!isSafeOriginFormTarget(head.rawTarget)) {
+                onDiagnosticEvent?.invoke("WARN", "Loopback 400 malformed target path=${redactedLogPath(head.path)}")
+                writeSimpleResponse(output, 400, "Bad Request", "Invalid request target")
+                return
+            }
+
             if (head.path == BOOTSTRAP_PATH && head.method.equals("GET", ignoreCase = true)) {
                 handleBootstrapRequest(head, output)
                 return
             }
 
-            val cookieSecret = extractCookieValue(head.firstHeader("cookie"), SESSION_COOKIE_NAME)
+            val cookieSecret = extractCookieValue(head.combinedCookieHeader(), SESSION_COOKIE_NAME)
             if (!constantTimeEquals(cookieSecret, sessionSecret)) {
                 onDiagnosticEvent?.invoke("WARN", "Loopback 403 unauthorized session path=${redactedLogPath(head.path)}")
                 writeSimpleResponse(output, 403, "Forbidden", "Unauthorized loopback session")
@@ -1035,7 +1076,10 @@ class DesktopWorkbenchLoopbackProxy(
                     return
                 }
                 socket.soTimeout = 0
-                handleWebSocketProxy(head, input, output)
+                handleWebSocketProxy(head, input, output) {
+                    runCatching { socket.shutdownInput() }
+                    runCatching { socket.close() }
+                }
                 return
             }
 
@@ -1121,24 +1165,47 @@ class DesktopWorkbenchLoopbackProxy(
             req.rawTarget
         }
         val upstreamUrl = buildUpstreamUrl(baseUrl, upstreamRawTarget)
-        val upstreamBuilder = Request.Builder().url(upstreamUrl)
+        val upstreamBuilder = try {
+            Request.Builder().url(upstreamUrl)
+        } catch (_: IllegalArgumentException) {
+            writeSimpleResponse(output, 400, "Bad Request", "Invalid request target")
+            return false
+        }
 
         var contentType: String? = null
         val isScopedSidecar = normalizedAllowedPrefix != null || normalizedUpstreamMountPrefix != null
         for ((key, values) in req.headers) {
+            if (!isValidHttpHeaderName(key)) {
+                writeSimpleResponse(output, 400, "Bad Request", "Invalid request header")
+                return false
+            }
             if (key in HOP_BY_HOP_REQUEST_HEADERS || key == "cookie" || key == "authorization" || key == "accept-language") continue
             if (isScopedSidecar && isPrivilegedSidecarBlockedHeader(key)) continue
             if (key == "content-type") contentType = values.firstOrNull()
             for (v in values) {
-                upstreamBuilder.addHeader(key, v)
+                if (hasForbiddenHeaderValueChars(v)) {
+                    writeSimpleResponse(output, 400, "Bad Request", "Invalid request header value")
+                    return false
+                }
+                try {
+                    upstreamBuilder.addHeader(key, v)
+                } catch (_: IllegalArgumentException) {
+                    writeSimpleResponse(output, 400, "Bad Request", "Invalid request header")
+                    return false
+                }
             }
         }
         if (normalizedUpstreamMountPrefix != null) {
             upstreamBuilder.header(DEV_PREVIEW_MOUNT_HEADER, "root")
         }
-        val forwardedCookie = stripLoopbackCookie(req.firstHeader("cookie"), injectDesktopCookies)
+        val forwardedCookie = stripLoopbackCookie(req.combinedCookieHeader(), injectDesktopCookies)
         if (forwardedCookie.isNotEmpty()) {
-            upstreamBuilder.header("Cookie", forwardedCookie)
+            try {
+                upstreamBuilder.header("Cookie", sanitizeHeaderValue(forwardedCookie))
+            } catch (_: IllegalArgumentException) {
+                writeSimpleResponse(output, 400, "Bad Request", "Invalid Cookie header")
+                return false
+            }
         }
         prefs.deviceToken?.trim()?.takeIf { it.isNotEmpty() }?.let { tok ->
             upstreamBuilder.header("Authorization", "Bearer $tok")
@@ -1299,7 +1366,8 @@ class DesktopWorkbenchLoopbackProxy(
     private fun handleWebSocketProxy(
         req: ParsedHttpRequestHead,
         localInput: InputStream,
-        localOutput: OutputStream
+        localOutput: OutputStream,
+        onCloseLocal: () -> Unit = {}
     ) {
         val wsKey = req.firstHeader("sec-websocket-key")?.trim()
         if (wsKey.isNullOrEmpty()) {
@@ -1321,22 +1389,41 @@ class DesktopWorkbenchLoopbackProxy(
             req.rawTarget
         }
         val upstreamWsUrl = buildUpstreamWsUrl(baseUrl, upstreamWsTarget)
-        val wsReqBuilder = Request.Builder()
-            .url(upstreamWsUrl)
-            .header("Accept-Language", DeviceTitleTargetLanguage.current().bcp47Tag)
+        val wsReqBuilder = try {
+            Request.Builder()
+                .url(upstreamWsUrl)
+                .header("Accept-Language", DeviceTitleTargetLanguage.current().bcp47Tag)
+        } catch (_: IllegalArgumentException) {
+            writeSimpleResponse(localOutput, 400, "Bad Request", "Invalid WebSocket target")
+            return
+        }
         if (normalizedUpstreamMountPrefix != null) {
             wsReqBuilder.header(DEV_PREVIEW_MOUNT_HEADER, "root")
         }
-        val forwardedCookie = stripLoopbackCookie(req.firstHeader("cookie"), injectDesktopCookies)
+        val forwardedCookie = stripLoopbackCookie(req.combinedCookieHeader(), injectDesktopCookies)
         if (forwardedCookie.isNotEmpty()) {
-            wsReqBuilder.header("Cookie", forwardedCookie)
+            try {
+                wsReqBuilder.header("Cookie", sanitizeHeaderValue(forwardedCookie))
+            } catch (_: IllegalArgumentException) {
+                writeSimpleResponse(localOutput, 400, "Bad Request", "Invalid Cookie header")
+                return
+            }
         }
         prefs.deviceToken?.trim()?.takeIf { it.isNotEmpty() }?.let { tok ->
             wsReqBuilder.header("Authorization", "Bearer $tok")
         }
         val requestedSubprotocol = req.firstHeader("sec-websocket-protocol")?.trim()?.takeIf { it.isNotEmpty() }
         requestedSubprotocol?.let { proto ->
-            wsReqBuilder.header("Sec-WebSocket-Protocol", proto)
+            if (hasForbiddenHeaderValueChars(proto)) {
+                writeSimpleResponse(localOutput, 400, "Bad Request", "Invalid WebSocket subprotocol")
+                return
+            }
+            try {
+                wsReqBuilder.header("Sec-WebSocket-Protocol", proto)
+            } catch (_: IllegalArgumentException) {
+                writeSimpleResponse(localOutput, 400, "Bad Request", "Invalid WebSocket subprotocol")
+                return
+            }
         }
         val upstreamWsBuiltReq = wsReqBuilder.build()
         val isE2eeWs = E2eeCrypto.requiresEncryption(
@@ -1395,11 +1482,15 @@ class DesktopWorkbenchLoopbackProxy(
                 sendLocalFrame(0x8, closePayload)
                 closed.set(true)
                 runCatching { webSocket.close(code, reason) }
+                // Unblock readClientWsFrame(localInput) so this worker thread cannot hang
+                // indefinitely on soTimeout=0 when the local client never closes TCP.
+                onCloseLocal()
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 closed.set(true)
                 activeUpstreamWs.remove(webSocket)
+                onCloseLocal()
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -1410,6 +1501,9 @@ class DesktopWorkbenchLoopbackProxy(
                 }
                 closed.set(true)
                 activeUpstreamWs.remove(webSocket)
+                if (upstreamOpened.get()) {
+                    onCloseLocal()
+                }
             }
         }
 

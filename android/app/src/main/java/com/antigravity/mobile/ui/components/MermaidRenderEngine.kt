@@ -77,6 +77,7 @@ object MermaidRenderEngine {
     private const val MIN_ENTRY_BYTES = 1024
     private const val MAX_BITMAP_SIDE_PX = 2048
     private const val MAX_BITMAP_BYTES = 12 * 1024 * 1024
+    private const val VISUAL_STATE_FALLBACK_MS = 220L
     internal const val WEBVIEW_IDLE_RELEASE_MS = 25_000L
 
     private data class CacheEntry(
@@ -125,6 +126,7 @@ object MermaidRenderEngine {
     )
 
     private val pendingRenders = ConcurrentHashMap<Long, CompletableDeferred<JsRenderResult>>()
+    private val pendingBitmapCaptures = ConcurrentHashMap<Long, CompletableDeferred<Bitmap?>>()
 
     internal fun bucketWidthDp(widthDp: Float): Int =
         ((widthDp.coerceIn(220f, 960f) / 32f).roundToInt() * 32).coerceAtLeast(224)
@@ -311,6 +313,11 @@ object MermaidRenderEngine {
         for (deferred in pendingSnapshot) {
             deferred.complete(JsRenderResult(false, 0f, 0f, null))
         }
+        val pendingCaptures = pendingBitmapCaptures.values.toList()
+        pendingBitmapCaptures.clear()
+        for (capture in pendingCaptures) {
+            capture.complete(null)
+        }
 
         if (oldWebView != null) {
             WebViewSafety.releaseSafeWebView(oldWebView, listOf("AndroidBridge"), clearTouchListener = false)
@@ -435,7 +442,11 @@ object MermaidRenderEngine {
                                 "Offscreen Mermaid WebView render process gone (didCrash=${detail?.didCrash()})",
                                 null
                             )
-                            resetRendererOnMain()
+                            if (view == null || view === webView) {
+                                resetRendererOnMain()
+                            } else {
+                                WebViewSafety.releaseSafeWebView(view, listOf("AndroidBridge"), clearTouchListener = false)
+                            }
                             return true
                         }
                     }
@@ -541,40 +552,50 @@ object MermaidRenderEngine {
         }
 
         val bitmapDeferred = CompletableDeferred<Bitmap?>()
-        withContext(Dispatchers.Main) {
-            if (wv !== webView) {
-                bitmapDeferred.complete(null)
-                return@withContext
-            }
-            resizeOffscreenHostOnMain(wv, targetPxW, targetPxH)
-            val captureAction = Runnable {
+        pendingBitmapCaptures[reqId] = bitmapDeferred
+        val captureOnce = java.util.concurrent.atomic.AtomicBoolean(false)
+        var captureAction: Runnable? = null
+        val rawBitmap = try {
+            withContext(Dispatchers.Main) {
                 if (wv !== webView) {
                     bitmapDeferred.complete(null)
-                    return@Runnable
+                    return@withContext
                 }
-                try {
-                    val bmp = Bitmap.createBitmap(targetPxW, targetPxH, Bitmap.Config.ARGB_8888)
-                    val canvas = Canvas(bmp)
-                    wv.scrollTo(0, 0)
-                    wv.draw(canvas)
-                    bitmapDeferred.complete(bmp)
-                } catch (_: Throwable) {
-                    bitmapDeferred.complete(null)
-                }
-            }
-            try {
-                wv.postVisualStateCallback(reqId, object : WebView.VisualStateCallback() {
-                    override fun onComplete(requestId: Long) {
-                        mainHandler.postDelayed(captureAction, 24L)
+                resizeOffscreenHostOnMain(wv, targetPxW, targetPxH)
+                val action = Runnable {
+                    if (!captureOnce.compareAndSet(false, true)) return@Runnable
+                    if (wv !== webView) {
+                        bitmapDeferred.complete(null)
+                        return@Runnable
                     }
-                })
-            } catch (_: Throwable) {
-                mainHandler.postDelayed(captureAction, 48L)
+                    try {
+                        val bmp = Bitmap.createBitmap(targetPxW, targetPxH, Bitmap.Config.ARGB_8888)
+                        val canvas = Canvas(bmp)
+                        wv.scrollTo(0, 0)
+                        wv.draw(canvas)
+                        bitmapDeferred.complete(bmp)
+                    } catch (_: Throwable) {
+                        bitmapDeferred.complete(null)
+                    }
+                }
+                captureAction = action
+                mainHandler.postDelayed(action, VISUAL_STATE_FALLBACK_MS)
+                try {
+                    wv.postVisualStateCallback(reqId, object : WebView.VisualStateCallback() {
+                        override fun onComplete(requestId: Long) {
+                            mainHandler.postDelayed(action, 24L)
+                        }
+                    })
+                } catch (_: Throwable) {
+                    mainHandler.postDelayed(action, 48L)
+                }
             }
-        }
 
-        val rawBitmap = withTimeoutOrNull(3000L) { bitmapDeferred.await() }
-            ?: return MermaidRenderOutcome.FallbackToInlineWebView
+            withTimeoutOrNull(3000L) { bitmapDeferred.await() }
+        } finally {
+            pendingBitmapCaptures.remove(reqId)
+            captureAction?.let { mainHandler.removeCallbacks(it) }
+        } ?: return MermaidRenderOutcome.FallbackToInlineWebView
 
         val hasVisiblePixels = withContext(Dispatchers.Default) {
             hasNonTransparentPixels(rawBitmap)

@@ -336,6 +336,8 @@ class ConnectionManager(private val context: Context) {
                 evictAllConnectionPools()
                 try {
                     probeEndpoints(prefs, forceLanProbe = isDirectWifi, ignoreRememberedPreference = true)
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (_: Exception) {}
             }
         }

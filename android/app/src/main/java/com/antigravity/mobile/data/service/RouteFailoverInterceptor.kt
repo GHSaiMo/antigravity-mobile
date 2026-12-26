@@ -338,7 +338,7 @@ class RouteFailoverInterceptor(
                             }
                         } catch (retryEx: Exception) {
                             response.close()
-                            Log.w("ApiClient", "Retry on migrated relay $migratedUrl failed: ${retryEx.message}")
+                            Log.w("ApiClient", "Retry on migrated relay ${DiagnosticLogStore.sanitize(migratedUrl)} failed: ${DiagnosticLogStore.sanitize(retryEx.message.orEmpty())}")
                             throw toInterceptorIOException("Migrated relay retry failed", retryEx)
                         }
                     }
@@ -363,11 +363,11 @@ class RouteFailoverInterceptor(
         if (!cloud.isNullOrBlank()) {
             val cloudHost = ConnectionManager.extractHost(cloud)
             if (!originalHost.equals(cloudHost, ignoreCase = true)) {
-                Log.w("ApiClient", "Request to $originalHost failed (${e.message}). Failing over to cloud domain: $cloud")
+                Log.w("ApiClient", "Request to $originalHost failed (${DiagnosticLogStore.sanitize(e.message.orEmpty())}). Failing over to cloud domain: ${DiagnosticLogStore.sanitize(cloud)}")
                 val fallbackResponse = try {
                     retryOnTargetBase(chain, request, cloud, reqEpoch)
                 } catch (fallbackEx: Exception) {
-                    Log.w("ApiClient", "Failover to $cloud also failed: ${fallbackEx.message}")
+                    Log.w("ApiClient", "Failover to ${DiagnosticLogStore.sanitize(cloud)} also failed: ${DiagnosticLogStore.sanitize(fallbackEx.message.orEmpty())}")
                     failedCloudOrigin = cloud
                     null
                 }
@@ -391,7 +391,7 @@ class RouteFailoverInterceptor(
                                 }
                             } catch (migEx: Exception) {
                                 fallbackResponse.close()
-                                Log.w("ApiClient", "Failover to migrated relay $migratedUrl failed: ${migEx.message}")
+                                Log.w("ApiClient", "Failover to migrated relay ${DiagnosticLogStore.sanitize(migratedUrl)} failed: ${DiagnosticLogStore.sanitize(migEx.message.orEmpty())}")
                                 throw toInterceptorIOException("Migrated relay failover failed", migEx)
                             }
                         }
@@ -418,7 +418,7 @@ class RouteFailoverInterceptor(
                 try {
                     retryOnTargetBase(chain, request, migratedUrl, reqEpoch)?.let { return it }
                 } catch (migEx: Exception) {
-                    Log.w("ApiClient", "Failover to migrated relay $migratedUrl also failed: ${migEx.message}")
+                    Log.w("ApiClient", "Failover to migrated relay ${DiagnosticLogStore.sanitize(migratedUrl)} also failed: ${DiagnosticLogStore.sanitize(migEx.message.orEmpty())}")
                 }
             }
         }

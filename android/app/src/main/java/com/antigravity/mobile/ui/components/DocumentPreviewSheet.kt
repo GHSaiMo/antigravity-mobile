@@ -1309,102 +1309,153 @@ private data class PptxSlide(
 )
 
 /**
+ * Lock-free reference-counted close gate that guarantees a native resource (ZipFile, PdfRenderer,
+ * ParcelFileDescriptor) is closed exactly once after all in-flight IO workers finish, without
+ * blocking the Main thread in [close] and without any TOCTOU window where an exiting worker
+ * could miss a concurrent [close] call.
+ */
+internal class DeferredCloseGate(
+    private val onClose: () -> Unit
+) {
+    private val state = java.util.concurrent.atomic.AtomicInteger(0)
+    private val closedOnce = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    val isClosed: Boolean
+        get() = (state.get() and CLOSED_BIT) != 0
+
+    fun tryEnter(): Boolean {
+        while (true) {
+            val cur = state.get()
+            if ((cur and CLOSED_BIT) != 0) return false
+            val next = cur + 1
+            if ((next and COUNT_MASK) == 0) return false
+            if (state.compareAndSet(cur, next)) return true
+        }
+    }
+
+    fun exit() {
+        while (true) {
+            val cur = state.get()
+            val count = cur and COUNT_MASK
+            if (count <= 0) return
+            val next = (cur and CLOSED_BIT) or (count - 1)
+            if (state.compareAndSet(cur, next)) {
+                if ((next and CLOSED_BIT) != 0 && (next and COUNT_MASK) == 0) {
+                    invokeOnCloseOnce()
+                }
+                return
+            }
+        }
+    }
+
+    fun close() {
+        while (true) {
+            val cur = state.get()
+            if ((cur and CLOSED_BIT) != 0) return
+            val next = cur or CLOSED_BIT
+            if (state.compareAndSet(cur, next)) {
+                if ((next and COUNT_MASK) == 0) {
+                    invokeOnCloseOnce()
+                }
+                return
+            }
+        }
+    }
+
+    private fun invokeOnCloseOnce() {
+        if (closedOnce.compareAndSet(false, true)) {
+            onClose()
+        }
+    }
+
+    companion object {
+        private const val CLOSED_BIT = 1 shl 30
+        private const val COUNT_MASK = CLOSED_BIT - 1
+    }
+}
+
+/**
  * Lazy, byte-budgeted PPTX slide image decoder preventing OOM when opening image-heavy
  * presentations (up to 100 slides) by decoding only visible slides into a 48 MiB LRU cache.
  */
 private class LazyPptxImageHolder(file: File) {
     private val zipFile = ZipFile(file)
     private val mutex = Mutex()
-    @Volatile
-    private var isClosed = false
-    private var resourcesClosed = false
     private val imageCache = object : android.util.LruCache<String, Bitmap>(48 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int {
             return ((value.allocationByteCount + 1023) / 1024).coerceIn(1, 48 * 1024)
         }
     }
-
-    private fun closeResourcesLocked() {
-        if (resourcesClosed) return
-        resourcesClosed = true
+    private val closeGate = DeferredCloseGate {
         runCatching { zipFile.close() }
+        imageCache.evictAll()
     }
 
     suspend fun getOrDecodeSlide(entryName: String): Bitmap? = withContext(Dispatchers.IO) {
-        if (isClosed) return@withContext null
-        imageCache.get(entryName)?.let { if (!it.isRecycled) return@withContext it }
-        mutex.withLock {
-            if (isClosed) {
-                closeResourcesLocked()
-                return@withLock null
-            }
-            imageCache.get(entryName)?.let { if (!it.isRecycled) return@withLock it }
-            try {
-                val entry = runCatching { zipFile.getEntry(entryName) }.getOrNull() ?: return@withLock null
-                if (entry.size > MAX_PPTX_IMAGE_ENTRY_BYTES) return@withLock null
-                val bytes = runCatching {
-                    zipFile.getInputStream(entry).use { input ->
-                        readBoundedZipStream(input, MAX_PPTX_IMAGE_ENTRY_BYTES, MAX_PPTX_IMAGE_ENTRY_BYTES)
-                    }
-                }.getOrNull() ?: return@withLock null
+        if (!closeGate.tryEnter()) return@withContext null
+        try {
+            imageCache.get(entryName)?.let { if (!it.isRecycled) return@withContext it }
+            mutex.withLock {
+                if (closeGate.isClosed) return@withLock null
+                imageCache.get(entryName)?.let { if (!it.isRecycled) return@withLock it }
+                try {
+                    val entry = runCatching { zipFile.getEntry(entryName) }.getOrNull() ?: return@withLock null
+                    if (entry.size > MAX_PPTX_IMAGE_ENTRY_BYTES) return@withLock null
+                    val bytes = runCatching {
+                        zipFile.getInputStream(entry).use { input ->
+                            readBoundedZipStream(input, MAX_PPTX_IMAGE_ENTRY_BYTES, MAX_PPTX_IMAGE_ENTRY_BYTES)
+                        }
+                    }.getOrNull() ?: return@withLock null
 
-                val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOptions)
+                    val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOptions)
 
-                var sampleSize = 1
-                val targetWidth = 1440
-                val targetHeight = 2560
-                if (boundsOptions.outWidth > 0 && boundsOptions.outHeight > 0) {
-                    while (boundsOptions.outWidth / (sampleSize * 2) >= targetWidth ||
-                        boundsOptions.outHeight / (sampleSize * 2) >= targetHeight
-                    ) {
-                        sampleSize *= 2
+                    var sampleSize = 1
+                    val targetWidth = 1440
+                    val targetHeight = 2560
+                    if (boundsOptions.outWidth > 0 && boundsOptions.outHeight > 0) {
+                        while (boundsOptions.outWidth / (sampleSize * 2) >= targetWidth ||
+                            boundsOptions.outHeight / (sampleSize * 2) >= targetHeight
+                        ) {
+                            sampleSize *= 2
+                        }
                     }
-                }
-                val decodeOptions = BitmapFactory.Options().apply {
-                    inSampleSize = sampleSize
-                    inPreferredConfig = Bitmap.Config.RGB_565
-                }
-                val bmp = try {
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions)
-                } catch (_: OutOfMemoryError) {
-                    imageCache.evictAll()
-                    val retryOpts = BitmapFactory.Options().apply {
-                        inSampleSize = sampleSize * 2
+                    val decodeOptions = BitmapFactory.Options().apply {
+                        inSampleSize = sampleSize
                         inPreferredConfig = Bitmap.Config.RGB_565
                     }
-                    runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, retryOpts) }.getOrNull()
-                }
-                if (bmp != null) {
-                    if (isClosed) {
-                        runCatching { bmp.recycle() }
-                        return@withLock null
+                    val bmp = try {
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions)
+                    } catch (_: OutOfMemoryError) {
+                        imageCache.evictAll()
+                        val retryOpts = BitmapFactory.Options().apply {
+                            inSampleSize = sampleSize * 2
+                            inPreferredConfig = Bitmap.Config.RGB_565
+                        }
+                        runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, retryOpts) }.getOrNull()
                     }
-                    imageCache.put(entryName, bmp)
-                }
-                bmp
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                DiagnosticLogStore.recordError("DocumentPreviewSheet", "PPTX slide image decode failed ($entryName)", t)
-                null
-            } finally {
-                if (isClosed) {
-                    closeResourcesLocked()
+                    if (bmp != null) {
+                        if (closeGate.isClosed) {
+                            runCatching { bmp.recycle() }
+                            return@withLock null
+                        }
+                        imageCache.put(entryName, bmp)
+                    }
+                    bmp
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    DiagnosticLogStore.recordError("DocumentPreviewSheet", "PPTX slide image decode failed ($entryName)", t)
+                    null
                 }
             }
+        } finally {
+            closeGate.exit()
         }
     }
 
     fun close() {
-        isClosed = true
-        if (mutex.tryLock()) {
-            try {
-                closeResourcesLocked()
-            } finally {
-                mutex.unlock()
-            }
-        }
+        closeGate.close()
         imageCache.evictAll()
     }
 }
@@ -1908,9 +1959,6 @@ private class LazyPdfHolder(
 ) {
     val pageCount: Int = renderer.pageCount
     private val mutex = Mutex()
-    @Volatile
-    private var isClosed = false
-    private var resourcesClosed = false
     // Byte-budgeted LRU (48 MiB measured in KiB) so high-res ARGB_8888 pages (~19 MB each)
     // never accumulate ~230 MB in native bitmap memory.
     private val pageCache = object : android.util.LruCache<Int, Bitmap>(48 * 1024) {
@@ -1918,65 +1966,53 @@ private class LazyPdfHolder(
             return ((value.allocationByteCount + 1023) / 1024).coerceIn(1, 48 * 1024)
         }
     }
-
-    private fun closeResourcesLocked() {
-        if (resourcesClosed) return
-        resourcesClosed = true
+    private val closeGate = DeferredCloseGate {
         runCatching { renderer.close() }
         runCatching { fileDescriptor.close() }
+        pageCache.evictAll()
     }
 
     suspend fun getOrRenderPage(index: Int, highRes: Boolean): Bitmap? = withContext(Dispatchers.IO) {
-        if (isClosed) return@withContext null
-        val cacheKey = if (highRes) index + 100_000 else index
-        pageCache.get(cacheKey)?.let { if (!it.isRecycled) return@withContext it }
-        mutex.withLock {
-            if (isClosed) {
-                closeResourcesLocked()
-                return@withLock null
-            }
-            pageCache.get(cacheKey)?.let { if (!it.isRecycled) return@withLock it }
-            if (index < 0 || index >= pageCount) return@withLock null
-            try {
-                val page = renderer.openPage(index)
+        if (!closeGate.tryEnter()) return@withContext null
+        try {
+            val cacheKey = if (highRes) index + 100_000 else index
+            pageCache.get(cacheKey)?.let { if (!it.isRecycled) return@withContext it }
+            mutex.withLock {
+                if (closeGate.isClosed) return@withLock null
+                pageCache.get(cacheKey)?.let { if (!it.isRecycled) return@withLock it }
+                if (index < 0 || index >= pageCount) return@withLock null
                 try {
-                    val (targetWidth, targetHeight) = computeSafePdfBitmapSize(page.width, page.height, highRes)
-                        ?: return@withLock null
-                    val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
-                    bitmap.eraseColor(android.graphics.Color.WHITE)
-                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    if (isClosed) {
-                        runCatching { bitmap.recycle() }
-                        null
-                    } else {
-                        pageCache.put(cacheKey, bitmap)
-                        bitmap
+                    val page = renderer.openPage(index)
+                    try {
+                        val (targetWidth, targetHeight) = computeSafePdfBitmapSize(page.width, page.height, highRes)
+                            ?: return@withLock null
+                        val bitmap = Bitmap.createBitmap(targetWidth, targetHeight, Bitmap.Config.ARGB_8888)
+                        bitmap.eraseColor(android.graphics.Color.WHITE)
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        if (closeGate.isClosed) {
+                            runCatching { bitmap.recycle() }
+                            null
+                        } else {
+                            pageCache.put(cacheKey, bitmap)
+                            bitmap
+                        }
+                    } finally {
+                        runCatching { page.close() }
                     }
-                } finally {
-                    runCatching { page.close() }
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                DiagnosticLogStore.recordError("DocumentPreviewSheet", "PDF page render failed (page=$index)", t)
-                null
-            } finally {
-                if (isClosed) {
-                    closeResourcesLocked()
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    DiagnosticLogStore.recordError("DocumentPreviewSheet", "PDF page render failed (page=$index)", t)
+                    null
                 }
             }
+        } finally {
+            closeGate.exit()
         }
     }
 
     fun close() {
-        isClosed = true
-        if (mutex.tryLock()) {
-            try {
-                closeResourcesLocked()
-            } finally {
-                mutex.unlock()
-            }
-        }
+        closeGate.close()
         pageCache.evictAll()
     }
 }
@@ -2084,8 +2120,9 @@ private fun PdfDocumentViewer(file: File, colors: AppColors) {
                     ) {
                         val pageBitmap = bitmap
                         if (pageBitmap != null && !pageBitmap.isRecycled) {
+                            val pageImage = remember(pageBitmap) { pageBitmap.asImageBitmap() }
                             Image(
-                                bitmap = pageBitmap.asImageBitmap(),
+                                bitmap = pageImage,
                                 contentDescription = "Page ${index + 1}",
                                 contentScale = ContentScale.FillWidth,
                                 modifier = Modifier

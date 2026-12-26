@@ -1029,13 +1029,7 @@ fun SidecarBrowserDialog(
             cb.onReceiveValue(null)
             return@rememberLauncherForActivityResult
         }
-        val data = result.data
-        val clip = data?.clipData
-        val uris = when {
-            clip != null && clip.itemCount > 0 -> Array(clip.itemCount) { i -> clip.getItemAt(i).uri }
-            data?.data != null -> arrayOf(data.data!!)
-            else -> null
-        }
+        val uris = extractSidecarFilePickerUris(result.data)
         cb.onReceiveValue(uris)
     }
 
@@ -1859,4 +1853,28 @@ fun SidecarBrowserDialog(
             }
         }
     }
+}
+
+internal fun <T : Any> extractNonNullClipItems(clipItems: List<T?>, fallbackItem: T?): List<T>? {
+    if (clipItems.isNotEmpty()) {
+        val list = ArrayList<T>(clipItems.size)
+        for (item in clipItems) {
+            if (item != null) list.add(item)
+        }
+        return list.takeIf { it.isNotEmpty() }
+    }
+    return fallbackItem?.let { listOf(it) }
+}
+
+internal fun extractSidecarFilePickerUris(data: Intent?): Array<Uri>? {
+    if (data == null) return null
+    val clip = data.clipData
+    if (clip != null && clip.itemCount > 0) {
+        val clipUris = ArrayList<Uri?>(clip.itemCount)
+        for (i in 0 until clip.itemCount) {
+            clipUris.add(clip.getItemAt(i)?.uri)
+        }
+        return extractNonNullClipItems(clipUris, fallbackItem = null)?.toTypedArray()
+    }
+    return extractNonNullClipItems(emptyList(), fallbackItem = data.data)?.toTypedArray()
 }

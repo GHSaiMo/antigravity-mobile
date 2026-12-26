@@ -1171,6 +1171,8 @@ fun ChatScreen(
                 }
                 pendingCameraUri = uri
                 cameraLauncher.launch(uri)
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 android.widget.Toast.makeText(context, "无法打开相机".loc, android.widget.Toast.LENGTH_SHORT).show()
                 scheduleFocusAfterCaptureDismiss()

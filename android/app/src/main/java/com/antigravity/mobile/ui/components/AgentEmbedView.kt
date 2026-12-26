@@ -823,8 +823,10 @@ private fun AgentEmbedWebViewContainer(
     val colors = AntigravityTheme.colors
     var renderCrashed by remember(htmlContent) { mutableStateOf(false) }
     var reloadGeneration by remember(htmlContent) { mutableIntStateOf(0) }
-    val isReleased = remember(reloadGeneration) { java.util.concurrent.atomic.AtomicBoolean(false) }
-    var bridgeScope by remember { mutableStateOf<CoroutineScope?>(null) }
+    val isReleased = remember(htmlContent, reloadGeneration) { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val bridgeScopeRef = remember(htmlContent, reloadGeneration) {
+        java.util.concurrent.atomic.AtomicReference<CoroutineScope?>(null)
+    }
     var pendingMessageConfirmation by remember(htmlContent, reloadGeneration) {
         mutableStateOf<PendingEmbedMessageConfirmation?>(null)
     }
@@ -869,9 +871,6 @@ private fun AgentEmbedWebViewContainer(
         modifier = modifier,
         factory = { ctx ->
             isReleased.set(false)
-            bridgeScope?.cancel()
-            val activeBridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-            bridgeScope = activeBridgeScope
             val container = FrameLayout(ctx).apply {
                 layoutParams = ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -883,6 +882,8 @@ private fun AgentEmbedWebViewContainer(
                 renderCrashed = true
                 return@AndroidView container
             }
+            val activeBridgeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            bridgeScopeRef.getAndSet(activeBridgeScope)?.cancel()
             try {
             created.apply {
                 layoutParams = FrameLayout.LayoutParams(
@@ -960,8 +961,7 @@ private fun AgentEmbedWebViewContainer(
                         )
                         pendingMessageConfirmation = null
                         if (isReleased.compareAndSet(false, true)) {
-                            bridgeScope?.cancel()
-                            bridgeScope = null
+                            bridgeScopeRef.getAndSet(null)?.cancel()
                             view?.let { dead ->
                                 WebViewSafety.releaseSafeWebView(
                                     dead,
@@ -1386,9 +1386,7 @@ private fun AgentEmbedWebViewContainer(
             } catch (t: Throwable) {
                 DiagnosticLogStore.recordError("AgentEmbedView", "Embed WebView configuration failed", t)
                 activeBridgeScope.cancel()
-                if (bridgeScope === activeBridgeScope) {
-                    bridgeScope = null
-                }
+                bridgeScopeRef.compareAndSet(activeBridgeScope, null)
                 WebViewSafety.releaseSafeWebView(
                     created,
                     listOf("AndroidAgentEmbedBridge", GenerativeUIHtmlHelper.CLIPBOARD_BRIDGE_NAME)
@@ -1437,8 +1435,7 @@ private fun AgentEmbedWebViewContainer(
         onRelease = { container ->
             pendingMessageConfirmation = null
             if (!isReleased.compareAndSet(false, true)) return@AndroidView
-            bridgeScope?.cancel()
-            bridgeScope = null
+            bridgeScopeRef.getAndSet(null)?.cancel()
             (container.getChildAt(0) as? WebView)?.let { webView ->
                 WebViewSafety.releaseSafeWebView(
                     webView,

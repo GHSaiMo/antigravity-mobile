@@ -613,6 +613,8 @@ private suspend fun saveMarkdownToDownloads(context: Context, filename: String, 
                     Toast.makeText(context, "已保存到下载目录".loc, Toast.LENGTH_SHORT).show()
                 }
             }
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             withContext(Dispatchers.Main) {
                 Toast.makeText(context, "保存失败: %s".loc(e.localizedMessage ?: e.message.orEmpty()), Toast.LENGTH_SHORT).show()
@@ -643,6 +645,8 @@ private suspend fun shareMarkdown(context: Context, filename: String, content: S
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         com.antigravity.mobile.ui.util.ShareImageUtils.startShare(context, shareIntent, "分享Markdown文档".loc)
+    } catch (ce: kotlinx.coroutines.CancellationException) {
+        throw ce
     } catch (e: Exception) {
         Toast.makeText(context, "分享失败: %s".loc(e.message.orEmpty()), Toast.LENGTH_SHORT).show()
     }

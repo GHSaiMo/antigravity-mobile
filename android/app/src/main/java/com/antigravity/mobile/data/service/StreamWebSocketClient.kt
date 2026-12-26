@@ -108,7 +108,7 @@ class StreamWebSocketClient(
             if (latestKey == null || latestKey != activeRouteKey ||
                 (status != ConnectionStatus.CONNECTED && status != ConnectionStatus.CONNECTING)
             ) {
-                Log.d("StreamWS", "Route changed to $newUrl, reconnecting stream...")
+                Log.d("StreamWS", "Route changed to ${DiagnosticLogStore.sanitize(newUrl)}, reconnecting stream...")
                 disconnect(intentional = false)
                 startConnection()
             }

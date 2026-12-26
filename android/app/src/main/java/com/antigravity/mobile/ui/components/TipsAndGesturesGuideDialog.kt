@@ -87,9 +87,11 @@ fun TipsAndGesturesSubpageContent() {
     ) {
         key(lang) {
             val initialUrl = remember(lang) { gestureGuideUrl(lang, darkRef.get()) }
+            val isReleased = remember(lang) { AtomicBoolean(false) }
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
+                    isReleased.set(false)
                     val view = WebViewSafety.createSafeWebView(ctx, "GestureGuide")
                         ?: return@AndroidView View(ctx)
                     view.setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -163,7 +165,9 @@ fun TipsAndGesturesSubpageContent() {
                             detail: RenderProcessGoneDetail
                         ): Boolean {
                             renderCrashed = true
-                            WebViewSafety.releaseSafeWebView(view)
+                            if (isReleased.compareAndSet(false, true)) {
+                                WebViewSafety.releaseSafeWebView(view)
+                            }
                             return true
                         }
                     }
@@ -173,7 +177,7 @@ fun TipsAndGesturesSubpageContent() {
                     view
                 },
                 onRelease = { view ->
-                    if (view is WebView) {
+                    if (view is WebView && isReleased.compareAndSet(false, true)) {
                         WebViewSafety.releaseSafeWebView(view)
                     }
                 },
