@@ -173,6 +173,12 @@ func switchAccountDirect(accountID string) (bool, error) {
 		return false, nil
 	}
 
+	// Fail fast before refreshing tokens, quitting Antigravity, or mutating local stores
+	// when this gateway session cannot relaunch desktop windows (e.g. Windows Session 0).
+	if err := preSwitchLaunchCheckFn(); err != nil {
+		return true, fmt.Errorf("relaunch pre-flight check: %w", err)
+	}
+
 	slog.Info(fmt.Sprintf("[Cockpit] Found local encrypted account for %s (ID: %s). Executing direct native switch...", logx.MaskEmail(detail.Email), detail.ID))
 
 	// Ensure token is fresh before injection
@@ -253,6 +259,12 @@ func switchAccountViaCockpit(accountID string) (err error) {
 	// If accountID is an email or alias, resolve it to canonical UUID in accounts.json
 	if resolved, rErr := ResolveAccountID(accountID); rErr == nil && resolved != "" {
 		accountID = resolved
+	}
+
+	// Verify the host session can relaunch desktop windows BEFORE quitting Antigravity,
+	// mutating Cockpit Tools config, or writing credentials/SQLite registries.
+	if err := preSwitchLaunchCheckFn(); err != nil {
+		return fmt.Errorf("relaunch pre-flight check: %w", err)
 	}
 
 	prevBindID := getLegacyBindAccount()

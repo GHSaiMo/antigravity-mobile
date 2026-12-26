@@ -131,6 +131,9 @@ func (m *windowsManager) Install(ctx context.Context, cfg InstallConfig) (Instal
 
 	conhostPath := findConhostPath()
 	elevated := isWindowsElevated()
+	if norm.WindowsBootS4U && !elevated {
+		return InstallResult{}, fmt.Errorf("%w: -s4u pre-logon service mode requires Administrator rights", ErrElevationRequired)
+	}
 	hadHKCU, _ := m.hasHKCURunFallback()
 
 	note := ""
@@ -141,14 +144,15 @@ func (m *windowsManager) Install(ctx context.Context, cfg InstallConfig) (Instal
 		if uErr != nil {
 			return InstallResult{}, uErr
 		}
+		logonOnly := ResolveWindowsTaskLogonOnly(norm, true)
 		spec := WindowsTaskSpec{
 			UserID:         userID,
-			LogonOnly:      norm.WindowsLogonOnly,
+			LogonOnly:      logonOnly,
 			ConhostPath:    conhostPath,
 			LeastPrivilege: true,
 		}
 		if err := m.registerTaskXML(ctx, norm, spec); err != nil {
-			if !norm.WindowsLogonOnly {
+			if !logonOnly {
 				// Some Microsoft Account / local-policy environments reject S4U; fall back cleanly to
 				// InteractiveToken + LeastPrivilege + AtLogOn (wrapped with conhost --headless to keep it invisible).
 				fallbackSpec := WindowsTaskSpec{
@@ -164,6 +168,8 @@ func (m *windowsManager) Install(ctx context.Context, cfg InstallConfig) (Instal
 			} else {
 				return InstallResult{}, err
 			}
+		} else if logonOnly && !norm.WindowsLogonOnly {
+			note = "Interactive desktop mode: installed via Task Scheduler (InteractiveToken + LeastPrivilege + AtLogOn headless) so desktop relaunch and remote wake work cleanly. Pass -s4u for pre-logon Session 0 startup."
 		}
 		// Clean up any stale zero-admin HKCU Run fallback so logon never spawns duplicates.
 		_, _ = deleteHKCURunValue(m.taskName)
@@ -190,7 +196,7 @@ func (m *windowsManager) Install(ctx context.Context, cfg InstallConfig) (Instal
 		if taskErr == nil {
 			_, _ = deleteHKCURunValue(m.taskName)
 			_ = RemoveWindowsUserServiceSpec(norm.DataDir)
-			note = "Standard-user mode: installed via Task Scheduler (LeastPrivilege + AtLogOn headless, no Admin required). Run as Administrator for pre-logon S4U startup."
+			note = "Standard-user mode: installed via Task Scheduler (InteractiveToken + LeastPrivilege + AtLogOn headless, no Admin required)."
 		} else {
 			// Guard: if an elevated Scheduled Task already exists (readable or access-denied without Admin),
 			// refuse to add a second HKCU Run entry that would race on login.
@@ -243,8 +249,17 @@ func (m *windowsManager) Install(ctx context.Context, cfg InstallConfig) (Instal
 			if hadHKCU {
 				_ = m.stopDetachedUserService(ctx)
 			}
-			// Stop any previous instance owned by the task before starting cleanly.
+			// Stop any previous instance owned by the task (e.g. migrating from S4U Session 0
+			// to InteractiveToken Session 1) and wait briefly for it to exit so the fresh
+			// session does not collide with IgnoreNew or the listening port.
 			_, _ = runHiddenCmd(ctx, 8*time.Second, "schtasks.exe", "/end", "/tn", m.taskName)
+			stopDeadline := time.Now().Add(4 * time.Second)
+			for time.Now().Before(stopDeadline) {
+				if state := m.queryTaskState(ctx); !strings.EqualFold(state, "Running") {
+					break
+				}
+				time.Sleep(250 * time.Millisecond)
+			}
 			time.Sleep(300 * time.Millisecond)
 			if err := m.Start(ctx); err != nil {
 				return InstallResult{}, err
@@ -447,6 +462,7 @@ func (m *windowsManager) Status(ctx context.Context) (Status, error) {
 
 		if meta, pErr := ParseWindowsTaskXMLMetadata(rawXML); pErr == nil {
 			st.BinaryPath = meta.Command
+			st.Session0DesktopBlocked = IsWindowsNonHeadlessS4UTask(meta)
 			var parts []string
 			if meta.LogonType != "" {
 				parts = append(parts, meta.LogonType)

@@ -152,6 +152,45 @@ type WindowsTaskSpec struct {
 	LeastPrivilege bool   // enforced to LeastPrivilege in RenderWindowsTaskXML to prevent UAC elevation of user-writable binaries
 }
 
+// ResolveWindowsTaskLogonOnly determines whether a Windows Task Scheduler task should
+// use InteractiveToken + AtLogOn (true, Session 1) instead of S4U + BootTrigger (false, Session 0).
+//
+// Desktop gateway modes (run, node, and non-headless hub) default to InteractiveToken
+// even when installed with Administrator privileges, because S4U runs in Windows Session 0
+// where Windows Session 0 Isolation blocks Antigravity desktop relaunch (account switch / remote wake).
+// Pre-logon S4U is used only for headless hub mode (-mode hub -headless) or explicit opt-in (-s4u).
+func ResolveWindowsTaskLogonOnly(cfg InstallConfig, elevated bool) bool {
+	if !elevated {
+		return true
+	}
+	if cfg.WindowsLogonOnly {
+		return true
+	}
+	if cfg.WindowsBootS4U {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(cfg.Mode), "hub") && cfg.Headless {
+		return false
+	}
+	return true
+}
+
+// IsWindowsNonHeadlessS4UTask reports whether a registered Windows Task Scheduler task runs
+// a non-headless gateway with LogonType=S4U (Windows Session 0), which blocks desktop GUI
+// relaunch during account switching and remote wake.
+func IsWindowsNonHeadlessS4UTask(meta WindowsTaskMetadata) bool {
+	if !strings.EqualFold(strings.TrimSpace(meta.LogonType), "S4U") {
+		return false
+	}
+	for _, tok := range strings.Fields(meta.Arguments) {
+		lower := strings.ToLower(strings.TrimSpace(tok))
+		if lower == "-headless" || lower == "--headless" || lower == "-headless=true" || lower == "--headless=true" || lower == "-headless=1" || lower == "--headless=1" {
+			return false
+		}
+	}
+	return true
+}
+
 // QuoteWindowsArg quotes an argument following Windows CommandLineToArgvW rules.
 func QuoteWindowsArg(arg string) string {
 	if arg == "" {

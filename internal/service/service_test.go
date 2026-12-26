@@ -638,3 +638,117 @@ func TestBuildWindowsTaskGrantUserExecuteACLScript(t *testing.T) {
 		t.Fatalf("ACL grant script must not grant FullControl/Write:\n%s", script)
 	}
 }
+
+func TestResolveWindowsTaskLogonOnly(t *testing.T) {
+	cases := []struct {
+		name     string
+		cfg      InstallConfig
+		elevated bool
+		want     bool
+	}{
+		{
+			name:     "desktop_run_admin_defaults_to_interactive",
+			cfg:      InstallConfig{Mode: "run"},
+			elevated: true,
+			want:     true,
+		},
+		{
+			name:     "node_admin_defaults_to_interactive",
+			cfg:      InstallConfig{Mode: "node"},
+			elevated: true,
+			want:     true,
+		},
+		{
+			name:     "non_headless_hub_admin_defaults_to_interactive",
+			cfg:      InstallConfig{Mode: "hub", Headless: false},
+			elevated: true,
+			want:     true,
+		},
+		{
+			name:     "headless_hub_admin_defaults_to_s4u",
+			cfg:      InstallConfig{Mode: "hub", Headless: true},
+			elevated: true,
+			want:     false,
+		},
+		{
+			name:     "headless_hub_admin_explicit_logon_only_overrides",
+			cfg:      InstallConfig{Mode: "hub", Headless: true, WindowsLogonOnly: true},
+			elevated: true,
+			want:     true,
+		},
+		{
+			name:     "desktop_run_admin_explicit_s4u_opt_in",
+			cfg:      InstallConfig{Mode: "run", WindowsBootS4U: true},
+			elevated: true,
+			want:     false,
+		},
+		{
+			name:     "standard_user_always_interactive",
+			cfg:      InstallConfig{Mode: "hub", Headless: true, WindowsBootS4U: true},
+			elevated: false,
+			want:     true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ResolveWindowsTaskLogonOnly(tc.cfg, tc.elevated); got != tc.want {
+				t.Fatalf("ResolveWindowsTaskLogonOnly(%+v, elevated=%v) = %v, want %v", tc.cfg, tc.elevated, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestNormalizeInstallConfig_RejectsLogonOnlyAndS4U(t *testing.T) {
+	_, err := NormalizeInstallConfig(InstallConfig{
+		BinaryPath:       "/usr/local/bin/mgy",
+		Mode:             "run",
+		WindowsLogonOnly: true,
+		WindowsBootS4U:   true,
+	})
+	if err == nil || !strings.Contains(err.Error(), "-logon-only") || !strings.Contains(err.Error(), "-s4u") {
+		t.Fatalf("expected mutually exclusive flag error, got %v", err)
+	}
+}
+
+func TestIsWindowsNonHeadlessS4UTask(t *testing.T) {
+	cases := []struct {
+		name string
+		meta WindowsTaskMetadata
+		want bool
+	}{
+		{
+			name: "s4u_desktop_run_warns",
+			meta: WindowsTaskMetadata{LogonType: "S4U", Arguments: `run -qr=false -log-file "C:\Users\Admin\.multigravity\logs\service.log"`},
+			want: true,
+		},
+		{
+			name: "s4u_node_warns",
+			meta: WindowsTaskMetadata{LogonType: "S4U", Arguments: `node -qr=false -hub http://192.168.1.2:58900`},
+			want: true,
+		},
+		{
+			name: "s4u_headless_hub_no_warn",
+			meta: WindowsTaskMetadata{LogonType: "S4U", Arguments: `hub -qr=false -headless -log-file "C:\mgy\service.log"`},
+			want: false,
+		},
+		{
+			name: "s4u_headless_equals_true_no_warn",
+			meta: WindowsTaskMetadata{LogonType: "S4U", Arguments: `hub -qr=false --headless=true`},
+			want: false,
+		},
+		{
+			name: "interactive_desktop_no_warn",
+			meta: WindowsTaskMetadata{LogonType: "InteractiveToken", Arguments: `--headless "C:\Users\Admin\.local\bin\mgy.exe" run -qr=false`},
+			want: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := IsWindowsNonHeadlessS4UTask(tc.meta); got != tc.want {
+				t.Fatalf("IsWindowsNonHeadlessS4UTask(%+v) = %v, want %v", tc.meta, got, tc.want)
+			}
+		})
+	}
+}

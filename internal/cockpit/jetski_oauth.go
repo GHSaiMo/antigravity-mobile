@@ -77,15 +77,50 @@ type parsedOAuth struct {
 // applyLanguageServerOAuth is the post-Cockpit hook. Tests replace it.
 var applyLanguageServerOAuth = applyJetskiOAuthAndRelaunch
 
-// Test seams for applyJetskiOAuthAndRelaunch.
+// Test seams for applyJetskiOAuthAndRelaunch and pre-switch launch capability checks.
 var (
-	fetchAccountOAuthFn   = fetchAccountOAuth
-	writeGeminiKeychainFn = writeGeminiKeychainOAuth
-	quitBeforeRelaunchFn  = quitRunningAntigravity
-	relaunchSettleDelay   = 800 * time.Millisecond
-	launchAntigravityFn   = launchAntigravityWithCockpitProxy
-	waitLiveUserEmailFn   = waitLiveUserEmail
+	fetchAccountOAuthFn            = fetchAccountOAuth
+	writeGeminiKeychainFn          = writeGeminiKeychainOAuth
+	quitBeforeRelaunchFn           = quitRunningAntigravity
+	relaunchSettleDelay            = 800 * time.Millisecond
+	launchAntigravityFn            = launchAntigravityWithCockpitProxy
+	waitLiveUserEmailFn            = waitLiveUserEmail
+	probeDesktopLaunchCapabilityFn = inspector.ProbeDesktopLaunchCapabilityFresh
+	preSwitchLaunchCheckFn         = defaultPreSwitchLaunchCheck
 )
+
+func checkSwitchDesktopLaunchCapabilityForOS(goos string, capInfo inspector.DesktopLaunchCapability) error {
+	// Linux switches use launchLinuxAntigravity() (systemd user services or standalone
+	// language_server) rather than requiring a graphical desktop session.
+	if goos == "linux" {
+		return nil
+	}
+	if capInfo.CanLaunch {
+		return nil
+	}
+	switch capInfo.Reason {
+	case inspector.LaunchReasonNonInteractiveSession:
+		return inspector.ErrDesktopNonInteractiveSession
+	case inspector.LaunchReasonGUISessionUnavailable:
+		return inspector.ErrDesktopGUISessionUnavailable
+	case inspector.LaunchReasonUnsupportedOS:
+		return inspector.ErrDesktopUnsupportedOS
+	case inspector.LaunchReasonProfileIsolated:
+		return ErrSwitchProfileIsolated
+	default:
+		// LaunchReasonAppNotFound is intentionally not rejected before inspecting the
+		// live Antigravity process: custom install locations are captured during quit
+		// into switchRelaunchAppPath for PreferredAppPath relaunch.
+		return nil
+	}
+}
+
+func defaultPreSwitchLaunchCheck() error {
+	if runtime.GOOS == "linux" {
+		return nil
+	}
+	return checkSwitchDesktopLaunchCapabilityForOS(runtime.GOOS, probeDesktopLaunchCapabilityFn())
+}
 
 func jetskiOAuthPath() string {
 	home, err := os.UserHomeDir()
@@ -129,6 +164,12 @@ func applyJetskiOAuthAndRelaunch(accountID string) error {
 	}
 	if want == "" {
 		want = strings.ToLower(strings.TrimSpace(tok.Email))
+	}
+
+	// Fail fast before quitting Antigravity or mutating credential stores when this host
+	// session cannot relaunch desktop windows (e.g. Windows Session 0).
+	if err := preSwitchLaunchCheckFn(); err != nil {
+		return err
 	}
 
 	// Ensure Antigravity and language_server are fully stopped BEFORE writing Keychain,

@@ -53,7 +53,8 @@ type InstallConfig struct {
 	Name             string // Hub/Node mode: passes -name
 	HubURL           string // Node mode: passes -hub
 	NoDiscovery      bool   // Passes -no-discovery
-	WindowsLogonOnly bool   // Windows only: InteractiveToken + AtLogOn instead of S4U + AtStartup
+	WindowsLogonOnly bool   // Windows only: force InteractiveToken + AtLogOn (Session 1, default for desktop modes)
+	WindowsBootS4U   bool   // Windows only: opt in to pre-logon S4U + AtStartup (Session 0, requires Admin)
 	NoStart          bool   // Register auto-start without starting immediately
 	ExplicitDataDir  bool   // Persist --data-dir in generated service args when non-default data dir was selected
 }
@@ -72,16 +73,17 @@ type InstallResult struct {
 
 // Status summarizes the state of the OS-managed background service.
 type Status struct {
-	Backend    string
-	Name       string
-	ConfigPath string
-	LogPath    string
-	BinaryPath string
-	Installed  bool
-	Running    bool
-	PID        int
-	State      string
-	Detail     string
+	Backend                string
+	Name                   string
+	ConfigPath             string
+	LogPath                string
+	BinaryPath             string
+	Installed              bool
+	Running                bool
+	PID                    int
+	State                  string
+	Detail                 string
+	Session0DesktopBlocked bool // Windows only: non-headless service is registered as S4U (Session 0)
 }
 
 // Manager manages the native auto-start background service for the current OS.
@@ -139,6 +141,9 @@ func NormalizeInstallConfig(cfg InstallConfig) (InstallConfig, error) {
 
 	if cfg.Port < 0 || cfg.Port > 65535 {
 		return cfg, fmt.Errorf("invalid port %d (must be 0..65535)", cfg.Port)
+	}
+	if cfg.WindowsLogonOnly && cfg.WindowsBootS4U {
+		return cfg, fmt.Errorf("cannot combine -logon-only and -s4u")
 	}
 
 	if strings.TrimSpace(cfg.DataDir) == "" {

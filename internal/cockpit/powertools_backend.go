@@ -205,6 +205,12 @@ func switchAccountViaPowerTools(accountID string) error {
 		}
 	}
 
+	// Verify the host session can relaunch desktop windows BEFORE quitting Antigravity
+	// or mutating OS credentials (e.g. avoid killing IDE when running in Windows Session 0).
+	if err := preSwitchLaunchCheckFn(); err != nil {
+		return fmt.Errorf("relaunch pre-flight check: %w", err)
+	}
+
 	slog.Info(fmt.Sprintf("[PowerTools] Switching account to %s (ID: %s)...", logx.MaskEmail(target.Email), target.ID))
 
 	// 1. Stop Antigravity and language_server completely BEFORE mutating the active credential store.
