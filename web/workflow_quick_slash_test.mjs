@@ -507,6 +507,9 @@ test("iOS and Android wire parseTypedBtw, leading-slash workflow mounting, and e
   assert.ok(iosActions.includes("SlashCommandFilter.parseTypedBtw("), "iOS send path must use parseTypedBtw");
   assert.ok(iosSheet.includes("WorkflowAllSlashPickerSheet"), "iOS WorkflowTemplateSheet must provide All-Slash search sheet");
   assert.ok(iosSheet.includes("SwarmPixelBeeSpriteView"), "iOS WorkflowVectorIconView must render swarm bee icon");
+  assert.ok(iosSheet.includes("WorkflowScrollSwipeBridge"), "iOS WorkflowTemplateSheet must use a single UIScrollView-attached pan bridge");
+  assert.ok(!iosSheet.includes("func gestureRecognizer(\n            _ gestureRecognizer: UIGestureRecognizer,\n            shouldBeRequiredToFailBy"), "iOS WorkflowTemplateSheet must never require UIScrollView pan to fail");
+  assert.ok(!iosSheet.includes("UIGestureRecognizerRepresentable"), "iOS WorkflowTemplateSheet must not attach per-row UIGestureRecognizerRepresentable inside ScrollView");
 
   const andModels = fs.readFileSync(
     path.join(repoRoot, "android/app/src/main/java/com/antigravity/mobile/data/model/GatewayExtras.kt"),

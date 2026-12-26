@@ -11,6 +11,13 @@ private func assertEqual(_ actual: CGFloat, _ expected: CGFloat, accuracy: CGFlo
     }
 }
 
+private func assertEqual<T: Equatable>(_ actual: T, _ expected: T, _ message: String, line: UInt = #line) {
+    if actual != expected {
+        fputs("FAIL (line \(line)): \(message)\n  actual:   \(actual)\n  expected: \(expected)\n", stderr)
+        exit(1)
+    }
+}
+
 private func assertTrue(_ cond: Bool, _ message: String, line: UInt = #line) {
     if !cond {
         fputs("FAIL (line \(line)): \(message)\n", stderr)
@@ -25,20 +32,138 @@ private func assertFalse(_ cond: Bool, _ message: String, line: UInt = #line) {
     }
 }
 
+private struct MockTemplate: Equatable {
+    let id: String
+    let title: String
+    let inQuickMenu: Bool
+}
+
 @main
 enum WorkflowSwipePolicyTests {
     static func main() {
+        testTouchReceiveFiltersHeadersGapsScrollingAndEditHandles()
         testVerticalAndDiagonalThumbScrollNeverClaimsHorizontalPan()
         testRightwardSwipeOnClosedRowIsRejected()
         testLeftwardOpenAndRightwardCloseAcceptedInLTR()
         testRTLSymmetryForOpenAndClose()
         testEditHandleZoneAndActiveReorderBlockHorizontalPan()
+        testSimultaneousRecognitionAllowsSwiftUIResponderButNotScrollOrTap()
         testRubberBandClampingAndBounds()
         testVelocityAwareSnapTargetResolution()
         testDeleteRevealProgressStartsAtZeroWithoutPopIn()
         testScrollDisabledOnlyDuringReorderDrag()
-        testIOS17FallbackAxisLocksVerticalDecisively()
+        testUpsertPrependsNewItemsToTopOfTargetSectionAndKeepsEditsInPlace()
         print("WorkflowSwipePolicyTests passed")
+    }
+
+    static func testTouchReceiveFiltersHeadersGapsScrollingAndEditHandles() {
+        let frames: [String: CGRect] = [
+            "quick_1": CGRect(x: 16, y: 60, width: 360, height: 68),
+            "more_1": CGRect(x: 16, y: 180, width: 360, height: 68),
+        ]
+
+        // Touch in section header / gap returns nil
+        assertTrue(
+            WorkflowSwipePolicy.shouldReceiveTouch(
+                point: CGPoint(x: 120, y: 24),
+                rowFrames: frames,
+                isRTL: false,
+                isEditing: false,
+                isDraggingReorder: false,
+                isScrollViewDragging: false,
+                isScrollViewDecelerating: false
+            ) == nil,
+            "Header touch must not activate row swipe"
+        )
+        assertTrue(
+            WorkflowSwipePolicy.shouldReceiveTouch(
+                point: CGPoint(x: 120, y: 150),
+                rowFrames: frames,
+                isRTL: false,
+                isEditing: false,
+                isDraggingReorder: false,
+                isScrollViewDragging: false,
+                isScrollViewDecelerating: false
+            ) == nil,
+            "Inter-section gap touch must not activate row swipe"
+        )
+
+        // Touch on a row in idle state hits that row
+        let hit = WorkflowSwipePolicy.shouldReceiveTouch(
+            point: CGPoint(x: 180, y: 205),
+            rowFrames: frames,
+            isRTL: false,
+            isEditing: false,
+            isDraggingReorder: false,
+            isScrollViewDragging: false,
+            isScrollViewDecelerating: false
+        )
+        assertEqual(hit?.id, "more_1", "Row body touch must hit matching row")
+
+        // Active scroll or deceleration rejects touch immediately
+        assertTrue(
+            WorkflowSwipePolicy.shouldReceiveTouch(
+                point: CGPoint(x: 180, y: 205),
+                rowFrames: frames,
+                isRTL: false,
+                isEditing: false,
+                isDraggingReorder: false,
+                isScrollViewDragging: true,
+                isScrollViewDecelerating: false
+            ) == nil,
+            "Dragging scroll view must reject row swipe touch"
+        )
+        assertTrue(
+            WorkflowSwipePolicy.shouldReceiveTouch(
+                point: CGPoint(x: 180, y: 205),
+                rowFrames: frames,
+                isRTL: false,
+                isEditing: false,
+                isDraggingReorder: false,
+                isScrollViewDragging: false,
+                isScrollViewDecelerating: true
+            ) == nil,
+            "Decelerating scroll view must reject row swipe touch"
+        )
+
+        // Edit-mode handle zone rejected in LTR (leading left edge) and RTL (leading right edge)
+        assertTrue(
+            WorkflowSwipePolicy.shouldReceiveTouch(
+                point: CGPoint(x: 34, y: 205),
+                rowFrames: frames,
+                isRTL: false,
+                isEditing: true,
+                isDraggingReorder: false,
+                isScrollViewDragging: false,
+                isScrollViewDecelerating: false
+            ) == nil,
+            "LTR edit-mode drag handle zone must reject horizontal swipe"
+        )
+        assertEqual(
+            WorkflowSwipePolicy.shouldReceiveTouch(
+                point: CGPoint(x: 200, y: 205),
+                rowFrames: frames,
+                isRTL: false,
+                isEditing: true,
+                isDraggingReorder: false,
+                isScrollViewDragging: false,
+                isScrollViewDecelerating: false
+            )?.id,
+            "more_1",
+            "LTR edit-mode card body outside handle must still receive swipe"
+        )
+        assertTrue(
+            WorkflowSwipePolicy.shouldReceiveTouch(
+                point: CGPoint(x: 350, y: 205),
+                rowFrames: frames,
+                isRTL: true,
+                isEditing: true,
+                isDraggingReorder: false,
+                isScrollViewDragging: false,
+                isScrollViewDecelerating: false
+            ) == nil,
+            "RTL edit-mode drag handle zone on right edge must reject horizontal swipe"
+        )
     }
 
     static func testVerticalAndDiagonalThumbScrollNeverClaimsHorizontalPan() {
@@ -82,6 +207,21 @@ enum WorkflowSwipePolicyTests {
                 canSwipeToClose: false
             ),
             "Ambiguous diagonal drag must yield to vertical scrolling"
+        )
+
+        // Active scroll view dragging/decelerating must reject even horizontal velocity
+        assertFalse(
+            WorkflowSwipePolicy.shouldBeginHorizontalPan(
+                velocity: CGPoint(x: -400, y: 0),
+                translation: CGPoint(x: -20, y: 0),
+                isRTL: false,
+                isEditing: false,
+                isInEditHandleZone: false,
+                isDragging: false,
+                canSwipeToClose: false,
+                isScrollViewDragging: true
+            ),
+            "Horizontal swipe must not begin while UIScrollView is dragging"
         )
     }
 
@@ -228,6 +368,21 @@ enum WorkflowSwipePolicyTests {
         )
     }
 
+    static func testSimultaneousRecognitionAllowsSwiftUIResponderButNotScrollOrTap() {
+        assertFalse(
+            WorkflowSwipePolicy.shouldRecognizeSimultaneously(isOtherPanGesture: true, isOtherTapGesture: false),
+            "Must never recognize simultaneously with UIScrollView or sheet UIPanGestureRecognizer"
+        )
+        assertFalse(
+            WorkflowSwipePolicy.shouldRecognizeSimultaneously(isOtherPanGesture: false, isOtherTapGesture: true),
+            "Must never recognize simultaneously with UITapGestureRecognizer"
+        )
+        assertTrue(
+            WorkflowSwipePolicy.shouldRecognizeSimultaneously(isOtherPanGesture: false, isOtherTapGesture: false),
+            "Must allow SwiftUI internal responder recognizers (e.g. UIKitResponderGestureRecognizer on iOS 26/27)"
+        )
+    }
+
     static func testRubberBandClampingAndBounds() {
         assertEqual(
             WorkflowSwipePolicy.clampedOffset(dragStartOffset: 0, effectiveTranslationX: 25),
@@ -287,22 +442,52 @@ enum WorkflowSwipePolicyTests {
         assertTrue(WorkflowSwipePolicy.shouldScrollBeDisabled(draggingId: "wf_1"), "Scroll disables only during active reorder drag")
     }
 
-    static func testIOS17FallbackAxisLocksVerticalDecisively() {
-        assertTrue(
-            WorkflowSwipePolicy.resolveFallbackAxis(dx: -5, dy: -12, isRTL: false, canSwipeToClose: false) == .vertical,
-            "Vertical drag must lock to .vertical"
+    static func testUpsertPrependsNewItemsToTopOfTargetSectionAndKeepsEditsInPlace() {
+        let initial = [
+            MockTemplate(id: "q1", title: "Quick 1", inQuickMenu: true),
+            MockTemplate(id: "q2", title: "Quick 2", inQuickMenu: true),
+            MockTemplate(id: "b1", title: "Builtin 1", inQuickMenu: false),
+            MockTemplate(id: "b2", title: "Builtin 2", inQuickMenu: false),
+        ]
+
+        // New non-quick item must land at the TOP of the "More" section (right after quick items, before built-ins)
+        let afterNewMore = WorkflowSwipePolicy.upserted(
+            initial,
+            item: MockTemplate(id: "new_more", title: "Custom More", inQuickMenu: false),
+            id: \.id,
+            inQuickMenu: \.inQuickMenu
         )
-        assertTrue(
-            WorkflowSwipePolicy.resolveFallbackAxis(dx: 16, dy: 2, isRTL: false, canSwipeToClose: false) == .vertical,
-            "Rightward drag on closed row must lock to .vertical so it cannot hijack later"
+        assertEqual(
+            afterNewMore.map(\.id),
+            ["q1", "q2", "new_more", "b1", "b2"],
+            "Newly created non-quick template must appear at the top of More Templates"
         )
-        assertTrue(
-            WorkflowSwipePolicy.resolveFallbackAxis(dx: -16, dy: 2, isRTL: false, canSwipeToClose: false) == .horizontal,
-            "Leftward drag must lock to .horizontal"
+
+        // New quick-menu item must land at index 0 (very top of Quick Menu)
+        let afterNewQuick = WorkflowSwipePolicy.upserted(
+            initial,
+            item: MockTemplate(id: "new_quick", title: "Custom Quick", inQuickMenu: true),
+            id: \.id,
+            inQuickMenu: \.inQuickMenu
         )
-        assertTrue(
-            WorkflowSwipePolicy.resolveFallbackAxis(dx: 16, dy: 2, isRTL: false, canSwipeToClose: true) == .horizontal,
-            "Rightward drag on open row must lock to .horizontal"
+        assertEqual(
+            afterNewQuick.map(\.id),
+            ["new_quick", "q1", "q2", "b1", "b2"],
+            "Newly created quick-menu template must appear at the top of Quick Menu"
         )
+
+        // Editing an existing item keeps its relative position
+        let afterEdit = WorkflowSwipePolicy.upserted(
+            afterNewMore,
+            item: MockTemplate(id: "b1", title: "Builtin 1 Edited", inQuickMenu: false),
+            id: \.id,
+            inQuickMenu: \.inQuickMenu
+        )
+        assertEqual(
+            afterEdit.map(\.id),
+            ["q1", "q2", "new_more", "b1", "b2"],
+            "Editing an existing template must keep its position"
+        )
+        assertEqual(afterEdit[3].title, "Builtin 1 Edited", "Edited fields must be updated")
     }
 }

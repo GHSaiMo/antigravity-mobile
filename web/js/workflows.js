@@ -1147,7 +1147,7 @@ function submitWorkflowForm() {
   }));
   let next;
   if (workflowState.formMode.mode === "add") {
-    next = [...workflowState.templates, normalized];
+    next = [normalized, ...workflowState.templates];
   } else {
     next = workflowState.templates.map((t) => (t.id === normalized.id ? normalized : t));
   }

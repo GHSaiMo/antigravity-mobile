@@ -1,8 +1,8 @@
 import CoreGraphics
 import Foundation
 
-/// Pure gesture arbitration and swipe-physics policy for `WorkflowTemplateSheet` rows.
-/// Keeping the math and axis-gating decisions free of UIKit/SwiftUI allows standalone unit testing.
+/// Pure gesture arbitration, swipe-physics, and ordering policy for `WorkflowTemplateSheet`.
+/// Keeping the math and policy decisions free of UIKit/SwiftUI allows standalone unit testing.
 enum WorkflowSwipePolicy {
     static let maxRevealWidth: CGFloat = 68
     static let rubberBandFactor: CGFloat = 0.22
@@ -11,12 +11,7 @@ enum WorkflowSwipePolicy {
     static let closeVelocityThreshold: CGFloat = 320
     static let openOffsetRatio: CGFloat = 0.45
     static let editHandleExclusionWidth: CGFloat = 48
-
-    enum FallbackAxisLock: Equatable {
-        case undecided
-        case horizontal
-        case vertical
-    }
+    static let postSwipeTapSuppressionWindow: TimeInterval = 0.16
 
     /// Converts physical screen-space horizontal delta/velocity into layout-direction space where
     /// negative values always reveal the trailing delete action and positive values close it.
@@ -30,6 +25,56 @@ enum WorkflowSwipePolicy {
         draggingId != nil
     }
 
+    /// Returns the row identifier whose content-space frame contains `point`, or `nil` when the
+    /// touch landed on headers, banners, gaps, or footers.
+    static func hitTestRow(at point: CGPoint, in rowFrames: [String: CGRect]) -> (id: String, frame: CGRect)? {
+        for (id, frame) in rowFrames {
+            if frame.contains(point) {
+                return (id, frame)
+            }
+        }
+        return nil
+    }
+
+    /// Checks whether a touch inside a row lies on the leading edit-mode reorder handle (`≡`).
+    static func isInEditHandleZone(
+        pointX: CGFloat,
+        rowFrame: CGRect,
+        isRTL: Bool,
+        handleWidth: CGFloat = editHandleExclusionWidth
+    ) -> Bool {
+        guard rowFrame.width > 0 else { return false }
+        let localX = pointX - rowFrame.minX
+        if isRTL {
+            return localX >= rowFrame.width - (handleWidth + 16) && localX <= rowFrame.width
+        }
+        return localX >= 0 && localX <= handleWidth
+    }
+
+    /// Touch-down filter (`shouldReceive`) for the single `UIScrollView`-attached swipe pan gesture.
+    /// Rejects touches outside row cards, during active scroll/deceleration, during edit reorder,
+    /// or inside the edit-mode drag handle zone so UIKit ignores the gesture with zero latency.
+    static func shouldReceiveTouch(
+        point: CGPoint,
+        rowFrames: [String: CGRect],
+        isRTL: Bool,
+        isEditing: Bool,
+        isDraggingReorder: Bool,
+        isScrollViewDragging: Bool,
+        isScrollViewDecelerating: Bool
+    ) -> (id: String, frame: CGRect)? {
+        guard !isDraggingReorder, !isScrollViewDragging, !isScrollViewDecelerating else {
+            return nil
+        }
+        guard let hit = hitTestRow(at: point, in: rowFrames) else {
+            return nil
+        }
+        if isEditing && isInEditHandleZone(pointX: point.x, rowFrame: hit.frame, isRTL: isRTL) {
+            return nil
+        }
+        return hit
+    }
+
     /// Direction-gated decision for `UIPanGestureRecognizer.gestureRecognizerShouldBegin`.
     /// Vertical and steep-diagonal thumb scrolls fail immediately so `UIScrollView` runs natively.
     static func shouldBeginHorizontalPan(
@@ -39,9 +84,11 @@ enum WorkflowSwipePolicy {
         isEditing: Bool,
         isInEditHandleZone: Bool,
         isDragging: Bool,
-        canSwipeToClose: Bool
+        canSwipeToClose: Bool,
+        isScrollViewDragging: Bool = false,
+        isScrollViewDecelerating: Bool = false
     ) -> Bool {
-        guard !isDragging else { return false }
+        guard !isDragging, !isScrollViewDragging, !isScrollViewDecelerating else { return false }
         if isEditing && isInEditHandleZone {
             return false
         }
@@ -66,6 +113,21 @@ enum WorkflowSwipePolicy {
         // Positive effective direction moves toward closed (rightward in LTR, leftward in RTL).
         // Ignore when the row is already closed so slight rightward drift never hijacks touches.
         if effectiveDir > 0 && !canSwipeToClose {
+            return false
+        }
+        return true
+    }
+
+    /// Simultaneous-recognition contract for the scroll-attached row swipe pan recognizer:
+    /// - Never recognize simultaneously with any `UIPanGestureRecognizer` (scroll view pan or
+    ///   sheet pull-to-dismiss pan) or `UITapGestureRecognizer`.
+    /// - Allow SwiftUI's internal touch/responder recognizers (notably iOS 26/27
+    ///   `UIKitResponderGestureRecognizer`) so touch-down never blocks horizontal swipe.
+    static func shouldRecognizeSimultaneously(
+        isOtherPanGesture: Bool,
+        isOtherTapGesture: Bool
+    ) -> Bool {
+        if isOtherPanGesture || isOtherTapGesture {
             return false
         }
         return true
@@ -107,28 +169,22 @@ enum WorkflowSwipePolicy {
         min(1, max(0, (-offsetX - 6) / 36))
     }
 
-    /// Axis lock helper for the iOS 17 `DragGesture` fallback (iOS 18+ uses `UIPanGestureRecognizer`).
-    /// Locks decisively to `.vertical` as soon as vertical intent or invalid closing direction is detected
-    /// so vertical thumb scrolling never flips into horizontal swipe mid-stroke.
-    static func resolveFallbackAxis(
-        dx: CGFloat,
-        dy: CGFloat,
-        isRTL: Bool,
-        canSwipeToClose: Bool
-    ) -> FallbackAxisLock {
-        let absDX = abs(dx)
-        let absDY = abs(dy)
-        let effectiveDX = effectiveHorizontalDelta(dx, isRTL: isRTL)
-
-        if absDX > 10 && absDX > absDY * horizontalAxisRatio {
-            if effectiveDX < 0 || canSwipeToClose {
-                return .horizontal
-            }
-            return .vertical
+    /// Inserts a newly created template at the top of its target section (`inQuickMenu` or "More"),
+    /// while updating an existing template in place and keeping sections cleanly partitioned.
+    static func upserted<Item>(
+        _ list: [Item],
+        item: Item,
+        id: (Item) -> String,
+        inQuickMenu: (Item) -> Bool
+    ) -> [Item] {
+        var next = list
+        if let idx = next.firstIndex(where: { id($0) == id(item) }) {
+            next[idx] = item
+        } else {
+            next.insert(item, at: 0)
         }
-        if absDY > 8 || absDX > 14 {
-            return .vertical
-        }
-        return .undecided
+        let quick = next.filter(inQuickMenu)
+        let more = next.filter { !inQuickMenu($0) }
+        return quick + more
     }
 }

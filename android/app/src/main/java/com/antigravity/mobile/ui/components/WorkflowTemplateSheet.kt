@@ -671,7 +671,7 @@ fun WorkflowTemplateSheet(
                         onBack = { editorDraft = null },
                         onSave = { saved ->
                             val next = if (currentDraft.isNew) {
-                                templates + saved
+                                listOf(saved) + templates
                             } else {
                                 templates.map { if (it.id == saved.id) saved else it }
                             }
