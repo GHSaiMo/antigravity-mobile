@@ -454,7 +454,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			}
 		}
 		hierarchyMu.RUnlock()
-	} else if hasCachedVisibilityFlags && isHierarchyDBStampStale(dbPath) {
+	} else if hasCachedVisibilityFlags && isHierarchyVisibilityRefreshDue(dbPath) {
 		if refreshed := snapshotLocalVisibilityMeta(dbPath); len(refreshed) > 0 {
 			for id, cs := range parsedEntries {
 				if cs.parentID != "" {

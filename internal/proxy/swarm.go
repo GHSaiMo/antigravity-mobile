@@ -587,6 +587,7 @@ var (
 	swarmDigestCache       = make(map[string]cachedSwarmDigestEntry)
 	swarmTranscriptCacheMu sync.RWMutex
 	swarmTranscriptCache   = make(map[string]cachedMemberTranscriptEntry)
+	swarmTranscriptFlights flightGroup[memberTranscriptSummary]
 	swarmBoardCacheMu      sync.RWMutex
 	swarmBoardCache        = make(map[string]*cachedSwarmBoardEntry)
 	swarmBoardFlights      flightGroup[*cachedSwarmBoardEntry]
@@ -1489,6 +1490,26 @@ func readMemberTranscriptSummary(transcriptPath string) memberTranscriptSummary 
 		return sum
 	}
 	swarmTranscriptCacheMu.RUnlock()
+
+	sum, _ := swarmTranscriptFlights.do(transcriptPath, func() (memberTranscriptSummary, error) {
+		curMod, curSize := modTime, fileSize
+		if liveFi, sErr := os.Stat(transcriptPath); sErr == nil && !liveFi.IsDir() {
+			curMod = liveFi.ModTime().UnixNano()
+			curSize = liveFi.Size()
+		}
+		swarmTranscriptCacheMu.RLock()
+		if cached, ok := swarmTranscriptCache[transcriptPath]; ok && cached.modTime == curMod && cached.size == curSize {
+			s := cached.summary
+			swarmTranscriptCacheMu.RUnlock()
+			return s, nil
+		}
+		swarmTranscriptCacheMu.RUnlock()
+		return readMemberTranscriptSummaryUncached(transcriptPath, curMod, curSize), nil
+	})
+	return sum
+}
+
+func readMemberTranscriptSummaryUncached(transcriptPath string, modTime, fileSize int64) memberTranscriptSummary {
 
 	tFile, err := os.Open(transcriptPath)
 	if err != nil {

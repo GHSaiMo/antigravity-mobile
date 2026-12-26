@@ -70,6 +70,13 @@ type summariesCacheEntry struct {
 	stamp string
 }
 
+type hierarchyDBRefreshState struct {
+	stamp          sqliteDBStampKey
+	lastScannedAt  time.Time
+	lastRecheckAt  time.Time
+	hasScannedOnce bool
+}
+
 var (
 	localStoreMu   sync.RWMutex
 	searchCache    = make(map[string]searchCacheEntry)
@@ -86,11 +93,18 @@ var (
 
 	hierarchyMu                     sync.RWMutex
 	hierarchyCache                  = make(map[string]hierarchyMeta)
+	hierarchyReadOnlySnap           map[string]hierarchyMeta
 	hierarchyDBStamp                string
 	hierarchyDBStampVal             sqliteDBStampKey
 	hierarchyDBStampByPath          = make(map[string]sqliteDBStampKey)
+	hierarchyDBRefreshByPath        = make(map[string]hierarchyDBRefreshState)
 	hierarchyFlights                flightGroup[map[string]hierarchyMeta]
 	readConversationSummariesPureGo = cockpit.ReadConversationSummariesPureGo
+
+	// Minimum refresh intervals under continuous conversation_summaries.db-wal churn.
+	// Cold scans and brand-new unknown cascade IDs bypass these cooldowns immediately.
+	hierarchyRunningRecheckCooldown = 3 * time.Second
+	visibilityMetaRefreshCooldown   = 3 * time.Second
 )
 
 const maxHierarchyCacheEntries = 8192
@@ -99,6 +113,7 @@ func pruneHierarchyCacheLocked() {
 	if len(hierarchyCache) < maxHierarchyCacheEntries {
 		return
 	}
+	hierarchyReadOnlySnap = nil
 	for cid, meta := range hierarchyCache {
 		if IsDeletedCascade(cid) || (meta.parentID == "" && !meta.hiddenAlways && !meta.defaultCLIProject && !meta.hasSubagentOrScript && !meta.isStandaloneFork && !meta.interactivelyResumed) {
 			delete(hierarchyCache, cid)
@@ -125,6 +140,32 @@ type hierarchyMeta struct {
 	interactivelyResumed bool
 }
 
+func snapshotHierarchyCacheReadOnly() map[string]hierarchyMeta {
+	hierarchyMu.RLock()
+	if hierarchyDBStamp != "" && hierarchyReadOnlySnap != nil && len(hierarchyReadOnlySnap) == len(hierarchyCache) {
+		snap := hierarchyReadOnlySnap
+		hierarchyMu.RUnlock()
+		return snap
+	}
+	hierarchyMu.RUnlock()
+
+	hierarchyMu.Lock()
+	if hierarchyDBStamp != "" && hierarchyReadOnlySnap != nil && len(hierarchyReadOnlySnap) == len(hierarchyCache) {
+		snap := hierarchyReadOnlySnap
+		hierarchyMu.Unlock()
+		return snap
+	}
+	cp := make(map[string]hierarchyMeta, len(hierarchyCache))
+	for k, v := range hierarchyCache {
+		cp[k] = v
+	}
+	if hierarchyDBStamp != "" {
+		hierarchyReadOnlySnap = cp
+	}
+	hierarchyMu.Unlock()
+	return cp
+}
+
 func isHierarchyDBStampStale(dbPath string) bool {
 	if strings.TrimSpace(dbPath) == "" {
 		return false
@@ -142,6 +183,55 @@ func isHierarchyDBStampStale(dbPath string) bool {
 		return curStampVal != prevVal
 	}
 	return curStampVal != hierarchyDBStampVal
+}
+
+// isHierarchyVisibilityRefreshDue reports whether dbPath is both outside the minimum
+// visibility refresh cooldown and has a changed DB+WAL stamp.
+func isHierarchyVisibilityRefreshDue(dbPath string) bool {
+	if strings.TrimSpace(dbPath) == "" {
+		return false
+	}
+	if cooldown := visibilityMetaRefreshCooldown; cooldown > 0 {
+		now := time.Now()
+		hierarchyMu.RLock()
+		if hierarchyDBStamp != "" {
+			if st, ok := hierarchyDBRefreshByPath[dbPath]; ok && st.hasScannedOnce && !st.lastScannedAt.IsZero() && now.Sub(st.lastScannedAt) < cooldown {
+				hierarchyMu.RUnlock()
+				return false
+			}
+		}
+		hierarchyMu.RUnlock()
+	}
+	return isHierarchyDBStampStale(dbPath)
+}
+
+func recordHierarchyDBRefreshLocked(dbPath string, stampVal sqliteDBStampKey, hasStamp bool, now time.Time, markRecheck bool) {
+	if hierarchyDBStamp == "" {
+		clear(hierarchyDBStampByPath)
+		clear(hierarchyDBRefreshByPath)
+	}
+	if hasStamp {
+		stampStr := stampVal.format()
+		if hierarchyDBStampByPath == nil || len(hierarchyDBStampByPath) >= 8 {
+			hierarchyDBStampByPath = make(map[string]sqliteDBStampKey)
+		}
+		hierarchyDBStampByPath[dbPath] = stampVal
+		hierarchyDBStamp = stampStr
+		hierarchyDBStampVal = stampVal
+	}
+	if hierarchyDBRefreshByPath == nil || len(hierarchyDBRefreshByPath) >= 8 {
+		hierarchyDBRefreshByPath = make(map[string]hierarchyDBRefreshState)
+	}
+	st := hierarchyDBRefreshByPath[dbPath]
+	if hasStamp {
+		st.stamp = stampVal
+	}
+	st.lastScannedAt = now
+	st.hasScannedOnce = true
+	if markRecheck {
+		st.lastRecheckAt = now
+	}
+	hierarchyDBRefreshByPath[dbPath] = st
 }
 
 type sqliteDBStampKey struct {
@@ -602,12 +692,14 @@ func FetchLocalConversationSummariesForDB(ctx context.Context, dbPath string) (m
 		}
 		localStoreMu.RUnlock()
 
+		preStampVal, preHasStamp := readSQLiteDBStampKey(dbPath)
 		if pureRes, pureErr := fetchSummariesViaPureGo(dbPath); pureErr == nil && pureRes != nil {
 			finalStamp := sqliteDBStamp(dbPath)
+			now := time.Now()
 			localStoreMu.Lock()
-			storeSummariesCacheEntryLocked(dbPath, pureRes, finalStamp, time.Now())
+			storeSummariesCacheEntryLocked(dbPath, pureRes, finalStamp, now)
 			localStoreMu.Unlock()
-			seedHierarchyCacheFromSummaries(pureRes)
+			seedHierarchyCacheFromSummariesForDB(dbPath, pureRes, preStampVal, preHasStamp, now)
 			return pureRes, nil
 		}
 
@@ -831,11 +923,16 @@ func normalizeLocalSummaryStatus(status string) string {
 }
 
 func seedHierarchyCacheFromSummaries(summaries map[string]map[string]interface{}) {
+	seedHierarchyCacheFromSummariesForDB("", summaries, sqliteDBStampKey{}, false, time.Time{})
+}
+
+func seedHierarchyCacheFromSummariesForDB(dbPath string, summaries map[string]map[string]interface{}, stampVal sqliteDBStampKey, hasStamp bool, now time.Time) {
 	if len(summaries) == 0 {
 		return
 	}
 	hierarchyMu.Lock()
 	defer hierarchyMu.Unlock()
+	hierarchyReadOnlySnap = nil
 	if len(hierarchyCache)+len(summaries) >= maxHierarchyCacheEntries {
 		pruneHierarchyCacheLocked()
 	}
@@ -871,6 +968,12 @@ func seedHierarchyCacheFromSummaries(summaries map[string]map[string]interface{}
 		if pid != "" {
 			registerSubagentLink(pid, cid)
 		}
+	}
+	if dbPath != "" && hasStamp {
+		if now.IsZero() {
+			now = time.Now()
+		}
+		recordHierarchyDBRefreshLocked(dbPath, stampVal, true, now, false)
 	}
 }
 
@@ -935,6 +1038,7 @@ func EnrichSummariesHierarchyForDB(ctx context.Context, dbPath string, summaries
 		if len(missingIDs) > 0 {
 			// Cache negative lookup in-memory when no local DB exists (e.g., tests or older Antigravity)
 			hierarchyMu.Lock()
+			hierarchyReadOnlySnap = nil
 			for _, id := range missingIDs {
 				if _, exists := hierarchyCache[id]; !exists {
 					if len(hierarchyCache) >= maxHierarchyCacheEntries {
@@ -948,8 +1052,20 @@ func EnrichSummariesHierarchyForDB(ctx context.Context, dbPath string, summaries
 		return
 	}
 
-	curStampVal, hasStampVal := readSQLiteDBStampKey(dbPath)
-	if len(missingIDs) == 0 {
+	onlyRunningRecheck := len(missingIDs) == 0
+	if onlyRunningRecheck {
+		if cooldown := hierarchyRunningRecheckCooldown; cooldown > 0 {
+			now := time.Now()
+			hierarchyMu.RLock()
+			if hierarchyDBStamp != "" {
+				if st, ok := hierarchyDBRefreshByPath[dbPath]; ok && st.hasScannedOnce && !st.lastRecheckAt.IsZero() && now.Sub(st.lastRecheckAt) < cooldown {
+					hierarchyMu.RUnlock()
+					return
+				}
+			}
+			hierarchyMu.RUnlock()
+		}
+		curStampVal, hasStampVal := readSQLiteDBStampKey(dbPath)
 		hierarchyMu.RLock()
 		unchanged := false
 		if hasStampVal && hierarchyDBStamp != "" {
@@ -966,10 +1082,22 @@ func EnrichSummariesHierarchyForDB(ctx context.Context, dbPath string, summaries
 	}
 
 	// Key singleflight by dbPath rather than the mutable DB+WAL stamp so continuous WAL
-	// writes during active sessions never launch overlapping full pure-Go SQLite scans.
+	// writes during active sessions never launch overlapping parallel pure-Go SQLite scans.
 	flightKey := dbPath
-	onlyRunningRecheck := len(missingIDs) == 0
 	_, err := hierarchyFlights.do(flightKey, func() (map[string]hierarchyMeta, error) {
+		now := time.Now()
+		if onlyRunningRecheck {
+			if cooldown := hierarchyRunningRecheckCooldown; cooldown > 0 {
+				hierarchyMu.RLock()
+				if hierarchyDBStamp != "" {
+					if st, ok := hierarchyDBRefreshByPath[dbPath]; ok && st.hasScannedOnce && !st.lastRecheckAt.IsZero() && now.Sub(st.lastRecheckAt) < cooldown {
+						hierarchyMu.RUnlock()
+						return nil, nil
+					}
+				}
+				hierarchyMu.RUnlock()
+			}
+		}
 		liveStampVal, liveHasStamp := readSQLiteDBStampKey(dbPath)
 		liveStamp := ""
 		if liveHasStamp {
@@ -1093,7 +1221,9 @@ func EnrichSummariesHierarchyForDB(ctx context.Context, dbPath string, summaries
 		// Commit scanned rows and DB+WAL stamp inside the singleflight leader BEFORE
 		// releasing the flight key, so waiters and late-arriving callers immediately see
 		// the updated cache/stamp instead of triggering a duplicate scan in the gap.
+		doneAt := time.Now()
 		hierarchyMu.Lock()
+		hierarchyReadOnlySnap = nil
 		if len(hierarchyCache)+len(res) >= maxHierarchyCacheEntries {
 			pruneHierarchyCacheLocked()
 		}
@@ -1105,17 +1235,7 @@ func EnrichSummariesHierarchyForDB(ctx context.Context, dbPath string, summaries
 			}
 			hierarchyCache[cid] = meta
 		}
-		if liveStamp != "" {
-			if hierarchyDBStamp == "" {
-				clear(hierarchyDBStampByPath)
-			}
-			if hierarchyDBStampByPath == nil || len(hierarchyDBStampByPath) >= 8 {
-				hierarchyDBStampByPath = make(map[string]sqliteDBStampKey)
-			}
-			hierarchyDBStampByPath[dbPath] = liveStampVal
-			hierarchyDBStamp = liveStamp
-			hierarchyDBStampVal = liveStampVal
-		}
+		recordHierarchyDBRefreshLocked(dbPath, liveStampVal, liveHasStamp, doneAt, onlyRunningRecheck)
 		hierarchyMu.Unlock()
 		return res, nil
 	})
@@ -1127,6 +1247,7 @@ func EnrichSummariesHierarchyForDB(ctx context.Context, dbPath string, summaries
 	applyFromCache := func(ids []string) {
 		for _, id := range ids {
 			if _, exists := hierarchyCache[id]; !exists {
+				hierarchyReadOnlySnap = nil
 				if len(hierarchyCache) >= maxHierarchyCacheEntries {
 					pruneHierarchyCacheLocked()
 				}
@@ -1174,36 +1295,69 @@ type sqliteHierarchyRow struct {
 	ProjectID            string `json:"project_id"`
 }
 
-// snapshotLocalVisibilityMeta returns cached hierarchy/visibility metadata for dbPath,
-// refreshing via singleflight + pure-Go SQLite scan only when the DB+WAL stamp changes.
+// snapshotLocalVisibilityMeta returns a read-only snapshot of cached hierarchy/visibility
+// metadata for dbPath, refreshing via dbPath-keyed singleflight + pure-Go SQLite scan only
+// when the DB+WAL stamp changes AND the minimum visibility refresh cooldown has elapsed.
+// Callers MUST NOT mutate the returned map.
 func snapshotLocalVisibilityMeta(dbPath string) map[string]hierarchyMeta {
 	if strings.TrimSpace(dbPath) == "" {
 		return nil
 	}
-	curStampVal, hasStampVal := readSQLiteDBStampKey(dbPath)
-	if hasStampVal {
+	now := time.Now()
+	if cooldown := visibilityMetaRefreshCooldown; cooldown > 0 {
 		hierarchyMu.RLock()
 		if hierarchyDBStamp != "" {
-			if prevVal, ok := hierarchyDBStampByPath[dbPath]; ok && curStampVal == prevVal {
-				cp := make(map[string]hierarchyMeta, len(hierarchyCache))
-				for k, v := range hierarchyCache {
-					cp[k] = v
-				}
+			if st, ok := hierarchyDBRefreshByPath[dbPath]; ok && st.hasScannedOnce && !st.lastScannedAt.IsZero() && now.Sub(st.lastScannedAt) < cooldown {
+				snap := hierarchyReadOnlySnap
+				sameLen := snap != nil && len(snap) == len(hierarchyCache)
 				hierarchyMu.RUnlock()
-				return cp
+				if sameLen {
+					return snap
+				}
+				return snapshotHierarchyCacheReadOnly()
 			}
 		}
 		hierarchyMu.RUnlock()
 	}
 
-	// Key singleflight by dbPath so concurrent hierarchy scans coalesce with each other
-	// and with EnrichSummariesHierarchyForDB even while WAL writes advance curStamp.
-	_, _ = hierarchyFlights.do(dbPath, func() (map[string]hierarchyMeta, error) {
-		liveStampVal, liveHasStamp := readSQLiteDBStampKey(dbPath)
-		liveStamp := ""
-		if liveHasStamp {
-			liveStamp = liveStampVal.format()
+	curStampVal, hasStampVal := readSQLiteDBStampKey(dbPath)
+	if hasStampVal {
+		hierarchyMu.RLock()
+		if hierarchyDBStamp != "" {
+			if prevVal, ok := hierarchyDBStampByPath[dbPath]; ok && curStampVal == prevVal {
+				snap := hierarchyReadOnlySnap
+				sameLen := snap != nil && len(snap) == len(hierarchyCache)
+				hierarchyMu.RUnlock()
+				if sameLen {
+					return snap
+				}
+				return snapshotHierarchyCacheReadOnly()
+			}
 		}
+		hierarchyMu.RUnlock()
+	}
+
+	// Key singleflight by dbPath rather than the mutable DB+WAL stamp so concurrent callers
+	// during active WAL churn coalesce into at most one pure-Go SQLite scan.
+	_, _ = hierarchyFlights.do(dbPath, func() (map[string]hierarchyMeta, error) {
+		flightNow := time.Now()
+		liveStampVal, liveHasStamp := readSQLiteDBStampKey(dbPath)
+		hierarchyMu.RLock()
+		if hierarchyDBStamp != "" {
+			if cooldown := visibilityMetaRefreshCooldown; cooldown > 0 {
+				if st, ok := hierarchyDBRefreshByPath[dbPath]; ok && st.hasScannedOnce && !st.lastScannedAt.IsZero() && flightNow.Sub(st.lastScannedAt) < cooldown {
+					hierarchyMu.RUnlock()
+					return nil, nil
+				}
+			}
+			if liveHasStamp {
+				if prevVal, ok := hierarchyDBStampByPath[dbPath]; ok && liveStampVal == prevVal {
+					hierarchyMu.RUnlock()
+					return nil, nil
+				}
+			}
+		}
+		hierarchyMu.RUnlock()
 		pureRows, err := readConversationSummariesPureGo(dbPath)
 		if err != nil {
 			return nil, err
@@ -1235,7 +1389,9 @@ func snapshotLocalVisibilityMeta(dbPath string) map[string]hierarchyMeta {
 				registerSubagentLink(pid, r.ConversationID)
 			}
 		}
+		doneAt := time.Now()
 		hierarchyMu.Lock()
+		hierarchyReadOnlySnap = nil
 		if len(hierarchyCache)+len(res) >= maxHierarchyCacheEntries {
 			pruneHierarchyCacheLocked()
 		}
@@ -1247,28 +1403,19 @@ func snapshotLocalVisibilityMeta(dbPath string) map[string]hierarchyMeta {
 			}
 			hierarchyCache[cid] = meta
 		}
-		if liveStamp != "" {
-			if hierarchyDBStamp == "" {
-				clear(hierarchyDBStampByPath)
-			}
-			if hierarchyDBStampByPath == nil || len(hierarchyDBStampByPath) >= 8 {
-				hierarchyDBStampByPath = make(map[string]sqliteDBStampKey)
-			}
-			hierarchyDBStampByPath[dbPath] = liveStampVal
-			hierarchyDBStamp = liveStamp
-			hierarchyDBStampVal = liveStampVal
+		recordHierarchyDBRefreshLocked(dbPath, liveStampVal, liveHasStamp, doneAt, false)
+		cp := make(map[string]hierarchyMeta, len(hierarchyCache))
+		for k, v := range hierarchyCache {
+			cp[k] = v
+		}
+		if hierarchyDBStamp != "" {
+			hierarchyReadOnlySnap = cp
 		}
 		hierarchyMu.Unlock()
 		return res, nil
 	})
 
-	hierarchyMu.RLock()
-	cp := make(map[string]hierarchyMeta, len(hierarchyCache))
-	for k, v := range hierarchyCache {
-		cp[k] = v
-	}
-	hierarchyMu.RUnlock()
-	return cp
+	return snapshotHierarchyCacheReadOnly()
 }
 
 func fetchHierarchyViaSQLiteCLI(ctx context.Context, dbPath string) ([]sqliteHierarchyRow, error) {

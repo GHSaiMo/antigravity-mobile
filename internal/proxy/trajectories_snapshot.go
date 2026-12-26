@@ -1431,15 +1431,40 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 		hCtx = context.Background()
 	}
 	// Resolve hierarchy metadata from cached hierarchyCache/SQLite without mutating shared cached maps.
-	// Only copy an entry map if hierarchy needs to attach parentConversationId/nestingDepth.
+	// Only copy an entry map if hierarchy needs to attach parentConversationId/nestingDepth or run a SQLite lookup.
 	needHierarchyCopy := make(map[string]map[string]interface{})
+	var hierarchyOverridden map[string]bool
+	hierarchyMu.RLock()
 	for id, cs := range parsedEntries {
-		if cs.parentID == "" {
+		if cs.parentID != "" {
+			continue
+		}
+		if h, ok := hierarchyCache[id]; ok {
+			isNonSub := cs.isSideQuestion || isKnownStandaloneCascade(id) || isStandaloneForkSummaryMap(cs.data) || h.isStandaloneFork
+			if !isNonSub && (h.parentID != "" || h.depth > 0) {
+				enriched := shallowCopySummaryMap(cs.data)
+				if h.parentID != "" {
+					enriched["parentConversationId"] = h.parentID
+				}
+				if h.depth > 0 {
+					enriched["nestingDepth"] = h.depth
+				}
+				if hierarchyOverridden == nil {
+					hierarchyOverridden = make(map[string]bool)
+				}
+				hierarchyOverridden[id] = true
+				summariesView[id] = enriched
+				continue
+			}
+			if cs.status == "CASCADE_RUN_STATUS_RUNNING" {
+				needHierarchyCopy[id] = shallowCopySummaryMap(cs.data)
+			}
+		} else {
 			needHierarchyCopy[id] = shallowCopySummaryMap(cs.data)
 		}
 	}
+	hierarchyMu.RUnlock()
 	candidates := p.antigravityHomeCandidates()
-	var hierarchyOverridden map[string]bool
 	if len(needHierarchyCopy) > 0 {
 		EnrichSummariesHierarchyForDB(hCtx, p.getAntigravityDBPathInDirs(candidates), needHierarchyCopy)
 		for id, enriched := range needHierarchyCopy {

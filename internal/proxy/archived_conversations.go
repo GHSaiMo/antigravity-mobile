@@ -307,6 +307,9 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 		}
 	}
 	localVisMeta := snapshotLocalVisibilityMeta(p.getAntigravityDBPath())
+	if localVisMeta == nil {
+		localVisMeta = snapshotHierarchyCacheReadOnly()
+	}
 	for cid, entry := range localVisMeta {
 		if entry.isStandaloneFork || isKnownStandaloneCascade(cid) {
 			continue
@@ -315,19 +318,6 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 			knownSubagentIDs[cid] = struct{}{}
 		}
 	}
-	hierarchyMu.RLock()
-	for cid, entry := range hierarchyCache {
-		if !entry.isStandaloneFork && !isKnownStandaloneCascade(cid) && (entry.parentID != "" || entry.depth > 0 || entry.hasSubagentOrScript) {
-			knownSubagentIDs[cid] = struct{}{}
-		}
-		if _, has := localVisMeta[cid]; !has {
-			if localVisMeta == nil {
-				localVisMeta = make(map[string]hierarchyMeta)
-			}
-			localVisMeta[cid] = entry
-		}
-	}
-	hierarchyMu.RUnlock()
 
 	candidates := make([]archivedCandidate, 0, 128)
 	now := time.Now()

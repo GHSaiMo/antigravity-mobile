@@ -258,66 +258,67 @@ func scanSlashUsageUnlocked(dirs []string, prevMeta map[string]slashUsageFileEnt
 }
 
 func readUserStepSlashUsagePureGo(dbPath string) (map[string]int, error) {
-	db, err := openPureSQLiteDB(dbPath)
-	if err != nil {
-		return nil, err
-	}
-	defer db.Close()
+	var counts map[string]int
+	err := withPureSQLiteDB(dbPath, func(db *pureSQLiteDB) error {
+		rootPage, createSQL, found, err := db.findTableSchema("steps")
+		if err != nil || !found {
+			return err
+		}
+		if isWithoutRowIDSQL(createSQL) {
+			return errors.New("WITHOUT ROWID steps table unsupported by pure-Go reader")
+		}
 
-	rootPage, createSQL, found, err := db.findTableSchema("steps")
-	if err != nil || !found {
-		return nil, err
-	}
-	if isWithoutRowIDSQL(createSQL) {
-		return nil, errors.New("WITHOUT ROWID steps table unsupported by pure-Go reader")
-	}
+		stepTypeIdx := parseSQLiteTableColumnIndex(createSQL, "step_type")
+		if stepTypeIdx < 0 {
+			stepTypeIdx = 1
+		}
+		payloadIdx := parseSQLiteTableColumnIndex(createSQL, "step_payload")
+		if payloadIdx < 0 {
+			payloadIdx = 9
+		}
 
-	stepTypeIdx := parseSQLiteTableColumnIndex(createSQL, "step_type")
-	if stepTypeIdx < 0 {
-		stepTypeIdx = 1
-	}
-	payloadIdx := parseSQLiteTableColumnIndex(createSQL, "step_payload")
-	if payloadIdx < 0 {
-		payloadIdx = 9
-	}
-
-	counts := make(map[string]int)
-	visited := make(map[uint32]bool)
-	needed := makeNeededColsMask(stepTypeIdx, payloadIdx)
-	err = db.walkTableBTreeProjectedFiltered(rootPage, visited, needed, sqliteInlineIntFilter{
-		colIdx: stepTypeIdx,
-		want:   userInputStepType,
-		active: true,
-	}, func(row sqliteRow) error {
-		if stepTypeIdx >= len(row.Values) || payloadIdx >= len(row.Values) {
+		out := make(map[string]int)
+		visited := make(map[uint32]bool)
+		needed := makeNeededColsMask(stepTypeIdx, payloadIdx)
+		err = db.walkTableBTreeProjectedFiltered(rootPage, visited, needed, sqliteInlineIntFilter{
+			colIdx: stepTypeIdx,
+			want:   userInputStepType,
+			active: true,
+		}, func(row sqliteRow) error {
+			if stepTypeIdx >= len(row.Values) || payloadIdx >= len(row.Values) {
+				return nil
+			}
+			st, ok := asInt64(row.Values[stepTypeIdx])
+			if !ok || st != userInputStepType {
+				return nil
+			}
+			var payload []byte
+			switch v := row.Values[payloadIdx].(type) {
+			case []byte:
+				payload = v
+			case string:
+				payload = []byte(v)
+			default:
+				return nil
+			}
+			if len(payload) == 0 {
+				return nil
+			}
+			for _, cmd := range extractSlashCommandsFromUserPayload(payload) {
+				out[cmd]++
+			}
 			return nil
+		})
+		if err != nil {
+			return err
 		}
-		st, ok := asInt64(row.Values[stepTypeIdx])
-		if !ok || st != userInputStepType {
-			return nil
-		}
-		var payload []byte
-		switch v := row.Values[payloadIdx].(type) {
-		case []byte:
-			payload = v
-		case string:
-			payload = []byte(v)
-		default:
-			return nil
-		}
-		if len(payload) == 0 {
-			return nil
-		}
-		for _, cmd := range extractSlashCommandsFromUserPayload(payload) {
-			counts[cmd]++
+		if len(out) > 0 {
+			counts = out
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
-	}
-	if len(counts) == 0 {
-		return nil, nil
 	}
 	return counts, nil
 }
