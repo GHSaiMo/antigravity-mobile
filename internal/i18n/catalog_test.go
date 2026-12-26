@@ -131,6 +131,19 @@ func TestAll20CatalogsParityGzipAndQuality(t *testing.T) {
 				if loc == LangHe && (strings.Contains(val, "«") || strings.Contains(val, "»")) {
 					t.Errorf("he key %q contains French guillemet in %q", k, val)
 				}
+				if strings.HasPrefix(k, "cli.help.") && strings.Count(val, "\n") != strings.Count(enVal, "\n") {
+					t.Errorf("%s key %q line count = %d, want %d (en)", loc, k, strings.Count(val, "\n"), strings.Count(enVal, "\n"))
+				}
+			}
+			for _, token := range []string{"-headless", "-secret", "-discovery-port", "MGY_HUB_SECRET", "MGY_DISABLE_DISCOVERY=1"} {
+				if !strings.Contains(parsed["cli.help.hub"], token) {
+					t.Errorf("%s cli.help.hub missing flag/env token %q", loc, token)
+				}
+			}
+			for _, token := range []string{"-mode <run|hub|node>", "-logon-only", "-s4u", "-no-start", "-binary", "mgy service install -mode hub -headless"} {
+				if !strings.Contains(parsed["cli.help.service"], token) {
+					t.Errorf("%s cli.help.service missing flag/example token %q", loc, token)
+				}
 			}
 		})
 	}
