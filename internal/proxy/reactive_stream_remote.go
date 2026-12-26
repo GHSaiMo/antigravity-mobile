@@ -307,7 +307,7 @@ func (h *reactiveSummariesHub) runRemoteBackend(ctx context.Context, p *Proxy, e
 		}
 
 		attemptStart := time.Now()
-		framesRead, outcome := h.streamRemoteSummariesOnce(ctx, p, port, token, gen, backend)
+		_, outcome := h.streamRemoteSummariesOnce(ctx, p, port, token, gen, backend)
 		if ctx.Err() != nil {
 			return remoteStreamPermanentError
 		}
@@ -322,7 +322,7 @@ func (h *reactiveSummariesHub) runRemoteBackend(ctx context.Context, p *Proxy, e
 			}
 			return remoteStreamPrecondition
 		}
-		if framesRead > 0 || time.Since(attemptStart) >= remoteStreamHealthyMinDuration.Load() {
+		if time.Since(attemptStart) >= remoteStreamHealthyMinDuration.Load() {
 			backoff = reactiveRetryBaseDelay.Load()
 		} else {
 			backoff *= 2
@@ -829,6 +829,33 @@ func (p *Proxy) applyReactiveSummaryUpdatesForBackend(port int, token, backend s
 	p.applyReactiveSummaryUpdatesForBackendGen(port, token, backend, updates, isInitial, 0, false)
 }
 
+// jsonRawSemanticallyEqual compares two raw JSON summary payloads ignoring object key ordering
+// and insignificant whitespace (e.g. Go canonical json.Marshal vs upstream ProtoJSON key order).
+func jsonRawSemanticallyEqual(a, b json.RawMessage) bool {
+	if bytes.Equal(a, b) {
+		return true
+	}
+	if len(a) == 0 || len(b) == 0 {
+		return false
+	}
+	var va, vb interface{}
+	if err := json.Unmarshal(a, &va); err != nil {
+		return false
+	}
+	if err := json.Unmarshal(b, &vb); err != nil {
+		return false
+	}
+	ca, err := json.Marshal(va)
+	if err != nil {
+		return false
+	}
+	cb, err := json.Marshal(vb)
+	if err != nil {
+		return false
+	}
+	return bytes.Equal(ca, cb)
+}
+
 func (p *Proxy) applyReactiveSummaryUpdatesForBackendGen(port int, token, backend string, updates map[string]json.RawMessage, isInitial bool, expectedGen uint64, checkGen bool) bool {
 	if backend == "" {
 		backend = backendTypeLocal
@@ -894,12 +921,24 @@ func (p *Proxy) applyReactiveSummaryUpdatesForBackendGen(port int, token, backen
 	for id, cp := range deltaRaw {
 		if !isInitial {
 			_, isGatOnly := h.gatOnlyIDs[id]
-			if prevRaw, ok := bm[id]; ok && bytes.Equal(prevRaw, cp) && !isGatOnly {
-				delete(deltaRaw, id)
-				delete(deltaSigs, id)
-				delete(deltaLive, id)
-				delete(hasLive, id)
-				continue
+			if prevRaw, ok := bm[id]; ok && !isGatOnly {
+				if bytes.Equal(prevRaw, cp) {
+					delete(deltaRaw, id)
+					delete(deltaSigs, id)
+					delete(deltaLive, id)
+					delete(hasLive, id)
+					continue
+				}
+				if jsonRawSemanticallyEqual(prevRaw, cp) {
+					// Normalize stored bytes to upstream's wire order so subsequent duplicate frames
+					// short-circuit on the zero-alloc bytes.Equal fast path.
+					bm[id] = cp
+					delete(deltaRaw, id)
+					delete(deltaSigs, id)
+					delete(deltaLive, id)
+					delete(hasLive, id)
+					continue
+				}
 			}
 			if curSideIDs := extractSideQuestionIDsFromRawSummary(cp); len(curSideIDs) > 0 {
 				var prevSet map[string]struct{}
@@ -974,8 +1013,10 @@ func (p *Proxy) applyReactiveSummaryUpdatesForBackendGen(port int, token, backen
 	if len(deltaRaw) > 0 || len(removed) > 0 {
 		p.invalidateEnrichedListCache()
 	}
-	if len(deltaRaw) > 0 && defaultProjectActivity.RecordRawSummaries(deltaRaw) {
-		p.invalidateProjectsListCache()
+	if len(deltaRaw) > 0 {
+		if _, orderChanged := defaultProjectActivity.RecordRawSummariesDetailed(deltaRaw); orderChanged {
+			p.invalidateProjectsListCacheOnly()
+		}
 	}
 
 	s := &p.allTrajectories

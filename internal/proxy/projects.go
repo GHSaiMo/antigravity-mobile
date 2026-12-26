@@ -41,12 +41,19 @@ func cloneProjectItems(src []ProjectItem) []ProjectItem {
 	return out
 }
 
-func (p *Proxy) invalidateProjectsListCache() {
+// invalidateProjectsListCacheOnly clears the cached /api/projects list without
+// bumping perIDGlobalGen. Used on hot reactive summary paths when only project
+// activity order changed (which never alters per-conversation enriched payloads).
+func (p *Proxy) invalidateProjectsListCacheOnly() {
 	p.projectsCacheMu.Lock()
 	p.cachedProjectsKey = ""
 	p.cachedProjectsList = nil
 	p.cachedProjectsAt = time.Time{}
 	p.projectsCacheMu.Unlock()
+}
+
+func (p *Proxy) invalidateProjectsListCache() {
+	p.invalidateProjectsListCacheOnly()
 	if p != nil {
 		p.enrichedList.bumpPerIDGen()
 	}
@@ -83,6 +90,7 @@ func (p *Proxy) GetAllProjects() ([]ProjectItem, error) {
 	if p.cachedProjectsList != nil && p.cachedProjectsKey == cacheKey && time.Since(p.cachedProjectsAt) < projectsListCacheTTL {
 		cp := cloneProjectItems(p.cachedProjectsList)
 		p.projectsCacheMu.RUnlock()
+		overlayCachedProjectActivity(cp)
 		return cp, nil
 	}
 	p.projectsCacheMu.RUnlock()

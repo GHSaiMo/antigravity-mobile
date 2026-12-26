@@ -15,8 +15,14 @@ import (
 
 const (
 	projectActivityFilename   = "project_activity.json"
-	projectActivityFlushDelay = 1 * time.Second
 	maxProjectActivityEntries = 512
+)
+
+var (
+	projectActivityFlushDelay       = 5 * time.Second
+	projectActivityMinFlushInterval = 30 * time.Second
+	projectActivityMaxFlushBackoff  = 60 * time.Second
+	projectActivitySidecarCacheTTL  = 30 * time.Second
 )
 
 type projectActivityDiskSnapshot struct {
@@ -32,14 +38,25 @@ type projectActivityDiskSnapshot struct {
 // Explicit Antigravity 2.0 projectIds are tracked independently from unassigned legacy URIs
 // so sibling projects sharing the same folderUri never bleed timestamps into one another.
 type ProjectActivityStore struct {
-	mu              sync.Mutex
-	flushMu         sync.Mutex
-	customPath      string
-	loadedPath      string
-	byProjectID     map[string]time.Time
-	byUnassignedURI map[string]time.Time
-	dirty           bool
-	flushTimer      *time.Timer
+	mu                   sync.Mutex
+	flushMu              sync.Mutex
+	customPath           string
+	loadedPath           string
+	byProjectID          map[string]time.Time
+	byUnassignedURI      map[string]time.Time
+	topKey               string
+	topTime              time.Time
+	version              uint64
+	flushedVer           uint64
+	dirty                bool
+	urgentFlush          bool
+	flushTimer           *time.Timer
+	flushScheduledAt     time.Time
+	lastFlushedAt        time.Time
+	consecutiveFlushErrs int
+	sidecarCacheAt       time.Time
+	sidecarCacheGen      uint64
+	sidecarCacheIDs      map[string]bool
 }
 
 func newProjectActivityStore() *ProjectActivityStore {
@@ -70,7 +87,11 @@ func (s *ProjectActivityStore) ensureLoadedLocked() {
 	s.loadedPath = path
 	s.byProjectID = make(map[string]time.Time)
 	s.byUnassignedURI = make(map[string]time.Time)
+	s.topKey = ""
+	s.topTime = time.Time{}
 	s.dirty = false
+	s.urgentFlush = false
+	s.flushScheduledAt = time.Time{}
 
 	data, err := os.ReadFile(path)
 	if err != nil || len(data) == 0 {
@@ -87,7 +108,12 @@ func (s *ProjectActivityStore) ensureLoadedLocked() {
 			continue
 		}
 		if t, err := parseTime(raw); err == nil && !t.IsZero() {
-			s.byProjectID[pid] = t.UTC()
+			utc := t.UTC()
+			s.byProjectID[pid] = utc
+			if utc.After(s.topTime) {
+				s.topTime = utc
+				s.topKey = "p:" + pid
+			}
 		}
 	}
 	for uri, raw := range snap.ByUnassignedURI {
@@ -96,23 +122,86 @@ func (s *ProjectActivityStore) ensureLoadedLocked() {
 			continue
 		}
 		if t, err := parseTime(raw); err == nil && !t.IsZero() {
-			if prev, exists := s.byUnassignedURI[norm]; !exists || t.After(prev) {
-				s.byUnassignedURI[norm] = t.UTC()
+			utc := t.UTC()
+			if prev, exists := s.byUnassignedURI[norm]; !exists || utc.After(prev) {
+				s.byUnassignedURI[norm] = utc
+				if utc.After(s.topTime) {
+					s.topTime = utc
+					s.topKey = "u:" + norm
+				}
 			}
 		}
 	}
 }
 
+func (s *ProjectActivityStore) noteLeaderLocked(key string, ts time.Time) bool {
+	changedRank := s.topKey != "" && s.topKey != key
+	if ts.After(s.topTime) {
+		s.topKey = key
+		s.topTime = ts
+	}
+	return changedRank
+}
+
+func (s *ProjectActivityStore) computeFlushDelayLocked() time.Duration {
+	base := projectActivityFlushDelay
+	if base <= 0 {
+		base = time.Second
+	}
+	if s.consecutiveFlushErrs > 0 {
+		shift := s.consecutiveFlushErrs
+		if shift > 4 {
+			shift = 4
+		}
+		delay := base << shift
+		maxBackoff := projectActivityMaxFlushBackoff
+		if maxBackoff <= 0 {
+			maxBackoff = 60 * time.Second
+		}
+		if delay > maxBackoff || delay <= 0 {
+			delay = maxBackoff
+		}
+		return delay
+	}
+	if !s.urgentFlush && !s.lastFlushedAt.IsZero() && projectActivityMinFlushInterval > base {
+		if rem := projectActivityMinFlushInterval - time.Since(s.lastFlushedAt); rem > base {
+			return rem
+		}
+	}
+	return base
+}
+
 func (s *ProjectActivityStore) scheduleFlushLocked() {
+	s.scheduleFlushWithUrgencyLocked(true)
+}
+
+func (s *ProjectActivityStore) scheduleFlushWithUrgencyLocked(urgent bool) {
 	s.dirty = true
+	s.version++
+	if urgent {
+		s.urgentFlush = true
+	}
+	s.armFlushTimerLocked(urgent)
+}
+
+func (s *ProjectActivityStore) armFlushTimerLocked(urgent bool) {
+	now := time.Now()
+	delay := s.computeFlushDelayLocked()
 	if s.flushTimer != nil {
+		// If an urgent structural/ranking change arrives while a longer steady-state timer is armed
+		// (and we are not in error backoff), shorten the timer back to base debounce.
+		if urgent && s.consecutiveFlushErrs == 0 && !s.flushScheduledAt.IsZero() && s.flushScheduledAt.Sub(now) > delay {
+			s.flushTimer.Reset(delay)
+			s.flushScheduledAt = now.Add(delay)
+		}
 		return
 	}
 	expectedPath := s.loadedPath
 	if expectedPath == "" {
 		expectedPath = s.resolvePathLocked()
 	}
-	s.flushTimer = time.AfterFunc(projectActivityFlushDelay, func() {
+	s.flushScheduledAt = now.Add(delay)
+	s.flushTimer = time.AfterFunc(delay, func() {
 		_ = s.flushIfPathMatches(expectedPath)
 	})
 }
@@ -154,6 +243,7 @@ func (s *ProjectActivityStore) flushIfPathMatches(expectedPath string) error {
 		s.flushTimer.Stop()
 		s.flushTimer = nil
 	}
+	s.flushScheduledAt = time.Time{}
 	if !s.dirty {
 		s.mu.Unlock()
 		return nil
@@ -163,12 +253,20 @@ func (s *ProjectActivityStore) flushIfPathMatches(expectedPath string) error {
 		// Active data dir changed before the flush ran (e.g. test cleanup restored HOME);
 		// drop stale dirty state without writing into the new directory or resurrecting the old one.
 		s.dirty = false
+		s.urgentFlush = false
 		s.mu.Unlock()
 		return nil
 	}
 	path := s.loadedPath
 	if path == "" {
 		path = currentPath
+	}
+	ver := s.version
+	if ver > 0 && ver <= s.flushedVer {
+		s.dirty = false
+		s.urgentFlush = false
+		s.mu.Unlock()
+		return nil
 	}
 	pruneTimeMapLocked(s.byProjectID, maxProjectActivityEntries)
 	pruneTimeMapLocked(s.byUnassignedURI, maxProjectActivityEntries)
@@ -185,54 +283,44 @@ func (s *ProjectActivityStore) flushIfPathMatches(expectedPath string) error {
 		snap.ByUnassignedURI[uri] = t.UTC().Format(time.RFC3339Nano)
 	}
 	s.dirty = false
+	s.urgentFlush = false
 	s.mu.Unlock()
 
-	raw, err := json.MarshalIndent(snap, "", "  ")
+	raw, err := json.Marshal(snap)
 	if err != nil {
-		s.markDirtyOnFlushError(path)
+		s.markDirtyOnFlushError(path, err)
 		return err
 	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		s.markDirtyOnFlushError(path)
+	if err := writeFileAtomic(path, raw, 0600); err != nil {
+		s.markDirtyOnFlushError(path, err)
 		return err
 	}
-	tmpFile, err := os.CreateTemp(dir, ".project_activity.*.tmp")
-	if err != nil {
-		s.markDirtyOnFlushError(path)
-		return err
-	}
-	tmpPath := tmpFile.Name()
-	cleanupTmp := true
-	defer func() {
-		if cleanupTmp {
-			_ = os.Remove(tmpPath)
+
+	s.mu.Lock()
+	if s.resolvePathLocked() == path && (s.loadedPath == "" || s.loadedPath == path) {
+		if ver > s.flushedVer {
+			s.flushedVer = ver
 		}
-	}()
-	if _, err := tmpFile.Write(raw); err != nil {
-		_ = tmpFile.Close()
-		s.markDirtyOnFlushError(path)
-		return err
+		s.lastFlushedAt = time.Now()
+		s.consecutiveFlushErrs = 0
 	}
-	if err := tmpFile.Close(); err != nil {
-		s.markDirtyOnFlushError(path)
-		return err
-	}
-	_ = os.Chmod(tmpPath, 0600)
-	if err := os.Rename(tmpPath, path); err != nil {
-		s.markDirtyOnFlushError(path)
-		return err
-	}
-	cleanupTmp = false
+	s.mu.Unlock()
 	return nil
 }
 
-func (s *ProjectActivityStore) markDirtyOnFlushError(path string) {
+func (s *ProjectActivityStore) markDirtyOnFlushError(path string, flushErr error) {
 	s.mu.Lock()
-	if s.resolvePathLocked() == path {
+	errs := 0
+	if s.resolvePathLocked() == path && (s.loadedPath == "" || s.loadedPath == path) {
 		s.dirty = true
+		s.consecutiveFlushErrs++
+		errs = s.consecutiveFlushErrs
+		s.armFlushTimerLocked(false)
 	}
 	s.mu.Unlock()
+	if errs == 1 || errs == 5 || (errs > 0 && errs%20 == 0) {
+		slog.Warn("[Projects] Failed to persist project_activity.json; backing off retry", "err", flushErr, "consecutiveErrors", errs)
+	}
 }
 
 // ResetForTest clears in-memory state and optionally redirects persistence to customPath.
@@ -250,7 +338,18 @@ func (s *ProjectActivityStore) ResetForTest(customPath string) {
 	s.loadedPath = ""
 	s.byProjectID = make(map[string]time.Time)
 	s.byUnassignedURI = make(map[string]time.Time)
+	s.topKey = ""
+	s.topTime = time.Time{}
+	s.version = 0
+	s.flushedVer = 0
 	s.dirty = false
+	s.urgentFlush = false
+	s.flushScheduledAt = time.Time{}
+	s.lastFlushedAt = time.Time{}
+	s.consecutiveFlushErrs = 0
+	s.sidecarCacheAt = time.Time{}
+	s.sidecarCacheGen = 0
+	s.sidecarCacheIDs = nil
 }
 
 // RecordProject monotonically advances the last real session timestamp for a projectId
@@ -275,8 +374,10 @@ func (s *ProjectActivityStore) RecordProject(projectID string, workspaceURIs []s
 		if prev, exists := s.byProjectID[pid]; exists && !ts.After(prev) {
 			return false
 		}
+		_, existed := s.byProjectID[pid]
 		s.byProjectID[pid] = ts
-		s.scheduleFlushLocked()
+		urgent := !existed || s.noteLeaderLocked("p:"+pid, ts)
+		s.scheduleFlushWithUrgencyLocked(urgent)
 		return true
 	}
 
@@ -304,15 +405,20 @@ func (s *ProjectActivityStore) RecordProject(projectID string, workspaceURIs []s
 	defer s.mu.Unlock()
 	s.ensureLoadedLocked()
 	changed := false
+	urgent := false
 	for _, norm := range normURIs {
-		if prev, exists := s.byUnassignedURI[norm]; exists && !ts.After(prev) {
+		prev, exists := s.byUnassignedURI[norm]
+		if exists && !ts.After(prev) {
 			continue
 		}
 		s.byUnassignedURI[norm] = ts
 		changed = true
+		if !exists || s.noteLeaderLocked("u:"+norm, ts) {
+			urgent = true
+		}
 	}
 	if changed {
-		s.scheduleFlushLocked()
+		s.scheduleFlushWithUrgencyLocked(urgent)
 	}
 	return changed
 }
@@ -329,7 +435,7 @@ func (s *ProjectActivityStore) RecordStatsBatch(projectIDStats map[string]projec
 	defer s.mu.Unlock()
 	s.ensureLoadedLocked()
 	changed := false
-
+	var addedNew bool
 	for rawPID, stat := range projectIDStats {
 		if stat.lastActive.IsZero() {
 			continue
@@ -339,11 +445,16 @@ func (s *ProjectActivityStore) RecordStatsBatch(projectIDStats map[string]projec
 			continue
 		}
 		ts := stat.lastActive.UTC()
-		if prev, exists := s.byProjectID[pid]; exists && !ts.After(prev) {
+		prev, exists := s.byProjectID[pid]
+		if exists && !ts.After(prev) {
 			continue
 		}
 		s.byProjectID[pid] = ts
 		changed = true
+		if !exists {
+			addedNew = true
+		}
+		_ = s.noteLeaderLocked("p:"+pid, ts)
 	}
 
 	for rawURI, stat := range unassignedURIStats {
@@ -355,15 +466,20 @@ func (s *ProjectActivityStore) RecordStatsBatch(projectIDStats map[string]projec
 			continue
 		}
 		ts := stat.lastActive.UTC()
-		if prev, exists := s.byUnassignedURI[norm]; exists && !ts.After(prev) {
+		prev, exists := s.byUnassignedURI[norm]
+		if exists && !ts.After(prev) {
 			continue
 		}
 		s.byUnassignedURI[norm] = ts
 		changed = true
+		if !exists {
+			addedNew = true
+		}
+		_ = s.noteLeaderLocked("u:"+norm, ts)
 	}
 
 	if changed {
-		s.scheduleFlushLocked()
+		s.scheduleFlushWithUrgencyLocked(addedNew)
 	}
 	return changed
 }
@@ -445,10 +561,18 @@ func extractRealSessionActivity(cid string, sum upstreamTrajectorySummaryItem, s
 // RecordRawSummaries observes raw JetboxSubscribeToSummaries / trajectory summary entries
 // and advances stored timestamps for real user conversations. Returns true if any timestamp advanced.
 func (s *ProjectActivityStore) RecordRawSummaries(rawByID map[string]json.RawMessage) bool {
+	advanced, _ := s.RecordRawSummariesDetailed(rawByID)
+	return advanced
+}
+
+// RecordRawSummariesDetailed observes raw summary entries and reports both whether any stored
+// timestamp advanced and whether the update introduced a new project/URI or changed the
+// most-recently-active project leader (which is the only case where cached project-picker ordering
+// needs immediate invalidation).
+func (s *ProjectActivityStore) RecordRawSummariesDetailed(rawByID map[string]json.RawMessage) (advanced bool, orderChanged bool) {
 	if len(rawByID) == 0 {
-		return false
+		return false, false
 	}
-	sidecarIDs := fetchSidecarProjectIDs()
 
 	byPID := make(map[string]time.Time)
 	byURI := make(map[string]time.Time)
@@ -461,7 +585,7 @@ func (s *ProjectActivityStore) RecordRawSummaries(rawByID map[string]json.RawMes
 		if err := json.Unmarshal(raw, &item); err != nil {
 			continue
 		}
-		pid, uris, ts, ok := extractRealSessionActivity(cid, item, sidecarIDs)
+		pid, uris, ts, ok := extractRealSessionActivity(cid, item, nil)
 		if !ok {
 			continue
 		}
@@ -479,32 +603,150 @@ func (s *ProjectActivityStore) RecordRawSummaries(rawByID map[string]json.RawMes
 	}
 
 	if len(byPID) == 0 && len(byURI) == 0 {
-		return false
+		return false, false
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.ensureLoadedLocked()
-	changed := false
+
+	hasAdvancingPID := false
+	needSidecarRefresh := false
+	now := time.Now()
+	cfgGen := currentGeminiCfgCacheGen()
+	sidecarCacheFresh := !s.sidecarCacheAt.IsZero() &&
+		now.Sub(s.sidecarCacheAt) < projectActivitySidecarCacheTTL &&
+		s.sidecarCacheGen == cfgGen
 
 	for pid, ts := range byPID {
-		if prev, exists := s.byProjectID[pid]; exists && !ts.After(prev) {
+		prev, exists := s.byProjectID[pid]
+		if exists && !ts.After(prev) {
+			continue
+		}
+		hasAdvancingPID = true
+		if !exists || !sidecarCacheFresh {
+			needSidecarRefresh = true
+			break
+		}
+	}
+
+	hasAdvancingURI := false
+	for uri, ts := range byURI {
+		if prev, exists := s.byUnassignedURI[uri]; !exists || ts.After(prev) {
+			hasAdvancingURI = true
+			break
+		}
+	}
+
+	if !hasAdvancingPID && !hasAdvancingURI {
+		s.mu.Unlock()
+		return false, false
+	}
+
+	var sidecarIDs map[string]bool
+	if hasAdvancingPID {
+		if needSidecarRefresh {
+			s.mu.Unlock()
+			fetchedGen := currentGeminiCfgCacheGen()
+			fetched := fetchSidecarProjectIDs()
+			s.mu.Lock()
+			s.ensureLoadedLocked()
+			s.sidecarCacheIDs = fetched
+			s.sidecarCacheAt = time.Now()
+			s.sidecarCacheGen = fetchedGen
+			sidecarIDs = fetched
+		} else {
+			sidecarIDs = s.sidecarCacheIDs
+		}
+	}
+
+	var addedNew bool
+	for pid, ts := range byPID {
+		if sidecarIDs[pid] {
+			continue
+		}
+		prev, exists := s.byProjectID[pid]
+		if exists && !ts.After(prev) {
 			continue
 		}
 		s.byProjectID[pid] = ts
-		changed = true
+		advanced = true
+		if !exists {
+			addedNew = true
+			orderChanged = true
+		}
+		if s.noteLeaderLocked("p:"+pid, ts) {
+			orderChanged = true
+		}
 	}
 	for uri, ts := range byURI {
-		if prev, exists := s.byUnassignedURI[uri]; exists && !ts.After(prev) {
+		prev, exists := s.byUnassignedURI[uri]
+		if exists && !ts.After(prev) {
 			continue
 		}
 		s.byUnassignedURI[uri] = ts
-		changed = true
+		advanced = true
+		if !exists {
+			addedNew = true
+			orderChanged = true
+		}
+		if s.noteLeaderLocked("u:"+uri, ts) {
+			orderChanged = true
+		}
 	}
-	if changed {
-		s.scheduleFlushLocked()
+	if advanced {
+		// Only bypass projectActivityMinFlushInterval for brand-new projects/URIs so even
+		// multiple concurrently streaming projects flush project_activity.json at most once
+		// per projectActivityMinFlushInterval (30s) in steady state.
+		s.scheduleFlushWithUrgencyLocked(addedNew)
 	}
-	return changed
+	s.mu.Unlock()
+	return advanced, orderChanged
+}
+
+// overlayCachedProjectActivity monotonically applies fresher in-memory project timestamps
+// onto a cloned cached projects slice so routine active-session ticks never require invalidating
+// cachedProjectsList or rebuilding the entire project inventory.
+func overlayCachedProjectActivity(items []ProjectItem) {
+	if len(items) == 0 {
+		return
+	}
+	uriCounts := make(map[string]int, len(items))
+	for i := range items {
+		if norm := normalizeURI(items[i].URI); norm != "" {
+			uriCounts[norm]++
+		}
+	}
+	s := defaultProjectActivity
+	s.mu.Lock()
+	s.ensureLoadedLocked()
+	for i := range items {
+		pid := strings.TrimSpace(items[i].ID)
+		if pid == "outside-of-project" {
+			pid = ""
+		}
+		norm := normalizeURI(items[i].URI)
+		foldUnassigned := norm != "" && uriCounts[norm] == 1
+		var latest time.Time
+		if pid != "" {
+			if t, ok := s.byProjectID[pid]; ok && t.After(latest) {
+				latest = t
+			}
+			if foldUnassigned {
+				if t, ok := s.byUnassignedURI[norm]; ok && t.After(latest) {
+					latest = t
+				}
+			}
+		} else if norm != "" {
+			if t, ok := s.byUnassignedURI[norm]; ok && t.After(latest) {
+				latest = t
+			}
+		}
+		if !latest.IsZero() && (items[i].LastActive == nil || latest.After(*items[i].LastActive)) {
+			t := latest
+			items[i].LastActive = &t
+		}
+	}
+	s.mu.Unlock()
 }
 
 // RecordRawSummary observes a single raw trajectory summary entry (e.g. immediately prior to deletion).

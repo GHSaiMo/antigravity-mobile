@@ -23,6 +23,10 @@ const (
 	perIDEnrichedArchivedTTL      = 60 * time.Second
 )
 
+// summariesDeltaMinSpacing coalesces rapid back-to-back reactive summary bursts inside the
+// single delta worker while preserving 0ms latency for the first update after idle.
+var summariesDeltaMinSpacing = 120 * time.Millisecond
+
 type perIDEnrichedSummaryKey struct {
 	id         string
 	variant    string
@@ -525,17 +529,29 @@ func (p *Proxy) runSummariesDeltaWorker() {
 		c.deltaWorkerRunning = false
 		c.mu.Unlock()
 	}()
+	var lastRunAt time.Time
 	for {
 		c.mu.Lock()
 		work := c.pendingDelta
-		c.pendingDelta = nil
 		if work == nil {
 			c.deltaWorkerRunning = false
 			c.mu.Unlock()
 			return
 		}
+		spacing := summariesDeltaMinSpacing
+		if spacing > 0 && !lastRunAt.IsZero() {
+			if wait := spacing - time.Since(lastRunAt); wait > 0 {
+				// Leave work queued so any additional reactive frames arriving during the brief
+				// coalescing window merge into the same pendingDelta batch.
+				c.mu.Unlock()
+				time.Sleep(wait)
+				continue
+			}
+		}
+		c.pendingDelta = nil
 		c.mu.Unlock()
 
+		lastRunAt = time.Now()
 		p.computeAndPublishSummariesDelta(context.Background(), work.prevRev, work.newRev, work.needFullDelta, work.needActiveDelta)
 	}
 }

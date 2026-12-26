@@ -221,6 +221,13 @@ func invalidateGeminiConfigCaches() {
 	geminiCfgCacheMu.Unlock()
 }
 
+func currentGeminiCfgCacheGen() uint64 {
+	geminiCfgCacheMu.RLock()
+	gen := geminiCfgCacheGen
+	geminiCfgCacheMu.RUnlock()
+	return gen
+}
+
 func statGeminiFileStamp(filePath string) geminiFileStamp {
 	fi, err := os.Stat(filePath)
 	if err != nil || !fi.Mode().IsRegular() {

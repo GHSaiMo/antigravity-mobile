@@ -15,6 +15,12 @@ import (
 	"time"
 )
 
+type enrichedListFlightResult struct {
+	respBytes     []byte
+	etag          string
+	archivedCount int
+}
+
 func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.Request, port int, token string) {
 	if p.CloudBackend() == "" {
 		p.NudgeRemoteProbe()
@@ -196,28 +202,85 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 		}
 	}
 
-	respBytes, perID, _, archivedCount, err := p.enrichRawTrajectoriesEntries(listCtx, rawEntries, extraRawMap, parsedIdx, port, token, isApiClient, isWidgetLite, excludeArchived, true, reqLangHint, false)
-	if err != nil {
-		slog.Warn("[Proxy] GetAllCascadeTrajectories: failed to encode response", "err", err)
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if stripIsUnread {
-		respBytes = StripIsUnreadFromTrajectorySummariesJSON(respBytes)
-	}
-
-	etag := computeWeakETag(respBytes)
+	var (
+		respBytes     []byte
+		etag          string
+		archivedCount int
+	)
 	if canUseCache && !usedFallback && rawEntries != nil {
-		// Refresh enrichmentVer in case fast-path inline probe updated SummaryEnrichmentStore.
-		cacheKey.enrichmentVer = defaultSummaryEnrichment.Version()
-		p.enrichedList.put(cacheKey, respBytes, etag, archivedCount)
-		if isApiClient && !isWidgetLite && perID != nil && reqTitleLang == defaultDeltaTitleLang {
-			if excludeArchived {
-				p.enrichedList.seedActiveDeltaBaseline(p.events.currentRev(), perID, archivedCount)
-			} else {
-				p.enrichedList.seedDeltaBaseline(p.events.currentRev(), perID)
+		// Omit enrichmentVer from flightKey: fast-path probes launched by the in-flight leader
+		// bump SummaryEnrichmentStore.Version() mid-flight, and including enrichmentVer here
+		// would split concurrent cold callers into redundant parallel enrichment passes.
+		// Keep invalidationGen so post-mutation refreshes (archive/delete/rename) never coalesce
+		// onto a pre-mutation flight.
+		flightKey := fmt.Sprintf("%s|%d|%s|%x|%d|%t",
+			cacheKey.variant,
+			cacheKey.port,
+			cacheKey.token,
+			cacheKey.rawListSig,
+			cacheKey.invalidationGen,
+			isEnglishLangTag(reqLangHint),
+		)
+		flightRes, flightErr := p.enrichedListFlights.doCtx(listCtx, flightKey, func() (enrichedListFlightResult, error) {
+			checkKey := cacheKey
+			checkKey.enrichmentVer = defaultSummaryEnrichment.Version()
+			if cachedResp, cachedETag, cachedArch, hit := p.enrichedList.get(checkKey); hit {
+				return enrichedListFlightResult{
+					respBytes:     cachedResp,
+					etag:          cachedETag,
+					archivedCount: cachedArch,
+				}, nil
 			}
+			leaderCtx, leaderCancel := context.WithTimeout(context.Background(), 6*time.Second)
+			defer leaderCancel()
+			b, perID, _, archCnt, enrichErr := p.enrichRawTrajectoriesEntries(leaderCtx, rawEntries, extraRawMap, parsedIdx, port, token, isApiClient, isWidgetLite, excludeArchived, true, reqLangHint, false)
+			if enrichErr != nil {
+				return enrichedListFlightResult{}, enrichErr
+			}
+			if stripIsUnread {
+				b = StripIsUnreadFromTrajectorySummariesJSON(b)
+			}
+			et := computeWeakETag(b)
+			putKey := cacheKey
+			// Refresh enrichmentVer in case fast-path inline probe updated SummaryEnrichmentStore.
+			putKey.enrichmentVer = defaultSummaryEnrichment.Version()
+			p.enrichedList.put(putKey, b, et, archCnt)
+			if isApiClient && !isWidgetLite && perID != nil && reqTitleLang == defaultDeltaTitleLang {
+				if excludeArchived {
+					p.enrichedList.seedActiveDeltaBaseline(p.events.currentRev(), perID, archCnt)
+				} else {
+					p.enrichedList.seedDeltaBaseline(p.events.currentRev(), perID)
+				}
+			}
+			return enrichedListFlightResult{
+				respBytes:     b,
+				etag:          et,
+				archivedCount: archCnt,
+			}, nil
+		})
+		if flightErr != nil {
+			if listCtx.Err() == nil {
+				slog.Warn("[Proxy] GetAllCascadeTrajectories: failed to encode response", "err", flightErr)
+				http.Error(w, flightErr.Error(), http.StatusInternalServerError)
+			}
+			return
 		}
+		respBytes = flightRes.respBytes
+		etag = flightRes.etag
+		archivedCount = flightRes.archivedCount
+	} else {
+		var perID map[string]json.RawMessage
+		respBytes, perID, _, archivedCount, err = p.enrichRawTrajectoriesEntries(listCtx, rawEntries, extraRawMap, parsedIdx, port, token, isApiClient, isWidgetLite, excludeArchived, true, reqLangHint, false)
+		if err != nil {
+			slog.Warn("[Proxy] GetAllCascadeTrajectories: failed to encode response", "err", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if stripIsUnread {
+			respBytes = StripIsUnreadFromTrajectorySummariesJSON(respBytes)
+		}
+		etag = computeWeakETag(respBytes)
+		_ = perID
 	}
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", "no-cache")
@@ -240,7 +303,6 @@ func hashSummaryEnrichmentEntry(h *fnv64, e SummaryEnrichment, ok bool) {
 		return
 	}
 	h.u8(1)
-	h.i64(e.UpdatedAtUnix)
 	h.num(e.StepCount)
 	h.str(e.RawStatus)
 	h.str(e.DerivedStatus)
@@ -1535,7 +1597,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 				continue
 			}
 			inspectedFresh[sn.cid] = true
-			details := p.ParseTrajectoryDetailsCached(sn.data)
+			details := p.parseTrajectoryDetailsCachedOpts(sn.data, false)
 			modStr, _ := s["lastModifiedTime"].(string)
 			stepCount := summaryStepCount(s["stepCount"])
 			defaultSummaryEnrichment.RecordFromDetails(sn.cid, stepCount, modStr, rawStatuses[sn.cid], details, untitledIDs[sn.cid])

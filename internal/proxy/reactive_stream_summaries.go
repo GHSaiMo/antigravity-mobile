@@ -978,7 +978,8 @@ func (h *reactiveSummariesHub) run(ctx context.Context, p *Proxy, expectedPort i
 			continue
 		}
 
-		framesRead, supported := h.streamSummariesOnce(ctx, p, port, token, gen)
+		attemptStart := time.Now()
+		_, supported := h.streamSummariesOnce(ctx, p, port, token, gen)
 		if ctx.Err() != nil {
 			return
 		}
@@ -993,7 +994,7 @@ func (h *reactiveSummariesHub) run(ctx context.Context, p *Proxy, expectedPort i
 			}
 			continue
 		}
-		if framesRead > 0 {
+		if time.Since(attemptStart) >= remoteStreamHealthyMinDuration.Load() {
 			backoff = reactiveRetryBaseDelay.Load()
 		} else {
 			backoff *= 2

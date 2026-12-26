@@ -21,18 +21,141 @@ type probeCandidate struct {
 	wasUntitled bool
 }
 
+type probeCooldownEntry struct {
+	until           time.Time
+	port            int
+	stepCount       int
+	modTime         string
+	rawStatus       string
+	consecutiveErrs int
+}
+
 var (
-	trajBgProbeMu           sync.Mutex
-	trajBgProbeInFlight     = make(map[string]time.Time)
-	trajBgProbeSem          = make(chan struct{}, 3)
-	trajBgProbeFastPathWait = 120 * time.Millisecond
+	trajBgProbeMu             sync.Mutex
+	trajBgProbeInFlight       = make(map[string]time.Time)
+	trajBgProbeCooldown       = make(map[string]probeCooldownEntry)
+	trajBgProbeSem            = make(chan struct{}, 3)
+	trajBgProbeFastPathWait   = 120 * time.Millisecond
+	trajBgProbeErrBackoffBase = 3 * time.Second
+	trajBgProbeErrBackoffMax  = 60 * time.Second
+	trajBgProbeStaleMissDelay = 5 * time.Second
 )
 
 const (
 	trajBgProbeMaxBatch    = 12
 	trajBgProbeMaxDrain    = 120
 	trajBgProbeThrottleTTL = 1500 * time.Millisecond
+	trajBgProbeInFlightTTL = 15 * time.Second
+	trajBgProbeCooldownCap = 2048
 )
+
+func resetBgProbeStateForTest() {
+	trajBgProbeMu.Lock()
+	clear(trajBgProbeInFlight)
+	clear(trajBgProbeCooldown)
+	trajBgProbeMu.Unlock()
+}
+
+func isProbeCandidateThrottledLocked(cand probeCandidate, port int, now time.Time) bool {
+	if startedAt, busy := trajBgProbeInFlight[cand.cid]; busy && now.Sub(startedAt) < trajBgProbeInFlightTTL {
+		return true
+	}
+	if cd, ok := trajBgProbeCooldown[cand.cid]; ok {
+		if now.Before(cd.until) &&
+			cd.port == port &&
+			cd.stepCount == cand.stepCount &&
+			cd.modTime == cand.modTime &&
+			cd.rawStatus == cand.rawStatus {
+			return true
+		}
+		if !now.Before(cd.until) {
+			delete(trajBgProbeCooldown, cand.cid)
+		}
+	}
+	return false
+}
+
+func recordProbeFailureCooldownLocked(cand probeCandidate, port int, now time.Time) {
+	if len(trajBgProbeCooldown) >= trajBgProbeCooldownCap {
+		for k, v := range trajBgProbeCooldown {
+			if !now.Before(v.until) {
+				delete(trajBgProbeCooldown, k)
+			}
+		}
+		if len(trajBgProbeCooldown) >= trajBgProbeCooldownCap {
+			clear(trajBgProbeCooldown)
+		}
+	}
+	errs := 1
+	if prev, ok := trajBgProbeCooldown[cand.cid]; ok &&
+		prev.port == port &&
+		prev.stepCount == cand.stepCount &&
+		prev.modTime == cand.modTime &&
+		prev.rawStatus == cand.rawStatus &&
+		prev.consecutiveErrs > 0 {
+		errs = prev.consecutiveErrs + 1
+	}
+	shift := errs - 1
+	if shift > 5 {
+		shift = 5
+	}
+	base := trajBgProbeErrBackoffBase
+	if base <= 0 {
+		base = 3 * time.Second
+	}
+	delay := base << shift
+	maxDelay := trajBgProbeErrBackoffMax
+	if maxDelay <= 0 {
+		maxDelay = 60 * time.Second
+	}
+	if delay > maxDelay || delay <= 0 {
+		delay = maxDelay
+	}
+	trajBgProbeCooldown[cand.cid] = probeCooldownEntry{
+		until:           now.Add(delay),
+		port:            port,
+		stepCount:       cand.stepCount,
+		modTime:         cand.modTime,
+		rawStatus:       cand.rawStatus,
+		consecutiveErrs: errs,
+	}
+}
+
+func recordProbeSuccessCooldownLocked(cand probeCandidate, port int, now time.Time, stillNotFresh bool) {
+	var delay time.Duration
+	if cand.rawStatus == "CASCADE_RUN_STATUS_RUNNING" {
+		delay = summaryEnrichmentRunningTTL
+		if delay < trajBgProbeThrottleTTL {
+			delay = trajBgProbeThrottleTTL
+		}
+	} else if stillNotFresh {
+		// Defensive cooldown: if upstream metadata disagrees with summary after recording,
+		// avoid a tight re-probe loop until summary changes or cooldown elapses.
+		delay = trajBgProbeStaleMissDelay
+	}
+	if delay <= 0 {
+		delete(trajBgProbeCooldown, cand.cid)
+		return
+	}
+	if len(trajBgProbeCooldown) >= trajBgProbeCooldownCap {
+		for k, v := range trajBgProbeCooldown {
+			if !now.Before(v.until) {
+				delete(trajBgProbeCooldown, k)
+			}
+		}
+		if len(trajBgProbeCooldown) >= trajBgProbeCooldownCap {
+			clear(trajBgProbeCooldown)
+		}
+	}
+	trajBgProbeCooldown[cand.cid] = probeCooldownEntry{
+		until:           now.Add(delay),
+		port:            port,
+		stepCount:       cand.stepCount,
+		modTime:         cand.modTime,
+		rawStatus:       cand.rawStatus,
+		consecutiveErrs: 0,
+	}
+}
 
 // probeTrajectoryCandidatesAsync refreshes stale trajectory candidates off the HTTP request
 // critical path in deterministic priority order (P1 running -> P2 unread -> P3 plans -> P4 recent),
@@ -49,12 +172,12 @@ func (p *Proxy) probeTrajectoryCandidatesAsync(ordered []probeCandidate, port in
 	)
 	trajBgProbeMu.Lock()
 	for cid, ts := range trajBgProbeInFlight {
-		if now.Sub(ts) > 10*time.Second {
+		if now.Sub(ts) >= trajBgProbeInFlightTTL {
 			delete(trajBgProbeInFlight, cid)
 		}
 	}
 	for _, cand := range ordered {
-		if last, busy := trajBgProbeInFlight[cand.cid]; busy && now.Sub(last) < trajBgProbeThrottleTTL {
+		if isProbeCandidateThrottledLocked(cand, port, now) {
 			continue
 		}
 		if len(batch) < trajBgProbeMaxBatch {
@@ -78,7 +201,12 @@ func (p *Proxy) probeTrajectoryCandidatesAsync(ordered []probeCandidate, port in
 		results   = make(map[string]TrajectoryDetails, len(batch))
 	)
 
-	probeOne := func(ctx context.Context, cand probeCandidate) (TrajectoryDetails, bool, bool) {
+	probeOne := func(ctx context.Context, cand probeCandidate, targetPort int, targetToken string) (TrajectoryDetails, bool, bool) {
+		defer func() {
+			trajBgProbeMu.Lock()
+			delete(trajBgProbeInFlight, cand.cid)
+			trajBgProbeMu.Unlock()
+		}()
 		select {
 		case trajBgProbeSem <- struct{}{}:
 			defer func() { <-trajBgProbeSem }()
@@ -86,14 +214,16 @@ func (p *Proxy) probeTrajectoryCandidatesAsync(ordered []probeCandidate, port in
 			return TrajectoryDetails{}, false, false
 		}
 
-		raw, err := p.fetchUpstreamTrajectoryWithContext(ctx, cand.cid, port, token)
-		trajBgProbeMu.Lock()
-		delete(trajBgProbeInFlight, cand.cid)
-		trajBgProbeMu.Unlock()
+		raw, err := p.fetchUpstreamTrajectoryWithContext(ctx, cand.cid, targetPort, targetToken)
 		if err != nil || raw == nil {
+			if ctx.Err() == nil {
+				trajBgProbeMu.Lock()
+				recordProbeFailureCooldownLocked(cand, targetPort, time.Now())
+				trajBgProbeMu.Unlock()
+			}
 			return TrajectoryDetails{}, false, false
 		}
-		details := p.ParseTrajectoryDetailsCached(raw)
+		details := p.parseTrajectoryDetailsCachedOpts(raw, false)
 		listChanged := defaultSummaryEnrichment.RecordFromDetails(
 			cand.cid,
 			cand.stepCount,
@@ -102,6 +232,10 @@ func (p *Proxy) probeTrajectoryCandidatesAsync(ordered []probeCandidate, port in
 			details,
 			cand.wasUntitled,
 		)
+		_, fresh := defaultSummaryEnrichment.GetFresh(cand.cid, cand.stepCount, cand.modTime, cand.rawStatus)
+		trajBgProbeMu.Lock()
+		recordProbeSuccessCooldownLocked(cand, targetPort, time.Now(), !fresh)
+		trajBgProbeMu.Unlock()
 		return details, true, listChanged
 	}
 
@@ -126,7 +260,7 @@ func (p *Proxy) probeTrajectoryCandidatesAsync(ordered []probeCandidate, port in
 			wg.Add(1)
 			safeGo("proxyRPC.bgProbeOne", func() {
 				defer wg.Done()
-				details, ok, listChanged := probeOne(ctx, c)
+				details, ok, listChanged := probeOne(ctx, c, port, token)
 				if !ok {
 					return
 				}
@@ -146,61 +280,91 @@ func (p *Proxy) probeTrajectoryCandidatesAsync(ordered []probeCandidate, port in
 			p.notifyEnrichedListChanged()
 		}
 
-		// Drain remaining P1/P2 (running/unread) candidates in bounded waves off the hot path.
+		// Drain remaining P1/P2 (running/unread) candidates behind a single per-Proxy coalesced
+		// worker so repeated list refreshes never spawn unbounded concurrent overflow goroutines.
 		if len(overflow) > 0 {
-			rem := overflow
-			safeGo("proxyRPC.bgProbeOverflow", func() {
-				drainCtx, drainCancel := context.WithTimeout(context.Background(), 20*time.Second)
-				defer drainCancel()
-				for offset := 0; offset < len(rem); offset += trajBgProbeMaxBatch {
-					if drainCtx.Err() != nil {
-						return
-					}
-					end := offset + trajBgProbeMaxBatch
-					if end > len(rem) {
-						end = len(rem)
-					}
-					var wave []probeCandidate
-					waveNow := time.Now()
-					trajBgProbeMu.Lock()
-					for _, cand := range rem[offset:end] {
-						if _, fresh := defaultSummaryEnrichment.GetFresh(cand.cid, cand.stepCount, cand.modTime, cand.rawStatus); fresh {
-							continue
+			p.bgProbeOverflowMu.Lock()
+			p.bgProbeOverflowPending = overflow
+			p.bgProbeOverflowPort = port
+			p.bgProbeOverflowToken = token
+			shouldStart := !p.bgProbeOverflowRunning
+			if shouldStart {
+				p.bgProbeOverflowRunning = true
+			}
+			p.bgProbeOverflowMu.Unlock()
+			if shouldStart {
+				safeGo("proxyRPC.bgProbeOverflow", func() {
+					defer func() {
+						p.bgProbeOverflowMu.Lock()
+						p.bgProbeOverflowRunning = false
+						p.bgProbeOverflowMu.Unlock()
+					}()
+					for {
+						p.bgProbeOverflowMu.Lock()
+						rem := p.bgProbeOverflowPending
+						ovPort := p.bgProbeOverflowPort
+						ovToken := p.bgProbeOverflowToken
+						p.bgProbeOverflowPending = nil
+						if len(rem) == 0 {
+							p.bgProbeOverflowRunning = false
+							p.bgProbeOverflowMu.Unlock()
+							return
 						}
-						if last, busy := trajBgProbeInFlight[cand.cid]; busy && waveNow.Sub(last) < trajBgProbeThrottleTTL {
-							continue
-						}
-						trajBgProbeInFlight[cand.cid] = waveNow
-						wave = append(wave, cand)
-					}
-					trajBgProbeMu.Unlock()
-					if len(wave) == 0 {
-						continue
-					}
-					var (
-						wwg      sync.WaitGroup
-						wMu      sync.Mutex
-						wChanged bool
-					)
-					for _, cand := range wave {
-						c := cand
-						wwg.Add(1)
-						safeGo("proxyRPC.bgProbeWaveOne", func() {
-							defer wwg.Done()
-							_, ok, changed := probeOne(drainCtx, c)
-							if ok && changed {
-								wMu.Lock()
-								wChanged = true
-								wMu.Unlock()
+						p.bgProbeOverflowMu.Unlock()
+
+						drainCtx, drainCancel := context.WithTimeout(context.Background(), 20*time.Second)
+						for offset := 0; offset < len(rem); offset += trajBgProbeMaxBatch {
+							if drainCtx.Err() != nil {
+								break
 							}
-						})
+							end := offset + trajBgProbeMaxBatch
+							if end > len(rem) {
+								end = len(rem)
+							}
+							var wave []probeCandidate
+							waveNow := time.Now()
+							trajBgProbeMu.Lock()
+							for _, cand := range rem[offset:end] {
+								if _, fresh := defaultSummaryEnrichment.GetFresh(cand.cid, cand.stepCount, cand.modTime, cand.rawStatus); fresh {
+									continue
+								}
+								if isProbeCandidateThrottledLocked(cand, ovPort, waveNow) {
+									continue
+								}
+								trajBgProbeInFlight[cand.cid] = waveNow
+								wave = append(wave, cand)
+							}
+							trajBgProbeMu.Unlock()
+							if len(wave) == 0 {
+								continue
+							}
+							var (
+								wwg      sync.WaitGroup
+								wMu      sync.Mutex
+								wChanged bool
+							)
+							for _, cand := range wave {
+								c := cand
+								wwg.Add(1)
+								safeGo("proxyRPC.bgProbeWaveOne", func() {
+									defer wwg.Done()
+									_, ok, changed := probeOne(drainCtx, c, ovPort, ovToken)
+									if ok && changed {
+										wMu.Lock()
+										wChanged = true
+										wMu.Unlock()
+									}
+								})
+							}
+							wwg.Wait()
+							if wChanged {
+								p.notifyEnrichedListChanged()
+							}
+						}
+						drainCancel()
 					}
-					wwg.Wait()
-					if wChanged {
-						p.notifyEnrichedListChanged()
-					}
-				}
-			})
+				})
+			}
 		}
 	})
 
@@ -321,7 +485,7 @@ func isTrajectorySnapshotFreshForSummary(s map[string]interface{}, rawSummarySta
 			return false
 		}
 	}
-	if summarySteps := summaryStepCount(s["stepCount"]); summarySteps > 0 && len(data.Trajectory.Steps) > 0 && summarySteps != len(data.Trajectory.Steps) {
+	if summarySteps := summaryStepCount(s["stepCount"]); summarySteps > 0 && len(data.Trajectory.Steps) > 0 && summarySteps != len(data.Trajectory.Steps) && (data.NumTotalSteps <= 0 || summarySteps != data.NumTotalSteps) {
 		return false
 	}
 	return true

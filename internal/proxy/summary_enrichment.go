@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,8 +15,13 @@ import (
 
 const (
 	maxSummaryEnrichmentEntries = 4096
-	summaryEnrichmentRunningTTL = 1500 * time.Millisecond
-	summaryEnrichmentFlushDelay = 1500 * time.Millisecond
+)
+
+var (
+	summaryEnrichmentRunningTTL       = 3 * time.Second
+	summaryEnrichmentFlushDelay       = 3 * time.Second
+	summaryEnrichmentMinFlushInterval = 15 * time.Second
+	summaryEnrichmentMaxFlushBackoff  = 60 * time.Second
 )
 
 // SummaryEnrichment is the lightweight (~200B) persistent list-state projection decoupled from
@@ -94,16 +100,21 @@ type summaryEnrichmentDiskSnapshot struct {
 
 // SummaryEnrichmentStore holds persistent per-cascade summary enrichments in memory and on disk.
 type SummaryEnrichmentStore struct {
-	mu          sync.RWMutex
-	loadedPath  string
-	entries     map[string]SummaryEnrichment
-	version     uint64
-	dirty       bool
-	flushTimer  *time.Timer
-	customPath  string
-	loadFlights flightGroup[struct{}]
-	flushMu     sync.Mutex
-	flushedVer  uint64
+	mu                   sync.RWMutex
+	loadedPath           string
+	entries              map[string]SummaryEnrichment
+	version              uint64
+	diskVersion          uint64
+	dirty                bool
+	urgentFlush          bool
+	flushTimer           *time.Timer
+	flushScheduledAt     time.Time
+	lastFlushedAt        time.Time
+	consecutiveFlushErrs int
+	customPath           string
+	loadFlights          flightGroup[struct{}]
+	flushMu              sync.Mutex
+	flushedVer           uint64
 }
 
 // Version returns a monotonically increasing counter bumped whenever enrichment state changes.
@@ -191,10 +202,12 @@ func (s *SummaryEnrichmentStore) ensureLoaded() {
 				s.flushTimer.Stop()
 				s.flushTimer = nil
 			}
+			s.flushScheduledAt = time.Time{}
 			s.loadedPath = path
 			s.entries = entries
 			s.version++
 			s.dirty = false
+			s.urgentFlush = false
 		}
 		s.mu.Unlock()
 		return struct{}{}, nil
@@ -210,22 +223,70 @@ func (s *SummaryEnrichmentStore) ensureLoadedLocked() {
 		s.flushTimer.Stop()
 		s.flushTimer = nil
 	}
+	s.flushScheduledAt = time.Time{}
 	s.loadedPath = path
 	s.entries = readSummaryEnrichmentDisk(path)
 	s.version++
 	s.dirty = false
+	s.urgentFlush = false
+}
+
+func (s *SummaryEnrichmentStore) computeFlushDelayLocked() time.Duration {
+	base := summaryEnrichmentFlushDelay
+	if base <= 0 {
+		base = time.Second
+	}
+	if s.consecutiveFlushErrs > 0 {
+		shift := s.consecutiveFlushErrs
+		if shift > 4 {
+			shift = 4
+		}
+		delay := base << shift
+		maxBackoff := summaryEnrichmentMaxFlushBackoff
+		if maxBackoff <= 0 {
+			maxBackoff = 60 * time.Second
+		}
+		if delay > maxBackoff || delay <= 0 {
+			delay = maxBackoff
+		}
+		return delay
+	}
+	if !s.lastFlushedAt.IsZero() && summaryEnrichmentMinFlushInterval > base {
+		if rem := summaryEnrichmentMinFlushInterval - time.Since(s.lastFlushedAt); rem > base {
+			return rem
+		}
+	}
+	return base
 }
 
 func (s *SummaryEnrichmentStore) scheduleFlushLocked() {
+	s.scheduleFlushWithUrgencyLocked(true)
+}
+
+func (s *SummaryEnrichmentStore) scheduleFlushWithUrgencyLocked(urgent bool) {
 	s.dirty = true
+	if urgent {
+		s.urgentFlush = true
+	}
+	s.armFlushTimerLocked(urgent)
+}
+
+func (s *SummaryEnrichmentStore) armFlushTimerLocked(urgent bool) {
+	now := time.Now()
+	delay := s.computeFlushDelayLocked()
 	if s.flushTimer != nil {
+		if urgent && s.consecutiveFlushErrs == 0 && !s.flushScheduledAt.IsZero() && s.flushScheduledAt.Sub(now) > delay {
+			s.flushTimer.Reset(delay)
+			s.flushScheduledAt = now.Add(delay)
+		}
 		return
 	}
 	expectedPath := s.loadedPath
 	if expectedPath == "" {
 		expectedPath = s.resolvePathLocked()
 	}
-	s.flushTimer = time.AfterFunc(summaryEnrichmentFlushDelay, func() {
+	s.flushScheduledAt = now.Add(delay)
+	s.flushTimer = time.AfterFunc(delay, func() {
 		_ = s.flushIfPathMatches(expectedPath)
 	})
 }
@@ -244,6 +305,7 @@ func (s *SummaryEnrichmentStore) flushIfPathMatches(expectedPath string) error {
 		s.flushTimer.Stop()
 		s.flushTimer = nil
 	}
+	s.flushScheduledAt = time.Time{}
 	if !s.dirty {
 		s.mu.Unlock()
 		return nil
@@ -253,6 +315,7 @@ func (s *SummaryEnrichmentStore) flushIfPathMatches(expectedPath string) error {
 		// Active data dir changed before the flush ran (e.g. test cleanup switched HOME);
 		// drop stale dirty state without writing into the new directory or resurrecting the old one.
 		s.dirty = false
+		s.urgentFlush = false
 		s.mu.Unlock()
 		return nil
 	}
@@ -260,8 +323,15 @@ func (s *SummaryEnrichmentStore) flushIfPathMatches(expectedPath string) error {
 	if path == "" {
 		path = currentPath
 	}
-	ver := s.version
+	ver := s.diskVersion
+	if ver > 0 && ver <= s.flushedVer {
+		s.dirty = false
+		s.urgentFlush = false
+		s.mu.Unlock()
+		return nil
+	}
 	s.dirty = false
+	s.urgentFlush = false
 	snap := summaryEnrichmentDiskSnapshot{
 		Version: summaryEnrichmentDiskVersion,
 		Entries: make(map[string]SummaryEnrichment, len(s.entries)),
@@ -271,31 +341,41 @@ func (s *SummaryEnrichmentStore) flushIfPathMatches(expectedPath string) error {
 	}
 	s.mu.Unlock()
 
-	markDirty := func() {
+	markDirty := func(flushErr error) {
 		s.mu.Lock()
+		errs := 0
 		if s.resolvePathLocked() == path && (s.loadedPath == "" || s.loadedPath == path) {
-			s.scheduleFlushLocked()
+			s.dirty = true
+			s.consecutiveFlushErrs++
+			errs = s.consecutiveFlushErrs
+			s.armFlushTimerLocked(false)
 		}
 		s.mu.Unlock()
+		if errs == 1 || errs == 5 || (errs > 0 && errs%20 == 0) {
+			slog.Warn("[SummaryEnrichment] Failed to persist summary_enrichment.json; backing off retry", "err", flushErr, "consecutiveErrors", errs)
+		}
 	}
 
 	raw, err := json.Marshal(snap)
 	if err != nil {
-		markDirty()
+		markDirty(err)
 		return err
 	}
 
-	if ver > 0 && ver <= s.flushedVer {
-		return nil
-	}
 	err = writeFileAtomic(path, raw, 0600)
-	if err == nil && ver > s.flushedVer {
-		s.flushedVer = ver
-	}
 	if err != nil {
-		markDirty()
+		markDirty(err)
 		return err
 	}
+	s.mu.Lock()
+	if s.resolvePathLocked() == path && (s.loadedPath == "" || s.loadedPath == path) {
+		if ver > s.flushedVer {
+			s.flushedVer = ver
+		}
+		s.lastFlushedAt = time.Now()
+		s.consecutiveFlushErrs = 0
+	}
+	s.mu.Unlock()
 	return nil
 }
 
@@ -315,7 +395,12 @@ func (s *SummaryEnrichmentStore) ResetForTest(customPath string) {
 	s.loadedPath = ""
 	s.entries = make(map[string]SummaryEnrichment)
 	s.version++
+	s.diskVersion = 0
 	s.dirty = false
+	s.urgentFlush = false
+	s.flushScheduledAt = time.Time{}
+	s.lastFlushedAt = time.Time{}
+	s.consecutiveFlushErrs = 0
 }
 
 // SetFetchedAtForTest overrides the in-memory FetchedAt timestamp for testing age-based logic.
@@ -561,15 +646,37 @@ func (s *SummaryEnrichmentStore) RecordFromDetails(
 		listChanged = true
 	}
 
+	if existed && !listChanged && !becameStandalone &&
+		prev.StepCount == next.StepCount &&
+		prev.LastModifiedTime == next.LastModifiedTime &&
+		prev.RawStatus == next.RawStatus {
+		// No enrichment field changed; only refresh in-memory freshness timestamp without
+		// bumping versions or scheduling a disk rewrite.
+		prev.FetchedAt = next.FetchedAt
+		s.entries[cid] = prev
+		s.mu.Unlock()
+		return false
+	}
+
 	if len(s.entries) >= maxSummaryEnrichmentEntries {
 		if _, exists := s.entries[cid]; !exists {
 			s.evictOldestLocked(maxSummaryEnrichmentEntries / 8)
 		}
 	}
 	s.entries[cid] = next
-	if !existed || listChanged || prev.StepCount != next.StepCount || prev.LastModifiedTime != next.LastModifiedTime {
+	statusChanged := existed && !areEquivalentIdleStatuses(prev.RawStatus, next.RawStatus)
+	if !existed || listChanged || becameStandalone || statusChanged || prev.StepCount != next.StepCount || prev.LastModifiedTime != next.LastModifiedTime {
 		s.version++
-		s.scheduleFlushLocked()
+		// Steady-state RUNNING step/timestamp churn with no list-visible signal change expires
+		// after summaryEnrichmentRunningTTL anyway and is never valid across restarts; keep it
+		// in RAM without thrashing full-snapshot disk writes of summary_enrichment.json.
+		transientRunningOnly := existed && !listChanged && !becameStandalone &&
+			prev.RawStatus == "CASCADE_RUN_STATUS_RUNNING" &&
+			next.RawStatus == "CASCADE_RUN_STATUS_RUNNING"
+		if !transientRunningOnly {
+			s.diskVersion++
+			s.scheduleFlushWithUrgencyLocked(listChanged || becameStandalone || !existed)
+		}
 	}
 	s.mu.Unlock()
 	if becameStandalone {
@@ -618,7 +725,8 @@ func (s *SummaryEnrichmentStore) InvalidateReported(cid string) bool {
 	if _, ok := s.entries[cid]; ok {
 		delete(s.entries, cid)
 		s.version++
-		s.scheduleFlushLocked()
+		s.diskVersion++
+		s.scheduleFlushWithUrgencyLocked(true)
 		return true
 	}
 	return false

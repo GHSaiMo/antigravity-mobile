@@ -816,6 +816,10 @@ func (p *Proxy) fetchRemainingTrajectorySteps(
 // matches the cached trajectory entry, avoiding redundant regex/JSON scans across concurrent
 // WebSocket stream subscribers, HTTP message polls, and the background Watcher.
 func (p *Proxy) ParseTrajectoryDetailsCached(rawResp *upstreamTrajectoryResp) TrajectoryDetails {
+	return p.parseTrajectoryDetailsCachedOpts(rawResp, true)
+}
+
+func (p *Proxy) parseTrajectoryDetailsCachedOpts(rawResp *upstreamTrajectoryResp, recordEnrichment bool) TrajectoryDetails {
 	if rawResp == nil {
 		return TrajectoryDetails{}
 	}
@@ -865,7 +869,7 @@ func (p *Proxy) ParseTrajectoryDetailsCached(rawResp *upstreamTrajectoryResp) Tr
 			defaultTrajCache.evictTrajCacheLockedKeep(cid)
 		}
 		defaultTrajCache.trajCacheMu.Unlock()
-		if rawResp.NumTotalSteps > 0 || len(rawResp.Trajectory.Steps) > 0 || details.HasError || details.PendingInteraction != nil {
+		if recordEnrichment && (rawResp.NumTotalSteps > 0 || len(rawResp.Trajectory.Steps) > 0 || details.HasError || details.PendingInteraction != nil) {
 			stepCount := rawResp.NumTotalSteps
 			if stepCount <= 0 {
 				stepCount = len(rawResp.Trajectory.Steps)

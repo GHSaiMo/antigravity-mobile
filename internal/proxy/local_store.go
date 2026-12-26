@@ -965,24 +965,23 @@ func EnrichSummariesHierarchyForDB(ctx context.Context, dbPath string, summaries
 		}
 	}
 
-	curStamp := ""
-	if hasStampVal {
-		curStamp = curStampVal.format()
-	}
-
-	flightKey := curStamp
-	if flightKey == "" {
-		flightKey = dbPath
-	}
+	// Key singleflight by dbPath rather than the mutable DB+WAL stamp so continuous WAL
+	// writes during active sessions never launch overlapping full pure-Go SQLite scans.
+	flightKey := dbPath
 	onlyRunningRecheck := len(missingIDs) == 0
 	_, err := hierarchyFlights.do(flightKey, func() (map[string]hierarchyMeta, error) {
-		if curStamp != "" {
+		liveStampVal, liveHasStamp := readSQLiteDBStampKey(dbPath)
+		liveStamp := ""
+		if liveHasStamp {
+			liveStamp = liveStampVal.format()
+		}
+		if liveStamp != "" {
 			hierarchyMu.RLock()
 			alreadySatisfied := false
 			if hierarchyDBStamp != "" {
 				if prevVal, ok := hierarchyDBStampByPath[dbPath]; ok {
-					alreadySatisfied = curStampVal == prevVal
-				} else if curStamp == hierarchyDBStamp {
+					alreadySatisfied = liveStampVal == prevVal
+				} else if liveStamp == hierarchyDBStamp {
 					alreadySatisfied = true
 				}
 			}
@@ -1106,16 +1105,16 @@ func EnrichSummariesHierarchyForDB(ctx context.Context, dbPath string, summaries
 			}
 			hierarchyCache[cid] = meta
 		}
-		if curStamp != "" {
+		if liveStamp != "" {
 			if hierarchyDBStamp == "" {
 				clear(hierarchyDBStampByPath)
 			}
 			if hierarchyDBStampByPath == nil || len(hierarchyDBStampByPath) >= 8 {
 				hierarchyDBStampByPath = make(map[string]sqliteDBStampKey)
 			}
-			hierarchyDBStampByPath[dbPath] = curStampVal
-			hierarchyDBStamp = curStamp
-			hierarchyDBStampVal = curStampVal
+			hierarchyDBStampByPath[dbPath] = liveStampVal
+			hierarchyDBStamp = liveStamp
+			hierarchyDBStampVal = liveStampVal
 		}
 		hierarchyMu.Unlock()
 		return res, nil
@@ -1197,15 +1196,14 @@ func snapshotLocalVisibilityMeta(dbPath string) map[string]hierarchyMeta {
 		hierarchyMu.RUnlock()
 	}
 
-	curStamp := ""
-	if hasStampVal {
-		curStamp = curStampVal.format()
-	}
-	flightKey := curStamp
-	if flightKey == "" {
-		flightKey = dbPath
-	}
-	_, _ = hierarchyFlights.do(flightKey, func() (map[string]hierarchyMeta, error) {
+	// Key singleflight by dbPath so concurrent hierarchy scans coalesce with each other
+	// and with EnrichSummariesHierarchyForDB even while WAL writes advance curStamp.
+	_, _ = hierarchyFlights.do(dbPath, func() (map[string]hierarchyMeta, error) {
+		liveStampVal, liveHasStamp := readSQLiteDBStampKey(dbPath)
+		liveStamp := ""
+		if liveHasStamp {
+			liveStamp = liveStampVal.format()
+		}
 		pureRows, err := readConversationSummariesPureGo(dbPath)
 		if err != nil {
 			return nil, err
@@ -1249,16 +1247,16 @@ func snapshotLocalVisibilityMeta(dbPath string) map[string]hierarchyMeta {
 			}
 			hierarchyCache[cid] = meta
 		}
-		if curStamp != "" {
+		if liveStamp != "" {
 			if hierarchyDBStamp == "" {
 				clear(hierarchyDBStampByPath)
 			}
 			if hierarchyDBStampByPath == nil || len(hierarchyDBStampByPath) >= 8 {
 				hierarchyDBStampByPath = make(map[string]sqliteDBStampKey)
 			}
-			hierarchyDBStampByPath[dbPath] = curStampVal
-			hierarchyDBStamp = curStamp
-			hierarchyDBStampVal = curStampVal
+			hierarchyDBStampByPath[dbPath] = liveStampVal
+			hierarchyDBStamp = liveStamp
+			hierarchyDBStampVal = liveStampVal
 		}
 		hierarchyMu.Unlock()
 		return res, nil

@@ -231,7 +231,14 @@ type Proxy struct {
 
 	// enrichedList caches enriched GetAllCascadeTrajectories responses (for ETag/304) and tracks
 	// per-cascade baselines for /gateway/events?delta=1 incremental summaries_delta push.
-	enrichedList enrichedListCache
+	enrichedList        enrichedListCache
+	enrichedListFlights flightGroup[enrichedListFlightResult]
+
+	bgProbeOverflowMu      sync.Mutex
+	bgProbeOverflowRunning bool
+	bgProbeOverflowPending []probeCandidate
+	bgProbeOverflowPort    int
+	bgProbeOverflowToken   string
 
 	// rescanFlights coalesces concurrent on-demand upstream rescans when activePort == 0.
 	rescanFlights flightGroup[*inspector.InstanceInfo]

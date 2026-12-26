@@ -1274,7 +1274,7 @@ func writeFileAtomicWithSync(path string, data []byte, perm os.FileMode, syncFil
 	if err := f.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmpPath, path); err != nil {
+	if err := renameFileAtomic(tmpPath, path); err != nil {
 		return err
 	}
 	cleanup = false

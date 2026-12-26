@@ -147,14 +147,14 @@ func (h *reactiveSummariesHub) runRemoteControlLocations(ctx context.Context, p 
 			return
 		}
 		attemptStart := time.Now()
-		framesRead, outcome := h.streamRemoteControlLocationsOnce(ctx, p, port, token, gen)
+		_, outcome := h.streamRemoteControlLocationsOnce(ctx, p, port, token, gen)
 		if ctx.Err() != nil {
 			return
 		}
 		if outcome == remoteStreamPermanentError {
 			return
 		}
-		if framesRead > 0 || time.Since(attemptStart) >= remoteStreamHealthyMinDuration.Load() {
+		if time.Since(attemptStart) >= remoteStreamHealthyMinDuration.Load() {
 			backoff = reactiveRetryBaseDelay.Load()
 		} else {
 			backoff *= 2
